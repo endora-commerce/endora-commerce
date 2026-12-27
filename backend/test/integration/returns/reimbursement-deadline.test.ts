@@ -5,7 +5,14 @@ import type { Migration } from '@mikro-orm/migrations';
 import type { AdminReturnRow, ReturnCaseDetail } from '@endora-commerce/contracts';
 import { AuditLogEntry } from '@endora-commerce/platform/kernel';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
-import { Organization } from '../../helpers/package-entities.js';
+import {
+  runReturnsHousekeepingJob,
+  type ReturnsHousekeepingJobDeps,
+} from '../../../../packages/modules/returns/src/backend/workers/returns-housekeeping-worker.js';
+import { runWithoutTenantContext } from '../../../src/tenancy/tenant-context.js';
+import { withModuleOff } from '../../helpers/off-state.js';
+import { AdminNotification, Organization } from '../../helpers/package-entities.js';
+import { seedCrmAdmin } from '../../helpers/seed-crm.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { bindOrganizationsToFixtureChannelsSql } from '../../helpers/sales-channel-access.js';
 import { ADMIN_COOKIE, resetReturnGraph } from './helpers.js';
@@ -33,6 +40,8 @@ describe('returns — the deadline to reimburse a consumer withdrawal (#905)', (
   let h: BackendServerHandle;
   let consumer: ReturnsFixtureMember;
   let business: ReturnsFixtureMember;
+  let reader: Awaited<ReturnType<typeof seedCrmAdmin>>;
+  let outsider: Awaited<ReturnType<typeof seedCrmAdmin>>;
 
   beforeAll(async () => {
     h = await setupBackendServer();
@@ -54,8 +63,12 @@ describe('returns — the deadline to reimburse a consumer withdrawal (#905)', (
     await em.flush();
     consumer = await makeMember(em, id, 'administrator', { label: 'Deadline905' });
     business = await makeMember(em, await makeOrganization(em, '905 Deadline Company'), 'administrator', { label: 'Business905' });
+    reader = await seedCrmAdmin(h.em(), 'returns_reader_905', ['returns:read']);
+    outsider = await seedCrmAdmin(h.em(), 'orders_only_905', ['orders:read']);
   });
   afterAll(async () => {
+    reader.undo();
+    outsider.undo();
     await resetReturnGraph(h.em());
     releaseMembers();
     await teardownBackendServer(h);
@@ -243,6 +256,79 @@ describe('returns — the deadline to reimburse a consumer withdrawal (#905)', (
           if (!(error instanceof RolledBack)) throw error;
         }),
     );
+  });
+
+  /** One hourly tick, as the queue runs it. */
+  const tick = async (): Promise<void> => {
+    const deps = h.container.resolve('returnsHousekeepingDeps') as ReturnsHousekeepingJobDeps;
+    await runWithoutTenantContext(() => runReturnsHousekeepingJob(deps));
+  };
+  const hasWork = () => {
+    const { passes } = h.container.resolve('returnsHousekeepingDeps') as ReturnsHousekeepingJobDeps;
+    return runWithoutTenantContext(() => Promise.all(passes.map((pass) => pass.hasWork(new Date()))));
+  };
+  const rung = async (id: string, adminUserId = reader.adminUserId) =>
+    (await h.em().fork().find(AdminNotification, { subjectId: id, kind: 'returns.reimbursement_due' }, { filters: false, orderBy: { createdAt: 'asc' } }))
+      .filter((e) => e.targetAdminUserId === adminUserId)
+      .map((e) => e.titleMessage!.key.split('.').pop());
+
+  it('rings once when a refund is due soon and once when it is late, for those who may read returns', async () => {
+    const [soon, late, onTrack, atHome, payout, paid, unfinished, excluded] = [
+      await file(), await file(), await file(), await file(), await file(), await file(), await file(), await file(),
+    ];
+    for (const id of [soon, late, onTrack, payout, paid, unfinished, excluded]) await received(id);
+    for (const id of [payout, paid]) await settle(id);
+    expect((await admin('PUT', at(paid, '/refund-payout'), { paidOut: true })).statusCode).toBe(200);
+    expect((await admin('PUT', at(excluded, '/reimbursement-exclusion'), { reason: 'A business' })).statusCode).toBe(200);
+    await h.em().getConnection().execute(`update "return_cases" set "settlement_decision" = '{}', "settlement_decided_at" = now() where "id" = ?`, [unfinished]);
+    await dueIn(soon, 2 * DAY);
+    for (const id of [late, atHome, payout, paid, unfinished, excluded]) await dueIn(id, -DAY);
+
+    // While the bell is off nothing is told, and nothing is taken as told.
+    await withModuleOff('admin_notifications', 'deactivated', tick);
+    expect(await rung(late)).toEqual([]);
+
+    await tick();
+    await tick();
+    expect(await rung(soon)).toEqual(['due_soon']);
+    for (const id of [late, payout, unfinished]) expect(await rung(id)).toEqual(['overdue']);
+    for (const id of [onTrack, atHome, paid, excluded]) expect(await rung(id)).toEqual([]);
+    expect(await rung(late, outsider.adminUserId)).toEqual([]);
+    // What the question asks for is what the pass told: nothing is asked about again.
+    expect(await hasWork()).toEqual([false, false]);
+
+    await dueIn(soon, -1000);
+    await tick();
+    expect(await rung(soon)).toEqual(['due_soon', 'overdue']);
+  });
+
+  it('counts the deadline of the returns an older version left without one, and does not ring for what is late already', async () => {
+    const [unclassified, uncounted, company, closed] = [await file(), await file(), await file(business), await file()];
+    for (const id of [unclassified, uncounted]) await received(id);
+    expect((await admin('POST', at(closed, '/reject'), { reason: 'no' })).statusCode).toBe(200);
+    const filed = new Date(Date.now() - 30 * DAY);
+    const strip = (ids: string[], classified: boolean | null) =>
+      h
+        .em()
+        .getConnection()
+        .execute(
+          `update "return_cases" set "consumer_withdrawal" = ?, "withdrawal_received_at" = null, "reimbursement_due_at" = null, "submitted_at" = ? where "id" in (${ids.map(() => '?').join(', ')})`,
+          [classified, filed, ...ids],
+        );
+    await strip([unclassified, company, closed], null);
+    await strip([uncounted], true);
+
+    await tick();
+    for (const id of [unclassified, uncounted]) {
+      expect(await deadline(id)).toMatchObject({ state: 'overdue', receivedAt: filed.toISOString() });
+      expect(await rung(id)).toEqual([]);
+    }
+    expect((await detail(company)).consumerWithdrawal).toBe(false);
+    expect((await detail(closed)).consumerWithdrawal).toBeNull();
+    expect(await audited(unclassified, 'return_case.consumer_withdrawal.classify')).toEqual([[{ consumerWithdrawal: null }, { consumerWithdrawal: true }]]);
+    expect(await audited(uncounted, 'return_case.consumer_withdrawal.classify')).toEqual([[{ consumerWithdrawal: true }, { consumerWithdrawal: true }]]);
+    expect(await audited(company, 'return_case.consumer_withdrawal.classify')).toEqual([[{ consumerWithdrawal: null }, { consumerWithdrawal: false }]]);
+    expect(await hasWork()).toEqual([false, false]);
   });
 
   async function run(em: EntityManager, direction: 'up' | 'down'): Promise<void> {

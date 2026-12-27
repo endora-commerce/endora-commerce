@@ -67,6 +67,7 @@ export class ReturnCase {
     | 'withdrawalReceivedAt'
     | 'withdrawalReceivedNote'
     | 'reimbursementDueAt'
+    | 'reimbursementNotifiedState'
     | 'goodsReceivedAt'
     | 'returnProofAt'
     | 'reimbursementExcludedAt'
@@ -284,6 +285,10 @@ export class ReturnCase {
    */
   @Property({ type: 'datetime', nullable: true })
   reimbursementDueAt?: Date | null;
+
+  /** What the admin bell last said about the deadline (`ReimbursementAlert`), so it says each thing once. */
+  @Property({ type: 'string', length: 16, nullable: true })
+  reimbursementNotifiedState?: string | null;
 
   /** When the goods came back: the case first entered `received`, or an inbound shipment was received. Never cleared. */
   @Property({ type: 'datetime', nullable: true })

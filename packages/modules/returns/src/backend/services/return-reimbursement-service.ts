@@ -49,6 +49,8 @@ export class ReturnReimbursementService {
       rc.withdrawalReceivedAt = receivedAt;
       rc.withdrawalReceivedNote = input.note;
       rc.reimbursementDueAt = reimbursementDueAt(receivedAt, await this.deps.resolveTimeZone(rc.salesChannelId));
+      // Another deadline: the bell may announce it anew.
+      rc.reimbursementNotifiedState = null;
       return { before, after: { at: receivedAt.toISOString() } };
     });
   }

@@ -14,8 +14,17 @@ import {
   RETURNS_REFUND_STATEMENT_ERASURE_SCOPE_REASON,
   RETURNS_UPLOAD_SWEEP_SCOPE_REASON,
   startReturnsMaintenance,
+  type ReturnsClockInput,
   type ReturnsMaintenanceJobDeps,
 } from './workers/returns-maintenance-worker.js';
+import { startReturnsHousekeeping, type ReturnsHousekeepingJobDeps } from './workers/returns-housekeeping-worker.js';
+import {
+  REIMBURSEMENT_BELL_SCOPE_REASON,
+  REIMBURSEMENT_DEADLINES_SCOPE_REASON,
+  ReimbursementBell,
+  ReimbursementDeadlines,
+} from './services/reimbursement-housekeeping.js';
+import { createFreeReturnDaysResolver } from './services/withdrawal-classifier.js';
 import type {
   AdminI18nTranslatePort,
   AdminNotificationRecordPort,
@@ -109,6 +118,7 @@ import {
 } from './services/guest/guest-erasure.js';
 import { trackingUrlOf } from './services/notifications/customer-message.js';
 import { createDebitNoteEmail } from './services/debit-note-email.js';
+import { ReturnStatusGraphService } from './services/return-status-graph-service.js';
 import { ReturnCaseScope } from './services/return-case-scope.js';
 import { ReturnsNotificationDispatch, type ReturnsNotificationJob } from './services/notifications/dispatch.js';
 import { createNewCaseRecipientResolver } from './services/notifications/recipients.js';
@@ -228,6 +238,7 @@ export interface ReturnsCradle {
   // --- Erasure and maintenance (180 research R-15) ---
   readonly returnsErasureService: ReturnErasureService;
   readonly returnsMaintenanceDeps: ReturnsMaintenanceJobDeps;
+  readonly returnsHousekeepingDeps: ReturnsHousekeepingJobDeps;
   // --- Guest complaints (`specs/181-guest-complaints/`) ---
   /**
    * The platform's purpose-bound seal (`cursorSeal`, owner ruling of 2026-11-16, research
@@ -609,6 +620,40 @@ export function registerModule(ctx: ModuleContext): void {
         }),
       )
       .singleton(),
+    // Issue #905 — the refund deadlines of consumers who withdrew: earlier cases first, then the bell.
+    returnsHousekeepingDeps: ctx
+      .asFunction(({ emFactory, commandBus }: ReturnsCradle): ReturnsHousekeepingJobDeps => {
+        const settings = lazyPort<ReturnsModuleOptions['settingsService']>(ctx, 'settingsReadPort');
+        const shared = {
+          emFactory,
+          graph: new ReturnStatusGraphService(emFactory, commandBus),
+          resolveTimeZone: createReturnsTimeZoneResolver(settings),
+          log: ctx.log,
+        };
+        const deadlines = new ReimbursementDeadlines({
+          ...shared,
+          commandBus,
+          orderContext: lazyPort<OrderReturnContextPort>(ctx, 'orderReturnContextPort'),
+          organizationDetails: lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
+          resolveFreeReturnDays: createFreeReturnDaysResolver(settings),
+        });
+        const bell = new ReimbursementBell({
+          ...shared,
+          isPresent: () => effectiveState.isPresent('admin_notifications'),
+          adminUsers: lazyPort<AdminUserReadPort>(ctx, 'adminUserReadPort'),
+          permissions: lazyPort<PermissionReadPort>(ctx, 'permissionService'),
+          notifications: lazyPort<AdminNotificationRecordPort<EntityManager>>(ctx, 'adminNotificationRecordPort'),
+        });
+        return {
+          isPresent: () => effectiveState.isPresent('returns'),
+          passes: [
+            { scopeReason: REIMBURSEMENT_DEADLINES_SCOPE_REASON, hasWork: () => deadlines.hasUncounted(), run: (now) => deadlines.run(now) },
+            { scopeReason: REIMBURSEMENT_BELL_SCOPE_REASON, hasWork: (now) => bell.hasDue(now), run: (now) => bell.run(now) },
+          ],
+          log: ctx.log,
+        };
+      })
+      .singleton(),
   });
 
   ctx.subscribe(CUSTOMER_ACCOUNT_ANONYMIZED_EVENT, async (payload) => {
@@ -618,13 +663,14 @@ export function registerModule(ctx: ModuleContext): void {
 
   ctx.routes(async (app) => {
     const cradle = ctx.cradle<ReturnsCradle>();
-    await startReturnsMaintenance({
-      deps: cradle.returnsMaintenanceDeps,
+    const clock = {
       processRunsWorkers: cradle.processRunsWorkers,
       moduleQueueRedis: cradle.moduleQueueRedis,
-      attach: (worker) => ctx.worker(worker, { logger: app.log }),
-      onClose: (close) => app.addHook('onClose', close),
-    });
+      attach: (worker: Parameters<ReturnsClockInput['attach']>[0]) => ctx.worker(worker, { logger: app.log }),
+      onClose: (close: () => Promise<void>) => void app.addHook('onClose', close),
+    };
+    await startReturnsMaintenance({ ...clock, deps: cradle.returnsMaintenanceDeps });
+    await startReturnsHousekeeping({ ...clock, deps: cradle.returnsHousekeepingDeps });
   });
   // --- end of Erasure and maintenance --------------------------------------------------
 

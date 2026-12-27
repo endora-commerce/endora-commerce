@@ -34,6 +34,7 @@ export const RETURN_CASE_AUDIT_KEYS: ReadonlySet<string> = new Set([
   'lineCount',
   'attachmentCount',
   'clauseCount',
+  // Also `return_case.consumer_withdrawal.classify` (issue #905): a boolean before and after.
   'consumerWithdrawal',
   // Who filed or wrote it when that is not the actor: `'guest'`, and the guest's session by id.
   'by',

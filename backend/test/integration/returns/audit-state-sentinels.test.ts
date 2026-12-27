@@ -15,6 +15,11 @@ import {
   RETURNS_CONFIGURATION_AUDIT_KEYS,
 } from '../../../../packages/modules/returns/src/backend/services/return-audit-state.js';
 import { ADMIN_COOKIE, CUSTOMER_COOKIE, anyReasonId, resetReturnGraph, seedReturnableOrder } from './helpers.js';
+import {
+  runReturnsHousekeepingJob,
+  type ReturnsHousekeepingJobDeps,
+} from '../../../../packages/modules/returns/src/backend/workers/returns-housekeeping-worker.js';
+import { runWithoutTenantContext } from '../../../src/tenancy/tenant-context.js';
 import { setSellerSettings } from '../invoices/helpers.js';
 import { withModuleOff } from '../../helpers/off-state.js';
 import { SMALL_PDF, allowOffPlatform, complaintReasonId, file, noOrderBody, upload } from './off-platform-fixtures.js';
@@ -63,6 +68,7 @@ const EXPECTED_ACTIONS = [
   'return_case.refund_payout.record',
   'return_case.withdrawal_received_at.set',
   'return_case.reimbursement_exclusion.set',
+  'return_case.consumer_withdrawal.classify',
   // The platform-global workflow configuration.
   'return_case_clause.create',
   'return_case_clause.update',
@@ -394,6 +400,14 @@ describe('returns — the audit log carries names, never values (D-288, #470)', 
     const consentGivenAt = new Date().toISOString();
     await ok(admin('POST', `/api/v1/admin/returns/${caseId}/alternative-consent`, { resolution: 'credit', consentGivenAt, note: S.consentNote }));
     await ok(admin('DELETE', `/api/v1/admin/returns/${caseId}/alternative-consent`));
+    // Issue #905 — a return an older version left unclassified is classified by the hourly job.
+    await h
+      .em()
+      .getConnection()
+      .execute('update "return_cases" set "consumer_withdrawal" = null, "reimbursement_due_at" = null where "id" = ?', [caseId]);
+    await runWithoutTenantContext(() =>
+      runReturnsHousekeepingJob(h.container.resolve('returnsHousekeepingDeps') as ReturnsHousekeepingJobDeps),
+    );
     // Issue #905 — what an operator states about the deadline to reimburse it: the words stay on the case.
     const receivedAt = new Date(Date.now() - 86_400_000).toISOString();
     await ok(admin('PUT', `/api/v1/admin/returns/${caseId}/withdrawal-received-at`, { receivedAt, note: S.consentNote }));
@@ -422,6 +436,7 @@ describe('returns — the audit log carries names, never values (D-288, #470)', 
       'return.status_changed',
       'return_case.alternative_consent.record',
       'return_case.alternative_consent.revoke',
+      'return_case.consumer_withdrawal.classify',
       'return_case.create',
       'return_case.delivery_refused.set',
       'return_case.reimbursement_exclusion.set',
@@ -430,6 +445,7 @@ describe('returns — the audit log carries names, never values (D-288, #470)', 
     expectCaseEntriesClean(entries, [personalId, consumer.id, consumer.email, 47.47]);
     expect(only(entries, 'return_case.delivery_refused.set').stateAfter).toEqual({ deliveryRefused: true });
     expect(only(entries, 'return_case.create').stateAfter).toMatchObject({ consumerWithdrawal: true });
+    expect(only(entries, 'return_case.consumer_withdrawal.classify').stateAfter).toEqual({ consumerWithdrawal: true });
     expect(only(entries, 'return_case.alternative_consent.record').stateAfter).toEqual({ resolution: 'credit', at: consentGivenAt, source: 'operator_recorded' });
     expect(only(entries, 'return_case.alternative_consent.revoke').stateAfter).toEqual({ resolution: null, at: null, source: null });
     expect(only(entries, 'return.settled').stateAfter).toMatchObject({ resolutionType: 'refund', consumerWithdrawal: true, refundMethodDiffers: expect.any(Boolean) });

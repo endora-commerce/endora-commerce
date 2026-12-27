@@ -1013,7 +1013,15 @@ nie dotrze towar albo dowód jego odesłania (art. 13 ust. 3).
   jego zgody.
 - Obie czynności wymagają `returns:write`. W sprawie, która nie jest odstąpieniem konsumenta, odpowiadają
   `422` (`details.code: 'not_consumer_withdrawal'`). Kupujący niczego z tego nie widzi.
-- Odstąpienie zgłoszone, zanim zaczęto to zapisywać, nie ma daty i nie pokazuje terminu.
+- **Dzwonek** powiadamia każdego administratora, który może przeglądać zwroty (`returns:read`), raz, gdy
+  zbliża się termin zwrotu pieniędzy, i raz, gdy minął, także wtedy, gdy wypłaty nie potwierdzono albo
+  rozliczenia nie dokończono. Milczy, dopóki sklep może wstrzymać się ze zwrotem, i nie podaje klienta.
+  O terminie ustawionym od nowa powiadamia od nowa.
+- **Zwroty zgłoszone przed aktualizacją** i wciąż otwarte dostają termin w cogodzinnym zadaniu
+  `returns-housekeeping`, które najpierw ustala, czy zwrot był odstąpieniem konsumenta, tak jak przy
+  zgłaszaniu. O tym, co znajdzie, nie powiadamia: sprawa już spóźniona jest widoczna na liście, a dzwonek
+  odzywa się dopiero przy późniejszej zmianie. Dziennik audytu zapisuje
+  `return_case.consumer_withdrawal.classify`. Zamknięta sprawa pozostaje bez zmian.
 
 ## Odmowy
 
@@ -1214,7 +1222,9 @@ sprawy: wynik przed zmianą i identyfikator noty; `return_case.refund_payout.rec
 wypłata zwrotu jest potwierdzona, przed zmianą i po niej, oraz identyfikator zwrotu;
 `return_case.withdrawal_received_at.set` zapisuje, kiedy otrzymano odstąpienie, przed zmianą i po niej,
 bez notatki, a `return_case.reimbursement_exclusion.set`, czy sprawa jest wyłączona z terminu zwrotu
-pieniędzy, bez powodu. Kwoty
+pieniędzy, bez powodu;
+`return_case.consumer_withdrawal.classify` zapisuje, czy wcześniejszy zwrot okazał się odstąpieniem
+konsumenta. Kwoty
 są w sprawie i w jej zwrocie pieniędzy. Powód podany przy zmianie statusu trafia do zdarzeń statusu, które
 ta zmiana emituje, i nie jest zapisywany nigdzie indziej. Oznaczenie odmowy przyjęcia przesyłki albo
 jego usunięcie (`return_case.delivery_refused.set`) zapisuje oznaczenie przed zmianą i po niej; żądanie,

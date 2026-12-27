@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { organizationWasConsumerAt } from './return-case-service.js';
+import { organizationWasConsumerAt } from './withdrawal-classifier.js';
 
 /**
  * `specs/177-tax-id-scope/` T059 (FR-040; `contracts/convert-to-company.md` §6)

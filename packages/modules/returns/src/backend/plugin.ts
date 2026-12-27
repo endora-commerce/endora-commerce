@@ -24,7 +24,8 @@ import { RETURNS_SETTING_CODES } from '../manifest.js';
 import { createReturnsTimeZoneResolver } from './services/time-zone-validator.js';
 import { ReturnStatusGraphService } from './services/return-status-graph-service.js';
 import { ReturnTransitionService } from './services/return-transition-service.js';
-import { ReturnCaseService, organizationWasConsumerAt } from './services/return-case-service.js';
+import { ReturnCaseService } from './services/return-case-service.js';
+import { createFreeReturnDaysResolver, organizationWasConsumerAt } from './services/withdrawal-classifier.js';
 import { ReturnCaseScope } from './services/return-case-scope.js';
 import type { VatInvoiceIssuer } from './services/order-invoiced.js';
 import { ReturnCommentService } from './services/return-comment-service.js';
@@ -62,9 +63,6 @@ import type { GuestAvailability } from './services/guest/guest-availability.js';
 import { reissueTrackingLink, type GuestLinks } from './services/guest/guest-tracking-link.js';
 import type { GuestVerificationService } from './services/guest/guest-verification-service.js';
 import { createGuestRetentionReader, type GuestDataErasure } from './services/guest/guest-erasure.js';
-
-/** Default free-return window when the setting cannot be resolved (manifest default). */
-const DEFAULT_FREE_RETURN_DAYS = 14;
 
 export interface ReturnsModuleOptions {
   emFactory: () => EntityManager;
@@ -206,17 +204,7 @@ export function returnsModule(
     ...(options.enqueueNotification ? { enqueueNotification: options.enqueueNotification } : {}),
   });
 
-  const resolveFreeReturnDays = async (salesChannelId: string): Promise<number> => {
-    try {
-      return await settingsService.get(
-        RETURNS_SETTING_CODES.FREE_RETURN_DAYS,
-        salesChannelId,
-        z.number(),
-      );
-    } catch {
-      return DEFAULT_FREE_RETURN_DAYS;
-    }
-  };
+  const resolveFreeReturnDays = createFreeReturnDaysResolver(settingsService);
 
   // Issue #905 — the zone the windows count calendar days in. A value the
   // runtime does not know (written around the validator, straight into the

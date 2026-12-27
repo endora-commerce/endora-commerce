@@ -39,7 +39,7 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | `organizations` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `settings` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `transactional_emails` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
-| `admin_notifications` | no | degrades-without `adminNotificationRecordPort` — no bell entry is recorded for a new return or complaint; the case, the shop e-mail and the customer e-mails are unaffected |
+| `admin_notifications` | no | degrades-without `adminNotificationRecordPort` — no bell entry is recorded for a new return or complaint, nor for a refund due to a consumer until the module is back; the case, its deadline and the e-mails are unaffected |
 | `credit_limits` | no | refuses-without `creditTopupPort` — a return cannot be settled as store credit, nor refunded while its order is owed on a credit limit — both refuse; other refunds, replacements and repairs are unaffected |
 | `credit_limits` | no | degrades-without `creditTopupReadPort` — an unfinished settlement cannot say whether its credit was given, nor a form what is owed on a credit limit; a credit, and a refund of an order so owed, refuse; the rest is unaffected |
 | `invoices` | no | refuses-without `correctiveInvoicePort` — no return that moves money can be settled while a corrective invoice is requested — clearing that box on the settlement lets it through, and a replacement or a repair is unaffected either way |

@@ -1138,7 +1138,15 @@ that they were sent back, arrive (art. 13(3)).
   with the consent it needs for another resolution.
 - Both need `returns:write`. On a case that is not a consumer withdrawal they answer `422`
   (`details.code: 'not_consumer_withdrawal'`). The buyer is not shown any of it.
-- A withdrawal filed before this was recorded has no due date, and shows no deadline.
+- **The bell** tells every administrator who may view returns (`returns:read`) once when a refund
+  is due soon and once when its date has passed, also while a payout is not confirmed or a
+  settlement is not finished. It says nothing while the refund may be withheld, and names no
+  customer. A date set anew is told anew.
+- **Returns filed before the upgrade** that are still open get their deadline from the hourly
+  `returns-housekeeping` job, which first works out whether the return was a consumer's
+  withdrawal, as filing one does. What it finds is not announced: a case that is late already
+  shows in the list, and the bell rings only for what changes afterwards. The audit log records
+  `return_case.consumer_withdrawal.classify`. A closed case is left as it is.
 
 ## Refusals
 
@@ -1372,7 +1380,9 @@ outcome before and the note's id;
 and after, and the refund's id;
 `return_case.withdrawal_received_at.set` records when a withdrawal was received, before and
 after, never the note, and `return_case.reimbursement_exclusion.set` whether the case is
-outside the refund deadline, never the reason. The
+outside the refund deadline, never the reason;
+`return_case.consumer_withdrawal.classify` records whether an earlier return was found to be a
+consumer's withdrawal. The
 amounts are on the case and its refund. A reason given with a status change is
 passed to the status events that change emits and
 is not recorded anywhere else. Marking a parcel

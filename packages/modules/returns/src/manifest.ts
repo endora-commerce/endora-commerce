@@ -254,11 +254,12 @@ export const manifest = defineModuleManifest({
       name: 'adminNotificationRecordPort',
       kind: 'degrades-without',
       whenAbsent:
-        'no bell entry is recorded for a new return or complaint; the case, the shop e-mail and the customer e-mails are unaffected',
+        'no bell entry is recorded for a new return or complaint, nor for a refund due to a consumer until the module is back; the case, its deadline and the e-mails are unaffected',
       reason:
-        'The one call into this owner records the new-case bell entries, inside the ' +
-        '`returns-notifications` job after the case committed. The job asks ' +
-        "`effectiveState.isPresent('admin_notifications')` first and records `not_present` " +
+        'Two jobs call into this owner: `returns-notifications` records the new-case bell ' +
+        'entries after the case committed, and `returns-housekeeping` those about a refund due ' +
+        'to a consumer (issue #905), in the transaction that marks the case as told. Each asks ' +
+        "`effectiveState.isPresent('admin_notifications')` first; the first records `not_present` " +
         'rather than catching a refusal, so an operator who switches the bell off loses ' +
         'nothing else of the notification. No table of that owner is referenced.',
     },

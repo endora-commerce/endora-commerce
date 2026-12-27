@@ -14,6 +14,7 @@ import { anyRowExists as priceListsAnyRowExists } from '../../../../packages/mod
 import { anyRowExists as productFeedsAnyRowExists } from '../../../../packages/modules/product_feeds/src/backend/services/scheduled-work-probe.js';
 import { anyRowExists as projectsAnyRowExists } from '../../../../packages/modules/projects/src/backend/services/scheduled-work-probe.js';
 import { anyRowExists as quoteRequestsAnyRowExists } from '../../../../packages/modules/quote_requests/src/backend/services/scheduled-work-probe.js';
+import { anyRowExists as returnsAnyRowExists } from '../../../../packages/modules/returns/src/backend/services/scheduled-work-probe.js';
 import { anyRowExists as tasksAnyRowExists } from '../../../../packages/modules/tasks/src/backend/services/scheduled-work-probe.js';
 
 /**
@@ -85,6 +86,9 @@ const PROBES = [
   { module: 'carts', file: 'services/cart-abandonment-worker.ts', method: 'hasSweepWork' },
   // Issue #2903 — the automatic invoices that wait for a return to be settled.
   { module: 'invoices', file: 'services/deferred-invoices.ts', method: 'hasWaiting' },
+  // Issue #905 — the refund deadlines of consumers who withdrew, and the bell about them.
+  { module: 'returns', file: 'services/reimbursement-housekeeping.ts', method: 'hasUncounted' },
+  { module: 'returns', file: 'services/reimbursement-housekeeping.ts', method: 'hasDue' },
 ] as const;
 
 const HELPER = 'services/scheduled-work-probe.ts';
@@ -161,6 +165,7 @@ describe('scheduled work probes answer one bit (issue #120)', () => {
     ['price_lists', priceListsAnyRowExists],
     ['quote_requests', quoteRequestsAnyRowExists],
     ['projects', projectsAnyRowExists],
+    ['returns', returnsAnyRowExists],
     ['tasks', tasksAnyRowExists],
     ['assets_library', assetsLibraryAnyRowExists],
     ['catalog', catalogAnyRowExists],

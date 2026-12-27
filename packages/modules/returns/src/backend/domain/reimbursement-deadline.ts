@@ -54,3 +54,17 @@ export function reimbursementState(facts: ReimbursementFacts, now: Date): Reimbu
   if (facts.reimbursementDueAt.getTime() < now.getTime()) return 'overdue';
   return facts.reimbursementDueAt.getTime() <= dueSoonUntil(now).getTime() ? 'due_soon' : 'on_track';
 }
+
+/** What the admin bell says about the deadline, in the order it says it. */
+export type ReimbursementAlert = 'due_soon' | 'overdue';
+
+/**
+ * What the bell has to say about a case, or `null`: that the refund is due
+ * soon, once, and that the due date passed without the money being confirmed,
+ * once. Goods that are awaited say nothing: the refund may be withheld.
+ */
+export function reimbursementAlert(state: ReimbursementState | null, pastDue: boolean): ReimbursementAlert | null {
+  if (state === null || state === 'reimbursed' || state === 'awaiting_goods') return null;
+  if (pastDue) return 'overdue';
+  return state === 'due_soon' ? 'due_soon' : null;
+}

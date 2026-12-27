@@ -14,7 +14,6 @@ import type {
   ReturnCaseCreatedEventV1,
   ShownClause,
   OrderReadPort,
-  OrderReturnContext,
   OrderReturnContextPort,
   OrganizationDetailsPort,
   ReturnableResponse,
@@ -39,8 +38,8 @@ import { resolveAuthorizers } from './authorizer-names.js';
 import { refundPayoutOf } from './return-refund-payout-service.js';
 import { reimbursementDueAt } from '../domain/reimbursement-deadline.js';
 import { isPayoutPending, reimbursementDetailOf } from './return-reimbursement-service.js';
-import { withdrawalPeriod, withdrawalPeriodAnchor } from '../domain/withdrawal-period.js';
-import { classifyConsumerWithdrawal } from '../domain/consumer-withdrawal.js';
+import { withdrawalPeriodAnchor } from '../domain/withdrawal-period.js';
+import { isConsumerWithdrawal } from './withdrawal-classifier.js';
 import { approvedAmount } from '../domain/refund-math.js';
 import { isWithinWithdrawalWindow } from '../domain/charge-refunds.js';
 import { caseCharges, caseDefaults, liveItems, loadOrderCases, type OrderCaseItem } from './default-refund-service.js';
@@ -57,22 +56,6 @@ import {
   nonReturnableRequestedLines,
   returnableVerdict,
 } from './return-eligibility.js';
-
-/**
- * `specs/177-tax-id-scope/` FR-040 — whether the order's organization was a
- * consumer when the order was placed: personal now, or personal until a
- * conversion to a company that came after the order. The withdrawal right
- * follows the order, not the organization's current kind.
- */
-export function organizationWasConsumerAt(
-  organization: { isPersonal: boolean; convertedToCompanyAt?: Date | null } | null | undefined,
-  placedAt: Date,
-): boolean {
-  if (!organization) return false;
-  if (organization.isPersonal) return true;
-  const convertedAt = organization.convertedToCompanyAt;
-  return convertedAt != null && placedAt.getTime() < new Date(convertedAt).getTime();
-}
 
 export interface ReturnCaseServiceDeps {
   emFactory: () => EntityManager;
@@ -259,7 +242,7 @@ export class ReturnCaseService {
     await this.assertOrderReadable(orderId, customer);
     const ctx = await this.deps.orderContext.getReturnContext(orderId);
     if (!ctx) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Order not found.');
-    return this.isConsumerWithdrawal(kind, ctx, this.now());
+    return isConsumerWithdrawal(this.deps, kind, ctx, this.now());
   }
 
   /** Lines a customer may still return for an order, with the eligibility verdict. */
@@ -450,7 +433,7 @@ export class ReturnCaseService {
             ? await this.isWithinFreeWindow(ctx.salesChannelId, withdrawalPeriodAnchor(ctx))
             : false;
         // Issue #905 (design §2) — fixed now, when the law fixes it.
-        const consumerWithdrawal = await this.isConsumerWithdrawal(input.kind, ctx, now);
+        const consumerWithdrawal = await isConsumerWithdrawal(this.deps, input.kind, ctx, now);
 
         // 180 FR-B30, FR-B31, D-1 — the clauses of the case's channel for its kind;
         // a consumer's withdrawal is never gated by one.
@@ -983,33 +966,6 @@ export class ReturnCaseService {
       this.deps.resolveTimeZone(salesChannelId),
     ]);
     return isWithinFreeWindow(this.now(), completingAt, days, timeZone);
-  }
-
-  /**
-   * Whether a case of `kind` filed at `at` for this order is a consumer
-   * withdrawal (issue #905, design §2): a `return`, an Organization that was a
-   * consumer when the order was placed (`organizationWasConsumerAt`), and the
-   * withdrawal function still available for the order.
-   */
-  private async isConsumerWithdrawal(
-    kind: CreateReturnCaseRequest['kind'],
-    ctx: OrderReturnContext,
-    at: Date,
-  ): Promise<boolean> {
-    if (kind !== 'return' || !ctx.organizationId) return false;
-    const organization = await this.deps.organizationDetails.findById(ctx.organizationId);
-    // A consumer when the order was placed — also after a later conversion (FR-040).
-    if (!organizationWasConsumerAt(organization, ctx.placedAt)) return false;
-    const [freeReturnDays, timeZone] = await Promise.all([
-      this.deps.resolveFreeReturnDays(ctx.salesChannelId),
-      this.deps.resolveTimeZone(ctx.salesChannelId),
-    ]);
-    return classifyConsumerWithdrawal({
-      kind,
-      organizationIsPersonal: true,
-      period: withdrawalPeriod(withdrawalPeriodAnchor(ctx), { timeZone, freeReturnDays }),
-      submittedAt: at,
-    });
   }
 
   private toSummary(

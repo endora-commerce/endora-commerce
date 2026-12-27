@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { reimbursementDueAt, reimbursementState, type ReimbursementFacts } from './reimbursement-deadline.js';
+import { reimbursementAlert, reimbursementDueAt, reimbursementState, type ReimbursementFacts } from './reimbursement-deadline.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 const NOW = new Date('2026-11-18T12:00:00Z');
@@ -57,5 +57,14 @@ describe('the deadline to reimburse a withdrawal (#905)', () => {
 
   it('ends when the case is closed without a settlement', () => {
     expect(stateOf({ closed: true })).toBeNull();
+  });
+
+  it('says that it is due soon and that it has passed, and nothing while the refund may wait', () => {
+    expect(reimbursementAlert('due_soon', false)).toBe('due_soon');
+    for (const state of ['overdue', 'payout_pending', 'settlement_unfinished'] as const) expect(reimbursementAlert(state, true)).toBe('overdue');
+    for (const state of ['on_track', 'payout_pending', 'settlement_unfinished', 'awaiting_goods', 'reimbursed', null] as const) {
+      expect(reimbursementAlert(state, false)).toBeNull();
+    }
+    expect(reimbursementAlert('awaiting_goods', true)).toBeNull();
   });
 });

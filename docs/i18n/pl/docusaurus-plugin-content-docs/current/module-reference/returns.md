@@ -39,7 +39,7 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 | `organizations` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `settings` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `transactional_emails` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
-| `admin_notifications` | nie | degrades-without `adminNotificationRecordPort` — przy nowym zwrocie lub reklamacji nie powstaje wpis w dzwonku; sprawa, wiadomość do sklepu i wiadomości do klienta działają bez zmian |
+| `admin_notifications` | nie | degrades-without `adminNotificationRecordPort` — wpis w dzwonku nie powstaje przy nowym zwrocie lub reklamacji ani, dopóki moduł nie wróci, o terminie zwrotu pieniędzy konsumentowi; sprawa, jej termin i e-maile działają bez zmian |
 | `credit_limits` | nie | refuses-without `creditTopupPort` — zwrotu nie można rozliczyć jako środków na koncie w sklepie ani zwrócić na limit kredytowy, którym kupiono jego nieopłacone zamówienie — oba rozliczenia są odrzucane; inne zwroty pieniędzy, wymiany i naprawy działają bez zmian |
 | `credit_limits` | nie | degrades-without `creditTopupReadPort` — sprawa z niedokończonym rozliczeniem nie może powiedzieć, czy środki przyznano; rozliczenie środkami jest odrzucane, gdy limity kredytowe są wyłączone, a każde inne rozstrzygnięcie działa bez zmian |
 | `invoices` | nie | refuses-without `correctiveInvoicePort` — nie można rozliczyć żadnego zwrotu z przepływem pieniędzy, gdy wymagana jest faktura korygująca — odznaczenie tego pola w rozliczeniu pozwala zamknąć sprawę, a wymiana i naprawa działają bez zmian |
