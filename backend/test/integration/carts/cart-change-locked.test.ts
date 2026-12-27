@@ -217,8 +217,13 @@ describe('carts — a change and an approval that meet', () => {
   const setApproval = (status: 'pending' | 'approved') => ({
     sql: `update "carts" set "approval_status" = '${status}', "submitted_for_approval_at" = now(), "version" = "version" + 1 where "id" = ?`,
   });
+  /** An order closes the cart: it empties it and gives up a guest's token (`completeForOrder`). */
   const complete = {
-    sql: `update "carts" set "status" = 'completed', "version" = "version" + 1 where "id" = ?`,
+    sql: `with "closed" as (
+            update "carts" set "status" = 'completed', "anonymous_cart_token" = null, "version" = "version" + 1
+             where "id" = ? returning "id"
+          )
+          delete from "cart_items" i using "closed" c where i."cart_id" = c."id"`,
   };
 
   const basketCtx = () => ({ customerAccountId: MEMBER.id, organizationId: ORG, salesChannelId: channelId });
@@ -283,7 +288,7 @@ describe('carts — a change and an approval that meet', () => {
       const cartId = await basket(coupon);
       const outcome = await meeting(cartId, complete, change);
       expect(outcome).toMatchObject({ status: 'rejected', reason: { statusCode: 409, code: 'VERSION_CONFLICT' } });
-      expect(await stored(cartId)).toMatchObject({ status: 'completed', ...before });
+      expect(await stored(cartId)).toMatchObject({ ...before, status: 'completed', products: [] });
       expect(await reArms(cartId)).toEqual([]);
     });
 
@@ -333,11 +338,10 @@ describe('carts — a change and an approval that meet', () => {
 
     it('that meets an order placed from the cart is skipped', async () => {
       const cartId = await basket();
-      const current = await price(cartId);
       await sql(`update "cart_items" set "unit_price" = "unit_price" + 1 where "cart_id" = ?`, [cartId]);
       const outcome = await meeting(cartId, complete, () => refresh(cartId));
       expect(outcome).toMatchObject({ status: 'fulfilled' });
-      expect(await price(cartId)).toBe(current + 1);
+      expect(await stored(cartId)).toMatchObject({ status: 'completed', products: [] });
     });
   });
 
@@ -361,9 +365,29 @@ describe('carts — a change and an approval that meet', () => {
     ] as Array<[string, () => Promise<unknown>]>)('%s is added to the next cart', async (_name, add) => {
       const cartId = await basket();
       expect(await meeting(cartId, complete, add)).toMatchObject({ status: 'fulfilled' });
-      expect(await stored(cartId)).toMatchObject({ status: 'completed', products: [SEED_PRODUCT_101_ID] });
+      expect(await stored(cartId)).toMatchObject({ status: 'completed', products: [] });
       const open = await openBaskets();
       expect(open).toEqual([{ id: expect.not.stringMatching(cartId), products: [SEED_PRODUCT_102_ID] }]);
+    });
+
+    it("a guest's line is added to a new cart under the same token", async () => {
+      const service = h.container.resolve<CartService>('cartService');
+      const guest = { anonymousToken: randomUUID(), anonymousSalesChannelId: channelId };
+      const { cart } = await service.addItem(guest, { productId: SEED_PRODUCT_101_ID, quantity: 1 });
+      expect(
+        await meeting(cart.id, complete, () => service.addItem(guest, { productId: SEED_PRODUCT_102_ID, quantity: 1 })),
+      ).toMatchObject({ status: 'fulfilled' });
+      expect(
+        await sql(
+          `select c."status", c."anonymous_cart_token"::text as "token",
+                  array(select i."product_id"::text from "cart_items" i where i."cart_id" = c."id") as "products"
+             from "carts" c where c."id" = ? or c."anonymous_cart_token"::text = ? order by c."created_at"`,
+          [cart.id, guest.anonymousToken],
+        ),
+      ).toEqual([
+        { status: 'completed', token: null, products: [] },
+        { status: 'active', token: guest.anonymousToken, products: [SEED_PRODUCT_102_ID] },
+      ]);
     });
 
     it('a new quantity is refused, because the next cart does not hold the line', async () => {
@@ -373,7 +397,7 @@ describe('carts — a change and an approval that meet', () => {
         ok(call(MEMBER, 'PATCH', `/api/v1/cart/items/${line!.id}`, { quantity: 3 })),
       );
       expect(outcome).toMatchObject({ status: 'rejected', reason: { statusCode: 409, code: 'VERSION_CONFLICT' } });
-      expect(await sql(`select "quantity" from "cart_items" where "id" = ?`, [line!.id])).toEqual([{ quantity: 1 }]);
+      expect(await openBaskets()).toEqual([]);
     });
   });
 

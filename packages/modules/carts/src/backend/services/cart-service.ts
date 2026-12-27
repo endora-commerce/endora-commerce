@@ -773,7 +773,9 @@ export class CartService {
    *    `'report'` it is the line's `failed` outcome. When the cart is closed
    *    before a line is written — an order was placed from it — that line and
    *    the ones after it take steps 2 and 3 again with the buyer's next cart;
-   *    the lines already written stay where they are.
+   *    the lines already written stay where they are. Once a line is written, a
+   *    line below a minimum there is reported, with `'throw'` too: a refusal
+   *    would say that nothing was.
    *
    * `workingBasket` (a customer only, with `onLineError: 'throw'`) writes the
    * batch into a **fresh working basket** — a cart of the customer's on the
@@ -861,6 +863,7 @@ export class CartService {
     // The lines still to be judged and written: all of them, and again the rest
     // of them each time the cart is closed before a line is written.
     let remaining = resolvedLines;
+    let written = 0;
     for (let turn = 1; ; turn += 1) {
       const em = this.emFactory();
       let rejections: Map<number, CartBatchRejection>;
@@ -889,7 +892,7 @@ export class CartService {
           remaining,
           cart.salesChannelId,
         );
-        await this.#throwIfBelowMinimum(actor, rejections, remaining, options);
+        if (written === 0) await this.#throwIfBelowMinimum(actor, rejections, remaining, options);
       }
 
       // Step 3 — the accepted lines, in input order.
@@ -939,6 +942,7 @@ export class CartService {
       // The lines already written stay written, so the basket's bookkeeping
       // follows them even when a later line is about to be thrown.
       if (added > 0) await this.#invalidateRecomputeCache(cart.id);
+      written += added;
       if (rest.length === 0) break;
       remaining = rest;
     }

@@ -98,10 +98,10 @@ so a `pending` cart was always submitted from `not_required`.
 A change and a decision about the same cart wait for each other: whether the
 change moves the approval is decided on the cart as it is when it is written. A
 cart approved a moment earlier goes back to `pending`, and an approval that waited
-for a change is refused, because the cart is no longer `pending`. If an order was
-placed from the cart, or it was rejected, in the meantime, a product being added
-goes into the buyer's next cart; every other change is refused with
-`409 VERSION_CONFLICT` and nothing is saved.
+for a change is refused, because the cart is no longer `pending`. Once an order has
+closed the cart, or it was rejected, a product being added goes into the buyer's
+next cart; every other change is refused with `409 VERSION_CONFLICT` and nothing is
+saved.
 
 ### Approval by role
 

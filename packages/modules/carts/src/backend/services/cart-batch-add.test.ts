@@ -500,7 +500,7 @@ describe('addItems — resolution first (F1, FR-035)', () => {
 // ── a cart closed while the batch is written ────────────────────────────────
 
 describe('addItems — a cart closed before a line is written', () => {
-  /** An order is placed from the cart while the first line of `closesAt` is priced. */
+  /** The order of the cart closes it, which empties it, while the first line of `closesAt` is priced. */
   function closingRig(closesAt: string): Rig {
     let closed = false;
     const r: Rig = rig({
@@ -510,6 +510,7 @@ describe('addItems — a cart closed before a line is written', () => {
         if (p.id === closesAt && !closed) {
           closed = true;
           r.carts[0]!['status'] = 'completed';
+          r.items.splice(0, r.items.length, ...r.items.filter((i) => i['cartId'] !== 'cart-1'));
         }
         return { amount: '10.00', currency: 'PLN', priceListId: 'pl-1', isSale: false, bracketStartQuantity: 1, displayMode: 'gross_only' };
       },
@@ -517,7 +518,7 @@ describe('addItems — a cart closed before a line is written', () => {
     return r;
   }
 
-  it('the rest of the batch goes into the next cart; the lines written stay', async () => {
+  it('the rest of the batch goes into the next cart', async () => {
     const r = closingRig(A);
     const result = await r.service.addItems(
       ACTOR,
@@ -531,8 +532,7 @@ describe('addItems — a cart closed before a line is written', () => {
     expect(r.carts).toHaveLength(2);
     const next = r.carts[1]!.id;
     expect(result.cart.id).toBe(next);
-    expect(r.items.filter((i) => i['cartId'] === next).map((i) => i['productId'])).toEqual([A]);
-    expect(r.items.filter((i) => i['cartId'] === 'cart-1').map((i) => i['productId'])).toEqual([C, B]);
+    expect(r.items.map((i) => [i['cartId'], i['productId']])).toEqual([[next, A]]);
   });
 
   it('the rest is judged against the minimums with the next cart', async () => {
@@ -540,7 +540,31 @@ describe('addItems — a cart closed before a line is written', () => {
     // 5 held + 5 reach the minimum of 10 in the first cart; 5 alone do not in the next.
     const result = await r.service.addItems(ACTOR, [{ productId: C, quantity: 5 }], { onLineError: 'report' });
     expect(result.outcomes).toMatchObject([{ index: 0, status: 'below_minimum', minimum: 10 }]);
-    expect(r.items).toHaveLength(1);
+    expect(r.items).toHaveLength(0);
+  });
+
+  it("'throw' reports a line below a minimum there once a line was written", async () => {
+    const r = closingRig(C);
+    const result = await r.service.addItems(
+      ACTOR,
+      [
+        { productId: B, quantity: 1 },
+        { productId: C, quantity: 5 },
+      ],
+      { onLineError: 'throw', onBelowMinimum: 'throw' },
+    );
+    expect(result.outcomes).toMatchObject([
+      { index: 0, status: 'added' },
+      { index: 1, status: 'below_minimum', minimum: 10 },
+    ]);
+  });
+
+  it("'throw' still refuses the batch there while nothing was written", async () => {
+    const r = closingRig(C);
+    await expect(
+      r.service.addItems(ACTOR, [{ productId: C, quantity: 5 }], { onLineError: 'throw', onBelowMinimum: 'throw' }),
+    ).rejects.toMatchObject({ statusCode: 422, code: ERROR_CODES.PRODUCT_BELOW_MINIMUM_QUANTITY });
+    expect(r.items).toHaveLength(0);
   });
 });
 
