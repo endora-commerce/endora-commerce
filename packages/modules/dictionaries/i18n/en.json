@@ -195,5 +195,10 @@
   "error.hasDependentsHint": "Deactivate the entry instead, or first remove the records that use it.",
   "module.name": "Dictionary",
   "module.description": "Cross-module registry of countries, languages, and currencies — backs every dropdown, validator, and address-form picker on the storefront and admin.",
-  "module.nonDeactivatableReason": "The shared reference-data primitive — countries, units, document types — that every other surface validates and renders against."
+  "module.nonDeactivatableReason": "The shared reference-data primitive — countries, units, document types — that every other surface validates and renders against.",
+  "adminRoles.permission.dictionary.read": "View dictionary registry",
+  "action.view": "View",
+  "action.close": "Close",
+  "editor.viewTitle": "Details: {code}",
+  "editor.selectHintReadOnly": "Select an entry to see its details."
 }

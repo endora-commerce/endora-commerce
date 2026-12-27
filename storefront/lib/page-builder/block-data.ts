@@ -77,7 +77,7 @@ function blockDataSource(ctx: RequestContext, modules: ModulePresenceSet | undef
     ...(modules ? { isModulePresent: (moduleId: string) => modules.isPresent(moduleId) } : {}),
     fetchProductBySlug: async (slug) => {
       try {
-        return withDisplayPrice(await getProductBySlug(slug, ctx), ctx.locale);
+        return withDisplayPrice(await getProductBySlug(slug, ctx, { formerSlug: 'accept' }), ctx.locale);
       } catch (err) {
         // A product that is gone, or that this viewer may not see, is simply not in the block.
         if (err instanceof StorefrontApiError && err.status === 404) return null;

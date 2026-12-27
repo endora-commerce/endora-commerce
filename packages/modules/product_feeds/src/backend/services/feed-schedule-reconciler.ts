@@ -77,6 +77,11 @@ export interface FeedScheduleReconcilerDeps {
 /** How much of a refused setting value a warning quotes. */
 const LOGGED_VALUE_MAX_LENGTH = 64;
 
+function quoted(value: string): { value: string; length: number } {
+  const cut = value.length > LOGGED_VALUE_MAX_LENGTH;
+  return { value: cut ? `${value.slice(0, LOGGED_VALUE_MAX_LENGTH)}…` : value, length: value.length };
+}
+
 export class FeedScheduleReconciler {
   constructor(private readonly deps: FeedScheduleReconcilerDeps) {}
 
@@ -120,14 +125,7 @@ export class FeedScheduleReconciler {
     if (isValidCronExpression(cron)) return cron;
     this.deps.logWarn?.(
       'product_feeds: product_feeds.taxonomy_fetch_cron is not a valid cron expression; the default schedule is used',
-      {
-        value:
-          cron.length > LOGGED_VALUE_MAX_LENGTH
-            ? `${cron.slice(0, LOGGED_VALUE_MAX_LENGTH)}…`
-            : cron,
-        length: cron.length,
-        used: DEFAULT_TAXONOMY_FETCH_CRON,
-      },
+      { ...quoted(cron), used: DEFAULT_TAXONOMY_FETCH_CRON },
     );
     return DEFAULT_TAXONOMY_FETCH_CRON;
   }
@@ -136,6 +134,11 @@ export class FeedScheduleReconciler {
    * The desired state: every feed that is enabled **and** carries a complete
    * schedule. A feed missing either half has no scheduler, which is what makes
    * "disable the feed" a complete operation on its own.
+   *
+   * A stored schedule that is not a valid one has none either (issue #3486).
+   * BullMQ refuses its upsert but leaves the scheduler an older release made,
+   * and the job of that scheduler can neither run nor leave the queue. Left out
+   * here, `reconcile` removes both.
    */
   async desiredSpecs(): Promise<FeedScheduleSpec[]> {
     const feeds = await this.deps.emFactory().find(ProductFeed, {
@@ -144,12 +147,23 @@ export class FeedScheduleReconciler {
       scheduleTimezone: { $ne: null },
     });
     return feeds
-      .filter((feed) => !!feed.scheduleCron && !!feed.scheduleTimezone)
+      .filter((feed) => !!feed.scheduleCron && !!feed.scheduleTimezone && this.canRun(feed))
       .map((feed) => ({
         productFeedId: feed.id,
         pattern: String(feed.scheduleCron),
         timezone: String(feed.scheduleTimezone),
       }));
+  }
+
+  /** Whether BullMQ can run the stored schedule. Says so in the log where it cannot. */
+  private canRun(feed: ProductFeed): boolean {
+    const cron = String(feed.scheduleCron);
+    if (isValidCronExpression(cron)) return true;
+    this.deps.logWarn?.(
+      'product_feeds: the stored schedule of a feed is not a valid cron expression; the feed is not generated on schedule',
+      { feedId: feed.id, feed: feed.name, ...quoted(cron) },
+    );
+    return false;
   }
 
   /** Re-assert the whole desired state, then cache the next occurrences. */
@@ -175,7 +189,7 @@ export class FeedScheduleReconciler {
     // emitted the event this reacts to.
     try {
       const feed = await this.deps.emFactory().findOne(ProductFeed, { id: productFeedId });
-      if (!feed || !feed.enabled || !feed.scheduleCron || !feed.scheduleTimezone) {
+      if (!feed || !feed.enabled || !feed.scheduleCron || !feed.scheduleTimezone || !this.canRun(feed)) {
         await this.deps.scheduler.remove(productFeedId);
         await this.clearNextRunTime(productFeedId);
         return;

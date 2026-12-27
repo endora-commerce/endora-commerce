@@ -15,6 +15,8 @@ export interface UpsellLineViewModel {
   productName: string;
   productSlug: string;
   unitPrice: { amount: number; currency: string } | null;
+  /** The variants differ in price and `unitPrice` is the lowest. */
+  priceVariesByVariant?: boolean | undefined;
   /** The VAT rate this basket is charged for the product, a fraction; absent from an older backend. */
   vatRate?: number | null | undefined;
 }
@@ -26,6 +28,8 @@ interface UpsellStripProps {
   strings: {
     heading: string;
     noPriceLabel: string;
+    /** Said before the lowest price of a product whose variants differ in price. */
+    fromVariantsLabel: string;
   } & LinkedPriceLabels;
 }
 
@@ -55,6 +59,9 @@ export function UpsellStrip({ upsells, locale, strings }: UpsellStripProps): Rea
                     : 'font-mono text-[13px] font-normal italic text-muted'
                 }
               >
+                {u.unitPrice && u.priceVariesByVariant ? (
+                  <span className="block text-[11px] font-normal text-muted">{strings.fromVariantsLabel}</span>
+                ) : null}
                 {u.unitPrice ? (
                   <UpsellPrice price={u.unitPrice} vatRate={u.vatRate} locale={locale} labels={strings} />
                 ) : (

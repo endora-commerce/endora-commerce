@@ -23,10 +23,6 @@ import { makeCreateOrganizationInvitationCommand } from '../commands/organizatio
 import { makeRevokeOrganizationInvitationCommand } from '../commands/organization-invitation-revoke.command.js';
 import { noopOrgTemplateEmail, type OrgTemplateEmail } from './org-template-email.js';
 import type { OrganizationsTranslate } from './organizations-prose.js';
-import {
-  emitCustomerAccountCreated,
-  type OrganizationEventBus,
-} from './registration-service.js';
 
 /**
  * InvitationService (T173, FR-043).
@@ -113,7 +109,6 @@ export interface InvitationServiceDeps {
   readonly mailer?: EmailMailerPort | null;
   /** The address the redemption link starts with, for the sales channel the invitation is sent on (issue #3206). */
   readonly acceptBaseUrlFor?: (salesChannelId: string | null) => Promise<string>;
-  readonly events?: OrganizationEventBus;
   readonly templateEmail?: OrgTemplateEmail;
   /**
    * This module's bundle, for the role label the template e-mail shows
@@ -319,6 +314,23 @@ export class InvitationService {
   }
 
   /**
+   * Issue #3411 — whether `acceptByToken` would take this token: an invitation with that token
+   * exists, and is neither redeemed, revoked nor expired. Reads only. The account and Organization
+   * checks of `acceptByToken` are left to it, so a usable link can still be refused on submit, with
+   * the reason that refusal names.
+   */
+  async isUsable(rawToken: string): Promise<boolean> {
+    const em = this.deps.emFactory();
+    const invitation = await em.findOne(OrganizationInvitation, { tokenHash: sha256Hex(rawToken) });
+    return (
+      invitation !== null &&
+      !invitation.consumedAt &&
+      !invitation.revokedAt &&
+      invitation.expiresAt.getTime() > Date.now()
+    );
+  }
+
+  /**
    * The account insert and the invitation's `consumedAt` were one flush until
    * feature 075's Phase C, and they are two units of work now: the account is
    * `customer_accounts`' row, the invitation is this module's, and no port
@@ -409,10 +421,6 @@ export class InvitationService {
         customerAccountId: customer.id,
       }),
     );
-
-    if (this.deps.events) {
-      emitCustomerAccountCreated(this.deps.events, customer.id, invitation.organizationId);
-    }
 
     return { customerAccount: customer };
   }

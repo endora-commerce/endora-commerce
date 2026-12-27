@@ -21,7 +21,7 @@ const { CountriesTab } = await import('../../../../packages/modules/dictionaries
 describe('the sort order of a country', () => {
   it('says under the field what the number does in the shop, and explains it in the help', async () => {
     const user = userEvent.setup();
-    renderWithI18n(<CountriesTab />, { dictionaries: en });
+    renderWithI18n(<CountriesTab canWrite />, { dictionaries: en });
     await user.click((await screen.findAllByRole('button', { name: en['countries.addCountry'] }))[0]!);
 
     const field = await screen.findByRole('spinbutton', { name: new RegExp(en['field.sortOrder']) });

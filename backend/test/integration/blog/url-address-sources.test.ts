@@ -138,6 +138,9 @@ describe('blog address sources (213 T035)', () => {
         [addressClassKey('en-US', `/blog/${key('old-post')}`), 'former'],
       ]),
     );
+    // The entity behind a former key, for the pairs that are one (issue #3219); redirected while SEO is on.
+    expect(await posts.formerKeyTargets!(channelX, items)).toEqual(new Map([[addressClassKey('en-US', `/blog/${key('old-post')}`), ids.post]]));
+    expect(posts.redirectsFormerKeys!()).toBe(true);
     expect(await categories.classifyPaths(channelX, items)).toEqual(new Map([[addressClassKey('en-US', `/blog/${key('cat')}`), 'live']]));
   });
 

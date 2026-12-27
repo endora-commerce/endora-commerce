@@ -17,14 +17,12 @@ import type {
   OrganizationPermissionPort,
   OrganizationRoleReadPort,
 } from '@endora-commerce/contracts';
-import type { EventBus } from '@endora-commerce/platform/events';
 import type { OrganizationModerationService } from './services/organization-moderation-service.js';
 import type { OrganizationRestrictionService } from './services/organization-restriction-service.js';
 import type { OrganizationEffectivePriceListsService } from './services/organization-effective-pricelists-service.js';
 import type { OrganizationTaxIdValidationService } from './services/organization-tax-id-validation-service.js';
 import {
   RegistrationService,
-  type OrganizationEventBus,
   type RegistrationJoinRequests,
   type RegistrationRegistryLookup,
 } from './services/registration-service.js';
@@ -122,7 +120,6 @@ export interface OrganizationsModuleOptions {
   /** The channel an operator's invitation is sent for: the company's own (issue #3206). */
   companyChannel: NonNullable<InvitationServiceDeps['companyChannel']>;
   emFactory: () => EntityManager;
-  eventBus: EventBus;
   requireCustomer: (req: FastifyRequest, reply: unknown) => Promise<void>;
   resolveCustomerContext: (req: FastifyRequest) => {
     customerAccountId: string;
@@ -304,7 +301,6 @@ export function organizationsModule(options: OrganizationsModuleOptions) {
     const registrationService = new RegistrationService({
       emFactory: options.emFactory,
       commandBus: options.commandBus,
-      events: options.eventBus as OrganizationEventBus,
       accounts: { read: options.customerAccountRead, commands: options.customerAccountCommands },
       buyerSelfServiceGrants: options.buyerSelfServiceGrants,
       ...(options.dictionaryValidator ? { dictionaryValidator: options.dictionaryValidator } : {}),
@@ -329,7 +325,6 @@ export function organizationsModule(options: OrganizationsModuleOptions) {
       commandBus: options.commandBus,
       mailer,
       acceptBaseUrlFor: storefrontOriginFor,
-      events: options.eventBus as OrganizationEventBus,
       templateEmail: orgTemplateEmail,
       ...(options.translate ? { translate: options.translate } : {}),
       companyChannel: options.companyChannel,
@@ -441,7 +436,6 @@ export function organizationsModule(options: OrganizationsModuleOptions) {
         auditLogService: options.auditLogService,
         emailVerification: options.emailVerification,
         salesRepScope: options.salesRepScope,
-        eventBus: options.eventBus as OrganizationEventBus,
         addressService,
         ...(options.moderationService ? { moderationService: options.moderationService } : {}),
         ...(options.restrictionService ? { restrictionService: options.restrictionService } : {}),

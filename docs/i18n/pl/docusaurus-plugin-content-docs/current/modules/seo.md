@@ -1028,8 +1028,9 @@ zakresu już nie ma. Nadpisania kategorii i stron CMS pozostają bez zmian. Meta
 były tylko w nadpisaniu dla języka, należy wprowadzić ponownie w kanale i języku albo w zakresie
 globalnym.
 
-Tytuł i opis są skracane do 60 / 160 znaków z wielokropkiem. Skracanie odbywa się w jednej funkcji
-pomocniczej, więc zmiany limitów SEO wprowadza się w jednym miejscu.
+Wyprowadzony tytuł jest skracany do najwyżej 60 znaków, a wyprowadzony opis do najwyżej 160, na
+końcu słowa i z wielokropkiem. Wyprowadzony opis produktu podlega tej samej regule. Skracanie
+odbywa się w jednej funkcji pomocniczej, więc zmiany limitów SEO wprowadza się w jednym miejscu.
 
 ## Cofanie importu
 

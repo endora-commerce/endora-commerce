@@ -108,6 +108,7 @@
   "errors.PRICE_BOOK_ROW_OVERLAP": "Dwa wiersze tego samego zakresu nakładają się w przedziałach ilości.",
   "errors.PRICE_BOOK_ROW_SHAPE": "Niektóre wiersze cen są nieprawidłowe. Każdy błędny wiersz jest oznaczony przyczyną.",
   "errors.PRICE_BOOK_ROW_TARGET": "Wiersz ceny wskazuje produkt, wariant, kategorię lub wartość atrybutu, które nie istnieją albo nie mogą wybierać cen.",
+  "errors.PRICE_BOOK_SAVED_VIEW_NAME_TAKEN": "Masz już zapisany widok o tej nazwie na liście cenników. Wybierz inną nazwę.",
   "errors.PRICE_BOOK_STALE": "Ten cennik zmienił się od chwili otwarcia. Wczytaj go ponownie i zastosuj zmiany jeszcze raz.",
   "grid.reason.attribute_not_selectable": "Ten atrybut nie może wybierać cen.",
   "grid.reason.attribute_value_boolean": "Ten atrybut przyjmuje tak lub nie.",

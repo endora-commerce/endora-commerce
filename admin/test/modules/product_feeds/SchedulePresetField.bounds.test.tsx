@@ -48,6 +48,31 @@ describe('SchedulePresetField — a schedule that can never run (issue #3271)', 
     await expectNoAxeViolations(container);
   });
 
+  it('says a stored schedule with a repeated value stopped running, and why (issue #2950)', async () => {
+    // BullMQ 6 refuses a value named twice in one field, which BullMQ 5 ran:
+    // the feed ran until the upgrade and is idle after it.
+    const { container } = renderWithI18n(
+      <SchedulePresetField value={{ cron: '0 4 * * 0,7', timezone: 'UTC' }} onChange={vi.fn()} />,
+      BUNDLE_EN,
+    );
+    const input = screen.getByLabelText(FEEDS_EN['feeds.schedule.custom']!);
+    expect(input).toHaveValue('0 4 * * 0,7');
+    expect(input).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByText(CRON_EXPRESSION_PROBLEM_MESSAGES.weekday_value_repeated)).toBeTruthy();
+    expect(screen.getByText(FEEDS_EN['feeds.schedule.storedRepeated']!)).toBeTruthy();
+    expect(screen.queryByText(FEEDS_EN['feeds.schedule.storedInvalid']!)).toBeNull();
+    expect(screen.queryByText(FEEDS_EN['feeds.schedule.nextRun.unknown']!)).toBeNull();
+    await expectNoAxeViolations(container);
+  });
+
+  it('says so in Polish too', () => {
+    renderWithI18n(<SchedulePresetField value={{ cron: '0,0 4 * * *', timezone: 'UTC' }} onChange={vi.fn()} />, BUNDLE_PL, {
+      language: 'pl',
+    });
+    expect(screen.getByText(FEEDS_PL['errors.PRODUCT_FEED_SCHEDULE_INVALID.minute_value_repeated']!)).toBeTruthy();
+    expect(screen.getByText(FEEDS_PL['feeds.schedule.storedRepeated']!)).toBeTruthy();
+  });
+
   it('shows a refusal the server sent on the field', () => {
     renderWithI18n(
       <SchedulePresetField

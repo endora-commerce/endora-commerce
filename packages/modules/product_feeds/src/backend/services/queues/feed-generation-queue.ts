@@ -1,6 +1,7 @@
 import { Queue, Worker, type Processor, type QueueOptions, type WorkerOptions } from 'bullmq';
 import type { Redis } from 'ioredis';
 import { enterSystemScope, rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
+import { cronRepeatStrategy } from './cron-repeat-strategy.js';
 
 /**
  * BullMQ queues for the Product Feed module (feature 067, Principle X).
@@ -69,7 +70,7 @@ export function createFeedGenerationWorker(
       enterSystemScope(`product_feeds: generate feed ${job.data.productFeedId}`, () =>
         processor(job),
       ),
-    { connection: redis, concurrency: 2, ...overrides },
+    { connection: redis, concurrency: 2, settings: { repeatStrategy: cronRepeatStrategy }, ...overrides },
   );
 }
 

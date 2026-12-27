@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { uuidSchema, moneySchema, multilingualStringSchema } from './common.js';
 import { attributeValueTypeSchema } from './catalog.js';
+import { displayModeSchema } from './price-lists.js';
 
 // @endora-commerce/contracts — Compare module contracts (feature 007).
 //
@@ -66,6 +67,14 @@ export const comparisonProductSummarySchema = z.object({
    * on a channel where the product is not listed).
    */
   price: moneySchema.nullable(),
+  /**
+   * Issue #3195 — how the store shows this product's price to the reader. `price` is
+   * the net in every mode. Absent from an older backend and on a removed product:
+   * show the net, labelled net.
+   */
+  priceDisplayMode: displayModeSchema.optional(),
+  /** Issue #3195 — as {@link ProductSummary}'s `vatRate`; absent or `null`: show the net, labelled net. */
+  vatRate: z.number().finite().nonnegative().nullable().optional(),
   /**
    * False when the product is not currently sellable in the viewer's
    * channel — archived, channel-restricted, or otherwise refused. The

@@ -4,9 +4,7 @@ import type {
   CartAuditAction,
   CartAuditActorType,
 } from '../entities/cart-audit-entry.entity.js';
-import type { AuditPort, RecordAuditInput } from '@endora-commerce/platform/kernel';
-import { actorFromContext } from '@endora-commerce/platform/commands';
-import { getTenantContext } from '@endora-commerce/platform/tenancy';
+import type { AuditPort } from '@endora-commerce/platform/kernel';
 
 /**
  * Single writer for cart audit landings (feature 027 §R10). Every call
@@ -31,19 +29,12 @@ import { getTenantContext } from '@endora-commerce/platform/tenancy';
  * without its cart-detail counterpart. Both rows are built on ONE manager now
  * and land in one flush, which is what the paragraph above always said.
  *
- * The actor columns of the `audit_log_entries` row come from the ambient
- * TenantContext through `actorFromContext`, exactly as the Command Bus fills
- * them (issue #2502) — see {@link platformActorOf}. The cart audit feed still
- * records the caller's own actor in `cart_audit_entries.actor_id` /
- * `.actor_type`.
- *
- * A cart write that runs as a Command (issue #2474 — the approval submission
- * and decisions, the administrator's rejection, every line write and the
- * approval re-arm it causes) does not come here: it stages only the history
- * row, with {@link stageCartHistory}, and the Command Bus writes its audit-log
- * entry on the same transaction. What still comes here is the abandonment
- * sweep, the approval cascade and the re-arm the writes outside `CartService`
- * stage on their own manager (`CartApprovalService.reArmWithin`).
+ * It is the writer of **system** steps only (issue #2474): the abandonment
+ * sweep and the approval cascade, which run with no operator and no Command.
+ * Its input takes no other actor, and its `audit_log_entries` row names none.
+ * Every other cart write runs as a Command: it stages the history row with
+ * {@link stageCartHistory}, and the Command Bus writes its audit-log entry on
+ * the same transaction.
  */
 
 export interface CartAuditRecordInput {
@@ -58,6 +49,11 @@ export interface CartAuditRecordInput {
   /** Correlation id from the inbound request (X-Request-Id). */
   requestId?: string | null;
 }
+
+/** A step the system took on a cart: no buyer and no operator is its actor. */
+export type SystemCartAuditInput = Omit<CartAuditRecordInput, 'actorType' | 'actorId'> & {
+  actorType: Extract<CartAuditActorType, 'system' | 'sweep'>;
+};
 
 export class CartAuditService {
   constructor(private readonly auditLog: AuditPort) {}
@@ -84,8 +80,9 @@ export class CartAuditService {
    */
   recordWithin(
     em: EntityManager,
-    inputs: readonly CartAuditRecordInput[],
+    inputs: readonly SystemCartAuditInput[],
   ): CartAuditEntry[] {
+    // command-coverage-ignore: the one recorder of the system's own cart steps — the abandonment sweep and the approval cascade, with no operator and no Command in scope; its input admits no other actor.
     return inputs.map((input) => {
       const entry = stageCartHistory(em, input);
 
@@ -93,7 +90,6 @@ export class CartAuditService {
         action: `cart.${input.action}`,
         objectType: 'cart',
         objectId: input.cartId,
-        ...platformActorOf(input),
         stateBefore: input.fromState ? { state: input.fromState } : null,
         stateAfter: input.toState ? { state: input.toState } : null,
         ...(input.requestId !== undefined ? { requestId: input.requestId } : {}),
@@ -128,46 +124,4 @@ export function stageCartHistory(em: EntityManager, input: CartAuditRecordInput)
   });
   em.persist(entry);
   return entry;
-}
-
-type PlatformActorColumns = Pick<
-  RecordAuditInput,
-  'actorAdminUserId' | 'actorCustomerAccountId' | 'impersonatedCustomerAccountId'
->;
-
-/**
- * The actor columns of a cart action's platform audit entry (issue #2502).
- *
- * Read from the ambient TenantContext through `actorFromContext`, so a cart
- * entry names its actor the way every Command does:
- *  - a buyer acting for themselves → `actorCustomerAccountId`;
- *  - an operator acting as a buyer → `actorAdminUserId` (the real admin) and
- *    `impersonatedCustomerAccountId` (the buyer);
- *  - an admin → `actorAdminUserId`;
- *  - `system` / `sweep` → no actor, whatever context the step ran in.
- *
- * Where the context names neither a buyer nor an impersonation — the anonymous
- * cart merged at sign-in runs before the request is the customer's — a
- * `customer` or `org_admin` actor falls back to `actorCustomerAccountId`. It
- * never lands on `impersonatedCustomerAccountId`: that column means an
- * operator acted, and none did.
- */
-function platformActorOf(input: CartAuditRecordInput): PlatformActorColumns {
-  if (input.actorType === 'system' || input.actorType === 'sweep') return {};
-  const ctx = getTenantContext();
-  const actor = ctx ? actorFromContext(ctx) : null;
-  if (actor?.impersonatedCustomerAccountId) {
-    return {
-      actorAdminUserId: actor.actorAdminUserId,
-      impersonatedCustomerAccountId: actor.impersonatedCustomerAccountId,
-    };
-  }
-  if (actor?.actorCustomerAccountId) {
-    return { actorCustomerAccountId: actor.actorCustomerAccountId };
-  }
-  if (input.actorType === 'platform_admin') {
-    const adminUserId = actor?.actorAdminUserId ?? input.actorId ?? null;
-    return adminUserId ? { actorAdminUserId: adminUserId } : {};
-  }
-  return input.actorId ? { actorCustomerAccountId: input.actorId } : {};
 }

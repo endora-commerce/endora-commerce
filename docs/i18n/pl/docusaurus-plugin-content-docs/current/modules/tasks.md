@@ -89,7 +89,9 @@ ustawione przed przełączeniem zostają.
   którego moduł jest wyłączony, jest nazwany *Niedostępny rekord*, bez
   odnośnika. *Sortuj według* porządkuje listę według chwili utworzenia lub
   ostatniej zmiany, terminu, priorytetu, statusu (w kolejności przebiegu),
-  numeru albo tytułu. Przechodzi się po niej stronami do przodu i do tyłu;
+  numeru albo tytułu. Sortują też nagłówki kolumn z tymi wartościami: naciśnij
+  nagłówek, aby sortować według niego, a drugi raz, aby odwrócić kolejność.
+  Przechodzi się po niej stronami do przodu i do tyłu;
   *Wierszy na stronę* ustala, ile zadań pokazuje strona, najwyżej 100,
   i jest zapamiętywane dla ciebie.
 - **Tablica** ma jedną kolumnę na status, w kolejności przebiegu; każda podaje,
@@ -102,25 +104,31 @@ ustawione przed przełączeniem zostają.
   jest odrzucane, a karta zostaje na miejscu. Bez uprawnienia do zmieniania
   zadań tablicę można oglądać, ale nie przenosić kart.
 - **Filtry**, te same dla listy i tablicy. Zawsze widoczne: wyszukiwanie po
-  numerze lub tytule, status, osoby przypisane (ktokolwiek, ty albo nikt),
+  numerze lub tytule, status, osoby przypisane (ktokolwiek, ty, nikt albo
+  osoba wyszukana po imieniu i nazwisku),
   termin od i do oraz tylko zadania po terminie. *Więcej filtrów* otwiera
-  pozostałe — otwarte lub zamknięte, utworzone przez (ktokolwiek albo ty),
+  pozostałe — otwarte lub zamknięte, utworzone przez (ktokolwiek, ty
+  albo osoba wyszukana po imieniu i nazwisku),
   priorytet, etykiety (każda wybrana), tylko podzadania, tylko zadania główne
   albo tylko zadania z podzadaniami, tylko twoje szkice (*Tylko moje szkice*),
   tylko zadania prywatne i pola niestandardowe zadań oznaczone jako filtry
   listy — a gdy jest zamknięte, podaje, ile z nich jest w użyciu. *Pokaż na liście zadań* w panelu
   *Zadania* otwiera listę zadań jednego rekordu, a *Pokaż wszystkie zadania*
-  wraca do całości.
+  wraca do całości. Do wyboru są osoby, które utworzyły zadanie widoczne dla
+  ciebie albo są do niego przypisane, także dezaktywowane — tylko po imieniu
+  i nazwisku, nigdy po adresie e-mail.
 - **Zapisane widoki** przechowują zestaw filtrów pod nazwą, tylko dla ciebie
   albo udostępniony każdemu, kto może przeglądać zadania, i działają tak samo
   dla listy i tablicy. Zmienić albo usunąć widok może tylko osoba, która go
   zapisała, albo administrator platformy. Widok, który wskazuje status,
-  priorytet, etykietę albo osobę, której już nie ma, nadal się otwiera — pomija
-  tę wartość i mówi o tym.
+  priorytet albo etykietę, której już nie ma, nadal się otwiera — pomija tę
+  wartość i mówi o tym. Osoba, której nie ma przy żadnym zadaniu widocznym dla
+  ciebie, jest pokazana jako *Nieznana osoba*.
 
 **Moje zadania** (`/tasks/mine`) to twoja otwarta praca: opublikowane zadania
 przypisane do ciebie, które nie są zamknięte, najpierw te z najbliższym
-terminem, na końcu te bez terminu, jako lista albo tablica, z tymi samymi
+terminem, na końcu te bez terminu, dopóki nie wybierzesz innej kolejności,
+jako lista albo tablica, z tymi samymi
 filtrami. Twoich szkiców tu nie ma — znajdziesz je filtrem *Tylko moje
 szkice* na ekranie **Zadania**. Przycisk **Dzienne podsumowanie** w nagłówku
 strony mówi, czy twoje podsumowanie jest włączone i o której godzinie; naciśnij
@@ -527,6 +535,7 @@ dokładnie tak jak zadanie, które nie istnieje.
 | `POST /:id/links`; `DELETE /:id/links/:linkId` | `tasks:write` | `{ kind, id }` → `201` nowe powiązanie, `200` istniejące; `422` `TASK_LINK_INVALID`. |
 | `GET`, `POST /:id/reminders`; `DELETE /:id/reminders/:reminderId` | `tasks:read` do listy, `tasks:write` do dodania | `{ remindAt }` albo `{ offsetMinutes }` oraz `recipientIds`; `422` `TASK_REMINDER_INVALID`. Usuwa je jego autor albo posiadacz `tasks:write`. |
 | `GET /lookups/assignees`, `/lookups/mentionable`, `/lookups/documents`, `/lookups/records`, `/lookups/contexts` | `tasks:write` (`mentionable`: `tasks:read`) | Listy wyboru: osoby przypisane, osoby do wspomnienia, lista dokumentów pod `@@` (grupy `order`, `quote_request`, `task`, `opportunity`, `project`, każda dla jej czytelników, gdy jej moduł jest włączony), cele powiązań oraz projekty z etapami. |
+| `GET /lookups/people` | `tasks:read` | Osoby, po których można filtrować listę: `?q=` (część imienia lub nazwiska) albo `?id=` (najwyżej 20, nie oba naraz) → `{ data: { id, name }[] }`, najwyżej 20 — twórcy zadań widocznych dla pytającego i osoby do nich przypisane. Nigdy adres e-mail: osoba bez imienia i nazwiska dostaje neutralną etykietę, a identyfikator spoza tego grona jest pomijany. |
 | `GET /custom-field-filters` | `tasks:read` | Pola niestandardowe zadań, których można użyć jako filtrów listy. |
 | `GET /workflow`; `POST /statuses`; `PUT /statuses/order`; `PATCH`, `DELETE /statuses/:code`; `PUT /transitions` | `tasks:read` do odczytu, `tasks:configure` do zmian | Każdy zapis zwraca cały przebieg; `422` `TASK_WORKFLOW_INVALID` (`details.rule`); usunięcie używanego statusu wymaga `?replacement=`; `409` `TASK_STATUS_IN_USE_TOO_MANY` powyżej 5000 zadań. `PUT /statuses/order` przyjmuje `{ orderedCodes }`, każdy skonfigurowany status dokładnie raz w nowej kolejności; wszystko inne — kod, który nie jest skonfigurowany, pominięty lub powtórzony status — daje `409` `ORDER_STALE` i listę należy wczytać ponownie. `PUT /priorities/order` działa tak samo dla priorytetów. |
 | `GET`, `POST /priorities`; `PUT /priorities/order`; `PATCH`, `DELETE /priorities/:code` | `tasks:read` do odczytu, `tasks:configure` do zmian | Jak statusy; `replacement` może być `none`. |

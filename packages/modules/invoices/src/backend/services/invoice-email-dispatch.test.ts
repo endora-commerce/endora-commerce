@@ -80,3 +80,71 @@ describe('invoice e-mail attachment (FR-093)', () => {
     ).rejects.toBeInstanceOf(ModuleDisabledError);
   });
 });
+
+/** Issue #3387 — the invoice of an order another Organization pays for reaches its people as well. */
+describe('the payer of the order', () => {
+  const PAYER = {
+    recipients: [
+      { customerAccountId: 'p1', email: 'accounting@payer.example' },
+      { customerAccountId: 'p2', email: 'Buyer@Example.com' },
+    ],
+    orderPagePath: '/paid-orders/ORDER',
+  };
+  const settings: InvoiceEmailDispatchDeps['settingsService'] = {
+    async get<T>(code: string, _channel: string | null, schema: z.ZodType<T>): Promise<T> {
+      return schema.parse(code === INVOICES_SETTING_CODES.EMAIL_DELIVERY_MODE ? 'attachment' : 'https://shop.example');
+    },
+  };
+  const render = () => vi.fn(async () => ({ bytes: new Uint8Array([0x25]) }));
+  const urlOf = (input: TransactionalEmailSendInput) => (input.variables as { invoice: { downloadUrl: string } }).invoice.downloadUrl;
+
+  it('gets the same e-mail with a link to its own page; somebody who is also the buyer gets one', async () => {
+    const sent: TransactionalEmailSendInput[] = [];
+    const pdf = render();
+    const result = await new InvoiceEmailDispatcher({
+      ...deps({ send: async (input) => (sent.push(input), { status: 'sent' }) }, pdf),
+      settingsService: settings,
+      resolvePayerNotice: async () => PAYER,
+    }).dispatch(DETAIL.id);
+    expect(result).toEqual({ sent: true });
+    expect(sent.map((m) => [m.to, m.messageId, urlOf(m)])).toEqual([
+      ['accounting@payer.example', `invoice_issued:${DETAIL.id}:payer:p1`, 'https://shop.example/paid-orders/ORDER'],
+      ['buyer@example.com', `invoice_issued:${DETAIL.id}`, `https://shop.example/orders/${DETAIL.orderId}`],
+    ]);
+    expect(sent.every((m) => m.attachments?.length === 1)).toBe(true);
+    expect(pdf).toHaveBeenCalledTimes(1);
+  });
+
+  it('a message to the payer that fails leaves the buyer\'s alone, and is logged', async () => {
+    const logged: string[] = [];
+    const sent: string[] = [];
+    const result = await new InvoiceEmailDispatcher({
+      ...deps(
+        {
+          send: async (input) => {
+            if (input.to === 'accounting@payer.example') throw new Error('smtp');
+            sent.push(input.to);
+            return { status: 'sent' };
+          },
+        },
+        render(),
+      ),
+      resolvePayerNotice: async () => PAYER,
+      log: (message) => void logged.push(message),
+    }).dispatch(DETAIL.id);
+    expect(result).toEqual({ sent: true });
+    expect(sent).toEqual(['buyer@example.com']);
+    expect(logged).toEqual(["[invoices] the payer's invoice e-mail was not sent"]);
+  });
+
+  it('is told also when the buyer has no address', async () => {
+    const sent: string[] = [];
+    const result = await new InvoiceEmailDispatcher({
+      ...deps({ send: async (input) => (sent.push(input.to), { status: 'sent' }) }, render()),
+      resolveRecipientEmail: async () => null,
+      resolvePayerNotice: async () => PAYER,
+    }).dispatch(DETAIL.id);
+    expect(result).toEqual({ sent: false, reason: 'no_recipient' });
+    expect(sent).toEqual(['accounting@payer.example', 'Buyer@Example.com']);
+  });
+});

@@ -18,7 +18,7 @@ import {
 import type { Command, CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { Organization } from '../entities/organization.entity.js';
-import { RegistrationService, type OrganizationEventBus } from './registration-service.js';
+import { RegistrationService } from './registration-service.js';
 import type { RegistrationConflictDecision } from './registration-conflict-policy.js';
 import { sealedBuyerSelfServiceGrants } from '@endora-commerce/test-kit/command-hooks';
 import { manifest } from '../../manifest.js';
@@ -112,7 +112,6 @@ function harness(options: Options = {}) {
     buyerSelfServiceGrants,
     emFactory: () => em,
     commandBus,
-    events: { emit: () => undefined } as unknown as OrganizationEventBus,
     accounts: {
       read: {
         findByEmail: async () => {

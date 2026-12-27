@@ -85,10 +85,11 @@ wartości drukuje się jako puste; pole z literówką drukuje się tak, jak je w
 aktywny język treści: kupujący otrzymuje układ w języku, w którym wyświetlany jest sklep, a w jego
 braku w języku o tym samym języku bazowym, a potem po angielsku lub w pierwszym języku szablonu;
 nazwy produktów i atrybutów, daty i ceny są drukowane w tym języku. Wybór języka, którego szablon
-jeszcze nie ma, pozwala zacząć go od kopii edytowanego języka. Faktury są drukowane wyłącznie po
-polsku, dlatego edytor faktury nie oferuje wyboru języka. Pusta etykieta bloku faktury jest
-drukowana po polsku, podobnie jak stopka z pustą treścią; układ wbudowany pozostawia je wszystkie
-puste. Etykieta, którą wpiszesz, jest drukowana dokładnie tak, jak ją wpisano, w dowolnym języku.
+jeszcze nie ma, pozwala zacząć go od kopii edytowanego języka. Faktura jest drukowana
+w językach, w których ją wystawiono, z jednego układu, dlatego edytor faktury nie oferuje wyboru
+języka. Pusta etykieta bloku faktury jest drukowana w tych językach, podobnie jak stopka z pustą
+treścią; układ wbudowany i nowy blok pozostawiają je wszystkie puste. Etykieta, którą wpiszesz, jest
+drukowana dokładnie tak, jak ją wpisano, jeden raz, w dowolnym języku.
 Własne słowa zapytania ofertowego — pusta etykieta bloku, status, nazwy kolumn i sum, tak i nie —
 działają w każdym języku włączonym na ekranie Języki: obowiązuje brzmienie ustawione dla modułu
 zapytań ofertowych na ekranie Tłumaczenia, w kanale sprzedaży oferty, a to, czego nie

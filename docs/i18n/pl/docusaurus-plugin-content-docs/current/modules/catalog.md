@@ -24,7 +24,7 @@ w obu przypadkach każda cena podaje swoją walutę. Niepoprawny kod jest odrzuc
 | Metoda i ścieżka | Kto | Przeznaczenie |
 | --- | --- | --- |
 | `GET /api/v1/catalog/products` | storefront / klucz API | Lista, wyszukiwanie i filtrowanie produktów w aktywnym kanale sprzedaży; `?page=` odczytuje jedną numerowaną stronę w domyślnej kolejności — zob. [Numerowane strony](#numbered-pages) |
-| `GET /api/v1/catalog/products/:idOrSlug` | storefront | Szczegóły produktu (bez kwoty, gdy tryb wyświetlania cen oglądającego to *Żaden*); `?include=content` dodaje treść Page Buildera produktu ([Treść produktu](./catalog/product-content.md)) |
+| `GET /api/v1/catalog/products/:idOrSlug` | storefront | Szczegóły produktu (bez kwoty, gdy tryb wyświetlania cen oglądającego to *Żaden*); `?include=content` dodaje treść Page Buildera produktu ([Treść produktu](./catalog/product-content.md)); `?formerSlug=accept` znajduje go także po kluczu globalnym, który miał wcześniej ([Bloki zachowują produkt](./catalog/url-keys-and-redirects.md#blocks-keep-the-product)) |
 | `GET /api/v1/catalog/categories` | storefront | Zagnieżdżone drzewo kategorii |
 | `GET /api/v1/catalog/categories/:id/content` | storefront | Treść strony jednej kategorii, dobrana do języka wywołującego |
 | `GET /api/v1/catalog/filters?q&filter[category]&filter[attr.<key>]` | storefront | Atrybuty, po których można filtrować w aktywnym kanale sprzedaży, z liczbą produktów przy każdej opcji, liczoną wśród produktów pokazywanych przez listę obok: produktów widocznych dla wywołującego, zawężonych tymi samymi `q`, `filter[category]` i `filter[attr.<key>]` co w `GET /api/v1/catalog/products` — zob. [Liczniki filtrów](#facet-counts) |
@@ -103,7 +103,10 @@ wybraną wartością atrybutu.
   liczbowy, cenowy lub datowy (`range`) jest pomijany, gdy żaden liczony produkt nie ma jego
   wartości. Wartość opróżniona dla kanału lub języka to brak wartości, tak w opcjach, jak i w
   zakresach.
-- Zakres cen (`minPrice`, `maxPrice`) nie zawęża liczników.
+- Zakres cen (`minPrice`, `maxPrice`) zawęża liczniki tak samo jak listę, według cen wywołującego.
+  Dopóki te ceny nie są zapisane (tuż po pierwszej wizycie w nowym kanale, walucie albo cenniku
+  kupującego), liczniki pomijają zakres. Strona, która ukrywa ceny, odrzuca go z
+  `400 PRICE_ORDERING_UNAVAILABLE`, tak jak lista.
 - `filter[attr.<key>]` wskazujący atrybut, który nie jest filtrowalny, jest odrzucany z
   `400 FILTER_NOT_ALLOWED`, tak samo jak na liście.
 - Bez żadnego z tych parametrów liczniki obejmują, jak dotąd, wszystkie produkty, które wywołujący
@@ -228,8 +231,10 @@ niego nie czeka.
 | --- | --- |
 | `filter[category]=<slug>` | Kategorii i jej aktywnych podkategorii, o ile pokazuje je kanał sprzedaży. Slug, który nie wskazuje aktywnej kategorii pokazywanej w kanale, daje `0` |
 | `filter[attr.<key>]=<value>`, powtarzalny | Wybranych wartości, w znaczeniu listy: wartości jednego atrybutu są alternatywami, różne atrybuty muszą pasować wszystkie |
+| `minPrice`, `maxPrice` | Produktów, których cena dla wywołującego mieści się w zakresie, tak jak filtruje nimi lista |
 
-Pozostałe parametry są pomijane. `filter[attr.<key>]` wskazujący atrybut, który nie jest
+Pozostałe parametry są pomijane. Strona, która ukrywa ceny, odrzuca zakres cen z
+`400 PRICE_ORDERING_UNAVAILABLE`. `filter[attr.<key>]` wskazujący atrybut, który nie jest
 filtrowalny, jest odrzucany z `400 FILTER_NOT_ALLOWED`, tak jak odrzuca go lista. Odpowiedź to
 `{ "totalItems": 240 }`:
 
@@ -246,6 +251,9 @@ filtrowalny, jest odrzucany z `400 FILTER_NOT_ALLOWED`, tak jak odrzuca go lista
   5 sekund. Gdy go osiągnie, odpowiedź to `{ "totalItems": null }`, a ten wynik jest zapamiętywany
   na minutę, więc lista nie jest liczona od nowa przy każdym żądaniu. Storefront pokazuje wtedy
   odnośniki „poprzednia” i „następna” bez numerów stron.
+- **Z zakresem cen jest liczona przy każdym żądaniu**, według cen wywołującego, i nie jest
+  przechowywana. Zmiana ceny dociera do niej w ciągu około minuty. Dopóki ceny wywołującego nie są
+  zapisane, odpowiedź to `null`.
 - **Jest zawsze odczytywana z PostgreSQL**, niezależnie od `CATALOG_SEARCH_BACKEND`.
 
 Jak każdy publiczny odczyt podlega globalnemu limitowi żądań platformy (`BACKEND_RATE_LIMIT_MAX`).
@@ -388,9 +396,16 @@ Na stronie modułu `price_lists` opisano, jak wybierana jest cena, którą płac
   zawsze są przed produktami bez ceny. Porządek według ceny zawsze pochodzi z PostgreSQL, nigdy z
   indeksu wyszukiwania. Przechodzenie kursorem przez porządek według ceny pokazuje każdy produkt raz,
   o ile jego cena się w tym czasie nie zmienia; produkt, którego cena zmieni się w trakcie, może
-  pojawić się dwa razy albo wcale, jak przy każdym kursorze po bieżącej cenie. Strona może być krótsza,
-  a nawet pusta, i mimo to mieć dalszy ciąg (`hasMore: true`), gdy większość odczytanych wierszy jest
-  ukryta przed oglądającym; wtedy należy podążyć za jej kursorem.
+  pojawić się dwa razy albo wcale, jak przy każdym kursorze po bieżącej cenie. Strona w porządku
+  według ceny może być krótsza, a nawet pusta, i mimo to mieć dalszy ciąg (`hasMore: true`), gdy
+  większość odczytanych wierszy jest ukryta przed oglądającym; wtedy należy podążyć za jej kursorem.
+  Zakres cen w innym porządku odczytuje tylko pasujące produkty, więc strony są pełne aż do końca
+  listy, a zakres, do którego nic nie pasuje, mówi to przy pierwszym żądaniu. Produkt, którego cena
+  właśnie wyszła poza zakres, znika ze swojej strony. Zapisane ceny są odświeżane w ciągu około
+  minuty od zmiany; do tego czasu może brakować produktu, którego cena właśnie weszła w zakres,
+  a liczba produktów może się różnić od listy. Gdy wiele cen właśnie wyszło poza zakres albo ceny
+  oglądającego nie są jeszcze zapisane, strona może być krótsza lub pusta i mimo to mieć dalszy ciąg;
+  wtedy należy podążyć za jej kursorem.
   Kursor porządku według ceny i zakresu cen jest zapieczętowany: nie da się go odczytać ani zmienić,
   bo miejsce, od którego prowadzi dalej, może być produktem, którego oglądający nie widzi. Kursor,
   którego nie da się otworzyć — zmieniony, wydany przez wersję sprzed pieczętowania albo przed zmianą
@@ -424,9 +439,8 @@ Na stronie modułu `price_lists` opisano, jak wybierana jest cena, którą płac
 - **Własną stawkę `vatRate` ma też każdy produkt powiązany, droższy zamiennik i pozycja zestawu.** W
   sklepie pokazującym tylko ceny brutto ich ceny na stronie produktu są cenami brutto, każda według
   własnej stawki. W sklepie pokazującym obie ceny te małe kafelki mają miejsce na jedną: cenę netto z
-  oznaczeniem „netto”. Tak samo jest w blokach produktów na stronach z treścią i w podpowiedziach
-  pod polem wyszukiwania. Podpowiedź nie zawiera stawki, więc w sklepie pokazującym tylko ceny brutto
-  pozostaje przy niej cena netto z oznaczeniem „netto”.
+  oznaczeniem „netto”. Tak samo jest w blokach produktów na stronach z treścią, w podpowiedziach
+  pod polem wyszukiwania, w porównaniu produktów i przy droższych zamiennikach w koszyku.
 
 Dla programistów: ścieżki list wyceniają całą stronę jednym zbiorczym wywołaniem —
 `resolveListingPrices` albo `resolveListingPriceDetails` tam, gdzie strona pokazuje podział
@@ -440,8 +454,9 @@ produktów, kategorii i atrybutów publikują zdarzenia, które subskrybuje `pri
 pamięć podręczną cen i oznaczają na powierzchni cen produkty, których dotyczy każde zdarzenie, do
 odświeżenia przez workera powierzchni.
 
-`vatRate` jest ustalana dla każdej odpowiedzi przez `createProductTaxRateResolver`
-(`@endora-commerce/contracts`) — tę samą regułę, której używa koszyk — na podstawie
+`vatRate` jest ustalana dla każdej odpowiedzi przez `createBuyerTaxRateReader`
+(`@endora-commerce/contracts`), który odczytuje profil podatkowy kupującego raz na żądanie i stosuje tę
+samą regułę, której używa koszyk — na podstawie
 `organizationTaxProfilePort` modułu `organizations` i `taxService` modułu `taxes`. Zależy wyłącznie
 od organizacji oglądającego, więc podlega tej samej regule pamięci podręcznej co cena: odpowiedź dla
 oglądającego wskazującego organizację ma `Cache-Control: private, no-store`, a odpowiedzią, którą
@@ -568,7 +583,9 @@ Dla integracji `GET /api/v1/admin/catalog/products` i
 `out`) — na liście jako parametry zapytania, a w `resolve-ids` jako pola treści żądania. Błędna
 wartość daje `400 VALIDATION_FAILED` ze wskazaniem pola. Lista zwraca obok strony pole
 `stockFilterAvailable`: `false`, gdy moduł Magazyn jest wyłączony, a wtedy żądanie z `stock` daje
-`503 MODULE_DISABLED` zamiast pominąć filtr. Kształty to `adminProductListFiltersSchema`
+`503 MODULE_DISABLED` zamiast pominąć filtr. Sama lista przyjmuje też `slugs`: najwyżej 50 kluczy globalnych
+oddzielonych przecinkami; zob. [Bloki zachowują produkt](./catalog/url-keys-and-redirects.md#blocks-keep-the-product).
+Kształty to `adminProductListFiltersSchema`
 i `resolveProductIdsRequestSchema` w `@endora-commerce/contracts`.
 
 ### Według wartości atrybutu {#by-attribute-value}

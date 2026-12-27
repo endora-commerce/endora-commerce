@@ -182,7 +182,7 @@ const account: Command<CustomerAccountRecord> = {
 
 function register(vatStatus: 'vat_payer' | 'reverse_charge') {
   const command = makeRegisterOrganizationCommand(
-    { events: { emit: () => undefined } as never, buyerSelfService: GRANTS.grant('organizations', 'organization.register') },
+    { buyerSelfService: GRANTS.grant('organizations', 'organization.register') },
     {
       request: { organization: { name: 'Acme', taxId: 'PL5260001246', vatStatus } } as never,
       taxId: 'PL5260001246',
