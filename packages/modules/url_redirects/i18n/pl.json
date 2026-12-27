@@ -121,6 +121,8 @@
   "health.kept_by_owner": "Utrzymywane przez właściciela",
   "health.kept_by_owner_inactive": "Utrzymywane przez właściciela, nie przekierowuje przy wyłączonym SEO",
   "tier.lazy": "Dla zalogowanych kupujących, którzy widzą cel, tylko gdy strony nie znaleziono",
+  "loop.self": "Prowadzi z powrotem do siebie.",
+  "loop.with": "W pętli z:",
   "list.tier.lazy": "Tylko zalogowani kupujący",
   "targetKind.path": "Ścieżka w sklepie",
   "targetKind.url": "Adres https://",

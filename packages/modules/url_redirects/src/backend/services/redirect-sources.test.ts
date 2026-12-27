@@ -61,6 +61,7 @@ function rule(id: string, source: string, overrides: Partial<CompilerRule> = {})
     enabled: true,
     origin: 'manual',
     createdAt: new Date(Date.UTC(2026, 0, 1, 0, 0, seq)),
+    updatedAt: new Date(Date.UTC(2026, 0, 1, 0, 0, seq)),
     ...overrides,
   };
 }
@@ -138,7 +139,7 @@ async function portFor(channelId: string, anonymousAccess = true) {
   const result = await compileChannel({
     channel: channel(channelId, { anonymousAccess }),
     rules: RULES,
-    allowedHosts: [],
+    allowedHosts: [], ownHosts: [],
     sources,
     previous: null,
   });

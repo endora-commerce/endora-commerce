@@ -94,6 +94,19 @@ describe('FeedSettingsForm — a stored schedule that can never run (issue #3271
     expect(screen.getByText(FEEDS_EN['feeds.schedule.storedInvalid']!)).toBeTruthy();
   });
 
+  it('says a stored schedule with a repeated value stopped running, and still saves the rest (issue #2950)', async () => {
+    renderForm({ ...FEED, schedule: { cron: '0,0 3 * * *', timezone: 'UTC' } });
+    expect(cronInput()).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByText(FEEDS_EN['errors.PRODUCT_FEED_SCHEDULE_INVALID.minute_value_repeated']!)).toBeTruthy();
+    expect(screen.getByText(FEEDS_EN['feeds.schedule.storedRepeated']!)).toBeTruthy();
+    const name = screen.getByLabelText(FEEDS_EN['feeds.create.name']!);
+    await userEvent.clear(name);
+    await userEvent.type(name, 'Renamed');
+    await userEvent.click(saveButton());
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
+    expect(update.mock.calls[0]![1]).not.toHaveProperty('schedule');
+  });
+
   it('saves the rest of the form without sending the stored schedule back', async () => {
     renderForm();
     const name = screen.getByLabelText(FEEDS_EN['feeds.create.name']!);

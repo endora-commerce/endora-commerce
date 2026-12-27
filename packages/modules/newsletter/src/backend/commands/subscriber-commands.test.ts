@@ -699,18 +699,15 @@ describe('the services run every subscriber write on the bus (issue #1381)', () 
   ) {
     const subscribers = new NewsletterSubscriberService({
       emFactory: () => h.em,
-      optIn: {
-        resolveMode: async () => 'single',
-        mintConfirmToken: async () => 'token',
-      } as never,
+      optIn: { resolveMode: async () => 'single' } as never,
       resolveDefaultChannelId: async () => DEFAULT_CHANNEL,
-      links: { confirm: (t) => `c?${t}`, unsubscribe: (t) => `u?${t}` },
+      confirmationEmail: { deliver: async () => ({ status: 'not_due' }) },
       customerAccounts: { findVerifiedByEmails: async () => [] },
       commandBus: h.bus,
       consentCatalog: { resolveSubmission },
       emitEvent: (name) => events.push(name),
     });
-    const admin = new NewsletterSubscriberAdminService(() => h.em, h.bus, { heldByAnother: async () => new Set() });
+    const admin = new NewsletterSubscriberAdminService(() => h.em, h.bus, { runningOf: async () => ({ owned: [], sameAddress: null }) });
     return { subscribers, admin };
   }
 

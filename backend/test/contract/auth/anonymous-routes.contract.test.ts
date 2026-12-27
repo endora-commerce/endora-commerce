@@ -17,7 +17,7 @@ const WITHOUT_THE_HOOK: Readonly<Record<string, string>> = {
   'POST /api/v1/storefront/url-redirects/telemetry': 'Counts addresses of pages, for no customer.',
   'POST /api/v1/communication-consents/withdraw': 'Its service redeems the link in the system scope.',
   'POST /api/v1/communication-consents/withdraw/check': 'Its service reads the link in the system scope.',
-  'POST /api/v1/newsletter/unsubscribe': 'Subscribers belong to no organization.',
+  'POST /api/v1/newsletter/unsubscribe': 'Ends the subscription of the link in the system scope, whoever is signed in.',
 };
 /** The one address a sign-in comes back to with `GET`. */
 const SIGN_IN_BY_GET = 'GET /api/v1/auth/customer/oauth/:provider/callback';

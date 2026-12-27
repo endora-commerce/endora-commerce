@@ -1,7 +1,9 @@
+import { LockMode } from '@mikro-orm/core';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { CustomerAccountReadPort, ObjectStoragePort } from '@endora-commerce/contracts';
 import type { Command, CommandBus, ErasureGrant } from '@endora-commerce/platform/commands';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
+import { withoutDeductionReasons } from '../domain/settlement-decision.js';
 import { ReturnCase } from '../entities/return-case.entity.js';
 import { ReturnCaseAttachment } from '../entities/return-case-attachment.entity.js';
 import { ReturnCaseItem } from '../entities/return-case-item.entity.js';
@@ -194,6 +196,7 @@ export function eraseReturnPersonalDataCommand(
           { contact: null, returnAddress: null, personalDataErasedAt: at },
         );
         await em.nativeUpdate(ReturnCaseItem, { returnCaseId: { $in: caseIds }, deductionReason: { $ne: null } }, { deductionReason: null });
+        await eraseDecisionReasons(em, caseIds);
       }
       if (fileIds.length > 0) await em.nativeDelete(ReturnCaseAttachment, { id: { $in: fileIds } });
       return {
@@ -203,6 +206,22 @@ export function eraseReturnPersonalDataCommand(
       };
     },
   };
+}
+
+/**
+ * Issue #2903 — the same reasons inside the decision of an unfinished
+ * settlement. The settlement still finishes: a document it issues then states
+ * the generic wording.
+ */
+export async function eraseDecisionReasons(em: EntityManager, caseIds: readonly string[]): Promise<void> {
+  const unfinished = await em.find(
+    ReturnCase,
+    { id: { $in: [...caseIds] }, settlementDecidedAt: { $ne: null } },
+    { fields: ['id', 'settlementDecision'], disableIdentityMap: true, lockMode: LockMode.PESSIMISTIC_WRITE },
+  );
+  for (const rc of unfinished) {
+    await em.nativeUpdate(ReturnCase, { id: rc.id }, { settlementDecision: withoutDeductionReasons(rc.settlementDecision) });
+  }
 }
 
 /**

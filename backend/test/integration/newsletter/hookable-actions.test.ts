@@ -22,7 +22,7 @@ import { EventBus } from '@endora-commerce/platform/events';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { sealedCommandHookRegistry } from '@endora-commerce/test-kit/command-hooks';
 import { setupTestDb, type TestDb } from '../../helpers/test-db.js';
-import { GIVES_MARKETING_CONSENT, newsletterConsentDeps } from '../../helpers/newsletter-consents.js';
+import { GIVES_MARKETING_CONSENT, newsletterConfirmationEmail, newsletterConsentDeps } from '../../helpers/newsletter-consents.js';
 import { customerAccountPortsFor } from '../../helpers/customer-account-ports.js';
 import { InMemoryMailer } from '../../../../packages/modules/email/src/backend/services/mailer.js';
 import { manifest } from '../../../../packages/modules/newsletter/src/manifest.js';
@@ -133,13 +133,13 @@ describe('newsletter hookable actions on Postgres (issue #1843)', () => {
     });
     const orm = { em: { fork: () => db.em() } } as unknown as MikroORM;
     const bus = new CommandBus(orm, new AuditLogService(() => db.em()), new EventBus(), { hooks: registry });
+    const optIn = new NewsletterOptInService(settings as unknown as SettingsService, new NewsletterTokenHelper('test-secret'));
     const service = new NewsletterSubscriberService({
       emFactory: () => db.em(),
-      optIn: new NewsletterOptInService(settings as unknown as SettingsService, new NewsletterTokenHelper('test-secret')),
+      optIn,
       ...newsletterConsentDeps(() => db.em()),
       customerAccounts: customerAccountPortsFor(() => db.em()).read,
-      links: { confirm: (t) => `http://x/confirm?token=${t}`, unsubscribe: (t) => `http://x/unsubscribe?token=${t}` },
-      mailer,
+      confirmationEmail: newsletterConfirmationEmail(() => db.em(), optIn, mailer),
       commandBus: {
         run: (command) => withSystemScope('newsletter integration test: hookable actions', () => bus.run(command)),
       } as CommandBus,

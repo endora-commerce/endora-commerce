@@ -24,7 +24,7 @@ export type InvoiceLineKind = (typeof INVOICE_LINE_KINDS)[number];
 @Entity({ tableName: 'invoice_lines' })
 @Index({ properties: ['invoiceId', 'ordinal'] })
 export class InvoiceLine {
-  [OptionalProps]?: 'id' | 'orderItemId' | 'lineKind';
+  [OptionalProps]?: 'id' | 'orderItemId' | 'lineKind' | 'secondaryName' | 'secondaryUnit';
 
   @PrimaryKey({ type: 'uuid' })
   id: string = randomUUID();
@@ -41,6 +41,13 @@ export class InvoiceLine {
 
   @Property({ type: 'string', length: 32 })
   unit!: string;
+
+  /** Issue #2556 — the name and the unit in the invoice's `secondaryLanguage`; `null` when it has none. */
+  @Property({ type: 'string', length: 512, nullable: true })
+  secondaryName?: string | null = null;
+
+  @Property({ type: 'string', length: 32, nullable: true })
+  secondaryUnit?: string | null = null;
 
   @Property({ type: 'decimal', precision: 12, scale: 3 })
   quantity!: string;

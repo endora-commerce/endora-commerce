@@ -41,7 +41,7 @@ describe('credit_limits — Organization merge participants', () => {
     ] as const;
   const topup = (organizationId: string) =>
     [
-      `insert into "credit_limit_return_topups" ("id","return_case_id","organization_id","amount","currency","applied_at") values (?, ?, ?, 5, 'PLN', now())`,
+      `insert into "credit_limit_return_topups" ("id","return_case_id","organization_id","amount","currency","applied_at","resolution","reservation_lowered","limit_raised") values (?, ?, ?, 5, 'PLN', now(), 'credit', 0, 5)`,
       [randomUUID(), randomUUID(), organizationId],
     ] as const;
 
