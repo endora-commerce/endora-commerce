@@ -1,4 +1,5 @@
 import type { DebitNotePort, OrderReturnContextPort } from '@endora-commerce/contracts';
+import { ModuleDisabledError } from '@endora-commerce/platform/kernel';
 import type { ReturnCase } from '../entities/return-case.entity.js';
 import type { ReturnCaseScope } from './return-case-scope.js';
 
@@ -29,6 +30,8 @@ export function createDebitNoteEmail(deps: DebitNoteEmailDeps): DebitNoteEmail {
     send(rc).catch((error: unknown) => {
       console.warn('[returns] the debit note e-mail was not sent', {
         returnCaseId: rc.id,
+        // Logged, not re-thrown: nobody awaits this, so a rejection would end the process.
+        reason: error instanceof ModuleDisabledError ? 'module_disabled' : 'failed',
         error: error instanceof Error ? error.message : error,
       });
     });
