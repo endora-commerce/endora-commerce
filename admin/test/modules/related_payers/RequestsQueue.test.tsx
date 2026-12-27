@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { AdminRelatedPayerRequest } from '@endora-commerce/contracts';
 import { renderWithI18n } from '../../helpers/render-with-i18n';
 import { adminSession, withSession } from '../../helpers/render-with-session';
@@ -64,6 +64,14 @@ const AMBIGUOUS: AdminRelatedPayerRequest = {
 
 const QUEUE = '/api/v1/admin/related-payers/requests';
 const CHANNEL = { id: '00000000-0000-4000-8000-0000000000e1', code: 'pl_b2b' };
+const REGISTRY_ANSWER = {
+  status: 'found',
+  normalizedTaxId: 'PL5550001119',
+  company: {
+    legalName: 'REGISTRY NAME SA',
+    registeredAddress: { street: 'Rejestrowa 9', city: 'Gdańsk', postalCode: '80-001', country: 'PL' },
+  },
+};
 const state = vi.hoisted(() => ({
   calls: [] as Array<{ method: string; url: string; body?: unknown }>,
   rows: [] as unknown[],
@@ -71,6 +79,9 @@ const state = vi.hoisted(() => ({
   failPost: null as string | null,
   failNextGet: false,
   refuseTaxId: false,
+  /** When set, the answer waits for it: the test decides when it arrives. */
+  channelsLate: null as Promise<void> | null,
+  lookupLate: null as Promise<void> | null,
 }));
 
 vi.mock('@endora-commerce/admin-kit/lib', async () => {
@@ -81,7 +92,10 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
     apiClient: {
       get: async (url: string) => {
         state.calls.push({ method: 'GET', url });
-        if (url.includes('sales-channel-options')) return { data: [CHANNEL] };
+        if (url.includes('sales-channel-options')) {
+          await state.channelsLate;
+          return { data: [CHANNEL] };
+        }
         if (state.failNextGet) {
           state.failNextGet = false;
           throw refuse(500, 'INTERNAL', 'Down.');
@@ -101,6 +115,10 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
         if (state.failPost && url.endsWith(state.failPost)) throw refuse(409, 'RELATED_PAYER_REQUEST_DECIDED', 'Already decided.');
         if (state.refuseTaxId && url.endsWith('/create-organization')) {
           throw refuse(422, 'ORGANIZATION_TAX_ID_INVALID', 'Check the tax ID: the last digit does not match.');
+        }
+        if (url.endsWith('/registry-lookup')) {
+          await state.lookupLate;
+          return { data: REGISTRY_ANSWER };
         }
         return { data: { id: QUEUED.id, state: 'active' } };
       },
@@ -138,6 +156,8 @@ describe('RequestsQueue (T077; UX audit DS-05/06/07/15)', () => {
     state.total = null;
     state.failPost = null;
     state.refuseTaxId = false;
+    state.channelsLate = null;
+    state.lookupLate = null;
     state.failNextGet = false;
   });
   afterEach(() => cleanup());
@@ -381,6 +401,81 @@ describe('RequestsQueue (T077; UX audit DS-05/06/07/15)', () => {
     expect(within(row).queryByRole('button')).toBeNull();
   });
 
+  const field = (dialog: HTMLElement, name: string) =>
+    within(dialog).getByLabelText(`related_payers.panel.field.${name}`) as HTMLInputElement | HTMLSelectElement;
+  const type = (dialog: HTMLElement, name: string, value: string) => fireEvent.change(field(dialog, name), { target: { value } });
+  const values = (dialog: HTMLElement) =>
+    Object.fromEntries(['taxId', 'name', 'street', 'city', 'postalCode'].map((name) => [name, field(dialog, name).value]));
+  async function openCreateDialog(): Promise<HTMLElement> {
+    state.rows = [NO_ACCOUNT];
+    render(MANAGE);
+    const menu = await openRowMenu(await screen.findByRole('row', { name: /Buyer N/ }));
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'related_payers.queue.actions.createOrganization' }));
+    return screen.findByRole('dialog');
+  }
+  function late(): { promise: Promise<void>; arrive: () => Promise<void> } {
+    let resolve!: () => void;
+    const promise = new Promise<void>((done) => (resolve = done));
+    return {
+      promise,
+      arrive: async () => {
+        await act(async () => {
+          resolve();
+          await promise;
+        });
+      },
+    };
+  }
+
+  it('keeps what was typed when the sales channels arrive late, and creates nothing until one is chosen', async () => {
+    const channels = late();
+    state.channelsLate = channels.promise;
+    const dialog = await openCreateDialog();
+    const typed = { taxId: 'PL5550001119', name: 'Investor SA', street: 'Prosta 1', city: 'Warszawa', postalCode: '00-001' };
+    for (const [name, value] of Object.entries(typed)) type(dialog, name, value);
+    const confirm = within(dialog).getByRole('button', { name: 'related_payers.queue.create.confirm' });
+    const creates = () => calls.filter((c) => c.url.endsWith('/create-organization'));
+    // The sales channel is required and still empty, so the browser's own check stops the submit.
+    expect(field(dialog, 'salesChannel').validity.valueMissing).toBe(true);
+    fireEvent.click(confirm);
+    expect(creates()).toEqual([]);
+
+    await channels.arrive();
+    await waitFor(() => expect(field(dialog, 'salesChannel').value).toBe(CHANNEL.id));
+    expect(values(dialog)).toEqual(typed);
+    fireEvent.click(confirm);
+    await waitFor(() => expect(creates()).toHaveLength(1));
+  });
+
+  it('a registry answer that arrives late fills only the fields the operator has not changed since', async () => {
+    const registry = late();
+    state.lookupLate = registry.promise;
+    const dialog = await openCreateDialog();
+    type(dialog, 'city', 'Before');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'related_payers.panel.create.lookup' }));
+    type(dialog, 'name', 'Typed meanwhile');
+    await registry.arrive();
+    expect(await within(dialog).findByText('related_payers.panel.create.lookup.found')).toBeTruthy();
+    expect(values(dialog)).toEqual({
+      taxId: 'PL5550001119',
+      name: 'Typed meanwhile',
+      street: 'Rejestrowa 9',
+      city: 'Gdańsk',
+      postalCode: '80-001',
+    });
+  });
+
+  it('drops a registry answer about a tax ID the operator has changed since', async () => {
+    const registry = late();
+    state.lookupLate = registry.promise;
+    const dialog = await openCreateDialog();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'related_payers.panel.create.lookup' }));
+    type(dialog, 'taxId', 'PL1234563218');
+    await registry.arrive();
+    expect(values(dialog)).toEqual({ taxId: 'PL1234563218', name: '', street: '', city: '', postalCode: '' });
+    expect(within(dialog).queryByText('related_payers.panel.create.lookup.found')).toBeNull();
+  });
+
   // Review of #3335 — the server's refusal of the new Organization's tax ID lands on its field, and
   // the dialog stays open with what was typed.
   it('says the server’s ORGANIZATION_TAX_ID_INVALID at the tax ID field of the create dialog', async () => {
@@ -398,6 +493,8 @@ describe('RequestsQueue (T077; UX audit DS-05/06/07/15)', () => {
     ] as const) {
       fireEvent.change(within(dialog).getByLabelText(label), { target: { value } });
     }
+    // A submit before the sales channels arrive is stopped by the required channel, and nothing is sent.
+    await waitFor(() => expect(field(dialog, 'salesChannel').value).toBe(CHANNEL.id));
     fireEvent.click(within(dialog).getByRole('button', { name: 'related_payers.queue.create.confirm' }));
     const taxId = within(dialog).getByLabelText('related_payers.panel.field.taxId');
     await waitFor(() => expect(taxId).toHaveAccessibleDescription('related_payers.panel.field.taxIdChecksum'));

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   ERROR_CODES,
   taxIdProblem,
@@ -83,30 +83,45 @@ export function useNewOrganizationFields(initial: Partial<NewOrganizationValues>
     };
   }, []);
 
-  const set = (key: keyof NewOrganizationValues) => (event: { target: { value: string } }) =>
+  /** The lookup whose answer may still be used; a change of what it asked about retires it. */
+  const lookupSeq = useRef(0);
+  const set = (key: keyof NewOrganizationValues) => (event: { target: { value: string } }) => {
+    if (key === 'taxId' || key === 'country') {
+      lookupSeq.current += 1;
+      setLookupNote(null);
+    }
     setFields((f) => ({ ...f, [key]: event.target.value }));
+  };
 
   const lookup = async () => {
+    const seq = ++lookupSeq.current;
+    const asked = fields;
     setLookupNote(null);
     try {
-      const res = await relatedPayersClient.registryLookup(fields.taxId, fields.country);
+      const res = await relatedPayersClient.registryLookup(asked.taxId, asked.country);
+      if (seq !== lookupSeq.current) return;
       const company = res.data.company;
       if (res.data.status !== 'found' || !company) {
         setLookupNote(t('panel.create.lookup.notFound'));
         return;
       }
-      setFields((f) => ({
-        ...f,
-        name: company.legalName ?? f.name,
-        street: company.registeredAddress.street ?? f.street,
-        city: company.registeredAddress.city ?? f.city,
-        postalCode: company.registeredAddress.postalCode ?? f.postalCode,
-        country: company.registeredAddress.country,
-        taxId: res.data.normalizedTaxId ?? f.taxId,
-      }));
+      setFields((f) => {
+        // A field the operator typed in while the answer was on its way keeps what they typed.
+        const fill = (key: 'name' | 'street' | 'city' | 'postalCode', found: string | null | undefined): string =>
+          f[key] === asked[key] ? (found ?? f[key]) : f[key];
+        return {
+          ...f,
+          name: fill('name', company.legalName),
+          street: fill('street', company.registeredAddress.street),
+          city: fill('city', company.registeredAddress.city),
+          postalCode: fill('postalCode', company.registeredAddress.postalCode),
+          country: company.registeredAddress.country,
+          taxId: res.data.normalizedTaxId ?? f.taxId,
+        };
+      });
       setLookupNote(t('panel.create.lookup.found'));
     } catch {
-      setLookupNote(t('panel.create.lookup.unavailable'));
+      if (seq === lookupSeq.current) setLookupNote(t('panel.create.lookup.unavailable'));
     }
   };
 
