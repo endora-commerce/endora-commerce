@@ -359,6 +359,7 @@ describe('extensions on the projects admin create and read (193 T046)', () => {
         },
       );
       probeReads = createSchemaExtensionReads({
+        permissionChecker: () => undefined,
         declarations: () => [],
         state: { isPresent: (moduleId) => moduleId !== PROBE || present },
         loaders: registry,

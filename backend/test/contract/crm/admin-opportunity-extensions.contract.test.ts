@@ -271,6 +271,7 @@ describe('extensions on the crm opportunity admin writes and read (193 T050)', (
         },
       );
       probeReads = createSchemaExtensionReads({
+        permissionChecker: () => undefined,
         declarations: () => [],
         state: { isPresent: (moduleId) => moduleId !== PROBE || present },
         loaders: registry,

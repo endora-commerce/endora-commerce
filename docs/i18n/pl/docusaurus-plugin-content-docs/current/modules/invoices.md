@@ -19,6 +19,7 @@ Trasy administracyjne są chronione własnymi kodami modułu: `invoices:read` do
 | `GET /api/v1/admin/invoices` | administrator (`invoices:read`) | Lista z `filter[status]`, `filter[kind]`, `filter[orderId]`, `filter[orderNumber]`, `filter[salesChannelId]`, `filter[issuedFrom]` / `filter[issuedTo]`, `filter[totalMin]` / `filter[totalMax]`; domyślnie 50, najwyżej 200; od najnowszych, stronicowana nieprzezroczystym `pagination.cursor` przekazywanym z powrotem jako `?cursor=` |
 | `GET /api/v1/admin/invoices/:id` | administrator (`invoices:read`) | Szczegóły faktury |
 | `GET /api/v1/admin/invoices/:id/pdf` | administrator (`invoices:read`) | Pobranie pliku PDF renderowanego na żądanie |
+| `GET /api/v1/admin/orders/:orderId/invoices/email-on-issue` | administrator (`invoices:write`) | Czy wystawienie dokumentu do zamówienia wysyła go klientowi e-mailem (`invoices.email.send_on_issue` kanału sprzedaży zamówienia): `{ data: { enabled } }` |
 | `POST /api/v1/admin/orders/:orderId/invoices` | administrator (`invoices:write`) | Wystawienie faktury VAT albo proformy (`kind`, opcjonalnie `saleDate`, `paymentDueDate`); `201` z fakturą i wynikiem wysyłki e-maila |
 | `GET /api/v1/admin/orders/:orderId/deferred-invoice` | administrator (`invoices:read`) | Automatyczna faktura VAT zamówienia, która czeka na zwrot (`returnCaseId`, `returnReference`, `since`), z powodem odmowy, gdy żaden zwrot już nie przeszkadza (`refusalCode`), albo `null` |
 | `POST /api/v1/admin/invoices/:id/regenerate-pdf` | administrator (`invoices:write`) | Ponowne renderowanie, które ujawnia błąd szablonu; niczego nie zapisuje |
@@ -42,7 +43,7 @@ zamówienie. Działa idempotentnie i bez gwarancji: nieudana próba automatyczna
 i pozostawia możliwość wystawienia ręcznego. Wystawienie zapisuje kopię pozycji zamówienia w
 `invoice_lines`, pobiera numer i emituje `invoice.issued.v1` (korekta emituje
 `invoice.corrected.v1`). Przy włączonym `invoices.email.send_on_issue` (domyślnie wyłączone) wysyłany
-jest e-mail z fakturą, z plikiem PDF w załączniku albo z linkiem do panelu klienta
+jest e-mail z dokumentem (`invoice_issued` dla faktury, `proforma_issued` dla faktury proforma; to osobno edytowane szablony), z plikiem PDF w załączniku albo z linkiem do panelu klienta
 (`invoices.email.delivery_mode`, domyślnie `attachment`). To samo ustawienie obejmuje dokumenty zwrotu (zgłoszenie #3284):
 korekta, gdy ma już numer, wychodzi jako *Wystawienie faktury korygującej*
 (`invoice_correction_issued`), a nota księgowa jako *Wystawienie noty księgowej*
@@ -166,9 +167,22 @@ każdy zwrot, z nazwą wskazującą odmowę (*Faktury korygujące*, poniżej).
 kupujący zatrzymał: każdą pozycję zamówienia w zamówionej ilości pomniejszonej o to, co zabrały
 rozliczone zwroty zamówienia, bez pozycji zwróconej w całości, dostawę i dopłatę pomniejszone o to,
 co z nich zwróciło odstąpienie konsumenta, oraz część rabatu przypadającą na zatrzymane towary. Nie
-jest odrzucana dla zamówienia zwróconego w całości. Zamówienie ma jedną fakturę proforma. Ta, która
-powstaje przy złożeniu zamówienia, ma wszystkie pozycje, tak jak faktura: towary z ich częścią rabatu
-oraz dostawę i dopłatę w każdej stawce. Proforma otwarta przed zgłoszeniem #904 podaje tylko sumę i taka zostaje.
+jest odrzucana dla zamówienia zwróconego w całości.
+
+Operator wystawia ją przyciskiem *Wystaw proformę* w menu *Więcej* zamówienia albo przez API z
+`kind: "proforma"`. Panel pokazuje przycisk, dopóki zamówienie nie ma faktury VAT ani proformy i nie
+jest anulowane, a przed wystawieniem mówi, czy klient dostanie e-mail
+(`GET …/invoices/email-on-issue`). Zamówienie ma jedną proformę: kolejne żądanie kończy się
+odpowiedzią `409 PROFORMA_ALREADY_ISSUED` z numerem wystawionej w `details.number`, a dla zamówienia
+anulowanego `409 PROFORMA_ORDER_CANCELLED`. Proforma zawsze dostaje własny numer sklepu i od razu
+jest `ready`, także tam, gdzie faktury numeruje dostawca.
+
+Złożenie zamówienia nie zapisuje żadnego dokumentu. Do wersji 0.118.0 z każdym zamówieniem
+zapisywana była pusta proforma w stanie `pending`. Te wiersze zostają, żadna lista faktur ich nie
+pokazuje, a wystawienie proformy do zamówienia uzupełnia jego wiersz.
+
+Menu *Więcej* zamówienia nazywa każdy plik PDF tym, czym jest: *PDF faktury* to faktura VAT,
+*PDF proformy* to proforma.
 
 **Dostawa i dopłata za płatność mają VAT towarów**, z którymi idą (zgłoszenie #904). Zamówienie
 zapisuje, jak każda z nich dzieli się między stawki VAT towarów (zob. *VAT od dostawy i dopłaty za
@@ -181,10 +195,7 @@ Gdy po zwrocie przy danej stawce VAT zostaje tylko dostawa lub dopłata, VAT tej
 od kwoty brutto: 5,27 przy 23 % to 4,28 netto i 0,99 VAT. Netto × 23 % dałoby 0,98 i sumę różną
 o 0,01 od zapłaconej. Pozostałe stawki na dokumencie są liczone od netto, i ta też, gdy tylko stoi
 przy niej płatny produkt albo kwota potrącona przy zwrocie. **Integracja bierze VAT z `vatSummary`**
-(`vatAmount` danej stawki) i nie wylicza go z wartości netto pozycji. Proforma
-otwarta przy złożeniu zamówienia zachowuje netto i VAT zapisane w zamówieniu: przy niektórych
-stawkach, np. 20 %, mogą się one różnić o 0,01 od netto i VAT późniejszej faktury o tej samej
-kwocie brutto.
+(`vatAmount` danej stawki) i nie wylicza go z wartości netto pozycji.
 
 **Rabat jest w pozycjach towarów** (zgłoszenie #926). Pozycja pokazuje cenę jednostkową netto przed
 rabatem, rabat netto (`discountNet`, kolumna *Rabat netto* w PDF-ie i na fakturze w panelu, widoczna
@@ -193,12 +204,6 @@ Wartości netto i VAT według stawek dają sumę faktury bez pozycji wyrównują
 przypadającą na zwróconą sztukę część wartości netto po rabacie. Zamówienie złożone przed tą zmianą
 miało rabat odjęty od kwoty brutto: każdy dokument do niego ma dalej jedną pozycję rabatu ze stawką
 0 % i tylko takie zamówienia ją mają.
-
-**Do zamówienia złożonego w sklepie nie można jeszcze wystawić faktury proforma**
-([#3448](https://github.com/endora-commerce/endora-commerce/issues/3448)). Razem z zamówieniem
-zapisywana jest proforma w stanie `pending`, z pozycjami w językach dokumentów zamówienia. Kupujący
-nigdy jej nie widzi, nic jej nie uzupełnia, a próba wystawienia proformy do tego zamówienia kończy się odpowiedzią
-`409 VERSION_CONFLICT`.
 
 **Pierwsza faktura VAT zamówienia czeka na rozliczany zwrot** (zgłoszenie #2903). Gdy rozliczenie
 zwrotu do zamówienia rozpoczęto i nie dokończono, nie jest pewne, ile zwrócono, więc

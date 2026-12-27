@@ -18,7 +18,7 @@ import { RuleScoped } from '@endora-commerce/platform/tenancy';
   name: 'price_profiles_key_unique',
 })
 export class PriceProfile {
-  [OptionalProps]?: 'id' | 'uniformPercent' | 'builtAt' | 'servingGeneration' | 'stale' | 'markedAt' | 'revision';
+  [OptionalProps]?: 'id' | 'uniformPercent' | 'builtAt' | 'servingGeneration' | 'stale' | 'markedAt' | 'revision' | 'productTypesStored';
 
   @PrimaryKey({ type: 'uuid' })
   id: string = randomUUID();
@@ -67,4 +67,8 @@ export class PriceProfile {
    */
   @Property({ type: 'integer', default: 0 })
   revision: number = 0;
+
+  /** Every served row names its product type, which an order by gross needs (issue #3438). */
+  @Property({ type: 'boolean', default: false })
+  productTypesStored: boolean = false;
 }

@@ -1023,7 +1023,9 @@ Trzy rzeczy, o których warto wiedzieć, podpinając się pod te zapisy:
   usuwaną organizację, wewnątrz jednego polecenia, więc weto przy którymkolwiek
   z nich zostawia cały zestaw bez zmian. Organizację wskazuje
   `targetOrganizationId`. `changed` ma wartość `false`, gdy cudzy zapis już
-  wprowadził tę zmianę i nic nie zostało zapisane.
+  wprowadził tę zmianę i nic nie zostało zapisane;
+  odbiorca `afterCommit` dostaje o tym powiadomienie tylko wtedy, gdy hook `beforeCommit` zgłosił własny
+  zapis.
 - **Wiersze kolejki dostarczeń nie są przypięte do organizacji.** Projekt nie
   ma jednej organizacji-właściciela, a żeby go zobaczyć, trzeba mieć dostęp do
   wszystkich jego organizacji, więc odbiorca przypięty do jednej z nich nie

@@ -63,6 +63,8 @@ export interface GuestFiled {
   readonly ref: string;
   readonly trackingToken: string;
   readonly email: string;
+  /** The complaint had been filed before; this submission added nothing to it (issue #3547). */
+  readonly already?: boolean;
 }
 
 const encode = (value: unknown): string => Buffer.from(JSON.stringify(value), 'utf8').toString('base64url');
@@ -96,7 +98,7 @@ export function encodeGuestFiled(value: GuestFiled): string {
 export function decodeGuestFiled(raw: string | null | undefined): GuestFiled | null {
   const v = decode(raw);
   if (!v || typeof v['ref'] !== 'string' || typeof v['trackingToken'] !== 'string' || typeof v['email'] !== 'string') return null;
-  return { ref: v['ref'], trackingToken: v['trackingToken'], email: v['email'] };
+  return { ref: v['ref'], trackingToken: v['trackingToken'], email: v['email'], ...(v['already'] === true ? { already: true } : {}) };
 }
 
 /** One `Set-Cookie` value: always `HttpOnly; SameSite=Lax`, `Secure` over HTTPS. */

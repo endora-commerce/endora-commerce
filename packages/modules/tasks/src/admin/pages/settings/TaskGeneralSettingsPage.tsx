@@ -5,11 +5,12 @@ import {
   Button,
   Card,
   CardContent,
+  Combobox,
   InlineStatus,
   Label,
   PageHeader,
-  Select,
   useInlineStatus,
+  type ComboboxOption,
 } from '@endora-commerce/admin-kit/ui';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { tasksApi } from '../../api.js';
@@ -21,6 +22,12 @@ function knownTimeZones(current: string | null): string[] {
   const zones = new Set<string>(['UTC', ...Intl.supportedValuesOf('timeZone')]);
   if (current) zones.add(current);
   return [...zones].sort((a, b) => a.localeCompare(b));
+}
+
+/** Found by any part of the name, a space standing for its underscore: "new york" is `America/New_York`. */
+function matchesZone(option: ComboboxOption, query: string): boolean {
+  const name = option.label.toLowerCase();
+  return name.includes(query) || name.replaceAll('_', ' ').includes(query);
 }
 
 /**
@@ -47,7 +54,7 @@ export function TaskGeneralSettingsPage(): ReactNode {
   const [busy, setBusy] = useState(false);
   const status = useInlineStatus();
   const [error, setError] = useState<string | null>(null);
-  const zones = useMemo(() => knownTimeZones(stored), [stored]);
+  const zones = useMemo(() => knownTimeZones(stored).map((zone) => ({ value: zone, label: zone })), [stored]);
 
   const load = useCallback(async (): Promise<void> => {
     setLoading(true);
@@ -106,22 +113,20 @@ export function TaskGeneralSettingsPage(): ReactNode {
           <CardContent className="space-y-4">
             <div className="max-w-md space-y-1">
               <Label htmlFor={zoneId}>{t('settings.timeZone')}</Label>
-              <Select
+              <Combobox
                 id={zoneId}
+                options={zones}
                 value={chosen}
+                filter={matchesZone}
+                clearable={false}
                 disabled={busy}
-                aria-describedby={hintId}
-                onChange={(event): void => {
-                  setChosen(event.target.value);
+                ariaDescribedBy={hintId}
+                onChange={(zone): void => {
+                  if (zone === null) return;
+                  setChosen(zone);
                   status.clear();
                 }}
-              >
-                {zones.map((zone) => (
-                  <option key={zone} value={zone}>
-                    {zone}
-                  </option>
-                ))}
-              </Select>
+              />
               <p id={hintId} className="text-xs text-muted-foreground">
                 {t('settings.timeZoneHint')}
               </p>

@@ -7,6 +7,7 @@ import { createRootContainer, registerValues } from '@endora-commerce/platform/c
 import type { KernelContainer } from '@endora-commerce/platform/composition';
 import { registryCache } from '../../../src/kernel/lifecycle/registry-cache.js';
 import { generatedListForms } from '../../helpers/generated-list-forms.js';
+import { generatedListCommandHooks } from '../../helpers/generated-list-command-hooks.js';
 import { ModuleDisabledError } from '../../../src/kernel/lifecycle/plugin-helpers.js';
 import type { ModuleContext } from '../../../src/kernel/index.js';
 import { registerModule as registerCatalog } from '../../../../packages/modules/catalog/src/backend/index.js';
@@ -83,12 +84,22 @@ function composeCatalogWith(owner: (ctx: ModuleContext) => void): KernelContaine
   // `specs/193-admin-form-extensions/` WP-P1 — `catalog` registers its field set's writers,
   // which a root with no form registry refuses; sealed against catalog's own declarations.
   const forms = generatedListForms(['catalog']);
+  // Issue #3268 — and `catalog` hooks the sales channel's update.
+  const hooks = generatedListCommandHooks();
   composeModules(
     [
       { id: 'custom_fields', version: '1.0.0', registerModule: owner },
       { id: 'catalog', version: '1.0.0', registerModule: registerCatalog },
     ],
-    { container, eventBus: new EventBus(), log: silentLog, formRegistry: forms.registry, forms: forms.data },
+    {
+      container,
+      eventBus: new EventBus(),
+      log: silentLog,
+      formRegistry: forms.registry,
+      forms: forms.data,
+      commandHookRegistry: hooks.registry,
+      commandHooks: hooks.data,
+    },
   );
   return container;
 }

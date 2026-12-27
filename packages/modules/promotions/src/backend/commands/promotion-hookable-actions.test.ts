@@ -1,5 +1,5 @@
 /**
- * `promotions`' four hookable actions (issue #1844, on the mechanism of
+ * `promotions`' six hookable actions (issues #1844 and #1886, on the mechanism of
  * `specs/176-command-hooks-outbox/`).
  *
  * Each Command is held to its ref with `expectHookableCommand`, and each is run
@@ -16,7 +16,9 @@ import {
   type HookableActionRef,
   type OutboxData,
   type CouponGenerateBatchHookData,
+  type CouponSetActiveBulkHookData,
   type PromotionCreateHookData,
+  type PromotionDeleteHookData,
   type PromotionUpdateHookData,
 } from '@endora-commerce/contracts';
 import { CommandBus, type Command, type CommandHookEntry } from '@endora-commerce/platform/commands';
@@ -29,10 +31,13 @@ import { CouponBatch } from '../entities/coupon-batch.entity.js';
 import { Promotion } from '../entities/promotion.entity.js';
 import { PromotionCoupon } from '../entities/promotion-coupon.entity.js';
 import { CouponService } from '../services/coupon-service.js';
+import { PromotionService } from '../services/promotion-service.js';
 import type { UpsertPromotionInput } from '../services/promotion-data.js';
 import { makeCreateCouponCommand } from './create-coupon.command.js';
 import { makeCreatePromotionCommand } from './create-promotion.command.js';
+import { makeDeletePromotionCommand } from './delete-promotion.command.js';
 import { makeGenerateCouponBatchCommand } from './generate-coupon-batch.command.js';
+import { makeSetCouponsActiveCommand } from './set-coupons-active.command.js';
 import { makeUpdatePromotionCommand } from './update-promotion.command.js';
 
 const PROMOTION_ID = '00000000-0000-4000-8000-000000184401';
@@ -72,16 +77,29 @@ const createInput: UpsertPromotionInput = {
 };
 
 type HookModules = ReadonlyArray<{ moduleId: string; entries: readonly CommandHookEntry[] }>;
-/** Any of the four refs, for the cases every action shares. */
+/** Any of the six refs, for the cases every action shares. */
 type AnyRef = HookableActionRef<unknown, OutboxData>;
 
 /**
- * A fake EM for the four Commands: one stored promotion, no stored coupon,
- * creates kept in memory. `persist` buffers per transaction; the buffer moves
+ * A fake EM for the six Commands: one stored promotion, its two stored coupons,
+ * creates kept in memory and removals recorded. `persist` buffers per transaction; the buffer moves
  * to `committed` only when the transaction's callback resolves.
  */
+function storedCoupons(): PromotionCoupon[] {
+  return ['A', 'B'].map((suffix, index) =>
+    Object.assign(new PromotionCoupon(), {
+      id: `00000000-0000-4000-8000-00000018860${index + 1}`,
+      promotionId: PROMOTION_ID,
+      code: `S1844-${suffix}`,
+      isActive: true,
+    }),
+  );
+}
+
 function harness(hooks: HookModules, options: { present?: (moduleId: string) => boolean } = {}) {
   const stored = storedPromotion();
+  const coupons = storedCoupons();
+  const removed: unknown[] = [];
   const audits: Array<Record<string, unknown>> = [];
   const committed: unknown[] = [];
   let pending: unknown[] = [];
@@ -89,7 +107,15 @@ function harness(hooks: HookModules, options: { present?: (moduleId: string) => 
   const em: Record<string, unknown> = {
     findOne: async (entity: unknown, where: { id?: string; code?: string }) =>
       entity === Promotion && (where.id === PROMOTION_ID || where.code === stored.code) ? stored : null,
-    find: async () => [],
+    // By id only: the generator's lookup by code finds none.
+    find: async (_entity: unknown, where: { id?: { $in: string[] } }) =>
+      coupons.filter((coupon) => where.id?.$in.includes(coupon.id)),
+    count: async (_entity: unknown, where: { promotionId: string }) =>
+      coupons.filter((coupon) => coupon.promotionId === where.promotionId).length,
+    remove: (row: unknown) => {
+      removed.push(row);
+      return em;
+    },
     create: (entity: new () => object, data: Record<string, unknown>) => Object.assign(new entity(), data),
     persist: (row: unknown) => {
       pending.push(row);
@@ -122,7 +148,7 @@ function harness(hooks: HookModules, options: { present?: (moduleId: string) => 
   /** What the bus wrote to `command_outbox` and committed (rows carry `hookModule`). */
   const outboxRows = () =>
     committed.filter((row): row is Record<string, unknown> => typeof row === 'object' && row !== null && 'hookModule' in row);
-  return { bus, audits, committed, outboxRows, stored, em: em as unknown as EntityManager };
+  return { bus, audits, committed, removed, outboxRows, stored, coupons, em: em as unknown as EntityManager };
 }
 
 const asSystem = <T>(fn: () => Promise<T>): Promise<T> => withSystemScope('promotions unit test: hookable actions', fn);
@@ -133,7 +159,7 @@ function deliverTo(on: AnyRef): CommandHookEntry {
   return { id: `deliver-${on.action.replace(/[._]+/g, '-')}`, on, phase: 'afterCommit', handler: async () => undefined } as CommandHookEntry;
 }
 
-/** The four Commands, each built against the harness's stored promotion. */
+/** The six Commands, each built against the harness's stored promotion. */
 const COMMANDS: ReadonlyArray<{ name: string; ref: AnyRef; make: () => Command<unknown> }> = [
   { name: 'promotion.create', ref: PROMO.create, make: () => makeCreatePromotionCommand({ input: createInput, validate }) as Command<unknown> },
   {
@@ -156,12 +182,30 @@ const COMMANDS: ReadonlyArray<{ name: string; ref: AnyRef; make: () => Command<u
         request: { count: 3, length: 8, format: 'alnum', prefix: 'S1844-', limitScope: 'shared_batch' },
       }) as Command<unknown>,
   },
+  { name: 'promotion.delete', ref: PROMO.delete, make: () => makeDeletePromotionCommand(PROMOTION_ID) as Command<unknown> },
+  {
+    name: 'coupon.set_active_bulk',
+    ref: PROMO.setCouponsActive,
+    make: () =>
+      makeSetCouponsActiveCommand({
+        promotionId: PROMOTION_ID,
+        couponIds: storedCoupons().map((coupon) => coupon.id),
+        isActive: false,
+      }) as Command<unknown>,
+  },
 ];
 
-describe('promotions declares four hookable actions (#1844)', () => {
-  it('lists the four refs in its manifest, for both phases', () => {
+describe('promotions declares six hookable actions (#1844, #1886)', () => {
+  it('lists the six refs in its manifest, for both phases', () => {
     expect(manifest.hookableActions).toEqual(
-      [PROMO.create, PROMO.update, PROMO.createCoupon, PROMO.generateCouponBatch].map((ref) => ({
+      [
+        PROMO.create,
+        PROMO.update,
+        PROMO.createCoupon,
+        PROMO.generateCouponBatch,
+        PROMO.delete,
+        PROMO.setCouponsActive,
+      ].map((ref) => ({
         action: ref.action,
         objectType: ref.objectType,
         phases: ['beforeCommit', 'afterCommit'],
@@ -368,6 +412,89 @@ describe('coupon.generate_batch is hookable', () => {
   });
 });
 
+describe('promotion.delete is hookable (#1886)', () => {
+  /** `remove` needs the EM and the bus and no other port. */
+  const serviceOn = (h: ReturnType<typeof harness>): PromotionService =>
+    Object.assign(Object.create(PromotionService.prototype) as PromotionService, { emFactory: () => h.em, commandBus: h.bus });
+
+  it('supplies hookData and list-1 outboxData', () => {
+    expectHookableCommand(makeDeletePromotionCommand(PROMOTION_ID), PROMO.delete, {
+      result: { promotion: storedPromotion(), couponCount: 2 },
+      sentinels: SENTINELS,
+    });
+  });
+
+  it('hands a hook the id, the type and how many coupons go with the promotion', async () => {
+    const recording = recordingCommandHooks();
+    const h = harness([{ moduleId: 'acme_erp', entries: [recording.on(PROMO.delete)] }]);
+
+    await asSystem(() => serviceOn(h).remove(PROMOTION_ID));
+
+    expect(recording.calls).toHaveLength(1);
+    expect(recording.calls[0]!.data as PromotionDeleteHookData).toEqual({
+      promotionId: PROMOTION_ID,
+      kind: null,
+      actionType: 'percentage_off_cart',
+      couponCount: 2,
+    });
+    expect(h.removed).toEqual([h.stored]);
+    expect(h.audits).toEqual([
+      expect.objectContaining({
+        action: 'promotion.delete',
+        objectId: PROMOTION_ID,
+        stateBefore: { name: 'S1844-NAME', code: 'S1844-CODE' },
+        stateAfter: null,
+      }),
+    ]);
+  });
+
+  it('removing a promotion that does not exist runs no hook and queues no delivery', async () => {
+    const recording = recordingCommandHooks();
+    const h = harness([{ moduleId: 'acme_erp', entries: [recording.on(PROMO.delete), deliverTo(PROMO.delete)] }]);
+
+    await asSystem(() => serviceOn(h).remove('00000000-0000-4000-8000-000000184499'));
+
+    expect(recording.calls).toEqual([]);
+    expect(h.removed).toEqual([]);
+    expect(h.outboxRows()).toEqual([]);
+    expect(h.audits).toEqual([]);
+  });
+});
+
+describe('coupon.set_active_bulk is hookable (#1886)', () => {
+  it('supplies hookData and list-1 outboxData', () => {
+    expectHookableCommand(COMMANDS[5]!.make(), PROMO.setCouponsActive, { result: storedCoupons(), sentinels: SENTINELS });
+  });
+
+  it('hands a hook the flag, the count and the ids of the coupons it matched; the stored row has no ids', async () => {
+    const recording = recordingCommandHooks();
+    const h = harness([
+      { moduleId: 'acme_erp', entries: [recording.on(PROMO.setCouponsActive), deliverTo(PROMO.setCouponsActive)] },
+    ]);
+    const ids = h.coupons.map((coupon) => coupon.id);
+
+    const updated = await asSystem(() =>
+      new CouponService(() => h.em, h.bus).setActiveBulk(
+        PROMOTION_ID,
+        [...ids, '00000000-0000-4000-8000-000000184499'],
+        false,
+      ),
+    );
+
+    expect(updated).toBe(2);
+    expect(recording.calls[0]!.data as CouponSetActiveBulkHookData).toEqual({
+      promotionId: PROMOTION_ID,
+      isActive: false,
+      count: 2,
+      couponIds: ids,
+    });
+    expect(h.outboxRows()[0]!['data']).toEqual({ promotionId: PROMOTION_ID, isActive: false, count: 2 });
+    expect(h.audits).toEqual([
+      expect.objectContaining({ action: 'coupon.set_active_bulk', stateBefore: null, stateAfter: { isActive: false, count: 2 } }),
+    ]);
+  });
+});
+
 describe.each(COMMANDS)('$name — the hook phases', ({ ref, make }) => {
   it('a beforeCommit veto refuses the write with its own error and rolls it back', async () => {
     const vetoed = Object.assign(new Error('refused'), { statusCode: 409, code: 'ACME_PROMOTION_REFUSED' });
@@ -404,7 +531,8 @@ describe.each(COMMANDS)('$name — the hook phases', ({ ref, make }) => {
     expect(recording.calls).toEqual([]);
     expect(h.outboxRows()).toEqual([]);
     expect(h.audits).toHaveLength(1);
-    expect(h.audits[0]!['stateAfter']).not.toHaveProperty('extensions');
+    // A removal has no after-state.
+    expect(h.audits[0]!['stateAfter'] ?? {}).not.toHaveProperty('extensions');
   });
 
   it('writes one outbox row per afterCommit handler, committed with the write, carrying list-1 data only', async () => {
