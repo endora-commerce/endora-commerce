@@ -459,6 +459,32 @@ describe('double opt-in for an address that has a subscriber already', () => {
     expect((await signUp(new Date(GRANTED_AT.getTime() + 60_000))).confirmation?.signupId).toBe(first);
   });
 
+  it('keeps the later expiry when an older confirmation job runs after it', async () => {
+    const h = harness({ subscribers: [subscriber({ status: 'pending', confirmedAt: null })] });
+    const signupId = (await asSystem(() =>
+      h.bus.run(makeSubscribeSubscriberCommand(again(granting(OLD_TEXT)))),
+    )).confirmation!.signupId!;
+    const olderExpiry = Math.floor(Date.now() / 1000) + 3600;
+    const laterExpiry = olderExpiry + 3600;
+
+    expect(await asSystem(() => h.bus.run(makeRecordConfirmationExpiryCommand(SUB, signupId, laterExpiry)))).toBe(true);
+    expect(await asSystem(() => h.bus.run(makeRecordConfirmationExpiryCommand(SUB, signupId, olderExpiry)))).toBe(true);
+    expect(h.subscribers()[0]!['pendingSignup']).toMatchObject({ id: signupId, proposal: { expiresAt: laterExpiry } });
+  });
+
+  it('retains the latest expiry when confirmation jobs run in increasing order', async () => {
+    const h = harness({ subscribers: [subscriber({ status: 'pending', confirmedAt: null })] });
+    const signupId = (await asSystem(() =>
+      h.bus.run(makeSubscribeSubscriberCommand(again(granting(OLD_TEXT)))),
+    )).confirmation!.signupId!;
+    const olderExpiry = Math.floor(Date.now() / 1000) + 3600;
+    const laterExpiry = olderExpiry + 3600;
+
+    expect(await asSystem(() => h.bus.run(makeRecordConfirmationExpiryCommand(SUB, signupId, olderExpiry)))).toBe(true);
+    expect(await asSystem(() => h.bus.run(makeRecordConfirmationExpiryCommand(SUB, signupId, laterExpiry)))).toBe(true);
+    expect(h.subscribers()[0]!['pendingSignup']).toMatchObject({ id: signupId, proposal: { expiresAt: laterExpiry } });
+  });
+
   it("gives an operator's entry a link of its own, which confirms nothing a form asked", async () => {
     const h = harness({ subscribers: [subscriber({ status: 'pending', confirmedAt: null })] });
     const enter = async (entry: 'public' | 'operator', text: never) =>
