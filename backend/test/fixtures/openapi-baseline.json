@@ -5674,6 +5674,15 @@
         }
       }
     },
+    "/api/v1/admin/orders/{orderId}/deferred-invoice": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/orders/{orderId}/invoices": {
       "post": {
         "responses": {
