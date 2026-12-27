@@ -311,7 +311,8 @@ too slow, so price sorting and price-range filtering read a precomputed **price 
   once and looked up in memory, so the speed does not depend on the planner's estimate of how many
   match. A buyer's own rows win over the everyone rows. While the viewer's own surface is not built it answers `null`, and the listing
   is walked over live prices; the everyone surface does not stand in, because it would leave out
-  products the buyer's own price puts in the range.
+  products the buyer's own price puts in the range. A product withheld by display mode `none` a moment
+  ago is left out before the worker has refreshed its row, so no total or count shows it.
 - **No request builds a surface.** A write marks what it moved, and a marked profile keeps serving
   its rows until the worker has refreshed them, in one transaction. A profile never built is
   registered and its build requested, and the request is answered at once: a restriction of up to

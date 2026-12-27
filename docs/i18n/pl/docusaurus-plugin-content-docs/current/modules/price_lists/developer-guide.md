@@ -321,7 +321,8 @@ wstępnie wyliczoną **powierzchnię cen**.
   kupującego mają pierwszeństwo przed wierszami dla wszystkich. Dopóki powierzchnia kupującego nie
   jest zbudowana, odpowiedzią jest `null`, a lista jest przechodzona według bieżących cen;
   powierzchnia dla wszystkich jej nie zastępuje, bo pominęłaby produkty, które do zakresu wprowadza
-  własna cena kupującego.
+  własna cena kupującego. Produkt ukryty przed chwilą trybem wyświetlania `none` jest pomijany, zanim
+  worker odświeży jego wiersz, więc nie pokazuje go żadna suma ani licznik.
 - **Żadne żądanie nie buduje powierzchni.** Zapis oznacza to, co przesunął, a oznaczony profil nadal
   podaje swoje wiersze, dopóki worker ich nie odświeży w jednej transakcji. Profil nigdy niezbudowany jest rejestrowany, jego budowa jest zlecana, a żądanie dostaje odpowiedź
   od razu: zawężenie do najwyżej 5 000 produktów (kategoria, wynik wyszukiwania) jest porządkowane na

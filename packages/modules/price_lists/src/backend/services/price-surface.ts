@@ -656,7 +656,8 @@ export class PriceSurface {
     // Nothing stands in for a buyer's missing prices: the everyone price would
     // leave out products their own price puts in the range.
     if (everyoneReady === null || (buyer !== everyone && buyerReady === null)) return null;
-    const rows = this.#pricedWithinRows(range, everyoneReady.id, buyerReady?.id ?? null);
+    const ids = [everyoneReady.id, ...(buyerReady === null ? [] : [buyerReady.id])];
+    const rows = this.#pricedWithinRows(range, everyoneReady.id, buyerReady?.id ?? null, await this.#withheldSince(ids));
     const first = (await this.deps.emFactory().getConnection().execute(`${rows.sql} limit ?`, [...rows.params, NAMED_IN_RANGE + 1])) as Array<{ product_id: string }>;
     if (first.length <= NAMED_IN_RANGE) {
       return { sql: (productId) => `${productId} = any(?::uuid[])`, params: [pgArray(first.map((r) => r.product_id))] };
@@ -669,15 +670,54 @@ export class PriceSurface {
     };
   }
 
+  /**
+   * The products withheld from every viewer (their display mode is `none`, issue
+   * #491) that the profiles may still store a price of, because they wait for the
+   * worker. A count or a facet reads no live price, so this keeps a price hidden a
+   * moment ago out of them. One statement while nothing waits.
+   */
+  async #withheldSince(profileIds: readonly string[]): Promise<string[]> {
+    const em = this.deps.emFactory();
+    const waiting = await em.execute<Array<{ id: string; stale: boolean }>>(
+      `select p."id", p."stale" from "price_profiles" p where p."id" = any(?::uuid[])
+          and (p."stale" or exists (select 1 from "price_profile_stale_products" m where m."profile_id" = p."id"))`,
+      [pgArray(profileIds)],
+    );
+    if (waiting.length === 0) return [];
+    const overrides = await em.find(PriceDisplayModeOverride, { scope: { $in: ['product', 'category'] }, mode: 'none' }, { fields: ['scope', 'targetId'] });
+    const ids = new Set<string>();
+    for (const o of overrides) {
+      if (o.scope === 'product') ids.add(o.targetId);
+      else for (const id of await this.deps.categories.listProductIdsInCategory(o.targetId)) ids.add(id);
+    }
+    if (ids.size === 0) return [];
+    let candidates = [...ids];
+    if (!waiting.some((p) => p.stale)) {
+      const marked = await em.execute<Array<{ product_id: string }>>(
+        `select distinct "product_id" from "price_profile_stale_products" where "profile_id" = any(?::uuid[]) and "product_id" = any(?::uuid[])`,
+        [pgArray(waiting.map((p) => p.id)), pgArray(candidates)],
+      );
+      candidates = marked.map((m) => m.product_id);
+    }
+    return this.deps.books.withheldAmong(candidates);
+  }
+
   /** The products priced in the range: the buyer's own rows, and the everyone rows of the other products. */
-  #pricedWithinRows(range: { min?: string; max?: string }, everyoneId: string, buyerId: string | null): { sql: string; params: string[] } {
+  #pricedWithinRows(
+    range: { min?: string; max?: string },
+    everyoneId: string,
+    buyerId: string | null,
+    withheld: readonly string[],
+  ): { sql: string; params: string[] } {
     const params: string[] = [];
     const rowsOf = (alias: string, id: string): string => {
       params.push(id, id, range.min ?? '-Infinity', range.max ?? 'Infinity');
-      return (
+      const priced =
         `select ${alias}."product_id" from "price_profile_prices" ${alias} where ${alias}."profile_id" = ?` +
-        ` and ${alias}."generation" = ${SERVED} and ${alias}."amount" between ?::numeric and ?::numeric`
-      );
+        ` and ${alias}."generation" = ${SERVED} and ${alias}."amount" between ?::numeric and ?::numeric`;
+      if (withheld.length === 0) return priced;
+      params.push(pgArray(withheld));
+      return `${priced} and (${alias}."product_id" in (select unnest(?::uuid[]))) is not true`;
     };
     if (buyerId === null) return { sql: rowsOf('e', everyoneId), params };
     // The buyer's products are gathered once too: a buyer profile holds only those whose answer differs.

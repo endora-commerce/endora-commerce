@@ -375,10 +375,13 @@ export interface ListProductsOptions {
 export const PRICE_PAGE_SCAN_BUDGET_MULTIPLE = 8;
 
 /**
- * How many products a chunk reads once a page narrowed by stored prices has
- * spent its budget without one card (issue #3437): every stored price it met had
- * moved out of the range since, which is a catalogue repriced a moment ago.
+ * How many products a page narrowed by stored prices looks through, once its
+ * first chunk came out short: the stored prices it met had moved since (issue
+ * #3437). A catalogue repriced a moment ago then answers a short page, which
+ * may hold no card, and its cursor goes on.
  */
+export const STORED_PRICE_READ_AHEAD = 2_000;
+/** How many of them are read at a time once a page has spent its scan budget without one card. */
 const EMPTY_PRICE_PAGE_CHUNK = 200;
 
 /**
@@ -2064,9 +2067,11 @@ export class CatalogQueryService {
    * be a product the viewer may not see (issue #497).
    *
    * With `stored` the chunks hold only products whose stored price passes, so a
-   * live price drops one only where it moved since. The page is then never
-   * empty while a later one has cards: past the budget the scan goes on, in
-   * larger chunks, until it has one card (issue #3437).
+   * live price drops one only where it moved since. The first chunk then fills
+   * the page. One that does not has the next {@link STORED_PRICE_READ_AHEAD}
+   * matches named in one statement, so the matches are gathered at most twice a
+   * request, and past the budget the scan goes on through them until it has one
+   * card (issue #3437).
    */
   async #walkKeepingByPrice(
     em: EntityManager,
@@ -2099,6 +2104,8 @@ export class CatalogQueryService {
     let chunkSize = params.limit + 1;
     let spent = 0;
     let bound = false;
+    /** The matches after the first chunk, in the page's order, and how many of them are read. */
+    let ahead: { ids: string[]; read: number } | null = null;
 
     const collected: Product[] = [];
     const prices = new Map<string, ListingPriceDetail>();
@@ -2116,22 +2123,41 @@ export class CatalogQueryService {
       const narrowing = this.#narrowingFor(categoryIds, scope.availability);
       // The category names nothing a storefront may browse.
       if (narrowing === null) break;
-      const rows = await em.find(
-        Product,
-        {
-          $and: [
-            where,
-            ...(cursor ? [keyset.after(cursor)] : []),
-            ...[...narrowing, ...filters.conditions, ...(walk.stored ? [walk.stored] : [])].map((c) => ({
-              [raw(c.sql, c.params)]: [],
-            })),
-          ],
-        },
-        {
-          limit: chunkSize,
-          orderBy: keyset.orderBy(),
-        },
-      );
+      const matching = () => ({
+        $and: [
+          where,
+          ...(cursor ? [keyset.after(cursor)] : []),
+          ...[...narrowing, ...filters.conditions, ...(walk.stored ? [walk.stored] : [])].map((c) => ({
+            [raw(c.sql, c.params)]: [],
+          })),
+        ],
+      });
+      let rows: Product[];
+      let ended: boolean;
+      if (walk.stored === undefined || spent === 0) {
+        rows = await em.find(Product, matching(), { limit: chunkSize, orderBy: keyset.orderBy() });
+        ended = rows.length < chunkSize;
+      } else {
+        if (ahead === null) {
+          try {
+            const named = await this.#underListingTimeLimit(em, (tx) =>
+              tx.find(Product, matching(), { fields: ['id'], limit: STORED_PRICE_READ_AHEAD, orderBy: keyset.orderBy() }),
+            );
+            ahead = { ids: named.map((p) => p.id), read: 0 };
+          } catch (error) {
+            rethrowIfModuleDisabled(error);
+            if (!isStatementTimeout(error)) throw error;
+            bound = true;
+            break;
+          }
+        }
+        const ids = ahead.ids.slice(ahead.read, ahead.read + chunkSize);
+        ahead.read += ids.length;
+        const byId = new Map((await em.find(Product, { id: { $in: ids } })).map((p) => [p.id, p]));
+        rows = ids.flatMap((id) => byId.get(id) ?? []);
+        ended = ahead.read >= ahead.ids.length;
+        if (ended && ahead.ids.length === STORED_PRICE_READ_AHEAD) bound = true;
+      }
       spent += rows.length;
       if (rows.length === 0) break;
       const lastRow = rows[rows.length - 1]!;
@@ -2160,7 +2186,7 @@ export class CatalogQueryService {
         if (detail !== undefined) prices.set(product.id, detail);
         if (collected.length >= target) break;
       }
-      if (rows.length < chunkSize) break;
+      if (ended) break;
     }
 
     if (bound) {

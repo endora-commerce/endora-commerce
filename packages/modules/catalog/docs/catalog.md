@@ -386,8 +386,11 @@ buyer pays is chosen.
   more after it (`hasMore: true`) when most of the rows it read are hidden from the viewer; follow
   its cursor. A price range in another order reads only the matching products, so its pages are full
   until the list ends, and a range that nothing matches says so on the first request. A product
-  whose price has just left the range is dropped from its page. Until the viewer's prices are stored,
-  a page under a price range can be short or empty too.
+  whose price has just left the range is dropped from its page. Stored prices are renewed within a
+  minute or so of a change; until then a product whose price has just moved into the range can be
+  missing, and the product count can differ from the list. When many prices have just moved out of the
+  range, or while the viewer's prices are not stored yet, a page can be short or empty and still have
+  more after it; follow its cursor.
   The cursor of a price ordering or a price range is sealed: it cannot be read or altered, because
   the position it continues from can be a product the viewer may not see. A cursor that does not
   open — altered, issued by a release before the seal, or before the instance's session key was

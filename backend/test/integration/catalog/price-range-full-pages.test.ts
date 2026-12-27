@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { priceWalkCorpus, PRICE_WALK_CHANNEL, PRICE_WALK_ORG_A, type PriceWalkItem } from '../../helpers/price-walk-corpus.js';
+import { priceWalkCorpus, PRICE_WALK_CHANNEL, PRICE_WALK_ORG_A, type PriceWalkItem, type PriceWalkPage } from '../../helpers/price-walk-corpus.js';
 import { seedPriceBookSql } from '../../helpers/price-book-sql.js';
 import { countRebuildRequests, settlePriceSurface, warmPriceSort } from '../../helpers/price-surface.js';
 import { statementsDuring } from '../../helpers/statement-tap.js';
+import { STORED_PRICE_READ_AHEAD } from '../../../../packages/modules/catalog/src/backend/services/catalog-query.service.js';
 import { TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 
@@ -98,18 +99,29 @@ describe('a price range answers full pages (issue #3437)', () => {
     expect(without.pages.map((p) => p.length)).toEqual([5, 5, 2]);
   });
 
-  it('a product whose price is not shown takes no part in the range or the total', async () => {
-    await w.seed(corpus(6, 30));
-    await w.withhold('IN02');
-    // Its card is withheld at once; the stored prices follow with the worker.
-    expect((await w.walk({ limit: 5, query: RANGE })).skus).not.toContain(w.skuOf('IN02'));
-    await h.em().getConnection().execute(
-      `update "price_profiles" set "stale" = true where "sales_channel_id" = (select "id" from "sales_channels" where "code" = ?)`,
-      [PRICE_WALK_CHANNEL['x-sales-channel']],
-    );
-    await settlePriceSurface(h);
-    expect(await total(RANGE)).toBe(5);
-  });
+  it.each(['a mark on the product', 'a mark on every product'])(
+    'a price hidden a moment ago takes no part in the range or the total, before and after the worker (%s)',
+    async (mark) => {
+      await w.seed(corpus(6, 30));
+      const sql = (text: string, params: unknown[] = []) => h.em().getConnection().execute(text, params);
+      const channel = `"sales_channel_id" = (select "id" from "sales_channels" where "code" = '${PRICE_WALK_CHANNEL['x-sales-channel']}')`;
+      await w.withhold('IN02');
+      // What the override's own write marks, which the corpus helper does not write.
+      if (mark === 'a mark on every product') await sql(`update "price_profiles" set "stale" = true where ${channel}`);
+      else {
+        await sql(
+          `insert into "price_profile_stale_products" ("profile_id", "product_id") select "id", ? from "price_profiles" where ${channel}`,
+          [w.idOf('IN02')],
+        );
+      }
+      const shown = ['IN00', 'IN01', 'IN03', 'IN04', 'IN05'].map(w.skuOf);
+      expect((await w.walk({ limit: 5, query: RANGE })).skus).toEqual(shown);
+      expect(await total(RANGE)).toBe(5);
+      await settlePriceSurface(h);
+      expect((await w.walk({ limit: 5, query: RANGE })).skus).toEqual(shown);
+      expect(await total(RANGE)).toBe(5);
+    },
+  );
 
   it('reads a buyer’s own prices, in the pages and in the total', async () => {
     const viewers = [undefined, PRICE_WALK_ORG_A];
@@ -160,6 +172,41 @@ describe('a price range answers full pages (issue #3437)', () => {
       cursor = `&cursor=${encodeURIComponent(page.pagination.cursor!)}`;
     }
     expect(walked).toEqual([5, 5]);
+  });
+
+  it('ends the search of a catalogue repriced a moment ago, and the next page goes on', async () => {
+    await w.seed(corpus(3, 0));
+    const sql = (text: string, params: unknown[] = []) => h.em().getConnection().execute(text, params);
+    const [base] = (await sql(`select "price_list_id" as "id" from "price_list_matrix_entries" where "product_id" = ?`, [w.idOf('IN00')])) as Array<{ id: string }>;
+    const many = `from "products" where "sku" like 'PRMOVED-%'`;
+    try {
+      // Newer than the corpus, stored at 7150 and priced at 20 since.
+      await sql(`insert into "products" ("id","sku","slug","type","status","name","description","visibility","attribute_values","created_at","updated_at")
+        select gen_random_uuid(), 'PRMOVED-' || g, 'prmoved-' || g, 'simple', 'active', '{"en-US":"M"}', '{}', 'public', '{}', now() - make_interval(secs => g), now()
+          from generate_series(1, ${String(STORED_PRICE_READ_AHEAD + 50)}) g`);
+      await sql(`insert into "sales_channel_products" ("sales_channel_id","product_id")
+        select c."id", p."id" from "sales_channels" c, "products" p where c."code" = ? and p."sku" like 'PRMOVED-%' on conflict do nothing`, [PRICE_WALK_CHANNEL['x-sales-channel']]);
+      await sql(`insert into "price_list_matrix_entries" ("id","price_list_id","product_id","min_quantity","price_type","amount","created_at","updated_at")
+        select gen_random_uuid(), ?, "id", 1, 'fixed', 7150, now(), now() ${many}`, [base!.id]);
+      await w.dropRetailProfiles();
+      await warmPriceSort(h, [{ headers: PRICE_WALK_CHANNEL }]);
+      await sql(`update "price_list_matrix_entries" set "amount" = 20 where "product_id" in (select "id" ${many})`);
+      await w.reprice('IN00', '7100.00'); // tells the engine
+
+      const page = (cursor = '') => get<PriceWalkPage>(`/api/v1/catalog/products?limit=5${RANGE}${cursor}`);
+      const { result: first, statements } = await statementsDuring(h.em(), () => page());
+      expect(first.body.data).toEqual([]);
+      expect(first.body.pagination).toMatchObject({ hasMore: true, cursor: expect.any(String) as unknown });
+      // The first chunk and one read-ahead: the matches are gathered at most twice.
+      expect(statements.filter((s) => /from "products".*unnest\(array\(select/s.test(s.text))).toHaveLength(2);
+      const second = await page(`&cursor=${encodeURIComponent(first.body.pagination.cursor!)}`);
+      expect(second.body.data.map((d) => d.sku)).toEqual(['IN00', 'IN01', 'IN02'].map(w.skuOf));
+      expect(second.body.pagination.hasMore).toBe(false);
+    } finally {
+      await sql(`delete from "price_list_matrix_entries" where "product_id" in (select "id" ${many})`);
+      await sql(`delete from "price_profile_prices" where "product_id" in (select "id" ${many})`);
+      await sql(`delete ${many}`);
+    }
   });
 
   it('finds more than a thousand matching products as it finds few', async () => {

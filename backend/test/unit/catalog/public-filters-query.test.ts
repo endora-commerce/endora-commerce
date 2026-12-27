@@ -185,6 +185,8 @@ describe('catalog public filters — counted over the text query’s result set'
       });
     });
 
+    // Replaces the former decision Q1, that the counts leave the price range out: the
+    // coordinator's ruling in issue #3437 is that they agree with the list.
     it('R1b — counts within the price range, as the list shows it (issue #3437)', async () => {
       const res = await app.inject({
         method: 'GET',

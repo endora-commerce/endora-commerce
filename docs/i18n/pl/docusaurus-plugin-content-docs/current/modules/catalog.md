@@ -401,8 +401,11 @@ Na stronie modułu `price_lists` opisano, jak wybierana jest cena, którą płac
   większość odczytanych wierszy jest ukryta przed oglądającym; wtedy należy podążyć za jej kursorem.
   Zakres cen w innym porządku odczytuje tylko pasujące produkty, więc strony są pełne aż do końca
   listy, a zakres, do którego nic nie pasuje, mówi to przy pierwszym żądaniu. Produkt, którego cena
-  właśnie wyszła poza zakres, znika ze swojej strony. Dopóki ceny oglądającego nie są zapisane,
-  strona z zakresem cen też może być krótsza albo pusta.
+  właśnie wyszła poza zakres, znika ze swojej strony. Zapisane ceny są odświeżane w ciągu około
+  minuty od zmiany; do tego czasu może brakować produktu, którego cena właśnie weszła w zakres,
+  a liczba produktów może się różnić od listy. Gdy wiele cen właśnie wyszło poza zakres albo ceny
+  oglądającego nie są jeszcze zapisane, strona może być krótsza lub pusta i mimo to mieć dalszy ciąg;
+  wtedy należy podążyć za jej kursorem.
   Kursor porządku według ceny i zakresu cen jest zapieczętowany: nie da się go odczytać ani zmienić,
   bo miejsce, od którego prowadzi dalej, może być produktem, którego oglądający nie widzi. Kursor,
   którego nie da się otworzyć — zmieniony, wydany przez wersję sprzed pieczętowania albo przed zmianą
