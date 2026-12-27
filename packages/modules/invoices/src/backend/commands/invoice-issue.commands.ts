@@ -40,6 +40,8 @@ export interface IssueInvoiceCommandInput {
   readonly invoiceId: string;
   readonly orderId: string;
   readonly salesChannelId: string | null;
+  /** The number of the `pending` proforma this one takes over (issue #3448); absent for a new document. */
+  readonly takenOverNumber?: string | undefined;
 }
 
 /** `invoice.issued` — an invoice or a proforma for an order, its lines and its number. */
@@ -53,7 +55,7 @@ export function makeIssueInvoiceCommand(input: IssueInvoiceCommandInput, write: 
       expectRecordedId(invoice, input.invoiceId);
       return {
         result: invoice,
-        before: null,
+        before: input.takenOverNumber === undefined ? null : { number: input.takenOverNumber, kind: invoice.kind, orderId: input.orderId },
         after: {
           number: invoice.number,
           kind: invoice.kind,

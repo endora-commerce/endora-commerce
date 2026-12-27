@@ -13,8 +13,9 @@ import { RuleScoped } from '@endora-commerce/platform/tenancy';
 @RuleScoped()
 @Entity({ tableName: 'price_profile_prices' })
 @Index({ properties: ['profileId', 'generation', 'amount', 'productId'], name: 'price_profile_prices_order_idx' })
+@Index({ properties: ['profileId', 'generation', 'productType', 'amount', 'productId'], name: 'price_profile_prices_type_order_idx' })
 export class PriceProfilePrice {
-  [OptionalProps]?: 'compareAt';
+  [OptionalProps]?: 'compareAt' | 'productType';
 
   @PrimaryKey({ type: 'uuid' })
   profileId!: string;
@@ -37,4 +38,8 @@ export class PriceProfilePrice {
 
   @Property({ type: 'string', length: 16 })
   sourceTier!: 'base' | 'catalogue' | 'buyer' | 'sale';
+
+  /** The product's type, which decides its VAT rate (issue #3438); `null` on a row built before it was kept. */
+  @Property({ type: 'string', length: 16, nullable: true })
+  productType: string | null = null;
 }

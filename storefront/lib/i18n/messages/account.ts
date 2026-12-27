@@ -744,6 +744,8 @@ export const account = defineMessages({
     'returns.case.description': 'Description',
     'returns.case.reason': 'Reason',
     'returns.case.received': 'We’ve received your {kind} {reference}.',
+    'returns.case.alreadyReceived':
+      'We already had your {kind} {reference}, so we didn’t file it a second time. Below is what you sent the first time. If you changed something since, add it in a comment.',
     'returns.case.confirmationOnItsWay': 'A confirmation is on its way to {email}.',
     'returns.case.viewAll': 'View your returns and complaints',
     'returns.case.kind.complaint': 'complaint',
@@ -840,6 +842,8 @@ export const account = defineMessages({
     'returns.guest.form.emailLocked': 'This address can’t be changed here; it’s where we send everything about the complaint.',
     'returns.guest.form.submitting': 'Sending…',
     'returns.guest.submitted.heading': 'Complaint {reference} received',
+    'returns.guest.submitted.already':
+      'We already had this complaint, so we didn’t file it a second time. It is as you sent it the first time. If you changed something since, add it in a comment on the complaint page.',
     'returns.guest.submitted.body': 'We’ve sent a confirmation with the link to your complaint to {email}. We’ll reply to that address.',
     'returns.guest.submitted.linkHeading': 'Your complaint link',
     'returns.guest.submitted.keep': 'Use it to check the status, answer our questions and add files. You don’t have an account, so keep it, e.g. as a bookmark.',
@@ -1769,6 +1773,8 @@ export const account = defineMessages({
     'returns.case.description': 'Opis',
     'returns.case.reason': 'Powód',
     'returns.case.received': 'Otrzymaliśmy Twoje zgłoszenie ({kind}) {reference}.',
+    'returns.case.alreadyReceived':
+      'Zgłoszenie ({kind}) {reference} już mamy, więc nie zapisaliśmy go drugi raz. Poniżej widać to, co przyszło za pierwszym razem. Jeśli od tamtej pory coś zmieniono w formularzu, dopisz to w komentarzu.',
     'returns.case.confirmationOnItsWay': 'Potwierdzenie wysłaliśmy na adres {email}.',
     'returns.case.viewAll': 'Zobacz swoje zwroty i reklamacje',
     'returns.case.kind.complaint': 'reklamacja',
@@ -1865,6 +1871,8 @@ export const account = defineMessages({
     'returns.guest.form.emailLocked': 'Tego adresu nie można tu zmienić – na niego wysyłamy wszystko o reklamacji.',
     'returns.guest.form.submitting': 'Wysyłanie…',
     'returns.guest.submitted.heading': 'Reklamacja {reference} przyjęta',
+    'returns.guest.submitted.already':
+      'Tę reklamację już mamy, więc nie zapisaliśmy jej drugi raz. Jest w takiej postaci, w jakiej przyszła za pierwszym razem. Jeśli od tamtej pory coś zmieniono w formularzu, dopisz to w komentarzu na stronie reklamacji.',
     'returns.guest.submitted.body': 'Potwierdzenie z linkiem do reklamacji wysłaliśmy na {email}. Odpowiemy na ten sam adres.',
     'returns.guest.submitted.linkHeading': 'Twój link do reklamacji',
     'returns.guest.submitted.keep': 'Pod tym linkiem sprawdzisz status, odpowiesz na nasze pytania i dodasz pliki. Nie masz konta, więc zachowaj go – na przykład w zakładkach.',

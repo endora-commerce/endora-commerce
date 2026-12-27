@@ -1,11 +1,14 @@
 import {
   compareDecimal,
+  decimalProduct,
+  decimalSum,
   decimalText,
   formatUnits,
   grossUnitPriceHalfUp,
   netRangeOfGrossUnitRange,
   productTypeSchema,
   type DisplayMode,
+  type ListingPriceGrossOrder,
   type PriceRangeBasisRequest,
   type ProductType,
 } from '@endora-commerce/contracts';
@@ -31,6 +34,8 @@ export interface AmountRange {
 export interface ListingPriceRange {
   /** Net bounds that hold every match, and for a gross range a few products more: {@link passes} decides. */
   net: AmountRange;
+  /** The bounds as asked, which a gross range compares with the prices the cards show. */
+  asked: AmountRange;
   /** The range per rate; the types are named where more than one rate applies. */
   parts: ReadonlyArray<{ types: readonly ProductType[] | null; amountRange: AmountRange & { grossAtRate?: number } }>;
   /** Whether a product of `type` at this net price lies in the range, compared as decimals. */
@@ -57,6 +62,27 @@ export async function grossRangeRates(
   return vatRates(productTypeSchema.options);
 }
 
+/** Issue #3438 — the exact gross a price sort compares. A type without a rate is charged none. */
+export type GrossOf = (net: string, type: ProductType) => string;
+
+/**
+ * Issue #3438 — what a price sort orders by, with `rates` as {@link grossRangeRates} answers them:
+ * the gross where the page shows gross prices at more than one rate, and `null` for the net price
+ * everywhere else. One rate for every type keeps the net order, which reads less.
+ */
+export function grossPriceOrder(
+  rates: ReadonlyMap<ProductType, number> | null,
+  range: ListingPriceRange | undefined,
+): { order: ListingPriceGrossOrder; grossOf: GrossOf } | null {
+  if (rates === null) return null;
+  const rateOf = (type: ProductType): number => rates.get(type) ?? 0;
+  if (new Set(productTypeSchema.options.map(rateOf)).size === 1) return null;
+  return {
+    order: { rates: Object.fromEntries(rates), ...(range ? { range: range.asked } : {}) },
+    grossOf: (net, type) => decimalProduct(net, decimalSum('1', rateOf(type))),
+  };
+}
+
 /** `rates` as {@link grossRangeRates} answers them; `undefined` without a bound. */
 export function listingPriceRange(
   { minPrice, maxPrice }: PriceBounds,
@@ -68,7 +94,7 @@ export function listingPriceRange(
     ...(maxPrice !== undefined ? { max: amountBound(maxPrice, 'max') } : {}),
   };
   if (rates === null) {
-    return { net: asked, parts: [{ types: null, amountRange: asked }], passes: (net) => within(net, asked) };
+    return { asked, net: asked, parts: [{ types: null, amountRange: asked }], passes: (net) => within(net, asked) };
   }
   // A type without a rate is charged none, as its card reads it (`vatRateFieldFor`).
   const rateOf = (type: ProductType): number => rates.get(type) ?? 0;
@@ -79,6 +105,7 @@ export function listingPriceRange(
   const { min } = netAt(Math.max(...byRate.keys()));
   const { max } = netAt(Math.min(...byRate.keys()));
   return {
+    asked,
     net: { ...(min !== undefined ? { min } : {}), ...(max !== undefined ? { max } : {}) },
     parts: [...byRate].map(([grossAtRate, types]) => ({
       types: byRate.size === 1 ? null : types,

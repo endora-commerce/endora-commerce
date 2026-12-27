@@ -235,6 +235,7 @@
   "roleZone.open": "Open product visibility",
   "roleZone.failed": "Product visibility could not be loaded.",
   "roleZone.unknown": "This role is not listed in product visibility yet. Reload the page.",
+  "roleZone.permissionsNotice": "While product visibility rules are on, a role that is not mapped there sees no products.",
   "actions.openWebsiteRules.label": "Website rules",
   "actions.openWebsiteRules.description": "Attach product rules to sales channels after previewing what changes",
   "actions.openWebsiteRules.keywords": "website rule, storefront, sales channel, product rule",

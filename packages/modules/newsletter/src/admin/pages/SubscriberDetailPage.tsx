@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import type { SubscriberConsentRecord, SubscriberDetail } from '@endora-commerce/contracts';
+import { useSalesChannelOptions, type MethodSalesChannelOptions } from '@endora-commerce/admin-kit/components';
 import { ApiError, useAuth } from '@endora-commerce/admin-kit/lib';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { Alert, AlertDescription, Badge, Card, CardContent, CardHeader, CardTitle, PageHeader } from '@endora-commerce/admin-kit/ui';
@@ -18,7 +19,7 @@ type Load =
  * One newsletter subscriber and the evidence of what they consented to
  * (`specs/196-newsletter-consents/` US4, FR-022). Each consent record shows the
  * definition's code and type, the text exactly as it was shown — rendered, so a
- * link reads as one — the language, when and through which surface it was
+ * link reads as one — the language, the sales channel (issue #3176), when and through which surface it was
  * given, and when it was withdrawn; newest first, as the server orders them. A
  * subscriber whose consent predates itemised records is told so (US4-2), and no
  * record is invented for it.
@@ -32,6 +33,7 @@ export function SubscriberDetailPage(): React.ReactElement {
   const t = useTranslation('newsletter');
   const { language } = useTranslationContext();
   const canRead = hasPermission('newsletter:read');
+  const channels = useSalesChannelOptions('/api/v1/admin/newsletter/sales-channels', canRead);
   const [load, setLoad] = useState<Load>({ kind: 'loading' });
 
   useEffect(() => {
@@ -105,6 +107,7 @@ export function SubscriberDetailPage(): React.ReactElement {
                     : t('subscriber.customer.none')}
                 </Row>
                 <Row label={t('subscriber.field.source')}>{subscriber.source ?? '—'}</Row>
+                <Row label={t('subscriber.field.language')}>{subscriber.language ?? t('subscriber.field.languageUnknown')}</Row>
                 <Row label={t('subscriber.field.createdAt')}>{when(subscriber.createdAt)}</Row>
                 <Row label={t('subscriber.field.consentAt')}>{when(subscriber.consentAt)}</Row>
                 <Row label={t('subscriber.field.confirmedAt')}>{when(subscriber.confirmedAt)}</Row>
@@ -122,7 +125,7 @@ export function SubscriberDetailPage(): React.ReactElement {
                 {subscriber.consents.length > 0 ? (
                   <ul className="space-y-4">
                     {subscriber.consents.map((record) => (
-                      <ConsentRecord key={record.id} record={record} when={when} />
+                      <ConsentRecord key={record.id} record={record} channels={channels} when={when} />
                     ))}
                   </ul>
                 ) : subscriber.consentWithoutRecords ? (
@@ -167,11 +170,20 @@ function Row({ label, children }: { readonly label: string; readonly children: R
   );
 }
 
+function channelName(id: string | null, channels: MethodSalesChannelOptions, t: (key: string) => string): string {
+  if (id === null) return t('subscriber.consents.channelUnknown');
+  const known = channels.channels.find((channel) => channel.id === id);
+  if (known) return known.label;
+  return channels.status === 'ready' ? t('subscriber.consents.channelGone') : '—';
+}
+
 function ConsentRecord({
   record,
+  channels,
   when,
 }: {
   readonly record: SubscriberConsentRecord;
+  readonly channels: MethodSalesChannelOptions;
   readonly when: (iso: string | null) => string;
 }): React.ReactElement {
   const t = useTranslation('newsletter');
@@ -188,6 +200,10 @@ function ConsentRecord({
         <div className="flex gap-2">
           <dt className="text-muted-foreground">{t('subscriber.consents.language')}</dt>
           <dd>{record.language}</dd>
+        </div>
+        <div className="flex gap-2">
+          <dt className="text-muted-foreground">{t('subscriber.consents.channel')}</dt>
+          <dd>{channelName(record.salesChannelId, channels, t)}</dd>
         </div>
         <div className="flex gap-2">
           <dt className="text-muted-foreground">{t('subscriber.consents.grantedAt')}</dt>

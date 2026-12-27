@@ -2,7 +2,7 @@ import type { EntityManager } from '@mikro-orm/core';
 import { actorFromContext } from '../../commands/actor.js';
 import { getTenantContext, type TenantContext } from '../../tenancy/tenant-context.js';
 import { EntityExtensionLoaderOutputError } from '../entity-extensions/errors.js';
-import { ambientPermissionChecker, forbiddenReason } from '../forms/permissions.js';
+import { forbiddenReason } from '../forms/permissions.js';
 import type { AdminPermissionChecker } from '../ports/require-admin.js';
 import type { EntityExtensionLoaderLookup } from '../entity-extensions/reads.js';
 import { extensionColumnsWithPresence, type ModulePresenceReader } from './accessor.js';
@@ -78,20 +78,20 @@ export interface SchemaExtensionReads {
  * (feature 062's trusted system scope). Every other actor — a customer acting
  * for themselves, a bound API key, an `admin` actor carrying no admin id, any
  * kind this function does not know — is refused. With no ambient tenant
- * context, or no checker, it fails closed.
+ * context, or a checker that answers `undefined`, it fails closed.
  */
 export async function actorMayReadExtension(
   permission: string,
   deps: {
     readonly context?: () => TenantContext | undefined;
-    readonly checker?: () => AdminPermissionChecker | undefined;
-  } = {},
+    readonly checker: () => AdminPermissionChecker | undefined;
+  },
 ): Promise<boolean> {
   const context = (deps.context ?? getTenantContext)();
   if (context === undefined) return false;
   const actor = actorFromContext(context);
   if (actor.actorAdminUserId !== null) {
-    return (await forbiddenReason(actor, permission, deps.checker ?? ambientPermissionChecker)) === null;
+    return (await forbiddenReason(actor, permission, deps.checker)) === null;
   }
   return actor.kind === 'system';
 }
@@ -149,12 +149,11 @@ export function createSchemaExtensionReads(deps: {
    */
   readonly loaders?: EntityExtensionLoaderLookup;
   /**
-   * `admin_roles`' checker, for a module's `readPermission` (issue #2078). The
-   * composition roots pass their composed container's
-   * (`containerPermissionChecker`): a request's platform scope cannot resolve
-   * it. Default: the ambient scope's.
+   * `admin_roles`' checker, for a module's `readPermission` (issue #2078).
+   * Required (issue #2202): the composition roots pass their composed
+   * container's (`containerPermissionChecker`).
    */
-  readonly permissionChecker?: () => AdminPermissionChecker | undefined;
+  readonly permissionChecker: () => AdminPermissionChecker | undefined;
   /**
    * Whether the request's actor holds a module's `readPermission`. Default:
    * {@link actorMayReadExtension} on the ambient actor, through
@@ -162,10 +161,15 @@ export function createSchemaExtensionReads(deps: {
    */
   readonly mayRead?: (permission: string) => Promise<boolean>;
 }): SchemaExtensionReads {
+  // Asked at run time too: an overlay's or a script's JavaScript is not type-checked.
+  if (typeof (deps as Partial<typeof deps>).permissionChecker !== 'function') {
+    throw new Error(
+      '[schema-extensions] the extension reads were built without a permissionChecker, so no guarded read could ever be served. ' +
+        'Pass containerPermissionChecker(container) from @endora-commerce/platform/composition.',
+    );
+  }
   const mayRead =
-    deps.mayRead ??
-    ((permission: string) =>
-      actorMayReadExtension(permission, deps.permissionChecker === undefined ? {} : { checker: deps.permissionChecker }));
+    deps.mayRead ?? ((permission: string) => actorMayReadExtension(permission, { checker: deps.permissionChecker }));
   return {
     async attach(em, host, records, requested) {
       const out = new Map<string, Record<string, Record<string, ExtensionJsonValue> | null>>();

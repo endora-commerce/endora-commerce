@@ -447,6 +447,37 @@ describe('newsletter subscribe/confirm (US1)', () => {
       expect(row!.text).toEqual(definition!.text);
     });
 
+    it("keeps the page's channel and its language, and neither when the channel does not have it (issue #3176)", async () => {
+      settings.mode = 'single';
+      const channelId = '31760000-0000-4000-8000-000000000001';
+      const optIn = new NewsletterOptInService(settings as unknown as SettingsService, new NewsletterTokenHelper('test-secret'));
+      const withChannel = new NewsletterSubscriberService({
+        emFactory: () => db.em(),
+        optIn,
+        customerAccounts: customerAccountPortsFor(() => db.em()).read,
+        confirmationEmail: newsletterConfirmationEmail(() => db.em(), optIn, mailer),
+        commandBus: newsletterTestCommandBus(() => db.em()),
+        channelById: async () => ({
+          defaultLanguage: 'en-US',
+          languages: ['en-US', 'pl-PL'],
+          prefixDefaultLanguage: false,
+        }),
+        ...newsletterConsentDeps(() => db.em()),
+      });
+      const signUp = async (email: string, language: string, named: string | null = channelId) => {
+        await withChannel.subscribe({ email, salesChannelId: null, consents: { ...GIVES_MARKETING_CONSENT, language, channelId: named } });
+        const [consent] = (await db.em().execute(
+          `select c.sales_channel_id from newsletter_subscriber_consents c join newsletter_subscribers s on s.id = c.subscriber_id where s.email = ?`,
+          [email],
+        )) as Array<{ sales_channel_id: string | null }>;
+        return { language: (await subscriberRow(email)).language ?? null, channel: consent!.sales_channel_id };
+      };
+      expect(await signUp('c3176-pl@example.com', 'pl')).toEqual({ language: 'pl-PL', channel: channelId });
+      expect(await signUp('c3176-de@example.com', 'de-DE')).toEqual({ language: null, channel: channelId });
+      // Resolved for the default channel, which nobody named.
+      expect(await signUp('c3176-none@example.com', 'en-US', null)).toEqual({ language: 'en-US', channel: null });
+    });
+
     it('stamps first_granted_at once and a granted definition can no longer be deleted (FR-002)', async () => {
       settings.mode = 'single';
       await db.em().execute(`update newsletter_consent_definitions set first_granted_at = null where code = 'newsletter_marketing'`);

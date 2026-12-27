@@ -156,6 +156,8 @@ architecture page.
 | `promotion.update` | `PROMOTION_HOOKABLE_ACTIONS.update` | `PUT /api/v1/admin/promotions/:id`, and `POST /api/v1/admin/promotions` with a code that already exists | the promotion summary, `changedFields`, `activationChange` |
 | `coupon.create_single` | `PROMOTION_HOOKABLE_ACTIONS.createCoupon` | `POST /api/v1/admin/promotions/:id/coupons` | `promotionId`, `couponId`, `code`, `limitScope` |
 | `coupon.generate_batch` | `PROMOTION_HOOKABLE_ACTIONS.generateCouponBatch` | `POST /api/v1/admin/promotions/:id/coupon-batches` | `promotionId`, `batchId`, `generated`, `limitScope`, `codes` |
+| `promotion.delete` | `PROMOTION_HOOKABLE_ACTIONS.delete` | `DELETE /api/v1/admin/promotions/:id` | `promotionId`, `kind`, `actionType`, `couponCount` |
+| `coupon.set_active_bulk` | `PROMOTION_HOOKABLE_ACTIONS.setCouponsActive` | `POST /api/v1/admin/promotions/:id/coupons/bulk-active` | `promotionId`, `isActive`, `count`, `couponIds` |
 
 The promotion summary is the promotion's ids, codes and type, and never its
 name, description, amounts or action settings. It holds `promotionId`, `code`,
@@ -173,29 +175,40 @@ A promotion created already active is reported only by `promotion.create`, with
 promotion becomes active therefore handles both actions: `promotion.create` with
 `isActive: true`, and `promotion.update` with `activationChange: 'activated'`.
 
-All four actions offer both phases. An `afterCommit` handler is delivered
+A `promotion.delete` hook runs after the removal, on its transaction. The
+promotion, its coupons and their batches can no longer be read there, so a module
+that must know more than the hook data keeps its own record by `promotionId`.
+Refusing the write puts all of it back. `couponCount` is the number of coupons
+removed with the promotion. Removing a promotion that does not exist records
+nothing and runs no hook.
+
+`coupon.set_active_bulk` is one write, and one hook call, for the whole
+selection. `count` and `couponIds` cover every coupon of the promotion that the
+selection named, including those that already were in that state.
+
+Every action offers both phases. An `afterCommit` handler is delivered
 through the platform's outbox after the write commits, at least once. Its
 `data` carries ids and codes from a closed set only:
 
 - a promotion's `promotionId`, `kind`, `actionType`, `isActive`, `ruleId` and
   `usageLimitScopes`, plus `changedFields` and `activationChange` on an update;
 - a coupon's `promotionId`, `couponId` and `limitScope`;
-- a batch's `promotionId`, `batchId`, `generated` and `limitScope`.
+- a batch's `promotionId`, `batchId`, `generated` and `limitScope`;
+- a removal's `promotionId`, `kind`, `actionType` and `couponCount`;
+- a bulk (de)activation's `promotionId`, `isActive` and `count`, without the
+  coupon ids.
 
 A promotion or coupon code is free text, so it never reaches the outbox. A
 hook's noted changes appear in the write's single audit entry as names, under
-`extensions.<moduleId>.changedFields`. Both coupon writes are recorded against
+`extensions.<moduleId>.changedFields`. The coupon writes are recorded against
 their promotion (`objectType: 'promotion'`), as they were before they became
 Commands. No HTTP body carries extension input (`extensions`) yet.
 
 Not hookable:
 
-- `promotion.delete`, `coupon.set_active_bulk` and the named-rule writes
-  (`promotion_rule.create`, `.update` and `.delete`). Each runs as a Command,
-  so the write and its one audit entry commit together, but none takes a hook
-  (issue #1886). The bulk (de)activation records one entry per selection,
-  about the promotion, with the flag and the number of coupons it changed;
-  removing a promotion or a rule that does not exist records nothing;
+- the named-rule writes (`promotion_rule.create`, `.update` and `.delete`).
+  Each runs as a Command, so the write and its one audit entry commit together,
+  but none takes a hook. Removing a rule that does not exist records nothing;
 - a coupon's redemption, which order placement records in its own transaction.
   React to it through the in-process `promotion.used.v1` event that order
   placement emits (issue #1887).

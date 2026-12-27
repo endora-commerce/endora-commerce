@@ -1,4 +1,3 @@
-import { asValue } from 'awilix';
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import { z } from 'zod';
 import { defineFieldSet, hookableAction } from '@endora-commerce/contracts';
@@ -7,8 +6,6 @@ import type { CommandActor } from '../../commands/command.js';
 import { runWithFieldPermissionChecker } from '../../commands/hooks/field-permission.js';
 import type { CommandHookContext } from '../../commands/hooks/types.js';
 import { HttpError } from '../../http/error-envelope.js';
-import { createRootContainer } from '../container.js';
-import { enterPlatformScope } from '../scope.js';
 import { FieldSlotValueRequiredError, fieldSlotHook, slotWritePermissionsOf } from './field-slot-hook.js';
 
 /**
@@ -46,13 +43,9 @@ function hookCtx(extension: unknown, actor: CommandActor = admin) {
   return { ctx, noted };
 }
 
-/** Run inside a platform scope whose container answers `permissionService` with `granted`. */
+/** Run as the Command Bus runs a hook: with a checker that answers `granted`. */
 function asAdmin<T>(granted: readonly string[], fn: () => Promise<T>): Promise<T> {
-  const container = createRootContainer();
-  container.register({
-    permissionService: asValue({ hasPermission: async (_id: string, code: string) => granted.includes(code), isActiveAdministrator: async () => true }),
-  });
-  return enterPlatformScope({ mode: 'all', actor: { kind: 'admin', id: 'admin-1' } }, fn, { container, entryPoint: 'worker' });
+  return runWithFieldPermissionChecker(() => ({ hasPermission: async (_id: string, code: string) => granted.includes(code) }) as never, fn);
 }
 
 function slotHook(written: unknown[] = []) {
@@ -132,7 +125,7 @@ describe('fieldSlotHook (193 T022)', () => {
     await asAdmin(['acme_erp:tier'], () => Promise.resolve(entry!.handler(granted.ctx as never)));
     expect(granted.noted).toEqual([['tier']]);
     const bySystem = hookCtx({ tier: 'gold' }, system);
-    await Promise.resolve(entry!.handler(bySystem.ctx as never));
+    await asAdmin([], () => Promise.resolve(entry!.handler(bySystem.ctx as never)));
     expect(bySystem.noted).toEqual([['tier']]);
   });
 
@@ -150,30 +143,33 @@ describe('fieldSlotHook (193 T022)', () => {
     expect(noted).toEqual([['code']]);
   });
 
-  // Issue #2103 — over HTTP the platform scope is the empty process root's child and resolves no
-  // `permissionService`; the bus hands the hook the form registry's composed checker instead.
-  it('asks the checker the Command Bus hands it before the ambient scope', async () => {
+  it('fails closed for an administrator while the handed checker answers undefined (admin_roles off)', async () => {
     const [entry] = slotHook();
-    const checker = (granted: readonly string[]) => () => ({ hasPermission: async (_id: string, code: string) => granted.includes(code) }) as never;
+    const { ctx, noted } = hookCtx({ tier: 'gold' });
+    await expect(runWithFieldPermissionChecker(() => undefined, () => Promise.resolve(entry!.handler(ctx as never)))).rejects.toMatchObject({
+      statusCode: 403,
+      code: 'FIELD_WRITE_FORBIDDEN',
+    });
+    expect(noted).toEqual([]);
+  });
 
-    const allowed = hookCtx({ tier: 'gold' });
-    // The ambient scope grants nothing; the handed checker grants the code.
-    await asAdmin([], () => runWithFieldPermissionChecker(checker(['acme_erp:tier']), () => Promise.resolve(entry!.handler(allowed.ctx as never))));
-    expect(allowed.noted).toEqual([['tier']]);
-
-    const refused = hookCtx({ tier: 'gold' });
-    const error = await asAdmin(['acme_erp:tier'], () =>
-      runWithFieldPermissionChecker(checker([]), () => Promise.resolve(entry!.handler(refused.ctx as never))),
-    ).then(
+  // Issue #2202 — it used to fall back to the ambient platform scope, which inside a request
+  // resolves no checker: a silent deny-all that looked like a missing permission.
+  it('says a composition handed it no checker, rather than refusing the actor', async () => {
+    const [entry] = slotHook();
+    const { ctx, noted } = hookCtx({ tier: 'gold' });
+    const error = await Promise.resolve(entry!.handler(ctx as never)).then(
       () => null,
       (e: unknown) => e,
     );
-    expect(error).toMatchObject({ statusCode: 403, code: 'FIELD_WRITE_FORBIDDEN' });
+    expect(error).not.toBeInstanceOf(HttpError);
+    expect(String(error)).toMatch(/'acme_erp' guards 'tier'.*handed no permission checker/su);
+    expect(noted).toEqual([]);
 
-    // With no platform scope at all, as inside an HTTP request's Command, the handed checker answers.
-    const bare = hookCtx({ tier: 'gold' });
-    await runWithFieldPermissionChecker(checker(['acme_erp:tier']), () => Promise.resolve(entry!.handler(bare.ctx as never)));
-    expect(bare.noted).toEqual([['tier']]);
+    // A key nobody guards asks nobody.
+    const open = hookCtx({ code: 'A1' });
+    await Promise.resolve(entry!.handler(open.ctx as never));
+    expect(open.noted).toEqual([['code']]);
   });
 });
 
