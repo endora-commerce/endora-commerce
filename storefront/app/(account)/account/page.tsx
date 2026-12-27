@@ -134,7 +134,7 @@ export default async function AccountProfilePage({
       ) : null}
       {creditLimit ? (
         <div className="mb-[16px]">
-          <CreditLimitWidget heading="h2" limit={creditLimit} locale={locale} showReservations paidOrdersLinked={showsPaidOrders(me, modules)} />
+          <CreditLimitWidget as="h2" limit={creditLimit} locale={locale} showReservations paidOrdersLinked={showsPaidOrders(me, modules)} />
         </div>
       ) : null}
       <TableScroll label={t('account.profile.heading')}>

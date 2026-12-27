@@ -26,11 +26,11 @@ export interface CreditLimitWidgetProps {
    */
   paidOrdersLinked?: boolean;
   /** The heading's level: `h2` where the widget stands directly under the page's own heading. */
-  heading?: 'h2' | 'h3';
+  as?: 'h2' | 'h3';
 }
 
 export function CreditLimitWidget(props: CreditLimitWidgetProps): ReactNode {
-  const { limit, locale, heading: Heading = 'h3' } = props;
+  const { limit, locale, as: Heading = 'h3' } = props;
   const t = tForLocale(locale);
   const money = (amount: number): string => formatMoney(amount, limit.currency, locale);
   // The Organization's count, not the list's length: the list holds only the
