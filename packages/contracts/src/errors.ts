@@ -107,6 +107,8 @@ export const ERROR_CODES = {
   URL_KEY_TAKEN: 'URL_KEY_TAKEN',
   URL_KEY_REDIRECT_TAKEOVER_REQUIRED: 'URL_KEY_REDIRECT_TAKEOVER_REQUIRED',
   URL_REDIRECT_NOT_FOUND: 'URL_REDIRECT_NOT_FOUND',
+  // Issue #3268 — a sales channel's new language would give two products one address there.
+  CHANNEL_LANGUAGE_URL_KEY_CONFLICTS: 'CHANNEL_LANGUAGE_URL_KEY_CONFLICTS',
 
   // Catalog 174 — the three-level scope model and the one write encoding (owned by `catalog`)
   FIELD_NOT_AT_SCOPE: 'FIELD_NOT_AT_SCOPE',

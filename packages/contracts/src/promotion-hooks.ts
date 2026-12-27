@@ -1,13 +1,13 @@
-// `promotions`' hookable actions — issue #1844, on the mechanism of
+// `promotions`' hookable actions — issues #1844 and #1886, on the mechanism of
 // `specs/176-command-hooks-outbox/` (`contracts/command-hooks-api.md` §6).
 //
-// The four promotion and coupon writes an instance may take part in through a
+// The promotion and coupon writes an instance may take part in through a
 // command hook. The action strings, the phases and the data types are a public
 // contract: changing one is a changeset on `@endora-commerce/contracts`.
 //
 // The action strings and object types are the audit entries these writes
 // recorded before they were Commands, kept so the audit log reads the same:
-// both coupon writes are recorded against their **promotion**
+// the coupon writes are recorded against their **promotion**
 // (`objectType: 'promotion'`, `objectId` the promotion's id).
 //
 // The data is ids, codes, types and limit scopes — never a name, a
@@ -100,6 +100,36 @@ export interface CouponGenerateBatchHookData {
 }
 
 /**
+ * `promotion.delete` — an operator removes a promotion. A hook runs after the
+ * removal, on its transaction: the promotion, its coupons and their batches
+ * can no longer be read there, and refusing puts them back. Removing a
+ * promotion that does not exist runs no hook.
+ */
+export interface PromotionDeleteHookData {
+  readonly promotionId: string;
+  /** The legacy effect, when the promotion was driven by one. */
+  readonly kind: PromotionKind | null;
+  /** The feature-045 action type, when the promotion was driven by one. */
+  readonly actionType: PromotionAction['type'] | null;
+  /** How many coupons were removed with it. */
+  readonly couponCount: number;
+}
+
+/**
+ * `coupon.set_active_bulk` — an operator switches a selection of a promotion's
+ * coupons on or off. One write, and one hook call, for the whole selection.
+ */
+export interface CouponSetActiveBulkHookData {
+  readonly promotionId: string;
+  /** The state the coupons were set to. */
+  readonly isActive: boolean;
+  /** How many of the promotion's coupons the selection named, those already in that state included. */
+  readonly count: number;
+  /** Their ids, in no particular order. */
+  readonly couponIds: readonly string[];
+}
+
+/**
  * `afterCommit` data: ids, codes from a closed set, booleans, counts and field
  * names only (`specs/conventions/audit-state.md` list 1). No promotion or
  * coupon code, which an operator types freely; a handler re-reads what it
@@ -129,10 +159,23 @@ export type CouponGenerateBatchOutbox = {
   readonly limitScope: string;
 };
 
+export type PromotionDeleteOutbox = {
+  readonly promotionId: string;
+  readonly kind: string | null;
+  readonly actionType: string | null;
+  readonly couponCount: number;
+};
+/** Without the coupon ids: a selection may name very many. */
+export type CouponSetActiveBulkOutbox = {
+  readonly promotionId: string;
+  readonly isActive: boolean;
+  readonly count: number;
+};
+
 /**
  * The refs a hook author registers against
  * (`ctx.commandHooks([{ on: PROMOTION_HOOKABLE_ACTIONS.create, … }])`) and the
- * `promotions` manifest lists. All four offer both phases; the `afterCommit`
+ * `promotions` manifest lists. All of them offer both phases; the `afterCommit`
  * delivery is the transactional outbox.
  */
 export const PROMOTION_HOOKABLE_ACTIONS = {
@@ -151,6 +194,15 @@ export const PROMOTION_HOOKABLE_ACTIONS = {
   ),
   generateCouponBatch: hookableAction<CouponGenerateBatchHookData, CouponGenerateBatchOutbox>(
     'coupon.generate_batch',
+    'promotion',
+    ['beforeCommit', 'afterCommit'],
+  ),
+  delete: hookableAction<PromotionDeleteHookData, PromotionDeleteOutbox>('promotion.delete', 'promotion', [
+    'beforeCommit',
+    'afterCommit',
+  ]),
+  setCouponsActive: hookableAction<CouponSetActiveBulkHookData, CouponSetActiveBulkOutbox>(
+    'coupon.set_active_bulk',
     'promotion',
     ['beforeCommit', 'afterCommit'],
   ),

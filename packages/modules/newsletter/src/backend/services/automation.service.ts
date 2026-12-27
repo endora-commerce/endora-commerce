@@ -47,6 +47,7 @@ import {
   type TakenSendRecord,
 } from './send-record-claim.js';
 import type { NewsletterLinkBuilder } from './subscriber.service.js';
+import { unsubscribeHeaders } from './unsubscribe-headers.js';
 
 const DAY_MS = 86_400_000;
 
@@ -590,7 +591,7 @@ export class NewsletterAutomationService {
         html: rendered.html,
         text: rendered.text,
         messageId: recordId,
-        headers: { 'List-Unsubscribe': `<${unsubscribeUrl}>` },
+        headers: unsubscribeHeaders(unsubscribeUrl),
       },
     };
   }

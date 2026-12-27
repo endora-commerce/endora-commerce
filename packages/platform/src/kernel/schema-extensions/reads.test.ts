@@ -79,6 +79,7 @@ function setup(
   registry.seal();
   const on = new Set(present ?? modules);
   const reads = createSchemaExtensionReads({
+    permissionChecker: () => undefined,
     declarations: () => [],
     state: { isPresent: (moduleId) => on.has(moduleId) },
     loaders: registry,
@@ -216,7 +217,7 @@ describe('schemaExtensionReads over adminReads loaders (FR-015)', () => {
   });
 
   it('without a loader registry behaves as before: a loader-only module is omitted', async () => {
-    const reads = createSchemaExtensionReads({ declarations: () => [], state: { isPresent: () => true } });
+    const reads = createSchemaExtensionReads({ permissionChecker: () => undefined, declarations: () => [], state: { isPresent: () => true } });
     expect((await reads.attach(em, HOST_TABLE, records, ['acme_links'])).size).toBe(0);
   });
 });
@@ -271,6 +272,7 @@ describe('readPermission on admin reads (#2078)', () => {
     registry.seal();
     const asked: string[] = [];
     const reads = createSchemaExtensionReads({
+      permissionChecker: () => undefined,
       declarations: () => [],
       state: { isPresent: () => true },
       loaders: registry,
@@ -311,6 +313,7 @@ describe('readPermission on admin reads (#2078)', () => {
     registry.register('acme_links', [{ ...loaderFor('acme_links', calls, { adminReads: true }), readPermission: 'acme_links:read' }]);
     const off: string[] = [];
     const reads2 = createSchemaExtensionReads({
+      permissionChecker: () => undefined,
       declarations: () => [],
       state: { isPresent: () => false },
       loaders: registry,
@@ -333,6 +336,7 @@ describe('readPermission on admin reads (#2078)', () => {
     });
     // The route's em is a marker: any query on it would throw.
     const reads = createSchemaExtensionReads({
+      permissionChecker: () => undefined,
       declarations: () => [columns],
       state: { isPresent: () => true },
       mayRead: async () => false,
@@ -348,7 +352,7 @@ describe('readPermission on admin reads (#2078)', () => {
         permissions: PERMISSIONS,
       });
       registry.register('acme_links', [{ ...loaderFor('acme_links', calls, { adminReads: true }), readPermission: 'acme_links:read' }]);
-      return { reads: createSchemaExtensionReads({ declarations: () => [], state: { isPresent: () => true }, loaders: registry }), calls };
+      return { reads: createSchemaExtensionReads({ permissionChecker: () => undefined, declarations: () => [], state: { isPresent: () => true }, loaders: registry }), calls };
     })();
     // Outside any request: no actor to ask, so closed.
     expect((await runWithoutTenantContext(() => reads.attach(em, HOST_TABLE, records, ['acme_links']))).size).toBe(0);
@@ -376,6 +380,11 @@ describe('the composition’s permission checker (#2078)', () => {
     const out = await runWithTenantContext(admin, () => reads.attach(em, HOST_TABLE, records, ['acme_links']));
     expect(out.get('a')).toEqual({ acme_links: { ref: 'acme_links:a' } });
     expect(asked).toEqual(['u1:acme_links:read']);
+  });
+
+  it('refuses to be built without one, naming what to pass (#2202)', () => {
+    const deps = { declarations: () => [], state: { isPresent: () => true } };
+    expect(() => createSchemaExtensionReads(deps as never)).toThrow(/without a permissionChecker.*containerPermissionChecker/su);
   });
 
   it('containerPermissionChecker resolves admin_roles’ checker from the container, and undefined when it cannot', () => {

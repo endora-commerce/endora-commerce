@@ -174,7 +174,7 @@ describe('custom_fields — operator form layout [contract]', () => {
     beforeAll(async () => {
       const override = (value: Omit<FieldOverride, 'reason'>) => ({ moduleId: 'l1_acme', override: { reason: 'Fixture.', ...value } as FieldOverride });
       cache = new FormLayoutOverrideCache(async () => (await h.em().fork().find(FormLayoutOverride, { formId: { $like: 'l1_widget.%' } })).map(toRow), { publisher: h.redis });
-      registry = new FormRegistry({ isPresent: (id) => present.has(id), presenceVersion: () => present.size, operatorLayer: () => cache });
+      registry = new FormRegistry({ permissionChecker: () => undefined, isPresent: (id) => present.has(id), presenceVersion: () => present.size, operatorLayer: () => cache });
       registry.seal({
         fieldSets: [{ moduleId: 'l1_widgets', set: SET }],
         adminForms: [{ moduleId: 'l1_widgets', form: EDIT }],

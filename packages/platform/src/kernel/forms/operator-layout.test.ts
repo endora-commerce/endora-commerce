@@ -451,12 +451,12 @@ describe('the effective forms serve slot rows (T094, field-overrides.md §2)', (
 
 describe('FormRegistry answers the operator layer from its sealed model', () => {
   it('validates, describes, lists and rekeys through the registry, and is empty before the seal', () => {
-    const before = new FormRegistry();
+    const before = new FormRegistry({ permissionChecker: () => undefined });
     expect(before.validateLayout('widget.edit', [field({ key: 'name', labels: BOTH })])).toEqual([{ path: 'formId', code: 'unknown-form' }]);
     expect(before.layoutForms([])).toEqual({ forms: [] });
 
     const present = new Set(['widgets', 'acme', 'acme_erp']);
-    const registry = new FormRegistry({ isPresent: (id) => present.has(id) });
+    const registry = new FormRegistry({ permissionChecker: () => undefined, isPresent: (id) => present.has(id) });
     const { writers: _writers, formats: _formats, ...input } = sealInput();
     registry.registerFieldSets('widgets', [
       { set: SET, writers: [{ on: { action: 'widget.update', objectType: 'widget', phases: ['beforeCommit'] } as never, mode: 'update', writes: ['name', 'code', 'vat'], project: () => ({ after: {}, changed: [] }) }] },
@@ -474,7 +474,7 @@ describe('FormRegistry answers the operator layer from its sealed model', () => 
 describe('the effective-forms memo follows the operator layer’s own cache (SC-008)', () => {
   it('reads the layer on every call and recomputes only when it answers a different array', async () => {
     let rows: FormLayoutOverrideRow[] = [];
-    const registry = new FormRegistry({ operatorLayer: () => ({ listAll: async () => rows }) });
+    const registry = new FormRegistry({ permissionChecker: () => undefined, operatorLayer: () => ({ listAll: async () => rows }) });
     const { writers: _w, formats: _f, ...input } = sealInput();
     registry.registerFieldSets('widgets', [
       { set: SET, writers: [{ on: { action: 'widget.update', objectType: 'widget', phases: ['beforeCommit'] } as never, mode: 'update', writes: ['name', 'code', 'vat'], project: () => ({ after: {}, changed: [] }) }] },
@@ -609,7 +609,7 @@ describe('family members on the operator layer (T065c, D-300.85, D-300.86)', () 
   describe('FormRegistry.liveFamilyMembers', () => {
     function registryWith(source: () => Promise<readonly string[]>, isPresent: (id: string) => boolean = all) {
       const warnings: Record<string, unknown>[] = [];
-      const registry = new FormRegistry({ isPresent, log: { warn: (object) => void warnings.push(object) } });
+      const registry = new FormRegistry({ permissionChecker: () => undefined, isPresent, log: { warn: (object) => void warnings.push(object) } });
       registry.registerFieldSets('items', [{ set: ITEM, writers: [], familyMembers: { 'attributeValues.*': source } }]);
       registry.seal(declarations());
       return { registry, warnings };
@@ -652,7 +652,7 @@ describe('family members on the operator layer (T065c, D-300.85, D-300.86)', () 
     it('answers undefined for an undeclared form, and before the seal', async () => {
       const { registry } = registryWith(() => Promise.resolve([]));
       expect(await registry.liveFamilyMembers('item.unknown', [row({ formId: 'item.unknown', fieldKey: 'attributeValues.color', labels: BOTH })])).toBeUndefined();
-      expect(await new FormRegistry().liveFamilyMembers('item.edit', [])).toBeUndefined();
+      expect(await new FormRegistry({ permissionChecker: () => undefined }).liveFamilyMembers('item.edit', [])).toBeUndefined();
     });
   });
 });

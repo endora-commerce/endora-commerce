@@ -1579,9 +1579,15 @@ export function createModuleContext(options: ModuleContextOptions): ModuleContex
       // the rebuild above drops, go to the form registry — judged at the seal,
       // served to the admin as `slotPermissions`. A slot hook naming none is
       // forwarded too, as `{}`, so the seal sees every action a key's module
-      // covers. Without a form registry no form is served, so there is nothing to tell.
+      // covers. Without a form registry no form is served, so there is nothing
+      // to tell — but a guarded key could then be asked of nobody (issue #2202).
       for (const entry of entries as readonly CommandHookEntry[]) {
         const writePermissions = slotWritePermissionsOf(entry);
+        if (!formRegistry && writePermissions !== undefined && Object.keys(writePermissions).length > 0) {
+          throw new Error(
+            `[kernel] module '${module.id}' registered fieldSlotHook '${entry.id}' with writePermissions, but this composition root mounts no form registry to ask them of.`,
+          );
+        }
         if (writePermissions !== undefined && formRegistry) {
           formRegistry.registerSlotWritePermissions(module.id, [entry.on.action], writePermissions);
         }

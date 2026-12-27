@@ -446,6 +446,10 @@ Każdy wiersz produktu jest zapisywany we własnej transakcji. Odrzucony wiersz 
 wierszy, a odrzucona komórka nie cofa reszty swojego wiersza. Ponowne uruchomienie tego samego pliku
 jest bezpieczne: zapisuje te same wartości jeszcze raz.
 
+Wiersz odrzucony z kodem `PRODUCT_URL_KEYS_BUSY` czekał 5 sekund na inny zapis tego samego produktu lub
+klucza URL albo na dodanie wielu produktów do kanału sprzedaży. Nic z tego wiersza nie zapisano i nie
+ma w pliku błędu: zaimportuj plik albo ten wiersz jeszcze raz.
+
 Import, który coś zapisał (nie próbny), prosi `catalog` przez `catalogBulkImportPort` o odświeżenie
 w tle statystyk bazy danych dla tabel produktów mniej więcej minutę później (kolejka
 `catalog.table-maintenance`, issue #409), dzięki czemu lista produktów w panelu pozostaje szybka
