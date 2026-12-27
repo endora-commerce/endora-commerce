@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   ERROR_CODES,
   taxIdProblem,
@@ -7,7 +7,7 @@ import {
 } from '@endora-commerce/contracts';
 import { ApiError, apiClient } from '@endora-commerce/admin-kit/lib';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
-import { Button, Input, Label, Select } from '@endora-commerce/admin-kit/ui';
+import { Alert, AlertDescription, Button, Input, Label, Select } from '@endora-commerce/admin-kit/ui';
 import { relatedPayersClient } from '../api.js';
 
 /**
@@ -28,6 +28,11 @@ export interface NewOrganizationValues {
 export interface NewOrganizationState {
   readonly fields: NewOrganizationValues;
   readonly channels: OrganizationSalesChannelOptionsResponse['data'];
+  /** The sales channels could not be read. The required channel then stays empty, so nothing is sent. */
+  readonly channelsFailed: boolean;
+  readonly channelsLoading: boolean;
+  /** Reads the sales channels again; answers whether they arrived. */
+  readonly loadChannels: () => Promise<boolean>;
   readonly lookupNote: string | null;
   readonly set: (key: keyof NewOrganizationValues) => (event: { target: { value: string } }) => void;
   readonly lookup: () => Promise<void>;
@@ -54,6 +59,8 @@ function taxIdFails(fields: NewOrganizationValues): boolean {
 export function useNewOrganizationFields(initial: Partial<NewOrganizationValues> = {}): NewOrganizationState {
   const t = useTranslation('related_payers');
   const [channels, setChannels] = useState<OrganizationSalesChannelOptionsResponse['data']>([]);
+  const [channelsFailed, setChannelsFailed] = useState(false);
+  const [channelsLoading, setChannelsLoading] = useState(true);
   const [fields, setFields] = useState<NewOrganizationValues>({
     name: '',
     taxId: '',
@@ -68,45 +75,73 @@ export function useNewOrganizationFields(initial: Partial<NewOrganizationValues>
   const [taxIdChecked, setTaxIdChecked] = useState(false);
   const [refusedTaxId, setRefusedTaxId] = useState<string | null>(null);
 
-  useEffect(() => {
-    let cancelled = false;
-    apiClient
-      .get<OrganizationSalesChannelOptionsResponse>('/api/v1/admin/organizations/sales-channel-options')
-      .then((res) => {
-        if (cancelled) return;
-        setChannels(res.data);
-        setFields((f) => (f.salesChannelId || !res.data[0] ? f : { ...f, salesChannelId: res.data[0].id }));
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
+  /** Only the latest read may draw, and none once the form is gone. */
+  const channelsSeq = useRef(0);
+  const loadChannels = useCallback(async (): Promise<boolean> => {
+    const seq = ++channelsSeq.current;
+    setChannelsLoading(true);
+    try {
+      const res = await apiClient.get<OrganizationSalesChannelOptionsResponse>('/api/v1/admin/organizations/sales-channel-options');
+      if (seq !== channelsSeq.current) return false;
+      setChannels(res.data);
+      setFields((f) => (f.salesChannelId || !res.data[0] ? f : { ...f, salesChannelId: res.data[0].id }));
+      setChannelsFailed(false);
+      setChannelsLoading(false);
+      return true;
+    } catch {
+      if (seq !== channelsSeq.current) return false;
+      setChannelsFailed(true);
+      setChannelsLoading(false);
+      return false;
+    }
   }, []);
 
-  const set = (key: keyof NewOrganizationValues) => (event: { target: { value: string } }) =>
+  useEffect(() => {
+    void loadChannels();
+    return () => {
+      channelsSeq.current += 1;
+    };
+  }, [loadChannels]);
+
+  /** The lookup whose answer may still be used; a change of what it asked about retires it. */
+  const lookupSeq = useRef(0);
+  const set = (key: keyof NewOrganizationValues) => (event: { target: { value: string } }) => {
+    if (key === 'taxId' || key === 'country') {
+      lookupSeq.current += 1;
+      setLookupNote(null);
+    }
     setFields((f) => ({ ...f, [key]: event.target.value }));
+  };
 
   const lookup = async () => {
+    const seq = ++lookupSeq.current;
+    const asked = fields;
     setLookupNote(null);
     try {
-      const res = await relatedPayersClient.registryLookup(fields.taxId, fields.country);
+      const res = await relatedPayersClient.registryLookup(asked.taxId, asked.country);
+      if (seq !== lookupSeq.current) return;
       const company = res.data.company;
       if (res.data.status !== 'found' || !company) {
         setLookupNote(t('panel.create.lookup.notFound'));
         return;
       }
-      setFields((f) => ({
-        ...f,
-        name: company.legalName ?? f.name,
-        street: company.registeredAddress.street ?? f.street,
-        city: company.registeredAddress.city ?? f.city,
-        postalCode: company.registeredAddress.postalCode ?? f.postalCode,
-        country: company.registeredAddress.country,
-        taxId: res.data.normalizedTaxId ?? f.taxId,
-      }));
+      setFields((f) => {
+        // A field the operator typed in while the answer was on its way keeps what they typed.
+        const fill = (key: 'name' | 'street' | 'city' | 'postalCode', found: string | null | undefined): string =>
+          f[key] === asked[key] ? (found ?? f[key]) : f[key];
+        return {
+          ...f,
+          name: fill('name', company.legalName),
+          street: fill('street', company.registeredAddress.street),
+          city: fill('city', company.registeredAddress.city),
+          postalCode: fill('postalCode', company.registeredAddress.postalCode),
+          country: company.registeredAddress.country,
+          taxId: res.data.normalizedTaxId ?? f.taxId,
+        };
+      });
       setLookupNote(t('panel.create.lookup.found'));
     } catch {
-      setLookupNote(t('panel.create.lookup.unavailable'));
+      if (seq === lookupSeq.current) setLookupNote(t('panel.create.lookup.unavailable'));
     }
   };
 
@@ -124,7 +159,7 @@ export function useNewOrganizationFields(initial: Partial<NewOrganizationValues>
       ? t('panel.field.taxIdChecksum')
       : null;
 
-  return { fields, channels, lookupNote, set, lookup, taxIdError, checkTaxId, taxIdRefused };
+  return { fields, channels, channelsFailed, channelsLoading, loadChannels, lookupNote, set, lookup, taxIdError, checkTaxId, taxIdRefused };
 }
 
 /** The Organization the create routes take, from the fields. */
@@ -140,7 +175,8 @@ export function newOrganizationBody(fields: NewOrganizationValues): AdminCreateR
 /** The tax ID with its lookup, the name, the registered address and the sales channel. */
 export function NewOrganizationFields({ id, state }: { id: string; state: NewOrganizationState }): ReactNode {
   const t = useTranslation('related_payers');
-  const { fields, channels, lookupNote, set, lookup, taxIdError } = state;
+  const { fields, channels, channelsFailed, channelsLoading, loadChannels, lookupNote, set, lookup, taxIdError } = state;
+  const channelRef = useRef<HTMLSelectElement>(null);
   const text = (key: keyof NewOrganizationValues, label: string, error: string | null = null) => (
     <div className="grid gap-1">
       <Label htmlFor={`${id}-${key}`}>{t(label)}</Label>
@@ -174,13 +210,39 @@ export function NewOrganizationFields({ id, state }: { id: string; state: NewOrg
       {text('country', 'panel.field.country')}
       <div className="grid gap-1">
         <Label htmlFor={`${id}-channel`}>{t('panel.field.salesChannel')}</Label>
-        <Select id={`${id}-channel`} value={fields.salesChannelId} onChange={set('salesChannelId')} required>
+        {/* Kept beside the error: it is required, so a form without a channel is never sent. */}
+        <Select
+          ref={channelRef}
+          id={`${id}-channel`}
+          value={fields.salesChannelId}
+          onChange={set('salesChannelId')}
+          required
+          {...(channelsFailed ? { 'aria-describedby': `${id}-channel-error` } : {})}
+        >
           {channels.map((channel) => (
             <option key={channel.id} value={channel.id}>
               {channel.code}
             </option>
           ))}
         </Select>
+        {channelsFailed ? (
+          <Alert variant="destructive">
+            <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
+              <span id={`${id}-channel-error`}>{t('panel.salesChannel.error')}</span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                // Busy, not disabled: a disabled button would drop the keyboard focus.
+                aria-busy={channelsLoading || undefined}
+                // The button goes with the error, so the focus moves on to the list that arrived.
+                onClick={() => void loadChannels().then((arrived) => arrived && channelRef.current?.focus())}
+              >
+                {t('panel.actions.retry')}
+              </Button>
+            </AlertDescription>
+          </Alert>
+        ) : null}
       </div>
     </>
   );

@@ -53,7 +53,7 @@ const owner: ModuleEntry = {
 
 function compose(entries: readonly ModuleEntry[], forms: FormDeclarationsInput) {
   const commandHookRegistry = new CommandHookRegistry();
-  const formRegistry = new FormRegistry();
+  const formRegistry = new FormRegistry({ permissionChecker: () => undefined });
   const composed = composeModules(entries, {
     container: createRootContainer(),
     eventBus: new EventBus(),
@@ -107,7 +107,7 @@ function composeErasing(options: {
   const forms = declarations();
   const commandMiddlewareRegistry = new CommandMiddlewareRegistry({ log: quiet });
   const erasureGrantRegistry = new ErasureGrantRegistry();
-  const formRegistry = options.withForms ? new FormRegistry() : undefined;
+  const formRegistry = options.withForms ? new FormRegistry({ permissionChecker: () => undefined }) : undefined;
   const composed = composeModules([erasing, acme], {
     container: createRootContainer(),
     eventBus: new EventBus(),
@@ -315,7 +315,7 @@ describe('composeModules — the form registry (193 T025)', () => {
           moduleDependencies: forms.moduleDependencies,
         },
         erasureGrantRegistry,
-        formRegistry: new FormRegistry(),
+        formRegistry: new FormRegistry({ permissionChecker: () => undefined }),
         forms,
       });
       return { commandMiddlewareRegistry, erasureGrantRegistry, grant, warned };

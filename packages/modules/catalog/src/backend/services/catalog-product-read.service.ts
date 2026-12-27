@@ -15,6 +15,7 @@ import type {
   CatalogSkuMatch,
   CatalogSkuMatchOptions,
   EntityExtensionReadOptions,
+  ProductType,
   ProductScopeStatus,
   ProductLinkKind,
   WithEntityExtensions,
@@ -183,11 +184,11 @@ export class CatalogProductReadService implements CatalogProductReadPort {
   /**
    * Issue #416 — one statement over `products`, no entity built: the price
    * surface's worker reads it per whole build, and `listAll` hydrated every
-   * product (3.8 s for 50 000) to use two fields.
+   * product (3.8 s for 50 000) to use three fields.
    */
   async listPricingRefs(): Promise<CatalogProductPricingRef[]> {
-    const rows = await this.emFactory().execute<Array<{ id: string; attribute_values: Record<string, unknown> | null }>>(
-      `select "id", "attribute_values" from "products" order by "id"`,
+    const rows = await this.emFactory().execute<PricingRefRow[]>(
+      `select "id", "type", "attribute_values" from "products" order by "id"`,
     );
     return rows.map(toPricingRef);
   }
@@ -196,8 +197,8 @@ export class CatalogProductReadService implements CatalogProductReadPort {
     if (ids.length === 0) return [];
     // One array parameter, whatever the size of the set: a whole build's
     // candidates can be the catalogue (review 2 of #424).
-    const rows = await this.emFactory().execute<Array<{ id: string; attribute_values: Record<string, unknown> | null }>>(
-      `select "id", "attribute_values" from "products" where "id" = any(?::uuid[]) order by "id"`,
+    const rows = await this.emFactory().execute<PricingRefRow[]>(
+      `select "id", "type", "attribute_values" from "products" where "id" = any(?::uuid[]) order by "id"`,
       [uuidArrayLiteral([...new Set(ids)])],
     );
     return rows.map(toPricingRef);
@@ -556,8 +557,14 @@ function productFilter(
   return {};
 }
 
-function toPricingRef(row: { id: string; attribute_values: Record<string, unknown> | null }): CatalogProductPricingRef {
-  return { id: row.id, attributeValues: row.attribute_values ?? {} };
+interface PricingRefRow {
+  id: string;
+  type: ProductType;
+  attribute_values: Record<string, unknown> | null;
+}
+
+function toPricingRef(row: PricingRefRow): CatalogProductPricingRef {
+  return { id: row.id, type: row.type, attributeValues: row.attribute_values ?? {} };
 }
 
 export function toCatalogProductRecord(product: Product): CatalogProductRecord {

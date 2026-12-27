@@ -133,7 +133,7 @@ function harness(
   const hookableActions = (manifest.hookableActions ?? []).map((declaration) => ({ moduleId: 'organizations', ...declaration }));
   const moduleDependencies = { organizations: [], acme: ['organizations'] };
 
-  const forms = new FormRegistry();
+  const forms = new FormRegistry({ permissionChecker: () => undefined });
   forms.registerFieldSets('organizations', [organizationFieldSetRegistration]);
   forms.seal({
     fieldSets: [{ moduleId: 'organizations', set: ORGANIZATION_FIELD_SET }],

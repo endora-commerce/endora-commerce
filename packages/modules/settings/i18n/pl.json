@@ -39,6 +39,7 @@
   "cache.namespace.carts.label": "Wycena koszyka",
   "cache.namespace.carts.description": "Zbuforowane migawki przeliczeń koszyka.",
   "page.title": "Ustawienia",
+  "page.readOnly": "Możesz przeglądać te ustawienia, ale nie możesz ich zmieniać. Zmiana wymaga uprawnienia do edycji ustawień.",
   "groups.page.title": "Grupy ustawień",
   "groups.newGroup.title": "Nowa grupa",
   "groups.newGroup.codePlaceholder": "kod (snake_case)",

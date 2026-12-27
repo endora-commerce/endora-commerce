@@ -102,6 +102,10 @@ if you put the value back.
 - **Changing the channel's languages changes addresses too**: a new language gets a prefix,
   and adding a second variant of a language (`en-GB` beside `en-US`) switches both to full
   prefixes (`/en-us`, `/en-gb`) while `/en` keeps redirecting.
+- **A new language can be refused** (`409 CHANNEL_LANGUAGE_URL_KEY_CONFLICTS`): a product with a URL key
+  of its own in each language of the channel would use its Global key in the new one, and another
+  product may have that key there. A key stored for that language earlier counts too. The message gives the number of such products and names the first
+  five; the API answer lists up to 50. Give each its own key for the whole channel, then save the languages again.
 - The redirects between the old and the new addresses are not kept by browsers. Each storefront
   server learns of the change within about a minute, so where several serve the shop, they can
   redirect to different addresses for that minute.

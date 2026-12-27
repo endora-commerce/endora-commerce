@@ -55,7 +55,8 @@ export class CouponService {
     isActive: boolean,
   ): Promise<number> {
     if (couponIds.length === 0) return 0;
-    return this.commandBus.run(makeSetCouponsActiveCommand({ promotionId, couponIds, isActive }));
+    const coupons = await this.commandBus.run(makeSetCouponsActiveCommand({ promotionId, couponIds, isActive }));
+    return coupons.length;
   }
 
   /**

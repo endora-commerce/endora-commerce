@@ -18,7 +18,14 @@ const perms = vi.hoisted(() => ({ granted: ['newsletter:read'] as string[] }));
 
 vi.mock('@endora-commerce/admin-kit/lib', async () => {
   const actual = await vi.importActual<typeof import('@endora-commerce/admin-kit/lib')>('@endora-commerce/admin-kit/lib');
-  return { ...actual, useAuth: () => ({ hasPermission: (code: string) => perms.granted.includes(code) }) };
+  return {
+    ...actual,
+    useAuth: () => ({ hasPermission: (code: string) => perms.granted.includes(code) }),
+    apiClient: {
+      ...actual.apiClient,
+      get: async () => ({ data: [{ id: 'ch-b2c', code: 'b2c', name: { 'en-US': 'Retail shop' }, active: true }] }),
+    },
+  };
 });
 
 const client = vi.hoisted(() => ({ getSubscriber: vi.fn() }));
@@ -53,6 +60,7 @@ function record(overrides: Partial<SubscriberConsentRecord>): SubscriberConsentR
     type: 'marketing',
     text: LINKED,
     language: 'pl-PL',
+    salesChannelId: null,
     grantedAt: '2026-12-02T10:00:00.000Z',
     source: 'cms-block',
     withdrawnAt: null,
@@ -73,6 +81,7 @@ function detail(overrides: Partial<SubscriberDetail>): SubscriberDetail {
     customerAccountId: null,
     verifiedBy: null,
     customFields: {},
+    language: null,
     confirmedAt: null,
     unsubscribedAt: null,
     unsubscribeReason: null,
@@ -143,6 +152,26 @@ describe('SubscriberDetailPage (T084)', () => {
     const legacy = within(region).getByText((text) => text.startsWith(key('subscriber.consents.legacy', { date: '§' }).split('§')[0]!));
     expect(legacy.textContent).toMatch(/2025/);
     expect(within(region).queryByText(key('subscriber.consents.empty'))).toBeNull();
+  });
+
+  it('names the channel of each consent and the language, and says which are not known (issue #3176)', async () => {
+    client.getSubscriber.mockResolvedValue(
+      detail({
+        language: 'de-DE',
+        consents: [
+          record({ id: 'r-1', salesChannelId: 'ch-b2c' }),
+          record({ id: 'r-2', salesChannelId: 'ch-deleted' }),
+          record({ id: 'r-3' }),
+        ],
+      }),
+    );
+    mount();
+    expect(await screen.findByText('Retail shop')).toBeInTheDocument();
+    const items = screen.getAllByRole('listitem');
+    expect(items[1]).toHaveTextContent(key('subscriber.consents.channelGone'));
+    expect(items[2]).toHaveTextContent(key('subscriber.consents.channelUnknown'));
+    // The consent records below name a language too.
+    expect(screen.getAllByText(key('subscriber.field.language'))[0]!.parentElement).toHaveTextContent('de-DE');
   });
 
   describe('the customer account (issue #3511)', () => {

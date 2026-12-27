@@ -184,6 +184,14 @@ dates. Write a moment for a customer with `formatMoment(value, language, timeZon
 from `@endora-commerce/contracts`. In a module, read the zone with
 `salesChannelTimeZoneFor(read, channelId)`, which also covers a record without a channel.
 
+## Taking part in a channel update {#channel-update-hook}
+
+`SALES_CHANNEL_HOOKABLE_ACTIONS.update` (`sales_channel.update`, `beforeCommit`) runs in the
+transaction that saves a channel's identity. Its data is `channelId` and the languages and default
+language `before` and `after`. A hook refuses the save by throwing. `catalog` uses it to keep each URL
+key to one product and the redirects in line with the languages. Creating a channel is not hookable:
+it has no records yet.
+
 ## Testing your channel-aware code
 
 Use the existing `setupBackendServer()` test harness — it boots the full stack with a fresh `default` channel reconciled against the test seed (`en-US` / `PLN`). For raw-DB-level tests, use `setupTestDb()` and call `DefaultChannelReconciler.run()` yourself, optionally overriding the bootstrap defaults if your test seeds different language/currency codes.

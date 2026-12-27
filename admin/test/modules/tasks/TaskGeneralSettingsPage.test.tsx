@@ -53,6 +53,13 @@ beforeEach(() => {
 
 const zone = (): HTMLElement => screen.getByLabelText(en('settings.timeZone'));
 
+/** Find a zone by a part of its name and take it. */
+async function choose(user: ReturnType<typeof userEvent.setup>, query: string, name: string): Promise<void> {
+  await user.clear(zone());
+  await user.type(zone(), query);
+  await user.click(await screen.findByRole('option', { name }));
+}
+
 describe('TaskGeneralSettingsPage (US7)', () => {
   it('is the configurators’ screen, at /tasks/settings/general', () => {
     const route = contributions.routes?.find((r) => r.path === '/tasks/settings/general');
@@ -65,11 +72,27 @@ describe('TaskGeneralSettingsPage (US7)', () => {
     await waitFor(() => expect(zone()).toHaveValue('Europe/Warsaw'));
     expect(screen.getByRole('button', { name: en('settings.save') })).toBeDisabled();
 
-    await user.selectOptions(zone(), 'America/New_York');
+    await choose(user, 'new york', 'America/New_York');
     await user.click(screen.getByRole('button', { name: en('settings.save') }));
 
     await waitFor(() => expect(putSpy).toHaveBeenCalledWith(ZONE_PATH, { timeZone: 'America/New_York' }));
     expect(await screen.findByText(en('settings.saved'))).toBeInTheDocument();
+  });
+
+  it('finds a zone by any part of its name, and keeps the one it had when nothing is taken (#512)', async () => {
+    const user = userEvent.setup();
+    renderTasks(<TaskGeneralSettingsPage />, { permissions: CONFIGURER });
+    await waitFor(() => expect(zone()).toHaveValue('Europe/Warsaw'));
+    await user.clear(zone());
+    await user.type(zone(), 'york');
+    await waitFor(() => expect(screen.getAllByRole('option').map((one) => one.textContent)).toEqual(['America/New_York']));
+    await user.clear(zone());
+    await user.type(zone(), 'nowhere');
+    await waitFor(() => expect(screen.queryAllByRole('option')).toEqual([]));
+    await user.tab();
+    expect(zone()).toHaveValue('Europe/Warsaw');
+    expect(screen.getByRole('button', { name: en('settings.save') })).toBeDisabled();
+    expect(zone()).toHaveAccessibleDescription(en('settings.timeZoneHint'));
   });
 
   it('shows the server’s refusal', async () => {
@@ -79,7 +102,7 @@ describe('TaskGeneralSettingsPage (US7)', () => {
     const user = userEvent.setup();
     renderTasks(<TaskGeneralSettingsPage />, { permissions: CONFIGURER });
     await waitFor(() => expect(zone()).toHaveValue('Europe/Warsaw'));
-    await user.selectOptions(zone(), 'UTC');
+    await choose(user, 'utc', 'UTC');
     await user.click(screen.getByRole('button', { name: en('settings.save') }));
 
     expect(await screen.findByText('The time zone must be an IANA time zone name.')).toBeInTheDocument();

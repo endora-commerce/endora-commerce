@@ -479,8 +479,10 @@ describe('quick order — the preview never travels in the URL (issue #790)', ()
   it('a failed build keeps the preview to try again', async () => {
     seedPreview();
     const action = actionsOf(await quickTree()).get('confirmAction')!;
-    for (const target of ['cart', 'quote_request']) {
-      expect(await redirectOf(() => action(form({ target }) as never))).toBe('/quick-order?problem=build_failed');
+    // Issue #943 — a cart build whose answer did not come back (here, the network failed) may have
+    // added the lines, so it says they may already be in the cart; a quote request reads as before.
+    for (const [target, code] of [['cart', 'build_unknown'], ['quote_request', 'build_failed']]) {
+      expect(await redirectOf(() => action(form({ target: target! }) as never))).toBe(`/quick-order?problem=${code}`);
       expect(previews.size).toBe(1);
     }
   });
