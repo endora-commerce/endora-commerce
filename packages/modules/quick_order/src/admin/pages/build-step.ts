@@ -1,0 +1,66 @@
+import { QUICK_ORDER_BUILD_MAX_ITEMS, type QuickOrderBuildReportLine } from '@endora-commerce/contracts';
+import type { QuickOrderImportResponse, RecognizedQuickOrderItem, RejectedQuickOrderItem } from '../api/quick-order-client.js';
+
+/**
+ * Issue #943 — the lines the next step of a cart build sends, as indexes into `recognized`: the
+ * first `QUICK_ORDER_BUILD_MAX_ITEMS` in preview order whose file line an earlier step did not
+ * leave out (`leftOut`). Sending such a line again would only repeat its verdict, and a preview of
+ * them could never empty; once 200 or fewer lines remain, *Build cart* sends whatever is left.
+ */
+export function buildStepIndices(
+  recognized: readonly RecognizedQuickOrderItem[],
+  leftOut: ReadonlySet<number>,
+): number[] {
+  const indices: number[] = [];
+  for (let index = 0; index < recognized.length && indices.length < QUICK_ORDER_BUILD_MAX_ITEMS; index += 1) {
+    if (!leftOut.has(recognized[index]!.line)) indices.push(index);
+  }
+  return indices;
+}
+
+/**
+ * Issue #943 — the preview after one step ({@link buildStepIndices}), as the storefront keeps it
+ * after a step (feature 194): the lines the step added are gone; a line the build reported
+ * `product_not_found` joins the rejected rows as an unknown SKU, `<sku>,<quantity>`; any other
+ * reported line stays, and its file line joins `leftOut`; every line the step did not send stays,
+ * in preview order. The build's `rejected[]` names a line by its `index` in the step's request.
+ */
+export function previewAfterStep(
+  preview: QuickOrderImportResponse,
+  step: readonly number[],
+  rejected: readonly QuickOrderBuildReportLine[],
+  leftOut: ReadonlySet<number>,
+): { preview: QuickOrderImportResponse; leftOut: ReadonlySet<number> } {
+  const reasons = new Map<number, QuickOrderBuildReportLine['reason']>();
+  for (const line of rejected) {
+    if (line.index >= 0 && line.index < step.length && !reasons.has(line.index)) reasons.set(line.index, line.reason);
+  }
+  const sent = new Map<number, number>(step.map((previewIndex, requestIndex) => [previewIndex, requestIndex]));
+  const kept = new Set(leftOut);
+  const recognized: RecognizedQuickOrderItem[] = [];
+  const notFound: RejectedQuickOrderItem[] = [];
+  preview.recognized.forEach((row, index) => {
+    const requestIndex = sent.get(index);
+    if (requestIndex === undefined) {
+      recognized.push(row);
+      return;
+    }
+    const reason = reasons.get(requestIndex);
+    if (reason === undefined) return;
+    if (reason === 'product_not_found') {
+      notFound.push({ line: row.line, raw: `${row.sku},${row.quantity}`, reason: 'product_not_found' });
+      return;
+    }
+    recognized.push(row);
+    kept.add(row.line);
+  });
+  const rejectedRows = [...preview.rejected, ...notFound].sort((a, b) => a.line - b.line);
+  return {
+    preview: {
+      recognized,
+      rejected: rejectedRows,
+      summary: { ...preview.summary, recognizedCount: recognized.length, rejectedCount: rejectedRows.length },
+    },
+    leftOut: kept,
+  };
+}

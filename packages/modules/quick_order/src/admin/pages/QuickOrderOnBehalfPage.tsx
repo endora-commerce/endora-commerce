@@ -13,6 +13,8 @@ import {
   type QuickOrderImportResponse,
   type QuickOrderTarget,
 } from '../api/quick-order-client.js';
+import { QUICK_ORDER_BUILD_MAX_ITEMS } from '@endora-commerce/contracts';
+import { buildStepIndices, previewAfterStep } from './build-step.js';
 import { previewEmptyKey } from './preview-empty-message.js';
 import { rejectionReasonLabel } from './rejection-reason-label.js';
 
@@ -107,12 +109,34 @@ export function QuickOrderOnBehalfPage(): ReactNode {
     firstRefusedRef.current?.focus();
     setFocusRefused(false);
   }, [focusRefused, busy]);
+  /**
+   * Issue #943 — past the build limit the cart is built in steps of `QUICK_ORDER_BUILD_MAX_ITEMS`.
+   * `leftOut` holds the file lines a step reported as not added: they stay on the preview, and the
+   * next step does not send them again. `remaining` is how many lines the last step left, said
+   * beside its report.
+   */
+  const [leftOut, setLeftOut] = useState<ReadonlySet<number>>(() => new Set());
+  const [remaining, setRemaining] = useState<number | null>(null);
+  const limitNoticeId = useId();
+  /** The step button is disabled while the step runs; the focus returns to it afterwards. */
+  const cartButtonRef = useRef<HTMLButtonElement | null>(null);
+  const [focusCartButton, setFocusCartButton] = useState(false);
+  useEffect(() => {
+    if (!focusCartButton || busy) return;
+    cartButtonRef.current?.focus();
+    setFocusCartButton(false);
+  }, [focusCartButton, busy]);
 
   // Counted off the rows rather than read from `summary.warningCount`, which is
   // optional: the note then cannot disagree with the badges below it.
   const warnedCount = preview?.recognized.filter((r) => r.warning).length ?? 0;
   // FR-104 — a marked row still on the preview holds both builds back: the same lines would be refused again.
   const heldBack = refusedLines !== null && (preview?.recognized.some((r) => refusedLines.has(String(r.line))) ?? false);
+  // Issue #943 — a build takes at most 200 lines: past that, the cart is built in steps and the quote
+  // request waits, described by the notice that says why.
+  const overLimit = (preview?.recognized.length ?? 0) > QUICK_ORDER_BUILD_MAX_ITEMS;
+  const step = preview && overLimit ? buildStepIndices(preview.recognized, leftOut) : [];
+  const describedBy = [heldBack ? refusedHintId : null, overLimit ? limitNoticeId : null].filter(Boolean).join(' ') || undefined;
 
   async function runImport(input: {
     csv?: string;
@@ -122,6 +146,8 @@ export function QuickOrderOnBehalfPage(): ReactNode {
     setError(null);
     setResult(null);
     setRefusedLines(null);
+    setLeftOut(new Set());
+    setRemaining(null);
     try {
       setPreview(await adminQuickOrderImport(input));
     } catch (err) {
@@ -140,6 +166,7 @@ export function QuickOrderOnBehalfPage(): ReactNode {
     setBusy(true);
     setError(null);
     setRefusedLines(null);
+    setRemaining(null);
     const sent = preview.recognized;
     try {
       const res = await adminQuickOrderBuild({
@@ -160,6 +187,54 @@ export function QuickOrderOnBehalfPage(): ReactNode {
       const refusal = productVisibilityLineRefusalOf(err);
       if (refusal !== null) {
         // The server's sentence as it is, once: it names no product, category or price (TM-15).
+        setRefusedLines(refusedLineKeys(refusal, sent.map((r) => String(r.line))));
+        setError(refusal.message);
+        setFocusRefused(true);
+      } else {
+        setError(err instanceof ApiError ? err.message : t('onBehalf.error.build'));
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /**
+   * Issue #943 — sends the next step's lines (at most `QUICK_ORDER_BUILD_MAX_ITEMS`) to the cart and
+   * keeps the rest on the preview. The server still refuses a build of more.
+   */
+  async function buildStep(): Promise<void> {
+    if (!preview || step.length === 0) return;
+    if (!customerAccountId.trim() || !organizationId.trim()) {
+      setError(t('onBehalf.error.missingCustomer'));
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    setRefusedLines(null);
+    const sent = step.map((index) => preview.recognized[index]!);
+    try {
+      const res = await adminQuickOrderBuild({
+        target: 'cart',
+        onBehalfOf: {
+          customerAccountId: customerAccountId.trim(),
+          organizationId: organizationId.trim(),
+        },
+        items: sent.map((r) => ({
+          productId: r.productId,
+          variantId: r.variantId,
+          quantity: r.quantity,
+        })),
+      });
+      const after = previewAfterStep(preview, step, res.rejected ?? [], leftOut);
+      setBuiltSkus(sent.map((r) => r.sku));
+      setResult(res);
+      setPreview(after.preview);
+      setLeftOut(after.leftOut);
+      setRemaining(after.preview.recognized.length);
+      setFocusCartButton(true);
+    } catch (err) {
+      const refusal = productVisibilityLineRefusalOf(err);
+      if (refusal !== null) {
         setRefusedLines(refusedLineKeys(refusal, sent.map((r) => String(r.line))));
         setError(refusal.message);
         setFocusRefused(true);
@@ -221,6 +296,13 @@ export function QuickOrderOnBehalfPage(): ReactNode {
               ))}
             </ul>
           </AlertDescription>
+        </Alert>
+      ) : null}
+
+      {/* Issue #943 — after a step, how many lines are still to add. */}
+      {remaining !== null ? (
+        <Alert live="polite">
+          <AlertDescription>{t('onBehalf.step.remaining', { count: remaining })}</AlertDescription>
         </Alert>
       ) : null}
 
@@ -391,17 +473,21 @@ export function QuickOrderOnBehalfPage(): ReactNode {
             {preview.recognized.length > 0 ? (
               <div className="space-y-2">
                 <div className="flex flex-wrap gap-2">
+                  {/* Issue #943 — one button, so the focus it holds survives the step. */}
                   <Button
-                    disabled={busy || heldBack}
-                    aria-describedby={heldBack ? refusedHintId : undefined}
-                    onClick={() => void build('cart')}
+                    ref={cartButtonRef}
+                    disabled={busy || heldBack || (overLimit && step.length === 0)}
+                    aria-describedby={describedBy}
+                    onClick={() => void (overLimit ? buildStep() : build('cart'))}
                   >
-                    {t('onBehalf.action.buildCart')}
+                    {overLimit
+                      ? t('onBehalf.action.buildCartStep', { count: step.length })
+                      : t('onBehalf.action.buildCart')}
                   </Button>
                   <Button
                     variant="outline"
-                    disabled={busy || heldBack}
-                    aria-describedby={heldBack ? refusedHintId : undefined}
+                    disabled={busy || heldBack || overLimit}
+                    aria-describedby={describedBy}
                     onClick={() => void build('quote_request')}
                   >
                     {t('onBehalf.action.buildQuoteRequest')}
@@ -412,6 +498,14 @@ export function QuickOrderOnBehalfPage(): ReactNode {
                 {heldBack ? (
                   <p id={refusedHintId} className="text-sm text-muted-foreground">
                     {t('onBehalf.visibility.refused.hint')}
+                  </p>
+                ) : null}
+                {overLimit ? (
+                  <p id={limitNoticeId} className="text-sm text-muted-foreground">
+                    {t('onBehalf.buildLimit.notice', {
+                      count: preview.recognized.length,
+                      max: QUICK_ORDER_BUILD_MAX_ITEMS,
+                    })}
                   </p>
                 ) : null}
               </div>

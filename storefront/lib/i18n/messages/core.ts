@@ -120,6 +120,11 @@ export const core = defineMessages({
       'Only the first {max} rows of the file were read. Rows left out: {count}. Split the file and import the rest separately.',
     'quickOrder.preview.overBuildLimit':
       'This list has {count} lines that can be added. Up to {max} can be added to the cart or sent as a quote request at once. Remove lines, or split the file, to continue.',
+    // Issue #943 — past the build limit, a member who may build a cart adds the list in steps.
+    'quickOrder.preview.overBuildLimitSteps': 'This list has {count} lines that can be added. Add them to the cart {max} at a time.',
+    'quickOrder.preview.overBuildLimitQuote': 'A quote request takes up to {max} lines: remove lines, or split the file, to send one.',
+    'quickOrder.preview.addNextStep': 'Add the next {count} to cart',
+    'quickOrder.preview.addingStep': 'Adding…',
     'quickOrder.preview.merged': '{count} duplicate row(s) merged (quantities summed).',
     'quickOrder.preview.recognisedRows': '{count} row(s) recognised — choose how to proceed.',
     'quickOrder.preview.update': 'Update',
@@ -206,6 +211,9 @@ export const core = defineMessages({
     // Feature 194 — a line the cart refused with a code the storefront has no sentence for.
     'quickOrder.build.refused': 'Could not be added to the cart',
     'quickOrder.build.openCart': 'Open cart',
+    // Issue #943 — after one step of a cart build: what is still to add, or that the rest was lost.
+    'quickOrder.build.remaining': 'Lines still in the list: {count}.',
+    'quickOrder.build.remainingLost': 'The rest of the list could not be kept. Import the lines not yet added again.',
     'shoppingList.skip.heading': 'Not added to the cart',
     'shoppingList.skip.rfqHeading': 'Not added to the quote request',
     'shoppingList.skip.product_archived': 'Product archived',
@@ -743,6 +751,11 @@ export const core = defineMessages({
       'Wczytano tylko pierwsze {max} wierszy pliku. Pominięte wiersze: {count}. Podziel plik i zaimportuj resztę osobno.',
     'quickOrder.preview.overBuildLimit':
       'Ta lista zawiera pozycje do dodania: {count}. Do koszyka lub do zapytania ofertowego można dodać jednorazowo najwyżej {max}. Usuń część pozycji albo podziel plik, aby kontynuować.',
+    'quickOrder.preview.overBuildLimitSteps': 'Ta lista zawiera pozycje do dodania: {count}. Dodawaj je do koszyka partiami po {max}.',
+    'quickOrder.preview.overBuildLimitQuote':
+      'Zapytanie ofertowe może zawierać najwyżej {max} pozycji: usuń część pozycji albo podziel plik, aby je wysłać.',
+    'quickOrder.preview.addNextStep': 'Dodaj kolejne pozycje do koszyka ({count})',
+    'quickOrder.preview.addingStep': 'Dodawanie…',
     'quickOrder.preview.merged': 'Scalone powtórzone wiersze: {count} (ilości zsumowano).',
     'quickOrder.preview.recognisedRows': 'Rozpoznane wiersze: {count} — wybierz, co dalej.',
     'quickOrder.preview.update': 'Zmień',
@@ -828,6 +841,8 @@ export const core = defineMessages({
     'quickOrder.build.rejectedLine': '{product} × {quantity} — {reason}',
     'quickOrder.build.refused': 'Nie udało się dodać do koszyka',
     'quickOrder.build.openCart': 'Otwórz koszyk',
+    'quickOrder.build.remaining': 'Pozycje pozostałe na liście: {count}.',
+    'quickOrder.build.remainingLost': 'Nie udało się zachować reszty listy. Zaimportuj ponownie pozycje, których jeszcze nie dodano.',
     'shoppingList.skip.heading': 'Nie dodano do koszyka',
     'shoppingList.skip.rfqHeading': 'Nie dodano do zapytania ofertowego',
     'shoppingList.skip.product_archived': 'Produkt zarchiwizowany',

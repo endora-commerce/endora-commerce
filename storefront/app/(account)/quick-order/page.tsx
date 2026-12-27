@@ -21,7 +21,7 @@ import { getServerContext } from '../../../lib/server-context';
 import { FileDropzone } from '../../../components/FileDropzone';
 import { QuickOrderPasteField, QuickOrderResultQuantity } from '../../../components/quick-order/QuickOrderKeptFields';
 import { previewEmptyKey, previewOfImport, summarizeQuickOrderPreview } from '../../../lib/quick-order-preview';
-import { keptNotFoundLine, previewAfterBuild } from '../../../lib/quick-order-after-build';
+import { buildStepIndices, keptNotFoundLine, previewAfterBuild, previewAfterStep } from '../../../lib/quick-order-after-build';
 import {
   clearQuickOrderPreview,
   readQuickOrderPreview,
@@ -35,6 +35,8 @@ import { QUICK_ORDER_ERRORS } from '../../../lib/commerce-errors';
 import { errorFiguresQuery, urlErrorText } from '../../../lib/url-error-figures';
 import { LocalizedLink, LocalizedAnchor } from '../../../lib/i18n/localized-link';
 import { TableScroll } from '../../../components/TableScroll';
+import { CartSubmitButton } from '../../../components/CartSubmitButton';
+import { FocusOnMount } from '../../../components/account/FocusOnMount';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
@@ -69,6 +71,18 @@ const BUILD_LIMIT_NOTICE_ID = 'quick-order-build-limit';
  */
 function overBuildLimit(preview: PreviewState): boolean {
   return preview.recognized.length > QUICK_ORDER_BUILD_MAX_ITEMS;
+}
+
+/** The id of the status a step of a cart build reports in; the focus moves to it (issue #943). */
+const STEP_STATUS_ID = 'quick-order-step-status';
+
+/**
+ * Issue #943 — the step of a cart build the page offers past the build limit, as indexes into
+ * `preview.recognized` (`buildStepIndices`): only to a member who may build a cart, and none when
+ * every line left carries a verdict from an earlier build (the buyer corrects or removes those).
+ */
+function cartStepOf(preview: PreviewState, abilities: Pick<CommerceAbilities, 'editCart'>): number[] {
+  return abilities.editCart && overBuildLimit(preview) ? buildStepIndices(preview) : [];
 }
 
 /**
@@ -152,9 +166,12 @@ export default async function QuickOrderPage({
   // carries the counts; the lines are the preview's, each with why it was left out: a recognised
   // row with its verdict (below a minimum, or refused with a code), or an unrecognised row the
   // build reported as not found. Listed in the order they were sent (by preview line).
-  const sentCount = sp.built === 'cart' ? Math.max(0, Number.parseInt(sp.sent ?? '', 10) || 0) : 0;
+  // Issue #943 — `built=cart_step`: one step of a cart build past the build limit; the rest of the
+  // list is still the preview.
+  const stepDone = sp.built === 'cart_step';
+  const sentCount = sp.built === 'cart' || stepDone ? Math.max(0, Number.parseInt(sp.sent ?? '', 10) || 0) : 0;
   const notAddedCount = Math.min(sentCount, Math.max(0, Number.parseInt(sp.rejected ?? '', 10) || 0));
-  const notAdded = notAddedCount > 0 && preview ? keptLines(preview, locale).slice(0, notAddedCount) : [];
+  const notAdded = notAddedCount > 0 && preview && !stepDone ? keptLines(preview, locale).slice(0, notAddedCount) : [];
   const notAddedMore = notAddedCount - notAdded.length;
   if (!abilities.useQuickOrder) {
     return (
@@ -167,7 +184,8 @@ export default async function QuickOrderPage({
     );
   }
   // Issue #1253 — a build has used what the buyer typed: the kept paste and quantities go.
-  const buildDone = sp.built === 'cart' || sp.built === 'quote';
+  const buildDone = sp.built === 'cart' || sp.built === 'quote' || stepDone;
+  const step = preview ? cartStepOf(preview, abilities) : [];
   const searchResults = searchQuery
     ? await searchProducts(session, searchQuery, ctx).catch(() => [])
     : [];
@@ -192,7 +210,8 @@ export default async function QuickOrderPage({
           <LocalizedLink href="/checkout" className="b2b-account__link">{t('quickOrder.built.goToCheckout')}</LocalizedLink>.
         </p>
       ) : null}
-      {notAddedCount > 0 ? (
+      {stepDone ? <StepStatus preview={preview} sentCount={sentCount} notAddedCount={notAddedCount} locale={locale} /> : null}
+      {notAddedCount > 0 && !stepDone ? (
         // Feature 155 — a partial build is reported as one: what was added, and each line
         // that was not, with why (feature 194: below a minimum, refused, or not found). Checkout
         // is not offered from here — the cart is where the quantities are fixed; the lines left
@@ -310,7 +329,7 @@ export default async function QuickOrderPage({
       {preview && preview.recognized.length > 0 && abilities.editCart ? (
         <>
           <div className="h-[84px] md:hidden" aria-hidden="true" />
-          <form action={confirmAction} className="m-actionbar">
+          <form action={step.length > 0 ? addNextStepAction : confirmAction} className="m-actionbar">
             <div className="mr-auto flex flex-col leading-tight">
               <span className="text-[11px] text-muted">{t('quickOrder.bar.recognised')}</span>
               <span className="font-mono text-[15px] font-semibold text-fg">
@@ -318,6 +337,16 @@ export default async function QuickOrderPage({
                 {summarizeQuickOrderPreview(preview).units} {t('quickOrder.preview.units')}
               </span>
             </div>
+            {step.length > 0 ? (
+              // Issue #943 — past the build limit the bar offers the same step as the review step.
+              <CartSubmitButton
+                className="btn btn--dark"
+                style={{ flex: '0 0 auto', height: 44 }}
+                label={t('quickOrder.preview.addNextStep').replace('{count}', String(step.length))}
+                pendingLabel={t('quickOrder.preview.addingStep')}
+                describedBy={BUILD_LIMIT_NOTICE_ID}
+              />
+            ) : (
             <button
               type="submit"
               name="target"
@@ -328,6 +357,7 @@ export default async function QuickOrderPage({
             >
               {t('quickOrder.bar.addToCart').replace('{count}', String(preview.recognized.length))}
             </button>
+            )}
           </form>
         </>
       ) : null}
@@ -352,6 +382,58 @@ function keptLines(preview: PreviewState, locale: string): Array<{ line: number;
   return lines.sort((a, b) => a.line - b.line);
 }
 
+/**
+ * Issue #943 — the report of one step of a cart build: how many of the lines it sent were added,
+ * how many lines are still in the list, and every line in the list the cart did not take, with
+ * why (from this step or an earlier one; the URL carries the counts only, issue #790). A status the
+ * focus moves to, so the buyer hears what happened and goes on from there.
+ */
+function StepStatus({
+  preview,
+  sentCount,
+  notAddedCount,
+  locale,
+}: {
+  preview: PreviewState | null;
+  sentCount: number;
+  notAddedCount: number;
+  locale: string;
+}): ReactNode {
+  const t = tForLocale(locale);
+  const notAdded = preview ? keptLines(preview, locale) : [];
+  return (
+    <section
+      id={STEP_STATUS_ID}
+      role="status"
+      tabIndex={-1}
+      className={`${notAdded.length > 0 ? 'b2b-auth__warning' : 'b2b-auth__success'} my-[12px] rounded-md px-[16px] py-[12px] text-[14px]`}
+    >
+      <p className="m-0 mb-1 font-semibold">{quickOrderBuildOutcome(sentCount, notAddedCount, locale)}</p>
+      <p className="m-0 mb-1">
+        {preview
+          ? t('quickOrder.build.remaining').replace('{count}', () => String(preview.recognized.length))
+          : t('quickOrder.build.remainingLost')}
+      </p>
+      {notAdded.length > 0 ? (
+        <>
+          <h3 className="m-0 mb-1 text-[14px] font-semibold">{t('quickOrder.build.rejectedHeading')}</h3>
+          <ul className="m-0 mb-2 pl-5 text-[13px]">
+            {notAdded.map((row) => (
+              <li key={row.line}>{row.text}</li>
+            ))}
+          </ul>
+        </>
+      ) : null}
+      {sentCount > notAddedCount ? (
+        <LocalizedLink href="/cart" className="b2b-account__link b2b-account__link--standalone">
+          {t('quickOrder.build.openCart')}
+        </LocalizedLink>
+      ) : null}
+      <FocusOnMount targetId={STEP_STATUS_ID} />
+    </section>
+  );
+}
+
 function PreviewPanel({
   preview,
   locale,
@@ -365,6 +447,18 @@ function PreviewPanel({
   const t = tForLocale(locale);
   const blocked = overBuildLimit(preview);
   const blockedProps = blocked ? { disabled: true, 'aria-describedby': BUILD_LIMIT_NOTICE_ID } : {};
+  const step = cartStepOf(preview, abilities);
+  const fill = (text: string): string =>
+    text.replace('{count}', () => String(preview.recognized.length)).replace(/\{max\}/g, () => String(QUICK_ORDER_BUILD_MAX_ITEMS));
+  // Issue #943 — with a step on offer the notice says how to go on: in steps to the cart, and what a
+  // quote request still needs. Otherwise it is PR #942's.
+  const notice =
+    step.length > 0
+      ? [
+          fill(t('quickOrder.preview.overBuildLimitSteps')),
+          ...(abilities.requestQuote ? [fill(t('quickOrder.preview.overBuildLimitQuote'))] : []),
+        ].join(' ')
+      : fill(t('quickOrder.preview.overBuildLimit'));
   return (
     <>
       <h3>{t('quickOrder.preview.heading')}</h3>
@@ -447,25 +541,43 @@ function PreviewPanel({
           {blocked ? (
             // PO ruling of 2026-11-08 on PR #942, Q2 — said before the buyer tries, not after.
             <p id={BUILD_LIMIT_NOTICE_ID} className="b2b-auth__error" role="note">
-              {t('quickOrder.preview.overBuildLimit')
-                .replace('{count}', () => String(preview.recognized.length))
-                .replace('{max}', () => String(QUICK_ORDER_BUILD_MAX_ITEMS))}
+              {notice}
             </p>
           ) : null}
-          <form action={confirmAction}>
+          {step.length > 0 ? (
+            // Issue #943 — the step sends the first lines in preview order; the rest stay here.
             <div className="b2b-auth__actions">
-              {abilities.editCart ? (
-                <button type="submit" name="target" value="cart" {...blockedProps}>
-                  {t('quickOrder.preview.addAll')}
-                </button>
-              ) : null}
+              <form action={addNextStepAction}>
+                <CartSubmitButton
+                  label={t('quickOrder.preview.addNextStep').replace('{count}', String(step.length))}
+                  pendingLabel={t('quickOrder.preview.addingStep')}
+                  describedBy={BUILD_LIMIT_NOTICE_ID}
+                />
+              </form>
               {abilities.requestQuote ? (
-                <button type="submit" name="target" value="quote_request" {...blockedProps}>
-                  {t('quickOrder.preview.sendAsQuote')}
-                </button>
+                <form action={confirmAction}>
+                  <button type="submit" name="target" value="quote_request" {...blockedProps}>
+                    {t('quickOrder.preview.sendAsQuote')}
+                  </button>
+                </form>
               ) : null}
             </div>
-          </form>
+          ) : (
+            <form action={confirmAction}>
+              <div className="b2b-auth__actions">
+                {abilities.editCart ? (
+                  <button type="submit" name="target" value="cart" {...blockedProps}>
+                    {t('quickOrder.preview.addAll')}
+                  </button>
+                ) : null}
+                {abilities.requestQuote ? (
+                  <button type="submit" name="target" value="quote_request" {...blockedProps}>
+                    {t('quickOrder.preview.sendAsQuote')}
+                  </button>
+                ) : null}
+              </div>
+            </form>
+          )}
         </>
       ) : (
         <p className="muted" role="status">
@@ -668,14 +780,63 @@ async function confirmAction(formData: FormData): Promise<void> {
   // Q2 of the PO ruling on PR #942 — the page disables both actions past the limit; a post that
   // arrives anyway sends no build request and reads as the backend's own refusal would.
   if (overBuildLimit(preview)) return await localeRedirect('/quick-order?problem=VALIDATION_FAILED.too_many_items');
+  return await buildWhole(session, target, preview!);
+}
 
+/**
+ * Issue #943 — adds the next `QUICK_ORDER_BUILD_MAX_ITEMS` lines of a list past the build limit to
+ * the cart: the first in preview order with no verdict from an earlier build (`buildStepIndices`).
+ * The preview then holds the lines the step did not add, each with why, and every line it did not
+ * send; the URL carries the counts only. A list that fits one build (the page was stale) is built
+ * whole. The page never sends more than a build takes, and the backend still refuses it.
+ */
+async function addNextStepAction(): Promise<void> {
+  'use server';
+  const session = await getSessionCookie();
+  if (!session) return await localeRedirect('/login');
+  const preview = await loadPreview(session);
+  if (!preview) return await localeRedirect('/quick-order?problem=preview_expired');
+  if (preview.recognized.length === 0) return await localeRedirect('/quick-order?problem=nothing_to_build');
+  if (!overBuildLimit(preview)) return await buildWhole(session, 'cart', preview);
+  const step = buildStepIndices(preview);
+  if (step.length === 0) return await localeRedirect('/quick-order?problem=VALIDATION_FAILED.too_many_items');
+
+  let rejected: unknown[] = [];
+  try {
+    const result = await buildQuickOrder(
+      session,
+      'cart',
+      step.map((index) => {
+        const row = preview.recognized[index]!;
+        return { productId: row.productId, variantId: row.variantId, quantity: row.quantity };
+      }),
+    );
+    rejected = result.rejected ?? [];
+  } catch (err) {
+    return await localeRedirect(`/quick-order?problem=${QUICK_ORDER_ERRORS.failureCode(err, 'build_failed')}${errorFiguresQuery(err)}`);
+  }
+  // The cart has the lines; should the backend not keep the rest, the report still says what was
+  // added, and that the rest of the list was not kept — never the stale list, which would send the
+  // added lines again.
+  const kept = await writeQuickOrderPreview(session, previewAfterStep(preview, step, rejected)).catch(() => false);
+  if (!kept) await dropPreview(session);
+  const params = new URLSearchParams({
+    built: 'cart_step',
+    sent: String(step.length),
+    rejected: String(Math.min(rejected.length, step.length)),
+  });
+  return await localeRedirect(`/quick-order?${params.toString()}`);
+}
+
+/** Builds every recognised line of the preview into `target` and reports it (200 lines or fewer). */
+async function buildWhole(session: string, target: 'cart' | 'quote_request', preview: PreviewState): Promise<void> {
   let rfqId: string | undefined;
   let rejected: unknown[] = [];
   try {
     const result = await buildQuickOrder(
       session,
       target,
-      preview!.recognized.map((r) => ({
+      preview.recognized.map((r) => ({
         productId: r.productId,
         variantId: r.variantId,
         quantity: r.quantity,
@@ -693,7 +854,7 @@ async function confirmAction(formData: FormData): Promise<void> {
     await dropPreview(session);
     return await localeRedirect(rfqId ? `/quick-order?built=quote&rfqId=${encodeURIComponent(rfqId)}` : '/quick-order?built=quote');
   }
-  const notTaken = previewAfterBuild(preview!, rejected);
+  const notTaken = previewAfterBuild(preview, rejected);
   if (notTaken.recognized.length === 0 && notTaken.rejected.length === 0) {
     await dropPreview(session);
     return await localeRedirect('/quick-order?built=cart');
@@ -707,8 +868,8 @@ async function confirmAction(formData: FormData): Promise<void> {
   if (!kept) await dropPreview(session);
   const params = new URLSearchParams({
     built: 'cart',
-    sent: String(preview!.recognized.length),
-    rejected: String(Math.min(rejected.length, preview!.recognized.length)),
+    sent: String(preview.recognized.length),
+    rejected: String(Math.min(rejected.length, preview.recognized.length)),
   });
   return await localeRedirect(`/quick-order?${params.toString()}`);
 }
