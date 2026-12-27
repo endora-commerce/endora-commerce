@@ -316,6 +316,19 @@ export const manifest = defineModuleManifest({
         { key: 'debitNote.downloadUrl', label: 'Link to the return', sampleValue: 'https://shop.example.com/returns/…' },
       ],
     },
+    // Issue #3459 — a proforma is a request for payment and has a template of its own.
+    {
+      code: 'proforma_issued',
+      name: 'Proforma issued',
+      group: 'invoices',
+      variables: [
+        { key: 'proforma.number', label: 'Proforma number', sampleValue: 'PF 26/2026' },
+        { key: 'proforma.total', label: 'Proforma total', sampleValue: '6648.15' },
+        { key: 'proforma.currency', label: 'Currency', sampleValue: 'PLN' },
+        { key: 'order.businessId', label: 'Order number', sampleValue: 'ORD-1042' },
+        { key: 'proforma.orderUrl', label: 'Order page link', sampleValue: 'https://shop.example.com/orders/…' },
+      ],
+    },
   ],
   permissions: [
     // Issue #177 (advisory, D-175) — the list filters by organization with the

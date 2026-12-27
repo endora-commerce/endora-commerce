@@ -45,7 +45,8 @@ idempotent and best-effort: a failed automatic attempt is logged and leaves
 manual issuance available. Issuance snapshots the order's lines into
 `invoice_lines`, draws the number and emits `invoice.issued.v1` (a correction
 emits `invoice.corrected.v1`). With `invoices.email.send_on_issue` on (off by
-default) the invoice e-mail goes out, carrying the PDF as an attachment or a
+default) the document's e-mail goes out (`invoice_issued` for an invoice,
+`proforma_issued` for a proforma, templates edited apart), carrying the PDF as an attachment or a
 link to the customer panel (`invoices.email.delivery_mode`, default
 `attachment`). The same setting covers the documents of a return (issue #3284): a correction, once
 it has its number, goes out as *Corrective invoice issued* (`invoice_correction_issued`), and a

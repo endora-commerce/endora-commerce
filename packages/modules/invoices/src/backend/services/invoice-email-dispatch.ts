@@ -5,6 +5,7 @@ import type {
   DocumentRenderPort,
   InvoiceDetail,
   InvoiceEmailNotSentReason,
+  InvoiceKind,
   OrderReadPort,
   OrderRecord,
   TransactionalEmailSender,
@@ -118,7 +119,7 @@ const BUYER_KEY = 'buyer';
 
 /** What the e-mails about an invoice, a correction and a debit note differ in. */
 interface DocumentEmail {
-  readonly code: 'invoice_issued' | 'invoice_correction_issued' | 'debit_note_issued';
+  readonly code: 'invoice_issued' | 'proforma_issued' | 'invoice_correction_issued' | 'debit_note_issued';
   readonly orderId: string;
   readonly salesChannelId: string | null;
   readonly messageId: string;
@@ -137,9 +138,16 @@ interface DocumentEmail {
 const NO_PAYER: PayerNotice = { recipients: [], orderPagePath: '' };
 const PAYER_NOT_SENT = "[invoices] the payer's invoice e-mail was not sent";
 
+/** The template of a kind that has its own, and what its file is called; any other is sent as an invoice. */
+const EMAIL_OF: Partial<Record<InvoiceKind, { code: DocumentEmail['code']; file: string }>> = {
+  proforma: { code: 'proforma_issued', file: 'proforma' },
+  correction: { code: 'invoice_correction_issued', file: 'correction' },
+};
+
 /**
  * Dispatches the `invoice_issued` transactional email (feature 047, US5), and
- * since issue #3284 the ones about a correction and a debit note.
+ * since issue #3284 the ones about a correction and a debit note. A proforma,
+ * which is no invoice, has `proforma_issued` (issue #3459).
  * Builds template variables, optionally attaches the rendered PDF (attachment
  * mode) or supplies a storefront download link (link mode), and sends through
  * the transactional_emails sender. Idempotent on `messageId`.
@@ -186,8 +194,9 @@ export class InvoiceEmailDispatcher {
     sending: Sending,
   ): Promise<InvoiceEmailNotSentReason | null> {
     if (!detail.orderId) return 'invoice_not_found';
-    // Issue #3284 — a correction says that it is one, by a template of its own.
-    const code = detail.kind === 'correction' ? 'invoice_correction_issued' : 'invoice_issued';
+    // Issues #3284 and #3459 — a correction and a proforma say what they are, each by a template of its own.
+    const { code, file } = EMAIL_OF[detail.kind] ?? { code: 'invoice_issued', file: 'invoice' };
+    const document = { number: detail.number, total: detail.grossTotal.toFixed(2), currency: detail.currency };
     return this.deliver(
       sender,
       {
@@ -201,15 +210,12 @@ export class InvoiceEmailDispatcher {
         // former `/orders/:id/invoices/:id/pdf` storefront address was served by nothing.
         path: `/orders/${encodeURIComponent(detail.orderId)}`,
         variables: (downloadUrl, order) => ({
-          invoice: {
-            number: detail.number,
-            total: detail.grossTotal.toFixed(2),
-            currency: detail.currency,
-            downloadUrl,
-          },
+          ...(detail.kind === 'proforma'
+            ? { proforma: { ...document, orderUrl: downloadUrl } }
+            : { invoice: { ...document, downloadUrl } }),
           order: { businessId: order.businessId },
         }),
-        filename: `${detail.kind === 'correction' ? 'correction' : 'invoice'}-${detail.number.replace(/\W+/g, '_')}.pdf`,
+        filename: `${file}-${detail.number.replace(/\W+/g, '_')}.pdf`,
         render: () => renderInvoicePdf(this.deps.documents, detail),
         // D-59 — the delivery record has to be findable by the document, not
         // only by the recipient: "was invoice FV 1/2026 delivered" is the

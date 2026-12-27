@@ -78,6 +78,7 @@ import {
 } from './services/cross-module-context.js';
 import { INVOICE_ISSUED_DEFAULT } from './email-templates/invoice-issued.default.js';
 import { DEBIT_NOTE_ISSUED_DEFAULT, INVOICE_CORRECTION_ISSUED_DEFAULT } from './email-templates/return-documents.default.js';
+import { PROFORMA_ISSUED_DEFAULT } from './email-templates/proforma-issued.default.js';
 import { InvoiceExternalAttachment } from './entities/invoice-external-attachment.entity.js';
 import { InvoiceLine } from './entities/invoice-line.entity.js';
 import { InvoiceDeferredIssue } from './entities/invoice-deferred-issue.entity.js';
@@ -614,6 +615,7 @@ export function registerModule(ctx: ModuleContext): void {
     defaults.register('invoice_issued', INVOICE_ISSUED_DEFAULT, 'invoices');
     defaults.register('invoice_correction_issued', INVOICE_CORRECTION_ISSUED_DEFAULT, 'invoices');
     defaults.register('debit_note_issued', DEBIT_NOTE_ISSUED_DEFAULT, 'invoices');
+    defaults.register('proforma_issued', PROFORMA_ISSUED_DEFAULT, 'invoices');
   });
 
   /**

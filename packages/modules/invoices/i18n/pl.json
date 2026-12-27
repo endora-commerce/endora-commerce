@@ -180,6 +180,7 @@
   "transactionalEmails.invoice_issued.name": "Wystawienie faktury",
   "transactionalEmails.invoice_correction_issued.name": "Wystawienie faktury korygującej",
   "transactionalEmails.debit_note_issued.name": "Wystawienie noty księgowej",
+  "transactionalEmails.proforma_issued.name": "Wystawienie faktury proforma",
   "module.description": "Wystawianie faktur, numeracja, korekty i wysyłka e-mailem; układy faktur PDF projektuje się w szablonach dokumentów.",
   "settingLabels.invoices.numbering.debit_note.pattern.name": "Wzór numeracji not księgowych",
   "settingLabels.invoices.numbering.debit_note.pattern.description": "Format numeru noty księgowej: {seq}, {seq:N}, {channel}, {YYYY}, {YY}, {MM}. Licznik zeruje się co rok dla kanału.",
