@@ -3,6 +3,7 @@ import { SalesChannel } from '@endora-commerce/platform/kernel';
 
 import { seedAdHocOrganization } from '../../helpers/seed-organizations.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
+import { uniqueNip } from '../../helpers/polish-tax-id.js';
 
 /**
  * The three e-mails a company registration can send — verify the address, confirm the request to
@@ -65,7 +66,7 @@ describe('organizations — the registration e-mails follow the request', () => 
     sent.length = 0;
   });
 
-  async function registerIn(acceptLanguage: string | undefined, taxId = `PL7${stamp}${seq}0`.slice(0, 12)): Promise<SentMessage> {
+  async function registerIn(acceptLanguage: string | undefined, taxId = `PL${uniqueNip()}`): Promise<SentMessage> {
     const n = seq++;
     const email = `reg-mail-${stamp}-${n}@example.test`;
     const res = await h.app.inject({

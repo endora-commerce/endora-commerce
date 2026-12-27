@@ -49,6 +49,20 @@ function toPlainText(description: string): string {
 }
 
 /**
+ * A text of at most `max` characters, the ellipsis included: cut at the last word boundary that
+ * fits, and marked with an ellipsis. A text without a space is cut where the room ends. A text that
+ * fits is answered as it is.
+ */
+export function shortenAtWord(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const room = max - ELLIPSIS.length;
+  const boundary = text.slice(0, room + 1).search(/\s\S*$/);
+  // Never half of a character that takes two code units, such as an emoji.
+  const cut = text.slice(0, boundary > 0 ? boundary : room).replace(/[\uD800-\uDBFF]$/, '');
+  return `${cut.replace(/[\s,;:–—-]+$/u, '')}${ELLIPSIS}`;
+}
+
+/**
  * The summary of a description: plain text of at most
  * {@link PRODUCT_SUMMARY_MAX_LENGTH} characters, cut at the last word boundary
  * that fits and marked with an ellipsis; `null` when nothing is left.
@@ -57,10 +71,5 @@ export function productSummaryText(description: string | null | undefined): stri
   if (typeof description !== 'string') return null;
   const text = toPlainText(description);
   if (text === '') return null;
-  if (text.length <= PRODUCT_SUMMARY_MAX_LENGTH) return text;
-  const room = PRODUCT_SUMMARY_MAX_LENGTH - ELLIPSIS.length;
-  const head = text.slice(0, room + 1);
-  const boundary = head.lastIndexOf(' ');
-  const cut = boundary > 0 ? head.slice(0, boundary) : text.slice(0, room);
-  return `${cut.replace(/[\s,;:–—-]+$/u, '')}${ELLIPSIS}`;
+  return shortenAtWord(text, PRODUCT_SUMMARY_MAX_LENGTH);
 }

@@ -16,7 +16,7 @@ import type { SettingsService } from '../../../src/kernel/settings/settings.serv
 import { SettingsService as KernelSettingsService } from '../../../src/kernel/settings/settings.service.js';
 import { BrandingService } from '../../../../packages/modules/transactional_emails/src/backend/services/branding.service.js';
 import { automationDetailSchema, type AutomationStep, type ReentryPolicy } from '@endora-commerce/contracts';
-import { NewsletterAutomationRun, NewsletterSubscriber } from '../../helpers/package-entities.js';
+import { NewsletterAutomationRun, NewsletterSubscriber, NewsletterSuppression } from '../../helpers/package-entities.js';
 
 function tree(text: string): Record<string, unknown> {
   return { root: { props: {} }, content: [{ type: 'transactional_emails.EmailText', props: { id: 't', text } }], zones: {} };
@@ -54,6 +54,8 @@ describe('newsletter automations (US4)', () => {
   let provider: InMemoryNewsletterProvider;
   let svc: NewsletterAutomationService;
   let pending: Array<{ runId: string; stepIndex: number; delayMs: number }>;
+  /** The automations whose waiting subscribers a worker is asked to queue. */
+  let resumed: string[];
 
   beforeAll(async () => {
     db = await setupTestDb();
@@ -64,6 +66,7 @@ describe('newsletter automations (US4)', () => {
   beforeEach(async () => {
     await db.beginTx();
     provider = new InMemoryNewsletterProvider();
+    resumed = [];
     pending = [];
     const optIn = new NewsletterOptInService({} as unknown as SettingsService, new NewsletterTokenHelper('s'));
     const blocks = new NewsletterEmailBlockService(() => db.em(), newsletterTestCommandBus(() => db.em()));
@@ -78,6 +81,12 @@ describe('newsletter automations (US4)', () => {
       resolveSender: async () => ({ fromEmail: 'n@s.test', fromName: '' }),
       enqueueStep: async (runId, stepIndex, delayMs) => {
         pending.push({ runId, stepIndex, delayMs });
+      },
+      enqueueResume: async (automationId) => {
+        resumed.push(automationId);
+      },
+      requeueStep: async (runId, stepIndex) => {
+        pending.push({ runId, stepIndex, delayMs: 0 });
       },
     });
   });
@@ -94,6 +103,7 @@ describe('newsletter automations (US4)', () => {
       steps,
     });
     await svc.activate(detail.id, detail.version);
+    resumed = []; // Nobody is waiting in it yet.
     return detail.id;
   }
 
@@ -278,6 +288,8 @@ describe('newsletter automations (US4)', () => {
       enqueueStep: async (runId, stepIndex, delayMs) => {
         pending.push({ runId, stepIndex, delayMs });
       },
+      enqueueResume: async () => undefined,
+      requeueStep: async () => undefined,
       resolveEmailBranding: branding.resolve,
       resolveDefaultChannelId: async () => db.systemDefaultChannelId,
     });
@@ -430,7 +442,12 @@ describe('newsletter automations (US4)', () => {
       return db.em().findOneOrFail(NewsletterAutomationRun, { id });
     };
     const pause = async (id: string) => svc.pause(id, (await svc.get(id)).version);
-    const activate = async (id: string) => svc.activate(id, (await svc.get(id)).version);
+    /** Activates, and does what the worker of the resume queue does then. */
+    const activate = async (id: string) => {
+      const activated = await svc.activate(id, (await svc.get(id)).version);
+      for (const queued of resumed.splice(0)) await svc.resumeRuns(queued);
+      return activated;
+    };
     /** Runs the queued jobs that are due, and those they queue, as the worker would. */
     async function drain(): Promise<void> {
       for (;;) {
@@ -486,6 +503,135 @@ describe('newsletter automations (US4)', () => {
       expect((await runOf(runId)).status).toBe('completed');
     });
 
+    describe('a step whose job was lost (issue #3185)', () => {
+      const MINUTES = 1 / (24 * 60);
+
+      it('is queued again once it is overdue, and sent once', async () => {
+        const { runId } = await waiting();
+        pending = [];
+        await pass(runId, 3);
+        await svc.requeueLostSteps();
+        expect(pending.filter((job) => job.runId === runId)).toEqual([]);
+
+        await pass(runId, 1);
+        await svc.requeueLostSteps();
+        // The lost job turns up after all: two jobs for one step.
+        expect(pending).toContainEqual({ runId, stepIndex: 2, delayMs: 0 });
+        pending.push({ runId, stepIndex: 2, delayMs: 0 });
+        await drain();
+        expect(subjects()).toEqual(['A', 'B']);
+        expect((await runOf(runId)).status).toBe('completed');
+        await svc.requeueLostSteps();
+        expect(pending).toEqual([]);
+      });
+
+      it('is queued again when it is the first one', async () => {
+        const runId = (await svc.enrol(await makeActive(), await subscriber()))!;
+        pending = [];
+        await svc.requeueLostSteps();
+        expect(pending).toEqual([]);
+        await svc.requeueLostSteps(new Date(Date.now() + 16 * MINUTES * DAY));
+        expect(pending).toContainEqual({ runId, stepIndex: 0, delayMs: 0 });
+      });
+
+      it('is not sent when it is more than seven days late: the run ends, and is counted', async () => {
+        const { aid, runId } = await waiting();
+        pending = [];
+        await pass(runId, 3 + 8);
+        await svc.requeueLostSteps();
+        await drain();
+        expect(subjects()).toEqual(['A']);
+        const run = await runOf(runId);
+        expect(run).toMatchObject({ status: 'expired', currentStep: 2 });
+        expect((await svc.get(aid)).runs).toEqual({ active: 0, completed: 0, cancelled: 0, expired: 1 });
+        // Once per subscriber: they had their run.
+        expect(await svc.enrol(aid, run.subscriberId)).toBeNull();
+      });
+
+      it('is sent when it is six days late', async () => {
+        const { runId } = await waiting();
+        pending = [];
+        await pass(runId, 3 + 6);
+        await svc.requeueLostSteps();
+        await drain();
+        expect(subjects()).toEqual(['A', 'B']);
+      });
+
+      it('is not sent to a subscriber who left, or whose address was suppressed, in between', async () => {
+        for (const leave of ['unsubscribed', 'suppressed'] as const) {
+          provider.sent.length = 0;
+          const { aid, runId } = await waiting();
+          pending = [];
+          await pass(runId, 4);
+          const { subscriberId } = await runOf(runId);
+          const sub = await db.em().findOneOrFail(NewsletterSubscriber, { id: subscriberId });
+          if (leave === 'unsubscribed') sub.status = 'unsubscribed';
+          else db.em().create(NewsletterSuppression, { email: sub.email, reason: 'bounce' });
+          await db.em().flush();
+          await svc.requeueLostSteps();
+          await drain();
+          expect(subjects(), leave).toEqual(['A']);
+          expect((await runOf(runId)).status).toBe('cancelled');
+          expect((await svc.get(aid)).runs).toEqual({ active: 0, completed: 0, cancelled: 1, expired: 0 });
+        }
+      });
+
+      it('counts no time of a pause: after a long one the due step is sent, also by the repair', async () => {
+        const { aid, runId } = await waiting();
+        await pause(aid);
+        await pass(runId, 60);
+        await activate(aid);
+        pending = [];
+        await svc.requeueLostSteps(new Date(Date.now() + 16 * MINUTES * DAY));
+        await drain();
+        expect(subjects()).toEqual(['A', 'B']);
+      });
+
+      it('is left alone while the automation is paused', async () => {
+        const { aid, runId } = await waiting();
+        await pause(aid);
+        pending = [];
+        await pass(runId, 5);
+        await svc.requeueLostSteps();
+        await svc.resumeRuns(aid);
+        expect(pending).toEqual([]);
+      });
+
+      it.each<[string, () => Promise<void>]>([
+        ['refuses the job', () => Promise.reject(new Error('Redis is away'))],
+        // What the platform's client does while Redis is away.
+        ['does not answer', () => new Promise(() => {})],
+      ])('activates when the queue %s, and queues the due step afterwards', async (_label, unreachable) => {
+        const { aid, runId } = await waiting();
+        await pause(aid);
+        pending = [];
+        await pass(runId, 5);
+        const { deps } = svc as unknown as { deps: { enqueueResume: unknown } };
+        deps.enqueueResume = unreachable;
+        expect((await activate(aid)).status).toBe('active');
+        expect(pending).toEqual([]);
+        await svc.requeueLostSteps(new Date(Date.now() + 16 * MINUTES * DAY));
+        await drain();
+        expect(subjects()).toEqual(['A', 'B']);
+      });
+    });
+
+    it('sends a step that is stored without an id, once (issue #3185)', async () => {
+      const aid = await makeActive('once', [send('A'), wait(3), send('B')]);
+      await db.em().execute(
+        `update "newsletter_automations" set "steps" = (select jsonb_agg(s - 'id') from jsonb_array_elements("steps") s) where "id" = ?`,
+        [aid],
+      );
+      db.em().clear();
+      const runId = (await svc.enrol(aid, await subscriber()))!;
+      await svc.processStep(runId, 0);
+      // As when the worker stopped between the e-mail and the step after it.
+      await db.em().execute(`update "newsletter_automation_runs" set "current_step" = 0 where "id" = ?`, [runId]);
+      db.em().clear();
+      await svc.processStep(runId, 0);
+      expect(subjects()).toEqual(['A']);
+    });
+
     it('keeps the time of a delay that ends after the activation', async () => {
       const { aid, runId } = await waiting();
       const due = (await runOf(runId)).nextStepAt;
@@ -522,6 +668,31 @@ describe('newsletter automations (US4)', () => {
       expect(pending.length).toBeGreaterThan(1);
       await drain();
       expect(subjects()).toEqual(['A', 'B']);
+    });
+
+    it('says before the activation how many get their next message at once (issue #3185)', async () => {
+      const { aid, runId } = await waiting();
+      const sends = async () => {
+        const [detail, { items }] = await Promise.all([svc.get(aid), svc.list()]);
+        expect(items.find((item) => item.id === aid)!.sendsOnActivation).toBe(detail.sendsOnActivation);
+        return detail.sendsOnActivation;
+      };
+      const others = [await subscriber(), await subscriber()];
+      for (const other of others) await svc.enrol(aid, other);
+      expect(await sends(), 'an active automation').toBe(0);
+      await pause(aid);
+      // Two wait for the first e-mail; the one that had it is in its wait.
+      expect(await sends()).toBe(2);
+      await pass(runId, 3);
+      expect(await sends()).toBe(3);
+      await db.em().nativeUpdate(NewsletterSubscriber, { id: others[0]! }, { status: 'unsubscribed' });
+      expect(await sends()).toBe(2);
+
+      const before = subjects().length;
+      await activate(aid);
+      await drain();
+      expect(subjects().length - before).toBe(2);
+      expect(await sends()).toBe(0);
     });
 
     it('holds a subscriber who had not got the first step yet, and lets nobody new in', async () => {

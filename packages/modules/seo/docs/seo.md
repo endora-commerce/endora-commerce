@@ -996,7 +996,8 @@ The upgrade deletes every product override stored for a language without a sales
 is no such scope any more. Category and CMS page overrides are unchanged. Re-enter at a channel
 and language, or at Global, any product metadata that only a language override held.
 
-Title and description are truncated at 60 / 160 characters with an ellipsis.
+A derived title is cut to at most 60 characters and a derived description to at most 160, at the
+end of a word and with an ellipsis. A product's derived description follows the same rule.
 The truncation lives in one helper so changes to the SEO budget happen in
 one place.
 

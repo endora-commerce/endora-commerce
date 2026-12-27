@@ -85,7 +85,7 @@ describe('Change tax ID — screen', () => {
   });
 
   it('picks a company organization, starts on its tax ID, changes it and opens it', async () => {
-    postSpy.mockResolvedValue({ data: { id: COMPANY_ID, taxId: 'PL5260251177' }, changed: true, vatValidation: null });
+    postSpy.mockResolvedValue({ data: { id: COMPANY_ID, taxId: 'PL5260251173' }, changed: true, vatValidation: null });
     const user = userEvent.setup();
     render();
     expect(screen.getByText(EN['changeTaxId.page.step.choose']!)).toBeInTheDocument();
@@ -99,10 +99,10 @@ describe('Change tax ID — screen', () => {
     fireEvent.click(screen.getByRole('button', { name: EN['changeTaxId.page.next']! }));
     const field = (await screen.findByLabelText(new RegExp(`^${EN['changeTaxId.field.taxId']!}`))) as HTMLInputElement;
     await waitFor(() => expect(field.value).toBe('PL5260250995'));
-    fireEvent.change(field, { target: { value: 'PL5260251177' } });
+    fireEvent.change(field, { target: { value: 'PL5260251173' } });
     fireEvent.click(screen.getByRole('button', { name: EN['changeTaxId.submit']! }));
     await waitFor(() =>
-      expect(postSpy).toHaveBeenCalledWith(`/api/v1/admin/organizations/${COMPANY_ID}/change-tax-id`, expect.objectContaining({ taxId: 'PL5260251177' })),
+      expect(postSpy).toHaveBeenCalledWith(`/api/v1/admin/organizations/${COMPANY_ID}/change-tax-id`, expect.objectContaining({ taxId: 'PL5260251173' })),
     );
     expect(await screen.findByText('detail page')).toBeInTheDocument();
   });

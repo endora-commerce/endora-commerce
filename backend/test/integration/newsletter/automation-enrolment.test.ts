@@ -102,6 +102,8 @@ describe('newsletter automation enrolment (issue #1833)', () => {
       enqueueStep: async (runId, stepIndex, delayMs) => {
         enqueued.push({ runId, stepIndex, delayMs });
       },
+      enqueueResume: async () => undefined,
+      requeueStep: async () => undefined,
     });
   });
   afterEach(async () => {
@@ -173,6 +175,11 @@ describe('newsletter automation enrolment (issue #1833)', () => {
     return runs.map((run) => run.subscriberId).sort();
   }
 
+  /** The sign-up whose link the subscriber was sent last. */
+  async function waitingId(address: string): Promise<string | null> {
+    return (await db.em().findOneOrFail(NewsletterSubscriber, { email: address }, { refresh: true })).pendingSignup?.id ?? null;
+  }
+
   async function idOf(address: string): Promise<string> {
     return (await db.em().findOneOrFail(NewsletterSubscriber, { email: address })).id;
   }
@@ -198,11 +205,12 @@ describe('newsletter automation enrolment (issue #1833)', () => {
     expect(await runsOf(automationId)).toEqual([]);
 
     const subscriberId = await idOf(address);
-    await service.confirm(subscriberId);
+    const signupId = await waitingId(address);
+    await service.confirm(subscriberId, signupId);
     expect(await runsOf(automationId)).toEqual([subscriberId]);
 
     // A re-clicked confirmation link enrols nobody a second time.
-    await service.confirm(subscriberId);
+    await service.confirm(subscriberId, signupId);
     expect(await runsOf(automationId)).toEqual([subscriberId]);
     expect(enqueued).toHaveLength(1);
   });
@@ -246,7 +254,8 @@ describe('newsletter automation enrolment (issue #1833)', () => {
     expect(await runsOf(automationId)).toEqual([]);
 
     const subscriberId = await idOf(address);
-    await service.confirm(subscriberId);
+    const signupId = await waitingId(address);
+    await service.confirm(subscriberId, signupId);
     expect(await runsOf(automationId)).toEqual([subscriberId]);
   });
 

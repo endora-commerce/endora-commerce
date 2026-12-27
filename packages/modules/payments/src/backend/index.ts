@@ -23,7 +23,7 @@ import type { EventBus } from '@endora-commerce/platform/events';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
 import { lazyPort } from '@endora-commerce/platform/kernel';
 import type { OrganizationReadPort } from '@endora-commerce/platform/kernel';
-import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
+import type { RequireAdminFactory, SettingsReadPort } from '@endora-commerce/platform/kernel';
 import { builtInPaymentAdapters } from './adapters/built-in-adapters.js';
 import { Payment } from './entities/payment.entity.js';
 import { PaymentRefundRecord } from './entities/payment-refund-record.entity.js';
@@ -158,6 +158,7 @@ export function registerModule(ctx: ModuleContext): void {
             getTransactionalEmailSender: () =>
               ctx.cradle<PaymentsCradle>().paymentEmailSender(),
             translator: lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService'),
+            settings: lazyPort<SettingsReadPort>(ctx, 'settingsReadPort'),
           }),
       )
       .singleton(),

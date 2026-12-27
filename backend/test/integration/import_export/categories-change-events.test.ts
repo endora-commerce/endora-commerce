@@ -152,7 +152,15 @@ describe('a categories import announces what it changes', () => {
       expect(seen.map(({ name }) => name)).toEqual(Array.from({ length: 30 }, () => 'category.created.v1'));
       expect(createdPasses.menus).toHaveBeenCalledTimes(1);
       expect(createdPasses.compiles.mock.calls).toEqual([[null]]);
-      expect(createdPasses.reconciles.mock.calls.filter(([type]) => type === 'category')).toEqual([['category', ['*']]]);
+      // One call, with the categories and the channel each was assigned to (issue #2966).
+      const [reconciled, ...further] = createdPasses.reconciles.mock.calls.filter(([type]) => type === 'category');
+      expect(further).toEqual([]);
+      const channels = await sql<Array<{ id: string }>>(
+        `select distinct 'channel:' || scc."sales_channel_id" as "id" from "sales_channel_categories" scc join "categories" c on c."id" = scc."category_id" where c."slug" like ?`,
+        [`${s('many-')}%`],
+      );
+      expect(channels).toHaveLength(1);
+      expect([...reconciled![1]].sort()).toEqual([...seen.map(({ categoryId }) => categoryId), channels[0]!.id].sort());
       expect(createdPasses.storefront.mock.calls).toEqual([[['catalog:categories']]]);
     } finally {
       vi.restoreAllMocks();

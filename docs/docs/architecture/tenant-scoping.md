@@ -60,7 +60,11 @@ service forgets an explicit filter.
   - a route behind `requireCustomer` runs as the customer and in the customer's
     scope — during impersonation with the impersonating admin recorded beside
     the customer;
-  - a route behind neither keeps the ambient actor's context;
+  - a route that serves whoever a token, a password or a new account names — a
+    sign-in, a registration, a link from an e-mail — declares
+    `preHandler: runAsAnonymous` (`@endora-commerce/platform/kernel`). It runs as
+    nobody, so it answers the same whichever session the request carries;
+  - a route with none of these keeps the ambient actor's context;
   - a gate refuses a request that carries only the other session. It never
     falls back to that session's scope.
 

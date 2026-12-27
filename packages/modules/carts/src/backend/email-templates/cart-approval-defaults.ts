@@ -6,10 +6,9 @@ import { simpleEmailBodyTree } from '@endora-commerce/email-components/defaults/
  * per store, on the e-mail templates screen — or switches one off, which
  * costs nobody the approval it announces.
  *
- * **There is no link.** A link in an e-mail has to be absolute, and the
- * storefront page an Organization administrator approves from is not a
- * path this module owns; the message names the buyer and the Organization,
- * and the reader opens their account to act, as the `crm` reminder does.
+ * Each carries a button to where the reader acts (issue #3372): `cart.url` is
+ * the Organization's cart for an approver and the shop's cart page for the
+ * buyer. The text still says where to go, for a reader who has to sign in first.
  */
 
 export const CART_APPROVAL_REQUESTED_EMAIL_CODE = 'cart_approval_requested';
@@ -33,6 +32,8 @@ export const CART_APPROVAL_REQUESTED_DEFAULT = {
           '{{var buyer.name}} ({{var buyer.email}}) has sent a cart of {{var organization.name}} for approval.',
           'Sign in to your account and open the organization’s carts to approve or reject it. The cart cannot be ordered until it is approved.',
         ].join('\n'),
+        ctaLabel: 'Review the cart',
+        ctaHref: '{{var cart.url}}',
       }),
       'pl-PL': simpleEmailBodyTree({
         idPrefix: 'cart-approval-requested',
@@ -41,6 +42,8 @@ export const CART_APPROVAL_REQUESTED_DEFAULT = {
           '{{var buyer.name}} ({{var buyer.email}}) przekazuje do akceptacji koszyk organizacji {{var organization.name}}.',
           'Zaloguj się na swoje konto i otwórz koszyki organizacji, aby go zaakceptować lub odrzucić. Do czasu akceptacji z koszyka nie można złożyć zamówienia.',
         ].join('\n'),
+        ctaLabel: 'Sprawdź koszyk',
+        ctaHref: '{{var cart.url}}',
       }),
     },
   } as Record<string, unknown>,
@@ -62,6 +65,8 @@ export const CART_APPROVED_DEFAULT = {
           '{{var approver.name}} has approved your cart for {{var organization.name}}.',
           'You can now place the order from your cart. If you change the cart, it has to be approved again.',
         ].join('\n'),
+        ctaLabel: 'Go to your cart',
+        ctaHref: '{{var cart.url}}',
       }),
       'pl-PL': simpleEmailBodyTree({
         idPrefix: 'cart-approved',
@@ -70,6 +75,8 @@ export const CART_APPROVED_DEFAULT = {
           '{{var approver.name}} akceptuje Twój koszyk w organizacji {{var organization.name}}.',
           'Możesz teraz złożyć zamówienie z koszyka. Jeśli zmienisz koszyk, trzeba go będzie zaakceptować ponownie.',
         ].join('\n'),
+        ctaLabel: 'Przejdź do koszyka',
+        ctaHref: '{{var cart.url}}',
       }),
     },
   } as Record<string, unknown>,
@@ -92,6 +99,8 @@ export const CART_REJECTED_DEFAULT = {
           '{{if reason}}Reason: {{var reason}}{{/if}}',
           'The cart cannot be ordered. Ask your organization administrator if you have questions.',
         ].join('\n'),
+        ctaLabel: 'Go to your cart',
+        ctaHref: '{{var cart.url}}',
       }),
       'pl-PL': simpleEmailBodyTree({
         idPrefix: 'cart-rejected',
@@ -101,6 +110,8 @@ export const CART_REJECTED_DEFAULT = {
           '{{if reason}}Powód: {{var reason}}{{/if}}',
           'Z tego koszyka nie można złożyć zamówienia. W razie pytań skontaktuj się z administratorem organizacji.',
         ].join('\n'),
+        ctaLabel: 'Przejdź do koszyka',
+        ctaHref: '{{var cart.url}}',
       }),
     },
   } as Record<string, unknown>,

@@ -1,5 +1,5 @@
 import type { EntityManager, MikroORM } from '@mikro-orm/postgresql';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import {
   ERROR_CODES,
   type CustomFieldInputSurface,
@@ -21,7 +21,6 @@ import { Organization } from '../entities/organization.entity.js';
 import { OrganizationRole } from '../entities/organization-role.entity.js';
 import {
   RegistrationService,
-  type OrganizationEventBus,
   type RegistrationCustomFieldValues,
 } from './registration-service.js';
 
@@ -73,7 +72,7 @@ function request(
   return {
     organization: {
       name: 'Acme',
-      taxId: 'PL1234567890',
+      taxId: 'PL1234563218',
       registeredAddress: { street: 'Main 1', city: 'Warsaw', postalCode: '00-001', country: 'PL' },
       ...(organizationValues !== undefined ? { customFieldValues: organizationValues } : {}),
     },
@@ -145,12 +144,10 @@ function harness(values?: RegistrationCustomFieldValues, steps: string[] = []) {
       },
     }),
   };
-  const events = { emit: vi.fn() } as unknown as OrganizationEventBus;
   const registration = new RegistrationService({
     buyerSelfServiceGrants,
     emFactory: () => em,
     commandBus,
-    events,
     accounts: { read: { findByEmail: async () => null } as never, commands },
     ...(values ? { customFieldValues: values } : {}),
   });
