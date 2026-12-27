@@ -14,6 +14,8 @@ export { Puck } from '@puckeditor/core';
 
 export { createPageBuilderEditorPlugin } from './editor/page-builder-plugin.js';
 export {
+  EMAIL_INITIAL_UI,
+  EMAIL_VIEWPORTS,
   PUCK_LEGACY_DND,
   PUCK_LEGACY_VIEWPORTS,
   withPuckLegacySideBar,

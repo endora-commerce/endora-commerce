@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ListChecks, Plus, SlidersHorizontal } from 'lucide-react';
-import { TASK_LIST_LIMIT_MAX, TASK_LIST_SORTS, type TaskSummary } from '@endora-commerce/contracts';
+import { TASK_LIST_LIMIT_MAX, type TaskSummary } from '@endora-commerce/contracts';
 import { useAuth, useListViewModePreference, usePageSizePreference } from '@endora-commerce/admin-kit/lib';
-import { Alert, AlertDescription, Button, EmptyState, PageHeader, Select } from '@endora-commerce/admin-kit/ui';
+import { Alert, AlertDescription, Button, EmptyState, PageHeader } from '@endora-commerce/admin-kit/ui';
 import {
   ListPage,
   ResponsiveTable,
@@ -21,6 +21,7 @@ import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { tasksApi } from '../api.js';
 import { TaskBoard } from '../components/TaskBoard.js';
 import { TaskFilters } from '../components/TaskFilters.js';
+import { TaskSortSelect } from '../components/TaskSortSelect.js';
 import { useTaskColumns } from '../components/task-columns.js';
 import { errorMessage } from '../lib/labels.js';
 import { BOARD_CARD_ANCHOR, TASK_WORKFLOW_PATH } from '../lib/settings-paths.js';
@@ -31,7 +32,7 @@ import {
   hasFilters,
   readSort,
   toSavedFilters,
-  withFilter,
+  withSort,
 } from '../lib/task-filters.js';
 import { useTaskVocabulary } from '../lib/use-task-vocabulary.js';
 
@@ -40,13 +41,6 @@ const VIEWS_ENDPOINT = '/api/v1/admin/tasks/list-views';
 const LIST_ID = 'tasks';
 /** Custom-field filters are offered to a reader who may view custom fields. */
 const CUSTOM_FIELDS_READ_PERMISSION = 'custom_fields:read';
-
-/** Each sort in the directions a person reads it in first. */
-const SORT_OPTIONS = TASK_LIST_SORTS.flatMap((sort) =>
-  sort === 'created' || sort === 'updated'
-    ? [`${sort}:desc`, `${sort}:asc`]
-    : [`${sort}:asc`, `${sort}:desc`],
-);
 
 /**
  * The Tasks screen (`specs/165-task-management/` User Story 3, FR-018 –
@@ -234,22 +228,7 @@ export function TasksPage(): ReactNode {
         actions={
           <>
             {mode === 'list' ? (
-              <Select
-                id="tasks-sort"
-                aria-label={t('list.sort.label')}
-                className="w-auto max-w-full"
-                value={`${sort.sort}:${sort.dir}`}
-                onChange={(event): void => {
-                  const [field, dir] = event.target.value.split(':');
-                  navigate(withFilter(withFilter(params, 'sort', field ?? null), 'dir', dir ?? null));
-                }}
-              >
-                {SORT_OPTIONS.map((option) => (
-                  <option key={option} value={option}>
-                    {t(`list.sort.${option.replace(':', '.')}`)}
-                  </option>
-                ))}
-              </Select>
+              <TaskSortSelect id="tasks-sort" sort={sort} params={params} onChange={navigate} />
             ) : null}
             <SavedViewsControl endpoint={VIEWS_ENDPOINT} current={savedState} onApply={applyView} onError={setViewsError} />
           </>
@@ -313,7 +292,14 @@ export function TasksPage(): ReactNode {
         },
       }}
     >
-      <ResponsiveTable data={rows} columns={columns} keyExtractor={(row): string => row.id} emptyState={emptyState} />
+      <ResponsiveTable
+        data={rows}
+        columns={columns}
+        keyExtractor={(row): string => row.id}
+        emptyState={emptyState}
+        sort={{ key: sort.sort, dir: sort.dir }}
+        onSortChange={(next): void => navigate(withSort(params, next))}
+      />
     </ListPage>
   );
 }

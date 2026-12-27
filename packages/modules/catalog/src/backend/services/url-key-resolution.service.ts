@@ -70,8 +70,10 @@ export async function loadEffectiveKeys(
 
 /**
  * The live product whose **effective** key at (C, L) is `key` (§4.1): a C×L row of L, a C row of
- * a product with no C×L row at L, or the slug of a product with neither. Membership of C is the
- * caller's (the reachability check). §2.1 makes the answer at most one product.
+ * a product with no C×L row at L, or the slug of a product with neither. §2.1 makes the answer at
+ * most one product; where older data holds two, the one with a key row is it. A key row of a product
+ * that is not on C is no address there, so it never hides the product that is (issue #3268); for a
+ * slug the caller asks (the reachability check). `productsAtPaths` answers in the same order.
  */
 export async function findCurrentKeyHolder(
   em: EntityManager,
@@ -81,8 +83,13 @@ export async function findCurrentKeyHolder(
 ): Promise<Product | null> {
   const effectiveOf = async (product: Product): Promise<string> =>
     effectiveKeyAt(await findProductUrlKeys(em, { productId: product.id, salesChannelId: channelId }), product.slug, channelId, languageCode);
-  const rows = await findProductUrlKeys(em, { key, salesChannelId: channelId });
-  for (const productId of new Set(rows.map((row) => row.productId))) {
+  const rows = await em.execute<Array<{ product_id: string }>>(
+    `select distinct k.product_id::text as product_id from product_url_keys k
+      where k.key = ? and k.sales_channel_id = ?
+        and exists (select 1 from sales_channel_products m where m.product_id = k.product_id and m.sales_channel_id = k.sales_channel_id)`,
+    [key, channelId],
+  );
+  for (const { product_id: productId } of rows) {
     const product = await em.findOne(Product, { id: productId, deletedAt: null });
     if (product && (await effectiveOf(product)) === key) return product;
   }

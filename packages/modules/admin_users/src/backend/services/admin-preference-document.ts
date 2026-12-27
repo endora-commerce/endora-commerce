@@ -7,6 +7,7 @@ import {
   adminPreferencesSchema,
   type AdminListPageSize,
   type AdminListViewMode,
+  type AdminPanelState,
   type AdminPreferenceKey,
   type AdminPreferences,
 } from '@endora-commerce/contracts';
@@ -130,6 +131,30 @@ export function mergeListViewModes(
   for (const [list, mode] of Object.entries(patch)) {
     if (mode === null) delete merged[list];
     else merged[list] = mode;
+  }
+  return merged;
+}
+
+/** The stored `pageBuilderSettingsPanel` map, or `{}` when the row holds anything else (issue #482). */
+export function readStoredPageBuilderSettingsPanel(value: unknown): Record<string, string> {
+  const parsed = adminPreferencesSchema.shape.pageBuilderSettingsPanel.safeParse(value);
+  return parsed.success ? { ...parsed.data } : {};
+}
+
+/**
+ * `PATCH` semantics for `pageBuilderSettingsPanel`, per width class: present
+ * entries set, `null` entries removed, the other class untouched. No bound to
+ * check on the result — the classes a request may name are a closed set.
+ */
+export function mergePageBuilderSettingsPanel(
+  stored: Readonly<Record<string, string>>,
+  patch: Readonly<Record<string, AdminPanelState | null | undefined>>,
+): Record<string, string> {
+  const merged: Record<string, string> = { ...stored };
+  for (const [widthClass, state] of Object.entries(patch)) {
+    if (state === undefined) continue;
+    if (state === null) delete merged[widthClass];
+    else merged[widthClass] = state;
   }
   return merged;
 }

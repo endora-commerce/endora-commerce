@@ -24,6 +24,7 @@ import {
 } from '@endora-commerce/contracts';
 import type { Command } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
+import { runAsAnonymous } from '@endora-commerce/platform/kernel';
 import type { InvitationService } from './services/invitation-service.js';
 import type { InvitationCreateLimit } from './services/invitation-create-limit.js';
 import type { OrganizationInvitation } from './entities/organization-invitation.entity.js';
@@ -230,7 +231,7 @@ export async function registerMembersRoutes(app: FastifyInstance, deps: MembersD
     '/api/v1/organizations/invitations/accept',
     // Feature 154 — reachable whatever the sales-channel access rule decides: an
     // invited person joins before they can sign in.
-    { schema: { body: acceptInvitationByTokenRequestSchema }, config: { salesChannelAccess: 'open' } },
+    { preHandler: runAsAnonymous, schema: { body: acceptInvitationByTokenRequestSchema }, config: { salesChannelAccess: 'open' } },
     async (request): Promise<AcceptInvitationResponse> => {
       const body = acceptInvitationByTokenRequestSchema.parse(request.body);
       return acceptInvitation(request, body.token, body);
@@ -260,7 +261,7 @@ export async function registerMembersRoutes(app: FastifyInstance, deps: MembersD
   // masked-parameter list).
   app.post<{ Params: { token: string } }>(
     '/api/v1/organizations/invitations/:token/accept',
-    { schema: { body: acceptInvitationRequestSchema }, config: { salesChannelAccess: 'open' } },
+    { preHandler: runAsAnonymous, schema: { body: acceptInvitationRequestSchema }, config: { salesChannelAccess: 'open' } },
     async (request): Promise<AcceptInvitationResponse> => {
       const body = acceptInvitationRequestSchema.parse(request.body);
       return acceptInvitation(request, request.params.token, body);

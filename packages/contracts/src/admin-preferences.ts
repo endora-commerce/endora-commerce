@@ -22,6 +22,8 @@ export const ADMIN_PREFERENCE_KEYS = [
   'listPageSizes',
   // `specs/165-task-management/` R-14 — list or board, per list (FR-018).
   'listViewModes',
+  // Issue #482 — the settings panel beside the page builder, per width class.
+  'pageBuilderSettingsPanel',
 ] as const;
 export const adminPreferenceKeySchema = z.enum(ADMIN_PREFERENCE_KEYS);
 export type AdminPreferenceKey = z.infer<typeof adminPreferenceKeySchema>;
@@ -46,6 +48,20 @@ export const ADMIN_LIST_VIEW_MODES_MAX = 128;
 export const ADMIN_LIST_VIEW_MODES = ['list', 'board'] as const;
 export const adminListViewModeSchema = z.enum(ADMIN_LIST_VIEW_MODES);
 export type AdminListViewMode = z.infer<typeof adminListViewModeSchema>;
+
+/**
+ * The two width classes the page builder's settings panel is remembered for
+ * (issue #482): `wide` where the panel is a column beside the canvas, `narrow`
+ * where it is laid over it. The Admin UI decides which one a screen is; a
+ * choice made on one says nothing about the other. A class absent from the map
+ * shows its default.
+ */
+export const ADMIN_PANEL_WIDTH_CLASSES = ['wide', 'narrow'] as const;
+export const adminPanelWidthClassSchema = z.enum(ADMIN_PANEL_WIDTH_CLASSES);
+export type AdminPanelWidthClass = z.infer<typeof adminPanelWidthClassSchema>;
+export const ADMIN_PANEL_STATES = ['open', 'closed'] as const;
+export const adminPanelStateSchema = z.enum(ADMIN_PANEL_STATES);
+export type AdminPanelState = z.infer<typeof adminPanelStateSchema>;
 
 /**
  * The page sizes a list offers. Declared here rather than in the Admin UI kit so
@@ -109,6 +125,10 @@ export const adminPreferencesPatchSchema = z
       .record(adminListIdSchema, adminListViewModeSchema.nullable())
       .refine(withinViewModeBound, { message: `At most ${ADMIN_LIST_VIEW_MODES_MAX} lists.` })
       .optional(),
+    /** Per-class merge; `null` forgets the class (it returns to the default). */
+    pageBuilderSettingsPanel: z
+      .partialRecord(adminPanelWidthClassSchema, adminPanelStateSchema.nullable())
+      .optional(),
   })
   .strict()
   .refine((patch) => Object.keys(patch).length > 0, { message: 'Name at least one preference.' });
@@ -147,6 +167,8 @@ export const adminPreferencesSchema = z.object({
    * is kept here and ignored there.
    */
   listViewModes: z.record(z.string(), z.string()).catch({}),
+  /** Absent from a document stored before issue #482, or unreadable: read as `{}`, as `listViewModes`. */
+  pageBuilderSettingsPanel: z.record(z.string(), z.string()).catch({}),
 });
 export type AdminPreferences = z.infer<typeof adminPreferencesSchema>;
 
@@ -156,6 +178,7 @@ export const ADMIN_PREFERENCES_DEFAULTS: AdminPreferences = {
   sidebarRailMode: false,
   listPageSizes: {},
   listViewModes: {},
+  pageBuilderSettingsPanel: {},
 };
 
 export const adminPreferencesResponseSchema = z.object({ data: adminPreferencesSchema });
