@@ -172,7 +172,7 @@ export function SharedComparisonTable(props: {
                       {p.name}
                     </LocalizedAnchor>
                     <div className="industria-cmp-card__price">
-                      <ComparisonPrice price={p.price} locale={props.locale} netLabel={t('commerce.common.net')} />
+                      <ComparisonPrice product={p} locale={props.locale} />
                     </div>
                   </div>
                 </th>

@@ -75,6 +75,10 @@ export const TASK_ACCESS_READERS: Readonly<Record<string, string>> = {
     'A parent change reads the proposed parent\'s chain of ancestors and the moved Task\'s sub-tree over every ' +
     'Task, whoever may see it — a hidden descendant still closes a cycle (FR-027, R-15) — starting from the two ' +
     'ids the caller obtained through `loadVisible`, under the hierarchy lock; it hands back a refusal, never a Task.',
+  'services/person-lookup-service.ts':
+    'Whom the list may be filtered by (issue #502): the Creators and assignees of Tasks, both reads composing the ' +
+    'visibility pre-filter (`taskVisibilitySql`), so nobody is named for a Task the caller may not see; it hands ' +
+    'back administrator ids, never a Task.',
   'services/record-link-service.ts':
     'Reads, writes and deletes the `task_record_links` rows of one Task the caller loaded through `loadVisible` ' +
     '(and, to write, may change), keyed by that id; the Tasks of one record are listed by `task-service.ts` under ' +

@@ -15,7 +15,7 @@ import {
 } from './block-renderers.js';
 import { footerLegalPlainText, guardLoneVariableHref, renderEmailHtml } from './render-email-html.js';
 import type { EmailOrderLabelOverrides } from './order-labels.js';
-import { emailHtmlToPlainText } from './sanitize-email-html.js';
+import { emailHtmlToPlainText, linksAsWords, sanitizeEmailHtml } from './sanitize-email-html.js';
 
 export interface RenderEmailTextEmbeds {
   blocks: Record<string, PuckDataTree>;
@@ -90,7 +90,7 @@ function renderNode(node: PuckNode, ctx: Ctx): string {
     case 'transactional_emails.EmailFooterLegal':
       return `${footerLegalPlainText(footerTextFor(str(p, 'text'), ctx.language, ctx.layoutTexts))}\n`;
     case 'transactional_emails.EmailRichText':
-      return `${emailHtmlToPlainText(str(p, 'html'))}\n`;
+      return `${emailHtmlToPlainText(linksAsWords(sanitizeEmailHtml(str(p, 'html'))))}\n`;
     case 'transactional_emails.EmailButton': {
       const href = str(p, 'href');
       return guardLoneVariableHref(href, `${str(p, 'label', 'Button')}${href ? `: ${href}` : ''}\n`);

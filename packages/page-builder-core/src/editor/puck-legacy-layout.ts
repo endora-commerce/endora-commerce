@@ -1,4 +1,4 @@
-import { legacySideBarPlugin, type DndConfig, type Plugin, type Viewports } from '@puckeditor/core';
+import { legacySideBarPlugin, type DndConfig, type Plugin, type UiState, type Viewports } from '@puckeditor/core';
 
 /**
  * The editor layout every builder host (CMS pages, e-mail templates, invoice
@@ -23,6 +23,18 @@ export const PUCK_LEGACY_VIEWPORTS: Viewports = [
   { width: 768, height: 'auto', icon: 'Tablet', label: 'Medium' },
   { width: 1280, height: 'auto', icon: 'Monitor', label: 'Large' },
 ];
+
+/**
+ * The widths of the e-mail builder. An e-mail is 600 pixels wide, so the middle
+ * one holds it with a narrow margin, and the canvas opens at that width: Puck
+ * would open it at the width of the window, scaled down until nothing in it can
+ * be read (issue #3179).
+ */
+const EMAIL_WIDTH_VIEWPORT = { width: 640, height: 'auto', icon: 'Tablet', label: 'Medium' } as const;
+export const EMAIL_VIEWPORTS: Viewports = [PUCK_LEGACY_VIEWPORTS[0]!, EMAIL_WIDTH_VIEWPORT, PUCK_LEGACY_VIEWPORTS[2]!];
+export const EMAIL_INITIAL_UI: Partial<UiState> = {
+  viewports: { current: { width: EMAIL_WIDTH_VIEWPORT.width, height: EMAIL_WIDTH_VIEWPORT.height }, controlsVisible: true, options: [] },
+};
 
 export const PUCK_LEGACY_DND: DndConfig = { behavior: 'fluid' };
 

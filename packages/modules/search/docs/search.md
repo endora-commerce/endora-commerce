@@ -149,6 +149,11 @@ means pricing the document would multiply the corpus by the customer base.
   `resolveListingPriceDetails` call per page or popup, the same resolution the
   catalogue listing uses, so a search hit, a catalogue card and the basket
   show the same price. Suggestions are priced in the request's currency.
+- **A suggestion carries `vatRate`**, the VAT rate the viewer is charged for the
+  product, by the rule the catalogue listing uses. On a store that shows gross
+  prices only, the prices under the search field are gross. Where the rate could
+  not be read (`null`), they stay net, labelled net. When no suggestion of the
+  answer shows a gross price, the rate is not read and the field is absent.
 - A variant product shows its lowest variant price as a **"from"** price, and a
   charged sale carries the buyer's own price as the struck-through price.
 - With the price-list setting `pricing.show_list_price` on, a hit carries

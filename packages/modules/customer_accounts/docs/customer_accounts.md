@@ -148,6 +148,25 @@ provisioned for the prepared account's id takes that account and no other.
 Both refuse an address already registered with **409
 `EMAIL_ALREADY_REGISTERED`**, from the pre-check and from the unique index.
 
+### When an account is created {#account-created}
+
+Once an account is created and committed, the Command announces
+`customer_account.created.v1` (`CUSTOMER_ACCOUNT_CREATED_EVENT`), once per
+account, whichever way it was created: a business registration, a registration
+that asks to join a company, an accepted invitation, an operator, a customer's
+own registration, a first federated sign-in, or another module. It carries
+`eventId`, `occurredAt`, `customerAccountId` and `organizationId`, and no
+personal data. A module that creates an account does not announce it itself.
+
+For a private customer `organizationId` is the personal Organization. The event
+does not say which of the two it is. A subscriber meant for companies only asks
+with one read, and stops for a private customer:
+
+```ts
+const organization = await organizationDetailsPort.findById(event.organizationId);
+if (!organization || organization.isPersonal) return;
+```
+
 ### Stamping a verified address from another module
 
 `customer_account.email_verified` is published the same two ways:
@@ -285,6 +304,14 @@ schema is in `@endora-commerce/contracts`. A block that changes nothing, an
 unblock, a restore and a write that does not commit announce nothing. The
 anonymisation keeps its own `customer_account.anonymized.v1`. `api_keys`
 revokes the account's keys on all three.
+
+**Announcing a verified address.** When the stamp of `customer_account.email_verified`
+is set and committed, `customer_account.email_verified.v1`
+(`CUSTOMER_ACCOUNT_EMAIL_VERIFIED_EVENT`) is announced with the same four fields
+and no address. Verifying a verified address again announces nothing. A module that
+holds something by e-mail address asks `customerAccountReadPort.findVerifiedByEmails(emails)`
+for the live accounts that have verified those addresses; an account that merely
+has an address is not in the answer. `newsletter` links its subscribers this way.
 
 **Who wrote it.** The actor is the ambient one, never a parameter: an
 administrator inside an admin request, or under `withSystemScopeActingFor`; the

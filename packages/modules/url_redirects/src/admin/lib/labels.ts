@@ -120,11 +120,12 @@ export const healthLabels = defineEnumLabels<UrlRedirectRule['health']>({
   disabled: 'health.disabled',
   not_compiled: 'health.not_compiled',
   kept_by_owner: 'health.kept_by_owner',
+  kept_by_owner_inactive: 'health.kept_by_owner_inactive',
 });
 
 /**
  * How a health reads at a glance: in force, in force with a caveat, not in force, or neither — off,
- * not applied yet, kept by its owner, or a value added later (`@extensible`).
+ * not applied yet, kept by its owner (redirecting or not), or a value added later (`@extensible`).
  */
 export function healthTone(health: string): 'success' | 'warning' | 'destructive' | 'secondary' {
   switch (health) {

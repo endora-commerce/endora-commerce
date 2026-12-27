@@ -9,6 +9,7 @@ import {
   cmsLocalizedPage,
   requestScopeLanguage,
   resolveScoped,
+  shortenAtWord,
   toScopeChannel,
 } from '@endora-commerce/contracts';
 import type {
@@ -716,11 +717,11 @@ export function buildRuleMeta(
     const name = source.texts?.name ?? source.product.name;
     const description = (source.texts ? source.texts.description : source.product.description) ?? '';
     return {
-      title: trim(name, TITLE_MAX),
-      description: trim(description, DESCRIPTION_MAX),
+      title: shortenAtWord(name, TITLE_MAX),
+      description: shortenAtWord(description, DESCRIPTION_MAX),
       openGraph: {
-        title: trim(name, TITLE_MAX),
-        description: trim(description, DESCRIPTION_MAX),
+        title: shortenAtWord(name, TITLE_MAX),
+        description: shortenAtWord(description, DESCRIPTION_MAX),
         image: null,
       },
     };
@@ -731,10 +732,10 @@ export function buildRuleMeta(
     // would be in one language. Empty is also what the storefront read answers for it (`null`).
     const description = '';
     return {
-      title: trim(name, TITLE_MAX),
+      title: shortenAtWord(name, TITLE_MAX),
       description,
       openGraph: {
-        title: trim(name, TITLE_MAX),
+        title: shortenAtWord(name, TITLE_MAX),
         description,
         image: null,
       },
@@ -751,11 +752,11 @@ export function buildRuleMeta(
       cmsLocalizedPage({ ...page, languages: page.languages ?? [locale] }, locale).name;
     const description = page.metaDescription?.[locale] ?? '';
     return {
-      title: trim(title, TITLE_MAX),
-      description: trim(description, DESCRIPTION_MAX),
+      title: shortenAtWord(title, TITLE_MAX),
+      description: shortenAtWord(description, DESCRIPTION_MAX),
       openGraph: {
-        title: trim(title, TITLE_MAX),
-        description: trim(description, DESCRIPTION_MAX),
+        title: shortenAtWord(title, TITLE_MAX),
+        description: shortenAtWord(description, DESCRIPTION_MAX),
         image: null,
       },
     };
@@ -773,9 +774,4 @@ function pickLocale(
 ): string {
   if (!value) return '';
   return value[locale] ?? value[FALLBACK_LOCALE] ?? Object.values(value)[0] ?? '';
-}
-
-function trim(value: string, max: number): string {
-  if (value.length <= max) return value;
-  return value.slice(0, max - 1).replace(/\s+\S*$/, '').trimEnd() + '…';
 }

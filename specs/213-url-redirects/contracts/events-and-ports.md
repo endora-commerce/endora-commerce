@@ -98,7 +98,9 @@ module off ⇒ `MODULE_DISABLED` (the centre withdraws the entity first, so the 
 Interface `UrlAddressSource` in `packages/contracts/src/url-redirects.ts` (research R-19). The
 reconcile's fast path (research R-8) adds the ids a source's optional `changedIds(event, payload)` answers for a
 `changeEvents` event — `'*'`, the whole type, when the source has no `changedIds` (T089a) — to the Redis
-set `url_redirects:reconcile-pending:<entityType>` (`SADD`); the job — one per entity type,
+set `url_redirects:reconcile-pending:<entityType>` (`SADD`). An answer `{ channelId }`, every entity of the
+type on that channel, goes to `url_redirects:reconcile-pending-channels:<entityType>` instead, and the drain
+reads that channel alone, unless the whole type is asked for too (issue #2966). The job — one per entity type,
 de-duplicated, 2 s delay — drains the set (`SPOP` in batches) and reconciles those ids on every
 active channel, so an event arriving while a job is queued or running adds ids instead of being
 dropped, and ids left after a crash are drained by the next job or the 15-minute pass (re-review S4). The events of one commit

@@ -2,11 +2,12 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { FilterQuery } from '@mikro-orm/core';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
+  ERROR_CODES,
   adminDebitNotesListQuerySchema,
   type AdminInvoiceListItem,
   type AdminInvoiceListResponse,
+  type DeferredInvoiceResponse,
   type DocumentRenderPort,
-  ERROR_CODES,
   type InvoiceEmailOnIssueResponse,
   isUuidShape,
   issueInvoiceRequestSchema,
@@ -14,9 +15,10 @@ import {
   type IssueInvoiceEmailOutcome,
   type OrderReadPort,
 } from '@endora-commerce/contracts';
-import { Invoice } from './entities/invoice.entity.js';
 import { HttpError } from '@endora-commerce/platform/http';
+import { Invoice } from './entities/invoice.entity.js';
 import { NOT_PROFORMA_PLACEHOLDER } from './services/proforma.js';
+import type { DeferredInvoices } from './services/deferred-invoices.js';
 import { orgInScope, withSystemScope } from '@endora-commerce/platform/tenancy';
 import { invoiceOwnerOrganizationId } from './services/invoice-owner.js';
 import type { InvoiceService } from './services/invoice-service.js';
@@ -52,6 +54,8 @@ export interface InvoicesAdminDeps {
   orderReadPort: OrderReadPort;
   requireAdmin: RequireAdminFactory;
   invoiceService: InvoiceService;
+  /** Issue #2903 — the automatic invoices that wait for a return to be settled. */
+  deferredInvoices: Pick<DeferredInvoices, 'find'>;
   /** `document_templates`' render port (`specs/152-compare-pdf-template/`). */
   documents: Pick<DocumentRenderPort, 'render'>;
   /**
@@ -255,6 +259,31 @@ export async function registerInvoicesAdminRoutes(
       // one that failed is named in `corrections.failed`, and the invoice stands.
       reply.status(201);
       return { data: detail, email, ...(corrections ? { corrections } : {}) };
+    },
+  );
+
+  // Issue #2903 — the automatic invoice of an order that waits for a return ----
+  app.get<{ Params: { orderId: string } }>(
+    '/api/v1/admin/orders/:orderId/deferred-invoice',
+    { preHandler: requireAdmin('invoices:read') },
+    async (request): Promise<DeferredInvoiceResponse> => {
+      const { orderId } = request.params;
+      if (!isUuidShape(orderId)) throw new HttpError(404, ERROR_CODES.ORDER_NOT_FOUND, 'Order not found.');
+      const order = await orderReadPort.findById(orderId);
+      if (!order || !(await orgInScope(order.organizationId ?? ''))) {
+        throw new HttpError(404, ERROR_CODES.ORDER_NOT_FOUND, 'Order not found.');
+      }
+      const waiting = await deps.deferredInvoices.find(orderId);
+      return {
+        data: waiting
+          ? {
+              returnCaseId: waiting.returnCaseId ?? null,
+              returnReference: waiting.returnReference ?? null,
+              refusalCode: waiting.refusalCode ?? null,
+              since: waiting.createdAt.toISOString(),
+            }
+          : null,
+      };
     },
   );
 

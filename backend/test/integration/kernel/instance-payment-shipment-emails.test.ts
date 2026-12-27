@@ -29,7 +29,7 @@ const originalEnv = { BACKEND_ROLE: process.env['BACKEND_ROLE'], SESSION_COOKIE_
 
 async function onInstance(
   contribute: ComposeAppOptions['contribute'],
-  run: (use: { em: () => EntityManager; events: EventBus }) => Promise<void>,
+  run: (use: { em: () => EntityManager; events: EventBus; settingsCache: { invalidate(code: string): Promise<void> } }) => Promise<void>,
 ): Promise<void> {
   const composition = await composeApp({
     deploymentRoot: deploymentRoot(),
@@ -48,6 +48,7 @@ async function onInstance(
       run({
         em: composition.container.resolve<() => EntityManager>('emFactory'),
         events: composition.container.resolve<EventBus>('eventBus'),
+        settingsCache: composition.container.resolve<{ invalidate(code: string): Promise<void> }>('settingsCache'),
       }),
     );
   } finally {
@@ -117,6 +118,29 @@ describe('the payment and shipment e-mails of an instance', () => {
       expect(payment!.salesChannelId).toBe(shipment!.salesChannelId);
       // An order paid before this instance started gets nothing: an e-mail follows the event, not the order.
       expect(await deliveriesOf(em(), paidEarlier)).toEqual([]);
+    });
+  });
+
+  it('sends the shop its copies of both, to the addresses of each setting (#3121)', async () => {
+    await onInstance(undefined, async ({ em, events, settingsCache }) => {
+      const setRecipients = async (code: string, value: string[] | null) => {
+        await em().execute(`update "settings" set "global_value" = ?::jsonb where "code" = ?`, [value && JSON.stringify(value), code]);
+        await settingsCache.invalidate(code);
+      };
+      await setRecipients('payments.status_email_recipients', ['accounts@shop.example']);
+      await setRecipients('shipments.created_email_recipients', ['warehouse@shop.example']);
+      try {
+        const orderId = await payAndShip(em(), events);
+        await expect.poll(async () => (await deliveriesOf(em(), orderId)).length, { timeout: 10_000 }).toBe(4);
+        const copies = (await deliveriesOf(em(), orderId)).filter((each) => each.recipient.endsWith('@shop.example'));
+        expect(copies.map((each) => [each.kind, each.recipient, each.subject?.split(' ')[0]])).toEqual([
+          ['payment_status_changed', 'accounts@shop.example', 'Aktualizacja'],
+          ['shipment_created', 'warehouse@shop.example', 'Przygotowano'],
+        ]);
+      } finally {
+        await setRecipients('payments.status_email_recipients', null);
+        await setRecipients('shipments.created_email_recipients', null);
+      }
     });
   });
 

@@ -22,6 +22,7 @@ and downloading, `invoices:write` for issuing, regenerating and e-mailing.
 | `GET /api/v1/admin/invoices/:id/pdf` | admin (`invoices:read`) | Download the PDF, rendered on demand |
 | `GET /api/v1/admin/orders/:orderId/invoices/email-on-issue` | admin (`invoices:write`) | Whether issuing a document for the order e-mails it to the customer (`invoices.email.send_on_issue` of the order's sales channel): `{ data: { enabled } }` |
 | `POST /api/v1/admin/orders/:orderId/invoices` | admin (`invoices:write`) | Issue a VAT invoice or a proforma (`kind`, optional `saleDate`, `paymentDueDate`); `201` with the invoice and the e-mail outcome |
+| `GET /api/v1/admin/orders/:orderId/deferred-invoice` | admin (`invoices:read`) | The order's automatic VAT invoice that waits for a return (`returnCaseId`, `returnReference`, `since`), with why it was refused once no return is in the way (`refusalCode`), or `null` |
 | `POST /api/v1/admin/invoices/:id/regenerate-pdf` | admin (`invoices:write`) | Re-run the render to surface a template error; stores nothing |
 | `POST /api/v1/admin/invoices/:id/send-email` | admin (`invoices:write`) | (Re)send the invoice e-mail, optionally choosing `mode` (`attachment` / `link`) |
 | `GET /api/v1/admin/debit-notes` | admin (`invoices:read`) | List the debit notes, with `filter[orderId]` and `filter[returnCaseId]`; default limit 50, capped at 200; newest first, paged by `pagination.cursor` (see *Debit notes*) |
@@ -46,7 +47,9 @@ emits `invoice.corrected.v1`). With `invoices.email.send_on_issue` on (off by
 default) the invoice e-mail goes out, carrying the PDF as an attachment or a
 link to the customer panel (`invoices.email.delivery_mode`, default
 `attachment`). The e-mail is written in the language of the order
-(`orderEmailLanguagePort` of `orders`). The PDF is not stored: every download is rendered from the
+(`orderEmailLanguagePort` of `orders`). For an order paid by a related payer it
+also goes to the payer's members with *View orders we pay for*, when the
+`related_payers` module is on. The PDF is not stored: every download is rendered from the
 document template (see *PDF templates*).
 
 ### The languages of an invoice {#the-languages-of-an-invoice}
@@ -181,6 +184,22 @@ vendor numbers the invoices.
 Checkout writes no document. Until 0.118.0 it stored an empty `pending` proforma
 with every order. Those rows stay, no invoice list shows them, and issuing the
 order's proforma fills its row in.
+
+**An order's first VAT invoice waits for a return being settled** (issue #2903).
+While a return of the order has a settlement started and not finished, what it
+refunded is not certain, so `409 INVOICE_RETURN_UNFINISHED` refuses the invoice and
+names the return to finish first (`details.reference`, `details.returnCaseId`). A
+proforma is not refused. An automatic invoice is not lost: the order is recorded as
+waiting (`invoice_deferred_issues`), the order page says which return it waits for,
+and the invoice is issued and e-mailed by itself once the return is finished, whatever
+`invoices.auto_issue.trigger_status` says by then. A check every fifteen minutes
+(`invoices.deferred.sweep`), the longest waiting first, covers a settlement that was
+dropped and an attempt that failed. An invoice refused for another reason keeps
+waiting: the order page shows the reason, and the log names it once. Whenever it is
+issued, by itself or by an operator, its **sale date is the day it was due**, in the
+time zone of the order's returns (`returns.time_zone`), so a wait past the end of a
+month does not move the sale into the next; its issue date is the day it is issued. An operator who issues the invoice first ends the wait, and so does an order
+that turns out refunded in full. With `returns` off nothing waits.
 
 An **amount withheld on a return** — the operator approved less than the
 default refund — is a fee or damages, as the operator declares it on the
@@ -478,6 +497,11 @@ existing row; rolling it back drops them.
 `DebitNote` and `DebitNoteLine` (a debit note and its lines, immutable once
 issued; see *Debit notes*).
 
+`InvoiceDeferredIssue` (`invoice_deferred_issues`: an order whose automatic VAT
+invoice waits for a return or was then refused, with the reason and the day it was
+due; deleted with the issue of the invoice). Rolling back the migration that added
+it drops the waiting invoices: issue those by hand.
+
 `InvoiceLine` (an immutable snapshot of one line at issuance). Its `lineKind`
 says what the line is: `goods`, `delivery`, `payment_surcharge`, `discount`,
 `retained` (an amount withheld on a return) on an invoice or a proforma, or
@@ -580,6 +604,11 @@ in scope: the one who issued the invoice, the one who settled the return a
 correction belongs to, or the one whose order status change triggered automatic
 issuance. Issuance with no operator in scope, such as a status change made by a
 background job, records the entry with no operator.
+
+An automatic invoice that starts to wait for a return is `invoice.auto_issue_deferred`,
+with the order and the return by id, or the code of what refuses it once no return is
+in the way; a wait that ends with no invoice is
+`invoice.auto_issue_withdrawn`, with the code of the reason.
 
 Issuing a debit note is one entry, `debit_note.issued`, naming the note's
 number, order, return case and sales channel and how many lines it has, never an

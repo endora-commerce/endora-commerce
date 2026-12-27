@@ -212,7 +212,9 @@ The shop's own copy (*New return or complaint*) is always in the channel's defau
 - **Links** — a link in an e-mail to a customer or a guest opens the shop of the case's own
   sales channel: its **Storefront URL** (`sales_channels.storefront_url`), or
   `STOREFRONT_BASE_URL` when the channel has none or the value is not an http(s) address. The page opens in the
-  language of the e-mail.
+  language of the e-mail. The e-mails about a customer's case have a button to the
+  case, and the shop's own copy has one to the case in the admin panel while
+  `ADMIN_BASE_URL` is set. A text you saved yourself stays as you wrote it.
 - **Admin bell** — every active administrator who may view returns
   (`returns:read`) gets one bell entry per new case, naming its kind, reference and
   filing date and linking to it. The entry names no customer or organization.
@@ -785,18 +787,13 @@ What the screen and the API ask for:
   stands and the case shows the note as failed. When `invoices` is off the
   settlement warns, settles all the same, and records the note as *Not issued:
   invoices were off*.
-- **A retry keeps the note's amounts.** A settlement writes nothing on the case
-  until its last step, so if that step fails the case stays *received* and can
-  be settled again. A note the failed attempt issued stays issued. Settled again
-  with the same damages on each line, the case takes that note. With other
-  damages, or with no damages at all (every line refunded in full, or the
-  amount withheld as a fee), the settlement is refused with
-  `422 DEBIT_NOTE_AMOUNT_CHANGED` before anything is issued or refunded, and
-  the case page says which amounts the issued note has: its number, its total
-  and the amount on each line. Settle with those amounts (issue #2903). While
-  `invoices` is off nothing can be asked: a settlement with damages records the
-  note as *Not issued* as above, and one without damages settles as it always
-  did, even if an earlier attempt issued a note.
+- **A retry keeps the note's amounts.** A settlement whose last step failed is
+  finished with what it decided, the damages included (see *A settlement started
+  and not finished*). On a case an earlier version left behind, the note issued
+  then decides: settled again with other damages, or with none, it is refused
+  with `422 DEBIT_NOTE_AMOUNT_CHANGED` before anything is issued or refunded,
+  and the case page says the issued note's number, its total and the amount on
+  each line. Settle with those amounts (issue #2903).
 - **Issuing it later.** On a case whose note failed or waited for `invoices`,
   an operator with `returns:write` chooses *Issue debit note* on the case page
   (`POST /api/v1/admin/returns/:id/debit-note`). It answers the note's id and
@@ -869,6 +866,97 @@ complaint settled with a refund or a credit, and a refused parcel.
   correction is issued for it. Review such cases on orders the platform
   invoiced with your accountant.
 
+## A settlement started and not finished {#unfinished-settlement}
+
+A settlement moves the money and issues the corrective invoice and the debit
+note before it closes the case. If something fails in between — the database, the
+process, the gateway's answer — the case stays open while the money may already
+have gone out. Since issue #2903 a refund or credit settlement therefore stores
+what it decided (`return_cases.settlement_decision`) right before the money
+moves, after every check: the resolution, the payment method, the amount and the
+deduction of each line, the charges, the total, whether a corrective invoice is
+issued, and the day. Closing the case clears it.
+
+- **It is only finished.** The case page shows the decision instead of the form,
+  with one action, *Finish the settlement*. Finishing repeats the stored amounts
+  and day and works nothing out again: a refund that went out is not sent again,
+  a corrective invoice and a debit note already issued are taken as they are, and
+  what is missing is made. Any other choice — store credit instead of the refund,
+  another payment method, another amount, no corrective invoice — is refused with
+  `409 RETURN_SETTLEMENT_DECIDED`. The reason of a deduction is not compared; the
+  stored one is used.
+- **What the page says of the money.** That it went out; that no refund is
+  recorded, so finishing may send it through the gateway; or, when the gateway's answer is not known, that the refund may
+  already have gone out.
+- **What waits.** While the settlement is open, `409 RETURN_SETTLEMENT_UNFINISHED`
+  refuses settling another case of the order, moving the case to another status,
+  changing its *Parcel refused* mark or the consumer's consent, and removing the
+  workflow step the case needs to close (or the status `resolved`). The order's
+  first VAT invoice waits too, and is then issued by itself if it was due
+  automatically (see *Invoices*).
+- **When the refund is unconfirmed.** The gateway may have refunded and its answer
+  was lost, or it reported a failure that does not say that no money moved (see
+  *Gateway refunds* in *Payments*). The decision then stays, and the page asks
+  the operator to check with the payment provider. *Finish the settlement* asks
+  the gateway again under the same key. Otherwise the operator states what the
+  provider says, where the settlement read carries `refundUnconfirmed`; both
+  statements need the permission a settlement needs, and work without the
+  gateway's module:
+  - **The refund was made** (`refundMade`, with the provider's `reference` and the
+    `date`): it is recorded as issued, no money is sent, and the settlement is
+    finished. The audit log records it (`refundStatedMade`).
+  - **No refund was made** (`refundNotMade: true`): the case is settled another way.
+    The audit log records it (`refundStatedNotMade`). `refundUnconfirmed.notMade`
+    says when it is not taken: the provider has reported a refund on the payment
+    that may be this one (`partly_reported`; the page shows both amounts. If the
+    refund is not at the provider, make it there by hand and state that it was
+    made), the
+    corrective invoice was issued (`corrected`), or `invoices` is switched off and
+    may know of one (`invoices_off`). Switch it on then; a settlement that issues
+    no corrective invoice does not need it.
+
+  A refund the provider has reported in full since counts as made when it is the
+  payment's only one and nothing was reported before it: *Finish the settlement*
+  then ends the case without asking the gateway. A refund of the same amount made
+  in the provider's panel meanwhile reads the same, so record a refund made there
+  on its case. The page also warns when another refund of the payment was stated
+  as made by hand (`otherStatedMade`): the reported amounts then say nothing about
+  this one.
+- **When it is dropped.** If no money can have moved — the gateway definitely refused the
+  refund, or `payments` refused it before asking the gateway — the decision is
+  dropped and the case is settled afresh. This holds for a repeated attempt too,
+  when `payments` or `credit_limits` confirms that none was asked for before. While
+  no money is recorded, a repeated attempt also checks the corrective invoice again
+  before it moves any; a store credit whose correction can no longer be issued is
+  dropped. A started refund is kept then, because it may have been paid by hand. Two attempts made at the same time do
+  not pay twice: the second waits for the first and then reads its decision.
+- **A decision that cannot be read** — written by a newer version, say — is
+  refused with `409 RETURN_SETTLEMENT_DECISION_UNREADABLE`, never worked out
+  again. Finish such a case with the version that started it.
+- **Cases an earlier version left behind** have no decision. When a refund, a
+  credit or a corrective invoice of such a case is found, the case is settled
+  with those figures: the amounts entered must match the corrective invoice's to
+  the cent, one cent of rounding per line aside, and the invoice's are stored. A
+  recorded refund or credit decides the resolution. A refund paid by hand left no
+  record; there the operator says how the case is settled, and the audit log
+  records that they did. Money moved by such an attempt that left neither a
+  record nor a corrective invoice cannot be known. While such a case is open and may
+  hold an old attempt, the order's other cases are refused with
+  `409 RETURN_SETTLEMENT_UNFINISHED` until it is finished.
+- **When a module that would know is switched off.** Such an old attempt is looked
+  for in `payments`, `credit_limits` and `invoices`. If one of them is switched off,
+  settling an order with an open case filed before the upgrade is refused with
+  `409 RETURN_EARLIER_ATTEMPT_UNKNOWN`, which names the module. Switch it on, or
+  confirm on the case page that nothing was paid, credited or issued
+  (`nothingDoneEarlier: true` in the request); the audit log records the statement
+  and the modules (`nothingEarlierStatedFor`). The
+  statement is refused when the case's corrective invoice was issued, which happens
+  only after its money moved: switch the module on. Orders whose open cases were all filed
+  after the upgrade need nothing, nor does a module that was never installed.
+
+Erasing the customer's personal data removes the reasons from an open decision;
+the settlement still finishes.
+
 ## Refusals
 
 Each refusal below has its own code and a sentence in English and Polish,
@@ -887,8 +975,13 @@ unchanged. The status code travels as `details.statusCode`, because
 | `RETURN_CASE_CLOSED` | `409` | `POST /api/v1/returns/:id/select-delivery-method`, `POST /api/v1/returns/:id/attachments` or `POST /api/v1/returns/track/attachments` on a case in a terminal status | `returnCaseId`, `statusCode` |
 | `RETURN_DELIVERY_METHOD_UNAVAILABLE` | `422` | the same route — the return delivery method is not offered | `returnDeliveryMethodId` |
 | `RETURN_SETTLEMENT_IN_PROGRESS` | `409` | `POST /api/v1/admin/returns/:id/settlement` — another return of the order is being settled; try again | `orderId` |
+| `RETURN_SETTLEMENT_DECIDED` | `409` | the same route — the settlement was started with other choices, shown in `details`; finish it with those | `code` (`refund`, `credit`, or `correction` for a case an earlier version left behind), `resolutionType`, `total`, `currency`, and the decision's `lines`, charges, `refundPaymentMethodId` and `createCorrectiveInvoice`, or the correction's `number`, `correctionId` and `lineAmounts` |
+| `RETURN_SETTLEMENT_UNFINISHED` | `409` | settling another case of the order, or changing the case or the workflow it needs, while a settlement is open | `reference`, `returnCaseId` |
+| `RETURN_SETTLEMENT_DECISION_UNREADABLE` | `409` | the settlement route — the stored decision cannot be read | `reference`, `returnCaseId` |
+| `RETURN_EARLIER_ATTEMPT_UNKNOWN` | `409` | the settlement route — a case filed before the upgrade may hold an earlier attempt, and a module that would know is switched off; send `nothingDoneEarlier: true` to state that nothing was done | `code` (`payments`, `credit_limits` or `invoices`, the first of them), `modules`, `reference`, `returnCaseId` |
+| `RETURN_REFUND_STATEMENT_REFUSED` | `409` | the settlement route — what the request states about the case's refund (`refundMade`, `refundNotMade`) does not agree with what is known | `code` (`partly_reported`, `corrected`, `invoices_off`, `none_unconfirmed` or `future_date`), `returnCaseId`, and with `partly_reported` `amount`, `reported`, `currency` |
 | `RETURN_REFUND_EXCEEDS_PAID` | `422` | the same route — a refund above what may be refunded, for a line or, with `code` `delivery` / `surcharge`, a charge | `returnCaseItemId` (a line), `requested`, `maximum`, `currency` |
-| `RETURN_REFUND_GATEWAY_FAILED` | `502` | the same route — the payment gateway refused the refund; nothing is settled | `settlementState`, `failureReason` (the gateway's words), `providerDetails` |
+| `RETURN_REFUND_GATEWAY_FAILED` | `502` | the same route — the payment gateway refused the refund; nothing is settled. With `code` `unconfirmed`, nothing confirms that no money moved, and the settlement stays open | `code`, `settlementState`, `failureReason` (the gateway's words), `providerDetails` |
 | `RETURN_STATUS_CODE_TAKEN` | `409` | `POST /api/v1/admin/returns/statuses` — another status has the code | `statusCode` |
 | `RETURN_STATUS_TERMINAL_HAS_TRANSITIONS` | `409` / `422` | marking a status with outgoing transitions terminal (`code` `mark_terminal`), or a transition from a terminal status in `PUT …/transitions` (`code` `add_transition`) | `statusCode`, and `outgoingCount` or `toStatusCode` |
 | `RETURN_STATUS_NOT_DELETABLE` | `409` | deleting the initial status (`code` `initial`) | `statusCode` |
@@ -905,7 +998,8 @@ together, is more than the order's payment can still refund (`maximum` says how
 much can), and `422 PAYMENT_REFUND_AMOUNT_CHANGED` when a retried settlement
 asks for a different amount than the refund already made for the case. A
 settlement retried after its refund went through — the corrective invoice
-failed, say — settles without refunding a second time. The *Payments* module
+failed, say — settles without refunding a second time (see *A settlement started
+and not finished*). The *Payments* module
 page describes both.
 
 ## Counting the windows
@@ -1119,7 +1213,11 @@ that is refused or fails records nothing. An administrator's entry names the adm
 and carries the request's IP address and user agent. A customer's own write — filing a case,
 cancelling it, choosing a return delivery method — names the customer and carries neither.
 A settlement records two entries: the case's `return.status_changed` into `resolved`, and
-`return.settled`.
+`return.settled`. One that moves money records `return.settlement_decided` before it, and
+`return.settlement_decision_dropped` with the `cause` when the decision is dropped; both hold
+ids and codes, never an amount or a reason. On a case an earlier version left behind the
+entry has `earlierAttempt: true`, and `resolutionStatedByOperator: true` when the operator
+named here said how it was settled.
 
 ## Cross-module interfaces
 
@@ -1152,6 +1250,11 @@ internal imports:
   damages; optional: without `invoices` the note waits (see *Fee or damages
   withheld on a return line*).
 - `CreditTopupPort` (credit_limits) — credit the organization grant.
+- `PaymentRefundRecordReadPort` (payments), `CreditTopupReadPort` (credit_limits)
+  and `IssuedCorrectionReadPort` (invoices) — what an unfinished settlement
+  already did; each is asked only while its module is on.
+- `UnfinishedSettlementReadPort` — published by this module: the case of an order
+  whose settlement was started and not finished.
 - `ShipmentService` (shipments) — optional replacement outbound shipment.
 - `TransactionalEmailSender` (transactional_emails) — every e-mail of this module.
 - `CustomerAccountReadPort` (customer_accounts) — the filer's address and name.
@@ -1258,6 +1361,12 @@ Migration `20261221T133825_returns_deduction_kind_and_debit_note.ts` adds
 `debit_note_number`, all `null` for every existing row (see *Fee or damages
 withheld on a return line*). Rolling it back drops the six columns, with the
 kinds, reasons and outcomes recorded; the debit notes stay in `invoices`.
+
+Migration `20261226T082347_returns_settlement_decision.ts` adds
+`return_cases.settlement_decision` and `settlement_decided_at`, `null` for every
+existing case, and `filed_before_decisions`, `true` for the order cases open at the
+upgrade (see *A settlement started and not finished*). Rolling it back drops the
+three: finish open settlements first.
 
 ## When organizations are merged {#when-organizations-are-merged}
 

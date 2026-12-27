@@ -64,6 +64,7 @@ const BUNDLE = {
 
 beforeEach(() => {
   getAutomation.mockReset().mockResolvedValue({
+    runs: { active: 0, completed: 0, cancelled: 0, expired: 0 },
     id: ID,
     name: 'Welcome',
     status: 'draft',

@@ -12,6 +12,7 @@ const POLISH = /[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ]/;
 
 const state = { locale: 'en-US', consents: [] as PublicNewsletterConsent[] | null, offered: true };
 const subscribeNewsletter = vi.fn();
+const publicUnsubscribe = vi.fn<(token: string) => Promise<boolean>>();
 const localeRedirect = vi.fn(async (to: string) => {
   throw new Error(`redirect ${to}`);
 });
@@ -35,7 +36,7 @@ vi.mock('../../lib/api/newsletter', () => ({
   getNewsletterConsents: async () => state.consents,
   offersNewsletterSignup: async () => state.offered,
   subscribeNewsletter: (input: unknown) => subscribeNewsletter(input),
-  publicUnsubscribe: vi.fn(),
+  publicUnsubscribe: (token: string) => publicUnsubscribe(token),
   NewsletterConsentRequiredError,
 }));
 vi.mock('../../lib/i18n/navigation', () => ({ localeRedirect: (to: string) => localeRedirect(to) }));
@@ -129,8 +130,23 @@ describe('/newsletter/unsubscribe', () => {
   it('acknowledges the unsubscribe and refuses a bad link in both languages', async () => {
     expect(await page(UnsubscribePage, 'en-US', { done: '1' })).toContain('You have been unsubscribed.');
     expect(await page(UnsubscribePage, 'pl-PL', { done: '1' })).toContain('Wypisano Cię z newslettera.');
-    expect(await page(UnsubscribePage, 'en-US', {})).toContain('This unsubscribe link is invalid or has expired.');
-    expect(await page(UnsubscribePage, 'pl-PL', {})).toContain('Ten link do rezygnacji jest nieprawidłowy lub wygasł.');
+    for (const query of [{}, { valid: 'false' }]) {
+      expect(await page(UnsubscribePage, 'en-US', query)).toContain('no longer valid. If you still receive our newsletter, use the unsubscribe link in the latest email.');
+      expect(await page(UnsubscribePage, 'pl-PL', query)).toContain('nie jest już ważny. Jeśli nadal otrzymujesz newsletter, użyj linku do rezygnacji z najnowszego e-maila.');
+    }
+  });
+});
+
+describe('the unsubscribe form', () => {
+  it.each([
+    [true, '/newsletter/unsubscribe?done=1'],
+    [false, '/newsletter/unsubscribe?valid=false'],
+  ])('confirms only an unsubscribe that ended the subscription (ended: %s)', async (ended, destination) => {
+    publicUnsubscribe.mockResolvedValueOnce(ended);
+    const tree = (await UnsubscribePage({ searchParams: Promise.resolve({ token: 't', valid: 'true' }) })) as React.ReactElement;
+    const children = (tree.props as { children: React.ReactElement<{ action?: (data: FormData) => Promise<void> }>[] }).children;
+    await expect(children.find((child) => child.type === 'form')!.props.action!(new FormData())).rejects.toThrow(`redirect ${destination}`);
+    expect(publicUnsubscribe).toHaveBeenCalledWith('t');
   });
 });
 
