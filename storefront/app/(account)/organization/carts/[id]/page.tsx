@@ -67,7 +67,7 @@ export default async function OrganizationCartPage({
   if (access === 'refused') {
     return (
       <>
-        <h2>{t('account.orgCarts.heading')}</h2>
+        <h1>{t('account.orgCarts.heading')}</h1>
         <p className="b2b-auth__error">{t('account.orgCarts.approverOnly')}</p>
       </>
     );
@@ -83,7 +83,7 @@ export default async function OrganizationCartPage({
     return (
       <>
         {back}
-        <h2>{t('account.orgCarts.heading')}</h2>
+        <h1>{t('account.orgCarts.heading')}</h1>
         <p className="b2b-auth__error" role="alert">
           {t('account.orgCart.loadFailed')}
         </p>
@@ -94,7 +94,7 @@ export default async function OrganizationCartPage({
     return (
       <>
         {back}
-        <h2>{t('account.orgCarts.heading')}</h2>
+        <h1>{t('account.orgCarts.heading')}</h1>
         <p className="b2b-auth__error" role="alert">
           {t('account.orgCart.notFound')}
         </p>
@@ -114,7 +114,7 @@ export default async function OrganizationCartPage({
   return (
     <>
       {back}
-      <h2>{format(t('account.orgCart.heading'), { owner: cart.ownerDisplayName })}</h2>
+      <h1>{format(t('account.orgCart.heading'), { owner: cart.ownerDisplayName })}</h1>
 
       {doneKey ? (
         <p className="b2b-auth__success" role="status">
@@ -175,7 +175,7 @@ export default async function OrganizationCartPage({
         </dd>
       </dl>
 
-      <h3>{t('account.orgCart.lines')}</h3>
+      <h2>{t('account.orgCart.lines')}</h2>
       {cart.items.length === 0 ? (
         <p>{t('account.orgCart.noLines')}</p>
       ) : (
@@ -214,7 +214,7 @@ export default async function OrganizationCartPage({
         </TableScroll>
       )}
 
-      <h3>{t('account.orgCart.decision')}</h3>
+      <h2>{t('account.orgCart.decision')}</h2>
       {pending && ownCart ? (
         <p className="text-[13px] text-muted">{t('account.orgCart.ownCart')}</p>
       ) : pending ? (

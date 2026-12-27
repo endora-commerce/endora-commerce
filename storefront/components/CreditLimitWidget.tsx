@@ -25,10 +25,12 @@ export interface CreditLimitWidgetProps {
    * `/orders`, and without this it shows its number unlinked.
    */
   paidOrdersLinked?: boolean;
+  /** The heading's level: `h2` where the widget stands directly under the page's own heading. */
+  heading?: 'h2' | 'h3';
 }
 
 export function CreditLimitWidget(props: CreditLimitWidgetProps): ReactNode {
-  const { limit, locale } = props;
+  const { limit, locale, heading: Heading = 'h3' } = props;
   const t = tForLocale(locale);
   const money = (amount: number): string => formatMoney(amount, limit.currency, locale);
   // The Organization's count, not the list's length: the list holds only the
@@ -42,7 +44,7 @@ export function CreditLimitWidget(props: CreditLimitWidgetProps): ReactNode {
 
   return (
     <section className="rounded-md border border-line bg-surface p-[16px]">
-      <h3 className="m-0 mb-2 text-[1rem]">{t('account.creditLimit.heading')}</h3>
+      <Heading className="m-0 mb-2 text-[1rem]">{t('account.creditLimit.heading')}</Heading>
       <p className="m-0 mb-2">
         {richText(t('account.creditLimit.available'), {
           available: <strong>{money(limit.availableAmount)}</strong>,

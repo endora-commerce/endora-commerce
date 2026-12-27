@@ -518,6 +518,8 @@ polu wyboru na zgodę, i wysyła kody zaznaczonych zgód razem z językiem stron
 - **Strona Newsletter na koncie** pokazuje je nad przyciskiem *Zapisz się*,
   wymagane jako wymagane. Odmowa wraca na stronę z błędem przy każdej
   brakującej zgodzie.
+  Menu konta w sklepie prowadzi do tej strony, gdy moduł jest włączony, a klient, który
+  zalogował się z niej, wraca na nią.
 - **Komponent formularza zapisu** pokazuje je pod polem e-mail, wymagane jako
   wymagane.
 - **Zgoda na newsletter w formularzu kontaktowym** (`cms.ContactForm`) pokazuje

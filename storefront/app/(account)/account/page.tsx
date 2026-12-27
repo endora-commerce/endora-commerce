@@ -112,7 +112,7 @@ export default async function AccountProfilePage({
 
   return (
     <>
-      <h2>{t('account.profile.heading')}</h2>
+      <h1>{t('account.profile.heading')}</h1>
       {sp.joinRequest === 'withdrawn' ? (
         <p className="b2b-auth__success" role="status">
           {t('account.joinRequest.withdrawn')}
@@ -134,7 +134,7 @@ export default async function AccountProfilePage({
       ) : null}
       {creditLimit ? (
         <div className="mb-[16px]">
-          <CreditLimitWidget limit={creditLimit} locale={locale} showReservations paidOrdersLinked={showsPaidOrders(me, modules)} />
+          <CreditLimitWidget heading="h2" limit={creditLimit} locale={locale} showReservations paidOrdersLinked={showsPaidOrders(me, modules)} />
         </div>
       ) : null}
       <TableScroll label={t('account.profile.heading')}>

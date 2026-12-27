@@ -59,8 +59,8 @@ export function LinkProviderPanel({
               <input id={`link-${provider}-code`} name="code" inputMode="numeric" autoComplete="one-time-code" />
             </div>
           ) : null}
-          <div className="b2b-auth__actions">
-            <button type="submit">
+          <div className="mt-2 flex flex-wrap gap-2">
+            <button type="submit" className="btn btn--outline min-h-touch justify-center whitespace-normal text-center">
               {t('account.socialLinks.link.submit')} {providerLabel(provider)}
             </button>
           </div>

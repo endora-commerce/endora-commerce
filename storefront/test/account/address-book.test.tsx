@@ -154,6 +154,7 @@ vi.mock('../../lib/i18n/navigation', () => ({
   },
 }));
 vi.mock('next/navigation', () => ({
+  usePathname: () => '/account',
   redirect: (to: string) => {
     throw new Error(`redirect ${to}`);
   },
@@ -295,7 +296,7 @@ describe.each(LOCALES)('T-S1 — a B2C customer has one address book ($code)', (
   it('shows one list, read from the Organization API, with no Organization section', async () => {
     const html = await render(myAddresses());
     const text = visibleText(html);
-    expect(html).toContain(`<h2>${l.heading}</h2>`);
+    expect(html).toContain(`<h1>${l.heading}</h1>`);
     expect(text).toContain('ul. Krótka 2');
     expect(text).toContain('ul. Długa 5');
     expect(html.match(/<table/g)).toHaveLength(1);
@@ -473,6 +474,6 @@ describe.each(LOCALES)('T-S3 — /addresses and checkout read and write one book
 
     const html = await render(myAddresses());
     expect(visibleText(html)).toContain('ul. Biurowa 9');
-    expect(html).toContain(`<h2>${l.heading}</h2>`);
+    expect(html).toContain(`<h1>${l.heading}</h1>`);
   });
 });
