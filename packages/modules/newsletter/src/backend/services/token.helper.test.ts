@@ -11,6 +11,16 @@ describe('NewsletterTokenHelper', () => {
     expect(claims).toEqual({ id: 'sub-1' });
   });
 
+  it('exposes the exact expiry minted into a confirmation token', () => {
+    const claims = { id: 'sub-1', signupId: 'signup-1' };
+    const { token, exp } = helper.mintWithExpiry('confirm', claims, 60, now);
+
+    expect(typeof token).toBe('string');
+    expect(exp).toBe(now + 60);
+    expect(helper.verify(token, 'confirm', exp)).toEqual(claims);
+    expect(helper.verify(token, 'confirm', exp + 1)).toBeNull();
+  });
+
   it('carries the sign-up and the page language of a confirmation link', () => {
     const claims = { id: 'sub-1', signupId: 'signup-1', language: 'pl-PL' };
     expect(helper.verify(helper.mint('confirm', claims, 3600, now), 'confirm', now)).toEqual(claims);
