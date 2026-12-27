@@ -23,7 +23,7 @@ import { fileURLToPath } from 'node:url';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { readJobSteps, readWorkflowJobs } from '../../helpers/actions-workflows.js';
+import { readJobEnv, readJobSteps, readWorkflowJobs } from '../../helpers/actions-workflows.js';
 
 const SCRIPT = fileURLToPath(new URL('../../../../scripts/npm-publish-auth-report.mjs', import.meta.url));
 const WORKFLOW = fileURLToPath(new URL('../../../../.github/workflows/publish.yml', import.meta.url));
@@ -349,6 +349,88 @@ describe('publish.yml wires the report to the npm that really publishes', () => 
     expect(reportLine).toBeGreaterThan(publish);
     expect(reportLine).toBeLessThan(exit);
     expect(lines[reportLine]).toMatch(/\|\|/);
+  });
+
+  it('offers `authentication` at dispatch, trusted-publishing by default, token-only as the way back', () => {
+    const source = readFileSync(WORKFLOW, 'utf8');
+    const on = source.slice(source.indexOf('\non:\n'), source.indexOf('\npermissions:'));
+    expect(on).toMatch(/authentication:\n(?:\s+#[^\n]*\n)*\s+description:[^\n]*\n\s+type: choice\n\s+options:\n\s+- trusted-publishing\n\s+- token-only\n\s+default: trusted-publishing/);
+  });
+
+  it('hands the input to the steps through `env`, never interpolated into a script', () => {
+    expect(job === undefined ? undefined : readJobEnv(job).PUBLISH_AUTHENTICATION).toBe('${{ inputs.authentication }}');
+    for (const step of steps) {
+      expect(step.runLines.join('\n'), `step ${step.name ?? step.runLines[0]} interpolates an expression into its script`).not.toMatch(/\$\{\{\s*(inputs|github\.event\.inputs)\./);
+    }
+  });
+
+  it('writes npm-path only for trusted-publishing, and refuses an unknown value', () => {
+    const install = steps.find((step) => step.runLines.some((line) => line.includes('npm@11.21.3')));
+    const text = install?.runLines.join('\n') ?? '';
+    expect(text).toMatch(/case "\$PUBLISH_AUTHENTICATION" in\n\s*trusted-publishing\)\n(?:[^\n]*\n){0,3}[^\n]*npm-path=/);
+    expect(text).toMatch(/token-only\) ;;/);
+    expect(text).toMatch(/\*\)\n[^\n]*unknown authentication[^\n]*\n\s*exit 2/);
+  });
+
+  describe('the guard, run as the publish step runs it', () => {
+    const guardStart = at((line) => line.includes('npm_path=$(pnpm config get npm-path)'));
+    const guardEnd = at((line) => line.startsWith('mkdir -p "$NPM_CONFIG_LOGS_DIR"'));
+    const guard = lines.slice(guardStart, guardEnd).join('\n');
+    let bin: string;
+
+    beforeEach(() => {
+      bin = mkdtempSync(join(tmpdir(), 'publish-guard-'));
+      // A pnpm that answers `config get npm-path` as the rc makes it answer, and
+      // an npm 11 for it to name.
+      writeFileSync(join(bin, 'pnpm'), '#!/bin/sh\necho "${FAKE_NPM_PATH:-undefined}"\n', { mode: 0o755 });
+      writeFileSync(join(bin, 'npm11'), '#!/bin/sh\necho 11.21.3\n', { mode: 0o755 });
+    });
+    afterEach(() => rmSync(bin, { recursive: true, force: true }));
+
+    const run = (authentication: string, npmPath?: string) =>
+      spawnSync('bash', ['-eo', 'pipefail', '-c', guard], {
+        encoding: 'utf8',
+        env: {
+          PATH: `${bin}:${process.env.PATH ?? ''}`,
+          PUBLISH_AUTHENTICATION: authentication,
+          ...(npmPath === undefined ? {} : { FAKE_NPM_PATH: npmPath === 'npm11' ? join(bin, 'npm11') : npmPath }),
+        },
+      });
+
+    it('is found between the token check and the publish', () => {
+      expect(guardStart).toBeGreaterThan(-1);
+      expect(guardEnd).toBeGreaterThan(guardStart);
+    });
+
+    it('passes trusted-publishing when pnpm names npm 11, and says so in one line', () => {
+      const result = run('trusted-publishing', 'npm11');
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stdout).toMatch(/^publish:packages — authentication=trusted-publishing: pnpm publishes with npm 11\.21\.3 /m);
+    });
+
+    it('stops trusted-publishing when pnpm would start Node\'s own npm', () => {
+      const result = run('trusted-publishing');
+      expect(result.status).toBe(2);
+      expect(result.stderr).toContain('not 11.21.3');
+    });
+
+    it('passes token-only when pnpm starts Node\'s own npm, and says so in one line', () => {
+      const result = run('token-only');
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stdout).toMatch(/^publish:packages — authentication=token-only: pnpm publishes with Node's npm \S+ \(.*\/npm\), every package with ENDORA_NPM_TOKEN$/m);
+    });
+
+    it('stops token-only when an npm-path would take pnpm elsewhere', () => {
+      const result = run('token-only', 'npm11');
+      expect(result.status).toBe(2);
+      expect(result.stderr).toContain('authentication=token-only, but pnpm has npm-path=');
+    });
+
+    it('stops on a value it does not know', () => {
+      const result = run('oidc-maybe', 'npm11');
+      expect(result.status).toBe(2);
+      expect(result.stderr).toContain("unknown authentication 'oidc-maybe'");
+    });
   });
 
   it('never uploads the debug logs', () => {

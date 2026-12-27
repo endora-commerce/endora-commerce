@@ -93,7 +93,9 @@
 # the binary it starts instead; it is written to pnpm's own rc, a file npm never
 # reads, and the publish step asks that binary for its version before it
 # publishes. After the publish, the step prints per package which npm ran and
-# whether the exchange or the token authenticated it.
+# whether the exchange or the token authenticated it. The dispatch input
+# `authentication: token-only` leaves `npm-path` unset, so the same ref can be
+# published again with the token alone if trusted publishing fails mid-release.
 #
 # ## "A publish is a deliberate act" (D-160.5)
 #
@@ -119,6 +121,18 @@ name: publish
 
 on:
   workflow_dispatch:
+    inputs:
+      # The way back to the token alone without a new commit: dispatch the same
+      # ref again with `token-only`. pnpm then starts the npm Node ships, which
+      # has no trusted publishing, so every package authenticates with
+      # ENDORA_NPM_TOKEN; versions already published are skipped.
+      authentication:
+        description: How npm authenticates the publish
+        type: choice
+        options:
+          - trusted-publishing
+          - token-only
+        default: trusted-publishing
 
 # Nothing at the top: each job states what it uses.
 permissions: {}
@@ -171,6 +185,9 @@ jobs:
       ENDORA_NPM_REGISTRY: ${{ vars.ENDORA_NPM_REGISTRY }}
       # The config route npm reads directly; `$HOME/.npmrc` below is the second.
       NPM_CONFIG_PROVENANCE: 'true'
+      # The dispatch input, handed to the steps as data and never interpolated
+      # into a script.
+      PUBLISH_AUTHENTICATION: ${{ inputs.authentication }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -194,10 +211,20 @@ jobs:
           # `pnpm publish`, which puts the directory of `node` (npm 10) ahead of
           # it. `npm-path` is the setting pnpm starts npm from. It goes to
           # pnpm's global rc rather than an `.npmrc`, so npm never meets a key
-          # it does not know.
-          pnpmrc="${XDG_CONFIG_HOME:-$HOME/.config}/pnpm/rc"
-          mkdir -p "$(dirname "$pnpmrc")"
-          printf 'npm-path=%s\n' "$RUNNER_TEMP/npm11/node_modules/.bin/npm" >> "$pnpmrc"
+          # it does not know. With `token-only` it is not written, and pnpm
+          # starts the npm Node ships.
+          case "$PUBLISH_AUTHENTICATION" in
+            trusted-publishing)
+              pnpmrc="${XDG_CONFIG_HOME:-$HOME/.config}/pnpm/rc"
+              mkdir -p "$(dirname "$pnpmrc")"
+              printf 'npm-path=%s\n' "$RUNNER_TEMP/npm11/node_modules/.bin/npm" >> "$pnpmrc"
+              ;;
+            token-only) ;;
+            *)
+              echo "publish:packages — unknown authentication '$PUBLISH_AUTHENTICATION'; expected trusted-publishing or token-only." >&2
+              exit 2
+              ;;
+          esac
       - run: test "$(npm --version)" = 11.21.3
       # No install script runs in the job that can read the token.
       - run: pnpm install --frozen-lockfile --ignore-scripts
@@ -283,15 +310,37 @@ jobs:
             exit 2
           fi
           # The npm `pnpm publish` will start is the one its `npm-path` names,
-          # not the one on this step's PATH (see the note on trusted publishing
-          # above). Ask that binary, from this step's own environment.
+          # or, with none, the one beside the running `node` — not the one on
+          # this step's PATH (see the note on trusted publishing above). Ask
+          # that binary, from this step's own environment.
           npm_path=$(pnpm config get npm-path)
-          npm_version=$("$npm_path" --version 2>/dev/null || true)
-          if [ "$npm_version" != 11.21.3 ]; then
-            echo "publish:packages — pnpm would publish with npm '${npm_version:-none}' (npm-path=$npm_path), not 11.21.3. npm 10 has no trusted publishing, so every package would use ENDORA_NPM_TOKEN and nothing in the output would say so." >&2
-            exit 2
-          fi
-          echo "publish:packages — pnpm publishes with npm $npm_version ($npm_path)"
+          case "$PUBLISH_AUTHENTICATION" in
+            trusted-publishing)
+              npm_version=$("$npm_path" --version 2>/dev/null || true)
+              if [ "$npm_version" != 11.21.3 ]; then
+                echo "publish:packages — pnpm would publish with npm '${npm_version:-none}' (npm-path=$npm_path), not 11.21.3. npm 10 has no trusted publishing, so every package would use ENDORA_NPM_TOKEN and nothing in the output would say so." >&2
+                exit 2
+              fi
+              echo "publish:packages — authentication=trusted-publishing: pnpm publishes with npm $npm_version ($npm_path); the token is the fallback"
+              ;;
+            token-only)
+              if [ "$npm_path" != undefined ]; then
+                echo "publish:packages — authentication=token-only, but pnpm has npm-path=$npm_path, so it would not start Node's own npm." >&2
+                exit 2
+              fi
+              npm_path="$(dirname "$(command -v node)")/npm"
+              npm_version=$("$npm_path" --version 2>/dev/null || true)
+              if [ -z "$npm_version" ]; then
+                echo "publish:packages — authentication=token-only, but Node's own npm ($npm_path) does not answer." >&2
+                exit 2
+              fi
+              echo "publish:packages — authentication=token-only: pnpm publishes with Node's npm $npm_version ($npm_path), every package with ENDORA_NPM_TOKEN"
+              ;;
+            *)
+              echo "publish:packages — unknown authentication '$PUBLISH_AUTHENTICATION'; expected trusted-publishing or token-only." >&2
+              exit 2
+              ;;
+          esac
           mkdir -p "$NPM_CONFIG_LOGS_DIR"
           # The token is written as an environment **reference**, not as a
           # value: pnpm expands `${VAR}` in `.npmrc` in both the registry and
