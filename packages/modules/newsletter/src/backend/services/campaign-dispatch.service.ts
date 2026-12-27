@@ -62,9 +62,6 @@ type CampaignRecord = TakenSendRecord & { readonly campaignId: string };
 
 const campaignRecord = (id: string): SendRecordFilter => ({ where: 'id = ? and campaign_id is not null', params: [id] });
 
-/** The statuses a dispatched campaign ends in; a re-plan never reopens one. */
-const SETTLED_STATUSES: ReadonlySet<NewsletterCampaign['status']> = new Set(['sent', 'partially_failed', 'failed']);
-
 export type SendRecordOutcome = 'sent' | 'failed' | 'skipped' | SendRecordTaken;
 
 export interface DispatchResult {
@@ -115,13 +112,20 @@ export class NewsletterCampaignDispatchService {
     await this.settleCampaign(em, record.campaignId);
   }
 
-  /** Phase 1: resolve audience, claim records, mark the campaign `sending`. */
-  async planCampaign(campaignId: string): Promise<string[]> {
+  /**
+   * Phase 1: mark the campaign `sending`, resolve the audience, claim records.
+   * Only for a campaign that is scheduled or being sent, and only by the job it
+   * names (issue #3545): a cancelled or finished campaign, and one scheduled
+   * again since, sends nothing here. A campaign that names no job takes any.
+   * `jobId` is absent on the inline path.
+   */
+  async planCampaign(campaignId: string, jobId?: string): Promise<string[]> {
     // command-coverage-ignore: campaign send execution — materializes per-
     // recipient send records; delivery bookkeeping (the campaign send action is
     // audited in campaign.service).
     const em = this.deps.emFactory();
-    const campaign = await em.findOneOrFail(NewsletterCampaign, { id: campaignId });
+    if (!(await this.startSending(em, campaignId, jobId ?? null))) return [];
+    const campaign = await em.findOneOrFail(NewsletterCampaign, { id: campaignId }, { refresh: true });
     const audienceIds = await this.deps.audience.resolve({
       type: campaign.targetType,
       tagIds: campaign.targetTagIds,
@@ -129,10 +133,6 @@ export class NewsletterCampaignDispatchService {
     });
     for (const subscriberId of audienceIds) {
       await this.claim(em, campaign.id, subscriberId);
-    }
-    if (!SETTLED_STATUSES.has(campaign.status)) {
-      campaign.status = 'sending';
-      await em.persist(campaign).flush();
     }
     const waiting = (await em.getConnection().execute(
       `select id from newsletter_send_records
@@ -145,6 +145,21 @@ export class NewsletterCampaignDispatchService {
     // An audience of nobody has no last send record to settle it.
     if (waiting.length === 0) await this.settleCampaign(em, campaign.id);
     return waiting.map((row) => row.id);
+  }
+
+  /** One conditional statement, so a cancel at the same moment comes either before it or too late. */
+  private async startSending(em: EntityManager, campaignId: string, jobId: string | null): Promise<boolean> {
+    const rows = (await em.getConnection().execute(
+      `update newsletter_campaigns
+          set status = 'sending', updated_at = case when status = 'sending' then updated_at else now() end
+        where id = ? and status in ('scheduled', 'sending')
+          and (?::text is null or dispatch_job_id is null or dispatch_job_id = ?)
+       returning id`,
+      [campaignId, jobId, jobId],
+      'all',
+      em.getTransactionContext(),
+    )) as unknown[];
+    return rows.length > 0;
   }
 
   /**

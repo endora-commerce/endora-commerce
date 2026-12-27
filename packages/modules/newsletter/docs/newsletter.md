@@ -430,6 +430,11 @@ Dispatch is queue-backed on Redis/BullMQ:
   NOTHING`), then enqueues a send job for each recipient who still waits. A
   plan that was interrupted and runs again also queues those it had claimed
   before; a record has at most one such job (`send-<record id>`).
+  A campaign keeps the id of its job (`dispatch_job_id`), and only that job sends it, while
+  the campaign is scheduled or being sent. So a cancelled campaign is not sent, and one
+  scheduled again goes out once, at the new time. Every ten minutes a repeatable job
+  queues the campaigns again whose job was lost. One that is more than 24 hours late by
+  then is not sent: it ends as *failed*, and the log names it.
 - `newsletter.send` — renders + dispatches one recipient, throttled by the
   send-worker rate limiter (`newsletter.rate_limit_per_second`). One run at a
   time has a send record (`claim_token`, `claimed_until`: 15 minutes), only that
@@ -521,6 +526,7 @@ sentence names travel in `details`:
 | --- | --- | --- | --- |
 | `NEWSLETTER_CAMPAIGN_NOT_EDITABLE` | 422 | Editing a campaign that is not a draft or scheduled | `campaignId`, `status` |
 | `NEWSLETTER_CAMPAIGN_NOT_CANCELLABLE` | 422 | Cancelling a campaign that is not a draft or scheduled | `campaignId`, `status` |
+| `NEWSLETTER_CAMPAIGN_NOT_SENDABLE` | 422 | Sending or scheduling a campaign that is not a draft or scheduled | `campaignId`, `status` |
 | `NEWSLETTER_PROVIDER_NOT_CONFIGURED` | 422 | Sending a campaign on a production instance while no usable e-mail credential is chosen (see *Provider*) | — |
 | `NEWSLETTER_AUTOMATION_ACTIVE` | 422 | Editing an active automation; pause it first | `automationId`, `status` |
 | `NEWSLETTER_CUSTOM_FIELD_KEY_TAKEN` | 409 | Creating a custom field whose key exists | `key` |

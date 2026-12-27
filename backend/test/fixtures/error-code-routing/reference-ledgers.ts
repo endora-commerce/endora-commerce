@@ -3442,6 +3442,12 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'with an English literal the envelope never replaces: ' +
       'cancelling a campaign that is no longer a draft or scheduled; the status travels in `details`.',
   },
+  NEWSLETTER_CAMPAIGN_NOT_SENDABLE: {
+    to: 'newsletter',
+    reason:
+      'Minted by issue #3545 with the check itself: sending or scheduling a campaign that is no longer ' +
+      'a draft or scheduled; the status travels in `details`.',
+  },
   NEWSLETTER_PROVIDER_NOT_CONFIGURED: {
     to: 'newsletter',
     reason:

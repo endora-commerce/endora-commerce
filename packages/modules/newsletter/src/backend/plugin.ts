@@ -43,13 +43,14 @@ import {
   type CredentialResolvePort,
 } from './services/provider/provider-registry.js';
 import {
+  campaignPlanJobs,
   createCampaignPlanQueue,
   createSendQueue,
-  queueSend,
   createAutomationStepQueue,
   createAutomationResumeQueue,
   requeueAutomationStep,
   scheduleAutomationRepair,
+  scheduleCampaignRepair,
   createCampaignPlanWorker,
   createSendWorker,
   createAutomationStepWorker,
@@ -331,18 +332,7 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
       ? { resolveEmailBranding: options.resolveEmailBranding }
       : {}),
     resolveDefaultChannelId: options.resolveDefaultChannelId,
-    ...(planQueue
-      ? {
-          enqueuePlan: async (campaignId: string, delayMs?: number) => {
-            const job = await planQueue.add(
-              'plan',
-              { campaignId },
-              delayMs ? { delay: delayMs } : {},
-            );
-            return job.id;
-          },
-        }
-      : {}),
+    ...(planQueue ? { plans: campaignPlanJobs(planQueue) } : {}),
   });
 
   return async (app) => {
@@ -362,12 +352,13 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
         // default
       }
       options.registerWorker(
-        createCampaignPlanWorker(options.redis, async (job) => {
-          const recordIds = await dispatch.planCampaign(job.data.campaignId);
-          for (const recordId of recordIds) await queueSend(sendQueue, { recordId, campaignId: job.data.campaignId });
+        createCampaignPlanWorker(options.redis, sendQueue, {
+          planCampaign: (campaignId, jobId) => dispatch.planCampaign(campaignId, jobId),
+          requeueLostPlans: () => campaigns.requeueLostPlans(),
         }),
         { logger: app.log },
       );
+      await scheduleCampaignRepair(planQueue);
       options.registerWorker(
         createSendWorker(options.redis, sendQueue, dispatch, rate),
         { logger: app.log },

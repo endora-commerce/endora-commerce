@@ -384,6 +384,11 @@ Wysyłka działa na kolejkach Redis/BullMQ:
   do kolejki zadanie wysyłki dla każdego odbiorcy, który nadal czeka. Przerwane planowanie,
   uruchomione ponownie, dodaje też zadania dla odbiorców zarezerwowanych wcześniej; rekord ma
   najwyżej jedno takie zadanie (`send-<id rekordu>`).
+  Kampania przechowuje identyfikator swojego zadania (`dispatch_job_id`) i tylko to zadanie ją wysyła,
+  dopóki kampania jest zaplanowana albo w trakcie wysyłki. Anulowana kampania nie zostanie więc wysłana, a
+  zaplanowana ponownie wychodzi raz, w nowym czasie. Co dziesięć minut zadanie cykliczne dodaje do kolejki
+  kampanie, których zadanie przepadło. Kampania spóźniona wtedy o ponad 24 godziny nie jest wysyłana:
+  kończy ze stanem *failed*, a log ją podaje.
 - `newsletter.send` — generuje i wysyła wiadomość do jednego odbiorcy, z ograniczeniem
   przepustowości workera wysyłki (`newsletter.rate_limit_per_second`). Rekord wysyłki ma w danej
   chwili tylko jedno wykonanie (`claim_token`, `claimed_until`: 15 minut), tylko ono zapisuje
@@ -468,6 +473,7 @@ zdaniem w języku operatora. Wartości, które to zdanie wymienia, są przekazyw
 | --- | --- | --- | --- |
 | `NEWSLETTER_CAMPAIGN_NOT_EDITABLE` | 422 | Edycja kampanii, która nie jest wersją roboczą ani zaplanowaną | `campaignId`, `status` |
 | `NEWSLETTER_CAMPAIGN_NOT_CANCELLABLE` | 422 | Anulowanie kampanii, która nie jest wersją roboczą ani zaplanowaną | `campaignId`, `status` |
+| `NEWSLETTER_CAMPAIGN_NOT_SENDABLE` | 422 | Wysłanie albo zaplanowanie kampanii, która nie jest wersją roboczą ani zaplanowaną | `campaignId`, `status` |
 | `NEWSLETTER_PROVIDER_NOT_CONFIGURED` | 422 | Wysyłka kampanii na instancji produkcyjnej, gdy nie wybrano działających poświadczeń e-mail (zob. *Dostawca wysyłki*) | — |
 | `NEWSLETTER_AUTOMATION_ACTIVE` | 422 | Edycja aktywnej automatyzacji; najpierw ją wstrzymaj | `automationId`, `status` |
 | `NEWSLETTER_CUSTOM_FIELD_KEY_TAKEN` | 409 | Utworzenie pola niestandardowego o istniejącym kluczu | `key` |
