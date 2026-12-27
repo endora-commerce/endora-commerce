@@ -17,6 +17,7 @@ import { CustomFieldValuesPanel, DetailHeaderActions, RowActionMenuItem, StatusC
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { AdminZone, useAdminZone, useRecordTabZone } from '@endora-commerce/admin-kit/zones';
 import { DeferredInvoiceNotice } from '../components/DeferredInvoiceNotice.js';
+import { ProformaOnOrderNotice } from '../components/ProformaOnOrderNotice.js';
 import { OrderExternalReferences } from '../components/OrderExternalReferences.js';
 import { OrderPendingEffectsNotice } from '../components/OrderPendingEffectsNotice.js';
 import { OrderShipmentsTab } from '../components/OrderShipmentsTab.js';
@@ -715,6 +716,10 @@ export function OrderDetail(): ReactNode {
       <DeferredInvoiceNotice
         orderId={id}
         awaitingInvoice={invoicesLoaded && !invoices.some((inv) => inv.kind === 'invoice')}
+      />
+      <ProformaOnOrderNotice
+        orderId={id}
+        awaitingProforma={invoicesLoaded && !invoices.some((inv) => inv.kind === 'invoice' || inv.kind === 'proforma')}
       />
 
       {/* Issue #1445 (DS-12) — the kit's record tabs: one tab in the tab order,
