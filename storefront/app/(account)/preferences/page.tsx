@@ -149,7 +149,7 @@ export default async function PreferencesPage({
 
   return (
     <>
-      <h2>{t('account.preferences.heading')}</h2>
+      <h1>{t('account.preferences.heading')}</h1>
       <p className="b2b-auth__hint">{t('account.preferences.hint')}</p>
 
       {savedKey ? (
@@ -165,7 +165,7 @@ export default async function PreferencesPage({
       ) : null}
 
       <section aria-labelledby={managesOrganization ? 'preferences-own' : undefined}>
-        {managesOrganization ? <h3 id="preferences-own">{t('account.preferences.own.heading')}</h3> : null}
+        {managesOrganization ? <h2 id="preferences-own">{t('account.preferences.own.heading')}</h2> : null}
         <PreferenceForm
           scope="customer"
           current={own}
@@ -178,7 +178,7 @@ export default async function PreferencesPage({
 
       {managesOrganization ? (
         <section aria-labelledby="preferences-organization" className="mt-8">
-          <h3 id="preferences-organization">{t('account.preferences.organization.heading')}</h3>
+          <h2 id="preferences-organization">{t('account.preferences.organization.heading')}</h2>
           <p className="b2b-auth__hint">
             {format(t('account.preferences.organization.hint'), { organization: me.organization?.name ?? '' })}
           </p>

@@ -32,7 +32,7 @@ export default async function ChangePasswordPage({
 
   return (
     <>
-      <h2>{t('account.password.heading')}</h2>
+      <h1>{t('account.password.heading')}</h1>
       {params.status === 'updated' ? (
         <p className="b2b-auth__success">{t('account.password.updated')}</p>
       ) : null}
