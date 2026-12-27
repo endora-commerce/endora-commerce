@@ -37,7 +37,7 @@ import type {
   MfaLoginPort,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
-import { currentSalesChannel } from '@endora-commerce/platform/kernel';
+import { currentSalesChannel, runAsAnonymous } from '@endora-commerce/platform/kernel';
 import type { ChallengeStore, FederatedHandoffInput } from './services/challenge-store.js';
 import type { MfaPolicyResolver } from './services/mfa-policy-resolver.js';
 import type { SocialIdentityService, SocialSignInResult } from './services/social-identity-service.js';
@@ -476,7 +476,7 @@ function registerCallback(app: FastifyInstance, deps: MfaOAuthDeps, surface: Sur
   app.get<{
     Params: { provider: string };
     Querystring: { code?: string; state?: string; error?: string };
-  }>(`/api/v1/auth/${surface}/oauth/:provider/callback`, { config: { salesChannelAccess: 'open', logMaskedParameters: ['code', 'state'] } }, async (request, reply) => {
+  }>(`/api/v1/auth/${surface}/oauth/:provider/callback`, { ...(surface === 'customer' ? { preHandler: runAsAnonymous } : {}), config: { salesChannelAccess: 'open', logMaskedParameters: ['code', 'state'] } }, async (request, reply) => {
     const provider = parseProvider(request.params.provider);
     const { code, state, error } = request.query;
     // The binding is single-use whatever the outcome: a later attempt starts
@@ -768,6 +768,8 @@ function registerExchange(app: FastifyInstance, deps: MfaOAuthDeps): void {
         logRedeemed();
         return { data: { status: 'linked', provider: handoff.provider, redirectPath: handoff.redirectPath } };
       }
+      // The code decides from here on, whoever is signed in where it is redeemed (issue #3397).
+      await runAsAnonymous(request);
       if (handoff.kind === 'mfaChallenge') {
         logRedeemed();
         return {

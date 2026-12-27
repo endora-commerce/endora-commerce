@@ -7,6 +7,7 @@ import type {
   TransactionalEmailSender,
 } from '@endora-commerce/contracts';
 import { ModuleDisabledError } from '@endora-commerce/platform/kernel';
+import { paidOrderRecipients } from './paid-order-recipients.js';
 import type {
   RELATED_PAYER_ORDER_CANCELLED_EMAIL_CODE,
   RELATED_PAYER_ORDER_PLACED_EMAIL_CODE,
@@ -16,9 +17,6 @@ import type {
 export type PayerOrderEmailCode =
   | typeof RELATED_PAYER_ORDER_PLACED_EMAIL_CODE
   | typeof RELATED_PAYER_ORDER_CANCELLED_EMAIL_CODE;
-
-/** The permission whose holders hear of an order billed to their Organization (FR-074). */
-const VIEW_PAID_ORDERS = 'related_payers.view_paid_orders';
 
 export interface PayerOrderEmailDeps {
   /** `transactional_emails`' late-bound sender; `undefined` until announced. */
@@ -31,6 +29,8 @@ export interface PayerOrderEmailDeps {
   readonly permissions: Pick<OrganizationPermissionPort, 'rolesHolding'>;
   /** The language of the messages about an order, the buyer's as the payer's (issue #3346). */
   readonly emailLanguage: OrderEmailLanguagePort;
+  /** The absolute address of a storefront page of a store, in a language (issue #3372). */
+  readonly storefrontPage: (salesChannelId: string, path: string, language: string) => Promise<string>;
   readonly log: (message: string, context: Record<string, unknown>) => void;
 }
 
@@ -52,22 +52,22 @@ export async function sendPayerOrderEmails(
   if (!order || !payerId) return;
   if (!(await deps.notifiesPayer(order.organizationId, payerId))) return;
 
-  const [members, roles, buyer, payer, language] = await Promise.all([
-    deps.customerAccounts.listByOrganization(payerId, { activeOnly: true }),
-    deps.permissions.rolesHolding(payerId, VIEW_PAID_ORDERS),
+  const [recipients, buyer, payer, language] = await Promise.all([
+    paidOrderRecipients(deps, payerId),
     deps.organizations.findById(order.organizationId),
     deps.organizations.findById(payerId),
     deps.emailLanguage.languageOf(order),
   ]);
-  const recipients = members.filter(
-    (m) => roles.includes(m.organizationRoleId) && m.blockedAt === null && m.anonymizedAt === null && m.email !== '',
-  );
   const context = { orderId, code };
   if (recipients.length === 0) return deps.log('[related_payers] the payer order e-mail was not sent', { ...context, reason: 'no_recipient' });
   const variables = {
     buyer: { name: buyer?.name ?? '' },
     payer: { name: payer?.name ?? '' },
-    order: { number: order.businessId, total: `${order.total} ${order.currency}` },
+    order: {
+      number: order.businessId,
+      total: `${order.total} ${order.currency}`,
+      url: await deps.storefrontPage(order.salesChannelId, `/paid-orders/${encodeURIComponent(order.id)}`, language),
+    },
   };
 
   for (const recipient of recipients) {

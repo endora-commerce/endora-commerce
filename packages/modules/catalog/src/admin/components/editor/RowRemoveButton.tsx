@@ -14,11 +14,14 @@ export function RowRemoveButton({
   label,
   onClick,
   disabled,
+  inert,
 }: {
   /** The accessible name, naming the row; also the tooltip. */
   label: string;
   onClick: () => void;
   disabled?: boolean;
+  /** Dimmed and doing nothing, but still focusable: for the time of a save. */
+  inert?: boolean;
 }): ReactNode {
   return (
     <Button
@@ -29,7 +32,8 @@ export function RowRemoveButton({
       aria-label={label}
       title={label}
       disabled={disabled}
-      onClick={onClick}
+      aria-disabled={inert || undefined}
+      onClick={inert ? undefined : onClick}
     >
       <Trash2 aria-hidden="true" />
     </Button>

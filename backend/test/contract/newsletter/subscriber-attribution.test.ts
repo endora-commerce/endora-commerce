@@ -146,7 +146,7 @@ describe('a newsletter subscriber carries the organisation of the account that o
   describe('while the organization of an account is being merged', () => {
     const cradle = () =>
       h.container.cradle as never as { newsletterAccountLinkService: NewsletterAccountLinkService };
-    const pass = () => withSystemScope('test: the daily link pass', () => cradle().newsletterAccountLinkService.linkOwnerless(null));
+    const pass = () => withSystemScope('test: the daily link pass', () => cradle().newsletterAccountLinkService.linkAll(null));
     const accountIn = async (organizationId: string): Promise<{ id: string; email: string }> => {
       const em = h.em().fork();
       const account = em.create(CustomerAccount, {
@@ -172,6 +172,24 @@ describe('a newsletter subscriber carries the organisation of the account that o
     };
 
     afterEach(() => mergeFreezeState.clear());
+
+    it('a public sign-up leaves the subscriber with the account that had the address, when that one is being merged', async () => {
+      const merging = await seedAdHocOrganization(h.em().fork(), `Merging ${randomUUID().slice(0, 8)}`);
+      const former = await accountIn(merging.id);
+      const holder = await accountIn(TEST_ORGANIZATION_ID);
+      await h.em().getConnection().execute(
+        `insert into newsletter_subscribers (id, email, status, customer_account_id, organization_id, created_at, updated_at) values (?, ?, 'active', ?, ?, now(), now())`,
+        [randomUUID(), holder.email, former.id, merging.id],
+      );
+      mergeFreezeState.freeze('organization', merging.id, randomUUID());
+
+      await signUp(holder.email);
+      expect((await rowFor(holder.email)).customerAccountId).toBe(former.id);
+
+      mergeFreezeState.clear();
+      await pass();
+      expect(await rowFor(holder.email)).toMatchObject({ customerAccountId: holder.id, organizationId: TEST_ORGANIZATION_ID });
+    });
 
     it('a public sign-up succeeds, and the daily pass links it afterwards without stopping at one that is refused', async () => {
       const merging = await seedAdHocOrganization(h.em().fork(), `Merging ${randomUUID().slice(0, 8)}`);

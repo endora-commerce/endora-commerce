@@ -5,7 +5,7 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
 import type { z } from 'zod';
 import { setupTestDb, type TestDb } from '../../helpers/test-db.js';
-import { GIVES_MARKETING_CONSENT, newsletterConsentDeps } from '../../helpers/newsletter-consents.js';
+import { GIVES_MARKETING_CONSENT, newsletterConfirmationEmail, newsletterConsentDeps } from '../../helpers/newsletter-consents.js';
 import { customerAccountPortsFor } from '../../helpers/customer-account-ports.js';
 import { newsletterTestCommandBus } from '../../helpers/newsletter-command-bus.js';
 import { NewsletterTokenHelper } from '../../../../packages/modules/newsletter/dist/backend/services/token.helper.js';
@@ -13,6 +13,7 @@ import { NewsletterOptInService } from '../../../../packages/modules/newsletter/
 import { NewsletterSubscriberService } from '../../../../packages/modules/newsletter/dist/backend/services/subscriber.service.js';
 import { NewsletterAccountLinkService } from '../../../../packages/modules/newsletter/dist/backend/services/account-link.service.js';
 import { NewsletterSelfService } from '../../../../packages/modules/newsletter/dist/backend/services/self.service.js';
+import { NewsletterSubscriberConsent } from '../../../../packages/modules/newsletter/dist/backend/entities/newsletter-subscriber-consent.entity.js';
 import type { SettingsService } from '../../../src/kernel/settings/settings.service.js';
 import {
   CustomerAccount,
@@ -124,7 +125,7 @@ describe('newsletter self-service (US9)', () => {
       // organisation the subscriber carries is the one the account really has
       // rather than one a stub asserted.
       customerAccounts,
-      links: { confirm: (t) => `c?${t}`, unsubscribe: (t) => `u?${t}` },
+      confirmationEmail: newsletterConfirmationEmail(() => db.em(), optIn),
       commandBus,
     });
     links = new NewsletterAccountLinkService({ emFactory: () => db.em(), commandBus, customerAccounts });
@@ -214,12 +215,47 @@ describe('newsletter self-service (US9)', () => {
       expect(await self.getStatus(accountId)).toMatchObject({ earlierAddress: false });
     });
 
-    it('stays with the account, and is managed by the one that has verified it since', async () => {
-      const second = await secondAccount(earlier, true);
-      expect(await self.getStatus(second)).toMatchObject({ subscribed: true, canManage: true });
-      expect(await self.subscribe(second, await consents())).toEqual({ status: 'active' });
-      await self.unsubscribe(second);
-      expect(await row(earlier)).toMatchObject({ status: 'unsubscribed', customerAccountId: accountId });
+    it('stays with the account while another one has not verified the address', async () => {
+      const second = await secondAccount(earlier, false);
+      expect(await links.linkForAccount(second)).toBe(false);
+      expect(await self.getStatus(accountId)).toMatchObject({ earlierAddress: true });
+      expect(await row(earlier)).toMatchObject({ customerAccountId: accountId });
+    });
+
+    describe('when another account has verified it since', () => {
+      let second: string;
+      beforeEach(async () => {
+        second = await secondAccount(earlier, true);
+      });
+
+      it('is not managed by the former account any more, also before it has moved', async () => {
+        expect(await self.getStatus(accountId)).toMatchObject({ earlierAddress: false });
+        expect(await self.unsubscribe(accountId, { earlierAddress: true })).toEqual({ ok: true });
+        expect(await row(earlier)).toMatchObject({ status: 'active', customerAccountId: accountId });
+      });
+
+      it.each([
+        ['on the event', () => links.linkForAccount(second)],
+        ['in the daily pass', () => links.linkAll(null)],
+        ['at a public sign-up', () => footer(earlier)],
+        ['when that account subscribes', async () => self.subscribe(second, await consents())],
+        ['when that account ends it', () => self.unsubscribe(second)],
+      ])('goes to that account %s', async (_when, act) => {
+        const before = await row(earlier);
+        const records = await db.em().count(NewsletterSubscriberConsent, { subscriberId: before.id });
+        await act();
+        const after = await row(earlier);
+        expect(after).toMatchObject({ id: before.id, customerAccountId: second, consentAt: expect.any(Date) });
+        expect(await db.em().count(NewsletterSubscriberConsent, { subscriberId: before.id })).toBeGreaterThanOrEqual(records);
+      });
+
+      it('keeps its status and consent records when it moves', async () => {
+        const before = await row(earlier);
+        const records = await db.em().find(NewsletterSubscriberConsent, { subscriberId: before.id });
+        await links.linkForAccount(second);
+        expect(await row(earlier)).toMatchObject({ status: 'active', consentAt: before.consentAt });
+        expect(await db.em().find(NewsletterSubscriberConsent, { subscriberId: before.id })).toEqual(records);
+      });
     });
   });
 
@@ -256,15 +292,15 @@ describe('newsletter self-service (US9)', () => {
       await footer('not-verified@x.test');
       await account({ emailVerifiedAt: new Date() });
 
-      expect(await links.linkOwnerless(null, () => false)).toEqual({ linked: 0, next: null });
-      const { linked, next } = await links.linkOwnerless(null);
+      expect(await links.linkAll(null, () => false)).toEqual({ linked: 0, next: null });
+      const { linked, next } = await links.linkAll(null);
       expect(linked).toBeGreaterThanOrEqual(1);
       expect(next).toBeNull();
       expect(await row()).toMatchObject({ customerAccountId: accountId });
       expect((await row('nobody-has-it@x.test')).customerAccountId ?? null).toBeNull();
       expect((await row('not-verified@x.test')).customerAccountId ?? null).toBeNull();
       expect(unverified).toEqual(expect.any(String));
-      expect((await links.linkOwnerless(null)).linked).toBe(0);
+      expect((await links.linkAll(null)).linked).toBe(0);
     });
 
     it('links while a sign-up waits, and changes nothing of it', async () => {

@@ -411,7 +411,8 @@ text in the reader's language (else the channel's default language).
 
 Every administrator's layout of the Admin UI is kept on the server, with their account: the
 entries they pinned to the sidebar, the sidebar groups they folded, whether the sidebar is
-collapsed to icons (rail mode), and how many rows each list shows. It follows them to any
+collapsed to icons (rail mode), how many rows each list shows, and whether the settings panel
+beside the page builder is open. It follows them to any
 browser and to the installed app, and nobody else sees it.
 
 ### For operators
@@ -432,6 +433,13 @@ browser and to the installed app, and nobody else sees it.
 - **Pins you cannot open are not shown.** If you lose the permission an entry needs, or its
   module is switched off, its pin disappears everywhere — and comes back in the same place
   when access returns. Nothing is deleted.
+- **The settings panel in the page builder** — **Hide settings** and **Show settings** in the page,
+  block, template, blog post and blog category editors are remembered for you: once for screens at
+  least 1800 pixels wide, where the panel stands beside the canvas, and once for narrower ones,
+  where it lies over it. Until you choose, the panel is open on the wide ones and hidden on the
+  others. What another device changes applies the next time an editor opens. A new entry always
+  opens with the panel showing. The choice each browser kept before is not carried over, because it
+  was not tied to an administrator.
 - **If a change cannot be saved** (for example while offline) it stays in effect on this
   screen and one notice says so below the top bar; it is saved again when the connection
   returns or the page comes back to the foreground. Close the notice with **Dismiss**.
@@ -448,8 +456,10 @@ browser and to the installed app, and nobody else sees it.
   administrator row and kept when the account is deactivated or soft-deleted.
 - **The closed set** is `ADMIN_PREFERENCE_KEYS` in `@endora-commerce/contracts`:
   `sidebarPins` (destinations, at most 200, each a sidebar route), `sidebarCollapsedGroups`
-  (group keys, at most 32; the Pinned section folds as `pinned`), `sidebarRailMode` (boolean)
-  and `listPageSizes` (list id → one of 5, 10, 20, 50, 100, 500; at most 128 lists). The bounds
+  (group keys, at most 32; the Pinned section folds as `pinned`), `sidebarRailMode` (boolean),
+  `listPageSizes` (list id → one of 5, 10, 20, 50, 100, 500; at most 128 lists), `listViewModes`
+  (list id → `list` or `board`; at most 128 lists) and `pageBuilderSettingsPanel` (`wide` or
+  `narrow` → `open` or `closed`). The bounds
   protect the server; they are not product limits, and the Admin UI never refuses a pin. Writes
   are strict (`adminPreferencesPatchSchema`): an unknown key, a wrong shape, a duplicate or a
   value beyond a bound is 400 `VALIDATION_FAILED` and nothing is written. Reads are tolerant: a
@@ -458,7 +468,8 @@ browser and to the installed app, and nobody else sees it.
   `POST /api/v1/admin/me/preferences/legacy-import` need a session and no permission code, and
   no route takes an administrator id — so nobody, the wildcard role included, can read or change
   another administrator's preferences. A `PATCH` replaces each sidebar preference it names and
-  merges `listPageSizes` per list (`null` forgets a list); the import adds only lists the server
+  merges `listPageSizes` and `listViewModes` per list and `pageBuilderSettingsPanel` per width
+  class (`null` forgets an entry); the import adds only lists the server
   does not hold. Every answer is the whole document. `GET /api/v1/admin/me` also carries
   `preferences`, so the Admin UI opens already pinned, folded and collapsed; when they cannot be
   read the field is `null`, sign-in still succeeds, and the Admin UI saves nothing until a later
@@ -467,7 +478,8 @@ browser and to the installed app, and nobody else sees it.
   list its remembered page size: pick a list id (`'catalog-products'`) and nothing else. Two
   screens naming the same id share one value. The value is read when the list opens, so a change
   made on another device applies the next time it opens. `useAdminPreference(key)` and
-  `useAdminPreferencesStatus()` read and write the sidebar preferences; `AuthProvider` provides
+  `useAdminPreferencesStatus()` read and write the sidebar preferences,
+  `usePageBuilderSettingsPanelPreference()` the page builder's panel; `AuthProvider` provides
   them, so there is nothing else to mount.
 - **No audit entry.** These are personal UI settings, not business records: the writes do not go
   through the Command Bus and the audit log does not record them.

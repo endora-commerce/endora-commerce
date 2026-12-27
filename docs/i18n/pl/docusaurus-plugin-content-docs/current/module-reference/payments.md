@@ -53,6 +53,7 @@ _Brak._
 | Kod | Nazwa | Typ |
 | --- | --- | --- |
 | `payments.enabled` | Payments enabled | `boolean` |
+| `payments.status_email_recipients` | Payment e-mail recipients | `string_list` |
 
 ## Tłumaczenia
 

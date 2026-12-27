@@ -58,6 +58,16 @@ describe('the comparison document type', () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
+  it('reads the price words from the bundle in the language of the document (issue #3195)', async () => {
+    const translate = vi.fn(async (key: string, language: string) => `${language}:${key}`);
+    const prepared = await createComparisonDocumentType({ translate }).prepareRender!(sampleComparisonData('en-US'), {
+      placedBlocks: new Set(['comparisons.ComparisonTable']),
+      preview: false,
+      language: 'pl-PL',
+    });
+    expect(prepared.priceWords).toEqual({ net: 'pl:pdf.price.net', gross: 'pl:pdf.price.gross' });
+  });
+
   it('hands the fetcher the base image asset id along with its URL', async () => {
     const fetch = vi.fn(async () => Buffer.from('png'));
     const withFetcher = createComparisonDocumentType({ fetcher: () => ({ fetch }) as unknown as AssetByteFetcher });

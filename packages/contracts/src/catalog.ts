@@ -412,6 +412,11 @@ export type ProductPageContentAttribute = z.infer<typeof productPageContentAttri
  */
 export const productDetailQuerySchema = z.object({
   include: z.enum(['content']).optional(),
+  /**
+   * Issue #3088 — `accept`: a slug no product has now also finds the product that had it as its
+   * Global key last. For a slug stored in a document; an address is resolved with `resolve`.
+   */
+  formerSlug: z.enum(['accept']).optional(),
 });
 export type ProductDetailQuery = z.infer<typeof productDetailQuerySchema>;
 
@@ -1000,12 +1005,21 @@ export const adminProductAttributeFiltersSchema = z
   });
 export type AdminProductAttributeFilters = z.infer<typeof adminProductAttributeFiltersSchema>;
 
+/** Issue #3088 — the most stored slugs one admin products read takes. */
+export const ADMIN_PRODUCT_SLUGS_MAX = 50;
+
 export const adminProductListFiltersSchema = z.object({
   categoryId: uuidSchema.optional(),
   salesChannelId: uuidSchema.optional(),
   stock: productStockFilterSchema.optional(),
   /** Spec 208 — {@link adminProductAttributeFiltersSchema}. */
   attributeFilters: adminProductAttributeFiltersSchema.optional(),
+  /**
+   * Issue #3088 — `slugs=a,b` on the products list: exactly the products these stored slugs mean, by
+   * the Global key they have or one they had before. Each row then carries `formerSlugs`; match a
+   * slug to its row with `productHasSlug`.
+   */
+  slugs: z.array(z.string().min(1).max(160)).min(1).max(ADMIN_PRODUCT_SLUGS_MAX).optional(),
 });
 export type AdminProductListFilters = z.infer<typeof adminProductListFiltersSchema>;
 

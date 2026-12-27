@@ -303,7 +303,11 @@ function ActionPlan({
 
   return (
     <EditorSection
-      title={<span className={cn('font-mono', WRAP)}>{action.action}</span>}
+      title={
+        // The command's id, which has no label: a hook names the action by it.
+        // eslint-disable-next-line no-restricted-syntax
+        <span className={cn('font-mono', WRAP)}>{action.action}</span>
+      }
       description={
         <span className={WRAP}>
           {t('platform.commandHooks.plan.owner', { module: names.get(action.owner) ?? action.owner })}

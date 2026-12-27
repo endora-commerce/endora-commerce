@@ -58,6 +58,7 @@ list, which is why the tables keep their old names.
 | `price_profiles`, `price_profile_prices`, `price_profile_stale_products` | The price surface and its refresh marks (below). |
 | `price_display_mode_overrides` | Display modes per organization, category and product. |
 | `price_list_value_changes`, `price_list_row_value_changes` | A book's own price-change history (issue #470): one row per Command that changed values — action, actor, time, the changed header values and the line count — and one line per price row it added, changed or removed, with the row's selection, quantity window and both sides of its price. Both are `@RuleScoped` like the book and cascade from it, so deleting a book deletes its history. Every value-changing price-book Command writes them in its own transaction; the admin API reads them (*Price history*, below). |
+| `price_book_list_saved_views` | The book list's saved views (issue #408): owner, `name` (unique per owner, case-insensitively), `shared`, `filters`. An administrator's own row, `@GlobalEntity`; it holds filter values and no book. |
 | `cart_items.price_source` (`carts`), `order_items.price_source` (`orders`) | Which tier priced a line: `agreed`, `base`, `catalogue`, `buyer`, `sale`; `null` for a line priced before the release. |
 
 A product carries no price of its own: a product's price is its rows in the base book of each
@@ -456,6 +457,7 @@ setting and records its value.
 | Method and path | Purpose |
 | --- | --- |
 | `GET /` | The book list: `type`, `status`, `currency`, `channelId`, `audienceKind`, `memberId`, `search`, `page`, `pageSize`; with `productId` (and `variantId`) only the books with a row naming it directly, each with its `matches`. `meta.creatableAudienceKinds` says which kinds the caller may create. |
+| `GET`, `POST /list-views`; `PATCH`, `DELETE /list-views/:id` | The list's saved views, on `price_lists:read`: your own and every shared one. A view is `{ name, shared, filters }`; `filters` holds the list's address parameters. |
 | `POST /` | Create a draft: `name`, `type`, `currencyCode`, `channelIds`, `audience { kind, memberIds }`, `priority`, `startsAt`, `endsAt`. |
 | `GET /:id` | One book: header, `channels[]` with `dormant`, members, `version`, `everActivated`, `rowCount`, `tierStarts`, `writable`. |
 | `PATCH /:id` | Name, priority, dates, channels, members — with `expectedVersion` in the body or an `If-Match` header. Not the currency or the type; the audience kind only before the first activation; nothing on a base book. |
@@ -516,6 +518,7 @@ label and value) in the admin's language; a product gone from the catalogue keep
 | `PRECEDENCE_CHANGE_UNAVAILABLE` | 409 | any write under `…/precedence` |
 | `PRICE_BOOK_BASE_PRICE_REQUIRED` | 400 | a base-price write that keeps a variant's percentage or amount adjustment but leaves the product without its own base price in that currency (`details.productId`, `currency`, and the `issues` array) |
 | `PRICE_BOOK_BASE_HAS_NO_CHANNELS` | 400 | a channel set written to a base book, which applies in every channel (`details.priceBookId`, `currency`) |
+| `PRICE_BOOK_SAVED_VIEW_NAME_TAKEN` | 409 | a saved view of the book list named as one its owner already has |
 
 A refused batch lists **every** failing row in `details.errors: [{ index?, rowId?, field, code,
 reason, message }]` — `index` the row's position in `upsert`, `rowId` a stored row. `reason` is one

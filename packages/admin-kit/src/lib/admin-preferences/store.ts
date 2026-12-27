@@ -2,6 +2,8 @@ import {
   ADMIN_PREFERENCES_DEFAULTS,
   type AdminListPageSize,
   type AdminListViewMode,
+  type AdminPanelState,
+  type AdminPanelWidthClass,
   type AdminPreferenceKey,
   type AdminPreferences,
 } from '@endora-commerce/contracts';
@@ -26,10 +28,10 @@ import {
  *   are shown, nothing is sent, and the admin's changes are recorded as deltas;
  *   once loading succeeds they are applied onto the loaded values and only the
  *   touched keys are written — defaults are never saved over stored values.
- * - **Per-list maps** (`listPageSizes`, and `listViewModes` of
- *   `specs/165-task-management/` R-14) send only the lists changed since the
- *   last successful write, so two devices choosing for two lists never erase
- *   each other.
+ * - **Maps** (`listPageSizes`, `listViewModes` of `specs/165-task-management/`
+ *   R-14, both per list, and `pageBuilderSettingsPanel` of issue #482, per width
+ *   class) send only the entries changed since the last successful write, so two
+ *   devices choosing for two entries never erase each other.
  */
 
 export const PREFERENCES_URL = '/api/v1/admin/me/preferences';
@@ -55,9 +57,13 @@ export interface PreferencesSnapshot {
   readonly unsavedNotice: boolean;
 }
 
-/** The preferences that are a map of list id to a value, merged per list by the server. */
-type ListMapKey = 'listPageSizes' | 'listViewModes';
-const LIST_MAP_KEYS: readonly ListMapKey[] = ['listPageSizes', 'listViewModes'];
+/** The preferences that are a map — of a list id, or a width class — merged per entry by the server. */
+type ListMapKey = 'listPageSizes' | 'listViewModes' | 'pageBuilderSettingsPanel';
+const LIST_MAP_KEYS: readonly ListMapKey[] = [
+  'listPageSizes',
+  'listViewModes',
+  'pageBuilderSettingsPanel',
+];
 const isListMapKey = (key: AdminPreferenceKey): key is ListMapKey =>
   (LIST_MAP_KEYS as readonly AdminPreferenceKey[]).includes(key);
 
@@ -76,6 +82,7 @@ const KEYS: readonly AdminPreferenceKey[] = [
   'sidebarRailMode',
   'listPageSizes',
   'listViewModes',
+  'pageBuilderSettingsPanel',
 ];
 
 function emptyDeltas(): Deltas {
@@ -84,12 +91,20 @@ function emptyDeltas(): Deltas {
     pinsRemoved: new Set(),
     folded: new Set(),
     unfolded: new Set(),
-    lists: { listPageSizes: new Map(), listViewModes: new Map() },
+    lists: {
+      listPageSizes: new Map(),
+      listViewModes: new Map(),
+      pageBuilderSettingsPanel: new Map(),
+    },
   };
 }
 
 function emptyListSets(): Record<ListMapKey, Set<string>> {
-  return { listPageSizes: new Set(), listViewModes: new Set() };
+  return {
+    listPageSizes: new Set(),
+    listViewModes: new Set(),
+    pageBuilderSettingsPanel: new Set(),
+  };
 }
 
 /** The value of one key from a server document, or `undefined` when it has the wrong type. */
@@ -109,6 +124,7 @@ function remoteValue<K extends AdminPreferenceKey>(
       return typeof value === 'boolean' ? (value as AdminPreferences[K]) : undefined;
     case 'listPageSizes':
     case 'listViewModes':
+    case 'pageBuilderSettingsPanel':
       return typeof value === 'object' && value !== null && !Array.isArray(value)
         ? ({ ...(value as Record<string, unknown>) } as AdminPreferences[K])
         : undefined;
@@ -196,6 +212,11 @@ export class AdminPreferencesStore {
   /** One list's list-or-board choice; `null` forgets it. Only that list goes on the wire. */
   setListViewMode(list: string, mode: AdminListViewMode | null): void {
     this.setListEntry('listViewModes', list, mode);
+  }
+
+  /** The page builder's settings panel on one width class; `null` forgets it. Only that class goes on the wire. */
+  setPageBuilderSettingsPanel(widthClass: AdminPanelWidthClass, state: AdminPanelState | null): void {
+    this.setListEntry('pageBuilderSettingsPanel', widthClass, state);
   }
 
   /**

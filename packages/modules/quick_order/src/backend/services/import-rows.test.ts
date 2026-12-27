@@ -12,10 +12,13 @@ describe('parseCsvLine', () => {
 });
 
 describe('parseCsvRows', () => {
-  it('returns headerOk=false but preserves data rows when sku/quantity headers are missing', () => {
+  it('returns headerOk=false but preserves every row when sku/quantity headers are missing', () => {
     expect(parseCsvRows('foo,bar\n1,2')).toEqual({
       headerOk: false,
-      rows: [{ rowNumber: 2, raw: '1,2', sku: '', quantityRaw: '', attributes: {} }],
+      rows: [
+        { rowNumber: 1, raw: 'foo,bar', sku: '', quantityRaw: '', attributes: {} },
+        { rowNumber: 2, raw: '1,2', sku: '', quantityRaw: '', attributes: {} },
+      ],
     });
   });
 
@@ -48,7 +51,7 @@ describe('parseCsvRows', () => {
 describe('rowsFromTable', () => {
   it('maps header columns to sku/quantity/attributes by name', () => {
     const out = rowsFromTable(
-      ['SKU', 'Color', 'Quantity'],
+      { rowNumber: 1, raw: 'SKU,Color,Quantity', cells: ['SKU', 'Color', 'Quantity'] },
       [{ rowNumber: 2, raw: 'X,Red,4', cells: ['X', 'Red', '4'] }],
     );
     expect(out.headerOk).toBe(true);
@@ -82,5 +85,29 @@ describe('parseCsvRows — the separator the header row uses', () => {
   it('keeps a comma-separated file comma-separated, even with a semicolon inside a cell', () => {
     const out = parseCsvRows('sku,quantity,note\nX-1,4,a;b\n');
     expect(out.rows).toEqual([expect.objectContaining({ sku: 'X-1', quantityRaw: '4', attributes: { note: 'a;b' } })]);
+  });
+});
+
+// Issue #3414 — what a spreadsheet program puts before the header is no part of the table.
+describe('parseCsvRows — before the header row', () => {
+  it.each([
+    ['a byte order mark before a quoted header', '\uFEFF"sku","quantity"\nA,1', 2],
+    ["Excel's sep= line", 'sep=;\nsku;quantity\nA;1', 3],
+    ["Excel's sep= line after a byte order mark, with Windows line ends", '\uFEFFsep=;\r\nsku;quantity\r\nA;1\r\n', 3],
+    ['a quoted sep= line for tabs', '"sep=\t"\nsku\tquantity\nA\t1', 3],
+    ['blank lines', '\n\nsku,quantity\nA,1', 4],
+  ])('reads past %s, and keeps the line numbers of the file', (_name, csv, rowNumber) => {
+    const out = parseCsvRows(csv);
+    expect(out.headerOk).toBe(true);
+    expect(out.rows).toEqual([expect.objectContaining({ rowNumber, sku: 'A', quantityRaw: '1' })]);
+  });
+
+  it('lists every row of a paste without a header, the first one too', () => {
+    for (const csv of ['A,1\nB,2', '\uFEFFA,1\nB,2']) {
+      const out = parseCsvRows(csv);
+      expect(out.headerOk).toBe(false);
+      expect(out.rows.map((r) => [r.rowNumber, r.raw])).toEqual([[1, 'A,1'], [2, 'B,2']]);
+    }
+    expect(parseCsvRows('sep=;\nA;1').rows.map((r) => [r.rowNumber, r.raw])).toEqual([[2, 'A;1']]);
   });
 });

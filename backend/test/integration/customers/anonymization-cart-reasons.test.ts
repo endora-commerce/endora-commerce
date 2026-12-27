@@ -36,7 +36,7 @@ import { toOrganizationRecord } from '../../../../packages/modules/organizations
 import { CartAnonymizationService } from '../../../../packages/modules/carts/dist/backend/services/cart-anonymization-service.js';
 // **`dist`** — handed to a `dist` carts service in this file, whose constructor
 // type is the `dist` class (issue #2501).
-import { CartAuditService } from '../../../../packages/modules/carts/dist/backend/services/cart-audit-service.js';
+import { stageCartHistory } from '../../../../packages/modules/carts/dist/backend/services/cart-audit-service.js';
 import { CustomerAuthorityService } from '../../../../packages/modules/customers/src/backend/services/customer-authority-service.js';
 import { CustomerDeletionService } from '../../../../packages/modules/customers/src/backend/services/customer-deletion-service.js';
 import { EventBus } from '@endora-commerce/platform/events';
@@ -63,7 +63,6 @@ describe('Anonymization sweep — reasons written about the subject’s carts (i
   let db: TestDb;
   let em: EntityManager;
   let audit: AuditLogService;
-  let cartAudit: CartAuditService;
   let carts: CartAnonymizationService;
   let personalOrgs: PersonalOrganizationService;
   let addresses: AddressServicePort;
@@ -149,7 +148,6 @@ describe('Anonymization sweep — reasons written about the subject’s carts (i
   beforeEach(async () => {
     em = await db.beginTx();
     audit = new AuditLogService(() => em);
-    cartAudit = new CartAuditService(audit);
     carts = new CartAnonymizationService(() => em, audit);
     addresses = createAddressServicePort(() => new AddressService(() => em, undefined, addressesTestCommandBus(() => em, audit), audit));
     // `specs/193-admin-form-extensions/` D-300.31 — the repair and the detach run `organization.personal.provision` on the bus.
@@ -208,16 +206,16 @@ describe('Anonymization sweep — reasons written about the subject’s carts (i
     return { subject: await make('Jan'), colleague: await make('Ewa') };
   }
 
-  /** One history row through `carts`' own audit writer, flushed (issue #2474 removed `record`). */
-  async function recordHistory(input: Parameters<CartAuditService['recordWithin']>[1][number]): Promise<void> {
-    cartAudit.recordWithin(em, [input]);
+  /** One history row, staged as the Commands of `carts` stage it (issue #2474), flushed. */
+  async function recordHistory(input: Parameters<typeof stageCartHistory>[1]): Promise<void> {
+    stageCartHistory(em, input);
     await em.flush();
   }
 
   /**
    * A cart of `owner`, rejected as the operator's or the approver's `reject`
-   * writes it: the cart's columns, then the history row through `carts`' own
-   * audit writer. `reason: null` stages a cart with no reason on it.
+   * writes it: the cart's columns, then the history row as the Command
+   * stages it. `reason: null` stages a cart with no reason on it.
    */
   async function rejectedCart(
     owner: CustomerAccount,
