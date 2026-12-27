@@ -1368,6 +1368,18 @@ recently deleted one holding that SKU — at most one per SKU. Pass
 `{ liveOnly: true }` to `findBySku` and `findBySkus` to ignore deleted
 products altogether.
 
+These lookups compare a SKU exactly: a SKU is unique with its letter case, so
+`DEMO-X` and `demo-x` can both be live, and every caller that passes no option
+gets the exact answer. `findBySkus` and `findVariantsBySkus` also take
+`{ matchCase: 'insensitive' }`, which answers every live product or variant
+whose SKU equals a requested one ignoring letter case, each with its stored
+SKU, and not only one per SKU, so the caller can tell one match from several.
+`liveOnly` is implied; `activeOnly` and `include` apply as without it. Each
+row then carries `matchedSkus`: the requested SKUs it matched, as Postgres
+`lower()` compares them. Group by that, never by JavaScript's `toLowerCase()`,
+which lowers some characters (such as `İ`) differently. The quick-order import
+uses it for the SKUs it found no live exact match for.
+
 ### Attribute Set swap
 
 When an operator assigns a different Attribute Set to a Product, the

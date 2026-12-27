@@ -12,6 +12,8 @@ import type {
   CatalogProductValueOverrideRecord,
   CatalogValueOverrideLookupOptions,
   CatalogProductVariantRecord,
+  CatalogSkuMatch,
+  CatalogSkuMatchOptions,
   EntityExtensionReadOptions,
   ProductScopeStatus,
   ProductLinkKind,
@@ -32,6 +34,7 @@ import { predicateClause, requireVisibility, SYSTEM_PRODUCT_SCOPE, type CatalogA
 const HOST = 'catalog.Product';
 
 type LookupOptions = CatalogProductLookupOptions & EntityExtensionReadOptions;
+type SkuLookupOptions = LookupOptions & CatalogSkuMatchOptions;
 type Extended = WithEntityExtensions<CatalogProductRecord>;
 
 /**
@@ -121,10 +124,25 @@ export class CatalogProductReadService implements CatalogProductReadPort {
     return product ? this.#attachOne(product, options, em) : null;
   }
 
-  /** One record per SKU, chosen as {@link findBySku} chooses it (issue #693). */
-  async findBySkus(skus: readonly string[], options?: LookupOptions): Promise<Extended[]> {
+  /**
+   * One record per SKU, chosen as {@link findBySku} chooses it (issue #693). Issue #3410 — with
+   * `matchCase: 'insensitive'`, every live product whose SKU equals a requested one ignoring
+   * letter case, ordered by SKU, each with the requested SKUs it matched (`matchedSkus`).
+   */
+  async findBySkus(skus: readonly string[], options?: SkuLookupOptions): Promise<Array<Extended & CatalogSkuMatch>> {
     if (skus.length === 0) return [];
     const em = this.emFactory();
+    if (options?.matchCase === 'insensitive') {
+      const matched = await liveRowsBySkuIgnoringCase(em, 'products', skus);
+      if (matched.size === 0) return [];
+      const products = await em.find(
+        Product,
+        { id: { $in: [...matched.keys()] }, ...productFilter({ ...options, liveOnly: true }) },
+        { orderBy: { sku: QueryOrder.ASC, id: QueryOrder.ASC } },
+      );
+      const records = await this.#attach(products, options, em);
+      return records.map((record) => ({ ...record, matchedSkus: matched.get(record.id) ?? [] }));
+    }
     const products = await em.find(
       Product,
       { sku: { $in: [...skus] }, ...productFilter(options) },
@@ -224,8 +242,27 @@ export class CatalogProductReadService implements CatalogProductReadPort {
    * One variant per SKU: the live one, else the most recently deleted (issue #693) — a variant
    * is deleted with its product, and its SKU may then be reused by a live variant.
    */
-  async findVariantsBySkus(skus: readonly string[]): Promise<CatalogProductVariantRecord[]> {
+  async findVariantsBySkus(
+    skus: readonly string[],
+    options?: CatalogSkuMatchOptions,
+  ): Promise<Array<CatalogProductVariantRecord & CatalogSkuMatch>> {
     if (skus.length === 0) return [];
+    if (options?.matchCase === 'insensitive') {
+      // Issue #3410 — every live variant whose SKU equals a requested one ignoring letter case,
+      // with the requested SKUs it matched.
+      const em = this.emFactory();
+      const matched = await liveRowsBySkuIgnoringCase(em, 'product_variants', skus);
+      if (matched.size === 0) return [];
+      const variants = await em.find(
+        ProductVariant,
+        { id: { $in: [...matched.keys()] }, deletedAt: null },
+        { orderBy: { sku: QueryOrder.ASC, id: QueryOrder.ASC } },
+      );
+      return variants.map((variant) => ({
+        ...toCatalogProductVariantRecord(variant),
+        matchedSkus: matched.get(variant.id) ?? [],
+      }));
+    }
     const variants = await this.emFactory().find(
       ProductVariant,
       { sku: { $in: [...skus] } },
@@ -470,6 +507,30 @@ export const SPARSE_SEARCH_LIMIT = 2000;
  * most recently deleted, then by id: the order a lookup by SKU takes its one row in.
  */
 const LIVE_FIRST = { deletedAt: QueryOrder.DESC_NULLS_FIRST, id: QueryOrder.ASC } as const;
+
+/**
+ * Issue #3410 — the live rows of `table` whose SKU equals one of `skus` ignoring letter case: row
+ * id → the requested SKUs it matched, each once, sorted. Both sides are lowered by Postgres, in one
+ * query, so the grouping a caller reads is the database's (`CatalogSkuMatch`), never JavaScript's
+ * `toLowerCase()`. `lower("sku")` and `"deleted_at" is null` are the expression and predicate of
+ * `products_sku_lower_live_index` / `product_variants_sku_lower_live_index`, so each requested SKU
+ * is an index probe; the SKUs are bound as one array parameter whatever their number.
+ */
+async function liveRowsBySkuIgnoringCase(
+  em: EntityManager,
+  table: 'products' | 'product_variants',
+  skus: readonly string[],
+): Promise<Map<string, string[]>> {
+  const rows = await em.execute<Array<{ id: string; matched: string[] }>>(
+    `select t."id", array_agg(distinct r."sku" order by r."sku") as "matched"
+       from unnest(?::text[]) as r("sku")
+       join "${table}" t on lower(t."sku") = lower(r."sku")
+      where t."deleted_at" is null
+      group by t."id"`,
+    [uuidArrayLiteral([...new Set(skus)])],
+  );
+  return new Map(rows.map((row) => [row.id, row.matched]));
+}
 
 /** The first row of each SKU, in the order given. */
 function firstPerSku<T extends { sku: string }>(rows: readonly T[]): T[] {
