@@ -45,6 +45,7 @@ import {
 import {
   createCampaignPlanQueue,
   createSendQueue,
+  queueSend,
   createAutomationStepQueue,
   createAutomationResumeQueue,
   requeueAutomationStep,
@@ -363,7 +364,7 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
       options.registerWorker(
         createCampaignPlanWorker(options.redis, async (job) => {
           const recordIds = await dispatch.planCampaign(job.data.campaignId);
-          for (const recordId of recordIds) await sendQueue.add('send', { recordId, campaignId: job.data.campaignId });
+          for (const recordId of recordIds) await queueSend(sendQueue, { recordId, campaignId: job.data.campaignId });
         }),
         { logger: app.log },
       );
@@ -371,7 +372,8 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
         createSendWorker(
           options.redis,
           async (job) => {
-            await dispatch.sendRecord(job.data.recordId, job.data.campaignId);
+            const outcome = await dispatch.sendRecord(job.data.recordId, job.data.campaignId);
+            if (typeof outcome === 'object') await queueSend(sendQueue, job.data, outcome);
           },
           rate,
         ),

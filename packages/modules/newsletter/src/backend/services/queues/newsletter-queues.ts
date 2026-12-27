@@ -2,6 +2,7 @@ import { Queue, UnrecoverableError, Worker, type Processor, type QueueOptions, t
 import type { Redis } from 'ioredis';
 
 import { enterSystemScope } from '@endora-commerce/platform/kernel';
+import type { SendRecordTaken } from '../campaign-dispatch.service.js';
 import { ConfirmationEmailNotSentError, type ConfirmationEmailAttempt, type ConfirmationEmailJob } from '../confirmation-email.js';
 
 /**
@@ -11,7 +12,8 @@ import { ConfirmationEmailNotSentError, type ConfirmationEmailAttempt, type Conf
  *
  *  - `newsletter.campaign.plan` — one job per send/scheduled-fire; resolves the
  *    audience and claims + enqueues per-recipient send jobs.
- *  - `newsletter.send` — one job per claimed recipient; renders + dispatches.
+ *  - `newsletter.send` — one job per recipient; renders + dispatches. One more,
+ *    later, for a recipient another run is sending to (issue #3471).
  *  - `newsletter.automation.step` — one job per (run, step); send or delayed wait.
  *  - `newsletter.automation.resume` — one job per *Activate*, which queues the
  *    steps of the subscribers waiting in that automation; and a repeatable one,
@@ -85,6 +87,21 @@ export function createAutomationResumeQueue(
   o?: Partial<QueueOptions>,
 ): Queue<AutomationResumeJobData> {
   return makeQueue<AutomationResumeJobData>(AUTOMATION_RESUME_QUEUE, redis, o);
+}
+
+/**
+ * Queues the send of one campaign recipient. At most one such job stands for a
+ * record, so a plan that runs again queues only what has none; one that is done
+ * or has failed makes room for the next. `taken`: another run has the record,
+ * and this job looks after it when that run's time is over.
+ */
+export async function queueSend(queue: Queue<SendJobData>, data: SendJobData, taken?: SendRecordTaken): Promise<void> {
+  await queue.add('send', data, {
+    jobId: taken ? `send-${data.recordId}-${taken.takenUntil.getTime()}` : `send-${data.recordId}`,
+    ...(taken ? { delay: taken.retryInMs } : {}),
+    removeOnComplete: true,
+    removeOnFail: true,
+  });
 }
 
 /**
