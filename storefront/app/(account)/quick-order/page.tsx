@@ -394,15 +394,17 @@ export default async function QuickOrderPage({
 
 /**
  * Feature 194 — the lines a basket build left out, as the preview keeps them: the recognised rows
- * with a verdict and the rows the build reported as not found, in the order they were sent.
+ * with a verdict and the rows the build reported as not found, in the order they were sent. Issue
+ * #943: `only` keeps the file lines one step gave a verdict (`stepVerdictLines`).
  */
-function keptLines(preview: PreviewState, locale: string): Array<{ line: number; text: string }> {
+function keptLines(preview: PreviewState, locale: string, only?: ReadonlySet<number>): Array<{ line: number; text: string }> {
   const lines: Array<{ line: number; text: string }> = [];
   for (const row of preview.recognized) {
-    if (!row.notAdded) continue;
+    if (!row.notAdded || (only && !only.has(row.line))) continue;
     lines.push({ line: row.line, text: quickOrderBuildRejectionText({ sku: row.sku, quantity: row.quantity, ...row.notAdded }, locale) });
   }
   for (const row of preview.rejected) {
+    if (only && !only.has(row.line)) continue;
     const kept = keptNotFoundLine(row);
     if (kept) lines.push({ line: row.line, text: quickOrderBuildRejectionText({ ...kept, reason: 'product_not_found' }, locale) });
   }
@@ -411,9 +413,11 @@ function keptLines(preview: PreviewState, locale: string): Array<{ line: number;
 
 /**
  * Issue #943 — the report of one step of a cart build: how many of the lines it sent were added,
- * how many lines are still in the list, and every line in the list the cart did not take, with
- * why (from this step or an earlier one; the URL carries the counts only, issue #790). A status the
- * focus moves to, so the buyer hears what happened and goes on from there.
+ * how many lines are still in the list, and each line this step did not take, with why — the lines
+ * the preview marks as this step's (`stepVerdictLines`), never the import's own rejected rows or a
+ * line an earlier step left out. As the last build's report, it lists at most the count the URL
+ * carries (issue #790: counts only) and counts the lines it cannot name. A status the focus moves
+ * to, so the buyer hears what happened and goes on from there.
  */
 function StepStatus({
   preview,
@@ -429,13 +433,14 @@ function StepStatus({
   locale: string;
 }): ReactNode {
   const t = tForLocale(locale);
-  const notAdded = preview ? keptLines(preview, locale) : [];
+  const notAdded = preview ? keptLines(preview, locale, new Set(preview.stepVerdictLines)).slice(0, notAddedCount) : [];
+  const notAddedMore = notAddedCount - notAdded.length;
   return (
     <section
       id={STEP_STATUS_ID}
       role="status"
       tabIndex={-1}
-      className={`${notAdded.length > 0 || cartFullCount > 0 ? 'b2b-auth__warning' : 'b2b-auth__success'} my-[12px] rounded-md px-[16px] py-[12px] text-[14px]`}
+      className={`${notAddedCount > 0 || cartFullCount > 0 ? 'b2b-auth__warning' : 'b2b-auth__success'} my-[12px] rounded-md px-[16px] py-[12px] text-[14px]`}
     >
       <p className="m-0 mb-1 font-semibold">{quickOrderBuildOutcome(sentCount, notAddedCount + cartFullCount, locale)}</p>
       {/* Issue #943 — the lines the full cart refused wait in the list; said once, never listed. */}
@@ -446,13 +451,14 @@ function StepStatus({
           : t('quickOrder.build.remainingLost')}
         {preview && preview.recognized.length > 0 ? <> {keptForText(locale)}</> : null}
       </p>
-      {notAdded.length > 0 ? (
+      {notAddedCount > 0 ? (
         <>
           <h3 className="m-0 mb-1 text-[14px] font-semibold">{t('quickOrder.build.rejectedHeading')}</h3>
           <ul className="m-0 mb-2 pl-5 text-[13px]">
             {notAdded.map((row) => (
               <li key={row.line}>{row.text}</li>
             ))}
+            {notAddedMore > 0 ? <li>{reportMoreText(notAddedMore, locale)}</li> : null}
           </ul>
         </>
       ) : null}
@@ -717,6 +723,8 @@ async function returnWithPreview(
   overflow: 'preview_too_large' | 'preview_full',
   q = '',
 ): Promise<void> {
+  // Issue #943 — which lines the last step left out holds only until the list changes.
+  delete preview.stepVerdictLines;
   let kept: boolean;
   try {
     kept = await writeQuickOrderPreview(session, preview);

@@ -96,6 +96,8 @@ export function buildStepIndices(preview: QuickOrderPreview): number[] {
  * preview order; a line the full cart refused stays as a line not yet sent, so the next step sends
  * it. Unlike the last build, a step leaves the import's own rejected rows and its
  * summary notes (merged rows, rows past the import's limit) where they were: the list is not done.
+ * `stepVerdictLines` holds the file lines this step gave a verdict, and only those, so the step's
+ * report names them and not the import's rows or a line an earlier step left out.
  */
 export function previewAfterStep(
   preview: QuickOrderPreview,
@@ -107,6 +109,7 @@ export function previewAfterStep(
 
   const recognized: RecognizedRow[] = [];
   const notFound: RejectedRow[] = [];
+  const stepVerdictLines: number[] = [];
   preview.recognized.forEach((row, index) => {
     const requestIndex = sent.get(index);
     if (requestIndex === undefined) {
@@ -119,6 +122,7 @@ export function previewAfterStep(
       recognized.push(unsent(row));
       return;
     }
+    stepVerdictLines.push(row.line);
     if (verdict === 'product_not_found') {
       notFound.push({ line: row.line, raw: `${row.sku},${row.quantity}`, reason: 'product_not_found' });
       return;
@@ -130,6 +134,7 @@ export function previewAfterStep(
     recognized,
     rejected: rejectedRows,
     summary: { ...preview.summary, recognizedCount: recognized.length, rejectedCount: rejectedRows.length },
+    stepVerdictLines,
   };
 }
 
