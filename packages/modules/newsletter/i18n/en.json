@@ -508,7 +508,7 @@
   "automation.runs.cancelled": "Ended, may not be written to",
   "automation.runs.cancelledHint": "The subscriber left the newsletter, or gave their marketing consent only in another sales channel.",
   "automation.runs.expired": "Ended, step too late",
-  "automation.runs.expiredHint": "A step more than 7 days late is not sent, and the subscriber’s run ends there. It happens when the worker was off or the queue lost its data for that long.",
+  "automation.runs.expiredHint": "A step more than 7 days late is not sent, and the subscriber’s run ends there. It happens when the worker was off, the queue lost its data, or no sales channel was chosen for the automation for that long.",
   "email.strayVariables": "These words in double braces are not variables, and the e-mail shows them as they stand: {list}. A variable begins with “var”, for example {example}.",
   "campaign.field.salesChannel": "Sales channel",
   "campaign.field.salesChannel.hint": "The e-mail gets the logo, the colour and the address of this channel.",

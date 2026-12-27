@@ -99,7 +99,8 @@ wyłączać**, aby nie kolidował z zewnętrzną usługą e-mail marketingu (Mai
   automatyzacja pisze tylko do subskrybentów kanału domyślnego, a następny e-mail do tych, którzy dali
   zgodę w innych, wstrzymuje. Aby wybrać kanał, wstrzymaj automatyzację, zapisz ją z kanałem sprzedaży
   i aktywuj: subskrybenci, których zgoda pasuje, idą dalej, a przebieg pozostałych się kończy. E-mail
-  wstrzymany przez siedem dni nie jest już wysyłany, jak każdy inny tak spóźniony.
+  wstrzymany przez siedem dni nie jest już wysyłany, jak każdy inny tak spóźniony, a przebieg
+  liczy się jako *Zakończeni, krok zbyt późno*.
 
   Aktywny subskrybent, który dotąd dał zgodę tylko w innych kanałach, a później zapisze się w kanale
   sprzedaży automatyzacji, wtedy nowo spełnia jej warunek: `all` go zapisuje, a `tag` / `tag_list` wtedy,

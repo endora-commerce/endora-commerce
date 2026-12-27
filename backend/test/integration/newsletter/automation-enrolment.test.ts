@@ -2,7 +2,7 @@
 // (`NewsletterSubscriberConsent` names it), and the platform resolves a tenant chain by class
 // name, so a second copy of the class loaded from source is refused at ORM init. The services
 // below are the module instance the composed platform already holds (`check:singleton-identity`).
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MikroORM } from '@mikro-orm/postgresql';
 import { randomUUID } from 'node:crypto';
 import type { z } from 'zod';
@@ -32,7 +32,7 @@ import { NewsletterAutomationService } from '../../../../packages/modules/newsle
 import { NewsletterSubscriberService } from '../../../../packages/modules/newsletter/dist/backend/services/subscriber.service.js';
 import { InMemoryNewsletterProvider } from '../../../../packages/modules/newsletter/dist/backend/services/provider/console-provider.js';
 import type { SettingsService } from '../../../src/kernel/settings/settings.service.js';
-import { NewsletterAutomationRun, NewsletterSubscriber, NewsletterTag } from '../../helpers/package-entities.js';
+import { NewsletterAutomationRun, NewsletterSendRecord, NewsletterSubscriber, NewsletterTag } from '../../helpers/package-entities.js';
 
 /**
  * Issue #1833 — an active automation enrols the subscribers its trigger
@@ -117,6 +117,7 @@ describe('newsletter automation enrolment (issue #1833)', () => {
     });
   });
   afterEach(async () => {
+    vi.restoreAllMocks();
     await db.rollbackTx();
   });
 
@@ -377,8 +378,8 @@ describe('newsletter automation enrolment (issue #1833)', () => {
 
     describe('of an automation that names none', () => {
       const oneChannel = () => db.em().execute(`update sales_channels set active = false where id <> ?`, [db.systemDefaultChannelId]);
-      const age = (days: number) =>
-        db.em().execute(`update newsletter_automation_runs set next_step_at = now() - ? * interval '1 day'`, [days]);
+      const age = (automationId: string, days: number) =>
+        db.em().execute(`update newsletter_automation_runs set next_step_at = now() - ? * interval '1 day' where automation_id = ?`, [days, automationId]);
       const found = async () => {
         requeued = [];
         await automations.requeueLostSteps();
@@ -398,8 +399,14 @@ describe('newsletter automation enrolment (issue #1833)', () => {
         await step(0);
         expect(provider.sent).toHaveLength(1);
         await signUp(email(), there);
+        const logged = [vi.spyOn(console, 'error'), vi.spyOn(console, 'warn')];
+        await step(0);
         await step(0);
         expect(provider.sent).toHaveLength(1);
+        // Waiting is no failure: nothing is logged, and no e-mail is recorded as failed or begun.
+        for (const spy of logged) expect(spy).not.toHaveBeenCalled();
+        expect(await db.em().count(NewsletterSendRecord, { automationRunId: enqueued.at(-1)!.runId })).toBe(0);
+        expect((await automations.get(id)).runs).toEqual({ active: 1, completed: 1, cancelled: 0, expired: 0 });
         expect((await statusOf(id)).sort()).toEqual(['active', 'completed']);
         const { version } = await automations.get(id);
         expect((await automations.pause(id, version)).sendsOnActivation).toBe(0);
@@ -429,11 +436,11 @@ describe('newsletter automation enrolment (issue #1833)', () => {
         const id = await activeAutomation('all');
         await signUp(email(), there);
         await step(0);
-        await age(6);
+        await age(id, 6);
         expect(await found()).toBe(0);
         await step(0);
         expect(await statusOf(id)).toEqual(['active']);
-        await age(8);
+        await age(id, 8);
         expect(await found()).toBe(1);
         await step(0);
         expect(await statusOf(id)).toEqual(['expired']);
@@ -446,7 +453,7 @@ describe('newsletter automation enrolment (issue #1833)', () => {
         await signUp(address, there);
         await step(0);
         await signUp(address, db.systemDefaultChannelId);
-        await age(1);
+        await age(id, 1);
         expect(await found()).toBe(1);
         await step(0);
         expect(await statusOf(id)).toEqual(['completed']);
@@ -455,13 +462,13 @@ describe('newsletter automation enrolment (issue #1833)', () => {
       it('repairs the lost step of a subscriber it writes to, and a wait of one it holds', async () => {
         const id = await activeAutomation('all', [], { steps: [{ type: 'wait', days: 1 }, STEPS[0]!] });
         await signUp(email(), there);
-        await age(1);
+        await age(id, 1);
         expect(await found()).toBe(1);
         await step(0);
-        await age(1);
+        await age(id, 1);
         expect(await found()).toBe(0);
         await signUp(email(), db.systemDefaultChannelId);
-        await db.em().execute(`update newsletter_automation_runs set next_step_at = now() - interval '1 day' where next_step_at is null`);
+        await db.em().execute(`update newsletter_automation_runs set next_step_at = now() - interval '1 day' where next_step_at is null and automation_id = ?`, [id]);
         expect(await found()).toBe(1);
         expect(await statusOf(id)).toEqual(['active', 'active']);
       });

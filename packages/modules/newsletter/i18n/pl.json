@@ -508,7 +508,7 @@
   "automation.runs.cancelled": "Zakończeni, nie wolno do nich pisać",
   "automation.runs.cancelledHint": "Subskrybent opuścił newsletter albo dał zgodę marketingową tylko w innym kanale sprzedaży.",
   "automation.runs.expired": "Zakończeni, krok zbyt późno",
-  "automation.runs.expiredHint": "Krok spóźniony o więcej niż 7 dni nie jest wysyłany, a przebieg subskrybenta kończy się w tym miejscu. Dzieje się tak, gdy przez ten czas worker był wyłączony albo kolejka straciła dane.",
+  "automation.runs.expiredHint": "Krok spóźniony o więcej niż 7 dni nie jest wysyłany, a przebieg subskrybenta kończy się w tym miejscu. Dzieje się tak, gdy przez ten czas worker był wyłączony, kolejka straciła dane albo nie wybrano kanału sprzedaży automatyzacji.",
   "email.strayVariables": "Te słowa w podwójnych klamrach nie są zmiennymi i e-mail pokaże je bez zmian: {list}. Zmienna zaczyna się od „var”, na przykład {example}.",
   "campaign.field.salesChannel": "Kanał sprzedaży",
   "campaign.field.salesChannel.hint": "E-mail dostaje logo, kolor i adres tego kanału.",

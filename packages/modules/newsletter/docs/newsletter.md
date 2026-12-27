@@ -113,7 +113,8 @@ it never collides with an external ESP (MailerLite, GetResponse, …).
   channel, and holds the next e-mail to those who consented in other ones. To choose, pause
   the automation, save it with its sales channel and activate it: the subscribers
   whose consent fits go on, and the run of the others ends. An e-mail held for seven
-  days is not sent any more, as any other that late.
+  days is not sent any more, as any other that late, and the run counts as
+  *Ended, step too late*.
 
   An active subscriber who signs up in the automation's sales channel later, having
   consented only in others so far, newly matches it then: `all` enrols them, and
