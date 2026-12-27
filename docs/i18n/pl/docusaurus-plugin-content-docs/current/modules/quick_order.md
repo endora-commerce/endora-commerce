@@ -197,12 +197,26 @@ sesji.
   pozycje, których partia nie dodała, każdą zachowaną tak jak po każdym częściowym budowaniu
   (poniżej), a za nimi wszystkie pozycje, których partia nie wysłała. Odrzucone wiersze importu
   także zostają. Komunikat o stanie, na który przechodzi fokus, podaje, ile pozycji dodano i ile
-  zostało na liście, oraz wymienia każdą pozycję z listy, której koszyk nie przyjął. Gdy zostanie
+  zostało na liście, oraz wymienia każdą pozycję, której ta partia nie dodała, z powodem. Nigdy nie
+  wymienia odrzuconych wierszy importu ani pozycji pominiętej przez wcześniejszą partię: podgląd
+  zapisuje wiersze pliku, którym partia wydała werdykt (`stepVerdictLines`), a każdy inny zapis
+  podglądu je usuwa. Tak jak po ostatnim budowaniu lista obejmuje najwyżej liczbę podaną w adresie, a
+  *+N więcej* liczy pozycje, których nie da się nazwać. Gdy zostanie
   200 pozycji lub mniej, wraca *Dodaj wszystko do koszyka* i buduje resztę. Kupujący, który może
   tylko wysyłać zapytania ofertowe, widzi komunikat i nie dostaje partii. Ekran *Szybkie zamówienie
   w imieniu klienta* w panelu administracyjnym działa tak samo: powyżej 200 pozycji *Dodaj kolejne
-  pozycje do koszyka (200)* zastępuje *Zbuduj koszyk*, ekran podaje, ile pozycji zostało, a *Zbuduj
-  zapytanie ofertowe* jest wyłączone z komunikatem.
+  pozycje do koszyka (200)* zastępuje *Zbuduj koszyk*, ekran podaje, ile pozycji zostało, i wymienia
+  pozycje, których ta partia nie dodała, a *Zbuduj zapytanie ofertowe* jest wyłączone z komunikatem.
+  Gdy każda pozostała pozycja została pominięta przez wcześniejszą partię, *Zbuduj koszyk* jest
+  wyłączone, a komunikat każe poprawić plik i zaimportować go ponownie.
+- **Odpowiedź, która nie dotarła** (zgłoszenie #943). Gdy odpowiedź na budowanie koszyka nie dotrze
+  (błąd sieci, przekroczony czas, odpowiedź, której nie da się odczytać, albo kod 5xx inny niż
+  `MODULE_DISABLED`), pozycje mogą już być w koszyku, a lista zostaje bez zmian, więc ponowna próba
+  dodałaby je drugi raz. Sklep mówi, że pozycje mogą już być w koszyku, i podaje odnośnik do niego,
+  zanim kupujący doda je ponownie (`problem=build_unknown`). Ekran w imieniu klienta mówi to samo
+  słowami operatora, z odnośnikiem do koszyka klienta, który zwróciło wcześniejsze budowanie, a w
+  przeciwnym razie do listy koszyków, dla operatora z uprawnieniem `carts:read`. Czysta odmowa
+  wygląda jak dotąd. Dwa budowania wysłane w tej samej chwili z dwóch kart nie są wstrzymywane.
 - **Pełny koszyk nie kończy listy** (zgłoszenie #943). Koszyk mieści najwyżej 200 różnych produktów
   i odmawia każdego kolejnego z kodem `CART_LINE_CAP_EXCEEDED`. Taka pozycja nie dostaje werdyktu:
   zostaje na liście jako pozycja jeszcze niewysłana, nie jest wymieniana wśród niedodanych, a

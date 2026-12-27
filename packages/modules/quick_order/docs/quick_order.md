@@ -225,12 +225,29 @@ preview need only the session.
   add, each kept as after any partial build (below), followed by every line the
   step did not send. The import's rejected rows stay too. A status, which takes
   the focus, says how many lines were added and how many are still in the list,
-  and lists every line in the list the cart did not take. Once 200 or fewer
+  and lists each line that step did not add, with why. It never lists the
+  import's rejected rows or a line an earlier step left out: the preview
+  records the file lines the step gave a verdict (`stepVerdictLines`), and any
+  other write of the preview drops them. As after the last build, the list
+  holds at most the count the address carries, and *+N more* counts the lines
+  it cannot name. Once 200 or fewer
   lines remain, *Add all to cart* is back and builds the rest. A buyer who may
   only request quotes sees the notice and no step. The admin *Quick order on
   behalf* screen works the same way: past 200 lines *Add the next 200 to cart*
-  replaces *Build cart*, the screen says how many lines remain, and *Build quote
-  request* is disabled with a notice.
+  replaces *Build cart*, the screen says how many lines remain and lists the
+  lines that step did not add, and *Build quote request* is disabled with a
+  notice. When every line left is one an earlier step left out, *Build cart* is
+  disabled and the notice says to correct the file and import it again.
+- **An answer that does not come back** (issue #943). When a cart build's
+  answer does not come back (a network failure, a timeout, an answer that
+  cannot be read, or a 5xx other than `MODULE_DISABLED`), the lines may already
+  be in the cart, and the list is as it was, so trying again would add them
+  twice. The storefront says the lines may already be in the cart, with a link
+  to it, before the buyer adds them again (`problem=build_unknown`). The
+  on-behalf screen says the same in the operator's words, with a link to the
+  customer's cart an earlier build answered with, or else to the cart list, for
+  an operator who holds `carts:read`. A clean refusal reads as before. Two
+  builds sent at the same moment, from two tabs, are not held back.
 - **A full cart does not end the list** (issue #943). The cart holds at most 200
   different products and refuses each further one with
   `CART_LINE_CAP_EXCEEDED`. Such a line gets no verdict: it stays in the list as
