@@ -459,6 +459,13 @@ które mogło nie nastąpić.
 - `newsletter:write` — zarządzanie subskrybentami, kampaniami, automatyzacjami, blokami, zgodami i
   dostawcą wysyłki.
 
+Rola z `newsletter:read`, ale bez `newsletter:write`, otwiera kampanie, automatyzacje i bloki e-mail
+tylko do odczytu. Ekran o tym mówi, kanwa e-maila otwiera się tylko do odczytu (podgląd nadal działa),
+a pól nie da się zmienić. Zapis, wysyłka, aktywacja, wstrzymanie, wiadomość testowa dostawcy, dodawanie
+i usuwanie nie są dostępne, a wyjście nie pyta o niezapisane zmiany. Zapisana kampania nadal prowadzi
+do swoich statystyk. Lista bloków e-mail zamiast *Edytuj* i *Usuń* oferuje *Wyświetl*, które otwiera
+blok tylko do odczytu, z przyciskiem *Wstecz* do listy.
+
 ## Odmowy
 
 API administracyjne odrzuca zapis, na który nie pozwala bieżący stan, z własnym kodem błędu i
