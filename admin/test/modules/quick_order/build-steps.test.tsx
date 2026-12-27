@@ -1,0 +1,191 @@
+import { StrictMode, type ReactElement } from 'react';
+import { readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
+import { TranslationProvider } from '@endora-commerce/admin-kit/i18n';
+import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
+
+/**
+ * Issue #943 — an operator's preview may hold far more lines than one build takes (200). Past 200
+ * the on-behalf screen offers *Add the next 200 to cart* in place of *Build cart*: it sends the
+ * first 200 lines in preview order, the preview then holds the rest, and the screen says what was
+ * added and how many lines remain. *Build quote request* waits, described by a notice that says
+ * why. Once 200 or fewer remain, *Build cart* is back. The bundle is the module's shipped one.
+ */
+
+const getSpy = vi.fn();
+const postSpy = vi.fn();
+
+vi.mock('@endora-commerce/admin-kit/lib', async () => {
+  const actual = await vi.importActual<typeof import('@endora-commerce/admin-kit/lib')>(
+    '@endora-commerce/admin-kit/lib',
+  );
+  return {
+    ...actual,
+    apiClient: {
+      get: (...a: unknown[]) => getSpy(...a),
+      post: (...a: unknown[]) => postSpy(...a),
+      put: vi.fn(),
+      patch: vi.fn(),
+      delete: vi.fn(),
+    },
+  };
+});
+
+/** The two pickers as plain inputs: what they search is not this file's subject. */
+vi.mock('@endora-commerce/admin-kit/components', async () => {
+  const actual = await vi.importActual<typeof import('@endora-commerce/admin-kit/components')>(
+    '@endora-commerce/admin-kit/components',
+  );
+  const Plain = (props: { id: string; ariaLabel: string; onChange: (v: string | null) => void }): ReactElement => (
+    <input id={props.id} aria-label={props.ariaLabel} onChange={(e) => props.onChange(e.target.value || null)} />
+  );
+  return { ...actual, CustomerPicker: Plain, OrganizationPicker: Plain };
+});
+
+const { QuickOrderOnBehalfPage } = await import(
+  '../../../../packages/modules/quick_order/src/admin/pages/QuickOrderOnBehalfPage'
+);
+
+type Language = 'en' | 'pl';
+
+const REPO_ROOT = resolve(process.cwd(), '..');
+
+function bundle(language: Language): Record<string, string> {
+  return JSON.parse(
+    readFileSync(join(REPO_ROOT, 'packages/modules/quick_order/i18n', `${language}.json`), 'utf8'),
+  ) as Record<string, string>;
+}
+
+const ENTRIES: Record<Language, Record<string, string>> = { en: bundle('en'), pl: bundle('pl') };
+
+function tr(language: Language, key: string, params: Record<string, string | number> = {}): string {
+  const template = ENTRIES[language][key];
+  if (template === undefined) throw new Error(`missing ${language} key ${key}`);
+  return template.replace(/\{(\w+)\}/g, (_m, name: string) => String(params[name]));
+}
+
+const P = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const CUSTOMER_ID = '00000000-0000-4000-8000-0000000000c1';
+const ORG_ID = '00000000-0000-4000-8000-0000000000a1';
+
+const IMPORT = {
+  recognized: Array.from({ length: 450 }, (_, index) => ({
+    line: index + 2,
+    sku: `SKU-${index}`,
+    productId: P(index),
+    variantId: null,
+    quantity: 1,
+  })),
+  rejected: [],
+  summary: { recognizedCount: 450, rejectedCount: 0, mergedCount: 0, truncated: false },
+};
+
+type Item = { productId: string; variantId: string | null; quantity: number };
+
+describe.each<Language>(['en', 'pl'])('Quick order on behalf — a large preview in steps (%s)', (language) => {
+  const builds: Item[][] = [];
+  let report: (items: Item[]) => unknown[] = () => [];
+
+  beforeEach(() => {
+    builds.length = 0;
+    report = () => [];
+    getSpy.mockReset();
+    postSpy.mockReset();
+    getSpy.mockResolvedValue({ data: [] });
+    postSpy.mockImplementation((path: string, body: { target: string; items: Item[] }) => {
+      if (path === '/api/v1/admin/quick-order/import') return Promise.resolve({ data: IMPORT });
+      if (path === '/api/v1/admin/quick-order/build') {
+        builds.push(body.items);
+        if (body.items.length > 200) return Promise.reject(new Error('more than a build takes'));
+        const rejected = report(body.items);
+        return Promise.resolve({
+          data: { target: body.target, cartId: 'cart-1', addedCount: body.items.length - rejected.length, rejected },
+        });
+      }
+      return Promise.reject(new Error(`unexpected ${path}`));
+    });
+  });
+
+  async function renderWithPreview(): Promise<ReturnType<typeof userEvent.setup>> {
+    render(
+      <TranslationProvider language={language} initialBundle={{ quick_order: ENTRIES[language] }}>
+        <StrictMode>
+          {withSession(
+            <MemoryRouter initialEntries={['/orders/quick-order']}>
+              <QuickOrderOnBehalfPage />
+            </MemoryRouter>,
+            {
+              session: adminSession({ permissions: ['orders:write'] }),
+              presence: modulePresence({ present: ['orders', 'quick_order'] }),
+              contributions: [],
+            },
+          )}
+        </StrictMode>
+      </TranslationProvider>,
+    );
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText(tr(language, 'onBehalf.customer.account')), CUSTOMER_ID);
+    await user.type(screen.getByLabelText(tr(language, 'onBehalf.customer.organization')), ORG_ID);
+    await user.type(screen.getByLabelText(tr(language, 'onBehalf.import.pasteLabel')), 'sku,quantity');
+    await user.click(screen.getByRole('button', { name: tr(language, 'onBehalf.import.preview') }));
+    await screen.findByText('SKU-0');
+    return user;
+  }
+
+  const stepName = () => tr(language, 'onBehalf.action.buildCartStep', { count: 200 });
+
+  it('past 200 lines: the step replaces Build cart, and the quote request waits with its notice', async () => {
+    await renderWithPreview();
+    expect(screen.queryByRole('button', { name: tr(language, 'onBehalf.action.buildCart') })).toBeNull();
+    const step = screen.getByRole('button', { name: stepName() });
+    expect((step as HTMLButtonElement).disabled).toBe(false);
+    const quote = screen.getByRole('button', { name: tr(language, 'onBehalf.action.buildQuoteRequest') }) as HTMLButtonElement;
+    expect(quote.disabled).toBe(true);
+    const notice = document.getElementById(quote.getAttribute('aria-describedby') ?? '');
+    expect(notice?.textContent).toBe(tr(language, 'onBehalf.buildLimit.notice', { count: 450, max: 200 }));
+  });
+
+  it('builds in steps of 200 until the rest fits one build, never sending more than 200', async () => {
+    const user = await renderWithPreview();
+    await user.click(screen.getByRole('button', { name: stepName() }));
+    expect(await screen.findByText(tr(language, 'onBehalf.step.remaining', { count: 250 }))).toBeTruthy();
+    expect(screen.queryByText('SKU-0')).toBeNull();
+    expect(screen.getByText('SKU-200')).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: stepName() })));
+
+    await user.click(screen.getByRole('button', { name: stepName() }));
+    expect(await screen.findByText(tr(language, 'onBehalf.step.remaining', { count: 50 }))).toBeTruthy();
+    const buildCart = screen.getByRole('button', { name: tr(language, 'onBehalf.action.buildCart') }) as HTMLButtonElement;
+    expect(buildCart.disabled).toBe(false);
+    await user.click(buildCart);
+    await waitFor(() => expect(builds).toHaveLength(3));
+    expect(builds.map((items) => items.length)).toEqual([200, 200, 50]);
+    expect(new Set(builds.flat().map((item) => item.productId)).size).toBe(450);
+  });
+
+  it('a line a step did not add stays, is reported, and is not sent by the next step', async () => {
+    report = (items) => [
+      { index: 1, productId: items[1]!.productId, variantId: null, quantity: 1, reason: 'refused', code: 'CART_PRODUCT_QUOTE_ONLY' },
+      { index: 2, productId: items[2]!.productId, variantId: null, quantity: 1, reason: 'product_not_found' },
+    ];
+    const user = await renderWithPreview();
+    await user.click(screen.getByRole('button', { name: stepName() }));
+    const title = await screen.findByText(tr(language, 'onBehalf.build.rejectedTitle'));
+    const alert = title.closest('div') as HTMLElement;
+    expect(within(alert.parentElement as HTMLElement).getAllByRole('listitem')).toHaveLength(2);
+    expect(screen.getByText(tr(language, 'onBehalf.step.remaining', { count: 251 }))).toBeTruthy();
+    // SKU-1 stays among the lines; SKU-2 is among the rejected rows, as an unknown SKU.
+    expect(screen.getByText('SKU-1')).toBeTruthy();
+    expect(screen.getByText('SKU-2,1')).toBeTruthy();
+
+    report = () => [];
+    await user.click(screen.getByRole('button', { name: stepName() }));
+    await waitFor(() => expect(builds).toHaveLength(2));
+    expect(builds[1]!.map((item) => item.productId)).not.toContain(P(1));
+    expect(builds[1]![0]!.productId).toBe(P(200));
+  });
+});

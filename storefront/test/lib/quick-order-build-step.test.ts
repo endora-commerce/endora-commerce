@@ -1,0 +1,118 @@
+import { describe, expect, it } from 'vitest';
+import { QUICK_ORDER_BUILD_MAX_ITEMS } from '@endora-commerce/contracts';
+import { buildStepIndices, previewAfterStep } from '../../lib/quick-order-after-build';
+import type { QuickOrderPreview } from '../../lib/api/quick-order-preview';
+
+/**
+ * Issue #943 — a preview with more lines than one build takes is added to the cart in steps of
+ * `QUICK_ORDER_BUILD_MAX_ITEMS`. A step sends the first lines in preview order that carry no
+ * verdict from an earlier build (sending those again would only repeat the verdict, and a list of
+ * them could never empty); the preview after it is the lines the step did not add, each with its
+ * verdict, followed by every line the step did not send, and the import's own rejected rows.
+ */
+
+function row(index: number, extra: Partial<QuickOrderPreview['recognized'][number]> = {}) {
+  return {
+    line: index + 2,
+    sku: `SKU-${index}`,
+    productId: `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`,
+    variantId: null,
+    quantity: 1,
+    ...extra,
+  };
+}
+
+function previewOf(recognized: number, rejected = 0): QuickOrderPreview {
+  return {
+    recognized: Array.from({ length: recognized }, (_, index) => row(index)),
+    rejected: Array.from({ length: rejected }, (_, index) => ({
+      line: 10_000 + index,
+      raw: `NOPE-${index},1`,
+      reason: 'product_not_found' as const,
+    })),
+    summary: { recognizedCount: recognized, rejectedCount: rejected, mergedCount: 3, truncated: false, overflowCount: 4, rowLimit: 2000 },
+  };
+}
+
+describe('buildStepIndices', () => {
+  it('takes the first QUICK_ORDER_BUILD_MAX_ITEMS lines in preview order', () => {
+    const indices = buildStepIndices(previewOf(450));
+    expect(QUICK_ORDER_BUILD_MAX_ITEMS).toBe(200);
+    expect(indices).toEqual(Array.from({ length: 200 }, (_, index) => index));
+  });
+
+  it('skips the lines an earlier build left with a verdict', () => {
+    const preview = previewOf(260);
+    preview.recognized[0]!.notAdded = { reason: 'refused', code: 'CART_PRODUCT_QUOTE_ONLY' };
+    preview.recognized[5]!.notAdded = { reason: 'refused', code: 'CART_PRODUCT_UNPRICED' };
+    const indices = buildStepIndices(preview);
+    expect(indices).toHaveLength(200);
+    expect(indices).not.toContain(0);
+    expect(indices).not.toContain(5);
+    expect(indices[0]).toBe(1);
+    expect(indices.at(-1)).toBe(201);
+  });
+
+  it('takes fewer when fewer lines are left without a verdict, and none when all have one', () => {
+    const preview = previewOf(210);
+    preview.recognized.slice(0, 205).forEach((line) => {
+      line.notAdded = { reason: 'refused', code: 'CART_PRODUCT_QUOTE_ONLY' };
+    });
+    expect(buildStepIndices(preview)).toEqual([205, 206, 207, 208, 209]);
+    preview.recognized.forEach((line) => {
+      line.notAdded = { reason: 'refused', code: 'CART_PRODUCT_QUOTE_ONLY' };
+    });
+    expect(buildStepIndices(preview)).toEqual([]);
+  });
+});
+
+describe('previewAfterStep', () => {
+  it('every line added: the preview is the lines not sent, and the import’s rejected rows stay', () => {
+    const preview = previewOf(450, 2);
+    const step = buildStepIndices(preview);
+    const after = previewAfterStep(preview, step, []);
+    expect(after.recognized.map((line) => line.sku)).toEqual(preview.recognized.slice(200).map((line) => line.sku));
+    expect(after.rejected).toEqual(preview.rejected);
+    expect(after.summary).toMatchObject({
+      recognizedCount: 250,
+      rejectedCount: 2,
+      mergedCount: 3,
+      truncated: false,
+      overflowCount: 4,
+      rowLimit: 2000,
+    });
+  });
+
+  it('keeps the lines the step did not add, by request index, each with its verdict and in preview order', () => {
+    const preview = previewOf(260);
+    preview.recognized[0]!.notAdded = { reason: 'refused', code: 'CART_PRODUCT_QUOTE_ONLY' };
+    const step = buildStepIndices(preview); // preview indices 1…200
+    const after = previewAfterStep(preview, step, [
+      { index: 0, productId: preview.recognized[1]!.productId, variantId: null, quantity: 1, reason: 'refused', code: 'CART_PRODUCT_UNPRICED' },
+      { index: 9, productId: preview.recognized[10]!.productId, variantId: null, quantity: 1, reason: 'product_not_found' },
+      { index: 199, productId: preview.recognized[200]!.productId, variantId: null, quantity: 1, reason: 'below_minimum', kind: 'pieces', minimum: 5, productName: 'Bolt' },
+      // Out of range, and a second entry for an index already taken: left out.
+      { index: 200, reason: 'refused', code: 'CART_PRODUCT_UNPRICED' },
+      { index: 0, reason: 'product_not_found' },
+    ]);
+    expect(after.recognized.map((line) => [line.sku, line.notAdded?.reason ?? null])).toEqual([
+      ['SKU-0', 'refused'],
+      ['SKU-1', 'refused'],
+      ['SKU-200', 'below_minimum'],
+      ...preview.recognized.slice(201).map((line) => [line.sku, null]),
+    ]);
+    expect(after.recognized[1]!.notAdded).toEqual({ reason: 'refused', code: 'CART_PRODUCT_UNPRICED' });
+    expect(after.rejected).toEqual([{ line: 12, raw: 'SKU-10,1', reason: 'product_not_found' }]);
+    expect(after.summary).toMatchObject({ recognizedCount: 62, rejectedCount: 1 });
+  });
+
+  it('lists the rows it moves among the import’s rejected rows in line order', () => {
+    const preview = previewOf(250);
+    preview.rejected = [
+      { line: 1, raw: 'x', reason: 'product_not_found' },
+      { line: 500, raw: 'y', reason: 'product_not_found' },
+    ];
+    const after = previewAfterStep(preview, buildStepIndices(preview), [{ index: 3, reason: 'product_not_found' }]);
+    expect(after.rejected.map((rejected) => rejected.line)).toEqual([1, 5, 500]);
+  });
+});
