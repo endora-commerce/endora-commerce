@@ -17,6 +17,7 @@ import { makeDeactivateSubscriberCommand } from './deactivate-subscriber.command
 import { makeDeleteSubscriberCommand } from './delete-subscriber.command.js';
 import { makeEraseSubscribersForAccountCommand } from './erase-subscribers-for-account.command.js';
 import { makeLinkSubscriberAccountCommand } from './link-subscriber-account.command.js';
+import { makeCleanupConfirmationSendsCommand } from './cleanup-confirmation-sends.command.js';
 import { makeRecordConfirmationExpiryCommand } from './record-confirmation-expiry.command.js';
 import { makeSubscribeSubscriberCommand, type SubscribeSubscriberPlan } from './subscribe-subscriber.command.js';
 import { makeSuppressSubscriberCommand } from './suppress-subscriber.command.js';
@@ -484,6 +485,37 @@ describe('double opt-in for an address that has a subscriber already', () => {
     expect(await asSystem(() => h.bus.run(makeRecordConfirmationExpiryCommand(SUB, signupId, laterExpiry)))).toBe(true);
     expect(h.subscribers()[0]!['pendingSignup']).toMatchObject({ id: signupId, proposal: { expiresAt: laterExpiry } });
   });
+
+  it.each(['active', 'pending'] as const)(
+    'keeps an identical repeated %s signup intact when cleanup runs before its queued delivery',
+    async (status) => {
+      const h = harness({
+        subscribers: [subscriber({ status, ...(status === 'pending' ? { confirmedAt: null } : {}) })],
+      });
+      const signUp = () => asSystem(() => h.bus.run(makeSubscribeSubscriberCommand(again(granting(OLD_TEXT)))));
+      const first = await signUp();
+      const signupId = first.confirmation!.signupId!;
+      const waiting = h.subscribers()[0]!['pendingSignup'] as {
+        id: string;
+        proposal: Record<string, unknown>;
+      };
+      const oldExpiry = Math.floor(Date.now() / 1000) - 1;
+      waiting.proposal['expiresAt'] = oldExpiry;
+      const proposalData = { ...waiting.proposal };
+
+      const repeated = await signUp();
+      expect(repeated.confirmation?.signupId).toBe(signupId);
+      expect(repeated.confirmation).not.toBeNull();
+
+      await asSystem(() => h.bus.run(makeCleanupConfirmationSendsCommand(SUB, new Date())));
+      const freshExpiry = Math.floor(Date.now() / 1000) + 3600;
+      expect(await asSystem(() => h.bus.run(makeRecordConfirmationExpiryCommand(SUB, signupId, freshExpiry)))).toBe(true);
+      expect(h.subscribers()[0]!['pendingSignup']).toMatchObject({
+        id: signupId,
+        proposal: { ...proposalData, expiresAt: freshExpiry, confirmationExpiryPending: false },
+      });
+    },
+  );
 
   it("gives an operator's entry a link of its own, which confirms nothing a form asked", async () => {
     const h = harness({ subscribers: [subscriber({ status: 'pending', confirmedAt: null })] });

@@ -202,7 +202,12 @@ export function makeSubscribeSubscriberCommand(
           if (subscriber.status !== 'pending') subscriber.pendingSignup = { id: randomUUID() };
           subscriber.status = 'pending';
         }
-        if (sends) subscriber.pendingSignup = waitingSignup(subscriber.pendingSignup, plan);
+        if (sends) {
+          const waiting = waitingSignup(subscriber.pendingSignup, plan);
+          subscriber.pendingSignup = waiting.proposal
+            ? { ...waiting, proposal: { ...waiting.proposal, confirmationExpiryPending: true } }
+            : waiting;
+        }
         const confirmation = sends ? { signupId: subscriber.pendingSignup!.id } : null;
         await em.flush();
         return {
@@ -290,7 +295,10 @@ function waitingSignup(waiting: NewsletterPendingSignup | null, plan: SubscribeS
   };
   // Delivery metadata does not change what the address asked or invalidate its signup ID.
   const previous = waiting?.proposal && { ...waiting.proposal };
-  if (previous) delete previous.expiresAt;
+  if (previous) {
+    delete previous.expiresAt;
+    delete previous.confirmationExpiryPending;
+  }
   const same = previous && isDeepStrictEqual({ ...previous, grantedAt: proposal.grantedAt }, proposal);
   return same ? waiting : { id: randomUUID(), proposal };
 }

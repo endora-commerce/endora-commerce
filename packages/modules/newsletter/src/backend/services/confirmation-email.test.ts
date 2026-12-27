@@ -86,7 +86,15 @@ describe('newsletter confirmation e-mail expiry', () => {
     expect(subscriber.pendingSignup?.id).toBe(signupId);
     expect(subscriber.version).toBe(7);
     expect(send).toHaveBeenCalledOnce();
-    expect(audits).toMatchObject([{ action: 'newsletter_subscriber.record_confirmation_expiry', stateAfter: { changedFields: ['pendingSignup.proposal.expiresAt'] } }]);
+    expect(audits).toMatchObject([{
+      action: 'newsletter_subscriber.record_confirmation_expiry',
+      stateAfter: {
+        changedFields: [
+          'pendingSignup.proposal.expiresAt',
+          'pendingSignup.proposal.confirmationExpiryPending',
+        ],
+      },
+    }]);
     expectNoAuditValues(audits, ['waiting@example.test']);
   });
 

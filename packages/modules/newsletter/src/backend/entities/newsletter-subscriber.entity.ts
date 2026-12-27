@@ -15,6 +15,8 @@ export interface NewsletterPendingSignup {
   readonly proposal?: {
     /** Exact expiry epoch second signed into the most recently sent confirmation link. Absent on legacy proposals. */
     readonly expiresAt?: number;
+    /** A matching confirmation has been queued; cleanup waits until its delivery records an expiry. */
+    readonly confirmationExpiryPending?: boolean;
     readonly source: NewsletterConsentSource;
     /** The submission time, ISO. */
     readonly grantedAt: string;

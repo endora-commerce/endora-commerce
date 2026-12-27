@@ -19,12 +19,28 @@ export function makeRecordConfirmationExpiryCommand(subscriberId: string, signup
       ) return { result: false, skipAudit: true };
       // Operator-created pending entries have an id but no proposal to time-box.
       if (!waiting.proposal) return { result: true, skipAudit: true };
-      if (waiting.proposal.expiresAt !== undefined && waiting.proposal.expiresAt >= exp) {
+      const expiryIsMonotonic = waiting.proposal.expiresAt !== undefined && waiting.proposal.expiresAt >= exp;
+      if (expiryIsMonotonic && waiting.proposal.confirmationExpiryPending !== true) {
         return { result: true, skipAudit: true };
       }
-      subscriber.pendingSignup = { ...waiting, proposal: { ...waiting.proposal, expiresAt: exp } };
+      subscriber.pendingSignup = {
+        ...waiting,
+        proposal: {
+          ...waiting.proposal,
+          ...(expiryIsMonotonic ? {} : { expiresAt: exp }),
+          confirmationExpiryPending: false,
+        },
+      };
       await em.flush();
-      return { result: true, after: { changedFields: ['pendingSignup.proposal.expiresAt'] } };
+      return {
+        result: true,
+        after: {
+          changedFields: [
+            ...(!expiryIsMonotonic ? ['pendingSignup.proposal.expiresAt'] : []),
+            'pendingSignup.proposal.confirmationExpiryPending',
+          ],
+        },
+      };
     },
   };
 }

@@ -18,7 +18,10 @@ export function makeCleanupConfirmationSendsCommand(subscriberId: string, now: D
       const removed = subscriber.confirmationSends.length - recent.length;
       const waiting = subscriber.pendingSignup;
       const expiresAt = waiting?.proposal?.expiresAt;
-      const expiredProposal = expiresAt !== undefined && expiresAt < Math.floor(now.getTime() / 1000);
+      const expiredProposal =
+        expiresAt !== undefined &&
+        expiresAt < Math.floor(now.getTime() / 1000) &&
+        waiting?.proposal?.confirmationExpiryPending !== true;
       if (removed === 0 && !expiredProposal) return { result: 0, skipAudit: true };
       if (removed > 0) subscriber.confirmationSends = recent;
       if (expiredProposal && waiting) {
