@@ -765,6 +765,7 @@
   "packagingUnits.error.load": "Nie udało się wczytać jednostek opakowaniowych.",
   "packagingUnits.error.save": "Zapis nie powiódł się.",
   "packagingUnits.error.invalid": "Podaj nazwę i całkowitą liczbę sztuk (co najmniej 1).",
+  "packagingUnits.error.invalidQuantity": "Liczba sztuk musi być liczbą całkowitą, co najmniej 1.",
   "packagingUnits.col.minOrderUnits": "Minimum (w jednostkach)",
   "packagingUnits.newMinimum": "Minimum (opcjonalnie)",
   "packagingUnits.error.invalidMinimum": "Minimum musi być liczbą całkowitą od 1 do {max} albo pozostać puste.",

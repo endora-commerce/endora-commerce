@@ -51,7 +51,10 @@ it never collides with an external ESP (MailerLite, GetResponse, …).
   A dispatched campaign is **Sending** until its last recipient has been tried,
   then ends **Sent** when every e-mail was handed to the provider, **Partly
   failed** when some failed, and **Failed** when every one failed; the
-  campaign's statistics count the failures.
+  campaign's statistics count the failures. Right before each e-mail the worker
+  checks the recipient again: one who left the newsletter in the meantime, or whose
+  address was suppressed, is sent nothing and counts as **Skipped**, which is no
+  failure.
 - **Automation** — a linear `send` / `wait N days` sequence triggered by
   all/tag/tag-list. Send steps use the same email Page Builder. The step model
   is designed to extend to conditional branching later without rework. An
@@ -99,6 +102,16 @@ it never collides with an external ESP (MailerLite, GetResponse, …).
   `newsletter.rate_limit_per_second`. A subscriber who unsubscribes during the
   pause gets nothing after it.
 
+  A step whose job was lost, for example after Redis lost its data, is queued
+  again by the worker, which looks every ten minutes for steps that have been due
+  for at least fifteen. Nobody has to pause and activate the automation for it.
+  A step more than seven days late is not sent any more: the run ends for that
+  subscriber, and under **Once per subscriber** they do not enter again. The time
+  of a pause does not count. *Subscribers in this automation* on the automation's
+  page counts the runs that wait, were completed, ended because the subscriber
+  left the newsletter, or ended this way. Beside *Activate* of a paused automation
+  stands the number of subscribers who get their next message at once.
+
   Every step has an `id`, so the steps of a paused automation can be changed
   without anybody losing their place:
 
@@ -109,10 +122,13 @@ it never collides with an external ESP (MailerLite, GetResponse, …).
   | That step was removed | goes on from the step that took its place |
   | No step is left after their place | the run is completed, after the next activation |
 
+  A wait that was shortened or removed counts for those who come to it later. It
+  does not shorten the wait of a subscriber who is already in it.
+
   In the API a step without an `id` is a new one. An update in which no step
   has an `id` is compared with the stored list instead: unchanged steps at its
-  beginning and end keep their ids, and with the same number of steps the
-  changed ones keep theirs too. Two steps with one `id` are refused with
+  beginning and end keep their ids, a step moved between them keeps its own by its
+  content, and with the same number of steps the changed ones keep theirs too. Two steps with one `id` are refused with
   `400 VALIDATION_FAILED`.
 - **Email blocks** — reusable email-safe fragments edited with the same Puck
   editor. The block **Insert block** puts one into a campaign or an automation
@@ -125,6 +141,9 @@ it never collides with an external ESP (MailerLite, GetResponse, …).
 - **Variables** — newsletter catalogue includes `subscriber.email`,
   `customFields.*`, `unsubscribeUrl`, `channel.id`, plus branding
   keys; the admin **Insert variable** picker works on subject and content.
+  Double braces without `var`, such as `{{subscriber.email}}`, are sent as they
+  stand; the campaign and automation editors name them before you send or
+  activate.
 - **Branding** — the logo and accent colour come from the campaign's or
   automation's sales channel. One created without a sales channel is previewed
   and sent with the **default** sales channel's branding.
@@ -252,8 +271,12 @@ a signup leaves its status as it is; the form answers the same.
 Under single opt-in a signup makes the address active at once, also after an
 unsubscribe or after an operator deactivated it, unless it bounced or complained.
 
-The e-mail is sent once. A buyer who does not get it signs up again, which sends
-a new one.
+When the mail server does not take the e-mail, the worker tries again for about
+half an hour, each time with the same link; the attempts count once against the
+limit. An e-mail the server refuses for good (an SMTP status of 5xx) is not tried
+again. It sends nothing for a signup that was confirmed, ended or replaced in the
+meantime. A buyer who still does not get the e-mail signs up again. Without Redis
+the e-mail is tried once, by the API.
 
 An address an operator adds through `POST /api/v1/admin/newsletter/subscribers`
 needs no second confirmation when it was confirmed once.
@@ -370,8 +393,8 @@ For an integration, `GET /api/v1/admin/newsletter/subscribers` takes
 `customerAccountId` and answers the subscriptions that account owns.
 `GET /api/v1/admin/newsletter/accounts/:customerAccountId/subscriptions` answers
 what the dialog asks about: the active and pending ones the account owns
-(`owned`), without one whose address another account has verified since, and the
-one with its address that belongs to nobody (`sameAddress`).
+(`owned`), and the one with its address that belongs to nobody (`sameAddress`). A subscription
+whose address another account has verified since is in the `owned` of that account.
 
 The newsletter hears an anonymisation as it happens. One that happens while the
 newsletter is switched off is caught by a daily check, which also deletes the
@@ -403,6 +426,13 @@ Dispatch is queue-backed on Redis/BullMQ:
   step as a BullMQ **delayed job**. A run self-cancels if its subscriber
   unsubscribes mid-sequence, and holds while its automation is paused.
   Throttled like the send worker.
+- `newsletter.automation.resume` — *Activate* adds a job here, and the worker then
+  queues the steps of everybody waiting in that automation. A repeatable job, every
+  ten minutes, queues the steps of active automations whose job was lost.
+- `newsletter.confirmation` — sends the confirmation e-mail of a signup, tried up
+  to eight times. The job carries ids, never the address or the link, and a
+  failed one keeps the error's code and SMTP status only. The full answer of the
+  mail server is in the delivery log.
 
 Workers run under the separable `worker.ts` entrypoint and pause when the module
 is disabled. Producers only enqueue — never inline-execute — so N≥2 workers
@@ -445,7 +475,7 @@ campaign with no sales channel reads the default sales channel's values):
 A campaign created through the API with `trackingEnabled: false` is sent with
 neither. Automation e-mails are not tracked.
 
-Per-campaign counts of sent / delivered / failed / opened / clicked (plus
+Per-campaign counts of sent / delivered / failed / skipped / opened / clicked (plus
 per-link clicks) are aggregated from `newsletter_send_records` and
 `newsletter_engagement_events`. An e-mail counts as opened when it was sent and
 then opened or clicked, once however often; the rates divide by the sent e-mails.

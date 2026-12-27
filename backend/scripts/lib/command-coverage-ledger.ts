@@ -21,14 +21,5 @@
  * by running the check over the tree, never computed; re-measure the same way.
  */
 
-/** Every site drains under issue #2474, one checklist per module. */
-const TRACKING = '#2474 — hand-written audit sites, per module';
-
-export const HAND_WRITTEN_AUDIT_TO_DRAIN: Readonly<Record<string, string>> = {
-  'packages/modules/carts/src/backend/services/cart-approval-service.ts:reArmWithin': TRACKING,
-  'packages/modules/carts/src/backend/services/cart-audit-service.ts:recordWithin': TRACKING,
-  'packages/platform/src/lifecycle/services/orchestrator.ts:disable': TRACKING,
-  'packages/platform/src/lifecycle/services/orchestrator.ts:enable': TRACKING,
-  'packages/platform/src/lifecycle/services/orchestrator.ts:install': TRACKING,
-  'packages/platform/src/lifecycle/services/orchestrator.ts:uninstall': TRACKING,
-};
+/** Empty: the last sites drained under issue #2474. */
+export const HAND_WRITTEN_AUDIT_TO_DRAIN: Readonly<Record<string, string>> = {};

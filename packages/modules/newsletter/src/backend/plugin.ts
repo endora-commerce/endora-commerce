@@ -18,6 +18,7 @@ import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { NewsletterTokenHelper } from './services/token.helper.js';
+import { NewsletterConfirmationEmail } from './services/confirmation-email.js';
 import { NewsletterOptInService } from './services/opt-in.service.js';
 import { NewsletterSubscriberService, type NewsletterLinkBuilder } from './services/subscriber.service.js';
 import {
@@ -45,9 +46,15 @@ import {
   createCampaignPlanQueue,
   createSendQueue,
   createAutomationStepQueue,
+  createAutomationResumeQueue,
+  requeueAutomationStep,
+  scheduleAutomationRepair,
   createCampaignPlanWorker,
   createSendWorker,
   createAutomationStepWorker,
+  createAutomationResumeWorker,
+  createConfirmationQueue,
+  createConfirmationWorker,
 } from './services/queues/newsletter-queues.js';
 import type { NewsletterAccountLinkService } from './services/account-link.service.js';
 import { NewsletterSelfService } from './services/self.service.js';
@@ -236,6 +243,9 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
   const planQueue = options.redis ? createCampaignPlanQueue(options.redis) : undefined;
   const sendQueue = options.redis ? createSendQueue(options.redis) : undefined;
   const automationStepQueue = options.redis ? createAutomationStepQueue(options.redis) : undefined;
+  const automationResumeQueue = options.redis ? createAutomationResumeQueue(options.redis) : undefined;
+
+  const confirmationQueue = options.redis ? createConfirmationQueue(options.redis) : undefined;
 
   const automations = new NewsletterAutomationService({
     emFactory: options.emFactory,
@@ -248,6 +258,12 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
       if (automationStepQueue) {
         await automationStepQueue.add('step', { runId, stepIndex }, delayMs ? { delay: delayMs } : {});
       }
+    },
+    enqueueResume: async (automationId) => {
+      await automationResumeQueue?.add('resume', { automationId });
+    },
+    requeueStep: async (runId, stepIndex) => {
+      if (automationStepQueue) await requeueAutomationStep(automationStepQueue, runId, stepIndex);
     },
     commandBus: options.commandBus,
     resolveEmbeds: (language) => blocks.resolveEmbeds(language),
@@ -266,14 +282,21 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
     privacyPolicyUrl: (channelId) => readPrivacyPolicyUrl(options.settings, channelId),
   });
 
+  const confirmationEmail = new NewsletterConfirmationEmail({
+    emFactory: options.emFactory,
+    optIn,
+    links,
+    ...(options.mailer ? { mailer: options.mailer } : {}),
+    ...(options.templateEmail ? { templateEmail: options.templateEmail } : {}),
+  });
+
   const subscribers = new NewsletterSubscriberService({
     emFactory: options.emFactory,
     optIn,
     resolveDefaultChannelId: options.resolveDefaultChannelId,
-    links,
     customerAccounts: options.customerAccounts,
-    ...(options.mailer ? { mailer: options.mailer } : {}),
-    ...(options.templateEmail ? { templateEmail: options.templateEmail } : {}),
+    confirmationEmail,
+    ...(confirmationQueue ? { enqueueConfirmation: (job) => confirmationQueue.add('send', job) } : {}),
     ...(options.resolveChannelUrlFacts ? { channelById: options.resolveChannelUrlFacts } : {}),
     commandBus: options.commandBus,
     ...(options.emitEvent ? { emitEvent: options.emitEvent } : {}),
@@ -344,7 +367,7 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
       options.registerWorker(
         createCampaignPlanWorker(options.redis, async (job) => {
           const recordIds = await dispatch.planCampaign(job.data.campaignId);
-          for (const recordId of recordIds) await sendQueue.add('send', { recordId });
+          for (const recordId of recordIds) await sendQueue.add('send', { recordId, campaignId: job.data.campaignId });
         }),
         { logger: app.log },
       );
@@ -352,7 +375,7 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
         createSendWorker(
           options.redis,
           async (job) => {
-            await dispatch.sendRecord(job.data.recordId);
+            await dispatch.sendRecord(job.data.recordId, job.data.campaignId);
           },
           rate,
         ),
@@ -366,6 +389,14 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
           { logger: app.log },
         );
       }
+      if (automationResumeQueue) {
+        options.registerWorker(
+          createAutomationResumeWorker(options.redis, automations),
+          { logger: app.log },
+        );
+        await scheduleAutomationRepair(automationResumeQueue);
+      }
+      options.registerWorker(createConfirmationWorker(options.redis, confirmationEmail), { logger: app.log });
     }
 
     // Encapsulated, not gated. `backend.ts` registers this through `ctx.routes`,

@@ -453,7 +453,8 @@ pnpm run build && pnpm run start
 ```
 
 `start` serves the build `build` produced, on the `PORT` in the storefront's `.env`; if the tree
-was not built, it says to run `pnpm run build`.
+was not built, it says to run `pnpm run build`. Like `build`, it also reads `.env.local`, whose
+values win over `.env`: remove an old `.env.local` that you no longer mean to use.
 
 **Adding a storefront later.** The storefront and the instance must share one secret,
 `REVALIDATE_SECRET` — the key the backend uses to ask the storefront to refresh a cached page. When

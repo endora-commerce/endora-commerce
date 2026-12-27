@@ -33,6 +33,7 @@ export {
   useAdminPreference,
   useAdminPreferencesStatus,
   useListViewModePreference,
+  usePageBuilderSettingsPanelPreference,
 } from './admin-preferences/use-admin-preference.js';
 export type { AdminPreferencesStatus, SidebarPreferenceKey } from './admin-preferences/use-admin-preference.js';
 export type { AdminMe, AuthProviderProps, LoginErrorReason } from './auth.js';

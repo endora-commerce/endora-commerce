@@ -692,7 +692,9 @@ language. The e-mail goes through the `new_org_registration` template when
 one is defined; otherwise the module composes it itself, from the same
 bundle, in the default language of the system-default sales channel while
 that language is enabled on the **Languages** screen, and in English
-otherwise.
+otherwise. It links to the organization in the admin panel at the address in
+`ADMIN_BASE_URL` (template variable `adminUrl`); while that is not set, the
+e-mail has no link.
 
 | Verb + Path | Purpose |
 | --- | --- |

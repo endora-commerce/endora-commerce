@@ -127,6 +127,34 @@ describe('carts — the up-sell strip reads catalog through its port', () => {
       },
     ]);
   });
+
+  /** Issue #3195 — the strip said "price on request" for every product. */
+  it('prices the candidates it shows, and no other', async () => {
+    const row = (id: string, day: number) => ({ id, slug: id, name: id, attributeValues: {}, createdAt: new Date(2026, 0, day) });
+    const catalog = {
+      listLinksBySourceIds: async () =>
+        ['p-2', 'p-3', 'p-4'].map((target) => ({ id: target, sourceProductId: 'p-1', targetProductId: target, kind: 'up_sell', position: 0 })),
+      findByIds: async () => [row('p-2', 1), row('p-3', 2), row('p-4', 3)],
+    } as unknown as CatalogProductReadPort;
+    const asked: string[][] = [];
+    const candidates = await new CartUpsellService(ownTablesOnly({ items: [itemRow()] }), catalog).forCart(
+      'cart-1',
+      2,
+      ANONYMOUS_PRODUCT_AUDIENCE,
+      undefined,
+      undefined,
+      async (products) => {
+        asked.push(products.map((product) => product.id));
+        return new Map([['p-2', { unitPrice: { amount: 12.5, currency: 'PLN' }, priceVariesByVariant: true }]]);
+      },
+    );
+    expect(asked).toEqual([['p-2', 'p-3']]);
+    // `p-3` has no price: sold on request, or priced by no list.
+    expect(candidates.map((c) => [c.productId, c.unitPrice, c.priceVariesByVariant])).toEqual([
+      ['p-2', { amount: 12.5, currency: 'PLN' }, true],
+      ['p-3', null, undefined],
+    ]);
+  });
 });
 
 describe('carts — the org-admin cart list names its owners through customer_accounts', () => {

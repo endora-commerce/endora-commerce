@@ -23,13 +23,14 @@ const lists = (n: number, size: number | null = 20): Record<string, number | nul
   Object.fromEntries(Array.from({ length: n }, (_, i) => [`list-${i}`, size]));
 
 describe('ADMIN_PREFERENCE_KEYS', () => {
-  it('is exactly the five preferences', () => {
+  it('is exactly the six preferences', () => {
     expect([...ADMIN_PREFERENCE_KEYS]).toEqual([
       'sidebarPins',
       'sidebarCollapsedGroups',
       'sidebarRailMode',
       'listPageSizes',
       'listViewModes',
+      'pageBuilderSettingsPanel',
     ]);
   });
 });
@@ -174,6 +175,7 @@ describe('adminPreferencesSchema — the read side (FR-015)', () => {
       sidebarRailMode: false,
       listPageSizes: {},
       listViewModes: {},
+      pageBuilderSettingsPanel: {},
     });
   });
 });
@@ -207,6 +209,31 @@ describe('listViewModes (165 R-14, FR-018)', () => {
     expect(adminPreferencesSchema.parse({ ...base, listViewModes: { tasks: 'board' } }).listViewModes).toEqual({
       tasks: 'board',
     });
+  });
+});
+
+describe('pageBuilderSettingsPanel (issue #482)', () => {
+  it.each([
+    ['one width class', { wide: 'closed' }],
+    ['both', { wide: 'open', narrow: 'closed' }],
+    ['`null` for a class (forget it, back to the default)', { narrow: null }],
+  ])('accepts %s', (_label, value) => {
+    expect(adminPreferencesPatchSchema.safeParse({ pageBuilderSettingsPanel: value }).success).toBe(true);
+  });
+
+  it.each([
+    ['a class it does not know', { tablet: 'open' }],
+    ['a state that is neither open nor closed', { wide: 'half' }],
+    ['a boolean', { wide: true }],
+    ['a value that is not a map', 'closed'],
+  ])('refuses %s', (_label, value) => {
+    expect(adminPreferencesPatchSchema.safeParse({ pageBuilderSettingsPanel: value }).success).toBe(false);
+  });
+
+  it('the tolerant read falls back to {} when the stored value is missing or unreadable', () => {
+    const { pageBuilderSettingsPanel: _absent, ...before } = ADMIN_PREFERENCES_DEFAULTS;
+    expect(adminPreferencesSchema.parse(before).pageBuilderSettingsPanel).toEqual({});
+    expect(adminPreferencesSchema.parse({ ...before, pageBuilderSettingsPanel: '0' }).pageBuilderSettingsPanel).toEqual({});
   });
 });
 
