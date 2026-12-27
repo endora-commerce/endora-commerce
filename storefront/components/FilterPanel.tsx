@@ -127,38 +127,43 @@ export function FilterPanel(props: FilterPanelProps): ReactNode {
         ) : null}
 
         {showPriceRange ? (
+          // A group named by its heading, so that "From" and "To" are announced with the prices they compare.
           <div className="border-t border-line py-[14px]">
-            <h4 className="mb-[10px] text-[12px] font-medium uppercase tracking-[0.06em] text-muted">
-              {t(PRICE_HEADINGS[props.priceBasis ?? 'unnamed'])}
-            </h4>
-            <div className="flex items-center gap-2">
-              <label className="flex flex-1 items-center gap-1 text-[12px] text-fg-soft">
-                <span className="w-[26px] shrink-0">{t('catalog.price.min')}</span>
-                <input
-                  type="number"
-                  inputMode="decimal"
-                  min={0}
-                  step="0.01"
-                  name="minPrice"
-                  aria-label={t('catalog.price.min')}
-                  defaultValue={props.selectedPriceRange?.min ?? ''}
-                  className="w-full rounded-sm border border-line bg-surface px-[8px] py-[5px] font-mono text-[12px] text-fg"
-                />
-              </label>
-              <label className="flex flex-1 items-center gap-1 text-[12px] text-fg-soft">
-                <span className="w-[26px] shrink-0">{t('catalog.price.max')}</span>
-                <input
-                  type="number"
-                  inputMode="decimal"
-                  min={0}
-                  step="0.01"
-                  name="maxPrice"
-                  aria-label={t('catalog.price.max')}
-                  defaultValue={props.selectedPriceRange?.max ?? ''}
-                  className="w-full rounded-sm border border-line bg-surface px-[8px] py-[5px] font-mono text-[12px] text-fg"
-                />
-              </label>
-            </div>
+            <fieldset className="min-w-0">
+              <legend>
+                <h4 className="mb-[10px] text-[12px] font-medium uppercase tracking-[0.06em] text-muted">
+                  {t(PRICE_HEADINGS[props.priceBasis ?? 'unnamed'])}
+                </h4>
+              </legend>
+              <div className="flex items-center gap-2">
+                <label className="flex flex-1 items-center gap-1 text-[12px] text-fg-soft">
+                  <span className="w-[26px] shrink-0">{t('catalog.price.min')}</span>
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    min={0}
+                    step="0.01"
+                    name="minPrice"
+                    aria-label={t('catalog.price.min')}
+                    defaultValue={props.selectedPriceRange?.min ?? ''}
+                    className="w-full rounded-sm border border-line bg-surface px-[8px] py-[5px] font-mono text-[12px] text-fg"
+                  />
+                </label>
+                <label className="flex flex-1 items-center gap-1 text-[12px] text-fg-soft">
+                  <span className="w-[26px] shrink-0">{t('catalog.price.max')}</span>
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    min={0}
+                    step="0.01"
+                    name="maxPrice"
+                    aria-label={t('catalog.price.max')}
+                    defaultValue={props.selectedPriceRange?.max ?? ''}
+                    className="w-full rounded-sm border border-line bg-surface px-[8px] py-[5px] font-mono text-[12px] text-fg"
+                  />
+                </label>
+              </div>
+            </fieldset>
           </div>
         ) : null}
 

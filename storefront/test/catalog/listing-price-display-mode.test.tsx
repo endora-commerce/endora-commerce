@@ -220,6 +220,16 @@ describe('the price filter', () => {
     expect(panel('gross_only', 'gross', 'pl-PL')).toContain('Cena brutto');
   });
 
+  it('names the group of its two fields by that heading, for a screen reader', () => {
+    const html = renderToString(
+      <FilterPanel filters={[]} selected={{}} baseQuery={{}} basePath="/catalog" locale="en-US" priceRange priceBasis="gross" />,
+    );
+    const group = /<fieldset[^>]*>(.*?)<\/fieldset>/s.exec(html)?.[1] ?? '';
+    expect(/<legend[^>]*>(.*?)<\/legend>/s.exec(group)?.[1]).toContain('Gross price');
+    expect(group).toContain('name="minPrice"');
+    expect(group).toContain('name="maxPrice"');
+  });
+
   it.each([
     ['gross_only', 'net'],
     ['both', 'net'],

@@ -106,6 +106,8 @@ describe('a price range over the displayed prices (issue #3340)', () => {
     await w.seed(items, []);
     const ids = items.map((i) => w.idOf(i.key));
     await sql(`update "products" set "type" = 'virtual' where "id" = any(?::uuid[])`, [`{${ids.filter((_, i) => i % 2).join(',')}}`]);
+    // Colours unlike the halves of the VAT rates, so a facet count under a wrong rate differs.
+    await sql(`update "products" set "attribute_values" = case when right("sku", 1) in ('0', '1', '2', '3') then '{"color":"red"}'::jsonb else '{"color":"blue"}'::jsonb end where "id" = any(?::uuid[])`, [`{${ids.join(',')}}`]);
     saleBookId = await seedPriceBookSql(h.em(), {
       name: 'Range sale 3340',
       type: 'sale',
@@ -143,6 +145,20 @@ describe('a price range over the displayed prices (issue #3340)', () => {
         expect(skus(await cards(`${bounds}${sort}`)), `${bounds}${sort}`).toEqual(expected);
       }
       expect((await get<{ totalItems: number }>('product-count', bounds)).body.totalItems, bounds).toBe(expected.length);
+    }
+  });
+
+  it('the facet counts agree with the list', async () => {
+    for (const bounds of ['minPrice=50&maxPrice=62', 'minPrice=60', 'maxPrice=55']) {
+      const query = `priceBasis=displayed&${bounds}`;
+      const { body } = await get<{ data: Array<{ attributeKey: string; options?: Array<{ value: string; count: number }> }> }>('filters', query);
+      const options = body.data.find((f) => f.attributeKey === 'color')?.options ?? [];
+      expect(options.map((o) => o.value), bounds).toEqual(expect.arrayContaining(['blue', 'red']));
+      for (const { value, count } of options) {
+        expect(count, `${bounds}, ${value}`).toBe((await cards(`${query}&filter[attr.color]=${value}`)).length);
+      }
+      const net = await get<typeof body>('filters', bounds);
+      expect(net.body.data.find((f) => f.attributeKey === 'color')?.options, 'net counts others').not.toEqual(options);
     }
   });
 
