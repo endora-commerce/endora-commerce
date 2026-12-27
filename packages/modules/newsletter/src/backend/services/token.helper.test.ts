@@ -57,6 +57,11 @@ describe('NewsletterTokenHelper', () => {
     expect(helper.verify(token, 'unsubscribe', now)).toBeNull();
   });
 
+  it('takes an unsubscribe token however old it is', () => {
+    const token = helper.mint('unsubscribe', { id: 'sub-1' }, 60, 1_000);
+    expect(helper.verify(token, 'unsubscribe', 1_000 + 10 * 365 * 24 * 3600)).toEqual({ id: 'sub-1' });
+  });
+
   it('rejects an expired token', () => {
     const token = helper.mint('confirm', { id: 'sub-1' }, 60, now);
     expect(helper.verify(token, 'confirm', now + 61)).toBeNull();

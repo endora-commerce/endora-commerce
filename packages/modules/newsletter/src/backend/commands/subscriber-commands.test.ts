@@ -185,7 +185,8 @@ function plan(overrides: Partial<SubscribeSubscriberPlan> = {}): SubscribeSubscr
     entry: 'public',
     owner: { kind: 'anonymous' },
     source: 'storefront',
-    consents: { source: 'storefront', grantedAt: GRANTED_AT, grants: [] },
+    consents: { source: 'storefront', grantedAt: GRANTED_AT, grants: [], salesChannelId: null },
+    language: null,
     ...overrides,
   };
 }
@@ -290,7 +291,7 @@ describe('double opt-in for an address that has a subscriber already', () => {
   const again = (overrides: Partial<SubscribeSubscriberPlan> = {}) =>
     plan({ subscriberId: SUB, isNew: false, ...overrides });
   const granting = (text: never, grantedAt = GRANTED_AT) => ({
-    consents: { source: 'storefront' as const, grantedAt, grants: [grant(text)] },
+    consents: { source: 'storefront' as const, grantedAt, grants: [grant(text)], salesChannelId: null as string | null },
   });
 
   it.each(['public', 'account'] as const)('asks an unsubscribed address again (%s), and the new link alone confirms it', async (entry) => {
@@ -419,6 +420,72 @@ describe('double opt-in for an address that has a subscriber already', () => {
       h.bus.run(makeConfirmSubscriberCommand({ subscriberId: SUB, signupId: confirmation!.signupId })),
     );
     expect(h.consents()).toHaveLength(1);
+  });
+
+  describe('the sales channel of a consent and the language of the subscriber (issue #3176)', () => {
+    const CHANNEL_A = '00000000-0000-4000-8000-00000031760a';
+    const CHANNEL_B = '00000000-0000-4000-8000-00000031760b';
+    const inChannel = (salesChannelId: string | null) => ({ consents: { ...granting(OLD_TEXT).consents, salesChannelId } });
+    const signUpAndFollow = async (h: ReturnType<typeof harness>, overrides: Partial<SubscribeSubscriberPlan>) => {
+      const { confirmation } = await asSystem(() => h.bus.run(makeSubscribeSubscriberCommand(again(overrides))));
+      await asSystem(() => h.bus.run(makeConfirmSubscriberCommand({ subscriberId: SUB, signupId: confirmation!.signupId })));
+    };
+
+    it('records the same text again when it is given in another channel, and once per channel', async () => {
+      const h = harness({ subscribers: [subscriber()], consents: [{ ...record(OLD_TEXT), salesChannelId: CHANNEL_A } as Row] });
+      await signUpAndFollow(h, inChannel(CHANNEL_A));
+      expect(h.consents()).toHaveLength(1);
+      await signUpAndFollow(h, inChannel(CHANNEL_B));
+      await signUpAndFollow(h, inChannel(CHANNEL_B));
+      expect(h.consents().map((row) => row['salesChannelId'])).toEqual([CHANNEL_A, CHANNEL_B]);
+      expect(h.audits.map((entry) => (entry['stateAfter'] as Record<string, unknown>)['consentSalesChannelId'])).toEqual([
+        undefined, undefined, undefined, CHANNEL_B, undefined, undefined,
+      ]);
+    });
+
+    it('takes no earlier record of an unknown channel for a consent in this one', async () => {
+      const h = harness({ subscribers: [subscriber()], consents: [record(OLD_TEXT)] });
+      await signUpAndFollow(h, inChannel(CHANNEL_A));
+      expect(h.consents().map((row) => row['salesChannelId'] ?? null)).toEqual([null, CHANNEL_A]);
+    });
+
+    it('sets the language when the link is followed, keeps it when a sign-up names none, and lets the latest win', async () => {
+      const h = harness({ subscribers: [subscriber({ language: 'pl-PL' })] });
+      const { confirmation } = await asSystem(() => h.bus.run(makeSubscribeSubscriberCommand(again({ language: 'en-US' }))));
+      expect(h.subscribers()[0]!['language']).toBe('pl-PL');
+      await asSystem(() => h.bus.run(makeConfirmSubscriberCommand({ subscriberId: SUB, signupId: confirmation!.signupId })));
+      expect(h.subscribers()[0]!['language']).toBe('en-US');
+      expect(h.audits.at(-1)).toMatchObject({ stateAfter: { language: 'en-US', previousLanguage: 'pl-PL' } });
+
+      await signUpAndFollow(h, { language: null });
+      expect(h.subscribers()[0]!['language']).toBe('en-US');
+      expect(h.audits.at(-1)!['stateAfter']).not.toHaveProperty('language');
+    });
+
+    it("records an operator's language and channel at once, with the codes before and after", async () => {
+      const h = harness({ subscribers: [subscriber()] });
+      await asSystem(() =>
+        h.bus.run(makeSubscribeSubscriberCommand(again({ entry: 'operator', language: 'pl-PL', ...inChannel(CHANNEL_A) }))),
+      );
+      expect(h.subscribers()[0]!['language']).toBe('pl-PL');
+      expect(h.consents()[0]).toMatchObject({ salesChannelId: CHANNEL_A });
+      expect(h.audits).toMatchObject([
+        { stateAfter: { language: 'pl-PL', previousLanguage: null, consentSalesChannelId: CHANNEL_A } },
+      ]);
+    });
+
+    it('confirms a sign-up that waited since before both were kept, and leaves both unknown', async () => {
+      const proposal = {
+        source: 'storefront' as const, grantedAt: GRANTED_AT.toISOString(), grants: [grant(OLD_TEXT)], tags: [], customFields: {},
+      };
+      const h = harness({
+        subscribers: [subscriber({ status: 'pending', confirmedAt: null, pendingSignup: { id: NEW_ID, proposal } })],
+      });
+      await asSystem(() => h.bus.run(makeConfirmSubscriberCommand({ subscriberId: SUB, signupId: NEW_ID })));
+      expect(h.subscribers()[0]).toMatchObject({ status: 'active' });
+      expect(h.subscribers()[0]!['language'] ?? null).toBeNull();
+      expect(h.consents()).toMatchObject([{ code: 'marketing', salesChannelId: null }]);
+    });
   });
 
   it('ends a waiting sign-up with the subscription', async () => {
@@ -934,7 +1001,7 @@ describe('consent records in the subscriber Commands (feature 196)', () => {
             entry: 'account',
             email: S_EMAIL,
             owner: { kind: 'customer', customerAccountId: S_ACCOUNT, organizationId: S_ORG },
-            consents: { source: 'account', grantedAt: GRANTED_AT, grants: [grant('b_terms'), grant('a_marketing')] },
+            consents: { source: 'account', salesChannelId: null, grantedAt: GRANTED_AT, grants: [grant('b_terms'), grant('a_marketing')] },
           }),
         ),
       ),
@@ -1005,7 +1072,7 @@ describe('consent records in the subscriber Commands (feature 196)', () => {
             isNew: false,
             email: S_EMAIL,
             mode: 'single',
-            consents: { source: 'cms-block', grantedAt: GRANTED_AT, grants: [grant('a_marketing')] },
+            consents: { source: 'cms-block', salesChannelId: null, grantedAt: GRANTED_AT, grants: [grant('a_marketing')] },
           }),
         ),
       ),

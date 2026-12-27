@@ -245,6 +245,29 @@ confirmation then writes them, the records with the time, the text and the sourc
 of the signup, and *Latest consent* with that same time. A signup whose link
 nobody follows leaves no consent record.
 
+### The sales channel and the language {#consent-channel-and-language}
+
+Each consent record names the **sales channel** it was given in: the one whose
+consents the signup was asked for. A consent is given per channel, so the same
+text given in another channel is a record of its own and does not replace the
+first.
+
+The subscriber has a **language**: that of the page they signed up on, when the
+sales channel has it. The latest signup that names one wins, and under double
+opt-in it counts from the confirmation. It is not the language on a consent
+record, which is that of the text shown and can be the default one.
+
+Neither is guessed. *Not recorded* and *Not known* on the subscriber's page mean:
+
+- the consent or the subscription is older than the version that began to keep
+  them;
+- an operator added the subscriber without naming the channel (`salesChannelId`)
+  or the language (`language`);
+- the page's language is not one of the sales channel's.
+
+A later signup fills them in. The channel a subscriber first signed up through is
+not taken for the channel of a consent.
+
 ### Double opt-in for an address already known {#double-opt-in-known-address}
 
 Under double opt-in a public form (the storefront's, the Page Builder block, the
@@ -255,7 +278,7 @@ goes out after the answer. What the link then does depends on the address:
 | --- | --- | --- |
 | is new, or has not confirmed yet | it is `pending`, without tags and consents of the signup, and gets no campaign | it becomes `active`, with the tags, custom fields and consents of the signup |
 | unsubscribed before | it is `pending` and gets no campaign | the same, and it is taken off the suppression list |
-| is subscribed | nothing changes: it keeps its status, tags and consents | the tags and custom fields of the signup are added, and each consent whose text differs from the one last given is recorded |
+| is subscribed | nothing changes: it keeps its status, tags and consents | the tags and custom fields of the signup are added, and each consent whose text differs from the one last given in that sales channel is recorded |
 
 An unsubscribe ends the earlier confirmation, so the address is asked again. The
 consent records of the earlier subscription stay, marked as withdrawn, and the
@@ -331,7 +354,10 @@ A subscriber an operator adds (the admin screen or
 `POST /api/v1/admin/newsletter/subscribers`) is not held to the required
 consents: the operator vouches for a consent obtained elsewhere. The codes sent
 in `consents` are recorded with source *Admin* (when `source` is `admin`) or
-*API*, in the platform's default language.
+*API*, in the platform's default language and for the channel in
+`salesChannelId`. `language` sets the subscriber's language, also of a subscriber
+who exists already. A sales channel or a language the platform does not have is
+refused with `422`.
 
 Making a consent required applies to new signups only: subscribers who never
 gave it stay subscribed and keep receiving campaigns. To find them, filter the
@@ -361,8 +387,9 @@ The **Missing consent** filter lists the subscribers with no record of the
 chosen consent that is still in force (never given, or withdrawn). The CSV
 export applies the same filter and, after its eight columns of before, adds a
 `consents` column: a JSON list of the subscriber's records, newest first, each
-with `code`, `type`, `language`, `grantedAt` and `withdrawnAt` — without the
-text, which is on the detail page.
+with `code`, `type`, `language`, `salesChannelId`, `grantedAt` and `withdrawnAt` —
+without the text, which is on the detail page. The last column, `language`, is the
+subscriber's.
 
 A sales representative sees a subscriber's records only through a subscriber
 of an Organization they serve, like the subscriber itself.
@@ -375,6 +402,11 @@ withdrawn, at the time of the unsubscribe. The records stay, as the history of
 what was given and when it was taken back. Unsubscribing again changes nothing.
 A bounce, a complaint and a deactivation are not unsubscribes and withdraw
 nothing.
+
+There is one subscription for an address, whatever the number of sales channels.
+**An unsubscribe therefore ends all of it:** the consents given in every channel
+are withdrawn and no newsletter e-mail is sent any more, also when the link was
+in an e-mail of one channel. A consent of one channel alone cannot be withdrawn.
 
 Deleting a subscriber deletes its consent records with it; the address stays on
 the suppression list, so it is not e-mailed again. When a customer account is
@@ -579,13 +611,18 @@ that subscriber has been deleted, `POST /api/v1/newsletter/unsubscribe` answers
 `ok: false`, and the page says that the link is no longer valid and points to the one in
 the latest e-mail. The answer is the same whether or not the address signed up again.
 
+**An unsubscribe link does not expire**, however old the e-mail is. It also ends a
+subscription that the same address took up again after the e-mail was sent. The links are signed
+with `NEWSLETTER_TOKEN_SECRET`: after that key is changed, the links in e-mails sent before
+end nothing.
+
 ### One-click unsubscribe
 
 The button of a mail program sends a `POST` to the address of the unsubscribe link, with
 the token in the query string (`/api/v1/newsletter/unsubscribe?token=…`) and the form body
 of RFC 8058. It needs no session, works on a channel closed to visitors too, and ends the
 same subscription as the page behind the link. The answer is an empty `200`, also for a
-repeated click and for a link that is no longer valid. Opening the address with `GET`
+repeated click and for a link whose subscriber was deleted. Opening the address with `GET`
 changes nothing: it leads to the page.
 
 - **The e-mail has to be signed.** Mail programs show the button only for a message with a
@@ -733,9 +770,11 @@ may see, so an entry names the subscriber by id and holds no e-mail address and
 no free text: the status, the source, a suppression's reason code, and whether an
 unsubscribe gave a reason (`hasReason`). For consents it holds codes and counts
 only: a subscribe or resubscribe adds the consent source and the granted codes
-(`consentSource`, `consentCodes`), an unsubscribe the number of records it
+(`consentSource`, `consentCodes`), the sales channel they were recorded for
+(`consentSalesChannelId`) and, when the subscriber's language changed, the new and
+the earlier language code (`language`, `previousLanguage`), an unsubscribe the number of records it
 withdrew (`withdrawnConsentCount`), a delete the number of records deleted with
-the subscriber (`consentRecordCount`) — never a consent's text or language.
+the subscriber (`consentRecordCount`) — never a consent's text or its language.
 A form's signup under double opt-in is marked `awaitingConfirmation`: its codes
 are what was asked, and its confirmation names the codes that were recorded.
 Linking a subscriber to a customer account is `newsletter_subscriber.link_account`;
