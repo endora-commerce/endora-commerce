@@ -65,6 +65,35 @@ export function formatSubmittedAt(at: Date, language: string, timeZone: string):
   }
 }
 
+/**
+ * The moment a withdrawal statement was received, with the zone it is stated in (issue #905;
+ * Directive 2011/83 art. 11a(4) asks for the date and the time): `13 Nov 2026, 10:30 CET`.
+ */
+export function formatReceivedAt(at: Date, language: string, timeZone: string): string {
+  try {
+    return new Intl.DateTimeFormat(language, {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      timeZoneName: 'short',
+      timeZone,
+    }).format(at);
+  } catch {
+    return at.toISOString();
+  }
+}
+
+/** The calendar day `at` falls on in the shop's zone, in the e-mail's language: `27 Nov 2026`. */
+export function formatDay(at: Date, language: string, timeZone: string): string {
+  try {
+    return new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeZone }).format(at);
+  } catch {
+    return at.toISOString().slice(0, 10);
+  }
+}
+
 /** `<base>/returns/<id>`, or `''` without a base. */
 export function caseLink(base: string | null | undefined, returnCaseId: string): string {
   const trimmed = (base ?? '').trim().replace(/\/+$/, '');

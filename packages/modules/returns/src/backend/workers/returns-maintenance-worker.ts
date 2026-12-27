@@ -41,6 +41,21 @@ export interface ReturnsMaintenanceJobDeps {
 }
 
 export async function runReturnsMaintenanceJob(deps: ReturnsMaintenanceJobDeps, now: Date = new Date()): Promise<void> {
+  await runReturnsPasses(deps, [deps.uploads, deps.erasure, deps.guestRetention, deps.guestVerifications], now, (pass) =>
+    enterSystemScope(pass.scopeReason, () => pass.run(now)),
+  );
+}
+
+/**
+ * Run `passes` in order: presence before each, the probe outside its scope, a failure logged.
+ * `inScope` runs one pass in the system scope; each worker's own job opens it.
+ */
+export async function runReturnsPasses(
+  deps: Pick<ReturnsMaintenanceJobDeps, 'isPresent' | 'log'>,
+  passes: readonly ReturnsMaintenancePass[],
+  now: Date,
+  inScope: (pass: ReturnsMaintenancePass) => Promise<unknown>,
+): Promise<void> {
   const run = async (pass: ReturnsMaintenancePass): Promise<void> => {
     let hasWork = true;
     try {
@@ -51,7 +66,7 @@ export async function runReturnsMaintenanceJob(deps: ReturnsMaintenanceJobDeps, 
     }
     if (!hasWork) return;
     try {
-      await enterSystemScope(pass.scopeReason, () => pass.run(now));
+      await inScope(pass);
     } catch (error) {
       rethrowIfModuleDisabled(error);
       deps.log.warn(
@@ -60,7 +75,7 @@ export async function runReturnsMaintenanceJob(deps: ReturnsMaintenanceJobDeps, 
       );
     }
   };
-  for (const pass of [deps.uploads, deps.erasure, deps.guestRetention, deps.guestVerifications]) {
+  for (const pass of passes) {
     if (!deps.isPresent()) return;
     await run(pass);
   }

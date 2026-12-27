@@ -682,6 +682,16 @@ export const ERROR_CODES = {
   // returnable at purchase (owned and raised by `returns`; complaints are
   // never refused by it).
   RETURN_LINE_NOT_RETURNABLE: 'RETURN_LINE_NOT_RETURNABLE',
+  /**
+   * `422` (issue #905) — the withdrawal function is not available for the order. `details.reason`
+   * is `not_consumer`, `period_ended`, `order_cancelled` or `nothing_to_withdraw`.
+   */
+  RETURN_WITHDRAWAL_UNAVAILABLE: 'RETURN_WITHDRAWAL_UNAVAILABLE',
+  /**
+   * `409` (issue #905) — the submission key belongs to a withdrawal that was cancelled since. A
+   * new withdrawal needs a new key. `details.returnCaseId` is the cancelled one.
+   */
+  RETURN_WITHDRAWAL_CANCELLED: 'RETURN_WITHDRAWAL_CANCELLED',
   // Saved list views (#312, the rules of `specs/147-saved-views/` FR-022) — an
   // admin already holds a view on the return list whose name differs only by
   // case or surrounding spaces.

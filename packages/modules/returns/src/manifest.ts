@@ -61,7 +61,7 @@ const settings = defineModuleSettingsManifest({
       code: 'returns.enabled',
       name: 'Returns enabled',
       description:
-        'Switches the returns and complaints flow on or off: the customer-facing RMA request, the admin case list and the settlement paths that refund a payment, issue a corrective invoice or top up a credit limit. Nothing is dropped — open cases, their history and their refunds stay in the database and resume exactly where they were.',
+        'Switches the returns and complaints flow on or off: the customer-facing RMA request, the admin case list and the settlement paths that refund a payment, issue a corrective invoice or top up a credit limit. Nothing is dropped — open cases, their history and their refunds stay in the database and resume exactly where they were. While it is off the storefront has no function to withdraw from a contract, which the law requires of a shop that sells to consumers online: provide it another way.',
       groupCode: 'returns',
       valueType: 'boolean',
       defaultValue: true,
@@ -469,6 +469,38 @@ export const manifest = defineModuleManifest({
         variable('caseUrl', 'Link to the case in the customer account', 'https://shop.example.com/returns/…'),
       ],
     },
+    // Issue #905 — in place of `return_submitted` for a consumer's withdrawal. It cannot be
+    // switched off: its default declares `nonDeactivatable`.
+    {
+      code: 'return_withdrawal_acknowledgement',
+      name: 'Withdrawal from the contract received (to the customer)',
+      group: 'returns',
+      variables: [
+        variable('consumerName', 'Name on the statement', 'Ewa Nowak'),
+        variable('orderNumber', 'Order number', 'ORD-1042'),
+        variable('submittedAt', 'Received at, with the time zone', '13 Nov 2026, 10:30 CET'),
+        variable('wholeOrder', 'The whole order ("yes" or empty)', 'yes'),
+        variable('partOfOrder', 'A part of the order ("yes" or empty)', ''),
+        variable('withdrawnItems', 'Products', '1 × Cordless drill'),
+        variable('confirmationEmail', 'E-mail address on the statement', 'ewa@example.com'),
+        variable('caseReference', 'Case reference', '#3F9A21C0'),
+        variable('caseUrl', 'Link to the case in the customer account', 'https://shop.example.com/returns/…'),
+      ],
+    },
+    {
+      code: 'return_withdrawal_cancelled',
+      name: 'Withdrawal from the contract cancelled (to the customer)',
+      group: 'returns',
+      variables: [
+        variable('byCustomer', 'The customer cancelled it ("yes" or empty)', 'yes'),
+        variable('byShop', 'The shop cancelled it ("yes" or empty)', ''),
+        variable('orderNumber', 'Order number', 'ORD-1042'),
+        variable('submittedAt', 'Received at, with the time zone', '13 Nov 2026, 10:30 CET'),
+        variable('withdrawnItems', 'Products', '1 × Cordless drill'),
+        variable('withdrawUntil', 'Last day to withdraw again (or empty)', '27 Nov 2026'),
+        variable('orderUrl', 'Link to the order in the customer account', 'https://shop.example.com/orders/…'),
+      ],
+    },
     {
       code: 'return_comment_added',
       name: 'Message on a return or complaint (to the customer)',
@@ -650,6 +682,9 @@ export const manifest = defineModuleManifest({
    */
   errorCodes: [
     { code: 'RETURN_LINE_NOT_RETURNABLE' },
+    // Issue #905 — `details.reason` says why; the sentence is one.
+    { code: 'RETURN_WITHDRAWAL_UNAVAILABLE' },
+    { code: 'RETURN_WITHDRAWAL_CANCELLED' },
     { code: 'RETURN_SAVED_VIEW_NAME_TAKEN' },
     { code: 'RETURN_ALTERNATIVE_RESOLUTION_CONSENT_REQUIRED' },
     // Issue #625 (#86) — business-state refusals that were `VALIDATION_FAILED`.

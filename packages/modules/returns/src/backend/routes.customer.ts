@@ -8,6 +8,7 @@ import {
   customerAddCommentRequestSchema,
   organizationPermissionPreHandler,
   selectReturnDeliveryMethodRequestSchema,
+  submitWithdrawalRequestSchema,
   type OrganizationPermissionGuardRequest,
   type OrganizationPermissionPort,
 } from '@endora-commerce/contracts';
@@ -127,6 +128,42 @@ export async function registerReturnsCustomerRoutes(
         customerContextOf(request, resolveCustomerAccountId),
       );
       return { data };
+    },
+  );
+
+  // Issue #905 (design §5.2, §5.3) — the consumer's withdrawal function. Only the account that
+  // placed the order reaches either; no organization permission is asked, because the right is the
+  // consumer's and outlives a conversion to a company account.
+  app.get<{ Params: { orderId: string } }>(
+    '/api/v1/orders/:orderId/withdrawal',
+    { preHandler: requireCustomer },
+    async (request) => {
+      const data = await caseService.withdrawalAvailability(
+        request.params.orderId,
+        customerContextOf(request, resolveCustomerAccountId),
+      );
+      return { data };
+    },
+  );
+
+  app.post<{ Params: { orderId: string } }>(
+    '/api/v1/orders/:orderId/withdrawal',
+    { preHandler: requireCustomer, schema: { body: submitWithdrawalRequestSchema } },
+    async (request, reply) => {
+      const channel = getResolvedChannel(request);
+      const filed = await caseService.submitWithdrawal(
+        request.params.orderId,
+        submitWithdrawalRequestSchema.parse(request.body),
+        customerContextOf(request, resolveCustomerAccountId),
+        {
+          channel: { id: channel.id, defaultCurrency: channel.defaultCurrency },
+          language: await request.responseLanguage(),
+          audience: productAudienceOf(request),
+        },
+      );
+      // A repeated `submissionId` answers the statement already received.
+      reply.status(filed.created ? 201 : 200);
+      return { data: filed.result };
     },
   );
 

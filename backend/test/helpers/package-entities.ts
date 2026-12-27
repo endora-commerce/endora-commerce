@@ -54,6 +54,7 @@ import type { NewsletterSuppression as NewsletterSuppressionRow } from '../../..
 import type { NewsletterTag as NewsletterTagRow } from '../../../packages/modules/newsletter/src/backend/entities/newsletter-tag.entity.js';
 import type { PromptActionRequest as PromptActionRequestRow } from '../../../packages/modules/prompt_actions/src/backend/entities/prompt-action-request.entity.js';
 import type { Refund as RefundRow } from '../../../packages/modules/returns/src/backend/entities/refund.entity.js';
+import type { ReturnWithdrawalStatement as ReturnWithdrawalStatementRow } from '../../../packages/modules/returns/src/backend/entities/return-withdrawal-statement.entity.js';
 import type { ReturnCase as ReturnCaseRow } from '../../../packages/modules/returns/src/backend/entities/return-case.entity.js';
 import type { ReturnCaseAttachment as ReturnCaseAttachmentRow } from '../../../packages/modules/returns/src/backend/entities/return-case-attachment.entity.js';
 import type { ReturnCaseClause as ReturnCaseClauseRow } from '../../../packages/modules/returns/src/backend/entities/return-case-clause.entity.js';
@@ -639,6 +640,11 @@ export const ReturnGuestVerification = classNamed<ReturnGuestVerificationRow>(
   installedModuleEntities,
   'returns',
   'ReturnGuestVerification',
+);
+export const ReturnWithdrawalStatement = classNamed<ReturnWithdrawalStatementRow>(
+  installedModuleEntities,
+  'returns',
+  'ReturnWithdrawalStatement',
 );
 export const ReturnReason = classNamed<ReturnReasonRow>(
   installedModuleEntities,

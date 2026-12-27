@@ -35,6 +35,12 @@ export const RETURN_CASE_AUDIT_KEYS: ReadonlySet<string> = new Set([
   'attachmentCount',
   'clauseCount',
   'consumerWithdrawal',
+  // Issue #905, `return_case.create`: the withdrawal statement by id, its door and scope by code,
+  // and whether it came within the statutory period — never the name, the address or a product.
+  'withdrawalStatementId',
+  'withdrawalChannel',
+  'withdrawalScope',
+  'withinStatutoryPeriod',
   // Who filed or wrote it when that is not the actor: `'guest'`, and the guest's session by id.
   'by',
   'guestSessionId',

@@ -7,6 +7,7 @@ import { withoutDeductionReasons } from '../domain/settlement-decision.js';
 import { ReturnCase } from '../entities/return-case.entity.js';
 import { ReturnCaseAttachment } from '../entities/return-case-attachment.entity.js';
 import { ReturnCaseItem } from '../entities/return-case-item.entity.js';
+import { ReturnWithdrawalStatement } from '../entities/return-withdrawal-statement.entity.js';
 
 /**
  * Erasing a customer's personal data from their return cases
@@ -197,12 +198,19 @@ export function eraseReturnPersonalDataCommand(
         );
         await em.nativeUpdate(ReturnCaseItem, { returnCaseId: { $in: caseIds }, deductionReason: { $ne: null } }, { deductionReason: null });
         await eraseDecisionReasons(em, caseIds);
+        // Issue #905 (owner ruling of 2026-11-07) — a withdrawal statement is the shop's
+        // evidence and stays; the name and the address of who sent it do not.
+        await em.nativeUpdate(
+          ReturnWithdrawalStatement,
+          { returnCaseId: { $in: caseIds } },
+          { consumerName: null, confirmationEmail: null },
+        );
       }
       if (fileIds.length > 0) await em.nativeDelete(ReturnCaseAttachment, { id: { $in: fileIds } });
       return {
         result: caseIds.length,
         before: null,
-        after: { caseCount: caseIds.length, attachmentCount: fileIds.length, fields: ['contact', 'returnAddress', 'deductionReason'] },
+        after: { caseCount: caseIds.length, attachmentCount: fileIds.length, fields: ['contact', 'returnAddress', 'deductionReason', 'consumerName', 'confirmationEmail'] },
       };
     },
   };

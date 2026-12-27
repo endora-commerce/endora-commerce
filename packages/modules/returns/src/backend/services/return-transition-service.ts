@@ -6,8 +6,10 @@ import type { Command, CommandBus } from '@endora-commerce/platform/commands';
 import type { EventBus } from '@endora-commerce/platform/events';
 import { HttpError } from '@endora-commerce/platform/http';
 import { ReturnCase } from '../entities/return-case.entity.js';
+import { ReturnWithdrawalStatement } from '../entities/return-withdrawal-statement.entity.js';
 import {
   RETURN_STATUS_AUTHORIZED,
+  RETURN_STATUS_CANCELLED,
   RETURN_STATUS_REJECTED,
   RETURN_STATUS_RESOLVED,
   type ReturnStatusGraph,
@@ -263,6 +265,13 @@ export class ReturnTransitionService {
       await this.notifySafely(rc, 'return_authorized', () => this.entryEffects.notifier?.authorized(rc));
     } else if (to === RETURN_STATUS_REJECTED) {
       await this.notifySafely(rc, 'return_rejected', () => this.entryEffects.notifier?.rejected(rc));
+    } else if (to === RETURN_STATUS_CANCELLED && (await this.hasStatement(rc))) {
+      // Issue #905 — a cancelled withdrawal has its own e-mail, whoever cancelled it.
+      await this.entryEffects.enqueueNotification?.({
+        kind: 'withdrawal_cancelled',
+        returnCaseId: rc.id,
+        by: actor.kind === 'customer' ? 'customer' : 'shop',
+      });
     } else if (graph.get(to)?.notifyCustomerOnEntry && actor.kind !== 'customer') {
       // FR-A31 — the status e-mail, for an entry an operator or the platform made;
       // never for the customer's own transition (D-13). Filing creates a case in the
@@ -274,6 +283,12 @@ export class ReturnTransitionService {
         eventId: event.eventId,
       });
     }
+  }
+
+  /** Whether the case was filed with a withdrawal statement (issue #905). */
+  private async hasStatement(rc: ReturnCase): Promise<boolean> {
+    if (rc.consumerWithdrawal !== true) return false;
+    return (await this.emFactory().count(ReturnWithdrawalStatement, { returnCaseId: rc.id })) > 0;
   }
 
   /**

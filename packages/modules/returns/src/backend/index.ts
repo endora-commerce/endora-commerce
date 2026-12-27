@@ -89,10 +89,12 @@ import {
   RETURN_REJECTED_DEFAULT,
   RETURN_STATUS_ENTERED_DEFAULT,
   RETURN_SUBMITTED_DEFAULT,
+  RETURN_WITHDRAWAL_ACKNOWLEDGEMENT_DEFAULT,
+  RETURN_WITHDRAWAL_CANCELLED_DEFAULT,
 } from './email-templates/transactional-defaults.js';
 import { RETURNS_DEFAULT_TIME_ZONE, RETURNS_SETTING_CODES } from '../manifest.js';
 import { isKnownTimeZone } from './services/time-zone-validator.js';
-import { createAdminBell } from './services/notifications/admin-bell.js';
+import { createAdminBell, type AdminBell } from './services/notifications/admin-bell.js';
 import { createGuestLinks, type GuestLinkSeal, type GuestLinks } from './services/guest/guest-tracking-link.js';
 import { createGuestAvailability, type GuestAvailability } from './services/guest/guest-availability.js';
 import { GuestVerificationService } from './services/guest/guest-verification-service.js';
@@ -132,6 +134,12 @@ import {
   RETURNS_MERGE_PARTICIPATION_KEY,
   ReturnsOrganizationMergeParticipant,
 } from './merge/organization-merge-participant.js';
+import { WithdrawalAcknowledgementService } from './services/withdrawal-acknowledgement-service.js';
+import {
+  RETURNS_ACKNOWLEDGEMENT_SCOPE_REASON,
+  startReturnsWithdrawals,
+  type ReturnsWithdrawalsJobDeps,
+} from './workers/returns-withdrawals-worker.js';
 
 /**
  * `returns` — four settlement ports and a dead callback (feature 072, wave 2,
@@ -217,11 +225,14 @@ export interface ReturnsCradle {
   /** The language of the messages to the person who filed a case (issue #3346). */
   readonly returnsCaseLanguage: CaseLanguageResolver;
   readonly returnsNotificationProducer: ReturnsNotificationProducer;
+  readonly returnsAdminBell: AdminBell;
   readonly returnsNotificationDispatch: ReturnsNotificationDispatch;
   readonly returnsNotificationProcessor: (job: ReturnsNotificationJobLike) => Promise<unknown>;
   // --- Erasure and maintenance (180 research R-15) ---
   readonly returnsErasureService: ReturnErasureService;
   readonly returnsMaintenanceDeps: ReturnsMaintenanceJobDeps;
+  /** Issue #905 — the hourly passes a consumer's withdrawal needs. */
+  readonly returnsWithdrawalsDeps: ReturnsWithdrawalsJobDeps;
   // --- Guest complaints (`specs/181-guest-complaints/`) ---
   /**
    * The platform's purpose-bound seal (`cursorSeal`, owner ruling of 2026-11-16, research
@@ -369,6 +380,7 @@ export function registerModule(ctx: ModuleContext): void {
           // comment and a transition into a marked status each enqueue a job.
           enqueueNotification: enqueueAfterCommit(ctx, () => cradle().returnsNotificationProducer),
           adminUsers: lazyPort<AdminUserReadPort>(ctx, 'adminUserReadPort'),
+          customers: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
           // 180 phase B — a no-order line's product (R-17) and the attachments' bytes
           // (R-12). Both owners are non-deactivatable.
           catalog: lazyPort<CatalogProductAvailabilityPort>(ctx, 'catalogProductAvailabilityPort'),
@@ -433,8 +445,22 @@ export function registerModule(ctx: ModuleContext): void {
     returnsNotificationProducer: ctx
       .asFunction(({ moduleQueueRedis }: ReturnsCradle) => createReturnsNotificationProducer(moduleQueueRedis))
       .singleton(),
+    returnsAdminBell: ctx
+      .asFunction(() =>
+        createAdminBell({
+          // `degrades-without` (R-3): asked first, never caught as a refusal.
+          isPresent: () => effectiveState.isPresent('admin_notifications'),
+          adminUsers: lazyPort<AdminUserReadPort>(ctx, 'adminUserReadPort'),
+          permissions: lazyPort<PermissionReadPort>(ctx, 'permissionService'),
+          notifications: lazyPort<AdminNotificationRecordPort>(ctx, 'adminNotificationRecordPort'),
+          // 181 FR-051 — a guest case's bell reaches only unrestricted administrators;
+          // `organizations` is a binding dependency and `nonDeactivatable`.
+          tenantScope: lazyPort<AdminTenantScopePort>(ctx, 'adminTenantScopePort'),
+        }),
+      )
+      .singleton(),
     returnsNotificationDispatch: ctx
-      .asFunction(({ emFactory, returnsStorefrontOrigin, returnsCaseLanguage, returnsGuestLinks }: ReturnsCradle) => {
+      .asFunction(({ emFactory, returnsAdminBell, returnsStorefrontOrigin, returnsCaseLanguage, returnsGuestLinks }: ReturnsCradle) => {
         const settings = lazyPort<ReturnsModuleOptions['settingsService']>(ctx, 'settingsReadPort');
         return new ReturnsNotificationDispatch({
           isPresent: () => effectiveState.isPresent('returns'),
@@ -455,16 +481,7 @@ export function registerModule(ctx: ModuleContext): void {
             }
           },
           newCaseRecipients: createNewCaseRecipientResolver({ settings }),
-          bell: createAdminBell({
-            // `degrades-without` (R-3): asked first, never caught as a refusal.
-            isPresent: () => effectiveState.isPresent('admin_notifications'),
-            adminUsers: lazyPort<AdminUserReadPort>(ctx, 'adminUserReadPort'),
-            permissions: lazyPort<PermissionReadPort>(ctx, 'permissionService'),
-            notifications: lazyPort<AdminNotificationRecordPort>(ctx, 'adminNotificationRecordPort'),
-            // 181 FR-051 — a guest case's bell reaches only unrestricted administrators;
-            // `organizations` is a binding dependency and `nonDeactivatable`.
-            tenantScope: lazyPort<AdminTenantScopePort>(ctx, 'adminTenantScopePort'),
-          }),
+          bell: returnsAdminBell,
           guestLinks: returnsGuestLinks,
           // 181 FR-050 — "{name} (guest)" in the e-mail's language, any enabled
           // one (issue #2605); a language that is not enabled reads English.
@@ -572,6 +589,27 @@ export function registerModule(ctx: ModuleContext): void {
         }),
       )
       .singleton(),
+    returnsWithdrawalsDeps: ctx
+      .asFunction(({ emFactory, returnsAdminBell, returnsNotificationDispatch }: ReturnsCradle): ReturnsWithdrawalsJobDeps => {
+        const acknowledgements = new WithdrawalAcknowledgementService({
+          emFactory,
+          acknowledge: (returnCaseId) => returnsNotificationDispatch.acknowledge(returnCaseId),
+          bell: returnsAdminBell,
+          log: ctx.log,
+        });
+        return {
+          isPresent: () => effectiveState.isPresent('returns'),
+          passes: [
+            {
+              scopeReason: RETURNS_ACKNOWLEDGEMENT_SCOPE_REASON,
+              hasWork: (now) => acknowledgements.hasUnsent(now),
+              run: (now) => acknowledgements.resend(now),
+            },
+          ],
+          log: ctx.log,
+        };
+      })
+      .singleton(),
   });
 
   ctx.subscribe(CUSTOMER_ACCOUNT_ANONYMIZED_EVENT, async (payload) => {
@@ -583,6 +621,13 @@ export function registerModule(ctx: ModuleContext): void {
     const cradle = ctx.cradle<ReturnsCradle>();
     await startReturnsMaintenance({
       deps: cradle.returnsMaintenanceDeps,
+      processRunsWorkers: cradle.processRunsWorkers,
+      moduleQueueRedis: cradle.moduleQueueRedis,
+      attach: (worker) => ctx.worker(worker, { logger: app.log }),
+      onClose: (close) => app.addHook('onClose', close),
+    });
+    await startReturnsWithdrawals({
+      deps: cradle.returnsWithdrawalsDeps,
       processRunsWorkers: cradle.processRunsWorkers,
       moduleQueueRedis: cradle.moduleQueueRedis,
       attach: (worker) => ctx.worker(worker, { logger: app.log }),
@@ -729,6 +774,8 @@ export function registerModule(ctx: ModuleContext): void {
     defaults.register('return_rejected', RETURN_REJECTED_DEFAULT, 'returns');
     defaults.register('return_new_case', RETURN_NEW_CASE_DEFAULT, 'returns');
     defaults.register('return_submitted', RETURN_SUBMITTED_DEFAULT, 'returns');
+    defaults.register('return_withdrawal_acknowledgement', RETURN_WITHDRAWAL_ACKNOWLEDGEMENT_DEFAULT, 'returns');
+    defaults.register('return_withdrawal_cancelled', RETURN_WITHDRAWAL_CANCELLED_DEFAULT, 'returns');
     defaults.register('return_comment_added', RETURN_COMMENT_ADDED_DEFAULT, 'returns');
     defaults.register('return_status_entered', RETURN_STATUS_ENTERED_DEFAULT, 'returns');
     defaults.register('return_guest_verification', RETURN_GUEST_VERIFICATION_DEFAULT, 'returns');

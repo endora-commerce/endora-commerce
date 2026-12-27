@@ -15,9 +15,8 @@ import { OrgScoped } from '@endora-commerce/platform/tenancy';
  * nullable columns of their own: the statement is kept after the customer is
  * anonymised, without them (owner ruling on #905, 2026-11-07).
  *
- * The table arrives with the rest of the consumer-withdrawal schema; the
- * withdrawal function that writes it comes in a later change, so nothing writes
- * a row yet.
+ * Written inside `return_case.create`, by the withdrawal function and by a
+ * return the placer of a consumer's order files through the returns form.
  */
 @OrgScoped()
 @Entity({ tableName: 'return_withdrawal_statements' })

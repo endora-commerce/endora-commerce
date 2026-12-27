@@ -47,6 +47,24 @@ export function customerMessageFor(rc: MessageCase, accountCode: AccountMessageC
   return { audience: 'guest', code: GUEST_TWINS[accountCode], to };
 }
 
+/** Who a withdrawal's acknowledgement goes to (issue #905): the e-mail that replaces `return_submitted`. */
+export interface AcknowledgementAddresses {
+  /** The address the consumer stated; `null` once it is erased. */
+  readonly stated: string | null;
+  /** The account's own address when it is another one: a mistyped address leaves the consumer their proof. */
+  readonly account: string | null;
+}
+
+export function acknowledgementAddresses(
+  statementEmail: string | null,
+  account: { email: string; deletedAt: Date | null; anonymizedAt: Date | null } | null,
+): AcknowledgementAddresses {
+  const stated = statementEmail?.trim() || null;
+  const own = account && account.deletedAt === null && account.anonymizedAt === null ? account.email.trim() : '';
+  const same = stated !== null && stated.toLowerCase() === own.toLowerCase();
+  return { stated, account: stated === null || own === '' || same ? null : own };
+}
+
 /** `<base>/returns/track/<token>`, or `''` without a base — what every guest twin carries (FR-044). */
 export function trackingUrlOf(base: string | null | undefined, token: string): string {
   const trimmed = (base ?? '').trim().replace(/\/+$/, '');

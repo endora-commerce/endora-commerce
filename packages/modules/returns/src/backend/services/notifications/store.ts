@@ -4,6 +4,7 @@ import { ReturnCaseComment } from '../../entities/return-case-comment.entity.js'
 import { ReturnCaseItem } from '../../entities/return-case-item.entity.js';
 import { ReturnGuestVerification } from '../../entities/return-guest-verification.entity.js';
 import { ReturnStatus } from '../../entities/return-status.entity.js';
+import { ReturnWithdrawalStatement } from '../../entities/return-withdrawal-statement.entity.js';
 import type { NotificationStore } from './dispatch.js';
 
 /**
@@ -36,6 +37,30 @@ export function createNotificationStore(emFactory: () => EntityManager): Notific
         trackingVersion: rc.trackingVersion ?? null,
         language: rc.language ?? null,
       };
+    },
+    async loadStatement(returnCaseId) {
+      const row = await emFactory().findOne(ReturnWithdrawalStatement, { returnCaseId });
+      if (!row) return null;
+      return {
+        id: row.id,
+        submittedAt: row.submittedAt,
+        consumerName: row.consumerName ?? null,
+        confirmationEmail: row.confirmationEmail ?? null,
+        orderNumber: row.orderNumber,
+        wholeOrder: row.scope === 'whole_order',
+        lines: row.lines,
+        periodEndsAt: row.periodEndsAt ?? null,
+        acknowledgementSentAt: row.acknowledgementSentAt ?? null,
+      };
+    },
+    async markAcknowledged(statementId, at) {
+      // command-coverage-ignore: when the statement's own e-mail went out is a delivery record
+      // written by the worker, not a change anybody made.
+      await emFactory().nativeUpdate(
+        ReturnWithdrawalStatement,
+        { id: statementId, acknowledgementSentAt: null },
+        { acknowledgementSentAt: at },
+      );
     },
     async loadGuestVerification(verificationId) {
       const row = await emFactory().findOne(ReturnGuestVerification, { id: verificationId });
