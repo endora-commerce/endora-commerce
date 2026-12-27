@@ -75,10 +75,10 @@ export function JoinRequestsTab({
   const date = (value: string | null): string => (value ? new Date(value).toLocaleDateString(locale) : '—');
   return (
     <section aria-labelledby="join-requests-heading">
-      <h3 id="join-requests-heading">{t('account.joinRequests.heading')}</h3>
+      <h2 id="join-requests-heading">{t('account.joinRequests.heading')}</h2>
       <p className="text-muted">{t('account.joinRequests.intro')}</p>
 
-      <h4>{t('account.joinRequests.pending.heading')}</h4>
+      <h3>{t('account.joinRequests.pending.heading')}</h3>
       {pending.length === 0 ? (
         <p>{t('account.joinRequests.pending.empty')}</p>
       ) : (
@@ -130,7 +130,7 @@ export function JoinRequestsTab({
 
       {decided.length > 0 ? (
         <>
-          <h4>{t('account.joinRequests.decided.heading')}</h4>
+          <h3>{t('account.joinRequests.decided.heading')}</h3>
           <TableScroll label={t('account.joinRequests.decided.heading')}>
             <table className="b2b-account__table">
               <thead>

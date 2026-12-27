@@ -100,6 +100,16 @@ describe('product visibility configuration API — contract (spec 202)', () => {
     expect(await roleIn(other.roleId)).toMatchObject({ effect: 'unrestricted', handlesQuoteRequests: false });
   });
 
+  it('issue #3238 — a role reading quote requests through rfqs:read alone is reported as a handler is', async () => {
+    const reader = await roleWith(h, ['catalog:read', 'rfqs:read']);
+    await call(h, 'PUT', `/role-mappings/${reader.roleId}`, { payload: { target: null } });
+    const overview = productVisibilityOverviewResponseSchema.parse((await call(h, 'GET', '/overview')).body.data);
+    expect(overview.roles.find((r) => r.roleId === reader.roleId)).toMatchObject({
+      effect: 'sees_no_products',
+      handlesQuoteRequests: true,
+    });
+  });
+
   it('the module’s refusals are the platform’s error envelope', async () => {
     const created = await call(h, 'POST', '/categories', {
       payload: { name: 'In use', conditions: [{ currencyCode: 'EUR', threshold: 'gt_zero' }] },

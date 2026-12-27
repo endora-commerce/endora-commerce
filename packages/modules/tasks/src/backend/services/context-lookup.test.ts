@@ -97,29 +97,31 @@ describe('lookupContexts', () => {
 });
 
 describe('lookupFilterContexts (issue #502)', () => {
-  const viewer = { adminUserId: null, seePrivate: false };
-  const seeing = (contextType: string, ids: string[]) => ({
-    scope: vi.fn(async () => ({ unrestricted: false as const, contexts: [{ contextType, ids }], viewer })),
+  const seeing = (ids: string[]) => ({
     canSeeContext: vi.fn(async (task: { contextId: string | null }) => ids.includes(task.contextId ?? '')),
   });
 
-  it('answers only what the list’s own visibility lets through, whatever the descriptor finds', async () => {
-    const searching = { ...scanning('project', []), search: vi.fn(async () => [hit(2, 'P-2'), hit(1, 'P-1'), hit(3, 'P-3')]) };
-    const found = await lookupFilterContexts(registryOf(searching), seeing('project', [id(1), id(3)]), { q: ' p ' });
+  it('asks a searching descriptor once for one bounded page, and never lists every context the caller may see', async () => {
+    const searching = { ...scanning('project', []), search: vi.fn(async () => [hit(2, 'P-2'), hit(1, 'P-1')]) };
+    const found = await lookupFilterContexts(registryOf(searching), seeing([]), { q: ' p ' });
+    expect(searching.search).toHaveBeenCalledTimes(1);
     expect(searching.search).toHaveBeenCalledWith({ q: 'p', limit: CONTEXT_LOOKUP_LIMIT, changeableOnly: false });
-    expect(found.map((option) => option.label)).toEqual(['P-1', 'P-3']);
+    expect(searching.allVisibleContextIds).not.toHaveBeenCalled();
+    expect(searching.describe).not.toHaveBeenCalled();
+    expect(found.map((option) => option.label)).toEqual(['P-1', 'P-2']);
   });
 
-  it('scans a descriptor without search over those ids only, and asks nobody what may be changed', async () => {
+  it('scans a descriptor without search over the ids the caller may see only, and asks nobody what may be changed', async () => {
     const legacy = scanning('legacy', ['Żółw', 'zolwik', 'Other', 'Zółty'], () => false);
-    const found = await lookupFilterContexts(registryOf(legacy), seeing('legacy', [id(0), id(2), id(3)]), { q: 'zol' });
+    legacy.allVisibleContextIds.mockResolvedValue([id(0), id(2), id(3)]);
+    const found = await lookupFilterContexts(registryOf(legacy), seeing([]), { q: 'zol' });
     expect(found.map((option) => option.label)).toEqual(['Zółty', 'Żółw']);
     expect(legacy.canChangeTasks).not.toHaveBeenCalled();
   });
 
   it('describes one context by id only when the list’s rule shows it', async () => {
     const legacy = scanning('legacy', ['A', 'B']);
-    const visibility = seeing('legacy', [id(0)]);
+    const visibility = seeing([id(0)]);
     const one = (n: number) => lookupFilterContexts(registryOf(legacy), visibility, { contextType: 'legacy', contextId: id(n) });
     expect((await one(0)).map((option) => option.label)).toEqual(['A']);
     expect(await one(1)).toEqual([]);

@@ -6,6 +6,7 @@ import {
   countChangedCells,
   saveScopedValuesRequestSchema,
   scopedValueChangesSchema,
+  scopedValuesDataSchema,
 } from './product-scoped-values.js';
 import { fieldPathSchema, productScopedWriteInputSchema } from './product-scopes.js';
 import { scopedWrite, toScopedWriteOp, validateScopedWrite } from './scoped-write-encoding.js';
@@ -209,5 +210,26 @@ describe('220 — the product save carries the page directives (directives-api.m
 
   it('counts the directives as changed cells', () => {
     expect(countChangedCells({ seo: { robots: 'NOINDEX, FOLLOW', canonical: 'self', title: 'T' } })).toBe(3);
+  });
+});
+
+describe('#1336 — a scoped-values attribute entry carries its admin access (175 FR-036)', () => {
+  const entry = scopedValuesDataSchema.shape.attributes.element;
+  const base = {
+    key: 'erp_code',
+    label: { 'en-US': 'ERP code' },
+    valueType: 'string',
+    isRequired: false,
+    view: { value: null, source: 'absent', levels: ['G'], supportedHere: true, required: false },
+  };
+
+  it.each(['edit', 'read', 'hidden'] as const)('accepts %s and keeps it', (adminAccess) => {
+    const parsed = entry.parse({ ...base, adminAccess });
+    expect(parsed.adminAccess).toBe(adminAccess);
+  });
+
+  it('accepts an entry without it (an older read), and refuses an unknown level', () => {
+    expect(entry.safeParse(base).success).toBe(true);
+    expect(entry.safeParse({ ...base, adminAccess: 'secret' }).success).toBe(false);
   });
 });

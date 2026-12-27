@@ -30,6 +30,7 @@ import {
   TableRow,
 } from '@endora-commerce/admin-kit/ui';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import type { CustomFieldAdminAccess } from '@endora-commerce/contracts';
 import { lookupProductLabels, type ProductLabel } from '../lib/product-labels.js';
 import { unchangedResultCount } from '../lib/bulk-result-outcome.js';
 
@@ -40,7 +41,8 @@ import { unchangedResultCount } from '../lib/bulk-result-outcome.js';
  * admin clicks "Bulk Edit" from the selection toolbar. Each field-group
  * starts in an "untouched" state — only modified fields are sent to the
  * backend. Attributes flagged `mass_editable=true` are fetched once on
- * open via `/attributes/by-flag?flag=isMassEditable`.
+ * open via `/attributes/by-flag?flag=isMassEditable`; a read-only or hidden one (feature 175
+ * FR-036, issue #1336) is not offered — the API still writes it, the panel does not.
  *
  * Feature 155 (US5; FR-003, FR-004, FR-034) — a "Returnable" group sets the flag on every
  * selected product. Products are not returnable until marked, existing ones included, so
@@ -84,6 +86,8 @@ interface AdminAttributeSummary {
   label: Record<string, string>;
   labelDefault: string;
   valueType: string;
+  /** Feature 175 (FR-036); absent from an older answer, which means `edit`. */
+  adminAccess?: CustomFieldAdminAccess;
 }
 
 interface SalesChannel {
@@ -292,7 +296,8 @@ export function ProductsBulkEditDialog(props: ProductsBulkEditDialogProps): Reac
             .catch(() => ({ data: [] as AttributeSetSummary[] })),
         ]);
         if (cancelled) return;
-        setAttrs(attrRes.data?.items ?? []);
+        // Issue #1336 — a read-only or hidden attribute is not edited from the admin panel.
+        setAttrs((attrRes.data?.items ?? []).filter((a) => (a.adminAccess ?? 'edit') === 'edit'));
         setChannels(chRes.items ?? chRes.data ?? []);
         setCategories(catRes.data ?? []);
         setAttributeSets(setRes.data ?? []);

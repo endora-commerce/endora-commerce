@@ -75,6 +75,20 @@ export class NewsletterAccountLinkService {
     return new Set(subscribers.filter((row) => others.has(row.email)).map((row) => row.id));
   }
 
+  /**
+   * The other account that has verified the subscriber's address, `null` when
+   * none has. Its id only where the caller's own scope reaches it.
+   */
+  async verifiedBy(subscriber: {
+    readonly email: string;
+    readonly customerAccountId?: string | null;
+  }): Promise<{ readonly customerAccountId: string | null } | null> {
+    const [holder] = await this.holders([subscriber.email]);
+    if (!holder || holder.customerAccountId === subscriber.customerAccountId) return null;
+    const reached = await this.deps.customerAccounts.findById(holder.customerAccountId);
+    return { customerAccountId: reached?.id ?? null };
+  }
+
   private holders(emails: readonly string[]): Promise<readonly VerifiedCustomerAddress[]> {
     return inSystemScope(NEWSLETTER_HELD_REASON, () => this.deps.customerAccounts.findVerifiedByEmails(emails));
   }
