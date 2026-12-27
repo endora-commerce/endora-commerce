@@ -145,7 +145,7 @@ function harness(
   const set = CUSTOMER_ACCOUNT_FIELD_SET;
 
   // The real registration, its erasure included.
-  const forms = new FormRegistry();
+  const forms = new FormRegistry({ permissionChecker: () => undefined });
   forms.registerFieldSets('customer_accounts', [customerAccountFieldSetRegistration]);
   forms.seal({
     fieldSets: [{ moduleId: 'customer_accounts', set }],

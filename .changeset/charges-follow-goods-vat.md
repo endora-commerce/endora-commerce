@@ -25,7 +25,6 @@ What changes in the data:
 - When the products are free, or cost too little to take a rounding difference, a charge can be lowered by it. The previews and the order carry the lowered amount.
 - `chargeLines` holds the split of both charges as the order stored it, and `orders.vat_method` is `per_rate_charges`.
 - An invoice, a proforma or a correction can hold several lines of the kind `delivery` or `payment_surcharge`, one per rate. Every line of a correction now records its `lineKind`; its goods, price reduction and discount lines used to carry `null`.
-- **The proforma opened at placement lists every line of the order**, built as the invoice's lines are: the goods, the delivery and the surcharge per rate. It is worded in the languages of the order's documents. It used to state the total alone. A proforma already opened stays as it is. `InvoicePlacementApplyPort.createProformaForOrder` takes the placed order and its items as the optional `contents`; without it the proforma states the total alone, as before.
 - `OrderRecord.vatMethod` is new and optional.
 - `OrderReturnContext.chargeLines` is new and required: an overlay that builds this context must set it. `null` says the charges carry no VAT. `OrderReturnContext.vatMethod` stays `per_rate` for the new orders.
 

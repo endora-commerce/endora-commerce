@@ -699,6 +699,7 @@
   "errors.SCOPED_VALUE_INVALID.canonical_target_self": "The canonical page cannot be saved: the product cannot point to itself. Choose “This page” instead.",
   "errors.SCOPED_VALUE_INVALID.canonical_target_missing": "The canonical page cannot be saved: the chosen page no longer exists. Choose another page.",
   "errors.GLOBAL_ONLY_FIELD": "Some of these fields are the same in every sales channel and language. Switch to the global scope to change them.",
+  "errors.CHANNEL_LANGUAGE_URL_KEY_CONFLICTS": "This sales channel cannot offer {languages} yet: some of its products would then share a URL key with another product there. Number of products: {total}, for example: {examples}. First give them their own URL key for the whole channel, not for one language.",
   "errors.URL_KEY_TAKEN": "This URL key is already used by another product in this sales channel. A URL key belongs to one product per channel, in every language. Choose a different URL key.",
   "errors.URL_KEY_TAKEN.joins_channel": "This product cannot be added to the sales channel {channel}: its URL key {key} ({language}) is already used there by {product}. Give this product its own URL key on that channel, then add it.",
   "errors.URL_KEY_TAKEN.joins_channel_former": "This product cannot be added to the sales channel {channel}: its URL key {key} ({language}) is a former address of {product} there. Give this product another URL key on that channel, or take the former address over in the product editor, then add it.",

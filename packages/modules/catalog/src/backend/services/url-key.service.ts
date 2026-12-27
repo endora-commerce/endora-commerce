@@ -2,6 +2,8 @@ import { NO_PRODUCT_HIDDEN, type HiddenProducts } from './admin-product-visibili
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { randomUUID } from 'node:crypto';
 import {
+  CHANNEL_LANGUAGE_CONFLICTS_MAX,
+  CHANNEL_LANGUAGE_CONFLICTS_NAMED,
   ERROR_CODES,
   URL_REDIRECTS_PER_CHANNEL_MAX,
   normaliseUrlKey,
@@ -10,9 +12,11 @@ import {
   sameLanguage,
   toScopeChannel,
   isUuidShape,
+  type ChannelLanguageUrlKeyConflictsDetails,
   type ProductScopedValuesHookScope,
   type ProductUrlKeysResponse,
   type PutProductUrlKeysRequest,
+  type SalesChannelUpdateHookData,
   type ScopeChannel,
   type ScopeRef,
   type UrlKeyRedirectTakeoverRequiredDetails,
@@ -30,7 +34,7 @@ import { ProductUrlRedirect } from '../entities/product-url-redirect.entity.js';
 import { findProductUrlKeys, toProductUrlKeyRow } from './product-url-key-rows.js';
 import { channelUrlFactsOf } from './channel-url-facts.js';
 import { uuidArrayLiteral } from './sql-id-arrays.js';
-import { lockNotAvailable, withLockTimeout } from './lock-wait.js';
+import { deadlockDetected, lockNotAvailable, withLockTimeout } from './lock-wait.js';
 import { bumpScopeVersion } from './scoped-values-state.js';
 import { pendingChannelsFor, type GovernedChannelsSource } from './governed-pending.js';
 import { claimFormerProductSlug, moveFormerProductSlug } from './product-former-slugs.js';
@@ -58,8 +62,16 @@ import { claimFormerProductSlug, moveFormerProductSlug } from './product-former-
  * **Order of the locks**: sales channels, then products, then key texts, each sorted. Key writes and
  * joins of at most {@link JOIN_KEY_LOCKS_MAX} products share the channel, so they wait for each other
  * only over one product or one key; a larger join holds the channel alone and takes no other lock.
+ *
+ * A new product's slug is the exception: create and duplicate lock its candidates first
+ * ({@link allocateFreeSlug}) and the channels when the product joins them. No circle comes of it.
+ * They take the channels shared, so only a write that holds a channel alone makes them wait, and that
+ * one holds a single channel and no key: it waits for nothing they hold. While it waits itself, for
+ * a key write that wants one of the candidates, PostgreSQL lets the create pass ahead of it.
+ *
  * Under these locks every read is on the caller's `em`: a second connection may not be free while
- * others wait here, each holding one.
+ * others wait here, each holding one. Sales channels are read past its identity map: the caller may
+ * have loaded one before the lock, with the languages it had then.
  */
 
 const LOCK_PREFIX = 'catalog.url-key:';
@@ -95,6 +107,17 @@ export interface UrlRedirectAuditRow {
   languageCode: string;
   key: string;
 }
+
+/** A redirect as the set-based statements answer it. */
+interface UrlRedirectRow {
+  id: string;
+  product_id: string;
+  language_code: string;
+  key: string;
+}
+
+/** A change of a channel's languages may move a redirect of every product: its audit entry lists the first ones, and their number. */
+const AUDITED_REDIRECTS_MAX = 100;
 
 type KeyList = Array<{ channelId: string; languageCode: string | null; key: string }>;
 
@@ -144,7 +167,7 @@ export async function lockUrlKeys(em: EntityManager, keys: readonly string[], pr
 
 /**
  * `409 PRODUCT_URL_KEYS_BUSY`: a write waited its 5 s for a sales channel, a product or a key that
- * another one holds. Nothing was written; the client may repeat it.
+ * another one holds, or PostgreSQL ended it because the two waited for each other. Nothing was written; the client may repeat it.
  */
 function productUrlKeysBusy(): HttpError {
   return new HttpError(
@@ -158,7 +181,7 @@ async function orBusy(locking: Promise<void>): Promise<void> {
   try {
     await locking;
   } catch (err) {
-    throw lockNotAvailable(err) ? productUrlKeysBusy() : err;
+    throw lockNotAvailable(err) || deadlockDetected(err) ? productUrlKeysBusy() : err;
   }
 }
 
@@ -202,6 +225,43 @@ function offeredLanguage(alias: string, channel: ScopeChannel): { sql: string; p
   };
 }
 
+/** The claims (`product_id`, `key`, `language_code`) of products that join C: the keys that can open there. */
+function joinClaims(channel: ScopeChannel, productIds: readonly string[]): { sql: string; params: unknown[] } {
+  const ids = uuidArrayLiteral([...productIds]);
+  const slugUsed = slugUsedInChannel('p', channel);
+  const offered = offeredLanguage('k', channel);
+  return {
+    sql: `select k.product_id, k.key, k.language_code from product_url_keys k join products p on p.id = k.product_id
+           where k.sales_channel_id = ? and k.product_id = any(?::uuid[]) and p.deleted_at is null and ${offered.sql}
+          union all
+          select p.id, p.slug, null from products p where p.id = any(?::uuid[]) and p.deleted_at is null and ${slugUsed.sql}`,
+    params: [channel.id, ids, ...offered.params, ids, ...slugUsed.params],
+  };
+}
+
+/**
+ * A CTE `name` (id, key, shared, global): the key each member of C uses in each of its languages
+ * ({@link effectiveKeyAt}). `shared`: not that language's own; `global`: C has no key for the whole
+ * channel. Set-based: over a whole assortment, one lookup per product and language takes minutes.
+ */
+function keysUsedByMembers(
+  name: string,
+  channel: ScopeChannel,
+  members: { sql: string; params: readonly unknown[] },
+): { sql: string; params: unknown[] } {
+  return {
+    sql: `${name} as materialized (
+      select p.id, coalesce(lk.key, ck.key, p.slug) as key, lk.key is null as shared, ck.key is null as global
+        from products p
+        cross join (select distinct lower(code) as code from unnest(array[?]::text[]) as t(code)) l
+        left join (select product_id, key from product_url_keys where sales_channel_id = ? and language_code is null) ck on ck.product_id = p.id
+        left join (select product_id, lower(language_code) as code, key from product_url_keys where sales_channel_id = ? and language_code is not null) lk
+          on lk.product_id = p.id and lk.code = l.code
+       where p.deleted_at is null and p.id in (${members.sql}))`,
+    params: [[...channel.languages], channel.id, channel.id, ...members.params],
+  };
+}
+
 /**
  * The one statement of "taken in C by another product" (§1), for any number of claims
  * (`product_id`, `key`, `language_code`): a key row of C, the slug of a member where C uses it, or a
@@ -209,13 +269,14 @@ function offeredLanguage(alias: string, channel: ScopeChannel): { sql: string; p
  *
  * `offeredOnly` leaves out what is stored for a language C does not offer: no page answers there. It
  * is for a join, which writes no key. A key write counts those too, as the exclusion constraint does.
+ * `currentOnly` leaves out the redirects.
  */
 async function channelConflicts(
   em: EntityManager,
   membership: Pick<SalesChannelMembershipPort, 'entityIdsInChannelSubquery'>,
   channel: ScopeChannel,
   claims: { sql: string; params: readonly unknown[] },
-  { offeredOnly = false }: { offeredOnly?: boolean } = {},
+  { offeredOnly = false, currentOnly = false }: { offeredOnly?: boolean; currentOnly?: boolean } = {},
 ): Promise<
   Array<{ product_id: string; key: string; claim_language: string | null; holder_id: string; language_code: string | null; kind: 'current' | 'redirect' }>
 > {
@@ -235,11 +296,15 @@ async function channelConflicts(
      select c.product_id::text, c.key, c.language_code, p.id::text, null, 'current'
        from claims c join products p on p.slug = c.key and p.id <> c.product_id
       where p.deleted_at is null and p.id in (${members.sql}) and ${slugUsed.sql}
-     union all
+     ${
+       currentOnly
+         ? ''
+         : `union all
      select c.product_id::text, c.key, c.language_code, r.product_id::text, r.language_code, 'redirect'
        from claims c join product_url_redirects r on r.key = c.key and r.product_id <> c.product_id
-      where r.sales_channel_id = ? and ${ofRedirect.sql}`,
-    [...claims.params, channel.id, ...ofKey.params, ...members.params, ...slugUsed.params, channel.id, ...ofRedirect.params],
+      where r.sales_channel_id = ? and ${ofRedirect.sql}`
+     }`,
+    [...claims.params, channel.id, ...ofKey.params, ...members.params, ...slugUsed.params, ...(currentOnly ? [] : [channel.id, ...ofRedirect.params])],
   );
 }
 
@@ -411,7 +476,7 @@ export class UrlKeyService {
     await lockChannelKeys(em, [...written, ...all.map(({ id }) => id)], 'shared');
     await lockProducts(em, [productId]);
     // In turn, not `Promise.all`: `em` holds one pg client for the transaction (issue #1634).
-    const members = await this.membership.listChannelsForEntity('product', productId, { em });
+    const members = await this.membership.listChannelsForEntity('product', productId, { em: em.fork({ keepTransactionContext: true }) });
     const ownRows = await em.find(ProductUrlKey, { productId });
     const ownRedirects = await em.find(ProductUrlRedirect, { productId });
     // Spec 202 T070 (FR-093) — a governed channel the product is not on yet takes a key too
@@ -426,7 +491,7 @@ export class UrlKeyService {
     const away = new Map<string, ScopeChannel>();
     const awayIds = written.filter((id) => !channels.has(id));
     if (awayIds.length > 0) {
-      for (const channel of await em.find(SalesChannel, { id: { $in: awayIds } })) away.set(channel.id, toScopeChannel(channel));
+      for (const channel of await em.find(SalesChannel, { id: { $in: awayIds } }, { disableIdentityMap: true })) away.set(channel.id, toScopeChannel(channel));
     }
     const confirm = new Set(options.mode === 'interactive' ? (options.confirmTakeover ?? []).map(normaliseUrlKey) : []);
 
@@ -594,8 +659,21 @@ export class UrlKeyService {
         .filter(({ key }) => key !== '')
         .map((entry) => ({ channelId, ...entry }));
     });
+    // Another product may hold the text there, for a language the channel does not offer now: a join does
+    // not count such a key (issue #3268). It stays that product's, so no redirect takes it. A deleted
+    // product's keys are released and never come back.
+    const heldRows =
+      former.length === 0
+        ? []
+        : await em.execute<Array<{ channel_id: string; key: string }>>(
+            `select k.sales_channel_id::text as channel_id, k.key from product_url_keys k join products p on p.id = k.product_id
+              where p.deleted_at is null and k.product_id <> ? and k.sales_channel_id = any(?::uuid[]) and k.key = any(array[?]::text[])`,
+            [productId, uuidArrayLiteral([...new Set(former.map(({ channelId }) => channelId))]), [...new Set(former.map(({ key }) => key))]],
+          );
+    const heldThere = new Set(heldRows.map((row) => `${row.channel_id} ${row.key}`));
     for (const { channelId, languageCode, key } of former) {
       {
+        if (heldThere.has(`${channelId} ${key}`)) continue;
         if (live.some((row) => row.salesChannelId === channelId && sameLanguage(row.languageCode, languageCode) && row.key === key)) continue;
         const row = em.create(ProductUrlRedirect, { id: randomUUID(), productId, salesChannelId: channelId, languageCode, key, createdAt: new Date() });
         em.persist(row);
@@ -681,6 +759,27 @@ export class UrlKeyService {
   }
 
   /**
+   * The locks of products that join several channels in one transaction, ahead of
+   * {@link joinRefusals} for each of them: every channel, then every product, then every key.
+   */
+  async lockJoins(em: EntityManager, channelIds: readonly string[], productIds: readonly string[]): Promise<void> {
+    const oneByOne = productIds.length <= JOIN_KEY_LOCKS_MAX;
+    await lockChannelKeys(em, channelIds, oneByOne ? 'shared' : 'alone');
+    if (!oneByOne) return;
+    await lockProducts(em, productIds);
+    const keys: string[] = [];
+    for (const record of await em.find(SalesChannel, { id: { $in: [...channelIds] } }, { disableIdentityMap: true })) {
+      keys.push(...(await this.#keysOf(em, joinClaims(toScopeChannel(record), productIds))));
+    }
+    await lockProductKeys(em, keys);
+  }
+
+  async #keysOf(em: EntityManager, claims: { sql: string; params: unknown[] }): Promise<string[]> {
+    const rows = await em.execute<Array<{ key: string }>>(`select distinct c.key from (${claims.sql}) c`, claims.params);
+    return rows.map(({ key }) => key);
+  }
+
+  /**
    * Issue #3268 — the products that cannot join channel C, because a key they would have there is
    * another product's: `catalog`'s membership admission check. One statement for the whole batch, on
    * the transaction that adds the memberships, under the locks this file's head describes.
@@ -698,23 +797,11 @@ export class UrlKeyService {
     const oneByOne = request.productIds.length <= JOIN_KEY_LOCKS_MAX;
     await lockChannelKeys(em, [request.channelId], oneByOne ? 'shared' : 'alone');
     if (oneByOne) await lockProducts(em, request.productIds);
-    const record = await em.findOne(SalesChannel, { id: request.channelId });
+    const record = await em.findOne(SalesChannel, { id: request.channelId }, { disableIdentityMap: true });
     if (!record) return [];
     const channel = toScopeChannel(record);
-    const ids = uuidArrayLiteral([...request.productIds]);
-    const slugUsed = slugUsedInChannel('p', channel);
-    const offered = offeredLanguage('k', channel);
-    const claims = {
-      sql: `select k.product_id, k.key, k.language_code from product_url_keys k join products p on p.id = k.product_id
-             where k.sales_channel_id = ? and k.product_id = any(?::uuid[]) and p.deleted_at is null and ${offered.sql}
-            union all
-            select p.id, p.slug, null from products p where p.id = any(?::uuid[]) and p.deleted_at is null and ${slugUsed.sql}`,
-      params: [channel.id, ids, ...offered.params, ids, ...slugUsed.params],
-    };
-    if (oneByOne) {
-      const keys = await em.execute<Array<{ key: string }>>(`select distinct c.key from (${claims.sql}) c`, claims.params);
-      await lockProductKeys(em, keys.map(({ key }) => key));
-    }
+    const claims = joinClaims(channel, request.productIds);
+    if (oneByOne) await lockProductKeys(em, await this.#keysOf(em, claims));
     const found = await channelConflicts(em, this.membership, channel, claims, { offeredOnly: true });
     if (found.length === 0) return [];
     const holders = [...new Set(found.map((row) => row.holder_id))];
@@ -758,6 +845,152 @@ export class UrlKeyService {
         details,
       };
     });
+  }
+
+  /**
+   * Issue #3268 — the languages of channel C changed, in C's own transaction. A key a product did not
+   * use there may be used now: another product's refuses the change, with their number and the first
+   * few. Otherwise the redirects follow: one whose key a language uses goes, so that key answers for
+   * that language and only for now elsewhere; a Channel or Global key that only a removed language
+   * used leads to the product in every language that is left. With a new language a key in use also
+   * takes the place of another product's redirect: one kept for that language, which a join did not
+   * count while it was not offered, or one at a key the language begins to use. Three statements
+   * whatever the assortment; nothing here loads a product.
+   */
+  async followChannelLanguages(
+    em: EntityManager,
+    run: <T>(child: Command<T>) => Promise<T>,
+    change: SalesChannelUpdateHookData,
+    hiddenProducts: HiddenProducts = NO_PRODUCT_HIDDEN,
+  ): Promise<void> {
+    const record = await em.findOne(SalesChannel, { id: change.channelId });
+    if (!record) return;
+    const after = toScopeChannel(record);
+    const before = toScopeChannel({ id: record.id, ...change.before });
+    const added = after.languages.filter((code) => !before.languages.some((was) => sameLanguage(was, code)));
+    const removed = before.languages.filter((was) => !after.languages.some((code) => sameLanguage(was, code)));
+    if (added.length === 0 && removed.length === 0) return;
+    await lockChannelKeys(em, [after.id], 'alone');
+    if (added.length > 0) await this.#refuseSharedAddresses(em, before, after, added, hiddenProducts);
+    await run(this.#followLanguagesCommand(before, after, added.length > 0));
+  }
+
+  /**
+   * Refuses the new languages when a key a product would begin to use there is another product's: its
+   * Global key, or one stored for that language, which a join does not count while it is not offered.
+   */
+  async #refuseSharedAddresses(
+    em: EntityManager,
+    before: ScopeChannel,
+    after: ScopeChannel,
+    added: readonly string[],
+    hiddenProducts: HiddenProducts,
+  ): Promise<void> {
+    const members = this.membership.entityIdsInChannelSubquery(after.id, 'product');
+    const was = keysUsedByMembers('was_used', before, members);
+    const now = keysUsedByMembers('now_used', after, members);
+    const claims = {
+      sql: `with ${was.sql}, ${now.sql}
+            select distinct n.id as product_id, n.key, case when n.shared and n.global then null else 'own' end as language_code from now_used n
+             where not exists (select 1 from was_used w where w.id = n.id and w.key = n.key)`,
+      params: [...was.params, ...now.params],
+    };
+    // Another product's redirect gives way instead ({@link #followLanguagesCommand}).
+    const found = await channelConflicts(em, this.membership, after, claims, { offeredOnly: true, currentOnly: true });
+    if (found.length === 0) return;
+    // Two key rows of a channel never share a text, so one of the two products uses its Global key.
+    // That one is named first: a key for the whole channel sets it apart.
+    const byProduct = new Map(
+      found
+        .map((row) => (row.claim_language === 'own' ? { ...row, product_id: row.holder_id, holder_id: row.product_id } : row))
+        .map((row) => [row.product_id, row]),
+    );
+    const first = [...byProduct.values()].sort((a, b) => (a.key < b.key ? -1 : 1)).slice(0, CHANNEL_LANGUAGE_CONFLICTS_MAX);
+    const ids = first.flatMap((row) => [row.product_id, row.holder_id]);
+    const names = await this.#names(em, ids);
+    const hidden = await hiddenProducts([...new Set(ids)]);
+    const named = (id: string) => (hidden.has(id) ? undefined : (names.get(id) ?? id));
+    const details: ChannelLanguageUrlKeyConflictsDetails = {
+      total: byProduct.size,
+      languages: added.join(', '),
+      examples: first.slice(0, CHANNEL_LANGUAGE_CONFLICTS_NAMED).map((row) => (named(row.product_id) === undefined ? row.key : `${named(row.product_id)} (${row.key})`)).join(', '),
+      conflicts: first.map((row) => ({
+        key: row.key,
+        ...(hidden.has(row.product_id) ? {} : { productId: row.product_id, productName: named(row.product_id)! }),
+        ...(hidden.has(row.holder_id) ? {} : { heldByProductId: row.holder_id, heldByProductName: named(row.holder_id)! }),
+      })),
+    };
+    throw new HttpError(
+      409,
+      ERROR_CODES.CHANNEL_LANGUAGE_URL_KEY_CONFLICTS,
+      `The sales channel cannot offer ${details.languages} yet: ${details.total} of its products would then share a URL key with another product there, for example ${details.examples}. ` +
+        'First give them their own URL key for the whole channel, not for one language.',
+      details,
+    );
+  }
+
+  #followLanguagesCommand(before: ScopeChannel, after: ScopeChannel, takesOver: boolean): Command<void> {
+    return {
+      action: 'sales_channel.product_url_redirects.follow_languages',
+      objectType: 'sales_channel',
+      objectId: after.id,
+      run: async ({ em }) => {
+        const members = this.membership.entityIdsInChannelSubquery(after.id, 'product');
+        const now = keysUsedByMembers('now_used', after, members);
+        const offered = offeredLanguage('r', after);
+        const deleted = await em.execute<Array<UrlRedirectRow & { taken: boolean }>>(
+          `with ${now.sql}
+           delete from product_url_redirects r using (select distinct id, key from now_used) u
+            where r.sales_channel_id = ? and r.key = u.key and (r.product_id = u.id${takesOver ? ` or ${offered.sql}` : ''})
+          returning r.id::text as id, r.product_id::text as product_id, r.language_code, r.key, r.product_id <> u.id as taken`,
+          [...now.params, after.id, ...(takesOver ? offered.params : [])],
+        );
+        // The key several languages share is lost when one that is gone used it and none that is left does.
+        const was = keysUsedByMembers('was_used', before, members);
+        const inserted = await em.execute<UrlRedirectRow[]>(
+          `with ${was.sql}, ${now.sql},
+             lost as (
+               select distinct w.id, w.key from was_used w
+                where w.shared and not exists (select 1 from now_used n where n.id = w.id and n.key = w.key)
+             )
+           insert into product_url_redirects (id, product_id, sales_channel_id, language_code, key, created_at)
+           select gen_random_uuid(), lost.id, ?, l.code, lost.key, now()
+             from lost cross join unnest(array[?]::text[]) as l(code)
+            where not exists (select 1 from product_url_keys k join products p on p.id = k.product_id
+                               where k.sales_channel_id = ? and k.key = lost.key and k.product_id <> lost.id and p.deleted_at is null)
+           on conflict do nothing
+           returning id::text as id, product_id::text as product_id, language_code, key`,
+          [...was.params, ...now.params, after.id, [...after.languages], after.id],
+        );
+        // The cap per (product, channel), as a key write keeps it: the oldest beyond it go.
+        const dropped =
+          inserted.length === 0
+            ? []
+            : await em.execute<UrlRedirectRow[]>(
+                `delete from product_url_redirects where id in (
+                   select id from (
+                     select id, row_number() over (partition by product_id order by created_at desc, id desc) as n
+                       from product_url_redirects where sales_channel_id = ? and product_id = any(?::uuid[])
+                   ) ranked where n > ?)
+                 returning id::text as id, product_id::text as product_id, language_code, key`,
+                [after.id, uuidArrayLiteral([...new Set(inserted.map((row) => row.product_id))]), URL_REDIRECTS_PER_CHANNEL_MAX],
+              );
+        const removed = [...deleted, ...dropped];
+        const listed = (rows: readonly UrlRedirectRow[]) =>
+          rows.slice(0, AUDITED_REDIRECTS_MAX).map((row) => ({ id: row.id, productId: row.product_id, languageCode: row.language_code, key: row.key }));
+        return {
+          result: undefined,
+          before: {
+            languages: before.languages,
+            redirectsDeletedCount: removed.length,
+            // Those that led to another product than the one whose key took their place.
+            redirectsTakenFromOthersCount: deleted.filter((row) => row.taken).length,
+            redirectsDeleted: listed(removed),
+          },
+          after: { languages: after.languages, redirectsInsertedCount: inserted.length, redirectsInserted: listed(inserted) },
+        };
+      },
+    };
   }
 
   async #names(em: EntityManager, ids: readonly string[]): Promise<Map<string, string>> {

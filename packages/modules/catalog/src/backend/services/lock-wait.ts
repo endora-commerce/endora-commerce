@@ -3,9 +3,16 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 /** PostgreSQL's `lock_not_available`, raised when `lock_timeout` elapses. */
 const LOCK_NOT_AVAILABLE = '55P03';
 
+/** PostgreSQL's `deadlock_detected`: it ended this transaction so that the others can go on. */
+const DEADLOCK_DETECTED = '40P01';
+
+const sqlStateOf = (err: unknown): unknown => (err as { code?: unknown })?.code ?? (err as { cause?: { code?: unknown } })?.cause?.code;
+
 /** Whether a lock statement failed because `lock_timeout` elapsed. */
-export const lockNotAvailable = (err: unknown): boolean =>
-  ((err as { code?: unknown })?.code ?? (err as { cause?: { code?: unknown } })?.cause?.code) === LOCK_NOT_AVAILABLE;
+export const lockNotAvailable = (err: unknown): boolean => sqlStateOf(err) === LOCK_NOT_AVAILABLE;
+
+/** Whether PostgreSQL ended the transaction to resolve a deadlock. */
+export const deadlockDetected = (err: unknown): boolean => sqlStateOf(err) === DEADLOCK_DETECTED;
 
 /**
  * Runs `take` with every lock wait bounded by `timeout`, then puts the transaction's own

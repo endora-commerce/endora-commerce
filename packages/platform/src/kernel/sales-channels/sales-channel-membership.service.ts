@@ -805,6 +805,10 @@ export class SalesChannelMembershipService {
     const skipped: string[] = [];
     const refusals: MembershipAdmissionRefusal[] = [];
     const checked = this.admission?.checksType(entityType) ?? false;
+    // Outside a transaction each channel is added in one of its own, so nothing is held between them.
+    if (checked && em.isInTransaction()) {
+      await this.admission!.prepare(em, entityType, decisions.flatMap(([id, decision]) => (decision === 'skip' ? [] : [id])), [targetEntityId]);
+    }
     for (const [channelId, decision] of decisions) {
       if (decision === 'skip') {
         skipped.push(channelId);
@@ -879,7 +883,7 @@ export class SalesChannelMembershipService {
     if (removed.length === 0 && added.length === 0) return withSkipped({ changed: false, previousChannelIds }, skipped);
 
     await em.transactional(async (tx) => {
-      // Sorted: a check may lock the channel, and two replacements must not wait for each other.
+      await this.admission?.prepare(tx, entityType, added, [entityId]);
       for (const channelId of [...added].sort()) {
         const [refusal] = await this.admissionRefusals(entityType, channelId, [entityId], {
           em: tx,

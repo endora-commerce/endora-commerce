@@ -27,7 +27,7 @@ export function generatedListForms(composed?: readonly string[]): {
   const manifests = DISCOVERED_MANIFESTS.map((entry) => entry.manifest).filter((manifest) => ids === null || ids.has(manifest.id));
   const data = formDeclarationsFrom(manifests);
   // The whole generated list declares every set its forms name: nothing to drop there.
-  if (ids === null) return { registry: new FormRegistry(), data };
+  if (ids === null) return { registry: new FormRegistry({ permissionChecker: () => undefined }), data };
   const declared = new Set(data.fieldSets.map((entry) => entry.set.id));
-  return { registry: new FormRegistry(), data: { ...data, adminForms: data.adminForms.filter((entry) => declared.has(entry.form.fieldSet)) } };
+  return { registry: new FormRegistry({ permissionChecker: () => undefined }), data: { ...data, adminForms: data.adminForms.filter((entry) => declared.has(entry.form.fieldSet)) } };
 }
