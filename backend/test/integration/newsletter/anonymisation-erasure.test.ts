@@ -226,4 +226,65 @@ describe('newsletter — erasure of an anonymised customer account (FR-029)', ()
     expect(await exists(vanished)).toBe(false);
     expect(await exists(liveSubscriber)).toBe(true);
   });
+
+  it('clears an expired pending proposal through the audited Command while preserving legacy proposals', async () => {
+    const now = new Date();
+    const exp = Math.floor(now.getTime() / 1000);
+    const signupId = randomUUID();
+    const expiredEmail = `proposal-expired-${RUN}@newsletter-erasure.test`;
+    const legacyEmail = `proposal-legacy-${RUN}@newsletter-erasure.test`;
+    emails.push(expiredEmail, legacyEmail);
+    const [expired] = await sql<Array<{ id: string }>>(
+      `insert into newsletter_subscribers (id, email, status, version, pending_signup, confirmation_sends, created_at, updated_at)
+       values (gen_random_uuid(), ?, 'pending', 7, ?::jsonb, '[]'::jsonb, now(), now()) returning id`,
+      [expiredEmail, JSON.stringify({ id: signupId, proposal: {
+        source: 'storefront', grantedAt: now.toISOString(), grants: [], tags: [], customFields: {}, expiresAt: exp,
+      } })],
+    );
+    const [legacy] = await sql<Array<{ id: string }>>(
+      `insert into newsletter_subscribers (id, email, status, version, pending_signup, confirmation_sends, created_at, updated_at)
+       values (gen_random_uuid(), ?, 'pending', 4, ?::jsonb, '[]'::jsonb, now(), now()) returning id`,
+      [legacyEmail, JSON.stringify({ id: randomUUID(), proposal: {
+        source: 'storefront', grantedAt: now.toISOString(), grants: [], tags: [], customFields: {},
+      } })],
+    );
+
+    const cleanup = h.container.resolve('newsletterConfirmationSendCleanupService') as {
+      reconcile(at?: Date): Promise<number>;
+    };
+    await withSystemScope('newsletter integration: confirmation proposal expiry boundary', () => cleanup.reconcile(now));
+    const [atBoundary] = await sql<Array<{ pending_signup: { id: string; proposal?: { expiresAt?: number } } | null }>>(
+      `select pending_signup from newsletter_subscribers where id = ?`, [expired!.id],
+    );
+    expect(atBoundary!.pending_signup?.proposal?.expiresAt).toBe(exp);
+
+    const afterExpiry = new Date((exp + 1) * 1000);
+    expect(await withSystemScope('newsletter integration: expire confirmation proposal', () => cleanup.reconcile(afterExpiry))).toBe(0);
+    const [cleared] = await sql<Array<{
+      pending_signup: { id: string; proposal?: unknown } | null;
+      version: number;
+      status: string;
+    }>>(`select pending_signup, version, status from newsletter_subscribers where id = ?`, [expired!.id]);
+    expect(cleared).toEqual({ pending_signup: { id: signupId }, version: 7, status: 'pending' });
+
+    const [keptLegacy] = await sql<Array<{ pending_signup: { id: string; proposal: Record<string, unknown> } | null }>>(
+      `select pending_signup from newsletter_subscribers where id = ?`, [legacy!.id],
+    );
+    expect(keptLegacy!.pending_signup?.proposal).not.toHaveProperty('expiresAt');
+
+    const [audit] = await sql<Array<{ action: string; state_after: Record<string, unknown> }>>(
+      `select action, state_after from audit_log_entries
+        where action = 'newsletter_subscriber.cleanup_confirmation_sends' and object_id = ?`, [expired!.id],
+    );
+    expect(audit).toMatchObject({
+      action: 'newsletter_subscriber.cleanup_confirmation_sends',
+      state_after: { changedFields: ['pendingSignup'] },
+    });
+    await withSystemScope('newsletter integration: idempotent confirmation proposal cleanup', () => cleanup.reconcile(afterExpiry));
+    const audits = await sql<Array<{ id: string }>>(
+      `select id from audit_log_entries
+        where action = 'newsletter_subscriber.cleanup_confirmation_sends' and object_id = ?`, [expired!.id],
+    );
+    expect(audits).toHaveLength(1);
+  });
 });
