@@ -44,6 +44,7 @@ import {
   type EffectiveValueScope,
   type SqlExpression,
 } from './effective-value.sql.js';
+import { nameOrderedPageSql, type NameOrderedRow } from './name-ordered-page.sql.js';
 import {
   availableAmong,
   globalScopeFields,
@@ -1269,6 +1270,13 @@ export class CatalogQueryService {
       if (known !== undefined && offset >= known + params.limit) return nothing();
     }
 
+    // The name order has a statement of its own, which names the page's rows (issue #2851). A
+    // numbered page is offered in the default order only and keeps the statement below.
+    const named =
+      keyset.byName && pageInfo === undefined
+        ? await this.#nameOrderedPage(em, params, ctx, narrowing, filters, decodedCursor)
+        : null;
+
     // Over-fetch by one to detect hasMore — one more **matching** row, which is
     // what makes `hasMore` a statement about the listing rather than about the
     // table.
@@ -1286,7 +1294,9 @@ export class CatalogQueryService {
     // failed listing read does. The availability condition stays in its row-by-row form — the
     // statement stops at `limit + 1` rows, which is what that form is for (issue #2845).
     const products =
-      pageInfo === undefined
+      named !== null
+        ? named.products
+        : pageInfo === undefined
         ? await em.find(
             Product,
             {
@@ -1306,13 +1316,15 @@ export class CatalogQueryService {
             ),
           );
 
-    const hasMore = products.length > params.limit;
-    const page = hasMore ? products.slice(0, params.limit) : products;
+    const hasMore = named?.hasMore ?? products.length > params.limit;
+    const page = named === null && hasMore ? products.slice(0, params.limit) : products;
     const lastOfPage = page[page.length - 1];
     const nextCursor =
-      hasMore && lastOfPage
-        ? encodeObjectCursor(keyset.of(lastOfPage, await this.#cursorNames(em, keyset, [lastOfPage], ctx)))
-        : null;
+      named !== null
+        ? named.cursor && encodeObjectCursor(named.cursor)
+        : hasMore && lastOfPage
+          ? encodeObjectCursor(keyset.of(lastOfPage, await this.#cursorNames(em, keyset, [lastOfPage], ctx)))
+          : null;
 
     // The availability and attribute predicates once more, over the rows the
     // statement returned — kept deliberately, as defence in depth.
@@ -3634,6 +3646,48 @@ export class CatalogQueryService {
           : null,
       after: (cursor) => afterKeysetCursor(cursor, '$lt'),
       orderBy: () => ({ createdAt: 'desc', id: 'desc' }),
+    };
+  }
+
+  /**
+   * Issue #2851 — one page in the order of the effective name: `nameOrderedPageSql` names its rows
+   * and the products are read by id. `cursor` is what `#keysetFor`'s `of` answers for the last row.
+   *
+   * What follows the page is decided on the named rows, not on the products read: one deleted
+   * between the two statements makes the page shorter and never ends the listing.
+   */
+  async #nameOrderedPage(
+    em: EntityManager,
+    params: ListProductsParams,
+    ctx: CatalogQueryContext,
+    [availability, ...narrowing]: [AvailabilityCondition, ...ListingCondition[]],
+    filters: ListingFilters,
+    after: ListingKeysetCursor | null,
+  ): Promise<{ products: Product[]; hasMore: boolean; cursor: NameOrderedRow | null }> {
+    if (params.changedSince) {
+      narrowing.push({ sql: (alias) => `${alias}.updated_at > ?::timestamptz`, params: [new Date(params.changedSince).toISOString()] });
+    }
+    const statement = nameOrderedPageSql({
+      availability,
+      narrowing,
+      filters: filters.conditions,
+      scope: this.#overrideContext(ctx.resolvedChannel, ctx.preferredLanguage),
+      direction: params.sort === '-name' ? 'desc' : 'asc',
+      ...(after !== null && 'name' in after ? { after } : {}),
+      limit: params.limit + 1,
+    });
+    const rows = await em.execute<NameOrderedRow[]>(statement.sql, statement.params);
+    const page = rows.slice(0, params.limit);
+    const byId =
+      page.length === 0
+        ? new Map<string, Product>()
+        : new Map((await em.find(Product, { id: { $in: page.map((row) => row.id) } })).map((p) => [p.id, p]));
+    const hasMore = rows.length > params.limit;
+    const last = page[page.length - 1];
+    return {
+      products: page.flatMap((row) => byId.get(row.id) ?? []),
+      hasMore,
+      cursor: hasMore && last ? { name: last.name, id: last.id } : null,
     };
   }
 
