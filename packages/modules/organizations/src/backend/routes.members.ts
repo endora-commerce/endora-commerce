@@ -31,6 +31,7 @@ import type { OrganizationInvitation } from './entities/organization-invitation.
 import { memberRoleRef, memberSessionRole } from './services/member-role-views.js';
 import { requestAccountLanguage } from './services/request-account-language.js';
 import { subjectOf } from './routes.roles.js';
+import type { MemberRemovedProducer } from './workers/member-removed-worker.js';
 
 /**
  * The storefront member and invitation routes (`contracts/storefront-api.md`
@@ -67,6 +68,8 @@ export const INVITATION_INSPECT_ROUTE_RATE_LIMIT = {
 export interface MembersDeps {
   invitationService: InvitationService;
   roleService: CustomerRolePort;
+  /** Queues the e-mail to a removed member (issue #3115). */
+  memberRemoved: Pick<MemberRemovedProducer, 'enqueue'>;
   /** `customer_accounts`' own read — the member a role change answers with. */
   customerAccountRead: CustomerAccountReadPort;
   /** The administrator gate and the accepted member's effective permissions; resolved per request. */
@@ -246,7 +249,7 @@ export async function registerMembersRoutes(app: FastifyInstance, deps: MembersD
   const inspectConfig = { salesChannelAccess: 'open' as const, rateLimit: INVITATION_INSPECT_ROUTE_RATE_LIMIT };
   app.post(
     '/api/v1/organizations/invitations/inspect',
-    { schema: { body: inspectInvitationRequestSchema }, config: inspectConfig },
+    { preHandler: runAsAnonymous, schema: { body: inspectInvitationRequestSchema }, config: inspectConfig },
     async (request, reply): Promise<InspectInvitationResponse> => {
       const body = inspectInvitationRequestSchema.parse(request.body);
       // The answer is about one token: no cache on the way keeps it.
@@ -275,6 +278,13 @@ export async function registerMembersRoutes(app: FastifyInstance, deps: MembersD
       const ctx = resolveCustomerContext(request);
       const params = memberRoleParamSchema.parse(request.params);
       await roleService.removeMember(ctx.organizationId, params.id);
+      // The person is told by e-mail. The removal stands whether or not it can be queued, and does
+      // not wait for the queue: while Redis is away its client waits too, and does not fail.
+      void deps.memberRemoved
+        .enqueue({ customerAccountId: params.id, organizationId: ctx.organizationId })
+        .catch((err: unknown) => {
+          request.log.error({ err }, '[organizations] the e-mail to a removed member could not be queued');
+        });
       return reply.status(204).send();
     },
   );

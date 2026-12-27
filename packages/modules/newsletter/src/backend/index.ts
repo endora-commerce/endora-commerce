@@ -54,6 +54,10 @@ import { NewsletterSubscriberOrganizationMergeParticipant, type NewsletterSubscr
 import { NEWSLETTER_ERASE_FOR_ACCOUNT_ACTION } from './commands/erase-subscribers-for-account.command.js';
 import { NewsletterAccountLinkService } from './services/account-link.service.js';
 import { NewsletterErasureService } from './services/erasure.service.js';
+import { NewsletterAccountSubscriptions } from './services/account-subscription.port.js';
+import { NewsletterOptInService } from './services/opt-in.service.js';
+import { newsletterLinkBuilder } from './services/subscriber.service.js';
+import { NewsletterTokenHelper } from './services/token.helper.js';
 import { startNewsletterMaintenance } from './workers/newsletter-maintenance.js';
 
 /**
@@ -215,6 +219,24 @@ export function registerModule(ctx: ModuleContext): void {
   // erasure service below and never registered in the container: the bus runs
   // `newsletter_subscriber.erase_for_account` only with it.
   const erasure = ctx.erasureGrant(NEWSLETTER_ERASE_FOR_ACCOUNT_ACTION);
+
+  // Issue #3115 — the running subscription of an account and the link that ends it.
+  ctx.di.providePort(
+    'newsletterAccountSubscriptionPort',
+    ctx
+      .asFunction(({ newsletterAccountLinkService, newsletterTokenSecret }: NewsletterCradle) => {
+        const optIn = new NewsletterOptInService(
+          lazyPort<NonNullable<NewsletterModuleOptions['settings']>>(ctx, 'settingsReadPort'),
+          new NewsletterTokenHelper(newsletterTokenSecret),
+        );
+        const links = newsletterLinkBuilder(resolvePublicApiBaseUrl());
+        return new NewsletterAccountSubscriptions({
+          links: newsletterAccountLinkService,
+          unsubscribeUrl: (subscriberId, language) => links.unsubscribe(optIn.mintUnsubscribeToken(subscriberId, language)),
+        });
+      })
+      .singleton(),
+  );
   ctx.di.register({
     newsletterAccountLinkService: ctx
       .asFunction(

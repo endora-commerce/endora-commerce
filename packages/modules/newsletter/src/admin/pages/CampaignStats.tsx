@@ -42,6 +42,7 @@ export function CampaignStats(): React.ReactElement {
             t('stats.metric.sent'),
             t('stats.metric.delivered'),
             t('stats.metric.failed'),
+            t('stats.metric.skipped'),
             t('stats.metric.opened'),
             t('stats.metric.clicked'),
           ],
@@ -50,7 +51,7 @@ export function CampaignStats(): React.ReactElement {
         series: [
           {
             type: 'bar',
-            data: [stats.sent, stats.delivered, stats.failed, stats.opened, stats.clicked],
+            data: [stats.sent, stats.delivered, stats.failed, stats.skipped, stats.opened, stats.clicked],
           },
         ],
       }
@@ -79,6 +80,11 @@ export function CampaignStats(): React.ReactElement {
           </CardHeader>
           <CardContent>
             <EChart option={option} className="h-80 w-full" />
+            {stats && stats.skipped > 0 ? (
+              <p className="text-sm text-muted-foreground">
+                {t('stats.skippedHint', { count: new Intl.NumberFormat(language).format(stats.skipped) })}
+              </p>
+            ) : null}
           </CardContent>
         </Card>
       ) : null}

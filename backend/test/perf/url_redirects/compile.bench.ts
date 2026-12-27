@@ -19,6 +19,7 @@ import { setupBackendServer, teardownBackendServer, type BackendServerHandle } f
  *   PERF_COMPILE_EXACT     — exact rules (default 50000)
  *   PERF_COMPILE_ENTITY    — of those, rules with a product target, one product each (default 20000)
  *   PERF_COMPILE_PATTERN   — pattern rules (default 1000)
+ *   PERF_COMPILE_LOOPS     — pairs of the path rules that point at each other (default 0; #3280)
  *   PERF_COMPILE_BUDGET_MS — the budget (default 10000)
  *   PERF_RUN               — set to 'true' to run at all
  */
@@ -27,6 +28,7 @@ const shouldRun = process.env['PERF_RUN'] === 'true';
 const exactCount = Number(process.env['PERF_COMPILE_EXACT'] ?? '50000');
 const entityCount = Number(process.env['PERF_COMPILE_ENTITY'] ?? '20000');
 const patternCount = Number(process.env['PERF_COMPILE_PATTERN'] ?? '1000');
+const loopCount = Number(process.env['PERF_COMPILE_LOOPS'] ?? '0');
 const budgetMs = Number(process.env['PERF_COMPILE_BUDGET_MS'] ?? '10000');
 
 describe.skipIf(!shouldRun)('url_redirects compile — one channel at the budgeted size (213 T044)', () => {
@@ -86,6 +88,15 @@ describe.skipIf(!shouldRun)('url_redirects compile — one channel at the budget
        from generate_series(1, ?) g`,
       [channelId, tag, tag, tag, tag, channelId, tag, patternCount],
     );
+    // The last `2 * loopCount` path rules become pairs that point at each other: one loop per pair.
+    if (loopCount > 0) {
+      await sql(
+        `update url_redirect_rules r set target_path = '/bench-' || ? || '-' || (case when g % 2 = 0 then g + 1 else g - 1 end)
+           from generate_series((? - 2 * ?)::int, (? - 1)::int) g
+          where r.sales_channel_id = ? and r.source_path = '/bench-' || ? || '-' || g`,
+        [tag, exactCount - (exactCount % 2), loopCount, exactCount - (exactCount % 2), channelId, tag],
+      );
+    }
     await sql('analyze');
   }, 600_000);
 
@@ -116,11 +127,11 @@ describe.skipIf(!shouldRun)('url_redirects compile — one channel at the budget
         timings.push(performance.now() - started);
       }
       // A compile that placed nothing would be the fastest one: count before timing.
-      expect(result?.counts).toMatchObject({ rules: exactCount + patternCount, exact: exactCount, pattern: patternCount });
+      expect(result?.counts).toMatchObject({ rules: exactCount + patternCount - loopCount, exact: exactCount - loopCount, pattern: patternCount });
       const map = await service.publicMap(channelId);
-      expect(map.rules.id.length).toBe(exactCount + patternCount);
+      expect(map.rules.id.length).toBe(exactCount + patternCount - loopCount);
       console.warn(
-        `[213 T044] compile of ${exactCount} exact (${entityCount} entity) + ${patternCount} pattern rules: ` +
+        `[213 T044] compile of ${exactCount} exact (${entityCount} entity) + ${patternCount} pattern rules, ${loopCount} loops: ` +
           `cold ${timings[0]!.toFixed(0)} ms, warm ${timings[1]!.toFixed(0)} ms, public map ${(result!.byteSize / 1024 / 1024).toFixed(2)} MiB`,
       );
       for (const ms of timings) expect(ms).toBeLessThanOrEqual(budgetMs);

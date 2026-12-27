@@ -59,6 +59,13 @@ export class TransactionalEmailReconciler {
       if (mods.length > 1) throw new TransactionalEmailCodeCollision(code, mods);
     }
 
+    // The modules whose e-mails were here before this boot: an e-mail one of them adds is new to a
+    // running shop, not to a new one (`offAfterUpgrade`).
+    const before = new Set(
+      (await em.find(TransactionalEmail, {}, { fields: ['ownerModule'] })).map((row) => row.ownerModule),
+    );
+    em.clear();
+
     const missing: Declared[] = [];
     for (const m of manifests) {
       for (const entry of m.transactionalEmails ?? []) {
@@ -69,7 +76,13 @@ export class TransactionalEmailReconciler {
               : {})
           : [];
         const resolvedLanguages = languages.length > 0 ? languages : [...this.fallbackLanguages];
-        const declared: Declared = { entry, ownerModule: m.id, def, languages: resolvedLanguages };
+        const declared: Declared = {
+          entry,
+          ownerModule: m.id,
+          def,
+          languages: resolvedLanguages,
+          startsActive: !(entry.offAfterUpgrade === true && before.has(m.id)),
+        };
 
         const row = await em.findOne(TransactionalEmail, { code: entry.code });
         if (!row) {
@@ -120,6 +133,8 @@ interface Declared {
   readonly ownerModule: string;
   readonly def: ReturnType<EmailDefaultsRegistry['get']>;
   readonly languages: string[];
+  /** Only for a definition that is created now; an existing one keeps the operator's choice. */
+  readonly startsActive: boolean;
 }
 
 /** Refresh the module-owned columns of an existing definition. */
@@ -154,7 +169,7 @@ function applyDeclared(row: TransactionalEmail, declared: Declared): void {
 async function insertMissing(em: EntityManager, missing: readonly Declared[]): Promise<string[]> {
   const rows = [...missing]
     .sort((a, b) => (a.entry.code < b.entry.code ? -1 : a.entry.code > b.entry.code ? 1 : 0))
-    .map(({ entry, ownerModule, def, languages }) => ({
+    .map(({ entry, ownerModule, def, languages, startsActive }) => ({
       id: randomUUID(),
       code: entry.code,
       name: entry.name,
@@ -165,6 +180,7 @@ async function insertMissing(em: EntityManager, missing: readonly Declared[]): P
       languages,
       defaultSubject: def?.defaultSubject ?? {},
       defaultContent: def?.defaultContent ?? { schema_version: 1, languages: {} },
+      active: startsActive,
     }));
   // command-coverage-ignore: idempotent boot reconciler — inserts the
   // module-declared email definitions that are absent; a system bootstrap, not
@@ -175,11 +191,11 @@ async function insertMissing(em: EntityManager, missing: readonly Declared[]): P
         "languages","default_subject","default_content","active","created_at","updated_at")
      select t."id", t."code", t."name", t."ownerModule", t."description", t."groupCode",
             t."variables", t."languages", t."defaultSubject", t."defaultContent",
-            true, now(), now()
+            t."active", now(), now()
        from jsonb_to_recordset(?::jsonb)
          as t("id" uuid, "code" text, "name" text, "ownerModule" text, "description" text,
               "groupCode" text, "variables" jsonb, "languages" jsonb,
-              "defaultSubject" jsonb, "defaultContent" jsonb)
+              "defaultSubject" jsonb, "defaultContent" jsonb, "active" boolean)
      on conflict ("code") do nothing
      returning "code"`,
     [JSON.stringify(rows)],

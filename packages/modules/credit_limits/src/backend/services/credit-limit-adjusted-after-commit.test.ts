@@ -77,6 +77,7 @@ describe('CreditLimitService without a Command Bus — credit_limit.adjusted.v1 
       amount: 250.5,
       currency: 'PLN',
       returnCaseId: 'return-1',
+      owedOrderId: null,
     });
     expect(result).toMatchObject({ applied: true, alreadyApplied: false });
     expect(order).toEqual(['commit', 'event']);
@@ -88,7 +89,7 @@ describe('CreditLimitService without a Command Bus — credit_limit.adjusted.v1 
   it('creditFromReturn announces nothing when the commit fails', async () => {
     const { subject, announced } = service('fails');
     await expect(
-      subject.creditFromReturn({ organizationId: ORGANIZATION_ID, amount: 250.5, currency: 'PLN', returnCaseId: 'return-1' }),
+      subject.creditFromReturn({ organizationId: ORGANIZATION_ID, amount: 250.5, currency: 'PLN', returnCaseId: 'return-1', owedOrderId: null }),
     ).rejects.toThrow('commit refused');
     expect(announced).toEqual([]);
   });

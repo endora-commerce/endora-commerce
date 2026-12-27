@@ -11,6 +11,7 @@ import { Cart } from '../entities/cart.entity.js';
 import { CartItem } from '../entities/cart-item.entity.js';
 import { agreementOf, storeLinePrices, type CartLinePricing, type StoredLinePrices } from './cart-line-pricing.js';
 import { approvedContentsFingerprint } from './cart-approval-contents.js';
+import { CartNoLongerOpen } from '../commands/cart-line.commands.js';
 import type { CartApprovalService } from './cart-approval-service.js';
 
 export interface CartBuyingForDeps {
@@ -100,7 +101,14 @@ export class CartBuyingForService {
     const { prices } = await this.#reprice(em, cart, payer, items);
     // The payer an approval covered is gone: the basket goes back to its approver, or a submitted
     // one to its buyer, in the transaction that writes the reset.
-    const written = await this.#write(em, cart, items, { payer, prices }, input.subject.customerAccountId);
+    let written: Cart;
+    try {
+      written = await this.#write(em, cart, items, { payer, prices }, input.subject.customerAccountId);
+    } catch (err) {
+      // An order was placed from the basket meanwhile: this read has nothing left to reset.
+      if (err instanceof CartNoLongerOpen) return null;
+      throw err;
+    }
     await this.deps.invalidate(cart.id);
     return {
       reason,
