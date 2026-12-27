@@ -190,7 +190,7 @@ first** (record the failing run in the commit message or PR description). Each P
 
 ### Verification (PR 1)
 
-- [ ] T059 `pnpm run build:packages`; `composer:generate` and `manifests:generate` clean (no diff);
+- [x] T059 `pnpm run build:packages`; `composer:generate` and `manifests:generate` clean (no diff);
   `pnpm install --lockfile-only` clean; `pnpm -r run typecheck`; `pnpm -r run lint`; `pnpm run check:naming && pnpm run
   check:language`; `pnpm --filter backend run test:unit:fast`; targeted contract and integration files of this PR against
   `pnpm run dev:infra:test` (D-198: they do not run on the PR); `pnpm --filter '!backend' run test` (the crm package and
