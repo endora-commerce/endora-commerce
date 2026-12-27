@@ -58,6 +58,36 @@ invoice and a corrective invoice also go to the payer's members with *View order
 the `related_payers` module is on; a debit note goes to the buyer alone. The PDF is not stored: every download is rendered from the
 document template (see *PDF templates*).
 
+### The languages of an invoice {#the-languages-of-an-invoice}
+
+An invoice, a proforma and a correction are one document in up to two languages:
+
+- **The primary language** is the language of the seller's accounting, the setting *Primary
+  language of invoices* (`invoices.primary_language`, default `pl-PL`), which a sales channel can
+  override. It offers Polish and English, the two languages the invoice's own texts are delivered in.
+- **The second language** is the one the messages about the order are written in
+  (`orderEmailLanguagePort`): the language the order was placed in or, for an order that keeps none,
+  the account's when the channel offers it, else the channel's default one. A second language that
+  is the primary one again, in another region too (`en-GB` beside `en-US`), is left out, and the
+  document is in one language.
+
+Both are decided when the document is issued and stored on it (`primaryLanguage`,
+`secondaryLanguage`), so a later download prints the same languages whatever the order or the setting
+says by then. **A correction has the names and the languages of the invoice it corrects**, never the
+order's. A document issued before the two languages, and an imported one, store none and are printed
+in Polish only, as before.
+
+A line's `name` and `unit` are the primary language's, and `secondaryName` and `secondaryUnit` the
+second one's. The product, the packaging unit and the payment method have the names the order kept
+for its channel's languages when it was placed, never the ones they have today. An order that kept no
+name in the primary language (one placed before the names were kept, or on a channel that does not
+offer that language) has its one name on the invoice, as `name`, and no second one. Delivery, the
+payment surcharge, the discount, the default units and the wording of a correction come from this
+module's translations.
+
+**An e-invoice or an accounting export reads `name` and `unit`**, so it carries one name, in the
+primary language.
+
 ### Unit prices and line values
 
 An invoice line carries the order line's **unit net price at up to four decimal places**
@@ -146,7 +176,43 @@ only what the buyer kept: each order line at its ordered quantity less what the
 order's settled returns took back, a line returned in full left off, the
 delivery and the surcharge less what a consumer's withdrawal refunded of them,
 and the kept goods' share of the discount. It is not refused for an order
-refunded in full.
+refunded in full. An order has one proforma. The one opened when the order is
+placed lists all its lines, as the invoice does: the goods with their part of the
+discount, and the delivery and the surcharge at each rate. One opened before #904 states the
+total alone and stays as it is.
+
+**The delivery and the payment surcharge carry the VAT of the goods** they go
+with (issue #904). The order stores how each splits over the goods' VAT rates
+(see *VAT on the delivery and the payment surcharge* in the orders
+documentation), and an invoice, a proforma and their PDFs list one line per rate
+exactly as stored: the line's net, its rate and its share of the gross. An order
+placed before this rule charged them without VAT, and every document issued for
+it, now or later, keeps them on a 0 % line.
+
+Where only the delivery or the surcharge is left at a VAT rate after a return,
+that rate's VAT is counted from the gross: 5.27 at 23 % is
+4.28 net and 0.99 VAT. Net × 23 % would give 0.98 and a total 0.01 off what was
+paid. The other rates on the document count from the net, and so does this one
+as soon as a paid product or an amount withheld on a return stands at it. **An
+integration takes the VAT from `vatSummary`** (`vatAmount` of the rate) and does
+not compute it from the lines' nets. The proforma opened when the order is placed
+keeps the net and VAT the order stored: at some rates, such as 20 %, they can
+differ by 0.01 from those of a later invoice with the same gross.
+
+**The discount is on the goods lines** (issue #926). A line shows its unit net
+price before the discount, the discount net (`discountNet`, the *Net discount*
+column of the PDF and of the admin's invoice, shown only when a line has one)
+and its net value after it, which is what its VAT is charged on. The nets and
+the VAT per rate add up to the invoice's total with no correcting line. A
+correction credits a returned unit's part of the discounted net. An order placed
+before this rule took its discount off the gross: every document issued for it
+keeps one discount line at 0 %, and only such orders have one.
+
+**An order placed in the shop cannot get a proforma yet**
+([#3448](https://github.com/endora-commerce/endora-commerce/issues/3448)). Checkout
+stores a `pending` one with it, with its lines in the languages of the order's documents.
+Buyers never see it, nothing completes it, and it makes issuing a proforma for that order answer
+`409 VERSION_CONFLICT`.
 
 **An order's first VAT invoice waits for a return being settled** (issue #2903).
 While a return of the order has a settlement started and not finished, what it
@@ -232,8 +298,17 @@ set-off against the refund.
   as `invoiceReadPort`, lists it.
 - **No event.** Issuing a note emits nothing: nothing downstream of invoices,
   a ledger or e-invoicing, may take it for an invoice.
-- **PDF.** A fixed layout, printed in Polish and drawn on demand; no document
-  template applies.
+- **Languages.** A note is in the languages of the VAT invoice it refers to, and its lines name the
+  products as that invoice does. A note issued before the first VAT invoice has the languages that
+  invoice would have, and the names the order kept (see *The languages of an invoice*). Both are stored
+  on the note (`primaryLanguage`, `secondaryLanguage`, and `secondaryName` on a line). The operator's
+  reason is printed as typed in both. A note issued before this, or for an invoice issued before the
+  two languages, is in Polish only.
+- **PDF.** A fixed layout, drawn on demand; no document template applies. In two languages the labels
+  are beside each other, and in the table and under each sentence the second language stands on its own
+  line, in smaller type. Its texts in a further language are the keys that begin with `debitNote.` and
+  `pdf.` on the *Translations* screen, in English until they are filled in. A note keeps the labels
+  it was issued with, as an invoice does.
 
 A **complaint refunded before the order was invoiced** is a price reduction
 granted after delivery. The VAT invoice charges the goods at full value, and
@@ -324,8 +399,8 @@ per-rate VAT method, the correction is worked out from what the invoice keeps:
   correction itself then follows the rule, and what the invoice keeps may differ
   from it by 0.01 at that rate until the next correction. The money is always
   exact.
-- The returned goods' whole share of the order discount is credited back on a
-  0 % line, whatever amount was approved, and the goods are credited at the
+- On an order whose discount carries no VAT, the returned goods' whole share of
+  the order discount is credited back on a 0 % line, whatever amount was approved, and the goods are credited at the
   approved amount plus that share. What was withheld stays on the invoice at the
   goods' VAT rate, as an invoice issued after the return shows it. For example,
   on 3 × 10.01 at 23 % less a 6.94 discount, approving 5.00 for one unit credits
@@ -336,8 +411,9 @@ per-rate VAT method, the correction is worked out from what the invoice keeps:
 - The delivery and the payment surcharge are credited only on a consumer's
   withdrawal: the return that completes the withdrawal from a B2C order. Each is
   credited on a line of its own (`lineKind` `delivery` or `payment_surcharge`),
-  named like the invoice's line and at its VAT rate (0 % today), for the amount
-  the settlement refunded. After a full withdrawal the invoice nets to zero. A
+  named like the invoice's line and at its VAT rate, for the amount the
+  settlement refunded. A charge the invoice lists at several rates is credited at
+  each, in proportion to what the invoice still charges there. After a full withdrawal the invoice nets to zero. A
   correction that would credit more of a charge than the invoice still charges
   for it is refused with `422 INVOICE_CORRECTION_EXCEEDS_CHARGE_REMAINING`
   (`details.code` is the charge, `delivery` or `payment_surcharge`, with
@@ -364,7 +440,7 @@ net and gross values. A VAT invoice never carries one.
 the whole document, why it corrects and what caused it:
 
 - `correctionReason` — the reason of its lines without the product, from the same
-  wording and in the invoice's language:
+  wording and in the invoice's primary language (`secondaryCorrectionReason` in the second one):
   *Zwrot towaru (zwrot RMA-… z dnia 2026-12-11)* for a return,
   *Uznana reklamacja (RMA-… uzgodniona 2026-12-10) – obniżka ceny* for a complaint. Lines that state different reasons (a fee withheld on
   one of them, say) give each reason once, joined with `; `. The text is at most 256
@@ -445,6 +521,11 @@ under the buyer. The payer downloads it through its read-only view of the order.
 issued/sale/due dates, currency and totals; immutable once `ready`, changed only
 by a correction).
 
+An `Invoice` also stores the languages it was issued in (`primaryLanguage`, `secondaryLanguage`) and
+its payment method and correction reason in the second one; an `InvoiceLine` stores the name and the
+unit in it. Migration `20261226T120551_invoices_two_languages.ts` adds these columns, `null` for every
+existing row; rolling it back drops them.
+
 `DebitNote` and `DebitNoteLine` (a debit note and its lines, immutable once
 issued; see *Debit notes*).
 
@@ -457,12 +538,11 @@ it drops the waiting invoices: issue those by hand.
 says what the line is: `goods`, `delivery`, `payment_surcharge`, `discount`,
 `retained` (an amount withheld on a return) on an invoice or a proforma, or
 `price_reduction` (a complaint refunded before the proforma) on a proforma. Every line of a
-document issued from this release records it, the 0 % delivery and surcharge
-lines included; it changes no amount. A line issued before, and a correction's
-goods, price-reduction and discount lines, carry `null` and are told apart as
-before, by whether they name an order line, by their quantity and by their
-sign. A correction's credited delivery or surcharge carries `delivery` or
-`payment_surcharge`.
+document, a correction included, records it; it changes no amount. A line issued
+before kinds were recorded carries `null` and is told apart as before, by
+whether it names an order line, by its quantity and by its sign. A delivery or a
+payment surcharge has one line per VAT rate it was charged at, so a document may
+carry several lines of one of these kinds.
 
 The invoice detail (`InvoiceDetail` in `@endora-commerce/contracts`, returned by
 `GET /api/v1/admin/invoices/:id` and handed to the PDF render) publishes both
@@ -586,7 +666,26 @@ template's palette. Every invoice PDF — the administrator and customer
 downloads, the regenerate, and the PDF attached to the invoice e-mail — is
 produced from the default invoice template of the invoice's sales channel,
 else the default for all channels, else the built-in invoice layout. Invoice
-PDFs are printed in Polish.
+PDFs are printed in the languages of the invoice (see *The languages of an invoice*).
+
+On an invoice in two languages every label is printed in both, `Data wystawienia / Issue date`.
+In the tables the second language stands on its own line under the first, in smaller type: the
+column headers, the items' names and the units. A text that is the same in both is printed once. The
+amount in words and the format of the numbers are the primary language's. A label typed in the template is printed as typed. The notes and the
+footer block have a *Text in the second language*, printed under their text on an invoice in two
+languages only; a typed footer without one is printed alone. The default footer says its sentence in
+both languages and the seller's line once.
+
+The labels of the second language are this module's translations. English and Polish are delivered;
+for another language the shop adds them under **Settings → Translations** (`/settings/translations`),
+module `invoices`, the keys that begin with `pdf.` and `lines.`. **Until then its labels are
+printed in English**: a shop that sells in German issues invoices with Polish and English labels
+beside German item names.
+
+**An issued document keeps its labels.** They are stored with it in both languages, with the shop's
+own wording, when it is issued. A label translated or changed later, or a language switched off,
+changes the documents issued from then on and no reprint of an earlier one. A document issued before
+labels were stored prints those of today.
 
 The logo block prints an image picked from the assets library. A PDF loads
 nothing from a web address: a template that names its logo by URL is refused

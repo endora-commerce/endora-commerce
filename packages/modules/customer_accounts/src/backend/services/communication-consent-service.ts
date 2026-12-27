@@ -11,6 +11,7 @@ import {
   type CommunicationConsentKey,
   type CommunicationConsentPort,
   type CommunicationConsentPurpose,
+  type CommunicationConsentRecord,
   type CommunicationConsentScope,
   type CommunicationConsentState,
   type CommunicationConsentWithdrawalSource,
@@ -47,6 +48,12 @@ export type ConsentLinkVerdict = 'usable' | 'unreadable' | 'not_opened' | 'super
 
 /** The register is reached by the link alone, whoever is signed in, if anybody is. */
 const LINK_SCOPE_REASON = 'customer_accounts: consent named by a withdrawal link';
+
+/**
+ * An administrator limited to some organizations sees no `@CustomerScoped` row without an organization
+ * column. {@link CommunicationConsentService.history} asks first whether the account is in their reach.
+ */
+const HISTORY_SCOPE_REASON = 'customer_accounts: consents of an account the caller may see';
 
 export interface CommunicationConsentServiceDeps {
   readonly emFactory: () => EntityManager;
@@ -183,20 +190,57 @@ export class CommunicationConsentService implements CommunicationConsentPort {
       .emFactory()
       .find(CustomerCommunicationConsent, { customerAccountId, withdrawnAt: null }, { orderBy: { grantedAt: 'desc', id: 'asc' } });
     const consents = await Promise.all(
-      rows.map(async (row) => {
-        const label = this.deps.purposes.available(row.purposeCode)?.labelMessage;
-        return {
-          id: row.id,
-          purposeCode: row.purposeCode,
-          shopName: await this.deps.senders.shopNameOf(row.salesChannelId, language),
-          label: label ? await this.labelOf(label, language) : null,
-          grantedAt: row.grantedAt.toISOString(),
-          source: row.source,
-          text: row.text,
-        };
-      }),
+      rows.map(async (row) => ({
+        id: row.id,
+        purposeCode: row.purposeCode,
+        ...(await this.namesOf(row, language)),
+        grantedAt: row.grantedAt.toISOString(),
+        source: row.source,
+        text: row.text,
+      })),
     );
     return { consents, offered: this.deps.purposes.offered() };
+  }
+
+  async history(customerAccountId: string, language: string): Promise<readonly CommunicationConsentRecord[]> {
+    // The tenant filter of the account answers whether the caller may see it.
+    if (!isUuidShape(customerAccountId)) return [];
+    if ((await this.deps.emFactory().count(CustomerAccount, { id: customerAccountId })) === 0) return [];
+    const rows = await withSystemScope(HISTORY_SCOPE_REASON, () =>
+      this.deps
+        .emFactory()
+        .find(CustomerCommunicationConsent, { customerAccountId }, { orderBy: { grantedAt: 'desc', id: 'asc' } }),
+    );
+    return Promise.all(
+      rows.map(async (row) => ({
+        id: row.id,
+        purposeCode: row.purposeCode,
+        ...(await this.namesOf(row, language)),
+        grantedAt: row.grantedAt.toISOString(),
+        source: row.source,
+        salesChannelId: row.salesChannelId,
+        language: row.language,
+        text: row.text,
+        notice: row.notice,
+        senderName: row.senderName,
+        privacyPolicyUrl: row.privacyPolicyUrl,
+        withdrawnAt: row.withdrawnAt?.toISOString() ?? null,
+        withdrawalSource: row.withdrawalSource ?? null,
+        lastEmailAt: row.lastEmailAt?.toISOString() ?? null,
+      })),
+    );
+  }
+
+  /** The present names of the shop and the purpose; the purpose has none while its module is off. */
+  private async namesOf(
+    row: CustomerCommunicationConsent,
+    language: string,
+  ): Promise<{ shopName: string | null; label: string | null }> {
+    const label = this.deps.purposes.available(row.purposeCode)?.labelMessage;
+    return {
+      shopName: await this.deps.senders.shopNameOf(row.salesChannelId, language),
+      label: label ? await this.labelOf(label, language) : null,
+    };
   }
 
   /** One unreadable name must not take the list, and with it the way to withdraw, from the customer. */

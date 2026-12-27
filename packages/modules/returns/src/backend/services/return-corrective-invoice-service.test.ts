@@ -51,6 +51,7 @@ const CONTEXT = {
   paymentMethodId: null,
   owedOnCreditLimit: false,
   vatMethod: 'per_rate',
+  chargeLines: null,
   productsPaidTotal: '61.50',
   discountTotal: '0.00',
   deliveryTotal: '0.00',

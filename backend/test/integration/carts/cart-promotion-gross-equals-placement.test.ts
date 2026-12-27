@@ -150,6 +150,7 @@ describe('#1350 / #1396 — promotions discount and compare the gross, on every 
         data: {
           subtotal: number;
           discountTotal: number;
+          discountNet: number;
           deliveryTotal: number;
           paymentSurcharge?: number;
           total: number;
@@ -183,8 +184,8 @@ describe('#1350 / #1396 — promotions discount and compare the gross, on every 
     expect(cart.vat?.subtotalGross).toBe(111.77);
     expect(cart.discount?.amount).toBe(11.18);
     expect(cart.vat?.grandTotalGross).toBe(100.59);
-    // #1396 (option C) — the net after the discount, the discount taken off untaxed.
-    expect(cart.grandTotal.amount).toBe(85.11);
+    // Issue #926 — the net after the discount: a tenth of the net is off, as of the gross.
+    expect(cart.grandTotal.amount).toBe(86.66);
 
     const admin = await h.app.inject({ method: 'GET', url: `/api/v1/admin/carts/${cartId}`, cookies: ADMIN });
     expect(admin.statusCode, admin.body).toBe(200);
@@ -212,8 +213,8 @@ describe('#1350 / #1396 — promotions discount and compare the gross, on every 
     );
     expect(Number(beforeCheckoutCharges)).toBe(cart.vat?.grandTotalGross);
     expect(Number(beforeCheckoutCharges)).toBe(detail.totalGross?.amount);
-    // The net after the discount is the order's goods net less its discount line.
-    expect(Number(moneyDifference(order.subtotal, order.discountTotal))).toBe(cart.grandTotal.amount);
+    // The net after the discount is the order's goods net less the discount's net.
+    expect(Number(moneyDifference(order.subtotal, order.discountNet))).toBe(cart.grandTotal.amount);
   });
 
   it('meets a minimum spend with the gross and caps a fixed amount at the gross, on every surface (#1396)', async () => {

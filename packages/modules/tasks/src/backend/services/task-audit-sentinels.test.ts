@@ -282,7 +282,7 @@ describe('tasks audit state carries names, never values (#470)', () => {
       assetsLibrary: {},
       adminUsers: { findByIds: async () => [] },
     } as never);
-    await asAdmin(() => service.add(task.id, ASSET));
+    await asAdmin(() => service.add(task.id, ASSET, 'en'));
     expectNoAuditValues(h.entries, SENTINELS);
     expect(h.entries[0]?.stateAfter).toMatchObject({ attachmentId: expect.any(String), changedFields: ['fileName'] });
     expect(storedFor(h, h.entries[0]!)).toMatchObject({ before: null, after: { fileName: S.file } });

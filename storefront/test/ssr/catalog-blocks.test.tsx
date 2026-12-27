@@ -290,7 +290,7 @@ describe('the reads behind a page of catalogue blocks', () => {
       '/api/v1/catalog/categories?channel=b2b-eu',
       '/api/v1/catalog/products/claw-hammer?currency=EUR&formerSlug=accept',
       '/api/v1/catalog/products/cordless-drill?currency=EUR&formerSlug=accept',
-      '/api/v1/catalog/products?limit=8&filter%5Bcategory%5D=power-tools&currency=EUR',
+      '/api/v1/catalog/products?limit=8&filter%5Bcategory%5D=power-tools&priceBasis=displayed&currency=EUR',
     ]);
   });
 

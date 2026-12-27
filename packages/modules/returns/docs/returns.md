@@ -542,7 +542,12 @@ from it only the files that no row of `return_case_attachments` still names.
   was left paid less what the kept goods are worth after the return (VAT per
   rate on the kept nets, less the discount they carry), so it can differ by a
   cent from the returned units' own value and the order's returns together still
-  refund exactly what was paid. Resolutions: refund (money), credit (tops up
+  refund exactly what was paid. A discount is taken off the line it was given on:
+  a line paid in full is refunded in full, a free one refunds nothing, and a
+  coupon on the whole order counts on each line in proportion to the units that
+  come back. On an order placed before discounts were on the order lines, which
+  products a discount came from is not on record, so a return keeps sharing the
+  order's discount by value. Resolutions: refund (money), credit (tops up
   the organization's `credit_limits` grant), replacement, or repair; a consumer
   withdrawal settles as a refund unless the consumer's consent to another
   resolution is on record (see *Consumer withdrawal*). For an order bought on a
@@ -577,7 +582,9 @@ from it only the files that no row of `return_case_attachments` still names.
   correction, and the complaint gets none of its own for that line; its case
   shows the correction as issued with that document. On an order that was
   invoiced, a return's correction credits the returned goods and leaves on the
-  invoice the VAT per rate on the nets the buyer kept. The returned goods carry
+  invoice the VAT per rate on the nets the buyer kept. Where the invoice has the
+  discount on its lines, the goods are credited at the approved amount. Where it
+  has it on a line of its own, at 0 %, the returned goods carry
   their whole share of the order discount back, whatever amount was approved:
   the correction credits the goods at the approved amount plus that share and
   the share on the discount line, so a fee withheld stays at the goods' VAT
@@ -678,7 +685,7 @@ from it only the files that no row of `return_case_attachments` still names.
   return and every complaint are unchanged.
 
   On an invoiced order, the correction credits the delivery and the surcharge on
-  lines of their own, at the VAT rate the invoice charged them at (0 % today).
+  lines of their own, at the VAT rates the invoice charged them at.
   When everything came back and was refunded, the invoice nets to zero. On an
   order not invoiced yet, the invoice issued later charges the delivery and the
   surcharge in full, and the withdrawal's correction issued straight after it

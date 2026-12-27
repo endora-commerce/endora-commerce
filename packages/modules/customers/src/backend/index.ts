@@ -43,6 +43,7 @@ import type {
   CustomerSignInCompletionPort,
   PersonalOrganizationPort,
   RfqCustomerPort,
+  CommunicationConsentPort,
   TemplateEmailPort,
   VatValidator,
 } from '@endora-commerce/contracts';
@@ -371,6 +372,7 @@ export function registerModule(ctx: ModuleContext): void {
             // (`specs/157-custom-fields-list-filters/`).
             customFieldListFilter: lazyPort<CustomFieldListFilterPort>(ctx, 'customFieldListFilterPort'),
             rfqService: lazyPort<RfqCustomerPort>(ctx, 'rfqService'),
+            communicationConsentPort: lazyPort<CommunicationConsentPort>(ctx, 'communicationConsentPort'),
             // Issue #108 — `organizations`' scope, not a private copy of its
             // wiring. The copy this replaces omitted the optional subtree deps,
             // so feature 056's roll-up was skipped for every block / unblock /

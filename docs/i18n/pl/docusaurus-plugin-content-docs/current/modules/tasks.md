@@ -110,11 +110,16 @@ ustawione przed przełączeniem zostają.
   pozostałe — otwarte lub zamknięte, utworzone przez (ktokolwiek, ty
   albo osoba wyszukana po imieniu i nazwisku),
   priorytet, etykiety (każda wybrana), tylko podzadania, tylko zadania główne
-  albo tylko zadania z podzadaniami, tylko twoje szkice (*Tylko moje szkice*),
+  albo tylko zadania z podzadaniami, rekord, do którego zadania należą (projekt),
+  rekord, z którym są powiązane (najpierw jego rodzaj, potem szansa sprzedażowa,
+  zamówienie albo zapytanie ofertowe po numerze), zadanie, którego są
+  podzadaniami, tylko twoje szkice (*Tylko moje szkice*),
   tylko zadania prywatne i pola niestandardowe zadań oznaczone jako filtry
   listy — a gdy jest zamknięte, podaje, ile z nich jest w użyciu. *Pokaż na liście zadań* w panelu
   *Zadania* otwiera listę zadań jednego rekordu, a *Pokaż wszystkie zadania*
-  wraca do całości. Do wyboru są osoby, które utworzyły zadanie widoczne dla
+  wraca do całości. Do wyboru są tylko rekordy, które możesz zobaczyć; rekord
+  z odnośnika albo zapisanego widoku, którego nie możesz zobaczyć, jest nazwany
+  *Niedostępny rekord* i można go usunąć z filtra. Do wyboru są osoby, które utworzyły zadanie widoczne dla
   ciebie albo są do niego przypisane, także dezaktywowane — tylko po imieniu
   i nazwisku, nigdy po adresie e-mail.
 - **Zapisane widoki** przechowują zestaw filtrów pod nazwą, tylko dla ciebie
@@ -532,7 +537,8 @@ dokładnie tak jak zadanie, które nie istnieje.
 | `PUT`, `DELETE /:id/relations/:otherId` | `tasks:write` dla obu | `204`, idempotentne w obie strony. |
 | `POST /:id/links`; `DELETE /:id/links/:linkId` | `tasks:write` | `{ kind, id }` → `201` nowe powiązanie, `200` istniejące; `422` `TASK_LINK_INVALID`. |
 | `GET`, `POST /:id/reminders`; `DELETE /:id/reminders/:reminderId` | `tasks:read` do listy, `tasks:write` do dodania | `{ remindAt }` albo `{ offsetMinutes }` oraz `recipientIds`; `422` `TASK_REMINDER_INVALID`. Usuwa je jego autor albo posiadacz `tasks:write`. |
-| `GET /lookups/assignees`, `/lookups/mentionable`, `/lookups/documents`, `/lookups/records`, `/lookups/contexts` | `tasks:write` (`mentionable`: `tasks:read`) | Listy wyboru: osoby przypisane, osoby do wspomnienia, lista dokumentów pod `@@` (grupy `order`, `quote_request`, `task`, `opportunity`, `project`, każda dla jej czytelników, gdy jej moduł jest włączony), cele powiązań oraz projekty z etapami. |
+| `GET /lookups/assignees`, `/lookups/mentionable`, `/lookups/documents`, `/lookups/records`, `/lookups/contexts` | `tasks:write` (`mentionable`, `records`: `tasks:read`) | Listy wyboru: osoby przypisane, osoby do wspomnienia, lista dokumentów pod `@@` (grupy `order`, `quote_request`, `task`, `opportunity`, `project`, każda dla jej czytelników, gdy jej moduł jest włączony), cele powiązań (`?kind=` z `?q=` albo z `?id=` dla jednego; pusto dla rodzaju, którego pytający nie może czytać) oraz projekty z etapami. |
+| `GET /lookups/context-filters` | `tasks:read` | Rekordy, do których zadań można zawęzić listę: `?q=` albo `?contextType=` z `?contextId=` dla jednego. Odpowiedź jak z `/lookups/contexts`, ale dla tego, co pytający może zobaczyć, a nie zmieniać, według widoczności samej listy. |
 | `GET /lookups/people` | `tasks:read` | Osoby, po których można filtrować listę: `?q=` (część imienia lub nazwiska) albo `?id=` (najwyżej 20, nie oba naraz) → `{ data: { id, name }[] }`, najwyżej 20 — twórcy zadań widocznych dla pytającego i osoby do nich przypisane. Nigdy adres e-mail: osoba bez imienia i nazwiska dostaje neutralną etykietę, a identyfikator spoza tego grona jest pomijany. |
 | `GET /custom-field-filters` | `tasks:read` | Pola niestandardowe zadań, których można użyć jako filtrów listy. |
 | `GET /workflow`; `POST /statuses`; `PUT /statuses/order`; `PATCH`, `DELETE /statuses/:code`; `PUT /transitions` | `tasks:read` do odczytu, `tasks:configure` do zmian | Każdy zapis zwraca cały przebieg; `422` `TASK_WORKFLOW_INVALID` (`details.rule`); usunięcie używanego statusu wymaga `?replacement=`; `409` `TASK_STATUS_IN_USE_TOO_MANY` powyżej 5000 zadań. `PUT /statuses/order` przyjmuje `{ orderedCodes }`, każdy skonfigurowany status dokładnie raz w nowej kolejności; wszystko inne — kod, który nie jest skonfigurowany, pominięty lub powtórzony status — daje `409` `ORDER_STALE` i listę należy wczytać ponownie. `PUT /priorities/order` działa tak samo dla priorytetów. |
