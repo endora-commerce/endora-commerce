@@ -6,7 +6,7 @@ import {
   teardownBackendServer,
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
-import { Order, Payment } from '../../helpers/package-entities.js';
+import { Order, Payment, PaymentMethod } from '../../helpers/package-entities.js';
 import { gatewayRefundRegistryOf } from '../../helpers/package-singletons.js';
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
 import { seedReturnableOrder } from '../returns/helpers.js';
@@ -128,6 +128,43 @@ describe('payments — the per-key refund ledger (#1630)', () => {
     expect(result.state).toBe('issued');
     expect(calls).toHaveLength(1);
     expect(await recordOf(key)).toMatchObject({ payment_id: paymentId, amount: '200.00', currency: 'PLN', state: 'issued' });
+  });
+
+  it('refunds against the historical payment and order after the live surcharge changes (#2467)', async () => {
+    answer = issued;
+    const { orderId, paymentId } = await paidGatewayOrder('302.50');
+    const methodId = await withSystemScope('test: link the historical gateway method', async () => {
+      const em = h.em().fork();
+      const method = em.create(PaymentMethod, {
+        code: `refund-history-${randomUUID().slice(0, 8)}`, name: { default: 'Historical gateway' },
+        kind: 'gateway', adapter: ADAPTER, additionalPrice: '2.50', currency: 'PLN',
+        status: 'active', statusOnPending: 'new', statusOnSuccess: 'paid', statusOnFailure: 'on_hold',
+      });
+      await em.persist(method).flush();
+      const order = await em.findOneOrFail(Order, { id: orderId });
+      const payment = await em.findOneOrFail(Payment, { id: paymentId! });
+      order.paymentMethodId = method.id;
+      order.paymentMethodSnapshot = { code: method.code, name: 'Historical gateway', kind: 'gateway', adapter: ADAPTER, additionalPrice: 2.5 };
+      order.total = '302.50';
+      payment.paymentMethodId = method.id;
+      await em.flush();
+      return method.id;
+    });
+    await h.em().getConnection().execute('update payment_methods set additional_price = ?, currency = ?, adapter = ? where id = ?',
+      ['9.00', 'EUR', 'bank_transfer', methodId]);
+    const key = randomUUID();
+    expect((await refund(orderId, 200, key)).state).toBe('issued');
+    expect(calls).toEqual([{ orderId, amount: 200, currency: 'PLN', idempotencyKey: key }]);
+    expect(await recordOf(key)).toMatchObject({ payment_id: paymentId, amount: '200.00', currency: 'PLN', state: 'issued' });
+    const refused = await refusalOf(refund(orderId, 103));
+    expect(refused).toMatchObject({ code: 'PAYMENT_REFUND_EXCEEDS_REMAINING', details: { maximum: '102.50', currency: 'PLN' } });
+    expect(calls).toHaveLength(1);
+    const stored = await withSystemScope('test: read the historical refund basis', async () => {
+      const em = h.em().fork();
+      return { order: await em.findOneOrFail(Order, { id: orderId }), payment: await em.findOneOrFail(Payment, { id: paymentId! }) };
+    });
+    expect(stored.order).toMatchObject({ paymentMethodId: methodId, currency: 'PLN', paymentMethodSnapshot: { adapter: ADAPTER, additionalPrice: 2.5 } });
+    expect(stored.payment).toMatchObject({ paymentMethodId: methodId, amount: '302.50', currency: 'PLN' });
   });
 
   it('refuses a refund above what the payment can still refund, before the gateway is called', async () => {

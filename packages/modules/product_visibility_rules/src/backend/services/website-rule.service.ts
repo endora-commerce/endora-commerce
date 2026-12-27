@@ -115,6 +115,8 @@ export interface WebsiteRuleServiceDeps {
   /** Holds the write token; kept in the module's closure, never the container (TM-10). */
   readonly governor: WebsiteRuleGovernorHandle;
   readonly jobs: WebsiteRuleJobs;
+  /** Told of the products a rule could not add to its channel. */
+  readonly log?: { warn(details: object, message: string): void };
   readonly now?: () => Date;
   readonly limits?: Partial<WebsiteRuleLimits>;
 }
@@ -423,28 +425,24 @@ export class WebsiteRuleService {
     const ruleId = preview.productRuleId;
     let applied = 0;
     for (;;) {
-      const rows = await em.getConnection().execute<Array<{ sales_channel_id: string; product_id: string; op: 'join' | 'leave' }>>(
+      const next = await em.getConnection().execute<Array<{ sales_channel_id: string; product_id: string; op: 'join' | 'leave' }>>(
         `select "sales_channel_id", "product_id", "op" from "website_rule_preview_changes" where "preview_id" = ?
           order by "sales_channel_id", "op", "product_id" limit ?`,
         [previewId, this.limits.applyBatch],
       );
-      if (rows.length === 0) break;
+      if (next.length === 0) break;
+      // One channel per transaction: a join locks its channel, then its products, so a second channel
+      // locked after those could wait in a circle with a write that holds it (issue #3268).
+      const channelId = next[0]!.sales_channel_id;
+      const rows = next.filter((row) => row.sales_channel_id === channelId);
       const live = await this.#liveIds(rows.filter((r) => r.op === 'join').map((r) => r.product_id));
       applied += await this.#inTransaction(async (tx) => {
         await fence.assertCurrent(tx);
-        // The batch is ordered by channel, then joins before leaves: one set-based write per group.
-        const groups = new Map<string, { join: string[]; leave: string[] }>();
-        for (const row of rows) {
-          if (row.op === 'join' && !live.has(row.product_id)) continue;
-          let group = groups.get(row.sales_channel_id);
-          if (!group) groups.set(row.sales_channel_id, (group = { join: [], leave: [] }));
-          group[row.op].push(row.product_id);
-        }
         let changed = 0;
-        for (const [channelId, group] of groups) {
-          if (!(await this.#governedBy(tx, channelId, ruleId))) continue;
-          changed += await this.#writeMany(tx, channelId, group.join, 'join', ruleId);
-          changed += await this.#writeMany(tx, channelId, group.leave, 'leave', ruleId);
+        if (await this.#governedBy(tx, channelId, ruleId)) {
+          const ids = (op: 'join' | 'leave') => rows.filter((row) => row.op === op && (op === 'leave' || live.has(row.product_id))).map((row) => row.product_id);
+          changed += await this.#writeMany(tx, channelId, ids('join'), 'join', ruleId);
+          changed += await this.#writeMany(tx, channelId, ids('leave'), 'leave', ruleId);
         }
         await tx.getConnection().execute(
           `delete from "website_rule_preview_changes" where "preview_id" = ? and ("sales_channel_id", "product_id", "op") in
@@ -784,7 +782,8 @@ export class WebsiteRuleService {
    * The governor-token membership writes of one channel and one direction, set-based through the
    * kernel's batch mutator (R-11: a rule attach moves tens of thousands), and their
    * admissions-ledger rows (N2): a join records each admitted product's effective channel status
-   * (read for the whole batch, on the admitting transaction), a leave deletes the rows. Answers
+   * (read for the whole batch, on the admitting transaction), a leave deletes the rows. A product
+   * that cannot join (its URL key is another's there) is left off and logged. Answers
    * how many memberships changed.
    */
   async #writeMany(tx: EntityManager, channelId: string, productIds: readonly string[], op: 'join' | 'leave', ruleId: string): Promise<number> {
@@ -792,9 +791,22 @@ export class WebsiteRuleService {
     const options = { em: tx, governorToken: this.deps.governor.token(), source: websiteRuleAuditSource(ruleId) };
     const conn = tx.getConnection();
     if (op === 'join') {
-      const { changedIds } = await this.deps.membership().addManyToChannel(channelId, 'product', productIds, options);
+      // Read ahead of the join: it is on a connection of its own, and the join may hold the channel.
+      const statusOf = new Map((await this.deps.products().findByIds(productIds)).map(({ id, status }) => [id, status]));
+      const { changedIds, admissionRefusals = [] } = await this.deps.membership().addManyToChannel(channelId, 'product', productIds, options);
+      if (admissionRefusals.length > 0) {
+        this.deps.log?.warn(
+          {
+            salesChannelId: channelId,
+            productRuleId: ruleId,
+            count: admissionRefusals.length,
+            first: admissionRefusals.slice(0, 5).map(({ entityId, message }) => ({ productId: entityId, reason: message })),
+          },
+          'product_visibility_rules: products the rule selects were left off the sales channel',
+        );
+      }
       if (changedIds.length === 0) return 0;
-      const statuses = await this.#effectiveChannelStatuses(tx, channelId, changedIds);
+      const statuses = await this.#effectiveChannelStatuses(tx, channelId, changedIds, statusOf);
       await conn.execute(
         `insert into "website_rule_admissions" ("sales_channel_id", "product_id", "admitted_at", "post_admission_status_seen", "admitted_channel_status")
          select ?, t.p, now(), false, t.s from unnest(?::uuid[], ?::varchar[]) as t(p, s)
@@ -821,19 +833,19 @@ export class WebsiteRuleService {
   /**
    * Each product's effective channel status on the channel (R-11): the stored channel cell, read
    * on the admitting transaction, else the global status; absent when the product cannot be read.
-   * Two reads for the whole batch.
+   * One read for the whole batch; `statusOf` holds the global statuses.
    */
-  async #effectiveChannelStatuses(tx: EntityManager, channelId: string, productIds: readonly string[]): Promise<Map<string, ChannelStatus>> {
+  async #effectiveChannelStatuses(
+    tx: EntityManager,
+    channelId: string,
+    productIds: readonly string[],
+    statusOf: ReadonlyMap<string, ChannelStatus>,
+  ): Promise<Map<string, ChannelStatus>> {
     const stored = await this.deps.products().listChannelStatuses(channelId, productIds, { em: tx });
     const out = new Map<string, ChannelStatus>();
-    const inherit: string[] = [];
     for (const id of productIds) {
-      const status = stored.get(id) ?? null;
-      if (status !== null) out.set(id, status);
-      else inherit.push(id);
-    }
-    if (inherit.length > 0) {
-      for (const product of await this.deps.products().findByIds(inherit)) out.set(product.id, product.status);
+      const status = stored.get(id) ?? statusOf.get(id);
+      if (status !== undefined) out.set(id, status);
     }
     return out;
   }

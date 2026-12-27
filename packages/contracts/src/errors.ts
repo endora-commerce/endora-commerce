@@ -219,6 +219,12 @@ export const ERROR_CODES = {
    */
   CATEGORY_URL_KEY_WRITE_CONTENDED: 'CATEGORY_URL_KEY_WRITE_CONTENDED',
   /**
+   * 409 — a write of product URL keys, or a product joining a sales channel (a create included), waited
+   * its 5 s for a channel, a product or a key that another write holds (issue #3268). Nothing was
+   * written; retryable. No details.
+   */
+  PRODUCT_URL_KEYS_BUSY: 'PRODUCT_URL_KEYS_BUSY',
+  /**
    * 404 — no live, reachable category answers the key or id (feature 214: the storefront resolve and
    * the former-spelling route).
    */

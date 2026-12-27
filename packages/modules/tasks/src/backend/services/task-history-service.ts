@@ -3,10 +3,12 @@ import {
   type AdminUserReadPort,
   type RecordHistoryPage,
   type RecordHistoryQuery,
+  type TranslationLanguage,
 } from '@endora-commerce/contracts';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
+import { personNamer } from './person-name.js';
 import { actingAdminUserId, type TaskAccess } from './task-access.js';
 import { taskNotFound } from './task-errors.js';
 import type { TaskService } from './task-service.js';
@@ -52,6 +54,8 @@ export interface TaskHistoryServiceDeps {
   auditLog: Pick<AuditPort, 'query'>;
   /** `admin_users`' read port — lazy, resolved per call. */
   adminUsers: AdminUserReadPort;
+  /** A sentence of this module's bundle in the reader's language. */
+  translate: (key: string, language: TranslationLanguage) => Promise<string>;
   /**
    * Whether the reader holds `custom_fields:read` (owner ruling 2026-11-10,
    * #470; feature 162 P2 = a, as CRM and Projects). Without it no entry serves
@@ -252,7 +256,7 @@ function contextOf(state: unknown): { contextType: string; contextId: string } |
 export class TaskHistoryService {
   constructor(private readonly deps: TaskHistoryServiceDeps) {}
 
-  async list(taskId: string, query: RecordHistoryQuery): Promise<RecordHistoryPage> {
+  async list(taskId: string, query: RecordHistoryQuery, language: TranslationLanguage): Promise<RecordHistoryPage> {
     const offset = decodeCursor(query.cursor);
     const task = await this.deps.tasks.findVisibleRow(taskId);
     if (!task) throw taskNotFound();
@@ -287,7 +291,8 @@ export class TaskHistoryService {
 
     const actorIds = [...new Set(page.map((entry) => entry.actorAdminUserId).filter((id): id is string => Boolean(id)))];
     const actors = actorIds.length > 0 ? await this.deps.adminUsers.findByIds(actorIds) : [];
-    const names = new Map(actors.map((admin) => [admin.id, `${admin.firstName} ${admin.lastName}`.trim() || admin.email]));
+    const nameOf = await personNamer(actors, language, this.deps.translate);
+    const names = new Map(actors.map((admin) => [admin.id, nameOf(admin)]));
 
     // Each context the page names, asked once, under the reader's own context.
     const seen = new Map<string, boolean>();

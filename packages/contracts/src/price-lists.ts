@@ -488,8 +488,12 @@ export interface ListingPriceRangePort {
    */
   productPricedWithinCondition(input: {
     context: ListingPriceViewerContext;
-    /** Inclusive decimal bounds of the unit price at quantity 1, in the viewer's currency. */
-    amountRange: { min?: string; max?: string };
+    /**
+     * Inclusive decimal bounds of the unit price at quantity 1, in the viewer's
+     * currency: of the net price, or with `grossAtRate` (a VAT rate as a fraction)
+     * of the gross one a card shows at that rate, `grossUnitPriceHalfUp`.
+     */
+    amountRange: { min?: string; max?: string; grossAtRate?: number };
   }): Promise<{ sql: (productId: string) => string; params: string[] } | null>;
 }
 

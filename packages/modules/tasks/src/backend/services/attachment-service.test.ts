@@ -21,7 +21,7 @@ function record(id: string): AssetRecord {
   return { id, filename: `${id}.pdf`, mimeType: 'application/pdf', sizeBytes: '10' } as AssetRecord;
 }
 
-function makeService() {
+function makeService(firstName = 'Ada') {
   const rows = [...assetIds, GONE].map((assetId, index) => ({
     id: `00000000-0000-4000-8000-00000000010${index}`,
     taskId: TASK_ID,
@@ -45,9 +45,10 @@ function makeService() {
       resolveUrls,
     } as unknown as TaskAttachmentServiceDeps['assets'],
     assetsLibrary: { getAsset } as unknown as TaskAttachmentServiceDeps['assetsLibrary'],
+    translate: async (key, language) => `${key}:${language}`,
     adminUsers: {
       findByIds: async () => [
-        { id: ADMIN_ID, firstName: 'Ada', lastName: 'Admin', email: 'ada@example.test' },
+        { id: ADMIN_ID, firstName, lastName: firstName && 'Admin', email: 'ada@example.test' },
       ],
     } as unknown as TaskAttachmentServiceDeps['adminUsers'],
   } satisfies TaskAttachmentServiceDeps;
@@ -55,10 +56,18 @@ function makeService() {
 }
 
 describe('TaskAttachmentService.list — download links (issue #545)', () => {
+  it('names an uploader without a name by the neutral label, in the language asked for (#3464)', async () => {
+    const { service } = makeService('');
+    const attachments = await service.list(TASK_ID, 'pl');
+    expect(attachments.length).toBeGreaterThan(0);
+    expect(JSON.stringify(attachments)).toContain('person.unnamed:pl');
+    expect(JSON.stringify(attachments)).not.toContain('ada@example.test');
+  });
+
   it('resolves every link in one batched read and reads no asset detail', async () => {
     const { service, resolveUrls, getAsset } = makeService();
 
-    const attachments = await service.list(TASK_ID);
+    const attachments = await service.list(TASK_ID, 'pl');
 
     expect(getAsset).not.toHaveBeenCalled();
     expect(resolveUrls).toHaveBeenCalledTimes(1);

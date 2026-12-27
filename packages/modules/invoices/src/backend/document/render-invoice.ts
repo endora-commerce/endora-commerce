@@ -1,3 +1,4 @@
+import { supportedLanguageOf } from '@endora-commerce/contracts';
 import type {
   DocumentRenderInput,
   DocumentRenderPort,
@@ -20,7 +21,8 @@ export function invoiceRenderInput(detail: InvoiceDetail): DocumentRenderInput<I
     documentType: INVOICE_DOCUMENT_TYPE,
     salesChannelId: detail.salesChannelId ?? null,
     language: INVOICE_RENDER_LANGUAGE,
-    data: { invoice: detail, amountLocale: 'pl' },
+    // The amount in words exists in Polish and in English (issue #2556).
+    data: { invoice: detail, amountLocale: supportedLanguageOf(detail.primaryLanguage ?? INVOICE_RENDER_LANGUAGE) },
   };
 }
 

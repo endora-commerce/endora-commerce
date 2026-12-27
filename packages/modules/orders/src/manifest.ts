@@ -759,7 +759,7 @@ export const manifest = defineModuleManifest({
     // `specs/199-quote-request-parties/` (FR-024) — a basket made from a quote whose
     // line currency is not the order's. Minted by this feature; owner and reason in
     // `MINTED_ERROR_CODES`.
-    { code: 'ORDER_CURRENCY_MISMATCH' },
+    { code: 'ORDER_CURRENCY_MISMATCH', tokens: ['payment_surcharge_currency_mismatch'] },
     // Issue #627 (#86) — the order-status configuration and the external API
     // intake. The status code is `details.statusCode`; the tokens pick the
     // sentence for the two raise sites a code has.
@@ -837,7 +837,7 @@ export const manifest = defineModuleManifest({
           key: 'order.summaryText',
           label: 'Order summary',
           sampleValue:
-            '  Subtotal net: 99.99 PLN\n  Tax: 23.00 PLN\n  Delivery: 15.00 PLN\n  Payment surcharge: 5.00 PLN\n  Total gross: 142.99 PLN',
+            '  Subtotal net: 100.00 PLN\n  Delivery net: 13.00 PLN\n  Payment surcharge net: 2.03 PLN\n  Tax 23%: 26.46 PLN\n  Total gross: 141.49 PLN',
         },
         {
           key: 'order.shippingAddressText',

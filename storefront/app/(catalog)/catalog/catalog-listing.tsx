@@ -15,6 +15,7 @@ import {
   parsePriceBounds,
   parseSortParam,
   priceControlsActive,
+  priceFieldBasis,
 } from '../../../lib/catalog-price-query';
 import { tForLocale } from '../../../lib/i18n/messages';
 import { moduleActionPresence } from '../../../lib/module-action-presence';
@@ -76,7 +77,7 @@ export async function catalogListing(
   const pageInfo = numbered ? products.pageInfo : undefined;
   // FR-023 — the server's answer, never the storefront's guess.
   const priceOrdering = products.capabilities?.priceOrdering === true;
-  const netPrice = products.capabilities?.priceDisplayMode === 'gross_only';
+  const priceBasis = priceFieldBasis(products.capabilities);
   const ratings = await readProductRatings(products.data.map((product) => product.id), { ctx, modules });
 
   const heading = query.list.q
@@ -111,7 +112,7 @@ export async function catalogListing(
             basePath="/catalog"
             locale={locale}
             priceRange={priceOrdering}
-            netPrice={netPrice}
+            priceBasis={priceBasis}
             selectedPriceRange={{ min: priceQuery.minPrice, max: priceQuery.maxPrice }}
           />
         </div>
@@ -150,7 +151,7 @@ export async function catalogListing(
                   basePath="/catalog"
                   locale={locale}
                   priceRange={priceOrdering}
-                  netPrice={netPrice}
+                  priceBasis={priceBasis}
                   selectedPriceRange={{ min: priceQuery.minPrice, max: priceQuery.maxPrice }}
                   variant="sheet"
                 />
