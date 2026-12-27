@@ -557,8 +557,8 @@ describe('foreign-gate sweep — this build', () => {
       .filter((site) => site.codes.includes('orders:read'))
       .map((site) => [site.moduleId, site.resolution, [...site.codes].sort()]);
     expect(documentLists.sort()).toEqual([
-      ['crm', 'code', ['crm:read', 'orders:read', 'projects:read', 'rfqs:handle', 'tasks:read']],
-      ['projects', 'code', ['crm:read', 'orders:read', 'projects:read', 'rfqs:handle', 'tasks:read']],
+      ['crm', 'code', ['crm:read', 'orders:read', 'projects:read', 'rfqs:handle', 'rfqs:read', 'tasks:read']],
+      ['projects', 'code', ['crm:read', 'orders:read', 'projects:read', 'rfqs:handle', 'rfqs:read', 'tasks:read']],
     ]);
     const runtime = scan.runtimeValue
       .filter((site) => /admin[\\/]lib[\\/]references\.ts$/.test(site.file))

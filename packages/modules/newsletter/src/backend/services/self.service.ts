@@ -92,7 +92,7 @@ export class NewsletterSelfService {
     };
     if (!self.verified) return this.subscribers.signUp(signUp);
     await this.#link(self);
-    return this.#onSubscriber(self, () => this.subscribers.subscribe({ ...signUp, entry: 'account' }));
+    return this.#onSubscriber(self, (_sub, byAddressHolder) => this.subscribers.subscribe({ ...signUp, entry: 'account', byAddressHolder }));
   }
 
   async unsubscribe(
@@ -113,7 +113,9 @@ export class NewsletterSelfService {
       return { ok: true };
     }
     await this.#link(self);
-    return this.#onSubscriber(self, async (sub) => (sub ? this.subscribers.unsubscribe(sub.id, options.reason) : { ok: true }));
+    return this.#onSubscriber(self, async (sub, byAddressHolder) =>
+      sub ? this.subscribers.unsubscribe(sub.id, options.reason, { byAddressHolder }) : { ok: true },
+    );
   }
 
   async #self(customerAccountId: string): Promise<Self> {
@@ -147,14 +149,18 @@ export class NewsletterSelfService {
    * Runs `fn` on the subscriber of the account's verified address, in the
    * customer's own scope, so that an audit entry names the customer. Only a
    * subscriber the account does not own needs the system scope: one not linked
-   * yet, or whose link was refused.
+   * yet, or whose link was refused. The entry names nobody then, so `fn` is told
+   * to have it say that the holder of the address acts (issue #3511).
    */
-  async #onSubscriber<T>(self: Self, fn: (subscriber: NewsletterSubscriber | null) => Promise<T>): Promise<T> {
+  async #onSubscriber<T>(
+    self: Self,
+    fn: (subscriber: NewsletterSubscriber | null, byAddressHolder: boolean) => Promise<T>,
+  ): Promise<T> {
     const own = await this.#own(self);
-    if (own) return fn(own);
+    if (own) return fn(own, false);
     const other = await inSystemScope(NEWSLETTER_SELF_REASON, () =>
       this.emFactory().findOne(NewsletterSubscriber, { email: self.email }),
     );
-    return other ? inSystemScope(NEWSLETTER_SELF_REASON, () => fn(other)) : fn(null);
+    return other ? inSystemScope(NEWSLETTER_SELF_REASON, () => fn(other, true)) : fn(null, false);
   }
 }

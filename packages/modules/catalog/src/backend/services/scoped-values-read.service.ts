@@ -246,6 +246,8 @@ export function scopedViews(
       label: view.label,
       valueType: view.valueType,
       isRequired: view.isRequired,
+      // Issue #1336 — the editor honours the level; `?? 'edit'` as the attribute API answers it.
+      adminAccess: view.adminAccess ?? 'edit',
       view: fieldView<unknown>(
         attributeFieldSpec(view),
         product.attributeValues?.[view.key] ?? null,

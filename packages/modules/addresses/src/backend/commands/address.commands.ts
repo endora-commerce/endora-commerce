@@ -1,3 +1,4 @@
+import { LockMode } from '@mikro-orm/core';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { CreateAddressInput, UpdateAddressInput } from '@endora-commerce/contracts';
 import type { Command } from '@endora-commerce/platform/commands';
@@ -68,26 +69,40 @@ export interface AddressUpdateDeps {
   /** Judges a changed country against the dictionary, given the stored one. */
   validateCountry(stored: string, next: string): Promise<void>;
   notFound(): Error;
+  versionConflict(): Error;
 }
 
 /**
  * `address.update` — patches an address of the Organization's book. An address
  * the Organization does not hold, or a country the dictionary refuses, is
  * refused inside the Command, so a refusal writes and records nothing.
+ *
+ * The row is read locked, so `expectedUpdatedAt` is compared with the version
+ * this Command writes over and no other write can come between the two. A
+ * default taken away by {@link demoteDefault} leaves `updatedAt` as it was: the
+ * editor of the former default is not refused for another address's change.
  */
 export function makeUpdateAddressCommand(
   deps: AddressUpdateDeps,
   organizationId: string,
   addressId: string,
   patch: UpdateAddressInput,
+  expectedUpdatedAt?: Date,
 ): Command<Address> {
   return {
     action: ADDRESS_UPDATE_ACTION,
     objectType: ADDRESS_OBJECT_TYPE,
     objectId: addressId,
     run: async ({ em }) => {
-      const address = await em.findOne(Address, { id: addressId, organizationId, deletedAt: null });
+      const address = await em.findOne(
+        Address,
+        { id: addressId, organizationId, deletedAt: null },
+        { lockMode: LockMode.PESSIMISTIC_WRITE, refresh: true },
+      );
       if (!address) throw deps.notFound();
+      if (expectedUpdatedAt !== undefined && address.updatedAt.getTime() !== expectedUpdatedAt.getTime()) {
+        throw deps.versionConflict();
+      }
       if (patch.isDefault === true && !address.isDefault) await demoteDefault(em, organizationId, address.kind);
       if (patch.country !== undefined) await deps.validateCountry(address.country, patch.country);
       const before = addressValues(address);

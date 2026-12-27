@@ -42,7 +42,6 @@ import {
   useOpportunityFieldDefinitions,
 } from './OpportunityCustomFields.js';
 import { useReturnHere } from '../lib/return-here.js';
-import { QUOTE_PAGE_PERMISSION } from '../lib/opportunity-address.js';
 
 const PAGE_SIZE = 50;
 /** A long text (a description, a note) is cut here; the whole of it is where it lives. */
@@ -176,9 +175,10 @@ export function OpportunityHistory(props: OpportunityHistoryProps): ReactNode {
   const t = useTranslation('crm');
   const tCore = useTranslation('core');
   const { language } = useAppLanguage();
-  const { hasPermission } = useAuth();
+  const { hasPermission, hasAnyPermission } = useAuth();
   const canReadOrders = hasPermission(ORDERS_READ);
-  const canOpenQuotes = hasPermission(QUOTE_PAGE_PERMISSION);
+  // The quote page opens to either code (issue #3238).
+  const canOpenQuotes = hasAnyPermission(['rfqs:read', 'rfqs:handle']);
   const canSeeCustomFields = useCanSeeCustomFields();
   const [statuses, setStatuses] = useState<OpportunityWorkflowStatus[]>([]);
   const [orderStatuses, setOrderStatuses] = useState<OrderStatusOption[]>([]);
@@ -547,7 +547,7 @@ export function OpportunityHistory(props: OpportunityHistoryProps): ReactNode {
 
   /**
    * The quote a trigger came from: its number, leading to its page for a reader who may open
-   * quotes (`rfqs:handle`), plain words otherwise (A-4).
+   * quotes (`rfqs:read` or `rfqs:handle`), plain words otherwise (A-4).
    */
   const quote = (id: unknown): ReactNode => {
     // An Opportunity has one quote: without its id (a reader who may not open quotes) its

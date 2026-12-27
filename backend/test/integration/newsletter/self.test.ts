@@ -249,6 +249,61 @@ describe('newsletter self-service (US9)', () => {
         expect(await db.em().count(NewsletterSubscriberConsent, { subscriberId: before.id })).toBeGreaterThanOrEqual(records);
       });
 
+      describe('and the link is refused (issue #3511)', () => {
+        let refusing: NewsletterSelfService;
+        beforeEach(() => {
+          const customerAccounts = customerAccountPortsFor(() => db.em()).read;
+          const commandBus = { run: async () => Promise.reject(new Error('refused')) } as never;
+          refusing = new NewsletterSelfService(
+            () => db.em(),
+            subscribers,
+            new NewsletterAccountLinkService({ emFactory: () => db.em(), commandBus, customerAccounts }),
+            customerAccounts,
+          );
+        });
+        const lastEntry = async (): Promise<Record<string, unknown>> => {
+          const { id } = await row(earlier);
+          const em = db.em();
+          const [entry] = (await em.getConnection().execute(
+            `select action, state_after from audit_log_entries where object_id = ? and action <> 'newsletter_subscriber.link_account' order by acted_at desc, id desc limit 1`,
+            [id],
+            'all',
+            em.getTransactionContext(),
+          )) as Array<{ action: string; state_after: Record<string, unknown> }>;
+          return { action: entry!.action, ...entry!.state_after };
+        };
+
+        it('the entry says that the holder of the address ended the subscription', async () => {
+          await refusing.unsubscribe(second);
+          expect(await lastEntry()).toMatchObject({ action: 'newsletter_subscriber.unsubscribe', byAddressHolder: true });
+          expect(await row(earlier)).toMatchObject({ status: 'unsubscribed', customerAccountId: accountId });
+        });
+
+        it('the entry says that the holder of the address signed up', async () => {
+          await refusing.subscribe(second, await consents());
+          expect(await lastEntry()).toMatchObject({ action: 'newsletter_subscriber.resubscribe', byAddressHolder: true });
+        });
+
+        it('an entry of the owner does not', async () => {
+          await links.linkForAccount(second);
+          await self.unsubscribe(second);
+          expect(await lastEntry()).not.toHaveProperty('byAddressHolder');
+        });
+      });
+
+      it('the operator is told which account it waits for, until it has moved (issue #3511)', async () => {
+        expect(await links.verifiedBy(await row(earlier))).toEqual({ customerAccountId: second });
+        const read = customerAccountPortsFor(() => db.em()).read;
+        const outOfReach = new NewsletterAccountLinkService({
+          emFactory: () => db.em(),
+          commandBus: newsletterTestCommandBus(() => db.em()),
+          customerAccounts: { findVerifiedByEmails: (emails) => read.findVerifiedByEmails(emails), findById: async () => null },
+        });
+        expect(await outOfReach.verifiedBy(await row(earlier))).toEqual({ customerAccountId: null });
+        await links.linkForAccount(second);
+        expect(await links.verifiedBy(await row(earlier))).toBeNull();
+      });
+
       it('keeps its status and consent records when it moves', async () => {
         const before = await row(earlier);
         const records = await db.em().find(NewsletterSubscriberConsent, { subscriberId: before.id });

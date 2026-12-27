@@ -5,7 +5,7 @@ import type {
   ModulePresence,
   RecentActivityModuleVisibility,
 } from '@endora-commerce/contracts';
-import { ApiError, useModulePresence } from '@endora-commerce/admin-kit/lib';
+import { ApiError, useAuth, useModulePresence } from '@endora-commerce/admin-kit/lib';
 import { FilterChip, ListPage, ListToolbar, ListToolbarSearch } from '@endora-commerce/admin-kit/components';
 import {
   Alert,
@@ -115,6 +115,10 @@ const OTHER_GROUP_LABEL_KEY = 'platform.modules.group.other';
 
 export function ModulesPage(): ReactNode {
   const t = useTranslation('core');
+  // Issue #3238 — the activation write needs `platform.modules.activate`; without it each
+  // switch shows the state, disabled, with the reason.
+  const { hasPermission } = useAuth();
+  const canActivate = hasPermission('platform.modules.activate');
   const { presenceOf, degraded, isLoading: presenceLoading, refresh: refreshPresence } =
     useModulePresence();
   const registry = useAdminRegistry();
@@ -148,15 +152,21 @@ export function ModulesPage(): ReactNode {
    * `audit_logs` route is unreachable, or an admin without
    * `platform.modules.activate`, gets the module table without the dashboard
    * column rather than an error banner over the screen they came here for.
+   * Issue #3238 — that admin is not asked for it at all: the route refuses
+   * them, and the request would only add a refused call to every visit.
    */
   const loadActivityVisibility = useCallback(async (): Promise<void> => {
+    if (!canActivate) {
+      setActivityVisibility([]);
+      return;
+    }
     try {
       const res = await listRecentActivityVisibility();
       setActivityVisibility(res.modules);
     } catch {
       setActivityVisibility([]);
     }
-  }, []);
+  }, [canActivate]);
 
   useEffect(() => {
     void load();
@@ -338,6 +348,7 @@ export function ModulesPage(): ReactNode {
                   row={row}
                   t={t}
                   showDashboard={showDashboard}
+                  canActivate={canActivate}
                   columnCount={columnCount}
                   expanded={expanded.has(row.item.id)}
                   onToggleExpanded={toggleExpanded}
@@ -377,6 +388,7 @@ function ModuleTableRows({
   row,
   t,
   showDashboard,
+  canActivate,
   columnCount,
   expanded,
   onToggleExpanded,
@@ -386,6 +398,7 @@ function ModuleTableRows({
   row: ModuleRow;
   t: Translate;
   showDashboard: boolean;
+  canActivate: boolean;
   columnCount: number;
   expanded: boolean;
   onToggleExpanded: (moduleId: string) => void;
@@ -446,6 +459,7 @@ function ModuleTableRows({
             kind={kind}
             available={available}
             lockedReason={lockedReason}
+            canActivate={canActivate}
             t={t}
             onError={onError}
           />
@@ -542,6 +556,7 @@ function ActivationCell({
   kind,
   available,
   lockedReason,
+  canActivate,
   t,
   onError,
 }: {
@@ -549,6 +564,7 @@ function ActivationCell({
   kind: ActivationKind;
   available: boolean;
   lockedReason: string | null;
+  canActivate: boolean;
   t: Translate;
   onError: (message: string) => void;
 }): ReactNode {
@@ -588,6 +604,7 @@ function ActivationCell({
       presence={presence}
       t={t}
       onError={onError}
+      disabledReason={canActivate ? undefined : t('platform.modules.activation.noPermission')}
     />
   );
 }

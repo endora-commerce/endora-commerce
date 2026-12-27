@@ -6,6 +6,7 @@ import {
   type AdminProductContentLanguageStatus,
   type AdminProductContentList,
   type AssetReadPort,
+  type CustomFieldAdminAccess,
   type ProductContentEnvelope,
   uuidSchema,
   isUuidShape,
@@ -53,6 +54,8 @@ export interface ContentAttributeMember {
   label: Record<string, string>;
   labelDefault: string;
   position: number;
+  /** Issue #1336 — the admin access level the product form's card honours (feature 175). */
+  adminAccess: CustomFieldAdminAccess;
 }
 
 /**
@@ -75,6 +78,7 @@ export function contentAttributeMembers(
       label: view.label,
       labelDefault: view.labelDefault,
       position: row.position,
+      adminAccess: view.adminAccess ?? 'edit',
     });
   }
   return members.sort((a, b) => a.position - b.position || a.key.localeCompare(b.key));

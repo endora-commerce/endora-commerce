@@ -633,7 +633,7 @@ export class TaskService {
    * custom-field values fit their definitions.
    */
   async create(body: CreateTaskBody, language: TranslationLanguage): Promise<TaskDetail> {
-    return this.#detail(await this.createTask(body), language);
+    return this.#detail(await this.createTask(body, {}, language), language);
   }
 
   /**
@@ -641,9 +641,9 @@ export class TaskService {
    * (`specs/186-aggregate-ports/` R-22.1): the checks, the Command, and — after
    * its commit — the assignees and the people the description mentions told.
    * Answers the Task as written. Needs an administrator behind the call, its
-   * Creator (R-23.2).
+   * Creator (R-23.2). `language` words a refusal that names a person.
    */
-  async createTask(body: CreateTaskBody, caller: CallerOptions = {}): Promise<TaskRow> {
+  async createTask(body: CreateTaskBody, caller: CallerOptions = {}, language: TranslationLanguage = 'en'): Promise<TaskRow> {
     requireActingAdmin('A Task is created by an administrator.');
     const context = body.context ?? null;
     const isDraft = body.draft ?? false;
@@ -657,7 +657,7 @@ export class TaskService {
     const assigneeIds = [...new Set(body.assigneeIds ?? [])];
     if (isPrivate) assertPrivateAssignees(assigneeIds, actingAdminUserId());
     await assertMayBeAssigned(this.deps.adminUsers, this.deps.permissions, assigneeIds);
-    await assertAssigneesSeeContext(this.deps.contexts, this.deps.adminUsers, context, assigneeIds);
+    await assertAssigneesSeeContext(this.deps.contexts, this.deps.adminUsers, context, assigneeIds, language, this.deps.translate);
     const priorityCode = body.priorityCode ?? null;
     await this.deps.priorities.assertKnown(priorityCode);
     const tagIds = [...new Set(body.tagIds ?? [])];
@@ -746,7 +746,7 @@ export class TaskService {
    * so a refusal leaves the rest of the request unwritten.
    */
   async update(id: string, body: UpdateTaskBody, language: TranslationLanguage): Promise<TaskDetail> {
-    return this.#detail(await this.updateTask(id, body), language);
+    return this.#detail(await this.updateTask(id, body, {}, language), language);
   }
 
   /**
@@ -754,13 +754,19 @@ export class TaskService {
    * (`specs/186-aggregate-ports/` R-23.1): the checks, the Commands in the
    * order above with the caller's options on each, and — after the last — the
    * people newly assigned or mentioned told. Answers the Task as written.
+   * `language` words a refusal that names a person.
    */
-  async updateTask(id: string, body: UpdateTaskBody, caller: CallerOptions = {}): Promise<TaskRow> {
+  async updateTask(
+    id: string,
+    body: UpdateTaskBody,
+    caller: CallerOptions = {},
+    language: TranslationLanguage = 'en',
+  ): Promise<TaskRow> {
     const row = await this.deps.access.loadVisible(id);
     this.deps.access.assertMayChange(row);
     await this.#checkContextChange(row, body.context);
     const assignees = assigneeChangeOf(body);
-    await this.#checkAssignees(row, assignees, body.context);
+    await this.#checkAssignees(row, assignees, body.context, language);
     const privacyChange = await this.#checkPrivacy(row, { private: body.private, context: body.context }, assignees);
     const priorityChange = await this.#checkPriority(row, body.priorityCode);
     if (body.tagIds !== undefined) await this.deps.tags.assertKnown(body.tagIds);
@@ -882,6 +888,7 @@ export class TaskService {
     row: TaskRow,
     assignees: AssigneeChange | null,
     context: TaskContext | null | undefined,
+    language: TranslationLanguage = 'en',
   ): Promise<void> {
     if (assignees) {
       await assertMayBeAssigned(this.deps.adminUsers, this.deps.permissions, 'set' in assignees ? assignees.set : assignees.add);
@@ -891,7 +898,14 @@ export class TaskService {
       context != null && (context.contextType !== row.context_type || context.contextId !== row.context_id);
     if (contextAfter && (assignees || movesRecord)) {
       const current = movesRecord ? ((await this.#assigneeIds([row.id])).get(row.id) ?? []) : [];
-      await assertAssigneesSeeContext(this.deps.contexts, this.deps.adminUsers, contextAfter, assigneesAfter(current, assignees));
+      await assertAssigneesSeeContext(
+        this.deps.contexts,
+        this.deps.adminUsers,
+        contextAfter,
+        assigneesAfter(current, assignees),
+        language,
+        this.deps.translate,
+      );
     }
   }
 

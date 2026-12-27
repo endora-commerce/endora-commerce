@@ -75,6 +75,8 @@ export interface EditorFieldProps<T> {
   labelOverride?: string | undefined;
   helpOverride?: string | undefined;
   presentationReadOnly?: boolean;
+  /** Why the field cannot be edited, in words — below the control and in its description (issue #1336). */
+  readOnlyReason?: ReactNode;
 }
 
 /** One field of the read at the editor scope, wired to the store. */
@@ -173,6 +175,7 @@ export function EditorField<T>(props: EditorFieldProps<T>): ReactNode {
       required={props.required ?? view.required}
       wide={props.wide ?? false}
       headExtra={headExtra}
+      readOnlyReason={props.readOnlyReason}
     />
   );
 }

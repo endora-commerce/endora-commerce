@@ -102,8 +102,8 @@ export function createAddressServicePort(getService: () => AddressService): Addr
     async createAddress(organizationId, input) {
       return toAddressRecord(await getService().createAddress(organizationId, input));
     },
-    async updateAddress(organizationId, addressId, patch) {
-      return toAddressRecord(await getService().updateAddress(organizationId, addressId, patch));
+    async updateAddress(organizationId, addressId, patch, options) {
+      return toAddressRecord(await getService().updateAddress(organizationId, addressId, patch, options));
     },
     deleteAddress: (organizationId, addressId) =>
       getService().deleteAddress(organizationId, addressId),

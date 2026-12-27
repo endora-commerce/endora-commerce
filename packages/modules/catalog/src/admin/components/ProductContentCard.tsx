@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type { AdminProductContentLanguageStatus } from '@endora-commerce/contracts';
 import { Badge, Button } from '@endora-commerce/admin-kit/ui';
@@ -14,8 +14,10 @@ import { useTranslation } from '@endora-commerce/admin-kit/i18n';
  *   saved; the content screen judges membership against the saved set.
  * - `noEditor` — nothing contributes a Page Builder (the CMS is off, or the
  *   operator lacks its read code); the status stays visible (FR-050).
+ * - `readOnly` — the attribute's admin access is read-only (issue #1336, feature
+ *   175 FR-036): the summary stays, the content is not edited from the panel.
  */
-export type ProductContentCardBlocker = 'saveFirst' | 'saveSetFirst' | 'noEditor' | null;
+export type ProductContentCardBlocker = 'saveFirst' | 'saveSetFirst' | 'noEditor' | 'readOnly' | null;
 
 export interface ProductContentCardProps {
   productId: string | null | undefined;
@@ -50,6 +52,7 @@ export function ProductContentCard({
   blocker,
 }: ProductContentCardProps): ReactNode {
   const t = useTranslation('catalog');
+  const blockerId = useId();
   const byLanguage = new Map(stored.map((status) => [status.language, status]));
   const shown = byLanguage.get(preferredLanguage) ?? stored[0];
 
@@ -57,6 +60,7 @@ export function ProductContentCard({
     <section
       data-content-attribute={attributeKey}
       aria-label={label}
+      aria-describedby={blocker ? blockerId : undefined}
       className="col-span-full rounded-md border p-4"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -83,7 +87,7 @@ export function ProductContentCard({
               ? t('productContent.card.summary', { blocks: shown.blocks, excerpt: shown.excerpt ?? '' })
               : t('productContent.card.emptySummary')}
           </p>
-          {blocker ? <p className="text-sm text-muted-foreground">{t(`productContent.card.${blocker}`)}</p> : null}
+          {blocker ? <p id={blockerId} className="text-sm text-muted-foreground">{t(`productContent.card.${blocker}`)}</p> : null}
         </div>
         {blocker === null && productId ? (
           <Button asChild variant="outline" size="sm">

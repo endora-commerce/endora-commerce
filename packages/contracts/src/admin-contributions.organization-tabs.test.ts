@@ -26,10 +26,13 @@ describe('the organization.detail.tabs record-tab zone', () => {
     expectTypeOf<'organization.detail.tabs'>().toExtend<RecordTabZoneName>();
   });
 
-  it('carries the organization id and the page’s save session (layer 2a)', () => {
+  it('carries the organization id, the page’s save session (layer 2a) and the optional address revision (#1294)', () => {
     expectTypeOf<AdminZoneProps<'organization.detail.tabs'>>().toEqualTypeOf<OrganizationDetailZoneProps>();
     expectTypeOf<AdminZoneProps<'organization.detail.tabs'>['saveSession']>().toEqualTypeOf<EditorSaveSessionHandle>();
-    expectTypeOf<keyof AdminZoneProps<'organization.detail.tabs'>>().toEqualTypeOf<'organizationId' | 'saveSession'>();
+    expectTypeOf<AdminZoneProps<'organization.detail.tabs'>['addressesRevision']>().toEqualTypeOf<number | undefined>();
+    expectTypeOf<keyof AdminZoneProps<'organization.detail.tabs'>>().toEqualTypeOf<
+      'organizationId' | 'saveSession' | 'addressesRevision'
+    >();
   });
 
   it('requires tab data and accepts a namespaced tab id', () => {
