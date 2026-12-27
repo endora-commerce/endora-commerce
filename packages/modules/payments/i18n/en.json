@@ -12,6 +12,8 @@
   "errors.PAYMENT_REFUND_AMOUNT_CHANGED": "A refund of {recorded} {currency} was already requested, so it cannot be retried with {requested} {currency}. Retry it with the same amount.",
   "settingGroups.payments.name": "Payments",
   "settingLabels.payments.enabled.name": "Payments enabled",
+  "settingLabels.payments.status_email_recipients.name": "Payment e-mail recipients",
+  "settingLabels.payments.status_email_recipients.description": "Up to 10 addresses that get a copy of each payment e-mail to a customer. These people see the customer's data in it.",
   "email.paymentStatus.paid": "Paid",
   "email.paymentStatus.failed": "Failed",
   "transactionalEmails.payment_status_changed.name": "Payment status changed",

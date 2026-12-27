@@ -53,7 +53,8 @@ Co możesz tam zrobić z uprawnieniem **Zarządzanie płatnikami powiązanymi**:
 - **Wysyłaj płatnikowi e-maile o złożonych i anulowanych zamówieniach** — przełącznik przy każdym
   powiązaniu, dostępny też przy dodawaniu i tworzeniu płatnika: gdy jest włączony, płatnik dostaje
   e-mail o każdym złożonym na niego zamówieniu i o każdym takim zamówieniu anulowanym. Jest
-  wyłączony, dopóki go nie włączysz.
+  wyłączony, dopóki go nie włączysz. E-mail z fakturą nie zależy od tego przełącznika: płatnik
+  dostaje go razem z kupującym.
 - **Zmień ważność** — ustaw albo wyczyść daty *Ważne od* i *Ważne do*. Są traktowane jako początek
   pierwszego i koniec ostatniego dnia w strefie czasowej Twojej przeglądarki.
 - **Dezaktywuj** / **Aktywuj** — wstrzymaj albo wznów powiązanie bez jego utraty.

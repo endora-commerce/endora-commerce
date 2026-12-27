@@ -471,6 +471,11 @@ export const ERROR_CODES = {
   CART_COUPON_REJECTED: 'CART_COUPON_REJECTED',
   /** The product's price is withheld from this buyer, so it is quoted rather than added to a cart. */
   CART_PRODUCT_QUOTE_ONLY: 'CART_PRODUCT_QUOTE_ONLY',
+  /**
+   * The product is a bundle or a grouped set (`details.productType`), named without the products it
+   * consists of. The buyer chooses them on its product page, which adds each as a line of its own.
+   */
+  CART_PRODUCT_COMPOSITE: 'CART_PRODUCT_COMPOSITE',
   /** A cart line's quantity is below the minimum a line may hold (`details.minimum`). */
   CART_QUANTITY_INVALID: 'CART_QUANTITY_INVALID',
   /** No price list and no price of the Product's own applies, so the line has no price to be ordered at. */
@@ -1526,6 +1531,8 @@ export const ERROR_CODES = {
   PRICE_BOOK_BASE_PRICE_REQUIRED: 'PRICE_BOOK_BASE_PRICE_REQUIRED',
   /** 400 — a base book is channel-independent and takes no channel set (`details.priceBookId`, `currency`). */
   PRICE_BOOK_BASE_HAS_NO_CHANNELS: 'PRICE_BOOK_BASE_HAS_NO_CHANNELS',
+  /** A saved view of the price-book list named as one its owner already has, case-insensitively (#408). */
+  PRICE_BOOK_SAVED_VIEW_NAME_TAKEN: 'PRICE_BOOK_SAVED_VIEW_NAME_TAKEN',
   /** Feature 160 — the precedence is read-only until the change flow ships (FR-023). */
   PRECEDENCE_CHANGE_UNAVAILABLE: 'PRECEDENCE_CHANGE_UNAVAILABLE',
 

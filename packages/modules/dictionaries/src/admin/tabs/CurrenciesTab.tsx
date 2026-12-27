@@ -50,7 +50,7 @@ const emptyCurrency: CurrencyFormState = {
   sortOrder: 1000,
 };
 
-export function CurrenciesTab({ ref, onEmptyChange }: DictionaryTabProps = {}): ReactNode {
+export function CurrenciesTab({ ref, onEmptyChange, canWrite = false }: DictionaryTabProps = {}): ReactNode {
   const t = useTranslation('dictionaries');
   const { confirm, confirmDialog } = useConfirmDialog();
   const [rows, setRows] = useState<DictionaryCurrency[]>([]);
@@ -273,7 +273,7 @@ export function CurrenciesTab({ ref, onEmptyChange }: DictionaryTabProps = {}): 
                 icon={<Coins size={20} />}
                 title={t('currencies.emptyState.title')}
                 description={t('currencies.emptyState.body')}
-                action={addButton}
+                {...(canWrite ? { action: addButton } : {})}
               />
             )
           ) : (
@@ -312,6 +312,7 @@ export function CurrenciesTab({ ref, onEmptyChange }: DictionaryTabProps = {}): 
                     <TableCell>
                       <div className="flex items-center justify-end gap-1">
                         <RowReorder
+                          canWrite={canWrite}
                           onMove={(direction) => void move(row, direction)}
                           first={index === 0}
                           last={index === filtered.length - 1}
@@ -320,6 +321,7 @@ export function CurrenciesTab({ ref, onEmptyChange }: DictionaryTabProps = {}): 
                           code={row.code}
                           isDefault={row.isDefault}
                           isActive={row.isActive}
+                          canWrite={canWrite}
                           onEdit={() => {
                             actionStatus.clear();
                             openEdit(row);
@@ -338,12 +340,13 @@ export function CurrenciesTab({ ref, onEmptyChange }: DictionaryTabProps = {}): 
       </Card>
 
       <CurrencyEditor
-        title={creating ? t('currencies.editor.newCurrency') : selected ? t('currencies.editor.editTitle', { code: selected.code }) : t('currencies.editor.title')}
+        title={creating ? t('currencies.editor.newCurrency') : selected ? t(canWrite ? 'currencies.editor.editTitle' : 'editor.viewTitle', { code: selected.code }) : t('currencies.editor.title')}
         form={form}
         setForm={setForm}
         languages={languages}
         firstFieldRef={firstFieldRef}
         lockedCode={!creating}
+        canWrite={canWrite}
         disabled={!creating && !selected}
         saving={saving}
         onSubmit={() => void save()}
@@ -364,6 +367,7 @@ function CurrencyEditor({
   languages,
   firstFieldRef,
   lockedCode,
+  canWrite,
   disabled,
   saving,
   onSubmit,
@@ -376,6 +380,12 @@ function CurrencyEditor({
   /** The code field — focused when the header's Add opens the editor (#1562). */
   firstFieldRef: RefObject<HTMLInputElement | null>;
   lockedCode: boolean;
+  /**
+   * Issue #3238 — whether the operator holds `dictionary.write`. Without it every
+   * field is read-only (a text field stays focusable; a select or a checkbox,
+   * which has no read-only state, is disabled), and there is no Save.
+   */
+  canWrite: boolean;
   disabled: boolean;
   saving: boolean;
   onSubmit: () => void;
@@ -384,7 +394,7 @@ function CurrencyEditor({
   const t = useTranslation('dictionaries');
   const submit = (event: FormEvent): void => {
     event.preventDefault();
-    onSubmit();
+    if (canWrite) onSubmit();
   };
 
   return (
@@ -394,14 +404,16 @@ function CurrencyEditor({
       </CardHeader>
       <CardContent>
         {disabled ? (
-          <p className="text-sm text-muted-foreground">{t('currencies.editor.selectHint')}</p>
+          <p className="text-sm text-muted-foreground">
+            {canWrite ? t('currencies.editor.selectHint') : t('editor.selectHintReadOnly')}
+          </p>
         ) : (
           <form className="space-y-4" onSubmit={submit}>
             <FormField label={t('field.code')}>
               <Input
                 ref={firstFieldRef}
                 value={form.code}
-                disabled={lockedCode}
+                readOnly={lockedCode || !canWrite}
                 maxLength={3}
                 onChange={(e) => setForm({ ...form, code: e.target.value.toUpperCase() })}
                 required
@@ -409,6 +421,7 @@ function CurrencyEditor({
             </FormField>
             <FormField label={t('field.label')}>
               <Input
+                readOnly={!canWrite}
                 value={form.label}
                 onChange={(e) => setForm({ ...form, label: e.target.value })}
                 required
@@ -417,6 +430,7 @@ function CurrencyEditor({
             <div className="grid gap-3 sm:grid-cols-2">
               <FormField label={t('field.symbol')}>
                 <Input
+                  readOnly={!canWrite}
                   value={form.symbol}
                   onChange={(e) => setForm({ ...form, symbol: e.target.value })}
                   required
@@ -424,6 +438,7 @@ function CurrencyEditor({
               </FormField>
               <FormField label={t('field.symbolPosition')}>
                 <Select
+                  disabled={!canWrite}
                   value={form.symbolPosition}
                   onChange={(e) =>
                     setForm({ ...form, symbolPosition: e.target.value as SymbolPosition })
@@ -440,6 +455,7 @@ function CurrencyEditor({
             <div className="grid gap-3 sm:grid-cols-2">
               <FormField label={t('field.decimalPlaces')}>
                 <Input
+                  readOnly={!canWrite}
                   type="number"
                   min={0}
                   max={6}
@@ -449,6 +465,7 @@ function CurrencyEditor({
               </FormField>
               <FormField label={t('field.sortOrder')}>
                 <Input
+                  readOnly={!canWrite}
                   type="number"
                   value={form.sortOrder}
                   onChange={(e) => setForm({ ...form, sortOrder: Number(e.target.value) })}
@@ -457,6 +474,7 @@ function CurrencyEditor({
             </div>
             <label className="flex items-center gap-2 text-sm">
               <Checkbox
+                disabled={!canWrite}
                 checked={form.isActive}
                 onChange={(e) => setForm({ ...form, isActive: e.target.checked })}
               />
@@ -464,16 +482,19 @@ function CurrencyEditor({
             </label>
             <div className="flex justify-end gap-2 border-t pt-4">
               <Button type="button" variant="outline" onClick={onCancel}>
-                {t('action.cancel')}
+                {canWrite ? t('action.cancel') : t('action.close')}
               </Button>
-              <Button type="submit" disabled={saving} aria-busy={saving}>
-                {t('action.save')}
-              </Button>
+              {canWrite ? (
+                <Button type="submit" disabled={saving} aria-busy={saving}>
+                  {t('action.save')}
+                </Button>
+              ) : null}
             </div>
             <TranslationsDrawer
               entryType="currency"
               entryCode={lockedCode ? form.code : null}
               languages={languages}
+              canWrite={canWrite}
             />
           </form>
         )}

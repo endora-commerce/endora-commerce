@@ -4,6 +4,7 @@ import {
   teardownBackendServer,
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
+import { resetEmailContents } from '../../helpers/shared-rows.js';
 import { InMemoryMailer } from '../../../../packages/modules/email/src/backend/services/mailer.js';
 import { TransactionalEmailService } from '../../../../packages/modules/transactional_emails/src/backend/services/transactional-email.service.js';
 import { ContentResolver } from '../../../../packages/modules/transactional_emails/src/backend/services/content-resolver.js';
@@ -44,6 +45,7 @@ describe('transactional emails — edit + send (US1)', () => {
     h = await setupBackendServer();
   });
   afterAll(async () => {
+    await resetEmailContents(h.em()); // later files read the stored content (issue #3449)
     await teardownBackendServer(h);
   });
 

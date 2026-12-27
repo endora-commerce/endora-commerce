@@ -8,7 +8,7 @@ import { resolveShoppingListProducts } from '../../lib/account/shopping-list-pro
  * page fails as any other failed read does, rather than telling the buyer a false thing.
  */
 describe('resolveShoppingListProducts', () => {
-  const bolt = { name: 'Bolt', sku: 'BOLT-1', slug: 'bolt' };
+  const bolt = { name: 'Bolt', sku: 'BOLT-1', slug: 'bolt', variants: [{ id: 'v1', sku: 'BOLT-1-M8' }] };
 
   it('resolves each product once, and reads a 404 as no longer available', async () => {
     const asked: string[] = [];

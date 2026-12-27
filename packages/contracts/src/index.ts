@@ -335,6 +335,8 @@ export * from './prompt-actions.js';
 export * from './pwa.js';
 export * from './email.js';
 export * from './transactional-emails.js';
+// Issue #3121 — the addresses a `string_list` setting names, judged when an e-mail is sent.
+export * from './email-recipients.js';
 export * from './newsletter.js';
 // Issue #1843 — `newsletter`'s hookable actions on the subscriber.
 export * from './newsletter-hooks.js';

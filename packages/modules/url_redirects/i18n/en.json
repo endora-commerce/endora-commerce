@@ -121,6 +121,8 @@
   "health.kept_by_owner": "Kept by its owner",
   "health.kept_by_owner_inactive": "Kept by its owner, not redirecting while SEO is off",
   "tier.lazy": "For signed-in buyers who may see the target, only where the page would be not found",
+  "loop.self": "Leads back to itself.",
+  "loop.with": "In a loop with:",
   "list.tier.lazy": "Signed-in buyers only",
   "targetKind.path": "A storefront path",
   "targetKind.url": "An https:// address",

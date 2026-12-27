@@ -76,6 +76,7 @@ import { PriceProfilePrice } from './entities/price-profile-price.entity.js';
 import { PriceProfileStaleProduct } from './entities/price-profile-stale-product.entity.js';
 import { PriceListValueChange } from './entities/price-list-value-change.entity.js';
 import { PriceListRowValueChange } from './entities/price-list-row-value-change.entity.js';
+import { PriceBookListSavedView } from './entities/price-book-list-saved-view.entity.js';
 import {
   PRICE_LISTS_MERGE_PARTICIPATION_KEY,
   PriceListOrganizationMergeParticipant,
@@ -246,6 +247,7 @@ export function registerModule(ctx: ModuleContext): void {
             pricingCacheTtlMs: priceListsPricingCacheTtlMs,
             pricingGenerationPublisher: redis,
             requireAdmin: deferRequireAdmin(() => ctx.cradle<PriceListsCradle>().requireAdmin),
+            log: ctx.log,
             resolveAdminAuditContext: (req: FastifyRequest) =>
               ctx.cradle<PriceListsCradle>().priceListsAdminAuditContext(req),
             // Spec 202 (T044) — `product_visibility_rules` is `degrades-without`: presence is
@@ -714,6 +716,8 @@ export const entities = [
   // Issue #470 (owner ruling O-3) — the book's price-change history.
   PriceListValueChange,
   PriceListRowValueChange,
+  // Issue #408 — an administrator's saved views of the price-book list.
+  PriceBookListSavedView,
 ];
 
 /**

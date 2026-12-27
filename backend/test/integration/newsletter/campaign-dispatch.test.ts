@@ -14,6 +14,7 @@ import {
   newsletterTrackingLinks,
   type EngagementTrackingSwitches,
 } from '../../../../packages/modules/newsletter/dist/backend/services/engagement-tracking.js';
+import { NewsletterStatsService } from '../../../../packages/modules/newsletter/dist/backend/services/stats.service.js';
 import { InMemoryNewsletterProvider } from '../../../../packages/modules/newsletter/dist/backend/services/provider/console-provider.js';
 import type { SettingsService } from '../../../src/kernel/settings/settings.service.js';
 import { NewsletterCampaign, NewsletterSendRecord, NewsletterSubscriber, NewsletterSubscriberTag, NewsletterSuppression, NewsletterTag } from '../../helpers/package-entities.js';
@@ -124,6 +125,71 @@ describe('newsletter campaign dispatch (US2)', () => {
     expect(tokens.verify(token, 'unsubscribe')).toMatchObject({ language: 'en-US' });
     // Every message carries a List-Unsubscribe header.
     expect(provider.sent.every((m) => m.headers?.['List-Unsubscribe'])).toBe(true);
+  });
+
+  /** A campaign to `emails`, planned: every recipient is queued and nobody has been sent anything. */
+  async function planned(emails: string[]) {
+    const em = db.em();
+    const tag = em.create(NewsletterTag, { code: 'recheck', name: 'Recheck' });
+    const subscribers = emails.map((email) => em.create(NewsletterSubscriber, { email, status: 'active' }));
+    await em.flush();
+    for (const s of subscribers) em.create(NewsletterSubscriberTag, { subscriberId: s.id, tagId: tag.id });
+    const campaign = em.create(NewsletterCampaign, {
+      name: 'Recheck', subject: 'Hi', content: textTree('Deals'), language: 'en-US', targetType: 'tag', targetTagIds: [tag.id],
+    });
+    await em.flush();
+    const recordIds = await service.planCampaign(campaign.id);
+    expect(recordIds).toHaveLength(emails.length);
+    return { subscribers, recordIds, campaignId: campaign.id };
+  }
+  const statusOf = async (campaignId: string) =>
+    (await db.em().findOneOrFail(NewsletterCampaign, { id: campaignId }, { refresh: true })).status;
+
+  it('sends nothing to a subscriber who left while the campaign waited, and counts it as skipped (issue #3436)', async () => {
+    const { subscribers, recordIds, campaignId } = await planned(['stay@x.test', 'left@x.test', 'bounced@x.test', 'gone@x.test']);
+    const em = db.em();
+    await em.nativeUpdate(NewsletterSubscriber, { id: subscribers[1]!.id }, { status: 'unsubscribed' });
+    em.create(NewsletterSuppression, { email: 'bounced@x.test', reason: 'bounce' });
+    await em.flush();
+    // Its record goes with it.
+    await em.nativeDelete(NewsletterSubscriberTag, { subscriberId: subscribers[3]!.id });
+    await em.nativeDelete(NewsletterSubscriber, { id: subscribers[3]!.id });
+
+    const outcomes: string[] = [];
+    for (const id of recordIds.slice(0, 3)) outcomes.push(await service.sendRecord(id, campaignId));
+    outcomes.push(await service.sendRecord(recordIds[3]!, campaignId));
+    expect(outcomes.sort()).toEqual(['sent', 'skipped', 'skipped', 'skipped']);
+    expect(provider.sent.map((m) => m.to)).toEqual(['stay@x.test']);
+    expect(await statusOf(campaignId)).toBe('sent');
+    expect(await new NewsletterStatsService(() => db.em()).campaignStats(campaignId)).toMatchObject({ sent: 1, failed: 0, skipped: 2 });
+
+    // A job that comes again leaves it so, also when the subscriber has come back.
+    await em.nativeUpdate(NewsletterSubscriber, { id: subscribers[1]!.id }, { status: 'active' });
+    for (const id of recordIds) await service.sendRecord(id);
+    expect(provider.sent).toHaveLength(1);
+  });
+
+  it('a campaign ends when the last subscriber it waited for was deleted', async () => {
+    const { subscribers, recordIds, campaignId } = await planned(['first@x.test', 'last@x.test']);
+    const records = await db.em().find(NewsletterSendRecord, { id: { $in: recordIds } });
+    const last = subscribers[1]!.id;
+    await service.sendRecord(records.find((r) => r.subscriberId !== last)!.id, campaignId);
+    expect(await statusOf(campaignId)).toBe('sending');
+    await db.em().nativeDelete(NewsletterSubscriberTag, { subscriberId: last });
+    await db.em().nativeDelete(NewsletterSubscriber, { id: last });
+    db.em().clear();
+    expect(await service.sendRecord(records.find((r) => r.subscriberId === last)!.id, campaignId)).toBe('skipped');
+    expect(await statusOf(campaignId)).toBe('sent');
+  });
+
+  it('a campaign whose every tried e-mail failed is failed, however many were skipped', async () => {
+    const { subscribers, recordIds, campaignId } = await planned(['fails@x.test', 'left@x.test']);
+    await db.em().nativeUpdate(NewsletterSubscriber, { id: subscribers[1]!.id }, { status: 'deactivated' });
+    provider.send = async () => {
+      throw new Error('refused');
+    };
+    for (const id of recordIds) await service.sendRecord(id);
+    expect(await statusOf(campaignId)).toBe('failed');
   });
 
   it('sends the embedded blocks in the language of the campaign, and an unsubscribe link', async () => {

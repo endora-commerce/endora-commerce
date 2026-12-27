@@ -148,6 +148,11 @@ języku, w którym je złożono, a zaproszenie dla firmy, która nie ma jeszcze 
 języku sklepu; wpisy w koncie pojawiają się w centrum powiadomień storefrontu, a dla operatorów w
 dzwonku panelu, jeśli te moduły są obecne.
 
+Każdy e-mail poza ostatnim ma przycisk do miejsca, w którym odbiorca działa, w sklepie, do którego
+należy prośba albo zamówienie: do *Płatników* na koncie (zmienna szablonu `payers.url`), do zamówienia
+wśród *Zamówień, za które płacimy* (`order.url`) albo do formularza rejestracji (`registration.url`).
+Treść, którą zapisano samodzielnie, pozostaje bez zmian.
+
 | Szablon | Do kogo | Kiedy |
 | --- | --- | --- |
 | `related_payer_order_placed` | Członkowie płatnika z *Podglądem zamówień, za które płacimy* | Złożono zamówienie na płatnika, jeśli powiązanie ma włączone e-maile do płatnika. |
@@ -158,6 +163,11 @@ dzwonku panelu, jeśli te moduły są obecne.
 | `related_payer_request_expired` | Członek, który ją wysłał | Prośba albo zaproszenie wygasło. Wycofanie nie powiadamia nikogo. |
 | `related_payer_invitation_to_register` | E-mail kontaktowy | Prośba wskazuje NIP bez konta, w trybie `invite` albo gdy operator wybierze *Wyślij zaproszenie*. |
 | `related_payer_link_revoked` | Druga strona (obie, gdy odwołał operator albo integracja) | Odwołano powiązanie. |
+
+E-mail `invoice_issued` modułu *Faktury*, z fakturą albo fakturą korygującą do zamówienia opłacanego
+przez płatnika, dostają kupujący oraz członkowie płatnika z *Podglądem zamówień, za które płacimy*,
+każdy raz. Nie zależy to od e-maili do płatnika ustawionych w powiązaniu, tylko od tego, czy sklep
+wysyła faktury e-mailem.
 
 Gdy prośba trafia do kolejki, operatorzy dostają wpis w dzwonku.
 
@@ -199,6 +209,10 @@ zakresie systemowym. `quote_requests` czyta go, ustalając kandydatów na płatn
 (`specs/199-quote-request-parties/`): jedno takie powiązanie ustawia płatnika oferty, kilka
 zostawia wybór operatorowi. `salesChannelId: null` jest oceniany w kanale domyślnym. Gdy moduł jest
 wyłączony, `quote_requests` nie używa powiązanych płatników, a kandydatami są centrala i oddział.
+
+`paidOrderRecipientsPort` (`PaidOrderRecipientsPort.recipientsOf(payerOrganizationId)`) zwraca
+aktywnych członków płatnika, których rola ma *Podgląd zamówień, za które płacimy*. `invoices` czyta
+go przy wysyłce e-maila z fakturą; gdy moduł jest wyłączony, ten e-mail dostaje tylko kupujący.
 
 **Akcje z hookami.** `related_payers.request.create`, `.request.accept`, `.request.reject`,
 `.request.expire`, `.request.route` i `related_payers.link.revoke` są publiczne, tylko z fazą

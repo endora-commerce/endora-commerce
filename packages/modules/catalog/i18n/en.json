@@ -766,6 +766,7 @@
   "packagingUnits.error.load": "Failed to load packaging units.",
   "packagingUnits.error.save": "Save failed.",
   "packagingUnits.error.invalid": "Enter a name and a whole number of pieces (at least 1).",
+  "packagingUnits.error.invalidQuantity": "The number of pieces must be a whole number, at least 1.",
   "packagingUnits.col.minOrderUnits": "Minimum (units)",
   "packagingUnits.newMinimum": "Minimum (optional)",
   "packagingUnits.error.invalidMinimum": "The minimum must be a whole number from 1 to {max}, or empty for none.",

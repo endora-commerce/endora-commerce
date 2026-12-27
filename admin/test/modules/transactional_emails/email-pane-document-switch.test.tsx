@@ -69,6 +69,18 @@ function mountEmptyThenLoaded() {
   return { ...view, onChange, ui };
 }
 
+describe('the e-mail canvas (issue #3179)', () => {
+  it('opens at a width that holds an e-mail, not at the width of the window', () => {
+    mountEmptyThenLoaded();
+    const { ui, viewports } = puck.current as unknown as {
+      ui: { viewports: { current: { width: number } } };
+      viewports: Array<{ width: number }>;
+    };
+    expect(ui.viewports.current.width).toBe(640);
+    expect(viewports.map((viewport) => viewport.width)).toEqual([360, 640, 1280]);
+  });
+});
+
 describe('the e-mail pane after the document under it has changed', () => {
   it('a row the operator adds after the load still opens the column layout picker', async () => {
     const { onChange } = mountEmptyThenLoaded();

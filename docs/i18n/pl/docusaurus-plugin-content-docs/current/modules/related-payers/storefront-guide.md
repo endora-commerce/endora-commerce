@@ -85,8 +85,9 @@ dostawy oraz pozwalają pobrać faktury. Nie pokazują adresu dostawy, uwagi ani
 kupującego i nie można takiego zamówienia anulować, zamówić ponownie ani zwrócić — to pozostaje po
 stronie kupującego. Zamówienia nadal są widoczne po odwołaniu powiązania.
 
-Jeśli powiązanie tak stanowi, członkowie z tym uprawnieniem dostają też e-mail, gdy takie zamówienie
-zostanie złożone albo anulowane.
+Członkowie z tym uprawnieniem dostają też e-mail z fakturą, jeśli sklep wysyła faktury e-mailem,
+a jeśli powiązanie tak stanowi, również e-mail, gdy takie zamówienie zostanie złożone albo
+anulowane.
 
 ### Prośby i zaproszenia
 

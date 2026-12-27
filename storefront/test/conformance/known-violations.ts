@@ -103,58 +103,9 @@ import type { KnownViolation } from './assertions';
  * suffixes, facet counts and the result count — are gone, so what is left here
  * is the breadcrumb links' `target-size`.
  *
- * ## The filter landing page came with the same trail (issue #2977)
+ * ## The breadcrumb links are 24px high, and the list is empty (issue #3429)
  *
- * `/c/[slug]/[landing]` is measured since the demo shop has such a page. It draws the breadcrumb trail
- * of `/c/[slug]`, so it has that page's finding and no other.
+ * The last entries were the links of the breadcrumb trail, 16px high. They were keyed by the link's
+ * place in the trail, so a category one level deeper than the entries knew turned the run red.
  */
-export const KNOWN_ACCESSIBILITY_VIOLATIONS: readonly KnownViolation[] = [
-  {
-    route: '/catalog',
-    rule: 'target-size',
-    target: 'a',
-    impact: 'serious',
-    reason: 'a breadcrumb link: 16px tall with 18px of safe clickable space, against the 24px minimum target size WCAG 2.2 adds (2.5.8)',
-    repairedBy: 'the breadcrumb trail giving its links vertical padding, or its row more line height',
-  },
-  {
-    route: '/c/[slug]',
-    rule: 'target-size',
-    target: 'a',
-    impact: 'serious',
-    reason: 'a breadcrumb link: 16px tall with 18px of safe clickable space, against the 24px minimum target size WCAG 2.2 adds (2.5.8)',
-    repairedBy: 'the breadcrumb trail giving its links vertical padding, or its row more line height',
-  },
-  {
-    route: '/c/[slug]',
-    rule: 'target-size',
-    target: 'a#2',
-    impact: 'serious',
-    reason: 'a breadcrumb link: 16px tall with 18px of safe clickable space, against the 24px minimum target size WCAG 2.2 adds (2.5.8)',
-    repairedBy: 'the breadcrumb trail giving its links vertical padding, or its row more line height',
-  },
-  {
-    route: '/c/[slug]/[landing]',
-    rule: 'target-size',
-    target: 'a',
-    impact: 'serious',
-    reason: 'a breadcrumb link: 16px tall with 18px of safe clickable space, against the 24px minimum target size WCAG 2.2 adds (2.5.8)',
-    repairedBy: 'the breadcrumb trail giving its links vertical padding, or its row more line height',
-  },
-  {
-    route: '/c/[slug]/[landing]',
-    rule: 'target-size',
-    target: 'a#2',
-    impact: 'serious',
-    reason: 'a breadcrumb link: 16px tall with 18px of safe clickable space, against the 24px minimum target size WCAG 2.2 adds (2.5.8)',
-    repairedBy: 'the breadcrumb trail giving its links vertical padding, or its row more line height',
-  },
-  {
-    route: '/c/[slug]/[landing]',
-    rule: 'target-size',
-    target: 'a#3',
-    impact: 'serious',
-    reason: 'a breadcrumb link: 16px tall with 18px of safe clickable space, against the 24px minimum target size WCAG 2.2 adds (2.5.8)',
-    repairedBy: 'the breadcrumb trail giving its links vertical padding, or its row more line height',
-  },
-];
+export const KNOWN_ACCESSIBILITY_VIOLATIONS: readonly KnownViolation[] = [];
