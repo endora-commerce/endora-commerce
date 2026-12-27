@@ -2149,7 +2149,11 @@ export class CatalogQueryService {
         if (ended && ahead.ids.length === STORED_PRICE_READ_AHEAD) bound = true;
       }
       spent += rows.length;
-      if (rows.length === 0) break;
+      if (rows.length === 0) {
+        if (ended) break;
+        // Every product of this slice was deleted since it was named; the next slice may hold cards.
+        continue;
+      }
       const lastRow = rows[rows.length - 1]!;
       cursor = keyset.of(lastRow, await this.#cursorNames(em, keyset, [lastRow], ctx));
 
