@@ -162,7 +162,6 @@ import { returnableAtPurchase } from './returnable-at-purchase.js';
 import { discountedDelivery, orderAmountRows, orderSummaryNumbers, orderTotalsMoney } from './order-money.js';
 import { apiKeyPlacementAuditState, placeAuditState, placeOnBehalfAuditState } from './order-audit-state.js';
 import { makeOrderPlaceCommand, orderPlaceOrigin } from '../commands/order-place.command.js';
-import type { InvoicePlacementApplyPort } from '@endora-commerce/mod-invoices/ports';
 import type { PaymentPlacementApplyPort } from '../../ports/index.js';
 import type { CreditLimitPort } from '@endora-commerce/mod-credit-limits/ports';
 import type { PromotionUsageFinalizer } from '@endora-commerce/mod-promotions/ports';
@@ -176,7 +175,6 @@ export type {
   CartPlacementApplyPort,
   CreditLimitPort,
   InventoryReservationApplyPort,
-  InvoicePlacementApplyPort,
   PaymentPlacementApplyPort,
   PromotionUsageFinalizer,
 };
@@ -226,7 +224,6 @@ import {
   type OrganizationMethodChoice,
 } from './organization-method-allow-list-gate.js';
 import { loadArrangedOrderLines } from './order-line-order.js';
-import { toOrderItemRecord, toOrderRecord } from './order-read-port.js';
 import type { OrdersTranslate } from '../orders-prose.js';
 
 
@@ -404,18 +401,6 @@ export interface OrderServiceNeighbourPorts {
    * re-opened to serve a read (D-169).
    */
   readonly cartRead: CartReadPort;
-  /**
-   * The proforma placement opens — `null` when `invoices` is not effectively
-   * present (feature 080, T048).
-   *
-   * An accessor rather than a field, and for the same reason `inventory` above
-   * is one: the module is switchable, this module is not, so the edge is
-   * declared `degrades-without` and placement asks before it calls. With
-   * invoicing off no proforma is opened and nothing else about the order
-   * changes — which is what `invoices.enabled`'s own description promises an
-   * operator, and what this module did not do while it wrote the row itself.
-   */
-  readonly invoicePlacementApply: () => InvoicePlacementApplyPort | null;
   /** `invoices`' transfer details for the confirmation e-mail; `null` while that module is off. */
   readonly orderTransferDetails: () => OrderTransferDetailsPort | null;
   /**
@@ -3399,36 +3384,6 @@ export class OrderService {
           // else's aggregate.
           order.paymentStatus = 'deferred';
           await this.neighbours.paymentPlacementApply.markDeferred(tx, { paymentId: payment.id });
-        }
-
-        // Kick off the proforma — status stays `pending` for the unit test that
-        // hits the "not ready" contract; fixtures transition it to `ready` for
-        // the download test.
-        //
-        // Written by `invoices`, on **this** transaction, for the reason the
-        // `payments` note above gives about `invoices_order_fk` (feature 080,
-        // T048; D-169). The constraint is untouched — a foreign key needs the
-        // table and never the class — and what moved is the statement, to the
-        // module that owns the table.
-        //
-        // **Presence is decided here, and the call is skipped whole.** `invoices`
-        // is switchable and this module is not, so the edge is declared
-        // `degrades-without` with `whenAbsent: 'an order is placed without a
-        // proforma document'`, and this is the check that declaration obliges.
-        // Until it existed, an operator who switched invoicing off went on having
-        // a row written into `invoices`' own table by every placement — the shape
-        // issue #188 names, one table over — while `invoices.enabled`'s
-        // description promised them the opposite.
-        const invoicePlacement = this.neighbours.invoicePlacementApply();
-        if (invoicePlacement !== null) {
-          await invoicePlacement.createProformaForOrder(tx, {
-            orderId: order.id,
-            currency,
-            total: money.total,
-            // Issue #904 — an order has one proforma, so this one lists what the
-            // order charges, the delivery and the surcharge at each of their rates.
-            contents: { order: toOrderRecord(order), items: orderItems.map(toOrderItemRecord) },
-          });
         }
 
         // Clear cart — the cart produced an Order, so its lifecycle terminates

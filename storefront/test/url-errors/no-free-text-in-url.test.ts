@@ -125,6 +125,8 @@ const SAFE: Record<string, { kind: Kind; why: string }> = {
   },
   sent: { kind: 'number', why: 'a line count' },
   rejected: { kind: 'number', why: 'a line count' },
+  // Issue #943 — how many lines of a quick-order cart build the full cart refused.
+  full: { kind: 'number', why: 'a line count' },
   cartAdded: { kind: 'number', why: 'a line count' },
   cartSkipped: { kind: 'number', why: 'a line count' },
   rfqAdded: { kind: 'number', why: 'a line count' },

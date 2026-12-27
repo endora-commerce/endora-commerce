@@ -130,16 +130,11 @@ describe('orders — delivery and surcharge at the goods’ VAT rates (#904) [in
   }
 
   async function expectDocumentsAgree(order: Amounts): Promise<Document[]> {
-    // The proforma the placement opened, then one issued from the panel in its place, then the invoice.
-    const opened = await sql<{ id: string }>(`select "id" from "invoices" where "order_id" = ? and "kind" = 'proforma'`, [order.id]);
-    expect(opened).toHaveLength(1);
-    const placed = await call<Document>('GET', `/api/v1/admin/invoices/${opened[0]!.id}`, ADMIN_COOKIE);
-    await sql(`delete from "invoices" where "id" = ?`, [opened[0]!.id]);
-    const documents: Document[] = [placed];
+    const documents: Document[] = [];
     for (const kind of ['proforma', 'invoice']) {
       documents.push(await call<Document>('POST', `/api/v1/admin/orders/${order.id}/invoices`, ADMIN_COOKIE, { kind }, 201));
     }
-    expect(placed.lines).toEqual(documents[1]!.lines);
+    expect(documents[1]!.lines).toEqual(documents[0]!.lines);
     for (const document of documents) {
       expect([document.grossTotal, document.taxTotal]).toEqual([order.total, order.taxTotal]);
       expect(document.lines.every((line) => line.lineKind !== null)).toBe(true);

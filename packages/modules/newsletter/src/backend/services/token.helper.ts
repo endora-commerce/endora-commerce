@@ -97,6 +97,10 @@ export class NewsletterTokenHelper {
    * Verify a token against the expected purpose. Returns the claims on success,
    * or `null` when the signature is invalid, the purpose mismatches, the token
    * is malformed, or it has expired.
+   *
+   * An unsubscribe token never expires: whoever presses the button of their mail
+   * program sees no answer, and has to be right that they unsubscribed. That
+   * holds for the tokens in e-mails sent before too, whose `exp` is not read.
    */
   verify(
     token: string,
@@ -127,7 +131,7 @@ export class NewsletterTokenHelper {
       return null;
     }
     if (payload.p !== purpose) return null;
-    if (typeof payload.exp !== 'number' || payload.exp < nowSeconds) return null;
+    if (purpose !== 'unsubscribe' && (typeof payload.exp !== 'number' || payload.exp < nowSeconds)) return null;
     if (typeof payload.id !== 'string' || payload.id.length === 0) return null;
 
     return {
