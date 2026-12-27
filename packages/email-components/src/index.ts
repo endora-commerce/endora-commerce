@@ -17,6 +17,7 @@ export * from './render/order-labels.js';
 export * from './directives/directive-engine.js';
 export * from './tree/walk-embeds.js';
 export * from './tree/clean-stored-html.js';
+export * from './tree/catalog-links.js';
 export * from './defaults/default-header.js';
 export * from './defaults/default-footer.js';
 export * from './defaults/simple-email-body.js';

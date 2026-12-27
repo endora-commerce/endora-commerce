@@ -29,10 +29,12 @@ export function orderSummaryColumnLabels(
   return { sku: 'SKU', item: 'Item', qty: 'Qty', price: 'Price' };
 }
 
+/** An order's subtotal is net and its total gross, so their labels say so (issue #3253). */
 export interface OrderTotalsLabels {
   subtotal: string;
   tax: string;
   delivery: string;
+  paymentSurcharge: string;
   discount: string;
   total: string;
   none: string;
@@ -54,6 +56,7 @@ export const ORDER_LABEL_KEYS = {
     subtotal: 'emailComponents.orderTotals.subtotal',
     tax: 'emailComponents.orderTotals.tax',
     delivery: 'emailComponents.orderTotals.delivery',
+    paymentSurcharge: 'emailComponents.orderTotals.paymentSurcharge',
     discount: 'emailComponents.orderTotals.discount',
     total: 'emailComponents.orderTotals.total',
     none: 'emailComponents.orderTotals.none',
@@ -85,20 +88,22 @@ export function orderTotalsLabels(
 ): OrderTotalsLabels {
   const base: OrderTotalsLabels = isPolishLocale(language)
     ? {
-        subtotal: 'Suma częściowa',
+        subtotal: 'Suma częściowa netto',
         tax: 'VAT',
         delivery: 'Dostawa',
+        paymentSurcharge: 'Dopłata za płatność',
         discount: 'Rabat',
-        total: 'Razem',
+        total: 'Razem brutto',
         none: 'brak',
         taxId: 'NIP',
       }
     : {
-        subtotal: 'Subtotal',
+        subtotal: 'Subtotal net',
         tax: 'Tax',
         delivery: 'Delivery',
+        paymentSurcharge: 'Payment surcharge',
         discount: 'Discount',
-        total: 'Total',
+        total: 'Total gross',
         none: 'none',
         taxId: 'Tax ID',
       };
@@ -115,7 +120,8 @@ export function sampleOrderSummaryText(
     `  ${L.subtotal}: 99.99 PLN`,
     `  ${L.tax}: 23.00 PLN`,
     `  ${L.delivery}: 15.00 PLN`,
-    `  ${L.total}: 137.99 PLN`,
+    `  ${L.paymentSurcharge}: 5.00 PLN`,
+    `  ${L.total}: 142.99 PLN`,
   ].join('\n');
 }
 

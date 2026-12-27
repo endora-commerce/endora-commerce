@@ -1,4 +1,5 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
+import type { Redis } from 'ioredis';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
 import type { EventBus } from '@endora-commerce/platform/events';
 import type {
@@ -19,18 +20,24 @@ import type {
   InvoicePaidHostPort,
   InvoiceLedgerRoutingPort,
   InvoicePdfPort,
+  OrderTransferDetailsPort,
   InvoiceReadPort,
+  IssuedCorrectionReadPort,
+  OrderEmailLanguagePort,
   OrderReadPort,
   OrganizationPermissionPort,
   PaymentAttemptStatus,
+  PaidOrderRecipientsPort,
   PaymentReadPort,
   ReturnCaseCommandPort,
+  ReturnRefundSettledEventV1,
+  UnfinishedSettlementReadPort,
   ReturnRefundReadPort,
   SettingWriteValidatorRegistryPort,
   SettingsAdminPort,
   TransactionalEmailSender,
 } from '@endora-commerce/contracts';
-import { moneySum, supportedLanguageOf } from '@endora-commerce/contracts';
+import { RETURN_REFUND_SETTLED_EVENT, moneySum } from '@endora-commerce/contracts';
 
 /**
  * A payment attempt whose amount was captured: paid, or paid and since
@@ -49,30 +56,33 @@ import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import type { FastifyRequest } from 'fastify';
 import type { InvoicePlacementApplyPort } from '../ports/index.js';
 import { invoicesModule, type InvoicesModuleOptions, type InvoicesModuleHandle } from './plugin.js';
+import { startDeferredInvoiceSweep } from './workers/deferred-invoice-sweep-worker.js';
 import { CorrectiveInvoiceProvider } from './services/corrective-invoice.js';
 import { ErpSaleDocumentWritePortService } from './services/erp-sale-document-write-port.js';
 import { InvoicePdfBlockRegistry } from './services/invoice-pdf-block-registry.js';
 import { InvoiceAttachmentFetchRegistry } from './services/invoice-attachment-fetch-registry.js';
 import { InvoicePlacementApplyService } from './services/invoice-placement-apply-port.js';
 import { InvoiceCopyHostService } from './services/invoice-copy-host.service.js';
+import { IssuedCorrectionReadService } from './services/issued-correction-read-port.js';
 import { InvoiceReadService, createInvoicePdfPort } from './services/invoice-read-port.js';
 import type { InvoiceNumberGenerator } from './services/invoice-number-generator.js';
 import { NumberingConfigurationService } from './services/numbering-configuration.js';
 import { createNumberingPatternValidator } from './services/numbering-write-validator.js';
 import {
   createAssetImageLoader,
-  createChannelLanguageResolver,
   createChannelUrlFactsResolver,
+  createPayerNoticeResolver,
   createRecipientEmailResolver,
   createReturnRefundsLookup,
 } from './services/cross-module-context.js';
 import { INVOICE_ISSUED_DEFAULT } from './email-templates/invoice-issued.default.js';
 import { InvoiceExternalAttachment } from './entities/invoice-external-attachment.entity.js';
 import { InvoiceLine } from './entities/invoice-line.entity.js';
+import { InvoiceDeferredIssue } from './entities/invoice-deferred-issue.entity.js';
 import { InvoiceNumberCounter } from './entities/invoice-number-counter.entity.js';
 import { DebitNote } from './entities/debit-note.entity.js';
 import { DebitNoteLine } from './entities/debit-note-line.entity.js';
-import { createInvoiceDocumentType, INVOICE_RENDER_LANGUAGE } from './document/invoice-document-type.js';
+import { createInvoiceDocumentType } from './document/invoice-document-type.js';
 import type { InvoicesTranslate } from './invoices-prose.js';
 import { GRANT_DONE_SETTING, grantDocumentTemplatesAccess } from './document/document-templates-grant.js';
 import { Invoice } from './entities/invoice.entity.js';
@@ -89,7 +99,7 @@ import {
  * **`InvoicesBridge` is gone** (`specs/110-instance-repository/` T118c). Six
  * options used to be one contributed object — naming the acting admin,
  * resolving the calling customer, finding the transactional e-mail sender and a
- * recipient address, picking a channel's language, and loading logo bytes from
+ * recipient address, picking the e-mail's language, and loading logo bytes from
  * `assets_library` — written as closures in `backend/src/composition.ts` and
  * again in `backend/test/helpers/test-server.ts`. Re-derived member by member,
  * none was a composition's answer to give:
@@ -101,8 +111,8 @@ import {
  *    `transactionalEmailSenderAccessor`, an accessor because that module
  *    announces its sender later than this one composes;
  *  - the recipient address is `customer_accounts`' published record, the
- *    channel's language a read of the platform's own entity, and the logo bytes
- *    `assets_library`' `assetReadPort` — all three in
+ *    order's language `orders`' `orderEmailLanguagePort`, and the logo bytes
+ *    `assets_library`' `assetReadPort` — the first and the last in
  *    `services/cross-module-context.ts`, so the mappings are testable with
  *    nothing composed.
  *
@@ -133,6 +143,9 @@ import {
  */
 
 export interface InvoicesCradle {
+  /** Whether this process consumes queues, and the connection to build a consumer on (issue #2903). */
+  readonly processRunsWorkers: boolean;
+  readonly moduleQueueRedis: Redis | undefined;
   readonly commandBus: CommandBus;
   readonly emFactory: () => EntityManager;
   readonly eventBus: EventBus;
@@ -272,7 +285,12 @@ export function registerModule(ctx: ModuleContext): void {
           resolveRecipientEmail: createRecipientEmailResolver(
             lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
           ),
-          resolveLanguage: createChannelLanguageResolver(emFactory),
+          // Issue #3387 — the payer's people, from `related_payers` when it is present.
+          resolvePayerNotice: createPayerNoticeResolver(
+            (moduleId) => effectiveState.isPresent(moduleId),
+            () => lazyPort<PaidOrderRecipientsPort>(ctx, 'paidOrderRecipientsPort'),
+          ),
+          resolveLanguage: (order) => lazyPort<OrderEmailLanguagePort>(ctx, 'orderEmailLanguagePort').languageOf(order),
           channelUrlFactsFor: createChannelUrlFactsResolver(emFactory),
           loadAssetImage: createAssetImageLoader(lazyPort<AssetReadPort>(ctx, 'assetReadPort')),
           // `specs/152-compare-pdf-template/` — every invoice PDF is produced
@@ -303,6 +321,8 @@ export function registerModule(ctx: ModuleContext): void {
             // Issue #2754 — the corrections a complaint settled before the
             // order's first VAT invoice waits for, issued straight after it.
             () => lazyPort<ReturnCaseCommandPort>(ctx, 'returnCaseCommandPort'),
+            // Issue #2903 — a return being settled, which that invoice waits for.
+            () => lazyPort<UnfinishedSettlementReadPort>(ctx, 'unfinishedSettlementReadPort'),
           ),
           ledgerRouting: {
             numberingModeFor: async (salesChannelId) => {
@@ -380,11 +400,23 @@ export function registerModule(ctx: ModuleContext): void {
     ctx.asFunction(({ emFactory }: InvoicesCradle) => new InvoiceReadService(emFactory)).singleton(),
   );
 
+  // Issue #2903 — what the correction issued under a key credits, line by line.
+  ctx.di.providePort<IssuedCorrectionReadPort>(
+    'issuedCorrectionReadPort',
+    ctx.asFunction(({ emFactory }: InvoicesCradle) => new IssuedCorrectionReadService(emFactory)).singleton(),
+  );
+
   ctx.di.providePort<ErpSaleDocumentWritePort>(
     'erpSaleDocumentWritePort',
     ctx
       .asFunction(({ emFactory }: InvoicesCradle) => new ErpSaleDocumentWritePortService(emFactory))
       .singleton(),
+  );
+
+  // Issue #3302 — how a buyer pays by bank transfer, for `orders`' confirmation e-mail.
+  ctx.di.providePort<OrderTransferDetailsPort>(
+    'orderTransferDetailsPort',
+    ctx.asFunction(({ invoices }: InvoicesCradle) => invoices.handle.transferDetails).singleton(),
   );
 
   ctx.di.providePort<InvoicePdfPort>(
@@ -469,8 +501,8 @@ export function registerModule(ctx: ModuleContext): void {
                 ).activeVendorModuleId();
               },
             },
-            // A price-reduction line is named in the document's language (issue #885).
-            { translate, language: supportedLanguageOf(INVOICE_RENDER_LANGUAGE) },
+            // A line is named in the languages of the invoice it corrects (issues #885, #2556).
+            { translate },
           ),
       )
       .singleton(),
@@ -488,6 +520,35 @@ export function registerModule(ctx: ModuleContext): void {
     await ctx
       .cradle<InvoicesCradle>()
       .invoices.handle.autoIssueReactor.onOrderStatusChanged(payload);
+  });
+
+  /**
+   * Issue #2903 — a return finished: the order's automatic invoice that waited
+   * for it is issued. A settlement whose decision was dropped finishes nothing
+   * and emits nothing, and an event can be lost; the sweep below covers both.
+   */
+  ctx.subscribe(RETURN_REFUND_SETTLED_EVENT, async (payload) => {
+    const { orderId } = payload as unknown as ReturnRefundSettledEventV1;
+    if (orderId) await ctx.cradle<InvoicesCradle>().invoices.handle.autoIssueReactor.resume(orderId);
+  });
+
+  // The clock of the waiting invoices (issue #2903): a Job Scheduler and its
+  // consumer, attached in a routes body as every worker in the tree is —
+  // see `workers/deferred-invoice-sweep-worker.ts`.
+  ctx.routes(async (app) => {
+    const cradle = ctx.cradle<InvoicesCradle>();
+    const { deferredInvoices, autoIssueReactor } = cradle.invoices.handle;
+    await startDeferredInvoiceSweep({
+      processRunsWorkers: cradle.processRunsWorkers,
+      moduleQueueRedis: cradle.moduleQueueRedis,
+      hasWaiting: () => deferredInvoices.hasWaiting(),
+      resumeAll: () => autoIssueReactor.resumeAll(),
+      log: ctx.log,
+      attach: (worker) => ctx.worker(worker, { logger: app.log }),
+      onClose: (close) => {
+        app.addHook('onClose', close);
+      },
+    });
   });
 
   ctx.routes(async (app) => {
@@ -572,6 +633,7 @@ export function registerModule(ctx: ModuleContext): void {
         contributed: invoicePdfBlockRegistry,
         loadAssetImage: invoices.handle.loadAssetImage,
         translate,
+        issuedLabels: invoices.handle.issuedLabels,
       }),
     );
   });
@@ -637,6 +699,7 @@ export function registerModule(ctx: ModuleContext): void {
 export const entities = [
   InvoiceLine,
   InvoiceNumberCounter,
+  InvoiceDeferredIssue,
   DebitNote,
   DebitNoteLine,
   InvoiceExternalAttachment,

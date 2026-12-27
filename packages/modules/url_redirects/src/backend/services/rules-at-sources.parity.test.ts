@@ -109,6 +109,7 @@ function compilerRule(row: RuleAtSourceRow): CompilerRule {
     enabled: true,
     origin: 'manual',
     createdAt: new Date(Date.UTC(2026, 0, 1)),
+    updatedAt: new Date(Date.UTC(2026, 0, 1)),
   };
 }
 
@@ -138,7 +139,7 @@ describe('rulesAtSources answers exactly the rules the compiled map answers at t
       const disagreements: string[] = [];
       let matches = 0;
       for (const row of rows) {
-        const { publicMap } = await compileChannel({ channel: ch, rules: [compilerRule(row)], allowedHosts: [], sources: NO_SOURCES, previous: null });
+        const { publicMap } = await compileChannel({ channel: ch, rules: [compilerRule(row)], allowedHosts: [], ownHosts: [], sources: NO_SOURCES, previous: null });
         items.forEach((item, i) => {
           const byMap = matchRedirect(publicMap, requests[i]!)?.ruleId === row.id;
           const byRead = answered[i]!.some((r) => r.ruleId === row.id);

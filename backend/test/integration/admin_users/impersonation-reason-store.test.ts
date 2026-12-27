@@ -94,9 +94,15 @@ describe('impersonation reasons are kept beside the audit log, not in it (#470)'
 
   it('a start whose reason row cannot be written leaves no audit entry and no session', async () => {
     const agent = `s470-agent-${RUN}-store-fails`;
-    // Postgres refuses a NUL byte in `text`, so the reason row's insert fails.
+    // Postgres refuses a NUL character, so the reason row's insert fails, after the audit entry's
+    // in the same transaction. The error handler answers that refusal with 400 and this message,
+    // which it gives only once the database has refused a statement: a check of the request before
+    // the insert would answer with another one, and this test would then prove nothing.
     const res = await impersonate({ reason: `S470-DESC ${RUN} \u0000` }, agent);
-    expect(res.statusCode).toBe(500);
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toMatchObject({
+      error: { code: 'VALIDATION_FAILED', message: 'The request contains a character that cannot be used.' },
+    });
     expect(String(res.headers['set-cookie'] ?? '')).not.toContain('admin_shadow_session=');
     expect(await startEntries(agent)).toEqual([]);
     expect(await reasonRows(`"reason" like ?`, [`S470-DESC ${RUN} %`])).toEqual([]);

@@ -279,22 +279,22 @@ describe('NewsletterContentService with contributed block renderers', () => {
     },
   };
 
-  it('renders a registered block in HTML and text, with its directives resolved', () => {
+  it('renders a registered block in HTML and text, with its directives resolved', async () => {
     const service = new NewsletterContentService({ blockRenderers: () => badge });
-    const out = service.render({ subject: 'News', content, context });
+    const out = await service.render({ subject: 'News', content, context });
     expect(out.html).toContain('crm-badge:Gold Ada');
     expect(out.text).toContain('crm-badge-text:Gold');
   });
 
-  it('renders nothing of the block when its owner is reported absent', () => {
+  it('renders nothing of the block when its owner is reported absent', async () => {
     const service = new NewsletterContentService({ blockRenderers: () => ({}) });
-    const out = service.render({ subject: 'News', content, context });
+    const out = await service.render({ subject: 'News', content, context });
     expect(out.html).toContain('Hi Ada');
     expect(out.html).not.toContain('crm-badge');
     expect(out.text).not.toContain('crm-badge');
   });
 
-  it('still renders the message when a renderer throws, and reports the block with its owner', () => {
+  it('still renders the message when a renderer throws, and reports the block with its owner', async () => {
     const boom = new Error('boom');
     const onBlockFailure = vi.fn();
     const service = new NewsletterContentService({
@@ -307,14 +307,14 @@ describe('NewsletterContentService with contributed block renderers', () => {
       }),
       onBlockFailure,
     });
-    const out = service.render({ subject: 'News', content, context });
+    const out = await service.render({ subject: 'News', content, context });
     expect(out.html).toContain('Hi Ada');
     expect(out.text).toContain('Hi Ada');
     expect(onBlockFailure).toHaveBeenCalledWith({ block: 'crm.Badge', owner: 'crm', error: boom });
   });
 
-  it('renders as before when constructed with nothing', () => {
-    const out = new NewsletterContentService().render({ subject: 'News', content, context });
+  it('renders as before when constructed with nothing', async () => {
+    const out = await new NewsletterContentService().render({ subject: 'News', content, context });
     expect(out.html).toContain('Hi Ada');
     expect(out.html).not.toContain('crm-badge');
   });

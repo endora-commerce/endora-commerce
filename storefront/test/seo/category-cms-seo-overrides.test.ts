@@ -141,9 +141,16 @@ afterEach(() => {
 });
 
 describe('category page head (#2688)', () => {
-  const today = { title: 'Zawory', description: null, alternates: { canonical: '/c/zawory' } };
+  // Issue #3213 — a category has a sharing card of its own: its name and its address, as a filter
+  // landing page has. The SEO screen lists the name as the effective Open Graph title.
+  const today = {
+    title: 'Zawory',
+    description: null,
+    openGraph: { title: 'Zawory', url: '/c/zawory' },
+    alternates: { canonical: '/c/zawory' },
+  };
 
-  it('is what it was without an override', async () => {
+  it('is its own head without an override: title, no description, and its own sharing card', async () => {
     expect(await categoryMetadata()).toEqual(today);
   });
 
@@ -171,9 +178,9 @@ describe('category page head (#2688)', () => {
     });
   });
 
-  // PR #2710 review — a category has no sharing card of its own, so one the override opens is
-  // seeded with the page's title and canonical URL rather than carrying the image alone.
-  it('keeps its own value for every field the override does not hold, on a card seeded from the page', async () => {
+  // PR #2710 review — a card the override changes still carries the page's title and canonical URL
+  // rather than the image alone; since issue #3213 that card is the category's own.
+  it('keeps its own value for every field the override does not hold, on the page’s own card', async () => {
     state.overrides = { ogImageUrl: FULL.ogImageUrl };
     expect(await categoryMetadata()).toEqual({
       ...today,
@@ -181,9 +188,16 @@ describe('category page head (#2688)', () => {
     });
   });
 
-  it('opens no sharing card when only the title or description is overridden', async () => {
+  // Issue #3213 (comment) — a title override alone used to leave the page with no Open Graph tags,
+  // while the SEO screen listed the name as its Open Graph title.
+  it('keeps its own sharing card when only the title or description is overridden', async () => {
     state.overrides = { title: FULL.title, description: FULL.description };
-    expect(await categoryMetadata()).toEqual({ ...today, title: FULL.title, description: FULL.description });
+    expect(await categoryMetadata()).toEqual({
+      ...today,
+      title: FULL.title,
+      description: FULL.description,
+      openGraph: { title: 'Zawory', url: '/c/zawory' },
+    });
   });
 
   it('asks seo for this category, in the request language, under its own cache tag', async () => {

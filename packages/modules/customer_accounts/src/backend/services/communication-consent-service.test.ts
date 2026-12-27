@@ -440,6 +440,48 @@ describe('the communication-consent register', () => {
     expect((await h.inScope(() => h.service.listOwn(OTHER_ACCOUNT, 'pl-PL'))).consents).toEqual([]);
   });
 
+  it('gives an administrator the whole proof, withdrawn consents included, whether the module is on or off', async () => {
+    await h.grant();
+    await h.inScope(() => h.service.withdraw(consentOf(), 'email_link'));
+    await h.grant({ salesChannelId: OTHER_CHANNEL, source: 'account', provenance: undefined });
+    await h.grant({ customerAccountId: OTHER_ACCOUNT });
+    const history = () => h.inScope(() => h.service.history(ACCOUNT, 'pl'));
+    const [first, second] = h.rows;
+    const records = await history();
+    expect(records).toHaveLength(2);
+    expect(records).toEqual(
+      expect.arrayContaining([
+        {
+          id: first!.id,
+          purposeCode: CODE,
+          label: 'Review requests',
+          grantedAt: first!.grantedAt.toISOString(),
+          source: 'checkout',
+          salesChannelId: CHANNEL,
+          shopName: 'Shop A',
+          language: 'pl-PL',
+          text: TEXT,
+          notice: NOTICE,
+          senderName: SENDER,
+          privacyPolicyUrl: PRIVACY,
+          withdrawnAt: first!.withdrawnAt!.toISOString(),
+          withdrawalSource: 'email_link',
+          lastEmailAt: null,
+        },
+        expect.objectContaining({ id: second!.id, shopName: 'Shop B', source: 'account', withdrawnAt: null, withdrawalSource: null }),
+      ]),
+    );
+    h.setPresent(false);
+    expect((await history()).map(({ label, text }) => [label, text])).toEqual([[null, TEXT], [null, TEXT]]);
+  });
+
+  it('gives no history of an account the caller does not see, or of an id that names none', async () => {
+    await h.grant();
+    h.accounts.splice(0, 1);
+    expect(await h.inScope(() => h.service.history(ACCOUNT, 'en'))).toEqual([]);
+    expect(await h.inScope(() => h.service.history('not-an-id', 'en'))).toEqual([]);
+  });
+
   it('lists a consent whose label cannot be read without it, and the others whole', async () => {
     await h.grant();
     h.translate.mockRejectedValueOnce(new Error('bundle unreadable'));

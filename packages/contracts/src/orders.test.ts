@@ -111,6 +111,13 @@ describe('orderSchema — customFieldValues', () => {
   });
 });
 
+describe('orderSchema — paymentSurcharge (issue #3253)', () => {
+  it('carries the surcharge, and reads a reply without it as none', () => {
+    expect(orderSchema.parse({ ...ORDER, paymentSurcharge: 4.5 }).paymentSurcharge).toBe(4.5);
+    expect(orderSchema.parse(ORDER).paymentSurcharge).toBe(0);
+  });
+});
+
 describe('adminOrderDetailSchema', () => {
   it('carries a personal Organization with no tax id and its kind (#767)', () => {
     const personal = { ...ORGANIZATION, name: 'Jan Kowalski', taxId: null, isPersonal: true, vatStatus: 'vat_exempt' };

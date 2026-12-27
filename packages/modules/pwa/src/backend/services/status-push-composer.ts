@@ -2,6 +2,7 @@ import {
   PWA_SETTING_CODES,
   type AdminI18nTranslatePort,
   type CustomerAccountReadPort,
+  type OrderEmailLanguagePort,
   type OrderReadPort,
   type PushPreferences,
 } from '@endora-commerce/contracts';
@@ -42,6 +43,8 @@ export interface PushPreferenceReader {
 
 export interface StatusPushComposerDeps {
   orders: Pick<OrderReadPort, 'findById' | 'findStatusDefinition'>;
+  /** The language of the messages about an order (issue #3346), as its e-mails ask it. */
+  orderLanguage: OrderEmailLanguagePort;
   customerAccounts: Pick<CustomerAccountReadPort, 'findById'>;
   channels: Pick<SalesChannelResolutionPort, 'getById' | 'getSystemDefault'>;
   /** A boolean `pwa.*` setting for a channel; a read that fails answers `false`. */
@@ -78,6 +81,8 @@ interface Subject {
   eventId: string;
   customerAccountId: string;
   salesChannelId: string | null;
+  /** The language the push is written in (a BCP-47 tag). */
+  language: () => Promise<string>;
   /** Renders the copy once the language is known. */
   copy: (language: ReturnType<typeof notificationLanguage>) => Promise<StatusPushCopy>;
 }
@@ -91,7 +96,7 @@ interface Subject {
  *   3. `pwa.push_enabled` **and** the order category's switch for that channel;
  *   4. the account — missing, deleted or anonymised ⇒ skip (FR-016);
  *   5. the account's order preference (FR-019);
- *   6. render in the channel's language and enqueue for that one account.
+ *   6. render in the order's language (issue #3346) and enqueue for that one account.
  *
  * Cheapest checks first, and nothing is written for a skipped push (SC-006).
  * Producer only: the delivery worker sends. A duplicate `eventId` is answered
@@ -133,7 +138,7 @@ export function createStatusPushComposer(deps: StatusPushComposerDeps): StatusPu
         return 'skipped:customer_preference';
       }
 
-      const language = notificationLanguage(channel?.defaultLanguage);
+      const language = notificationLanguage(await subject.language());
       const copy = await subject.copy(language);
       // Spec 206 (FR-008 c) — composed outside any request, about a subject on a
       // channel: worded for the channel the push is sent on.
@@ -165,6 +170,7 @@ export function createStatusPushComposer(deps: StatusPushComposerDeps): StatusPu
           eventId: event.eventId,
           customerAccountId: order.placedByCustomerAccountId,
           salesChannelId: order.salesChannelId,
+          language: () => deps.orderLanguage.languageOf(order),
           copy: async (language) =>
             orderStatusCopy({
               orderId: order.id,

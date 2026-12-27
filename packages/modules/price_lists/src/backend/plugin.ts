@@ -8,7 +8,7 @@ import type {
   SalesRepAssignmentPort,
   SettingsAdminPort,
 } from '@endora-commerce/contracts';
-import { SalesChannel } from '@endora-commerce/platform/kernel';
+import { SalesChannel, type PlatformLogger } from '@endora-commerce/platform/kernel';
 import { PriceListService } from './services/price-list-service.js';
 import { PricingService } from './services/pricing-service.js';
 import type { CachedBookLine, ChannelBridgeSubquery, ViewerModeKey } from './services/book-pricing.js';
@@ -18,6 +18,8 @@ import { PriceBookService } from './services/price-book-service.js';
 import { PriceBookReads } from './services/price-book-reads.js';
 import { PriceBookHistory } from './services/price-book-history.js';
 import { readShowListPrice, registerPriceBookRoutes } from './routes.price-books.js';
+import { registerPriceBookListViewRoutes } from './routes.list-views.js';
+import { PriceBookListViewService } from './services/price-book-list-view-service.js';
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import type { PriceListTargetReads } from './services/price-list-service.js';
 import type { PricingServiceContract } from './services/pricing-service.interface.js';
@@ -96,6 +98,8 @@ export interface PriceListsAuditContext {
 export interface PriceListsModuleOptions {
   emFactory: () => EntityManager;
   requireAdmin: RequireAdminFactory;
+  /** Issue #408 — records a change to another administrator's saved view of the price-book list. */
+  log?: Pick<PlatformLogger, 'info'>;
   /**
    * Set to `false` to skip the in-process status sweeper (tests drive
    * the worker directly via `internal/sweep`; production keeps it on).
@@ -242,7 +246,8 @@ export function priceListsModule(options: PriceListsModuleOptions): {
     // surface after its commit (`contracts/price-surface.md` §4).
     async (change, bumpOptions) => {
       try {
-        await pricingEngine?.priceSurface.markChanged(change);
+        if (bumpOptions.marked) await pricingEngine?.priceSurface.requestRefresh();
+        else await pricingEngine?.priceSurface.markChanged(change);
       } finally {
         // Spec 202 (R-6) — and announces it, names only, whatever the marking did — unless
         // the writer said the bump publishes nothing (an Organization merge step, spec 192 R-13).
@@ -294,8 +299,13 @@ export function priceListsModule(options: PriceListsModuleOptions): {
     catalogAttributeRead: options.targetReads.catalogAttributeRead,
     ...(options.productVisibility ? { productVisibility: options.productVisibility } : {}),
   });
+  // Issue #3366 — the engine has a price surface only over the channel sets of the books.
+  const markWithin = options.salesChannelMembership
+    ? (em: EntityManager, change: SurfaceChange) => pricingEngine!.priceSurface.markWithin(em, change)
+    : undefined;
   const priceBookService = new PriceBookService({
     emFactory: options.emFactory,
+    ...(markWithin ? { markWithin } : {}),
     ...(options.commandBus ? { commandBus: options.commandBus } : {}),
     pricingGeneration,
     ...(options.salesChannelMembership ? { channelMembership: options.salesChannelMembership } : {}),
@@ -309,7 +319,7 @@ export function priceListsModule(options: PriceListsModuleOptions): {
     reads: priceBookReads,
     adminUsers: options.adminUserRead,
   });
-  const statusWorker = new PriceListStatusWorker(options.emFactory, pricingGeneration);
+  const statusWorker = new PriceListStatusWorker(options.emFactory, pricingGeneration, markWithin);
   // One engine instance behind the probe and the port alike: a quote's "price
   // at request" and its "current price" must be the same question.
   const buyerLinePriceService = new BuyerLinePriceService({
@@ -368,6 +378,10 @@ export function priceListsModule(options: PriceListsModuleOptions): {
         ...(options.commandBus ? { commandBus: options.commandBus } : {}),
         ...(options.resolveAdminAuditContext ? { resolveAdminAuditContext: options.resolveAdminAuditContext } : {}),
       });
+      await registerPriceBookListViewRoutes(app, {
+        listViewService: new PriceBookListViewService(options.emFactory, options.log),
+        requireAdmin: options.requireAdmin,
+      });
       await registerStorefrontPricingRoutes(app, {
         priceListService,
         pricingService,
@@ -403,6 +417,12 @@ export function priceListsModule(options: PriceListsModuleOptions): {
             })
             .catch((err: unknown) => {
               app.log.error({ err }, 'price-list status sweep failed');
+            })
+            // Whatever the sweep did: marks whose request was lost (the process ended after the
+            // commit, the queue refused it) wait for nothing else.
+            .then(() => (markWithin ? pricingEngine!.priceSurface.requestPending() : undefined))
+            .catch((err: unknown) => {
+              app.log.error({ err }, 'price surface: the check for waiting marks failed');
             });
         }, STATUS_SWEEP_INTERVAL_MS);
         // Don't keep the Node process alive purely for the sweeper.

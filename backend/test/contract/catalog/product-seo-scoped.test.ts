@@ -116,6 +116,20 @@ describe('PDP metadata at Global, Channel and Channel × language (spec 174, T12
     expect(await pdpSeo(b2c, 'pl-PL')).toMatchObject({ metaTitle: 'Impact drill', metaDescription: 'A drill.' });
   });
 
+  it('cuts a long derived description at the end of a word, with an ellipsis (#3213)', async () => {
+    await sql(`update products set description = ? where id = ?`, ['Hammer drill '.repeat(40).trim(), productId]);
+    try {
+      const seo = await pdpSeo(b2c, 'pl-PL');
+      expect(seo.metaDescription).toMatch(/^(Hammer drill )+Hammer( drill)?…$/);
+      expect(seo.metaDescription.length).toBeLessThanOrEqual(160);
+      expect(seo.openGraph.description).toMatch(/(Hammer|drill)…$/);
+      expect(seo.openGraph.description.length).toBeGreaterThan(160);
+      expect(seo.openGraph.description.length).toBeLessThanOrEqual(240);
+    } finally {
+      await sql(`update products set description = 'A drill.' where id = ?`, [productId]);
+    }
+  });
+
   it('serves the Global row on every channel and language no C or C\u00d7L row overrides', async () => {
     await seedMeta(null, null, { title: 'Wiertarka (G)', description: 'Opis globalny' });
     expect(await pdpSeo(b2c, 'en-US')).toMatchObject({ metaTitle: 'Wiertarka (G)', metaDescription: 'Opis globalny' });

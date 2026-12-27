@@ -291,11 +291,44 @@ wykonana na wcześniejszym wierszu.
 Twój podgląd jest otwarty, zatwierdzenie zostanie odrzucone, a liczby przeliczone. W tym mechanizmie
 nic nie może zmienić zawartości feedu bez tego, by ktoś przeczytał ten ekran i kliknął przycisk.
 
-### Harmonogram
+### Harmonogram {#scheduling}
 
 Na karcie Settings wybierz gotowe ustawienie (co godzinę, co 4 godziny, codziennie…) albo **Custom**
 z pięciopolowym wyrażeniem cron i strefą czasową IANA. Własne wyrażenie jest powtarzane prostym
 językiem („Co 4 godziny, w minucie 0”), a najbliższe uruchomienie jest zawsze widoczne.
+
+Własne wyrażenie to pięć pól liczbowych oddzielonych pojedynczymi spacjami: minuta (0–59), godzina
+(0–23), dzień miesiąca (1–31), miesiąc (1–12) i dzień tygodnia (0–7, gdzie zarówno 0, jak i 7
+oznaczają niedzielę). Każde pole to `*`, liczba, zakres `a-b`, krok `*/n`, `a/n` albo `a-b/n` lub
+lista takich elementów rozdzielonych przecinkami. Nazwy miesięcy i dni, takie jak `JAN` czy `MON`,
+nie są akceptowane. Krok może być większy niż zakres pola (`*/90` w polu minuty uruchamia feed
+w minucie 0). Harmonogram, który nigdy się nie uruchomi, jest odrzucany przy zapisie, a komunikat
+wskazuje błędne pole, na przykład „Godzina musi mieć wartość od 0 do 23.”:
+
+- wartość spoza zakresu pola;
+- krok równy 0;
+- zakres, którego początek jest większy niż koniec, np. `5-1`;
+- wartość wymieniona dwa razy w jednym polu, np. `0,0`, `*/15,0`, `1-5,3` albo `2,2`, której
+  harmonogram nie przyjmuje. W polu dnia tygodnia zarówno 0, jak i 7 oznaczają niedzielę, więc
+  `0,7` i `1-7,0` wymieniają ją dwa razy; sam zakres do 7, np. `0-7`, wymienia każdy dzień raz.
+  Przy jednym miesiącu dni, których ten miesiąc nie ma, są najpierw pomijane, więc `30,30,1 2` to
+  jeden raz 1 lutego;
+- dzień miesiąca, którego nie ma żaden z wybranych miesięcy, np. `30 2` (30 lutego), gdy dzień
+  tygodnia to `*`. Każdy inny dzień tygodnia jest alternatywą dla dnia miesiąca, więc
+  `0 0 31 4,6 1` uruchamia feed w poniedziałki kwietnia i czerwca, `0 0 30 2 1` w poniedziałki
+  lutego, a `0 0 31 4 0-7` codziennie w kwietniu.
+
+Feed zapisany, zanim takie harmonogramy zaczęły być odrzucane, może nadal mieć taki harmonogram.
+Wczytuje się i pojawia na liście jak wcześniej, ale nigdy nie uruchamia się według harmonogramu.
+Karta Settings pokazuje harmonogram jako nieprawidłowy, podaje przyczynę i informuje, że feed się
+nie uruchamia; resztę feedu możesz zapisać bez zmiany harmonogramu. Wybierz prawidłowy harmonogram,
+aby feed znów był generowany. Harmonogram, który wymienia wartość dwa razy w jednym polu, działał do
+przejścia platformy na BullMQ 6 (0.118.0), które go odrzuca: karta Settings wskazuje pole i informuje,
+że feed przestał być generowany według harmonogramu. Zapisz go bez powtórzenia. Lista feedów
+pokazuje przy każdym takim feedzie *Nieprawidłowy harmonogram* w kolumnie *Następne generowanie*, a każdy start
+platformy zapisuje nazwę feedu w logu. Ustawienie
+`product_feeds.taxonomy_fetch_cron` jest odczytywane tak samo: zapisana wartość, której harmonogram
+nie przyjmuje, zostaje zastąpiona domyślnym harmonogramem, a log o tym informuje.
 
 - Uruchomienie, które przypada, gdy poprzednie generowanie wciąż trwa, jest **pomijane z podaniem
   powodu** — nigdy nie trafia do kolejki za nim. Pominięte uruchomienia są wyszarzone na liście
@@ -304,6 +337,28 @@ językiem („Co 4 godziny, w minucie 0”), a najbliższe uruchomienie jest zaw
 - Wyłączenie feedu zatrzymuje zarówno harmonogram, jak i publiczny adres URL.
 - Źródłem prawdy o harmonogramach jest Postgres; kolejka to indeks pochodny odbudowywany przy
   starcie, więc wyczyszczenie Redisa niczego nie traci.
+
+#### Wybór godziny {#choosing-the-time}
+
+Feed zmienia się tylko wtedy, gdy jest generowany. Produkt wyłączony, zarchiwizowany lub usunięty z
+kanału pozostaje w opublikowanym pliku do następnego generowania, a w serwisie zewnętrznym do chwili,
+gdy pobierze on ten plik. Dopasuj więc harmonogram do pobierania, które znajdziesz w ustawieniach
+tego serwisu:
+
+- **Serwis pobiera plik raz dziennie:** generuj feed krótko przed pobraniem, na przykład godzinę
+  wcześniej. Zostaw więcej czasu, niż trwa generowanie; czas trwania widać na liście generowań. Feed
+  wygenerowany tuż po pobraniu trafia do serwisu prawie o dobę później.
+- **Serwis pobiera plik co godzinę albo wysyłasz plik na serwer partnera:** generuj feed co godzinę.
+  Przy dużym katalogu sprawdź najpierw, czy generowanie trwa znacznie krócej niż godzinę.
+
+Gdy produkt musi zniknąć z feedu od razu, użyj **Generuj teraz**: nowy plik zostanie opublikowany bez
+czekania na harmonogram. Serwis zewnętrzny nadal pokazuje produkt, dopóki nie pobierze tego pliku.
+
+**Gdy z feedu znika ostatni produkt**, generowanie kończy się stanem `empty`, nic nowego nie zostaje
+opublikowane, a poprzedni plik, razem z tym produktem, **pozostaje dostępny pod linkiem**. Nie jest
+wysyłane żadne powiadomienie. Jeśli feed ma pozostać bez produktów, wyłącz go: to zatrzymuje
+publiczny adres URL. Plik dostarczony już na serwer partnera pozostaje tam, więc usuń go po stronie
+partnera.
 
 ### Link i jego wymiana
 
@@ -601,9 +656,9 @@ administracyjnego — w `packages/modules/product_feeds/src/admin/`.
 ### Odmowy formularza feedu
 
 Pole, które nie wskazuje niczego — szablon, kanał sprzedaży, cennik albo kod języka, za którym nie
-stoi żaden wiersz — oraz harmonogram, którego nie da się odczytać, dostają odpowiedź
-`400 VALIDATION_FAILED` z `details.field`. Trzy odmowy dotyczą stanu instalacji, a nie samego
-żądania, i mają własne kody. Każda z nich również niesie `details.field`, więc formularz może
+stoi żaden wiersz — dostaje odpowiedź `400 VALIDATION_FAILED` z `details.field`. Harmonogram, który
+nigdy się nie uruchomi, ma własny kod, opisany niżej. Trzy odmowy dotyczą stanu instalacji, a nie
+samego żądania, i mają własne kody. Każda z nich również niesie `details.field`, więc formularz może
 umieścić komunikat pod polem, a operator czyta go we własnym języku:
 
 | Ścieżka | Kod | Kiedy | `details` |
@@ -615,6 +670,17 @@ umieścić komunikat pod polem, a operator czyta go we własnym języku:
 Do zgłoszenia #631 wszystkie trzy były odpowiedzią `400 VALIDATION_FAILED` z angielskim tekstem
 `pole: komunikat`. Moduł sam deklaruje te trzy kody. Jego starsze kody `PRODUCT_FEED_*` deklaruje
 moduł `catalog`.
+
+Harmonogram, który nigdy się nie uruchomi (zob. [Harmonogram](#scheduling)), dostaje odpowiedź
+`400 PRODUCT_FEED_SCHEDULE_INVALID` na `POST /api/v1/admin/product-feeds` i `PATCH …/:id`. Komunikat
+wskazuje błędne pole w języku operatora. `details` zawiera `field: "schedule.cron"`, `code` oraz,
+o ile wyrażenie składa się z pięciu pól liczbowych, `cronField` (`minute`, `hour`, `dayOfMonth`,
+`month` albo `dayOfWeek`). `code` to jedno z: `invalid_cron_expression`, `<field>_out_of_range`,
+`<field>_step_below_one`, `<field>_range_reversed`, `<field>_value_repeated` (gdzie `<field>` to
+`minute`, `hour`, `day_of_month`, `month` albo `weekday`) oraz `date_never_occurs`. `PATCH`, który odsyła bez zmian
+harmonogram zapisany już w feedzie, jest przyjmowany, nawet jeśli ten harmonogram nigdy się nie
+uruchomi. Do zgłoszenia #3271 te odmowy były odpowiedzią `400 VALIDATION_FAILED` z angielskim
+tekstem `schedule: …`, który nie wskazywał pola.
 
 ### Potok generowania
 

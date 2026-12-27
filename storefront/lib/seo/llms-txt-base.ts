@@ -116,6 +116,14 @@ export interface LlmsTxtBaseInput {
    * `siteUrl()`, which is also what an absent value means.
    */
   readonly origin?: URL | undefined;
+  /**
+   * Issue #3213 — the path prefix of the channel's default language when that
+   * language carries one (`pl`), else `null` or absent. A page linked at its
+   * route is linked under it, so the link answers without the storefront's 307
+   * to the prefixed address; a page in {@link servedAt} is linked where it is
+   * served, which already carries its prefix.
+   */
+  readonly languagePrefix?: string | null | undefined;
 }
 
 /**
@@ -151,8 +159,11 @@ export function renderLlmsTxtBase({
   servedAt,
   sitemapUrl,
   origin = siteUrl(),
+  languagePrefix,
 }: LlmsTxtBaseInput): string {
   const at = (path: string): string => new URL(path, origin).toString();
+  const prefixed = (path: string): string =>
+    languagePrefix ? `/${languagePrefix}${path === '/' ? '' : path}` : path;
   const sitemap = sitemapUrl === undefined ? at('/sitemap.xml') : sitemapUrl;
   const pages = LLMS_TXT_PAGES.filter(
     (path) => !(Object.hasOwn(LLMS_TXT_CONDITIONAL_PAGES, path) && unservedPaths.includes(path)),
@@ -162,7 +173,7 @@ export function renderLlmsTxtBase({
     '',
     '## Pages',
     '',
-    ...pages.map((path) => `- [${LLMS_TXT_PAGE_TITLES[path] ?? path}](${at(servedAt?.[path] ?? path)})`),
+    ...pages.map((path) => `- [${LLMS_TXT_PAGE_TITLES[path] ?? path}](${at(servedAt?.[path] ?? prefixed(path))})`),
     '',
     ...(sitemap === null ? [] : ['## Sitemap', '', `- [Sitemap](${sitemap})`, '']),
   ].join('\n');

@@ -158,7 +158,7 @@ A change to a landing page, its category or the channel's assigned categories re
 itself, shortly after you save it. A change to products or attributes that empties a page, fills it or
 makes it unavailable is picked up within six hours.
 
-On the **Sitemap** card of the SEO screen these files have the type `landing`.
+On the **Sitemap** card of the SEO screen these files have the type *Filter landing pages*.
 
 ## Page numbers {#pages}
 

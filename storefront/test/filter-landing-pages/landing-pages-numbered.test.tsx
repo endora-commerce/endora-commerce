@@ -13,11 +13,8 @@ vi.mock('../../components/Hook', () => ({ Hook: () => null }));
 vi.mock('../../lib/api/seo-meta', () => ({ getSeoMetaOverrides: async () => null }));
 const { directives } = vi.hoisted(() => ({ directives: vi.fn() }));
 vi.mock('../../lib/api/seo-directives', () => ({ getPageDirectives: directives }));
-vi.mock('../../lib/redirects/lazy-resolve', () => ({
-  notFoundOrRedirect: async () => {
-    throw new Error('404');
-  },
-}));
+const { notFoundOrRedirect } = vi.hoisted(() => ({ notFoundOrRedirect: vi.fn() }));
+vi.mock('../../lib/redirects/lazy-resolve', () => ({ notFoundOrRedirect }));
 vi.mock('next/navigation', () => ({
   permanentRedirect: (to: string) => {
     throw new Error(`308 ${to}`);
@@ -65,6 +62,7 @@ function holds(total: number): void {
 
 beforeEach(() => {
   resetShop();
+  notFoundOrRedirect.mockReset().mockRejectedValue(new Error('404'));
   directives.mockReset().mockResolvedValue(null);
   holds(60);
 });
@@ -110,6 +108,18 @@ describe('page N of a landing page', () => {
     holds(60);
     shop.on = false;
     for (const search of [{}, { page: '2' }, { page: '1' }]) expect(await status(open(search))).toBe('404');
+  });
+
+  it('names a 404 the page number alone caused, so the log does not list a page that exists (issue #3262)', async () => {
+    for (const page of ['4', 'abc']) {
+      notFoundOrRedirect.mockClear();
+      expect(await status(open({ page }))).toBe('404');
+      expect(notFoundOrRedirect.mock.calls).toEqual([[{ onlyPageNumber: true }]]);
+    }
+    shop.on = false;
+    notFoundOrRedirect.mockClear();
+    expect(await status(open({ page: '2' }))).toBe('404');
+    expect(notFoundOrRedirect.mock.calls).toEqual([[]]);
   });
 
   it('keeps the page where the query repeats its own filter', async () => {

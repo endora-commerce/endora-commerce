@@ -21,6 +21,7 @@ import type {
   OrganizationPermissionPort,
   OrganizationRoleReadPort,
   PermissionReadPort,
+  ProductTaxRateResolver,
   SalesRepAssignmentPort,
   TransactionalEmailSender,
 } from '@endora-commerce/contracts';
@@ -120,16 +121,16 @@ export interface QuoteRequestsModuleOptions {
    */
   assertOrganizationCanTransact?: (organizationId: string) => Promise<void>;
   /**
-   * Resolves the VAT rate (fraction, e.g. `0.23`) applied to a quote's net
-   * prices for the given Organization. Supplied by composition (reads the
-   * Organization VAT status + tax rules).
+   * Resolves the VAT rate (fraction, e.g. `0.23`) of each product class for the
+   * given Organization. Supplied by composition (reads the Organization VAT
+   * status + tax rules).
    *
    * Required since issue #124: omitting it quoted every organization at 0% VAT
    * and called that a price, which is indistinguishable from a deployment whose
    * rules genuinely say 0%. An absent `taxes` module now reaches the caller as
    * the 503 `MODULE_DISABLED` envelope through this resolver.
    */
-  resolveTaxRate: (organizationId: string) => Promise<number>;
+  productTaxRates: ProductTaxRateResolver;
   /** Feature 055 — validates + reads RFQ custom-field values on the admin edit path. */
   customFieldValues?: CustomFieldValuePort;
   /**
@@ -401,7 +402,7 @@ export function quoteRequestsModule(options: QuoteRequestsModuleOptions): {
     buyerLinePrices: options.buyerLinePrices,
     negotiationPolicy: options.negotiationPolicy,
     businessId: businessIdGenerator,
-    resolveTaxRate: options.resolveTaxRate,
+    productTaxRates: options.productTaxRates,
     // Issue #3166: with `orders` off, an ordered quote's VAT is unknown and the
     // quote still reads. Any other failure of the port is the caller's to see.
     orders: {

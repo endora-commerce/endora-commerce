@@ -100,6 +100,7 @@ export async function registerRelatedPayersCustomerRoutes(
         })),
         paymentMethodIds: allowed === null || allowed.length === 0 ? null : allowed,
         creditAvailable: credit ? credit.availableAmount : null,
+        creditCurrency: credit ? credit.currency : null,
       });
     }
     return { data };

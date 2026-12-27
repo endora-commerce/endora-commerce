@@ -36,11 +36,14 @@ import type {
   OrderListPort,
   OrderReadPort,
   OrganizationDetailsPort,
+  OrganizationMailChannelPort,
   OrganizationPermissionPort,
   OrganizationRoleReadPort,
+  CustomerEmailVerificationPort,
   CustomerSignInCompletionPort,
   PersonalOrganizationPort,
   RfqCustomerPort,
+  CommunicationConsentPort,
   TemplateEmailPort,
   VatValidator,
 } from '@endora-commerce/contracts';
@@ -55,6 +58,7 @@ import {
   currentSalesChannel,
   lazyPort,
   deferRequireAdmin,
+  createStorefrontAddressResolver,
 } from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import type { SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
@@ -338,6 +342,7 @@ export function registerModule(ctx: ModuleContext): void {
               'organizationDetailsPort',
             ),
             customerSignInCompletionPort: lazyPort<CustomerSignInCompletionPort>(ctx, 'customerSignInCompletionPort'),
+            customerEmailVerificationPort: lazyPort<CustomerEmailVerificationPort>(ctx, 'customerEmailVerificationPort'),
             personalOrganizationPort: lazyPort<PersonalOrganizationPort>(
               ctx,
               'personalOrganizationPort',
@@ -367,6 +372,7 @@ export function registerModule(ctx: ModuleContext): void {
             // (`specs/157-custom-fields-list-filters/`).
             customFieldListFilter: lazyPort<CustomFieldListFilterPort>(ctx, 'customFieldListFilterPort'),
             rfqService: lazyPort<RfqCustomerPort>(ctx, 'rfqService'),
+            communicationConsentPort: lazyPort<CommunicationConsentPort>(ctx, 'communicationConsentPort'),
             // Issue #108 — `organizations`' scope, not a private copy of its
             // wiring. The copy this replaces omitted the optional subtree deps,
             // so feature 056's roll-up was skipped for every block / unblock /
@@ -422,8 +428,14 @@ export function registerModule(ctx: ModuleContext): void {
             // the port's own contract: a switched-off `quick_order` answers 503
             // `MODULE_DISABLED` at the seam rather than half a set of defaults.
             defaultPreferencePort: lazyPort<DefaultPreferencePort>(ctx, 'defaultPreferencePort'),
-            storefrontBaseUrl: cradle().storefrontBaseUrl,
-            linkChannel: () => cradle().salesChannelResolutionPort.getSystemDefault(),
+            storefrontAddressFor: createStorefrontAddressResolver(
+              (salesChannelId) => cradle().settingsReadPort.get('sales_channels.storefront_url', salesChannelId, z.string()),
+              cradle().storefrontBaseUrl,
+            ),
+            linkChannel: async (organizationId) =>
+              cradle().salesChannelResolutionPort.getById(
+                await lazyPort<OrganizationMailChannelPort>(ctx, 'organizationMailChannelPort').mailChannelIdFor(organizationId),
+              ),
             requireAdmin: deferRequireAdmin(() => cradle().requireAdmin),
             requireCustomer: (req, reply) => cradle().requireCustomer(req, reply),
             resolveCustomerActor: (req: FastifyRequest) => cradle().customerActorResolver(req),

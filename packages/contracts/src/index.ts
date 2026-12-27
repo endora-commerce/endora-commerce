@@ -26,6 +26,8 @@ export * from './product-summary-text.js';
 export * from './line-groups.js';
 export * from './quote-requests.js';
 export * from './organizations.js';
+// Issue #3292 — the Polish tax id's check digit, shared by the forms and the API.
+export * from './tax-id-check.js';
 export * from './customers.js';
 export * from './carts.js';
 export * from './orders.js';
@@ -331,6 +333,8 @@ export * from './prompt-actions.js';
 export * from './pwa.js';
 export * from './email.js';
 export * from './transactional-emails.js';
+// Issue #3121 — the addresses a `string_list` setting names, judged when an e-mail is sent.
+export * from './email-recipients.js';
 export * from './newsletter.js';
 // Issue #1843 — `newsletter`'s hookable actions on the subscriber.
 export * from './newsletter-hooks.js';
@@ -433,3 +437,4 @@ export * from './product-reviews.js';
 // The register of consents to e-mails that need one, owned by `customer_accounts`
 // (`specs/215-product-reviews/contracts/communication-consents.md`).
 export * from './communication-consents.js';
+export * from './control-characters.js';

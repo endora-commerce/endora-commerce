@@ -2,6 +2,8 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
   acceptInvitationByTokenRequestSchema,
+  inspectInvitationRequestSchema,
+  type InspectInvitationResponse,
   acceptInvitationRequestSchema,
   assignMemberRoleRequestSchema,
   inviteMemberToRoleRequestSchema,
@@ -22,12 +24,14 @@ import {
 } from '@endora-commerce/contracts';
 import type { Command } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
+import { runAsAnonymous } from '@endora-commerce/platform/kernel';
 import type { InvitationService } from './services/invitation-service.js';
 import type { InvitationCreateLimit } from './services/invitation-create-limit.js';
 import type { OrganizationInvitation } from './entities/organization-invitation.entity.js';
 import { memberRoleRef, memberSessionRole } from './services/member-role-views.js';
 import { requestAccountLanguage } from './services/request-account-language.js';
 import { subjectOf } from './routes.roles.js';
+import type { MemberRemovedProducer } from './workers/member-removed-worker.js';
 
 /**
  * The storefront member and invitation routes (`contracts/storefront-api.md`
@@ -47,9 +51,25 @@ import { subjectOf } from './routes.roles.js';
  * body still sending the legacy `role` is `400`. Responses name the role as
  * `organizationRole` and never as the legacy enum.
  */
+
+/**
+ * Issue #3411 — the invitation inspection's per-visitor ceiling: 60 per 10 minutes, keyed by
+ * `request.ip`. That is the visitor's address where the deployment trusts the storefront as a proxy
+ * (`TRUSTED_PROXY_HOPS` / `TRUSTED_PROXY_ADDRESSES`), which forwards it as `x-forwarded-for`, as for
+ * the registry lookup. 60 leaves room for colleagues accepting from one office address. A refusal
+ * blocks nobody: the storefront then shows the form, and accept decides.
+ */
+export const INVITATION_INSPECT_ROUTE_RATE_LIMIT = {
+  max: 60,
+  timeWindow: '10 minutes',
+  keyGenerator: (request: FastifyRequest): string => `org-invitation-inspect:${request.ip}`,
+};
+
 export interface MembersDeps {
   invitationService: InvitationService;
   roleService: CustomerRolePort;
+  /** Queues the e-mail to a removed member (issue #3115). */
+  memberRemoved: Pick<MemberRemovedProducer, 'enqueue'>;
   /** `customer_accounts`' own read — the member a role change answers with. */
   customerAccountRead: CustomerAccountReadPort;
   /** The administrator gate and the accepted member's effective permissions; resolved per request. */
@@ -214,10 +234,27 @@ export async function registerMembersRoutes(app: FastifyInstance, deps: MembersD
     '/api/v1/organizations/invitations/accept',
     // Feature 154 — reachable whatever the sales-channel access rule decides: an
     // invited person joins before they can sign in.
-    { schema: { body: acceptInvitationByTokenRequestSchema }, config: { salesChannelAccess: 'open' } },
+    { preHandler: runAsAnonymous, schema: { body: acceptInvitationByTokenRequestSchema }, config: { salesChannelAccess: 'open' } },
     async (request): Promise<AcceptInvitationResponse> => {
       const body = acceptInvitationByTokenRequestSchema.parse(request.body);
       return acceptInvitation(request, body.token, body);
+    },
+  );
+
+  // Issue #3411 — whether a link can still be redeemed, asked before the invitation page shows its
+  // form. The same `200 { usable: false }` for a used, expired, revoked or unknown token, and a
+  // per-address ceiling, so the route tells nothing that submitting the form would not, and no
+  // faster. `rateLimit` is declared as a value: it is an augmentation of `@fastify/rate-limit`,
+  // which the host registers and this package does not depend on.
+  const inspectConfig = { salesChannelAccess: 'open' as const, rateLimit: INVITATION_INSPECT_ROUTE_RATE_LIMIT };
+  app.post(
+    '/api/v1/organizations/invitations/inspect',
+    { preHandler: runAsAnonymous, schema: { body: inspectInvitationRequestSchema }, config: inspectConfig },
+    async (request, reply): Promise<InspectInvitationResponse> => {
+      const body = inspectInvitationRequestSchema.parse(request.body);
+      // The answer is about one token: no cache on the way keeps it.
+      reply.header('cache-control', 'no-store');
+      return { data: { usable: await invitationService.isUsable(body.token) } };
     },
   );
 
@@ -227,7 +264,7 @@ export async function registerMembersRoutes(app: FastifyInstance, deps: MembersD
   // masked-parameter list).
   app.post<{ Params: { token: string } }>(
     '/api/v1/organizations/invitations/:token/accept',
-    { schema: { body: acceptInvitationRequestSchema }, config: { salesChannelAccess: 'open' } },
+    { preHandler: runAsAnonymous, schema: { body: acceptInvitationRequestSchema }, config: { salesChannelAccess: 'open' } },
     async (request): Promise<AcceptInvitationResponse> => {
       const body = acceptInvitationRequestSchema.parse(request.body);
       return acceptInvitation(request, request.params.token, body);
@@ -241,6 +278,13 @@ export async function registerMembersRoutes(app: FastifyInstance, deps: MembersD
       const ctx = resolveCustomerContext(request);
       const params = memberRoleParamSchema.parse(request.params);
       await roleService.removeMember(ctx.organizationId, params.id);
+      // The person is told by e-mail. The removal stands whether or not it can be queued, and does
+      // not wait for the queue: while Redis is away its client waits too, and does not fail.
+      void deps.memberRemoved
+        .enqueue({ customerAccountId: params.id, organizationId: ctx.organizationId })
+        .catch((err: unknown) => {
+          request.log.error({ err }, '[organizations] the e-mail to a removed member could not be queued');
+        });
       return reply.status(204).send();
     },
   );

@@ -4,8 +4,10 @@ import { describe, expect, it } from 'vitest';
 import rawSource from './storefront-address.ts?raw';
 import {
   LOCAL_DEVELOPMENT_STOREFRONT,
+  configuredStorefrontAddress,
   configuredStorefrontOrigin,
   pickStorefrontAddress,
+  storefrontLinkBaseOf,
   storefrontOriginOf,
 } from './storefront-address.js';
 
@@ -93,6 +95,33 @@ describe('configuredStorefrontOrigin', () => {
       expect(configuredStorefrontOrigin({ setting, env: 'https://b.example' })).toBeNull();
     }
     expect(configuredStorefrontOrigin({ setting: undefined, env: 'ftp://b.example' })).toBeNull();
+  });
+});
+
+describe('storefrontLinkBaseOf', () => {
+  it('keeps a path and drops the trailing slash, the query and the fragment', () => {
+    expect(storefrontLinkBaseOf(' https://shop.example/ ')).toBe('https://shop.example');
+    expect(storefrontLinkBaseOf('https://shop.example:8443/pl/shop/?x=1#top')).toBe('https://shop.example:8443/pl/shop');
+  });
+
+  it('answers null for what no link can be built on', () => {
+    for (const value of [null, undefined, '', '  ', 'shop.example', 'ftp://shop.example', 'javascript:alert(1)', 'https://user:pw@shop.example']) {
+      expect(storefrontLinkBaseOf(value), String(value)).toBeNull();
+    }
+  });
+});
+
+describe('configuredStorefrontAddress', () => {
+  it('takes the setting, else the environment value', () => {
+    expect(configuredStorefrontAddress({ setting: 'https://a.example/x', env: 'https://b.example' })).toBe('https://a.example/x');
+    expect(configuredStorefrontAddress({ setting: ' ', env: 'https://b.example/' })).toBe('https://b.example');
+    expect(configuredStorefrontAddress({ setting: null, env: undefined })).toBeNull();
+  });
+
+  it('passes over a setting it cannot use, as configuredStorefrontOrigin does not', () => {
+    const input = { setting: 'a.example', env: 'https://b.example' };
+    expect(configuredStorefrontAddress(input)).toBe('https://b.example');
+    expect(configuredStorefrontOrigin(input)).toBeNull();
   });
 });
 

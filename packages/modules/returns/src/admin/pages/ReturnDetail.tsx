@@ -8,6 +8,8 @@ import { useTranslation, useTranslationContext } from '@endora-commerce/admin-ki
 import { returnsClient, type RefundPaymentMethodOption, type ReturnShipmentRow } from '../api/returns-client.js';
 import { returnStatusName } from '../labels.js';
 import { ResolutionRadioGroup } from '../components/ResolutionRadioGroup.js';
+import { NO_REFUND_MADE, NotMadeRefused, OtherStatedMadeWarning, RefundMadeFields, completeRefundMade, type RefundMade } from '../components/RefundStatements.js';
+import { UnfinishedSettlementCard } from '../components/UnfinishedSettlementCard.js';
 import { RejectReturnDialog } from '../components/RejectReturnDialog.js';
 import { DeliveryRefusedField, withheldOnRefusedParcel } from '../components/DeliveryRefusedField.js';
 import {
@@ -89,11 +91,33 @@ export function authorizedText(
   return tr('detail.authorizedBy', { at, name: rc.authorizedBy.name });
 }
 
+/**
+ * Whether the page offers the settlement form: for goods received, and for an
+ * off-platform case from its authorization until it is closed, whether or not
+ * goods were received (180 D-5).
+ */
+function isSettledHere(
+  rc: Pick<ReturnCaseDetail, 'statusCode' | 'offPlatform' | 'authorizedAt' | 'resolutionType'>,
+  terminal: boolean,
+): boolean {
+  return (
+    rc.statusCode === 'received' ||
+    (rc.offPlatform === true && rc.authorizedAt != null && rc.resolutionType == null && !terminal)
+  );
+}
+
 /** Returns / RMA case detail (feature 046, US2/US4/US5/US6). */
 export function ReturnDetail(): ReactNode {
   const t = useTranslation('core');
   const tr = useTranslation('returns');
   const { language } = useTranslationContext();
+  // Issue #3338 — every write of this screen answers to `returns:write`, and a link is
+  // offered only to an operator who may open what it leads to.
+  const { hasPermission } = useAuth();
+  const { isPresent } = useModulePresence();
+  const canWrite = hasPermission('returns:write');
+  const canOpenOrder = hasPermission('orders:read');
+  const canOpenInvoice = hasPermission('invoices:read') && isPresent('invoices');
   const consentHintId = useId();
   const correctionRequiredHintId = useId();
   const refundWarningId = useId();
@@ -128,6 +152,14 @@ export function ReturnDetail(): ReactNode {
   // Issue #311 — the rejection reason is asked for in a dialog, not `window.prompt()`.
   const [rejecting, setRejecting] = useState(false);
   const rejectButtonRef = useRef<HTMLButtonElement>(null);
+  const actionsCardRef = useRef<HTMLDivElement>(null);
+  // A rejected case is not rejected again: once its button has gone, the card takes the focus.
+  const focusCardOnceRejected = useRef(false);
+  useEffect(() => {
+    if (!focusCardOnceRejected.current || rejectButtonRef.current !== null) return;
+    focusCardOnceRejected.current = false;
+    actionsCardRef.current?.focus();
+  });
 
   const [commentBody, setCommentBody] = useState('');
   // `specs/180-off-platform-complaints/` D-16 — a new comment is internal until the
@@ -150,6 +182,14 @@ export function ReturnDetail(): ReactNode {
   // did; the control exists because "not requested" is one of the three
   // outcomes below and an operator has to be able to reach it deliberately.
   const [createCorrectiveInvoice, setCreateCorrectiveInvoice] = useState(true);
+  // Issue #2903 — the operator's word that no earlier attempt paid or issued anything.
+  const [nothingDoneEarlier, setNothingDoneEarlier] = useState(false);
+  // Issue #2903 — the operator's word that an unconfirmed refund was not made; `settlingAnew`
+  // shows the form in place of the started settlement, for them to give it.
+  const [refundNotMade, setRefundNotMade] = useState(false);
+  const [settlingAnew, setSettlingAnew] = useState(false);
+  // Issue #3342 — or that it was made, for a case that stored no decision; `null` while not stated.
+  const [refundMade, setRefundMade] = useState<RefundMade | null>(null);
   // Issue #2787 (PR 3) — what each reduced return line withheld, as declared
   // here, and which part the last attempt to settle found missing.
   const [declared, setDeclared] = useState<Record<string, DeclaredDeduction>>({});
@@ -182,11 +222,7 @@ export function ReturnDetail(): ReactNode {
       const terminal = graph.statuses.some((s) => s.code === detail.statusCode && s.isTerminal);
       setStatusIsTerminal(terminal);
       setShipments(ship);
-      // 180 D-5 — an off-platform case is settled from its authorization until it
-      // is closed, whether or not goods were received.
-      const offPlatformOpen =
-        detail.offPlatform === true && detail.authorizedAt != null && detail.resolutionType == null && !terminal;
-      if (detail.statusCode === 'received' || offPlatformOpen) {
+      if (canWrite && isSettledHere(detail, terminal)) {
         const pf = await returnsClient.settlementPrefill(id);
         setPrefill(pf);
         // Feature 155 (owner ruling R1) — the stored approved amount, not the
@@ -196,6 +232,10 @@ export function ReturnDetail(): ReactNode {
         setApprovedCharges({});
         setDeclared({});
         setDeductionMissing(null);
+        setNothingDoneEarlier(false);
+        setRefundNotMade(false);
+        setSettlingAnew(false);
+        setRefundMade(null);
         // Issue #905 (design D1) — a refund to the order's own payment method.
         setResolution(pf.defaultResolution ?? 'refund');
         setPaymentMethodId(pf.defaultRefundPaymentMethodId ?? '');
@@ -208,14 +248,14 @@ export function ReturnDetail(): ReactNode {
       if (err instanceof ApiError) setError(err.envelope.error.message);
       else setLoadFailed(true);
     }
-  }, [id]);
+  }, [id, canWrite]);
 
   useEffect(() => {
     void refresh();
   }, [refresh]);
 
   // Issue #1472 — the order by its number. Best effort: the order belongs to `orders`.
-  const orderId = rc?.orderId ?? null;
+  const orderId = canOpenOrder ? (rc?.orderId ?? null) : null;
   useEffect(() => {
     if (!orderId) return undefined;
     let live = true;
@@ -233,6 +273,8 @@ export function ReturnDetail(): ReactNode {
   }, [orderId]);
 
   useEffect(() => {
+    // Only the settlement form reads them.
+    if (!canWrite) return undefined;
     let live = true;
     returnsClient
       .refundPaymentMethods()
@@ -245,7 +287,7 @@ export function ReturnDetail(): ReactNode {
     return (): void => {
       live = false;
     };
-  }, []);
+  }, [canWrite]);
 
   const run = useCallback(
     async (fn: () => Promise<unknown>, ok: string, status: InlineStatusState): Promise<void> => {
@@ -275,7 +317,19 @@ export function ReturnDetail(): ReactNode {
     );
   }
 
-  const isNew = rc.statusCode === 'new';
+  // Issue #3338 — like *Move to …*, *Authorize* and *Reject* follow the configured graph.
+  const mayMoveTo = (code: string): boolean => transitions.some((transition) => transition.toStatusCode === code);
+  const canAuthorize = rc.statusCode === 'new' && mayMoveTo('authorized');
+  const canReject = mayMoveTo('rejected');
+  // A rejection is made with *Reject*, which asks for the reason, and a case the
+  // settlement form is open for is resolved by settling it: a plain move to
+  // `resolved` refunds nothing, tells the customer nothing and leaves no way back.
+  const settledHere = isSettledHere(rc, statusIsTerminal);
+  const plainMoves = transitions.filter(
+    ({ toStatusCode }) => toStatusCode !== 'rejected' && !(toStatusCode === 'resolved' && settledHere),
+  );
+  const hasGuestActions =
+    rc.guest && !rc.personalDataErasedAt && (canWrite || hasPermission('returns:erase_personal_data'));
   // Issue #1815 — the case's status in the admin's language; the read's `statusLabel`
   // is the default name, kept for a status the graph no longer holds.
   const currentStatus = statuses.find((s) => s.code === rc.statusCode);
@@ -452,7 +506,7 @@ export function ReturnDetail(): ReactNode {
               </Badge>
               {tr('detail.noOrder')}
             </span>
-          ) : rc.orderId ? (
+          ) : rc.orderId && canOpenOrder ? (
             <Link to={`/orders/${rc.orderId}`} className="underline underline-offset-2">
               {orderNumber ? tr('detail.order', { number: orderNumber }) : tr('detail.orderUnnamed')}
             </Link>
@@ -465,21 +519,24 @@ export function ReturnDetail(): ReactNode {
           <AlertDescription>{error ?? tr('detail.loadFailed')}</AlertDescription>
         </Alert>
       )}
-      {/* Actions */}
-      <Card data-actions-card="">
+      {/* Actions — none of them for an operator who may only read the case (#3338). */}
+      {(canWrite || hasGuestActions) && (
+      <Card data-actions-card="" ref={actionsCardRef} tabIndex={-1} className="focus:outline-none">
         <CardHeader>
           <CardTitle>{tr('detail.actions')}</CardTitle>
         </CardHeader>
         <CardContent className="flex flex-wrap items-center gap-2">
-          {isNew && (
+          {canWrite && canAuthorize && (
             <Button size="sm" onClick={() => void run(() => returnsClient.authorize(id), tr('detail.authorizedInfo'), actionsStatus)}>
               {tr('detail.authorize')}
             </Button>
           )}
-          <Button ref={rejectButtonRef} variant="destructive" size="sm" onClick={() => setRejecting(true)}>
-            {tr('reject.action')}
-          </Button>
-          {transitions.map((transition) => {
+          {canWrite && canReject && (
+            <Button ref={rejectButtonRef} variant="destructive" size="sm" onClick={() => setRejecting(true)}>
+              {tr('reject.action')}
+            </Button>
+          )}
+          {canWrite && plainMoves.map((transition) => {
             const target = statuses.find((s) => s.code === transition.toStatusCode);
             const status = target ? returnStatusName(target, language) : transition.toStatusCode;
             return (
@@ -499,7 +556,10 @@ export function ReturnDetail(): ReactNode {
               </Button>
             );
           })}
-          {rc.guest && !rc.personalDataErasedAt && (
+          {canWrite && transitions.length === 0 && !hasGuestActions && (
+            <p className="text-sm text-muted-foreground">{tr('detail.noActions')}</p>
+          )}
+          {hasGuestActions && (
             <GuestCaseActions
               rc={rc}
               onDone={async (message) => {
@@ -512,6 +572,7 @@ export function ReturnDetail(): ReactNode {
           <InlineStatus {...actionsStatus.props} />
         </CardContent>
       </Card>
+      )}
 
       {rejecting && (
         <RejectReturnDialog
@@ -521,6 +582,7 @@ export function ReturnDetail(): ReactNode {
             await returnsClient.reject(id, reason);
             setRejecting(false);
             setError(null);
+            focusCardOnceRejected.current = true;
             await refresh();
             actionsStatus.show(tr('reject.rejectedInfo'));
           }}
@@ -610,8 +672,40 @@ export function ReturnDetail(): ReactNode {
       <AttachmentsCard rc={rc} />
       {(rc.acceptedClauses ?? []).length > 0 && <AcceptedClausesCard rc={rc} />}
 
-      {/* Settlement (when received) */}
-      {prefill && (
+      {/* Settlement (when received); one that was started is only finished (issue #2903). */}
+      {prefill?.decision && !settlingAnew && (
+        <UnfinishedSettlementCard
+          caseId={id}
+          prefill={prefill}
+          decision={prefill.decision}
+          methodLabel={(methodId) =>
+            refundMethodChoices({
+              methods: paymentMethods ?? [],
+              orderMethodId: null,
+              chosenId: methodId,
+              language,
+              orderMethodLabel: (name) => name,
+              orderMethodUnnamedLabel: '',
+            }).find((choice) => choice.id === methodId)!.label
+          }
+          onFinished={async (settled) => {
+            setError(null);
+            setSettlement(settled);
+            await refresh();
+            actionsStatus.show(t('returns.detail.settlement.done'));
+          }}
+          onRefundNotMade={() => setSettlingAnew(true)}
+          onFailed={async (message) => {
+            // Taken back: the case is settled anew, and the refusal says why.
+            const reread = await returnsClient.settlementPrefill(id).catch(() => null);
+            if (reread?.decision) setPrefill(reread);
+            if (!reread || reread.decision) return;
+            await refresh();
+            setError(message);
+          }}
+        />
+      )}
+      {prefill && (!prefill.decision || settlingAnew) && (
         <Card>
           <CardHeader>
             <CardTitle>{t('returns.detail.settlement.title')}</CardTitle>
@@ -846,8 +940,78 @@ export function ReturnDetail(): ReactNode {
                 )}
               </div>
             )}
+            {prefill.earlierAttemptUnknownTo && (
+              // Issue #2903 — nobody can say whether an earlier attempt paid; the operator does.
+              <div className="space-y-2">
+                <Alert variant="warning">
+                  <AlertDescription>
+                    {tr('detail.earlierAttempt.unknown', {
+                      modules: prefill.earlierAttemptUnknownTo.map((m) => tr(`detail.earlierAttempt.module.${m}`)).join(', '),
+                    })}
+                  </AlertDescription>
+                </Alert>
+                {prefill.earlierCorrectionIssued ? (
+                  <p className="text-sm">{tr('detail.earlierAttempt.correctionIssued')}</p>
+                ) : (
+                  <label className="flex items-center gap-2 text-sm" htmlFor="nothingDoneEarlier">
+                    <Checkbox
+                      id="nothingDoneEarlier"
+                      checked={nothingDoneEarlier}
+                      onChange={(e) => setNothingDoneEarlier(e.target.checked)}
+                    />
+                    {tr('detail.earlierAttempt.confirm')}
+                  </label>
+                )}
+              </div>
+            )}
+            {prefill.refundUnconfirmed && (
+              // Issue #2903 — only the provider knows whether the refund went out; the operator asks them.
+              <div className="space-y-2">
+                <Alert variant="warning">
+                  <AlertDescription>{tr('detail.refundUnconfirmed.warning')}</AlertDescription>
+                </Alert>
+                {!settlingAnew && resolution === 'refund' && (
+                  <>
+                    <label className="flex items-center gap-2 text-sm" htmlFor="refundMade">
+                      <Checkbox
+                        id="refundMade"
+                        checked={refundMade !== null}
+                        onChange={(e) => {
+                          setRefundMade(e.target.checked ? NO_REFUND_MADE : null);
+                          setRefundNotMade(false);
+                        }}
+                      />
+                      {tr('detail.refundMade.checkbox')}
+                    </label>
+                    {refundMade && <RefundMadeFields value={refundMade} onChange={setRefundMade} />}
+                  </>
+                )}
+                {prefill.refundUnconfirmed.notMade === 'allowed' && <OtherStatedMadeWarning prefill={prefill} />}
+                {prefill.refundUnconfirmed.notMade === 'allowed' ? (
+                  <label className="flex items-center gap-2 text-sm" htmlFor="refundNotMade">
+                    <Checkbox
+                      id="refundNotMade"
+                      checked={refundNotMade}
+                      onChange={(e) => {
+                        setRefundNotMade(e.target.checked);
+                        setRefundMade(null);
+                      }}
+                    />
+                    {tr('detail.refundUnconfirmed.confirm')}
+                  </label>
+                ) : (
+                  <NotMadeRefused prefill={prefill} />
+                )}
+                {settlingAnew && (
+                  <Button size="sm" variant="outline" onClick={() => setSettlingAnew(false)}>
+                    {tr('detail.refundUnconfirmed.back')}
+                  </Button>
+                )}
+              </div>
+            )}
             <Button
               size="sm"
+              disabled={settlingAnew && !refundNotMade}
               onClick={() =>
                 void (async () => {
                   setError(null);
@@ -886,6 +1050,12 @@ export function ReturnDetail(): ReactNode {
                     }
                   }
                   setDeductionMissing(null);
+                  const statedMade = resolution === 'refund' && prefill.refundUnconfirmed ? refundMade : null;
+                  const made = statedMade && completeRefundMade(statedMade);
+                  if (statedMade && !made) {
+                    setError(tr('detail.refundMade.missing'));
+                    return;
+                  }
                   try {
                     const settled = await returnsClient.settle(id, {
                       resolutionType: resolution,
@@ -904,6 +1074,9 @@ export function ReturnDetail(): ReactNode {
                       ...(approvedCharges.delivery !== undefined ? { deliveryRefundAmount: approvedCharges.delivery } : {}),
                       ...(approvedCharges.surcharge !== undefined ? { surchargeRefundAmount: approvedCharges.surcharge } : {}),
                       createCorrectiveInvoice: correctionRequired || createCorrectiveInvoice,
+                      ...(prefill.earlierAttemptUnknownTo && nothingDoneEarlier ? { nothingDoneEarlier: true as const } : {}),
+                      ...(prefill.refundUnconfirmed && refundNotMade ? { refundNotMade: true as const } : {}),
+                      ...(made ? { refundMade: made } : {}),
                     });
                     // Issue #150 — kept whatever the gateway said, because the
                     // corrective invoice is a separate answer: a settlement can
@@ -930,6 +1103,15 @@ export function ReturnDetail(): ReactNode {
                         ? err.envelope.error.message
                         : t('returns.detail.actionFailed')),
                     );
+                    // Issue #2903 — an attempt that got as far as the money is
+                    // finished as it was decided, not settled anew.
+                    const reread = await returnsClient.settlementPrefill(id).catch(() => null);
+                    if (reread?.decision || reread?.earlierAttemptUnknownTo || reread?.refundUnconfirmed || prefill.refundUnconfirmed) {
+                      if (reread) setPrefill(reread);
+                      setSettlingAnew(false);
+                      setRefundNotMade(false);
+                      setRefundMade(null);
+                    }
                     // A refusal that names a line marks that line's field.
                     const target = deductionRefusalTarget(err);
                     if (target && reducedIds.has(target.itemId)) setDeductionMissing(target);
@@ -975,16 +1157,20 @@ export function ReturnDetail(): ReactNode {
             ) : settlement?.correctiveInvoice?.issued ? (
               <div className="flex flex-wrap items-center gap-2">
                 <Badge variant="secondary">{t('returns.detail.correctiveInvoice.issued')}</Badge>
-                <Button asChild variant="outline" size="sm">
-                  <Link to={`/invoices/${settlement.correctiveInvoice.invoiceId}`}>
-                    {settlement.correctiveInvoice.number}
-                  </Link>
-                </Button>
+                {canOpenInvoice ? (
+                  <Button asChild variant="outline" size="sm">
+                    <Link to={`/invoices/${settlement.correctiveInvoice.invoiceId}`}>
+                      {settlement.correctiveInvoice.number}
+                    </Link>
+                  </Button>
+                ) : (
+                  <span>{settlement.correctiveInvoice.number}</span>
+                )}
               </div>
             ) : rc.correctiveInvoice?.outcome === 'issued' ? (
               <div className="flex flex-wrap items-center gap-2">
                 <Badge variant="secondary">{t('returns.detail.correctiveInvoice.issued')}</Badge>
-                {rc.correctiveInvoice.invoiceId && (
+                {rc.correctiveInvoice.invoiceId && canOpenInvoice && (
                   <Button asChild variant="outline" size="sm">
                     <Link to={`/invoices/${rc.correctiveInvoice.invoiceId}`}>
                       {t('returns.detail.correctiveInvoice.open')}
@@ -1058,7 +1244,7 @@ export function ReturnDetail(): ReactNode {
                     <TableCell>{tr(`shipments.status.${s.status}`)}</TableCell>
                     <TableCell>{s.externalReference ?? '—'}</TableCell>
                     <TableCell className="text-right">
-                      {s.status === 'pending' && s.direction === 'inbound' && (
+                      {canWrite && s.status === 'pending' && s.direction === 'inbound' && (
                         <Button
                           variant="outline"
                           size="sm"
@@ -1073,6 +1259,7 @@ export function ReturnDetail(): ReactNode {
               </TableBody>
             </Table>
           )}
+          {canWrite && (
           <div className="flex flex-wrap items-center gap-3">
             <Button
               variant="outline"
@@ -1083,6 +1270,7 @@ export function ReturnDetail(): ReactNode {
             </Button>
             <InlineStatus {...shipmentsStatus.props} />
           </div>
+          )}
         </CardContent>
       </Card>
 
@@ -1115,6 +1303,8 @@ export function ReturnDetail(): ReactNode {
             </ul>
           )}
           {rc.comments.length === 0 && <p className="text-sm text-muted-foreground">{tr('comments.none')}</p>}
+          {canWrite && (
+          <>
           <div className="space-y-1">
             <Label htmlFor={commentBoxId}>{tr('comments.newComment')}</Label>
             <Textarea
@@ -1173,6 +1363,8 @@ export function ReturnDetail(): ReactNode {
             </Button>
             <InlineStatus {...commentsStatus.props} />
           </div>
+          </>
+          )}
         </CardContent>
       </Card>
     </div>

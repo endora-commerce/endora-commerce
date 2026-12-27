@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { CustomerAccountCommandPort, SupportedLanguage, TranslationLanguage } from '@endora-commerce/contracts';
 import { Organization } from '../../helpers/package-entities.js';
@@ -22,8 +23,7 @@ import { dropOrganizationRoleCache, seedCustomRole } from '../../contract/organi
  *
  * `specs/170-organization-roles/` WP-03 (T055; #667, FR-008, US 5.1a): the
  * role the e-mail names is the role's own label — a predefined role's name in
- * the language the template e-mail is sent in (the system-default channel's,
- * as `templateEmailPort` resolves it), a custom role's name verbatim — never
+ * the language the template e-mail is sent in (its sales channel's), a custom role's name verbatim — never
  * a hard-coded English string. The in-code fallback builder is English, so it
  * shows the English label.
  */
@@ -65,7 +65,7 @@ describe('InvitationService dispatches invitation email', () => {
       },
       commandBus: (h.container.cradle as unknown as { commandBus: InvitationServiceDeps['commandBus'] }).commandBus,
       ...(options.mailer ? { mailer: options.mailer } : {}),
-      acceptBaseUrl: 'https://shop.test.example',
+      acceptBaseUrlFor: async () => 'https://shop.test.example',
       ...(templateSends
         ? {
             templateEmail: {
@@ -77,7 +77,10 @@ describe('InvitationService dispatches invitation email', () => {
           }
         : {}),
       translate,
-      resolveEmailLanguage: async () => options.language ?? 'en',
+      companyChannel: async () => {
+        const language = options.language === 'pl' ? 'pl-PL' : 'en-US';
+        return { id: randomUUID(), languages: [language], defaultLanguage: language, prefixDefaultLanguage: false };
+      },
     });
   }
 

@@ -29,9 +29,17 @@ kluczem globalnym, kluczem kanału, kluczem kanału × języka ani przekierowani
 Zmiana klucza zachowuje poprzedni jako stałe przekierowanie w tym kanale i języku, prosto do
 produktu; przekierowania są przechowywane, dopóki operator ich nie usunie. Przekierowania działają,
 gdy moduł `seo` jest włączony; przy wyłączonym `seo` stary klucz odpowiada „nie znaleziono”, a po
-ponownym włączeniu `seo` przekierowania wracają. Pozostałe **bieżące** klucze produktu nie są
-przekierowaniami: także przy wyłączonym `seo` żądanie jego klucza kanału lub klucza globalnego, gdy
-zastępuje go węższy klucz, nadal prowadzi do jego adresu w danym kanale.
+ponownym włączeniu `seo` przekierowania wracają.
+
+Klucz globalny, który zastąpił klucz kanału, jest w tym kanale dawnym adresem, więc także prowadzi do
+produktu tylko przy włączonym `seo`. Inaczej jest z kluczem zastąpionym tylko w jednym języku: dopóki
+używa go inny język kanału, prowadzi on tymczasowym przekierowaniem do adresu produktu w języku
+żądania, niezależnie od tego, czy `seo` jest włączony.
+
+Gdy każdy język kanału ma już własny klucz, pod kluczem kanału nie otwiera się żadna strona. Tak jak
+zastąpiony klucz globalny staje się on wtedy dawnym adresem i przy włączonym `seo` prowadzi do
+produktu w każdym języku kanału, bez względu na to, czy języki zmieniono razem, czy po kolei. Sam
+klucz kanału nadal należy do produktu, więc nie może go użyć inny produkt w tym kanale.
 
 Reguła *Przekierowań URL* (`url_redirects`) na starym adresie produktu
 odpowiada przed własnym przekierowaniem produktu, bo sklep stosuje te reguły przed jakąkolwiek
@@ -65,10 +73,11 @@ klucze, klucz obowiązujący i adres w każdym kanale i języku oraz przekierowa
 Wpis bez `languageCode` (albo z `null`) to klucz kanału; wpis z językiem to klucz kanału × języka.
 Pominięta lista lub klucz pozostają bez zmian; `{ "inherit": true }` usuwa klucz w danym zakresie,
 więc znowu obowiązuje tam klucz dziedziczony. `null` jest odrzucane: klucz URL jest wymagany. Klucz
-składa się z małych liter, cyfr i łączników i ma najwyżej 160 znaków. Klucz dla kanału, do którego
-produkt nie należy, albo dla języka, którego kanał nie oferuje, jest odrzucany z kodem
-`422 SCOPE_INVALID`; klucz pozostawiony przez kanał, z którego produkt został usunięty, jest
-oznaczony jako **Nie obowiązuje już** i można go usunąć.
+składa się z małych liter, cyfr i łączników i ma najwyżej 160 znaków. Klucz dla języka, którego kanał
+nie oferuje, albo dla kanału, który nie istnieje, jest odrzucany z kodem `422 SCOPE_INVALID`. Klucz
+można ustawić w kanale, w którym produktu nie ma: zanim zostanie tam dodany albo po usunięciu go
+stamtąd. Edytor oznacza taki klucz jako **Nie obowiązuje już**, klucz pozostaje tam zarezerwowany dla
+produktu i można go usunąć.
 
 - **Klucz, który ma inny produkt** w tym kanale, w dowolnym z jego języków, jest odrzucany z kodem
   `409 URL_KEY_TAKEN`; każdy wpis `details.conflicts` wskazuje klucz, jego kanał i język, a produkt,
@@ -88,6 +97,8 @@ oznaczony jako **Nie obowiązuje już** i można go usunąć.
   kanał przechowywanych jest najwyżej 50; najstarsze jest usuwane i wymienione we wpisie dziennika
   zdarzeń. Przekierowanie istnieje, dopóki operator go nie usunie:
   `DELETE /api/v1/admin/catalog/products/:id/url-redirects/:redirectId` (`catalog:write`).
+  Klucz ustawiony w kanale, w którym produktu nie ma, też zostawia przekierowanie po zmianie lub
+  usunięciu, więc może ono istnieć dla adresu, którego nikt nie opublikował; usuń je, aby zwolnić klucz.
   Usunięcie produktu usuwa jego przekierowania. Gdy `seo` jest wyłączony, odpowiedź pomija
   `redirects`, ale wiersze pozostają i nadal rezerwują swoje klucze.
 
@@ -103,14 +114,37 @@ kluczem ani przekierowaniem istniejących produktów.
 `GET /api/v1/catalog/products/resolve/:key` rozpoznaje klucz w kanale sprzedaży i języku żądania:
 
 - klucz obowiązujący produktu w tym miejscu daje odpowiedź `{ kind: "product", productId, key }`;
-- inny bieżący klucz produktu w tym kanale i języku (jego klucz kanału lub klucz globalny, gdy
-  zastępuje go węższy klucz) oraz — przy włączonym `seo` — jego przekierowania w tym miejscu dają
-  odpowiedź `{ kind: "redirect", key, languageCode, path, permanent: true }`, gdzie `path` to adres
-  produktu, pod który należy przekierować;
-- bieżący klucz produktu w innym języku kanału daje tę samą odpowiedź z `permanent: false`: klucz
+- przy włączonym `seo` dawny klucz produktu w tym miejscu, na przykład klucz globalny zastąpiony
+  kluczem kanału, daje odpowiedź `{ kind: "redirect", key, languageCode, path, permanent: true }`,
+  gdzie `path` to adres produktu, pod który należy przekierować;
+- klucz produktu w innym języku kanału daje tę samą odpowiedź, niezależnie od tego, czy `seo` jest
+  włączony, z `permanent: false`: klucz
   używany dziś w innym języku jutro może należeć do innego produktu;
 - klucz żadnego produktu w tym miejscu i produkt, który nie jest tam dostępny dla wywołującego, dają
   tę samą odpowiedź `404 PRODUCT_NOT_FOUND`; produkt zarchiwizowany daje `410 PRODUCT_ARCHIVED`.
+
+Niektóre adresy produktów są najpierw przekierowywane do języka. W kanale sprzedaży, którego język
+domyślny ma prefiks ścieżki, adres bez prefiksu — taki jak adres `x-default` `/p/<klucz>` — prowadzi
+do języka wybranego na podstawie ciasteczka języka odwiedzającego albo nagłówka `Accept-Language`. W
+kanale, którego język domyślny prefiksu nie ma, `/pl/p/<klucz>` z prefiksem tego języka prowadzi do
+`/p/<klucz>`. Tak samo przekierowywane są adres z `?lang=`, prefiks wielkimi literami i prefiks
+wspólny dla kilku języków kanału. Przed każdym takim przekierowaniem sklep referencyjny pyta o klucz
+w języku, do którego ono prowadzi: gdy odpowiedzią jest przekierowanie z `permanent: true`,
+odwiedzający trafia od razu na adres produktu w tym języku jednym przekierowaniem **308**, a nie
+najpierw do języka, a potem do produktu. Ta odpowiedź nigdy nie jest przechowywana we współdzielonej
+pamięci podręcznej. Każda inna odpowiedź, albo brak odpowiedzi w ciągu pół sekundy, pozostawia
+przekierowanie do języka bez zmian. O adres, który nie wymaga przekierowania do języka, sklep w ten
+sposób nie pyta.
+
+Sklep pamięta przez minutę, że klucz nie ma takiego przekierowania dla anonimowych odwiedzających,
+więc klucz zmieniony w tym czasie prowadzi do jej końca przez dwa przekierowania. Po trzech błędach z
+rzędu nie pyta przez pięć sekund. Gdy `seo` jest wyłączony, dawny klucz jest więc przekierowywany do języka, gdzie nie zostaje znaleziony.
+
+Kategorie, wyniki wyszukiwania i strona główna prowadzą pod nowy adres produktu zaraz po zmianie
+klucza. Podczas importu, który zmienia wiele kluczy, sklep odczytuje te listy ponownie najwyżej raz
+na 30 sekund i jeszcze raz po zakończeniu importu. Wymaga to ustawień `STOREFRONT_BASE_URL` i
+`REVALIDATE_SECRET` w każdym procesie backendu, który zapisuje produkty. Bez nich lista zachowuje
+dawny adres przez minutę, a pierwszy odwiedzający po tym czasie nadal może go dostać.
 
 `GET /api/v1/catalog/products/:idOrSlug` przyjmuje identyfikator, bieżący klucz w kanale i języku
 żądania albo klucz globalny produktu — nigdy przekierowanie. Szczegóły produktu zawierają
@@ -123,14 +157,132 @@ samym przypadku. `slug` na
 liście produktów, w szczegółach produktu, w produktach składowych zestawu grupowego i pakietu oraz w
 kafelkach powiązanych produktów to klucz obowiązujący w kanale i języku żądania.
 
+### Bloki zachowują produkt {#blocks-keep-the-product}
+
+Strony Page Buildera i szablony e-maili zapisują produkt jego kluczem globalnym. Gdy ten klucz się
+zmienia — w edytorze, przez API, w imporcie albo przez integrację — katalog zapisuje poprzedni w tej
+samej transakcji, niezależnie od tego, czy `seo` jest włączone. Bloki produktów i pola wyboru
+produktu w edytorach nadal znajdują po nim produkt.
+
+- Wcześniejszy klucz sam w sobie **nie jest adresem**: to, co odpowiada `/p/<wcześniejszy klucz>`,
+  opisano wyżej i się nie zmienia.
+- Klucz, który produkt ma obecnie, zawsze ma pierwszeństwo. Gdy wcześniejszy klucz przejmie inny
+  produkt albo produkt wróci do własnego, zapis znika, a klucz oznacza produkt, który go ma.
+- Usunięcie produktu usuwa jego wcześniejsze klucze; blok, który wskazuje jeden z nich, pokazuje wtedy
+  to samo, co przy brakującym produkcie.
+- Zapisywany jest tylko klucz globalny. Bloki nigdy nie przechowują klucza kanału ani klucza kanału
+  i języka.
+- Zmiany sprzed aktualizacji do wersji 0.118.0 są objęte tam, gdzie zapisał je dziennik audytu; zob.
+  [Klucze zmienione przed aktualizacją](#keys-changed-before-the-upgrade).
+
+Dla klucza zapisanego w dokumencie `GET /api/v1/catalog/products/:idOrSlug?formerSlug=accept` znajduje
+produkt także po wcześniejszym kluczu, jeśli żaden produkt nie ma go teraz. Odpowiedzią jest produkt w
+obecnym stanie albo ta sama odmowa, co po obecnym kluczu: `404` dla produktu, którego wywołujący nie może
+zobaczyć, `410` dla zarchiwizowanego.
+Jedyną wartością jest `accept`; bez parametru odczyt odpowiada jak dotąd.
+`GET /api/v1/admin/catalog/products?slugs=a,b` zwraca dokładnie produkty wskazane przez najwyżej 50
+zapisanych kluczy, po kluczu obecnym lub wcześniejszym; wiersz produktu, który ma wcześniejsze klucze,
+podaje je wtedy w `formerSlugs`.
+
+### Klucze zmienione przed aktualizacją {#keys-changed-before-the-upgrade}
+
+Aktualizacja do wersji 0.118.0 jednorazowo uzupełnia zapisy produktów i kategorii z dziennika audytu,
+który przechowuje klucz globalny sprzed i po zmianie wykonanej w edytorze, przez API lub przez
+integrację, a dla produktów także w imporcie. Jeśli jeden klucz miało kolejno kilka produktów albo
+kilka kategorii, liczy się ostatni z nich. Aktualizacja wypisuje, ile kluczy przejęła dla każdego z
+tych dwóch rodzajów. Nie może poznać:
+
+- kluczy kategorii zmienionych **plikiem kategorii**: dziennik audytu ma tylko liczbę jego wierszy;
+- zmian, których wpisy usunięto z dziennika audytu.
+
+W Page Builderze pole takiego bloku pokazuje sam stary klucz zamiast nazwy. Wybierz tam produkt lub
+kategorię ponownie. Jeśli ten sam stary klucz wskazuje wiele bloków i nic innego go nie ma, ustaw go z
+powrotem jako klucz globalny, zapisz, a potem ustaw znowu nowy klucz. Druga zmiana zapisuje stary klucz
+i wszystkie te bloki znajdują produkt lub kategorię.
+
+## Dodawanie produktu do kanału sprzedaży {#adding-a-product-to-a-channel}
+
+W kanale sprzedaży jeden klucz URL ma jeden produkt. Produkt, którego klucz ma tam inny produkt albo
+jest tam dawnym adresem innego produktu, nie zostaje dodany. Klucz zapisany dla języka, którego kanał
+już nie oferuje, nie liczy się, bo żadna strona pod nim nie odpowiada. Klucz dla całego kanału liczy
+się także wtedy, gdy każdy język ma własny klucz.
+
+- **Na karcie Kanały w edytorze produktu** odmowa wskazuje kanał, klucz, jego języki i drugi produkt
+  oraz pokazuje pole: wpisz klucz tego produktu w tym kanale i wybierz **Ustaw klucz i dodaj**. Dawny
+  adres można zamiast tego przejąć. API odpowiada `409 URL_KEY_TAKEN` z `details.code` równym
+  `joins_channel`, `joins_channel_former` albo `joins_channel_hidden`, gdy wywołujący nie może widzieć
+  drugiego produktu.
+- **Edycja masowa** dodaje pozostałe produkty i wymienia każdy pominięty (`url_key_taken`) razem z
+  kanałem, kluczem i drugim produktem. Jego własne pola i kanały, do których trafił, są zapisane. Nic
+  więcej się dla niego nie zmienia: nie znika z żadnego kanału, a jego status w kanale zostaje.
+- **Reguła witryny** dodaje pozostałe produkty i zapisuje w dzienniku serwera ostrzeżenie z liczbą
+  pominiętych i kilkoma pierwszymi.
+- **Usunięcie kanału albo zabranie produktu z jego ostatniego kanału** przenosi produkty do kanału
+  domyślnego. Gdy ten kanał nie może przyjąć części z nich, nic nie zostaje przeniesione: odpowiedź je
+  wymienia, a ekran ma dla każdego takie samo pole. `details.code` ma wtedy wartość
+  `moves_to_default`, `moves_to_default_former` albo `moves_to_default_hidden`.
+
+Dodawanie produktów do kanału i zapis kluczy URL czekają na siebie, gdy dotyczą tego samego produktu
+albo tego samego klucza, oraz gdy do kanału trafia właśnie duża partia (ponad 64 produkty). Zapis,
+który czekał 5 sekund, dostaje odmowę `409 PRODUCT_URL_KEYS_BUSY` i niczego nie zmienia; wyślij go
+ponownie. To samo dotyczy tworzenia produktu: po odmowie nie zostaje żaden produkt.
+
+Żaden klucz nie jest wybierany automatycznie.
+
+## Dwa produkty pod jednym adresem {#two-products-at-one-address}
+
+Kanał sprzedaży ma pod każdym adresem jedną stronę, ale mogą się w nim znaleźć dwa produkty z tym
+samym kluczem: jeden ma go jako klucz kanału albo klucz kanału × języka, a drugi jako klucz globalny
+i został przypisany do kanału później. Produkt jest teraz sprawdzany przy dodawaniu do
+kanału, więc większość takich przypadków jest starsza niż to sprawdzenie. Strona otwiera wtedy produkt, którego klucz ustawiono dla
+kanału. Drugi produkt jest nadal na listach, ale jego link otwiera niewłaściwy produkt.
+
+To zapytanie tylko odczytuje dane i wypisuje takie przypadki:
+
+```sql
+select c.code as channel,
+       k.key,
+       a.sku as opens_sku,
+       b.sku as hidden_sku,
+       k.language_code as language_of_the_key
+  from product_url_keys k
+  join products a on a.id = k.product_id and a.deleted_at is null
+  join sales_channels c on c.id = k.sales_channel_id
+  join sales_channel_products ma on ma.product_id = a.id and ma.sales_channel_id = c.id
+  join products b on b.slug = k.key and b.id <> a.id and b.deleted_at is null
+  join sales_channel_products mb on mb.product_id = b.id and mb.sales_channel_id = c.id
+ where exists (
+         select 1
+           from (select c.default_language as code
+                 union
+                 select * from json_array_elements_text(c.languages::json)) l
+          where not exists (select 1 from product_url_keys bk
+                             where bk.product_id = b.id and bk.sales_channel_id = c.id
+                               and (bk.language_code is null or lower(bk.language_code) = lower(l.code)))
+            and (lower(k.language_code) = lower(l.code)
+                 or (k.language_code is null
+                     and not exists (select 1 from product_url_keys ak
+                                      where ak.product_id = a.id and ak.sales_channel_id = c.id
+                                        and lower(ak.language_code) = lower(l.code)))))
+ order by c.code, k.key;
+```
+
+- `opens_sku` to produkt, którego klucz ustawiono dla kanału, a `hidden_sku` to produkt, który nie ma
+  tam własnej strony.
+- `language_of_the_key` jest puste dla klucza kanału.
+
+Aby naprawić taki przypadek, nadaj ukrytemu produktowi własny klucz URL w tym kanale. Żaden klucz nie
+zmienia się sam.
+
 ## Błędy
 
 | Kod | Status | Kiedy |
 | --- | --- | --- |
-| `URL_KEY_TAKEN` | 409 | Klucz jest kluczem innego produktu w tym kanale (w dowolnym języku), a dla klucza globalnego — gdziekolwiek |
+| `URL_KEY_TAKEN` | 409 | Klucz jest kluczem innego produktu w tym kanale (w dowolnym języku), a dla klucza globalnego — gdziekolwiek; także produkt, którego z powodu klucza nie można dodać do kanału |
 | `URL_KEY_REDIRECT_TAKEOVER_REQUIRED` | 409 | Klucz jest przekierowaniem innego produktu, a zapis nie potwierdził przejęcia |
+| `PRODUCT_URL_KEYS_BUSY` | 409 | Zapis czekał 5 sekund na inny zapis tego samego produktu lub klucza albo na dodanie wielu produktów do kanału; nic nie zapisano, więc wyślij go ponownie za chwilę |
 | `URL_REDIRECT_NOT_FOUND` | 404 | `:redirectId` nie jest przekierowaniem tego produktu |
-| `SCOPE_INVALID` | 422 | Klucz dla kanału, do którego produkt nie należy, albo dla języka, którego kanał nie oferuje |
+| `SCOPE_INVALID` | 422 | Klucz dla kanału, który nie istnieje, albo dla języka, którego kanał nie oferuje |
 | `PRODUCT_NOT_FOUND` | 404 | Rozpoznanie klucza w sklepie nie znalazło produktu dostępnego dla wywołującego |
 | `PRODUCT_ARCHIVED` | 410 | Rozpoznanie klucza w sklepie znalazło produkt zarchiwizowany |
 
@@ -188,7 +340,7 @@ kluczem kanału ani kluczem kanału × języka innej kategorii. Klucz kanału lu
 do najwyżej jednej kategorii w kanale sprzedaży, we wszystkich językach kanału, i nigdy nie pokrywa
 się z kluczem globalnym innej kategorii. Klucz składa się z małych liter i cyfr połączonych
 łącznikami, ma najwyżej 160 znaków i przed sprawdzeniem jest normalizowany (Unicode NFC, potem małe
-litery). Usunięta kategoria zwalnia wszystkie swoje klucze.
+litery). Usunięta kategoria zwalnia wszystkie swoje klucze, także wcześniejsze klucze globalne.
 
 **Aktualizacja.** Aktualizacja, która wprowadziła te reguły, zmieniła nazwę każdej nieusuniętej
 kategorii, której slug je łamał: duplikat, do którego sklep nie mógł dotrzeć, otrzymał
@@ -362,8 +514,8 @@ każdym języku, bo wcześniej slug działał wszędzie.
   kategorię jej starym zapisem i nie są przepisywane. Drzewo kategorii podaje dawne zapisy kategorii w
   polu `formerSlugs`, a bloki kategorii, `filter[category]` i pola wyboru kategorii w edytorach
   przyjmują je, pisane dokładnie tak samo. Przycisk **Wyłącz** opisany niżej tego nie zmienia:
-  wyłącza stary adres, a nie wybór redaktora. Inaczej jest z kategorią, której klucz globalny
-  zmienisz samodzielnie: blok, który wskazuje ją wcześniejszym kluczem, traci ją.
+  wyłącza stary adres, a nie wybór redaktora. Klucz globalny, który zmienisz samodzielnie, jest
+  zachowywany tak samo; zob. [Gdy zmienia się klucz kategorii](#when-a-category-key-changes).
 
 Edytor wymienia je w sekcji **Dawne zapisy adresu (aktualizacja)**, każdy z adresem, na który
 prowadzi w każdym kanale. Z uprawnieniem `catalog:write` przycisk **Wyłącz** wyłącza go od razu, bez
@@ -397,6 +549,23 @@ klucza i nie dodaje reguły.
 Taka reguła jest regułą pod starym adresem jak każda inna: nadanie tego adresu innej kategorii
 wymaga najpierw potwierdzenia, jak opisuje następna sekcja, a nowa kategoria jest potem tam
 wyświetlana.
+
+**Bloki zachowują kategorię.** Strony i e-maile z Page Buildera przechowują kategorię jako jej klucz
+globalny. Gdy ten klucz się zmienia — w edytorze, przez API, przez import albo integrację — katalog
+zapisuje poprzedni w tej samej transakcji, niezależnie od tego, czy Przekierowania URL są włączone.
+Drzewo kategorii podaje go w polu `formerSlugs`, a bloki kategorii, `filter[category]` i pola wyboru
+kategorii w edytorach nadal znajdują po nim kategorię.
+
+- Wcześniejszy klucz **nie jest adresem**: to, co odpowiada `/c/<wcześniejszy klucz>`, opisano wyżej i
+  nic się w tym nie zmienia.
+- Klucz, który kategoria ma obecnie, zawsze ma pierwszeństwo. Gdy wcześniejszy klucz przejmie inna
+  kategoria albo kategoria wróci do własnego, zapis znika, a klucz oznacza kategorię, która go ma.
+- Usunięcie kategorii usuwa jej wcześniejsze klucze; blok, który wskazuje jeden z nich, pokazuje wtedy
+  to samo, co przy brakującej kategorii.
+- Zapisywany jest tylko klucz globalny. Bloki nigdy nie przechowują klucza kanału ani klucza
+  kanału × języka.
+- Zmiany sprzed aktualizacji do wersji 0.118.0 są objęte tam, gdzie zapisał je dziennik audytu, a więc
+  bez pliku kategorii; zob. [Klucze zmienione przed aktualizacją](#keys-changed-before-the-upgrade).
 
 ### Nowy klucz pod adresem reguły przekierowania {#a-new-key-at-a-redirect-rules-address}
 

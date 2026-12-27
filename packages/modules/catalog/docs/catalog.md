@@ -25,7 +25,7 @@ otherwise; every price names its currency either way. A malformed code is refuse
 | Verb + Path | Audience | Purpose |
 | --- | --- | --- |
 | `GET /api/v1/catalog/products` | storefront / API key | List/search/filter products in the active Sales Channel; `?page=` reads one numbered page of the default ordering — see [Numbered pages](#numbered-pages) |
-| `GET /api/v1/catalog/products/:idOrSlug` | storefront | Product detail (no amount where the viewer's price display mode is *None*); `?include=content` adds the product's Page Builder content ([Product content](./catalog/product-content.md)) |
+| `GET /api/v1/catalog/products/:idOrSlug` | storefront | Product detail (no amount where the viewer's price display mode is *None*); `?include=content` adds the product's Page Builder content ([Product content](./catalog/product-content.md)); `?formerSlug=accept` also finds it by a Global key it had before ([Blocks keep the product](./catalog/url-keys-and-redirects.md#blocks-keep-the-product)) |
 | `GET /api/v1/catalog/categories` | storefront | Nested category tree |
 | `GET /api/v1/catalog/categories/:id/content` | storefront | One category's page content, resolved to the caller's language |
 | `GET /api/v1/catalog/filters?q&filter[category]&filter[attr.<key>]` | storefront | Filterable attributes for the active Sales Channel, with option counts over the products the listing beside them shows: the caller's visible products, narrowed by the same `q`, `filter[category]` and `filter[attr.<key>]` as `GET /api/v1/catalog/products` — see [Facet counts](#facet-counts) |
@@ -40,7 +40,7 @@ otherwise; every price names its currency either way. A malformed code is refuse
 | `POST /api/v1/admin/catalog/products/:id/restore` | admin (`catalog:write`) | Restore one archived product |
 | `GET`, `POST /api/v1/admin/catalog/products/list-views`; `PATCH`, `DELETE …/list-views/:id` | admin | Saved views on the product list — see *Saved views* below |
 | `GET /api/v1/admin/catalog/bulk-operations`, `GET …/bulk-operations/:id` | admin (`catalog:read`) | The background bulk operations and one operation's per-product outcome |
-| `POST /api/v1/admin/catalog/bulk-operations/:id/undo` | admin (`catalog:write`) | Undo a finished bulk operation; refused with `409 BULK_OPERATION_RUNNING` while it is pending or running, `409 BULK_OPERATION_ALREADY_REVERTED` once undone and `409 BULK_OPERATION_NOT_REVERSIBLE` when there is nothing to restore (until issue #501 all three were `409 VERSION_CONFLICT`) |
+| `POST /api/v1/admin/catalog/bulk-operations/:id/undo` | admin (`catalog:write`) | Undo a finished bulk operation; refused with `409 BULK_OPERATION_RUNNING` while it is pending or running, `409 BULK_OPERATION_ALREADY_REVERTED` once undone and `409 BULK_OPERATION_NOT_REVERSIBLE` when there is nothing to restore or the edit changed sales channels or categories, which an undo cannot put back (until issue #501 all three were `409 VERSION_CONFLICT`) |
 | `GET /api/v1/admin/catalog/attributes` | admin | List attributes |
 | `GET /api/v1/admin/catalog/attributes/by-flag?flag=isPromoRule\|isComparable\|...` | admin | Picker payload — every attribute carrying the requested flag: `id`, `key`, `label`, `labelDefault`, `valueType`, `isVariantAxis`, and `options: [{ value, label, labelDefault }]` for select, multiselect and enum attributes |
 | `GET /api/v1/admin/catalog/attributes/:idOrKey` | admin | Single attribute read |
@@ -100,7 +100,10 @@ shows when that option is the attribute's only selected value.
 - An attribute is left out when none of its options counts a product and none of them is selected.
   A number, price or date attribute (a `range`) is left out when no counted product holds a value
   for it. A value emptied for a channel or language counts as no value, in options and ranges alike.
-- The price range (`minPrice`, `maxPrice`) does not narrow the counts.
+- The price range (`minPrice`, `maxPrice`) narrows the counts as it narrows the listing, over the
+  caller's own prices. While those are not stored yet (right after the first visit to a new channel,
+  currency or buyer price book) the counts leave the range out. A page that hides prices refuses it
+  with `400 PRICE_ORDERING_UNAVAILABLE`, as the listing does.
 - A `filter[attr.<key>]` naming an attribute that is not filterable is refused with
   `400 FILTER_NOT_ALLOWED`, as the listing refuses it.
 - With none of these parameters, the counts cover every product the caller may see in the channel,
@@ -156,7 +159,7 @@ answer is the listing's own, plus `pageInfo`:
 {
   "data": [ /* the page's products */ ],
   "pagination": { "cursor": "…", "hasMore": true, "limit": 24 },
-  "capabilities": { "priceOrdering": true, "priceDisplayMode": "net_only" },
+  "capabilities": { "priceOrdering": true, "priceDisplayMode": "net_only", "priceRangeBasis": "net" },
   "pageInfo": { "page": 3, "pageSize": 24 }
 }
 ```
@@ -165,9 +168,9 @@ answer is the listing's own, plus `pageInfo`:
   product, so a client can go on with cursor pages from there.
 - **Past the last page** the answer is `200` with no product, `hasMore: false` and no cursor.
 - `capabilities.priceDisplayMode` is how prices are shown to this caller (`net_only`, `both`, `gross_only`
-  or `none`), on every listing answer. `minPrice` and `maxPrice` always
-  compare net prices, so a page that shows gross ones labels its price range as net. The field is
-  absent when no price list module answers.
+  or `none`), on every listing answer. The field is absent when no price list module answers.
+- `capabilities.priceRangeBasis` says which prices `minPrice` and `maxPrice` compare, `net` or
+  `gross`, so a page can label its fields. See `priceBasis` below.
 - `pageInfo` holds no total. The number of pages comes from the [product count](#product-count).
 - **Refusals.** Each is `400 VALIDATION_FAILED`, with `details: [{ path, issue }]`:
 
@@ -220,8 +223,10 @@ storefront can link the last page. It is a read of its own, so a listing page ne
 | --- | --- |
 | `filter[category]=<slug>` | The category and its active subcategories, as far as the Sales Channel shows them. A slug that names no active category the channel shows counts `0` |
 | `filter[attr.<key>]=<value>`, repeatable | The selected values, with the listing's meaning: values of one attribute are alternatives, different attributes must all match |
+| `minPrice`, `maxPrice`, `priceBasis` | The products whose price for the caller lies in the range, as the listing filters by them |
 
-Every other parameter is ignored. A `filter[attr.<key>]` naming an attribute that is not filterable
+Every other parameter is ignored. A page that hides prices refuses a price range with
+`400 PRICE_ORDERING_UNAVAILABLE`. A `filter[attr.<key>]` naming an attribute that is not filterable
 is refused with `400 FILTER_NOT_ALLOWED`, as the listing refuses it. The answer is
 `{ "totalItems": 240 }`:
 
@@ -238,6 +243,9 @@ is refused with `400 FILTER_NOT_ALLOWED`, as the listing refuses it. The answer 
   limit. When it reaches the limit the answer is `{ "totalItems": null }`, and that outcome is kept
   for one minute, so the listing is not counted again for every request. A storefront then shows
   previous and next links without page numbers.
+- **With a price range it is counted for each request**, over the caller's own prices, and not kept.
+  A price change reaches it within a minute or so. It is `null` while the caller's prices are not
+  stored yet.
 - **It is always read from PostgreSQL**, whatever `CATALOG_SEARCH_BACKEND` says.
 
 Like every public read, it is under the platform's global rate limiter (`BACKEND_RATE_LIMIT_MAX`).
@@ -374,12 +382,28 @@ buyer pays is chosen.
   ones. A price ordering is always answered from PostgreSQL, never from the search index. Paging
   through a price ordering with the cursor meets every product once, provided its price does not
   change meanwhile; a product repriced during the walk may be met twice or not at all, as with any
-  cursor over a live price. A page may be short, or even empty, and still have more after it
-  (`hasMore: true`) when most of the rows it read are hidden from the viewer; follow its cursor.
+  cursor over a live price. A page of a price ordering may be short, or even empty, and still have
+  more after it (`hasMore: true`) when most of the rows it read are hidden from the viewer; follow
+  its cursor. A price range in another order reads only the matching products, so its pages are full
+  until the list ends, and a range that nothing matches says so on the first request. A product
+  whose price has just left the range is dropped from its page. Stored prices are renewed within a
+  minute or so of a change; until then a product whose price has just moved into the range can be
+  missing, and the product count can differ from the list. When many prices have just moved out of the
+  range, or while the viewer's prices are not stored yet, a page can be short or empty and still have
+  more after it; follow its cursor.
   The cursor of a price ordering or a price range is sealed: it cannot be read or altered, because
   the position it continues from can be a product the viewer may not see. A cursor that does not
   open — altered, issued by a release before the seal, or before the instance's session key was
   changed — starts the listing again at its first page.
+- **The basis of a price range** — `priceBasis` says which prices
+  `minPrice` and `maxPrice` compare, on the listing, the product count and the facet counts. Without
+  it, and with `net`, they compare net prices. With `displayed` they compare the prices the caller is
+  shown: gross on a page that shows gross prices only (`gross_only`), at each product's own VAT rate
+  and rounded as its card rounds, and net on a page that shows net prices or both. Where the VAT rates
+  cannot be read the cards show net prices, and the range compares them. The basis is the page's: a
+  product with a display mode of its own is compared like the rest. Another value is refused with
+  `400 VALIDATION_FAILED`. The storefront sends `displayed`, and heads the filter *Gross price* or
+  *Net price* wherever its cards show a gross price.
 - **Paging and creation time** — the default ordering, and the order of the unpriced products that
   follow a price ordering, is the product's creation time, newest first. It is stored to the
   millisecond: a value written by SQL, such as an import's or a bulk insert's `now()`, is rounded
@@ -407,8 +431,8 @@ buyer pays is chosen.
 - **A related or up-sell product and a line of a set carry their own `vatRate` too.** On a store
   that shows gross prices only, their prices on the product page are gross, each at its own rate. On a
   store that shows both, these small tiles have room for one price: the net, labelled net. The same
-  goes for the product blocks of a content page and for the suggestions under the search field; a
-  suggestion carries no rate, so on a store that shows gross prices only it stays net, labelled net.
+  goes for the product blocks of a content page, the suggestions under the search field, the product
+  comparison and the up-sells of the basket.
 
 For developers: the listing paths price a whole page in one batched call —
 `resolveListingPrices`, or `resolveListingPriceDetails` where the page renders the split
@@ -422,8 +446,8 @@ category and attribute writes publish the events `price_lists` subscribes to, wh
 pricing caches and mark on the price surface the products each event concerns, for the surface
 worker to refresh.
 
-`vatRate` is resolved per reply by `createProductTaxRateResolver` (`@endora-commerce/contracts`),
-the rule the cart uses too, over `organizations`' `organizationTaxProfilePort` and `taxes`'
+`vatRate` is resolved per reply by `createBuyerTaxRateReader` (`@endora-commerce/contracts`), which
+reads the buyer's tax profile once per request and applies the rule the cart uses too, over `organizations`' `organizationTaxProfilePort` and `taxes`'
 `taxService`. It depends on the viewer's organization and nothing else about the viewer, so it
 follows the same cache rule as the price: a reply for a viewer naming an organization is
 `Cache-Control: private, no-store`, and the shareable reply is the anonymous one, which carries the
@@ -550,7 +574,8 @@ For integrations, `GET /api/v1/admin/catalog/products` and
 `resolve-ids`. A malformed value answers `400 VALIDATION_FAILED` naming the field. The
 list answers `stockFilterAvailable` beside its page: `false` while the Inventory module
 is off, and then a request that names `stock` answers `503 MODULE_DISABLED` instead of
-ignoring the filter. The shapes are `adminProductListFiltersSchema` and
+ignoring the filter. The list alone also takes `slugs`, at most 50 Global keys separated by commas; see
+[Blocks keep the product](./catalog/url-keys-and-redirects.md#blocks-keep-the-product). The shapes are `adminProductListFiltersSchema` and
 `resolveProductIdsRequestSchema` in `@endora-commerce/contracts`.
 
 ### By attribute value {#by-attribute-value}
@@ -1351,6 +1376,18 @@ answer the live product or variant when there is one, and otherwise the most
 recently deleted one holding that SKU — at most one per SKU. Pass
 `{ liveOnly: true }` to `findBySku` and `findBySkus` to ignore deleted
 products altogether.
+
+These lookups compare a SKU exactly: a SKU is unique with its letter case, so
+`DEMO-X` and `demo-x` can both be live, and every caller that passes no option
+gets the exact answer. `findBySkus` and `findVariantsBySkus` also take
+`{ matchCase: 'insensitive' }`, which answers every live product or variant
+whose SKU equals a requested one ignoring letter case, each with its stored
+SKU, and not only one per SKU, so the caller can tell one match from several.
+`liveOnly` is implied; `activeOnly` and `include` apply as without it. Each
+row then carries `matchedSkus`: the requested SKUs it matched, as Postgres
+`lower()` compares them. Group by that, never by JavaScript's `toLowerCase()`,
+which lowers some characters (such as `İ`) differently. The quick-order import
+uses it for the SKUs it found no live exact match for.
 
 ### Attribute Set swap
 

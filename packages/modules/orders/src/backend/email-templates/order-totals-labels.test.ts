@@ -34,6 +34,7 @@ const GERMAN: Record<string, string> = {
   'emailComponents.orderTotals.subtotal': 'Zwischensumme',
   'emailComponents.orderTotals.tax': 'MwSt.',
   'emailComponents.orderTotals.delivery': 'Versand',
+  'emailComponents.orderTotals.paymentSurcharge': 'Zahlungszuschlag',
   'emailComponents.orderTotals.discount': 'Rabatt',
   'emailComponents.orderTotals.total': 'Gesamt',
   'emailComponents.orderTotals.none': 'keine',
@@ -104,6 +105,7 @@ describe('resolveOrderTotalsLabels (issue #2457)', () => {
       subtotal: 'Zwischensumme',
       tax: 'MwSt.',
       delivery: 'Versand',
+      paymentSurcharge: 'Zahlungszuschlag',
       discount: 'Rabatt',
       total: 'Gesamt',
       none: 'keine',
@@ -114,7 +116,7 @@ describe('resolveOrderTotalsLabels (issue #2457)', () => {
   it('asks in the enabled primary language and forwards the sales channel', async () => {
     const calls: Call[] = [];
     await resolveOrderTotalsLabels(germanCore(calls), 'de-AT', 'ch-at');
-    expect(calls).toHaveLength(7);
+    expect(calls).toHaveLength(8);
     for (const call of calls) {
       expect(call.language).toBe('de');
       expect(call.options).toEqual({ channel: 'ch-at' });
@@ -168,7 +170,7 @@ describe('order confirmation — German labels (issue #2457)', () => {
     const vars = buildOrderConfirmationVariables(input(false), renderers) as {
       order: { summaryText: string; discountsText: string };
     };
-    expect(vars.order.summaryText).toContain('  Subtotal: 100.00 EUR');
+    expect(vars.order.summaryText).toContain('  Subtotal net: 100.00 EUR');
     expect(vars.order.discountsText).toBe('  none');
   });
 });

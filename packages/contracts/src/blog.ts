@@ -728,6 +728,23 @@ export const blogBySlugResponseSchema = z.discriminatedUnion('kind', [
 ]);
 export type BlogBySlugResponse = z.infer<typeof blogBySlugResponseSchema>;
 
+/**
+ * `GET /api/v1/blog/resolve/:key` — what a key names at (channel, language), without the entry's
+ * content (issue #3205). The counterpart of catalog's `productKeyResolutionSchema`: the storefront
+ * middleware asks it before it sends an address to a language.
+ */
+export const blogKeyResolutionSchema = z.discriminatedUnion('kind', [
+  /** The key is the current one of a post or a category. */
+  z.object({ kind: z.literal('entry') }),
+  /**
+   * `path` is the entry's address in the language. `permanent: true`: the key is a former one.
+   * `false`: it is the entry's current key in another language of the channel, so the address
+   * without a language prefix is not an old one.
+   */
+  z.object({ kind: z.literal('redirect'), path: z.string(), permanent: z.boolean() }),
+]);
+export type BlogKeyResolution = z.infer<typeof blogKeyResolutionSchema>;
+
 export const blogTagByCodeResponseSchema = z.object({
   tag: z.object({
     id: uuidSchema,

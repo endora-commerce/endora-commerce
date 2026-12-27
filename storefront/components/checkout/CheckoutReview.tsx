@@ -37,7 +37,7 @@ export type CheckoutPreview =
 
 export type CheckoutPreviewAction = (selection: PreviewSelection) => Promise<CheckoutPreview>;
 export interface InitialCheckoutPreview { selection: PreviewSelection; result: CheckoutPreview }
-type ReviewItem = Pick<CartItem, 'id' | 'productId' | 'quantity' | 'unitPrice' | 'displayName' | 'productName' | 'productSku' | 'unavailable' | 'belowMinimum'>;
+type ReviewItem = Pick<CartItem, 'id' | 'productId' | 'quantity' | 'unitPrice' | 'displayName' | 'productName' | 'productSku' | 'unavailable' | 'belowMinimum' | 'lineGross'>;
 type ReviewCart = Pick<CartSummary, 'subtotal' | 'discount' | 'grandTotal'> & { items: readonly ReviewItem[] };
 
 const PREVIEW_FIELDS = new Set([
@@ -80,7 +80,8 @@ function cartMinimums(cart: ReviewCart): CheckoutBelowMinimumLine[] {
 /** One preview for the review, payer totals and placement gate, read from the existing checkout form. */
 export function CheckoutReview({
   action, initial, cart, locale, deliveryMethodCount, canTransact, moderationMessage,
-  quoteRequestsPresent, creditLimit, creditSummary, buyerCreditMethodIds = [], labelLinesNet = false,
+  quoteRequestsPresent, creditLimit, creditSummary, buyerCreditMethodIds = [], payerCredits = {}, linesGross = false,
+  initialPaymentNotice = null,
 }: {
   action: CheckoutPreviewAction;
   initial: InitialCheckoutPreview;
@@ -93,8 +94,11 @@ export function CheckoutReview({
   creditLimit: Pick<CreditLimitView, 'availableAmount' | 'currency'> | null;
   creditSummary?: ReactNode;
   buyerCreditMethodIds?: readonly string[];
-  /** Prices are shown gross only in this shop, so the review's net line amounts say that they are net. */
-  labelLinesNet?: boolean;
+  /** Issue #3380 — by payer: its available credit and the payment methods that draw on it. */
+  payerCredits?: Readonly<Record<string, { availableAmount: number; currency: string; methodIds: readonly string[] }>>;
+  /** Prices are shown gross only to this buyer, so the lines are too, and each says which it is. */
+  linesGross?: boolean;
+  initialPaymentNotice?: string | null;
 }): ReactNode {
   const t = useTranslator(locale);
   const anchor = useRef<HTMLDivElement>(null);
@@ -169,18 +173,23 @@ export function CheckoutReview({
   const quote = totals?.quoteCommitmentRefusal ?? null;
   const isPayer = Boolean(selection.payerOrganizationId);
   const estimate = !isPayer && !selection.billingAddressId;
-  // The payer catalogue exposes grant availability but not the grant currency.
-  // Only the buyer grant is comparable here; placement checks either grant in full.
   const usesBuyerCredit = !isPayer && buyerCreditMethodIds.includes(selection.paymentMethodId);
+  const payerCredit = isPayer ? payerCredits[selection.payerOrganizationId] : undefined;
+  const usesPayerCredit = payerCredit?.methodIds.includes(selection.paymentMethodId) ?? false;
   // Without a selected saved billing address, the preview uses the registered
   // country and its gross is only an estimate; placement uses the submitted country.
   const overLimit = !estimate && totals && creditLimit && totals.currency === creditLimit.currency &&
     compareDecimals(totals.total, creditLimit.availableAmount) > 0;
-  const creditRefusal = totals && usesBuyerCredit && (
+  const buyerCreditRefusal = totals && usesBuyerCredit && (
     !creditLimit ? t('commerce.error.CREDIT_LIMIT_NOT_GRANTED')
       : totals.currency !== creditLimit.currency ? t('commerce.error.CURRENCY_MISMATCH')
         : overLimit ? t('commerce.error.LIMIT_INSUFFICIENT') : null
   );
+  const payerCreditRefusal = totals && payerCredit && usesPayerCredit && (
+    totals.currency !== payerCredit.currency ? t('checkout.payer.creditCurrency')
+      : compareDecimals(totals.total, payerCredit.availableAmount) > 0 ? t('checkout.payer.creditInsufficient') : null
+  );
+  const creditRefusal = buyerCreditRefusal || payerCreditRefusal;
   const unavailableKey = isPayer ? 'checkout.payer.totalsUnavailable' : 'commerce.checkout.previewUnavailable';
   const checking = couponPending || result.kind === 'checking';
   const notice = checking ? t('commerce.checkout.previewChecking')
@@ -219,12 +228,19 @@ export function CheckoutReview({
   const creditTotal = totals?.total ?? snapshot?.subtotal.amount;
   const money = (amount: number, code: string) => formatMoney(amount, code, locale);
   const lineMoney = (item: ReviewItem) => {
+    // Issue #3291 — gross where the basket shows gross, as the basket computed it. A payer's VAT may
+    // differ from the buyer's, so an order somebody else pays for keeps the net.
+    if (linesGross && !isPayer && item.lineGross) {
+      return format(t('commerce.checkout.lineAmountGross'), { amount: money(item.lineGross.amount, item.lineGross.currency) });
+    }
     const amount = money(Number(lineAmountHalfUp(item.unitPrice.amount, item.quantity)), item.unitPrice.currency);
-    return labelLinesNet ? format(t('commerce.checkout.lineAmountNet'), { amount }) : amount;
+    return linesGross ? format(t('commerce.checkout.lineAmountNet'), { amount }) : amount;
   };
 
   return (
     <div ref={anchor}>
+      {initialPaymentNotice && selection.payerOrganizationId === initial.selection.payerOrganizationId
+        ? <p role="alert" className="b2b-auth__hint">{initialPaymentNotice}</p> : null}
       <QuoteValidityNotice id="checkout-quote-ended" refusal={quote} locale={locale} quoteRequestsPresent={quoteRequestsPresent} t={t} />
       <BelowMinimumSummary id="checkout-below-minimum" rows={checkoutBelowMinimumRows(lines, cart.items, locale)} locale={locale} t={t} />
       <div aria-live="polite">{checking ? <p id="checkout-preview-status" className="b2b-auth__hint">{notice}</p> : null}</div>
@@ -263,7 +279,7 @@ export function CheckoutReview({
           <TableScroll label={t(isPayer ? 'checkout.payer.totalsTitle' : 'commerce.checkout.review')}>
             <table className="b2b-account__table">
               <tbody>
-                <tr><th scope="row">{t('commerce.common.subtotal')}</th><td className="text-right">{money(subtotal, currency)}</td></tr>
+                <tr><th scope="row">{t(linesGross && !isPayer ? 'commerce.checkout.subtotalNet' : 'commerce.common.subtotal')}</th><td className="text-right">{money(subtotal, currency)}</td></tr>
                 {discount > 0 ? <tr><th scope="row">{cart.discount?.code ? format(t('commerce.common.discountWithCode'), { code: cart.discount.code }) : t('commerce.common.discount')}</th><td className="text-right">−{money(discount, currency)}</td></tr> : null}
                 {net !== undefined ? <tr><th scope="row"><strong>{t('commerce.checkout.netTotal')}</strong></th><td className="text-right">{money(net, currency)}</td></tr> : null}
                 {totals ? <>

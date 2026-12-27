@@ -8,6 +8,7 @@ import {
   QUOTE_REQUEST_PDF_LIMITS,
   QUOTE_REQUEST_WEBHOOK_EVENT_TYPES,
   QUOTE_VALIDITY_DAYS_MAX,
+  createProductTaxRateResolver,
   isUuidShape,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
@@ -81,7 +82,6 @@ import { NegotiationPolicyService } from './services/negotiation-policy-service.
 import { startRfqExpirySweep } from './workers/rfq-expiry-sweep-worker.js';
 import { startRfqNotificationDelivery } from './workers/rfq-notification-delivery-worker.js';
 import { createNotificationKickProducer } from './services/notifications/kick.js';
-import { resolveCustomerStorefrontUrl } from './services/notifications/storefront-url.js';
 import { registerQuoteRequestSalesChannelAttributions } from './services/sales-channel-attributions.js';
 import {
   effectiveState,
@@ -92,6 +92,7 @@ import {
   SettingOutOfScopeForChannel,
   deferRequireAdmin,
   deferRequireAdminAny,
+  storefrontAddressFor,
 } from '@endora-commerce/platform/kernel';
 import type { RequireAdminAnyFactory, RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import { resolveCommandActor, type CommandBus } from '@endora-commerce/platform/commands';
@@ -183,11 +184,11 @@ export interface QuoteRequestsCradle {
   readonly rfqCustomerContextResolver: QuoteRequestsModuleOptions['resolveCustomerContext'];
   readonly rfqAdminContextResolver: QuoteRequestsModuleOptions['resolveAdminContext'];
   /**
-   * The organization's effective tax rate for a quoted line, defaulted by this
+   * The buyer's rate of each product class a quote holds, defaulted by this
    * module since `specs/117-instance-bring-up/` Phase 6 — see
    * `registerTaxRateResolver` below.
    */
-  readonly rfqTaxRateResolver: NonNullable<QuoteRequestsModuleOptions['resolveTaxRate']>;
+  readonly rfqTaxRateResolver: QuoteRequestsModuleOptions['productTaxRates'];
   /**
    * The sales-rep assignment scope, owned by `organizations` (issue #108).
    *
@@ -345,8 +346,9 @@ function registerActorResolvers(ctx: ModuleContext): void {
 }
 
 /**
- * The rate a quoted line is priced at (`specs/117-instance-bring-up/` Phase 6,
- * FR-033).
+ * The rate of each product class an open quote's lines are shown at
+ * (`specs/117-instance-bring-up/` Phase 6, FR-033; issue #3290): the resolver the
+ * cart and the catalogue use, over the rule placement charges an order by.
  *
  * Two ports, both already binding `dependencies` of this manifest: the
  * organisation's VAT status and country from `organizations`, and the rate
@@ -363,28 +365,12 @@ function registerActorResolvers(ctx: ModuleContext): void {
 function registerTaxRateResolver(ctx: ModuleContext): void {
   ctx.di.register({
     rfqTaxRateResolver: ctx
-      .asFunction((): NonNullable<QuoteRequestsModuleOptions['resolveTaxRate']> => {
-        const taxProfiles = lazyPort<OrganizationTaxProfilePort>(
-          ctx,
-          'organizationTaxProfilePort',
-        );
-        const taxes = lazyPort<TaxServicePort>(ctx, 'taxService');
-        return async (organizationId: string) => {
-          const org = await taxProfiles.taxProfileOf(organizationId);
-          const vatStatus = org?.vatStatus ?? 'vat_payer';
-          if (vatStatus !== 'vat_payer') return 0;
-          const resolved = await taxes.taxRateFor({
-            country: org?.country ?? 'PL',
-            productType: 'simple',
-            vatStatus,
-          });
-          // `none` is the operator's own configuration state — `taxes` is
-          // present and holds no rule that applies and no default — so a quote
-          // is priced net and the quote view drops its VAT row rather than
-          // printing a 0% one.
-          return resolved.source === 'none' ? 0 : resolved.rate;
-        };
-      })
+      .asFunction(() =>
+        createProductTaxRateResolver({
+          taxProfiles: lazyPort<OrganizationTaxProfilePort>(ctx, 'organizationTaxProfilePort'),
+          taxes: lazyPort<TaxServicePort>(ctx, 'taxService'),
+        }),
+      )
       .singleton(),
   });
 }
@@ -505,10 +491,10 @@ export function registerModule(ctx: ModuleContext): void {
           // `specs/199-quote-request-parties/` D1 — the channel setting alone: an empty env, so the
           // `STOREFRONT_BASE_URL` rung never answers for a channel.
           channelStorefrontUrl: (salesChannelId) =>
-            resolveCustomerStorefrontUrl(
+            storefrontAddressFor(
               (id) => ctx.cradle<QuoteRequestsCradle>().settingsReadPort.get('sales_channels.storefront_url', id, z.string()),
               salesChannelId,
-              {},
+              null,
             ),
           emFactory,
           eventBus,
@@ -554,8 +540,7 @@ export function registerModule(ctx: ModuleContext): void {
             ctx.cradle<QuoteRequestsCradle>().rfqCustomerContextResolver(req),
           resolveAdminContext: (req) =>
             ctx.cradle<QuoteRequestsCradle>().rfqAdminContextResolver(req),
-          resolveTaxRate: (organizationId) =>
-            ctx.cradle<QuoteRequestsCradle>().rfqTaxRateResolver(organizationId),
+          productTaxRates: (input) => ctx.cradle<QuoteRequestsCradle>().rfqTaxRateResolver(input),
           // Issue #108 — `organizations`' scope, resolved. This used to be the
           // two feature-056 subtree deps, out of which this module built its own
           // `SalesRepAssignmentService`: one of three assemblies of one class,
@@ -723,7 +708,7 @@ export function registerModule(ctx: ModuleContext): void {
             // The setting, then `STOREFRONT_BASE_URL` — as the setting defines
             // itself — and no third rung.
             storefrontUrl: (salesChannelId) =>
-              resolveCustomerStorefrontUrl(
+              storefrontAddressFor(
                 (id) =>
                   ctx
                     .cradle<QuoteRequestsCradle>()
@@ -945,7 +930,7 @@ export function registerModule(ctx: ModuleContext): void {
               catalogTexts: lazyPort<CatalogProductAvailabilityPort>(ctx, 'catalogProductAvailabilityPort'),
               catalogUrlKeys: lazyPort<CatalogProductUrlKeyReadPort>(ctx, 'catalogProductUrlKeyReadPort'),
               storefrontUrl: (salesChannelId) =>
-                resolveCustomerStorefrontUrl(
+                storefrontAddressFor(
                   (id) =>
                     ctx
                       .cradle<QuoteRequestsCradle>()

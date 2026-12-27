@@ -21,6 +21,7 @@ and downloading, `invoices:write` for issuing, regenerating and e-mailing.
 | `GET /api/v1/admin/invoices/:id` | admin (`invoices:read`) | Invoice detail |
 | `GET /api/v1/admin/invoices/:id/pdf` | admin (`invoices:read`) | Download the PDF, rendered on demand |
 | `POST /api/v1/admin/orders/:orderId/invoices` | admin (`invoices:write`) | Issue a VAT invoice or a proforma (`kind`, optional `saleDate`, `paymentDueDate`); `201` with the invoice and the e-mail outcome |
+| `GET /api/v1/admin/orders/:orderId/deferred-invoice` | admin (`invoices:read`) | The order's automatic VAT invoice that waits for a return (`returnCaseId`, `returnReference`, `since`), with why it was refused once no return is in the way (`refusalCode`), or `null` |
 | `POST /api/v1/admin/invoices/:id/regenerate-pdf` | admin (`invoices:write`) | Re-run the render to surface a template error; stores nothing |
 | `POST /api/v1/admin/invoices/:id/send-email` | admin (`invoices:write`) | (Re)send the invoice e-mail, optionally choosing `mode` (`attachment` / `link`) |
 | `GET /api/v1/admin/debit-notes` | admin (`invoices:read`) | List the debit notes, with `filter[orderId]` and `filter[returnCaseId]`; default limit 50, capped at 200; newest first, paged by `pagination.cursor` (see *Debit notes*) |
@@ -28,6 +29,7 @@ and downloading, `invoices:write` for issuing, regenerating and e-mailing.
 | `GET /api/v1/admin/debit-notes/:id/pdf` | admin (`invoices:read`) | Download the debit note's PDF, rendered on demand |
 | `GET /api/v1/orders/:id/invoices` | customer | The ready invoices of an order the customer may see |
 | `GET /api/v1/orders/:id/invoices/:invoiceId/pdf` | customer | Download one of them; `404 NOT_FOUND` until it is `ready` |
+| `GET /api/v1/orders/:id/transfer-details` | customer | How the buyer pays an order they placed with a bank transfer (see *Transfer details for the buyer*); `null` when it awaits no transfer of theirs |
 | `GET /api/v1/account/organization/invoices` | customer | The Organization's ERP-imported sale documents, with their attachments |
 | `GET /api/v1/orders/:id/invoice` | customer | Single-invoice download, registered by `orders`: the order's newest `ready` document of kind `invoice`, rendered from the invoice template. A proforma or a correction is never served here, so `404 INVOICE_NOT_READY` until an invoice is `ready`. Every other document is at `…/invoices/:invoiceId/pdf` |
 
@@ -43,8 +45,41 @@ manual issuance available. Issuance snapshots the order's lines into
 emits `invoice.corrected.v1`). With `invoices.email.send_on_issue` on (off by
 default) the invoice e-mail goes out, carrying the PDF as an attachment or a
 link to the customer panel (`invoices.email.delivery_mode`, default
-`attachment`). The PDF is not stored: every download is rendered from the
+`attachment`). The e-mail is written in the language of the order
+(`orderEmailLanguagePort` of `orders`). For an order paid by a related payer it
+also goes to the payer's members with *View orders we pay for*, when the
+`related_payers` module is on. The PDF is not stored: every download is rendered from the
 document template (see *PDF templates*).
+
+### The languages of an invoice {#the-languages-of-an-invoice}
+
+An invoice, a proforma and a correction are one document in up to two languages:
+
+- **The primary language** is the language of the seller's accounting, the setting *Primary
+  language of invoices* (`invoices.primary_language`, default `pl-PL`), which a sales channel can
+  override. It offers Polish and English, the two languages the invoice's own texts are delivered in.
+- **The second language** is the one the messages about the order are written in
+  (`orderEmailLanguagePort`): the language the order was placed in or, for an order that keeps none,
+  the account's when the channel offers it, else the channel's default one. A second language that
+  is the primary one again, in another region too (`en-GB` beside `en-US`), is left out, and the
+  document is in one language.
+
+Both are decided when the document is issued and stored on it (`primaryLanguage`,
+`secondaryLanguage`), so a later download prints the same languages whatever the order or the setting
+says by then. **A correction has the names and the languages of the invoice it corrects**, never the
+order's. A document issued before the two languages, and an imported one, store none and are printed
+in Polish only, as before.
+
+A line's `name` and `unit` are the primary language's, and `secondaryName` and `secondaryUnit` the
+second one's. The product, the packaging unit and the payment method have the names the order kept
+for its channel's languages when it was placed, never the ones they have today. An order that kept no
+name in the primary language (one placed before the names were kept, or on a channel that does not
+offer that language) has its one name on the invoice, as `name`, and no second one. Delivery, the
+payment surcharge, the discount, the default units and the wording of a correction come from this
+module's translations.
+
+**An e-invoice or an accounting export reads `name` and `unit`**, so it carries one name, in the
+primary language.
 
 ### Unit prices and line values
 
@@ -54,6 +89,16 @@ quantity rounded half-up to two places once — the order line's own net. The PD
 column shows the unit price with its significant places, up to four (0,0125), and two when the third
 and fourth are zero; the value columns and the totals show two. A Polish invoice may state a unit
 price this precisely: the VAT Act names the unit net price without fixing its decimal places.
+
+### Transfer details for the buyer
+
+After a checkout paid by bank transfer, and on the order's page until it is paid, the shop says how
+to pay. It names the order's proforma when one is ready. Without one it shows the seller's account
+from `invoices.seller.company_data` of the order's sales channel (`bankAccount`, with `bankName` and
+`swift` when they are filled in) and gives the order's number as the title of the transfer. With no
+account filled in it says that the shop sends the details. Only the person who placed the order gets
+them, only while the order awaits payment and is not cancelled, and nothing else of the seller's
+data is in the reply. With this module off, the shop says that it sends the details.
 
 ### What a VAT invoice records as paid, and when it is not issued
 
@@ -126,6 +171,28 @@ delivery and the surcharge less what a consumer's withdrawal refunded of them,
 and the kept goods' share of the discount. It is not refused for an order
 refunded in full.
 
+**An order placed in the shop cannot get a proforma yet**
+([#3448](https://github.com/endora-commerce/endora-commerce/issues/3448)). Checkout
+stores an empty `pending` one with it, without lines or languages. Buyers never see
+it, nothing completes it, and it makes issuing a proforma for that order answer
+`409 VERSION_CONFLICT`.
+
+**An order's first VAT invoice waits for a return being settled** (issue #2903).
+While a return of the order has a settlement started and not finished, what it
+refunded is not certain, so `409 INVOICE_RETURN_UNFINISHED` refuses the invoice and
+names the return to finish first (`details.reference`, `details.returnCaseId`). A
+proforma is not refused. An automatic invoice is not lost: the order is recorded as
+waiting (`invoice_deferred_issues`), the order page says which return it waits for,
+and the invoice is issued and e-mailed by itself once the return is finished, whatever
+`invoices.auto_issue.trigger_status` says by then. A check every fifteen minutes
+(`invoices.deferred.sweep`), the longest waiting first, covers a settlement that was
+dropped and an attempt that failed. An invoice refused for another reason keeps
+waiting: the order page shows the reason, and the log names it once. Whenever it is
+issued, by itself or by an operator, its **sale date is the day it was due**, in the
+time zone of the order's returns (`returns.time_zone`), so a wait past the end of a
+month does not move the sale into the next; its issue date is the day it is issued. An operator who issues the invoice first ends the wait, and so does an order
+that turns out refunded in full. With `returns` off nothing waits.
+
 An **amount withheld on a return** — the operator approved less than the
 default refund — is a fee or damages, as the operator declares it on the
 return line (see *Returns*). A **fee** is part of the goods'
@@ -192,8 +259,17 @@ set-off against the refund.
   storefront, and no reader of invoices, such as `invoiceReadPort`, lists it.
 - **No event.** Issuing a note emits nothing: nothing downstream of invoices,
   a ledger or e-invoicing, may take it for an invoice.
-- **PDF.** A fixed layout, printed in Polish and drawn on demand; no document
-  template applies.
+- **Languages.** A note is in the languages of the VAT invoice it refers to, and its lines name the
+  products as that invoice does. A note issued before the first VAT invoice has the languages that
+  invoice would have, and the names the order kept (see *The languages of an invoice*). Both are stored
+  on the note (`primaryLanguage`, `secondaryLanguage`, and `secondaryName` on a line). The operator's
+  reason is printed as typed in both. A note issued before this, or for an invoice issued before the
+  two languages, is in Polish only.
+- **PDF.** A fixed layout, drawn on demand; no document template applies. In two languages the labels
+  are beside each other, and in the table and under each sentence the second language stands on its own
+  line, in smaller type. Its texts in a further language are the keys that begin with `debitNote.` and
+  `pdf.` on the *Translations* screen, in English until they are filled in. A note keeps the labels
+  it was issued with, as an invoice does.
 
 A **complaint refunded before the order was invoiced** is a price reduction
 granted after delivery. The VAT invoice charges the goods at full value, and
@@ -324,7 +400,7 @@ net and gross values. A VAT invoice never carries one.
 the whole document, why it corrects and what caused it:
 
 - `correctionReason` — the reason of its lines without the product, from the same
-  wording and in the invoice's language:
+  wording and in the invoice's primary language (`secondaryCorrectionReason` in the second one):
   *Zwrot towaru (zwrot RMA-… z dnia 2026-12-11)* for a return,
   *Uznana reklamacja (RMA-… uzgodniona 2026-12-10) – obniżka ceny* for a complaint. Lines that state different reasons (a fee withheld on
   one of them, say) give each reason once, joined with `; `. The text is at most 256
@@ -373,6 +449,23 @@ difference as the **overpayment** (`overpayment` in the API, the
 *Overpayment* row on the admin screen, *Nadpłata* on the PDF — the label is a
 setting of the totals block, and the row can be hidden there).
 
+A correction that lowers the amount asks for no payment (issue #3282): its amount
+due is 0, and `reductionAmount` states by how much it lowers the amount, gross.
+Every correction the platform issues is one; an imported correction is one when its
+total is negative, and with a positive total it raises the amount and keeps its
+amount due. `correctedInvoice` names the corrected invoice: its number, issue date
+and, once recorded, its KSeF number. The admin screen links it and shows the
+reduction in place of *Paid* and *Amount due*. The stored amounts keep their
+values and signs.
+
+The PDF of such a correction prints, in the document's language, *Dotyczy faktury:
+… z dnia …* under the title, *Numer KSeF faktury korygowanej* once that number is
+recorded, and *Kwota zmniejszenia (na korzyść nabywcy)* in place of the paid,
+amount due, overpayment and total rows. The totals block's switches and labels for
+those rows do not apply to it. The wording says nothing of whether the money was
+already returned, so the document reads the same on every day. A correction issued
+before this wording keeps the print it was issued with (`correctionWording: null`).
+
 ## Orders paid by a related payer {#orders-paid-by-a-related-payer}
 
 An order placed with a related payer (the *Related payers* module) carries the payer's billing
@@ -388,8 +481,18 @@ under the buyer. The payer downloads it through its read-only view of the order.
 issued/sale/due dates, currency and totals; immutable once `ready`, changed only
 by a correction).
 
+An `Invoice` also stores the languages it was issued in (`primaryLanguage`, `secondaryLanguage`) and
+its payment method and correction reason in the second one; an `InvoiceLine` stores the name and the
+unit in it. Migration `20261226T120551_invoices_two_languages.ts` adds these columns, `null` for every
+existing row; rolling it back drops them.
+
 `DebitNote` and `DebitNoteLine` (a debit note and its lines, immutable once
 issued; see *Debit notes*).
+
+`InvoiceDeferredIssue` (`invoice_deferred_issues`: an order whose automatic VAT
+invoice waits for a return or was then refused, with the reason and the day it was
+due; deleted with the issue of the invoice). Rolling back the migration that added
+it drops the waiting invoices: issue those by hand.
 
 `InvoiceLine` (an immutable snapshot of one line at issuance). Its `lineKind`
 says what the line is: `goods`, `delivery`, `payment_surcharge`, `discount`,
@@ -494,6 +597,11 @@ correction belongs to, or the one whose order status change triggered automatic
 issuance. Issuance with no operator in scope, such as a status change made by a
 background job, records the entry with no operator.
 
+An automatic invoice that starts to wait for a return is `invoice.auto_issue_deferred`,
+with the order and the return by id, or the code of what refuses it once no return is
+in the way; a wait that ends with no invoice is
+`invoice.auto_issue_withdrawn`, with the code of the reason.
+
 Issuing a debit note is one entry, `debit_note.issued`, naming the note's
 number, order, return case and sales channel and how many lines it has, never an
 amount or a reason.
@@ -519,14 +627,38 @@ template's palette. Every invoice PDF — the administrator and customer
 downloads, the regenerate, and the PDF attached to the invoice e-mail — is
 produced from the default invoice template of the invoice's sales channel,
 else the default for all channels, else the built-in invoice layout. Invoice
-PDFs are printed in Polish.
+PDFs are printed in the languages of the invoice (see *The languages of an invoice*).
+
+On an invoice in two languages every label is printed in both, `Data wystawienia / Issue date`.
+In the tables the second language stands on its own line under the first, in smaller type: the
+column headers, the items' names and the units. A text that is the same in both is printed once. The
+amount in words and the format of the numbers are the primary language's. A label typed in the template is printed as typed. The notes and the
+footer block have a *Text in the second language*, printed under their text on an invoice in two
+languages only; a typed footer without one is printed alone. The default footer says its sentence in
+both languages and the seller's line once.
+
+The labels of the second language are this module's translations. English and Polish are delivered;
+for another language the shop adds them under **Settings → Translations** (`/settings/translations`),
+module `invoices`, the keys that begin with `pdf.` and `lines.`. **Until then its labels are
+printed in English**: a shop that sells in German issues invoices with Polish and English labels
+beside German item names.
+
+**An issued document keeps its labels.** They are stored with it in both languages, with the shop's
+own wording, when it is issued. A label translated or changed later, or a language switched off,
+changes the documents issued from then on and no reprint of an earlier one. A document issued before
+labels were stored prints those of today.
 
 The logo block prints an image picked from the assets library. A PDF loads
 nothing from a web address: a template that names its logo by URL is refused
 when it is saved, and one stored before that prints without a logo until the
 image is picked from the library.
 
-The KSeF number is printed exactly once: by a placed block that prints it, or
+A notes or footer block can print a correction's own values, with
+`{{var invoice.correctedNumber}}`, `{{var invoice.correctedIssuedAt}}`,
+`{{var invoice.correctedKsefNumber}}` and `{{var invoice.reduction}}`. They are empty
+on every other document and on a correction that keeps the earlier print.
+
+The document's own KSeF number is printed exactly once: by a placed block that prints it, or
 otherwise by the header.
 
 The former invoice-template administration API (`/api/v1/admin/invoice-templates*`)

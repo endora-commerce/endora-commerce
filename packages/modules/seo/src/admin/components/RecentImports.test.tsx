@@ -550,7 +550,7 @@ describe('RecentImports — undo (FR-031)', () => {
     );
   });
 
-  it('words the counts in the confirmation with the Polish plural forms', async () => {
+  it('words the counts in the confirmation in Polish, for 0 as well', async () => {
     state.list = () =>
       Promise.resolve({
         data: [importOf({ id: IMPORT_A, counts: { created: 1, updated: 3, removed: 5, unchanged: 0, refused: 0 } })],
@@ -565,7 +565,20 @@ describe('RecentImports — undo (FR-031)', () => {
     expect(question.getByText(trPlural('recentImports.confirm.created', 1, {}, 'pl'))).toBeTruthy();
     expect(question.getByText(trPlural('recentImports.confirm.updated', 3, {}, 'pl'))).toBeTruthy();
     expect(question.getByText(trPlural('recentImports.confirm.removed', 5, {}, 'pl'))).toBeTruthy();
-    expect(trPlural('recentImports.confirm.created', 1, {}, 'pl')).toMatch(/zostanie/);
+    expect(trPlural('recentImports.confirm.created', 1, {}, 'pl')).toBe('Utworzone nadpisania do usunięcia: 1');
+  });
+
+  it('does not speak of removed overrides when the import removed none (issue #3215)', async () => {
+    state.list = () =>
+      Promise.resolve({
+        data: [importOf({ id: IMPORT_A, counts: { created: 1, updated: 3, removed: 0, unchanged: 0, refused: 0 } })],
+      });
+    renderSection();
+    fireEvent.click(undoButtonIn(await rowOf('seo-meta.csv')));
+    const question = within(dialog());
+    expect(question.getByText(trPlural('recentImports.confirm.created', 1))).toBeTruthy();
+    expect(question.queryByText(trPlural('recentImports.confirm.removed', 0))).toBeNull();
+    expect(question.getAllByRole('listitem')).toHaveLength(2);
   });
 
   it('puts Undo among the card actions on a phone: no card ends with a bare label (audit B3)', async () => {

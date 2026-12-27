@@ -10,6 +10,7 @@ import {
   teardownBackendServer,
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
+import { uniqueNip } from '../../helpers/polish-tax-id.js';
 
 /**
  * `specs/178-extensible-columns/` SC-002, FR-052 (tasks.md T043) — a declared
@@ -59,8 +60,8 @@ const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
 const ISO = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z/g;
 
 /** One journey's observable output, with its own identifiers taken out. */
-async function journey(label: string): Promise<{ observed: string; inserts: string[] }> {
-  const taxId = `PL178O${stamp}${label}`;
+async function journey(): Promise<{ observed: string; inserts: string[] }> {
+  const taxId = `PL${uniqueNip()}`;
   const name = `Off State Co ${stamp}`;
   const spy = vi.spyOn(h.orm.config.getLogger(), 'logQuery');
   let inserts: string[];
@@ -110,9 +111,9 @@ async function journey(label: string): Promise<{ observed: string; inserts: stri
 
 describe('the core organization paths with acme_erp declared on organizations', () => {
   it('are byte-identical absent, installed-and-off and installed-and-on without ?extensions=', async () => {
-    const absent = await withModuleOff('acme_erp', 'platform-unavailable', () => journey('A'));
-    const off = await withModuleOff('acme_erp', 'deactivated', () => journey('B'));
-    const on = await journey('C');
+    const absent = await withModuleOff('acme_erp', 'platform-unavailable', () => journey());
+    const off = await withModuleOff('acme_erp', 'deactivated', () => journey());
+    const on = await journey();
 
     expect(off.observed).toBe(absent.observed);
     expect(on.observed).toBe(absent.observed);

@@ -28,6 +28,18 @@ export const MFA_API_ERROR_KEYS = {
 } as const;
 
 /**
+ * Whether the store has no two-step verification to offer (issue #3221). Without its encryption
+ * key the backend serves none of the two-step routes, while the `mfa` module is still present, so
+ * a call to one gets the backend's own `404 NOT_FOUND`. A 404 without its envelope (`INTERNAL`)
+ * came from something else and is not this. Only for those routes: none of them answers 404 itself.
+ */
+export function isTwoStepNotSetUp(err: unknown): boolean {
+  if (!(err instanceof Error)) return false;
+  const { status, code } = err as Partial<Record<'status' | 'code', unknown>>;
+  return status === 404 && code === 'NOT_FOUND';
+}
+
+/**
  * A provider link started from the account settings page comes back to it: the API's
  * refusals of the ticket, and the federated callback's refusals of the link
  * (`federatedLinkErrorCodeSchema`).
@@ -48,6 +60,7 @@ export const SECURITY_ERRORS = defineUrlErrors({
     MFA_SOCIAL_PROVIDER_ALREADY_LINKED: 'account.socialLinks.error.providerAlreadyLinked',
     CURRENT_PASSWORD_INVALID: 'account.password.error.CURRENT_PASSWORD_INVALID',
   },
-  own: { FAILED: 'auth.security.failed', ...LINK_ERROR_KEYS },
+  // Issue #3248 — the storefront cannot seal the cookies the steps pass on (`cookie-secret.ts`).
+  own: { FAILED: 'auth.security.failed', MFA_UNAVAILABLE: 'auth.mfa.unavailable', ...LINK_ERROR_KEYS },
   generic: 'FAILED',
 });

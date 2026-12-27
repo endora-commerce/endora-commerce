@@ -14,6 +14,8 @@ export const creditLimitReservationReleaseReasonSchema = z.enum([
   'invoice_paid',
   'order_cancelled',
   'admin_revocation',
+  /** Settled returns left nothing owed for the order (issue #3377). */
+  'returned',
 ]);
 export type CreditLimitReservationReleaseReason = z.infer<
   typeof creditLimitReservationReleaseReasonSchema
@@ -58,6 +60,13 @@ export const creditLimitViewSchema = z.object({
        * order; optional for a server that predates it.
        */
       orderBusinessId: z.string().nullable().optional(),
+      /**
+       * Issue #3383 — the buyer Organization's name when a related buyer placed the order on
+       * this Organization's limit (the order is the buyer's, and opens under *Orders we pay
+       * for*); `null` for an order this Organization placed. Answered by the customer's
+       * `GET /api/v1/me/credit-limit`; optional for a server that predates it.
+       */
+      placedByOrganizationName: z.string().nullable().optional(),
       amount: z.number().finite(),
       createdAt: isoDateTimeSchema,
     }),

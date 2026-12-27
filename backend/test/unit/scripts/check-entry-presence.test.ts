@@ -495,7 +495,8 @@ describe('the tree itself', () => {
     );
     expect(result.violations.map((v) => `${v.file}:${v.line} ${v.finding}`)).toEqual([]);
     expect(result.stale).toEqual([]);
-  });
+    // Reads the whole backend tree, which took 19 s on a loaded runner; the default is 30 s.
+  }, 90_000);
 
   it('still sees the sweeps and the boot hooks the rule was written for', async () => {
     const sources = await treeSources();

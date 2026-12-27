@@ -24,7 +24,7 @@ import { SalesChannel } from '@endora-commerce/platform/kernel';
 import { Product } from '../entities/product.entity.js';
 import { ProductChannelLanguageScope } from '../entities/product-channel-language-scope.entity.js';
 import { ProductChannelScope } from '../entities/product-channel-scope.entity.js';
-import { ProductUrlKey } from '../entities/product-url-key.entity.js';
+import { findProductUrlKeys } from './product-url-key-rows.js';
 import { ProductValueOverride } from '../entities/product-value-override.entity.js';
 import type { CatalogAttributeReadService } from './catalog-attribute-read.service.js';
 import { toChannelRecord, toLanguageRecord } from './product-scopes.service.js';
@@ -406,7 +406,7 @@ export class ScopeOverviewService {
         em.find(ProductChannelScope, { productId }),
         em.find(ProductChannelLanguageScope, { productId }),
         em.find(ProductValueOverride, { productId }),
-        em.find(ProductUrlKey, { productId }),
+        findProductUrlKeys(em, { productId }),
         this.attributeRead.listAll(),
         this.languages.listActive(),
         this.languages.getDefault(),

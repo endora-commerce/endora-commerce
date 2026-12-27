@@ -54,6 +54,10 @@ danych — izolacja działa więc nawet wtedy, gdy usługa zapomni o jawnym filt
     przez nią polecenie (Command) zapisuje administratora;
   - trasa za `requireCustomer` działa jako klient i w zakresie klienta — podczas impersonacji
     z zapisanym obok klienta administratorem, który go impersonuje;
+  - trasa, która obsługuje tego, kogo wskazuje token, hasło albo nowe konto — logowanie,
+    rejestracja, link z e-maila — deklaruje `preHandler: runAsAnonymous`
+    (`@endora-commerce/platform/kernel`). Działa jako nikt, więc odpowiada tak samo niezależnie
+    od sesji, którą niesie żądanie;
   - trasa bez żadnego z nich zachowuje kontekst bieżącego aktora;
   - zabezpieczenie odrzuca żądanie, które niesie wyłącznie tę drugą sesję. Nigdy nie przechodzi
     na zakres tamtej sesji.

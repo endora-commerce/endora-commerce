@@ -29,7 +29,7 @@ import {
   type CustomerSignInResponse,
   type RegisterOrganizationResponse,
 } from '@endora-commerce/contracts';
-import { currentSalesChannel } from '@endora-commerce/platform/kernel';
+import { currentSalesChannel, runAsAnonymous } from '@endora-commerce/platform/kernel';
 import { HttpError } from '@endora-commerce/platform/http';
 import { requestScopeLanguage, storefrontPagePathFor } from '@endora-commerce/contracts';
 import { completeCustomerSignIn, type CustomerSignInSteps } from './complete-customer-sign-in.js';
@@ -37,6 +37,7 @@ import type { RegistrationService } from './services/registration-service.js';
 import type { EmailVerificationService } from './services/email-verification-service.js';
 import { readCustomerKnownDevice, rememberCustomerKnownDevice } from './known-device-cookie.js';
 import { buildVerificationEmail } from './email-templates/verification.js';
+import { verifyLinkOf } from './email-templates/verify-link.js';
 import {
   JOIN_REQUEST_EMAIL_CONFIRMATION_CODE,
   buildJoinRequestConfirmationEmail,
@@ -130,7 +131,7 @@ export async function registerOrganizationsPublicRoutes(
     '/api/v1/organizations/register',
     // Feature 154 — reachable whatever the sales-channel access rule decides: a
     // business may apply on a store closed to anonymous visitors (feature 154, Q2).
-    { schema: { body: registerOrganizationRequestSchema }, config: { salesChannelAccess: 'open' } },
+    { preHandler: runAsAnonymous, schema: { body: registerOrganizationRequestSchema }, config: { salesChannelAccess: 'open' } },
     async (request, reply): Promise<{ data: RegisterOrganizationResponse }> => {
       const body = registerOrganizationRequestSchema.parse(request.body);
       // Feature 154 (D6) — the store registered on becomes the Organization's channel.
@@ -207,23 +208,21 @@ export async function registerOrganizationsPublicRoutes(
       return;
     }
 
+    const verifyUrl = verifyLinkOf({ rawToken: result.verificationToken, storefrontBaseUrl: origin, pagePath });
     if (result.outcome === 'join_request_sent') {
       const message = buildJoinRequestConfirmationEmail({
         customerAccountId: result.customerAccount.id,
-        rawToken: result.verificationToken,
         recipientEmail: result.customerAccount.email,
         requestedName: body.organization.name,
         taxId: body.organization.taxId,
-        storefrontBaseUrl: origin,
-        pagePath,
+        confirmUrl: verifyUrl,
       });
-      const confirmUrl = (message.meta as { confirmUrl?: string } | undefined)?.confirmUrl ?? '';
       const sentViaTemplate = deps.templateEmail
         ? await deps.templateEmail.trySend({
             code: JOIN_REQUEST_EMAIL_CONFIRMATION_CODE,
             to: result.customerAccount.email,
             messageId: message.messageId,
-            variables: { requestedName: body.organization.name, taxId: body.organization.taxId, confirmUrl },
+            variables: { requestedName: body.organization.name, taxId: body.organization.taxId, confirmUrl: verifyUrl },
             meta: message.meta,
             ...on,
           })
@@ -234,13 +233,10 @@ export async function registerOrganizationsPublicRoutes(
 
     const message = buildVerificationEmail({
       customerAccountId: result.customerAccount.id,
-      rawToken: result.verificationToken,
       recipientEmail: result.customerAccount.email,
       organizationName: result.organization.name,
-      storefrontBaseUrl: origin,
-      pagePath,
+      verifyUrl,
     });
-    const verifyUrl = (message.meta as { verifyUrl?: string } | undefined)?.verifyUrl ?? '';
     const sentViaTemplate = deps.templateEmail
       ? await deps.templateEmail.trySend({
           code: 'email_verification',
@@ -257,7 +253,7 @@ export async function registerOrganizationsPublicRoutes(
   app.post(
     '/api/v1/auth/email-verification/verify',
     // Feature 154 — reachable whatever the sales-channel access rule decides.
-    { schema: { body: emailVerificationRequestSchema }, config: { salesChannelAccess: 'open' } },
+    { preHandler: runAsAnonymous, schema: { body: emailVerificationRequestSchema }, config: { salesChannelAccess: 'open' } },
     async (request) => {
       const body = emailVerificationRequestSchema.parse(request.body);
       const result = await verificationService.verify(body.token);
@@ -275,7 +271,7 @@ export async function registerOrganizationsPublicRoutes(
     '/api/v1/auth/customer/login',
     // Feature 154 — reachable whatever the sales-channel access rule decides:
     // signing in is how a visitor of a closed store gets in.
-    { schema: { body: customerLoginRequestSchema }, config: { salesChannelAccess: 'open' } },
+    { preHandler: runAsAnonymous, schema: { body: customerLoginRequestSchema }, config: { salesChannelAccess: 'open' } },
     async (request, reply): Promise<CustomerSignInResponse> => {
       const body = customerLoginRequestSchema.parse(request.body);
       const channelId = currentSalesChannel()?.id ?? null;
@@ -451,10 +447,16 @@ export async function registerOrganizationsPublicRoutes(
   app.post(
     '/api/v1/auth/password-reset/confirm',
     // Feature 154 — reachable whatever the sales-channel access rule decides.
-    { schema: { body: passwordResetConfirmSchema }, config: { salesChannelAccess: 'open' } },
+    { preHandler: runAsAnonymous, schema: { body: passwordResetConfirmSchema }, config: { salesChannelAccess: 'open' } },
     async (request, reply) => {
       const body = passwordResetConfirmSchema.parse(request.body);
-      await passwordResetService.confirmReset(body.token, body.newPassword);
+      const reset = await passwordResetService.redeemReset(body.token, body.newPassword);
+      // Issue #3174 — the link was opened in the mailbox it was sent to, which
+      // verifies the address. The password is set by now, so a failure here is
+      // logged and the customer can still use their verification e-mail.
+      await verificationService.verifyFromPasswordReset(reset).catch((err: unknown) => {
+        request.log.error({ err }, '[organizations] the password reset did not verify the e-mail address');
+      });
       return reply.status(200).send({ data: { ok: true } });
     },
   );

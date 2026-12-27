@@ -32,6 +32,8 @@ export interface AdminPasswordResetEmailInput {
    * so the message and the page it opens agree. `null`: the channel decides.
    */
   language: string | null;
+  /** The channel the link opens; its template and appearance are used. None: the sender decides. */
+  salesChannelId?: string | null;
 }
 
 export type AdminPasswordResetEmailOutcome =
@@ -51,6 +53,7 @@ export async function sendAdminPasswordResetEmail(
         variables: { resetUrl: input.resetUrl },
         meta,
         ...(input.language ? { language: input.language } : {}),
+        ...(input.salesChannelId ? { salesChannelId: input.salesChannelId } : {}),
       })
     : false;
   if (handled) return { via: 'template' };

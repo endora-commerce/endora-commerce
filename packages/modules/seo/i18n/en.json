@@ -151,6 +151,7 @@
   "sitemap.type.categories": "Categories",
   "sitemap.type.cms": "CMS pages",
   "sitemap.type.blog": "Blog",
+  "sitemap.type.landing": "Filter landing pages",
   "errors.SEO_CRAWLER_TEXT_TOO_LARGE": "The text is {actualBytes} bytes long. At most {maxBytes} bytes (64 KiB) can be saved.",
   "errors.SITEMAP_NOT_BUILT": "The sitemap has not been built yet. A build has been asked for; try again in a few minutes.",
   "errors.SITEMAP_NOT_ADVERTISED": "This sales channel lists no sitemap, so there is nothing to rebuild: it is closed to visitors, search engines are asked not to index it, or its storefront URL is not set.",

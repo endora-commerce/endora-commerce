@@ -261,6 +261,11 @@ export interface PricingServiceContract {
    * or the buyer's category filter; the caller intersects.
    */
   orderByUnitPrice(input: ListingPriceOrderQuery): Promise<ListingPriceOrderChunk>;
+  /** `ListingPriceRangePort` — whether a product is priced in a range, as a condition (issue #3437). */
+  productPricedWithinCondition(input: {
+    context: ListingPriceViewerContext;
+    amountRange: { min?: string; max?: string; grossAtRate?: number };
+  }): Promise<{ sql: (productId: string) => string; params: string[] } | null>;
   pricedProductIds(input: {
     context: ListingPriceViewerContext;
     productIds: readonly string[];

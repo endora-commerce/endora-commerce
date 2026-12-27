@@ -151,6 +151,21 @@ describe('RfqDetail — Modify with groups (T030)', () => {
     expect(region('Hall')).toHaveTextContent('Net 42.00 PLN');
   });
 
+  // Issue #3290 — an open quote's lines can have different rates.
+  it('counts a section’s VAT at its lines’ own rates while editing', async () => {
+    const base = groupedPayload();
+    const rates: Record<string, number> = { [L1]: 0.23, [L2]: 0.08, [L3]: 0.08 };
+    await openModify({
+      ...base,
+      taxRate: 0,
+      taxRateStatus: 'mixed',
+      items: (base['items'] as Array<Record<string, unknown>>).map((it) => ({ ...it, taxRate: rates[it['id'] as string] })),
+    });
+    // 20 net at 23 % and 20 at 8 %.
+    expect(region('Hall')).toHaveTextContent('VAT 6.20 PLN');
+    expect(region('Hall')).toHaveTextContent('Gross 46.20 PLN');
+  });
+
   it('saves groups and each line’s groupKey in display order with the revision', async () => {
     await openModify();
     const name = within(region('Hall')).getByRole('textbox', { name: 'Group name' });
@@ -336,7 +351,6 @@ describe('RfqDetail — the VAT of a quote that became an order', () => {
     expect(text).toContain('Net 40.00 PLN · VAT 6.20 PLN · Gross 46.20 PLN');
     // The totals' labels are the host's `core` keys, passthrough here.
     expect(text).toMatch(/netLabel50\.00 PLN.*taxLabel2\.40 PLN.*taxLabel4\.60 PLN.*57\.00 PLN/);
-//DEL
   });
 
   it('prints the net and names no VAT when its order cannot be read', async () => {

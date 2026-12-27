@@ -20,7 +20,7 @@ import { setupPricingFixture, type ChannelRef, type PricingFixture } from '../..
  * | row batch | the products the rows select, in the profiles containing the book |
  * | base prices | the product, in every profile of that currency |
  * | `product.*` | the product, in every profile |
- * | `category.updated.v1` | the products of the subtree, in every profile |
+ * | `category.updated.v1` | nothing, unless two categories of a product hold different display modes (`price-surface-category-changes.test.ts`) |
  * | `attribute.updated.v1` | the products the attribute's rows select, in the profiles containing those books |
  * | a channel's identity or lifecycle | every profile of that channel, rebuilt |
  * | organization chain / group | nothing is rebuilt; a new vector registers on request |
@@ -338,24 +338,19 @@ describe('price surface — targeted refresh per trigger', () => {
     return Object.fromEntries([...state.keys()].filter(predicate).map((label) => [label, true]));
   }
 
-  it('a category event refreshes the products of its subtree, wherever they can be priced', async () => {
+  it('a category event marks nothing: no price reads a category’s name, parent, order or state (#3323)', async () => {
     const before = await profiles();
     await emit('category.updated.v1', { categoryId: f.categories.bolts });
-    expect(await pending()).toEqual({
-      'CH1/PLN/[]': ['P3'],
-      'CH1/PLN/[G]': ['P3'],
-      'CH2/PLN/[]': ['P3'],
-      'CH2/EUR/[]': ['P3'],
-      'CH3/EUR/[]': ['P3'],
-    });
-    const moved = await settleAndDiff(before);
-    expect(moved).toEqual({
-      'CH1/PLN/[]': 'refresh',
-      'CH1/PLN/[G]': 'refresh',
-      'CH2/PLN/[]': 'refresh',
-      'CH2/EUR/[]': 'refresh',
-      'CH3/EUR/[]': 'refresh',
-    });
+    expect(await pending()).toEqual({});
+    expect(await settleAndDiff(before)).toEqual({});
+    await expectIdentity();
+  });
+
+  it('a category event that names no category rebuilds every profile', async () => {
+    const before = await profiles();
+    await emit('category.updated.v1', {});
+    expect(new Set(Object.values(await pending()))).toEqual(new Set(['full']));
+    expect(Object.keys(await settleAndDiff(before)).sort()).toEqual([...before.keys()].sort());
     await expectIdentity();
   });
 

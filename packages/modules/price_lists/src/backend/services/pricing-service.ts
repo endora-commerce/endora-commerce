@@ -131,8 +131,9 @@ export class PricingService implements PricingServiceContract {
       productsByIds: (ids) => this.#productRead().findPricingRefsByIds(ids),
       categories: {
         listProductIdsInCategory: (id) => this.#categoryRead().listProductIdsInCategory(id),
-        listProductIdsInSubtree: (id) => this.#categoryRead().listProductIdsInSubtree(id),
+        listProductIdsInSubtrees: (ids) => this.#categoryRead().listProductIdsInSubtrees(ids),
         listAssignmentsForProducts: (ids) => this.#categoryRead().listAssignmentsForProducts(ids),
+        ancestorsOf: (id) => this.#categoryRead().ancestorsOf(id),
       },
       bookChannels: async (bookId) => {
         if (!this.options.bookChannels) {
@@ -404,6 +405,14 @@ export class PricingService implements PricingServiceContract {
       input,
       this.#engineViewer(await this.#viewer(input.context)),
     );
+  }
+
+  /** Whether a product is priced in a range for this viewer, as a condition over the stored prices (issue #3437). */
+  async productPricedWithinCondition(input: {
+    context: ListingPriceViewerContext;
+    amountRange: { min?: string; max?: string; grossAtRate?: number };
+  }): Promise<{ sql: (productId: string) => string; params: string[] } | null> {
+    return this.priceSurface.pricedWithinCondition(input.amountRange, this.#engineViewer(await this.#viewer(input.context)));
   }
 
   /**

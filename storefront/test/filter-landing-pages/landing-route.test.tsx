@@ -165,11 +165,12 @@ describe('the head', () => {
     });
   });
 
-  it('names no x-default where the default language does not serve the page, and no description it was not given', async () => {
+  // Issue #3208 — a page in one language names no alternates, as its sitemap entry names none.
+  it('names no alternates for a page in one language, and no description it was not given', async () => {
     const only = landing({ metaDescription: null, paths: { canonical: '/en/c/drills/x', alternates: [{ languageCode: 'en-US', path: '/en/c/drills/x' }], xDefault: null } });
     shop.resolveLandingPage.mockResolvedValue(only);
     const metadata = await head();
-    expect(metadata.alternates?.languages).toEqual({ 'en-US': '/en/c/drills/x' });
+    expect(metadata.alternates).toEqual({ canonical: '/en/c/drills/x' });
     expect(await resolvedDescriptions(metadata, 'pl-PL')).toEqual(NO_DESCRIPTION);
   });
 
@@ -237,6 +238,20 @@ describe('what it renders', () => {
     const data = [...markup.matchAll(/<script type="application\/ld\+json"[^>]*>(.*?)<\/script>/gs)].map((match) => JSON.parse((match[1] ?? '').replaceAll('\\u003c', '<')));
     expect(data.map((one) => one['@type']).sort()).toEqual(['BreadcrumbList', 'ItemList']);
     expect(data.find((one) => one['@type'] === 'BreadcrumbList').itemListElement.map((item: { name: string }) => item.name).slice(-2)).toEqual(['Wiertarki', 'Wiertarki Bosch']);
+  });
+
+  // Issue #3213 — the trail names every category above the page's category, as the category page does.
+  it('walks the trail through every category above the page\'s category', async () => {
+    shop.getCategoryTree.mockResolvedValue([
+      {
+        id: '11111111-1111-4111-8111-000000000001', slug: 'tools', urlKey: 'narzedzia', name: 'Narzędzia', productCount: 40, sortOrder: 0,
+        children: [{ id: DRILLS_ID, slug: 'drills', urlKey: 'wiertarki', name: 'Wiertarki', productCount: 40, sortOrder: 0, children: [] }],
+      },
+    ]);
+    const markup = html(await open());
+    const data = [...markup.matchAll(/<script type="application\/ld\+json"[^>]*>(.*?)<\/script>/gs)].map((match) => JSON.parse((match[1] ?? '').replaceAll('\\u003c', '<')));
+    const names = data.find((one) => one['@type'] === 'BreadcrumbList').itemListElement.map((item: { name: string }) => item.name);
+    expect(names.slice(-3)).toEqual(['Narzędzia', 'Wiertarki', 'Wiertarki Bosch']);
   });
 
   it('names each product in its ItemList at its address in the page\'s language', async () => {

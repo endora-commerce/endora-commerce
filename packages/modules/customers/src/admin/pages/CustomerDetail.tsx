@@ -36,6 +36,7 @@ import {
 } from '@endora-commerce/admin-kit/ui';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { OrdersPanel, QuoteRequestsPanel, CartsPanel } from '../panels/HistoryPanels.js';
+import { ConsentsPanel } from '../panels/ConsentsPanel.js';
 import {
   OrganizationAssignmentField,
   CustomerGroupField,
@@ -60,6 +61,7 @@ import { AdminZone, useRecordTabZone } from '@endora-commerce/admin-kit/zones';
 import { History, UserRound } from 'lucide-react';
 import { DeleteCustomerDialog } from '../components/DeleteCustomerDialog.js';
 import { DEFAULT_TAB_ID, customerTabOf } from '../lib/customer-detail-tabs.js';
+import { languageName } from '../lib/language-name.js';
 
 interface AdminCustomerDetail {
   id: string;
@@ -84,29 +86,6 @@ interface AdminCustomerDetail {
    * with `?extensions=`; absent when it named none.
    */
   extensions?: Record<string, Record<string, unknown> | null>;
-}
-
-/**
- * Issue #1328 — a language tag by name, in the admin's language: `en-US` reads
- * "English (US)" to an English-speaking operator and "Angielski (USA)" to a
- * Polish-speaking one. `null` when no name is known for the tag's language, so
- * the row shows the tag alone rather than the tag echoed back as a "name".
- */
-function languageName(tag: string, adminLanguage: string): string | null {
-  try {
-    const names = new Intl.DisplayNames([adminLanguage], {
-      type: 'language',
-      languageDisplay: 'standard',
-      style: 'short',
-    });
-    const base = tag.split('-')[0] ?? tag;
-    if ((names.of(base) ?? base).toLowerCase() === base.toLowerCase()) return null;
-    const name = names.of(tag);
-    if (!name) return null;
-    return name.charAt(0).toLocaleUpperCase(adminLanguage) + name.slice(1);
-  } catch {
-    return null;
-  }
 }
 
 /** The e-mail language row's value: the language's name, the tag as secondary text. */
@@ -329,6 +308,12 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
   // After a delete the menu holds nothing for a deleted account; Restore, which replaces it,
   // takes focus.
   const restoreButtonRef = useRef<HTMLButtonElement>(null);
+  const focusRestoreOnceDeleted = useRef(false);
+  useEffect(() => {
+    if (!focusRestoreOnceDeleted.current || restoreButtonRef.current === null) return;
+    focusRestoreOnceDeleted.current = false;
+    restoreButtonRef.current.focus();
+  });
   useEffect(() => {
     if (impersonation.phase === 'active') storefrontLinkRef.current?.focus();
     if (impersonation.phase === 'ended') {
@@ -379,6 +364,8 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
    * (FR-016).
    */
   const canManage = hasPermission('customers:manage');
+  // Issue #3239 — what the last detach did; cleared by an assignment or a new detach.
+  const [orgNotice, setOrgNotice] = useState<string | null>(null);
   // T138 (D-300.56) — while a stored customer field is keyed `extensions`, the route refuses every
   // slot value, so the page does not offer that save: the slot fields are read-only, and a notice
   // in their section says why. Unknown (still reading, or the read failed) is not taken: the
@@ -544,9 +531,9 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
   const afterDelete = async (): Promise<void> => {
     setDeleting(false);
     actionStatus.clear();
+    focusRestoreOnceDeleted.current = true;
     await refresh();
     actionStatus.show(t('detail.done.delete'));
-    setTimeout(() => restoreButtonRef.current?.focus(), 0);
   };
 
   const startImpersonation = async (): Promise<void> => {
@@ -847,8 +834,12 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
               <OrganizationAssignmentField
                 key={c.organizationId ?? 'none'}
                 customerId={id}
+                customerName={`${c.firstName} ${c.lastName}`.trim() || c.email}
+                customerEmail={c.email}
                 organizationId={c.organizationId}
                 organizationName={c.organizationName}
+                canManage={canManage}
+                onNotice={setOrgNotice}
                 onChanged={(): void => void refresh()}
               />
               <CustomerGroupField
@@ -858,8 +849,13 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
                 onChanged={(): void => void refresh()}
               />
             </div>
+            {/* Issue #3239 — outside the organization field, which remounts on the new
+                organization: this live region stays mounted, so the change is announced. */}
+            <p id="customer-organization-status" role="status" className="text-sm text-muted-foreground">
+              {orgNotice ?? ''}
+            </p>
           </EditorSection>
-          <AddressesPanel customerId={id} onChanged={(): void => void refresh()} />
+          <AddressesPanel customerId={id} organizationId={c.organizationId} onChanged={(): void => void refresh()} />
           {/* Feature 091 / P7b — the twin of `organization.detail.after`. **One mount**: the
               member carries no prop that could tell two mounts apart, so a second one would
               render every contribution twice; its own member rather than shared with the
@@ -927,6 +923,7 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
             <OrdersPanel customerId={id} />
             <QuoteRequestsPanel customerId={id} />
             <CartsPanel customerId={id} />
+            <ConsentsPanel customerId={id} />
           </div>
         ) : null}
 

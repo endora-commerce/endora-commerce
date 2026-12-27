@@ -17,7 +17,8 @@ export { knownKey, type KnownAddressStore } from './known-addresses.js';
  * - another path ⇒ a move, recorded by one `url_redirect.automatic.record` Command per page.
  *
  * Two ways in. The **fast path**: an owner's change event puts the ids its source reads from the
- * payload (`changedIds`, T089a) — or {@link PENDING_ALL} where the source cannot say — in
+ * payload (`changedIds`, T089a) — a channel ({@link pendingChannel}) where every entity on it may
+ * have moved, or {@link PENDING_ALL} where the source cannot say — in
  * `url_redirects:reconcile-pending:<type>`, nothing for an event that cannot move an address, and
  * one de-duplicated job drains the set ({@link AddressReconcileService.drain}). The **guarantee**:
  * every 15 minutes every tracking source's `listAddresses` is paged on every active channel
@@ -32,6 +33,18 @@ export { knownKey, type KnownAddressStore } from './known-addresses.js';
 
 /** The pending-set member that asks for the whole type: an event whose source does not say which ids it moved. */
 export const PENDING_ALL = '*';
+
+const PENDING_CHANNEL_PREFIX = 'channel:';
+
+/** The pending-set member that asks for every entity of the type on one channel (issue #2966). */
+export function pendingChannel(channelId: string): string {
+  return `${PENDING_CHANNEL_PREFIX}${channelId}`;
+}
+
+/** The channel a member asks for, or `null` for an id or {@link PENDING_ALL}. */
+export function channelOfPending(member: string): string | null {
+  return member.startsWith(PENDING_CHANNEL_PREFIX) ? member.slice(PENDING_CHANNEL_PREFIX.length) : null;
+}
 
 /** Ids taken from the pending set at a time. */
 export const PENDING_BATCH = 500;
@@ -111,6 +124,7 @@ export class AddressReconcileService {
   /**
    * The fast path's job for one type: drains the pending set in batches. Ids are put back when a
    * batch fails, so a retry of the job finds them; a type waiting for a baseline gets one instead.
+   * Channels and the whole type are read once each, after the ids; the whole type covers both.
    */
   async drain(entityType: string): Promise<ReconcileReport> {
     await this.deps.beforeRun?.();
@@ -122,16 +136,32 @@ export class AddressReconcileService {
       await this.deps.state.clearBaseline(entityType);
     }
     let all = false;
+    const channels = new Set<string>();
     for (;;) {
       const ids = await this.deps.state.popPending(entityType, PENDING_BATCH);
       if (ids.length === 0) break;
       try {
         if (ids.includes(PENDING_ALL)) all = true;
-        const named = ids.filter((id) => id !== PENDING_ALL);
+        for (const id of ids) {
+          const channelId = channelOfPending(id);
+          if (channelId !== null) channels.add(channelId);
+        }
+        const named = ids.filter((id) => id !== PENDING_ALL && channelOfPending(id) === null);
         if (named.length > 0 && !all) await this.ids(entry.source, named, report);
       } catch (err) {
-        await this.deps.state.addPending(entityType, ids);
+        await this.deps.state.addPending(entityType, [...new Set([...ids, ...[...channels].map(pendingChannel)])]);
         throw err;
+      }
+    }
+    if (!all) {
+      for (const channelId of [...channels]) {
+        try {
+          await this.wholeType(entry.source, 'record', report, channelId);
+        } catch (err) {
+          await this.deps.state.addPending(entityType, [...channels].map(pendingChannel));
+          throw err;
+        }
+        channels.delete(channelId);
       }
     }
     if (all) {
@@ -160,10 +190,12 @@ export class AddressReconcileService {
     return new Set((await this.deps.channels()).filter((c) => c.active).map((c) => c.id));
   }
 
-  private async wholeType(source: UrlAddressSource, mode: Mode, report: ReconcileReport): Promise<void> {
+  /** Every entity of the type on every active channel, or on `only`, when that one is active. */
+  private async wholeType(source: UrlAddressSource, mode: Mode, report: ReconcileReport, only?: string): Promise<void> {
     const list = source.listAddresses;
     if (list === undefined) return;
     for (const channelId of await this.activeChannels()) {
+      if (only !== undefined && channelId !== only) continue;
       let cursor: string | null = null;
       do {
         const page: { readonly items: readonly TrackedAddress[]; readonly next: string | null } = await list.call(source, channelId, cursor, this.pageSize);
@@ -280,7 +312,10 @@ export class ReconcileBaselineTracker {
 
 /**
  * The reconcile's Redis state (`data-model.md` §6): `url_redirects:reconcile-pending:<type>`, a set
- * of pending ids, and `url_redirects:reconcile-baseline`, the set of types waiting for a baseline.
+ * of pending ids; `url_redirects:reconcile-pending-channels:<type>`, the channels asked for whole;
+ * and `url_redirects:reconcile-baseline`, the set of types waiting for a baseline. The channels have
+ * a set of their own because a worker of the release before them reads every member of the first as
+ * an entity id, and an owner's query fails on one that is none (issue #2966).
  * `prefix` is `url_redirects:`; a test gives its own so a parallel file cannot drain its ids.
  */
 export class RedisReconcileState implements ReconcileState {
@@ -293,16 +328,25 @@ export class RedisReconcileState implements ReconcileState {
     return `${this.prefix}reconcile-pending:${entityType}`;
   }
 
+  private pendingChannelsKey(entityType: string): string {
+    return `${this.prefix}reconcile-pending-channels:${entityType}`;
+  }
+
   private get baselineKey(): string {
     return `${this.prefix}reconcile-baseline`;
   }
 
   async addPending(entityType: string, ids: readonly string[]): Promise<void> {
-    if (ids.length > 0) await this.redis.sadd(this.pendingKey(entityType), ...ids);
+    const channels = ids.flatMap((id) => channelOfPending(id) ?? []);
+    const others = ids.filter((id) => channelOfPending(id) === null);
+    if (others.length > 0) await this.redis.sadd(this.pendingKey(entityType), ...others);
+    if (channels.length > 0) await this.redis.sadd(this.pendingChannelsKey(entityType), ...channels);
   }
 
   async popPending(entityType: string, count: number): Promise<string[]> {
-    return (await this.redis.spop(this.pendingKey(entityType), count)) ?? [];
+    const ids = (await this.redis.spop(this.pendingKey(entityType), count)) ?? [];
+    if (ids.length > 0) return ids;
+    return ((await this.redis.spop(this.pendingChannelsKey(entityType), count)) ?? []).map(pendingChannel);
   }
 
   async markBaseline(entityTypes: readonly string[]): Promise<void> {

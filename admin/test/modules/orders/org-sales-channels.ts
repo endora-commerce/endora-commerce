@@ -5,21 +5,21 @@
  * assigned; `assigned` narrows that.
  */
 export function orgSalesChannels(
-  channels: ReadonlyArray<{ id: string; code: string; name: Record<string, string>; active: boolean }>,
+  channels: ReadonlyArray<{ id: string; code: string; name: Record<string, string>; active: boolean; defaultCurrency?: string }>,
   assigned: readonly string[] = channels.map((c) => c.id),
   organizationId = 'org-1',
 ): {
   data: {
     organizationId: string;
     assignedSalesChannelIds: string[];
-    options: Array<{ id: string; code: string; name: Record<string, string>; active: boolean; systemDefault: boolean }>;
+    options: Array<{ id: string; code: string; name: Record<string, string>; active: boolean; systemDefault: boolean; defaultCurrency: string }>;
   };
 } {
   return {
     data: {
       organizationId,
       assignedSalesChannelIds: [...assigned],
-      options: channels.map((c) => ({ ...c, systemDefault: false })),
+      options: channels.map((c) => ({ ...c, defaultCurrency: c.defaultCurrency ?? 'PLN', systemDefault: false })),
     },
   };
 }

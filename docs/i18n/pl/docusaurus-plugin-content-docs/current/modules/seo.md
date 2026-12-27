@@ -482,7 +482,8 @@ dodaje. Ustawienie jest domyślnie puste, a plik składa się wtedy z samej czę
 
 1. **Część generowana przez sklep**: nazwa sklepu jako nagłówek, linki do jego głównych
    publicznych stron — strony głównej, katalogu, strony kontaktowej, bloga — oraz link do mapy
-   witryny kanału, każdy z pełnym adresem.
+   witryny kanału, każdy z pełnym adresem. Gdy język domyślny kanału ma prefiks w ścieżce, strony są
+   linkowane pod nim (`/pl/catalog`), więc żaden link nie odpowiada przekierowaniem.
 2. **Pusty wiersz.**
 3. **Twój tekst**, dokładnie tak, jak został wpisany — opis sklepu, linki do stron, które
    asystent powinien przeczytać w pierwszej kolejności, wszystko, na co pozwala konwencja.
@@ -658,8 +659,9 @@ zasad.
   więcej.
 
 Gdy wersja językowa zostaje pominięta, także wersja w języku domyślnym, pozostałe przestają ją
-wskazywać, a jeśli była to wersja w języku domyślnym, nie wskazują też `x-default`. Strona, której
-został tylko własny język, nie wskazuje żadnego innego.
+wskazywać, a jeśli była to wersja w języku domyślnym, nie wskazują też `x-default`. Strona w jednym
+tylko języku, od początku albo po pominięciu pozostałych, nie wskazuje żadnych wersji językowych, ani
+siebie, ani `x-default`, tak jak jej wpis w mapie witryny nie wskazuje żadnych.
 
 **Gdy moduł `seo` jest wyłączony**, własne ustawienia strony, *Domyślna dyrektywa dla robotów* i
 *Nie indeksuj filtrowanych list* przestają działać, nie ma mapy witryny, a dawne adresy produktów,
@@ -924,6 +926,11 @@ layoutu — a znacznik strony emituj tylko wtedy, gdy `head.robots` nie jest `nu
 stosuje najbardziej restrykcyjny z nich. Wspólne wektory testowe to `PAGE_HEAD_VECTORS` w
 `@endora-commerce/contracts/seo-page-head.vectors`.
 
+Zanim przekażesz alternatywy jako `own`, przepuść je przez mapę publicznych reguł przekierowań kanału:
+pomiń każdy język, którego adres obejmuje publiczna reguła, a `x-default` razem z językiem domyślnym,
+tak jak sklep referencyjny w `lib/seo/hreflang-redirects.ts`. Mapa witryny też pomija te języki;
+zasadę opisuje strona modułu *Przekierowania URL*, *Mapy witryny*.
+
 ## Wyznaczanie meta tagów
 
 ### Produkty: zakres globalny, kanału, kanału × języka
@@ -967,9 +974,17 @@ dowolnym zakresie, w transakcji wywołującego, bez własnego wpisu w dzienniku 
 zapis i duplikowanie z modułu `catalog`, które najpierw sprawdzają zakres.
 
 **Strona produktu je wyświetla.** Strona produktu w sklepie bierze tytuł, opis i znaczniki Open
-Graph z tego wyznaczania, dla kanału sprzedaży i języka żądania. Gdy moduł `seo` jest wyłączony,
-strona pokazuje metadane wyprowadzone z produktu, a po ponownym włączeniu modułu wszystkie
-nadpisania wracają.
+Graph z tego wyznaczania, dla kanału sprzedaży i języka żądania, z własnym adresem jako `og:url`.
+Gdy moduł `seo` jest wyłączony, strona pokazuje metadane wyprowadzone z produktu, a po ponownym
+włączeniu modułu wszystkie nadpisania wracają.
+
+**Tylko obraz, który podgląd linku może pobrać.** Każda strona sklepu wskazuje obraz Open Graph
+tylko wtedy, gdy jego adres jest adresem `http(s)`, po rozwinięciu adresu względnego względem
+originu strony, tak jak mapa witryny wymienia obrazy. Produkt, którego wyznaczony obraz taki nie
+jest, na przykład osadzony zastępczy SVG (`data:image/svg+xml,…`), wskazuje swój następny obraz,
+który jest: kolejne obrazy galerii w ich kolejności, a potem pozostałe obrazy. Gdy żadnego nie ma,
+strona nie ma `og:image` ani `twitter:image`. Dane strukturalne produktu wskazują te same obrazy
+oraz jego własny adres i pomijają pusty opis.
 
 ### Kategorie i strony CMS
 
@@ -988,8 +1003,9 @@ potwierdzenia, a **Użyj dziedziczonego** pyta przed usunięciem pokazanego nadp
 
 **Sklep je wyświetla.** Strona kategorii i strona CMS biorą tytuł, opis oraz tytuł, opis i obraz
 Open Graph z tych nadpisań w języku, w którym strona jest wyświetlana, pole po polu; pole bez
-nadpisania zachowuje własną wartość strony — nazwę kategorii jako tytuł, własny meta tytuł, opis i
-obraz udostępniania strony CMS. Kategoria bez nadpisania opisu oraz strona CMS bez nadpisania i bez
+nadpisania zachowuje własną wartość strony — nazwę kategorii jako tytuł i tytuł Open Graph, własny
+meta tytuł, opis i obraz udostępniania strony CMS. Strona kategorii zawsze ma znaczniki Open Graph:
+swoją nazwę i adres, z nadpisaniem lub bez. Kategoria bez nadpisania opisu oraz strona CMS bez nadpisania i bez
 własnego meta opisu nie mają opisu: ogólne zdanie o sklepie nigdy nie jest pokazywane jako ich opis.
 Strona CMS wybrana jako strona główna ma swoje nadpisania pod adresem `/`, a brakujący opis
 zastępuje tam ogólne zdanie o sklepie. Zapisanie lub usunięcie nadpisania usuwa z pamięci podręcznej sklepu kopię nadpisań
@@ -1012,8 +1028,9 @@ zakresu już nie ma. Nadpisania kategorii i stron CMS pozostają bez zmian. Meta
 były tylko w nadpisaniu dla języka, należy wprowadzić ponownie w kanale i języku albo w zakresie
 globalnym.
 
-Tytuł i opis są skracane do 60 / 160 znaków z wielokropkiem. Skracanie odbywa się w jednej funkcji
-pomocniczej, więc zmiany limitów SEO wprowadza się w jednym miejscu.
+Wyprowadzony tytuł jest skracany do najwyżej 60 znaków, a wyprowadzony opis do najwyżej 160, na
+końcu słowa i z wielokropkiem. Wyprowadzony opis produktu podlega tej samej regule. Skracanie
+odbywa się w jednej funkcji pomocniczej, więc zmiany limitów SEO wprowadza się w jednym miejscu.
 
 ## Cofanie importu
 
@@ -1218,8 +1235,9 @@ dostępny: odpowiedzi nie da się udzielić tylko dla `sitemap-pages.xml`, któr
 referencyjny odpowiada dla tego pliku `503`. Gdy *Przekierowania URL* są wyłączone, nie ma reguł do
 odczytania i budowanie się udaje.
 
-Przekierowania, które produkty, kategorie i wpisy na blogu zachowują ze swoich dawnych kluczy URL, zależą od
-przełącznika tego modułu; reguły *Przekierowań URL* nie. Wyłączenie `seo` nie
+Przekierowania, które produkty i wpisy na blogu zachowują ze swoich dawnych kluczy URL, zależą od
+przełącznika tego modułu; reguły *Przekierowań URL* nie. Dawne pisownie kategorii działają niezależnie
+od tego przełącznika: należą do kategorii, nie do `seo`. Wyłączenie `seo` nie
 zatrzymuje tych reguł, a wyłączenie Przekierowań URL nie zatrzymuje przekierowań z dawnych kluczy:
 oba przełączniki są niezależne.
 

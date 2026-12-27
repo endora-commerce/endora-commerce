@@ -113,6 +113,7 @@ import {
   type OwnerClaim,
 } from './lib/registration-owners.js';
 import { reportReadSize, type ReadCoverage } from './lib/read-size.js';
+import { parseSource, withSharedParses } from '@endora-commerce/cli/lib/parsed-source.js';
 import {
   calleeTail,
   moduleOf,
@@ -275,6 +276,9 @@ export const PLATFORM_OWNED_NAMES: ReadonlySet<string> = new Set([
   // `composeSalesChannelsKernel` and sealed after boot. `product_visibility_rules` registers its
   // website-rule governor into it from a boot hook; no module owns the name.
   'salesChannelMembershipGovernors',
+  // Issue #3268 — the membership admission-check contribution point, composed the same way.
+  // `catalog` registers its URL-key check into it from a boot hook.
+  'salesChannelMembershipAdmissionChecks',
   // Feature 154 — the sales-channel access rule (`SalesChannelAccessPort`) and
   // the invalidating half of its per-Organization cache, both composed off
   // `composeSalesChannelsKernel` and contributed by both roots. The rule is a
@@ -1370,7 +1374,7 @@ export function importedContributionSeams(
 ): ImportedContributionSeam[] {
   const moduleId = moduleOf(file, hostResident);
   if (moduleId === null) return [];
-  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
+  const sf = parseSource(file, source);
 
   /** Imported binding → the module whose sources it comes from. */
   const imported = new Map<string, string>();
@@ -1680,7 +1684,7 @@ export const ROOT_DIVERGENCE_ALLOWED: Readonly<Record<string, string>> = {};
  * name this check can reason about.
  */
 export function rootRegisteredNames(source: string, file: string): string[] {
-  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
+  const sf = parseSource(file, source);
   const names: string[] = [];
   const collect = (literal: ts.ObjectLiteralExpression): void => {
     for (const property of literal.properties) {
@@ -1949,7 +1953,7 @@ function isRead(input: RootCheckInput, name: string): boolean {
  * access on a cradle.
  */
 export function platformReadNames(source: string, file: string): string[] {
-  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
+  const sf = parseSource(file, source);
   const strip = (node: ts.Expression): ts.Expression => {
     let current = node;
     while (
@@ -2376,14 +2380,16 @@ async function main(): Promise<void> {
     process.exit(2);
   }
   const kernelNames = new Set<string>();
-  for (const file of kernelFiles) {
-    const source = readFileSync(file, 'utf8');
-    // Both shapes, because the kernel writes both: `container.register({ … })`
-    // in `registerOrm` (which `rootRegisteredNames` reads) and the module-facing
-    // `di.register` / `di.providePort` spellings.
-    for (const name of rootRegisteredNames(source, file)) kernelNames.add(name);
-    for (const name of registeredNames(source, file)) kernelNames.add(name);
-  }
+  withSharedParses(() => {
+    for (const file of kernelFiles) {
+      const source = readFileSync(file, 'utf8');
+      // Both shapes, because the kernel writes both: `container.register({ … })`
+      // in `registerOrm` (which `rootRegisteredNames` reads) and the module-facing
+      // `di.register` / `di.providePort` spellings.
+      for (const name of rootRegisteredNames(source, file)) kernelNames.add(name);
+      for (const name of registeredNames(source, file)) kernelNames.add(name);
+    }
+  });
 
   // The names the installed extension packages register (feature 080, T034).
   //
@@ -2447,20 +2453,22 @@ async function main(): Promise<void> {
    * refused with a better message.
    */
   const moduleEntryPoints = new Map<string, string>();
-  for (const file of files) {
-    const source = readFileSync(file, 'utf8');
-    const moduleId = moduleOf(file, layout.hostResidentModules);
-    if (moduleId === null) continue;
-    if (
-      !moduleEntryPoints.has(moduleId) &&
-      declaresRegisterModule(source)
-    ) {
-      moduleEntryPoints.set(moduleId, file);
+  withSharedParses(() => {
+    for (const file of files) {
+      const source = readFileSync(file, 'utf8');
+      const moduleId = moduleOf(file, layout.hostResidentModules);
+      if (moduleId === null) continue;
+      if (
+        !moduleEntryPoints.has(moduleId) &&
+        declaresRegisterModule(source)
+      ) {
+        moduleEntryPoints.set(moduleId, file);
+      }
+      for (const name of registeredNames(source, file)) treeClaims.push({ name, moduleId });
+      resolutions.push(...resolvedNames(source, file, layout.hostResidentModules));
+      seams.push(...importedContributionSeams(source, file, layout.hostResidentModules));
     }
-    for (const name of registeredNames(source, file)) treeClaims.push({ name, moduleId });
-    resolutions.push(...resolvedNames(source, file, layout.hostResidentModules));
-    seams.push(...importedContributionSeams(source, file, layout.hostResidentModules));
-  }
+  });
   // The tree wins a collision, as it does in `check-module-boundary`'s table
   // map: two registrations of one name is a `DuplicateRegistrationError` the
   // container raises for itself, and until it does, a stranger must not take a
@@ -2536,15 +2544,17 @@ async function main(): Promise<void> {
   // platform sweep asks is "does a module own this name at all", and a
   // `ctx.di.register` default is enough to answer yes (D-73).
   const moduleOwnedNames = new Map<string, string>();
-  for (const [moduleId, file] of moduleEntryPoints) {
-    const source = readFileSync(file, 'utf8');
-    for (const name of providedPortNames(source, file)) {
-      moduleRegistered.set(name, moduleId);
+  withSharedParses(() => {
+    for (const [moduleId, file] of moduleEntryPoints) {
+      const source = readFileSync(file, 'utf8');
+      for (const name of providedPortNames(source, file)) {
+        moduleRegistered.set(name, moduleId);
+      }
+      for (const name of registeredNames(source, file)) {
+        moduleOwnedNames.set(name, moduleId);
+      }
     }
-    for (const name of registeredNames(source, file)) {
-      moduleOwnedNames.set(name, moduleId);
-    }
-  }
+  });
   // A package's names belong in both, for the reason the tree's do: a gated
   // port of a package is a gate like any other, and a `PLATFORM_OWNED_NAMES`
   // entry a package owns is a module-owned name laundering a cross-module edge

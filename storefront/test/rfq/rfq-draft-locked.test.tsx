@@ -43,8 +43,8 @@ function renderLine(input: { pl: boolean; allowed: boolean; item?: RfqDraftItem 
 
 describe('DraftLine — proposals allowed (US4 #1)', () => {
   it.each([
-    [true, 'Proponowana cena'],
-    [false, 'Proposed price'],
+    [true, 'Proponowana cena netto'],
+    [false, 'Proposed price net'],
   ])('shows the proposed-price input (pl=%s)', (pl, label) => {
     const html = renderLine({ pl, allowed: true });
     expect(html).toContain(`aria-label="${label}"`);
@@ -54,8 +54,8 @@ describe('DraftLine — proposals allowed (US4 #1)', () => {
 
 describe('DraftLine — proposals locked (US4 #2, FR-021)', () => {
   it.each([
-    [true, 'Proponowana cena', 'Cena katalogowa'],
-    [false, 'Proposed price', 'Catalogue price'],
+    [true, 'Proponowana cena netto', 'Cena katalogowa netto'],
+    [false, 'Proposed price net', 'Catalogue price net'],
   ])('hides the input and shows the catalogue price read-only (pl=%s)', (pl, inputLabel, readOnlyLabel) => {
     const html = renderLine({ pl, allowed: false });
     expect(html).not.toContain(`aria-label="${inputLabel}"`);
@@ -73,7 +73,7 @@ describe('DraftLine — proposals locked (US4 #2, FR-021)', () => {
       allowed: false,
       item: { ...line, unitPrice: null },
     });
-    expect(html).not.toContain('aria-label="Proposed price"');
+    expect(html).not.toContain('aria-label="Proposed price net"');
     expect(html).toContain('Price on request');
   });
 });

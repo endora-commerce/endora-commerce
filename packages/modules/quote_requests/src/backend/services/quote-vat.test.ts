@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { OrderItemRecord } from '@endora-commerce/contracts';
+import type { CatalogProductReadPort, OrderItemRecord, ProductTaxRateResolver, ProductType } from '@endora-commerce/contracts';
 import { readQuoteVat, vatOfOrderedQuote, type QuoteVatSource } from './quote-vat.js';
 
 /** Issue #3166 — a quote that became an order shows the VAT its order was placed with. */
@@ -48,11 +48,55 @@ describe('readQuoteVat', () => {
     convertedOrderId,
   });
 
-  it('reads all the orders once, and the present rate once per organization that needs it', async () => {
-    const listItemsForOrders = vi.fn(async () => [line('p', '0.0000', 'order-1'), line('p', '0.2300', 'order-2')]);
-    const currentRate = vi.fn(async (organizationId: string) => (organizationId === 'org-a' ? 0.23 : 0));
+  const products = (types: Record<string, ProductType> = {}) => ({
+    findByIds: vi.fn(async (ids: readonly string[]) =>
+      ids.flatMap((id) => (types[id] ? [{ id, type: types[id] }] : [])),
+    ) as unknown as CatalogProductReadPort['findByIds'],
+  });
+  /** One rate per product class for every Organization, 0 where the Organization is named exempt. */
+  const ratesOf = (rates: Partial<Record<ProductType, number>>, exempt: string[] = []) =>
+    vi.fn(async (input: Parameters<ProductTaxRateResolver>[0]) =>
+      new Map(input.productTypes.map((type) => [type, exempt.includes(input.organizationId ?? '') ? 0 : (rates[type] ?? 0)])),
+    );
+  const noOrders = { listItemsForOrders: vi.fn(async () => []) };
+
+  // Issue #3290.
+  it('shows each line of an open quote at the rate of its product', async () => {
     const vat = await readQuoteVat(
-      { orders: { listItemsForOrders }, currentRate },
+      { orders: noOrders, products: products({ goods: 'simple', course: 'virtual' }), productTaxRates: ratesOf({ simple: 0.23, virtual: 0.08 }) },
+      [quote('both', 'org-a'), quote('course-only', 'org-a')],
+      (id) => (id === 'both' ? ['goods', 'course'] : ['course']),
+    );
+    expect(vat.get('both')).toMatchObject({ status: 'mixed', taxRate: 0 });
+    expect(['goods', 'course'].map((id) => vat.get('both')!.rateOf(id))).toEqual([0.23, 0.08]);
+    expect(vat.get('course-only')).toMatchObject({ status: 'single', taxRate: 0.08 });
+  });
+
+  it('is one rate of 0 for an exempt buyer, whatever the products', async () => {
+    const vat = await readQuoteVat(
+      { orders: noOrders, products: products({ goods: 'simple', course: 'virtual' }), productTaxRates: ratesOf({ simple: 0.23, virtual: 0.08 }, ['org-a']) },
+      [quote('q', 'org-a')],
+      () => ['goods', 'course'],
+    );
+    expect(vat.get('q')).toMatchObject({ status: 'single', taxRate: 0 });
+  });
+
+  it('takes the `simple` class for a product the catalogue no longer has and for a quote without lines', async () => {
+    const vat = await readQuoteVat(
+      { orders: noOrders, products: products({ course: 'virtual' }), productTaxRates: ratesOf({ simple: 0.23, virtual: 0.08 }) },
+      [quote('gone', 'org-a'), quote('empty', 'org-b')],
+      (id) => (id === 'gone' ? ['deleted', 'course'] : []),
+    );
+    expect(['deleted', 'course'].map((id) => vat.get('gone')!.rateOf(id))).toEqual([0.23, 0.08]);
+    expect(vat.get('empty')).toMatchObject({ status: 'single', taxRate: 0.23 });
+  });
+
+  it('reads all the orders once, and the products once, and the present rates once per organization that needs it', async () => {
+    const listItemsForOrders = vi.fn(async () => [line('p', '0.0000', 'order-1'), line('p', '0.2300', 'order-2')]);
+    const productTaxRates = ratesOf({ simple: 0.23 }, ['org-b']);
+    const catalog = products({ p: 'simple' });
+    const vat = await readQuoteVat(
+      { orders: { listItemsForOrders }, products: catalog, productTaxRates },
       [
         quote('open-1', 'org-a'),
         quote('open-2', 'org-a'),
@@ -65,7 +109,8 @@ describe('readQuoteVat', () => {
     );
     expect(listItemsForOrders).toHaveBeenCalledTimes(1);
     expect(listItemsForOrders).toHaveBeenCalledWith(['order-1', 'order-2', 'order-gone']);
-    expect(currentRate.mock.calls.map(([id]) => id)).toEqual(['org-a', 'org-b']);
+    expect(catalog.findByIds).toHaveBeenCalledTimes(1);
+    expect(productTaxRates.mock.calls.map(([input]) => input.organizationId)).toEqual(['org-a', 'org-b']);
     expect([...vat].map(([id, { status, taxRate }]) => [id, status, taxRate])).toEqual([
       ['open-1', 'single', 0.23],
       ['open-2', 'single', 0.23],
@@ -78,7 +123,11 @@ describe('readQuoteVat', () => {
 
   it('does not ask orders where no quote became one', async () => {
     const listItemsForOrders = vi.fn(async () => []);
-    await readQuoteVat({ orders: { listItemsForOrders }, currentRate: async () => 0.23 }, [quote('q', 'org-a')], () => []);
+    await readQuoteVat(
+      { orders: { listItemsForOrders }, products: products(), productTaxRates: ratesOf({ simple: 0.23 }) },
+      [quote('q', 'org-a')],
+      () => [],
+    );
     expect(listItemsForOrders).not.toHaveBeenCalled();
   });
 });

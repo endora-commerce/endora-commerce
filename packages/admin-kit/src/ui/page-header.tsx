@@ -91,7 +91,8 @@ export function PageHeader({
         )}
         {description ? <p className="line-clamp-1 text-sm text-muted-foreground">{description}</p> : null}
       </div>
-      {actions ? <div className="flex items-center gap-2">{actions}</div> : null}
+      {/* Wraps: on a phone two actions can be wider than the screen, which clips them (issue #3277). */}
+      {actions ? <div className="flex min-w-0 flex-wrap items-center gap-2">{actions}</div> : null}
     </header>
   );
 }

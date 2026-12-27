@@ -176,7 +176,9 @@ export function RecentImports(): ReactNode {
           <ul className="list-disc space-y-0.5 pl-5 tabular-nums">
             <li>{tPlural('seo', 'recentImports.confirm.created', entry.counts.created)}</li>
             <li>{tPlural('seo', 'recentImports.confirm.updated', entry.counts.updated)}</li>
-            <li>{tPlural('seo', 'recentImports.confirm.removed', entry.counts.removed)}</li>
+            {entry.counts.removed > 0 ? (
+              <li>{tPlural('seo', 'recentImports.confirm.removed', entry.counts.removed)}</li>
+            ) : null}
           </ul>
           <p className="text-muted-foreground">{t('recentImports.confirm.conflictNote')}</p>
         </div>

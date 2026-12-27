@@ -3,7 +3,7 @@ import type { EmailMailerSendInput } from '@endora-commerce/contracts';
 /**
  * Invitation email template (T178 / FR-043).
  *
- * Pure builder — takes the raw token (returned by InvitationService.invite)
+ * Pure builder — takes the redemption link ({@link invitationLinkOf})
  * plus the surrounding context, returns the EmailMailerSendInput an Org Admin
  * can dispatch via any Mailer. Kept template-y on purpose: production can
  * swap in an HTML renderer by widening Mailer; today the plain-text body
@@ -12,7 +12,6 @@ import type { EmailMailerSendInput } from '@endora-commerce/contracts';
 
 export interface BuildInvitationEmailInput {
   invitationId: string;
-  rawToken: string;
   inviteeEmail: string;
   inviterName: string;
   organizationName: string;
@@ -25,15 +24,28 @@ export interface BuildInvitationEmailInput {
   /** The role the invitation names, for the delivery metadata. */
   organizationRoleId: string;
   expiresAt: Date;
+  /** {@link invitationLinkOf}'s. */
+  acceptUrl: string;
+}
+
+export interface InvitationLinkInput {
+  rawToken: string;
   /** Storefront base URL used to build the redemption link. */
   acceptBaseUrl: string;
   /** Puts the storefront language prefix on the page path (feature 167, FR-034); absent: the logical path. */
   pagePath?: (path: string) => string;
 }
 
-export function buildInvitationEmail(input: BuildInvitationEmailInput): EmailMailerSendInput {
+/**
+ * The redemption link. It holds the raw token, so it goes into the message and
+ * never into `meta`, which the delivery log keeps.
+ */
+export function invitationLinkOf(input: InvitationLinkInput): string {
   const path = `/invitations/${input.rawToken}/accept`;
-  const acceptUrl = `${trimSlash(input.acceptBaseUrl)}${input.pagePath ? input.pagePath(path) : path}`;
+  return `${trimSlash(input.acceptBaseUrl)}${input.pagePath ? input.pagePath(path) : path}`;
+}
+
+export function buildInvitationEmail(input: BuildInvitationEmailInput): EmailMailerSendInput {
   const roleLabel = input.roleLabel;
   const expiresOn = input.expiresAt.toISOString().slice(0, 10);
 
@@ -44,7 +56,7 @@ export function buildInvitationEmail(input: BuildInvitationEmailInput): EmailMai
     `as ${roleLabel}.`,
     ``,
     `Accept the invitation here (link expires ${expiresOn}):`,
-    acceptUrl,
+    input.acceptUrl,
     ``,
     `If you did not expect this email, you can safely ignore it — the link will`,
     `expire on its own and no account will be created.`,
@@ -61,7 +73,6 @@ export function buildInvitationEmail(input: BuildInvitationEmailInput): EmailMai
       organizationName: input.organizationName,
       organizationRoleId: input.organizationRoleId,
       expiresAt: input.expiresAt.toISOString(),
-      acceptUrl,
     },
   };
 }

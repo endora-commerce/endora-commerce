@@ -92,7 +92,10 @@ async function openEdit(): Promise<HTMLFormElement> {
 }
 
 async function openSection(form: HTMLElement): Promise<void> {
-  fireEvent.click(await within(form).findByRole('button', { name: new RegExp(tr('categories.urlKeys.title')) }));
+  const toggle = await within(form).findByRole('button', { name: new RegExp(tr('categories.urlKeys.title')) });
+  // The section opens once its keys are read.
+  await waitFor(() => expect(toggle).not.toHaveAttribute('aria-disabled'));
+  fireEvent.click(toggle);
 }
 
 beforeEach(() => {

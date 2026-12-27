@@ -137,12 +137,17 @@ describe('sample order texts accept labels', () => {
       subtotal: 'Zwischensumme',
       tax: 'MwSt.',
       delivery: 'Versand',
+      paymentSurcharge: 'Zahlungszuschlag',
       total: 'Gesamt',
     });
     expect(text).toBe(
-      ['  Zwischensumme: 99.99 PLN', '  MwSt.: 23.00 PLN', '  Versand: 15.00 PLN', '  Gesamt: 137.99 PLN'].join(
-        '\n',
-      ),
+      [
+        '  Zwischensumme: 99.99 PLN',
+        '  MwSt.: 23.00 PLN',
+        '  Versand: 15.00 PLN',
+        '  Zahlungszuschlag: 5.00 PLN',
+        '  Gesamt: 142.99 PLN',
+      ].join('\n'),
     );
   });
 
@@ -151,7 +156,7 @@ describe('sample order texts accept labels', () => {
   });
 
   it('keeps the code tier without labels', () => {
-    expect(sampleOrderSummaryText('pl-PL')).toContain('  Suma częściowa: 99.99 PLN');
+    expect(sampleOrderSummaryText('pl-PL')).toContain('  Suma częściowa netto: 99.99 PLN');
     expect(sampleOrderDiscountsText('en-US')).toBe('  none');
   });
 });

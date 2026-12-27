@@ -2,10 +2,11 @@ import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { RotateCw, Signpost } from 'lucide-react';
 import type { UrlRedirectChannelStatus } from '@endora-commerce/contracts';
-import { ApiError, formatDateTime } from '@endora-commerce/admin-kit/lib';
+import { ApiError, formatDateTime, useAdminName } from '@endora-commerce/admin-kit/lib';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { Alert, AlertDescription, Badge, Button, Card, CardContent, EmptyState, PageHeader, Skeleton } from '@endora-commerce/admin-kit/ui';
 import { adminLanguageToLocale, contentLanguageName, useBreadcrumbTrail } from '@endora-commerce/admin-kit/components';
+import { LoopNote } from '../components/LoopNote.js';
 import { SectionTabs } from '../components/SectionTabs.js';
 import { listChannelStatus } from '../lib/api.js';
 import { channelWarningLabels, healthLabels } from '../lib/labels.js';
@@ -88,6 +89,7 @@ export function ChannelStatus(): ReactNode {
 function ChannelCard({ channel }: { readonly channel: UrlRedirectChannelStatus }): ReactNode {
   const t = useTranslation('url_redirects');
   const { language } = useTranslationContext();
+  const adminName = useAdminName();
   const headingId = useId();
   const number = useMemo(() => new Intl.NumberFormat(adminLanguageToLocale(language)), [language]);
   const shown = channel.warnings.slice(0, WARNINGS_SHOWN);
@@ -98,9 +100,10 @@ function ChannelCard({ channel }: { readonly channel: UrlRedirectChannelStatus }
       <CardContent className="p-4">
         <section aria-labelledby={headingId} className="space-y-4">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 id={headingId} className="font-mono text-base font-semibold">
-              {channel.code}
+            <h2 id={headingId} className="text-base font-semibold">
+              {adminName(channel.name, channel.code)}
             </h2>
+            <span className="font-mono text-xs text-muted-foreground">{channel.code}</span>
             {channel.active ? null : <Badge variant="secondary">{t('status.inactive')}</Badge>}
             {channel.anonymousAccess ? null : <Badge variant="outline">{t('status.closed')}</Badge>}
           </div>
@@ -158,7 +161,8 @@ function ChannelCard({ channel }: { readonly channel: UrlRedirectChannelStatus }
                 {shown.map((warning, index) => (
                   // A rule may carry several warnings, so the position keys the entry.
                   <li key={`${index}:${warning.ruleId ?? ''}:${warning.code}`} className="py-1.5">
-                    <WarningEntry warning={warning} />
+                    <WarningEntry warning={warning} />{' '}
+                    <LoopNote loopWith={warning.loopWith} />
                   </li>
                 ))}
               </ul>

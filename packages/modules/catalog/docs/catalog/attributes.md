@@ -218,8 +218,8 @@ page's category, its search text and every selected filter except the
 ones on the option's own attribute. Values of
 one attribute are alternatives, so selecting one leaves the other
 values' counts unchanged; selecting a value of one attribute narrows
-the counts of every other attribute. The price range does not
-change the counts. The rules are on the Catalog page, under
+the counts of every other attribute. The price range narrows them
+too. The rules are on the Catalog page, under
 [Facet counts](../catalog.md#facet-counts).
 
 ### PDP "Parametry produktu" tab

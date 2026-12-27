@@ -24,13 +24,15 @@ import {
   LISTING_DEFAULT_PAGE_SIZE,
   type CategoryKeyResolution,
 } from '@endora-commerce/contracts';
+import { PageLanguagePathsMarker } from '../../../../components/PageLanguagePathsMarker';
+import { pageLanguagePaths } from '../../../../lib/i18n/page-languages';
 import { getServerContext } from '../../../../lib/server-context';
 import { notFoundOrRedirect } from '../../../../lib/redirects/lazy-resolve';
 import { tForLocale } from '../../../../lib/i18n/messages';
 import { parseCatalogPriceQuery } from '../../../../lib/catalog-price-query';
 import { getCategoryLandingPages } from '../../../../lib/api/filter-landing-pages';
 import { routeSegment } from '../../../../lib/route-segment';
-import { categoryNodeById } from '../../../../lib/catalog/category-tree';
+import { categoryAncestorCrumbs, categoryNodeById } from '../../../../lib/catalog/category-tree';
 import { landingHrefOf, landingRedirectFor } from '../../../../lib/catalog/landing-pages';
 import { collectAttributeFilters, parseChromeQuery } from '../../../../lib/catalog/listing-query';
 import { localizedPath } from '../../../../lib/i18n/navigation';
@@ -130,11 +132,10 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
   const pageHead = pageHeadMetadata({ canonical: ownCanonical, languages }, { listingNoindex: filtersNoindex, directives });
   // A category has a description only when an override gives it one, on every page number: `null`
   // keeps the layout's general sentence about the shop off a page about one category (issue #2955).
+  // Issue #3213 — and a sharing card of its own, its name and its address, as a filter landing page
+  // has, whatever is overridden: the SEO screen lists the name as its effective Open Graph title.
   const head = listingPageHeadFields(
-    withSeoMetaOverrides({ title: node.name, description: null }, overrides, {
-      title: node.name,
-      url: ownCanonical,
-    }),
+    withSeoMetaOverrides({ title: node.name, description: null, openGraph: { title: node.name, url: ownCanonical } }, overrides),
     page,
     t,
   );
@@ -177,7 +178,7 @@ export default async function CategoryPage({ params, searchParams }: PageProps):
   // Spec 221 (FR-002 – FR-004) — `page` before the key, on the raw query.
   const pageRequest = readListingPageRequest(sp, { textQuery: false });
   // Spec 213 — like every 404 of this route, a redirect rule for the address may still answer it.
-  if (pageRequest.param.kind === 'not-found') return await notFoundOrRedirect();
+  if (pageRequest.param.kind === 'not-found') return await notFoundOrRedirect({ onlyPageNumber: true });
   const pageRedirect = pageRequest.param.kind === 'redirect' ? pageRequest.param : null;
 
   const priceQuery = parseCatalogPriceQuery(sp);
@@ -226,11 +227,17 @@ export default async function CategoryPage({ params, searchParams }: PageProps):
   // read needs the Global key, not the node. The no-op `catch` only keeps a page
   // that ends early (`notFound()`) from leaving it unhandled; it is awaited
   // with the listing below, where a failure still fails the page.
-  const filtersRead = getFilters(ctx, {
+  const { minPrice, maxPrice } = priceQuery;
+  const priceRange = minPrice !== undefined || maxPrice !== undefined ? { minPrice, maxPrice } : null;
+  const narrowing = {
     categorySlug: resolution.globalKey,
     ...(hasAttributeFilters ? { attributeFilters } : {}),
-  });
+    ...priceRange,
+  };
+  const filtersRead = getFilters(ctx, narrowing);
   filtersRead.catch(() => undefined);
+  // Issue #3437 — how many products a price range leaves in this category. Never rejects.
+  const rangeCountRead = priceRange === null ? null : getProductCount(narrowing, ctx).catch(() => null);
   // Spec 218 — the category's landing pages, for the links. Never rejects; empty with the module off.
   const landingPagesRead = getCategoryLandingPages(resolution.categoryId, ctx, modules);
 
@@ -244,7 +251,7 @@ export default async function CategoryPage({ params, searchParams }: PageProps):
   // the same introduction above every page is what pushes the grid out of
   // sight, so a request carrying a cursor, or for page 2 or more, does not read
   // it at all (spec 221 FR-014).
-  const [products, pageContent, filters, landingPages] = await Promise.all([
+  const [products, pageContent, filters, landingPages, rangeCount] = await Promise.all([
     listProducts(
       {
         categorySlug: resolution.globalKey,
@@ -264,47 +271,53 @@ export default async function CategoryPage({ params, searchParams }: PageProps):
     parsed.cursor || page >= 2 ? null : getCategoryPageContent(node.id, ctx),
     filtersRead,
     landingPagesRead,
+    rangeCountRead,
   ]);
   // Spec 221 (FR-003) — a page that holds nothing for this visitor is not found: from the page read,
   // never from the count, and here — before the count's boundary is returned — so the status is 404.
-  if (page >= 2 && products.data.length === 0) return await notFoundOrRedirect();
+  if (page >= 2 && products.data.length === 0) return await notFoundOrRedirect({ onlyPageNumber: true });
   const ratings = await readProductRatings(products.data.map((product) => product.id), { ctx, modules });
 
   // The categories under this one belong to its landing view, like its content: not to page 2 and
   // further, and not to a listing the visitor has narrowed.
-  const narrowed = hasAttributeFilters || priceQuery.minPrice !== undefined || priceQuery.maxPrice !== undefined;
+  const narrowed = hasAttributeFilters || priceRange !== null;
   const subcategories = parsed.cursor || page >= 2 || narrowed ? [] : node.children;
 
   // The page's own address: its effective key here, before the language prefix.
   const basePath = categoryLogicalPath(resolution.key);
 
   return (
-    <CategoryListing
-      locale={locale}
-      origin={(await pageOrigin()).toString()}
-      urlState={urlState}
-      salesChannelCode={ctx.salesChannelCode}
-      modules={modules}
-      heading={node.name}
-      productCount={node.productCount}
-      trail={[{ href: basePath, label: node.name }]}
-      products={products}
-      ratings={ratings}
-      filters={filters}
-      selected={attributeFilters}
-      chrome={parsed}
-      price={priceQuery}
-      basePath={basePath}
-      filterPath={basePath}
-      landingHref={landingHrefOf(landingPages)}
-      count={countRead}
-      intro={
-        <>
-          <SubcategoryLinks categories={subcategories} locale={locale} />
-          <CategoryContent content={pageContent?.content} language={pageContent?.language} />
-        </>
-      }
-      links={<LandingPageLinks pages={landingPages} locale={locale} />}
-    />
+    <>
+      <PageLanguagePathsMarker paths={await pageLanguagePaths()} />
+      <CategoryListing
+        locale={locale}
+        origin={(await pageOrigin()).toString()}
+        urlState={urlState}
+        salesChannelCode={ctx.salesChannelCode}
+        modules={modules}
+        heading={node.name}
+        // Under a price range, the products it leaves; no number while that is not known.
+        productCount={priceRange === null ? node.productCount : rangeCount}
+        // Issue #3213 — every category above this one, then this one.
+        trail={[...categoryAncestorCrumbs(tree, node.id), { href: basePath, label: node.name }]}
+        products={products}
+        ratings={ratings}
+        filters={filters}
+        selected={attributeFilters}
+        chrome={parsed}
+        price={priceQuery}
+        basePath={basePath}
+        filterPath={basePath}
+        landingHref={landingHrefOf(landingPages)}
+        count={countRead}
+        intro={
+          <>
+            <SubcategoryLinks categories={subcategories} locale={locale} />
+            <CategoryContent content={pageContent?.content} language={pageContent?.language} />
+          </>
+        }
+        links={<LandingPageLinks pages={landingPages} locale={locale} />}
+      />
+    </>
   );
 }

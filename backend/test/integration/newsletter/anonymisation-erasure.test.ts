@@ -49,6 +49,7 @@ describe('newsletter — erasure of an anonymised customer account (FR-029)', ()
       isPresent: () => effectiveState.isPresent('newsletter'),
       erasure: h.container.resolve('newsletterErasureService') as NewsletterMaintenanceJobDeps['erasure'],
       cleanup: h.container.resolve('newsletterConfirmationSendCleanupService') as NewsletterMaintenanceJobDeps['cleanup'],
+      links: h.container.resolve('newsletterAccountLinkService') as NewsletterMaintenanceJobDeps['links'],
       log: { warn: () => undefined },
     };
     return runWithoutTenantContext(() => runNewsletterMaintenanceJob(deps));
@@ -130,6 +131,22 @@ describe('newsletter — erasure of an anonymised customer account (FR-029)', ()
       }
     }
     await teardownBackendServer(h);
+  });
+
+  it('gives a subscriber whose address another account has verified since to that account, instead of erasing it', async () => {
+    const former = await account('former', true);
+    const holder = await account('holder', false);
+    const kept = await subscriberOf(former.id, holder.email);
+    const own = await subscriberOf(former.id, former.email);
+
+    await sweep();
+
+    expect(await exists(own)).toBe(false);
+    expect(await exists(kept)).toBe(true);
+    expect(await recordCount(kept)).toBe(1);
+    expect(await suppressed(holder.email)).toBe(false);
+    const [row] = await sql<Array<{ owner: string }>>(`select customer_account_id as owner from newsletter_subscribers where id = ?`, [kept]);
+    expect(row!.owner).toBe(holder.id);
   });
 
   it('erases the anonymised account’s subscriber and records in the sweep, keeps the address suppressed; an anonymous one with the same address stays', async () => {

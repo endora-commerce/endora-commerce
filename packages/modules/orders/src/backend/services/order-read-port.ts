@@ -18,6 +18,7 @@ import { Order } from '../entities/order.entity.js';
 import { OrderStatus } from '../entities/order-status.entity.js';
 import { OrderItem } from '../entities/order-item.entity.js';
 import { OrderAccessService } from './order-access-service.js';
+import { loadArrangedLinesForOrders, loadArrangedOrderLines } from './order-line-order.js';
 import type { OrderStatusGraphService } from './order-status-graph-service.js';
 import { isUuidShape } from '@endora-commerce/contracts';
 
@@ -253,22 +254,14 @@ export class OrderReadService implements OrderReadPort {
   }
 
   async listItems(orderId: string): Promise<OrderItemRecord[]> {
-    const items = await this.emFactory().find(
-      OrderItem,
-      { orderId },
-      { orderBy: { createdAt: 'asc', id: 'asc' } },
-    );
-    return items.map(toOrderItemRecord);
+    // Issue #3258 — the order page's order: an issued document numbers its lines from it.
+    const { lines } = await loadArrangedOrderLines(this.emFactory(), orderId);
+    return lines.map(toOrderItemRecord);
   }
 
   async listItemsForOrders(orderIds: readonly string[]): Promise<OrderItemRecord[]> {
     if (orderIds.length === 0) return [];
-    const items = await this.emFactory().find(
-      OrderItem,
-      { orderId: { $in: [...orderIds] } },
-      { orderBy: { orderId: 'asc', createdAt: 'asc', id: 'asc' } },
-    );
-    return items.map(toOrderItemRecord);
+    return (await loadArrangedLinesForOrders(this.emFactory(), orderIds)).map(toOrderItemRecord);
   }
 }
 
@@ -281,6 +274,7 @@ export function toOrderRecord(order: Order): OrderRecord {
     placedByCustomerAccountId: order.placedByCustomerAccountId,
     placedOnBehalfByAdminUserId: order.placedOnBehalfByAdminUserId ?? null,
     salesChannelId: order.salesChannelId,
+    language: order.language ?? null,
     status: order.status,
     paymentStatus: order.paymentStatus,
     deliveryAddress: order.deliveryAddress,
@@ -325,6 +319,7 @@ export function toOrderItemRecord(item: OrderItem): OrderItemRecord {
     orderId: item.orderId,
     productId: item.productId,
     productSnapshot: item.productSnapshot,
+    productNames: item.productNames ?? null,
     variantId: item.variantId ?? null,
     variantSnapshot: item.variantSnapshot ?? null,
     packagingUnitSnapshot: item.packagingUnitSnapshot ?? null,

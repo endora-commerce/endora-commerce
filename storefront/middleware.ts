@@ -8,6 +8,7 @@ import {
   type RedirectRequest,
   type TrailingSlashRedirect,
 } from '@endora-commerce/contracts/url-redirect-matcher';
+import type { BlogRouting } from '@endora-commerce/contracts';
 import { backendReachability } from './lib/api/backend-reachability';
 import {
   RETRY_AFTER_SECONDS,
@@ -44,6 +45,8 @@ import {
 } from './lib/seo/robots-directive';
 import { readRecentRedirectMap, readRedirectMap } from './lib/redirects/redirect-map';
 import { recordRedirectHit, scheduleTelemetryFlush } from './lib/redirects/telemetry';
+import { blogKeyHop } from './lib/redirects/blog-key-hop';
+import { productKeyHop } from './lib/redirects/product-key-hop';
 import {
   GONE_REQUEST_HEADER,
   NOT_FOUND_LOG_REQUEST_HEADER,
@@ -140,6 +143,12 @@ import {
  * rule answers, Next's own `308` is sent immediately after the rule step, with
  * nothing of this function's on it (research R-21). That runs whatever the
  * module's state, because the configuration change is static.
+ *
+ * A product's former URL keys are kept by `catalog`, not by a rule, so the map does not
+ * know them. Before any language redirect to a `/p/<key>` address, the product resolve is
+ * asked in the language it leads to, and a permanent answer is sent instead, in one hop
+ * (`lib/redirects/product-key-hop.ts`). That follows `seo`'s switch, as the product's
+ * own redirect does, whatever URL redirects' state.
  */
 export async function middleware(request: NextRequest, event?: NextFetchEvent): Promise<NextResponse> {
   // Spec 213 §5 — this runtime's rule-hit counts, flushed after the answer when a minute has passed.
@@ -193,7 +202,9 @@ export async function middleware(request: NextRequest, event?: NextFetchEvent): 
     prefetch: request.headers.get('next-router-prefetch') !== null,
   });
   // Asked together: none waits for another, so a document costs one round of
-  // latency however many questions the middleware has for the backend.
+  // latency however many questions the middleware has for the backend. One is asked later, on
+  // its own: whether the product or blog entry a language redirect leads to has moved
+  // (`lib/redirects/key-hop.ts`).
   const [policy, reachability, identity, blogRouting, heldMap] = await Promise.all([
     readRobotsPolicy(channelCode),
     decision === 'ask' ? backendReachability() : Promise.resolve(null),
@@ -300,6 +311,11 @@ export async function middleware(request: NextRequest, event?: NextFetchEvent): 
   }
 
   if (parsed.kind === 'redirect') {
+    // A former key of a product or a blog entry is no rule of the map: its page answers it. Asked
+    // here, in the language the visitor is being sent to, it is one permanent hop rather than two
+    // (`lib/redirects/key-hop.ts`). It depends on the visitor, as this redirect does.
+    const moved = target === null ? null : await movedAddress(request, target, channelCode ?? identity?.code, blogRouting);
+    if (moved !== null) return withRobots(noStore(locationResponse(request, moved, 308)), directive);
     return withRobots(languageRedirect(request, parsed), directive);
   }
 
@@ -330,6 +346,23 @@ export async function middleware(request: NextRequest, event?: NextFetchEvent): 
   const rewritten = request.nextUrl.clone();
   rewritten.pathname = parsed.logicalPath;
   return page(NextResponse.rewrite(rewritten, { request: { headers: requestHeaders } }));
+}
+
+/** The current address of the product or blog entry a language redirect leads to by a former key, or `null`. */
+async function movedAddress(
+  request: NextRequest,
+  target: { readonly language: string; readonly logicalPath: string },
+  channelCode: string | undefined,
+  routing: BlogRouting | null,
+): Promise<string | null> {
+  const question = {
+    channelCode,
+    languageCode: target.language,
+    logicalPath: target.logicalPath,
+    sessionCookie: request.cookies.get(SESSION_COOKIE)?.value ?? null,
+    forwardedFor: request.headers.get('x-forwarded-for'),
+  };
+  return (await productKeyHop(question)) ?? (await blogKeyHop({ ...question, routing }));
 }
 
 /** The cookie the language switcher writes; read only to choose a 307's target (OR-11). */

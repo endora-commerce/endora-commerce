@@ -1,3 +1,4 @@
+import type { OrderRecord } from './orders.js';
 import { z } from 'zod';
 import { isoDateTimeSchema, uuidSchema } from './common.js';
 import { twoDecimalAmountString } from './money-input.js';
@@ -132,6 +133,13 @@ export const invoiceLineSchema = z.object({
   name: z.string().max(512),
   unit: z.string().max(32),
   /**
+   * Issue #2556 — the name and the unit in the document's `secondaryLanguage`, for its print.
+   * `null` when the document has one language or the text has none in the other. `name` and
+   * `unit` are the primary language's, and the ones an export carries.
+   */
+  secondaryName: z.string().max(512).nullable().optional(),
+  secondaryUnit: z.string().max(32).nullable().optional(),
+  /**
    * On a correction or a proforma, a line with quantity 0 and a non-zero
    * `netValue` is a price reduction of goods listed on that document or on the
    * original it corrects: their value changed, not their quantity (issue
@@ -196,7 +204,10 @@ export const invoiceSchema = z.object({
   taxTotal: z.number().finite(),
   grossTotal: z.number().finite(),
   paidTotal: z.number().finite(),
-  /** What is still to pay: `max(0, grossTotal − paidTotal)` — never negative (issue #428). */
+  /**
+   * What is still to pay: `max(0, grossTotal − paidTotal)` — never negative
+   * (issue #428), and 0 on a correction that lowers the amount (issue #3282).
+   */
   amountDue: z.number().finite(),
   /** What was paid above the gross: `max(0, paidTotal − grossTotal)` (issue #428). */
   overpayment: z.number().finite(),
@@ -209,6 +220,24 @@ export const invoiceSchema = z.object({
   ksefProcessedAt: isoDateTimeSchema.nullable(),
 });
 export type Invoice = z.infer<typeof invoiceSchema>;
+
+/** Issue #3282 — the invoice a correction corrects, as its PDF names it. */
+export const correctedInvoiceRefSchema = z.object({
+  id: uuidSchema,
+  number: z.string(),
+  issuedAt: isoDateTimeSchema,
+  /** Its own KSeF number, `null` until one is recorded. */
+  ksefReferenceNumber: z.string().nullable(),
+});
+export type CorrectedInvoiceRef = z.infer<typeof correctedInvoiceRefSchema>;
+
+/**
+ * Issue #3282 — the wording a correction's PDF is printed in: `reduction` names
+ * the corrected invoice and states the amount as a reduction. A correction
+ * without one prints as it did before.
+ */
+export const correctionWordingSchema = z.enum(['reduction']);
+export type CorrectionWording = z.infer<typeof correctionWordingSchema>;
 
 export const invoiceDetailSchema = invoiceSchema.extend({
   /** Human-readable order business id (e.g. `ORD-…`); null if the order is gone. */
@@ -226,6 +255,26 @@ export const invoiceDetailSchema = invoiceSchema.extend({
   correctionReason: z.string().max(CORRECTION_REASON_MAX_LENGTH).nullable().optional(),
   /** Issue #2820 — on a correction, what caused it; `null` as `correctionReason` is. */
   correctionCause: correctionCauseSchema.nullable().optional(),
+  /** Issue #3282 — on a correction, the invoice it corrects; `null` on any other kind or when it names none. */
+  correctedInvoice: correctedInvoiceRefSchema.nullable().optional(),
+  /**
+   * Issue #3282 — on a correction that lowers the amount, by how much, gross and
+   * positive; `amountDue` is then 0. `null` on every other document, a
+   * correction that raises the amount included.
+   */
+  reductionAmount: z.number().finite().nonnegative().nullable().optional(),
+  /** Issue #3282 — what the PDF prints; `null` keeps the print from before the wording. */
+  correctionWording: correctionWordingSchema.nullable().optional(),
+  /**
+   * Issue #2556 — the languages (BCP-47 tags) the document was issued in. The seller's comes
+   * first; `secondaryLanguage` is the buyer's, printed beside it, and `null` on a document in one
+   * language. Both `null`: issued before the two languages, printed in Polish only.
+   */
+  primaryLanguage: z.string().max(16).nullable().optional(),
+  secondaryLanguage: z.string().max(16).nullable().optional(),
+  /** Issue #2556 — `paymentMethod` and `correctionReason` in `secondaryLanguage`, or `null`. */
+  secondaryPaymentMethod: z.string().nullable().optional(),
+  secondaryCorrectionReason: z.string().max(CORRECTION_REASON_MAX_LENGTH).nullable().optional(),
 });
 export type InvoiceDetail = z.infer<typeof invoiceDetailSchema>;
 
@@ -282,12 +331,51 @@ export const orderInvoiceListResponseSchema = z.object({
 export type OrderInvoiceListResponse = z.infer<typeof orderInvoiceListResponseSchema>;
 
 /**
+ * How the buyer pays an order placed with a bank transfer (issue #3291):
+ *
+ * - `proforma`: a proforma of the order is ready, and it says where to pay;
+ * - `account`: no proforma, so the seller's account from the invoice settings of the order's sales
+ *   channel, and the order's number as the title of the transfer;
+ * - `sent_by_shop`: neither, so the shop has to send the details itself.
+ */
+export const orderTransferDetailsSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('proforma'), number: z.string() }),
+  z.object({
+    kind: z.literal('account'),
+    /** Empty when the shop gave none. */
+    bankName: z.string(),
+    bankAccount: z.string().min(1),
+    /** Empty when the shop gave none. */
+    swift: z.string(),
+    title: z.string(),
+  }),
+  z.object({ kind: z.literal('sent_by_shop') }),
+]);
+export type OrderTransferDetails = z.infer<typeof orderTransferDetailsSchema>;
+
+/**
+ * Container name: `orderTransferDetailsPort`. Owner: `invoices`.
+ *
+ * The same answer for a caller that writes to the buyer, such as `orders`' confirmation e-mail
+ * (issue #3302). It says how to pay and not whether: the caller asks {@link orderAwaitsTransfer}
+ * first, which needs nothing of `invoices`, and with this module off says itself that the shop
+ * sends the details.
+ */
+export interface OrderTransferDetailsPort {
+  forOrder(order: Pick<OrderRecord, 'id' | 'businessId' | 'salesChannelId'>): Promise<OrderTransferDetails>;
+}
+
+/** `GET /api/v1/orders/:id/transfer-details`; `null` when the order awaits no transfer of this buyer. */
+export const orderTransferDetailsResponseSchema = z.object({ data: orderTransferDetailsSchema.nullable() });
+export type OrderTransferDetailsResponse = z.infer<typeof orderTransferDetailsResponseSchema>;
+
+/**
  * What `invoices` hands the document render port
  * (`specs/152-compare-pdf-template/contracts/invoice-document.md` §1–§2).
  *
- * `amountLocale` is the language of the amount in words: documents print
- * Polish, the editor preview's sample prints English — both exactly as before
- * invoice templates moved onto the document-template facility.
+ * `amountLocale` is the language of the amount in words: the document's primary
+ * one, Polish for a document that stores none (issue #2556). The editor
+ * preview's sample prints English.
  */
 export const invoiceDocumentDataSchema = z.object({
   invoice: invoiceDetailSchema,
@@ -919,3 +1007,24 @@ export interface InvoiceAttachmentFetchRegistration {
 export interface InvoiceAttachmentFetchRegistryPort {
   register(registration: InvoiceAttachmentFetchRegistration): void;
 }
+
+/**
+ * `GET /api/v1/admin/orders/:orderId/deferred-invoice` — the automatic VAT
+ * invoice of the order that waits for a return to be settled (issue #2903), or
+ * `null` when none does. It is issued by itself once the return is finished.
+ */
+export const deferredInvoiceSchema = z.object({
+  /** `null` when a settlement was running at that moment, so which return it settles is not known. */
+  returnCaseId: z.uuid().nullable(),
+  returnReference: z.string().nullable(),
+  /**
+   * Why the last attempt was refused once no return was in the way: an error
+   * code, `INVOICE_SELLER_DATA_MISSING` say. `null` while it waits for a return.
+   */
+  refusalCode: z.string().nullable(),
+  /** When the invoice was first due; its sale date is this day. */
+  since: z.iso.datetime(),
+});
+export type DeferredInvoice = z.infer<typeof deferredInvoiceSchema>;
+export const deferredInvoiceResponseSchema = z.object({ data: deferredInvoiceSchema.nullable() });
+export type DeferredInvoiceResponse = z.infer<typeof deferredInvoiceResponseSchema>;

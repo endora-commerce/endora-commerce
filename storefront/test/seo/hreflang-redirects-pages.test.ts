@@ -31,6 +31,7 @@ vi.mock('../../lib/redirects/redirect-map', () => ({
 }));
 
 const { localizedAlternates } = await import('../../lib/i18n/navigation');
+const { withoutRedirectedAlternates } = await import('../../lib/seo/hreflang-redirects');
 
 beforeEach(() => {
   reads.length = 0;
@@ -68,5 +69,26 @@ describe('localizedAlternates and the redirect map', () => {
     server.urlState = { languages: [], aliases: [], current: 'pl-PL' };
     expect(await localizedAlternates('/kontakt')).toEqual({ canonical: '/kontakt' });
     expect(reads).toEqual([]);
+  });
+});
+
+/**
+ * Issue #3208 — what a page passes here (a blog post, a filter landing page) is written only when it
+ * pairs two languages or more, map or no map: the sitemap lists a page in one language with no
+ * alternates, and the head says the same.
+ */
+describe('withoutRedirectedAlternates and a page in one language', () => {
+  it('writes none for one language and x-default, without a map', async () => {
+    expect(await withoutRedirectedAlternates({ 'pl-PL': '/pl/blog/wpis', 'x-default': '/blog/wpis' })).toBeUndefined();
+  });
+
+  it('writes none on a channel without URL languages', async () => {
+    server.urlState = { languages: [], aliases: [], current: 'pl-PL' };
+    expect(await withoutRedirectedAlternates({ 'pl-PL': '/blog/wpis' })).toBeUndefined();
+  });
+
+  it('keeps two languages as given', async () => {
+    const two = { 'pl-PL': '/pl/blog/wpis', 'en-US': '/en/blog/post', 'x-default': '/blog/wpis' };
+    expect(await withoutRedirectedAlternates(two)).toBe(two);
   });
 });

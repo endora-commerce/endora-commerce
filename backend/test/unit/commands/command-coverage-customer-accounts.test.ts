@@ -15,7 +15,7 @@ import { requireModuleLayout } from '../../../scripts/lib/module-roots.js';
  *   entry by hand;
  * - `customerAccountMemberWritePort.attachToOrganization` runs the
  *   `customer_account.attach_organization` Command;
- * - `passwordResetService.confirmReset` runs the
+ * - `passwordResetService.redeemReset` runs the
  *   `customer_account.password_reset` Command.
  *
  * None of the three is ledgered or reported any more, and the module has no
@@ -27,7 +27,7 @@ const PREFIX = 'packages/modules/customer_accounts/';
 const DRAINED = [
   'packages/modules/customer_accounts/src/backend/services/customer-account-ports.ts:attachToOrganization',
   'packages/modules/customer_accounts/src/backend/services/customer-auth-service.ts:changePassword',
-  'packages/modules/customer_accounts/src/backend/services/password-reset-service.ts:confirmReset',
+  'packages/modules/customer_accounts/src/backend/services/password-reset-service.ts:redeemReset',
 ];
 
 describe('check:command-coverage — customer_accounts drained (#2474)', () => {

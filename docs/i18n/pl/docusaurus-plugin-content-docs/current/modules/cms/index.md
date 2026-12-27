@@ -70,7 +70,7 @@ Gdy usunięcie zostanie odrzucone, okno zostaje otwarte, podaje przyczynę i mó
 
 Na liście stron menu ma też pozycję **Archiwizuj**, a dla zarchiwizowanej strony **Przywróć z archiwum**, przed **Usuń**. Żadna z nich nie prosi o potwierdzenie, tak jak w edytorze strony: archiwizacja zdejmuje stronę ze sklepu i można ją cofnąć. **Przywróć z archiwum** robi ze strony szkic, więc wraca ona do sklepu dopiero po ponownej publikacji. Etykieta statusu w wierszu zmienia się od razu, wynik pojawia się obok przycisku **Nowa strona**, a fokus zostaje na menu wiersza. Gdy lista jest filtrowana po statusie, którego strona już nie ma, strona znika z listy, a fokus przechodzi do następnego wiersza. Jeśli zmiana się nie powiedzie, lista o tym informuje, a strona zachowuje swój status.
 
-Bez `cms.write` listy są tylko do odczytu: bez menu w wierszu i bez przycisku **Nowy**. Strona też otwiera się tylko do odczytu: edytor mówi dlaczego, każde pole i każdy blok są zablokowane, a przyciski **Zapisz** i **Opublikuj** nie są dostępne. Pusta lista mówi, do czego służy, a administratorowi, który może utworzyć rekord, pokazuje przycisk **Nowy**.
+Bez `cms.write` listy są tylko do odczytu: bez menu w wierszu i bez przycisku **Nowy**. Strona, blok i szablon też otwierają się tylko do odczytu: edytor mówi dlaczego, każde pole i każdy blok są zablokowane, a przyciski **Zapisz** i **Opublikuj** nie są dostępne. Pusta lista mówi, do czego służy, a administratorowi, który może utworzyć rekord, pokazuje przycisk **Nowy**.
 
 ### Duplikowanie strony, bloku lub szablonu
 
@@ -460,6 +460,16 @@ W storefroncie:
   własnym slugu, a wyświetla się w języku odwiedzającego. Gdy żądany adres nie
   jest adresem strony w tym języku — odwiedzający zmienił język na stronie —
   storefront odpowiada trwałym przekierowaniem (308) na właściwy.
+- **Adres strony w języku, którego ona nie ma, prowadzi do istniejącej wersji**
+  tymczasowym przekierowaniem (307): `/en/o-nas` do `/pl/o-nas`, dopóki nie ma
+  wersji angielskiej. Pierwszeństwo ma wersja w języku domyślnym kanału, potem
+  w pozostałych językach kanału, w ich kolejności. Strona bez żadnego z języków
+  kanału jest wyświetlana bez zmian, bez linków `hreflang`. Tak samo strona,
+  której istniejąca wersja jest objęta regułą przekierowania działającą zawsze,
+  bo ta reguła mogłaby prowadzić z powrotem.
+- **Przełącznik języka prowadzi na stronę główną** w języku, którego strona nie
+  ma. Tak samo jest na produkcie, kategorii i wpisie bloga, których w danym
+  języku nie widać.
 - **Dwie strony nie mogą mieć tego samego adresu w jednym kanale i jednym
   języku.** Ten sam slug może należeć do jednej strony po polsku i do innej po
   angielsku. Zapis, który łamie tę zasadę, jest odrzucany kodem
@@ -470,7 +480,9 @@ W storefroncie:
   adres w wyświetlanym języku.
 - Link kanoniczny to adres w wyświetlanym języku; każdy język jest alternatywą
   `hreflang`, a mapa witryny podaje adres każdego języka z pozostałymi jako
-  alternatywami. Reguła zastrzeżonych segmentów sprawdza slug każdego języka.
+  alternatywami. Strona w jednym języku nie wskazuje alternatyw, ani na stronie,
+  ani w mapie witryny. Reguła zastrzeżonych segmentów sprawdza slug każdego
+  języka.
 - Gdy moduł CMS jest wyłączony, moduł SEO pozostaje włączony, a mapa witryny
   jest nadal serwowana, tylko bez stron CMS. Ich pliki pozostają zapisane
   i wracają do mapy po ponownym włączeniu CMS.
@@ -490,12 +502,13 @@ użytego jako obraz do udostępniania nie można usunąć (`409 ASSET_REFERENCED
 
 Storefront publikuje wtedy, dla strony CMS i dla strony głównej opartej na CMS:
 
-- `og:image` oraz `twitter:card` `summary_large_image`, gdy obraz istnieje
-  (w przeciwnym razie `summary`);
+- `og:image` oraz `twitter:card` `summary_large_image`, gdy obraz istnieje i
+  jego adres jest adresem `http(s)` (w przeciwnym razie `summary` i bez obrazu:
+  podgląd linku nie może pobrać obrazu `data:`);
 - `og:locale` dla wyświetlanego języka i `og:locale:alternate` dla pozostałych
-  języków strony, które mają treść. Strona CMS ma też linki `hreflang`, po
-  jednym na język, bo każdy język ma własny adres (zob. *Nazwa, slug i opis w
-  każdym języku*). Strona główna oparta na CMS ich nie ma: `/` obsługuje
+  języków strony, które mają treść. Strona CMS w dwóch lub więcej językach ma
+  też linki `hreflang`, po jednym na język, bo każdy język ma własny adres (zob.
+  *Nazwa, slug i opis w każdym języku*). Strona główna oparta na CMS ich nie ma: `/` obsługuje
   wszystkie języki;
 - dane strukturalne `Organization` z logo sklepu i profilami społecznościowymi
   z modułu Settings (`shop.logo_asset_id`, `shop.social_profiles`).

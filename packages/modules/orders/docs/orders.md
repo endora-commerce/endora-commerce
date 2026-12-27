@@ -479,6 +479,9 @@ groups*), `OrderExternalReference` (see *External system references*), and the
 `organizations.order_confirmation_emails` column (owned by `organizations`,
 read via a port). `OrderItem` snapshots the product + variant + unit price +
 tax rate at placement so historical orders survive pricing / catalog changes.
+The order keeps the names of its delivery and payment method the same way, in
+the language it was placed in; a method with no name in that language gives its
+`default` name, then the English one, then any other, as at checkout.
 It also copies the cart line's `price_source` — `agreed`, `base`, `catalogue`,
 `buyer` or `sale`, the price-book step (or the quote agreement) that priced the
 line — into `order_items.price_source`; the column is stored for reporting and
@@ -954,6 +957,16 @@ carries `itemGroups` (`{ id, name, position }`) and, per line, `groupId` and
 `position`, lines in display order; an integration that ignores them keeps
 working.
 
+**Net and gross on the buyer's order.** The unit price and the subtotal are net, the
+line total and the total are gross, and each says so, whichever of the two the shop
+shows its prices in. An order the buyer's Organization pays for reads the same, and so
+does an order without VAT. The order confirmation e-mail names them the same way.
+
+**The payment surcharge.** When the payment method had an *Additional price*, the buyer's
+order, the order paid for by another Organization, the admin's order and the confirmation
+e-mail show it in a row of its own, so the rows add up to the total. Without one there is no
+row. Every order reply carries it as `paymentSurcharge`, `0` when there is none.
+
 **What does not carry groups.** Invoices, returns, reorder (it fills a basket),
 *order again as a quote request*, the cart and checkout, e-mails, webhooks and
 the external order intake. There is no order PDF.
@@ -1078,6 +1091,45 @@ delivery), the applied discounts, the order-total summary, and both the
 shipping and billing addresses. The payment line is rendered through the
 payment e-mail renderer registry (`payments/services/payment-email-renderer.ts`)
 — an adapter's `renderers.email` key overrides the platform default.
+
+An order that awaits a bank transfer has the way to pay under its payment method: the ready
+proforma's number, or else the seller's account from the invoice settings of the order's sales
+channel with the order's number as the title of the transfer, or else that the shop sends the
+details. `invoices` answers which over `orderTransferDetailsPort`; with that module off the e-mail
+says that the shop sends them. It is part of `order.paymentLine`, so an edited template that holds
+the *Payment method* block or that variable shows it too. Every copy of the e-mail carries it.
+
+## The language of an order {#order-language}
+
+An order records the language it was placed in (`orders.language`, `OrderRecord.language`): the
+language of the storefront pages at checkout. The names of its products and of its delivery and
+payment method are stored in that language, and every message about the order is written in it —
+the confirmation, the e-mails about its comments, payments, shipments and invoices, the payer's
+e-mails and the push notifications.
+
+- **An order that no storefront page places** — an operator's, an integration's, a job's — gets
+  the language of the buyer's account (`preferredLanguage`, see `customer_accounts`) when the
+  order's sales channel offers it, otherwise the channel's default language.
+- **An order from the external API** gets the language its request asks for in `Accept-Language`
+  when the key's channel offers it. Without the header, with `*`, or with languages the channel does not offer,
+  the rule above applies to the account the key is bound to. The language changes no refusal: the
+  lines are still checked at the channel's default language.
+- **An order placed before this was recorded** has `null`. The rule above then applies each time
+  a message is sent, with the account and the channel as they are at that moment. The names stored
+  on it stay as they were.
+
+Beside the one name an order line shows, it keeps the product's name in every language of the
+order's sales channel (`order_items.product_names`, `OrderItemRecord.productNames`), as it stood when
+the order was placed. A later rename or removal of the product does not change it. A language with no
+translation holds the name the shop showed in its place, and a line placed before this holds `null`.
+The same goes for the packaging unit (`packagingUnitSnapshot.names`), which `product_names` leaves
+out, and for the payment method (`paymentMethodSnapshot.names`). The delivery method keeps its name
+in the order's language only. A language the channel does not offer has no name here: an order from an
+English-only shop of a Polish seller holds no Polish names.
+
+A module that writes to the buyer about an order asks `orderEmailLanguagePort.languageOf(order)`,
+which applies all of this. For a message that is not about an order, use `accountMessageLanguage(channel,
+preferredLanguage)` of `@endora-commerce/contracts`.
 
 ## Billing company data
 
@@ -1254,7 +1306,8 @@ placed on the system default channel. The record it answers carries
   it: your code vouches that the customer account belongs to that Organization
   and may order for it.
 - `options` takes `language` (the language a refusal names a product in),
-  `languageTag` and `workingBasketId` beside the options below.
+  `languageTag` (the storefront request's language, recorded as [the order's](#order-language))
+  and `workingBasketId` beside the options below.
 
 `orderPlacementPort.placeOrder` is deprecated since 0.114.0 and runs `place`;
 move to `orderCommandPort.place(ctx, request, options)` (see the upgrade notes

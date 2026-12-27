@@ -34,6 +34,7 @@ function presenceWithout(...absent: string[]): ModulePresenceSet {
 let modules: ModulePresenceSet = presenceWithout();
 let oneClick: { enabled: boolean; reason?: string | null } = { enabled: true };
 let oneClickCalls = 0;
+let currency: string | undefined;
 let product: Record<string, unknown> = {};
 
 vi.mock('../../lib/session', () => ({
@@ -63,7 +64,7 @@ vi.mock('../../lib/dictionary/DictionaryProvider', () => ({
   useDictionary: () => ({ countries: [], currencies: [], languages: [], resolveByCode: async () => null }),
 }));
 vi.mock('../../lib/server-context', () => ({
-  getServerContext: async () => ({ locale: 'en-US', ctx: { salesChannelCode: 'web' }, modules }),
+  getServerContext: async () => ({ locale: 'en-US', currency, defaultCurrency: 'PLN', ctx: { salesChannelCode: 'web' }, modules }),
 }));
 vi.mock('../../lib/api/account', () => ({
   getMe: async () => ({
@@ -175,6 +176,7 @@ beforeEach(() => {
   modules = presenceWithout();
   oneClick = { enabled: true };
   oneClickCalls = 0;
+  currency = undefined;
   product = simpleProduct();
 });
 
@@ -234,6 +236,30 @@ describe('product page — module presence of its in-page actions (issue #672)',
     const out = await pdp();
     expect(out).not.toContain(ADD_TO_QUOTE);
     expect(out).not.toContain(en('commerce.quoteCta.hint'));
+  });
+});
+
+/** Issue #3348 — before adding to the cart, the buyer learns which currency the order is in. */
+describe('product page — the currency of the order (#3348)', () => {
+  const NOTICE = 'You order in PLN. Prices in EUR are shown in the catalogue only';
+
+  it('says it before the add-to-cart button when the buyer chose another currency', async () => {
+    currency = 'EUR';
+    const out = await pdp();
+    expect(out).toContain(NOTICE);
+    expect(out.indexOf(NOTICE)).toBeLessThan(out.indexOf(ADD_TO_CART));
+  });
+
+  it('says nothing when the chosen currency is the channel’s own, or none was chosen', async () => {
+    expect(await pdp()).not.toContain('order-currency-notice');
+    currency = 'PLN';
+    expect(await pdp()).not.toContain('order-currency-notice');
+  });
+
+  it('says nothing on a product that cannot be added to the cart', async () => {
+    currency = 'EUR';
+    product = simpleProduct(QUOTE_ONLY);
+    expect(await pdp()).not.toContain('order-currency-notice');
   });
 });
 

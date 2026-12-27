@@ -1,5 +1,202 @@
 # @endora-commerce/mod-newsletter
 
+## 0.117.0
+
+### Minor Changes
+
+- 1e0ebbf: The dialog that deletes a customer asks whether the newsletter should stop too. The question appears when the Newsletter module is on, the account owns an active or pending subscription, and the operator holds `newsletter:read` and `newsletter:write`; it is preselected. The unsubscribe is the ordinary one: audited, the consent records are kept, and no e-mail is sent. If the account is deleted and the unsubscribe fails, the dialog says so and offers to try again. Restoring the account does not subscribe the customer again.
+
+  - A new admin zone, `customer.delete.choices`, lets any module ask such a question. It hands a contribution `{ customerId, saveSession }`, the dialog's own save session: a staged choice is written after the deletion, and not at all when the deletion is refused.
+  - `AdminZone` takes an optional `onSettled`, called once every visible contribution has rendered or failed, with the modules that failed. The dialog waits for it, so confirming early never skips a question.
+  - `GET /api/v1/admin/newsletter/subscribers` and its export take `customerAccountId`, the subscriptions that account owns.
+  - `DELETE /api/v1/admin/customers/:id` is unchanged: a call to it changes no subscription.
+
+- eb1d53d: Newsletter e-mails carry the shop's e-mail logo and accent colour on every installation. An instance made with `endora new instance` sent them without the logo and in the default colour, because only this repository's own composition handed the module the branding. A composition that contributes `newsletterEmailBranding` keeps its own branding (#3112).
+- ccd56b9: A paused automation holds the subscribers already in it. No step is sent while it is paused; after _Activate_ each goes on from the step they waited for, at once when it fell due during the pause, else at its original time. The wait after a late e-mail counts from the moment it was sent, and no step is sent twice.
+
+  Every automation step has an `id`, and an edit of a paused automation keeps the waiting subscribers at their step: a step added before it is not sent to them, a removed one is replaced by the step that took its place. A migration gives the steps of the stored automations their ids and records on `newsletter_send_records` which step was sent (`step_id`). The builder and the list of automations say what a pause does.
+
+  The automation step worker follows `newsletter.rate_limit_per_second`, as the campaign send worker does.
+
+- 64c25f8: A campaign and an automation step hold the reusable e-mail blocks embedded in them with _Insert block_, in the preview and in what is sent; until now an embedded block was left out. An e-mail whose content holds no unsubscribe link gets a line with one at its end, in Polish for a Polish campaign or automation and in English otherwise. `RenderInput` gains the optional `language`.
+- 9e4b05e: Under double opt-in, the public newsletter sign-up answers `pending`: a confirmation was sent. An address that unsubscribed is asked to confirm and becomes active with the link. An address that is subscribed keeps its status, tags and consents until the link is followed, which adds the tags of the sign-up, records each consent whose text has changed and emits `newsletter.subscribed.v1`.
+
+  One address is sent at most five confirmation e-mails in 24 hours, not counting those of an operator's entries. An address that bounced or complained is sent none and keeps its status. A confirmation link belongs to one sign-up, so a link sent before an unsubscribe answers that it is no longer valid. The `newsletter_subscriber.confirm` action also runs for an active subscriber, with `previousStatus` equal to `status`.
+
+- f5f0cf3: The e-mail that asks to confirm a newsletter sign-up goes out in the language of the page the visitor signed up on, otherwise in the default language of the sales channel; before, it was always in English. It is a transactional e-mail now (_Newsletter sign-up confirmation_), with the shop's layout, and can be reworded per sales channel and language. The page its link opens is in the same language.
+
+### Patch Changes
+
+- a0e2094: On a sales channel closed to anonymous visitors, a signed-in customer now sees the consents in every sign-up form of the reference storefront and can sign up (issue #3178): the Page Builder block, the footer and the newsletter page of the account.
+- 836f7f8: Opening an e-mail template, an e-mail block, a newsletter campaign or automation, or a document template and changing nothing no longer shows unsaved changes. The canvas fills in some blocks while it loads, such as the logo's address, a table's rows or an image's library address, and that is no longer taken for an edit. An edited field and a removed block are still noticed. `EmailEditorPane` from `@endora-commerce/page-builder-admin/email` takes an optional `onLoadNormalized`, which receives the document the canvas completes while it loads; without it that document reaches `onChange` as before. `useLoadCompletionFilter` and `ignoreLoadCompletion` from `@endora-commerce/page-builder-admin` do the same for a screen that mounts the canvas itself: it hands Puck the config through the filter's `wrapConfig`, which tells a block completed on load from one changed by an edit.
+- 9c8620b: Newsletter default footers use subscription wording in the message language in preview, campaign sends, and automation sends.
+- 451f7a1: - While the platform's own consent is _Not yet reviewed_, its privacy policy link leads to the address set for the channel (`customer_accounts.consent_privacy_policy_url`); a channel without one gets the words without a link. A consent is recorded as it was shown.
+  - The page an unsubscribe link opens is in the language of the e-mail, when the subscriber's channel has it.
+  - The test of the sending provider answers `{ ok: false, reason: 'not_configured' }` when no usable e-mail credential is chosen, and the screen says so.
+  - The variable picker no longer offers _Web view URL_, which was never set.
+- 3de5d4e: A campaign's open rate shows real opens. Until now every recipient counted as having opened the e-mail, also where sending had failed, so the rate was 100 % or more without a single open. An e-mail counts as opened when it was sent and then opened or clicked, also in campaigns sent before this release. The open rate and the click rate can no longer be above 100 %, and the time of the first open is stored.
+- c68c24c: Documentation: look the address up in the newsletter before a customer is anonymised, and when to delete the subscriber found there.
+- 3e0f25c: _Export CSV_ on the newsletter's subscriber list downloads the file also when the admin and the API have different addresses.
+- Updated dependencies [52ff837]
+- Updated dependencies [82bf7f5]
+- Updated dependencies [9719001]
+- Updated dependencies [efa5304]
+- Updated dependencies [3cc73e1]
+- Updated dependencies [fcdd0fc]
+- Updated dependencies [9f3494e]
+- Updated dependencies [0793f77]
+- Updated dependencies [517ddeb]
+- Updated dependencies [b1cd0d5]
+- Updated dependencies [5beb916]
+- Updated dependencies [9435d99]
+- Updated dependencies [c0c2607]
+- Updated dependencies [6c3bd36]
+- Updated dependencies [334a426]
+- Updated dependencies [ed3136a]
+- Updated dependencies [8bc3c27]
+- Updated dependencies [5a0ebd4]
+- Updated dependencies [cdb5750]
+- Updated dependencies [c05a398]
+- Updated dependencies [544f9ef]
+- Updated dependencies [0192828]
+- Updated dependencies [8f69932]
+- Updated dependencies [ea3b990]
+- Updated dependencies [5651d98]
+- Updated dependencies [5beb916]
+- Updated dependencies [3bee2d4]
+- Updated dependencies [6da0df0]
+- Updated dependencies [d992447]
+- Updated dependencies [f4db2ce]
+- Updated dependencies [f4db2ce]
+- Updated dependencies [09e352b]
+- Updated dependencies [71cb327]
+- Updated dependencies [78b7002]
+- Updated dependencies [9192f49]
+- Updated dependencies [2d74e2e]
+- Updated dependencies [e559439]
+- Updated dependencies [1b36f88]
+- Updated dependencies [f4db2ce]
+- Updated dependencies [b76747f]
+- Updated dependencies [17115c6]
+- Updated dependencies [41b6e87]
+- Updated dependencies [6d8d995]
+- Updated dependencies [1a230ce]
+- Updated dependencies [005a6a2]
+- Updated dependencies [16f6eaa]
+- Updated dependencies [1a230ce]
+- Updated dependencies [3cac530]
+- Updated dependencies [4cab802]
+- Updated dependencies [7f4bfee]
+- Updated dependencies [15958b1]
+- Updated dependencies [3bf88ff]
+- Updated dependencies [20ae0f3]
+- Updated dependencies [a6cbea7]
+- Updated dependencies [f4367cd]
+- Updated dependencies [a0e2094]
+- Updated dependencies [8febbec]
+- Updated dependencies [3f045c4]
+- Updated dependencies [e2c26f5]
+- Updated dependencies [d915c7e]
+- Updated dependencies [b1d363e]
+- Updated dependencies [7c5bfd7]
+- Updated dependencies [29c025c]
+- Updated dependencies [928318b]
+- Updated dependencies [127fa65]
+- Updated dependencies [f98cfe2]
+- Updated dependencies [57bd7b6]
+- Updated dependencies [6c940fc]
+- Updated dependencies [9fa8af2]
+- Updated dependencies [f160c0a]
+- Updated dependencies [b65fdbf]
+- Updated dependencies [e42de28]
+- Updated dependencies [32cab32]
+- Updated dependencies [058e1fd]
+- Updated dependencies [00fed78]
+- Updated dependencies [62074c4]
+- Updated dependencies [5aa6ae0]
+- Updated dependencies [e1ed942]
+- Updated dependencies [5181a5a]
+- Updated dependencies [bed8a2e]
+- Updated dependencies [342e48a]
+- Updated dependencies [77e1d33]
+- Updated dependencies [52c8a1b]
+- Updated dependencies [cd58730]
+- Updated dependencies [c23145e]
+- Updated dependencies [09527c1]
+- Updated dependencies [572b331]
+- Updated dependencies [dd80c03]
+- Updated dependencies [02f3921]
+- Updated dependencies [76c7bfd]
+- Updated dependencies [4974914]
+- Updated dependencies [faf4824]
+- Updated dependencies [6f0a2f9]
+- Updated dependencies [55d9e7d]
+- Updated dependencies [738cd2a]
+- Updated dependencies [1b29a77]
+- Updated dependencies [0163748]
+- Updated dependencies [e3a5cd1]
+- Updated dependencies [c4331bf]
+- Updated dependencies [1eb9eaf]
+- Updated dependencies [d7985b1]
+- Updated dependencies [b478396]
+- Updated dependencies [bc7b1e9]
+- Updated dependencies [ca55f0e]
+- Updated dependencies [a6da94d]
+- Updated dependencies [3319453]
+- Updated dependencies [f0e033f]
+- Updated dependencies [e892dfc]
+- Updated dependencies [8976fb5]
+- Updated dependencies [28f1de2]
+- Updated dependencies [da5fb0a]
+- Updated dependencies [d7c6070]
+- Updated dependencies [5bb4750]
+- Updated dependencies [836f7f8]
+- Updated dependencies [3ec0362]
+- Updated dependencies [54e30a6]
+- Updated dependencies [54e30a6]
+- Updated dependencies [54e30a6]
+- Updated dependencies [c50ef90]
+- Updated dependencies [1e0ebbf]
+- Updated dependencies [63fb6f3]
+- Updated dependencies [94784cb]
+- Updated dependencies [0a34c8e]
+- Updated dependencies [240920c]
+- Updated dependencies [789e861]
+- Updated dependencies [bd1a4d3]
+- Updated dependencies [560ba33]
+- Updated dependencies [ccd56b9]
+- Updated dependencies [451f7a1]
+- Updated dependencies [451f7a1]
+- Updated dependencies [bd1a4d3]
+- Updated dependencies [6916ca9]
+- Updated dependencies [9af5fc7]
+- Updated dependencies [86bf545]
+- Updated dependencies [6dc6599]
+- Updated dependencies [923fd56]
+- Updated dependencies [3aa2bd8]
+- Updated dependencies [8221ec4]
+- Updated dependencies [32a4c01]
+- Updated dependencies [032910f]
+- Updated dependencies [ffdd547]
+- Updated dependencies [6c2c49f]
+- Updated dependencies [6c2c49f]
+- Updated dependencies [394b053]
+- Updated dependencies [9e4b05e]
+- Updated dependencies [bd7f4e8]
+- Updated dependencies [ecd6d55]
+- Updated dependencies [a1f84dc]
+- Updated dependencies [4640c93]
+- Updated dependencies [6cdd229]
+- Updated dependencies [7978be2]
+- Updated dependencies [1a96c2f]
+  - @endora-commerce/admin-kit@0.117.0
+  - @endora-commerce/contracts@0.117.0
+  - @endora-commerce/platform@0.117.0
+  - @endora-commerce/cms-components@0.117.0
+  - @endora-commerce/page-builder-admin@0.117.0
+  - @endora-commerce/page-builder-core@0.117.0
+  - @endora-commerce/email-components@0.117.0
+
 ## 0.116.0
 
 ### Minor Changes

@@ -2,7 +2,7 @@
 // (`NewsletterSubscriberConsent` names it), and the platform resolves a tenant chain by class
 // name, so a second copy of the class loaded from source is refused at ORM init. The services
 // below are the module instance the composed platform already holds (`check:singleton-identity`).
-import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
 import { setupTestDb, type TestDb } from '../../helpers/test-db.js';
 import { NewsletterTokenHelper } from '../../../../packages/modules/newsletter/dist/backend/services/token.helper.js';
 import { defaultFooterTree } from '@endora-commerce/email-components/defaults/default-footer';
@@ -14,6 +14,8 @@ import {
   newsletterTrackingLinks,
   type EngagementTrackingSwitches,
 } from '../../../../packages/modules/newsletter/dist/backend/services/engagement-tracking.js';
+import { NewsletterStatsService } from '../../../../packages/modules/newsletter/dist/backend/services/stats.service.js';
+import { NewsletterTrackingService } from '../../../../packages/modules/newsletter/dist/backend/services/tracking.service.js';
 import { InMemoryNewsletterProvider } from '../../../../packages/modules/newsletter/dist/backend/services/provider/console-provider.js';
 import type { SettingsService } from '../../../src/kernel/settings/settings.service.js';
 import { NewsletterCampaign, NewsletterSendRecord, NewsletterSubscriber, NewsletterSubscriberTag, NewsletterSuppression, NewsletterTag } from '../../helpers/package-entities.js';
@@ -126,6 +128,210 @@ describe('newsletter campaign dispatch (US2)', () => {
     expect(provider.sent.every((m) => m.headers?.['List-Unsubscribe'])).toBe(true);
   });
 
+  /** A campaign to `emails`, planned: every recipient is queued and nobody has been sent anything. */
+  async function planned(emails: string[]) {
+    const em = db.em();
+    const tag = em.create(NewsletterTag, { code: 'recheck', name: 'Recheck' });
+    const subscribers = emails.map((email) => em.create(NewsletterSubscriber, { email, status: 'active' }));
+    await em.flush();
+    for (const s of subscribers) em.create(NewsletterSubscriberTag, { subscriberId: s.id, tagId: tag.id });
+    const campaign = em.create(NewsletterCampaign, {
+      name: 'Recheck', subject: 'Hi', content: textTree('Deals'), language: 'en-US', targetType: 'tag', targetTagIds: [tag.id],
+    });
+    await em.flush();
+    const recordIds = await service.planCampaign(campaign.id);
+    expect(recordIds).toHaveLength(emails.length);
+    return { subscribers, recordIds, campaignId: campaign.id };
+  }
+  const statusOf = async (campaignId: string) =>
+    (await db.em().findOneOrFail(NewsletterCampaign, { id: campaignId }, { refresh: true })).status;
+
+  it('sends nothing to a subscriber who left while the campaign waited, and counts it as skipped (issue #3436)', async () => {
+    const { subscribers, recordIds, campaignId } = await planned(['stay@x.test', 'left@x.test', 'bounced@x.test', 'gone@x.test']);
+    const em = db.em();
+    await em.nativeUpdate(NewsletterSubscriber, { id: subscribers[1]!.id }, { status: 'unsubscribed' });
+    em.create(NewsletterSuppression, { email: 'bounced@x.test', reason: 'bounce' });
+    await em.flush();
+    // Its record goes with it.
+    await em.nativeDelete(NewsletterSubscriberTag, { subscriberId: subscribers[3]!.id });
+    await em.nativeDelete(NewsletterSubscriber, { id: subscribers[3]!.id });
+
+    const outcomes: unknown[] = [];
+    for (const id of recordIds.slice(0, 3)) outcomes.push(await service.sendRecord(id, campaignId));
+    outcomes.push(await service.sendRecord(recordIds[3]!, campaignId));
+    expect(outcomes.sort()).toEqual(['sent', 'skipped', 'skipped', 'skipped']);
+    expect(provider.sent.map((m) => m.to)).toEqual(['stay@x.test']);
+    expect(await statusOf(campaignId)).toBe('sent');
+    expect(await new NewsletterStatsService(() => db.em()).campaignStats(campaignId)).toMatchObject({ sent: 1, failed: 0, skipped: 2 });
+
+    // A job that comes again leaves it so, also when the subscriber has come back.
+    await em.nativeUpdate(NewsletterSubscriber, { id: subscribers[1]!.id }, { status: 'active' });
+    for (const id of recordIds) await service.sendRecord(id);
+    expect(provider.sent).toHaveLength(1);
+  });
+
+  it('a campaign ends when the last subscriber it waited for was deleted', async () => {
+    const { subscribers, recordIds, campaignId } = await planned(['first@x.test', 'last@x.test']);
+    const records = await db.em().find(NewsletterSendRecord, { id: { $in: recordIds } });
+    const last = subscribers[1]!.id;
+    await service.sendRecord(records.find((r) => r.subscriberId !== last)!.id, campaignId);
+    expect(await statusOf(campaignId)).toBe('sending');
+    await db.em().nativeDelete(NewsletterSubscriberTag, { subscriberId: last });
+    await db.em().nativeDelete(NewsletterSubscriber, { id: last });
+    db.em().clear();
+    expect(await service.sendRecord(records.find((r) => r.subscriberId === last)!.id, campaignId)).toBe('skipped');
+    expect(await statusOf(campaignId)).toBe('sent');
+  });
+
+  it('a campaign whose every tried e-mail failed is failed, however many were skipped', async () => {
+    const { subscribers, recordIds, campaignId } = await planned(['fails@x.test', 'left@x.test']);
+    await db.em().nativeUpdate(NewsletterSubscriber, { id: subscribers[1]!.id }, { status: 'deactivated' });
+    provider.send = async () => {
+      throw new Error('refused');
+    };
+    for (const id of recordIds) await service.sendRecord(id);
+    expect(await statusOf(campaignId)).toBe('failed');
+  });
+
+  describe('one run at a time sends a record (issue #3471)', () => {
+    const recordOf = (id: string) => db.em().findOneOrFail(NewsletterSendRecord, { id }, { refresh: true });
+    const timeIsUp = (id: string) =>
+      db.em().getConnection().execute(
+        `update newsletter_send_records set claimed_until = clock_timestamp() - interval '1 second' where id = ?`,
+        [id],
+        'run',
+        db.em().getTransactionContext(),
+      );
+    /** The provider, with `during` run while the first e-mail is on its way. */
+    function whileSending(during: () => Promise<void>, answer: () => { providerMessageId: string } = () => ({ providerMessageId: 'first' })) {
+      const send = provider.send.bind(provider);
+      let calls = 0;
+      provider.send = async (message) => {
+        calls += 1;
+        if (calls > 1) {
+          await send(message);
+          return { providerMessageId: 'second' };
+        }
+        await during();
+        await send(message);
+        return answer();
+      };
+    }
+
+    it('leaves a record alone that another run is sending, and says when to look again', async () => {
+      const { recordIds: [id], campaignId } = await planned(['one@x.test']);
+      let second: unknown;
+      let waiting: unknown;
+      whileSending(async () => {
+        second = await service.sendRecord(id!, campaignId);
+        waiting = await service.planCampaign(campaignId);
+      });
+
+      expect(await service.sendRecord(id!, campaignId)).toBe('sent');
+
+      expect(second).toEqual({ retryInMs: expect.any(Number) });
+      const { retryInMs } = second as { retryInMs: number };
+      expect(retryInMs).toBeGreaterThan(14 * 60_000);
+      expect(retryInMs).toBeLessThanOrEqual(15 * 60_000);
+      expect(waiting).toEqual([]);
+      expect(provider.sent).toHaveLength(1);
+      expect(await recordOf(id!)).toMatchObject({ status: 'sent', providerMessageId: 'first' });
+      expect((await recordOf(id!)).claimToken ?? null).toBeNull();
+      expect(await statusOf(campaignId)).toBe('sent');
+    });
+
+    it('a run whose time was up writes nothing over the one that took its place', async () => {
+      const { recordIds: [id], campaignId } = await planned(['one@x.test']);
+      whileSending(
+        async () => {
+          await timeIsUp(id!);
+          expect(await service.sendRecord(id!, campaignId)).toBe('sent');
+        },
+        () => {
+          throw new Error('connection lost');
+        },
+      );
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      try {
+        await service.sendRecord(id!, campaignId);
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining('taken over'), { recordId: id, result: 'failed' });
+      } finally {
+        warn.mockRestore();
+      }
+      const record = await recordOf(id!);
+      expect(record).toMatchObject({ status: 'sent', providerMessageId: 'second' });
+      expect(record.error ?? null).toBeNull();
+      expect(await statusOf(campaignId)).toBe('sent');
+    });
+
+    it('sends a record whose run stopped, once its time is up', async () => {
+      const { recordIds: [id], campaignId } = await planned(['one@x.test']);
+      await db.em().nativeUpdate(NewsletterSendRecord, { id: id! }, {
+        claimToken: '7f3f2f0e-52a5-4c53-9f0e-3a2f6f1f9a10', claimedUntil: new Date(Date.now() + 60_000),
+      });
+      expect(await service.sendRecord(id!, campaignId)).toMatchObject({ retryInMs: expect.any(Number) });
+      expect(provider.sent).toHaveLength(0);
+      await timeIsUp(id!);
+      expect(await service.planCampaign(campaignId)).toEqual([id]);
+      expect(await service.sendRecord(id!, campaignId)).toBe('sent');
+    });
+
+    it('gives a record back that could not be composed, so the retry takes it at once', async () => {
+      const { recordIds: [id], campaignId } = await planned(['one@x.test']);
+      const { deps } = service as unknown as { deps: ConstructorParameters<typeof NewsletterCampaignDispatchService>[0] };
+      const failing = new NewsletterCampaignDispatchService({
+        ...deps,
+        resolveSender: async () => {
+          throw new Error('settings unreachable');
+        },
+      });
+      await expect(failing.sendRecord(id!, campaignId)).rejects.toThrow('settings unreachable');
+      const record = await recordOf(id!);
+      expect(record.status).toBe('queued');
+      expect(record.claimToken ?? null).toBeNull();
+      expect(record.claimedUntil ?? null).toBeNull();
+      expect(await service.sendRecord(id!, campaignId)).toBe('sent');
+      expect(provider.sent).toHaveLength(1);
+    });
+
+    it('does not give up a record that is being sent, or that was sent', async () => {
+      const { recordIds: [id], campaignId } = await planned(['one@x.test']);
+      let whileSent: unknown;
+      whileSending(async () => {
+        whileSent = await service.giveUp(id!, campaignId, 'too late');
+      });
+      expect(await service.sendRecord(id!, campaignId)).toBe('sent');
+      expect(whileSent).toEqual({ retryInMs: expect.any(Number) });
+      expect(await service.giveUp(id!, campaignId, 'too late')).toBe('skipped');
+      expect((await recordOf(id!)).status).toBe('sent');
+    });
+
+    it('ends a campaign as failed whose only e-mail was given up', async () => {
+      const { recordIds: [id], campaignId } = await planned(['one@x.test']);
+      expect(await service.giveUp(id!, campaignId, 'settings unreachable')).toBe('failed');
+      expect(await recordOf(id!)).toMatchObject({ status: 'failed', error: 'settings unreachable' });
+      expect(await statusOf(campaignId)).toBe('failed');
+    });
+
+    it('does not send a record again whose e-mail failed', async () => {
+      const { recordIds: [id], campaignId } = await planned(['one@x.test']);
+      whileSending(async () => {
+        throw new Error('refused');
+      });
+      expect(await service.sendRecord(id!, campaignId)).toBe('failed');
+      expect(await service.sendRecord(id!, campaignId)).toBe('skipped');
+      expect(provider.sent).toHaveLength(0);
+      expect(await recordOf(id!)).toMatchObject({ status: 'failed', error: 'refused' });
+    });
+
+    it('keeps an open that comes before the result is written', async () => {
+      const { recordIds: [id], campaignId } = await planned(['one@x.test']);
+      whileSending(() => new NewsletterTrackingService(() => db.em()).recordOpen(id!));
+      expect(await service.sendRecord(id!, campaignId)).toBe('sent');
+      expect((await recordOf(id!)).openedAt).toBeInstanceOf(Date);
+    });
+  });
+
   it('sends the embedded blocks in the language of the campaign, and an unsubscribe link', async () => {
     const languages: string[] = [];
     service = new NewsletterCampaignDispatchService({
@@ -169,6 +375,80 @@ describe('newsletter campaign dispatch (US2)', () => {
     expect(tokens.verify(token, 'unsubscribe')).toMatchObject({ id: a.id, language: 'pl-PL' });
     expect(message?.html).toMatch(/<a href="https:\/\/api\.shop\.test\/api\/v1\/newsletter\/unsubscribe\?token=[^"]+"[^>]*>Wypisz się<\/a>/);
     expect(message?.text).toContain('/api/v1/newsletter/unsubscribe?token=');
+  });
+
+  it('asks for the product links of the campaign\'s channel and language, and counts their clicks (issue #3269)', async () => {
+    const page = 'https://shop.test/pl/p/wiertarka';
+    const asked: unknown[] = [];
+    service = new NewsletterCampaignDispatchService({
+      ...(service as unknown as { deps: ConstructorParameters<typeof NewsletterCampaignDispatchService>[0] }).deps,
+      content: new NewsletterContentService({
+        catalogLinks: async (input) => {
+          asked.push(input);
+          return { products: new Map([['p1', page]]), categories: new Map() };
+        },
+      }),
+    });
+    const em = db.em();
+    const tag = em.create(NewsletterTag, { code: 'promo', name: 'Promo' });
+    const readers = ['a', 'b', 'c'].map((name) => em.create(NewsletterSubscriber, { email: `${name}@x.test`, status: 'active' }));
+    await em.flush();
+    for (const reader of readers) em.create(NewsletterSubscriberTag, { subscriberId: reader.id, tagId: tag.id });
+    const campaign = em.create(NewsletterCampaign, {
+      name: 'C',
+      subject: 'S',
+      content: { root: { props: {} }, content: [{ type: 'catalog.EmailProductCard', props: { id: 'p', productId: 'p1', productSlug: 'drill', href: '', ctaLabel: 'View' } }], zones: {} },
+      language: 'pl-PL',
+      salesChannelId: db.systemDefaultChannelId,
+      targetType: 'tag',
+      targetTagIds: [tag.id],
+    });
+    await em.flush();
+
+    await service.dispatchCampaign(campaign.id);
+
+    // One lookup for the whole mailing, not one per recipient.
+    expect(provider.sent).toHaveLength(3);
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toEqual({ productIds: ['p1'], categoryIds: [], salesChannelId: db.systemDefaultChannelId, language: 'pl-PL' });
+    const [message] = provider.sent;
+    expect(message?.text).toContain(page);
+    expect(message?.html).toContain('View');
+    expect(message?.html).not.toContain(`href="${page}"`); // it goes through the click link
+  });
+
+  it('sends nothing while the product links cannot be looked up, and sends on the retry (issue #3269)', async () => {
+    let down = true;
+    service = new NewsletterCampaignDispatchService({
+      ...(service as unknown as { deps: ConstructorParameters<typeof NewsletterCampaignDispatchService>[0] }).deps,
+      content: new NewsletterContentService({
+        catalogLinks: async () => {
+          if (down) throw new Error('catalogue down');
+          return { products: new Map([['p1', 'https://shop.test/p/drill']]), categories: new Map() };
+        },
+      }),
+    });
+    const em = db.em();
+    const tag = em.create(NewsletterTag, { code: 'promo', name: 'Promo' });
+    const readers = ['a'].map((name) => em.create(NewsletterSubscriber, { email: `${name}@x.test`, status: 'active' }));
+    await em.flush();
+    for (const reader of readers) em.create(NewsletterSubscriberTag, { subscriberId: reader.id, tagId: tag.id });
+    const campaign = em.create(NewsletterCampaign, {
+      name: 'C',
+      subject: 'S',
+      content: { root: { props: {} }, content: [{ type: 'catalog.EmailProductCard', props: { id: 'p', productId: 'p1', productSlug: 'drill', href: '', ctaLabel: 'View' } }], zones: {} },
+      language: 'pl-PL',
+      targetType: 'tag',
+      targetTagIds: [tag.id],
+    });
+    await em.flush();
+    const [recordId] = await service.planCampaign(campaign.id);
+
+    await expect(service.sendRecord(recordId!)).rejects.toThrow('catalogue down');
+    expect(provider.sent).toHaveLength(0);
+    down = false;
+    expect(await service.sendRecord(recordId!)).toBe('sent');
+    expect(provider.sent[0]?.text).toContain('https://shop.test/p/drill');
   });
 
   it('is idempotent — a second dispatch claims and sends nothing new', async () => {

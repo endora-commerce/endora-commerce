@@ -144,6 +144,8 @@ function renderSection(
 async function openSection(language: 'en' | 'pl' = 'en'): Promise<HTMLElement> {
   const bundle = language === 'pl' ? plBundle : enBundle;
   const toggle = await screen.findByRole('button', { name: new RegExp(escape(tr('categories.urlKeys.title', {}, bundle))) });
+  // The section opens once its keys are read.
+  await waitFor(() => expect(toggle.getAttribute('aria-disabled')).toBeNull());
   await userEvent.click(toggle);
   return toggle;
 }
@@ -166,6 +168,16 @@ beforeEach(() => {
 });
 afterEach(() => cleanup());
 
+/** Runs a zero-delay timer at once, so before React has drawn what was read (issue #3498). */
+function timersBeforeTheRedraw(): { mockRestore: () => void } {
+  const real = globalThis.setTimeout;
+  return vi.spyOn(globalThis, 'setTimeout').mockImplementation(((callback: () => void, delay?: number, ...rest: never[]) => {
+    if (delay !== 0) return real(callback, delay, ...rest);
+    callback();
+    return real(() => undefined, 0);
+  }) as never);
+}
+
 describe('CategoryUrlKeysSection — layout (US4 scenario 1)', () => {
   it('reads the keys and starts collapsed, with the count of the category’s own keys', async () => {
     renderSection();
@@ -173,7 +185,7 @@ describe('CategoryUrlKeysSection — layout (US4 scenario 1)', () => {
     expect(getSpy).toHaveBeenCalledWith(URL_KEYS);
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
     // Three own keys: the Channel key, the Polish key and the one that no longer applies.
-    expect(toggle.textContent).toContain(tr('categories.urlKeys.ownCount.other', { count: 3 }));
+    await waitFor(() => expect(toggle.textContent).toContain(tr('categories.urlKeys.ownCount.other', { count: 3 })));
     expect(screen.queryByLabelText(tr('categories.urlKeys.channelKey'))).toBeNull();
   });
 
@@ -540,6 +552,27 @@ describe('CategoryUrlKeysSection — undoing a disabled former spelling (FR-030,
     await userEvent.click(undo);
     expect(await screen.findAllByText(tr('categories.urlKeys.former.error.undoGone'))).not.toHaveLength(0);
     await waitFor(() => expect(getSpy).toHaveBeenCalledTimes(2));
+  });
+
+  it.each([
+    { from: grammarRename, to: offRename, click: disableName, focused: undoName },
+    { from: offRename, to: grammarRename, click: undoName, focused: disableName },
+  ])('focus lands on the row’s other control when the list is drawn again late (#3498): $click', async ({ from, to, click, focused }) => {
+    getSpy.mockResolvedValue({ data: keysFixture({ upgradeRenames: [from] }) });
+    postSpy.mockResolvedValue({ data: { undoStatus: 'reverted', reverted: 1, conflicts: [] } });
+    renderSection();
+    const pressed = await screen.findByRole('button', { name: click });
+    getSpy.mockResolvedValue({ data: keysFixture({ upgradeRenames: [to] }) });
+    const timers = timersBeforeTheRedraw();
+    try {
+      await userEvent.click(pressed);
+      const dialog = screen.queryByRole('dialog');
+      if (dialog) await userEvent.click(within(dialog).getByRole('button', { name: tr('categories.urlKeys.former.disableConfirm') }));
+      const control = await screen.findByRole('button', { name: focused });
+      await waitFor(() => expect(document.activeElement).toBe(control));
+    } finally {
+      timers.mockRestore();
+    }
   });
 
   it('after a disable the row stays, now off, and focus lands on its Undo', async () => {

@@ -80,7 +80,7 @@ export default async function CatalogPage({ searchParams }: PageProps): Promise<
   // Spec 221 (FR-002, FR-003) — `page` before anything is read.
   const pageRequest = readListingPageRequest(params, { textQuery: hasTextQuery(params) });
   // Spec 213 — a redirect rule for the address (a former shop's paged URL) may still answer it.
-  if (pageRequest.param.kind === 'not-found') return await notFoundOrRedirect();
+  if (pageRequest.param.kind === 'not-found') return await notFoundOrRedirect({ onlyPageNumber: true });
   if (pageRequest.param.kind === 'redirect') {
     const target = withListingQuery(await localizedPath('/catalog'), pageRequest.param.query);
     if (pageRequest.param.permanent) permanentRedirect(target);

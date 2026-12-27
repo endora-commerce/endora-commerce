@@ -259,6 +259,10 @@ W kanale z regułą reguła jest jedynym, kto zapisuje przynależność produkt�
   kanału domyślnego. Poza kanałami z regułą zasada „co najmniej jeden kanał” obowiązuje jak dotąd.
 - Usunięcie kanału, którego produkty miałyby przejść do kanału domyślnego z regułą, jest odrzucane
   kodem `422 ENTITY_WOULD_HAVE_ZERO_CHANNELS`.
+- Produkt spełniający regułę pozostaje poza kanałem, dopóki jego klucz URL ma tam inny produkt. Reguła
+  dodaje pozostałe i zapisuje w dzienniku serwera ostrzeżenie z liczbą pominiętych i kilkoma pierwszymi.
+  Nadaj produktowi własny klucz w tym kanale (można to zrobić przed dodaniem), a reguła go doda. Gdy
+  zmieni się zamiast tego klucz drugiego produktu, pominięty doda cogodzinne sprawdzenie.
 
 Zmiany przynależności wykonane przez regułę są zapisywane w dzienniku przynależności ze źródłem
 `website_rule:<id reguły>`.

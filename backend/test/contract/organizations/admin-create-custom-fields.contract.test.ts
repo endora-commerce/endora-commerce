@@ -8,6 +8,7 @@ import {
   teardownBackendServer,
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
+import { uniqueNip } from '../../helpers/polish-tax-id.js';
 
 /**
  * Feature 175 (`specs/175-buyer-input-custom-fields/` US4, FR-015, FR-018,
@@ -27,8 +28,7 @@ describe('admin creates — custom-field values (feature 175)', () => {
   let channelId: string;
   const created: string[] = [];
   const stamp = randomUUID().replace(/-/g, '').slice(0, 8);
-  let seq = 0;
-  const taxId = (): string => `PL175A${stamp.replace(/[a-f]/g, '3')}${(seq++).toString().padStart(2, '0')}`;
+  const taxId = (): string => `PL${uniqueNip()}`;
 
   beforeAll(async () => {
     h = await setupBackendServer();
@@ -144,7 +144,7 @@ describe('admin creates — custom-field values (feature 175)', () => {
         payload: {
           organization: {
             name: 'CF175 buyer',
-            taxId: `PL175B${suffix}`,
+            taxId: `PL${uniqueNip()}`,
             registeredAddress: { street: 'ul. Nowa 1', city: 'Kraków', postalCode: '30-001', country: 'PL' },
             customFieldValues: { cf175a_note: 'internal is fine here' },
           },

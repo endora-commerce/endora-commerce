@@ -134,8 +134,8 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
           if (state.channelsFail) throw new actual.ApiError(500, { error: { code: 'INTERNAL', message: 'Down.' } } as never);
           return {
             data: [
-              { salesChannelId: CHANNEL_A, code: 'retail' },
-              { salesChannelId: CHANNEL_B, code: 'wholesale' },
+              { salesChannelId: CHANNEL_A, code: 'retail', name: { en: 'Retail shop', pl: 'Sklep detaliczny' } },
+              { salesChannelId: CHANNEL_B, code: 'wholesale', name: { en: 'Wholesale', pl: 'Hurt' } },
             ],
           };
         }
@@ -243,6 +243,17 @@ describe('RulesList (T064)', () => {
     const lazy = rowOf('/restricted');
     expect(within(lazy).getByText(k('health.in_force_lazy'))).toBeInTheDocument();
     expect(within(rowOf('/drill')).getByText(k('health.disabled'))).toBeInTheDocument();
+  });
+
+  it('names the redirects a dropped one loops with, or says it leads to itself (#3280)', async () => {
+    state.rows = [
+      rule({ health: 'dropped_loop', tier: 'none', loopWith: [{ id: RULE_2, source: '/drills', languageCode: null }, { id: RULE_3, source: '/tools', languageCode: 'de' }] }),
+      rule({ id: RULE_2, sourceDisplay: '/self', health: 'dropped_loop', tier: 'none', loopWith: [] }),
+    ];
+    render();
+    await screen.findByText('/self');
+    expect(rowOf('/old-drill.html').textContent).toContain(`${k('loop.with')} /drills, /tools (German)`);
+    expect(within(rowOf('/self')).getByText(k('loop.self'))).toBeInTheDocument();
   });
 
   it('shows an entity target by its address, the one the operator may not see included, never by its id', async () => {
@@ -402,17 +413,22 @@ describe('RulesList (T064)', () => {
     fireEvent.click(within(rowOf('/old-drill.html')).getByRole('checkbox'));
     fireEvent.click(within(rowOf('/drill')).getByRole('checkbox'));
     const bar = screen.getByTestId('url-redirects-bulk-bar');
+    // The answer of the action before clears the selection.
+    const selectAgain = async (): Promise<void> => {
+      await waitFor(() => expect(within(rowOf('/old-drill.html')).getByRole('checkbox')).not.toBeChecked());
+      fireEvent.click(within(rowOf('/old-drill.html')).getByRole('checkbox'));
+    };
 
     fireEvent.click(within(bar).getByRole('button', { name: k('bulk.enable') }));
     await waitFor(() => expect(state.calls.filter((c) => c.url.endsWith('/rules/bulk'))).toHaveLength(1));
     expect(state.calls.find((c) => c.url.endsWith('/rules/bulk'))?.body).toEqual({ ids: [RULE_1, RULE_3], action: 'enable' });
 
-    fireEvent.click(within(rowOf('/old-drill.html')).getByRole('checkbox'));
+    await selectAgain();
     fireEvent.click(within(screen.getByTestId('url-redirects-bulk-bar')).getByRole('button', { name: k('bulk.disable') }));
     await waitFor(() => expect(state.calls.filter((c) => c.url.endsWith('/rules/bulk'))).toHaveLength(2));
     expect(state.calls.filter((c) => c.url.endsWith('/rules/bulk'))[1]?.body).toEqual({ ids: [RULE_1], action: 'disable' });
 
-    fireEvent.click(within(rowOf('/old-drill.html')).getByRole('checkbox'));
+    await selectAgain();
     fireEvent.click(within(screen.getByTestId('url-redirects-bulk-bar')).getByRole('button', { name: k('bulk.delete') }));
     const dialog = await screen.findByRole('dialog');
     expect(state.calls.filter((c) => c.url.endsWith('/rules/bulk'))).toHaveLength(2);
@@ -581,6 +597,32 @@ describe('RulesList (T064)', () => {
       cleanup();
       render(WRITE, { pathname: '/url-redirects', state: { urlRedirectNotice: { kind: 'deleted', source: '/gone' } } });
       expect(await screen.findByText(k('form.deleted'))).toBeInTheDocument();
+    });
+  });
+
+  describe('the faults of issue #3214', () => {
+    it('names a channel by its name, in the filter and in the row', async () => {
+      render();
+      await screen.findAllByText('Retail shop');
+      const filter = screen.getByRole('combobox', { name: k('list.filter.channel') });
+      expect([...(filter as HTMLSelectElement).options].map((option) => option.textContent).slice(2)).toEqual(['Retail shop', 'Wholesale']);
+      expect(within(screen.getByRole('table')).getAllByText('Retail shop')).toHaveLength(ROWS.length);
+      expect(screen.queryByText('retail')).toBeNull();
+    });
+
+    it("shows the channel on a rule's card on a phone", async () => {
+      setMobileViewport(true);
+      render();
+      const link = await screen.findByRole('link', { name: '/old-drill.html' });
+      const card = link.closest<HTMLElement>('.b2b-responsive-card')!;
+      await within(card).findByText(/Retail shop/);
+      expect(card.textContent).toContain(`${k('list.column.channel')}: Retail shop`);
+    });
+
+    it('says in the empty search box what it searches', async () => {
+      render();
+      const search = await screen.findByRole('searchbox', { name: k('list.search') });
+      expect(search.getAttribute('placeholder')).toBe(k('list.search'));
     });
   });
 });

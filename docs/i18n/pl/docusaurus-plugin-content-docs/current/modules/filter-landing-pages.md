@@ -160,7 +160,7 @@ Zmiana strony filtrów, jej kategorii albo kategorii przypisanych do kanału tra
 po zapisaniu. Zmiana produktów albo atrybutów, przez którą strona staje się pusta, przestaje być pusta
 albo jest niedostępna, jest uwzględniana w ciągu sześciu godzin.
 
-Na karcie **Mapa witryny** ekranu SEO te pliki mają typ `landing`.
+Na karcie **Mapa witryny** ekranu SEO te pliki mają typ *Strony filtrów*.
 
 ## Numery stron {#pages}
 

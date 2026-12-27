@@ -1,31 +1,40 @@
 // Default subject + content for the returns transactional emails (feature 047).
 
 import { simpleEmailBodyTree } from '@endora-commerce/email-components/defaults/simple-email-body';
+import type { PuckDataTree } from '@endora-commerce/email-components/schema/envelope';
 
 const LANGS = ['en-US', 'pl-PL'];
 
+/** The wording for a return and for a complaint: the sender fills one of the two variables (#3347). */
+function byKind(forReturn: string, forComplaint: string): string {
+  return `{{if isReturn}}${forReturn}{{/if}}{{if isComplaint}}${forComplaint}{{/if}}`;
+}
+
 export const RETURN_AUTHORIZED_DEFAULT = {
   defaultSubject: {
-    'en-US': 'Your return was approved — RMA {{var rmaNumber}}',
-    'pl-PL': 'Twój zwrot został zaakceptowany — RMA {{var rmaNumber}}',
+    'en-US': byKind('Your return {{var rmaNumber}} was approved', 'Your complaint {{var rmaNumber}} was approved'),
+    'pl-PL': byKind(
+      'Twój zwrot {{var rmaNumber}} został zaakceptowany',
+      'Twoja reklamacja {{var rmaNumber}} została zaakceptowana',
+    ),
   } as Record<string, string>,
   defaultContent: {
     schema_version: 1,
     languages: {
       'en-US': simpleEmailBodyTree({
         idPrefix: 'return-ok',
-        heading: 'Return approved',
+        heading: byKind('Return approved', 'Complaint approved'),
         text: [
-          'Your return request has been approved. Your RMA number is {{var rmaNumber}}.',
+          `${byKind('Your return request', 'Your complaint')} has been approved. Your RMA number is {{var rmaNumber}}.`,
           'Please write this RMA number on the package or the return label before sending the goods back.',
           'You can track the case from your account under Returns.',
         ].join('\n'),
       }),
       'pl-PL': simpleEmailBodyTree({
         idPrefix: 'return-ok',
-        heading: 'Zwrot zaakceptowany',
+        heading: byKind('Zwrot zaakceptowany', 'Reklamacja zaakceptowana'),
         text: [
-          'Twój wniosek o zwrot został zaakceptowany. Numer RMA to {{var rmaNumber}}.',
+          `${byKind('Twój wniosek o zwrot został zaakceptowany', 'Twoja reklamacja została zaakceptowana')}. Numer RMA to {{var rmaNumber}}.`,
           'Umieść ten numer RMA na paczce lub etykiecie zwrotnej przed odesłaniem towaru.',
           'Status sprawy możesz śledzić w swoim koncie w sekcji Zwroty.',
         ].join('\n'),
@@ -37,26 +46,29 @@ export const RETURN_AUTHORIZED_DEFAULT = {
 
 export const RETURN_REJECTED_DEFAULT = {
   defaultSubject: {
-    'en-US': 'Your return request was declined',
-    'pl-PL': 'Twój wniosek o zwrot został odrzucony',
+    'en-US': byKind('Your return request was declined', 'Your complaint was declined'),
+    'pl-PL': byKind('Twój wniosek o zwrot został odrzucony', 'Twoja reklamacja została odrzucona'),
   } as Record<string, string>,
   defaultContent: {
     schema_version: 1,
     languages: {
       'en-US': simpleEmailBodyTree({
         idPrefix: 'return-no',
-        heading: 'Return declined',
+        heading: byKind('Return declined', 'Complaint declined'),
         text: [
-          'We have reviewed your return request and are unable to accept it.',
+          `We have reviewed your ${byKind('return request', 'complaint')} and are unable to accept it.`,
           '{{if reason}}Reason: {{var reason}}{{/if}}',
           'If you have questions, you can reply on the case from your account under Returns.',
         ].join('\n'),
       }),
       'pl-PL': simpleEmailBodyTree({
         idPrefix: 'return-no',
-        heading: 'Zwrot odrzucony',
+        heading: byKind('Zwrot odrzucony', 'Reklamacja odrzucona'),
         text: [
-          'Rozpatrzyliśmy Twój wniosek o zwrot i nie możemy go zaakceptować.',
+          byKind(
+            'Rozpatrzyliśmy Twój wniosek o zwrot i nie możemy go zaakceptować.',
+            'Rozpatrzyliśmy Twoją reklamację i nie możemy jej zaakceptować.',
+          ),
           '{{if reason}}Powód: {{var reason}}{{/if}}',
           'W razie pytań możesz odpowiedzieć w sprawie ze swojego konta w sekcji Zwroty.',
         ].join('\n'),
@@ -89,8 +101,9 @@ export const RETURN_NEW_CASE_DEFAULT = {
           'Organization: {{var organizationName}}',
           'Products: {{var productList}}',
           '{{if offPlatform}}The goods were not bought on this platform.{{/if}}',
-          '{{if adminCaseUrl}}Open the case: {{var adminCaseUrl}}{{/if}}',
         ].join('\n'),
+        ctaLabel: 'Open the case',
+        ctaHref: '{{var adminCaseUrl}}',
       }),
       'pl-PL': simpleEmailBodyTree({
         idPrefix: 'return-new-case',
@@ -101,8 +114,9 @@ export const RETURN_NEW_CASE_DEFAULT = {
           'Organizacja: {{var organizationName}}',
           'Produkty: {{var productList}}',
           '{{if offPlatform}}Towar nie został kupiony na tej platformie.{{/if}}',
-          '{{if adminCaseUrl}}Otwórz zgłoszenie: {{var adminCaseUrl}}{{/if}}',
         ].join('\n'),
+        ctaLabel: 'Otwórz zgłoszenie',
+        ctaHref: '{{var adminCaseUrl}}',
       }),
     },
   } as Record<string, unknown>,
@@ -124,8 +138,10 @@ export const RETURN_SUBMITTED_DEFAULT = {
           'Thank you. We received your {{var kindLabel}} {{var caseReference}} on {{var submittedAt}}.',
           'Products: {{var productList}}',
           'We will let you know as soon as we have reviewed it.',
-          '{{if caseUrl}}You can follow the case in your account: {{var caseUrl}}{{/if}}',
+          '{{if caseUrl}}You can follow the case in your account.{{/if}}',
         ].join('\n'),
+        ctaLabel: 'View the case',
+        ctaHref: '{{var caseUrl}}',
       }),
       'pl-PL': simpleEmailBodyTree({
         idPrefix: 'return-submitted',
@@ -134,8 +150,10 @@ export const RETURN_SUBMITTED_DEFAULT = {
           'Dziękujemy. Otrzymaliśmy Twoje zgłoszenie ({{var kindLabel}}) {{var caseReference}} z dnia {{var submittedAt}}.',
           'Produkty: {{var productList}}',
           'Poinformujemy Cię, gdy je rozpatrzymy.',
-          '{{if caseUrl}}Status zgłoszenia możesz śledzić w swoim koncie: {{var caseUrl}}{{/if}}',
+          '{{if caseUrl}}Status zgłoszenia możesz śledzić w swoim koncie.{{/if}}',
         ].join('\n'),
+        ctaLabel: 'Zobacz zgłoszenie',
+        ctaHref: '{{var caseUrl}}',
       }),
     },
   } as Record<string, unknown>,
@@ -155,16 +173,20 @@ export const RETURN_COMMENT_ADDED_DEFAULT = {
         heading: 'A message about your case {{var caseReference}}',
         text: [
           '{{var commentBody}}',
-          '{{if caseUrl}}You can reply on the case in your account: {{var caseUrl}}{{/if}}',
+          '{{if caseUrl}}You can reply on the case in your account.{{/if}}',
         ].join('\n'),
+        ctaLabel: 'Open the case',
+        ctaHref: '{{var caseUrl}}',
       }),
       'pl-PL': simpleEmailBodyTree({
         idPrefix: 'return-comment',
         heading: 'Wiadomość w sprawie zgłoszenia {{var caseReference}}',
         text: [
           '{{var commentBody}}',
-          '{{if caseUrl}}Możesz odpowiedzieć w zgłoszeniu w swoim koncie: {{var caseUrl}}{{/if}}',
+          '{{if caseUrl}}Możesz odpowiedzieć w zgłoszeniu w swoim koncie.{{/if}}',
         ].join('\n'),
+        ctaLabel: 'Otwórz zgłoszenie',
+        ctaHref: '{{var caseUrl}}',
       }),
     },
   } as Record<string, unknown>,
@@ -184,16 +206,20 @@ export const RETURN_STATUS_ENTERED_DEFAULT = {
         heading: 'Your case {{var caseReference}} has a new status',
         text: [
           'The status of your case {{var caseReference}} is now: {{var statusName}}.',
-          '{{if caseUrl}}See the details in your account: {{var caseUrl}}{{/if}}',
+          '{{if caseUrl}}See the details in your account.{{/if}}',
         ].join('\n'),
+        ctaLabel: 'View the case',
+        ctaHref: '{{var caseUrl}}',
       }),
       'pl-PL': simpleEmailBodyTree({
         idPrefix: 'return-status',
         heading: 'Zmiana statusu zgłoszenia {{var caseReference}}',
         text: [
           'Twoje zgłoszenie {{var caseReference}} ma teraz status: {{var statusName}}.',
-          '{{if caseUrl}}Szczegóły znajdziesz w swoim koncie: {{var caseUrl}}{{/if}}',
+          '{{if caseUrl}}Szczegóły znajdziesz w swoim koncie.{{/if}}',
         ].join('\n'),
+        ctaLabel: 'Zobacz zgłoszenie',
+        ctaHref: '{{var caseUrl}}',
       }),
     },
   } as Record<string, unknown>,
@@ -205,6 +231,44 @@ export const RETURN_STATUS_ENTERED_DEFAULT = {
 // (contracts/settings-emails-events.md §2, research R-7). Sent in the sales
 // channel's language; no default promises a processing time.
 // ---------------------------------------------------------------------------
+
+type Block = { type: string; props: Record<string, unknown> };
+
+/**
+ * The guest's verification e-mail: the simple layout with a button that opens the form, then
+ * the account sentence with its own sign-in button. `accountSignInUrl` is empty for an address
+ * without an account, and a button whose address is an empty variable is left out.
+ */
+function guestVerificationTree(copy: {
+  idPrefix: string;
+  heading: string;
+  text: string;
+  ctaLabel: string;
+  account: string;
+  signInLabel: string;
+}): PuckDataTree {
+  const { idPrefix, account, signInLabel, ...rest } = copy;
+  const tree = simpleEmailBodyTree({ idPrefix, ...rest, ctaHref: '{{var verifyUrl}}' });
+  const content = [...(tree.content ?? [])] as Block[];
+  const at = content.findIndex((block) => block.type === 'transactional_emails.EmailButton');
+  const button = content[at]!;
+  content.splice(
+    at + 1,
+    0,
+    {
+      type: 'transactional_emails.EmailText',
+      props: { id: `${idPrefix}-account`, text: `{{if hasAccount}}${account}{{/if}}`, align: 'left' },
+    },
+    { ...button, props: { ...button.props, id: `${idPrefix}-sign-in`, label: signInLabel, href: '{{var accountSignInUrl}}' } },
+  );
+  return { ...tree, content };
+}
+
+/** The button to the guest's private page of the case; the plain text part gives its bare address (#3361). */
+const TRACKING_LINK = {
+  en: { ctaLabel: 'Open your complaint', ctaHref: '{{var trackingUrl}}' },
+  pl: { ctaLabel: 'Otwórz swoją reklamację', ctaHref: '{{var trackingUrl}}' },
+};
 
 /**
  * The one-time link that starts a guest's complaint (FR-020, FR-025). It cannot be
@@ -219,25 +283,29 @@ export const RETURN_GUEST_VERIFICATION_DEFAULT = {
   defaultContent: {
     schema_version: 1,
     languages: {
-      'en-US': simpleEmailBodyTree({
+      'en-US': guestVerificationTree({
         idPrefix: 'return-guest-verify',
         heading: 'Confirm your e-mail address',
         text: [
-          'To file a complaint about goods you bought elsewhere, open this link and choose Continue: {{var verifyUrl}}',
+          'To file a complaint about goods you bought elsewhere, open the form with the link below and choose Continue.',
           'The link works once and for {{var linkValidMinutes}} minutes.',
-          '{{if hasAccount}}This address belongs to a customer account. If you sign in first, the complaint will appear in your account: {{var signInUrl}}{{/if}}',
           'If you did not ask for this, you can ignore this e-mail.',
         ].join('\n'),
+        ctaLabel: 'Open the complaint form',
+        account: 'This address belongs to a customer account. If you sign in first, the complaint will appear in your account.',
+        signInLabel: 'Sign in',
       }),
-      'pl-PL': simpleEmailBodyTree({
+      'pl-PL': guestVerificationTree({
         idPrefix: 'return-guest-verify',
         heading: 'Potwierdź adres e-mail',
         text: [
-          'Aby złożyć reklamację towaru kupionego gdzie indziej, otwórz ten link i wybierz Dalej: {{var verifyUrl}}',
+          'Aby złożyć reklamację towaru kupionego gdzie indziej, otwórz formularz linkiem poniżej i wybierz Przejdź dalej.',
           'Link działa jeden raz i przez {{var linkValidMinutes}} minut.',
-          '{{if hasAccount}}Ten adres należy do konta klienta. Jeśli najpierw się zalogujesz, reklamacja pojawi się w Twoim koncie: {{var signInUrl}}{{/if}}',
           'Jeśli to nie Ty, zignoruj tę wiadomość.',
         ].join('\n'),
+        ctaLabel: 'Otwórz formularz reklamacji',
+        account: 'Ten adres należy do konta klienta. Jeśli najpierw się zalogujesz, reklamacja pojawi się w Twoim koncie.',
+        signInLabel: 'Zaloguj się',
       }),
     },
   } as Record<string, unknown>,
@@ -268,8 +336,9 @@ export const RETURN_GUEST_SUBMITTED_DEFAULT = {
           'Thank you. We received your complaint {{var caseReference}} on {{var submittedAt}}.',
           'Products: {{var productList}}',
           'We will let you know as soon as we have reviewed it.',
-          'Follow the case and reply to us with this private link. Keep it: anyone who has it can see the case. {{var trackingUrl}}',
+          'Follow the case and reply to us with the private link below. Keep it: anyone who has it can see the case.',
         ].join('\n'),
+        ...TRACKING_LINK.en,
       }),
       'pl-PL': simpleEmailBodyTree({
         idPrefix: 'return-guest-submitted',
@@ -278,8 +347,9 @@ export const RETURN_GUEST_SUBMITTED_DEFAULT = {
           'Dziękujemy. Otrzymaliśmy Twoją reklamację {{var caseReference}} z dnia {{var submittedAt}}.',
           'Produkty: {{var productList}}',
           'Poinformujemy Cię, gdy ją rozpatrzymy.',
-          'Status reklamacji sprawdzisz i odpowiesz nam przez ten prywatny link. Zachowaj go: każdy, kto go ma, widzi zgłoszenie. {{var trackingUrl}}',
+          'Status reklamacji sprawdzisz i odpowiesz nam przez prywatny link poniżej. Zachowaj go: każdy, kto go ma, widzi zgłoszenie.',
         ].join('\n'),
+        ...TRACKING_LINK.pl,
       }),
     },
   } as Record<string, unknown>,
@@ -298,12 +368,14 @@ export const RETURN_GUEST_COMMENT_ADDED_DEFAULT = {
       'en-US': simpleEmailBodyTree({
         idPrefix: 'return-guest-comment',
         heading: 'A message about your complaint {{var caseReference}}',
-        text: ['{{var commentBody}}', 'You can reply with your private link: {{var trackingUrl}}'].join('\n'),
+        text: ['{{var commentBody}}', 'You can reply on the page of your complaint.'].join('\n'),
+        ...TRACKING_LINK.en,
       }),
       'pl-PL': simpleEmailBodyTree({
         idPrefix: 'return-guest-comment',
         heading: 'Wiadomość w sprawie reklamacji {{var caseReference}}',
-        text: ['{{var commentBody}}', 'Możesz odpowiedzieć przez swój prywatny link: {{var trackingUrl}}'].join('\n'),
+        text: ['{{var commentBody}}', 'Możesz odpowiedzieć na stronie swojej reklamacji.'].join('\n'),
+        ...TRACKING_LINK.pl,
       }),
     },
   } as Record<string, unknown>,
@@ -323,16 +395,18 @@ export const RETURN_GUEST_STATUS_ENTERED_DEFAULT = {
         heading: 'Your complaint {{var caseReference}} has a new status',
         text: [
           'The status of your complaint {{var caseReference}} is now: {{var statusName}}.',
-          'See the details with your private link: {{var trackingUrl}}',
+          'See the details on the page of your complaint.',
         ].join('\n'),
+        ...TRACKING_LINK.en,
       }),
       'pl-PL': simpleEmailBodyTree({
         idPrefix: 'return-guest-status',
         heading: 'Zmiana statusu reklamacji {{var caseReference}}',
         text: [
           'Twoja reklamacja {{var caseReference}} ma teraz status: {{var statusName}}.',
-          'Szczegóły zobaczysz przez swój prywatny link: {{var trackingUrl}}',
+          'Szczegóły zobaczysz na stronie swojej reklamacji.',
         ].join('\n'),
+        ...TRACKING_LINK.pl,
       }),
     },
   } as Record<string, unknown>,
@@ -341,8 +415,8 @@ export const RETURN_GUEST_STATUS_ENTERED_DEFAULT = {
 
 export const RETURN_GUEST_AUTHORIZED_DEFAULT = {
   defaultSubject: {
-    'en-US': 'Your complaint was approved — RMA {{var rmaNumber}}',
-    'pl-PL': 'Twoja reklamacja została zaakceptowana — RMA {{var rmaNumber}}',
+    'en-US': 'Your complaint {{var rmaNumber}} was approved',
+    'pl-PL': 'Twoja reklamacja {{var rmaNumber}} została zaakceptowana',
   } as Record<string, string>,
   defaultContent: {
     schema_version: 1,
@@ -353,8 +427,9 @@ export const RETURN_GUEST_AUTHORIZED_DEFAULT = {
         text: [
           'Your complaint has been approved. Your RMA number is {{var rmaNumber}}.',
           'Please write this RMA number on the package before sending the goods back.',
-          'Follow the case with your private link: {{var trackingUrl}}',
+          'Follow the case on the page of your complaint.',
         ].join('\n'),
+        ...TRACKING_LINK.en,
       }),
       'pl-PL': simpleEmailBodyTree({
         idPrefix: 'return-guest-ok',
@@ -362,8 +437,9 @@ export const RETURN_GUEST_AUTHORIZED_DEFAULT = {
         text: [
           'Twoja reklamacja została zaakceptowana. Numer RMA to {{var rmaNumber}}.',
           'Umieść ten numer RMA na paczce przed odesłaniem towaru.',
-          'Status reklamacji sprawdzisz przez swój prywatny link: {{var trackingUrl}}',
+          'Status sprawdzisz na stronie swojej reklamacji.',
         ].join('\n'),
+        ...TRACKING_LINK.pl,
       }),
     },
   } as Record<string, unknown>,
@@ -384,8 +460,9 @@ export const RETURN_GUEST_REJECTED_DEFAULT = {
         text: [
           'We have reviewed your complaint {{var caseReference}} and are unable to accept it.',
           '{{if rejectionReason}}Reason: {{var rejectionReason}}{{/if}}',
-          'If you have questions, you can reply with your private link: {{var trackingUrl}}',
+          'If you have questions, you can reply on the page of your complaint.',
         ].join('\n'),
+        ...TRACKING_LINK.en,
       }),
       'pl-PL': simpleEmailBodyTree({
         idPrefix: 'return-guest-no',
@@ -393,8 +470,9 @@ export const RETURN_GUEST_REJECTED_DEFAULT = {
         text: [
           'Rozpatrzyliśmy Twoją reklamację {{var caseReference}} i nie możemy jej uznać.',
           '{{if rejectionReason}}Powód: {{var rejectionReason}}{{/if}}',
-          'W razie pytań możesz odpowiedzieć przez swój prywatny link: {{var trackingUrl}}',
+          'W razie pytań możesz odpowiedzieć na stronie swojej reklamacji.',
         ].join('\n'),
+        ...TRACKING_LINK.pl,
       }),
     },
   } as Record<string, unknown>,
@@ -415,16 +493,16 @@ export const RETURN_GUEST_LINK_REISSUED_DEFAULT = {
         heading: 'A new link to your complaint',
         text: [
           'Here is a new private link to your complaint {{var caseReference}}. The earlier link no longer works.',
-          '{{var trackingUrl}}',
         ].join('\n'),
+        ...TRACKING_LINK.en,
       }),
       'pl-PL': simpleEmailBodyTree({
         idPrefix: 'return-guest-link',
         heading: 'Nowy link do Twojej reklamacji',
         text: [
           'Oto nowy prywatny link do Twojej reklamacji {{var caseReference}}. Poprzedni link już nie działa.',
-          '{{var trackingUrl}}',
         ].join('\n'),
+        ...TRACKING_LINK.pl,
       }),
     },
   } as Record<string, unknown>,

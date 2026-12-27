@@ -46,6 +46,7 @@ import type { NewsletterAutomationRun as NewsletterAutomationRunRow } from '../.
 import type { NewsletterCampaign as NewsletterCampaignRow } from '../../../packages/modules/newsletter/src/backend/entities/newsletter-campaign.entity.js';
 import type { NewsletterCustomField as NewsletterCustomFieldRow } from '../../../packages/modules/newsletter/src/backend/entities/newsletter-custom-field.entity.js';
 import type { NewsletterEmailBlock as NewsletterEmailBlockRow } from '../../../packages/modules/newsletter/src/backend/entities/newsletter-email-block.entity.js';
+import type { NewsletterEngagementEvent as NewsletterEngagementEventRow } from '../../../packages/modules/newsletter/src/backend/entities/newsletter-engagement-event.entity.js';
 import type { NewsletterSendRecord as NewsletterSendRecordRow } from '../../../packages/modules/newsletter/src/backend/entities/newsletter-send-record.entity.js';
 import type { NewsletterSubscriber as NewsletterSubscriberRow } from '../../../packages/modules/newsletter/src/backend/entities/newsletter-subscriber.entity.js';
 import type { NewsletterSubscriberTag as NewsletterSubscriberTagRow } from '../../../packages/modules/newsletter/src/backend/entities/newsletter-subscriber-tag.entity.js';
@@ -572,6 +573,11 @@ export const NewsletterEmailBlock = classNamed<NewsletterEmailBlockRow>(
   installedModuleEntities,
   'newsletter',
   'NewsletterEmailBlock',
+);
+export const NewsletterEngagementEvent = classNamed<NewsletterEngagementEventRow>(
+  installedModuleEntities,
+  'newsletter',
+  'NewsletterEngagementEvent',
 );
 export const NewsletterSendRecord = classNamed<NewsletterSendRecordRow>(
   installedModuleEntities,

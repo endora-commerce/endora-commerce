@@ -5,6 +5,7 @@ import { formatMoney } from '../../lib/i18n/money';
 import { LocalizedLink } from '../../lib/i18n/localized-link';
 import { tForLocale } from '../../lib/i18n/messages';
 import { format } from '../../lib/i18n/format';
+import { FOLDED_WHEN_NARROW, SHOWN_WHEN_FOLDED } from '../account/FoldingTable';
 
 /**
  * The rows of the order detail's *Items* table, inside its `<tbody>` — feature
@@ -33,9 +34,10 @@ export function OrderItemRows(props: {
       totals={orderSectionTotals}
       renderRow={(it) => (
         <tr key={it.id}>
-          <td>
+          <td className="[overflow-wrap:anywhere]">
             {it.productSlug ? (
-              <LocalizedLink href={`/p/${encodeURIComponent(it.productSlug)}`} className="b2b-account__link">{it.productSnapshot.name}</LocalizedLink>
+              // A name wrapped into three lines in a narrow table would run into the SKU under the link's own margins.
+              <LocalizedLink href={`/p/${encodeURIComponent(it.productSlug)}`} className="b2b-account__link @max-[600px]:my-0">{it.productSnapshot.name}</LocalizedLink>
             ) : (
               it.productSnapshot.name
             )}
@@ -43,9 +45,13 @@ export function OrderItemRows(props: {
             <small className="text-subtle">
               {format(t('account.common.sku'), { sku: it.variantSnapshot?.sku ?? it.productSnapshot.sku })}
             </small>
+            <small aria-hidden="true" className={SHOWN_WHEN_FOLDED}>
+              {`${it.quantity} × `}
+              {format(t('commerce.checkout.lineAmountNet'), { amount: formatMoney(it.unitPrice, order.currency, locale, { unitPrice: true }) })}
+            </small>
           </td>
-          <td>{it.quantity}</td>
-          <td>{formatMoney(it.unitPrice, order.currency, locale, { unitPrice: true })}</td>
+          <td className={FOLDED_WHEN_NARROW}>{it.quantity}</td>
+          <td className={FOLDED_WHEN_NARROW}>{formatMoney(it.unitPrice, order.currency, locale, { unitPrice: true })}</td>
           <td className="text-right">{formatMoney(it.lineTotal, order.currency, locale)}</td>
         </tr>
       )}

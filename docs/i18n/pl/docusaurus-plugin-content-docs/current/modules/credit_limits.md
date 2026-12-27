@@ -44,6 +44,20 @@ dla zamówienia, którego moduł `orders` nie zwrócił), zarówno w trasie klie
 widokach administracyjnych. Ekran limitów kredytowych w panelu pokazuje ten numer w tabeli
 rezerwacji, z odnośnikiem do zamówienia.
 
+Zamówienie, które powiązany kupujący złożył na limicie tej Organizacji, należy do Organizacji
+kupującego, więc pierwszy odczyt go nie zwraca. Trasa klienta pyta wtedy moduł `orders` o
+zamówienia, za które ta Organizacja płaci, a rezerwacja ma numer zamówienia oraz
+`placedByOrganizationName`, czyli nazwę kupującego. Dla zamówienia złożonego przez samą Organizację
+pole ma wartość `null`. Taką rezerwację widzi tylko członek, którego rola ma
+`orders.view_organization`. Sklep otwiera to zamówienie w *Zamówieniach, za które płacimy* temu,
+kto może je przeglądać, a pozostałym pokazuje numer bez odnośnika.
+
+Członek, który ma `related_payers.view_paid_orders`, ale nie ma `orders.view_organization`, nie
+widzi tych rezerwacji: sumy w tabeli dotyczą Organizacji, a same zamówienia są wymienione
+w *Zamówieniach, za które płacimy*, więc `credit_limits` nie sprawdza żadnego uprawnienia
+`related_payers`. Członek, który ma tylko `orders.view_organization`, widzi numer i kupującego
+każdego takiego zamówienia bez odnośnika, bo pokazują one, na co idzie własny limit Organizacji.
+
 ## Współbieżność
 
 `CreditLimitService.reserve()` wykonuje `SELECT … FOR UPDATE` na wierszu `credit_limits`, a
@@ -55,6 +69,26 @@ wykonywane po kolei; jedno się udaje, a drugie dostaje `409 LIMIT_INSUFFICIENT`
 
 `CreditLimit`, `CreditLimitReservation` (status: `active | released`). Indeks na
 `(credit_limit_id, status)` sprawia, że zapytanie o dostępne saldo jest szybkie.
+
+## Zwroty zamówień kupionych na limit {#returns-of-an-order-on-credit}
+
+Aktywna rezerwacja zamówienia to kwota, którą kupujący jest za nie jeszcze winien. Rozliczony zwrot
+takiego zamówienia najpierw obniża tę kwotę o zatwierdzoną sumę zwrotu, razem z dostawą i dopłatą
+(zgłoszenie #3377). Przyznany limit się o tę część nie zmienia; rośnie o nią dostępny kredyt.
+
+- **Zwrot rozliczony jako środki** podnosi przyznany limit tylko o to, co zostaje, gdy za zamówienie
+  nic już się nie należy, czyli o część zapłaconą przez klienta.
+- **Zwrot pieniędzy na limit kredytowy, którym opłacono zamówienie**, wypłaca tylko tę część.
+- Zwrot, po którym za zamówienie nic się już nie należy, zwalnia rezerwację z powodem `returned`.
+  Późniejsze oznaczenie zamówienia jako opłaconego albo jego anulowanie zwalnia tylko to, co jest
+  jeszcze zarezerwowane.
+- Każda sprawa zwrotu liczy się raz, niezależnie od liczby powtórzeń rozliczenia.
+- Za zamówienie oznaczone już jako opłacone nic się nie należy: jego zwrot podnosi limit albo jest
+  wypłacany w całości.
+- Kwota w innej walucie niż waluta rezerwacji niczego nie obniża.
+
+Zwroty rozliczone przed wprowadzeniem tej zasady się nie zmieniają. Jeśli podniosły limit organizacji,
+która nie zapłaciła za zamówienie, popraw limit ręcznie.
 
 ## Emitowane zdarzenia
 
@@ -70,7 +104,7 @@ w całości; ścisły schemat to `CreditLimitAdjustedEventV1Schema` w `@endora-c
 
 | Zdarzenie | Kiedy jest wysyłane | Treść, poza `eventId` i `occurredAt` |
 | --- | --- | --- |
-| `credit_limit.adjusted.v1` | Administrator zmienia limit organizacji albo na limit zostaje zaliczony rozliczony zwrot. | `organizationId` (UUID) — organizacja, która ma limit; `amount` (liczba) — przyznany limit **po** zmianie. |
+| `credit_limit.adjusted.v1` | Administrator zmienia limit organizacji albo podnosi go rozliczony zwrot. Zwrot, który tylko obniża należną kwotę, niczego nie wysyła. | `organizationId` (UUID) — organizacja, która ma limit; `amount` (liczba) — przyznany limit **po** zmianie. |
 
 - **`amount` to nowa suma**, a nie różnica, w walucie limitu. W treści nie ma waluty ani kwot
   zarezerwowanej i dostępnej, podanego powodu ani informacji, kto dokonał zmiany.
@@ -97,17 +131,19 @@ limitu kredytowego.
 ## W dzienniku audytu
 
 Przyznanie, zmiana i zaliczenie limitu ze zwrotu to każde jeden wpis w dzienniku audytu całej
-platformy (`credit_limit.grant`, `credit_limit.adjust`, `credit_limit.credit_from_return`),
+platformy (`credit_limit.grant`, `credit_limit.adjust`, `credit_limit.credit_from_return`,
+`credit_limit.refund_from_return` dla zwrotu pieniędzy, który obniżył należną kwotę),
 zapisany dla organizacji. Dziennik audytu czyta każdy, kto ma `audit_log:read`, bez względu na
-to, które organizacje widzi, dlatego wpis mówi, co się zmieniło — `changedFields: ['grantedAmount']`,
-a przy zaliczeniu identyfikator sprawy zwrotu — i nie zawiera żadnej kwoty. Bieżący limit jest na
+to, które organizacje widzi, dlatego wpis mówi, co się zmieniło — `changedFields` (`grantedAmount`,
+`reservationAmount`) oraz identyfikatory sprawy zwrotu i obniżonej rezerwacji — i nie zawiera żadnej kwoty. Bieżący limit jest na
 ekranie limitu kredytowego organizacji. Wpisy zapisane przed tą zmianą zachowują kwoty, z którymi
 zostały zapisane.
 
 ## Punkty rozszerzenia
 
 - **Powody zwolnienia** — `releaseByOrder(reason)` przyjmuje dziś `'invoice_paid'`,
-  `'order_cancelled'` i `'admin_revocation'`. Nowe powody (np. `'manual_override'`) dodaje się, rozszerzając wyliczenie i
+  `'order_cancelled'` i `'admin_revocation'`. `'returned'` zapisuje zwrot, po którym nic się już nie
+  należy. Nowe powody (np. `'manual_override'`) dodaje się, rozszerzając wyliczenie i
   podłączając wywołanie.
 
 ## Po scaleniu organizacji {#when-organizations-are-merged}

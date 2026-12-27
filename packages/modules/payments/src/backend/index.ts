@@ -14,6 +14,7 @@ import type {
   PaymentReadPort,
   PaymentReferencePort,
   PaymentRefundPort,
+  PaymentRefundRecordReadPort,
   ReceivePaymentPort,
 } from '@endora-commerce/contracts';
 import type { FastifyReply, FastifyRequest } from 'fastify';
@@ -22,7 +23,7 @@ import type { EventBus } from '@endora-commerce/platform/events';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
 import { lazyPort } from '@endora-commerce/platform/kernel';
 import type { OrganizationReadPort } from '@endora-commerce/platform/kernel';
-import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
+import type { RequireAdminFactory, SettingsReadPort } from '@endora-commerce/platform/kernel';
 import { builtInPaymentAdapters } from './adapters/built-in-adapters.js';
 import { Payment } from './entities/payment.entity.js';
 import { PaymentRefundRecord } from './entities/payment-refund-record.entity.js';
@@ -34,6 +35,7 @@ import {
 } from './services/receive-payment-handler.js';
 import { PaymentService } from './services/payment-service.js';
 import { PaymentRetryService } from './services/payment-retry-service.js';
+import { PaymentRefundRecordReadService } from './services/payment-refund-record-read-port.js';
 import { PaymentReadService } from './services/payment-read-port.js';
 import { PaymentReferenceService } from './services/payment-reference-port.js';
 import { PaymentPlacementApplyService } from './services/payment-placement-apply-port.js';
@@ -156,6 +158,7 @@ export function registerModule(ctx: ModuleContext): void {
             getTransactionalEmailSender: () =>
               ctx.cradle<PaymentsCradle>().paymentEmailSender(),
             translator: lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService'),
+            settings: lazyPort<SettingsReadPort>(ctx, 'settingsReadPort'),
           }),
       )
       .singleton(),
@@ -236,6 +239,12 @@ export function registerModule(ctx: ModuleContext): void {
           ),
       )
       .singleton(),
+  );
+
+  // Issue #2903 — what became of a refund asked under a key.
+  ctx.di.providePort<PaymentRefundRecordReadPort>(
+    'paymentRefundRecordReadPort',
+    ctx.asFunction(({ emFactory }: PaymentsCradle) => new PaymentRefundRecordReadService(emFactory)).singleton(),
   );
 
   // ---------------------------------------------------------------------------

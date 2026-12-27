@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { PageHead } from '@endora-commerce/contracts';
 import { PAGE_HEAD_VECTORS } from '@endora-commerce/contracts/seo-page-head.vectors';
 import { pageHeadMetadata } from '../../lib/seo/page-head';
+import { pairedAlternates } from '../../lib/seo/paired-alternates';
 
 /**
  * `specs/220-page-robots-canonical/` T050 — `contracts/storefront-head.md`, `page-head-resolution.md`
@@ -19,9 +20,15 @@ import { pageHeadMetadata } from '../../lib/seo/page-head';
  *   `null` when the head carries none, and `languages` only where the head has alternates.
  */
 
+/**
+ * The resolved head as a route writes it. Issue #3208 adds one rule on top of the shared resolver:
+ * alternates that pair no two languages are not written, as the sitemap writes none for a page
+ * listed in one language (`lib/seo/paired-alternates.ts`).
+ */
 function expectedMembers(head: PageHead): Record<string, unknown> {
+  const languages = pairedAlternates(head.languages);
   const members: Record<string, unknown> = {
-    alternates: { canonical: head.canonical, ...(head.languages !== null ? { languages: head.languages } : {}) },
+    alternates: { canonical: head.canonical, ...(languages !== undefined ? { languages } : {}) },
   };
   if (head.robots !== null) {
     members['robots'] = head.robots.index ? { follow: false } : { index: false, follow: head.robots.follow };
@@ -74,5 +81,44 @@ describe('pageHeadMetadata — robots is emitted only when it restricts (FR-010)
 
   it('has no languages key for a page with no alternates of its own', () => {
     expect(pageHeadMetadata({ canonical: '/about' }, { directives: null })).toEqual({ alternates: { canonical: '/about' } });
+  });
+});
+
+describe('pageHeadMetadata — a page left with one language names none (issue #3208)', () => {
+  const directives = (excludedLanguages: string[]) => ({
+    robots: null,
+    canonicalPath: null,
+    excludedLanguages,
+    defaultLanguage: 'pl-PL',
+  });
+
+  it('writes no alternates for a page that has one language and x-default of its own', () => {
+    const own = { canonical: '/pl/o-nas', languages: { 'pl-PL': '/pl/o-nas', 'x-default': '/o-nas' } };
+    expect(pageHeadMetadata(own, { directives: null })).toEqual({ alternates: { canonical: '/pl/o-nas' } });
+  });
+
+  it('writes no alternates when excluding a language version leaves one language and x-default', () => {
+    const own = {
+      canonical: '/pl/p/wiertarka',
+      languages: { 'pl-PL': '/pl/p/wiertarka', 'en-US': '/en/p/drill', 'x-default': '/p/wiertarka' },
+    };
+    expect(pageHeadMetadata(own, { directives: directives(['en-US']) })).toEqual({ alternates: { canonical: '/pl/p/wiertarka' } });
+  });
+
+  it('keeps the alternates of a page in two languages', () => {
+    const own = { canonical: '/pl/o-nas', languages: { 'pl-PL': '/pl/o-nas', 'en-US': '/en/about-us' } };
+    expect(pageHeadMetadata(own, { directives: null }).alternates.languages).toBe(own.languages);
+  });
+});
+
+describe('pairedAlternates', () => {
+  it('counts languages, not x-default', () => {
+    expect(pairedAlternates({ 'pl-PL': '/pl/a', 'x-default': '/a' })).toBeUndefined();
+    expect(pairedAlternates({ 'x-default': '/a' })).toBeUndefined();
+    expect(pairedAlternates({})).toBeUndefined();
+    expect(pairedAlternates(null)).toBeUndefined();
+    expect(pairedAlternates(undefined)).toBeUndefined();
+    const two = { 'pl-PL': '/pl/a', 'en-US': '/en/a', 'x-default': '/a' };
+    expect(pairedAlternates(two)).toBe(two);
   });
 });

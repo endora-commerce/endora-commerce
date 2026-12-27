@@ -11,7 +11,7 @@ import {
 } from '../../lib/seo/crawler-policy';
 // The shared linear-time protocol (issue #953): a test-only module of
 // `@endora-commerce/contracts`, reached through its source path and never published.
-import { GROWTH, LINEAR_BOUND, growthRatio } from '../../../packages/contracts/src/linear-time.cases.js';
+import { GROWTH, LINEAR_BOUND, growthRatio } from './linear-time';
 import { CRAWLER_FILES_CAPABILITY_HEADER } from '../../lib/seo/crawler-file-response';
 import { llmsTxtResponse, type UnservedPages } from '../../lib/seo/llms-txt';
 import { renderLlmsTxtBase } from '../../lib/seo/llms-txt-base';
@@ -76,6 +76,8 @@ function serve(
     pages?: UnservedPages | (() => Promise<UnservedPages>);
     /** The channel's storefront origin as the channel identity answers it. */
     origin?: string | null;
+    /** The prefix of the channel's default language when it carries one, as the channel identity answers it. */
+    prefix?: string | null;
   } = {},
 ): Served {
   const asked: (string | undefined)[] = [];
@@ -92,6 +94,7 @@ function serve(
         return typeof init.pages === 'function' ? init.pages() : (init.pages ?? ALL_SERVED);
       },
       readStorefrontOrigin: async () => init.origin ?? null,
+      readDefaultLanguagePrefix: async () => init.prefix ?? null,
     },
   );
   return { response, asked, pagesAsked };
@@ -154,6 +157,34 @@ describe('llms.txt — what is served', () => {
     const body = await (await serve({ kind: 'value', value: files() }, { origin: null }).response).text();
     expect(body).toContain('- [Catalog](http://localhost:3000/catalog)');
     expect(body).toBe(base());
+  });
+
+  // Issue #3213 — a page linked without the prefix of a prefixed default language answers a 307
+  // to the prefixed address; the blog link already carries its own (issue #3042).
+  it('links Home, Catalog and Contact under the prefix of a prefixed default language', async () => {
+    const origin = 'http://vip.localhost:3000';
+    const body = await (await serve({ kind: 'value', value: files() }, { origin, prefix: 'pl' }).response).text();
+    expect(body).toContain(`- [Home](${origin}/pl)`);
+    expect(body).toContain(`- [Catalog](${origin}/pl/catalog)`);
+    expect(body).toContain(`- [Contact](${origin}/pl/kontakt)`);
+    expect(body).toContain(`- [Sitemap](${origin}/sitemap.xml)`);
+  });
+
+  it('links them unprefixed when the default language carries no prefix', async () => {
+    const body = await (await serve({ kind: 'value', value: files() }, { prefix: null }).response).text();
+    expect(body).toContain('- [Home](http://localhost:3000/)');
+    expect(body).toContain('- [Catalog](http://localhost:3000/catalog)');
+  });
+
+  it('keeps the blog at the address its index names, without a second prefix', async () => {
+    const body = await (
+      await serve(
+        { kind: 'value', value: files() },
+        { prefix: 'pl', pages: { paths: [], certain: true, servedAt: { '/blog': '/pl/blog' } } },
+      ).response
+    ).text();
+    expect(body).toContain('- [Blog](http://localhost:3000/pl/blog)');
+    expect(body).not.toContain('/pl/pl/');
   });
 
   it('links the sitemap the backend advertises for the channel, and none when it advertises none (217)', async () => {

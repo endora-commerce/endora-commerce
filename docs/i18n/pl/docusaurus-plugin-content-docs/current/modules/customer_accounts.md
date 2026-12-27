@@ -20,7 +20,7 @@ modułu.
 | `POST /api/v1/auth/customer/logout` | Zakończenie sesji |
 | `POST /api/v1/me/password` | Zmiana hasła (odrzuca błędne `currentPassword`). Udana zmiana wylogowuje konto ze wszystkich pozostałych sesji (sesja, z której wysłano żądanie, zostaje), unieważnia niewykorzystane tokeny resetu hasła i wycofuje każde rozpoczęte, a niedokończone logowanie. |
 | `POST /api/v1/auth/password-reset/request` | Rozpoczęcie resetu hasła. Nowy link unieważnia wszystkie wcześniejsze niewykorzystane, więc działa tylko ten z najnowszej wiadomości. Powtarzane żądania dla jednego adresu są ograniczane (zob. niżej) |
-| `POST /api/v1/auth/password-reset/confirm` | Użycie tokenu resetu hasła. Wykorzystanie tokenu wylogowuje konto ze **wszystkich** sesji, unieważnia pozostałe niewykorzystane tokeny resetu i wycofuje każde rozpoczęte, a niedokończone logowanie. |
+| `POST /api/v1/auth/password-reset/confirm` | Użycie tokenu resetu hasła. Wykorzystanie tokenu wylogowuje konto ze **wszystkich** sesji, unieważnia pozostałe niewykorzystane tokeny resetu i wycofuje każde rozpoczęte, a niedokończone logowanie. Potwierdza też adres, na który wysłano link. Link działa tylko, dopóki konto ma ten adres; zmiana adresu kończy wszystkie otwarte linki. |
 | `GET /api/v1/admin/customer-groups` | Panel: lista grup klientów (`customer_groups:read`) |
 | `PUT /api/v1/admin/customer-groups/:code` | Panel: utworzenie lub aktualizacja grupy o tym kodzie — `name`, opcjonalnie `description` (`customer_groups:write`) |
 | `DELETE /api/v1/admin/customer-groups/:id` | Panel: usunięcie grupy klientów, `204` (`customer_groups:write`) |
@@ -148,6 +148,26 @@ i żadne inne.
 Oba odrzucają adres, który jest już zarejestrowany, kodem **409
 `EMAIL_ALREADY_REGISTERED`** — ze wstępnego sprawdzenia i z unikalnego indeksu.
 
+### Gdy konto zostaje utworzone {#account-created}
+
+Po utworzeniu i zatwierdzeniu konta polecenie ogłasza
+`customer_account.created.v1` (`CUSTOMER_ACCOUNT_CREATED_EVENT`), raz dla każdego
+konta, niezależnie od sposobu utworzenia: rejestracja firmy, rejestracja
+z prośbą o dołączenie do firmy, przyjęte zaproszenie, operator, samodzielna
+rejestracja klienta, pierwsze logowanie przez zewnętrznego dostawcę albo inny
+moduł. Zdarzenie zawiera `eventId`, `occurredAt`, `customerAccountId`
+i `organizationId`, bez danych osobowych. Moduł, który tworzy konto, sam go nie
+ogłasza.
+
+Dla klienta prywatnego `organizationId` to organizacja osobista. Samo zdarzenie
+nie mówi, która to z nich. Subskrybent przeznaczony tylko dla firm sprawdza to
+jednym odczytem i dla klienta prywatnego kończy pracę:
+
+```ts
+const organization = await organizationDetailsPort.findById(event.organizationId);
+if (!organization || organization.isPersonal) return;
+```
+
 ### Oznaczanie zweryfikowanego adresu z innego modułu
 
 `customer_account.email_verified` jest udostępnione na te same dwa sposoby:
@@ -158,9 +178,16 @@ zwraca je, by wywołujący uruchomił je jako polecenie **podrzędne** przez
 `ctx.run`. Korzysta z tego link weryfikacyjny w module `organizations`:
 oznaczenie konta, zużycie tokenu, przekazanie prośby o dołączenie i ich wpisy
 w dzienniku audytu są zatwierdzane razem, a dwa kliknięcia w ten sam link
-oznaczają konto tylko raz. Konto już zweryfikowane zachowuje pierwszą datę
-i nie zapisuje nic w dzienniku; nieznany identyfikator kończy się kodem
-**404 `NOT_FOUND`**.
+oznaczają konto tylko raz. Konto już zweryfikowane zachowuje pierwszą datę,
+nie zapisuje nic w dzienniku i odpowiada `alreadyVerified: true`; nieznany identyfikator kończy się kodem
+**404 `NOT_FOUND`**. Polecenie podrzędne przyjmuje też `expectedEmail`, czyli
+adres, którego potwierdzenie ma wywołujący: jeśli konto ma już inny, kończy się
+kodem **400 `TOKEN_INVALID_OR_EXPIRED`** i nie zostaje oznaczone.
+
+`passwordResetService.redeemReset(token, newPassword)` ustawia hasło i zwraca
+`{ customerAccountId, provenEmail }`: adres, na który wysłano link resetu
+(`null` dla linku, który nie wskazuje adresu). Samo nie oznacza konta; robi to `organizations`
+powyższym poleceniem podrzędnym. `confirmReset` robi to samo i nic nie zwraca.
 
 ### Co zawiera dziennik audytu
 
@@ -274,6 +301,13 @@ niczego nie zmienia, odblokowanie, przywrócenie i zapis, który nie został zat
 nie ogłaszają. Anonimizacja zachowuje własne `customer_account.anonymized.v1`. `api_keys`
 unieważnia klucze konta na wszystkie trzy.
 
+**Ogłoszenie zweryfikowanego adresu.** Gdy znacznik z `customer_account.email_verified` zostanie ustawiony
+i zatwierdzony, ogłaszane jest `customer_account.email_verified.v1`
+(`CUSTOMER_ACCOUNT_EMAIL_VERIFIED_EVENT`) z tymi samymi czterema polami i bez adresu. Ponowna weryfikacja
+zweryfikowanego adresu niczego nie ogłasza. Moduł, który przechowuje coś według adresu e-mail, pyta
+`customerAccountReadPort.findVerifiedByEmails(emails)` o istniejące konta, które zweryfikowały te adresy;
+konta, które tylko mają dany adres, nie ma w odpowiedzi. Tak `newsletter` wiąże swoich subskrybentów.
+
 **Kto zapisał.** Aktor jest aktorem z bieżącego kontekstu, nigdy parametrem: administrator w
 żądaniu panelu albo w `withSystemScopeActingFor`; aktor **system** w `withSystemScope` w procesie
 w tle, który nie zapisuje administratora — blokada przez system zostawia
@@ -324,8 +358,11 @@ cyklicznej anonimizacji, `listDueForAnonymization` i `hasDueForAnonymization`, n
 Każde konto może zapisać język, w którym czyta jego właściciel, jako
 `CustomerAccountRecord.preferredLanguage`: jeden znacznik języka, zapisany tak,
 jak zapisuje go kanał sprzedaży, który go przechwycił (`pl-PL`, `en-US`), albo
-`null`, dopóki nie jest znany. W tym języku mają być pisane e-maile tworzone dla
-konta poza żądaniem. Wewnątrz żądania nic się nie zmienia: język odpowiedzi
+`null`, dopóki nie jest znany. Wiadomość o zamówieniu jest pisana w
+języku, w którym złożono zamówienie; język konta jest używany dla zamówienia,
+którego nie złożono na stronie sklepu (zob. moduł `orders`), i dla każdej innej wiadomości do konta: o
+zapytaniu ofertowym, koszyku czekającym na zatwierdzenie, prośbie do płatnika, reklamacji bez
+zamówienia albo o samym koncie. Wewnątrz żądania nic się nie zmienia: język odpowiedzi
 nadal wynika z nagłówka `Accept-Language` żądania.
 
 **Skąd się bierze.**
@@ -351,8 +388,9 @@ nadal wynika z nagłówka `Accept-Language` żądania.
   zapisany język. Zob. moduł `customers`.
 
 **Odczyt.** `customerAccountReadPort` zwraca to pole w każdym rekordzie. Nadawca
-dopasowuje je do kanału, dla którego tworzy wiadomość:
-`scopeLanguageOf(renderChannel, preferredLanguage)` — dokładnie ten język, w
+dopasowuje je do kanału, dla którego tworzy wiadomość, funkcją
+`accountMessageLanguage(channel, preferredLanguage)` z
+`@endora-commerce/contracts` — dokładnie ten język, w
 przeciwnym razie język o tym samym języku bazowym, a w ostateczności domyślny
 język tego kanału. Język, którego kanał już nie oferuje, prowadzi więc do języka
 zastępczego zamiast do błędu, a gdy kanał wycofuje język, niczego się nie
@@ -433,6 +471,9 @@ w treści zgody: bez tego sklep nie pyta o zgodę w danym języku. Zgody udzielo
 
 **Zgody udziela tylko klient.** Administrator zalogowany jako klient nie może udzielić zgody w jego imieniu, może ją
 wycofać. Do usuniętego konta nic nie jest wysyłane, dopóki można je jeszcze przywrócić.
+
+**Administrator** widzi zgody klienta, także wycofane, na ekranie klienta w **Aktywność → Zgody na
+e-maile**. Lista jest tylko do odczytu.
 
 **Gdy moduł, który poprosił o zgodę, jest wyłączony**, niczego nie wysyła. Jego zgody pozostają ważne, można je
 zobaczyć i wycofać, a po włączeniu modułu znów obowiązują.

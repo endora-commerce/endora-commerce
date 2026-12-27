@@ -26,7 +26,10 @@ describe('newsletter maintenance composition', () => {
     const noop = (): void => undefined;
     const ctx = {
       asFunction: (factory: (cradle: NewsletterCradle) => unknown) => ({ singleton: () => factory }),
-      di: { register: (values: Record<string, (cradle: NewsletterCradle) => unknown>) => Object.assign(registrations, values) },
+      di: {
+        register: (values: Record<string, (cradle: NewsletterCradle) => unknown>) => Object.assign(registrations, values),
+        providePort: noop,
+      },
       merge: { participate: noop },
       erasureGrant: noop,
       subscribe: noop,

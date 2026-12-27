@@ -27,12 +27,13 @@ function order(id: string, payer: string | null, placedAt: string) {
     taxTotal: '23.00',
     discountTotal: '0.00',
     deliveryTotal: '10.00',
-    total: '133.00',
+    total: '137.50',
     currency: 'PLN',
     customerNote: 'S182-NOTE call me',
     deliveryAddress: { recipientName: 'X', street: 'S182-STREET', city: 'W', postalCode: '00-001', country: 'PL', phone: '+48 600 182 182' },
     billingAddress: { recipientName: 'Payer SA', street: 'Płatnika 9', city: 'K', postalCode: '30-001', country: 'PL', phone: null, companyName: 'Payer SA', taxId: 'PL1234567890' },
     deliveryMethodSnapshot: { code: 'dpd', name: 'DPD', cost: 10 },
+    paymentMethodSnapshot: { code: 'cod', name: 'COD', kind: 'pickup', additionalPrice: 4.5 },
   };
 }
 
@@ -47,7 +48,13 @@ function harness() {
   const modes: string[] = [];
   const linkReads: Array<{ audience: string | null; mode: string }> = [];
   const matches = (row: Record<string, unknown>, where: Record<string, unknown>) =>
-    Object.entries(where).every(([k, v]) => (typeof v === 'object' && v !== null ? true : row[k] === v));
+    Object.entries(where).every(([k, v]) =>
+      typeof v === 'object' && v !== null
+        ? '$in' in v
+          ? (v as { $in: unknown[] }).$in.includes(row[k])
+          : true
+        : row[k] === v,
+    );
   const em = {
     find: async (entity: { name: string }, where: Record<string, unknown>) => {
       modes.push(getTenantContext()?.mode ?? 'none');
@@ -106,11 +113,18 @@ function harness() {
 }
 
 describe('PaidOrderReadService (paidOrderReadPort)', () => {
+  it('names the payment surcharge, so the amounts add up to the total (issue #3253)', async () => {
+    const { service } = harness();
+    const detail = paidOrderDetailSchema.parse(await service.find(Y, ORDERS[0]!.id));
+    expect(detail.paymentSurcharge).toBe(4.5);
+    expect(detail.subtotal + detail.taxTotal + detail.deliveryTotal + detail.paymentSurcharge - detail.discountTotal).toBe(detail.total);
+  });
+
   it('lists only the orders naming the payer, newest first, under a system scope', async () => {
     const { service, modes } = harness();
     const page = await service.list(Y, { limit: 20 });
     expect(page.items.map((o) => o.id)).toEqual([ORDERS[1]!.id, ORDERS[0]!.id]);
-    expect(page.items[0]).toMatchObject({ buyerOrganizationId: X, total: 133, currency: 'PLN', statusLabel: 'New' });
+    expect(page.items[0]).toMatchObject({ buyerOrganizationId: X, total: 137.5, currency: 'PLN', statusLabel: 'New' });
     expect(page.hasMore).toBe(false);
     expect(new Set(modes)).toEqual(new Set(['system']));
   });
@@ -161,5 +175,21 @@ describe('PaidOrderReadService (paidOrderReadPort)', () => {
     expect(first.hasMore).toBe(true);
     const second = await service.list(Y, { limit: 1, cursor: first.cursor! });
     expect(second.items.map((o) => o.id)).toEqual([ORDERS[0]!.id]);
+  });
+});
+
+// Issue #3383 — the payer's credit-limit table shows each paid order's number and its buyer.
+describe('PaidOrderReadService.numbersByIds', () => {
+  it('answers the number and the buyer of each asked order that names the payer, under a system scope', async () => {
+    const { service, modes } = harness();
+    const rows = await service.numbersByIds(Y, [ORDERS[0]!.id, ORDERS[2]!.id, ORDERS[3]!.id]);
+    expect(rows).toEqual([{ id: ORDERS[0]!.id, businessId: 'B-e1', buyerName: 'Org b1' }]);
+    expect(new Set(modes)).toEqual(new Set(['system']));
+  });
+
+  it('answers nothing, and reads nothing, for no ids', async () => {
+    const { service, modes } = harness();
+    expect(await service.numbersByIds(Y, [])).toEqual([]);
+    expect(modes).toEqual([]);
   });
 });

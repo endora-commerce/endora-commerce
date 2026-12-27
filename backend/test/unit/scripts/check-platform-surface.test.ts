@@ -1320,5 +1320,6 @@ describe('the vacuous-pass guards', () => {
     expect(run.stdout).toMatch(
       /published names a platform dependency exports too=\d+ same-declaration=\d+ violations=0 ledgered=(\d+) ledger-size=\1 stale=0/,
     );
-  });
+    // Runs the check over the whole tree, which took 27 s on a loaded runner; the default is 30 s.
+  }, 90_000);
 });

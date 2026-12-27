@@ -6,11 +6,13 @@ import {
   MyTasksQuerySchema,
   RecordHistoryQuerySchema,
   TaskAssigneeLookupQuerySchema,
+  TaskContextFilterLookupQuerySchema,
   TaskContextLookupQuerySchema,
   TaskCountQuerySchema,
   TaskDocumentLookupQuerySchema,
   TaskListQuerySchema,
   TaskMentionableLookupQuerySchema,
+  TaskPersonLookupQuerySchema,
   TaskRecordLookupQuerySchema,
   TaskStatusChangeBodySchema,
   UpdateTaskBodySchema,
@@ -18,23 +20,29 @@ import {
 import { HttpError } from '@endora-commerce/platform/http';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import type { TaskBoardCardFieldService } from '../services/board-card-field-service.js';
-import { lookupContexts } from '../services/context-lookup.js';
+import { lookupContexts, lookupFilterContexts } from '../services/context-lookup.js';
 import type { TaskDocumentLookupService } from '../services/document-lookup-service.js';
 import type { TaskMentionService } from '../services/mention-service.js';
+import type { TaskPersonLookupService } from '../services/person-lookup-service.js';
 import type { TaskRecordLinkService } from '../services/record-link-service.js';
 import type { TaskContextRegistry } from '../services/task-context-registry.js';
 import type { TaskHistoryService } from '../services/task-history-service.js';
 import type { TaskService } from '../services/task-service.js';
+import type { TaskVisibility } from '../services/task-visibility.js';
 
 export interface TaskRoutesDeps {
   taskService: TaskService;
   historyService: TaskHistoryService;
   mentionService: TaskMentionService;
   documentLookupService: TaskDocumentLookupService;
+  /** Whom the list may be filtered by (issue #502). */
+  personLookupService: Pick<TaskPersonLookupService, 'people'>;
   /** The link picker's source (R-16). */
-  recordLinkService: Pick<TaskRecordLinkService, 'records'>;
+  recordLinkService: Pick<TaskRecordLinkService, 'records' | 'record'>;
   /** The Project/Stage picker's source: each present context owner's descriptor. */
   contexts: TaskContextRegistry;
+  /** The list's own rule, for the records the list may be filtered by. */
+  visibility: Pick<TaskVisibility, 'scope' | 'canSeeContext'>;
   /** The board's card fields — what `cardValues=true` fills each row with. */
   cardFields: Pick<TaskBoardCardFieldService, 'selected'>;
   requireAdmin: RequireAdminFactory;
@@ -116,6 +124,14 @@ export async function registerTaskRoutes(app: FastifyInstance, deps: TaskRoutesD
     data: await mentionService.mentionable(TaskMentionableLookupQuerySchema.parse(request.query ?? {})),
   }));
 
+  // Whom the list may be filtered by (issue #502): names and ids only, for anybody who reads the list.
+  app.get(`${API}/lookups/people`, { preHandler: requireAdmin('tasks:read') }, async (request) => ({
+    data: await deps.personLookupService.people(
+      TaskPersonLookupQuerySchema.parse(request.query ?? {}),
+      await request.responseLanguage(),
+    ),
+  }));
+
   // What a text of a Task may refer to after `@@` (admin-api §3): `tasks:write`,
   // because a reference is chosen only while writing. Each group's own read code
   // and its owner's presence are the service's to decide — a switchable owner's
@@ -124,18 +140,30 @@ export async function registerTaskRoutes(app: FastifyInstance, deps: TaskRoutesD
     documentLookupService.documents(TaskDocumentLookupQuerySchema.parse(request.query ?? {})),
   );
 
-  // What a Task may be linked to (admin-api §3, R-16): `tasks:write`, because a
-  // link is chosen only while writing. Each kind's read code and its owner's
-  // presence are the service's to decide; a kind nobody may link answers empty.
-  app.get(`${API}/lookups/records`, { preHandler: requireAdmin('tasks:write') }, async (request) => {
-    const query = TaskRecordLookupQuerySchema.parse(request.query ?? {});
-    return { data: await deps.recordLinkService.records(query.kind, query.q) };
+  // What a Task may be linked to (admin-api §3, R-16), and the list be filtered
+  // by (issue #502): `tasks:read`, because a reader filters too. Each kind's read
+  // code and its owner's presence are the service's to decide; a kind the caller
+  // may not read answers empty. Making the link is `tasks:write` still.
+  app.get(`${API}/lookups/records`, { preHandler: requireAdmin('tasks:read') }, async (request) => {
+    const { kind, q, id } = TaskRecordLookupQuerySchema.parse(request.query ?? {});
+    const { recordLinkService: records } = deps;
+    return { data: id === undefined ? await records.records(kind, q) : await records.record(kind, id) };
   });
 
   // Where a Task may be placed (US6 scenario 3): the contexts the caller may
   // see and put a Task into, through each present owner's descriptor.
   app.get(`${API}/lookups/contexts`, { preHandler: requireAdmin('tasks:write') }, async (request) => ({
     data: await lookupContexts(deps.contexts, TaskContextLookupQuerySchema.parse(request.query ?? {}).q),
+  }));
+
+  // Which records the list may be filtered by (issue #502): those whose Tasks
+  // the caller may see, by the list's own visibility — not where they may write.
+  app.get(`${API}/lookups/context-filters`, { preHandler: requireAdmin('tasks:read') }, async (request) => ({
+    data: await lookupFilterContexts(
+      deps.contexts,
+      deps.visibility,
+      TaskContextFilterLookupQuerySchema.parse(request.query ?? {}),
+    ),
   }));
 
   app.post(
@@ -198,6 +226,6 @@ export async function registerTaskRoutes(app: FastifyInstance, deps: TaskRoutesD
   app.get<{ Params: { id: string } }>(
     `${API}/:id/history`,
     { preHandler: requireAdmin('tasks:read') },
-    async (request) => history.list(request.params.id, RecordHistoryQuerySchema.parse(request.query ?? {})),
+    async (request) => history.list(request.params.id, RecordHistoryQuerySchema.parse(request.query ?? {}), await request.responseLanguage()),
   );
 }

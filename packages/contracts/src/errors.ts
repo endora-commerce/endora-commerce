@@ -219,6 +219,12 @@ export const ERROR_CODES = {
    */
   CATEGORY_URL_KEY_WRITE_CONTENDED: 'CATEGORY_URL_KEY_WRITE_CONTENDED',
   /**
+   * 409 — a write of product URL keys, or a product joining a sales channel (a create included), waited
+   * its 5 s for a channel, a product or a key that another write holds (issue #3268). Nothing was
+   * written; retryable. No details.
+   */
+  PRODUCT_URL_KEYS_BUSY: 'PRODUCT_URL_KEYS_BUSY',
+  /**
    * 404 — no live, reachable category answers the key or id (feature 214: the storefront resolve and
    * the former-spelling route).
    */
@@ -350,6 +356,12 @@ export const ERROR_CODES = {
 
   // Organizations / customer accounts
   ORGANIZATION_TAX_ID_EXISTS: 'ORGANIZATION_TAX_ID_EXISTS',
+  /**
+   * Issue #3292 — 422, a new Polish tax id whose check digit does not match (`taxIdProblem`).
+   * `details: { field: 'taxId' | 'organization.taxId', problem: 'tax_id_checksum' }`. A stored id
+   * re-sent unchanged is never refused.
+   */
+  ORGANIZATION_TAX_ID_INVALID: 'ORGANIZATION_TAX_ID_INVALID',
   // `specs/191-membership-join-requests/` (`contracts/join-requests.md` §3).
   // 429 — the target's daily limit of join requests is reached.
   ORGANIZATION_JOIN_REQUEST_LIMIT: 'ORGANIZATION_JOIN_REQUEST_LIMIT',
@@ -463,6 +475,11 @@ export const ERROR_CODES = {
   CART_COUPON_REJECTED: 'CART_COUPON_REJECTED',
   /** The product's price is withheld from this buyer, so it is quoted rather than added to a cart. */
   CART_PRODUCT_QUOTE_ONLY: 'CART_PRODUCT_QUOTE_ONLY',
+  /**
+   * The product is a bundle or a grouped set (`details.productType`), named without the products it
+   * consists of. The buyer chooses them on its product page, which adds each as a line of its own.
+   */
+  CART_PRODUCT_COMPOSITE: 'CART_PRODUCT_COMPOSITE',
   /** A cart line's quantity is below the minimum a line may hold (`details.minimum`). */
   CART_QUANTITY_INVALID: 'CART_QUANTITY_INVALID',
   /** No price list and no price of the Product's own applies, so the line has no price to be ordered at. */
@@ -516,6 +533,12 @@ export const ERROR_CODES = {
   ORGANIZATION_SUSPENDED: 'ORGANIZATION_SUSPENDED',
   ORDER_NOT_FOUND: 'ORDER_NOT_FOUND',
   ORDER_NOT_CANCELLABLE: 'ORDER_NOT_CANCELLABLE',
+  /**
+   * Issue #3292 — 422, a Polish tax id typed at checkout whose check digit does not match.
+   * `details: { field: 'billingTaxId', problem: 'tax_id_checksum' }`. The Organization's stored id,
+   * re-sent as the default, and a payer's id are never refused.
+   */
+  ORDER_BILLING_TAX_ID_INVALID: 'ORDER_BILLING_TAX_ID_INVALID',
   // Issue #86 — order-path refusals raised as `VALIDATION_FAILED` with an
   // English sentence until then.
   /**
@@ -602,6 +625,10 @@ export const ERROR_CODES = {
   // invoiced has no sale left to document (issue #417, owner ruling of
   // 2026-10-24), so issuance refuses it.
   INVOICE_ORDER_REFUNDED: 'INVOICE_ORDER_REFUNDED',
+  // Invoices — the first VAT invoice of an order one of whose returns is being
+  // settled waits until that settlement is finished (issue #2903): what it
+  // refunded is not known before. `details.reference` names the return.
+  INVOICE_RETURN_UNFINISHED: 'INVOICE_RETURN_UNFINISHED',
   // Invoices — business refusals of issuance and correction (issue #633, #86),
   // `VALIDATION_FAILED` with an English sentence until then.
   /** 422 — the seller's VAT number and company data are not configured (`details.setting`). */
@@ -689,6 +716,40 @@ export const ERROR_CODES = {
   /** 409 — another return of the order is being settled; retryable (`details.orderId`). */
   RETURN_SETTLEMENT_IN_PROGRESS: 'RETURN_SETTLEMENT_IN_PROGRESS',
   /**
+   * 409 — issue #2903: an earlier attempt already decided this case's
+   * settlement, and its money may have moved, so only the same settlement can
+   * finish it (`details.total`, `currency`, `resolutionType`, `lines`; the
+   * token `refund`, `credit` or `correction` picks the sentence).
+   */
+  RETURN_SETTLEMENT_DECIDED: 'RETURN_SETTLEMENT_DECIDED',
+  /**
+   * 409 — issue #2903: a settlement of the order was started and not finished,
+   * and must be finished first (`details.reference`, `returnCaseId`).
+   */
+  RETURN_SETTLEMENT_UNFINISHED: 'RETURN_SETTLEMENT_UNFINISHED',
+  /**
+   * 409 — issue #2903: the stored decision of an unfinished settlement cannot
+   * be read, so the case is not settled rather than recomputed
+   * (`details.reference`, `returnCaseId`).
+   */
+  RETURN_SETTLEMENT_DECISION_UNREADABLE: 'RETURN_SETTLEMENT_DECISION_UNREADABLE',
+  /**
+   * 409 — issue #2903: a case filed before the platform stored what a
+   * settlement decided, while a module that would know what an earlier attempt
+   * paid or issued is switched off (`details.modules`; the token names the
+   * first of them). Switch it on, or settle with `nothingDoneEarlier`.
+   */
+  RETURN_EARLIER_ATTEMPT_UNKNOWN: 'RETURN_EARLIER_ATTEMPT_UNKNOWN',
+  /**
+   * 409 — issue #2903: what the operator states about the case's refund is not
+   * taken. That it was not made: the provider reported refunds that may be it
+   * (`partly_reported`, with `amount`, `reported`, `currency`), its corrective
+   * invoice was issued (`corrected`), or `invoices` is switched off
+   * (`invoices_off`). That it was made: no refund of the case is waiting for an
+   * answer (`none_unconfirmed`), or its date is in the future (`future_date`).
+   */
+  RETURN_REFUND_STATEMENT_REFUSED: 'RETURN_REFUND_STATEMENT_REFUSED',
+  /**
    * 409 — issue #2787: the case's correction cannot be issued by the platform,
    * because the order's VAT invoice was issued before 0.117.0 without the line
    * it would correct; it needs a manual correction (`details.returnCaseId`,
@@ -755,6 +816,14 @@ export const ERROR_CODES = {
   RELATED_PAYER_REQUEST_LIMIT: 'RELATED_PAYER_REQUEST_LIMIT',
   /** 409 — the request was already decided, or decided concurrently (FR-045). */
   RELATED_PAYER_REQUEST_DECIDED: 'RELATED_PAYER_REQUEST_DECIDED',
+  /** 422 — the request or invitation names the sender's own tax ID. */
+  RELATED_PAYER_OWN_TAX_ID: 'RELATED_PAYER_OWN_TAX_ID',
+  /**
+   * 422 — issue #3292: a payer request or an invitation names a Polish tax ID whose last digit does
+   * not match the other nine. Checked from what was sent alone, before the daily limit and the tax-ID
+   * lookup, so it reveals nothing about who holds the number. `details: { field: 'taxId', problem }`.
+   */
+  RELATED_PAYER_TAX_ID_INVALID: 'RELATED_PAYER_TAX_ID_INVALID',
 
   // Staff announcements — `specs/212-staff-announcements/` (contracts/admin-api.md). The
   // spellings of `STAFF_ANNOUNCEMENT_ERROR_CODES`, declared by the module's manifest.
@@ -1457,6 +1526,14 @@ export const ERROR_CODES = {
   PRODUCT_FEED_SLUG_TAKEN: 'PRODUCT_FEED_SLUG_TAKEN',
   /** 422 — `product_feeds.taxonomy_fetch_cron` was given a value that is not a 5-field cron expression. */
   PRODUCT_FEED_TAXONOMY_SCHEDULE_INVALID: 'PRODUCT_FEED_TAXONOMY_SCHEDULE_INVALID',
+  /**
+   * 400 — a feed's schedule can never run (issue #3271): a field out of range,
+   * a step below 1, a reversed range, a day no chosen month has, or not five
+   * numeric fields. `details.field` is `schedule.cron`, `details.code` the
+   * `CronExpressionProblemCode` naming what is wrong, `details.cronField`
+   * the cron field it is in.
+   */
+  PRODUCT_FEED_SCHEDULE_INVALID: 'PRODUCT_FEED_SCHEDULE_INVALID',
 
   /**
    * A price binding named a price list that does not exist. Named after the
@@ -1496,6 +1573,8 @@ export const ERROR_CODES = {
   PRICE_BOOK_BASE_PRICE_REQUIRED: 'PRICE_BOOK_BASE_PRICE_REQUIRED',
   /** 400 — a base book is channel-independent and takes no channel set (`details.priceBookId`, `currency`). */
   PRICE_BOOK_BASE_HAS_NO_CHANNELS: 'PRICE_BOOK_BASE_HAS_NO_CHANNELS',
+  /** A saved view of the price-book list named as one its owner already has, case-insensitively (#408). */
+  PRICE_BOOK_SAVED_VIEW_NAME_TAKEN: 'PRICE_BOOK_SAVED_VIEW_NAME_TAKEN',
   /** Feature 160 — the precedence is read-only until the change flow ships (FR-023). */
   PRECEDENCE_CHANGE_UNAVAILABLE: 'PRECEDENCE_CHANGE_UNAVAILABLE',
 

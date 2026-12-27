@@ -49,11 +49,17 @@ export default async function OrganizationSecurityPage({
       {params.done ? <p>{t('auth.organizationSecurity.done')}</p> : null}
       <form action={enforceAction} className="b2b-auth__form">
         <input type="hidden" name="value" value="true" />
-        <button type="submit">{t('auth.organizationSecurity.require')}</button>
+        <div className="b2b-auth__actions">
+          <button type="submit">{t('auth.organizationSecurity.require')}</button>
+        </div>
       </form>
-      <form action={enforceAction} className="b2b-auth__form">
+      <form action={enforceAction} className="b2b-auth__form mt-3">
         <input type="hidden" name="value" value="false" />
-        <button type="submit">{t('auth.organizationSecurity.stop')}</button>
+        <div>
+          <button type="submit" className="b2b-auth__secondary">
+            {t('auth.organizationSecurity.stop')}
+          </button>
+        </div>
       </form>
     </div>
   );

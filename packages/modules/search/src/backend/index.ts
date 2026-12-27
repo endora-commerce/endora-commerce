@@ -7,10 +7,12 @@ import type {
   CatalogProductReadPort,
   ListingPriceDetailPort,
   OrganizationDetailsPort,
+  OrganizationTaxProfilePort,
   SearchQueryPort,
   SearchReindexPort,
+  TaxServicePort,
 } from '@endora-commerce/contracts';
-import { SEARCH_INDEX_PRODUCTS_SYNCED_EVENT } from '@endora-commerce/contracts';
+import { SEARCH_INDEX_PRODUCTS_SYNCED_EVENT, createProductTaxRateResolver } from '@endora-commerce/contracts';
 import type { Redis } from 'ioredis';
 import type { EventBus } from '@endora-commerce/platform/events';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
@@ -183,6 +185,10 @@ export function registerModule(ctx: ModuleContext): void {
             catalogProducts: lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort'),
             organizations: lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
             pricingService: lazyPort<SuggestionPriceResolverPort>(ctx, 'pricingService'),
+            productTaxRates: createProductTaxRateResolver({
+              taxProfiles: lazyPort<OrganizationTaxProfilePort>(ctx, 'organizationTaxProfilePort'),
+              taxes: lazyPort<TaxServicePort>(ctx, 'taxService'),
+            }),
           }),
           // Issue #132 — the result list prices through the same port the
           // popup already used.
@@ -325,9 +331,10 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.subscribe(SEARCH_CATEGORY_CHANGES_COLLECTED_EVENT as never, async () => {
     await subscriber().handleCollectedCategoryChanges();
   });
-  ctx.subscribe('category.updated.v1', async (payload) => {
-    const { categoryId } = payload as { categoryId: string };
-    await subscriber().onCategoryUpdated(categoryId);
+  // Issue #3312 — collected too: a categories import announces one per category it changed. One
+  // signal per event, so that one lost to a switch-off leaves no change waiting.
+  ctx.subscribe('category.updated.v1', (payload) => {
+    if (subscriber().collectCategoryUpdate(payload)) emitCategoryChangesCollected();
   });
   // Issue #1971 — a deleted category's slug leaves its products' documents.
   ctx.subscribe('category.deleted.v1', async (payload) => {

@@ -8,6 +8,7 @@ import {
 import type { RequireAdminFactory, SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
 import { UrlRedirectChannelState } from './entities/url-redirect-channel-state.entity.js';
 import { UrlRedirectRule } from './entities/url-redirect-rule.entity.js';
+import { loopRulesOf, loopWithOf } from './services/rule-standing.js';
 
 export interface UrlRedirectStatusRoutesDeps {
   readonly emFactory: () => EntityManager;
@@ -17,8 +18,8 @@ export interface UrlRedirectStatusRoutesDeps {
 
 const BASE = '/api/v1/admin/url-redirects';
 
-/** A stored warning (`{ ruleId, code }`) or the trailing `{ truncated }` count. */
-type StoredWarning = { ruleId?: unknown; code?: unknown; truncated?: unknown };
+/** A stored warning (`{ ruleId, code }`, with `loopWith` on a loop) or the trailing `{ truncated }` count. */
+type StoredWarning = { ruleId?: unknown; code?: unknown; truncated?: unknown; loopWith?: unknown };
 
 /**
  * `GET /api/v1/admin/url-redirects/channels` (`contracts/admin-api.md` §4) — per channel: the last
@@ -39,7 +40,10 @@ export async function registerUrlRedirectStatusRoutes(app: FastifyInstance, deps
     const shared = usage.find((row) => row.channel_id === null);
     const warnedIds = new Set<string>();
     for (const state of states.values()) {
-      for (const w of state.warnings as StoredWarning[]) if (typeof w.ruleId === 'string') warnedIds.add(w.ruleId);
+      for (const w of state.warnings as StoredWarning[]) {
+        if (typeof w.ruleId === 'string') warnedIds.add(w.ruleId);
+        for (const id of loopRulesOf(w) ?? []) warnedIds.add(id);
+      }
     }
     // At most 1 000 warnings per channel are stored; read their rules in batches of that size.
     const warned = new Map<string, UrlRedirectRule>();
@@ -56,12 +60,20 @@ export async function registerUrlRedirectStatusRoutes(app: FastifyInstance, deps
         .map((w) => {
           const ruleId = typeof w.ruleId === 'string' ? w.ruleId : null;
           const rule = ruleId === null ? undefined : warned.get(ruleId);
-          return { ruleId, code: w.code as string, sourceDisplay: rule?.sourceDisplay ?? null, languageCode: rule?.languageCode ?? null };
+          const loopWith = loopWithOf(loopRulesOf(w), warned);
+          return {
+            ruleId,
+            code: w.code as string,
+            sourceDisplay: rule?.sourceDisplay ?? null,
+            languageCode: rule?.languageCode ?? null,
+            ...(loopWith === undefined ? {} : { loopWith }),
+          };
         });
       const truncated = stored.find((w) => typeof w.truncated === 'number')?.truncated as number | undefined;
       return {
         salesChannelId: channel.id,
         code: channel.code,
+        name: channel.name,
         active: channel.active,
         anonymousAccess: channel.anonymousAccess,
         revision: state === undefined ? null : Number(state.revision),

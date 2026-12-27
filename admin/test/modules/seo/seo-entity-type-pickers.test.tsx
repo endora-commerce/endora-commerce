@@ -185,7 +185,10 @@ describe('the SEO meta card — each entity type has its own picker (issue #2703
     chooseType('product');
     expect(screen.queryByRole('combobox', { name: coreEn['categorySelect.ariaLabel'] })).toBeNull();
     expect(screen.queryByRole('combobox', { name: coreEn['cmsPicker.pages.label'] })).toBeNull();
-    fireEvent.focus(screen.getByPlaceholderText(coreEn['productPicker.searchPlaceholder']));
+    // Named for what it picks: the placeholder says only what can be typed.
+    const picker = screen.getByRole('combobox', { name: seoEn['entityType.product'] });
+    expect(picker).toHaveAttribute('placeholder', coreEn['productPicker.searchPlaceholder']);
+    fireEvent.focus(picker);
     await waitFor(() => expect(requested('/api/v1/admin/catalog/products')).toBe(true));
     expect(requested('/api/v1/admin/catalog/categories')).toBe(false);
     expect(requested('/api/v1/admin/cms/pages')).toBe(false);

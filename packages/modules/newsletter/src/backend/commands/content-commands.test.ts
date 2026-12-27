@@ -276,6 +276,7 @@ function automationService(h: ReturnType<typeof harness>) {
     commandBus: h.commandBus,
     content: new NewsletterContentService(),
     enqueueStep: async () => undefined,
+    enqueueResume: async () => undefined,
   } as unknown as AutomationServiceDeps);
 }
 

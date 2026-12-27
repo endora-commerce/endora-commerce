@@ -65,6 +65,8 @@ describe('newsletter confirmation e-mail — language', () => {
   ])('%s', async (_case, language, subject, page) => {
     const message = await signUp(`${run}-${language ?? 'none'}@example.test`.toLowerCase(), language);
     expect(message.subject).toBe(subject);
+    // The delivery log keeps the id and the meta, never the link's token.
+    expect(message.messageId).toMatch(/^newsletter-confirm-[0-9a-f]{64}$/);
     expect(await landing(message.text)).toBe(page);
   });
 

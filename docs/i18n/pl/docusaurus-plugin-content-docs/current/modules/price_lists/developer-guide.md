@@ -59,6 +59,7 @@ rozwinięcie dawnego cennika, dlatego tabele zachowały stare nazwy.
 | `price_profiles`, `price_profile_prices`, `price_profile_stale_products` | Powierzchnia cen i jej znaczniki odświeżenia (niżej). |
 | `price_display_mode_overrides` | Tryby prezentacji dla organizacji, kategorii i produktu. |
 | `price_list_value_changes`, `price_list_row_value_changes` | Własna historia zmian cen cennika (zgłoszenie #470): jeden wiersz na każde polecenie, które zmieniło wartości — akcja, autor, czas, zmienione wartości nagłówka i liczba linii — i jedna linia na każdy wiersz ceny, który dodało, zmieniło lub usunęło, z wyborem wiersza, jego przedziałem ilości i obiema stronami ceny. Obie są `@RuleScoped` jak cennik i usuwane kaskadowo razem z nim, więc usunięcie cennika usuwa jego historię. Zapisuje je każde polecenie cennika, które zmienia wartości, we własnej transakcji; API administracyjne je odczytuje (*Historia cen*, niżej). |
+| `price_book_list_saved_views` | Zapisane widoki listy cenników (zgłoszenie #408): właściciel, `name` (niepowtarzalna u właściciela, bez względu na wielkość liter), `shared`, `filters`. Własny wiersz administratora, `@GlobalEntity`; zawiera wartości filtrów, a nie cenniki. |
 | `cart_items.price_source` (`carts`), `order_items.price_source` (`orders`) | Który krok wycenił pozycję: `agreed`, `base`, `catalogue`, `buyer`, `sale`; `null` dla pozycji wycenionej przed tym wydaniem. |
 
 Produkt nie ma własnej ceny: cena produktu to jego wiersze w cenniku cen bazowych każdej waluty. Pola
@@ -244,7 +245,7 @@ odmową `MODULE_DISABLED` przy wywołaniu, a nie odpowiedzią nieaktualnej insta
 | Konsument | Punkt wejścia |
 | --- | --- |
 | `catalog` — listy, strona produktu, produkty powiązane, karty na stronie głównej | `resolveListingPrices` / `resolveListingPriceDetails`; odpowiedź niosą `ProductSummary.price` i `ProductSummary.resolvedPrice` |
-| `catalog` — sortowanie i zakres cen (`?sort=price`, `?sort=-price`, `minPrice`, `maxPrice`) | `orderByUnitPrice`, `pricedProductIds` |
+| `catalog` — sortowanie i zakres cen (`?sort=price`, `?sort=-price`, `minPrice`, `maxPrice`) | `orderByUnitPrice`, `pricedProductIds`, `productPricedWithinCondition` |
 | `catalog` — zewnętrzne API katalogu | `resolveLinePrices`; drabina progów przez `listTierStarts` |
 | `search` — wyniki i podpowiedzi | `resolveListingPriceDetails` (indeks Meilisearch nie zawiera ceny) |
 | `comparisons` | `resolveListingPrices` |
@@ -312,6 +313,16 @@ wstępnie wyliczoną **powierzchnię cen**.
 - Strona kupującego to **scalenie dwóch strumieni**: wiersze profilu kupującego, potem wiersze
   profilu dla wszystkich bez produktów, które ma pierwszy strumień — dwa strumienie w porządku
   indeksu niezależnie od liczby cenników.
+- **Zakres cen w innym porządku**, jego suma i liczniki filtrów czytają te same wiersze przez
+  `productPricedWithinCondition`: warunek dotyczący jednego produktu, który `catalog` wstawia do
+  własnego zapytania obok swoich warunków widoczności. Do 1 000 pasujących produktów jest wymienianych
+  po identyfikatorach; większa ich liczba jest zbierana raz i sprawdzana w pamięci, więc szybkość
+  zapytania nie zależy od szacunku planisty, ile produktów pasuje. Własne wiersze
+  kupującego mają pierwszeństwo przed wierszami dla wszystkich. Dopóki powierzchnia kupującego nie
+  jest zbudowana, odpowiedzią jest `null`, a lista jest przechodzona według bieżących cen;
+  powierzchnia dla wszystkich jej nie zastępuje, bo pominęłaby produkty, które do zakresu wprowadza
+  własna cena kupującego. Produkt ukryty przed chwilą trybem wyświetlania `none` jest pomijany, zanim
+  worker odświeży jego wiersz, więc nie pokazuje go żadna suma ani licznik.
 - **Żadne żądanie nie buduje powierzchni.** Zapis oznacza to, co przesunął, a oznaczony profil nadal
   podaje swoje wiersze, dopóki worker ich nie odświeży w jednej transakcji. Profil nigdy niezbudowany jest rejestrowany, jego budowa jest zlecana, a żądanie dostaje odpowiedź
   od razu: zawężenie do najwyżej 5 000 produktów (kategoria, wynik wyszukiwania) jest porządkowane na
@@ -343,8 +354,14 @@ wstępnie wyliczoną **powierzchnię cen**.
   dla kupujących), w profilach jego waluty w jego kanałach przed zmianą i po niej (cennik dla
   wszystkich) albo w każdym profilu jego waluty (cennik cen bazowych); cena bazowa i zdarzenie
   produktu dotyczą produktu w każdym profilu (dla ceny bazowej — w zapisanych walutach); zdarzenie
-  kategorii — produktów z poddrzewa kategorii; zdarzenie atrybutu — produktów wybieranych przez
-  wiersze z tym atrybutem. Powierzchnia kupującego przechowuje tylko to, czym różni się od
+  atrybutu — produktów wybieranych przez wiersze z tym atrybutem. Zdarzenie kategorii nie dotyczy
+  żadnej ceny, bo wiersz pasuje do własnych przypisań produktu, a nie do drzewa. Może jednak zmienić
+  to, który tryb prezentacji wygrywa, więc oznacza produkty przypisane zarówno do kategorii z trybem
+  `none`, jak i do kategorii z innym trybem, gdy zmieniona kategoria jest jedną z tych dwóch albo leży
+  nad jedną z nich; gdy tryb prezentacji ma ponad 200 kategorii, oznacza produkty z poddrzewa
+  zmienionej kategorii. Worker czyta tylko ceny rdzenia: nakładka, której własny krok ceny czyta
+  drzewo kategorii i która dekoruje też `orderByUnitPrice`, sama odświeża swoją kolejność na podstawie
+  `category.updated.v1`. Powierzchnia kupującego przechowuje tylko to, czym różni się od
   powierzchni dla wszystkich, więc zmiana na poziomie wszystkich oznacza produkt w profilu
   kupującego tylko wtedy, gdy jeden z cenników profilu może ten produkt wybrać albo powierzchnia
   profilu ma dla niego wiersz — każdy inny kupujący wycenia ten produkt cennikami profilu dla
@@ -356,6 +373,18 @@ wstępnie wyliczoną **powierzchnię cen**.
   kategorii w każdym profilu, bo produkt, którego własny krok wynosi `none`, jest pomijany na
   powierzchni (niżej). Usunięcie cennika usuwa też profile kupujących, których wektor go zawiera.
   Gdy samo oznaczanie się nie powiedzie, każdy profil zostaje oznaczony w całości.
+- **Cennik oznacza tylko wtedy, gdy jego zmiana może teraz przesunąć cenę** (`marksOf` w
+  `surface-change.ts`). Cennik, który nie obowiązuje przed zapisem ani po nim, niczego nie oznacza:
+  jego wiersze, daty, priorytet, odbiorcy i kanały czekają na aktualizację statusów, która go
+  uruchomi. Gdy cennik obowiązuje przez cały czas, nowe daty i nowi odbiorcy też niczego nie
+  oznaczają, a nowy zestaw kanałów oznacza tylko profile kanałów dodanych albo usuniętych. O tym, czy
+  cennik obowiązuje, decyduje jego stan odczytany pod blokadą wiersza, a nie same daty, według zegara
+  bazy danych. Cennik, którego początek albo koniec już minął, ale aktualizacja statusów
+  jeszcze go nie objęła, albo wypada w ciągu minuty, jest niepewny i zostaje oznaczony w całości.
+  Zapis cennika oznacza powierzchnię we własnej transakcji (`PriceSurface.markWithin`), bo późniejsza
+  edycja nie naprawi utraconego znacznika.
+  `SurfaceChange` jest zawsze pełny, więc `price_lists.catalogue_prices_changed` jest ogłaszane jak
+  dotąd.
 - **Worker** obsługuje kolejkę BullMQ `price_lists.surface` (jedno scalone zadanie, trzy próby z
   wykładniczo rosnącym odstępem), jest podłączony przez `ctx.worker`, więc zatrzymuje się razem z
   modułem, i działa tylko w procesie, który obsługuje kolejki (`BACKEND_ROLE` nieustawione, `all`
@@ -408,7 +437,12 @@ produktów, 1 000 organizacji): wyniki są w `specs/pricing/read-paths-and-perfo
 gdy modułu nie ma) i zmienia **stan** cennika — `scheduled → active` w chwili początku,
 `active → expired` w chwili końca — na potrzeby widoku w panelu. Nie decyduje o żadnej cenie:
 obowiązywanie jest sprawdzane w chwili żądania. Aktualizacja, która zmienia stan cennika, podbija
-generację cen. Punktem wywołania dla testów jest `POST /api/v1/admin/price-books/internal/sweep`.
+generację cen. To ona oznacza powierzchnię cen w chwili początku i końca cennika, więc zapisuje
+znaczniki w tej samej transakcji, w której zmienia stan: przerwana zostawia jedno i drugie następnej,
+a początek albo koniec, który minął, gdy serwer nie działał, oznacza pierwsza aktualizacja po jego
+starcie. Kieruje się zegarem bazy danych, tak jak ceny. Przy każdym uruchomieniu prosi też workera o
+znaczniki, które wciąż czekają, na wypadek procesu, który zakończył się tuż po zatwierdzeniu, albo
+kolejki, która odrzuciła prośbę. Moduł, który sam zapisuje stan cennika, musi też sam oznaczyć powierzchnię. Punktem wywołania dla testów jest `POST /api/v1/admin/price-books/internal/sweep`.
 `PATCH`, który przesuwa daty cennika w stanie `active` albo `scheduled`, ustala jego stan od nowa tak
 jak aktywacja (`expired` po końcu, `scheduled` przed początkiem, `active` w pozostałych przypadkach),
 więc cennik przesunięty na przyszły początek jest `scheduled`, a aktualizacja statusów uruchamia go — i
@@ -453,6 +487,7 @@ zapisuje jego wartość.
 | Metoda i ścieżka | Do czego służy |
 | --- | --- |
 | `GET /` | Lista cenników: `type`, `status`, `currency`, `channelId`, `audienceKind`, `memberId`, `search`, `page`, `pageSize`; z `productId` (i `variantId`) tylko cenniki z wierszem wskazującym go bezpośrednio, każdy z `matches`. `meta.creatableAudienceKinds` mówi, jakiego rodzaju cenniki wywołujący może tworzyć. |
+| `GET`, `POST /list-views`; `PATCH`, `DELETE /list-views/:id` | Zapisane widoki listy, na uprawnieniu `price_lists:read`: twoje własne i każdy udostępniony. Widok to `{ name, shared, filters }`; `filters` zawiera parametry adresu listy. |
 | `POST /` | Utworzenie szkicu: `name`, `type`, `currencyCode`, `channelIds`, `audience { kind, memberIds }`, `priority`, `startsAt`, `endsAt`. |
 | `GET /:id` | Jeden cennik: nagłówek, `channels[]` z `dormant`, odbiorcy, `version`, `everActivated`, `rowCount`, `tierStarts`, `writable`. |
 | `PATCH /:id` | Nazwa, priorytet, daty, kanały, odbiorcy — z `expectedVersion` w treści albo nagłówkiem `If-Match`. Nie waluta ani typ; rodzaj odbiorców tylko przed pierwszą aktywacją; nic w cenniku cen bazowych. |
@@ -515,6 +550,7 @@ nagłówka zawierają identyfikatory. Historia zaczyna się od wydania, które p
 | `PRECEDENCE_CHANGE_UNAVAILABLE` | 409 | każdy zapis pod `…/precedence` |
 | `PRICE_BOOK_BASE_PRICE_REQUIRED` | 400 | zapis cen bazowych, który zachowuje procentową lub kwotową korektę wariantu, ale zostawia produkt bez własnej ceny bazowej w tej walucie (`details.productId`, `currency` i tablica `issues`) |
 | `PRICE_BOOK_BASE_HAS_NO_CHANNELS` | 400 | zbiór kanałów zapisywany dla cennika cen bazowych, który obowiązuje we wszystkich kanałach (`details.priceBookId`, `currency`) |
+| `PRICE_BOOK_SAVED_VIEW_NAME_TAKEN` | 409 | zapisany widok listy cenników o nazwie, którą jego właściciel już ma |
 
 Odrzucona partia wymienia **każdy** błędny wiersz w `details.errors: [{ index?, rowId?, field, code,
 reason, message }]` — `index` to pozycja wiersza w `upsert`, `rowId` — zapisany wiersz. `reason` to
@@ -737,6 +773,7 @@ jego zamiennikiem.
 | Wektory przykładów (E1–E3, kolejność, promocje, priorytet, progi ilościowe, odbiorcy, kanały, narzuty, warianty) | `backend/test/integration/price_lists/worked-examples/` |
 | Pełne sprawdzenie kolejności, klucz porządku algorytmu i jego własności | `src/backend/services/precedence.test.ts`, `book-resolver.test.ts` |
 | Zgodność wszystkich powierzchni; partia = pojedyncze wywołanie; porządek sortowania = karty | `backend/test/integration/price_lists/pricing-surfaces-agree.test.ts`, `listing-prices-batch.test.ts`, `line-prices-batch.test.ts`, `price-surface-identity.test.ts` |
+| Co oznacza zmieniony cennik, w porównaniu z pełną przebudową | `backend/test/integration/price_lists/price-surface-list-changes.test.ts`, `src/backend/services/surface-change.test.ts` |
 | Odczyt koszyka = składanie zamówienia | `backend/test/integration/carts/cart-read-equals-placement.test.ts` |
 | API administracyjne, zakres, wersje, podgląd bez zapisu, usunięte trasy | `backend/test/contract/price_lists/` |
 | Porty zapisu dla modułów | `backend/test/integration/price_lists/price-book-write-port.test.ts`, `price-book-row-write-port.test.ts`, `src/backend/services/price-book-row-write.test.ts` |

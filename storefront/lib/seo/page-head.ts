@@ -1,4 +1,5 @@
 import { resolvePageHead, type PageHeadInput } from '@endora-commerce/contracts';
+import { pairedAlternates } from './paired-alternates';
 
 /**
  * `specs/220-page-robots-canonical/contracts/storefront-head.md` — a route's `robots` and
@@ -14,6 +15,8 @@ import { resolvePageHead, type PageHeadInput } from '@endora-commerce/contracts'
  *   what `check:storefront-indexability` reads.
  * - `alternates.languages` is present only when the head has alternates, and is the route's own
  *   object when nothing was excluded, so a page with no directive renders today's head (SC-002).
+ *   Issue #3208 — and only when they pair two languages or more: a page left with one language, an
+ *   excluded version's included, names none, as its sitemap entry names none (`paired-alternates.ts`).
  */
 export type PageHeadRobotsMetadata = { readonly index: false; readonly follow: boolean } | { readonly follow: false };
 
@@ -33,7 +36,8 @@ export function pageHeadMetadata(own: PageHeadOwn, input: Omit<PageHeadInput, 'o
     ...input,
     own: own.languages === undefined ? { canonical: own.canonical } : { canonical: own.canonical, languages: own.languages },
   });
-  const alternates = { canonical: head.canonical, ...(head.languages !== null ? { languages: head.languages } : {}) };
+  const languages = pairedAlternates(head.languages);
+  const alternates = { canonical: head.canonical, ...(languages !== undefined ? { languages } : {}) };
   if (head.robots === null) return { alternates };
   const robots: PageHeadRobotsMetadata = head.robots.index ? { follow: false } : { index: false, follow: head.robots.follow };
   return { robots, alternates };

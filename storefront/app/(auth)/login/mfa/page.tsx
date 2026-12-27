@@ -16,6 +16,7 @@ import {
   MFA_STEP_ERRORS,
   signInErrorParam,
 } from '../../../../lib/auth/sign-in-errors';
+import { isTwoStepNotSetUp } from '../../../../lib/auth/mfa-errors';
 import type { Metadata } from 'next';
 import { localeRedirect } from '../../../../lib/i18n/navigation';
 import { tForLocale } from '../../../../lib/i18n/messages';
@@ -71,6 +72,11 @@ async function verifyAction(formData: FormData): Promise<void> {
   try {
     result = await verifyCustomerMfa({ challengeId, code });
   } catch (err) {
+    if (isTwoStepNotSetUp(err)) {
+      // Issue #3221 — no code can be checked here; the password alone signs in.
+      await clearMfaChallengeCookie();
+      return await localeRedirect(`/login?error=MFA_NOT_SET_UP&next=${encodeURIComponent(next)}`);
+    }
     const errorCode = signInErrorParam(err, 'MFA_VERIFY_FAILED');
     if (errorCode === CHANNEL_NOT_PERMITTED_ERROR) {
       // `specs/154-sales-channel-access/` — the account may not use this store.

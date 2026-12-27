@@ -48,6 +48,7 @@ import { Migration20261201T090839OrganizationsJoinRequests } from './20261201T09
 import { Migration20261201T154728OrganizationsJoinRequestDeciderKindLength } from './20261201T154728_organizations_join_request_decider_kind_length.js';
 import { Migration20261224T141309OrganizationsPersonalVatStatus } from './20261224T141309_organizations_personal_vat_status.js';
 import { Migration20261224T230137OrganizationsRegisteredSalesChannel } from './20261224T230137_organizations_registered_sales_channel.js';
+import { Migration20261225T191800OrganizationsVerificationTokenRecipient } from './20261225T191800_organizations_verification_token_recipient.js';
 
 export const migrations = [
   Migration20260424T205317OrganizationsInit,
@@ -76,6 +77,7 @@ export const migrations = [
   Migration20261201T154728OrganizationsJoinRequestDeciderKindLength,
   Migration20261224T141309OrganizationsPersonalVatStatus,
   Migration20261224T230137OrganizationsRegisteredSalesChannel,
+  Migration20261225T191800OrganizationsVerificationTokenRecipient,
 ];
 
 export {
@@ -105,4 +107,5 @@ export {
   Migration20261201T154728OrganizationsJoinRequestDeciderKindLength,
   Migration20261224T141309OrganizationsPersonalVatStatus,
   Migration20261224T230137OrganizationsRegisteredSalesChannel,
+  Migration20261225T191800OrganizationsVerificationTokenRecipient,
 };
