@@ -92,12 +92,12 @@ describe('placeOrder — the T048 apply ports, against a live transaction', () =
    * The atomicity proof, and the reason it fails *late*: the two existing
    * failure tests throw before any of these ports is reached, so they say
    * nothing about whether a port's own statements are inside the caller's
-   * transaction. Here the real `invoices` port has already written a row and
+   * transaction. Here the real `payments` port has already written a row and
    * the real `carts` port has already emptied the basket when the placement
    * throws — and both must be gone afterwards, along with the order.
    *
    * A port that had taken its own `EntityManager` — the natural shape, and the
-   * one D-169 forbids for exactly this seam — would leave the proforma
+   * one D-169 forbids for exactly this seam — would leave the payment
    * committed against an order that never existed, and the buyer's basket
    * emptied for a placement that failed.
    */
@@ -113,16 +113,17 @@ describe('placeOrder — the T048 apply ports, against a live transaction', () =
     const real = orderServiceNeighbours(h.em);
     let completionRan = false;
     const service = buildService({
-      invoicePlacementApply: () => ({
-        createProformaForOrder: async (em, input) => {
+      paymentPlacementApply: {
+        openForOrder: async (em, input) => {
           // Let the real write land first: the point is that a *committed*
           // statement would survive, so the failure has to land after one. The
-          // cart was closed before the payment, so it is written by now too.
-          await real.invoicePlacementApply()!.createProformaForOrder(em, input);
+          // cart is closed before the payment, so it is written by now too.
+          await real.paymentPlacementApply.openForOrder(em, input);
           completionRan = true;
           throw new Error('T048: placement fails after every apply port has written');
         },
-      }),
+        markDeferred: (em, input) => real.paymentPlacementApply.markDeferred(em, input),
+      },
     });
 
     await expect(place(service)).rejects.toThrow(/placement fails after/);
