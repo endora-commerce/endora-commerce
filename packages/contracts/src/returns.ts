@@ -1575,6 +1575,13 @@ export interface PaymentRefundPort {
    * with nothing changed, when none is recorded or it is already answered.
    */
   stateMade(idempotencyKey: string, made: { externalReference: string; refundedOn: string }): Promise<boolean>;
+  /**
+   * Issue #3412 — the operator paid this refund by hand, so nobody pays it again:
+   * one waiting to be paid by hand counts as issued, and so does one that was
+   * never recorded or was not made. Asks no gateway. `false`, with nothing
+   * changed, when a gateway was asked and nothing confirms its answer.
+   */
+  statePaidByHand(input: PaymentRefundInput): Promise<boolean>;
 }
 
 /**

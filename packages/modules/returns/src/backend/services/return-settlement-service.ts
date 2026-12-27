@@ -422,13 +422,15 @@ export class ReturnSettlementService {
    * corrective invoice: `invoices` refuses it now, and the money is known to
    * have moved, or nothing on the platform would know and the operator states
    * that they paid it by hand. An unconfirmed gateway refund is stated first
-   * (`refundMade`). Asks for no money, so nothing is paid here.
+   * (`refundMade`), in the same request too: `statedMade`, which is recorded
+   * only once this has let it through. Asks for no money, so nothing is paid here.
    */
   async #waiveCorrection(
     rc: ReturnCase,
     items: readonly ReturnCaseItem[],
     plan: SettlementPlan,
     asked: NonNullable<SettlementRequest['withoutCorrectiveInvoice']>,
+    statedMade: boolean,
   ): Promise<CorrectionWaiver> {
     if (!isDecision(plan)) throw correctionWaiverRefused(rc, 'not_started');
     if (asked.document && asked.document.date > isoDay(new Date(), await this.deps.resolveTimeZone(rc.salesChannelId))) {
@@ -437,7 +439,7 @@ export class ReturnSettlementService {
     const refusedWith = await this.#correctionRefusal(rc, items, plan);
     if (refusedWith === null) throw correctionWaiverRefused(rc, 'correction_possible');
     let paidByHand = false;
-    const money = await this.deps.attempts.moneyState(rc.id, plan);
+    const money = statedMade && this.deps.attempts.canAsk(plan) ? 'moved' : await this.deps.attempts.moneyState(rc.id, plan);
     if (money !== 'moved') {
       if (money !== 'not_recorded' || plan.resolutionType !== 'refund') throw correctionWaiverRefused(rc, 'money_not_moved');
       const split = plan.lowersDebt
@@ -672,13 +674,13 @@ export class ReturnSettlementService {
     if (input.refundNotMade && !refundStatedNotMade) {
       const unconfirmed = await this.#refundUnconfirmed(rc);
       if (unconfirmed && unconfirmed.notMade !== 'allowed') throw refundStatementRefused(rc, unconfirmed.notMade, unconfirmed);
+      // It takes the decision back, and there is nothing to finish without a correction then.
+      if (unconfirmed && input.withoutCorrectiveInvoice) throw correctionWaiverRefused(rc, 'money_not_moved');
       if (unconfirmed && (await this.deps.paymentRefund.stateNotMade(rc.id))) {
         if (hasUnfinishedSettlement(rc)) await this.#takeBackDecision(rc, readSettlementDecision(rc), 'refund_stated_not_made');
         return this.#settle(id, adminUserId, input, true);
       }
     }
-    const refundStatedMade = input.refundMade ? await this.#recordRefundMade(rc, input, input.refundMade) : false;
-
     const items = await em.find(ReturnCaseItem, { returnCaseId: id });
     // Issue #2903 — a settlement decided earlier is carried out again as it was
     // decided: nothing is recomputed, so the amounts, the dates and the way the
@@ -686,10 +688,15 @@ export class ReturnSettlementService {
     const stored = readSettlementDecision(rc);
     // Issue #3412 — a case nothing was started for is settled with its correction.
     if (input.withoutCorrectiveInvoice && !stored) throw correctionWaiverRefused(rc, 'not_started');
+    const made = input.refundMade && (await this.#checkRefundMade(rc, input, input.refundMade)) ? input.refundMade : null;
+    // Of an attempt that stored no decision, what is decided depends on the statement.
+    let refundStatedMade = made && !stored ? await this.#recordRefundMade(rc, made) : false;
     const plan = stored
       ? await this.#repeat(rc, items, stored, input)
       : await this.#decide(em, rc, items, context, graph, input, refundStatedNotMade);
-    const waiver = input.withoutCorrectiveInvoice ? await this.#waiveCorrection(rc, items, plan, input.withoutCorrectiveInvoice) : null;
+    const waiver = input.withoutCorrectiveInvoice ? await this.#waiveCorrection(rc, items, plan, input.withoutCorrectiveInvoice, made !== null) : null;
+    // Issue #3412 — only once nothing above refused the settlement, so a refused one states nothing.
+    if (made && stored) refundStatedMade = await this.#recordRefundMade(rc, made);
     if (stored) {
       if (!waiver) await this.#validateAgain(rc, items, plan);
     } else {
@@ -701,11 +708,11 @@ export class ReturnSettlementService {
 
   /**
    * Issues #2903, #3342 — the operator read at the provider that the refund
-   * nothing confirms was made. It is recorded as issued, so the settlement goes
-   * on without asking a gateway. The statement about any other refund is refused:
-   * going on would send the money. One issued meanwhile needs no statement.
+   * nothing confirms was made: whether there is one to record. The statement
+   * about any other refund is refused: going on would send the money. One issued
+   * meanwhile needs no statement.
    */
-  async #recordRefundMade(
+  async #checkRefundMade(
     rc: ReturnCase,
     input: SettlementRequest,
     made: NonNullable<SettlementRequest['refundMade']>,
@@ -714,12 +721,22 @@ export class ReturnSettlementService {
     if (made.date > isoDay(new Date(), await this.deps.resolveTimeZone(rc.salesChannelId))) {
       throw refundStatementRefused(rc, 'future_date');
     }
-    if (await this.#refundUnconfirmed(rc)) {
-      const stated = { externalReference: made.reference, refundedOn: made.date };
-      if (await this.deps.paymentRefund.stateMade(rc.id, stated)) return true;
-    }
-    if ((await this.deps.attempts.moneyState(rc.id, { resolutionType: 'refund', lowersDebt: false })) !== 'moved') throw refundStatementRefused(rc, 'none_unconfirmed');
+    if (await this.#refundUnconfirmed(rc)) return true;
+    await this.#requireRefundMade(rc);
     return false;
+  }
+
+  /** It is recorded as issued, so the settlement goes on without asking a gateway. */
+  async #recordRefundMade(rc: ReturnCase, made: NonNullable<SettlementRequest['refundMade']>): Promise<boolean> {
+    const stated = { externalReference: made.reference, refundedOn: made.date };
+    if (await this.deps.paymentRefund.stateMade(rc.id, stated)) return true;
+    await this.#requireRefundMade(rc);
+    return false;
+  }
+
+  async #requireRefundMade(rc: ReturnCase): Promise<void> {
+    const money = await this.deps.attempts.moneyState(rc.id, { resolutionType: 'refund', lowersDebt: false });
+    if (money !== 'moved') throw refundStatementRefused(rc, 'none_unconfirmed');
   }
 
   /**
@@ -1332,15 +1349,18 @@ export class ReturnSettlementService {
         gatewayOutcome = await this.#asked(rc, plan, attempt.decidedNow, async () => {
           if (plan.lowersDebt) paidPart = await this.#lowerDebt(rc, context, total);
           if (paidPart === 0 && total > 0) return { state: 'issued' };
-          // Issue #3412 — paid by hand, on the operator's word: no gateway is asked for it.
-          if (waiver?.paidByHand) return { state: 'issued', providerDetails: { statedByOperator: true } };
-          return this.deps.paymentRefund.refund({
+          const refund = {
             orderId: orderIdOf(rc),
             amount: paidPart,
             currency: rc.currency,
             ...(plan.refundPaymentMethodId ? { paymentMethodId: plan.refundPaymentMethodId } : {}),
             idempotencyKey: rc.id,
-          });
+          };
+          if (!waiver?.paidByHand) return this.deps.paymentRefund.refund(refund);
+          // Issue #3412 — paid by hand, on the operator's word: no gateway is asked for it, and `payments`
+          // is told, so nobody pays it again.
+          if (!(await this.deps.paymentRefund.statePaidByHand(refund))) throw correctionWaiverRefused(rc, 'money_not_moved');
+          return { state: 'issued', providerDetails: { statedByOperator: true } };
         });
         if (gatewayOutcome.state === 'failed') {
           // Anything less than a confirmed refusal may have paid: the decision

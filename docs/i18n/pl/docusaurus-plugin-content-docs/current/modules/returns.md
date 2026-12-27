@@ -830,8 +830,10 @@ czy wystawiana jest faktura korygująca, oraz dzień. Zamknięcie sprawy usuwa t
   nie wysyła pieniędzy, wystawia notę z tej decyzji i zamyka sprawę, która nie wstrzymuje już ani
   innych zwrotów zamówienia, ani jego pierwszej faktury VAT.
   - Pieniądze muszą być już wypłacone: według zapisu platformy, według oświadczenia operatora, że
-    niepotwierdzony zwrot przez bramkę wykonano (`refundMade`), albo, gdy platforma nie ma zapisu o
-    zwrocie, według oświadczenia, że wypłacono go ręcznie (`refundPaidByHand`).
+    niepotwierdzony zwrot przez bramkę wykonano (`refundMade`), albo, gdy platforma nie ma zapisu, że
+    zwrot wypłacono, według oświadczenia, że wypłacono go ręcznie (`refundPaidByHand`). Moduł
+    `payments` zapisuje go wtedy jako wykonany, więc zwrot czekający na ręczną wypłatę nie zostanie
+    wypłacony drugi raz. Odrzucone żądanie niczego nie oświadcza.
   - Operator może podać numer i datę **dokumentu, który zastępuje korektę**. Strona sprawy go pokazuje,
     dziennik audytu go odnotowuje, a dla sprawy nic więcej nie jest wystawiane (`replaced`). Kupujący
     go nie widzi.

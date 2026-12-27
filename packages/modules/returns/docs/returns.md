@@ -939,8 +939,9 @@ issued, and the day. Closing the case clears it.
   returns nor its first VAT invoice.
   - It needs the money to have moved: by the platform's record, by the operator's
     statement that an unconfirmed gateway refund was made (`refundMade`), or, where
-    nothing on the platform records the refund, by their statement that they paid it
-    by hand (`refundPaidByHand`).
+    the platform holds no record that it was paid, by their statement that they paid it
+    by hand (`refundPaidByHand`). `payments` then records it as made, so a refund that
+    was waiting to be paid by hand is not paid again. A refused request states nothing.
   - The operator may enter the number and the date of the **document that replaces the
     correction**. The case page shows it, the audit log records it, and nothing more
     is issued for the case (`replaced`). The buyer does not see it.

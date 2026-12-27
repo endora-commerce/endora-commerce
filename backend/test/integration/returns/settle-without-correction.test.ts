@@ -10,7 +10,7 @@ import type {
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import { AuditLogEntry } from '@endora-commerce/platform/kernel';
-import { Order, Payment, ReturnCase } from '../../helpers/package-entities.js';
+import { Order, Payment, PaymentRefundRecord, ReturnCase } from '../../helpers/package-entities.js';
 import { gatewayRefundRegistryOf } from '../../helpers/package-singletons.js';
 import { withModuleOff } from '../../helpers/off-state.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
@@ -112,6 +112,8 @@ describe('returns — a settlement finished without its corrective invoice (#341
   const detailOf = async (id: string) => ((await admin('GET', `/api/v1/admin/returns/${id}`)).json() as { data: ReturnCaseDetail }).data;
   const toIssue = async () =>
     ((await admin('GET', '/api/v1/admin/returns?correction=to_issue&pageSize=200')).json() as { data: AdminReturnsListResponse }).data.rows;
+  const recorded = (id: string) =>
+    withSystemScope('test: read the refund records', () => h.em().fork().find(PaymentRefundRecord, { idempotencyKey: id }));
   const errorOf = (res: { json(): unknown }) => (res.json() as ErrorBody).error;
   const refusedAs = (code: string) => ({ code: 'RETURN_CORRECTION_WAIVER_REFUSED', details: { code } });
   const audited = (id: string, action: string) =>
@@ -292,7 +294,13 @@ describe('returns — a settlement finished without its corrective invoice (#341
     for (const statement of [{}, { refundPaidByHand: true }]) {
       expect(errorOf(await settle(rc, without(statement)))).toMatchObject(refusedAs('money_not_moved'));
     }
+    // A statement in a refused request states nothing: the refund is still unconfirmed.
     const made = { refundMade: { reference: 're_9', date: DOCUMENT.date } };
+    const wrongDate = { document: { ...DOCUMENT, date: '2099-01-01' } };
+    expect(errorOf(await settle(rc, { ...made, ...without(wrongDate) }))).toMatchObject(refusedAs('future_date'));
+    expect(errorOf(await settle(rc, { refundNotMade: true, ...without() }))).toMatchObject(refusedAs('money_not_moved'));
+    expect(await recorded(rc.id)).toMatchObject([{ state: 'pending' }]);
+    expect((await prefillOf(rc.id)).refundUnconfirmed).toBeDefined();
     const res = await settle(rc, { ...made, ...without() });
     expect(res.statusCode, res.body).toBe(200);
     expect(asked).toHaveLength(1);
@@ -308,6 +316,39 @@ describe('returns — a settlement finished without its corrective invoice (#341
     expect((await settle(rc, without({ refundPaidByHand: true }))).statusCode).toBe(200);
     expect(refund).not.toHaveBeenCalled();
     expect(await audited(rc.id, 'return.settled')).toMatchObject([{ refundStatedPaidByHand: true }]);
+  });
+
+  it('leaves no refund to be paid by hand once the operator states that they paid it', async () => {
+    const order = await invoicedOrder(true);
+    const rc = await received(order);
+    // The gateway leaves it to a person.
+    answers = { state: 'pending_manual', failureReason: 'manual' };
+    correctionRefused(false);
+    expect(errorOf(await settle(rc))).toMatchObject({ code: REFUSAL });
+    expect(await recorded(rc.id)).toMatchObject([{ state: 'pending_manual' }]);
+    expect(errorOf(await settle(rc, without()))).toMatchObject(refusedAs('money_not_moved'));
+    expect(await recorded(rc.id)).toMatchObject([{ state: 'pending_manual' }]);
+    expect((await settle(rc, without({ refundPaidByHand: true }))).statusCode).toBe(200);
+    expect(asked).toHaveLength(1);
+    expect(await recorded(rc.id)).toMatchObject([{ state: 'issued', amount: '100.00', result: { providerDetails: { paidByHand: true } } }]);
+    // It counts against the payment of 300.00.
+    const refund = (amount: number) =>
+      h.container
+        .resolve<{ refund: (input: PaymentRefundInput) => Promise<PaymentRefundResult> }>('paymentRefundPort')
+        .refund({ orderId: order.orderId, amount, currency: 'PLN', idempotencyKey: randomUUID() });
+    await expect(refund(200.01)).rejects.toMatchObject({ code: 'PAYMENT_REFUND_EXCEEDS_REMAINING', details: { maximum: '200.00' } });
+  });
+
+  it('records a refund paid by hand that no gateway was asked for', async () => {
+    const rc = await received(await invoicedOrder(true));
+    const port = h.container.resolve<{ refund: () => Promise<unknown> }>('paymentRefundPort');
+    vi.spyOn(port, 'refund').mockRejectedValueOnce(new Error('test: the process ends before the gateway is asked'));
+    expect((await settle(rc)).statusCode).toBe(500);
+    correctionRefused(true);
+    expect(await recorded(rc.id)).toEqual([]);
+    expect((await settle(rc, without({ refundPaidByHand: true }))).statusCode).toBe(200);
+    expect(asked).toEqual([]);
+    expect(await recorded(rc.id)).toMatchObject([{ state: 'issued', amount: '100.00' }]);
   });
 
   it('says nothing of a refusal while invoices is off, and does not finish without the correction then', async () => {
