@@ -120,6 +120,10 @@ class CorePricingService implements PricingServiceContract {
     return new Set();
   }
 
+  async productPricedWithinCondition(): Promise<null> {
+    return null;
+  }
+
   async pageDisplayMode(): Promise<DisplayMode> {
     return 'net_only';
   }
@@ -198,6 +202,12 @@ class TaggingPricingService implements PricingServiceContract {
     productIds: readonly string[];
   }): Promise<ReadonlySet<string>> {
     return this.inner.pricedProductIds(input);
+  }
+
+  async productPricedWithinCondition(
+    input: Parameters<PricingServiceContract['productPricedWithinCondition']>[0],
+  ): ReturnType<PricingServiceContract['productPricedWithinCondition']> {
+    return this.inner.productPricedWithinCondition(input);
   }
 
   async pageDisplayMode(input: { context: ListingPriceViewerContext }): Promise<DisplayMode> {

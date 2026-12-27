@@ -304,7 +304,9 @@ and never runs on schedule. Its Settings tab shows the schedule as not valid, wi
 says that it never runs; you can save the rest of the feed without changing it. Choose a valid
 schedule to make the feed run again. A schedule that names a value twice in one field ran until the
 platform moved to BullMQ 6 (0.118.0), which refuses it: its Settings tab names the field and says
-that the feed has stopped being generated on schedule. Save it without the repeat. The
+that the feed has stopped being generated on schedule. Save it without the repeat. The list of feeds
+shows *Schedule not valid* in the *Next run* column for every such feed, and each start of the
+platform writes the name of the feed to the log. The
 `product_feeds.taxonomy_fetch_cron` setting is read the same way: a stored value the scheduler
 refuses is replaced by the default schedule, and the log says so.
 
@@ -326,6 +328,9 @@ file. So match the schedule to the channel's own fetch, which you find in the ch
   fetch reaches the channel almost a day late.
 - **The channel fetches every hour, or you push the file to a partner:** generate every hour. With a
   large catalogue, first check that a run takes much less than an hour.
+
+When a product must leave the feed at once, use **Generate now**: it publishes a new file without
+waiting for the schedule. The channel still shows the product until it fetches that file.
 
 **When the last product leaves a feed**, the run ends as `empty`, nothing new is published, and the
 previous file, with that product in it, **stays available at the link**. No notification is sent.

@@ -1,4 +1,5 @@
 import { randomUUID } from 'crypto';
+import { LockMode } from '@mikro-orm/core';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { ERROR_CODES, isUuidShape } from '@endora-commerce/contracts';
 import type { Command, CommandBus } from '@endora-commerce/platform/commands';
@@ -11,6 +12,7 @@ import {
   RETURN_STATUS_RESOLVED,
   type ReturnStatusGraph,
 } from '../domain/return-status-graph.js';
+import { hasUnfinishedSettlement, settlementUnfinished } from '../domain/settlement-decision.js';
 import type { ReturnStatusGraphService } from './return-status-graph-service.js';
 import type { RmaNumberGenerator } from './rma-number-generator.js';
 import type { ReturnEmailResult } from './return-email-notifier.js';
@@ -85,6 +87,11 @@ export interface ReturnTransitionOptions {
    * still run.
    */
   viaOutsideSettlement?: boolean;
+  /**
+   * Issue #2903 — this is the transition of the settlement itself. Any other is
+   * refused while the case's settlement is started and not finished.
+   */
+  finishesSettlement?: boolean;
 }
 
 /**
@@ -175,6 +182,9 @@ export class ReturnTransitionService {
     const from = rc.statusCode;
     if (from === to) return { kind: 'unchanged', returnCase: rc };
 
+    // Issue #2903 — its money may have moved, so the case can only be finished.
+    if (opts?.finishesSettlement !== true && hasUnfinishedSettlement(rc)) throw settlementUnfinished(rc);
+
     const graph = await this.graphService.loadGraph();
     if (!graph.has(to)) {
       throw new HttpError(422, ERROR_CODES.VALIDATION_FAILED, `Unknown return status "${to}".`);
@@ -208,8 +218,10 @@ export class ReturnTransitionService {
       run: async ({ em: tx }) => {
         // Read again on the Command's transaction: the case this writes is the one
         // the transaction holds, still in the status the transition was judged from.
-        const target = await tx.findOne(ReturnCase, { id: rc.id });
+        // Locked, so a settlement deciding the case at the same moment is seen.
+        const target = await tx.findOne(ReturnCase, { id: rc.id }, { lockMode: LockMode.PESSIMISTIC_WRITE });
         if (!target) throw caseNotFound();
+        if (opts?.finishesSettlement !== true && hasUnfinishedSettlement(target)) throw settlementUnfinished(target);
         if (target.statusCode !== from) throw cannotTransition(target.statusCode, to);
         if (opts?.mutate) await opts.mutate(target, tx);
         await this.enter(target, to, actor, tx, reason);
