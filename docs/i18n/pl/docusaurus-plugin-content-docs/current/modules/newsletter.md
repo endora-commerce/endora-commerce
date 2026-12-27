@@ -542,7 +542,8 @@ Gdy tego subskrybenta usunięto, `POST /api/v1/newsletter/unsubscribe` odpowiada
 mówi, że link nie jest już ważny, i kieruje do linku z najnowszego e-maila. Odpowiedź jest taka sama
 niezależnie od tego, czy adres zapisał się ponownie.
 
-**Link do wypisania nie wygasa**, bez względu na wiek e-maila. Linki są podpisane kluczem
+**Link do wypisania nie wygasa**, bez względu na wiek e-maila. Kończy też subskrypcję, którą ten sam
+adres wznowił już po wysłaniu e-maila. Linki są podpisane kluczem
 `NEWSLETTER_TOKEN_SECRET`: po jego zmianie linki w e-mailach wysłanych wcześniej niczego nie kończą.
 
 ### Wypisanie jednym kliknięciem {#one-click-unsubscribe}
@@ -550,7 +551,7 @@ niezależnie od tego, czy adres zapisał się ponownie.
 Przycisk programu pocztowego wysyła `POST` pod adres linku do wypisania, z tokenem w adresie
 (`/api/v1/newsletter/unsubscribe?token=…`) i treścią formularza z RFC 8058. Nie wymaga sesji, działa też w
 kanale zamkniętym dla niezalogowanych i kończy tę samą subskrypcję co strona, do której prowadzi link.
-Odpowiedzią jest puste `200`, także po powtórnym kliknięciu i dla linku, który już nie działa. Otwarcie
+Odpowiedzią jest puste `200`, także po powtórnym kliknięciu i dla linku usuniętego subskrybenta. Otwarcie
 adresu metodą `GET` niczego nie zmienia: prowadzi na stronę.
 
 - **E-mail musi być podpisany.** Programy pocztowe pokazują przycisk tylko przy wiadomości z podpisem DKIM,

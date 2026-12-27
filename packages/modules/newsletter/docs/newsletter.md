@@ -605,7 +605,8 @@ that subscriber has been deleted, `POST /api/v1/newsletter/unsubscribe` answers
 `ok: false`, and the page says that the link is no longer valid and points to the one in
 the latest e-mail. The answer is the same whether or not the address signed up again.
 
-**An unsubscribe link does not expire**, however old the e-mail is. The links are signed
+**An unsubscribe link does not expire**, however old the e-mail is. It also ends a
+subscription that the same address took up again after the e-mail was sent. The links are signed
 with `NEWSLETTER_TOKEN_SECRET`: after that key is changed, the links in e-mails sent before
 end nothing.
 
@@ -615,7 +616,7 @@ The button of a mail program sends a `POST` to the address of the unsubscribe li
 the token in the query string (`/api/v1/newsletter/unsubscribe?token=…`) and the form body
 of RFC 8058. It needs no session, works on a channel closed to visitors too, and ends the
 same subscription as the page behind the link. The answer is an empty `200`, also for a
-repeated click and for a link that is no longer valid. Opening the address with `GET`
+repeated click and for a link whose subscriber was deleted. Opening the address with `GET`
 changes nothing: it leads to the page.
 
 - **The e-mail has to be signed.** Mail programs show the button only for a message with a
