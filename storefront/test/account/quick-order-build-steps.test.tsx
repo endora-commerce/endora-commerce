@@ -20,6 +20,8 @@ let permissions = ['carts.create', 'quote_requests.create'];
 const builds: Array<[string, string, Array<{ productId: string; variantId: string | null; quantity: number }>]> = [];
 let report: (items: Array<{ productId: string }>) => unknown[] = () => [];
 let stored: unknown = null;
+/** What the next build throws once it was sent, when anything. */
+let buildFailure: unknown = null;
 
 vi.mock('../../lib/api/account', () => ({
   getMe: async () => ({
@@ -43,6 +45,7 @@ vi.mock('../../lib/api/quick-order', () => ({
   searchProducts: async () => [],
   buildQuickOrder: async (session: string, target: string, items: Array<{ productId: string; variantId: string | null; quantity: number }>) => {
     builds.push([session, target, items]);
+    if (buildFailure !== null) throw buildFailure;
     if (items.length > 200) throw new Error('the page sent more than a build takes');
     const rejected = report(items);
     return { target, cartId: 'c1', addedCount: items.length - rejected.length, rejected };
@@ -139,6 +142,7 @@ beforeEach(() => {
   builds.length = 0;
   report = () => [];
   stored = null;
+  buildFailure = null;
 });
 
 describe('quick order — a large preview is added to the cart in steps (issue #943)', () => {
@@ -485,5 +489,74 @@ describe('quick order — the step report names only the lines this step gave a 
     const update = (await actions()).get('updateQuantityAction')!;
     await redirectOf(() => update(form({ line: '205', quantity: '2' }) as never));
     expect((stored as { stepVerdictLines?: number[] }).stepVerdictLines).toBeUndefined();
+  });
+});
+
+/**
+ * Coordinator review on PR #3537 — a build whose answer does not come back (the network failed, the
+ * request timed out, or the backend answered 5xx after it was sent) may have added the lines: a
+ * retry would add them again. The page says they may already be in the cart, with a link to it,
+ * before the buyer tries again; the list stays as it was. A clean refusal reads as it always did.
+ */
+describe('quick order — a build whose answer does not come back', () => {
+  const UNKNOWN_EN = 'No answer came back about these lines. They may already be in your cart: check it before you add them again.';
+  const UNKNOWN_PL = 'Nie dotarła odpowiedź w sprawie tych pozycji. Mogą już być w koszyku: sprawdź go, zanim dodasz je ponownie.';
+  const apiError = (status: number, code: string) => Object.assign(new Error(`${code}: refused`), { status, code, detail: 'refused' });
+
+  async function pageAfter(to: string): Promise<HTMLElement> {
+    return dom(await html(Object.fromEntries(new URL(to, 'http://shop.test').searchParams)));
+  }
+
+  it.each([
+    ['a network failure', new TypeError('fetch failed')],
+    ['a timeout', Object.assign(new Error('The operation was aborted due to timeout'), { name: 'TimeoutError' })],
+    ['a 504 from the gateway', apiError(504, 'INTERNAL')],
+    ['a 500', apiError(500, 'INTERNAL')],
+  ])('%s during a step: the lines may be in the cart, with a link to it, and the list stays', async (_name, failure) => {
+    stored = previewOf(450, 3);
+    const before = structuredClone(stored);
+    buildFailure = failure;
+    const to = await step();
+    expect(to).toBe('/quick-order?problem=build_unknown');
+    expect(stored).toEqual(before);
+    const host = await pageAfter(to);
+    const notice = [...host.querySelectorAll('p')].find((node) => node.textContent?.startsWith(UNKNOWN_EN));
+    expect(notice, 'the notice').toBeDefined();
+    expect(notice!.querySelector('a[href$="/cart"]')?.textContent).toBe('Open cart');
+  });
+
+  it('the last build to the cart says the same', async () => {
+    stored = previewOf(120);
+    buildFailure = new TypeError('fetch failed');
+    const confirm = (await actions()).get('confirmAction')!;
+    expect(await redirectOf(() => confirm(form({ target: 'cart' }) as never))).toBe('/quick-order?problem=build_unknown');
+  });
+
+  it('a quote request is not a cart: its failure reads as before', async () => {
+    stored = previewOf(120);
+    buildFailure = new TypeError('fetch failed');
+    const confirm = (await actions()).get('confirmAction')!;
+    expect(await redirectOf(() => confirm(form({ target: 'quote_request' }) as never))).toBe('/quick-order?problem=build_failed');
+  });
+
+  it.each([
+    ['a validation refusal', apiError(422, 'VALIDATION_FAILED'), 'build_failed'],
+    ['a module that is off', apiError(503, 'MODULE_DISABLED'), 'build_failed'],
+  ])('%s is a clean refusal, not an unknown outcome', async (_name, failure, code) => {
+    stored = previewOf(450);
+    buildFailure = failure;
+    const to = await step();
+    expect(to).not.toContain('build_unknown');
+    expect(to.startsWith(`/quick-order?problem=${code}`)).toBe(true);
+  });
+
+  it('reads in Polish', async () => {
+    locale = 'pl-PL';
+    stored = previewOf(450);
+    buildFailure = new TypeError('fetch failed');
+    const host = await pageAfter(await step());
+    const notice = [...host.querySelectorAll('p')].find((node) => node.textContent?.startsWith(UNKNOWN_PL));
+    expect(notice, 'the notice').toBeDefined();
+    expect(notice!.querySelector('a[href$="/cart"]')).not.toBeNull();
   });
 });

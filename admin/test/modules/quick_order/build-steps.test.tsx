@@ -6,6 +6,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { TranslationProvider } from '@endora-commerce/admin-kit/i18n';
+import { ApiError } from '@endora-commerce/admin-kit/lib';
 import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
 
 /**
@@ -305,5 +306,89 @@ describe.each<Language>(['en', 'pl'])('Quick order on behalf — a large preview
       ((await screen.findByText(tr(language, 'onBehalf.build.rejectedTitle'))).closest('div') as HTMLElement).parentElement as HTMLElement,
     );
     await waitFor(() => expect(again.getAllByRole('listitem').map((item) => item.textContent)).toEqual([expect.stringContaining('SKU-200')]));
+  });
+
+  /**
+   * Coordinator review on PR #3537 — a build whose answer does not come back (the network failed,
+   * the request timed out, or the server answered 5xx after it was sent) may have added the lines.
+   * The screen says so, with a link to the customer's cart for an operator who may open it, before
+   * the operator tries again; a clean refusal reads as it always did.
+   */
+  describe('a build whose answer does not come back', () => {
+    const CARTS = { permissions: ['orders:write', 'carts:read'], present: ['orders', 'quick_order', 'carts'] };
+    let fail: (attempt: number) => unknown = () => null;
+
+    beforeEach(() => {
+      fail = () => null;
+      const base = postSpy.getMockImplementation()!;
+      postSpy.mockImplementation((path: string, body: { items: Item[] }) => {
+        if (path === '/api/v1/admin/quick-order/build') {
+          const failure = fail(builds.length);
+          if (failure !== null) {
+            builds.push(body.items);
+            return Promise.reject(failure);
+          }
+        }
+        return base(path, body);
+      });
+    });
+
+    const unknown = () => tr(language, 'onBehalf.build.outcomeUnknown');
+
+    it('a network failure on the first step: says the lines may be in the cart, and links to the cart list', async () => {
+      fail = () => new TypeError('Failed to fetch');
+      const user = await renderWithPreview(CARTS);
+      await user.click(screen.getByRole('button', { name: stepName() }));
+      expect(await screen.findByText(unknown())).toBeTruthy();
+      const link = screen.getByRole('link', { name: tr(language, 'onBehalf.build.openCarts') });
+      expect(link.getAttribute('href')).toBe('/carts');
+      // The preview is as it was.
+      expect(screen.getByText('SKU-0')).toBeTruthy();
+    });
+
+    it('a 504 after an earlier step: links to the customer’s cart that step built', async () => {
+      fail = (attempt) => (attempt === 1 ? new ApiError(504, { error: { code: 'INTERNAL', message: 'HTTP 504' } }) : null);
+      const user = await renderWithPreview(CARTS);
+      await user.click(screen.getByRole('button', { name: stepName() }));
+      await screen.findByText(tr(language, 'onBehalf.step.remaining', { count: 250 }));
+      await user.click(screen.getByRole('button', { name: stepName() }));
+      expect(await screen.findByText(unknown())).toBeTruthy();
+      const link = screen.getByRole('link', { name: tr(language, 'onBehalf.build.openCart') });
+      expect(link.getAttribute('href')).toBe('/carts/cart-1');
+    });
+
+    it('the last build (200 lines or fewer) says the same', async () => {
+      fail = (attempt) => (attempt === 2 ? new TypeError('Failed to fetch') : null);
+      const user = await renderWithPreview(CARTS);
+      await user.click(screen.getByRole('button', { name: stepName() }));
+      await screen.findByText(tr(language, 'onBehalf.step.remaining', { count: 250 }));
+      await user.click(screen.getByRole('button', { name: stepName() }));
+      await user.click(await screen.findByRole('button', { name: tr(language, 'onBehalf.action.buildCart') }));
+      expect(await screen.findByText(unknown())).toBeTruthy();
+    });
+
+    it('no link without carts:read', async () => {
+      fail = () => new TypeError('Failed to fetch');
+      const user = await renderWithPreview();
+      await user.click(screen.getByRole('button', { name: stepName() }));
+      expect(await screen.findByText(unknown())).toBeTruthy();
+      expect(screen.queryByRole('link')).toBeNull();
+    });
+
+    it('a clean refusal is not an unknown outcome', async () => {
+      fail = () => new ApiError(422, { error: { code: 'VALIDATION_FAILED', message: 'Refused.' } });
+      const user = await renderWithPreview(CARTS);
+      await user.click(screen.getByRole('button', { name: stepName() }));
+      expect(await screen.findByText('VALIDATION_FAILED: Refused.')).toBeTruthy();
+      expect(screen.queryByText(unknown())).toBeNull();
+    });
+
+    it('a module that is off is not an unknown outcome either', async () => {
+      fail = () => new ApiError(503, { error: { code: 'MODULE_DISABLED', message: 'Off.' } });
+      const user = await renderWithPreview(CARTS);
+      await user.click(screen.getByRole('button', { name: stepName() }));
+      expect(await screen.findByText('MODULE_DISABLED: Off.')).toBeTruthy();
+      expect(screen.queryByText(unknown())).toBeNull();
+    });
   });
 });
