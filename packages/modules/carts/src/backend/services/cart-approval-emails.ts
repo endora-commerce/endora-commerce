@@ -48,6 +48,11 @@ export type CartApprovalEmailLog = (message: string, context: Record<string, unk
 
 type ChannelLanguages = { readonly languages: readonly string[]; readonly defaultLanguage: string };
 
+/** The shop's cart page, where a buyer orders an approved cart or reads why it was rejected. */
+const CART_PATH = '/cart';
+/** One cart of the Organization, where an approver answers it. */
+const organizationCartPath = (cartId: string): string => `/organization/carts/${encodeURIComponent(cartId)}`;
+
 export interface CartApprovalEmailDeps {
   /**
    * `transactional_emails`' late-bound sender, read per send: it answers
@@ -62,6 +67,8 @@ export interface CartApprovalEmailDeps {
   permissions: Pick<OrganizationPermissionPort, 'rolesHolding'>;
   /** The languages of the store the cart belongs to, `null` when it does not resolve. */
   channelById: (salesChannelId: string) => Promise<ChannelLanguages | null>;
+  /** The absolute address of a storefront page of a store, in a language (issue #3372). */
+  storefrontPage: (salesChannelId: string | null, path: string, language: string) => Promise<string>;
   /** Where a send that did not happen is reported. */
   log: CartApprovalEmailLog;
 }
@@ -140,20 +147,28 @@ export function createCartApprovalEmailDispatch(deps: CartApprovalEmailDeps): Ca
     cart: Cart,
     code: string,
     recipient: CustomerAccountRecord,
-    input: { channel: ChannelLanguages | null; messageId: string; variables: Record<string, unknown> },
+    input: {
+      channel: ChannelLanguages | null;
+      messageId: string;
+      /** The storefront page the button opens. */
+      path: string;
+      variables: Record<string, unknown>;
+    },
   ): Promise<void> => {
     const context = { cartId: cart.id, code, recipientId: recipient.id };
     const sender = deps.sender();
     if (!sender) return notSent(context, 'no_sender');
     try {
+      // Each recipient reads their own language while the store offers it (issue #3346).
+      const language = accountMessageLanguage(input.channel, recipient.preferredLanguage);
+      const url = await deps.storefrontPage(cart.salesChannelId ?? null, input.path, language);
       const outcome = await sender.send({
         code,
         salesChannelId: cart.salesChannelId ?? null,
-        // Each recipient reads their own language while the store offers it (issue #3346).
-        language: accountMessageLanguage(input.channel, recipient.preferredLanguage),
+        language,
         to: recipient.email,
         messageId: input.messageId,
-        variables: input.variables,
+        variables: { ...input.variables, cart: { id: cart.id, url } },
         meta: { kind: code, cartId: cart.id },
       });
       if (outcome.status !== 'sent') notSent(context, outcome.status);
@@ -198,11 +213,11 @@ export function createCartApprovalEmailDispatch(deps: CartApprovalEmailDeps): Ca
     await send(cart, code, buyer, {
       channel,
       messageId: `${code}:${cart.id}:${(at ?? new Date()).getTime()}`,
+      path: CART_PATH,
       variables: {
         ...variables(displayName(actor)),
         buyer: { name: displayName(buyer), email: buyer.email },
         organization: { name: organizationName },
-        cart: { id: cart.id },
       },
     });
   };
@@ -232,10 +247,10 @@ export function createCartApprovalEmailDispatch(deps: CartApprovalEmailDeps): Ca
         await send(cart, code, approver, {
           channel,
           messageId: `${code}:${cart.id}:${submittedAt}:${approver.id}`,
+          path: organizationCartPath(cart.id),
           variables: {
             buyer: { name: displayName(buyer), email: buyer?.email ?? '' },
             organization: { name: organizationName },
-            cart: { id: cart.id },
           },
         });
       }

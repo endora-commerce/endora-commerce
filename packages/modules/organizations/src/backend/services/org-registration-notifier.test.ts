@@ -11,8 +11,8 @@ import { OrgRegistrationNotifier } from './org-registration-notifier.js';
  * an English sentence, and the fallback e-mail is composed from this module's
  * bundle in the deployment's language, English when the bundle cannot answer.
  *
- * The Polish e-mail is asserted byte for byte against what the notifier sent
- * before the move, because it is what a Polish deployment's recipients read.
+ * The Polish e-mail is asserted byte for byte, because it is what a Polish
+ * deployment's recipients read.
  */
 
 const bundle = (language: TranslationLanguage): Record<string, string> =>
@@ -41,6 +41,7 @@ function notifier(options: {
   status: 'pending_verification' | 'active';
   language?: SupportedLanguage;
   translate?: typeof bundleTranslate;
+  adminBaseUrl?: string | null;
 }): { subject: OrgRegistrationNotifier; sent: Sent } {
   const sent: Sent = { notifications: [], mails: [], templateVariables: [] };
   const org = { id: 'org-1', name: 'Acme Sp. z o.o.', taxId: 'PL5260001246', status: options.status };
@@ -66,6 +67,7 @@ function notifier(options: {
     },
     ...(options.language ? { resolveLanguage: async () => options.language! } : {}),
     ...(options.translate ? { translate: options.translate } : {}),
+    adminBaseUrl: () => (options.adminBaseUrl === undefined ? 'https://admin.example.com' : options.adminBaseUrl),
     onError: (err) => {
       throw err;
     },
@@ -74,7 +76,7 @@ function notifier(options: {
 }
 
 describe('OrgRegistrationNotifier — the language is a parameter (issue #94)', () => {
-  it('sends the Polish fallback e-mail byte for byte as before, from the Polish bundle', async () => {
+  it('sends the Polish fallback e-mail byte for byte, from the Polish bundle', async () => {
     const { subject, sent } = notifier({
       status: 'pending_verification',
       language: 'pl',
@@ -92,7 +94,7 @@ describe('OrgRegistrationNotifier — the language is a parameter (issue #94)', 
           '  NIP/VAT: PL5260001246',
           '  Status:  Oczekuje na weryfikację',
           '',
-          'Otwórz w Panelu Administracyjnym: /organizations/org-1',
+          'Otwórz w Panelu Administracyjnym: https://admin.example.com/organizations/org-1',
         ].join('\n'),
       },
     ]);
@@ -125,11 +127,27 @@ describe('OrgRegistrationNotifier — the language is a parameter (issue #94)', 
           '  Tax ID:  PL5260001246',
           '  Status:  Awaiting verification',
           '',
-          'Open in the admin panel: /organizations/org-1',
+          'Open in the admin panel: https://admin.example.com/organizations/org-1',
         ].join('\n'),
       },
     ]);
     expect(sent.templateVariables[0]?.['statusLabel']).toBe('Awaiting verification');
+  });
+
+  it('gives the full address to the template, beside the path a saved template may name (issue #3372)', async () => {
+    const { subject, sent } = notifier({ status: 'active' });
+    await subject.handleRegistered('org-1');
+    expect(sent.templateVariables[0]).toMatchObject({
+      adminUrl: 'https://admin.example.com/organizations/org-1',
+      linkPath: '/organizations/org-1',
+    });
+  });
+
+  it('gives no link while the address of the admin panel is not set (issue #3372)', async () => {
+    const { subject, sent } = notifier({ status: 'active', language: 'pl', translate: bundleTranslate, adminBaseUrl: null });
+    await subject.handleRegistered('org-1');
+    expect(sent.templateVariables[0]).toMatchObject({ adminUrl: '' });
+    expect(sent.mails[0]?.text).toMatch(/Status: {2}Aktywna$/);
   });
 
   it('falls back to English in code when no bundle can answer, whatever the language', async () => {

@@ -82,35 +82,8 @@ export interface OrganizationEvents extends Record<string, EventBase> {
    * registry lookup resolved; the moderation policy is evaluated again.
    */
   'organization.tax_id_validation.resolved.v1': EventBase & OrganizationTaxIdValidationResolvedEvent;
-  /**
-   * A CustomerAccount belonging to an Organization was created (self-service
-   * registration, admin direct-create, or invitation accept). Consumed by the
-   * shopping_lists module to provision the customer's default list eagerly.
-   */
-  'customer_account.created.v1': EventBase & {
-    customerAccountId: string;
-    organizationId: string;
-  };
 }
 export type OrganizationEventBus = EventBus<OrganizationEvents>;
-
-/**
- * Emit `customer_account.created.v1` for a newly-created org-attached customer.
- * Shared by every creation chokepoint so provisioning side effects (e.g. the
- * default shopping list) happen consistently regardless of entry path.
- */
-export function emitCustomerAccountCreated(
-  events: OrganizationEventBus,
-  customerAccountId: string,
-  organizationId: string,
-): void {
-  events.emit('customer_account.created.v1', {
-    eventId: crypto.randomUUID(),
-    occurredAt: new Date().toISOString(),
-    customerAccountId,
-    organizationId,
-  });
-}
 
 /**
  * What a registration did (`specs/191-membership-join-requests/` R-16): it
@@ -235,7 +208,6 @@ export interface RegistrationServiceDeps {
   emFactory: () => EntityManager;
   /** Runs `organization.register` (Principle XIII). */
   commandBus: Pick<CommandBus, 'run'>;
-  events: OrganizationEventBus;
   accounts: RegistrationAccountPorts;
   /**
    * `specs/189-command-middleware/` D-296.14 — this module's grants of
@@ -385,7 +357,6 @@ export class RegistrationService {
         this.deps.commandBus,
         makeRegisterOrganizationCommand(
           {
-            events: this.deps.events,
             buyerSelfService: this.deps.buyerSelfServiceGrants.register,
             ...(this.deps.channelMembership ? { channelMembership: this.deps.channelMembership } : {}),
           },
@@ -471,7 +442,6 @@ export class RegistrationService {
     const result = await this.deps.commandBus.run(
       makeRegistrationJoinRequestCommand(
         {
-          events: this.deps.events,
           settings: async () => settings,
           provisionCommand: joins.provisionCommand,
           buyerSelfService: this.deps.buyerSelfServiceGrants.joinRequest,
@@ -592,7 +562,3 @@ export class RegistrationService {
     }
   }
 }
-
-// Polyfill for environments where crypto.randomUUID isn't on global (node < 19).
-// Node 22+ has it, so this is a belt-and-braces fallback.
-declare const crypto: { randomUUID: () => string };

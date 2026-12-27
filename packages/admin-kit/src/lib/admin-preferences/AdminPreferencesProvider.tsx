@@ -98,3 +98,11 @@ export function useAdminPreferencesStore(): AdminPreferencesStore | null {
   }
   return store;
 }
+
+/**
+ * The same store, or `null` outside an `AuthProvider` too — for a published
+ * component that worked without one before it had something to remember.
+ */
+export function useOptionalAdminPreferencesStore(): AdminPreferencesStore | null {
+  return useContext(AdminPreferencesContext) ?? null;
+}

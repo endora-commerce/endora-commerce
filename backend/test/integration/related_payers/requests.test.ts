@@ -147,6 +147,8 @@ describe('related_payers — payer requests (US4)', () => {
     await drainOutbox(h);
     const received = mailsOf(id, 'related_payer_request_received');
     expect(received.map((m) => m.to)).toEqual([y.email]);
+    // Issue #3372 — the button opens *Payers* in the account.
+    expect(received[0]!.html).toMatch(/href="http[^"]*\/payers"/);
     expect(mailer.sent.filter((m) => m.to === 'payer-contact@example.com')).toHaveLength(0);
     const entries = await customerNotificationsOf(h.em(), y.customerAccountId);
     expect(entries.find((e) => e.subject_id === id)).toMatchObject({ kind: 'related_payers.request_received' });
@@ -194,5 +196,80 @@ describe('related_payers — payer requests (US4)', () => {
       commercialTerms: 'payer',
     });
     expect(res.statusCode).toBe(400);
+  });
+
+  /** Issue #3381 — one link between two companies answers every request that asked for it. */
+  describe('other pending requests of a pair that gets linked', () => {
+    const send = async (cookie: Record<string, string>, taxId: string, url = '/api/v1/account/related-payers/requests') => {
+      const res = await call(cookie, 'POST', url, { taxId, contactEmail: 'c@example.com' });
+      expect(res.statusCode, res.body).toBe(202);
+      return res.json().data.id as string;
+    };
+    const rowOf = async (id: string) =>
+      (await h.em().getConnection().execute(`select state, link_id, decided_by_kind from related_payer_requests where id = ?`, [id]))[0] as {
+        state: string;
+        link_id: string | null;
+        decided_by_kind: string | null;
+      };
+    const incomingIds = async () =>
+      ((await call(y.cookie, 'GET', '/api/v1/account/related-payers/incoming')).json().data as Array<{ id: string }>).map((r) => r.id);
+
+    it('accepting one settles the other, with its own audit entry and no second message', async () => {
+      const buyer = await makeOrganizationWithAdmin(h.em(), 'Asking twice');
+      const other = await makeOrganizationWithAdmin(h.em(), 'Unrelated buyer');
+      const [first, second, unrelated] = [await send(buyer.cookie, y.taxId), await send(buyer.cookie, y.taxId), await send(other.cookie, y.taxId)];
+      const accepted = await call(y.cookie, 'POST', `/api/v1/account/related-payers/incoming/${first}/accept`);
+      expect(accepted.statusCode, accepted.body).toBe(200);
+
+      const [a, b] = [await rowOf(first), await rowOf(second)];
+      expect(a).toMatchObject({ state: 'active', decided_by_kind: 'counterparty' });
+      expect(b).toEqual({ state: 'active', decided_by_kind: 'system', link_id: a.link_id });
+      expect(await incomingIds()).not.toContain(second);
+      expect((await rowOf(unrelated)).state).toBe('pending');
+      const audited = (await h.em().getConnection().execute(`select action from audit_log_entries where object_id = ?`, [second])) as Array<{ action: string }>;
+      expect(audited.map((e) => e.action)).toContain('related_payers.request.settle');
+
+      await drainOutbox(h);
+      expect(mailsOf(first, 'related_payer_request_decided')).toHaveLength(1);
+      expect(mailsOf(second, 'related_payer_request_decided')).toHaveLength(0);
+    });
+
+    it('two of them accepted at once: one link, the other told it is decided', async () => {
+      const buyer = await makeOrganizationWithAdmin(h.em(), 'Racing twice');
+      const ids = [await send(buyer.cookie, y.taxId), await send(buyer.cookie, y.taxId)];
+      const answers = await Promise.all(ids.map((id) => call(y.cookie, 'POST', `/api/v1/account/related-payers/incoming/${id}/accept`)));
+      expect(answers.map((r) => r.statusCode).sort(), answers.map((r) => r.body).join()).toEqual([200, 409]);
+      expect((await Promise.all(ids.map(rowOf))).map((r) => r.state)).toEqual(['active', 'active']);
+    });
+
+    it('a link the operator adds settles them too', async () => {
+      const buyer = await makeOrganizationWithAdmin(h.em(), 'Linked by the operator');
+      const id = await send(buyer.cookie, y.taxId);
+      const added = await h.app.inject({
+        method: 'POST',
+        url: `/api/v1/admin/organizations/${buyer.organizationId}/related-payers`,
+        cookies: ADMIN,
+        payload: { payerOrganizationId: y.organizationId },
+      });
+      expect(added.statusCode, added.body).toBe(201);
+      expect(await rowOf(id)).toMatchObject({ state: 'active', decided_by_kind: 'system' });
+    });
+
+    it('a request the other way round is another link, and keeps waiting', async () => {
+      const buyer = await makeOrganizationWithAdmin(h.em(), 'Both ways');
+      const [asked, reverse] = [await send(buyer.cookie, y.taxId), await send(y.cookie, buyer.taxId)];
+      expect((await call(y.cookie, 'POST', `/api/v1/account/related-payers/incoming/${asked}/accept`)).statusCode).toBe(200);
+      expect((await rowOf(reverse)).state).toBe('pending');
+    });
+  });
+
+  it('issue #3381: a request to one\'s own tax ID is refused, however it is written', async () => {
+    const own = await makeOrganizationWithAdmin(h.em(), 'Asking itself');
+    for (const taxId of [own.taxId, ` ${own.taxId.toLowerCase()} `]) {
+      const res = await call(own.cookie, 'POST', '/api/v1/account/related-payers/requests', { taxId, contactEmail: 'c@example.com' });
+      expect(res.statusCode, res.body).toBe(422);
+      expect(res.json().error.code).toBe('RELATED_PAYER_OWN_TAX_ID');
+    }
+    expect((await call(own.cookie, 'GET', '/api/v1/account/related-payers/requests')).json().data).toEqual([]);
   });
 });

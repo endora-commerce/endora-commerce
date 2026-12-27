@@ -40,6 +40,8 @@ export interface RequestNotificationDeps {
   readonly channelOf: (
     salesChannelId: string | null,
   ) => Promise<{ readonly languages: readonly string[]; readonly defaultLanguage: string } | null>;
+  /** The absolute address of a storefront page of a store, in a language (issue #3372). */
+  readonly storefrontPage: (salesChannelId: string, path: string, language: string) => Promise<string>;
   /** The storefront notification centre, `null` while `customer_notifications` is absent. */
   readonly centre: () => CustomerNotificationRecordPort | null;
   /** The admin bell, `null` while `admin_notifications` is absent. */
@@ -241,13 +243,20 @@ export class RelatedPayerRequestNotifications {
       const sender = this.deps.sender();
       if (!sender) return this.deps.log('[related_payers] an e-mail was not sent', { code, reason: 'no_sender' });
       try {
+        const language = accountMessageLanguage(channel, recipient.preferredLanguage);
         const outcome = await sender.send({
           code,
           salesChannelId,
-          language: accountMessageLanguage(channel, recipient.preferredLanguage),
+          language,
           to: recipient.email,
           messageId: `${code}:${subjectKey}:${recipient.id}`,
-          variables: message.variables,
+          // An e-mail about a request leads to *Payers* in its store; a revocation needs no answer.
+          variables: {
+            ...message.variables,
+            ...(salesChannelId === null
+              ? {}
+              : { payers: { url: await this.deps.storefrontPage(salesChannelId, PAYERS_ACCOUNT_PATH, language) } }),
+          },
           meta: { kind: code, ...message.meta },
         });
         if (outcome.status !== 'sent') {

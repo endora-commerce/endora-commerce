@@ -133,3 +133,4 @@ export {
 export type { NewsletterAttributePick } from './chrome/NewsletterPickers.js';
 // Feature 170 (FR-004): the form of a `forms.Form` block, picked from the forms the editor may see.
 export { FormPickerControl, createFormPickerField } from './chrome/FormPickers.js';
+export { fetchStoredProducts, type StoredProduct } from './chrome/stored-products.js';

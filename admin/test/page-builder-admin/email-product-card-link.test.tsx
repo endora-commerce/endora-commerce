@@ -54,8 +54,8 @@ const PRODUCTS = [
 beforeEach(async () => {
   get.mockImplementation(async (path: string) => {
     if (path.startsWith('/api/v1/admin/catalog/products?')) {
-      const q = new URLSearchParams(path.split('?')[1]).get('q');
-      return { data: PRODUCTS.filter((product) => product.slug === q) };
+      const slugs = new URLSearchParams(path.split('?')[1]).get('slugs')?.split(',') ?? [];
+      return { data: PRODUCTS.filter((product) => slugs.includes(product.slug)) };
     }
     if (path.startsWith('/api/v1/admin/i18n/bundles')) return { data: { language: 'en', bundles: { core: {} } } };
     return { data: [] };
@@ -108,6 +108,12 @@ describe('the link of a product card (#3269)', () => {
     expect((await resolve({ ...stored, productSlug: 'other' }, stored))['productId']).toBe('');
     const grid = await resolve({ productSlugs: ['old-key', 'saw'], items: [stored] }, null, 'catalog.EmailProductGrid');
     expect(grid['items']).toMatchObject([{ productId: 'p1', href: '' }, { productId: 'p2', href: '' }]);
+  });
+
+  it('takes no other product from a backend that does not know the read by stored keys', async () => {
+    get.mockImplementation(async (path: string) => ({ data: path.startsWith('/api/v1/admin/catalog/products?') ? PRODUCTS : [] }));
+    expect(await resolve({ productSlug: 'old-key', href: '' }, null)).toMatchObject({ productId: '', productSlug: 'old-key', title: 'old-key' });
+    expect(await resolve({ productSlug: 'saw', href: '' }, null)).toMatchObject({ productId: 'p2', title: 'Saw' });
   });
 
   it('the preview still draws the button', () => {

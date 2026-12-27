@@ -28,6 +28,7 @@
   "errors.PROFORMA_ALREADY_ISSUED": "Do tego zamówienia wystawiono już fakturę proforma {number}. Zamówienie ma jedną proformę, więc niczego nie wystawiono.",
   "errors.PROFORMA_ORDER_CANCELLED": "To zamówienie jest anulowane, więc nie można wystawić do niego faktury proforma. Niczego nie wystawiono.",
   "errors.INVOICE_ORDER_REFUNDED": "Za to zamówienie w całości zwrócono pieniądze lub towary przed wystawieniem faktury, więc nie ma sprzedaży do zafakturowania. Niczego nie wystawiono.",
+  "errors.INVOICE_RETURN_UNFINISHED": "Rozpoczęto i nie dokończono rozliczenia zwrotu {reference} do tego zamówienia. Najpierw dokończ zwrot {reference}, potem wystaw fakturę. Niczego nie wystawiono.",
   "errors.INVOICE_NUMBER_ALREADY_ISSUED": "Ten numer dokumentu jest już zajęty. Numery faktur są unikalne w całej platformie.",
   "errors.INVOICE_NUMBER_ALREADY_ISSUED.other_channel": "Numer faktury {number} jest już używany przez kanał sprzedaży \"{channel}\". Nadaj temu kanałowi własny wzorzec numeracji przed ponowną próbą — nic nie zostało wystawione.",
   "errors.INVOICE_NUMBER_ALREADY_ISSUED.same_channel": "Numer faktury {number} został już wystawiony w tym kanale sprzedaży, więc jego wzorzec numeracji generuje powtórzenia — nic nie zostało wystawione.",

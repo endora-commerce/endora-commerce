@@ -3,6 +3,8 @@
   "settingGroups.shipments.name": "Shipments",
   "settingLabels.shipments.enabled.name": "Shipments enabled",
   "settingLabels.shipments.enabled.description": "Switches shipment creation, carrier updates and shipment history on or off. Nothing is deleted while it is off.",
+  "settingLabels.shipments.created_email_recipients.name": "Shipment e-mail recipients",
+  "settingLabels.shipments.created_email_recipients.description": "Up to 10 addresses that get a copy of each shipment e-mail to a customer. These people see the customer's data in it.",
   "errors.SHIPMENT_ALREADY_GENERATED": "This shipment has already been generated successfully.",
   "errors.SHIPMENT_ALREADY_GENERATED.generate": "This order already has a successfully generated shipment, so there is nothing to generate.",
   "errors.SHIPMENT_ALREADY_GENERATED.mark_failed": "This shipment has already been generated successfully, so it cannot be marked as failed.",

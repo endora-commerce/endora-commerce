@@ -28,6 +28,7 @@ const payer = (creditAvailable: number | null): CheckoutPayer => ({
   billingAddresses: [],
   paymentMethodIds: null,
   creditAvailable,
+  creditCurrency: creditAvailable === null ? null : 'PLN',
 });
 
 describe('payerSelectablePaymentMethods', () => {

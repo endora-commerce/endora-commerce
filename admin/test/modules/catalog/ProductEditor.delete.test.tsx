@@ -158,7 +158,7 @@ describe('ProductEditor — delete product (feature 032)', () => {
     await waitFor(() => {
       expect(deleteSpy).toHaveBeenCalledWith(`/api/v1/admin/catalog/products/${PRODUCT_ID}`);
     });
-    expect(navigateSpy).toHaveBeenCalledWith('/catalog/products');
+    await waitFor(() => expect(navigateSpy).toHaveBeenCalledWith('/catalog/products'));
   });
 
   it('shows API error when delete is blocked', async () => {

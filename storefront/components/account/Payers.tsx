@@ -66,6 +66,8 @@ export const PAYERS_ERRORS = defineUrlErrors({
   api: {
     RELATED_PAYER_REQUEST_LIMIT: 'account.payers.error.limit',
     RELATED_PAYER_REQUEST_DECIDED: 'account.payers.error.decided',
+    RELATED_PAYER_LINK_EXISTS: 'account.payers.error.linked',
+    RELATED_PAYER_OWN_TAX_ID: 'account.payers.error.ownTaxId',
     RELATED_PAYER_TAX_ID_INVALID: 'account.payers.error.taxIdChecksum',
     VALIDATION_FAILED: 'account.payers.error.invalid',
   },

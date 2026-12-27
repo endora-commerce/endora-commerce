@@ -25,6 +25,15 @@ export function documentDay(issuedAt: Date, timeZone: string): string {
   return `${part('year')}-${part('month')}-${part('day')}`;
 }
 
+/** The day a past moment falls on in the zone the channel's documents are dated in. */
+export async function documentDayAt(
+  timeZoneOf: DocumentTimeZoneResolver | undefined,
+  salesChannelId: string | null,
+  moment: Date,
+): Promise<string> {
+  return documentDay(moment, (await timeZoneOf?.(salesChannelId)) ?? DEFAULT_SALES_CHANNEL_TIME_ZONE);
+}
+
 /**
  * Issue #3424 — reads the clock and the channel's zone once for one document. Nothing else in this
  * module derives a day from a moment of issue.
@@ -33,7 +42,6 @@ export async function momentOfIssue(
   timeZoneOf: DocumentTimeZoneResolver | undefined,
   salesChannelId: string | null,
 ): Promise<MomentOfIssue> {
-  const timeZone = (await timeZoneOf?.(salesChannelId)) ?? DEFAULT_SALES_CHANNEL_TIME_ZONE;
   const issuedAt = new Date();
-  return { issuedAt, issuedOn: documentDay(issuedAt, timeZone) };
+  return { issuedAt, issuedOn: await documentDayAt(timeZoneOf, salesChannelId, issuedAt) };
 }
