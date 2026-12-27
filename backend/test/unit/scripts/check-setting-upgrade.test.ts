@@ -93,6 +93,31 @@ describe('check-setting-upgrade — over a checkout with a release tag', () => {
     expect(passed.output).toContain('violations=0');
   }, TIMEOUT);
 
+  it('follows a change through its release: the pull request, the new tag and the next change', () => {
+    const target = released(declaring());
+    // The release pull request, before its tag exists: still against v0.1.0.
+    target.declare(declaring({ defaultValue: '', previousDefaultValues: ['Europe/Warsaw'] }));
+    target.write('package.json', JSON.stringify({ type: 'module', version: '0.2.0' }));
+    target.git('add', '-A');
+    target.git('commit', '--quiet', '-m', 'release 0.2.0');
+    const before = run(target);
+    expect(before.status, before.output).toBe(0);
+    expect(before.output).toContain('base=v0.1.0');
+
+    // The first run after the tag: the last release is this very tree.
+    target.git('tag', 'v0.2.0');
+    const tagged = run(target);
+    expect(tagged.status, tagged.output).toBe(0);
+    expect(tagged.output).toContain('base=v0.2.0');
+    expect(tagged.output).toContain('base-settings=1 violations=0');
+
+    // The next change may not forget what v0.2.0 still accepted.
+    target.declare(declaring({ defaultValue: '' }));
+    const next = run(target);
+    expect(next.status, next.output).toBe(1);
+    expect(next.output).toContain('"Europe/Warsaw"');
+  }, TIMEOUT);
+
   it('reads the settings a module declares beside its manifest', () => {
     const activity = (defaultValue: number): string =>
       `export const recentActivity = { settings: [${JSON.stringify({ code: 'probe.days', name: 'Days', valueType: 'number', defaultValue })}] };\n`;
