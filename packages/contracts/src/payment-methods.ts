@@ -62,7 +62,10 @@ export const paymentMethodUpsertSchema = z.object({
    */
   salesChannelIds: z.array(uuidSchema).optional(),
 }).superRefine((body, ctx) => {
-  const amount = body.additionalPrice ?? 0;
+  // An omitted amount may belong to an existing paid method. The command
+  // validates a currency-only update against that saved amount.
+  if (body.additionalPrice === undefined) return;
+  const amount = body.additionalPrice;
   // An over-precise amount already has its own localized HTTP refusal.
   if (!hasAtMostTwoDecimals(amount)) return;
   if (amount > 0 ? !body.currency : body.currency != null) {

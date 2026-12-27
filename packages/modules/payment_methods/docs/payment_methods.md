@@ -58,13 +58,16 @@ scoping via `sales_channel_payment_methods`; per-Organization availability via
 ## Surcharge configuration {#surcharge-configuration}
 
 `additionalPrice` must be finite, non-negative and have at most two decimal places.
-When it is positive, send one three-letter uppercase `currency` code, for example
+When it is positive, send a configured three-letter uppercase `currency` code, for example
 `"additionalPrice": 10.25, "currency": "PLN"`. The amount is denominated in that currency;
 it is not converted or reinterpreted in the order currency. For zero, omit `currency` or
 send `null`. Omitting both fields on an update leaves the existing pair unchanged; setting
 the amount to zero clears its currency. An amount with too many decimal places returns
 `400 AMOUNT_PRECISION_EXCEEDED`; an invalid amount/currency combination returns
-`400 VALIDATION_FAILED`.
+`400 VALIDATION_FAILED`. An unknown currency is also rejected. On update, a
+currency-only edit is checked against the saved amount. A stored inactive
+currency remains configured and can be retained on update even though it is
+not offered in the currency picker.
 
 `PaymentMethodSeedApi.ensureMethodForAdapter` takes the same pair when creating a method:
 pass `currency` with a positive `additionalPrice` (the seeder's amount is a string). Legacy

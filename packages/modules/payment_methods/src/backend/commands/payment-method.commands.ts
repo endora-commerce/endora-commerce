@@ -60,6 +60,8 @@ export interface UpsertPaymentMethodInput {
    * one case that would make them wrong: a row that appeared in between.
    */
   readonly existingId: string | null;
+  /** Check the configured currency dictionary, including inactive stored codes. */
+  readonly currencyExists: (code: string) => Promise<boolean>;
 }
 
 export interface UpsertPaymentMethodResult {
@@ -96,6 +98,9 @@ export function makeUpsertPaymentMethodCommand(
       });
       if (!validation.success) {
         throw new HttpError(400, ERROR_CODES.VALIDATION_FAILED, 'Invalid payment surcharge configuration.');
+      }
+      if (effectiveCurrency !== null && !(await input.currencyExists(effectiveCurrency))) {
+        throw new HttpError(400, ERROR_CODES.VALIDATION_FAILED, `Unknown payment currency "${effectiveCurrency}".`);
       }
 
       if (row) {

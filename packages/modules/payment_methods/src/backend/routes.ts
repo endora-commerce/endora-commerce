@@ -69,6 +69,7 @@ export interface PaymentMethodsPublicDeps {
 export interface PaymentMethodsAdminDeps {
   emFactory: () => EntityManager;
   listCurrencyOptions: () => Promise<Array<{ code: string }>>;
+  currencyExists: (code: string) => Promise<boolean>;
   requireAdmin: RequireAdminFactory;
   /**
    * Only `GET /api/v1/admin/order-statuses` uses it, and only because that one
@@ -306,6 +307,7 @@ export async function registerPaymentMethodsAdminRoutes(
           body,
           adapter,
           existingId: existing?.id ?? null,
+          currencyExists: deps.currencyExists,
         }),
       );
 

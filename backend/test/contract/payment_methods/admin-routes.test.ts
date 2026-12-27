@@ -91,6 +91,78 @@ describe('Admin payment-methods (adapter-aware)', () => {
     expect(Number(stored.additionalPrice)).toBe(10);
   });
 
+  it('validates currency-only updates against the saved paid amount', async () => {
+    const url = '/api/v1/admin/payment-methods/currency_only_probe';
+    const base = { name: { default: 'Currency-only probe' }, kind: 'bank_transfer' };
+    const create = await h.app.inject({ method: 'PUT', url, ...admin,
+      payload: { ...base, additionalPrice: 10, currency: 'PLN' } });
+    expect(create.statusCode, create.body).toBe(200);
+    const update = await h.app.inject({ method: 'PUT', url, ...admin,
+      payload: { ...base, currency: 'EUR' } });
+    expect(update.statusCode, update.body).toBe(200);
+    expect(update.json().data).toMatchObject({ additionalPrice: 10, currency: 'EUR' });
+    const stored = await h.em().fork().findOneOrFail(PaymentMethod, { code: 'currency_only_probe' });
+    expect(Number(stored.additionalPrice)).toBe(10);
+    expect(stored.currency).toBe('EUR');
+
+    const unchanged = await h.app.inject({ method: 'PUT', url, ...admin, payload: base });
+    expect(unchanged.statusCode, unchanged.body).toBe(200);
+    expect(unchanged.json().data).toMatchObject({ additionalPrice: 10, currency: 'EUR' });
+
+    await h.em().getConnection().execute('update "currencies" set "is_active" = false where "code" = ?', ['EUR']);
+    try {
+      const inactive = await h.app.inject({ method: 'PUT', url, ...admin, payload: base });
+      expect(inactive.statusCode, inactive.body).toBe(200);
+      expect(inactive.json().data).toMatchObject({ additionalPrice: 10, currency: 'EUR' });
+    } finally {
+      await h.em().getConnection().execute('update "currencies" set "is_active" = true where "code" = ?', ['EUR']);
+    }
+
+    const cleared = await h.app.inject({ method: 'PUT', url, ...admin,
+      payload: { ...base, currency: null } });
+    expect(cleared.statusCode, cleared.body).toBe(400);
+    expect(cleared.json()).toMatchObject({ error: { code: 'VALIDATION_FAILED' } });
+    const after = await h.em().fork().findOneOrFail(PaymentMethod, { code: 'currency_only_probe' });
+    expect(Number(after.additionalPrice)).toBe(10);
+    expect(after.currency).toBe('EUR');
+  });
+
+  it('rejects unconfigured currencies on create and on a paid currency-only update', async () => {
+    const url = '/api/v1/admin/payment-methods/unconfigured_currency_probe';
+    const base = { name: { default: 'Unconfigured probe' }, kind: 'bank_transfer' };
+    const create = await h.app.inject({ method: 'PUT', url, ...admin,
+      payload: { ...base, additionalPrice: 10, currency: 'XYZ' } });
+    expect(create.statusCode, create.body).toBe(400);
+    expect(create.json()).toMatchObject({ error: { code: 'VALIDATION_FAILED' } });
+    expect(await h.em().fork().findOne(PaymentMethod, { code: 'unconfigured_currency_probe' })).toBeNull();
+
+    const paid = await h.app.inject({ method: 'PUT', url, ...admin,
+      payload: { ...base, additionalPrice: 10, currency: 'PLN' } });
+    expect(paid.statusCode, paid.body).toBe(200);
+    const update = await h.app.inject({ method: 'PUT', url, ...admin,
+      payload: { ...base, currency: 'XYZ' } });
+    expect(update.statusCode, update.body).toBe(400);
+    expect(update.json()).toMatchObject({ error: { code: 'VALIDATION_FAILED' } });
+    const stored = await h.em().fork().findOneOrFail(PaymentMethod, { code: 'unconfigured_currency_probe' });
+    expect(Number(stored.additionalPrice)).toBe(10);
+    expect(stored.currency).toBe('PLN');
+  });
+
+  it('rejects a currency-only update to a free method but accepts omitted surcharge fields', async () => {
+    const url = '/api/v1/admin/payment-methods/free_currency_only_probe';
+    const base = { name: { default: 'Free probe' }, kind: 'bank_transfer' };
+    const created = await h.app.inject({ method: 'PUT', url, ...admin, payload: base });
+    expect(created.statusCode, created.body).toBe(200);
+    expect(created.json().data).toMatchObject({ additionalPrice: 0, currency: null });
+    const invalid = await h.app.inject({ method: 'PUT', url, ...admin,
+      payload: { ...base, currency: 'EUR' } });
+    expect(invalid.statusCode, invalid.body).toBe(400);
+    expect(invalid.json()).toMatchObject({ error: { code: 'VALIDATION_FAILED' } });
+    const stored = await h.em().fork().findOneOrFail(PaymentMethod, { code: 'free_currency_only_probe' });
+    expect(Number(stored.additionalPrice)).toBe(0);
+    expect(stored.currency ?? null).toBeNull();
+  });
+
   it('persists NULL when a paid method becomes free, including legacy callers omitting currency', async () => {
     for (const currency of [null, undefined]) {
       const url = '/api/v1/admin/payment-methods/surcharge_zero_probe';

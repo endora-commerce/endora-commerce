@@ -267,6 +267,8 @@ export function registerModule(ctx: ModuleContext): void {
     await registerPaymentMethodsAdminRoutes(app, {
       listCurrencyOptions: async () => (await lazyPort<CurrencyReadPort>(ctx, 'currencyReadPort').listActive())
         .map(({ code }) => ({ code })),
+      currencyExists: async (code) =>
+        (await lazyPort<CurrencyReadPort>(ctx, 'currencyReadPort').findByCode(code)) !== null,
       emFactory,
       requireAdmin,
       requireAdminAny,

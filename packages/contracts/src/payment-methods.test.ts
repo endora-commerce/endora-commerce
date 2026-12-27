@@ -27,6 +27,16 @@ describe('payment surcharge denomination (#2467)', () => {
     expect(paymentMethodUpsertSchema.safeParse(base).success).toBe(true);
   });
 
+  it('defers a currency-only update to validation against the saved amount', () => {
+    expect(paymentMethodUpsertSchema.parse({ ...base, currency: 'EUR' }))
+      .toMatchObject({ currency: 'EUR' });
+  });
+
+  it.each([null, 'EUR'])('still rejects currency %s when the amount is explicitly zero', (currency) => {
+    expect(paymentMethodUpsertSchema.safeParse({ ...base, additionalPrice: 0, currency }).success)
+      .toBe(currency === null);
+  });
+
   it.each([-1, Number.NaN, Number.POSITIVE_INFINITY, 1.005])('still refuses invalid amount %s', (additionalPrice) => {
     expect(paymentMethodUpsertSchema.safeParse({ ...base, additionalPrice, currency: 'EUR' }).success).toBe(false);
   });

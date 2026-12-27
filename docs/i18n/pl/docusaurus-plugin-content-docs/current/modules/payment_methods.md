@@ -55,13 +55,16 @@ przez `organization_payment_methods`.
 ## Konfiguracja dopłaty {#surcharge-configuration}
 
 `additionalPrice` musi być liczbą skończoną, nieujemną i mieć najwyżej dwa miejsca po przecinku.
-Dla dodatniej kwoty podaj jeden trzyliterowy kod `currency` zapisany wielkimi literami, np.
+Dla dodatniej kwoty podaj skonfigurowany trzyliterowy kod `currency` zapisany wielkimi literami, np.
 `"additionalPrice": 10.25, "currency": "PLN"`. Kwota jest wyrażona w tej walucie; nie jest
 przeliczana ani traktowana jako kwota w walucie zamówienia. Dla zera pomiń `currency` lub
 podaj `null`. Pominięcie obu pól przy aktualizacji zachowuje obie dotychczasowe wartości.
 Ustawienie kwoty na zero usuwa walutę dopłaty. Nadmierna liczba miejsc po przecinku skutkuje
 odpowiedzią `400 AMOUNT_PRECISION_EXCEEDED`, a nieprawidłowe połączenie kwoty i waluty —
-`400 VALIDATION_FAILED`.
+`400 VALIDATION_FAILED`. Nieznana waluta również jest odrzucana. Przy aktualizacji
+zmiana samej waluty jest sprawdzana względem zapisanej kwoty. Zapisana nieaktywna
+waluta nadal należy do konfiguracji i może zostać zachowana przy aktualizacji,
+choć nie ma jej na liście wyboru walut.
 
 `PaymentMethodSeedApi.ensureMethodForAdapter` przyjmuje tę samą parę przy tworzeniu metody:
 do dodatniego `additionalPrice` (w tym interfejsie kwota jest ciągiem znaków) dodaj `currency`.
