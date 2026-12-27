@@ -7,4 +7,6 @@ A newsletter campaign can be narrowed to the subscribers who gave their marketin
 
 A filtered campaign is refused with `422 NEWSLETTER_CAMPAIGN_AUDIENCE_EMPTY` when nobody passes, and with `422 NEWSLETTER_CAMPAIGN_CHANNEL_UNAVAILABLE` when its channel was deleted or is switched off. A failed campaign says why on its page (`failureReason`).
 
+A public sign-up form sets a subscriber's language when none is known, and changes a known one only once the confirmation link is followed. A signed-in customer changes it as before.
+
 Saving a campaign with a `salesChannelId` the platform does not have is now refused with 422, and `null` takes the channel off a campaign.

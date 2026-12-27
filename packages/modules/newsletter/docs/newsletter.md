@@ -274,8 +274,9 @@ text given in another channel is a record of its own and does not replace the
 first.
 
 The subscriber has a **language**: that of the page they signed up on, when the
-sales channel has it. The latest signup that names one wins, and under double
-opt-in it counts from the confirmation. It is not the language on a consent
+sales channel has it. A public form sets it when none is known; it changes a
+known one only once the link in the confirmation e-mail is followed. A signed-in
+customer's own signup changes it, under double opt-in from the confirmation. It is not the language on a consent
 record, which is that of the text shown and can be the default one.
 
 Neither is guessed. *Not recorded* and *Not known* on the subscriber's page mean:
@@ -647,7 +648,8 @@ The button of a mail program sends a `POST` to the address of the unsubscribe li
 the token in the query string (`/api/v1/newsletter/unsubscribe?token=…`) and the form body
 of RFC 8058. It needs no session, works on a channel closed to visitors too, and ends the
 same subscription as the page behind the link. The answer is an empty `200`, also for a
-repeated click and for a link whose subscriber was deleted. Opening the address with `GET`
+repeated click and for any link that ends nothing: one that is not known, or whose
+subscriber was deleted. Opening the address with `GET`
 changes nothing: it leads to the page.
 
 - **The e-mail has to be signed.** Mail programs show the button only for a message with a

@@ -245,8 +245,10 @@ Każdy rekord zgody podaje **kanał sprzedaży**, w którym ją wyrażono: ten, 
 zapisie. Zgodę wyraża się osobno w każdym kanale, więc ta sama treść przyjęta w innym kanale jest
 osobnym rekordem i nie zastępuje pierwszego.
 
-Subskrybent ma **język**: język strony, na której się zapisał, jeśli kanał sprzedaży go ma. Liczy się
-ostatni zapis, który podaje język, a przy podwójnym potwierdzeniu — od chwili potwierdzenia. To nie to
+Subskrybent ma **język**: język strony, na której się zapisał, jeśli kanał sprzedaży go ma.
+Publiczny formularz ustawia go, gdy nie jest jeszcze znany; znany zmienia dopiero po otwarciu linku z
+e-maila z potwierdzeniem. Zapis zalogowanego klienta we własnym koncie zmienia go, a przy podwójnym
+potwierdzeniu — od chwili potwierdzenia. To nie to
 samo, co język rekordu zgody: tam jest język pokazanej treści, który może być językiem domyślnym.
 
 Żadna z tych wartości nie jest zgadywana. *Nie zapisano* i *Nieznany* na stronie subskrybenta oznaczają,
@@ -578,8 +580,8 @@ adres wznowił już po wysłaniu e-maila. Linki są podpisane kluczem
 Przycisk programu pocztowego wysyła `POST` pod adres linku do wypisania, z tokenem w adresie
 (`/api/v1/newsletter/unsubscribe?token=…`) i treścią formularza z RFC 8058. Nie wymaga sesji, działa też w
 kanale zamkniętym dla niezalogowanych i kończy tę samą subskrypcję co strona, do której prowadzi link.
-Odpowiedzią jest puste `200`, także po powtórnym kliknięciu i dla linku usuniętego subskrybenta. Otwarcie
-adresu metodą `GET` niczego nie zmienia: prowadzi na stronę.
+Odpowiedzią jest puste `200`, także po powtórnym kliknięciu i dla każdego linku, który niczego nie
+kończy: nieznanego albo usuniętego subskrybenta. Otwarcie adresu metodą `GET` niczego nie zmienia: prowadzi na stronę.
 
 - **E-mail musi być podpisany.** Programy pocztowe pokazują przycisk tylko przy wiadomości z podpisem DKIM,
   który obejmuje oba nagłówki. Podpisuje ją usługa pocztowa, przez którą wysyłasz; sprawdź w niej, czy
