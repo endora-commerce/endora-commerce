@@ -418,6 +418,13 @@ export const issueInvoiceRequestSchema = z.object({
 });
 export type IssueInvoiceRequest = z.infer<typeof issueInvoiceRequestSchema>;
 
+/**
+ * `GET /api/v1/admin/orders/:orderId/invoices/email-on-issue`: whether the order's sales channel
+ * e-mails a document to the customer when it is issued (`invoices.email.send_on_issue`).
+ */
+export const invoiceEmailOnIssueResponseSchema = z.object({ data: z.object({ enabled: z.boolean() }) });
+export type InvoiceEmailOnIssueResponse = z.infer<typeof invoiceEmailOnIssueResponseSchema>;
+
 /** Body for (re)sending the invoice email. */
 export const sendInvoiceEmailRequestSchema = z.object({
   mode: invoiceDeliveryModeSchema.optional(),
@@ -438,11 +445,11 @@ export const invoiceEmailNotSentReasonSchema = z.enum([
   'invoice_not_found',
   /** No recipient address could be resolved for the order. */
   'no_recipient',
-  /** The operator switched the `invoice_issued` e-mail off. */
+  /** The operator switched the document's e-mail (`invoice_issued`, `proforma_issued`) off. */
   'deactivated',
   /** No mailer is wired behind the sender. */
   'no_transport',
-  /** No `invoice_issued` template exists yet. */
+  /** No template of the document's e-mail exists yet. */
   'no_definition',
   /** No mail server is configured: the message was only written to the server log (issue #186). */
   'logged',

@@ -610,7 +610,7 @@ export interface SealedFormRegistryInput {
   /** The permission codes the composition declares — those a `writePermission` override may name. */
   readonly permissionCodes?: readonly string[];
   /** What a guarded field's write asks; without it a guarded write fails closed, as in a root with none. */
-  readonly permissionChecker?: NonNullable<ConstructorParameters<typeof FormRegistry>[0]>['permissionChecker'];
+  readonly permissionChecker?: ConstructorParameters<typeof FormRegistry>[0]['permissionChecker'];
 }
 
 /** What a sealed registry answers a module's test: the operator layer's questions and the effective forms. */
@@ -637,7 +637,7 @@ export function sealedFormRegistry(input: SealedFormRegistryInput): SealedFormRe
     ...(input.isPresent === undefined ? {} : { isPresent: input.isPresent }),
     ...(input.presenceVersion === undefined ? {} : { presenceVersion: input.presenceVersion }),
     ...(input.operatorLayer === undefined ? {} : { operatorLayer: input.operatorLayer }),
-    ...(input.permissionChecker === undefined ? {} : { permissionChecker: input.permissionChecker }),
+    permissionChecker: input.permissionChecker ?? (() => undefined),
   });
   for (const { moduleId, registration } of input.writers ?? []) registry.registerFieldSets(moduleId, [registration]);
   const moduleDependencies: Record<string, readonly string[]> = {};

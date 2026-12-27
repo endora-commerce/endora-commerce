@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FilterQuery } from '@mikro-orm/core';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
@@ -7,6 +8,7 @@ import {
   type AdminInvoiceListResponse,
   type DeferredInvoiceResponse,
   type DocumentRenderPort,
+  type InvoiceEmailOnIssueResponse,
   isUuidShape,
   issueInvoiceRequestSchema,
   sendInvoiceEmailRequestSchema,
@@ -15,6 +17,7 @@ import {
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import { Invoice } from './entities/invoice.entity.js';
+import { NOT_PROFORMA_PLACEHOLDER } from './services/proforma.js';
 import type { DeferredInvoices } from './services/deferred-invoices.js';
 import { orgInScope, withSystemScope } from '@endora-commerce/platform/tenancy';
 import { invoiceOwnerOrganizationId } from './services/invoice-owner.js';
@@ -135,13 +138,14 @@ export async function registerInvoicesAdminRoutes(
       // out-of-scope row never shortens a page, never ends the walk early, and
       // never becomes the cursor, which is always the last row answered.
       const batch = limit + 1;
+      const listed: FilterQuery<Invoice>[] = [where, NOT_PROFORMA_PLACEHOLDER];
       const visible: Invoice[] = [];
       const businessIdByOrder = new Map<string, string>();
       let position: InvoiceListPosition | null = after;
       for (;;) {
         const rows: Invoice[] = await em.find(
           Invoice,
-          position ? { $and: [where, afterPosition(position)] } : where,
+          { $and: position ? [...listed, afterPosition(position)] : listed },
           { orderBy: { issuedAt: 'desc', id: 'desc' }, limit: batch },
         );
         visible.push(...(await scoped(rows, businessIdByOrder, organizationFilter)));
@@ -217,6 +221,20 @@ export async function registerInvoicesAdminRoutes(
         .header('content-type', 'application/pdf')
         .header('content-disposition', `attachment; filename="invoice-${detail.number.replace(/\W+/g, '_')}.pdf"`);
       return reply.send(pdf);
+    },
+  );
+
+  // Whether issuing a document for the order sends the customer an e-mail: the panel says it before
+  // it issues a proforma (issue #3448).
+  app.get<{ Params: { orderId: string } }>(
+    '/api/v1/admin/orders/:orderId/invoices/email-on-issue',
+    { preHandler: requireAdmin('invoices:write') },
+    async (request): Promise<InvoiceEmailOnIssueResponse> => {
+      const order = isUuidShape(request.params.orderId) ? await orderReadPort.findById(request.params.orderId) : null;
+      if (!order || !(await orgInScope(order.organizationId ?? ''))) {
+        throw new HttpError(404, ERROR_CODES.ORDER_NOT_FOUND, 'Order not found.');
+      }
+      return { data: { enabled: await deps.emailDispatcher.sendOnIssueEnabled(order.salesChannelId ?? null) } };
     },
   );
 

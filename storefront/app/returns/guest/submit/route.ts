@@ -18,6 +18,7 @@ import {
   GUEST_FORM_PATH,
   RETURNS_GUEST_FILED_COOKIE,
   RETURNS_GUEST_SESSION_COOKIE,
+  clearCookie,
   encodeGuestFiled,
   forwardedForOf,
   guestBodyOf,
@@ -92,8 +93,17 @@ export async function POST(request: Request): Promise<Response> {
     form = new FormData();
   }
 
+  // Kept across a refusal: when the answer to a filed complaint was lost, sending the form again
+  // answers that complaint instead of filing a second one (issue #3547).
+  const submissionKey = String(form.get('submissionKey') ?? '');
   const attemptCookie = (codes: string[], uploads: ReturnsAttemptUpload[]): string =>
-    setCookie(RETURNS_ATTEMPT_COOKIE, encodeReturnsAttempt({ answers: answersOf(form), errors: codes, uploads }), {
+    setCookie(RETURNS_ATTEMPT_COOKIE, encodeReturnsAttempt({
+      answers: answersOf(form),
+      errors: codes,
+      uploads,
+      form: GUEST_FORM_PATH,
+      ...(isUuidShape(submissionKey) ? { submissionKey } : {}),
+    }), {
       path: at('/returns'),
       maxAge: RETURNS_ATTEMPT_MAX_AGE,
       secure,
@@ -147,7 +157,6 @@ export async function POST(request: Request): Promise<Response> {
     return refuse(error);
   }
 
-  const submissionKey = String(form.get('submissionKey') ?? '');
   try {
     const filed = await fileGuestComplaint(
       session,
@@ -161,11 +170,12 @@ export async function POST(request: Request): Promise<Response> {
     const ref = encodeURIComponent(filed.reference);
     return seeOther(
       at(`/returns/guest/submitted/${ref}`),
-      setCookie(RETURNS_GUEST_FILED_COOKIE, encodeGuestFiled({ ref: filed.reference, trackingToken: filed.trackingToken, email: filed.email }), {
+      setCookie(RETURNS_GUEST_FILED_COOKIE, encodeGuestFiled({ ref: filed.reference, trackingToken: filed.trackingToken, email: filed.email, ...(filed.alreadyFiled ? { already: true } : {}) }), {
         path: at('/returns/guest/submitted'),
         maxAge: GUEST_FILED_MAX_AGE,
         secure,
       }),
+      clearCookie(RETURNS_ATTEMPT_COOKIE, at('/returns'), secure),
     );
   } catch (error) {
     return refuse(error);

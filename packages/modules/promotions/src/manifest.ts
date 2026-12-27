@@ -193,16 +193,16 @@ export const manifest = defineModuleManifest({
   activation: { settingCode: 'promotions.enabled', default: true },
   /**
    * The promotion and coupon writes an instance may take part in through a
-   * command hook (issue #1844, on `specs/176-command-hooks-outbox/`): the
-   * operator's create and edit of a promotion — the edit is also how one is
-   * switched on and off — and the two coupon creates, single and batch. The
+   * command hook (issues #1844 and #1886, on `specs/176-command-hooks-outbox/`): the
+   * operator's create, edit and removal of a promotion — the edit is also how
+   * one is switched on and off — the two coupon creates, single and batch, and
+   * the bulk coupon (de)activation. The
    * refs are published in `@endora-commerce/contracts`, so this list and every
    * hook author name one constant, and each Command's tests hold it to its ref
    * with `expectHookableCommand`.
    *
-   * None of the four is reversible. Not declared: the promotion delete, the
-   * bulk coupon (de)activation and the named-rule writes, which are Commands
-   * since issue #2474 but take no hook, and a coupon's redemption, which
+   * None of them is reversible. Not declared: the named-rule writes, which are
+   * Commands since issue #2474 but take no hook, and a coupon's redemption, which
    * `orders`' placement records on its own transaction rather than through a
    * Command of this module.
    */
@@ -211,6 +211,8 @@ export const manifest = defineModuleManifest({
     PROMOTION_HOOKABLE_ACTIONS.update,
     PROMOTION_HOOKABLE_ACTIONS.createCoupon,
     PROMOTION_HOOKABLE_ACTIONS.generateCouponBatch,
+    PROMOTION_HOOKABLE_ACTIONS.delete,
+    PROMOTION_HOOKABLE_ACTIONS.setCouponsActive,
   ].map(toHookableActionDeclaration),
   /**
    * `specs/192-organization-merge/` T049 — an Organization merge re-points the

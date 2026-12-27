@@ -397,6 +397,13 @@ buyer pays is chosen.
   the position it continues from can be a product the viewer may not see. A cursor that does not
   open — altered, issued by a release before the seal, or before the instance's session key was
   changed — starts the listing again at its first page.
+- **The basis of a price sort** — with `priceBasis=displayed`, `sort=price` and `sort=-price` order by
+  the gross price on a page that shows gross prices only (`gross_only`), at each product's own VAT
+  rate. Without it, with `net`, and on a page that shows net prices or both, they order by the net
+  price. The order compares the exact gross before it is rounded, so two cards that show the same
+  price can have different places. After an upgrade from a release before this one, the order stays by
+  net prices until the price worker has rebuilt the stored prices, which it does by itself. The
+  storefront sends `displayed`.
 - **The basis of a price range** — `priceBasis` says which prices
   `minPrice` and `maxPrice` compare, on the listing, the product count and the facet counts. Without
   it, and with `net`, they compare net prices. With `displayed` they compare the prices the caller is
@@ -969,8 +976,9 @@ The outbox row carries `productId` and `changedFields` only, never a value. A
 product belongs to no Organization, so its handler runs in system scope.
 
 - **A `product.update` that changes nothing** still commits the product's
-  editor version, so its hooks run once with `changedFields: []`, and an
-  `afterCommit` handler gets a row with `changedFields: []`. The two scoped
+  editor version, so its `beforeCommit` hooks run once with
+  `changedFields: []`. An `afterCommit` handler is told only when such a hook
+  noted a write of its own. The two scoped
   writes roll a write that changes nothing back, and their hooks do not run.
 - **A bulk edit is not hookable.** Each product a bulk edit writes, on the
   inline and the queued path, runs as `product.bulk_update.item` (a restore from

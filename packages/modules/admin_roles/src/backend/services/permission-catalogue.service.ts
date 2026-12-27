@@ -158,8 +158,23 @@ export class PermissionCatalogueService {
   #merge(): MergedRow[] {
     const byCode = new Map<
       string,
-      { code: string; module: string; label: string; owners: Set<string>; requires: Set<string> }
+      {
+        code: string;
+        module: string;
+        label: string;
+        owners: Set<string>;
+        requires: Set<string>;
+        requiresAnyOf: Map<string, readonly string[]>;
+      }
     >();
+    // Issue #3238 — an any-of group keyed by its codes in order, so a declarer
+    // repeating a group adds nothing while a different group is kept beside it.
+    const addGroups = (
+      into: Map<string, readonly string[]>,
+      groups: readonly (readonly string[])[] | undefined,
+    ): void => {
+      for (const group of groups ?? []) into.set(JSON.stringify(group), [...group]);
+    };
 
     // Core first: a core row wins the label and the display module on a code
     // collision, which is the long-standing behaviour and what the dedupe test
@@ -172,6 +187,7 @@ export class PermissionCatalogueService {
         label: row.label,
         owners: new Set([row.module]),
         requires: new Set<string>(),
+        requiresAnyOf: new Map(),
       });
     }
 
@@ -191,14 +207,18 @@ export class PermissionCatalogueService {
           // half-working with no explanation.
           existing.owners.add(manifest.id);
           for (const code of decl.requires ?? []) existing.requires.add(code);
+          addGroups(existing.requiresAnyOf, decl.requiresAnyOf);
           continue;
         }
+        const requiresAnyOf = new Map<string, readonly string[]>();
+        addGroups(requiresAnyOf, decl.requiresAnyOf);
         byCode.set(decl.code, {
           code: decl.code,
           module: decl.module ?? manifest.id,
           label: decl.label,
           owners: new Set([manifest.id]),
           requires: new Set(decl.requires ?? []),
+          requiresAnyOf,
         });
       }
     }
@@ -211,6 +231,9 @@ export class PermissionCatalogueService {
           label: row.label,
           owners: [...row.owners].sort(),
           ...(row.requires.size > 0 ? { requires: [...row.requires].sort() } : {}),
+          ...(row.requiresAnyOf.size > 0
+            ? { requiresAnyOf: [...row.requiresAnyOf.values()].map((group) => [...group]) }
+            : {}),
         } satisfies PermissionCatalogueEntry,
         owners: row.owners as ReadonlySet<string>,
       }))
@@ -230,12 +253,19 @@ export class PermissionCatalogueService {
    * exactly the moment an operator most needs to know why a screen came back
    * incomplete. Empty requirement sets are omitted, so `size` is the number of
    * codes that declare one.
+   *
+   * A `requiresAnyOf` group's codes are listed here too (issue #3238): every
+   * one of them is a code the advisory may name, so each has to be a code the
+   * vocabulary holds.
    */
   listRequirementsByCode(): Map<string, readonly string[]> {
     return new Map(
       this.#merge()
-        .filter((row) => (row.entry.requires?.length ?? 0) > 0)
-        .map((row) => [row.entry.code, row.entry.requires as readonly string[]]),
+        .map((row): [string, readonly string[]] => [
+          row.entry.code,
+          [...new Set([...(row.entry.requires ?? []), ...(row.entry.requiresAnyOf ?? []).flat()])],
+        ])
+        .filter(([, requirements]) => requirements.length > 0),
     );
   }
 }

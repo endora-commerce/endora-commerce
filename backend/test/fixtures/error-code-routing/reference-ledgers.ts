@@ -190,6 +190,18 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'invoiced: there is no sale left to document. The noun is the invoice, which `invoices` ' +
       'owns, and `invoices` raises it; the automatic issuance skips the order and logs the code.',
   },
+  PROFORMA_ALREADY_ISSUED: {
+    to: 'invoices',
+    reason:
+      'Minted by issue #3448 for a proforma asked for an order that has one. The sentence names the ' +
+      'issued number. Before it, the request answered VERSION_CONFLICT, as a second VAT invoice does.',
+  },
+  PROFORMA_ORDER_CANCELLED: {
+    to: 'invoices',
+    reason:
+      'Minted by issue #3448 for a proforma asked for a cancelled order: there is nothing to pay. ' +
+      'Before it, such a request was answered with a document.',
+  },
   INVOICE_RETURN_UNFINISHED: {
     to: 'invoices',
     reason:
@@ -1557,6 +1569,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
     reason:
       'Minted by issue #3395 for a refund that expects to pay out another amount than the customer has ' +
       'paid of a return, while the rest lowers a debt on a credit limit. New with the code: the field is new.',
+  },
+  RETURN_CORRECTION_WAIVER_REFUSED: {
+    to: 'returns',
+    reason:
+      'Minted by issue #3412 for a return that cannot go without its corrective invoice: finished ' +
+      'without it, or given a document that replaces it (tokens say why not). New with the code: ' +
+      'neither existed before.',
   },
   RETURN_REFUND_STATEMENT_REFUSED: {
     to: 'returns',
@@ -3111,6 +3130,12 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'Minted with the `filter_landing_pages` module (`specs/218-filter-landing-pages/`), which did ' +
       'not exist when the prefix chain was deleted: a create over the per-channel count of landing pages.',
   },
+  CHANNEL_LANGUAGE_URL_KEY_CONFLICTS: {
+    to: 'catalog',
+    reason:
+      'Minted with issue #3268, after the prefix chain was deleted: a sales channel\'s new language would ' +
+      'give a product a URL key another product has there. The key is a product\'s, so `catalog` owns it.',
+  },
   FILTER_LANDING_PAGE_VERSION_CONFLICT: {
     to: 'filter_landing_pages',
     reason:
@@ -3441,6 +3466,12 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'Minted by issue #626 (#86) for a `newsletter` admin refusal raised as `VALIDATION_FAILED` ' +
       'with an English literal the envelope never replaces: ' +
       'cancelling a campaign that is no longer a draft or scheduled; the status travels in `details`.',
+  },
+  NEWSLETTER_CAMPAIGN_NOT_SENDABLE: {
+    to: 'newsletter',
+    reason:
+      'Minted by issue #3545 with the check itself: sending or scheduling a campaign that is no longer ' +
+      'a draft or scheduled; the status travels in `details`.',
   },
   NEWSLETTER_PROVIDER_NOT_CONFIGURED: {
     to: 'newsletter',
