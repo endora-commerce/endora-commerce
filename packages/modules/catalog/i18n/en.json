@@ -327,6 +327,7 @@
   "productContent.noEditor.title": "No content editor is available",
   "productContent.noEditor.description": "Product content is authored in the Page Builder. Enable the module that provides it (CMS) under Platform → Modules, or ask for access to it. Content that is already stored is kept.",
   "productContent.readOnly": "You can view this content but not change it.",
+  "productContent.hidden": "This attribute is hidden in the admin panel, so its content is neither shown nor edited here.",
   "productContent.card.edit": "Edit content",
   "productContent.card.languages": "Content per language",
   "productContent.card.filled": "{language}: filled",

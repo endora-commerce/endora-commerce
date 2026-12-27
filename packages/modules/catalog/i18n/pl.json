@@ -327,6 +327,7 @@
   "productContent.noEditor.title": "Edytor treści jest niedostępny",
   "productContent.noEditor.description": "Treść produktu tworzy się w kreatorze stron (Page Builder). Włącz moduł, który go dostarcza (CMS), w sekcji Platforma → Moduły albo poproś o dostęp do niego. Zapisana już treść pozostaje zachowana.",
   "productContent.readOnly": "Możesz przeglądać tę treść, ale nie możesz jej zmieniać.",
+  "productContent.hidden": "Ten atrybut jest ukryty w panelu administracyjnym, więc jego treść nie jest tu wyświetlana ani edytowana.",
   "productContent.card.edit": "Edytuj treść",
   "productContent.card.languages": "Treść w poszczególnych językach",
   "productContent.card.filled": "{language}: wypełniona",
