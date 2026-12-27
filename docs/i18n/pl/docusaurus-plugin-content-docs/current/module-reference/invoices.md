@@ -41,8 +41,10 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 | `transactional_emails` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `invoice_ledger` | nie | degrades-without `invoiceLedgerRoutingPort` — Faktury są nadal wystawiane z numeracją Endory i od razu gotowe; oczekiwanie przewidziane w trybie B jest pomijane. |
 | `payments` | nie | degrades-without `paymentReadPort` — Wystawiona faktura zapisuje jako zapłaconą zapisaną sumę zamówienia, gdy zamówienie jest opłacone, a w przeciwnym razie nic. |
+| `related_payers` | nie | degrades-without `paidOrderRecipientsPort` — E-mail z fakturą za zamówienie opłacane przez inną organizację trafia tylko do kupującego. |
 | `returns` | nie | degrades-without `returnCaseCommandPort` — Po wystawionej fakturze VAT nie następuje żadna faktura korygująca: żadna reklamacja nie może na nią czekać. |
 | `returns` | nie | degrades-without `returnRefundReadPort` — Wystawiona faktura odejmuje od zapłaconej kwoty tylko zwroty zapisane przez moduł płatności; zwrot rozliczony ręcznie albo uznaniem limitu kredytowego nie jest odejmowany. |
+| `returns` | nie | degrades-without `unfinishedSettlementReadPort` — Faktura VAT jest wystawiana bez pytania, czy zwrot do zamówienia jest jeszcze rozliczany: żaden nie może być. |
 
 ## Uprawnienia
 
@@ -71,6 +73,7 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 | `invoices.numbering.debit_note.pattern` | Debit note numbering pattern | `string` |
 | `invoices.numbering.invoice.pattern` | Invoice numbering pattern | `string` |
 | `invoices.numbering.proforma.pattern` | Proforma numbering pattern | `string` |
+| `invoices.primary_language` | Primary language of invoices | `string` |
 | `invoices.seller.company_data` | Seller company data | `json` |
 | `invoices.seller.tax_id` | Seller VAT / NIP | `string` |
 | `invoices.storefront_base_url` | Storefront base URL (for invoice email links) | `string` |

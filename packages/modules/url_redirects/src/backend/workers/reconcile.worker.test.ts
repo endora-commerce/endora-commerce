@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { UrlAddressSource } from '@endora-commerce/contracts';
-import { PENDING_ALL, type ReconcileState } from '../services/address-reconcile.js';
+import { PENDING_ALL, pendingChannel, type ReconcileState } from '../services/address-reconcile.js';
 import { pendingMembers, ReconcileScheduler, RECONCILE_DELAY_MS, type ReconcileQueue } from './reconcile.worker.js';
 
 /**
@@ -81,6 +81,12 @@ describe('the fast path reads changed ids from the owner (213 T089a)', () => {
     });
     expect(pendingMembers(named, EVENT, PAYLOAD)).toEqual(['p-1', 'p-2']);
     expect(seen).toEqual([[EVENT, PAYLOAD]]);
+  });
+
+  it('asks for one channel when the source answers that every entity on it may have moved (issue #2966)', () => {
+    expect(pendingMembers(source(() => ({ channelId: 'c-1' })), EVENT, PAYLOAD)).toEqual([pendingChannel('c-1')]);
+    expect(pendingMembers(source(() => ({ channelId: '' })), EVENT, PAYLOAD)).toEqual([PENDING_ALL]);
+    expect(pendingMembers(source(() => ({}) as never), EVENT, PAYLOAD)).toEqual([PENDING_ALL]);
   });
 
   it('asks for the whole type when the source fails to answer, or answers something else', () => {

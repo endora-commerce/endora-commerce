@@ -113,6 +113,23 @@ describe('Breadcrumbs', () => {
   });
 });
 
+describe('the size of a breadcrumb link (issue #3429)', () => {
+  it.each(['light', 'dark'] as const)('is at least 24px high on the %s scheme', (scheme) => {
+    const html = renderToString(
+      <Breadcrumbs locale="en-US" origin={`${ORIGIN}/`} scheme={scheme}
+        crumbs={[
+          { href: '/', label: 'Home' },
+          { href: '/catalog', label: 'Catalog' },
+          { href: '/c/screws', label: 'Screws' },
+        ]}
+      />,
+    );
+    const links = [...html.matchAll(/<a[^>]*>/g)].map((match) => match[0]);
+    expect(links).toHaveLength(2);
+    for (const link of links) expect(link).toContain('min-h-[24px]');
+  });
+});
+
 describe('the CMS page trail', () => {
   it('renders Home › ancestors › page, linking only what the channel serves', async () => {
     state.page = page({

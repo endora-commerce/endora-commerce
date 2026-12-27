@@ -74,9 +74,11 @@ export interface ProductPageRevalidationDeps {
  * The events after which one product's cached storefront pages are dropped
  * (`productChanged`): the availability-changing writes of feature 163 (T155
  * finding CACHE-1), and a saved content attribute value (feature 172, FR-035) —
- * which has an event of its own precisely so it re-indexes nothing.
+ * which has an event of its own precisely so it re-indexes nothing. A new product counts too: it may
+ * take a key by which a page block still reads the product that had it before (issue #3088).
  */
 export const PRODUCT_PAGE_CHANGE_EVENTS = [
+  'product.created.v1',
   'product.updated.v1',
   'product.archived.v1',
   'product.content.updated.v1',

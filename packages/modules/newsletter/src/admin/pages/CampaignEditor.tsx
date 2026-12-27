@@ -38,6 +38,7 @@ import { ignoreLoadCompletion } from '@endora-commerce/page-builder-admin';
 import { newsletterVariables } from '../email-variables.js';
 import { newsletterClient } from '../api/newsletter-client.js';
 import { campaignTargetLabels } from '../lib/labels.js';
+import { StrayVariables } from '../components/StrayVariables.js';
 import { TagChoice } from '../components/TagChoice.js';
 
 const emptyData: Data = { root: { props: {} }, content: [] };
@@ -393,6 +394,7 @@ export function CampaignEditor(): React.ReactElement {
           </AlertDescription>
         </Alert>
       ) : null}
+      {canWrite && (campaign === null || SENDABLE.has(campaign.status)) ? <StrayVariables content={[subject, content]} /> : null}
       {/*
         Settings first, then the content (#1462, #1533 — Serial Position): what
         the campaign is, in which language, under which subject and to whom are

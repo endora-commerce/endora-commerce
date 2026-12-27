@@ -16,7 +16,7 @@ import {
   type CustomerRegistrationOptionsResponse,
   type CustomerSignInCompletionPort,
 } from '@endora-commerce/contracts';
-import { currentSalesChannel } from '@endora-commerce/platform/kernel';
+import { currentSalesChannel, runAsAnonymous } from '@endora-commerce/platform/kernel';
 import type { CustomerRegistrationService } from './services/customer-registration-service.js';
 
 /**
@@ -74,7 +74,7 @@ export async function registerCustomersRegisterRoutes(
 
   app.post(
     '/api/v1/customers/register',
-    { schema: { body: customerRegisterRequestSchema } },
+    { preHandler: runAsAnonymous, schema: { body: customerRegisterRequestSchema } },
     async (request, reply) => {
       const body = customerRegisterRequestSchema.parse(request.body);
       // Issue #652 (D-292) — the language the new account records, and the one

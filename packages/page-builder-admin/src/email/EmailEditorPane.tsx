@@ -45,7 +45,8 @@ import { useBlockContributions } from '@endora-commerce/admin-kit/zones';
 import {
   hasInvalidColumnPlacement,
   PUCK_LEGACY_DND,
-  PUCK_LEGACY_VIEWPORTS,
+  EMAIL_INITIAL_UI,
+  EMAIL_VIEWPORTS,
   shouldRevertPuckAction,
   toPuckItemArray,
   withPuckLegacySideBar,
@@ -63,6 +64,7 @@ import {
   createProductSlugField,
   createProductSlugsField,
 } from '../chrome/CatalogPickers.js';
+import { fetchStoredProducts } from '../chrome/stored-products.js';
 import { PageBuilderColorPaletteProvider } from '../chrome/ColorPaletteProvider.js';
 import { PageBuilderHeaderActions } from '../chrome/PageBuilderHeaderActions.js';
 import { useLoadCompletionFilter } from '../chrome/load-completion.js';
@@ -364,13 +366,7 @@ async function resolveProductForCard(slug: string): Promise<{
   if (!slug) {
     return { productId: '', productSlug: '', title: 'Select a product', sku: '', imageSrc: '' };
   }
-  const params = new URLSearchParams();
-  params.set('q', slug);
-  params.set('pageSize', '10');
-  const res = await apiClient.get<{
-    data: Array<{ id: string; slug: string; name: string; sku: string }>;
-  }>(`/api/v1/admin/catalog/products?${params.toString()}`);
-  const product = res.data.find((p) => p.slug === slug) ?? res.data[0];
+  const [product] = await fetchStoredProducts([slug]);
   if (!product) {
     return {
       productId: '',
@@ -590,7 +586,7 @@ function withEditorFields(base: Config, language: string): Config {
             props: {
               ...props,
               productSlug: slug,
-              // A product whose key was changed since is no longer found by the stored one.
+              // The slug finds no product: it was deleted, or its key was changed where nothing recorded it.
               productId: resolved.productId || (sameProduct ? props.productId : '') || '',
               title: resolved.title,
               sku: resolved.sku,
@@ -837,7 +833,7 @@ export function EmailEditorPane({
   const tChrome = useTranslation('core');
   const chrome = usePuckChrome('email');
   const plugins = useMemo(() => withPuckLegacySideBar([emailBuilderPlugin], chrome.sideBarLabel), [chrome.sideBarLabel]);
-  const viewports = useMemo(() => chrome.nameViewports(PUCK_LEGACY_VIEWPORTS), [chrome]);
+  const viewports = useMemo(() => chrome.nameViewports(EMAIL_VIEWPORTS), [chrome]);
   const [embeds, setEmbeds] = useState<EmailEmbeds>(embedsProp ?? { blocks: {}, templates: {} });
   const [embedTrees, setEmbedTrees] = useState<EmailRenderEmbeds>(
     embedTreesProp ?? { blocks: {}, templates: {} },
@@ -1226,6 +1222,7 @@ export function EmailEditorPane({
                   dictionary={chrome.dictionary}
                   plugins={plugins}
                   viewports={viewports}
+                  ui={EMAIL_INITIAL_UI}
                   dnd={PUCK_LEGACY_DND}
                   overrides={{
                     // Issue #3238 — a read-only pane offers no blocks to add.

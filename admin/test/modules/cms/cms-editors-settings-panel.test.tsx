@@ -8,10 +8,10 @@ import { createCmsPageRequestSchema } from '@endora-commerce/contracts';
 import { apiClient } from '@endora-commerce/admin-kit/lib';
 import { renderWithI18n } from '../../helpers/render-with-i18n';
 import { adminSession, withSession } from '../../helpers/render-with-session';
+import { withPreferences } from '../../helpers/app-shell-preferences';
 import { orphanLabels } from '../../helpers/orphan-labels';
 import { withLocalStorage } from '../../helpers/with-local-storage';
 import { withViewportWidth } from '../../helpers/with-viewport-width';
-import { PAGE_BUILDER_EDITOR_SETTINGS_STORAGE_KEY } from '../../../../packages/page-builder-admin/src/chrome/PageBuilderEditorLayout';
 import { PageEditor } from '../../../../packages/modules/cms/src/admin/editors/PageEditor';
 import { BlockEditor } from '../../../../packages/modules/cms/src/admin/editors/BlockEditor';
 import { TemplateEditor } from '../../../../packages/modules/cms/src/admin/editors/TemplateEditor';
@@ -84,6 +84,10 @@ function copy(key: string): string {
 
 /** Issue #3134 — the page editor reads the session's permissions; these screens hold every one. */
 const EDITOR_SESSION = { session: adminSession({ permissions: ['*'] }) };
+/** The same administrator, who put the panel away on a wide screen (issue #482). */
+const PANEL_PUT_AWAY = {
+  session: withPreferences(EDITOR_SESSION.session, { pageBuilderSettingsPanel: { wide: 'closed' } }),
+};
 
 const channel = {
   id: 'channel-1',
@@ -152,7 +156,7 @@ const screens: Screen[] = [
   },
 ];
 
-function renderEditor(screenUnderTest: Screen, id: string): void {
+function renderEditor(screenUnderTest: Screen, id: string, session = EDITOR_SESSION): void {
   renderWithI18n(
     withSession(
     <MemoryRouter initialEntries={[`${screenUnderTest.path}/${id}`]}>
@@ -160,7 +164,7 @@ function renderEditor(screenUnderTest: Screen, id: string): void {
         <Route path={`${screenUnderTest.path}/:id`} element={screenUnderTest.element} />
       </Routes>
     </MemoryRouter>,
-    EDITOR_SESSION,
+    session,
     ),
     { cms: en, core: coreEn },
   );
@@ -289,9 +293,8 @@ describe.each(screens)('$name in the shared editor shell', (screenUnderTest) => 
   });
 
   it('reopens a collapsed panel when the server refuses the save', async () => {
-    window.localStorage.setItem(PAGE_BUILDER_EDITOR_SETTINGS_STORAGE_KEY, '0');
-    vi.spyOn(apiClient, 'patch').mockRejectedValue(new Error('Code is already taken'));
-    renderEditor(screenUnderTest, 'entity-1');
+    const patch = vi.spyOn(apiClient, 'patch').mockRejectedValue(new Error('Code is already taken'));
+    renderEditor(screenUnderTest, 'entity-1', PANEL_PUT_AWAY);
 
     // An existing entity honours the remembered choice.
     await screen.findByRole('heading', { level: 1, name: 'Stored entity' });
@@ -304,7 +307,7 @@ describe.each(screens)('$name in the shared editor shell', (screenUnderTest) => 
     });
     expect(screen.getByRole('complementary', { name: shell('settings') })).toBeTruthy();
     // Opened by the screen, not chosen by the operator: the preference stands.
-    expect(window.localStorage.getItem(PAGE_BUILDER_EDITOR_SETTINGS_STORAGE_KEY)).toBe('0');
+    expect(patch).not.toHaveBeenCalledWith('/api/v1/admin/me/preferences', expect.anything());
   });
 });
 

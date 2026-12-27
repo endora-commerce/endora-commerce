@@ -46,6 +46,24 @@ describe('other admin product reads — narrowed by the visibility category (spe
     await teardownBackendServer(h);
   });
 
+  it('the products list by stored slugs finds a hidden product by no key, present or former (#3088)', async () => {
+    const run = randomUUID().slice(0, 8);
+    const sql = (text: string, params: unknown[]) => h.em().getConnection().execute<Array<{ slug: string }>>(text, params);
+    const slugs: string[] = [];
+    for (const [product, former] of [[fx.visible, `seen-${run}`], [fx.hidden, `unseen-${run}`]] as const) {
+      await sql(`insert into "product_former_slugs" ("slug", "product_id") values (?, ?)`, [former, product.id]);
+      slugs.push(former, (await sql(`select "slug" from "products" where "id" = ?`, [product.id]))[0]!.slug);
+    }
+    const list = async (cookies: Record<string, string>, named: string[]) => {
+      const res = await get(`/api/v1/admin/catalog/products?slugs=${named.join(',')}`, cookies);
+      expect(res.status, res.raw).toBe(200);
+      return { ids: (res.body.data as Array<{ id: string }>).map((row) => row.id).sort(), total: res.body.pagination.total as number };
+    };
+    expect(await list(ADMIN, slugs)).toEqual({ ids: [fx.visible.id, fx.hidden.id].sort(), total: 2 });
+    expect(await list(reader.cookies, slugs)).toEqual({ ids: [fx.visible.id], total: 1 });
+    expect(await list(reader.cookies, [`unseen-${run}`])).toEqual({ ids: [], total: 0 });
+  });
+
   describe('FR-084 — price history', () => {
     const history = () => `/api/v1/admin/price-books/${bookId}/price-history`;
 

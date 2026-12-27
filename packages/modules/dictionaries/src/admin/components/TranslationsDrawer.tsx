@@ -10,12 +10,19 @@ interface TranslationsDrawerProps {
   entryType: DictionaryEntryType;
   entryCode: string | null;
   languages: DictionaryLanguage[];
+  /**
+   * Issue #3238 — whether the operator holds `dictionary.write`. Without it each
+   * label is read-only (still focusable and readable) and there is no Save or
+   * Remove.
+   */
+  canWrite: boolean;
 }
 
 export function TranslationsDrawer({
   entryType,
   entryCode,
   languages,
+  canWrite,
 }: TranslationsDrawerProps): ReactNode {
   const t = useTranslation('dictionaries');
   const { confirm, confirmDialog } = useConfirmDialog();
@@ -117,7 +124,10 @@ export function TranslationsDrawer({
           const existing = byLanguage.get(language.code);
           const value = drafts[language.code] ?? '';
           return (
-            <div key={language.code} className="grid gap-2 md:grid-cols-[110px_1fr_auto_auto]">
+            <div
+              key={language.code}
+              className={canWrite ? 'grid gap-2 md:grid-cols-[110px_1fr_auto_auto]' : 'grid gap-2 md:grid-cols-[110px_1fr]'}
+            >
               <div className="flex items-center gap-2 text-sm">
                 <span className="font-mono text-xs">{language.code}</span>
                 {!language.isActive ? (
@@ -128,27 +138,32 @@ export function TranslationsDrawer({
                 value={value}
                 maxLength={160}
                 placeholder={language.label}
+                readOnly={!canWrite}
                 onChange={(event) =>
                   setDrafts((prev) => ({ ...prev, [language.code]: event.target.value }))
                 }
               />
-              <Button
-                type="button"
-                size="sm"
-                disabled={savingLanguage === language.code || value.trim().length === 0}
-                onClick={() => void save(language.code)}
-              >
-                {t('translations.save')}
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={savingLanguage === language.code || !existing}
-                onClick={() => void remove(language.code)}
-              >
-                {t('translations.remove')}
-              </Button>
+              {canWrite ? (
+                <>
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={savingLanguage === language.code || value.trim().length === 0}
+                    onClick={() => void save(language.code)}
+                  >
+                    {t('translations.save')}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={savingLanguage === language.code || !existing}
+                    onClick={() => void remove(language.code)}
+                  >
+                    {t('translations.remove')}
+                  </Button>
+                </>
+              ) : null}
             </div>
           );
         })}
