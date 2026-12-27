@@ -13,6 +13,9 @@ import type { InvoiceLineKind } from '../entities/invoice-line.entity.js';
 export interface RawOrderLine {
   name: string;
   unit: string;
+  /** Issue #2556 — both in the document's second language, or absent. */
+  secondaryName?: string | null;
+  secondaryUnit?: string | null;
   quantity: number;
   /** Net unit price, as written (a decimal string, or a number read as its shortest decimal). */
   unitNetPrice: string | number;
@@ -176,6 +179,8 @@ export function buildInvoiceLines(raw: RawOrderLine[]): BuiltInvoiceTotals {
       ordinal: i + 1,
       name: r.name,
       unit: r.unit,
+      secondaryName: r.secondaryName ?? null,
+      secondaryUnit: r.secondaryUnit ?? null,
       quantity: r.quantity,
       unitNetPrice: Number(stored.unitNetPrice),
       taxRate: Number(stored.taxRate),

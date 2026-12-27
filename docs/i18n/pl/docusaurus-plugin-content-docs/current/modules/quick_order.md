@@ -23,12 +23,27 @@ sprawdzane względem katalogu:
   wielkości liter). Każda inna kolumna jest traktowana jako **wartość atrybutu wariantu** i
   dopasowywana do atrybutów osi wariantów produktu nadrzędnego — wiersz zostaje rozpoznany tylko
   wtedy, gdy pasuje dokładnie jeden wariant dostępny do zakupu.
+- Komórki mogą być rozdzielone przecinkami, średnikami albo tabulatorami: import używa separatora,
+  z którym wiersz nagłówka zawiera obie wymagane kolumny, więc arkusz zapisany jako CSV ze
+  średnikami jest czytany tak samo jak zapisany z przecinkami. Puste wiersze, znacznik BOM i pierwszy
+  wiersz `sep=;` z Excela są pomijane.
+- Plik bez użytecznego wiersza nagłówka dostaje w odpowiedzi `summary.missingHeader: true`, a każdy
+  jego wiersz, także pierwszy, jest odrzucany jako `malformed_row`. Podgląd kupującego i operatora prosi wtedy
+  o pierwszy wiersz z nazwami kolumn `sku` i `quantity`, rozdzielonymi tak samo jak wiersze.
 - Odpowiedź dzieli wiersze na `recognized` i `rejected` (każdy odrzucony z powodem: `sku_missing`,
   `quantity_invalid`, `product_not_found`, `product_archived`, `malformed_row`,
   `variant_not_resolved`, `variant_ambiguous`, `row_limit_exceeded`, `below_minimum`) i zawiera
   `summary`. `product_archived` oznacza, że produkt jest zarchiwizowany (akcją Archiwizuj
   katalogu), niezależnie od statusu; produkt jedynie wyłączony w kanale kupującego dostaje
   `product_not_found`, jak każdy produkt, którego kupujący nie może tam zamówić.
+- SKU jest najpierw dopasowywane w dokładnym brzmieniu. SKU, które w takim brzmieniu niczego nie
+  znajduje, pasuje do produktu lub wariantu, którego SKU różni się tylko wielkością liter, gdy ma je
+  dokładnie jeden produkt widoczny dla kupującego (albo operatora); rozpoznany wiersz pokazuje wtedy
+  prawdziwe SKU produktu. Gdy ma je więcej niż jeden, wiersz jest odrzucany jako `product_not_found`
+  z `ambiguousLetterCase: true`, a oba podglądy mówią: „Więcej niż jeden produkt ma ten SKU zapisany
+  inną wielkością liter. Wpisz SKU dokładnie tak, jak jest zapisany.” Usunięty produkt lub wariant z
+  SKU w dokładnym brzmieniu nie jest dopasowaniem: wiersz dostaje `product_archived` tylko wtedy, gdy
+  nie pasuje żaden pojedynczy aktywny produkt ani wariant z inną wielkością liter.
 - Powtórzone SKU są łączone (ilości się sumują); wiersze powyżej `quick_order.import_max_rows` są
   odrzucane. Ustawienie jest ograniczane do zakresu **1–10 000** bez względu na zapisaną wartość.
 - Plik jest odrzucany przed odczytem, gdy ma ponad **5 MB** (CSV lub `.xlsx`), gdy skoroszyt `.xlsx`
@@ -93,7 +108,8 @@ innym, dla obu celów, tak samo dla kupującego i operatora.
     funkcja 163 zapisała dla ścieżki partii (`specs/163-product-data-scopes/contracts/consumers.md`,
     wiersz 13).
   - `refused`: produkt został rozpoznany, ale koszyk nie przyjął pozycji. Wpis zawiera `code`, kod
-    błędu API: `CART_PRODUCT_QUOTE_ONLY`, `CART_PRODUCT_UNPRICED`, `CART_LINE_CAP_EXCEEDED` albo
+    błędu API: `CART_PRODUCT_QUOTE_ONLY`, `CART_PRODUCT_UNPRICED`,
+    `CART_PRODUCT_COMPOSITE` (zestaw albo produkt grupowany), `CART_LINE_CAP_EXCEEDED` albo
     `LINE_QUANTITY_EXCEEDED`.
 
   Odpowiedź zawiera też `addedCount`, liczbę dodanych pozycji, więc `addedCount + rejected.length`

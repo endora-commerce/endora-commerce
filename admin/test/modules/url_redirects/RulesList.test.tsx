@@ -245,6 +245,17 @@ describe('RulesList (T064)', () => {
     expect(within(rowOf('/drill')).getByText(k('health.disabled'))).toBeInTheDocument();
   });
 
+  it('names the redirects a dropped one loops with, or says it leads to itself (#3280)', async () => {
+    state.rows = [
+      rule({ health: 'dropped_loop', tier: 'none', loopWith: [{ id: RULE_2, source: '/drills', languageCode: null }, { id: RULE_3, source: '/tools', languageCode: 'de' }] }),
+      rule({ id: RULE_2, sourceDisplay: '/self', health: 'dropped_loop', tier: 'none', loopWith: [] }),
+    ];
+    render();
+    await screen.findByText('/self');
+    expect(rowOf('/old-drill.html').textContent).toContain(`${k('loop.with')} /drills, /tools (German)`);
+    expect(within(rowOf('/self')).getByText(k('loop.self'))).toBeInTheDocument();
+  });
+
   it('shows an entity target by its address, the one the operator may not see included, never by its id', async () => {
     state.rows = [
       ROWS[1],
@@ -402,17 +413,22 @@ describe('RulesList (T064)', () => {
     fireEvent.click(within(rowOf('/old-drill.html')).getByRole('checkbox'));
     fireEvent.click(within(rowOf('/drill')).getByRole('checkbox'));
     const bar = screen.getByTestId('url-redirects-bulk-bar');
+    // The answer of the action before clears the selection.
+    const selectAgain = async (): Promise<void> => {
+      await waitFor(() => expect(within(rowOf('/old-drill.html')).getByRole('checkbox')).not.toBeChecked());
+      fireEvent.click(within(rowOf('/old-drill.html')).getByRole('checkbox'));
+    };
 
     fireEvent.click(within(bar).getByRole('button', { name: k('bulk.enable') }));
     await waitFor(() => expect(state.calls.filter((c) => c.url.endsWith('/rules/bulk'))).toHaveLength(1));
     expect(state.calls.find((c) => c.url.endsWith('/rules/bulk'))?.body).toEqual({ ids: [RULE_1, RULE_3], action: 'enable' });
 
-    fireEvent.click(within(rowOf('/old-drill.html')).getByRole('checkbox'));
+    await selectAgain();
     fireEvent.click(within(screen.getByTestId('url-redirects-bulk-bar')).getByRole('button', { name: k('bulk.disable') }));
     await waitFor(() => expect(state.calls.filter((c) => c.url.endsWith('/rules/bulk'))).toHaveLength(2));
     expect(state.calls.filter((c) => c.url.endsWith('/rules/bulk'))[1]?.body).toEqual({ ids: [RULE_1], action: 'disable' });
 
-    fireEvent.click(within(rowOf('/old-drill.html')).getByRole('checkbox'));
+    await selectAgain();
     fireEvent.click(within(screen.getByTestId('url-redirects-bulk-bar')).getByRole('button', { name: k('bulk.delete') }));
     const dialog = await screen.findByRole('dialog');
     expect(state.calls.filter((c) => c.url.endsWith('/rules/bulk'))).toHaveLength(2);

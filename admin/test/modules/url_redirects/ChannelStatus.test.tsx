@@ -45,7 +45,7 @@ const CHANNELS: UrlRedirectChannelStatus[] = [
     warnings: [
       { ruleId: RULE_ID, code: 'target_missing', sourceDisplay: '/old-drill.html', languageCode: 'de' },
       { ruleId: null, code: 'automatic_overflow', sourceDisplay: null, languageCode: null },
-      { ruleId: RULE_RAW, code: 'dropped_loop', sourceDisplay: '/shop/*', languageCode: null },
+      { ruleId: RULE_RAW, code: 'dropped_loop', sourceDisplay: '/shop/*', languageCode: null, loopWith: [{ id: RULE_ID, source: '/sale', languageCode: 'de' }] },
       // A rule deleted since the compile: the warning stays, the rule has no name to give.
       { ruleId: RULE_DELETED, code: 'shadows_live_page', sourceDisplay: null, languageCode: null },
     ],
@@ -159,6 +159,8 @@ describe('ChannelStatus (T066)', () => {
     const raw = within(items[2]!).getByRole('link');
     expect(raw).toHaveAttribute('href', `/url-redirects/${RULE_RAW}`);
     expect(raw).toHaveAccessibleName(`/shop/* ${k('health.dropped_loop')}`);
+    // A loop names the redirects it runs through (#3280).
+    expect(items[2]!.textContent).toContain('/sale (German)');
     expect(screen.queryByText(k('status.openRule'))).toBeNull();
   });
 

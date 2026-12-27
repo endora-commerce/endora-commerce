@@ -65,6 +65,8 @@ export const PAYERS_ERRORS = defineUrlErrors({
   api: {
     RELATED_PAYER_REQUEST_LIMIT: 'account.payers.error.limit',
     RELATED_PAYER_REQUEST_DECIDED: 'account.payers.error.decided',
+    RELATED_PAYER_LINK_EXISTS: 'account.payers.error.linked',
+    RELATED_PAYER_OWN_TAX_ID: 'account.payers.error.ownTaxId',
     RELATED_PAYER_TAX_ID_INVALID: 'account.payers.error.taxIdChecksum',
     VALIDATION_FAILED: 'account.payers.error.invalid',
   },
@@ -359,7 +361,8 @@ export function PayeesTable({
               <td>{link.taxId ?? '—'}</td>
               <td>{codeLabel(t, 'account.payers.linkState', link.state)}</td>
               <td>{windowOf(link, locale)}</td>
-              <td>{codeLabel(t, 'account.payers.terms', link.commercialTerms)}</td>
+              {/* Issue #3382 — said from the payer's side: "our" prices are the payer's. */}
+              <td>{codeLabel(t, 'account.payers.payeeTerms', link.commercialTerms)}</td>
               <td>
                 {link.state !== 'revoked' ? (
                   <form action={revokeAction}>

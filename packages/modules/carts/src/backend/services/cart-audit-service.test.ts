@@ -1,18 +1,9 @@
 /**
- * Issue #2502 — the actor columns of the platform audit entry a cart action
- * lands. They come from the ambient TenantContext through `actorFromContext`,
- * exactly as the Command Bus fills them:
- *
- *  - a buyer acting for themselves → `actorCustomerAccountId`;
- *  - an operator acting as a buyer → `actorAdminUserId` (the real admin) and
- *    `impersonatedCustomerAccountId` (the buyer);
- *  - an admin → `actorAdminUserId`;
- *  - system work and the abandonment sweep → no actor at all.
- *
- * Where the context names no buyer and no impersonation — the anonymous cart
- * merged at sign-in runs before the request is the customer's — a `customer`
- * or `org_admin` actor falls back to `actorCustomerAccountId`, never to
- * `impersonatedCustomerAccountId`.
+ * `CartAuditService` records the system's own cart steps — the abandonment
+ * sweep and the approval cascade — so the platform entry it lands names no
+ * actor, whatever context the step ran in (issue #2502). A buyer's and an
+ * operator's cart write runs as a Command (issue #2474), and the Command Bus
+ * fills their actor columns; the input type admits neither.
  *
  * The ambient context is read through `getTenantContext`, replaced here so each
  * case names its own context without an AsyncLocalStorage run.
@@ -36,7 +27,6 @@ const { CartAuditService } = await import('./cart-audit-service.js');
 type Input = Parameters<InstanceType<typeof CartAuditService>['recordWithin']>[1][number];
 
 const BUYER = randomUUID();
-const ADMIN = randomUUID();
 const ORG = randomUUID();
 
 function recordingPort(): { port: AuditPort; entries: RecordAuditInput[] } {
@@ -81,44 +71,7 @@ const customerCtx: Partial<TenantContext> = {
   actor: { kind: 'customer', id: BUYER },
 };
 
-describe('CartAuditService — actor columns from the ambient context (#2502)', () => {
-  it('a buyer acting for themselves is the actorCustomerAccountId', () => {
-    expect(actorColumnsOf(customerCtx, { actorType: 'customer', actorId: BUYER })).toEqual({
-      actorAdminUserId: null,
-      actorCustomerAccountId: BUYER,
-      impersonatedCustomerAccountId: null,
-    });
-  });
-
-  it('an organization administrator approving is the actorCustomerAccountId', () => {
-    expect(actorColumnsOf(customerCtx, { actorType: 'org_admin', actorId: BUYER })).toEqual({
-      actorAdminUserId: null,
-      actorCustomerAccountId: BUYER,
-      impersonatedCustomerAccountId: null,
-    });
-  });
-
-  it('an operator acting as a buyer is recorded as the operator plus the buyer', () => {
-    const impersonating: Partial<TenantContext> = {
-      ...customerCtx,
-      impersonation: { realAdminUserId: ADMIN, impersonatedCustomerAccountId: BUYER },
-    };
-    expect(actorColumnsOf(impersonating, { actorType: 'customer', actorId: BUYER })).toEqual({
-      actorAdminUserId: ADMIN,
-      actorCustomerAccountId: null,
-      impersonatedCustomerAccountId: BUYER,
-    });
-  });
-
-  it('a platform administrator is the actorAdminUserId', () => {
-    const adminCtx: Partial<TenantContext> = { mode: 'all', actor: { kind: 'admin', id: ADMIN } };
-    expect(actorColumnsOf(adminCtx, { actorType: 'platform_admin', actorId: ADMIN })).toEqual({
-      actorAdminUserId: ADMIN,
-      actorCustomerAccountId: null,
-      impersonatedCustomerAccountId: null,
-    });
-  });
-
+describe('CartAuditService — a system step names no actor (#2502)', () => {
   it.each(['system', 'sweep'] as const)('a %s actor records no actor at all', (actorType) => {
     const systemCtx: Partial<TenantContext> = { mode: 'system', actor: { kind: 'system' }, reason: 'test' };
     expect(actorColumnsOf(systemCtx, { actorType })).toEqual({
@@ -134,19 +87,11 @@ describe('CartAuditService — actor columns from the ambient context (#2502)', 
     });
   });
 
-  it.each([
-    ['an anonymous (system) context', { mode: 'system', actor: { kind: 'system' }, reason: 'anonymous' }],
-    ['no ambient context', undefined],
-  ] as const)(
-    'with %s, a customer actor falls back to actorCustomerAccountId — never to impersonatedCustomerAccountId',
-    (_label, ctx) => {
-      for (const actorType of ['customer', 'org_admin'] as const) {
-        expect(actorColumnsOf(ctx as Partial<TenantContext> | undefined, { actorType, actorId: BUYER })).toEqual({
-          actorAdminUserId: null,
-          actorCustomerAccountId: BUYER,
-          impersonatedCustomerAccountId: null,
-        });
-      }
-    },
-  );
+  it('takes no buyer and no operator as the actor: their writes are Commands (#2474)', () => {
+    // @ts-expect-error — a buyer's write runs as a Command.
+    const buyer: Input = { cartId: randomUUID(), action: 'line_added', actorType: 'customer' };
+    // @ts-expect-error — so does an operator's.
+    const operator: Input = { cartId: randomUUID(), action: 'admin_rejected', actorType: 'platform_admin' };
+    expect([buyer, operator]).toHaveLength(2);
+  });
 });

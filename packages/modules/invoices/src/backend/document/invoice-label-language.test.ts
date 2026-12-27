@@ -35,7 +35,7 @@ async function languagesAskedFor(documentLanguage: string): Promise<string[]> {
   await header.render({
     props: {},
     data,
-    prepared: { resolved: new Map(), suppressKsefNumber: false },
+    prepared: await type.prepareRender!(data, { placedBlocks: null, preview: false, language: documentLanguage }),
     language: documentLanguage,
     context: {} as never,
     interpolate: (text) => text,

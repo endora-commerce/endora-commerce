@@ -1,11 +1,12 @@
 import { randomUUID } from 'crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { PaymentRefundInput, ReceivePaymentPort } from '@endora-commerce/contracts';
+import type { PaymentRefundInput, PaymentRefundResult, ReceivePaymentPort } from '@endora-commerce/contracts';
 import {
   setupBackendServer,
   teardownBackendServer,
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
+import { ModuleDisabledError } from '@endora-commerce/platform/kernel';
 import { withModuleOff } from '../../helpers/off-state.js';
 import { Order, Payment, Refund, ReturnCase } from '../../helpers/package-entities.js';
 import { gatewayRefundRegistryOf } from '../../helpers/package-singletons.js';
@@ -32,6 +33,8 @@ describe('returns — a settlement retried after its gateway refund (#1630)', ()
   const calls: PaymentRefundInput[] = [];
   /** Run by the handler after it has "refunded", once. */
   let afterRefund: (() => Promise<void>) | null = null;
+  /** What the gateway module answers instead of a refund made, until reset. */
+  let refuses: PaymentRefundResult | null = null;
 
   beforeAll(async () => {
     h = await setupBackendServer();
@@ -45,6 +48,7 @@ describe('returns — a settlement retried after its gateway refund (#1630)', ()
           const hook = afterRefund;
           afterRefund = null;
           if (hook) await hook();
+          if (refuses) return refuses;
           return { state: 'issued', externalReference: `re_${calls.length}` };
         },
       },
@@ -94,6 +98,8 @@ describe('returns — a settlement retried after its gateway refund (#1630)', ()
     return { id: detail.id, itemId: detail.items[0]!.id, orderId, paymentId };
   }
 
+  /** One method for both attempts: another one would be another decision (#2903). */
+  const refundPaymentMethodId = randomUUID();
   const settle = (id: string, itemId: string) =>
     h.app.inject({
       method: 'POST',
@@ -102,7 +108,7 @@ describe('returns — a settlement retried after its gateway refund (#1630)', ()
       payload: {
         resolutionType: 'refund',
         lines: [{ returnCaseItemId: itemId, approvedRefundAmount: 100 }],
-        refundPaymentMethodId: randomUUID(),
+        refundPaymentMethodId,
         createCorrectiveInvoice: true,
       },
     });
@@ -165,6 +171,175 @@ describe('returns — a settlement retried after its gateway refund (#1630)', ()
     const settled = await caseState(id);
     expect(settled.statusCode).toBe('resolved');
     expect(settled.refunds).toHaveLength(1);
+  });
+
+  /** Issue #2903 — a refund the gateway answers `failed`, which may hide one it made. */
+  const post = (id: string, payload: object) =>
+    h.app.inject({ method: 'POST', url: `/api/v1/admin/returns/${id}/settlement`, cookies: ADMIN_COOKIE, payload });
+  const prefillOf = async (id: string) =>
+    (
+      (await h.app.inject({ method: 'GET', url: `/api/v1/admin/returns/${id}/settlement`, cookies: ADMIN_COOKIE })).json() as {
+        data: { decision?: { moneyState: string }; refundUnconfirmed?: { notMade: string } };
+      }
+    ).data;
+  const errorOf = (res: { json(): unknown }) => (res.json() as { error: { code: string; details?: { code?: string } } }).error;
+  const asCredit = (itemId: string) => ({
+    resolutionType: 'credit',
+    lines: [{ returnCaseItemId: itemId, approvedRefundAmount: 100 }],
+  });
+
+  it.each([
+    [
+      'the process died after the refund, and its repeat is refused as already refunded',
+      async (id: string, itemId: string) => {
+        afterRefund = async () => {
+          throw new Error('test: the process died');
+        };
+        expect((await settle(id, itemId)).statusCode).toBe(500);
+        refuses = { state: 'failed', failureReason: 'already refunded', nothingMoved: true };
+      },
+    ],
+    [
+      'the first answer is a failure the module does not mark as definite',
+      async () => {
+        refuses = { state: 'failed', failureReason: 'something went wrong' };
+      },
+    ],
+  ])('pays no other way until the operator says that no refund was made, when %s', async (_name, before) => {
+    const { id, itemId } = await receivedGatewayCase();
+    try {
+      await before(id, itemId);
+      const failed = await settle(id, itemId);
+      expect(failed.statusCode, failed.body).toBe(502);
+      expect(errorOf(failed)).toMatchObject({ code: 'RETURN_REFUND_GATEWAY_FAILED', details: { code: 'unconfirmed' } });
+      expect(await prefillOf(id)).toMatchObject({ decision: { moneyState: 'unknown' }, refundUnconfirmed: { notMade: 'allowed' } });
+      const refused = await post(id, asCredit(itemId));
+      expect(refused.statusCode, refused.body).toBe(409);
+      expect(errorOf(refused).code).toBe('RETURN_SETTLEMENT_DECIDED');
+
+      const stated = await post(id, { ...asCredit(itemId), refundNotMade: true });
+      expect(stated.statusCode, stated.body).toBe(200);
+      const { statusCode, refunds } = await caseState(id);
+      expect(statusCode).toBe('resolved');
+      expect(refunds.map((r) => r.resolutionType)).toEqual(['credit']);
+      const audit = await h.em().getConnection().execute<Array<{ action: string; after: object }>>(
+        `select action, state_after as after from audit_log_entries where object_id = ? order by acted_at`,
+        [id],
+      );
+      expect(audit).toContainEqual({ action: 'return.settlement_decision_dropped', after: { cause: 'refund_stated_not_made' } });
+      expect(audit.find((e) => e.action === 'return.settled')).toMatchObject({
+        after: { resolutionType: 'credit', refundStatedNotMade: true },
+      });
+    } finally {
+      refuses = null;
+    }
+  });
+
+  it('settles another way at once after a refusal the module marks as definite', async () => {
+    const { id, itemId } = await receivedGatewayCase();
+    refuses = { state: 'failed', failureReason: 'declined', nothingMoved: true };
+    try {
+      const failed = await settle(id, itemId);
+      expect(errorOf(failed)).toMatchObject({ code: 'RETURN_REFUND_GATEWAY_FAILED' });
+      expect(errorOf(failed).details).not.toHaveProperty('code');
+      expect(await prefillOf(id)).not.toHaveProperty('decision');
+      expect((await post(id, asCredit(itemId))).statusCode).toBe(200);
+    } finally {
+      refuses = null;
+    }
+  });
+
+  it.each(['settings', 'payments'])('keeps the decision when %s goes off after the gateway was asked', async (moduleId) => {
+    const { id, itemId } = await receivedGatewayCase();
+    afterRefund = async () => {
+      throw new ModuleDisabledError(moduleId);
+    };
+    expect((await settle(id, itemId)).statusCode).toBe(503);
+    expect(await prefillOf(id)).toMatchObject({ decision: { moneyState: 'unknown' }, refundUnconfirmed: { notMade: 'allowed' } });
+  });
+
+  it('ignores the statement when the gateway confirmed the refund', async () => {
+    const { id, itemId } = await receivedGatewayCase();
+    afterRefund = async () => {
+      registryCache.__setEnabledForTesting(ALL_IDS, { deactivated: ['invoices'] });
+    };
+    expect((await settle(id, itemId)).statusCode).toBe(503);
+    registryCache.__setEnabledForTesting(ALL_IDS);
+    expect(await prefillOf(id)).not.toHaveProperty('refundUnconfirmed');
+    const refused = await post(id, { ...asCredit(itemId), refundNotMade: true });
+    expect(refused.statusCode, refused.body).toBe(409);
+    expect(errorOf(refused).code).toBe('RETURN_SETTLEMENT_DECIDED');
+  });
+
+  /** Issues #2903, #3342 — the operator's word that the refund was made. */
+  it('finishes on the word that the refund was made, with its reference, and refuses one about no such refund', async () => {
+    const { id, itemId } = await receivedGatewayCase();
+    const made = { reference: ' re_panel ', date: '2026-01-15' };
+    const body = {
+      resolutionType: 'refund',
+      lines: [{ returnCaseItemId: itemId, approvedRefundAmount: 100 }],
+      refundPaymentMethodId,
+      createCorrectiveInvoice: true,
+    };
+    calls.length = 0;
+    const early = await post(id, { ...body, refundMade: made });
+    expect(errorOf(early)).toMatchObject({ code: 'RETURN_REFUND_STATEMENT_REFUSED', details: { code: 'none_unconfirmed' } });
+    expect(calls, 'no money is sent on it').toHaveLength(0);
+
+    afterRefund = async () => {
+      throw new Error('test: the process died');
+    };
+    expect((await settle(id, itemId)).statusCode).toBe(500);
+    calls.length = 0;
+    const future = await post(id, { ...body, refundMade: { ...made, date: '2999-01-01' } });
+    expect(errorOf(future)).toMatchObject({ code: 'RETURN_REFUND_STATEMENT_REFUSED', details: { code: 'future_date' } });
+
+    const stated = await post(id, { ...body, refundMade: made });
+    expect(stated.statusCode, stated.body).toBe(200);
+    expect(calls).toHaveLength(0);
+    const { refunds } = await caseState(id);
+    expect(refunds).toHaveLength(1);
+    expect(refunds[0]).toMatchObject({
+      settlementState: 'issued',
+      externalReference: 're_panel',
+      providerDetails: { statedByOperator: true, refundedOn: '2026-01-15' },
+    });
+    const audit = await h.em().getConnection().execute<Array<{ action: string; actor: string | null; after: object }>>(
+      `select action, actor_admin_user_id as actor, state_after as after from audit_log_entries
+        where object_id = ? or state_after->>'idempotencyKey' = ?`,
+      [id, id],
+    );
+    expect(audit.find((e) => e.action === 'return.settled')?.after).toMatchObject({ refundStatedMade: true });
+    expect(audit.find((e) => e.action === 'payment.refund_stated_made')).toMatchObject({
+      actor: expect.any(String),
+      after: { idempotencyKey: id, state: 'issued' },
+    });
+    expect(JSON.stringify(audit)).not.toContain('re_panel');
+  });
+
+  it('settles a case an older version left with an unconfirmed refund on the same word', async () => {
+    const { id, itemId } = await receivedGatewayCase();
+    afterRefund = async () => {
+      throw new Error('test: the process died');
+    };
+    await settle(id, itemId);
+    await h.em().getConnection().execute(
+      'update return_cases set settlement_decision = null, settlement_decided_at = null, filed_before_decisions = true where id = ?',
+      [id],
+    );
+    calls.length = 0;
+    const prefill = await prefillOf(id);
+    expect(prefill).not.toHaveProperty('decision');
+    expect(prefill.refundUnconfirmed).toMatchObject({ notMade: 'allowed' });
+    const stated = await post(id, {
+      resolutionType: 'refund',
+      lines: [{ returnCaseItemId: itemId, approvedRefundAmount: 100 }],
+      refundPaymentMethodId,
+      refundMade: { reference: 're_old', date: '2026-01-15' },
+    });
+    expect(stated.statusCode, stated.body).toBe(200);
+    expect(calls).toHaveLength(0);
+    expect((await caseState(id)).refunds[0]).toMatchObject({ externalReference: 're_old' });
   });
 
   it('is refused while payments is off, on both axes, with nothing settled and nothing recorded', async () => {

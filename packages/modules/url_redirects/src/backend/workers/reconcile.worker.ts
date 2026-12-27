@@ -2,7 +2,7 @@ import { Queue, Worker } from 'bullmq';
 import type { Redis } from 'ioredis';
 import type { UrlAddressSource } from '@endora-commerce/contracts';
 import { enterSystemScope } from '@endora-commerce/platform/kernel';
-import { PENDING_ALL, type AddressReconcileService, type ReconcileState } from '../services/address-reconcile.js';
+import { PENDING_ALL, pendingChannel, type AddressReconcileService, type ReconcileState } from '../services/address-reconcile.js';
 
 /**
  * `url_redirects.reconcile` (`specs/213-url-redirects/` research R-8, T089; Constitution X) — the
@@ -53,8 +53,8 @@ export function createReconcileQueue(connection: Redis): ReconcileQueue {
 /**
  * What a change event puts in the type's pending set (T089a): the ids the owner's own source reads
  * from the event's payload — this module never reads an owner's payload (principle I). `[]`: the
- * event cannot move an address. {@link PENDING_ALL}, which drains the whole type, for a source
- * without `changedIds`, one that answers `'*'`, and one whose answer is not a list of ids.
+ * event cannot move an address. A channel: every entity on it. {@link PENDING_ALL}, which drains the whole type, for a source
+ * without `changedIds`, one that answers `'*'`, and one whose answer is none of these.
  */
 export function pendingMembers(source: UrlAddressSource, event: string, payload: unknown): readonly string[] {
   if (source.changedIds === undefined) return [PENDING_ALL];
@@ -64,6 +64,8 @@ export function pendingMembers(source: UrlAddressSource, event: string, payload:
   } catch {
     return [PENDING_ALL];
   }
+  const channelId = typeof answer === 'object' && answer !== null ? (answer as { readonly channelId?: unknown }).channelId : undefined;
+  if (typeof channelId === 'string' && channelId !== '') return [pendingChannel(channelId)];
   if (!Array.isArray(answer) || !answer.every((id): id is string => typeof id === 'string')) return [PENDING_ALL];
   return [...new Set(answer)];
 }

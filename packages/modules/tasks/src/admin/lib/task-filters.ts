@@ -56,15 +56,22 @@ export interface TaskSort {
 }
 
 export const DEFAULT_SORT: TaskSort = { sort: 'created', dir: 'desc' };
+/** What *My Tasks* is sorted by unless the address says otherwise: the soonest due first. */
+export const MINE_DEFAULT_SORT: TaskSort = { sort: 'due', dir: 'asc' };
 
 const SORTS: ReadonlySet<string> = new Set(TASK_LIST_SORTS);
 
 /** The sort the address names, or the list's default. */
-export function readSort(params: URLSearchParams): TaskSort {
+export function readSort(params: URLSearchParams, fallback: TaskSort = DEFAULT_SORT): TaskSort {
   const sort = params.get('sort');
   const dir = params.get('dir');
-  if (sort === null || !SORTS.has(sort)) return DEFAULT_SORT;
+  if (sort === null || !SORTS.has(sort)) return fallback;
   return { sort: sort as TaskListSort, dir: dir === 'asc' || dir === 'desc' ? dir : DEFAULT_SORT.dir };
+}
+
+/** `params` sorted by a column header or the *Sort by* control; a key the list does not take changes nothing. */
+export function withSort(params: URLSearchParams, next: { key: string; dir: TaskSortDirection }): URLSearchParams {
+  return SORTS.has(next.key) ? withFilter(withFilter(params, 'sort', next.key), 'dir', next.dir) : params;
 }
 
 /** `params` with only the filters (and custom-field filters) kept — what the list, the board and a saved view share. */
@@ -131,7 +138,7 @@ export function customFilters(params: URLSearchParams): CustomFieldFilters {
  */
 export function apiQuery(
   params: URLSearchParams,
-  options: { customFields: boolean; implied?: URLSearchParams; withSort?: boolean },
+  options: { customFields: boolean; implied?: URLSearchParams; withSort?: boolean; defaultSort?: TaskSort },
 ): URLSearchParams {
   const filters = filtersOnly(params);
   const out = new URLSearchParams();
@@ -145,8 +152,9 @@ export function apiQuery(
     out.append(key, value);
   }
   if (options.withSort) {
-    const sort = readSort(params);
-    if (sort.sort !== DEFAULT_SORT.sort || sort.dir !== DEFAULT_SORT.dir) {
+    const fallback = options.defaultSort ?? DEFAULT_SORT;
+    const sort = readSort(params, fallback);
+    if (sort.sort !== fallback.sort || sort.dir !== fallback.dir) {
       out.set('sort', sort.sort);
       out.set('dir', sort.dir);
     }

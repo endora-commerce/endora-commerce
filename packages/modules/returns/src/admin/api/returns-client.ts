@@ -81,7 +81,7 @@ export const returnsClient = {
     id: string,
     body: {
       resolutionType: string;
-      lines: Array<{ returnCaseItemId: string; approvedRefundAmount: number }>;
+      lines: Array<{ returnCaseItemId: string; approvedRefundAmount: number; deductionKind?: 'fee' | 'damages'; deductionReason?: string }>;
       refundPaymentMethodId?: string;
       createCorrectiveInvoice?: boolean;
       /** Issue #876 — the delivery and surcharge refunds of a consumer's completing withdrawal. */
@@ -89,6 +89,10 @@ export const returnsClient = {
       surchargeRefundAmount?: number;
       /** 180 FR-B33a — how an off-platform case was settled outside the platform. */
       resolutionNote?: string;
+      /** Issue #2903 — what the operator checked themselves. */
+      nothingDoneEarlier?: true;
+      refundNotMade?: true;
+      refundMade?: { reference: string; date: string };
     },
   ): Promise<SettlementResult> =>
     unwrap(apiClient.post<Wrap<SettlementResult>>(`/api/v1/admin/returns/${id}/settlement`, body)),

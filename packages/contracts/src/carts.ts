@@ -139,6 +139,8 @@ export const cartDroppedLineReasonSchema = z.enum([
   'removed_by_conversion',
   /** Feature 155 — the line would leave its product below a minimum (R8). */
   'below_minimum',
+  /** Issue #3376 — a bundle or a grouped set, which is added from its product page. */
+  'composite_product',
 ]);
 export type CartDroppedLineReason = z.infer<typeof cartDroppedLineReasonSchema>;
 
@@ -349,6 +351,23 @@ export const cartPreviousRejectionSchema = z.object({
 export type CartPreviousRejection = z.infer<typeof cartPreviousRejectionSchema>;
 
 /**
+ * Issue #3375 — the buyer changed Organization, and this basket replaced the one
+ * of the Organization they left. Answered from the read that opened it until the
+ * buyer changes the basket; `null` otherwise, and when the old basket was empty.
+ */
+export const cartPreviousOrganizationSchema = z.object({
+  /** How many of the old basket's lines came along, priced for the new Organization. */
+  carriedLineCount: z.number().int().nonnegative(),
+  /** The lines that did not, because they cannot be bought here, with the reason. */
+  skippedLines: z.array(cartDroppedLineSchema),
+  /** The old basket was made from a quote for that Organization, so nothing came along. */
+  quoteLeftBehind: z.boolean(),
+  /** The buyer's role in the new Organization does not allow creating a cart, so nothing came along. */
+  creationNotAllowed: z.boolean().default(false),
+});
+export type CartPreviousOrganization = z.infer<typeof cartPreviousOrganizationSchema>;
+
+/**
  * `specs/182-related-payers/` (FR-110, research R-3) — the cart's *Buying for*
  * context: the payer the cart is bought for, and the terms its link carried when
  * it was set. `null` — the buyer's own Organization. With `terms = 'payer'` every
@@ -406,6 +425,11 @@ export const cartFullPayloadSchema = z.object({
    * without the key parses as `null`.
    */
   previousRejection: cartPreviousRejectionSchema.nullable().default(null),
+  /**
+   * Issue #3375 — see {@link cartPreviousOrganizationSchema}. Additive: a reply
+   * without the key parses as `null`.
+   */
+  previousOrganization: cartPreviousOrganizationSchema.nullable().default(null),
   /**
    * Issue #436 — see {@link cartVatSchema}. Answered by `GET /api/v1/cart`;
    * `null` on the empty basket, on the line-mutation replies and when the read
@@ -522,7 +546,13 @@ export const upsellProductSchema = z.object({
   productName: z.string(),
   productSlug: z.string(),
   productThumbnailUrl: z.string().nullable(),
+  /**
+   * The net price the catalogue shows for the product to this basket's buyer; the lowest one of a
+   * product with variants. `null` for a product sold on request only or that nothing prices.
+   */
   unitPrice: moneySchema.nullable(),
+  /** Issue #3195 — as {@link ProductSummary}'s: the variants differ in price, so `unitPrice` is a "from". */
+  priceVariesByVariant: z.boolean().optional(),
   /**
    * Issue #3164 — the VAT rate this basket is charged for the product, a fraction. Absent or `null`
    * when it could not be resolved: show the net, labelled net.
@@ -1007,8 +1037,11 @@ export interface CartSeedOptions {
 export interface CartSeedUnorderableLine {
   productId: string;
   variantId: string | null;
-  /** `unpriced`: nothing prices it for this customer; `quote_only`: sold on request only. */
-  reason: 'unpriced' | 'quote_only';
+  /**
+   * `unpriced`: nothing prices it for this customer; `quote_only`: sold on request only;
+   * `composite`: a bundle or a grouped set without the products it consists of.
+   */
+  reason: 'unpriced' | 'quote_only' | 'composite';
 }
 
 /**

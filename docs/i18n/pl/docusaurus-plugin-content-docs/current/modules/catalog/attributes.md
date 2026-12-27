@@ -203,8 +203,8 @@ Opcje są uporządkowane według wartości, a liczby w porządku liczbowym.
 Każda opcja pokazuje, ile produktów ma tę wartość wśród produktów pasujących do kategorii strony, jej
 wyszukiwanego tekstu i wszystkich wybranych filtrów z wyjątkiem filtrów atrybutu tej opcji. Wartości
 jednego atrybutu są alternatywami, więc wybranie jednej nie zmienia liczb przy pozostałych; wybranie
-wartości jednego atrybutu zawęża liczby we wszystkich pozostałych atrybutach. Zakres cen nie zmienia
-liczb. Reguły opisuje strona katalogu w sekcji [Liczniki filtrów](../catalog.md#facet-counts).
+wartości jednego atrybutu zawęża liczby we wszystkich pozostałych atrybutach. Zakres cen też je
+zawęża. Reguły opisuje strona katalogu w sekcji [Liczniki filtrów](../catalog.md#facet-counts).
 
 ### Zakładka „Parametry produktu”
 

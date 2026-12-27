@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { AssetReadPort, CustomerAccountReadPort, OrderRecord, ReturnCaseCommandPort, ReturnRefundReadPort } from '@endora-commerce/contracts';
+import type { AssetReadPort, CustomerAccountReadPort, OrderRecord, ReturnCaseCommandPort, ReturnRefundReadPort, UnfinishedSettlementReadPort } from '@endora-commerce/contracts';
 
 import {
   createAssetImageLoader,
+  createPayerNoticeResolver,
   createRecipientEmailResolver,
   createReturnRefundsLookup,
 } from './cross-module-context.js';
@@ -63,6 +64,28 @@ describe('createRecipientEmailResolver', () => {
     await expect(createRecipientEmailResolver(accounts)(ORDER)).rejects.toThrow(
       /MODULE_DISABLED|disabled/,
     );
+  });
+});
+
+describe('createPayerNoticeResolver', () => {
+  const recipients = vi.fn(async () => [{ customerAccountId: 'p1', email: 'p@example.com' }]);
+  const port = () => ({ recipientsOf: recipients, orderPagePath: (id: string) => `/paid-orders/${id}` });
+  const paid = { id: 'o1', payerOrganizationId: 'org-y' } as unknown as OrderRecord;
+
+  it("answers the payer's people and their page", async () => {
+    await expect(createPayerNoticeResolver(() => true, port)(paid)).resolves.toEqual({
+      recipients: [{ customerAccountId: 'p1', email: 'p@example.com' }],
+      orderPagePath: '/paid-orders/o1',
+    });
+    expect(recipients).toHaveBeenCalledWith('org-y');
+  });
+
+  it('answers null without a payer, and with related_payers off, resolving nothing', async () => {
+    const never = () => {
+      throw new ModuleDisabledError('related_payers');
+    };
+    await expect(createPayerNoticeResolver(() => false, never)(paid)).resolves.toBeNull();
+    await expect(createPayerNoticeResolver(() => true, never)({ id: 'o1', payerOrganizationId: null } as never)).resolves.toBeNull();
   });
 });
 
@@ -177,16 +200,36 @@ describe('createReturnRefundsLookup', () => {
     };
   }
 
+  function unfinished(): { resolve: () => UnfinishedSettlementReadPort; resolved: () => number } {
+    let count = 0;
+    return {
+      resolve: () => {
+        count += 1;
+        return {
+          findForOrder: async () => ({ returnCaseId: 'C', reference: 'RMA-7' }),
+          timeZoneFor: async () => 'Europe/Warsaw',
+        };
+      },
+      resolved: () => count,
+    };
+  }
+
+  it('reads the return an invoice waits for from `returns` when it is present (issue #2903)', async () => {
+    const lookup = createReturnRefundsLookup((id) => id === 'returns', port().resolve, commands().resolve, unfinished().resolve);
+    await expect(lookup.unfinishedSettlementFor('o-1')).resolves.toEqual({ returnCaseId: 'C', reference: 'RMA-7' });
+    await expect(lookup.returnsTimeZoneFor('ch')).resolves.toBe('Europe/Warsaw');
+  });
+
   it('reads the complaint money taken off each order line from `returns` when it is present', async () => {
     const p = port();
-    const lookup = createReturnRefundsLookup((id) => id === 'returns', p.resolve, commands().resolve);
+    const lookup = createReturnRefundsLookup((id) => id === 'returns', p.resolve, commands().resolve, unfinished().resolve);
     await expect(lookup.priceReductionsFor('o-1')).resolves.toEqual([{ orderItemId: 'A', gross: '12.30' }]);
     await expect(lookup.returnedQuantitiesFor('o-1')).resolves.toEqual([{ orderItemId: 'A', quantity: 1, discount: '0.00' }]);
   });
 
   it('issues the corrections the order\'s complaints wait for through `returns` when it is present (issue #2754)', async () => {
     const c = commands();
-    const lookup = createReturnRefundsLookup((id) => id === 'returns', port().resolve, c.resolve);
+    const lookup = createReturnRefundsLookup((id) => id === 'returns', port().resolve, c.resolve, unfinished().resolve);
     await expect(lookup.issuePendingCorrections('o-1')).resolves.toEqual({
       issued: [{ returnCaseId: 'C', invoiceId: 'K', number: 'KOR/1' }],
       failed: [],
@@ -197,13 +240,17 @@ describe('createReturnRefundsLookup', () => {
   it('answers as for an order with no case when `returns` is off, resolving nothing', async () => {
     const p = port();
     const c = commands();
-    const lookup = createReturnRefundsLookup(() => false, p.resolve, c.resolve);
+    const u = unfinished();
+    const lookup = createReturnRefundsLookup(() => false, p.resolve, c.resolve, u.resolve);
     await expect(lookup.priceReductionsFor('o-1')).resolves.toEqual([]);
     await expect(lookup.returnedQuantitiesFor('o-1')).resolves.toEqual([]);
     await expect(lookup.refundsFor('o-1')).resolves.toEqual([]);
     await expect(lookup.refundedChargesFor('o-1')).resolves.toEqual({ delivery: '0.00', surcharge: '0.00' });
     await expect(lookup.issuePendingCorrections('o-1')).resolves.toEqual({ issued: [], failed: [] });
     expect(p.resolved()).toBe(0);
+    await expect(lookup.unfinishedSettlementFor('o-1')).resolves.toBeNull();
+    await expect(lookup.returnsTimeZoneFor('ch')).resolves.toBe('UTC');
     expect(c.resolved()).toBe(0);
+    expect(u.resolved()).toBe(0);
   });
 });

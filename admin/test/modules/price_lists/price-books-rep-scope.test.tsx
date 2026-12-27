@@ -58,6 +58,7 @@ beforeEach(() => {
         meta: { page: 1, pageSize: 20, totalCount: VISIBLE.length, creatableAudienceKinds: ['organizations'] },
       };
     }
+    if (path === `${B}/list-views`) return { data: [] };
     if (path === `${B}/targets/currencies`) return { data: { items: [{ code: 'PLN', exposedByChannels: ['b2b_pl'] }] } };
     if (path === `${B}/targets/sales-channels`) return { data: { items: [CATALOG.channel] } };
     if (path === `${B}/targets/customer-groups`) return { data: { items: CATALOG.customerGroups } };
