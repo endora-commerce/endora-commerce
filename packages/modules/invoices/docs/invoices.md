@@ -61,8 +61,11 @@ invoice and a corrective invoice also go to the payer's members with *View order
 the `related_payers` module is on; a debit note goes to the buyer alone. The e-mails that follow this setting leave from a
 queue (issue #3513): `invoices.issued.email` for an invoice and a correction, `returns-notifications` of
 `returns` for a debit note. When the mail server does not answer, the sending is tried again, five times in
-about three minutes, and a restart loses none that is queued; whoever already got the e-mail does not get it
-again. The setting is read anew each time. Two are sent at once, without a queue: the e-mail of an
+about two and a half minutes, and a restart loses none that is queued. A process that stops between storing
+the document and queuing its e-mail sends none; for a number from the accounting system, the system's next
+report of it makes up for that within seven days of the document's creation. A repeated attempt leaves out
+whoever was already told; only a process that stops right after the mail server took a message sends that one
+twice. The setting is read anew each time. Two are sent at once, without a queue: the e-mail of an
 invoice you issue by hand and one you resend, because the screen says what became of it. The PDF is not stored: every download is rendered from the
 document template (see *PDF templates*).
 

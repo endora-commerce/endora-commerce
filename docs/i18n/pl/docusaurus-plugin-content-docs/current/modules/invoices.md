@@ -59,8 +59,11 @@ e-mail o fakturze i o fakturze korygującej dostają też członkowie płatnika 
 za które płacimy*, gdy moduł `related_payers` jest włączony; nota księgowa trafia tylko do
 kupującego. E-maile wysyłane według tego ustawienia wychodzą z kolejki (zgłoszenie #3513): faktura i
 korekta z `invoices.issued.email`, nota księgowa z `returns-notifications` modułu `returns`. Gdy serwer
-poczty nie odpowiada, wysyłka jest ponawiana, pięć razy w ciągu około trzech minut, a restart nie gubi
-żadnej wiadomości z kolejki; kto już dostał e-mail, nie dostaje go drugi raz. Ustawienie jest czytane za
+poczty nie odpowiada, wysyłka jest ponawiana, pięć razy w ciągu około dwóch i pół minuty, a restart nie gubi
+żadnej wiadomości z kolejki. Proces zatrzymany między zapisaniem dokumentu a dodaniem e-maila do kolejki
+nie wysyła go wcale; przy numerze z systemu księgowego nadrabia to ponowne zgłoszenie numeru przez ten
+system, do siedmiu dni od utworzenia dokumentu. Ponowna próba pomija osoby już powiadomione; tylko
+proces zatrzymany tuż po przyjęciu wiadomości przez serwer poczty wysyła ją dwa razy. Ustawienie jest czytane za
 każdym razem od nowa. Od razu, bez kolejki, wychodzą dwa: e-mail o fakturze wystawionej ręcznie i
 wysłany ponownie, bo ekran mówi, co się z nim stało. Plik PDF nie jest przechowywany: każde
 pobranie jest renderowane z szablonu dokumentu (zobacz *Szablony PDF*).

@@ -229,8 +229,11 @@ describe('the queue of the e-mails about an issued document', () => {
     expect(log).toHaveBeenCalledTimes(warnings);
   });
 
-  it('asks the setting again when the job runs', async () => {
-    const { service, sent } = dispatcher({ sendOnIssue: false });
+  it.each([
+    ['the setting was switched off', { sendOnIssue: false }],
+    ['the document was cancelled', { sendOnIssue: true, status: 'cancelled' }],
+  ])('sends nothing when %s before the job runs', async (_label, now) => {
+    const { service, sent } = dispatcher(now);
     await service.sendIssued(DETAIL.id);
     expect(sent).toEqual([]);
   });
