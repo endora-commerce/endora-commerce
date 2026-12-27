@@ -105,8 +105,14 @@ describe('URL keys when a sales channel changes its languages (#3268)', () => {
     expect(error.code).toBe(ERROR_CODES.CHANNEL_LANGUAGE_URL_KEY_CONFLICTS);
     // The product with the Global key is the one a key for the whole channel sets apart.
     expect(error.details).toMatchObject({ total: 1, conflicts: [{ key: text, productId: joined, heldByProductId: stored }] });
+    expect((await resolve(text, 'pl-PL')).data).toMatchObject({ kind: 'product', productId: joined });
     await setKeys(joined, [null, `${text}-own`]);
+    // The old address is the other product's text now: no redirect takes it, to either of the two.
+    expect((await redirects(joined)).filter((at) => at.endsWith(` ${text}`))).toEqual([]);
+    expect((await resolve(text, 'pl-PL')).error?.code).toBe(ERROR_CODES.PRODUCT_NOT_FOUND);
+    expect((await resolve(`${text}-own`, 'pl-PL')).data).toMatchObject({ kind: 'product', productId: joined });
     expect((await offer('pl-PL', 'en-US')).statusCode).toBe(200);
+    expect((await resolve(text, 'en-US')).data).toMatchObject({ kind: 'product', productId: stored });
   });
 
   it('drops the redirect of a key the new language uses, so the other language answers for now, not for good', async () => {

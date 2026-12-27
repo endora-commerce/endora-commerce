@@ -59,6 +59,9 @@ export interface ChannelMembershipAdmissionCheck {
    * Called once ahead of `refusals` when one transaction adds entities to **several** channels, for a
    * check that takes locks: take those of every channel here, in the order the check always uses.
    * Channel by channel, two such calls could wait for each other.
+   *
+   * It may only take locks: it writes nothing and decides nothing. Refusals come from
+   * {@link refusals}, which is asked for every channel afterwards. A check without locks leaves it out.
    */
   prepare?(em: EntityManager, preparation: MembershipAdmissionPreparation): Promise<void>;
   /** The entities that cannot join, at most one refusal each. */

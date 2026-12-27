@@ -171,7 +171,8 @@ registry.register({
 - Jedno wywołanie może dodać encję do kilku kanałów w jednej transakcji (`replaceChannelsForEntity`,
   `copyMemberships`). Sprawdzenie, które zakłada blokady, ma wtedy metodę
   `prepare(em, { channelIds, entityIds })`: jądro woła ją raz przed pytaniem o odmowy, a sprawdzenie
-  zakłada w niej blokady wszystkich kanałów w swojej zwykłej kolejności. Zakładane kanał po kanale
+  zakłada w niej blokady wszystkich kanałów w swojej zwykłej kolejności. Ta metoda tylko zakłada
+  blokady, a odmowy nadal pochodzą z `refusals`. Zakładane kanał po kanale
   mogłyby sprawić, że dwa takie wywołania czekają na siebie nawzajem.
 - Sprawdzenie działa w transakcji wywołującego. Trzymaj blokady jak najkrócej i czytaj na przekazanym
   `em`: gdy inni czekają na Twoją blokadę, drugie połączenie może nie być wolne.
