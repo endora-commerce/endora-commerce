@@ -259,8 +259,17 @@ set-off against the refund.
   storefront, and no reader of invoices, such as `invoiceReadPort`, lists it.
 - **No event.** Issuing a note emits nothing: nothing downstream of invoices,
   a ledger or e-invoicing, may take it for an invoice.
-- **PDF.** A fixed layout, printed in Polish only and drawn on demand; no document
-  template applies.
+- **Languages.** A note is in the languages of the VAT invoice it refers to, and its lines name the
+  products as that invoice does. A note issued before the first VAT invoice has the languages that
+  invoice would have, and the names the order kept (see *The languages of an invoice*). Both are stored
+  on the note (`primaryLanguage`, `secondaryLanguage`, and `secondaryName` on a line). The operator's
+  reason is printed as typed in both. A note issued before this, or for an invoice issued before the
+  two languages, is in Polish only.
+- **PDF.** A fixed layout, drawn on demand; no document template applies. In two languages the labels
+  are beside each other, and in the table and under each sentence the second language stands on its own
+  line, in smaller type. Its texts in a further language are the keys that begin with `debitNote.` and
+  `pdf.` on the *Translations* screen, in English until they are filled in. A note keeps the labels
+  it was issued with, as an invoice does.
 
 A **complaint refunded before the order was invoiced** is a price reduction
 granted after delivery. The VAT invoice charges the goods at full value, and
