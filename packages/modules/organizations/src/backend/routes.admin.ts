@@ -7,6 +7,10 @@ import {
   type ModerationEvaluationListResponse,
   type OrganizationModerationSummary,
   adminPatchOrganizationRequestSchema,
+  adminUpdateAddressRequestSchema,
+  createAddressRequestSchema,
+  type AdminOrganizationAddress,
+  type AddressRecord,
   adminRecoverOrgAccessRequestSchema,
   adminDirectMemberToRoleRequestSchema,
   adminAssignMemberRoleRequestSchema,
@@ -590,8 +594,8 @@ export async function registerOrganizationsAdminRoutes(
     },
   );
 
-  // Org-owned addresses (with ids) — feeds the default-preferences panel's
-  // billing/shipping address pickers on the Organization edit page.
+  // Org-owned addresses (with ids) — the Organization detail's address book and
+  // the default-preferences panel's billing/shipping address pickers.
   if (deps.addressService) {
     const addressService = deps.addressService;
     app.get<{ Params: { id: string } }>(
@@ -599,20 +603,49 @@ export async function registerOrganizationsAdminRoutes(
       { preHandler: [customersRead, organizationInReach] },
       async (request) => {
         const rows = await addressService.list(request.params.id);
-        return {
-          data: rows.map((a) => ({
-            id: a.id,
-            organizationId: a.organizationId,
-            kind: a.kind,
-            recipientName: a.recipientName,
-            street: a.street,
-            city: a.city,
-            postalCode: a.postalCode,
-            country: a.country,
-            phone: a.phone ?? null,
-            isDefault: a.isDefault,
-          })),
-        };
+        return { data: rows.map(serializeAddress) };
+      },
+    );
+
+    // Issue #1294 — an operator edits the address book the storefront uses, through the same port:
+    // its rules (one default per kind, the country, the soft delete) and its audited Commands.
+    const writesAddresses = [requireAdmin('customers:manage'), organizationInReach];
+    app.post<{ Params: { id: string } }>(
+      '/api/v1/admin/organizations/:id/addresses',
+      { preHandler: writesAddresses, schema: { body: createAddressRequestSchema } },
+      async (request, reply) => {
+        const { phone, isDefault, ...body } = createAddressRequestSchema.parse(request.body);
+        const address = await addressService.createAddress(request.params.id, {
+          ...body,
+          ...(phone !== undefined ? { phone } : {}),
+          ...(isDefault !== undefined ? { isDefault } : {}),
+        });
+        reply.status(201);
+        return { data: serializeAddress(address) };
+      },
+    );
+
+    app.patch<{ Params: { id: string; addressId: string } }>(
+      '/api/v1/admin/organizations/:id/addresses/:addressId',
+      { preHandler: writesAddresses, schema: { body: adminUpdateAddressRequestSchema } },
+      async (request) => {
+        const { expectedUpdatedAt, ...changes } = adminUpdateAddressRequestSchema.parse(request.body);
+        const address = await addressService.updateAddress(
+          request.params.id,
+          request.params.addressId,
+          Object.fromEntries(Object.entries(changes).filter(([, value]) => value !== undefined)),
+          expectedUpdatedAt !== undefined ? { expectedUpdatedAt: new Date(expectedUpdatedAt) } : {},
+        );
+        return { data: serializeAddress(address) };
+      },
+    );
+
+    app.delete<{ Params: { id: string; addressId: string } }>(
+      '/api/v1/admin/organizations/:id/addresses/:addressId',
+      { preHandler: writesAddresses },
+      async (request, reply) => {
+        await addressService.deleteAddress(request.params.id, request.params.addressId);
+        return reply.status(204).send();
       },
     );
   }
@@ -1513,6 +1546,22 @@ export async function registerOrganizationsAdminRoutes(
 }
 
 /** The published `adminOrganizationSchema` (issue #599). */
+function serializeAddress(a: AddressRecord): AdminOrganizationAddress {
+  return {
+    id: a.id,
+    organizationId: a.organizationId,
+    kind: a.kind,
+    recipientName: a.recipientName,
+    street: a.street,
+    city: a.city,
+    postalCode: a.postalCode,
+    country: a.country,
+    phone: a.phone ?? null,
+    isDefault: a.isDefault,
+    updatedAt: a.updatedAt.toISOString(),
+  };
+}
+
 function serializeOrg(o: Organization): AdminOrganization {
   return {
     id: o.id,

@@ -119,6 +119,7 @@
   "detail.org.detach.done": "{name} is no longer in {organization} and now has their own personal account.",
   "detail.group.set": "Set",
   "detail.addresses.title": "Addresses",
+  "detail.addresses.editOnOrganization": "Edit the addresses on the organization",
   "detail.addresses.empty": "No addresses in the Organization address book.",
   "detail.addresses.default": "default",
   "detail.addresses.kind.delivery": "Delivery",

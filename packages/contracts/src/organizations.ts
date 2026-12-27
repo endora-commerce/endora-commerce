@@ -586,8 +586,39 @@ export const createAddressRequestSchema = z.object({
 });
 export type CreateAddressRequest = z.infer<typeof createAddressRequestSchema>;
 
-export const updateAddressRequestSchema = createAddressRequestSchema.partial();
+export const updateAddressRequestSchema = createAddressRequestSchema.partial().extend({
+  /** `null` removes the phone number. */
+  phone: z.string().max(32).nullable().optional(),
+});
 export type UpdateAddressRequest = z.infer<typeof updateAddressRequestSchema>;
+
+/**
+ * Platform admin — `PATCH /admin/organizations/:id/addresses/:addressId`. An address keeps its
+ * kind, so `kind` is refused rather than ignored.
+ */
+export const adminUpdateAddressRequestSchema = updateAddressRequestSchema
+  .omit({ kind: true })
+  .extend({
+    /** The `updatedAt` the address was read at; `409 VERSION_CONFLICT` when it was changed since. */
+    expectedUpdatedAt: z.string().datetime({ offset: true }).optional(),
+  })
+  .strict();
+export type AdminUpdateAddressRequest = z.infer<typeof adminUpdateAddressRequestSchema>;
+
+/** One address of `/admin/organizations/:id/addresses`. */
+export interface AdminOrganizationAddress {
+  id: string;
+  organizationId: string;
+  kind: z.infer<typeof addressKindSchema>;
+  recipientName: string;
+  street: string;
+  city: string;
+  postalCode: string;
+  country: string;
+  phone: string | null;
+  isDefault: boolean;
+  updatedAt: string;
+}
 
 /**
  * The account details an invitee supplies. The body of

@@ -119,6 +119,7 @@
   "detail.org.detach.done": "{name} nie należy już do {organization} i ma teraz własne konto osobiste.",
   "detail.group.set": "Ustaw",
   "detail.addresses.title": "Adresy",
+  "detail.addresses.editOnOrganization": "Edytuj adresy na stronie organizacji",
   "detail.addresses.empty": "Brak adresów w książce adresowej organizacji.",
   "detail.addresses.default": "domyślny",
   "detail.addresses.kind.delivery": "Dostawa",
