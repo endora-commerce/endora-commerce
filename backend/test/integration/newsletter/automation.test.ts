@@ -179,7 +179,6 @@ describe('newsletter automations (US4)', () => {
   it('asks for the product links of the automation\'s channel and language (issue #3269)', async () => {
     const asked: unknown[] = [];
     svc = new NewsletterAutomationService({
-      audience: new NewsletterAudienceResolver(() => db.em(), async () => null),
       ...(svc as unknown as { deps: ConstructorParameters<typeof NewsletterAutomationService>[0] }).deps,
       content: new NewsletterContentService({
         catalogLinks: async (input) => {
@@ -829,7 +828,6 @@ describe('newsletter automations (US4)', () => {
     /** The same service with some of its parts replaced. */
     const withDeps = (over: Partial<ConstructorParameters<typeof NewsletterAutomationService>[0]>) =>
       new NewsletterAutomationService({
-        audience: new NewsletterAudienceResolver(() => db.em(), async () => null),
         ...(svc as unknown as { deps: ConstructorParameters<typeof NewsletterAutomationService>[0] }).deps,
         ...over,
       });
