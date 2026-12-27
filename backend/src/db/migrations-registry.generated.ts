@@ -538,6 +538,7 @@ import { Migration20261226T082347ReturnsSettlementDecision } from '@endora-comme
 import { Migration20261226T091959ReturnsCaseLanguage } from '@endora-commerce/mod-returns/migrations';
 import { Migration20261226T151200ReturnsRefundCreditDebtLowered } from '@endora-commerce/mod-returns/migrations';
 import { Migration20261226T165000ReturnsRefundCorrectionReplaced } from '@endora-commerce/mod-returns/migrations';
+import { Migration20261227T182000ReturnsRefundPayout } from '@endora-commerce/mod-returns/migrations';
 
 // ── search ──────────────────────────────────────────────────────────────────
 import { Migration20260501T123145SearchPhraseRecordsInit } from '@endora-commerce/mod-search/migrations';
@@ -1098,6 +1099,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('returns', Migration20261226T091959ReturnsCaseLanguage),
   migration('returns', Migration20261226T151200ReturnsRefundCreditDebtLowered),
   migration('returns', Migration20261226T165000ReturnsRefundCorrectionReplaced),
+  migration('returns', Migration20261227T182000ReturnsRefundPayout),
 
   // ── search ──────────────────────────────────────────────────────────────────
   migration('search', Migration20260501T123145SearchPhraseRecordsInit),

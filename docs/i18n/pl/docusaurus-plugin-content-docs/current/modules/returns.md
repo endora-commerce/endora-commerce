@@ -49,6 +49,7 @@ rozliczenia zamyka jej rozliczenie: żadne z nich nie ma przycisku *Przenieś do
 | `GET\|POST /api/v1/admin/returns/:id/settlement` | administrator | Wstępne wypełnienie / wykonanie rozliczenia |
 | `PUT /api/v1/admin/returns/:id/delivery-refused` | administrator | Oznaczenie, że przyjęcia przesyłki zwrotu odmówiono i towar nie został doręczony, albo usunięcie oznaczenia, przed rozliczeniem (zob. *Odmowa przyjęcia przesyłki*) |
 | `PUT /api/v1/admin/returns/:id/corrective-invoice/replacement` | administrator (`returns:write`) | Wpisanie albo poprawienie numeru i daty dokumentu, który zastępuje fakturę korygującą czekającą na wystawienie (zob. *Rozliczenie rozpoczęte i niedokończone*) |
+| `PUT /api/v1/admin/returns/:id/refund-payout` | administrator (`returns:write`) | Potwierdzenie, że zwrot wysyłany samodzielnie wypłacono (`paidOut: true`), albo cofnięcie potwierdzenia (`false`; zob. *Zwrot wypłacany przez człowieka*) |
 | `POST /api/v1/admin/returns/:id/debit-note` | administrator (`returns:write`) | Wystawienie noty księgowej odszkodowania rozliczonej sprawy, której wystawienie się nie udało albo która czekała na moduł `invoices` (zob. *Opłata albo odszkodowanie potrącone na pozycji zwrotu*) |
 | `POST\|DELETE /api/v1/admin/returns/:id/alternative-consent` | administrator | Zapisanie / wycofanie zgody konsumenta na inne rozliczenie niż zwrot pieniędzy (zob. *Odstąpienie konsumenta od umowy*) |
 | `GET\|POST /api/v1/admin/returns/:id/comments` | administrator | Lista / dodanie komentarza (widoczność i powiadomienie; zob. *Powiadomienia*) |
@@ -956,6 +957,28 @@ czy wystawiana jest faktura korygująca, oraz dzień. Zamknięcie sprawy usuwa t
 
 Usunięcie danych osobowych klienta usuwa powody z otwartej decyzji; rozliczenie nadal można dokończyć.
 
+## Zwrot wypłacany przez człowieka {#refund-payout}
+
+Rozliczenie od razu odnotowuje zwrot pieniędzy, ale samodzielnie wysyła je tylko bramka
+płatnicza. Zwrot przelewem, zwrot, który bramka zostawiła sklepowi (`pending_manual`), i środki,
+które nie podniosły limitu kredytowego, wysyła później człowiek. Strona sprawy pokazuje wtedy
+*Wypłata zwrotu* z kwotą do wysłania, bez tego, co tylko obniżyło dług na limicie kredytowym:
+
+- *Oznacz jako wypłacone* zapisuje, kiedy i kto to potwierdził. Potwierdzenie złożone dwa razy albo
+  z dwóch okien zachowuje pierwszą datę. *Cofnij potwierdzenie* ją usuwa.
+- Zwrot wykonany przez bramkę niczego tu nie pokazuje i nie da się go potwierdzić
+  (`409 RETURN_REFUND_STATEMENT_REFUSED`, `no_payout_due`). Rozliczenie dokończone z oświadczeniem, że
+  zwrot wypłacono ręcznie, jest nim potwierdzone.
+- Przy zwrocie pozostawionym jako `pending_manual` pierwsze potwierdzenie trafia też do modułu
+  `payments` (`statePaidByHand`), więc żadna bramka nie zostanie o niego później poproszona i liczy się
+  on do tego, ile można jeszcze zwrócić z płatności. Cofnięcie potwierdzenia tego nie zmienia:
+  pieniądze nadal trzeba wysłać samodzielnie. Gdy moduł `payments` jest wyłączony, takiego zwrotu nie
+  można potwierdzić.
+- Stan rozliczenia, status sprawy i dokumenty się nie zmieniają, nie wychodzi żaden e-mail, a kupujący
+  niczego z tego nie widzi.
+- Spośród zwrotów rozliczonych, zanim zaczęto to zapisywać, o potwierdzenie proszą tylko te
+  pozostawione jako `pending_manual`. Przy pozostałych nic nie mówi, kto je wysłał.
+
 ## Odmowy
 
 Każda odmowa poniżej ma własny kod i zdanie po angielsku i po polsku, które wymienia wartości z
@@ -978,7 +1001,7 @@ zmienił. Kod statusu trafia do `details.statusCode`, bo `details.code` jest mie
 | `RETURN_EARLIER_ATTEMPT_UNKNOWN` | `409` | trasa rozliczenia — sprawa zgłoszona przed aktualizacją może kryć wcześniejszą próbę, a moduł, który by to wiedział, jest wyłączony; wyślij `nothingDoneEarlier: true`, aby oświadczyć, że niczego nie zrobiono | `code` (`payments`, `credit_limits` albo `invoices`, pierwszy z nich), `modules`, `reference`, `returnCaseId` |
 | `RETURN_CORRECTION_WAIVER_REFUSED` | `409` | trasa rozliczenia z `withoutCorrectiveInvoice` oraz trasa dokumentu zastępczego — sprawy nie można zostawić bez faktury korygującej | `code` (`not_started`, `correction_possible`, `money_not_moved`, `future_date`, `not_to_issue`), `returnCaseId` |
 | `RETURN_PAYOUT_MISMATCH` | `422` | trasa rozliczenia — `payoutAmount`, czyli kwota, jakiej wypłaty żądanie oczekuje, nie jest kwotą do wypłaty; reszta obniża dług na limicie kredytowym | `requested`, `payable`, `lowered`, `currency` |
-| `RETURN_REFUND_STATEMENT_REFUSED` | `409` | trasa rozliczenia (`refundMade`, `refundNotMade`) i `POST …/refund-statement` — oświadczenie o zwrocie pieniędzy w tej sprawie nie zgadza się z tym, co wiadomo | `code` (`partly_reported`, `corrected`, `invoices_off`, `none_unconfirmed`, `future_date`, `case_open`, `before_request` albo `already_stated`), `returnCaseId`, przy `partly_reported` także `amount`, `reported`, `currency`, a przy `already_stated` `statedBy` i `statedOn` |
+| `RETURN_REFUND_STATEMENT_REFUSED` | `409` | trasa rozliczenia (`refundMade`, `refundNotMade`), `POST …/refund-statement` i `PUT …/refund-payout` — oświadczenie o zwrocie pieniędzy w tej sprawie nie zgadza się z tym, co wiadomo | `code` (`partly_reported`, `corrected`, `invoices_off`, `none_unconfirmed`, `future_date`, `case_open`, `before_request`, `already_stated`, `no_payout_due` albo `gateway_asked`), `returnCaseId`, przy `partly_reported` także `amount`, `reported`, `currency`, a przy `already_stated` `statedBy` i `statedOn` |
 | `RETURN_REFUND_EXCEEDS_PAID` | `422` | ta sama trasa — zwrot wyższy niż dopuszczalny, dla pozycji albo, z `code` `delivery` / `surcharge`, dla opłaty | `returnCaseItemId` (pozycja), `requested`, `maximum`, `currency` |
 | `RETURN_REFUND_GATEWAY_FAILED` | `502` | ta sama trasa — bramka płatności odrzuciła zwrot; nic nie zostaje rozliczone. Z `code` `unconfirmed` nic nie potwierdza, że pieniądze nie ruszyły, i rozliczenie pozostaje otwarte | `code`, `settlementState`, `failureReason` (słowa bramki), `providerDetails` |
 | `RETURN_STATUS_CODE_TAKEN` | `409` | `POST /api/v1/admin/returns/statuses` — inny status ma już ten kod | `statusCode` |
@@ -1152,7 +1175,8 @@ noty księgowej; `return.status_changed` zapisuje status i to, czy podano powód
 `return_case.corrective_invoice.record` zapisuje wynik, do którego przeszła oczekująca, nieudana albo
 pozostawiona przez 0.115.0 jako `not_due` korekta reklamacji, zwrot pieniędzy i korektę przez identyfikator oraz to, czy wystawiła ją faktura
 zamówienia, czy operator; `return_case.debit_note.record` zapisuje notę księgową wystawioną ze
-sprawy: wynik przed zmianą i identyfikator noty. Kwoty
+sprawy: wynik przed zmianą i identyfikator noty; `return_case.refund_payout.record` zapisuje, czy
+wypłata zwrotu jest potwierdzona, przed zmianą i po niej, oraz identyfikator zwrotu. Kwoty
 są w sprawie i w jej zwrocie pieniędzy. Powód podany przy zmianie statusu trafia do zdarzeń statusu, które
 ta zmiana emituje, i nie jest zapisywany nigdzie indziej. Oznaczenie odmowy przyjęcia przesyłki albo
 jego usunięcie (`return_case.delivery_refused.set`) zapisuje oznaczenie przed zmianą i po niej; żądanie,
@@ -1204,8 +1228,8 @@ importy wnętrza innych modułów:
 - `OrganizationDetailsPort` (organizations) — czy organizacja zamówienia jest organizacją osobistą
   (B2C), od czego zależy, czy odstąpienie zwraca dostawę i dopłatę.
 - `PaymentRefundPort` (payments) — wykonanie zwrotu, odpowiedź `pending_manual`, gdy nie ma
-  integracji z operatorem płatności, albo odmowa, gdy bramka, która przyjęła płatność, jest
-  wyłączona.
+  integracji z operatorem płatności, informacja `moneySent`, że nikt nie musi już wysyłać pieniędzy, albo
+  odmowa, gdy bramka, która przyjęła płatność, jest wyłączona.
 - `CorrectiveInvoicePort` (invoices) — utworzenie faktury `correction` albo odpowiedź, że korekta nie
   jest potrzebna, bo zamówienie nie ma faktury. Odstąpienie konsumenta zamykające zamówienie
   podaje też zwracaną dostawę i dopłatę (`charges`).
@@ -1326,6 +1350,11 @@ Migracja `20261226T165000_returns_refund_correction_replaced.ts` dodaje
 `refunds.correction_replaced_by_number` i `correction_replaced_by_date`, `null` dla każdego istniejącego
 zwrotu pieniędzy, oraz wynik `replaced`. Jej wycofanie usuwa obie kolumny i zapisuje `not_requested`
 przy zwrotach, których korektę zastąpił dokument.
+
+Migracja `20261227T182000_returns_refund_payout.ts` dodaje `refunds.payout_due`, `true` dla
+istniejących zwrotów pozostawionych jako `pending_manual`, oraz `paid_out_at` i
+`paid_out_by_admin_user_id`, `null` dla każdego istniejącego zwrotu (zob. *Zwrot wypłacany przez
+człowieka*). Jej wycofanie usuwa trzy kolumny wraz z potwierdzeniami.
 
 ## Po scaleniu organizacji {#when-organizations-are-merged}
 

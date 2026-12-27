@@ -1365,7 +1365,7 @@ export class ReturnSettlementService {
         gatewayOutcome = await this.#asked(rc, plan, attempt.decidedNow, async () => {
           if (plan.lowersDebt) paidPart = await this.#lowerDebt(rc, context, plan);
           // Nothing to pay out: all of it lowered the debt, or nothing is refunded at all.
-          if (paidPart === 0) return { state: 'issued' };
+          if (paidPart === 0) return { state: 'issued', moneySent: true };
           const refund = {
             orderId: orderIdOf(rc),
             amount: paidPart,
@@ -1380,7 +1380,7 @@ export class ReturnSettlementService {
           // Issue #3412 — paid by hand, on the operator's word: no gateway is asked for it, and `payments`
           // is told, so nobody pays it again.
           if (!(await this.deps.paymentRefund.statePaidByHand(refund))) throw correctionWaiverRefused(rc, 'money_not_moved');
-          return { state: 'issued', providerDetails: { statedByOperator: true } };
+          return { state: 'issued', moneySent: true, providerDetails: { statedByOperator: true } };
         });
         if (gatewayOutcome.state === 'failed') {
           // Anything less than a confirmed refusal may have paid: the decision
@@ -1466,6 +1466,9 @@ export class ReturnSettlementService {
             'not_requested' as Refund['correctiveInvoiceOutcome'],
           correctionReplacedByNumber: waiver?.document?.number ?? null,
           correctionReplacedByDate: waiver?.document?.date ?? null,
+          payoutDue: false,
+          paidOutAt: null as Date | null,
+          paidOutByAdminUserId: null as string | null,
         }
       : null;
 
@@ -1485,6 +1488,14 @@ export class ReturnSettlementService {
         refundFields.creditLimitTopupApplied = creditApplied ?? false;
         result.creditLimitTopupApplied = creditApplied ?? false;
         result.refund = { settlementState: refundFields.settlementState };
+      }
+
+      // Issue #905 — the money that a person sends, until an operator confirms that it went out.
+      refundFields.payoutDue =
+        paidPart > 0 && (waiver?.paidByHand === true || !(refundFields.settlementState === 'issued' && (creditApplied || gatewayOutcome?.moneySent)));
+      if (waiver?.paidByHand && refundFields.payoutDue) {
+        refundFields.paidOutAt = new Date();
+        refundFields.paidOutByAdminUserId = attempt.adminUserId;
       }
 
       if (waiver) {

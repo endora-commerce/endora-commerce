@@ -439,6 +439,23 @@ export const returnCreditDebtSchema = z.object({
 });
 export type ReturnCreditDebt = z.infer<typeof returnCreditDebtSchema>;
 
+/**
+ * Issue #905 — a settled case whose money a person at the shop sends: a bank
+ * transfer, or anything no payment gateway sent. `amount` is what goes out,
+ * without what only lowered a debt. `paidOutAt`: when an operator confirmed
+ * that they sent it, `null` until then; `by` names them.
+ */
+export const returnRefundPayoutSchema = z.object({
+  amount: z.number().finite().positive(),
+  paidOutAt: isoDateTimeSchema.nullable(),
+  by: z.string().nullable(),
+});
+export type ReturnRefundPayout = z.infer<typeof returnRefundPayoutSchema>;
+
+/** `PUT /admin/returns/:id/refund-payout`: `true` confirms the payout, `false` takes the confirmation back. */
+export const refundPayoutRequestSchema = z.object({ paidOut: z.boolean() }).strict();
+export type RefundPayoutRequest = z.infer<typeof refundPayoutRequestSchema>;
+
 export const returnCaseDetailSchema = returnCaseSummarySchema.extend({
   salesChannelId: uuidSchema,
   /** `null` = a guest case (181). */
@@ -457,6 +474,8 @@ export const returnCaseDetailSchema = returnCaseSummarySchema.extend({
    * replacement or repair, which corrects no document and is not an outcome of
    * "not requested" (D-92).
    */
+  /** Issue #905 — set when a person sends the case's money. The operator's view only. */
+  refundPayout: returnRefundPayoutSchema.optional(),
   correctiveInvoice: returnCaseCorrectiveInvoiceSchema.nullable(),
   /**
    * Issue #3395 — on a case settled with money, when it lowered a debt on a credit limit, or when a
@@ -1639,6 +1658,13 @@ export interface PaymentRefundResult {
    * duplicate, or has an expired key does not say it.
    */
   nothingMoved?: true;
+  /**
+   * Issue #905 — with `issued`: the money went out, so nobody has to send it. The
+   * platform's `payments` sets it for every refund a gateway made; the gateway's
+   * handler does not. Without it an `issued` refund is one that a person sends,
+   * and the case asks the operator to confirm the payout.
+   */
+  moneySent?: true;
   externalReference?: string | null;
   providerDetails?: Record<string, unknown>;
   failureReason?: string;

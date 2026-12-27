@@ -171,7 +171,9 @@ export function refundStatementRefused(
     | 'future_date'
     | 'case_open'
     | 'before_request'
-    | 'already_stated',
+    | 'already_stated'
+    | 'no_payout_due'
+    | 'gateway_asked',
   refund: RefundUnconfirmed | null = null,
   more: Record<string, string> = {},
 ): HttpError {

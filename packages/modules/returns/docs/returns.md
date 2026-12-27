@@ -50,6 +50,7 @@ settlement form is shown for is resolved by settling it: neither has a *Move to 
 | `GET\|POST /api/v1/admin/returns/:id/settlement` | admin | Prefill / execute settlement |
 | `PUT /api/v1/admin/returns/:id/delivery-refused` | admin | Mark a return's parcel refused and never delivered, or clear the mark, before settlement (see *A parcel refused and never delivered*) |
 | `PUT /api/v1/admin/returns/:id/corrective-invoice/replacement` | admin (`returns:write`) | Enter, or correct, the number and date of the document that replaces a corrective invoice still to be issued (see *A settlement started and not finished*) |
+| `PUT /api/v1/admin/returns/:id/refund-payout` | admin (`returns:write`) | Confirm that a refund sent by hand was paid out (`paidOut: true`), or take that back (`false`; see *A refund that a person pays out*) |
 | `POST /api/v1/admin/returns/:id/debit-note` | admin (`returns:write`) | Issue the debit note of a settled case's damages that failed or waited for `invoices` (see *Fee or damages withheld on a return line*) |
 | `POST\|DELETE /api/v1/admin/returns/:id/alternative-consent` | admin | Record / revoke the consumer's consent to a resolution other than a refund (see *Consumer withdrawal*) |
 | `GET\|POST /api/v1/admin/returns/:id/comments` | admin | List / add comment (visibility + notify; see *Notifications*) |
@@ -1082,6 +1083,27 @@ issued, and the day. Closing the case clears it.
 Erasing the customer's personal data removes the reasons from an open decision;
 the settlement still finishes.
 
+## A refund that a person pays out {#refund-payout}
+
+A settlement records a refund at once, but only a payment gateway sends the money by
+itself. A refund by bank transfer, one the gateway left to the shop (`pending_manual`), and
+a credit that raised no credit limit are sent by a person, later. The case page then shows
+*Refund payout* with the amount to send, without what only lowered a debt on a credit limit:
+
+- *Mark as paid out* records when it was confirmed and by whom. Confirmed twice, or from two
+  windows, it keeps the first date. *Take back the confirmation* clears it.
+- A refund that a gateway made shows nothing here and cannot be confirmed
+  (`409 RETURN_REFUND_STATEMENT_REFUSED`, `no_payout_due`). A settlement finished with the
+  statement that the refund was paid by hand is confirmed by it.
+- For a refund left as `pending_manual`, the first confirmation also tells `payments`
+  (`statePaidByHand`), so no gateway is asked for it later and it counts against what the
+  payment can still refund. Taking the confirmation back leaves that as it is: the money is
+  still to be sent by hand. While `payments` is switched off, such a refund cannot be confirmed.
+- The settlement state, the case's status and the documents do not change, no e-mail is sent,
+  and the buyer is not shown any of it.
+- Of the refunds settled before this was recorded, only those left as `pending_manual` ask for
+  a confirmation. Nothing on the others says who sent them.
+
 ## Refusals
 
 Each refusal below has its own code and a sentence in English and Polish,
@@ -1106,7 +1128,7 @@ unchanged. The status code travels as `details.statusCode`, because
 | `RETURN_EARLIER_ATTEMPT_UNKNOWN` | `409` | the settlement route — a case filed before the upgrade may hold an earlier attempt, and a module that would know is switched off; send `nothingDoneEarlier: true` to state that nothing was done | `code` (`payments`, `credit_limits` or `invoices`, the first of them), `modules`, `reference`, `returnCaseId` |
 | `RETURN_CORRECTION_WAIVER_REFUSED` | `409` | the settlement route with `withoutCorrectiveInvoice`, and the replacement route — the case cannot go without its corrective invoice | `code` (`not_started`, `correction_possible`, `money_not_moved`, `future_date`, `not_to_issue`), `returnCaseId` |
 | `RETURN_PAYOUT_MISMATCH` | `422` | the settlement route — `payoutAmount`, what the request expects a refund to pay out, is not what is to be paid out; the rest lowers a debt on a credit limit | `requested`, `payable`, `lowered`, `currency` |
-| `RETURN_REFUND_STATEMENT_REFUSED` | `409` | the settlement route (`refundMade`, `refundNotMade`) and `POST …/refund-statement` — what the request states about the case's refund does not agree with what is known | `code` (`partly_reported`, `corrected`, `invoices_off`, `none_unconfirmed`, `future_date`, `case_open`, `before_request` or `already_stated`), `returnCaseId`, with `partly_reported` `amount`, `reported`, `currency`, and with `already_stated` `statedBy`, `statedOn` |
+| `RETURN_REFUND_STATEMENT_REFUSED` | `409` | the settlement route (`refundMade`, `refundNotMade`), `POST …/refund-statement` and `PUT …/refund-payout` — what the request states about the case's refund does not agree with what is known | `code` (`partly_reported`, `corrected`, `invoices_off`, `none_unconfirmed`, `future_date`, `case_open`, `before_request`, `already_stated`, `no_payout_due` or `gateway_asked`), `returnCaseId`, with `partly_reported` `amount`, `reported`, `currency`, and with `already_stated` `statedBy`, `statedOn` |
 | `RETURN_REFUND_EXCEEDS_PAID` | `422` | the same route — a refund above what may be refunded, for a line or, with `code` `delivery` / `surcharge`, a charge | `returnCaseItemId` (a line), `requested`, `maximum`, `currency` |
 | `RETURN_REFUND_GATEWAY_FAILED` | `502` | the same route — the payment gateway refused the refund; nothing is settled. With `code` `unconfirmed`, nothing confirms that no money moved, and the settlement stays open | `code`, `settlementState`, `failureReason` (the gateway's words), `providerDetails` |
 | `RETURN_STATUS_CODE_TAKEN` | `409` | `POST /api/v1/admin/returns/statuses` — another status has the code | `statusCode` |
@@ -1309,7 +1331,9 @@ each reduced line's deduction kind, and the debit note's outcome and id;
 waiting, failed or 0.115.0 `not_due` correction moved to, with the refund and the correction by id
 and whether the order's invoice or an operator issued it;
 `return_case.debit_note.record` records a debit note issued from the case, the
-outcome before and the note's id. The
+outcome before and the note's id;
+`return_case.refund_payout.record` records whether a refund's payout is confirmed, before
+and after, and the refund's id. The
 amounts are on the case and its refund. A reason given with a status change is
 passed to the status events that change emits and
 is not recorded anywhere else. Marking a parcel
@@ -1367,7 +1391,8 @@ internal imports:
   is a personal one (B2C), which decides whether a withdrawal refunds the
   delivery and the surcharge.
 - `PaymentRefundPort` (payments) — issue the refund, answer `pending_manual`
-  where no PSP integration exists, or refuse when the gateway that took the
+  where no PSP integration exists, say with `moneySent` that nobody has to send
+  the money, or refuse when the gateway that took the
   payment is switched off.
 - `CorrectiveInvoicePort` (invoices) — create a `correction` invoice, or answer
   that none is due because the order carries no invoice to correct. A
@@ -1499,6 +1524,11 @@ Migration `20261226T165000_returns_refund_correction_replaced.ts` adds
 `refunds.correction_replaced_by_number` and `correction_replaced_by_date`, `null` for
 every existing refund, and the outcome `replaced`. Rolling it back drops both columns
 and records `not_requested` for the refunds whose correction was replaced.
+
+Migration `20261227T182000_returns_refund_payout.ts` adds `refunds.payout_due`, `true` for
+the existing refunds left as `pending_manual`, and `paid_out_at` and
+`paid_out_by_admin_user_id`, `null` for every existing refund (see *A refund that a person
+pays out*). Rolling it back drops the three columns, with the confirmations.
 
 ## When organizations are merged {#when-organizations-are-merged}
 
