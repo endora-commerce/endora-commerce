@@ -314,6 +314,17 @@ export const modulePermissionDeclarationSchema = z.object({
    * needs, and advising more is the direction that cannot strand anybody.
    */
   requires: z.array(z.string().min(1).max(120)).optional(),
+  /**
+   * Groups of codes of which a role holding this one needs **one** each —
+   * issue #3238. `requires` is all-of, so it cannot say that `rfqs:see_all`
+   * works beside either `rfqs:read` or `rfqs:handle`; naming one of them there
+   * would advise every holder of the other to add a code it does not need.
+   *
+   * Advisory on the same terms as `requires`. A group with no code held is
+   * advised through its **first** code the catalogue offers, so list the
+   * smallest grant first. A shared code keeps every declarer's groups.
+   */
+  requiresAnyOf: z.array(z.array(z.string().min(1).max(120)).min(1)).optional(),
 });
 export type ModulePermissionDeclaration = z.infer<typeof modulePermissionDeclarationSchema>;
 
@@ -339,6 +350,8 @@ export const permissionCatalogueEntrySchema = z.object({
   owners: z.array(z.string().min(1).max(64)).min(1),
   /** {@link modulePermissionDeclarationSchema}'s `requires`, merged. */
   requires: z.array(z.string().min(1).max(120)).optional(),
+  /** {@link modulePermissionDeclarationSchema}'s `requiresAnyOf`, every declarer's groups. */
+  requiresAnyOf: z.array(z.array(z.string().min(1).max(120)).min(1)).optional(),
 });
 export type PermissionCatalogueEntry = z.infer<typeof permissionCatalogueEntrySchema>;
 
@@ -361,6 +374,10 @@ export type PermissionCatalogueEntry = z.infer<typeof permissionCatalogueEntrySc
  *   author by the inventory, not to the operator.
  * - a `'*'` role holds everything, so it is advised nothing.
  *
+ * A `requiresAnyOf` group is met by any one of its codes; a group with none
+ * held is advised through its first code the catalogue offers, and a group
+ * offering none is skipped like any other requirement with no row.
+ *
  * Nothing here refuses anything: the caller renders a suggestion, and a role
  * saved without it is saved.
  */
@@ -377,6 +394,11 @@ export function missingPermissionRequirements(
     for (const requirement of row.requires ?? []) {
       if (held.has(requirement) || !offered.has(requirement)) continue;
       missing.add(requirement);
+    }
+    for (const group of row.requiresAnyOf ?? []) {
+      if (group.some((code) => held.has(code))) continue;
+      const first = group.find((code) => offered.has(code));
+      if (first !== undefined) missing.add(first);
     }
   }
   return [...missing].sort();
