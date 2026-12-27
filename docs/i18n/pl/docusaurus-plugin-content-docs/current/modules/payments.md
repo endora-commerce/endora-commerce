@@ -204,6 +204,19 @@ rozpoznane, a gdy zamówienie ma już opłaconą płatność, zwrot się do niej
 `payment.received.v1`, `payment.failed.v1`, `payment.refunded.v1`. Są to zdarzenia działającej w
 procesie szyny zdarzeń; żadne z nich nie jest dostarczane do webhooków wychodzących.
 
+## Zamówienia bez kwoty do zapłaty {#nothing-to-pay}
+
+Zamówienie z sumą 0, na przykład po rabacie na cały koszyk, jest opłacone w chwili złożenia, przy
+każdej metodzie płatności:
+
+- jego płatność jest zapisana z kwotą 0 i statusem `paid`;
+- zamówienie ma status `statusOnSuccess` metody, jeśli cykl życia zamówienia prowadzi do niego ze
+  `statusOnPending`, a w przeciwnym razie `statusOnPending`;
+- adapter płatności nie jest wywoływany, limit kredytowy nie jest obciążany, a kupujący nie dostaje
+  danych do przelewu. Metoda z limitem kredytowym nadal wymaga limitu w walucie zamówienia;
+- `payment.received.v1` jest emitowane po zapisaniu zamówienia, więc przesyłka, która czeka na
+  płatność, zostaje utworzona. E-mail o płatności nie jest wysyłany.
+
 ## Punkty rozszerzenia
 
 - **Nowa bramka płatności** — dostarcz moduł, który implementuje `PaymentAdapter` i przekazuje go

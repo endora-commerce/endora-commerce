@@ -227,6 +227,19 @@ the order has a paid one.
 events on the in-process event bus; none of them is delivered to outbound
 webhooks.
 
+## Orders with nothing to pay {#nothing-to-pay}
+
+An order whose total is 0, for example after a discount of the whole basket, is paid at the moment
+it is placed, with every payment method:
+
+- its payment is recorded with an amount of 0 and the status `paid`;
+- the order stands at the method's `statusOnSuccess` if the order lifecycle leads there from
+  `statusOnPending`, and otherwise at `statusOnPending`;
+- the payment adapter is not called, nothing is drawn from a credit limit, and the buyer gets no
+  transfer details. The credit-limit method still needs a credit limit in the order's currency;
+- `payment.received.v1` is emitted once the order is saved, so a shipment that waits for the payment
+  is created. The payment e-mail is not sent.
+
 ## Extension points
 
 - **New gateway** — ship a module that implements `PaymentAdapter` and

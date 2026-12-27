@@ -3,6 +3,7 @@
 // admin-editable template to the order's customer. Best-effort; event-bus
 // dispatch isolates handler errors.
 
+import { compareDecimals } from '@endora-commerce/contracts';
 import type {
   AdminI18nTranslatePort,
   CustomerAccountReadPort,
@@ -43,6 +44,8 @@ export type PaymentEmailNotSentReason =
    * buyer "paid" or "failed" would contradict the order they see.
    */
   | 'payment_status_differs'
+  /** The order's total is 0: nobody paid anything, so there is no payment to tell of (issue #3575). */
+  | 'nothing_to_pay'
   /** The operator switched the `payment_status_changed` e-mail off. */
   | 'deactivated'
   /** No mailer is wired behind the sender. */
@@ -119,6 +122,7 @@ export class PaymentEmailNotifier {
       // brought us here is true about the Payment row, not necessarily about
       // the order (a late decline on an order already marked paid).
       if (order.paymentStatus !== status) return this.notSent(orderId, 'payment_status_differs');
+      if (status === 'paid' && compareDecimals(order.total, 0) === 0) return { sent: false, reason: 'nothing_to_pay' };
       const customer = await this.deps.customerAccountRead.findById(
         order.placedByCustomerAccountId,
       );

@@ -73,6 +73,7 @@ function notifier(
     language?: string;
     /** The order's payment status at send time; `paid` unless a case says otherwise. */
     paymentStatus?: string;
+    total?: string;
     /** `payments.status_email_recipients`. */
     recipients?: string[];
   } = {},
@@ -83,6 +84,7 @@ function notifier(
     salesChannelId: CHANNEL_ID,
     placedByCustomerAccountId: 'customer-1',
     paymentStatus: rows.paymentStatus ?? 'paid',
+    total: rows.total ?? '10.00',
   } as unknown as OrderRecord;
   const customer = {
     id: 'customer-1',
@@ -132,6 +134,17 @@ describe('payments — the payment-status notifier reports what happened (#78)',
     });
     expect(logged).toHaveLength(1);
     expect(logged[0]!.context).toMatchObject({ orderId: ORDER_ID, reason: 'deactivated' });
+  });
+
+  it('tells nobody of a payment for an order with nothing to pay (#3575)', async () => {
+    const logged: Logged[] = [];
+    const sender = new CapturingSender();
+    await expect(notifier(sender, logged, { total: '0.00' }).notify(ORDER_ID, 'paid', null)).resolves.toEqual({
+      sent: false,
+      reason: 'nothing_to_pay',
+    });
+    expect(sender.sent).toHaveLength(0);
+    expect(logged).toHaveLength(0);
   });
 
   it('reports a composition with no transport', async () => {
