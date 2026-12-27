@@ -37,6 +37,7 @@ Strona wygenerowana z manifestu modułu, bez żadnych ręcznych zmian. Co moduł
 
 | Kod | Etykieta | Wymaga też |
 | --- | --- | --- |
+| `dictionary.read` | View dictionary registry | — |
 | `dictionary.write` | Manage dictionary registry | — |
 
 ## Paleta poleceń

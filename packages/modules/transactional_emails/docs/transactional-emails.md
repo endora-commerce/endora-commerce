@@ -168,6 +168,10 @@ every shipped language, the English entry equal to `sampleValue`. The editor's v
 and live preview, and the server preview, show the sample in the language being edited; the
 manifest's `sampleValue` answers when the key does not resolve.
 
+`offAfterUpgrade: true` on the entry is optional. It is for an email that an installation did not
+send before: a new installation starts with it on, an upgraded one with it off, until the
+operator switches it on.
+
 The owning module sends through the `TransactionalEmailSender` port (injected by
 composition), preserving its existing idempotency `messageId`:
 
@@ -227,6 +231,12 @@ cannot be completed. The declaration lives on the owning module's registry entry
 (`EmailDefaults.nonDeactivatable`), not in a list held by this module or by the
 Admin UI, and a refused flip answers `409 TRANSACTIONAL_EMAIL_NOT_DEACTIVATABLE`
 carrying that module's own reason — the same shape the module-level refusal uses.
+
+An email that is new in a release may start switched off in a shop that upgrades
+to it, so that customers get no new message until an operator decides so. Its
+manifest entry says `offAfterUpgrade: true`. In a new installation it starts
+switched on. This is read once, when the email first appears; from then on the
+switch is the operator's.
 
 ## Delivery record
 

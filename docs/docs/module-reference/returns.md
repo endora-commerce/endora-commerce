@@ -41,10 +41,13 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | `transactional_emails` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `admin_notifications` | no | degrades-without `adminNotificationRecordPort` — no bell entry is recorded for a new return or complaint; the case, the shop e-mail and the customer e-mails are unaffected |
 | `credit_limits` | no | refuses-without `creditTopupPort` — a return cannot be settled as store credit — the credit resolution refuses; refunds, replacements and repairs are unaffected |
+| `credit_limits` | no | degrades-without `creditTopupReadPort` — the case of an unfinished settlement cannot say whether its credit was given; settling as store credit refuses while credit limits are off, and every other resolution is unaffected |
 | `invoices` | no | refuses-without `correctiveInvoicePort` — no return that moves money can be settled while a corrective invoice is requested — clearing that box on the settlement lets it through, and a replacement or a repair is unaffected either way |
 | `invoices` | no | degrades-without `debitNotePort` — damages withheld on a return are settled without their debit note, which the case records as not issued and an operator issues once invoices is back; a fee, and every other resolution, is unaffected |
 | `invoices` | no | degrades-without `invoiceReadPort` — a complaint settled with money before the order’s first VAT invoice may skip its corrective invoice like any other case; nothing else about the settlement changes |
+| `invoices` | no | degrades-without `issuedCorrectionReadPort` — a case whose settlement an older version left unfinished is not recognised by its corrective invoice; nothing else about the settlement changes |
 | `payments` | no | refuses-without `paymentRefundPort` — a return cannot be settled as a refund — the money-back resolution refuses and the case stays where it was, retryable; every other resolution, and the rest of the returns flow, is unaffected |
+| `payments` | no | degrades-without `paymentRefundRecordReadPort` — the case of an unfinished settlement cannot say whether its refund went out; settling as a refund refuses while payments is off, and every other resolution is unaffected |
 
 ## Permissions
 

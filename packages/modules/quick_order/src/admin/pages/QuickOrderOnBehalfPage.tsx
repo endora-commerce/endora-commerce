@@ -12,23 +12,11 @@ import {
   type QuickOrderBuildResponse,
   type QuickOrderImportResponse,
   type QuickOrderTarget,
-  type RejectedQuickOrderItem,
 } from '../api/quick-order-client.js';
 import { previewEmptyKey } from './preview-empty-message.js';
+import { rejectionReasonLabel } from './rejection-reason-label.js';
 
 type Translate = (key: string, params?: Record<string, string | number>) => string;
-
-/**
- * Feature 155 — a rejected row's reason. A buyer-style `below_minimum` row names
- * the minimum and the file total the verdict used (FR-011 (a)): "below the
- * minimum" alone would leave the operator to work out by how much.
- */
-export function rejectionReasonLabel(row: RejectedQuickOrderItem, t: Translate): string {
-  if (row.reason === 'below_minimum' && row.minimum !== undefined && row.productTotal !== undefined) {
-    return t('onBehalf.reason.below_minimumDetail', { minimum: row.minimum, productTotal: row.productTotal });
-  }
-  return t(`onBehalf.reason.${row.reason}`);
-}
 
 /**
  * Feature 194 — the refusal codes the page has a label of its own for

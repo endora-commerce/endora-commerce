@@ -741,6 +741,29 @@ compile:
    `target_moved` so the operator can point it at the entity itself. Save and import never meet
    this case as a chain — they refuse it as one, with the hint to target the entity.
 
+**Amendment (issue #3280, 2026-12-26) — one rule of a loop is left out at compile (replaces step 3's
+"the involved rules dropped").** A race between two saves is not the only way in: a record's address
+moves without a save, and may close a loop through a capture target or an absolute one. So the compile
+walks what the save check walks, over the compiled targets (`loop-walk.ts`): a record is walked at its
+address, restricted or not, and has no edge without one. A repeated request is a loop; so is an
+address that still changes after the hop limit. One rule of each loop is dropped, the first of these
+deciding: (1) a rule answering at a live address, restricted or not — of two, the public one, since a
+lazy rule hides no page (R-20); (2) a rule of the lazy tier before a public one; (3) an automatic rule
+before an operator's; (4) exact, then pattern, then prefix; (5) the latest `updatedAt`, then
+`createdAt`, then id. A loop that shares a dropped rule is looked at again on what is left. The warning
+names up to five other rules of the loop, by source and language, never the record they lead to.
+*Accepted*: without a live address in the loop the rest leads to a page not found. A visitor who may
+not see a restricted page gets "not found" at its address, as with the redirect in force, one step
+earlier; the public map only lacks a rule, as after a delete, and names no record. *Rejected*: the
+lazy rule first even over a live address — the public rule left would send those who may see the page
+away from it; the newest rule alone — an automatic rule is often the newest, and dropping it for an
+older rule at the record's new address would hide the page.
+
+**Ruling (issue #3280, T148, 2026-12-26).** An address an operator types may lead to a closed sales
+channel of the shop; that is a decision made on purpose, and the channel asks for sign-in itself. A
+target chosen as a record gives no address away: one not public on the channel is compiled into the
+lazy tier by its id alone (R-20), and is answered only to a visitor its owner shows it to.
+
 Pattern targets with captures are checked by substituting each capture with a sentinel segment;
 a substituted target that matches a rule is a chain warning (not a refusal — the concrete values
 are unknown); the tester finds the real ones.
