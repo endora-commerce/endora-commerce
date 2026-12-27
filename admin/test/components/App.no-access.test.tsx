@@ -3,7 +3,7 @@ import { screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import type { ReactNode } from 'react';
 import type { RenderResult } from '@testing-library/react';
-import { renderWithI18n, passthroughBundle } from '../helpers/render-with-i18n';
+import { renderWithI18n } from '../helpers/render-with-i18n';
 import { adminSession, modulePresence, withSession } from '../helpers/render-with-session';
 import { MODULE_ADMIN_CONTRIBUTIONS } from '../../src/modules.generated.js';
 
