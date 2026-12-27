@@ -87,7 +87,7 @@ describe('adding a product to a channel where its URL key is taken', () => {
     await refuse();
     expect(screen.getByText(/The product is not on eu yet/)).toBeInTheDocument();
     const field = screen.getByLabelText(/URL key on eu/, { selector: 'input' });
-    expect(field).toHaveFocus();
+    await waitFor(() => expect(field).toHaveFocus());
     api.put.mockResolvedValue({});
     fireEvent.change(field, { target: { value: 'Bolt-EU' } });
     fireEvent.click(screen.getByRole('button', { name: 'Set key and add' }));
@@ -180,7 +180,8 @@ describe('deleting a channel whose products the default channel cannot take', ()
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Move and delete' }));
 
-    expect(await screen.findByRole('heading', { name: 'The channel was not deleted' })).toHaveFocus();
+    const heading = await screen.findByRole('heading', { name: 'The channel was not deleted' });
+    await waitFor(() => expect(heading).toHaveFocus());
     expect(screen.getByText('Its URL key bolt (pl-PL, en-US) is already used on eu by Bolt M8.')).toBeInTheDocument();
     expect(screen.getByText(/There are more records like these/)).toBeInTheDocument();
     api.put.mockResolvedValue({});
