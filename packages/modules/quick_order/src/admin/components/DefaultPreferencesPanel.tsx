@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { quickOrderPreferenceUpsertSchema, type EditorSaveSessionHandle } from '@endora-commerce/contracts';
 import {
   ApiError,
@@ -135,6 +135,8 @@ export interface DefaultPreferencesPanelProps {
   scopeId: string;
   /** The host editor's save session (feature 180); without one the panel keeps its own Save. */
   saveSession?: EditorSaveSessionHandle;
+  /** Changes when the host changed the addresses: the panel then reads them, and only them, again. */
+  addressesRevision?: number;
 }
 
 /** The four values as the selects hold them: `''` is "no default" / "inherit". */
@@ -162,8 +164,19 @@ function addressLabel(a: AdminAddressRow): string {
   return `${a.recipientName} — ${a.street}, ${a.postalCode} ${a.city}`;
 }
 
+/** The addresses the panel offers: the Organization's, or a customer's own and their Organization's. */
+async function readAddresses(scope: PreferenceScope, scopeId: string): Promise<AddressOption[]> {
+  const rows =
+    scope === 'customer'
+      ? await apiClient
+          .get<{ data: { personal: AdminAddressRow[]; organization: AdminAddressRow[] } }>(`/api/v1/admin/customers/${scopeId}/addresses`)
+          .then((res) => [...res.data.personal, ...res.data.organization])
+      : (await apiClient.get<{ data: AdminAddressRow[] }>(`/api/v1/admin/organizations/${scopeId}/addresses`)).data;
+  return (rows ?? []).map((a) => ({ id: a.id, kind: a.kind, label: addressLabel(a) }));
+}
+
 export function DefaultPreferencesPanel(props: DefaultPreferencesPanelProps): ReactNode {
-  const { scope, scopeId, saveSession } = props;
+  const { scope, scopeId, saveSession, addressesRevision = 0 } = props;
   const t = useTranslation('core');
   const own = useTranslation('quick_order');
   // Issue #2602 — a method's name in the admin's language.
@@ -199,17 +212,6 @@ export function DefaultPreferencesPanel(props: DefaultPreferencesPanelProps): Re
     setError(null);
     clearStatus();
     try {
-      const addressesReq =
-        scope === 'customer'
-          ? apiClient
-              .get<{ data: { personal: AdminAddressRow[]; organization: AdminAddressRow[] } }>(
-                `/api/v1/admin/customers/${scopeId}/addresses`,
-              )
-              .then((res) => [...res.data.personal, ...res.data.organization])
-          : apiClient
-              .get<{ data: AdminAddressRow[] }>(`/api/v1/admin/organizations/${scopeId}/addresses`)
-              .then((res) => res.data);
-
       const [pms, dms, addrRows, current] = await Promise.all([
         apiClient.get<{ data: Array<{ id: string; name: Record<string, string>; code: string }> }>(
           '/api/v1/admin/payment-methods?pageSize=200',
@@ -217,15 +219,13 @@ export function DefaultPreferencesPanel(props: DefaultPreferencesPanelProps): Re
         apiClient.get<{ data: Array<{ id: string; name: Record<string, string>; code: string }> }>(
           '/api/v1/admin/delivery-methods?pageSize=200',
         ),
-        addressesReq,
+        readAddresses(scope, scopeId),
         readPreference(scope, scopeId),
       ]);
 
       setPaymentRows(pms.data ?? []);
       setDeliveryRows(dms.data ?? []);
-      setAddresses(
-        (addrRows ?? []).map((a) => ({ id: a.id, kind: a.kind, label: addressLabel(a) })),
-      );
+      setAddresses(addrRows);
 
       const values: PreferenceDraft = {
         payment: current?.defaultPaymentMethodId ?? '',
@@ -245,6 +245,15 @@ export function DefaultPreferencesPanel(props: DefaultPreferencesPanelProps): Re
   useEffect((): void => {
     void loadAll();
   }, [loadAll]);
+
+  // Issue #1294 — the host changed the address book. The choices and what is staged stay; a failed
+  // read keeps the addresses already offered.
+  const readRevision = useRef(addressesRevision);
+  useEffect((): void => {
+    if (readRevision.current === addressesRevision) return;
+    readRevision.current = addressesRevision;
+    readAddresses(scope, scopeId).then(setAddresses, () => undefined);
+  }, [addressesRevision, scope, scopeId]);
 
   // Feature 180 — the part this panel plays in its host's Save. Pure of component state: the
   // session may run it after the panel has unmounted.

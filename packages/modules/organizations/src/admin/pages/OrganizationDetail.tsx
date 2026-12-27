@@ -329,9 +329,8 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
 
   // Issue #1516 (SALES-14) — whether a member dialog holds typed input.
   const [membersDirty, setMembersDirty] = useState(false);
-  // Issue #1294 — the same for an address dialog, and how often the address book was written: the
-  // Commerce panels read the addresses they offer (quick order's defaults), so they read them again.
-  // Their staged changes stay: they are the save session's, not the panels'.
+  // Issue #1294 — the same for an address dialog, and how often the address book was written: a
+  // Commerce panel that offers the addresses (quick order's defaults) reads them again.
   const [addressDirty, setAddressDirty] = useState(false);
   const [addressWrites, setAddressWrites] = useState(0);
   const addressesChanged = useCallback((): void => setAddressWrites((count) => count + 1), []);
@@ -1000,7 +999,11 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
                 when a version conflict discarded every change, so each panel reads its stored
                 value again. */}
             <div ref={zoneRef} className="space-y-(--section-gap) border-t pt-(--section-gap) empty:hidden">
-              <AdminZone key={`${reloadKey}-${addressWrites}`} name="organization.detail.after" props={{ organizationId: org.id, saveSession: session.handle }} />
+              <AdminZone
+                key={reloadKey}
+                name="organization.detail.after"
+                props={{ organizationId: org.id, saveSession: session.handle, addressesRevision: addressWrites }}
+              />
             </div>
           </div>
 
