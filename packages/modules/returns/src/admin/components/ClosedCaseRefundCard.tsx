@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 import { ApiError, formatDateTime, formatMoney } from '@endora-commerce/admin-kit/lib';
 import {
   Alert,
@@ -29,10 +30,13 @@ export function ClosedCaseRefundCard({
   settledAs,
   canWrite,
   revision,
+  orderId,
 }: {
   caseId: string;
   /** Changes when the case was read again; the refund is then read again too. */
   revision?: unknown;
+  /** The order whose page shows the payment. */
+  orderId?: string | null;
   /** How the case ended, in words. */
   settledAs: string;
   canWrite: boolean;
@@ -64,11 +68,28 @@ export function ClosedCaseRefundCard({
   return (
     <Card>
       <CardHeader>
-        <CardTitle>{tr('detail.closedRefund.title')}</CardTitle>
+        <CardTitle>{tr(refund.outcome === 'settled' ? 'detail.closedRefund.excessTitle' : 'detail.closedRefund.title')}</CardTitle>
       </CardHeader>
       <CardContent className="space-y-3">
         <div ref={resultRef} tabIndex={-1} className="space-y-3">
-          {refund.outcome === 'not_made' ? (
+          {refund.excess && (
+            <Alert variant="warning">
+              <AlertDescription className="space-y-1">
+                <p>
+                  {tr('detail.closedRefund.excess', {
+                    refunded: formatMoney(refund.excess.refunded, refund.currency),
+                    accounted: formatMoney(refund.excess.accounted, refund.currency),
+                  })}
+                </p>
+                {orderId && (
+                  <Link to={`/orders/${orderId}`} className="underline underline-offset-2">
+                    {tr('detail.closedRefund.excessLink')}
+                  </Link>
+                )}
+              </AlertDescription>
+            </Alert>
+          )}
+          {refund.outcome === 'settled' ? null : refund.outcome === 'not_made' ? (
             <p className="text-sm">{tr('detail.closedRefund.notMade', { amount })}</p>
           ) : (
             <Alert variant="warning">

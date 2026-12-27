@@ -981,7 +981,10 @@ issued, and the day. Closing the case clears it.
     the provider, and settle it with the customer outside the system. No other statement is
     taken.
   - A return settled again as a refund before the report came has been paid twice, as the
-    form said it would be. The payment then shows the provider's higher refunded amount.
+    form said it would be. The page then warns that the provider reports more refunded on
+    the payment than the refunds known on the platform explain, with both amounts and a link
+    to the order. What was reported before the return's refund was asked for is not counted,
+    so an older refund made in the provider's panel raises no warning; a later one does.
 - **Before you uninstall `payments`, `invoices` or `credit_limits`**, finish every started
   settlement. After a normal uninstall, install the module again and finish it. Never
   uninstall one of them with `--hard` while a settlement is started: the record of what was

@@ -861,7 +861,10 @@ czy wystawiana jest faktura korygująca, oraz dzień. Zamknięcie sprawy usuwa t
   - **W sprawie zakończonej** strona ostrzega już na stałe i podaje zgłoszoną kwotę. Zapytaj operatora i
     rozlicz to z klientem poza systemem. Kolejne oświadczenie nie jest przyjmowane.
   - Sprawa rozliczona ponownie jako zwrot pieniędzy, zanim przyszło zgłoszenie, została wypłacona dwa
-    razy, jak zapowiadał formularz. Płatność pokazuje wtedy wyższą kwotę zwróconą u operatora.
+    razy, jak zapowiadał formularz. Strona ostrzega wtedy, że operator zgłasza przy płatności więcej
+    zwrotów, niż tłumaczą zwroty znane platformie, i podaje obie kwoty oraz link do zamówienia. To, co
+    zgłoszono przed prośbą o zwrot w tej sprawie, się nie liczy, więc wcześniejszy zwrot wykonany w panelu
+    operatora nie wywołuje ostrzeżenia, a późniejszy tak.
 - **Zanim odinstalujesz `payments`, `invoices` albo `credit_limits`**, dokończ każde rozpoczęte
   rozliczenie. Po zwykłym odinstalowaniu zainstaluj moduł ponownie i dokończ je. Nigdy nie odinstalowuj
   żadnego z nich z `--hard`, gdy jakieś rozliczenie jest rozpoczęte: zapis o tym, co wypłacono, zostaje

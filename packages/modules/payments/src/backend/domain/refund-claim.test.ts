@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { decideRefundClaim, refundStanding, refundableRemainder, reportedElsewhere } from './refund-claim.js';
+import { decideRefundClaim, excessReported,
+  refundStanding, refundableRemainder, reportedElsewhere } from './refund-claim.js';
 
 /**
  * Issue #1630 — what a gateway refund may still ask of a payment, decided per
@@ -229,5 +230,28 @@ describe('refundStanding', () => {
   it('leaves an answer that is final as it is', () => {
     expect(standing('100.00', [], other('failed', true))).toEqual({ state: 'failed', reported: '0.00' });
     expect(standing('0.00', [], other('issued'))).toEqual({ state: 'issued', reported: '0.00' });
+  });
+});
+
+/** Issue #3342 — more reported on the payment than the platform accounts for. */
+describe('excessReported', () => {
+  const made = { amount: '100.00', state: 'issued', result: null, reportedElsewhere: '0.00' } as const;
+  const other = (state: 'issued' | 'pending' | 'pending_manual' | 'failed', nothingMoved?: true) => ({
+    amount: '50.00',
+    state,
+    result: nothingMoved ? { state: 'failed' as const, nothingMoved } : null,
+  });
+
+  it.each([
+    ['its own report', '100.00', made, [], null],
+    ['a second payment', '200.00', made, [], '100.00'],
+    ['another refund, made, unconfirmed or paid by hand', '250.00', made, [other('issued'), other('pending'), other('pending_manual')], null],
+    ['another one that was not made', '150.00', made, [other('failed', true)], '100.00'],
+    ['what was reported before', '150.00', { ...made, reportedElsewhere: '50.00' }, [], null],
+    ['a record that did not keep that', '200.00', { ...made, reportedElsewhere: null }, [], null],
+    ['a refund nothing confirms', '200.00', { ...made, state: 'pending' as const }, [], null],
+    ['no paid payment', null, made, [], null],
+  ])('%s', (_name, refundedAmount, record, others, accounted) => {
+    expect(excessReported({ record, refundedAmount, others })).toEqual(accounted === null ? null : { refunded: refundedAmount, accounted });
   });
 });

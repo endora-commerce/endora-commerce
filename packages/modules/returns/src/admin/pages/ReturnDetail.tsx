@@ -725,6 +725,7 @@ export function ReturnDetail(): ReactNode {
         <ClosedCaseRefundCard
           caseId={id}
           revision={rc}
+          orderId={rc.orderId}
           canWrite={canWrite}
           settledAs={
             rc.resolutionType === 'settled_outside'

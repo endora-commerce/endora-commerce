@@ -131,7 +131,11 @@ export class ClosedCaseRefundService {
     const { statement } = record;
     // On an open case the settlement form asks about the refund: here only what was stated of it.
     if (open) return record.state !== 'issued' && (statement || record.reportedAfterStatement) ? this.#show(record, true) : null;
-    // Settled by this very refund, or refused for certain: nothing to say.
+    // Settled by this very refund: only that the provider reports more than the platform accounts for.
+    if (!statement && record.state === 'issued' && rc.resolutionType === 'refund') {
+      return record.excess ? { ...(await this.#show(record, false)), outcome: 'settled' } : null;
+    }
+    // Refused for certain: nothing to say.
     if (!statement && record.state !== 'pending' && !(record.state === 'issued' && rc.resolutionType !== 'refund')) return null;
     return this.#show(record, false);
   }
@@ -140,6 +144,7 @@ export class ClosedCaseRefundService {
     const { statement } = record;
     return {
       ...(open ? { open: true as const } : {}),
+      ...(record.excess ? { excess: record.excess } : {}),
       ...(record.reportedAfterStatement ? { reportedAfterStatement: true as const } : {}),
       outcome: record.state === 'pending' ? 'unconfirmed' : record.state === 'issued' ? 'made' : 'not_made',
       amount: Number(record.amount),

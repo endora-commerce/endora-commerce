@@ -67,7 +67,7 @@ export interface RefundEvidence {
   /** The provider's cumulative refunded total of the payment; `null` when the order has no paid payment. */
   refundedAmount: string | null;
   /** The payment's records under every other key. */
-  others: ReadonlyArray<Pick<RefundRecordView, 'amount' | 'state' | 'result'>>;
+  others: ReadonlyArray<Pick<RefundRecordView, 'amount' | 'state' | 'result'> & { reportedWhenStated?: string | null }>;
 }
 
 /** Whether nothing confirms what became of a refund asked for: the gateway did not answer, or not definitely. */
@@ -113,6 +113,21 @@ export function refundStanding(input: RefundEvidence): { state: RefundRecordStat
   const alone = others.length === 0 && record.reportedElsewhere !== null && compareDecimals(record.reportedElsewhere, 0) === 0;
   const made = alone && compareDecimals(reported, record.amount) >= 0;
   return { state: made ? 'issued' : 'pending', reported };
+}
+
+/**
+ * What the provider reports refunded on the payment of a refund that was made,
+ * beyond what the platform can account for (issue #3342); `null` when nothing.
+ * Accounted for are this refund, every other that was made, may have been made
+ * or is on the books to be paid by hand, and what was reported before this one
+ * was asked for. A record that did not keep the last is never judged.
+ */
+export function excessReported(input: RefundEvidence): { refunded: string; accounted: string } | null {
+  const { record, refundedAmount, others } = input;
+  if (record.state !== 'issued' || refundedAmount === null || record.reportedElsewhere === null) return null;
+  const known = others.filter((r) => !confirmedNotMade(r) || (r.reportedWhenStated ?? null) !== null);
+  const accounted = moneySum([record.reportedElsewhere, record.amount, ...known.map((r) => r.amount)]);
+  return compareDecimals(refundedAmount, accounted) > 0 ? { refunded: refundedAmount, accounted } : null;
 }
 
 const issuedTotal = (records: RefundEvidence['others']): string =>

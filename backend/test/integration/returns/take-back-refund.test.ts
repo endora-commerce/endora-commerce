@@ -336,6 +336,21 @@ describe('returns — a started settlement taken back (#3342)', () => {
       expect(await read(id)).toEqual(late);
     });
 
+    it('warns of money paid twice when the case was settled as a refund again before the report', async () => {
+      const { id, paymentId, asRefund } = await started();
+      expect((await state(id)).statusCode).toBe(200);
+      expect((await asRefund()).statusCode).toBe(200);
+      expect(calls).toHaveLength(1);
+      expect(await read(id)).toBeNull();
+      await report(paymentId, 100);
+      expect(await read(id)).toBeNull();
+      await report(paymentId, 200);
+      const twice = { outcome: 'settled', statement: null, excess: { refunded: 200, accounted: 100 } };
+      expect(await read(id)).toMatchObject(twice);
+      await report(paymentId, 200);
+      expect(await read(id)).toMatchObject(twice);
+    });
+
     it('counts a report that may be another refund as unconfirmed, and one another refund explains as nothing', async () => {
       const { id, paymentId } = await started();
       expect((await state(id)).statusCode).toBe(200);

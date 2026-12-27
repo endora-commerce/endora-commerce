@@ -94,6 +94,20 @@ describe('the unconfirmed refund of a closed return', () => {
     expect(screen.queryByRole('button')).toBeNull();
   });
 
+  it('warns that more was refunded than is known of, with both amounts and the way to the payment', async () => {
+    api.get.mockResolvedValue({ data: { ...UNCONFIRMED, outcome: 'settled', excess: { refunded: 200, accounted: 120 } } });
+    renderWithI18n(
+      <MemoryRouter>
+        <ClosedCaseRefundCard caseId="r1" settledAs="Refund" canWrite orderId="o1" />
+      </MemoryRouter>,
+      BUNDLE,
+    );
+    expect((await screen.findByText(/may have been paid twice/)).textContent).toMatch(/200.*120/);
+    expect(screen.getByRole('link', { name: text('detail.closedRefund.excessLink') })).toHaveAttribute('href', '/orders/o1');
+    expect(screen.queryByText(/paid beyond the outcome/)).toBeNull();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
   // Issue #3342 — the provider's word after the statement.
   it.each([
     [{}, /but the payment provider has since reported.*Ask the provider, and settle it with the customer outside the system/],

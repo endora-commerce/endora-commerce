@@ -1106,7 +1106,10 @@ export type RefundUnconfirmed = z.infer<typeof refundUnconfirmedSchema>;
  * `null` when there is nothing to say. For the administrator only.
  */
 export const closedCaseRefundSchema = z.object({
-  outcome: z.enum(['unconfirmed', 'made', 'not_made']),
+  /** `settled`: the return was settled with this refund; answered only with `excess` (issue #3342). */
+  outcome: z.enum(['unconfirmed', 'made', 'not_made', 'settled']),
+  /** Issue #3342 — see {@link PaymentRefundRecordView.excess}. */
+  excess: z.object({ refunded: z.number().finite(), accounted: z.number().finite() }).optional(),
   /** Issue #3342 — the case is open: nothing is settled, and the statement took a started settlement back. */
   open: z.literal(true).optional(),
   /**
@@ -1726,6 +1729,13 @@ export interface PaymentRefundRecordView {
    * `pending` again, never `issued`, and `reported` is what came since.
    */
   reportedAfterStatement?: true;
+  /**
+   * Issue #3342 — on an `issued` refund: the provider has reported more refunded
+   * on its payment (`refunded`) than the refunds known on the platform and what
+   * was reported before this one was asked for (`accounted`). The money may have
+   * gone out twice.
+   */
+  excess?: { refunded: number; accounted: number };
   /** Issue #3419 — on a `pending` refund: see {@link reportedOnOtherPaymentsSchema}. Absent: nothing. */
   reportedOnOtherPayments?: Array<{ amount: number; currency: string }>;
   /**
