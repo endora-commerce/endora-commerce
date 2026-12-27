@@ -247,6 +247,31 @@ describe.each<Language>(['en', 'pl'])('Quick order on behalf — a large preview
   });
 
   /**
+   * Coordinator review on PR #3537 — more than 200 lines left, every one of them left out by an
+   * earlier step: no step is left to offer, so the notice says what to do instead of "add them
+   * 200 at a time".
+   */
+  it('every line left out by an earlier step: the notice says to correct the file and import it again', async () => {
+    report = (items) =>
+      items.map((item, index) => ({ index, productId: item.productId, variantId: null, quantity: 1, reason: 'refused', code: 'CART_PRODUCT_QUOTE_ONLY' }));
+    const user = await renderWithPreview();
+    await user.click(screen.getByRole('button', { name: stepName() }));
+    await waitFor(() => expect(builds).toHaveLength(1));
+    await user.click(await screen.findByRole('button', { name: stepName() }));
+    await waitFor(() => expect(builds).toHaveLength(2));
+    await user.click(await screen.findByRole('button', { name: tr(language, 'onBehalf.action.buildCartStep', { count: 50 }) }));
+    await waitFor(() => expect(builds).toHaveLength(3));
+
+    // As the storefront does in this state: *Build cart*, disabled, not "Add the next 0".
+    const button = (await screen.findByRole('button', { name: tr(language, 'onBehalf.action.buildCart') })) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    const ids = (button.getAttribute('aria-describedby') ?? '').split(' ');
+    const notice = ids.map((id) => document.getElementById(id)).find((node) => node !== null);
+    expect(notice?.textContent).toBe(tr(language, 'onBehalf.buildLimit.noStep', { count: 450, max: 200 }));
+    expect(screen.queryByText(tr(language, 'onBehalf.buildLimit.notice', { count: 450, max: 200 }))).toBeNull();
+  });
+
+  /**
    * Coordinator review on PR #3537 — the step's report names the lines this step's build gave a
    * verdict, and no others: not the import's own rejected rows, and not a line an earlier step
    * left out.
