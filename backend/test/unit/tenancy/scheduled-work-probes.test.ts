@@ -87,8 +87,8 @@ const PROBES = [
   // Issue #2903 — the automatic invoices that wait for a return to be settled.
   { module: 'invoices', file: 'services/deferred-invoices.ts', method: 'hasWaiting' },
   // Issue #905 — the refund deadlines of consumers who withdrew, and the bell about them.
-  { module: 'returns', file: 'services/reimbursement-housekeeping.ts', method: 'hasUncounted' },
-  { module: 'returns', file: 'services/reimbursement-housekeeping.ts', method: 'hasDue' },
+  { module: 'returns', file: 'services/reimbursement-deadlines.ts', method: 'hasUncounted' },
+  { module: 'returns', file: 'services/reimbursement-bell.ts', method: 'hasDue' },
 ] as const;
 
 const HELPER = 'services/scheduled-work-probe.ts';

@@ -18,12 +18,8 @@ import {
   type ReturnsMaintenanceJobDeps,
 } from './workers/returns-maintenance-worker.js';
 import { startReturnsHousekeeping, type ReturnsHousekeepingJobDeps } from './workers/returns-housekeeping-worker.js';
-import {
-  REIMBURSEMENT_BELL_SCOPE_REASON,
-  REIMBURSEMENT_DEADLINES_SCOPE_REASON,
-  ReimbursementBell,
-  ReimbursementDeadlines,
-} from './services/reimbursement-housekeeping.js';
+import { REIMBURSEMENT_BELL_SCOPE_REASON, ReimbursementBell } from './services/reimbursement-bell.js';
+import { REIMBURSEMENT_DEADLINES_SCOPE_REASON, ReimbursementDeadlines } from './services/reimbursement-deadlines.js';
 import { createFreeReturnDaysResolver } from './services/withdrawal-classifier.js';
 import type {
   AdminI18nTranslatePort,
