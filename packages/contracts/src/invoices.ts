@@ -376,7 +376,15 @@ export type OrderTransferDetails = z.infer<typeof orderTransferDetailsSchema>;
  * sends the details.
  */
 export interface OrderTransferDetailsPort {
-  forOrder(order: Pick<OrderRecord, 'id' | 'businessId' | 'salesChannelId'>): Promise<OrderTransferDetails>;
+  forOrder(
+    order: Pick<OrderRecord, 'id' | 'businessId' | 'salesChannelId'>,
+    /**
+     * Issue #3448 — `placed`: the order has just been placed and has committed. Where the shop
+     * issues the proforma of such orders by itself, it is issued first and named. That it could
+     * not be issued never makes the call throw.
+     */
+    options?: { readonly placed?: boolean },
+  ): Promise<OrderTransferDetails>;
 }
 
 /** `GET /api/v1/orders/:id/transfer-details`; `null` when the order awaits no transfer of this buyer. */

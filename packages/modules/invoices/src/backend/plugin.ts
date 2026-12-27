@@ -24,6 +24,7 @@ import { InvoiceNumberGenerator, createSettingsPatternResolver } from './service
 import { DebitNoteService } from './services/debit-note-service.js';
 import { createInvoiceLanguagesResolver } from './services/invoice-languages.js';
 import { OrderTransferDetailsService } from './services/order-transfer-details.js';
+import { markInvoiceEmailed, ProformaOnOrder } from './services/proforma-on-order.js';
 import { SellerSettingsResolver, type SettingsReader } from './services/seller-settings.js';
 import { InvoiceEmailDispatcher, type PayerNotice } from './services/invoice-email-dispatch.js';
 import { createAutoIssueReactor } from './services/auto-issue-reactor.js';
@@ -152,6 +153,8 @@ export interface InvoicesModuleHandle {
   debitNoteService: DebitNoteService;
   /** Issue #3302 — how a buyer pays by transfer; published as `orderTransferDetailsPort`. */
   transferDetails: OrderTransferDetailsService;
+  /** Issue #3448 — issues the proforma of a placed order; `index.ts` registers its outbox handler. */
+  proformaOnOrder: ProformaOnOrder;
   /**
    * The logo loader this module resolved for itself (T118c).
    *
@@ -204,6 +207,7 @@ export function invoicesModule(options: InvoicesModuleOptions): {
   // plausible-looking outcome rather than a visible failure. The module
   // resolves all three itself now and there is nothing left to be absent.
   const emailDispatcher = new InvoiceEmailDispatcher({
+    recordSent: (invoiceId) => markInvoiceEmailed(options.emFactory, invoiceId),
     orderReadPort: options.orderReadPort,
     invoiceService,
     documents: options.documents,
@@ -242,7 +246,14 @@ export function invoicesModule(options: InvoicesModuleOptions): {
     languages: documentLanguages,
   });
 
-  const transferDetails = new OrderTransferDetailsService(options.emFactory, sellerSettings);
+  const proformaOnOrder = new ProformaOnOrder({
+    emFactory: options.emFactory,
+    orders: options.orderReadPort,
+    invoices: invoiceService,
+    settings: options.settingsService,
+    email: emailDispatcher,
+  });
+  const transferDetails = new OrderTransferDetailsService(options.emFactory, sellerSettings, proformaOnOrder);
 
   const handle: InvoicesModuleHandle = {
     autoIssueReactor,
@@ -252,6 +263,7 @@ export function invoicesModule(options: InvoicesModuleOptions): {
     emailDispatcher,
     debitNoteService,
     transferDetails,
+    proformaOnOrder,
     loadAssetImage: options.loadAssetImage,
     issuedLabels: (invoiceId) => invoiceService.issuedLabels(invoiceId),
   };

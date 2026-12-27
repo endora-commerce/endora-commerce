@@ -144,6 +144,8 @@
   "settingLabels.invoices.seller.company_data.description": "Dane Twojej firmy drukowane na fakturach: nazwa, adres, konto bankowe i kontakt.",
   "settingLabels.invoices.auto_issue.trigger_status.name": "Automatyczne wystawienie przy statusie",
   "settingLabels.invoices.auto_issue.trigger_status.description": "Status zamówienia, który wystawia fakturę VAT, np. paid. Pusty: tylko ręcznie.",
+  "settingLabels.invoices.proforma.issue_on_order.name": "Proforma do zamówień płatnych przelewem",
+  "settingLabels.invoices.proforma.issue_on_order.description": "Zamówienie płatne przelewem od razu dostaje proformę i zużywa jej numer. Najpierw uzupełnij konto sprzedawcy.",
   "settingLabels.invoices.email.send_on_issue.name": "Wysyłaj fakturę e-mailem po wystawieniu",
   "settingLabels.invoices.email.send_on_issue.description": "Wysyła fakturę e-mailem do klienta po jej wystawieniu.",
   "template.label.labelIssuedAt": "Etykieta daty wystawienia",

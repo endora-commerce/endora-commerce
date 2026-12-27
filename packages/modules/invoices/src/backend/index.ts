@@ -37,7 +37,7 @@ import type {
   SettingsAdminPort,
   TransactionalEmailSender,
 } from '@endora-commerce/contracts';
-import { RETURN_REFUND_SETTLED_EVENT, moneySum } from '@endora-commerce/contracts';
+import { ORDER_HOOKABLE_ACTIONS, RETURN_REFUND_SETTLED_EVENT, moneySum } from '@endora-commerce/contracts';
 
 /**
  * A payment attempt whose amount was captured: paid, or paid and since
@@ -524,6 +524,20 @@ export function registerModule(ctx: ModuleContext): void {
       .cradle<InvoicesCradle>()
       .invoices.handle.autoIssueReactor.onOrderStatusChanged(payload);
   });
+
+  // Issue #3448 — the proforma of an order placed with a bank transfer, where the channel asks for
+  // it. An outbox row, written with the order and delivered after it commits, at least once.
+  ctx.commandHooks([
+    {
+      id: 'proforma-on-order',
+      on: ORDER_HOOKABLE_ACTIONS.place,
+      phase: 'afterCommit',
+      handler: ({ data }) =>
+        ctx
+          .cradle<InvoicesCradle>()
+          .invoices.handle.proformaOnOrder.afterPlacement({ id: data.orderId, salesChannelId: data.salesChannelId }),
+    },
+  ] as const);
 
   /**
    * Issue #2903 — a return finished: the order's automatic invoice that waited

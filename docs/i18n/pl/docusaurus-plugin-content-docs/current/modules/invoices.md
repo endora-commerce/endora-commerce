@@ -169,7 +169,20 @@ odpowiedzią `409 PROFORMA_ALREADY_ISSUED` z numerem wystawionej w `details.numb
 anulowanego `409 PROFORMA_ORDER_CANCELLED`. Proforma zawsze dostaje własny numer sklepu i od razu
 jest `ready`, także tam, gdzie faktury numeruje dostawca.
 
-Złożenie zamówienia nie zapisuje żadnego dokumentu. Do wersji 0.118.0 z każdym zamówieniem
+Gdy ustawienie *Proforma do zamówień płatnych przelewem* jest włączone
+(`invoices.proforma.issue_on_order`, osobno dla kanału sprzedaży, domyślnie wyłączone), sklep sam
+wystawia ją do każdego zamówienia złożonego z płatnością przelewem, niezależnie od tego, kto je
+składa: kupujący, operator czy integracja. Inna metoda płatności nigdy jej nie wystawia, także gdy
+zamówienie jest nieopłacone. Proforma powstaje po zapisaniu zamówienia, a przed napisaniem e-maila
+z potwierdzeniem, więc podają ją i ten e-mail, i strona po złożeniu zamówienia. Jeśli nie da się jej
+wtedy wystawić, zamówienie zostaje, kupujący dostaje konto sprzedawcy, a handler `afterCommit` akcji
+`order.place` próbuje ponownie (`services/proforma-on-order.ts`). Zamówienie nigdy nie dostaje
+dwóch. Przy włączonym `invoices.email.send_on_issue` ten sam handler wysyła ją e-mailem, raz: `invoices.emailed_at` przechowuje, kiedy dokument wysłano,
+więc powtórzone zdarzenie ani proforma wysłana już przez operatora nie powodują drugiego. Najpierw
+uzupełnij dane i konto sprzedawcy: bez nich nie da się nic wystawić albo na proformie nie ma konta
+do wpłaty. Każde takie zamówienie zużywa numer proformy, także takie, które nie zostanie opłacone.
+
+Przy wyłączonym ustawieniu złożenie zamówienia nie zapisuje żadnego dokumentu. Do wersji 0.118.0 z każdym zamówieniem
 zapisywana była pusta proforma w stanie `pending`. Te wiersze zostają, żadna lista faktur ich nie
 pokazuje, a wystawienie proformy do zamówienia uzupełnia jego wiersz.
 

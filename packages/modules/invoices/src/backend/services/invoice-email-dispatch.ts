@@ -76,6 +76,8 @@ export interface InvoiceEmailDispatchDeps {
    * the logical path.
    */
   channelUrlFactsFor?: (salesChannelId: string | null) => Promise<ChannelUrlFacts | null>;
+  /** Issue #3448 — records that the document was e-mailed; its failure is logged, the message has left. */
+  recordSent?: (invoiceId: string) => Promise<void>;
   log?: InvoiceEmailLog;
 }
 
@@ -190,6 +192,12 @@ export class InvoiceEmailDispatcher {
       if (!to) return this.notSent(invoiceId, 'no_recipient');
       const outcome = await send(to, messageId, pageUrl(`/orders/${encodeURIComponent(detail.orderId)}`));
       if (outcome.status !== 'sent') return this.notSent(invoiceId, outcome.status);
+      await this.deps.recordSent?.(detail.id).catch((error: unknown) =>
+        this.log('[invoices] that the document was e-mailed was not recorded', {
+          invoiceId: detail.id,
+          error: error instanceof Error ? error.message : error,
+        }),
+      );
       return { sent: true };
     } catch (error) {
       // A switched-off module is a presence answer about the whole operation,
