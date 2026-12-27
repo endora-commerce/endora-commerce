@@ -6,6 +6,8 @@
 '@endora-commerce/mod-returns': minor
 ---
 
+**Breaking.** For a deployment that replaces or decorates `paymentRefundPort` or `creditTopupPort`: they gain the required `stateNotMadeCommand` and `restoreDebtFromReturnCommand`. Code that only calls the port changes nothing.
+
 A started settlement whose refund nothing confirms can be taken back, and what the provider reports afterwards is not lost (issue #3342).
 
 - `POST /api/v1/admin/returns/:id/refund-statement` with `outcome: 'not_made'` also takes an open return whose settlement was started and not finished. The statement, the debt given back and the decision that goes are one transaction; the return stays open and can be settled, rejected or cancelled. `closedCaseRefundSchema` adds `open`.
