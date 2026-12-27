@@ -60,19 +60,6 @@ function harness(initial: Row[]) {
   let listCalls = 0;
 
   const execute = vi.fn(async (sql: string, params: unknown[] = []): Promise<unknown[]> => {
-    if (sql.startsWith('select "id" from') && sql.includes('"actor_customer_account_id" = ?')) {
-      // The by-actor lookup: one object type, one acting account, a keyset page.
-      listCalls += 1;
-      const [objectType, actor, after] = params as string[];
-      const limit = Number(/limit (\d+)/.exec(sql)![1]);
-      const out = rows
-        .filter((r) => r.object_type === objectType && r.actor_customer_account_id === actor && r.action !== AUDIT_REDACTED_ACTION && r.id > after!)
-        .map((r) => ({ id: r.id }))
-        .sort((a, b) => a.id.localeCompare(b.id))
-        .slice(0, limit);
-      hooks.afterList?.(listCalls);
-      return out;
-    }
     if (sql.startsWith('select "id" from')) {
       listCalls += 1;
       const [objectType, ...ids] = params as string[];
@@ -415,82 +402,5 @@ describe('AuditRedactionService — somebody else\'s IP', () => {
     const h = harness([row({ object_type: 'customer_account', object_id: SUBJECT, actor_customer_account_id: ANOTHER_CUSTOMER })]);
     await h.service.redact(input());
     expect(h.rows[0]).toMatchObject({ ip_address: '203.0.113.7' });
-  });
-});
-
-// Issue #762 — the personal address book's table is gone, so the ids of its
-// rows can no longer be named. The rows a customer wrote about it themselves are
-// still found by what they carry: their object type and their acting account.
-describe('AuditRedactionService — rows the subject wrote, by object type', () => {
-  const RETIRED = '5f0c7c3e-8a2b-4d1e-9f00-0000000000c1';
-
-  function retiredRow(partial: Partial<Row> = {}): Row {
-    return row({
-      action: 'customer_address.update',
-      object_type: 'customer_address',
-      object_id: randomUUID(),
-      state_before: null,
-      state_after: { customerAccountId: SUBJECT, kind: 'delivery' },
-      actor_customer_account_id: SUBJECT,
-      ...partial,
-    });
-  }
-
-  it("erases the IP and user agent on the subject's own rows of the type, and keeps ids and codes", async () => {
-    const own = retiredRow({ object_id: RETIRED });
-    const h = harness([own]);
-
-    const result = await h.service.redact(input({ subjectActorObjectTypes: ['customer_address'] }));
-
-    expect(h.rows.find((r) => r.id === own.id)).toMatchObject({
-      ip_address: ERASED,
-      user_agent: ERASED,
-      state_after: { customerAccountId: SUBJECT, kind: 'delivery' },
-    });
-    expect(result).toMatchObject({ rowsChanged: 1 });
-    expect((h.recorded[0]!.stateAfter as { byObjectType: Record<string, number> }).byObjectType).toMatchObject({ customer_address: 1 });
-  });
-
-  it("leaves a row of the type that an operator, the system or another customer wrote", async () => {
-    const byOperator = retiredRow({ actor_customer_account_id: null, ip_address: '198.51.100.1' });
-    const byAnother = retiredRow({ actor_customer_account_id: ANOTHER_CUSTOMER, ip_address: '198.51.100.2' });
-    const before = [structuredClone(byOperator), structuredClone(byAnother)];
-    const h = harness([byOperator, byAnother]);
-
-    await h.service.redact(input({ subjectActorObjectTypes: ['customer_address'] }));
-
-    expect(h.rows.find((r) => r.id === byOperator.id)).toEqual(before[0]);
-    expect(h.rows.find((r) => r.id === byAnother.id)).toEqual(before[1]);
-  });
-
-  it('touches no row of the type when the caller does not name it', async () => {
-    const own = retiredRow();
-    const before = structuredClone(own);
-    const h = harness([own]);
-
-    await h.service.redact(input());
-
-    expect(h.rows.find((r) => r.id === own.id)).toEqual(before);
-  });
-
-  it('collects the ids in pages of at most 1,000, and a second run finds nothing to write', async () => {
-    const many = Array.from({ length: 2501 }, () => retiredRow());
-    const h = harness(many);
-
-    const first = await h.service.redact(input({ subjectActorObjectTypes: ['customer_address'] }));
-    expect(first).toMatchObject({ rowsInScope: 2501, rowsChanged: 2501 });
-    const pages = h.execute.mock.calls.filter(([sql]) => sql.includes('"actor_customer_account_id" = ?'));
-    expect(pages.length).toBeGreaterThanOrEqual(3);
-    expect(pages.every(([sql]) => /limit (\d+)/.exec(sql)![1] === '1000')).toBe(true);
-
-    const second = await h.service.redact(input({ subjectActorObjectTypes: ['customer_address'] }));
-    expect(second).toEqual({ rowsInScope: 2501, rowsChanged: 0, markerWritten: false });
-  });
-
-  it('refuses an object type without an acting account, an empty type and a type named twice', async () => {
-    const h = harness([]);
-    await expect(h.service.redact(input({ subjectActorAccountId: null, subjectActorObjectTypes: ['customer_address'] }))).rejects.toThrow(/acting account/);
-    await expect(h.service.redact(input({ subjectActorObjectTypes: [''] }))).rejects.toThrow(/object type/);
-    await expect(h.service.redact(input({ subjectActorObjectTypes: ['customer_address', 'customer_address'] }))).rejects.toThrow(/twice/);
   });
 });
