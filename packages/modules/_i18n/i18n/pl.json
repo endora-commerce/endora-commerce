@@ -1814,6 +1814,7 @@
   "platform.modules.activation.alwaysOn": "Zawsze włączony",
   "platform.modules.activation.alwaysOnReason": "Jedyną powierzchnią tego modułu są sondy stanu, które nigdy nie podlegają bramkowaniu — nie ma więc czego wyłączać.",
   "platform.modules.activation.locked": "Nie można wyłączyć",
+  "platform.modules.activation.noPermission": "Twoja rola nie pozwala włączać ani wyłączać modułów.",
   "platform.modules.activation.off": "Wyłączony",
   "platform.modules.activation.on": "Włączony",
   "platform.modules.help": "To, czy moduł jest zainstalowany w tej instalacji, ustawia się narzędziami wdrożeniowymi. Włączenie lub wyłączenie funkcji dla Twojej firmy odbywa się tutaj.",

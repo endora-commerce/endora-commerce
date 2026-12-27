@@ -107,9 +107,10 @@ koszyk `pending` zawsze został przekazany ze stanu `not_required`.
 
 Zmiana i decyzja dotyczące tego samego koszyka czekają na siebie: o tym, czy zmiana cofa akceptację,
 decyduje stan koszyka w chwili zapisu. Koszyk zaakceptowany chwilę wcześniej wraca do `pending`,
-a akceptacja, która czekała na zmianę, jest odrzucana, bo koszyk nie jest już `pending`. Jeśli
-w międzyczasie z koszyka złożono zamówienie albo został odrzucony, zmiana jest odrzucana
-z `409 VERSION_CONFLICT` i nic nie zostaje zapisane.
+a akceptacja, która czekała na zmianę, jest odrzucana, bo koszyk nie jest już `pending`. Gdy
+zamówienie zamknęło już koszyk albo koszyk został odrzucony, dodawany produkt trafia do następnego
+koszyka kupującego, a każda inna zmiana jest odrzucana z `409 VERSION_CONFLICT`
+i nic nie zostaje zapisane.
 
 ### Akceptacja według roli
 

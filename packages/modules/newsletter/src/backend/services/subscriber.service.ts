@@ -69,6 +69,8 @@ export interface SubscribeInput {
   source?: string;
   /** Who enters the address ({@link SubscribeEntry}); absent, `public`, which trusts it least. */
   entry?: SubscribeEntry;
+  /** The account that verified the address signs up, and the subscriber is not its yet. */
+  byAddressHolder?: boolean;
   consents: SubscribeConsentsInput;
 }
 
@@ -281,6 +283,7 @@ export class NewsletterSubscriberService {
         salesChannelId: input.salesChannelId,
         mode,
         entry: input.entry ?? 'public',
+        byAddressHolder: input.byAddressHolder,
         owner,
         source: input.source ?? null,
         tags: input.tags,
@@ -368,10 +371,10 @@ export class NewsletterSubscriberService {
   async unsubscribe(
     subscriberId: string,
     reason?: string,
-    options: { readonly ownedBy?: string } = {},
+    options: { readonly ownedBy?: string; readonly byAddressHolder?: boolean } = {},
   ): Promise<{ ok: boolean }> {
     const outcome = await this.deps.commandBus.run(
-      makeUnsubscribeSubscriberCommand({ subscriberId, reason, ownedBy: options.ownedBy }),
+      makeUnsubscribeSubscriberCommand({ subscriberId, reason, ...options }),
     );
     if (outcome.unsubscribed) {
       this.deps.emitEvent?.('newsletter.unsubscribed.v1', {

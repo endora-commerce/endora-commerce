@@ -11,6 +11,7 @@ describe('createOpportunityLinkTargets', () => {
   const quotes = new Map([['opp-quote', { id: 'quote-1', businessId: 'ZO/2026/000001' }]]);
   const held: Record<string, string[]> = {
     handler: ['crm:read', 'rfqs:handle'],
+    viewer: ['crm:read', 'rfqs:read'],
     owner: ['*'],
     seller: ['crm:read'],
   };
@@ -37,6 +38,11 @@ describe('createOpportunityLinkTargets', () => {
     expect(await target('opp-quote', 'owner')).toEqual({ quoteRequestId: 'quote-1', mayOpen: true });
     expect(await target('opp-quote', 'seller')).toEqual({ quoteRequestId: 'quote-1', mayOpen: false });
     expect(listPermissions.mock.calls).toEqual([['handler'], ['owner'], ['seller']]);
+  });
+
+  it('issue #3238 — lets a recipient holding rfqs:read alone open the quote', async () => {
+    const { target } = resolver();
+    expect(await target('opp-quote', 'viewer')).toEqual({ quoteRequestId: 'quote-1', mayOpen: true });
   });
 
   it('does not name a quote hidden from the recipient', async () => {

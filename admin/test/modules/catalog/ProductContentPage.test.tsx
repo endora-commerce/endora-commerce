@@ -71,6 +71,10 @@ const PASSTHROUGH = passthroughBundle('catalog', [
   'productContent.noEditor.title',
   'productContent.noEditor.description',
   'productContent.readOnly',
+  'productContent.card.readOnly',
+  'productContent.card.languages',
+  'productContent.card.emptySummary',
+  'productContent.hidden',
   'contentLanguages.failed',
   'contentLanguages.noChannels',
   'contentLanguages.outside.list',
@@ -80,6 +84,9 @@ const BUNDLE = {
   catalog: {
     ...PASSTHROUGH['catalog'],
     'productContent.page.title': '{attribute} — {product}',
+    'productContent.card.filled': '{language}: filled',
+    'productContent.card.empty': '{language}: empty',
+    'productContent.card.summary': 'Blocks: {blocks}. {excerpt}',
   },
 };
 
@@ -133,7 +140,10 @@ function renderPage(options: {
   );
 }
 
-function stubApi(content: { languages: Record<string, unknown> } | null): void {
+function stubApi(
+  content: { languages: Record<string, unknown> } | null,
+  entry: { readonly adminAccess?: 'edit' | 'read' | 'hidden'; readonly languages?: readonly unknown[] } = {},
+): void {
   getSpy.mockImplementation(async (path: string) => {
     if (path === CONTENT_PATH) return { data: { productId: PRODUCT_ID, attributeKey: KEY, content } };
     if (path === `/api/v1/admin/catalog/products/${PRODUCT_ID}/content`) {
@@ -148,7 +158,8 @@ function stubApi(content: { languages: Record<string, unknown> } | null): void {
               label: { 'en-US': 'Buying guide', 'pl-PL': 'Poradnik zakupowy' },
               labelDefault: 'Buying guide',
               position: 0,
-              languages: [],
+              languages: entry.languages ?? [],
+              ...(entry.adminAccess ? { adminAccess: entry.adminAccess } : {}),
             },
           ],
         },
@@ -327,6 +338,38 @@ describe('ProductContentPage (feature 172)', () => {
     fireEvent.click(save);
     await waitFor(() => expect(screen.getByText('productContent.error.save')).toBeTruthy());
     expect(region.textContent).toBe('');
+  });
+
+  // Issue #1336 (feature 175 FR-036) — a bookmark to the content screen of an attribute the
+  // operator may only read, or that is hidden in the admin panel, offers no canvas and no Save.
+  it('shows a read-only attribute’s content summary with the reason, and no editor or Save (#1336)', async () => {
+    stubApi(
+      { languages: { 'en-US': tree('stored-en') } },
+      { adminAccess: 'read', languages: [{ language: 'en-US', filled: true, blocks: 2, excerpt: 'Pick a drill' }] },
+    );
+    renderPage({});
+    const reason = await screen.findByText('productContent.card.readOnly');
+    expect(screen.getByText('Blocks: 2. Pick a drill')).toBeTruthy();
+    expect(screen.getByText('en-US: filled')).toBeTruthy();
+    expect(screen.getByText('pl-PL: empty')).toBeTruthy();
+    const region = screen.getByRole('region', { name: 'Buying guide' });
+    expect(region.getAttribute('aria-describedby')).toBe(reason.id);
+    expect(reason.id).not.toBe('');
+    expect(screen.queryByTestId('editor-stub')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'productContent.action.save' })).toBeNull();
+    expect(putSpy).not.toHaveBeenCalled();
+  });
+
+  it('says a hidden attribute is not edited in the admin panel, and offers no editor, content or Save (#1336)', async () => {
+    stubApi(
+      { languages: { 'en-US': tree('stored-en') } },
+      { adminAccess: 'hidden', languages: [{ language: 'en-US', filled: true, blocks: 2, excerpt: 'Pick a drill' }] },
+    );
+    renderPage({});
+    await waitFor(() => expect(screen.getByText('productContent.hidden')).toBeTruthy());
+    expect(screen.queryByText('Blocks: 2. Pick a drill')).toBeNull();
+    expect(screen.queryByTestId('editor-stub')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'productContent.action.save' })).toBeNull();
   });
 
   it('names no Page Builder owner in its own source', async () => {

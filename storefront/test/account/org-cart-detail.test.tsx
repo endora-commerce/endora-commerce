@@ -251,7 +251,7 @@ describe('organization cart detail — issue #751', () => {
     locale = l;
     detail = pendingCart({ ownerDisplayName: 'Jan Kowalski', ownerEmail: 'jan@acme.example' });
     const html = await render();
-    expect(html).toMatch(/<h2>[^<]*Jan Kowalski[^<]*<\/h2>/);
+    expect(html).toMatch(/<h1>[^<]*Jan Kowalski[^<]*<\/h1>/);
     expect(html).toMatch(/<dd[^>]*>Jan Kowalski<small[^>]*>jan@acme\.example<\/small><\/dd>/);
   });
 
