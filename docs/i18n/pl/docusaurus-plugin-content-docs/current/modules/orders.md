@@ -1217,7 +1217,7 @@ zawiera `nextAction` (dokąd skierować kupującego, by zapłacił) i `payer`.
 - **Administrator działający we własnym imieniu dostaje odmowę** `403 FORBIDDEN`, tak samo jak
   zadanie działające w jego imieniu (`withSystemScopeActingFor`). Metoda składa zamówienie ze
   wszystkiego, co jest w koszyku, i nie sprawdza pozycji względem
-  [widoczności produktów](./product-visibility-rules.md) administratora. Administrator zamawia więc
+  widoczności produktów (`product_visibility_rules`) administratora. Administrator zamawia więc
   za klienta przez `POST /api/v1/admin/orders`, które to sprawdza, albo wciela się w klienta. Reguła
   obowiązuje także przy wyłączonym `product_visibility_rules`, a `impersonatorAdminUserId`
   w kontekście klienta jej nie znosi.

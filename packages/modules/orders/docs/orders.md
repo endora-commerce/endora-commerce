@@ -1300,7 +1300,7 @@ placed on the system default channel. The record it answers carries
 - **An administrator acting as themselves is refused** with `403 FORBIDDEN`, and
   so is a job that acts for one (`withSystemScopeActingFor`). The method places
   whatever the basket holds and checks no line against the administrator's
-  [product visibility](./product-visibility-rules.md), so an administrator
+  product visibility (`product_visibility_rules`), so an administrator
   orders for a customer through `POST /api/v1/admin/orders`, which does, or
   impersonates the customer. The rule holds with `product_visibility_rules`
   switched off too, and `impersonatorAdminUserId` in the customer context does
