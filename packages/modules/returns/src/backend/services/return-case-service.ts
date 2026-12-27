@@ -22,6 +22,7 @@ import type {
   ReturnCaseSummary,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
+import { replacementOf } from '../commands/return-case-corrective-invoice-record.command.js';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { ReturnCase } from '../entities/return-case.entity.js';
 import { ReturnCaseItem } from '../entities/return-case-item.entity.js';
@@ -1131,6 +1132,8 @@ export class ReturnCaseService {
         ? {
             outcome: await this.correctiveOutcomeShown(rc, refund),
             invoiceId: refund.correctiveInvoiceId ?? null,
+            // Issue #3412 — the operator's record; the buyer has the document itself.
+            ...(!opts.customerView && replacementOf(refund) ? { replacedBy: replacementOf(refund)! } : {}),
           }
         : null,
       ...(refund?.creditDebtLowered != null

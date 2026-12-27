@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { FileText, Mail, ShieldOff, Store, UserRound } from 'lucide-react';
-import { ApiError, apiBaseUrl, formatDateTime, formatMoney, useAuth, useModulePresence } from '@endora-commerce/admin-kit/lib';
+import { ApiError, apiBaseUrl, formatDate, formatDateTime, formatMoney, useAuth, useModulePresence } from '@endora-commerce/admin-kit/lib';
 import { ConfirmDialog, RowActionMenu, RowActionMenuItem, RowActionMenuSeparator } from '@endora-commerce/admin-kit/components';
 import { Alert, AlertDescription, Badge, Button, Card, CardContent, CardHeader, CardTitle, Checkbox, InlineStatus, Input, Label, Select, PageHeader, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Textarea, useInlineStatus, type InlineStatusState } from '@endora-commerce/admin-kit/ui';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
@@ -10,6 +10,7 @@ import { returnStatusName } from '../labels.js';
 import { ResolutionRadioGroup } from '../components/ResolutionRadioGroup.js';
 import { NO_REFUND_MADE, NotMadeRefused, OtherStatedMadeWarning, RefundMadeFields, completeRefundMade, type RefundMade } from '../components/RefundStatements.js';
 import { UnfinishedSettlementCard } from '../components/UnfinishedSettlementCard.js';
+import { ReplaceCorrectionForm } from '../components/CorrectionReplacement.js';
 import { RejectReturnDialog } from '../components/RejectReturnDialog.js';
 import { DeliveryRefusedField, withheldOnRefusedParcel } from '../components/DeliveryRefusedField.js';
 import {
@@ -22,6 +23,7 @@ import {
 import { CONSUMER_WITHDRAWAL_PANEL_ID, ConsumerWithdrawalPanel } from './ConsumerWithdrawalPanel.js';
 
 import type {
+  CorrectionReplacement,
   ReturnCaseDetail,
   ReturnStatusDto,
   ReturnTransitionDto,
@@ -450,6 +452,12 @@ export function ReturnDetail(): ReactNode {
     correctionOutcome === 'awaiting_invoice' ||
     correctionOutcome === 'failed' ||
     (rc.kind === 'complaint' && correctionOutcome === 'not_due');
+  const replaceCorrectiveInvoice = async (document: CorrectionReplacement): Promise<void> => {
+    await returnsClient.replaceCorrectiveInvoice(id, document);
+    correctiveInvoiceStatus.clear();
+    await refresh();
+    correctiveInvoiceStatus.show(tr('detail.correctionReplacement.saved'));
+  };
   const issueCorrectiveInvoice = (): void => {
     void (async () => {
       setError(null);
@@ -1247,6 +1255,19 @@ export function ReturnDetail(): ReactNode {
                   </Button>
                 )}
               </div>
+            ) : rc.correctiveInvoice?.outcome === 'replaced' && rc.correctiveInvoice.replacedBy ? (
+              // Issue #3412 — another document stands in for it, on the operator's word.
+              <div className="space-y-2">
+                <p>
+                  {tr('detail.correctionReplacement.replacedBy', {
+                    number: rc.correctiveInvoice.replacedBy.number,
+                    date: formatDate(rc.correctiveInvoice.replacedBy.date, language),
+                  })}
+                </p>
+                {canWrite && (
+                  <ReplaceCorrectionForm current={rc.correctiveInvoice.replacedBy} onSave={replaceCorrectiveInvoice} />
+                )}
+              </div>
             ) : correctionIssuable ? (
               // Issue #2754 — a complaint settled before the order's first VAT
               // invoice: its correction is issued straight after that invoice, or
@@ -1260,6 +1281,12 @@ export function ReturnDetail(): ReactNode {
                       : tr('detail.correctiveInvoice.awaitingInvoice')}
                 </p>
                 <IssueCorrectiveInvoiceAction label={tr('detail.correctiveInvoice.issueAction')} onIssue={issueCorrectiveInvoice} />
+                {correctionOutcome === 'failed' && canWrite && (
+                  <>
+                    <p>{tr('detail.correctionReplacement.hint')}</p>
+                    <ReplaceCorrectionForm current={null} onSave={replaceCorrectiveInvoice} />
+                  </>
+                )}
               </div>
             ) : rc.deliveryRefused === true &&
               (correctionOutcome === 'not_due' || (settlement?.correctiveInvoice && !settlement.correctiveInvoice.issued)) ? (

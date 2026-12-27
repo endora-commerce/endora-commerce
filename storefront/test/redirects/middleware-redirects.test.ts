@@ -442,6 +442,31 @@ describe('a former key without a language prefix', () => {
     expect(await answer('/blog/post', { 'accept-language': 'pl' })).toMatchObject({ status: 307, location: '/pl/blog/post' });
   });
 
+  /** Issue #3043 — a category's Global key, or its key of another language, asked for without a prefix. */
+  it.each([
+    ['a key replaced in the language', true, 308],
+    ['the key of another language', false, 307],
+  ])('a category, by %s: one hop, its filters kept', async (_label, permanent, status) => {
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL, init?: RequestInit) => {
+      resolveCalls.push({ url: String(input), headers: Object.fromEntries(new Headers(init?.headers).entries()) });
+      return redirectTo('/pl/c/wkrety', permanent);
+    }));
+    const got = await answer('/c/screws?sort=price&attr.size=M8', { 'accept-language': 'pl', 'x-sales-channel': 'pl_retail' });
+    expect(got).toMatchObject({ status, location: '/pl/c/wkrety?sort=price&attr.size=M8' });
+    expect(got.headers['cache-control']).toBe('private, no-store');
+    expect(got.headers['vary']).toBe('Accept-Language, Cookie');
+    expect(resolveCalls.map((call) => call.url)).toEqual(['http://api.test/api/v1/catalog/categories/resolve/screws']);
+    expect(resolveCalls[0]!.headers).toMatchObject({ 'accept-language': 'pl-PL', 'x-sales-channel': 'pl_retail' });
+  });
+
+  it('a category’s key in effect keeps the language redirect, and a prefixed address asks nothing', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ data: { kind: 'category', categoryId: 'c-1', key: 'wkrety' } })));
+    expect(await answer('/c/wkrety?page=2', { 'accept-language': 'pl' })).toMatchObject({ status: 307, location: '/pl/c/wkrety?page=2' });
+    vi.mocked(fetch).mockClear();
+    expect((await answer('/pl/c/screws')).status).toBe(200);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it('asks as the signed-in buyer, whose product may be one an anonymous visitor cannot open', async () => {
     resolveAnswer = () => redirectTo('/pl/p/new');
     await answer('/p/old', { cookie: 'b2b_session=abc', 'x-forwarded-for': '203.0.113.7' });
