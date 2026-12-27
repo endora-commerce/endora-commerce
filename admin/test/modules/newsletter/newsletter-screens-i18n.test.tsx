@@ -176,6 +176,7 @@ beforeEach(() => {
   vi.spyOn(newsletterClient, 'campaignStats').mockResolvedValue({
     sent: 10,
     delivered: 9,
+    skipped: 2,
     failed: 1,
     opened: 4,
     clicked: 2,
@@ -249,9 +250,10 @@ describe.each(['en', 'pl'] as const)('newsletter screens in %s (#1463)', (langua
     expect(screen.getByRole('heading', { level: 1, name: key('stats.title') })).toBeInTheDocument();
     expect(await screen.findByText(key('stats.engagement'))).toBeInTheDocument();
     const axis = within(screen.getByRole('list', { name: 'chart' }));
-    for (const metric of ['sent', 'delivered', 'failed', 'opened', 'clicked']) {
+    for (const metric of ['sent', 'delivered', 'failed', 'skipped', 'opened', 'clicked']) {
       expect(axis.getByText(key(`stats.metric.${metric}`))).toBeInTheDocument();
     }
+    expect(screen.getByText(key('stats.skippedHint').replace('{count}', '2'))).toBeInTheDocument();
   });
 
   it('the automation list names each automation’s status and trigger', async () => {
