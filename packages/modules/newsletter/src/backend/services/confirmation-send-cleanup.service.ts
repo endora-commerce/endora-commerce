@@ -4,20 +4,28 @@ import { makeCleanupConfirmationSendsCommand } from '../commands/cleanup-confirm
 import { CONFIRMATION_SEND_WINDOW_MS } from '../commands/subscribe-subscriber.command.js';
 
 const PAGE_SIZE = 500;
+const DUE_CONDITION = `(
+  exists (
+    select 1
+      from jsonb_array_elements_text("s"."confirmation_sends") as "sent"("at")
+     where "sent"."at"::timestamptz <= ?
+  )
+  or ("s"."pending_signup"->'proposal'->>'expiresAt')::bigint < ?
+)`;
 
 export class NewsletterConfirmationSendCleanupService {
   constructor(private readonly deps: { emFactory: () => EntityManager; commandBus: CommandBus }) {}
 
   /** Only a yes-or-no global read leaves the worker's system scope unopened when idle. */
   async hasWork(): Promise<boolean> {
-    const cutoff = new Date(Date.now() - CONFIRMATION_SEND_WINDOW_MS);
+    const now = Date.now();
+    const cutoff = new Date(now - CONFIRMATION_SEND_WINDOW_MS);
     const rows = (await this.deps.emFactory().getConnection().execute(
       `select exists (
-         select 1 from "newsletter_subscribers" as "s",
-              jsonb_array_elements_text("s"."confirmation_sends") as "sent"("at")
-        where "sent"."at"::timestamptz <= ?
-       ) as "any"`,
-      [cutoff],
+         select 1 from "newsletter_subscribers" as "s"
+        where ${DUE_CONDITION}
+        ) as "any"`,
+      [cutoff, Math.floor(now / 1000)],
     )) as Array<{ any: boolean }>;
     return rows[0]?.any === true;
   }
@@ -35,14 +43,10 @@ export class NewsletterConfirmationSendCleanupService {
           `select "s"."id"
              from "newsletter_subscribers" as "s"
             where (?::uuid is null or "s"."id" > ?::uuid)
-              and exists (
-                select 1
-                  from jsonb_array_elements_text("s"."confirmation_sends") as "sent"("at")
-                 where "sent"."at"::timestamptz <= ?
-              )
+               and ${DUE_CONDITION}
             order by "s"."id" asc
             limit ?`,
-          [after, after, cutoff, PAGE_SIZE],
+           [after, after, cutoff, Math.floor(now.getTime() / 1000), PAGE_SIZE],
         )) as Array<{ id: string }>;
       if (page.length === 0) break;
       for (const subscriber of page) {
