@@ -166,7 +166,7 @@ export type RecordDocumentLookupGroup = z.infer<typeof RecordDocumentLookupGroup
  * The answer of `GET /projects/lookups/documents` and of
  * `GET /crm/lookups/documents` — one schema for both (FR-044). A group is
  * present only for a kind whose owning module is present and whose read
- * permission the caller holds (`orders:read`, `rfqs:handle`, `tasks:read`,
+ * permission the caller holds (`orders:read`, `rfqs:read` or `rfqs:handle`, `tasks:read`,
  * `crm:read`, `projects:read`).
  */
 export const RecordDocumentLookupResponseSchema = z.object({

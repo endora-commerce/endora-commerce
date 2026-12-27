@@ -25,6 +25,7 @@ import type {
   TaskLookupOption,
   TaskPerson,
   TaskPriorityConfig,
+  TaskRecordLookupPurpose,
   TaskReminder,
   TaskStatusChangeResult,
   TaskSummary,
@@ -210,16 +211,25 @@ export const tasksApi = {
     return apiClient.delete<void>(`${BASE}/${taskId}/links/${linkId}`);
   },
 
-  /** What a Task may be linked to, or the list filtered by, of one kind, by number — `tasks:read`; empty for a kind the caller may not read. */
-  lookupRecords(kind: TaskLinkKind, query = ''): Promise<TaskLookupOption[]> {
+  /**
+   * What a Task may be linked to (`link`), or the list filtered by (`filter`), of one kind, by
+   * number — `tasks:read`; empty for a kind the caller may not link, or not read, respectively.
+   */
+  lookupRecords(kind: TaskLinkKind, query = '', purpose: TaskRecordLookupPurpose = 'link'): Promise<TaskLookupOption[]> {
     const qs = new URLSearchParams({ kind });
     if (query.trim()) qs.set('q', query.trim());
+    if (purpose !== 'link') qs.set('purpose', purpose);
     return data(apiClient.get<{ data: TaskLookupOption[] }>(`${BASE}/lookups/records?${qs.toString()}`));
   },
 
   /** One such record by id, or `null` when the caller may not read it. */
-  async lookupRecord(kind: TaskLinkKind, id: string): Promise<TaskLookupOption | null> {
+  async lookupRecord(
+    kind: TaskLinkKind,
+    id: string,
+    purpose: TaskRecordLookupPurpose = 'link',
+  ): Promise<TaskLookupOption | null> {
     const qs = new URLSearchParams({ kind, id });
+    if (purpose !== 'link') qs.set('purpose', purpose);
     return (await data(apiClient.get<{ data: TaskLookupOption[] }>(`${BASE}/lookups/records?${qs.toString()}`)))[0] ?? null;
   },
 

@@ -148,6 +148,7 @@ function world(cartState: { status?: string; approvalStatus?: string } = {}) {
     {},
     {},
     commandBus,
+    () => undefined,
     email,
   ]) as InstanceType<typeof CartApprovalService>;
   const admin = Reflect.construct(CartAdminService, [

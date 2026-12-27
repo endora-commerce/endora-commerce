@@ -190,7 +190,7 @@ export default async function QuickOrderPage({
   if (!abilities.useQuickOrder) {
     return (
       <>
-        <h2>{t('quickOrder.page.heading')}</h2>
+        <h1>{t('quickOrder.page.heading')}</h1>
         <p className="b2b-auth__hint" role="note">
           {t('commerce.quickOrder.notAllowed')}
         </p>
@@ -206,7 +206,7 @@ export default async function QuickOrderPage({
 
   return (
     <>
-      <h2>{t('quickOrder.page.heading')}</h2>
+      <h1>{t('quickOrder.page.heading')}</h1>
       <p className="b2b-auth__hint">
         {t('quickOrder.page.introPrefix')}
         <code>sku,quantity</code>
@@ -254,9 +254,9 @@ export default async function QuickOrderPage({
           {cartFullCount > 0 ? <CartFullNote preview={preview} locale={locale} /> : null}
           {notAddedCount > 0 ? (
             <>
-              <h3 id="quick-order-not-added" className="m-0 mb-1 text-[14px] font-semibold">
+              <h2 id="quick-order-not-added" className="m-0 mb-1 text-[14px] font-semibold">
                 {t('quickOrder.build.rejectedHeading')}
-              </h3>
+              </h2>
               <ul className="m-0 mb-2 pl-5 text-[13px]">
                 {notAdded.map((row) => (
                   <li key={row.line}>{row.text}</li>
@@ -296,7 +296,7 @@ export default async function QuickOrderPage({
         </div>
       </form>
 
-      <h3>{t('quickOrder.search.heading')}</h3>
+      <h2>{t('quickOrder.search.heading')}</h2>
       <p className="b2b-auth__hint">{t('quickOrder.search.hint')}</p>
       <form action={searchAction} className="b2b-auth__form">
         <div className="b2b-auth__field">
@@ -460,7 +460,7 @@ function StepStatus({
       </p>
       {notAddedCount > 0 ? (
         <>
-          <h3 className="m-0 mb-1 text-[14px] font-semibold">{t('quickOrder.build.rejectedHeading')}</h3>
+          <h2 className="m-0 mb-1 text-[14px] font-semibold">{t('quickOrder.build.rejectedHeading')}</h2>
           <ul className="m-0 mb-2 pl-5 text-[13px]">
             {notAdded.map((row) => (
               <li key={row.line}>{row.text}</li>
@@ -528,7 +528,7 @@ function PreviewPanel({
       : fill(t('quickOrder.preview.overBuildLimit'));
   return (
     <>
-      <h3>{t('quickOrder.preview.heading')}</h3>
+      <h2>{t('quickOrder.preview.heading')}</h2>
       {/* Feature 044 / US7 — at-a-glance recognised / invalid / units pills. */}
       <div className="mb-3 flex flex-wrap gap-2">
         <span className="inline-flex items-center gap-1 rounded-full border border-ok-soft bg-ok-soft px-[10px] py-[4px] text-[12px] font-medium text-ok">
@@ -654,7 +654,7 @@ function PreviewPanel({
 
       {preview.rejected.length > 0 ? (
         <>
-          <h4>{t('quickOrder.preview.rejectedHeading')}</h4>
+          <h3>{t('quickOrder.preview.rejectedHeading')}</h3>
           <TableScroll label={t('quickOrder.preview.rejectedHeading')}>
             <table className="b2b-account__table">
               <thead>

@@ -384,7 +384,7 @@ describe('shopping lists — the auto-created default list is named in the shop 
         searchParams: Promise.resolve({}),
       })}</>,
     );
-    expect(detail).toContain(`<h2>${name}</h2>`);
+    expect(detail).toContain(`<h1>${name}</h1>`);
   });
 
   it('keeps the name of a default list the customer renamed, in Polish too', async () => {
