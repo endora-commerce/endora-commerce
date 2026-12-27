@@ -750,6 +750,7 @@ describe('address reconcile — chains cannot form, and moving back forms no loo
       enabled: true,
       origin: r.origin,
       createdAt: new Date(Date.UTC(2026, 0, 1, 0, 0, i)),
+      updatedAt: new Date(Date.UTC(2026, 0, 1, 0, 0, i)),
     }));
 
   async function compileA(h: ReturnType<typeof harness>) {
@@ -757,6 +758,7 @@ describe('address reconcile — chains cannot form, and moving back forms no loo
       channel: { id: A, active: true, anonymousAccess: true, defaultLanguage: 'en-US', prefixDefaultLanguage: false, languages: ['en-US'], caseSensitive: false, notFoundLog: false },
       rules: compilerRules(h.db.rules),
       allowedHosts: [],
+      ownHosts: [],
       sources: { list: () => [{ source: h.source }], lookup: (type) => (type === TYPE ? { source: h.source } : null) },
       previous: null,
     });
