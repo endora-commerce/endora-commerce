@@ -502,6 +502,7 @@ describe('tasks schema (163 init + 165 task management)', () => {
         'visible_columns',
         'created_at',
         'updated_at',
+        'screen',
       ]);
       expect(await columnsOf('task_digest_subscriptions')).toEqual([
         'admin_user_id',
@@ -547,6 +548,16 @@ describe('tasks schema (163 init + 165 task management)', () => {
       await view(TEST_ADMIN_ID, 'Mine');
       await expect(view(TEST_ADMIN_ID, 'MINE')).rejects.toThrow(/duplicate|unique/i);
       await expect(view(SECOND_ADMIN, 'Mine')).resolves.toBeDefined();
+      // Issue #502: a view saved without a screen is the Tasks list's; a name is one owner's per screen.
+      const onScreen = (screen: string) =>
+        rows(
+          `insert into "task_list_saved_views" ("owner_admin_user_id", "name", "screen") values (?, 'mine', ?) returning "screen"`,
+          [TEST_ADMIN_ID, screen],
+        );
+      expect(await rows(`select distinct "screen" from "task_list_saved_views"`)).toEqual([{ screen: 'tasks' }]);
+      await expect(onScreen('tasks')).rejects.toThrow(/duplicate|unique/i);
+      expect(await onScreen('mine')).toEqual([{ screen: 'mine' }]);
+      await expect(onScreen('board')).rejects.toThrow(/check constraint/i);
       await expect(
         rows(`insert into "task_digest_subscriptions" ("admin_user_id", "hour", "updated_at") values (?, 24, now())`, [
           THIRD_ADMIN,

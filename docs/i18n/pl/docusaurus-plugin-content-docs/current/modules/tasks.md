@@ -134,7 +134,10 @@ ustawione przed przełączeniem zostają.
 przypisane do ciebie, które nie są zamknięte, najpierw te z najbliższym
 terminem, na końcu te bez terminu, dopóki nie wybierzesz innej kolejności,
 jako lista albo tablica, z tymi samymi
-filtrami. Twoich szkiców tu nie ma — znajdziesz je filtrem *Tylko moje
+filtrami. Ten ekran ma **własne zapisane widoki**: widok zapisany tutaj jest
+dostępny tylko tutaj, a zapisany na ekranie **Zadania** — tylko tam, więc oba
+mogą mieć tę samą nazwę. Udostępniony widok *Moich zadań* pokazuje każdemu jego
+własną pracę. Twoich szkiców tu nie ma — znajdziesz je filtrem *Tylko moje
 szkice* na ekranie **Zadania**. Przycisk **Dzienne podsumowanie** w nagłówku
 strony mówi, czy twoje podsumowanie jest włączone i o której godzinie; naciśnij
 go, aby otworzyć pole, które włącza i wyłącza podsumowanie oraz ustawia jego
@@ -545,7 +548,8 @@ dokładnie tak jak zadanie, które nie istnieje.
 | `GET`, `POST /priorities`; `PUT /priorities/order`; `PATCH`, `DELETE /priorities/:code` | `tasks:read` do odczytu, `tasks:configure` do zmian | Jak statusy; `replacement` może być `none`. |
 | `GET`, `POST /tags`; `PATCH`, `DELETE /tags/:id` | `tasks:read` do odczytu, `tasks:configure` do zmian | `409` `TASK_TAG_NAME_TAKEN`. |
 | `GET`, `PUT /board/card-fields`; `GET`, `PUT /settings/time-zone` | `tasks:read` do odczytu, `tasks:configure` do zmian | Zapisywane własnym audytowanym zapisem modułu Ustawienia. |
-| `GET`, `POST /list-views`; `PATCH`, `DELETE /list-views/:id` | `tasks:read` | Zapisane widoki; `409` `TASK_VIEW_NAME_TAKEN`. |
+| `GET`, `POST /list-views`; `PATCH`, `DELETE /list-views/:id` | `tasks:read` | Zapisane widoki listy i tablicy; `409` `TASK_VIEW_NAME_TAKEN`. |
+| `GET`, `POST /mine/list-views`; `PATCH`, `DELETE /mine/list-views/:id` | `tasks:read` | Zapisane widoki *Moich zadań*, na tych samych zasadach. Widok drugiego ekranu to `404` pod każdym z tych adresów. |
 | `GET`, `PUT`, `DELETE /me/digest` | `tasks:read` | Podsumowanie pytającego: `{ hour }` albo `null`, gdy jest wyłączone. |
 
 Każdy zapis odrzuca też `403` `TASK_PRIVATE_READ_ONLY` posiadacza
