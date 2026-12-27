@@ -42,7 +42,7 @@ export default async function OrganizationRolesPage({
   if (access === 'absent') return await localeRedirect('/account');
   const { locale, ctx } = await getServerContext();
   const t = tForLocale(locale);
-  const heading = <h2>{t('account.roles.heading')}</h2>;
+  const heading = <h1>{t('account.roles.heading')}</h1>;
   if (access === 'refused') {
     return (
       <>

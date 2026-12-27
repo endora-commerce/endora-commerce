@@ -18,7 +18,7 @@ const PRODUCT_LIST_PERMISSION = 'catalog:read';
  * The codes are written at the `hasAnyPermission` call below, as one literal
  * (issue #458); this set names the groups that need an Organization.
  */
-const ORGANIZATION_DOCUMENT_GROUPS: ReadonlySet<string> = new Set(['orders:read', 'rfqs:handle']);
+const ORGANIZATION_DOCUMENT_GROUPS: ReadonlySet<string> = new Set(['orders:read', 'rfqs:read', 'rfqs:handle']);
 
 /** A Product's name in the language on screen, then any name it has, then its SKU. */
 function productLabel(name: Record<string, string>, sku: string, language: string): string {
@@ -65,7 +65,7 @@ export function useProjectReferences(scope: ProjectReferenceScope): {
     // and `projects:read` the Projects group; the own kind is a document kind
     // like any other.
     hasAnyPermission(
-      ['orders:read', 'rfqs:handle', 'tasks:read', 'crm:read', 'projects:read'].filter(
+      ['orders:read', 'rfqs:read', 'rfqs:handle', 'tasks:read', 'crm:read', 'projects:read'].filter(
         (code) => hasOrganizations || !ORGANIZATION_DOCUMENT_GROUPS.has(code),
       ),
     );

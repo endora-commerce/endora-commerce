@@ -1,11 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useParams } from 'react-router-dom';
-import type { AdminProductContent, AdminProductContentList, AdminZoneProps } from '@endora-commerce/contracts';
+import type {
+  AdminProductContent,
+  AdminProductContentLanguageStatus,
+  AdminProductContentList,
+  AdminZoneProps,
+  CustomFieldAdminAccess,
+} from '@endora-commerce/contracts';
 import { ApiError, apiClient, preferredContentLanguage, useAdminName, useAuth, useUnsavedChangesPrompt } from '@endora-commerce/admin-kit/lib';
 import { Alert, AlertDescription, Button, Card, CardContent, CardHeader, CardTitle, InlineStatus, PageHeader, TabPanel, useInlineStatus } from '@endora-commerce/admin-kit/ui';
 import { ContentLanguageTabs, offerContentLanguages, type ContentLanguageOffer } from '@endora-commerce/admin-kit/components';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { AdminZone, useAdminZone } from '@endora-commerce/admin-kit/zones';
+import { ProductContentCard } from '../components/ProductContentCard.js';
+import { editorAdminAccess } from '../lib/attribute-admin-access.js';
 import { ContentLanguageNotes, OutsideLanguageNotice, contentLanguageFallback, offeredLanguages, readChannelLanguages } from '../components/ContentLanguageNotes.js';
 
 type EditorZoneProps = AdminZoneProps<'product.content.editor'>;
@@ -44,6 +52,11 @@ export function ProductContentPage(): ReactNode {
 
   const [productName, setProductName] = useState<Record<string, string> | undefined>(undefined);
   const [attributeLabel, setAttributeLabel] = useState<Record<string, string> | undefined>(undefined);
+  // Issue #1336 (feature 175 FR-036) — the attribute's admin access level and its stored
+  // languages' summaries: a read-only attribute shows the summary and no canvas, a hidden one
+  // neither, so a bookmark to either screen offers nothing to edit. Not access control (FR-007).
+  const [access, setAccess] = useState<CustomFieldAdminAccess>('edit');
+  const [storedSummary, setStoredSummary] = useState<readonly AdminProductContentLanguageStatus[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [notAvailable, setNotAvailable] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -93,7 +106,10 @@ export function ProductContentPage(): ReactNode {
         // #2597 — the editable tab of the admin's language when one is offered, else the first.
         const first = preferredContentLanguage(nextOffer.editable, adminLanguage) ?? offeredLanguages(nextOffer)[0] ?? '';
         setProductName(product.data.name);
-        setAttributeLabel(list.data.attributes.find((attribute) => attribute.key === attributeKey)?.label);
+        const entry = list.data.attributes.find((attribute) => attribute.key === attributeKey);
+        setAttributeLabel(entry?.label);
+        setAccess(editorAdminAccess({ adminAccess: entry?.adminAccess }));
+        setStoredSummary(entry?.languages ?? []);
         setOffer(nextOffer);
         setActiveLanguage(first);
         setSeed((previous) => ({ language: first, data: stored[first] ?? null, revision: previous.revision + 1 }));
@@ -183,6 +199,20 @@ export function ProductContentPage(): ReactNode {
         </Alert>
       ) : !loaded ? (
         error ? null : <p className="text-sm text-muted-foreground">{t('productContent.loading')}</p>
+      ) : access === 'hidden' ? (
+        <Alert>
+          <AlertDescription>{t('productContent.hidden')}</AlertDescription>
+        </Alert>
+      ) : access === 'read' ? (
+        <ProductContentCard
+          productId={productId}
+          attributeKey={attributeKey}
+          label={attribute}
+          languages={languages}
+          stored={storedSummary}
+          preferredLanguage={activeLanguage}
+          blocker="readOnly"
+        />
       ) : editors.length === 0 ? (
         <Alert>
           <AlertDescription>

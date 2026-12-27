@@ -357,9 +357,8 @@ export const manifest = defineModuleManifest({
       name: 'creditTopupReadPort',
       kind: 'degrades-without',
       whenAbsent:
-        'the case of an unfinished settlement cannot say whether its credit was given; settling ' +
-        'as store credit refuses while credit limits are off, and every other resolution is ' +
-        'unaffected',
+        'an unfinished settlement cannot say whether its credit was given, nor a form what is owed on ' +
+        'a credit limit; a credit, and a refund of an order so owed, refuse; the rest is unaffected',
       reason:
         'Issue #2903 — the credit half of what `paymentRefundRecordReadPort` answers for a refund. ' +
         "Asked only while `effectiveState.isPresent('credit_limits')`: a shop that grants no " +
@@ -371,11 +370,11 @@ export const manifest = defineModuleManifest({
       name: 'creditTopupPort',
       kind: 'refuses-without',
       whenAbsent:
-        'a return cannot be settled as store credit, nor refunded to the credit limit its unpaid order ' +
-        'was bought on — both refuse; other refunds, replacements and repairs are unaffected',
+        'a return cannot be settled as store credit, nor refunded while its order is owed on a credit ' +
+        'limit — both refuse; other refunds, replacements and repairs are unaffected',
       reason:
-        'Only the `credit` resolution, and a refund of an order still owed on the credit limit it is ' +
-        'refunded to (issue #3377), reach this port, and only for a case that carries an ' +
+        'Only the `credit` resolution, and a refund of an order still owed on a credit limit ' +
+        '(issues #3377, #3395), reach this port, and only for a case that carries an ' +
         'organisation — a case without one already answers `applied: false` without asking. A ' +
         '`lazyPort` forward with no fallback. Binding it would be the sharpest of the three ' +
         'false couplings: a shop that grants no deferred-payment credit has every reason to ' +
@@ -673,6 +672,7 @@ export const manifest = defineModuleManifest({
       code: 'RETURN_REFUND_STATEMENT_REFUSED',
       tokens: ['partly_reported', 'corrected', 'invoices_off', 'none_unconfirmed', 'future_date'],
     },
+    { code: 'RETURN_PAYOUT_MISMATCH' },
     { code: 'RETURN_CORRECTION_MANUAL_REQUIRED' },
     { code: 'RETURN_CORRECTION_NO_LINES' },
     { code: 'RETURN_REFUND_EXCEEDS_PAID', tokens: ['delivery', 'surcharge'] },

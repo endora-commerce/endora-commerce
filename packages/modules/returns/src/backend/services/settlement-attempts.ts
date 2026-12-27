@@ -6,7 +6,7 @@ import type {
   SettlementMoneyState,
   SettlementWitness,
 } from '@endora-commerce/contracts';
-import { compareDecimals, settlementWitnessSchema } from '@endora-commerce/contracts';
+import { compareDecimals, moneyDifference, moneySum, settlementWitnessSchema } from '@endora-commerce/contracts';
 import type { EarlierAttempt } from '../domain/earlier-attempt.js';
 import type { SettlementDecision } from '../domain/settlement-decision.js';
 
@@ -22,6 +22,14 @@ export interface SettlementAttemptsDeps {
 
 /** How a decided settlement moves its money; `lowersDebt`: it lowers what is owed on a credit limit first (issue #3377). */
 export type DecidedMoney = Pick<SettlementDecision, 'resolutionType' | 'lowersDebt'>;
+
+/** Two-place decimal strings: what lowers the debt of the order, and what the customer has paid of the rest. */
+export interface DebtSplit {
+  readonly lowered: string;
+  readonly rest: string;
+}
+
+const lower = (a: string, b: string): string => (compareDecimals(a, b) < 0 ? a : b);
 
 /** What an unfinished settlement left behind in the modules that move money and issue documents (issue #2903). */
 export class SettlementAttempts {
@@ -61,7 +69,8 @@ export class SettlementAttempts {
       return this.deps.isPresent('credit_limits') && (await this.deps.creditTopups.findForReturnCase(returnCaseId)) === null;
     }
     if (!this.deps.isPresent('payments')) return false;
-    if (lowersDebt && (!this.deps.isPresent('credit_limits') || (await this.deps.creditTopups.findForReturnCase(returnCaseId)))) return false;
+    // A debt it lowered is given back with the decision (issue #3395), which only `credit_limits` can do.
+    if (lowersDebt && !this.deps.isPresent('credit_limits')) return false;
     const record = await this.deps.refundRecords.findByIdempotencyKey(returnCaseId);
     return !record || record.state === 'failed';
   }
@@ -103,6 +112,34 @@ export class SettlementAttempts {
    */
   canAsk({ resolutionType, lowersDebt }: DecidedMoney): boolean {
     return this.deps.isPresent(resolutionType === 'refund' && !lowersDebt ? 'payments' : 'credit_limits');
+  }
+
+  /**
+   * Issue #3395 — what the case lowers the debt of its order by, of `amount`,
+   * and what is left. What it lowered already is taken as recorded; before that,
+   * it is what is owed now. `null` while `credit_limits` cannot say.
+   */
+  async debtSplit(returnCaseId: string, order: { id: string; owed: boolean }, amount: string, currency: string): Promise<DebtSplit | null> {
+    if (!this.deps.isPresent('credit_limits')) return null;
+    const done = await this.deps.creditTopups.findForReturnCase(returnCaseId);
+    const lowered = done ? done.reservationLowered : lower(await this.#owedNow(order, currency), amount);
+    return { lowered, rest: moneyDifference(amount, lowered) };
+  }
+
+  /**
+   * Issue #3395 — what is owed for the order on a credit limit before this case
+   * is settled: what an unfinished attempt of its own lowered is given back when
+   * the case is settled anew.
+   */
+  async owed(returnCaseId: string, order: { id: string; owed: boolean }, currency: string): Promise<string | null> {
+    if (!this.deps.isPresent('credit_limits')) return null;
+    const done = await this.deps.creditTopups.findForReturnCase(returnCaseId);
+    return moneySum([await this.#owedNow(order, currency), done?.reservationLowered ?? '0.00']);
+  }
+
+  async #owedNow(order: { id: string; owed: boolean }, currency: string): Promise<string> {
+    const owed = order.owed ? await this.deps.creditTopups.owedForOrder(order.id) : null;
+    return owed?.currency === currency ? owed.amount : '0.00';
   }
 
   /** What is known of the money of a decided settlement. */

@@ -62,6 +62,8 @@ export interface SubscribeSubscriberPlan {
   readonly entry: SubscribeEntry;
   /** The account that has verified the address, whoever enters it; `anonymous` when none has. */
   readonly owner: ResolvedSubscriberOwner;
+  /** The customer who verified the address signs up, and the subscriber is not theirs yet: the entry says so. */
+  readonly byAddressHolder?: boolean | undefined;
   readonly source: string | null;
   readonly tags?: readonly string[] | undefined;
   readonly customFields?: Readonly<Record<string, CustomFieldValue>> | undefined;
@@ -216,6 +218,7 @@ export function makeSubscribeSubscriberCommand(
             consentSource: plan.consents.source,
             consentCodes,
             awaitingConfirmation: true,
+            ...(plan.byAddressHolder ? { byAddressHolder: true } : {}),
           },
         };
       }
@@ -266,6 +269,7 @@ export function makeSubscribeSubscriberCommand(
           source: plan.source,
           consentSource: plan.consents.source,
           consentCodes,
+          ...(plan.byAddressHolder ? { byAddressHolder: true } : {}),
         },
       };
     },

@@ -114,7 +114,7 @@ function adminUrl(token: OpportunityReferenceToken): string | null {
  * does not reach is not returned, and so — like a target that is gone — comes
  * back `available: false` with no label and no URL. So does a target whose
  * owner's read permission the reader does not hold — `orders:read` for an
- * Order, `catalog:read` for a Product, `rfqs:handle` for a Quote Request,
+ * Order, `catalog:read` for a Product, `rfqs:read` or `rfqs:handle` for a Quote Request,
  * `tasks:read` for a Task (research N-R13): `crm:read` lets somebody read the
  * text, not what another module would refuse to show them. A Task whose
  * context hides it from the reader (`tasks`' research R-9) is not returned by
