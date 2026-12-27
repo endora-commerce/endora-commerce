@@ -37,7 +37,6 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | `orders` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `organizations` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `payment_methods` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
-| `price_lists` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `quote_requests` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `settings` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `product_visibility_rules` | no | degrades-without `adminProductVisibilityPort` — every administrator's quick-order build and import behave as before: nothing is narrowed or refused |

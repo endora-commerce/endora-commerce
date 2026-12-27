@@ -86,7 +86,6 @@ export const manifest = defineModuleManifest({
     'orders',
     'organizations',
     'payment_methods',
-    'price_lists',
     'quote_requests',
     'settings',
   ],
