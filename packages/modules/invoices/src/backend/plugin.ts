@@ -22,6 +22,7 @@ import type { AuditPort } from '@endora-commerce/platform/kernel';
 import type { LoadAssetImage } from './pdf-components/embed-logo-images.js';
 import { InvoiceNumberGenerator, createSettingsPatternResolver } from './services/invoice-number-generator.js';
 import { DebitNoteService } from './services/debit-note-service.js';
+import { renderDebitNotePdf } from './pdf-components/debit-note-pdf.js';
 import { createInvoiceLanguagesResolver } from './services/invoice-languages.js';
 import { OrderTransferDetailsService } from './services/order-transfer-details.js';
 import { markInvoiceEmailed, ProformaOnOrder } from './services/proforma-on-order.js';
@@ -211,6 +212,8 @@ export function invoicesModule(options: InvoicesModuleOptions): {
     orderReadPort: options.orderReadPort,
     invoiceService,
     documents: options.documents,
+    renderDebitNote: async (note) =>
+      Buffer.from(await renderDebitNotePdf(note, { translate: options.translate, labels: await debitNoteService.issuedLabels(note.id) })),
     settingsService: options.settingsService,
     getSender: options.getTransactionalEmailSender,
     resolveRecipientEmail: options.resolveRecipientEmail,
@@ -218,9 +221,7 @@ export function invoicesModule(options: InvoicesModuleOptions): {
     resolveLanguage: options.resolveLanguage,
     ...(options.channelUrlFactsFor ? { channelUrlFactsFor: options.channelUrlFactsFor } : {}),
   });
-  emailOnReadyHolder.dispatch = async (invoiceId) => {
-    await emailDispatcher.dispatch(invoiceId);
-  };
+  emailOnReadyHolder.dispatch = (invoiceId) => emailDispatcher.issued(invoiceId);
 
   // FR-002 — the auto-issue reactor. `backend.ts` registers it through
   // `ctx.subscribe`, so a switched-off module issues nothing.
@@ -244,6 +245,15 @@ export function invoicesModule(options: InvoicesModuleOptions): {
     commandBus: options.commandBus,
     lineProse: { translate: options.translate },
     languages: documentLanguages,
+    // Issue #3284 — not awaited: a settlement does not wait for a mail server.
+    email: (note, to) => {
+      emailDispatcher.debitNoteIssued(note, to).catch((error: unknown) => {
+        console.warn('[invoices] the debit note e-mail was not sent', {
+          debitNoteId: note.id,
+          error: error instanceof Error ? error.message : error,
+        });
+      });
+    },
   });
 
   const proformaOnOrder = new ProformaOnOrder({
@@ -293,6 +303,8 @@ export function invoicesModule(options: InvoicesModuleOptions): {
       organizationPermissions: options.organizationPermissions,
       invoiceService,
       transferDetails,
+      debitNotes: debitNoteService,
+      debitNoteProse: { translate: options.translate },
       documents: options.documents,
     });
   };

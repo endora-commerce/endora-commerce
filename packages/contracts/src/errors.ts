@@ -757,6 +757,13 @@ export const ERROR_CODES = {
    */
   RETURN_REFUND_STATEMENT_REFUSED: 'RETURN_REFUND_STATEMENT_REFUSED',
   /**
+   * Issue #3412 — the settlement cannot be finished without its corrective
+   * invoice, or no document can replace the correction. `details.code`:
+   * `not_started`, `correction_possible`, `money_not_moved`, `future_date` or
+   * `not_to_issue`.
+   */
+  RETURN_CORRECTION_WAIVER_REFUSED: 'RETURN_CORRECTION_WAIVER_REFUSED',
+  /**
    * 422 — issue #3395: the request expects a refund to pay out another amount
    * than the customer has paid of the return's value. The rest of it lowers what
    * is still owed for the order on a credit limit. `requested`, `payable`,

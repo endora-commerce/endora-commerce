@@ -82,11 +82,13 @@ import {
   RETURN_GUEST_COMMENT_ADDED_DEFAULT,
   RETURN_GUEST_LINK_REISSUED_DEFAULT,
   RETURN_GUEST_REJECTED_DEFAULT,
+  RETURN_GUEST_SETTLED_DEFAULT,
   RETURN_GUEST_STATUS_ENTERED_DEFAULT,
   RETURN_GUEST_SUBMITTED_DEFAULT,
   RETURN_GUEST_VERIFICATION_DEFAULT,
   RETURN_NEW_CASE_DEFAULT,
   RETURN_REJECTED_DEFAULT,
+  RETURN_SETTLED_DEFAULT,
   RETURN_STATUS_ENTERED_DEFAULT,
   RETURN_SUBMITTED_DEFAULT,
 } from './email-templates/transactional-defaults.js';
@@ -722,6 +724,8 @@ export function registerModule(ctx: ModuleContext): void {
     defaults.register('return_submitted', RETURN_SUBMITTED_DEFAULT, 'returns');
     defaults.register('return_comment_added', RETURN_COMMENT_ADDED_DEFAULT, 'returns');
     defaults.register('return_status_entered', RETURN_STATUS_ENTERED_DEFAULT, 'returns');
+    defaults.register('return_settled', RETURN_SETTLED_DEFAULT, 'returns');
+    defaults.register('return_guest_settled', RETURN_GUEST_SETTLED_DEFAULT, 'returns');
     defaults.register('return_guest_verification', RETURN_GUEST_VERIFICATION_DEFAULT, 'returns');
     defaults.register('return_guest_submitted', RETURN_GUEST_SUBMITTED_DEFAULT, 'returns');
     defaults.register('return_guest_comment_added', RETURN_GUEST_COMMENT_ADDED_DEFAULT, 'returns');

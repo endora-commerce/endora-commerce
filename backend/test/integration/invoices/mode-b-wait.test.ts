@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { InMemoryMailer } from '../../../../packages/modules/email/src/backend/services/mailer.js';
 import { Invoice } from '../../helpers/package-entities.js';
 import { ScriptedLedgerFixtureClient } from '../../helpers/ledger-fixture-client.js';
 import {
@@ -28,6 +29,7 @@ const AUDIT = { actorAdminUserId: '00000000-0000-0000-0000-000000000000' };
 describe('invoices — mode B waits for the vendor number [integration]', () => {
   let h: BackendServerHandle;
   let channelId: string;
+  const mailer = new InMemoryMailer();
   const ledgerFixtureHttp = new ScriptedLedgerFixtureClient();
 
   beforeAll(async () => {
@@ -35,17 +37,11 @@ describe('invoices — mode B waits for the vendor number [integration]', () => 
       process.env['SETTINGS_SECRET_ENCRYPTION_KEY'] ?? randomBytes(32).toString('base64');
     h = await setupBackendServer({
       deployment: 'example',
+      organizationsMailer: mailer,
       moduleOverrides: { ledgerFixtureHttp },
     });
     channelId = await prepareLedgerFixtureVatCopy(h, 'il-mode-b', 'FVMB {seq}/{YYYY}');
     await setSellerSettings(h);
-    await h.settings.adminService.setValueForSubset(
-      'invoices.email.send_on_issue',
-      ['il-mode-b'],
-      true,
-      null,
-      AUDIT,
-    );
     const routing = await h.app.inject({
       method: 'PUT',
       url: '/api/v1/admin/invoice-ledger/routing',
@@ -59,7 +55,14 @@ describe('invoices — mode B waits for the vendor number [integration]', () => 
     await teardownBackendServer(h);
   });
 
-  it('holds pending without email, then applyVendorAssignedNumber makes it ready', async () => {
+  const mailsOf = (invoiceId: string) => mailer.sent.filter((m) => m.meta?.['invoiceId'] === invoiceId);
+
+  // Issue #3452 — the buyer gets the invoice when it has its number, and only while the setting is on.
+  it.each([
+    { sendOnIssue: true, number: VENDOR_NUMBER, mails: 1 },
+    { sendOnIssue: false, number: 'FV/FIX/43', mails: 0 },
+  ])('holds pending without email, then applyVendorAssignedNumber makes it ready (send on issue: $sendOnIssue)', async ({ sendOnIssue, number, mails }) => {
+    await h.settings.adminService.setValueForSubset('invoices.email.send_on_issue', ['il-mode-b'], sendOnIssue, null, AUDIT);
     const { orderId } = await seedInvoiceableOrder(h.em(), { salesChannelId: channelId });
     const created = await h.app.inject({
       method: 'POST',
@@ -78,14 +81,18 @@ describe('invoices — mode B waits for the vendor number [integration]', () => 
     const queued = await waitForDelivery(h, body.data.id);
     expect(queued.numberingMode).toBe('vendor');
 
-    await withSystemScope('apply vendor number', () =>
-      h.invoices.invoiceService.applyVendorAssignedNumber(body.data.id, VENDOR_NUMBER),
-    );
+    expect(mailsOf(body.data.id)).toHaveLength(0);
+
+    // Reported twice, as a webhook may: the second changes and sends nothing.
+    for (let i = 0; i < 2; i += 1) {
+      await withSystemScope('apply vendor number', () => h.invoices.invoiceService.applyVendorAssignedNumber(body.data.id, number));
+    }
+    expect(mailsOf(body.data.id)).toHaveLength(mails);
 
     const ready = await withSystemScope('read mode B invoice', () =>
       h.em().fork().findOneOrFail(Invoice, { id: body.data.id }),
     );
     expect(ready.status).toBe('ready');
-    expect(ready.number).toBe(VENDOR_NUMBER);
+    expect(ready.number).toBe(number);
   });
 });

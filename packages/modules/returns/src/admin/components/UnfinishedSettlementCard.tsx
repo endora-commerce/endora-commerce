@@ -16,8 +16,9 @@ import {
   TableRow,
 } from '@endora-commerce/admin-kit/ui';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
-import type { SettlementDecisionView, SettlementPrefill, SettlementResult } from '@endora-commerce/contracts';
+import type { SettlementDecisionView, SettlementPrefill, SettlementResult, SettlementRequest } from '@endora-commerce/contracts';
 import { returnsClient } from '../api/returns-client.js';
+import { FinishWithoutCorrection } from './CorrectionReplacement.js';
 import { NO_REFUND_MADE, NotMadeRefused, OtherStatedMadeWarning, RefundMadeFields, completeRefundMade, type RefundMade } from './RefundStatements.js';
 
 /**
@@ -56,7 +57,7 @@ export function UnfinishedSettlementCard({
   const money = (amount: number): string => formatMoney(amount, prefill.currency);
   const productOf = new Map(prefill.items.map((it) => [it.returnCaseItemId, it.productName]));
 
-  const finish = async (refundMade?: RefundMade): Promise<void> => {
+  const finish = async (statements: Pick<SettlementRequest, 'refundMade' | 'withoutCorrectiveInvoice'> = {}): Promise<void> => {
     if (busy) return;
     setBusy(true);
     setError(null);
@@ -72,7 +73,7 @@ export function UnfinishedSettlementCard({
         deliveryRefundAmount: decision.deliveryRefundAmount,
         surchargeRefundAmount: decision.surchargeRefundAmount,
         createCorrectiveInvoice: decision.createCorrectiveInvoice,
-        ...(refundMade ? { refundMade } : {}),
+        ...statements,
       });
       await onFinished(settled);
     } catch (err) {
@@ -86,7 +87,7 @@ export function UnfinishedSettlementCard({
 
   const finishAsMade = (): void => {
     const complete = made && completeRefundMade(made);
-    if (complete) void finish(complete);
+    if (complete) void finish({ refundMade: complete });
     else setError(tr('detail.refundMade.missing'));
   };
 
@@ -174,6 +175,13 @@ export function UnfinishedSettlementCard({
         <Button size="sm" disabled={busy} aria-busy={busy} onClick={() => void finish()}>
           {tr('detail.unfinishedSettlement.finish')}
         </Button>
+        <FinishWithoutCorrection
+          prefill={prefill}
+          decision={decision}
+          busy={busy}
+          onFinish={(statements) => void finish(statements)}
+          onIncomplete={setError}
+        />
         {prefill.refundUnconfirmed && (
           <div className="space-y-4 border-t pt-3">
             <div className="space-y-2">
