@@ -609,10 +609,9 @@ export async function registerOrganizationsAdminRoutes(
 
     // Issue #1294 — an operator edits the address book the storefront uses, through the same port:
     // its rules (one default per kind, the country, the soft delete) and its audited Commands.
-    const writesAddresses = [requireAdmin('customers:manage'), organizationInReach];
     app.post<{ Params: { id: string } }>(
       '/api/v1/admin/organizations/:id/addresses',
-      { preHandler: writesAddresses, schema: { body: createAddressRequestSchema } },
+      { preHandler: [requireAdmin('customers:manage'), organizationInReach], schema: { body: createAddressRequestSchema } },
       async (request, reply) => {
         const { phone, isDefault, ...body } = createAddressRequestSchema.parse(request.body);
         const address = await addressService.createAddress(request.params.id, {
@@ -627,7 +626,7 @@ export async function registerOrganizationsAdminRoutes(
 
     app.patch<{ Params: { id: string; addressId: string } }>(
       '/api/v1/admin/organizations/:id/addresses/:addressId',
-      { preHandler: writesAddresses, schema: { body: adminUpdateAddressRequestSchema } },
+      { preHandler: [requireAdmin('customers:manage'), organizationInReach], schema: { body: adminUpdateAddressRequestSchema } },
       async (request) => {
         const { expectedUpdatedAt, ...changes } = adminUpdateAddressRequestSchema.parse(request.body);
         const address = await addressService.updateAddress(
@@ -642,7 +641,7 @@ export async function registerOrganizationsAdminRoutes(
 
     app.delete<{ Params: { id: string; addressId: string } }>(
       '/api/v1/admin/organizations/:id/addresses/:addressId',
-      { preHandler: writesAddresses },
+      { preHandler: [requireAdmin('customers:manage'), organizationInReach] },
       async (request, reply) => {
         await addressService.deleteAddress(request.params.id, request.params.addressId);
         return reply.status(204).send();
