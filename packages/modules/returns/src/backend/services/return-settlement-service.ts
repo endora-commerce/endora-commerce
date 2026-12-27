@@ -125,12 +125,11 @@ export interface ReturnSettlementServiceDeps {
    */
   orderContext: OrderReturnContextPort;
   /**
-   * Whether the order's Organization is personal (B2C), through
-   * `organizations`' port (issue #876): a consumer's withdrawal that completes
-   * the order refunds the delivery and the payment surcharge. Absent: no
-   * Organization is, and no case refunds a charge.
+   * Whether a consumer placed the order (`placedByConsumer`, issue #876): a
+   * consumer's withdrawal that completes the order refunds the delivery and the
+   * payment surcharge. Absent: no order is, and no case refunds a charge.
    */
-  isPersonalOrganization?: (organizationId: string | null, placedAt?: Date) => Promise<boolean>;
+  isConsumersOrder?: (context: OrderReturnContext) => Promise<boolean>;
   /**
    * `returns.time_zone` for a sales channel (issue #905): the zone the
    * withdrawal window that decides the charges' default counts calendar days
@@ -454,7 +453,7 @@ export class ReturnSettlementService {
       excludeCaseId: rc.id,
       kind: rc.kind,
       current: items.map((it) => ({ orderItemId: orderItemIdOf(it), quantity: it.quantity })),
-      isPersonal: (await this.deps.isPersonalOrganization?.(context.organizationId, context.placedAt)) ?? false,
+      isPersonal: (await this.deps.isConsumersOrder?.(context)) ?? false,
       withinWindow: isWithinWithdrawalWindow({
         freeReturnEligible: rc.freeReturnEligible,
         submittedAt: rc.submittedAt,

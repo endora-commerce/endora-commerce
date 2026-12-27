@@ -282,4 +282,44 @@ describe('905 — the account of a consumer’s refund', () => {
     expect([rc.refundAccountNumber ?? null, rc.refundMethodConsentNote ?? null]).toEqual([null, null]);
     expect(rc.refundMethodConsentAt).toBeInstanceOf(Date);
   });
+
+  it('stays a consumer’s order after the account has become a company one, and the operator sees the tax ID given', async () => {
+    const orderId = await order();
+    await h.em().fork().nativeUpdate(
+      Order,
+      { id: orderId },
+      {
+        placedByPersonalAccount: true,
+        placedWithTaxId: true,
+        billingAddress: { recipientName: 'A', street: 'S', city: 'C', postalCode: '00-000', country: 'PL', taxId: '5260001246' },
+      } as never,
+      { filters: false },
+    );
+    const setPersonal = (isPersonal: boolean) =>
+      h.em().fork().nativeUpdate(Organization, { id: organizationId }, { isPersonal, taxId: isPersonal ? null : '5260001246' } as never, { filters: false });
+    await setPersonal(false);
+    try {
+      const res = await asMember(h, consumer, 'POST', `/api/v1/orders/${orderId}/withdrawal`, {
+        submissionId: randomUUID(),
+        consumerName: 'Ewa Nowak',
+        confirmationEmail: consumer.email,
+        scope: 'whole_order',
+        confirm: true,
+      });
+      expect(res.statusCode, res.body).toBe(201);
+      const filed = dataOf<SubmitWithdrawalResult>(res).returnCase;
+      expect(filed).not.toHaveProperty('buyerTaxId');
+      const admin = await h.app.inject({ method: 'GET', url: `/api/v1/admin/returns/${filed.id}`, cookies: ADMIN_COOKIE });
+      expect(dataOf<ReturnCaseDetail>(admin)).toMatchObject({ consumerWithdrawal: true, buyerTaxId: '5260001246' });
+    } finally {
+      await setPersonal(true);
+    }
+  });
+
+  it('is not one when the order recorded a company account, whatever the account is now', async () => {
+    const orderId = await order();
+    await h.em().fork().nativeUpdate(Order, { id: orderId }, { placedByPersonalAccount: false, placedWithTaxId: true } as never, { filters: false });
+    const res = await asMember(h, consumer, 'GET', `/api/v1/orders/${orderId}/withdrawal`);
+    expect(dataOf<WithdrawalAvailability>(res)).toMatchObject({ available: false });
+  });
 });

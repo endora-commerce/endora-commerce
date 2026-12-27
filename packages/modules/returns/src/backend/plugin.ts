@@ -14,6 +14,7 @@ import type {
   OrderReturnContextPort,
   OrganizationDetailsPort,
   OrganizationPermissionPort,
+  OrderReturnContext,
   PaymentRefundPort,
   RefundDetailsAsked,
 } from '@endora-commerce/contracts';
@@ -26,7 +27,8 @@ import { RETURNS_SETTING_CODES } from '../manifest.js';
 import { createReturnsTimeZoneResolver } from './services/time-zone-validator.js';
 import { ReturnStatusGraphService } from './services/return-status-graph-service.js';
 import { ReturnTransitionService } from './services/return-transition-service.js';
-import { ReturnCaseService, organizationWasConsumerAt } from './services/return-case-service.js';
+import { placedByConsumer } from './domain/consumer-order.js';
+import { ReturnCaseService } from './services/return-case-service.js';
 import { ReturnCaseScope } from './services/return-case-scope.js';
 import type { VatInvoiceIssuer } from './services/order-invoiced.js';
 import { ReturnCommentService } from './services/return-comment-service.js';
@@ -247,14 +249,9 @@ export function returnsModule(
     }
   };
 
-  // Issue #876 — a consumer (B2C) is a personal Organization; an order without one is not a consumer's.
-  // `specs/177-tax-id-scope/` FR-040 — given the order's placement time, an Organization converted
-  // to a company after it still counts as the consumer it was.
-  const isPersonalOrganization = async (organizationId: string | null, placedAt?: Date): Promise<boolean> => {
-    if (!organizationId) return false;
-    const organization = await options.organizationDetails.findById(organizationId);
-    return placedAt ? organizationWasConsumerAt(organization, placedAt) : (organization?.isPersonal ?? false);
-  };
+  // Issues #876, #905 — whether a consumer placed the order, by what was known then.
+  const isConsumersOrder = async (order: OrderReturnContext): Promise<boolean> =>
+    placedByConsumer(order, order.organizationId ? await options.organizationDetails.findById(order.organizationId) : null);
 
   const caseScope = new ReturnCaseScope(options.organizationPermissions);
   const attachmentService = new ReturnAttachmentService({
@@ -286,7 +283,7 @@ export function returnsModule(
     customers: options.customers,
     refundDetails: options.refundDetails,
     resolveFreeReturnDays,
-    isPersonalOrganization,
+    isConsumersOrder,
     resolveTimeZone,
     adminUsers: options.adminUsers,
     commandBus: options.commandBus,
@@ -340,7 +337,7 @@ export function returnsModule(
     awaitingFirstInvoice: options.awaitingFirstInvoice,
     vatInvoiceIssuer: options.vatInvoiceIssuer,
     orderContext,
-    isPersonalOrganization,
+    isConsumersOrder,
     resolveTimeZone,
     commandBus: options.commandBus,
     debitNote: options.debitNote,

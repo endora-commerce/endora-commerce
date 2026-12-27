@@ -96,6 +96,7 @@ export function ConsumerWithdrawalPanel(props: {
       </CardHeader>
       <CardContent className="space-y-3 text-sm">
         <p className="text-muted-foreground">{t('consent.explanation')}</p>
+        {rc.buyerTaxId ? <p>{t('consent.buyerTaxId', { taxId: rc.buyerTaxId })}</p> : null}
         {consent ? (
           <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1">
             <dt className="text-muted-foreground">{t('consent.resolution')}</dt>

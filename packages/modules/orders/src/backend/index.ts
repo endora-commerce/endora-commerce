@@ -27,6 +27,7 @@ import type {
   InvoicePdfPort,
   InvoiceReadPort,
   OrderTransferDetailsPort,
+  WithdrawalFunctionReadPort,
   OrderCommandPort,
   OrderExternalReferencePort,
   OrderListPort,
@@ -666,6 +667,10 @@ export function registerModule(ctx: ModuleContext): void {
             orderTransferDetails: () =>
               effectiveState.isPresent('invoices')
                 ? lazyPort<OrderTransferDetailsPort>(ctx, 'orderTransferDetailsPort')
+                : null,
+            withdrawalFunction: () =>
+              effectiveState.isPresent('returns')
+                ? lazyPort<WithdrawalFunctionReadPort>(ctx, 'withdrawalFunctionReadPort')
                 : null,
             // The proforma placement opens (feature 080, T048). Presence is
             // asked here for the same reason the two reads above ask it — the

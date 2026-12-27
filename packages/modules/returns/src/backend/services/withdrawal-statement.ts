@@ -17,7 +17,7 @@ import { isLineReturnable, requestedTotals, type RequestedLine } from './return-
 
 /** What decides whether the account that placed an order may withdraw from it. */
 export interface WithdrawalFacts {
-  /** The Organization was a consumer when the order was placed (`organizationWasConsumerAt`). */
+  /** The Organization was a consumer when the order was placed (`placedByConsumer`). */
   readonly wasConsumer: boolean;
   readonly orderCancelled: boolean;
   readonly period: WithdrawalPeriod;

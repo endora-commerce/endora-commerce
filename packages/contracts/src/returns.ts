@@ -545,6 +545,12 @@ export const returnCaseDetailSchema = returnCaseSummarySchema.extend({
    * neither was given, and to a colleague of the consumer. Optional on the wire, as above.
    */
   refundAccount: refundAccountViewSchema.nullable().optional(),
+  /**
+   * Issue #905 — on a consumer withdrawal in the operator's view: the tax ID the billing data of the
+   * order held when it was placed, `null` when there was none or nothing recorded it. A personal
+   * account may withdraw either way; the operator sees that the purchase may have been a business one.
+   */
+  buyerTaxId: z.string().nullable().optional(),
   /** The consumer's consent to a resolution other than a refund, when one is on record (design D1). */
   alternativeResolutionConsent: alternativeResolutionConsentSchema.nullable(),
   /** When the case entered `authorized`; null while it has not. */
@@ -1762,6 +1768,20 @@ export interface PaymentRefundRecordReadPort {
 }
 
 /**
+ * Container name: `withdrawalFunctionReadPort`. Owner: `returns`.
+ *
+ * Where a consumer withdraws from the contract of an order (issue #905): the address of the form for
+ * that order in the store of its channel, for a message to the buyer. `null` when the order was not
+ * a consumer's, or the channel has no address.
+ *
+ * **Owner off:** the seam fails closed. A reader that may degrade decides presence first: without
+ * `returns` there is no such form.
+ */
+export interface WithdrawalFunctionReadPort {
+  addressForOrder(orderId: string, language: string): Promise<string | null>;
+}
+
+/**
  * Container name: `paymentRefundRouteReadPort`. Owner: `payments`.
  *
  * How an order's payment can be given back (issue #905), so a consumer's withdrawal asks for an
@@ -2213,6 +2233,13 @@ export interface OrderReturnContext {
    * withdrawal right for an order placed before its `convertedToCompanyAt`.
    */
   placedAt: Date;
+  /**
+   * Issue #905 — what the order recorded of its buyer when it was placed, so whether they were a
+   * consumer does not change with the account later: whether the Organization was a personal one,
+   * and whether the billing data held a tax ID, with that tax ID while the order still has it.
+   * `null`, or left out, on an order placed before it was recorded.
+   */
+  buyerAtPlacement?: { personalAccount: boolean; taxIdGiven: boolean; taxId: string | null } | null;
   /**
    * The payment method the order was paid with (issue #905): a consumer's
    * withdrawal is refunded by the same means of payment unless they agree

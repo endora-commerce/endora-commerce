@@ -30,6 +30,7 @@ import type {
   IssuedCorrectionReadPort,
   PaymentRefundRecordReadPort,
   PaymentRefundRouteReadPort,
+  WithdrawalFunctionReadPort,
   UnfinishedSettlementReadPort,
   InvoiceReadPort,
   CustomerAccountReadPort,
@@ -137,6 +138,7 @@ import {
 } from './merge/organization-merge-participant.js';
 import { ReturnStatusGraphService } from './services/return-status-graph-service.js';
 import { ReturnRefundAccountService } from './services/return-refund-account-service.js';
+import { WithdrawalFunctionReadService } from './services/withdrawal-function-read-port.js';
 import { createShopContactReader } from './services/notifications/shop-contact.js';
 import { refundDetailsAsked } from './services/refund-details-asked.js';
 import { WithdrawalAcknowledgementService } from './services/withdrawal-acknowledgement-service.js';
@@ -724,6 +726,21 @@ export function registerModule(ctx: ModuleContext): void {
   );
 
   /** Issue #2903 — whether a settlement of an order was started and not finished; `invoices` asks before the first VAT invoice. */
+  // Issue #905 — where a consumer withdraws from an order, for `orders`' confirmation e-mail.
+  ctx.di.providePort<WithdrawalFunctionReadPort>(
+    'withdrawalFunctionReadPort',
+    ctx
+      .asFunction(
+        ({ returnsStorefrontOrigin }: ReturnsCradle) =>
+          new WithdrawalFunctionReadService({
+            orderContext: lazyPort<OrderReturnContextPort>(ctx, 'orderReturnContextPort'),
+            organizationDetails: lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
+            storefrontOrigin: returnsStorefrontOrigin,
+          }),
+      )
+      .singleton(),
+  );
+
   ctx.di.providePort<UnfinishedSettlementReadPort>(
     'unfinishedSettlementReadPort',
     ctx

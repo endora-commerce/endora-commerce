@@ -181,6 +181,8 @@ export function orderServiceNeighbours(
     invoicePlacementApply: () => new InvoicePlacementApplyService(),
     // Asked only by the confirmation e-mail of an order paid by transfer; `null` is `invoices` off.
     orderTransferDetails: () => null,
+    // The withdrawal link of the confirmation e-mail; `null` is `returns` off.
+    withdrawalFunction: () => null,
     // An accessor, because `quote_requests` is switchable. `null` is the
     // degrade and the default here: these rigs place orders from baskets no
     // quote filled, so there is no claim to vouch for.
