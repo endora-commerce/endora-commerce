@@ -44,7 +44,8 @@ idempotent and best-effort: a failed automatic attempt is logged and leaves
 manual issuance available. Issuance snapshots the order's lines into
 `invoice_lines`, draws the number and emits `invoice.issued.v1` (a correction
 emits `invoice.corrected.v1`). With `invoices.email.send_on_issue` on (off by
-default) the invoice e-mail goes out, carrying the PDF as an attachment or a
+default) the document's e-mail goes out (`invoice_issued` for an invoice and a correction,
+`proforma_issued` for a proforma, two templates edited apart), carrying the PDF as an attachment or a
 link to the customer panel (`invoices.email.delivery_mode`, default
 `attachment`). The e-mail is written in the language of the order
 (`orderEmailLanguagePort` of `orders`). For an order paid by a related payer it
@@ -181,7 +182,20 @@ number in `details.number`, and a cancelled order `409 PROFORMA_ORDER_CANCELLED`
 proforma always takes the shop's own number and is `ready` at once, also where a
 vendor numbers the invoices.
 
-Checkout writes no document. Until 0.118.0 it stored an empty `pending` proforma
+With *Proforma for bank transfer orders* on (`invoices.proforma.issue_on_order`, per sales
+channel, off by default) the shop issues it by itself for every order placed with a bank transfer,
+whoever places it: the buyer, an operator or an integration. Another payment method never issues
+one, also when the order is unpaid. The proforma is issued after the order is saved and before the
+confirmation e-mail is written, so that the e-mail and the page after checkout name it. If it cannot
+be issued then, the order stands, the buyer gets the seller's account, and an `afterCommit` handler
+of `order.place` tries again (`services/proforma-on-order.ts`). An order never gets two. With
+`invoices.email.send_on_issue` on, the same handler e-mails it, once: `invoices.emailed_at` holds when a document was e-mailed, and a
+repeated event or a proforma an operator has already sent sends no second one. An order paid or
+cancelled by then gets no proforma, and one already issued for it is not e-mailed. Fill in the seller's data and
+account first: without them nothing can be issued, or the proforma has no account to pay to. Each
+such order uses a proforma number, also one that is never paid.
+
+Placing an order with the setting off writes no document. Until 0.118.0 it stored an empty `pending` proforma
 with every order. Those rows stay, no invoice list shows them, and issuing the
 order's proforma fills its row in.
 

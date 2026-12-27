@@ -76,6 +76,8 @@ export interface InvoiceEmailDispatchDeps {
    * the logical path.
    */
   channelUrlFactsFor?: (salesChannelId: string | null) => Promise<ChannelUrlFacts | null>;
+  /** Issue #3448 — records that the document was e-mailed; its failure is logged, the message has left. */
+  recordSent?: (invoiceId: string) => Promise<void>;
   log?: InvoiceEmailLog;
 }
 
@@ -83,10 +85,11 @@ const NO_PAYER: PayerNotice = { recipients: [], orderPagePath: '' };
 const PAYER_NOT_SENT = "[invoices] the payer's invoice e-mail was not sent";
 
 /**
- * Dispatches the `invoice_issued` transactional email (feature 047, US5).
+ * Dispatches the `invoice_issued` transactional email (feature 047, US5), or `proforma_issued`
+ * for a proforma, which is no invoice (issue #3459).
  * Builds template variables, optionally attaches the rendered PDF (attachment
  * mode) or supplies a storefront download link (link mode), and sends through
- * the transactional_emails sender. Idempotent on `messageId`.
+ * the transactional_emails sender. Idempotent on the message's id.
  *
  * **Best-effort, and now audible.** A failure still never throws to the caller
  * — issuance must not be undone (FR-029) — but the tolerance is narrow: a
@@ -111,7 +114,7 @@ export class InvoiceEmailDispatcher {
 
   async dispatch(
     invoiceId: string,
-    opts: { mode?: 'attachment' | 'link'; messageId?: string } = {},
+    opts: { mode?: 'attachment' | 'link'; /** Sent again on purpose, so under an id of its own. */ resend?: boolean } = {},
   ): Promise<InvoiceEmailDispatchResult> {
     try {
       const sender = this.deps.getSender();
@@ -136,13 +139,15 @@ export class InvoiceEmailDispatcher {
       const pageUrl = (path: string): string =>
         baseUrl ? `${baseUrl.replace(/\/$/, '')}${storefrontPagePathFor({ path, channel, requestedLanguage: language })}` : '';
 
-      const variablesFor = (downloadUrl: string): Record<string, unknown> => ({
-        invoice: {
-          number: detail.number,
-          total: detail.grossTotal.toFixed(2),
-          currency: detail.currency,
-          downloadUrl,
-        },
+      const proforma = detail.kind === 'proforma';
+      const code = proforma ? 'proforma_issued' : 'invoice_issued';
+      const document = {
+        number: detail.number,
+        total: detail.grossTotal.toFixed(2),
+        currency: detail.currency,
+      };
+      const variablesFor = (url: string): Record<string, unknown> => ({
+        ...(proforma ? { proforma: { ...document, orderUrl: url } } : { invoice: { ...document, downloadUrl: url } }),
         order: { businessId: order.businessId },
       });
 
@@ -150,17 +155,17 @@ export class InvoiceEmailDispatcher {
         mode === 'attachment'
           ? [
               {
-                filename: `invoice-${detail.number.replace(/\W+/g, '_')}.pdf`,
+                filename: `${proforma ? 'proforma' : 'invoice'}-${detail.number.replace(/\W+/g, '_')}.pdf`,
                 content: await renderInvoicePdf(this.deps.documents, detail),
                 contentType: 'application/pdf',
               },
             ]
           : undefined;
 
-      const messageId = opts.messageId ?? `invoice_issued:${detail.id}`;
+      const messageId = `${code}:${detail.id}${opts.resend ? `:resend:${Date.now()}` : ''}`;
       const send = (recipient: string, id: string, downloadUrl: string) =>
         sender.send({
-          code: 'invoice_issued',
+          code,
           salesChannelId: channelId,
           language,
           to: recipient,
@@ -171,7 +176,7 @@ export class InvoiceEmailDispatcher {
           // only by the recipient: "was invoice FV 1/2026 delivered" is the
           // support question this whole record exists to answer.
           document: { type: 'invoice', id: detail.id },
-          meta: { kind: 'invoice_issued', invoiceId: detail.id, orderId: detail.orderId },
+          meta: { kind: code, invoiceId: detail.id, orderId: detail.orderId },
         });
 
       for (const person of payer.recipients) {
@@ -187,6 +192,12 @@ export class InvoiceEmailDispatcher {
       if (!to) return this.notSent(invoiceId, 'no_recipient');
       const outcome = await send(to, messageId, pageUrl(`/orders/${encodeURIComponent(detail.orderId)}`));
       if (outcome.status !== 'sent') return this.notSent(invoiceId, outcome.status);
+      await this.deps.recordSent?.(detail.id).catch((error: unknown) =>
+        this.log('[invoices] that the document was e-mailed was not recorded', {
+          invoiceId: detail.id,
+          error: error instanceof Error ? error.message : error,
+        }),
+      );
       return { sent: true };
     } catch (error) {
       // A switched-off module is a presence answer about the whole operation,

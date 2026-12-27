@@ -376,7 +376,15 @@ export type OrderTransferDetails = z.infer<typeof orderTransferDetailsSchema>;
  * sends the details.
  */
 export interface OrderTransferDetailsPort {
-  forOrder(order: Pick<OrderRecord, 'id' | 'businessId' | 'salesChannelId'>): Promise<OrderTransferDetails>;
+  forOrder(
+    order: Pick<OrderRecord, 'id' | 'businessId' | 'salesChannelId'>,
+    /**
+     * Issue #3448 — `placed`: the order has just been placed and has committed. Where the shop
+     * issues the proforma of such orders by itself, it is issued first and named. That it could
+     * not be issued never makes the call throw.
+     */
+    options?: { readonly placed?: boolean },
+  ): Promise<OrderTransferDetails>;
 }
 
 /** `GET /api/v1/orders/:id/transfer-details`; `null` when the order awaits no transfer of this buyer. */
@@ -445,11 +453,11 @@ export const invoiceEmailNotSentReasonSchema = z.enum([
   'invoice_not_found',
   /** No recipient address could be resolved for the order. */
   'no_recipient',
-  /** The operator switched the `invoice_issued` e-mail off. */
+  /** The operator switched the document's e-mail (`invoice_issued`, `proforma_issued`) off. */
   'deactivated',
   /** No mailer is wired behind the sender. */
   'no_transport',
-  /** No `invoice_issued` template exists yet. */
+  /** No template of the document's e-mail exists yet. */
   'no_definition',
   /** No mail server is configured: the message was only written to the server log (issue #186). */
   'logged',

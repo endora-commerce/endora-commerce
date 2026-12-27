@@ -38,7 +38,7 @@ import {
 export interface InvoiceEmailDispatcher {
   dispatch(
     invoiceId: string,
-    opts?: { mode?: 'attachment' | 'link'; messageId?: string },
+    opts?: { mode?: 'attachment' | 'link'; resend?: boolean },
   ): Promise<InvoiceEmailDispatchResult>;
   sendOnIssueEnabled(salesChannelId: string | null): Promise<boolean>;
 }
@@ -313,12 +313,11 @@ export async function registerInvoicesAdminRoutes(
       // The reason word is unchanged — it was `email_not_configured` until
       // issue #149, an eighth word for one of the seven reasons a caller can
       // translate.
-      const messageId = `invoice_issued:${request.params.id}:resend:${Date.now()}`;
       // Issue #103 — the operator asked for this send explicitly, so the reason
       // it did not happen belongs in the answer rather than only in the log.
       const result = await deps.emailDispatcher.dispatch(request.params.id, {
         ...(body.mode ? { mode: body.mode } : {}),
-        messageId,
+        resend: true,
       });
       return {
         data: result.sent ? { ok: true } : { ok: false, reason: result.reason },
