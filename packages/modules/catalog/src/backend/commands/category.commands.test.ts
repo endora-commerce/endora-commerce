@@ -160,7 +160,8 @@ describe('category.update — what the entry records', () => {
       // The real writer stores the Global key on the row it re-reads.
       const lockAndCheck = writer.lockAndCheck.getMockImplementation()!;
       writer.lockAndCheck.mockImplementation(async () => {
-        if (write.patch.slug !== undefined) row.slug = write.patch.slug;
+        const { slug }: UpdateCategoryCommandInput['patch'] = write.patch;
+        if (slug !== undefined) row.slug = slug;
         return lockAndCheck();
       });
       const linkableAssets = () => ({ findById: async () => ({ id: IMAGE }), visibleToCaller: async () => new Set([IMAGE]) }) as never;
