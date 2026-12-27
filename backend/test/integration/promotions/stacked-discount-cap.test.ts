@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { compareDecimals, decimalDifference, vatByRate, lineAmountHalfUp } from '@endora-commerce/contracts';
 import {
   setupBackendServer,
@@ -8,6 +8,8 @@ import {
 import type { PromotionService } from '../../../../packages/modules/promotions/src/backend/services/promotion-service.js';
 import { promotionServiceFor } from '../../helpers/promotion-service.js';
 import type { CartSnapshot, PromotionApplication } from '@endora-commerce/contracts';
+import { SalesChannel } from '@endora-commerce/platform/kernel';
+import { Promotion } from '../../helpers/package-entities.js';
 
 /**
  * Issue #855 — can stacked promotions together take more than the buyer pays?
@@ -19,12 +21,19 @@ import type { CartSnapshot, PromotionApplication } from '@endora-commerce/contra
  * (what `orderTotalsMoney` charges before the surcharge) is never below 0.
  *
  * Cart: 2 × 300.00 net at 23 % → goods gross 738.00, delivery 20.00.
+ *
+ * The cart is on a sales channel of this file's own and every promotion here is
+ * bound to it alone, so an automatic promotion another file created (bound to
+ * the default channel) never enters the result, and these never enter another
+ * file's. Each test removes the promotions it created, by id.
  */
 
 const PROD_A = '00000000-0000-4000-8000-000000000001';
 const CAT_X = '00000000-0000-4000-8000-000000000010';
 const GOODS_GROSS = '738.00';
 const DELIVERY = 20;
+
+let channelId: string;
 
 function snapshot(overrides: Partial<CartSnapshot> = {}): CartSnapshot {
   return {
@@ -33,6 +42,7 @@ function snapshot(overrides: Partial<CartSnapshot> = {}): CartSnapshot {
     currency: 'PLN',
     deliveryTotal: DELIVERY,
     promotionCode: null,
+    salesChannelId: channelId,
     lines: [
       {
         productId: PROD_A,
@@ -71,19 +81,45 @@ function expectWithinCap(snap: CartSnapshot, result: PromotionApplication): void
 
 describe('PromotionService — stacked discounts never exceed what the buyer pays (issue #855)', () => {
   let h: BackendServerHandle;
-  let svc: PromotionService;
+  let svc: Pick<PromotionService, 'upsert' | 'applyToCart'>;
+  let created: string[] = [];
 
   beforeAll(async () => {
     h = await setupBackendServer();
-    svc = promotionServiceFor(h);
+    const em = h.em();
+    const channel = em.create(SalesChannel, {
+      code: 'stacked-discount-cap-855',
+      name: { en: 'Stacked discount cap (#855)' },
+      defaultLanguage: 'en-US',
+      defaultCurrency: 'PLN',
+      languages: ['en-US'],
+      currencies: ['PLN'],
+      active: true,
+      systemDefault: false,
+      version: 1,
+    });
+    await em.persist(channel).flush();
+    channelId = channel.id;
+    const service = promotionServiceFor(h);
+    svc = {
+      // Every promotion this file creates is bound to its channel alone.
+      upsert: async (input) => {
+        const row = await service.upsert(input);
+        created.push(row.id);
+        await h.salesChannels.membershipService.replaceChannelsForEntity('promotion', row.id, [channelId]);
+        return row;
+      },
+      applyToCart: (snap) => service.applyToCart(snap),
+    };
   });
 
   afterAll(async () => {
     await teardownBackendServer(h);
   });
 
-  beforeEach(async () => {
-    await h.em().getConnection().execute('truncate table promotions cascade');
+  afterEach(async () => {
+    if (created.length > 0) await h.em().nativeDelete(Promotion, { id: { $in: created } });
+    created = [];
   });
 
   it('two amount_off_cart actions, each ≤ the gross, together > the gross', async () => {
