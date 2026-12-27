@@ -41,7 +41,7 @@ import type {
   TranslationLanguage,
 } from '@endora-commerce/contracts';
 import { labelsAtIssue } from '../document/issued-labels.js';
-import { proseLanguages, secondText, storedLanguages } from './invoice-languages.js';
+import { isGoodsLine, proseLanguages, secondText, storedLanguages } from './invoice-languages.js';
 import { invoicesProse, type InvoicesProseKey, type InvoicesTranslate, type ProseParams } from '../invoices-prose.js';
 import { NEW_CORRECTION_WORDING } from './correction-direction.js';
 import { correctionCauseOf, joinCorrectionReasons, PRODUCT_SLOT, REASON_ELLIPSIS, reasonWithoutProduct } from './correction-reason.js';
@@ -818,7 +818,7 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
     const originalLines = await em.find(InvoiceLine, { invoiceId: original.id }, { orderBy: { ordinal: 'asc' } });
     for (const l of originalLines) {
       if (!l.orderItemId) continue;
-      const goods = Number(l.quantity) !== 0 && (l.lineKind == null || l.lineKind === 'goods');
+      const goods = isGoodsLine(l);
       mirrorByOrderItem.set(l.orderItemId, {
         rate: l.taxRate,
         unit: l.unit,

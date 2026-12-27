@@ -101,8 +101,8 @@ function buildDeps(dispatcher: InvoiceEmailDispatcher): InvoicesAdminDeps {
     // drives the route with no actor, and `issuedBy` is not its subject.
     resolveAdminUserId: () => null,
     deferredInvoices: { find: async () => null },
-    debitNotes: { list: async () => { throw new Error('unused'); }, get: async () => { throw new Error('unused'); } },
-    debitNoteProse: { language: 'en' },
+    debitNotes: { list: async () => { throw new Error('unused'); }, get: async () => { throw new Error('unused'); }, issuedLabels: async () => null },
+    debitNoteProse: {},
   };
   return deps;
 }
