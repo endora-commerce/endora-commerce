@@ -960,8 +960,8 @@ Wiersz outboxu zawiera wyłącznie `productId` i `changedFields`, nigdy wartośc
 do żadnej Organizacji, więc jego handler działa w zakresie systemowym.
 
 - **`product.update`, który niczego nie zmienia**, mimo to zatwierdza wersję edytora produktu,
-  więc jego hooki działają raz z `changedFields: []`, a handler `afterCommit` dostaje wiersz z
-  `changedFields: []`. Oba zapisy zakresów wycofują zapis, który niczego nie zmienia, i ich hooki
+  więc jego hooki `beforeCommit` działają raz z `changedFields: []`. Handler `afterCommit` dostaje
+  powiadomienie tylko wtedy, gdy taki hook zgłosił własny zapis. Oba zapisy zakresów wycofują zapis, który niczego nie zmienia, i ich hooki
   nie działają.
 - **Edycja masowa nie jest dostępna dla hooków.** Każdy produkt zapisywany przez edycję masową,
   w trybie bezpośrednim i w kolejce, przechodzi jako `product.bulk_update.item` (przywrócenie z

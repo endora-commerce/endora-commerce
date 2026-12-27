@@ -634,7 +634,8 @@ export class CommandBus {
     // decided its own part was a no-op (`skipAudit`): then the entry is the
     // hooks' alone — no owner state, only `{ extensions }`, names only.
     const anyNotes = [...(noted?.values() ?? [])].some((fields) => fields.size > 0);
-    if (!skipAudit || anyNotes) {
+    const wrote = !skipAudit || anyNotes;
+    if (wrote) {
       // Issues #2502, #2574 — a customer-caused entry, and one written in a
       // request that identifies nobody about an object type no composed module
       // keeps, records the request id and neither the IP nor the user agent
@@ -667,13 +668,15 @@ export class CommandBus {
     const evt = command.event?.(result);
     if (evt) this.events.emit(evt.eventName, evt.payload);
 
-    if (hooks) state.outboxRows += this.writeOutboxRows(hooks, command, result, em, actor, meta);
+    // Issue #2252 — a row announces a write; when there was none, no handler is told.
+    if (hooks && wrote) state.outboxRows += this.writeOutboxRows(hooks, command, result, em, actor, meta);
 
     return result;
   }
 
   /**
-   * One `command_outbox` row per present `afterCommit` handler of `command`'s
+   * For a Command that wrote something, or whose hook noted a write: one
+   * `command_outbox` row per present `afterCommit` handler of `command`'s
    * action, persisted on the Command's `em` (FR-030). The data is the owner's
    * `outboxData`, refused unless it is `audit-state.md` list 1 (FR-031) — the
    * refusal names the keys and never their values, and rolls the Command back.

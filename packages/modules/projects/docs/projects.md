@@ -991,7 +991,8 @@ Three things to know when you hook these writes:
   removes, inside one command, so a veto on any of them leaves the whole set as
   it was. The Organization is named `targetOrganizationId`. `changed` is
   `false` when somebody else's write had already made the change and nothing
-  was written.
+  was written; an `afterCommit` handler is told about that only when a
+  `beforeCommit` hook noted a write of its own.
 - **Outbox rows are not pinned to an Organization.** A project has no single
   owning Organization, and seeing it takes all of its Organizations, so a
   handler pinned to one of them could not read the project back. Every project

@@ -967,8 +967,9 @@ The outbox row carries `productId` and `changedFields` only, never a value. A
 product belongs to no Organization, so its handler runs in system scope.
 
 - **A `product.update` that changes nothing** still commits the product's
-  editor version, so its hooks run once with `changedFields: []`, and an
-  `afterCommit` handler gets a row with `changedFields: []`. The two scoped
+  editor version, so its `beforeCommit` hooks run once with
+  `changedFields: []`. An `afterCommit` handler is told only when such a hook
+  noted a write of its own. The two scoped
   writes roll a write that changes nothing back, and their hooks do not run.
 - **A bulk edit is not hookable.** Each product a bulk edit writes, on the
   inline and the queued path, runs as `product.bulk_update.item` (a restore from
