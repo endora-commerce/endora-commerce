@@ -844,6 +844,23 @@ export const subscriberConsentCsvEntrySchema = z
   .strict();
 export type SubscriberConsentCsvEntry = z.infer<typeof subscriberConsentCsvEntrySchema>;
 
+/** The events the subscriber service emits after its write has committed. */
+export const NEWSLETTER_EVENTS = {
+  /** Somebody signed up; `status` says whether the address is subscribed or still waits for its link. */
+  SUBSCRIBED: 'newsletter.subscribed.v1',
+  /** A `pending` subscriber followed the double opt-in link and is now `active` (issue #1898). */
+  SUBSCRIBER_CONFIRMED: 'newsletter.subscriber_confirmed.v1',
+  UNSUBSCRIBED: 'newsletter.unsubscribed.v1',
+} as const;
+
+/** Payload of {@link NEWSLETTER_EVENTS.SUBSCRIBER_CONFIRMED}. */
+export interface NewsletterSubscriberConfirmedEventV1 {
+  readonly subscriberId: string;
+  readonly email: string;
+  /** The channel the subscriber came from; `null` when none was recorded. */
+  readonly salesChannelId: string | null;
+}
+
 /** The running newsletter subscription of a customer account. */
 export interface RunningNewsletterSubscription {
   /** The address the newsletter goes to: not always the account's current one. */
