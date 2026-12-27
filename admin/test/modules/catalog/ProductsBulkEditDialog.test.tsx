@@ -91,6 +91,7 @@ interface MockAttribute {
   label: Record<string, string>;
   labelDefault: string;
   valueType: string;
+  adminAccess?: 'edit' | 'read' | 'hidden';
 }
 
 function primeOnOpenGets(opts: { attrs?: MockAttribute[] } = {}): void {
@@ -339,6 +340,32 @@ describe('ProductsBulkEditDialog — interaction', () => {
     // Untouched warranty_years must NOT leak into the request body.
     const av = body.fields.attributeValues as Record<string, unknown>;
     expect(av.warranty_years).toBeUndefined();
+  });
+
+  // Issue #1336 (feature 175 FR-036) — bulk edit honours the admin access level: a read-only or
+  // hidden attribute is not offered; an editable one, or one an older answer gives no level, is.
+  it('offers only editable attributes, leaving read-only and hidden ones out (#1336)', async () => {
+    const attr = (id: string, label: string, adminAccess?: MockAttribute['adminAccess']): MockAttribute => ({
+      id,
+      key: id,
+      label: { 'en-US': label },
+      labelDefault: label,
+      valueType: 'string',
+      ...(adminAccess ? { adminAccess } : {}),
+    });
+    primeOnOpenGets({
+      attrs: [attr('brand', 'Brand', 'edit'), attr('erp_code', 'ERP code', 'read'), attr('sync_token', 'Sync token', 'hidden'), attr('legacy', 'Legacy')],
+    });
+    renderWithI18n(
+      <MemoryRouter>
+      <ProductsBulkEditDialog productIds={['p1']} onClose={vi.fn()} />
+      </MemoryRouter>,
+      BUNDLE,
+    );
+    await screen.findByText('Brand');
+    expect(screen.getByText('Legacy')).toBeInTheDocument();
+    expect(screen.queryByText('ERP code')).toBeNull();
+    expect(screen.queryByText('Sync token')).toBeNull();
   });
 
   it('Renders sales-channel options from the real `{ items }` envelope without crashing', async () => {

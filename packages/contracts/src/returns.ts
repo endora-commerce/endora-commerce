@@ -408,6 +408,20 @@ export const returnCaseCorrectiveInvoiceSchema = z.object({
 });
 export type ReturnCaseCorrectiveInvoice = z.infer<typeof returnCaseCorrectiveInvoiceSchema>;
 
+/**
+ * Issue #3395 — how a return of an order still owed on a credit limit is
+ * settled: `lowered` comes off the debt, and only `rest`, what the customer has
+ * paid of the return's value, is paid out by a refund or raises the limit as a
+ * credit.
+ */
+export const returnCreditDebtSchema = z.object({
+  lowered: z.number().finite().nonnegative(),
+  rest: z.number().finite().nonnegative(),
+  /** On a case settled as a credit: the organization has no limit to raise by `rest`, so the shop settles it by hand. */
+  restOutstanding: z.literal(true).optional(),
+});
+export type ReturnCreditDebt = z.infer<typeof returnCreditDebtSchema>;
+
 export const returnCaseDetailSchema = returnCaseSummarySchema.extend({
   salesChannelId: uuidSchema,
   /** `null` = a guest case (181). */
@@ -427,6 +441,8 @@ export const returnCaseDetailSchema = returnCaseSummarySchema.extend({
    * "not requested" (D-92).
    */
   correctiveInvoice: returnCaseCorrectiveInvoiceSchema.nullable(),
+  /** Issue #3395 — on a case settled with money, when it lowered a debt on a credit limit. */
+  creditDebt: returnCreditDebtSchema.optional(),
   /**
    * Issue #876 — the order's delivery cost and payment surcharge this case
    * refunds: a consumer's withdrawal from the whole sale refunds both
@@ -904,6 +920,11 @@ export const ReturnRefundSettledEventV1Schema = z.strictObject({
   resolutionType: z.string().nullable(),
   /** The settled total, in `currency`; `0` when no money moved. */
   amount: z.number(),
+  /**
+   * Issue #3395 — of a refund, the part of `amount` that is paid out. The rest only lowered what was
+   * owed for the order on a credit limit, and no money left the shop for it. Absent on every other resolution.
+   */
+  paidOutAmount: z.number().optional(),
   currency: z.string(),
   settlementState: z.string().nullable(),
 });
@@ -1010,6 +1031,8 @@ export const settlementDecisionViewSchema = z.object({
     }),
   ),
   moneyState: settlementMoneyStateSchema,
+  /** Issue #3395 — on an order still owed on a credit limit when it was decided. */
+  creditDebt: returnCreditDebtSchema.optional(),
 });
 export type SettlementDecisionView = z.infer<typeof settlementDecisionViewSchema>;
 
@@ -1063,6 +1086,14 @@ export const settlementPrefillSchema = z.object({
    * `notMade` is `allowed`.
    */
   refundUnconfirmed: refundUnconfirmedSchema.optional(),
+  /**
+   * Issue #3395 — present on an open case whose order was bought on a credit
+   * limit and is not marked as paid. `owed`: what the Organization still owes for
+   * the order, which the settlement lowers first; a refund pays out only what the
+   * return is worth above it. `null` while `credit_limits` cannot say, and the
+   * settlement as a refund or a credit is then refused.
+   */
+  creditDebt: z.object({ owed: z.number().finite().nonnegative().nullable() }).optional(),
   currency: z.string().length(3),
   /**
    * Every resolution, always: a client that predates the consent gate keeps
@@ -1184,7 +1215,16 @@ export const settlementRequestSchema = z.object({
       });
     })
     .default([]),
+  /** Required for a refund, unless it only lowers a debt on a credit limit and pays nothing out (issue #3395). */
   refundPaymentMethodId: uuidSchema.optional(),
+  /**
+   * Issue #3395 — what the caller expects a refund to pay out: the return's value,
+   * less what it lowers a debt on a credit limit by. Anything else than what is
+   * to be paid out is refused `422 RETURN_PAYOUT_MISMATCH`. Left out, the
+   * settlement works it out. Ignored for the other resolutions, and when a
+   * settlement decided earlier is finished.
+   */
+  payoutAmount: twoDecimalAmount(z.number().finite().nonnegative()).optional(),
   /**
    * Issue #2903 — the operator checked that nothing was paid or issued for the
    * order's earlier returns by an attempt that did not finish. Asked for only
@@ -1829,6 +1869,11 @@ export interface LowerDebtResult {
   lowered: string;
   /** What the customer had paid of the amount, and is still to get back. */
   remainder: string;
+  /**
+   * Issue #3395 — `remainder` is not the one the caller expected, so nothing was
+   * changed: both amounts say what the call would have done now.
+   */
+  unexpected?: true;
 }
 
 /**
@@ -1845,8 +1890,19 @@ export interface CreditTopupPort {
   /**
    * Issue #3377 — a return refunded to the credit limit the order was bought on.
    * Once per return case: a repeat answers what the first call did.
+   *
+   * `expectedRemainder` (issue #3395) — what the operator confirmed is left to
+   * pay out. The order may have been paid for since: with another remainder now,
+   * nothing is changed and the answer says `unexpected`. Two-place decimal string.
    */
-  lowerDebtFromReturn(input: CreditTopupInput): Promise<LowerDebtResult>;
+  lowerDebtFromReturn(input: CreditTopupInput & { expectedRemainder?: string }): Promise<LowerDebtResult>;
+  /**
+   * Issue #3395 — takes back what {@link lowerDebtFromReturn} did for the case,
+   * whose rest was certainly not paid out, so that it can be settled another way.
+   * The debt is owed again, unless the order was paid for since
+   * (`owedOrderId: null`). Does nothing for a case that lowered none.
+   */
+  restoreDebtFromReturn(input: Pick<CreditTopupInput, 'organizationId' | 'returnCaseId' | 'owedOrderId'>): Promise<void>;
 }
 
 /** A return case whose settlement was decided and not finished (issue #2903). */
@@ -1901,6 +1957,8 @@ export interface ReturnCreditTopup {
 export interface CreditTopupReadPort {
   /** `null`: the case neither lowered a debt nor raised a limit. */
   findForReturnCase(returnCaseId: string): Promise<ReturnCreditTopup | null>;
+  /** Issue #3395 — what is still owed for the order on a credit limit, a two-place decimal string; `null`: nothing. */
+  owedForOrder(orderId: string): Promise<{ amount: string; currency: string } | null>;
 }
 
 export interface OrderReturnContextLine {

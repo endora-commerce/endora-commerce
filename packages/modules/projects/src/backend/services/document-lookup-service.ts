@@ -34,7 +34,7 @@ export interface ProjectDocumentLookupServiceDeps {
  * the ones the caller may see.
  *
  * A group is in the answer only for a caller holding its owner's read code
- * (`orders:read`, `rfqs:handle`, `tasks:read`) and only while its owner is
+ * (`orders:read`, `rfqs:read` or `rfqs:handle`, `tasks:read`) and only while its owner is
  * present: a group nobody may open is not offered empty, it is not offered.
  * Orders and Quote Requests are those of the Project's Organizations — none for
  * an internal Project — or, on the create form, before there is a Project, of

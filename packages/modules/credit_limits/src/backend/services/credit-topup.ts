@@ -41,7 +41,11 @@ export class CreditTopupProvider implements CreditTopupPort {
     };
   }
 
-  async lowerDebtFromReturn(input: CreditTopupInput): Promise<LowerDebtResult> {
+  async lowerDebtFromReturn(input: Parameters<CreditTopupPort['lowerDebtFromReturn']>[0]): Promise<LowerDebtResult> {
     return this.creditLimitService().lowerDebtFromReturn(input);
+  }
+
+  async restoreDebtFromReturn(input: Parameters<CreditTopupPort['restoreDebtFromReturn']>[0]): Promise<void> {
+    await this.creditLimitService().restoreDebtFromReturn(input);
   }
 }

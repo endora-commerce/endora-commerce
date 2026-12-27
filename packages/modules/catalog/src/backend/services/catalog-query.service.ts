@@ -33,6 +33,7 @@ import {
   type StorefrontOverrideContext,
 } from './storefront-value-overrides.js';
 import {
+  AVAILABILITY_PRODUCT_COLUMNS,
   availabilityCondition,
   type AvailabilityCondition,
   type ListingCondition,
@@ -3304,11 +3305,28 @@ export class CatalogQueryService {
         const { joins, where } = availability.joined('p');
         try {
           return await this.#underListingTimeLimit(em, async (tx) => {
-            const rows = await tx.execute<Array<{ total: string | number }>>(
-              `select count(*) as "total" from products p ${joins.sql} ` +
-                `where ${[where.sql, ...conditions.map((c) => c.sql('p'))].join(' and ')}`,
-              [...joins.params, ...where.params, ...conditions.flatMap((c) => c.params)],
-            );
+            const narrowed = conditions.map((c) => c.sql('p'));
+            const narrowedParams = conditions.flatMap((c) => c.params);
+            // Issue #3480 — Postgres puts so high a cost on an attribute condition that the good and
+            // the bad join order after it look alike (costs within 1 % do), and it took the bad one:
+            //   Nested Loop (cost=0.00..860466.25 rows=7) (actual rows=10001)
+            //     Rows Removed by Join Filter: 500070002
+            // that is every match compared with every product of the channel, over 5 s at 50 000
+            // products. Narrowed in a statement part of its own, that cost stays out of the choice
+            // and the channel is joined by hash, or by index where few products match.
+            const [statement, values] =
+              filters.conditions.length === 0
+                ? [
+                    `select count(*) as "total" from products p ${joins.sql} where ${[where.sql, ...narrowed].join(' and ')}`,
+                    [...joins.params, ...where.params, ...narrowedParams],
+                  ]
+                : [
+                    `with narrowed as materialized (select ${AVAILABILITY_PRODUCT_COLUMNS.map((c) => `p.${c}`).join(', ')} ` +
+                      `from products p where p.deleted_at is null and p.archived_at is null and ${narrowed.join(' and ')}) ` +
+                      `select count(*) as "total" from narrowed p ${joins.sql} where ${where.sql}`,
+                    [...narrowedParams, ...joins.params, ...where.params],
+                  ];
+            const rows = await tx.execute<Array<{ total: string | number }>>(statement, values);
             return Number(rows[0]?.total ?? 0);
           });
         } catch (error) {

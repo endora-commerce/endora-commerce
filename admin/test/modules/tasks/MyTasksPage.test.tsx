@@ -3,7 +3,7 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { TaskBoard } from '@endora-commerce/contracts';
 import { setMobileViewport } from '../../setup';
-import { OTHER_TASK_ID, TASK_ID, core, en, renderTasks, taskSummary, STATUS, workflow } from './tasks-fixtures';
+import { ME_ID, OTHER_TASK_ID, TASK_ID, core, en, renderTasks, taskSummary, STATUS, workflow } from './tasks-fixtures';
 
 /**
  * *My Tasks* (`specs/165-task-management/` User Story 3 scenario 6, FR-018;
@@ -16,6 +16,7 @@ import { OTHER_TASK_ID, TASK_ID, core, en, renderTasks, taskSummary, STATUS, wor
 
 const getSpy = vi.fn();
 const patchSpy = vi.fn();
+const postSpy = vi.fn();
 
 vi.mock('@endora-commerce/admin-kit/lib', async () => {
   const actual = await vi.importActual<typeof import('@endora-commerce/admin-kit/lib')>(
@@ -29,7 +30,7 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
     ...actual,
     apiClient: {
       get: (...args: unknown[]) => getSpy(...args),
-      post: vi.fn(),
+      post: (...args: unknown[]) => postSpy(...args),
       put: vi.fn(),
       patch: (...args: unknown[]) => patchSpy(...args),
       delete: vi.fn(),
@@ -42,6 +43,19 @@ const { MyTasksPage } = await import('../../../../packages/modules/tasks/src/adm
 const MINE_PATH = '/api/v1/admin/tasks/mine';
 const BOARD_PATH = '/api/v1/admin/tasks/board';
 const PREFERENCES_PATH = '/api/v1/admin/me/preferences';
+const VIEWS_PATH = '/api/v1/admin/tasks/mine/list-views';
+const MINE_VIEW = {
+  id: '00000000-0000-4000-8000-0000000007b1',
+  name: 'Urgent for me',
+  shared: false,
+  ownerAdminUserId: ME_ID,
+  ownedByCaller: true,
+  canModify: true,
+  // The three the screen sets itself, as a view written around the panel may name them.
+  filters: { status: ['in_progress', 'gone'], overdue: 'true', assignee: ['x'], statusCategory: ['done'], draft: 'true' },
+  sort: { field: 'priority', dir: 'desc' },
+  visibleColumns: null,
+};
 
 const OVERDUE = taskSummary({
   id: OTHER_TASK_ID,
@@ -73,7 +87,9 @@ beforeEach(() => {
   setMobileViewport(false);
   getSpy.mockReset();
   patchSpy.mockReset();
+  postSpy.mockReset();
   getSpy.mockImplementation((path: string) => {
+    if (path === VIEWS_PATH) return Promise.resolve({ data: [MINE_VIEW] });
     if (path === MINE_PATH || path.startsWith(`${MINE_PATH}?`)) return Promise.resolve({ data: [OVERDUE, taskSummary(), UNDATED] });
     if (path === '/api/v1/admin/tasks/workflow') return Promise.resolve({ data: workflow() });
     // The *Daily digest* control (User Story 7) reads the caller's digest: off.
@@ -244,11 +260,50 @@ describe('MyTasksPage', () => {
     expect(summary).toHaveAttribute('aria-expanded', 'false');
   });
 
+  it('applies a view of its own, without the filters the screen sets itself (#502)', async () => {
+    renderTasks(<MyTasksPage />, { path: '/tasks/mine', pattern: '/tasks/mine' });
+    await screen.findByText('Sign the handover');
+    await screen.findByRole('option', { name: MINE_VIEW.name });
+    const region = document.getElementById('tasks-mine-views-notice');
+    expect(region?.textContent).toBe('');
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: core('savedViews.label') }), MINE_VIEW.id);
+    await waitFor(() => expect(lastQuery(MINE_PATH)?.getAll('status')).toEqual(['in_progress']));
+    const query = lastQuery(MINE_PATH)!;
+    expect([query.get('overdue'), query.get('sort'), query.get('dir')]).toEqual(['true', 'priority', 'desc']);
+    for (const key of ['assignee', 'statusCategory', 'draft']) expect(query.has(key), key).toBe(false);
+    // Only the status that is gone is told about.
+    expect(region?.textContent).toBe(en('views.stale', { count: 1 }));
+    // The Tasks screen's views are not asked for.
+    expect(getSpy.mock.calls.map(([path]) => path)).not.toContain('/api/v1/admin/tasks/list-views');
+  });
+
+  it('saves the filters and the sort as a view of My Tasks, on the board too (#502)', async () => {
+    postSpy.mockResolvedValue({ data: { ...MINE_VIEW, id: '00000000-0000-4000-8000-0000000007b2', name: 'Late' } });
+    renderTasks(<MyTasksPage />, {
+      path: '/tasks/mine?overdue=true&sort=title&dir=asc&assignee=me',
+      pattern: '/tasks/mine',
+      preferences: { listViewModes: { 'tasks-mine': 'board' } },
+    });
+    await screen.findByRole('option', { name: MINE_VIEW.name });
+    await userEvent.click(screen.getByRole('button', { name: core('savedViews.save') }));
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.type(within(dialog).getByRole('textbox'), 'Late');
+    await userEvent.click(within(dialog).getByRole('button', { name: core('common.action.save') }));
+    await waitFor(() => expect(postSpy).toHaveBeenCalledTimes(1));
+    expect(postSpy).toHaveBeenCalledWith(VIEWS_PATH, {
+      name: 'Late',
+      shared: false,
+      filters: { overdue: 'true' },
+      sort: { field: 'title', dir: 'asc' },
+      visibleColumns: null,
+    });
+  });
+
   it("shows the server's sentence when the read fails", async () => {
     const { ApiError } = await import('@endora-commerce/admin-kit/lib');
     const answer = getSpy.getMockImplementation()!;
     getSpy.mockImplementation((path: string) =>
-      path.startsWith(MINE_PATH)
+      path.startsWith(MINE_PATH) && path !== VIEWS_PATH
         ? Promise.reject(new ApiError(503, { error: { code: 'MODULE_DISABLED', message: 'Tasks is switched off.' } }))
         : answer(path),
     );

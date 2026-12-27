@@ -313,6 +313,7 @@ import { Migration20261222T073820InvoicesCorrectionReason } from '@endora-commer
 import { Migration20261225T205321InvoicesCorrectionWording } from '@endora-commerce/mod-invoices/migrations';
 import { Migration20261226T085709InvoicesDeferredIssues } from '@endora-commerce/mod-invoices/migrations';
 import { Migration20261226T120551InvoicesTwoLanguages } from '@endora-commerce/mod-invoices/migrations';
+import { Migration20261226T132415InvoicesDebitNoteTwoLanguages } from '@endora-commerce/mod-invoices/migrations';
 
 // ── languages ───────────────────────────────────────────────────────────────
 import { Migration20260425T161557LanguagesCurrenciesInit } from '@endora-commerce/mod-languages/migrations';
@@ -533,6 +534,7 @@ import { Migration20261221T093810ReturnsCaseDeliveryRefused } from '@endora-comm
 import { Migration20261221T133825ReturnsDeductionKindAndDebitNote } from '@endora-commerce/mod-returns/migrations';
 import { Migration20261226T082347ReturnsSettlementDecision } from '@endora-commerce/mod-returns/migrations';
 import { Migration20261226T091959ReturnsCaseLanguage } from '@endora-commerce/mod-returns/migrations';
+import { Migration20261226T151200ReturnsRefundCreditDebtLowered } from '@endora-commerce/mod-returns/migrations';
 
 // ── search ──────────────────────────────────────────────────────────────────
 import { Migration20260501T123145SearchPhraseRecordsInit } from '@endora-commerce/mod-search/migrations';
@@ -560,6 +562,7 @@ import { Migration20261214T144650StaffAnnouncementsInit } from '@endora-commerce
 import { Migration20261026T133731TasksInit } from '@endora-commerce/mod-tasks/migrations';
 import { Migration20261028T140002TasksTaskManagement } from '@endora-commerce/mod-tasks/migrations';
 import { Migration20261110T054810TasksValueChanges } from '@endora-commerce/mod-tasks/migrations';
+import { Migration20261226T235719TasksMyTasksViews } from '@endora-commerce/mod-tasks/migrations';
 
 // ── taxes ───────────────────────────────────────────────────────────────────
 import { Migration20260426T081516TaxesPromotionsInit } from '@endora-commerce/mod-taxes/migrations';
@@ -867,6 +870,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('invoices', Migration20261225T205321InvoicesCorrectionWording),
   migration('invoices', Migration20261226T085709InvoicesDeferredIssues),
   migration('invoices', Migration20261226T120551InvoicesTwoLanguages),
+  migration('invoices', Migration20261226T132415InvoicesDebitNoteTwoLanguages),
 
   // ── languages ───────────────────────────────────────────────────────────────
   migration('languages', Migration20260425T161557LanguagesCurrenciesInit),
@@ -1087,6 +1091,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('returns', Migration20261221T133825ReturnsDeductionKindAndDebitNote),
   migration('returns', Migration20261226T082347ReturnsSettlementDecision),
   migration('returns', Migration20261226T091959ReturnsCaseLanguage),
+  migration('returns', Migration20261226T151200ReturnsRefundCreditDebtLowered),
 
   // ── search ──────────────────────────────────────────────────────────────────
   migration('search', Migration20260501T123145SearchPhraseRecordsInit),
@@ -1114,6 +1119,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('tasks', Migration20261026T133731TasksInit),
   migration('tasks', Migration20261028T140002TasksTaskManagement),
   migration('tasks', Migration20261110T054810TasksValueChanges),
+  migration('tasks', Migration20261226T235719TasksMyTasksViews),
 
   // ── taxes ───────────────────────────────────────────────────────────────────
   migration('taxes', Migration20260426T081516TaxesPromotionsInit),

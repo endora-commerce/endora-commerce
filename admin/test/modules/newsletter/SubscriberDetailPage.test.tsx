@@ -71,6 +71,7 @@ function detail(overrides: Partial<SubscriberDetail>): SubscriberDetail {
     consentAt: '2026-12-02T10:00:00.000Z',
     createdAt: '2025-01-01T10:00:00.000Z',
     customerAccountId: null,
+    verifiedBy: null,
     customFields: {},
     confirmedAt: null,
     unsubscribedAt: null,
@@ -142,6 +143,45 @@ describe('SubscriberDetailPage (T084)', () => {
     const legacy = within(region).getByText((text) => text.startsWith(key('subscriber.consents.legacy', { date: '§' }).split('§')[0]!));
     expect(legacy.textContent).toMatch(/2025/);
     expect(within(region).queryByText(key('subscriber.consents.empty'))).toBeNull();
+  });
+
+  describe('the customer account (issue #3511)', () => {
+    const open = () => screen.queryByRole('link', { name: key('subscriber.customer.open') });
+    const waits = () => screen.queryByRole('link', { name: key('subscriber.verifiedBy.open') });
+
+    it('links to the account the subscriber belongs to, and to the one that verified the address', async () => {
+      perms.granted = ['newsletter:read', 'customers:read'];
+      client.getSubscriber.mockResolvedValue(detail({ customerAccountId: 'a-1', verifiedBy: { customerAccountId: 'a-2' } }));
+      mount();
+      expect(await screen.findByText(key('subscriber.verifiedBy.other'))).toBeInTheDocument();
+      expect(open()).toHaveAttribute('href', '/customers/a-1');
+      expect(waits()).toHaveAttribute('href', '/customers/a-2');
+    });
+
+    it('says it without a link to an operator who may not open the account', async () => {
+      client.getSubscriber.mockResolvedValue(detail({ customerAccountId: 'a-1', verifiedBy: { customerAccountId: 'a-2' } }));
+      mount();
+      expect(await screen.findByText(key('subscriber.verifiedBy.other'))).toBeInTheDocument();
+      expect(screen.getByText(key('subscriber.customer.linked'))).toBeInTheDocument();
+      expect(open()).toBeNull();
+      expect(waits()).toBeNull();
+    });
+
+    it('says it without a link when the account is out of reach, also of a subscriber nobody owns', async () => {
+      perms.granted = ['newsletter:read', 'customers:read'];
+      client.getSubscriber.mockResolvedValue(detail({ verifiedBy: { customerAccountId: null } }));
+      mount();
+      expect(await screen.findByText(key('subscriber.verifiedBy.unowned'))).toBeInTheDocument();
+      expect(screen.getByText(key('subscriber.customer.none'))).toBeInTheDocument();
+      expect(waits()).toBeNull();
+    });
+
+    it('says nothing when nobody else has verified the address', async () => {
+      client.getSubscriber.mockResolvedValue(detail({ customerAccountId: 'a-1' }));
+      mount();
+      await screen.findByText(key('subscriber.customer.linked'));
+      expect(screen.queryByText(key('subscriber.verifiedBy.other'))).toBeNull();
+    });
   });
 
   it('says plainly when nothing is recorded', async () => {
