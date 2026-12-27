@@ -260,7 +260,8 @@ contributor whose module is off is skipped by both.
   validator refuses a value before it is stored, by throwing an `HttpError`.
 - `settingNoticeRegistry` (`SettingNoticeRegistryPort`): a provider says that
   the stored platform-wide value is not what is in force, by answering
-  `{ code, message }`, or `null` when there is nothing to say. Every admin
+  `{ code, message, params? }`, or `null` when there is nothing to say; it is
+  told the reader's `language`, for a name it puts in `params`. Every admin
   settings response then carries it as `notice`; the key is absent otherwise.
   The Settings screen shows it under the description, translated from your
   bundle at `settingLabels.<setting code>.notice.<code>`, else `message`. A

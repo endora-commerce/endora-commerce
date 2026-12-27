@@ -186,7 +186,8 @@ Każde takie zamówienie zużywa numer proformy, także takie, które nie zostan
 W kanale sprzedaży zamówienia muszą być uzupełnione: NIP, dane firmy i konto bankowe sprzedawcy.
 Dopóki czegoś brakuje, sklep nie wystawia takiej proformy i nie próbuje ponownie: kupujący czyta, jak
 zapłacić, tak samo jak przy wyłączonym ustawieniu, a strona zamówienia mówi, czego brakuje
-(`GET …/proforma-on-order`), podobnie jak uwaga przy ustawieniu. Po uzupełnieniu danych wystaw
+(`GET …/proforma-on-order`), podobnie jak uwaga przy ustawieniu, która
+nazywa pierwszy aktywny kanał, którego to dotyczy. Po uzupełnieniu danych wystaw
 proformę do wcześniejszego zamówienia ręcznie.
 
 Przy wyłączonym ustawieniu złożenie zamówienia nie zapisuje żadnego dokumentu. Do wersji 0.118.0 z każdym zamówieniem

@@ -131,23 +131,29 @@ function asksForTransfer(order: OrderRecord): boolean {
   return orderAwaitsTransfer(order) && compareDecimals(order.total, 0) > 0;
 }
 
-/** Says beside the setting that a channel it is on for issues nothing, and what is missing. */
+/** Says beside the setting that a sales channel it is on for issues nothing, and what is missing. */
 export function createProformaOnOrderNotice(deps: {
-  readonly channelIds: () => Promise<readonly string[]>;
+  /** The active channels, named in the reader's language. */
+  readonly channels: (language?: string) => Promise<ReadonlyArray<{ readonly id: string; readonly name: string }>>;
   readonly missingIn: (salesChannelId: string) => Promise<readonly ProformaMissingData[]>;
 }): SettingNoticeProvider {
-  const messages: Record<ProformaMissingData, string> = {
-    tax_id: "No proforma is issued on at least one sales channel: the seller's VAT number is missing.",
-    company_data: "No proforma is issued on at least one sales channel: the seller's company data is incomplete.",
-    bank_account: "No proforma is issued on at least one sales channel: the seller's bank account is missing.",
+  const what: Record<ProformaMissingData, string> = {
+    tax_id: 'VAT number is missing or not valid',
+    company_data: 'company data is incomplete',
+    bank_account: 'bank account is missing',
   };
   return {
     contributorModuleId: 'invoices',
     codes: [INVOICES_SETTING_CODES.PROFORMA_ISSUE_ON_ORDER],
-    async notice() {
-      for (const id of await deps.channelIds()) {
+    async notice({ language }) {
+      for (const { id, name } of await deps.channels(language)) {
         const [missing] = await deps.missingIn(id);
-        if (missing) return { code: `${missing}_missing`, message: messages[missing] };
+        if (!missing) continue;
+        return {
+          code: `${missing}_missing`,
+          message: `No proforma is issued on the sales channel ${name}: the seller's ${what[missing]}.`,
+          params: { channel: name },
+        };
       }
       return null;
     },

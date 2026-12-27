@@ -70,6 +70,7 @@ import { InvoiceReadService, createInvoicePdfPort } from './services/invoice-rea
 import type { InvoiceNumberGenerator } from './services/invoice-number-generator.js';
 import { NumberingConfigurationService } from './services/numbering-configuration.js';
 import { createNumberingPatternValidator } from './services/numbering-write-validator.js';
+import { channelName } from './services/numbering-configuration.js';
 import { createProformaOnOrderNotice } from './services/proforma-on-order.js';
 import {
   createAssetImageLoader,
@@ -623,8 +624,10 @@ export function registerModule(ctx: ModuleContext): void {
     // Issue #3448 — the setting that issues proformas says when it cannot. Filtered by contributor as above.
     lazyPort<SettingNoticeRegistryPort>(ctx, 'settingNoticeRegistry').register(
       createProformaOnOrderNotice({
-        channelIds: async () =>
-          (await ctx.cradle<InvoicesCradle>().emFactory().fork().find(SalesChannel, {})).map(({ id }) => id),
+        channels: async (language) =>
+          (
+            await ctx.cradle<InvoicesCradle>().emFactory().fork().find(SalesChannel, { active: true }, { orderBy: { code: 'asc' } })
+          ).map((channel) => ({ id: channel.id, name: channelName(channel, language) })),
         missingIn: (channelId) => ctx.cradle<InvoicesCradle>().invoices.handle.proformaOnOrder.missingIn(channelId),
       }),
     );

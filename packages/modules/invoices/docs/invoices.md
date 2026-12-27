@@ -198,7 +198,8 @@ of 0 gets none. Each such order uses a proforma number, also one that is never p
 The seller's VAT number, company data and bank account have to be filled in for the order's sales
 channel. While one is missing the shop issues no such proforma and does not try again: the buyer reads
 how to pay as with the setting off, the order's page says what is missing
-(`GET …/proforma-on-order`), and so does a notice beside the setting. Once the data is filled in,
+(`GET …/proforma-on-order`), and so does a notice beside the
+setting, which names the first active sales channel concerned. Once the data is filled in,
 issue the proforma of an earlier order by hand.
 
 Placing an order with the setting off writes no document. Until 0.118.0 it stored an empty `pending` proforma
