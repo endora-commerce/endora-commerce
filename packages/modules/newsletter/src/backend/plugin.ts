@@ -20,7 +20,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { NewsletterTokenHelper } from './services/token.helper.js';
 import { NewsletterConfirmationEmail } from './services/confirmation-email.js';
 import { NewsletterOptInService } from './services/opt-in.service.js';
-import { NewsletterSubscriberService, type NewsletterLinkBuilder } from './services/subscriber.service.js';
+import { NewsletterSubscriberService, newsletterLinkBuilder } from './services/subscriber.service.js';
 import {
   NewsletterContentService,
   type NewsletterBlockRendering,
@@ -201,11 +201,7 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
     options.credentials,
   );
 
-  const links: NewsletterLinkBuilder = {
-    confirm: (t) => `${options.publicBaseUrl}/api/v1/newsletter/confirm?token=${encodeURIComponent(t)}`,
-    unsubscribe: (t) =>
-      `${options.publicBaseUrl}/api/v1/newsletter/unsubscribe?token=${encodeURIComponent(t)}`,
-  };
+  const links = newsletterLinkBuilder(options.publicBaseUrl);
 
   const subscriberAdmin = new NewsletterSubscriberAdminService(options.emFactory, options.commandBus, options.accountLinks);
   const tags = new NewsletterTagService(options.emFactory, options.commandBus);

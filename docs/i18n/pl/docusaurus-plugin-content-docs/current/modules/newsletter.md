@@ -344,6 +344,10 @@ wysyłany. Odznacz, jeśli klient chce zamknąć tylko konto. Późniejsze przyw
 klienta ponownie. Operator bez uprawnienia `newsletter:read` lub `newsletter:write` nie zobaczy
 pytania, a zapis pozostanie aktywny.
 
+O to samo pyta okno usuwania członka na stronie organizacji. Członek usunięty przez administratora swojej
+firmy dowiaduje się z e-maila, że zapis obowiązuje dalej, i dostaje link, który go kończy, jeśli sklep ma
+ten e-mail włączony (zobacz *Usuwanie członka* w module Organizacje).
+
 Zapis z adresem klienta, który nie należy do żadnego konta, to osobne pytanie, **niezaznaczone**:
 **Zakończ zapis na newsletter z tym samym adresem e-mail**. Zaznacz je tylko wtedy, gdy wiesz, że adres należy do klienta.
 

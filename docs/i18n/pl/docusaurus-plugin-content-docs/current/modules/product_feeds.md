@@ -324,7 +324,9 @@ Karta Settings pokazuje harmonogram jako nieprawidłowy, podaje przyczynę i inf
 nie uruchamia; resztę feedu możesz zapisać bez zmiany harmonogramu. Wybierz prawidłowy harmonogram,
 aby feed znów był generowany. Harmonogram, który wymienia wartość dwa razy w jednym polu, działał do
 przejścia platformy na BullMQ 6 (0.118.0), które go odrzuca: karta Settings wskazuje pole i informuje,
-że feed przestał być generowany według harmonogramu. Zapisz go bez powtórzenia. Ustawienie
+że feed przestał być generowany według harmonogramu. Zapisz go bez powtórzenia. Lista feedów
+pokazuje przy każdym takim feedzie *Nieprawidłowy harmonogram* w kolumnie *Następne generowanie*, a każdy start
+platformy zapisuje nazwę feedu w logu. Ustawienie
 `product_feeds.taxonomy_fetch_cron` jest odczytywane tak samo: zapisana wartość, której harmonogram
 nie przyjmuje, zostaje zastąpiona domyślnym harmonogramem, a log o tym informuje.
 

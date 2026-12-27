@@ -46,6 +46,7 @@ const EXPECTED_ACTIONS = [
   'return_case.create',
   'return.status_changed',
   'return.settled',
+  'return.settlement_decided',
   'return_case.attachment.add',
   'return_case.select_delivery_method',
   'return_shipment.create',
@@ -257,6 +258,7 @@ describe('returns — the audit log carries names, never values (D-288, #470)', 
         'return_case.attachment.add',
         'return_shipment.create',
         'return_shipment.receive',
+        'return.settlement_decided',
         'return.settled',
       ]),
     );
@@ -406,6 +408,7 @@ describe('returns — the audit log carries names, never values (D-288, #470)', 
     const entries = await entriesOf([caseId]);
     expect(actionsOf(entries)).toEqual([
       'return.settled',
+      'return.settlement_decided',
       'return.status_changed',
       'return.status_changed',
       'return.status_changed',

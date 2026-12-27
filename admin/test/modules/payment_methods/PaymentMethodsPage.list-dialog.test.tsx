@@ -151,7 +151,6 @@ describe('payment methods — the list comes first (SALES-18)', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Edit method cash' });
     expect(within(dialog).getByLabelText('Code')).toHaveValue('cash');
     expect(within(dialog).getByLabelText('Code')).toBeDisabled();
-    // The name fields are drawn once the sales channels' languages have been read.
     expect(await within(dialog).findByLabelText('Name — English (United States)')).toHaveValue('Method cash');
   });
 
