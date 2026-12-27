@@ -1544,7 +1544,6 @@ export async function registerOrganizationsAdminRoutes(
   }
 }
 
-/** The published `adminOrganizationSchema` (issue #599). */
 function serializeAddress(a: AddressRecord): AdminOrganizationAddress {
   return {
     id: a.id,
@@ -1561,6 +1560,7 @@ function serializeAddress(a: AddressRecord): AdminOrganizationAddress {
   };
 }
 
+/** The published `adminOrganizationSchema` (issue #599). */
 function serializeOrg(o: Organization): AdminOrganization {
   return {
     id: o.id,
