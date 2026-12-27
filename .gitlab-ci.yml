@@ -1032,6 +1032,10 @@ release:changeset:
     # node job. `check-release-intent.test.ts` fails in the unit suite if this
     # line goes away, so the file cannot become one nothing runs.
     - pnpm --filter backend run test:release-gate
+    # A shop on the last release has to start on this tree: the declared settings
+    # against those of that release's tag (issue #3482). Here because this is the
+    # job whose clone has the tags.
+    - pnpm --filter backend run check:setting-upgrade
   cache:
     key:
       files:

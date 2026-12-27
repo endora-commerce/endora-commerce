@@ -52,5 +52,6 @@ const NEEDS_LIVE_REDIS: TestOwnershipLedgerEntry =
  */
 export const entries: Readonly<Record<string, TestOwnershipLedgerEntry>> = {
   'backend/test/integration/newsletter/automation-repair-queue.test.ts': NEEDS_LIVE_REDIS,
+  'backend/test/integration/newsletter/confirmation-queue.test.ts': NEEDS_LIVE_REDIS,
   'backend/test/integration/newsletter/send-worker-runtime.test.ts': SCHEDULED,
 };

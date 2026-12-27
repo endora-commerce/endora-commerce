@@ -44,7 +44,7 @@ describe('the e-mail verification consumer', () => {
   it('fails for good when a module it needs is switched off, and leaves other failures to the retries', async () => {
     const failing = (error: Error) => emailVerificationProcessor({ deliver: async () => Promise.reject(error) })(job());
     await expect(failing(new ModuleDisabledError('customer_accounts'))).rejects.toMatchObject({ name: 'UnrecoverableError' });
-    await expect(failing(new Error('transport down'))).rejects.toThrow('transport down');
+    await expect(failing(new Error('transport down'))).rejects.toThrow('the e-mail was not sent: Error');
   });
 
   it('queues nothing and attaches nothing in a composition without queues', async () => {

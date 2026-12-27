@@ -150,7 +150,7 @@ describe('membership batch writes against Postgres (spec 202 R-11)', () => {
       expect(removes).toHaveLength(2);
       expect(removes.find((o) => o.entityId === orphan)?.fallbackAppliedToDefault).toBe(true);
       expect(removes.find((o) => o.entityId === kept)?.fallbackAppliedToDefault).toBeUndefined();
-      expect(events).toEqual([`remove:${a.id}:${kept}`, `remove:${a.id}:${orphan}`]);
+      expect(events).toEqual([`remove:${a.id}:${kept}`, `remove:${a.id}:${orphan}`, `add:${def.id}:${orphan}`]);
     } finally {
       await db.rollbackTx();
     }

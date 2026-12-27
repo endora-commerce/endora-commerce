@@ -13,14 +13,15 @@ export class NewsletterStatsService {
     const em = this.emFactory();
     // A malformed id names no campaign: nothing was sent, as for an unknown one (issue #781).
     const known = isUuidShape(campaignId);
-    const { sent, failed, opened, clicked } = known
+    const { sent, failed, skipped, opened, clicked } = known
       ? await this.counts(em, campaignId)
-      : { sent: 0, failed: 0, opened: 0, clicked: 0 };
+      : { sent: 0, failed: 0, skipped: 0, opened: 0, clicked: 0 };
 
     return {
       sent,
       delivered: sent,
       failed,
+      skipped,
       opened,
       clicked,
       openRate: rate(opened, sent),
@@ -37,10 +38,11 @@ export class NewsletterStatsService {
   private async counts(
     em: EntityManager,
     campaignId: string,
-  ): Promise<{ sent: number; failed: number; opened: number; clicked: number }> {
+  ): Promise<{ sent: number; failed: number; skipped: number; opened: number; clicked: number }> {
     const rows = (await em.getConnection().execute(
       `select count(*) filter (where r.status = 'sent')::int as sent,
               count(*) filter (where r.status in ('failed', 'bounced', 'complained'))::int as failed,
+              count(*) filter (where r.status = 'skipped')::int as skipped,
               count(*) filter (
                 where r.status = 'sent'
                   and (r.opened_at is not null
@@ -54,7 +56,7 @@ export class NewsletterStatsService {
       [campaignId],
       'all',
       em.getTransactionContext(),
-    )) as Array<{ sent: number; failed: number; opened: number; clicked: number }>;
+    )) as Array<{ sent: number; failed: number; skipped: number; opened: number; clicked: number }>;
     return rows[0]!;
   }
 

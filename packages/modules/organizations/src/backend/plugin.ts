@@ -58,6 +58,7 @@ import type { PasswordResetRequestProducer } from './workers/password-reset-requ
 import type { PasswordResetThrottleNotices } from './services/password-reset-throttle-notices.js';
 import type { EmailVerificationResendLimit } from './services/email-verification-resend-limit.js';
 import type { InvitationCreateLimit } from './services/invitation-create-limit.js';
+import type { MemberRemovedProducer } from './workers/member-removed-worker.js';
 
 /**
  * Composition root for the organizations + customer_accounts + addresses
@@ -181,6 +182,8 @@ export interface OrganizationsModuleOptions {
   invitationCreateLimit: Pick<InvitationCreateLimit, 'take'>;
   /** Issue #3174 — the request for a verification e-mail, and *Send again*'s budgets. */
   emailVerification: CustomerEmailVerificationPort;
+  /** Queues the e-mail to a removed member (issue #3115). */
+  memberRemoved: Pick<MemberRemovedProducer, 'enqueue'>;
   emailVerificationResendLimit: Pick<EmailVerificationResendLimit, 'admits'>;
   /** Required when `requireAdmin` is set — audit trail for admin org mutations. */
   auditLogService?: AuditPort;
@@ -387,6 +390,7 @@ export function organizationsModule(options: OrganizationsModuleOptions) {
     await registerMembersRoutes(app, {
       invitationService,
       roleService,
+      memberRemoved: options.memberRemoved,
       customerAccountRead: options.customerAccountRead,
       organizationPermissions: options.organizationPermissions,
       organizationRoles: options.organizationRoles,
@@ -438,6 +442,7 @@ export function organizationsModule(options: OrganizationsModuleOptions) {
         commandBus: options.commandBus,
         auditLogService: options.auditLogService,
         emailVerification: options.emailVerification,
+        memberRemoved: options.memberRemoved,
         salesRepScope: options.salesRepScope,
         addressService,
         ...(options.moderationService ? { moderationService: options.moderationService } : {}),

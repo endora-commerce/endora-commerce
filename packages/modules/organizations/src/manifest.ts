@@ -464,6 +464,16 @@ export const manifest = defineModuleManifest({
    */
   nonBindingDependencies: [
     {
+      moduleId: 'newsletter',
+      name: 'newsletterAccountSubscriptionPort',
+      kind: 'degrades-without',
+      whenAbsent: 'the e-mail to a removed member says nothing about the newsletter',
+      reason:
+        'Issue #3115. The worker that tells a removed member asks whether `newsletter` is present, then whether ' +
+        'the account has a running subscription and where it ends. Not `dependencies`: this module is the ' +
+        'non-deactivatable tenancy root, so the edge would make `newsletter.enabled` a dead switch.',
+    },
+    {
       moduleId: 'credentials',
       name: 'configurationTypeRegistry',
       kind: 'contributes-to',
@@ -970,6 +980,19 @@ export const manifest = defineModuleManifest({
       group: 'organizations',
       variables: [
         { key: 'requestedName', label: 'Company name as typed', sampleValue: 'Acme Sp. z o.o.' },
+      ],
+    },
+    // Issue #3115 — to the person an administrator or an operator removed from the company.
+    {
+      code: 'organization_member_removed',
+      name: 'Member removed (customer)',
+      group: 'organizations',
+      offAfterUpgrade: true,
+      variables: [
+        { key: 'organizationName', label: 'Organization name', sampleValue: 'Acme Sp. z o.o.' },
+        { key: 'accountClosed', label: 'Set when the customer account was closed too', sampleValue: 'true' },
+        { key: 'newsletterEmail', label: 'Address of a newsletter subscription that goes on', sampleValue: 'anna@example.com' },
+        { key: 'unsubscribeUrl', label: 'Newsletter unsubscribe link', sampleValue: 'https://shop.example/newsletter/unsubscribe?token=…' },
       ],
     },
     // The registration reply is the same for every tax ID; a tax ID that

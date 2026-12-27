@@ -533,7 +533,9 @@ from it only the files that no row of `return_case_attachments` still names.
   refund exactly what was paid. Resolutions: refund (money), credit (tops up
   the organization's `credit_limits` grant), replacement, or repair; a consumer
   withdrawal settles as a refund unless the consumer's consent to another
-  resolution is on record (see *Consumer withdrawal*). A corrective
+  resolution is on record (see *Consumer withdrawal*). For an order bought on a
+  credit limit and not paid yet, a credit, or a refund to that credit limit, first
+  lowers what is owed for the order (see *Credit limits*). A corrective
   invoice (`invoices` kind `correction`) is requested for money/credit settlements.
   An order that was never invoiced has no VAT document to correct, so none is
   issued: the settlement succeeds, the refund is recorded on the return case and
