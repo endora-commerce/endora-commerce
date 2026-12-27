@@ -10,11 +10,19 @@ import type { CustomFieldAdminAccess, ScopedValuesData } from '@endora-commerce/
 
 /** An attribute as the editor's reads carry it; a read without the level is an older one (`edit`). */
 export interface AttributeAccessSubject {
+  readonly isRequired?: boolean | undefined;
   readonly adminAccess?: CustomFieldAdminAccess | undefined;
 }
 
-/** The level the editor applies to one attribute. */
+/**
+ * The level the editor applies to one attribute. **A required attribute is `edit` whatever its
+ * level** (feature 175 SD-2): the definition service refuses a required attribute that is not
+ * editable, so the server stores no such row, and should a read carry one anyway the editor keeps
+ * the field on screen and fillable. Hiding it, or showing it read-only, would leave the completeness
+ * summary, the scope map and the required check before a save pointing at a value nobody can fill.
+ */
 export function editorAdminAccess(attribute: AttributeAccessSubject): CustomFieldAdminAccess {
+  if (attribute.isRequired === true) return 'edit';
   return attribute.adminAccess ?? 'edit';
 }
 

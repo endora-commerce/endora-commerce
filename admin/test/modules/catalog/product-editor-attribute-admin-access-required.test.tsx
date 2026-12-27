@@ -89,9 +89,11 @@ describe('#1336 — a required attribute arriving read-only or hidden is shown a
     renderEditor(ProductEditor, { url: `${AT_CL}&tab=attributes` });
     for (const label of ['Serial', 'Batch']) {
       const input = await screen.findByLabelText(label);
-      expect(input, label).not.toHaveAttribute('readonly');
+      const field = input.closest('[data-field]') as HTMLElement;
+      // Inheriting below Global, the value is set by unticking "Use value from …": the choice is there.
+      expect(within(field).getByRole('checkbox'), label).toBeInTheDocument();
       expect(input, label).toHaveAttribute('aria-required', 'true');
-      expect(input.closest('[data-field]')?.textContent ?? '', label).not.toContain(REASON);
+      expect(field.textContent ?? '', label).not.toContain(REASON);
     }
     expect(screen.queryByLabelText('Sync token')).toBeNull();
   });
