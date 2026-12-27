@@ -18,6 +18,11 @@ const order = {
   customFieldValues: { gift_note: 'shown', internal_note: 'call first' },
   deliveryMethodSnapshot: { code: 'dm', name: 'DM', cost: 0 },
   paymentMethodSnapshot: { code: 'pm', name: 'PM', kind: 'bank_transfer' },
+  subtotal: '100.00',
+  taxTotal: '0.00',
+  discountTotal: '0.00',
+  deliveryTotal: '0.00',
+  total: '100.00',
   placedAt: new Date('2026-01-01T00:00:00Z'),
 } as unknown as Order;
 

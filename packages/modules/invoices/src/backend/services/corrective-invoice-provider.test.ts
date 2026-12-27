@@ -634,6 +634,27 @@ describe('CorrectiveInvoiceProvider — the correction reason and cause (issue #
     expect([correction.correctionReason, correction.correctionCause]).toEqual(['Zwrot towaru (zwrot RMA-2026-0002 z dnia 2026-12-11)', 'return']);
   });
 
+  it('every line of a correction says what it is (#904)', async () => {
+    const store = fakeStore();
+    const charge = (ordinal: number, taxRate: string, netValue: string, grossValue: string) => ({
+      invoiceId: 'inv-1', ordinal, name: 'Dostawa', unit: 'usł.', quantity: '1.000', unitNetPrice: `${netValue}00`, taxRate, netValue, grossValue, orderItemId: null, lineKind: 'delivery',
+    });
+    store.lines[0]!.lineKind = 'goods';
+    store.lines[1]!.lineKind = 'goods';
+    store.lines[2]!.lineKind = 'discount';
+    store.lines.push(charge(4, '0.0800', '5.00', '5.40'), charge(5, '0.2300', '10.00', '12.30'));
+    store.invoices[0]!.total = '60.43';
+    store.invoices[0]!.vatSummary = [
+      { taxRate: '0', netTotal: '-5.00', vatAmount: '0.00', grossTotal: '-5.00' },
+      { taxRate: '0.08', netTotal: '14.99', vatAmount: '1.20', grossTotal: '16.19' },
+      { taxRate: '0.23', netTotal: '40.03', vatAmount: '9.21', grossTotal: '49.24' },
+    ];
+    const { p } = provider(store);
+    const result = await p.createCorrection(returned({ total: line({}).amount + 17.7, charges: { delivery: 17.7 } }));
+    const kinds = linesOf(store, (result as { invoiceId: string }).invoiceId).map((l) => [l.lineKind, l.taxRate]);
+    expect(kinds).toEqual([['goods', '0.2300'], ['delivery', '0.0800'], ['delivery', '0.2300']]);
+  });
+
   it('a caller built for 0.116.0, with no return day, gets the same reason without the day', async () => {
     const { returnedOn: _omitted, ...before } = returned();
     expect(await stored(before)).toEqual(['Zwrot towaru (zwrot RMA-2026-0002)', 'return']);

@@ -46,8 +46,8 @@ uprawnienie do katalogu nie daje już dostępu do wspólnej listy.
 ## Encje
 
 `PaymentMethod` — `code`, `kind`, **`adapter`** (klucz w rejestrze), `name` domyślne i dla
-poszczególnych języków, `status`, **`additionalPrice`** (stała dopłata), **`currency`**
-(waluta dopłaty lub `null` w przypadku metody bez dopłaty) oraz
+poszczególnych języków, `status`, **`additionalPrice`** (stała dopłata, kwota brutto, w której VAT zależy od
+towarów), **`currency`** (waluta dopłaty lub `null` w przypadku metody bez dopłaty) oraz
 trzy odwołania do statusów zamówienia: **`statusOnPending` / `statusOnSuccess` / `statusOnFailure`**.
 Przypisanie do kanałów sprzedaży przez `sales_channel_payment_methods`; dostępność dla organizacji
 przez `organization_payment_methods`.

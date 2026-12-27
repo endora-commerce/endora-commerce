@@ -504,6 +504,7 @@ export function registerModule(ctx: ModuleContext): void {
             },
             // A line is named in the languages of the invoice it corrects (issues #885, #2556).
             { translate },
+            lazyPort<OrderReadPort>(ctx, 'orderReadPort'),
           ),
       )
       .singleton(),
