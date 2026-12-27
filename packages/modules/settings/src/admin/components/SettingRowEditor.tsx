@@ -78,6 +78,12 @@ interface Props {
    * copy of the sentence of its own.
    */
   readOnlyReasonId?: string;
+  /**
+   * The row belongs to a switched-off module and is faded. A row locked only
+   * for want of a permission is not: it stays at full contrast, so its hints
+   * and default values remain readable.
+   */
+  dimmed?: boolean;
   onChange: (patch: Partial<SettingDraft>) => void;
   onCopyCode: () => void;
   onReset: () => void;
@@ -96,6 +102,7 @@ export function SettingRowEditor({
   resetting,
   readOnly = false,
   readOnlyReasonId,
+  dimmed = false,
   onChange,
   onCopyCode,
   onReset,
@@ -150,6 +157,13 @@ export function SettingRowEditor({
   // through the kit's `FormField`. A composite editor (an address block, an
   // asset or image picker) has no one element a `<label>` can point at, so it
   // is a group named by the setting instead.
+  // The branch below that renders the image URL editor, and only that one.
+  const rendersImageInput =
+    !hasEnum &&
+    !isReference &&
+    setting.code !== SELLER_COMPANY_DATA_CODE &&
+    !isAssetIdSetting(setting) &&
+    isImageUrlSetting(setting);
   const isComposite =
     isReference ||
     setting.code === SELLER_COMPANY_DATA_CODE ||
@@ -162,10 +176,12 @@ export function SettingRowEditor({
   const isWide = isComposite || isMultiline || setting.valueType === 'json';
   // Issue #3238 — a locked text field stays focusable and readable: it is
   // `readOnly`, not disabled. A choice, a switch and a composite editor have
-  // no read-only state of their own, so the fieldset still disables them.
+  // no read-only state of their own, so the fieldset still disables them. An
+  // image URL editor locks itself (no upload, no remove, a read-only URL field),
+  // so its show-URL toggle stays usable and a long address can be read whole.
   const isTextLike =
     !hasEnum &&
-    !isComposite &&
+    (!isComposite || rendersImageInput) &&
     setting.valueType !== 'boolean' &&
     setting.valueType !== 'credential_ref';
   const facts = settingFacts({
@@ -209,7 +225,7 @@ export function SettingRowEditor({
         // Issue #1437 (DS-03): a row of the group card, divided from the next by the list's rule,
         // not a bordered box of its own.
         'relative space-y-2 py-3',
-        readOnly && 'opacity-70',
+        dimmed && 'opacity-70',
       )}
     >
       {/* Issue #1518 (SHELL-09) — a changed row is marked by a bar at its edge:

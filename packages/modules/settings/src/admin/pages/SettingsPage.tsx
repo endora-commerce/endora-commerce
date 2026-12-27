@@ -661,6 +661,8 @@ export function SettingsPage(): ReactNode {
                                   isCopied={copiedCode === s.code}
                                   resetting={resettingCode === s.code}
                                   readOnly={s.editable === false || !canWrite}
+                                  // Only a switched-off module's row is faded.
+                                  dimmed={s.editable === false && s.missingWritePermission === undefined}
                                   {...(rowReasonId !== undefined ? { readOnlyReasonId: rowReasonId } : {})}
                                   onChange={(patch) => patchDraft(s.code, patch)}
                                   onCopyCode={() => void onCopyCode(s.code)}
