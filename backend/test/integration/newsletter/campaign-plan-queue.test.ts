@@ -246,7 +246,7 @@ describe('newsletter — the plan jobs of the campaigns on their queue', () => {
 
   describe('a campaign that was planned', () => {
     /** Planned by a job that is done, so that only its send records and their jobs are left. */
-    async function planned(records: ReadonlyArray<{ subscriberId: string } & Partial<NewsletterSendRecord>>) {
+    async function planned(records: ReadonlyArray<{ subscriberId: string; status?: 'sent'; sentAt?: Date; claimedUntil?: Date }>) {
       const campaign = await draft();
       const job = await planQueue.add('plan', { campaignId: randomUUID() });
       await vi.waitFor(async () => expect(await jobs.stateOf(job.id!)).toBe('gone'), { timeout: 20_000 });
@@ -304,7 +304,7 @@ describe('newsletter — the plan jobs of the campaigns on their queue', () => {
     });
 
     it('waits for a run that is sending to its last recipient', async () => {
-      const campaign = await planned([{ subscriberId: readerId, claimedUntil: inMs(60_000) } as never]);
+      const campaign = await planned([{ subscriberId: readerId, claimedUntil: inMs(60_000) }]);
       await campaigns.requeueLostPlans();
       expect(await read(campaign.id)).toMatchObject({ status: 'sending', dispatchJobId: campaign.jobId });
     });

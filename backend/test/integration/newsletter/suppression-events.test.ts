@@ -97,12 +97,12 @@ describe('newsletter suppression + events (US3/US6 edge cases)', () => {
     await em.flush();
 
     // Before suppression the subscriber is in the audience.
-    expect(await audience.resolve({ type: 'tag', tagIds: [tag.id] })).toEqual([sub.id]);
+    expect(await audience.resolve({ type: 'tag', tagIds: [tag.id], salesChannelId: null })).toEqual([sub.id]);
 
     await service.suppress('b@x.test', 'complaint', 'feedback loop');
 
     // After suppression they are excluded everywhere.
-    expect(await audience.resolve({ type: 'tag', tagIds: [tag.id] })).toEqual([]);
+    expect(await audience.resolve({ type: 'tag', tagIds: [tag.id], salesChannelId: null })).toEqual([]);
     db.em().clear();
     const after = await db.em().findOneOrFail(NewsletterSubscriber, { email: 'b@x.test' });
     expect(after.status).toBe('deactivated');
