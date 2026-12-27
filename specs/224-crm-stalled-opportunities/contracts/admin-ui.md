@@ -9,7 +9,7 @@
 - Two fields, shown only while the dialog's kind is `open`:
   - **Alert after (days)** — integer 1–365, empty = no alert. Hint: the 24-hour sentence and "Changing it does not alert
     for opportunities already over it."
-  - **Win probability (%)** *(OQ-1)* — integer 0–100, empty = none. Hint: "Used to weight the value of stalled
+  - **Win probability (%)** (OQ-1, ruled) — integer 0–100, empty = none. Hint: "Used to weight the value of stalled
     opportunities in analytics."
 - Switching the kind away from `open` clears both in the form (the server clears them too, FR-013).
 - An edit sends only what changed (the dialog's existing rule, `StatusDialog.tsx:84-86`).
@@ -58,7 +58,8 @@ A section heading *Stalled opportunities* under the existing grid, with the sent
 
 Icon `Hourglass` — add to `KnownIconNameSchema` (`packages/contracts/src/admin-actions.ts`) and
 `admin/src/lib/admin-actions/icon-map.ts` in the same PR if absent (`module-admin-surfaces.md` palette item 4). The new
-route is covered by the new action (palette-coverage item 7). Quote-led mode: OQ-9.
+route is covered by the new action (palette-coverage item 7). Quote-led mode (OQ-9, ruled): no stalled action — the
+board's *Stalled only* toggle, and the analytics action's keywords in PR 2.
 
 ## 5. i18n — `packages/modules/crm/i18n/en.json` and `pl.json` (flat keys)
 
@@ -80,7 +81,10 @@ PR 1:
 | `opportunity.stalled.title` | Stalled opportunities | Utknięte szanse |
 | `board.column.stalledCount` | {count} stalled | Utknięte: {count} |
 | `notifications.stalled.title` | Opportunity {number} has passed the alert threshold of {status} ({days} d) | Szansa {number} przekroczyła próg alertu statusu {status} ({days} d) |
-| `notifications.stalledDigest.title` | {count} of your opportunities have stalled | Utknięte szanse: {count} |
+| `notifications.stalledUnassigned.title` | Opportunity {number} has passed the alert threshold of {status} ({days} d) and nobody usable is assigned to it | Szansa {number} przekroczyła próg alertu statusu {status} ({days} d), a nikt, kto może się nią zająć, nie jest do niej przypisany |
+| `notifications.stalledDigest.title` | {count} opportunities have stalled | Utknięte szanse: {count} |
+| `notifications.stalledDigestUnassigned.title` | {count} opportunities have stalled; nobody usable is assigned to {unassigned} of them | Utknięte szanse: {count}; do {unassigned} z nich nie jest przypisany nikt, kto może się nimi zająć |
+| `opportunity.stall.tooltip` | A day is a 24-hour period counted from the moment the opportunity entered this status. | Dzień to okres 24 godzin liczony od chwili, w której szansa weszła w ten status. |
 | `actions.openStalledOpportunities.label` | Stalled opportunities | Utknięte szanse |
 | `actions.openStalledOpportunities.description` | Open the opportunities that have been in one status longer than its alert threshold | Otwórz szanse, które są w jednym statusie dłużej, niż pozwala jego próg alertu |
 | `actions.openStalledOpportunities.keywords` | stalled, stuck, idle | utknięte, zastój, bezczynne, przeterminowane |

@@ -18,7 +18,7 @@ first** (record the failing run in the commit message or PR description). Each P
 
 | PR | Tasks | Branch | Waits for |
 | --- | --- | --- | --- |
-| **PR 1** — threshold column, stall facts, job, alert, marks (#381) | T001 – T059 | `feat/crm-stalled-opportunities-alerts` off `origin/master` | owner ruling on OQ-1 |
+| **PR 1** — threshold column, stall facts, job, alert, marks (#381) | T001 – T059 | `feat/crm-stalled-opportunities` | — (OQ-1 … OQ-13 ruled 2026-12-27) |
 | **PR 2** — analytics (#382, #381's analytics half) | T100 – T139 | `feat/crm-stalled-opportunities-analytics` off `origin/master` after PR 1 merges | PR 1 merged |
 
 ---
@@ -67,7 +67,7 @@ first** (record the failing run in the commit message or PR description). Each P
   7; opportunities entered 6 d 23 h, 7 d + 1 min, 30 d ago; one in a won status 30 d; one in an open status without threshold;
   one whose last history row's `to_status_code` mismatches (written by SQL) → stalled set is exactly the 7 d + 1 min and 30 d
   ones; a quote's opportunity with an `unmapped` `expired` outcome is excluded while quote-led mode is on and included while
-  it is off (OQ-7 recommendation); a system move (`cause = 'quote_trigger'`) starts a new stay (FR-040).
+  it is off (OQ-7 ruled), and neither the list mark nor the filter shows it then; a system move (`cause = 'quote_trigger'`) starts a new stay (FR-040).
 - [ ] T009 [US4] Make T008 pass through `OpportunityStallService.stalledIds` / the SQL fragments (no new rule).
 
 ### Threshold configuration (US1, FR-010 – FR-013)
@@ -96,6 +96,10 @@ first** (record the failing run in the commit message or PR description). Each P
   (an expected close date of today is not overdue in `Pacific/Kiritimati` at 23:30 UTC the previous day, etc.).
 - [ ] T016 [US4] Implement: `OpportunityService.#summaries` marks; `list` and `BoardService.conditions`/`figures` filters and
   `stalledCount`; `reportingTimeZone` injected into both services (reuse the instance at `CRM/backend/index.ts:1361-1364`).
+- [ ] T017 [US4] Failing cases (FR-035, OQ-13): `createdFrom` / `createdTo` on the list and the board, and the board field
+  filters on `updatedAt` / `closedAt`, in `Europe/Warsaw` — an opportunity created at 23:30 UTC on the 1st is on the 2nd's
+  filter and not on the 1st's, one at 22:59:59 UTC (23:59:59 local) on the 1st's and not on the 2nd's; unchanged in `UTC`.
+- [ ] T018 [US4] Implement through `analyticsRange` and a zone-aware SQL day start in `domain/board-card-fields.ts`.
 
 ### Job, facts and alert (US2, US3, FR-020 – FR-029)
 
@@ -108,7 +112,8 @@ first** (record the failing run in the commit message or PR description). Each P
   or `*`, reach the organization; else `no_recipient`); digest above 5 claims per recipient, single entries at ≤ 5; a claim
   whose stay ended → `ended`, nothing written; bell off → `not_present`; recipient lookup throwing → claim given back
   (`pending`); a pass stopping early gives back the unreached; `hasStallWork` goes through `anyRowExists` only.
-- [ ] T022 [P] [US2] Failing `CRM/backend/services/crm-notifier.test.ts` cases: the two new kinds; the English template filled
+- [ ] T022 [P] [US2] Failing `CRM/backend/services/crm-notifier.test.ts` cases: the three new kinds (`stalled`,
+  `stalled_unassigned`, `stalled_digest` with and without `unassigned`); the English template filled
   with the params is the stored sentence (the module's existing proof); the digest entry's link and `subjectType`; a quote's
   opportunity links per `opportunityLinkPath`.
 - [ ] T023 [US2] [US3] Failing `BT/integration/crm/opportunity-stalls.test.ts` § *alerts* (drive `sweep(now)` directly):
@@ -121,7 +126,8 @@ first** (record the failing run in the commit message or PR description). Each P
   (f) lower 30 → 10: stays at 15 days `baseline`, a stay crossing 10 days later alerted (US3-3);
   (g) a crossing found 3 days late → `late`/`silent`; one found 2 hours late → alerted (US3-4);
   (h) seven stays crossing in one pass for one assignee → one digest entry, seven facts `digest` (US3-5);
-  (i) unassigned opportunity, organization with an active representative holding `crm:read` → that representative is told;
+  (i) unassigned opportunity, organization with an active representative holding `crm:read` → that representative is told,
+  with the `stalled_unassigned` text;
   deactivated assignee → same; representative without `crm:read` → `no_recipient` (US2-4);
   (j) moved out between claim and delivery → `ended`, no entry (US2-5);
   (k) facts snapshot threshold, assignee, value, currency, probability; a later threshold or value change leaves them unchanged

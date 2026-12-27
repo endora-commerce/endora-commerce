@@ -246,8 +246,8 @@ same `reportingTimeZone()` dependency the analytics service has.
 so "passed" needs a calendar.
 
 **Rejected.** *UTC today*: an opportunity due today in Warsaw would turn overdue at 01:00 local time. (The list's
-`createdFrom`/`createdTo` filters stay UTC as `analytics-service.ts:133` says; that inconsistency predates this
-feature and is noted, not repaired.)
+`createdFrom`/`createdTo` filters were UTC, as `analytics-service.ts:133` said; the owner ruled to move them to the
+reporting time zone in PR 1 — R-18.)
 
 ## R-12. No domain event
 
@@ -352,9 +352,10 @@ tests and documentation — roughly the size of the bell work again.
 
 ---
 
-## Open questions for the owner
+## Open questions for the owner — ruled 2026-12-27
 
-Each has a recommendation; the design follows the recommendation until ruled otherwise.
+Each had a recommendation; the owner's answer of 2026-12-27 follows it as **Ruling**, and is binding. The
+recorded rulings are also in `spec.md` § *Clarifications*.
 
 1. **OQ-1 — "Weighted by status `weight`" conflicts with the code.** `weight` is the display/board order, 0–100 000,
    rewritten by drag-reorder (`CRM/backend/entities/crm-opportunity-status.entity.ts:116-118`,
@@ -363,37 +364,71 @@ Each has a recommendation; the design follows the recommendation until ruled oth
    column. **Recommendation:** add an optional `win_probability` (0–100 %) to open statuses, set in the same dialog,
    snapshotted on each fact; show weighted value only where it is set. Alternative: drop "weighted" from this feature.
    Needed **before PR 1**, because the fact table snapshots it.
+   **Ruling:** the recommendation — optional `win_probability` 0–100 on open statuses only, copied onto the fact; no
+   default, no guessed value; a weighted figure covers only rows that have one and says how many have none, and with none
+   set says where to set it instead of showing 0. Column, admin field, validation and the copy in PR 1; cards in PR 2.
 2. **OQ-2 — "Days" = 24-hour periods** from entering the status (R-2), stated on screen. Consistent with *Time in
    status* (`CRM/admin/lib/analytics-format.ts:9`). **Recommendation:** accept.
+   **Ruling:** accepted; stated in the threshold field's help text and in the mark's tooltip.
 3. **OQ-3 — Recipient when there is no usable assignee.** **Recommendation:** the representative the default-assignee rule
    picks today for the organization (`CRM/backend/domain/default-assignee.ts:19-41`), else nobody (recorded
    `no_recipient`, still marked and counted). Alternatives: nobody at all; a configurable fallback list (new setting).
+   **Ruling:** the recommendation — `resolveDefault`, active, holding `crm:read`, reaching the organization at send time;
+   the bell text to the default representative says that nobody usable is assigned (kind
+   `crm.opportunity.stalled_unassigned`, `contracts/stall-detection.md` §4). Otherwise `no_recipient`.
 4. **OQ-4 — Opportunities without a first history row.** None can exist through code (writers
    `opportunity-service.ts:606-613`, `opportunity-transition-service.ts:304-314`, demo `sales-pipeline.ts:818-828`; table
    born with the opportunities table, `20261005T132439_crm_init.ts:200-217`). **Recommendation:** the PR-1 migration
    inserts a `created` row at `created_at` for any that do (expected 0, logged). Alternative: leave them never stalled.
+   **Ruling:** the recommendation (defensive backfill, expected 0 rows).
 5. **OQ-5 — Flood-control numbers.** Late limit 24 h (as reminders, `event-reminder-service.ts:20`), digest above 5 entries
    per recipient per pass, tick every 15 min, threshold 1–365 days. **Recommendation:** accept as constants.
+   **Ruling:** accepted as constants.
 6. **OQ-6 — E-mail.** Not "almost free" (R-17). **Recommendation:** bell only now; e-mail as a follow-up issue if
    representatives miss bell entries.
+   **Ruling:** bell only, no e-mail.
 7. **OQ-7 — Quote-led dead quotes.** **Recommendation:** exclude from stalled a quote's opportunity whose terminal trigger was
    `unmapped`/`skipped` (`CRM/backend/entities/crm-quote-trigger-outcome.entity.ts:6`), because the operator cannot close
    it (`opportunity-transition-service.ts:229-233`). Sub-question: keep the exclusion after the mode is switched off (when
    the operator *can* close it)? Recommendation: exclude only while the mode is on — then the alert becomes actionable.
+   **Ruling:** excluded while quote-led mode is on, and the board and list do not mark it either: the exclusion is inside
+   the single definition, so mark, alert and figures always agree.
 8. **OQ-8 — Attribution in *After stalling*.** **Recommendation:** representative = assignee when it stalled (snapshot);
    value lost = value at the moment it stalled. Alternatives: current assignee; value at closing.
+   **Ruling:** the assignee at the moment of stalling, the value then, counted once by the first stall in the range (PR 2).
 9. **OQ-9 — Palette in quote-led mode.** A `targetRoute` cannot carry a filter (`specs/conventions/module-admin-surfaces.md:140`)
    and the list is withdrawn in quote-led mode (209 FR-032). **Recommendation:** the new action only in classic mode; in
    quote-led mode the board's *Stalled only* toggle and the analytics action's new keywords. Alternative: a
    `/crm/board/stalled` route as well.
+   **Ruling:** the recommendation — new route `/crm/opportunities/stalled` with its action in classic mode; in quote-led
+   mode the board's *Stalled only* toggle plus keywords on the analytics action.
 10. **OQ-10 — Visibility (ruling 6) matches the code, confirm the consequence.** CRM analytics are narrowed by organization
     reach only, not by assignee (`CRM/backend/services/analytics-service.ts:61-78`; 222 *Out of scope*,
     `specs/222-quote-request-visibility/spec.md:77`). So a representative holding `crm:analytics` sees colleagues' stalls in
     the organizations they reach, as they see colleagues' wins today. **Recommendation:** keep it identical (ruling 6).
+    **Ruling:** organization reach, as CRM analytics today.
 11. **OQ-11 — Reassignment during a stay.** One alert per stay (ruling 2) means a new assignee is not told about a stay that
     stalled before they took it. **Recommendation:** accept; the mark and the *Stalled only* filter on "mine" show it.
+    **Ruling:** no new alert; the new assignee sees the mark.
 12. **OQ-12 — Threshold bounds and probability on closing statuses.** **Recommendation:** threshold 1–365 on open statuses only;
     probability on open statuses only (won is 100 %, lost 0 % by meaning, and closed-not-lost has none).
+    **Ruling:** threshold and probability on open statuses only; refused for won, lost and closed.
+
+13. **OQ-13 — Overdue against the list's UTC date filters** (R-11). **Ruling:** move the list's date filters to the
+    reporting time zone in PR 1 if small and safe, with tests on both edges of midnight. **Done in PR 1** (R-18).
+
+## R-18. The list's date filters follow the reporting time zone (owner ruling, OQ-13)
+
+**Decision.** `createdFrom` / `createdTo` on the list and the board, and the board field filters over instants
+(`updatedAt`, `closedAt`), count calendar days in the reporting time zone through `analyticsRange`
+(`CRM/backend/domain/analytics-range.ts`) and, in SQL, `?::date::timestamp at time zone ?`. The `expectedCloseDate`
+filter is a calendar date already and is unchanged.
+
+**Rationale.** Overdue is a calendar question answered in the reporting time zone (R-11); a list that filtered by UTC days
+beside it would disagree around midnight. The change is two sites in the services and one helper in
+`domain/board-card-fields.ts`, and with the default zone (`UTC`) every answer is what it was.
+
+**Rejected.** *Leave UTC and document the gap*: the owner asked for the fix where it is small and safe, and it is.
 
 ## Risks
 
@@ -404,7 +439,7 @@ Each has a recommendation; the design follows the recommendation until ruled oth
   — a deletion, not a threshold change, rewrites them. Accepted; consistent with the status history.
 - **The late rule hides real crossings after an outage longer than a day.** They are marked and counted, only not told.
 - **A wrong digest threshold** either floods (too high) or hides detail (too low); it is one constant.
-- **Overdue uses the reporting time zone while the list's created-date filters use UTC** (R-11) — two calendars on one screen.
+- ~~**Overdue uses the reporting time zone while the list's created-date filters use UTC**~~ — resolved by R-18.
 - **D-198: pull requests do not run the contract and integration suites.** The integration tests this feature adds run on
   `master` afterwards; each PR's verification task runs them locally (`specs/conventions/backend-test-suite.md`).
 - **Read sizes and generated artefacts move** with new files (AGENTS.md *traps*): `composer:generate`, `manifests:generate`,

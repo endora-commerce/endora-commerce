@@ -5,13 +5,13 @@ All changes are in module `crm` (`packages/modules/crm/`). **One migration, in P
 `composer:generate` (`specs/conventions/module-migrations.md` items 1–2). No other module's table is read or
 written by it; no new cross-module foreign key, so no new manifest dependency. PR 2 adds no schema.
 
-## 1. `crm_opportunity_statuses` — two (three, OQ-1) new columns
+## 1. `crm_opportunity_statuses` — three new columns
 
 | Column | Type | Rule |
 | --- | --- | --- |
 | `stall_threshold_days` | `integer null` | `check (stall_threshold_days between 1 and 365)`; `check (kind = 'open' or stall_threshold_days is null)` |
 | `stall_threshold_set_at` | `timestamptz null` | set by the Command whenever `stall_threshold_days` takes a new value (including from null), nulled when it is cleared; `check ((stall_threshold_days is null) = (stall_threshold_set_at is null))` |
-| `win_probability` *(OQ-1)* | `smallint null` | `check (win_probability between 0 and 100)`; `check (kind = 'open' or win_probability is null)` |
+| `win_probability` (OQ-1, ruled) | `smallint null` | `check (win_probability between 0 and 100)`; `check (kind = 'open' or win_probability is null)` |
 
 Entity `CrmOpportunityStatus` (`CRM/backend/entities/crm-opportunity-status.entity.ts`) gains the three properties,
 all in `OptionalProps`. `GlobalEntity` as before (platform-wide configuration).
@@ -98,7 +98,7 @@ own `id`; `module-migrations.md` item 4b does not apply).
 
 ## 3. `crm_opportunity_status_history` — backfill only
 
-No schema change. The migration inserts a first row for any opportunity that has none (research R-3, OQ-4):
+No schema change. The migration inserts a first row for any opportunity that has none (research R-3, OQ-4 ruled: defensive, expected 0 rows):
 
 ```sql
 insert into "crm_opportunity_status_history"
@@ -137,7 +137,7 @@ exists (
    where t."opportunity_id" = o."id"
      and t."trigger_code" in ('rejected', 'canceled', 'draft_discarded', 'expired', 'superseded', 'converted')
      and t."outcome" in ('unmapped', 'skipped')
-) and <quote-led mode on>                       -- OQ-7 sub-question; the mode is a bound parameter
+) and <quote-led mode on>                       -- OQ-7 ruled: only while the mode is on; a bound parameter
 ```
 
 Overdue: `s."kind" = 'open' and o."expected_close_date" < :todayInReportingZone`.

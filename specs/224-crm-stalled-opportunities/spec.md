@@ -2,8 +2,8 @@
 
 **Feature Branch**: `feat/crm-stalled-opportunities`
 **Created**: 2026-12-27
-**Status**: Draft — design only; owner rulings 1–8 of 2026-12-27 applied, open questions in
-`research.md` § *Open questions for the owner*
+**Status**: Ruled — owner rulings 1–8 of 2026-12-27 and the owner's answers to OQ-1 … OQ-12 of
+2026-12-27 (second round, § *Clarifications*) applied; PR 1 in implementation
 **Input**: GitHub issues #381 ("CRM workflow: per-status idle threshold with sales-rep alerts and
 stall analytics") and #382 ("CRM analytics: statistics on sales lost to stale opportunities"),
 designed as one feature. Related: `specs/143-crm-sales-opportunities/` (CRM, its data model — where
@@ -38,6 +38,40 @@ list and the board, and figures about what such opportunities were worth and wha
   or neither.
 - **Stall fact** — the recorded moment the system first found a stay stalled, with what the
   opportunity was worth then. It is never rewritten by a later change of threshold.
+
+## Clarifications
+
+### Session 2026-12-27 (owner's answers to `research.md` OQ-1 … OQ-12)
+
+- Q: Weighted value — status `weight` or a probability? → A: an optional `win_probability` (0–100) on **open**
+  statuses only, copied onto each stall fact. No default and no guessed value. A weighted figure covers only rows that
+  have one and says how many have none; with none set it says where to set it instead of showing 0. The column, the
+  admin field, its validation and the copy onto facts ship in PR 1; the weighted cards in PR 2. (OQ-1, FR-014, FR-054)
+- Q: What is a day? → A: a 24-hour period, stated on the screen — the threshold field's help text and the mark's
+  tooltip. (OQ-2, FR-031)
+- Q: Who is told when there is no usable assignee? → A: the organization's default representative (`resolveDefault`),
+  who must be active, hold `crm:read` and reach the organization at send time; the bell text to them says that nobody
+  usable is assigned. Otherwise nobody, recorded `no_recipient`. (OQ-3, FR-022, FR-027)
+- Q: Opportunities without a first history row? → A: a defensive backfill at `created_at` in the migration; expected 0
+  rows. (OQ-4, FR-005)
+- Q: Flood-control numbers? → A: constants — 24 h late limit, a digest above 5 per person per pass, a pass every 15
+  minutes, threshold 1–365. (OQ-5)
+- Q: E-mail? → A: bell only, no e-mail. (OQ-6, FR-029)
+- Q: Quote-led dead quotes? → A: an opportunity whose quote reached an end state without moving it is **not** stalled
+  while quote-led mode is on, and the board and list do not mark it either — the exclusion lives inside the single
+  definition, so mark, alert and figures always agree. (OQ-7, FR-041)
+- Q: Attribution in *After stalling*? → A: the assignee at the moment of stalling, the value then, counted once by its
+  first stall in the range. (OQ-8, PR 2)
+- Q: Palette in quote-led mode? → A: the new route `/crm/opportunities/stalled` with its palette action in classic mode;
+  in quote-led mode the board's *Stalled only* toggle plus keywords on the analytics action. (OQ-9, FR-034)
+- Q: Visibility? → A: organization reach, as CRM analytics today. (OQ-10, FR-055)
+- Q: Reassignment during a stay? → A: no new alert; the new assignee sees the mark. (OQ-11)
+- Q: Threshold and probability on closing statuses? → A: open statuses only; refused for won, lost and closed. (OQ-12,
+  FR-010, FR-014)
+- Q: Overdue is counted in the reporting time zone while the list filters dates in UTC — fix? → A: if moving the list's
+  date filters to the reporting time zone is small and safe, do it in PR 1 with tests on both edges of midnight. It is
+  (two `createdFrom` / `createdTo` sites and one SQL helper for the board-field instants, reusing
+  `domain/analytics-range.ts`), so PR 1 does it. (FR-035)
 
 ## User Scenarios & Testing
 
@@ -155,7 +189,7 @@ is stalled.
 - **FR-004** "Overdue" MUST be computed in the same place: open, and `expected_close_date` before today's
   date in the reporting time zone. Overdue is never folded into stalled.
 - **FR-005** Every opportunity MUST have a first status history row. One that has none MUST be given one
-  whose start is its `created_at` (see `research.md` R-3; [NEEDS CLARIFICATION: OQ-4]).
+  whose start is its `created_at`, inserted defensively by the migration (expected 0 rows; `research.md` R-3, OQ-4).
 - **FR-006** No "no activity for N days" criterion is part of this feature.
 
 ### Threshold configuration
@@ -165,7 +199,11 @@ is stalled.
 - **FR-011** Setting, changing or clearing a threshold MUST be a Command through the Command Bus, gated
   `crm:configure`, with the old and new value in the audit entry.
 - **FR-012** The moment a threshold takes its current value MUST be recorded with it.
-- **FR-013** Changing a status's kind away from `open` MUST clear its threshold in the same Command.
+- **FR-013** Changing a status's kind away from `open` MUST clear its threshold and its win probability in the same
+  Command.
+- **FR-014** An open status MAY carry a win probability, a whole number from 0 to 100; there is no default and none is
+  guessed. A status of another kind MUST NOT carry one, enforced by the database and refused by the Command. It is set in
+  the same status dialog and Command as the threshold, audited the same way, and copied onto every stall fact (OQ-1).
 
 ### Stall facts and the alert
 
@@ -177,8 +215,9 @@ is stalled.
   value, currency and status probability then, and whether and how anybody was told.
 - **FR-022** The alert goes to the first of these who is an active administrator, holds `crm:read` and
   reaches the opportunity's organization at the moment of sending: (1) the assignee; (2) the representative
-  the default-assignee rule would choose for the organization today. With nobody qualifying, nobody is told
-  and the fact records `no_recipient`.
+  the default-assignee rule would choose for the organization today (`resolveDefault`). The entry to the default
+  representative says that nobody usable is assigned. With nobody qualifying, nobody is told and the fact records
+  `no_recipient`. A reassignment during a stay does not alert again (OQ-11).
 - **FR-023** A fact whose crossing instant is earlier than the moment the threshold took its current value
   MUST be recorded silently (`baseline`).
 - **FR-024** A fact found more than 24 hours after its crossing instant MUST be recorded silently (`late`).
@@ -188,22 +227,29 @@ is stalled.
 - **FR-026** When one pass would write more than five entries for one recipient, it MUST write one summary
   entry for that recipient instead, naming the count and linking to that recipient's stalled opportunities.
 - **FR-027** A bell entry names the opportunity by its number and the status by its name, and nothing else
-  (no title, no organization, no amount). Its text is stored in English with a translatable message key.
+  (no title, no organization, no amount). Its text is stored in English with a translatable message key. An
+  entry to the default representative (FR-022 step 2) says that nobody usable is assigned; so does a summary
+  entry that counts such opportunities.
 - **FR-028** With the notifications module off, nothing is written and the fact records `not_present`;
   nothing is replayed later.
-- **FR-029** E-mail is not sent in this feature ([NEEDS CLARIFICATION: OQ-6]).
+- **FR-029** E-mail is not sent in this feature (OQ-6: bell only).
 
 ### Marks and filters
 
 - **FR-030** Every opportunity summary (list, board, the opportunity's screen, analytics drill-down) MUST
   carry the stalled mark (since when, threshold, days in status) and the overdue mark when they apply.
 - **FR-031** Wherever days are shown against a threshold, the screen MUST say that a day is a 24-hour period
-  counted from entering the status.
+  counted from entering the status — at least the threshold field's help text and the stalled mark's tooltip.
 - **FR-032** The list and the board MUST accept `stalled=true` and `overdue=true` filters; the board's
   column counts and totals follow them.
 - **FR-033** Each board column MUST carry the number of its opportunities that are stalled.
-- **FR-034** A palette action MUST open the stalled opportunities ([NEEDS CLARIFICATION: OQ-9] for quote-led
-  mode).
+- **FR-034** A palette action MUST open the stalled opportunities at the new route `/crm/opportunities/stalled`,
+  in classic mode. In quote-led mode (where the list is withdrawn) the board's *Stalled only* toggle serves, and
+  the analytics action gains stall keywords (PR 2) (OQ-9).
+- **FR-035** The list's and the board's date filters over instants (`createdFrom` / `createdTo`, and the board
+  field filters on `updatedAt` / `closedAt`) MUST count calendar days in the reporting time zone, the calendar
+  overdue uses, so the mark and the filters agree around midnight. With the reporting time zone `UTC` (the
+  default) nothing changes.
 
 ### Analytics (#382)
 
@@ -221,7 +267,9 @@ is stalled.
   threshold and how many of its measured stays exceeded it; the screen says the comparison is against
   today's threshold.
 - **FR-054** No amount in different currencies is ever added. Weighted value is value × the status's win
-  probability ([NEEDS CLARIFICATION: OQ-1] — the status `weight` is a display order, not a probability).
+  probability (FR-014; the status `weight` is a display order, not a probability). A weighted figure covers only
+  the rows that have a probability and says how many have none; with none set it says where to set it instead of
+  showing 0 (OQ-1).
 - **FR-055** Every figure is narrowed to what the reader reaches in other CRM analytics (the tenant predicate
   the analytics service already applies) and gated `crm:analytics`.
 - **FR-056** Every chart is drawn with `<EChart>`, hidden from assistive technology, above a table of the
@@ -237,7 +285,8 @@ is stalled.
 - **FR-041** While quote-led mode is on, a quote's opportunity whose quote has reached a terminal trigger (`rejected`, `canceled`,
   `draft_discarded`, `expired`, `superseded`, `converted`) that did not move it (outcome `unmapped` or
   `skipped`) MUST NOT be stalled: the operator cannot close it (209 FR-045), so an alert would ask for
-  something they are refused ([NEEDS CLARIFICATION: OQ-7]).
+  something they are refused. The exclusion is part of the one definition (FR-001), so the list and board
+  marks, the filters, the alert and the figures all leave such an opportunity out (OQ-7).
 - **FR-042** A bell entry about a quote's opportunity links as every CRM bell entry does
   (`opportunityLinkPath`): to the quote's page for a recipient who may open quotes, to no page otherwise.
 - **FR-043** A drill-down that lists opportunities names a quote only as the list does (222 FR-011).
@@ -264,7 +313,7 @@ is stalled.
 
 ## Out of scope
 
-- E-mail alerts (OQ-6), digests on a schedule, escalation to a manager.
+- E-mail alerts (OQ-6, ruled: bell only), digests on a schedule, escalation to a manager.
 - "No activity for N days".
 - A domain event `crm.opportunity.stalled` for other modules or webhooks (`research.md` R-12).
 - Reconstructing stall facts for stays before the upgrade.

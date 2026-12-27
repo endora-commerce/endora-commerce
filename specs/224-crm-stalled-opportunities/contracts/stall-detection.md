@@ -98,6 +98,8 @@ The threshold Command that causes facts to appear *is* audited (`contracts/admin
    `canReach(admin.id, organizationId)` (`createAdminReach`, `admin-reach.ts`);
 3. none → `no_recipient`.
 
+The recipient carries **how** it was reached (`assignee` | `default`), which picks the entry's kind (§4).
+
 Ports: `adminUserReadPort`, `permissionService`, `adminTenantScopePort`, and `organizationSalesRepScopePort` through the
 assignment service — all already resolved by the module (`CRM/backend/index.ts:464-491`); no new manifest edge.
 
@@ -108,7 +110,11 @@ Added to `crmNotificationText` (`crm-notifier.ts:66-109`) and `CrmNotificationKi
 | Kind | English sentence (stored `title`) | `titleMessage` |
 | --- | --- | --- |
 | `crm.opportunity.stalled` | `Opportunity {number} has passed the alert threshold of {status} ({days} d)` | `crm` / `notifications.stalled.title` / `{ number, status, days }` |
-| `crm.opportunity.stalled_digest` | `{count} of your opportunities have stalled` | `crm` / `notifications.stalledDigest.title` / `{ count }` |
+| `crm.opportunity.stalled_unassigned` | `Opportunity {number} has passed the alert threshold of {status} ({days} d) and nobody usable is assigned to it` | `crm` / `notifications.stalledUnassigned.title` / `{ number, status, days }` |
+| `crm.opportunity.stalled_digest` | `{count} opportunities have stalled` — or, when `unassigned > 0`, `{count} opportunities have stalled; nobody usable is assigned to {unassigned} of them` | `crm` / `notifications.stalledDigest.title` / `{ count }`, or `notifications.stalledDigestUnassigned.title` / `{ count, unassigned }` |
+
+`stalled_unassigned` is the entry to the default representative (§3 step 2, OQ-3 ruled): it says that nobody usable is
+assigned. A digest counts how many of its stays reached the recipient that way.
 
 - `status` is the status's `defaultName` in the stored sentence and its code in the params, so the Admin UI words it in the
   reader's language from the workflow it already holds (the `titleMessage` rule of `specs/conventions/module-i18n.md`);

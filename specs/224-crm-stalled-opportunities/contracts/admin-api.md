@@ -9,7 +9,7 @@ Zod schema in `packages/contracts/src/crm.ts` first (Principle II). All changes 
 Existing routes, extended bodies. Gate unchanged: `crm:configure`.
 
 - `POST /api/v1/admin/crm/statuses` — body gains `stallThresholdDays?: integer 1–365 | null`,
-  `winProbability?: integer 0–100 | null` (OQ-1).
+  `winProbability?: integer 0–100 | null` (OQ-1, ruled: open statuses only, no default).
 - `PATCH /api/v1/admin/crm/statuses/:code` — the same two fields.
   - Only `stallThresholdDays` in the body → Command action `crm.status.set_stall_threshold`; otherwise
     `crm.status.update` as today (the `set_initial` precedent, `workflow-config-service.ts:221-227`).
@@ -42,6 +42,8 @@ Computed per page in `OpportunityService.#summaries` with one statement over the
 
 `GET /api/v1/admin/crm/opportunities` and `GET /api/v1/admin/crm/board` (both read `opportunityFilterShape`) accept:
 
+- `createdFrom` / `createdTo` (and the board field filters on `updatedAt` / `closedAt`) now count calendar days in the
+  reporting time zone, as overdue does (FR-035, R-18); unchanged under `UTC`.
 - `stalled=true` — only stalled opportunities; `stalled=false` — only the others; absent — no filter.
 - `overdue=true|false` — likewise.
 

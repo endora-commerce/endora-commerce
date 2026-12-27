@@ -21,7 +21,7 @@ representative, status, source and organization; money per currency, full and we
 
 **Language/Version**: TypeScript 5.x strict, Node ≥ 22.22.2
 **Primary Dependencies**: existing only — Fastify, MikroORM, Zod, BullMQ, ioredis, React 19, admin kit (`EChart`)
-**Storage**: PostgreSQL — two columns (three with OQ-1) on `crm_opportunity_statuses`, one new table
+**Storage**: PostgreSQL — three columns on `crm_opportunity_statuses`, one new table
 `crm_opportunity_stalls`, a history backfill; one migration (`data-model.md`)
 **Testing**: Vitest — co-located module unit tests, `backend/test/contract/crm/`, `backend/test/integration/crm/`,
 `backend/test/perf/`; admin component tests beside the components
@@ -56,7 +56,7 @@ marks add one statement per list page
 | **XVI. Palette** | New action `open-stalled-opportunities` for the new static route; analytics action keywords. |
 | **XVII. Toggleable (NN)** | Routes via `ctx.routes`, worker via `ctx.worker` + presence checks in job and tick, admin surfaces from the enabled set; off-state test extended; off keeps facts and thresholds; `late` rule on return. |
 
-**Verdict: PASS**, with OQ-1 to be ruled before PR 1 starts (it shapes the migration). No Complexity Tracking entry is
+**Verdict: PASS**. OQ-1 … OQ-12 were ruled on 2026-12-27 (`spec.md` § *Clarifications*). No Complexity Tracking entry is
 needed.
 
 ## Project Structure
@@ -121,7 +121,7 @@ module would need CRM's history, statuses and notifier through ports and could n
 
 | PR | Content | Depends on | Ships to users |
 | --- | --- | --- | --- |
-| **PR 1** — thresholds, facts, job, alert, marks | contracts §1–§3; migration; entity; the definition; workflow Commands; job + worker; notifier; list/board/detail marks and filters; `/crm/opportunities/stalled` + palette; i18n; docs (EN+PL); off-state; perf case (SC-004) | OQ-1 ruled | operators set thresholds; reps get bell entries; marks and filters |
+| **PR 1** — thresholds, facts, job, alert, marks | contracts §1–§3; migration; entity; the definition; workflow Commands; job + worker; notifier; list/board/detail marks and filters; `/crm/opportunities/stalled` + palette; i18n; docs (EN+PL); off-state; perf case (SC-004) | — (OQ-1 ruled) | operators set thresholds; reps get bell entries; marks and filters |
 | **PR 2** — analytics (#382) | contracts §4; `timeInStatus` extension; three figures + routes; four cards; keywords; i18n; docs (EN+PL) | PR 1 merged (needs facts) | the stall section of `/crm/analytics` |
 
 Each PR carries its changesets (`@endora-commerce/contracts`: minor; the `crm` module package: minor —
@@ -150,7 +150,7 @@ None. No new runtime dependency, no new module, no new permission code.
 
 ## Handoff to `endora-commerce-dev`
 
-1. Wait for OQ-1 (probability column or not) and, ideally, OQ-3/OQ-5/OQ-7; build to the recommendations otherwise.
+1. OQ-1 … OQ-13 are ruled (`spec.md` § *Clarifications*); build to the rulings.
 2. Work from `tasks.md`, PR 1 first, test-first, in a worktree off `origin/master` (`scripts/setup-worktree.sh`).
 3. The definition file is the heart: write `opportunity-stall.test.ts` (pure boundaries, origin table, the sweep) before
    anything consumes it, and make every consumer compose it.
