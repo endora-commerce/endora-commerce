@@ -1,9 +1,7 @@
 import {
   ERROR_CODES,
   isOrderMinimumEligibleType,
-  type BuyerLinePricePort,
   type CartWritePort,
-  type CatalogProductAvailabilityPort,
   type CatalogProductReadPort,
   type OrderCommandPort,
   type OrganizationPermissionPort,
@@ -84,10 +82,6 @@ export class OneClickService {
      * composition and never captured.
      */
     private readonly permissions: OrganizationPermissionPort,
-    private readonly purchaseReads: {
-      readonly prices: BuyerLinePricePort;
-      readonly availability: Pick<CatalogProductAvailabilityPort, 'filterAvailable'>;
-    },
   ) {}
 
   /**
@@ -104,8 +98,8 @@ export class OneClickService {
   async eligibility(
     ctx: OneClickContext,
     salesChannelId: string | null,
-    purchase?: OneClickPurchase,
-    languageCode: string | null = null,
+    _purchase?: OneClickPurchase,
+    _languageCode: string | null = null,
   ): Promise<QuickOrderOneClickEligibility> {
     const subject = subjectOf(ctx);
     if (!(await this.permissions.can(subject, 'quick_order.one_click'))) {
@@ -116,11 +110,7 @@ export class OneClickService {
     }
     const defaults = await this.#availableDefaults(ctx.customerAccountId, salesChannelId);
     if (typeof defaults === 'string') return { enabled: false, reason: defaults };
-    const compatible = await this.preferenceService.paymentMatchesPurchaseCurrency(defaults.paymentMethodId!,
-      () => purchase && salesChannelId !== null
-        ? this.#purchaseCurrency(ctx, salesChannelId, purchase, languageCode)
-        : Promise.resolve(null), salesChannelId);
-    return compatible ? { enabled: true, reason: null } : { enabled: false, reason: 'ineligible_default' };
+    return { enabled: true, reason: null };
   }
 
   /** The operator setting and the four defaults — what decided eligibility before roles. */
@@ -146,35 +136,6 @@ export class OneClickService {
       return 'missing_defaults' as const;
     }
     return defaults;
-  }
-
-  async #purchaseCurrency(
-    ctx: OneClickContext,
-    salesChannelId: string,
-    purchase: OneClickPurchase,
-    languageCode: string | null,
-  ): Promise<string | null> {
-    const available = await this.purchaseReads.availability.filterAvailable([purchase.productId], {
-      channelId: salesChannelId,
-      languageCode,
-      audience: { organizationId: ctx.organizationId, authenticated: true },
-    });
-    if (!available.has(purchase.productId)) return null;
-    if (purchase.variantId && !(await this.catalogProducts.findVariantInProduct(purchase.productId, purchase.variantId))) {
-      return null;
-    }
-    const [line] = await this.purchaseReads.prices.resolveForBuyer({
-      buyer: { customerAccountId: ctx.customerAccountId, organizationId: ctx.organizationId },
-      salesChannelId,
-      lines: [{
-        key: 'purchase',
-        productId: purchase.productId,
-        variantId: purchase.variantId ?? null,
-        quantity: purchase.quantity ?? await this.#defaultQuantity(purchase.productId),
-      }],
-    });
-    // This is the pricing engine's denomination, not its channel input.
-    return line?.price?.currency ?? null;
   }
 
   /**

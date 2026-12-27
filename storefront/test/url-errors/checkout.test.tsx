@@ -335,7 +335,7 @@ describe.each(copy)('checkout currency recovery ($language)', (words) => {
       payerOrganizationId: 'payer-1', name: 'Payer', taxId: 'PL1234567890', commercialTerms: 'buyer',
       billingAddresses: [{ id: 'payer-billing', recipientName: 'Payer', street: 'Street 1',
         city: 'City', postalCode: '00-001', country: 'PL', phone: null }],
-      paymentMethodIds: null, creditAvailable: null,
+      paymentMethodIds: null, creditAvailable: null, creditCurrency: null,
     }];
     previewReply = (_deliveryId, paymentId) => paymentId === 'payment-1'
       ? refusal('ORDER_CURRENCY_MISMATCH', {

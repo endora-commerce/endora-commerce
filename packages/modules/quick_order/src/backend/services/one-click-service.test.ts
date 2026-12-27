@@ -29,14 +29,8 @@ const FULL_DEFAULTS: QuickOrderResolvedDefaults = {
 function prefStub(defaults: QuickOrderResolvedDefaults): DefaultPreferenceService {
   return {
     resolveForCustomer: async () => defaults,
-    paymentMatchesPurchaseCurrency: async () => true, // free default
   } as unknown as DefaultPreferenceService;
 }
-
-const UNUSED_PURCHASE_READS: ConstructorParameters<typeof OneClickService>[6] = {
-  prices: { resolveForBuyer: async () => { throw new Error('Purchase pricing must not be reached'); } },
-  availability: { filterAvailable: async () => { throw new Error('Purchase availability must not be reached'); } },
-};
 
 /** A placement port nothing may reach — the eligibility cases must not place. */
 const REFUSING_PLACEMENT: OrderPlacer = {
@@ -107,7 +101,6 @@ describe('OneClickService.eligibility', () => {
       async () => false,
       catalogOf(),
       ALLOW_ALL,
-      UNUSED_PURCHASE_READS,
     );
     expect(await svc.eligibility(ctx, CHANNEL_ID)).toEqual({
       enabled: false,
@@ -123,7 +116,6 @@ describe('OneClickService.eligibility', () => {
       async () => true,
       catalogOf(),
       ALLOW_ALL,
-      UNUSED_PURCHASE_READS,
     );
     expect(await svc.eligibility(ctx, CHANNEL_ID)).toEqual({
       enabled: false,
@@ -139,7 +131,6 @@ describe('OneClickService.eligibility', () => {
       async () => true,
       catalogOf(),
       ALLOW_ALL,
-      UNUSED_PURCHASE_READS,
     );
     expect(await svc.eligibility(ctx, CHANNEL_ID)).toEqual({ enabled: true, reason: null });
   });
@@ -161,7 +152,6 @@ describe('OneClickService.eligibility', () => {
       resolveOneClickEnabled,
       catalogOf(),
       ALLOW_ALL,
-      UNUSED_PURCHASE_READS,
     );
 
     await svc.eligibility(ctx, CHANNEL_ID);
@@ -181,7 +171,6 @@ describe('OneClickService.place', () => {
       async () => false,
       catalogOf(),
       ALLOW_ALL,
-      UNUSED_PURCHASE_READS,
     );
     await expect(svc.place(ctx, { productId: 'p-1' }, CHANNEL_ID)).rejects.toMatchObject({
       statusCode: 422,
@@ -197,7 +186,7 @@ describe('OneClickService.place', () => {
     const cart = { replaceItemsForCustomer, addItems } as unknown as CartWritePort;
     const placement = { place: placeOrder } as unknown as OrderPlacer;
 
-    const svc = new OneClickService(prefStub(FULL_DEFAULTS), cart, placement, async () => true, catalogOf(), ALLOW_ALL, UNUSED_PURCHASE_READS);
+    const svc = new OneClickService(prefStub(FULL_DEFAULTS), cart, placement, async () => true, catalogOf(), ALLOW_ALL);
     const order = await svc.place(
       ctx,
       { productId: 'p-1', quantity: 2, idempotencyKey: 'k-1' },
@@ -255,7 +244,7 @@ describe('OneClickService.place', () => {
       addItems: vi.fn(async () => ({ cart: {}, items: [], outcomes: [] })),
     } as unknown as CartWritePort;
 
-    const svc = new OneClickService(prefStub(FULL_DEFAULTS), cart, placement, async () => true, catalogOf(), ALLOW_ALL, UNUSED_PURCHASE_READS);
+    const svc = new OneClickService(prefStub(FULL_DEFAULTS), cart, placement, async () => true, catalogOf(), ALLOW_ALL);
     const order = await svc.place(ctx, { productId: 'p-1' }, CHANNEL_ID);
 
     expect(order.nextAction).toEqual(nextAction);
@@ -278,7 +267,7 @@ describe('OneClickService.place', () => {
     } as unknown as CartWritePort;
     const placement = { place: placeOrder } as unknown as OrderPlacer;
 
-    const svc = new OneClickService(prefStub(FULL_DEFAULTS), cart, placement, async () => true, catalogOf(), ALLOW_ALL, UNUSED_PURCHASE_READS);
+    const svc = new OneClickService(prefStub(FULL_DEFAULTS), cart, placement, async () => true, catalogOf(), ALLOW_ALL);
     await svc.place(ctx, { productId: 'p-1' }, CHANNEL_ID);
 
     expect((addItems.mock.calls[0] as unknown[])[0]).toEqual({
@@ -302,7 +291,7 @@ describe('OneClickService.place', () => {
     const cart = { addItems } as unknown as CartWritePort;
     const placement = { place: placeOrder } as unknown as OrderPlacer;
 
-    const svc = new OneClickService(prefStub(FULL_DEFAULTS), cart, placement, async () => true, catalogOf(), ALLOW_ALL, UNUSED_PURCHASE_READS);
+    const svc = new OneClickService(prefStub(FULL_DEFAULTS), cart, placement, async () => true, catalogOf(), ALLOW_ALL);
     await svc.place(ctx, { productId: 'p-1', quantity: 1 }, CHANNEL_ID, { language: 'en', languageTag: 'pl-PL' });
 
     expect((addItems.mock.calls[0] as unknown[])[2]).toEqual({
@@ -331,7 +320,6 @@ describe('OneClickService.place', () => {
       async () => true,
       catalogOf(),
       ALLOW_ALL,
-      UNUSED_PURCHASE_READS,
     );
     await svc.place(ctx, { productId: 'p-1', quantity: 1 }, CHANNEL_ID, { language: 'en' });
 
@@ -360,7 +348,6 @@ describe('OneClickService.place', () => {
         async () => true,
         catalogOf(product ? [product] : []),
         ALLOW_ALL,
-        UNUSED_PURCHASE_READS,
       );
       await svc.place(
         ctx,
@@ -417,7 +404,6 @@ describe('OneClickService — organization permissions (FR-050)', () => {
       overrides.enabled ?? (async () => true),
       catalogOf(),
       permissions,
-      UNUSED_PURCHASE_READS,
     );
   }
 
