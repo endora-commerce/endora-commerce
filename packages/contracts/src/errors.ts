@@ -875,6 +875,8 @@ export const ERROR_CODES = {
   NEWSLETTER_CAMPAIGN_NOT_CANCELLABLE: 'NEWSLETTER_CAMPAIGN_NOT_CANCELLABLE',
   /** 422 — only a draft or scheduled campaign can be sent or scheduled (`details.campaignId`, `status`). */
   NEWSLETTER_CAMPAIGN_NOT_SENDABLE: 'NEWSLETTER_CAMPAIGN_NOT_SENDABLE',
+  NEWSLETTER_CAMPAIGN_CHANNEL_UNAVAILABLE: 'NEWSLETTER_CAMPAIGN_CHANNEL_UNAVAILABLE',
+  NEWSLETTER_CAMPAIGN_AUDIENCE_EMPTY: 'NEWSLETTER_CAMPAIGN_AUDIENCE_EMPTY',
   /** 422 — a campaign cannot be sent while no sending provider is configured. */
   NEWSLETTER_PROVIDER_NOT_CONFIGURED: 'NEWSLETTER_PROVIDER_NOT_CONFIGURED',
   /** 409 — a custom field with this key already exists (`details.key`). */

@@ -315,13 +315,37 @@ export const campaignStatsSchema = z.object({
 });
 export type CampaignStats = z.infer<typeof campaignStatsSchema>;
 
+/** Subscribers in the chosen audience a filter leaves out because the fact it asks for was never recorded. */
+export const campaignAudienceLeftOutSchema = z.object({
+  /** An active marketing consent, but no record of the sales channel it was given in; `0` while the filter is off. */
+  channelUnknown: z.number().int(),
+  /** No language; `0` while the filter is off. */
+  languageUnknown: z.number().int(),
+});
+export type CampaignAudienceLeftOut = z.infer<typeof campaignAudienceLeftOutSchema>;
+
+/**
+ * Why a campaign was not sent, or not to everybody, apart from failures of
+ * single e-mails: its sales channel was deleted or switched off by the time it
+ * was due, or it could not be queued within a day of it.
+ */
+export const campaignFailureReasonSchema = z.enum(['channel_unavailable', 'too_late']);
+export type CampaignFailureReason = z.infer<typeof campaignFailureReasonSchema>;
+
 export const campaignDetailSchema = campaignSummarySchema.extend({
   content: puckDataTreeSchema,
   salesChannelId: z.string().uuid().nullable(),
   language: z.string(),
   targetTagIds: z.array(z.string().uuid()),
+  /** Only subscribers with an active marketing consent given in `salesChannelId`. */
+  audienceByChannel: z.boolean(),
+  /** Only subscribers whose own language is `language`. */
+  audienceByLanguage: z.boolean(),
   trackingEnabled: z.boolean(),
   audienceEstimate: z.number().int().nullable(),
+  /** `null` when `audienceEstimate` is. */
+  audienceLeftOut: campaignAudienceLeftOutSchema.nullable(),
+  failureReason: campaignFailureReasonSchema.nullable(),
   stats: campaignStatsSchema.nullable(),
   version: z.number().int(),
   updatedAt: z.string().datetime(),
@@ -336,14 +360,39 @@ export const createCampaignRequestSchema = z.object({
   content: puckDataTreeSchema,
   targetType: campaignTargetTypeSchema,
   targetTagIds: z.array(z.string().uuid()).optional(),
+  /** Needs `salesChannelId`. */
+  audienceByChannel: z.boolean().optional(),
+  audienceByLanguage: z.boolean().optional(),
   trackingEnabled: z.boolean().optional(),
 });
 export type CreateCampaignRequest = z.infer<typeof createCampaignRequestSchema>;
 
 export const updateCampaignRequestSchema = createCampaignRequestSchema.partial().extend({
+  /** `null` takes the sales channel off the campaign. */
+  salesChannelId: z.string().uuid().nullable().optional(),
   expectedVersion: z.number().int(),
 });
 export type UpdateCampaignRequest = z.infer<typeof updateCampaignRequestSchema>;
+
+/** The audience of a campaign as the editor holds it, saved or not. */
+export const estimateCampaignAudienceRequestSchema = z.object({
+  targetType: campaignTargetTypeSchema,
+  targetTagIds: z.array(z.string().uuid()).optional(),
+  /** The members of the manual group, for `targetType: 'group'`. */
+  subscriberIds: z.array(z.string().uuid()).optional(),
+  salesChannelId: z.string().uuid().nullable().optional(),
+  language: z.string().min(2).max(12),
+  audienceByChannel: z.boolean().optional(),
+  audienceByLanguage: z.boolean().optional(),
+});
+export type EstimateCampaignAudienceRequest = z.infer<typeof estimateCampaignAudienceRequestSchema>;
+
+/** Who a send would reach now. */
+export const campaignAudienceEstimateSchema = z.object({
+  count: z.number().int(),
+  leftOut: campaignAudienceLeftOutSchema,
+});
+export type CampaignAudienceEstimate = z.infer<typeof campaignAudienceEstimateSchema>;
 
 export const setCampaignGroupRequestSchema = z.object({
   subscriberIds: z.array(z.string().uuid()),

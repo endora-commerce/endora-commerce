@@ -198,7 +198,7 @@ describe('newsletter — the plan jobs of the campaigns on their queue', () => {
     await campaigns.requeueLostPlans();
     expect(quiet).toHaveBeenCalledWith(expect.stringContaining('too late'), { campaignId: lost.id });
     quiet.mockRestore();
-    expect((await read(lost.id)).status).toBe('failed');
+    expect(await read(lost.id)).toMatchObject({ status: 'failed', failureReason: 'too_late' });
     expect(await read(late.id)).toMatchObject({ status: 'scheduled', dispatchJobId: job.id! });
     expect(sentOf(lost.subject)).toBe(0);
   });
@@ -237,7 +237,7 @@ describe('newsletter — the plan jobs of the campaigns on their queue', () => {
       const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined);
       await campaigns.requeueLostPlans();
       quiet.mockRestore();
-      expect((await read(campaign.id)).status).toBe('failed');
+      expect(await read(campaign.id)).toMatchObject({ status: 'failed', failureReason: 'too_late' });
       const [record] = await em().find(NewsletterSendRecord, { campaignId: campaign.id });
       expect(record).toMatchObject({ status: 'failed', error: expect.stringContaining('within a day') });
       expect(sentOf(campaign.subject)).toBe(0);

@@ -12,11 +12,12 @@ import type {
 } from '@endora-commerce/contracts';
 import { ApiError, isDraftEqual, useAuth } from '@endora-commerce/admin-kit/lib';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
-import { ConfirmDialog, UnsavedChangesHint, useChannelLanguages, useUnsavedChangesGuard } from '@endora-commerce/admin-kit/components';
+import { ConfirmDialog, UnsavedChangesHint, useChannelLanguages, useSalesChannelOptions, useUnsavedChangesGuard } from '@endora-commerce/admin-kit/components';
 import {
   Alert,
   AlertDescription,
   Button,
+  Checkbox,
   EditorSection,
   FormField,
   InlineStatus,
@@ -40,6 +41,9 @@ import { newsletterClient } from '../api/newsletter-client.js';
 import { campaignTargetLabels } from '../lib/labels.js';
 import { StrayVariables } from '../components/StrayVariables.js';
 import { TagChoice } from '../components/TagChoice.js';
+import { useAudienceEstimate } from '../lib/use-audience-estimate.js';
+
+const CHANNEL_FILTER_HELP = 'campaign-channel-filter-help';
 
 const emptyData: Data = { root: { props: {} }, content: [] };
 
@@ -51,6 +55,9 @@ interface CampaignDraft {
   content: Data;
   targetType: CampaignTargetType;
   targetTagIds: string[];
+  salesChannelId: string | null;
+  audienceByChannel: boolean;
+  audienceByLanguage: boolean;
 }
 
 const blankDraft: CampaignDraft = {
@@ -60,6 +67,9 @@ const blankDraft: CampaignDraft = {
   content: emptyData,
   targetType: 'all',
   targetTagIds: [],
+  salesChannelId: null,
+  audienceByChannel: false,
+  audienceByLanguage: false,
 };
 
 function draftOf(campaign: CampaignDetail | null): CampaignDraft {
@@ -71,6 +81,9 @@ function draftOf(campaign: CampaignDetail | null): CampaignDraft {
     content: asData(campaign.content),
     targetType: campaign.targetType,
     targetTagIds: campaign.targetTagIds,
+    salesChannelId: campaign.salesChannelId,
+    audienceByChannel: campaign.audienceByChannel ?? false,
+    audienceByLanguage: campaign.audienceByLanguage ?? false,
   };
 }
 
@@ -110,14 +123,23 @@ function asData(content: Record<string, unknown> | undefined): Data {
  * operator reads the target they chose rather than a mode.
  */
 function describeAudience(
-  campaign: Pick<CampaignDetail, 'targetType' | 'targetTagIds'>,
+  campaign: Pick<CampaignDetail, 'targetType' | 'targetTagIds' | 'salesChannelId' | 'language' | 'audienceByChannel' | 'audienceByLanguage'>,
+  channelName: (id: string) => string,
   tags: readonly Pick<NewsletterTag, 'id' | 'name'>[],
   t: (key: string, params?: Record<string, string>) => string,
 ): string {
-  if (campaign.targetType === 'all') return t('campaign.send.audience.all');
-  if (campaign.targetType === 'group') return t('campaign.send.audience.group');
-  const names = campaign.targetTagIds.map((id) => tags.find((tag) => tag.id === id)?.name ?? id);
-  return t('campaign.send.audience.tag', { tags: names.join(', ') });
+  let audience: string;
+  if (campaign.targetType === 'all') audience = t('campaign.send.audience.all');
+  else if (campaign.targetType === 'group') audience = t('campaign.send.audience.group');
+  else {
+    const names = campaign.targetTagIds.map((id) => tags.find((tag) => tag.id === id)?.name ?? id);
+    audience = t('campaign.send.audience.tag', { tags: names.join(', ') });
+  }
+  if (campaign.audienceByChannel && campaign.salesChannelId) {
+    audience = t('campaign.send.filter.channel', { audience, channel: channelName(campaign.salesChannelId) });
+  }
+  if (campaign.audienceByLanguage) audience = t('campaign.send.filter.language', { audience, language: campaign.language });
+  return audience;
 }
 
 export function CampaignEditor(): React.ReactElement {
@@ -149,6 +171,10 @@ export function CampaignEditor(): React.ReactElement {
   const [content, setContent] = useState<Data>(emptyData);
   const [targetType, setTargetType] = useState<CampaignTargetType>('all');
   const [targetTagIds, setTargetTagIds] = useState<string[]>([]);
+  const [salesChannelId, setSalesChannelId] = useState<string | null>(null);
+  const [audienceByChannel, setAudienceByChannel] = useState(false);
+  const [audienceByLanguage, setAudienceByLanguage] = useState(false);
+  const channels = useSalesChannelOptions('/api/v1/admin/newsletter/sales-channels', hasPermission('newsletter:read'));
   const [error, setError] = useState<string | null>(null);
   const status = useInlineStatus();
   // The saved campaign the send confirmation is asking about, while it is open.
@@ -196,6 +222,9 @@ export function CampaignEditor(): React.ReactElement {
           setContent(asData(c.content));
           setTargetType(c.targetType);
           setTargetTagIds(c.targetTagIds);
+          setSalesChannelId(c.salesChannelId);
+          setAudienceByChannel(c.audienceByChannel ?? false);
+          setAudienceByLanguage(c.audienceByLanguage ?? false);
         })
         .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)));
     }
@@ -211,10 +240,12 @@ export function CampaignEditor(): React.ReactElement {
         content: content as Record<string, unknown>,
         targetType,
         targetTagIds,
+        audienceByChannel,
+        audienceByLanguage,
       };
       let saved = isNew
-        ? await newsletterClient.createCampaign(payload)
-        : await newsletterClient.updateCampaign(id!, { ...payload, expectedVersion: campaign!.version });
+        ? await newsletterClient.createCampaign({ ...payload, ...(salesChannelId ? { salesChannelId } : {}) })
+        : await newsletterClient.updateCampaign(id!, { ...payload, salesChannelId, expectedVersion: campaign!.version });
       const writeGroup =
         targetType === 'group' && groupState === 'ready' && (isNew || !sameMembers(targetSubscriberIds, savedGroupIds));
       if (writeGroup) {
@@ -250,6 +281,8 @@ export function CampaignEditor(): React.ReactElement {
     setSendTarget(saved);
   }
 
+  const formatCount = (n: number): string => new Intl.NumberFormat(uiLanguage).format(n);
+
   async function confirmSend(target: CampaignDetail): Promise<void> {
     setSending(true);
     setSendError(null);
@@ -266,8 +299,15 @@ export function CampaignEditor(): React.ReactElement {
     }
   }
 
+  /** The name of a channel, also of one that is switched off or deleted since. */
+  function channelName(channelId: string): string {
+    const channel = channels.channels.find((c) => c.id === channelId);
+    if (!channel) return channels.status === 'ready' ? t('campaign.field.salesChannel.missing') : channelId;
+    return channel.active ? channel.label : t('campaign.field.salesChannel.inactive', { name: channel.label });
+  }
+
   function sendConfirmation(target: CampaignDetail): React.ReactNode {
-    const audience = describeAudience(target, tags, t);
+    const audience = describeAudience(target, channelName, tags, t);
     const subjectText = target.subject;
     if (target.audienceEstimate === null) {
       return (
@@ -283,7 +323,7 @@ export function CampaignEditor(): React.ReactElement {
         />
       );
     }
-    const count = new Intl.NumberFormat(uiLanguage).format(target.audienceEstimate);
+    const count = formatCount(target.audienceEstimate);
     return (
       <ConfirmDialog
         title={t('campaign.send.title')}
@@ -299,7 +339,7 @@ export function CampaignEditor(): React.ReactElement {
   }
 
   // Issue #1461 (CONTENT-02) — the fields and canvas against the last saved campaign.
-  const current: CampaignDraft = { name, language, subject, content, targetType, targetTagIds };
+  const current: CampaignDraft = { name, language, subject, content, targetType, targetTagIds, salesChannelId, audienceByChannel, audienceByLanguage };
   const groupChanged = targetType === 'group' && !sameMembers(targetSubscriberIds, savedGroupIds);
   const dirty = (isNew || campaign !== null) && (groupChanged || !isDraftEqual(current, draftOf(campaign)));
   // A "Saved" that outlives the next edit would contradict the unsaved hint beside it.
@@ -318,9 +358,23 @@ export function CampaignEditor(): React.ReactElement {
       setContent(saved.content);
       setTargetType(saved.targetType);
       setTargetTagIds(saved.targetTagIds);
+      setSalesChannelId(saved.salesChannelId);
+      setAudienceByChannel(saved.audienceByChannel);
+      setAudienceByLanguage(saved.audienceByLanguage);
       setTargetSubscriberIds(savedGroupIds);
     },
   });
+
+  const sendable = campaign === null ? isNew : SENDABLE.has(campaign.status);
+  const estimate = useAudienceEstimate({
+    targetType,
+    targetTagIds,
+    ...(targetType === 'group' ? { subscriberIds: targetSubscriberIds } : {}),
+    salesChannelId,
+    language,
+    audienceByChannel,
+    audienceByLanguage,
+  }, sendable && (targetType !== 'group' || groupState === 'ready'));
 
   // Issue #1463 — the languages the shop's channels offer, not a free-text code.
   const { languages } = useChannelLanguages(language);
@@ -332,6 +386,8 @@ export function CampaignEditor(): React.ReactElement {
       </Alert>
     );
   }
+
+  const manyChannels = channels.channels.length > 1;
 
   const variables = newsletterVariables(customFields.map((f) => ({ key: f.key, label: f.label })));
   // A member who is no longer active is not offered, but stays a named chip.
@@ -383,6 +439,16 @@ export function CampaignEditor(): React.ReactElement {
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       ) : null}
+      {campaign?.status === 'failed' || campaign?.status === 'partially_failed' ? (
+        <Alert variant="destructive">
+          <AlertDescription>
+            {t(`campaign.failure.${campaign.failureReason ?? (campaign.status === 'failed' ? 'unknown' : 'partial')}`)}{' '}
+            <Link to={`/newsletter/campaigns/${campaign.id}/stats`} className="underline underline-offset-2">
+              {t('campaign.failure.stats')}
+            </Link>
+          </AlertDescription>
+        </Alert>
+      ) : null}
       {canWrite && providerConfigured === false && (isNew || (campaign !== null && SENDABLE.has(campaign.status))) ? (
         <Alert variant="warning">
           <AlertTriangle className="size-4" aria-hidden="true" />
@@ -415,6 +481,29 @@ export function CampaignEditor(): React.ReactElement {
             </Select>
           </FormField>
         </div>
+        {/* A shop with one channel has nothing to choose. */}
+        {manyChannels || salesChannelId ? (
+          <FormField label={t('campaign.field.salesChannel')} hint={t('campaign.field.salesChannel.hint')} className="max-w-md">
+            <Select
+              value={salesChannelId ?? ''}
+              onChange={(e) => {
+                setSalesChannelId(e.target.value || null);
+                if (!e.target.value) setAudienceByChannel(false);
+              }}
+              disabled={!canWrite}
+            >
+              <option value="">{t('campaign.field.salesChannel.none')}</option>
+              {channels.channels.map((channel) => (
+                <option key={channel.id} value={channel.id}>
+                  {channelName(channel.id)}
+                </option>
+              ))}
+              {salesChannelId && !channels.channels.some((channel) => channel.id === salesChannelId) ? (
+                <option value={salesChannelId}>{channelName(salesChannelId)}</option>
+              ) : null}
+            </Select>
+          </FormField>
+        ) : null}
         <EmailVariablesProvider variables={variables}>
           <FormField label={t('campaign.field.subject')}>
             {(control) => (
@@ -491,6 +580,56 @@ export function CampaignEditor(): React.ReactElement {
             </FormField>
           )
         ) : null}
+        <fieldset className="space-y-2">
+          <legend className="text-sm font-medium">{t('campaign.filter.legend')}</legend>
+          {manyChannels || salesChannelId ? (
+            <div>
+              <label className="flex items-center gap-2 text-sm">
+                <Checkbox
+                  checked={audienceByChannel}
+                  onChange={(e) => setAudienceByChannel(e.target.checked)}
+                  disabled={!canWrite || !salesChannelId}
+                  {...(salesChannelId ? {} : { 'aria-describedby': CHANNEL_FILTER_HELP })}
+                />
+                {t('campaign.filter.channel')}
+              </label>
+              {salesChannelId ? null : (
+                <p id={CHANNEL_FILTER_HELP} className="text-sm text-muted-foreground">
+                  {t('campaign.filter.channel.choose')}
+                </p>
+              )}
+            </div>
+          ) : null}
+          <label className="flex items-center gap-2 text-sm">
+            <Checkbox
+              checked={audienceByLanguage}
+              onChange={(e) => setAudienceByLanguage(e.target.checked)}
+              disabled={!canWrite}
+            />
+            {t('campaign.filter.language', { language })}
+          </label>
+          {sendable && manyChannels && !audienceByChannel ? <p className="text-sm">{t('campaign.filter.channel.off')}</p> : null}
+        </fieldset>
+        {/* Read out when it changes, as the choices above do not move the focus. */}
+        <div role="status" className="space-y-1 text-sm">
+          {estimate ? (
+            <>
+              <p className="font-medium">
+                {tPlural('newsletter', 'campaign.estimate.count', estimate.count, { count: formatCount(estimate.count) })}
+              </p>
+              {estimate.leftOut.channelUnknown > 0 ? (
+                <p className="text-muted-foreground">
+                  {t('campaign.estimate.channelUnknown', { count: formatCount(estimate.leftOut.channelUnknown) })}
+                </p>
+              ) : null}
+              {estimate.leftOut.languageUnknown > 0 ? (
+                <p className="text-muted-foreground">
+                  {t('campaign.estimate.languageUnknown', { count: formatCount(estimate.leftOut.languageUnknown) })}
+                </p>
+              ) : null}
+            </>
+          ) : null}
+        </div>
       </EditorSection>
 
       <EmailVariablesProvider variables={variables}>

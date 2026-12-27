@@ -262,7 +262,7 @@ function campaignService(h: ReturnType<typeof harness>, extra: { plans?: Partial
   return new NewsletterCampaignService({
     emFactory: h.emFactory,
     commandBus: h.commandBus,
-    audience: { count: async () => 7 },
+    audience: { estimate: async () => ({ count: 7, leftOut: { channelUnknown: 0, languageUnknown: 0 } }) },
     dispatch: { dispatchCampaign: async () => undefined } as unknown as NewsletterCampaignDispatchService,
     content: new NewsletterContentService(),
     isProviderConfigured: async () => extra.configured ?? true,

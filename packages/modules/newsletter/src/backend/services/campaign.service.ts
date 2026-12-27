@@ -2,10 +2,12 @@ import { randomUUID } from 'node:crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
+  type CampaignAudienceEstimate,
   type CampaignDetail,
   type CampaignGroupResponse,
   type CampaignSummary,
   type CreateCampaignRequest,
+  type EstimateCampaignAudienceRequest,
   type UpdateCampaignRequest,
   type RenderedEmail,
   isUuidShape,
@@ -15,7 +17,8 @@ import { cleanEmailBuilderContent } from '@endora-commerce/email-components/tree
 import { NewsletterCampaign } from '../entities/newsletter-campaign.entity.js';
 import { NewsletterCampaignSubscriber } from '../entities/newsletter-campaign-subscriber.entity.js';
 import { NewsletterSubscriber } from '../entities/newsletter-subscriber.entity.js';
-import type { NewsletterAudienceResolver } from './audience-resolver.js';
+import { campaignFilters, campaignTarget, type NewsletterAudienceResolver } from './audience-resolver.js';
+import { assertChannelExists, channelUnavailable } from './campaign-channel.js';
 import type { NewsletterCampaignDispatchService } from './campaign-dispatch.service.js';
 import type {
   NewsletterContentService,
@@ -56,7 +59,7 @@ export const LOST_PLAN_MAX_LATE_HOURS = 24;
 export interface CampaignServiceDeps {
   emFactory: () => EntityManager;
   /** Counts the audience a draft would reach — `CampaignDetail.audienceEstimate` (issue #1462). */
-  audience: Pick<NewsletterAudienceResolver, 'count'>;
+  audience: Pick<NewsletterAudienceResolver, 'estimate'>;
   dispatch: NewsletterCampaignDispatchService;
   content: NewsletterContentService;
   isProviderConfigured: () => Promise<boolean>;
@@ -87,6 +90,7 @@ export class NewsletterCampaignService {
   constructor(private readonly deps: CampaignServiceDeps) {}
 
   async create(input: CreateCampaignRequest): Promise<CampaignDetail> {
+    if (input.salesChannelId) await assertChannelExists(this.deps.emFactory(), input.salesChannelId);
     const campaign = await this.deps.commandBus.run(
       makeCreateCampaignCommand({
         ...input,
@@ -99,6 +103,11 @@ export class NewsletterCampaignService {
   }
 
   async update(id: string, input: UpdateCampaignRequest): Promise<CampaignDetail> {
+    if (input.salesChannelId) {
+      // A campaign whose channel was deleted since can still be saved with it: only a new choice is checked.
+      const em = this.deps.emFactory();
+      if ((await this.load(em, id)).salesChannelId !== input.salesChannelId) await assertChannelExists(em, input.salesChannelId);
+    }
     const campaign = await this.deps.commandBus.run(
       makeUpdateCampaignCommand({
         id,
@@ -110,6 +119,8 @@ export class NewsletterCampaignService {
         language: input.language,
         targetType: input.targetType,
         targetTagIds: input.targetTagIds,
+        audienceByChannel: input.audienceByChannel,
+        audienceByLanguage: input.audienceByLanguage,
         trackingEnabled: input.trackingEnabled,
       }),
     );
@@ -125,6 +136,21 @@ export class NewsletterCampaignService {
     const em = this.deps.emFactory();
     const rows = await em.find(NewsletterCampaign, {}, { orderBy: { createdAt: 'desc' } });
     return { items: rows.map((c) => this.toSummary(c)) };
+  }
+
+  /** Who a send would reach now, for the audience as the editor holds it. */
+  async estimateAudience(input: EstimateCampaignAudienceRequest): Promise<CampaignAudienceEstimate> {
+    return this.deps.audience.estimate({
+      type: input.targetType,
+      tagIds: input.targetTagIds ?? [],
+      subscriberIds: input.subscriberIds ?? [],
+      ...campaignFilters({
+        salesChannelId: input.salesChannelId ?? null,
+        language: input.language,
+        audienceByChannel: input.audienceByChannel ?? false,
+        audienceByLanguage: input.audienceByLanguage ?? false,
+      }),
+    });
   }
 
   /** The manual group's members, by e-mail (issue #1533). A missing campaign is a 404. */
@@ -150,6 +176,7 @@ export class NewsletterCampaignService {
     const campaign = await this.load(em, id);
     this.assertVersion(campaign, expectedVersion);
     assertSendable(campaign);
+    await this.#assertFiltersReachSomebody(em, campaign);
     if (!(await this.deps.isProviderConfigured())) {
       // Issue #1334: on production this is "no usable e-mail credential"; a
       // development or test instance answers configured through the console sink.
@@ -185,6 +212,29 @@ export class NewsletterCampaignService {
     await this.deps.dispatch.dispatchCampaign(id);
     // Re-read from the row: the dispatch settles the status in SQL (issue #1394).
     return this.toDetail(await this.deps.emFactory().findOneOrFail(NewsletterCampaign, { id }, { refresh: true }));
+  }
+
+  /**
+   * A campaign with a filter is refused while its channel is deleted or switched
+   * off, and while nobody passes: a filter that matches nobody is a mistake.
+   */
+  async #assertFiltersReachSomebody(em: EntityManager, campaign: NewsletterCampaign): Promise<void> {
+    if (await channelUnavailable(em, campaign)) {
+      throw new HttpError(
+        422,
+        ERROR_CODES.NEWSLETTER_CAMPAIGN_CHANNEL_UNAVAILABLE,
+        'The sales channel of this campaign was deleted or is switched off.',
+        { campaignId: campaign.id, salesChannelId: campaign.salesChannelId },
+      );
+    }
+    if (!campaign.audienceByChannel && !campaign.audienceByLanguage) return;
+    if ((await this.deps.audience.estimate(campaignTarget(campaign))).count > 0) return;
+    throw new HttpError(
+      422,
+      ERROR_CODES.NEWSLETTER_CAMPAIGN_AUDIENCE_EMPTY,
+      'No active subscriber passes the filters of this campaign.',
+      { campaignId: campaign.id },
+    );
   }
 
   async cancel(id: string, expectedVersion: number): Promise<CampaignDetail> {
@@ -247,7 +297,7 @@ export class NewsletterCampaignService {
       const read = [campaign.id, campaign.status, campaign.job_id];
       if (campaign.late) {
         const [ended] = (await connection.execute(
-          `update newsletter_campaigns set status = 'failed', updated_at = now() where ${unchanged} returning id`,
+          `update newsletter_campaigns set status = 'failed', failure_reason = 'too_late', updated_at = now() where ${unchanged} returning id`,
           read, 'all', em.getTransactionContext(),
         )) as unknown[];
         if (ended) console.error('[newsletter] a campaign lost its place in the queue and is too late to be sent', { campaignId: campaign.id });
@@ -329,18 +379,20 @@ export class NewsletterCampaignService {
    * report; a live count there would describe a send that never happened.
    */
   private async toDetail(c: NewsletterCampaign): Promise<CampaignDetail> {
-    const audienceEstimate =
-      c.status === 'draft' || c.status === 'scheduled'
-        ? await this.deps.audience.count({ type: c.targetType, tagIds: c.targetTagIds, campaignId: c.id })
-        : null;
+    const audience =
+      c.status === 'draft' || c.status === 'scheduled' ? await this.deps.audience.estimate(campaignTarget(c)) : null;
     return {
       ...this.toSummary(c),
       content: c.content,
       salesChannelId: c.salesChannelId ?? null,
       language: c.language,
       targetTagIds: c.targetTagIds,
+      audienceByChannel: c.audienceByChannel,
+      audienceByLanguage: c.audienceByLanguage,
       trackingEnabled: c.trackingEnabled,
-      audienceEstimate,
+      audienceEstimate: audience?.count ?? null,
+      audienceLeftOut: audience?.leftOut ?? null,
+      failureReason: c.failureReason ?? null,
       stats: null,
       version: c.version,
       updatedAt: c.updatedAt.toISOString(),

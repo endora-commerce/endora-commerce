@@ -55,6 +55,26 @@ it never collides with an external ESP (MailerLite, GetResponse, …).
   checks the recipient again: one who left the newsletter in the meantime, or whose
   address was suppressed, is sent nothing and counts as **Skipped**, which is no
   failure.
+- **Audience filters** — two switches in the campaign editor narrow any audience,
+  a manual group too. Both are off unless you switch them on.
+  - **By sales channel** — only subscribers with an active marketing consent given
+    in the campaign's sales channel. It goes by what was recorded with the
+    consent: unbinding or switching the consent off later changes nothing, and a
+    subscriber an operator entered counts only when the operator named the
+    channel and a marketing consent.
+  - **By language** — only subscribers whose own language is the campaign's.
+
+  A subscriber without that record is left out. Both facts are recorded since
+  0.118.0, and older subscribers do not have them. The editor shows, as you
+  choose, how many subscribers the campaign reaches, and how many are left out
+  because their channel or language is not known. In a shop with more than one
+  sales channel it says, while the channel filter is off, that the campaign goes
+  to the subscribers of every channel.
+  A campaign whose filters nobody passes cannot be sent or scheduled. Neither can
+  one filtered by a channel that was deleted or is switched off; when that happens
+  after it was scheduled, nothing is sent, the campaign ends **Failed**, and its
+  page says why. Right before each e-mail the filters are asked again. Automations
+  have no such filters.
 - **Automation** — a linear `send` / `wait N days` sequence triggered by
   all/tag/tag-list. Send steps use the same email Page Builder. The step model
   is designed to extend to conditional branching later without rework. An
@@ -573,6 +593,8 @@ sentence names travel in `details`:
 | `NEWSLETTER_CAMPAIGN_NOT_EDITABLE` | 422 | Editing a campaign that is not a draft or scheduled | `campaignId`, `status` |
 | `NEWSLETTER_CAMPAIGN_NOT_CANCELLABLE` | 422 | Cancelling a campaign that is not a draft or scheduled | `campaignId`, `status` |
 | `NEWSLETTER_CAMPAIGN_NOT_SENDABLE` | 422 | Sending or scheduling a campaign that is not a draft or scheduled | `campaignId`, `status` |
+| `NEWSLETTER_CAMPAIGN_CHANNEL_UNAVAILABLE` | 422 | Sending or scheduling a campaign filtered by a sales channel that was deleted or is switched off | `campaignId`, `salesChannelId` |
+| `NEWSLETTER_CAMPAIGN_AUDIENCE_EMPTY` | 422 | Sending or scheduling a campaign whose filters no active subscriber passes | `campaignId` |
 | `NEWSLETTER_PROVIDER_NOT_CONFIGURED` | 422 | Sending a campaign on a production instance while no usable e-mail credential is chosen (see *Provider*) | — |
 | `NEWSLETTER_AUTOMATION_ACTIVE` | 422 | Editing an active automation; pause it first | `automationId`, `status` |
 | `NEWSLETTER_CUSTOM_FIELD_KEY_TAKEN` | 409 | Creating a custom field whose key exists | `key` |
@@ -826,7 +848,7 @@ e-mail content.
 | Tag | `newsletter_tag.create`, `.update`, `.delete` | the code |
 | Custom field | `newsletter_custom_field.create`, `.update`, `.delete` | the key and the type |
 | E-mail block | `newsletter_email_block.create`, `.update`, `.delete` | the code, the active and system flags, the version |
-| Campaign | `newsletter_campaign.create`, `.update`, `.send`, `.cancel` | the status, the target type and tag ids, the sales channel id, the language, whether tracking is on, the scheduled time, the version |
+| Campaign | `newsletter_campaign.create`, `.update`, `.send`, `.cancel` | the status, the target type and tag ids, the sales channel id, the language, whether each audience filter is on, whether tracking is on, the scheduled time, the version |
 | Campaign group | `newsletter_campaign.set_group` | the number of members before and after |
 | Automation | `newsletter_automation.create`, `.update`, `.activate`, `.pause` | the status, the trigger type and tag ids, the sales channel id, the language, the re-entry policy, the number of steps, the version |
 

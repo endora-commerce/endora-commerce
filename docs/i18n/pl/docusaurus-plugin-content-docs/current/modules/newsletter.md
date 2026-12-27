@@ -51,6 +51,22 @@ wyłączać**, aby nie kolidował z zewnętrzną usługą e-mail marketingu (Mai
   nie udało się żadnego; statystyki kampanii liczą nieudane wysyłki. Tuż przed każdym e-mailem worker
   jeszcze raz sprawdza odbiorcę: kto w międzyczasie opuścił newsletter albo czyj adres trafił na listę
   wykluczeń, nic nie dostaje i jest liczony jako **Pominięte**, co nie jest błędem.
+- **Filtry odbiorców** — dwa przełączniki w edytorze kampanii zawężają każdą grupę odbiorców, także
+  wybraną ręcznie. Oba są wyłączone, dopóki ich nie włączysz.
+  - **Według kanału sprzedaży** — tylko subskrybenci z aktywną zgodą marketingową daną w kanale
+    sprzedaży tej kampanii. Liczy się to, co zapisano przy zgodzie: późniejsze odpięcie lub wyłączenie
+    zgody niczego nie zmienia, a subskrybent wpisany przez operatora liczy się tylko wtedy, gdy
+    operator podał kanał i zgodę marketingową.
+  - **Według języka** — tylko subskrybenci, których język jest językiem kampanii.
+
+  Subskrybent bez takiego zapisu jest pomijany. Oba fakty są zapisywane od wersji 0.118.0, a starsi
+  subskrybenci ich nie mają. Edytor na bieżąco pokazuje, do ilu subskrybentów trafi kampania i ilu
+  pominie, bo ich kanał lub język nie jest znany. W sklepie z więcej niż jednym kanałem sprzedaży mówi
+  też, gdy filtr kanału jest wyłączony, że kampania trafi do subskrybentów wszystkich kanałów.
+  Kampanii, której filtrów nikt nie spełnia, nie można wysłać ani zaplanować. Tak samo kampanii z filtrem
+  kanału, który usunięto lub wyłączono; jeśli stanie się to po zaplanowaniu, nic nie zostanie wysłane,
+  kampania skończy ze statusem **Nieudana**, a jej strona poda powód. Tuż przed każdym e-mailem filtry
+  są sprawdzane jeszcze raz. Automatyzacje nie mają takich filtrów.
 - **Automatyzacja** — liniowa sekwencja kroków `send` / `wait N days`, uruchamiana dla odbiorców
   all / tag / tag-list. Kroki wysyłki korzystają z tego samego edytora e-maili. Model kroków
   zaprojektowano tak, by później można było dodać rozgałęzienia warunkowe bez przebudowy.
@@ -513,6 +529,8 @@ zdaniem w języku operatora. Wartości, które to zdanie wymienia, są przekazyw
 | `NEWSLETTER_CAMPAIGN_NOT_EDITABLE` | 422 | Edycja kampanii, która nie jest wersją roboczą ani zaplanowaną | `campaignId`, `status` |
 | `NEWSLETTER_CAMPAIGN_NOT_CANCELLABLE` | 422 | Anulowanie kampanii, która nie jest wersją roboczą ani zaplanowaną | `campaignId`, `status` |
 | `NEWSLETTER_CAMPAIGN_NOT_SENDABLE` | 422 | Wysłanie albo zaplanowanie kampanii, która nie jest wersją roboczą ani zaplanowaną | `campaignId`, `status` |
+| `NEWSLETTER_CAMPAIGN_CHANNEL_UNAVAILABLE` | 422 | Wysłanie albo zaplanowanie kampanii z filtrem kanału sprzedaży, który usunięto lub wyłączono | `campaignId`, `salesChannelId` |
+| `NEWSLETTER_CAMPAIGN_AUDIENCE_EMPTY` | 422 | Wysłanie albo zaplanowanie kampanii, której filtrów nie spełnia żaden aktywny subskrybent | `campaignId` |
 | `NEWSLETTER_PROVIDER_NOT_CONFIGURED` | 422 | Wysyłka kampanii na instancji produkcyjnej, gdy nie wybrano działających poświadczeń e-mail (zob. *Dostawca wysyłki*) | — |
 | `NEWSLETTER_AUTOMATION_ACTIVE` | 422 | Edycja aktywnej automatyzacji; najpierw ją wstrzymaj | `automationId`, `status` |
 | `NEWSLETTER_CUSTOM_FIELD_KEY_TAKEN` | 409 | Utworzenie pola niestandardowego o istniejącym kluczu | `key` |
@@ -752,7 +770,7 @@ treści wiadomości.
 | Tag | `newsletter_tag.create`, `.update`, `.delete` | kod |
 | Pole własne | `newsletter_custom_field.create`, `.update`, `.delete` | klucz i typ |
 | Blok e-mail | `newsletter_email_block.create`, `.update`, `.delete` | kod, flagi „aktywny” i „systemowy”, wersję |
-| Kampania | `newsletter_campaign.create`, `.update`, `.send`, `.cancel` | status, rodzaj odbiorców i identyfikatory tagów, identyfikator kanału sprzedaży, język, to, czy śledzenie jest włączone, zaplanowany termin, wersję |
+| Kampania | `newsletter_campaign.create`, `.update`, `.send`, `.cancel` | status, rodzaj odbiorców i identyfikatory tagów, identyfikator kanału sprzedaży, język, to, czy każdy z filtrów odbiorców jest włączony, to, czy śledzenie jest włączone, zaplanowany termin, wersję |
 | Grupa kampanii | `newsletter_campaign.set_group` | liczbę członków przed zmianą i po niej |
 | Automatyzacja | `newsletter_automation.create`, `.update`, `.activate`, `.pause` | status, rodzaj wyzwalacza i identyfikatory tagów, identyfikator kanału sprzedaży, język, ustawienie ponownego uruchomienia, liczbę kroków, wersję |
 

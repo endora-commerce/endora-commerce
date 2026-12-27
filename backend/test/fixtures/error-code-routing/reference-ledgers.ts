@@ -3466,6 +3466,18 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'Minted by issue #3545 with the check itself: sending or scheduling a campaign that is no longer ' +
       'a draft or scheduled; the status travels in `details`.',
   },
+  NEWSLETTER_CAMPAIGN_CHANNEL_UNAVAILABLE: {
+    to: 'newsletter',
+    reason:
+      'Minted by issue #3176 with the check itself: sending or scheduling a campaign filtered by a sales ' +
+      'channel that was deleted or is switched off.',
+  },
+  NEWSLETTER_CAMPAIGN_AUDIENCE_EMPTY: {
+    to: 'newsletter',
+    reason:
+      'Minted by issue #3176 with the check itself: sending or scheduling a campaign whose filters no ' +
+      'active subscriber passes.',
+  },
   NEWSLETTER_PROVIDER_NOT_CONFIGURED: {
     to: 'newsletter',
     reason:
