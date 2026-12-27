@@ -75,9 +75,9 @@ describe('customers — the guarded drop of customer_addresses (spec 173 release
   beforeAll(async () => {
     db = await setupMigratorTestDb();
     await sql(
-      `insert into "organizations" ("id", "name", "registered_address", "created_at", "updated_at")
-       values (?, 'T-M1 Organization', '{"street":"-","city":"-","postalCode":"-","country":"PL"}', now(), now())`,
-      [organizationId],
+      `insert into "organizations" ("id", "name", "tax_id", "registered_address", "created_at", "updated_at")
+       values (?, 'T-M1 Organization', ?, '{"street":"-","city":"-","postalCode":"-","country":"PL"}', now(), now())`,
+      [organizationId, `PL${Date.now().toString().slice(-10)}`],
     );
     await sql(
       `insert into "customer_accounts"
