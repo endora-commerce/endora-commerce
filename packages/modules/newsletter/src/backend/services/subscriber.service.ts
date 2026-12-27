@@ -67,6 +67,8 @@ export interface SubscribeInput {
   tags?: string[];
   customFields?: Record<string, string | number | boolean | null>;
   source?: string;
+  /** The subscriber's language, as an operator names it; a sign-up's is that of its page (`consents.language`). */
+  language?: string;
   /** Who enters the address ({@link SubscribeEntry}); absent, `public`, which trusts it least. */
   entry?: SubscribeEntry;
   /** The account that verified the address signs up, and the subscriber is not its yet. */
@@ -79,6 +81,10 @@ interface ResolvedSubmission {
   /** The submission time (D8): the records' grant time and `consentAt`. */
   readonly grantedAt: Date;
   readonly grants: readonly ConsentGrant[];
+  /** The channel whose consents were asked; `null` where only the system default could stand in for it. */
+  readonly consentChannelId: string | null;
+  /** The language to record; `null` when the page's is not one of the channel's. */
+  readonly language: string | null;
   /** The channel the opt-in mode and the link's lifetime are read for. */
   readonly settingsChannelId: string | null;
   /** The channel and the language of the page: what the confirmation e-mail is written for. */
@@ -254,14 +260,29 @@ export class NewsletterSubscriberService {
     const settingsChannelId = channelId ?? (await systemDefault());
     const mode = await this.deps.optIn.resolveMode(settingsChannelId);
     const page = { channelId: consentChannelId, language: input.consents.language ?? null };
-    return { grantedAt, grants, settingsChannelId, page, mode };
+    return {
+      grantedAt,
+      grants,
+      consentChannelId: input.consents.channelId ?? channelId,
+      language: input.language ?? (await this.#pageLanguage(page)),
+      settingsChannelId,
+      page,
+      mode,
+    };
+  }
+
+  /** The channel's language a page names; `null` when the page names none of them. */
+  async #pageLanguage(page: ResolvedSubmission['page']): Promise<string | null> {
+    if (page.language === null) return null;
+    const channel = await this.deps.channelById?.(page.channelId);
+    return channel ? channelLanguage(channel, page.language) : null;
   }
 
   /** The Command, then the enrolment and the event that follow its commit. */
   async #write(
     input: SubscribeInput,
     email: string,
-    { grantedAt, grants, mode }: ResolvedSubmission,
+    { grantedAt, grants, consentChannelId, language, mode }: ResolvedSubmission,
   ): Promise<{
     status: NewsletterSubscriberHookData['status'];
     confirmation: { subscriberId: string; signupId: string | null } | null;
@@ -288,7 +309,8 @@ export class NewsletterSubscriberService {
         source: input.source ?? null,
         tags: input.tags,
         customFields: input.customFields,
-        consents: { source: input.consents.source, grantedAt, grants },
+        language,
+        consents: { source: input.consents.source, grantedAt, grants, salesChannelId: consentChannelId },
       }),
     );
 
@@ -420,12 +442,11 @@ export class NewsletterSubscriberService {
     { subscriberId, signupId }: { subscriberId: string; signupId: string | null },
     { settingsChannelId, page }: Pick<ResolvedSubmission, 'settingsChannelId' | 'page'>,
   ): Promise<void> {
-    const channel = (await this.deps.channelById?.(page.channelId)) ?? null;
     const job: ConfirmationEmailJob = {
       subscriberId,
       signupId,
       salesChannelId: page.channelId,
-      language: channel && channelLanguage(channel, page.language),
+      language: await this.#pageLanguage(page),
       expiresAt: Math.floor(Date.now() / 1000) + (await this.deps.optIn.confirmTtlSeconds(settingsChannelId)),
     };
     const sendHere = async (): Promise<void> => {

@@ -222,6 +222,26 @@ link: zgody, tagi i pola niestandardowe czekają razem z zapisem. Dopiero potwie
 rekordy z czasem, treścią i źródłem zapisu, a *Ostatnią zgodę* z tym samym czasem. Zapis, którego linku
 nikt nie otworzy, nie pozostawia rekordu zgody.
 
+### Kanał sprzedaży i język {#consent-channel-and-language}
+
+Każdy rekord zgody podaje **kanał sprzedaży**, w którym ją wyrażono: ten, o którego zgody pytano przy
+zapisie. Zgodę wyraża się osobno w każdym kanale, więc ta sama treść przyjęta w innym kanale jest
+osobnym rekordem i nie zastępuje pierwszego.
+
+Subskrybent ma **język**: język strony, na której się zapisał, jeśli kanał sprzedaży go ma. Liczy się
+ostatni zapis, który podaje język, a przy podwójnym potwierdzeniu — od chwili potwierdzenia. To nie to
+samo, co język rekordu zgody: tam jest język pokazanej treści, który może być językiem domyślnym.
+
+Żadna z tych wartości nie jest zgadywana. *Nie zapisano* i *Nieznany* na stronie subskrybenta oznaczają,
+że:
+
+- zgoda albo subskrypcja jest starsza niż wersja, która zaczęła je zapisywać;
+- operator dodał subskrybenta bez podania kanału (`salesChannelId`) albo języka (`language`);
+- języka strony nie ma w kanale sprzedaży.
+
+Uzupełni je kolejny zapis. Kanał, w którym subskrybent zapisał się po raz pierwszy, nie jest brany za
+kanał zgody.
+
 ### Podwójne potwierdzenie dla znanego adresu {#double-opt-in-known-address}
 
 Przy podwójnym potwierdzeniu publiczny formularz (w sklepie, w bloku Page Buildera, na stronie
@@ -232,7 +252,7 @@ zrobi link, zależy od adresu:
 | --- | --- | --- |
 | jest nowy albo jeszcze niepotwierdzony | ma status `pending`, bez tagów i zgód z zapisu, i nie dostaje kampanii | staje się `active`, z tagami, polami niestandardowymi i zgodami z zapisu |
 | wcześniej się wypisał | ma status `pending` i nie dostaje kampanii | tak samo, a ponadto znika z listy wykluczeń |
-| subskrybuje | nic się nie zmienia: zachowuje status, tagi i zgody | dochodzą tagi i pola niestandardowe z zapisu oraz rekord każdej zgody, której treść różni się od ostatnio wyrażonej |
+| subskrybuje | nic się nie zmienia: zachowuje status, tagi i zgody | dochodzą tagi i pola niestandardowe z zapisu oraz rekord każdej zgody, której treść różni się od ostatnio wyrażonej w tym kanale sprzedaży |
 
 Wypisanie kończy wcześniejsze potwierdzenie, dlatego adres jest pytany ponownie. Rekordy zgód
 poprzedniej subskrypcji zostają, oznaczone jako wycofane, a nowy zapis tworzy własne po potwierdzeniu. Pole
@@ -294,7 +314,9 @@ z newsletterem działa bez konta.
 Subskrybent dodany przez operatora (na ekranie administracyjnym albo przez
 `POST /api/v1/admin/newsletter/subscribers`) nie musi mieć wymaganych zgód: operator poświadcza zgodę
 uzyskaną w inny sposób. Kody przesłane w `consents` są zapisywane ze źródłem *Panel administracyjny* (gdy
-`source` to `admin`) albo *API*, w domyślnym języku platformy.
+`source` to `admin`) albo *API*, w domyślnym języku platformy i dla kanału z `salesChannelId`. `language`
+ustawia język subskrybenta, także już istniejącego. Kanał sprzedaży albo język, którego platforma nie
+ma, jest odrzucany odpowiedzią `422`.
 
 Oznaczenie zgody jako wymaganej dotyczy tylko nowych zapisów: subskrybenci, którzy jej nie wyrazili,
 pozostają zapisani i nadal dostają kampanie. Aby ich znaleźć, przefiltruj listę subskrybentów po
@@ -320,7 +342,8 @@ należy subskrybent.
 Filtr **Brak zgody** pokazuje subskrybentów bez obowiązującego rekordu wybranej zgody (nigdy
 niewyrażonej albo wycofanej). Eksport CSV stosuje ten sam filtr i po dotychczasowych ośmiu kolumnach
 dodaje kolumnę `consents`: listę JSON rekordów subskrybenta, od najnowszego, każdy z `code`, `type`,
-`language`, `grantedAt` i `withdrawnAt` — bez treści, która jest na stronie szczegółów.
+`language`, `salesChannelId`, `grantedAt` i `withdrawnAt` — bez treści, która jest na stronie
+szczegółów. Ostatnia kolumna, `language`, to język subskrybenta.
 
 Przedstawiciel handlowy widzi rekordy subskrybenta tylko przez subskrybenta organizacji, którą
 obsługuje, tak jak samego subskrybenta.
@@ -331,6 +354,10 @@ Wypisanie — przez odnośnik w e-mailu, na koncie klienta albo przez operatora 
 obowiązujący rekord subskrybenta jako wycofany, z czasem wypisania. Rekordy zostają jako historia
 tego, co wyrażono i kiedy cofnięto. Ponowne wypisanie niczego nie zmienia. Odbicie, skarga i
 dezaktywacja nie są wypisaniem i niczego nie wycofują.
+
+Jeden adres ma jedną subskrypcję, niezależnie od liczby kanałów sprzedaży. **Wypisanie kończy ją więc w
+całości:** zgody wyrażone we wszystkich kanałach są wycofane i żaden e-mail newslettera już nie wychodzi,
+także gdy link pochodził z e-maila jednego kanału. Zgody z jednego tylko kanału nie da się wycofać.
 
 Usunięcie subskrybenta usuwa razem z nim jego rekordy zgód; adres zostaje na liście blokad, więc nie
 dostanie już e-maili. Gdy konto klienta zostaje zanonimizowane, należący do niego subskrybenci są
@@ -664,7 +691,9 @@ usunięcie subskrybenta to osobne wpisy w dzienniku audytu całej platformy. Ten
 `audit_log:read`, bez względu na to, co widzi, dlatego wpis nazywa subskrybenta identyfikatorem i
 nie zawiera adresu e-mail ani wolnego tekstu: status, źródło, kod powodu blokady i to, czy przy
 wypisaniu podano powód (`hasReason`). O zgodach zawiera tylko kody i liczby: zapis i ponowny zapis
-dodają źródło zgody i kody wyrażonych zgód (`consentSource`, `consentCodes`), wypisanie — liczbę
+dodają źródło zgody i kody wyrażonych zgód (`consentSource`, `consentCodes`), kanał sprzedaży, dla którego je zapisano
+(`consentSalesChannelId`), a gdy zmienił się język subskrybenta — nowy i poprzedni kod języka
+(`language`, `previousLanguage`), wypisanie — liczbę
 wycofanych rekordów (`withdrawnConsentCount`), usunięcie — liczbę rekordów usuniętych z subskrybentem
 (`consentRecordCount`); nigdy treść ani język zgody. Zapis z formularza przy
 podwójnym potwierdzeniu ma znacznik `awaitingConfirmation`: jego kody mówią, o co proszono, a kody
