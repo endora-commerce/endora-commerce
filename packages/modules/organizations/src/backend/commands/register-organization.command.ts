@@ -13,6 +13,7 @@ import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { EmailVerificationToken } from '../entities/email-verification-token.entity.js';
 import { Organization } from '../entities/organization.entity.js';
 import { OrganizationTaxIdValidation } from '../entities/organization-tax-id-validation.entity.js';
+import { startTaxIdRetry } from '../registry-lookup/retry-schedule.js';
 import type { RegistrationValidationRow } from '../registry-lookup/registration-snapshot.js';
 import { ORGANIZATION_CREATED_FIELDS, presentFields } from '../services/organization-audit-state.js';
 import { toOrganizationRecord } from '../services/organization-details-port.js';
@@ -259,9 +260,11 @@ async function persistLookupRow(
         registryDetails: row.registryDetails,
         submittedValues: row.submittedValues,
       });
-      organization.vatValidatedAt = new Date();
+      const now = new Date();
+      organization.vatValidatedAt = now;
       organization.vatValidationProvider = row.provider;
       organization.vatValidationOutcome = row.outcome;
+      if (row.outcome === 'deferred') startTaxIdRetry(organization, now);
       await em.flush();
     },
   );

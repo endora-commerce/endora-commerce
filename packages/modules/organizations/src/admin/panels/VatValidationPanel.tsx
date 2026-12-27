@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { TriangleAlert } from 'lucide-react';
-import type { OrganizationTaxIdValidationRecord } from '@endora-commerce/contracts';
+import type { AdminOrganizationDetail, OrganizationTaxIdValidationRecord } from '@endora-commerce/contracts';
 import { ApiError, apiClient, formatDateTime } from '@endora-commerce/admin-kit/lib';
 import { Alert, AlertDescription, Badge, Button, EditorSection, InlineStatus, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, useInlineStatus } from '@endora-commerce/admin-kit/ui';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
@@ -17,6 +17,8 @@ type Outcome = 'validated' | 'failed' | 'deferred' | 'unverified';
 type Provider = OrganizationTaxIdValidationRecord['provider'];
 type ValidationRecord = OrganizationTaxIdValidationRecord;
 
+export type TaxIdRetryState = NonNullable<NonNullable<AdminOrganizationDetail['vatValidation']>['retry']>;
+
 export interface VatValidationPanelProps {
   organizationId: string;
   /** Current "last validation" summary fields from the Organization detail. */
@@ -24,6 +26,8 @@ export interface VatValidationPanelProps {
     outcome: Outcome | null;
     provider: Provider | null;
     validatedAt: string | null;
+    /** Issue #1878 — the automatic retry of a lookup the registry did not answer. */
+    retry?: TaxIdRetryState | null;
   };
   /**
    * Whether the actor holds `customers:manage`, which both the history read and
@@ -128,6 +132,15 @@ export function VatValidationPanel(props: VatValidationPanelProps): ReactNode {
     [busy, props, refresh, t, showStatus, clearStatus],
   );
 
+  const retryText = (retry: TaxIdRetryState): string =>
+    retry.nextAttemptAt
+      ? tm('vatValidation.retry.waiting', {
+          when: formatDateTime(retry.nextAttemptAt, language),
+          attempt: retry.attempts + 1,
+          max: retry.maxAttempts,
+        })
+      : tm('vatValidation.retry.ended', { since: formatDateTime(retry.since, language) });
+
   const registration = newestRegistrationRow(items);
   const lastOutcome = items[0]?.outcome ?? props.summary.outcome;
   const lastHasLegalName = Boolean(items[0]?.legalNameReturned);
@@ -168,6 +181,8 @@ export function VatValidationPanel(props: VatValidationPanelProps): ReactNode {
             </span>
           ) : null}
         </div>
+
+        {props.summary.retry ? <p className="m-0 text-sm text-muted-foreground">{retryText(props.summary.retry)}</p> : null}
 
         {canManage ? (
         <div className="flex flex-wrap items-center gap-2">

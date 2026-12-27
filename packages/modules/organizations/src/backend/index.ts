@@ -189,12 +189,14 @@ import {
 } from './services/organization-role-service.js';
 import { predefinedRoleIdOn } from './services/organization-role-store.js';
 import { personalOrganizationProvisionApi } from './services/personal-organization-provision-api.js';
-import { ViesClient } from './integrations/vies-client.js';
+import { ViesClient, type ViesAvailability } from './integrations/vies-client.js';
 import { MinisterstwoFinansowClient } from './integrations/ministerstwo-finansow-client.js';
 import { GusBirClient } from './integrations/gus-bir-client.js';
 import type { GusCredential, OrganizationsRegistryClients } from './registry-lookup/company-registry-port.js';
 import { MfRegistryAdapter, ViesRegistryAdapter } from './registry-lookup/registry-adapters.js';
 import { RegistryLookupStore, type RegistryLookupRedis } from './registry-lookup/registry-lookup-store.js';
+import { TaxIdRetryService } from './services/tax-id-retry-service.js';
+import { startTaxIdRetries } from './workers/tax-id-retry-worker.js';
 import { RegistryLookupService } from './registry-lookup/registry-lookup-service.js';
 import {
   ORGANIZATIONS_GUS_CREDENTIAL_TYPE,
@@ -419,7 +421,8 @@ export interface OrganizationsCradle {
    * `undefined` for a state no composition can produce (feature 076, D-86).
    */
   readonly organizationsTaxIdClients: {
-    readonly vies: VatValidator;
+    /** Without `unavailableCountries`, every country is asked (issue #1878). */
+    readonly vies: VatValidator & Partial<ViesAvailability>;
     readonly mfPl: VatValidator;
   };
   /**
@@ -434,6 +437,7 @@ export interface OrganizationsCradle {
   /** Feature 173 — the lookup's Redis store (answer cache, tickets, budgets) and its service. */
   readonly organizationsRegistryLookupStore: RegistryLookupStore;
   readonly organizationsRegistryLookupService: RegistryLookupService;
+  readonly organizationsTaxIdRetryService: TaxIdRetryService;
   readonly organizationReadPort: OrganizationReadPort;
   readonly organizationRestrictionPort: OrganizationRestrictionService;
   readonly organizationTreeService: OrganizationTreeService;
@@ -902,6 +906,21 @@ export function registerModule(ctx: ModuleContext): void {
 
     organizationsRegistryLookupStore: ctx
       .asFunction(({ redis }: OrganizationsCradle) => new RegistryLookupStore(redis))
+      .singleton(),
+
+    // Issue #1878 — repeats the lookups a registry did not answer.
+    organizationsTaxIdRetryService: ctx
+      .asFunction(
+        ({ emFactory, commandBus, eventBus, organizationsRegistryLookupStore }: OrganizationsCradle) =>
+          new TaxIdRetryService({
+            emFactory,
+            commandBus,
+            clients: () => cradle().organizationsTaxIdClients,
+            budgets: organizationsRegistryLookupStore,
+            events: eventBus,
+            log: ctx.log,
+          }),
+      )
       .singleton(),
 
     organizationsRegistryLookupService: ctx
@@ -1891,6 +1910,23 @@ export function registerModule(ctx: ModuleContext): void {
         translate: (key, language) => i18n.translate('organizations', key, language),
       }),
     );
+  });
+
+  // Issue #1878 — the clock of the automatic tax-ID lookups, attached through `ctx.worker` so it
+  // stops with the module and only where this process consumes queues.
+  ctx.routes(async (app) => {
+    const cradle = () => ctx.cradle<OrganizationsCradle>();
+    await startTaxIdRetries({
+      processRunsWorkers: cradle().processRunsWorkers,
+      moduleQueueRedis: cradle().moduleQueueRedis,
+      retries: cradle().organizationsTaxIdRetryService,
+      isPresent: () => effectiveState.isPresent('organizations'),
+      log: ctx.log,
+      attach: (worker) => ctx.worker(worker, { logger: app.log }),
+      onClose: (close) => {
+        app.addHook('onClose', close);
+      },
+    });
   });
 
   // `specs/191-membership-join-requests/` WP-2 — the join requests' port,

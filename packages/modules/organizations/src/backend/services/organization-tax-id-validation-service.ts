@@ -1,7 +1,10 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import { Organization } from '../entities/organization.entity.js';
+import { Organization, type VatValidationOutcome } from '../entities/organization.entity.js';
 import type { Command } from '@endora-commerce/platform/commands';
-import { makeRecordTaxIdValidationCommand } from '../commands/organization-tax-id-validation.command.js';
+import {
+  makeRecordTaxIdValidationCommand,
+  type RecordTaxIdValidationResult,
+} from '../commands/organization-tax-id-validation.command.js';
 import {
   OrganizationTaxIdValidation,
   type ReturnedAddress,
@@ -29,8 +32,8 @@ import type { OrganizationEventBus } from './registration-service.js';
  *  - Always persists one `OrganizationTaxIdValidation` row, regardless of
  *    outcome, as the `organization.tax_id_validation` Command (issue #2470):
  *    the row, the Organization's summary and its one audit entry commit
- *    together. Provider outages produce `deferred` rows that the admin
- *    can retry. The Organization itself NEVER fails its save because of
+ *    together. Provider outages produce `deferred` rows, which
+ *    `TaxIdRetryService` repeats (issue #1878) and the admin can retry. The Organization itself NEVER fails its save because of
  *    a validation outage.
  */
 export interface TriggerValidationInput {
@@ -116,25 +119,10 @@ export class OrganizationTaxIdValidationService {
         actorAdminUserId: input.actorAdminUserId ?? null,
       }),
     );
-    // `specs/188-policy-points/` FR-036, research R-16 — a deferred lookup of a
-    // pending Organization resolved: the moderation policy is evaluated again
-    // by this module's subscriber. After the commit, so it never announces an
-    // outcome that was not stored; ids and codes only.
-    if (
-      this.deps.events &&
-      written.previousOutcome === 'deferred' &&
-      result.outcome !== 'deferred' &&
-      written.status === 'pending_verification'
-    ) {
-      this.deps.events.emit('organization.tax_id_validation.resolved.v1', {
-        eventId: crypto.randomUUID(),
-        occurredAt: new Date().toISOString(),
-        organizationId,
-        outcome: result.outcome,
-      });
-    }
+    emitTaxIdValidationResolved(this.deps.events, organizationId, written, result.outcome);
 
-    return { record: written.record, organization: written.organization };
+    // Only an automatic attempt's answer can go unstored.
+    return { record: written.record!, organization: written.organization };
   }
 
   private pickProvider(
@@ -190,6 +178,27 @@ export class OrganizationTaxIdValidationService {
     }
     return this.deps.mfPl.validate({ taxId });
   }
+}
+
+/**
+ * `specs/188-policy-points/` FR-036, research R-16 — a deferred lookup of a
+ * pending Organization resolved: the moderation policy is evaluated again by
+ * this module's subscriber. After the commit, so it never announces an outcome
+ * that was not stored; ids and codes only.
+ */
+export function emitTaxIdValidationResolved(
+  events: Pick<OrganizationEventBus, 'emit'> | undefined,
+  organizationId: string,
+  written: Pick<RecordTaxIdValidationResult, 'previousOutcome' | 'status'>,
+  outcome: VatValidationOutcome,
+): void {
+  if (written.previousOutcome !== 'deferred' || outcome === 'deferred' || written.status !== 'pending_verification') return;
+  events?.emit('organization.tax_id_validation.resolved.v1', {
+    eventId: crypto.randomUUID(),
+    occurredAt: new Date().toISOString(),
+    organizationId,
+    outcome,
+  });
 }
 
 // Re-export for downstream consumers that want the ReturnedAddress type.
