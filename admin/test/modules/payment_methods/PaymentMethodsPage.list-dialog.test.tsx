@@ -349,7 +349,7 @@ describe('payment methods — the list comes first (SALES-18)', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Edit method cash' });
     expect(within(dialog).getByLabelText('Code')).toHaveValue('cash');
     expect(within(dialog).getByLabelText('Code')).toBeDisabled();
-    expect(within(dialog).getByLabelText('Name — English (United States)')).toHaveValue('Method cash');
+    expect(await within(dialog).findByLabelText('Name — English (United States)')).toHaveValue('Method cash');
   });
 
   it('keeps the dialog open and says why when the save is refused', async () => {

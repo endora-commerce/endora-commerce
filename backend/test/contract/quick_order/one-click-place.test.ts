@@ -184,6 +184,7 @@ describe('POST /api/v1/quick-order/one-click — placement', () => {
   it('checks a saved surcharge against the channel without purchase context and preserves the preference', async () => {
     const sql = (statement: string, params: unknown[] = []) => h.em().getConnection().execute(statement, params);
     const [original] = await sql('select additional_price, currency from payment_methods where id = ?', [SEED_PAYMENT_METHOD_ID]);
+    if (original === undefined) throw new Error('Seed payment method was not found');
     const channel = await h.em().findOneOrFail(SalesChannel, { systemDefault: true });
     expect(channel.defaultCurrency).toBe('PLN');
     const eligibility = async (product = true) => {

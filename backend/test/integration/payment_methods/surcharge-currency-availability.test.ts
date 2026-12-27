@@ -4,7 +4,7 @@ import { SEED_PAYMENT_METHOD_ID } from '../../helpers/seed-commerce.js';
 import { SEED_PRODUCT_101_ID } from '../../helpers/seed-catalog.js';
 import { systemDefaultSalesChannelId } from '../../helpers/sales-channel-fixtures.js';
 import { TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
-import { Organization, PaymentMethod } from '../../helpers/package-entities.js';
+import { Cart, CartItem, Organization, PaymentMethod } from '../../helpers/package-entities.js';
 import { seedProbeChannelAssortment, type ChannelAssortment } from '../../helpers/channel-assortment-fixture.js';
 import { ADMIN, makeAddress, makeOrganization } from '../related_payers/fixtures.js';
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
@@ -30,9 +30,15 @@ describe('persisted surcharge catalogue compatibility (#2467)', () => {
     const added = await h.app.inject({ method: 'POST', url: '/api/v1/cart/items', cookies: buyer,
       payload: { productId: SEED_PRODUCT_101_ID, quantity: 2 } });
     expect(added.statusCode, added.body).toBe(200);
-    const lines = await sql(`select i.currency from cart_items i join carts c on c.id = i.cart_id
-      where c.customer_account_id = ? and c.sales_channel_id = ? and c.status = 'active'`, [TEST_CUSTOMER_ID, channelId]);
-    expect(lines.map((line: { currency: string }) => line.currency)).toEqual(['PLN']);
+    const carts = await h.em().find(Cart, {
+      customerAccountId: TEST_CUSTOMER_ID,
+      salesChannelId: channelId,
+      status: 'active',
+    }, { filters: false });
+    const lines = await h.em().find(CartItem, {
+      cartId: { $in: carts.map(({ id }) => id) },
+    }, { filters: false });
+    expect(lines.map((line) => line.currency)).toEqual(['PLN']);
   });
   afterAll(async () => { if (h) await teardownBackendServer(h); });
 
@@ -200,8 +206,8 @@ describe('persisted surcharge catalogue compatibility (#2467)', () => {
     const converted = await h.app.inject({ method: 'POST', url: `/api/v1/quote-requests/${quote.id}/convert-to-order`,
       cookies: buyer, headers, payload: {} });
     expect(converted.statusCode, converted.body).toBe(200);
-    const lines = await sql('select currency from cart_items where cart_id = ?', [converted.json().data.cartId]);
-    expect(lines.map((line: { currency: string }) => line.currency)).toEqual(['EUR']);
+    const lines = await h.em().find(CartItem, { cartId: converted.json().data.cartId }, { filters: false });
+    expect(lines.map((line) => line.currency)).toEqual(['EUR']);
     const eur = await createMethod('quote-eur', 'EUR');
     const pln = await createMethod('quote-pln', 'PLN');
     const free = await createMethod('quote-free', null);
