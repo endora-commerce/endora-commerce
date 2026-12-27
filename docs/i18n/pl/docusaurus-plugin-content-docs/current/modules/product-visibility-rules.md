@@ -85,6 +85,11 @@ skutków, pokazywany w sekcji **Role** ekranu konfiguracji, na liście ról i w 
 *Ograniczona* na tej stronie znaczy: rola przypisana do kategorii albo nieprzypisana rola, która nie
 widzi żadnych produktów.
 
+Edytor ról mówi o tym tam, gdzie ma to znaczenie: gdy tylko zostanie zaznaczone `rfqs:read` albo
+`rfqs:handle`, obok uprawnień pokazuje „Gdy reguły widoczności produktów są włączone, rola, której
+tam nie przypisano, nie widzi żadnych produktów.”. Pokazuje to także dla nowej roli, zanim zostanie
+zapisana.
+
 ### Uprawnienia znoszące ograniczenie {#self-lifting-permissions}
 
 Rola z którymkolwiek z tych uprawnień mogłaby sama znieść swoje ograniczenie, dlatego jest **zawsze

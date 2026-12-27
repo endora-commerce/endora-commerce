@@ -115,6 +115,16 @@ dodaje żadnego modułu do niczyich `dependencies`. Umieszcza za to zdanie tam, 
 przeczytać: edytor ról pokazuje braki dla aktualnie zaznaczonych kodów i pozwala dodać je jednym
 kliknięciem, a rola zapisana bez nich i tak zostaje zapisana.
 
+`requires` znaczy *wszystkie te kody*. Gdy wystarczy jeden z kilku, zadeklaruj `requiresAnyOf` —
+listę grup, z których rola potrzebuje po jednym kodzie:
+
+```ts
+{ code: 'rfqs:see_all', label: '…', requiresAnyOf: [['rfqs:read', 'rfqs:handle']] },
+```
+
+Roli, która nie ma żadnego kodu z grupy, edytor ról podpowiada pierwszy kod z tej grupy, który
+oferuje, więc najmniejsze uprawnienie wpisz jako pierwsze.
+
 Powyższy przykład jest prawdziwy. `RfqCreatePage` wstępnie wypełnia uzgodnioną cenę z trasy
 `price_lists`, celowo chronionej przez `price_lists:read`, więc rola mająca tylko `rfqs:handle`
 traci to wypełnienie i wraca do ręcznego wpisywania. To zdanie było zapisane w decyzji, w komentarzu
