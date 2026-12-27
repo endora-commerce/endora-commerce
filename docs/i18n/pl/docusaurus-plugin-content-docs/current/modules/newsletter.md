@@ -51,6 +51,11 @@ wyłączać**, aby nie kolidował z zewnętrzną usługą e-mail marketingu (Mai
   nie udało się żadnego; statystyki kampanii liczą nieudane wysyłki. Tuż przed każdym e-mailem worker
   jeszcze raz sprawdza odbiorcę: kto w międzyczasie opuścił newsletter albo czyj adres trafił na listę
   wykluczeń, nic nie dostaje i jest liczony jako **Pominięte**, co nie jest błędem.
+- **Zgoda a kanał sprzedaży** — zgodę marketingową daje się w jednym kanale sprzedaży, więc kampania
+  nigdy nie trafia do subskrybenta, który dał ją tylko w innych, niezależnie od wybranych odbiorców
+  i filtrów. Liczy się kanał sprzedaży kampanii, a gdy go nie ma — kanał domyślny. Subskrybent bez
+  zapisanej zgody marketingowej albo ze zgodą, której kanał nie jest znany, dostaje kampanię, chyba że
+  filtr kanału jest włączony.
 - **Filtry odbiorców** — dwa przełączniki w edytorze kampanii zawężają każdą grupę odbiorców, także
   wybraną ręcznie. Oba są wyłączone, dopóki ich nie włączysz.
   - **Według kanału sprzedaży** — tylko subskrybenci z aktywną zgodą marketingową daną w kanale
@@ -59,15 +64,17 @@ wyłączać**, aby nie kolidował z zewnętrzną usługą e-mail marketingu (Mai
     operator podał kanał i zgodę marketingową.
   - **Według języka** — tylko subskrybenci, których język jest językiem kampanii.
 
-  Subskrybent bez takiego zapisu jest pomijany. Oba fakty są zapisywane od wersji 0.118.0, a starsi
-  subskrybenci ich nie mają. Edytor na bieżąco pokazuje, do ilu subskrybentów trafi kampania i ilu
-  pominie, bo ich kanał lub język nie jest znany. W sklepie z więcej niż jednym kanałem sprzedaży mówi
-  też, gdy filtr kanału jest wyłączony, że kampania trafi do subskrybentów wszystkich kanałów.
-  Kampanii, której filtrów nikt nie spełnia, nie można wysłać ani zaplanować. Tak samo kampanii z filtrem
+  Subskrybent bez takiego zapisu jest pomijany. Kanał zgody i język są zapisywane od wersji 0.118.0, a starsi
+  subskrybenci ich nie mają; zaimportowany albo zapisany, zanim zaczęto przechowywać zgody, może nie mieć
+  żadnej zgody marketingowej. Edytor na bieżąco pokazuje, do ilu subskrybentów trafi kampania i ilu
+  pominie, licząc każdego raz: ze zgodą tylko w innym kanale sprzedaży (także przy wyłączonych filtrach),
+  ze zgodą, której kanał nie jest znany, bez zapisanej zgody marketingowej i bez znanego języka.
+  Kampanii, której filtrów nikt nie spełnia, nie można wysłać ani zaplanować, a zaplanowanej nie można
+  zmienić tak, żeby nikt ich nie spełniał. Tak samo kampanii z filtrem
   kanału, który usunięto lub wyłączono; jeśli stanie się to po zaplanowaniu, nic nie zostanie wysłane,
   kampania skończy ze statusem **Nieudana**, a jej strona poda powód. Gdy o swojej godzinie nikt już nie spełnia
-  filtrów, kampania kończy jako **Wysłana** bez żadnego e-maila, a jej strona o tym mówi. Tuż przed każdym e-mailem filtry
-  są sprawdzane jeszcze raz. Automatyzacje nie mają takich filtrów.
+  filtrów, kampania kończy jako **Wysłana** bez żadnego e-maila, a jej strona o tym mówi. Tuż przed każdym e-mailem zgoda i filtry
+  są sprawdzane jeszcze raz. Automatyzacje nie sprawdzają ani jednego, ani drugiego.
 - **Automatyzacja** — liniowa sekwencja kroków `send` / `wait N days`, uruchamiana dla odbiorców
   all / tag / tag-list. Kroki wysyłki korzystają z tego samego edytora e-maili. Model kroków
   zaprojektowano tak, by później można było dodać rozgałęzienia warunkowe bez przebudowy.
@@ -246,8 +253,8 @@ zapisie. Zgodę wyraża się osobno w każdym kanale, więc ta sama treść przy
 osobnym rekordem i nie zastępuje pierwszego.
 
 Subskrybent ma **język**: język strony, na której się zapisał, jeśli kanał sprzedaży go ma.
-Publiczny formularz ustawia go, gdy nie jest jeszcze znany; znany zmienia dopiero po otwarciu linku z
-e-maila z potwierdzeniem. Zapis zalogowanego klienta we własnym koncie zmienia go, a przy podwójnym
+Publiczny formularz ustawia go, gdy nie jest jeszcze znany. Znany zmienia dopiero po otwarciu linku z
+e-maila z potwierdzeniem, więc przy pojedynczej zgodzie, bez takiego linku, nie zmienia go nigdy. Zapis zalogowanego klienta we własnym koncie zmienia go, a przy podwójnym
 potwierdzeniu — od chwili potwierdzenia. To nie to
 samo, co język rekordu zgody: tam jest język pokazanej treści, który może być językiem domyślnym.
 
@@ -437,7 +444,8 @@ Wysyłka działa na kolejkach Redis/BullMQ:
   dopóki kampania jest zaplanowana albo w trakcie wysyłki. Anulowana kampania nie zostanie więc wysłana, a
   zaplanowana ponownie wychodzi raz, w nowym czasie. Co dziesięć minut zadanie cykliczne dodaje do kolejki
   kampanie, których zadanie przepadło albo nie udało się po raz ostatni, zanim w kolejce znaleźli się
-  wszyscy odbiorcy. Kampania spóźniona wtedy o ponad 24 godziny nie jest już wysyłana: odbiorcy, którzy
+  wszyscy odbiorcy, oraz te, których odbiorcy nadal czekają, a nie ma dla nich zadania wysyłki. Nikt nie
+  dostaje drugiego e-maila. Kampania spóźniona wtedy o ponad 24 godziny nie jest już wysyłana: odbiorcy, którzy
   nadal czekają, dostają stan *failed*, kampania kończy jako *failed* albo *partially_failed*, a log ją
   podaje.
 - `newsletter.send` — generuje i wysyła wiadomość do jednego odbiorcy, z ograniczeniem

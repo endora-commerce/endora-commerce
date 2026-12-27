@@ -89,7 +89,7 @@ describe('NewsletterCampaignService stores rich text and footer text cleaned', (
     new NewsletterCampaignService({
       emFactory: () => em,
       commandBus: passthroughBus(em),
-      audience: { estimate: async () => ({ count: 0, leftOut: { channelUnknown: 0, languageUnknown: 0 } }) },
+      audience: { estimate: async () => ({ count: 0, leftOut: { otherChannel: 0, channelUnknown: 0, consentMissing: 0, languageUnknown: 0 } }) },
     } as unknown as CampaignServiceDeps);
 
   it('on create', async () => {

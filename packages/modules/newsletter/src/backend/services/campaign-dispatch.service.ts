@@ -4,7 +4,7 @@ import type { NewsletterSendMessage, NewsletterSendProvider } from '@endora-comm
 import { NewsletterCampaign } from '../entities/newsletter-campaign.entity.js';
 import { NewsletterSubscriber } from '../entities/newsletter-subscriber.entity.js';
 import { NewsletterSuppression } from '../entities/newsletter-suppression.entity.js';
-import { campaignFilters, campaignTarget, type NewsletterAudienceResolver } from './audience-resolver.js';
+import { campaignRules, campaignTarget, type NewsletterAudienceResolver } from './audience-resolver.js';
 import { channelUnavailable } from './campaign-channel.js';
 import type {
   NewsletterContentService,
@@ -227,7 +227,7 @@ export class NewsletterCampaignDispatchService {
    * between the mail server's answer and the result leaves the record to the
    * next one, which sends it once more. Between the plan and
    * this e-mail's turn the subscriber may have left the newsletter, so the rule
-   * of the audience is asked again (issue #3436), the filters included.
+   * of the audience is asked again (issue #3436), the channel and the language included.
    */
   async sendRecord(recordId: string, campaignId?: string): Promise<SendRecordOutcome> {
     // command-coverage-ignore: campaign send execution — dispatches one send
@@ -271,23 +271,32 @@ export class NewsletterCampaignDispatchService {
     return 'failed';
   }
 
-  /** Marks every recipient failed who still waits, so that the campaign can end. One that a run is sending to is left to it. */
-  async giveUpWaiting(campaignId: string, reason: string): Promise<void> {
+  /** Ends a campaign none of whose recipients waits any more. */
+  async endFinished(campaignId: string): Promise<void> {
+    await this.settleCampaign(this.deps.emFactory(), campaignId);
+  }
+
+  /**
+   * Marks every recipient failed who still waits, so that the campaign can end.
+   * One that a run is sending to is left to it. Answers whether there was any.
+   */
+  async giveUpWaiting(campaignId: string, reason: string): Promise<boolean> {
     // command-coverage-ignore: campaign send execution — stamps the send
     // records of one campaign; delivery bookkeeping.
     const em = this.deps.emFactory();
-    await em.getConnection().execute(
+    const given = (await em.getConnection().execute(
       `with given_up as (
          update newsletter_send_records set status = 'failed', error = ?
           where campaign_id = ? and status = 'queued' and (claimed_until is null or claimed_until <= clock_timestamp())
          returning campaign_id
        )
-       update newsletter_campaigns set failure_reason = 'too_late' where id in (select campaign_id from given_up)`,
+       update newsletter_campaigns set failure_reason = 'too_late' where id in (select campaign_id from given_up) returning id`,
       [reason, campaignId],
-      'run',
+      'all',
       em.getTransactionContext(),
-    );
+    )) as unknown[];
     await this.settleCampaign(em, campaignId);
+    return given.length > 0;
   }
 
   /** The e-mail of one record, and what sends it; `null` when its subscriber is to get none. */
@@ -298,7 +307,7 @@ export class NewsletterCampaignDispatchService {
     const campaign = await em.findOneOrFail(NewsletterCampaign, { id: record.campaignId });
     const subscriber = await em.findOneOrFail(NewsletterSubscriber, { id: record.subscriberId }, { refresh: true });
     if (subscriber.status !== 'active' || (await em.count(NewsletterSuppression, { email: subscriber.email })) > 0) return null;
-    if (!(await this.deps.audience.passes(campaignFilters(campaign), subscriber.id))) return null;
+    if (!(await this.deps.audience.passes(campaignRules(campaign), subscriber.id))) return null;
     const provider = await this.deps.resolveProvider();
     const sender = await this.deps.resolveSender();
     const unsubscribeUrl = this.deps.links.unsubscribe(

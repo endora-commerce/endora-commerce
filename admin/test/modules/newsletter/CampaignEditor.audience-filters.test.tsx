@@ -56,14 +56,15 @@ const detail = (more: Partial<CampaignDetail> = {}): CampaignDetail => ({
   id: ID, name: 'November', subject: 'Winter prices', status: 'draft', targetType: 'all', scheduledAt: null,
   createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-01T00:00:00.000Z', content: { root: { props: {} }, content: [] },
   salesChannelId: null, language: 'en-US', targetTagIds: [], audienceByChannel: false, audienceByLanguage: false, trackingEnabled: true,
-  audienceEstimate: 10, audienceLeftOut: { channelUnknown: 0, languageUnknown: 0 }, failureReason: null, stats: null, version: 3, ...more,
+  audienceEstimate: 10, audienceLeftOut: { otherChannel: 0, channelUnknown: 0, consentMissing: 0, languageUnknown: 0 }, failureReason: null, stats: null, version: 3, ...more,
 });
 const ready = (...channels: Array<{ id: string; label: string; active?: boolean }>) => ({
   status: 'ready', retry: () => undefined, channels: channels.map((c) => ({ code: c.label, active: true, ...c })),
 });
-const EVERY = en['campaign.filter.channel.off'];
+const OPEN = en['campaign.filter.channel.off'];
+const ALWAYS = en['campaign.filter.channel.always'];
 const byChannel = () => screen.queryByRole('checkbox', { name: en['campaign.filter.channel'] });
-const byLanguage = () => screen.getByRole('checkbox', { name: /whose language is en-US/ });
+const byLanguage = () => screen.getByRole('checkbox', { name: /whose language is English \(United States\)/ });
 
 async function open(campaign: CampaignDetail): Promise<void> {
   api.get.mockResolvedValue(campaign);
@@ -82,26 +83,27 @@ describe('CampaignEditor — audience filters', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     api.channels.mockReturnValue(ready({ id: PL, label: 'Poland' }, { id: DE, label: 'Germany', active: false }));
-    api.estimate.mockResolvedValue({ count: 10, leftOut: { channelUnknown: 0, languageUnknown: 0 } });
+    api.estimate.mockResolvedValue({ count: 10, leftOut: { otherChannel: 0, channelUnknown: 0, consentMissing: 0, languageUnknown: 0 } });
     api.update.mockImplementation(async (_id: string, body: object) => detail({ ...body, version: 4 } as Partial<CampaignDetail>));
   });
 
-  it('says in a shop with several channels that the campaign goes to all of them, until the filter is on', async () => {
+  it('says in a shop with several channels who never gets the campaign, and who does while the filter is off', async () => {
     const user = userEvent.setup();
     await open(detail());
-    expect(screen.getByText(EVERY)).toBeInTheDocument();
+    expect(screen.getByText(OPEN)).toBeInTheDocument();
     expect(byChannel()).toBeDisabled();
     await user.selectOptions(screen.getByRole('combobox', { name: en['campaign.field.salesChannel'] }), PL);
-    expect(screen.getByText(EVERY)).toBeInTheDocument();
+    expect(screen.getByText(OPEN)).toBeInTheDocument();
     await user.click(byChannel()!);
-    expect(screen.queryByText(EVERY)).toBeNull();
+    expect(screen.queryByText(OPEN)).toBeNull();
+    expect(screen.getByText(ALWAYS)).toBeInTheDocument();
   });
 
   it('offers no channel in a shop with one', async () => {
     api.channels.mockReturnValue(ready({ id: PL, label: 'Poland' }));
     await open(detail());
     expect(byChannel()).toBeNull();
-    expect(screen.queryByText(EVERY)).toBeNull();
+    expect(screen.queryByText(OPEN)).toBeNull();
     expect(byLanguage()).toBeEnabled();
   });
 
@@ -109,16 +111,30 @@ describe('CampaignEditor — audience filters', () => {
     const user = userEvent.setup();
     await open(detail({ salesChannelId: PL }));
     expect(await screen.findByText('Reaches 10 subscribers.')).toBeInTheDocument();
-    api.estimate.mockResolvedValue({ count: 1, leftOut: { channelUnknown: 7, languageUnknown: 2 } });
+    api.estimate.mockResolvedValue({ count: 1, leftOut: { otherChannel: 4, channelUnknown: 7, consentMissing: 5, languageUnknown: 2 } });
     await user.click(byChannel()!);
     await user.click(byLanguage());
     expect(await screen.findByText('Reaches 1 subscriber.')).toBeInTheDocument();
-    expect(screen.getByText(/in which channel they signed up: 7\./)).toBeInTheDocument();
+    expect(screen.getByText(/only in another sales channel: 4\./)).toBeInTheDocument();
+    expect(screen.getByText(/the sales channel of their marketing consent is not known: 7\./)).toBeInTheDocument();
+    expect(screen.getByText(/no marketing consent is recorded for them: 5\./)).toBeInTheDocument();
     expect(screen.getByText(/their language is not known: 2\./)).toBeInTheDocument();
     expect(api.estimate).toHaveBeenLastCalledWith(
       expect.objectContaining({ targetType: 'all', salesChannelId: PL, language: 'en-US', audienceByChannel: true, audienceByLanguage: true }),
     );
     expect(api.update).not.toHaveBeenCalled();
+  });
+
+  it('says that it counts, and that the count could not be read', async () => {
+    const user = userEvent.setup();
+    api.estimate.mockRejectedValue(new Error('down'));
+    await open(detail());
+    expect(screen.getByText(en['campaign.estimate.loading'])).toBeInTheDocument();
+    expect(await screen.findByText(en['campaign.estimate.failed'])).toBeInTheDocument();
+    api.estimate.mockResolvedValue({ count: 1, leftOut: { otherChannel: 0, channelUnknown: 0, consentMissing: 0, languageUnknown: 0 } });
+    await user.click(byLanguage());
+    expect(await screen.findByText('Reaches 1 subscriber.')).toBeInTheDocument();
+    expect(screen.queryByText(en['campaign.estimate.failed'])).toBeNull();
   });
 
   it('saves the filters, and taking the channel off switches its filter off', async () => {
@@ -139,7 +155,7 @@ describe('CampaignEditor — audience filters', () => {
     await user.click(screen.getByRole('button', { name: en['campaign.action.send'] }));
     const dialog = await screen.findByRole('dialog');
     expect(dialog).toHaveTextContent('10 subscribers');
-    expect(dialog).toHaveTextContent('all active subscribers, with a marketing consent given in Poland, whose language is en-US');
+    expect(dialog).toHaveTextContent('all active subscribers, with a marketing consent given in Poland, whose language is English (United States)');
     expect(within(dialog).getByRole('button', { name: 'Send to 10 subscribers' })).toBeInTheDocument();
   });
 
@@ -159,7 +175,7 @@ describe('CampaignEditor — audience filters', () => {
   ] as const)('says why a campaign is %s (%s)', async (status, failureReason, sentence) => {
     await open(detail({ status, failureReason, audienceEstimate: null, audienceLeftOut: null }));
     expect(screen.getByText(sentence, { exact: false })).toBeInTheDocument();
-    expect(screen.queryByText(EVERY)).toBeNull();
+    expect(screen.queryByText(OPEN)).toBeNull();
     expect(api.estimate).not.toHaveBeenCalled();
   });
 });

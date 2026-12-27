@@ -875,7 +875,9 @@ export const ERROR_CODES = {
   NEWSLETTER_CAMPAIGN_NOT_CANCELLABLE: 'NEWSLETTER_CAMPAIGN_NOT_CANCELLABLE',
   /** 422 — only a draft or scheduled campaign can be sent or scheduled (`details.campaignId`, `status`). */
   NEWSLETTER_CAMPAIGN_NOT_SENDABLE: 'NEWSLETTER_CAMPAIGN_NOT_SENDABLE',
+  /** 422 — the campaign's channel filter asks for a sales channel that was deleted or is switched off (`details.campaignId`, `salesChannelId`). */
   NEWSLETTER_CAMPAIGN_CHANNEL_UNAVAILABLE: 'NEWSLETTER_CAMPAIGN_CHANNEL_UNAVAILABLE',
+  /** 422 — no active subscriber passes the campaign's audience filters (`details.campaignId`). */
   NEWSLETTER_CAMPAIGN_AUDIENCE_EMPTY: 'NEWSLETTER_CAMPAIGN_AUDIENCE_EMPTY',
   /** 422 — a campaign cannot be sent while no sending provider is configured. */
   NEWSLETTER_PROVIDER_NOT_CONFIGURED: 'NEWSLETTER_PROVIDER_NOT_CONFIGURED',

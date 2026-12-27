@@ -17,7 +17,7 @@ import { cleanEmailBuilderContent } from '@endora-commerce/email-components/tree
 import { NewsletterCampaign } from '../entities/newsletter-campaign.entity.js';
 import { NewsletterCampaignSubscriber } from '../entities/newsletter-campaign-subscriber.entity.js';
 import { NewsletterSubscriber } from '../entities/newsletter-subscriber.entity.js';
-import { campaignFilters, campaignTarget, type NewsletterAudienceResolver } from './audience-resolver.js';
+import { campaignRules, campaignTarget, type NewsletterAudienceResolver } from './audience-resolver.js';
 import { assertChannelExists, channelUnavailable } from './campaign-channel.js';
 import type { NewsletterCampaignDispatchService } from './campaign-dispatch.service.js';
 import type {
@@ -45,6 +45,8 @@ export interface CampaignPlanJobs {
   remove(jobId: string): Promise<unknown>;
   /** `pending`: still to run, or running now. `failed`: tried for the last time. `gone`: done, or not in the queue. */
   stateOf(jobId: string): Promise<'pending' | 'failed' | 'gone'>;
+  /** Whether the send job of a record is in the queue. */
+  hasSend(recordId: string): Promise<boolean>;
 }
 
 /** BullMQ takes no job id that is a number alone. */
@@ -55,6 +57,17 @@ const newPlanJobId = (): string => `plan-${randomUUID()}`;
  * goes out days after its time does more harm than one that does not.
  */
 export const LOST_PLAN_MAX_LATE_HOURS = 24;
+
+/** The recipient of campaign `c` who waits last in the order of the plan, before any whose e-mail was begun and not finished. */
+const LAST_WAITING = `select r.id from newsletter_send_records r
+  where r.campaign_id = c.id and r.status = 'queued' and (r.claimed_until is null or r.claimed_until <= clock_timestamp())
+  order by r.claimed_until is null desc, r.created_at desc, r.id desc limit 1`;
+
+/** The parts of a campaign that decide who gets it. */
+type CampaignAudience = Pick<
+  NewsletterCampaign,
+  'id' | 'salesChannelId' | 'language' | 'targetType' | 'targetTagIds' | 'audienceByChannel' | 'audienceByLanguage'
+>;
 
 export interface CampaignServiceDeps {
   emFactory: () => EntityManager;
@@ -103,12 +116,26 @@ export class NewsletterCampaignService {
   }
 
   async update(id: string, input: UpdateCampaignRequest): Promise<CampaignDetail> {
-    if (input.salesChannelId) {
-      // A campaign whose channel was deleted since can still be saved with it: only a new choice is checked.
-      const em = this.deps.emFactory();
-      if ((await this.load(em, id)).salesChannelId !== input.salesChannelId) await assertChannelExists(em, input.salesChannelId);
+    const em = this.deps.emFactory();
+    const campaign = await this.load(em, id);
+    // A campaign whose channel was deleted since can still be saved with it: only a new choice is checked.
+    if (input.salesChannelId && campaign.salesChannelId !== input.salesChannelId) {
+      await assertChannelExists(em, input.salesChannelId);
     }
-    const campaign = await this.deps.commandBus.run(
+    if (campaign.status === 'scheduled') {
+      // It goes out without being asked again, so it has to stay one that could be scheduled.
+      const { salesChannelId, language, targetType, targetTagIds, audienceByChannel, audienceByLanguage } = input;
+      await this.#assertFiltersReachSomebody(em, {
+        id,
+        salesChannelId: salesChannelId === undefined ? campaign.salesChannelId : salesChannelId,
+        language: language ?? campaign.language,
+        targetType: targetType ?? campaign.targetType,
+        targetTagIds: targetTagIds ?? campaign.targetTagIds,
+        audienceByChannel: audienceByChannel ?? campaign.audienceByChannel,
+        audienceByLanguage: audienceByLanguage ?? campaign.audienceByLanguage,
+      });
+    }
+    const updated = await this.deps.commandBus.run(
       makeUpdateCampaignCommand({
         id,
         expectedVersion: input.expectedVersion,
@@ -124,7 +151,7 @@ export class NewsletterCampaignService {
         trackingEnabled: input.trackingEnabled,
       }),
     );
-    return this.toDetail(campaign);
+    return this.toDetail(updated);
   }
 
   async get(id: string): Promise<CampaignDetail> {
@@ -144,7 +171,7 @@ export class NewsletterCampaignService {
       type: input.targetType,
       tagIds: input.targetTagIds ?? [],
       subscriberIds: input.subscriberIds ?? [],
-      ...campaignFilters({
+      ...campaignRules({
         salesChannelId: input.salesChannelId ?? null,
         language: input.language,
         audienceByChannel: input.audienceByChannel ?? false,
@@ -168,6 +195,11 @@ export class NewsletterCampaignService {
   }
 
   async setGroup(id: string, subscriberIds: string[]): Promise<CampaignDetail> {
+    const em = this.deps.emFactory();
+    const campaign = await this.load(em, id);
+    if (campaign.status === 'scheduled' && campaign.targetType === 'group') {
+      await this.#assertFiltersReachSomebody(em, campaign, subscriberIds);
+    }
     return this.toDetail(await this.deps.commandBus.run(makeSetCampaignGroupCommand({ id, subscriberIds })));
   }
 
@@ -217,8 +249,9 @@ export class NewsletterCampaignService {
   /**
    * A campaign with a filter is refused while its channel is deleted or switched
    * off, and while nobody passes: a filter that matches nobody is a mistake.
+   * `subscriberIds` is a manual group that is not saved yet.
    */
-  async #assertFiltersReachSomebody(em: EntityManager, campaign: NewsletterCampaign): Promise<void> {
+  async #assertFiltersReachSomebody(em: EntityManager, campaign: CampaignAudience, subscriberIds?: string[]): Promise<void> {
     if (await channelUnavailable(em, campaign)) {
       throw new HttpError(
         422,
@@ -228,7 +261,8 @@ export class NewsletterCampaignService {
       );
     }
     if (!campaign.audienceByChannel && !campaign.audienceByLanguage) return;
-    if ((await this.deps.audience.estimate(campaignTarget(campaign))).count > 0) return;
+    const target = { ...campaignTarget(campaign), ...(subscriberIds ? { subscriberIds } : {}) };
+    if ((await this.deps.audience.estimate(target)).count > 0) return;
     throw new HttpError(
       422,
       ERROR_CODES.NEWSLETTER_CAMPAIGN_AUDIENCE_EMPTY,
@@ -256,10 +290,11 @@ export class NewsletterCampaignService {
   /**
    * Queues the plan again of every campaign that waits for one and has no job:
    * the process stopped between saving the campaign and queueing its job, or the
-   * queue lost it. And of every campaign whose plan was tried for the last time
-   * after it had reserved recipients. A campaign more than {@link LOST_PLAN_MAX_LATE_HOURS} hours
-   * late is not sent any more and ends as failed; one that was partly sent, as
-   * partially failed. Answers how many it queued.
+   * queue lost it. And of every campaign with recipients who still wait and whom
+   * no job is about to send to: its plan failed for the last time, or the queue
+   * lost the send jobs (issue #3561). A campaign more than
+   * {@link LOST_PLAN_MAX_LATE_HOURS} hours late is not sent any more and ends as
+   * failed; one that was partly sent, as partially failed. Answers how many it queued.
    */
   async requeueLostPlans(): Promise<number> {
     // Not a Command: it repairs the queue of a send whose action is audited in `send`.
@@ -267,13 +302,15 @@ export class NewsletterCampaignService {
     if (!plans) return 0;
     const em = this.deps.emFactory();
     const connection = em.getConnection();
-    // A `sending` campaign with send records was planned: unless that plan failed,
-    // its send jobs go on by themselves.
+    // `waiting`: the recipient whose send job was queued last. While that job is
+    // there, the others go on by themselves.
     const waiting = (await connection.execute(
       `select c.id, c.status, c.dispatch_job_id as job_id,
               (extract(epoch from d.due - now()) * 1000)::float8 as due_ms,
               d.due < now() - interval '${LOST_PLAN_MAX_LATE_HOURS} hours' as late,
-              exists (select 1 from newsletter_send_records r where r.campaign_id = c.id) as reserved
+              exists (select 1 from newsletter_send_records r where r.campaign_id = c.id) as reserved,
+              exists (select 1 from newsletter_send_records r where r.campaign_id = c.id and r.status = 'queued') as unfinished,
+              (${LAST_WAITING}) as waiting
          from newsletter_campaigns c
         cross join lateral (select case when c.status = 'scheduled' then coalesce(c.scheduled_at, c.updated_at) else c.updated_at end as due) d
         where c.status in ('scheduled', 'sending')
@@ -281,14 +318,20 @@ export class NewsletterCampaignService {
       [],
       'all',
       em.getTransactionContext(),
-    )) as Array<{ id: string; status: string; job_id: string | null; due_ms: number; late: boolean; reserved: boolean }>;
+    )) as Array<{ id: string; status: string; job_id: string | null; due_ms: number; late: boolean; reserved: boolean; unfinished: boolean; waiting: string | null }>;
     let queued = 0;
     for (const campaign of waiting) {
       const state = campaign.job_id === null ? 'gone' : await plans.stateOf(campaign.job_id);
-      if (state === 'pending' || (campaign.reserved && state !== 'failed')) continue;
+      if (state === 'pending') continue;
+      if (campaign.reserved && !campaign.unfinished && state === 'gone') {
+        // Its last e-mail was finished, and the process stopped before the campaign was.
+        await this.deps.dispatch.endFinished(campaign.id);
+        continue;
+      }
+      if (campaign.unfinished && !(await this.#sendsLost(em, plans, campaign))) continue;
       if (campaign.late && campaign.reserved) {
-        await this.deps.dispatch.giveUpWaiting(campaign.id, 'The campaign could not be queued within a day.');
-        console.error('[newsletter] gave up on the recipients of a campaign who could not be queued', { campaignId: campaign.id });
+        const gaveUp = await this.deps.dispatch.giveUpWaiting(campaign.id, 'The campaign could not be queued within a day.');
+        if (gaveUp) console.error('[newsletter] gave up on the recipients of a campaign who could not be queued', { campaignId: campaign.id });
         continue;
       }
       // Written only while the campaign is as it was read: a cancel, a new
@@ -313,6 +356,17 @@ export class NewsletterCampaignService {
       queued += 1;
     }
     return queued;
+  }
+
+  /** Whether a recipient waits whom no job is about to send to: the job is looked for first, and then the recipient still waits. */
+  async #sendsLost(em: EntityManager, plans: CampaignPlanJobs, campaign: { id: string; waiting: string | null }): Promise<boolean> {
+    if (campaign.waiting === null || (await plans.hasSend(campaign.waiting))) return false;
+    const [row] = (await em
+      .getConnection()
+      .execute(`select (${LAST_WAITING}) as waiting from newsletter_campaigns c where c.id = ?`, [campaign.id], 'all', em.getTransactionContext())) as Array<{
+      waiting: string | null;
+    }>;
+    return row?.waiting === campaign.waiting;
   }
 
   async preview(id: string, subscriberId?: string): Promise<RenderedEmail> {

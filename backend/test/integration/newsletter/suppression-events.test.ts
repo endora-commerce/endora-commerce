@@ -56,7 +56,7 @@ describe('newsletter suppression + events (US3/US6 edge cases)', () => {
       commandBus: newsletterTestCommandBus(() => db.em()),
     };
     service = new NewsletterSubscriberService(deps);
-    audience = new NewsletterAudienceResolver(() => db.em());
+    audience = new NewsletterAudienceResolver(() => db.em(), async () => null);
   });
   afterEach(async () => {
     await db.rollbackTx();

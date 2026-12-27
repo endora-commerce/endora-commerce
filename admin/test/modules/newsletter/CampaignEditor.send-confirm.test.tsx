@@ -74,7 +74,7 @@ function detail(overrides: Partial<CampaignDetail> = {}): CampaignDetail {
     audienceByLanguage: false,
     trackingEnabled: true,
     audienceEstimate: 1240,
-    audienceLeftOut: { channelUnknown: 0, languageUnknown: 0 },
+    audienceLeftOut: { otherChannel: 0, channelUnknown: 0, consentMissing: 0, languageUnknown: 0 },
     failureReason: null,
     stats: null,
     version: 3,

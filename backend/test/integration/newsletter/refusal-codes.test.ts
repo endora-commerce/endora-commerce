@@ -282,10 +282,22 @@ describe('newsletter refusals carry their own code and sentence (issue #626)', (
       expectSentence(unavailable, language, SENTENCES.campaignChannelUnavailable);
     });
 
+    it('refuses a sales channel the platform does not have, and the channel filter without one', async () => {
+      const refused = (issue: string) => [{ path: 'salesChannelId', issue }];
+      const campaign = await createCampaign();
+      const save = (more: Record<string, unknown>) => admin('PUT', `/campaigns/${campaign.id}`, { expectedVersion: campaign.version, ...more });
+      const create = (more: Record<string, unknown>) =>
+        admin('POST', '/campaigns', { name: 'C', language: 'en-US', subject: 'S', targetType: 'all', content: { root: { props: {} }, content: [], zones: {} }, ...more });
+      for (const write of [create, save]) {
+        expect(refusal(await write({ salesChannelId: randomUUID() }), 422, 'VALIDATION_FAILED').details).toEqual(refused('unknown_channel'));
+        expect(refusal(await write({ audienceByChannel: true }), 422, 'VALIDATION_FAILED').details).toEqual(refused('required'));
+      }
+    });
+
     it('counts an audience that is not saved, and refuses one it does not know', async () => {
       const res = await admin('POST', '/campaigns/audience-estimate', { targetType: 'group', subscriberIds: [], language: 'en-US' });
       expect(res.statusCode, res.body).toBe(200);
-      expect(res.json()).toEqual({ data: { count: 0, leftOut: { channelUnknown: 0, languageUnknown: 0 } } });
+      expect(res.json()).toEqual({ data: { count: 0, leftOut: { otherChannel: 0, channelUnknown: 0, consentMissing: 0, languageUnknown: 0 } } });
       expect((await admin('POST', '/campaigns/audience-estimate', { targetType: 'everybody', language: 'en-US' })).statusCode).toBe(400);
     });
 

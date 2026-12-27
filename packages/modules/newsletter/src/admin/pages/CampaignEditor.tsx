@@ -12,7 +12,7 @@ import type {
 } from '@endora-commerce/contracts';
 import { ApiError, isDraftEqual, useAuth } from '@endora-commerce/admin-kit/lib';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
-import { ConfirmDialog, UnsavedChangesHint, useChannelLanguages, useSalesChannelOptions, useUnsavedChangesGuard } from '@endora-commerce/admin-kit/components';
+import { ConfirmDialog, UnsavedChangesHint, contentLanguageName, useChannelLanguages, useSalesChannelOptions, useUnsavedChangesGuard } from '@endora-commerce/admin-kit/components';
 import {
   Alert,
   AlertDescription,
@@ -102,6 +102,9 @@ function tagsForTarget(targetType: CampaignTargetType, tagIds: readonly string[]
   return targetType === 'tag' ? tagIds.slice(0, 1) : [...tagIds];
 }
 
+/** Why a subscriber is left out, in the order the editor says it. */
+const LEFT_OUT = ['otherChannel', 'channelUnknown', 'consentMissing', 'languageUnknown'] as const;
+
 /** The statuses a campaign can still be sent from — where a missing provider matters. */
 const SENDABLE: ReadonlySet<CampaignStatus> = new Set(['draft', 'scheduled']);
 
@@ -127,6 +130,7 @@ function describeAudience(
   channelName: (id: string) => string,
   tags: readonly Pick<NewsletterTag, 'id' | 'name'>[],
   t: (key: string, params?: Record<string, string>) => string,
+  uiLanguage: string,
 ): string {
   let audience: string;
   if (campaign.targetType === 'all') audience = t('campaign.send.audience.all');
@@ -138,7 +142,7 @@ function describeAudience(
   if (campaign.audienceByChannel && campaign.salesChannelId) {
     audience = t('campaign.send.filter.channel', { audience, channel: channelName(campaign.salesChannelId) });
   }
-  if (campaign.audienceByLanguage) audience = t('campaign.send.filter.language', { audience, language: campaign.language });
+  if (campaign.audienceByLanguage) audience = t('campaign.send.filter.language', { audience, language: contentLanguageName(campaign.language, uiLanguage) });
   return audience;
 }
 
@@ -243,14 +247,21 @@ export function CampaignEditor(): React.ReactElement {
         audienceByChannel,
         audienceByLanguage,
       };
-      let saved = isNew
-        ? await newsletterClient.createCampaign({ ...payload, ...(salesChannelId ? { salesChannelId } : {}) })
-        : await newsletterClient.updateCampaign(id!, { ...payload, salesChannelId, expectedVersion: campaign!.version });
       const writeGroup =
         targetType === 'group' && groupState === 'ready' && (isNew || !sameMembers(targetSubscriberIds, savedGroupIds));
-      if (writeGroup) {
-        saved = await newsletterClient.setCampaignGroup(saved.id, targetSubscriberIds);
+      const saveGroup = async (campaignId: string): Promise<CampaignDetail> => {
+        const grouped = await newsletterClient.setCampaignGroup(campaignId, targetSubscriberIds);
         setSavedGroupIds(targetSubscriberIds);
+        return grouped;
+      };
+      let saved: CampaignDetail;
+      if (isNew) {
+        saved = await newsletterClient.createCampaign({ ...payload, ...(salesChannelId ? { salesChannelId } : {}) });
+        if (writeGroup) saved = await saveGroup(saved.id);
+      } else {
+        // The group first: a scheduled campaign is only saved while its filters reach somebody.
+        if (writeGroup) await saveGroup(id!);
+        saved = await newsletterClient.updateCampaign(id!, { ...payload, salesChannelId, expectedVersion: campaign!.version });
       }
       setCampaign(saved);
       status.show(t('common.saved'));
@@ -307,7 +318,7 @@ export function CampaignEditor(): React.ReactElement {
   }
 
   function sendConfirmation(target: CampaignDetail): React.ReactNode {
-    const audience = describeAudience(target, channelName, tags, t);
+    const audience = describeAudience(target, channelName, tags, t, uiLanguage);
     const subjectText = target.subject;
     if (target.audienceEstimate === null) {
       return (
@@ -477,11 +488,11 @@ export function CampaignEditor(): React.ReactElement {
           <FormField label={t('campaign.field.name')} className="w-full max-w-md">
             <Input value={name} onChange={(e) => setName(e.target.value)} disabled={!canWrite} />
           </FormField>
-          <FormField label={t('campaign.field.language')} className="w-full max-w-[12rem]">
+          <FormField label={t('campaign.field.language')} className="w-full max-w-xs">
             <Select value={language} onChange={(e) => setLanguage(e.target.value)} disabled={!canWrite}>
               {languages.map((code) => (
                 <option key={code} value={code}>
-                  {code}
+                  {contentLanguageName(code, uiLanguage)}
                 </option>
               ))}
             </Select>
@@ -612,27 +623,29 @@ export function CampaignEditor(): React.ReactElement {
               onChange={(e) => setAudienceByLanguage(e.target.checked)}
               disabled={!canWrite}
             />
-            {t('campaign.filter.language', { language })}
+            {t('campaign.filter.language', { language: contentLanguageName(language, uiLanguage) })}
           </label>
-          {sendable && manyChannels && !audienceByChannel ? <p className="text-sm">{t('campaign.filter.channel.off')}</p> : null}
+          {sendable && manyChannels ? (
+            <div className="space-y-1 text-sm">
+              <p>{t('campaign.filter.channel.always')}</p>
+              {audienceByChannel ? null : <p>{t('campaign.filter.channel.off')}</p>}
+            </div>
+          ) : null}
         </fieldset>
         {/* Read out when it changes, as the choices above do not move the focus. */}
         <div role="status" className="space-y-1 text-sm">
-          {estimate ? (
+          {estimate.status === 'loading' ? <p className="text-muted-foreground">{t('campaign.estimate.loading')}</p> : null}
+          {estimate.status === 'failed' ? <p>{t('campaign.estimate.failed')}</p> : null}
+          {estimate.status === 'ready' ? (
             <>
               <p className="font-medium">
-                {tPlural('newsletter', 'campaign.estimate.count', estimate.count, { count: formatCount(estimate.count) })}
+                {tPlural('newsletter', 'campaign.estimate.count', estimate.estimate.count, { count: formatCount(estimate.estimate.count) })}
               </p>
-              {estimate.leftOut.channelUnknown > 0 ? (
-                <p className="text-muted-foreground">
-                  {t('campaign.estimate.channelUnknown', { count: formatCount(estimate.leftOut.channelUnknown) })}
+              {LEFT_OUT.filter((reason) => estimate.estimate.leftOut[reason] > 0).map((reason) => (
+                <p key={reason} className="text-muted-foreground">
+                  {t(`campaign.estimate.${reason}`, { count: formatCount(estimate.estimate.leftOut[reason]) })}
                 </p>
-              ) : null}
-              {estimate.leftOut.languageUnknown > 0 ? (
-                <p className="text-muted-foreground">
-                  {t('campaign.estimate.languageUnknown', { count: formatCount(estimate.leftOut.languageUnknown) })}
-                </p>
-              ) : null}
+              ))}
             </>
           ) : null}
         </div>

@@ -34,6 +34,8 @@ describe('newsletter — the audience filters of a campaign', () => {
   let campaigns: NewsletterCampaignService;
   let here: string;
   let there: string;
+  /** The default channel, for a campaign that names none. */
+  let home: string;
   let tagId: string;
   let code: string;
 
@@ -49,7 +51,7 @@ describe('newsletter — the audience filters of a campaign', () => {
     await db.beginTx();
     const em = () => db.em();
     provider = new InMemoryNewsletterProvider();
-    audience = new NewsletterAudienceResolver(em);
+    audience = new NewsletterAudienceResolver(em, async () => home);
     const content = new NewsletterContentService();
     dispatch = new NewsletterCampaignDispatchService({
       emFactory: em,
@@ -65,6 +67,7 @@ describe('newsletter — the audience filters of a campaign', () => {
     });
     here = await channel();
     there = await channel();
+    home = await channel();
     const tag = em().create(NewsletterTag, { code: `t-${randomUUID()}`, name: 'T' });
     await em().flush();
     tagId = tag.id;
@@ -116,7 +119,7 @@ describe('newsletter — the audience filters of a campaign', () => {
       content: { root: { props: {} }, content: [{ type: 'transactional_emails.EmailText', props: { id: 't', text: 'B' } }], zones: {} },
       ...more,
     });
-  const inHere = () => ({ type: 'tag' as const, tagIds: [tagId], channelId: here });
+  const inHere = () => ({ type: 'tag' as const, tagIds: [tagId], salesChannelId: here, byChannel: true });
   const read = (id: string) => db.em().findOneOrFail(NewsletterCampaign, { id }, { refresh: true });
 
   describe('who passes', () => {
@@ -135,16 +138,22 @@ describe('newsletter — the audience filters of a campaign', () => {
       await db.em().flush();
 
       expect((await audience.resolve(inHere())).sort()).toEqual([inside, both].sort());
-      expect(await audience.estimate(inHere())).toEqual({ count: 2, leftOut: { channelUnknown: 1, languageUnknown: 0 } });
+      expect(await audience.estimate(inHere())).toEqual({
+        count: 2,
+        leftOut: { otherChannel: 1, channelUnknown: 1, consentMissing: 3, languageUnknown: 0 },
+      });
     });
 
     it('takes the language of the subscriber, and leaves out an unknown one', async () => {
       const polish = await person('pl', { language: 'pl-PL' });
       await person('en', { language: 'en-US' });
       await person('unknown');
-      const target = { type: 'tag' as const, tagIds: [tagId], language: 'pl-PL' };
+      const target = { type: 'tag' as const, tagIds: [tagId], salesChannelId: null, language: 'pl-PL' };
       expect(await audience.resolve(target)).toEqual([polish]);
-      expect(await audience.estimate(target)).toEqual({ count: 1, leftOut: { channelUnknown: 0, languageUnknown: 1 } });
+      expect(await audience.estimate(target)).toEqual({
+        count: 1,
+        leftOut: { otherChannel: 0, channelUnknown: 0, consentMissing: 0, languageUnknown: 1 },
+      });
     });
 
     it('asks for both when both are on, in a manual group too', async () => {
@@ -155,7 +164,7 @@ describe('newsletter — the audience filters of a campaign', () => {
       const grouped = await campaigns.setGroup(campaign.id, [match, wrongLanguage, wrongChannel]);
       expect(grouped.audienceEstimate).toBe(1);
       const estimate = { targetType: 'group' as const, subscriberIds: [match, wrongLanguage, wrongChannel], language: 'pl-PL', salesChannelId: here };
-      expect((await campaigns.estimateAudience(estimate)).count).toBe(3);
+      expect((await campaigns.estimateAudience(estimate)).count).toBe(2);
       expect((await campaigns.estimateAudience({ ...estimate, audienceByChannel: true })).count).toBe(2);
       expect((await campaigns.estimateAudience({ ...estimate, audienceByChannel: true, audienceByLanguage: true })).count).toBe(1);
       expect((await campaigns.estimateAudience({ ...estimate, subscriberIds: [] })).count).toBe(0);
@@ -164,13 +173,70 @@ describe('newsletter — the audience filters of a campaign', () => {
       expect(provider.sent).toHaveLength(1);
     });
 
-    it('changes nothing for a campaign with both off, whatever its channel and language', async () => {
-      await person('a', { language: 'en-US', consents: [there] });
-      await person('b');
-      const campaign = await draft({ salesChannelId: here });
-      expect(campaign).toMatchObject({ audienceByChannel: false, audienceByLanguage: false, audienceEstimate: 2, audienceLeftOut: { channelUnknown: 0, languageUnknown: 0 } });
+    /** Name, channels of the consents, language; then who gets a campaign of `here` with no filter, by channel, by language, by both. */
+    const PEOPLE: ReadonlyArray<[string, () => Array<string | null>, string | null, boolean, boolean, boolean, boolean]> = [
+      ['no consent', () => [], 'pl-PL', true, false, true, false],
+      ['no consent, no language', () => [], null, true, false, false, false],
+      ['unknown channel', () => [null], 'pl-PL', true, false, true, false],
+      ['unknown channel, no language', () => [null], null, true, false, false, false],
+      ['unknown and other channel', () => [null, there], 'pl-PL', true, false, true, false],
+      ['other channel', () => [there], 'pl-PL', false, false, false, false],
+      ['two other channels', () => [there, home], 'pl-PL', false, false, false, false],
+      ['other channel, no language', () => [there], null, false, false, false, false],
+      ['this channel', () => [here], 'pl-PL', true, true, true, true],
+      ['this channel, no language', () => [here], null, true, true, false, false],
+      ['this channel, other language', () => [here], 'en-US', true, true, false, false],
+      ['both channels', () => [there, here], 'pl-PL', true, true, true, true],
+      ['this and an unknown channel', () => [here, null], 'pl-PL', true, true, true, true],
+    ];
+
+    it.each([
+      ['no filter', false, false, 3],
+      ['the channel', true, false, 4],
+      ['the language', false, true, 5],
+      ['both', true, true, 6],
+    ] as const)('counts exactly those the campaign goes to: %s', async (_name, audienceByChannel, audienceByLanguage, column) => {
+      const expected: string[] = [];
+      for (const one of PEOPLE) {
+        const id = await person(one[0].replaceAll(/[ ,]+/g, '-'), { consents: one[1](), language: one[2] });
+        if (one[column]) expected.push(id);
+      }
+      const campaign = await draft({ salesChannelId: here, audienceByChannel, audienceByLanguage });
+      expect(campaign.audienceEstimate).toBe(expected.length);
+      const { otherChannel, channelUnknown, consentMissing, languageUnknown } = campaign.audienceLeftOut!;
+      const otherLanguage = audienceByLanguage ? 1 : 0;
+      expect(expected.length + otherChannel + channelUnknown + consentMissing + languageUnknown + otherLanguage).toBe(PEOPLE.length);
+      expect([otherChannel, channelUnknown, consentMissing]).toEqual(audienceByChannel ? [3, 3, 2] : [3, 0, 0]);
+
+      for (const { id } of await db.em().find(NewsletterSubscriber, {})) {
+        const rules = { salesChannelId: here, byChannel: audienceByChannel, ...(audienceByLanguage ? { language: 'pl-PL' } : {}) };
+        if (await db.em().count(NewsletterSubscriberTag, { subscriberId: id, tagId })) {
+          expect(await audience.passes(rules, id)).toBe(expected.includes(id));
+        }
+      }
       await campaigns.send(campaign.id, campaign.version);
-      expect(provider.sent).toHaveLength(2);
+      const records = await db.em().find(NewsletterSendRecord, { campaignId: campaign.id });
+      expect(records.map((r) => r.subscriberId).sort()).toEqual(expected.sort());
+      expect(provider.sent).toHaveLength(expected.length);
+    });
+
+    it('takes a campaign without a channel for one of the default channel', async () => {
+      const inDefault = await person('home', { consents: [home] });
+      await person('there', { consents: [there] });
+      const campaign = await draft();
+      expect(campaign).toMatchObject({ audienceEstimate: 1, audienceLeftOut: { otherChannel: 1, channelUnknown: 0, consentMissing: 0 } });
+      await campaigns.send(campaign.id, campaign.version);
+      expect((await db.em().find(NewsletterSendRecord, { campaignId: campaign.id })).map((r) => r.subscriberId)).toEqual([inDefault]);
+    });
+
+    it('writes no more to somebody whose consent of this channel is gone by their turn, with the filter off too', async () => {
+      const reader = await person('reader', { consents: [here, there] });
+      const campaign = await draft({ salesChannelId: here });
+      await db.em().nativeUpdate(NewsletterCampaign, { id: campaign.id }, { status: 'sending' });
+      const [record] = await dispatch.planCampaign(campaign.id);
+      await db.em().nativeUpdate(NewsletterSubscriberConsent, { subscriberId: reader, salesChannelId: here }, { withdrawnAt: new Date() });
+      expect(await dispatch.sendRecord(record!, campaign.id)).toBe('skipped');
+      expect(provider.sent).toHaveLength(0);
     });
   });
 
@@ -191,6 +257,38 @@ describe('newsletter — the audience filters of a campaign', () => {
       await db.em().nativeDelete(SalesChannel, { id: here });
       const saved = await campaigns.update(campaign.id, { expectedVersion: 1, salesChannelId: here, name: 'New name' });
       expect(saved).toMatchObject({ name: 'New name', salesChannelId: here });
+    });
+  });
+
+  describe('changing a scheduled campaign', () => {
+    const scheduled = async (more: Parameters<typeof draft>[0]) => {
+      const campaign = await draft(more);
+      await db.em().nativeUpdate(NewsletterCampaign, { id: campaign.id }, { status: 'scheduled' });
+      db.em().clear();
+      return campaign;
+    };
+    const empty = { statusCode: 422, code: 'NEWSLETTER_CAMPAIGN_AUDIENCE_EMPTY' };
+
+    it('is refused when its filters would reach nobody, or its channel is off', async () => {
+      await person('in', { consents: [here], language: 'pl-PL' });
+      const { id } = await scheduled({ salesChannelId: here, audienceByChannel: true });
+      await expect(campaigns.update(id, { expectedVersion: 1, salesChannelId: there })).rejects.toMatchObject(empty);
+      await expect(campaigns.update(id, { expectedVersion: 1, audienceByLanguage: true, language: 'en-US' })).rejects.toMatchObject(empty);
+      await db.em().nativeUpdate(SalesChannel, { id: there }, { active: false });
+      await expect(campaigns.update(id, { expectedVersion: 1, salesChannelId: there })).rejects.toMatchObject({ code: 'NEWSLETTER_CAMPAIGN_CHANNEL_UNAVAILABLE' });
+      expect(await read(id)).toMatchObject({ salesChannelId: here, audienceByLanguage: false, version: 1 });
+      expect(await campaigns.update(id, { expectedVersion: 1, audienceByLanguage: true })).toMatchObject({ audienceEstimate: 1, version: 2 });
+    });
+
+    it('asks the same of its manual group, and nothing of a draft', async () => {
+      const inside = await person('in', { consents: [here] });
+      const outside = await person('out');
+      const group = { targetType: 'group' as const, targetTagIds: [], salesChannelId: here, audienceByChannel: true };
+      const { id } = await scheduled(group);
+      await expect(campaigns.setGroup(id, [outside])).rejects.toMatchObject(empty);
+      expect((await campaigns.setGroup(id, [inside, outside])).audienceEstimate).toBe(1);
+      const other = await draft(group);
+      expect((await campaigns.setGroup(other.id, [outside])).audienceEstimate).toBe(0);
     });
   });
 

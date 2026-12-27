@@ -315,11 +315,15 @@ export const campaignStatsSchema = z.object({
 });
 export type CampaignStats = z.infer<typeof campaignStatsSchema>;
 
-/** Subscribers in the chosen audience a filter leaves out because the fact it asks for was never recorded. */
+/** Subscribers in the chosen audience who do not get the campaign; each is counted once, under the first reason that applies. */
 export const campaignAudienceLeftOutSchema = z.object({
-  /** An active marketing consent, but no record of the sales channel it was given in; `0` while the filter is off. */
+  /** Marketing consents given only in other sales channels than the campaign's (the default one when it has none); counted with the filter off too. */
+  otherChannel: z.number().int(),
+  /** A marketing consent, but no record of the sales channel it was given in; `0` while the channel filter is off. */
   channelUnknown: z.number().int(),
-  /** No language; `0` while the filter is off. */
+  /** No active marketing consent is recorded; `0` while the channel filter is off. */
+  consentMissing: z.number().int(),
+  /** No language; `0` while the language filter is off. */
   languageUnknown: z.number().int(),
 });
 export type CampaignAudienceLeftOut = z.infer<typeof campaignAudienceLeftOutSchema>;

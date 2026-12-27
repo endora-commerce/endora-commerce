@@ -95,6 +95,8 @@ export function createAutomationResumeQueue(
   return makeQueue<AutomationResumeJobData>(AUTOMATION_RESUME_QUEUE, redis, o);
 }
 
+const sendJobId = (recordId: string): string => `send-${recordId}`;
+
 /**
  * Queues the send of one campaign recipient. At most one such job stands for a
  * record, so a plan that runs again queues only what has none; one that is done
@@ -104,7 +106,7 @@ export function createAutomationResumeQueue(
  */
 export async function queueSend(queue: Queue<SendJobData>, data: SendJobData, taken?: SendRecordTaken): Promise<void> {
   await queue.add('send', data, {
-    ...(taken ? { delay: taken.retryInMs } : { jobId: `send-${data.recordId}` }),
+    ...(taken ? { delay: taken.retryInMs } : { jobId: sendJobId(data.recordId) }),
     removeOnComplete: true,
     removeOnFail: true,
   });
@@ -133,8 +135,8 @@ export async function scheduleCampaignRepair(queue: Queue<CampaignPlanJobData>):
   await queue.upsertJobScheduler('newsletter.campaign.repair', { every: CAMPAIGN_REPAIR_EVERY_MS }, { name: 'repair', data: {} });
 }
 
-/** The plan jobs as the campaign service uses them (issue #3545). */
-export function campaignPlanJobs(queue: Queue<CampaignPlanJobData>): CampaignPlanJobs {
+/** The plan jobs as the campaign service uses them (issue #3545), and the send jobs of the records they reserve. */
+export function campaignPlanJobs(queue: Queue<CampaignPlanJobData>, sendQueue: Queue<SendJobData>): CampaignPlanJobs {
   return {
     enqueue: (campaignId, jobId, delayMs) => queue.add('plan', { campaignId }, { jobId, ...(delayMs ? { delay: delayMs } : {}) }),
     remove: (jobId) => queue.remove(jobId),
@@ -143,6 +145,8 @@ export function campaignPlanJobs(queue: Queue<CampaignPlanJobData>): CampaignPla
       if (state === 'failed') return 'failed';
       return state === 'completed' || state === 'unknown' ? 'gone' : 'pending';
     },
+    // A send job is taken out of the queue when it is done or has failed.
+    hasSend: async (recordId) => (await sendQueue.getJobState(sendJobId(recordId))) !== 'unknown',
   };
 }
 
