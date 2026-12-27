@@ -37,6 +37,7 @@ import { Migration20261218T210555ReturnsRefundCorrectiveInvoiceAwaiting } from '
 import { Migration20261221T093810ReturnsCaseDeliveryRefused } from './20261221T093810_returns_case_delivery_refused.js';
 import { Migration20261221T133825ReturnsDeductionKindAndDebitNote } from './20261221T133825_returns_deduction_kind_and_debit_note.js';
 import { Migration20261226T082347ReturnsSettlementDecision } from './20261226T082347_returns_settlement_decision.js';
+import { Migration20261226T091959ReturnsCaseLanguage } from './20261226T091959_returns_case_language.js';
 
 export const migrations = [
   Migration20260625T144227ReturnsInit,
@@ -54,6 +55,7 @@ export const migrations = [
   Migration20261221T093810ReturnsCaseDeliveryRefused,
   Migration20261221T133825ReturnsDeductionKindAndDebitNote,
   Migration20261226T082347ReturnsSettlementDecision,
+  Migration20261226T091959ReturnsCaseLanguage,
 ];
 
 export {
@@ -72,4 +74,5 @@ export {
   Migration20261221T093810ReturnsCaseDeliveryRefused,
   Migration20261221T133825ReturnsDeductionKindAndDebitNote,
   Migration20261226T082347ReturnsSettlementDecision,
+  Migration20261226T091959ReturnsCaseLanguage,
 };

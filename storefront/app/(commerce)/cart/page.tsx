@@ -28,6 +28,7 @@ import { OrganizationModerationBanner } from '../../../components/OrganizationMo
 import { CartLine, type CartLineViewModel } from '../../../components/CartLine';
 import { CartTotals } from '../../../components/CartTotals';
 import { UpsellStrip } from '../../../components/UpsellStrip';
+import { linkedPriceLabels } from '../../../lib/linked-price';
 import { CartCouponInput } from '../../../components/CartCouponInput';
 import { CartConvertButtons } from '../../../components/CartConvertButtons';
 import { CartDroppedLinesBanner } from '../../../components/CartDroppedLinesBanner';
@@ -206,10 +207,10 @@ export default async function CartPage({
 
   // Issue #3164 — an up-sell shows its gross in a basket that shows gross prices, at its own rate; where
   // it shows the net in a basket that shows gross prices too, it says so.
-  const upsellLabels = {
-    netLabel: displayMode === 'gross_only' || displayMode === 'both' ? tForLocale(locale)('commerce.common.net') : undefined,
-    grossLabel: displayMode === 'gross_only' ? tForLocale(locale)('commerce.common.gross') : undefined,
-  };
+  const upsellLabels = linkedPriceLabels(displayMode, {
+    net: tForLocale(locale)('commerce.common.net'),
+    gross: tForLocale(locale)('commerce.common.gross'),
+  });
 
   // Issue #790 — `?listAdded=` names a list by id; the banner reads the name of the buyer's own
   // list, so a crafted link cannot put text on the page. An id that is not one shows nothing.
@@ -243,6 +244,16 @@ export default async function CartPage({
     </>
   ) : null;
 
+  // Issue #3375 — the buyer changed organization: what came along from the cart of the old one.
+  const movedCart = cart.previousOrganization ? (
+    <>
+      <div className="mb-3 rounded-md border border-line bg-surface-alt px-[14px] py-[10px] text-[13px] text-fg-soft" role="status">
+        {strings.previousOrganization(cart.previousOrganization)}
+      </div>
+      <CartDroppedLinesBanner droppedLines={cart.previousOrganization.skippedLines} strings={strings.dropped} />
+    </>
+  ) : null;
+
   // Issue #745 — `?error=` is a code; one this page does not know reads as its generic failure.
   // Issue #791 — a minimum or credit-limit refusal names the figures beside it when they are in shape.
   const errorAlert = params.error ? (
@@ -259,6 +270,7 @@ export default async function CartPage({
         <Breadcrumbs strings={strings.breadcrumbs} />
         {errorAlert}
         {previousRejection}
+        {movedCart}
         <div className="rounded-md border border-line bg-surface px-[24px] py-[48px] text-center">
           <h1 className="m-0 mb-2 text-[22px] font-semibold text-fg">{strings.heading}</h1>
           <p className="m-0 mb-[18px] text-[14px] text-muted">{strings.empty}</p>
@@ -289,6 +301,7 @@ export default async function CartPage({
       />
 
       {previousRejection}
+      {movedCart}
 
       {/* Feature 027 — approval-state banner (US4). */}
       {cart.approvalStatus ? (
@@ -759,6 +772,7 @@ function STRINGS(locale: string): {
   dropped: Parameters<typeof CartDroppedLinesBanner>[0]['strings'];
   approvalBanner: Parameters<typeof CartApprovalBanner>[0]['strings'];
   previousRejection: (reason: string | null, restored: boolean) => string;
+  previousOrganization: (moved: NonNullable<CartSummary['previousOrganization']>) => string;
   readOnlyNote: string;
   upsells: Parameters<typeof UpsellStrip>[0]['strings'];
   banner: { qrCreated: string; listAdded: (listName: string) => string };
@@ -854,6 +868,7 @@ function STRINGS(locale: string): {
       reasonNotPurchasable: t('commerce.cart.dropped.reason.notPurchasable'),
       reasonOutOfStock: t('commerce.cart.dropped.reason.outOfStock'),
       reasonNoPriceInCustomerList: t('commerce.cart.dropped.reason.noPriceInCustomerList'),
+      reasonCompositeProduct: t('commerce.cart.dropped.reason.compositeProduct'),
       reasonRemovedByConversion: t('commerce.cart.dropped.reason.removedByConversion'),
       reasonBelowMinimum: (minimum: number | undefined) => droppedBelowMinimumReason(minimum, locale),
     },
@@ -874,10 +889,20 @@ function STRINGS(locale: string): {
           : t('commerce.cart.approval.previousRejected'),
         ...(restored ? [t('commerce.cart.approval.previousRejectedRestored')] : []),
       ].join(' '),
+    previousOrganization: ({ carriedLineCount, quoteLeftBehind, creationNotAllowed }) => {
+      if (creationNotAllowed) return t('commerce.cart.previousOrganization.creationNotAllowed');
+      if (quoteLeftBehind) return t('commerce.cart.previousOrganization.quote');
+      return t(
+        carriedLineCount > 0
+          ? 'commerce.cart.previousOrganization.carried'
+          : 'commerce.cart.previousOrganization.nothingCarried',
+      );
+    },
     readOnlyNote: t('commerce.cart.readOnlyNote'),
     upsells: {
       heading: t('commerce.cart.upsells.heading'),
       noPriceLabel: t('commerce.common.priceOnRequest'),
+      fromVariantsLabel: t('product.priceFromVariants'),
     },
     banner: {
       qrCreated: t('commerce.cart.banner.qrCreated'),

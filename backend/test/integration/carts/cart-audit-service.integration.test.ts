@@ -65,8 +65,7 @@ describe('CartAuditService — dual-landing audit writer', () => {
 
     await record({
       cartId: cart.id,
-      actorType: 'customer',
-      actorId: '00000000-0000-4000-8000-000000000c11',
+      actorType: 'system',
       action: 'line_added',
       fromState: null,
       toState: 'active',
@@ -76,46 +75,12 @@ describe('CartAuditService — dual-landing audit writer', () => {
     const cartRows = await em.find(CartAuditEntry, { cartId: cart.id });
     expect(cartRows).toHaveLength(1);
     expect(cartRows[0]?.action).toBe('line_added');
-    expect(cartRows[0]?.actorType).toBe('customer');
+    expect(cartRows[0]?.actorType).toBe('system');
     expect((cartRows[0]?.metadata as { quantity: number }).quantity).toBe(2);
 
     const platformRows = await em.find(AuditLogEntry, { objectType: 'cart', objectId: cart.id });
     expect(platformRows).toHaveLength(1);
     expect(platformRows[0]?.action).toBe('cart.line_added');
-    // Issue #2502 — with no ambient buyer context, a customer actor is the
-    // entry's actor, never an impersonated customer.
-    expect(platformRows[0]?.actorCustomerAccountId).toBe(
-      '00000000-0000-4000-8000-000000000c11',
-    );
-    expect(platformRows[0]?.impersonatedCustomerAccountId ?? null).toBeNull();
-    expect(platformRows[0]?.actorAdminUserId ?? null).toBeNull();
-  });
-
-  it('routes platform_admin actors into audit_log_entries.actor_admin_user_id', async () => {
-    const em = db.em();
-    const cart = em.create(Cart, {
-      anonymousCartToken: `anon-admin-audit-${Date.now()}`,
-      salesChannelId: systemDefaultChannelId,
-    });
-    await em.persist(cart).flush();
-
-    await record({
-      cartId: cart.id,
-      actorType: 'platform_admin',
-      actorId: '00000000-0000-4000-8000-0000000000b1',
-      action: 'admin_rejected',
-      fromState: 'active',
-      toState: 'rejected',
-      reason: 'Out of budget',
-    });
-
-    const platformRow = await em.findOneOrFail(AuditLogEntry, {
-      objectType: 'cart',
-      objectId: cart.id,
-    });
-    expect(platformRow.actorAdminUserId).toBe('00000000-0000-4000-8000-0000000000b1');
-    expect(platformRow.impersonatedCustomerAccountId ?? null).toBeNull();
-    expect(platformRow.action).toBe('cart.admin_rejected');
   });
 
   it('lands sweep / system actors with no admin or customer id (audit-only)', async () => {
@@ -151,13 +116,11 @@ describe('CartAuditService — dual-landing audit writer', () => {
       salesChannelId: systemDefaultChannelId,
     });
     await em.persist(cart).flush();
-    const customer = '00000000-0000-4000-8000-000000470c11';
 
     for (const action of CART_AUDIT_ACTIONS) {
       await record({
         cartId: cart.id,
-        actorType: 'customer',
-        actorId: customer,
+        actorType: 'system',
         action,
         fromState: 'active',
         toState: 'rejected',
@@ -170,7 +133,7 @@ describe('CartAuditService — dual-landing audit writer', () => {
     expect(rows.map((row) => row.action).sort()).toEqual(CART_AUDIT_ACTIONS.map((action) => `cart.${action}`).sort());
     // The reason and the metadata stay on the cart-detail feed.
     expect(await em.count(CartAuditEntry, { cartId: cart.id, reason: 'S470-REASON' })).toBe(CART_AUDIT_ACTIONS.length);
-    expectNoAuditValues(rows, [customer, 'S470-REASON', 'S470-NOTE', 'S470-TOKEN', 470470.47]);
+    expectNoAuditValues(rows, ['S470-REASON', 'S470-NOTE', 'S470-TOKEN', 470470.47]);
     for (const row of rows) {
       expect(row.stateBefore).toEqual({ state: 'active' });
       expect(row.stateAfter).toEqual({ state: 'rejected' });

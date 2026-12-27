@@ -28,11 +28,13 @@ import { requireModuleLayout } from '../../../scripts/lib/module-roots.js';
  *   cause runs as the child Command `cart.approval_resubmission_required`;
  *   `CartAuditService.record`, which only they called, is gone.
  *
- * None of those units is ledgered or reported. What stays ledgered is the
- * hand-written re-arm (`reArmWithin`), which the coupon, the payer choice, the
- * placement price refresh and the reorder seeding still stage on their own
- * manager, and the writer it shares with the abandonment sweep and the cascade
- * (`CartAuditService.recordWithin`) — and nothing else.
+ * - the coupon, the payer choice, the placement price refresh and the reorder
+ *   seeding run the same Command for a cart in approval
+ *   (`CartApprovalService.writeContents`), which writes the change too;
+ * - `CartAuditService.recordWithin` is the recorder of the system's own steps —
+ *   the abandonment sweep and the cascade — and is marked as one.
+ *
+ * None of those units is ledgered or reported, and nothing else in the module is.
  */
 const MODULE_LAYOUT = await requireModuleLayout('[check-command-coverage]');
 const PREFIX = 'packages/modules/carts/';
@@ -57,11 +59,6 @@ const DRAINED = [
   `${SERVICES}/cart-service.ts:updateItem`,
 ];
 
-const STILL_LEDGERED = [
-  `${SERVICES}/cart-approval-service.ts:reArmWithin`,
-  `${SERVICES}/cart-audit-service.ts:recordWithin`,
-];
-
 describe('check:command-coverage — carts decisions and line writes drained (#2474)', () => {
   const sources = new Map(
     MODULE_LAYOUT.moduleWalkRoots.flatMap((root) =>
@@ -78,15 +75,15 @@ describe('check:command-coverage — carts decisions and line writes drained (#2
     }
   });
 
-  it('holds no ledger entry for the drained units, and only the hand-written re-arm and its writer otherwise', () => {
+  it('holds no ledger entry for the module', () => {
     const module = Object.keys(HAND_WRITTEN_AUDIT_TO_DRAIN).filter((key) => key.startsWith(PREFIX));
-    expect(module.filter((key) => DRAINED.includes(key))).toEqual([]);
-    expect(module.sort()).toEqual([...STILL_LEDGERED].sort());
+    expect(module).toEqual([]);
   });
 
-  it('reports nothing in the module, and ledgers only the hand-written re-arm and its writer', () => {
+  it('reports none of the drained units, and nothing else in the module', () => {
     const verdict = judgeCommandCoverage(sources);
     expect(verdict.findings.map((f) => `${f.filePath}:${f.method} → ${f.kind}`)).toEqual([]);
-    expect(verdict.ledgered.map((f) => `${f.filePath}:${f.method}`).sort()).toEqual([...STILL_LEDGERED].sort());
+    expect(verdict.ledgered).toEqual([]);
+    expect(DRAINED.every((key) => sources.has(key.slice(0, key.lastIndexOf(':'))))).toBe(true);
   });
 });

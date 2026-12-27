@@ -83,6 +83,7 @@ import {
   type OwnerReadChecks,
 } from './services/owner-read-permissions.js';
 import { TaskPriorityService } from './services/priority-service.js';
+import { TaskPersonLookupService } from './services/person-lookup-service.js';
 import { TaskRecordLinkService } from './services/record-link-service.js';
 import { TaskReminderService } from './services/reminder-service.js';
 import { createTaskRecordOwners, type TaskRecordOwners } from './services/record-owners.js';
@@ -149,6 +150,7 @@ interface TasksCradle {
   readonly tasksReferenceService: TaskReferenceService;
   readonly tasksMentionService: TaskMentionService;
   readonly tasksDocumentLookupService: TaskDocumentLookupService;
+  readonly tasksPersonLookupService: TaskPersonLookupService;
   readonly tasksPriorityService: TaskPriorityService;
   readonly tasksTagService: TaskTagService;
   readonly tasksAttachmentService: TaskAttachmentService;
@@ -288,6 +290,17 @@ export function registerModule(ctx: ModuleContext): void {
             notifier: tasksNotifier,
           }),
       )
+      .singleton(),
+    tasksPersonLookupService: ctx
+      .asFunction(({ emFactory, tasksVisibility }: TasksCradle) => {
+        const i18n = lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService');
+        return new TaskPersonLookupService({
+          emFactory,
+          visibility: tasksVisibility,
+          adminUsers: lazyPort<AdminUserReadPort>(ctx, 'adminUserReadPort'),
+          translate: (key, language) => i18n.translate('tasks', key, language),
+        });
+      })
       .singleton(),
     tasksDocumentLookupService: ctx
       .asFunction(
@@ -435,6 +448,7 @@ export function registerModule(ctx: ModuleContext): void {
       historyService: cradle.tasksHistoryService,
       mentionService: cradle.tasksMentionService,
       documentLookupService: cradle.tasksDocumentLookupService,
+      personLookupService: cradle.tasksPersonLookupService,
       recordLinkService: cradle.tasksRecordLinkService,
       contexts: cradle.taskContextRegistry,
       cardFields: cradle.tasksBoardCardFieldService,

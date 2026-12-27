@@ -4,6 +4,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   Migration20261110T135922OrganizationsPersonalTaxIdRemoval,
   Migration20261110T183238OrganizationsTaxIdNormalise,
+  Migration20261125T082019OrganizationsMergePointer,
 } from '@endora-commerce/mod-organizations/migrations';
 import { setupTestDb, type TestDb } from '../../helpers/test-db.js';
 
@@ -119,6 +120,11 @@ describe('organizations — M1: personal organizations lose the synthetic tax ID
   beforeEach(async () => {
     em = await db.beginTx();
     notices = [];
+    // The newest first, as a rollback past it does: a merged organization another file of the run
+    // left holds no tax ID, and its `down()` gives it one the `not null` below accepts.
+    const mergePointer = new Migration20261125T082019OrganizationsMergePointer(em.getDriver(), em.config);
+    await mergePointer.down();
+    for (const query of mergePointer.getQueries()) await em.execute(query as string);
     // M4 (`organizations_tax_id_normalised`) refuses the lower-case
     // placeholders M1's pre-feature shape holds; a rollback drops it first.
     const normalise = new Migration20261110T183238OrganizationsTaxIdNormalise(em.getDriver(), em.config);

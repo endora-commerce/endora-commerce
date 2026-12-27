@@ -225,7 +225,7 @@ describe('AttributesManager — the scopable flag (feature 174, FR-012, R15)', (
     await waitFor(() => expect(patchSpy).toHaveBeenCalledTimes(1));
     expect(patchSpy.mock.calls[0]?.[1]).toMatchObject({ scopable: true });
     expect(getSpy.mock.calls.some(([p]) => String(p).startsWith(PREVIEW_PREFIX))).toBe(false);
-    expect(screen.queryByRole('dialog')).toBeNull();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
   it('the dialog is labelled, described, and takes focus', async () => {

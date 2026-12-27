@@ -35,7 +35,7 @@ import type {
 import { pickLocalized, unitPriceDisplayText } from '@endora-commerce/contracts';
 import { messageLanguageOf } from '@endora-commerce/platform/kernel';
 import { AssetByteFetcher } from './asset-byte-fetcher.js';
-import { filterRowsByMode, imageDataUri, pickOrientation } from './comparison-pdf-shared.js';
+import { filterRowsByMode, imageDataUri, pickOrientation, printedPrice } from './comparison-pdf-shared.js';
 
 /**
  * `ComparisonPdfRenderer` — feature 007 / US4 / T055.
@@ -140,7 +140,8 @@ export class ComparisonPdfRenderer {
       }),
     );
 
-    const headerRow = buildHeaderRow(view.products, productImages, placeholder);
+    const priceWords = { net: await translate('pdf.price.net'), gross: await translate('pdf.price.gross') };
+    const headerRow = buildHeaderRow(view.products, productImages, priceWords, placeholder);
     const bodyRows = visibleRows.map((row) => buildBodyRow(row, language ?? null));
 
     const tableBody: TableCell[][] = [headerRow, ...bodyRows];
@@ -214,6 +215,7 @@ export { filterRowsByMode, pickOrientation };
 function buildHeaderRow(
   products: ComparisonProductSummary[],
   images: Array<string | null>,
+  priceWords: { net: string; gross: string },
   placeholder?: { columns: ReadonlySet<number>; name: string },
 ): TableCell[] {
   const head: TableCell = { text: '', style: 'attrLabel' };
@@ -224,9 +226,10 @@ function buildHeaderRow(
       stack.push({ image: dataUri, fit: [120, 120], alignment: 'center' });
     }
     stack.push({ text: placeholder?.columns.has(idx) ? placeholder.name : p.name, style: 'productName', alignment: 'center' });
+    const price = printedPrice(p);
     stack.push({
       // A unit price: its significant places, up to four (owner ruling of 2026-10-25).
-      text: p.price ? `${unitPriceDisplayText(p.price.amount)} ${p.price.currency}` : '—',
+      text: price ? `${unitPriceDisplayText(price.amount)} ${price.currency}${price.kind ? ` ${priceWords[price.kind]}` : ''}` : '—',
       style: 'productPrice',
       alignment: 'center',
     });

@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import type { EntityManager } from '@mikro-orm/postgresql';
 import { ERROR_CODES } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
+import type { Command, CommandContext } from '@endora-commerce/platform/commands';
 import { CartBuyingForService } from './cart-buying-for.js';
 import { CartApprovalService } from './cart-approval-service.js';
-import type { CartAuditService } from './cart-audit-service.js';
 import type { CartApprovalStatus } from '../entities/cart.entity.js';
 
 /**
@@ -72,12 +71,17 @@ function harness(opts: { terms?: 'buyer' | 'payer'; usable?: boolean; approvalSt
       return out;
     },
   };
-  // The approval re-arm a content change stages beside it, with the rows it records observed.
+  // The Command that writes a change of a cart in approval, with the history rows it stages observed.
   const recorded: Array<Record<string, unknown>> = [];
+  const tx = {
+    findOne: async () => cart,
+    find: async () => items,
+    create: (_entity: unknown, data: Record<string, unknown>) => data,
+    persist: (row: Record<string, unknown>) => void recorded.push(row),
+  };
+  const run = async (command: Command<unknown>) => (await command.run({ em: tx } as unknown as CommandContext)).result;
   const approval = new CartApprovalService(
-    (() => em) as unknown as () => EntityManager,
-    { recordWithin: (_em: unknown, rows: Array<Record<string, unknown>>) => recorded.push(...rows) } as unknown as CartAuditService,
-    ...([{}, {}, {}, {}, {}, {}] as unknown as [never, never, never, never, never, never]),
+    ...([() => em, {}, {}, {}, {}, {}, {}, { run }] as unknown as ConstructorParameters<typeof CartApprovalService>),
   );
   const service = new CartBuyingForService({
     emFactory: () => em as never,
@@ -178,8 +182,8 @@ describe('CartBuyingForService', () => {
         toState: 'pending',
       }),
     ]);
-    // The transition is written by the flush that writes the new payer.
-    expect(flushed()).toBe(1);
+    // The new payer is written by the Command that makes the transition, not on the caller's manager.
+    expect(flushed()).toBe(0);
   });
 
   it('an approved cart returns to pending approval when its payer is cleared', async () => {

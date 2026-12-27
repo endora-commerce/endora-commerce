@@ -153,9 +153,11 @@ export function makeActivateAutomationCommand(input: {
         });
       }
       const before = automationSnapshot(a);
+      const wasPaused = a.status === 'paused';
       a.status = 'active';
       a.version += 1;
       await em.flush();
+      if (wasPaused) await makeDueNow(em, a.id);
       return { result: a, before, after: automationSnapshot(a) };
     },
   };
@@ -206,6 +208,21 @@ async function moveWaitingRuns(em: EntityManager, automationId: string, before: 
        from (values ${moves.map(() => '(?::int, ?::int)').join(', ')}) as move("from", "to")
       where r.automation_id = ? and r.status = 'active' and r.current_step = move."from"`,
     [...moves.flatMap((move) => [move.from, move.to]), automationId],
+    'run',
+    em.getTransactionContext(),
+  );
+}
+
+/**
+ * A step that fell due during the pause is due from the activation: the pause
+ * held it, so it does not count as late (issue #3185).
+ */
+async function makeDueNow(em: EntityManager, automationId: string): Promise<void> {
+  const now = new Date();
+  await em.getConnection().execute(
+    `update newsletter_automation_runs set next_step_at = ?, updated_at = now()
+      where automation_id = ? and status = 'active' and coalesce(next_step_at, created_at) < ?`,
+    [now, automationId, now],
     'run',
     em.getTransactionContext(),
   );

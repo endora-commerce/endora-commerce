@@ -3,6 +3,7 @@ import type { AssetReadPort, CustomerAccountReadPort, OrderRecord, ReturnCaseCom
 
 import {
   createAssetImageLoader,
+  createPayerNoticeResolver,
   createRecipientEmailResolver,
   createReturnRefundsLookup,
 } from './cross-module-context.js';
@@ -63,6 +64,28 @@ describe('createRecipientEmailResolver', () => {
     await expect(createRecipientEmailResolver(accounts)(ORDER)).rejects.toThrow(
       /MODULE_DISABLED|disabled/,
     );
+  });
+});
+
+describe('createPayerNoticeResolver', () => {
+  const recipients = vi.fn(async () => [{ customerAccountId: 'p1', email: 'p@example.com' }]);
+  const port = () => ({ recipientsOf: recipients, orderPagePath: (id: string) => `/paid-orders/${id}` });
+  const paid = { id: 'o1', payerOrganizationId: 'org-y' } as unknown as OrderRecord;
+
+  it("answers the payer's people and their page", async () => {
+    await expect(createPayerNoticeResolver(() => true, port)(paid)).resolves.toEqual({
+      recipients: [{ customerAccountId: 'p1', email: 'p@example.com' }],
+      orderPagePath: '/paid-orders/o1',
+    });
+    expect(recipients).toHaveBeenCalledWith('org-y');
+  });
+
+  it('answers null without a payer, and with related_payers off, resolving nothing', async () => {
+    const never = () => {
+      throw new ModuleDisabledError('related_payers');
+    };
+    await expect(createPayerNoticeResolver(() => false, never)(paid)).resolves.toBeNull();
+    await expect(createPayerNoticeResolver(() => true, never)({ id: 'o1', payerOrganizationId: null } as never)).resolves.toBeNull();
   });
 });
 

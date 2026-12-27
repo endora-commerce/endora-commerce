@@ -4,12 +4,14 @@ import type {
   AssetReadPort,
   CustomerAccountReadPort,
   OrderRecord,
+  PaidOrderRecipientsPort,
   ReturnCaseCommandPort,
   ReturnRefundReadPort,
   UnfinishedSettlementReadPort,
 } from '@endora-commerce/contracts';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
 import type { LoadAssetImage } from '../pdf-components/embed-logo-images.js';
+import type { PayerNotice } from './invoice-email-dispatch.js';
 import type { ReturnRefundsLookup } from './invoice-service.js';
 
 /**
@@ -49,6 +51,25 @@ export function createRecipientEmailResolver(
 ): (order: OrderRecord) => Promise<string | null> {
   return async (order) =>
     (await accounts.findById(order.placedByCustomerAccountId))?.email ?? null;
+}
+
+/**
+ * Issue #3387 — who at the order's payer the invoice e-mail also goes to, and the page they read
+ * the order on. `null` when the buyer pays itself, or `related_payers` is absent (a
+ * `degrades-without` dependency of this manifest).
+ */
+export function createPayerNoticeResolver(
+  isPresent: (moduleId: string) => boolean,
+  recipients: () => PaidOrderRecipientsPort,
+): (order: OrderRecord) => Promise<PayerNotice | null> {
+  return async (order) => {
+    if (!order.payerOrganizationId || !isPresent('related_payers')) return null;
+    const port = recipients();
+    return {
+      recipients: await port.recipientsOf(order.payerOrganizationId),
+      orderPagePath: port.orderPagePath(order.id),
+    };
+  };
 }
 
 /**

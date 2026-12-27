@@ -45,7 +45,7 @@ export interface CustomerContext {
 export interface ConversionSkip {
   itemId: string;
   productId: string;
-  reason: 'product_archived' | 'variant_unavailable' | 'product_not_found' | 'below_minimum';
+  reason: 'product_archived' | 'variant_unavailable' | 'product_not_found' | 'below_minimum' | 'composite_product';
   /** Feature 155 — on `below_minimum`: the minimum the line missed. */
   minimum?: number;
 }
@@ -416,6 +416,9 @@ export class ShoppingListService {
           // the same skip a deleted product gets, so the two cannot be told
           // apart (FR-035, threat F1) — never a name, never a minimum.
           skipped.push({ itemId: item.id, productId: item.productId, reason: 'product_not_found' });
+        } else if (outcome.error.code === ERROR_CODES.CART_PRODUCT_COMPOSITE) {
+          // Issue #3376 — named, so the buyer adds the set from its product page.
+          skipped.push({ itemId: item.id, productId: item.productId, reason: 'composite_product' });
         } else {
           // Anything else was thrown by `addItem` before the batch, and still
           // is — with its details, so the answer is the one `addItem` gave.

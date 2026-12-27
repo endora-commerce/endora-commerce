@@ -6,8 +6,8 @@ import { setupBackendServer, teardownBackendServer, type BackendServerHandle } f
 
 /**
  * `specs/213-url-redirects/` T041c — one whole-type pass of the category reconcile: the drain of
- * type `category` with `'*'` pending, which is what a category's `sales_channels.membership_changed`
- * or `category.deleted.v1` asks for. It pages catalog's `category` source (`listAddresses`) on
+ * type `category` with `'*'` pending, which is what `category.deleted.v1` asks for; and of one
+ * channel's pass, which a category's `sales_channels.membership_changed` asks for (issue #2966). It pages catalog's `category` source (`listAddresses`) on
  * every active channel and compares with `url_redirect_known_addresses`.
  *
  * The tree has four levels, 5 roots × 6 × 6 × 10 = 2 015 categories, on three channels in two
@@ -42,8 +42,9 @@ describe.skipIf(!shouldRun)('url_redirects category reconcile — one whole-type
   const reconcile = () =>
     h.container.resolve<{ drain(entityType: string): Promise<{ pages: number; recorded: number; deferred: number }> }>('urlRedirectReconcileService');
 
-  async function wholeTypePass(label: string): Promise<{ ms: number; compared: number; recorded: number }> {
-    await h.redis.sadd(`${prefix}reconcile-pending:category`, '*');
+  async function wholeTypePass(label: string, channelId?: string): Promise<{ ms: number; compared: number; recorded: number }> {
+    if (channelId === undefined) await h.redis.sadd(`${prefix}reconcile-pending:category`, '*');
+    else await h.redis.sadd(`${prefix}reconcile-pending-channels:category`, channelId);
     const known = async () => Number((await sql<Array<{ n: string }>>(`select count(*)::text as n from url_redirect_known_addresses where entity_type = 'category'`))[0]!.n);
     const started = performance.now();
     const report = await reconcile().drain('category');
@@ -154,6 +155,11 @@ describe.skipIf(!shouldRun)('url_redirects category reconcile — one whole-type
     const median = [...steady].map((pass) => pass.ms).sort((a, b) => a - b)[1]!;
     console.warn(`[category reconcile bench] steady median: ${(median / 1000).toFixed(2)} s`);
 
-    for (const pass of [first, ...steady]) expect(pass.ms).toBeLessThan(budgetMs);
+    const one = [];
+    for (let run = 1; run <= 3; run += 1) one.push(await wholeTypePass(`one channel ${run} (nothing changed)`, channels.full));
+    const oneMedian = [...one].map((pass) => pass.ms).sort((a, b) => a - b)[1]!;
+    console.warn(`[category reconcile bench] one channel median: ${(oneMedian / 1000).toFixed(2)} s`);
+
+    for (const pass of [first, ...steady, ...one]) expect(pass.ms).toBeLessThan(budgetMs);
   }, 900_000);
 });
