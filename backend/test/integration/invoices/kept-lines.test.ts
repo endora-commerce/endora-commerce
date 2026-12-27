@@ -554,6 +554,31 @@ describe('invoices — an invoice issued after a return is at full value, and co
     await expectMoneyIdentity(orderId, '30.00');
   });
 
+  // Issue #3406 — what is kept, counted anew, rounds to 1452.48; the return of a free line refunded nothing.
+  it('a free line returned for 0.00: the proforma stays at the 1452.47 that was paid', async () => {
+    const { orderId, widget, gadget } = await seedOrder();
+    await withSystemScope('test: one line free, one of three units of the other', async () => {
+      const em = h.em().fork();
+      Object.assign(await em.findOneOrFail(Order, { id: orderId }), {
+        subtotal: '3614.81',
+        taxTotal: '107.59',
+        discountTotal: '2451.52',
+        total: '1452.47',
+      });
+      Object.assign(await em.findOneOrFail(OrderItem, { id: widget }), {
+        quantity: 1, unitPrice: '1597.49', taxRate: '0.0800', lineTotal: '1725.29', discountAmount: '1725.29', discountNet: '1597.49',
+      });
+      Object.assign(await em.findOneOrFail(OrderItem, { id: gadget }), {
+        quantity: 3, unitPrice: '672.44', taxRate: '0.0800', lineTotal: '2178.71', discountAmount: '726.23', discountNet: '672.44',
+      });
+      await em.flush();
+    });
+    await settleReturn(orderId, widget, 1, 'refund');
+    const res = await issueRaw(orderId, 'proforma');
+    expect(res.statusCode, res.body).toBe(201);
+    expect((res.json() as { data: IssuedInvoice }).data).toMatchObject({ grossTotal: 1452.47, netTotal: 1344.88 });
+  });
+
   // Issue #854, owner ruling of 2026-11-07 — the amount withheld on a return is
   // part of the goods' price, at the goods' VAT rate. Since #2787 it simply
   // stays on the full-value invoice: the correction credits only what was

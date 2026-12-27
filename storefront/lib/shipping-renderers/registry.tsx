@@ -25,6 +25,11 @@ export interface ShippingMethodRenderProps {
   defaultChecked: boolean;
   /** Active storefront locale for renderer copy (a pickup-point search, say). */
   locale?: string;
+  /**
+   * The buyer sees net prices. A method's price is gross, so a renderer that
+   * shows it should then say so (issue #904).
+   */
+  pricesNet?: boolean;
 }
 
 export type ShippingMethodRenderer = (props: ShippingMethodRenderProps) => ReactNode;
@@ -33,6 +38,7 @@ export const DefaultShippingMethodRenderer: ShippingMethodRenderer = ({
   method,
   defaultChecked,
   locale = 'en-US',
+  pricesNet = false,
 }) => {
   const t = tForLocale(locale);
   return (
@@ -45,7 +51,7 @@ export const DefaultShippingMethodRenderer: ShippingMethodRenderer = ({
       />{' '}
       {methodName(method.name, locale)}
       {method.cost.amount > 0 ? (
-        <span className="muted">{` — ${method.cost.amount.toFixed(2)} ${method.cost.currency}`}</span>
+        <span className="muted">{` — ${method.cost.amount.toFixed(2)} ${method.cost.currency}${pricesNet ? ` ${t('commerce.common.gross')}` : ''}`}</span>
       ) : (
         <span className="muted">{` — ${t('checkout.shipping.free')}`}</span>
       )}
