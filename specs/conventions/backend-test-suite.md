@@ -174,7 +174,10 @@ over their own fixture trees in their hooks — the fixture's `prefetch`, throug
 so a file's trees share one pool — and each case then reads the result of the spawn it used to
 make itself, identical script, arguments and tree; a request two cases shared is spawned once.
 Measured on a 16-thread machine (2026-10-20): **410 s → 101 s**. One file per fixture tree is
-what lets the workers run the three side by side; no spawn pass is shared between files.
+what lets the workers run the three side by side; no spawn pass is shared between files. Every
+spawned check carries Node's compile cache (`NODE_COMPILE_CACHE`, set by `checkRunner`), which
+measurably shortens the files whose spawns are dominated by loading rather than analysis — the
+measurement is beside the setting.
 The hook budget is the per-spawn budget the cases carried, once per round of the pool, so a CI
 run at one gets what it had. The rule for a caller: only spawns that read a tree nothing writes
 to may be prefetched, and `run` reuses **only** prefetched results — a test that changes the

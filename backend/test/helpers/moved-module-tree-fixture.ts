@@ -64,6 +64,35 @@ const REPO_ROOT = join(BACKEND_ROOT, '..');
 const TSX = join(BACKEND_ROOT, 'node_modules', '.bin', 'tsx');
 
 /**
+ * Node's on-disk compile cache for every check {@link checkRunner} spawns, kept
+ * beside `tsx`'s own transform cache rather than in any fixture.
+ *
+ * Measured on 2026-12-27 (Node 22.24, `NODE_DEBUG_NATIVE=COMPILE_CACHE`): the
+ * cache is keyed on the file's path as well as its content, so the first check
+ * over a new fixture misses on every file of that fixture (390 of 1418 modules
+ * for `check-queue-names` over the made-up split tree) and hits on everything
+ * shared with an earlier tree — this checkout's `node_modules` — while every
+ * later check over the same tree hits on all of them. `tsx`'s transform cache
+ * is keyed the same way (the source path is in its key), so it misses once per
+ * new tree as well; only an unchanged absolute path could make either hit
+ * across trees, and every fixture is a fresh `mkdtemp`.
+ *
+ * Worth having on that measurement: two runs each of
+ * `moved-module-tree-split.test.ts` at one spawn at a time went from 81.9 s and
+ * 76.2 s to 74.6 s and 68.9 s with it. `moved-module-tree-whole.test.ts`, whose
+ * spawns are dominated by analysis rather than by loading, moved within noise
+ * (135.9 s and 125.7 s without, 126.5 s and 127.5 s with).
+ *
+ * An explicit `NODE_COMPILE_CACHE` in the environment wins; Node's own
+ * `NODE_DISABLE_COMPILE_CACHE=1` turns it off.
+ */
+const CHECK_COMPILE_CACHE = join(tmpdir(), `endora-check-compile-cache-${process.getuid?.() ?? 'user'}`);
+
+function checkEnvironment(): NodeJS.ProcessEnv {
+  return { ...process.env, NODE_COMPILE_CACHE: process.env.NODE_COMPILE_CACHE ?? CHECK_COMPILE_CACHE };
+}
+
+/**
  * Directly under `src/`, minus `modules`. Named rather than filtered from a
  * listing so the fixture stages a **fixed** residue: a copy driven by
  * `readdirSync` would silently start including the module tree again the day
@@ -414,7 +443,7 @@ export function checkRunner(
   const spawnAsync = (script: string, args: readonly string[]): Promise<CheckResult> =>
     new Promise<CheckResult>((resolve, reject) => {
       const oomBaseline = readCgroupMemory();
-      const child = spawn(TSX, argvOf(script, args), { cwd: backend });
+      const child = spawn(TSX, argvOf(script, args), { cwd: backend, env: checkEnvironment() });
       let stdout = '';
       let stderr = '';
       let unspawned: string | null = null;
@@ -445,7 +474,10 @@ export function checkRunner(
     run: (script, args = []) => {
       const hit = kept.get(keyOf(script, args));
       if (hit !== undefined) return hit;
-      return verdictOf(script, spawnCheckSync(TSX, argvOf(script, args), { cwd: backend }));
+      return verdictOf(
+        script,
+        spawnCheckSync(TSX, argvOf(script, args), { cwd: backend, env: checkEnvironment() }),
+      );
     },
     prefetch: async (requests, concurrency = spawnConcurrency()) => {
       const distinct = new Map<string, { script: string; args: readonly string[] }>();
