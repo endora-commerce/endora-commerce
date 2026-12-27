@@ -145,8 +145,11 @@ describe('batch 12 contributes no palette action while off (Constitution XVII it
         );
         expect(target, `${action.id} targets ${action.targetRoute}`).toBeDefined();
         // And the code the action advertises is the one that opens the screen:
-        // the palette must never advertise a 403 (Principle XVI item 2).
-        expect(target?.requiredPermission).toBe(action.requiredPermission);
+        // the palette must never advertise a 403 (Principle XVI item 2). A route
+        // opened to any of several codes (issue #3238) is opened by each of them.
+        const opens = target?.requiredPermission;
+        if (Array.isArray(opens)) expect(opens).toContain(action.requiredPermission);
+        else expect(opens).toBe(action.requiredPermission);
       }
     },
   );

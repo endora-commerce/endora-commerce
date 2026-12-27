@@ -1038,6 +1038,7 @@ export function PageBuilderEditor({
     onApplyTemplate: null as null | ((templateId: string) => Promise<void>),
     drawerSearchPlaceholder: t('pageBuilder.drawer.searchPlaceholder'),
     drawerSearchEmpty: t('pageBuilder.drawer.searchEmpty'),
+    readOnly,
     translate: null as null | {
       capability: CmsPageBuilderTranslationCapability;
       activeLanguage: string;
@@ -1078,6 +1079,7 @@ export function PageBuilderEditor({
       : null,
     drawerSearchPlaceholder: t('pageBuilder.drawer.searchPlaceholder'),
     drawerSearchEmpty: t('pageBuilder.drawer.searchEmpty'),
+    readOnly,
     translate:
       !readOnly && canTranslate && translation && activeLanguage
         ? { capability: translation, activeLanguage }
@@ -1161,7 +1163,10 @@ export function PageBuilderEditor({
         label?: string;
         children: ReactNode;
         parentAction: ReactNode;
-      }): ReactElement => <PageBuilderActionBar {...props} />,
+      }): ReactElement => (
+        // Issue #3238 — read at render, as the drawer reads it: the bar's own writes go when read-only.
+        <PageBuilderActionBar {...props} readOnly={headerActionsStateRef.current.readOnly} />
+      ),
       componentOverlay: (props: {
         children: ReactNode;
         hover: boolean;
@@ -1183,8 +1188,10 @@ export function PageBuilderEditor({
             searchPlaceholder={state.drawerSearchPlaceholder}
             emptyLabel={state.drawerSearchEmpty}
           >
-            {/* Feature 163 (FR-042, R-22) — ready-made sections, beside the row layout picker's presets. */}
-            <SectionPresetsPanel />
+            {/* Feature 163 (FR-042, R-22) — ready-made sections, beside the row layout picker's presets.
+                A preset is inserted with Puck's own dispatch, which the read-only permissions do not
+                reach, so a read-only editor offers none (issue #3238). */}
+            {state.readOnly ? null : <SectionPresetsPanel />}
             {children}
           </PageBuilderDrawer>
         );

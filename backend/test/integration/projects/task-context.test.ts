@@ -16,6 +16,7 @@ import {
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
 import { withModulesDeactivated } from '../../helpers/modules-deactivated.js';
+import { AdminUser } from '../../helpers/package-entities.js';
 import { seedCrmAdmin } from '../../helpers/seed-crm.js';
 import {
   callProjects,
@@ -181,6 +182,27 @@ describe('projects — the `project` Task context (US2)', () => {
       expect(await taskRowsOf(h, project.id)).toHaveLength(before);
     } finally {
       await h.em().getConnection().execute(`delete from "tasks" where "id" = ?`, [looseId]);
+    }
+
+    // Somebody without a name is named by the label the Tasks screens use, in the
+    // reader's language, never by their e-mail (#3464).
+    const person = await h.em().fork().findOneOrFail(AdminUser, { id: outsider.adminUserId });
+    const { firstName, lastName } = person;
+    await h.em().nativeUpdate(AdminUser, { id: outsider.adminUserId }, { firstName: '', lastName: '' });
+    try {
+      for (const [language, label] of [['en', 'Administrator without a name'], ['pl', 'Administrator bez nazwy']] as const) {
+        await h.em().nativeUpdate(AdminUser, { id: member.adminUserId }, { preferredLanguage: language });
+        const refused = await callTasks(h, 'PATCH', `/${forMember}`, {
+          cookies: member.cookies,
+          payload: { addAssigneeIds: [outsider.adminUserId] },
+        });
+        expect(refused.statusCode, refused.body).toBe(422);
+        expect(refused.json().error.details).toMatchObject({ code: 'context_hidden', name: label });
+        expect(refused.body).not.toContain('@');
+      }
+    } finally {
+      await h.em().nativeUpdate(AdminUser, { id: outsider.adminUserId }, { firstName, lastName });
+      await h.em().nativeUpdate(AdminUser, { id: member.adminUserId }, { preferredLanguage: null });
     }
 
     // A Member is assignable, and an assignee kept from before is not asked again on another change.

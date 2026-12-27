@@ -77,7 +77,9 @@ export function TasksPanel({ kind, recordId, layout = 'section' }: TasksPanelPro
   // Back from *Add task* (`TaskCreate`): the number of the Task just created, said in the panel.
   const created = createdTaskOf(location.state);
 
-  const canAdd = hasPermission('tasks:write');
+  // Issue #3238 — a Task added here is linked to this record; on a quote request that link asks
+  // for `rfqs:handle`, which a reader of the quote holding `rfqs:read` alone does not have.
+  const canAdd = hasPermission('tasks:write') && (kind !== 'quote_request' || hasPermission('rfqs:handle'));
   const addTarget = backHere(`/tasks/new?link=${kind}:${recordId}`);
 
   if (layout === 'tab') {

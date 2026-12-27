@@ -723,6 +723,17 @@ export const manifest = defineModuleManifest({
       requires: ['price_lists:read', 'customers:read', 'catalog:read'],
     },
     {
+      // Issue #3238 — the reads alone: every admin `GET` that writes nothing answers either this
+      // code or `rfqs:handle`; the writes, the create screen and the PDF stay on `rfqs:handle`.
+      // The list's organization and contact filters list through `customers:read`, and the
+      // quote screen reads the customer's current price of a line with no stored reference
+      // through `price_lists:read` (it shows none without it). The product pickers that need
+      // `catalog:read` are on the create screen and under Modify, which this code does not open.
+      code: 'rfqs:read',
+      label: 'View quote requests',
+      requires: ['price_lists:read', 'customers:read'],
+    },
+    {
       // `specs/222-quote-request-visibility/` — lifts the module setting `quote_requests.visibility`,
       // never the Organization reach. No route asks for it: `services/quote-visibility.ts` reads it.
       code: 'rfqs:see_all',

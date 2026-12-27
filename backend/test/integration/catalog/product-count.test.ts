@@ -8,6 +8,7 @@ import {
 } from '../../helpers/test-server.js';
 import { Category, Product } from '../../helpers/package-entities.js';
 import { assignCategoriesToRestrictedChannels } from '../../helpers/category-channel-assignment.js';
+import { statementsDuring } from '../../helpers/statement-tap.js';
 import { OTHER_TEST_ORGANIZATION_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 import { seedOtherTestOrganization } from '../../helpers/seed-organizations.js';
 import {
@@ -131,6 +132,34 @@ describe('GET /api/v1/catalog/product-count — the audience and the channel', (
     expect(await h.redis.get(keyOf(`org:${TEST_ORGANIZATION_ID}`))).toBe('3');
     expect(await h.redis.get(keyOf('anon'))).toBe('1');
     expect(keyOf('anon').startsWith(PRODUCT_COUNT_KEY_PREFIX)).toBe(true);
+  });
+
+  /**
+   * Issue #3480 — with an attribute filter Postgres compared every match with every product of the
+   * channel, over 5 s at 50 000 products. The plan does the same at 500, so it is read from there.
+   */
+  it('compares no match of an attribute filter with every product of the channel', async () => {
+    const sql = (text: string, params: unknown[] = []) => h.em().getConnection().execute(text, params);
+    const many = `from "products" where "sku" like 'T3480-%'`;
+    try {
+      await sql(`insert into "products" ("id","sku","slug","type","status","name","description","visibility","attribute_values","created_at","updated_at")
+        select gen_random_uuid(), 'T3480-' || g, 't3480-' || g, 'simple', 'active', '{"en-US":"P"}', '{}', 'public',
+               jsonb_build_object('color', case when g % 4 = 0 then 'red' else 'blue' end), now(), now() from generate_series(1, 500) g`);
+      await sql(`insert into "sales_channel_products" ("sales_channel_id","product_id") select ?::uuid, "id" ${many}`, [retail.id]);
+      await sql('analyze "products"');
+      await sql('analyze "sales_channel_products"');
+      const { result: res, statements } = await statementsDuring(h.em(), () =>
+        h.app.inject({ method: 'GET', url: '/api/v1/catalog/product-count?filter%5Battr.color%5D=red', headers: { 'x-sales-channel': 'pl_retail' } }),
+      );
+      expect((res.json() as { totalItems: number }).totalItems).toBeGreaterThanOrEqual(125);
+      const count = statements.find((s) => s.text.includes('count(*) as "total"'))!;
+      const plan = JSON.stringify(await sql(`explain (analyze, timing off) ${count.text}`));
+      expect(plan).toContain('Scan');
+      expect(plan).not.toContain('Rows Removed by Join Filter');
+    } finally {
+      await sql(`delete from "sales_channel_products" where "product_id" in (select "id" ${many})`);
+      await sql(`delete ${many}`);
+    }
   });
 
   it("counts with the key's audience while the cached allow-listed set does not name the organisation yet", async () => {

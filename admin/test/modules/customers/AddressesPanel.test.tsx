@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { MemoryRouter } from 'react-router-dom';
 import { renderWithI18n } from '../../helpers/render-with-i18n';
 
 /**
@@ -9,7 +10,7 @@ import { renderWithI18n } from '../../helpers/render-with-i18n';
  * addresses card lists the book the customer orders from, the Organization's,
  * read-only, and then any personal-book row the release-1 retirement job
  * refused, with its reason. There is no add form: the personal book is retired
- * and admin editing of Organization addresses is a separate follow-up.
+ * and the Organization's book is edited on its own page, which the card links to (#1294).
  */
 
 const getSpy = vi.fn();
@@ -114,5 +115,18 @@ describe.each([
     await waitFor(() => expect(screen.getByText(empty)).toBeTruthy());
     expect(screen.queryByText(refused)).toBeNull();
     expect(view.container.querySelectorAll('input, select, button')).toHaveLength(0);
+  });
+
+  it('links to the organization whose page edits the book (#1294)', async () => {
+    const organizationId = '00000000-0000-4000-8000-0000000000f1';
+    renderWithI18n(
+      <MemoryRouter>
+        <AddressesPanel customerId={CUSTOMER_ID} organizationId={organizationId} onChanged={() => undefined} />
+      </MemoryRouter>,
+      bundle(language),
+      { language },
+    );
+    const link = await screen.findByRole('link', { name: bundle(language).customers!['detail.addresses.editOnOrganization']! });
+    expect(link.getAttribute('href')).toBe(`/organizations/${organizationId}`);
   });
 });

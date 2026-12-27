@@ -31,6 +31,7 @@
   "editor.resetDone": "Reset to default.",
   "editor.noPermission": "You do not have permission to view transactional emails.",
   "editor.noPermissionContent": "You do not have permission to view this content.",
+  "editor.readOnly": "You can view this content but not change it. Changing it takes the permission to edit transactional e-mails.",
   "editor.blockContent": "Email block content",
   "editor.templateContent": "Email template content",
   "scope.global": "All channels (default)",

@@ -216,12 +216,12 @@ describe('E-mail consents in the account', () => {
     expect(heading.getAttribute('tabindex')).toBe('-1');
     const items = [...page.querySelectorAll('li')];
     expect(items).toHaveLength(2);
-    expect(items[0]!.querySelector('h3')?.textContent).toBe('Follow-up e-mails');
+    expect(items[0]!.querySelector('h2')?.textContent).toBe('Follow-up e-mails');
     // The stored text is text, whatever it holds.
     expect(items[0]!.textContent).toContain('I agree to one <b>follow-up</b> e-mail.');
     expect(items[0]!.textContent).toContain('at checkout');
     // The module of the second consent is off: no label, and still withdrawable.
-    expect(items[1]!.querySelector('h3')).toBeNull();
+    expect(items[1]!.querySelector('h2')).toBeNull();
     expect(items[1]!.textContent).toContain('I agree to another.');
     expect(items.map((li) => li.querySelector('input[name="consentId"]')?.getAttribute('value'))).toEqual(CONSENTS.consents.map(({ id }) => id));
     // Each names the shop it was given in; a shop that is gone is not named.

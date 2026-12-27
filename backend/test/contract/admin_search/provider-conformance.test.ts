@@ -27,7 +27,7 @@ import {
  * | Entity type                    | List route (gate)                              | Route file                                              |
  * | ------------------------------ | ---------------------------------------------- | ------------------------------------------------------- |
  * | `orders.order`                 | `/api/v1/admin/orders` (`orders:read`)         | `packages/modules/orders/src/backend/routes.ts`         |
- * | `quote_requests.quote_request` | `/api/v1/admin/quote-requests` (`rfqs:handle`) | `packages/modules/quote_requests/src/backend/routes.admin.ts` |
+ * | `quote_requests.quote_request` | `/api/v1/admin/quote-requests` (any of `rfqs:read`, `rfqs:handle`) | `packages/modules/quote_requests/src/backend/routes.admin.ts` |
  * | `crm.opportunity`              | `/api/v1/admin/crm/opportunities` (`crm:read`) | `packages/modules/crm/src/backend/routes/routes.opportunities.ts` |
  * | `organizations.organization`   | `/api/v1/admin/organizations` (any of `customers:read`, `customers:manage`) | `packages/modules/organizations/src/backend/routes.admin.ts` |
  * | `customers.customer`           | `/api/v1/admin/customers` (`customers:read`)   | `packages/modules/customers/src/backend/routes.admin.ts` |
