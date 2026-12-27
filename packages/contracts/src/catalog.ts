@@ -1939,6 +1939,14 @@ export function productListPageRefusals(query: {
   return refusals;
 }
 
+/**
+ * Issue #3340 — which prices `minPrice` and `maxPrice` compare: `net`, or
+ * `displayed`, the ones the page shows this caller (gross where the cards show
+ * gross ones only). Absent is `net`, what the two always meant.
+ */
+export const priceRangeBasisRequestSchema = z.enum(['net', 'displayed']);
+export type PriceRangeBasisRequest = z.infer<typeof priceRangeBasisRequestSchema>;
+
 export const productListQuerySchema = z
   .object({
     q: z.string().optional(),
@@ -1966,6 +1974,7 @@ export const productListQuerySchema = z
      */
     minPrice: z.coerce.number().nonnegative().finite().optional(),
     maxPrice: z.coerce.number().nonnegative().finite().optional(),
+    priceBasis: priceRangeBasisRequestSchema.optional(),
   })
   .refine(
     (v) => v.minPrice === undefined || v.maxPrice === undefined || v.minPrice <= v.maxPrice,
@@ -2005,10 +2014,15 @@ export const productListCapabilitiesSchema = z.object({
   /** May this page be ordered by price, and narrowed to a price range? */
   priceOrdering: z.boolean(),
   /**
-   * How this page shows prices to this viewer. The price range compares net prices, so a page that shows
-   * gross ones labels it. Absent from an older backend, and where no price list answers.
+   * How this page shows prices to this viewer. Absent from an older backend, and where no price list
+   * answers.
    */
   priceDisplayMode: productResolvedPriceSchema.shape.displayMode.optional(),
+  /**
+   * Issue #3340 — which prices this request's `minPrice` and `maxPrice` compare, sent or not, so a page
+   * can label its fields. Absent from an older backend, which compares net ones.
+   */
+  priceRangeBasis: z.enum(['net', 'gross']).optional(),
 });
 export type ProductListCapabilities = z.infer<typeof productListCapabilitiesSchema>;
 
