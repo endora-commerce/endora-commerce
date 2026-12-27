@@ -126,6 +126,8 @@ describe('newsletter campaign dispatch (US2)', () => {
     expect(tokens.verify(token, 'unsubscribe')).toMatchObject({ language: 'en-US' });
     // Every message carries a List-Unsubscribe header.
     expect(provider.sent.every((m) => m.headers?.['List-Unsubscribe'])).toBe(true);
+    // And the one a mail program shows its own button for (RFC 8058, issue #3175).
+    expect(provider.sent.every((m) => m.headers?.['List-Unsubscribe-Post'] === 'List-Unsubscribe=One-Click')).toBe(true);
   });
 
   /** A campaign to `emails`, planned: every recipient is queued and nobody has been sent anything. */

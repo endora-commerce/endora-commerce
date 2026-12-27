@@ -130,6 +130,9 @@ wyłączać**, aby nie kolidował z zewnętrzną usługą e-mail marketingu (Mai
   z takim linkiem: po polsku, gdy kampania lub automatyzacja jest po polsku, w przeciwnym razie po
   angielsku. Widać go w podglądzie. Strona, którą otwiera link, jest w języku e-maila, jeśli ma go
   kanał subskrybenta.
+- **Przycisk wypisania w programie pocztowym** — każdy e-mail kampanii i automatyzacji ma nagłówki
+  `List-Unsubscribe` i `List-Unsubscribe-Post`, więc program pocztowy może pokazać własny przycisk, który
+  wypisuje jednym kliknięciem (RFC 8058). Zobacz [Wypisanie jednym kliknięciem](#one-click-unsubscribe).
 - **Zmienne** — katalog zmiennych newslettera obejmuje `subscriber.email`, `customFields.*`,
   `unsubscribeUrl`, `channel.id` oraz klucze identyfikacji wizualnej; **Insert
   variable** w panelu działa w temacie i w treści. Podwójne klamry bez `var`, na przykład
@@ -511,6 +514,25 @@ kanału sprzedaży subskrybenta: pod jego **Adres sklepu**, a bez niego pod `STO
 Gdy tego subskrybenta usunięto, `POST /api/v1/newsletter/unsubscribe` odpowiada `ok: false`, a strona
 mówi, że link nie jest już ważny, i kieruje do linku z najnowszego e-maila. Odpowiedź jest taka sama
 niezależnie od tego, czy adres zapisał się ponownie.
+
+### Wypisanie jednym kliknięciem {#one-click-unsubscribe}
+
+Przycisk programu pocztowego wysyła `POST` pod adres linku do wypisania, z tokenem w adresie
+(`/api/v1/newsletter/unsubscribe?token=…`) i treścią formularza z RFC 8058. Nie wymaga sesji, działa też w
+kanale zamkniętym dla niezalogowanych i kończy tę samą subskrypcję co strona, do której prowadzi link.
+Odpowiedzią jest puste `200`, także po powtórnym kliknięciu i dla linku, który już nie działa. Otwarcie
+adresu metodą `GET` niczego nie zmienia: prowadzi na stronę.
+
+- **E-mail musi być podpisany.** Programy pocztowe pokazują przycisk tylko przy wiadomości z podpisem DKIM,
+  który obejmuje oba nagłówki. Podpisuje ją usługa pocztowa, przez którą wysyłasz; sprawdź w niej, czy
+  `List-Unsubscribe` i `List-Unsubscribe-Post` są wśród podpisywanych nagłówków.
+- **Adres API musi zaczynać się od `https`** (`PUBLIC_API_BASE_URL`). W przeciwnym razie e-mail ma sam
+  nagłówek `List-Unsubscribe`, czego wymaga RFC.
+- **Wiele kliknięć naraz.** Dostawca poczty wysyła kliknięcia wszystkich swoich użytkowników z kilku adresów,
+  dlatego ta trasa ma własny limit 6000 żądań na minutę z jednego adresu.
+- **Gdy moduł jest wyłączony**, adres odpowiada `503 MODULE_DISABLED` z nagłówkiem `Retry-After`, więc
+  program pocztowy nie ogłasza wypisania, którego nie było. W tym czasie nie wychodzi żaden newsletter, a po
+  włączeniu modułu link znów działa.
 
 **Zgody przy każdym zapisie.** Każdy własny formularz zapisu pokazuje zgody z
 ekranu *Zgody*, które dotyczą kanału sprzedaży strony, z treścią w języku strony
