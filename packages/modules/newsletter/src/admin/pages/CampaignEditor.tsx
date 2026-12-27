@@ -594,7 +594,7 @@ export function CampaignEditor(): React.ReactElement {
                 {t('campaign.filter.channel')}
               </label>
               {salesChannelId ? null : (
-                <p id={CHANNEL_FILTER_HELP} className="text-sm text-muted-foreground">
+                <p id={CHANNEL_FILTER_HELP} className="pl-6 text-sm text-muted-foreground">
                   {t('campaign.filter.channel.choose')}
                 </p>
               )}
