@@ -12,7 +12,7 @@ import { MobileFilterSheet } from './mobile/MobileFilterSheet';
 import type { listProducts } from '../lib/api/catalog';
 import type { ModulePresenceSet } from '../lib/api/module-presence';
 import type { ListingChrome } from '../lib/catalog/listing-query';
-import { priceControlsActive, type parseCatalogPriceQuery } from '../lib/catalog-price-query';
+import { priceControlsActive, priceFieldBasis, type parseCatalogPriceQuery } from '../lib/catalog-price-query';
 import { localizePath, type UrlLanguageState } from '../lib/i18n/locale-path';
 import { tForLocale } from '../lib/i18n/messages';
 import { moduleActionPresence } from '../lib/module-action-presence';
@@ -72,7 +72,7 @@ export function CategoryListing(props: CategoryListingProps): ReactNode {
   const firstPosition = pageInfo ? (pageInfo.page - 1) * pageInfo.pageSize + 1 : 1;
   // FR-023 — the server's answer, never the storefront's guess.
   const priceOrdering = products.capabilities?.priceOrdering === true;
-  const netPrice = products.capabilities?.priceDisplayMode === 'gross_only';
+  const priceBasis = priceFieldBasis(products.capabilities);
   const activeFilterCount = Object.values(props.selected).reduce((n, vs) => n + vs.length, 0);
   const clearParams = new URLSearchParams(Object.entries(chrome.baseQuery).filter(([k]) => k !== 'cursor' && k !== 'page'));
   const clearHref = clearParams.toString() ? `${filterPath}?${clearParams.toString()}` : filterPath;
@@ -128,7 +128,7 @@ export function CategoryListing(props: CategoryListingProps): ReactNode {
             {...filterTarget}
             locale={locale}
             priceRange={priceOrdering}
-            netPrice={netPrice}
+            priceBasis={priceBasis}
             selectedPriceRange={{ min: props.price.minPrice, max: props.price.maxPrice }}
           />
         </div>
@@ -172,7 +172,7 @@ export function CategoryListing(props: CategoryListingProps): ReactNode {
                   filters={filters}
                   selected={props.selected}
                   priceRange={priceOrdering}
-                  netPrice={netPrice}
+                  priceBasis={priceBasis}
                   selectedPriceRange={{ min: props.price.minPrice, max: props.price.maxPrice }}
                   baseQuery={chrome.baseQuery}
                   basePath={filterPath}

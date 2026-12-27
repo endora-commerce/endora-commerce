@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { getFilters, listProducts } from '../../lib/api/catalog';
+import { getFilters, getProductCount, listProducts } from '../../lib/api/catalog';
 import type { RequestContext } from '../../lib/api/client';
 
 /**
@@ -105,5 +105,18 @@ describe('getFilters and the listing narrowing', () => {
     expect((anonymous.headers as Record<string, string>)['Cookie']).toBeUndefined();
     // The listing's own window: the counts sit beside the list they describe.
     expect(anonymous.next).toEqual({ revalidate: 60, tags: ['catalog:filters'] });
+  });
+});
+
+/** Issue #3437 — the price range narrows the counts and the total, in the currency the listing shows. */
+describe('the price range', () => {
+  it('is sent with the counts and the total, with the currency', async () => {
+    stubFetch();
+    const ctx: RequestContext = { ...CTX, currency: 'EUR' };
+    await getFilters(ctx, { minPrice: 100, maxPrice: 101 });
+    await getProductCount({ categorySlug: 'lozyska', minPrice: 100 }, ctx);
+
+    expect(Object.fromEntries(paramsOf(urls[0]))).toEqual({ minPrice: '100', maxPrice: '101', priceBasis: 'displayed', currency: 'EUR' });
+    expect(Object.fromEntries(paramsOf(urls[1]))).toEqual({ 'filter[category]': 'lozyska', minPrice: '100', priceBasis: 'displayed', currency: 'EUR' });
   });
 });

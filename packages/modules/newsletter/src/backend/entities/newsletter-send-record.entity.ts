@@ -25,6 +25,8 @@ export class NewsletterSendRecord {
     | 'openedAt'
     | 'clickCount'
     | 'sentAt'
+    | 'claimToken'
+    | 'claimedUntil'
     | 'createdAt';
 
   @PrimaryKey({ type: 'uuid' })
@@ -63,6 +65,13 @@ export class NewsletterSendRecord {
 
   @Property({ type: 'datetime', fieldName: 'sent_at', nullable: true })
   sentAt: Date | null = null;
+
+  /** The run that sends this record now, and until when no other may (issue #3471). */
+  @Property({ type: 'uuid', fieldName: 'claim_token', nullable: true })
+  claimToken: string | null = null;
+
+  @Property({ type: 'datetime', fieldName: 'claimed_until', nullable: true })
+  claimedUntil: Date | null = null;
 
   @Property({ type: 'datetime', fieldName: 'created_at', onCreate: () => new Date() })
   createdAt: Date = new Date();

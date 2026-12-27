@@ -190,6 +190,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'invoiced: there is no sale left to document. The noun is the invoice, which `invoices` ' +
       'owns, and `invoices` raises it; the automatic issuance skips the order and logs the code.',
   },
+  INVOICE_RETURN_UNFINISHED: {
+    to: 'invoices',
+    reason:
+      'Minted by issue #2903 for the first VAT invoice of an order one of whose returns has a ' +
+      'settlement that was started and not finished: what it refunded is not known yet. The noun is ' +
+      'the invoice, which `invoices` owns and raises it for; automatic issuing defers on it.',
+  },
   INVOICE_SELLER_DATA_MISSING: {
     to: 'invoices',
     reason:
@@ -1517,6 +1524,40 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'Minted by issue #625 (#86) for a settlement refused because another settlement of the same ' +
       'order holds its lock; retryable. It was `409 VALIDATION_FAILED` with `details.code` ' +
       '`settlement_in_progress`.',
+  },
+  RETURN_SETTLEMENT_DECIDED: {
+    to: 'returns',
+    reason:
+      'Minted by issue #2903 for a retry of a settlement whose money may have moved, asked for ' +
+      'with other choices than the first attempt (tokens `refund`, `credit`, `correction`). New ' +
+      'with the code: such a retry was carried out, and could pay a second time.',
+  },
+  RETURN_SETTLEMENT_UNFINISHED: {
+    to: 'returns',
+    reason:
+      'Minted by issue #2903 for whatever a settlement started and not finished blocks: another ' +
+      'case of the order, a status change, the consent, the refused-parcel mark, the workflow edge ' +
+      'it needs. New with the code; no earlier answer.',
+  },
+  RETURN_SETTLEMENT_DECISION_UNREADABLE: {
+    to: 'returns',
+    reason:
+      'Minted by issue #2903 for a stored settlement decision of an unknown version or shape, ' +
+      'refused rather than recomputed. New with the code; no earlier answer.',
+  },
+  RETURN_EARLIER_ATTEMPT_UNKNOWN: {
+    to: 'returns',
+    reason:
+      'Minted by issue #2903 for settling a case filed before decisions were stored while a module ' +
+      'that would know of an earlier attempt is switched off (tokens name it). New with the code: ' +
+      'such a case was settled as if nothing had been paid or issued.',
+  },
+  RETURN_REFUND_STATEMENT_REFUSED: {
+    to: 'returns',
+    reason:
+      'Minted by issue #2903 for an operator statement about an unconfirmed gateway refund that what ' +
+      'the platform knows contradicts, or that is about no such refund (tokens say which). New with ' +
+      'the code: the statements are new.',
   },
   RETURN_CORRECTION_MANUAL_REQUIRED: {
     to: 'returns',
@@ -3573,6 +3614,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'for the category row lock or one of its key locks, held by another save of the same category ' +
       'or key. The noun is a category URL key, a `catalog` row; the one raise site is the category ' +
       'key writer.',
+  },
+  PRODUCT_URL_KEYS_BUSY: {
+    to: 'catalog',
+    reason:
+      'Minted by issue #3268 for a product URL key write, or a product joining a sales channel, that ' +
+      'waited its 5 s for a channel, product or key lock another such write holds. The noun is a ' +
+      'product URL key, a `catalog` row; the one raise site is the product key writer.',
   },
   CATEGORY_NOT_FOUND: {
     to: 'catalog',

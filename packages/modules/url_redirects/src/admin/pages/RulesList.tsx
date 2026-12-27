@@ -19,6 +19,7 @@ import {
   type ResponsiveColumn,
 } from '@endora-commerce/admin-kit/components';
 import { RefusalItem, issueOfError } from '../components/IssueList.js';
+import { LoopNote } from '../components/LoopNote.js';
 import { SectionTabs } from '../components/SectionTabs.js';
 import { UndoConflictList } from '../components/UndoConflictList.js';
 import { bulkRules, listChannelStatus, listRules, undoOperation, type RuleListParams } from '../lib/api.js';
@@ -433,6 +434,7 @@ export function RulesList(): ReactNode {
         render: (row) => (
           <div className="flex flex-col items-start gap-1">
             <Badge variant={healthTone(row.health)}>{healthLabels.label(t, row.health)}</Badge>
+            <LoopNote loopWith={row.loopWith} />
             {/* Only the exception is named: a rule served to everyone needs no line (ruling on S3). */}
             {row.tier === 'lazy' ? (
               <span className="text-xs text-muted-foreground" title={t('tier.lazy')}>

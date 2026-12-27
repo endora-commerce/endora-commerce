@@ -65,7 +65,7 @@ describe('bulk update — each product is re-checked inside its write (spec 202 
 
   /**
    * The services, wired as `plugin.ts` wires them; `chunkSaysNoneHidden` replaces the chunk read
-   * only. `hiddenAtWrite` (optional) answers the per-write check instead of the flags for the
+   * only (a rig runs one chunk): the read just before the products join their channels is real. `hiddenAtWrite` (optional) answers the per-write check instead of the flags for the
    * asks it covers (1-based; past them, the real read): a product hidden between two writes.
    */
   function rig(options: { chunkSaysNoneHidden?: boolean; hiddenAtWrite?: (productId: string, ask: number) => boolean | undefined } = {}) {
@@ -95,9 +95,13 @@ describe('bulk update — each product is re-checked inside its write (spec 202 
       visibility,
     );
     const asks = new Map<string, number>();
+    let chunkRead = false;
     const catalogAdmin = new Proxy(real, {
       get(target, property) {
-        if (property === 'hiddenProductIds' && options.chunkSaysNoneHidden !== false) return async () => new Set<string>();
+        if (property === 'hiddenProductIds' && options.chunkSaysNoneHidden !== false && !chunkRead) {
+          chunkRead = true;
+          return async () => new Set<string>();
+        }
         if (property === 'isProductHidden' && options.hiddenAtWrite) {
           return async (scope: AdminProductVisibilityScope, productId: string, txEm?: EntityManager) => {
             const ask = (asks.get(productId) ?? 0) + 1;

@@ -41,6 +41,7 @@ export const core = defineMessages({
     'catalog.sort.priceDesc': 'Price: highest first',
     'catalog.price.heading': 'Price',
     'catalog.price.headingNet': 'Net price',
+    'catalog.price.headingGross': 'Gross price',
     'catalog.price.min': 'From',
     'catalog.price.max': 'To',
     'catalog.price.apply': 'Apply price range',
@@ -189,6 +190,8 @@ export const core = defineMessages({
     'quickOrder.reason.sku_missing': 'SKU missing',
     'quickOrder.reason.quantity_invalid': 'Invalid quantity',
     'quickOrder.reason.product_not_found': 'Product not found',
+    'quickOrder.reason.ambiguousLetterCase':
+      'More than one product has this SKU in a different letter case. Enter the SKU exactly as it is written.',
     'quickOrder.reason.product_archived': 'Product archived',
     'quickOrder.reason.malformed_row': 'Malformed row',
     'quickOrder.reason.variant_not_resolved': 'Variant not recognised',
@@ -663,6 +666,7 @@ export const core = defineMessages({
     'catalog.sort.priceDesc': 'Cena: od najwyższej',
     'catalog.price.heading': 'Cena',
     'catalog.price.headingNet': 'Cena netto',
+    'catalog.price.headingGross': 'Cena brutto',
     'catalog.price.min': 'Od',
     'catalog.price.max': 'Do',
     'catalog.price.apply': 'Zastosuj zakres cen',
@@ -809,6 +813,8 @@ export const core = defineMessages({
     'quickOrder.reason.sku_missing': 'Brak SKU',
     'quickOrder.reason.quantity_invalid': 'Nieprawidłowa ilość',
     'quickOrder.reason.product_not_found': 'Nie znaleziono produktu',
+    'quickOrder.reason.ambiguousLetterCase':
+      'Więcej niż jeden produkt ma ten SKU zapisany inną wielkością liter. Wpisz SKU dokładnie tak, jak jest zapisany.',
     'quickOrder.reason.product_archived': 'Produkt zarchiwizowany',
     'quickOrder.reason.malformed_row': 'Nieprawidłowy wiersz',
     'quickOrder.reason.variant_not_resolved': 'Nie rozpoznano wariantu',

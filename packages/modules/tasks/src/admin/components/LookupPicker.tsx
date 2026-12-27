@@ -17,6 +17,8 @@ export interface LookupPickerProps<T extends LookupOption> {
   placeholder: string;
   emptyMessage: string;
   loadingMessage: string;
+  /** Said when a search failed, which is otherwise shown as nothing found. */
+  errorMessage?: string;
   disabled?: boolean;
 }
 
@@ -29,6 +31,7 @@ export interface LookupPickerProps<T extends LookupOption> {
 export function LookupPicker<T extends LookupOption>(props: LookupPickerProps<T>): ReactNode {
   const [found, setFound] = useState<T[]>([]);
   const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
   const sequence = useRef(0);
   const { load } = props;
 
@@ -38,10 +41,14 @@ export function LookupPicker<T extends LookupOption>(props: LookupPickerProps<T>
       setLoading(true);
       load(q)
         .then((options) => {
-          if (current === sequence.current) setFound(options);
+          if (current !== sequence.current) return;
+          setFound(options);
+          setFailed(false);
         })
         .catch(() => {
-          if (current === sequence.current) setFound([]);
+          if (current !== sequence.current) return;
+          setFound([]);
+          setFailed(true);
         })
         .finally(() => {
           if (current === sequence.current) setLoading(false);
@@ -77,6 +84,7 @@ export function LookupPicker<T extends LookupOption>(props: LookupPickerProps<T>
       placeholder={props.placeholder}
       emptyMessage={props.emptyMessage}
       loadingMessage={props.loadingMessage}
+      errorMessage={failed ? props.errorMessage : undefined}
     />
   );
 }

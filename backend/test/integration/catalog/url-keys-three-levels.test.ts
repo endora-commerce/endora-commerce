@@ -316,7 +316,7 @@ describe('174 US2 — URL keys at G, C and C×L (T030)', () => {
     await fx.sql(`delete from products where id = ?`, [copy.id]);
   });
 
-  it('an orphaned key is removed by inherit, never written (FR-101, 163 FR-015)', async () => {
+  it('a key of a language the channel dropped is removed by inherit, never written (FR-101, 163 FR-015)', async () => {
     const own = await fx.channel(['pl-PL', 'de-DE']);
     const p = await fx.product({ channels: [own] });
     await ok(p, {
@@ -333,8 +333,8 @@ describe('174 US2 — URL keys at G, C and C×L (T030)', () => {
     await ok(p, { channelKeys: [{ channelId: own, languageCode: 'de-DE', key: { inherit: true } }] });
     await fx.sql(`delete from sales_channel_products where sales_channel_id = ? and product_id = ?`, [own, p]);
     const write2 = await putKeys(p, { channelKeys: [{ channelId: own, languageCode: 'pl-PL', key: key('orphan-pl-2') }] });
-    expect(write2.statusCode).toBe(422);
-    expect(errorOf(write2)).toMatchObject({ code: ERROR_CODES.SCOPE_INVALID, details: { reason: 'not_a_member' } });
+    // Issue #3268 — a key may be written on a channel the product is not on (it left, or joins later).
+    expect(write2.statusCode, write2.body).toBe(200);
     await ok(p, { channelKeys: [{ channelId: own, languageCode: 'pl-PL', key: { inherit: true } }] });
     expect(await fx.sql(`select key from product_url_keys where product_id = ?`, [p])).toEqual([]);
   });

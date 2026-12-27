@@ -20,7 +20,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { NewsletterTokenHelper } from './services/token.helper.js';
 import { NewsletterConfirmationEmail } from './services/confirmation-email.js';
 import { NewsletterOptInService } from './services/opt-in.service.js';
-import { NewsletterSubscriberService, type NewsletterLinkBuilder } from './services/subscriber.service.js';
+import { NewsletterSubscriberService, newsletterLinkBuilder } from './services/subscriber.service.js';
 import {
   NewsletterContentService,
   type NewsletterBlockRendering,
@@ -45,6 +45,7 @@ import {
 import {
   createCampaignPlanQueue,
   createSendQueue,
+  queueSend,
   createAutomationStepQueue,
   createAutomationResumeQueue,
   requeueAutomationStep,
@@ -201,11 +202,7 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
     options.credentials,
   );
 
-  const links: NewsletterLinkBuilder = {
-    confirm: (t) => `${options.publicBaseUrl}/api/v1/newsletter/confirm?token=${encodeURIComponent(t)}`,
-    unsubscribe: (t) =>
-      `${options.publicBaseUrl}/api/v1/newsletter/unsubscribe?token=${encodeURIComponent(t)}`,
-  };
+  const links = newsletterLinkBuilder(options.publicBaseUrl);
 
   const subscriberAdmin = new NewsletterSubscriberAdminService(options.emFactory, options.commandBus, options.accountLinks);
   const tags = new NewsletterTagService(options.emFactory, options.commandBus);
@@ -367,25 +364,17 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
       options.registerWorker(
         createCampaignPlanWorker(options.redis, async (job) => {
           const recordIds = await dispatch.planCampaign(job.data.campaignId);
-          for (const recordId of recordIds) await sendQueue.add('send', { recordId, campaignId: job.data.campaignId });
+          for (const recordId of recordIds) await queueSend(sendQueue, { recordId, campaignId: job.data.campaignId });
         }),
         { logger: app.log },
       );
       options.registerWorker(
-        createSendWorker(
-          options.redis,
-          async (job) => {
-            await dispatch.sendRecord(job.data.recordId, job.data.campaignId);
-          },
-          rate,
-        ),
+        createSendWorker(options.redis, sendQueue, dispatch, rate),
         { logger: app.log },
       );
       if (automationStepQueue) {
         options.registerWorker(
-          createAutomationStepWorker(options.redis, async (job) => {
-            await automations.processStep(job.data.runId, job.data.stepIndex);
-          }, rate),
+          createAutomationStepWorker(options.redis, automations, rate),
           { logger: app.log },
         );
       }

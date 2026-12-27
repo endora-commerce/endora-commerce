@@ -1,16 +1,21 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
+  ERROR_CODES,
   adminDebitNotesListQuerySchema,
   type AdminInvoiceListItem,
   type AdminInvoiceListResponse,
+  type DeferredInvoiceResponse,
   type DocumentRenderPort,
+  isUuidShape,
   issueInvoiceRequestSchema,
   sendInvoiceEmailRequestSchema,
   type IssueInvoiceEmailOutcome,
   type OrderReadPort,
 } from '@endora-commerce/contracts';
+import { HttpError } from '@endora-commerce/platform/http';
 import { Invoice } from './entities/invoice.entity.js';
+import type { DeferredInvoices } from './services/deferred-invoices.js';
 import { orgInScope, withSystemScope } from '@endora-commerce/platform/tenancy';
 import { invoiceOwnerOrganizationId } from './services/invoice-owner.js';
 import type { InvoiceService } from './services/invoice-service.js';
@@ -46,6 +51,8 @@ export interface InvoicesAdminDeps {
   orderReadPort: OrderReadPort;
   requireAdmin: RequireAdminFactory;
   invoiceService: InvoiceService;
+  /** Issue #2903 — the automatic invoices that wait for a return to be settled. */
+  deferredInvoices: Pick<DeferredInvoices, 'find'>;
   /** `document_templates`' render port (`specs/152-compare-pdf-template/`). */
   documents: Pick<DocumentRenderPort, 'render'>;
   /**
@@ -58,8 +65,8 @@ export interface InvoicesAdminDeps {
   emailDispatcher: InvoiceEmailDispatcher;
   resolveAdminUserId: (req: FastifyRequest) => string | null;
   /** Issue #2787 (PR 3) — the debit notes damages withheld on returns are documented by. */
-  debitNotes: Pick<DebitNoteService, 'list' | 'get'>;
-  /** The language a note's PDF is printed in, and this module's bundle. */
+  debitNotes: Pick<DebitNoteService, 'list' | 'get' | 'issuedLabels'>;
+  /** This module's bundle, which a note's PDF is printed from. */
   debitNoteProse: DebitNoteProse;
 }
 
@@ -237,6 +244,31 @@ export async function registerInvoicesAdminRoutes(
     },
   );
 
+  // Issue #2903 — the automatic invoice of an order that waits for a return ----
+  app.get<{ Params: { orderId: string } }>(
+    '/api/v1/admin/orders/:orderId/deferred-invoice',
+    { preHandler: requireAdmin('invoices:read') },
+    async (request): Promise<DeferredInvoiceResponse> => {
+      const { orderId } = request.params;
+      if (!isUuidShape(orderId)) throw new HttpError(404, ERROR_CODES.ORDER_NOT_FOUND, 'Order not found.');
+      const order = await orderReadPort.findById(orderId);
+      if (!order || !(await orgInScope(order.organizationId ?? ''))) {
+        throw new HttpError(404, ERROR_CODES.ORDER_NOT_FOUND, 'Order not found.');
+      }
+      const waiting = await deps.deferredInvoices.find(orderId);
+      return {
+        data: waiting
+          ? {
+              returnCaseId: waiting.returnCaseId ?? null,
+              returnReference: waiting.returnReference ?? null,
+              refusalCode: waiting.refusalCode ?? null,
+              since: waiting.createdAt.toISOString(),
+            }
+          : null,
+      };
+    },
+  );
+
   // Regenerate PDF — the PDF is rendered on demand, so "regenerate" actually
   // re-runs the full render pipeline (document template + pdfmake) to validate that
   // a fresh document can be produced and to surface any rendering error to the
@@ -305,7 +337,10 @@ export async function registerInvoicesAdminRoutes(
     { preHandler: requireAdmin('invoices:read'), config: { streamingResponse: true } },
     async (request, reply) => {
       const note = await deps.debitNotes.get(request.params.id);
-      const pdf = await renderDebitNotePdf(note, deps.debitNoteProse);
+      const pdf = await renderDebitNotePdf(note, {
+        ...deps.debitNoteProse,
+        labels: await deps.debitNotes.issuedLabels(note.id),
+      });
       reply
         .header('content-type', 'application/pdf')
         .header('content-disposition', `attachment; filename="debit-note-${note.number.replace(/\W+/g, '_')}.pdf"`);

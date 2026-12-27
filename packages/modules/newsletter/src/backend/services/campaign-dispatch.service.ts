@@ -1,10 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type { NewsletterSendProvider } from '@endora-commerce/contracts';
+import type { NewsletterSendMessage, NewsletterSendProvider } from '@endora-commerce/contracts';
 import { NewsletterCampaign } from '../entities/newsletter-campaign.entity.js';
 import { NewsletterSubscriber } from '../entities/newsletter-subscriber.entity.js';
 import { NewsletterSuppression } from '../entities/newsletter-suppression.entity.js';
-import { NewsletterSendRecord } from '../entities/newsletter-send-record.entity.js';
 import type { NewsletterAudienceResolver } from './audience-resolver.js';
 import type {
   NewsletterContentService,
@@ -15,6 +14,17 @@ import type {
 import { withEmailBranding } from './content.service.js';
 import type { NewsletterOptInService } from './opt-in.service.js';
 import type { NewsletterLinkBuilder } from './subscriber.service.js';
+import {
+  finishSendRecord,
+  giveBackSendRecord,
+  giveUpSendRecord,
+  sendRecordTaken,
+  takeSendRecord,
+  type SendRecordFilter,
+  type SendRecordTaken,
+  type SendResult,
+  type TakenSendRecord,
+} from './send-record-claim.js';
 import type { NewsletterTokenHelper } from './token.helper.js';
 import {
   applyEngagementTracking,
@@ -48,8 +58,14 @@ export interface CampaignDispatchDeps {
   tracking?: CampaignEngagementTracking;
 }
 
+type CampaignRecord = TakenSendRecord & { readonly campaignId: string };
+
+const campaignRecord = (id: string): SendRecordFilter => ({ where: 'id = ? and campaign_id is not null', params: [id] });
+
 /** The statuses a dispatched campaign ends in; a re-plan never reopens one. */
 const SETTLED_STATUSES: ReadonlySet<NewsletterCampaign['status']> = new Set(['sent', 'partially_failed', 'failed']);
+
+export type SendRecordOutcome = 'sent' | 'failed' | 'skipped' | SendRecordTaken;
 
 export interface DispatchResult {
   claimed: number;
@@ -62,10 +78,10 @@ export interface DispatchResult {
  *
  * Split into the two queue phases so the BullMQ workers map onto it directly:
  *  - `planCampaign`: resolve the audience and atomically claim a send record per
- *    recipient (`INSERT … ON CONFLICT DO NOTHING`); returns the freshly-claimed
- *    record ids. Re-runs claim nothing new, so N≥2 plan workers are safe.
- *  - `sendRecord`: render + provider-send one claimed record, idempotent on the
- *    record id (used as the provider `messageId`).
+ *    recipient (`INSERT … ON CONFLICT DO NOTHING`); returns the ids of the
+ *    records that wait, also those an interrupted plan claimed before.
+ *  - `sendRecord`: render + provider-send one record, by one run at a time; the
+ *    record id is the provider `messageId`.
  *
  * `dispatchCampaign` runs both phases inline (used by tests and the console
  * fallback path).
@@ -73,19 +89,30 @@ export interface DispatchResult {
 export class NewsletterCampaignDispatchService {
   constructor(private readonly deps: CampaignDispatchDeps) {}
 
-  private async claim(em: EntityManager, campaignId: string, subscriberId: string): Promise<string | null> {
-    const id = randomUUID();
-    const rows = (await em.getConnection().execute(
+  private async claim(em: EntityManager, campaignId: string, subscriberId: string): Promise<void> {
+    await em.getConnection().execute(
       `insert into newsletter_send_records (id, campaign_id, subscriber_id, status, click_count, created_at)
        values (?, ?, ?, 'queued', 0, now())
        on conflict (campaign_id, subscriber_id) where campaign_id is not null
-       do nothing
-       returning id`,
-      [id, campaignId, subscriberId],
-      'all',
+       do nothing`,
+      [randomUUID(), campaignId, subscriberId],
+      'run',
       em.getTransactionContext(),
-    )) as Array<{ id: string }>;
-    return rows.length > 0 ? (rows[0]?.id ?? null) : null;
+    );
+  }
+
+  /** What a run answers that could not take the record. */
+  private async notTaken(em: EntityManager, recordId: string, campaignId?: string): Promise<SendRecordOutcome> {
+    const taken = await sendRecordTaken(em, campaignRecord(recordId));
+    if (taken) return taken;
+    // Finished, or deleted with its subscriber: perhaps the last one the campaign waited for.
+    if (campaignId) await this.settleCampaign(em, campaignId);
+    return 'skipped';
+  }
+
+  private async finish(em: EntityManager, record: CampaignRecord, result: SendResult): Promise<void> {
+    await finishSendRecord(em, record, result);
+    await this.settleCampaign(em, record.campaignId);
   }
 
   /** Phase 1: resolve audience, claim records, mark the campaign `sending`. */
@@ -100,18 +127,24 @@ export class NewsletterCampaignDispatchService {
       tagIds: campaign.targetTagIds,
       campaignId: campaign.id,
     });
-    const claimed: string[] = [];
     for (const subscriberId of audienceIds) {
-      const recordId = await this.claim(em, campaign.id, subscriberId);
-      if (recordId) claimed.push(recordId);
+      await this.claim(em, campaign.id, subscriberId);
     }
     if (!SETTLED_STATUSES.has(campaign.status)) {
       campaign.status = 'sending';
       await em.persist(campaign).flush();
     }
+    const waiting = (await em.getConnection().execute(
+      `select id from newsletter_send_records
+        where campaign_id = ? and status = 'queued' and (claimed_until is null or claimed_until <= clock_timestamp())
+        order by created_at, id`,
+      [campaign.id],
+      'all',
+      em.getTransactionContext(),
+    )) as Array<{ id: string }>;
     // An audience of nobody has no last send record to settle it.
-    if (claimed.length === 0) await this.settleCampaign(em, campaign.id);
-    return claimed;
+    if (waiting.length === 0) await this.settleCampaign(em, campaign.id);
+    return waiting.map((row) => row.id);
   }
 
   /**
@@ -145,31 +178,63 @@ export class NewsletterCampaignDispatchService {
   }
 
   /**
-   * Phase 2: render + send one claimed record. Idempotent. Between the plan and
+   * Phase 2: render + send one record. One run at a time has it, and a finished
+   * record is neither sent nor written again (issue #3471). A run that stops
+   * between the mail server's answer and the result leaves the record to the
+   * next one, which sends it once more. Between the plan and
    * this e-mail's turn the subscriber may have left the newsletter, so the rule
    * of the audience is asked again (issue #3436).
    */
-  async sendRecord(recordId: string, campaignId?: string): Promise<'sent' | 'failed' | 'skipped'> {
+  async sendRecord(recordId: string, campaignId?: string): Promise<SendRecordOutcome> {
     // command-coverage-ignore: campaign send execution — dispatches one send
     // record and stamps its status; delivery bookkeeping.
     const em = this.deps.emFactory();
-    const record = await em.findOne(NewsletterSendRecord, { id: recordId });
-    if (!record) {
-      // Deleted with its subscriber, and perhaps the last one the campaign waited for.
-      if (campaignId) await this.settleCampaign(em, campaignId);
+    const record = (await takeSendRecord(em, campaignRecord(recordId))) as CampaignRecord | null;
+    if (!record) return this.notTaken(em, recordId, campaignId);
+    let message: Awaited<ReturnType<NewsletterCampaignDispatchService['compose']>>;
+    try {
+      message = await this.compose(em, record);
+    } catch (err) {
+      await giveBackSendRecord(em, record);
+      throw err;
+    }
+    if (!message) {
+      await this.finish(em, record, { status: 'skipped' });
       return 'skipped';
     }
-    if (!record.campaignId) return 'skipped';
-    if (record.status === 'sent' || record.status === 'skipped') return 'skipped';
+    let providerMessageId: string | null;
+    try {
+      providerMessageId = (await message.provider.send(message.send)).providerMessageId ?? null;
+    } catch (err) {
+      await this.finish(em, record, { status: 'failed', error: err instanceof Error ? err.message : String(err) });
+      return 'failed';
+    }
+    await this.finish(em, record, { status: 'sent', providerMessageId });
+    return 'sent';
+  }
 
+  /**
+   * Marks a record failed whose job was tried for the last time, so that its
+   * campaign can end. A record another run is sending is left to that run.
+   */
+  async giveUp(recordId: string, campaignId: string | undefined, reason: string): Promise<SendRecordOutcome> {
+    // command-coverage-ignore: campaign send execution — stamps one send
+    // record; delivery bookkeeping.
+    const em = this.deps.emFactory();
+    const given = await giveUpSendRecord(em, campaignRecord(recordId), reason);
+    if (!given) return this.notTaken(em, recordId, campaignId);
+    if (given.campaignId) await this.settleCampaign(em, given.campaignId);
+    return 'failed';
+  }
+
+  /** The e-mail of one record, and what sends it; `null` when its subscriber is to get none. */
+  private async compose(
+    em: EntityManager,
+    record: CampaignRecord,
+  ): Promise<{ readonly provider: NewsletterSendProvider; readonly send: NewsletterSendMessage } | null> {
     const campaign = await em.findOneOrFail(NewsletterCampaign, { id: record.campaignId });
     const subscriber = await em.findOneOrFail(NewsletterSubscriber, { id: record.subscriberId }, { refresh: true });
-    if (subscriber.status !== 'active' || (await em.count(NewsletterSuppression, { email: subscriber.email })) > 0) {
-      record.status = 'skipped';
-      await em.persist(record).flush();
-      await this.settleCampaign(em, campaign.id);
-      return 'skipped';
-    }
+    if (subscriber.status !== 'active' || (await em.count(NewsletterSuppression, { email: subscriber.email })) > 0) return null;
     const provider = await this.deps.resolveProvider();
     const sender = await this.deps.resolveSender();
     const unsubscribeUrl = this.deps.links.unsubscribe(
@@ -201,9 +266,9 @@ export class NewsletterCampaignDispatchService {
 
     const html = await this.withTracking(rendered.html, record.id, campaign);
 
-    let outcome: 'sent' | 'failed';
-    try {
-      const res = await provider.send({
+    return {
+      provider,
+      send: {
         to: subscriber.email,
         fromEmail: sender.fromEmail || 'noreply@localhost',
         ...(sender.fromName ? { fromName: sender.fromName } : {}),
@@ -212,20 +277,8 @@ export class NewsletterCampaignDispatchService {
         text: rendered.text,
         messageId: record.id,
         headers: { 'List-Unsubscribe': `<${unsubscribeUrl}>` },
-      });
-      record.status = 'sent';
-      record.sentAt = new Date();
-      record.providerMessageId = res.providerMessageId ?? null;
-      await em.persist(record).flush();
-      outcome = 'sent';
-    } catch (err) {
-      record.status = 'failed';
-      record.error = err instanceof Error ? err.message : String(err);
-      await em.persist(record).flush();
-      outcome = 'failed';
-    }
-    await this.settleCampaign(em, campaign.id);
-    return outcome;
+      },
+    };
   }
 
   /**
@@ -249,9 +302,9 @@ export class NewsletterCampaignDispatchService {
 
   /** Inline both phases (tests + console fallback). Safe to re-run. */
   async dispatchCampaign(campaignId: string): Promise<DispatchResult> {
-    const claimedIds = await this.planCampaign(campaignId);
-    const result: DispatchResult = { claimed: claimedIds.length, sent: 0, failed: 0 };
-    for (const recordId of claimedIds) {
+    const recordIds = await this.planCampaign(campaignId);
+    const result: DispatchResult = { claimed: recordIds.length, sent: 0, failed: 0 };
+    for (const recordId of recordIds) {
       const outcome = await this.sendRecord(recordId, campaignId);
       if (outcome === 'sent') result.sent += 1;
       else if (outcome === 'failed') result.failed += 1;
