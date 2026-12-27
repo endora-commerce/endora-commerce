@@ -470,6 +470,9 @@ export const manifest = defineModuleManifest({
         'trigger_mapping_unknown_trigger',
         'trigger_mapping_duplicate',
         'closed_kind_not_offered',
+        // `specs/224-crm-stalled-opportunities/` — an idle threshold or a win probability on a
+        // status that is not open.
+        'stall_threshold_not_open',
       ],
     },
   ],
