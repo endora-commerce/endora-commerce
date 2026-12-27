@@ -62,6 +62,12 @@ const SENTENCES = {
     pl: (status: string) =>
       `Ta kampania ma status „${status}”, więc nie można już jej edytować. Edytować można tylko kampanie w wersji roboczej i zaplanowane.`,
   },
+  campaignNotSendable: {
+    en: (status: string) =>
+      `This campaign has the status "${status}", so it can no longer be sent. Only draft and scheduled campaigns can be sent.`,
+    pl: (status: string) =>
+      `Ta kampania ma status „${status}”, więc nie można już jej wysłać. Wysłać można tylko kampanie w wersji roboczej i zaplanowane.`,
+  },
   campaignNotCancellable: {
     en: (status: string) =>
       `This campaign has the status "${status}", so it can no longer be cancelled. Only draft and scheduled campaigns can be cancelled.`,
@@ -100,6 +106,7 @@ const ALL_CODES = [
   'NEWSLETTER_AUTOMATION_ACTIVE',
   'NEWSLETTER_CAMPAIGN_NOT_EDITABLE',
   'NEWSLETTER_CAMPAIGN_NOT_CANCELLABLE',
+  'NEWSLETTER_CAMPAIGN_NOT_SENDABLE',
   'NEWSLETTER_PROVIDER_NOT_CONFIGURED',
   'NEWSLETTER_CUSTOM_FIELD_KEY_TAKEN',
   'NEWSLETTER_EMAIL_BLOCK_CODE_TAKEN',
@@ -220,6 +227,21 @@ describe('newsletter refusals carry their own code and sentence (issue #626)', (
       expectSentence(error, language, {
         en: SENTENCES.campaignNotEditable.en('sent'),
         pl: SENTENCES.campaignNotEditable.pl('sent'),
+      });
+    });
+
+    it.each(LANGUAGES)('refuses to send a sent campaign again (%s)', async (language) => {
+      await setAdminLanguage(language);
+      const campaign = await campaignSent();
+      const error = refusal(
+        await admin('POST', `/campaigns/${campaign.id}/send`, { expectedVersion: campaign.version }),
+        422,
+        'NEWSLETTER_CAMPAIGN_NOT_SENDABLE',
+      );
+      expect(error.details).toEqual({ campaignId: campaign.id, status: 'sent' });
+      expectSentence(error, language, {
+        en: SENTENCES.campaignNotSendable.en('sent'),
+        pl: SENTENCES.campaignNotSendable.pl('sent'),
       });
     });
 
