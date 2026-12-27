@@ -14,6 +14,7 @@ import { z } from 'zod';
 import { ERROR_CODES } from './errors.js';
 import { isoDateTimeSchema, productVisibilitySchema, UUID_SHAPE_PATTERN, uuidSchema } from './common.js';
 import { PRODUCT_DESCRIPTION_MAX, PRODUCT_NAME_MAX, productStatusSchema, productTypeSchema } from './catalog.js';
+import { customFieldAdminAccessSchema } from './custom-fields.js';
 import { ORDER_MINIMUM_MAX } from './order-minimums.js';
 import { SCOPED_SOURCES, type ScopeRef, type ScopedSource } from './product-scope-model.js';
 import { fieldPathSchema, scopeMissingValueSchema, scopeRequestSchema, scopeWarningSchema } from './product-scopes.js';
@@ -214,6 +215,12 @@ export const scopedValuesDataSchema = z.object({
       label: z.record(z.string(), z.string()),
       valueType: z.string(),
       isRequired: z.boolean(),
+      /**
+       * Issue #1336 (feature 175 FR-036) — the attribute's admin access level: the editor shows a
+       * `read` value with no input and leaves a `hidden` one out. Absent from an older read (`edit`).
+       * The panel's convenience only: no write path reads it (FR-007).
+       */
+      adminAccess: customFieldAdminAccessSchema.optional(),
       view: scopedFieldViewSchema(z.unknown()),
     }),
   ),
