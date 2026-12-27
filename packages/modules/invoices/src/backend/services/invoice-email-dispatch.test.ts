@@ -98,6 +98,23 @@ describe('the payer of the order', () => {
   const render = () => vi.fn(async () => ({ bytes: new Uint8Array([0x25]) }));
   const urlOf = (input: TransactionalEmailSendInput) => (input.variables as { invoice: { downloadUrl: string } }).invoice.downloadUrl;
 
+  it.each([
+    ['invoice', 'invoice_issued'],
+    ['proforma', 'proforma_issued'],
+  ] as const)('an %s sent again has an id of its own, named after its e-mail', async (kind, code) => {
+    const sent: TransactionalEmailSendInput[] = [];
+    const base = deps({ send: async (input) => (sent.push(input), { status: 'sent' }) }, render());
+    const dispatcher = new InvoiceEmailDispatcher({
+      ...base,
+      settingsService: settings,
+      invoiceService: { buildDetail: async () => ({ ...DETAIL, kind }) },
+    } as never);
+    await dispatcher.dispatch(DETAIL.id);
+    await dispatcher.dispatch(DETAIL.id, { resend: true });
+    expect(sent[0]!.messageId).toBe(`${code}:${DETAIL.id}`);
+    expect(sent[1]!.messageId).toMatch(new RegExp(`^${code}:${DETAIL.id}:resend:\\d+$`));
+  });
+
   it('gets the same e-mail with a link to its own page; somebody who is also the buyer gets one', async () => {
     const sent: TransactionalEmailSendInput[] = [];
     const pdf = render();

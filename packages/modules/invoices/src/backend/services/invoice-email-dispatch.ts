@@ -89,7 +89,7 @@ const PAYER_NOT_SENT = "[invoices] the payer's invoice e-mail was not sent";
  * for a proforma, which is no invoice (issue #3459).
  * Builds template variables, optionally attaches the rendered PDF (attachment
  * mode) or supplies a storefront download link (link mode), and sends through
- * the transactional_emails sender. Idempotent on `messageId`.
+ * the transactional_emails sender. Idempotent on the message's id.
  *
  * **Best-effort, and now audible.** A failure still never throws to the caller
  * — issuance must not be undone (FR-029) — but the tolerance is narrow: a
@@ -114,7 +114,7 @@ export class InvoiceEmailDispatcher {
 
   async dispatch(
     invoiceId: string,
-    opts: { mode?: 'attachment' | 'link'; messageId?: string } = {},
+    opts: { mode?: 'attachment' | 'link'; /** Sent again on purpose, so under an id of its own. */ resend?: boolean } = {},
   ): Promise<InvoiceEmailDispatchResult> {
     try {
       const sender = this.deps.getSender();
@@ -162,7 +162,7 @@ export class InvoiceEmailDispatcher {
             ]
           : undefined;
 
-      const messageId = opts.messageId ?? `${code}:${detail.id}`;
+      const messageId = `${code}:${detail.id}${opts.resend ? `:resend:${Date.now()}` : ''}`;
       const send = (recipient: string, id: string, downloadUrl: string) =>
         sender.send({
           code,

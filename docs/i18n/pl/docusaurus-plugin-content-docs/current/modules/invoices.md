@@ -178,7 +178,8 @@ z potwierdzeniem, więc podają ją i ten e-mail, i strona po złożeniu zamówi
 wtedy wystawić, zamówienie zostaje, kupujący dostaje konto sprzedawcy, a handler `afterCommit` akcji
 `order.place` próbuje ponownie (`services/proforma-on-order.ts`). Zamówienie nigdy nie dostaje
 dwóch. Przy włączonym `invoices.email.send_on_issue` ten sam handler wysyła ją e-mailem, raz: `invoices.emailed_at` przechowuje, kiedy dokument wysłano,
-więc powtórzone zdarzenie ani proforma wysłana już przez operatora nie powodują drugiego. Najpierw
+więc powtórzone zdarzenie ani proforma wysłana już przez operatora nie powodują drugiego. Zamówienie opłacone lub anulowane do tego czasu nie
+dostaje proformy, a już wystawiona nie jest wysyłana. Najpierw
 uzupełnij dane i konto sprzedawcy: bez nich nie da się nic wystawić albo na proformie nie ma konta
 do wpłaty. Każde takie zamówienie zużywa numer proformy, także takie, które nie zostanie opłacone.
 

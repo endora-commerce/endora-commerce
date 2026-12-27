@@ -51,7 +51,8 @@ export class ProformaOnOrder {
   async afterPlacement(order: { id: string; salesChannelId: string }): Promise<void> {
     if (!(await this.#enabled(order.salesChannelId))) return;
     await withSystemScope('invoices: issue and send the proforma of a placed order', async () => {
-      await this.#issue(order.id);
+      // Paid or cancelled in the meantime: there is nothing left to ask the buyer to pay.
+      if (!(await this.#issue(order.id))) return;
       const proforma = await this.#proformaOf(order.id);
       // One issued by an operator in the meantime was sent, or not, when they issued it.
       if (!proforma || proforma.issuedBy !== 'system') return;
@@ -66,11 +67,12 @@ export class ProformaOnOrder {
     });
   }
 
-  async #issue(orderId: string): Promise<void> {
+  /** Whether the order still waits for a transfer, so that its proforma is worth sending. */
+  async #issue(orderId: string): Promise<boolean> {
     const order = await this.deps.orders.findById(orderId);
-    // The payment method decides, not that the order is unpaid.
-    if (!order || !orderAwaitsTransfer(order)) return;
-    if (await this.#documented(orderId)) return;
+    // The payment method decides, by its kind, not that the order is unpaid.
+    if (!order || !orderAwaitsTransfer(order)) return false;
+    if (await this.#documented(orderId)) return true;
     try {
       await this.deps.invoices.issue(orderId, 'proforma', { issuedBy: 'system' });
     } catch (error) {
@@ -78,6 +80,7 @@ export class ProformaOnOrder {
       // Another caller issued it in the meantime.
       if (!(await this.#proformaOf(orderId))) throw error;
     }
+    return true;
   }
 
   async #takeUp(id: string): Promise<boolean> {

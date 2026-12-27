@@ -190,7 +190,8 @@ confirmation e-mail is written, so that the e-mail and the page after checkout n
 be issued then, the order stands, the buyer gets the seller's account, and an `afterCommit` handler
 of `order.place` tries again (`services/proforma-on-order.ts`). An order never gets two. With
 `invoices.email.send_on_issue` on, the same handler e-mails it, once: `invoices.emailed_at` holds when a document was e-mailed, and a
-repeated event or a proforma an operator has already sent sends no second one. Fill in the seller's data and
+repeated event or a proforma an operator has already sent sends no second one. An order paid or
+cancelled by then gets no proforma, and one already issued for it is not e-mailed. Fill in the seller's data and
 account first: without them nothing can be issued, or the proforma has no account to pay to. Each
 such order uses a proforma number, also one that is never paid.
 

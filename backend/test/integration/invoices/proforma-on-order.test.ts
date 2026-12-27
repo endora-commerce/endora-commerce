@@ -11,6 +11,7 @@ import {
   SEED_DELIVERY_METHOD_ID,
   SEED_PAYMENT_METHOD_ID,
 } from '../../helpers/seed-commerce.js';
+import { systemDefaultSalesChannel } from '../../helpers/sales-channel-fixtures.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
 import { ADMIN_COOKIE, clearSellerSettings, CUSTOMER_COOKIE, setSellerSettings } from './helpers.js';
@@ -188,6 +189,30 @@ describe('invoices — the proforma of a placed order, issued by the shop (#3448
     expect(await documentsOf(id)).toHaveLength(1);
   });
 
+  it.each([
+    ['cancelled', { status: 'cancelled' }],
+    ['paid', { paymentStatus: 'paid' }],
+  ])('neither issues nor e-mails one for an order that is %s by then', async (_name, change) => {
+    await set('invoices.email.send_on_issue', true);
+    const issued = await place();
+    await automatic(false);
+    mailer.sent.length = 0;
+    await seedCartForStubCustomer(h.em());
+    const without = await place();
+    await automatic(true);
+    for (const { id } of [issued, without]) {
+      await withSystemScope('test: the order changes', () => h.em().fork().nativeUpdate(Order, { id }, change as never));
+    }
+    await drain();
+    for (const { id } of [issued, without]) expect((await rowOf(id))!.status).toBe('delivered');
+    expect((await documentsOf(issued.id)).map((d) => d.emailedAt ?? null)).toEqual([null]);
+    expect(await documentsOf(without.id)).toEqual([]);
+    // The drain may also send for an order another test placed.
+    const about = mails('proforma_issued').map((m) => m.meta?.['orderId']);
+    expect(about).not.toContain(issued.id);
+    expect(about).not.toContain(without.id);
+  });
+
   it('is not issued for an unpaid order with another payment method', async () => {
     await automatic(false);
     const { id } = await place();
@@ -217,6 +242,18 @@ describe('invoices — the proforma of a placed order, issued by the shop (#3448
     await drain();
     expect(await documentsOf(id)).toHaveLength(1);
     expect(mails('proforma_issued')).toEqual([]);
+  });
+
+  it('follows the setting of the order’s own sales channel', async () => {
+    const { code } = await systemDefaultSalesChannel(h.em());
+    await h.settings.adminService.setValueForSubset('invoices.proforma.issue_on_order', [code], false, null, audit);
+    try {
+      const { id } = await place();
+      await drain();
+      expect(await documentsOf(id)).toEqual([]);
+    } finally {
+      await h.settings.adminService.resetValuesForSubset('invoices.proforma.issue_on_order', [code], audit);
+    }
   });
 
   it('issues nothing while the module is off', async () => {
