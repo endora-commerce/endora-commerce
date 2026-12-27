@@ -423,10 +423,20 @@ Dispatch is queue-backed on Redis/BullMQ:
 
 - `newsletter.campaign.plan` — resolves the audience and **atomically claims** a
   `newsletter_send_records` row per recipient (`INSERT … ON CONFLICT DO
-  NOTHING`), then enqueues a send job for each freshly-claimed recipient.
-- `newsletter.send` — renders + dispatches one recipient, idempotent on the
-  send-record id (used as the provider `messageId`), throttled by the
-  send-worker rate limiter (`newsletter.rate_limit_per_second`).
+  NOTHING`), then enqueues a send job for each recipient who still waits. A
+  plan that was interrupted and runs again also queues those it had claimed
+  before; a record has at most one such job (`send-<record id>`).
+- `newsletter.send` — renders + dispatches one recipient, throttled by the
+  send-worker rate limiter (`newsletter.rate_limit_per_second`). One run at a
+  time has a send record (`claim_token`, `claimed_until`: 15 minutes), only that
+  run writes its result, and a finished record is neither sent nor written
+  again. A run that finds the record taken queues a job for when that time is
+  over, so a recipient whose worker stopped still gets the e-mail. A job that failed
+  for the last time has its record marked *failed* with the reason, so the
+  campaign can end, and the log names the record. If the worker
+  stopped after the mail server had accepted the e-mail and before the result
+  was written, it goes out a second time, with the same `messageId` (the
+  send-record id).
 - `newsletter.automation.step` — executes a step; `wait` steps schedule the next
   step as a BullMQ **delayed job**. A run self-cancels if its subscriber
   unsubscribes mid-sequence, and holds while its automation is paused.
