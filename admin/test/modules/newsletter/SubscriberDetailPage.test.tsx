@@ -157,7 +157,7 @@ describe('SubscriberDetailPage (T084)', () => {
   it('names the channel of each consent and the language, and says which are not known (issue #3176)', async () => {
     client.getSubscriber.mockResolvedValue(
       detail({
-        language: 'pl-PL',
+        language: 'de-DE',
         consents: [
           record({ id: 'r-1', salesChannelId: 'ch-b2c' }),
           record({ id: 'r-2', salesChannelId: 'ch-deleted' }),
@@ -170,7 +170,8 @@ describe('SubscriberDetailPage (T084)', () => {
     const items = screen.getAllByRole('listitem');
     expect(items[1]).toHaveTextContent(key('subscriber.consents.channelGone'));
     expect(items[2]).toHaveTextContent(key('subscriber.consents.channelUnknown'));
-    expect(screen.getByText(key('subscriber.field.language')).closest('div')).toHaveTextContent('pl-PL');
+    // The consent records below name a language too.
+    expect(screen.getAllByText(key('subscriber.field.language'))[0]!.parentElement).toHaveTextContent('de-DE');
   });
 
   describe('the customer account (issue #3511)', () => {
