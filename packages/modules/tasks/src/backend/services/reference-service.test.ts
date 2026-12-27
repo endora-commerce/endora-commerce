@@ -21,6 +21,7 @@ describe('TaskReferenceService — a mentioned Product (issue #963)', () => {
       products: { findByIds: vi.fn(async () => [{ id: PRODUCT, name: 'Wiertarka' }]) } as never,
       orders: { findByIds: vi.fn(async () => []) } as never,
       adminUsers: { findByIds: vi.fn(async () => []), findById } as never,
+      translate: async (key) => key,
       owners: { isPresent: () => false, labels: vi.fn(async () => new Map()) },
       tasks: vi.fn(async () => []),
       mayRead: {
@@ -32,7 +33,7 @@ describe('TaskReferenceService — a mentioned Product (issue #963)', () => {
         customFields: async () => false,
       },
     });
-    expect(await service.resolve(`[[product:${PRODUCT}]]`)).toEqual([
+    expect(await service.resolve(`[[product:${PRODUCT}]]`, 'en')).toEqual([
       { type: 'product', id: PRODUCT, available: true, label: 'Wiertarka', url: `/catalog/products/${PRODUCT}` },
     ]);
     expect(findById).not.toHaveBeenCalled();
@@ -52,6 +53,7 @@ describe('TaskReferenceService — a mention of a merged Project', () => {
       products: { findByIds: vi.fn(async () => []) } as never,
       orders: { findByIds: vi.fn(async () => []) } as never,
       adminUsers: { findByIds: vi.fn(async () => []), findById: vi.fn(async () => null) } as never,
+      translate: async (key) => key,
       owners: {
         isPresent: () => true,
         labels: vi.fn(async () => new Map([[LOSER, { id: SURVIVOR, label: 'PRJ-000032' }]])),
@@ -66,7 +68,7 @@ describe('TaskReferenceService — a mention of a merged Project', () => {
         customFields: async () => false,
       },
     });
-    expect(await service.resolve(`[[project:${LOSER}]]`)).toEqual([
+    expect(await service.resolve(`[[project:${LOSER}]]`, 'en')).toEqual([
       { type: 'project', id: LOSER, available: true, label: 'PRJ-000032', url: `/projects/${SURVIVOR}` },
     ]);
   });

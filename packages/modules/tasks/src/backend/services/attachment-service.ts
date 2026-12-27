@@ -6,6 +6,7 @@ import {
   type AssetReadPort,
   type AssetsLibraryPort,
   type TaskAttachment as TaskAttachmentView,
+  type TranslationLanguage,
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
@@ -13,6 +14,7 @@ import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import { TaskAttachment } from '../entities/task-attachment.entity.js';
 import { recordTaskValueChange } from './task-audit-state.js';
 import { asDownloadLink, refuseActiveContent } from './attachment-active-content.js';
+import { personNamer } from './person-name.js';
 import { actingAdminUserId, isUuid, type TaskAccess } from './task-access.js';
 
 export interface TaskAttachmentServiceDeps {
@@ -23,6 +25,8 @@ export interface TaskAttachmentServiceDeps {
   assets: AssetReadPort;
   assetsLibrary: AssetsLibraryPort;
   adminUsers: AdminUserReadPort;
+  /** A sentence of this module's bundle in the reader's language. */
+  translate: (key: string, language: TranslationLanguage) => Promise<string>;
 }
 
 export interface UploadedTaskFile {
@@ -45,10 +49,6 @@ function attachmentNotFound(): HttpError {
  */
 function fileUnavailable(): HttpError {
   return new HttpError(422, ERROR_CODES.VALIDATION_FAILED, 'The file does not exist in the media library.');
-}
-
-function adminName(admin: { firstName: string; lastName: string; email: string }): string {
-  return `${admin.firstName} ${admin.lastName}`.trim() || admin.email;
 }
 
 /**
@@ -79,26 +79,30 @@ export class TaskAttachmentService {
   constructor(private readonly deps: TaskAttachmentServiceDeps) {}
 
   /** Oldest first. */
-  async list(taskId: string): Promise<TaskAttachmentView[]> {
+  async list(taskId: string, language: TranslationLanguage): Promise<TaskAttachmentView[]> {
     const task = await this.deps.access.loadVisible(taskId);
     const rows = await this.deps
       .emFactory()
       .find(TaskAttachment, { taskId: task.id }, { orderBy: { createdAt: 'asc', id: 'asc' } });
-    return this.#render(rows);
+    return this.#render(rows, language);
   }
 
   /**
    * Attach a file of the library. Attaching one the Task already has answers
    * the attachment that exists and writes nothing (`created: false`).
    */
-  async add(taskId: string, assetId: string): Promise<{ attachment: TaskAttachmentView; created: boolean }> {
+  async add(
+    taskId: string,
+    assetId: string,
+    language: TranslationLanguage,
+  ): Promise<{ attachment: TaskAttachmentView; created: boolean }> {
     const uploader = this.#uploader();
     const task = await this.deps.access.loadVisible(taskId);
     this.deps.access.assertMayChange(task);
     const em = this.deps.emFactory();
 
     const existing = await em.findOne(TaskAttachment, { taskId: task.id, assetId });
-    if (existing) return { attachment: await this.#renderOne(existing), created: false };
+    if (existing) return { attachment: await this.#renderOne(existing, language), created: false };
 
     const asset = await this.deps.assets.findById(assetId, { liveOnly: true });
     if (!asset) throw fileUnavailable();
@@ -153,9 +157,9 @@ export class TaskAttachmentService {
       // violation can be nothing else.
       if (!(error instanceof UniqueConstraintViolationException)) throw error;
       const winner = await this.deps.emFactory().findOneOrFail(TaskAttachment, { taskId: task.id, assetId });
-      return { attachment: await this.#renderOne(winner), created: false };
+      return { attachment: await this.#renderOne(winner, language), created: false };
     }
-    return { attachment: await this.#renderOne(row), created: true };
+    return { attachment: await this.#renderOne(row, language), created: true };
   }
 
   /** Remove the attachment. The file stays in the library, and may now be deleted there. */
@@ -192,7 +196,7 @@ export class TaskAttachmentService {
    * content sniffing decide — stored `private`, then attached by {@link add}.
    * A stored file that could not be attached is taken back.
    */
-  async upload(taskId: string, file: UploadedTaskFile): Promise<TaskAttachmentView> {
+  async upload(taskId: string, file: UploadedTaskFile, language: TranslationLanguage): Promise<TaskAttachmentView> {
     this.#uploader();
     await this.assertWritable(taskId);
     // Before a byte is stored: a document a browser would run is not an attachment.
@@ -213,7 +217,7 @@ export class TaskAttachmentService {
 
     let attached = false;
     try {
-      const { attachment } = await this.add(taskId, asset.id);
+      const { attachment } = await this.add(taskId, asset.id, language);
       attached = true;
       return attachment;
     } finally {
@@ -242,21 +246,22 @@ export class TaskAttachmentService {
     if (visible.size !== holders.length) throw fileUnavailable();
   }
 
-  async #renderOne(row: TaskAttachment): Promise<TaskAttachmentView> {
-    const [rendered] = await this.#render([row]);
+  async #renderOne(row: TaskAttachment, language: TranslationLanguage): Promise<TaskAttachmentView> {
+    const [rendered] = await this.#render([row], language);
     if (!rendered) throw new Error('tasks: an attachment produced no rendering.');
     return rendered;
   }
 
   /** **Only with rows of a Task the caller may see**: this is where a signed link to each file is made. */
-  async #render(rows: readonly TaskAttachment[]): Promise<TaskAttachmentView[]> {
+  async #render(rows: readonly TaskAttachment[], language: TranslationLanguage): Promise<TaskAttachmentView[]> {
     if (rows.length === 0) return [];
     const [assets, uploaders] = await Promise.all([
       this.deps.assets.findByIds([...new Set(rows.map((row) => row.assetId))], { liveOnly: true }),
       this.deps.adminUsers.findByIds([...new Set(rows.map((row) => row.addedByAdminUserId))]),
     ]);
     const assetById = new Map(assets.map((asset) => [asset.id, asset]));
-    const names = new Map(uploaders.map((admin) => [admin.id, adminName(admin)]));
+    const nameOf = await personNamer(uploaders, language, this.deps.translate);
+    const names = new Map(uploaders.map((admin) => [admin.id, nameOf(admin)]));
     // One batched read for every file that is still there, and none for one
     // that is gone. `resolveUrls` answers the URL the asset detail carries —
     // signed and expiring for a private file — without the detail's "used by"

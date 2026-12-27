@@ -386,7 +386,7 @@ export function LanguagesTab({ ref, onEmptyChange, canWrite = false }: Dictionar
               <EmptyState
                 icon={<Languages size={20} />}
                 title={t('languages.emptyState.title')}
-                description={t('languages.emptyState.body')}
+                description={t(canWrite ? 'languages.emptyState.body' : 'languages.emptyState.bodyReadOnly')}
                 {...(canWrite ? { action: addButton } : {})}
               />
             )

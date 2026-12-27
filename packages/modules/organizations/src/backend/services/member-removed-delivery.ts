@@ -59,8 +59,9 @@ export class MemberRemovedDelivery {
     const handled = await this.deps.templateEmail.trySend({
       code: MEMBER_REMOVED_EMAIL_CODE,
       to: account.email,
-      // The sender drops a message whose id it has seen, so a job that comes again sends nothing
-      // twice, while a later removal of a restored member is told again.
+      // One id for one removal; a later removal of a restored member has another. It drops nothing
+      // over SMTP: a job that comes again after the e-mail went out, because its record could not
+      // be written, sends it once more, with the same id.
       messageId: `${MEMBER_REMOVED_EMAIL_CODE}:${account.id}:${account.deletedAt?.getTime() ?? job.organizationId}`,
       variables: {
         organizationName: organization.name,

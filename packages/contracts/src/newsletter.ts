@@ -656,6 +656,11 @@ export interface NewsletterSendMessage {
 }
 
 export interface NewsletterSendProvider {
+  /**
+   * Has to end or time out well within 15 minutes. That is how long a campaign
+   * keeps a recipient for one run; after it another run sends the e-mail again,
+   * and the result of this one is not written.
+   */
   send(msg: NewsletterSendMessage): Promise<{ providerMessageId?: string }>;
   verify(): Promise<{ ok: true } | { ok: false; error: string }>;
 }
