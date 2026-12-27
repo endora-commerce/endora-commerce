@@ -239,7 +239,7 @@ Consumers resolve the `pricingService` container entry through a published slice
 | Consumer | Entry point |
 | --- | --- |
 | `catalog` — listings, the product page, product links, home cards | `resolveListingPrices` / `resolveListingPriceDetails`; `ProductSummary.price` and `ProductSummary.resolvedPrice` carry the answer |
-| `catalog` — price sort and price range (`?sort=price`, `?sort=-price`, `minPrice`, `maxPrice`) | `orderByUnitPrice`, `pricedProductIds`, `productIdsPricedWithinSubquery` |
+| `catalog` — price sort and price range (`?sort=price`, `?sort=-price`, `minPrice`, `maxPrice`) | `orderByUnitPrice`, `pricedProductIds`, `productPricedWithinCondition` |
 | `catalog` — the external catalogue API | `resolveLinePrices`; the tier ladder through `listTierStarts` |
 | `search` — hits and suggestions | `resolveListingPriceDetails` (the Meilisearch index carries no price) |
 | `comparisons` | `resolveListingPrices` |
@@ -306,9 +306,10 @@ too slow, so price sorting and price-range filtering read a precomputed **price 
   rows minus the products the first stream holds — two index-ordered streams whatever the number of
   books.
 - A **price range in another order**, its total and its facet counts read the same rows through
-  `productIdsPricedWithinSubquery`: a subquery of the product ids priced in the range, which
-  `catalog` places in its own statement beside its visibility conditions. A buyer's own rows win over
-  the everyone rows. While the viewer's own surface is not built it answers `null`, and the listing
+  `productPricedWithinCondition`: a condition on one product, which `catalog` places in its own
+  statement beside its visibility conditions. Up to 1 000 matching products are named by id; more are gathered
+  once and looked up in memory, so the speed does not depend on the planner's estimate of how many
+  match. A buyer's own rows win over the everyone rows. While the viewer's own surface is not built it answers `null`, and the listing
   is walked over live prices; the everyone surface does not stand in, because it would leave out
   products the buyer's own price puts in the range.
 - **No request builds a surface.** A write marks what it moved, and a marked profile keeps serving

@@ -37,7 +37,7 @@ function build(mode: DisplayMode) {
     pricedProductIds: vi.fn(async () => {
       throw new Error('a page that may not show prices must not be narrowed by them');
     }),
-    productIdsPricedWithinSubquery: vi.fn(async () => {
+    productPricedWithinCondition: vi.fn(async () => {
       throw new Error('a page that may not show prices must not be narrowed by them');
     }),
   } as unknown as ListingPriceOrderPort & ListingPriceRangePort;

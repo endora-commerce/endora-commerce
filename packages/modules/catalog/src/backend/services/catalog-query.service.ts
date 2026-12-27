@@ -1605,8 +1605,8 @@ export class CatalogQueryService {
    * every statement it goes into carries the availability condition as well.
    */
   async #storedPriceCondition(range: AmountRange, context: ListingPriceViewerContext): Promise<ListingCondition | null> {
-    const priced = await this.#requireListingPriceOrder().productIdsPricedWithinSubquery({ context, amountRange: range });
-    return priced === null ? null : { sql: (alias) => `${alias}.id in (${priced.sql})`, params: priced.params };
+    const priced = await this.#requireListingPriceOrder().productPricedWithinCondition({ context, amountRange: range });
+    return priced === null ? null : { sql: (alias) => priced.sql(`${alias}.id`), params: priced.params };
   }
 
   /**

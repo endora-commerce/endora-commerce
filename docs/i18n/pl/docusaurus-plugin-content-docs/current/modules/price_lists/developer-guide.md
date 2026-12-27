@@ -245,7 +245,7 @@ odmową `MODULE_DISABLED` przy wywołaniu, a nie odpowiedzią nieaktualnej insta
 | Konsument | Punkt wejścia |
 | --- | --- |
 | `catalog` — listy, strona produktu, produkty powiązane, karty na stronie głównej | `resolveListingPrices` / `resolveListingPriceDetails`; odpowiedź niosą `ProductSummary.price` i `ProductSummary.resolvedPrice` |
-| `catalog` — sortowanie i zakres cen (`?sort=price`, `?sort=-price`, `minPrice`, `maxPrice`) | `orderByUnitPrice`, `pricedProductIds`, `productIdsPricedWithinSubquery` |
+| `catalog` — sortowanie i zakres cen (`?sort=price`, `?sort=-price`, `minPrice`, `maxPrice`) | `orderByUnitPrice`, `pricedProductIds`, `productPricedWithinCondition` |
 | `catalog` — zewnętrzne API katalogu | `resolveLinePrices`; drabina progów przez `listTierStarts` |
 | `search` — wyniki i podpowiedzi | `resolveListingPriceDetails` (indeks Meilisearch nie zawiera ceny) |
 | `comparisons` | `resolveListingPrices` |
@@ -314,8 +314,10 @@ wstępnie wyliczoną **powierzchnię cen**.
   profilu dla wszystkich bez produktów, które ma pierwszy strumień — dwa strumienie w porządku
   indeksu niezależnie od liczby cenników.
 - **Zakres cen w innym porządku**, jego suma i liczniki filtrów czytają te same wiersze przez
-  `productIdsPricedWithinSubquery`: podzapytanie z identyfikatorami produktów wycenionych w zakresie,
-  które `catalog` wstawia do własnego zapytania obok swoich warunków widoczności. Własne wiersze
+  `productPricedWithinCondition`: warunek dotyczący jednego produktu, który `catalog` wstawia do
+  własnego zapytania obok swoich warunków widoczności. Do 1 000 pasujących produktów jest wymienianych
+  po identyfikatorach; większa ich liczba jest zbierana raz i sprawdzana w pamięci, więc szybkość
+  zapytania nie zależy od szacunku planisty, ile produktów pasuje. Własne wiersze
   kupującego mają pierwszeństwo przed wierszami dla wszystkich. Dopóki powierzchnia kupującego nie
   jest zbudowana, odpowiedzią jest `null`, a lista jest przechodzona według bieżących cen;
   powierzchnia dla wszystkich jej nie zastępuje, bo pominęłaby produkty, które do zakresu wprowadza

@@ -157,6 +157,45 @@ describe('a price range answers full pages (issue #3437)', () => {
     expect(walked).toEqual([5, 5]);
   });
 
+  it('finds more than a thousand matching products as it finds few', async () => {
+    const viewers = [undefined, PRICE_WALK_ORG_A];
+    await w.seed(corpus(0, 1), viewers);
+    const sql = (text: string, params: unknown[] = []) => h.em().getConnection().execute(text, params);
+    const [base] = (await sql(`select "price_list_id" as "id" from "price_list_matrix_entries" where "product_id" = ?`, [w.idOf('OUT000')])) as Array<{ id: string }>;
+    const bookId = await seedPriceBookSql(h.em(), { id: randomUUID(), name: 'Price range wide book', audience: { organizations: [TEST_ORGANIZATION_ID] }, rows: [] });
+    try {
+      // 1 200 products from 7100.00 to 7111.99; the buyer's own price takes 300 of them out.
+      await sql(`insert into "products" ("id","sku","slug","type","status","name","description","visibility","attribute_values","created_at","updated_at")
+        select gen_random_uuid(), 'PRWIDE-' || g, 'prwide-' || g, 'simple', 'active', '{"en-US":"W"}', '{}', 'public', '{}', now() - make_interval(secs => g), now() from generate_series(0, 1199) g`);
+      await sql(`insert into "sales_channel_products" ("sales_channel_id","product_id")
+        select c."id", p."id" from "sales_channels" c, "products" p where c."code" = ? and p."sku" like 'PRWIDE-%' on conflict do nothing`, [PRICE_WALK_CHANNEL['x-sales-channel']]);
+      const price = `insert into "price_list_matrix_entries" ("id","price_list_id","product_id","min_quantity","price_type","amount","created_at","updated_at")
+        select gen_random_uuid(), ?, "id", 1, 'fixed', %, now(), now() from "products" where "sku" like 'PRWIDE-%'`;
+      await sql(price.replace('%', `7100 + split_part("sku", '-', 2)::int / 100.0`), [base!.id]);
+      await sql(`${price.replace('%', '30')} and split_part("sku", '-', 2)::int % 4 = 0`, [bookId]);
+      await w.dropRetailProfiles();
+      await warmPriceSort(h, viewers.map((cookies) => ({ headers: PRICE_WALK_CHANNEL, cookies })));
+      for (const [cookies, expected] of [[undefined, 1200], [PRICE_WALK_ORG_A, 900]] as const) {
+        expect(await total('&minPrice=7100&maxPrice=7111.99', cookies)).toBe(expected);
+        // Each half is few enough to be named one by one, and they add up to the whole.
+        expect(await total('&minPrice=7100&maxPrice=7105.99', cookies)).toBe(expected / 2);
+        expect(await total('&minPrice=7106&maxPrice=7111.99', cookies)).toBe(expected / 2);
+        expect(await total('&minPrice=7100', cookies)).toBeGreaterThanOrEqual(expected);
+        const { body } = await get<{ data: Array<{ sku: string }> }>('/api/v1/catalog/products?limit=8&minPrice=7100&maxPrice=7111.99', cookies);
+        const skus = body.data.map((d) => d.sku);
+        expect(skus).toEqual(Array.from({ length: 1200 }, (_, i) => i).filter((i) => !cookies || i % 4 !== 0).slice(0, 8).map((i) => `PRWIDE-${i}`));
+      }
+    } finally {
+      await sql(`delete from "price_list_product_lines" where "product_id" in (select "id" from "products" where "sku" like 'PRWIDE-%')`);
+      await sql(`delete from "price_list_matrix_entries" where "product_id" in (select "id" from "products" where "sku" like 'PRWIDE-%')`);
+      await sql(`delete from "price_profile_prices" where "product_id" in (select "id" from "products" where "sku" like 'PRWIDE-%')`);
+      await sql(`delete from "products" where "sku" like 'PRWIDE-%'`);
+      await sql(`delete from "price_list_audience_members" where "price_list_id" = ?`, [bookId]);
+      await sql(`delete from "sales_channel_price_lists" where "price_list_id" = ?`, [bookId]);
+      await sql(`delete from "price_lists" where "id" = ?`, [bookId]);
+    }
+  });
+
   it('counts with the category, the attribute filters and the range together, as the list shows them', async () => {
     await w.seed(corpus(6, 6));
     const attribute = await get<{ data: Array<{ attributeKey: string; options?: Array<{ value: string; count: number }> }> }>('/api/v1/catalog/filters');

@@ -79,6 +79,10 @@ import { pgArray } from './sql-array.js';
 export const BUILD_CHUNK = 500;
 /** A stale profile restricted to at most this many products is ordered live. */
 const LIVE_ORDER_LIMIT = 5_000;
+/** Up to this many products priced in a range are named to the caller's statement by id. */
+const NAMED_IN_RANGE = 1_000;
+/** The generation a profile serves, resolved in the reading statement; binds the profile id. */
+const SERVED = `(select "serving_generation" from "price_profiles" where "id" = ?)`;
 
 /** Pairs of builds whose coverage answer this process keeps. */
 const COVERAGE_MEMO_LIMIT = 10_000;
@@ -630,51 +634,58 @@ export class PriceSurface {
   }
 
   /**
-   * {@link ListingPriceRangePort.productIdsPricedWithinSubquery} for one viewer.
-   * A buyer's own rows win over the everyone rows of the same product. Both
-   * generations are read by the statement the caller runs, so a swap between
-   * this call and that statement leaves it one whole build or the other.
+   * {@link ListingPriceRangePort.productPricedWithinCondition} for one viewer. A
+   * buyer's own row wins over the everyone row of the same product.
+   *
+   * Few matching products are named one by one, which lets the caller's statement
+   * start from them. More are gathered once and looked up in memory. Both forms
+   * leave Postgres nothing to estimate: placed as a plain `in (select …)`, a low
+   * estimate compared every product with every matching price (55 s for one count
+   * over 50 000 products), and a price read per product hid the cost of the
+   * caller's other joins with the same result.
    */
-  async pricedWithinSubquery(
+  async pricedWithinCondition(
     range: { min?: string; max?: string },
     viewer: BookPricingViewer,
-  ): Promise<{ sql: string; params: string[] } | null> {
+  ): Promise<{ sql: (productId: string) => string; params: string[] } | null> {
     const profiles = await this.deps.books.profilesFor(viewer);
-    if (!profiles) return { sql: `select null::uuid where false`, params: [] };
+    if (!profiles) return { sql: () => 'false', params: [] };
     const { buyer, everyone } = profiles;
     const everyoneReady = await this.#stored(everyone);
     const buyerReady = buyer === everyone ? null : await this.#stored(buyer);
     // Nothing stands in for a buyer's missing prices: the everyone price would
     // leave out products their own price puts in the range.
     if (everyoneReady === null || (buyer !== everyone && buyerReady === null)) return null;
+    const rows = this.#pricedWithinRows(range, everyoneReady.id, buyerReady?.id ?? null);
+    const first = (await this.deps.emFactory().getConnection().execute(`${rows.sql} limit ?`, [...rows.params, NAMED_IN_RANGE + 1])) as Array<{ product_id: string }>;
+    if (first.length <= NAMED_IN_RANGE) {
+      return { sql: (productId) => `${productId} = any(?::uuid[])`, params: [pgArray(first.map((r) => r.product_id))] };
+    }
+    // `unnest(array(…))` keeps the lookup in memory whatever its size, and the `case` keeps it from
+    // being turned into a join. A build that swaps in before the caller's statement is read whole.
+    return {
+      sql: (productId) => `case when ${productId} in (select unnest(array(${rows.sql}))) then true else false end`,
+      params: rows.params,
+    };
+  }
+
+  /** The products priced in the range: the buyer's own rows, and the everyone rows of the other products. */
+  #pricedWithinRows(range: { min?: string; max?: string }, everyoneId: string, buyerId: string | null): { sql: string; params: string[] } {
     const params: string[] = [];
     const rowsOf = (alias: string, id: string): string => {
-      params.push(id, id);
-      let sql =
+      params.push(id, id, range.min ?? '-Infinity', range.max ?? 'Infinity');
+      return (
         `select ${alias}."product_id" from "price_profile_prices" ${alias} where ${alias}."profile_id" = ?` +
-        ` and ${alias}."generation" = (select "serving_generation" from "price_profiles" where "id" = ?)`;
-      if (range.min !== undefined) {
-        sql += ` and ${alias}."amount" >= ?::numeric`;
-        params.push(range.min);
-      }
-      if (range.max !== undefined) {
-        sql += ` and ${alias}."amount" <= ?::numeric`;
-        params.push(range.max);
-      }
-      return sql;
+        ` and ${alias}."generation" = ${SERVED} and ${alias}."amount" between ?::numeric and ?::numeric`
+      );
     };
-    let sql = '';
-    if (buyerReady !== null) sql = `${rowsOf('b', buyerReady.id)} union all `;
-    sql += rowsOf('e', everyoneReady.id);
-    if (buyerReady !== null) {
-      // The form `#twoStreams` uses, for the reason given there: `not exists` can
-      // be planned as a nested loop over the whole buyer surface.
-      sql +=
-        ` and (select 1 from "price_profile_prices" x where x."profile_id" = ?` +
-        ` and x."generation" = (select "serving_generation" from "price_profiles" where "id" = ?)` +
-        ` and x."product_id" = e."product_id" limit 1) is null`;
-      params.push(buyerReady.id, buyerReady.id);
-    }
+    if (buyerId === null) return { sql: rowsOf('e', everyoneId), params };
+    // The buyer's products are gathered once too: a buyer profile holds only those whose answer differs.
+    const sql =
+      `${rowsOf('b', buyerId)} union all ${rowsOf('e', everyoneId)}` +
+      ` and (e."product_id" in (select unnest(array(select x."product_id" from "price_profile_prices" x` +
+      ` where x."profile_id" = ? and x."generation" = ${SERVED})))) is not true`;
+    params.push(buyerId, buyerId);
     return { sql, params };
   }
 
@@ -1189,7 +1200,7 @@ export class PriceSurface {
       }
       return out.map((c) => ` and ${c}`).join('');
     };
-    const served = `(select "serving_generation" from "price_profiles" where "id" = ?)`;
+    const served = SERVED;
     const revision = `(select "revision" from "price_profiles" where "id" = ?)`;
     const everyoneId = everyone.id;
     const buyerId = buyer?.id ?? null;

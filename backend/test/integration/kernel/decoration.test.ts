@@ -120,7 +120,7 @@ class CorePricingService implements PricingServiceContract {
     return new Set();
   }
 
-  async productIdsPricedWithinSubquery(): Promise<null> {
+  async productPricedWithinCondition(): Promise<null> {
     return null;
   }
 
@@ -204,10 +204,10 @@ class TaggingPricingService implements PricingServiceContract {
     return this.inner.pricedProductIds(input);
   }
 
-  async productIdsPricedWithinSubquery(
-    input: Parameters<PricingServiceContract['productIdsPricedWithinSubquery']>[0],
-  ): ReturnType<PricingServiceContract['productIdsPricedWithinSubquery']> {
-    return this.inner.productIdsPricedWithinSubquery(input);
+  async productPricedWithinCondition(
+    input: Parameters<PricingServiceContract['productPricedWithinCondition']>[0],
+  ): ReturnType<PricingServiceContract['productPricedWithinCondition']> {
+    return this.inner.productPricedWithinCondition(input);
   }
 
   async pageDisplayMode(input: { context: ListingPriceViewerContext }): Promise<DisplayMode> {
