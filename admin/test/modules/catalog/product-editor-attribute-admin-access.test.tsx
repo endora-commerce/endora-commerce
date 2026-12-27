@@ -271,4 +271,17 @@ describe('#1336 — the product editor honours the attribute admin access level'
     // The editable one keeps its reset and its removal.
     expect(within(drawer).getAllByRole('button', { name: /material/ }).length).toBeGreaterThanOrEqual(2);
   });
+
+  it('the scope map says values that no longer apply exist at hidden attributes, not that there are none', async () => {
+    const hiddenOnly = { data: { ...OVERVIEW.data, orphans: OVERVIEW.data.orphans.filter(({ field }) => field === 'attribute:sync_token') } };
+    setUpEditorApi({ read, extra: (path) => (path === `${BASE}/scope-overview` ? hiddenOnly : extra(path)) });
+    renderEditor(ProductEditor, { url: `/catalog/products/${PRODUCT_ID}?scope=global&scopeMap=1`, permissions: PERMISSIONS });
+    const drawer = await screen.findByRole('dialog', { name: en['productEditor.scope.scopeMap']! });
+    await within(drawer).findByRole('table', { name: en['productEditor.scopeOverview.title']! });
+    const sentence = en['productEditor.scopeOverview.orphans.hidden'];
+    expect(sentence).toBeTruthy();
+    expect(within(drawer).getByText(sentence!)).toBeTruthy();
+    expect(within(drawer).queryByText(en['productEditor.scopeOverview.orphans.none']!)).toBeNull();
+    expect(within(drawer).queryByText(/sync_token/)).toBeNull();
+  });
 });
