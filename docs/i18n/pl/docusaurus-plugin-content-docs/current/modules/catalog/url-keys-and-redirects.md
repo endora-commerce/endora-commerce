@@ -203,7 +203,9 @@ i wszystkie te bloki znajdują produkt lub kategorię.
 ## Dodawanie produktu do kanału sprzedaży {#adding-a-product-to-a-channel}
 
 W kanale sprzedaży jeden klucz URL ma jeden produkt. Produkt, którego klucz ma tam inny produkt albo
-jest tam dawnym adresem innego produktu, nie zostaje dodany:
+jest tam dawnym adresem innego produktu, nie zostaje dodany. Klucz zapisany dla języka, którego kanał
+już nie oferuje, nie liczy się, bo żadna strona pod nim nie odpowiada. Klucz dla całego kanału liczy
+się także wtedy, gdy każdy język ma własny klucz.
 
 - **Na karcie Kanały w edytorze produktu** odmowa wskazuje kanał, klucz, jego języki i drugi produkt
   oraz pokazuje pole: wpisz klucz tego produktu w tym kanale i wybierz **Ustaw klucz i dodaj**. Dawny
@@ -211,20 +213,27 @@ jest tam dawnym adresem innego produktu, nie zostaje dodany:
   `joins_channel`, `joins_channel_former` albo `joins_channel_hidden`, gdy wywołujący nie może widzieć
   drugiego produktu.
 - **Edycja masowa** dodaje pozostałe produkty i wymienia każdy pominięty (`url_key_taken`) razem z
-  kanałem, kluczem i drugim produktem. Edycja masowa, która zastępuje kanały, zostawia taki produkt
-  tam, gdzie był.
+  kanałem, kluczem i drugim produktem. Jego własne pola i kanały, do których trafił, są zapisane. Nic
+  więcej się dla niego nie zmienia: nie znika z żadnego kanału, a jego status w kanale zostaje.
 - **Reguła witryny** dodaje pozostałe produkty i zapisuje w dzienniku serwera ostrzeżenie z liczbą
   pominiętych i kilkoma pierwszymi.
 - **Usunięcie kanału albo zabranie produktu z jego ostatniego kanału** przenosi produkty do kanału
   domyślnego. Gdy ten kanał nie może przyjąć części z nich, nic nie zostaje przeniesione: odpowiedź je
-  wymienia, a ekran ma dla każdego takie samo pole.
+  wymienia, a ekran ma dla każdego takie samo pole. `details.code` ma wtedy wartość
+  `moves_to_default`, `moves_to_default_former` albo `moves_to_default_hidden`.
+
+Dodawanie produktów do kanału i zapis kluczy URL czekają na siebie, gdy dotyczą tego samego produktu
+albo tego samego klucza, oraz gdy do kanału trafia właśnie duża partia (ponad 64 produkty). Zapis,
+który czekał 5 sekund, dostaje odmowę `409 PRODUCT_URL_KEYS_BUSY` i niczego nie zmienia; wyślij go
+ponownie. To samo dotyczy tworzenia produktu: po odmowie nie zostaje żaden produkt.
 
 Żaden klucz nie jest wybierany automatycznie.
 
 ## Gdy kanał zmienia języki {#when-a-channel-changes-its-languages}
 
 - **Nowy język** jest odrzucany z kodem `409 CHANNEL_LANGUAGE_URL_KEY_CONFLICTS`, gdy produkt używałby w
-  nim klucza globalnego, który w tym kanale ma inny produkt. W pozostałych przypadkach usuwane jest
+  nim klucza globalnego, który w tym kanale ma inny produkt, albo gdy klucz zapisany dla tego języka
+  jest tam kluczem globalnym innego produktu. W pozostałych przypadkach usuwane jest
   przekierowanie, którego klucza używa nowy język: klucz otwiera w nim produkt, a w pozostałych
   prowadzi do niego przekierowaniem tymczasowym (307).
 - **Usunięty język** mógł być jedynym, który używał klucza kanału albo klucza globalnego produktu. Taki
@@ -286,6 +295,7 @@ zmienia się sam.
 | `URL_KEY_TAKEN` | 409 | Klucz jest kluczem innego produktu w tym kanale (w dowolnym języku), a dla klucza globalnego — gdziekolwiek; także produkt, którego z powodu klucza nie można dodać do kanału |
 | `CHANNEL_LANGUAGE_URL_KEY_CONFLICTS` | 409 | Kanał sprzedaży nie może oferować nowego języka: jego produkty używałyby klucza, który ma inny produkt |
 | `URL_KEY_REDIRECT_TAKEOVER_REQUIRED` | 409 | Klucz jest przekierowaniem innego produktu, a zapis nie potwierdził przejęcia |
+| `PRODUCT_URL_KEYS_BUSY` | 409 | Zapis czekał 5 sekund na inny zapis tego samego produktu lub klucza albo na dodanie wielu produktów do kanału; nic nie zapisano, więc wyślij go ponownie za chwilę |
 | `URL_REDIRECT_NOT_FOUND` | 404 | `:redirectId` nie jest przekierowaniem tego produktu |
 | `SCOPE_INVALID` | 422 | Klucz dla kanału, który nie istnieje, albo dla języka, którego kanał nie oferuje |
 | `PRODUCT_NOT_FOUND` | 404 | Rozpoznanie klucza w sklepie nie znalazło produktu dostępnego dla wywołującego |

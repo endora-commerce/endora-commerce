@@ -161,6 +161,16 @@ registry.register({
   and `replaceChannelsForEntity` are always refused, never skipped.
 - `admissionRefusals(entityType, channelId, ids, { em, actorAdminUserId })` asks without writing, for a
   caller that writes the pairs itself; the channel delete does.
+- `movedToDefault` is set when the entities would lose their last channel and move to the default one,
+  so that the message can say what to do instead of "add it again".
+- `changed: false` alone means the entity was a member already. With `admissionRefusals` beside it, the
+  entity was refused.
+- One call can add an entity to several channels in one transaction (`replaceChannelsForEntity`,
+  `copyMemberships`). A check that takes locks then implements `prepare(em, { channelIds, entityIds })`:
+  the kernel calls it once before the refusals are asked, and the check takes the locks of every channel
+  in its usual order. Taken channel by channel, two such calls could wait for each other.
+- The check runs in the caller's transaction. Take locks for as short a time as you can, and read on
+  the `em` you are given: a second connection may not be free while others wait for your lock.
 - Leave `entityName` out, and name nothing in `details`, that `actorAdminUserId` may not see.
 - As with governors: one check per module, during boot only; a check of a module that is off refuses
   nothing; a check that throws refuses the mutation.

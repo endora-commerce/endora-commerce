@@ -144,7 +144,7 @@ ostrzeżenie; znika, jeśli przywrócisz poprzednią wartość.
   podczas gdy `/en` nadal przekierowuje.
 - **Nowy język może zostać odrzucony** (`409 CHANNEL_LANGUAGE_URL_KEY_CONFLICTS`): produkt, który ma
   własny klucz URL w każdym języku kanału, w nowym używałby klucza globalnego, a ten może mieć tam
-  inny produkt. Komunikat podaje liczbę takich produktów i wymienia pierwsze pięć. Nadaj każdemu własny
+  inny produkt. Liczy się też klucz zapisany wcześniej dla tego języka. Komunikat podaje liczbę takich produktów i wymienia pierwsze pięć. Nadaj każdemu własny
   klucz dla całego kanału, a potem zapisz języki ponownie.
 - Przeglądarki nie zapamiętują przekierowań między starymi a nowymi adresami. Każdy serwer sklepu
   dowiaduje się o zmianie w ciągu około minuty, więc gdy sklep obsługuje ich kilka, przez tę minutę

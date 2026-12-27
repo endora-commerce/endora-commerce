@@ -160,7 +160,7 @@ describe('deleting a channel whose products the default channel cannot take', ()
         zero({
           code: 'default_channel_refuses',
           hasMore: true,
-          refusals: [{ entityId: PRODUCT, entityName: 'Bolt M6', code: 'URL_KEY_TAKEN', message: 'taken', details: refusal() }],
+          refusals: [{ entityId: PRODUCT, entityName: 'Bolt M6', code: 'URL_KEY_TAKEN', message: 'taken', details: refusal({ code: 'moves_to_default' }) }],
         }),
       )
       .mockResolvedValue(undefined);

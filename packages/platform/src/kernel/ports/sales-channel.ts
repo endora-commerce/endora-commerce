@@ -71,6 +71,11 @@ export interface SalesChannelResolutionPort {
  * fallback onto the default channel and `replaceChannelsForEntity` are always refused, never skipped.
  */
 export interface SalesChannelMembershipPort {
+  /**
+   * `changed: false` alone means the entity was a member already. A refused entity answers
+   * `changed: false` **with** `admissionRefusals` (its code, message and details), an entity whose
+   * channel a rule governs with `skippedGovernedChannelIds`.
+   */
   addToChannel(
     channelId: string,
     entityType: ChannelMemberEntityType,
@@ -184,7 +189,7 @@ export interface SalesChannelMembershipPort {
     entityType: ChannelMemberEntityType,
     channelId: string,
     entityIds: readonly string[],
-    options: { em: EntityManager; actorAdminUserId?: string | null },
+    options: { em: EntityManager; actorAdminUserId?: string | null; movedToDefault?: boolean },
   ): Promise<MembershipAdmissionRefusal[]>;
 
   /**
@@ -224,10 +229,14 @@ export interface SalesChannelMembershipPort {
     entityIds: readonly string[],
   ): Promise<string[]>;
 
-  /** Channels an entity currently belongs to. */
+  /**
+   * Channels an entity currently belongs to. `options.em` reads on the caller's manager, and so inside
+   * its open transaction: what it has written there is seen, and no second connection is taken.
+   */
   listChannelsForEntity(
     entityType: ChannelMemberEntityType,
     entityId: string,
+    options?: { em?: EntityManager },
   ): Promise<SalesChannel[]>;
 
   /** Entity ids of `entityType` that currently belong to `channelId`. */

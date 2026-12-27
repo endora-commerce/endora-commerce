@@ -297,7 +297,7 @@ export async function refuseRebindOfRefusedOrphans(
   const byType = new Map<string, string[]>();
   for (const o of orphans) byType.set(o.entityType, [...(byType.get(o.entityType) ?? []), o.entityId]);
   for (const [entityType, ids] of byType) {
-    const refusals = await membership.admissionRefusals(entityType as ChannelMemberEntityType, defaultId, ids, { em, actorAdminUserId });
+    const refusals = await membership.admissionRefusals(entityType as ChannelMemberEntityType, defaultId, ids, { em, actorAdminUserId, movedToDefault: true });
     if (refusals.length === 0) continue;
     const named = refusals.filter((refusal) => refusal.entityName !== undefined).slice(0, REFUSED_ORPHANS_NAMED_MAX);
     throw new HttpError(

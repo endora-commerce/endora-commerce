@@ -245,7 +245,7 @@ odmową `MODULE_DISABLED` przy wywołaniu, a nie odpowiedzią nieaktualnej insta
 | Konsument | Punkt wejścia |
 | --- | --- |
 | `catalog` — listy, strona produktu, produkty powiązane, karty na stronie głównej | `resolveListingPrices` / `resolveListingPriceDetails`; odpowiedź niosą `ProductSummary.price` i `ProductSummary.resolvedPrice` |
-| `catalog` — sortowanie i zakres cen (`?sort=price`, `?sort=-price`, `minPrice`, `maxPrice`) | `orderByUnitPrice`, `pricedProductIds` |
+| `catalog` — sortowanie i zakres cen (`?sort=price`, `?sort=-price`, `minPrice`, `maxPrice`) | `orderByUnitPrice`, `pricedProductIds`, `productPricedWithinCondition` |
 | `catalog` — zewnętrzne API katalogu | `resolveLinePrices`; drabina progów przez `listTierStarts` |
 | `search` — wyniki i podpowiedzi | `resolveListingPriceDetails` (indeks Meilisearch nie zawiera ceny) |
 | `comparisons` | `resolveListingPrices` |
@@ -313,6 +313,16 @@ wstępnie wyliczoną **powierzchnię cen**.
 - Strona kupującego to **scalenie dwóch strumieni**: wiersze profilu kupującego, potem wiersze
   profilu dla wszystkich bez produktów, które ma pierwszy strumień — dwa strumienie w porządku
   indeksu niezależnie od liczby cenników.
+- **Zakres cen w innym porządku**, jego suma i liczniki filtrów czytają te same wiersze przez
+  `productPricedWithinCondition`: warunek dotyczący jednego produktu, który `catalog` wstawia do
+  własnego zapytania obok swoich warunków widoczności. Do 1 000 pasujących produktów jest wymienianych
+  po identyfikatorach; większa ich liczba jest zbierana raz i sprawdzana w pamięci, więc szybkość
+  zapytania nie zależy od szacunku planisty, ile produktów pasuje. Własne wiersze
+  kupującego mają pierwszeństwo przed wierszami dla wszystkich. Dopóki powierzchnia kupującego nie
+  jest zbudowana, odpowiedzią jest `null`, a lista jest przechodzona według bieżących cen;
+  powierzchnia dla wszystkich jej nie zastępuje, bo pominęłaby produkty, które do zakresu wprowadza
+  własna cena kupującego. Produkt ukryty przed chwilą trybem wyświetlania `none` jest pomijany, zanim
+  worker odświeży jego wiersz, więc nie pokazuje go żadna suma ani licznik.
 - **Żadne żądanie nie buduje powierzchni.** Zapis oznacza to, co przesunął, a oznaczony profil nadal
   podaje swoje wiersze, dopóki worker ich nie odświeży w jednej transakcji. Profil nigdy niezbudowany jest rejestrowany, jego budowa jest zlecana, a żądanie dostaje odpowiedź
   od razu: zawężenie do najwyżej 5 000 produktów (kategoria, wynik wyszukiwania) jest porządkowane na

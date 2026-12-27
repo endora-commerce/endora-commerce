@@ -114,6 +114,12 @@ export const rejectedQuickOrderItemSchema = z.object({
   minimum: z.number().int().positive().optional(),
   /** Feature 155 — on `below_minimum`: the file total the verdict used. */
   productTotal: z.number().int().nonnegative().optional(),
+  /**
+   * Issue #3410 — on `product_not_found`: `true` when the SKU matched nothing as written and more
+   * than one product or variant has it in a different letter case, so none was chosen. Absent
+   * otherwise.
+   */
+  ambiguousLetterCase: z.boolean().optional(),
 });
 export type RejectedQuickOrderItem = z.infer<typeof rejectedQuickOrderItemSchema>;
 

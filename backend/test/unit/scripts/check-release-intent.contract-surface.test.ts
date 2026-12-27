@@ -468,6 +468,10 @@ describe('contract-surface comparison — refusals (T035)', () => {
       git('commit', '-q', '--allow-empty', '-m', 'two');
       expect(resolveContractBase(repo, undefined)).toEqual({ ref: 'v0.1.0', tag: 'v0.1.0' });
       expect(resolveContractBase(repo, 'HEAD')).toEqual({ ref: 'HEAD', tag: 'v0.1.0' });
+      // A pre-release is passed over, not refused.
+      git('tag', 'v0.2.0-rc.1');
+      expect(resolveContractBase(repo, undefined)).toEqual({ ref: 'v0.1.0', tag: 'v0.1.0' });
+      git('tag', '-d', 'v0.2.0-rc.1');
       const missing = resolveContractBase(repo, 'v9.9.9');
       expect('reason' in missing && missing.reason).toMatch(/does not resolve to a commit/);
     });

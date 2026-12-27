@@ -164,6 +164,17 @@ registry.register({
   domyślnego i `replaceChannelsForEntity` są zawsze odrzucane, nigdy pomijane.
 - `admissionRefusals(entityType, channelId, ids, { em, actorAdminUserId })` pyta bez zapisu, dla
   wywołującego, który sam zapisuje pary; tak robi usuwanie kanału.
+- `movedToDefault` jest ustawione, gdy encje straciłyby ostatni kanał i przeszły do domyślnego; komunikat
+  może wtedy powiedzieć, co zrobić zamiast „dodaj ponownie”.
+- Samo `changed: false` znaczy, że encja już była w kanale. Gdy obok jest `admissionRefusals`, encja
+  dostała odmowę.
+- Jedno wywołanie może dodać encję do kilku kanałów w jednej transakcji (`replaceChannelsForEntity`,
+  `copyMemberships`). Sprawdzenie, które zakłada blokady, ma wtedy metodę
+  `prepare(em, { channelIds, entityIds })`: jądro woła ją raz przed pytaniem o odmowy, a sprawdzenie
+  zakłada w niej blokady wszystkich kanałów w swojej zwykłej kolejności. Zakładane kanał po kanale
+  mogłyby sprawić, że dwa takie wywołania czekają na siebie nawzajem.
+- Sprawdzenie działa w transakcji wywołującego. Trzymaj blokady jak najkrócej i czytaj na przekazanym
+  `em`: gdy inni czekają na Twoją blokadę, drugie połączenie może nie być wolne.
 - Pomiń `entityName` i nie podawaj w `details` niczego, czego `actorAdminUserId` nie może widzieć.
 - Tak jak przy strażnikach: jedno sprawdzenie na moduł, tylko przy starcie; sprawdzenie wyłączonego
   modułu niczego nie odrzuca; sprawdzenie, które rzuca błąd, odrzuca mutację.

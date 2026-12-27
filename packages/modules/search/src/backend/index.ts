@@ -308,9 +308,9 @@ export function registerModule(ctx: ModuleContext): void {
     const { productId } = payload as { productId: string };
     await subscriber().onProductRemoved(productId, 'product.deleted.v1');
   });
-  // Issue #240 — a product's channels decide which indexes hold it, and the
-  // binding of a new product to the default channel happens after
-  // `product.created.v1`, so this is what indexes a created product. Spec 202
+  // Issue #240 — a product's channels decide which indexes hold it, so
+  // this is what indexes a created product: `catalog` binds it to its channels in the create's own
+  // transaction, and each binding is announced once that commits. Spec 202
   // (R-22) — like every per-product handler here it marks and returns: a rule
   // admitting 34 288 products no longer waits on Meilisearch per event.
   //

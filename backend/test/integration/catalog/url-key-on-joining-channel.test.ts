@@ -125,6 +125,107 @@ describe('a product joining a sales channel where its URL key is taken (#3268)',
     expect(errorOf(language)).toMatchObject({ code: ERROR_CODES.SCOPE_INVALID, details: { reason: 'language_not_offered' } });
   });
 
+  it('a key stored for a language the channel does not offer stands in nobody’s way', async () => {
+    const stored = async (product: string, language: string | null, text: string) =>
+      fx.sql(`insert into product_url_keys (id, product_id, sales_channel_id, language_code, key, created_at, updated_at) values (gen_random_uuid(), ?, ?, ?, ?, now(), now())`, [product, channel, language, text]);
+    // The joining product's own, over the Global key a member uses there.
+    const member = await fx.product({ channels: [channel] });
+    await putKeys(member, { globalKey: key('gone') });
+    const joiner = await fx.product({ channels: [elsewhere] });
+    await stored(joiner, 'de-DE', key('gone'));
+    expect((await join(joiner)).statusCode).toBe(201);
+    // The other way round.
+    const holder = await fx.product({ channels: [channel] });
+    await stored(holder, 'de-DE', key('gone-too'));
+    const second = await fx.product({ channels: [elsewhere] });
+    await putKeys(second, { globalKey: key('gone-too') });
+    expect((await join(second)).statusCode).toBe(201);
+    // A key for the whole channel counts while every language has its own: it opens again without one.
+    const third = await fx.product({ channels: [elsewhere] });
+    await putKeys(third, { globalKey: key('whole') });
+    await stored(holder, null, key('whole'));
+    await stored(holder, 'pl-PL', key('whole-pl'));
+    await stored(holder, 'en-US', key('whole-en'));
+    expect((await join(third)).statusCode).toBe(409);
+  });
+
+  describe('waiting for another write', () => {
+    const fallbackId = async () => (await fx.sql<{ id: string }>(`select id from sales_channels where system_default`))[0]!.id;
+    const holding = async (channelId: string, as: '' | '_shared', work: () => Promise<void>) =>
+      h.em().fork().transactional(async (tx) => {
+        await tx.execute(`select pg_advisory_xact_lock${as}(hashtextextended(?, 0))`, [`catalog.product-url-keys:${channelId}`]);
+        await work();
+      });
+    const create = (sku: string) =>
+      inject('POST', '/catalog/products', {
+        sku, type: 'simple', name: sku, description: '', categoryIds: [], attributeValues: {}, visibility: 'public', status: 'active',
+      });
+
+    it('a create that waited too long can be sent again, and leaves no product', async () => {
+      const sku = `WAIT-${fx.run}`;
+      await holding(await fallbackId(), '', async () => {
+        const res = await create(sku);
+        expect(res.statusCode, res.body).toBe(409);
+        expect(errorOf(res).code).toBe(ERROR_CODES.PRODUCT_URL_KEYS_BUSY);
+      });
+      expect(await fx.sql(`select 1 from products where sku = ?`, [sku])).toEqual([]);
+      expect((await create(sku)).statusCode).toBe(201);
+      const [made] = await fx.sql<{ id: string }>(`select id from products where sku = ?`, [sku]);
+      expect(await isOn(made!.id, await fallbackId())).toBe(true);
+      await fx.sql(`delete from products where sku = ?`, [sku]);
+    }, 30_000);
+
+    it('a key write answers the same, and creates and key writes do not wait for each other', async () => {
+      const p = await fx.product({ channels: [channel] });
+      const write = () => putKeys(p, { channelKeys: [{ channelId: channel, key: key('waits') }] });
+      await holding(channel, '', async () => {
+        expect(errorOf(await write()).code).toBe(ERROR_CODES.PRODUCT_URL_KEYS_BUSY);
+      });
+      await holding(channel, '_shared', async () => {
+        expect((await write()).statusCode).toBe(200);
+        const other = await fx.product({ channels: [elsewhere] });
+        expect((await join(other)).statusCode).toBe(201);
+      });
+    }, 30_000);
+
+    it('a Global key waits for a large join, also on a channel the product is not on', async () => {
+      const p = await fx.product({ channels: [elsewhere] });
+      await holding(channel, '', async () => {
+        expect(errorOf(await putKeys(p, { globalKey: key('global-waits') })).code).toBe(ERROR_CODES.PRODUCT_URL_KEYS_BUSY);
+      });
+    }, 30_000);
+
+    it('takes every channel before any key when a product joins several, so two of them never wait in a circle', async () => {
+      const [a, b] = [channel, elsewhere].sort() as [string, string];
+      const membership = h.container.resolve<SalesChannelMembershipPort>('salesChannelMembershipPort');
+      const p = await fx.product();
+      const text = key('circle');
+      await fx.sql(`insert into product_url_keys (id, product_id, sales_channel_id, language_code, key, created_at, updated_at) values (gen_random_uuid(), ?, ?, null, ?, now(), now())`, [p, a, text]);
+      let joining: Promise<unknown> = Promise.resolve();
+      // The second channel is held: the join must not hold a key of the first one while it waits.
+      await holding(b, '', async () => {
+        joining = membership.replaceChannelsForEntity('product', p, [a, b]);
+        await expect
+          .poll(async () => (await fx.sql(`select 1 from pg_locks where locktype = 'advisory' and not granted`)).length, { timeout: 4000 })
+          .toBeGreaterThan(0);
+        const [free] = await fx.sql<{ free: boolean }>(`select pg_try_advisory_xact_lock(hashtextextended(?, 0)) as free`, [`catalog.url-key:${text}`]);
+        expect(free!.free).toBe(true);
+      });
+      await joining;
+      expect([await isOn(p, a), await isOn(p, b)]).toEqual([true, true]);
+    }, 30_000);
+
+    it('leaves the caller’s own lock_timeout as it was', async () => {
+      const p = await fx.product({ channels: [elsewhere] });
+      const membership = h.container.resolve<SalesChannelMembershipPort>('salesChannelMembershipPort');
+      await h.em().fork().transactional(async (em) => {
+        await em.execute(`select set_config('lock_timeout', '7s', true)`);
+        expect((await membership.addToChannel(channel, 'product', p, { em })).changed).toBe(true);
+        expect(await em.execute(`select current_setting('lock_timeout') as value`)).toEqual([{ value: '7s' }]);
+      });
+    });
+  });
+
   it('a bulk assignment adds the others and reports each one left off', async () => {
     const { joiner } = await pair(key('bulk'));
     const free = await fx.product({ channels: [elsewhere] });
@@ -187,7 +288,10 @@ describe('a product joining a sales channel where its URL key is taken (#3268)',
     });
     expect(await isOn(joiner, closing)).toBe(true);
     // The same for a product taken off its last channel.
-    expect((await inject('DELETE', `/sales-channels/${closingCode}/product/${joiner}?fallbackToDefault=true`)).statusCode).toBe(409);
+    const lastOne = await inject('DELETE', `/sales-channels/${closingCode}/product/${joiner}?fallbackToDefault=true`);
+    expect(lastOne.statusCode, lastOne.body).toBe(409);
+    expect(errorOf(lastOne).details['code']).toBe('moves_to_default');
+    expect(errorOf(lastOne).message).toContain('repeat the removal');
     expect((await putKeys(joiner, { channelKeys: [{ channelId: fallback!.id, key: key('closing-own') }] })).statusCode).toBe(200);
     const done = await remove();
     expect(done.statusCode, done.body).toBe(204);

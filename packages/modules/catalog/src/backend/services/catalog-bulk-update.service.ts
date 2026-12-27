@@ -1001,7 +1001,7 @@ function urlKeyTakenOutcome(productId: string, details: readonly unknown[]): Bul
         key: key ?? '',
         language: language ?? '',
         ...(product === undefined ? {} : { productName: product }),
-        ...(code === 'joins_channel_former' ? { former: true } : {}),
+        ...(code?.endsWith('_former') ? { former: true } : {}),
       })),
     },
   };

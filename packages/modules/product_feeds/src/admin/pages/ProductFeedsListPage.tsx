@@ -14,6 +14,7 @@ import {
 } from '@endora-commerce/admin-kit/components';
 import { ApiError, formatDateTime, useAuth } from '@endora-commerce/admin-kit/lib';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
+import { isValidCronExpression } from '@endora-commerce/contracts';
 import { productFeedsClient, type ProductFeedDto } from '../api.js';
 import { CountValue } from '../components/CountValue.js';
 import { FeedSectionTabs } from '../components/FeedSectionTabs.js';
@@ -184,7 +185,11 @@ export function ProductFeedsListPage(): ReactNode {
       // operator reading "every 15 minutes" needs to see it in the same glance.
       render: (row) => (
         <div className="flex flex-col gap-0.5">
-          <span>{row.nextRunAt ? formatDateTime(row.nextRunAt, language) : t('feeds.table.manualOnly')}</span>
+          {row.schedule !== null && !isValidCronExpression(row.schedule.cron) ? (
+            <span className="text-destructive">{t('feeds.table.scheduleNotValid')}</span>
+          ) : (
+            <span>{row.nextRunAt ? formatDateTime(row.nextRunAt, language) : t('feeds.table.manualOnly')}</span>
+          )}
           {row.scheduleTooTightWarning && (
             <span className="text-xs text-[var(--warn)]">
               {t('feeds.table.scheduleTooTight')}

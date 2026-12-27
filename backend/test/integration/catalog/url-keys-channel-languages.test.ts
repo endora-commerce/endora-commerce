@@ -88,6 +88,27 @@ describe('URL keys when a sales channel changes its languages (#3268)', () => {
     expect((await offer('pl-PL', 'en-US')).statusCode).toBe(200);
   });
 
+  it('counts a key stored for the new language, whoever joined first', async () => {
+    await on('pl-PL', 'en-US');
+    const [stored, joined] = [await fx.product({ channels: [channel] }), await fx.product()];
+    await setKeys(stored, ['en-US', text]);
+    expect((await offer('pl-PL')).statusCode).toBe(200);
+    // The stored key opens nowhere, so another product may join with that text as its Global key.
+    await setGlobal(joined, `${text}-x`);
+    await fx.sql(`update products set slug = ? where id = ?`, [text, joined]);
+    const join = await inject('PUT', `/admin/sales-channels/${code}/product/${joined}`, {});
+    expect(join.statusCode, join.body).toBe(201);
+
+    const res = await offer('pl-PL', 'en-US');
+    expect(res.statusCode, res.body).toBe(409);
+    const { error } = JSON.parse(res.body) as { error: { code: string; details: { total: number; conflicts: object[] } } };
+    expect(error.code).toBe(ERROR_CODES.CHANNEL_LANGUAGE_URL_KEY_CONFLICTS);
+    // The product with the Global key is the one a key for the whole channel sets apart.
+    expect(error.details).toMatchObject({ total: 1, conflicts: [{ key: text, productId: joined, heldByProductId: stored }] });
+    await setKeys(joined, [null, `${text}-own`]);
+    expect((await offer('pl-PL', 'en-US')).statusCode).toBe(200);
+  });
+
   it('drops the redirect of a key the new language uses, so the other language answers for now, not for good', async () => {
     await on('pl-PL');
     const id = await fx.product({ channels: [channel] });

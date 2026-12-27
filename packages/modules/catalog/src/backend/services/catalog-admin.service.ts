@@ -603,14 +603,6 @@ export class CatalogAdminService {
       throw err;
     }
 
-    // Feature 005 / FR-011 — bind to Default unless this product was
-    // already given memberships through some other path. Stays OUTSIDE the
-    // Command: the membership service writes on its own em, which cannot see
-    // the product row until the Command's transaction has committed.
-    if (this.salesChannelMembership) {
-      await this.salesChannelMembership.bindToDefaultIfEmpty('product', product.id);
-    }
-
     return product;
   }
 
@@ -672,6 +664,10 @@ export class CatalogAdminService {
         if (categoryIds.length > 0) {
           await this.#reconcileProductCategories(em, product.id, categoryIds);
         }
+        // Feature 005 / FR-011 — bind to Default unless this product was already given memberships
+        // through some other path. On this transaction (issue #3268): a wait for the channel that
+        // runs out leaves no product behind, so the client can send the same create again.
+        await this.salesChannelMembership?.bindToDefaultIfEmpty('product', product.id, { em });
         return {
           result: product,
           after: {
@@ -1285,8 +1281,7 @@ export class CatalogAdminService {
     // Feature 174 (FR-119, T151) — the copy is ONE Command: the product row, every catalog-owned
     // bridge and every scoped value at Global, Channel and Channel × language, empty overrides and
     // inherit states included, commit or roll back together with the one audit entry. What other
-    // modules own runs through their own audited Commands after it (the channel memberships, the
-    // warehouse thresholds): a Command cannot nest inside another's transaction. URL keys are never
+    // modules own runs through their own audited Commands after it (the warehouse thresholds): a Command cannot nest inside another's transaction. URL keys are never
     // copied beyond the fresh Global key, and status is reset at every scope (163 Q1-d).
     const dupId = randomUUID();
     // `specs/193-admin-form-extensions/` T110 (D-300.35, D-300.50) — the duplicate is a scoped
@@ -1359,6 +1354,9 @@ export class CatalogAdminService {
         [dupId, source.id],
       )) as Array<{ id: string }>;
       ({ categoryIds: copiedCategoryIds, scopes: copiedScopes } = await this.#copiedValues(cem, dupId));
+      // The channel assortment, through the kernel's membership service (issue #185, Principles XII
+      // and XIII): each membership is audited. On this transaction, as the create's (issue #3268).
+      await this.salesChannelMembership?.copyMemberships('product', source.id, dupId, { em: cem });
       return {
         result: created,
         before: null,
@@ -1371,16 +1369,6 @@ export class CatalogAdminService {
         },
       };
     }, undefined, (result) => productDuplicateHookData(result, copiedCategoryIds, copiedScopes));
-
-    // The channel assortment, through the kernel's membership service (issue
-    // #185). This was an `insert … select` against the bridge table, which is
-    // Principle XII's accessor clause and Principle XIII in one statement: the
-    // bridge was written directly and not one of the memberships the duplicate
-    // gained was audited. `copyMemberships` adds them one audited call at a
-    // time.
-    if (this.salesChannelMembership) {
-      await this.salesChannelMembership.copyMemberships('product', source.id, dup.id);
-    }
 
     // Per-(product, warehouse) low-stock thresholds, so the duplicate inherits
     // the source's alerting profile. `inventory`'s rows and `inventory`'s
