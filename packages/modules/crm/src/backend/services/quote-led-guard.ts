@@ -100,7 +100,7 @@ export interface QuoteLedQuotesDeps {
   guard: Pick<QuoteLedGuard, 'activeQuotesOf'>;
   /** Whether `quote_requests.visibility` hides quotes at all (`specs/222-quote-request-visibility/` FR-014). */
   quotesNarrowed: () => Promise<boolean>;
-  /** Whether an administrator may open quotes (`rfqs:handle`) — a quote's id is kept only for one who may. */
+  /** Whether an administrator may open quotes (`rfqs:read` or `rfqs:handle`) — a quote's id is kept only for one who may. */
   mayOpenQuotes: (adminUserId: string) => Promise<boolean>;
   /**
    * Which of these quotes the ambient caller sees, as `quote_requests` answers it

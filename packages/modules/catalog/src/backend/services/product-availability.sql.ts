@@ -42,6 +42,18 @@ export interface AvailabilityCondition extends ListingCondition {
   };
 }
 
+/** The columns of `products` an availability condition reads, for a statement that names its columns. */
+export const AVAILABILITY_PRODUCT_COLUMNS = [
+  'id',
+  'deleted_at',
+  'archived_at',
+  'status',
+  'visibility',
+  'allowed_organization_ids',
+  'publish_from',
+  'publish_until',
+] as const;
+
 /** SQL with its alias already settled, and the values its `?` placeholders bind, in order. */
 export interface ListingFragment {
   sql: string;

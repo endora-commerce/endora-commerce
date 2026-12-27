@@ -240,6 +240,40 @@ describe('tasks — links to Opportunities, Orders and Quote Requests (US6)', ()
     expect((await link(task.id, 'order', order.id, noCrm.cookies)).status).toBe(201);
   });
 
+  it('issue #3238 — names a linked Quote Request to rfqs:read; linking one, and its picker, still ask for rfqs:handle', async () => {
+    const quoteViewer = await seedCrmAdmin(h.em(), 'links-quote-viewer', ['tasks:read', 'tasks:write', 'rfqs:read']);
+    try {
+      const linked = await create({ title: 'About a quote', links: [{ kind: 'quote_request', id: quote.id }] });
+      const seen = await read(linked.id, quoteViewer.cookies);
+      expect(seen.links.map((l) => [l.kind, l.recordId, l.available, l.label])).toEqual([
+        ['quote_request', quote.id, true, quote.businessId],
+      ]);
+
+      const own = await create({ title: 'Mine, no quote', assigneeIds: [] }, quoteViewer.cookies);
+      refusal(
+        await call('POST', `/${own.id}/links`, { kind: 'quote_request', id: quote.id }, quoteViewer.cookies),
+        422,
+        'TASK_LINK_INVALID',
+      );
+      const lookup = async (query: string) => {
+        const response = await call('GET', `/lookups/records?kind=quote_request&${query}`, undefined, quoteViewer.cookies);
+        expect(response.statusCode, response.body).toBe(200);
+        return TaskRecordLookupResponseSchema.parse(response.json()).data.map((option) => option.id);
+      };
+      // The link picker offers no Quote Request to a reader who may not link one.
+      expect(await lookup(`q=${quote.businessId}`)).toEqual([]);
+      expect(await lookup(`q=${quote.businessId}&purpose=link`)).toEqual([]);
+      expect(await lookup(`id=${quote.id}&purpose=link`)).toEqual([]);
+
+      // Filtering the list by a linked Quote Request is reading it: offered, named and listed.
+      expect(await lookup(`q=${quote.businessId}&purpose=filter`)).toEqual([quote.id]);
+      expect(await lookup(`id=${quote.id}&purpose=filter`)).toEqual([quote.id]);
+      expect(await linkedTo('quote_request', quote.id, quoteViewer.cookies)).toContain(linked.id);
+    } finally {
+      quoteViewer.undo();
+    }
+  });
+
   it('refuses a reader without tasks:write (403), and a Task the caller may not see (404)', async () => {
     const task = await create({ title: 'Read only' });
     refusal(await call('POST', `/${task.id}/links`, { kind: 'order', id: order.id }, reader.cookies), 403, 'FORBIDDEN');
@@ -390,6 +424,7 @@ describe('tasks — links to Opportunities, Orders and Quote Requests (US6)', ()
         expect(await byId('opportunity', opportunity.id)).toEqual([]);
       });
       expect((await call('GET', `/lookups/records?kind=order&q=a&id=${order.id}`)).statusCode).toBe(400);
+      expect((await call('GET', `/lookups/records?kind=order&q=a&purpose=other`)).statusCode).toBe(400);
     });
 
     it('is for readers of Tasks, and linking stays a writer’s', async () => {

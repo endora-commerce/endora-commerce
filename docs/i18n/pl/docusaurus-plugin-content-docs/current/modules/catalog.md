@@ -265,7 +265,9 @@ liczenia, które się nie skończyło.
 **Dla programistów.** Trasa czyta parametry przez `parseListingFilterQuery`, tak jak lista i
 liczniki filtrów. Liczenie przygotowuje `CatalogQueryService.prepareProductCount`. To `count(*)`
 po zawężeniu samej listy, z warunkiem dostępności w postaci złączenia (`joined`,
-`product-availability.sql.ts`), bo czyta każdy pasujący wiersz. `ProductCountCache`
+`product-availability.sql.ts`), bo czyta każdy pasujący wiersz. Z filtrem
+atrybutu produkty są najpierw zawężane w osobnej części zapytania, bo inaczej Postgres wybiera
+złączenie, które w dużym katalogu trwa kilka sekund. `ProductCountCache`
 (`src/backend/services/product-count-cache.ts`) przechowuje wynik w Redis pod
 `b2b:catalog:product-count:v1:<sha-256>`. Skrót jest liczony z kanału, języka, grupy odbiorców,
 posortowanych identyfikatorów kategorii i posortowanych filtrów atrybutów. Równoczesne żądania o

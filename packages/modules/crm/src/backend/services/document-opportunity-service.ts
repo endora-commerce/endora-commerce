@@ -54,7 +54,7 @@ function documentNotFound(): HttpError {
  * first, from the same door linking one goes through: while `quote_requests`
  * is off the answer is 503 `MODULE_DISABLED` naming that module, whoever asks
  * and whatever they hold — never `null`, which would claim the request is
- * unlinked. Only then is the caller's `rfqs:handle` asked (research N-R13), and
+ * unlinked. Only then is the caller's `rfqs:read` or `rfqs:handle` asked (research N-R13), and
  * only then the request itself, through `quoteRequestReadPort` under the
  * caller's tenant scope. An Order's read permission is the route's to ask:
  * `orders` cannot be switched off.

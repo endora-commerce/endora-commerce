@@ -1552,6 +1552,12 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'that would know of an earlier attempt is switched off (tokens name it). New with the code: ' +
       'such a case was settled as if nothing had been paid or issued.',
   },
+  RETURN_PAYOUT_MISMATCH: {
+    to: 'returns',
+    reason:
+      'Minted by issue #3395 for a refund that expects to pay out another amount than the customer has ' +
+      'paid of a return, while the rest lowers a debt on a credit limit. New with the code: the field is new.',
+  },
   RETURN_REFUND_STATEMENT_REFUSED: {
     to: 'returns',
     reason:

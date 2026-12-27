@@ -575,6 +575,8 @@ language:
 - **The account's Newsletter page** shows them above *Subscribe*, the required
   ones required. A refusal comes back to the page with an error at each consent
   that was missing.
+  The account menu of the storefront leads to this page while the module is on, and
+  a customer who signs in from it comes back to it.
 - **The reusable signup form** shows them under the e-mail field, the required
   ones required.
 - **The contact form's newsletter opt-in** (`cms.ContactForm`) shows them in

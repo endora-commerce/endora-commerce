@@ -39,8 +39,17 @@ export const PRODUCT_VISIBILITY_SELF_LIFTING_PERMISSIONS = [
   'admin_users:manage',
 ] as const;
 
-/** FR-023 (as amended by OQ-G): an unmapped role holding this sees no products. */
+/**
+ * FR-023 (as amended by OQ-G): an unmapped role holding this sees no products. Kept as published;
+ * the rule itself reads {@link PRODUCT_VISIBILITY_FAIL_CLOSED_PERMISSIONS}.
+ */
 export const PRODUCT_VISIBILITY_FAIL_CLOSED_PERMISSION = 'rfqs:handle';
+
+/**
+ * FR-023, issue #3238 — an unmapped role holding any of these sees no products: every code that
+ * opens a quote request and its lines, `rfqs:handle` and the read-only `rfqs:read`.
+ */
+export const PRODUCT_VISIBILITY_FAIL_CLOSED_PERMISSIONS = [PRODUCT_VISIBILITY_FAIL_CLOSED_PERMISSION, 'rfqs:read'] as const;
 
 /** FR-086: the overview warns on a mapped or fail-closed role holding this. */
 export const PRODUCT_VISIBILITY_AUDIT_READ_PERMISSION = 'audit_log:read';
@@ -579,8 +588,8 @@ export const productVisibilityOverviewResponseSchema = z.object({
       effect: productVisibilityRoleEffectSchema,
       categoryId: uuidSchema.optional(),
       /**
-       * The role holds `rfqs:handle` (`PRODUCT_VISIBILITY_FAIL_CLOSED_PERMISSION`) as the platform
-       * resolves it — the code itself or the wildcard `*`. A mappable role with it sees no products
+       * The role holds `rfqs:handle` or `rfqs:read` (`PRODUCT_VISIBILITY_FAIL_CLOSED_PERMISSIONS`) as
+       * the platform resolves it — the code itself or the wildcard `*`. A mappable role with it sees no products
        * once unmapped (FR-023), so the screen asks before removing its mapping (FR-024, C2-04).
        */
       handlesQuoteRequests: z.boolean(),

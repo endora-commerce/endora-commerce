@@ -13,6 +13,7 @@ import { Archive, ArchiveRestore, ChevronDown, Copy, Lock, Plus, RotateCw, Trash
 import {
   ERROR_CODES,
   PRODUCT_FORMS,
+  type CustomFieldAdminAccess,
   type ExtensionAttributes,
   type ScopeMissingValue,
   type ScopeRef,
@@ -104,6 +105,7 @@ import {
   type ImmediateFamily,
   type ScopedEditorState,
 } from '../lib/scoped-editor-store.js';
+import { fieldAdminAccess, isHiddenField } from '../lib/attribute-admin-access.js';
 import { getEditorPreference, getScopedValues, putEditorPreference, saveScopedValues } from '../lib/scoped-values-api.js';
 import { editorFieldPathOf } from '../lib/product-form-fields.js';
 import { DEFAULT_TAB_ID, REMOVED_TABS, TAB_IDS, isOwnTab, type TabId } from '../lib/product-editor-tabs.js';
@@ -989,7 +991,9 @@ function ScopedProductEditor({
     let unshown = 0;
     for (const entry of details) {
       const path = typeof entry['path'] === 'string' ? editorFieldPathOf(entry['path']) : undefined;
-      const shown = path !== undefined && s.data !== null && (s.staged.has(path) || fieldViewAt(s.data, path) !== null);
+      // Issue #1336 — a hidden attribute is not on screen: a refusal there stays a form-level message.
+      const shown =
+        path !== undefined && s.data !== null && !isHiddenField(s.data, path) && (s.staged.has(path) || fieldViewAt(s.data, path) !== null);
       if (!shown) {
         unshown += 1;
         continue;
@@ -1805,6 +1809,7 @@ function ScopedProductEditor({
           >
             <ProductScopeOverview
               productId={productId}
+              fieldAccess={(field): CustomFieldAdminAccess => fieldAdminAccess(state.data, field)}
               links={{
                 href: (scope, field): string => {
                   const sp = searchWithScope(searchParams, scope);
