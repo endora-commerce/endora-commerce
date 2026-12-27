@@ -81,6 +81,7 @@ const state = vi.hoisted(() => ({
   refuseTaxId: false,
   /** When set, the answer waits for it: the test decides when it arrives. */
   channelsLate: null as Promise<void> | null,
+  failChannels: 0,
   lookupLate: null as Promise<void> | null,
 }));
 
@@ -94,6 +95,10 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
         state.calls.push({ method: 'GET', url });
         if (url.includes('sales-channel-options')) {
           await state.channelsLate;
+          if (state.failChannels > 0) {
+            state.failChannels -= 1;
+            throw refuse(500, 'INTERNAL', 'Down.');
+          }
           return { data: [CHANNEL] };
         }
         if (state.failNextGet) {
@@ -157,6 +162,7 @@ describe('RequestsQueue (T077; UX audit DS-05/06/07/15)', () => {
     state.failPost = null;
     state.refuseTaxId = false;
     state.channelsLate = null;
+    state.failChannels = 0;
     state.lookupLate = null;
     state.failNextGet = false;
   });
@@ -474,6 +480,41 @@ describe('RequestsQueue (T077; UX audit DS-05/06/07/15)', () => {
     await registry.arrive();
     expect(values(dialog)).toEqual({ taxId: 'PL1234563218', name: '', street: '', city: '', postalCode: '' });
     expect(within(dialog).queryByText('related_payers.panel.create.lookup.found')).toBeNull();
+
+    // Nobody is left waiting: the button asks again, about the number that is there now.
+    const button = within(dialog).getByRole('button', { name: 'related_payers.panel.create.lookup' });
+    expect(button).toBeEnabled();
+    fireEvent.click(button);
+    await waitFor(() =>
+      expect(calls.filter((c) => c.url.endsWith('/registry-lookup')).map((c) => c.body)).toEqual([
+        { taxId: 'PL5550001119', country: 'PL' },
+        { taxId: 'PL1234563218', country: 'PL' },
+      ]),
+    );
+    expect(await within(dialog).findByText('related_payers.panel.create.lookup.found')).toBeTruthy();
+  });
+
+  it('says that the sales channels could not be loaded, sends nothing, and Retry reads them again', async () => {
+    state.failChannels = 2;
+    const dialog = await openCreateDialog();
+    const error = await within(dialog).findByRole('alert');
+    expect(error).toHaveTextContent('related_payers.panel.salesChannel.error');
+    expect(field(dialog, 'salesChannel')).toHaveAccessibleDescription('related_payers.panel.salesChannel.error');
+    type(dialog, 'name', 'Investor SA');
+    for (const name of ['street', 'city', 'postalCode']) type(dialog, name, 'x');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'related_payers.queue.create.confirm' }));
+    expect(calls.some((c) => c.url.endsWith('/create-organization'))).toBe(false);
+
+    const retry = () => within(dialog).getByRole('button', { name: 'related_payers.panel.actions.retry' });
+    fireEvent.click(retry());
+    expect(retry()).toHaveAttribute('aria-busy', 'true');
+    await waitFor(() => expect(retry()).not.toHaveAttribute('aria-busy'));
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('related_payers.panel.salesChannel.error');
+    fireEvent.click(retry());
+    await waitFor(() => expect(within(dialog).queryByRole('alert')).toBeNull());
+    expect(field(dialog, 'salesChannel').value).toBe(CHANNEL.id);
+    expect(field(dialog, 'salesChannel')).toHaveFocus();
+    expect(field(dialog, 'name').value).toBe('Investor SA');
   });
 
   // Review of #3335 — the server's refusal of the new Organization's tax ID lands on its field, and
