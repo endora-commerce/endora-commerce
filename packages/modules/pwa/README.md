@@ -43,7 +43,7 @@ Everything below is a **peer** dependency, so the application resolves exactly o
 - `lucide-react` ^1 — *optional*
 - `react` ^19 — *optional*
 - `sharp` ^0
-- `web-push` ^3
+- `web-push` ^4
 - `zod` ^4
 
 ## What the tarball carries
