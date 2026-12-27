@@ -58,6 +58,7 @@ const NOT_STATUS_WRITERS: Record<string, string> = {
   'product.content.update': 'content blocks',
   'product.url_keys.update': 'URL keys',
   'product.url_redirect.delete': 'URL redirects',
+  'sales_channel.product_url_redirects.follow_languages': 'URL redirects',
   'product_variant.create': "a variant's SKU, attribute values and stock level; a variant has no status",
   'product_variant.update': "a variant's attribute values and stock level, never a status",
   'product_variant.delete': 'deletes a variant: it leaves, never becomes active',

@@ -2,7 +2,6 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import type { Redis } from 'ioredis';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
 import type { EventBus } from '@endora-commerce/platform/events';
-import { SalesChannel } from '@endora-commerce/platform/kernel';
 import type {
   AdminI18nTranslatePort,
   AdminRolePort,
@@ -71,7 +70,6 @@ import type { InvoiceNumberGenerator } from './services/invoice-number-generator
 import { createDocumentTimeZoneResolver } from './services/document-day.js';
 import { NumberingConfigurationService } from './services/numbering-configuration.js';
 import { createNumberingPatternValidator } from './services/numbering-write-validator.js';
-import { channelName } from './services/numbering-configuration.js';
 import { createProformaOnOrderNotice } from './services/proforma-on-order.js';
 import {
   createAssetImageLoader,
@@ -81,6 +79,7 @@ import {
   createReturnRefundsLookup,
 } from './services/cross-module-context.js';
 import { INVOICE_ISSUED_DEFAULT } from './email-templates/invoice-issued.default.js';
+import { DEBIT_NOTE_ISSUED_DEFAULT, INVOICE_CORRECTION_ISSUED_DEFAULT } from './email-templates/return-documents.default.js';
 import { PROFORMA_ISSUED_DEFAULT } from './email-templates/proforma-issued.default.js';
 import { InvoiceExternalAttachment } from './entities/invoice-external-attachment.entity.js';
 import { InvoiceLine } from './entities/invoice-line.entity.js';
@@ -556,6 +555,15 @@ export function registerModule(ctx: ModuleContext): void {
     if (orderId) await ctx.cradle<InvoicesCradle>().invoices.handle.autoIssueReactor.resume(orderId);
   });
 
+  /**
+   * Issue #3284 — a correction just issued is e-mailed to the buyer, as an
+   * invoice is, when `invoices.email.send_on_issue` is on.
+   */
+  ctx.subscribe('invoice.corrected.v1', async (payload) => {
+    const { invoiceId } = payload as unknown as { invoiceId: string };
+    await ctx.cradle<InvoicesCradle>().invoices.handle.emailDispatcher.issued(invoiceId);
+  });
+
   // The clock of the waiting invoices (issue #2903): a Job Scheduler and its
   // consumer, attached in a routes body as every worker in the tree is —
   // see `workers/deferred-invoice-sweep-worker.ts`.
@@ -604,7 +612,16 @@ export function registerModule(ctx: ModuleContext): void {
     // that fails closed.
     const defaults = lazyPort<EmailDefaultsRegistryPort>(ctx, 'emailDefaultsPort');
     defaults.register('invoice_issued', INVOICE_ISSUED_DEFAULT, 'invoices');
+    defaults.register('invoice_correction_issued', INVOICE_CORRECTION_ISSUED_DEFAULT, 'invoices');
+    defaults.register('debit_note_issued', DEBIT_NOTE_ISSUED_DEFAULT, 'invoices');
     defaults.register('proforma_issued', PROFORMA_ISSUED_DEFAULT, 'invoices');
+  });
+
+  // Issue #3448 — the setting that issues proformas says when it cannot. What it asks runs when the
+  // Settings screen is read, never at boot; the registry filters it by contributor, as below.
+  const proformaOnOrderNotice = createProformaOnOrderNotice({
+    channels: (language) => ctx.cradle<InvoicesCradle>().invoices.handle.proformaOnOrder.channels(language),
+    missingIn: (channelId) => ctx.cradle<InvoicesCradle>().invoices.handle.proformaOnOrder.missingIn(channelId),
   });
 
   /**
@@ -624,16 +641,7 @@ export function registerModule(ctx: ModuleContext): void {
       'settingWriteValidatorRegistry',
     );
     validators.register(createNumberingPatternValidator());
-    // Issue #3448 — the setting that issues proformas says when it cannot. Filtered by contributor as above.
-    lazyPort<SettingNoticeRegistryPort>(ctx, 'settingNoticeRegistry').register(
-      createProformaOnOrderNotice({
-        channels: async (language) =>
-          (
-            await ctx.cradle<InvoicesCradle>().emFactory().fork().find(SalesChannel, { active: true }, { orderBy: { code: 'asc' } })
-          ).map((channel) => ({ id: channel.id, name: channelName(channel, language) })),
-        missingIn: (channelId) => ctx.cradle<InvoicesCradle>().invoices.handle.proformaOnOrder.missingIn(channelId),
-      }),
-    );
+    lazyPort<SettingNoticeRegistryPort>(ctx, 'settingNoticeRegistry').register(proformaOnOrderNotice);
   });
 
   /**

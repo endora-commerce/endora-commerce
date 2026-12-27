@@ -8,12 +8,13 @@ import {
   type ProformaMissingData,
   type SettingNoticeProvider,
 } from '@endora-commerce/contracts';
-import { rethrowIfModuleDisabled, SettingNotRegistered, SettingOutOfScopeForChannel } from '@endora-commerce/platform/kernel';
+import { rethrowIfModuleDisabled, SalesChannel, SettingNotRegistered, SettingOutOfScopeForChannel } from '@endora-commerce/platform/kernel';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { INVOICES_SETTING_CODES } from '../../manifest.js';
 import { Invoice } from '../entities/invoice.entity.js';
 import type { InvoiceEmailDispatcher } from './invoice-email-dispatch.js';
 import type { InvoiceService } from './invoice-service.js';
+import { channelName } from './numbering-configuration.js';
 import type { SellerSettingsResolver, SettingsReader } from './seller-settings.js';
 
 export interface ProformaOnOrderDeps {
@@ -80,6 +81,12 @@ export class ProformaOnOrder {
     if (!asksForTransfer(order) || !(await this.#enabled(order.salesChannelId))) return [];
     if (await this.#documented(order.id)) return [];
     return this.deps.seller.missingForProforma(order.salesChannelId);
+  }
+
+  /** The active sales channels, named in the reader's language, for the notice beside the setting. */
+  async channels(language?: string): Promise<Array<{ id: string; name: string }>> {
+    const active = await this.deps.emFactory().fork().find(SalesChannel, { active: true }, { orderBy: { code: 'asc' } });
+    return active.map((channel) => ({ id: channel.id, name: channelName(channel, language) }));
   }
 
   /** What a sales channel with the setting on lacks. */

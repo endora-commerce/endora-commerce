@@ -66,6 +66,7 @@
   "devDependencies": {
     "@endora-commerce/page-builder-core": "workspace:^",
     "@puckeditor/core": "*",
+    "@types/node": "^22.20.8",
     "@types/react": "^19.3.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

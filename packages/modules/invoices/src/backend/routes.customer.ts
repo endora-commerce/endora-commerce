@@ -20,7 +20,9 @@ import {
 import { InvoiceExternalAttachment } from './entities/invoice-external-attachment.entity.js';
 import { Invoice } from './entities/invoice.entity.js';
 import type { InvoiceService } from './services/invoice-service.js';
+import type { DebitNoteService } from './services/debit-note-service.js';
 import { renderInvoicePdf } from './document/render-invoice.js';
+import { renderDebitNotePdf, type DebitNoteProse } from './pdf-components/debit-note-pdf.js';
 
 export interface InvoicesCustomerDeps {
   emFactory: () => EntityManager;
@@ -43,6 +45,9 @@ export interface InvoicesCustomerDeps {
   organizationPermissions: OrganizationPermissionPort;
   invoiceService: InvoiceService;
   transferDetails: OrderTransferDetailsPort;
+  /** Issue #3284 — the debit notes of the buyer's returns, and the language they are drawn in. */
+  debitNotes: Pick<DebitNoteService, 'getOfOrder' | 'issuedLabels'>;
+  debitNoteProse: DebitNoteProse;
   /** `document_templates`' render port (`specs/152-compare-pdf-template/`). */
   documents: Pick<DocumentRenderPort, 'render'>;
 }
@@ -176,6 +181,24 @@ export async function registerInvoicesCustomerRoutes(
         .header('content-type', 'application/pdf')
         .header('content-disposition', `attachment; filename="invoice-${detail.number.replace(/\W+/g, '_')}.pdf"`);
       return reply.send(pdf);
+    },
+  );
+
+  /** Issue #3284 — the debit note of a return, to whoever may read the return's order. */
+  app.get<{ Params: { id: string; noteId: string } }>(
+    '/api/v1/orders/:id/debit-notes/:noteId/pdf',
+    { preHandler: requireCustomer, config: { streamingResponse: true } },
+    async (request, reply) => {
+      await ownedOrderOr404(request, request.params.id);
+      const note = await deps.debitNotes.getOfOrder(request.params.id, request.params.noteId);
+      const pdf = await renderDebitNotePdf(note, {
+        ...deps.debitNoteProse,
+        labels: await deps.debitNotes.issuedLabels(note.id),
+      });
+      reply
+        .header('content-type', 'application/pdf')
+        .header('content-disposition', `attachment; filename="debit-note-${note.number.replace(/\W+/g, '_')}.pdf"`);
+      return reply.send(Buffer.from(pdf));
     },
   );
 

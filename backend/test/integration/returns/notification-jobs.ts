@@ -12,6 +12,7 @@ export type CapturedReturnsJob =
   | { kind: 'case_submitted'; returnCaseId: string }
   | { kind: 'comment_notify'; returnCaseCommentId: string }
   | { kind: 'status_entered'; returnCaseId: string; statusCode: string; eventId: string }
+  | { kind: 'case_settled'; returnCaseId: string }
   // `specs/181-guest-complaints/` (contracts/settings-emails-events.md §7).
   | { kind: 'guest_verification'; verificationId: string }
   | { kind: 'guest_link_reissued'; caseId: string; trackingVersion: number };

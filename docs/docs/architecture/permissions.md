@@ -119,6 +119,16 @@ refused, and it is not a lifecycle edge — it puts no module in anybody's
 role editor shows the shortfall for the codes currently ticked, with a one-click
 add, and a role saved without them is saved.
 
+`requires` means *all of these*. Where any one of several codes will do, declare
+`requiresAnyOf`, a list of groups of which the role needs one code each:
+
+```ts
+{ code: 'rfqs:see_all', label: '…', requiresAnyOf: [['rfqs:read', 'rfqs:handle']] },
+```
+
+A role holding none of a group is advised its first code the role editor offers,
+so put the smallest grant first.
+
 The example above is real. `RfqCreatePage` prefills an agreed price from a
 `price_lists` route deliberately gated with `price_lists:read`, so a
 role holding only `rfqs:handle` loses the prefill and falls back to manual entry.

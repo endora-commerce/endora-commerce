@@ -152,6 +152,16 @@ export function payoutMismatch(currency: string, requested: number, split: { low
   );
 }
 
+/** Why a case is not closed without its correction, or keeps the one it waits for (issue #3412). */
+export type CorrectionWaiverRefusal = 'not_started' | 'correction_possible' | 'money_not_moved' | 'future_date' | 'not_to_issue';
+
+export function correctionWaiverRefused(rc: DecidedCase, code: CorrectionWaiverRefusal): HttpError {
+  return new HttpError(409, ERROR_CODES.RETURN_CORRECTION_WAIVER_REFUSED, 'This return cannot go without its corrective invoice now.', {
+    code,
+    returnCaseId: rc.id,
+  });
+}
+
 /** The refusal of what the operator states about the case's refund (issue #2903). */
 export function refundStatementRefused(
   rc: DecidedCase & { readonly currency: string },

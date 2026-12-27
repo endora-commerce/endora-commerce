@@ -107,6 +107,8 @@ export const ERROR_CODES = {
   URL_KEY_TAKEN: 'URL_KEY_TAKEN',
   URL_KEY_REDIRECT_TAKEOVER_REQUIRED: 'URL_KEY_REDIRECT_TAKEOVER_REQUIRED',
   URL_REDIRECT_NOT_FOUND: 'URL_REDIRECT_NOT_FOUND',
+  // Issue #3268 — a sales channel's new language would give two products one address there.
+  CHANNEL_LANGUAGE_URL_KEY_CONFLICTS: 'CHANNEL_LANGUAGE_URL_KEY_CONFLICTS',
 
   // Catalog 174 — the three-level scope model and the one write encoding (owned by `catalog`)
   FIELD_NOT_AT_SCOPE: 'FIELD_NOT_AT_SCOPE',
@@ -755,6 +757,13 @@ export const ERROR_CODES = {
    */
   RETURN_REFUND_STATEMENT_REFUSED: 'RETURN_REFUND_STATEMENT_REFUSED',
   /**
+   * Issue #3412 — the settlement cannot be finished without its corrective
+   * invoice, or no document can replace the correction. `details.code`:
+   * `not_started`, `correction_possible`, `money_not_moved`, `future_date` or
+   * `not_to_issue`.
+   */
+  RETURN_CORRECTION_WAIVER_REFUSED: 'RETURN_CORRECTION_WAIVER_REFUSED',
+  /**
    * 422 — issue #3395: the request expects a refund to pay out another amount
    * than the customer has paid of the return's value. The rest of it lowers what
    * is still owed for the order on a credit limit. `requested`, `payable`,
@@ -871,6 +880,8 @@ export const ERROR_CODES = {
   NEWSLETTER_CAMPAIGN_NOT_EDITABLE: 'NEWSLETTER_CAMPAIGN_NOT_EDITABLE',
   /** 422 — only a draft or scheduled campaign can be cancelled (`details.campaignId`, `status`). */
   NEWSLETTER_CAMPAIGN_NOT_CANCELLABLE: 'NEWSLETTER_CAMPAIGN_NOT_CANCELLABLE',
+  /** 422 — only a draft or scheduled campaign can be sent or scheduled (`details.campaignId`, `status`). */
+  NEWSLETTER_CAMPAIGN_NOT_SENDABLE: 'NEWSLETTER_CAMPAIGN_NOT_SENDABLE',
   /** 422 — a campaign cannot be sent while no sending provider is configured. */
   NEWSLETTER_PROVIDER_NOT_CONFIGURED: 'NEWSLETTER_PROVIDER_NOT_CONFIGURED',
   /** 409 — a custom field with this key already exists (`details.key`). */

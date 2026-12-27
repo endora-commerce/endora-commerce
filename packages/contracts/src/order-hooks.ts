@@ -40,9 +40,9 @@ import { hookableAction } from './command-hooks.js';
  *    intake);
  *  - `integration` — platform code placed it with neither a buyer, an
  *    impersonating administrator nor an API key acting: a `system` actor (a
- *    worker, a port call from another module), or an `admin` actor without an
- *    impersonation (work queued by an administrator, finished for them). Its
- *    audit action is `order.place`.
+ *    worker, a port call from another module). An administrator without an
+ *    impersonation is refused by the port (issue #2389). Its audit action is
+ *    `order.place`.
  *
  * **More origins may be added** (the type is additive-only). A hook must not
  * assume this list is complete: it treats an origin it does not know as an

@@ -19,7 +19,7 @@ import { GroupedItem } from '../entities/grouped-item.entity.js';
 import { ProductPackagingUnit } from '../entities/product-packaging-unit.entity.js';
 import { BundleSlot } from '../entities/bundle-slot.entity.js';
 import { BundleSlotOption } from '../entities/bundle-slot-option.entity.js';
-import { grossRangeRates, listingPriceRange, type ListingPriceRange } from './listing-price-range.js';
+import { grossPriceOrder, grossRangeRates, listingPriceRange, type ListingPriceRange } from './listing-price-range.js';
 import { vatRateFieldFor, type BuyerVatRates } from './product-vat-rates.js';
 import { resolvePrimaryAssetUrls } from './primary-asset-url.js';
 import { effectiveGallery, loadGalleryScopes } from './gallery-scopes.js';
@@ -44,6 +44,7 @@ import {
   type EffectiveValueScope,
   type SqlExpression,
 } from './effective-value.sql.js';
+import { nameOrderedPageSql, type NameOrderedRow } from './name-ordered-page.sql.js';
 import {
   availableAmong,
   globalScopeFields,
@@ -65,6 +66,7 @@ import {
   type DisplayMode,
   type PriceRangeBasisRequest,
   compareDecimal,
+  compareDecimals,
   productDefaultPath,
   productPath,
   isOrderMinimumEligibleType,
@@ -164,6 +166,11 @@ function cursorAmount(value: unknown): string | null {
   } catch {
     return null;
   }
+}
+
+/** The gross a cursor of a gross order carries (issue #3438): an exact decimal, of more places than a price has. */
+function cursorGross(value: unknown): { gross?: string } {
+  return typeof value === 'string' && /^\d{1,20}\.\d{1,24}$/.test(value) ? { gross: value } : {};
 }
 
 /**
@@ -446,6 +453,10 @@ export const PRICE_RANGE_WALK_CURSOR_PURPOSE = 'catalog.listing.price-range-walk
  * `productId`, the price order's own keyset) and the default listing's keyset
  * (`after`): see `#listRemainder`.
  *
+ * `gross` says that the walk is ordered by gross prices, and where it stands
+ * (issue #3438). A walk without it goes on by net prices to its end, so one begun
+ * before the stored prices could answer a gross order does not change its order.
+ *
  * Every field is checked when the cursor is read (`#priceCursor`): a cursor that
  * does not open or parse, or names a value of the wrong shape, is discarded and
  * the walk starts at its first page — what the default listing does with a
@@ -455,10 +466,10 @@ export const PRICE_RANGE_WALK_CURSOR_PURPOSE = 'catalog.listing.price-range-walk
  * again, once, rather than an error.
  */
 type PriceListingCursor =
-  | { stream: 'priced'; amount: string; productId: string }
+  | { stream: 'priced'; amount: string; productId: string; gross?: string | undefined }
   | { stream: 'tail'; createdAt: string; id: string }
   | { stream: 'unordered'; cursor: string }
-  | { stream: 'rest'; amount: string; productId: string; after: ListingKeysetCursor };
+  | { stream: 'rest'; amount: string; productId: string; gross?: string | undefined; after: ListingKeysetCursor };
 
 /**
  * What a price walk reads once per page for its viewer: the pricing context
@@ -1269,6 +1280,13 @@ export class CatalogQueryService {
       if (known !== undefined && offset >= known + params.limit) return nothing();
     }
 
+    // The name order has a statement of its own, which names the page's rows (issue #2851). A
+    // numbered page is offered in the default order only and keeps the statement below.
+    const named =
+      keyset.byName && pageInfo === undefined
+        ? await this.#nameOrderedPage(em, params, ctx, narrowing, filters, decodedCursor)
+        : null;
+
     // Over-fetch by one to detect hasMore — one more **matching** row, which is
     // what makes `hasMore` a statement about the listing rather than about the
     // table.
@@ -1286,7 +1304,9 @@ export class CatalogQueryService {
     // failed listing read does. The availability condition stays in its row-by-row form — the
     // statement stops at `limit + 1` rows, which is what that form is for (issue #2845).
     const products =
-      pageInfo === undefined
+      named !== null
+        ? named.products
+        : pageInfo === undefined
         ? await em.find(
             Product,
             {
@@ -1306,13 +1326,15 @@ export class CatalogQueryService {
             ),
           );
 
-    const hasMore = products.length > params.limit;
-    const page = hasMore ? products.slice(0, params.limit) : products;
+    const hasMore = named?.hasMore ?? products.length > params.limit;
+    const page = named === null && hasMore ? products.slice(0, params.limit) : products;
     const lastOfPage = page[page.length - 1];
     const nextCursor =
-      hasMore && lastOfPage
-        ? encodeObjectCursor(keyset.of(lastOfPage, await this.#cursorNames(em, keyset, [lastOfPage], ctx)))
-        : null;
+      named !== null
+        ? named.cursor && encodeObjectCursor(named.cursor)
+        : hasMore && lastOfPage
+          ? encodeObjectCursor(keyset.of(lastOfPage, await this.#cursorNames(em, keyset, [lastOfPage], ctx)))
+          : null;
 
     // The availability and attribute predicates once more, over the rows the
     // statement returned — kept deliberately, as defence in depth.
@@ -1625,6 +1647,9 @@ export class CatalogQueryService {
    * **A product has no price of its own** (feature 160, FR-042): the priced
    * stream is the price surface — every price a book gives this viewer — and
    * everything else is the tail.
+   *
+   * **Where the cards show gross prices at several VAT rates, the order is by gross**
+   * (issue #3438), on the same terms as the price range: `priceBasis` asks for it.
    */
   async #listByViewerPrice(
     em: EntityManager,
@@ -1650,14 +1675,16 @@ export class CatalogQueryService {
     if (decoded?.stream === 'rest') {
       return this.#listRemainder(em, params, ctx, where, direction, scope, decoded, decoded.after);
     }
-    const range = await this.#priceRange(params, ctx);
+    const rates = await grossRangeRates(params.priceBasis, ctx.pageDisplayMode, ctx.vatRates);
+    const range = listingPriceRange(params, rates);
+    const gross = grossPriceOrder(rates, range)?.order;
     const { restrictToProductIds } = scope;
 
     // A cursor issued under another sort is discarded rather than
     // reinterpreted: the existing behaviour for a cursor that does not parse.
     const startInTail = decoded?.stream === 'tail';
     let priceCursor: ListingPriceOrderCursor | null =
-      decoded?.stream === 'priced' ? { amount: decoded.amount, productId: decoded.productId } : null;
+      decoded?.stream === 'priced' ? { amount: decoded.amount, productId: decoded.productId, gross: decoded.gross } : null;
     let tailCursor: { createdAt: string; id: string } | null =
       decoded?.stream === 'tail' ? { createdAt: decoded.createdAt, id: decoded.id } : null;
 
@@ -1696,6 +1723,7 @@ export class CatalogQueryService {
         limit: chunkSize,
         ...(restrictToProductIds !== undefined ? { restrictToProductIds } : {}),
         ...(range ? { amountRange: range.net } : {}),
+        ...(gross ? { gross } : {}),
       });
       // Feature 160 (`specs/160-pricing-model-v2/contracts/price-surface.md` §3)
       // — no price order exists yet for this channel and currency, and none is
@@ -1723,7 +1751,7 @@ export class CatalogQueryService {
         break;
       }
       const last = chunk.rows[chunk.rows.length - 1]!;
-      priceCursor = { amount: last.amount, productId: last.productId };
+      priceCursor = { amount: last.amount, productId: last.productId, gross: last.gross };
 
       const byId = await this.#visibleProductsInOrder(
         em,
@@ -1736,7 +1764,7 @@ export class CatalogQueryService {
         const product = byId.get(row.productId);
         if (!product || range?.passes(row.amount, product.type) === false) continue;
         collected.push(product);
-        cursors.push({ stream: 'priced', amount: row.amount, productId: row.productId });
+        cursors.push({ stream: 'priced', amount: row.amount, productId: row.productId, gross: row.gross });
         if (collected.length >= target) break;
       }
     }
@@ -1892,7 +1920,7 @@ export class CatalogQueryService {
       case 'priced': {
         const amount = cursorAmount(decoded['amount']);
         const productId = decoded['productId'];
-        return amount !== null && isUuidText(productId) ? { stream: 'priced', amount, productId } : null;
+        return amount !== null && isUuidText(productId) ? { stream: 'priced', amount, productId, ...cursorGross(decoded['gross']) } : null;
       }
       case 'tail': {
         const at = keyset.parse(decoded);
@@ -1903,7 +1931,7 @@ export class CatalogQueryService {
         const productId = decoded['productId'];
         const after = keyset.parse(decoded['after']);
         return amount !== null && isUuidText(productId) && after !== null
-          ? { stream: 'rest', amount, productId, after }
+          ? { stream: 'rest', amount, productId, ...cursorGross(decoded['gross']), after }
           : null;
       }
       case 'unordered':
@@ -2024,10 +2052,14 @@ export class CatalogQueryService {
     boundary: ListingPriceOrderCursor,
     after: ListingKeysetCursor | null,
   ): Promise<ListResult<ProductSummary>> {
-    const range = await this.#priceRange(params, ctx);
+    const rates = await grossRangeRates(params.priceBasis, ctx.pageDisplayMode, ctx.vatRates);
+    const range = listingPriceRange(params, rates);
+    const grossOf = boundary.gross === undefined ? undefined : grossPriceOrder(rates, range)?.grossOf;
     const sign = direction === 'asc' ? 1 : -1;
-    const afterBoundary = (amount: string, productId: string): boolean => {
-      const byAmount = compareDecimal(amount, boundary.amount);
+    const afterBoundary = (amount: string, { id: productId, type }: Product): boolean => {
+      const byAmount = grossOf
+        ? compareDecimals(grossOf(amount, type), boundary.gross!)
+        : compareDecimal(amount, boundary.amount);
       const byId = productId < boundary.productId ? -1 : productId > boundary.productId ? 1 : 0;
       return sign * (byAmount || byId) > 0;
     };
@@ -2036,13 +2068,14 @@ export class CatalogQueryService {
       start: after,
       keep: (price, product) => {
         if (price === null) return range === undefined;
-        return range?.passes(price.amount, product.type) !== false && afterBoundary(price.amount, product.id);
+        return range?.passes(price.amount, product.type) !== false && afterBoundary(price.amount, product);
       },
       cursorOf: (next) =>
         this.#sealCursor(PRICE_WALK_CURSOR_PURPOSE, {
           stream: 'rest',
           amount: boundary.amount,
           productId: boundary.productId,
+          gross: boundary.gross,
           after: next,
         } satisfies PriceListingCursor),
       what: 'price-ordered (order lost)',
@@ -3634,6 +3667,48 @@ export class CatalogQueryService {
           : null,
       after: (cursor) => afterKeysetCursor(cursor, '$lt'),
       orderBy: () => ({ createdAt: 'desc', id: 'desc' }),
+    };
+  }
+
+  /**
+   * Issue #2851 — one page in the order of the effective name: `nameOrderedPageSql` names its rows
+   * and the products are read by id. `cursor` is what `#keysetFor`'s `of` answers for the last row.
+   *
+   * What follows the page is decided on the named rows, not on the products read: one deleted
+   * between the two statements makes the page shorter and never ends the listing.
+   */
+  async #nameOrderedPage(
+    em: EntityManager,
+    params: ListProductsParams,
+    ctx: CatalogQueryContext,
+    [availability, ...narrowing]: [AvailabilityCondition, ...ListingCondition[]],
+    filters: ListingFilters,
+    after: ListingKeysetCursor | null,
+  ): Promise<{ products: Product[]; hasMore: boolean; cursor: NameOrderedRow | null }> {
+    if (params.changedSince) {
+      narrowing.push({ sql: (alias) => `${alias}.updated_at > ?::timestamptz`, params: [new Date(params.changedSince).toISOString()] });
+    }
+    const statement = nameOrderedPageSql({
+      availability,
+      narrowing,
+      filters: filters.conditions,
+      scope: this.#overrideContext(ctx.resolvedChannel, ctx.preferredLanguage),
+      direction: params.sort === '-name' ? 'desc' : 'asc',
+      ...(after !== null && 'name' in after ? { after } : {}),
+      limit: params.limit + 1,
+    });
+    const rows = await em.execute<NameOrderedRow[]>(statement.sql, statement.params);
+    const page = rows.slice(0, params.limit);
+    const byId =
+      page.length === 0
+        ? new Map<string, Product>()
+        : new Map((await em.find(Product, { id: { $in: page.map((row) => row.id) } })).map((p) => [p.id, p]));
+    const hasMore = rows.length > params.limit;
+    const last = page[page.length - 1];
+    return {
+      products: page.flatMap((row) => byId.get(row.id) ?? []),
+      hasMore,
+      cursor: hasMore && last ? { name: last.name, id: last.id } : null,
     };
   }
 

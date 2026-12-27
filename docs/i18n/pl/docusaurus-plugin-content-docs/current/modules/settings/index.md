@@ -317,6 +317,16 @@ Grupami ustawień zarządzasz na karcie **Grupy**. Grupa `general` jest chronion
 przez system i platforma odmawia jej usunięcia. Usunięcie dowolnej innej grupy przenosi jej
 ustawienia do `general` i zachowuje wartości ustawione dla kanałów.
 
+### Bez `settings:write`
+
+Rola z `settings:read`, ale bez `settings:write`, może przeglądać ustawienia i nie może zmienić
+żadnego z nich, nawet jeśli ma `writePermission` modułu, do którego ustawienie należy. Karta
+**Ustawienia** mówi o tym raz, u góry, a każdy wiersz jest zablokowany: pole tekstowe nadal można
+zaznaczyć, przeczytać i skopiować z niego tekst, listy wyboru ani przełącznika nie da się zmienić,
+ustawienie obrazu lub zasobu nie oferuje wgrywania, wyboru ani usuwania, a *Resetuj* nie jest
+dostępne. Nic nie trafia do zmian do zapisania, więc nie pojawia się pasek zapisu, a wyjście z ekranu
+o nic nie pyta. Karta **Grupy** pokazuje listę grup bez *Nowa grupa*, zmiany nazwy i usuwania.
+
 Każda zmiana wartości i każda zmiana grupy trafia do wiersza `audit_log_entries` z wykonawcą,
 akcją, obiektem i nową wartością. Zapis lub przywrócenie wartości zapisuje też przechowywaną
 wartość, którą zastąpiono lub usunięto, więc przeglądarka dziennika audytu pokazuje stan przed i po

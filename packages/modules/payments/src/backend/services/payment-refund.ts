@@ -139,6 +139,12 @@ export class PaymentRefundProvider implements PaymentRefundPort {
     return this.ledger.stateMade(idempotencyKey, made);
   }
 
+  /** Only a gateway refund is recorded ({@link refund}), so only of one is there anything to state. */
+  async statePaidByHand(input: PaymentRefundInput): Promise<boolean> {
+    const order = await this.orderRead.findById(input.orderId);
+    return order?.paymentMethodSnapshot?.kind === 'gateway' ? this.ledger.statePaidByHand(input) : true;
+  }
+
   /**
    * Prefer the adapter the order was placed with (snapshot), then the order's
    * payment method row. Do not use the settlement refund-method id for PSP

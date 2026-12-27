@@ -1,3 +1,4 @@
+import { isUuidShape } from '@endora-commerce/contracts';
 import type { ReturnableLine, ReturnableResponse } from '../api/returns';
 import { tForLocale } from '../i18n/messages';
 import { can, type OrganizationPermissionSession } from '../organization-permissions';
@@ -198,6 +199,10 @@ export interface ReturnsAttempt {
   /** Refusal codes: the API's `error.code`, a detail code, or the form's own. */
   readonly errors: string[];
   readonly uploads: ReturnsAttemptUpload[];
+  /** The address of the form the attempt was made on: one cookie serves every form under `/returns`. */
+  readonly form?: string;
+  /** The key the post carried, so sending the same answers again is the same submission (issue #3547). */
+  readonly submissionKey?: string;
 }
 
 /** Encode an attempt, dropping long answers first so the cookie stays within its budget. */
@@ -226,10 +231,32 @@ export function decodeReturnsAttempt(raw: string | undefined): ReturnsAttempt | 
       answers: typeof parsed.answers === 'object' && parsed.answers ? (parsed.answers as Record<string, string>) : {},
       errors: Array.isArray(parsed.errors) ? parsed.errors.filter((e): e is string => typeof e === 'string') : [],
       uploads: Array.isArray(parsed.uploads) ? (parsed.uploads as ReturnsAttemptUpload[]) : [],
+      ...(typeof parsed.form === 'string' ? { form: parsed.form } : {}),
+      ...(typeof parsed.submissionKey === 'string' && isUuidShape(parsed.submissionKey) ? { submissionKey: parsed.submissionKey } : {}),
     };
   } catch {
     return null;
   }
+}
+
+/**
+ * The attempt `form` gives back, or `null` for a form opened afresh (issue #3547). The answers, the
+ * files and the submission key belong to one submission and come back together, or not at all:
+ *
+ * - only while the form comes back — after a refusal (`returned`, the address's `?error=`), or after
+ *   the guest confirmed the address again;
+ * - only to the form they were typed on. A key taken to another order's form would answer that order's
+ *   complaint with this one's.
+ */
+export function attemptFor(raw: string | undefined, form: string, returned: boolean): ReturnsAttempt | null {
+  const attempt = decodeReturnsAttempt(raw);
+  if (!attempt || (attempt.form !== undefined && attempt.form !== form)) return null;
+  return returned || attempt.errors.includes('session_expired') ? attempt : null;
+}
+
+/** The form's hidden submission key: the attempt's own while the form comes back, else a new one. */
+export function submissionKeyFor(attempt: ReturnsAttempt | null): string {
+  return attempt?.submissionKey ?? crypto.randomUUID();
 }
 
 function text(form: FormData, name: string): string {

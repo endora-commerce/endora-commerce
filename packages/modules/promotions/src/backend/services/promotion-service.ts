@@ -43,7 +43,7 @@ import type { CartApplyContext } from '../actions/types.js';
 import { LineDiscounts } from './line-discounts.js';
 import { makeCreatePromotionCommand, type PromotionInputValidator } from '../commands/create-promotion.command.js';
 import { makeUpdatePromotionCommand } from '../commands/update-promotion.command.js';
-import { makeDeletePromotionCommand } from '../commands/delete-promotion.command.js';
+import { makeDeletePromotionCommand, PromotionToDeleteMissingError } from '../commands/delete-promotion.command.js';
 import type { UpsertPromotionInput } from './promotion-data.js';
 
 export type { UpsertPromotionInput } from './promotion-data.js';
@@ -306,11 +306,15 @@ export class PromotionService {
 
   /**
    * The `promotion.delete` Command (issue #2474). An id that is not a uuid, or
-   * names no promotion, is a quiet no-op that records nothing.
+   * names no promotion, is a quiet no-op that records nothing and runs no hook.
    */
   async remove(id: string): Promise<void> {
     if (!isUuidShape(id)) return;
-    await this.commandBus.run(makeDeletePromotionCommand(id));
+    try {
+      await this.commandBus.run(makeDeletePromotionCommand(id));
+    } catch (err) {
+      if (!(err instanceof PromotionToDeleteMissingError)) throw err;
+    }
   }
 
   private async validateCurrency(
