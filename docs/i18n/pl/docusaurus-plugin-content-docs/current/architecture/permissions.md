@@ -122,8 +122,8 @@ listę grup, z których rola potrzebuje po jednym kodzie:
 { code: 'rfqs:see_all', label: '…', requiresAnyOf: [['rfqs:read', 'rfqs:handle']] },
 ```
 
-Roli, która nie ma żadnego kodu z grupy, edytor ról podpowiada pierwszy kod z tej grupy, który
-oferuje, więc najmniejsze uprawnienie wpisz jako pierwsze.
+Roli, która nie ma żadnego kodu z grupy, edytor ról podpowiada pierwszy kod z tej grupy dostępny
+w katalogu, więc najmniejsze uprawnienie wpisz jako pierwsze.
 
 Powyższy przykład jest prawdziwy. `RfqCreatePage` wstępnie wypełnia uzgodnioną cenę z trasy
 `price_lists`, celowo chronionej przez `price_lists:read`, więc rola mająca tylko `rfqs:handle`
