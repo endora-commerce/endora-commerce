@@ -1,5 +1,5 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type { PlatformLogger } from '@endora-commerce/platform/kernel';
+import { rethrowIfModuleDisabled, type PlatformLogger } from '@endora-commerce/platform/kernel';
 import type { AssetAccessKind } from '../entities/asset-access-day.entity.js';
 import { dayIn } from './reporting-time-zone.js';
 
@@ -66,13 +66,14 @@ export class AssetAccessCounter {
     if (this.#timer !== null || this.#closed) return;
     this.#timer = setTimeout(() => {
       this.#timer = null;
-      void this.flush();
+      // Settled either way: nobody waits for this write, and what failed is kept and reported.
+      void Promise.allSettled([this.writeNow()]);
     }, this.deps.flushAfterMs ?? ACCESS_FLUSH_AFTER_MS);
     this.#timer.unref();
   }
 
-  /** Writes what is held. Never rejects: a failed write keeps the openings for the next one. */
-  async flush(): Promise<void> {
+  /** Writes what is held. A failed write is reported and keeps the openings for the next one. */
+  async writeNow(): Promise<void> {
     // One write at a time: the openings added meanwhile belong to the next.
     while (this.#flushing !== null) await this.#flushing;
     if (this.#pending.size === 0) return;
@@ -87,7 +88,7 @@ export class AssetAccessCounter {
     this.#closed = true;
     if (this.#timer !== null) clearTimeout(this.#timer);
     this.#timer = null;
-    await this.flush();
+    await this.writeNow();
   }
 
   async #write(): Promise<void> {
@@ -115,6 +116,7 @@ export class AssetAccessCounter {
         { event: 'assets_library.access_counts.write_failed', error: error instanceof Error ? error.message : String(error) },
         'assets_library: the openings of files could not be written; they are kept and tried again',
       );
+      rethrowIfModuleDisabled(error);
     }
     if (dropped > 0) {
       this.deps.log.warn(
@@ -126,8 +128,7 @@ export class AssetAccessCounter {
 
   /** Adds to the stored numbers in one statement; a file purged meanwhile is left out. */
   async #insert(rows: readonly { entry: Entry; day: string }[]): Promise<void> {
-    // command-coverage-ignore: a counter of openings, not an operator write (FR-017): there is no
-    // actor behind it and nothing to undo.
+    // Not a Command: a counter of openings has no actor behind it and nothing to undo (FR-017).
     await this.deps.emFactory().fork().execute(
       `insert into "asset_access_days" as d ("asset_id", "day", "kind", "count")
        select v."asset_id", v."day", v."kind", sum(v."count")

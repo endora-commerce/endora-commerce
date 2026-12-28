@@ -13,7 +13,7 @@ import {
   renderContributedBlock,
   type EmailBlockRenderingOptions,
 } from './block-renderers.js';
-import { footerLegalPlainText, guardLoneVariableHref, renderEmailHtml } from './render-email-html.js';
+import { footerLegalPlainText, guardLoneVariableHref, orderLinesLoop, renderEmailHtml } from './render-email-html.js';
 import type { EmailOrderLabelOverrides } from './order-labels.js';
 import { emailHtmlToPlainText, linksAsWords, sanitizeEmailHtml } from './sanitize-email-html.js';
 
@@ -170,14 +170,15 @@ function renderNode(node: PuckNode, ctx: Ctx): string {
         return `${str(p, 'title', 'Order summary')}\n${str(p, 'body')}\n`;
       }
       const lines = [str(p, 'title', 'Order summary')];
-      lines.push('{{for item in order.items}}');
       const parts: string[] = [];
       if (p['showSku'] === true) parts.push('{{var item.sku}}');
       if (p['showName'] !== false) parts.push('{{var item.name}}');
       if (p['showQuantity'] !== false) parts.push('× {{var item.quantity}}');
       if (p['showPrice'] !== false) parts.push('{{var item.price}}');
-      lines.push(parts.join(' '));
-      lines.push('{{/for}}');
+      const more =
+        '{{if order.moreItemsText}}\n{{var order.moreItemsText}}' +
+        '{{if order.moreItemsUrl}} {{var order.moreItemsLinkText}}: {{var order.moreItemsUrl}}{{/if}}\n{{/if}}';
+      lines.push(orderLinesLoop(`\n${parts.join(' ')}\n`) + more);
       if (p['showTotals'] === true) lines.push('{{var order.summaryText}}');
       return `${lines.join('\n')}\n`;
     }

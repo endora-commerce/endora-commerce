@@ -597,6 +597,21 @@ poprawną odpowiedź — rejestr pyta go ponownie o każdy plik osobno wszędzie
 partię — ale kosztuje to jedno zapytanie na plik. Biblioteka usuwa `assetId`, zanim odwołanie trafi
 do odpowiedzi.
 
+**Język czytającego.** `label` to zdanie po angielsku. Obok niego odwołanie może nieść `message`:
+klucz (`key`) z własnego pakietu tłumaczeń modułu i parametry (`params`) dla jego symboli
+zastępczych. Biblioteka zapisuje wtedy zdanie w języku administratora: w odmowie usunięcia i na
+liście użyć pliku. Parametr może być rekordem z wartością dla każdego języka (nazwa produktu) i jest
+czytany w tym samym języku. Bez `message`, albo gdy żaden pakiet nie ma klucza, pokazywany jest
+`label` bez zmian.
+
+```ts
+{
+  kind: 'cms_body_embed', entityId: row.id, assetId: row.asset_id,
+  label: `CMS page "${row.name}"`,
+  message: { key: 'assetReferences.page', params: { name: row.name } },
+}
+```
+
 **`readerRestriction`.** Opcjonalna właściwość danych, tylko do odczytu. Gdy jej nie ma, odwołania
 deskryptora nigdy nie ukrywają pliku (katalog, CMS, blog, menu). Gdy jest, odwołania zależą od
 czytającego, a moduł odpowiada w imieniu **bieżącego wywołującego**:

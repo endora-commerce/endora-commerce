@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import { PageNotice } from '../../components/PageNotice';
+import { LocalizedLink } from '../../lib/i18n/localized-link';
 import { tForLocale } from '../../lib/i18n/messages';
 import { rewrittenPageLocale } from '../../lib/i18n/rewritten-page-locale';
 import { ASSET_CODE_UNAVAILABLE_REQUEST_HEADER } from '../../lib/asset-codes/headers';
@@ -32,9 +33,9 @@ export default async function AssetCodeUnavailablePage(): Promise<ReactNode> {
       heading={t('content.assetCode.heading')}
       body={t('content.assetCode.body')}
     >
-      <a href="/" className="btn btn--primary btn--lg min-h-[44px]">
+      <LocalizedLink href="/" className="btn btn--primary btn--lg min-h-[44px]">
         {t('content.assetCode.home')}
-      </a>
+      </LocalizedLink>
     </PageNotice>
   );
 }

@@ -45,7 +45,7 @@ describe('AssetAccessCounter', () => {
   it('counts by the day of the reporting time zone', async () => {
     const { counter, written } = build({ timeZone: async () => 'Europe/Warsaw' });
     counter.record(A, 'qr');
-    await counter.flush();
+    await counter.writeNow();
     expect(written[0]).toEqual([[A, '2026-12-29', 'qr', 1]]);
   });
 
@@ -53,11 +53,11 @@ describe('AssetAccessCounter', () => {
     const { counter, written, execute, warn } = build();
     execute.mockRejectedValueOnce(new Error('no connection'));
     expect(counter.record(A, 'qr')).toBeUndefined();
-    await counter.flush();
+    await counter.writeNow();
     expect(warn).toHaveBeenCalledTimes(1);
     counter.record(A, 'qr');
-    await counter.flush();
-    await counter.flush();
+    await counter.writeNow();
+    await counter.writeNow();
     expect(written).toEqual([[[A, '2026-12-28', 'qr', 2]]]);
   });
 
@@ -66,12 +66,12 @@ describe('AssetAccessCounter', () => {
     const { counter, written, execute } = build();
     execute.mockImplementationOnce(() => new Promise((resolve) => (release = () => resolve([]))));
     counter.record(A, 'qr');
-    const first = counter.flush();
+    const first = counter.writeNow();
     await vi.waitFor(() => expect(execute).toHaveBeenCalledTimes(1));
     counter.record(A, 'qr');
     release();
     await first;
-    await counter.flush();
+    await counter.writeNow();
     expect(written).toEqual([[[A, '2026-12-28', 'qr', 1]]]);
   });
 

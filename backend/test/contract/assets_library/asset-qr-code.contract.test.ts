@@ -19,6 +19,7 @@ import {
   runName,
   uploadAsset,
 } from '../../helpers/asset-replace-fixtures.js';
+import { AssetAccessCounter } from '../../../../packages/modules/assets_library/src/backend/services/asset-access-counter.js';
 
 /**
  * The QR code of an asset and its access counts (`specs/225-asset-qr-codes/`), over a real server
@@ -93,7 +94,7 @@ describe('an asset’s QR code', () => {
     h.app.inject({ method: 'GET', url: `/api/v1/storefront/asset-codes/${code}${query}` });
 
   async function counts(id: string) {
-    await h.assetsLibrary.counter.flush();
+    await h.assetsLibrary.counter.writeNow();
     const r = await admin('GET', `${id}/access-counts`);
     expect(r.statusCode, r.body).toBe(200);
     return assetAccessCountsSchema.parse(r.json().data);
@@ -247,7 +248,7 @@ describe('an asset’s access counts', () => {
   }
 
   async function counts(id: string) {
-    await h.assetsLibrary.counter.flush();
+    await h.assetsLibrary.counter.writeNow();
     const r = await h.app.inject({ method: 'GET', url: `/api/v1/admin/assets/${id}/access-counts`, cookies: ADMIN });
     return assetAccessCountsSchema.parse(r.json().data);
   }
@@ -278,9 +279,6 @@ describe('an asset’s access counts', () => {
 
   it('adds what several processes write at once', async () => {
     const { id } = await codedAsset();
-    const { AssetAccessCounter } = await import(
-      '../../../../packages/modules/assets_library/src/backend/services/asset-access-counter.js'
-    );
     const counters = Array.from(
       { length: 6 },
       () =>
@@ -294,7 +292,7 @@ describe('an asset’s access counts', () => {
   it('go with the file when it is purged, and an opening counted later is left out', async () => {
     const { id, code } = await codedAsset();
     await h.app.inject({ method: 'GET', url: `/api/v1/storefront/asset-codes/${code}` });
-    await h.assetsLibrary.counter.flush();
+    await h.assetsLibrary.counter.writeNow();
     const left = async () =>
       h.em().getConnection().execute<Array<{ n: number }>>(
         `select (select count(*) from asset_qr_codes where asset_id = ?)::int
@@ -304,7 +302,7 @@ describe('an asset’s access counts', () => {
     expect(await left()).toEqual([{ n: 2 }]);
     await forgetAssets(h, [id]);
     h.assetsLibrary.counter.record(id, 'qr');
-    await h.assetsLibrary.counter.flush();
+    await h.assetsLibrary.counter.writeNow();
     expect(await left()).toEqual([{ n: 0 }]);
   });
 

@@ -201,5 +201,6 @@
   "detail.openings.help": "Openings, not people. Pages that show the file are not counted. Time zone: {timeZone}.",
   "detail.openings.coverage.front_address": "Files have an address of their own; a CDN there may answer without us.",
   "detail.openings.coverage.permalink_only": "Only the permalink is counted; the storage address is not.",
-  "detail.openings.coverage.none": "The direct link leads straight to the file storage."
+  "detail.openings.coverage.none": "The direct link leads straight to the file storage.",
+  "assetReferences.administrator": "Administrator \"{name}\""
 }
