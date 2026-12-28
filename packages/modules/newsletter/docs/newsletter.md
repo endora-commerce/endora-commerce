@@ -869,7 +869,7 @@ e-mail content.
 queue, to go now or at its scheduled time. Entries recorded before this change
 keep what they were written with, which may include a name or a label.
 
-## Hookable actions
+## Hookable actions {#hookable-actions}
 
 Another module, such as a deployment's overlay module or an installed package,
 can take part in a subscription through a command hook. A typical use is giving
@@ -914,6 +914,26 @@ practice:
 
 No caller passes extension input (`extensions`) to these writes yet. Unsubscribing,
 bounce and complaint suppression, deactivation and deletion are not hookable.
+
+## Events {#events}
+
+After a write has committed, the module emits an event on the platform's event
+bus. The names are in `NEWSLETTER_EVENTS` from `@endora-commerce/contracts`:
+
+| Event | Emitted when | Payload |
+| --- | --- | --- |
+| `newsletter.subscribed.v1` | An address signs up, for the first time or again. Under double opt-in a new address is announced here with the status `pending`; a signup by an address that is subscribed already is announced when its link is followed | `subscriberId`, `email`, `status` |
+| `newsletter.subscriber_confirmed.v1` | A `pending` subscriber follows the double opt-in link and becomes `active`. A link opened again, or one of a signup that no longer waits, emits nothing | `subscriberId`, `email`, `salesChannelId` (`null` when the subscriber has none) |
+| `newsletter.unsubscribed.v1` | A subscriber unsubscribes | `subscriberId`, `email`, `reason` (or `null`) |
+
+To react to everybody who is now subscribed, listen for `subscribed` with the
+`status` `active` **and** for `subscriber_confirmed`. An active subscriber who
+signs up again is announced by `subscribed` again, so the handler must accept
+the same subscriber more than once.
+
+The events are delivered within the process and are not kept: one is lost when
+the process stops at that moment. For work that must not be lost, use the
+`afterCommit` phase of a [hookable action](#hookable-actions).
 
 ## Schema
 

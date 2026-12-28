@@ -789,7 +789,7 @@ treści wiadomości.
 razu albo w zaplanowanym terminie. Wpisy zapisane przed tą zmianą zachowują to, z czym zostały
 zapisane, więc mogą zawierać nazwę lub etykietę.
 
-## Akcje dostępne dla hooków
+## Akcje dostępne dla hooków {#hookable-actions}
 
 Inny moduł, na przykład moduł nakładkowy wdrożenia albo zainstalowany pakiet,
 może brać udział w zapisie do newslettera przez hook polecenia (command hook).
@@ -836,6 +836,26 @@ niestandardowego. Hook, który potrzebuje więcej, odczytuje subskrybenta przez
 Żaden wywołujący nie przekazuje jeszcze do tych zapisów danych rozszerzeń
 (`extensions`). Wypisanie, blokada po odbiciu lub skardze, dezaktywacja i
 usunięcie nie są dostępne dla hooków.
+
+## Zdarzenia {#events}
+
+Po zatwierdzeniu zapisu moduł emituje zdarzenie na szynie zdarzeń platformy. Nazwy
+są w `NEWSLETTER_EVENTS` z `@endora-commerce/contracts`:
+
+| Zdarzenie | Kiedy | Dane |
+| --- | --- | --- |
+| `newsletter.subscribed.v1` | Adres zapisuje się, po raz pierwszy albo ponownie. Przy double opt-in nowy adres jest tu zgłaszany ze statusem `pending`, a zapis adresu, który już subskrybuje, dopiero po otwarciu linku | `subscriberId`, `email`, `status` |
+| `newsletter.subscriber_confirmed.v1` | Subskrybent `pending` otwiera link potwierdzający (double opt-in) i staje się `active`. Ponowne otwarcie linku albo link zapisu, który już nie czeka, nie emituje niczego | `subscriberId`, `email`, `salesChannelId` (`null`, gdy subskrybent go nie ma) |
+| `newsletter.unsubscribed.v1` | Subskrybent się wypisuje | `subscriberId`, `email`, `reason` (albo `null`) |
+
+Aby reagować na każdego, kto właśnie subskrybuje, nasłuchuj `subscribed` ze
+statusem `active` **oraz** `subscriber_confirmed`. Aktywny subskrybent, który
+zapisuje się ponownie, jest znów zgłaszany przez `subscribed`, więc odbiorca musi
+przyjąć tego samego subskrybenta więcej niż raz.
+
+Zdarzenia są dostarczane w obrębie procesu i nie są przechowywane: zdarzenie
+przepada, gdy proces zatrzyma się w tej chwili. Do pracy, która nie może przepaść,
+użyj fazy `afterCommit` [akcji dostępnej dla hooków](#hookable-actions).
 
 ## Schemat
 
