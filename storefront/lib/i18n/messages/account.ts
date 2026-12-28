@@ -907,6 +907,11 @@ export const account = defineMessages({
     // Quote requests (`/quote-requests`, `/quote-requests/[id]`).
     'account.quoteRequests.heading': 'Quote requests',
     'account.quoteRequests.empty': 'You don’t have any quote requests yet.',
+    'account.quoteRequests.sections': 'Quote request sections',
+    'account.quoteRequests.section.current': 'Current ({count})',
+    'account.quoteRequests.section.closed': 'Closed ({count})',
+    'account.quoteRequests.emptyCurrent': 'You have no current quote requests. Cancelled, expired and replaced ones are under Closed.',
+    'account.quoteRequests.emptyClosed': 'You have no closed quote requests.',
     'account.quoteRequests.col.number': 'Number',
     'account.quoteRequests.col.date': 'Date',
     'account.quoteRequests.col.lines': 'Items',
@@ -1978,6 +1983,11 @@ export const account = defineMessages({
 
     'account.quoteRequests.heading': 'Zapytania ofertowe',
     'account.quoteRequests.empty': 'Nie masz jeszcze żadnych zapytań ofertowych.',
+    'account.quoteRequests.sections': 'Sekcje zapytań ofertowych',
+    'account.quoteRequests.section.current': 'Aktualne ({count})',
+    'account.quoteRequests.section.closed': 'Zamknięte ({count})',
+    'account.quoteRequests.emptyCurrent': 'Nie masz aktualnych zapytań ofertowych. Anulowane, wygasłe i zastąpione znajdziesz w sekcji Zamknięte.',
+    'account.quoteRequests.emptyClosed': 'Nie masz zamkniętych zapytań ofertowych.',
     'account.quoteRequests.col.number': 'Numer',
     'account.quoteRequests.col.date': 'Data',
     'account.quoteRequests.col.lines': 'Pozycji',

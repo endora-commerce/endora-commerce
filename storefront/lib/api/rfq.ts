@@ -1,10 +1,12 @@
 import {
   storefrontQuoteRequestNegotiationSchema,
+  type CustomerQuoteRequestSection,
+  type CustomerQuoteRequestSectionCounts,
   type QuoteRequestParties,
   type QuoteTaxRateStatus,
   type RelatedQuote,
 } from '@endora-commerce/contracts';
-import { apiGetAuthed, apiMutate } from './mutations';
+import { apiGetAuthed, apiGetAuthedEnvelope, apiMutate } from './mutations';
 import { apiGet, type RequestContext } from './client';
 
 /**
@@ -219,11 +221,30 @@ export interface CreateRfqLine {
   lineNote?: string;
 }
 
-export async function listRfqs(sessionCookie: string): Promise<RfqSummary[]> {
-  return apiGetAuthed<RfqSummary[]>({
-    path: '/api/v1/quote-requests',
+/** `specs/225-quote-decline-reasons/` (FR-038, R-12) — the two sections of the account quote list. */
+export type RfqSection = CustomerQuoteRequestSection;
+
+export interface RfqSectionList {
+  data: RfqSummary[];
+  counts: CustomerQuoteRequestSectionCounts;
+}
+
+/**
+ * One section of the caller's quote list, with how many quotes each section holds — one read, so
+ * the rows and both counts come from the same visibility condition. In the shop's language, as
+ * every authenticated read.
+ */
+export async function listRfqSection(
+  sessionCookie: string,
+  section: RfqSection,
+  ctx: RequestContext = {},
+): Promise<RfqSectionList> {
+  const { data, counts } = await apiGetAuthedEnvelope<RfqSectionList>({
+    path: `/api/v1/quote-requests?section=${section}`,
     sessionCookie,
+    ctx,
   });
+  return { data, counts };
 }
 
 export async function getRfqById(sessionCookie: string, id: string): Promise<RfqDetail> {
