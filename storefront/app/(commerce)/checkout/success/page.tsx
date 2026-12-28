@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react';
 import { getMyOrder } from '../../../../lib/api/orders';
+import { getOrderTransferDetails } from '../../../../lib/api/invoices';
+import { TransferDetails } from '../../../../components/checkout/TransferDetails';
 import { getSessionCookie } from '../../../../lib/session';
 import { getServerContext } from '../../../../lib/server-context';
 import { StorefrontApiError } from '../../../../lib/api/client';
@@ -93,6 +95,12 @@ export default async function CheckoutSuccessPage({
   // a claim the platform hands out once — see
   // `lib/analytics/purchase-conversion.ts`.
   const purchase = purchaseTrackingPayload(order);
+  // As the order page does: an order with nothing left to pay is not told of a transfer, also when
+  // the platform cannot say how to make one (issue #3575).
+  const transfer =
+    order.paymentMethod.kind === 'bank_transfer' && order.paymentStatus === 'awaiting_payment'
+      ? await getOrderTransferDetails(session, order.id)
+      : null;
   return (
     <>
       {/* Feature 049 — GA4 purchase (no-op unless Enhanced Ecommerce is on). */}
@@ -101,7 +109,10 @@ export default async function CheckoutSuccessPage({
         businessId={order.businessId}
         orderId={order.id}
         paymentKind={order.paymentMethod.kind}
+        paymentStatus={order.paymentStatus}
+        payerName={order.payer?.name ?? null}
         locale={locale}
+        transfer={transfer ? <TransferDetails details={transfer} total={order.total} currency={order.currency} locale={locale} /> : null}
       />
     </>
   );

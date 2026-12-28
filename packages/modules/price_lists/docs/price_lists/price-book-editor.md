@@ -33,8 +33,15 @@ members) or *Applies nowhere* (no sales channel that sells in its currency). The
 marked *Base prices — PLN* and so on, one per currency.
 
 Filter by name, type, status, currency, sales channel, audience kind and audience member. The
-filters are kept in the page's address, so a filtered list can be bookmarked or sent to a colleague;
-saved views are not available on this list yet (issue #408).
+filters are kept in the page's address, so a filtered list can be bookmarked or sent to a colleague.
+
+**Saved views** keep a set of the list's filters under a name, as on the order, product and project
+lists: the **Saved views** selector of the toolbar, with **Save view** and **Delete view** beside
+it. A view is yours alone or shared with every administrator who may view price books, and choosing
+one replaces every filter. Until you choose one, the address decides what the list shows. A view
+stores filter values, never results: the list is then read with *your* reach, so a shared view never
+shows a book you may not see. Only the person who saved a view, or an administrator who reaches every
+organization, may delete a shared one.
 
 ## Creating a book
 
@@ -160,7 +167,11 @@ attribute value across every page, and the **Line kind** filter narrows to one k
 on other pages are kept while you page and search.
 
 Lines that price nothing are shown as *Inactive* with the reason — an attribute that lost *Price
-list rules* or was deleted, a product, variant or category that was deleted — and still open.
+list rules* or was deleted, a product or variant that was deleted — and still open.
+
+A line for a **deleted category** is different: its price still applies, because the products stay
+assigned to the category. The line says so. To remove the price, clear the cells of the line and
+save. You can no longer change it to another price.
 
 A book other than a base book holds at most 5 000 price rows; the grid refuses an edit that would
 exceed it before saving.

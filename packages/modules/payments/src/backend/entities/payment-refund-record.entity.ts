@@ -12,21 +12,28 @@ import type { RefundRecordState } from '../domain/refund-claim.js';
  * with the payment row locked, and given the gateway's answer afterwards. A
  * second request with the same key is answered from this row: an issued
  * refund is replayed, a pending one is asked for again with the same key, and
- * a failed one is capped again like a first request.
+ * a failed one is capped again like a first request. A failure nothing confirms
+ * stays `pending` (issue #2903); a version before that stored it as `failed`,
+ * without `result.nothingMoved`.
  *
  * Classified as the payment it belongs to is: `Payment` is `@GlobalEntity()`.
  */
 @GlobalEntity()
 @Entity({ tableName: 'payment_refund_records' })
 export class PaymentRefundRecord {
-  [OptionalProps]?: 'id' | 'createdAt' | 'updatedAt' | 'result';
+  [OptionalProps]?: 'id' | 'paymentId' | 'createdAt' | 'updatedAt' | 'result' | 'reportedElsewhere';
 
   @PrimaryKey({ type: 'uuid' })
   id: string = randomUUID();
 
+  /** The payment it is claimed against; `null` when the order has no payment row (issue #2903). */
+  @Property({ type: 'uuid', nullable: true })
+  @Index()
+  paymentId?: string | null = null;
+
   @Property({ type: 'uuid' })
   @Index()
-  paymentId!: string;
+  orderId!: string;
 
   /** The caller's key — a return settlement passes its return case id. */
   @Property({ type: 'string', length: 255 })
@@ -41,6 +48,13 @@ export class PaymentRefundRecord {
 
   @Property({ type: 'string', length: 32 })
   state!: RefundRecordState;
+
+  /**
+   * What the provider had reported on the payment when this refund was asked for,
+   * beyond the platform's other refunds. `null`: recorded before that was kept.
+   */
+  @Property({ type: 'decimal', precision: 14, scale: 2, nullable: true })
+  reportedElsewhere?: string | null;
 
   /** The gateway's answer, replayed to a retry. Absent while `pending`. */
   @Property({ type: 'json', nullable: true })

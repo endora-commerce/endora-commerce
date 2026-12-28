@@ -26,7 +26,7 @@ export async function NewsletterConsent({
   const status = await getNewsletterStatus(channelCode);
   if (!status.enabled) return null;
   const consents = await getNewsletterConsents(ctx);
-  if (consents.length === 0) return null;
+  if (consents === null || consents.length === 0) return null;
   const t = tForLocale(ctx.locale ?? '');
   return (
     <fieldset className="b2b-auth__consent">

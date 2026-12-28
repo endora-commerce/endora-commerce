@@ -12,7 +12,7 @@ import { randomUUID } from 'crypto';
 @Entity({ tableName: 'debit_note_lines' })
 @Index({ properties: ['debitNoteId', 'ordinal'] })
 export class DebitNoteLine {
-  [OptionalProps]?: 'id' | 'orderItemId';
+  [OptionalProps]?: 'id' | 'orderItemId' | 'secondaryName';
 
   @PrimaryKey({ type: 'uuid' })
   id: string = randomUUID();
@@ -28,6 +28,10 @@ export class DebitNoteLine {
 
   @Property({ type: 'string', length: 512 })
   name!: string;
+
+  /** Issue #3389 — the name in the note's second language. */
+  @Property({ type: 'string', length: 512, nullable: true })
+  secondaryName?: string | null = null;
 
   /** Gross, above 0. */
   @Property({ type: 'decimal', precision: 14, scale: 2 })

@@ -68,11 +68,12 @@ let answer: () => Promise<unknown>;
 
 function renderZone(
   entry: (typeof ZONES)[number],
-  options: { permissions?: readonly string[]; present?: readonly string[] } = {},
+  options: { permissions?: readonly string[]; present?: readonly string[]; state?: unknown } = {},
 ): HTMLElement {
   cleanup();
   const { container } = renderTasks(<AdminZone name={entry.zone as AdminZoneName} props={entry.props as never} />, {
     path: RECORD_SCREEN,
+    ...(options.state === undefined ? {} : { state: options.state }),
     permissions: options.permissions ?? ['tasks:read', 'tasks:write'],
     present: options.present ?? ['tasks'],
     contributions: REGISTRY,
@@ -109,7 +110,8 @@ describe('tasks contributes the Tasks panel', () => {
 
   for (const entry of ZONES) {
     it(`${entry.zone}: lists the linked Tasks with status, assignees and due date, and offers Add task`, async () => {
-      renderZone(entry);
+      // A Task started from a quote request is linked to it, which asks for rfqs:handle (issue #3238).
+      renderZone(entry, { permissions: ['tasks:read', 'tasks:write', 'rfqs:handle'] });
       const heading = await screen.findByRole('heading', { name: en('panel.title') });
       const panel = heading.closest('section') as HTMLElement;
       const first = await within(panel).findByRole('link', { name: /TSK-000001/ });
@@ -133,11 +135,33 @@ describe('tasks contributes the Tasks panel', () => {
     });
   }
 
+  it('says which Task was just added from this record, once the list is there', async () => {
+    renderZone(ZONES[0], { state: { tasksCreatedTask: 'TSK-000007' } });
+    const status = await screen.findByText(en('panel.created', { number: 'TSK-000007' }));
+    expect(status).toHaveAttribute('role', 'status');
+  });
+
+  it('says nothing of the kind when it was not arrived at from Add task', async () => {
+    renderZone(ZONES[0], { state: { somethingElse: 'TSK-000007' } });
+    await screen.findByRole('list', { name: en('panel.title') });
+    expect(screen.queryByText(en('panel.created', { number: 'TSK-000007' }))).toBeNull();
+  });
+
   it('says when no Task is linked, and still offers Add task', async () => {
     answer = () => Promise.resolve({ items: [], nextCursor: null });
     renderZone(ZONES[0]);
     expect(await screen.findByText(en('panel.empty'))).toBeInTheDocument();
     expect(screen.getByRole('link', { name: en('panel.add') })).toBeInTheDocument();
+  });
+
+  it('issue #3238 — on a quote request, offers no Add task without rfqs:handle: the new Task would be linked to it', async () => {
+    const quote = ZONES.find((entry) => entry.kind === 'quote_request')!;
+    renderZone(quote, { permissions: ['tasks:read', 'tasks:write', 'rfqs:read'] });
+    expect(await screen.findByRole('link', { name: /TSK-000001/ })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: en('panel.add') })).toBeNull();
+    // Any other record keeps it.
+    renderZone(ZONES.find((entry) => entry.kind === 'order')!, { permissions: ['tasks:read', 'tasks:write', 'rfqs:read'] });
+    expect(await screen.findByRole('link', { name: en('panel.add') })).toBeInTheDocument();
   });
 
   it('offers no Add task to a reader without tasks:write', async () => {

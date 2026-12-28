@@ -370,6 +370,35 @@ copy.
   either; the 6-hour reconcile is the bound for a lost mark, never for a lost request (requests are
   rows, R-3).
 
+**As built** (PR-2; where the code differs from the decision above, this list holds):
+- *One claim per type*: the Lua step moves the whole pending set to the holder's in-flight key and the
+  holder reads it back 1 000 ids at a time, so all dirty parts of a type are rendered in one pass
+  whatever the number of ids. The exit script keeps a channel dirty while any claim on it exists.
+- *Categories*: `category.updated.v1`, `category.url_keys.updated.v1` and a category's membership mark
+  the whole type (the membership's channel only); created and deleted mark the id. The payloads name
+  only the category, its descendants move with it, and the first assignment on a channel or the
+  removal of the last one changes the channel's whole list (#2680).
+- *Modules switched on or off* are followed through the presence each process installs
+  (`effectiveState.onPresenceInstalled`), not through `module.activation.changed`: the event leaves
+  before the new presence is installed, so a worker could answer it with the old one, and `seo`'s own
+  subscriber is still gated when `seo` is switched on.
+- *One rule for a new generation* (`requestOutdated`): never built, or built for another signature, and
+  only where the channel advertises a sitemap. A pass over a channel that advertises none clears its
+  signature, so a channel that opens again is built anew; identity, lifecycle, storefront address,
+  default robots, boot and `seo` switched on all ask this one question.
+- *A large dirty render is a full pass*: one that would render more than ten parts of a type (about
+  100 000 addresses), or a type that has no file yet, takes the process's one full-pass slot, and
+  where it is taken puts its marks back for a later tick. A bulk import marks products and categories
+  whole on every channel, and four such renders would otherwise run at once. The bound is a number of
+  parts and not a share of the type, so a type of a few files never waits for another channel's build.
+- *A failed dirty render* puts its marks back, records the failure and requests a refresh, which is
+  tried after five minutes and clears the failure.
+- *A part the filters emptied stays*, with no address in it: no index names it, its key range keeps the
+  next part from growing past twice the target, and a crawler that holds the index which named it gets
+  an empty file instead of a `404`.
+- *A file is also cut by its size*, estimated from above while it fills: a new generation aims at half
+  of 50 MB, and a refresh that would pass the limit asks for a new generation instead of failing.
+
 **Rationale**: a large shop's ERP sync emits `product.updated.v1` continuously; re-rendering a
 10 000-URL part costs seconds, a full build minutes. The owner knows which of its writes change its
 pages. Subscriptions stay static and inside each module's own seam, so `check:subscribe-seam` holds
@@ -689,6 +718,34 @@ costs the same reads as a build and, over unchanged data, no write (SC-009). Ben
 `backend/test/perf/product_feeds/generation-100k.test.ts`) gates SC-002 – SC-004 and SC-009 before
 PR-2 merges into the integration branch.
 
+**Measured** (T039, 2026-12-22; a 4-core, 15 GB cloud machine with Postgres and Redis beside the
+process; 500 000 products with an image each, in three languages, and a second channel of 10 000):
+
+| Criterion | Result |
+| --- | --- |
+| SC-001 | 1 500 000 addresses, each once, in 151 files; the largest 10 000 addresses and 6.5 MB |
+| SC-002 | full build 225 s with the memory probe running, 183 s without it; live memory +60 MB (limit 256 MB); process +385 MB with the heap limited to 1 GB (limit 512 MB) |
+| SC-003 | one change served after 4.4 s, one file written |
+| SC-004, during a build in the same process | index p95 58 ms, file p95 122 ms |
+| SC-009 | refresh over unchanged data 202 s, nothing written |
+| FR-067 | a change on the second channel served after 3.6 s while the first was built |
+| Storage | 968 MB of XML in a 28 MB table, 57 MB during a rebuild |
+
+SC-002's two limits come from two runs of `sitemap-500k.test.ts`, each asserting its own:
+
+| Run | Asserted | First build | Live memory | Process |
+| --- | --- | --- | --- | --- |
+| default: a forced collection each second | live ≤ 256 MB | 270 s | +60 MB | +178 MB, not asserted |
+| `NODE_OPTIONS=--max-old-space-size=1024 PERF_SITEMAP_COLLECT=false` | process ≤ 512 MB, heap limited | 196 s | not measured | +373 MB |
+
+(Both of 2026-12-23, beside other work on the machine.) The 385 MB in the table above is an earlier run
+of the second kind, on 2026-12-22, which took 182 s; it was printed and not asserted then. Without a
+forced collection and under Node's default heap limit the process grew by 1.7 GB: the difference is
+garbage V8 had no reason to
+collect. The seeded addresses differ only in a number, so real data compresses less than the storage
+figure shows. The first run answered the index in 139 ms at the 95th percentile, because a file was
+rendered in one synchronous step; it is now rendered in slices.
+
 **Rationale**: removes today's O(n) id sets, `findByIds` over the whole channel and O(n²) offset
 paging of the bridge.
 
@@ -942,7 +999,7 @@ is already the gate (R-6 step 2). The admin row shows `advertised: 'origin_uncon
 build, a refresh or a manifest request meets it.
 
 **Decision — a failed rebuild is visible (OQ-12, FR-066)**: `sitemap_channel_state` records
-`last_failure_code` (`source_missing` | `interrupted` | `render_error` | `error`) and, for
+`last_failure_code` (`source_missing` | `interrupted` | `redirects_unreadable` | `render_error` | `error`) and, for
 `source_missing`, `last_failure_type` and `last_failure_module` — **written in the failure transition,
 under the holder's token** (R-3 *Fencing*): a fenced-out holder records no failure, and `interrupted`
 is written by the next holder under its own token during recovery. The admin row shows the code, the type

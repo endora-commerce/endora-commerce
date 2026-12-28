@@ -147,7 +147,7 @@ async function build(
   const permits = vi.fn(async () => permitted);
   const signInCustomer = vi.fn(async () => customerResult);
   const completions: CustomerSignInCompletionInput[] = [];
-  let completion: CustomerSignInCompletion = { cartMerge: null, clearAnonymousCartCookie: false };
+  let completion: CustomerSignInCompletion = { basketMerge: null, cartMerge: null, clearAnonymousCartCookie: false };
   const captured: Array<[string, string]> = [];
   let captureFails = false;
   const links = new Map<string, string>();
@@ -517,7 +517,7 @@ describe('federated sign-in — the exchange (#1279)', () => {
 
     expect(res.statusCode).toBe(200);
     const body = federatedSignInExchangeResponseSchema.parse(res.json());
-    expect(body.data).toEqual({ status: 'authenticated', redirectPath: '/account/orders', cartMerge: null });
+    expect(body.data).toEqual({ status: 'authenticated', redirectPath: '/account/orders', basketMerge: null, cartMerge: null });
     expect(sessionCookie(res, 'b2b_session')).toMatchObject({
       value: 'session-cookie',
       httpOnly: true,
@@ -734,7 +734,7 @@ describe('federated sign-in — the second factor', () => {
  * host's `b2b_cart_anon` (the provider's redirect to the API host never could
  * on split hosts), and it runs on the channel the sign-in was **started** on.
  * The backend no longer writes the merge notice's flash cookie: the storefront
- * writes it from `cartMerge`, as after a password sign-in.
+ * writes it from `basketMerge`, as after a password sign-in.
  */
 describe('federated sign-in — the signed-out basket is carried over (#1188, #1279)', () => {
   let h: Harness;
@@ -747,7 +747,8 @@ describe('federated sign-in — the signed-out basket is carried over (#1188, #1
 
   const CART_ID = '4f0c8e8a-5b8e-4d4a-9a39-2f8d9d6f7a10';
   const MERGED: CustomerSignInCompletion = {
-    cartMerge: { outcome: 'merged', destinationCartId: CART_ID },
+    basketMerge: { outcome: 'merged', destinationCartId: CART_ID },
+    cartMerge: null,
     clearAnonymousCartCookie: true,
   };
 
@@ -789,7 +790,8 @@ describe('federated sign-in — the signed-out basket is carried over (#1188, #1
     expect(res.json().data).toEqual({
       status: 'authenticated',
       redirectPath: '/account/orders',
-      cartMerge: { outcome: 'merged', destinationCartId: CART_ID },
+      basketMerge: { outcome: 'merged', destinationCartId: CART_ID },
+      cartMerge: null,
     });
     expect(sessionCookie(res, 'b2b_session')?.value).toBe('session-cookie');
     expect(h.completions).toHaveLength(1);
@@ -804,22 +806,22 @@ describe('federated sign-in — the signed-out basket is carried over (#1188, #1
   it.each(['merged', 'adopted'] as const)(
     'a %s basket clears the anonymous cookie and answers the merge; the storefront writes the notice',
     async (outcome) => {
-      h.setCompletion({ cartMerge: { outcome, destinationCartId: CART_ID }, clearAnonymousCartCookie: true });
+      h.setCompletion({ basketMerge: { outcome, destinationCartId: CART_ID }, cartMerge: null, clearAnonymousCartCookie: true });
       const { exchange: res } = await signIn(h, undefined, { b2b_cart_anon: 'anon-1188' });
 
       expect(sessionCookie(res, 'b2b_session')?.value).toBe('session-cookie');
       expect(anonCleared(res)).toBe(true);
-      expect(res.json().data.cartMerge).toEqual({ outcome, destinationCartId: CART_ID });
+      expect(res.json().data.basketMerge).toEqual({ outcome, destinationCartId: CART_ID });
       expect(res.cookies.some((c) => c.name === 'b2b_cart_merge_flash')).toBe(false);
     },
   );
 
   it('an emptied basket (noop) clears the anonymous cookie', async () => {
-    h.setCompletion({ cartMerge: { outcome: 'noop', destinationCartId: CART_ID }, clearAnonymousCartCookie: true });
+    h.setCompletion({ basketMerge: { outcome: 'noop', destinationCartId: CART_ID }, cartMerge: null, clearAnonymousCartCookie: true });
     const { exchange: res } = await signIn(h, undefined, { b2b_cart_anon: 'anon-1188' });
 
     expect(anonCleared(res)).toBe(true);
-    expect(res.json().data.cartMerge).toEqual({ outcome: 'noop', destinationCartId: CART_ID });
+    expect(res.json().data.basketMerge).toEqual({ outcome: 'noop', destinationCartId: CART_ID });
   });
 
   it('nothing merged (no basket, a failed merge) keeps the anonymous cookie', async () => {
@@ -828,7 +830,7 @@ describe('federated sign-in — the signed-out basket is carried over (#1188, #1
     expect(sessionCookie(res, 'b2b_session')?.value).toBe('session-cookie');
     expect(h.completions).toHaveLength(1);
     expect(res.cookies.some((c) => c.name === 'b2b_cart_anon')).toBe(false);
-    expect(res.json().data.cartMerge).toBeNull();
+    expect(res.json().data.basketMerge).toBeNull();
   });
 
   it('a customer handed to the second step is not completed here — the code screen completes it', async () => {

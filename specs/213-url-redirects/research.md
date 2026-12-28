@@ -591,7 +591,8 @@ the issue. Running live tests from the backend avoids browser CORS and keeps cre
     excluded exactly like their unprefixed forms;
   - technical addresses, and every path whose first logical segment is in the storefront's
     `RESERVED_TOP_LEVEL_SEGMENTS` (`storefront/app/reserved-segments.ts`; the backend reads the
-    deployment's mirror `cms.reserved_slug_segments`) except the entity-addressed areas (`p`, `c`,
+    deployment's mirror `cms.reserved_slug_segments` together with the built-in
+    `PROTECTED_STOREFRONT_SEGMENTS`) except the entity-addressed areas (`p`, `c`,
     the blog prefixes);
   - any path containing `@` (an e-mail address in a link) after percent-decoding;
   - any path with a **secret-looking segment** (`looksLikeSecretSegment`, tested against real slugs
@@ -740,6 +741,29 @@ compile:
    `target_moved` so the operator can point it at the entity itself. Save and import never meet
    this case as a chain — they refuse it as one, with the hint to target the entity.
 
+**Amendment (issue #3280, 2026-12-26) — one rule of a loop is left out at compile (replaces step 3's
+"the involved rules dropped").** A race between two saves is not the only way in: a record's address
+moves without a save, and may close a loop through a capture target or an absolute one. So the compile
+walks what the save check walks, over the compiled targets (`loop-walk.ts`): a record is walked at its
+address, restricted or not, and has no edge without one. A repeated request is a loop; so is an
+address that still changes after the hop limit. One rule of each loop is dropped, the first of these
+deciding: (1) a rule answering at a live address, restricted or not — of two, the public one, since a
+lazy rule hides no page (R-20); (2) a rule of the lazy tier before a public one; (3) an automatic rule
+before an operator's; (4) exact, then pattern, then prefix; (5) the latest `updatedAt`, then
+`createdAt`, then id. A loop that shares a dropped rule is looked at again on what is left. The warning
+names up to five other rules of the loop, by source and language, never the record they lead to.
+*Accepted*: without a live address in the loop the rest leads to a page not found. A visitor who may
+not see a restricted page gets "not found" at its address, as with the redirect in force, one step
+earlier; the public map only lacks a rule, as after a delete, and names no record. *Rejected*: the
+lazy rule first even over a live address — the public rule left would send those who may see the page
+away from it; the newest rule alone — an automatic rule is often the newest, and dropping it for an
+older rule at the record's new address would hide the page.
+
+**Ruling (issue #3280, T148, 2026-12-26).** An address an operator types may lead to a closed sales
+channel of the shop; that is a decision made on purpose, and the channel asks for sign-in itself. A
+target chosen as a record gives no address away: one not public on the channel is compiled into the
+lazy tier by its id alone (R-20), and is answered only to a visitor its owner shows it to.
+
 Pattern targets with captures are checked by substituting each capture with a sentinel segment;
 a substituted target that matches a rule is a chain warning (not a refusal — the concrete values
 are unknown); the tester finds the real ones.
@@ -833,7 +857,10 @@ transaction as the optional `SettingWriteValidationInput.em`. The `case_sensitiv
 
 **Decision**: 301 (default manual/import), 302, 307, 308 (automatic), 410. Permanent answers carry
 `Cache-Control: public, max-age=3600` (the bound the locale and blog redirects already use, because
-an operator can change them); temporary answers `Cache-Control: private, no-store`. 410 is a
+an operator can change them); temporary answers `Cache-Control: private, no-store`, and so do
+automatic redirects, although they are `308`: the system takes such a rule back when a page returns
+to its former address, and a browser that kept the old answer beside the new, opposite one would go
+round in a circle until the hour is over. 410 is a
 middleware `rewrite` to a new storefront route `/gone` with `status: 410` (the 503 outage precedent,
 `middleware.ts` `unavailable()`), which renders a translated page with `noindex`; `gone` joins
 `RESERVED_TOP_LEVEL_SEGMENTS` and the language-neutral handling. The page renders only behind the
@@ -922,8 +949,9 @@ runs one `url_redirect.import` Command: bulk insert/update/delete in one transac
 `url_redirect_imports` row holding counts and the pre-state of updated/deleted rules (for undo), each
 created/updated rule stamped with `import_id`; audit state carries the import id and counts, not
 100 000 rows (the import row holds the detail). Undo (`url_redirect.import.revert`) deletes the
-import's created rules and restores its pre-states where the rule's `version` is unchanged; others
-are returned as conflicts.
+import's created rules and restores its pre-states where the rule's `version` is unchanged, or its
+content is what the import wrote (amended 2026-12-26: another undo puts the content back under a new
+version; each record keeps a digest of it); others are returned as conflicts.
 
 **Size**: ≤ 100 000 rows per file fits the existing 10 MB body limit at typical row sizes (≈ 100
 bytes); the plan's perf task measures dry run and apply at 50 000 rows (SC-003). If apply exceeds the
@@ -1111,8 +1139,9 @@ example) — as it did before the delete. Stated in FR-044 and covered by a matc
 log, the hit-count sort keeps its meaning (a zeroed rule would look unused in a cleanup) and the
 precedence among overlapping rules is what it was. The counters and `created_at` are not in PR-1's
 `ruleAuditState`, so the bulk delete stores them beside it in the operation row only
-(`before.telemetry`), never in the audit entry. The bumped `version` makes an import's later revert
-see the rule as changed since (a conflict), as for any edit. `resolved_rule_id` is a derived marker,
+(`before.telemetry`), never in the audit entry. The restored rule has a new
+`version` and the content the import wrote, so a later revert of that import still takes it (amended
+2026-12-26; it was a conflict before). `resolved_rule_id` is a derived marker,
 not a rule value.
 
 **Alternatives rejected**: *a new `created_at`* — the restored rule would silently lose to rules it

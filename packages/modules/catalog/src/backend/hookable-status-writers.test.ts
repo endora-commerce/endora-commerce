@@ -58,6 +58,7 @@ const NOT_STATUS_WRITERS: Record<string, string> = {
   'product.content.update': 'content blocks',
   'product.url_keys.update': 'URL keys',
   'product.url_redirect.delete': 'URL redirects',
+  'sales_channel.product_url_redirects.follow_languages': 'URL redirects',
   'product_variant.create': "a variant's SKU, attribute values and stock level; a variant has no status",
   'product_variant.update': "a variant's attribute values and stock level, never a status",
   'product_variant.delete': 'deletes a variant: it leaves, never becomes active',
@@ -73,6 +74,10 @@ const NOT_STATUS_WRITERS: Record<string, string> = {
   'category.delete': 'categories',
   'category.content.update': 'category content blocks',
   'category.inventory_thresholds.set': 'category inventory thresholds',
+  // Feature 214 — category URL keys and the upgrade's former spellings.
+  'category.url_keys.set': 'category URL keys',
+  'category.former_spelling.disable': 'switches off the 308 of a category’s former spelling, never a status',
+  'category.former_spelling.disable.undo': 'switches the 308 of a category’s former spelling back on, never a status',
   'catalog.product.merge_reassign': 'rewrites product audience allow-lists for an Organization merge, never a status',
 };
 

@@ -28,6 +28,12 @@ vi.mock('../../lib/api/returns', () => ({
   getReturnFormConfig: async () => ({ confirmationEmailEnabled, clauses: [], today: '2026-11-13' }),
 }));
 
+const listMyOrderInvoices = vi.fn();
+vi.mock('../../lib/api/invoices', async (original) => ({
+  ...(await original<typeof import('../../lib/api/invoices')>()),
+  listMyOrderInvoices: (...a: unknown[]) => listMyOrderInvoices(...a),
+}));
+
 const ID = '3f9a21c0-7b1e-4d2a-9c3b-0123456789ab';
 const OFF = {
   id: ID,
@@ -114,6 +120,13 @@ describe('the case page of a complaint without an order (R-3)', () => {
     expect(visibleText(await render({ submitted: '1' }))).not.toContain('A confirmation is on its way');
   });
 
+  it('says that a complaint sent again had been filed before, not that it was received now (#3547)', async () => {
+    const text = visibleText(await render({ submitted: 'already' }));
+    expect(text).toContain('We already had your complaint #3F9A21C0, so we didn’t file it a second time.');
+    expect(text).not.toContain('We’ve received your complaint');
+    expect(text).not.toContain('A confirmation is on its way');
+  });
+
   it('renders the over-30 MB refusal in English and Polish (D-9)', async () => {
     const { tooLargeSentence } = await import('../../lib/returns/attachments');
     expect(tooLargeSentence('en-US')).toBe(
@@ -122,5 +135,96 @@ describe('the case page of a complaint without an order (R-3)', () => {
     expect(tooLargeSentence('pl-PL')).toBe(
       'Załączone pliki miały razem ponad 30 MB, więc nic nie zostało wysłane. Wypełnij formularz ponownie i dołącz mniej lub mniejsze pliki — kolejne pliki dodasz na stronie zgłoszenia po jego wysłaniu.',
     );
+  });
+});
+
+/** Issue #3395 — an order bought on a credit limit: the buyer is promised only the money that is paid out. */
+describe('the case page of a return that lowered a debt on a credit limit', () => {
+  const settled = (resolutionType: 'refund' | 'credit', rest: number) => ({
+    ...OFF,
+    kind: 'return',
+    offPlatform: false,
+    orderId: 'o1',
+    resolutionType,
+    totalRefundAmount: 70 + rest,
+    creditDebt: { lowered: 70, rest },
+  });
+
+  it.each([
+    ['refund', 0, 'PLN 70.00 lowered what you owe for this order on your credit limit. There is no payout'],
+    ['refund', 30, 'The remaining PLN 30.00 is paid out to you.'],
+    ['credit', 30, 'The remaining PLN 30.00 is your credit for future orders.'],
+  ] as const)('%s with %s left', async (resolution, rest, sentence) => {
+    detail = settled(resolution, rest);
+    const text = visibleText(await render()).replace(/\u00a0/g, ' ');
+    expect(text).toContain(sentence);
+    if (rest === 0) expect(text).not.toContain('paid out to you');
+  });
+
+  it('promises no credit to an organization without a limit', async () => {
+    const credited = settled('credit', 30);
+    detail = { ...credited, creditDebt: { ...credited.creditDebt!, restOutstanding: true } };
+    const text = visibleText(await render()).replace(/\u00a0/g, ' ');
+    expect(text).toContain('The shop will settle the remaining PLN 30.00 with you.');
+    expect(text).not.toContain('credit for future orders');
+    // Nor when there was no debt to lower.
+    detail = { ...credited, creditDebt: { lowered: 0, rest: 100, restOutstanding: true } };
+    const plain = visibleText(await render()).replace(/\u00a0/g, ' ');
+    expect(plain).toContain('The shop will settle PLN 100.00 with you.');
+    expect(plain).not.toMatch(/PLN 0\.00 lowered|for your future orders/);
+  });
+});
+
+describe('how a settled return is shown to its buyer (issue #3284)', () => {
+  const ORDER = '00000000-0000-4000-8000-0000000000d1';
+  const NOTE = '00000000-0000-4000-8000-0000000000e1';
+  const CORRECTION = '00000000-0000-4000-8000-0000000000c1';
+  const SETTLED = {
+    ...OFF,
+    kind: 'return',
+    offPlatform: false,
+    orderId: ORDER,
+    purchase: null,
+    statusCode: 'resolved',
+    statusLabel: 'Resolved',
+    resolutionType: 'refund',
+    totalRefundAmount: 15,
+    items: [{ ...OFF.items[0], productId: 'p1', approvedRefundAmount: 15, deduction: { kind: 'damages', amount: 9.6, reason: 'Scratched housing' } }],
+    correctiveInvoice: { outcome: 'issued', invoiceId: CORRECTION, reason: null },
+    debitNote: { outcome: 'issued', id: NOTE, number: 'NK 1/2026', reason: null },
+  };
+  const text = async (): Promise<string> => visibleText(await render()).replace(/\s+/g, ' ');
+
+  beforeEach(() => {
+    detail = { ...SETTLED };
+    listMyOrderInvoices.mockReset().mockResolvedValue([{ id: CORRECTION, kind: 'correction', number: 'KOR 1/2026' }]);
+  });
+
+  it('shows the refund, what was withheld and why, and links both documents', async () => {
+    const out = await render();
+    const said = visibleText(out).replace(/\s+/g, ' ');
+    expect(said).toMatch(/Refund: PLN 15\.00\./);
+    expect(said).toMatch(/Drill X200: PLN 9\.60 as damages\. Reason: Scratched housing/);
+    expect(out).toContain(`/api/v1/orders/${ORDER}/invoices/${CORRECTION}/pdf`);
+    expect(out).toContain(`/api/v1/orders/${ORDER}/debit-notes/${NOTE}/pdf`);
+  });
+
+  it('names the debit note without a link to a reader who may not see the order', async () => {
+    listMyOrderInvoices.mockRejectedValue(new Error('404'));
+    const out = await render();
+    expect(visibleText(out)).toContain('NK 1/2026');
+    expect(out).not.toContain('/debit-notes/');
+    expect(out).not.toContain(CORRECTION);
+  });
+
+  it('says only that a refused parcel was not collected', async () => {
+    detail = { ...SETTLED, deliveryRefused: true, items: [{ ...SETTLED.items[0], deduction: { kind: 'damages', amount: 9.6, reason: null } }] };
+    expect(await text()).toContain('Reason: the parcel was not collected.');
+  });
+
+  it('shows nothing of a settlement before there is one', async () => {
+    detail = { ...OFF };
+    expect(await text()).not.toContain('How the case was settled');
+    expect(listMyOrderInvoices).not.toHaveBeenCalled();
   });
 });

@@ -28,6 +28,7 @@ import { ReturnCaseService, organizationWasConsumerAt } from './services/return-
 import { ReturnCaseScope } from './services/return-case-scope.js';
 import type { VatInvoiceIssuer } from './services/order-invoiced.js';
 import { ReturnCommentService } from './services/return-comment-service.js';
+import type { SettlementAttempts } from './services/settlement-attempts.js';
 import { ReturnSettlementService } from './services/return-settlement-service.js';
 import { ReturnCorrectiveInvoiceService, type FirstInvoice } from './services/return-corrective-invoice-service.js';
 import { ReturnDebitNoteService } from './services/return-debit-note-service.js';
@@ -100,6 +101,8 @@ export interface ReturnsModuleOptions {
   paymentRefund: PaymentRefundPort;
   correctiveInvoice: CorrectiveInvoicePort;
   creditTopup: CreditTopupPort;
+  /** Issue #2903 — what an unfinished settlement left behind. */
+  attempts: SettlementAttempts;
   /**
    * Whether the order still waits for its first VAT invoice (issue #2754): a
    * complaint settled with money before it must have its correction, issued
@@ -316,6 +319,11 @@ export function returnsModule(
     ...(options.enqueueNotification ? { enqueueNotification: options.enqueueNotification } : {}),
   });
 
+  // Issue #3513 — a job of the notifications queue, so a mail server that does not
+  // answer is tried again. Not awaited, and never rejected: the case is settled.
+  const emailDebitNote = (rc: { readonly id: string }): void => {
+    void options.enqueueNotification?.({ kind: 'debit_note_issued', returnCaseId: rc.id });
+  };
   const settlementService = new ReturnSettlementService({
     emFactory,
     events: eventBus,
@@ -324,6 +332,7 @@ export function returnsModule(
     paymentRefund: options.paymentRefund,
     correctiveInvoice: options.correctiveInvoice,
     creditTopup: options.creditTopup,
+    attempts: options.attempts,
     awaitingFirstInvoice: options.awaitingFirstInvoice,
     vatInvoiceIssuer: options.vatInvoiceIssuer,
     orderContext,
@@ -332,6 +341,7 @@ export function returnsModule(
     commandBus: options.commandBus,
     debitNote: options.debitNote,
     debitNoteAvailable: options.debitNoteAvailable,
+    emailDebitNote,
   });
   const consentService = new ReturnConsentService({ commandBus: options.commandBus, graphService });
   // Issue #2787 — the refused-parcel mark, a Command of its own.
@@ -353,6 +363,7 @@ export function returnsModule(
     commandBus: options.commandBus,
     debitNote: options.debitNote,
     available: options.debitNoteAvailable,
+    emailDebitNote,
     resolveTimeZone,
   });
 

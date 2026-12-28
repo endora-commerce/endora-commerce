@@ -34,8 +34,10 @@ import { UrlRedirectRule } from '../entities/url-redirect-rule.entity.js';
 import { makeImportRulesCommand, makeRevertImportCommand, type ImportRecheck } from '../commands/import.commands.js';
 import type { RuleRewrite, RuleWriteGuard } from '../commands/rule.commands.js';
 import type { AddressSourceEntry, UrlAddressSourceRegistry } from './address-source-registry.js';
+import { redirectsFormerKeys } from './former-key-lookup.js';
 import type { FlattenedTarget, GraphReport, GraphRule } from './graph-check.js';
 import { hopLanguages } from './hop-language.js';
+import { pagesAtSource, pageToCheck } from './source-page.js';
 import { loopRefusal, refusalError, refusalSentence, warningSentence, type RuleMessageTranslate } from './issues.js';
 import { lockRules } from './natural-key.js';
 import { draftOf, formerKeyId, graphRule, languagesOf, type GraphRemoval } from './rule.service.js';
@@ -90,6 +92,8 @@ function ambientViewer(): AdminViewerContext {
 interface RowState {
   readonly line: number;
   readonly row: UrlRedirectCsvRow;
+  /** The row's `target_type`, or the one its target shows ({@link targetTypeOf}); `undefined` for a row that needs none. */
+  targetType: string | undefined;
   outcome: UrlRedirectImportReportRow['outcome'] | null;
   issue: UrlRedirectIssue | null;
   warnings: string[];
@@ -104,6 +108,18 @@ interface RowState {
   normalized: NormalizedRule | null;
   /** The rule's id: the stored rule's for an update or a delete, a new one for a create. */
   id: string;
+}
+
+/**
+ * The type of an upsert row's target. The file's own `target_type` wins; without one, a target
+ * beginning with `/` is a path and one beginning with `http://` or `https://` a full URL (issue
+ * #3129: a list from another shop has no such column). `null` for a target that shows no type.
+ * The answer is only the type: the target then meets the checks a row that names it meets.
+ */
+function targetTypeOf(row: UrlRedirectCsvRow): string | undefined | null {
+  if (row.target_type !== undefined || row.target === undefined || row.status === '410' || row.action === 'delete') return row.target_type;
+  if (row.target.startsWith('/')) return 'path';
+  return /^https?:\/\//i.test(row.target) ? 'url' : null;
 }
 
 const refuse = (state: RowState, issue: UrlRedirectIssue): void => {
@@ -328,6 +344,7 @@ export class RuleImportService {
     const states: RowState[] = rows.map((row, index) => ({
       line: index + 1,
       row,
+      targetType: undefined,
       outcome: null,
       issue: null,
       warnings: [],
@@ -404,7 +421,13 @@ export class RuleImportService {
     const wanted = new Map<string, Set<string>>();
     for (const state of states) {
       if (state.outcome !== null || state.row.action === 'delete') continue;
-      const type = state.row.target_type;
+      const type = targetTypeOf(state.row);
+      if (type === null) {
+        const types = ['path', 'url', ...registry.list().map((entry) => entry.source.entityType)].join(', ');
+        refuse(state, { code: 'TARGET_TYPE_REQUIRED', details: { column: 'target_type', target: state.row.target ?? '', types } });
+        continue;
+      }
+      state.targetType = type;
       if (type === undefined || type === 'path' || type === 'url' || state.row.target === undefined) continue;
       if (registry.lookup(type) === null) {
         refuse(state, { code: 'URL_REDIRECT_TARGET_ENTITY_NOT_FOUND', details: { entityType: type, target: state.row.target } });
@@ -434,19 +457,19 @@ export class RuleImportService {
     // --- The rule each upsert row asks for, in the shape a save takes -----------------------------
     for (const state of states) {
       if (state.outcome !== null || state.row.action === 'delete') continue;
-      const { row } = state;
+      const { row, targetType } = state;
       const status = Number(row.status) as 301 | 302 | 307 | 308 | 410;
       let target: UrlRedirectRuleInput['target'];
-      if (row.target_type === undefined || row.target === undefined) target = { kind: 'none' };
-      else if (row.target_type === 'path') target = { kind: 'path', path: row.target, ...(row.keep_remainder === 'true' ? { keepRemainder: true } : {}) };
-      else if (row.target_type === 'url') target = { kind: 'url', url: row.target };
+      if (targetType === undefined || row.target === undefined) target = { kind: 'none' };
+      else if (targetType === 'path') target = { kind: 'path', path: row.target, ...(row.keep_remainder === 'true' ? { keepRemainder: true } : {}) };
+      else if (targetType === 'url') target = { kind: 'url', url: row.target };
       else {
-        const id = resolved.get(row.target_type)?.get(row.target);
+        const id = resolved.get(targetType)?.get(row.target);
         if (id === undefined) {
-          refuse(state, { code: 'URL_REDIRECT_TARGET_ENTITY_NOT_FOUND', details: { entityType: row.target_type, target: row.target } });
+          refuse(state, { code: 'URL_REDIRECT_TARGET_ENTITY_NOT_FOUND', details: { entityType: targetType, target: row.target } });
           continue;
         }
-        target = { kind: 'entity', entityType: row.target_type, entityId: id };
+        target = { kind: 'entity', entityType: targetType, entityId: id };
       }
       const parsed = urlRedirectRuleInputSchema.safeParse({
         salesChannelId: state.salesChannelId,
@@ -593,11 +616,11 @@ export class RuleImportService {
       }
       if (input.matchType !== 'exact' || state.key === null) continue;
       for (const channel of covered) {
-        const languageCode = input.languageCode ?? (channel.prefixDefaultLanguage ? null : channel.defaultLanguage);
-        if (languageCode === null) continue;
-        const logicalPath = sensitivity.get(channel.id) === true ? state.key.sourcePath : state.key.sourcePathFolded;
+        const source = { sourcePath: state.key.sourcePath, languageCode: input.languageCode };
+        const page = pageToCheck(input, pagesAtSource(source, channel, sensitivity.get(channel.id) === true));
+        if (page === null) continue;
         const items = byChannel.get(channel.id) ?? [];
-        items.push({ languageCode, logicalPath });
+        items.push(page);
         byChannel.set(channel.id, items);
       }
     }
@@ -736,7 +759,7 @@ export class RuleImportService {
         if (owner === undefined || owner.outcome === 'refused') continue;
         const ids = [chain.ruleId, ...chain.via];
         if (chain.formerKey) {
-          refuse(owner, { code: 'URL_REDIRECT_CHAIN', details: { formerKey: true, chain: ids.map(name), lines: lines(ids) } });
+          refuse(owner, { code: 'URL_REDIRECT_CHAIN', details: { code: 'former_key', formerKey: true, chain: ids.map(name), lines: lines(ids) } });
         } else if (chain.unflattenable !== undefined) {
           refuse(owner, {
             code: 'URL_REDIRECT_CHAIN',
@@ -932,7 +955,7 @@ export class RuleImportService {
     const visible = items.filter((item) => !hidden.has(`${item.entityType}\n${item.entityId}`));
     const next: ExportCursor | null = page.next !== null ? { p: 'f', s: at.s, c: page.next } : at.s + 1 < formerOwners.length ? { p: 'f', s: at.s + 1, c: null } : null;
     return {
-      rows: visible.map((item) => formerRow(item, entry.origin, codeOf)),
+      rows: visible.map((item) => formerRow(item, entry.origin, codeOf, redirectsFormerKeys(entry.entry.source))),
       omittedNotVisible: items.length - visible.length,
       next: next === null ? null : encodeExportCursor(next),
     };
@@ -949,14 +972,15 @@ export class RuleImportService {
     return where as FilterQuery<UrlRedirectRule>;
   }
 
-  /** The sources of the former keys the filter lets through: none for an all-channels or off-only export. */
+  /** The sources of the former keys the filter lets through: none for an all-channels export, and by whether the owner redirects them now. */
   private formerOwners(filter: UrlRedirectExportFilter): Array<{ entry: AddressSourceEntry; origin: 'product' | 'blog' }> {
-    if (filter.channelId === 'all' || filter.enabled === false) return [];
+    if (filter.channelId === 'all') return [];
     const origins = (Object.keys(FORMER_KEY_OWNERS) as Array<'product' | 'blog'>).filter((origin) => filter.origin === undefined || filter.origin === origin);
     return origins.flatMap((origin) =>
       this.deps.registry
         .list()
         .filter((entry) => entry.contributorModuleId === FORMER_KEY_OWNERS[origin])
+        .filter((entry) => filter.enabled === undefined || filter.enabled === redirectsFormerKeys(entry.source))
         .map((entry) => ({ entry, origin })),
     );
   }
@@ -1056,7 +1080,7 @@ function ruleRow(rule: UrlRedirectRule, codeOf: ReadonlyMap<string, string>): Ur
 }
 
 /** A former key an owner keeps, as a read-only row: it re-imports as `skipped_read_only`. */
-function formerRow(item: FormerAddress, origin: 'product' | 'blog', codeOf: ReadonlyMap<string, string>): UrlRedirectCsvRow {
+function formerRow(item: FormerAddress, origin: 'product' | 'blog', codeOf: ReadonlyMap<string, string>, redirects: boolean): UrlRedirectCsvRow {
   return {
     action: 'upsert',
     channel: item.salesChannelId === null ? '' : (codeOf.get(item.salesChannelId) ?? item.salesChannelId),
@@ -1069,7 +1093,7 @@ function formerRow(item: FormerAddress, origin: 'product' | 'blog', codeOf: Read
     target_type: item.entityType,
     target: item.entityId,
     keep_remainder: 'false',
-    enabled: 'true',
+    enabled: redirects ? 'true' : 'false',
     note: '',
     origin,
     id: formerKeyId(item),

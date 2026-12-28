@@ -12,14 +12,14 @@ import { orgConstraintFor, type OrgConstraint } from '@endora-commerce/platform/
 import { allDayDateOf } from '../domain/event-time.js';
 import { analyticsScopePredicate } from './analytics-service.js';
 import { actingAdminUserId } from './opportunity-assignment-service.js';
-import type { QuoteLedGuard } from './quote-led-guard.js';
+import type { QuoteLedQuotes } from './quote-led-guard.js';
 
 export interface CalendarServiceDeps {
   emFactory: () => EntityManager;
   /** `admin_users`' port — lazy, resolved per call, never captured. */
   adminUsers: AdminUserReadPort;
   /** `specs/209-quote-led-crm/` research R-13 — which Opportunities are an active quote's. */
-  quoteLed?: Pick<QuoteLedGuard, 'quotesForReader'>;
+  quoteLedQuotes?: Pick<QuoteLedQuotes, 'quotesForReader'>;
 }
 
 interface CalendarRow {
@@ -128,8 +128,8 @@ export class CalendarService {
     const assigneeIds = [...new Set(page.map((row) => row.assigned_admin_user_id).filter((id): id is string => Boolean(id)))];
     const [assignees, quotes] = await Promise.all([
       assigneeIds.length > 0 ? this.deps.adminUsers.findByIds(assigneeIds) : Promise.resolve([]),
-      this.deps.quoteLed
-        ? this.deps.quoteLed.quotesForReader(
+      this.deps.quoteLedQuotes
+        ? this.deps.quoteLedQuotes.quotesForReader(
             this.deps.emFactory(),
             page.map((row) => row.opportunity_id),
           )

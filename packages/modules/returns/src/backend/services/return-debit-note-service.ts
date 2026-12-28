@@ -25,6 +25,8 @@ export interface ReturnDebitNoteServiceDeps {
   commandBus: Pick<CommandBus, 'run'>;
   /** `invoices`' debit notes, resolved per call (`degrades-without` in the manifest). */
   debitNote: DebitNotePort;
+  /** Issue #3284 — has the note mailed to the buyer, once it is on the case. Absent: no mail. */
+  emailDebitNote?: (rc: ReturnCase) => void;
   /** Whether `invoices` is present: off, the note cannot be issued, and nothing asks. */
   available: () => boolean;
   /** `returns.time_zone` for a sales channel: the settlement's day is a calendar day in it. */
@@ -64,8 +66,10 @@ export function debitNoteInputOf(
  * the order's returns lock, as a settlement holds it, and from what the
  * settlement stored of each line's damages. `invoices` keys the note by the
  * case, so a note issued by an attempt that failed afterwards is answered,
- * never issued twice. A refusal is answered as it is, and the case keeps its
- * outcome; an issued note is recorded through `return_case.debit_note.record`.
+ * never issued twice — and refused with `DEBIT_NOTE_AMOUNT_CHANGED` when its
+ * amounts are not the stored damages (issue #2903). A refusal is answered as
+ * it is, and the case keeps its outcome; an issued note is recorded through
+ * `return_case.debit_note.record`.
  */
 export class ReturnDebitNoteService {
   constructor(private readonly deps: ReturnDebitNoteServiceDeps) {}
@@ -115,6 +119,7 @@ export class ReturnDebitNoteService {
       if (!input) throw notPending();
       const note = await this.deps.debitNote.issueForReturn(input);
       await this.deps.commandBus.run<void>(makeRecordDebitNoteCommand({ returnCaseId: caseId, debitNoteId: note.id, number: note.number }));
+      this.deps.emailDebitNote?.(current);
       return { outcome: 'issued', id: note.id, number: note.number };
     });
   }

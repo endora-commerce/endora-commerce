@@ -7,8 +7,16 @@ import type {
   EntityExtensionReadOptions,
   WithEntityExtensions,
 } from '@endora-commerce/contracts';
-import { lazyEntityExtensionReads, type EntityExtensionReads } from '@endora-commerce/platform/kernel';
+import {
+  lazyEntityExtensionReads,
+  type EntityExtensionReads,
+  type SalesChannelMembershipPort,
+  type SalesChannelResolutionPort,
+} from '@endora-commerce/platform/kernel';
 import { Category } from '../entities/category.entity.js';
+import { categoriesShownInChannel, liveAssignedCategories } from './category-channel-scope.js';
+import { CategoryUrlKeyService } from './category-url-key.service.js';
+import { categoryStorefrontPaths } from './category-storefront-paths.js';
 
 /** The host name side-table loaders register against (`specs/187-side-table-extensions/`). */
 const HOST = 'catalog.Category';
@@ -43,7 +51,51 @@ export class CatalogCategoryReadService implements CatalogCategoryReadPort {
     private readonly emFactory: () => EntityManager,
     /** The kernel's `entityExtensionReads`; absent in a hand-built service, which has no loader to offer. */
     private readonly extensionReads: EntityExtensionReads = lazyEntityExtensionReads(() => undefined),
+    /** The kernel's channel-membership accessor; absent in a hand-built service, which cannot answer {@link servedOnChannel}, {@link channelRestrictsCategories} or {@link reachableStorefrontPaths}. */
+    private readonly membership?: Pick<SalesChannelMembershipPort, 'entityIdsInChannelSubquery'>,
+    /**
+     * The kernel's channel lookup: {@link servedOnChannel} and {@link reachableStorefrontPaths} take a channel id from their caller, and an
+     * id that names no channel has no assignments, which the rule reads as "every category" (#2871).
+     */
+    private readonly channels?: Pick<SalesChannelResolutionPort, 'getById'>,
   ) {}
+
+  async servedOnChannel(categoryIds: readonly string[], channelId: string): Promise<Set<string>> {
+    const ids = [...new Set(categoryIds)];
+    if (ids.length === 0) return new Set();
+    if (this.membership === undefined || this.channels === undefined) {
+      throw new Error('servedOnChannel needs the channel-membership accessor and the channel lookup');
+    }
+    // A channel id that names no channel shows nothing.
+    if ((await this.channels.getById(channelId)) === null) return new Set();
+    const shown = categoriesShownInChannel(this.membership, channelId);
+    const rows = await this.emFactory().execute<Array<{ id: string }>>(
+      `with recursive "reach" as (
+         select c."id" from "categories" c
+          where c."parent_category_id" is null and c."deleted_at" is null and c."is_active"
+         union
+         select c."id" from "categories" c join "reach" r on c."parent_category_id" = r."id"
+          where c."deleted_at" is null and c."is_active"
+       )
+       select r."id"::text as "id" from "reach" r
+        where r."id" = any(array[?]::uuid[]) and ${shown.sql('r')}`,
+      [ids, ...shown.params],
+    );
+    return new Set(rows.map((row) => row.id));
+  }
+
+  /** Issue #2680 — whether the channel has a live category assignment; see the port's contract. */
+  async channelRestrictsCategories(channelId: string): Promise<boolean> {
+    if (this.membership === undefined) {
+      throw new Error('channelRestrictsCategories needs the channel-membership accessor');
+    }
+    const live = liveAssignedCategories(this.membership, channelId);
+    const rows = await this.emFactory().execute<Array<{ restricts: boolean }>>(
+      `select exists (${live.sql}) as "restricts"`,
+      live.params,
+    );
+    return rows[0]?.restricts === true;
+  }
 
   async findById(id: string, options?: LookupOptions): Promise<Extended | null> {
     const em = this.emFactory();
@@ -83,6 +135,25 @@ export class CatalogCategoryReadService implements CatalogCategoryReadPort {
       { orderBy: { sortOrder: 'asc', slug: 'asc' } },
     );
     return this.#attach(categories.map(toCatalogCategoryRecord), options, em);
+  }
+
+  /**
+   * Feature 214 (`contracts/ports-and-events.md` §1) — the effective key per channel language of every
+   * live category among the ids; no reachability filter; an unknown channel answers an empty map.
+   */
+  async effectiveUrlKeys(categoryIds: readonly string[], channelId: string): Promise<Map<string, Map<string, string>>> {
+    return new CategoryUrlKeyService().effectiveKeysFor(this.emFactory(), categoryIds, channelId);
+  }
+
+  async reachableStorefrontPaths(categoryIds: readonly string[], channelId: string): Promise<Map<string, Map<string, string>>> {
+    const ids = [...new Set(categoryIds)];
+    if (ids.length === 0) return new Map();
+    if (this.membership === undefined || this.channels === undefined) {
+      throw new Error('reachableStorefrontPaths needs the channel-membership accessor and the channel lookup');
+    }
+    const channel = await this.channels.getById(channelId);
+    if (channel === null) return new Map();
+    return categoryStorefrontPaths(this.emFactory(), ids, channel, { scope: categoriesShownInChannel(this.membership, channel.id) });
   }
 
   async listWithInventoryThresholds(): Promise<CatalogCategoryRecord[]> {
@@ -180,6 +251,23 @@ export class CatalogCategoryReadService implements CatalogCategoryReadPort {
            from product_categories pc
            join subtree s on s.id = pc.category_id`,
       [categoryId],
+    );
+    return rows.map((row) => row.product_id);
+  }
+
+  /** Issue #2680 — {@link listProductIdsInSubtree} over a set, in one statement. */
+  async listProductIdsInSubtrees(categoryIds: readonly string[]): Promise<string[]> {
+    if (categoryIds.length === 0) return [];
+    const rows = await this.emFactory().execute<Array<{ product_id: string }>>(
+      `with recursive subtree as (
+           select id from categories where id = any(?::uuid[])
+            union
+           select c.id from categories c join subtree s on c.parent_category_id = s.id
+         )
+         select distinct pc.product_id
+           from product_categories pc
+           join subtree s on s.id = pc.category_id`,
+      [`{${[...new Set(categoryIds)].join(',')}}`],
     );
     return rows.map((row) => row.product_id);
   }

@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { Plus, Workflow } from 'lucide-react';
 import type { AutomationSummary } from '@endora-commerce/contracts';
 import { useAuth } from '@endora-commerce/admin-kit/lib';
-import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { Alert, AlertDescription, Button, EmptyState } from '@endora-commerce/admin-kit/ui';
 import { ListPage, ResponsiveTable, type ListPageLoad } from '@endora-commerce/admin-kit/components';
 import { newsletterClient } from '../api/newsletter-client.js';
@@ -12,11 +12,14 @@ import { automationStatusLabels, automationTriggerLabels } from '../lib/labels.j
 /**
  * The newsletter automations. The kit's `ListPage` since issue #1749. *Pause*
  * / *Activate* stays the row's one outline action; a failed toggle is said in
- * the results region, and the rows stay on screen while the list reloads.
+ * the results region, and the rows stay on screen while the list reloads. What
+ * *Pause* does to the subscribers already in an automation is said once, under
+ * the title (issue #3169).
  */
 export function AutomationsPage(): React.ReactElement {
   const { hasPermission } = useAuth();
   const t = useTranslation('newsletter');
+  const number = new Intl.NumberFormat(useTranslationContext().language);
   const canWrite = hasPermission('newsletter:write');
   const [items, setItems] = useState<AutomationSummary[]>([]);
   const [load, setLoad] = useState<ListPageLoad>({ kind: 'loading' });
@@ -67,6 +70,7 @@ export function AutomationsPage(): React.ReactElement {
   return (
     <ListPage
       title={t('automations.title')}
+      description={t('automations.pauseHint')}
       actions={canWrite && !nothingYet ? newAutomation : null}
       count={t('automations.count', { count: items.length })}
       notice={
@@ -98,7 +102,16 @@ export function AutomationsPage(): React.ReactElement {
           },
           { id: 'trigger', header: t('automations.column.trigger'), render: (a) => automationTriggerLabels.label(t, a.triggerType) },
           { id: 'steps', header: t('automations.column.steps'), render: (a) => a.stepCount },
-          { id: 'status', header: t('common.column.status'), render: (a) => automationStatusLabels.label(t, a.status) },
+          { id: 'status', header: t('common.column.status'), render: (a) => (
+            <>
+              {automationStatusLabels.label(t, a.status)}
+              {a.sendsOnActivation > 0 ? (
+                <span id={`${a.id}-due`} className="block text-xs text-muted-foreground">
+                  {t('automations.sendsOnActivation', { count: number.format(a.sendsOnActivation) })}
+                </span>
+              ) : null}
+            </>
+          ) },
         ]}
         {...(canWrite
           ? {
@@ -108,7 +121,12 @@ export function AutomationsPage(): React.ReactElement {
                     {t('automations.action.pause')}
                   </Button>
                 ) : (
-                  <Button variant="ghost" size="sm" onClick={() => void toggle(a.id, true)}>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    aria-describedby={a.sendsOnActivation > 0 ? `${a.id}-due` : undefined}
+                    onClick={() => void toggle(a.id, true)}
+                  >
                     {t('automations.action.activate')}
                   </Button>
                 ),

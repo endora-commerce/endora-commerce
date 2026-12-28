@@ -111,7 +111,7 @@ describe('seo.default_robots — writes', () => {
     expect(res.statusCode).toBe(403);
     expect((res.json() as { error: { code: string } }).error.code).toBe(ERROR_CODES.FORBIDDEN);
     expect(await storedGlobalValue()).toBeNull();
-    expect(await policy()).toEqual({ index: true, follow: true });
+    expect(await policy()).toEqual({ index: true, follow: true, listings: { noindexFromFilterCount: 2 } });
   });
 
   it('refuses a write with no session at all', async () => {
@@ -138,7 +138,7 @@ describe('seo.default_robots — writes', () => {
     });
     expect(res.statusCode, res.body).toBe(400);
     expect(await storedGlobalValue()).toBeNull();
-    expect(await policy()).toEqual({ index: true, follow: true });
+    expect(await policy()).toEqual({ index: true, follow: true, listings: { noindexFromFilterCount: 2 } });
   });
 
   /**

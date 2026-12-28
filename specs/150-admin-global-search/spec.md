@@ -202,6 +202,8 @@ session and confirm that admin's own visibility rules apply.
   records of the seven record types in addition to the screens and actions it lists today.
 - **FR-002**: Record search MUST start only once the trimmed text reaches the minimum search length
   (default 3, configurable 2–10). Below it, the palette MUST behave as it does today.
+  (Amended 2026-12-23: text that starts with `#` asks for a record by its number, as the lists
+  write it — only the *number* field is searched, and the minimum length does not apply.)
 - **FR-003**: Results MUST be grouped by record type, one group per type with matches, in the fixed
   order Orders, Quote Requests, Sales Opportunities, Organizations, Customers, Products,
   Categories, shown after the palette's existing groups and titled in the admin's language.

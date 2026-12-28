@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { AdminZone } from '@endora-commerce/admin-kit/zones';
-import { INERT_SAVE_SESSION } from '@endora-commerce/admin-kit/lib';
+import { ApiError, INERT_SAVE_SESSION } from '@endora-commerce/admin-kit/lib';
 import { renderWithI18n, passthroughBundle } from '../../helpers/render-with-i18n';
 import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
 
@@ -29,6 +29,7 @@ import { adminSession, modulePresence, withSession } from '../../helpers/render-
  */
 
 const getSpy = vi.fn();
+const deleteSpy = vi.fn();
 
 vi.mock('@endora-commerce/admin-kit/lib', async () => {
   const actual = await vi.importActual<typeof import('@endora-commerce/admin-kit/lib')>(
@@ -41,7 +42,7 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
       post: vi.fn(),
       put: vi.fn(),
       patch: vi.fn(),
-      delete: vi.fn(),
+      delete: (...args: unknown[]) => deleteSpy(...args),
     },
   };
 });
@@ -58,6 +59,9 @@ const BUNDLE = passthroughBundle('sales_channels', [
   'membership.loading',
   'membership.empty',
   'membership.error.load',
+  'membership.error.onlyDefault',
+  'membership.rebindConfirm',
+  'membership.action.rebind',
   'membership.action.add',
   'membership.action.remove',
   'membership.action.pickChannel',
@@ -65,6 +69,8 @@ const BUNDLE = passthroughBundle('sales_channels', [
   'badge.systemDefault',
   'status.inactive',
 ]);
+// Interpolated, so a test can tell which channel a Remove names.
+BUNDLE['sales_channels']!['membership.action.removeFrom'] = 'remove from {code}';
 
 function renderZone(options: { readonly permissions?: readonly string[] }): HTMLElement {
   const { container } = renderWithI18n(
@@ -110,14 +116,17 @@ describe('sales_channels contributes the product editor channels zone', () => {
     expect(typeof zone!.component).toBe('function');
   });
 
-  it('declares exactly this one member', () => {
+  it('declares exactly these two members', () => {
     // The set lives here since feature 154 withdrew the organization detail's
     // contribution (P7b's): `organizations` edits an Organization's channels in
     // a panel of its own, and two editors of one assignment on one page would
     // disagree about who may change it. Asserted as an equality so that it
-    // cannot quietly come back.
+    // cannot quietly come back. Issue #2680 added the category editor's
+    // membership, driven by `category-channels-zone.test.tsx`; part 3b moved it after the
+    // editor's Save row, to `category.editor.immediate`.
     expect((salesChannels.contributions.zones ?? []).map((zone) => zone.zone)).toEqual([
       'product.editor.channels',
+      'category.editor.immediate',
     ]);
   });
 
@@ -151,6 +160,36 @@ describe('sales_channels contributes the product editor channels zone', () => {
         `/api/v1/admin/sales-channels/by-entity/product/${PRODUCT_ID}`,
       ),
     );
+  });
+
+  describe('removing the only channel', () => {
+    function onlyIn(systemDefault: boolean): void {
+      const channel = { id: 'c1', code: 'retail', name: { 'en-US': 'Retail' }, active: true, systemDefault };
+      getSpy.mockImplementation(async (url: string) =>
+        url.includes('/by-entity/')
+          ? { entityType: 'product', entityId: PRODUCT_ID, channels: [channel] }
+          : { items: [channel], page: 1, pageSize: 20, total: 1 },
+      );
+      deleteSpy.mockRejectedValue(
+        new ApiError(422, { error: { code: 'ENTITY_WOULD_HAVE_ZERO_CHANNELS', message: 'One is required.' } } as never),
+      );
+    }
+
+    it('says to add another first when it is the system default, and offers no move to itself', async () => {
+      onlyIn(true);
+      renderZone({ permissions: ['sales_channels:read', 'sales_channels:write', 'catalog:write'] });
+      fireEvent.click(await screen.findByRole('button', { name: 'remove from retail' }));
+      expect(await screen.findByText('membership.error.onlyDefault')).toBeInTheDocument();
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(deleteSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('still offers the move to the system default from another channel', async () => {
+      onlyIn(false);
+      renderZone({ permissions: ['sales_channels:read', 'sales_channels:write', 'catalog:write'] });
+      fireEvent.click(await screen.findByRole('button', { name: 'remove from retail' }));
+      expect(await screen.findByText('membership.rebindConfirm')).toBeInTheDocument();
+    });
   });
 
   it('renders nothing without sales_channels:read, and fetches no chunk', async () => {
@@ -247,6 +286,42 @@ describe('sales_channels contributes the product editor channels zone', () => {
       expect(add.className.split(/\s+/)).not.toContain('bg-primary');
       expect(add.className.split(/\s+/)).toContain('border-input');
       expect(container.textContent).toContain('saveSession.immediateBadge');
+    });
+
+    it('names each Remove by its channel (issue #2680)', async () => {
+      getSpy.mockImplementation(TWO_CHANNELS);
+      const container = renderZone({ permissions: ['sales_channels:read', 'sales_channels:write', 'catalog:write'] });
+      await waitFor(() => expect(container.textContent).toContain('b2b'));
+      const removes = [...container.querySelectorAll('li button')];
+      expect(removes.map((button) => button.getAttribute('aria-label'))).toEqual([
+        'remove from retail',
+        'remove from b2b',
+      ]);
+    });
+
+    it('puts the immediate badge beside the heading, not inside it (review of PR #2905)', async () => {
+      getSpy.mockImplementation(TWO_CHANNELS);
+      const container = renderZone({ permissions: ['sales_channels:read', 'sales_channels:write', 'catalog:write'] });
+      await waitFor(() => expect(container.textContent).toContain('b2b'));
+      const heading = container.querySelector('section[data-slot="editor-section"] h2')!;
+      expect(heading.textContent).toBe('membership.title');
+      expect(heading.parentElement!.textContent).toContain('saveSession.immediateBadge');
+    });
+
+    it('lays the picker and Add out in a row that shrinks the picker, not the button, at 768 px', async () => {
+      getSpy.mockImplementation(TWO_CHANNELS);
+      const container = renderZone({ permissions: ['sales_channels:read', 'sales_channels:write', 'catalog:write'] });
+      const select = await waitFor(() => {
+        const found = container.querySelector('select');
+        expect(found).not.toBeNull();
+        return found as HTMLSelectElement;
+      });
+      const row = select.parentElement!.className.split(/\s+/);
+      expect(row).toContain('flex');
+      expect(row.some((name) => name.startsWith('grid'))).toBe(false);
+      expect(select.className.split(/\s+/)).toEqual(expect.arrayContaining(['flex-1', 'min-w-0']));
+      const add = [...container.querySelectorAll('button')].at(-1)!;
+      expect(add.className.split(/\s+/)).toContain('shrink-0');
     });
   });
 

@@ -98,13 +98,27 @@ module off ⇒ `MODULE_DISABLED` (the centre withdraws the entity first, so the 
 Interface `UrlAddressSource` in `packages/contracts/src/url-redirects.ts` (research R-19). The
 reconcile's fast path (research R-8) adds the ids a source's optional `changedIds(event, payload)` answers for a
 `changeEvents` event — `'*'`, the whole type, when the source has no `changedIds` (T089a) — to the Redis
-set `url_redirects:reconcile-pending:<entityType>` (`SADD`); the job — one per entity type,
+set `url_redirects:reconcile-pending:<entityType>` (`SADD`). An answer `{ channelId }`, every entity of the
+type on that channel, goes to `url_redirects:reconcile-pending-channels:<entityType>` instead, and the drain
+reads that channel alone, unless the whole type is asked for too (issue #2966). The job — one per entity type,
 de-duplicated, 2 s delay — drains the set (`SPOP` in batches) and reconciles those ids on every
 active channel, so an event arriving while a job is queued or running adds ids instead of being
-dropped, and ids left after a crash are drained by the next job or the 15-minute pass (re-review S4). The
+dropped, and ids left after a crash are drained by the next job or the 15-minute pass (re-review S4). The events of one commit
+are collected and ask once, for the reconcile and for the compile, on the module's private signal
+`url_redirects.changes_collected.v1`, which nothing outside the module subscribes to (issue #3196). The
 registry enumerates only sources whose contributing module is effectively present, and records the
 contributing module id on each entry; an absent source's entity type is **unknown**, never
-**missing** (research R-8: nothing is purged or re-baselined while its owner is off).
+**missing** (research R-8: nothing is purged or re-baselined while its owner is off). A contributing
+module's switch, either way, drops every channel's serving maps in each process that sees it, and
+the next read compiles (issue #3068): a rule with a target of that module is out of force while it is
+off and in force again when it is back.
+
+A `changeEvents` event asks for a compile of every channel unless every present source naming it answers
+`false` to the optional `mayChangeCompiled(event, payload)` (T144). A source answers `false` only for a
+change it knows to be harmless and `true` for one it does not know. The `product` source reads
+`changedFields` of `product.updated.v1` against a list of harmless fields, held by a test that fails for a
+field nobody has classified. A publication window that opens or closes needs no trigger of its own (T145):
+catalog's five-minute sweep announces it as `product.updated.v1` `['publicationWindow']`, which compiles.
 
 The optional `labels(ids, viewer, languageCode)` (T159) answers entity **names** — never addresses —
 for the ids the administrator may see under the owner's own admin read rule, the rule
@@ -140,9 +154,9 @@ as `nonBindingDependencies: [{ moduleId: 'url_redirects', name: 'urlAddressSourc
 - The deployment's reserved storefront segments are read from the setting
   `cms.reserved_slug_segments` through that same `settingsReadPort` (the `seo` →
   `sales_channels.storefront_url` precedent). With `cms` off or uninstalled the value reads as its
-  last stored value or empty, and only the fixed `PROTECTED_PATHS` apply — the operator then
-  carries the risk of a rule over `/cart`, which the form still warns about through the storefront's
-  published list in the module documentation.
+  last stored value or empty, and only the fixed `PROTECTED_PATHS` and
+  `PROTECTED_STOREFRONT_SEGMENTS` (the cart, the checkout, the sign-in, the account, …) apply. The
+  setting is empty on a fresh installation, so those areas cannot depend on it (issue #3094).
 - `nonBindingDependencies`:
   - `{ moduleId: 'admin_search', name: 'adminSearchProviderRegistry', kind: 'contributes-to' }` — a
     "URL redirects" provider (rules by source) for the global search. Optional, P3.

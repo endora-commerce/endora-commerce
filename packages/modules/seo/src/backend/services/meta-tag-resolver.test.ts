@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { CatalogCategoryRecord, CatalogProductRecord } from '@endora-commerce/contracts';
+import type { CatalogCategoryRecord, CatalogProductRecord, CmsPageRecord } from '@endora-commerce/contracts';
 import { buildRuleMeta, seoMetaAddress, walkSeoScopes } from './meta-tag-resolver.service.js';
 import type { SeoMetaOverride } from '../entities/seo-meta-override.entity.js';
 
@@ -33,13 +33,38 @@ describe('buildRuleMeta', () => {
     expect(meta.title.endsWith('…')).toBe(true);
   });
 
-  it('builds a category rule with a generated description', () => {
+  it.each([
+    ['en-US', 'Widgets'],
+    ['pl-PL', 'Gadżety'],
+  ])('names a category in %s and makes up no description for it (#2951)', (locale, name) => {
     const category = {
-      name: { 'en-US': 'Widgets' },
+      name: { 'en-US': 'Widgets', 'pl-PL': 'Gadżety' },
     } as unknown as CatalogCategoryRecord;
-    const meta = buildRuleMeta('category', { category }, 'en-US');
-    expect(meta.title).toBe('Widgets');
-    expect(meta.description).toBe('Browse Widgets.');
+    expect(buildRuleMeta('category', { category }, locale)).toEqual({
+      title: name,
+      description: '',
+      openGraph: { title: name, description: '', image: null },
+    });
+  });
+
+  // Issue #2951 — what the storefront serves for a CMS page without an override: the meta title in
+  // the page's language, else the page's name in that language; the meta description in that
+  // language, else none. Never another language's meta text.
+  it('derives a CMS page from its texts in the requested language only', () => {
+    const cmsPage = {
+      name: 'Promo',
+      metaTitle: { 'en-US': 'Promo EN' },
+      metaDescription: { 'en-US': 'English description' },
+      languages: ['en-US', 'pl-PL'],
+      translations: { 'pl-PL': { name: 'Promocja' } },
+    } as unknown as CmsPageRecord;
+    const pl = buildRuleMeta('cms_page', { cmsPage }, 'pl-PL');
+    expect(pl.title).toBe('Promocja');
+    expect(pl.description).toBe('');
+    expect(pl.openGraph).toEqual({ title: 'Promocja', description: '', image: null });
+    const en = buildRuleMeta('cms_page', { cmsPage }, 'en-US');
+    expect(en.title).toBe('Promo EN');
+    expect(en.description).toBe('English description');
   });
 });
 

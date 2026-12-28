@@ -469,7 +469,7 @@ describe('URL-key resolution at (C, L) (spec 163, T107)', () => {
       });
       expect(res.statusCode, res.body).toBe(200);
       return (res.json() as {
-        data: { slug: string; paths: { canonical: string; alternates: Array<{ languageCode: string; path: string }>; xDefault: string } };
+        data: { slug: string; paths: { canonical: string; alternates: Array<{ languageCode: string; path: string }>; xDefault: string | null } };
       }).data;
     };
 
@@ -512,6 +512,37 @@ describe('URL-key resolution at (C, L) (spec 163, T107)', () => {
     } finally {
       await sql(`delete from product_channel_language_scopes where product_id = ?`, [p]);
     }
+
+    // Issue #3040 — a product closed to anonymous visitors is closed to them in every language: a
+    // buyer is given no address at all, never some of them, so the language switcher does not take
+    // a language they may open for a missing one.
+    const buyersOnly = await insertProduct(k('buyers-only'), { restrictedTo: [TEST_ORGANIZATION_ID] });
+    for (const language of ['en-US', 'pl-PL']) {
+      const res = await h.app.inject({
+        method: 'GET',
+        url: `/api/v1/catalog/products/${buyersOnly}`,
+        headers: { 'x-sales-channel': c1.code, 'accept-language': language },
+        ...buyer,
+      });
+      expect(res.statusCode, res.body).toBe(200);
+      expect((res.json() as { data: { paths: unknown } }).data.paths).toMatchObject({ alternates: [], xDefault: null });
+    }
+
+    // Spec 217 — no x-default when the default language's version is not open to anonymous
+    // visitors: that address answers 404, so nothing points at it (as the sitemap does).
+    await sql(
+      `insert into product_channel_language_scopes (product_id, sales_channel_id, language_code, status, created_at, updated_at)
+       values (?, ?, 'en-US', 'inactive', now(), now())`,
+      [p, c1.id],
+    );
+    try {
+      const withoutDefault = await pdp(c1, 'pl-PL');
+      expect(withoutDefault.paths.alternates).toEqual([{ languageCode: 'pl-PL', path: `/pl/p/${k('klucz')}` }]);
+      expect(withoutDefault.paths.xDefault).toBeNull();
+    } finally {
+      await sql(`delete from product_channel_language_scopes where product_id = ?`, [p]);
+    }
+    expect((await pdp(c1, 'pl-PL')).paths.xDefault).toBe(`/p/${k('wrench')}`);
 
     // `changedSince` keeps the listing on the Postgres path (a text query may go to the index).
     const listing = await h.app.inject({

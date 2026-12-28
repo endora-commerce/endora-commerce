@@ -6,6 +6,7 @@ import type { ReactElement } from 'react';
 import type { Country, DictionaryCurrency, DictionaryLanguage } from '@endora-commerce/contracts';
 import { renderWithI18n } from '../../helpers/render-with-i18n';
 import { shippedCoreBundle, shippedModuleBundle } from '../../helpers/core-bundle';
+import { adminSession, withSession } from '../../helpers/render-with-session';
 import { expectNoAxeViolations } from '../../helpers/axe';
 
 /**
@@ -95,10 +96,14 @@ function Location(): ReactElement {
 
 function renderPage(url = '/dictionaries'): ReturnType<typeof renderWithI18n> {
   return renderWithI18n(
-    <MemoryRouter initialEntries={[url]}>
-      <DictionaryPage />
-      <Location />
-    </MemoryRouter>,
+    // Issue #3238 — the page offers its writes to a dictionary.write role.
+    withSession(
+      <MemoryRouter initialEntries={[url]}>
+        <DictionaryPage />
+        <Location />
+      </MemoryRouter>,
+      { session: adminSession({ permissions: ['dictionary.write'] }) },
+    ),
     PL,
     { language: 'pl' },
   );

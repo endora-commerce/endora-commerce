@@ -34,8 +34,7 @@ const GLOBAL_RECEIVERS = new Set(['window', 'globalThis', 'self']);
  * unsaved-changes guard's capture-phase link interceptor must decide inside the
  * event whether to `preventDefault()`, which an asynchronous modal cannot
  * answer; moving it means blocking the navigation and replaying it, which is
- * its own change. The settings screen's discard-on-channel-switch question is
- * the same kind of guard and moves with it.
+ * its own change.
  */
 const EXCEPTIONS: Record<string, { count: number; reason: string }> = {
   'packages/admin-kit/src/lib/use-unsaved-changes-prompt.ts': {
@@ -43,10 +42,6 @@ const EXCEPTIONS: Record<string, { count: number; reason: string }> = {
     // kit's `useUnsavedChangesGuard` asks in its own dialog instead.
     count: 1,
     reason: 'unsaved-changes navigation guard; must answer synchronously inside the click/popstate handler',
-  },
-  'packages/modules/settings/src/admin/pages/SettingsPage.tsx': {
-    count: 1,
-    reason: 'discard-on-channel-switch guard; the same kind of guard, moves together with the hook above',
   },
 };
 

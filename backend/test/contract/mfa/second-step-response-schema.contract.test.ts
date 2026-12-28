@@ -107,9 +107,9 @@ describe('two-step customer sign-in responses parse with the published schemas (
       cookies: { b2b_cart_anon: anonToken },
     });
     expect(res.statusCode, res.body).toBe(200);
-    const body = res.json() as { data: { status: string; recoveryCodes: string[]; cartMerge?: unknown } };
+    const body = res.json() as { data: { status: string; recoveryCodes: string[]; basketMerge?: unknown } };
     expect(body.data.status).toBe('authenticated');
-    expect(body.data.cartMerge).toBeDefined();
+    expect(body.data.basketMerge).toBeDefined();
     recoveryCodes = body.data.recoveryCodes;
     expect(disagreements(deepStrict(mfaSetupTicketCompleteResponseSchema), body)).toEqual([]);
   });
@@ -124,9 +124,9 @@ describe('two-step customer sign-in responses parse with the published schemas (
       payload: { challengeId: login.challengeId, code: recoveryCodes[0] },
     });
     expect(res.statusCode, res.body).toBe(200);
-    const body = res.json() as { data: { status: string; cartMerge?: unknown } };
+    const body = res.json() as { data: { status: string; basketMerge?: unknown } };
     expect(body.data.status).toBe('authenticated');
-    expect(body.data.cartMerge).toBeUndefined();
+    expect(body.data.basketMerge).toBeUndefined();
     expect(disagreements(deepStrict(mfaVerifyResponseSchema), body)).toEqual([]);
   });
 
@@ -148,8 +148,8 @@ describe('two-step customer sign-in responses parse with the published schemas (
       cookies: { b2b_cart_anon: anonToken },
     });
     expect(res.statusCode, res.body).toBe(200);
-    const body = res.json() as { data: { cartMerge?: unknown } };
-    expect(body.data.cartMerge).toBeDefined();
+    const body = res.json() as { data: { basketMerge?: unknown } };
+    expect(body.data.basketMerge).toBeDefined();
     expect(disagreements(deepStrict(mfaVerifyResponseSchema), body)).toEqual([]);
   });
 });

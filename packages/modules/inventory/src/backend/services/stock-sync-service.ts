@@ -31,6 +31,7 @@ import {
   type StagedItem,
   type StockSyncRefusal,
 } from '../commands/stock-sync.commands.js';
+import type { LowStockAlertService } from './low-stock-alert-service.js';
 
 const MINUTE_MS = 60_000;
 
@@ -45,7 +46,7 @@ const MINUTE_MS = 60_000;
 export const STOCK_SYNC_EVENT_DISPATCH_CONCURRENCY = 4;
 
 /**
- * One `inventory.adjusted.v1` per changed level, at most `concurrency`
+ * One `inventory.adjusted.v1` per changed level, naming the run, at most `concurrency`
  * dispatches in flight (FR-022). Each goes through `run`, whose promise settles
  * when that dispatch's handlers have, which is what bounds it — a bare `emit`
  * outside a scope starts the dispatch and returns at once. The bus isolates a
@@ -56,6 +57,7 @@ export const STOCK_SYNC_EVENT_DISPATCH_CONCURRENCY = 4;
 export async function dispatchAdjustedEvents(
   bus: Pick<EventBus, 'emit' | 'run'>,
   changes: readonly StockLevelChange[],
+  syncId: string,
   concurrency: number = STOCK_SYNC_EVENT_DISPATCH_CONCURRENCY,
 ): Promise<void> {
   let next = 0;
@@ -64,7 +66,7 @@ export async function dispatchAdjustedEvents(
       const change = changes[next]!;
       next += 1;
       try {
-        await bus.run(async () => bus.emit(INVENTORY_ADJUSTED_EVENT, adjustedEvent(change) as never));
+        await bus.run(async () => bus.emit(INVENTORY_ADJUSTED_EVENT, adjustedEvent(change, syncId) as never));
       } catch (err) {
         console.warn(
           JSON.stringify({ level: 'warn', msg: 'stock synchronisation event dispatch failed', error: String(err) }),
@@ -84,6 +86,8 @@ export interface StockSyncServiceDeps {
   orderReferences: OrderExternalReferencePort;
   /** `inventory.adjusted.v1`, once per changed level, after the completion committed (FR-022). */
   eventBus?: Pick<EventBus, 'emit' | 'run'>;
+  /** One digest of the products the run took to their low-stock threshold (issue #2897). */
+  lowStockAlerts?: Pick<LowStockAlertService, 'sendSyncDigest'>;
   now?: () => Date;
 }
 
@@ -192,7 +196,12 @@ export class StockSyncService {
     // After the commit, and not awaited: the answer says the stock is applied,
     // which it is; what the events trigger (back-in-stock e-mails, low-stock
     // alerts) follows, as it does after any stock change.
-    if (this.deps.eventBus) void dispatchAdjustedEvents(this.deps.eventBus, outcome.changes);
+    if (this.deps.eventBus) void dispatchAdjustedEvents(this.deps.eventBus, outcome.changes, id);
+    this.deps.lowStockAlerts?.sendSyncDigest(id, outcome.changes).catch((err: unknown) => {
+      console.warn(
+        JSON.stringify({ level: 'warn', msg: 'stock synchronisation low-stock digest failed', syncId: id, error: String(err) }),
+      );
+    });
     return summary;
   }
 

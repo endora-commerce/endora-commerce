@@ -20,6 +20,7 @@ import { Migration20261122T074256ProjectsListSavedViews } from './20261122T07425
 import { Migration20261125T124200ProjectsMergePointer } from './20261125T124200_projects_merge_pointer.js';
 import { Migration20261127T091628ProjectsCommentCustomFieldValues } from './20261127T091628_projects_comment_custom_field_values.js';
 import { Migration20261223T095355ProjectsOrganizationRoles } from './20261223T095355_projects_organization_roles.js';
+import { Migration20261227T120512ProjectsCommentsNotesWalkIndex } from './20261227T120512_projects_comments_notes_walk_index.js';
 
 export const migrations = [
   Migration20261026T144350ProjectsInit,
@@ -32,6 +33,7 @@ export const migrations = [
   Migration20261125T124200ProjectsMergePointer,
   Migration20261127T091628ProjectsCommentCustomFieldValues,
   Migration20261223T095355ProjectsOrganizationRoles,
+  Migration20261227T120512ProjectsCommentsNotesWalkIndex,
 ];
 
 export {
@@ -45,4 +47,5 @@ export {
   Migration20261125T124200ProjectsMergePointer,
   Migration20261127T091628ProjectsCommentCustomFieldValues,
   Migration20261223T095355ProjectsOrganizationRoles,
+  Migration20261227T120512ProjectsCommentsNotesWalkIndex,
 };

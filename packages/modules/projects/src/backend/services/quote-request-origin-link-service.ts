@@ -1,6 +1,7 @@
 import {
   ADMIN_PERMISSION_WILDCARD,
   ERROR_CODES,
+  isUuidShape,
   OriginReferenceSchema,
   type OriginReference,
   type PermissionReadPort,
@@ -9,7 +10,7 @@ import { HttpError } from '@endora-commerce/platform/http';
 import { rethrowIfModuleDisabled, type PlatformLogger } from '@endora-commerce/platform/kernel';
 import type { LinkService } from './link-service.js';
 import type { LinkedRecordOwners } from './linked-records.js';
-import { QUOTE_REQUESTS_READ_PERMISSION } from './owner-read-permissions.js';
+import { QUOTE_REQUESTS_HANDLE_PERMISSION } from './owner-read-permissions.js';
 import { PROJECTS_WRITE_PERMISSION, type ProjectAccess } from './project-access.js';
 
 /**
@@ -58,10 +59,10 @@ const LINK_REASON = 'projects: link a quote request to the project it was create
 /**
  * What the manual link of a Quote Request asks of the caller beyond seeing the
  * Project: `projects:write` (the link route's gate) and `rfqs:handle` —
- * `QUOTE_REQUESTS_READ_PERMISSION`, `quote_requests`' one code, which gates its
- * reads as well as its writes.
+ * `QUOTE_REQUESTS_HANDLE_PERMISSION`, the code a link to a Quote Request asks
+ * for (`rfqs:read` reads one and does not link it, issue #3238).
  */
-const REQUIRED_PERMISSIONS = [PROJECTS_WRITE_PERMISSION, QUOTE_REQUESTS_READ_PERMISSION] as const;
+const REQUIRED_PERMISSIONS = [PROJECTS_WRITE_PERMISSION, QUOTE_REQUESTS_HANDLE_PERMISSION] as const;
 
 /**
  * The `origin` of an event payload the bus hands over untyped, or `null` when
@@ -74,9 +75,26 @@ export function readEventOrigin(payload: unknown): OriginReference | null {
   return parsed.success ? parsed.data : null;
 }
 
-/** Whether a create event names a Project as its origin — the subscriber's one compare before any scope. */
+/** Whether a create event names a Project as its origin. */
 export function namesProjectOrigin(payload: unknown): boolean {
   return readEventOrigin(payload)?.type === PROJECT_ORIGIN_TYPE;
+}
+
+/**
+ * `specs/219-quote-base-document/` (FR-042, research R-10) — the quote a create was based on, when the
+ * event names one (`baseQuoteRequestId` of `rfq.created_by_admin.v1`), else `null`.
+ */
+export function readBaseQuoteRequestId(payload: unknown): string | null {
+  const value = readString(payload, 'baseQuoteRequestId');
+  return value !== null && isUuidShape(value) ? value : null;
+}
+
+/**
+ * The subscriber's one compare before any scope: a create that names a Project as its origin, or a
+ * quote it was based on (whose Project it may join). Every other create costs nothing more.
+ */
+export function namesProjectOrBaseOrigin(payload: unknown): boolean {
+  return namesProjectOrigin(payload) || readBaseQuoteRequestId(payload) !== null;
 }
 
 function readString(payload: unknown, key: string): string | null {
@@ -116,20 +134,38 @@ function readString(payload: unknown, key: string): string | null {
  * A refusal is one `warn` line and nothing else: the Quote Request stays
  * created, and its creator learns nothing about the Project from the reply.
  * A create that names no administrator links nothing.
+ *
+ * `specs/219-quote-base-document/` (FR-004, FR-042; research R-10) — a create with **no** Project
+ * origin that names the quote it was based on joins **that** quote's Project, read with `holderOf`,
+ * under every check above, as the creating administrator. An explicit Project origin wins. A base
+ * quote in no Project is `not-ours`, silently; a refusal is the same one `warn` line, naming the base
+ * too. The admin's Project panel says what the reply does not.
  */
 export class QuoteRequestOriginLinkService {
   constructor(private readonly deps: QuoteRequestOriginLinkServiceDeps) {}
 
   async onCreated(payload: unknown): Promise<QuoteRequestOriginOutcome> {
     const origin = readEventOrigin(payload);
-    if (origin?.type !== PROJECT_ORIGIN_TYPE) return 'not-ours';
+    if (origin?.type === PROJECT_ORIGIN_TYPE) return this.#linkTo(origin.id, payload, {});
+    const baseQuoteRequestId = readBaseQuoteRequestId(payload);
+    if (baseQuoteRequestId === null) return 'not-ours';
+    // The base's Project is read only with `quote_requests` present, as every other read here.
+    if (!this.deps.owners.isPresent('quote_request')) return 'owner-absent';
+    const baseProjectId = await this.deps.links.holderOf('quote_request', baseQuoteRequestId);
+    if (baseProjectId === null) return 'not-ours';
+    return this.#linkTo(baseProjectId, payload, { baseQuoteRequestId });
+  }
 
+  /** The checks and the link of `onCreated`, for the Project the create names or its base's. */
+  async #linkTo(projectId: string, payload: unknown, context: { baseQuoteRequestId?: string }): Promise<QuoteRequestOriginOutcome> {
+    const origin = { id: projectId };
     const quoteRequestId = readString(payload, 'rfqId');
     const fields = {
       projectId: origin.id,
       quoteRequestId,
       organizationId: readString(payload, 'organizationId'),
       adminUserId: readString(payload, 'adminUserId'),
+      ...(context.baseQuoteRequestId ? { baseQuoteRequestId: context.baseQuoteRequestId } : {}),
     };
     const refuse = (reason: string, extra: Record<string, unknown> = {}): 'refused' => {
       this.deps.log.warn({ ...fields, reason, ...extra }, REFUSED_MESSAGE);

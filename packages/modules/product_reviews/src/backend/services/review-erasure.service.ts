@@ -7,6 +7,7 @@ import { eraseReviewPersonalDataCommand } from '../commands/review-erasure.comma
 import { ProductReview } from '../entities/product-review.entity.js';
 import { ProductReviewAuthorWrite } from '../entities/product-review-author-write.entity.js';
 import { ProductReviewReport } from '../entities/product-review-report.entity.js';
+import { ProductReviewRequest } from '../entities/product-review-request.entity.js';
 
 /**
  * When an anonymised account's reviews lose its name (`specs/215-product-reviews/` FR-070, research
@@ -46,6 +47,7 @@ export class ReviewErasureService {
       .execute(
         `select exists (select 1 from "product_reviews" where "customer_account_id" is not null)
              or exists (select 1 from "product_review_reports")
+             or exists (select 1 from "product_review_requests")
              or exists (select 1 from "product_review_author_writes") as "any"`,
       )) as Array<{ any: boolean }>;
     return rows[0]?.any === true;
@@ -73,6 +75,7 @@ export class ReviewErasureService {
     const pending =
       (await em.count(ProductReview, { customerAccountId })) +
       (await em.count(ProductReviewReport, { customerAccountId })) +
+      (await em.count(ProductReviewRequest, { customerAccountId })) +
       (await em.count(ProductReviewAuthorWrite, { customerAccountId }));
     if (pending === 0) return 0;
     const result = await this.deps.commandBus.run(eraseReviewPersonalDataCommand(customerAccountId, this.deps.erasure));
@@ -81,20 +84,21 @@ export class ReviewErasureService {
     return result.reviews;
   }
 
-  /** The next page of accounts named by a review, a report or an author write, in id order. */
+  /** The next page of accounts named by a review, a report, a review request or an author write, in id order. */
   async #accounts(after: string | null): Promise<string[]> {
     const branch = (table: string): string =>
       `(select distinct "customer_account_id" from "${table}"
          where "customer_account_id" is not null ${after === null ? '' : 'and "customer_account_id" > ?'}
          order by 1 limit ${RECONCILE_PAGE})`;
+    const tables = ['product_reviews', 'product_review_reports', 'product_review_requests', 'product_review_author_writes'];
     const rows = (await this.deps
       .emFactory()
       .getConnection()
       .execute(
         `select "customer_account_id" as "id" from (
-           ${['product_reviews', 'product_review_reports', 'product_review_author_writes'].map(branch).join(' union ')}
+           ${tables.map(branch).join(' union ')}
          ) as "named" order by 1 limit ${RECONCILE_PAGE}`,
-        after === null ? [] : [after, after, after],
+        after === null ? [] : tables.map(() => after),
       )) as Array<{ id: string }>;
     return rows.map((row) => row.id);
   }

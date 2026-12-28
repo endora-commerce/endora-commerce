@@ -44,6 +44,27 @@ export const CustomerAccountAnonymizedEventV1Schema = z
   .strict();
 export type CustomerAccountAnonymizedEventV1 = z.infer<typeof CustomerAccountAnonymizedEventV1Schema>;
 
+// --- the creation event -------------------------------------------------------
+
+/**
+ * `customer_account.create` committed: a customer account exists. Announced once
+ * per account, whichever way it was created — a business registration, a join
+ * request, an invitation, an operator, a customer's own registration or a first
+ * federated sign-in. `organizationId` is the account's Organization, the personal
+ * one for a private customer. Ids only.
+ */
+export const CUSTOMER_ACCOUNT_CREATED_EVENT = 'customer_account.created.v1';
+
+export const CustomerAccountCreatedEventV1Schema = z
+  .object({
+    eventId: z.string().min(1),
+    occurredAt: isoDateTimeSchema,
+    customerAccountId: z.string().uuid(),
+    organizationId: z.string().uuid(),
+  })
+  .strict();
+export type CustomerAccountCreatedEventV1 = z.infer<typeof CustomerAccountCreatedEventV1Schema>;
+
 // --- the withdrawal events -----------------------------------------------------
 //
 // An account stops acting when it is blocked or deleted. Each write announces it
@@ -77,6 +98,25 @@ export const CustomerAccountDeletedEventV1Schema = z
   })
   .strict();
 export type CustomerAccountDeletedEventV1 = z.infer<typeof CustomerAccountDeletedEventV1Schema>;
+
+// --- the verification event ------------------------------------------------------
+//
+// Who holds the address is known from then on, so a module holding data under an
+// e-mail address alone can give it to the account. Ids only: a subscriber reads
+// the address as it is when it acts, not as it was when the event was written.
+
+/** `customer_account.email_verified` committed and verified the account's e-mail address. */
+export const CUSTOMER_ACCOUNT_EMAIL_VERIFIED_EVENT = 'customer_account.email_verified.v1';
+
+export const CustomerAccountEmailVerifiedEventV1Schema = z
+  .object({
+    eventId: z.string().min(1),
+    occurredAt: isoDateTimeSchema,
+    customerAccountId: z.string().uuid(),
+    organizationId: z.string().uuid(),
+  })
+  .strict();
+export type CustomerAccountEmailVerifiedEventV1 = z.infer<typeof CustomerAccountEmailVerifiedEventV1Schema>;
 
 // --- customer groups ---------------------------------------------------------
 //
@@ -234,6 +274,13 @@ export interface CustomerAccountLookupOptions {
 
 // --- ports -------------------------------------------------------------------
 
+/** An e-mail address, folded, and the live account that has verified it ({@link CustomerAccountReadPort.findVerifiedByEmails}). */
+export interface VerifiedCustomerAddress {
+  readonly email: string;
+  readonly customerAccountId: string;
+  readonly organizationId: string;
+}
+
 /**
  * Container name: `customerAccountReadPort`. Owner: `customer_accounts`.
  *
@@ -271,6 +318,14 @@ export interface CustomerAccountReadPort {
     email: string,
     options?: CustomerAccountLookupOptions,
   ): Promise<CustomerAccountRecord | null>;
+
+  /**
+   * The accounts that hold one of these addresses **and have verified it**:
+   * the answer to "whose address is this". A deleted or anonymised account
+   * holds none. An address nobody has verified is absent from the answer; the
+   * addresses are compared folded, and `email` is the folded one.
+   */
+  findVerifiedByEmails(emails: readonly string[]): Promise<readonly VerifiedCustomerAddress[]>;
 
   /**
    * The account, but only if it belongs to that organisation. The two-argument
@@ -464,6 +519,32 @@ export type CustomerPreferredLanguageSource = 'self_service' | 'sign_in';
 export interface CustomerAccountPreferencePort {
   setPreferredLanguage(customerAccountId: string, preferredLanguage: string): Promise<CustomerAccountRecord>;
   captureIfUnset(customerAccountId: string, preferredLanguage: string): Promise<void>;
+}
+
+/** The account a Google or Microsoft sign-in ends in, as `customer_accounts` answers it to `mfa`. */
+export interface CustomerSocialLoginAccount {
+  readonly id: string;
+  /** `null` for an account without an organization. */
+  readonly organizationId: string | null;
+}
+
+/**
+ * Container name: `customerSocialLoginPort`. Owner: `customer_accounts`.
+ *
+ * What `mfa`'s federated sign-in asks about customer accounts (T143a). A blocked account is answered, not
+ * filtered: it is still the account the address belongs to, so the caller refuses the sign-in instead of
+ * creating a second one.
+ *
+ * `autoCreate` answers `null` when the channel does not allow registration without an organization
+ * (`customers.allow_registration_without_organization`), and when no channel is named.
+ */
+export interface CustomerSocialLoginPort {
+  resolveByEmail(email: string): Promise<(CustomerSocialLoginAccount & { readonly blocked: boolean }) | null>;
+  resolveById(id: string): Promise<(CustomerSocialLoginAccount & { readonly blocked: boolean }) | null>;
+  autoCreate(
+    email: string,
+    context: { salesChannelId: string | null; preferredLanguage?: string | null },
+  ): Promise<CustomerSocialLoginAccount | null>;
 }
 
 /**
@@ -727,9 +808,12 @@ export interface CustomerPasswordResetPort {
    * requests and rejects with 429 `CUSTOMER_AUTHENTICATION_THROTTLED` once the
    * address has asked too often; a refused request mints nothing and writes
    * nothing. An id no live account has answers `{ rawToken: null }`, counted
-   * nowhere.
+   * nowhere. `recipientEmail` is the address the token is bound to: the link
+   * goes there.
    */
-  issueResetTokenForAccount(customerAccountId: string): Promise<{ rawToken: string | null }>;
+  issueResetTokenForAccount(
+    customerAccountId: string,
+  ): Promise<{ rawToken: string | null; recipientEmail?: string }>;
   /**
    * Looks the normalised address up and, when an account has it, writes one
    * `customer_account.authentication_throttled` audit entry for it
@@ -742,7 +826,24 @@ export interface CustomerPasswordResetPort {
     email: string,
     details: { readonly retryAfterSeconds: number },
   ): Promise<{ recorded: boolean }>;
+  /**
+   * Sets the new password and answers what the link proved: whoever opened it
+   * reads the mailbox it was sent to, so `provenEmail` is that address (issue
+   * #3174). A link works only while the account has that address; otherwise it
+   * is refused as an expired one is (400 `TOKEN_INVALID_OR_EXPIRED`). This port does not
+   * stamp the account; the caller has the address verified, naming
+   * `provenEmail` as the expected one.
+   */
+  redeemReset(rawToken: string, newPassword: string): Promise<CustomerPasswordResetResult>;
+  /** {@link redeemReset} for a caller that does not need what the link proved. */
   confirmReset(rawToken: string, newPassword: string): Promise<void>;
+}
+
+/** What a completed password reset proved. */
+export interface CustomerPasswordResetResult {
+  readonly customerAccountId: string;
+  /** The account's address, when the link was sent to it; `null`: the token names no address. */
+  readonly provenEmail: string | null;
 }
 
 /**
@@ -1042,6 +1143,8 @@ export interface CustomerAccountEmailVerifiedResult {
   readonly customerAccountId: string;
   /** The account's stamp: the first verification's, which a repeat keeps. */
   readonly emailVerifiedAt: Date;
+  /** The account was verified before, so this Command changed nothing. Absent: it was not. */
+  readonly alreadyVerified?: boolean;
 }
 
 /**
@@ -1102,10 +1205,15 @@ export interface CustomerAccountMemberCommandPort {
    * verified keeps its first stamp and records nothing. Refuses `404
    * NOT_FOUND` for an id no account has, inside its run, which fails the
    * caller's Command.
+   *
+   * `expectedEmail` is the address the caller has proof of, as
+   * the account stores it: the Command compares it under the account's row lock
+   * and refuses `400 TOKEN_INVALID_OR_EXPIRED` when it has another by then. Absent,
+   * the account's current address is stamped, whatever it is.
    */
   markEmailVerifiedCommand(
     customerAccountId: string,
-    input: { readonly verifiedAt: Date },
+    input: { readonly verifiedAt: Date; readonly expectedEmail?: string },
   ): CustomerAccountEmailVerifiedCommand;
 }
 

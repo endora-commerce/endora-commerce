@@ -3,6 +3,7 @@ import { StorefrontApiError, type RequestContext } from './client';
 import { withModuleAbsence } from './module-absence';
 import { backendBaseUrl } from '../env.mjs';
 import { activeChannelHeaders } from './channel-headers';
+import { withReadTimeout } from './read-timeout';
 import type { CartBuyingFor, CartBuyingForResetReason, CartRepricingSummary, CartVat } from '@endora-commerce/contracts';
 
 /**
@@ -119,7 +120,8 @@ export interface CartSummary {
       | 'no_price_in_customer_list'
       | 'removed_by_conversion'
       /** Feature 155 — the line would leave its product below a minimum. */
-      | 'below_minimum';
+      | 'below_minimum'
+      | 'composite_product';
     /** Feature 155 — the minimum a `below_minimum` line missed. */
     minimum?: number;
   }>;
@@ -134,6 +136,18 @@ export interface CartSummary {
    * again or ordered since.
    */
   previousRejection?: CartPreviousRejection | null;
+  /**
+   * Issue #3375 — this basket replaced the one of an organization the buyer has left; `null` once
+   * the buyer changes it.
+   */
+  previousOrganization?: {
+    carriedLineCount: number;
+    skippedLines: NonNullable<CartSummary['droppedLines']>;
+    /** The old basket was made from a quote, so nothing came along. */
+    quoteLeftBehind: boolean;
+    /** The buyer's role in the new organization may not create a cart, so nothing came along. */
+    creationNotAllowed?: boolean;
+  } | null;
   /**
    * Issue #436 — the cart's VAT per rate and its gross totals, computed by the
    * backend the way the order computes them. The storefront renders these and
@@ -176,21 +190,20 @@ export async function getCartItemCount(
   ctx?: RequestContext,
 ): Promise<number> {
   try {
-    const headers: Record<string, string> = {
-      Accept: 'application/json',
-      ...(await activeChannelHeaders(ctx)),
-    };
-    if (ctx?.locale) headers['Accept-Language'] = ctx.locale;
-    const cookie = combineCookies(jar);
-    if (cookie) headers['Cookie'] = cookie;
-    const response = await fetch(`${backendBaseUrl()}/api/v1/cart?view=mini`, {
-      method: 'GET',
-      headers,
-      cache: 'no-store',
+    const path = '/api/v1/cart?view=mini';
+    return await withReadTimeout(path, async () => {
+      const headers: Record<string, string> = {
+        Accept: 'application/json',
+        ...(await activeChannelHeaders(ctx)),
+      };
+      if (ctx?.locale) headers['Accept-Language'] = ctx.locale;
+      const cookie = combineCookies(jar);
+      if (cookie) headers['Cookie'] = cookie;
+      const response = await fetch(`${backendBaseUrl()}${path}`, { method: 'GET', headers, cache: 'no-store' });
+      if (!response.ok) return 0;
+      const payload = (await response.json()) as { data: { itemCount?: number } };
+      return payload.data?.itemCount ?? 0;
     });
-    if (!response.ok) return 0;
-    const payload = (await response.json()) as { data: { itemCount?: number } };
-    return payload.data?.itemCount ?? 0;
   } catch {
     return 0;
   }
@@ -213,7 +226,7 @@ export async function getCart(
 ): Promise<CartResult | CartUnavailable> {
   // A switched-off module answers with the absence; everything else still
   // throws, which is the asymmetry `withModuleAbsence` exists to hold.
-  return withModuleAbsence(() => fetchCart(jar, ctx), CART_UNAVAILABLE);
+  return withModuleAbsence(() => withReadTimeout('/api/v1/cart', () => fetchCart(jar, ctx)), CART_UNAVAILABLE);
 }
 
 async function fetchCart(jar: CartCookieJar, ctx?: RequestContext): Promise<CartResult> {
@@ -472,27 +485,33 @@ export interface CartUpsellLine {
   productName: string;
   productSlug: string;
   unitPrice: { amount: number; currency: string } | null;
+  priceVariesByVariant?: boolean;
+  /** The VAT rate this basket is charged for the product, a fraction. */
+  vatRate?: number | null | undefined;
 }
 
 export async function getCartUpsells(
   jar: CartCookieJar,
   ctx?: RequestContext,
 ): Promise<CartUpsellLine[]> {
-  const headers: Record<string, string> = {
-    Accept: 'application/json',
-    ...(await activeChannelHeaders(ctx)),
-  };
-  if (ctx?.locale) headers['Accept-Language'] = ctx.locale;
-  const cookie = combineCookies(jar);
-  if (cookie) headers['Cookie'] = cookie;
-  const res = await fetch(`${backendBaseUrl()}/api/v1/cart/upsells`, {
-    method: 'GET',
-    headers,
-    cache: 'no-store',
+  const path = '/api/v1/cart/upsells';
+  return withReadTimeout(path, async () => {
+    const headers: Record<string, string> = {
+      Accept: 'application/json',
+      ...(await activeChannelHeaders(ctx)),
+    };
+    if (ctx?.locale) headers['Accept-Language'] = ctx.locale;
+    const cookie = combineCookies(jar);
+    if (cookie) headers['Cookie'] = cookie;
+    const res = await fetch(`${backendBaseUrl()}${path}`, {
+      method: 'GET',
+      headers,
+      cache: 'no-store',
+    });
+    if (!res.ok) return [];
+    const payload = (await res.json()) as { data: CartUpsellLine[] };
+    return payload.data ?? [];
   });
-  if (!res.ok) return [];
-  const payload = (await res.json()) as { data: CartUpsellLine[] };
-  return payload.data ?? [];
 }
 
 /**
@@ -559,20 +578,20 @@ export async function listOrganizationCarts(
   if (filter?.approvalStatus?.length) params.set('approvalStatus', filter.approvalStatus.join(','));
   if (filter?.page) params.set('page', String(filter.page));
   const qs = params.toString();
-  const headers: Record<string, string> = {
-    Accept: 'application/json',
-    ...(await activeChannelHeaders(ctx)),
-  };
-  const cookie = combineCookies(jar);
-  if (cookie) headers['Cookie'] = cookie;
-  const res = await fetch(
-    `${backendBaseUrl()}/api/v1/organization/carts${qs ? `?${qs}` : ''}`,
-    { headers, credentials: 'include' as RequestCredentials },
-  );
-  if (!res.ok) {
-    throw new Error(`organization/carts list failed with HTTP ${res.status}`);
-  }
-  return (await res.json()) as OrgCartsListResponse;
+  const path = `/api/v1/organization/carts${qs ? `?${qs}` : ''}`;
+  return withReadTimeout(path, async () => {
+    const headers: Record<string, string> = {
+      Accept: 'application/json',
+      ...(await activeChannelHeaders(ctx)),
+    };
+    const cookie = combineCookies(jar);
+    if (cookie) headers['Cookie'] = cookie;
+    const res = await fetch(`${backendBaseUrl()}${path}`, { headers, credentials: 'include' as RequestCredentials });
+    if (!res.ok) {
+      throw new Error(`organization/carts list failed with HTTP ${res.status}`);
+    }
+    return (await res.json()) as OrgCartsListResponse;
+  });
 }
 
 /** Issue #650 — one line of {@link OrgCartDetail}, at the price stored on it. */

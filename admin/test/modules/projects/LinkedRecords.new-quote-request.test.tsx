@@ -292,6 +292,17 @@ describe('coming back after the rights were lost (spec edge case: "Rights lost b
     expect(createAction()).toBeNull();
   }, 12_000);
 
+  it('issue #3238 — with rfqs:read in place of rfqs:handle, offers the way to open it but not the action', async () => {
+    reads = [[]];
+    await renderTab({ ...arrival, permissions: [...WRITER.filter((code) => code !== 'rfqs:handle'), 'rfqs:read'] });
+    const quotes = group('quote_request');
+    expect(await within(quotes).findByText(en('links.quote.notLinked'), undefined, { timeout: 9000 })).toBeInTheDocument();
+    // The detail opens to rfqs:read; creating and linking still ask for rfqs:handle.
+    expect(within(quotes).getByRole('link', { name: en('links.quote.open') })).toBeInTheDocument();
+    expect(createAction()).toBeNull();
+    expect(within(quotes).queryByLabelText(en('links.add.record.quote_request'))).toBeNull();
+  }, 12_000);
+
   it('still says it was created but not linked when the Project was merged into another meanwhile', async () => {
     reads = [[]];
     await renderTab({

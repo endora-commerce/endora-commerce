@@ -12,6 +12,10 @@
   "errors.PAYMENT_REFUND_AMOUNT_CHANGED": "A refund of {recorded} {currency} was already requested, so it cannot be retried with {requested} {currency}. Retry it with the same amount.",
   "settingGroups.payments.name": "Payments",
   "settingLabels.payments.enabled.name": "Payments enabled",
+  "settingLabels.payments.status_email_recipients.name": "Payment e-mail recipients",
+  "settingLabels.payments.status_email_recipients.description": "Up to 10 addresses that get a copy of each payment e-mail to a customer. These people see the customer's data in it.",
+  "email.paymentStatus.paid": "Paid",
+  "email.paymentStatus.failed": "Failed",
   "transactionalEmails.payment_status_changed.name": "Payment status changed",
   "module.description": "The platform payment capability: the built-in payment adapters (bank transfer, in-person pickup, credit limit, gateway), the payment record every order carries, and the settlement lifecycle that PSP integrations plug into. Switched off, checkout offers no payment method and the shop takes no orders.",
   "orderPayments.settlementMismatch": "Not applied: the settlement of {notified} differs from the {expected} owed. The payment stays pending for follow-up."

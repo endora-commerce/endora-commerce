@@ -1188,7 +1188,7 @@ describe('T076 — the drift between the roots is an exact ledger', () => {
         new Set([PRODUCTION_COMPOSER.binding]),
       ),
       // T118 split this root's own half in two: `composeApp` supplies, and
-      // `contributeReferenceDeployment` holds the 41 contributions and the
+      // `contributeReferenceDeployment` holds the contributions (none since #3112) and the
       // locals they are built from. Both run during composition — the second is
       // the callback the first hands over — so both are walked. The harness
       // needs no equivalent line because its contributions are inline in

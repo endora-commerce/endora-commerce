@@ -15,12 +15,15 @@ export function PageBuilderComponentOverlay({
   hover,
   isSelected,
   componentType,
+  label,
 }: {
   children: ReactNode;
   hover: boolean;
   isSelected: boolean;
   componentId: string;
   componentType: string;
+  /** The block's name as the palette shows it; without it the badge spells the type. */
+  label?: string | undefined;
 }): ReactElement {
   const showLabel = hover || isSelected;
 
@@ -28,7 +31,7 @@ export function PageBuilderComponentOverlay({
     <div className="pb-component-overlay">
       {children}
       {showLabel ? (
-        <span className="pb-component-overlay__label">{humanizeComponentType(componentType)}</span>
+        <span className="pb-component-overlay__label">{label ?? humanizeComponentType(componentType)}</span>
       ) : null}
     </div>
   );

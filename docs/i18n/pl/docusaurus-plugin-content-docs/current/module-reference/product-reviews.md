@@ -29,6 +29,7 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 
 | Moduł | Wiążąca | Co to oznacza |
 | --- | --- | --- |
+| `admin_roles` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `auth` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `catalog` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `customer_accounts` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
@@ -45,12 +46,16 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 
 | Kod | Etykieta | Wymaga też |
 | --- | --- | --- |
+| `product_reviews:import` | Import product reviews | `product_reviews:read` |
 | `product_reviews:moderate` | Moderate product reviews | `product_reviews:read` |
 | `product_reviews:read` | View product reviews | — |
 
 ## Paleta poleceń
 
-_Brak._
+| Akcja | Otwiera | Uprawnienie |
+| --- | --- | --- |
+| `open-product-reviews` | `/product-reviews` | `product_reviews:read` |
+| `open-reported-product-reviews` | `/product-reviews/reported` | `product_reviews:read` |
 
 ## Ustawienia
 
@@ -65,7 +70,11 @@ _Brak._
 | `product_reviews.moderation_mode` | Publishing of new reviews | `string` |
 | `product_reviews.notify_pending` | Notify about reviews to moderate | `boolean` |
 | `product_reviews.page_size` | Reviews per page | `number` |
+| `product_reviews.request_delay_days` | Days before the request | `number` |
+| `product_reviews.request_trigger_status` | Order status that asks for a review | `string` |
+| `product_reviews.requests_enabled` | Ask for reviews by e-mail | `boolean` |
 | `product_reviews.submission_policy` | Who can write a review | `string` |
+| `product_reviews.verification_statement` | Review verification statement | `json` |
 
 ## Tłumaczenia
 

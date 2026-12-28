@@ -8,10 +8,9 @@
  * deletes its entry in the same merge request. Delete this file when the last entry goes;
  * an empty shard is refused, because a done signal that says nothing is not one.
  *
- * Every entry here is **scheduled**, not retained: the file is `customers`'s and the
- * only thing between it and its package is the batch that moves it. A retained entry — a
- * plain string — is the other claim, that the file is right to stay under
- * `backend/test`, and there is none in this shard.
+ * A **scheduled** entry is a file that is `customers`'s, and the only thing between it
+ * and its package is the batch that moves it. A retained entry — a plain string — is the
+ * other claim, that the file is right to stay under `backend/test`.
  */
 import type { TestOwnershipLedgerEntry } from '../../check-test-ownership.js';
 
@@ -33,6 +32,18 @@ const SCHEDULED: TestOwnershipLedgerEntry = {
     'feature 106\'s residue, tracked as `specs/109-backend-test-kit/` Phase 5.',
 };
 
+/**
+ * Right to stay: what it holds is BullMQ's own behaviour on a live Redis — a waiting job,
+ * a delayed retry and a job scheduler a release-1 process left, all gone after
+ * `obliterate` — which a fake would only restate (`specs/173-b2c-address-book-merge/`
+ * release 2). The package's own `retired-address-book-queue.test.ts` holds the same
+ * helper over a fake. A module package's suite has no Redis; the backend suite has one.
+ */
+const NEEDS_LIVE_REDIS: TestOwnershipLedgerEntry =
+  'Runs real BullMQ on a live Redis, which a module package\'s suite does not have; ' +
+  'the backend suite has one.';
+
 export const entries: Readonly<Record<string, TestOwnershipLedgerEntry>> = {
+  'backend/test/integration/customers/retired-address-book-queue.test.ts': NEEDS_LIVE_REDIS,
   'backend/test/unit/customers/customer-detail-channels-port.test.ts': SCHEDULED,
 };

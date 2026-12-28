@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react';
-import { randomUUID } from 'node:crypto';
 import type { ReturnFormConfig } from '@endora-commerce/contracts';
 import type { ReturnReason } from '../../lib/api/returns';
 import type { AddressSummary } from '../../lib/api/organization';
@@ -7,9 +6,9 @@ import type { getMe } from '../../lib/api/account';
 import { codeLabel } from '../../lib/account/labels';
 import { format } from '../../lib/i18n/format';
 import type { MessageKey } from '../../lib/i18n/messages';
-import { LocalizedLink } from '../../lib/i18n/localized-link';
+import { LocalizedForm, LocalizedLink } from '../../lib/i18n/localized-link';
 import { RETURN_FORM_LIMITS, tooLargeSentence } from '../../lib/returns/attachments';
-import { keptByLine, keptOf, type ReturnsAttempt } from '../../lib/returns/returnForm';
+import { keptByLine, keptOf, submissionKeyFor, type ReturnsAttempt } from '../../lib/returns/returnForm';
 import { AddressFields } from '../account/AddressFields';
 import { CartSubmitButton } from '../CartSubmitButton';
 import { AttachmentField } from './AttachmentField';
@@ -141,7 +140,7 @@ export function OffPlatformForm({
           ) : null}
           {/* Outside the complaint form — a form cannot nest — and before anything is typed:
               leaving discards the answers (design review F-16). */}
-          <form id="guest-leave" method="post" action="/returns/guest/leave" />
+          <LocalizedForm id="guest-leave" method="post" action="/returns/guest/leave" />
           <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px]">
             <span>{t('returns.guest.form.filingAs')}</span>
             <span aria-hidden="true">·</span>
@@ -163,9 +162,9 @@ export function OffPlatformForm({
       <h1>{t('returns.elsewhere.heading')}</h1>
       <p>{isGuest && guest ? format(t('returns.guest.form.intro'), { email: guest.email }) : t('returns.elsewhere.intro')}</p>
       <ErrorSummary t={t} locale={locale} errors={errors} />
-      <form method="post" action={action} encType="multipart/form-data" noValidate className="b2b-auth__form">
+      <LocalizedForm method="post" action={action} encType="multipart/form-data" noValidate className="b2b-auth__form">
         <input type="hidden" name="origin" value="elsewhere" />
-        <input type="hidden" name="submissionKey" value={randomUUID()} />
+        <input type="hidden" name="submissionKey" value={submissionKeyFor(attempt)} />
         {isGuest ? (
           // The honeypot (research R-8): off-screen, out of the tab order, never `display:none`.
           <div aria-hidden="true" className="absolute left-[-10000px] top-auto h-px w-px overflow-hidden">
@@ -280,7 +279,7 @@ export function OffPlatformForm({
             {t('returns.elsewhere.cancel')}
           </LocalizedLink>
         </div>
-      </form>
+      </LocalizedForm>
     </div>
   );
 }

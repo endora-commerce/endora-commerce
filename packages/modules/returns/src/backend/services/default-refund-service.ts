@@ -70,12 +70,14 @@ export function refundOrderOf(context: OrderReturnContext): RefundOrder {
     vatMethod: context.vatMethod,
     productsPaidTotal: context.productsPaidTotal,
     discountTotal: context.discountTotal,
+    charges: (context.chargeLines ?? []).map(({ rate, net, gross }) => ({ rate, net, gross })),
     orderLines: context.lines.map((l) => ({
       orderItemId: l.orderItemId,
       unitNetPrice: l.unitNetPrice,
       taxRate: l.taxRate,
       purchasedQty: l.purchasedQty,
       paidLineAmount: approvedAmount(l.paidLineAmount),
+      discountAmount: l.discountAmount ?? '0.00',
       returnable: isLineReturnable(l.returnableAtPurchase),
     })),
   };

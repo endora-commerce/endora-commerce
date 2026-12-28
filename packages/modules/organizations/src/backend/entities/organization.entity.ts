@@ -60,6 +60,9 @@ export class Organization {
     | 'vatValidatedAt'
     | 'vatValidationProvider'
     | 'vatValidationOutcome'
+    | 'taxIdRetryAt'
+    | 'taxIdRetryAttempts'
+    | 'taxIdRetrySince'
     | 'blockedReason'
     | 'blockedAt'
     | 'rejectedReason'
@@ -76,6 +79,7 @@ export class Organization {
     | 'taxId'
     | 'personalAccountId'
     | 'convertedToCompanyAt'
+    | 'registeredSalesChannelId'
     | 'mergedIntoOrganizationId'
     | 'mergedAt'
     | 'mergeId'
@@ -116,6 +120,16 @@ export class Organization {
    */
   @Property({ type: 'datetime', nullable: true })
   convertedToCompanyAt?: Date | null;
+
+  /**
+   * Issue #3107 — the sales channel the company registered on: whose template
+   * its approval and rejection e-mails use. `null` when it did not register in a
+   * shop, or did so before the column existed. Not a grant: which channels the
+   * company may use is the channel membership's to say, and the channel may have
+   * been deleted since.
+   */
+  @Property({ type: 'uuid', nullable: true })
+  registeredSalesChannelId?: string | null;
 
   @Property({ type: 'string', length: 32 })
   @Index()
@@ -170,6 +184,21 @@ export class Organization {
 
   @Property({ type: 'string', length: 16, nullable: true })
   vatValidationOutcome?: VatValidationOutcome | null;
+
+  /**
+   * Issue #1878 — the automatic retry of a lookup the registry did not answer.
+   * `taxIdRetrySince` is when the first one went unanswered; `null`: nothing is
+   * retried. `taxIdRetryAt` is when it is next looked up; `null` beside a
+   * `taxIdRetrySince`: the automatic attempts have ended.
+   */
+  @Property({ type: 'datetime', nullable: true })
+  taxIdRetryAt?: Date | null;
+
+  @Property({ type: 'integer', default: 0 })
+  taxIdRetryAttempts: number = 0;
+
+  @Property({ type: 'datetime', nullable: true })
+  taxIdRetrySince?: Date | null;
 
   @Property({ type: 'text', nullable: true })
   blockedReason?: string | null;

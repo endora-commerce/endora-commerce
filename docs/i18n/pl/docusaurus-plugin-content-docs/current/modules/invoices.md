@@ -19,7 +19,10 @@ Trasy administracyjne są chronione własnymi kodami modułu: `invoices:read` do
 | `GET /api/v1/admin/invoices` | administrator (`invoices:read`) | Lista z `filter[status]`, `filter[kind]`, `filter[orderId]`, `filter[orderNumber]`, `filter[salesChannelId]`, `filter[issuedFrom]` / `filter[issuedTo]`, `filter[totalMin]` / `filter[totalMax]`; domyślnie 50, najwyżej 200; od najnowszych, stronicowana nieprzezroczystym `pagination.cursor` przekazywanym z powrotem jako `?cursor=` |
 | `GET /api/v1/admin/invoices/:id` | administrator (`invoices:read`) | Szczegóły faktury |
 | `GET /api/v1/admin/invoices/:id/pdf` | administrator (`invoices:read`) | Pobranie pliku PDF renderowanego na żądanie |
+| `GET /api/v1/admin/orders/:orderId/invoices/email-on-issue` | administrator (`invoices:write`) | Czy wystawienie dokumentu do zamówienia wysyła go klientowi e-mailem (`invoices.email.send_on_issue` kanału sprzedaży zamówienia): `{ data: { enabled } }` |
 | `POST /api/v1/admin/orders/:orderId/invoices` | administrator (`invoices:write`) | Wystawienie faktury VAT albo proformy (`kind`, opcjonalnie `saleDate`, `paymentDueDate`); `201` z fakturą i wynikiem wysyłki e-maila |
+| `GET /api/v1/admin/orders/:orderId/proforma-on-order` | administrator (`invoices:read`) | Czego brakuje w danych sprzedawcy (`missing`: `tax_id`, `company_data`, `bank_account`), gdy sklep sam wystawia proformy, a do tego zamówienia jej nie wystawił, albo `null` |
+| `GET /api/v1/admin/orders/:orderId/deferred-invoice` | administrator (`invoices:read`) | Automatyczna faktura VAT zamówienia, która czeka na zwrot (`returnCaseId`, `returnReference`, `since`), z powodem odmowy, gdy żaden zwrot już nie przeszkadza (`refusalCode`), albo `null` |
 | `POST /api/v1/admin/invoices/:id/regenerate-pdf` | administrator (`invoices:write`) | Ponowne renderowanie, które ujawnia błąd szablonu; niczego nie zapisuje |
 | `POST /api/v1/admin/invoices/:id/send-email` | administrator (`invoices:write`) | (Ponowna) wysyłka e-maila z fakturą, opcjonalnie z wyborem `mode` (`attachment` / `link`) |
 | `GET /api/v1/admin/debit-notes` | administrator (`invoices:read`) | Lista not księgowych z `filter[orderId]` i `filter[returnCaseId]`; domyślny limit 50, maksymalnie 200; od najnowszych, stronicowana przez `pagination.cursor` (zob. *Noty księgowe*) |
@@ -27,6 +30,8 @@ Trasy administracyjne są chronione własnymi kodami modułu: `invoices:read` do
 | `GET /api/v1/admin/debit-notes/:id/pdf` | administrator (`invoices:read`) | Pobranie PDF noty księgowej, renderowanego na żądanie |
 | `GET /api/v1/orders/:id/invoices` | klient | Gotowe faktury zamówienia, które klient może zobaczyć |
 | `GET /api/v1/orders/:id/invoices/:invoiceId/pdf` | klient | Pobranie jednej z nich; `404 NOT_FOUND`, dopóki nie jest `ready` |
+| `GET /api/v1/orders/:id/debit-notes/:noteId/pdf` | klient | Pobranie noty księgowej, z którą rozliczono zwrot z zamówienia; obowiązuje dostęp do samego zamówienia, tak jak przy jego fakturach |
+| `GET /api/v1/orders/:id/transfer-details` | klient | Jak kupujący płaci za złożone przez siebie zamówienie opłacane przelewem (zob. *Dane do przelewu dla kupującego*); `null`, gdy zamówienie nie czeka na jego przelew |
 | `GET /api/v1/account/organization/invoices` | klient | Dokumenty sprzedaży organizacji zaimportowane z ERP, wraz z załącznikami |
 | `GET /api/v1/orders/:id/invoice` | klient | Pobieranie pojedynczej faktury, rejestrowane przez moduł `orders`: najnowszy dokument zamówienia rodzaju `invoice` w stanie `ready`, renderowany z szablonu faktury. Proforma ani korekta nie są tu nigdy zwracane, więc `404 INVOICE_NOT_READY`, dopóki żadna faktura nie jest `ready`. Pozostałe dokumenty są pod `…/invoices/:invoiceId/pdf` |
 
@@ -39,9 +44,57 @@ zamówienie. Działa idempotentnie i bez gwarancji: nieudana próba automatyczna
 i pozostawia możliwość wystawienia ręcznego. Wystawienie zapisuje kopię pozycji zamówienia w
 `invoice_lines`, pobiera numer i emituje `invoice.issued.v1` (korekta emituje
 `invoice.corrected.v1`). Przy włączonym `invoices.email.send_on_issue` (domyślnie wyłączone) wysyłany
-jest e-mail z fakturą, z plikiem PDF w załączniku albo z linkiem do panelu klienta
-(`invoices.email.delivery_mode`, domyślnie `attachment`). Plik PDF nie jest przechowywany: każde
+jest e-mail z dokumentem (`invoice_issued` dla faktury, `proforma_issued` dla faktury proforma; to osobno edytowane szablony), z plikiem PDF w załączniku albo z linkiem do panelu klienta
+(`invoices.email.delivery_mode`, domyślnie `attachment`). To samo ustawienie obejmuje dokumenty zwrotu (zgłoszenie #3284):
+korekta, gdy ma już numer, wychodzi jako *Wystawienie faktury korygującej*
+(`invoice_correction_issued`), a nota księgowa jako *Wystawienie noty księgowej*
+(`debit_note_issued`). Każdy jest wysyłany raz: korekta przy wystawieniu, nota po rozliczeniu
+zwrotu. Dla dokumentów wystawionych przed aktualizacją nic nie jest wysyłane. Faktura i korekta,
+której numer nadaje system księgowy, też podlega temu ustawieniu i wychodzi, gdy numer nadejdzie.
+E-mail o nocie ma odnośnik do zwrotu tylko dla kupującego, który może go otworzyć: przy zamówieniu
+gościa albo zwrocie zgłoszonym przez współpracownika, którego kupujący nie może zobaczyć, odnośnika
+nie ma, a plik PDF jest zawsze dołączony. E-mail jest pisany w języku zamówienia
+(`orderEmailLanguagePort` modułu `orders`). Przy zamówieniu opłacanym przez powiązanego płatnika
+e-mail o fakturze i o fakturze korygującej dostają też członkowie płatnika z *Podglądem zamówień,
+za które płacimy*, gdy moduł `related_payers` jest włączony; nota księgowa trafia tylko do
+kupującego. E-maile wysyłane według tego ustawienia wychodzą z kolejki (zgłoszenie #3513): faktura i
+korekta z `invoices.issued.email`, nota księgowa z `returns-notifications` modułu `returns`. Gdy serwer
+poczty nie odpowiada, wysyłka jest ponawiana, pięć razy w ciągu około dwóch i pół minuty, a restart nie gubi
+żadnej wiadomości z kolejki. Proces zatrzymany między zapisaniem dokumentu a dodaniem e-maila do kolejki
+nie wysyła go wcale; przy numerze z systemu księgowego nadrabia to ponowne zgłoszenie numeru przez ten
+system, do siedmiu dni od utworzenia dokumentu. Ponowna próba pomija osoby już powiadomione; tylko
+proces zatrzymany tuż po przyjęciu wiadomości przez serwer poczty wysyła ją dwa razy. Ustawienie jest czytane za
+każdym razem od nowa. Od razu, bez kolejki, wychodzą dwa: e-mail o fakturze wystawionej ręcznie i
+wysłany ponownie, bo ekran mówi, co się z nim stało. Plik PDF nie jest przechowywany: każde
 pobranie jest renderowane z szablonu dokumentu (zobacz *Szablony PDF*).
+
+### Języki faktury {#the-languages-of-an-invoice}
+
+Faktura, faktura proforma i korekta to jeden dokument w najwyżej dwóch językach:
+
+- **Język główny** to język księgowości sprzedawcy, czyli ustawienie *Główny język faktur*
+  (`invoices.primary_language`, domyślnie `pl-PL`), które kanał sprzedaży może nadpisać. Do wyboru są
+  polski i angielski, bo w tych dwóch językach dostarczamy własne teksty faktury.
+- **Drugi język** to język wiadomości o zamówieniu (`orderEmailLanguagePort`): ten, w którym złożono
+  zamówienie, a gdy zamówienie go nie zapisało, język konta, o ile kanał go oferuje, a w przeciwnym razie
+  domyślny język kanału. Drugi język taki sam jak główny, także w wersji dla innego regionu (`en-GB` obok
+  `en-US`), jest pomijany, a dokument jest w jednym języku.
+
+Oba są ustalane przy wystawieniu i zapisywane w dokumencie (`primaryLanguage`, `secondaryLanguage`),
+więc późniejsze pobranie drukuje te same języki, niezależnie od tego, co mówi wtedy zamówienie albo
+ustawienie. **Korekta ma nazwy i języki faktury, którą koryguje**, nigdy zamówienia. Dokument wystawiony
+przed wprowadzeniem dwóch języków oraz dokument zaimportowany nie mają zapisanych języków i są drukowane
+tylko po polsku, jak dotąd.
+
+`name` i `unit` pozycji są w języku głównym, a `secondaryName` i `secondaryUnit` w drugim. Produkt,
+jednostka opakowania i metoda płatności mają nazwy, które zamówienie zachowało przy złożeniu dla języków
+swojego kanału, nigdy dzisiejsze. Zamówienie bez nazwy w języku głównym (złożone, zanim nazwy były
+zachowywane, albo w kanale, który tego języka nie oferuje) ma na fakturze swoją jedyną nazwę, w `name`,
+i nie ma drugiej. Dostawa, dopłata za płatność, rabat, domyślne jednostki i sformułowania korekty
+pochodzą z tłumaczeń tego modułu.
+
+**E-faktura i eksport do księgowości czytają `name` i `unit`**, więc zawierają jedną nazwę, w języku
+głównym.
 
 ### Ceny jednostkowe i wartości pozycji
 
@@ -52,6 +105,17 @@ pozycji zamówienia. Kolumna *Cena netto* w PDF pokazuje cenę jednostkową z je
 do czterech (0,0125), a z dwoma, gdy trzecie i czwarte są zerami; kolumny wartości i sumy mają dwa
 miejsca. Polska faktura może podawać cenę jednostkową z taką dokładnością: ustawa o VAT wymienia
 cenę jednostkową netto, nie określając liczby miejsc po przecinku.
+
+### Dane do przelewu dla kupującego
+
+Po złożeniu zamówienia opłacanego przelewem oraz na stronie zamówienia, dopóki nie jest opłacone,
+sklep mówi, jak zapłacić. Gdy gotowa jest proforma zamówienia, podaje jej numer. Bez niej pokazuje
+konto sprzedawcy z ustawienia `invoices.seller.company_data` kanału sprzedaży zamówienia
+(`bankAccount` oraz `bankName` i `swift`, jeśli są wypełnione), a jako tytuł przelewu podaje numer
+zamówienia. Gdy konto nie jest wypełnione, mówi, że dane do przelewu prześle sklep. Dane dostaje
+tylko osoba, która złożyła zamówienie, i tylko dopóki czeka ono na płatność i nie jest anulowane,
+a w odpowiedzi nie ma żadnych innych danych sprzedawcy. Gdy ten moduł jest wyłączony, sklep mówi, że
+dane do przelewu prześle sam.
 
 ### Co faktura VAT zapisuje jako zapłacone i kiedy nie jest wystawiana
 
@@ -115,6 +179,77 @@ rozliczone zwroty zamówienia, bez pozycji zwróconej w całości, dostawę i do
 co z nich zwróciło odstąpienie konsumenta, oraz część rabatu przypadającą na zatrzymane towary. Nie
 jest odrzucana dla zamówienia zwróconego w całości.
 
+Operator wystawia ją przyciskiem *Wystaw proformę* w menu *Więcej* zamówienia albo przez API z
+`kind: "proforma"`. Panel pokazuje przycisk, dopóki zamówienie nie ma faktury VAT ani proformy i nie
+jest anulowane, a przed wystawieniem mówi, czy klient dostanie e-mail
+(`GET …/invoices/email-on-issue`). Zamówienie ma jedną proformę: kolejne żądanie kończy się
+odpowiedzią `409 PROFORMA_ALREADY_ISSUED` z numerem wystawionej w `details.number`, a dla zamówienia
+anulowanego `409 PROFORMA_ORDER_CANCELLED`. Proforma zawsze dostaje własny numer sklepu i od razu
+jest `ready`, także tam, gdzie faktury numeruje dostawca.
+
+Gdy ustawienie *Proforma do zamówień płatnych przelewem* jest włączone
+(`invoices.proforma.issue_on_order`, osobno dla kanału sprzedaży, domyślnie wyłączone), sklep sam
+wystawia ją do każdego zamówienia złożonego z płatnością przelewem, niezależnie od tego, kto je
+składa: kupujący, operator czy integracja. Inna metoda płatności nigdy jej nie wystawia, także gdy
+zamówienie jest nieopłacone. Proforma powstaje po zapisaniu zamówienia, a przed napisaniem e-maila
+z potwierdzeniem, więc podają ją i ten e-mail, i strona po złożeniu zamówienia. Jeśli nie da się jej
+wtedy wystawić, zamówienie zostaje, kupujący dostaje konto sprzedawcy, a handler `afterCommit` akcji
+`order.place` próbuje ponownie (`services/proforma-on-order.ts`). Zamówienie nigdy nie dostaje
+dwóch. Przy włączonym `invoices.email.send_on_issue` ten sam handler wysyła ją e-mailem, raz: `invoices.emailed_at` przechowuje, kiedy dokument wysłano,
+więc powtórzone zdarzenie ani proforma wysłana już przez operatora nie powodują drugiego. Zamówienie opłacone lub anulowane do tego czasu nie
+dostaje proformy, a już wystawiona nie jest wysyłana. Zamówienie na kwotę 0 też jej nie dostaje.
+Każde takie zamówienie zużywa numer proformy, także takie, które nie zostanie opłacone.
+
+W kanale sprzedaży zamówienia muszą być uzupełnione: NIP, dane firmy i konto bankowe sprzedawcy.
+Dopóki czegoś brakuje, sklep nie wystawia takiej proformy i nie próbuje ponownie: kupujący czyta, jak
+zapłacić, tak samo jak przy wyłączonym ustawieniu, a strona zamówienia mówi, czego brakuje
+(`GET …/proforma-on-order`), podobnie jak uwaga przy ustawieniu. Po uzupełnieniu danych wystaw
+proformę do wcześniejszego zamówienia ręcznie.
+
+Przy wyłączonym ustawieniu złożenie zamówienia nie zapisuje żadnego dokumentu. Do wersji 0.118.0 z każdym zamówieniem
+zapisywana była pusta proforma w stanie `pending`. Te wiersze zostają, żadna lista faktur ich nie
+pokazuje, a wystawienie proformy do zamówienia uzupełnia jego wiersz.
+
+Menu *Więcej* zamówienia nazywa każdy plik PDF tym, czym jest: *PDF faktury* to faktura VAT,
+*PDF proformy* to proforma.
+
+**Dostawa i dopłata za płatność mają VAT towarów**, z którymi idą (zgłoszenie #904). Zamówienie
+zapisuje, jak każda z nich dzieli się między stawki VAT towarów (zob. *VAT od dostawy i dopłaty za
+płatność* w dokumentacji zamówień), a faktura, faktura proforma i ich PDF-y mają po jednej pozycji na
+stawkę, dokładnie tak, jak je zapisano: wartość netto, stawka i część kwoty brutto. Zamówienie
+złożone przed tą zmianą naliczyło je bez VAT i każdy dokument do niego, także wystawiony później,
+ma je w pozycji ze stawką 0 %.
+
+Gdy po zwrocie przy danej stawce VAT zostaje tylko dostawa lub dopłata, VAT tej stawki jest liczony
+od kwoty brutto: 5,27 przy 23 % to 4,28 netto i 0,99 VAT. Netto × 23 % dałoby 0,98 i sumę różną
+o 0,01 od zapłaconej. Pozostałe stawki na dokumencie są liczone od netto, i ta też, gdy tylko stoi
+przy niej płatny produkt albo kwota potrącona przy zwrocie. **Integracja bierze VAT z `vatSummary`**
+(`vatAmount` danej stawki) i nie wylicza go z wartości netto pozycji.
+
+**Rabat jest w pozycjach towarów** (zgłoszenie #926). Pozycja pokazuje cenę jednostkową netto przed
+rabatem, rabat netto (`discountNet`, kolumna *Rabat netto* w PDF-ie i na fakturze w panelu, widoczna
+tylko wtedy, gdy któraś pozycja ma rabat) i wartość netto po rabacie, od której liczy się VAT.
+Wartości netto i VAT według stawek dają sumę faktury bez pozycji wyrównującej. Korekta uznaje
+przypadającą na zwróconą sztukę część wartości netto po rabacie. Zamówienie złożone przed tą zmianą
+miało rabat odjęty od kwoty brutto: każdy dokument do niego ma dalej jedną pozycję rabatu ze stawką
+0 % i tylko takie zamówienia ją mają.
+
+**Pierwsza faktura VAT zamówienia czeka na rozliczany zwrot** (zgłoszenie #2903). Gdy rozliczenie
+zwrotu do zamówienia rozpoczęto i nie dokończono, nie jest pewne, ile zwrócono, więc
+`409 INVOICE_RETURN_UNFINISHED` odrzuca fakturę i wskazuje zwrot, który trzeba najpierw dokończyć
+(`details.reference`, `details.returnCaseId`). Faktura proforma nie jest odrzucana. Faktura
+automatyczna nie przepada: zamówienie jest zapisywane jako czekające (`invoice_deferred_issues`),
+strona zamówienia mówi, na który zwrot czeka, a po jego zakończeniu faktura wystawia się i wysyła
+e-mailem sama, niezależnie od tego, co wtedy mówi `invoices.auto_issue.trigger_status`. Sprawdzenie co
+piętnaście minut (`invoices.deferred.sweep`), od najdłużej czekającej, obejmuje usuniętą decyzję i
+nieudaną próbę. Faktura odrzucona z innego powodu czeka dalej: strona zamówienia pokazuje powód, a
+dziennik zdarzeń podaje go raz. Kiedykolwiek zostanie wystawiona, sama czy przez operatora, jej **datą
+sprzedaży jest dzień, w którym miała powstać**, w strefie czasowej zwrotów zamówienia
+(`returns.time_zone`), więc czekanie przez koniec miesiąca nie przenosi sprzedaży na następny; datą
+wystawienia jest dzień wystawienia. Operator,
+który wystawi fakturę wcześniej, kończy czekanie; kończy je też zamówienie, za które zwrócono całość.
+Gdy moduł `returns` jest wyłączony, nic nie czeka.
+
 **Kwota zatrzymana przy zwrocie** — operator zatwierdził mniej niż domyślny zwrot — jest opłatą
 albo odszkodowaniem, zależnie od tego, jak operator określi ją na pozycji zwrotu (zob. *Zwroty*).
 **Opłata** jest częścią ceny towarów według ich stawki VAT (decyzja właściciela
@@ -155,15 +290,35 @@ VAT nie wskazuje żadnej z nich. Podaje, że została rozliczona potrąceniem ze
 - **Odmowy.** Nota bez pozycji albo z pozycją bez kwoty jest odrzucana z `422 DEBIT_NOTE_EMPTY`
   (`details.returnCaseId`); sprzedawca bez danych firmy — tą samą odmową co faktura. Przed
   rozliczeniem każda z tych odmów zatrzymuje rozliczenie i nic nie jest wystawiane.
+- **Ponowne żądanie.** Zapytany ponownie o notę dla sprawy, moduł odpowiada notą już wystawioną,
+  jeśli jej kwoty są tymi, o które proszono: ta sama kwota na każdej pozycji zamówienia i ta sama
+  suma. Inne kwoty są odrzucane z `422 DEBIT_NOTE_AMOUNT_CHANGED` (zgłoszenie #2903), zarówno przed
+  rozliczeniem, jak i przy wystawieniu, i nic nie jest wystawiane. Komunikat podaje numer, sumę i
+  kwotę każdej pozycji wystawionej noty; `details` zawierają je jako `debitNoteId`, `number`,
+  `currency`, `total`, `lines` i `lineAmounts`, obok `requestedTotal` i `requestedLines`. Wystawiona
+  nota nigdy się nie zmienia. Rozliczenie, które nie zatrzymuje odszkodowania, pyta zamiast tego
+  `validateNoNoteForReturn`: sprawa bez noty nie dostaje żadnej odpowiedzi, a sprawa z wystawioną
+  notą jest odrzucana z tym samym kodem, `requestedTotal` `0.00` i bez `requestedLines`. Pierwsza
+  nota bez pozycji nadal daje `DEBIT_NOTE_EMPTY`.
 - **Odczyt.** **Faktury → Noty księgowe** wyświetla noty od najnowszych, ze sprawą, zamówieniem i
   kwotą, i pobiera PDF każdej z nich; paleta poleceń otwiera tę listę (*Noty księgowe*). Posiadacz
   `invoices:read` widzi noty zamówień w swoim zasięgu, tak jak faktury. Sprawa zwrotu wskazuje swoją
-  notę. Nota nigdy nie trafia na listę faktur, do dokumentów zamówienia ani do storefrontu, a żaden
-  czytelnik faktur, taki jak `invoiceReadPort`, jej nie wymienia.
+  notę, także na stronie kupującego, skąd pobiera ją każdy, kto może zobaczyć zamówienie
+  (`GET /api/v1/orders/:id/debit-notes/:noteId/pdf`). Nota nigdy nie trafia na listę faktur ani
+  między faktury zamówienia, a żaden czytelnik faktur, taki jak `invoiceReadPort`, jej nie wymienia.
 - **Bez zdarzenia.** Wystawienie noty niczego nie emituje: nic poza modułem faktur — księga ani
   e-fakturowanie — nie może jej wziąć za fakturę.
-- **PDF.** Stały układ, drukowany po polsku i rysowany na żądanie; żaden szablon dokumentu nie ma
-  zastosowania.
+- **Języki.** Nota jest w językach faktury VAT, której dotyczy, a jej pozycje nazywają produkty tak jak
+  ta faktura. Nota wystawiona przed pierwszą fakturą VAT ma języki, które miałaby ta faktura, i nazwy
+  zachowane w zamówieniu (zob. *Języki faktury*). Języki są zapisane na nocie (`primaryLanguage`,
+  `secondaryLanguage` oraz `secondaryName` na pozycji). Powód wpisany przez operatora jest drukowany w
+  obu językach tak, jak go wpisano. Nota wystawiona przed tą zmianą albo do faktury sprzed dwóch
+  języków jest tylko po polsku.
+- **PDF.** Stały układ, rysowany na żądanie; żaden szablon dokumentu nie ma zastosowania. W dwóch
+  językach etykiety stoją obok siebie, a w tabeli i pod każdym zdaniem drugi język stoi w osobnym
+  wierszu, mniejszym drukiem. Teksty noty w kolejnym języku to klucze zaczynające się od `debitNote.` i
+  `pdf.` na ekranie *Tłumaczenia*; do czasu ich uzupełnienia są po angielsku. Nota zachowuje etykiety,
+  z którymi ją wystawiono, tak jak faktura.
 
 **Reklamacja, za którą zwrócono pieniądze przed wystawieniem faktury**, jest obniżką ceny udzieloną
 po dostawie. Faktura VAT nalicza towary w pełnej wartości, a faktura korygująca reklamacji jest
@@ -240,7 +395,7 @@ stawki korekta wynika z tego, co faktura zatrzymuje:
   dokładnie tej kwoty brutto (na przykład 6,00 z 12,32 przy 23 %). Wtedy sama korekta stosuje
   regułę, a to, co zatrzymuje faktura, może różnić się od niej o 0,01 w tej stawce aż do następnej
   korekty. Pieniądze zawsze zgadzają się co do grosza.
-- Cała część rabatu zamówienia, która przypadała na zwrócone towary, jest uznawana z powrotem w
+- Na zamówieniu, którego rabat nie ma VAT, cała część rabatu, która przypadała na zwrócone towary, jest uznawana z powrotem w
   pozycji 0 %, niezależnie od zatwierdzonej kwoty, a towary są uznawane w wysokości zatwierdzonej
   kwoty powiększonej o tę część. To, co zatrzymano, zostaje na fakturze według stawki VAT towarów,
   tak jak pokazuje to faktura wystawiona po zwrocie. Na przykład przy 3 × 10,01 przy 23 % z rabatem
@@ -249,8 +404,9 @@ stawki korekta wynika z tego, co faktura zatrzymuje:
   wystawione przed 0.116.0 uznawały część proporcjonalną do zatwierdzonej kwoty i się nie zmieniają.
 - Dostawa i dopłata za płatność są uznawane tylko przy odstąpieniu konsumenta: zwrocie, który
   zamyka odstąpienie od zamówienia B2C. Każda jest uznawana w osobnej pozycji (`lineKind`
-  `delivery` albo `payment_surcharge`), nazwanej jak pozycja faktury i z jej stawką VAT (dziś 0 %),
-  na kwotę zwróconą w rozliczeniu. Po odstąpieniu od całego zamówienia faktura po korekcie wynosi
+  `delivery` albo `payment_surcharge`), nazwanej jak pozycja faktury i z jej stawką VAT,
+  na kwotę zwróconą w rozliczeniu. Opłata, którą faktura wykazuje w kilku stawkach, jest uznawana
+  w każdej z nich, proporcjonalnie do tego, co faktura jeszcze w niej nalicza. Po odstąpieniu od całego zamówienia faktura po korekcie wynosi
   zero. Korekta, która uznałaby więcej z opłaty, niż faktura jeszcze za nią nalicza, jest odrzucana
   z `422 INVOICE_CORRECTION_EXCEEDS_CHARGE_REMAINING` (`details.code` to opłata, `delivery` albo
   `payment_surcharge`, wraz z `remaining` i `currency`), zanim zostaną przekazane
@@ -271,7 +427,7 @@ ceny, a jej wartością są jej wartości netto i brutto. Faktura VAT nigdy jej 
 dlaczego koryguje i co ją spowodowało:
 
 - `correctionReason` — przyczyna jej pozycji bez produktu, z tych samych sformułowań i w języku
-  faktury: *Zwrot towaru (zwrot RMA-… z dnia 2026-12-11)* dla zwrotu, *Uznana reklamacja (RMA-…
+  głównym faktury (w drugim: `secondaryCorrectionReason`): *Zwrot towaru (zwrot RMA-… z dnia 2026-12-11)* dla zwrotu, *Uznana reklamacja (RMA-…
   uzgodniona 2026-12-10) – obniżka ceny* dla reklamacji. Pozycje podające różne przyczyny (na
   przykład potrącenie na jednej z nich) dają każdą przyczynę raz, połączone znakami `; `. Tekst ma
   najwyżej 256 znaków, tyle, ile ustrukturyzowana e-faktura mieści w przyczynie korekty. Dłuższy
@@ -315,6 +471,21 @@ zapłacono więcej niż kwota brutto, do zapłaty jest 0, a faktura podaje róż
 (`overpayment` w API, wiersz *Nadpłata* na ekranie panelu i na PDF — etykieta jest ustawieniem
 bloku podsumowania i tam można ten wiersz ukryć).
 
+Korekta, która zmniejsza kwotę, nie wzywa do zapłaty (zgłoszenie #3282): jej kwota do zapłaty wynosi
+0, a `reductionAmount` podaje, o ile zmniejsza ona kwotę brutto. Taka jest każda korekta wystawiona
+przez platformę; korekta zaimportowana jest taka, gdy jej suma jest ujemna, a przy sumie dodatniej
+zwiększa kwotę i zachowuje kwotę do zapłaty. `correctedInvoice` wskazuje korygowaną fakturę: jej
+numer, datę wystawienia i, gdy jest zapisany, numer KSeF. Ekran panelu podaje odnośnik do niej
+i pokazuje zmniejszenie zamiast wierszy *Zapłacono* i *Do zapłaty*. Zapisane kwoty zachowują wartości
+i znaki.
+
+PDF takiej korekty drukuje, w języku dokumentu, *Dotyczy faktury: … z dnia …* pod tytułem, *Numer KSeF
+faktury korygowanej*, gdy ten numer jest zapisany, oraz *Kwota zmniejszenia (na korzyść nabywcy)*
+zamiast wierszy zapłacono, do zapłaty, nadpłata i razem. Przełączniki i etykiety tych wierszy w bloku
+podsumowania jej nie dotyczą. Treść nie mówi, czy pieniądze już zwrócono, więc dokument brzmi tak samo
+każdego dnia. Korekta wystawiona przed wprowadzeniem tej treści zachowuje wydruk, z którym została
+wystawiona (`correctionWording: null`).
+
 ## Zamówienia opłacane przez płatnika powiązanego {#orders-paid-by-a-related-payer}
 
 Zamówienie złożone z płatnikiem powiązanym (moduł *Related payers*) ma migawkę danych rozliczeniowych
@@ -329,18 +500,25 @@ nie przy kupującym. Płatnik pobiera ją przez swój widok zamówienia tylko do
 `origin ∈ {platform, erp_import}`, daty wystawienia, sprzedaży i płatności, waluta i sumy; niezmienna
 od statusu `ready`, zmieniana wyłącznie korektą).
 
+`Invoice` zapisuje też języki, w których ją wystawiono (`primaryLanguage`, `secondaryLanguage`), oraz
+metodę płatności i przyczynę korekty w drugim z nich; `InvoiceLine` zapisuje w nim nazwę i jednostkę.
+Migracja `20261226T120551_invoices_two_languages.ts` dodaje te kolumny, z `null` w każdym istniejącym
+wierszu; jej wycofanie je usuwa.
+
 `DebitNote` i `DebitNoteLine` (nota księgowa i jej pozycje, niezmienne od wystawienia; zob. *Noty
 księgowe*).
+
+`InvoiceDeferredIssue` (`invoice_deferred_issues`: zamówienie, którego automatyczna faktura VAT czeka
+na zwrot; usuwane razem z wystawieniem faktury).
 
 `InvoiceLine` (niezmienny zapis jednej pozycji z chwili wystawienia). Jej `lineKind`
 mówi, czym jest pozycja: `goods`, `delivery`, `payment_surcharge`, `discount`,
 `retained` (kwota zatrzymana przy zwrocie) na fakturze i fakturze proforma lub `price_reduction`
 (reklamacja zwrócona przed wystawieniem faktury proforma) na fakturze proforma.
-Zapisuje go każda pozycja dokumentu wystawionego od tego wydania, także pozycje dostawy
-i dopłaty za płatność ze stawką 0 %; nie zmienia żadnej kwoty. Pozycja wystawiona
-wcześniej oraz pozycje towarów, obniżki ceny i rabatu w korekcie mają `null` i są rozróżniane
-jak dotąd: po tym, czy wskazują pozycję zamówienia, po ilości i po znaku kwoty. Uznana w korekcie
-dostawa lub dopłata ma `delivery` albo `payment_surcharge`.
+Zapisuje go każda pozycja dokumentu, także korekty; nie zmienia żadnej kwoty. Pozycja wystawiona,
+zanim zapisywano rodzaje, ma `null` i jest rozróżniana jak dotąd: po tym, czy wskazuje pozycję
+zamówienia, po ilości i po znaku kwoty. Dostawa i dopłata za płatność mają po jednej pozycji na
+stawkę VAT, w której je naliczono, więc dokument może mieć kilka pozycji tego samego rodzaju.
 
 Szczegóły faktury (`InvoiceDetail` w `@endora-commerce/contracts`, zwracane przez
 `GET /api/v1/admin/invoices/:id` i przekazywane do renderowania PDF) publikują oba zapisane pola
@@ -427,6 +605,11 @@ korekta, albo tego, czyja zmiana statusu zamówienia uruchomiła automatyczne wy
 Wystawienie bez operatora, na przykład po zmianie statusu wykonanej przez zadanie w tle, zapisuje
 wpis bez operatora.
 
+Automatyczna faktura, która zaczyna czekać na zwrot, to `invoice.auto_issue_deferred` z
+identyfikatorami zamówienia i zwrotu albo z kodem tego, co ją odrzuca, gdy żaden zwrot już nie
+przeszkadza; czekanie zakończone bez faktury to
+`invoice.auto_issue_withdrawn` z kodem przyczyny.
+
 Wystawienie noty księgowej to jeden wpis, `debit_note.issued`, z numerem noty, zamówieniem, sprawą
 zwrotu, kanałem sprzedaży i liczbą pozycji, nigdy z kwotą ani powodem.
 
@@ -448,13 +631,36 @@ separator, logo, stopka — oraz bloki, które dla faktur udostępniają inne za
 KSeF). Każdy PDF faktury — pobierany przez administratora i przez klienta, generowany ponownie oraz
 dołączany do e-maila z fakturą — powstaje z domyślnego szablonu faktury kanału sprzedaży faktury,
 a w jego braku z domyślnego szablonu dla wszystkich kanałów, a w jego braku z wbudowanego układu
-faktury. PDF faktur jest drukowany po polsku.
+faktury. PDF faktury jest drukowany w językach faktury (zobacz *Języki faktury*).
+
+Na fakturze w dwóch językach każda etykieta jest drukowana w obu, `Data wystawienia / Issue date`,
+a w tabelach drugi język stoi w osobnym wierszu pod pierwszym, mniejszym drukiem: w nagłówkach kolumn,
+nazwach pozycji i jednostkach. Tekst taki sam w obu językach jest drukowany raz. Kwota słownie i format liczb są w języku głównym. Etykieta wpisana
+w szablonie jest drukowana tak, jak ją wpisano. Bloki uwag i stopki mają pole *Tekst w drugim języku*,
+drukowany pod ich tekstem tylko na fakturze w dwóch językach; wpisana stopka bez niego jest drukowana
+sama. Domyślna stopka podaje swoje zdanie w obu językach, a wiersz z danymi sprzedawcy raz.
+
+Etykiety drugiego języka to tłumaczenia tego modułu. Dostarczamy polskie i angielskie; dla innego języka
+sklep dodaje je w **Ustawienia → Tłumaczenia** (`/settings/translations`), w module `invoices`, w kluczach
+zaczynających się od `pdf.` i `lines.`. **Do tego czasu jego etykiety są drukowane po angielsku**: sklep
+sprzedający po niemiecku wystawia faktury z etykietami polskimi i angielskimi obok niemieckich nazw
+pozycji.
+
+**Wystawiony dokument zachowuje swoje etykiety.** Są zapisywane razem z nim w obu językach,
+w brzmieniu ustawionym przez sklep, w chwili wystawienia. Etykieta przetłumaczona lub zmieniona
+później albo wyłączenie języka zmienia dokumenty wystawiane od tej pory, ale nie ponowny wydruk
+wcześniejszego. Dokument wystawiony, zanim etykiety były zapisywane, drukuje dzisiejsze.
 
 Blok logo drukuje obraz wybrany z biblioteki zasobów. PDF nie wczytuje niczego z adresu
 internetowego: szablon, który wskazuje logo adresem URL, jest odrzucany przy zapisie, a szablon
 zapisany wcześniej drukuje się bez logo, dopóki obraz nie zostanie wybrany z biblioteki.
 
-Numer KSeF jest drukowany dokładnie raz: przez umieszczony blok, który go drukuje, a w przeciwnym razie
+Blok uwag albo stopki może wydrukować wartości korekty przez `{{var invoice.correctedNumber}}`,
+`{{var invoice.correctedIssuedAt}}`, `{{var invoice.correctedKsefNumber}}` i
+`{{var invoice.reduction}}`. Na każdym innym dokumencie i na korekcie z wcześniejszym wydrukiem są
+puste.
+
+Własny numer KSeF dokumentu jest drukowany dokładnie raz: przez umieszczony blok, który go drukuje, a w przeciwnym razie
 przez nagłówek.
 
 Dawne API administracji szablonami faktur (`/api/v1/admin/invoice-templates*`) zostało wycofane;

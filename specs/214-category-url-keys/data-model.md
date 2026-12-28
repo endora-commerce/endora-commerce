@@ -95,6 +95,10 @@ for each category c, top-down (parents before children):
             | duplicate             if c.slug ∈ G
             | grammar_and_duplicate otherwise
      tie    = keeper decided against c by created_at / id between two reachable members, or tieAt(c.slug)
+     tie_category_id = the keeper            if the first holds   -- ruling Q1, 2026-12-21
+                     | servedAt(c.slug)      if tieAt(c.slug) and c is not it
+                     | the first holder servedAt(c.slug) was tied with, if c is it
+                     | null                  if not tie
      legacy_redirect = c.slug ∉ G and servedAt(c.slug) = c
      insert category_upgrade_slug_renames row; c.slug = final(c)
 finally: one do $$ … $$ block raises a NOTICE for each row inserted by this run (renamed_at = this run)
@@ -123,8 +127,10 @@ the per-parent index; renamed slugs stay renamed and the record stays (doc block
 | `new_slug` | varchar(160) | no | the slug the upgrade gave it |
 | `reason` | varchar(24) | no | `grammar` \| `duplicate` \| `grammar_and_duplicate` (check constraint) |
 | `tie` | boolean | no | the storefront's order between this category and another holder was undefined (S1) |
+| `tie_category_id` | uuid | yes | the other category of the tie, which the category panel's warning names (US3 scenario 4; coordinator ruling Q1, 2026-12-21); `null` when `tie` is false. **No FK**, as `category_id`: the read answers only its id once that category is deleted. Added in place on the unreleased integration branch, `create table` plus `add column if not exists` like `legacy_redirect_revert` |
 | `legacy_redirect` | boolean | no | `old_slug` is outside the key grammar and the storefront served this category there: the resolve answers it with a 308 to the category's effective address (research R-21, ruling OQ-5). Set false by `category.former_spelling.disable` |
 | `legacy_redirect_disabled_at` | timestamptz | yes | when an operator switched the 308 off (the row itself is never deleted) |
+| `legacy_redirect_revert` | jsonb | yes | the disable's `RevertRecord` (`{ recordId, before, after }`), kept until its undo spends it — the Command's own operation row (`specs/conventions/audit-state.md` §4); `null` when never disabled or undone (review of PR #2719, item 3) |
 | `renamed_at` | timestamptz | no | the migration's `now()` |
 | `announcing_at` | timestamptz | yes | the announce job's claim on the row, a 10-minute lease (research R-22) |
 | `announced_at` | timestamptz | yes | set by the announce job **after** the row's events were emitted (at-least-once) |
@@ -133,7 +139,7 @@ Indexes: `(category_id)`; **unique** `(old_slug) where legacy_redirect` — the 
 lookup, and the guarantee that one old spelling leads to one category; `(renamed_at, id) where
 announced_at is null` for the announce job. Written by the upgrade migration (rows), by the
 announce job (`announcing_at`, `announced_at` only) and by the `category.former_spelling.disable` Command
-(`legacy_redirect`, `legacy_redirect_disabled_at` only; undo restores them); read by `GET …/categories/:id/url-keys` (`upgradeRenames`), the
+(`legacy_redirect`, `legacy_redirect_disabled_at`, `legacy_redirect_revert` only; undo restores them from the kept record); read by `GET …/categories/:id/url-keys` (`upgradeRenames`), the
 resolve (legacy step) and the upgrade note's queries. `down()` keeps it. `@GlobalEntity()`; rows are
 created only by the migration (a schema upgrade, not a domain write — research R-8, plan.md
 § *Complexity Tracking*) and never deleted.
@@ -179,13 +185,14 @@ never a tie.)
 After upgrading:
 
 ```sql
-select category_id, old_slug, new_slug, reason, tie, legacy_redirect, renamed_at, announced_at
+select category_id, old_slug, new_slug, reason, tie, tie_category_id, legacy_redirect, renamed_at, announced_at
 from category_upgrade_slug_renames order by renamed_at, old_slug;
 ```
 
 T007 runs the first two against its fixture and asserts that the first lists exactly the rows the
 migration records with a `grammar*` reason, and that the second's `tie` agrees with the migration's
-`tie` flag for every exact or case-only duplicate pair.
+`tie` flag for every exact or case-only duplicate pair — and that a tied row's `tie_category_id` is
+the pair's other member (ruling Q1).
 
 ## 6. Audit state
 

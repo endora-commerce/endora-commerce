@@ -17,13 +17,17 @@ import { localeRedirect } from '../../../../lib/i18n/navigation';
 import { CHECKOUT_ERRORS } from '../../../../lib/commerce-errors';
 import { urlErrorText } from '../../../../lib/url-error-figures';
 import { ORDER_ERRORS, paymentRetryRefusedHref } from '../../../../lib/orders/order-errors';
+import { currencyMismatchText, isCurrencyMismatchReason, readCurrencyMismatch } from '../../../../lib/checkout/currency-mismatch';
+import { tForLocale } from '../../../../lib/i18n/messages';
 
 /**
  * Checkout Failure Page — **two readers**, told different things (issue #287).
  *
  * *No `id`*: the buyer feature 036 wrote this page for. Placement threw, the
  * transaction rolled back, and the cart is genuinely intact — so the copy
- * promises exactly that and "Try again" belongs on `/checkout`. Its one caller
+ * promises exactly that and "Try again" belongs on `/checkout`. One reason is
+ * different (`cart_ordered`): another order was placed from the cart, and the
+ * page leads to the orders. Its one caller
  * is `submitAction` in `../page.tsx`.
  *
  * *With an `id`*: the buyer the owner's ruling sends here — their order exists
@@ -44,7 +48,7 @@ export default async function CheckoutFailurePage({
   searchParams,
 }: {
   searchParams: Promise<{
-    reason?: string;
+    reason?: string | string[];
     id?: string;
     outcome?: string;
     /** Issue #791 — the figures beside `reason`, typed values read through `lib/url-typed-values.ts`. */
@@ -53,10 +57,10 @@ export default async function CheckoutFailurePage({
     subtotal?: string;
     available?: string;
     total?: string;
-    currency?: string;
+    currency?: string | string[];
   }>;
 }): Promise<ReactNode> {
-  const { reason, id, outcome: rawOutcome, ...figures } = await searchParams;
+  const { reason: rawReason, id, outcome: rawOutcome, currency, ...figures } = await searchParams;
   const { locale } = await getServerContext();
 
   // The placement failure: no order was ever created, so there is nothing to
@@ -65,7 +69,13 @@ export default async function CheckoutFailurePage({
   // Issue #791 — a minimum or credit-limit refusal names its figures when they
   // are in shape, and reads as its bare sentence when they are not.
   if (!id) {
-    return <FailurePanel reason={urlErrorText(CHECKOUT_ERRORS, reason, figures, locale)} locale={locale} />;
+    const reason = Array.isArray(rawReason) ? 'FAILED' : rawReason;
+    const mismatch = readCurrencyMismatch(reason, currency);
+    const fallbackReason = isCurrencyMismatchReason(reason) ? 'ORDER_CURRENCY_MISMATCH' : reason;
+    const text = mismatch
+      ? currencyMismatchText(mismatch, tForLocale(locale))
+      : urlErrorText(CHECKOUT_ERRORS, fallbackReason, { ...figures, currency: Array.isArray(currency) ? undefined : currency }, locale);
+    return <FailurePanel reason={text} alreadyOrdered={reason === 'VERSION_CONFLICT.cart_ordered'} locale={locale} />;
   }
 
   const outcome = parseReturnOutcome(rawOutcome);

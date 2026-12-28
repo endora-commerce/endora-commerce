@@ -51,6 +51,17 @@ export const paymentsSettingsManifest = defineModuleSettingsManifest({
       valueType: 'boolean',
       defaultValue: true,
     },
+    {
+      // Issue #3121 — read for the order's channel and judged when the e-mail is sent: the settings
+      // store validates no list item.
+      code: 'payments.status_email_recipients',
+      name: 'Payment e-mail recipients',
+      description:
+        "Up to 10 addresses that get a copy of each payment e-mail to a customer. These people see the customer's data in it.",
+      groupCode: 'payments',
+      valueType: 'string_list',
+      defaultValue: [],
+    },
   ],
 });
 
@@ -84,7 +95,9 @@ export const manifest = defineModuleManifest({
   // one, and the guard is `organizationReadPort.assertCanTransact`. It is
   // already transitively before this module through `orders`, so the entry
   // changes no install or migration order — it states the edge.
+  // `_i18n` words the payment status in the buyer's e-mail (issue #3109).
   dependencies: [
+    '_i18n',
     'auth',
     'customer_accounts',
     'delivery_methods',

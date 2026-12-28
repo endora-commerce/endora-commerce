@@ -18,6 +18,9 @@ so they appear on `/admin-roles` and pass the CI inventory.
    upsert is refused, and it is **not** a lifecycle edge — it puts no module in your
    `dependencies` and does not stand in the way of an operator switching that owner off. The
    role editor renders the shortfall for the codes currently ticked, with a one-click add.
+   `requires` is all-of; where any one of several codes will do, declare `requiresAnyOf`,
+   groups of which a role needs one code each, advised through a group's first offered code
+   (issue #3238: `rfqs:see_all` beside `rfqs:read` or `rfqs:handle`).
    **Do not write a fact the platform already derives.** *A module enforcing a code another
    module owns* is a different question, it is derived from the gates and the manifests
    (`backend/test/helpers/foreign-gates.ts`, D-173), and declaring it here as well would be two
@@ -208,7 +211,9 @@ read-only lists) needs no session, and a zone of such a host carries no handle.
    no participant; a participant that fails stays staged and the next Save writes only it. The
    count is the host's changes plus `session.dirtyCount`. A host with no Save of its own uses the
    kit's `SaveSessionActions`; every host shows `SaveSessionSummary` for a refusal or a partial
-   save. Save is shown when the operator may write the host record **or** any participant.
+   save — except a confirm dialog that is itself the session, such as the one that deletes a
+   customer, which words the refusal and the partial result as its own message. Such a dialog
+   waits for `AdminZone`'s `onSettled` before it acts, so no question is skipped while it loads. Save is shown when the operator may write the host record **or** any participant.
 3. **A panel joins through `useSaveParticipant`.** The contribution passes its `saveSession` prop,
    a module-local `key`, a translated `label` (its own module's catalogue), `writable` (its own
    write permission — a non-writable part never becomes dirty) and `loaded`, with `changeCount`,
@@ -457,7 +462,11 @@ segments. None of those knows a record's name, and the last one shows its id.
 4. **Nothing to clean up.** The crumbs go when the screen unmounts, and the shell ignores a trail
    set on another path, so a screen that stays mounted from one record to the next never shows
    the previous name. Outside the shell (a screen rendered alone in a test) the hook does nothing.
-5. **Tests.** The shell's rendering is held by
+5. **"Page not found" has its own trail.** A route whose module is off, or whose permission the
+   administrator lacks, still has the nav entry a trail is derived from. The shell's not-found page
+   reports its path and the shell shows one crumb in place of the derived trail
+   (`admin/test/components/App.not-found-breadcrumb.test.tsx`); a module does nothing for it.
+6. **Tests.** The shell's rendering is held by
    `admin/test/components/AppShell.breadcrumb-trail.test.tsx`. A screen's own test provides
    `BreadcrumbTrailContext` with a recording setter and asserts the crumbs it sets, as
    `admin/test/modules/organizations/organization-detail-breadcrumb.test.tsx` does.

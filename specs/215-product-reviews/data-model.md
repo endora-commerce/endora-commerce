@@ -180,7 +180,7 @@ audited separately (it is part of the write's own Command); no organisation colu
 | `organization_id` | uuid | no | The order's organisation. |
 | `sales_channel_id` | uuid | no | The order's channel. |
 | `status` | varchar(16) | no | `check (status in ('scheduled','sent','skipped','cancelled'))` |
-| `skip_reason` | varchar(32) | yes | `check (skip_reason in ('no_consent','order_cancelled','late','nothing_to_review','disabled','no_recipient'))`; set iff `status in ('skipped','cancelled')` |
+| `skip_reason` | varchar(32) | yes | `check (skip_reason in ('no_consent','order_cancelled','late','nothing_to_review','disabled','no_recipient','logged'))`; set iff `status in ('skipped','cancelled')` |
 | `due_at` | timestamptz | no | |
 | `sent_at` | timestamptz | yes | |
 | `created_at`, `updated_at` | timestamptz | no | |
@@ -218,7 +218,7 @@ through `communicationConsentPort`; the request row carries no token.
 | `product_reviews.notify_pending` | boolean | `true` | platform | FR-025. |
 | `product_reviews.requests_enabled` | boolean | `false` | per channel (order's) | PR E; consent required (OQ-3 ruling). |
 | `product_reviews.request_trigger_status` | string | `completed` | platform | An order status code. |
-| `product_reviews.request_delay_days` | number | `7` | platform | Clamped 0–90. |
+| `product_reviews.request_delay_days` | number | `7` | platform | A whole number from 0 to 90; another is refused when it is written. |
 
 Each ships `settingLabels.<code>.name` and `.description` (≤ 120 characters) in both bundles
 (`module-i18n.md`). The settings are introduced in the PR that first reads them (A: activation; B:

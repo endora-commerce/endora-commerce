@@ -59,6 +59,14 @@ export interface ServedPage {
   readonly domainContent: DomainContentExpectation | null;
   /** The canonical path the route declares for this URL. */
   readonly expectedCanonical: string;
+  /** The `hreflang` links this page owes, `hreflang` → path; `null` where nothing is expected. */
+  readonly expectedAlternates: Readonly<Record<string, string>> | null;
+  /**
+   * The layout's sentence about the shop, on a page about **one** thing (a product, a category, a
+   * content page, a blog entry): such a page has its own description or none, never this one
+   * (issue #2955). `null` on a page of the shop itself, which must have a description.
+   */
+  readonly shopDescription: string | null;
 }
 
 /**
@@ -133,8 +141,10 @@ export type ConformanceFindingKind =
   | 'unprefixed-address-not-redirected'
   | 'missing-title'
   | 'missing-meta-description'
+  | 'shop-meta-description'
   | 'missing-canonical'
   | 'canonical-mismatch'
+  | 'alternates-mismatch'
   | 'missing-h1'
   | 'multiple-h1'
   | 'missing-structured-data'
@@ -225,6 +235,18 @@ export function canonicalOf(html: string): string | null {
     if (href !== null && href.trim().length > 0) return href.trim();
   }
   return null;
+}
+
+/** Every `hreflang` link of the document, `hreflang` → path. */
+export function alternatesOf(html: string): Readonly<Record<string, string>> {
+  const alternates: Record<string, string> = {};
+  for (const tag of html.match(/<link\b[^>]*>/giu) ?? []) {
+    if (attributeOf(tag, 'rel')?.toLowerCase() !== 'alternate') continue;
+    const language = attributeOf(tag, 'hreflang');
+    const href = attributeOf(tag, 'href');
+    if (language !== null && href !== null) alternates[language] = canonicalPathOf(href.trim());
+  }
+  return alternates;
 }
 
 /** Every schema.org type the document's JSON-LD carries, and what would not parse. */
@@ -344,8 +366,15 @@ export function assertServedPage(page: ServedPage): readonly ConformanceFinding[
   }
 
   if (titleOf(page.html) === null) at('missing-title', `${page.url} serves no \`<title>\``);
-  if (metaDescriptionOf(page.html) === null) {
-    at('missing-meta-description', `${page.url} serves no \`<meta name="description">\``);
+  const description = metaDescriptionOf(page.html);
+  if (page.shopDescription === null) {
+    if (description === null) at('missing-meta-description', `${page.url} serves no \`<meta name="description">\``);
+  } else if (description !== null && description.startsWith(page.shopDescription)) {
+    at(
+      'shop-meta-description',
+      `${page.url} serves the shop's general description as its own. A page about one thing has its ` +
+        'own description or none',
+    );
   }
 
   const canonical = canonicalOf(page.html);
@@ -358,6 +387,23 @@ export function assertServedPage(page: ServedPage): readonly ConformanceFinding[
         `is \`${page.expectedCanonical}\`. A canonical pointing somewhere else consolidates this ` +
         'page\'s ranking signals onto another URL',
     );
+  }
+
+  if (page.expectedAlternates !== null) {
+    const listed = (alternates: Readonly<Record<string, string>>): string =>
+      Object.entries(alternates)
+        .map(([language, path]) => `${language} ${path}`)
+        .sort()
+        .join(', ');
+    const expected = listed(page.expectedAlternates);
+    const served = listed(alternatesOf(page.html));
+    if (served !== expected) {
+      at(
+        'alternates-mismatch',
+        `${page.url} serves the \`hreflang\` links \`${served === '' ? 'none' : served}\`, and its ` +
+          `languages are at \`${expected}\`. A search engine drops an alternate that leads elsewhere`,
+      );
+    }
   }
 
   const headings = countHeadings(page.html, 1);

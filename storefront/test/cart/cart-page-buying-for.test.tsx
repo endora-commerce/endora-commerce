@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderToString } from 'react-dom/server';
 import type { CheckoutPayer } from '@endora-commerce/contracts';
 import type { CartSummary } from '../../lib/api/cart';
+import { READ_TIMEOUT_MS } from '../../lib/api/time-limit';
 
 /**
  * `specs/182-related-payers/` FR-110, US9-1 — the cart **page** offers the *Paid by* choice
@@ -15,6 +16,8 @@ let locale = 'en-US';
 let cart: CartSummary;
 let payers: CheckoutPayer[] = [];
 let permissions: string[] = [];
+let currency: string | undefined;
+let touch: () => Promise<void> = async () => undefined;
 
 vi.mock('../../lib/session', () => ({
   getSessionCookie: async () => 'session',
@@ -22,13 +25,13 @@ vi.mock('../../lib/session', () => ({
   setAnonCartCookie: async () => undefined,
 }));
 vi.mock('../../lib/server-context', () => ({
-  getServerContext: async () => ({ locale, ctx: {}, modules: { isPresent: () => true, presentIds: [], absentIds: [] } }),
+  getServerContext: async () => ({ locale, currency, defaultCurrency: 'PLN', ctx: {}, modules: { isPresent: () => true, presentIds: [], absentIds: [] } }),
 }));
 vi.mock('../../lib/api/cart', () => ({
   CART_UNAVAILABLE: 'cart-unavailable',
   getCart: async () => ({ cart }),
   getCartUpsells: async () => [],
-  touchCart: async () => undefined,
+  touchCart: () => touch(),
   removeCartItem: async () => ({}),
   updateCartItem: async () => ({}),
   applyCartCoupon: async () => ({}),
@@ -66,7 +69,7 @@ function payer(id: string, name: string, commercialTerms: 'buyer' | 'payer'): Ch
     commercialTerms,
     billingAddresses: [],
     paymentMethodIds: null,
-    creditAvailable: null,
+    creditAvailable: null, creditCurrency: null,
   };
 }
 
@@ -100,6 +103,8 @@ async function render(searchParams: Record<string, string> = {}): Promise<string
 
 beforeEach(() => {
   locale = 'en-US';
+  currency = undefined;
+  touch = async () => undefined;
   cart = summary(1);
   payers = [BETA];
   permissions = ['carts.create', 'related_payers.order_with_payer'];
@@ -141,5 +146,41 @@ describe('cart page — Paid by (FR-110, US9-1, RP-22)', () => {
   it('says why the cart returned to the buyer\'s own prices (FR-116)', async () => {
     cart = summary(1, { buyingForReset: { reason: 'terms_changed' } });
     expect(await render()).toContain('back on your own prices');
+  });
+});
+
+/** Issue #3348 — the cart is in the channel's currency (PLN here), whatever the buyer chose. */
+describe('cart page — the currency of the order (#3348)', () => {
+  it('says that the cart is in the channel’s currency when the buyer chose another', async () => {
+    currency = 'EUR';
+    expect(await render()).toContain('The cart and the order are in PLN');
+    locale = 'pl-PL';
+    expect(await render()).toContain('Koszyk i zamówienie są w walucie PLN');
+  });
+
+  it.each([undefined, 'PLN', '<b>'])('says nothing when the buyer chose %s', async (chosen) => {
+    currency = chosen;
+    expect(await render()).not.toContain('order-currency-notice');
+  });
+
+  it('says nothing above an empty cart', async () => {
+    currency = 'EUR';
+    cart = summary(0);
+    expect(await render()).not.toContain('order-currency-notice');
+  });
+});
+
+// Issue #2942 — the bookkeeping before the cart is read must not hold the page.
+describe('cart page — the backend does not answer the activity call', () => {
+  it('shows the cart once the limit of one read has passed', async () => {
+    vi.useFakeTimers();
+    try {
+      touch = () => new Promise(() => {});
+      const page = render();
+      await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS);
+      expect(await page).toContain('Bolt 0');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -4,6 +4,7 @@ import type { FastifyRequest } from 'fastify';
 import type {
   AdminI18nTranslatePort,
   AssetReadPort,
+  CatalogStorefrontLinkPort,
   EmailBlockRendererRegistryPort,
   SettingWriteValidatorRegistryPort,
   TemplateEmailPort,
@@ -71,10 +72,7 @@ export interface TransactionalEmailsCradle {
   readonly emailMailer: NonNullable<TransactionalEmailsModuleOptions['mailer']>;
   readonly emailDeliveryRecorder: NonNullable<TransactionalEmailsModuleOptions['deliveryRecorder']>;
   readonly settingsAdminService: NonNullable<TransactionalEmailsModuleOptions['settingsAdmin']>;
-  /**
-   * Contributed: how an asset id becomes a public URL in an email. It reaches
-   * `assets_library`, which this module must not read through directly.
-   */
+  /** How an asset id becomes a URL in an e-mail; a composition may contribute its own. */
   readonly transactionalEmailAssetUrl: AssetUrlResolver;
   readonly transactionalEmailSenderAccessor: () => TransactionalEmailSender | undefined;
   readonly emailBrandingAccessor: () => BrandingService | undefined;
@@ -116,10 +114,15 @@ export function registerModule(ctx: ModuleContext): void {
       .asFunction(() => new EmailDefaultsRegistry())
       .singleton(),
 
-    // Contribution point: a composition that cannot resolve asset URLs sends
-    // emails without them rather than failing to send.
+    // `assets_library`'s own answer, read at every e-mail; `null` for an asset
+    // that is gone, so the e-mail goes out without the image. A composition
+    // that contributes its own resolver replaces this one. Without either, the
+    // logo was missing from every e-mail (issue #3112).
     transactionalEmailAssetUrl: ctx
-      .asFunction((): AssetUrlResolver => async () => null)
+      .asFunction(
+        (): AssetUrlResolver => async (assetId) =>
+          (await lazyPort<AssetReadPort>(ctx, 'assetReadPort').resolveUrls([assetId])).get(assetId) ?? null,
+      )
       .singleton(),
 
     transactionalEmails: ctx
@@ -178,6 +181,15 @@ export function registerModule(ctx: ModuleContext): void {
             // not only the active ones: switching a channel off does not take
             // away the bodies an operator wrote for it.
             salesChannels: () => cradle().salesChannelResolutionPort.listAll(),
+            // Issue #3269 — the pages of the products and categories an e-mail shows, on
+            // the message's channel. `catalog` is non-deactivatable and a declared dependency.
+            catalogLinks: (input) =>
+              lazyPort<CatalogStorefrontLinkPort>(ctx, 'catalogStorefrontLinkPort').links(input),
+            onCatalogLinksFailure: (error) =>
+              ctx.log.warn(
+                { err: error },
+                'the product and category links of an e-mail could not be looked up; the message was rendered without them',
+              ),
             requireAdmin: deferRequireAdmin(() => cradle().requireAdmin),
             resolveAdminUserId: (req: FastifyRequest) =>
               cradle().adminContextResolver(req).adminUserId,

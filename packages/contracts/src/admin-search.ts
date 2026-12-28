@@ -48,6 +48,24 @@ export const ADMIN_SEARCH_MAX_FIELDS = 20;
 export const ADMIN_SEARCH_MAX_ENTITY_TYPES = 64;
 /** Longest search text accepted (FR-012). */
 export const ADMIN_SEARCH_MAX_QUERY_LENGTH = 100;
+/**
+ * A text that starts with `#` asks for a record by its number, as the lists
+ * write it (`#120`): only this field is searched, and the minimum length does
+ * not apply. A provider whose record has a number offers it under this code.
+ */
+export const ADMIN_SEARCH_NUMBER_FIELD = 'number';
+
+/** The number a `#` text asks for, without the `#`; `null` for any other text. */
+export function adminSearchNumberOf(text: string): string | null {
+  const trimmed = text.trim();
+  return trimmed.startsWith('#') ? trimmed.slice(1).trim() || null : null;
+}
+
+/** Whether records are searched for `text`, given the configured minimum length. */
+export function isAdminSearchTextLongEnough(text: string, minimumQueryLength: number): boolean {
+  return adminSearchNumberOf(text) !== null || text.trim().length >= minimumQueryLength;
+}
+
 /** Most results one record type may be asked for (the results page asks 20). */
 export const ADMIN_SEARCH_MAX_LIMIT = 25;
 
@@ -132,7 +150,7 @@ export const AdminSearchGroupSchema = z.object({
 export type AdminSearchGroup = z.infer<typeof AdminSearchGroupSchema>;
 
 export const AdminSearchResultSchema = z.object({
-  /** The trimmed text actually searched. */
+  /** The trimmed text asked for (with the `#` of a number search). */
   query: z.string(),
   groups: z.array(AdminSearchGroupSchema),
 });
@@ -256,7 +274,11 @@ export interface AdminSearchAbortSignal {
 }
 
 export interface AdminSearchProviderQuery {
-  /** Trimmed, 1..100 chars, already at or above the minimum length. Not escaped. */
+  /**
+   * Trimmed, 1..100 chars, not escaped. At or above the minimum length, except
+   * for a `#` number (`#1`): then it is the number without the `#`, and
+   * `fields` is `['number']`.
+   */
   readonly text: string;
   /** `text` escaped for `ILIKE … ESCAPE '\'` — use this in patterns, never `text`. */
   readonly likeEscaped: string;

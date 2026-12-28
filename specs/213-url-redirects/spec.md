@@ -338,8 +338,12 @@ re-created one is reported as a conflict and left as it is.
 - **Two rules with the same source** at the same scope: refused (`409`), naming the existing rule.
 - **A source that is a technical storefront address** (`/api/…`, `/_next/…`, `/robots.txt`,
   `/sitemap.xml`, `/llms.txt`, `/manifest.webmanifest`, the federated sign-in handlers, the outage
-  page) or under a storefront area the deployment reserves (`/cart`, `/checkout`, `/account`, …):
-  refused — such a rule would break the shop. Addresses under the product (`/p/`) and category
+  page) or under a storefront area a buyer cannot do without (`/cart`, `/checkout`, `/login`,
+  `/account`, …; the built-in list is `PROTECTED_STOREFRONT_SEGMENTS` in `@endora-commerce/contracts`,
+  in force whatever the deployment's settings hold) or one the deployment reserves itself
+  (`cms.reserved_slug_segments`), with or without a language prefix: refused — such a rule would break
+  the shop. A prefix or pattern rule that covers a built-in area from above (`/pl/**`) is saved and
+  does not answer there; no automatic rule starts in one. Addresses under the product (`/p/`) and category
   (`/c/`) areas and the blog prefixes are data, not routes, and are allowed.
 - **The home page** `/` as a source: refused.
 - **A target that is its own source**, after normalisation: refused as a loop.

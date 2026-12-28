@@ -98,7 +98,11 @@ function memoryEm(rfq: QuoteRequest, lines: QuoteRequestItem[] = []) {
     find: async (entity: unknown) => (entity === QuoteRequestItem ? lines : []),
     count: async () => 0,
     execute: async (sql: string) =>
-      sql.includes('"version"') ? [{ version: rfq.version }] : [{ awaiting: rfq.awaitingCustomerRevisionAcceptance }],
+      sql.includes('"version"')
+        ? [{ version: rfq.version, status: rfq.status }]
+        : sql.includes('"status"')
+          ? [{ status: rfq.status }]
+          : [{ awaiting: rfq.awaitingCustomerRevisionAcceptance }],
     flush: async () => undefined,
     persist() {
       return this;
@@ -219,6 +223,7 @@ describe('the operator’s Prepare customer basket runs as a Command (#2474)', (
     const admin = new RfqAdminService({
       emFactory: () => em,
       commandBus: bus,
+      quoteVisibility: { current: async () => null, sees: async () => true },
       salesRepAssignment: { canSeeOrganization: async () => true },
       partyCandidates: { contactFacts: async () => ({ eligibility: 'eligible', relation: 'branch' }) },
       rfqService: buyerService(em, bus, replaceItemsForCustomer),

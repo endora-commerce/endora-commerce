@@ -89,6 +89,7 @@ describe('the storefront invitation limit across two API processes', () => {
             requireCustomer: async () => undefined,
             resolveCustomerContext: () => actor,
             invitationCreateLimit,
+            memberRemoved: { enqueue: async () => false },
           });
         },
       ],

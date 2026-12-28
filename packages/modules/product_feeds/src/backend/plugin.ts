@@ -22,7 +22,7 @@ import {
   type TaxServicePort,
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
-import { rethrowIfModuleDisabled, SalesChannel } from '@endora-commerce/platform/kernel';
+import { rethrowIfModuleDisabled, SalesChannel, storefrontAddressFor } from '@endora-commerce/platform/kernel';
 import type { PlatformLogger, SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import { ArtefactStore, type ArtefactStorePort } from './services/artefact-store.js';
 import {
@@ -41,6 +41,7 @@ import {
   type AnonymousPriceResolver,
   type NamedListPriceResolver,
   type PublicImageUrlResolver,
+  type VariantAvailabilityResolver,
 } from './services/feed-generation.service.js';
 import { FeedRunService } from './services/feed-run.service.js';
 import {
@@ -199,7 +200,8 @@ export interface ProductFeedsSettingsReader {
 /** The four typed reads this module makes of its own settings. */
 export interface ProductFeedsSettingsAccess {
   getNumber(code: string, fallback: number): Promise<number>;
-  getStringForChannel(code: string, salesChannelId: string, fallback: string): Promise<string>;
+  /** Where links to the channel's shop start; empty when no usable address is configured. */
+  storefrontAddress(salesChannelId: string): Promise<string>;
   getBoolean(code: string, fallback: boolean): Promise<boolean>;
   getString(code: string, fallback: string): Promise<string>;
 }
@@ -209,7 +211,7 @@ export interface ProductFeedsSettingsAccess {
  *
  * Three of the four are **platform-wide** (`null`): a run's page size, its
  * concurrency and its artefact retention are properties of the job runner, not
- * of a storefront. Only `getStringForChannel` names a channel, and it is the
+ * of a storefront. Only `storefrontAddress` names a channel, and it is the
  * one that genuinely varies per feed.
  *
  * The three used to pass the nil UUID — a well-formed id that addresses no row,
@@ -244,18 +246,16 @@ export function productFeedsSettingsAccess(
         return fallback;
       }
     },
-    async getStringForChannel(
-      code: string,
-      salesChannelId: string,
-      fallback: string,
-    ): Promise<string> {
-      try {
-        const value = await settings.get(code, salesChannelId, z.string());
-        return value.trim() !== '' ? value.trim() : fallback;
-      } catch (error) {
-        rethrowIfModuleDisabled(error);
-        return fallback;
-      }
+    async storefrontAddress(salesChannelId: string): Promise<string> {
+      const address = await storefrontAddressFor(async (id) => {
+        try {
+          return await settings.get('sales_channels.storefront_url', id, z.string());
+        } catch (error) {
+          rethrowIfModuleDisabled(error);
+          return null;
+        }
+      }, salesChannelId);
+      return address ?? '';
     },
     async getBoolean(code: string, fallback: boolean): Promise<boolean> {
       try {
@@ -334,6 +334,8 @@ export interface FeedPricingPort extends NamedListPricePort {
   }): Promise<Map<string, { amount: string; isSale: boolean } | null>>;
 }
 
+type FeedPriceLine = Parameters<FeedPricingPort['resolveLinePrices']>[0]['lines'][number];
+
 export interface ProductFeedsModuleOptions {
   emFactory: () => EntityManager;
   requireAdmin: RequireAdminFactory;
@@ -393,6 +395,8 @@ export interface ProductFeedsModuleOptions {
   /** Feed validation refuses a price list that no longer exists (FR-021). */
   priceLists: PriceListReadPort;
   resolveAvailability: FeedAvailabilityResolver;
+  /** Issue #3571 — the same for variants, by variant id. */
+  resolveVariantAvailability: VariantAvailabilityResolver;
   /** Category-subtree expansion for the criteria compiler (FR-025). */
   expandCategoryProductIds: FeedCategoryExpander;
   /**
@@ -576,8 +580,17 @@ export function productFeedsModule(
   const resolveAnonymousPrice: AnonymousPriceResolver = async (input) => {
     const out = new Map<string, { amount: string; isSale: boolean }>();
     if (input.products.length === 0) return out;
+    // Issue #3571 — one line per variant where the feed lists variants, else one per product.
+    const variantIds = new Map<string, string[]>();
+    for (const variant of input.variants ?? []) {
+      variantIds.set(variant.parentProductId, [...(variantIds.get(variant.parentProductId) ?? []), variant.id]);
+    }
     const resolved = await options.pricingService.resolveLinePrices({
-      lines: input.products.map((product) => ({ key: product.id, product, variantId: null, quantity: 1 })),
+      lines: input.products.flatMap((product): FeedPriceLine[] => {
+        const own = variantIds.get(product.id);
+        if (!own) return [{ key: product.id, product, variantId: null, quantity: 1 }];
+        return own.map((variantId) => ({ key: variantId, product, variantId, quantity: 1 }));
+      }),
       context: {
         organization: null,
         customerGroupId: null,
@@ -585,8 +598,8 @@ export function productFeedsModule(
         currencyCode: input.currencyCode,
       },
     });
-    for (const [productId, price] of resolved) {
-      if (price) out.set(productId, { amount: price.amount, isSale: price.isSale });
+    for (const [id, price] of resolved) {
+      if (price) out.set(id, { amount: price.amount, isSale: price.isSale });
     }
     return out;
   };
@@ -783,6 +796,7 @@ export function productFeedsModule(
       return resolved.source === 'none' ? null : resolved.rate;
     },
     resolveAvailability: options.resolveAvailability,
+    resolveVariantAvailability: options.resolveVariantAvailability,
     resolvePublicImageUrls: options.resolvePublicImageUrls,
     loadTaxonomyResolution: (providerCode) => taxonomies.resolutionContext(providerCode),
     listActiveLanguages: async () => {
@@ -919,12 +933,7 @@ export function productFeedsModule(
       }));
     },
     loadTaxonomyResolution: (providerCode) => taxonomies.resolutionContext(providerCode),
-    storefrontOriginFor: (salesChannelId) =>
-      settings.getStringForChannel(
-        'sales_channels.storefront_url',
-        salesChannelId,
-        process.env['STOREFRONT_BASE_URL'] ?? '',
-      ),
+    storefrontOriginFor: (salesChannelId) => settings.storefrontAddress(salesChannelId),
   });
 
   // Producer + consumer. With no Redis the producer is a no-op: the route still
@@ -996,6 +1005,7 @@ export function productFeedsModule(
           DEFAULT_TAXONOMY_FETCH_CRON,
         ),
     },
+    logWarn: warn,
   });
 
   // The schedule lifecycle (research §R5.4) and the taxonomy master switch both

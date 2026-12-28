@@ -7,27 +7,21 @@ import {
 } from '../../helpers/test-server.js';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
 import { tapStatements } from '../../helpers/statement-tap.js';
-import { countFacets } from '../../../../packages/modules/catalog/src/backend/services/facet-counts.js';
 
 /**
  * What `GET /catalog/filters` costs once the listing's category and selection
  * narrow it (issue #1380).
  *
  * The counts are disjunctive — each facet under every selection but its own —
- * and that is computed in memory over the one product read the panel already
- * made, so the selection costs no statement. What this holds:
+ * and one statement counts them all (issue #2853), so the selection costs no
+ * statement of its own. What this holds:
  *
  *  - **B1** — the statement count is the same with 0, 1 and 3 selected values,
  *    and a category adds a constant (the category lookup and the walk of its
  *    subtree, one statement per level: two for a leaf), never something
- *    proportional to the selection or to the number of facets. The scope-row
- *    reads are chunked by id (`inIdChunks`), so a read past a chunk's size
- *    costs one more statement per chunk: the default corpus stays inside one,
- *    so the counts compare like with like;
- *  - a category request reads no more rows than the unnarrowed one, which the
- *    category's `exists` in the product statement makes true by construction;
- *  - for orientation only, not a gate: the in-memory counting at 10 000
- *    products × 20 filterable attributes × 3 selections.
+ *    proportional to the selection or to the number of facets;
+ *  - **B2** — the counting statement answers one row per distinct value, so
+ *    what reaches the process does not grow with the number of products.
  *
  * ## The corpus
  *
@@ -167,18 +161,15 @@ describe.skipIf(!shouldRun)('catalog filters — the cost of a narrowed count (i
     for (const [name, r] of results) expect(r.ms, name).toBeLessThan(requestBudgetMs);
   }, 120_000);
 
-  it('counts 10 000 products × 20 attributes × 3 selections in memory (orientation)', () => {
-    const attributes = Array.from({ length: 20 }, (_, i) => ({ key: `a${i}`, valueType: 'enum' as const }));
-    const products = Array.from({ length: 10_000 }, (_, p) =>
-      // `a0` and `a5` vary independently, so the selection leaves a seventh of
-      // a seventh of the products passing both.
-      Object.fromEntries(attributes.map((a, i) => [a.key, `v${Math.floor(p / 7 ** (i % 3)) % 7}`])),
-    );
-    const selected = { a0: ['v1', 'v2'], a5: ['v3'] };
-    const start = performance.now();
-    const result = countFacets(attributes, products, selected);
-    const ms = performance.now() - start;
-    console.log(`[filters-narrowed-cost] in-memory counting: ${ms.toFixed(1)} ms`);
-    expect(result.size).toBe(20);
+  it('B2 — answers rows by the number of options, not of products', async () => {
+    let counting = '';
+    const untap = tapStatements(h.em(), (statement) => {
+      if (/group by grouping sets/.test(statement.text)) counting = statement.text;
+    });
+    await h.app.inject({ method: 'GET', url: '/api/v1/catalog/filters', headers: HEADERS });
+    untap();
+    const rows = await h.em().execute<unknown[]>(counting);
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.length).toBeLessThan(100);
   });
 });

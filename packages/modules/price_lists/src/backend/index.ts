@@ -58,6 +58,7 @@ import type {
   PricingGenerationPublisher,
   PricingGenerationSubscriber,
 } from './services/pricing-generation.js';
+import { CategoryUpdateBatch } from './services/category-update-batch.js';
 import type { SurfaceChange } from './services/surface-change.js';
 import { PriceListReadService } from './services/price-list-read-port.js';
 import { createPriceBookWritePort } from './services/price-book-write-port.js';
@@ -75,6 +76,7 @@ import { PriceProfilePrice } from './entities/price-profile-price.entity.js';
 import { PriceProfileStaleProduct } from './entities/price-profile-stale-product.entity.js';
 import { PriceListValueChange } from './entities/price-list-value-change.entity.js';
 import { PriceListRowValueChange } from './entities/price-list-row-value-change.entity.js';
+import { PriceBookListSavedView } from './entities/price-book-list-saved-view.entity.js';
 import {
   PRICE_LISTS_MERGE_PARTICIPATION_KEY,
   PriceListOrganizationMergeParticipant,
@@ -121,6 +123,9 @@ import {
  * non-admin caller and the harness substitutes its test admin. That is a
  * composition's answer to "who is acting", not the module's.
  */
+
+/** This module's own signal: the category changes of a commit are collected (issue #3312). Nothing else may subscribe to it. */
+const CATEGORY_UPDATES_COLLECTED_EVENT = 'price_lists.category_updates_collected.v1';
 
 /** What `price_lists` resolves from the container, and the names it owns. */
 export interface PriceListsCradle {
@@ -242,6 +247,7 @@ export function registerModule(ctx: ModuleContext): void {
             pricingCacheTtlMs: priceListsPricingCacheTtlMs,
             pricingGenerationPublisher: redis,
             requireAdmin: deferRequireAdmin(() => ctx.cradle<PriceListsCradle>().requireAdmin),
+            log: ctx.log,
             resolveAdminAuditContext: (req: FastifyRequest) =>
               ctx.cradle<PriceListsCradle>().priceListsAdminAuditContext(req),
             // Spec 202 (T044) — `product_visibility_rules` is `degrades-without`: presence is
@@ -496,7 +502,7 @@ export function registerModule(ctx: ModuleContext): void {
    * channel's currencies), so their events bump the pricing generation, which
    * clears every process's cached prices, and mark on the price surface what
    * they concern (`contracts/price-surface.md` §4, owner ruling 2026-10-23): a
-   * product event that product, a category event the products of its subtree,
+   * product event that product, a category event the products whose display mode it can change,
    * an attribute event the products the rows on that attribute select, a
    * channel event every profile of the channel. `ctx.subscribe`, so nothing
    * runs while the module is off. A product's category assignment change is a
@@ -522,13 +528,6 @@ export function registerModule(ctx: ModuleContext): void {
     ['product.archived.v1', product],
     ['product.deleted.v1', product],
     [
-      'category.updated.v1',
-      (p: Payload): SurfaceChange => {
-        const id = text(p['categoryId']);
-        return id ? { kind: 'categories', categoryIds: [id] } : { kind: 'all' };
-      },
-    ],
-    [
       'attribute.updated.v1',
       (p: Payload): SurfaceChange => {
         const key = text(p['attributeKey']);
@@ -544,6 +543,23 @@ export function registerModule(ctx: ModuleContext): void {
       await ctx.cradle<PriceListsCradle>().priceLists.handle.pricingGeneration.bump(change);
     });
   }
+
+  /**
+   * Issue #3312 — `category.updated.v1` too, collected: a categories import announces one per
+   * category it changed, and each bump clears every process's cached prices. The bus
+   * dispatches the signal after the commit's own events, so it bumps once for all of them. One
+   * signal per event, so that one lost to a switch-off leaves no change waiting.
+   */
+  const updatedCategories = new CategoryUpdateBatch((change) =>
+    ctx.cradle<PriceListsCradle>().priceLists.handle.pricingGeneration.bump(change),
+  );
+  ctx.subscribe('category.updated.v1', (payload) => {
+    updatedCategories.collect(text((payload as unknown as Payload)['categoryId']));
+    ctx
+      .cradle<PriceListsCradle>()
+      .eventBus.emit(CATEGORY_UPDATES_COLLECTED_EVENT, { eventId: randomUUID(), occurredAt: new Date().toISOString() });
+  });
+  ctx.subscribe(CATEGORY_UPDATES_COLLECTED_EVENT, () => updatedCategories.markCollected());
 
   /**
    * Feature 161 (G15) — a catalogue variant delete cascades its price rows
@@ -700,6 +716,8 @@ export const entities = [
   // Issue #470 (owner ruling O-3) — the book's price-change history.
   PriceListValueChange,
   PriceListRowValueChange,
+  // Issue #408 — an administrator's saved views of the price-book list.
+  PriceBookListSavedView,
 ];
 
 /**

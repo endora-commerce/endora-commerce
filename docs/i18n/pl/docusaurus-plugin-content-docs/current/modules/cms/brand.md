@@ -46,7 +46,7 @@ Bloki nadal przyjmują własne wartości tam, gdzie ma to znaczenie: pole koloru
 może zawierać kolor marki (zapisany jako odwołanie, np. `token:primary`, które
 podąża za późniejszymi zmianami marki) albo dowolny kolor hex, a nagłówek może
 nadpisać rozmiar, czcionkę, grubość lub interlinię w swojej grupie
-**Advanced**.
+**Zaawansowane**.
 
 ## Ustawienia globalne i nadpisania kanałów
 

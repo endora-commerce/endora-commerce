@@ -73,6 +73,8 @@ export interface CmsNewsletterSignupText {
   consentReload?: string;
   /** Feature 200: what a screen reader hears after a required topics heading ("required"). */
   required?: string;
+  /** The heading over the topics, where the block keeps its English default or none. */
+  topicsLegend?: string;
   /**
    * Feature 200 (US3): the sign-up's own messages, read where the block keeps its English default
    * or none — subscribed, confirmation sent, consent missing, invalid e-mail, no topic, unavailable.

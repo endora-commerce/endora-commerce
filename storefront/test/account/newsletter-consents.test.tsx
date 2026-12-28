@@ -14,7 +14,7 @@ import { actionsOf, form, redirectOf } from '../url-errors/actions';
 const state = {
   locale: 'en-US',
   subscribed: false,
-  consents: [] as PublicNewsletterConsent[],
+  consents: [] as PublicNewsletterConsent[] | null,
   selfSubscribe: vi.fn(),
 };
 
@@ -43,7 +43,7 @@ vi.mock('../../lib/i18n/navigation', () => ({
   },
 }));
 vi.mock('../../lib/api/newsletter', () => ({
-  getSelfNewsletter: async () => ({ subscribed: state.subscribed, tags: [] }),
+  getSelfNewsletter: async () => ({ subscribed: state.subscribed, tags: [], canManage: true }),
   getNewsletterConsents: async () => state.consents,
   selfSubscribeNewsletter: (...args: unknown[]) => state.selfSubscribe(...args),
   selfUnsubscribeNewsletter: async () => undefined,
@@ -72,7 +72,7 @@ beforeEach(() => {
   state.subscribed = false;
   state.consents = [definition('newsletter_marketing', true, 'Send me the newsletter'), definition('partner_offers', false, 'Partner offers')];
   state.selfSubscribe.mockReset();
-  state.selfSubscribe.mockResolvedValue(undefined);
+  state.selfSubscribe.mockResolvedValue({ status: 'pending' });
 });
 
 describe('the account newsletter page’s consents (T054)', () => {
@@ -82,6 +82,13 @@ describe('the account newsletter page’s consents (T054)', () => {
     expect(html).toContain('name="consents" value="partner_offers"');
     expect(html).not.toMatch(/value="partner_offers"[^>]*required=""/);
     expect(html).toContain('Send me the newsletter');
+  });
+
+  it('says that signing up is not possible when the definitions cannot be read (issue #3178)', async () => {
+    state.consents = null;
+    const html = renderToString((await page()) as React.ReactElement);
+    expect(html).toContain('The sign-up is not available right now.');
+    expect(html).not.toContain('Subscribe</button>');
   });
 
   it('subscribes with the ticked codes and the page language, on the request’s context', async () => {

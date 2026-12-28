@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { unitPriceHalfUp, type CorrectiveInvoicePort, type OrderReturnContextPort } from '@endora-commerce/contracts';
+import { grossFromNetHalfUp, moneyDifference, moneySum, unitPriceHalfUp, type CorrectiveInvoicePort, type OrderReturnContextPort } from '@endora-commerce/contracts';
 import { EventBus } from '@endora-commerce/platform/events';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { InMemoryMailer } from '../../../../../packages/modules/email/src/backend/services/mailer.js';
@@ -9,6 +9,7 @@ import { PaymentAdapterRegistry } from '../../../../../packages/modules/payment_
 import { EnumOrderStatusRegistry } from '../../../../../packages/modules/payment_methods/src/backend/services/order-status-registry.port.js';
 import { builtInPaymentAdapters } from '../../../../../packages/modules/payments/src/backend/adapters/built-in-adapters.js';
 import { caseDefaultRefunds } from '../../../../../packages/modules/returns/dist/backend/domain/refund-math.js';
+import { refundOrderOf } from '../../../../../packages/modules/returns/dist/backend/services/default-refund-service.js';
 import { orderPlacementCommandBus, orderServiceNeighbours } from '../../../helpers/orders-neighbour-ports.js';
 import { Invoice, Order, OrderItem, Payment, PaymentMethod, StockLevel } from '../../../helpers/package-entities.js';
 import { seedBasePriceSql } from '../../../helpers/price-book-sql.js';
@@ -55,8 +56,8 @@ function correctAsSystem(
  *
  * The tax rate is resolved per product type, so 102 is made a `virtual`
  * product and each vector states its rate per type; V2 is one order at two
- * rates. The payment method carries a 2.50 surcharge, which every document adds
- * without tax: the order on its gross, the invoice as a 0 % line.
+ * rates. The payment method carries a 2.50 surcharge, gross, which every document
+ * taxes at the goods' rates (issue #904), one invoice line per rate.
  */
 const SESSION = { b2b_session: 'stub-customer-session' };
 const SURCHARGE = '2.50';
@@ -88,20 +89,31 @@ interface Vector {
   rates: Record<string, number>;
   /** Per line: unit price (four places, as carried), net and (informational) gross. */
   expectedLines: Array<[string, string, string]>;
-  /** Per rate: [rate, net, VAT, gross]. */
+  /** The goods per rate: [rate, net, VAT, gross]. */
   rows: Array<[number, string, string, string]>;
+  /**
+   * Issue #904 — the same rows once the 2.50 surcharge is split over them by the
+   * goods' nets, and the net of the surcharge: what the order and the invoice say.
+   */
+  charged: { rows: Array<[number, string, string, string]>; surchargeNet: string };
   net: string;
+  /** The whole VAT, the surcharge's included. */
   tax: string;
-  /** Products' gross + the 2.50 surcharge. */
+  /** Products' gross + the 2.50 surcharge, a grosz off where no net gives a rate's gross. */
   total: string;
   /** Return cases, in order: the quantity of each line each one sends back. */
   returns: number[][];
-  /** What the correction for each return credits: gross, net, VAT. */
+  /**
+   * What the correction for each return credits: gross, net, VAT. The surcharge
+   * stays on the invoice at its 2.50 gross (#904): where its net gives 2.51 at the
+   * rate, the invoice keeps the net that gives 2.50, and the last correction
+   * credits the grosz between them.
+   */
   credited: Array<[string, string, string]>;
-  /** An order-level discount, taken off the gross without VAT. */
+  /** An order-level discount, gross; it lowers the VAT of the goods (issue #926). */
   discount?: string;
-  /** Lines that are not returnable: they come back through a complaint. */
-  complaints?: number[];
+  /** What it takes off each line's net. */
+  discountNets?: string[];
   /**
    * A complaint refunded after invoicing, before the returns (issue #885): a price
    * reduction of `amount` on `quantity` units of line `line`. Its correction is the
@@ -117,11 +129,12 @@ const VECTORS: Vector[] = [
     rates: { simple: 0.23 },
     expectedLines: [['29.4950', '29.50', '36.29']],
     rows: [[0.23, '29.50', '6.79', '36.29']],
+    charged: { rows: [[0.23, '31.54', '7.25', '38.79']], surchargeNet: '2.04' },
     net: '29.50',
-    tax: '6.79',
+    tax: '7.25',
     total: '38.79',
     returns: [[1]],
-    credited: [['36.29', '29.50', '6.79']],
+    credited: [['36.29', '29.51', '6.78']],
   },
   {
     // V3, full return: 9.0450 × 3 = 27.135, so 27.14 at 8 % (§10.18: the line value is the
@@ -131,8 +144,9 @@ const VECTORS: Vector[] = [
     rates: { simple: 0.08 },
     expectedLines: [['9.0450', '27.14', '29.31']],
     rows: [[0.08, '27.14', '2.17', '29.31']],
+    charged: { rows: [[0.08, '29.45', '2.36', '31.81']], surchargeNet: '2.31' },
     net: '27.14',
-    tax: '2.17',
+    tax: '2.36',
     total: '31.81',
     returns: [[3]],
     credited: [['29.31', '27.14', '2.17']],
@@ -143,11 +157,12 @@ const VECTORS: Vector[] = [
     rates: { virtual: 0.05 },
     expectedLines: [['0.6950', '0.70', '0.74']],
     rows: [[0.05, '0.70', '0.04', '0.74']],
+    charged: { rows: [[0.05, '3.09', '0.15', '3.24']], surchargeNet: '2.39' },
     net: '0.70',
-    tax: '0.04',
+    tax: '0.15',
     total: '3.24',
     returns: [[1]],
-    credited: [['0.74', '0.70', '0.04']],
+    credited: [['0.74', '0.71', '0.03']],
   },
   {
     // V2: two rates in one order. VAT per rate: 6.785 → 6.79 and 0.035 → 0.04.
@@ -165,11 +180,12 @@ const VECTORS: Vector[] = [
       [0.05, '0.70', '0.04', '0.74'],
       [0.23, '29.50', '6.79', '36.29'],
     ],
+    charged: { rows: [[0.05, '0.76', '0.04', '0.80'], [0.23, '31.49', '7.24', '38.73']], surchargeNet: '2.05' },
     net: '30.20',
-    tax: '6.83',
+    tax: '7.28',
     total: '39.53',
     returns: [[1, 1]],
-    credited: [['37.03', '30.20', '6.83']],
+    credited: [['37.03', '30.21', '6.82']],
   },
   {
     // V3, partial returns: 2 of 3 is 18.09 net (9.0450 × 2) + 1.45 VAT, then the last
@@ -179,8 +195,9 @@ const VECTORS: Vector[] = [
     rates: { simple: 0.08 },
     expectedLines: [['9.0450', '27.14', '29.31']],
     rows: [[0.08, '27.14', '2.17', '29.31']],
+    charged: { rows: [[0.08, '29.45', '2.36', '31.81']], surchargeNet: '2.31' },
     net: '27.14',
-    tax: '2.17',
+    tax: '2.36',
     total: '31.81',
     returns: [[2], [1]],
     credited: [
@@ -203,11 +220,12 @@ const VECTORS: Vector[] = [
       ['0.6950', '3.48', '4.28'],
     ],
     rows: [[0.23, '32.98', '7.59', '40.57']],
+    charged: { rows: [[0.23, '35.02', '8.05', '43.07']], surchargeNet: '2.04' },
     net: '32.98',
-    tax: '7.59',
+    tax: '8.05',
     total: '43.07',
     returns: [[1, 5]],
-    credited: [['40.57', '32.98', '7.59']],
+    credited: [['40.57', '32.99', '7.58']],
   },
   {
     // R2 (review of PR #423): two returns of 1 of 2 × 29.4950 at 23 %. Paid 72.56 (58.99 net);
@@ -218,33 +236,36 @@ const VECTORS: Vector[] = [
     rates: { simple: 0.23 },
     expectedLines: [['29.4950', '58.99', '72.56']],
     rows: [[0.23, '58.99', '13.57', '72.56']],
+    charged: { rows: [[0.23, '61.02', '14.03', '75.05']], surchargeNet: '2.03' },
     net: '58.99',
-    tax: '13.57',
-    total: '75.06',
+    tax: '14.03',
+    total: '75.05',
     returns: [[1], [1]],
     credited: [
       ['36.27', '29.49', '6.78'],
-      ['36.29', '29.50', '6.79'],
+      ['36.28', '29.50', '6.78'],
     ],
   },
   {
     // DC1 (review of PR #423): a 10.00 order-level discount on 2 × 29.4950 at 23 %.
-    // The products were charged 72.56 − 10.00 = 62.56; each return refunds its
-    // half less the 5.00 of discount it carries, and the correction credits the
-    // goods as invoiced and the 5.00 back on 0 %.
+    // 72.56 − 10.00 = 62.56 is 50.86 net and 11.70 VAT. With the surcharge the row is
+    // 52.89 net, 65.05 (no net gives 65.06), so the products were charged 62.55. One
+    // unit kept is 29.50 − 4.06 = 25.44 net, 31.29; the first return refunds the rest.
     id: 'DC1',
     lines: [{ productId: SEED_PRODUCT_101_ID, quantity: 2 }],
     rates: { simple: 0.23 },
     expectedLines: [['29.4950', '58.99', '72.56']],
     rows: [[0.23, '58.99', '13.57', '72.56']],
+    charged: { rows: [[0.23, '52.89', '12.16', '65.05']], surchargeNet: '2.03' },
     net: '58.99',
-    tax: '13.57',
-    total: '65.06',
+    tax: '12.16',
+    total: '65.05',
     discount: '10.00',
+    discountNets: ['8.13'],
     returns: [[1], [1]],
     credited: [
-      ['31.27', '24.49', '6.78'],
-      ['31.29', '24.50', '6.79'],
+      ['31.26', '25.42', '5.84'],
+      ['31.29', '25.44', '5.85'],
     ],
   },
   {
@@ -262,17 +283,17 @@ const VECTORS: Vector[] = [
       ['0.6950', '3.48', '4.28'],
     ],
     rows: [[0.23, '32.98', '7.59', '40.57']],
+    charged: { rows: [[0.23, '35.02', '8.05', '43.07']], surchargeNet: '2.04' },
     net: '32.98',
-    tax: '7.59',
+    tax: '8.05',
     total: '43.07',
-    complaints: [1],
     returns: [
       [1, 0],
       [0, 5],
     ],
     credited: [
-      ['36.29', '29.50', '6.79'],
-      ['4.28', '3.48', '0.80'],
+      ['36.28', '29.50', '6.78'],
+      ['4.29', '3.49', '0.80'],
     ],
   },
   // §10.18 — sub-cent unit prices (owner ruling of 2026-10-25).
@@ -285,8 +306,9 @@ const VECTORS: Vector[] = [
     rates: { simple: 0.23 },
     expectedLines: [['0.0125', '125.00', '153.75']],
     rows: [[0.23, '125.00', '28.75', '153.75']],
+    charged: { rows: [[0.23, '127.03', '29.22', '156.25']], surchargeNet: '2.03' },
     net: '125.00',
-    tax: '28.75',
+    tax: '29.22',
     total: '156.25',
     returns: [[10_000]],
     credited: [['153.75', '125.00', '28.75']],
@@ -299,8 +321,9 @@ const VECTORS: Vector[] = [
     rates: { virtual: 0.23 },
     expectedLines: [['0.0150', '0.05', '0.06']],
     rows: [[0.23, '0.05', '0.01', '0.06']],
+    charged: { rows: [[0.23, '2.08', '0.48', '2.56']], surchargeNet: '2.03' },
     net: '0.05',
-    tax: '0.01',
+    tax: '0.48',
     total: '2.56',
     returns: [[3]],
     credited: [['0.06', '0.05', '0.01']],
@@ -325,11 +348,12 @@ const VECTORS: Vector[] = [
       [0.08, '5.00', '0.40', '5.40'],
       [0.23, '135.54', '31.17', '166.71'],
     ],
+    charged: { rows: [[0.08, '5.08', '0.41', '5.49'], [0.23, '137.50', '31.63', '169.13']], surchargeNet: '2.04' },
     net: '140.54',
-    tax: '31.57',
-    total: '174.61',
+    tax: '32.04',
+    total: '174.62',
     returns: [[10_000, 333, 7]],
-    credited: [['172.11', '140.54', '31.57']],
+    credited: [['172.12', '140.54', '31.58']],
   },
   {
     // U5: part of a sub-cent line comes back. 111 of 333 × 0.0150 at 23 %: 1.665 → 1.67 net,
@@ -340,13 +364,14 @@ const VECTORS: Vector[] = [
     rates: { virtual: 0.23 },
     expectedLines: [['0.0150', '5.00', '6.15']],
     rows: [[0.23, '5.00', '1.15', '6.15']],
+    charged: { rows: [[0.23, '7.03', '1.62', '8.65']], surchargeNet: '2.03' },
     net: '5.00',
-    tax: '1.15',
+    tax: '1.62',
     total: '8.65',
     returns: [[111], [222]],
     credited: [
-      ['2.05', '1.67', '0.38'],
-      ['4.10', '3.33', '0.77'],
+      ['2.06', '1.67', '0.39'],
+      ['4.09', '3.33', '0.76'],
     ],
   },
   // Issue #873 — the correction leaves what the invoice keeps: vatByRate of the kept nets.
@@ -359,19 +384,21 @@ const VECTORS: Vector[] = [
     rates: { simple: 0.23 },
     expectedLines: [['10.0100', '30.03', '36.94']],
     rows: [[0.23, '30.03', '6.91', '36.94']],
+    charged: { rows: [[0.23, '32.07', '7.38', '39.45']], surchargeNet: '2.04' },
     net: '30.03',
-    tax: '6.91',
-    total: '39.44',
+    tax: '7.38',
+    total: '39.45',
     returns: [[1], [1], [1]],
     credited: [
       ['12.32', '10.01', '2.31'],
       ['12.31', '10.01', '2.30'],
-      ['12.31', '10.01', '2.30'],
+      ['12.32', '10.02', '2.30'],
     ],
   },
   {
-    // K2: two rates and a 5.00 order discount. 1A + 1B, then 1A, then the rest; each
-    // correction credits the goods per rate from the kept quantities and the discount on 0 %.
+    // K2: two rates and a 5.00 order discount, 3.87 of it on A and 1.13 on B. 1A + 1B,
+    // then 1A, then the rest; each correction leaves the kept goods less their own
+    // discount: 17.92 + 4.47 net after the first, 8.96 + 4.47 after the second.
     id: 'K2',
     resolver: KEPT_STATE,
     lines: [
@@ -387,19 +414,21 @@ const VECTORS: Vector[] = [
       [0.08, '9.99', '0.80', '10.79'],
       [0.23, '30.03', '6.91', '36.94'],
     ],
+    charged: { rows: [[0.08, '9.52', '0.76', '10.28'], [0.23, '28.41', '6.53', '34.94']], surchargeNet: '2.10' },
     net: '40.02',
-    tax: '7.71',
-    total: '45.23',
+    tax: '7.29',
+    total: '45.22',
     discount: '5.00',
+    discountNets: ['3.14', '1.05'],
     returns: [
       [1, 1],
       [1, 0],
       [1, 1],
     ],
     credited: [
-      ['15.86', '13.15', '2.71'],
-      ['11.02', '8.72', '2.30'],
-      ['15.85', '13.15', '2.70'],
+      ['15.86', '13.44', '2.42'],
+      ['11.02', '8.96', '2.06'],
+      ['15.84', '13.43', '2.41'],
     ],
   },
   {
@@ -411,9 +440,10 @@ const VECTORS: Vector[] = [
     rates: { simple: 0.23 },
     expectedLines: [['10.0100', '30.03', '36.94']],
     rows: [[0.23, '30.03', '6.91', '36.94']],
+    charged: { rows: [[0.23, '32.07', '7.38', '39.45']], surchargeNet: '2.04' },
     net: '30.03',
-    tax: '6.91',
-    total: '39.44',
+    tax: '7.38',
+    total: '39.45',
     priceReduction: { line: 0, quantity: 1, amount: '6.15' },
     returns: [[1]],
     credited: [
@@ -440,6 +470,7 @@ describe('worked examples — §10.17 and §10.18 every document an order produc
     await em.getConnection().execute(`update "stock_levels" set "on_hand" = 100000 where "product_id" = ?`, [SEED_PRODUCT_101_ID]);
     const method = await em.findOneOrFail(PaymentMethod, { id: SEED_PAYMENT_METHOD_ID });
     method.additionalPrice = SURCHARGE;
+    method.currency = 'PLN';
     await em.persist(method).flush();
     await setSellerSettings(h);
   }, 5 * 60_000);
@@ -540,7 +571,7 @@ describe('worked examples — §10.17 and §10.18 every document an order produc
       const preview = await service.previewTotal(ctx, methods);
       expect([preview.subtotal, preview.taxTotal, preview.total].map(two)).toEqual([v.net, v.tax, v.total]);
 
-      // The placed order, the payment it opened and its proforma.
+      // The placed order, the payment it opened and a proforma issued for it.
       const placed = await service.placeOrder(ctx, {
         ...methods,
         deliveryAddressId: '00000000-0000-4000-8000-0000000000d1',
@@ -564,6 +595,13 @@ describe('worked examples — §10.17 and §10.18 every document an order produc
         expect([unitPriceHalfUp(item.unitPrice), two(item.lineTotal)]).toEqual([v.expectedLines[i]![0], v.expectedLines[i]![2]]);
       });
       const payment = await h.em().fork().findOneOrFail(Payment, { orderId });
+      const requested = await h.app.inject({
+        method: 'POST',
+        url: `/api/v1/admin/orders/${orderId}/invoices`,
+        cookies: ADMIN_COOKIE,
+        payload: { kind: 'proforma' },
+      });
+      expect(requested.statusCode, requested.body).toBe(201);
       const proforma = await h.em().fork().findOneOrFail(Invoice, { orderId, kind: 'proforma' });
       expect([two(payment.amount), two(proforma.total)]).toEqual([v.total, v.total]);
 
@@ -572,7 +610,7 @@ describe('worked examples — §10.17 and §10.18 every document an order produc
       const mail = mailer.sent[0]!.text ?? '';
       for (const expected of v.expectedLines) expect(mail).toContain(`— ${expected[2]} PLN`);
       expect(mail).toContain(`: ${v.net} PLN`);
-      expect(mail).toContain(`: ${v.tax} PLN`);
+      for (const [, , vat] of v.charged.rows) expect(mail).toContain(`: ${vat} PLN`);
       expect(mail).toMatch(new RegExp(`: ${v.total.replace('.', '\\.')} PLN`));
 
       // The VAT invoice, issued for the order once it is paid.
@@ -603,18 +641,18 @@ describe('worked examples — §10.17 and §10.18 every document an order produc
         expect([invLine.quantity, unitPriceHalfUp(invLine.unitNetPrice), two(invLine.netValue), two(invLine.grossValue)]).toEqual([
           line.quantity,
           v.expectedLines[i]![0],
-          v.expectedLines[i]![1],
-          v.expectedLines[i]![2],
+          moneyDifference(v.expectedLines[i]![1], v.discountNets?.[i] ?? '0'),
+          v.discountNets ? grossFromNetHalfUp(moneyDifference(v.expectedLines[i]![1], v.discountNets[i]!), v.rates[line.productId === SEED_PRODUCT_102_ID ? 'virtual' : 'simple']!, 'fraction') : v.expectedLines[i]![2],
         ]);
       });
-      for (const [rate, net, vat, gross] of v.rows) {
+      for (const [rate, net, vat, gross] of v.charged.rows) {
         const row = inv.vatSummary.find((r) => r.taxRate === rate)!;
         expect([row.netTotal, row.vatAmount, row.grossTotal].map(two)).toEqual([net, vat, gross]);
       }
-      // Net + the 0 % surcharge line; VAT; gross and the amount recorded as paid
+      // Net + the surcharge's net; VAT; gross and the amount recorded as paid
       // are the order total — the amount the payment and the proforma carry.
       expect([inv.netTotal, inv.taxTotal, inv.grossTotal, inv.paidTotal].map(two)).toEqual([
-        two(Number(v.net) + Number(SURCHARGE) - Number(v.discount ?? 0)),
+        two(Number(v.net) + Number(v.charged.surchargeNet) - (v.discountNets ?? []).reduce((sum, n) => sum + Number(n), 0)),
         v.tax,
         v.total,
         v.total,
@@ -660,19 +698,9 @@ describe('worked examples — §10.17 and §10.18 every document an order produc
         const current = v.lines
           .map((line, i) => ({ orderItemId: context.lines.find((l) => l.productId === line.productId)!.orderItemId, quantity: quantities[i]! }))
           .filter((c) => c.quantity > 0);
-        const complained = new Set((v.complaints ?? []).map((i) => context.lines.find((l) => l.productId === v.lines[i]!.productId)!.orderItemId));
         const refunds = caseDefaultRefunds({
-          vatMethod: context.vatMethod,
-          productsPaidTotal: context.productsPaidTotal,
-          discountTotal: context.discountTotal,
-          orderLines: context.lines.map((l) => ({
-            orderItemId: l.orderItemId,
-            unitNetPrice: l.unitNetPrice,
-            taxRate: l.taxRate,
-            purchasedQty: l.purchasedQty,
-            paidLineAmount: l.paidLineAmount.toFixed(2),
-            returnable: !complained.has(l.orderItemId),
-          })),
+          // As a settlement reads it, whether a line comes back by a return or a complaint.
+          ...refundOrderOf(context),
           earlier,
           current,
         });
@@ -697,6 +725,11 @@ describe('worked examples — §10.17 and §10.18 every document an order produc
         );
       }
       expect(credited).toEqual(v.credited);
+      const comeBack = v.lines.every((line, i) => v.returns.reduce((sum, quantities) => sum + quantities[i]!, 0) === line.quantity);
+      if (comeBack) {
+        // Every piece came back: the invoice keeps the surcharge, at the price the buyer chose.
+        expect(moneyDifference(inv.grossTotal, moneySum(credited.map(([gross]) => gross)))).toBe(SURCHARGE);
+      }
 
       // The admin CSV export.
       const csv = await h.app.inject({ method: 'GET', url: '/api/v1/admin/orders/export', cookies: ADMIN_COOKIE });
@@ -783,7 +816,7 @@ describe('worked examples — §10.17 and §10.18 every document an order produc
     const context = (await cradle.orderReturnContextPort.getReturnContext(order.id))!;
     expect([context.vatMethod, context.productsPaidTotal]).toEqual([null, '40.80']);
     const refunds = caseDefaultRefunds({
-      vatMethod: context.vatMethod,
+      vatMethod: null,
       productsPaidTotal: context.productsPaidTotal,
       discountTotal: context.discountTotal,
       orderLines: context.lines.map((l) => ({

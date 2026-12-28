@@ -16,6 +16,7 @@ export function newsletterSignupText(language: string): CmsNewsletterSignupText 
     consentReload: t('newsletter.signup.consentReload'),
     // Feature 200: read after a required topics heading, whose asterisk screen readers skip.
     required: t('newsletter.signup.required'),
+    topicsLegend: t('newsletter.signup.topicsLegend'),
     // Feature 200 (US3): the messages a block shows where it keeps its English default or none.
     pending: t('newsletter.signup.pending'),
     active: t('newsletter.signup.active'),

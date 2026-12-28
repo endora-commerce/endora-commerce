@@ -106,6 +106,7 @@ function service(options: { serializeFull?: () => Promise<unknown>; warnings?: (
     commandBus: bus,
     notificationKick: () => order.push('kick'),
     rfqService: { serializeFull },
+    quoteVisibility: { current: async () => null, sees: async () => true },
     salesRepAssignment: { canSeeOrganization: async () => true },
     catalogAvailability: { filterAvailable },
     // Spec 202 — the no-fixed-price marker, added after the commit; nothing is marked here.
@@ -151,7 +152,8 @@ describe('RfqAdminService — an operator write answers an error only when nothi
     const dto = 'quote' in result && 'warnings' in result ? result.quote : result;
     expect(dto).toBe(answer);
     expect(serializeFull).toHaveBeenCalledTimes(1);
-    expect(serializeFull).toHaveBeenCalledWith(TX_EM, quote, true);
+    // `specs/219-quote-base-document/` T011 — told its reader: the requesting administrator, never a boolean.
+    expect(serializeFull).toHaveBeenCalledWith(TX_EM, quote, expect.objectContaining({ audience: 'admin', visibleAmong: expect.any(Function) }));
     expect(order.indexOf('serialize')).toBeLessThan(order.indexOf('commit'));
     // The Command the bus ran is the write's own: its action, audit state and event unchanged.
     expect(committed).toEqual([

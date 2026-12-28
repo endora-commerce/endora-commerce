@@ -33,6 +33,9 @@ export function stockAdapter(ports: ImportExportPorts): ImportExportAdapter {
       const skuByProductId = new Map(products.map((p) => [p.id, p.sku]));
       const levels = await ports.inventoryStock.listStockForProducts([...skuByProductId.keys()]);
       return levels
+        // A row that does not count is left out (issue #3558): importing the file again would
+        // otherwise give a variant its own quantity, and the product would count per variant.
+        .filter((l) => l.counted !== false)
         .map<[string, string, string, string] | null>((l) => {
           const sku = skuByProductId.get(l.productId);
           if (!sku) return null;
@@ -46,6 +49,8 @@ export function stockAdapter(ports: ImportExportPorts): ImportExportAdapter {
     async importRows(records): Promise<BulkImportReport> {
       const errors: BulkImportRowError[] = [];
       const rows: StockLevelImportRow[] = [];
+      /** The file's index of each row handed on. */
+      const indexes: number[] = [];
 
       for (const [index, record] of records.entries()) {
         // The export prefixes an SKU a spreadsheet would read as a formula; the import drops it.
@@ -64,10 +69,17 @@ export function stockAdapter(ports: ImportExportPorts): ImportExportAdapter {
 
         const variantId = record['variant_id']?.trim() || null;
         rows.push({ productSku, variantId, onHand });
+        indexes.push(index);
       }
 
-      if (errors.length > 0) return { imported: 0, errors };
-      return ports.inventoryStockImport.importStockLevels(rows);
+      // The rows that can be stored are; the others are reported (issue #3558).
+      const report = await ports.inventoryStockImport.importStockLevels(rows);
+      return {
+        ...report,
+        errors: [...errors, ...report.errors.map((error) => ({ ...error, index: indexes[error.index]! }))].sort(
+          (a, b) => a.index - b.index,
+        ),
+      };
     },
   };
 }

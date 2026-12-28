@@ -25,8 +25,8 @@ import type { RatingSummaryService } from './rating-summary.service.js';
  * 1. the author's account row. Missing, deleted, blocked, anonymised or without an organisation
  *    confirms nothing;
  * 2. the author's own orders, in the organisation of **that row**, never of the review: under a system
- *    scope `orders` pins the read to the organisation it is given. The stored order comes first while
- *    it counts; another one may take over a badge that would drop, and may grant one after a payment.
+ *    scope `orders` pins the read to the organisation it is given. The stored order is asked about by
+ *    itself and stays while it counts; another one may take over a badge that would drop, and may grant one after a payment.
  *    A settlement restores a badge only for the stored order;
  * 3. a stored order of **another** organisation is read alone. No other order of that organisation is
  *    ever looked for, and a review that stores no order is not granted one here.
@@ -74,7 +74,13 @@ export const REVERIFY_EVENTS: readonly string[] = Object.freeze([...Object.keys(
 const uuid = z.string().uuid();
 const isUuid = (value: unknown): value is string => uuid.safeParse(value).success;
 
-/** What an event asks for, or null: a payload without an order id asks for nothing. */
+/**
+ * What an event asks for, or null: a payload without an order id asks for nothing.
+ *
+ * A payment announces both `payment.received.v1` and a payment status, so its order is re-checked
+ * twice. The second finds nothing to change. A `jobId` per order would not do: the queue keeps its
+ * last completed jobs and would drop a later event of the same order.
+ */
 export function reverifyRequestOf(eventName: string, payload: unknown): ReverifyRequest | null {
   const event = (payload ?? {}) as { orderId?: unknown; to?: unknown };
   if (!isUuid(event.orderId)) return null;

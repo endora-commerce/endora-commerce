@@ -1,6 +1,10 @@
 {
   "errors.CANNOT_DEMOTE_LAST_ADMIN": "To jedyny administrator w tej organizacji, a organizacja zawsze musi mieć co najmniej jednego — po odebraniu mu tej roli nikt nie mógłby zarządzać użytkownikami, adresami ani akceptacjami. Najpierw nadaj rolę administratora innemu użytkownikowi, a potem tę rolę będzie można zmienić.",
   "errors.CANNOT_REMOVE_LAST_ADMIN": "To jedyny administrator w tej organizacji, a organizacja zawsze musi mieć co najmniej jednego — po jego usunięciu nikt nie mógłby zarządzać użytkownikami, adresami ani akceptacjami. Najpierw nadaj rolę administratora innemu użytkownikowi, a potem tego będzie można usunąć.",
+  "errors.COMMUNICATION_CONSENT_LINK_INVALID": "Ten link już nie działa. Zaloguj się, aby wybrać, jakie e-maile otrzymujesz.",
+  "errors.COMMUNICATION_CONSENT_ON_BEHALF_REFUSED": "Tej zgody może udzielić tylko klient. Nie można jej udzielić w sesji otwartej w jego imieniu.",
+  "errors.COMMUNICATION_CONSENT_PURPOSE_UNAVAILABLE": "Tej zgody nie można teraz udzielić. Spróbuj ponownie później.",
+  "errors.COMMUNICATION_CONSENT_TEXT_CHANGED": "Treść tej zgody zmieniła się od czasu otwarcia strony. Przeczytaj aktualną treść i wyraź zgodę ponownie.",
   "errors.CUSTOMER_ALREADY_DELETED": "To konto klienta zostało już usunięte, więc ta operacja nie jest dla niego dostępna. Usunięte konto można przywrócić, dopóki nie minie okres na jego przywrócenie.",
   "errors.CUSTOMER_AUTHENTICATION_THROTTLED": "Dla tego konta podjęto zbyt wiele prób, dlatego kolejne są wstrzymane na kilka minut. Odczekaj chwilę i spróbuj ponownie.",
   "errors.CUSTOMER_AUTHENTICATION_UNAVAILABLE": "Logowanie jest chwilowo niedostępne. Spróbuj ponownie za chwilę.",
@@ -40,5 +44,11 @@
   "actions.openCustomerGroups.keywords": "klient, grupa, segment",
   "module.name": "Konta klientów",
   "module.description": "Konta klientów (B2B), w tym przynależność do organizacji i rola.",
-  "module.nonDeactivatableReason": "Tożsamość, pod którą loguje się kupujący; bez niej nie istnieje żadna ścieżka po stronie klienta — rejestracja, logowanie, koszyk, zamówienie ani konto."
+  "module.nonDeactivatableReason": "Tożsamość, pod którą loguje się kupujący; bez niej nie istnieje żadna ścieżka po stronie klienta — rejestracja, logowanie, koszyk, zamówienie ani konto.",
+  "communicationConsents.notice": "Zgodę można wycofać w każdej chwili: linkiem w każdym e-mailu albo na swoim koncie. Nie wpływa to na wiadomości wysłane wcześniej. {company} jest administratorem Twoich danych osobowych.",
+  "settingGroups.customer_accounts.name": "Zgody na e-maile",
+  "settingLabels.customer_accounts.consent_sender_name.name": "Pełna nazwa nadawcy",
+  "settingLabels.customer_accounts.consent_sender_name.description": "Klient widzi ją jako nadawcę i administratora swoich danych. Bez niej nic nie wyjdzie; zmiana wstrzyma zgody.",
+  "settingLabels.customer_accounts.consent_privacy_policy_url.name": "Adres polityki prywatności",
+  "settingLabels.customer_accounts.consent_privacy_policy_url.description": "Pełny adres internetowy, widoczny pod każdą zgodą. Dopóki jest pusty, sklep nie pyta o zgodę i nic nie wysyła."
 }

@@ -10,7 +10,7 @@ import {
   teardownBackendServer,
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
-import { cmsPageSeeder, type CmsPageSeeder } from '../../integration/url_redirects/helpers.js';
+import { cmsPageSeeder, confineReconcile, type CmsPageSeeder } from '../../integration/url_redirects/helpers.js';
 import { URL_REDIRECTS_COMPILE_QUEUE } from '../../../../packages/modules/url_redirects/dist/backend/services/compile-service.js';
 import { startCompileWorker } from '../../../../packages/modules/url_redirects/dist/backend/workers/compile.worker.js';
 import {
@@ -228,6 +228,8 @@ describe('url_redirects off-state — tester, workers and automatic redirects (2
        values (?, ?, '{"en-US":"213 off-state"}'::jsonb, 'en-US', '["en-US"]'::jsonb, '["PLN"]'::jsonb, 'PLN', true, false, now(), now())`,
       [channelId, `uro-${tag}`],
     );
+    // The reconcile runs here (a pass, and the drain job once back on): this file's channel and page only.
+    confineReconcile(h, { channelIds: [channelId], ownIds: () => [pageId] });
     pages = cmsPageSeeder(h, [channelId]);
   }, 60_000);
 
@@ -276,9 +278,9 @@ describe('url_redirects off-state — tester, workers and automatic redirects (2
     const attach = (worker: Worker): void => {
       workers.push(defineModuleWorker('url_redirects', worker as never) as unknown as Worker);
     };
-    const log = { error: () => undefined };
+    const log = { warn: () => undefined, error: () => undefined };
     try {
-      startCompileWorker({ connection: connect(), prefix, attach: attach as never, log, run: async () => void (ran.compile += 1) });
+      startCompileWorker({ connection: connect(), prefix, attach: attach as never, log, run: async () => void (ran.compile += 1), failed: async (_channelId: string, at: Date) => at });
       await startReconcileWorker({ connection: connect(), prefix, queue: queues.reconcile as never, attach: attach as never, log, run: async () => void (ran.reconcile += 1) });
       startTestRunWorker({ connection: connect(), prefix, attach: attach as never, log, run: async () => void (ran.testRun += 1) });
       await startMaintenanceWorker({ connection: connect(), prefix, queue: queues.maintenance as never, attach: attach as never, log, process: async () => void (ran.maintenance += 1) });

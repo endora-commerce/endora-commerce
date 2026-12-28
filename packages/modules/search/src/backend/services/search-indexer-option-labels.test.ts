@@ -97,6 +97,7 @@ function indexer(loads: { listByFlag: number }): SearchIndexer {
     categories: {
       listAssignmentsForProducts: async () => [],
       listProductIdsInSubtree: async () => [PRODUCT_ID, PRODUCT_ID, PRODUCT_ID],
+      listProductIdsInSubtrees: async () => [PRODUCT_ID, PRODUCT_ID, PRODUCT_ID],
     },
     channelMembership: {
       listEntityIdsForChannel: async () => ({ entityIds: [PRODUCT_ID], total: 1 }),

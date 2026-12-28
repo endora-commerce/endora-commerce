@@ -56,6 +56,21 @@ export interface MigratorDrivingTest {
 
 export const MIGRATOR_DRIVING_TESTS: readonly MigratorDrivingTest[] = [
   {
+    path: 'test/integration/payment_methods/surcharge-currency-migration.test.ts',
+    reason:
+      'Issue #2467 provisional upgrade proof: reverts the surcharge currency migration, seeds ' +
+      'persisted legacy methods, and drives the registered migrator through successful backfill ' +
+      'and transactional refusal without changing migration policy.',
+  },
+  {
+    path: 'test/integration/customers/drop-customer-addresses-migration.test.ts',
+    reason:
+      'Spec 173 release 2 T-M1: reverts the customers drop of customer_addresses, seeds live, ' +
+      'refused and soft-deleted rows, and drives the registered migrator through the refusal ' +
+      '(schema, rows and pending state unchanged) and through the drop. The migration is the ' +
+      'thing under test.',
+  },
+  {
     path: 'test/integration/catalog/attributes-migration-parity.test.ts',
     reason:
       'Feature 061 SC-001 parity: reverts the attributes-on-custom-fields migration, seeds ' +
@@ -92,5 +107,13 @@ export const MIGRATOR_DRIVING_TESTS: readonly MigratorDrivingTest[] = [
       'own clone (deploymentDatabase), so module:install has a pending overlay migration to ' +
       'apply, then walks install, status, both off-switches, both uninstalls, boot and migrate. ' +
       'The overlay module\'s lifecycle over its table is the thing under test.',
+  },
+  {
+    path: 'test/integration/quote_requests/base-quote-chain-migration.test.ts',
+    reason:
+      'Spec 219 T006: reverts and re-applies the quote_requests base_quote_chain migration on ' +
+      'committed rows, statement by statement on one connection while others commit resubmits ' +
+      'and hold the table, to prove the backfill, the second pass, the lock timeout and down()\'s ' +
+      'refusal. The migration is the thing under test.',
   },
 ];

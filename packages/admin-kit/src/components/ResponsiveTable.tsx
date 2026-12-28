@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { ArrowDown, ArrowUp, ChevronsUpDown } from 'lucide-react';
 import {
   Table,
   TableBody,
@@ -7,11 +8,18 @@ import {
   TableHeader,
   TableRow,
 } from '../ui/table.js';
+import { cn } from '../lib/utils.js';
 import { useViewportTier } from './hooks/useViewportTier.js';
 
 export interface ResponsiveColumn<T> {
   id: string;
   header: ReactNode;
+  /**
+   * Keeps the header for a screen reader only, for a column whose cells need no
+   * caption (buttons, a checkbox): the table hides its text, and a card on a
+   * phone shows neither the text nor the colon after it.
+   */
+  headerHidden?: boolean;
   /** Shown in the card headline on mobile. At least one column must be primary. */
   primary?: boolean;
   /** Omitted from the card headline; still shown in the desktop table. */
@@ -25,6 +33,20 @@ export interface ResponsiveColumn<T> {
    */
   meta?: (row: T) => ReactNode;
   className?: string;
+  /**
+   * What the list is sorted by when this column's header is pressed (issue
+   * #502). The header becomes a button only when the table also has
+   * `onSortChange`, so naming a key changes nothing for a list that does not
+   * ask for sorting. The first press sorts ascending, the next one turns it
+   * round. A column with `headerHidden` never sorts.
+   */
+  sortKey?: string;
+}
+
+/** What a list is sorted by, and which way. */
+export interface TableSort {
+  key: string;
+  dir: 'asc' | 'desc';
 }
 
 export interface ResponsiveTableProps<T> {
@@ -46,6 +68,14 @@ export interface ResponsiveTableProps<T> {
    * stays what says so; the tint is never the only sign.
    */
   isRowSelected?: (row: T) => boolean;
+  /** The sort the rows on screen are in: its column says so (`aria-sort`). Read only with `onSortChange`. */
+  sort?: TableSort | null;
+  /**
+   * Turns the headers of the columns with a `sortKey` into buttons. The table
+   * sorts nothing itself: the list asks for its rows again. A phone shows cards,
+   * which have no headers, so a list that sorts keeps another control for it.
+   */
+  onSortChange?: (next: TableSort) => void;
 }
 
 export function ResponsiveTable<T>(props: ResponsiveTableProps<T>): ReactNode {
@@ -59,6 +89,8 @@ export function ResponsiveTable<T>(props: ResponsiveTableProps<T>): ReactNode {
     mode = 'auto',
     label,
     isRowSelected,
+    sort,
+    onSortChange,
   } = props;
   const selectedState = (row: T): 'selected' | undefined => (isRowSelected?.(row) ? 'selected' : undefined);
   const tier = useViewportTier();
@@ -79,11 +111,16 @@ export function ResponsiveTable<T>(props: ResponsiveTableProps<T>): ReactNode {
       <Table aria-label={label}>
         <TableHeader>
           <TableRow>
-            {columns.map((col) => (
-              <TableHead key={col.id} className={col.className}>
-                {col.header}
-              </TableHead>
-            ))}
+            {columns.map((col) => {
+              if (col.sortKey !== undefined && onSortChange && !col.headerHidden) {
+                return <SortableHead key={col.id} column={col} sortKey={col.sortKey} sort={sort ?? null} onSortChange={onSortChange} />;
+              }
+              return (
+                <TableHead key={col.id} className={col.className}>
+                  {col.headerHidden ? <span className="sr-only">{col.header}</span> : col.header}
+                </TableHead>
+              );
+            })}
             {renderActions ? <TableHead className="w-[1%]" /> : null}
           </TableRow>
         </TableHeader>
@@ -150,7 +187,7 @@ export function ResponsiveTable<T>(props: ResponsiveTableProps<T>): ReactNode {
             .filter((c) => !c.primary && !c.hideOnMobile)
             .map((col) => (
               <div key={col.id} className="text-sm text-muted-foreground">
-                <span className="font-medium text-foreground">{col.header}: </span>
+                <span className={col.headerHidden ? 'sr-only' : 'font-medium text-foreground'}>{col.header}: </span>
                 {col.render(row)}
               </div>
             ))}
@@ -160,5 +197,41 @@ export function ResponsiveTable<T>(props: ResponsiveTableProps<T>): ReactNode {
         </div>
       ))}
     </div>
+  );
+}
+
+/**
+ * A header that sorts, after the ARIA sortable table pattern: `aria-sort` is on
+ * the one column the rows are sorted by, the button's name stays the header's
+ * own text, and the arrow repeats for the eye what `aria-sort` says.
+ */
+function SortableHead<T>(props: {
+  column: ResponsiveColumn<T>;
+  sortKey: string;
+  sort: TableSort | null;
+  onSortChange: (next: TableSort) => void;
+}): ReactNode {
+  const { column, sortKey, sort, onSortChange } = props;
+  const dir = sort?.key === sortKey ? sort.dir : null;
+  const next = dir === 'asc' ? 'desc' : 'asc';
+  const Icon = dir === null ? ChevronsUpDown : dir === 'asc' ? ArrowUp : ArrowDown;
+  return (
+    <TableHead
+      className={column.className}
+      {...(dir === null ? {} : { 'aria-sort': dir === 'asc' ? ('ascending' as const) : ('descending' as const) })}
+    >
+      <button
+        type="button"
+        onClick={(): void => onSortChange({ key: sortKey, dir: next })}
+        className={cn(
+          '-mx-1 inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-[var(--r-sm)] px-1 text-left font-medium',
+          'transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+          dir !== null && 'text-foreground',
+        )}
+      >
+        {column.header}
+        <Icon size={14} aria-hidden="true" className={cn('shrink-0', dir === null && 'opacity-60')} />
+      </button>
+    </TableHead>
   );
 }

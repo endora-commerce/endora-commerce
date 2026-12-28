@@ -12,11 +12,12 @@ import { apiMutate } from './mutations';
  * Feature 170 — the storefront's calls to the `forms` module's public API
  * (`specs/170-forms-module/` contracts/public-api.md §1–§3, research R-21).
  *
- * - **The read** is anonymous and shared: a form's public definition is the same for every viewer
+ * - **The read** asks anonymously first: a form's public definition is the same for every viewer
  *   (signed-in-only is decided by the block with the viewer), so it is cached in the Data Cache
  *   under the form's tag — dropped by the backend on publish, close, reopen and delete — and
  *   revalidated within 60 s whatever happens to that call. Every state of a form is a `200`, so a
- *   cached answer is always replaced by the next one.
+ *   cached answer is always replaced by the next one. A store open to signed-in customers only
+ *   refuses that read; `apiGet` then repeats it with the buyer's session and caches nothing.
  * - **The submission** forwards the shopper's session, so a signed-in customer's entry is
  *   attributed to them (FR-045), and their address, so the backend's per-address limit counts the
  *   shopper rather than the storefront (FR-041). Every answer becomes one outcome the handler speaks.
@@ -28,13 +29,9 @@ export const FORMS_PUBLIC_API_PATH = '/api/v1/storefront/forms';
 export async function getPublicForm(formId: string, ctx: RequestContext): Promise<PublicFormDefinition> {
   // The language rides on the URL as well as `Accept-Language`, so each language has its own entry.
   const query = ctx.locale ? `?language=${encodeURIComponent(ctx.locale)}` : '';
-  const anonymous: RequestContext = {
-    ...(ctx.salesChannelCode !== undefined ? { salesChannelCode: ctx.salesChannelCode } : {}),
-    ...(ctx.locale !== undefined ? { locale: ctx.locale } : {}),
-  };
   const response = await apiGet<{ data: PublicFormDefinition }>(
     `${FORMS_PUBLIC_API_PATH}/${encodeURIComponent(formId)}${query}`,
-    anonymous,
+    ctx,
     { revalidate: 60, tags: [FORMS_STOREFRONT_CACHE_TAGS.form(formId)] },
   );
   return response.data;

@@ -1436,10 +1436,11 @@ nieuzgodnione**. Zapytanie ofertowe bez żadnej ceny jest pokazywane jako `—` 
 nic nie dodaje do wyliczanej wartości.
 **Zapytanie ofertowe pokazuje moduł Zapytania ofertowe**: powiązanie zapytania
 i lista zapytań do powiązania wymagają `rfqs:handle` — uprawnienia, z którym
-ten moduł odczytuje zapytanie — oprócz `crm:write`; bez niego odpowiedzią jest
-`403`. Osoba, która czyta szansę bez `rfqs:handle`, widzi, że zapytanie
-ofertowe jest powiązane, i nic poza tym; jest ono na liście jako niedostępne.
-Usunięcie powiązania wymaga tylko `crm:write`.
+ten moduł zmienia zapytanie — oprócz `crm:write`; bez niego odpowiedzią jest
+`403`. Osoba, która czyta szansę bez `rfqs:read` i bez `rfqs:handle`, widzi, że
+zapytanie ofertowe jest powiązane, i nic poza tym; jest ono na liście jako
+niedostępne. Osoba z samym `rfqs:read` widzi powiązane zapytanie, ale nie może
+powiązać nowego. Usunięcie powiązania wymaga tylko `crm:write`.
 Przełącznik „podążaj za statusem szansy” nic dla niego nie znaczy: zapytanie
 ofertowe zachowuje własny status.
 
@@ -1529,8 +1530,9 @@ pustej konfiguracji wartość wyliczana wynosi 0.
 | `PUT /api/v1/admin/crm/value-counting-statuses` | `crm:configure` | Zastąpienie zbioru: `{ "order": ["paid", "completed"], "quoteRequest": ["Approved"] }`. |
 
 `order` zawiera kody statusów zamówień; `quoteRequest` — dowolne z `Created
-from admin`, `Pending`, `Canceled`, `Approved`, `Completed`, `Expired`.
-Bieżący zbiór to `valueCountingStatuses` w odpowiedzi
+from admin`, `Pending`, `Canceled`, `Approved`, `Completed`, `Expired`,
+`Superseded`. Oferta `Superseded` liczy się tylko wtedy, gdy ten status jest
+wybrany; jego pojawienie się nie zmienia zapisanego zbioru. Bieżący zbiór to `valueCountingStatuses` w odpowiedzi
 `GET /api/v1/admin/crm/workflow`.
 
 Punkt końcowy odpowiada **202**: zbiór jest zapisany, a każda szansa z
@@ -1577,8 +1579,8 @@ Na ekranie szansy sprzedażowej:
   uprawnienia `crm:write` wyszukuje zapytania ofertowe organizacji po numerze
   i wiąże je albo odłącza. Wyszukiwarka podpowiada zapytania otwarte; zamknięte
   znajdziesz, wpisując jego pełny numer. Powiązanie wymaga także
-  `rfqs:handle`; bez niego sekcja informuje o tym, zamiast pokazywać
-  wyszukiwarkę.
+  `rfqs:handle` (`rfqs:read` nie wystarcza); bez niego sekcja informuje o tym,
+  zamiast pokazywać wyszukiwarkę.
 - **Wartość**, w panelu informacji po prawej — kwota oraz informacja, czy
   jest *wpisana ręcznie*, czy jest to *wartość wyliczana*; jeden przycisk przełącza między nimi. Przy wartości
   wyliczanej widać każdy dokument **pominięty** w sumie, wraz z powodem, oraz
@@ -1726,6 +1728,7 @@ w **CRM → Konfiguracja** (`crm:configure`):
 | `rejected` | klient odrzuca ofertę | *Przegrana* |
 | `canceled` | operator anuluje ofertę, którą klient widział | *Przegrana* |
 | `draft_discarded` | operator anuluje nigdy nieudostępniony szkic | *Szkic odrzucony* (bez wyniku) |
+| `superseded` | oferta zostaje zamknięta ze statusem *Zastąpione* przez udostępnienie nowszej oferty utworzonej na jej bazie | *Zastąpiona* (bez wyniku) |
 | `expired` | oferta wygasa | *Oferta wygasła* (przegrana) |
 
 Inny moduł może dodać własny wyzwalacz. Wyzwalacz bez etapu niczego nie przesuwa. Każde
@@ -1740,6 +1743,20 @@ przejścia z każdego otwartego etapu, których mapowanie potrzebuje. Etap, któ
 tym samym kodem, jest używany i nie jest zmieniany. Wyłączenie i ponowne włączenie trybu niczego
 nie zakłada, nawet jeśli założony etap usunięto. Etapu, na który wskazuje wyzwalacz, nie można
 usunąć (`409 CRM_STATUS_IN_TRIGGER_MAPPING`).
+
+**`superseded` w instalacji, która włączyła tryb, zanim ten wyzwalacz powstał: zmapuj go ręcznie.**
+Tylko pierwsze włączenie mapuje `superseded` na etap *Zastąpiona*. Tam, gdzie tryb był już raz
+włączony — zanim ten wyzwalacz doszedł — etap istnieje, ale wyzwalacz pozostaje niezmapowany, a
+szansa zastąpionej oferty nie przesuwa się, dopóki administrator nie zmapuje go na zakładce
+*Wyzwalacze ofert*. Tak samo jest, gdy istnieje etap o kodzie `superseded` innego rodzaju niż
+*zamknięta — bez wyniku*: zakładanie zostawia wyzwalacz niezmapowany.
+
+**Oferta utworzona na podstawie innej** (zob. stronę modułu Zapytania ofertowe) dostaje własną szansę,
+jak każda nowa oferta, i nigdy nie dołącza do szansy swojej oferty bazowej. Gdy jej udostępnienie
+zamyka ofertę bazową, wyzwalacz `superseded` przesuwa szansę oferty bazowej, jeden raz; pominięte
+przesunięcie zostaje później zastosowane przez nadrabianie w tle, na podstawie statusu oferty.
+Szansa już zamknięta — także wygrana, dla oferty zaakceptowanej przez klienta — nie jest
+przesuwana.
 
 **Zamknięta — bez wyniku** to czwarty rodzaj etapu, obok otwartego, wygranej i przegranej: zamyka
 szansę ani jako wygraną, ani jako przegraną (*Zastąpiona*, *Szkic odrzucony*). Etap tego rodzaju
@@ -2101,7 +2118,7 @@ albo którego nie możesz zobaczyć — *Produkt niedostępny* /
 *Projekt niedostępny* — zarówno w zapisanym tekście, jak i w polu otwartym
 do edycji; to, czego nie widzisz, jest zapisywane z powrotem bez zmian. Nazwę
 widzi tylko osoba, która mogłaby otworzyć sam cel: numer zamówienia wymaga
-`orders:read`, numer zapytania ofertowego — `rfqs:handle`, numer zadania —
+`orders:read`, numer zapytania ofertowego — `rfqs:read` albo `rfqs:handle`, numer zadania —
 `tasks:read`, numer szansy sprzedażowej — `crm:read`, numer projektu —
 `projects:read` i widoczności samego projektu, a nazwa produktu —
 `catalog:read`.
@@ -2127,9 +2144,9 @@ Projekty** — tę samą, którą oferują moduły Projekty i Zadania:
   tego modułu;
 - **Projekty** — każdy, który możesz zobaczyć, po numerze albo tytule;
 - każda grupa poza *Szansami sprzedażowymi* tylko dla roli, która ma także
-  uprawnienie, z jakim czyta ją jej moduł — `orders:read`, `rfqs:handle`,
+  uprawnienie, z jakim czyta ją jej moduł — `orders:read`, `rfqs:read` albo `rfqs:handle`,
   `tasks:read`, `projects:read` — i tylko wtedy, gdy ten moduł jest włączony.
-  Rola bez żadnego z tych czterech uprawnień nie widzi przycisku, a więc nie
+  Rola bez żadnego z tych uprawnień nie widzi przycisku, a więc nie
   widzi też grupy *Szanse sprzedażowe*.
 
 Znacznik wpisany albo wklejony ręcznie jest zapisywany bez żadnego z tych
@@ -2143,7 +2160,7 @@ klawiatury:
 | Wpisz | Aby wspomnieć | Dostępne dla |
 | --- | --- | --- |
 | `@` | **osobę** — użytkownika Admin UI, który może czytać szanse sprzedażowe | każdego, kto pisze tekst |
-| `@@` | **dokument** — zamówienie albo zapytanie ofertowe organizacji tej szansy, zadanie, szansę sprzedażową albo projekt — z pogrupowanej listy opisanej wyżej | każdemu, kto pisze tekst — grupa szans sprzedażowych jest oferowana zawsze; zamówienia, zapytania ofertowe, zadania i projekty tylko roli, która ma także odpowiednio `orders:read`, `rfqs:handle`, `tasks:read` albo `projects:read` |
+| `@@` | **dokument** — zamówienie albo zapytanie ofertowe organizacji tej szansy, zadanie, szansę sprzedażową albo projekt — z pogrupowanej listy opisanej wyżej | każdemu, kto pisze tekst — grupa szans sprzedażowych jest oferowana zawsze; zamówienia, zapytania ofertowe, zadania i projekty tylko roli, która ma także odpowiednio `orders:read`, `rfqs:read` albo `rfqs:handle`, `tasks:read` albo `projects:read` |
 | `@@@` | **produkt** | roli, która ma także `catalog:read` |
 
 Wpisz `@` na początku tekstu albo po spacji, a lista otworzy się **tam, gdzie
@@ -2465,8 +2482,9 @@ widoczną niezależnie od otwartej karty.
 **Panel boczny ekranu zapytania ofertowego zawiera taki sam panel**, dla zapytania
 ofertowego: pokazuje szansę, z którą jest ono powiązane, albo — osobie z
 `crm:write` — *Powiąż z szansą* i *Utwórz szansę*, które niosą zapytanie
-ofertowe zamiast zamówienia. Kto jest na tym ekranie, ma `rfqs:handle`, którego
-wymaga powiązanie zapytania ofertowego. Gdy moduł Zapytań ofertowych jest
+ofertowe zamiast zamówienia. Powiązanie zapytania ofertowego wymaga `rfqs:handle`:
+osoba czytająca zapytanie z samym `rfqs:read` widzi powiązaną szansę i nie dostaje
+żadnej z tych akcji. Gdy moduł Zapytań ofertowych jest
 wyłączony, nie ma ani tego ekranu, ani panelu; panel zamówienia działa bez
 zmian.
 
@@ -2477,7 +2495,7 @@ wywołujący nie może zobaczyć, daje `404 CRM_DOCUMENT_NOT_FOUND` — tę sam�
 odpowiedź w obu przypadkach, niezależnie od tego, czy jest powiązane. Rodzaj
 inny niż rodzaj dokumentu daje `422`.
 `…/documents/quote_request/{quoteRequestId}/opportunity` odpowiada tak samo dla
-zapytania ofertowego i wymaga `crm:read` oraz `rfqs:handle`; gdy moduł Zapytań
+zapytania ofertowego i wymaga `crm:read` oraz `rfqs:read` albo `rfqs:handle`; gdy moduł Zapytań
 ofertowych jest wyłączony, odpowiada `503 MODULE_DISABLED` — każdemu. Formularz
 tworzenia przyjmuje w adresie `linkDocumentKind=order` albo `quote_request` i
 `linkDocumentId=<id dokumentu>` obok `organizationId`.
@@ -2731,8 +2749,9 @@ szansy.
 - **Edycja, która trafi na równoczesną zmianę pól dodatkowych**, jest ponownie
   walidowana i powtarzana. Hooki działają raz, dla próby, która zapisuje.
 - **Edycja, która niczego nie zmienia**, nie tworzy wpisu i nie zmienia wersji,
-  ale jej hooki `beforeCommit` nadal się uruchamiają, a wiersze outboxa nadal
-  są zapisywane, z pustymi `changedFields` i `changedCustomFields`.
+  ale jej hooki `beforeCommit` nadal się uruchamiają, z pustymi `changedFields`
+  i `changedCustomFields`. Handler `afterCommit` dostaje powiadomienie tylko
+  wtedy, gdy taki hook zgłosił własny zapis.
 - **Żaden inny zapis CRM nie jest dostępny dla hooków** — zmiana statusu,
   przypisanie, etykiety, powiązania, notatki i wiadomości, wydarzenia,
   załączniki i usunięcie. Hook zarejestrowany na którymś z nich jest odrzucany
@@ -2782,7 +2801,7 @@ Szansa otwiera się z samym `crm:read` — wtedy powiązane zamówienie albo
 zapytanie ofertowe jest na liście jako niedostępne, a zamówienia i produkty
 wspomniane w tekstach nie są nazywane. `orders:read` pokazuje powiązane albo
 wspomniane zamówienie i pozwala je powiązać; `rfqs:handle` robi to samo dla
-zapytania ofertowego; `catalog:read` nazywa wspomniany produkt. Dokument
+zapytania ofertowego, a `rfqs:read` je pokazuje, nie pozwalając go powiązać; `catalog:read` nazywa wspomniany produkt. Dokument
 pominięty w wartości wyliczanej jest nazywany na tej samej zasadzie. Sama
 wartość jest własną liczbą szansy i widzi ją każdy, kto może czytać szansę.
 
@@ -2802,7 +2821,7 @@ której się wybiera.
 | `GET /api/v1/admin/crm/lookups/mentionable?q=…&organizationId=…` | `crm:write` | Aktywni administratorzy z uprawnieniem `crm:read` — osoby, które można wspomnieć w tekście: `id`, `name`. |
 | `GET /api/v1/admin/crm/lookups/contacts?organizationId=…&q=…` | `crm:write` | Członkowie jednej organizacji widocznej dla pytającego: `id`, `name`, `email`. |
 | `GET /api/v1/admin/crm/lookups/quote-requests?organizationId=…&q=…` | `crm:write` i `rfqs:handle` | Zapytania ofertowe jednej organizacji widocznej dla pytającego, które można powiązać: otwarte oraz to, którego numer wpisano w całości. `id`, `number`, `status`. Gdy moduł Zapytania ofertowe jest wyłączony, odpowiedzią jest `503`. |
-| `GET /api/v1/admin/crm/lookups/documents?opportunityId=…&q=…` | `crm:write` | Lista dokumentów pod `@@`: `{ "groups": [{ "kind": "order" \| "quote_request" \| "task" \| "opportunity" \| "project", "items": [{ "id", "label", "sublabel"? }] }] }`, najwyżej dziesięć w grupie, w tej kolejności. Zamówienia i zapytania ofertowe organizacji szansy (`organizationId=…` zamiast tego, zanim szansa powstanie); zadania, szanse sprzedażowe i projekty widoczne dla pytającego, z tytułem w `sublabel`. Grupa `opportunity` jest obecna zawsze; każda inna tylko dla pytającego z odpowiednio `orders:read`, `rfqs:handle`, `tasks:read` albo `projects:read` i tylko wtedy, gdy jej moduł jest włączony. Szansa niedostępna dla pytającego daje `404`. Ten sam kształt co `GET /api/v1/admin/projects/lookups/documents` modułu Projekty. |
+| `GET /api/v1/admin/crm/lookups/documents?opportunityId=…&q=…` | `crm:write` | Lista dokumentów pod `@@`: `{ "groups": [{ "kind": "order" \| "quote_request" \| "task" \| "opportunity" \| "project", "items": [{ "id", "label", "sublabel"? }] }] }`, najwyżej dziesięć w grupie, w tej kolejności. Zamówienia i zapytania ofertowe organizacji szansy (`organizationId=…` zamiast tego, zanim szansa powstanie); zadania, szanse sprzedażowe i projekty widoczne dla pytającego, z tytułem w `sublabel`. Grupa `opportunity` jest obecna zawsze; każda inna tylko dla pytającego z odpowiednio `orders:read`, `rfqs:read` albo `rfqs:handle`, `tasks:read` albo `projects:read` i tylko wtedy, gdy jej moduł jest włączony. Szansa niedostępna dla pytającego daje `404`. Ten sam kształt co `GET /api/v1/admin/projects/lookups/documents` modułu Projekty. |
 
 Waluty proponowane przy tworzeniu szansy to te, w których sprzedają aktywne
 kanały sprzedaży.

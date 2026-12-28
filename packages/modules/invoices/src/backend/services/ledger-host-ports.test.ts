@@ -12,6 +12,7 @@ function invoiceRow(overrides: Partial<Invoice> = {}): Invoice {
     status: 'pending',
     total: '100.00',
     paidTotal: '0.00',
+    createdAt: new Date(),
     ...overrides,
   } as Invoice;
 }

@@ -109,7 +109,7 @@ describe('the pending notifier', () => {
         titleMessage: { scope: 'product_reviews', key: 'notifications.pending.title', params: { product: 'Oak chair', channel: 'Retail PL' } },
         body: 'The oldest review waiting for moderation was written on 2026-12-19.',
         bodyMessage: { scope: 'product_reviews', key: 'notifications.pending.body', params: { oldest: '2026-12-19' } },
-        linkPath: null,
+        linkPath: '/product-reviews',
         sourceModuleId: 'product_reviews',
       },
     ]);

@@ -22,7 +22,9 @@ import {
 } from '../../helpers/order-minimum-fixture.js';
 import { checkOutBasket, whenOrderCreatedSettled } from '../../helpers/quote-conversion.js';
 import { Category } from '../../helpers/package-entities.js';
+import { readSitemap } from '../../helpers/sitemap.js';
 import { clearProductScopes, errorBodyOf, setChannelStatus } from '../../helpers/product-scope-fixture.js';
+import { assignCategoriesToRestrictedChannels } from '../../helpers/category-channel-assignment.js';
 
 /**
  * Feature 163, Phase 24 (T145) — the SC-007 sweep: every consumer of availability
@@ -213,6 +215,8 @@ const SEED_WAREHOUSE_ID = '00000000-0000-4000-8000-00000000d017';
     const category = em.create(Category, { name: `Sweep ${RUN}`, slug: facetCategory });
     await em.persist(category).flush();
     facetCategoryId = category.id;
+    // Issue #2680 — seeded directly, so not bound to the harness's channels by the create path.
+    await assignCategoriesToRestrictedChannels(em, [category.id]);
     await sql(
       `insert into product_categories (product_id, category_id) values (?, ?), (?, ?), (?, ?)`,
       [on.id, facetCategoryId, off.id, facetCategoryId, archived.id, facetCategoryId],
@@ -370,18 +374,10 @@ const SEED_WAREHOUSE_ID = '00000000-0000-4000-8000-00000000d017';
       row: '9',
       seam: 'sitemap',
       check: async () => {
-        const regen = await h.app.inject({
-          method: 'POST',
-          url: `/api/v1/admin/seo/sitemap/${RETAIL}/regenerate`,
-          cookies: ADMIN,
-          headers: CHANNEL,
-        });
-        expect(regen.statusCode, regen.body).toBe(200);
-        const res = await h.app.inject({ method: 'GET', url: '/api/v1/catalog/sitemap.xml', headers: CHANNEL });
-        expect(res.statusCode).toBe(200);
-        expect(res.body).toContain(`/p/${slug(on)}`);
-        expect(res.body).not.toContain(`/p/${slug(off)}`);
-        expect(res.body).not.toContain(`/p/${slug(archived)}`);
+        const sitemap = await readSitemap(h.app, RETAIL, { rebuild: true });
+        expect(sitemap).toContain(`/p/${slug(on)}`);
+        expect(sitemap).not.toContain(`/p/${slug(off)}`);
+        expect(sitemap).not.toContain(`/p/${slug(archived)}`);
       },
     },
     {

@@ -1,6 +1,8 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   MEGAMENU_LABEL_INHERITING_KINDS,
+  resolveScopeLanguage,
+  toScopeChannel,
   type MegamenuAlignment,
   type MegamenuAssetKind,
   type MegamenuAudience,
@@ -9,6 +11,7 @@ import {
   type MegamenuIconPosition,
   type MegamenuItemKind,
   type MegamenuPresentation,
+  type CatalogCategoryRecord,
   type ResolvedMegamenu,
 } from '@endora-commerce/contracts';
 import type { AudiencedItem } from './audience.js';
@@ -167,9 +170,57 @@ export class StorefrontResolver {
     return {
       language,
       fallbackLanguage: channel.defaultLanguage,
-      categories: categories ? indexCategories(categories) : null,
+      categories: categories ? await this.channelCategoryIndex(categories, channel, language) : null,
       pages: new Map(links.map((link) => [link.id, { name: link.name, url: link.url }])),
     };
+  }
+
+  /**
+   * Issue #2680 — the catalogue's live categories the menu's channel shows (the catalogue's channel
+   * rule, asked of its port), indexed with their keys: a link to any other is left out, as one to
+   * an inactive category is, and a tree below a category the channel does not show is empty.
+   */
+  private async channelCategoryIndex(
+    categories: readonly CatalogCategoryRecord[],
+    channel: ResolvedChannel,
+    language: string,
+  ): Promise<CategoryIndex> {
+    const served = await this.ports.categories.servedOnChannel(
+      categories.filter((category) => category.isActive && !category.deletedAt).map((category) => category.id),
+      channel.id,
+    );
+    const shown = categories.filter((category) => served.has(category.id));
+    return indexCategories(shown, await this.categoryUrlKeys(shown, channel, language));
+  }
+
+  /**
+   * Feature 214 (FR-011) — each linkable category's effective URL key at the menu's channel and
+   * language (Channel × language key, else Channel key, else Global key), so a menu link serves
+   * the category rather than a redirect. One port read, chunked by `catalog`. The requested tag is
+   * resolved to the channel language it names as every storefront read resolves it
+   * (`resolveScopeLanguage`: `en` on an `en-US` channel is `en-US`); the port answers every channel
+   * language, so its answer names them.
+   */
+  private async categoryUrlKeys(
+    categories: readonly { id: string; isActive: boolean; deletedAt: Date | null }[],
+    channel: ResolvedChannel,
+    language: string,
+  ): Promise<Map<string, string>> {
+    const ids = categories.filter((c) => c.isActive && !c.deletedAt).map((c) => c.id);
+    const out = new Map<string, string>();
+    if (ids.length === 0) return out;
+    const keys = await this.ports.categories.effectiveUrlKeys(ids, channel.id);
+    const languages = new Set<string>();
+    for (const byLanguage of keys.values()) for (const languageCode of byLanguage.keys()) languages.add(languageCode);
+    const scopeLanguage = resolveScopeLanguage(
+      toScopeChannel({ id: channel.id, defaultLanguage: channel.defaultLanguage, languages: [...languages] }),
+      language,
+    );
+    for (const [categoryId, byLanguage] of keys) {
+      const key = byLanguage.get(scopeLanguage);
+      if (key !== undefined) out.set(categoryId, key);
+    }
+    return out;
   }
 
   /** A `category-tree` row, replaced by what it expands to, each carrying the tree's audience. */

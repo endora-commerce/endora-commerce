@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { Queue } from 'bullmq';
 import type { FastifyRequest } from 'fastify';
@@ -46,6 +47,7 @@ import {
   URL_REDIRECTS_COMPILE_QUEUE,
   type CompileQueue,
 } from './services/compile-service.js';
+import { ChangeBatch, mayChangeCompiled, URL_REDIRECTS_CHANGES_COLLECTED_EVENT } from './services/change-batch.js';
 import { createUrlRedirectMapPort, RedirectMapStore } from './services/map-store.js';
 import { createUrlRedirectSettingsValidator, URL_REDIRECT_SETTING_CODES } from './services/host-list-validator.js';
 import { createCaseSensitivityValidator, type CaseVariantGroup } from './services/case-sensitivity-validator.js';
@@ -54,7 +56,7 @@ import { RuleService } from './services/rule.service.js';
 import { RuleImportService, type RuleImportChannel } from './services/rule-import.js';
 import { readRulesAtSources } from './services/rules-at-sources.js';
 import { createSnapshotReader } from './services/rule-standing.js';
-import { forgetMapsOnReactivation } from './services/reactivation.js';
+import { forgetMapsOnPresenceChange } from './services/reactivation.js';
 import { ResolveLimiter } from './services/resolve-limiter.js';
 import { createResolveHitCounter, RedirectResolveService } from './services/resolve.service.js';
 import { createRuleValidatorStore, RuleValidator } from './services/rule-validator.js';
@@ -71,6 +73,7 @@ import { RedisTelemetryStore, TelemetryService } from './services/telemetry.serv
 import { startCompileWorker } from './workers/compile.worker.js';
 import { createTestRunStore } from './services/test-run-store.js';
 import { TesterHttp } from './services/tester-http.js';
+import { createFormerKeyLookup } from './services/former-key-lookup.js';
 import { TesterService } from './services/tester.service.js';
 import {
   createRedisHostSchedule,
@@ -190,6 +193,13 @@ export function registerModule(ctx: ModuleContext): void {
   const schedule = (channelIds: readonly string[] | null): Promise<void> =>
     ctx.cradle<UrlRedirectsCradle>().urlRedirectCompileScheduler.schedule(channelIds);
 
+  // Issue #3196 — one compile and one reconcile per commit, not per event ({@link ChangeBatch}).
+  const collected = new ChangeBatch();
+  const signalCollected = (): void =>
+    ctx
+      .cradle<UrlRedirectsCradle>()
+      .eventBus.emit(URL_REDIRECTS_CHANGES_COLLECTED_EVENT, { eventId: randomUUID(), occurredAt: new Date().toISOString() });
+
   /**
    * Each source's `changeEvents` ask for a compile of every channel — the event does not say
    * which channels the entity is on — and, for every present source that tracks moves and names
@@ -197,21 +207,33 @@ export function registerModule(ctx: ModuleContext): void {
    * payload (`pendingMembers`, T089a). Subscribed as each source registers, once per event name;
    * `ctx.subscribe` gates the handler on this module's presence, and the sources are listed when
    * the event arrives, so an absent owner's type is not reconciled.
+   *
+   * No compile for an event every present source naming it knows to change nothing compiled
+   * (`mayChangeCompiled`, T144): a product's new description, for one ({@link mayChangeCompiled}).
+   *
+   * An event this module already compiles for with its own channel scope ({@link COMPILED_PER_CHANNEL},
+   * subscribed below) asks here for the reconcile only: `sales_channels.membership_changed` names
+   * its one channel, and the category source names it too (T041c).
    */
+  const COMPILED_PER_CHANNEL: ReadonlySet<string> = new Set(['sales_channels.membership_changed']);
   const subscribedEvents = new Set<string>();
   const subscribeToSource = (entry: AddressSourceEntry): void => {
     for (const event of entry.source.changeEvents) {
       if (subscribedEvents.has(event)) continue;
       subscribedEvents.add(event);
-      ctx.subscribe(event, async (payload: unknown) => {
+      ctx.subscribe(event, (payload: unknown) => {
         const cradle = ctx.cradle<UrlRedirectsCradle>();
-        const tracking = cradle.urlAddressSourceRegistry
+        const naming = cradle.urlAddressSourceRegistry
           .list()
-          .filter((e) => e.source.tracksMoves && e.source.changeEvents.includes(event));
-        for (const { source } of tracking) {
-          await cradle.urlRedirectReconcileScheduler.changed(source.entityType, pendingMembers(source, event, payload));
+          .map((e) => e.source)
+          .filter((source) => source.changeEvents.includes(event));
+        const tracking = naming.filter((source) => source.tracksMoves);
+        for (const source of tracking) {
+          collected.reconcile(source.entityType, pendingMembers(source, event, payload));
         }
-        await schedule(null);
+        const compiles = !COMPILED_PER_CHANNEL.has(event) && mayChangeCompiled(naming, event, payload);
+        if (compiles) collected.compile(null);
+        if (compiles || tracking.length > 0) signalCollected();
       });
     }
   };
@@ -253,6 +275,11 @@ export function registerModule(ctx: ModuleContext): void {
             sources: urlAddressSourceRegistry,
             store: urlRedirectMapStore,
             emit: (event, payload) => eventBus.emit(event as never, payload as never),
+            presentOwners: () =>
+              urlAddressSourceRegistry
+                .registered()
+                .map((entry) => entry.contributorModuleId)
+                .filter((moduleId) => effectiveState.isPresent(moduleId)),
           }),
       )
       .singleton(),
@@ -418,17 +445,7 @@ export function registerModule(ctx: ModuleContext): void {
           new TesterService({
             channels,
             maps: urlRedirectCompileService,
-            formerKeys: async (channelId, items) => {
-              // Present owners only: an absent owner's former keys are not named.
-              const out = new Map<string, string>();
-              for (const { source } of urlAddressSourceRegistry.list()) {
-                for (let i = 0; i < items.length; i += CLASSIFY_CHUNK) {
-                  const classes = await source.classifyPaths(channelId, items.slice(i, i + CLASSIFY_CHUNK));
-                  for (const [key, cls] of classes) if (cls === 'former' && !out.has(key)) out.set(key, source.entityType);
-                }
-              }
-              return out;
-            },
+            formerKeys: (channel) => createFormerKeyLookup({ sources: () => urlAddressSourceRegistry.list(), channel, chunk: CLASSIFY_CHUNK }),
             commandBus,
             emFactory,
             dispatch: (job) => dispatchTestRun(job),
@@ -584,8 +601,15 @@ export function registerModule(ctx: ModuleContext): void {
   }
   ctx.subscribe('sales_channels.membership_changed', (payload) => {
     const channelId = (payload as { channelId?: unknown }).channelId;
-    return schedule(typeof channelId === 'string' ? [channelId] : null);
+    collected.compile(typeof channelId === 'string' ? [channelId] : null);
+    signalCollected();
   });
+  ctx.subscribe(URL_REDIRECTS_CHANGES_COLLECTED_EVENT, () =>
+    collected.flush({
+      schedule,
+      reconcile: (entityType, ids) => ctx.cradle<UrlRedirectsCradle>().urlRedirectReconcileScheduler.changed(entityType, ids),
+    }),
+  );
   ctx.subscribe('settings.value_changed', (payload) => {
     const change = payload as SettingsValueChangedPayload;
     if (!COMPILE_SETTING_CODES.has(change.settingCode)) return;
@@ -651,8 +675,9 @@ export function registerModule(ctx: ModuleContext): void {
       startCompileWorker({
         connection: cradle.moduleQueueRedis,
         run: (channelId) => cradle.urlRedirectCompileService.compile(channelId),
+        failed: (channelId, at) => cradle.urlRedirectCompileService.recordFailure(channelId, at),
         attach: (worker) => ctx.worker(worker, { logger: app.log }),
-        log: { error: (obj, msg) => ctx.log.error(obj, msg) },
+        log: { warn: (obj, msg) => ctx.log.warn(obj, msg), error: (obj, msg) => ctx.log.error(obj, msg) },
       });
     }
     app.addHook('onClose', async () => {
@@ -668,7 +693,10 @@ export function registerModule(ctx: ModuleContext): void {
       await startReconcileWorker({
         connection: cradle.moduleQueueRedis,
         queue: reconcileQueue,
-        run: (job) => runReconcileJob(cradle.urlRedirectReconcileService, job),
+        run: (job) =>
+          runReconcileJob(cradle.urlRedirectReconcileService, job, async () =>
+            cradle.urlRedirectCompileScheduler.schedule(await cradle.urlRedirectCompileService.failedChannels()),
+          ),
         attach: (worker) => ctx.worker(worker, { logger: app.log }),
         log: { error: (obj, msg) => ctx.log.error(obj, msg) },
       });
@@ -710,12 +738,16 @@ export function registerModule(ctx: ModuleContext): void {
     });
     app.addHook('onClose', async () => stopTracking());
 
-    // Off → on (review S3): the subscribers were silent meanwhile, so the serving maps are dropped
-    // and the next read compiles. Registered whatever the presence, on purpose.
-    const stopForgetting = forgetMapsOnReactivation({
-      isPresent: () => effectiveState.isPresent('url_redirects'),
+    // This module back on (review S3), or a target's owner switched either way (issue #3068): the
+    // serving maps are dropped and the next read compiles. Registered whatever the presence, on purpose.
+    const stopForgetting = forgetMapsOnPresenceChange({
+      isPresent: (moduleId) => effectiveState.isPresent(moduleId),
       onPresenceInstalled: (listener) => effectiveState.onPresenceInstalled(listener),
-      forgetAll: async () => cradle.urlRedirectMapStore.forget((await channels()).map((channel) => channel.id)),
+      owners: () => cradle.urlAddressSourceRegistry.registered().map((entry) => entry.contributorModuleId),
+      forgetAll: async () => cradle.urlRedirectCompileService.forget((await channels()).map((channel) => channel.id)),
+      // Issue #3113 — routes attach after every boot hook, so every owner has registered by now.
+      forgetChangedSinceCompile: async () =>
+        cradle.urlRedirectCompileService.forgetChangedSinceCompile((await channels()).map((channel) => channel.id)),
       log: { warn: (obj, msg) => ctx.log.warn(obj, msg) },
     });
     app.addHook('onClose', async () => stopForgetting());

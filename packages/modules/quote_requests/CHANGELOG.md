@@ -1,5 +1,231 @@
 # @endora-commerce/mod-quote-requests
 
+## 0.117.0
+
+### Minor Changes
+
+- 82bf7f5: `POST /api/v1/admin/quote-requests/accessory-suggestions` (`rfqs:handle` and `catalog:read`) answers the accessories of a batch of 1–200 products: each accessory once, with the requested products that suggest it, ordered by the first suggesting product and then by link position. Inactive, archived and deleted accessories are left out, and only the requested products' own accessories are listed (one level). The route is narrowed to the requesting administrator's product visibility (`product_visibility_rules`): a requested product the administrator may not see suggests nothing, and an accessory they may not see is left out; with that module off nothing is narrowed, and while it is on and its rules cannot be read the route answers 5xx. The permissions are checked before the body, so an invalid body without `catalog:read` answers 403. Nothing is written. The route has no admin screen yet.
+
+  For code that composes the module itself: `QuoteRequestsModuleOptions` gains the required `accessorySuggestions`; a composition outside this repository must add it.
+
+- efa5304: Two admin routes answer the identification data of quote lines — product code (the variant's, else the product's), thumbnail (the product's primary image), the cells of the attributes configured in `quote_requests.line_attribute_columns` and the option of the `quote_requests.kind_attribute` attribute, in the admin's language:
+
+  - `GET /api/v1/admin/quote-requests/:id/line-catalog` (`rfqs:handle`): the saved quote's lines, after the same scoped load as `GET /api/v1/admin/quote-requests/:id` (a quote outside the administrator's reach answers 404);
+  - `POST /api/v1/admin/quote-requests/line-catalog` (`rfqs:handle` and `catalog:read`): lines not saved yet, 1–200 per request. The permissions are checked before the body, so an invalid body without `catalog:read` answers 403.
+
+  Both answer the `quoteLineCatalogSchema` shape. A yes/no cell prints the module bundle's `documentTexts.booleans.yes` / `.no` for the admin's language and the request's sales channel, as the quote PDF does. They are narrowed to the requesting administrator's product visibility (`product_visibility_rules`): a hidden product, a hidden variant of a visible product, and every line of a role without a visibility category answer the same neutral entry as an unknown, deleted or archived product. With `product_visibility_rules` off nothing is narrowed; while it is on and its rules cannot be read, both routes answer 5xx. The routes have no admin screen yet.
+
+  For code that composes the module itself: `QuoteRequestsModuleOptions` gains the required `lineCatalog`, and `QuoteLineVisibility` gains the required method `visibleLines(operator, lines)`; an implementation or a fake of either outside this repository must add it.
+
+- 6d8d995: An operator creates a quote based on another one. `GET /api/v1/admin/quote-requests/:id/derivation-draft`
+  answers the prefill (parties, channel, header note, custom fields, groups, lines with their agreed price,
+  separators; never the customer's proposed prices or the validity); `POST /api/v1/admin/quote-requests`
+  accepts `baseQuoteRequestId`, `baseQuoteOnShare` and `items[].baseLineId`, also through
+  `quoteRequestCommandPort.create`. _Submit again_ now records its source as the base.
+
+  Migration `Migration20261216T084045QuoteRequestsBaseQuoteChain` adds `base_quote_request_id`,
+  `base_quote_on_share` and `superseded_at` to `quote_requests`, widens the status and event type checks
+  (re-added `not valid`) and links earlier _Submit again_ requests to their source. It sets a three-second
+  lock timeout: stop every API and worker process of the previous release before running it, and run it again
+  after a timeout.
+
+  Replies name the base and derived quotes a reader may open; for one they may not, the admin reply says only
+  that one exists (`baseQuoteOutOfReach`, `derivedQuotesOutOfReach`), and the ids `sourceRfqId`, `newRfqId`,
+  `baseRfqId` and `supersededByRfqId` are left out of event payloads. A quote with a base, or with derived
+  quotes, keeps its buyer Organization (`409 RFQ_BASE_QUOTE_ORGANIZATION_FIXED`). The admin create and quote
+  screens offer the action, the prefill, the panel of related quotes and the history links, in English and
+  Polish.
+
+  With `quote_requests.visibility` set to `own`, a related quote the setting hides from an administrator
+  without `rfqs:see_all` reads exactly like one out of their reach: not named in the panel, the history or
+  the share confirmation; a share never closes it, and the base-quote choice, the derivation draft and a
+  create based on it answer the unknown quote's `404`.
+
+- 6d8d995: Sharing a quote based on another one closes the base as `Superseded` in the same transaction, when its
+  choice is _close_ (the default for an open base) and the base is open, of the same Organization and in the
+  administrator's reach. `PUT /api/v1/admin/quote-requests/:id/base-quote-choice` changes the choice on an
+  unshared draft (`If-Match`). An `Approved` base is closed only when the share body's
+  `confirmedBaseQuoteStatus` says `Approved`, else `409 RFQ_BASE_QUOTE_ACCEPTED`: an API client that shares
+  such a quote must send it. A base an Order already names counts as completed and is not closed. Once
+  shared, a quote's `baseQuoteOnShare` says what its share did: `close` only when it closed the base,
+  `keep_open` when it left open a base it could have closed (open, of the same Organization, in the
+  administrator's reach), `null` otherwise.
+
+  A `Superseded` quote is final: accept, reject, the customer's edit, modify, share, approve, cancel, a change
+  of parties, the PDF send and both baskets answer `409 RFQ_SUPERSEDED`; the expiry sweep, the completion
+  reactor and the parties fill leave it alone. The closure announces `rfq.superseded.v1` after commit (not
+  offered to webhooks) and writes no notification. The PDF send no longer holds the quote's row lock while
+  mail is sent.
+
+- 4640c93: A new admin zone, `quote_request.create.origin`, is mounted at the top of the quote request create screen while the screen was opened from another record. It hands a contribution `{ originType, originId }`. The Projects module contributes a line naming the project the quote request is created from, by its number and title, and saying it is linked when its branch is one of the project's organizations.
+- 1a96c2f: New platform-wide setting `quote_requests.visibility` (`everyone` by default, or `own`) and permission `rfqs:see_all`. With `own`, an administrator without the permission sees only the quote requests they created, are assigned to, or whose organization they are assigned to; any other answers as one that does not exist, on every admin route and through `quoteRequestReadPort` and `quoteRequestCommandPort`. Nothing changes until the setting is changed. `@endora-commerce/contracts` exports `QUOTE_REQUEST_VISIBILITY_SETTING_CODE`, `quoteRequestVisibilitySettingSchema` and `QuoteRequestVisibilitySetting`. A module that stores a figure derived from a quote request must read it in a system scope.
+
+  While the setting is `own`, a quote request that an administrator without `rfqs:see_all` raises by cloning an order or by a quick order records them as its creator (`createdByAdminUserId`), so they can open it.
+
+### Patch Changes
+
+- a8b7e59: Issue #2604: the admin quote request list writes each total in the admin language's number conventions (`useRfqNumberFormat`, the same format as the quote request screens), for example `33.50 PLN` in English and `33,50 PLN` in Polish. It used to write Polish numbers for every admin.
+- 2602687: The breadcrumb on a quote request's, an opportunity's and a project's page names the record.
+- d8f51ba: Global search shows orders and quote requests the way their lists do, with `#` before the number, and a quote request made in the admin as _Shared_ or _Not shared_ instead of _Created from admin_. Dates of quote requests and orders in the results are written in the admin's language (_Nov 26, 2026_) instead of `2026-11-26`.
+- bd7f4e8: A quote request that became an order shows the VAT its order was placed with, in the buyer's and the
+  administrator's detail and list replies and in the PDF. It showed the buyer's present rate, so a later
+  change of the organization's VAT status changed what an ordered quote said. Where the order charged
+  several rates, the detail prints a VAT row per rate and the PDF each line at its own; where the
+  order's rates cannot be read, the quote shows net amounts and no VAT.
+- a1f84dc: The admin's order and quote pages label the VAT status of a private person who is charged VAT _VAT
+  charged_ instead of _VAT payer_.
+- 69124db: The admin quote request list's _My organizations_ scope (`assignmentScope=mine`) also returns the quotes the administrator raised themselves, or is assigned to, for an organization assigned to somebody else. They used to be missing from that administrator's default list. The scope still only narrows: a quote outside the administrator's reach stays out.
+- Updated dependencies [52ff837]
+- Updated dependencies [82bf7f5]
+- Updated dependencies [9719001]
+- Updated dependencies [efa5304]
+- Updated dependencies [3cc73e1]
+- Updated dependencies [fcdd0fc]
+- Updated dependencies [9f3494e]
+- Updated dependencies [0793f77]
+- Updated dependencies [517ddeb]
+- Updated dependencies [b1cd0d5]
+- Updated dependencies [5beb916]
+- Updated dependencies [9435d99]
+- Updated dependencies [c0c2607]
+- Updated dependencies [6c3bd36]
+- Updated dependencies [334a426]
+- Updated dependencies [ed3136a]
+- Updated dependencies [8bc3c27]
+- Updated dependencies [5a0ebd4]
+- Updated dependencies [cdb5750]
+- Updated dependencies [c05a398]
+- Updated dependencies [544f9ef]
+- Updated dependencies [0192828]
+- Updated dependencies [8f69932]
+- Updated dependencies [ea3b990]
+- Updated dependencies [5651d98]
+- Updated dependencies [5beb916]
+- Updated dependencies [3bee2d4]
+- Updated dependencies [6da0df0]
+- Updated dependencies [d992447]
+- Updated dependencies [f4db2ce]
+- Updated dependencies [f4db2ce]
+- Updated dependencies [09e352b]
+- Updated dependencies [71cb327]
+- Updated dependencies [78b7002]
+- Updated dependencies [9192f49]
+- Updated dependencies [2d74e2e]
+- Updated dependencies [e559439]
+- Updated dependencies [1b36f88]
+- Updated dependencies [f4db2ce]
+- Updated dependencies [b76747f]
+- Updated dependencies [17115c6]
+- Updated dependencies [41b6e87]
+- Updated dependencies [6d8d995]
+- Updated dependencies [1a230ce]
+- Updated dependencies [005a6a2]
+- Updated dependencies [16f6eaa]
+- Updated dependencies [1a230ce]
+- Updated dependencies [3cac530]
+- Updated dependencies [4cab802]
+- Updated dependencies [7f4bfee]
+- Updated dependencies [15958b1]
+- Updated dependencies [3bf88ff]
+- Updated dependencies [20ae0f3]
+- Updated dependencies [a6cbea7]
+- Updated dependencies [f4367cd]
+- Updated dependencies [8febbec]
+- Updated dependencies [3f045c4]
+- Updated dependencies [e2c26f5]
+- Updated dependencies [d915c7e]
+- Updated dependencies [b1d363e]
+- Updated dependencies [7c5bfd7]
+- Updated dependencies [29c025c]
+- Updated dependencies [928318b]
+- Updated dependencies [127fa65]
+- Updated dependencies [f98cfe2]
+- Updated dependencies [57bd7b6]
+- Updated dependencies [6c940fc]
+- Updated dependencies [9fa8af2]
+- Updated dependencies [f160c0a]
+- Updated dependencies [b65fdbf]
+- Updated dependencies [e42de28]
+- Updated dependencies [32cab32]
+- Updated dependencies [058e1fd]
+- Updated dependencies [00fed78]
+- Updated dependencies [62074c4]
+- Updated dependencies [5aa6ae0]
+- Updated dependencies [e1ed942]
+- Updated dependencies [5181a5a]
+- Updated dependencies [bed8a2e]
+- Updated dependencies [342e48a]
+- Updated dependencies [77e1d33]
+- Updated dependencies [52c8a1b]
+- Updated dependencies [cd58730]
+- Updated dependencies [c23145e]
+- Updated dependencies [09527c1]
+- Updated dependencies [572b331]
+- Updated dependencies [dd80c03]
+- Updated dependencies [02f3921]
+- Updated dependencies [76c7bfd]
+- Updated dependencies [4974914]
+- Updated dependencies [faf4824]
+- Updated dependencies [6f0a2f9]
+- Updated dependencies [55d9e7d]
+- Updated dependencies [738cd2a]
+- Updated dependencies [1b29a77]
+- Updated dependencies [0163748]
+- Updated dependencies [e3a5cd1]
+- Updated dependencies [c4331bf]
+- Updated dependencies [1eb9eaf]
+- Updated dependencies [d7985b1]
+- Updated dependencies [b478396]
+- Updated dependencies [bc7b1e9]
+- Updated dependencies [ca55f0e]
+- Updated dependencies [a6da94d]
+- Updated dependencies [3319453]
+- Updated dependencies [f0e033f]
+- Updated dependencies [e892dfc]
+- Updated dependencies [8976fb5]
+- Updated dependencies [28f1de2]
+- Updated dependencies [da5fb0a]
+- Updated dependencies [d7c6070]
+- Updated dependencies [5bb4750]
+- Updated dependencies [54e30a6]
+- Updated dependencies [c50ef90]
+- Updated dependencies [1e0ebbf]
+- Updated dependencies [63fb6f3]
+- Updated dependencies [94784cb]
+- Updated dependencies [0a34c8e]
+- Updated dependencies [240920c]
+- Updated dependencies [789e861]
+- Updated dependencies [bd1a4d3]
+- Updated dependencies [560ba33]
+- Updated dependencies [ccd56b9]
+- Updated dependencies [451f7a1]
+- Updated dependencies [bd1a4d3]
+- Updated dependencies [6916ca9]
+- Updated dependencies [9af5fc7]
+- Updated dependencies [86bf545]
+- Updated dependencies [6dc6599]
+- Updated dependencies [923fd56]
+- Updated dependencies [3aa2bd8]
+- Updated dependencies [8221ec4]
+- Updated dependencies [32a4c01]
+- Updated dependencies [032910f]
+- Updated dependencies [ffdd547]
+- Updated dependencies [6c2c49f]
+- Updated dependencies [394b053]
+- Updated dependencies [9e4b05e]
+- Updated dependencies [bd7f4e8]
+- Updated dependencies [ecd6d55]
+- Updated dependencies [a1f84dc]
+- Updated dependencies [4640c93]
+- Updated dependencies [6cdd229]
+- Updated dependencies [7978be2]
+- Updated dependencies [1a96c2f]
+  - @endora-commerce/admin-kit@0.117.0
+  - @endora-commerce/contracts@0.117.0
+  - @endora-commerce/platform@0.117.0
+  - @endora-commerce/page-builder-core@0.117.0
+  - @endora-commerce/email-components@0.117.0
+
 ## 0.116.0
 
 ### Minor Changes

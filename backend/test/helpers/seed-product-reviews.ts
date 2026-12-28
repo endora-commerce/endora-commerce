@@ -78,6 +78,28 @@ export async function insertAuthorWrite(h: BackendServerHandle, customerAccountI
   return id;
 }
 
+/** Offers English beside Polish on channel A. Called straight after the boot, before anything reads the channel. */
+export const offerEnglishOnChannelA = (h: BackendServerHandle): Promise<Row[]> =>
+  readRows(h, `update "sales_channels" set "languages" = '["pl-PL","en-US"]'::jsonb where "code" = ? returning "id"`, [PR_CHANNEL_A]);
+
+/** A request due an hour ago for `orderId`, with `overrides` in column names. */
+export async function insertRequest(
+  h: BackendServerHandle,
+  input: ReviewAuthor & { readonly orderId?: string; readonly salesChannelId?: string; readonly overrides?: Row },
+): Promise<string> {
+  const id = randomUUID();
+  await insert(h, 'product_review_requests', {
+    id,
+    order_id: input.orderId ?? randomUUID(),
+    customer_account_id: input.customerAccountId,
+    organization_id: input.organizationId,
+    sales_channel_id: input.salesChannelId ?? randomUUID(),
+    due_at: new Date(Date.now() - 3_600_000),
+    ...input.overrides,
+  });
+  return id;
+}
+
 /** A read across tenants, by SQL. */
 export function readRows<T extends Row = Row>(h: BackendServerHandle, sql: string, params: unknown[] = []): Promise<T[]> {
   return withSystemScope('product_reviews test: read rows', async () =>
@@ -89,7 +111,7 @@ export function readRows<T extends Row = Row>(h: BackendServerHandle, sql: strin
 export async function clearProductReviews(h: BackendServerHandle): Promise<void> {
   await withSystemScope('product_reviews test: clean up', async () => {
     const connection = h.em().getConnection();
-    for (const table of ['product_reviews', 'product_review_rating_summaries', 'product_review_author_writes']) {
+    for (const table of ['product_reviews', 'product_review_rating_summaries', 'product_review_author_writes', 'product_review_requests']) {
       await connection.execute(`delete from "${table}"`);
     }
   });

@@ -128,9 +128,18 @@ interface ShopState {
   readonly defaultChannelCode: string;
   readonly demoProducts: number;
   readonly soldOnDefaultChannel: number;
+  /** Issue #2680 — demo categories assigned to the system-default channel. */
+  readonly categoriesOnDefaultChannel: number;
   readonly menus: number;
   readonly pricedDemoProducts: number;
 }
+
+/** The demo's thirteen categories: the root, four sections and eight leaves (`catalog`'s demo rows). */
+const DEMO_CATEGORY_SLUGS = [
+  'catalog',
+  'fasteners', 'tools', 'electronics', 'safety',
+  'screws', 'bolts', 'wrenches', 'drills', 'cables', 'sensors', 'gloves', 'helmets',
+];
 
 async function shopState(client: Client): Promise<ShopState> {
   const roles = await client.query<{ email: string; role_code: string | null }>(
@@ -147,6 +156,7 @@ async function shopState(client: Client): Promise<ShopState> {
     await client.query<{
       products: string;
       sold: string;
+      categories: string;
       menus: string;
       priced: string;
     }>(
@@ -156,11 +166,16 @@ async function shopState(client: Client): Promise<ShopState> {
             join products p on p.id = scp.product_id
             join sales_channels ch on ch.id = scp.sales_channel_id
            where p.slug like 'demo-%' and ch.system_default)::text as sold,
+         (select count(*) from sales_channel_categories scc
+            join categories c on c.id = scc.category_id
+            join sales_channels ch on ch.id = scc.sales_channel_id
+           where c.slug = any($1) and ch.system_default)::text as categories,
          (select count(*) from megamenus)::text as menus,
          (select count(distinct e.product_id) from price_list_matrix_entries e
             join price_lists b on b.id = e.price_list_id and b.is_system
             join products p on p.id = e.product_id
            where p.slug like 'demo-%')::text as priced`,
+      [DEMO_CATEGORY_SLUGS],
     )
   ).rows;
   return {
@@ -168,6 +183,7 @@ async function shopState(client: Client): Promise<ShopState> {
     defaultChannelCode: channel!.code,
     demoProducts: Number(counts!.products),
     soldOnDefaultChannel: Number(counts!.sold),
+    categoriesOnDefaultChannel: Number(counts!.categories),
     menus: Number(counts!.menus),
     pricedDemoProducts: Number(counts!.priced),
   };
@@ -246,6 +262,7 @@ describe('`demo seed` on a CLI-scaffolded instance', () => {
       // instance got, because none of them had a composition.
       expect(without.demoProducts).toBe(204);
       expect(without.soldOnDefaultChannel).toBe(0);
+      expect(without.categoriesOnDefaultChannel).toBe(0);
       // The administrators are the exception, and no longer part of that
       // state: an account is created already holding its role, by its own
       // module, because an administrator without one is refused everywhere —
@@ -269,6 +286,13 @@ describe('`demo seed` on a CLI-scaffolded instance', () => {
     it('sells every demo product on the system-default channel', () => {
       expect(withComposition.demoProducts).toBe(204);
       expect(withComposition.soldOnDefaultChannel).toBe(204);
+    });
+
+    // Issue #2680 — a channel with category assignments shows only its assigned categories, so a
+    // tree that joined no channel would vanish from a default channel an operator has assigned
+    // categories to. The composition assigns the whole demo tree there, as the admin create does.
+    it('shows every demo category on the system-default channel', () => {
+      expect(withComposition.categoriesOnDefaultChannel).toBe(DEMO_CATEGORY_SLUGS.length);
     });
 
     it('keeps the default channel code the operator configured', () => {
@@ -299,6 +323,7 @@ describe('`demo seed` on a CLI-scaffolded instance', () => {
     it('withdraws the products and the links the composition made', () => {
       expect(afterReset.demoProducts).toBe(0);
       expect(afterReset.soldOnDefaultChannel).toBe(0);
+      expect(afterReset.categoriesOnDefaultChannel).toBe(0);
       expect(afterReset.menus).toBe(0);
     });
   });

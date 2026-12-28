@@ -23,8 +23,8 @@ export type ShippingOrderStatusOption = OrderStatusOption;
 
 /**
  * Localised name: a non-empty record of `lang → label`. A surface in language
- * `xx` uses `name[xx]` when present; otherwise the `default` key, otherwise the
- * first available value (the backend name-resolver). Open record for
+ * `xx` uses `name[xx]` when present; otherwise the `default` key, English, then the
+ * first available value (`pickMethodName`). Open record for
  * compatibility with the existing locale-keyed payloads.
  */
 export const deliveryMethodNameSchema = z

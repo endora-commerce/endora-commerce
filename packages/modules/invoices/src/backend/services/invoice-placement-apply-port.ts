@@ -6,8 +6,8 @@ import type {
 } from '../../ports/index.js';
 
 /**
- * `invoicePlacementApplyPort` — the proforma an order is placed with, written
- * on the caller's `EntityManager` (feature 080, T048; D-169).
+ * `invoicePlacementApplyPort` — the empty proforma an order was placed with until 0.118.0
+ * (issue #3448), written on the caller's `EntityManager` (feature 080, T048; D-169).
  *
  * `orders` held this module's `Invoice` class for it until T048 and did the
  * `tx.create` itself. D-168 leaves a packaged `invoices` no entity class for
@@ -21,8 +21,7 @@ import type {
  * the derivation on the consumer's side would have published a parameter only
  * the consumer knows how to fill. It is deliberately the *same* expression:
  * this is a proforma, which the numbering sequence this module owns does not
- * govern — `status` stays `pending` until an issuance path takes it further,
- * and `InvoiceNumberingService` is what assigns a real number then.
+ * govern. Issuing the order's proforma takes the row over and gives it a real number.
  */
 export class InvoicePlacementApplyService implements InvoicePlacementApplyPort {
   async createProformaForOrder(

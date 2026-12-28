@@ -64,7 +64,7 @@ import {
 import {
   cacheEntryPath,
   defaultTranslationCacheLayout,
-  hashSourceBody,
+  sourceBodyLines,
   materializedDocPath,
   writeCacheEntry,
 } from '../../../scripts/lib/docs-translation-cache.js';
@@ -435,6 +435,7 @@ import {
   type BranchOptions as ReleaseIntentBranch,
   type FileMap as ReleaseIntentFiles,
 } from '../../helpers/release-intent-check-fixture.js';
+import { SETTING_UPGRADE_CASES, settingUpgradeFindings } from '../../helpers/setting-upgrade-fixture.js';
 
 /**
  * The inventory of static checks, and the two properties none of them had
@@ -503,6 +504,22 @@ const BACKEND_ROOT = join(REPO_ROOT, 'backend');
 const read = (repoRelative: string): string => readFileSync(join(REPO_ROOT, repoRelative), 'utf8');
 
 /**
+ * Where issue #215's moved-tree proof lives: one file per fixture tree, so the
+ * suite's workers spawn them side by side, and the check list they share. The
+ * inventory reads them as one text — a check named in any of them is named —
+ * and holds that each spawning file still takes its list from the shared one, so
+ * the list read here is the list spawned.
+ */
+const MOVED_TREE_CHECK_LIST = 'backend/test/helpers/moved-module-tree-checks.ts';
+const MOVED_TREE_PROOF_FILES: readonly string[] = [
+  MOVED_TREE_CHECK_LIST,
+  'backend/test/unit/scripts/moved-module-tree.test.ts',
+  'backend/test/unit/scripts/moved-module-tree-split.test.ts',
+  'backend/test/unit/scripts/moved-module-tree-whole.test.ts',
+];
+const movedTreeProof = (): string => MOVED_TREE_PROOF_FILES.map(read).join('\n');
+
+/**
  * A check's estate id where it has no npm script: the script's own stem.
  *
  * One derivation, used by both sides of the reconciliation below, so the two
@@ -534,9 +551,11 @@ interface RedProof {
  * `derived-population` means it compares its walk against the module ids the
  * generated manifest index registers, and refuses when a registered module
  * contributed no source. Those checks are the ones
- * `test/unit/scripts/moved-module-tree.test.ts` spawns over a moved tree, and
- * the link below is two-way: a check marked here and missing from that file
- * fails, and so does one proven there and unmarked.
+ * `test/unit/scripts/moved-module-tree.test.ts` spawns over a moved tree — the
+ * list is `test/helpers/moved-module-tree-checks.ts`', shared with the split
+ * and whole-tree files beside it, see `MOVED_TREE_PROOF_FILES` — and the link
+ * below is two-way: a check marked here and missing from those files fails, and
+ * so does one proven there and unmarked.
  *
  * **`deferred-shared-proof` is the third value, and it exists because two
  * states were being recorded under one word** (feature 111, FR-010;
@@ -588,7 +607,7 @@ interface CheckEntry extends ProvenCheck {
   /** The package script that runs it, or `null` when it is only invoked directly. */
   readonly npmScript: string | null;
   /** Which CI job runs it. `none` is a statement, not an oversight — say why. */
-  readonly job: 'quality' | 'quality:static' | 'none';
+  readonly job: 'quality' | 'quality:static' | 'release:changeset' | 'none';
   /** Where the shapes it refuses are enumerated in detail. */
   readonly companionTest: string;
   readonly vacuousGuard: VacuousGuard;
@@ -3027,9 +3046,8 @@ function docsTranslationsFindingsOfKind(kind: DocsTranslationFindingKind): numbe
       writeCacheEntry(
         {
           sourcePath,
-          sourceHash: hashSourceBody(readFileSync(absolutePath, 'utf8')),
+          sourceLines: sourceBodyLines(readFileSync(absolutePath, 'utf8')),
           locale: 'pl',
-          meta: { provider: 'manual' as const, updatedAt: '2026-09-17T08:00:00.000Z' },
         },
         layout,
       );
@@ -3043,9 +3061,8 @@ function docsTranslationsFindingsOfKind(kind: DocsTranslationFindingKind): numbe
       writeCacheEntry(
         {
           sourcePath,
-          sourceHash: hashSourceBody(`${english}\nChanged.`),
+          sourceLines: sourceBodyLines(`${english}\nChanged.`),
           locale: 'pl',
-          meta: { provider: 'manual' as const, updatedAt: '2026-09-17T08:00:00.000Z' },
         },
         layout,
       );
@@ -7045,6 +7062,36 @@ const CHECKS: readonly CheckEntry[] = [
         ),
       ),
     },
+  },
+  {
+    // Issue #3482. The boot reconciles every declared setting with its stored
+    // row and throws on four changes, and a fresh database has no stored row:
+    // the suites, the boot gate and every new instance pass over a tree on which
+    // an upgraded shop does not start. The base is the last release tag, so the
+    // check runs where a full fetch already is.
+    script: 'backend/scripts/check-setting-upgrade.ts',
+    npmScript: 'check:setting-upgrade',
+    job: 'release:changeset',
+    companionTest: 'backend/test/unit/scripts/check-setting-upgrade.test.ts',
+    vacuousGuard: 'exit-2',
+    // Recorded over `--base HEAD`, which reads the same tree without a tag: the
+    // unit job's clone has none.
+    readSize: 'reported',
+    residueGuard: 'deferred-shared-proof',
+    // Each proof writes two checkouts and reads them as a run does. Which of
+    // them the boot refuses is asked of the reconciler in its own test, which
+    // needs a database: it runs in the nightly suite, not on a pull request.
+    red: Object.fromEntries(
+      SETTING_UPGRADE_CASES.filter(({ expected }) => expected !== null).map(
+        ({ name, base, head, expected }) => [
+          name,
+          top(
+            () =>
+              settingUpgradeFindings(base, head).filter(({ kind }) => kind === expected).length,
+          ),
+        ],
+      ),
+    ),
   },
   {
     // Three spellings of one act, and each is a separate detector: the ORM
@@ -13266,6 +13313,9 @@ describe('every red proof enters at the top of the analysis', () => {
       // one. A single proof over a literal at the construction site would go
       // green over the very tree that took `master` down.
       'backend/scripts/check-queue-names.ts': 4,
+      // The four changes the boot refuses, and the default change twice: with
+      // no `previousDefaultValues`, and with a list that names another value.
+      'backend/scripts/check-setting-upgrade.ts': 5,
       // One per rebuild shape. `binding-owner-mismatch` is proven in the
       // companion test, where the owner map it reads is built.
       'backend/scripts/check-extensible-tables.ts': 5,
@@ -13482,6 +13532,18 @@ const DEFERRED_SHARED_PROOFS: Readonly<
       'layer, at which point the split tree answers 0 and the check joins `CHECKS` in ' +
       '`moved-module-tree.test.ts` as `derived-population`.',
   },
+  'backend/scripts/check-setting-upgrade.ts': {
+    reason:
+      'it compares the module tree with a release read out of git, and the shared fixture is a ' +
+      'staged directory with no repository and no tag. Over the split tree, the one that has to ' +
+      'answer 0, the run would exit 2 on the missing tag, as it does over the moved one on the ' +
+      'missing modules. Its own companion test proves the module floor over a checkout with a ' +
+      'tag: a registered module whose manifest is not there exits 2 and is named.',
+    retiredBy:
+      'the shared fixture commits what it stages, at which point `--base HEAD` answers 0 over the ' +
+      'split tree and the check joins `CHECKS` in `moved-module-tree.test.ts` as ' +
+      '`derived-population`.',
+  },
   'backend/scripts/check-divergence.ts': {
     reason:
       'its owner map is built from the module tree and from the **repository-resident package ' +
@@ -13502,8 +13564,8 @@ const DEFERRED_SHARED_PROOFS: Readonly<
 };
 
 describe('a floor the shared fixture cannot exercise is a debt, not an exemption (FR-010)', () => {
-  const PROOF_FILE = 'backend/test/unit/scripts/moved-module-tree.test.ts';
-  const proof = read(PROOF_FILE);
+  const PROOF_FILE = MOVED_TREE_PROOF_FILES.join(', ');
+  const proof = movedTreeProof();
 
   it('has a reason and a retiring condition for every deferred floor', () => {
     const undeclared = CHECKS.filter((check) => check.residueGuard === 'deferred-shared-proof')
@@ -13558,9 +13620,20 @@ describe('a check whose population is the module tree proves it read the tree', 
   // The third value is the escape's other side and is reconciled just above: a
   // `deferred-shared-proof` entry the proof file *does* spawn is stale, so a
   // check cannot sit in the ledger and in the proof at once.
-  const PROOF_FILE = 'backend/test/unit/scripts/moved-module-tree.test.ts';
-  const proof = read(PROOF_FILE);
+  const PROOF_FILE = MOVED_TREE_PROOF_FILES.join(', ');
+  const proof = movedTreeProof();
   const basenameOf = (script: string): string => script.slice(script.lastIndexOf('/') + 1);
+
+  it('spawns the shared check list from every file the proof is split into', () => {
+    // The split keeps the guarantee only while each spawning file takes `CHECKS`
+    // from the list read above: a file that grew a list of its own would be
+    // read here and spawn something else.
+    const detached = MOVED_TREE_PROOF_FILES.filter((file) => file !== MOVED_TREE_CHECK_LIST).filter(
+      (file) => !/import \{[^}]*\bCHECKS\b[^}]*\} from '\.\.\/\.\.\/helpers\/moved-module-tree-checks\.js'/.test(read(file)),
+    );
+    expect(detached, `these do not take CHECKS from ${MOVED_TREE_CHECK_LIST}`).toEqual([]);
+    expect(read(MOVED_TREE_CHECK_LIST)).toMatch(/export const CHECKS: readonly MovedTreeCheck\[\] = \[/);
+  });
 
   it('has a moved-tree proof for every check whose population is the module tree', () => {
     const unproven = CHECKS.filter((c) => c.residueGuard === 'derived-population')
@@ -13743,6 +13816,7 @@ describe('the inventory agrees with the CI jobs', () => {
 
   const qualityBlock = jobCommands('quality');
   const staticBlock = jobCommands('quality:static');
+  const releaseBlock = jobCommands('release:changeset');
 
   const mentions = (block: string, check: CheckEntry): boolean => {
     const basename = check.script.slice(check.script.lastIndexOf('/') + 1);
@@ -13758,6 +13832,10 @@ describe('the inventory agrees with the CI jobs', () => {
     it(`${check.script} runs in ${check.job}`, () => {
       expect(mentions(qualityBlock, check), 'quality job').toBe(check.job === 'quality');
       expect(mentions(staticBlock, check), 'quality:static job').toBe(check.job === 'quality:static');
+      // One way only: `check:release-intent` runs a second mode there beside its own job.
+      if (check.job === 'release:changeset') {
+        expect(mentions(releaseBlock, check), 'release:changeset job').toBe(true);
+      }
     });
   }
 });

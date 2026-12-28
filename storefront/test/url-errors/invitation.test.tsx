@@ -52,6 +52,8 @@ vi.mock('../../lib/session', () => ({
   },
 }));
 vi.mock('../../lib/api/organization', () => ({
+  // Issue #3411 — the first-opening check is `test/url-errors/invitation-first-open.test.tsx`'s.
+  inspectInvitation: async () => true,
   acceptInvitation: async () => {
     if (acceptFailure) throw acceptFailure;
     return { customerAccount: { email: 'jan@example.com' } };
@@ -108,7 +110,7 @@ describe('a crafted ?error= never reaches the invitation page', () => {
 
 describe('each invitation code reads in English and Polish', () => {
   it.each([
-    ['TOKEN_INVALID_OR_EXPIRED', 'This link is invalid or has expired.', 'Ten link jest nieprawidłowy lub wygasł.'],
+    // TOKEN_INVALID_OR_EXPIRED has a page of its own (issue #3384): see the last describe.
     ['EMAIL_ALREADY_REGISTERED', 'An account with this email address already exists.', 'Konto z tym adresem e-mail już istnieje.'],
     [
       'VALIDATION_FAILED',
@@ -206,7 +208,7 @@ describe('the action redirects with a code, never a sentence', () => {
       loginAnswer = {
         status: 'authenticated',
         sessionCookieValue: 'cookie',
-        cartMerge: { outcome, destinationCartId: 'cart-1' },
+        basketMerge: { outcome, destinationCartId: 'cart-1' },
       };
       expect(await submit(FIELDS)).toBe('/account');
       expect(sessionCalls).toEqual(['clearAnonCartCookie', `setCartMergeFlash:${outcome}`]);
@@ -217,9 +219,29 @@ describe('the action redirects with a code, never a sentence', () => {
     loginAnswer = {
       status: 'authenticated',
       sessionCookieValue: 'cookie',
-      cartMerge: { outcome: 'noop', destinationCartId: 'cart-1' },
+      basketMerge: { outcome: 'noop', destinationCartId: 'cart-1' },
     };
     expect(await submit(FIELDS)).toBe('/account');
     expect(sessionCalls).toEqual([]);
+  });
+});
+
+// Issue #3384 (6) — opened again after it was used, the invitation showed the full form; the
+// refusal of the first submit now says that it is no longer valid, with a sign-in link, and
+// offers no form.
+describe('an invitation that is no longer valid', () => {
+  it.each([
+    ['en-US', 'This invitation is no longer valid. If you already have an account, sign in.'],
+    ['pl-PL', 'To zaproszenie jest już nieważne. Jeśli masz już konto, zaloguj się.'],
+  ])('says so and offers no form (%s)', async (l, said) => {
+    locale = l;
+    const html = renderToString(<>{(await tree({ error: 'TOKEN_INVALID_OR_EXPIRED' })) as React.ReactNode}</>);
+    expect(visibleText(html)).toContain(said);
+    expect(html).not.toContain('name="password"');
+  });
+
+  it('keeps the form for any other refusal', async () => {
+    const html = renderToString(<>{(await tree({ error: 'VALIDATION_FAILED' })) as React.ReactNode}</>);
+    expect(html).toContain('name="password"');
   });
 });

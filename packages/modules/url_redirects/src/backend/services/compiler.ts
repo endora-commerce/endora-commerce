@@ -4,9 +4,6 @@ import {
   buildRedirectMap,
   channelUrlLanguageAliases,
   channelUrlLanguages,
-  joinSegments,
-  matchRedirect,
-  normalizeRequestPath,
   storefrontPagePath,
   validateTarget,
   type CompiledEntityAddresses,
@@ -15,7 +12,10 @@ import {
   type RedirectRuleDescriptor,
   type UrlAddressSource,
 } from '@endora-commerce/contracts';
-import { hopLanguages, underLanguage, type HopChannelLanguages, type HopLanguage } from './hop-language.js';
+import type { GraphChannel } from './graph-check.js';
+import { hopLanguages, type HopChannelLanguages, type HopLanguage } from './hop-language.js';
+import { findLoops, ruleToLeaveOut, type RedirectLoop } from './loop-walk.js';
+import { pagesAtSource, pageToCheck, sourceKey } from './source-page.js';
 
 /**
  * The compile of one sales channel into its two tiers (`specs/213-url-redirects/contracts/
@@ -60,6 +60,7 @@ export interface CompilerRule {
   readonly enabled: boolean;
   readonly origin: 'manual' | 'import' | 'automatic' | 'not_found_log';
   readonly createdAt: Date;
+  readonly updatedAt: Date;
 }
 
 /** The registry, as far as the compiler reads it: present sources only. */
@@ -76,6 +77,7 @@ export type CompileWarningCode =
   | 'unsafe_target'
   | 'dropped_loop'
   | 'shadowed_by_live_page'
+  | 'behind_redirect_to_live_page'
   | 'shadows_live_page'
   | 'lazy_only_when_not_found'
   | 'target_moved'
@@ -85,6 +87,8 @@ export type CompileWarningCode =
 export interface CompileWarning {
   readonly ruleId: string;
   readonly code: CompileWarningCode;
+  /** On `dropped_loop`: the other rules of the loop, at most {@link MAX_LOOP_RULES}; empty for a rule that leads to itself. */
+  readonly loopWith?: readonly string[];
 }
 
 export interface CompileInput {
@@ -93,6 +97,8 @@ export interface CompileInput {
   readonly rules: readonly CompilerRule[];
   /** Hosts an absolute target may name (research R-6). */
   readonly allowedHosts: readonly string[];
+  /** The storefront hosts of this channel: an absolute target on one of them is followed when loops are looked for. */
+  readonly ownHosts: readonly string[];
   readonly sources: CompilerSources;
   /** The channel's last compile, `null` when it never compiled. */
   readonly previous: { readonly revision: number; readonly publicHash: string; readonly lazyHash: string } | null;
@@ -116,6 +122,8 @@ export interface CompileResult {
 }
 
 export const MAX_WARNINGS = 1_000;
+/** The rules a `dropped_loop` warning names beside its own. */
+export const MAX_LOOP_RULES = 5;
 /** Ids per `compileAddresses` / `missing` call, and items per `classifyPaths` call. */
 const BATCH = 1_000;
 
@@ -143,6 +151,8 @@ interface Placed {
   readonly rule: CompilerRule;
   readonly tier: Tier;
   readonly descriptor: RedirectRuleDescriptor;
+  /** `descriptor` with a record's address in place of the record, where known: for the loop walk alone, never published. */
+  readonly walked: RedirectRuleDescriptor;
 }
 
 /** sha256 of the map with its revision zeroed: the revision is derived from the hash, not part of it. */
@@ -219,7 +229,7 @@ export async function compileChannel(input: CompileInput): Promise<CompileResult
   }
 
   // 4. Live addresses under each rule's bare source.
-  const live = await liveSources(candidates, channel, languages, sources);
+  const live = await liveSources(candidates, channel, sources);
 
   // 5. Tiers.
   const placed: Placed[] = [];
@@ -229,6 +239,7 @@ export async function compileChannel(input: CompileInput): Promise<CompileResult
     if (moved.has(rule.id)) flags.push('target_moved');
     let standing: EntityTargetStanding = 'none';
     let target: RedirectRuleDescriptor['target'] = descriptorTarget(rule);
+    let walkedTarget = target;
     if (entity !== null) {
       const found = addresses.get(entity.entityType)?.get(entity.entityId);
       const path = found === undefined ? null : entityPath(found, rule, moved.has(rule.id) ? targetLanguage(rule, languages) : null, channel);
@@ -236,12 +247,15 @@ export async function compileChannel(input: CompileInput): Promise<CompileResult
         standing = 'unavailable';
         flags.push(missing.get(entity.entityType)?.has(entity.entityId) === true ? 'target_missing' : 'target_unavailable');
         target = { kind: 'entity', entityType: entity.entityType, entityId: entity.entityId };
+        walkedTarget = target;
       } else if (found.visibility === 'restricted') {
         standing = 'restricted';
         target = { kind: 'entity', entityType: entity.entityType, entityId: entity.entityId };
+        walkedTarget = { kind: 'path', path };
       } else {
         standing = 'visible';
         target = { kind: 'path', path };
+        walkedTarget = target;
       }
     }
     const tier: Tier = ruleTier(channel, standing);
@@ -251,16 +265,18 @@ export async function compileChannel(input: CompileInput): Promise<CompileResult
     }
     if (live.has(rule.id)) {
       if (rule.applies === 'if_not_found') {
-        warn(rule.id, 'shadowed_by_live_page');
+        // The same two states, under the same names, as the rule form tells apart.
+        const served = pagesAtSource(rule, channel, channel.caseSensitive).served !== null;
+        warn(rule.id, served ? 'shadowed_by_live_page' : 'behind_redirect_to_live_page');
         continue;
       }
       flags.push(tier === 'public' ? 'shadows_live_page' : 'lazy_only_when_not_found');
     }
     for (const code of flags) warn(rule.id, code);
-    placed.push({ rule, tier, descriptor: descriptorOf(rule, channel, target) });
+    placed.push({ rule, tier, descriptor: descriptorOf(rule, channel, target), walked: descriptorOf(rule, channel, walkedTarget) });
   }
 
-  // 6. Loops (R-12 step 3): only a race between two saves reaches here; drop every member.
+  // 6. Loops (R-12 step 3, amended by #3280): a race between two saves, or a record that moved.
   const header = {
     channelId: channel.id,
     revision: 0,
@@ -269,13 +285,31 @@ export async function compileChannel(input: CompileInput): Promise<CompileResult
     allowedHosts,
     languages: channel.languages,
   };
+  const walkChannel: GraphChannel = {
+    ...languages,
+    id: channel.id,
+    defaultLanguage: channel.defaultLanguage,
+    hosts: input.ownHosts,
+    caseSensitive: channel.caseSensitive,
+  };
+  const byId = new Map(placed.map((p) => [p.rule.id, { ...p.rule, tier: p.tier }]));
   let inForce = placed;
   // Until none is left: each pass drops at least one rule, so it ends within the rule count.
   for (;;) {
-    const loopMembers = findLoops(inForce, header, languages);
-    if (loopMembers.size === 0) break;
-    for (const id of loopMembers) warn(id, 'dropped_loop');
-    inForce = inForce.filter((p) => !loopMembers.has(p.rule.id));
+    const loops = findLoops(inForce.map((p) => ({ rule: p.rule, tier: p.tier, descriptor: p.walked })), header, walkChannel);
+    if (loops.length === 0) break;
+    const atLivePage = await answeringLivePages(loops, channel, sources);
+    const dropped = new Set<string>();
+    for (const loop of loops) {
+      // A loop that lost a rule in this pass is looked at again in the next, on what is left.
+      if (loop.ruleIds.some((id) => dropped.has(id))) continue;
+      const out = ruleToLeaveOut(loop.ruleIds.map((id) => byId.get(id)!), atLivePage);
+      dropped.add(out);
+      const at = loop.ruleIds.indexOf(out);
+      const loopWith = [...loop.ruleIds.slice(at + 1), ...loop.ruleIds.slice(0, at)].slice(0, MAX_LOOP_RULES);
+      warnings.push({ ruleId: out, code: 'dropped_loop', loopWith });
+    }
+    inForce = inForce.filter((p) => !dropped.has(p.rule.id));
   }
 
   // 7. The two tiers and their hashes.
@@ -345,14 +379,14 @@ function descriptorOf(rule: CompilerRule, channel: CompilerChannel, target: Redi
     queryHandling: rule.queryHandling,
     keepRemainder: rule.keepRemainder,
     createdAt: rule.createdAt.toISOString(),
+    ...(rule.origin === 'automatic' ? { automatic: true } : {}),
     target,
   };
 }
 
 /** The path a request would take to `pathname` with no query, normalised as the map keys are. */
 function keyPath(pathname: string, caseSensitive: boolean): string | null {
-  const normalized = normalizeRequestPath(pathname, { caseSensitive });
-  return normalized === null ? null : joinSegments(normalized.folded);
+  return sourceKey(pathname, caseSensitive);
 }
 
 /** The language and logical path a rule's path target lands on: its own language, or the parse of the address. */
@@ -377,7 +411,8 @@ function movedTargets(
   for (const rule of rules) {
     const entity = entityOf(rule);
     if (rule.origin !== 'automatic' || rule.matchType !== 'exact' || rule.languageCode === null || entity === null) continue;
-    const source = channel.caseSensitive ? rule.sourcePath : rule.sourcePathFolded;
+    const source = keyPath(rule.sourcePath, channel.caseSensitive);
+    if (source === null) continue;
     automatic.set(addressClassKey(rule.languageCode.toLowerCase(), source), entity);
   }
   const out = new Map<string, { entityType: string; entityId: string }>();
@@ -411,29 +446,23 @@ function entityPath(found: CompiledEntityAddresses, rule: CompilerRule, language
   return storefrontPagePath({ path: logical, languageCode: code, channel });
 }
 
-/** Ids of the rules whose bare source is a live address on the channel (exact and prefix rules). */
+/** Ids of the rules whose bare source is on a live page of the channel ({@link pageToCheck}; exact and prefix rules). */
 async function liveSources(
   rules: readonly CompilerRule[],
   channel: CompilerChannel,
-  languages: HopChannelLanguages,
   sources: CompilerSources,
 ): Promise<Set<string>> {
   const byKey = new Map<string, string[]>();
   const items: { languageCode: string; logicalPath: string }[] = [];
   for (const rule of rules) {
     if (rule.matchType === 'pattern') continue;
-    const source = channel.caseSensitive ? rule.sourcePath : rule.sourcePathFolded;
-    let language: { code: string; logicalPath: string } | null;
-    if (rule.languageCode !== null) language = { code: rule.languageCode, logicalPath: source };
-    else language = hopLanguages(source, languages)[0] ?? null;
-    if (language === null) continue;
-    const logicalPath = keyPath(language.logicalPath, channel.caseSensitive);
-    if (logicalPath === null) continue;
-    const key = addressClassKey(language.code, logicalPath);
+    const page = pageToCheck(rule, pagesAtSource(rule, channel, channel.caseSensitive));
+    if (page === null) continue;
+    const key = addressClassKey(page.languageCode, page.logicalPath);
     const ids = byKey.get(key);
     if (ids === undefined) {
       byKey.set(key, [rule.id]);
-      items.push({ languageCode: language.code, logicalPath });
+      items.push(page);
     } else {
       ids.push(rule.id);
     }
@@ -452,61 +481,30 @@ async function liveSources(
   return out;
 }
 
-/**
- * Members of every loop among the rules in force: each rule with a static path target is matched as
- * a request on its target — public map first, then the lazy set (tier 0) — which gives each rule at
- * most one successor, so the loops are the cycles of a functional graph.
- */
-function findLoops(
-  placed: readonly Placed[],
-  header: Parameters<typeof buildRedirectMap>[0],
-  languages: HopChannelLanguages,
-): Set<string> {
-  const publicMap = buildRedirectMap(header, placed.filter((p) => p.tier === 'public').map((p) => p.descriptor));
-  const lazySet = buildRedirectMap(header, placed.filter((p) => p.tier === 'lazy').map((p) => p.descriptor));
-  const next = new Map<string, string>();
-  for (const { descriptor } of placed) {
-    if (descriptor.target.kind !== 'path' || descriptor.target.path.includes('$')) continue;
-    const location = locationOf(descriptor, languages);
-    if (location === null) continue;
-    const [pathname = '/', search = ''] = splitQuery(location);
-    for (const language of hopLanguages(pathname, languages)) {
-      const request = { rawPath: pathname, search, language };
-      const decision = matchRedirect(publicMap, request) ?? matchRedirect(lazySet, request);
-      if (decision !== null) {
-        next.set(descriptor.id, decision.ruleId);
-        break;
+/** Ids of the rules of `loops` that answer there at the address of a live page. */
+async function answeringLivePages(loops: readonly RedirectLoop[], channel: CompilerChannel, sources: CompilerSources): Promise<Set<string>> {
+  const byKey = new Map<string, { item: { languageCode: string; logicalPath: string }; ids: Set<string> }>();
+  for (const { requests } of loops) {
+    for (const request of requests) {
+      for (const language of request.languages) {
+        if (language === null) continue;
+        const logicalPath = keyPath(language.logicalPath, channel.caseSensitive);
+        if (logicalPath === null) continue;
+        const key = addressClassKey(language.code, logicalPath);
+        const entry = byKey.get(key) ?? { item: { languageCode: language.code, logicalPath }, ids: new Set<string>() };
+        entry.ids.add(request.ruleId);
+        byKey.set(key, entry);
       }
     }
   }
-  const members = new Set<string>();
-  const state = new Map<string, 1 | 2>(); // 1 on the current walk, 2 finished
-  for (const start of next.keys()) {
-    if (state.has(start)) continue;
-    const walk: string[] = [];
-    let at: string | undefined = start;
-    while (at !== undefined && !state.has(at)) {
-      state.set(at, 1);
-      walk.push(at);
-      at = next.get(at);
+  const items = [...byKey.values()].map((entry) => entry.item);
+  const out = new Set<string>();
+  for (const entry of sources.list()) {
+    for (const batch of chunks(items, BATCH)) {
+      for (const [key, cls] of await entry.source.classifyPaths(channel.id, batch)) {
+        if (cls === 'live') for (const id of byKey.get(key)?.ids ?? []) out.add(id);
+      }
     }
-    if (at !== undefined && state.get(at) === 1) {
-      for (let i = walk.indexOf(at); i < walk.length; i++) members.add(walk[i]!);
-    }
-    for (const id of walk) state.set(id, 2);
   }
-  return members;
-}
-
-/** Where a rule sends, as a request path: a language rule's target under its language's prefix. */
-function locationOf(rule: RedirectRuleDescriptor, languages: HopChannelLanguages): string | null {
-  if (rule.target.kind !== 'path') return null;
-  return rule.languageCode === null ? rule.target.path : underLanguage(rule.target.path, rule.languageCode, languages);
-}
-
-function splitQuery(location: string): [string, string] {
-  const hash = location.indexOf('#');
-  const withoutFragment = hash < 0 ? location : location.slice(0, hash);
-  const q = withoutFragment.indexOf('?');
-  return q < 0 ? [withoutFragment, ''] : [withoutFragment.slice(0, q), withoutFragment.slice(q)];
+  return out;
 }

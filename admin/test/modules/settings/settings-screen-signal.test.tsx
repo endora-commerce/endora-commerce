@@ -192,7 +192,8 @@ describe('setting row — only what carries a fact (SHELL-09)', () => {
   it('draws neither a read-only badge nor a read-only reason on the row', () => {
     const row = renderRow(setting(), { readOnly: true });
     expect(row.textContent).not.toContain('editor.readOnly');
-    expect((row.querySelector('input') as HTMLInputElement).disabled).toBe(true);
+    // Issue #3238 — a locked text field is read-only, not disabled.
+    expect((row.querySelector('input') as HTMLInputElement).readOnly).toBe(true);
   });
 });
 

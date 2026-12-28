@@ -1,4 +1,5 @@
-import type { ChannelMemberEntityType, ChannelUrlFacts } from '@endora-commerce/contracts';
+import { z } from 'zod';
+import type { CatalogStorefrontLinkPort, ChannelMemberEntityType, ChannelUrlFacts } from '@endora-commerce/contracts';
 import type { EmailBlockRendererRegistryPort } from '@endora-commerce/contracts';
 import type { EmailBlockRenderer } from '@endora-commerce/email-components/render/block-renderers';
 import { randomUUID } from 'node:crypto';
@@ -7,9 +8,14 @@ import type { Redis } from 'ioredis';
 import type { FastifyRequest } from 'fastify';
 import {
   CUSTOMER_ACCOUNT_ANONYMIZED_EVENT,
+  CUSTOMER_ACCOUNT_CREATED_EVENT,
+  CUSTOMER_ACCOUNT_EMAIL_VERIFIED_EVENT,
   type CustomerAccountAnonymizedEventV1,
+  type CustomerAccountEmailVerifiedEventV1,
   type CustomerAccountReadPort,
+  type EmailDefaultsRegistryPort,
   type LanguageReadPort,
+  type TemplateEmailPort,
 } from '@endora-commerce/contracts';
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import { StorefrontRevalidator } from '@endora-commerce/platform/http';
@@ -21,6 +27,7 @@ import {
   lazyPort,
   resolvePublicApiBaseUrl,
   deferRequireAdmin,
+  createStorefrontAddressResolver,
 } from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import { newsletterModule, type NewsletterModuleOptions } from './plugin.js';
@@ -30,6 +37,10 @@ import { NewsletterCampaignSubscriber } from './entities/newsletter-campaign-sub
 import { NewsletterCampaign } from './entities/newsletter-campaign.entity.js';
 import { NewsletterConsentDefinition } from './entities/newsletter-consent-definition.entity.js';
 import { NewsletterCustomField } from './entities/newsletter-custom-field.entity.js';
+import {
+  NEWSLETTER_CONFIRMATION_EMAIL_CODE,
+  NEWSLETTER_CONFIRMATION_EMAIL_DEFAULT,
+} from './email-templates/transactional-defaults.js';
 import { NewsletterEmailBlockSalesChannel } from './entities/newsletter-email-block-sales-channel.entity.js';
 import { NewsletterEmailBlock } from './entities/newsletter-email-block.entity.js';
 import { NewsletterEngagementEvent } from './entities/newsletter-engagement-event.entity.js';
@@ -41,7 +52,12 @@ import { NewsletterSuppression } from './entities/newsletter-suppression.entity.
 import { NewsletterTag } from './entities/newsletter-tag.entity.js';
 import { NewsletterSubscriberOrganizationMergeParticipant, type NewsletterSubscriberMergeParticipantDeps } from './merge/organization-merge-participant.js';
 import { NEWSLETTER_ERASE_FOR_ACCOUNT_ACTION } from './commands/erase-subscribers-for-account.command.js';
+import { NewsletterAccountLinkService } from './services/account-link.service.js';
 import { NewsletterErasureService } from './services/erasure.service.js';
+import { NewsletterAccountSubscriptions } from './services/account-subscription.port.js';
+import { NewsletterOptInService } from './services/opt-in.service.js';
+import { newsletterLinkBuilder } from './services/subscriber.service.js';
+import { NewsletterTokenHelper } from './services/token.helper.js';
 import { startNewsletterMaintenance } from './workers/newsletter-maintenance.js';
 
 /**
@@ -77,8 +93,8 @@ import { startNewsletterMaintenance } from './workers/newsletter-maintenance.js'
  *  - `resolveChannelIdByCode` -> `salesChannelCodeIdPort`.
  *  - `publicBaseUrl` -> `resolvePublicApiBaseUrl()`, the platform's helper.
  *  - `storefrontBaseUrl` -> the platform's own registration of that name.
- *  - `loadCustomerEmail` -> `customerAccountReadPort`, already resolved eleven
- *    lines down for `customerAccounts`.
+ *  - `loadCustomerEmail` -> `customerAccountReadPort`, which the services now
+ *    ask themselves.
  *  - `mailer` -> `emailMailer`.
  *  - `emitEvent` -> `eventBus`.
  *  - `resolveCustomerAccountId` -> the platform's `customerAccountIdResolver`,
@@ -89,12 +105,10 @@ import { startNewsletterMaintenance } from './workers/newsletter-maintenance.js'
  * unsubscribing are consent records, so the bus stays required: consent that
  * was recorded nowhere is indistinguishable from consent that was never given.
  *
- * `resolveEmailBranding` is a **contribution point this module owns**, absent by
- * default. The logo and accent come from `transactional_emails`, which hands
- * them out through an `exposeBranding` callback a root holds — so a port would
- * make `newsletter` declare a dependency on a module that only *later* announces
- * the value. Absent, campaign email renders with the module's own neutral
- * fallback, which is what the harness has always exercised.
+ * `newsletterEmailBranding` reads the shop's e-mail logo and colour from
+ * `transactional_emails`' `emailBrandingAccessor`, at every e-mail. A root had to
+ * contribute it before issue #3112, so on an installation whose root contributes
+ * nothing every campaign went out with the neutral fallback.
  */
 
 export interface NewsletterCradle {
@@ -115,6 +129,7 @@ export interface NewsletterCradle {
    * account: from the anonymisation event, and from the daily reconciliation.
    */
   readonly newsletterErasureService: NewsletterErasureService;
+  readonly newsletterAccountLinkService: NewsletterAccountLinkService;
   /**
    * The key confirmation and unsubscribe links are signed with. The platform's
    * own registration — `NEWSLETTER_TOKEN_SECRET`, falling back to the session
@@ -134,7 +149,14 @@ export interface NewsletterCradle {
     getById(id: string): Promise<ChannelUrlFacts | null>;
   };
   readonly salesChannelCodeIdPort: { idByCode(code: string): Promise<string | null> };
-  /** Contribution point: absent means campaign email renders with the neutral fallback. */
+  /**
+   * Owned by `transactional_emails`: the shop's e-mail logo and colour, per
+   * sales channel. `undefined` until that module has built the service.
+   */
+  readonly emailBrandingAccessor: () =>
+    | { resolve(salesChannelId: string | null): Promise<{ logoUrl: string; accentColor: string }> }
+    | undefined;
+  /** The branding of this module's e-mails; a composition may contribute its own. */
   readonly newsletterEmailBranding: NewsletterModuleOptions['resolveEmailBranding'];
   readonly newsletter: ReturnType<typeof newsletterModule>;
   /**
@@ -159,6 +181,9 @@ export interface NewsletterCradle {
   };
 }
 
+/** What an e-mail looks like when nothing says otherwise. */
+const NEUTRAL_BRANDING = { logoUrl: '', accentColor: '#1f2937' };
+
 export function registerModule(ctx: ModuleContext): void {
   /**
    * Feature 196 — the consent definitions' sales-channel bridge, which this
@@ -170,6 +195,11 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.onBoot(() => {
     const { salesChannelBridgeRegistry } = ctx.cradle<NewsletterCradle>();
     for (const bridge of salesChannelBridges) salesChannelBridgeRegistry.register(bridge);
+    lazyPort<EmailDefaultsRegistryPort>(ctx, 'emailDefaultsPort').register(
+      NEWSLETTER_CONFIRMATION_EMAIL_CODE,
+      NEWSLETTER_CONFIRMATION_EMAIL_DEFAULT,
+      'newsletter',
+    );
   });
 
   // `specs/192-organization-merge/` T052 — this module's part of an
@@ -189,11 +219,41 @@ export function registerModule(ctx: ModuleContext): void {
   // erasure service below and never registered in the container: the bus runs
   // `newsletter_subscriber.erase_for_account` only with it.
   const erasure = ctx.erasureGrant(NEWSLETTER_ERASE_FOR_ACCOUNT_ACTION);
+
+  // Issue #3115 — the running subscription of an account and the link that ends it.
+  ctx.di.providePort(
+    'newsletterAccountSubscriptionPort',
+    ctx
+      .asFunction(({ newsletterAccountLinkService, newsletterTokenSecret }: NewsletterCradle) => {
+        const optIn = new NewsletterOptInService(
+          lazyPort<NonNullable<NewsletterModuleOptions['settings']>>(ctx, 'settingsReadPort'),
+          new NewsletterTokenHelper(newsletterTokenSecret),
+        );
+        const links = newsletterLinkBuilder(resolvePublicApiBaseUrl());
+        return new NewsletterAccountSubscriptions({
+          links: newsletterAccountLinkService,
+          unsubscribeUrl: (subscriberId, language) => links.unsubscribe(optIn.mintUnsubscribeToken(subscriberId, language)),
+        });
+      })
+      .singleton(),
+  );
   ctx.di.register({
-    newsletterErasureService: ctx
+    newsletterAccountLinkService: ctx
       .asFunction(
         ({ emFactory, commandBus }: NewsletterCradle) =>
+          new NewsletterAccountLinkService({
+            emFactory,
+            commandBus,
+            customerAccounts: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
+          }),
+      )
+      .singleton(),
+
+    newsletterErasureService: ctx
+      .asFunction(
+        ({ emFactory, commandBus, newsletterAccountLinkService }: NewsletterCradle) =>
           new NewsletterErasureService({
+            links: newsletterAccountLinkService,
             emFactory,
             commandBus,
             customerAccounts: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
@@ -212,9 +272,13 @@ export function registerModule(ctx: ModuleContext): void {
       )
       .singleton(),
 
-    // Contribution point, absent by default: no branding source, neutral email.
+    // The shop's e-mail branding, read at every e-mail. A composition that
+    // contributes its own replaces it (issue #3112).
     newsletterEmailBranding: ctx
-      .asFunction((): NewsletterCradle['newsletterEmailBranding'] => undefined)
+      .asFunction(
+        (): NewsletterCradle['newsletterEmailBranding'] => async (salesChannelId) =>
+          (await ctx.cradle<NewsletterCradle>().emailBrandingAccessor()?.resolve(salesChannelId)) ?? NEUTRAL_BRANDING,
+      )
       .singleton(),
 
     newsletter: ctx
@@ -262,11 +326,15 @@ export function registerModule(ctx: ModuleContext): void {
           // the two origins, and gets a capturing mailer through `emailMailer`.
           tokenSecret: newsletterTokenSecret,
           publicBaseUrl: resolvePublicApiBaseUrl(),
-          storefrontBaseUrl,
+          storefrontAddressFor: createStorefrontAddressResolver(
+            (salesChannelId) => cradle().settingsReadPort.get('sales_channels.storefront_url', salesChannelId, z.string()),
+            storefrontBaseUrl,
+          ),
           // `lazyPort`, not `cradle().emailMailer`: this factory body runs once,
           // and a cradle read written into it resolves the name there — the
           // captured-registration shape `check:port-dependencies` refuses.
           mailer: lazyPort<NonNullable<NewsletterModuleOptions['mailer']>>(ctx, 'emailMailer'),
+          templateEmail: lazyPort<TemplateEmailPort>(ctx, 'templateEmailPort'),
           // An accessor, so nothing is awaited while this factory runs. The
           // opt-in policy is the only reader and it asks per subscribe.
           resolveDefaultChannelId: async () =>
@@ -274,10 +342,7 @@ export function registerModule(ctx: ModuleContext): void {
           resolveChannelIdByCode: (code) => cradle().salesChannelCodeIdPort.idByCode(code),
           resolveChannelUrlFacts: (id) => cradle().salesChannelResolutionPort.getById(id),
           resolveCustomerAccountId: (req) => cradle().customerAccountIdResolver(req),
-          loadCustomerEmail: async (customerAccountId) =>
-            (await lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort').findById(
-              customerAccountId,
-            ))?.email ?? null,
+          accountLinks: cradle().newsletterAccountLinkService,
           emitEvent: (name, payload) =>
             eventBus.emit(name, {
               eventId: randomUUID(),
@@ -313,6 +378,10 @@ export function registerModule(ctx: ModuleContext): void {
                 { block, owner, err: error },
                 'a contributed e-mail block failed to render; the message was rendered without it',
               ),
+            // Issue #3269 — `catalog` is non-deactivatable and reached through
+            // `transactional_emails`, so it needs no manifest line.
+            catalogLinks: (input) =>
+              lazyPort<CatalogStorefrontLinkPort>(ctx, 'catalogStorefrontLinkPort').links(input),
           },
           // Read per call, so a root may contribute branding at any point in
           // its own ordering.
@@ -328,9 +397,7 @@ export function registerModule(ctx: ModuleContext): void {
           },
           resolveEmailBranding: async (salesChannelId: string | null) => {
             const resolve = ctx.cradle<NewsletterCradle>().newsletterEmailBranding;
-            return resolve === undefined
-              ? { logoUrl: '', accentColor: '#1f2937' }
-              : resolve(salesChannelId);
+            return resolve === undefined ? NEUTRAL_BRANDING : resolve(salesChannelId);
           },
         });
         },
@@ -357,6 +424,19 @@ export function registerModule(ctx: ModuleContext): void {
     await ctx.cradle<NewsletterCradle>().newsletterErasureService.eraseForAccount(customerAccountId);
   });
 
+  /**
+   * Whose an address is, is known once an account has verified it, or was
+   * created with a verified one: the subscriber of the address is the account's
+   * from then on. A lost event, or one of a time when the newsletter was off, is
+   * made up for by the daily pass below.
+   */
+  for (const event of [CUSTOMER_ACCOUNT_EMAIL_VERIFIED_EVENT, CUSTOMER_ACCOUNT_CREATED_EVENT]) {
+    ctx.subscribe(event, async (payload) => {
+      const { customerAccountId } = payload as CustomerAccountEmailVerifiedEventV1;
+      await ctx.cradle<NewsletterCradle>().newsletterAccountLinkService.linkForAccount(customerAccountId);
+    });
+  }
+
   // The `newsletter.maintenance` clock (Constitution X): attached where `app.log`
   // exists and through `ctx.worker`, which stops it with the module. Built only
   // where the host says this process consumes queues and offers a connection.
@@ -366,6 +446,7 @@ export function registerModule(ctx: ModuleContext): void {
       deps: {
         isPresent: () => effectiveState.isPresent('newsletter'),
         erasure: cradle.newsletterErasureService,
+        links: cradle.newsletterAccountLinkService,
         log: ctx.log,
       },
       processRunsWorkers: cradle.processRunsWorkers,

@@ -78,6 +78,12 @@ export {
   resolvePublicApiBaseUrl,
 } from './public-api-base-url.js';
 
+/** Where a sales channel's shop is, for the links a module sends out (issue #3206). */
+export {
+  createStorefrontAddressResolver,
+  storefrontAddressFor,
+} from './storefront-address.js';
+
 /**
  * The Admin UI's base address (issue #185): `null` when unset or malformed, so
  * a module that mails an administrator omits the link rather than breaking it.
@@ -149,6 +155,9 @@ export { currentRequestMeta, enterSystemScope } from './scope.js';
  */
 export { scopeRequestToActor } from './request-scope-hook.js';
 
+/** The gate of a route that serves whoever a token or a password names, not whoever is signed in (#3397). */
+export { runAsAnonymous } from './request-scope-hook.js';
+
 /**
  * The audit seam (D-160.10). `AuditLogService` is the host's implementation and
  * is deliberately **not** published: Principle XIII routes a domain write
@@ -204,6 +213,9 @@ export {
   registerTranslationLanguageProvider,
   type TranslationLanguageProvider,
 } from './i18n/request-language.js';
+
+// Issue #3121 — the office's copies of an e-mail to a customer.
+export { sendOfficeEmailCopies, type OfficeEmailCopies } from './office-email-copies.js';
 
 export {
   hashPassword,
@@ -276,6 +288,13 @@ export {
   type ChannelMembershipGovernorRegistryPort,
   type GovernorWriteToken,
 } from './sales-channels/membership-governors.js';
+// The admission-check contribution, resolved as `salesChannelMembershipAdmissionChecks`: types only.
+export {
+  type ChannelMembershipAdmissionCheck,
+  type ChannelMembershipAdmissionRegistryPort,
+  type MembershipAdmissionRefusal,
+  type MembershipAdmissionRequest,
+} from './sales-channels/membership-admission.js';
 // `registerSalesChannelResolverMiddleware` is the host's: the root registers
 // the middleware, a module reads the channel it resolved.
 export {

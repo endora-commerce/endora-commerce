@@ -134,8 +134,8 @@ describe('the admin screens against the real en and pl bundles (QA)', () => {
     it(`removing a quote-handling role's mapping says so outright in ${language} (C2-04)`, async () => {
       const t = realBundle(language)[MODULE]!;
       const expected = {
-        en: 'This role handles quote requests. Until it is mapped again it will see no products.',
-        pl: 'Ta rola obsługuje zapytania ofertowe. Dopóki nie zostanie ponownie przypisana, nie będzie widzieć żadnych produktów.',
+        en: 'This role views or handles quote requests. Until it is mapped again it will see no products.',
+        pl: 'Ta rola ogląda lub obsługuje zapytania ofertowe. Dopóki nie zostanie ponownie przypisana, nie będzie widzieć żadnych produktów.',
       }[language];
       render(<ConfigurationPage />, language);
       await screen.findByRole('region', { name: t['config.roles.title']! });

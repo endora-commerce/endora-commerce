@@ -198,7 +198,7 @@ describe('admin definitions (§5)', () => {
 });
 
 describe('subscriber evidence and CSV (§6, §7)', () => {
-  it('keeps the first eight export columns in name and order and appends consents', () => {
+  it('keeps the first eight export columns in name and order and appends consents and the language', () => {
     expect(NEWSLETTER_SUBSCRIBER_CSV_COLUMNS.slice(0, 8)).toEqual([
       'email',
       'status',
@@ -209,7 +209,7 @@ describe('subscriber evidence and CSV (§6, §7)', () => {
       'unsubscribeReason',
       'customFields',
     ]);
-    expect(NEWSLETTER_SUBSCRIBER_CSV_COLUMNS[8]).toBe('consents');
+    expect(NEWSLETTER_SUBSCRIBER_CSV_COLUMNS.slice(8)).toEqual(['consents', 'language']);
   });
 
   it('carries no text in a CSV entry', () => {
@@ -217,6 +217,7 @@ describe('subscriber evidence and CSV (§6, §7)', () => {
       code: 'a',
       type: 'marketing',
       language: 'en-US',
+      salesChannelId: null,
       grantedAt: '2026-12-02T10:00:00.000Z',
       withdrawnAt: null,
     };
@@ -232,6 +233,7 @@ describe('subscriber evidence and CSV (§6, §7)', () => {
         type: 'marketing',
         text: TEXT,
         language: 'en-US',
+        salesChannelId: null,
         grantedAt: '2026-12-02T10:00:00.000Z',
         source: 'cms-block',
         withdrawnAt: null,
@@ -250,11 +252,13 @@ describe('subscriber evidence and CSV (§6, §7)', () => {
       consentAt: '2026-12-02T10:00:00.000Z',
       createdAt: '2026-12-02T10:00:00.000Z',
       customerAccountId: null,
+      verifiedBy: null,
       customFields: {},
       confirmedAt: null,
       unsubscribedAt: null,
       unsubscribeReason: null,
       deactivatedAt: null,
+      language: null,
       version: 1,
       updatedAt: '2026-12-02T10:00:00.000Z',
     };
@@ -264,6 +268,7 @@ describe('subscriber evidence and CSV (§6, §7)', () => {
       type: 'marketing',
       text: TEXT,
       language: 'en-US',
+      salesChannelId: null,
       grantedAt: '2026-12-02T10:00:00.000Z',
       source: 'account',
       withdrawnAt: null,

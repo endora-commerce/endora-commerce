@@ -100,10 +100,26 @@ describe('the tracking page (S-7)', () => {
     expect(text).toContain(en('returns.guest.track.anyone'));
   });
 
+  // Issue #3284
+  it('says how a settled complaint was settled, and nothing before it is', async () => {
+    expect(visibleText(await render())).not.toContain(en('returns.settlement.heading'));
+    getTrackedCase.mockResolvedValue({ ...VIEW, isClosed: true, resolutionType: 'repair' });
+    const text = visibleText(await render());
+    expect(text).toContain(en('returns.settlement.heading'));
+    expect(text).toContain(en('returns.settlement.repair'));
+  });
+
   it('downloads through the storefront’s own route, never an image preview through the token URL (F-12)', async () => {
     const out = await render();
     expect(out).toContain(`href="/returns/track/${TOKEN}/files/00000000-0000-4000-8000-0000000000f1"`);
     expect(out).not.toMatch(/<img[^>]*\/returns\/track\//);
+  });
+
+  it('names the kind of each file from its name (#3364)', async () => {
+    const file = (n: number, filename: string) => ({ ...VIEW.attachments[0]!, id: `00000000-0000-4000-8000-0000000000f${n}`, filename });
+    getTrackedCase.mockResolvedValue({ ...VIEW, attachments: [file(1, 'photo.png'), file(2, 'receipt.pdf'), file(3, 'scan')] });
+    const icons = [...(await render()).matchAll(/b2b-stacked__file-icon"[^>]*>([^<]*)</g)].map((m) => m[1]);
+    expect(icons).toEqual(['PNG', 'PDF', en('returns.attachments.file')]);
   });
 
   it('offers a comment and a file while the case is open, with focusable result anchors (F-15)', async () => {
@@ -123,6 +139,9 @@ describe('the tracking page (S-7)', () => {
     const text = visibleText(out);
     expect(text).toContain('2/14/2027');
     expect(text).toContain(en('returns.guest.track.closedTail'));
+    // Issue #3364 — the notice about the link does not offer messages any more.
+    expect(text).toContain(en('returns.guest.track.anyoneClosed'));
+    expect(text).not.toContain('add messages');
   });
 
   it('says why a rejected complaint was rejected (owner ruling O-1)', async () => {

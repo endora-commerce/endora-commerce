@@ -35,7 +35,16 @@ dalej, po jednym na walutę.
 
 Filtruj po nazwie, typie, stanie, walucie, kanale sprzedaży, rodzaju odbiorców i odbiorcy. Filtry są
 przechowywane w adresie strony, więc przefiltrowaną listę można dodać do zakładek albo wysłać
-współpracownikowi; zapisane widoki nie są jeszcze dostępne na tej liście (zgłoszenie #408).
+współpracownikowi.
+
+**Zapisane widoki** przechowują zestaw filtrów listy pod nazwą, tak jak na listach zamówień,
+produktów i projektów: lista wyboru **Zapisane widoki** na pasku narzędzi, z przyciskami **Zapisz
+widok** i **Usuń widok** obok. Widok jest tylko twój albo udostępniony każdemu administratorowi,
+który może przeglądać cenniki, a jego wybór zastępuje wszystkie filtry. Dopóki nie wybierzesz widoku,
+o tym, co pokazuje lista, decyduje adres strony. Widok przechowuje wartości filtrów, nigdy wyniki:
+lista jest potem odczytywana z *twoim* zasięgiem, więc udostępniony widok nigdy nie pokaże cennika,
+którego nie możesz zobaczyć. Udostępniony widok może usunąć tylko osoba, która go zapisała, albo
+administrator mający dostęp do każdej organizacji.
 
 ## Tworzenie cennika
 
@@ -168,8 +177,11 @@ zawęża do jednego rodzaju. Niezapisane zmiany na innych stronach są zachowywa
 między stronami i wyszukiwania.
 
 Linie, które niczego nie wyceniają, są pokazywane jako *Nieaktywne* z przyczyną — atrybut, który
-stracił *Reguły cennika* albo został usunięty, usunięty produkt, wariant lub kategoria — i nadal się
-otwierają.
+stracił *Reguły cennika* albo został usunięty, usunięty produkt lub wariant — i nadal się otwierają.
+
+Linia **usuniętej kategorii** działa inaczej: jej cena nadal obowiązuje, bo produkty pozostają
+przypisane do kategorii. Linia o tym informuje. Aby usunąć cenę, wyczyść komórki linii i zapisz.
+Ceny w takiej linii nie można już zmienić na inną.
 
 Cennik inny niż cennik cen bazowych może mieć najwyżej 5 000 wierszy cen; siatka odrzuca zmianę, która
 przekroczyłaby ten limit, jeszcze przed zapisem.

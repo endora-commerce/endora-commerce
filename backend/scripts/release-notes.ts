@@ -13,7 +13,7 @@
  * writes three files into `--out <dir>`:
  *
  *   - `release-body.md` — the GitHub Release description: a census, the
- *     changes **deduplicated by changeset id** (one changeset lands in every
+ *     changes **deduplicated by id and text** (one changeset lands in every
  *     package it names, so 73 changelogs carry 49 changes), grouped as
  *     breaking / minor / patch, and the package table.
  *   - `release-notes-<tag>.md` — every new section of every changelog, in
@@ -50,7 +50,7 @@ export type ChangeLevel = 'major' | 'minor' | 'patch';
 
 /** One `- …` bullet of a changelog section, with its continuation lines. */
 export interface ChangelogEntry {
-  /** The changeset id (`1190180:`), or null for a hand-written bullet. */
+  /** The commit that added the changeset (`1190180:`), or null for a hand-written bullet. */
   readonly id: string | null;
   readonly level: ChangeLevel;
   /** The bullet's full markdown, de-indented, without the id prefix. */
@@ -221,7 +221,9 @@ export function summarize(packages: readonly PackageRelease[]): ReleaseSummary {
     for (const section of pkg.sections) {
       for (const entry of section.entries) {
         if (entry.dependencyBump) continue;
-        const key = entry.id ?? `${entry.level}:${entry.text}`;
+        // The id is the hash of the commit that added the changeset, so changesets of
+        // one commit share it: the text tells them apart, and is the same in every package.
+        const key = `${entry.id ?? entry.level}:${entry.text}`;
         const known = byKey.get(key);
         if (known === undefined) byKey.set(key, { entry, packages: [pkg.packageName] });
         else if (!known.packages.includes(pkg.packageName)) known.packages.push(pkg.packageName);
@@ -229,7 +231,7 @@ export function summarize(packages: readonly PackageRelease[]): ReleaseSummary {
     }
   }
   const changes: ReleaseChange[] = [];
-  for (const [key, { entry, packages: names }] of byKey) {
+  for (const { entry, packages: names } of byKey.values()) {
     const stripped = entry.text.replace(BREAKING_MARKER, '');
     const [firstParagraph = ''] = stripped.split(/\n\s*\n/);
     // Changelog paragraphs are hard-wrapped; a headline is a sentence, not a line.
@@ -237,7 +239,7 @@ export function summarize(packages: readonly PackageRelease[]): ReleaseSummary {
     const breaking =
       entry.level === 'major' || BREAKING_MARKER.test(entry.text) || BREAKING_PHRASE.test(lead);
     changes.push({
-      key,
+      key: entry.id ?? `${entry.level}:${entry.text}`,
       level: entry.level,
       breaking,
       headline: firstSentence(lead),

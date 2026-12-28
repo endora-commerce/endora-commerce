@@ -19,10 +19,17 @@ workera oraz opcjonalne powiadomienia push za warstwą niezależną od dostawcy.
   włączenie pamięci podręcznej i powiadomień push ustawia się w **Settings → PWA**. Każda wartość
   może być globalna albo nadpisana dla kanału sprzedaży. Zmiany zaczynają obowiązywać po około
   minucie, bez wdrożenia.
+  Nazwę aplikacji, kolory i ikony można odczytać bez logowania, także w kanale zamkniętym dla
+  niezalogowanych: przeglądarka potrzebuje ich do zainstalowania aplikacji.
 - **Szybszy storefront, odporniejszy na brak sieci** — przy włączonej pamięci podręcznej kolejne
-  wizyty wczytują szkielet strony z urządzenia, a po utracie połączenia pojawia się czytelna strona
-  offline. Ceny, stany magazynowe i koszyk nigdy nie trafiają do pamięci podręcznej — zawsze
-  pokazują aktualne dane.
+  wizyty wczytują pliki skryptów i stylów sklepu z urządzenia. Strony zawsze pochodzą ze sklepu,
+  dopóki jest połączenie, więc ceny, stany magazynowe i koszyk są aktualne. Po utracie połączenia
+  strona główna, listy produktów, strony produktów i wyniki wyszukiwania oglądane wcześniej bez
+  logowania pokazują się tak, jak wyglądały wtedy, razem z cenami publicznymi; każdą inną stronę
+  zastępuje strona z informacją, że nie można jej wyświetlić bez połączenia. Działa to w każdym języku
+  kanału. Sama ta strona jest zapisywana raz, w języku, który klient miał wtedy wybrany, i pozostaje w nim po
+  zmianie języka. Strona oglądana przez zalogowanego klienta nigdy nie zostaje na
+  urządzeniu, podobnie jak żadna strona kanału zamkniętego dla niezalogowanych.
 - **Powiadomienia push** — po włączeniu kupujący mogą sami zgodzić się na powiadomienia. W panelu
   administracyjnym można wysłać wiadomość do wszystkich albo do wybranych odbiorców; panel najpierw
   prosi o potwierdzenie, a przy wysyłce do wszystkich podaje liczbę subskrybowanych urządzeń, bo
@@ -41,8 +48,11 @@ workera oraz opcjonalne powiadomienia push za warstwą niezależną od dostawcy.
   Powiadomienie o zamówieniu trafia do klienta, który złożył zamówienie. Powiadomienie o zapytaniu
   ofertowym trafia do osoby, która je złożyła, i do członków jej organizacji, którzy mogą to
   zapytanie otworzyć — tych samych osób, do których moduł zapytań ofertowych wysyła e-maile. Każde
-  jest wysyłane na urządzenia zasubskrybowane w danym kanale sprzedaży i pisane w języku kanału
-  sprzedaży, jeśli jest on włączony na ekranie Języki, a w przeciwnym razie po angielsku.
+  jest wysyłane na urządzenia zasubskrybowane w danym kanale sprzedaży. Powiadomienie o
+  zamówieniu jest pisane w języku, w którym złożono zamówienie, a powiadomienie o zapytaniu
+  ofertowym w języku odbiorcy, o ile kanał sprzedaży go oferuje, a w przeciwnym razie w domyślnym
+  języku kanału; jeśli ten język nie jest włączony na ekranie Języki,
+  oba są po angielsku.
 - **Wybór zmian statusu, o których wysyłamy powiadomienia** — w **Settings → PWA**, pod
   przełącznikiem powiadomień push, opcje *Powiadamiaj o zmianach statusu zamówienia* i
   *Powiadamiaj o zmianach statusu zapytań ofertowych* włączają lub wyłączają każdą kategorię,
@@ -85,7 +95,8 @@ Wewnętrzny moduł składający (`status-push-composer.ts`) obsługuje `order.st
 kanał (domyślny kanał systemu dla zamówienia bez kanału) → `pwa.push_enabled` i
 `pwa.push_order_status_enabled` dla tego kanału → konto (konta nieistniejące, usunięte lub
 zanonimizowane są pomijane) → wybór klienta. Treść `notification.orderStatus.*` z pakietu
-tłumaczeń modułu jest renderowana przez `_i18n` w domyślnym języku kanału — numer zamówienia i
+tłumaczeń modułu jest renderowana przez `_i18n` w języku zamówienia
+(`orderEmailLanguagePort` modułu `orders`) — numer zamówienia i
 nazwa statusu z `orderReadPort.findStatusDefinition(to)` (nazwa w języku → nazwa w tym samym
 języku głównym → nazwa domyślna → nazwa angielska → kod),
 z otwarciem `/orders/<id>` — a dla każdego zdarzenia trafia do kolejki jedna wiadomość z
@@ -146,7 +157,17 @@ według `(message_id, subscription_id)`; martwe endpointy (`404`/`410`) są auto
 Nazwy pamięci podręcznej zawierają identyfikator buildu. Przy każdym wdrożeniu ustaw
 `NEXT_PUBLIC_BUILD_ID` (storefront) i `VITE_BUILD_ID` (panel). Service worker storefrontu nie wywołuje
 sam `skipWaiting` — `PwaRegister` pokazuje komunikat „dostępna nowa wersja” i aktywuje ją dopiero po
-kliknięciu użytkownika, więc aktualizacja nigdy nie przerywa trwającej pracy.
+kliknięciu użytkownika, więc aktualizacja nigdy nie przerywa trwającej pracy. Nowy worker przy
+aktywacji usuwa wszystko, co zachował poprzedni.
+
+### Strony zachowywane na czas braku sieci
+
+`storefront/public/service-worker.js` odpowiada na wejście na stronę z sieci, a zachowanej kopii używa
+tylko wtedy, gdy żądanie się nie powiedzie. Zachowuje stronę tylko wtedy, gdy odpowiedź ma nagłówek
+`x-storefront-anonymous-page`, który `storefront/middleware.ts` dodaje do strony pobranej bez
+ciasteczka sesji w kanale otwartym dla niezalogowanych. Gdy adres ma prefiks języka, podaje go nagłówek
+`x-storefront-anonymous-page-prefix`, a worker porównuje adres bez niego. Te dwa pliki należą do siebie: storefront, który
+przejmie worker bez middleware, nie zachowa żadnej strony na czas braku sieci.
 
 ## Lista kontrolna przed publikacją w sklepach z aplikacjami
 

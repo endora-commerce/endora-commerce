@@ -142,6 +142,14 @@ export class BrandingService {
     };
   }
 
+  /**
+   * The shop's public name on a channel, or `''` while none is set. The setting is
+   * declared by `settings` and read through the store like any other value.
+   */
+  shopName(salesChannelId: string | null): Promise<string> {
+    return this.readString('shop.name', salesChannelId, '');
+  }
+
   /** Persist branding values at the given scope (global when salesChannelId is null). */
   async update(
     salesChannelId: string | null,

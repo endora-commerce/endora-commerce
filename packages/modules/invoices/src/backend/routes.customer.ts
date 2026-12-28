@@ -9,6 +9,9 @@ import {
   type InvoiceAttachmentFetchPort,
   type OrderInvoiceListResponse,
   type OrderReadPort,
+  type OrderTransferDetailsPort,
+  type OrderTransferDetailsResponse,
+  orderAwaitsTransfer,
   type OrganizationPermissionPort,
   type OrderRecord,
   isUuidShape,
@@ -16,7 +19,9 @@ import {
 import { InvoiceExternalAttachment } from './entities/invoice-external-attachment.entity.js';
 import { Invoice } from './entities/invoice.entity.js';
 import type { InvoiceService } from './services/invoice-service.js';
+import type { DebitNoteService } from './services/debit-note-service.js';
 import { renderInvoicePdf } from './document/render-invoice.js';
+import { renderDebitNotePdf, type DebitNoteProse } from './pdf-components/debit-note-pdf.js';
 
 export interface InvoicesCustomerDeps {
   emFactory: () => EntityManager;
@@ -38,6 +43,10 @@ export interface InvoicesCustomerDeps {
    */
   organizationPermissions: OrganizationPermissionPort;
   invoiceService: InvoiceService;
+  transferDetails: OrderTransferDetailsPort;
+  /** Issue #3284 — the debit notes of the buyer's returns, and the language they are drawn in. */
+  debitNotes: Pick<DebitNoteService, 'getOfOrder' | 'issuedLabels'>;
+  debitNoteProse: DebitNoteProse;
   /** `document_templates`' render port (`specs/152-compare-pdf-template/`). */
   documents: Pick<DocumentRenderPort, 'render'>;
 }
@@ -67,6 +76,7 @@ export async function registerInvoicesCustomerRoutes(
     resolveCustomerContext,
     organizationPermissions,
     invoiceService,
+    transferDetails,
     documents,
   } = deps;
 
@@ -130,6 +140,27 @@ export async function registerInvoicesCustomerRoutes(
     },
   );
 
+  /**
+   * Issue #3291 — how the buyer pays an order they placed with a bank transfer. The seller's
+   * account is given only to the member who placed the order, only while the order awaits the
+   * transfer, and with nothing else of the seller's data. A colleague who may read the order
+   * gets `null`, as does an order paid another way, settled or cancelled.
+   */
+  app.get<{ Params: { id: string } }>(
+    '/api/v1/orders/:id/transfer-details',
+    { preHandler: requireCustomer },
+    async (request): Promise<OrderTransferDetailsResponse> => {
+      const order = await ownedOrderOr404(request, request.params.id);
+      if (
+        order.placedByCustomerAccountId !== resolveCustomerContext(request).customerAccountId ||
+        !orderAwaitsTransfer(order)
+      ) {
+        return { data: null };
+      }
+      return { data: await transferDetails.forOrder(order) };
+    },
+  );
+
   app.get<{ Params: { id: string; invoiceId: string } }>(
     '/api/v1/orders/:id/invoices/:invoiceId/pdf',
     { preHandler: requireCustomer, config: { streamingResponse: true } },
@@ -148,6 +179,24 @@ export async function registerInvoicesCustomerRoutes(
         .header('content-type', 'application/pdf')
         .header('content-disposition', `attachment; filename="invoice-${detail.number.replace(/\W+/g, '_')}.pdf"`);
       return reply.send(pdf);
+    },
+  );
+
+  /** Issue #3284 — the debit note of a return, to whoever may read the return's order. */
+  app.get<{ Params: { id: string; noteId: string } }>(
+    '/api/v1/orders/:id/debit-notes/:noteId/pdf',
+    { preHandler: requireCustomer, config: { streamingResponse: true } },
+    async (request, reply) => {
+      await ownedOrderOr404(request, request.params.id);
+      const note = await deps.debitNotes.getOfOrder(request.params.id, request.params.noteId);
+      const pdf = await renderDebitNotePdf(note, {
+        ...deps.debitNoteProse,
+        labels: await deps.debitNotes.issuedLabels(note.id),
+      });
+      reply
+        .header('content-type', 'application/pdf')
+        .header('content-disposition', `attachment; filename="debit-note-${note.number.replace(/\W+/g, '_')}.pdf"`);
+      return reply.send(Buffer.from(pdf));
     },
   );
 

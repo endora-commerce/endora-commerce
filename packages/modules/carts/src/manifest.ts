@@ -205,6 +205,7 @@ export const manifest = defineModuleManifest({
     // Issue #86 — the two refusals `CartService.addItem` raised as
     // `VALIDATION_FAILED`, a code whose message the envelope never replaces.
     { code: 'CART_PRODUCT_QUOTE_ONLY' },
+    { code: 'CART_PRODUCT_COMPOSITE' },
     { code: 'CART_QUANTITY_INVALID' },
     // A cart line is ordered at its stored price, so a line with no price to
     // store is refused rather than stored at zero.
@@ -315,6 +316,7 @@ export const manifest = defineModuleManifest({
         { key: 'buyer.email', label: 'Buyer e-mail', sampleValue: 'anna.kowalska@example.com' },
         { key: 'organization.name', label: 'Organization name', sampleValue: 'Acme Sp. z o.o.' },
         { key: 'cart.id', label: 'Cart ID', sampleValue: '…' },
+        { key: 'cart.url', label: 'Link to the cart in the store', sampleValue: 'https://shop.example.com/organization/carts/…' },
       ],
     },
     {
@@ -328,6 +330,7 @@ export const manifest = defineModuleManifest({
         { key: 'buyer.email', label: 'Buyer e-mail', sampleValue: 'anna.kowalska@example.com' },
         { key: 'organization.name', label: 'Organization name', sampleValue: 'Acme Sp. z o.o.' },
         { key: 'cart.id', label: 'Cart ID', sampleValue: '…' },
+        { key: 'cart.url', label: 'Link to the cart in the store', sampleValue: 'https://shop.example.com/cart' },
       ],
     },
     {
@@ -343,6 +346,7 @@ export const manifest = defineModuleManifest({
         { key: 'buyer.email', label: 'Buyer e-mail', sampleValue: 'anna.kowalska@example.com' },
         { key: 'organization.name', label: 'Organization name', sampleValue: 'Acme Sp. z o.o.' },
         { key: 'cart.id', label: 'Cart ID', sampleValue: '…' },
+        { key: 'cart.url', label: 'Link to the cart in the store', sampleValue: 'https://shop.example.com/cart' },
       ],
     },
   ],
@@ -375,6 +379,8 @@ export const manifest = defineModuleManifest({
         host: 'organization',
         key: 'carts',
         phase: 'records',
+        // The first basket is opened in SQL, which asks the freeze itself (issue #3097).
+        freeze: 'guarded',
         references: [
           { entity: 'Cart', property: 'organizationId', disposition: 're_point' },
           { entity: 'Cart', property: 'buyingForOrganizationId', disposition: 're_point' },

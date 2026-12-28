@@ -20,9 +20,19 @@ abstraction.
   color, upload an icon, and turn caching and push on/off in **Settings → PWA**.
   Each value can be global or overridden per Sales Channel. Changes apply within
   about a minute, no deploy needed.
+  The app's name, colours and icons can be read without signing in, also on a
+  channel closed to anonymous visitors: a browser needs them to install the app.
 - **Faster, offline-resilient storefront** — with caching on, repeat visits load
-  the shell from the device and a clear offline page shows when the network drops.
-  Prices, stock and cart are never cached — they always reflect live data.
+  the shop's script and style files from the device. Pages always come from the
+  shop while there is a connection, so prices, stock and cart are live. When the
+  network drops, the home page, listings, product pages and search results seen
+  before without signing in are shown as they were then, public prices included;
+  any other page is replaced by a page that says it cannot be shown without a
+  connection. This holds in every language of the channel. That one page is stored
+  once, in the language the visitor had then; it stays in it after they choose
+  another. A page seen by a signed-in
+  customer is never kept on the device, and neither is any page of a channel
+  closed to anonymous visitors.
 - **Push notifications** — when enabled, buyers can opt in to notifications.
   You can send a broadcast or targeted message from the admin; the admin asks
   for confirmation first, with the number of subscribed devices for a
@@ -42,8 +52,10 @@ abstraction.
   request notification goes to the requester and to the members of their
   organization who may open the request — the same people the Quote Requests
   module e-mails. Each is sent to the devices they subscribed on that sales
-  channel, and is written in the sales channel's language when it is enabled on
-  the Languages screen, and in English otherwise.
+  channel. An order notification is written in the language the order was placed
+  in, a quote request notification in the recipient's own language when the sales
+  channel offers it, else in the channel's default one; when
+  that language is not enabled on the Languages screen, both are in English.
 - **Choosing which status changes notify** — in **Settings → PWA**, under the
   push switch, *Notify on order status changes* and *Notify on quote status
   changes* each turn one category on or off, globally or per Sales Channel.
@@ -87,8 +99,8 @@ the order (placed by a customer account) → its channel (the system default for
 an order with none) → `pwa.push_enabled` and `pwa.push_order_status_enabled`
 for that channel → the account (missing, deleted or anonymised accounts are
 skipped) → the customer's preference. It renders `notification.orderStatus.*`
-from this module's own bundle through `_i18n`, in the channel's default
-language — the order number and the status label from
+from this module's own bundle through `_i18n`, in the order's language
+(`orderEmailLanguagePort` of `orders`) — the order number and the status label from
 `orderReadPort.findStatusDefinition(to)` (name in the language → name in the same primary
 language → default name → English name → code),
 opening `/orders/<id>` — and enqueues one message per event with
@@ -154,6 +166,17 @@ Cache names are keyed by the build id. Set `NEXT_PUBLIC_BUILD_ID` (storefront)
 and `VITE_BUILD_ID` (admin) per deploy. The storefront SW does not `skipWaiting`
 on its own — `PwaRegister` shows a "new version available" prompt and only
 activates on the user's click, so an update never discards in-progress work.
+A new worker deletes everything an earlier one kept when it is activated.
+
+### Pages kept for offline use
+
+`storefront/public/service-worker.js` answers a navigation from the network and
+uses a kept copy only when the request fails. It keeps a page only when the
+response carries `x-storefront-anonymous-page`, which `storefront/middleware.ts`
+sets on a page requested without a session cookie on a channel open to anonymous
+visitors. Where the address has a language prefix, `x-storefront-anonymous-page-prefix`
+names it, and the worker compares the address without it. The two files belong together: a storefront that takes over the worker
+without the middleware keeps no page for offline use.
 
 ## App-store wrapping checklist
 

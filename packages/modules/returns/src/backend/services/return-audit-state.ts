@@ -56,6 +56,17 @@ export const RETURN_CASE_AUDIT_KEYS: ReadonlySet<string> = new Set([
   // debit note's outcome code and the note by id — never its number.
   'debitNote',
   'debitNoteId',
+  // Issue #2903, `return.settled`: the settlement finished an attempt an older version left
+  // unfinished, and whether the operator, not a record, said what that attempt was.
+  'earlierAttempt',
+  'resolutionStatedByOperator',
+  // Issue #2903: what the operator stated they checked — the switched-off modules by id, and
+  // that the gateway's unconfirmed refund was not made.
+  'nothingEarlierStatedFor',
+  'refundStatedNotMade',
+  'refundStatedMade',
+  // Issue #2903, `return.settlement_decision_dropped`: why, by code.
+  'cause',
   // `return_case.attachment.add`: the file by id and its type code, never its name.
   'attachmentId',
   'type',
@@ -93,6 +104,13 @@ export const RETURN_CASE_AUDIT_KEYS: ReadonlySet<string> = new Set([
   'correctiveInvoiceId',
   // Issue #2787 (Q-B): the return cases whose corrections carry a complaint's money, by id.
   'includedInReturnCaseIds',
+  // Issue #3412: a settlement finished without its corrective invoice — the code it was refused
+  // with, that the operator stated they paid the refund by hand, and the number and date of the
+  // document that replaces the correction, which the entry has to name (owner decision).
+  'correctionRefusedWith',
+  'refundStatedPaidByHand',
+  'replacedByNumber',
+  'replacedByDate',
 ]);
 
 /**

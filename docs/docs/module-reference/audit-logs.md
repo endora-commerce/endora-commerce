@@ -30,6 +30,7 @@ Rendered from the module's own manifest, and from nothing written by hand. What 
 | Module | Binding | What it means |
 | --- | --- | --- |
 | `auth` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
+| `admin_users` | no | degrades-without `adminUserReadPort` — The audit log shows the ids of the administrators instead of their names. |
 
 ## Permissions
 

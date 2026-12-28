@@ -77,6 +77,8 @@ interface Subject {
   readonly route: string;
   /** The code that opens it. */
   readonly permission: string;
+  /** The whole declared requirement, where it is an any-of. */
+  readonly anyOf?: readonly string[];
   /**
    * A **real** code this module's gate must not accept — a near miss rather
    * than a straw one, so the case fails if the gate compares nothing.
@@ -98,11 +100,11 @@ const SUBJECTS: readonly Subject[] = [
   {
     module: 'seo',
     route: '/seo',
-    // The module never declared a code of its own: every `/api/v1/admin/seo/*`
-    // route enforces `catalog:write`, and the hand-written sidebar entry
-    // carried the same one.
-    permission: 'catalog:write',
-    nearMiss: 'catalog:read',
+    // The module never declared a code of its own: `catalog:read` opens its
+    // screen read-only (issue #2926), `catalog:write` edits on it.
+    permission: 'catalog:read',
+    anyOf: ['catalog:read', 'catalog:write'],
+    nearMiss: 'orders:read',
     labelKey: 'nav.seo.label',
     specifier: '@endora-commerce/mod-seo/admin',
     section: 'channels',
@@ -179,6 +181,7 @@ const SUBJECTS: readonly Subject[] = [
       '/returns/delivery-methods',
       // `specs/180-off-platform-complaints/` US7.
       '/returns/clauses',
+      '/returns/corrections-to-issue',
       '/returns/:id',
     ],
     retiredSharedKey: 'appShell.nav.returns',
@@ -301,6 +304,9 @@ function sidebarHrefs(): (string | null)[] {
 
 /** The admin's own unknown-path answer, rendered by `ModuleRoute`'s gate. */
 const notFoundIsRendered = (): boolean => screen.queryAllByText(/app\.notFound/).length > 0;
+// Issue #3555: a screen of a module that is on, withheld by permission, names the permission
+// it needs instead of answering "not found".
+const noAccessIsRendered = (): boolean => screen.queryAllByText(/app\.noAccess\./).length > 0;
 
 describe.each(SUBJECTS)('$module owns its admin surface', (subject) => {
   it('contributes its sidebar entry from the registry, labelled in its own namespace', () => {
@@ -323,7 +329,7 @@ describe.each(SUBJECTS)('$module owns its admin surface', (subject) => {
     // The screen's own content is behind a `React.lazy` boundary and a pending
     // fetch, so what is asserted is the gate's answer: `ModuleRoute` let the
     // route through, which is the opposite of the two cases below.
-    await waitFor(() => expect(notFoundIsRendered()).toBe(false));
+    await waitFor(() => expect(notFoundIsRendered() || noAccessIsRendered()).toBe(false));
   });
 
   it('contributes no surface while the module is absent from the platform', async () => {
@@ -352,7 +358,7 @@ describe.each(SUBJECTS)('$module owns its admin surface', (subject) => {
     shell.unmount();
 
     const deepLink = renderAt(subject.route);
-    await waitFor(() => expect(notFoundIsRendered()).toBe(true));
+    await waitFor(() => expect(noAccessIsRendered()).toBe(true));
     deepLink.unmount();
   });
 
@@ -369,7 +375,7 @@ describe.each(SUBJECTS)('$module owns its admin surface', (subject) => {
     back.unmount();
 
     const screenBack = renderAt(subject.route);
-    await waitFor(() => expect(notFoundIsRendered()).toBe(false));
+    await waitFor(() => expect(notFoundIsRendered() || noAccessIsRendered()).toBe(false));
     screenBack.unmount();
   });
 });
@@ -437,9 +443,9 @@ describe.each(SUBJECTS)('the shell no longer names $module by hand', (subject) =
       /* @vite-ignore */ subject.specifier
     )) as typeof import('@endora-commerce/mod-seo/admin');
     for (const route of contributions.routes ?? []) {
-      expect(route.requiredPermission).toBe(subject.permission);
+      expect(route.requiredPermission).toEqual(subject.anyOf ?? subject.permission);
     }
-    expect(contributions.nav?.[0]?.requiredPermission).toBe(subject.permission);
+    expect(contributions.nav?.[0]?.requiredPermission).toEqual(subject.anyOf ?? subject.permission);
     expect(contributions.nav?.[0]?.section).toBe(subject.section);
     expect(contributions.nav?.[0]?.labelKey).toBe(subject.labelKey);
   });

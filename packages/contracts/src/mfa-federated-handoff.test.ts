@@ -52,7 +52,7 @@ describe('federated sign-in hand-off contracts (#1279)', () => {
   it('the exchange answers an authenticated sign-in or a pending second step', () => {
     expect(
       federatedSignInExchangeResponseSchema.safeParse({
-        data: { status: 'authenticated', redirectPath: '/pl/account', cartMerge: null },
+        data: { status: 'authenticated', redirectPath: '/pl/account', basketMerge: null, cartMerge: null },
       }).success,
     ).toBe(true);
     expect(
@@ -60,7 +60,8 @@ describe('federated sign-in hand-off contracts (#1279)', () => {
         data: {
           status: 'authenticated',
           redirectPath: '/account',
-          cartMerge: { outcome: 'merged', destinationCartId: CART_ID },
+          basketMerge: { outcome: 'merged', destinationCartId: CART_ID },
+          cartMerge: null,
         },
       }).success,
     ).toBe(true);
@@ -82,7 +83,7 @@ describe('federated sign-in hand-off contracts (#1279)', () => {
     (redirectPath) => {
       expect(
         federatedSignInExchangeResponseSchema.safeParse({
-          data: { status: 'authenticated', redirectPath, cartMerge: null },
+          data: { status: 'authenticated', redirectPath, basketMerge: null, cartMerge: null },
         }).success,
       ).toBe(false);
     },

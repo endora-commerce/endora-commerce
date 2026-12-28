@@ -100,7 +100,7 @@ describe('executeTestRun (213 T103)', () => {
       hops: 0,
       finalUrl: `${OWN}/old-0`,
       finalStatus: 200,
-      outcome: 'pass',
+      outcome: 'not_redirected',
       errorCode: null,
       chain: [{ url: `${OWN}/old-0`, status: 200 }],
     });
@@ -128,6 +128,16 @@ describe('executeTestRun (213 T103)', () => {
       { runId: RUN, rows: [{ url: '/a', expected: '/new' }, { url: '/b', expected: `${OWN}/other` }] },
     );
     expect(results.get(RUN)!.map((r) => r.outcome)).toEqual(['pass', 'fail']);
+  });
+
+  it('passes no row whose final page is missing, and says when the page is removed (issue #3219)', async () => {
+    const { store, results } = memoryStore();
+    const status: Record<string, number> = { '/lost': 404, '/broken': 500, '/retired': 410, '/removed': 410 };
+    await executeTestRun(
+      deps(store, (input) => completed(`${OWN}/new`, { firstStatus: 301, hops: 1, finalStatus: status[input.url.pathname] ?? 200 })),
+      { runId: RUN, rows: [{ url: '/lost', expected: '/new' }, { url: '/broken', expected: '/new' }, { url: '/retired', expected: '/new' }, { url: '/fine', expected: '/new' }, { url: '/removed' }] },
+    );
+    expect(results.get(RUN)!.map((r) => [r.outcome, r.finalStatus])).toEqual([['fail', 404], ['fail', 500], ['fail', 410], ['pass', 200], ['gone', 410]]);
   });
 
   it('records loops, long chains, hops off the allowed hosts and errors as their outcomes', async () => {
@@ -164,8 +174,25 @@ describe('executeTestRun (213 T103)', () => {
       { runId: RUN, rows: [{ url: '/public' }, { url: '/b2b-old' }] },
     );
     expect(requested).toEqual(['/public']);
-    expect(results.get(RUN)!.map((r) => r.outcome)).toEqual(['pass', 'restricted_not_checked']);
+    expect(results.get(RUN)!.map((r) => r.outcome)).toEqual(['not_redirected', 'restricted_not_checked']);
     expect(results.get(RUN)![1]).toMatchObject({ firstStatus: null, finalUrl: null, finalStatus: null, hops: 0, chain: [] });
+  });
+
+  it('requests nothing for a line that is no address, and says so (issues #3131, #3219)', async () => {
+    const { store, results } = memoryStore();
+    const requested: string[] = [];
+    await executeTestRun(
+      deps(store, (input) => {
+        requested.push(input.url.pathname);
+        return completed(input.url.href);
+      }),
+      { runId: RUN, rows: [{ url: 'zle adres' }, { url: '/public' }] },
+    );
+    expect(requested).toEqual(['/public']);
+    expect(results.get(RUN)!.map((r) => [r.outcome, r.errorCode])).toEqual([
+      ['not_an_address', 'not_an_address'],
+      ['not_redirected', null],
+    ]);
   });
 
   it('makes at most 50 000 requests per run; rows beyond end as error request_limit', async () => {
@@ -185,8 +212,8 @@ describe('executeTestRun (213 T103)', () => {
       { runId: RUN, rows: rows(4) },
     );
     expect(results.get(RUN)!.map((r) => [r.outcome, r.errorCode])).toEqual([
-      ['pass', null],
-      ['pass', null],
+      ['redirected', null],
+      ['redirected', null],
       ['error', 'request_limit'],
       ['error', 'request_limit'],
     ]);

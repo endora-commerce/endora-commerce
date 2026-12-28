@@ -92,6 +92,16 @@ const settings = defineModuleSettingsManifest({
       defaultValue: true,
     },
     {
+      // Checked when written by the validator `index.ts` contributes (research R-27).
+      code: 'product_reviews.verification_statement',
+      name: 'Review verification statement',
+      description:
+        'How the shop checks that reviews come from customers, as a JSON object of language code → text of up to 1,000 characters (e.g. {"pl-PL": "…"}). A language not named shows the built-in statement.',
+      groupCode: 'product_reviews',
+      valueType: 'json',
+      defaultValue: {},
+    },
+    {
       // Read platform-wide, whatever a channel holds.
       code: 'product_reviews.blocked_terms',
       name: 'Words that hold a review',
@@ -109,6 +119,33 @@ const settings = defineModuleSettingsManifest({
       valueType: 'boolean',
       defaultValue: true,
     },
+    // Review requests (FR-060): the switch is per channel, the status and the delay are platform-wide.
+    {
+      code: 'product_reviews.requests_enabled',
+      name: 'Ask for reviews by e-mail',
+      description: 'Whether customers who agreed to it get an e-mail asking them to review the products of an order.',
+      groupCode: 'product_reviews',
+      valueType: 'boolean',
+      defaultValue: false,
+    },
+    {
+      code: 'product_reviews.request_trigger_status',
+      name: 'Order status that asks for a review',
+      description: 'The order status after which the request is scheduled.',
+      groupCode: 'product_reviews',
+      valueType: 'string',
+      // Chosen from the configured statuses (issue #3133): a code no status has would never send a request.
+      referenceSource: 'orders.status',
+      defaultValue: 'completed',
+    },
+    {
+      code: 'product_reviews.request_delay_days',
+      name: 'Days before the request',
+      description: 'How many days after that status the e-mail is sent, from 0 to 90.',
+      groupCode: 'product_reviews',
+      valueType: 'number',
+      defaultValue: 7,
+    },
   ],
 });
 
@@ -116,7 +153,7 @@ export const manifest = defineModuleManifest({
   id: 'product_reviews',
   name: 'Product reviews',
   description:
-    'Customer reviews of products: ratings and texts written by signed-in customers. This version collects, verifies and counts them through the storefront API, and lets administrators moderate, answer and redact them through the admin API; it has no admin screen and no storefront page yet.',
+    'Customer reviews of products: ratings and texts written by signed-in customers. Verified against the shop\'s orders, shown on product pages and product lists, moderated, answered and redacted by administrators, and asked for by e-mail from customers who agreed to it.',
   version: '1.0.0',
   // Research R-2 — every owner this module binds is non-deactivatable, so none of these edges costs
   // an operator a switch:
@@ -127,6 +164,7 @@ export const manifest = defineModuleManifest({
   // `settings` the store the activation control lives in; `transactional_emails` the template of a
   // review request.
   dependencies: [
+    'admin_roles',
     'auth',
     'catalog',
     'customer_accounts',
@@ -170,7 +208,7 @@ export const manifest = defineModuleManifest({
         'and a call made while present is never caught.',
     },
   ],
-  // contracts/admin-api.md — reading the reviews, and deciding about them.
+  // contracts/admin-api.md — reading the reviews, deciding about them, and bringing them in.
   permissions: [
     {
       code: 'product_reviews:read',
@@ -182,6 +220,65 @@ export const manifest = defineModuleManifest({
       label: 'Moderate product reviews',
       module: 'product_reviews',
       requires: ['product_reviews:read'],
+    },
+    {
+      // The import/export centre's gate for the *Product reviews* file (contracts/import-csv.md).
+      code: 'product_reviews:import',
+      label: 'Import product reviews',
+      module: 'product_reviews',
+      requires: ['product_reviews:read'],
+    },
+  ],
+  /**
+   * Principle XVI — the two screens the sidebar lists (contracts/admin-surfaces.md §1). The keywords
+   * are English and match in every language; the Polish words are each action's `keywordsKey`.
+   */
+  actions: [
+    {
+      id: 'open-product-reviews',
+      labelKey: 'actions.openProductReviews.label',
+      descriptionKey: 'actions.openProductReviews.description',
+      icon: 'Star',
+      targetRoute: '/product-reviews',
+      requiredPermission: 'product_reviews:read',
+      keywords: ['reviews', 'ratings', 'moderation'],
+      keywordsKey: 'actions.openProductReviews.keywords',
+      weight: 400,
+    },
+    {
+      id: 'open-reported-product-reviews',
+      labelKey: 'actions.openReportedProductReviews.label',
+      descriptionKey: 'actions.openReportedProductReviews.description',
+      icon: 'Flag',
+      targetRoute: '/product-reviews/reported',
+      requiredPermission: 'product_reviews:read',
+      // The screen opens on the list endpoint, not on a path its SPA address names.
+      entryApiRoute: '/api/v1/admin/product-reviews',
+      keywords: ['reported', 'abuse', 'reviews'],
+      keywordsKey: 'actions.openReportedProductReviews.keywords',
+      weight: 401,
+    },
+  ],
+  // The e-mail an operator can reword per channel and language; its defaults are `email-templates/`.
+  transactionalEmails: [
+    {
+      code: 'product_review_request',
+      name: 'Review request',
+      group: 'product_reviews',
+      variables: [
+        { key: 'customer.firstName', label: 'Customer first name', sampleValue: 'Anna' },
+        { key: 'order.businessId', label: 'Order number', sampleValue: 'ORD-1042' },
+        {
+          key: 'products',
+          label: 'The products to review (list)',
+          sampleValue: '[{"name":"Widget A","url":"https://shop.example/p/widget-a#reviews"},{"name":"Widget B","url":"https://shop.example/p/widget-b#reviews"}]',
+        },
+        {
+          key: 'withdrawalUrl',
+          label: 'Link that withdraws the consent',
+          sampleValue: 'https://shop.example/consent/withdraw/link?token=example',
+        },
+      ],
     },
   ],
   settings,
@@ -204,16 +301,19 @@ export const manifest = defineModuleManifest({
     { code: 'PRODUCT_REVIEW_RATE_LIMITED' },
     { code: 'PRODUCT_REVIEWS_NOT_OFFERED' },
     { code: 'PRODUCT_REVIEW_ON_BEHALF_REFUSED' },
+    { code: 'PRODUCT_REVIEW_OWN_REVIEW' },
     { code: 'PRODUCT_REVIEW_INVALID_TRANSITION' },
     { code: 'PRODUCT_REVIEW_REJECTION_NOTE_REQUIRED' },
+    { code: 'PRODUCT_REVIEW_REQUESTS_NOT_OFFERED' },
+    { code: 'PRODUCT_REVIEW_IMPORT_UNSCOPED_ONLY' },
   ],
   i18n: { bundlesDir: 'i18n' },
   // `docs/product-reviews/` at the package root: users' and developers' pages.
   docs: { dir: 'docs' },
   /**
-   * `specs/192-organization-merge/` — in an Organization merge the reviews and the reports attributed
-   * to the loser move to the survivor. `organizationId` is the author's and the reporter's
-   * organisation; the public answer holds neither, so nothing a shopper sees changes.
+   * `specs/192-organization-merge/` — in an Organization merge the reviews, the reports and the review
+   * requests attributed to the loser move to the survivor. `organizationId` is the author's, the reporter's
+   * and the buyer's organisation; the public answer holds neither, so nothing a shopper sees changes.
    */
   merge: {
     participates: [
@@ -221,9 +321,12 @@ export const manifest = defineModuleManifest({
         host: 'organization',
         key: 'product-reviews',
         phase: 'records',
+        // `product_review_request.schedule` writes by SQL and asks before it does.
+        freeze: 'guarded',
         references: [
           { entity: 'ProductReview', property: 'organizationId', disposition: 're_point' },
           { entity: 'ProductReviewReport', property: 'organizationId', disposition: 're_point' },
+          { entity: 'ProductReviewRequest', property: 'organizationId', disposition: 're_point' },
         ],
       },
     ],

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type {
   CatalogCategoryReadPort,
@@ -6,10 +7,12 @@ import type {
   CatalogProductReadPort,
   ListingPriceDetailPort,
   OrganizationDetailsPort,
+  OrganizationTaxProfilePort,
   SearchQueryPort,
   SearchReindexPort,
+  TaxServicePort,
 } from '@endora-commerce/contracts';
-import { SEARCH_INDEX_PRODUCTS_SYNCED_EVENT } from '@endora-commerce/contracts';
+import { SEARCH_INDEX_PRODUCTS_SYNCED_EVENT, createProductTaxRateResolver } from '@endora-commerce/contracts';
 import type { Redis } from 'ioredis';
 import type { EventBus } from '@endora-commerce/platform/events';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
@@ -23,7 +26,7 @@ import { createSearchQueryPort } from './services/search-query-port.js';
 import { createSuggestionPricingEnricher } from './services/suggestion-pricing-enricher.js';
 import type { SuggestionPriceResolverPort } from './services/suggestion-pricing-enricher.js';
 import { searchModule, type SearchModuleOptions, type SearchModuleResult } from './plugin.js';
-import type { SettingChangedPayload } from './services/search-event-subscriber.js';
+import { SEARCH_CATEGORY_CHANGES_COLLECTED_EVENT, type SettingChangedPayload } from './services/search-event-subscriber.js';
 import { SearchPhraseRecord } from './entities/search-phrase-record.entity.js';
 import { createSearchIndexSync, type SearchIndexSync } from './services/search-index-sync.js';
 import { createSearchReindexPort } from './services/search-reindex-port.js';
@@ -182,6 +185,10 @@ export function registerModule(ctx: ModuleContext): void {
             catalogProducts: lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort'),
             organizations: lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
             pricingService: lazyPort<SuggestionPriceResolverPort>(ctx, 'pricingService'),
+            productTaxRates: createProductTaxRateResolver({
+              taxProfiles: lazyPort<OrganizationTaxProfilePort>(ctx, 'organizationTaxProfilePort'),
+              taxes: lazyPort<TaxServicePort>(ctx, 'taxService'),
+            }),
           }),
           // Issue #132 — the result list prices through the same port the
           // popup already used.
@@ -196,6 +203,9 @@ export function registerModule(ctx: ModuleContext): void {
             mark: (productIds, options) => ctx.cradle<SearchCradle>().searchIndexSync.mark(productIds, options),
             exclusive: (reason, work, options) => ctx.cradle<SearchCradle>().searchIndexSync.exclusive(reason, work, options),
             markSettingsDirty: () => ctx.cradle<SearchCradle>().searchIndexSync.markSettingsDirty(),
+            categoryScope: (channelId) => ctx.cradle<SearchCradle>().searchIndexSync.categoryScope(channelId),
+            recordCategoryScope: (channelId, restricted) =>
+              ctx.cradle<SearchCradle>().searchIndexSync.recordCategoryScope(channelId, restricted),
           },
         }),
       )
@@ -275,14 +285,20 @@ export function registerModule(ctx: ModuleContext): void {
    */
   const subscriber = (): SearchModuleResult['handle']['subscriber'] =>
     ctx.cradle<SearchCradle>().search.handle.subscriber;
+  const emitCategoryChangesCollected = (): void => {
+    ctx.cradle<SearchCradle>().eventBus.emit(
+      SEARCH_CATEGORY_CHANGES_COLLECTED_EVENT as never,
+      { eventId: randomUUID(), occurredAt: new Date().toISOString() } as never,
+    );
+  };
 
   ctx.subscribe('product.created.v1', async (payload) => {
     const { productId } = payload as { productId: string };
     await subscriber().onProductUpserted(productId, 'product.created.v1');
   });
+  // Spec 216 (FR-047) — an update of SEO values only is skipped: no index document holds one.
   ctx.subscribe('product.updated.v1', async (payload) => {
-    const { productId } = payload as { productId: string };
-    await subscriber().onProductUpserted(productId, 'product.updated.v1');
+    await subscriber().onProductUpdated(payload as { productId: string; changedFields?: readonly string[] });
   });
   ctx.subscribe('product.archived.v1', async (payload) => {
     const { productId } = payload as { productId: string };
@@ -292,19 +308,33 @@ export function registerModule(ctx: ModuleContext): void {
     const { productId } = payload as { productId: string };
     await subscriber().onProductRemoved(productId, 'product.deleted.v1');
   });
-  // Issue #240 — a product's channels decide which indexes hold it, and the
-  // binding of a new product to the default channel happens after
-  // `product.created.v1`, so this is what indexes a created product. Spec 202
+  // Issue #240 — a product's channels decide which indexes hold it, so
+  // this is what indexes a created product: `catalog` binds it to its channels in the create's own
+  // transaction, and each binding is announced once that commits. Spec 202
   // (R-22) — like every per-product handler here it marks and returns: a rule
   // admitting 34 288 products no longer waits on Meilisearch per event.
+  //
+  // Issue #2680 — a category's change is collected, not handled at once: a bulk import or an
+  // assignment of many categories announces one per category, one after another, and the writer
+  // waits. The first one collected queues {@link SEARCH_CATEGORY_CHANGES_COLLECTED_EVENT}; all of a
+  // commit's events are queued before the first is dispatched and one emitted meanwhile is queued
+  // behind them, so that signal finds the whole commit collected and each channel is re-projected
+  // once. It stays inside the commit's own dispatch.
   ctx.subscribe('sales_channels.membership_changed', async (payload) => {
-    await subscriber().onSalesChannelMembershipChanged(
-      payload as { channelId: string; entityType: string; entityId: string; op: 'add' | 'remove' },
-    );
+    const change = payload as { channelId: string; entityType: string; entityId: string; op: 'add' | 'remove' };
+    if (change.entityType === 'category') {
+      if (subscriber().collectCategoryMembershipChange(change)) emitCategoryChangesCollected();
+      return;
+    }
+    await subscriber().onSalesChannelMembershipChanged(change);
   });
-  ctx.subscribe('category.updated.v1', async (payload) => {
-    const { categoryId } = payload as { categoryId: string };
-    await subscriber().onCategoryUpdated(categoryId);
+  ctx.subscribe(SEARCH_CATEGORY_CHANGES_COLLECTED_EVENT as never, async () => {
+    await subscriber().handleCollectedCategoryChanges();
+  });
+  // Issue #3312 — collected too: a categories import announces one per category it changed. One
+  // signal per event, so that one lost to a switch-off leaves no change waiting.
+  ctx.subscribe('category.updated.v1', (payload) => {
+    if (subscriber().collectCategoryUpdate(payload)) emitCategoryChangesCollected();
   });
   // Issue #1971 — a deleted category's slug leaves its products' documents.
   ctx.subscribe('category.deleted.v1', async (payload) => {

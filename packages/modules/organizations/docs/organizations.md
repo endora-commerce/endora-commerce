@@ -21,11 +21,12 @@ writes need `customers:manage`, unless a row names another code.
 | Verb + Path | Audience | Purpose |
 | --- | --- | --- |
 | `POST /api/v1/organizations/register` | anon | Register Org + first member; carries the custom fields open at registration (see *Custom fields at registration* below). Always `202 { outcome: 'registration_received' }`, whatever the tax ID; the outcome is e-mailed to the submitted address (see *One reply for every tax ID* below) |
-| `POST /api/v1/auth/email-verification/verify` | anon | Redeem verification token |
+| `POST /api/v1/auth/email-verification/verify` | anon | Redeem verification token. The same link followed again while it is valid answers as the first time and records nothing. A link proves the one address it was sent to: once the account has another, it is refused with `400 TOKEN_INVALID_OR_EXPIRED` |
+| `POST /api/v1/me/email-verification/resend` | customer | *Send again*: another verification e-mail to the account's own address (see *Verifying a customer's e-mail address* below). Always an empty 202; `403 IMPERSONATION_NOT_PERMITTED` in a session opened on the customer's behalf |
 | `POST /api/v1/auth/customer/login` | anon | Customer login → sets `b2b_session` cookie; merges anonymous cart |
 | `POST /api/v1/auth/customer/logout` | customer | Destroy session |
 | `POST /api/v1/auth/password-reset/request` | anon | Always an empty 202, whether or not an account has the address. After the throttle the request is queued for every address and nothing else is done in the request; the worker process looks the address up and, when it belongs to an account, mints the token and sends the `customer_password_reset` e-mail with the reset link, on the storefront of the request's sales channel and under its language prefix |
-| `POST /api/v1/auth/password-reset/confirm` | anon | Redeem the emailed reset token. A redeemed token signs the account out of **every** session, retires its other outstanding reset tokens and withdraws any sign-in it had begun and not finished. |
+| `POST /api/v1/auth/password-reset/confirm` | anon | Redeem the emailed reset token. A redeemed token signs the account out of **every** session, retires its other outstanding reset tokens and withdraws any sign-in it had begun and not finished. It also verifies the address the link was sent to, and works only while the account has that address (see *Verifying a customer's e-mail address* below). |
 | `GET /api/v1/me` | customer | Current customer (with `organizationRole`, `permissions` and `preferredLanguage`, `null` while unknown) + their organization, plus `impersonation: { impersonatorAdminUserId }` when an admin is acting as the buyer |
 | `POST /api/v1/me/password` | customer | Change password (rejects wrong `currentPassword`). A successful change signs the account out of every other session (the one the request was made from is kept), retires its outstanding reset tokens and withdraws any sign-in it had begun and not finished. |
 | `GET /api/v1/organizations/mine/members` | org administrator | List members, each with its `organizationRole` |
@@ -35,6 +36,7 @@ writes need `customers:manage`, unless a row names another code.
 | `POST /api/v1/organizations/mine/invitations` | org administrator | Invite a new user (`{ email, roleId? }`, Member by default); emails the redemption link via the injected Mailer. `201` for every address that has no account in this organization (see *Members, invitations and the session* below); at most 30 an hour per organization, then `429 RATE_LIMITED` |
 | `DELETE /api/v1/organizations/mine/invitations/:id` | org administrator | Revoke a pending invitation |
 | `POST /api/v1/organizations/invitations/accept` | anon | Redeem invitation (`{ token, password, firstName, lastName }`), mint Customer Account holding the invitation's role. The token travels in the body, so it never appears in a URL a request log records |
+| `POST /api/v1/organizations/invitations/inspect` | anon | Whether an invitation link can still be redeemed (`{ token }` → `{ data: { usable } }`), asked by the invitation page before it shows its form. `usable: false` alike for a used, expired, revoked or unknown token; limited to 60 requests per 10 minutes per visitor address (the address the storefront forwards when trusted as a proxy) (`429 RATE_LIMITED`). Reads only |
 | `POST /api/v1/organizations/invitations/:token/accept` | anon | Deprecated in 0.115.0, removable from 0.116.0: the same redemption with the token in the path, kept for a storefront not yet upgraded. The request log masks the token segment |
 | `GET /api/v1/organizations/mine/addresses` | customer | List delivery / billing addresses |
 | `POST /api/v1/organizations/mine/addresses` | customer (`addresses.manage`) | Create address |
@@ -57,12 +59,13 @@ writes need `customers:manage`, unless a row names another code.
 | `PATCH /api/v1/admin/organizations/:id` | admin | Update name / `vatStatus` / `orderConfirmationEmails` / `fulfilmentStrategy` (with `fulfilmentStrategyWarehouseOrder`) and merge custom-field values (`customFieldValues`); optional `expectedUpdatedAt` → `409 VERSION_CONFLICT` when stale. **`status` is refused** with `400 VALIDATION_ERROR` at `status`, and nothing in the request is written: the status changes only through `POST …/approve`, `…/reject`, `…/block` and `…/unblock`. One audit entry, `organization.admin_patch`, written with the change: the status (as context; the PATCH never changes it), VAT and fulfilment-strategy codes before and after, and the names of the changed fields (`changedFields`) and custom fields (`changedCustomFields`) — never the name, the order-confirmation e-mails or a custom-field value |
 | `DELETE /api/v1/admin/organizations/:id` | admin (`customers:manage`) | Soft-delete (`204`); refused `409 ORGANIZATION_HAS_CHILDREN` while it has a sub-organization (see *Organization hierarchy*) |
 | `GET /api/v1/admin/organizations/:id/addresses` | admin | The Organization's address book |
+| `POST /api/v1/admin/organizations/:id/addresses` · `PATCH/DELETE .../:addressId` | admin (`customers:manage`) | Add, change or remove an address (see *Editing addresses in the admin panel* in the Addresses documentation) |
 | `POST /api/v1/admin/organizations/:id/members/invite` | admin | Invite by email (`{ email, roleId? }`, Member by default; platform-scope) |
 | `POST /api/v1/admin/organizations/:id/members` | admin | Direct-create member with password (`roleId?`, Member by default) and the account's custom-field values (`customFieldValues`). `extensions`, per module id, is handed to `customer_account.create` unchanged; a key no present hook module claims answers `422 COMMAND_EXTENSION_UNCLAIMED` and nobody is created |
 | `PATCH /api/v1/admin/organizations/:id/members/:customerAccountId/role` | admin | Assign a role (`{ roleId, expectedUpdatedAt? }`) |
 | `PATCH /api/v1/admin/organizations/:id/members/:customerAccountId/rollup` | admin | Turn the member's roll-up across descendants on or off (`{ subtreeRollupEnabled, expectedUpdatedAt? }`) |
 | `PATCH /api/v1/admin/organizations/:id/members/:customerAccountId` | admin | Edit a member's `firstName`, `lastName` or `email` (at least one; `expectedUpdatedAt?` → `409 VERSION_CONFLICT` when stale). `extensions`, per module id, is handed to `customer_account.update_profile` unchanged; a key no present hook module claims answers `422 COMMAND_EXTENSION_UNCLAIMED` and nothing is written |
-| `DELETE /api/v1/admin/organizations/:id/members/:customerAccountId` | admin | Soft-remove member (last-administrator guard) |
+| `DELETE /api/v1/admin/organizations/:id/members/:customerAccountId` | admin | Soft-remove member (last-administrator guard); the member is told by e-mail ([Removing a member](#member-removed)) |
 | `POST /api/v1/admin/organizations/:id/recover-admin-access` | admin | Break-glass — give an existing member the Administrator role |
 
 **Editing a member's profile: the server-enforced rules.** The Organization page's *Add member*
@@ -120,6 +123,94 @@ Organization's previous outcome was `deferred`, the new one is not, and the
 Organization is still pending; this module's own subscriber evaluates the
 moderation policy again on it when at least one contributed rule takes part).
 
+## Removing a member {#member-removed}
+
+A company administrator removes a member on the storefront, and an operator on the
+organization's page (**Members & roles**, *Remove*). Either way the customer
+account is closed, and the member can no longer sign in.
+
+The person is told by the `organization_member_removed` e-mail: that their access
+to the company's account has ended and, where the account was closed, that it was.
+It does not name who removed them and gives no reason. If the account owns an
+active or pending newsletter subscription, the e-mail adds that it goes on, with
+a link that ends it without signing in. If the person does not use the link,
+nothing changes. While `newsletter` is off, the e-mail does not mention it.
+
+- It goes out on the company's sales channel (as in *Verifying a customer's e-mail
+  address*) and in the e-mail language of the account, about a minute after the
+  removal.
+- Only an address the account has verified gets it. A member whom an operator
+  restored in the meantime gets nothing.
+- Edit it under **Transactional emails** (*Member removed (customer)*, English and
+  Polish), or switch it off there. **It is on in a new installation and off after
+  an upgrade from a version without it.** There is no version of it outside the
+  template.
+- It is sent from the `organizations.member_removed` queue in the worker process,
+  in at most five attempts. The job holds two ids, never the address or the link.
+  Without Redis no e-mail is sent. A removal never waits for the e-mail or fails
+  with it.
+- A removal through `customerAccountCommandPort.removeMember` in an overlay sends
+  no e-mail.
+
+The operator's dialog also asks what should end with the account: with
+`newsletter`, whether the member's subscription should. The question, the
+permissions it needs and what it does are those of the dialog that deletes a
+customer. The company administrator is not asked about the newsletter.
+
+For module authors: the question is a contribution to the admin zone
+`organization.member.remove.choices`, which hands it `{ customerId, saveSession }`.
+`customerId` is the member's customer account, and `saveSession` is the dialog's
+own: a choice staged with `useSaveParticipant` is written after the removal, and
+not at all if the removal is refused. The dialog is `ConfirmWithChoicesDialog`
+from `@endora-commerce/admin-kit/components`.
+
+## Verifying a customer's e-mail address
+
+A private customer gets the `customer_email_verification` e-mail:
+
+- after registering on the storefront,
+- on *Send again* beside the address on `/account`, which the page shows while the
+  address is not verified,
+- after an administrator changed the address, because the new one needs a proof
+  of its own.
+
+It goes out on the sales channel and in the language of the request. After an
+administrator's change these are the channel the customer's organization
+registered on, or else its only active channel or the default one, and the e-mail
+language of the account. The wording is a template under
+**Transactional emails**, in English and Polish; the e-mail cannot be switched
+off, and without a template definition it falls back to a plain English message.
+Its link opens `/verify`, where one button verifies the address; opening the page
+alone verifies nothing. It works for 48 hours, or until a newer link is sent.
+The delivery log keeps no link. A customer whose request to join
+a company waits for the address gets the message about that request instead, with
+a link of the same kind.
+
+*Send again* is limited to 5 e-mails an hour for one account and for one
+address, and 10 a day for one address. The answer is the same whether or not an e-mail goes out, and the page
+says how long to wait.
+
+The e-mail is sent from the `organizations.email_verification.request` queue in
+the worker process, up to five times. A job carries the account, the sales
+channel and the language, never the address, the token or the link.
+
+A completed password reset verifies the address too, because its link was opened
+in the same mailbox: the account is verified as by its verification link, and a
+request to join a company that waits for the address is submitted. This covers
+the customer's own reset and one an administrator started. An account is
+recorded as verified once, with one `organization.verified.v1` event; a
+verification link opened later still answers that the address is verified. A
+reset link sets a password once and
+works only while the account has the address it was sent to: once the account has
+another one, the link is refused with `400 TOKEN_INVALID_OR_EXPIRED`, and the
+page offers to send a new one.
+
+**An unverified private customer can do everything a verified one can**: sign in,
+order and use the account. Accounts that were unverified before this version get
+no e-mail on their own; their owners use *Send again*. A first sign-in through an
+external identity provider which has verified the address creates an account that
+is verified already.
+
 ## Extension points
 
 - **Verification dispatch** — the registration route sends the verification
@@ -127,6 +218,18 @@ moderation policy again on it when at least one contributed rule takes part).
   otherwise through the composed `emailMailer` (`EmailMailerPort`, the `email`
   module's); `SMTP_URL` (or `SMTP_HOST` + `SMTP_PORT`) decides whether that is
   SMTP or the console logger.
+- **Asking for a verification** — `customerEmailVerificationPort.request({
+  customerAccountId, salesChannelId, language })` queues the verification e-mail
+  of an account that exists, after the caller's own write has committed. It is
+  not limited: a route that lets a person ask counts first.
+- **The channel of an e-mail** — `organizationMailChannelPort.mailChannelIdFor(organizationId)`
+  answers the sales channel an e-mail to a customer is written on when no request names one: the
+  channel the Organization registered on, while it is connected to it and the channel is active,
+  else the only active channel it is connected to, else the default one.
+- **The channel of an invitation** — a company administrator's invitation is for the sales channel
+  they sent it on; one sent from the admin panel is for the company's own channel, by the rule above.
+  The e-mail uses that channel's template and default language, and its link opens that channel's
+  shop: its `sales_channels.storefront_url`, else `STOREFRONT_BASE_URL`.
 - **Password-reset dispatch** — the self-service reset request sends the
   `customer_password_reset` template, in the language of the request's sales
   channel, with a link to `/password-reset/confirm` on that channel's
@@ -215,8 +318,8 @@ and the address now reach its `beforeCommit` hooks, as they already reach
 `admin_patch`'s; its outbox data stays ids, codes and field names. The tax-ID
 correction's hooks are handed ids, codes and field names only — never the tax ID. A
 tax-ID correction to the same value changes nothing, and its hooks still run
-with an empty `changedFields`: no audit entry is recorded unless a hook noted a
-write, and then the one entry names only the hook's fields. Extension input
+with an empty `changedFields`: no audit entry is recorded and no `afterCommit`
+handler is told unless a hook noted a write, and then the one entry names only the hook's fields. Extension input
 (`extensions`) can be passed by server-side callers only, in the last argument
 of every `organizationCommandPort` method — and no HTTP body carries it yet.
 Moving an Organization in the hierarchy, moderation, restrictions and
@@ -366,6 +469,7 @@ Their refusals:
 | `422 VALIDATION_FAILED` | An input outside the limits above (an empty name, a tax ID that is not 8 to 32 characters once normalised, a country code that is not two letters, an empty or repeated channel list, an invalid e-mail), or an `update` key the port does not write |
 | `409 DICTIONARY_ENTRY_NOT_FOUND` / `DICTIONARY_ENTRY_INACTIVE` | A country that is not available. On `update` it is checked only when the country changes |
 | `409 ORGANIZATION_TAX_ID_EXISTS` | `create` with a tax ID the active scope does not allow. Deleted organizations count, so `findByTaxId` can answer `[]` and `create` still refuse |
+| `422 ORGANIZATION_TAX_ID_INVALID` | `create` with a Polish tax ID whose last digit does not match (see *The check digit of a Polish tax ID* below) |
 | `422 UNKNOWN_SALES_CHANNEL` | `create` naming a channel that does not exist |
 | `422 CUSTOM_FIELD_VALUE_INVALID` | `create` with custom-field values the administrator's rules refuse |
 | `422 ORGANIZATION_TREE_INVALID` | `create` under a parent at the maximum tree depth |
@@ -423,6 +527,15 @@ has committed, and never for one that was refused or rolled back. The
 customer's approval or rejection e-mail follows the commit, and a message
 that cannot be sent does not undo the transition.
 
+The e-mail is written in the language recorded on the buyer's account, with the
+template of the sales channel the company registered on
+(`organizations.registered_sales_channel_id`). When the company is no longer
+connected to that channel, or the channel is not active or was deleted, the only
+active channel it is connected to is used, and with none or several the default one. The
+same goes for a company registered before 0.117.0, which has no such record. An account with no
+recorded language, or with one that channel does not offer, gets the channel's default
+language. The e-mail that verifies an address follows the same rule.
+
 The legacy `suspended` status was renamed to `blocked` by migration
 `20260611T140349_organizations_consolidation.ts`, which writes an explanatory
 `blocked_reason` on every remapped row (it writes no audit-log entry).
@@ -462,7 +575,7 @@ Whether a new Organization is approved automatically is a **policy point**,
 `organizations.moderation` (`specs/188-policy-points/`; the mechanism is
 described in *Policy points* in the kernel guide). It is evaluated after a
 self-registration commits, and again when a pending Organization's `deferred`
-registry lookup resolves after an administrator's retry — that second
+registry lookup resolves, automatically or with **Validate now** — that second
 evaluation is recorded and applied only when at least one contributed rule
 takes part, so with none a resolved lookup changes nothing, as before.
 Otherwise the setting alone would approve an Organization registered under
@@ -622,7 +735,9 @@ language. The e-mail goes through the `new_org_registration` template when
 one is defined; otherwise the module composes it itself, from the same
 bundle, in the default language of the system-default sales channel while
 that language is enabled on the **Languages** screen, and in English
-otherwise.
+otherwise. It links to the organization in the admin panel at the address in
+`ADMIN_BASE_URL` (template variable `adminUrl`); while that is not set, the
+e-mail has no link.
 
 | Verb + Path | Purpose |
 | --- | --- |
@@ -753,6 +868,43 @@ bumps so the next admin edit honors the optimistic-lock.
 All adapters degrade safely on provider outage:
 `outcome: 'deferred'`. The org save never fails because of a
 third-party hiccup.
+
+#### When the registry does not answer {#tax-id-retry}
+
+A lookup that ends `deferred` is repeated automatically, after 5 minutes,
+30 minutes, 2 hours and 12 hours, each counted from the attempt before. *Not
+registered* is an answer and is not repeated. The VAT validation panel on the
+**Tax** tab says when the next attempt is and which one it is; its history shows
+such an attempt with the origin *Automatic*. After the last attempt, and in any
+case 72 hours after the first lookup, the panel says that the automatic checks
+have ended and how many attempts were made: use **Validate now**. Time during
+which the module or the worker was off counts towards the 72 hours.
+
+- **A Polish number is not asked about again** while the setting
+  *Registration — registries for Polish NIPs* is **GUS REGON only**: that setting excludes the White List, and GUS does not say whether a
+  company pays VAT.
+- **No attempt is used up** while VIES reports the company's country as
+  unavailable or answers that it is unavailable or too busy (looked at again
+  after 30 minutes), while the White List is under
+  maintenance (the same) or its daily limit is reached (after midnight, Warsaw
+  time), or while the platform's own budget for that registry is spent (when the
+  next hour, or for the White List the next day, begins).
+- **The registries get little of it:** one call at a time, at most 20
+  Organizations every 5 minutes, and at most a third of the registration
+  lookup's budget (*Limits and caching*, below), which includes it. An
+  automatic attempt waits 10 seconds for an answer.
+- **An operator goes first.** Approving, rejecting, blocking or editing the
+  Organization, or correcting its tax ID, ends the automatic attempts, and an
+  answer that arrives afterwards is not stored. **Validate now** ends them too
+  when the registry answers, and starts them again when it does not. An
+  automatic approval does not end them: the tax ID is still unverified.
+- **Nothing is filled in.** An automatic attempt stores the outcome, never the
+  company name. For an Organization that is still pending, an answer has the
+  moderation policy evaluated again, as above.
+
+The times and limits are constants (`registry-lookup/retry-schedule.ts`), not
+settings. The admin API answers the state as `vatValidation.retry` of the
+Organization.
 
 | Verb + Path | Purpose |
 | --- | --- |
@@ -890,7 +1042,8 @@ bundle) must make sure it still trusts them.
   proxy (`TRUSTED_PROXY_HOPS` / `TRUSTED_PROXY_ADDRESSES`); without that,
   every buyer of a server-rendered storefront shares one bucket.
 - **Per registry, platform-wide:** GUS and VIES 300 calls per UTC hour; the
-  White List 60 per Europe/Warsaw day, which leaves the rest of its daily
+  White List 60 per Europe/Warsaw day (the automatic repeats of an unanswered
+  lookup included), which leaves the rest of its daily
   per-IP limit (100 `search` requests) to "Validate now". Over budget, that
   registry is treated as unavailable; a registry the Polish sources exclude
   spends none of its budget.
@@ -917,6 +1070,13 @@ legal-form spelling (`sp. z o.o.`, `S.A.` …) do not count. A pending
 Organization whose submission differs shows a notice in its moderation actions.
 The Organization's own fields hold what the customer submitted — the registry's
 legal name is applied only through "Validate + apply legal name".
+
+**What the buyer typed stays.** An answer fills only the fields the buyer has not
+changed since asking, and is dropped, without a message, when the tax ID or the
+country has changed meanwhile. Changing either one after a successful fetch clears
+the name and address that only the registry filled in, so one company's address
+never stands beside another's number. The same number written differently (spaces,
+hyphens, dots, the `PL` prefix) is not a change.
 
 **Without JavaScript.** The *Fetch company data* button submits the form to the
 server, and the page comes back with the company fields filled and everything
@@ -1328,6 +1488,13 @@ so it is a migration of `name_search`, not an edit.
   policy, with its foreign key to `organizations` (cascading a hard delete) and the index
   the moderation queue reads the latest evaluation through. No data is migrated: an
   Organization registered earlier has no evaluation.
+- `20261224T141309_organizations_personal_vat_status.ts` — makes every existing personal
+  organization with `vat_status = vat_exempt` a `vat_payer`, as a new one is created. One whose
+  VAT status an operator or an integration set, by the audit log, keeps it. The log line of the
+  migration says how many were changed and how many were left. Placed orders are not changed.
+- `20261224T230137_organizations_registered_sales_channel.ts` — adds
+  `organizations.registered_sales_channel_id`, the channel a company registered on. Existing
+  companies keep `null`.
 
 ### Personal organizations (B2C)
 
@@ -1346,9 +1513,11 @@ This means:
 - **Isolation is structural.** The tenant guard isolates each
   personal org as its own tenant — two B2C customers can never see each
   other's data, with zero null-org special-casing.
-- **Individual defaults.** `status = active`, `vat_status = vat_exempt`,
-  `name` from the customer's name (falling back to the email local-part),
-  and **no tax ID** (`tax_id` is `NULL`; every API answers `taxId: null`).
+- **Individual defaults.** `status = active`, `vat_status = vat_payer`
+  (`vat_exempt` before 0.117.0), so a private person is charged VAT like any
+  other buyer. The admin panel labels that status *VAT charged*.
+  The `name` comes from the customer's name (falling back to the email local-part),
+  and there is **no tax ID** (`tax_id` is `NULL`; every API answers `taxId: null`).
   The account the organization was provisioned for is recorded in
   `personal_account_id`, which is what makes provisioning idempotent and what
   finds "the customer's own personal organization".
@@ -1498,6 +1667,46 @@ The tax ID is entered when the organization is created (or converted).
 `PATCH /api/v1/admin/organizations/:id` does not accept it; a wrong one is
 corrected with **Change tax ID** (see *Correcting a tax ID* below), an audited
 operation of its own.
+
+### The check digit of a Polish tax ID
+
+A Polish tax ID (NIP) has ten digits, and the last one is computed from the
+other nine. A **new** Polish tax ID whose last digit does not match is refused
+before anything is written, with the field named and the sentence *Check the
+tax ID: the last digit does not match.* It is Polish when it starts with `PL`,
+or when it has no two-letter prefix and the registered address is in Poland
+(at checkout: the billing address). Another country's tax ID is accepted as
+before, even with a Polish address.
+
+| Where it is typed | Refusal |
+| --- | --- |
+| Registration (`POST /api/v1/organizations/register`) | `422 ORGANIZATION_TAX_ID_INVALID`, `details: { field: 'organization.taxId', problem: 'tax_id_checksum' }` |
+| *New organization* in the admin, a connector's `create`, a new payer organization created from *Related payers* | `422 ORGANIZATION_TAX_ID_INVALID`, `details: { field: 'taxId', problem: 'tax_id_checksum' }` |
+| *Convert to company* | the same |
+| *Change tax ID* | the same, for a new value only |
+| The billing tax ID typed at checkout | `422 ORDER_BILLING_TAX_ID_INVALID`, `details: { field: 'billingTaxId', problem: 'tax_id_checksum' }` |
+
+A tax ID that is already stored is never checked: an organization registered
+before this check keeps its tax ID, *Change tax ID* re-sent with the stored
+value (written with or without spaces, dashes, dots or the `PL` prefix) changes
+nothing, a branch created under a parent may carry the parent's stored tax ID,
+and the checkout default — the organization's own tax ID — is accepted as it
+is. A named payer's tax ID is never checked at checkout either.
+
+At registration the digit is checked from what was typed alone, before the tax
+ID is looked up, so the reply to a wrong last digit is the same whether a
+company already holds that number or not, and whether joining is switched on.
+**A buyer who cannot register because their company's stored tax ID has a
+wrong last digit** is helped by an operator: correct the company's tax ID (see
+*Correcting a tax ID* below), or invite the buyer to the company. The
+storefront and admin forms run the same rule before they send anything and
+show the sentence at the field. Server code reads the rule from
+`@endora-commerce/contracts` (`taxIdProblem`, `polishTaxIdChecksumValid`,
+`sameTaxId`); the registry lookup uses the same function.
+
+The refusal belongs to the one write that carried the tax ID: a connector that
+creates organizations one `create` call at a time gets it for that organization
+only, and can report it and go on with the rest.
 
 ### Correcting a tax ID
 
@@ -1819,7 +2028,7 @@ field (`organization_admin` / `regular_user`) any more.
 - **Invitations.** An invitation names a role of the organization — its Member
   role when the request names none; a role of another organization is `404`.
   The invitation e-mail shows the role's label in the e-mail's language — the
-  system-default sales channel's default language while its primary language is
+  default language of its sales channel while its primary language is
   enabled on the Languages screen, else English (a custom role's own name). The pending list leaves out accepted, revoked and
   expired invitations.
 - **Invitations to an address already in use.** An address that belongs to a
@@ -1851,7 +2060,7 @@ field (`organization_admin` / `regular_user`) any more.
   never by the role.
 - **Login and the guest basket.** When a member whose role lacks *Create and
   edit carts* signs in, their guest basket is not merged: the login answers
-  `cartMerge.outcome = 'noop'` and keeps the `b2b_cart_anon` cookie, so the
+  `basketMerge.outcome = 'noop'` and keeps the `b2b_cart_anon` cookie, so the
   guest basket is still there.
 
 Assigning a role, removing a member and promoting through the break-glass route
@@ -1860,6 +2069,44 @@ Commands of `customer_accounts`; creating and revoking an invitation run
 `organization_invitation.create` / `organization_invitation.revoke`. Each is
 audited against the organization, naming the member or the operator who acted.
 
+### What a sign-in does for other modules {#sign-in-steps}
+
+When a customer's session has been issued, `organizations` runs the steps other
+modules registered: `carts` merges the guest basket and `comparisons` takes the
+guest comparison over. The same steps run after a sign-in by password, after a
+second step, after a sign-in with Google or Microsoft and after a private
+customer registers, which signs them in. A module that creates a customer's
+session itself has to call `customerSignInCompletionPort`.
+
+A module adds its own step to the `customerSignInStepRegistry` port:
+
+```ts
+ctx.onBoot(() =>
+  lazyPort<CustomerSignInStepRegistryPort>(ctx, 'customerSignInStepRegistry').register({
+    code: 'my_module.greet', // <module id>.<snake_case>, unique
+    contributorModuleId: 'my_module',
+    run: async ({ customerAccountId, organizationId, cookies, salesChannelId }) => {
+      /* … */
+    },
+  }),
+);
+```
+
+- Steps run one after another, in the order of their codes, before the sign-in
+  is answered. There is no time limit, so a slow step delays the sign-in.
+- A step whose module is switched off is skipped; this is asked at every sign-in.
+- A step that fails is logged as `customer_sign_in_step_failed` with its code.
+  The sign-in and the other steps go on.
+- `salesChannelId` is set when the sign-in names its channel (Google and
+  Microsoft); otherwise it is `null` and the request's channel applies.
+
+The answer to the sign-in names the basket merge as `basketMerge` (`outcome` and
+`destinationCartId`). Up to 0.116.0 the field was `cartMerge`; it is no longer
+filled in.
+
+An `organizationsLoginHook` contributed by a composition is deprecated. It still
+runs, before the steps, and a basket it merged is not merged again.
+
 ## The organization screen
 
 The organization screen (`/organizations/:id`) is one card of tabs. The address bar keeps the
@@ -1867,7 +2114,7 @@ open tab (`?tab=members`, `commerce`, `tax`, `sales`), so a link can open one di
 
 | Tab | What it holds |
 | --- | --- |
-| **Overview** | Moderation (the status and the actions it allows), the panels other modules add under it, the registered address, the hierarchy, custom fields |
+| **Overview** | Moderation (the status and the actions it allows), the panels other modules add under it, the registered address, the addresses buyers order with (see *Editing addresses in the admin panel* in the Addresses documentation), the hierarchy, custom fields |
 | **Members & roles** | The members, **Add member**, and the roles |
 | **Commerce** | Sales channels, order-confirmation e-mails, restrictions, fulfilment strategy, the price books that apply, and the panels other modules add (price display mode, ordering defaults, payers, price negotiation) |
 | **Tax** | The tax ID and VAT status with **Change tax ID…**, **Change VAT status…** or, for a personal organization, **Convert to company…**; then VAT validation |
@@ -1947,7 +2194,7 @@ the roles and the sales representatives.
   reason, and notify the customer. They are offered only with `customers:manage`; without it the
   section shows the status and the reason alone.
 - The **VAT status** (VAT payer, VAT exempt, reverse charge) is shown in the page header, after the
-  tax ID. To change it, use **Change VAT status…** on the **Tax** tab, next to **Change tax ID…**. It
+  tax ID. For a private person, *VAT payer* reads *VAT charged*. To change it, use **Change VAT status…** on the **Tax** tab, next to **Change tax ID…**. It
   needs `customers:manage`, applies immediately and is recorded in the audit log. The VAT status
   decides the tax on every order the organization places from then on; orders, invoices and quote
   documents already issued keep theirs. Validating the tax ID does not change the VAT status.

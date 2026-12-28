@@ -59,6 +59,7 @@ describe('cataloguePricesChangeOf', () => {
       productIds: [P],
       currencyCodes: ['PLN'],
     });
+    expect(cataloguePricesChangeOf({ kind: 'category_tree', categoryIds: [C] })).toBeNull();
     expect(valid(cataloguePricesChangeOf({ kind: 'categories', categoryIds: [C] }))).toEqual({ kind: 'categories', categoryIds: [C] });
     expect(valid(cataloguePricesChangeOf({ kind: 'attributes', attributeKeys: ['color'] }))).toEqual({
       kind: 'attributes',

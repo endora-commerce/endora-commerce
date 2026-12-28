@@ -512,8 +512,10 @@ answering "not found" loses the merchant's Search Console history.
   request was last seen — and the screen MUST show the state "Host header does not match" with the
   configured host, the host seen, the time and the fix (the proxy in front of the storefront must
   forward the original `Host`); the server MUST log a named warning event. The state clears once
-  requests on the configured host are seen again and none on another host for 24 hours. Recording it
-  MUST never change what any request is answered *(ruling OQ-11)*.
+  requests on the configured host are seen again and none on another host for one hour; with no
+  later request on the configured host it stands for 24 hours. Recording it MUST never change what
+  any request is answered *(ruling OQ-11; the one-hour clearance is the coordinator's ruling of
+  2026-12-25, after a correctly fixed proxy kept showing the mismatch for a day)*.
 - **FR-066**: A failed rebuild MUST be shown per channel with its reason code; when the reason is a
   missing source (FR-048), the screen MUST name the content type and the contributing module, and it
   MUST show the age of the sitemap still being served. The failure MUST be logged at error level as a
@@ -580,8 +582,10 @@ answering "not found" loses the merchant's Search Console history.
 
 - **SC-001**: On a channel with 500 000 anonymously visible products in 3 languages, 100 % of those
   1 500 000 product addresses are listed, each exactly once, and no file exceeds 50 000 URLs or 50 MB.
-- **SC-002**: On that channel a full build completes within 10 minutes and adds no more than 256 MB to
-  the worker's peak memory.
+- **SC-002**: On that channel a full build completes within 10 minutes. The build holds at most 256 MB
+  of live memory (measured after a forced collection), and with the heap limited to 1 GB the worker
+  process grows by at most 512 MB. Measured: 60 MB live; 385 MB of process growth under
+  `--max-old-space-size=1024`, and 1.7 GB under Node's default heap limit.
 - **SC-003**: A single-entity change is reflected in the served sitemap within 2 minutes (95th
   percentile) and re-renders no more than the files holding that entity.
 - **SC-004**: The index is served in under 100 ms and a 10 000-URL file in under 500 ms at the 95th

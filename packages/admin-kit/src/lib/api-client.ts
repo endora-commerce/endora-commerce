@@ -46,6 +46,20 @@ export interface ApiClient {
   delete<T>(path: string, init?: RequestInit): Promise<T>;
 }
 
+/**
+ * The `ApiError` of a response that is not 2xx: its error envelope when the body is one, else
+ * `INTERNAL` naming the status. One reading for the JSON client and for {@link getBlob}.
+ */
+async function apiErrorOf(response: Response): Promise<ApiError> {
+  const envelope = (await response.json().catch(() => null)) as ErrorEnvelope | null;
+  if (envelope && 'error' in envelope) {
+    return new ApiError(response.status, envelope);
+  }
+  return new ApiError(response.status, {
+    error: { code: 'INTERNAL', message: `HTTP ${response.status}` },
+  });
+}
+
 export function createApiClient(options: ApiClientOptions): ApiClient {
   const { baseUrl, apiKey, fetchFn } = options;
 
@@ -54,8 +68,11 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     headers.set('Accept', 'application/json');
     // A `FormData` body is sent as it is: the runtime writes the multipart
     // content type with its boundary, which a JSON content type would replace.
-    const multipart = body instanceof FormData;
-    if (body !== undefined && !multipart) {
+    // A `Blob` (a `File` is one) is sent as its bytes too, under the content
+    // type the caller names (spec 216: an import file reaches the server's
+    // strict UTF-8 decode byte for byte, instead of as a JSON string).
+    const raw = body instanceof FormData || body instanceof Blob;
+    if (body !== undefined && !raw) {
       headers.set('Content-Type', 'application/json');
     }
     if (apiKey) {
@@ -67,17 +84,11 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       method,
       headers,
       credentials: apiKey ? 'omit' : 'include',
-      ...(body === undefined ? {} : { body: multipart ? body : JSON.stringify(body) }),
+      ...(body === undefined ? {} : { body: raw ? body : JSON.stringify(body) }),
     });
 
     if (!response.ok) {
-      const envelope = (await response.json().catch(() => null)) as ErrorEnvelope | null;
-      if (envelope && 'error' in envelope) {
-        throw new ApiError(response.status, envelope);
-      }
-      throw new ApiError(response.status, {
-        error: { code: 'INTERNAL', message: `HTTP ${response.status}` },
-      });
+      throw await apiErrorOf(response);
     }
 
     if (response.status === 204) {
@@ -151,6 +162,34 @@ function trap<T>(promise: Promise<T>): Promise<T> {
  */
 export function postMultipart<T>(path: string, form: FormData, init?: RequestInit): Promise<T> {
   return trap(inner.post<T>(path, form, init));
+}
+
+/** What {@link getBlob} answers: the body, and the response for its headers. */
+export interface BlobResponse {
+  blob: Blob;
+  response: Response;
+}
+
+/**
+ * A `GET` whose body is a file rather than JSON — a CSV export the screen hands to the browser as
+ * a download (spec 216, PR-4a design review). It goes through the session cookies and the same 401
+ * trap as {@link apiClient}, so an operator whose session expired during an export is sent to the
+ * sign-in screen, and a non-2xx answer is the same {@link ApiError} the JSON client throws. A bare
+ * `fetch` misses both, which is issue #354's defect. The global `fetch` is looked up on every
+ * call, as the client does, so a test that stubs it reaches this read too.
+ */
+export function getBlob(path: string, init: RequestInit = {}): Promise<BlobResponse> {
+  return trap(
+    (async (): Promise<BlobResponse> => {
+      const response = await fetch(`${apiBaseUrl}${path}`, {
+        ...init,
+        method: 'GET',
+        credentials: 'include',
+      });
+      if (!response.ok) throw await apiErrorOf(response);
+      return { blob: await response.blob(), response };
+    })(),
+  );
 }
 
 export const apiClient: ApiClient = {

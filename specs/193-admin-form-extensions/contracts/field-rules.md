@@ -165,7 +165,7 @@ fieldSets(entries: readonly {
   audit action, actor and state. D-300.32's "outside the bus" reading is retired: constitution
   4.7.0 XV's erasure carve-out supersedes it (D-300.54).
 - **System values.** A field declaration MAY list `systemValues`, the fixed values its owner's
-  system paths write (`vatStatus: ['vat_exempt']` on the organization set). `FormRegistry.seal`
+  system paths write (`vatStatus: ['vat_payer']` on the organization set). `FormRegistry.seal`
   checks each against the merged tightenings, with the same `violationsOf` as §5. A tightening that
   rejects one is refused with `rule-excludes-system-value`, naming the module, the field and the
   value (D-300.31).

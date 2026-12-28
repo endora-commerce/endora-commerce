@@ -4,11 +4,14 @@ import type {
   AssetReadPort,
   CustomerAccountReadPort,
   OrderRecord,
+  PaidOrderRecipientsPort,
   ReturnCaseCommandPort,
   ReturnRefundReadPort,
+  UnfinishedSettlementReadPort,
 } from '@endora-commerce/contracts';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
 import type { LoadAssetImage } from '../pdf-components/embed-logo-images.js';
+import type { PayerNotice } from './invoice-email-dispatch.js';
 import type { ReturnRefundsLookup } from './invoice-service.js';
 
 /**
@@ -51,37 +54,28 @@ export function createRecipientEmailResolver(
 }
 
 /**
- * The language the invoice e-mail is rendered in.
- *
- * A read of the platform's own `SalesChannel` entity through this module's
- * `EntityManager`, which is what both composition roots did and what `orders`
- * and `returns` do at the identical site — resolving the language for a
- * transactional e-mail.
- *
- * **Not `salesChannelResolutionPort`**, though the platform contributes it and
- * its `CachedChannel` carries `defaultLanguage`. That port is the *cache*, and
- * swapping a direct read for a cached one changes what this answers for a
- * channel written outside the invalidation path — a design decision about
- * channel reads rather than a drain's. Constitution XII is untouched either
- * way: this resolves no request channel, it reads one attribute of the channel
- * the invoice already names.
- *
- * `en-US` for an invoice with no channel, or a channel that is not there, is
- * the fallback both roots carried.
+ * Issue #3387 — who at the order's payer the invoice e-mail also goes to, and the page they read
+ * the order on. `null` when the buyer pays itself, or `related_payers` is absent (a
+ * `degrades-without` dependency of this manifest).
  */
-export function createChannelLanguageResolver(
-  emFactory: () => EntityManager,
-): (salesChannelId: string | null) => Promise<string> {
-  return async (salesChannelId) =>
-    (salesChannelId
-      ? (await emFactory().findOne(SalesChannel, { id: salesChannelId }))?.defaultLanguage
-      : null) ?? 'en-US';
+export function createPayerNoticeResolver(
+  isPresent: (moduleId: string) => boolean,
+  recipients: () => PaidOrderRecipientsPort,
+): (order: OrderRecord) => Promise<PayerNotice | null> {
+  return async (order) => {
+    if (!order.payerOrganizationId || !isPresent('related_payers')) return null;
+    const port = recipients();
+    return {
+      recipients: await port.recipientsOf(order.payerOrganizationId),
+      orderPagePath: port.orderPagePath(order.id),
+    };
+  };
 }
 
 /**
  * Feature 167 (OR-14) — a channel's URL-language facts (its languages, default and
  * *prefix the default language* setting), for links to storefront pages. The kernel
- * `SalesChannel` row, read as the language resolver above reads it.
+ * `SalesChannel` row, read directly and not through the cached `salesChannelResolutionPort`.
  */
 export function createChannelUrlFactsResolver(
   emFactory: () => EntityManager,
@@ -142,7 +136,8 @@ export function createAssetImageLoader(
  * ordered, as before the module existed.
  *
  * `isPresent` is the effective-state question, `port` the lazy read port and
- * `commands` the lazy return case write port, all supplied by
+ * `commands` the lazy return case write port, `unfinished` the lazy read of an
+ * unfinished settlement, all supplied by
  * `backend/index.ts`; taking them as functions keeps this testable over a stub
  * with nothing composed.
  */
@@ -150,6 +145,7 @@ export function createReturnRefundsLookup(
   isPresent: (moduleId: string) => boolean,
   port: () => ReturnRefundReadPort,
   commands: () => ReturnCaseCommandPort,
+  unfinished: () => UnfinishedSettlementReadPort,
 ): ReturnRefundsLookup {
   return {
     // Issue #428 — what a settled return refunded outside `payments` (a
@@ -169,5 +165,9 @@ export function createReturnRefundsLookup(
     // straight after its first VAT invoice. With `returns` off no case waits.
     issuePendingCorrections: async (orderId) =>
       isPresent('returns') ? commands().issuePendingCorrectiveInvoices(orderId) : { issued: [], failed: [] },
+    // Issue #2903 — the return of the order whose settlement was started and
+    // not finished, which its first VAT invoice waits for.
+    unfinishedSettlementFor: async (orderId) => (isPresent('returns') ? unfinished().findForOrder(orderId) : null),
+    returnsTimeZoneFor: async (salesChannelId) => (isPresent('returns') ? unfinished().timeZoneFor(salesChannelId) : 'UTC'),
   };
 }

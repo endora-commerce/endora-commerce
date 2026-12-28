@@ -6,6 +6,7 @@ import type {
   MembershipMutationOptions,
   MembershipMutationResult,
 } from '../sales-channels/sales-channel-membership.service.js';
+import type { MembershipAdmissionRefusal } from '../sales-channels/membership-admission.js';
 import type { SalesChannel } from '../sales-channels/sales-channel.entity.js';
 
 /**
@@ -63,8 +64,18 @@ export interface SalesChannelResolutionPort {
  * CHANNEL_MEMBERSHIP_GOVERNED` when `onGoverned: 'refuse'`, and written only
  * with the governing module's `governorToken`. A caller that never passes
  * either option behaves as before on every ungoverned channel.
+ *
+ * The owner of an entity type may also refuse single entities: `catalog` refuses a product whose URL
+ * key another product of the channel uses. Such an entity is left off and listed in
+ * `admissionRefusals`, or the call is refused with `409` when `onAdmissionRefused: 'refuse'`. A
+ * fallback onto the default channel and `replaceChannelsForEntity` are always refused, never skipped.
  */
 export interface SalesChannelMembershipPort {
+  /**
+   * `changed: false` alone means the entity was a member already. A refused entity answers
+   * `changed: false` **with** `admissionRefusals` (its code, message and details), an entity whose
+   * channel a rule governs with `skippedGovernedChannelIds`.
+   */
   addToChannel(
     channelId: string,
     entityType: ChannelMemberEntityType,
@@ -158,13 +169,28 @@ export interface SalesChannelMembershipPort {
   /**
    * Give the target every channel the source belongs to, one audited add per
    * membership (issue #185). `catalog`'s product duplication is the caller.
+   *
+   * A point-in-time copy of the source's committed memberships: it takes no
+   * lock, so it reads as if it ran before any concurrent write to the source
+   * (issue #2874).
    */
   copyMemberships(
     entityType: ChannelMemberEntityType,
     sourceEntityId: string,
     targetEntityId: string,
     options?: MembershipMutationOptions,
-  ): Promise<{ copied: number; skippedGovernedChannelIds?: string[] }>;
+  ): Promise<{ copied: number; skippedGovernedChannelIds?: string[]; admissionRefusals?: MembershipAdmissionRefusal[] }>;
+
+  /**
+   * Why each of `entityIds` could not join `channelId`, for a caller that writes the pairs itself in
+   * the same transaction. `em` must have one open. Empty when nothing stands in the way.
+   */
+  admissionRefusals(
+    entityType: ChannelMemberEntityType,
+    channelId: string,
+    entityIds: readonly string[],
+    options: { em: EntityManager; actorAdminUserId?: string | null; movedToDefault?: boolean },
+  ): Promise<MembershipAdmissionRefusal[]>;
 
   /**
    * Narrow a known set of entity ids to those bound to `channelId`. The
@@ -203,10 +229,14 @@ export interface SalesChannelMembershipPort {
     entityIds: readonly string[],
   ): Promise<string[]>;
 
-  /** Channels an entity currently belongs to. */
+  /**
+   * Channels an entity currently belongs to. `options.em` reads on the caller's manager, and so inside
+   * its open transaction: what it has written there is seen, and no second connection is taken.
+   */
   listChannelsForEntity(
     entityType: ChannelMemberEntityType,
     entityId: string,
+    options?: { em?: EntityManager },
   ): Promise<SalesChannel[]>;
 
   /** Entity ids of `entityType` that currently belong to `channelId`. */

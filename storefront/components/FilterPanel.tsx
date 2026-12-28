@@ -5,20 +5,9 @@ import { format } from '../lib/i18n/format';
 import { formatCount } from '../lib/orderMinimum';
 import { LocalizedLink } from '../lib/i18n/localized-link';
 
-/**
- * Industria-themed filter panel. Submits as a plain HTML form so it
- * works without JavaScript (Principle VII / FR-103). Active filter
- * values are highlighted via the `selected` map; the panel auto-renders
- * an "active filters" chip group so customers can see what's applied
- * at a glance.
- *
- * `basePath` is the route this filter panel sits on (e.g. "/catalog"
- * or "/c/lozyska"). It's used to build "Wyczyść" and per-chip ✕ remove
- * links that drop one (or all) filter param from the URL while keeping
- * the rest of `baseQuery` intact.
- */
-export function FilterPanel(props: {
-  filters: FilterDefinition[];
+export interface FilterPanelProps {
+  /** `null`: the backend could not count them in time. The panel says so and keeps the selection. */
+  filters: FilterDefinition[] | null;
   selected: Record<string, string[]>;
   baseQuery: Record<string, string>;
   basePath: string;
@@ -36,16 +25,54 @@ export function FilterPanel(props: {
    * which it cannot see.
    */
   priceRange?: boolean;
+  /** Which prices the bounds compare, for the heading to say ({@link priceFieldBasis}); plain "Price" without one. */
+  priceBasis?: 'net' | 'gross' | undefined;
   /** The bounds currently applied, so the inputs round-trip through the URL. */
   selectedPriceRange?: { min?: number | undefined; max?: number | undefined };
-}): ReactNode {
+  /**
+   * `specs/218-filter-landing-pages/` FR-015 — the address of the page a set of filter values has of its
+   * own, or `null`. Asked for every link the panel builds to a filter state; a link that carries a
+   * price bound is never asked about, no such page having one.
+   */
+  landingHref?: (selected: Record<string, string[]>) => string | null;
+  /** Where the form submits to; the page itself when absent. */
+  formAction?: string;
+}
+
+const PRICE_HEADINGS = {
+  net: 'catalog.price.headingNet',
+  gross: 'catalog.price.headingGross',
+  unnamed: 'catalog.price.heading',
+} as const;
+
+/**
+ * Industria-themed filter panel. Submits as a plain HTML form so it
+ * works without JavaScript (Principle VII / FR-103). Active filter
+ * values are highlighted via the `selected` map; the panel auto-renders
+ * an "active filters" chip group so customers can see what's applied
+ * at a glance.
+ *
+ * `basePath` is the route this filter panel sits on (e.g. "/catalog"
+ * or "/c/lozyska"). It's used to build "Wyczyść" and per-chip ✕ remove
+ * links that drop one (or all) filter param from the URL while keeping
+ * the rest of `baseQuery` intact.
+ */
+export function FilterPanel(props: FilterPanelProps): ReactNode {
   const t = tForLocale(props.locale);
   const showPriceRange = props.priceRange === true;
-  if (props.filters.length === 0 && !showPriceRange) return null;
+  if (props.filters?.length === 0 && !showPriceRange) return null;
 
   const inSheet = props.variant === 'sheet';
-  const activeChips = collectActiveChips(props.filters, props.selected);
+  const activeChips = collectActiveChips(props.filters ?? [], props.selected);
+  // Without their definitions the selected values have no labels, so they are counted, not named.
+  const selectedCount = Object.values(props.selected).reduce((n, values) => n + values.length, 0);
+  const activeCount = props.filters === null ? selectedCount : activeChips.length;
   const clearAllHref = buildHref(props.basePath, props.baseQuery);
+  const hasPriceBound = props.baseQuery['minPrice'] !== undefined || props.baseQuery['maxPrice'] !== undefined;
+  const stateHref = (selected: Record<string, string[]>): string => {
+    const landing = hasPriceBound ? null : (props.landingHref?.(selected) ?? null);
+    return landing === null ? buildHref(props.basePath, props.baseQuery, selected) : buildHref(landing, props.baseQuery);
+  };
 
   return (
     <aside
@@ -57,15 +84,18 @@ export function FilterPanel(props: {
     >
       <div className="mb-[14px] flex items-center justify-between">
         <h3 className="text-[14px]">{t('catalog.filters')}</h3>
-        {activeChips.length > 0 ? (
+        {activeCount > 0 ? (
           <LocalizedLink className="text-[12px] text-accent-text hover:text-accent-text-hover" href={clearAllHref}>
             {t('commerce.listing.clearFilters')}
           </LocalizedLink>
         ) : null}
       </div>
 
-      <form action="" method="GET">
+      <form action={props.formAction ?? ''} method="GET">
         {Object.entries(props.baseQuery)
+          // A filter change leads to page 1 (`specs/221-numbered-pagination/`
+          // FR-032), so `page` is not replayed.
+          .filter(([k]) => k !== 'page')
           // The two price bounds have real inputs below when the control is
           // shown; replaying them as hidden fields too would submit each name
           // twice and let the stale value win.
@@ -74,10 +104,16 @@ export function FilterPanel(props: {
             <input key={k} type="hidden" name={k} value={v} />
           ))}
 
-        {activeChips.length > 0 ? (
+        {props.filters === null
+          ? Object.entries(props.selected).flatMap(([key, values]) =>
+              values.map((value) => <input key={`${key}:${value}`} type="hidden" name={`filter[attr.${key}]`} value={value} />),
+            )
+          : null}
+
+        {activeCount > 0 ? (
           <div className="pt-0">
             <h4 className="mb-[10px] text-[12px] font-medium uppercase tracking-[0.06em] text-muted">
-              {format(t('commerce.listing.activeFilters'), { count: formatCount(activeChips.length, props.locale) })}
+              {format(t('commerce.listing.activeFilters'), { count: formatCount(activeCount, props.locale) })}
             </h4>
             <div className="flex flex-wrap gap-[5px]">
               {activeChips.map((chip) => (
@@ -87,11 +123,7 @@ export function FilterPanel(props: {
                 >
                   {chip.label}
                   <LocalizedLink
-                    href={buildHref(
-                      props.basePath,
-                      props.baseQuery,
-                      omitFilter(props.selected, chip.attributeKey, chip.value),
-                    )}
+                    href={stateHref(omitFilter(props.selected, chip.attributeKey, chip.value))}
                     aria-label={format(t('commerce.listing.removeFilterNamed'), { filter: chip.label })}
                     title={t('commerce.listing.removeFilter')}
                     className="inline-flex h-[18px] w-[18px] items-center justify-center rounded-full text-accent hover:bg-[var(--brand-100)]"
@@ -105,42 +137,49 @@ export function FilterPanel(props: {
         ) : null}
 
         {showPriceRange ? (
+          // A group named by its heading, so that "From" and "To" are announced with the prices they compare.
           <div className="border-t border-line py-[14px]">
-            <h4 className="mb-[10px] text-[12px] font-medium uppercase tracking-[0.06em] text-muted">
-              {t('catalog.price.heading')}
-            </h4>
-            <div className="flex items-center gap-2">
-              <label className="flex flex-1 items-center gap-1 text-[12px] text-fg-soft">
-                <span className="w-[26px] shrink-0">{t('catalog.price.min')}</span>
-                <input
-                  type="number"
-                  inputMode="decimal"
-                  min={0}
-                  step="0.01"
-                  name="minPrice"
-                  aria-label={t('catalog.price.min')}
-                  defaultValue={props.selectedPriceRange?.min ?? ''}
-                  className="w-full rounded-sm border border-line bg-surface px-[8px] py-[5px] font-mono text-[12px] text-fg"
-                />
-              </label>
-              <label className="flex flex-1 items-center gap-1 text-[12px] text-fg-soft">
-                <span className="w-[26px] shrink-0">{t('catalog.price.max')}</span>
-                <input
-                  type="number"
-                  inputMode="decimal"
-                  min={0}
-                  step="0.01"
-                  name="maxPrice"
-                  aria-label={t('catalog.price.max')}
-                  defaultValue={props.selectedPriceRange?.max ?? ''}
-                  className="w-full rounded-sm border border-line bg-surface px-[8px] py-[5px] font-mono text-[12px] text-fg"
-                />
-              </label>
-            </div>
+            <fieldset className="min-w-0">
+              <legend>
+                <h4 className="mb-[10px] text-[12px] font-medium uppercase tracking-[0.06em] text-muted">
+                  {t(PRICE_HEADINGS[props.priceBasis ?? 'unnamed'])}
+                </h4>
+              </legend>
+              <div className="flex items-center gap-2">
+                <label className="flex flex-1 items-center gap-1 text-[12px] text-fg-soft">
+                  <span className="w-[26px] shrink-0">{t('catalog.price.min')}</span>
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    min={0}
+                    step="0.01"
+                    name="minPrice"
+                    aria-label={t('catalog.price.min')}
+                    defaultValue={props.selectedPriceRange?.min ?? ''}
+                    className="w-full rounded-sm border border-line bg-surface px-[8px] py-[5px] font-mono text-[12px] text-fg"
+                  />
+                </label>
+                <label className="flex flex-1 items-center gap-1 text-[12px] text-fg-soft">
+                  <span className="w-[26px] shrink-0">{t('catalog.price.max')}</span>
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    min={0}
+                    step="0.01"
+                    name="maxPrice"
+                    aria-label={t('catalog.price.max')}
+                    defaultValue={props.selectedPriceRange?.max ?? ''}
+                    className="w-full rounded-sm border border-line bg-surface px-[8px] py-[5px] font-mono text-[12px] text-fg"
+                  />
+                </label>
+              </div>
+            </fieldset>
           </div>
         ) : null}
 
-        {props.filters.map((filter) => (
+        {props.filters === null ? <p className="border-t border-line py-[14px] text-[13px] text-fg-soft">{t('commerce.listing.filtersUnavailable')}</p> : null}
+
+        {(props.filters ?? []).map((filter) => (
           <div key={filter.attributeKey} className="border-t border-line py-[14px]">
             <h4 className="mb-[10px] flex items-center justify-between text-[12px] font-medium uppercase tracking-[0.06em] text-muted">
               {filter.label}
@@ -176,7 +215,7 @@ export function FilterPanel(props: {
           </div>
         ))}
 
-        {inSheet ? null : (
+        {inSheet || (props.filters === null && !showPriceRange) ? null : (
           <button type="submit" className="btn btn--dark btn--block mt-[14px]">
             {t('common.searchAction')}
           </button>
@@ -237,9 +276,9 @@ function buildHref(
 ): string {
   const params = new URLSearchParams();
   for (const [k, v] of Object.entries(baseQuery)) {
-    // `cursor` is paging state — discard it when filters change so the
-    // listing rewinds to page 1.
-    if (k === 'cursor') continue;
+    // `cursor` and `page` are paging state — discard them when filters change
+    // so the listing rewinds to page 1 (`specs/221-numbered-pagination/` FR-032).
+    if (k === 'cursor' || k === 'page') continue;
     params.set(k, v);
   }
   for (const [key, values] of Object.entries(selected)) {

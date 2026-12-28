@@ -2,7 +2,8 @@ import { StrictMode, type ReactElement, type ReactNode } from 'react';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import {
   QUOTE_REQUEST_HISTORY_EVENT_WINDOW,
   customFieldCarrySkipReasonSchema,
@@ -207,6 +208,9 @@ const FULL: QuoteRequestHistory = {
     // detail lines are T036's).
     entry('parties_changed', REP),
     entry('parties_filled', REP),
+    // `specs/219-quote-base-document/` T012 — the projected derivation and the closure.
+    entry('derived_quote_created', REP),
+    entry('superseded', REP),
     // Feature 153 (owner answer Q4) — the quote PDF e-mailed.
     entry('pdf_sent', REP, {
       delivery: { recipients: ['buyer@example.com', 'two@example.com'], templateName: 'With discounts', language: 'pl-PL', message: XSS },
@@ -241,7 +245,8 @@ function renderHistory(language: Language): ReturnType<typeof render> {
   const bundle: Bundle = { core: ENTRIES[language], quote_requests: MODULE_ENTRIES[language] };
   const wrapper = ({ children }: { children: ReactNode }): ReactElement => (
     <TranslationProvider language={language} initialBundle={bundle}>
-      <>{children}</>
+      {/* The entries link the related quote by its number (spec 219): a router, as on the screen. */}
+      <MemoryRouter>{children}</MemoryRouter>
     </TranslationProvider>
   );
   return render(
@@ -696,6 +701,28 @@ describe.each<Language>(['en', 'pl'])('RfqHistory — %s', (language) => {
     } finally {
       errors.mockRestore();
     }
+  });
+
+  // `specs/219-quote-base-document/` T043 (FR-013, FR-058) — the other quote of the chain by its full
+  // number, as a link; out of the reader's reach, the sentence alone, no number. A derivation and a
+  // closure say the sentence in their title, so their body is the link alone (final review, note 10).
+  it.each([
+    ['derived_quote_created', null, 'relatedOutOfReach'],
+    ['superseded', null, null],
+    ['created_by_admin', 'createdBasedOn', 'relatedOutOfReach'],
+    ['resubmitted', 'relatedRequest', 'relatedOutOfReach'],
+  ] as const)('a %s entry links the related quote by its number, or says it is out of reach without one (spec 219)', async (kind, linked, unlinked) => {
+    const related = { id: '00000000-0000-4000-8000-0000000000d7', businessId: 'QR-000777', status: 'Pending' as const };
+    answerHistory({ truncated: false, entries: [entry(kind, REP, { relatedQuote: related }), entry(kind, REP, { relatedQuote: null })] });
+    renderHistory(language);
+    const link = await screen.findByRole('link', { name: 'QR-000777' });
+    expect(link).toHaveAttribute('href', `/quote-requests/${related.id}`);
+    expect(link.closest('p')!.textContent).toBe(linked === null ? 'QR-000777' : tr(language, linked, { id: 'QR-000777' }));
+    const items = screen.getAllByRole('listitem');
+    expect(within(items[1]!).queryByRole('link')).toBeNull();
+    // Only the title, once: the body adds nothing for a closure out of reach.
+    if (unlinked === null) expect(within(items[1]!).getAllByText(tr(language, `entry.${kind}`))).toHaveLength(1);
+    else expect(items[1]).toHaveTextContent(tr(language, unlinked));
   });
 
   it('renders an empty history as the empty state', async () => {

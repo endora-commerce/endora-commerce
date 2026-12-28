@@ -61,6 +61,12 @@ export const NO_SCOPE_NEEDED: Readonly<Record<string, string>> = {
     'system scope itself, so a scope here would only add an escape-hatch audit ' +
     'record per beat. Wrong the day the beat reads anything but the lease key.',
 
+  'packages/modules/seo/src/backend/services/sitemap-work.ts:defaultHeartbeat:setInterval':
+    'The sitemap builder lease heartbeat (spec 217, R-3): one Redis EVAL ' +
+    '(compare-and-PEXPIRE) per beat while a pass runs, no EntityManager — as the ' +
+    'index-sync heartbeat above. The worker opens the system scope around the pass ' +
+    'itself. Wrong the day the beat reads anything but the lease key.',
+
   'packages/platform/src/kernel/audit/escape-hatch-audit-writer.ts:armFlushTimer:setInterval':
     'The escape-hatch audit flush. Entering the hatch here would report a ' +
     'widening on every tick that this very timer then persists — an audit row ' +

@@ -568,7 +568,7 @@ export interface FieldDeclaration<K extends string = string> {
   readonly deprecatedAliases?: readonly { readonly key: string; readonly since: string }[];
   /**
    * The fixed values the owner's own system paths write into this field
-   * (`specs/193-admin-form-extensions/` D-300.31) — `vat_exempt` on a personal
+   * (`specs/193-admin-form-extensions/` D-300.31) — `vat_payer` on a personal
    * organisation's VAT status. Composition refuses a deployment tightening that rejects one
    * (`rule-excludes-system-value`), so no configuration can make a held
    * system write fail at run time.

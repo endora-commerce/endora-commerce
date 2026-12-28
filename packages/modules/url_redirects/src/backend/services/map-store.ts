@@ -20,6 +20,8 @@ export type MapTier = 'public' | 'lazy';
 
 export const publicMapKey = (channelId: string): string => `url_redirects:map:${channelId}`;
 export const lazySetKey = (channelId: string): string => `url_redirects:lazy:${channelId}`;
+/** Issue #3113 — the address-source owners the channel's copy was compiled with, sorted. */
+export const ownersKey = (channelId: string): string => `url_redirects:owners:${channelId}`;
 const keyOf = (tier: MapTier, channelId: string): string => (tier === 'public' ? publicMapKey(channelId) : lazySetKey(channelId));
 
 interface Entry {
@@ -51,10 +53,18 @@ export class RedirectMapStore {
     return value;
   }
 
-  /** Writes the tiers given, then announces the channel to every process. */
-  async write(channelId: string, tiers: { publicMap?: CompiledRedirectMap; lazySet?: CompiledRedirectMap }): Promise<void> {
+  /**
+   * Writes the tiers given and, when given, the owners they were compiled with (issue #3113), then
+   * announces the channel to every process.
+   */
+  async write(
+    channelId: string,
+    tiers: { publicMap?: CompiledRedirectMap; lazySet?: CompiledRedirectMap },
+    owners?: readonly string[],
+  ): Promise<void> {
     if (tiers.publicMap !== undefined) await this.redis.set(publicMapKey(channelId), JSON.stringify(tiers.publicMap));
     if (tiers.lazySet !== undefined) await this.redis.set(lazySetKey(channelId), JSON.stringify(tiers.lazySet));
+    if (owners !== undefined) await this.redis.set(ownersKey(channelId), JSON.stringify(owners));
     this.invalidateLocal(channelId);
     await this.announce(channelId, tiers.publicMap?.revision ?? null);
   }
@@ -62,11 +72,25 @@ export class RedirectMapStore {
   /** Deletes the channels' serving copies, so their next read compiles afresh. */
   async forget(channelIds: readonly string[]): Promise<void> {
     if (channelIds.length === 0) return;
-    await this.redis.del(...channelIds.flatMap((id) => [publicMapKey(id), lazySetKey(id)]));
+    await this.redis.del(...channelIds.flatMap((id) => [publicMapKey(id), lazySetKey(id), ownersKey(id)]));
     for (const id of channelIds) {
       this.invalidateLocal(id);
       await this.announce(id, null);
     }
+  }
+
+  /**
+   * Issue #3113 — per channel, the owners its copy was compiled with; `null` for a copy written
+   * before they were recorded, or none. Read from Redis every time: it is asked once, at start.
+   */
+  async readOwners(channelIds: readonly string[]): Promise<Array<readonly string[] | null>> {
+    if (channelIds.length === 0) return [];
+    const raw = await this.redis.mget(...channelIds.map(ownersKey));
+    return raw.map((value) => {
+      if (value === null) return null;
+      const parsed: unknown = JSON.parse(value);
+      return Array.isArray(parsed) && parsed.every((id) => typeof id === 'string') ? (parsed as string[]) : null;
+    });
   }
 
   /** Drops this process's copy of one channel (or of every channel). */

@@ -149,6 +149,11 @@ means pricing the document would multiply the corpus by the customer base.
   `resolveListingPriceDetails` call per page or popup, the same resolution the
   catalogue listing uses, so a search hit, a catalogue card and the basket
   show the same price. Suggestions are priced in the request's currency.
+- **A suggestion carries `vatRate`**, the VAT rate the viewer is charged for the
+  product, by the rule the catalogue listing uses. On a store that shows gross
+  prices only, the prices under the search field are gross. Where the rate could
+  not be read (`null`), they stay net, labelled net. When no suggestion of the
+  answer shows a gross price, the rate is not read and the field is absent.
 - A variant product shows its lowest variant price as a **"from"** price, and a
   charged sale carries the buyer's own price as the struck-through price.
 - With the price-list setting `pricing.show_list_price` on, a hit carries
@@ -436,8 +441,10 @@ The `/search` page (`storefront/app/(catalog)/search/page.tsx`)
 re-exports `CatalogPage` — the listing, filters, sort, pagination,
 and empty state are identical to `/catalog`. The only search-specific
 behaviour is the analytics fire-and-forget: when `?q=` is present,
-the page awaits `listProducts` (so `resultCount` is meaningful), then
-`void recordPhrase(...)` BEFORE delegating to `CatalogPage`.
+the page records the phrase with the number of products its own listing
+read returned, at most one page of them. A listing that failed is not
+recorded, and neither is a next page of the results or the results under
+a filter or a price range: they show only a part of what the phrase found.
 
 ## Reindex CLI
 

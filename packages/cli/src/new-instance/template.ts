@@ -1861,7 +1861,7 @@ An overlay module is compiled like the rest of the backend. \`pnpm run build\` r
 \`i18n/\` beside the code; \`pnpm run dev\` does the same on every change. The API, the worker
 and every \`module:*\` command run the compiled code and compare it with \`apps/\` first: an edit
 that was not rebuilt, a module that was never built or a compiled file whose source is gone stops
-them, naming both files — run \`pnpm run build\`. A module is a direct child of \`modules/\` (a
+them, naming both files — run \`pnpm -C backend run build\`. A module is a direct child of \`modules/\` (a
 second \`manifest.ts\` deeper down is refused: make it a sibling module with a dependency) and
 has no \`package.json\` or build configuration of its own. \`pnpm run typecheck\` checks your
 overlay code against the installed packages' declarations with \`erasableSyntaxOnly\` set, and

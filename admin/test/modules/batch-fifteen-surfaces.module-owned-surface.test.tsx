@@ -269,6 +269,8 @@ const SUBJECTS: readonly Subject[] = [
       ['catalog/src/admin/pages/ProductEditor.tsx', 'product.editor.seo', 1],
       ['catalog/src/admin/components/ProductAttributesTab.tsx', 'product.editor.field.after', 1],
       ['catalog/src/admin/pages/CategoriesTree.tsx', 'category.editor.after', 1],
+      // Issue #2680 part 3b — the sections that write at once, after the editor's Save row.
+      ['catalog/src/admin/pages/CategoriesTree.tsx', 'category.editor.immediate', 1],
     ],
     surfaceDirectories: ['catalog'],
     locked: true,
@@ -305,7 +307,7 @@ const SUBJECTS: readonly Subject[] = [
     ],
     // The one contribution this module already had: P4d declared the standard
     // order-entry tab while these screens were still `App.tsx`'s.
-    zones: ['order.entry.tabs'],
+    zones: ['order.entry.tabs', 'settings.setting.input'],
     mounts: [
       ['orders/src/admin/pages/OrderDetail.tsx', 'order.detail.payment', 1],
       // Issue #1452 (UX audit DS-20) — the sidebar card beside the tabs.
@@ -446,6 +448,9 @@ function sidebarHrefs(): (string | null)[] {
 
 /** The admin's own unknown-path answer, rendered by `ModuleRoute`'s gate. */
 const notFoundIsRendered = (): boolean => screen.queryAllByText(/app\.notFound/).length > 0;
+// Issue #3555: a screen of a module that is on, withheld by permission, names the permission
+// it needs instead of answering "not found".
+const noAccessIsRendered = (): boolean => screen.queryAllByText(/app\.noAccess\./).length > 0;
 
 /**
  * A concrete URL for a declared route pattern.
@@ -517,7 +522,7 @@ describe.each(SUBJECTS)('$module owns its admin surface', (subject) => {
       // The screen's own content is behind a `React.lazy` boundary and a
       // pending fetch, so what is asserted is the gate's answer: `ModuleRoute`
       // let the route through, which is the opposite of the two cases below.
-      await waitFor(() => expect(notFoundIsRendered(), pattern).toBe(false));
+      await waitFor(() => expect(notFoundIsRendered() || noAccessIsRendered(), pattern).toBe(false));
       rendered.unmount();
     }
   });
@@ -557,7 +562,7 @@ describe.each(SUBJECTS)('$module owns its admin surface', (subject) => {
     shell.unmount();
 
     const deepLink = renderAt(subject.route);
-    await waitFor(() => expect(notFoundIsRendered()).toBe(true));
+    await waitFor(() => expect(noAccessIsRendered()).toBe(true));
     deepLink.unmount();
   });
 
@@ -575,7 +580,7 @@ describe.each(SUBJECTS)('$module owns its admin surface', (subject) => {
       back.unmount();
 
       const screenBack = renderAt(subject.route);
-      await waitFor(() => expect(notFoundIsRendered(), code).toBe(false));
+      await waitFor(() => expect(notFoundIsRendered() || noAccessIsRendered(), code).toBe(false));
       screenBack.unmount();
     }
   });
@@ -628,7 +633,7 @@ describe('the operator axis, which neither module in this batch has', () => {
 
     for (const [pattern] of subject.routes) {
       const deepLink = renderAt(concreteUrl(pattern));
-      await waitFor(() => expect(notFoundIsRendered(), pattern).toBe(true));
+      await waitFor(() => expect(noAccessIsRendered(), pattern).toBe(true));
       deepLink.unmount();
     }
   });

@@ -5,6 +5,7 @@ import type { GaStorefrontConfig } from '@endora-commerce/contracts';
 import { configureGa } from '../../lib/analytics/gtag';
 import { emitButtonClick } from '../../lib/analytics/collector';
 import { installEnhancedMeasurement } from '../../lib/analytics/enhancedMeasurement';
+import { redactSecretPath } from '../../lib/analytics/secret-paths';
 import { PageViewTracker } from './PageViewTracker';
 
 /**
@@ -35,7 +36,7 @@ export function AnalyticsProvider({
     if (config.customEvents.some((e) => e.triggerAction === 'button_click_by_id')) {
       const onClick = (ev: MouseEvent): void => {
         const el = (ev.target as HTMLElement | null)?.closest<HTMLElement>('[id],[data-ga-event]');
-        if (el) emitButtonClick(el, window.location.pathname);
+        if (el) emitButtonClick(el, redactSecretPath(window.location.pathname));
       };
       document.addEventListener('click', onClick, { capture: true });
       cleanups.push(() => document.removeEventListener('click', onClick, { capture: true }));

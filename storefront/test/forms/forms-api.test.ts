@@ -4,9 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
  * `storefront/lib/api/forms.ts` — the storefront's two calls to the `forms` module's public API
  * (`specs/170-forms-module/` T050, contracts/public-api.md §1–§3, research R-21).
  *
- * The read is anonymous and shared: tagged with the form's storefront tag and revalidated within
- * 60 s, so a publish, close or delete reaches the page by the tag and, at the latest, by the
- * window. The submission forwards the shopper's session (attribution, FR-045) and address (the rate
+ * The read asks anonymously first, on the shared entry: tagged with the form's storefront tag and
+ * revalidated within 60 s, so a publish, close or delete reaches the page by the tag and, at the
+ * latest, by the window. A store open to signed-in customers only refuses it, and the read is
+ * repeated with the buyer's session and kept nowhere. The submission forwards the shopper's session (attribution, FR-045) and address (the rate
  * limit, FR-041), and every backend answer becomes one outcome the handler can speak.
  */
 
@@ -50,8 +51,46 @@ describe('getPublicForm', () => {
     expect(init.next).toEqual({ revalidate: 60, tags: [`forms:form:${FORM_ID}`] });
     const headers = init.headers as Record<string, string>;
     expect(headers['X-Sales-Channel'] ?? headers['x-sales-channel']).toBe('b2c');
-    // The definition is the same for every viewer: the read is anonymous.
+    // An open store answers the shared, anonymous read, for a signed-in buyer too.
     expect(headers['Cookie'] ?? headers['cookie']).toBeUndefined();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  describe('on a store open to signed-in customers only', () => {
+    const refused = () =>
+      answer(403, { error: { code: 'SALES_CHANNEL_SIGN_IN_REQUIRED', message: 'Sign in.', details: { channelCode: 'vip' } } });
+    type ReadInit = RequestInit & { next?: unknown; headers: Record<string, string> };
+
+    it('reads the form with the session of the buyer, outside the shared cache', async () => {
+      fetchMock
+        .mockResolvedValueOnce(refused())
+        .mockResolvedValueOnce(answer(200, { data: { formId: FORM_ID, availability: 'unavailable' } }));
+      const { getPublicForm } = await import('../../lib/api/forms');
+
+      await expect(getPublicForm(FORM_ID, { salesChannelCode: 'vip', locale: 'pl-PL', viewerSession: 'sess-1' })).resolves.toEqual({
+        formId: FORM_ID,
+        availability: 'unavailable',
+      });
+
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      const [[firstUrl, first], [secondUrl, second]] = fetchMock.mock.calls as [[string, ReadInit], [string, ReadInit]];
+      expect(first.headers).not.toHaveProperty('Cookie');
+      expect(secondUrl).toBe(firstUrl);
+      expect(second.headers['Cookie']).toBe('b2b_session=sess-1');
+      expect(second.cache).toBe('no-store');
+      expect(second.next).toBeUndefined();
+    });
+
+    it('rejects when the buyer is refused as well, and asks once for a visitor', async () => {
+      fetchMock.mockImplementation(async () => refused());
+      const { getPublicForm } = await import('../../lib/api/forms');
+
+      const code = { code: 'SALES_CHANNEL_SIGN_IN_REQUIRED' };
+      await expect(getPublicForm(FORM_ID, { salesChannelCode: 'vip', viewerSession: 'sess-1' })).rejects.toMatchObject(code);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      await expect(getPublicForm(FORM_ID, { salesChannelCode: 'vip' })).rejects.toMatchObject(code);
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+    });
   });
 });
 

@@ -12,9 +12,11 @@ import {
   SESSION_COOKIE_NAME,
   customerRegisterRequestSchema,
   requestScopeLanguage,
+  type CustomerEmailVerificationPort,
   type CustomerRegistrationOptionsResponse,
+  type CustomerSignInCompletionPort,
 } from '@endora-commerce/contracts';
-import { currentSalesChannel } from '@endora-commerce/platform/kernel';
+import { currentSalesChannel, runAsAnonymous } from '@endora-commerce/platform/kernel';
 import type { CustomerRegistrationService } from './services/customer-registration-service.js';
 
 /**
@@ -25,7 +27,14 @@ import type { CustomerRegistrationService } from './services/customer-registrati
  */
 export interface CustomersRegisterDeps {
   registrationService: CustomerRegistrationService;
+  /** What a completed sign-in does with the guest basket and comparison: a registration signs in (issue #3096). */
+  signInCompletion: CustomerSignInCompletionPort;
+  /** Asks the new account to prove its address (issue #3174). */
+  emailVerification: CustomerEmailVerificationPort;
 }
+
+/** The signed-out basket's cookie, as `carts` sets it and the storefront forwards it. */
+const ANON_CART_COOKIE_NAME = 'b2b_cart_anon';
 
 function setSessionCookie(
   reply: FastifyReply,
@@ -65,23 +74,43 @@ export async function registerCustomersRegisterRoutes(
 
   app.post(
     '/api/v1/customers/register',
-    { schema: { body: customerRegisterRequestSchema } },
+    { preHandler: runAsAnonymous, schema: { body: customerRegisterRequestSchema } },
     async (request, reply) => {
       const body = customerRegisterRequestSchema.parse(request.body);
+      // Issue #652 (D-292) — the language the new account records, and the one
+      // it is written to in: the request's first tag resolved against its channel.
+      const language = registeringLanguage(request.headers['accept-language']);
       const result = await deps.registrationService.registerStandalone({
         email: body.email,
         password: body.password,
         firstName: body.firstName,
         lastName: body.lastName,
-        // Issue #652 (D-292) — the language the new account records: the
-        // request's first tag resolved against its channel.
-        preferredLanguage: registeringLanguage(request.headers['accept-language']),
+        preferredLanguage: language,
         ip: request.ip,
         ...(typeof request.headers['user-agent'] === 'string'
           ? { userAgent: request.headers['user-agent'] }
           : {}),
       });
+      // Not awaited: the account exists whatever becomes of the message, which
+      // the account page can send again.
+      void deps.emailVerification
+        .request({
+          customerAccountId: result.customerAccount.id,
+          salesChannelId: currentSalesChannel()?.id ?? null,
+          language,
+        })
+        .catch((err: unknown) => {
+          request.log.error({ err }, '[customers] the e-mail verification of a new account could not be asked for');
+        });
       setSessionCookie(reply, result.sessionCookieValue, result.sessionExpiresAt);
+      // Never throws for a step that failed, so the account and its session stand.
+      const { basketMerge, clearAnonymousCartCookie } = await deps.signInCompletion.complete({
+        customerAccountId: result.customerAccount.id,
+        cookies: request.cookies ?? {},
+        salesChannelId: null,
+        log: request.log,
+      });
+      if (clearAnonymousCartCookie) reply.clearCookie(ANON_CART_COOKIE_NAME, { path: '/' });
       reply.code(201);
       return {
         data: {
@@ -92,6 +121,7 @@ export async function registerCustomersRegisterRoutes(
             lastName: result.customerAccount.lastName,
             organizationId: result.customerAccount.organizationId ?? null,
           },
+          ...(basketMerge ? { basketMerge } : {}),
         },
       };
     },

@@ -10,14 +10,19 @@ import type {
   CatalogProductUrlKeyReadPort,
   CatalogProductReadPort,
   CustomerAccountReadPort,
-  ListingPricePort,
+  CustomerSignInStepRegistryPort,
+  ListingPriceDetailPort,
   OrganizationDetailsPort,
+  OrganizationTaxProfilePort,
+  TaxServicePort,
 } from '@endora-commerce/contracts';
+import { createProductTaxRateResolver } from '@endora-commerce/contracts';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
 import { effectiveState, lazyPort } from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
 import { ComparisonService } from './services/comparison-service.js';
+import { createGuestComparisonStep } from './services/guest-comparison-step.js';
 import { ComparisonAdminService } from './services/comparison-admin.service.js';
 import { ComparableAttributeProjection } from './services/comparable-attribute-projection.js';
 import { ShareTokenGenerator } from './services/share-token-generator.js';
@@ -119,7 +124,7 @@ export function registerModule(ctx: ModuleContext): void {
             lazyPort<CatalogAttributeReadPort>(ctx, 'catalogAttributeReadPort'),
             // Issue #132 — a comparison column is a listing and prices through
             // the engine, not off the catalogue's legacy attribute.
-            lazyPort<ListingPricePort>(ctx, 'pricingService'),
+            lazyPort<ListingPriceDetailPort>(ctx, 'pricingService'),
             // The viewer's organisation, for the customer group the pricing
             // engine selects a group-targeted list by. The edge binds: a
             // comparison that cannot read the buyer's organisation would quote
@@ -142,6 +147,11 @@ export function registerModule(ctx: ModuleContext): void {
             // Feature 163 (T113a, R28) — a column links to the product's effective
             // URL key at the reader's (channel, language); `catalog` owns the port.
             lazyPort<CatalogProductUrlKeyReadPort>(ctx, 'catalogProductUrlKeyReadPort'),
+            // Issue #3195 — the reader's VAT rate per column, by the rule the cart uses.
+            createProductTaxRateResolver({
+              taxProfiles: lazyPort<OrganizationTaxProfilePort>(ctx, 'organizationTaxProfilePort'),
+              taxes: lazyPort<TaxServicePort>(ctx, 'taxService'),
+            }),
           ),
       )
       .singleton(),
@@ -216,6 +226,13 @@ export function registerModule(ctx: ModuleContext): void {
   });
 
   registerComparisonDocumentType(ctx);
+
+  // Issue #3096 — a sign-in takes the comparison built while signed out over (R-2 / FR-005), in every
+  // composition. A contribution hook, without a presence probe: the registry asks at every sign-in.
+  const guestComparisonStep = createGuestComparisonStep(lazyPort<ComparisonService>(ctx, 'comparisonService'));
+  ctx.onBoot(() => {
+    lazyPort<CustomerSignInStepRegistryPort>(ctx, 'customerSignInStepRegistry').register(guestComparisonStep);
+  });
 }
 
 /**

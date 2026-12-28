@@ -228,21 +228,23 @@ the upgrade. (Ruling OQ-5: allowed, with the conditions R-21 implements.)
   B3); observation through the source is durable and needs nothing from 214 beyond R-10 and R-9.
 - *Both (catalog-owned former keys and rules)*: two answers to "why does `/c/x` redirect".
 
-## R-6 — Emitters: `slug` stays the Global key; `urlKey` and `path` are added
+## R-6 — Emitters: `slug` stays the Global key; `urlKey` is added
 
 **Decision**:
 - `packages/contracts/src/category-url-keys.ts` publishes `categoryLogicalPath(key)` = `/c/<encoded
   key>` and `categoryPath({ key, languageCode, channel })` = `storefrontPagePath` over it — the
   category twin of `productPath`, and the only place a category URL is composed.
-- Storefront reads add fields, never change one: `CategoryNode` gains `urlKey` (effective key at the
-  request's channel and language) and `path` (`categoryLogicalPath(urlKey)`, **unprefixed**: the
-  storefront localises tree links itself, as today); a product's `categories[]` gains the same two.
-  `slug` keeps the Global key everywhere (FR-012).
+- Storefront reads add a field, never change one: `CategoryNode` gains `urlKey` (effective key at
+  the request's channel and language); a product's `categories[]` gains the same. A consumer builds
+  the link with `categoryLogicalPath(urlKey)`, **unprefixed**: the storefront localises tree links
+  itself, as today. (A ready-made `path` field was dropped by owner ruling, 2026-12-18: it doubled
+  the tree's growth for a value every consumer can compute — SC-003.) `slug` keeps the Global key
+  everywhere (FR-012).
 - `filter[category]`, search's category filter and every stored reference (page-builder link,
   button, e-mail link, `categorySlugs` in search documents) keep the **Global key** (FR-013,
   FR-014). A stored link therefore lands in one permanent redirect where a narrower key overrides
   the Global key — the product links' behaviour today.
-- Storefront emitters switch to `path`: the category page (via the resolve's `paths`), home page
+- Storefront emitters switch to `categoryLogicalPath(urlKey)`: the category page (via the resolve's `paths`), home page
   tiles, not-found tiles, product breadcrumbs, the storefront sitemap, `CategoryList` and
   `CategoryGrid` in `cms-components`. A storefront unit test refuses a template literal composing
   `/c/${…slug}` under `storefront/app`, `storefront/components` and `packages/cms-components/src/components`
@@ -290,6 +292,10 @@ and `keysInChannel` of `url-key.service.ts` are reused (they are typed on `KeyRo
 A writer-ownership test (`category-url-key-writer-ownership.test.ts`, the T149 precedent) fails when
 any other file in `catalog` writes `category_url_keys` or assigns `Category.slug`.
 
+**Amended by P4-11** (review of PR #2797; *Implementation notes — PR-4* below): every writer takes the
+category key namespace `catalog.category-url-keys` shared before its key locks, and a categories file
+past 64 key locks takes it exclusively instead of locking each key.
+
 **Rationale**: the product writer's lessons (advisory locks in sorted order, constraint as backstop,
 one place for the rules) apply unchanged; reusing the product service itself is not possible — it
 is built around product membership, hidden products and governed channels.
@@ -331,7 +337,8 @@ category_url_keys`; no number is chosen):
    to `created_at`/`id`, the record row carries `tie = true`: the migration may have kept the slug on
    the category production was *not* showing;
 5. **records every change** in `category_upgrade_slug_renames` (category id, old slug, new slug,
-   `reason` ∈ `grammar` | `duplicate` | `grammar_and_duplicate`, `tie`, `legacy_redirect`,
+   `reason` ∈ `grammar` | `duplicate` | `grammar_and_duplicate`, `tie`, `tie_category_id` — the
+   other category of the tie, coordinator ruling Q1 of 2026-12-21 — `legacy_redirect`,
    `renamed_at`, `announced_at`) and raises one PostgreSQL `NOTICE` per row (best effort);
    `legacy_redirect` is true on the row of the category the storefront served at an old spelling
    outside the grammar — the row the resolve's legacy step reads (R-21);
@@ -398,9 +405,12 @@ low). Changesets are `minor` with a *Breaking* paragraph, because `major` is ref
 - **Behaviour**: a slug equal to another live category's slug under a different parent is now
   refused `409 CATEGORY_SLUG_TAKEN` (admin, port, file). *Breaking for integrations that relied on
   per-parent uniqueness* (Magento-style trees imported with name-derived slugs).
-- **API**: additive only — new response fields, new endpoints, a new port method, a new event.
+- **API**: additive on the wire — new response fields, new endpoints, a new port method, a new event.
+  The required `urlKey` on `CategoryNode` and `productDetailSchema.categories[]` breaks code that
+  builds those values by hand (the changeset's Breaking paragraph and the upgrade note).
 - **Storefront**: the reference storefront changes; a custom storefront keeps working unchanged
-  (Global keys still resolve) but must adopt the resolve endpoint and `path` to serve narrower keys.
+  (Global keys still resolve) but must adopt the resolve endpoint and link on `urlKey` to serve
+  narrower keys.
 
 **Alternatives rejected**: *refuse the migration while duplicates exist* — blocks `migrate` on data
 the operator may not know about; *keep per-parent uniqueness for Global keys and make Global keys
@@ -558,8 +568,9 @@ already a few index lookups; another cache to invalidate is not justified at cat
 
 `category_url_keys` is `@GlobalEntity()`, like `categories` and `product_url_keys`: an address belongs
 to a sales channel, not an organisation. The resolve endpoint
-reads the channel from the request scope (the kernel's resolver) and fails closed — an unresolved
-channel answers 404. No bridge table is read (R-3, ruling OQ-2); `sales_channel_categories` keeps its
+reads the channel from the request scope (the kernel's resolver) and fails closed — a request whose
+channel does not resolve is answered `400 UNKNOWN_SALES_CHANNEL` by the platform before the route
+runs. No bridge table is read (R-3, ruling OQ-2); `sales_channel_categories` keeps its
 meaning for the backend sitemap. Audit state may carry key values: categories are platform-global
 (`specs/conventions/audit-state.md`).
 
@@ -571,7 +582,7 @@ meaning for the backend sitemap. Audit state may carry key values: categories ar
 - `CatalogCategoryCommandPort.setUrlKeys(…)` — a new method, additive.
 - `CategoryImportRow` — new optional fields (write direction: compatible).
 - `CatalogCategoryRecord.slug` — unchanged meaning (Global key); doc comment updated.
-- HTTP: `CategoryNode` and `productDetail.categories[]` gain `urlKey` and `path`; new
+- HTTP: `CategoryNode` and `productDetail.categories[]` gain the required `urlKey`; new
   `categoryKeyResolutionSchema`, `categoryPagePathsSchema`, admin `categoryUrlKeysResponseSchema` and
   `channelUrlKeys` on the create/update request (optional). New error codes `CATEGORY_URL_KEY_TAKEN`
   and `CATEGORY_NOT_FOUND` in `packages/contracts/src/errors.ts` (neither exists; `CATEGORY_SLUG_TAKEN`
@@ -861,3 +872,259 @@ unbounded, blocks boot, and fires every consumer synchronously for every renamed
 *an explicit upgrade-note step only* — operators skip notes, and the stale menu is visible to every
 visitor; *emitting from the migration* — no bus in a migration; *a full search reindex* — far more
 work than the subtrees involved, on every instance.
+
+## Implementation notes — PR-1
+
+Decisions taken while implementing PR-1 (Phases 1–3 of `tasks.md`) that the documents above do not
+make, or make differently. Each is local to PR-1 unless it says otherwise.
+
+- **N-1 — contract fields that wait for their producers.** `CategoryNode`/`categoryNodeSchema`
+  `urlKey` and `path` and `productDetailSchema.categories[]` `urlKey`/`path` move to PR-2, which
+  produces them (a required field with no producer would fail every tree read). `CategoryImportRow`
+  `id?`/`urlKeys?` and the widened `BulkImportReport.fieldErrors` doc comment move to PR-4, with the
+  import writer; `url_key_shadows_redirect` is already in `BulkImportReport.warnings`. Until PR-4 the
+  bulk import still assigns a created category's slug itself, so the writer-ownership test
+  (T016) lists `catalog-bulk-import.service.ts` as the one exception, to be removed by PR-4.
+- **N-2 — the migration runs all SQL through `this.execute`**, including the read of the tree; a
+  category whose parent is missing or soft-deleted counts as an unreachable root for the de-dup
+  order. Case (n)'s "200-character slug is cut to 160" cannot be seeded: `categories.slug` is
+  `varchar(160)`, so the test covers the 160-character cut only.
+- **N-3 — conflict entries name the requester's scope** (`channelId`, `languageCode` of the write
+  that collided, `null`s for a Global key), and `heldByCategoryName` is picked with
+  `pickOperatorText` in the admin's response language; admin-kit's `pickCategoryDisplayName` is not
+  importable from a backend module. The response language is the administrator's stored preferred
+  language (`request.responseLanguage()`), as for every admin error, not `Accept-Language`; the
+  contract test sets the preference.
+- **N-4 — `SCOPE_INVALID` gains the token `category`** (`details.code: 'category'`) so its sentence
+  names a category key, not a product's; the manifest declares the token.
+- **N-5 — `CATEGORY_URL_KEY_SHADOWS_REDIRECT` is not declared in PR-1.** Spec 213's
+  `urlRedirectRuleReadPort.rulesAtSources` does not exist yet, so nothing can raise the code, and
+  `check:error-translations` (P7) refuses a declared code nothing names, with a ledger that may only
+  shrink. PR-1 therefore ships only the shape — `categoryUrlKeyShadowsRedirectDetailsSchema`, the
+  `shadows_redirect` write-outcome warning and the `url_key_shadows_redirect` import warning — and
+  `confirmRedirectShadows`, accepted and validated with no effect yet. The `ERROR_CODES` member,
+  the manifest declaration, the en/pl sentences and the minted-ledger entry move to the change that
+  raises it (T064/T067, PR-5); PR-3's dialog matches the code string, which also names it.
+- **N-6 — refusal statuses.** The writer's "unknown category" refusal is `404 NOT_FOUND`, the code
+  every category route already answers, not `CATEGORY_NOT_FOUND`; `CATEGORY_NOT_FOUND` is what the
+  former-spelling disable answers for an unknown category (its row errors stay `404 NOT_FOUND`). A
+  key that fails the grammar or the size limit on the admin routes is refused by the route schema
+  with `400 VALIDATION_FAILED` — the status every catalog admin route gives a schema failure —
+  rather than admin-api §3's `422`; the writer's own refusals (`SCOPE_INVALID`) stay `422`.
+- **N-7 — the second event.** A Command has one `event`; when a key write also changes the Global
+  key, `category.update` emits `category.updated.v1` as its event and `category.url_keys.updated.v1`
+  through the EventBus inside `run`, so both are buffered to commit. `CategoryAdminService` now
+  receives the bus from `index.ts` for this. `changedFields` is added to the audit state only when
+  the request carried key fields. `category.delete` releases every key and emits no
+  `category.url_keys.updated.v1` — `category.deleted.v1` already tells every consumer.
+- **N-8 — `T020`'s tests** live in `backend/test/contract/catalog/category-url-keys-ports.test.ts`
+  (both ports against a real database) rather than in a
+  `catalog-category-command-port.test.ts`, which does not exist; the port's input is validated by a
+  zod schema before the Command runs.
+- **N-9 — former-spelling disable.** The undo Command
+  (`category.former_spelling.disable.undo`) is built from the revert record the disable kept, as
+  `applyUndo` expects; there is no undo route in PR-1 (see N-17 for where the record is kept). The "the old spelling answers its 308 again
+  after undo" assertion needs PR-2's resolve and moves to T040/T041.
+- **N-10 — revalidation batching** is a catalog-internal AsyncLocalStorage scope
+  (`services/category-revalidation-batch.ts`): every category subscriber calls
+  `revalidateCategories`, and inside an announcement chunk the tag is posted once per chunk. The
+  platform's `StorefrontRevalidator` has no `batch()`; adding one is a platform change PR-1 does not
+  need.
+- **N-11 — the announcement** parses its payload with `categoryUrlKeysUpdatedEventSchema`; there
+  is no `categoryUpdatedEventSchema` to parse `category.updated.v1` with, so that payload is typed
+  only. The boot hook enqueues fire-and-forget (a Redis outage logs and never blocks boot) and
+  creates the queue lazily; the consumer runs in `enterSystemScope`. "A failed job is removed and
+  the next boot enqueues it again" is covered at the announcer and the job-options level, not
+  against a live Redis. Whether `search` reindexes on activation by itself (R-22's last paragraph)
+  was **not** confirmed in PR-1; it is left to the upgrade note (T058).
+- **N-12 — the Polish copies of the two docs pages land with PR-1, not PR-6.**
+  `check:docs-translations` refuses an English page whose Polish copy is stale or whose heading
+  outline differs, so T022's English fragment cannot merge alone. The Polish pages under
+  `docs/i18n/pl/` carry the same sections and are re-pinned; T057 keeps the pages PR-2 to PR-5 touch.
+- **N-13 — `catalog-bulk-update.service.ts` gains `rethrowIfModuleDisabled`** in the catch of
+  `governedScopedReactivations`. `check:port-catches` follows aliases by spelling, module-wide:
+  the migration's planner, fed by `this.execute` (an alias spelling elsewhere in catalog), made the
+  property spellings `id` and `productId` aliases, and the existing catch around the
+  `salesChannelMembership` calls was then reported. The rethrow is what the check asks for and is
+  correct in its own right (a switched-off owner is the run's answer, not a per-product failure);
+  renaming the migration's locals did not break the chain.
+- **N-14 — the announce consumer opens its system scope at the `new Worker` callback itself**
+  (`enterSystemScope` in the worker file), not through an injected `scope`, which is the site
+  `check:entry-scope` judges.
+- **N-15 — the category key writer locks the category first** (review of PR #2719, item 1).
+  `lockAndCheck` and the delete's `releaseAll` take `select … for no key update` on the category row
+  (under the same 5 s `lock_timeout`) **before** they read the category or its key rows, then lock
+  the key texts. Two writes of one category's keys serialise there, so the second plans from what
+  the first committed: no false `409 CATEGORY_URL_KEY_TAKEN` with empty `conflicts`, no inherit
+  silently losing a concurrent change. A row lock rather than an advisory key per id: the
+  soft-delete updates the row, so it serialises with a key write without a second lock space, and
+  `no key update` leaves a product insert referencing the category (`key share`) unblocked. The lock
+  order is always category, then keys. Covered by two deterministic overlap tests in
+  `category-url-key-concurrency.test.ts`.
+- **N-16 — a chunk still leased after a quick restart is announced by a follow-up job** (review of
+  PR #2719, item 2). When a job's claims come back empty while rows are left unannounced (a run that
+  died, restarted within the 10-minute lease), it enqueues one follow-up job delayed to the earliest
+  lease's end plus 5 s, under the id `catalog-category-upgrade-announce-lease-<end in epoch ms>`.
+  The id differs from the running job's (BullMQ ignores an `add` under an existing id, and `:` is
+  refused in custom ids) and is the same for every process that sees the same lease, so they enqueue
+  one. **Re-enqueue, not throw:** a leased chunk is not a failure — throwing would log an error and
+  spend attempts on a healthy state, and the retries' exponential backoff (30 s × 2ⁿ, ~7.5 min over
+  5 attempts) would have to be stretched past the lease, which also delays the retry of a real
+  failure. A follow-up that cannot be enqueued is logged; the next boot enqueues the job again.
+  `CategoryUpgradeAnnouncer.pendingLease` reads the lease end from the database's clock, which set
+  the claims.
+- **N-17 — the former-spelling disable keeps its revert record in the record row** (review of PR
+  #2719, item 3). The route answered 204 and dropped the Command's `RevertRecord`, so no later undo
+  could use it. `category_upgrade_slug_renames.legacy_redirect_revert` (jsonb, nullable) now holds
+  it, written in the disable's transaction; `category.former_spelling.disable.undo` takes the row id,
+  reads the record from there, restores through `applyUndo` and spends it (`null`), and answers
+  `404 NOT_FOUND` for a row with nothing to undo. **Persisted, not returned:** audit-state §4 puts a
+  reversible Command's pre-state in its own operation row, and this row is exactly that operation's
+  subject — one disable per row at a time, since a disabled row cannot be disabled again — so a
+  separate operation table would hold one row per record row with nothing else in it. Returning the
+  record instead would make PR-3's panel the keeper of the pre-state across a reload, and would
+  change §3a's `204`. The column is added to the migration's `create table` and, for a table an
+  earlier run created, by `add column if not exists`.
+- **N-18 — the migration locks `categories` before its data step** (review of PR #2719, item 4):
+  `lock table "categories" in share row exclusive mode`, through `this.execute`, right before the
+  read of the tree and held to the end of the migration's transaction. An old instance's write during
+  a rolling deploy waits for the swap instead of failing `create unique index` or leaving an
+  unrecorded slug outside the grammar; reads go on. Test (w) asserts the order and the held lock.
+- **N-19 — a category write posts `catalog:categories` once** (review of PR #2719, nit). A Global
+  key change announces `category.updated.v1` and `category.url_keys.updated.v1`, and catalog's
+  subscriber of each posted the tag. `CategoryAdminService` (both its constructions, the port's and
+  the routes') now runs every Command inside `withDeferredCategoryRevalidation`, N-10's scope in a
+  form that posts after the write without awaiting the post, so the answer never waits on, or fails
+  with, the storefront; the Command Bus dispatches the commit's events before it resolves, so both
+  subscribers record into the one scope. Inside an outer batch (an announcement chunk) it joins it.
+- **N-20 — the review's smaller fixes** (review of PR #2719, nits). The migration reads
+  `created_at` as UTC text to the microsecond (a JS `Date` keeps milliseconds), so its sibling order
+  is §5b's; a second `up()` that records an old spelling with a legacy redirect clears the flag of an
+  earlier record of the same spelling (the storefront serves the newer holder there), so
+  up → down → up survives an import re-creating it. `effectiveKeysFor` reads in chunks of 1 000 ids.
+  `listCategoryStorefrontPaths` scans the next candidates by id and walks **up** from them (a
+  missing, deleted or inactive ancestor, or a cycle within 1 000 levels, makes a candidate
+  unreachable), so a page costs the page, not the tree, and a page before the last stays full. The
+  writer-ownership scan also reads `backend/src` (overlays included) and `packages/platform/src`,
+  and in a file importing the `Category` entity flags any `.slug =` and `assign(…slug…)`, besides
+  `nativeUpdate` / `upsert` / `insert` / the query builder anywhere. The announce boot hook is
+  `enqueueCategoryUpgradeAnnounceOnBoot`, tested on its own.
+
+## Implementation notes — PR-4
+
+Decisions taken while implementing PR-4 (Phase 6 of `tasks.md`) that the documents above do not
+make, or make differently.
+
+**Status: P4-1 – P4-10 decided by the coordinator, 2026-12-21.** In particular:
+`exportCategoryUrlKeys` is an additive port method and catalog is its only implementer (P4-1); new
+categories are created first, and the docs carry the note to split a file that both renames a key
+away and gives it to a new category (P4-5); slugs are matched normalised, among live categories only
+(P4-6); a Global key change through the file announces both `category.url_keys.updated.v1` and
+`category.updated.v1` (P4-8). P4-11 was added by the review of PR #2797.
+
+- **P4-1 — the export reads own keys through a new port method.** No published read answered a
+  category's **own** Channel and Channel × language keys (`effectiveUrlKeys` answers the effective
+  key, which cannot tell an own key from an inherited one). `CatalogBulkImportPort` gains
+  `exportCategoryUrlKeys(): Promise<CategoryUrlKeyExportRow[]>`, the categories twin of
+  `exportScopedValues`; the export reads the channels from `salesChannels.listAll()` as the
+  products export does, and a key of a language its channel no longer offers has no column.
+- **P4-2 — `CategoryImportRow.urlKeys` entries echo their file column.** They are
+  `CategoryImportUrlKey` (`CategoryUrlKeyWrite` on a channel, plus an optional `column`), the
+  `ProductImportCell.column` precedent, so a refused key's `fieldErrors` entry names the header as
+  the file spells it. A refused Global key is reported under `slug`; the adapter renames it
+  `urlKey` for a file that used the alias.
+- **P4-3 — file-level refusals share one error.** `ImportFileError` (import_export's `adapter.ts`)
+  is what the service answers `400 VALIDATION_FAILED` with one `header` issue per entry;
+  `ProductsFileError` extends it, so its message and answer are unchanged. The adapter field
+  `importHeaderAliases` (`{ slug: ['urlKey'] }`) lets the service's required-header check accept the
+  alias while `importHeader`, which the admin screen lists, still names `slug`.
+- **P4-4 — the grammar helpers are shared, not copied.** `products-csv-grammar.ts` exports
+  `scopeColumnPattern`, `channelsByCode`, `resolveScopeColumn` and `scopeColumnKey`, which
+  `parseProductsHeader` now uses too; the products file's messages are unchanged.
+- **P4-5 — new categories are created first, in one writer call.** Creating them one by one
+  through `createCategory` cost ~7 ms a row (5 000 rows: 134 s against SC-006's 30 s). The writer
+  gains `createCategories` (one lock pass, one I-2 read with `= any(?::text[])`, one flush; a taken
+  key refuses `409 CATEGORY_SLUG_TAKEN` naming every conflict, in either mode), and the import
+  creates the file's new categories before it applies renames and scoped keys in file order. So a
+  new category cannot take a Global key a rename in the same file gives up; the docs say to split
+  such a change. Measured: 5 000 rows with four key columns, 15.4 s.
+- **P4-6 — slugs are matched normalised, among live categories.** A row's `slug` and
+  `parent_slug` are compared after `normaliseCategoryUrlKey` (stored slugs are in the grammar since
+  the upgrade), so `Buty` names `buty` instead of creating a second category (plan.md § *Release
+  gate*, part 3). A slug outside the grammar after normalisation is a row error. The import read
+  every category before, soft-deleted ones included, so a row could update a deleted category that
+  shared its slug; it reads live ones only now.
+- **P4-7 — no-op writes are not sent.** The import compares each row's keys with the stored ones
+  and calls the writer only with writes that change something, so an unchanged file takes no key
+  lock, writes no key, records no key counts and emits nothing. The audit entry gains
+  `urlKeys: { written, skipped }` only when the file wrote or refused a key.
+- **P4-8 — events.** `category.url_keys.updated.v1` once per category whose keys changed, and
+  `category.updated.v1` beside it when the Global key changed (ports-and-events §5, "a Global key
+  change through any writer"), emitted inside the Command so the bus delivers them on commit. A new
+  category that got only its Global key announces nothing, as the import never announced a created
+  category. The run collects catalog's own `catalog:categories` revalidations and posts the tag
+  once (`withDeferredCategoryRevalidation`, N-19).
+- **P4-9 — the writer-ownership test missed the bulk import.** Its `create(Category, { … slug })`
+  pattern (`[^}]*`) stopped at the first nested `}`, so `em.create(Category, { id, ...(p ? {
+  parentCategoryId: p } : {}), slug })` read clean and the exception for
+  `catalog-bulk-import.service.ts` was never exercised. The test now reads each call's whole
+  argument list, pinned by two sample writes, and the exception is removed (review of PR #2719,
+  item 5).
+- **P4-10 — no shadow warnings here.** The `url_key_shadows_redirect` report warning needs spec
+  213's `rulesAtSources` (issue #2682) and stays with T066/T067 in PR-5.
+- **P4-11 — the categories file's key locks are bounded (review of PR #2797).** R-7's one lock per
+  key, all held to the end of the file's one transaction, grew with the file: 1 200 rows with 600
+  scoped keys held 1 800 advisory locks at once. Each occupies a slot of the server's shared lock
+  table, which holds `max_locks_per_transaction` × (`max_connections` + `max_prepared_transactions`)
+  slots, ~6 400 on a stock server, so a 5 000-row file with Channel × language keys could fail with
+  "out of shared memory" and starve every other session while it ran.
+  - **Chosen: one coarse namespace lock, shared and exclusive.** Every category key writer takes
+    `catalog.category-url-keys` first: **shared** before its category row lock and its per-key locks
+    (the admin create, update and delete, the port's `setUrlKeys`, a small file). A categories file
+    whose upper bound of per-key locks exceeds `CATEGORY_URL_KEY_LOCKS_MAX` (64) takes it
+    **exclusively**, and the writer then takes no per-key lock. The bound is computed before any
+    category key lock: each new Global key, plus, per row that renames or carries key cells, both
+    Global keys, its cells and its category's stored keys. The file then holds one category key
+    lock, however large it is. The writer takes no per-key lock only when it is handed a
+    `CategoryUrlKeyNamespaceLock`. Only `lockCategoryUrlKeyNamespace` makes one, and a writer handed
+    one taken on another entity manager refuses it.
+  - **Why it conflicts correctly.** Shared holders run side by side and still serialise on their keys,
+    as before. The exclusive holder waits for every shared holder and they for it, so a single-key
+    write and a bulk write of one key never both pass their checks. That covers I-2 and I-3 (a Global
+    key against a key row), which no constraint backs.
+  - **Why it is deadlock-free.** The order is always the category tree lock (when taken), then the
+    namespace, then the category row, then the keys in sorted order. The file decides between shared
+    and exclusive before it takes any category key lock, so no transaction upgrades a shared hold; two
+    upgrading transactions would deadlock. The namespace comes before the row lock, so a single write
+    never holds a category row while it waits for a file that will want that row.
+  - **Its cost.** While a large file runs, single-key writes wait for it. The namespace therefore
+    waits up to 30 s, the SC-006 ceiling of a whole 5 000-row file, rather than the 5 s of a key lock,
+    which would refuse every admin key save during an import. The key and row locks keep their 5 s. A
+    file at or under the bound keeps per-key locks, so it blocks only the keys it touches. A shared
+    wait that runs out is refused `409 CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS` (PR-6), which says a
+    categories file is importing, rather than the `55P03` that answered `500 INTERNAL`. The file's own
+    exclusive wait running out refuses the whole file `409 CATEGORIES_IMPORT_IN_PROGRESS`, and a
+    write whose keys all equal the stored ones takes no lock at all, so an ordinary edit never waits
+    (coordinator ruling on PR-6). A 5 s key or row lock timing out waits on another single write, and
+    is refused `409 CATEGORY_URL_KEY_WRITE_CONTENDED`, after `ORGANIZATION_WRITE_CONTENDED`; a smaller
+    file whose shared wait runs out is refused as a whole `409 CATEGORIES_IMPORT_IN_PROGRESS`, like a
+    large one, and one whose key or row lock runs out as a whole `409 CATEGORY_URL_KEY_WRITE_CONTENDED`
+    (ruling after PR #2809). No lock timeout of the category key writer answers `500 INTERNAL`.
+  - **Rejected: a fixed set of hash buckets** (e.g. 64, locked in sorted order). This bounds every
+    writer structurally, but a single writer can lock its buckets only after it has read the category
+    under its row lock, while a file holding buckets then wants rows. That is the same row-then-key
+    inversion, and the file would need all buckets anyway to be deadlock-free, which is the exclusive
+    namespace by another name, with false sharing between unrelated keys besides.
+  - **Rejected: escalating to the exclusive mode once a transaction passes the bound.** A shared hold
+    upgraded mid-transaction deadlocks against another upgrader.
+  - **Left as it is.** A single write still locks its own keys one by one. Their number is bounded by
+    one category's scopes (both Global keys, plus its own and planned rows on channels × languages),
+    not by a file. The product key writer (`lockUrlKeys` for `catalog.url-key:`) is unchanged. Its
+    file applies one product per Command (feature 174), so its locks do not accumulate.
+  - **Tests.** `category-url-key.service.test.ts` checks the order of statements: the shared namespace
+    then sorted keys, the exclusive namespace and nothing else for 5 000 keys, and the refusal of a
+    foreign lock. `category-url-key-concurrency.test.ts` checks a bulk write and a single write of one
+    key in both orders: the second waits and is refused, and exactly one category holds the key. It
+    also checks one advisory lock for 200 bulk keys through `pg_locks`. `categories-url-keys.test.ts`
+    polls `pg_locks` from another connection during a 1 200-row file and sees at most one category key
+    lock held by the importing backend, against 1 800 before.

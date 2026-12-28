@@ -181,6 +181,12 @@ its number, a link to it, its title, its state and its current stage with the
 stage's deadline. A record in no project, or in a project you may not see,
 shows no panel at all.
 
+**On the create screen of a quote request opened from a project** (*New quote
+request* on the project's **Linked records** tab) a line above the form names
+the project by its number and title, and says the request is linked to it when
+its branch is one of the project's organizations (*When the link is made*
+below). The line is not shown when the project cannot be read.
+
 **On an Organization's screen** a **Projects** section on the **Sales** tab lists the projects of that
 Organization you may see, newest first — the ten newest, saying how many there
 are and linking *All projects* to the projects list, filtered to that Organization, when there are more — each with
@@ -564,7 +570,7 @@ opens the Quote Requests module's create screen with:
   with several, you pick the branch on the form;
 - the way back to this project's **Linked records** tab.
 
-The create screen itself is unchanged. Once the quote request is saved you are
+Above the form the create screen names this project. Once the quote request is saved you are
 back on the project, and the group says it is being linked, then that the quote
 request — by its number — was created and linked to this project; or that it was
 created but is not linked to this project, perhaps because it belongs to an
@@ -608,6 +614,15 @@ with the project, quote request, Organization and administrator ids and a
 `link-refused` with the refusal's code, status and details in full. An
 unexpected failure is logged as an error instead, and the quote request still
 stands.
+
+**A quote request based on another one.** A quote request created based on
+another (see the Quote Requests module's page) that names no origin of its own
+joins the project its base quote is in. The rule is the one above: checked once
+the quote request exists, as the administrator who created it, linked by the
+same action and recorded the same way, and the warning of a refusal also names
+`baseQuoteRequestId`. An origin the create names wins over the base quote's
+project, and a base quote in no project links nothing. While Projects is
+switched off nothing is linked, and nothing is linked when it is back on.
 
 ## Notes, messages and references
 
@@ -902,8 +917,8 @@ project `version`. Re-read the project after a `409`.
 | `PUT /api/v1/admin/projects/:id/stages/:stageId/tasks` | `projects:write` | `{ tasks: StageTaskDefinition[], version? }` (at most 100; `version` is the stage's), replacing the stage's stage tasks → `{ data: ProjectStage }`; `422` for an unknown responsible role. |
 | `POST /api/v1/admin/projects/:id/stages/:stageId/materialize-tasks` | `projects:write` | Creates the stage's tasks again after a recorded failure — the stage's `tasksMaterializeFailed` — → `{ data: { created } }`; `409` `PROJECT_STAGE_TASKS_NOT_RETRYABLE` otherwise, `503` `MODULE_DISABLED` while Tasks is off. |
 | `GET /api/v1/admin/projects/:id/tasks` | `projects:read` | `{ data: { tasksAvailable, stages: [{ stageId, tasks: TaskSummary[] }] } }`, in stage order; `tasksAvailable: false` and no stages while Tasks is off or for a reader without `tasks:read`. |
-| `GET /api/v1/admin/projects/:id/links` | `projects:read` | `{ data: ProjectLink[] }`, oldest first: `{ id, kind, recordId, available, number?, status?, statusName?, amount?, currency?, href?, linkedBy, linkedAt }`; `status` is the owner's code and `statusName` its name for it in the response language. The record's fields are present only when `available` — the reader holds its owner's read code (`orders:read`, `rfqs:handle`, `crm:read`), its module is on and it still exists. |
-| `POST /api/v1/admin/projects/:id/links` | `projects:write` | `{ kind: 'order' \| 'quote_request' \| 'opportunity', recordId }` → `201` `{ data: ProjectLink }`. `503` `MODULE_DISABLED` while the kind's module is off; `403` without its owner's read code; `404` `PROJECT_RECORD_NOT_FOUND` for a record that does not exist or is out of the caller's reach; `422` `PROJECT_LINK_ORGANIZATION_MISMATCH` for a record of an Organization the project does not have; `409` `PROJECT_RECORD_ALREADY_LINKED`, whose `details.project` (`{ id, number, title }`) names the project holding it only to a caller who may see that project. |
+| `GET /api/v1/admin/projects/:id/links` | `projects:read` | `{ data: ProjectLink[] }`, oldest first: `{ id, kind, recordId, available, number?, status?, statusName?, amount?, currency?, href?, linkedBy, linkedAt }`; `status` is the owner's code and `statusName` its name for it in the response language. The record's fields are present only when `available` — the reader holds its owner's read code (`orders:read`, `rfqs:read` or `rfqs:handle`, `crm:read`), its module is on and it still exists. |
+| `POST /api/v1/admin/projects/:id/links` | `projects:write` | `{ kind: 'order' \| 'quote_request' \| 'opportunity', recordId }` → `201` `{ data: ProjectLink }`. `503` `MODULE_DISABLED` while the kind's module is off; `403` without its owner's read code (for a quote request `rfqs:handle`: `rfqs:read` reads one and does not link it); `404` `PROJECT_RECORD_NOT_FOUND` for a record that does not exist or is out of the caller's reach; `422` `PROJECT_LINK_ORGANIZATION_MISMATCH` for a record of an Organization the project does not have; `409` `PROJECT_RECORD_ALREADY_LINKED`, whose `details.project` (`{ id, number, title }`) names the project holding it only to a caller who may see that project. |
 | `DELETE /api/v1/admin/projects/:id/links/:linkId` | `projects:write` | `204`; `404` for a link of another project or one that does not exist. |
 | `GET /api/v1/admin/projects/records/:kind/:recordId/project` | `projects:read` | `{ data: ProjectSummary }` — the project an `order`, `quote_request`, `opportunity` or `task` (through its context) belongs to; `404` `PROJECT_NOT_FOUND` alike for a record in no project and one in a project the caller may not see. Needs the kind's read code as well (`403`), and its module on (`503`). |
 | `GET /api/v1/admin/projects/:id/comments?kind=note\|message` | `projects:read` | `{ data: ProjectComment[] }`, oldest first, deleted notes left out; each with `references` — what its tokens name for the reader — and `customFieldValues` (`{}` on a message). |
@@ -1020,7 +1035,8 @@ Three things to know when you hook these writes:
   removes, inside one command, so a veto on any of them leaves the whole set as
   it was. The Organization is named `targetOrganizationId`. `changed` is
   `false` when somebody else's write had already made the change and nothing
-  was written.
+  was written; an `afterCommit` handler is told about that only when a
+  `beforeCommit` hook noted a write of its own.
 - **Outbox rows are not pinned to an Organization.** A project has no single
   owning Organization, and seeing it takes all of its Organizations, so a
   handler pinned to one of them could not read the project back. Every project

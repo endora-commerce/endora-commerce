@@ -8,7 +8,7 @@
  * one. `Sparkles` itself is the one name allowed to resolve to it.
  */
 import { describe, expect, it } from 'vitest';
-import { CalendarDays, Puzzle, Signpost, Sparkles } from 'lucide-react';
+import { CalendarDays, Flag, Puzzle, Signpost, Sparkles, Star } from 'lucide-react';
 import { KnownIconNameSchema } from '@endora-commerce/contracts';
 import { resolveIcon } from '@endora-commerce/admin-kit/lib';
 
@@ -31,5 +31,11 @@ describe('resolveIcon', () => {
   it('draws the signpost glyph for the URL redirects screens (specs/213-url-redirects, R-17)', () => {
     expect(KnownIconNameSchema.options).toContain('Signpost');
     expect(resolveIcon('Signpost')).toBe(Signpost);
+  });
+
+  it('draws the star and the flag for the product reviews screens (specs/215-product-reviews)', () => {
+    expect(KnownIconNameSchema.options).toEqual(expect.arrayContaining(['Star', 'Flag']));
+    expect(resolveIcon('Star')).toBe(Star);
+    expect(resolveIcon('Flag')).toBe(Flag);
   });
 });

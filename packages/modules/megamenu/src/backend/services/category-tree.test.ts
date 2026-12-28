@@ -105,3 +105,31 @@ describe('localizedCategoryLink (feature 168)', () => {
     expect(localizedCategoryLink(index, 'gone', scope)).toBeNull();
   });
 });
+
+/**
+ * Feature 214 (T029; `contracts/storefront-api.md` §5) — a menu link is the category's **effective**
+ * URL key at the menu's channel and language, built with `categoryLogicalPath`; the storefront
+ * localises it. A category the key map does not name links by its Global key.
+ */
+describe('category links on effective URL keys (feature 214)', () => {
+  const keys = new Map([
+    ['saws', 'saws-en'],
+    ['drills', 'drills en'],
+  ]);
+  const keyed = indexCategories(catalogue, keys);
+
+  it('localizedCategoryLink builds /c/<effective key>, encoded', () => {
+    expect(localizedCategoryLink(keyed, 'saws', scope)).toEqual({ name: 'pily', url: '/c/saws-en' });
+    expect(localizedCategoryLink(keyed, 'drills', scope)).toEqual({ name: 'wiertarki', url: '/c/drills%20en' });
+  });
+
+  it('a category with no entry in the key map links by its Global key', () => {
+    expect(localizedCategoryLink(keyed, 'tools', scope)).toEqual({ name: 'narzedzia', url: '/c/narzedzia' });
+  });
+
+  it('expandCategoryTree links every node on its effective key', () => {
+    const nodes = expandCategoryTree(keyed, { treeItemId: 'tree', parentId: 'tab', rootCategoryId: 'tools', depth: 2, ...scope });
+    expect(nodes.map((node) => node.url)).toEqual(['/c/saws-en', '/c/drills%20en']);
+    expect(nodes[1]!.children.map((node) => node.url)).toEqual(['/c/akumulatorowe']);
+  });
+});

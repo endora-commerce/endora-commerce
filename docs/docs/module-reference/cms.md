@@ -38,6 +38,7 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | `sales_channels` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `settings` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `credentials` | no | degrades-without `credentialsService` — Page Builder translation reports itself unavailable; every other CMS function keeps working. |
+| `seo` | no | contributes-to `seoSitemapSourceRegistry` |
 | `url_redirects` | no | contributes-to `urlAddressSourceRegistry` |
 
 ## Permissions

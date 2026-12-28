@@ -37,7 +37,7 @@ describe('check:command-coverage — customers drained (#2474)', () => {
   it('reads the module', () => {
     const keys = [...sources.keys()];
     expect(keys.some((key) => key.endsWith('src/backend/routes.admin.ts'))).toBe(true);
-    expect(keys.some((key) => key.endsWith('services/address-book-retirement-service.ts'))).toBe(true);
+    expect(keys.some((key) => key.endsWith('services/customer-deletion-service.ts'))).toBe(true);
   });
 
   it('holds no ledger entry for the module', () => {

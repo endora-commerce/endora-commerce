@@ -30,6 +30,7 @@ describe('placeOrder — order-confirmation e-mail dispatch', () => {
     const em = h.em();
     const method = await em.findOne(PaymentMethod, { id: SEED_PAYMENT_METHOD_ID });
     method!.additionalPrice = '5.00';
+    method!.currency = 'PLN';
     await em.persist(method!).flush();
   });
   afterAll(async () => {
@@ -77,7 +78,7 @@ describe('placeOrder — order-confirmation e-mail dispatch', () => {
     expect(mail.text).toContain('Delivery method:');
     expect(mail.text).toContain('Payment method:');
     expect(mail.text).toContain('+5.00 PLN'); // surcharge surfaced
-    expect(mail.text).toContain('Total:');
+    expect(mail.text).toContain('Total gross:');
     expect(mail.text).toContain('Shipping address:');
     expect(mail.text).toContain('Billing address:');
   });

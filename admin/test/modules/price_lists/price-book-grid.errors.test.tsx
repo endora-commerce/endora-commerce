@@ -148,6 +148,16 @@ describe('price-book grid — leaving and inactive lines', () => {
     await open();
     const headers = lineHeaders();
     expect(headers.find((h) => h.includes('Color: Red'))).toContain('Inactive: the attribute is no longer a price rule');
-    expect(headers.find((h) => h.includes('Bolt 10'))).toContain('Inactive: the product, variant or category was deleted');
+    expect(headers.find((h) => h.includes('Bolt 10'))).toContain('Inactive: the product or variant was deleted');
+  });
+
+  it('says that a deleted category’s line still prices, and how to remove it (#3325)', async () => {
+    const lines = linesOf([mkRow({ category: 'screws', price: { type: 'percent', percent: '-5.00' }, targetDeleted: true, inactiveReason: null })]);
+    serveBook(api, { book, lines });
+    await open();
+    const [header] = lineHeaders();
+    expect(header).toContain('The category was deleted, but this price still applies to the products assigned to it.');
+    expect(header).toContain('clear the cells of this line and save');
+    expect(header).not.toContain('Inactive');
   });
 });

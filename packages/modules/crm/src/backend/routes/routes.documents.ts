@@ -14,7 +14,7 @@ export interface DocumentRoutesDeps {
  * `crm:read`, for the panel CRM contributes to another module's detail screen.
  *
  * **And the read permission of the module that owns the document** —
- * `orders:read` for an Order, here; `rfqs:handle` for a Quote Request, in the
+ * `orders:read` for an Order, here; `rfqs:read` or `rfqs:handle` for a Quote Request, in the
  * service, after that module's presence is decided (research N-R13). The
  * answer says whether the document exists (404 or not) and whether it has an
  * Opportunity, which is something about the document; whoever is on its screen

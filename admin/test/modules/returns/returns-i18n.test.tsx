@@ -6,7 +6,7 @@ import { formatMoney } from '@endora-commerce/admin-kit/lib';
 import corePl from '../../../../packages/modules/_i18n/i18n/pl.json';
 import returnsPl from '../../../../packages/modules/returns/i18n/pl.json';
 import { renderWithI18n } from '../../helpers/render-with-i18n';
-import { adminSession, withSession } from '../../helpers/render-with-session';
+import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
 import { installOffsetParentShim } from '../../helpers/layout-shim';
 import { CASE_180 } from './return-detail-fixture';
 
@@ -158,7 +158,7 @@ describe('ReturnDetail in Polish (#1472)', () => {
             <Route path="/returns/:id" element={<ReturnDetail />} />
           </Routes>
         </MemoryRouter>,
-        { session: adminSession({ permissions: ['*'] }) },
+        { session: adminSession({ permissions: ['*'] }), presence: modulePresence({ present: ['returns', 'orders', 'invoices'] }) },
       ),
       BUNDLE,
       { language: 'pl' },
@@ -235,7 +235,7 @@ describe('ReturnDetail in Polish (#1472)', () => {
             <Route path="/returns/:id" element={<ReturnDetail />} />
           </Routes>
         </MemoryRouter>,
-        { session: adminSession({ permissions: ['*'] }) },
+        { session: adminSession({ permissions: ['*'] }), presence: modulePresence({ present: ['returns', 'orders', 'invoices'] }) },
       ),
       BUNDLE,
       { language: 'pl' },
@@ -262,7 +262,7 @@ describe('ReturnReasonsPage in Polish (#1472)', () => {
         <MemoryRouter>
           <ReturnReasonsPage />
         </MemoryRouter>,
-        { session: adminSession({ permissions: ['*'] }) },
+        { session: adminSession({ permissions: ['*'] }), presence: modulePresence({ present: ['returns', 'orders', 'invoices'] }) },
       ),
       BUNDLE,
       { language: 'pl' },
@@ -357,7 +357,7 @@ describe('ReturnDeliveryMethodsPage in Polish (#1472)', () => {
         <MemoryRouter>
           <ReturnDeliveryMethodsPage />
         </MemoryRouter>,
-        { session: adminSession({ permissions: ['*'] }) },
+        { session: adminSession({ permissions: ['*'] }), presence: modulePresence({ present: ['returns', 'orders', 'invoices'] }) },
       ),
       BUNDLE,
       { language: 'pl' },
@@ -444,7 +444,7 @@ describe('ReturnDetail status badge in Polish (#1815)', () => {
             <Route path="/returns/:id" element={<ReturnDetail />} />
           </Routes>
         </MemoryRouter>,
-        { session: adminSession({ permissions: ['*'] }) },
+        { session: adminSession({ permissions: ['*'] }), presence: modulePresence({ present: ['returns', 'orders', 'invoices'] }) },
       ),
       BUNDLE,
       { language: 'pl' },
@@ -485,7 +485,7 @@ describe('ReturnsList in Polish (#1815)', () => {
         <MemoryRouter>
           <ReturnsList />
         </MemoryRouter>,
-        { session: adminSession({ permissions: ['*'] }) },
+        { session: adminSession({ permissions: ['*'] }), presence: modulePresence({ present: ['returns', 'orders', 'invoices'] }) },
       ),
       BUNDLE,
       { language: 'pl' },
@@ -522,7 +522,7 @@ describe('ReturnStatusesConfigPage in Polish (#1472)', () => {
         <MemoryRouter>
           <ReturnStatusesConfigPage />
         </MemoryRouter>,
-        { session: adminSession({ permissions: ['*'] }) },
+        { session: adminSession({ permissions: ['*'] }), presence: modulePresence({ present: ['returns', 'orders', 'invoices'] }) },
       ),
       BUNDLE,
       { language: 'pl' },
@@ -566,7 +566,7 @@ describe('ReturnStatusesConfigPage in Polish (#1472)', () => {
         <MemoryRouter>
           <ReturnStatusesConfigPage />
         </MemoryRouter>,
-        { session: adminSession({ permissions: ['*'] }) },
+        { session: adminSession({ permissions: ['*'] }), presence: modulePresence({ present: ['returns', 'orders', 'invoices'] }) },
       ),
       BUNDLE,
       { language: 'pl' },

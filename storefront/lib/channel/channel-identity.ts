@@ -23,6 +23,7 @@
  */
 
 import type { ChannelUrlLanguage, ChannelUrlLanguageAlias } from '@endora-commerce/contracts';
+import { servedStorefrontOrigin } from '../seo/site-url';
 import {
   createChannelCache,
   PROCESS_READER_DEPS,
@@ -44,6 +45,12 @@ export interface ChannelIdentity {
    */
   readonly urlLanguages: readonly ChannelUrlLanguage[];
   readonly urlLanguageAliases: readonly ChannelUrlLanguageAlias[];
+  /**
+   * The channel's storefront origin, the one its sitemap lists, which `llms.txt`
+   * names its pages on. `null` when the backend served none, predates the member,
+   * or served something that is not an `http(s)` origin.
+   */
+  readonly storefrontOrigin: string | null;
 }
 
 const PREFIX = /^[a-z]{2,3}(-[a-z0-9]{1,8})*$/;
@@ -94,16 +101,14 @@ export const CHANNEL_IDENTITY_PATH = '/api/v1/storefront/sales-channel';
  * is open, as every channel was before the flag existed. One that predates
  * feature 167 answers no URL languages; the identity then carries none and the
  * middleware does no language handling. Malformed URL-language entries are
- * dropped, never trusted.
+ * dropped, never trusted. A missing or malformed `storefrontOrigin` is `null`.
  */
 export function parseChannelIdentity(body: unknown): ChannelIdentity | null {
   if (typeof body !== 'object' || body === null) return null;
   const data = (body as { data?: unknown }).data;
   if (typeof data !== 'object' || data === null || Array.isArray(data)) return null;
-  const { code, anonymousAccess, prefixDefaultLanguage, urlLanguages, urlLanguageAliases } = data as Record<
-    string,
-    unknown
-  >;
+  const { code, anonymousAccess, prefixDefaultLanguage, urlLanguages, urlLanguageAliases, storefrontOrigin } =
+    data as Record<string, unknown>;
   if (typeof code !== 'string' || code === '') return null;
   if (anonymousAccess !== undefined && typeof anonymousAccess !== 'boolean') return null;
   return {
@@ -112,6 +117,7 @@ export function parseChannelIdentity(body: unknown): ChannelIdentity | null {
     prefixDefaultLanguage: typeof prefixDefaultLanguage === 'boolean' ? prefixDefaultLanguage : true,
     urlLanguages: parseUrlLanguages(urlLanguages),
     urlLanguageAliases: parseUrlLanguageAliases(urlLanguageAliases),
+    storefrontOrigin: servedStorefrontOrigin(storefrontOrigin),
   };
 }
 

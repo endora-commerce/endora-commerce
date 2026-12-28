@@ -2,6 +2,9 @@ import { OptionalProps } from '@mikro-orm/core';
 import { Entity, PrimaryKey, Property } from '@mikro-orm/decorators/legacy';
 import { GlobalEntity } from '@endora-commerce/platform/tenancy';
 
+/** What the outcome column holds. A row with nothing to compare is a `pass` with no `expectedUrl` (`services/test-run-store.ts`). */
+export type StoredTestOutcome = 'pass' | 'fail' | 'loop' | 'too_many_hops' | 'left_allowed_hosts' | 'restricted_not_checked' | 'error';
+
 /**
  * One row of a live tester run (`specs/213-url-redirects/data-model.md` §5), deleted with its
  * run. `finalUrl` and every hop URL are remote values: the results CSV writes them through
@@ -37,7 +40,7 @@ export class UrlRedirectTestResult {
   finalStatus: number | null = null;
 
   @Property({ type: 'string', length: 24 })
-  outcome!: 'pass' | 'fail' | 'loop' | 'too_many_hops' | 'left_allowed_hosts' | 'restricted_not_checked' | 'error';
+  outcome!: StoredTestOutcome;
 
   @Property({ type: 'string', length: 64, nullable: true })
   errorCode: string | null = null;

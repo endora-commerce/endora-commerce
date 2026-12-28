@@ -34,7 +34,7 @@ const BUNDLE = passthroughBundle('core', ['defaultPreferences.paymentMethod', 'd
 beforeEach(() => {
   getSpy.mockReset().mockImplementation(async (url: string) => {
     if (url.startsWith('/api/v1/admin/quick-order/preferences')) return { data: null };
-    if (url.includes('/addresses')) return { data: { personal: [], organization: [] } };
+    if (url.includes('/addresses')) return { data: { organization: [] } };
     if (url.startsWith('/api/v1/admin/payment-methods')) {
       return { data: [{ id: 'pm1', code: 'transfer', name: { en: 'Transfer', pl: 'Przelew', 'de-DE': 'Überweisung' } }] };
     }

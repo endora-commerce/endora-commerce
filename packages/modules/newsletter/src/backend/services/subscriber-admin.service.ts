@@ -7,6 +7,7 @@ import {
   escapeLikePattern,
   type SubscriberConsentCsvEntry,
   type SubscriberConsentRecord,
+  type CustomerNewsletterSubscriptions,
   type SubscriberDetail,
   type SubscriberListQuery,
   type SubscriberListResponse,
@@ -19,6 +20,7 @@ import type { CommandBus } from '@endora-commerce/platform/commands';
 import { makeDeactivateSubscriberCommand } from '../commands/deactivate-subscriber.command.js';
 import { makeDeleteSubscriberCommand } from '../commands/delete-subscriber.command.js';
 import { NewsletterSubscriberConsent } from '../entities/newsletter-subscriber-consent.entity.js';
+import type { NewsletterAccountLinkService } from './account-link.service.js';
 import { NewsletterSubscriber } from '../entities/newsletter-subscriber.entity.js';
 import { NewsletterTag } from '../entities/newsletter-tag.entity.js';
 import { NewsletterSubscriberTag } from '../entities/newsletter-subscriber-tag.entity.js';
@@ -31,6 +33,7 @@ export interface SubscriberFilter {
   q?: string | undefined;
   /** Feature 196 (FR-024) — subscribers with no non-withdrawn record of this code. */
   missingConsent?: string | undefined;
+  customerAccountId?: string | undefined;
 }
 
 /** How many subscriber ids one consent-record read names. */
@@ -41,6 +44,7 @@ export class NewsletterSubscriberAdminService {
   constructor(
     private readonly emFactory: () => EntityManager,
     private readonly commandBus: CommandBus,
+    private readonly links: Pick<NewsletterAccountLinkService, 'runningOf' | 'verifiedBy'>,
   ) {}
 
   /**
@@ -55,6 +59,7 @@ export class NewsletterSubscriberAdminService {
     const where: Record<string, unknown> = {};
     if (query.status) where['status'] = query.status;
     if (query.channel) where['salesChannelId'] = query.channel;
+    if (query.customerAccountId) where['customerAccountId'] = query.customerAccountId;
     if (query.q) where['email'] = { $ilike: `%${escapeLikePattern(query.q)}%` };
     if (query.tag) {
       const tag = await em.findOne(NewsletterTag, { code: query.tag });
@@ -133,23 +138,27 @@ export class NewsletterSubscriberAdminService {
     };
   }
 
+  /** The active and waiting subscriptions of one customer account, and the one that has only its address. */
+  async forAccount(account: { readonly id: string; readonly email: string }): Promise<CustomerNewsletterSubscriptions> {
+    const { owned, sameAddress } = await this.links.runningOf(account);
+    const all = sameAddress ? [...owned, sameAddress] : owned;
+    const tagMap = await this.tagsFor(this.emFactory(), all.map((row) => row.id));
+    const summary = (row: NewsletterSubscriber): SubscriberSummary => this.toSummary(row, tagMap.get(row.id) ?? []);
+    return { owned: owned.map(summary), sameAddress: sameAddress ? summary(sameAddress) : null };
+  }
+
   async getDetail(id: string): Promise<SubscriberDetail> {
     const em = this.emFactory();
     if (!isUuidShape(id)) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Subscriber not found.');
     const sub = await em.findOne(NewsletterSubscriber, { id });
     if (!sub) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Subscriber not found.');
-    const tagMap = await this.tagsFor(em, [id]);
-    const consents = (await this.consentsFor(em, [id])).get(id) ?? [];
-    return this.toDetail(sub, tagMap.get(id) ?? [], consents);
+    return this.detailOf(em, sub);
   }
 
   /** The `newsletter_subscriber.deactivate` Command (issue #1381): the write and its entry commit together. */
   async deactivate(id: string, expectedVersion: number): Promise<SubscriberDetail> {
     const sub = await this.commandBus.run(makeDeactivateSubscriberCommand({ subscriberId: id, expectedVersion }));
-    const em = this.emFactory();
-    const tagMap = await this.tagsFor(em, [sub.id]);
-    const consents = (await this.consentsFor(em, [sub.id])).get(sub.id) ?? [];
-    return this.toDetail(sub, tagMap.get(sub.id) ?? [], consents);
+    return this.detailOf(this.emFactory(), sub);
   }
 
   /** The `newsletter_subscriber.delete` Command (issue #1381): the delete and its entry commit together. */
@@ -171,6 +180,7 @@ export class NewsletterSubscriberAdminService {
         code: record.code,
         type: record.type,
         language: record.language,
+        salesChannelId: record.salesChannelId ?? null,
         grantedAt: record.grantedAt.toISOString(),
         withdrawnAt: record.withdrawnAt?.toISOString() ?? null,
       }));
@@ -185,6 +195,7 @@ export class NewsletterSubscriberAdminService {
           r.unsubscribeReason ?? '',
           JSON.stringify(r.customFields),
           JSON.stringify(consents),
+          r.language ?? '',
         ]
           .map((v) => csvCell(String(v)))
           .join(','),
@@ -207,11 +218,15 @@ export class NewsletterSubscriberAdminService {
     };
   }
 
-  private toDetail(s: NewsletterSubscriber, tags: string[], consents: NewsletterSubscriberConsent[]): SubscriberDetail {
+  private async detailOf(em: EntityManager, s: NewsletterSubscriber): Promise<SubscriberDetail> {
+    const tags = (await this.tagsFor(em, [s.id])).get(s.id) ?? [];
+    const consents = (await this.consentsFor(em, [s.id])).get(s.id) ?? [];
     return {
       ...this.toSummary(s, tags),
       customerAccountId: s.customerAccountId ?? null,
+      verifiedBy: await this.links.verifiedBy(s),
       customFields: s.customFields,
+      language: s.language ?? null,
       confirmedAt: s.confirmedAt?.toISOString() ?? null,
       unsubscribedAt: s.unsubscribedAt?.toISOString() ?? null,
       unsubscribeReason: s.unsubscribeReason ?? null,
@@ -232,6 +247,7 @@ function toConsentRecord(record: NewsletterSubscriberConsent): SubscriberConsent
     type: record.type,
     text: record.text,
     language: record.language,
+    salesChannelId: record.salesChannelId ?? null,
     grantedAt: record.grantedAt.toISOString(),
     source: record.source,
     withdrawnAt: record.withdrawnAt?.toISOString() ?? null,

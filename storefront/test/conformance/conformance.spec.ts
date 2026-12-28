@@ -28,6 +28,7 @@ import {
 import { KNOWN_ACCESSIBILITY_VIOLATIONS } from './known-violations';
 import {
   buildConformancePlan,
+  expectedAlternatesOf,
   planRefusal,
   servedAt,
   servingLanguage,
@@ -231,6 +232,7 @@ async function fetchPage(
   currency: string,
   locale: string,
   language: ServingLanguage,
+  urlLanguages: readonly ServingLanguage[],
 ) {
   // Issue #2781 — the page is asked for where the channel serves it, `url(p, L)`. With the
   // default language prefixed, the unprefixed address is a 307 (spec 167 FR-011) and the
@@ -263,13 +265,15 @@ async function fetchPage(
     declaredJsonLd: page.jsonLd,
     // url-shape §8: `canonical = url(p, L)`, the prefix included when the language has one.
     expectedCanonical: servedAt(canonicalPath(page.route, { slug: page.subject?.segments }), language),
+    expectedAlternates: expectedAlternatesOf(page.route, page.subject, urlLanguages),
+    shopDescription: page.subject === null ? null : tForLocale(locale)('chrome.layout.description'),
     domainContent:
       kind === 'product'
         ? {
             heading: page.subject?.name ?? '',
             priceOrQuote: { currencyAffix: currencyAffix(currency, locale), quotePhrase },
           }
-        : kind === 'category'
+        : kind === 'category' || kind === 'filterLandingPage'
           ? {
               heading: page.subject?.name ?? '',
               linksProducts: true,
@@ -743,7 +747,7 @@ test('the storefront serves what it declares, and meets the accessibility floor'
   let ok = 0;
 
   for (const page of plan.pages) {
-    const served = await fetchPage(page, currency, locale, language);
+    const served = await fetchPage(page, currency, locale, language, urlLanguages);
     fetched += 1;
     if (served.status === 200) ok += 1;
     findings.push(...assertServedPage(served));

@@ -397,6 +397,36 @@ describe('ReturnDetail — fee or damages at settlement (#2787, PR 3)', () => {
     expect((await screen.findAllByText(REASON_REQUIRED)).length).toBeGreaterThan(0);
     expect(screen.queryByText('Thrower English')).not.toBeInTheDocument();
   });
+
+  // Issue #2903 — a settlement retried after a failed commit with other damages
+  // than the debit note already issued states. The backend says it in the
+  // operator's language, naming the note's number, total and line amounts; the
+  // form keeps what was typed so the operator can settle with those amounts.
+  it('says a retry with other damages than the issued note, naming the note’s amounts, and keeps the form', async () => {
+    stub(RECEIVED);
+    const sentence =
+      'Dla tego zwrotu wystawiono już notę księgową NK 1/2026 na 2.30 PLN (Bolt: 2.30 PLN), więc nie można wystawić noty ' +
+      'na inne kwoty. Rozlicz zwrot z tymi kwotami odszkodowania w każdej pozycji. Niczego nie wystawiono.';
+    api.post.mockRejectedValue(
+      new ApiError(422, {
+        error: {
+          code: 'DEBIT_NOTE_AMOUNT_CHANGED',
+          message: sentence,
+          details: { returnCaseId: 'r1', number: 'NK 1/2026', currency: 'PLN', total: '2.30', lineAmounts: 'Bolt: 2.30 PLN' },
+        },
+      } as never),
+    );
+    render();
+    await reduceTo('5');
+    await userEvent.click(await screen.findByRole('radio', { name: DAMAGES }));
+    await userEvent.type(screen.getByRole('textbox', { name: REASON_DAMAGES }), 'Scratched housing');
+    await userEvent.click(settleButton());
+    expect(await screen.findByText(sentence)).toBeInTheDocument();
+    expect(screen.getByRole('spinbutton', { name: 'settlement.approvedFor' })).toHaveValue(5);
+    expect(screen.getByRole('radio', { name: DAMAGES })).toBeChecked();
+    expect(screen.getByRole('textbox', { name: REASON_DAMAGES })).not.toHaveAttribute('aria-invalid', 'true');
+    expect(settleButton()).toBeEnabled();
+  });
 });
 
 describe('ReturnDetail — a settled return’s deductions and debit note (#2787, PR 3)', () => {

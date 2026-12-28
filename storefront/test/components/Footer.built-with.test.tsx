@@ -11,8 +11,10 @@ const ALL_PRESENT: ModulePresenceSet = { isPresent: () => true, presentIds: [], 
  * so a visit that started in a shop's footer can be told apart in the product
  * site's analytics from every other referral.
  */
+const LINKS = { categories: [], pages: { regulamin: '/terms', 'polityka-prywatnosci': '/privacy', cookies: '/cookies' } };
+
 describe('Footer — the "built with" credit', () => {
-  const html = renderToString(<Footer locale="en-US" modules={ALL_PRESENT} />);
+  const html = renderToString(<Footer links={LINKS} locale="en-US" modules={ALL_PRESENT} />);
 
   it('says what the shop is built with', () => {
     expect(html).toContain('Built with');
@@ -50,7 +52,7 @@ describe('Footer — the "built with" credit', () => {
  */
 describe('Footer — where the "built with" credit sits', () => {
   const html = renderToString(
-    <Footer locale="en-US" modules={ALL_PRESENT} bottom={<p>hook-bottom-slot</p>} copyright={<span>hook-copyright-slot</span>} />,
+    <Footer links={LINKS} locale="en-US" modules={ALL_PRESENT} bottom={<p>hook-bottom-slot</p>} copyright={<span>hook-copyright-slot</span>} />,
   );
   const credit = html.indexOf('Built with');
 

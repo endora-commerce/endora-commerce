@@ -123,8 +123,21 @@ describe('admin global search — Quote Request provider (spec 150)', () => {
 
   it('maps to the quote request screen with a localized status', async () => {
     const [hit] = (await searchAsPlatform(provider(), providerQuery(`NUM${T}`, ['number'], { language: 'pl' }))).hits;
-    expect(hit).toMatchObject({ title: `NUM${T}-1`, targetRoute: `/quote-requests/${ids['number']}` });
+    expect(hit).toMatchObject({ title: `#NUM${T}-1`, targetRoute: `/quote-requests/${ids['number']}` });
     expect(hit?.status).toEqual({ code: 'Pending', label: 'Oczekujące' });
+  });
+
+  it('names the stored sharing state of a quote request made in the admin', async () => {
+    const setShared = async (sharedWithCustomer: boolean) =>
+      withSystemScope('test: sharing state', async () => {
+        await h.em().nativeUpdate(QuoteRequest, { id: ids['exact']! } as never, { status: 'Created from admin', sharedWithCustomer } as never);
+      });
+    const label = async () =>
+      (await searchAsPlatform(provider(), providerQuery(`RK${T}`, ['number'], { language: 'pl' }))).hits.find((hit) => hit.id === ids['exact'])?.status?.label;
+    await setShared(false);
+    expect(await label()).toBe('Nieudostępnione');
+    await setShared(true);
+    expect(await label()).toBe('Udostępnione');
   });
 
   /** The seeded `SR…` quote requests the list shows `cookies`, in no particular order. */

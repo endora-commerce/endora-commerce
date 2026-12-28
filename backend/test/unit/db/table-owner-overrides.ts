@@ -27,6 +27,12 @@ export const TABLE_OWNER_OVERRIDES: Readonly<Record<string, string>> = {
   cms_page_sales_channels: 'cms',
   cms_template_sales_channels: 'cms',
 
+  // Created by `customers`' first migration and dropped by its
+  // `drop_customer_addresses` migration (`specs/173-b2c-address-book-merge/`
+  // release 2): its entity left with the table, so only this override still
+  // names the owner of the migrations that touch it.
+  customer_addresses: 'customers',
+
   // Created by `invoices`' first migration and dropped by its
   // `drop_invoice_templates` migration (`specs/152-compare-pdf-template/`): its
   // entity left with the table, so only this override still names the owner of
@@ -54,6 +60,11 @@ export const TABLE_OWNER_OVERRIDES: Readonly<Record<string, string>> = {
 
   // Legacy outbound-integration table, read through the webhooks module.
   external_integrations: 'webhooks',
+
+  // Created by `seo`'s first migration and dropped by its `seo_sitemap_index`
+  // migration (`specs/217-sitemap-index/data-model.md`), whose `down()` re-creates
+  // it: its entity left with the table.
+  sitemap_cache: 'seo',
 
   // Price-list child tables of the old model, reached through PriceList until
   // feature 160's conversion migration dropped them with their entities: only

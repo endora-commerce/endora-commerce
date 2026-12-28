@@ -109,7 +109,8 @@ export function makeProvisionPersonalOrganizationCommand(
         taxId: null,
         personalAccountId: input.customerAccountId,
         status: input.status ?? 'active',
-        vatStatus: 'vat_exempt',
+        // A private person is charged VAT like any other buyer.
+        vatStatus: 'vat_payer',
         isPersonal: true,
         registeredAddress: { street: '-', city: '-', postalCode: '-', country: 'PL' },
       });

@@ -23,13 +23,14 @@ class FakeWriter implements SettingsWriter {
 describe('NewsletterProviderAdminService (US7; feature 058)', () => {
   const C = NEWSLETTER_SETTING_CODES;
 
-  function build(store: Record<string, unknown>, configured = true) {
+  function build(store: Record<string, unknown>, configured = true, credential = true) {
     const settings = new FakeSettings();
     settings.store = store;
     const writer = new FakeWriter();
     const providers = {
       resolveProvider: async () => ({ verify: async () => ({ ok: true as const }) }),
       isConfigured: async () => configured,
+      hasCredential: async () => credential,
     } as unknown as NewsletterProviderRegistry;
     const svc = new NewsletterProviderAdminService(
       settings as unknown as SettingsReadPort,
@@ -76,5 +77,11 @@ describe('NewsletterProviderAdminService (US7; feature 058)', () => {
     // No SMTP connection / password writes (those live in the credential).
     expect(codes.some((c) => c.startsWith('newsletter.smtp'))).toBe(false);
     expect(codes).not.toContain('newsletter.provider');
+  });
+
+  // Issue #3179 — the console sink stands in for a missing credential and reaches no mailbox.
+  it('tests the chosen credential, and says so when none is chosen', async () => {
+    expect(await build({}).svc.test()).toEqual({ ok: true });
+    expect(await build({}, true, false).svc.test()).toMatchObject({ ok: false, reason: 'not_configured' });
   });
 });

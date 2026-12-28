@@ -242,12 +242,13 @@ describe('the redaction audit entry, asserted both ways (FR-027)', () => {
 });
 
 describe('no store could keep what a redaction removes (research R-15)', () => {
-  it('the module maps four tables, none of them a history or a value store', () => {
+  it('the module maps five tables, none of them a history or a value store', () => {
     expect(entities.map((entity) => entity.name).sort()).toEqual([
       'ProductReview',
       'ProductReviewAuthorWrite',
       'ProductReviewRatingSummary',
       'ProductReviewReport',
+      'ProductReviewRequest',
     ]);
     const files = readdirSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'entities'));
     expect(files.filter((file) => /history|revision|version|snapshot|original/i.test(file))).toEqual([]);

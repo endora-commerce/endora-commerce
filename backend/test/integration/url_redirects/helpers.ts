@@ -1,4 +1,5 @@
 import { expect } from 'vitest';
+import type { TrackedAddress, UrlAddressSource } from '@endora-commerce/contracts';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { PoolClient } from 'pg';
 import type { BackendServerHandle } from '../../helpers/test-server.js';
@@ -191,4 +192,38 @@ export function cmsPageSeeder(h: BackendServerHandle, defaultChannels: readonly 
       await sql(`delete from cms_pages where id in (${list})`, [...ids]);
     },
   };
+}
+
+/**
+ * Confines the automatic-redirect reconcile of a file's own server to the file's own channels and
+ * entities (213 T041b review). The database is shared with parallel files, and a tracking source
+ * answers whatever it finds there: `category` has an address on **every** active channel, so a pass
+ * would otherwise record known addresses, and sometimes rules, for other files' categories.
+ *
+ * Every registered tracking source's `listAddresses` and `addressesOf` are wrapped. On a channel the
+ * file does not own, `listAddresses` answers an empty last page without reading; on one it owns,
+ * the real read runs and only the file's own ids are kept, so the owner's paging is still exercised.
+ * `addressesOf` keeps the file's own ids on the file's own channels. Nothing else reaches the known
+ * addresses or the record Command, so an `afterAll` that deletes by the file's channels removes
+ * everything a run wrote. `ownIds` is read on every call, for ids created during the run.
+ */
+export function confineReconcile(h: BackendServerHandle, scope: { readonly channelIds: readonly string[]; readonly ownIds: () => Iterable<string> }): void {
+  const channels = new Set(scope.channelIds);
+  const keep = (items: readonly TrackedAddress[]): TrackedAddress[] => {
+    const own = new Set(scope.ownIds());
+    return items.filter((a) => channels.has(a.salesChannelId) && own.has(a.entityId));
+  };
+  const registry = h.container.resolve<{ registered(): ReadonlyArray<{ source: UrlAddressSource }> }>('urlAddressSourceRegistry');
+  for (const { source } of registry.registered()) {
+    const list = source.listAddresses;
+    const of = source.addressesOf;
+    if (!source.tracksMoves || list === undefined || of === undefined) continue;
+    const tracking = source as { listAddresses: typeof list; addressesOf: typeof of };
+    tracking.listAddresses = async (channelId, cursor, limit) => {
+      if (!channels.has(channelId)) return { items: [], next: null };
+      const page = await list.call(source, channelId, cursor, limit);
+      return { items: keep(page.items), next: page.next };
+    };
+    tracking.addressesOf = async (ids, options) => keep(await of.call(source, ids, options));
+  }
 }

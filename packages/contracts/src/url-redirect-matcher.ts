@@ -82,6 +82,12 @@ export interface CompiledRedirectMap {
   readonly patterns: Readonly<Record<string, readonly number[]>>;
   /** Rule index → normalised pattern. */
   readonly patternSources: Readonly<Record<number, string>>;
+  /**
+   * Indexes, ascending, of the rules the module wrote itself when a page moved. Such a rule is taken
+   * back the moment a page returns to its source, so the storefront checks the map before it
+   * answers one and lets no cache keep the answer. Absent when there is none.
+   */
+  readonly automatic?: readonly number[];
   /** Lazy set only — never in the public payload: rule index → the entity to ask about. */
   readonly entityTargets?: Readonly<Record<number, RedirectEntityTarget>>;
 }
@@ -98,7 +104,14 @@ export interface RedirectRequest {
 
 /** What the matcher answers when a rule applies. */
 export type RedirectDecision =
-  | { readonly kind: 'redirect'; readonly ruleId: string; readonly status: RedirectMoveStatus; readonly location: string }
+  | {
+      readonly kind: 'redirect';
+      readonly ruleId: string;
+      readonly status: RedirectMoveStatus;
+      readonly location: string;
+      /** Present on an automatic rule's answer only ({@link CompiledRedirectMap.automatic}). */
+      readonly automatic?: true;
+    }
   | { readonly kind: 'gone'; readonly ruleId: string }
   | {
       readonly kind: 'entity';
@@ -133,12 +146,51 @@ export const PROTECTED_PATHS: readonly string[] = [
   '/_next',
   '/robots.txt',
   '/sitemap.xml',
+  // Spec 217 — the route the sitemap's files are rewritten to; the files themselves are below.
+  '/seo-sitemaps',
   '/llms.txt',
   '/manifest.webmanifest',
   '/auth/federated',
   '/service-unavailable',
   '/gone',
 ];
+
+/**
+ * The storefront areas a buyer cannot do without, by their first path segment: no rule may start in
+ * one and the matcher never matches there, whatever `cms.reserved_slug_segments` holds. That setting
+ * adds the deployment's own areas; it is empty on a fresh installation.
+ *
+ * Deliberately not every segment the storefront serves: `catalog`, `search` or `orders` are addresses
+ * a shop moving from another platform has to redirect. A storefront test holds every entry to a route
+ * of the storefront.
+ */
+export const PROTECTED_STOREFRONT_SEGMENTS: readonly string[] = [
+  'account',
+  'api',
+  'auth',
+  'cart',
+  'checkout',
+  'consent',
+  'invitations',
+  'login',
+  'newsletter',
+  'organization',
+  'paid-orders',
+  'password-reset',
+  'quote-request',
+  'quote-requests',
+  'register',
+  'register-customer',
+  'session-expired',
+  'verify',
+];
+
+/**
+ * Spec 217 — a sitemap file at the storefront's root (`/sitemap-products-3.xml`), protected like
+ * `/sitemap.xml`. `SITEMAP_FILE_NAME_RE` of `seo-sitemap.ts`, spelled out because this file imports
+ * nothing; a test holds the two equal.
+ */
+export const PROTECTED_SITEMAP_FILE_RE = /^sitemap-[a-z][a-z0-9]{1,23}(?:-[1-9][0-9]{0,4})?\.xml$/;
 
 /** Query parameters that survive the `ignore` handling (FR-011). `utm_*` is a prefix. */
 export const TRACKING_PARAMETERS: readonly string[] = ['utm_*', 'gclid', 'fbclid', 'msclkid'];
@@ -303,8 +355,19 @@ function rawSegments(path: string): string[] {
 }
 
 /**
+ * One spelling of a decoded text: a letter written as a base letter and a combining mark (`e` +
+ * U+0301) becomes the composed letter (`é`), so the two ways of writing one address compare equal.
+ * Case-folded unless `caseSensitive`; composed again after folding, which can leave a pair that has a
+ * composed letter only in lower case (`J` + U+030C).
+ */
+function oneSpelling(decoded: string, caseSensitive: boolean): string {
+  const composed = decoded.normalize('NFC');
+  return caseSensitive ? composed : composed.toLowerCase().normalize('NFC');
+}
+
+/**
  * Normalises a request path (research R-5): path only, percent-decoded and re-encoded in one
- * canonical spelling, repeated slashes and backslashes collapsed, the trailing slash dropped,
+ * canonical spelling (accented letters composed, {@link oneSpelling}), repeated slashes and backslashes collapsed, the trailing slash dropped,
  * case-folded unless `caseSensitive`. `null` — no match — on invalid encoding or a `.`/`..`
  * segment.
  */
@@ -317,9 +380,9 @@ export function normalizeRequestPath(rawPath: string, options: { readonly caseSe
     const decoded = percentDecode(raw);
     if (decoded === null || decoded === '.' || decoded === '..') return null;
     if (hasControlCharacter(decoded)) return null;
-    const kept = percentEncodeSegment(decoded);
+    const kept = percentEncodeSegment(oneSpelling(decoded, true));
     preserved.push(kept);
-    folded.push(options.caseSensitive ? kept : percentEncodeSegment(decoded.toLowerCase()));
+    folded.push(options.caseSensitive ? kept : percentEncodeSegment(oneSpelling(decoded, false)));
   }
   return { folded, preserved };
 }
@@ -350,7 +413,7 @@ export type QueryPair = readonly [string, string];
 
 function normalizeQueryComponent(text: string): string | null {
   const decoded = percentDecode(text);
-  return decoded === null ? null : percentEncodeSegment(decoded);
+  return decoded === null ? null : percentEncodeSegment(oneSpelling(decoded, true));
 }
 
 /** Parses `'?a=b&c'` (or `'a=b'`) into canonically encoded pairs, in request order, keeping the raw pieces. */
@@ -464,7 +527,7 @@ export function normalizeSource(
     if (decoded === null) return invalid('encoding');
     if (decoded === '.' || decoded === '..') return invalid('dot_segment');
     if (hasControlCharacter(decoded)) return invalid('control_character');
-    segments.push(percentEncodeSegment(options.caseSensitive ? decoded : decoded.toLowerCase()));
+    segments.push(percentEncodeSegment(oneSpelling(decoded, options.caseSensitive)));
   }
   if (segments.length === 0) return invalid('root');
   if (options.matchType === 'pattern') {
@@ -473,8 +536,8 @@ export function normalizeSource(
     if ((segments[0] ?? '').includes('*')) return patternInvalid('no_leading_literal');
   }
   const path = joinSegments(segments);
-  if (isProtectedPath(segments)) {
-    return { ok: false, problem: { code: 'URL_REDIRECT_SOURCE_PROTECTED', segment: segments[0] ?? '' } };
+  if (isProtectedPath(segments) || isProtectedStorefrontArea(segments)) {
+    return { ok: false, problem: { code: 'URL_REDIRECT_SOURCE_PROTECTED', segment: (segments[0] ?? '').toLowerCase() } };
   }
   let query: QueryPair[] = [];
   if (options.queryHandling === 'match') {
@@ -494,11 +557,12 @@ export function normalizeSource(
 function normalizeLiteral(text: string, caseSensitive: boolean): string | null {
   const decoded = percentDecode(text);
   if (decoded === null || hasControlCharacter(decoded)) return null;
-  return percentEncodeSegment(caseSensitive ? decoded : decoded.toLowerCase());
+  return percentEncodeSegment(oneSpelling(decoded, caseSensitive));
 }
 
 /** Whether normalised segments are a technical address or below one (§3). */
 export function isProtectedPath(segments: readonly string[]): boolean {
+  if (segments.length === 1 && PROTECTED_SITEMAP_FILE_RE.test((segments[0] ?? '').toLowerCase())) return true;
   for (const protectedPath of PROTECTED_PATHS) {
     const parts = protectedPath.slice(1).split('/');
     if (segments.length < parts.length) continue;
@@ -512,6 +576,24 @@ export function isProtectedPath(segments: readonly string[]): boolean {
     if (all) return true;
   }
   return false;
+}
+
+/**
+ * Whether normalised segments, any language prefix removed first, are in one of
+ * {@link PROTECTED_STOREFRONT_SEGMENTS}. Kept apart from {@link isProtectedPath}, which also decides
+ * what a canonical address may name.
+ */
+export function isProtectedStorefrontArea(segments: readonly string[]): boolean {
+  return PROTECTED_STOREFRONT_SEGMENTS.includes((segments[0] ?? '').toLowerCase());
+}
+
+/**
+ * Whether no rule may answer a request: its raw path is a technical address, or the path or its
+ * logical form is in a protected storefront area. A prefix or pattern rule can cover such an area
+ * from above (`/pl/**`), so this is asked of every request and not only of a rule's source.
+ */
+function isProtectedRequest(raw: NormalizedPath, logical: NormalizedPath | null): boolean {
+  return isProtectedPath(raw.folded) || isProtectedStorefrontArea(raw.folded) || (logical !== null && isProtectedStorefrontArea(logical.folded));
 }
 
 // ---------------------------------------------------------------------------
@@ -693,6 +775,8 @@ export interface RedirectRuleDescriptor {
   readonly keepRemainder: boolean;
   /** ISO 8601. */
   readonly createdAt: string;
+  /** The module wrote the rule itself when a page moved. */
+  readonly automatic?: boolean;
   readonly target:
     | { readonly kind: 'path'; readonly path: string }
     | { readonly kind: 'url'; readonly url: string }
@@ -777,13 +861,37 @@ export function redirectMapKey(languageCode: string | null, path: string): strin
   return languageCode === null ? path : `${languageCode}${LANGUAGE_KEY_SEPARATOR}${path}`;
 }
 
+/** A stored source as {@link normalizeSource} spells it now: one stored in another spelling matches too. */
+function composedSource(rule: RedirectRuleDescriptor): RedirectRuleDescriptor {
+  const sourcePath = composed(rule.sourcePath);
+  const sourceQuery = rule.sourceQuery.map(([key, value]) => [composed(key), composed(value)] as const);
+  return { ...rule, sourcePath, sourceQuery };
+}
+
+/** An encoded path, pattern or query component with its accented letters composed; `/`, `*` and case as they are. */
+function composed(encoded: string): string {
+  if (!encoded.includes('%')) return encoded;
+  return encoded
+    .split('/')
+    .map((segment) =>
+      segment
+        .split('*')
+        .map((part) => {
+          const decoded = percentDecode(part);
+          return decoded === null ? part : percentEncodeSegment(oneSpelling(decoded, true));
+        })
+        .join('*'),
+    )
+    .join('/');
+}
+
 /**
  * Builds a compiled map from rule descriptors, in the total order of §3.1 whatever order they
  * arrive in. An `entity` target becomes an `entityTargets` entry (the lazy set); the caller
  * resolves the public map's entity targets to paths before it calls this.
  */
 export function buildRedirectMap(header: RedirectMapHeader, rules: readonly RedirectRuleDescriptor[]): CompiledRedirectMap {
-  const ordered = [...rules].sort(compareRedirectRules);
+  const ordered = rules.map(composedSource).sort(compareRedirectRules);
   const targets: string[] = [];
   const targetIndex = new Map<string, number>();
   const id: string[] = [];
@@ -798,6 +906,7 @@ export function buildRedirectMap(header: RedirectMapHeader, rules: readonly Redi
   const patternSources: Record<number, string> = {};
   const queryConditions: Record<number, (readonly [string, string])[]> = {};
   const entityTargets: Record<number, RedirectEntityTarget> = {};
+  const automatic: number[] = [];
   let hasEntity = false;
 
   ordered.forEach((rule, index) => {
@@ -806,6 +915,7 @@ export function buildRedirectMap(header: RedirectMapHeader, rules: readonly Redi
     language.push(rule.languageCode);
     query.push(QUERY_HANDLING_CODES[rule.queryHandling]);
     keepRemainder.push(rule.matchType === 'prefix' && rule.keepRemainder);
+    if (rule.automatic === true) automatic.push(index);
     let t = -1;
     if (rule.target.kind === 'path' || rule.target.kind === 'url') {
       const value = rule.target.kind === 'path' ? rule.target.path : rule.target.url;
@@ -852,6 +962,7 @@ export function buildRedirectMap(header: RedirectMapHeader, rules: readonly Redi
     prefixes,
     patterns,
     patternSources,
+    ...(automatic.length > 0 ? { automatic } : {}),
     ...(hasEntity ? { entityTargets } : {}),
   };
 }
@@ -889,7 +1000,9 @@ export function matchRedirect(map: CompiledRedirectMap, request: RedirectRequest
   if (map.formatVersion !== 1 || map.rules.id.length === 0) return null;
   const caseSensitive = map.caseSensitive;
   const raw = normalizeRequestPath(request.rawPath, { caseSensitive });
-  if (raw === null || isProtectedPath(raw.folded)) return null;
+  if (raw === null) return null;
+  const logical = request.language === null ? null : normalizeRequestPath(request.language.logicalPath, { caseSensitive });
+  if (isProtectedRequest(raw, logical)) return null;
   const { pairs } = parseQuery(request.search);
 
   let best: Candidate | null = null;
@@ -898,10 +1011,7 @@ export function matchRedirect(map: CompiledRedirectMap, request: RedirectRequest
   };
 
   consider(probe(map, null, raw, pairs));
-  if (request.language !== null) {
-    const logical = normalizeRequestPath(request.language.logicalPath, { caseSensitive });
-    if (logical !== null) consider(probe(map, request.language.code, logical, pairs));
-  }
+  if (request.language !== null && logical !== null) consider(probe(map, request.language.code, logical, pairs));
   const winner: Candidate | null = best;
   if (winner === null) return null;
   return decide(map, request, winner);
@@ -917,13 +1027,12 @@ export function answeringRuleIds(map: CompiledRedirectMap, request: RedirectRequ
   if (map.formatVersion !== 1 || map.rules.id.length === 0) return [];
   const caseSensitive = map.caseSensitive;
   const raw = normalizeRequestPath(request.rawPath, { caseSensitive });
-  if (raw === null || isProtectedPath(raw.folded)) return [];
+  if (raw === null) return [];
+  const logical = request.language === null ? null : normalizeRequestPath(request.language.logicalPath, { caseSensitive });
+  if (isProtectedRequest(raw, logical)) return [];
   const { pairs } = parseQuery(request.search);
   const candidates = probeAll(map, null, raw, pairs);
-  if (request.language !== null) {
-    const logical = normalizeRequestPath(request.language.logicalPath, { caseSensitive });
-    if (logical !== null) candidates.push(...probeAll(map, request.language.code, logical, pairs));
-  }
+  if (request.language !== null && logical !== null) candidates.push(...probeAll(map, request.language.code, logical, pairs));
   // A rule may match both the raw and the logical path; alone, the earlier candidate is its answer.
   const first = new Map<number, Candidate>();
   for (const candidate of candidates) if (!first.has(candidate.index)) first.set(candidate.index, candidate);
@@ -1118,7 +1227,13 @@ function decide(map: CompiledRedirectMap, request: RedirectRequest, winner: Cand
   }
   const location = `${base}${composeSearch(targetQuery, request.search, queryCode)}${fragment}`;
   if (!validateTarget(location, map.allowedHosts)) return null;
-  return { kind: 'redirect', ruleId, status: status as RedirectMoveStatus, location };
+  return {
+    kind: 'redirect',
+    ruleId,
+    status: status as RedirectMoveStatus,
+    location,
+    ...(map.automatic?.includes(index) === true ? { automatic: true as const } : {}),
+  };
 }
 
 function substituteCaptures(template: string, captures: readonly string[]): string {

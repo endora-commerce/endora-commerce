@@ -15,7 +15,6 @@ import {
   type CartPlacementApplyPort,
   type CreditLimitPort,
   type InventoryReservationApplyPort,
-  type InvoicePlacementApplyPort,
   type PaymentPlacementApplyPort,
   type PromotionUsageFinalizer,
 } from './services/order-service.js';
@@ -40,6 +39,7 @@ import type { OrganizationConfirmationEmailsPort } from '../ports/organization-c
 import type {
   AddressReadPort,
   AddressServicePort,
+  CreditAvailabilityReadPort,
   CustomFieldCarryPort,
   CustomFieldListFilterPort,
   CustomFieldValuePort,
@@ -47,6 +47,7 @@ import type {
   CartWritePort,
   CatalogProductAvailabilityPort,
   CatalogProductReadPort,
+  CatalogProductUrlKeyReadPort,
   CustomerAccountReadPort,
   DeliveryMethodReadPort,
   FulfilmentStrategy,
@@ -54,6 +55,7 @@ import type {
   InventoryStockReadPort,
   InvoicePdfPort,
   InvoiceReadPort,
+  OrderTransferDetailsPort,
   LinePricePort,
   LinePricesPort,
   OrderStatusRegistry,
@@ -63,6 +65,7 @@ import type {
   RelatedPayerPolicyPort,
   PaymentAdapterRegistryPort,
   PaymentMethodReadPort,
+  ProductDisplayModePort,
   QuoteRequestReadPort,
   PromotionApplyPort,
   RfqCustomerPort,
@@ -122,6 +125,7 @@ export interface OrdersModuleOptions {
   getTransactionalEmailSender?: () => import('@endora-commerce/contracts').TransactionalEmailSender | undefined;
   /** Optional CreditLimit driver — wired by the credit_limits module composition root. */
   creditLimit?: CreditLimitPort;
+  creditAvailability?: CreditAvailabilityReadPort;
   /**
    * Feature 075 — the order-confirmation e-mail's two adapter-rendered lines.
    *
@@ -193,6 +197,8 @@ export interface OrdersModuleOptions {
    * create path resolve from the modules that own the rows (feature 075).
    */
   catalogProductRead: CatalogProductReadPort;
+  /** The URL keys the buyer's order detail links its lines by. */
+  catalogUrlKeys: Pick<CatalogProductUrlKeyReadPort, 'effectiveKeys'>;
   /**
    * Feature 163 — `catalog`'s availability answer: placement refuses a line
    * whose product is no longer available at the order's (channel, language)
@@ -201,6 +207,7 @@ export interface OrdersModuleOptions {
   catalogProductAvailability: Pick<
     CatalogProductAvailabilityPort,
     'filterAvailable' | 'effectiveOrderRules' | 'effectiveTexts'
+    | 'effectivePackagingUnitNames'
   >;
   customerAccountRead: CustomerAccountReadPort;
   /**
@@ -239,12 +246,8 @@ export interface OrdersModuleOptions {
    */
   invoiceRead: () => InvoiceReadPort | null;
   invoicePdf: () => InvoicePdfPort | null;
-  /**
-   * The proforma placement opens (feature 080, T048). An accessor for the same
-   * reason the two above are: the module is switchable, this one is not, and
-   * with invoicing off placement opens no document and changes nothing else.
-   */
-  invoicePlacementApply: () => InvoicePlacementApplyPort | null;
+  /** `invoices`' transfer details for the confirmation e-mail; `null` while that module is off. */
+  orderTransferDetails: () => OrderTransferDetailsPort | null;
   /**
    * `quote_requests`' row read model, for the one question placement has of it:
    * may this order name the request its basket was seeded from
@@ -384,15 +387,17 @@ export interface OrdersModuleOptions {
   log?: PlatformLogger;
   /**
    * This module's bundle, from which the in-code order confirmation takes its
-   * sentences in the channel's language (issue #95). Absent, English.
+   * sentences in the order's language (issue #95). Absent, English.
    */
   translate?: OrdersTranslate;
   /**
    * The `core` bundle, from which the order e-mail takes its totals and
-   * address labels in the channel's language (issue #2457). Absent, the
+   * address labels in the order's language (issue #2457). Absent, the
    * built-in English or Polish.
    */
   translateCore?: OrdersTranslate;
+  /** `price_lists`' display mode, by which the order e-mail shows net or gross rows (issue #904). Absent, net. */
+  displayModes?: ProductDisplayModePort;
   /**
    * Feature 027 §R5 — Redis client used by the cart-pricing-recompute
    * cache. When provided alongside `pricingService`, every full-cart
@@ -544,9 +549,12 @@ export function commerceModule(options: OrdersModuleOptions) {
         resolveTaxRate: options.resolveTaxRate,
         transitionEffects: options.transitionEffects,
         commandBus: options.commandBus,
+        statusGraph: () => orderStatusGraphService.loadGraph(),
+        ...(options.creditAvailability ? { creditAvailability: options.creditAvailability } : {}),
         ...(options.log ? { log: options.log } : {}),
         ...(options.translate ? { translate: options.translate } : {}),
         ...(options.translateCore ? { translateCore: options.translateCore } : {}),
+        ...(options.displayModes ? { displayModes: options.displayModes } : {}),
         neighbours: {
           organizationDetails: options.organizationDetails,
           organizationRestriction: options.organizationRestriction,
@@ -560,7 +568,7 @@ export function commerceModule(options: OrdersModuleOptions) {
           inventory: options.inventory,
           cartPlacementApply: options.cartPlacementApply,
           cartRead: options.cartRead,
-          invoicePlacementApply: options.invoicePlacementApply,
+          orderTransferDetails: options.orderTransferDetails,
           quoteRequestRead: options.quoteRequestRead,
           customFieldCarry: options.customFieldCarry,
           paymentPlacementApply: options.paymentPlacementApply,
@@ -703,6 +711,7 @@ export function commerceModule(options: OrdersModuleOptions) {
       pricingService: options.pricingService,
       resolveTaxRate: options.resolveTaxRate,
       catalogProductRead: options.catalogProductRead,
+      catalogUrlKeys: options.catalogUrlKeys,
       catalogProductAvailability: options.catalogProductAvailability,
       customerAccountRead: options.customerAccountRead,
       organizationDetails: options.organizationDetails,

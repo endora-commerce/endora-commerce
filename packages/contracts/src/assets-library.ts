@@ -49,7 +49,14 @@ export const assetReferenceKindSchema = z.enum([
   'admin_user_avatar',
   // `specs/172-product-content-attributes/` FR-063: an asset embedded in a product's content attribute.
   'product_content',
+  // `specs/218-filter-landing-pages/`: an asset embedded in a landing page's introduction or footer.
+  'filter_landing_page_content',
 ]);
+/**
+ * What an {@link AssetReference} points from. A module that stores files gains a kind here.
+ *
+ * @extensible unknown values: show the reference by its label, without a kind.
+ */
 export type AssetReferenceKind = z.infer<typeof assetReferenceKindSchema>;
 
 export const assetReferenceSchema = z.object({

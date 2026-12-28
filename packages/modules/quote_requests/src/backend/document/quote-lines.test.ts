@@ -1,3 +1,4 @@
+import { singleRateVat } from '../services/quote-vat.js';
 import { describe, expect, it, vi } from 'vitest';
 import { registerTranslationLanguageProvider } from '@endora-commerce/platform/kernel';
 import type { CatalogAttributeView, DocumentValue, QuoteRequestDocumentData } from '@endora-commerce/contracts';
@@ -315,7 +316,7 @@ describe('SC-008 — the PDF totals equal the quote screens’ (summarize)', () 
     ['120 lines', many],
   ];
   it.each(cases)('%s', (_label, lines) => {
-    const screen = summarize(rfq, lines.map(entity), { taxRate: 0.23 });
+    const screen = summarize(rfq, lines.map(entity), { vat: singleRateVat(0.23) });
     const pdf = quoteSummary(data(lines));
     const net = pdf['netTotal'];
     if (screen.totalAtAgreedPrice === null) {
@@ -553,5 +554,35 @@ describe('the lines collection — names in any enabled language (issue #2582)',
     } finally {
       unregister();
     }
+  });
+});
+
+/** Issue #3166 — a quote that became an order prints the VAT its order was placed with. */
+describe('the lines collection — the VAT of an ordered quote (issue #3166)', () => {
+  const priced = (taxRate: number): Partial<Line> => ({ quantity: 1, agreedUnitPrice: 100, taxRate });
+  const ordered = (taxRateStatus: 'mixed' | 'unknown', lines: Line[]): QuoteRequestDocumentData => {
+    const base = data(lines, 0);
+    return { ...base, quote: { ...base.quote, taxRateStatus } };
+  };
+
+  it('prints each line at its own rate, the VAT summed per rate and no single rate', () => {
+    const doc = ordered('mixed', [line(priced(0.23)), line(priced(0.08))]);
+    expect(quoteLineItems(doc).map(({ values }) => [values['vatRate'], values['lineVat'], values['lineGross']])).toEqual([
+      [{ kind: 'percent', value: 23 }, money(23), money(123)],
+      [{ kind: 'percent', value: 8 }, money(8), money(108)],
+    ]);
+    expect(quoteSummary(doc)).toMatchObject({ netTotal: money(200), vatRate: null, vatTotal: money(31), grossTotal: money(231) });
+  });
+
+  it('prints net amounts and no VAT where the order’s rates cannot be read', () => {
+    const doc = ordered('unknown', [line(priced(0))]);
+    expect(quoteLineItems(doc)[0]!.values).toMatchObject({
+      lineNet: money(100),
+      vatRate: null,
+      lineVat: null,
+      lineGross: null,
+      unitGrossPrice: null,
+    });
+    expect(quoteSummary(doc)).toMatchObject({ netTotal: money(100), vatRate: null, vatTotal: null, grossTotal: null });
   });
 });

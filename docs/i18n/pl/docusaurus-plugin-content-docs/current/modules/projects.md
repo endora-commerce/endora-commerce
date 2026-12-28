@@ -188,6 +188,12 @@ do którego dokument należy: jego numer jako odnośnik, tytuł, stan oraz bież
 etap z terminem. Dokument spoza projektów albo z projektu, którego nie możesz
 zobaczyć, nie pokazuje żadnego panelu.
 
+**Na ekranie tworzenia zapytania ofertowego otwartym z projektu** (*Nowe zapytanie
+ofertowe* na karcie **Powiązane dokumenty** projektu) wiersz nad formularzem podaje
+numer i tytuł projektu oraz mówi, że zapytanie zostanie z nim powiązane, jeśli jego
+oddział należy do organizacji projektu (*Kiedy powiązanie powstaje* niżej). Wiersza nie
+ma, gdy projektu nie da się odczytać.
+
 **Na ekranie organizacji** sekcja **Projekty** na karcie **Sprzedaż** wymienia projekty tej organizacji,
 które możesz zobaczyć, od najnowszych — dziesięć najnowszych; gdy jest ich
 więcej, panel podaje, ile ich jest, i prowadzi odnośnikiem *Wszystkie projekty*
@@ -583,7 +589,7 @@ modułu Zapytania ofertowe z:
   kilku oddział wybierasz w formularzu;
 - drogą powrotu do zakładki **Powiązane dokumenty** tego projektu.
 
-Sam ekran tworzenia się nie zmienia. Po zapisaniu zapytania ofertowego wracasz
+Nad formularzem ekran tworzenia podaje ten projekt. Po zapisaniu zapytania ofertowego wracasz
 do projektu, a grupa informuje, że trwa podpinanie, a potem że zapytanie — z
 jego numerem — zostało utworzone i podpięte do tego projektu; albo że zostało
 utworzone, ale nie jest podpięte do tego projektu, być może dlatego, że trafiło
@@ -627,6 +633,16 @@ oraz polem `reason`: `no-creating-administrator`, `project-not-visible`,
 `missing-permission` (z brakującymi kodami), `held-by-another-project` albo
 `link-refused` z kodem, statusem i szczegółami odmowy w całości. Nieoczekiwany
 błąd jest zapisywany jako błąd, a zapytanie ofertowe i tak pozostaje.
+
+**Zapytanie ofertowe utworzone na podstawie innego.** Zapytanie ofertowe utworzone
+na podstawie innego (zob. stronę modułu Zapytania ofertowe), które nie wskazuje
+własnego źródła, dołącza do projektu, w którym jest jego oferta bazowa. Reguła
+jest ta sama co wyżej: sprawdzana, gdy zapytanie ofertowe już istnieje, jako
+administrator, który je utworzył, podpinana tą samą akcją i zapisywana tak samo,
+a ostrzeżenie o odmowie wymienia także `baseQuoteRequestId`. Źródło wskazane
+przy tworzeniu ma pierwszeństwo przed projektem oferty bazowej, a oferta bazowa
+spoza projektów niczego nie podpina. Gdy moduł Projekty jest wyłączony, nic nie
+jest podpinane — ani wtedy, ani po jego ponownym włączeniu.
 
 ## Notatki, wiadomości i odwołania
 
@@ -932,8 +948,8 @@ odczytaj projekt ponownie.
 | `PUT /api/v1/admin/projects/:id/stages/:stageId/tasks` | `projects:write` | `{ tasks: StageTaskDefinition[], version? }` (najwyżej 100; `version` to wersja etapu), zastępuje zadania etapu → `{ data: ProjectStage }`; `422` dla nieznanej roli odpowiedzialnej. |
 | `POST /api/v1/admin/projects/:id/stages/:stageId/materialize-tasks` | `projects:write` | Ponownie tworzy zadania etapu po zapisanym błędzie — `tasksMaterializeFailed` etapu — → `{ data: { created } }`; w innym przypadku `409` `PROJECT_STAGE_TASKS_NOT_RETRYABLE`, a przy wyłączonym module Zadania `503` `MODULE_DISABLED`. |
 | `GET /api/v1/admin/projects/:id/tasks` | `projects:read` | `{ data: { tasksAvailable, stages: [{ stageId, tasks: TaskSummary[] }] } }`, w kolejności etapów; `tasksAvailable: false` i brak etapów, gdy moduł Zadania jest wyłączony albo czytający nie ma `tasks:read`. |
-| `GET /api/v1/admin/projects/:id/links` | `projects:read` | `{ data: ProjectLink[] }`, od najstarszych: `{ id, kind, recordId, available, number?, status?, statusName?, amount?, currency?, href?, linkedBy, linkedAt }`; `status` to kod właściciela, a `statusName` jego nazwa w języku odpowiedzi. Pola dokumentu są obecne tylko przy `available` — czytający ma kod odczytu właściciela (`orders:read`, `rfqs:handle`, `crm:read`), jego moduł jest włączony, a dokument nadal istnieje. |
-| `POST /api/v1/admin/projects/:id/links` | `projects:write` | `{ kind: 'order' \| 'quote_request' \| 'opportunity', recordId }` → `201` `{ data: ProjectLink }`. `503` `MODULE_DISABLED`, gdy moduł danego rodzaju jest wyłączony; `403` bez kodu odczytu właściciela; `404` `PROJECT_RECORD_NOT_FOUND` dla dokumentu, który nie istnieje lub jest poza zasięgiem wywołującego; `422` `PROJECT_LINK_ORGANIZATION_MISMATCH` dla dokumentu organizacji, której projekt nie ma; `409` `PROJECT_RECORD_ALREADY_LINKED`, którego `details.project` (`{ id, number, title }`) wskazuje projekt zawierający dokument tylko wywołującemu, który może ten projekt zobaczyć. |
+| `GET /api/v1/admin/projects/:id/links` | `projects:read` | `{ data: ProjectLink[] }`, od najstarszych: `{ id, kind, recordId, available, number?, status?, statusName?, amount?, currency?, href?, linkedBy, linkedAt }`; `status` to kod właściciela, a `statusName` jego nazwa w języku odpowiedzi. Pola dokumentu są obecne tylko przy `available` — czytający ma kod odczytu właściciela (`orders:read`, `rfqs:read` albo `rfqs:handle`, `crm:read`), jego moduł jest włączony, a dokument nadal istnieje. |
+| `POST /api/v1/admin/projects/:id/links` | `projects:write` | `{ kind: 'order' \| 'quote_request' \| 'opportunity', recordId }` → `201` `{ data: ProjectLink }`. `503` `MODULE_DISABLED`, gdy moduł danego rodzaju jest wyłączony; `403` bez kodu odczytu właściciela (dla zapytania ofertowego `rfqs:handle`: `rfqs:read` je odczytuje, ale nie pozwala go powiązać); `404` `PROJECT_RECORD_NOT_FOUND` dla dokumentu, który nie istnieje lub jest poza zasięgiem wywołującego; `422` `PROJECT_LINK_ORGANIZATION_MISMATCH` dla dokumentu organizacji, której projekt nie ma; `409` `PROJECT_RECORD_ALREADY_LINKED`, którego `details.project` (`{ id, number, title }`) wskazuje projekt zawierający dokument tylko wywołującemu, który może ten projekt zobaczyć. |
 | `DELETE /api/v1/admin/projects/:id/links/:linkId` | `projects:write` | `204`; `404` dla powiązania innego projektu albo nieistniejącego. |
 | `GET /api/v1/admin/projects/records/:kind/:recordId/project` | `projects:read` | `{ data: ProjectSummary }` — projekt, do którego należy `order`, `quote_request`, `opportunity` lub `task` (przez swój kontekst); `404` `PROJECT_NOT_FOUND` jednakowo dla dokumentu spoza projektów i dla dokumentu z projektu, którego wywołujący nie może zobaczyć. Wymaga też kodu odczytu danego rodzaju (`403`) i włączonego modułu (`503`). |
 | `GET /api/v1/admin/projects/:id/comments?kind=note\|message` | `projects:read` | `{ data: ProjectComment[] }`, od najstarszych, bez usuniętych notatek; każdy z `references` — tym, co jego tokeny oznaczają dla czytającego — i z `customFieldValues` (`{}` dla wiadomości). |
@@ -1051,7 +1067,9 @@ Trzy rzeczy, o których warto wiedzieć, podpinając się pod te zapisy:
   usuwaną organizację, wewnątrz jednego polecenia, więc weto przy którymkolwiek
   z nich zostawia cały zestaw bez zmian. Organizację wskazuje
   `targetOrganizationId`. `changed` ma wartość `false`, gdy cudzy zapis już
-  wprowadził tę zmianę i nic nie zostało zapisane.
+  wprowadził tę zmianę i nic nie zostało zapisane;
+  odbiorca `afterCommit` dostaje o tym powiadomienie tylko wtedy, gdy hook `beforeCommit` zgłosił własny
+  zapis.
 - **Wiersze kolejki dostarczeń nie są przypięte do organizacji.** Projekt nie
   ma jednej organizacji-właściciela, a żeby go zobaczyć, trzeba mieć dostęp do
   wszystkich jego organizacji, więc odbiorca przypięty do jednej z nich nie

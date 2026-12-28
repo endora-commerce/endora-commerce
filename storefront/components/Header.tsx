@@ -37,6 +37,11 @@ export function Header(props: {
    * counter on their browser-side calls. Required: the layout always has one.
    */
   salesChannelCode: string | undefined;
+  /**
+   * The channel is closed to anonymous visitors and this one is signed out, so the comparison
+   * counter does not ask for a comparison the backend would refuse.
+   */
+  signInRequired?: boolean;
   /** Feature 027 — buyer's cart line count for the icon-btn badge. */
   cartItemCount?: number;
   /** Feature 015 / 168 — the resolved megamenu: the navigation bar's tabs. */
@@ -55,8 +60,14 @@ export function Header(props: {
    * entry while `customer_notifications` is present. No separate bell.
    */
   unreadNotificationCount?: number;
+  /**
+   * The language switcher, shown in the top strip and in the mobile menu. The layout passes the
+   * one that knows the page's address in every language (`PageLocaleSwitcher`, issue #2880).
+   */
+  languageSwitcher?: ReactNode;
 }): ReactNode {
   const t = tForLocale(props.locale);
+  const languageSwitcher = props.languageSwitcher ?? <LocaleSwitcher label={t('header.language')} homeLabel={t('nav.home')} />;
   const showNotifications = props.modules.isPresent('customer_notifications') && Boolean(props.user);
   const unread = showNotifications ? (props.unreadNotificationCount ?? 0) : 0;
   const unreadLabel = format(t('chrome.header.accountUnread'), { count: unread.toLocaleString(props.locale) });
@@ -123,7 +134,7 @@ export function Header(props: {
             </span>
             <CurrencySwitcher currency={props.currency} label={t('chrome.header.currency')} />
             {/* Feature 167 — the channel's languages decide; it hides itself for one. */}
-            <LocaleSwitcher label={t('header.language')} />
+            {languageSwitcher}
           </div>
         </div>
       </div>
@@ -157,6 +168,8 @@ export function Header(props: {
               requestQuoteLabel={t(showQuoteRequest ? 'product.requestQuote' : 'commerce.common.priceOnRequest')}
               listPriceLabel={t('product.listPrice')}
               yourPriceLabel={t('product.yourPrice')}
+              netLabel={t('commerce.common.net')}
+              grossLabel={t('commerce.common.gross')}
               showKeyboardHint
               salesChannelCode={props.salesChannelCode}
             />
@@ -181,6 +194,7 @@ export function Header(props: {
                 ariaLabel={t('chrome.header.compare')}
                 icon={<CompareIcon />}
                 salesChannelCode={props.salesChannelCode}
+                signInRequired={props.signInRequired ?? false}
               />
             ) : null}
             <CartCounterBadge
@@ -227,7 +241,7 @@ export function Header(props: {
                       label={t('chrome.header.currency')}
                       id="b2b-currency-drawer"
                     />
-                    <LocaleSwitcher label={t('header.language')} />
+                    {languageSwitcher}
                   </>
                 }
               />
@@ -251,6 +265,7 @@ export function Header(props: {
                 ariaLabel={t('chrome.header.compare')}
                 icon={<CompareIcon />}
                 salesChannelCode={props.salesChannelCode}
+                signInRequired={props.signInRequired ?? false}
               />
             ) : null}
             <CartCounterBadge

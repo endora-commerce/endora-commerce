@@ -38,7 +38,9 @@ export const sitemapManifestSchema = z.object({
    * @extensible unknown values: treat as "mismatch".
    */
   hostCheck: sitemapHostCheckSchema,   // z.enum(['ok', 'mismatch', 'unchecked']); alias SitemapHostCheck carries the marker
-  /** Rendered URL count of `sitemap-pages.xml` for the `path`s sent; `0` ⇒ the index omits the file. */
+  /** Rendered URL count of `sitemap-pages.xml` for the `path`s sent; `0` ⇒ the index omits the file.
+   *  While the redirect rules cannot be read the count is not known: the number of `path`s, so the index
+   *  still names the file, which the storefront answers with `503` until they can be. */
   pagesUrlCount: z.number().int().min(0),
   /** Absolute origin the URLs are stamped with, no trailing slash. */
   origin: z.string().url(),
@@ -116,13 +118,14 @@ an unconfigured origin. Absent from an older backend.
 
 | Address | Served by | Answer |
 | --- | --- | --- |
-| `/sitemap.xml` | `storefront/app/sitemap.xml/route.ts` | §1 `ready` ⇒ index of `sitemap-pages.xml` + §1 files, `Cache-Control: public, max-age=300`; **`none` ⇒ `404`**, `public, max-age=300` (S1); `pending` ⇒ `503` `Retry-After: 120`; `MODULE_DISABLED` ⇒ `404`; unreachable ⇒ `503` `Retry-After: 300`; **origin mismatch ⇒ `503` `Retry-After: 300`** and a `sitemapOriginMismatch` log line (S2). |
+| `/sitemap.xml` | `storefront/app/sitemap.xml/route.ts` | §1 `ready` ⇒ index of `sitemap-pages.xml` + §1 files, `Cache-Control: public, max-age=300`; every answer a cache may keep, here and in the next row, carries `Vary: X-Sales-Channel`; **`none` ⇒ `404`**, `public, max-age=300` (S1); `pending` ⇒ `503` `Retry-After: 120`; `MODULE_DISABLED` ⇒ `404`; unreachable ⇒ `503` `Retry-After: 300`; **origin mismatch ⇒ `503` `Retry-After: 300`** and a `sitemapOriginMismatch` log line (S2). |
 | `/sitemap-pages.xml` | rewrite → `storefront/app/seo-sitemaps/[file]/route.ts` | stream of §2a with `SITEMAP_STATIC_ROUTES` as `path`s (S3), forwarding `ETag`/`If-None-Match`/`304` and `Cache-Control`; same `404`/`503` and origin rules (it asks §1 for `origin` and state). |
 | `/sitemap-<type>-<n>.xml` | rewrite → same route | stream of §2, forwarding `ETag`/`If-None-Match`/`304`, `Last-Modified`, `Cache-Control`; §2 `404` ⇒ `404`; same origin rule. |
 
 **Origin check** (review S2; owner ruling OQ-11): every route above calls §1 first with the request
-header `x-sitemap-request-host: <request.nextUrl.host>` (the `Host` / forwarded host the deployment's
-proxy sets). The **backend** compares it with `origin`'s host, records a mismatch on the channel's
+header `x-sitemap-request-host: <host>`, the host the deployment's proxy sets: the first
+`X-Forwarded-Host`, else `Host`. (Not `request.nextUrl.host`: on the standalone server a route
+handler's URL carries the address the server listens on.) The **backend** compares it with `origin`'s host, records a mismatch on the channel's
 state for the admin and logs `seo.sitemap.host_mismatch` (warn), and answers `hostCheck`; on
 `mismatch` the route answers `503` `Retry-After: 300` and logs `sitemapOriginMismatch`. The header is
 only compared — the channel is still the request's resolved channel. It is a check, never a source of

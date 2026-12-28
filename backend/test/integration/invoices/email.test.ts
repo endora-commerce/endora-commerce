@@ -110,6 +110,7 @@ audit);
       // `specs/152-compare-pdf-template/` — the real document-template engine,
       // the same one the download renders through (owner answer N1).
       documents: h.container.resolve<DocumentRenderPort>('documentRenderer'),
+      renderDebitNote: async () => Buffer.alloc(0),
       settingsService: h.settings.settingsService,
       getSender: () => sender,
       resolveRecipientEmail: async () => 'buyer@example.com',
@@ -120,13 +121,13 @@ audit);
     await teardownBackendServer(h);
   });
 
-  async function issue(): Promise<string> {
+  async function issue(kind: 'invoice' | 'proforma' = 'invoice'): Promise<string> {
     const { orderId } = await seedInvoiceableOrder(h.em(), { salesChannelId: CH });
     const res = await h.app.inject({
       method: 'POST',
       url: `/api/v1/admin/orders/${orderId}/invoices`,
       cookies: ADMIN_COOKIE,
-      payload: { kind: 'invoice' },
+      payload: { kind },
     });
     return (res.json() as { data: { id: string } }).data.id;
   }
@@ -162,6 +163,34 @@ audit);
     expect(last.messageId).toBe(`invoice_issued:${id}`);
   });
 
+  it('sends a proforma with its own template, never the invoice one', async () => {
+    const id = await issue('proforma');
+    const result = await withSystemScope('test', () => dispatcher.dispatch(id, { mode: 'attachment' }));
+    expect(result).toEqual({ sent: true });
+    const last = sender.sent.at(-1)!;
+    expect(last.code).toBe('proforma_issued');
+    expect(last.messageId).toBe(`proforma_issued:${id}`);
+    expect(last.meta).toMatchObject({ kind: 'proforma_issued' });
+    expect(last.attachments![0]!.filename).toMatch(/^proforma-.+\.pdf$/);
+    expect(last.variables).not.toHaveProperty('invoice');
+    const { proforma } = last.variables as { proforma: { number: string; orderUrl: string } };
+    expect(proforma.number).not.toBe('');
+    expect(proforma.orderUrl).toMatch(/^https:\/\/shop\.example\.com\/(?:[a-z]{2,3}\/)?orders\/[0-9a-f-]+$/);
+  });
+
+  it('writes the proforma e-mail in English and Polish, and never calls it the invoice', async () => {
+    const { PROFORMA_ISSUED_DEFAULT } = await import(
+      '../../../../packages/modules/invoices/dist/backend/email-templates/proforma-issued.default.js'
+    );
+    const { languages } = PROFORMA_ISSUED_DEFAULT.defaultContent as { languages: Record<string, unknown> };
+    for (const language of ['en-US', 'pl-PL']) {
+      const text = JSON.stringify(languages[language]);
+      expect(text).toContain('{{var proforma.number}}');
+      expect(text).not.toContain('{{var invoice.');
+      expect(PROFORMA_ISSUED_DEFAULT.defaultSubject[language]).toContain('{{var proforma.number}}');
+    }
+  });
+
   it('a failed email does not invalidate the issued invoice, and says so', async () => {
     const id = await issue();
     const logged: Array<{ message: string; context: Record<string, unknown> }> = [];
@@ -177,6 +206,7 @@ audit);
       // `specs/152-compare-pdf-template/` — the real document-template engine,
       // the same one the download renders through (owner answer N1).
       documents: h.container.resolve<DocumentRenderPort>('documentRenderer'),
+      renderDebitNote: async () => Buffer.alloc(0),
       settingsService: h.settings.settingsService,
       getSender: () => ({
         async send() {

@@ -94,7 +94,8 @@ describe('the real tree', () => {
     expect(files.length).toBeGreaterThan(0);
     const findings = files.flatMap((file) => analyzeSource(readFileSync(file, 'utf8'), file));
     expect(findings.map((f) => `${layout.displayOf(f.file)}:${f.line} ${f.name} from ${f.specifier}`)).toEqual([]);
-  });
+    // Reads the whole backend tree, which took 15 s on a loaded runner; the default is 30 s.
+  }, 90_000);
 
   /**
    * `specs/190-overlay-full-modules/` T063 (FR-022): overlay code is held to the

@@ -438,6 +438,8 @@ export function BlogCategoryEditor(): ReactNode {
           <PageBuilderEditor
             data={draftDescription}
             contentKey={`${category.id}:${activeLanguage}`}
+            // Issue #2961 — what the canvas completes while it loads is not an edit.
+            onLoadNormalized={setDraftDescription}
             onChange={(next) => {
               setDraftDescription(next);
               setDescriptionDirty(true);

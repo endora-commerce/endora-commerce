@@ -98,3 +98,24 @@ describe('CmsProductCardView — the product link', () => {
     expect(renderToString(<CmsProductCardView product={product} />)).toContain('href="/p/demo-product"');
   });
 });
+
+describe('CmsProductCardView — the price a host shows instead', () => {
+  const card = (extra: Partial<CmsProductSummary>): string =>
+    text(
+      renderToString(
+        <BlockRenderEnvironmentProvider value={{ language: 'en-US', preview: false }}>
+          <CmsProductCardView product={{ ...product, ...extra }} />
+        </BlockRenderEnvironmentProvider>,
+      ),
+    ).replace(/<!-- -->/g, '');
+
+  it('shows the host\'s amount and its label, not the net price', () => {
+    const html = card({ displayPrice: { amount: 1518.44, currency: 'PLN', label: 'gross' } });
+    expect(html).toContain('PLN 1,518.44<small> gross</small>');
+    expect(html).not.toContain('1,234.50');
+  });
+
+  it('shows the price alone when the host sets none', () => {
+    expect(card({})).toContain('PLN 1,234.50</span>');
+  });
+});

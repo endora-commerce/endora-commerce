@@ -2,6 +2,7 @@ import { randomUUID } from 'crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { moneyDifference, moneySum, type InvoiceReadPort } from '@endora-commerce/contracts';
 import { Invoice, InvoiceLine, Order, OrderItem, Payment, Refund, ReturnCase, ReturnCaseItem } from '../../helpers/package-entities.js';
+import { seedOtherTestCustomer } from '../../helpers/seed-organizations.js';
 import { TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 import { ensureSalesChannelId } from '../../helpers/sales-channel-fixtures.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
@@ -271,9 +272,9 @@ describe('returns — fee or damages withheld on a return line (#2787, PR 3)', (
     await expectMoneyIdentity(orderId);
   });
 
-  // A debit note is the seller's accounting document, never a document of the
-  // buyer's order: the customer's invoice list and download never carry it.
-  it('the customer never sees the note: not in the order’s invoices, not downloadable by its id', async () => {
+  // A debit note is not an invoice: no list or download of invoices carries it.
+  // Since issue #3284 the return names it, and whoever reads the order opens it.
+  it('the customer opens the note from the return, never among the order’s invoices; nobody without the order does', async () => {
     const { orderId, gadget } = await seedOrder();
     const invoice = await issueInvoice(orderId);
     const { caseId, itemId } = await receivedReturn(orderId, gadget);
@@ -301,6 +302,21 @@ describe('returns — fee or damages withheld on a return line (#2787, PR 3)', (
     expect(saleDocuments.statusCode, saleDocuments.body).toBe(200);
     expect(saleDocuments.body).not.toContain(note!.id);
     expect(saleDocuments.body).not.toContain(note!.number);
+
+    const notePdf = (cookies: Record<string, string>, order = orderId, id = note!.id) =>
+      h.app.inject({ method: 'GET', url: `/api/v1/orders/${order}/debit-notes/${id}/pdf`, cookies });
+    const own = await notePdf(CUSTOMER_COOKIE);
+    expect(own.statusCode).toBe(200);
+    expect(own.headers['content-type']).toContain('application/pdf');
+    await seedOtherTestCustomer(h.em());
+    // Another member of the same Organization, and a buyer of another one.
+    expect((await notePdf({ b2b_session: 'stub-empty-draft-customer-session' })).statusCode).toBe(404);
+    expect((await notePdf({ b2b_session: 'stub-customer-session-other-org' })).statusCode).toBe(404);
+    expect([401, 403, 404]).toContain((await notePdf({})).statusCode);
+    // Not through another order of the same buyer, and not a document that is no note.
+    const { orderId: another } = await seedOrder();
+    expect((await notePdf(CUSTOMER_COOKIE, another)).statusCode).toBe(404);
+    expect((await notePdf(CUSTOMER_COOKIE, orderId, invoice.id)).statusCode).toBe(404);
   });
 
   it('a fee stays in the sale: the correction leaves it, named with the operator’s reason, and no note', async () => {

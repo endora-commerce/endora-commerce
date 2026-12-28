@@ -1,8 +1,11 @@
 import {
   ERROR_CODES,
+  PRODUCTS_EXPORT_COLUMNS_MAX,
+  SEO_PRODUCT_FILE_COLUMNS,
   decodeCsvScopedCell,
   encodeCsvScopedCell,
   planLocaleWrites,
+  productsExportQuerySchema,
   productScopeStatusSchema,
   productVisibilitySchema,
   sameSourceLocale,
@@ -12,18 +15,28 @@ import {
   type BulkImportReport,
   type BulkImportRowError,
   type CatalogProductRecord,
+  type FieldPath,
   type PimSourceValues,
   type ProductImportRow,
   type ProductImportCell,
-  type ProductScopedWriteCell,
   type ScopedExportValue,
   type ScopeLevel,
   type ScopeRef,
   type ScopedWriteOp,
+  type SeoFileColumn,
 } from '@endora-commerce/contracts';
-import type { AdapterImportReport, ImportExportAdapter, ImportExportPorts, ImportRowsOptions } from '../adapter.js';
+import { HttpError } from '@endora-commerce/platform/http';
+import { effectiveState } from '@endora-commerce/platform/kernel';
+import type {
+  AdapterImportReport,
+  AdapterImportWarning,
+  ImportExportAdapter,
+  ImportExportPorts,
+  ImportRowsOptions,
+} from '../adapter.js';
 import {
   PRODUCTS_CSV_CELL_MAX,
+  PRODUCTS_IMPORT_BATCH_ROWS,
   PRODUCTS_CSV_ROWS_MAX,
   PRODUCTS_REPORT_ERRORS_MAX,
   ProductsFileError,
@@ -47,8 +60,16 @@ import {
  * profile through `planLocaleWrites`; this module always hands the planner explicit ops, so a
  * source value shaped like an op is never read as one.
  *
- * `catalog` owns the write (feature 075 / D-74). Each product row is its own call of the port —
- * one transaction per product (`import-profiles-and-csv.md` §2) — and a dry run calls nothing.
+ * `catalog` owns the write (feature 075 / D-74). Each product row is its own transaction in
+ * `catalog` (`import-profiles-and-csv.md` §2); the rows reach the port in calls of at most
+ * {@link PRODUCTS_IMPORT_BATCH_ROWS} (spec 216, research R-15), so `catalog` checks a batch's SEO
+ * cells with one lookup per page type. A dry run makes the same calls with `dryRun`.
+ *
+ * Spec 216 (`specs/216-seo-metadata-import-export/contracts/products-csv-seo.md` §3, §4) — the SEO
+ * columns are the families of the column table (`SEO_PRODUCT_FILE_COLUMNS`, injectable): validated by
+ * the grammar whatever happens next, then dropped with one `seo_columns_ignored` warning when the
+ * run's profile does not allow them, refused as a file while `seo` is off when it does, and otherwise
+ * handed on with `writeSeo`. No field is named here: every decision reads the table.
  */
 const EXPORT_HEADER = [
   'id',
@@ -89,7 +110,13 @@ function exportRowOf(p: CatalogProductRecord): string[] {
 }
 
 /** Whether a field's column takes the formula guard both ways — the grammar's rule (`fieldInfo.guarded`). */
-function isGuardedField(field: string, attributeDefs: ReadonlyMap<string, GrammarAttribute>): boolean {
+export function isGuardedField(
+  field: string,
+  attributeDefs: ReadonlyMap<string, GrammarAttribute>,
+  seoColumns: readonly SeoFileColumn[] = SEO_PRODUCT_FILE_COLUMNS,
+): boolean {
+  // Spec 216 — every SEO family of the table is text, guarded both ways.
+  if (seoColumns.some((row) => row.column === field)) return true;
   if (field.startsWith('attribute:')) {
     const def = attributeDefs.get(field.slice('attribute:'.length));
     return def !== undefined && isGuardedAttributeType(def.valueType);
@@ -163,8 +190,28 @@ const groupKey = (locale: string, sourceChannel: string | null) =>
   `${locale.toLowerCase().replace(/-/g, '_')}|${sourceChannel ?? ''}`;
 
 type LocaleColumn = Extract<ProductsColumn, { kind: 'locale' }>;
+type ValueColumn = Extract<ProductsColumn, { kind: 'scoped' | 'locale' }>;
 
-export function productsAdapter(ports: ImportExportPorts): ImportExportAdapter {
+/** The most rows a `seo_display_length` warning lists by position (`contracts/products-csv-seo.md` §4). */
+const DISPLAY_LENGTH_FIRST_ROWS = 20;
+
+/** The machine code of the SEO-off header issue, which the import screen words in the operator's language. */
+const SEO_SWITCHED_OFF = 'seo_switched_off';
+
+const seoOffIssue = (header: string): string =>
+  `${header}: SEO is switched off; remove the column or use a profile that does not allow SEO columns`;
+
+/** Spec 216 — what a test may inject; production passes nothing. */
+export interface ProductsAdapterOptions {
+  /** The SEO column table; `SEO_PRODUCT_FILE_COLUMNS` unless a test injects one. */
+  readonly seoColumns?: readonly SeoFileColumn[];
+  /** Module presence; `effectiveState.isPresent` unless a test injects one. */
+  readonly isPresent?: (moduleId: string) => boolean;
+}
+
+export function productsAdapter(ports: ImportExportPorts, adapterOptions: ProductsAdapterOptions = {}): ImportExportAdapter {
+  const seoColumns = adapterOptions.seoColumns ?? SEO_PRODUCT_FILE_COLUMNS;
+  const isPresent = adapterOptions.isPresent ?? ((moduleId: string) => effectiveState.isPresent(moduleId));
   async function channels(): Promise<GrammarChannel[]> {
     // The languages a channel offers: its list, and its default language always (`toScopeChannel`).
     return (await ports.salesChannels.listAll()).map((c) => ({ id: c.id, code: c.code, languages: toScopeChannel(c).languages }));
@@ -193,21 +240,62 @@ export function productsAdapter(ports: ImportExportPorts): ImportExportAdapter {
     // the own value there, `NULL` for a deliberately empty one, `INHERIT` where the product
     // inherits (FR-043). Text columns carry the formula guard exactly where the import strips
     // it, so importing the file unchanged changes nothing (FR-114, FR-118).
-    async exportTable() {
+    //
+    // Spec 216 (`contracts/products-csv-seo.md` §6; coordinator ruling 2026-12-23) — the SEO columns
+    // are asked for: `?columns=catalog` (the default) is today's file, byte for byte; `all` adds the
+    // SEO columns, `seo` is `sku` and them only, and both start with a UTF-8 byte order mark. The
+    // Global SEO columns come after the fixed columns (an empty cell where the product holds no
+    // Global value: Global has nothing to inherit and the import refuses `INHERIT` there), the scoped
+    // ones after `catalog`'s. A file the SEO columns take past 500 columns is refused with the
+    // partial exports offered.
+    async exportTable(query = {}) {
+      const parsed = productsExportQuerySchema.safeParse(query);
+      if (!parsed.success) {
+        throw new HttpError(400, ERROR_CODES.VALIDATION_FAILED, 'columns must be all, catalog or seo.', [
+          { path: 'columns', issue: 'must be all, catalog or seo' },
+        ]);
+      }
+      const want = parsed.data.columns ?? 'catalog';
+      if (want === 'seo' && !isPresent('seo')) {
+        throw new HttpError(400, ERROR_CODES.VALIDATION_FAILED, 'SEO is switched off, so the products export has no SEO columns.', [
+          { path: 'columns', issue: 'seo is not an option while SEO is switched off' },
+        ]);
+      }
       const [products, scoped, attributeDefs] = await Promise.all([
         ports.catalogProducts.listAll(),
-        ports.catalogBulkImport.exportScopedValues(),
-        attributes(),
+        ports.catalogBulkImport.exportScopedValues({ columns: want }),
+        want === 'seo' ? Promise.resolve(new Map<string, GrammarAttribute>()) : attributes(),
       ]);
-      const columns = scoped.columns.map((c) => ({
+      const globalSeo = (scoped.globalColumns ?? []).map((c) => c.field as string);
+      const catalogColumns = scoped.columns.map((c) => ({
         key: scopedColumn(c.field, c.channelCode, c.languageCode),
-        text: isGuardedField(c.field, attributeDefs),
+        text: isGuardedField(c.field, attributeDefs, seoColumns),
       }));
+      const scopedSeo = (scoped.seoScopedColumns ?? []).map((c) => scopedColumn(c.field, c.channelCode, c.languageCode));
+      const seoCount = globalSeo.length + scopedSeo.length;
+      const fixed: readonly string[] = want === 'seo' ? ['sku'] : EXPORT_HEADER;
+      const width = fixed.length + catalogColumns.length + seoCount;
+      // Only the SEO columns' own widening is refused: `catalog` is today's file whatever its width.
+      if (seoCount > 0 && width > PRODUCTS_EXPORT_COLUMNS_MAX && fixed.length + catalogColumns.length <= PRODUCTS_EXPORT_COLUMNS_MAX) {
+        throw new HttpError(
+          422,
+          ERROR_CODES.IMPORT_EXPORT_TOO_MANY_COLUMNS,
+          `The products export would have ${width} columns, more than ${PRODUCTS_EXPORT_COLUMNS_MAX}. Export columns=catalog and columns=seo separately.`,
+          { columns: width, limit: PRODUCTS_EXPORT_COLUMNS_MAX },
+        );
+      }
       return {
-        header: [...EXPORT_HEADER, ...columns.map((c) => c.key)],
+        ...(want === 'catalog' ? {} : { byteOrderMark: true as const }),
+        header: [...fixed, ...globalSeo, ...catalogColumns.map((c) => c.key), ...scopedSeo],
         rows: products.map((p) => {
           const values = scoped.values[p.id] ?? {};
-          return [...exportRowOf(p), ...columns.map((c) => exportCell(values[c.key], c.text))];
+          return [
+            ...(want === 'seo' ? [text(p.sku)] : exportRowOf(p)),
+            // A Global SEO column without the product's value is an empty cell: no change on import.
+            ...globalSeo.map((key) => (values[key] === undefined ? '' : exportCell(values[key], true))),
+            ...catalogColumns.map((c) => exportCell(values[c.key], c.text)),
+            ...scopedSeo.map((key) => exportCell(values[key], true)),
+          ];
         }),
       };
     },
@@ -230,14 +318,48 @@ export function productsAdapter(ports: ImportExportPorts): ImportExportAdapter {
       const profile = options?.profile;
       if (profile === undefined) throw new Error('A products import runs with a profile.');
       if (records.length > PRODUCTS_CSV_ROWS_MAX) {
-        throw new ProductsFileError([`The file has ${records.length} rows; at most ${PRODUCTS_CSV_ROWS_MAX} are accepted.`]);
+        throw new ProductsFileError(
+          [`The file has ${records.length} rows; at most ${PRODUCTS_CSV_ROWS_MAX} are accepted.`],
+          [{ code: 'too_many_rows', rows: records.length, max: PRODUCTS_CSV_ROWS_MAX }],
+        );
       }
       const allChannels = await channels();
       const header = options?.header ?? Object.keys(records[0] ?? {});
-      const parsed = parseProductsHeader(header, { channels: allChannels, attributes: await attributes() });
+      // Every header — SEO columns included, whether or not they are then ignored — passes the
+      // grammar, so a file's validity never depends on the profile or on `seo` (FR-040).
+      const parsed = parseProductsHeader(header, { channels: allChannels, attributes: await attributes(), seoColumns });
       if (!parsed.ok) throw new ProductsFileError(parsed.errors);
-      const columns = parsed.columns;
+
+      // Spec 216 (`contracts/products-csv-seo.md` §3) — who writes the SEO columns.
+      const seoHeaders = parsed.columns.filter((c): c is ValueColumn => (c.kind === 'scoped' || c.kind === 'locale') && c.info.seo !== undefined);
+      const warnings: AdapterImportWarning[] = [];
+      let writeSeo = false;
+      if (seoHeaders.length > 0) {
+        if (profile.allowSeoColumns !== true) {
+          const cells = records.reduce((sum, record) => sum + seoHeaders.filter((c) => (record[c.header] ?? '') !== '').length, 0);
+          warnings.push({ kind: 'seo_columns_ignored', columns: seoHeaders.map((c) => c.header), cells, profileSetting: 'allowSeoColumns' });
+        } else if (!isPresent('seo')) {
+          throw new ProductsFileError(
+            seoHeaders.map((c) => seoOffIssue(c.header)),
+            seoHeaders.map((c) => ({ code: SEO_SWITCHED_OFF, column: c.header })),
+          );
+        } else {
+          writeSeo = true;
+        }
+      }
+      const ignored = new Set<ProductsColumn>(writeSeo ? [] : seoHeaders);
+      const columns = parsed.columns.filter((c) => !ignored.has(c));
       const localeColumns = columns.filter((c): c is LocaleColumn => c.kind === 'locale');
+      // FR-004 — the cells of each column longer than its displayed length, among the cells handed on.
+      const displayLength = new Map<string, { limit: number; rows: number; firstIndexes: number[] }>();
+      const measure = (column: ValueColumn, op: ScopedWriteOp<unknown>, index: number) => {
+        const limit = column.info.seo?.displayLength;
+        if (limit === undefined || op.op !== 'set' || typeof op.value !== 'string' || op.value.length <= limit) return;
+        const entry = displayLength.get(column.header) ?? { limit, rows: 0, firstIndexes: [] };
+        entry.rows += 1;
+        if (entry.firstIndexes.length < DISPLAY_LENGTH_FIRST_ROWS) entry.firstIndexes.push(index);
+        displayLength.set(column.header, entry);
+      };
 
       // Bounded lists (`PRODUCTS_REPORT_ERRORS_MAX`): every refusal is counted, the first ones listed.
       const errors: BulkImportRowError[] = [];
@@ -293,7 +415,7 @@ export function productsAdapter(ports: ImportExportPorts): ImportExportAdapter {
         const fieldError = (column: string, code: string) => listFieldError({ index, column, code });
         const take = (
           scope: ScopeRef,
-          field: ProductScopedWriteCell['field'],
+          field: ProductImportCell['field'],
           op: ScopedWriteOp<unknown>,
           column?: string,
         ) => {
@@ -338,6 +460,7 @@ export function productsAdapter(ports: ImportExportPorts): ImportExportAdapter {
             continue;
           }
           explicit.add(cellKey(column.info.field, column.scope));
+          measure(column, read.op, index);
           take(column.scope, column.info.field, read.op, column.header);
         }
 
@@ -362,10 +485,12 @@ export function productsAdapter(ports: ImportExportPorts): ImportExportAdapter {
             fieldError(column.header, refusal);
             continue;
           }
+          measure(column, read.op, index);
           const key = groupKey(column.locale, column.sourceChannel);
           const group = groups.get(key) ?? { locale: column.locale, sourceChannel: column.sourceChannel, values: {} };
-          // Always an explicit op: a source value is never inspected for an op shape.
-          group.values[column.info.field] = read.op;
+          // Always an explicit op: a source value is never inspected for an op shape. An SEO family
+          // is not a `FieldPath`; the planner keys by the string and falls back to every level.
+          group.values[column.info.field as FieldPath] = read.op;
           groups.set(key, group);
         }
 
@@ -413,31 +538,45 @@ export function productsAdapter(ports: ImportExportPorts): ImportExportAdapter {
         rows.push({ index, row });
       }
 
+      for (const u of unmapped.values()) warnings.push({ kind: 'unmapped_locale', ...u });
+      for (const [column, entry] of displayLength) warnings.push({ kind: 'seo_display_length', column, ...entry });
       const extras = {
         cellCounts: [...counts.entries()].map(([column, c]) => ({ column, null: c.null, inherit: c.inherit })),
-        warnings: [...unmapped.values()].map((u) => ({ kind: 'unmapped_locale' as const, ...u })),
+        warnings,
         fieldErrors,
       };
       const dryRun = options?.dryRun === true;
+      const callOptions = dryRun || writeSeo ? { ...(dryRun ? { dryRun: true } : {}), ...(writeSeo ? { writeSeo: true } : {}) } : undefined;
 
-      // One product, one call: each row is its own transaction (per-product atomicity). A dry run
-      // makes the same calls with `dryRun`, so catalog's own refusals are in its report too and
-      // nothing is written.
+      // Calls of at most `PRODUCTS_IMPORT_BATCH_ROWS` rows (spec 216, research R-15). catalog still
+      // runs each row in its own transaction (per-product atomicity): a refused row is reported on
+      // its own and the other rows of its call are written. A dry run makes the same calls with
+      // `dryRun`, so catalog's own refusals are in its report too and nothing is written. Each
+      // answer's 0-based index is the row's position in its call; it is mapped back to the file.
       let imported = 0;
-      for (const { index, row } of rows) {
-        const report = await ports.catalogBulkImport.importProducts([row], dryRun ? { dryRun: true } : undefined);
+      for (let start = 0; start < rows.length; start += PRODUCTS_IMPORT_BATCH_ROWS) {
+        const batch = rows.slice(start, start + PRODUCTS_IMPORT_BATCH_ROWS);
+        const report = await ports.catalogBulkImport.importProducts(
+          batch.map(({ row }) => row),
+          callOptions,
+        );
         imported += report.imported;
+        const fileIndex = (position: number): number => {
+          const entry = batch[position];
+          if (entry === undefined) throw new Error(`catalog answered row ${position} of a call of ${batch.length} rows.`);
+          return entry.index;
+        };
         // D-300.93 — a field rule's refusal keeps the owner's code and `details[]` (with the file
         // column), on the dry run as on the import (D-300.95).
         for (const error of report.errors) {
           rowError({
-            index,
+            index: fileIndex(error.index),
             reason: error.reason,
             ...(error.code !== undefined ? { code: error.code } : {}),
             ...(error.details !== undefined ? { details: error.details } : {}),
           });
         }
-        for (const error of report.fieldErrors ?? []) listFieldError({ ...error, index });
+        for (const error of report.fieldErrors ?? []) listFieldError({ ...error, index: fileIndex(error.index) });
       }
       errors.sort((a, b) => a.index - b.index);
       const truncated =

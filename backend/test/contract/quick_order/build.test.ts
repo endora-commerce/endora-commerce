@@ -577,4 +577,91 @@ describe('Quick-order Excel import + build', () => {
       expect((quote.json() as ErrorBody).error.details).toMatchObject({ code: 'too_many_items' });
     });
   });
+
+  /**
+   * Issue #943, coordinator ruling (b) — a build takes at most 200 lines, and the cart itself holds
+   * at most 200 different products (`CART_MAX_LINES`). A step into a cart that already holds some
+   * adds what fits; every further new product is reported `refused` with `CART_LINE_CAP_EXCEEDED`,
+   * which the storefront and the on-behalf screen keep as a line still to send. A line of a product
+   * already in the full cart still goes in, its quantity added.
+   */
+  describe('#943 — a step into a cart that already holds 50 products', () => {
+    const RUN = minimumFixtureRun();
+    const products: MinimumProductFixture[] = [];
+
+    interface StepBody {
+      data: { addedCount?: number; rejected?: Array<{ index: number; reason: string; code?: string }> };
+    }
+
+    beforeAll(async () => {
+      const em = h.em();
+      const channels = await buyerChannelIds(em);
+      for (let index = 0; index < 250; index += 1) {
+        products.push(
+          await createMinimumProduct(em, {
+            sku: `QOS-${RUN}-${index}`,
+            nameEn: `Step part ${index} ${RUN}`,
+            namePl: `Część ${index} ${RUN}`,
+            channelIds: channels,
+          }),
+        );
+      }
+    }, 180_000);
+
+    beforeEach(async () => {
+      await h
+        .em()
+        .getConnection()
+        .execute(`update "carts" set "status" = 'completed' where "customer_account_id" = ? and "status" = 'active'`, [
+          TEST_CUSTOMER_ID,
+        ]);
+    });
+
+    const buildCart = async (items: Array<{ productId: string; quantity: number }>): Promise<StepBody['data']> => {
+      const res = await h.app.inject({
+        method: 'POST',
+        url: '/api/v1/quick-order/build',
+        cookies: COOKIE,
+        payload: { target: 'cart', items },
+      });
+      expect(res.statusCode, res.body).toBe(200);
+      const body = res.json() as StepBody;
+      expect(quickOrderBuildResponseSchema.parse(body.data)).toEqual(body.data);
+      return body.data;
+    };
+
+    const cartLines = async () => {
+      const em = h.em();
+      em.clear();
+      const cart = await em.findOne(Cart, { customerAccountId: TEST_CUSTOMER_ID, status: 'active' }, { filters: false });
+      return cart ? await em.find(CartItem, { cartId: cart.id }, { filters: false }) : [];
+    };
+
+    it('adds 150 and reports the other 50 refused CART_LINE_CAP_EXCEEDED; a product already in the full cart still goes in', async () => {
+      const first = await buildCart(products.slice(0, 50).map((product) => ({ productId: product.id, quantity: 1 })));
+      expect(first.addedCount).toBe(50);
+      expect(await cartLines()).toHaveLength(50);
+
+      const step = await buildCart(products.slice(50, 250).map((product) => ({ productId: product.id, quantity: 1 })));
+      expect(step.addedCount).toBe(150);
+      expect(step.rejected).toHaveLength(50);
+      for (const [offset, line] of (step.rejected ?? []).entries()) {
+        expect(line).toMatchObject({ index: 150 + offset, reason: 'refused', code: ERROR_CODES.CART_LINE_CAP_EXCEEDED });
+      }
+      expect(await cartLines()).toHaveLength(200);
+
+      // The next step: the 50 still to send, and one product the cart already holds.
+      const next = await buildCart([
+        ...products.slice(200, 250).map((product) => ({ productId: product.id, quantity: 1 })),
+        { productId: products[0]!.id, quantity: 2 },
+      ]);
+      expect(next.addedCount).toBe(1);
+      expect(next.rejected?.map((line) => [line.index, line.code])).toEqual(
+        Array.from({ length: 50 }, (_, index) => [index, ERROR_CODES.CART_LINE_CAP_EXCEEDED]),
+      );
+      const lines = await cartLines();
+      expect(lines).toHaveLength(200);
+      expect(lines.find((line) => line.productId === products[0]!.id)?.quantity).toBe(3);
+    });
+  });
 });

@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { formatMoney } from '../lib/i18n/money';
 import { lineAmountHalfUp } from '@endora-commerce/contracts';
+import { linkedPrice, type LinkedPriceLabels } from '../lib/linked-price';
 import { LocalizedAnchor } from '../lib/i18n/localized-link';
 
 /**
@@ -21,6 +22,8 @@ export interface GroupedSummaryItem {
     name: string;
     primaryAssetUrl: string | null;
     price: { amount: number; currency: string } | null;
+    /** The buyer's VAT rate for this product, a fraction; absent from an older backend. */
+    vatRate?: number | null | undefined;
   };
 }
 
@@ -35,6 +38,10 @@ export function GroupedSummary(props: {
   addToCartAction: (formData: FormData) => void | Promise<void>;
   /** Active Sales Channel display locale (e.g. `pl-PL`). */
   locale?: string;
+  /** The word beside a net price; set on a store that shows gross prices, alone or beside the net. */
+  netLabel?: string | undefined;
+  /** Set on a store that shows gross prices only: a line shows the gross where its rate is known. */
+  grossLabel?: string | undefined;
 }): ReactNode {
   if (props.items.length === 0) return null;
 
@@ -49,7 +56,13 @@ export function GroupedSummary(props: {
             </LocalizedAnchor>
             {item.product.price ? (
               <span className="ml-auto font-mono font-medium text-fg">
-                {formatMoney(Number(lineAmountHalfUp(item.product.price.amount, item.quantity)), item.product.price.currency, props.locale)}
+                <LineAmount
+                  item={item}
+                  price={item.product.price}
+                  netLabel={props.netLabel}
+                  grossLabel={props.grossLabel}
+                  {...(props.locale ? { locale: props.locale } : {})}
+                />
               </span>
             ) : null}
           </li>
@@ -67,5 +80,19 @@ export function GroupedSummary(props: {
         {props.addToCartLabel}
       </button>
     </form>
+  );
+}
+
+/** A line's amount: the price times the quantity, rounded to the cent, then its gross where the store shows gross prices. */
+function LineAmount(
+  props: { item: GroupedSummaryItem; price: { amount: number; currency: string }; locale?: string } & LinkedPriceLabels,
+): ReactNode {
+  const { item, price } = props;
+  const shown = linkedPrice(Number(lineAmountHalfUp(price.amount, item.quantity)), item.product.vatRate, props);
+  return (
+    <>
+      {formatMoney(shown.amount, price.currency, props.locale)}
+      {shown.label ? <span className="text-[11px] font-normal text-muted"> {shown.label}</span> : null}
+    </>
   );
 }

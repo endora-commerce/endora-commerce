@@ -11,7 +11,7 @@ import ts from 'typescript';
  * are is not decided here. Every indexable route ships a `seo.ts` beside its
  * `page.tsx` — that is what `check:storefront-indexability` refuses a route for
  * not having (`undeclared-structured-data`), and what it reconciles against
- * `app/sitemap.ts` in both directions. So this job **reads that declaration**
+ * `lib/seo/sitemap-routes.ts` in both directions. So this job **reads that declaration**
  * and derives nothing of its own: it does not re-read a `page.tsx`'s metadata,
  * it does not consult the sitemap, and it holds no list of routes. A second
  * derivation of the classification would be a second author for a fact Phase 2
@@ -37,12 +37,12 @@ import ts from 'typescript';
  *
  * ## Dynamic segments come from the seed, and a route with no subject refuses
  *
- * Four of the eight route types take a slug. The seeded platform supplies one
+ * Some route types take a slug. The seeded platform supplies one
  * subject per kind (`scripts/conformance/seed-storefront-fixtures.ts` writes
  * the manifest this reads), and a dynamic route type with no subject is exit 2
  * — `contracts/accessibility-floor.md` §4.5's fifth refusal — because it would
  * otherwise be silently skipped and the run would report a clean sweep over
- * seven pages while calling itself eight.
+ * fewer pages than it names.
  *
  * ## The page set has a second half, and it is the same declaration read twice
  *
@@ -67,7 +67,7 @@ import ts from 'typescript';
  * types over one subject, because each half of the pair is individually
  * consistent. The pair is gone, and so is the second kind.
  */
-export type SubjectKind = 'product' | 'category' | 'blogPost' | 'contentPage';
+export type SubjectKind = 'product' | 'category' | 'filterLandingPage' | 'blogPost' | 'contentPage';
 
 /**
  * Which kind of content fills a route type's dynamic segments.
@@ -84,6 +84,7 @@ export type SubjectKind = 'product' | 'category' | 'blogPost' | 'contentPage';
 export const SUBJECT_KIND_BY_ROUTE: Readonly<Record<string, SubjectKind>> = {
   '/p/[slug]': 'product',
   '/c/[slug]': 'category',
+  '/c/[slug]/[landing]': 'filterLandingPage',
   '/blog/[[...slug]]': 'blogPost',
   '/[...slug]': 'contentPage',
 };
@@ -102,7 +103,7 @@ export const SUBJECT_KIND_BY_ROUTE: Readonly<Record<string, SubjectKind>> = {
 export const ROUTE_TYPES_WITHOUT_A_SUBJECT: Readonly<
   Record<string, { readonly reason: string; readonly retiredBy: string }>
 > = {
-  // Empty, and it opened with one entry. `/[...slug]` fetched
+  // It opened with one entry, since retired. `/[...slug]` fetched
   // `GET /api/v1/cms/pages/{path}`, an endpoint no commit in this repository
   // has ever registered, so every URL under it resolved to `notFound()`: there
   // was no subject to seed and no 200 to assert. `specs/105-cms-root-page-urls/`
@@ -185,6 +186,11 @@ export interface FixtureSubject {
   readonly name: string;
   /** What the platform quotes for it, where it quotes anything. */
   readonly price?: { readonly amount: number; readonly currency: string } | null;
+  /**
+   * The segments in every language the subject has, for one whose address differs between
+   * languages. Its page has to name each of them in its `hreflang` links.
+   */
+  readonly languages?: readonly { readonly languageCode: string; readonly segments: readonly string[] }[];
 }
 
 /** What the seeded platform supplied, written by the fixture seed. */
@@ -326,7 +332,7 @@ function manifestKeyOf(source: string, appRoot: string): string {
  * subjects — the three inputs a real run reads, and the top of the analysis.
  *
  * `ledger` defaults to {@link ROUTE_TYPES_WITHOUT_A_SUBJECT} and is a parameter
- * for one reason: that ledger is **empty**, and three of this analysis's
+ * for one reason: that ledger drains, and three of this analysis's
  * refusals are about what an entry does. A red proof written against the real
  * constant stops proving anything the moment the constant empties — which is
  * the state a two-way ledger is supposed to reach — so the proofs supply their
@@ -583,6 +589,29 @@ export interface ServingLanguage {
 export function servedAt(logical: string, language: Pick<ServingLanguage, 'prefix' | 'prefixed'>): string {
   if (!language.prefixed) return logical;
   return `/${language.prefix}${logical === '/' ? '' : logical}`;
+}
+
+/**
+ * The `hreflang` links a page owes, as `hreflang` → path: each language the subject has and the
+ * channel offers, at the address that language is served at, and `x-default` at the default
+ * language's address without a prefix (`specs/167-storefront-locale-path/contracts/url-shape.md`
+ * §8). `null` for a subject that names no languages of its own.
+ */
+export function expectedAlternatesOf(
+  route: string,
+  subject: FixtureSubject | null,
+  languages: readonly ServingLanguage[],
+): Readonly<Record<string, string>> | null {
+  if (subject?.languages === undefined) return null;
+  const alternates: Record<string, string> = {};
+  for (const version of subject.languages) {
+    const language = languages.find((one) => one.languageCode.toLowerCase() === version.languageCode.toLowerCase());
+    if (language === undefined) continue;
+    const logical = fillRoute(route, version.segments);
+    alternates[language.languageCode] = servedAt(logical, language);
+    if (language.isDefault) alternates['x-default'] = logical;
+  }
+  return alternates;
 }
 
 /**

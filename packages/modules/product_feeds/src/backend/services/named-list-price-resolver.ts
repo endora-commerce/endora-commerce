@@ -19,6 +19,8 @@ export interface NamedListPricePort {
     priceListId: string;
     currencyCode: string;
     productIds: readonly string[];
+    /** Issue #3571 — variants of those products, each answered under its own id. */
+    variantIds?: readonly string[];
     /** Feature 160 — the feed's channel, whose catalogue price a book's rows are taken off. */
     salesChannelId?: string;
   }): Promise<Map<string, string>>;
@@ -39,6 +41,7 @@ export interface NamedListPriceResolvers {
   many(input: {
     priceListId: string;
     productIds: readonly string[];
+    variantIds?: readonly string[];
     currencyCode: string;
     salesChannelId?: string;
   }): Promise<Map<string, string>>;
@@ -50,6 +53,7 @@ export function createNamedListPriceResolver(
   async function many(input: {
     priceListId: string;
     productIds: readonly string[];
+    variantIds?: readonly string[];
     currencyCode: string;
     salesChannelId?: string;
   }): Promise<Map<string, string>> {
@@ -61,6 +65,7 @@ export function createNamedListPriceResolver(
       priceListId: input.priceListId,
       currencyCode: input.currencyCode,
       productIds: input.productIds,
+      ...(input.variantIds ? { variantIds: input.variantIds } : {}),
       ...(input.salesChannelId ? { salesChannelId: input.salesChannelId } : {}),
     });
   }

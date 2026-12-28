@@ -5,6 +5,7 @@ import { ComparisonTable } from '../../components/ComparisonTable';
 import { tForLocale } from '../../lib/i18n/messages';
 import { getServerContext } from '../../lib/server-context';
 import { getCommerceAbilitiesAction } from '../../lib/actions/cart';
+import { pageOrigin } from '../../lib/seo/page-origin';
 
 /**
  * `/compare` — server-rendered shell with a client-side table that
@@ -24,7 +25,7 @@ export default async function ComparePage(): Promise<ReactNode> {
   const t = tForLocale(locale);
   return (
     <div className="mx-auto max-w-[1360px] px-[24px]" style={{ paddingTop: 24, paddingBottom: 56 }}>
-      <Breadcrumbs locale={locale}
+      <Breadcrumbs locale={locale} origin={(await pageOrigin()).toString()}
         crumbs={[
           { href: '/', label: t('nav.home') },
           { href: '/compare', label: t('commerce.compare.title') },

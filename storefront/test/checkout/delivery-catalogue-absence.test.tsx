@@ -69,8 +69,10 @@ describe('listDeliveryMethods when the catalogue module is switched off', () => 
   });
 
   it('returns the catalogue untouched when the module is on', async () => {
-    stubResponse({ data: [{ id: 'd1', code: 'courier' }] }, 200);
-    await expect(listDeliveryMethods({})).resolves.toHaveLength(1);
+    const method = { id: 'd1', code: 'courier', name: { default: 'Courier' }, status: 'active',
+      adapter: 'personal_pickup', rendererKey: null, cost: { amount: 0, currency: 'PLN' } };
+    stubResponse({ data: [method] }, 200);
+    await expect(listDeliveryMethods({})).resolves.toEqual([method]);
   });
 });
 

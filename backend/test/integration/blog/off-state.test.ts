@@ -58,6 +58,7 @@ describe('blog off-state (Constitution XVII)', () => {
         { url: '/api/v1/admin/blog/categories', cookies: admin },
         { url: '/api/v1/blog/by-channel', headers: channel },
         { url: '/api/v1/blog/by-slug?slug=default', headers: channel },
+        { url: '/api/v1/blog/resolve/default', headers: channel },
         { url: '/api/v1/blog/tag-by-code?code=news', headers: channel },
         // Feature 163 — the card list behind `blog.LatestPosts`.
         { url: '/api/v1/blog/posts?limit=3', headers: channel },

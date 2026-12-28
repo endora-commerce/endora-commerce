@@ -1,5 +1,238 @@
 # @endora-commerce/mod-orders
 
+## 0.117.0
+
+### Minor Changes
+
+- 4cc5573: `orders` adds an index on `order_items (product_id, order_id)`, `order_items_product_id_order_id_index`, which serves the read of one product's orders behind the _Verified purchase_ marker of product reviews. The migration builds it without `concurrently`, so writes to `order_items` wait until the upgrade's migrations finish; on a large table, create it beforehand under that name with `create index concurrently`, and the migration then does nothing.
+- f4db2ce: New in-process event `order.payment_status_changed.v1` (`ORDER_PAYMENT_STATUS_CHANGED_EVENT`, payload `OrderPaymentStatusChangedEventV1` with its Zod schema): `{ eventId, occurredAt, orderId, organizationId, salesChannelId, from, to, actor }`, where `from` and `to` are `PaymentStatus` and `actor` is `'admin' | 'system'`. `orders` emits it once an operator's payment-status change (the `order.payment_status_transition` Command, reached by `POST /api/v1/admin/orders/:id/payment-status` and `orderCommandPort.applyPaymentStatus`) has committed and moved the status. A no-op request and a refused change emit nothing; payment-gateway settlement stays announced by the `payments` events. Not offered to outbound webhooks.
+- f4db2ce: **Breaking.** `OrderReadPort` gains the required method `listPurchasesOfProductForCustomer(customer, productId, options)`. An implementation or a test double of that port outside this repository no longer compiles until it has the method; a caller needs no change.
+
+  `OrderReadPort` gains `listPurchasesOfProductForCustomer(customer, productId, { placedAtOrBefore, limit, includeRefunded?, orderId? })`, answering `OrderProductPurchase[]` (new type: `orderId`, `placedAt`, `refunded`, `lines: { orderItemId, quantity }[]`). It returns the orders the customer may read under the same rule as `findByIdForCustomer` that hold a line of the product (itself or a variant), are not cancelled, have payment status `paid` or `deferred`, and were placed no later than `placedAtOrBefore`; newest first, at most `limit`, which must be an integer from 1 to 20 (anything else throws a `RangeError`). With `includeRefunded` it also answers orders refunded as a whole, marked `refunded: true`; with `orderId` it answers about that one order by the same terms. Under an ambient scope that is not the customer's own (a system or admin scope) the read is kept to the customer's Organization.
+
+- 6d8d995: `orderQuoteSourcePort.lockForSupersession({ quoteRequestId, tx })` takes, on the caller's transaction, the
+  advisory lock placement takes on a quote, and answers whether an Order names it. Placement now takes that
+  lock once for the sorted, distinct set of its basket's mark and every quote a line relies on, before reading
+  any of them. A basket relying on a `Superseded` quote is refused `410 QUOTE_VALIDITY_ENDED` with
+  `details.code: 'superseded'`, in placement and in the preview total.
+
+  Migration `Migration20261223T082202OrdersSourceQuoteRequestIndex` adds the partial index
+  `orders_source_quote_request_id_index` (`where source_quote_request_id is not null`), so the count taken
+  under that lock reads by index. It sets a three-second lock timeout and holds a `share` lock on `orders`
+  while it builds: stop every API and worker process first, and run it again after a timeout. It is
+  `create index if not exists`: on a large table, build the index `concurrently` under that name before
+  the upgrade, as the 0.117.0 upgrade note shows, and the migration changes nothing.
+
+- 97bfa99: **Breaking.** An implementation of `OrderExternalReferencePort` outside this package must add the new method `listItemsSyncedBy` (see the `@endora-commerce/contracts` note). Ruled under D-307.
+
+  `orderExternalReferencePort.listItemsSyncedBy(system, orderItemIds, notAfter)` answers, for the given order lines, those whose order has a `synced` external reference from `system` recorded at or before `notAfter`, with their `productId` and `variantId` (`specs/219-erp-stock-sync/`). It reads under the caller's tenant context: the system context sees every organization, a single-organization one only its own. `inventory`'s stock synchronisation uses it to release the allocations of orders an ERP already holds.
+
+  Order placement now locks every stock row it can take before planning the lines, ascending by (product, variant, warehouse) — the order a stock synchronisation's completion and a cancellation's release take them in — so a basket whose lines are in the opposite order no longer deadlocks with either. The answer of a placement is unchanged.
+
+- 3bf88ff: The products on a customer's order link to their product pages again. The storefront linked an order's lines by the product's id, and the product page answers such an address with _not found_.
+
+  Every line of `GET /api/v1/orders/:id` and `GET /api/v1/account/paid-orders/:id` now carries `productSlug`: the product's URL key on the sales channel and in the language of the request. It is `null` when the product cannot be opened there, because it was deleted, switched off, is not in the channel or is not offered to this customer; the storefront then shows the name without a link. The field is optional in `orderItemSchema` and absent on the order lists, the admin and the external API.
+
+  `PaidOrderReadPort.find` takes an optional third argument, `reader`, which asks for the field. An implementation that does not know it stays valid.
+
+- 63fb6f3: `orderEmailLanguagePort` answers the language of the buyer's e-mails about an order, by the rule the order confirmation uses. The language itself does not change (#3109).
+- a6bc077: The order status that asks for a review is chosen from the shop's order statuses in the settings, instead of typed as a code: a mistyped code was saved without a warning and no request was ever sent. A saved code that no status has stays, shown as _Unknown status_ with what follows from it, until another status is chosen. `orders` contributes the list to `settings.setting.input` for any `string` setting declared with `referenceSource: 'orders.status'`, for administrators with `orders:read`.
+
+### Patch Changes
+
+- b76747f: **Breaking.** `CartReadPort` gains the required method `findPriceDrift({ cart, items, organizationId })`. An implementation or a test double of that port outside this repository no longer compiles until it has the method; a caller needs no change. It answers `CartLinePriceDrift[]`, the basket lines whose stored price or currency is no longer current, without changing the cart; an empty array means none.
+
+  Orders use the sales channel's default currency. Checkout offers matching delivery methods and refuses incompatible delivery or pricing-confirmed line currencies; placement retains price-change recovery for stale baskets. Currency-mismatch responses include `deliveryMethodCurrency` when the delivery method is the mismatch. `GET /api/v1/delivery-methods` lists only methods matching the channel currency. Preview remains read-only and never reprices the basket. Existing open quotes in another currency cannot be ordered after a channel currency change; no currency conversion occurs.
+
+  Checkout review now shows delivery, VAT and gross amount rows before placement for every storefront buyer. A preview that cannot be read never blocks placement, which checks the amounts itself.
+
+- d6bd074: Issue #2602: the last order sites name channels and methods in the admin's language.
+
+  - `GET /api/v1/admin/orders` names each row's sales channel (`salesChannelName`) in the response language (`request.responseLanguage()`), any enabled one. The order is `pickLocalized`'s: exact tag, same primary language, English, any stored name. It used to read English first for every reader. `OrderListService.list(query, scope, language?)` takes the language as an optional third argument, and the exported `orderListChannelName(name, language)` is the rule.
+  - _New order_ names the sales channel, payment method and delivery method choices in the admin's language through the kit's `useAdminName`. It used to read `en-US` first.
+
+- ea9bc8c: **Breaking.** A module that implements `InventoryReservationApplyPort` must add `lockStockForPlacement` (below). Order placement reads and locks its stock rows with one statement instead of one per line and candidate warehouse, twice (issue #2898). A basket of 100 stock-tracked lines over 10 candidate warehouses sent 2101 statements to `stock_levels` while it held the locks; it now sends 2, one locking read and one update.
+
+  - New `InventoryReservationApplyPort.lockStockForPlacement(em, { lines, warehouseIds })` (`@endora-commerce/mod-inventory/ports`): one `select … for update` over every line and warehouse, ascending by (product, variant with product-level rows first, warehouse) — the order a stock synchronisation's completion and `releaseForOrderItems` lock rows in. It answers one `PlacementLineStockSnapshot` (`productId`, `variantId`, `warehouseId`, `available`) per distinct line and warehouse, `0` where no row exists, from the values read under the lock. A basket above 1000 lines is read in several statements in the same order. `em` must be inside the caller's open transaction.
+  - `reserveForPlacement` on the same `em` writes to the rows `lockStockForPlacement` read without reading them again. Before, every allocation ran a `findOne` of its own: the identity map is keyed by the primary key, so a lookup by product, variant and warehouse always went to the database.
+  - `orders` plans each line against what the lines before it took, so two lines of the same product and variant still see each other's reservation. Planning, refusals (`409 STOCK_UNAVAILABLE` and its details) and answers are unchanged, and a product that does not track stock locks nothing.
+  - `InventoryReservationApplyPort.lockAvailabilityForPlacement` is deprecated: `orders` no longer calls it. Call `lockStockForPlacement(em, { lines: [{ productId, variantId }], warehouseIds })` instead. Until it is removed, it answers through the same ordered read.
+  - A module that implements `InventoryReservationApplyPort` itself, for example a test double or an overlay that binds its own `inventoryReservationApplyPort`, must add `lockStockForPlacement`, because order placement now calls it and no longer calls `lockAvailabilityForPlacement`. A module that only calls the port is not affected. Ruled under D-307.
+
+- d8f51ba: Global search shows orders and quote requests the way their lists do, with `#` before the number, and a quote request made in the admin as _Shared_ or _Not shared_ instead of _Created from admin_. Dates of quote requests and orders in the results are written in the admin's language (_Nov 26, 2026_) instead of `2026-11-26`.
+- ccf6bbc: The documentation says which amounts on the buyer's order are net and which gross.
+- bd7f4e8: A quote request that became an order shows the VAT its order was placed with, in the buyer's and the
+  administrator's detail and list replies and in the PDF. It showed the buyer's present rate, so a later
+  change of the organization's VAT status changed what an ordered quote said. Where the order charged
+  several rates, the detail prints a VAT row per rate and the PDF each line at its own; where the
+  order's rates cannot be read, the quote shows net amounts and no VAT.
+- a1f84dc: The admin's order and quote pages label the VAT status of a private person who is charged VAT _VAT
+  charged_ instead of _VAT payer_.
+- Updated dependencies [52ff837]
+- Updated dependencies [82bf7f5]
+- Updated dependencies [9719001]
+- Updated dependencies [efa5304]
+- Updated dependencies [3cc73e1]
+- Updated dependencies [fcdd0fc]
+- Updated dependencies [9f3494e]
+- Updated dependencies [0793f77]
+- Updated dependencies [517ddeb]
+- Updated dependencies [b1cd0d5]
+- Updated dependencies [5beb916]
+- Updated dependencies [9435d99]
+- Updated dependencies [c0c2607]
+- Updated dependencies [6c3bd36]
+- Updated dependencies [334a426]
+- Updated dependencies [ed3136a]
+- Updated dependencies [8bc3c27]
+- Updated dependencies [5a0ebd4]
+- Updated dependencies [cdb5750]
+- Updated dependencies [c05a398]
+- Updated dependencies [544f9ef]
+- Updated dependencies [0192828]
+- Updated dependencies [8f69932]
+- Updated dependencies [ea3b990]
+- Updated dependencies [5651d98]
+- Updated dependencies [5beb916]
+- Updated dependencies [3bee2d4]
+- Updated dependencies [6da0df0]
+- Updated dependencies [d992447]
+- Updated dependencies [f4db2ce]
+- Updated dependencies [f4db2ce]
+- Updated dependencies [09e352b]
+- Updated dependencies [71cb327]
+- Updated dependencies [78b7002]
+- Updated dependencies [9192f49]
+- Updated dependencies [2d74e2e]
+- Updated dependencies [e559439]
+- Updated dependencies [1b36f88]
+- Updated dependencies [f4db2ce]
+- Updated dependencies [b76747f]
+- Updated dependencies [17115c6]
+- Updated dependencies [41b6e87]
+- Updated dependencies [6d8d995]
+- Updated dependencies [41b6e87]
+- Updated dependencies [1a230ce]
+- Updated dependencies [005a6a2]
+- Updated dependencies [16f6eaa]
+- Updated dependencies [1a230ce]
+- Updated dependencies [3cac530]
+- Updated dependencies [4cab802]
+- Updated dependencies [7f4bfee]
+- Updated dependencies [15958b1]
+- Updated dependencies [3bf88ff]
+- Updated dependencies [20ae0f3]
+- Updated dependencies [a6cbea7]
+- Updated dependencies [f4367cd]
+- Updated dependencies [8febbec]
+- Updated dependencies [3f045c4]
+- Updated dependencies [e2c26f5]
+- Updated dependencies [d915c7e]
+- Updated dependencies [b1d363e]
+- Updated dependencies [7c5bfd7]
+- Updated dependencies [29c025c]
+- Updated dependencies [928318b]
+- Updated dependencies [127fa65]
+- Updated dependencies [f98cfe2]
+- Updated dependencies [57bd7b6]
+- Updated dependencies [6c940fc]
+- Updated dependencies [9fa8af2]
+- Updated dependencies [f160c0a]
+- Updated dependencies [b65fdbf]
+- Updated dependencies [e42de28]
+- Updated dependencies [32cab32]
+- Updated dependencies [058e1fd]
+- Updated dependencies [00fed78]
+- Updated dependencies [62074c4]
+- Updated dependencies [5aa6ae0]
+- Updated dependencies [e1ed942]
+- Updated dependencies [5181a5a]
+- Updated dependencies [bed8a2e]
+- Updated dependencies [342e48a]
+- Updated dependencies [77e1d33]
+- Updated dependencies [52c8a1b]
+- Updated dependencies [cd58730]
+- Updated dependencies [c23145e]
+- Updated dependencies [09527c1]
+- Updated dependencies [572b331]
+- Updated dependencies [dd80c03]
+- Updated dependencies [02f3921]
+- Updated dependencies [76c7bfd]
+- Updated dependencies [4974914]
+- Updated dependencies [faf4824]
+- Updated dependencies [6f0a2f9]
+- Updated dependencies [55d9e7d]
+- Updated dependencies [738cd2a]
+- Updated dependencies [1b29a77]
+- Updated dependencies [0163748]
+- Updated dependencies [e3a5cd1]
+- Updated dependencies [c4331bf]
+- Updated dependencies [1eb9eaf]
+- Updated dependencies [d7985b1]
+- Updated dependencies [b478396]
+- Updated dependencies [bc7b1e9]
+- Updated dependencies [ca55f0e]
+- Updated dependencies [b478396]
+- Updated dependencies [ca55f0e]
+- Updated dependencies [bc7b1e9]
+- Updated dependencies [a6da94d]
+- Updated dependencies [3319453]
+- Updated dependencies [f0e033f]
+- Updated dependencies [e892dfc]
+- Updated dependencies [8976fb5]
+- Updated dependencies [8976fb5]
+- Updated dependencies [ea9bc8c]
+- Updated dependencies [28f1de2]
+- Updated dependencies [da5fb0a]
+- Updated dependencies [d7c6070]
+- Updated dependencies [5bb4750]
+- Updated dependencies [54e30a6]
+- Updated dependencies [c50ef90]
+- Updated dependencies [c50ef90]
+- Updated dependencies [1e0ebbf]
+- Updated dependencies [63fb6f3]
+- Updated dependencies [94784cb]
+- Updated dependencies [0a34c8e]
+- Updated dependencies [0a34c8e]
+- Updated dependencies [240920c]
+- Updated dependencies [eb1d53d]
+- Updated dependencies [560ba33]
+- Updated dependencies [ccd56b9]
+- Updated dependencies [451f7a1]
+- Updated dependencies [bd1a4d3]
+- Updated dependencies [9af5fc7]
+- Updated dependencies [86bf545]
+- Updated dependencies [6dc6599]
+- Updated dependencies [923fd56]
+- Updated dependencies [3aa2bd8]
+- Updated dependencies [8221ec4]
+- Updated dependencies [32a4c01]
+- Updated dependencies [ff70b4c]
+- Updated dependencies [032910f]
+- Updated dependencies [ffdd547]
+- Updated dependencies [ffdd547]
+- Updated dependencies [6c2c49f]
+- Updated dependencies [7f9317e]
+- Updated dependencies [394b053]
+- Updated dependencies [9e4b05e]
+- Updated dependencies [bd7f4e8]
+- Updated dependencies [ecd6d55]
+- Updated dependencies [a1f84dc]
+- Updated dependencies [4640c93]
+- Updated dependencies [6cdd229]
+- Updated dependencies [7978be2]
+- Updated dependencies [65b4002]
+- Updated dependencies [1a96c2f]
+  - @endora-commerce/admin-kit@0.117.0
+  - @endora-commerce/contracts@0.117.0
+  - @endora-commerce/platform@0.117.0
+  - @endora-commerce/mod-carts@0.117.0
+  - @endora-commerce/mod-inventory@0.117.0
+  - @endora-commerce/mod-invoices@0.117.0
+  - @endora-commerce/mod-promotions@0.117.0
+  - @endora-commerce/email-components@0.117.0
+  - @endora-commerce/mod-credit-limits@0.117.0
+
 ## 0.116.0
 
 ### Minor Changes

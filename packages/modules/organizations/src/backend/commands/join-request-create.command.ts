@@ -11,12 +11,12 @@ import {
 } from '@endora-commerce/contracts';
 import type { BuyerSelfServiceGrant, Command } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { EmailVerificationToken } from '../entities/email-verification-token.entity.js';
 import { OrganizationJoinRequest } from '../entities/organization-join-request.entity.js';
 import { Organization } from '../entities/organization.entity.js';
 import { predefinedRoleIdOn } from '../services/organization-role-store.js';
-import type { OrganizationEventBus } from '../services/registration-service.js';
+import { newVerificationToken } from '../services/verification-token.js';
 import { TaxIdLookupService } from '../services/tax-id-lookup-service.js';
 import type { ProvisionPersonalOrganizationInput } from './provision-personal-organization.command.js';
 import { EMAIL_VERIFICATION_TOKEN_TTL_HOURS } from './register-organization.command.js';
@@ -155,8 +155,6 @@ export interface JoinRequestSettings {
 }
 
 export interface RegistrationJoinRequestDeps {
-  /** Where `customer_account.created.v1` goes, as from every other creation path. */
-  readonly events: OrganizationEventBus;
   readonly settings: () => Promise<JoinRequestSettings>;
   /** `organization.personal.provision`, run here as a child (`PersonalOrganizationService.provisionCommand`). */
   readonly provisionCommand: (input: ProvisionPersonalOrganizationInput) => Command<Organization>;
@@ -303,10 +301,11 @@ export function makeRegistrationJoinRequestCommand(
         createdAt: now,
         updatedAt: now,
       });
-      const verificationToken = randomBytes(32).toString('base64url');
+      const verification = newVerificationToken(customerAccount.email);
       em.create(EmailVerificationToken, {
         customerAccountId: customerAccount.id,
-        tokenHash: createHash('sha256').update(verificationToken, 'utf8').digest('hex'),
+        tokenHash: verification.tokenHash,
+        recipientProof: verification.recipientProof,
         expiresAt: new Date(now.getTime() + EMAIL_VERIFICATION_TOKEN_TTL_HOURS * 60 * 60 * 1_000),
       });
       try {
@@ -317,16 +316,8 @@ export function makeRegistrationJoinRequestCommand(
         throw error;
       }
 
-      // Into the bus's event scope, as from every other creation path.
-      deps.events.emit('customer_account.created.v1', {
-        eventId: randomUUID(),
-        occurredAt: new Date().toISOString(),
-        customerAccountId: customerAccount.id,
-        organizationId: personal.id,
-      });
-
       return {
-        result: { ...outcomeOf(row), customerAccount, verificationToken },
+        result: { ...outcomeOf(row), customerAccount, verificationToken: verification.rawToken },
         before: null,
         after: {
           ...joinRequestAuditState(row),
