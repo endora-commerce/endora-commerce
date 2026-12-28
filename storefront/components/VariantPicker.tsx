@@ -107,7 +107,7 @@ export function VariantPicker({
   );
 }
 
-function describeAttributeValues(values: Record<string, unknown>): string {
+export function describeAttributeValues(values: Record<string, unknown>): string {
   const entries = Object.entries(values);
   if (entries.length === 0) return '—';
   return entries

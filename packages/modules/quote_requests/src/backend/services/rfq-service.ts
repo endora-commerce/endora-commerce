@@ -694,10 +694,12 @@ export class RfqService {
       throw new HttpError(404, ERROR_CODES.PRODUCT_NOT_FOUND, 'One or more products do not exist.');
     }
     // Issue #3558 — a buyer asks about a variant, not about the product it belongs to.
-    await assertLineVariants(
-      this.deps.catalogProducts,
-      input.items.map((line) => ({ product: productById.get(line.productId)!, variantId: line.variantId })),
-    );
+    if (options.variantsLater !== true) {
+      await assertLineVariants(
+        this.deps.catalogProducts,
+        input.items.map((line) => ({ product: productById.get(line.productId)!, variantId: line.variantId })),
+      );
+    }
 
     // Feature 155 (FR-026, FR-012, FR-029) — packaging, then minimums, after
     // the 404 above and before anything is priced, numbered or written.

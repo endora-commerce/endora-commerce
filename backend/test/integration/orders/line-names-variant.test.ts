@@ -11,7 +11,8 @@ import {
   topUpStock,
 } from '../../helpers/seed-commerce.js';
 import { StockLevel } from '../../helpers/package-entities.js';
-import { TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
+import { STUB_CUSTOMER_PASSWORD } from '../../helpers/seed-organizations.js';
+import { TEST_CUSTOMER_ID, TEST_CUSTOMER_RFQ_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 
 /**
  * Issue #3558 — a product sold in variants is ordered as one of them. Every way into a basket or an
@@ -314,6 +315,105 @@ describe('a line names the variant it orders (issue #3558)', () => {
     expect(await ordersCount()).toBe(before);
   });
 
+  describe('an old order ordered again as a quote request', () => {
+    const orderOf = async (...productIds: string[]): Promise<string> => {
+      await setType('simple');
+      for (const productId of productIds) {
+        expect((await call('POST', '/api/v1/cart/items', { productId, quantity: 1 })).statusCode).toBe(200);
+      }
+      const placed = await call('POST', '/api/v1/orders', checkout);
+      expect(placed.statusCode, placed.body).toBe(201);
+      await setType('configurable');
+      return (placed.json() as { data: { id: string } }).data.id;
+    };
+    const copied = (res: { json(): unknown }) =>
+      (res.json() as { data: { quoteRequestId: string; unavailableItems: unknown[] } }).data;
+    const linesOf = (quoteId: string) =>
+      sql<{ product_id: string; variant_id: string | null }>(
+        `select "product_id", "variant_id" from "quote_request_items" where "quote_request_id" = ? order by "position"`,
+        [quoteId],
+      );
+
+    it('the buyer’s copy leaves the line out and says why', async () => {
+      const res = await call('POST', `/api/v1/orders/${await orderOf(SHIRT, SIMPLE)}/clone-to-quote`, {});
+      expect(res.statusCode, res.body).toBe(200);
+      const { quoteRequestId, unavailableItems } = copied(res);
+      expect(unavailableItems).toEqual([{ productId: SHIRT, variantId: null, reason: 'variant_required' }]);
+      expect(await linesOf(quoteRequestId)).toEqual([{ product_id: SIMPLE, variant_id: null }]);
+    });
+
+    it('a buyer’s copy with no other line is refused and creates nothing', async () => {
+      const orderId = await orderOf(SHIRT);
+      const count = async () => (await sql<{ n: string }>(`select count(*) as n from "quote_requests"`))[0]!.n;
+      const before = await count();
+      const res = await call('POST', `/api/v1/orders/${orderId}/clone-to-quote`, {});
+      expect(res.statusCode, res.body).toBe(422);
+      expect(errorOf(res).code).toBe('PRODUCT_VARIANT_REQUIRED');
+      expect(await count()).toBe(before);
+    });
+
+    it('the operator’s copy keeps the line, and waits for its variant', async () => {
+      const res = await call('POST', `/api/v1/admin/orders/${await orderOf(SHIRT, SIMPLE)}/clone-to-quote`, {});
+      expect(res.statusCode, res.body).toBe(200);
+      const { quoteRequestId, unavailableItems } = copied(res);
+      expect(unavailableItems).toEqual([]);
+      expect((await linesOf(quoteRequestId)).map((line) => line.product_id).sort()).toEqual([SHIRT, SIMPLE].sort());
+      const quote = await call('GET', `/api/v1/admin/quote-requests/${quoteRequestId}`);
+      const items = (quote.json() as { data: { items: Array<{ productId: string; needsVariant?: boolean }> } }).data.items;
+      expect(items.find((item) => item.productId === SHIRT)).toMatchObject({ needsVariant: true });
+      expect(items.find((item) => item.productId === SIMPLE)).toMatchObject({ needsVariant: false });
+    });
+  });
+
+  it('a basket line of a quote without its variant waits for the seller, at placement', async () => {
+    await setType('simple');
+    expect((await call('POST', '/api/v1/cart/items', { productId: SHIRT, quantity: 1 })).statusCode).toBe(200);
+    const quoteRequestId = randomUUID();
+    await sql(
+      `update "cart_items" set "quote_request_id" = ? where "cart_id" in (select "id" from "carts" where "customer_account_id" = ? and "status" = 'active')`,
+      [quoteRequestId, TEST_CUSTOMER_ID],
+    );
+    await setType('configurable');
+    const before = await ordersCount();
+    const placed = await call('POST', '/api/v1/orders', checkout);
+    expect(placed.statusCode, placed.body).toBe(409);
+    expect(errorOf(placed)).toMatchObject({ code: 'QUOTE_AWAITING_SELLER', details: { quoteRequestId } });
+    expect(await ordersCount()).toBe(before);
+  });
+
+  it('signing in keeps a line without its variant, named as such, beside the visitor’s own', async () => {
+    await setType('simple');
+    const cookies = { b2b_cart_anon: `anon-3558-${randomUUID()}` };
+    for (const productId of [SHIRT, SIMPLE]) {
+      const added = await h.app.inject({ method: 'POST', url: '/api/v1/cart/items', cookies, payload: { productId, quantity: 1 } });
+      expect(added.statusCode, added.body).toBe(200);
+    }
+    await setType('configurable');
+    await sql(`update "carts" set "status" = 'completed' where "customer_account_id" = ? and "status" = 'active'`, [TEST_CUSTOMER_RFQ_ID]);
+    const login = await h.app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/customer/login',
+      cookies,
+      payload: { email: 'stub-customer-rfq@example.com', password: STUB_CUSTOMER_PASSWORD },
+    });
+    expect(login.statusCode, login.body).toBe(200);
+    const merged = await sql<{ product_id: string; variant_id: string | null }>(
+      `select i."product_id", i."variant_id" from "cart_items" i join "carts" c on c."id" = i."cart_id"
+        where c."customer_account_id" = ? and c."status" = 'active'`,
+      [TEST_CUSTOMER_RFQ_ID],
+    );
+    expect(merged.map((line) => line.product_id).sort()).toEqual([SHIRT, SIMPLE].sort());
+    expect(merged.every((line) => line.variant_id === null)).toBe(true);
+  });
+
+  it('the quick-order search says which product needs a variant', async () => {
+    const res = await call('GET', '/api/v1/quick-order/search?q=0&limit=50');
+    expect(res.statusCode, res.body).toBe(200);
+    const hits = (res.json() as { data: Array<{ productId: string; variantRequired: boolean }> }).data;
+    expect(hits.find((hit) => hit.productId === SHIRT)).toMatchObject({ variantRequired: true });
+    expect(hits.find((hit) => hit.productId === SIMPLE)).toMatchObject({ variantRequired: false });
+  });
+
   it('a reorder of an old order leaves the line out and says why', async () => {
     await setType('simple');
     for (const productId of [SHIRT, SIMPLE]) {
@@ -325,7 +425,10 @@ describe('a line names the variant it orders (issue #3558)', () => {
     await setType('configurable');
     const res = await call('POST', `/api/v1/orders/${orderId}/reorder`, {});
     expect(res.statusCode, res.body).toBeLessThan(300);
-    expect(JSON.stringify(res.json())).toContain('variant_required');
+    expect((res.json() as { data: unknown }).data).toMatchObject({
+      addedCount: 1,
+      unavailableItems: [{ productId: SHIRT, variantId: null, reason: 'variant_required' }],
+    });
     expect((await basket()).map((line) => line.productId)).toEqual([SIMPLE]);
   });
 });

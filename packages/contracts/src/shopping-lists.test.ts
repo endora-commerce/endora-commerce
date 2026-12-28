@@ -19,17 +19,19 @@ describe('toCartDroppedLines', () => {
     ]);
   });
 
-  it('every other skip is not_purchasable, in input order', () => {
+  it('a line without its variant says so, and every other skip is not_purchasable, in input order', () => {
     expect(
       toCartDroppedLines([
         { productId: 'p-1', reason: 'product_archived' },
         { productId: 'p-2', reason: 'variant_unavailable' },
         { productId: 'p-3', reason: 'product_not_found' },
+        { productId: 'p-4', reason: 'variant_required' },
       ]),
     ).toEqual([
       { productId: 'p-1', productName: 'p-1', reason: 'not_purchasable' },
-      { productId: 'p-2', productName: 'p-2', reason: 'not_purchasable' },
+      { productId: 'p-2', productName: 'p-2', reason: 'variant_unavailable' },
       { productId: 'p-3', productName: 'p-3', reason: 'not_purchasable' },
+      { productId: 'p-4', productName: 'p-4', reason: 'variant_required' },
     ]);
   });
 });

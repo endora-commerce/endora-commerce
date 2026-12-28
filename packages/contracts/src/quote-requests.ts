@@ -2223,6 +2223,12 @@ export interface CreateForCustomerOptions {
    * In-process only: no HTTP body can carry it.
    */
   admitRuleExcluded?: true;
+  /**
+   * Issue #3558 — the operator's copy of an order: its lines are taken with the variants they have,
+   * also none or one that was deleted since, as an operator's own quote takes a line without one.
+   * The quote cannot be shared or approved until each is set. In-process only.
+   */
+  variantsLater?: true;
 }
 
 export interface RfqCustomerPort {

@@ -21,6 +21,15 @@ Produkt nadrzędny z nazwanymi miejscami (slotami), z których każde ma zakres 
 jeden lub więcej produktów do wyboru. Przykład: konfigurowalna stacja robocza, w której kupujący
 wybiera procesor (slot, min=1, max=1) i dodatki (slot, min=0, max=3).
 
+### Składniki sprzedawane w wariantach {#members-sold-in-variants}
+
+Produkt podrzędny grupy i opcja slotu mogą być typu `configurable`. Kupujący wybiera ich wariant na
+stronie zestawu, a dopóki któregoś brakuje, nic nie trafia do koszyka. Gdy taki składnik nie ma już
+żadnego wariantu, a jest produktem podrzędnym grupy albo jedyną opcją wymaganego slotu, zestaw nie
+jest na sprzedaż, a strona podaje powód; każda inna taka opcja nie jest proponowana. W odpowiedzi dla
+sklepu taki składnik ma `variants`, a gdy jego warianty mają własne ceny, także
+`priceVariesByVariant`.
+
 ### Virtual (cyfrowy)
 
 Produkt cyfrowy z `downloadAssetId` (plik przechowywany na serwerze) **albo** `downloadUrl` (link

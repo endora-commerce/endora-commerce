@@ -617,6 +617,10 @@ export const account = defineMessages({
     'account.order.comments.failed': 'Could not add the comment.',
     'account.order.reorderFailed': 'Could not order again.',
     'account.order.reorderToQuoteFailed': 'Could not create the quote request.',
+    'account.order.error.variantsToChoose': 'The products of this order are sold in variants. Choose a variant on each product page.',
+    'account.order.leftOut.toCheckout': 'Go to checkout with the rest',
+    'account.order.leftOut.toQuote': 'Open the quote request',
+    'account.order.leftOut.nothingAdded': 'Nothing of this order was added to the cart.',
 
     // Returns (`/returns`, `/returns/[id]`).
     'account.returns.heading': 'Returns & complaints',
@@ -1653,6 +1657,10 @@ export const account = defineMessages({
     'account.order.comments.failed': 'Nie udało się dodać komentarza.',
     'account.order.reorderFailed': 'Nie udało się ponownie zamówić.',
     'account.order.reorderToQuoteFailed': 'Nie udało się utworzyć zapytania ofertowego.',
+    'account.order.error.variantsToChoose': 'Produkty z tego zamówienia mają warianty. Wybierz wariant na stronie każdego z nich.',
+    'account.order.leftOut.toCheckout': 'Zamów pozostałe',
+    'account.order.leftOut.toQuote': 'Otwórz zapytanie ofertowe',
+    'account.order.leftOut.nothingAdded': 'Nic z tego zamówienia nie trafiło do koszyka.',
 
     'account.returns.heading': 'Zwroty i reklamacje',
     'account.returns.startNew': 'Zgłoś zwrot lub reklamację',

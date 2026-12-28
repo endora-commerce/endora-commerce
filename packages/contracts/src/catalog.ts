@@ -436,6 +436,25 @@ const productLinkSummarySchemaInline = z.object({
   }),
 });
 
+/**
+ * Issue #3558 — what a set (a grouped product or a bundle) says about a member that is sold in
+ * variants: the buyer chooses one of `variants` on the page of the set.
+ */
+const setMemberVariantFields = {
+  /** Present on a `configurable` member only; empty: it has no variant and cannot be ordered. */
+  variants: z
+    .array(
+      z.object({
+        id: uuidSchema,
+        sku: z.string(),
+        variantAttributeValues: z.record(z.string(), z.unknown()),
+      }),
+    )
+    .optional(),
+  /** `price` is the lowest: the variants resolve to different prices. */
+  priceVariesByVariant: z.boolean().optional(),
+} as const;
+
 export const productDetailSchema = productSummarySchema.extend({
   description: z.string(),
   attributeValues: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])),
@@ -525,6 +544,7 @@ export const productDetailSchema = productSummarySchema.extend({
           price: moneySchema.nullable(),
           /** Issue #3164 — as {@link ProductSummary}'s `vatRate`; absent or `null`: show the net, labelled net. */
           vatRate: z.number().finite().nonnegative().nullable().optional(),
+          ...setMemberVariantFields,
         }),
       }),
     )
@@ -551,6 +571,7 @@ export const productDetailSchema = productSummarySchema.extend({
               price: moneySchema.nullable(),
               /** Issue #3164 — as {@link ProductSummary}'s `vatRate`; absent or `null`: show the net, labelled net. */
               vatRate: z.number().finite().nonnegative().nullable().optional(),
+              ...setMemberVariantFields,
             }),
           }),
         ),
@@ -3808,6 +3829,8 @@ export interface CatalogQuickSearchHit {
    */
   name: string;
   status: ProductStatus;
+  /** Issue #3558 — a `configurable` product is ordered as one of its variants. */
+  type: ProductType;
   matchedOn: CatalogQuickSearchField[];
 }
 

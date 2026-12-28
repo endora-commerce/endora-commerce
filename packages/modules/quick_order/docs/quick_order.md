@@ -294,6 +294,8 @@ bytes each part unpacks to, and each sheet's rows.
 values of attributes flagged **`quick_searchable`** (an independent boolean on
 `product_attributes`, toggled in the admin Attributes manager). Values of
 non-flagged attributes never match. Session-gated; channel-scoped.
+A product sold in variants is found with `variantRequired: true`: the page leads
+to its product page to choose one instead of adding it.
 Availability and the hits' names follow the request's language: `Accept-Language`
 is read as a q-weighted list matched against the sales channel's languages,
 else the channel's default. The build, and one-click buy, judge their products

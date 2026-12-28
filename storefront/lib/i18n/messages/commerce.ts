@@ -334,7 +334,7 @@ export const commerce = defineMessages({
     'commerce.error.PRODUCT_VARIANT_NOT_FOUND':
       'The chosen variant is no longer available. Open the product page and choose another one.',
     'commerce.error.QUOTE_AWAITING_SELLER':
-      'The seller has to complete this quote before you can order from it.',
+      'An item of this quote had no variant when it went into the cart. When the seller has set it, place the order from the quote again.',
     'commerce.error.CART_QUANTITY_INVALID': 'This quantity cannot be ordered. Change it and try again.',
     'commerce.error.LINE_QUANTITY_EXCEEDED': 'A line can hold at most 1,000,000 pieces. Lower the quantity and try again.',
     'commerce.error.CART_PRICE_CHANGED': 'The prices in your cart have changed. Review your cart and place the order again.',
@@ -390,6 +390,10 @@ export const commerce = defineMessages({
       'The available credit limit ({available}) does not cover this order ({total}). Reduce the order or choose a different payment method.',
     'commerce.errorFigures.ORDER_BELOW_MINIMUM_VALUE':
       'The value of the order ({subtotal}) is below the minimum order value of this store ({minimum}).',
+    'commerce.errorFigures.PRODUCT_VARIANT_REQUIRED':
+      'Product {sku} is sold in variants. Open its product page, choose a variant and add it from there.',
+    'commerce.errorFigures.PRODUCT_VARIANT_NOT_FOUND':
+      'The chosen variant of product {sku} is no longer available. Open the product page and choose another one.',
     'commerce.errorFigures.PRODUCT_BELOW_MINIMUM_QUANTITY':
       'A product is below its minimum order quantity ({count} pcs). Increase the quantity and try again.',
     'commerce.errorFigures.PACKAGING_UNIT_BELOW_MINIMUM_QUANTITY':
@@ -743,7 +747,7 @@ export const commerce = defineMessages({
     'commerce.error.PRODUCT_VARIANT_NOT_FOUND':
       'Wybrany wariant nie jest już dostępny. Otwórz stronę produktu i wybierz inny.',
     'commerce.error.QUOTE_AWAITING_SELLER':
-      'Sprzedawca musi uzupełnić tę ofertę, zanim złożysz z niej zamówienie.',
+      'Jedna z pozycji tej oferty trafiła do koszyka bez wariantu. Gdy sprzedawca go uzupełni, złóż zamówienie z oferty ponownie.',
     'commerce.error.CART_QUANTITY_INVALID': 'Tej ilości nie można zamówić. Zmień ją i spróbuj ponownie.',
     'commerce.error.LINE_QUANTITY_EXCEEDED': 'Pozycja może mieć najwyżej 1 000 000 sztuk. Zmniejsz ilość i spróbuj ponownie.',
     'commerce.error.CART_PRICE_CHANGED': 'Ceny w Twoim koszyku uległy zmianie. Sprawdź koszyk i złóż zamówienie ponownie.',
@@ -798,6 +802,10 @@ export const commerce = defineMessages({
       'Dostępny limit kredytowy ({available}) nie pokrywa wartości tego zamówienia ({total}). Zmniejsz zamówienie albo wybierz inną metodę płatności.',
     'commerce.errorFigures.ORDER_BELOW_MINIMUM_VALUE':
       'Wartość zamówienia ({subtotal}) jest niższa od minimalnej wartości zamówienia w tym sklepie ({minimum}).',
+    'commerce.errorFigures.PRODUCT_VARIANT_REQUIRED':
+      'Produkt {sku} ma warianty. Otwórz jego stronę, wybierz wariant i dodaj go stamtąd.',
+    'commerce.errorFigures.PRODUCT_VARIANT_NOT_FOUND':
+      'Wybrany wariant produktu {sku} nie jest już dostępny. Otwórz stronę produktu i wybierz inny.',
     'commerce.errorFigures.PRODUCT_BELOW_MINIMUM_QUANTITY':
       'Ilość produktu jest poniżej minimalnej ilości zamówienia ({count} szt.). Zwiększ ilość i spróbuj ponownie.',
     'commerce.errorFigures.PACKAGING_UNIT_BELOW_MINIMUM_QUANTITY':

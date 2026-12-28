@@ -236,21 +236,6 @@ export function ProductCardActions(props: {
   );
   if (!visible.cart && !visible.list && !visible.quote) return null;
 
-  if (props.needsVariant) {
-    const label = translate('card.chooseVariant');
-    return (
-      <div className="mt-[10px] flex flex-wrap gap-[6px]">
-        <LocalizedAnchor
-          href={`/p/${encodeURIComponent(props.productSlug)}#variants`}
-          className="btn btn--outline btn--sm"
-          aria-label={`${label}: ${props.productName}`}
-        >
-          {label}
-        </LocalizedAnchor>
-      </div>
-    );
-  }
-
   // Order: shopping list → quote → cart. Each action is an icon button (icons
   // consistent with the header) and reveals its label as a tooltip on hover.
   const labels = productCardActionLabels({
@@ -263,9 +248,20 @@ export function ProductCardActions(props: {
     addToCartLabel: props.addToCartMinimumLabel,
   });
 
+  const chooseVariant = translate('card.chooseVariant');
   return (
     <div className="mt-[10px] flex flex-wrap gap-[6px]">
-      {visible.list ? (
+      {props.needsVariant ? (
+        <LocalizedAnchor
+          href={`/p/${encodeURIComponent(props.productSlug)}#variants`}
+          className="btn btn--outline btn--sm"
+          aria-label={`${chooseVariant}: ${props.productName}`}
+        >
+          {chooseVariant}
+        </LocalizedAnchor>
+      ) : null}
+      {/* On the list already: taking it off needs no variant. */}
+      {visible.list && (!props.needsVariant || inList) ? (
         <WithTooltip label={labels.list}>
           <button
             type="button"
@@ -279,7 +275,7 @@ export function ProductCardActions(props: {
           </button>
         </WithTooltip>
       ) : null}
-      {visible.quote ? (
+      {visible.quote && !props.needsVariant ? (
         <WithTooltip label={labels.quote}>
           <button
             type="button"
@@ -291,7 +287,7 @@ export function ProductCardActions(props: {
           </button>
         </WithTooltip>
       ) : null}
-      {visible.cart ? (
+      {visible.cart && !props.needsVariant ? (
         <WithTooltip label={labels.cart}>
           <button
             type="button"

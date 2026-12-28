@@ -1,4 +1,5 @@
 import {
+  ERROR_CODES,
   findLineVariantProblems,
   lineVariantRefusal,
   type CatalogProductReadPort,
@@ -45,13 +46,27 @@ export async function lineVariantNames(
   );
 }
 
-/** The refusal of a whole basket, as placement refuses it: a basket that cannot be ordered cannot be sent for approval. */
+/**
+ * The refusal of a whole basket, as placement refuses it: a basket that cannot be ordered cannot be
+ * sent for approval. A line of a quote answers `409 QUOTE_AWAITING_SELLER`, as placement does.
+ */
 export async function assertCartNamesVariants(
   reads: VariantReads,
-  items: ReadonlyArray<{ id: string; productId: string; variantId?: string | null }>,
+  items: ReadonlyArray<{ id: string; productId: string; variantId?: string | null; quoteRequestId?: string | null }>,
   products: readonly CatalogProductRecord[],
 ): Promise<void> {
-  refuseProblems((await judge(reads, items, products)).problems);
+  const { judged, problems } = await judge(reads, items, products);
+  const refused = new Set(problems.map((problem) => judged[problem.index]!.id));
+  const quoted = items.find((item) => item.quoteRequestId != null && refused.has(item.id));
+  if (quoted) {
+    throw new HttpError(
+      409,
+      ERROR_CODES.QUOTE_AWAITING_SELLER,
+      'The seller has to complete the quote before it can be ordered.',
+      { quoteRequestId: quoted.quoteRequestId, lines: problems },
+    );
+  }
+  refuseProblems(problems);
 }
 
 async function judge(

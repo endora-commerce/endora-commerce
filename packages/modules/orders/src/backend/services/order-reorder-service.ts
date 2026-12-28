@@ -30,6 +30,8 @@ export interface ReorderUnavailableItem {
 export interface ReorderResult {
   cartId: string;
   checkoutUrl: string;
+  /** How many of the order's lines are in the basket now. */
+  addedCount: number;
   unavailableItems: ReorderUnavailableItem[];
 }
 
@@ -207,6 +209,7 @@ export class OrderReorderService {
     return {
       cartId: cart.cart.id,
       checkoutUrl: `/checkout?cartId=${cart.cart.id}&reorderOf=${order.id}`,
+      addedCount: items.length - unavailableItems.length,
       unavailableItems,
     };
   }
