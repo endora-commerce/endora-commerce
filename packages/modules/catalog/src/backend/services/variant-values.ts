@@ -1,0 +1,102 @@
+import { ERROR_CODES, type AdminProductVariantProblems, type CatalogAttributeView } from '@endora-commerce/contracts';
+import { HttpError } from '@endora-commerce/platform/http';
+import { SELECT_STYLE_VALUE_TYPES } from './attribute-option-validator.js';
+
+/**
+ * The values of a variant (issue #3579): one per variant axis, an attribute of the product's
+ * attribute set that is flagged as one. A value that is sent must be right, a missing one may follow
+ * later, and two complete variants with the same values cannot be told apart by a buyer.
+ *
+ * Only a write is checked. What is stored stays, and {@link variantProblems} says what is wrong with
+ * it each time it is read, so a mark goes away with its cause.
+ */
+export type VariantAxis = Pick<CatalogAttributeView, 'key' | 'valueType' | 'options'>;
+type Values = Readonly<Record<string, unknown>>;
+
+/** What to do with two complete variants that have the same values. */
+export type SameVariantValues =
+  /** A person or a REST client: one of the two is a mistake. */
+  | 'refuse'
+  /** A connector: while two variants exchange their values, the first write is a duplicate for a moment. */
+  | 'accept';
+
+/** The variant axes among the attributes of a set. A Page Builder document tells no variants apart. */
+export const variantAxesOf = <A extends VariantAxis & Pick<CatalogAttributeView, 'isVariantAxis'>>(attributes: readonly A[]): A[] =>
+  attributes.filter((attribute) => attribute.isVariantAxis && attribute.valueType !== 'page_builder');
+
+const isMissing = (value: unknown): boolean =>
+  value === undefined || value === null || value === '' || (Array.isArray(value) && value.length === 0);
+
+function isAllowed(axis: VariantAxis, value: unknown): boolean {
+  if ((SELECT_STYLE_VALUE_TYPES as readonly string[]).includes(axis.valueType)) {
+    const exists = (entry: unknown): boolean => axis.options.some((option) => option.value === entry);
+    return axis.valueType === 'multiselect' && Array.isArray(value) ? value.every(exists) : exists(value);
+  }
+  if (axis.valueType === 'boolean') return typeof value === 'boolean';
+  if (axis.valueType === 'number' || axis.valueType === 'price') return Number.isFinite(value);
+  return typeof value === 'string';
+}
+
+const textOf = (value: unknown): string =>
+  Array.isArray(value) ? value.map(String).sort().join(', ') : typeof value === 'object' ? JSON.stringify(value) : String(value);
+
+/** The values as one text, equal for two variants a buyer cannot tell apart; `null` for an incomplete variant. */
+function identityOf(axes: readonly VariantAxis[], values: Values): string | null {
+  if (axes.length === 0 || axes.some((axis) => isMissing(values[axis.key]))) return null;
+  return JSON.stringify(axes.map((axis) => textOf(values[axis.key])));
+}
+
+/** Refuses a value whose key is no axis, or that the axis does not have. One already stored may be sent again. */
+export function assertVariantValues(axes: readonly VariantAxis[], sent: Values, stored: Values = {}): void {
+  const changed = Object.entries(sent).filter(([key, value]) => !(key in stored) || JSON.stringify(stored[key]) !== JSON.stringify(value));
+  const byKey = new Map(axes.map((axis) => [axis.key, axis]));
+  const unknown = changed.map(([key]) => key).filter((key) => !byKey.has(key));
+  if (unknown.length > 0) {
+    const attributeKeys = unknown.join(', ');
+    throw new HttpError(400, ERROR_CODES.ATTRIBUTE_VALUE_REJECTED, `Not a variant axis of this product: ${attributeKeys}.`, {
+      code: 'not_variant_axis',
+      attributeKeys,
+    });
+  }
+  const wrong = changed.find(([key, value]) => !isMissing(value) && !isAllowed(byKey.get(key)!, value));
+  if (wrong) {
+    const [attributeKey, value] = [wrong[0], textOf(wrong[1]).slice(0, 200)];
+    throw new HttpError(400, ERROR_CODES.ATTRIBUTE_VALUE_REJECTED, `The variant axis ${attributeKey} has no value "${value}".`, {
+      code: 'variant_value_not_allowed',
+      attributeKey,
+      value,
+    });
+  }
+}
+
+/** Refuses values that another complete variant of the product has. */
+export function assertVariantValuesFree(axes: readonly VariantAxis[], values: Values, others: ReadonlyArray<{ variantAttributeValues: Values }>): void {
+  const identity = identityOf(axes, values);
+  if (identity === null || !others.some((other) => identityOf(axes, other.variantAttributeValues) === identity)) return;
+  // Which variant it is stays unsaid: an administrator may not be allowed to see it (spec 202).
+  throw new HttpError(409, ERROR_CODES.VARIANT_COMBINATION_EXISTS, 'Another variant of this product has the same values.');
+}
+
+/** What is wrong with each of the variants, compared with one another. */
+export function variantProblems(
+  axes: readonly VariantAxis[],
+  variants: ReadonlyArray<{ id: string; variantAttributeValues: Values }>,
+): Map<string, AdminProductVariantProblems> {
+  const keys = new Set(axes.map((axis) => axis.key));
+  const same = new Map<string, string[]>();
+  for (const variant of variants) {
+    const identity = identityOf(axes, variant.variantAttributeValues);
+    if (identity !== null) same.set(identity, [...(same.get(identity) ?? []), variant.id]);
+  }
+  return new Map(
+    variants.map(({ id, variantAttributeValues: values }) => [
+      id,
+      {
+        missingAxes: axes.filter((axis) => isMissing(values[axis.key])).map((axis) => axis.key),
+        wrongValues: axes.filter((axis) => !isMissing(values[axis.key]) && !isAllowed(axis, values[axis.key])).map((axis) => axis.key),
+        unknownKeys: Object.keys(values).filter((key) => !keys.has(key)).sort(),
+        sameValuesAs: (same.get(identityOf(axes, values) ?? '') ?? []).filter((other) => other !== id),
+      },
+    ]),
+  );
+}

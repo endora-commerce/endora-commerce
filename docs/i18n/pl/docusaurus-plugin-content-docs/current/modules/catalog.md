@@ -922,6 +922,16 @@ ciała żądań endpointów (`update` bez `version`), a odmowy to błędy endpoi
 różnica: **sprawdzenie kompletności** nie działa — zmiana statusu przez `update` nigdy nie jest
 odrzucana z powodu brakującej treści i nie zwraca ostrzeżeń, tak jak przy importach i konektorach.
 
+**Wartości wariantu** są sprawdzane przy zapisie, zarówno przez te metody, jak i przez endpointy panelu:
+
+- Każdy klucz to **oś wariantu** produktu: atrybut z jego zestawu atrybutów oznaczony jako oś. Inny klucz jest odrzucany z `400 ATTRIBUTE_VALUE_REJECTED`; `details.code` ma wartość `not_variant_axis`, a `details.attributeKeys` wymienia klucze.
+- Każda wartość istnieje na swojej osi: to opcja atrybutu, wartość logiczna, liczba albo tekst, zależnie od typu atrybutu. W przeciwnym razie `details.code` ma wartość `variant_value_not_allowed`, a `details.attributeKey` i `details.value` mówią, o co chodzi. Brakującą opcję najpierw utwórz (`addOption`) i wysyłaj jej `value`, nie etykietę.
+- Osi może **brakować**. Można najpierw zapisać wariant, a jego wartości później.
+- Dwa kompletne warianty o **tych samych wartościach**: endpointy odrzucają drugi z `409 VARIANT_COMBINATION_EXISTS`. Te metody go zapisują, bo dwa warianty, które w źródle zamieniają się wartościami, są w takim stanie między dwoma zapisami.
+- Wartość już zapisaną można wysłać ponownie bez zmian, nawet jeśli teraz łamie regułę.
+
+Zgłoś odmowę dla wariantu, którego dotyczy, i kontynuuj z pozostałymi. Zakładka *Warianty* oznacza warianty niekompletne, z wartością, której już nie ma, oraz o tych samych wartościach co inny; `GET …/products/:productId/variants` zwraca to samo w polu `problems`. Oznaczenia są wyliczane przy każdym odczycie i znikają razem z przyczyną.
+
 **Pola niestandardowe produktu to wartości jego atrybutów.** `setCustomFieldValues` przekazuje
 Twojej funkcji `merge` bieżące `attributeValues` produktu i zapisuje to, co ona zwróci, w jednym
 wpisie `product.update`; klucz, którego w wyniku nie ma, zostaje usunięty. W odróżnieniu od innych

@@ -1339,7 +1339,21 @@ export const adminProductVariantSchema = z.object({
   updatedAt: z.string(),
 });
 export type AdminProductVariant = z.infer<typeof adminProductVariantSchema>;
-export const adminProductVariantsResponseSchema = z.object({ data: z.array(adminProductVariantSchema) });
+/**
+ * Issue #3579 — what is wrong with a stored variant's values, computed on each read: axes without a
+ * value, axes whose value they do not have, keys that are no variant axis of the product, and the
+ * ids of the other complete variants with the same values. All empty: nothing is.
+ */
+export const adminProductVariantProblemsSchema = z.object({
+  missingAxes: z.array(z.string()),
+  wrongValues: z.array(z.string()),
+  unknownKeys: z.array(z.string()),
+  sameValuesAs: z.array(z.string().uuid()),
+});
+export type AdminProductVariantProblems = z.infer<typeof adminProductVariantProblemsSchema>;
+export const adminProductVariantsResponseSchema = z.object({
+  data: z.array(adminProductVariantSchema.extend({ problems: adminProductVariantProblemsSchema })),
+});
 export type AdminProductVariantsResponse = z.infer<typeof adminProductVariantsResponseSchema>;
 
 export const createVariantRequestSchema = z.object({
@@ -4081,13 +4095,21 @@ export interface CatalogProductCommandPort {
   restore(id: string, options?: AggregateCommandOptions): Promise<CatalogProductRecord>;
   /** `product.delete` (soft); `409 PRODUCT_DELETE_BLOCKED` while an order or cart line names it. */
   delete(id: string, options?: AggregateCommandOptions): Promise<void>;
-  /** `product_variant.create`; `400 PRODUCT_TYPE_MISMATCH` unless the product is `configurable`. */
+  /**
+   * `product_variant.create`; `400 PRODUCT_TYPE_MISMATCH` unless the product is `configurable`.
+   *
+   * Issue #3579 — a value that is sent must be right: `400 ATTRIBUTE_VALUE_REJECTED` names in its
+   * details the key that is no variant axis of the product (`not_variant_axis`) or the axis and the
+   * value it does not have (`variant_value_not_allowed`). A missing axis is accepted, and so are the
+   * values another variant has: two variants can exchange theirs in two writes. Both are marked in the
+   * admin until it is resolved.
+   */
   createVariant(
     productId: string,
     req: CreateVariantRequest,
     options?: AggregateCommandOptions,
   ): Promise<CatalogProductVariantRecord>;
-  /** `product_variant.update`; `404 NOT_FOUND` for a variant that is not the product's. */
+  /** `product_variant.update`; `404 NOT_FOUND` for a variant that is not the product's. The values are checked as in `createVariant`; one that is stored may be sent again. */
   updateVariant(
     productId: string,
     variantId: string,

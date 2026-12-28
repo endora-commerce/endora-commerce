@@ -50,6 +50,7 @@ const VARIANT = {
   stockLevel: null,
   createdAt: '2026-11-01T00:00:00.000Z',
   updatedAt: '2026-11-01T00:00:00.000Z',
+  problems: { missingAxes: [] as string[], wrongValues: [] as string[], unknownKeys: [] as string[], sameValuesAs: [] as string[] },
 };
 
 function setUp(options: { axisIds?: string[]; variants?: unknown[] } = {}): void {
@@ -186,6 +187,27 @@ describe('ProductEditor › Variants — structured variant-axis controls (issue
     expect(await screen.findByText(en['productEditor.variants.noAxes.body']!)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: en['productEditor.variants.noAxes.action']! })).toHaveAttribute('href', '/catalog/attribute-sets');
     expect(screen.queryByRole('group', { name: createGroupName() })).toBeNull();
+  });
+
+  it('says why a buyer cannot choose a variant by its values, and nothing about one they can (issue #3579)', async () => {
+    const [half, twin] = ['44444444-4444-4444-8444-444444443579', '55555555-5555-4555-8555-555555553579'];
+    setUp({
+      variants: [
+        { ...VARIANT, problems: { ...VARIANT.problems, sameValuesAs: [twin] } },
+        { ...VARIANT, id: twin, sku: 'TEE-TWIN', problems: { ...VARIANT.problems, sameValuesAs: [VARIANT.id] } },
+        { ...VARIANT, id: half, sku: 'TEE-HALF', variantAttributeValues: { color: 'gone' }, problems: { ...VARIANT.problems, missingAxes: ['size'], wrongValues: ['color'] } },
+        { ...VARIANT, id: '66666666-6666-4666-8666-666666663579', sku: 'TEE-GOOD', variantAttributeValues: { color: 'blue', size: 'm' } },
+      ],
+    });
+    renderVariants();
+    const row = async (sku: string) => within((await screen.findByText(sku)).closest('tr')!);
+    expect((await row('TEE-RED-M')).getByText('Same values as TEE-TWIN')).toBeInTheDocument();
+    expect((await row('TEE-TWIN')).getByText('Same values as TEE-RED-M')).toBeInTheDocument();
+    expect((await row('TEE-HALF')).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      'Incomplete, no value for: Size',
+      'Value no longer available: Colour',
+    ]);
+    expect((await row('TEE-GOOD')).queryByRole('listitem')).toBeNull();
   });
 
   it('shows a stored key that is no axis in its own column rather than hiding it', async () => {

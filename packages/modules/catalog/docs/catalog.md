@@ -921,6 +921,16 @@ errors with their codes. The one difference: the **completeness check** does
 not run — a status change through `update` is never refused for missing
 content and returns no warnings, as for imports and connectors.
 
+**The values of a variant** are checked when they are written, by these methods and by the admin endpoints:
+
+- Each key is a **variant axis** of the product: an attribute of its attribute set that is flagged as one. Anything else is refused with `400 ATTRIBUTE_VALUE_REJECTED`; `details.code` is `not_variant_axis` and `details.attributeKeys` names the keys.
+- Each value exists on its axis: an option of the attribute, a boolean, a number or a text, as the attribute's type says. Otherwise `details.code` is `variant_value_not_allowed`, with `details.attributeKey` and `details.value`. Create a missing option first (`addOption`), and send its `value`, not its label.
+- An axis may be **missing**. Write a variant first and its values later if that suits the source.
+- Two complete variants with the **same values**: the endpoints refuse the second with `409 VARIANT_COMBINATION_EXISTS`. These methods store it, because two variants that exchange their values in the source pass through that state between two writes.
+- A value that is already stored may be sent again as it is, even if it breaks a rule now.
+
+Report a refusal for the variant it is about and go on with the others. The *Variants* tab marks variants that are incomplete, have a value that is gone, or have the same values as another; `GET …/products/:productId/variants` answers the same in `problems`. The marks are computed on each read and go away with their cause.
+
 **A product's custom fields are its attribute values.** `setCustomFieldValues`
 hands your `merge` the product's current `attributeValues` and stores what it
 returns, in one `product.update` entry; a key it leaves out is removed. Unlike

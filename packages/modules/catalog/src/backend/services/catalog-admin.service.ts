@@ -10,6 +10,7 @@ import {
   // needs one the class body cannot shadow.
   slugify as slugifyText,
   type AdminAttributeUsage,
+  type AdminProductVariantProblems,
   type AdminProductAttributeFilters,
   type CatalogAdminAuditContext,
   type CreateAttributeRequest,
@@ -174,6 +175,7 @@ export type CatalogSeoProductMetaCopy = (
 import { HttpError } from '@endora-commerce/platform/http';
 import { assertMergeWritable } from '@endora-commerce/platform/tenancy';
 import { Category } from '../entities/category.entity.js';
+import { assertVariantValues, assertVariantValuesFree, variantAxesOf, variantProblems, type SameVariantValues } from './variant-values.js';
 import { Product } from '../entities/product.entity.js';
 import { ProductUrlKey } from '../entities/product-url-key.entity.js';
 import { ProductUrlRedirect } from '../entities/product-url-redirect.entity.js';
@@ -2857,6 +2859,7 @@ export class CatalogAdminService {
     parentProductId: string,
     req: CreateVariantRequest,
     caller?: CallerOptions,
+    sameValues: SameVariantValues = 'refuse',
   ): Promise<ProductVariant> {
     const em = this.emFactory();
     if (!isUuidShape(parentProductId)) {
@@ -2901,6 +2904,7 @@ export class CatalogAdminService {
       objectType: 'product_variant',
       objectId: variantId,
       run: async ({ em: cem }) => {
+        await this.#checkVariantValues(cem, parent, null, req.variantAttributeValues, sameValues);
         const v = cem.create(ProductVariant, {
           id: variantId,
           parentProductId,
@@ -2931,6 +2935,7 @@ export class CatalogAdminService {
     variantId: string,
     req: UpdateVariantRequest,
     caller?: CallerOptions,
+    sameValues: SameVariantValues = 'refuse',
   ): Promise<ProductVariant> {
     return this.#runCommand<ProductVariant>({
       action: 'product_variant.update',
@@ -2958,6 +2963,8 @@ export class CatalogAdminService {
           stockLevel: v.stockLevel,
         };
         if (req.variantAttributeValues !== undefined) {
+          const parent = await em.findOneOrFail(Product, { id: parentProductId });
+          await this.#checkVariantValues(em, parent, v, req.variantAttributeValues, sameValues);
           v.variantAttributeValues = req.variantAttributeValues;
         }
         if (req.stockLevel !== undefined) {
@@ -2971,6 +2978,46 @@ export class CatalogAdminService {
       },
       event: () => variantsChanged(parentProductId),
     }, caller);
+  }
+
+  /** Issue #3579 — refuses values the variant may not have, inside the write's transaction. */
+  async #checkVariantValues(
+    em: EntityManager,
+    parent: Product,
+    stored: ProductVariant | null,
+    values: Record<string, unknown>,
+    sameValues: SameVariantValues,
+  ): Promise<void> {
+    if (sameValue(stored?.variantAttributeValues ?? {}, values)) return;
+    const axes = await this.#variantAxes(em, parent);
+    assertVariantValues(axes, values, stored?.variantAttributeValues);
+    if (sameValues === 'accept') return;
+    // Two writes with the same values wait for each other here, and the second sees the first.
+    await em.execute(`select 1 from products where id = ? for no key update`, [parent.id]);
+    const others = await em.find(ProductVariant, { parentProductId: parent.id, ...(stored ? { id: { $ne: stored.id } } : {}) });
+    assertVariantValuesFree(axes, values, others);
+  }
+
+  async #variantAxes(em: EntityManager, product: Product): Promise<CatalogAttributeView[]> {
+    const rows = (await em.execute(
+      `select custom_field_definition_id from attribute_set_attributes where attribute_set_id = ? order by position`,
+      [product.attributeSetId ?? null],
+    )) as Array<{ custom_field_definition_id: string }>;
+    const views = new Map((await this.#requireAttributeRead().listAll()).map((view) => [view.customFieldDefinitionId, view]));
+    return variantAxesOf(rows.flatMap((row) => views.get(row.custom_field_definition_id) ?? []));
+  }
+
+  /** Issue #3579 — the variants of {@link listVariants} with what is wrong with their values. */
+  async listVariantsWithProblems(
+    scope: AdminProductReadScope,
+    parentProductId: string,
+  ): Promise<Array<{ variant: ProductVariant; problems: AdminProductVariantProblems }>> {
+    const variants = await this.listVariants(scope, parentProductId);
+    if (variants.length === 0) return [];
+    const em = this.emFactory();
+    const axes = await this.#variantAxes(em, await em.findOneOrFail(Product, { id: parentProductId }));
+    const problems = variantProblems(axes, variants);
+    return variants.map((variant) => ({ variant, problems: problems.get(variant.id)! }));
   }
 
   async deleteVariant(parentProductId: string, variantId: string, caller?: CallerOptions): Promise<void> {
