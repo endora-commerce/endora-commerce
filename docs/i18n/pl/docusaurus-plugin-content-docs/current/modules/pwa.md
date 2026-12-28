@@ -26,8 +26,9 @@ workera oraz opcjonalne powiadomienia push za warstwą niezależną od dostawcy.
   dopóki jest połączenie, więc ceny, stany magazynowe i koszyk są aktualne. Po utracie połączenia
   strona główna, listy produktów, strony produktów i wyniki wyszukiwania oglądane wcześniej bez
   logowania pokazują się tak, jak wyglądały wtedy, razem z cenami publicznymi; każdą inną stronę
-  zastępuje czytelna strona offline. Dotyczy to adresów bez prefiksu języka; strona pod `/en/…` nie
-  jest jeszcze zachowywana. Strona oglądana przez zalogowanego klienta nigdy nie zostaje na
+  zastępuje strona z informacją, że nie można jej wyświetlić bez połączenia. Działa to w każdym języku
+  kanału. Sama ta strona jest zapisywana raz, w języku, który klient miał wtedy wybrany, i pozostaje w nim po
+  zmianie języka. Strona oglądana przez zalogowanego klienta nigdy nie zostaje na
   urządzeniu, podobnie jak żadna strona kanału zamkniętego dla niezalogowanych.
 - **Powiadomienia push** — po włączeniu kupujący mogą sami zgodzić się na powiadomienia. W panelu
   administracyjnym można wysłać wiadomość do wszystkich albo do wybranych odbiorców; panel najpierw
@@ -164,7 +165,8 @@ aktywacji usuwa wszystko, co zachował poprzedni.
 `storefront/public/service-worker.js` odpowiada na wejście na stronę z sieci, a zachowanej kopii używa
 tylko wtedy, gdy żądanie się nie powiedzie. Zachowuje stronę tylko wtedy, gdy odpowiedź ma nagłówek
 `x-storefront-anonymous-page`, który `storefront/middleware.ts` dodaje do strony pobranej bez
-ciasteczka sesji w kanale otwartym dla niezalogowanych. Te dwa pliki należą do siebie: storefront, który
+ciasteczka sesji w kanale otwartym dla niezalogowanych. Gdy adres ma prefiks języka, podaje go nagłówek
+`x-storefront-anonymous-page-prefix`, a worker porównuje adres bez niego. Te dwa pliki należą do siebie: storefront, który
 przejmie worker bez middleware, nie zachowa żadnej strony na czas braku sieci.
 
 ## Lista kontrolna przed publikacją w sklepach z aplikacjami

@@ -36,9 +36,9 @@ export default async function OfflinePage(): Promise<ReactNode> {
   const { locale } = await getServerContext();
   const t = tForLocale(locale);
   return (
-    <section>
-      <h1>{t('chrome.offline.heading')}</h1>
-      <p>{t('chrome.offline.body')}</p>
+    <section className="mx-auto max-w-[1360px] px-[24px] pb-[96px] pt-[64px]">
+      <h1 className="mb-[12px] text-[clamp(28px,4vw,40px)] leading-[1.15] tracking-[-0.02em]">{t('chrome.offline.heading')}</h1>
+      <p className="m-0 max-w-[62ch] text-[15px] leading-[1.55] text-muted">{t('chrome.offline.body')}</p>
     </section>
   );
 }
