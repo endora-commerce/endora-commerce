@@ -108,4 +108,12 @@ export const MIGRATOR_DRIVING_TESTS: readonly MigratorDrivingTest[] = [
       'and hold the table, to prove the backfill, the second pass, the lock timeout and down()\'s ' +
       'refusal. The migration is the thing under test.',
   },
+  {
+    path: 'test/integration/admin_actions/required-permissions-migration.test.ts',
+    reason:
+      'Issue #3451: reverts the admin_actions required_permissions migration, seeds module_actions ' +
+      'rows in the single-code shape, re-applies it and asserts the list backfill and the palette ' +
+      'filter, then reverts again to assert down() restores the single column. The migration is ' +
+      'the thing under test.',
+  },
 ];
