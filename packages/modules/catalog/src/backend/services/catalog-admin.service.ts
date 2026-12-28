@@ -247,6 +247,7 @@ import {
   missingCategoryIds,
   missingRequiredAttributeKeys,
   PRODUCT_SKU_MAX,
+  productCategoryIds,
   reconcileProductCategories,
 } from './product-global-field-rules.js';
 import { assertNoContentAttributeValues } from './content-attribute-rules.js';
@@ -939,24 +940,7 @@ export class CatalogAdminService {
     // editor's version, and a `version` the caller sends is compared first (stale → 409).
     const version = await bumpScopeVersion(em, id, req.version);
     gate?.onVersion?.(version);
-    const stateBefore: Record<string, unknown> = {
-      sku: product.sku,
-      name: product.name,
-      description: product.description,
-      stockMode: product.stockMode,
-      visibility: product.visibility,
-      status: product.status,
-      archivedAt: product.archivedAt ?? null,
-      attributeValues: { ...product.attributeValues },
-      allowedOrganizationIds: [...product.allowedOrganizationIds],
-      // Feature 155 (FR-005) — always present, so a row records the value
-      // whether or not this write touched it.
-      minOrderQuantity: product.minOrderQuantity ?? null,
-      returnable: product.returnable,
-      // Feature 163 (FR-023) — the global publication window.
-      publishFrom: product.publishFrom?.toISOString() ?? null,
-      publishUntil: product.publishUntil?.toISOString() ?? null,
-    };
+    const stateBefore = await this.#updatableState(em, product, req);
     const changedFields: string[] = [];
     // Feature 012 / FR-016 — SKU is mutable. Refused with 400 sku_in_use
     // when the new SKU collides with another product. The internal UUID
@@ -1179,24 +1163,44 @@ export class CatalogAdminService {
         changedFields.push('publicationWindow');
       }
     }
-    const stateAfter: Record<string, unknown> = {
-      name: product.name,
-      description: product.description,
-      stockMode: product.stockMode,
-      visibility: product.visibility,
-      status: product.status,
-      archivedAt: product.archivedAt ?? null,
-      attributeValues: { ...product.attributeValues },
-      allowedOrganizationIds: [...product.allowedOrganizationIds],
-      minOrderQuantity: product.minOrderQuantity ?? null,
-      returnable: product.returnable,
-      publishFrom: product.publishFrom?.toISOString() ?? null,
-      publishUntil: product.publishUntil?.toISOString() ?? null,
-    };
+    const stateAfter = await this.#updatableState(em, product, req);
     const changedAttributeKeys = changedFields.includes('attributeValues')
       ? changedAttributeKeysOf(stateBefore['attributeValues'] as Record<string, unknown>, product.attributeValues ?? {})
       : [];
     return { product, stateBefore, stateAfter, changedFields, changedAttributeKeys };
+  }
+
+  /**
+   * Every field `product.update` can write, for its entry's two states: one function, so a field
+   * cannot be recorded on one side only, or be written and left out. The categories are rows of
+   * their own, so they are read, and recorded, only for a write that names them.
+   */
+  async #updatableState(em: EntityManager, product: Product, req: UpdateProductRequest): Promise<Record<string, unknown>> {
+    return {
+      sku: product.sku,
+      name: product.name,
+      description: product.description,
+      stockMode: product.stockMode ?? null,
+      visibility: product.visibility,
+      status: product.status,
+      archivedAt: product.archivedAt ?? null,
+      attributeSetId: product.attributeSetId ?? null,
+      attributeValues: { ...product.attributeValues },
+      allowedOrganizationIds: [...product.allowedOrganizationIds],
+      manageStock: product.manageStock,
+      backorderEnabled: product.backorderEnabled,
+      lowStockThreshold: product.lowStockThreshold ?? null,
+      lowStockThresholdMode: product.lowStockThresholdMode,
+      fulfilmentStrategy: product.fulfilmentStrategy ?? null,
+      fulfilmentStrategyWarehouseOrder: product.fulfilmentStrategyWarehouseOrder ?? null,
+      // Feature 155 (FR-005) — always present, whether or not this write touched it.
+      minOrderQuantity: product.minOrderQuantity ?? null,
+      returnable: product.returnable,
+      // Feature 163 (FR-023) — the global publication window.
+      publishFrom: product.publishFrom?.toISOString() ?? null,
+      publishUntil: product.publishUntil?.toISOString() ?? null,
+      ...(req.categoryIds !== undefined ? { categoryIds: await productCategoryIds(em, product.id) } : {}),
+    };
   }
 
   /**
@@ -2952,11 +2956,8 @@ export class CatalogAdminService {
             `Variant ${variantId} not found under Product ${parentProductId}.`,
           );
         }
-        const before = {
-          sku: v.sku,
-          variantAttributeValues: { ...v.variantAttributeValues },
-          stockLevel: v.stockLevel,
-        };
+        const state = () => ({ sku: v.sku, variantAttributeValues: { ...v.variantAttributeValues }, stockLevel: v.stockLevel });
+        const before = state();
         if (req.variantAttributeValues !== undefined) {
           v.variantAttributeValues = req.variantAttributeValues;
         }
@@ -2966,7 +2967,7 @@ export class CatalogAdminService {
         return {
           result: v,
           before,
-          after: { sku: v.sku, stockLevel: v.stockLevel },
+          after: state(),
         };
       },
       event: () => variantsChanged(parentProductId),
