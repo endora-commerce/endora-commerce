@@ -448,8 +448,8 @@ card moves to the first stage, then the second. Decline; the card is lost and na
   total under a label of their own. Discarded drafts MUST be left out. It MUST be computed from quotes
   and work without the CRM. A period is whole days in the platform's reporting time zone, in the report
   and in the list filter alike. Each count MUST open the list with the same quotes, limited to the
-  status *Canceled*, except the count of quotes whose closer is unknown and the total of the row for
-  quotes with no reason, while that total leaves such quotes out.
+  status *Canceled*, except the count of quotes whose closer is unknown and, only while that
+  count is above 0, the total of the row for quotes with no reason.
 - **FR-043**: The filters and the report MUST apply the reader's Organization reach and the visibility
   setting of `specs/222-quote-request-visibility/`, so that no count reveals a quote they may not see.
 - **FR-044**: Managing the list MUST need a new permission, shown on the roles screen. Reading the
