@@ -859,6 +859,27 @@ describe('OpportunityDetail — the header and the sidebar (User Story 20)', () 
     expect(within(header).getByText('Anna Nowak')).toBeInTheDocument();
   });
 
+  it('shows the stalled and overdue marks in the header, outside the heading (`specs/224-crm-stalled-opportunities/`)', async () => {
+    const enteredAt = new Date(Date.now() - 12 * 24 * 60 * 60 * 1000 - 60 * 60 * 1000).toISOString();
+    current = detail({
+      stall: { enteredAt, thresholdDays: 7, stalledSince: enteredAt },
+      overdue: true,
+      expectedCloseDate: '2026-01-15',
+    });
+    await renderPage();
+    const heading = screen.getByRole('heading', { level: 1 });
+    const header = heading.closest('header') as HTMLElement;
+    const stalled = within(header).getByText(/^Stalled · /);
+    const overdue = within(header).getByText(/^Overdue since /);
+    expect(heading).not.toContainElement(stalled);
+    expect(heading).not.toContainElement(overdue);
+    expect(heading.textContent).not.toMatch(/Stalled|Overdue/);
+    // What a day is, once on the screen, behind a focusable ⓘ.
+    expect(
+      within(header).getByRole('button', { name: new RegExp(`^${core('common.helpTip.label')}`) }),
+    ).toBeInTheDocument();
+  });
+
   it('says in that line that nobody holds an unassigned opportunity', async () => {
     await renderPage();
     const header = screen.getByRole('heading', { level: 1 }).closest('header') as HTMLElement;

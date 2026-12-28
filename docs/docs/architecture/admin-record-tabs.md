@@ -50,7 +50,7 @@ named `<host>.<screen>.tabs`.
 | --- | --- | --- | --- | --- | --- | --- |
 | Product editor (`catalog`) | `product.editor.tabs` | `productId`, `productType`, `scope`, `saveSession` | after *SEO*, last | `details` | yes | scopes, fields |
 | Order (`orders`) | `order.detail.tabs` | `orderId` | after *Comments*, last | `overview` | — | — |
-| Organization (`organizations`) | `organization.detail.tabs` | `organizationId`, `saveSession` | after *Sales*, last | `overview` | yes | fields |
+| Organization (`organizations`) | `organization.detail.tabs` | `organizationId`, `saveSession` | after *History*, last | `overview` | yes | fields |
 | Customer (`customers`) | `customer.detail.tabs` | `customerId`, `saveSession` | between *Profile* and *Activity* | `profile` | yes | fields |
 | Opportunity (`crm`) | `opportunity.detail.tabs` | `opportunityId` | after *Events*, before *Notes* | `overview` | — | — |
 | Quote request (`quote_requests`) | `quote_request.detail.tabs` | `quoteRequestId` | between *Modify* and *History* (after *Overview* on a closed request) | `overview` | — | — |

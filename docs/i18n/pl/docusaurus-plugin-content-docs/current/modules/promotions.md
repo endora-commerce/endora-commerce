@@ -115,6 +115,12 @@ zastosowany przez niego kupon (`details.code` `with_coupon`, `couponCode`), albo
 jej nazwy, gdy kuponu nie było — nigdy identyfikator promocji, który trafia tylko do
 `details.promotionId`.
 
+Koszyk i zamówienie pomijają promocję, której limit jest już wykorzystany: przez tego klienta, jego
+organizację albo przez wszystkich. Gość, który się nie zalogował, nie ma jeszcze limitu na klienta,
+więc promocja może zniknąć po zalogowaniu. Powyższa odmowa dotyczy tylko zamówienia, które w tej
+samej chwili przegrało ostatnie użycie z innym. Przy promocji bez kuponu podaje, ile zamówienie
+kosztuje teraz, w `details.total` i `details.currency`; złożone ponownie, przechodzi w tej kwocie.
+
 ## API publiczne (panel administracyjny, chronione przez `promotions:read|write|delete`)
 
 | Metoda i ścieżka | Przeznaczenie |
@@ -210,7 +216,7 @@ komunikatu; status się nie zmienił.
 
 | Kod | Status | Kiedy | `details` |
 | --- | --- | --- | --- |
-| `PROMOTION_USAGE_LIMIT_REACHED` | `409` | `POST /api/v1/orders` — limit użyć promocji wyczerpał się między koszykiem a złożeniem zamówienia | `promotionId`; z kuponem także `code: 'with_coupon'` i `couponCode` |
+| `PROMOTION_USAGE_LIMIT_REACHED` | `409` | `POST /api/v1/orders` — limit użyć promocji wyczerpał się między koszykiem a złożeniem zamówienia | `promotionId`; z kuponem także `code: 'with_coupon'` i `couponCode`; bez kuponu `total` i `currency`: ile zamówienie kosztuje bez tej promocji |
 | `PROMOTION_COUPON_CODE_TAKEN` | `409` | `POST …/coupons` — inny kupon ma już ten kod | `couponCode` |
 | `PROMOTION_COUPON_SPACE_EXHAUSTED` | `400` | `POST …/coupon-batches` — długość i format mieszczą mniej unikalnych kodów, niż zamówiono | `requested`, `generated` |
 | `PROMOTION_RULE_NAME_TAKEN` | `409` | `POST`, `PUT /api/v1/admin/promotion-rules[/:id]` — inna reguła ma już tę nazwę | `name` |

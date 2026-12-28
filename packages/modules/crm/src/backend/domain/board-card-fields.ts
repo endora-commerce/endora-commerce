@@ -153,13 +153,14 @@ const placeholders = (values: readonly unknown[]): string => values.map(() => '?
 const likePattern = (text: string): string => `%${text.replace(/[\\%_]/g, (match) => `\\${match}`)}%`;
 
 /**
- * The first instant of the UTC day named by a bound `YYYY-MM-DD`, and of the
- * day after it. Counted by the database: the day after `9999-12-31` is one an
- * ISO instant writes with a sign and six digits, which is not a timestamp
- * PostgreSQL reads — the read then failed instead of matching everything.
+ * The first instant of the day named by a bound `YYYY-MM-DD` in the time zone bound after it, and
+ * of the day after it. Counted by the database: the day after `9999-12-31` is one an ISO instant
+ * writes with a sign and six digits, which is not a timestamp PostgreSQL reads — the read then
+ * failed instead of matching everything. The zone is the reporting time zone
+ * (`specs/224-crm-stalled-opportunities/` FR-035), `UTC` unless a caller hands another.
  */
-const DAY_START = `(?::date::timestamp at time zone 'UTC')`;
-const NEXT_DAY_START = `((?::date + 1)::timestamp at time zone 'UTC')`;
+const DAY_START = `(?::date::timestamp at time zone ?)`;
+const NEXT_DAY_START = `((?::date + 1)::timestamp at time zone ?)`;
 
 /** `min` / `max` over a numeric SQL expression; `prefix` is that expression's own bound values. */
 function bounds(expression: string, prefix: readonly unknown[], filter: OpportunityFieldFilter): Predicate[] {
@@ -169,19 +170,19 @@ function bounds(expression: string, prefix: readonly unknown[], filter: Opportun
   return predicates;
 }
 
-/** `from` / `to` over a timestamp column, by UTC day — as the list's `createdFrom` / `createdTo`. */
-function instantRange(column: string, filter: OpportunityFieldFilter): Predicate[] {
+/** `from` / `to` over a timestamp column, by day of `timeZone` — as the list's `createdFrom` / `createdTo`. */
+function instantRange(column: string, filter: OpportunityFieldFilter, timeZone: string): Predicate[] {
   const predicates: Predicate[] = [];
-  if (filter.from !== undefined) predicates.push([`f."${column}" >= ${DAY_START}`, [filter.from]]);
+  if (filter.from !== undefined) predicates.push([`f."${column}" >= ${DAY_START}`, [filter.from, timeZone]]);
   // Inclusive of the whole day named.
-  if (filter.to !== undefined) predicates.push([`f."${column}" < ${NEXT_DAY_START}`, [filter.to]]);
+  if (filter.to !== undefined) predicates.push([`f."${column}" < ${NEXT_DAY_START}`, [filter.to, timeZone]]);
   return predicates;
 }
 
 const linkCount = (kind: 'order' | 'quote_request'): string =>
   `(select count(*) from "crm_opportunity_links" l where l."opportunity_id" = f."id" and l."document_kind" = '${kind}')`;
 
-function builtinPredicates(key: string, filter: OpportunityFieldFilter): Predicate[] {
+function builtinPredicates(key: string, filter: OpportunityFieldFilter, timeZone: string): Predicate[] {
   switch (key as OpportunityBoardBuiltinFieldKey) {
     case 'value':
       return bounds(effectiveOpportunityValueSql('f'), [], filter);
@@ -192,9 +193,9 @@ function builtinPredicates(key: string, filter: OpportunityFieldFilter): Predica
       return predicates;
     }
     case 'updatedAt':
-      return instantRange('updated_at', filter);
+      return instantRange('updated_at', filter, timeZone);
     case 'closedAt':
-      return instantRange('closed_at', filter);
+      return instantRange('closed_at', filter, timeZone);
     case 'source':
       return filter.in === undefined ? [] : [[`f."source" in (${placeholders(filter.in)})`, filter.in]];
     case 'contact': {
@@ -277,6 +278,8 @@ function customPredicates(field: OpportunityBoardCardField, filter: OpportunityF
 export function boardFieldFilterConditions(
   fields: readonly OpportunityBoardCardField[],
   filters: OpportunityFieldFilters | undefined,
+  /** The reporting time zone the days of an instant filter are counted in. */
+  timeZone = 'UTC',
 ): FilterQuery<CrmOpportunity>[] {
   if (!filters) return [];
   const conditions: FilterQuery<CrmOpportunity>[] = [];
@@ -284,7 +287,7 @@ export function boardFieldFilterConditions(
     const filter = filters[field.ref];
     if (!filter) continue;
     const predicates =
-      field.source === 'builtin' ? builtinPredicates(field.key, filter) : customPredicates(field, filter);
+      field.source === 'builtin' ? builtinPredicates(field.key, filter, timeZone) : customPredicates(field, filter);
     for (const [sql, params] of predicates) {
       conditions.push({
         id: { $in: raw(`(select f."id" from "crm_opportunities" f where ${sql})`, [...params]) },

@@ -716,7 +716,16 @@ export const manifest = defineModuleManifest({
     { code: 'RETURN_EARLIER_ATTEMPT_UNKNOWN', tokens: ['payments', 'credit_limits', 'invoices'] },
     {
       code: 'RETURN_REFUND_STATEMENT_REFUSED',
-      tokens: ['partly_reported', 'corrected', 'invoices_off', 'none_unconfirmed', 'future_date'],
+      tokens: [
+        'partly_reported',
+        'corrected',
+        'invoices_off',
+        'none_unconfirmed',
+        'future_date',
+        'case_open',
+        'before_request',
+        'already_stated',
+      ],
     },
     {
       code: 'RETURN_CORRECTION_WAIVER_REFUSED',

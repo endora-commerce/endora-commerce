@@ -9,6 +9,7 @@ import type { Command } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { Organization } from '../entities/organization.entity.js';
 import { changedKeys } from '../services/organization-audit-state.js';
+import { organizationValues, recordOrganizationValueChange } from '../services/organization-value-store.js';
 import { toOrganizationRecord } from '../services/organization-details-port.js';
 
 /** The caller's read-modify-write over an Organization's custom-field bag. */
@@ -20,13 +21,33 @@ export type OrganizationCustomFieldMerge = (
  * The live Organization a write targets, on the Command's transactional `em`:
  * `404 NOT_FOUND` for an id that is not a uuid, an unknown id or a soft-deleted
  * row. Shared by both Commands that write the bag, so they cannot disagree
- * about which rows are writable.
+ * about which rows are writable. A Command that writes takes the row with
+ * {@link lockLiveOrganization} instead.
  */
 export async function loadLiveOrganization(em: EntityManager, organizationId: string): Promise<Organization> {
   if (!isUuidShape(organizationId)) {
     throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Organization not found.');
   }
   const org = await em.findOne(Organization, { id: organizationId, deletedAt: null });
+  if (!org) {
+    throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Organization not found.');
+  }
+  return org;
+}
+
+/**
+ * {@link loadLiveOrganization} under the row's lock, read again once it is
+ * held: of two edits at the same time the second waits, and what it records as
+ * the value before is what the first one wrote (issue #1031). `no key update`
+ * holds off every other writer of the row and not the records that only
+ * reference it, so an order is still placed meanwhile.
+ */
+export async function lockLiveOrganization(em: EntityManager, organizationId: string): Promise<Organization> {
+  if (!isUuidShape(organizationId)) {
+    throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Organization not found.');
+  }
+  await em.execute('select "id" from "organizations" where "id" = ? for no key update', [organizationId]);
+  const org = await em.findOne(Organization, { id: organizationId, deletedAt: null }, { refresh: true });
   if (!org) {
     throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Organization not found.');
   }
@@ -56,8 +77,8 @@ export async function applyCustomFieldMerge(
  *
  * The caller's `merge` runs between this Command's load and its write, on the
  * bus's one transaction, so the bag is read, validated (by the caller, inside
- * `merge`) and written atomically, with one audit row carrying the bag before
- * and after. The actor is whatever the ambient tenant context says; a
+ * `merge`) and written atomically, with one audit row naming the changed keys
+ * and pointing at the values it changed (issue #1031). The actor is whatever the ambient tenant context says; a
  * subscriber or worker records a null one.
  */
 export function makeSetCustomFieldValuesCommand(input: {
@@ -85,15 +106,17 @@ export function makeSetCustomFieldValuesCommand(input: {
       changedCustomFields,
     }),
     run: async ({ em }) => {
-      const org = await loadLiveOrganization(em, input.organizationId);
-      const current = { ...(org.customFieldValues ?? {}) };
+      const org = await lockLiveOrganization(em, input.organizationId);
+      const before = organizationValues(org);
       await applyCustomFieldMerge(org, input.merge);
+      const after = organizationValues(org);
+      const stored = await recordOrganizationValueChange(em, org.id, before, after);
       await em.flush();
-      changedCustomFields = changedKeys(current, org.customFieldValues ?? {});
+      changedCustomFields = changedKeys(before.customFieldValues, after.customFieldValues);
       return {
         result: org,
         before: null,
-        after: { changedCustomFields },
+        after: { changedCustomFields, ...stored },
       };
     },
   };

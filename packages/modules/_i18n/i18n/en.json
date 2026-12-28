@@ -2778,6 +2778,7 @@
   "history.loadedMore": "{count} earlier changes were added to the list.",
   "history.error.load": "The change history could not be loaded. Try again.",
   "history.actor.system": "System",
+  "history.actor.customer": "Customer",
   "history.actor.deleted": "A former administrator",
   "history.status.from": "from",
   "history.status.to": "to",

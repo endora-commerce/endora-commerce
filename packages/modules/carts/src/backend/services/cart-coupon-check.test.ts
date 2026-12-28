@@ -1,0 +1,46 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { ResolvedPromotionCode } from '@endora-commerce/contracts';
+import { CartCouponCheck } from './cart-coupon-check.js';
+
+/** The rule the cart read, the approver's decision and placement share: does a stored coupon still count. */
+const LINE = { id: 'l1', productId: 'p1', unitPrice: '100.0000', quantity: 1 };
+const cart = { appliedPromotionCode: 'SPRING', organizationId: 'org-1' };
+
+function harness(promotion: Partial<ResolvedPromotionCode> | null) {
+  const taxRates = vi.fn(async () => new Map([['simple' as const, 0.23]]));
+  const resolveByCode = vi.fn(async () => promotion as ResolvedPromotionCode | null);
+  const check = new CartCouponCheck({ resolveByCode }, taxRates, {
+    findByIds: async () => [{ id: 'p1', type: 'simple' }] as never,
+  });
+  return { check, taxRates, resolveByCode };
+}
+
+describe('CartCouponCheck', () => {
+  it('asks nothing for a cart without a coupon', async () => {
+    const { check, resolveByCode } = harness(null);
+    expect(await check.dropped({ appliedPromotionCode: null }, [LINE])).toBeNull();
+    expect(resolveByCode).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['no live promotion', null, 'invalid_code'],
+    ['one that ended', { validUntil: new Date('2020-01-01') }, 'expired'],
+    ['one that has not started', { validFrom: new Date('2999-01-01') }, 'expired'],
+    ['a minimum above the gross', { minCartSubtotal: '123.01' }, 'below_min_spend'],
+  ] as const)('drops a code of %s', async (_name, promotion, reason) => {
+    expect(await harness(promotion as never).check.dropped(cart, [LINE])).toEqual({ code: 'SPRING', reason });
+  });
+
+  it('compares the minimum with the gross, at rates it reads for the payer whose terms apply', async () => {
+    const { check, taxRates } = harness({ minCartSubtotal: '123.00' } as never);
+    expect(await check.dropped({ ...cart, buyingForTerms: 'payer', buyingForOrganizationId: 'payer-1' }, [LINE])).toBeNull();
+    expect(taxRates).toHaveBeenCalledExactlyOnceWith({ organizationId: 'payer-1', productTypes: ['simple'] });
+  });
+
+  it('uses the rates the caller has, and keeps the coupon when the caller could not read them', async () => {
+    const { check, taxRates } = harness({ minCartSubtotal: '123.00' } as never);
+    expect(await check.dropped(cart, [LINE], new Map([['l1', 0]]))).toEqual({ code: 'SPRING', reason: 'below_min_spend' });
+    expect(await check.dropped(cart, [LINE], null)).toBeNull();
+    expect(taxRates).not.toHaveBeenCalled();
+  });
+});

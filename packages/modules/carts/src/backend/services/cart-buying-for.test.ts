@@ -173,43 +173,47 @@ describe('CartBuyingForService', () => {
     expect(await service.resetIfUnusable({ cartId: 'cart-1', subject: SUBJECT })).toBeNull();
   });
 
-  it('an approved cart returns to pending approval when a payer is chosen for it', async () => {
+  it('an approved cart must be sent again when a payer is chosen for it', async () => {
     const { service, cart, recorded, flushed } = harness({ approvalStatus: 'approved' });
     await service.set({ cartId: 'cart-1', subject: SUBJECT, payerOrganizationId: Y });
-    expect(cart.approvalStatus).toBe('pending');
+    expect(cart.approvalStatus).toBe('not_required');
     expect(recorded).toEqual([
       expect.objectContaining({
         cartId: 'cart-1',
         actorId: 'acc-1',
         action: 'approval_resubmission_required',
         fromState: 'approved',
-        toState: 'pending',
+        toState: 'not_required',
       }),
     ]);
     // The new payer is written by the Command that makes the transition, not on the caller's manager.
     expect(flushed()).toBe(0);
   });
 
-  it('an approved cart returns to pending approval when its payer is cleared', async () => {
+  it('an approved cart must be sent again when its payer is cleared', async () => {
     const h = harness();
     await h.service.set({ cartId: 'cart-1', subject: SUBJECT, payerOrganizationId: Y });
     h.cart.approvalStatus = 'approved';
     await h.service.set({ cartId: 'cart-1', subject: SUBJECT, payerOrganizationId: null });
-    expect(h.cart.approvalStatus).toBe('pending');
-    expect(h.recorded).toEqual([expect.objectContaining({ fromState: 'approved', toState: 'pending' })]);
+    expect(h.cart.approvalStatus).toBe('not_required');
+    expect(h.recorded).toEqual([expect.objectContaining({ fromState: 'approved', toState: 'not_required' })]);
   });
 
-  it('an approved cart returns to pending approval when a read resets its payer', async () => {
+  it('an approved cart must be sent again when a read resets its payer', async () => {
     const h = harness();
     await h.service.set({ cartId: 'cart-1', subject: SUBJECT, payerOrganizationId: Y });
     const broken = harness({ usable: false, approvalStatus: 'approved' });
     Object.assign(broken.cart, { ...h.cart, approvalStatus: 'approved' });
     Object.assign(broken.items, h.items);
     const reset = await broken.service.resetIfUnusable({ cartId: 'cart-1', subject: SUBJECT });
-    expect(reset).toMatchObject({ reason: 'link_not_usable', previousOrganizationId: Y, approvalStatus: 'pending' });
-    expect(broken.cart.approvalStatus).toBe('pending');
+    expect(reset).toMatchObject({ reason: 'link_not_usable', previousOrganizationId: Y, approvalStatus: 'not_required' });
+    expect(broken.cart.approvalStatus).toBe('not_required');
     expect(broken.recorded).toEqual([
-      expect.objectContaining({ action: 'approval_resubmission_required', fromState: 'approved', toState: 'pending' }),
+      expect.objectContaining({
+        action: 'approval_resubmission_required',
+        fromState: 'approved',
+        toState: 'not_required',
+      }),
     ]);
   });
 
