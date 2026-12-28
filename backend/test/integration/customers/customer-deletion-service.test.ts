@@ -2089,19 +2089,30 @@ describe('CustomerDeletionService', () => {
 
         // Before versioning: the same account, with nothing left to erase.
         await em.execute(`update "customer_accounts" set "history_redaction_version" = null where "id" = ?`, [c.id]);
-        const settled = textOf(await rowsAbout(objectIds));
+        const settled = await rowsAbout(objectIds);
         await svc.sweep(365, new Date());
 
         em.clear();
         expect(await versionOf(c.id)).toBe(1);
         expect(await countOf('audit.redacted', c.id)).toBe(1);
-        expect(textOf(await rowsAbout(objectIds))).toBe(settled);
+        // Every row already there is unchanged; the one new row is the version's, holding the two numbers.
+        const after = await rowsAbout(objectIds);
+        const known = new Set(settled.map((r) => r.id));
+        expect(textOf(after.filter((r) => known.has(r.id)))).toBe(textOf(settled));
+        expect(after.filter((r) => !known.has(r.id)).map((r) => [r.action, r.state_before, r.state_after])).toEqual([
+          ['customer_account.history_redaction_recorded', { historyRedactionVersion: null }, { historyRedactionVersion: 1 }],
+        ]);
       });
 
       it('I-3585-5 — an account whose redaction fails keeps its old version, is named once, and does not stop the others; a later tick finishes it', async () => {
         await onlyTheseAreStale();
         const first = await anonymizedUnderOlderRules();
         const second = await anonymizedUnderOlderRules();
+        // The second's older sweep took the first up too, and gave it a version.
+        await em.execute(`update "customer_accounts" set "history_redaction_version" = null where "id" in (?, ?)`, [
+          first.c.id,
+          second.c.id,
+        ]);
         const current = new AuditRedactionService(() => em, audit);
         const failing = redactingService({
           redaction: {

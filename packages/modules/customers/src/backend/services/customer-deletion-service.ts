@@ -10,6 +10,7 @@ import {
   type CustomerAccountReadPort,
   type CustomerAccountRecord,
   type EmailDeliveryAnonymizationPort,
+  type OrganizationDetailsPort,
   type PersonalOrganizationPort,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
@@ -20,6 +21,28 @@ import {
 } from '@endora-commerce/platform/kernel';
 import type { CustomerAuthorityService } from './customer-authority-service.js';
 import type { ModerationActor } from './customer-moderation-service.js';
+
+/**
+ * Issue #3585 — the version of the rules {@link CustomerDeletionService} redacts
+ * a subject's audit history by: the targets it names and the
+ * `AuditRedactionPort` inputs it passes. `customer_accounts` records it on the
+ * account once a redaction has succeeded, and the sweep redacts every
+ * anonymized account below it again. **Raise it by one whenever those rules
+ * change**, and the accounts anonymized before the change are taken up with no
+ * other code.
+ *
+ * 1 — #3585: the network details of every row the subject caused, wherever it
+ * sits, and its personal organization's rows naming nobody.
+ */
+export const HISTORY_REDACTION_RULES_VERSION = 1;
+
+/**
+ * Issue #3585 — the most accounts anonymized under older rules one sweep
+ * redacts again. The tick runs once a day; a re-redaction is about a dozen
+ * indexed statements, so a batch is seconds of work beside the day's
+ * anonymizations, and a backlog of 15,000 accounts drains in a month.
+ */
+export const HISTORY_REDACTION_BATCH_SIZE = 500;
 
 /** One subject the sweep could not finish, and why. */
 export interface AnonymizationSweepFailure {
@@ -91,7 +114,10 @@ export class AnonymizationSweepError extends AggregateError {
 export class CustomerDeletionService {
   constructor(
     private readonly accounts: CustomerAccountReadPort,
-    private readonly accountWrites: Pick<CustomerAccountCommandPort, 'softDelete' | 'restore' | 'anonymize'>,
+    private readonly accountWrites: Pick<
+      CustomerAccountCommandPort,
+      'softDelete' | 'restore' | 'anonymize' | 'recordHistoryRedaction'
+    >,
     private readonly personalOrganizations: PersonalOrganizationPort,
     private readonly authority: CustomerAuthorityService,
     /**
@@ -164,6 +190,11 @@ export class CustomerDeletionService {
    * accounts at the same cutoff, then `organizations` for the personal
    * organisations an earlier rule left incompletely scrubbed (issue #923).
    *
+   * Issue #3585 — and `customer_accounts` again for the anonymized accounts
+   * whose history older redaction rules erased, so a re-redaction backlog is
+   * not taken for an idle tick. With nothing on any side it answers no, and
+   * the tick enters no scope.
+   *
    * It fails open: an organisation-side question that cannot be answered counts
    * as yes, so a failing probe may cost an audit row and can never skip a
    * finish. A module switched off is re-thrown — the sweep would fail closed on
@@ -171,6 +202,7 @@ export class CustomerDeletionService {
    */
   async hasDue(retentionDays: number, now: Date): Promise<boolean> {
     if (await this.accounts.hasDueForAnonymization(retentionCutoff(retentionDays, now))) return true;
+    if (await this.accounts.hasDueForHistoryRedaction(HISTORY_REDACTION_RULES_VERSION)) return true;
     try {
       return await this.personalOrganizations.hasIncompletelyScrubbed();
     } catch (error) {
@@ -183,7 +215,8 @@ export class CustomerDeletionService {
    * Permanently anonymizes every soft-deleted account whose retention window
    * has elapsed (`deletedAt + retentionDays < now`), and finishes every subject
    * an earlier run left incomplete. Returns the number of subjects processed,
-   * anonymised or finished. Called by the repeatable sweep worker.
+   * anonymised, finished or redacted again. Called by the repeatable sweep
+   * worker.
    *
    * **The work list is every subject not fully scrubbed under the current
    * rule (issue #923)**, not only the accounts never scrubbed: the accounts
@@ -197,19 +230,31 @@ export class CustomerDeletionService {
    * is not reached — the cascade is keyed on the account, and account rows
    * are only ever soft-deleted.
    *
+   * **Then one batch of accounts anonymized under older redaction rules
+   * (issue #3585)**: at most {@link HISTORY_REDACTION_BATCH_SIZE} anonymized
+   * accounts below {@link HISTORY_REDACTION_RULES_VERSION}, in id order, each
+   * not already on the work list. Each has its history redacted again by the
+   * current rules ({@link redactAgain}) and nothing else. There is no stored
+   * cursor: the version is written as each succeeds, which takes it off the
+   * list, so the next tick's batch starts where this one stopped. One that
+   * fails keeps its version and is first in the next tick's batch.
+   *
    * Each subject is its own unit: one that fails stays unfinished and is
    * retried on the next tick, and does not stop the subjects behind it. When
    * any failed, the sweep throws once at the end, naming the failed account
    * ids (never personal data), so the tick is recorded as failed. A module
-   * that is off while the work list is read fails the tick closed.
+   * that is off while a work list is read fails the tick closed.
    */
   async sweep(retentionDays: number, now: Date): Promise<number> {
     const work = await this.workList(retentionCutoff(retentionDays, now));
+    const redactAgain = (
+      await this.accounts.listDueForHistoryRedaction(HISTORY_REDACTION_RULES_VERSION, HISTORY_REDACTION_BATCH_SIZE)
+    ).filter((account) => !work.has(account.id));
     let completed = 0;
     const failures: AnonymizationSweepFailure[] = [];
-    for (const [customerAccountId, account] of work) {
+    const attempt = async (customerAccountId: string, step: () => Promise<void>): Promise<void> => {
       try {
-        await this.anonymizeOne(account);
+        await step();
         completed += 1;
       } catch (error) {
         // A module that is off fails the whole tick closed. Anything else is
@@ -218,8 +263,10 @@ export class CustomerDeletionService {
         rethrowIfModuleDisabled(error);
         failures.push({ customerAccountId, error });
       }
-    }
-    if (failures.length > 0) throw new AnonymizationSweepError(failures, work.size);
+    };
+    for (const [customerAccountId, account] of work) await attempt(customerAccountId, () => this.anonymizeOne(account));
+    for (const account of redactAgain) await attempt(account.id, () => this.redactAgain(account));
+    if (failures.length > 0) throw new AnonymizationSweepError(failures, work.size + redactAgain.length);
     return completed;
   }
 
@@ -264,8 +311,40 @@ export class CustomerDeletionService {
     if (account.anonymizedAt == null) await this.emailDeliveries.anonymizeForRecipient(account.email);
     // Issue #844 — and the history written about the subject is erased in place.
     await this.redactHistory(customerAccountId, organization?.id ?? null);
+    // Issue #3585 — the rules that erased it, written only once they succeeded.
+    await this.accountWrites.recordHistoryRedaction(customerAccountId, HISTORY_REDACTION_RULES_VERSION);
     // Last: `anonymizedAt` takes the account off the work list (issue #800).
     await this.accountWrites.anonymize(customerAccountId);
+  }
+
+  /**
+   * Issue #3585 — an account anonymized under older redaction rules: its
+   * history is redacted again with the same input a new anonymization passes,
+   * then the current version is written. No other step runs: no account or
+   * organization write, no address, cart or e-mail scrub, and
+   * `customer_account.anonymized.v1` is not announced again. A re-run that
+   * finds nothing to erase writes no `audit.redacted` row (the redaction
+   * writes its marker only on a run that changed something, or on a subject's
+   * first) and still raises the version.
+   */
+  private async redactAgain(account: CustomerAccountRecord): Promise<void> {
+    await this.redactHistory(account.id, await this.personalOrganizationOf(account));
+    await this.accountWrites.recordHistoryRedaction(account.id, HISTORY_REDACTION_RULES_VERSION);
+  }
+
+  /**
+   * The personal organization an anonymized account's history names, read
+   * without writing: the account's organization when it is personal and has
+   * no live member — the predicate by which `anonymizeIfOrphaned` answered it
+   * at anonymization. The organization row is soft-deleted, never removed, so
+   * an account anonymized long ago is still answered. A company organization,
+   * or one with a live member, answers `null`, and only the account is named.
+   */
+  private async personalOrganizationOf(account: CustomerAccountRecord): Promise<string | null> {
+    const organization = await this.history.organizations.findById(account.organizationId);
+    if (organization === null || !organization.isPersonal) return null;
+    const live = await this.accounts.listByOrganization(organization.id, { activeOnly: true });
+    return live.length === 0 ? organization.id : null;
   }
 
   /**
@@ -358,6 +437,11 @@ export interface AnonymizedHistoryDeps {
   readonly redaction: AuditRedactionPort;
   /** `addresses`' read: every address id of the personal organisation. */
   readonly addressReads: Pick<AddressReadPort, 'listIdsForOrganization'>;
+  /**
+   * Issue #3585 — `organizations`' row read: the personal organization of an
+   * account anonymized under older rules, without re-running its scrub.
+   */
+  readonly organizations: Pick<OrganizationDetailsPort, 'findById'>;
 }
 
 /**
