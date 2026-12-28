@@ -52,6 +52,30 @@ wyłączać**, aby nie kolidował z zewnętrzną usługą e-mail marketingu (Mai
   nie udało się żadnego; statystyki kampanii liczą nieudane wysyłki. Tuż przed każdym e-mailem worker
   jeszcze raz sprawdza odbiorcę: kto w międzyczasie opuścił newsletter albo czyj adres trafił na listę
   wykluczeń, nic nie dostaje i jest liczony jako **Pominięte**, co nie jest błędem.
+- **Zgoda a kanał sprzedaży** — zgodę marketingową daje się w jednym kanale sprzedaży, więc kampania
+  nigdy nie trafia do subskrybenta, który dał ją tylko w innych, niezależnie od wybranych odbiorców
+  i filtrów. Liczy się kanał sprzedaży kampanii, a gdy go nie ma — kanał domyślny. Subskrybent bez
+  zapisanej zgody marketingowej albo ze zgodą, której kanał nie jest znany, dostaje kampanię, chyba że
+  filtr kanału jest włączony.
+- **Filtry odbiorców** — dwa przełączniki w edytorze kampanii zawężają każdą grupę odbiorców, także
+  wybraną ręcznie. Oba są wyłączone, dopóki ich nie włączysz.
+  - **Według kanału sprzedaży** — tylko subskrybenci z aktywną zgodą marketingową daną w kanale
+    sprzedaży tej kampanii. Liczy się to, co zapisano przy zgodzie: późniejsze odpięcie lub wyłączenie
+    zgody niczego nie zmienia, a subskrybent wpisany przez operatora liczy się tylko wtedy, gdy
+    operator podał kanał i zgodę marketingową.
+  - **Według języka** — tylko subskrybenci, których język jest językiem kampanii.
+
+  Subskrybent bez takiego zapisu jest pomijany. Kanał zgody i język są zapisywane od wersji 0.118.0, a starsi
+  subskrybenci ich nie mają; zaimportowany albo zapisany, zanim zaczęto przechowywać zgody, może nie mieć
+  żadnej zgody marketingowej. Edytor na bieżąco pokazuje, do ilu subskrybentów trafi kampania i ilu
+  pominie, licząc każdego raz: ze zgodą tylko w innym kanale sprzedaży (także przy wyłączonych filtrach),
+  ze zgodą, której kanał nie jest znany, bez zapisanej zgody marketingowej i bez znanego języka.
+  Kampanii, której filtrów nikt nie spełnia, nie można wysłać ani zaplanować, a zaplanowanej nie można
+  zmienić tak, żeby nikt ich nie spełniał. Tak samo kampanii z filtrem
+  kanału, który usunięto lub wyłączono; jeśli stanie się to po zaplanowaniu, nic nie zostanie wysłane,
+  kampania skończy ze statusem **Nieudana**, a jej strona poda powód. Gdy o swojej godzinie nikt już nie spełnia
+  filtrów, kampania kończy jako **Wysłana** bez żadnego e-maila, a jej strona o tym mówi. Tuż przed każdym e-mailem zgoda i filtry
+  są sprawdzane jeszcze raz. Automatyzacje nie sprawdzają ani jednego, ani drugiego.
 - **Automatyzacja** — liniowa sekwencja kroków `send` / `wait N days`, uruchamiana dla odbiorców
   all / tag / tag-list. Kroki wysyłki korzystają z tego samego edytora e-maili. Model kroków
   zaprojektowano tak, by później można było dodać rozgałęzienia warunkowe bez przebudowy.
@@ -229,8 +253,10 @@ Każdy rekord zgody podaje **kanał sprzedaży**, w którym ją wyrażono: ten, 
 zapisie. Zgodę wyraża się osobno w każdym kanale, więc ta sama treść przyjęta w innym kanale jest
 osobnym rekordem i nie zastępuje pierwszego.
 
-Subskrybent ma **język**: język strony, na której się zapisał, jeśli kanał sprzedaży go ma. Liczy się
-ostatni zapis, który podaje język, a przy podwójnym potwierdzeniu — od chwili potwierdzenia. To nie to
+Subskrybent ma **język**: język strony, na której się zapisał, jeśli kanał sprzedaży go ma.
+Publiczny formularz ustawia go, gdy nie jest jeszcze znany. Znany zmienia dopiero po otwarciu linku z
+e-maila z potwierdzeniem, więc przy pojedynczej zgodzie, bez takiego linku, nie zmienia go nigdy. Zapis zalogowanego klienta we własnym koncie zmienia go, a przy podwójnym
+potwierdzeniu — od chwili potwierdzenia. To nie to
 samo, co język rekordu zgody: tam jest język pokazanej treści, który może być językiem domyślnym.
 
 Żadna z tych wartości nie jest zgadywana. *Nie zapisano* i *Nieznany* na stronie subskrybenta oznaczają,
@@ -425,8 +451,11 @@ Wysyłka działa na kolejkach Redis/BullMQ:
   Kampania przechowuje identyfikator swojego zadania (`dispatch_job_id`) i tylko to zadanie ją wysyła,
   dopóki kampania jest zaplanowana albo w trakcie wysyłki. Anulowana kampania nie zostanie więc wysłana, a
   zaplanowana ponownie wychodzi raz, w nowym czasie. Co dziesięć minut zadanie cykliczne dodaje do kolejki
-  kampanie, których zadanie przepadło. Kampania spóźniona wtedy o ponad 24 godziny nie jest wysyłana:
-  kończy ze stanem *failed*, a log ją podaje.
+  kampanie, których zadanie przepadło albo nie udało się po raz ostatni, zanim w kolejce znaleźli się
+  wszyscy odbiorcy, oraz te, których odbiorcy nadal czekają, a nie ma dla nich zadania wysyłki. Nikt nie
+  dostaje drugiego e-maila. Kampania spóźniona wtedy o ponad 24 godziny nie jest już wysyłana: odbiorcy, którzy
+  nadal czekają, dostają stan *failed*, kampania kończy jako *failed* albo *partially_failed*, a log ją
+  podaje.
 - `newsletter.send` — generuje i wysyła wiadomość do jednego odbiorcy, z ograniczeniem
   przepustowości workera wysyłki (`newsletter.rate_limit_per_second`). Rekord wysyłki ma w danej
   chwili tylko jedno wykonanie (`claim_token`, `claimed_until`: 15 minut), tylko ono zapisuje
@@ -519,6 +548,8 @@ zdaniem w języku operatora. Wartości, które to zdanie wymienia, są przekazyw
 | `NEWSLETTER_CAMPAIGN_NOT_EDITABLE` | 422 | Edycja kampanii, która nie jest wersją roboczą ani zaplanowaną | `campaignId`, `status` |
 | `NEWSLETTER_CAMPAIGN_NOT_CANCELLABLE` | 422 | Anulowanie kampanii, która nie jest wersją roboczą ani zaplanowaną | `campaignId`, `status` |
 | `NEWSLETTER_CAMPAIGN_NOT_SENDABLE` | 422 | Wysłanie albo zaplanowanie kampanii, która nie jest wersją roboczą ani zaplanowaną | `campaignId`, `status` |
+| `NEWSLETTER_CAMPAIGN_CHANNEL_UNAVAILABLE` | 422 | Wysłanie albo zaplanowanie kampanii z filtrem kanału sprzedaży, który usunięto lub wyłączono | `campaignId`, `salesChannelId` |
+| `NEWSLETTER_CAMPAIGN_AUDIENCE_EMPTY` | 422 | Wysłanie albo zaplanowanie kampanii, której filtrów nie spełnia żaden aktywny subskrybent | `campaignId` |
 | `NEWSLETTER_PROVIDER_NOT_CONFIGURED` | 422 | Wysyłka kampanii na instancji produkcyjnej, gdy nie wybrano działających poświadczeń e-mail (zob. *Dostawca wysyłki*) | — |
 | `NEWSLETTER_AUTOMATION_ACTIVE` | 422 | Edycja aktywnej automatyzacji; najpierw ją wstrzymaj | `automationId`, `status` |
 | `NEWSLETTER_CUSTOM_FIELD_KEY_TAKEN` | 409 | Utworzenie pola niestandardowego o istniejącym kluczu | `key` |
@@ -565,8 +596,8 @@ adres wznowił już po wysłaniu e-maila. Linki są podpisane kluczem
 Przycisk programu pocztowego wysyła `POST` pod adres linku do wypisania, z tokenem w adresie
 (`/api/v1/newsletter/unsubscribe?token=…`) i treścią formularza z RFC 8058. Nie wymaga sesji, działa też w
 kanale zamkniętym dla niezalogowanych i kończy tę samą subskrypcję co strona, do której prowadzi link.
-Odpowiedzią jest puste `200`, także po powtórnym kliknięciu i dla linku usuniętego subskrybenta. Otwarcie
-adresu metodą `GET` niczego nie zmienia: prowadzi na stronę.
+Odpowiedzią jest puste `200`, także po powtórnym kliknięciu i dla każdego linku, który niczego nie
+kończy: nieznanego albo usuniętego subskrybenta. Otwarcie adresu metodą `GET` niczego nie zmienia: prowadzi na stronę.
 
 - **E-mail musi być podpisany.** Programy pocztowe pokazują przycisk tylko przy wiadomości z podpisem DKIM,
   który obejmuje oba nagłówki. Podpisuje ją usługa pocztowa, przez którą wysyłasz; sprawdź w niej, czy
@@ -758,7 +789,7 @@ treści wiadomości.
 | Tag | `newsletter_tag.create`, `.update`, `.delete` | kod |
 | Pole własne | `newsletter_custom_field.create`, `.update`, `.delete` | klucz i typ |
 | Blok e-mail | `newsletter_email_block.create`, `.update`, `.delete` | kod, flagi „aktywny” i „systemowy”, wersję |
-| Kampania | `newsletter_campaign.create`, `.update`, `.send`, `.cancel` | status, rodzaj odbiorców i identyfikatory tagów, identyfikator kanału sprzedaży, język, to, czy śledzenie jest włączone, zaplanowany termin, wersję |
+| Kampania | `newsletter_campaign.create`, `.update`, `.send`, `.cancel` | status, rodzaj odbiorców i identyfikatory tagów, identyfikator kanału sprzedaży, język, to, czy każdy z filtrów odbiorców jest włączony, to, czy śledzenie jest włączone, zaplanowany termin, wersję |
 | Grupa kampanii | `newsletter_campaign.set_group` | liczbę członków przed zmianą i po niej |
 | Automatyzacja | `newsletter_automation.create`, `.update`, `.activate`, `.pause` | status, rodzaj wyzwalacza i identyfikatory tagów, identyfikator kanału sprzedaży, język, ustawienie ponownego uruchomienia, liczbę kroków, wersję |
 
@@ -766,7 +797,7 @@ treści wiadomości.
 razu albo w zaplanowanym terminie. Wpisy zapisane przed tą zmianą zachowują to, z czym zostały
 zapisane, więc mogą zawierać nazwę lub etykietę.
 
-## Akcje dostępne dla hooków
+## Akcje dostępne dla hooków {#hookable-actions}
 
 Inny moduł, na przykład moduł nakładkowy wdrożenia albo zainstalowany pakiet,
 może brać udział w zapisie do newslettera przez hook polecenia (command hook).
@@ -813,6 +844,26 @@ niestandardowego. Hook, który potrzebuje więcej, odczytuje subskrybenta przez
 Żaden wywołujący nie przekazuje jeszcze do tych zapisów danych rozszerzeń
 (`extensions`). Wypisanie, blokada po odbiciu lub skardze, dezaktywacja i
 usunięcie nie są dostępne dla hooków.
+
+## Zdarzenia {#events}
+
+Po zatwierdzeniu zapisu moduł emituje zdarzenie na szynie zdarzeń platformy. Nazwy
+są w `NEWSLETTER_EVENTS` z `@endora-commerce/contracts`:
+
+| Zdarzenie | Kiedy | Dane |
+| --- | --- | --- |
+| `newsletter.subscribed.v1` | Adres zapisuje się, po raz pierwszy albo ponownie. Przy double opt-in nowy adres jest tu zgłaszany ze statusem `pending`, a zapis adresu, który już subskrybuje, dopiero po otwarciu linku | `subscriberId`, `email`, `status` |
+| `newsletter.subscriber_confirmed.v1` | Subskrybent `pending` otwiera link potwierdzający (double opt-in) i staje się `active`. Ponowne otwarcie linku albo link zapisu, który już nie czeka, nie emituje niczego | `subscriberId`, `email`, `salesChannelId` (`null`, gdy subskrybent go nie ma) |
+| `newsletter.unsubscribed.v1` | Subskrybent się wypisuje | `subscriberId`, `email`, `reason` (albo `null`) |
+
+Aby reagować na każdego, kto właśnie subskrybuje, nasłuchuj `subscribed` ze
+statusem `active` **oraz** `subscriber_confirmed`. Aktywny subskrybent, który
+zapisuje się ponownie, jest znów zgłaszany przez `subscribed`, więc odbiorca musi
+przyjąć tego samego subskrybenta więcej niż raz.
+
+Zdarzenia są dostarczane w obrębie procesu i nie są przechowywane: zdarzenie
+przepada, gdy proces zatrzyma się w tej chwili. Do pracy, która nie może przepaść,
+użyj fazy `afterCommit` [akcji dostępnej dla hooków](#hookable-actions).
 
 ## Schemat
 

@@ -4,6 +4,9 @@ import { grossUnitPriceHalfUp, type ProductResolvedPrice, type ProductSummary } 
  * Issue #3160 — the schema.org `Offer` of a product page: the main price the page shows, and whether
  * it includes VAT.
  *
+ * It names no `availability` (issue #3572): stock is `inventory`'s, for the viewer's channel and
+ * warehouses, and the page that reads it adds what it shows.
+ *
  * The page leads with the gross in `gross_only` and `both` and with the net in `net_only`
  * (`BaseSalePriceBlock` in the reference storefront). The gross is the one that block shows: the
  * catalogue's net at the product's own VAT rate (`ProductSummary.vatRate`), rounded by
@@ -19,9 +22,8 @@ export function productOfferJsonLd(args: {
   price: ProductSummary['price'];
   displayMode: ProductResolvedPrice['displayMode'] | null | undefined;
   vatRate: number | null | undefined;
-  stockIndicator: ProductSummary['stockIndicator'];
 }): Record<string, unknown> | null {
-  const { price, displayMode, vatRate, stockIndicator } = args;
+  const { price, displayMode, vatRate } = args;
   if (!price || displayMode === 'none') return null;
   const gross =
     (displayMode === 'gross_only' || displayMode === 'both') &&
@@ -40,7 +42,6 @@ export function productOfferJsonLd(args: {
       priceCurrency: price.currency,
       valueAddedTaxIncluded: gross,
     },
-    availability: stockIndicator === 'out_of_stock' ? 'https://schema.org/OutOfStock' : 'https://schema.org/InStock',
   };
 }
 
@@ -55,7 +56,6 @@ export function withProductOfferJsonLd(product: {
   price: ProductSummary['price'];
   resolvedPrice?: ProductSummary['resolvedPrice'] | undefined;
   vatRate?: number | null | undefined;
-  stockIndicator: ProductSummary['stockIndicator'];
   structuredDataJsonLd: Record<string, unknown>;
 }): Record<string, unknown> {
   const { offers: _previous, ...rest } = product.structuredDataJsonLd;
@@ -63,7 +63,6 @@ export function withProductOfferJsonLd(product: {
     price: product.price,
     displayMode: product.resolvedPrice?.displayMode,
     vatRate: product.vatRate,
-    stockIndicator: product.stockIndicator,
   });
   return offer ? { ...rest, offers: offer } : rest;
 }

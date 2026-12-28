@@ -270,7 +270,10 @@ export function makeSubscribeSubscriberCommand(
         em.remove(suppressed);
       }
 
-      const language = applyLanguage(subscriber, plan.language);
+      // A public form does not say who fills it in: it names a language where none
+      // is known, and changes a known one only through a confirmation link.
+      const language =
+        plan.entry === 'public' && subscriber.language ? {} : applyLanguage(subscriber, plan.language);
       await mergeCustomFields(em, subscriber, plan.customFields);
       // The subscriber first: the tag bridge references it by a plain column,
       // so the unit of work has no relation to order the two inserts by.

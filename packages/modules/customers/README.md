@@ -34,8 +34,6 @@ Everything below is a **peer** dependency, so the application resolves exactly o
 **Third-party**
 
 - `@fastify/cookie` ^11
-- `@mikro-orm/core` ^7.2.11
-- `@mikro-orm/decorators` ^7.2.11
 - `@mikro-orm/migrations` ^7.2.11
 - `@mikro-orm/postgresql` ^7.2.11
 - `bullmq` ^6

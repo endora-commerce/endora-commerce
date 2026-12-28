@@ -8,9 +8,9 @@ import { renderWithI18n } from '../../helpers/render-with-i18n';
 /**
  * `specs/173-b2c-address-book-merge/` T-A1 (OD-6, FR-012) — the customer's
  * addresses card lists the book the customer orders from, the Organization's,
- * read-only, and then any personal-book row the release-1 retirement job
- * refused, with its reason. There is no add form: the personal book is retired
- * and the Organization's book is edited on its own page, which the card links to (#1294).
+ * read-only. There is no add form: the Organization's book is edited on its own
+ * page, which the card links to (#1294). Release 2 dropped the personal address
+ * book, so the card reads `{ organization }` and has no refused-rows section.
  */
 
 const getSpy = vi.fn();
@@ -62,23 +62,6 @@ const BOOK = {
       isDefault: true,
     },
   ],
-  personal: [
-    {
-      id: '00000000-0000-4000-8000-0000000000p1',
-      customerAccountId: CUSTOMER_ID,
-      kind: 'billing',
-      recipientName: 'Anna Stara',
-      street: 'ul. Stara 1',
-      city: 'Belgrade',
-      postalCode: '11000',
-      country: 'YU',
-      phone: null,
-      isDefault: false,
-      createdAt: '2026-01-01T00:00:00.000Z',
-      updatedAt: '2026-01-01T00:00:00.000Z',
-      mergeRefusal: 'DICTIONARY_ENTRY_INACTIVE',
-    },
-  ],
 };
 
 beforeEach(() => {
@@ -91,23 +74,22 @@ describe.each([
   { language: 'en', organizationBook: 'Organization address book', refused: 'Not moved from the personal address book' },
   { language: 'pl', organizationBook: 'Książka adresowa organizacji', refused: 'Nieprzeniesione z osobistej książki adresowej' },
 ] as const)('the customer addresses card ($language, T-A1)', ({ language, organizationBook, refused }) => {
-  it('lists the Organization book, then the refused rows with their reason, and has no form', async () => {
+  it('lists the Organization book, with no refused-rows section, and has no form', async () => {
     const view = renderWithI18n(<AddressesPanel customerId={CUSTOMER_ID} onChanged={() => undefined} />, bundle(language), {
       language,
     });
     await waitFor(() => expect(screen.getByText(/ul\. Długa 5/)).toBeTruthy());
     expect(getSpy).toHaveBeenCalledWith(`/api/v1/admin/customers/${CUSTOMER_ID}/addresses`);
     expect(screen.getByText(organizationBook)).toBeTruthy();
-    expect(screen.getByText(refused)).toBeTruthy();
-    expect(screen.getByText(/ul\. Stara 1/)).toBeTruthy();
-    expect(screen.getByText(/DICTIONARY_ENTRY_INACTIVE/)).toBeTruthy();
+    expect(screen.queryByText(refused)).toBeNull();
+    expect(view.container.textContent).not.toMatch(/personal address book|osobistej książki adresowej/i);
     // Read-only: no input, no select, no button.
     expect(view.container.querySelectorAll('input, select, textarea, button')).toHaveLength(0);
     expect(postSpy).not.toHaveBeenCalled();
   });
 
-  it('says the Organization book is empty, and shows no refused section when there is none', async () => {
-    getSpy.mockResolvedValue({ data: { organization: [], personal: [] } });
+  it('says the Organization book is empty', async () => {
+    getSpy.mockResolvedValue({ data: { organization: [] } });
     const view = renderWithI18n(<AddressesPanel customerId={CUSTOMER_ID} onChanged={() => undefined} />, bundle(language), {
       language,
     });

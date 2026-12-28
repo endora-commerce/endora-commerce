@@ -17,7 +17,7 @@ import { mayStartReturn, orderReturnAction, type OrderReturnAction } from '../..
 import { getMe } from '../../../../lib/api/account';
 import { memberSession } from '../../../../lib/commerce-permissions';
 import { orderBuyerActions } from '../../../../lib/orders/order-actions';
-import { getOrderTransferDetails, listMyOrderInvoices, invoiceDownloadUrl } from '../../../../lib/api/invoices';
+import { downloadLabelKey, getOrderTransferDetails, listMyOrderInvoices, invoiceDownloadUrl } from '../../../../lib/api/invoices';
 import { getSessionCookie } from '../../../../lib/session';
 import { getServerContext } from '../../../../lib/server-context';
 import { StorefrontApiError } from '../../../../lib/api/client';
@@ -282,7 +282,7 @@ export default async function OrderConfirmationPage({
             rel="noreferrer"
             className="btn btn--outline btn--sm"
           >
-            {format(t('account.order.downloadInvoice'), { number: inv.number })}
+            {format(t(downloadLabelKey(inv.kind)), { number: inv.number })}
           </a>
         ))}
         <LocalizedLink href="/orders" className="btn btn--ghost btn--sm">

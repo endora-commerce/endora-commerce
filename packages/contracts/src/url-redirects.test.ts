@@ -245,6 +245,13 @@ describe('UrlAddressSource (research R-19)', () => {
     expect(channel.changedIds?.('cms.page.updated.v1', {})).toEqual({ channelId: 'c-1' });
     expect(() => parseUrlAddressSource({ ...base, changedIds: ['a'] } as unknown as UrlAddressSource)).toThrow(/changedIds/);
   });
+
+  it('accepts a source with or without mayChangeCompiled, and refuses one that is not a method (T144)', () => {
+    expect(parseUrlAddressSource(base).mayChangeCompiled).toBeUndefined();
+    const narrowing: UrlAddressSource = { ...base, mayChangeCompiled: () => false };
+    expect(parseUrlAddressSource(narrowing)).toBe(narrowing);
+    expect(() => parseUrlAddressSource({ ...base, mayChangeCompiled: false } as unknown as UrlAddressSource)).toThrow(/mayChangeCompiled/);
+  });
 });
 
 describe('error codes', () => {

@@ -17,6 +17,7 @@ import {
 } from '../commands/warehouse.commands.js';
 import type { VisibilityPredicate } from '@endora-commerce/contracts';
 import { NO_PRODUCT_PREDICATE, clauseSql } from './admin-product-visibility.js';
+import { countedRows } from './stock-scope.js';
 
 export interface WarehouseContact {
   name?: string | null | undefined;
@@ -206,7 +207,7 @@ export class WarehouseService {
     const placeholders = ids.map(() => '?').join(', ');
     const [stockTotals, defaultCounts] = await Promise.all([
       em.execute(
-        `select warehouse_id, count(*) as products, sum(on_hand) as on_hand
+        `select warehouse_id, count(distinct product_id) as products, coalesce(sum(on_hand) filter (where ${countedRows('stock_levels')}), 0) as on_hand
            from stock_levels
           where warehouse_id in (${placeholders})${only.sql}
           group by warehouse_id`,

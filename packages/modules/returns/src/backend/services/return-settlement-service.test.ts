@@ -725,6 +725,7 @@ describe('ReturnSettlementService — the deduction it stores (#2787, PR 3)', ()
         issueForReturn: vi.fn(async () => ({ id: 'eeeeeeee-0000-4000-8000-0000000000d1', number: 'NK 1/2026' })),
       },
       debitNoteAvailable: vi.fn(() => true),
+      emailDebitNote: vi.fn(),
     };
     const service = new ReturnSettlementService(deps as unknown as ReturnSettlementServiceDeps);
     return { service, rc, items, audited, deps };
@@ -827,6 +828,30 @@ describe('ReturnSettlementService — the deduction it stores (#2787, PR 3)', ()
         debitNote: 'issued',
         debitNoteId: 'eeeeeeee-0000-4000-8000-0000000000d1',
       });
+    });
+
+    it('mails the note only once the case is settled (#3284)', async () => {
+      const { service, rc, deps, audited } = settled();
+      deps.emailDebitNote.mockImplementation(() => void expect(audited.map((a) => a.action)).toContain('return.settled'));
+      await settle(service, DAMAGES);
+      expect(deps.emailDebitNote).toHaveBeenCalledExactlyOnceWith(rc);
+    });
+
+    it('mails no note when the settlement does not commit, or the note was not issued (#3284)', async () => {
+      const broken = settled();
+      const run = broken.deps.commandBus.run.getMockImplementation()!;
+      broken.deps.commandBus.run.mockImplementation(async (cmd) => {
+        if (cmd.action === 'return.settled') throw new Error('the transition failed');
+        return run(cmd);
+      });
+      await expect(settle(broken.service, DAMAGES)).rejects.toThrow('the transition failed');
+      expect(broken.deps.debitNote.issueForReturn).toHaveBeenCalled();
+      expect(broken.deps.emailDebitNote).not.toHaveBeenCalled();
+
+      const { service, deps } = settled();
+      deps.debitNote.issueForReturn.mockRejectedValueOnce(new Error('numbering down'));
+      await settle(service, DAMAGES);
+      expect(deps.emailDebitNote).not.toHaveBeenCalled();
     });
 
     it('marks the note of a refused parcel as one', async () => {

@@ -262,11 +262,11 @@ function campaignService(h: ReturnType<typeof harness>, extra: { plans?: Partial
   return new NewsletterCampaignService({
     emFactory: h.emFactory,
     commandBus: h.commandBus,
-    audience: { count: async () => 7 },
+    audience: { estimate: async () => ({ count: 7, leftOut: { otherChannel: 0, channelUnknown: 0, consentMissing: 0, languageUnknown: 0 } }) },
     dispatch: { dispatchCampaign: async () => undefined } as unknown as NewsletterCampaignDispatchService,
     content: new NewsletterContentService(),
     isProviderConfigured: async () => extra.configured ?? true,
-    plans: { enqueue: async () => undefined, remove: async () => undefined, isPending: async () => true, ...extra.plans },
+    plans: { enqueue: async () => undefined, remove: async () => undefined, stateOf: async () => 'pending', hasSend: async () => true, ...extra.plans },
   });
 }
 

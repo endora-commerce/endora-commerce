@@ -291,6 +291,11 @@ channel's map is compiled. A rule answers before anything else the storefront do
 — the language redirect, the sign-in page of a closed shop, the blog's own redirects — so an old
 address takes one redirect to its target.
 
+A change to a target is compiled the same way when it can move the target's address or change who
+may see it: its URL key, status, sales channels or audience. A change to a product's texts, images,
+stock or prices compiles nothing. A product whose publication period begins or ends by itself is
+noticed within about five minutes.
+
 - **Redirects.** A `301`, `302`, `307` or `308` rule answers with that status and the target as
   `Location`. A permanent answer may be kept by a cache for an hour, per channel
   (`Vary: X-Sales-Channel`); a temporary one is not kept, and neither is an automatic redirect (see
@@ -618,7 +623,7 @@ values before and after.
 | `POST /rules/validate` | `url_redirects:read` | Every refusal and warning a save would meet, and the normalised source; writes nothing |
 | `POST /rules/check-url` | `url_redirects:read` | Which rule answers an address on a channel, what it does, and whether the address is a live page |
 | `GET /target-entity-types` | `url_redirects:read` | The entity types a rule's target may name: those registered by modules that are switched on |
-| `GET /channels` | `url_redirects:read` | Each channel's last compile: revision, time, counts, limits in use, and its warnings, each naming the rule by its source and language |
+| `GET /channels` | `url_redirects:read` | Each channel's last compile: revision, time, counts, limits in use, since when its compile fails (`failedSince`, `null` once one succeeds), and its warnings, each naming the rule by its source and language |
 | `GET /imports` | `url_redirects:read` | The applied imports, newest first: file name, time, counts, and whether each can still be undone |
 | `POST /imports/:id/revert` | `url_redirects:write` | Undo an import: `{ reverted, conflicts: [{ ruleId, sourceDisplay, reason }] }` |
 | `GET /operations` | `url_redirects:read` | The bulk deletions that can still be undone, newest first: time, administrator (`requestedByAdminUserId` and `requestedByName`), count, `undoStatus`, the last undo's conflicts and `expiresAt`; 50 per page, at most 200, with a `cursor` |
@@ -730,7 +735,9 @@ offers *URL redirects*, *New URL redirect*, *Addresses not found* and *Redirect 
   against the per-channel limits, marked *Near the limit* from 90 %, and its warnings, each
   linking to its rule by the rule's old address and language. A warning about the whole channel,
   or about a rule deleted since, has no link. Warnings beyond those listed link to the rules list
-  for that channel.
+  for that channel. A channel whose compile fails says since when. The redirects applied before keep
+  working, and the compile is tried again every 15 minutes and after each change; a message that
+  stays for an hour is one for whoever runs the platform, who finds the cause in the backend's log.
 - **Tester** checks a list of old addresses against the rules, or against a storefront, and shows
   where each one ends — see *Redirect tester*.
 - **Imports** lists the applied files, newest first, with their counts, and undoes one after a
