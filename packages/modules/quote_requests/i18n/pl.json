@@ -459,7 +459,7 @@
   "base.create.separatorRemove": "Usuń nagłówek {title}",
   "base.choice.legend": "Oferta bazowa {id}",
   "base.choice.close": "Zamknij ofertę {id}, gdy ta oferta zostanie udostępniona",
-  "base.choice.closeHint": "Zmieni status na Zastąpione i klient nie będzie mógł jej zaakceptować ani zamówić. Do tego czasu pozostaje ważna.",
+  "base.choice.closeHint": "Zmieni status na Zastąpione i klient nie będzie mógł jej zaakceptować ani zamówić.",
   "base.choice.keep": "Zostaw ofertę {id} otwartą",
   "base.choice.keepHint": "Klient może zaakceptować i zamówić obie oferty.",
   "base.choice.closed": "Oferta {id} jest już zamknięta ({status}); jej status się nie zmieni.",
