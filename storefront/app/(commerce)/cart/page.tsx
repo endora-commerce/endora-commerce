@@ -346,6 +346,7 @@ export default async function CartPage({
             productName: d.productName,
             reason: d.reason,
             minimum: d.minimum,
+            message: d.message,
           }))}
           strings={strings.dropped}
         />

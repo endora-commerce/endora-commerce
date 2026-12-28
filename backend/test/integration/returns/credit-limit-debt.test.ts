@@ -101,6 +101,8 @@ describe('returns — an order still owed on a credit limit (#3377)', () => {
     const row = await inScope(() => h.em().fork().findOneOrFail(Refund, { returnCaseId: caseId }));
     return { state: row.settlementState, amount: row.amount, topup: row.creditLimitTopupApplied };
   };
+  const payoutOf = async (caseId: string) =>
+    ((await admin('GET', `/api/v1/admin/returns/${caseId}`)).json() as { data: ReturnCaseDetail }).data.refundPayout;
   const markPaid = async (orderId: string) => {
     const res = await admin('POST', `/api/v1/admin/orders/${orderId}/payment-status`, { to: 'paid' });
     expect(res.statusCode, res.body).toBe(200);
@@ -118,6 +120,8 @@ describe('returns — an order still owed on a credit limit (#3377)', () => {
     expect(res.statusCode, res.body).toBe(200);
     expect(await standing(orderId)).toEqual({ granted: '1000.00', owed: '200.00', status: 'active', reason: null, available: 800 });
     expect(await refundOf(first)).toEqual({ state: 'issued', amount: '100.00', topup });
+    // Issue #905 — all of it lowered the debt, so nobody sends anything.
+    expect(await payoutOf(first)).toBeUndefined();
 
     // A second return takes the rest, and the reservation ends with it.
     const second = await received(orderId, orderItemId, 2);
@@ -165,6 +169,7 @@ describe('returns — an order still owed on a credit limit (#3377)', () => {
     expect(refund).toHaveBeenCalledWith(expect.objectContaining({ amount: 30 }));
     expect(await standing(b.orderId)).toMatchObject({ granted: '1030.00', owed: '0.00' });
     expect(await refundOf(caseId)).toMatchObject({ amount: '100.00' });
+    expect(await payoutOf(caseId)).toMatchObject({ amount: 30, paidOutAt: null });
   });
 
   it.each([

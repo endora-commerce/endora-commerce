@@ -318,6 +318,11 @@ const cartDroppedLineSchema = z.object({
   reason: cartDroppedLineReasonSchema,
   /** Feature 155 — the minimum a `below_minimum` line missed. */
   minimum: z.number().int().positive().optional(),
+  /**
+   * Issue #2143 — why the line was left out, in the language of the response, for a client that has no wording of
+   * its own for the reason. Absent when the module has no sentence for it.
+   */
+  message: z.string().optional(),
 });
 
 /** Feature 045 — one applied promotion's contribution to the cart discount. */

@@ -51,6 +51,7 @@ function realDispatch(over: Partial<DispatchDeps> = {}): ReturnsNotificationDisp
     debitNoteEmail: vi.fn(async () => true),
     guestLinks: { verificationToken: (id: string) => `sealed-${id}`, trackingToken: (id: string, v: number) => `track-${id}-${v}` },
     storefrontOrigin: async () => '',
+    shopContact: async () => '',
     adminBaseUrl: null,
     log: () => undefined,
     ...over,

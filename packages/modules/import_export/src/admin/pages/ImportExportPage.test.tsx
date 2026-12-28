@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
@@ -447,14 +447,34 @@ describe('the card the address names', () => {
     await waitFor(() => expect(document.querySelector('[data-entity="categories"]')).not.toBeNull());
   }
 
+  /**
+   * The card scrolls and takes focus in an effect that runs after it is in the document, so its presence
+   * proves nothing about the effect. This lets every pending effect run before a test reads the result.
+   */
+  async function settle(): Promise<void> {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  }
+
   it('is scrolled to and takes focus once the cards are there', async () => {
     await open('/import-export#categories');
+    await waitFor(() => expect(scrolled).toEqual(['categories']));
+    expect((document.activeElement as HTMLElement).dataset['entity']).toBe('categories');
+  });
+
+  // The cases below read "nothing happened". They mean something only if the effect has had its chance by
+  // then, so this one holds `settle()` to that: without waiting further, the addressed card has already acted.
+  it('has scrolled and taken focus by the time the page has settled', async () => {
+    await open('/import-export#categories');
+    await settle();
     expect(scrolled).toEqual(['categories']);
     expect((document.activeElement as HTMLElement).dataset['entity']).toBe('categories');
   });
 
   it.each(['/import-export', '/import-export#gone'])('is none for %s: the page opens at its top', async (address) => {
     await open(address);
+    await settle();
     expect(scrolled).toEqual([]);
     expect(document.activeElement).toBe(document.body);
   });

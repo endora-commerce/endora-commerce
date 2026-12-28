@@ -1297,6 +1297,19 @@ details. `invoices` answers which over `orderTransferDetailsPort`; with that mod
 says that the shop sends them. It is part of `order.paymentLine`, so an edited template that holds
 the *Payment method* block or that variable shows it too. Every copy of the e-mail carries it.
 
+A consumer's order has a button that opens the form to withdraw from the contract for that order,
+after signing in. Its address is the variable `order.withdrawalUrl`, which is empty for a company's
+order, and then the button is left out. `returns` answers it over `withdrawalFunctionReadPort`; with
+that module off the variable is empty.
+
+**If you changed the text of this e-mail,** the button is not in it. The law asks for the withdrawal
+function to be easy to find for as long as the period runs, so add it: a *Button* block labelled
+*Withdraw from contract here* with the address
+
+```text
+{{var order.withdrawalUrl}}
+```
+
 ## The language of an order {#order-language}
 
 An order records the language it was placed in (`orders.language`, `OrderRecord.language`): the
@@ -1341,7 +1354,11 @@ no company name, no tax ID — unless the buyer ticks *I need a company invoice*
 at checkout and types the company's name and NIP, which are then validated as
 at company registration. The invoice, its PDF, the confirmation e-mail and the
 order screen print a tax-ID line only when the order carries one. An order
-keeps the snapshot it was placed with. The admin order screen's *Organization*
+keeps the snapshot it was placed with. It also records, when it is placed, whether
+the Organization was a personal one and whether the billing data held a tax ID
+(`orders.placed_by_personal_account`, `placed_with_tax_id`; empty on orders placed
+before they existed). `returns` decides by them whether a consumer may withdraw, so
+a later change of the account changes nothing. The admin order screen's *Organization*
 panel likewise prints no tax ID for a personal Organization and labels it
 *Individual customer* instead: the admin order reply carries
 `organization.taxId: null` and `organization.isPersonal: true` for it.
