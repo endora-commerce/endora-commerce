@@ -88,8 +88,32 @@ export function pickContentLanguage<S extends string>(
   return null;
 }
 
+/**
+ * The stored body the editor opens with (issue #3241): one in the operator's language, else one in
+ * the sales channel's default content language, by its exact tag before one of the same primary
+ * language. Only a body that is stored and may be edited counts, so nobody starts on another
+ * language's text under a wrong name. `null` when neither has one.
+ */
+export function openingContentLanguage(
+  stored: readonly string[],
+  editable: readonly string[],
+  operator: string | null | undefined,
+  channelDefault: string | null | undefined,
+): string | null {
+  const bodies = stored.filter((tag) => editable.includes(tag));
+  for (const wanted of [operator, channelDefault]) {
+    if (!wanted) continue;
+    const pick = acrossScopes([{ scope: 'stored', languages: bodies }], wanted);
+    if (pick) return pick.language;
+  }
+  return null;
+}
+
 /** The content languages one sales channel offers: its default and its list. */
 export interface ChannelContentLanguages {
+  readonly id?: string;
+  /** The shop's default channel, which answers for the e-mails of all channels. */
+  readonly systemDefault?: boolean;
   readonly defaultLanguage: string;
   readonly languages: readonly string[];
 }

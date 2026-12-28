@@ -72,7 +72,11 @@ Edytor e-maili transakcyjnych (i newslettera) korzysta ze wspólnego `EmailEdito
   włączony na ekranie Języki, nazwane w języku administratora; zapis w innym języku jest odrzucany
   z `422 VALIDATION_FAILED`, a odpowiedź ze szczegółami podaje oferowane języki jako
   `editableLanguages`. Wariant regionalny bez własnej treści (`de-AT`) otwiera się z treścią swojego
-  języka głównego (`de-DE`), którą do czasu zapisu dostają też jego odbiorcy. Inaczej niż
+  języka głównego (`de-DE`), którą do czasu zapisu dostają też jego odbiorcy. Edytor otwiera się
+  w języku administratora, jeśli e-mail ma w nim treść, a w przeciwnym razie w domyślnym języku treści
+  kanału sprzedaży (dla wszystkich kanałów: domyślnego kanału sklepu) albo w pierwszym języku e-maila.
+  To tylko wybór tego, co widać na początku; język zapisu i wysyłki się nie zmienia. Edytory bloku
+  e-maila i szablonu e-maila tak samo otwierają się w języku administratora. Inaczej niż
   w edytorach CMS i bloga nie ma tu zwijanego panelu ustawień — te trzy pola mówią, która wiadomość
   jest w obszarze roboczym, albo są jej częścią, więc nigdy nie są ukrywane. Edytory bloku e-maila
   i szablonu e-maila korzystają z tego samego układu z samym polem **Język**.

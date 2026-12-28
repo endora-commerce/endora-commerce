@@ -2,9 +2,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import type { Data } from '@puckeditor/core';
 import type { EmailBlockDetail, EmailTemplateDetail } from '@endora-commerce/contracts';
-import { isDraftEqual, useAuth } from '@endora-commerce/admin-kit/lib';
+import { isDraftEqual, preferredContentLanguage, useAuth } from '@endora-commerce/admin-kit/lib';
 import { UnsavedChangesHint, useUnsavedChangesGuard } from '@endora-commerce/admin-kit/components';
-import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { Alert, AlertDescription, Label, PageHeader, SaveButtonGroup, Select } from '@endora-commerce/admin-kit/ui';
 import { transactionalEmailsClient } from '../api/transactional-emails-client.js';
 import {
@@ -35,6 +35,7 @@ export interface EmailFragmentEditorProps {
  */
 export function EmailFragmentEditor({ kind }: EmailFragmentEditorProps): React.ReactElement {
   const t = useTranslation('transactional_emails');
+  const { language: adminLanguage } = useTranslationContext();
   const { id = '' } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { hasPermission } = useAuth();
@@ -54,13 +55,15 @@ export function EmailFragmentEditor({ kind }: EmailFragmentEditorProps): React.R
         ? await transactionalEmailsClient.getBlock(id)
         : await transactionalEmailsClient.getTemplate(id);
       setDetail(d);
-      const firstLang = language || d.languages[0] || 'en-US';
+      // Issue #3241 — the operator's own language where the content exists in it.
+      const written = d.languages.filter((code) => d.content[code] !== undefined);
+      const firstLang = language || preferredContentLanguage(written, adminLanguage) || d.languages[0] || 'en-US';
       setLanguage(firstLang);
       setContent((d.content[firstLang] as Data) ?? emptyData);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
-  }, [id, kind, language]);
+  }, [id, kind, language, adminLanguage]);
 
   useEffect(() => {
     void load();

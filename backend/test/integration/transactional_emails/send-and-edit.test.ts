@@ -56,6 +56,24 @@ describe('transactional emails — edit + send (US1)', () => {
     expect(items.some((i) => i.code === 'order_confirmation')).toBe(true);
   });
 
+  it('opens in the operator’s language, and a named language still wins (#3241)', async () => {
+    const open = async (query: string, language: string): Promise<{ scope: { language: string }; effective: { subject: string } }> => {
+      const res = await h.app.inject({
+        method: 'GET',
+        url: `${BASE}/order_confirmation${query}`,
+        cookies: ADMIN_COOKIE,
+        headers: { 'accept-language': language },
+      });
+      expect(res.statusCode).toBe(200);
+      return (res.json() as { data: { scope: { language: string }; effective: { subject: string } } }).data;
+    };
+    const polish = await open('', 'pl');
+    expect(polish.scope.language).toBe('pl-PL');
+    expect(polish.effective.subject).toBe((await open('?language=pl-PL', 'en')).effective.subject);
+    expect((await open('', 'en')).scope.language).toBe('en-US');
+    expect((await open('?language=en-US', 'pl')).scope.language).toBe('en-US');
+  });
+
   it('returns the module default before any customization', async () => {
     // Order-independent: ensure no global override exists first (shared test DB).
     await h.app.inject({
