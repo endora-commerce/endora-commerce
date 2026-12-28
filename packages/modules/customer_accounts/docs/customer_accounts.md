@@ -267,6 +267,7 @@ Resolve it per use with
 | `setPreferredLanguage(id, { language }, options?)` | `customer_account.set_preferred_language` | — (the buyer's own account page) |
 | `removeMember(id, options?)` | `customer_account.remove_member` | `DELETE /api/v1/admin/organizations/:id/members/:customerAccountId` |
 | `anonymize(id, options?)` | `customer_account.anonymized` | — (the retention sweep) |
+| `recordHistoryRedaction(id, version, options?)` | `customer_account.history_redaction_recorded` | — (the retention sweep, once it redacted the account's history) |
 
 **One write path.** The admin endpoints of `customers` and `organizations` call
 this port, so an operator's click and a server-side call run the same Command:

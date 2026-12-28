@@ -33,7 +33,8 @@ export class CustomerAccount {
     | 'blockedByCustomerAccountId'
     | 'deletionRequestedByAdminUserId'
     | 'anonymizedAt'
-    | 'preferredLanguage';
+    | 'preferredLanguage'
+    | 'historyRedactionVersion';
 
   @PrimaryKey({ type: 'uuid' })
   id: string = randomUUID();
@@ -220,4 +221,15 @@ export class CustomerAccount {
    */
   @Property({ type: 'string', length: 35, nullable: true })
   preferredLanguage?: string | null;
+
+  /**
+   * Issue #3585 — the version of the redaction rules that last erased this
+   * account's audit history, which `customers`' retention sweep writes through
+   * `customer_account.history_redaction_recorded` once a redaction succeeded.
+   * `null` means never, or before versioning. An anonymized account below the
+   * sweep's current version is redacted again
+   * (`services/history-redaction-work.ts`).
+   */
+  @Property({ type: 'smallint', nullable: true })
+  historyRedactionVersion?: number | null;
 }

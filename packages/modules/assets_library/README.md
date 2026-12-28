@@ -43,7 +43,7 @@ Everything below is a **peer** dependency, so the application resolves exactly o
 - `bullmq` ^6
 - `fastify` ^5.11.0
 - `file-type` ^22
-- `ioredis` ^5
+- `ioredis` ^6
 - `lucide-react` ^1 — *optional*
 - `react` ^19 — *optional*
 

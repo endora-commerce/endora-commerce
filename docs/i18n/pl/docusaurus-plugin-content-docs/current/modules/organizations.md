@@ -2155,7 +2155,10 @@ Mechanizm scalania należy do platformy, a ten moduł obsługuje w nim typ rekor
 `organization`. Każdy inny moduł przenosi własne rekordy wskazujące na duplikat, we własnym
 kroku i własnymi audytowanymi poleceniami. Dopóki każdy moduł z takim odwołaniem nie zadeklaruje,
 co dzieje się z jego rekordami, podgląd działa, a rozpoczęcie scalania jest odrzucane kodem
-`409 RECORD_MERGE_PARTICIPATION_INCOMPLETE` z listą modułów w `details.modules`.
+`409 RECORD_MERGE_PARTICIPATION_INCOMPLETE` z listą modułów w `details.modules` i każdym
+niezadeklarowanym odwołaniem w `details.references` (`module`, `entity`, `property`). Dotyczy to
+też tabel własnych modułów nakładkowych instancji oraz klucza każdej tabeli pobocznej
+organizacji.
 
 Jak operator scala organizacje, śledzi scalanie i je wznawia w panelu administracyjnym, opisuje
 [przewodnik po scalaniu](./organization-merge.md).

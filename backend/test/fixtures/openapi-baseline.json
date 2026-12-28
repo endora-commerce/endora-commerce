@@ -10227,6 +10227,15 @@
         }
       }
     },
+    "/api/v1/admin/url-redirects/rules/bulk/validate": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/url-redirects/rules/check-url": {
       "post": {
         "responses": {
