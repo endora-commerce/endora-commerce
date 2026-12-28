@@ -234,17 +234,19 @@ export function AnalyticsPage(): ReactNode {
             {t('analytics.stall.title')}
           </h2>
           <p className="text-sm text-muted-foreground">{t('analytics.stall.dayNote')}</p>
-          {firstRecordedAt ? (
-            <p className="text-sm text-muted-foreground">
-              {t('analytics.stall.recordedFrom', {
-                date: calendarDateLabel(calendarDateIn(firstRecordedAt, timeZone), language),
-              })}
-            </p>
-          ) : null}
+          {/* The line's height is kept while it has no date yet, so the cards under it do not jump. */}
+          <p className="min-h-5 text-sm text-muted-foreground">
+            {firstRecordedAt
+              ? t('analytics.stall.recordedFrom', {
+                  date: calendarDateLabel(calendarDateIn(firstRecordedAt, timeZone), language),
+                })
+              : null}
+          </p>
         </div>
         <div className="grid gap-6 lg:grid-cols-2">
-          <StalledNowCard filters={valid ? nowFilters : null} statuses={statuses} />
-          <StallTrendCard filters={filters} onFirstRecorded={reportFirstRecorded} />
+          {/* Stalled now does not take the range, so it answers whatever the range fields hold. */}
+          <StalledNowCard filters={nowFilters} statuses={statuses} />
+          <StallTrendCard filters={filters} statuses={statuses} timeZone={timeZone} onFirstRecorded={reportFirstRecorded} />
           <StallOutcomesCard filters={filters} statuses={statuses} firstRecordedAt={firstRecordedAt} />
         </div>
       </section>

@@ -1466,7 +1466,7 @@ counted from the moment an opportunity entered its status.
 | --- | --- | --- |
 | Stalled now | How many open opportunities are stalled, how many are overdue and how many are both, with their value. | The open opportunities as they are **now**. The range does not narrow it; the sales channel and the sales rep do. |
 | Stalls over time | How many opportunities stalled per day — per month for a range longer than 62 days — those that crossed their threshold apart from those recorded quietly, with their value when they stalled. | Every stall recorded in the range. An opportunity that stalled twice counts twice. |
-| After stalling | What became of each opportunity that stalled: won, lost, closed, moved on to another status (or left the status and came back), or still stalled in the same stay. | Every opportunity with a stall recorded in the range, once, by its first stall in it, at its value then. |
+| After stalling | What became of each opportunity that stalled: won, lost, closed with no outcome, moved on to another status (or left the status and came back), or still stalled in the same stay. | Every opportunity with a stall recorded in the range, once, by its first stall in it, at its value then. |
 
 *Stalled now* and *After stalling* can be broken down by **status**, **sales
 rep**, **source** or **organization**; the chosen breakdown is the figure's own
@@ -1485,7 +1485,11 @@ value × the win probability of the status — the status's probability now in
 *Stalled now*, and the one recorded when the opportunity stalled in the other
 two. It covers only the opportunities whose status has a probability, and says
 how many have none. While no status in a figure has a probability, there is no
-weighted value at all — not a 0 — and the figure says where to set one. Values
+weighted value at all — not a 0 — and the figure says so, with a link to the
+workflow for whoever may change it. While no status has an alert threshold,
+nothing can stall: the figures say so instead of "nothing is stalled", with the
+same link, and *Stalls over time* shades the days before the first recorded
+stall as not recorded. Values
 are per currency, as everywhere on the screen.
 
 **What history from before stalls were recorded cannot show.** A stall is

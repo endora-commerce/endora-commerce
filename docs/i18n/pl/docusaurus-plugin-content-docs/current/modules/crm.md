@@ -1526,7 +1526,7 @@ ten sam okres 24 godzin liczony od chwili, w której szansa weszła w status.
 | --- | --- | --- |
 | Utknięte teraz | Ile otwartych szans utknęło, ile jest po terminie, a ile jedno i drugie, wraz z ich wartością. | Otwarte szanse w ich **obecnym** stanie. Zakres go nie zawęża; kanał sprzedaży i handlowiec — tak. |
 | Utknięcia w czasie | Ile szans utknęło dzień po dniu — miesiąc po miesiącu dla zakresu dłuższego niż 62 dni — osobno te, które przekroczyły próg, i te zapisane bez powiadomienia, wraz z ich wartością w chwili utknięcia. | Każde utknięcie zapisane w zakresie. Szansa, która utknęła dwa razy, jest liczona dwa razy. |
-| Po utknięciu | Co się stało z każdą szansą, która utknęła: wygrana, przegrana, zamknięta, przeszła do innego statusu (albo wyszła ze statusu i do niego wróciła) albo nadal tkwi w tym samym pobycie. | Każda szansa z utknięciem zapisanym w zakresie, raz, według jej pierwszego utknięcia w nim i jej ówczesnej wartości. |
+| Po utknięciu | Co się stało z każdą szansą, która utknęła: wygrana, przegrana, zamknięta bez wyniku, przeszła do innego statusu (albo wyszła ze statusu i do niego wróciła) albo nadal tkwi w tym samym pobycie. | Każda szansa z utknięciem zapisanym w zakresie, raz, według jej pierwszego utknięcia w nim i jej ówczesnej wartości. |
 
 *Utknięte teraz* i *Po utknięciu* można podzielić według **statusu**,
 **handlowca**, **źródła** albo **organizacji**; wybrany podział należy do
@@ -1544,8 +1544,11 @@ wartość × prawdopodobieństwo wygranej statusu — obecne prawdopodobieństwo
 statusu w *Utknięte teraz*, a w pozostałych dwóch to zapisane w chwili
 utknięcia. Obejmuje tylko szanse, których status ma prawdopodobieństwo, i podaje,
 ile ich nie ma. Dopóki żaden status we wskaźniku nie ma prawdopodobieństwa,
-wartości ważonej nie ma wcale — nie jest to 0 — a wskaźnik mówi, gdzie je
-ustawić. Wartości są podawane dla każdej waluty osobno, jak wszędzie na tym
+wartości ważonej nie ma wcale — nie jest to 0 — a wskaźnik to mówi, z
+odnośnikiem do przepływu dla tego, kto może go zmienić. Dopóki żaden status nie
+ma progu alertu, nic nie może utknąć: wskaźniki mówią to zamiast „nic nie
+utknęło”, z tym samym odnośnikiem, a *Utknięcia w czasie* zacieniają dni przed
+pierwszym zapisanym utknięciem jako niezapisywane. Wartości są podawane dla każdej waluty osobno, jak wszędzie na tym
 ekranie.
 
 **Czego nie pokaże historia sprzed zapisywania utknięć.** Utknięcie jest

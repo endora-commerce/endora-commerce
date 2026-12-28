@@ -291,7 +291,7 @@ first** (record the failing run in the commit message or PR description). Each P
   `registered-bundles-shape.test.ts` went red on *stuck*, an English word no `en.json` uses: added to its allowlist.
 - [x] T113 [US5] i18n: every PR-2 key of `contracts/admin-ui.md` §5, en + pl. The two *Time in status* columns and its note
   sit in that card's existing namespace (`analytics.status.col.threshold`, `analytics.status.col.overThreshold`,
-  `analytics.status.thresholdNote`). `workflow.field.winProbabilityHint` says again that the probability weights the
+  `analytics.status.thresholdNote`); §5 now names them so. `workflow.field.winProbabilityHint` says again that the probability weights the
   stall analytics values. No separate red run: the bundle shape is held by `CRMP/src/admin/index.test.ts` (whose key-family
   case was extended for `analytics.stall.groupBy.*` and `analytics.stall.outcome.*`) and by T110's tests.
 
@@ -304,8 +304,18 @@ first** (record the failing run in the commit message or PR description). Each P
 
 ### Verification (PR 2)
 
-- [ ] T139 As T059, for PR 2's files; designer review of the analytics section. Verification done 2026-12-28 (see the
-  pull request); **designer review pending** (the owner runs it).
+- [x] T139 As T059, for PR 2's files; designer review of the analytics section. Verification done 2026-12-28. Designer
+  review done 2026-12-28 and applied, each finding failing first in `admin/test/modules/crm/stall-analytics.test.tsx`
+  (14 red) and, for the kit, `admin/test/kit/kit-analytics.test.tsx` (4 red): the three figures full width with a
+  keyboard-scrollable, named table; the no-threshold empty state of the stalled list (with its *Set alert thresholds*
+  link for `crm:configure`) on *Stalled now*, and its link on the *nothing recorded yet* state of the other two; the
+  kit's `FigureCard` gains `emptyAction` and `headingLevel`, and `ChartColors` gains `surface`, `success`, `danger`,
+  `warn`, `info` (additive); outcome colours from those tokens, segment borders, patterns on *lost* and *still
+  stalled*, and the second series of a figure as a patterned tint; the days before the first recorded stall shaded
+  *Not recorded*; *Stalled now* asked whatever the range fields hold; level-3 headings; row and column headers, totals
+  in a footer, an off-screen caption; the *Group by* label naming its figure; the probability note's link; the
+  shortened and re-worded texts; counts in the reader's language; short axis dates; threshold labels inside the
+  chart's top end. US5 scenario 4 amended in `spec.md` (spec ruling).
 
 ---
 

@@ -5,17 +5,31 @@ import type {
   OpportunityWorkflowStatus,
   StallGroupBy,
 } from '@endora-commerce/contracts';
-import { EChart, type EChartProps, FigureCard, prefersReducedMotion, useChartColors, useFigure } from '@endora-commerce/admin-kit/components';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@endora-commerce/admin-kit/ui';
+import {
+  type ChartColors,
+  EChart,
+  type EChartProps,
+  FigureCard,
+  prefersReducedMotion,
+  useChartColors,
+  useFigure,
+} from '@endora-commerce/admin-kit/components';
+import { TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '@endora-commerce/admin-kit/ui';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { crmAnalyticsApi, type AnalyticsAnswer, type AnalyticsFilters } from '../../analytics-api.js';
 import { useReportedTimeZone } from '../../lib/reporting-time-zone.js';
 import {
   NoProbabilityNote,
+  RowHeader,
+  SetThresholdsLink,
   StallGroupBySelect,
+  StallTable,
   StallValues,
   anyValue,
   anyWeighted,
+  noThresholdIn,
+  segmentStyle,
+  useCountLabel,
   useStallGroupName,
 } from './stall-parts.js';
 
@@ -23,15 +37,17 @@ const OUTCOMES = ['won', 'lost', 'closed', 'movedOn', 'stillStalled'] as const;
 type Outcome = (typeof OUTCOMES)[number];
 
 /**
- * Each outcome's colour on the chart — the chart is hidden from assistive technology and has a
- * legend; the table, which names every outcome in its header, is what carries the figure.
+ * Each outcome's colour on the chart, from the theme's status tokens, and whether it is
+ * patterned as well — the two that want attention, so they stay apart without their colour. The
+ * chart is hidden from assistive technology; the table, which names every outcome in its
+ * header, is what carries the figure.
  */
-const OUTCOME_COLOR: Record<Outcome, string> = {
-  won: '#10b981',
-  lost: '#ef4444',
-  closed: '#64748b',
-  movedOn: '#3b82f6',
-  stillStalled: '#f59e0b',
+const OUTCOME_STYLE: Record<Outcome, { color: keyof ChartColors; patterned: boolean }> = {
+  won: { color: 'success', patterned: false },
+  lost: { color: 'danger', patterned: true },
+  closed: { color: 'muted', patterned: false },
+  movedOn: { color: 'info', patterned: false },
+  stillStalled: { color: 'warn', patterned: true },
 };
 
 export interface StallOutcomesCardProps {
@@ -43,9 +59,10 @@ export interface StallOutcomesCardProps {
 
 /** One outcome's count over its money, in one cell. */
 function OutcomeCell({ bucket }: { bucket: OpportunityStallBucket }): ReactNode {
+  const count = useCountLabel();
   return (
     <>
-      <div>{bucket.count}</div>
+      <div>{count(bucket.count)}</div>
       {bucket.count > 0 ? (
         <div className="text-muted-foreground">
           <StallValues values={bucket.values} />
@@ -67,7 +84,7 @@ function OutcomesRow({
 }): ReactNode {
   return (
     <TableRow className={className}>
-      <TableCell>{label}</TableCell>
+      <RowHeader>{label}</RowHeader>
       {OUTCOMES.map((outcome) => (
         <TableCell key={outcome} className="text-right tabular-nums">
           <OutcomeCell bucket={figures[outcome]} />
@@ -88,6 +105,8 @@ export function StallOutcomesCard({ filters, statuses, firstRecordedAt }: StallO
   const colors = useChartColors();
   const [groupBy, setGroupBy] = useState<StallGroupBy>('status');
   const nameOf = useStallGroupName(statuses);
+  const title = t('analytics.stall.outcomes.title');
+  const noThreshold = noThresholdIn(statuses);
   const load = useMemo(
     () =>
       filters
@@ -125,7 +144,7 @@ export function StallOutcomesCard({ filters, statuses, firstRecordedAt }: StallO
       type: 'bar' as const,
       stack: 'outcomes',
       barMaxWidth: 28,
-      itemStyle: { color: OUTCOME_COLOR[outcome] },
+      itemStyle: segmentStyle(colors, colors[OUTCOME_STYLE[outcome].color], OUTCOME_STYLE[outcome].patterned),
       data: data.rows.map((row) => row[outcome].count),
     })),
   });
@@ -135,12 +154,15 @@ export function StallOutcomesCard({ filters, statuses, firstRecordedAt }: StallO
   return (
     <FigureCard
       errorFallback={t('analytics.error.load')}
-      title={t('analytics.stall.outcomes.title')}
+      title={title}
+      headingLevel={3}
       description={t('analytics.stall.outcomes.description')}
       figure={figure}
       isEmpty={isEmpty}
       emptyMessage={firstRecordedAt === null ? t('analytics.stall.empty.nothingYet') : t('analytics.stall.outcomes.empty')}
-      action={<StallGroupBySelect value={groupBy} onChange={setGroupBy} />}
+      emptyAction={firstRecordedAt === null && noThreshold ? <SetThresholdsLink /> : undefined}
+      className="lg:col-span-2"
+      action={<StallGroupBySelect value={groupBy} onChange={setGroupBy} figureTitle={title} />}
     >
       {(data): ReactNode => {
         const money = OUTCOMES.map((outcome) => data.totals[outcome].values);
@@ -149,26 +171,26 @@ export function StallOutcomesCard({ filters, statuses, firstRecordedAt }: StallO
             <div aria-hidden="true" className="min-w-0 overflow-hidden">
               <EChart option={chart(data)} className="w-full" style={{ height: Math.max(160, data.rows.length * 44 + 72) }} />
             </div>
-            <div className="overflow-x-auto">
-              <Table aria-label={t('analytics.stall.outcomes.title')}>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>{t(`analytics.stall.groupBy.${data.groupBy}`)}</TableHead>
-                    {OUTCOMES.map((outcome) => (
-                      <TableHead key={outcome} className="text-right">
-                        {t(`analytics.stall.outcome.${outcome}`)}
-                      </TableHead>
-                    ))}
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {data.rows.map((row) => (
-                    <OutcomesRow key={row.key.id ?? ''} label={nameOf(row.key)} figures={row} />
+            <StallTable title={title}>
+              <TableHeader>
+                <TableRow>
+                  <TableHead scope="col">{t(`analytics.stall.groupBy.${data.groupBy}`)}</TableHead>
+                  {OUTCOMES.map((outcome) => (
+                    <TableHead key={outcome} scope="col" className="text-right">
+                      {t(`analytics.stall.outcome.${outcome}`)}
+                    </TableHead>
                   ))}
-                  <OutcomesRow label={t('analytics.stall.col.total')} figures={data.totals} className="font-medium" />
-                </TableBody>
-              </Table>
-            </div>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {data.rows.map((row) => (
+                  <OutcomesRow key={row.key.id ?? ''} label={nameOf(row.key)} figures={row} />
+                ))}
+              </TableBody>
+              <TableFooter>
+                <OutcomesRow label={t('analytics.stall.col.total')} figures={data.totals} className="font-medium" />
+              </TableFooter>
+            </StallTable>
             {data.truncated ? <p className="text-xs text-muted-foreground">{t('analytics.stall.truncated')}</p> : null}
             <NoProbabilityNote show={anyValue(money) && !anyWeighted(money)} />
           </>

@@ -112,12 +112,18 @@ export function TimeInStatusCard({ filters, statuses }: TimeInStatusCardProps): 
                   silent: true,
                   symbol: 'none',
                   lineStyle: { color: colors.muted, type: 'dashed' as const },
-                  label: { color: colors.muted },
+                  label: { color: colors.muted, position: 'insideEndTop' as const },
+                  // Named by their statuses while that stays legible; past two lines, the days alone.
                   data: [...thresholds.entries()]
                     .sort(([a], [b]) => a - b)
                     .map(([days, names]) => ({
                       xAxis: days,
-                      label: { formatter: `${names.join(', ')}: ${daysLabel(days, language, 'short')}` },
+                      label: {
+                        formatter:
+                          thresholds.size > 2
+                            ? daysLabel(days, language, 'short')
+                            : `${names.join(', ')}: ${daysLabel(days, language, 'short')}`,
+                      },
                     })),
                 },
               }

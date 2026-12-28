@@ -81,3 +81,19 @@ export function calendarDateIn(instant: string, timeZone: string | null): string
     return date.toISOString().slice(0, 10);
   }
 }
+
+/** A `YYYY-MM-DD` day as a chart's axis says it — day and short month, no year. */
+export function shortDayLabel(day: string, language: string): string {
+  const instant = Date.parse(`${day}T00:00:00.000Z`);
+  if (Number.isNaN(instant)) return day;
+  return new Intl.DateTimeFormat(language, { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(instant);
+}
+
+/** `YYYY-MM` as a chart's axis says it — short month and year. */
+export function shortMonthLabel(month: string, language: string): string {
+  const [year, index] = month.split('-').map(Number);
+  if (!year || !index) return month;
+  return new Intl.DateTimeFormat(language, { month: 'short', year: 'numeric', timeZone: 'UTC' }).format(
+    new Date(Date.UTC(year, index - 1, 1)),
+  );
+}

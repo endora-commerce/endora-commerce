@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type {
+  OpportunityWorkflow,
   OpportunityStallBucket,
   OpportunityStalledNow,
   OpportunityStallOutcomes,
@@ -128,6 +129,13 @@ const STAYS: OpportunityTimeInStatusRow[] = [
   { statusCode: 'qualified', averageSeconds: 9 * 3600, sampleCount: 3, thresholdDays: null, overThresholdCount: null },
 ];
 
+/** The fixture's workflow with an alert threshold on *Qualified*: stalls can happen. */
+const THRESHOLDED: OpportunityWorkflow = {
+  ...WORKFLOW,
+  statuses: WORKFLOW.statuses.map((status) => (status.code === 'qualified' ? { ...status, stallThresholdDays: 3 } : status)),
+};
+let workflow: OpportunityWorkflow;
+
 type Figure =
   | 'handling-time'
   | 'time-in-status'
@@ -150,6 +158,7 @@ const last = (figure: Figure): URLSearchParams => requests(figure).at(-1) as URL
 
 beforeEach(() => {
   getSpy.mockReset();
+  workflow = THRESHOLDED;
   vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-03-15T12:00:00.000Z') });
   const answer = (data: unknown) => () => Promise.resolve({ data, timeZone: 'UTC' });
   answers = {
@@ -169,7 +178,7 @@ beforeEach(() => {
   getSpy.mockImplementation((path: string) => {
     const lookup = crmLookupResponse(path);
     if (lookup) return lookup;
-    if (path === '/api/v1/admin/crm/workflow') return Promise.resolve({ data: WORKFLOW });
+    if (path === '/api/v1/admin/crm/workflow') return Promise.resolve({ data: workflow });
     const figure = figureOf(path);
     if (figure) return answers[figure](new URLSearchParams(path.split('?')[1] ?? ''));
     return Promise.reject(new Error(`unexpected GET ${path}`));
@@ -180,15 +189,21 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-function open(): void {
-  renderCrm(<AnalyticsPage />, {
-    path: '/crm/analytics',
-    pattern: '/crm/analytics',
-    permissions: ['crm:read', 'crm:analytics'],
-  });
+function open(permissions: readonly string[] = ['crm:read', 'crm:analytics']): void {
+  renderCrm(<AnalyticsPage />, { path: '/crm/analytics', pattern: '/crm/analytics', permissions });
 }
 
-const card = (titleKey: string): HTMLElement => screen.getByRole('region', { name: en(titleKey) });
+/** The card: the first region of that name — its table's scroller, inside it, is named alike. */
+const card = (titleKey: string): HTMLElement => screen.getAllByRole('region', { name: en(titleKey) })[0] as HTMLElement;
+const findCard = async (titleKey: string): Promise<HTMLElement> =>
+  (await screen.findAllByRole('region', { name: en(titleKey) }))[0] as HTMLElement;
+/** A figure's *Group by*, named for the figure it belongs to. */
+const groupByOf = (region: HTMLElement, titleKey: string): HTMLElement =>
+  within(region).getByLabelText(`${en('analytics.stall.groupBy')} — ${en(titleKey)}`);
+const NO_THRESHOLD: OpportunityWorkflow = WORKFLOW;
+const EMPTY_NOW = { stalled: NOTHING, overdue: NOTHING, both: { count: 0 } };
+const EMPTY_OUTCOMES = { won: NOTHING, lost: NOTHING, closed: NOTHING, movedOn: NOTHING, stillStalled: NOTHING };
+type Series = { name: string; stack?: string; data: number[]; itemStyle: Record<string, unknown>; markArea?: { data: Array<Array<{ name?: string; xAxis: string }>> } };
 const optionOf = <T,>(region: HTMLElement): T =>
   JSON.parse(within(region).getByTestId('echart').getAttribute('data-option') ?? '{}') as T;
 
@@ -246,9 +261,22 @@ describe('the stall section of CRM analytics', () => {
           },
           timeZone: 'UTC',
         });
+      open(['crm:read', 'crm:analytics', 'crm:configure']);
+      const now = card('analytics.stall.now.title');
+      expect(await within(now).findByText(en('analytics.stall.noProbability'))).toBeInTheDocument();
+      expect(within(now).getByRole('link', { name: en('analytics.stall.setProbabilities') })).toHaveAttribute('href', '/crm/workflow');
+    });
+
+    it('leads to the workflow for a probability only whoever may change it', async () => {
+      answers['stalled-now'] = () =>
+        Promise.resolve({
+          data: { ...STALLED_NOW, rows: [STALLED_NOW.rows[1]], totals: { ...EMPTY_NOW, stalled: bucket(1, ['PLN', '2000.00', null, 1]) } },
+          timeZone: 'UTC',
+        });
       open();
       const now = card('analytics.stall.now.title');
       expect(await within(now).findByText(en('analytics.stall.noProbability'))).toBeInTheDocument();
+      expect(within(now).queryByRole('link', { name: en('analytics.stall.setProbabilities') })).toBeNull();
     });
 
     it('breaks down by representative, the unassigned by name, and by source in the bundle\'s words', async () => {
@@ -272,11 +300,11 @@ describe('the stall section of CRM analytics', () => {
       open();
       const now = card('analytics.stall.now.title');
       await within(now).findByRole('table');
-      await userEvent.selectOptions(within(now).getByLabelText(en('analytics.stall.groupBy')), en('analytics.stall.groupBy.assignee'));
+      await userEvent.selectOptions(groupByOf(now, 'analytics.stall.now.title'), en('analytics.stall.groupBy.assignee'));
       await waitFor(() => expect(last('stalled-now').get('groupBy')).toBe('assignee'));
       expect(await within(now).findByText('Anna Nowak')).toBeInTheDocument();
       expect(within(now).getByText(en('analytics.stall.unassigned'))).toBeInTheDocument();
-      await userEvent.selectOptions(within(now).getByLabelText(en('analytics.stall.groupBy')), en('analytics.stall.groupBy.source'));
+      await userEvent.selectOptions(groupByOf(now, 'analytics.stall.now.title'), en('analytics.stall.groupBy.source'));
       expect(await within(now).findByText(en('opportunity.source.order'))).toBeInTheDocument();
       // The other figures were not asked again for a choice that is not theirs.
       expect(requests('stall-outcomes')).toHaveLength(1);
@@ -357,7 +385,7 @@ describe('the stall section of CRM analytics', () => {
       let arrive: (value: unknown) => void = () => undefined;
       answers['stall-trend'] = () => new Promise((resolve) => (arrive = resolve));
       open();
-      const over = await screen.findByRole('region', { name: en('analytics.stall.trend.title') });
+      const over = await findCard('analytics.stall.trend.title');
       expect(within(over).getByRole('status')).toHaveTextContent(core('common.state.loading'));
       arrive({ data: TREND, timeZone: 'UTC' });
       expect(await within(over).findByRole('table')).toBeInTheDocument();
@@ -386,7 +414,7 @@ describe('the stall section of CRM analytics', () => {
       const after = card('analytics.stall.outcomes.title');
       await within(after).findByRole('table');
       expect(last('stall-outcomes').get('from')).toBe('2026-03-01');
-      await userEvent.selectOptions(within(after).getByLabelText(en('analytics.stall.groupBy')), en('analytics.stall.groupBy.organization'));
+      await userEvent.selectOptions(groupByOf(after, 'analytics.stall.outcomes.title'), en('analytics.stall.groupBy.organization'));
       await waitFor(() => expect(last('stall-outcomes').get('groupBy')).toBe('organization'));
     });
 
@@ -397,7 +425,7 @@ describe('the stall section of CRM analytics', () => {
           ? Promise.reject(new ApiError(500, { error: { code: 'INTERNAL', message: 'Not available right now.' } }))
           : Promise.resolve({ data: OUTCOMES, timeZone: 'UTC' });
       open();
-      const after = await screen.findByRole('region', { name: en('analytics.stall.outcomes.title') });
+      const after = await findCard('analytics.stall.outcomes.title');
       expect(await within(after).findByText('Not available right now.')).toBeInTheDocument();
       fail = false;
       await userEvent.click(within(after).getByRole('button', { name: core('common.action.retry') }));
@@ -419,6 +447,161 @@ describe('the stall section of CRM analytics', () => {
       expect(within(stays).getByText(en('analytics.status.thresholdNote'))).toBeInTheDocument();
       const option = optionOf<{ series: Array<{ markLine?: { data: Array<{ xAxis: number }> } }> }>(stays);
       expect(option.series[0]?.markLine?.data.map((line) => line.xAxis)).toEqual([7]);
+    });
+  });
+  describe('the design review (T139)', () => {
+    it('stacks the three figures full width, heads each at level 3 under the section, and lets a table scroll by keyboard', async () => {
+      open();
+      for (const key of ['analytics.stall.now.title', 'analytics.stall.trend.title', 'analytics.stall.outcomes.title']) {
+        const region = await findCard(key);
+        expect(region.className, key).toContain('lg:col-span-2');
+        expect(within(region).getByRole('heading', { level: 3, name: en(key) })).toBeInTheDocument();
+        const table = await within(region).findByRole('table', { name: en(key) });
+        const scroller = table.closest('[role="region"]') as HTMLElement;
+        expect(scroller, key).not.toBe(region);
+        expect(scroller).toHaveAttribute('tabindex', '0');
+        expect(scroller).toHaveAccessibleName(en(key));
+        expect(scroller.className).toContain('focus-visible:ring-2');
+      }
+    });
+
+    it('heads each table\'s rows and columns, totals in its footer, its caption for a screen reader', async () => {
+      open();
+      const now = card('analytics.stall.now.title');
+      const table = await within(now).findByRole('table', { name: en('analytics.stall.now.title') });
+      expect(within(table).getByRole('rowheader', { name: 'Negotiation' })).toHaveAttribute('scope', 'row');
+      for (const header of within(table).getAllByRole('columnheader')) expect(header).toHaveAttribute('scope', 'col');
+      const total = within(table).getByRole('rowheader', { name: en('analytics.stall.col.total') });
+      expect(total.closest('tfoot')).not.toBeNull();
+      expect(table.querySelector('caption')).toHaveClass('sr-only');
+      const after = card('analytics.stall.outcomes.title');
+      const outcomes = await within(after).findByRole('table');
+      expect(within(outcomes).getByRole('rowheader', { name: en('analytics.stall.col.total') }).closest('tfoot')).not.toBeNull();
+    });
+
+    it('writes counts in the reader\'s language', async () => {
+      answers['stalled-now'] = () =>
+        Promise.resolve({
+          timeZone: 'UTC',
+          data: { ...STALLED_NOW, totals: { ...STALLED_NOW.totals, stalled: { ...STALLED_NOW.totals.stalled, count: 1234 } } },
+        });
+      open();
+      const now = card('analytics.stall.now.title');
+      const table = await within(now).findByRole('table');
+      expect(within(table).getByRole('rowheader', { name: en('analytics.stall.col.total') }).closest('tr')).toHaveTextContent('1,234');
+    });
+
+    it('says nothing can stall while no status has an alert threshold, and leads whoever may set one there', async () => {
+      workflow = NO_THRESHOLD;
+      answers['stalled-now'] = () => Promise.resolve({ timeZone: 'UTC', data: { ...STALLED_NOW, rows: [], totals: EMPTY_NOW } });
+      answers['stall-trend'] = () => Promise.resolve({ timeZone: 'UTC', data: { bucket: 'day', firstRecordedAt: null, rows: [] } });
+      answers['stall-outcomes'] = () =>
+        Promise.resolve({ timeZone: 'UTC', data: { ...OUTCOMES, rows: [], totals: EMPTY_OUTCOMES } });
+      open(['crm:read', 'crm:analytics', 'crm:configure']);
+      const now = await findCard('analytics.stall.now.title');
+      expect(await within(now).findByText(en('opportunity.stalled.empty.noThresholdTitle'))).toBeInTheDocument();
+      expect(within(now).getByText(en('opportunity.stalled.empty.noThresholdBody'))).toBeInTheDocument();
+      expect(within(now).queryByText(en('analytics.stall.now.empty'))).toBeNull();
+      expect(within(now).getByRole('link', { name: en('opportunity.stalled.empty.noThresholdAction') })).toHaveAttribute(
+        'href',
+        '/crm/workflow',
+      );
+      for (const key of ['analytics.stall.trend.title', 'analytics.stall.outcomes.title']) {
+        const region = card(key);
+        expect(await within(region).findByText(en('analytics.stall.empty.nothingYet'))).toBeInTheDocument();
+        expect(within(region).getByRole('link', { name: en('opportunity.stalled.empty.noThresholdAction') })).toHaveAttribute(
+          'href',
+          '/crm/workflow',
+        );
+      }
+    });
+
+    it('offers no way to the workflow to a reader who may not change it', async () => {
+      workflow = NO_THRESHOLD;
+      answers['stalled-now'] = () => Promise.resolve({ timeZone: 'UTC', data: { ...STALLED_NOW, rows: [], totals: EMPTY_NOW } });
+      open();
+      const now = await findCard('analytics.stall.now.title');
+      expect(await within(now).findByText(en('opportunity.stalled.empty.noThresholdTitle'))).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: en('opportunity.stalled.empty.noThresholdAction') })).toBeNull();
+    });
+
+    it('says nothing is stalled once a threshold exists, with no way to the workflow', async () => {
+      answers['stalled-now'] = () => Promise.resolve({ timeZone: 'UTC', data: { ...STALLED_NOW, rows: [], totals: EMPTY_NOW } });
+      open(['crm:read', 'crm:analytics', 'crm:configure']);
+      const now = await findCard('analytics.stall.now.title');
+      expect(await within(now).findByText(en('analytics.stall.now.empty'))).toBeInTheDocument();
+      expect(within(now).queryByRole('link')).toBeNull();
+    });
+
+    it('colours the outcomes by the theme\'s status tokens, segments apart, lost and still stalled patterned', async () => {
+      open();
+      const after = card('analytics.stall.outcomes.title');
+      await within(after).findByRole('table');
+      const { series } = optionOf<{ series: Series[] }>(after);
+      // jsdom carries no theme: the colours are the kit's fallbacks for the tokens.
+      expect(series.map((entry) => entry.itemStyle.color)).toEqual(['#008060', '#d72c0d', '#5c6370', '#1f6feb', '#b54708']);
+      for (const entry of series) expect(entry.itemStyle).toMatchObject({ borderColor: '#ffffff', borderWidth: 1 });
+      expect(series.map((entry) => entry.itemStyle.decal !== undefined)).toEqual([false, true, false, false, true]);
+    });
+
+    it('draws the second series of a figure as a patterned tint of the first, not grey', async () => {
+      open();
+      const over = card('analytics.stall.trend.title');
+      await within(over).findByRole('table');
+      const now = card('analytics.stall.now.title');
+      for (const region of [over, now]) {
+        const [first, second] = optionOf<{ series: Series[] }>(region).series;
+        expect(second?.itemStyle.color).toBe(first?.itemStyle.color);
+        expect(second?.itemStyle.opacity).toBe(0.45);
+        expect(second?.itemStyle.decal).toBeDefined();
+        expect(second?.itemStyle).toMatchObject({ borderColor: '#ffffff', borderWidth: 1 });
+      }
+    });
+
+    it('shades the days before stalls were recorded, so they do not read as none, and labels the axis short', async () => {
+      open();
+      const over = card('analytics.stall.trend.title');
+      await within(over).findByRole('table');
+      const option = optionOf<{ xAxis: { data: string[] }; series: Series[] }>(over);
+      const short = (day: number): string =>
+        new Intl.DateTimeFormat('en', { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(Date.UTC(2026, 2, day));
+      expect(option.xAxis.data[4]).toBe(short(5));
+      // Recorded from 2 March: 1 March is shaded, and nothing after it.
+      expect(option.series[0]?.markArea?.data).toEqual([
+        [expect.objectContaining({ name: en('analytics.stall.trend.notRecorded'), xAxis: short(1) }), { xAxis: short(1) }],
+      ]);
+    });
+
+    it('keeps asking for stalls now while the range is not a range — it does not use one', async () => {
+      open();
+      const now = await findCard('analytics.stall.now.title');
+      await within(now).findByRole('table');
+      await userEvent.selectOptions(screen.getByLabelText(en('analytics.filter.range')), en('analytics.filter.range.custom'));
+      const from = screen.getByLabelText(en('analytics.filter.from'));
+      await userEvent.clear(from);
+      await userEvent.type(from, '04/10/2026');
+      expect(await screen.findByText(en('analytics.filter.invalidRange'))).toBeInTheDocument();
+      await userEvent.selectOptions(groupByOf(now, 'analytics.stall.now.title'), en('analytics.stall.groupBy.source'));
+      await waitFor(() => expect(last('stalled-now').get('groupBy')).toBe('source'));
+    });
+
+    it('marks the thresholds inside the chart\'s top end, without names past two lines', async () => {
+      answers['time-in-status'] = () =>
+        Promise.resolve({
+          timeZone: 'UTC',
+          data: [
+            { ...STAYS[0], thresholdDays: 7 },
+            { ...STAYS[1], thresholdDays: 2, overThresholdCount: 1 },
+            { statusCode: 'negotiation', averageSeconds: 4 * 86_400, sampleCount: 2, thresholdDays: 10, overThresholdCount: 0 },
+          ],
+        });
+      open();
+      const stays = card('analytics.status.title');
+      await within(stays).findByRole('table');
+      const line = optionOf<{ series: Array<{ markLine: { label: { position: string }; data: Array<{ label: { formatter: string } }> } }> }>(stays)
+        .series[0]?.markLine;
+      expect(line?.label.position).toBe('insideEndTop');
+      expect(line?.data.map((entry) => entry.label.formatter)).toEqual(['2 days', '7 days', '10 days']);
     });
   });
 });
