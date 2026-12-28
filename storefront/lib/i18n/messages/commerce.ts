@@ -386,6 +386,8 @@ export const commerce = defineMessages({
       'Your cart changed while you were ordering. Review your cart and place the order again.',
     'commerce.error.VERSION_CONFLICT.cart_ordered':
       'The order from this cart has already been placed. You will find it in your orders.',
+    'commerce.error.VERSION_CONFLICT.checkout_busy':
+      'The shop is very busy right now. Nothing was ordered or sent, and nothing was charged. Try again in a moment.',
     'commerce.error.VERSION_CONFLICT.cart_organization_changed':
       'Your organization changed while you were ordering. Review your cart and place the order again.',
     'commerce.error.ORDER_CURRENCY_MISMATCH': 'The basket prices and delivery method must use one currency. Review the basket; if its prices match, choose a delivery method in that currency.',
@@ -861,6 +863,8 @@ export const commerce = defineMessages({
       'Twój koszyk zmienił się w trakcie składania zamówienia. Sprawdź koszyk i złóż zamówienie ponownie.',
     'commerce.error.VERSION_CONFLICT.cart_ordered':
       'Zamówienie z tego koszyka zostało już złożone. Znajdziesz je na liście swoich zamówień.',
+    'commerce.error.VERSION_CONFLICT.checkout_busy':
+      'Sklep jest teraz bardzo obciążony. Nic nie zostało zamówione ani wysłane i nie pobrano żadnej opłaty. Spróbuj ponownie za chwilę.',
     'commerce.error.VERSION_CONFLICT.cart_organization_changed':
       'Twoja organizacja zmieniła się w trakcie składania zamówienia. Sprawdź koszyk i złóż zamówienie ponownie.',
     'commerce.error.ORDER_CURRENCY_MISMATCH': 'Ceny w koszyku i metoda dostawy muszą być w jednej walucie. Sprawdź koszyk; jeśli ceny są w jednej walucie, wybierz metodę dostawy w tej walucie.',

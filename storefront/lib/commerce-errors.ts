@@ -31,6 +31,8 @@ const COMMERCE_API_ERROR_KEYS = {
   'VERSION_CONFLICT.cart_changed': 'commerce.error.VERSION_CONFLICT.cart_changed',
   'VERSION_CONFLICT.cart_ordered': 'commerce.error.VERSION_CONFLICT.cart_ordered',
   'VERSION_CONFLICT.cart_busy': 'commerce.error.VERSION_CONFLICT.cart_busy',
+  // No turn came to place the order in time; nothing was started.
+  'VERSION_CONFLICT.checkout_busy': 'commerce.error.VERSION_CONFLICT.checkout_busy',
   // Issue #3375 — the buyer was moved to another organization while the checkout was open.
   'VERSION_CONFLICT.cart_organization_changed': 'commerce.error.VERSION_CONFLICT.cart_organization_changed',
   CART_APPROVAL_NOT_REQUIRED: 'commerce.error.CART_APPROVAL_NOT_REQUIRED',
