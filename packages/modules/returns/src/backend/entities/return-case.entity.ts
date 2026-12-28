@@ -70,6 +70,12 @@ export class ReturnCase {
     | 'alternativeConsentNote'
     | 'alternativeConsentByAdminUserId'
     | 'alternativeConsentSource'
+    | 'refundAccountNumber'
+    | 'refundAccountRejected'
+    | 'refundMethodConsentAt'
+    | 'refundMethodConsentSource'
+    | 'refundMethodConsentNote'
+    | 'refundMethodConsentByAdminUserId'
     | 'createdAt'
     | 'updatedAt';
 
@@ -285,6 +291,31 @@ export class ReturnCase {
 
   @Property({ type: 'string', length: 32, nullable: true })
   alternativeConsentSource?: AlternativeConsentSource | null;
+
+  /**
+   * Issue #905 — the IBAN a consumer's refund goes to when their payment cannot be returned the way
+   * it came. Personal data: read in full only through `ReturnRefundAccountService.read`.
+   */
+  @Property({ type: 'text', nullable: true })
+  refundAccountNumber?: string | null;
+
+  /** `true` = the number sent with the withdrawal was no valid one and was not kept. */
+  @Property({ type: 'boolean', nullable: true })
+  refundAccountRejected?: boolean | null;
+
+  /** The consumer's consent to a transfer to that account; `null` = none is on record. */
+  @Property({ type: 'datetime', nullable: true })
+  refundMethodConsentAt?: Date | null;
+
+  @Property({ type: 'string', length: 32, nullable: true })
+  refundMethodConsentSource?: AlternativeConsentSource | null;
+
+  /** The operator's evidence, for a consent given outside the storefront. */
+  @Property({ type: 'text', nullable: true })
+  refundMethodConsentNote?: string | null;
+
+  @Property({ type: 'uuid', nullable: true })
+  refundMethodConsentByAdminUserId?: string | null;
 
   // --- `specs/180-off-platform-complaints/` phase B (data-model §2.1) ---------
 
