@@ -288,6 +288,7 @@ first** (record the failing run in the commit message or PR description). Each P
   named by the statuses that carry it.
 - [x] T112 [US5] Palette keywords on `open-crm-analytics` (manifest English; `actions.openCrmAnalytics.keywords` in both bundles);
   `registered-bundles-shape.test.ts` green. Held by a case in `CRMP/src/admin/index.test.ts`, seen red, then green.
+  `registered-bundles-shape.test.ts` went red on *stuck*, an English word no `en.json` uses: added to its allowlist.
 - [x] T113 [US5] i18n: every PR-2 key of `contracts/admin-ui.md` §5, en + pl. The two *Time in status* columns and its note
   sit in that card's existing namespace (`analytics.status.col.threshold`, `analytics.status.col.overThreshold`,
   `analytics.status.thresholdNote`). `workflow.field.winProbabilityHint` says again that the probability weights the
