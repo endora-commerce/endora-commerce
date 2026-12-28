@@ -35,6 +35,7 @@ import { useTranslation } from '../i18n/useTranslation.js';
 import { ApiError } from '../lib/api-client.js';
 import { useSurfaceVisibility } from '../lib/surface-visibility.js';
 import { useZoneContribution } from './contribution-context.js';
+import { useEditorSectionWork } from '../ui/editor-section.js';
 import type { ParticipantIssues, SaveOutcome, SavePart } from './run-save.js';
 import {
   SaveSessionStore,
@@ -291,6 +292,9 @@ export function useSaveParticipant<D>(
 
   const snapshot = useStoreSnapshot(store);
   const entry = snapshot?.entries.get(id);
+  // A folding section around the panel says it holds unsaved work, and opens on a refusal.
+  const status = entry?.status ?? 'clean';
+  useEditorSectionWork(status === 'invalid' || status === 'failed' ? 'invalid' : status === 'clean' ? 'clean' : 'dirty');
 
   // No live session: a local draft that takes part in nothing.
   const [local, setLocal] = useState<{ loaded: D | null; draft: D | null }>({ loaded, draft: loaded });

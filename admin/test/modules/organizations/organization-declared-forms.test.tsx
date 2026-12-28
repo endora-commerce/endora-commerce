@@ -391,7 +391,11 @@ describe('the Organization page — a refused fulfilment strategy (review item 3
     // The help is behind a HelpTip beside the heading, as on every other field
     // (review 2, item 14) — not always-visible text under it.
     expect(within(section).queryByText('Which warehouse ships first.')).toBeNull();
-    fireEvent.click(within(section).getByRole('button', { name: /Picking order/ }));
+    // The heading folds the section (Commerce's sections fold); the tip is the other button.
+    expect(within(section).getByRole('button', { name: 'Picking order' })).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(
+      within(section).getByRole('button', { name: (name) => name !== 'Picking order' && name.includes('Picking order') }),
+    );
     expect(await within(section).findByText('Which warehouse ships first.')).toBeInTheDocument();
   });
 });

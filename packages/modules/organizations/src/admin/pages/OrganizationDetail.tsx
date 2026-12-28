@@ -69,9 +69,12 @@ import {
   Button,
   DetailSkeleton,
   EditorSection,
+  EditorSectionCollapseProvider,
+  EditorSectionWork,
   FormField,
   InlineStatus,
   PageHeader,
+  revealEditorSections,
   RecordTabs,
   Textarea,
   useInlineStatus,
@@ -500,6 +503,7 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
             {...(p.labelOverride === undefined ? {} : { title: p.labelOverride })}
             {...(p.helpOverride === undefined ? {} : { help: p.helpOverride })}
             error={p.error}
+            unsaved={org !== null && edits.fulfilment !== undefined && !sameFulfilment(edits.fulfilment, storedFulfilment(org))}
           />
         ),
       },
@@ -674,6 +678,8 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
         : stack?.querySelector<HTMLElement>('select, input, textarea'));
     const owner = target?.closest<HTMLElement>('[data-org-tab]')?.dataset['orgTab'];
     if (owner !== undefined) selectTab(organizationTabOf(owner, salesTabShown));
+    // A control in a folded section of Commerce cannot take focus until the section opens.
+    revealEditorSections(target);
     setTimeout(() => target?.focus(), 0);
   };
 
@@ -981,55 +987,66 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
           </div>
 
           <div hidden={tab !== 'commerce'} data-org-tab="commerce" className="space-y-(--section-gap)">
-            {/* Feature 154 — the stores this Organization's members may use, first because it
-                decides whether they can sign in at all. */}
-            <SalesChannelsPanel organizationId={org.id} />
+            {/* UX review — Commerce is a long run of independent settings (channels, ordering rules,
+                price lists, and what other modules add), so its sections fold: each shows its heading
+                and opens on it. A folded section stays mounted, says when it holds unsaved work and
+                opens on a refused field; contributed sections fold with the host's own. */}
+            <EditorSectionCollapseProvider>
+              {/* Feature 154 — the stores this Organization's members may use, first because it
+                  decides whether they can sign in at all. */}
+              <SalesChannelsPanel organizationId={org.id} />
 
-            {/* `specs/193-admin-form-extensions/` WP-E1 — the declared form's two sections. A section
-                an override empties renders nothing, its frame included. */}
-            <DeclaredFormSection
-              section="notifications"
-              frame={(content) => <EditorSection title={t('organizations.detail.notificationsCard')}>{content}</EditorSection>}
-            />
-
-            {/* Feature 026 US4 — per-Organization payment / delivery / warehouse allow-lists. */}
-            <RestrictionsPanel
-              organizationId={org.id}
-              value={edits.restrictions ?? restrictionsStored}
-              onChange={(next): void => changeEdits({ restrictions: next })}
-              onLoaded={setRestrictionsStored}
-              reloadKey={restrictionsReloadKey}
-              disabled={busy || !canManage}
-            />
-
-            {/* Org-level warehouse-picking (fulfilment) strategy override. */}
-            <DeclaredFormSection section="fulfilment" />
-
-            {/* Feature 026 US5 — read-only "what price lists apply to this org". */}
-            <ApplicablePriceListsPanel organizationId={org.id} />
-
-            {/* Feature 091 / P7b — the place where a module that has something to say about an
-                organization says it. **One mount, and that is a rule rather than a layout
-                choice**: this member carries no prop that could tell two mounts apart, so a
-                second one would render every contribution twice. Contributions arrive ordered by
-                their declared weight (`price_lists` 200, `quick_order` 300, `credit_limits` 450, `related_payers` and
-                `quote_requests` 500).
-
-                Issue #1515 — inside the Commerce tab's card, so its sections are sections, not
-                cards (no `chrome="card"`). A panel about who sells to the organization names
-                `organization.detail.sales` instead (DS-20, #1452). The wrapper draws the one rule
-                above the first of them and nothing at all when the zone renders nothing.
-
-                Feature 180, WP-7 — the panels here take part in this screen's one Save. Re-keyed
-                when a version conflict discarded every change, so each panel reads its stored
-                value again. */}
-            <div ref={zoneRef} className="space-y-(--section-gap) border-t pt-(--section-gap) empty:hidden">
-              <AdminZone
-                key={reloadKey}
-                name="organization.detail.after"
-                props={{ organizationId: org.id, saveSession: session.handle, addressesRevision: addressWrites }}
+              {/* `specs/193-admin-form-extensions/` WP-E1 — the declared form's two sections. A section
+                  an override empties renders nothing, its frame included. */}
+              <DeclaredFormSection
+                section="notifications"
+                frame={(content) => (
+                  <EditorSection title={t('organizations.detail.notificationsCard')}>
+                    <EditorSectionWork dirty={org !== null && edits.emailsText !== undefined && 'orderConfirmationEmails' in patchBodyOf({ emailsText: edits.emailsText }, org)} />
+                    {content}
+                  </EditorSection>
+                )}
               />
-            </div>
+
+              {/* Feature 026 US4 — per-Organization payment / delivery / warehouse allow-lists. */}
+              <RestrictionsPanel
+                organizationId={org.id}
+                value={edits.restrictions ?? restrictionsStored}
+                onChange={(next): void => changeEdits({ restrictions: next })}
+                onLoaded={setRestrictionsStored}
+                reloadKey={restrictionsReloadKey}
+                disabled={busy || !canManage}
+              />
+
+              {/* Org-level warehouse-picking (fulfilment) strategy override. */}
+              <DeclaredFormSection section="fulfilment" />
+
+              {/* Feature 026 US5 — read-only "what price lists apply to this org". */}
+              <ApplicablePriceListsPanel organizationId={org.id} />
+
+              {/* Feature 091 / P7b — the place where a module that has something to say about an
+                  organization says it. **One mount, and that is a rule rather than a layout
+                  choice**: this member carries no prop that could tell two mounts apart, so a
+                  second one would render every contribution twice. Contributions arrive ordered by
+                  their declared weight (`price_lists` 200, `quick_order` 300, `credit_limits` 450, `related_payers` and
+                  `quote_requests` 500).
+
+                  Issue #1515 — inside the Commerce tab's card, so its sections are sections, not
+                  cards (no `chrome="card"`). A panel about who sells to the organization names
+                  `organization.detail.sales` instead (DS-20, #1452). The wrapper draws the one rule
+                  above the first of them and nothing at all when the zone renders nothing.
+
+                  Feature 180, WP-7 — the panels here take part in this screen's one Save. Re-keyed
+                  when a version conflict discarded every change, so each panel reads its stored
+                  value again. */}
+              <div ref={zoneRef} className="space-y-(--section-gap) border-t pt-(--section-gap) empty:hidden">
+                <AdminZone
+                  key={reloadKey}
+                  name="organization.detail.after"
+                  props={{ organizationId: org.id, saveSession: session.handle, addressesRevision: addressWrites }}
+                />
+              </div>
+            </EditorSectionCollapseProvider>
           </div>
 
           <div hidden={tab !== 'tax'} data-org-tab="tax" className="space-y-(--section-gap)">

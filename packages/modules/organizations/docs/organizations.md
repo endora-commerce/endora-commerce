@@ -2120,6 +2120,11 @@ open tab (`?tab=members`, `commerce`, `tax`, `sales`), so a link can open one di
 | **Tax** | The tax ID and VAT status with **Change tax ID…**, **Change VAT status…** or, for a personal organization, **Convert to company…**; then VAT validation |
 | **Sales** | The sales representatives (with `organizations:assign-sales-rep`), then the panels other modules add about selling to the organization (CRM opportunities, projects). Shown only while one of them is there |
 
+The Commerce tab is long, so its sections fold: each shows its heading and its one-line
+description, and opens when you click the heading. A folded section keeps what you typed in it,
+says **Unsaved changes** while it holds a change the **Save** has not sent, and opens by itself
+on a field the Save refused. The panels other modules add fold with the tab's own.
+
 For module authors: the Commerce tab's panels are the admin zone `organization.detail.after`, and
 the Sales tab's are `organization.detail.sales`, which hands a contribution `{ organizationId }`
 and no save session — the Sales tab is not part of the screen's one Save. Contributions to

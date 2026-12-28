@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ApiError, apiClient, useAdminName } from '@endora-commerce/admin-kit/lib';
-import { Alert, AlertDescription, EditorSection } from '@endora-commerce/admin-kit/ui';
+import { Alert, AlertDescription, EditorSection, EditorSectionWork } from '@endora-commerce/admin-kit/ui';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 
 interface MethodOption {
@@ -146,6 +146,8 @@ export function RestrictionsPanel(props: RestrictionsPanelProps): ReactNode {
   return (
     // Issue #1515 — a section of the Commerce tab's card, not a card of its own.
     <EditorSection title={t('organizations.restrictions.title')} contentClassName="space-y-4">
+        {/* A folded section says it holds the draft the page's Save has not sent. */}
+        <EditorSectionWork dirty={value !== null && stored !== null && changedRestrictionLists(value, stored) > 0} />
         {error ? (
           <Alert variant="destructive">
             <AlertDescription>{error}</AlertDescription>

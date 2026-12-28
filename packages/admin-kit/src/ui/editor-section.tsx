@@ -1,4 +1,17 @@
-import { createContext, useContext, useId, type HTMLAttributes, type ReactNode } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type HTMLAttributes,
+  type ReactNode,
+} from 'react';
+import { ChevronRight } from 'lucide-react';
+import { useTranslation } from '../i18n/useTranslation.js';
 import { cn } from '../lib/utils.js';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './card.js';
 
@@ -39,6 +52,82 @@ export function useEditorSectionChrome(): EditorSectionChrome {
   return useContext(ChromeContext);
 }
 
+/**
+ * Whether the outermost sections below fold — set by a host for a long tab of independent
+ * sections (Hick, Miller/Chunking), so that what other modules contribute folds with its own.
+ * Reset for a section's children, so a section inside a folding one does not fold.
+ */
+const CollapseContext = createContext(false);
+
+export interface EditorSectionCollapseProviderProps {
+  children: ReactNode;
+}
+
+/**
+ * Makes the outermost `EditorSection`s below it fold: each shows its heading, its line and its
+ * action, and opens on its heading's button. A folded section's content stays mounted (a save
+ * participant keeps its draft), it opens by itself while it holds an invalid field, and it says
+ * so while it holds unsaved work. `revealEditorSections` opens the ones around a control.
+ */
+export function EditorSectionCollapseProvider({ children }: EditorSectionCollapseProviderProps): ReactNode {
+  return <CollapseContext.Provider value>{children}</CollapseContext.Provider>;
+}
+
+/** What a part of a section's content says about its unsaved work. */
+export type EditorSectionWorkState = 'clean' | 'dirty' | 'invalid';
+
+interface WorkReporter {
+  report(id: string, state: EditorSectionWorkState): void;
+}
+
+const WorkReporterContext = createContext<WorkReporter | null>(null);
+
+/**
+ * Tells the folding section around the caller whether its part holds unsaved (`dirty`) or
+ * refused (`invalid`) work — `useSaveParticipant` does it for every participant. Nothing
+ * outside a folding section.
+ */
+export function useEditorSectionWork(state: EditorSectionWorkState): void {
+  const reporter = useContext(WorkReporterContext);
+  const id = useId();
+  useEffect(() => {
+    reporter?.report(id, state);
+  }, [reporter, id, state]);
+  useEffect(() => () => reporter?.report(id, 'clean'), [reporter, id]);
+}
+
+export interface EditorSectionWorkProps {
+  readonly dirty?: boolean;
+  readonly invalid?: boolean;
+}
+
+/** `useEditorSectionWork` as an element, for a host section whose edits the host holds. */
+export function EditorSectionWork({ dirty = false, invalid = false }: EditorSectionWorkProps): ReactNode {
+  useEditorSectionWork(invalid ? 'invalid' : dirty ? 'dirty' : 'clean');
+  return null;
+}
+
+/** Text, not a dot alone (WCAG 1.4.1): a folded section holds work the Save has not sent. */
+function UnsavedHint(): ReactNode {
+  const t = useTranslation('core');
+  return (
+    <span className="rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200">
+      {t('form.unsavedChanges.hint')}
+    </span>
+  );
+}
+
+/** The event `revealEditorSections` dispatches; a folding section opens on it. */
+const REVEAL_EVENT = 'editorsection:reveal';
+
+/**
+ * Opens every folded section around `target`, so it can take focus — call it before focusing a
+ * control that may sit in a folded section (a refused field a Save summary points at).
+ */
+export function revealEditorSections(target: Element | null | undefined): void {
+  target?.dispatchEvent(new CustomEvent(REVEAL_EVENT, { bubbles: true }));
+}
+
 export interface EditorSectionProps extends Omit<HTMLAttributes<HTMLElement>, 'title'> {
   title: ReactNode;
   /** `h2` by default — a section of the page under its `h1`. `h3` inside a titled card or section. */
@@ -57,6 +146,13 @@ export interface EditorSectionProps extends Omit<HTMLAttributes<HTMLElement>, 't
   chrome?: EditorSectionChrome;
   /** Classes for the wrapper of the children (`CardContent` under `chrome="card"`). */
   contentClassName?: string;
+  /**
+   * Whether the section folds; inherited from `EditorSectionCollapseProvider` when omitted.
+   * Only a `section`-chrome section folds.
+   */
+  collapsible?: boolean;
+  /** Whether a folding section starts open. `false` by default. */
+  defaultOpen?: boolean;
   children?: ReactNode;
 }
 
@@ -85,19 +181,56 @@ export function EditorSection({
   chrome,
   className,
   contentClassName,
+  collapsible,
+  defaultOpen = false,
   children,
   id,
   ...rest
 }: EditorSectionProps): ReactNode {
   const inherited = useContext(ChromeContext);
+  const inheritedFold = useContext(CollapseContext);
   const resolved = chrome ?? inherited;
+  const folds = resolved === 'section' && (collapsible ?? inheritedFold);
   const generated = useId();
   const headingId = `${id ?? generated}-title`;
   const descriptionId = description ? `${id ?? generated}-description` : undefined;
+  const bodyId = `${id ?? generated}-body`;
   const Heading = as;
 
-  // Children are not under the mount any more: a section inside this one is a section.
-  const body = <ChromeContext.Provider value="section">{children}</ChromeContext.Provider>;
+  const [open, setOpen] = useState(defaultOpen);
+  const [work, setWork] = useState<ReadonlyMap<string, EditorSectionWorkState>>(new Map());
+  const report = useCallback((part: string, state: EditorSectionWorkState) => {
+    setWork((current) => {
+      if ((current.get(part) ?? 'clean') === state) return current;
+      const next = new Map(current);
+      if (state === 'clean') next.delete(part);
+      else next.set(part, state);
+      return next;
+    });
+  }, []);
+  const reporter = useMemo<WorkReporter>(() => ({ report }), [report]);
+  const invalid = [...work.values()].includes('invalid');
+  const unsaved = work.size > 0;
+  // A refused field is never hidden: the section opens while it holds one.
+  const expanded = !folds || open || invalid;
+
+  const root = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const node = root.current;
+    if (!folds || node === null) return undefined;
+    const reveal = (): void => setOpen(true);
+    node.addEventListener(REVEAL_EVENT, reveal);
+    return () => node.removeEventListener(REVEAL_EVENT, reveal);
+  }, [folds]);
+
+  // Children are not under the mount any more: a section inside this one is a section, and does
+  // not fold.
+  const inner = (
+    <ChromeContext.Provider value="section">
+      <CollapseContext.Provider value={false}>{children}</CollapseContext.Provider>
+    </ChromeContext.Provider>
+  );
+  const body = folds ? <WorkReporterContext.Provider value={reporter}>{inner}</WorkReporterContext.Provider> : inner;
 
   if (resolved === 'card') {
     return (
@@ -130,6 +263,7 @@ export function EditorSection({
       aria-labelledby={headingId}
       aria-describedby={descriptionId}
       {...rest}
+      ref={root}
       id={id}
       data-slot="editor-section"
       data-divider={divider ? '' : undefined}
@@ -148,9 +282,32 @@ export function EditorSection({
             id={headingId}
             className="text-(length:--fs-section-title) font-semibold leading-tight tracking-tight"
           >
-            {title}
+            {folds ? (
+              <button
+                type="button"
+                aria-expanded={expanded}
+                aria-controls={bodyId}
+                onClick={(): void => setOpen(!expanded)}
+                className="-mx-1 inline-flex items-center gap-1.5 rounded-sm px-1 text-left hover:text-foreground/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <ChevronRight
+                  aria-hidden="true"
+                  className={cn('size-4 shrink-0 text-muted-foreground transition-transform', expanded && 'rotate-90')}
+                />
+                {title}
+              </button>
+            ) : (
+              title
+            )}
           </Heading>
-          {action ?? null}
+          {folds && !expanded && unsaved ? (
+            <div className="flex items-center gap-2">
+              <UnsavedHint />
+              {action ?? null}
+            </div>
+          ) : (
+            (action ?? null)
+          )}
         </div>
         {description ? (
           <p id={descriptionId} className="text-(length:--fs-hint) text-muted-foreground">
@@ -158,7 +315,16 @@ export function EditorSection({
           </p>
         ) : null}
       </div>
-      {contentClassName ? <div className={contentClassName}>{body}</div> : body}
+      {folds ? (
+        // Hidden, not unmounted: a participant keeps its draft and its fields their values.
+        <div id={bodyId} hidden={!expanded} className={cn('space-y-3', contentClassName)}>
+          {body}
+        </div>
+      ) : contentClassName ? (
+        <div className={contentClassName}>{body}</div>
+      ) : (
+        body
+      )}
     </section>
   );
 }

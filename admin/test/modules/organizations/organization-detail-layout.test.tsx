@@ -233,6 +233,23 @@ describe('organization detail — one card of tabs (#1515)', () => {
     expect(panel.querySelector('[data-slot="card"]')).toBeNull();
   });
 
+  it('Commerce folds its sections: each heading opens its section, and a folded one says it holds unsaved work', async () => {
+    const user = userEvent.setup();
+    renderDetail();
+    const panel = await openTab(user, 'detail.tabs.commerce');
+    const notifications = await within(panel).findByRole('button', { name: C('organizations.detail.notificationsCard') });
+    expect(notifications).toHaveAttribute('aria-expanded', 'false');
+    expect(within(panel).getByRole('button', { name: C('organizations.restrictions.title') })).toHaveAttribute('aria-expanded', 'false');
+    // Open the e-mails, type, fold it again: the section says the Save has not sent it.
+    await user.click(notifications);
+    await user.type(within(panel).getByRole('textbox', { name: new RegExp(`^${T('detail.orderConfirmationEmails')}`) }), 'ops@example.com');
+    await user.click(notifications);
+    const region = within(panel).getByRole('region', { name: C('organizations.detail.notificationsCard') });
+    expect(within(region).getByText(C('form.unsavedChanges.hint'))).toBeInTheDocument();
+    await user.click(notifications);
+    expect(within(panel).getByRole('textbox', { name: new RegExp(`^${T('detail.orderConfirmationEmails')}`) })).toHaveValue('ops@example.com');
+  });
+
   it('opens a tab from ?tab=', async () => {
     renderDetail({ entry: `/organizations/${ORG_ID}?tab=tax` });
     const strip = await tabs();

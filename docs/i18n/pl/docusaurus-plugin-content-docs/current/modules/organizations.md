@@ -2011,6 +2011,12 @@ otwartą zakładkę (`?tab=members`, `commerce`, `tax`, `sales`), więc link mo�
 | **Podatki** | Numer podatkowy i status VAT z **Zmień numer podatkowy**, **Zmień status VAT…** albo, dla organizacji osobistej, **Zamień na firmę**; dalej weryfikację VAT |
 | **Sprzedaż** | Opiekunów handlowych (z `organizations:assign-sales-rep`), a po nich panele dodawane przez inne moduły o sprzedaży tej organizacji (szanse sprzedaży CRM, projekty). Widoczna tylko wtedy, gdy jest w niej któraś z tych części |
 
+Zakładka Handel jest długa, więc jej sekcje są zwijane: każda pokazuje nagłówek i jednozdaniowy
+opis, a rozwija się po kliknięciu nagłówka. Zwinięta sekcja zachowuje to, co w niej wpisano,
+pokazuje **Niezapisane zmiany**, dopóki ma zmianę niewysłaną przez **Zapisz**, i sama się
+rozwija przy polu odrzuconym przez zapis. Panele dodawane przez inne moduły zwijają się tak samo
+jak własne sekcje zakładki.
+
 Dla autorów modułów: panele zakładki Handel to strefa panelu administracyjnego
 `organization.detail.after`, a zakładki Sprzedaż — `organization.detail.sales`, która przekazuje
 wkładowi `{ organizationId }` i żadnej sesji zapisu — zakładka Sprzedaż nie należy do jednego
