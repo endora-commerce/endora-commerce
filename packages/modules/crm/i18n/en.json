@@ -981,5 +981,6 @@
   "analytics.stall.outcome.movedOn": "Moved on",
   "analytics.stall.outcome.stillStalled": "Still stalled",
   "analytics.stall.setProbabilities": "Set win probabilities",
-  "analytics.stall.trend.notRecorded": "Not recorded"
+  "analytics.stall.trend.notRecorded": "Not recorded",
+  "assetReferences.opportunity": "Sales opportunity {number}"
 }

@@ -657,7 +657,23 @@ export interface AssetBytes {
  * `AssetDetail.references` carries {@link AssetReference}, and the library
  * strips the field.
  */
-export type AssetReferenceHit = AssetReference & { readonly assetId?: string };
+export type AssetReferenceHit = AssetReference & {
+  readonly assetId?: string;
+  /**
+   * Issue #2730 — the reference in the reader's language. Set, the library writes the sentence from
+   * the owner's bundle; absent, or in a language with no wording, it answers {@link AssetReference}'s
+   * English `label`. Never sent to a client, as `assetId`.
+   */
+  readonly message?: AssetReferenceMessage;
+};
+
+/** One sentence of the contributing module's own bundle (`descriptor.ownerModuleId`). */
+export interface AssetReferenceMessage {
+  /** The key inside that bundle, without the module id. */
+  readonly key: string;
+  /** What fills its placeholders. A per-language record is read in the language of the sentence. */
+  readonly params?: Readonly<Record<string, string | number | Readonly<Record<string, string>>>>;
+}
 
 /**
  * The reader-restriction half of a descriptor (feature 166, FR-002/FR-003):

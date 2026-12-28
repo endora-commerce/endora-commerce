@@ -1937,5 +1937,11 @@
   "bulkOperations.notification.edit.failed.title": "Bulk edit failed",
   "bulkOperations.notification.edit.failed.body": "The bulk edit of {total} products could not be completed: {error}.",
   "bulkOperations.notification.email.footer": "View the bulk actions page in the admin panel for details.",
-  "bulkOperations.notification.unknownError": "unknown error"
+  "bulkOperations.notification.unknownError": "unknown error",
+  "assetReferences.productGallery": "Product \"{name}\" — gallery position {position}",
+  "assetReferences.productAttachment": "Product \"{name}\" — attachment \"{attachment}\"",
+  "assetReferences.productDownload": "Product \"{name}\" — virtual download",
+  "assetReferences.productContent": "Product \"{name}\" — content \"{attribute}\"",
+  "assetReferences.categoryMainImage": "Category \"{name}\" — main image",
+  "assetReferences.categoryContent": "Category \"{name}\" — page content"
 }

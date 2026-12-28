@@ -981,5 +981,6 @@
   "analytics.stall.outcome.movedOn": "Zmieniły status",
   "analytics.stall.outcome.stillStalled": "Nadal utknięte",
   "analytics.stall.setProbabilities": "Ustaw prawdopodobieństwa wygranej",
-  "analytics.stall.trend.notRecorded": "Nie zapisywano"
+  "analytics.stall.trend.notRecorded": "Nie zapisywano",
+  "assetReferences.opportunity": "Szansa sprzedaży {number}"
 }

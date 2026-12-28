@@ -496,5 +496,8 @@
   "settingLabels.blog.posts_per_page.name": "Posts per page in Category and Tag views",
   "settingLabels.blog.posts_per_page.description": "Posts per page on Category and Tag pages (1–100).",
   "module.name": "Blog",
-  "module.description": "Multi-channel, multi-language blog with categories, tags, and Page Builder posts."
+  "module.description": "Multi-channel, multi-language blog with categories, tags, and Page Builder posts.",
+  "assetReferences.post": "Blog post \"{name}\"",
+  "assetReferences.category": "Blog category \"{name}\"",
+  "assetReferences.categoryDescription": "Blog category description \"{name}\""
 }
