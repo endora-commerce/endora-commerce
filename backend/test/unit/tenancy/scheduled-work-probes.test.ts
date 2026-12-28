@@ -14,6 +14,7 @@ import { anyRowExists as priceListsAnyRowExists } from '../../../../packages/mod
 import { anyRowExists as productFeedsAnyRowExists } from '../../../../packages/modules/product_feeds/src/backend/services/scheduled-work-probe.js';
 import { anyRowExists as projectsAnyRowExists } from '../../../../packages/modules/projects/src/backend/services/scheduled-work-probe.js';
 import { anyRowExists as quoteRequestsAnyRowExists } from '../../../../packages/modules/quote_requests/src/backend/services/scheduled-work-probe.js';
+import { anyRowExists as returnsAnyRowExists } from '../../../../packages/modules/returns/src/backend/services/scheduled-work-probe.js';
 import { anyRowExists as tasksAnyRowExists } from '../../../../packages/modules/tasks/src/backend/services/scheduled-work-probe.js';
 
 /**
@@ -54,6 +55,8 @@ const PROBES = [
   // `specs/224-crm-stalled-opportunities/` — the stall job's tick.
   { module: 'crm', file: 'services/opportunity-stall-service.ts', method: 'hasStallWork' },
   { module: 'product_feeds', file: 'services/feed-run-reaper.service.ts', method: 'hasClaimedRuns' },
+  // Issue #439 — and the early runs the same tick starts.
+  { module: 'product_feeds', file: 'services/early-run.service.ts', method: 'hasDueFeeds' },
   { module: 'price_lists', file: 'services/price-list-status-worker.ts', method: 'hasDueTransitions' },
   { module: 'quote_requests', file: 'services/rfq-expiry-worker.ts', method: 'hasExpirable' },
   // `specs/179-rfq-and-customer-notifications/` R-8 — the notification delivery worker's tick.
@@ -93,6 +96,9 @@ const PROBES = [
   { module: 'carts', file: 'services/cart-abandonment-worker.ts', method: 'hasSweepWork' },
   // Issue #2903 — the automatic invoices that wait for a return to be settled.
   { module: 'invoices', file: 'services/deferred-invoices.ts', method: 'hasWaiting' },
+  // Issue #905 — the withdrawals whose acknowledgement has not gone out.
+  { module: 'returns', file: 'services/withdrawal-acknowledgement-service.ts', method: 'hasUnsent' },
+  { module: 'returns', file: 'services/return-refund-account-service.ts', method: 'hasExpired' },
 ] as const;
 
 const HELPER = 'services/scheduled-work-probe.ts';
@@ -169,6 +175,7 @@ describe('scheduled work probes answer one bit (issue #120)', () => {
     ['price_lists', priceListsAnyRowExists],
     ['quote_requests', quoteRequestsAnyRowExists],
     ['projects', projectsAnyRowExists],
+    ['returns', returnsAnyRowExists],
     ['tasks', tasksAnyRowExists],
     ['assets_library', assetsLibraryAnyRowExists],
     ['catalog', catalogAnyRowExists],

@@ -179,7 +179,7 @@ export function createCartWritePort(
       const unorderable: CartSeedUnorderableLine[] = [];
       let seededLines: readonly CartItem[] = created;
       if (!agreed) {
-        const refused = await getService().repriceLinesForCustomer(em, ctx, created);
+        const refused = await getService().repriceLinesForCustomer(em, ctx, created, { judgeVariants: true });
         // Issue #166 — a reorder asks for the lines nobody may order now to be
         // left out and named, rather than seeded at a past price placement
         // would refuse.
@@ -206,9 +206,8 @@ export function createCartWritePort(
         row.sourceQuoteRequestId = options?.sourceQuoteRequestId ?? null;
         row.lastActivityAt = new Date();
       };
-      // The basket now holds other lines than any approval covered: an approved
-      // basket goes back to its approver and a submitted one to its buyer, as a
-      // line edited by hand sends it, in the transaction that writes the seed.
+      // The basket now holds other lines than any approval covered: its approval
+      // or its submission is withdrawn, as by a line edited by hand, in the transaction that writes the seed.
       const approval = getApproval?.();
       if (approval) {
         await approval.writeContents(em, seededCart, ctx.customerAccountId, write);

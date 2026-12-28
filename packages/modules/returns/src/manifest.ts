@@ -58,7 +58,7 @@ const settings = defineModuleSettingsManifest({
       code: 'returns.enabled',
       name: 'Returns enabled',
       description:
-        'Switches the returns and complaints flow on or off: the customer-facing RMA request, the admin case list and the settlement paths that refund a payment, issue a corrective invoice or top up a credit limit. Nothing is dropped — open cases, their history and their refunds stay in the database and resume exactly where they were.',
+        'Switches the returns and complaints flow on or off: the customer-facing RMA request, the admin case list and the settlement paths that refund a payment, issue a corrective invoice or top up a credit limit. Nothing is dropped — open cases, their history and their refunds stay in the database and resume exactly where they were. While it is off the storefront has no function to withdraw from a contract, which the law requires of a shop that sells to consumers online: provide it another way.',
       groupCode: 'returns',
       valueType: 'boolean',
       defaultValue: true,
@@ -212,7 +212,9 @@ export const manifest = defineModuleManifest({
   // `specs/180-off-platform-complaints/` phase B adds `assets_library`, whose
   // `objectStoragePort` holds the attachments' bytes (research R-12), and `catalog`,
   // whose `catalogProductAvailabilityPort` judges a no-order line's product (R-17).
-  // Both declare `nonDeactivatable`, so neither bind costs an operator a control.
+  // Both declare `nonDeactivatable`, so neither bind costs an operator a control. So does
+  // `email`, whose `emailDeliveryAnonymizationPort` forgets the address a withdrawal
+  // statement gave (issue #905).
   dependencies: [
     '_i18n',
     'admin_users',
@@ -220,6 +222,7 @@ export const manifest = defineModuleManifest({
     'auth',
     'catalog',
     'customer_accounts',
+    'email',
     'orders',
     'organizations',
     'settings',
@@ -278,6 +281,19 @@ export const manifest = defineModuleManifest({
         'obeys. A `lazyPort` forward with no fallback. The degrade this port does own is in ' +
         'its return type (`pending_manual`), and that is about a method that cannot refund ' +
         'automatically, not about an owner that is not there.',
+    },
+    {
+      moduleId: 'payments',
+      name: 'paymentRefundRouteReadPort',
+      kind: 'degrades-without',
+      whenAbsent:
+        'the withdrawal form asks every consumer for a bank account number and for the consent to a ' +
+        'refund by transfer; both are optional, and the withdrawal goes through without them',
+      reason:
+        'Issue #905 — the form asks for them only where the payment cannot be given back the way it ' +
+        "came. Asked only while `effectiveState.isPresent('payments')`; a failed read is logged and " +
+        'answers as an absent owner does, because nothing about the refund may hold a withdrawal ' +
+        'back. A `lazyPort` forward; no table of that owner is referenced.',
     },
     {
       moduleId: 'payments',
@@ -468,6 +484,41 @@ export const manifest = defineModuleManifest({
         variable('productList', 'Products', '1 × Cordless drill'),
         variable('submittedAt', 'Filed at', '13 Nov 2026, 10:30'),
         variable('caseUrl', 'Link to the case in the customer account', 'https://shop.example.com/returns/…'),
+      ],
+    },
+    // Issue #905 — in place of `return_submitted` for a consumer's withdrawal. It cannot be
+    // switched off: its default declares `nonDeactivatable`.
+    {
+      code: 'return_withdrawal_acknowledgement',
+      name: 'Withdrawal from the contract received (to the customer)',
+      group: 'returns',
+      variables: [
+        variable('consumerName', 'Name on the statement', 'Ewa Nowak'),
+        variable('orderNumber', 'Order number', 'ORD-1042'),
+        variable('submittedAt', 'Received at, with the time zone', '13 Nov 2026, 10:30 CET'),
+        variable('wholeOrder', 'The whole order ("yes" or empty)', 'yes'),
+        variable('partOfOrder', 'A part of the order ("yes" or empty)', ''),
+        variable('withdrawnItems', 'Products', '1 × Cordless drill'),
+        variable('refundAccountRejected', 'The bank account number sent was not valid and was not kept ("yes" or empty)', ''),
+        variable('confirmationEmail', 'E-mail address on the statement', 'ewa@example.com'),
+        variable('caseReference', 'Case reference', '#3F9A21C0'),
+        variable('caseUrl', 'Link to the case in the customer account', 'https://shop.example.com/returns/…'),
+        variable('shopContact', 'The shop’s e-mail address and telephone for customers (Settings → Shop); empty when not set', 'help@example.com, +48 22 000 00 00'),
+      ],
+    },
+    {
+      code: 'return_withdrawal_cancelled',
+      name: 'Withdrawal from the contract cancelled (to the customer)',
+      group: 'returns',
+      variables: [
+        variable('byCustomer', 'The customer cancelled it ("yes" or empty)', 'yes'),
+        variable('byShop', 'The shop cancelled it ("yes" or empty)', ''),
+        variable('orderNumber', 'Order number', 'ORD-1042'),
+        variable('submittedAt', 'Received at, with the time zone', '13 Nov 2026, 10:30 CET'),
+        variable('withdrawnItems', 'Products', '1 × Cordless drill'),
+        variable('withdrawUntil', 'Last day to withdraw again (or empty)', '27 Nov 2026'),
+        variable('orderUrl', 'Link to the order in the customer account', 'https://shop.example.com/orders/…'),
+        variable('shopContact', 'The shop’s e-mail address and telephone for customers (Settings → Shop); empty when not set', 'help@example.com, +48 22 000 00 00'),
       ],
     },
     {
@@ -696,6 +747,12 @@ export const manifest = defineModuleManifest({
    */
   errorCodes: [
     { code: 'RETURN_LINE_NOT_RETURNABLE' },
+    // Issue #905 — `details.reason` says why; the sentence is one.
+    { code: 'RETURN_WITHDRAWAL_UNAVAILABLE' },
+    { code: 'RETURN_WITHDRAWAL_CANCELLED' },
+    { code: 'RETURN_WITHDRAWAL_SUBMISSION_ID_USED' },
+    { code: 'RETURN_WITHDRAWAL_CUSTOMER_ONLY' },
+    { code: 'RETURN_WITHDRAWAL_RATE_LIMITED' },
     { code: 'RETURN_SAVED_VIEW_NAME_TAKEN' },
     { code: 'RETURN_ALTERNATIVE_RESOLUTION_CONSENT_REQUIRED' },
     // Issue #625 (#86) — business-state refusals that were `VALIDATION_FAILED`.
@@ -725,6 +782,8 @@ export const manifest = defineModuleManifest({
         'case_open',
         'before_request',
         'already_stated',
+        'no_payout_due',
+        'gateway_asked',
         'reported_after_statement',
       ],
     },

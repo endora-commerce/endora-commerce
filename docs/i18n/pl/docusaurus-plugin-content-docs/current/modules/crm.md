@@ -2022,7 +2022,8 @@ etykiet, notatka, wiadomość, załącznik i wydarzenie.
 Każdy wpis mówi, **kiedy**, **co** (`action`), **kto** (`actor`) oraz jaki był
 stan **przed** i **po**:
 
-- `actor.kind` ma wartość `admin` z identyfikatorem i imieniem osoby albo
+- `actor.kind` ma wartość `admin` z identyfikatorem i imieniem osoby, `customer`
+  dla zmiany, którą klient zrobił w sklepie, bez podania kto, albo
   `system` — nikt nie zrobił tego ręcznie: szansę przesunęło zamówienie albo
   szansa została utworzona automatycznie;
 - zmiana statusu zawiera `before.status` i `after.status`, przyczynę

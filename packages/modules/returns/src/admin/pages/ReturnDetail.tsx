@@ -10,8 +10,10 @@ import { returnStatusName } from '../labels.js';
 import { ResolutionRadioGroup } from '../components/ResolutionRadioGroup.js';
 import { NO_REFUND_MADE, NotMadeRefused, OtherPaymentsReported, OtherStatedMadeWarning, RefundMadeFields, completeRefundMade, type RefundMade } from '../components/RefundStatements.js';
 import { ClosedCaseRefundCard } from '../components/ClosedCaseRefundCard.js';
+import { RefundPayoutCard } from '../components/RefundPayoutCard.js';
 import { HeldByUnconfirmedRefunds, heldByReturns } from '../components/HeldByUnconfirmedRefunds.js';
 import { UnfinishedSettlementCard } from '../components/UnfinishedSettlementCard.js';
+import { useFocusOnceRendered } from '../components/useFocusOnceRendered.js';
 import { ReplaceCorrectionForm } from '../components/CorrectionReplacement.js';
 import { RejectReturnDialog } from '../components/RejectReturnDialog.js';
 import { DeliveryRefusedField, withheldOnRefusedParcel } from '../components/DeliveryRefusedField.js';
@@ -173,6 +175,7 @@ export function ReturnDetail(): ReactNode {
   const rejectButtonRef = useRef<HTMLButtonElement>(null);
   const actionsCardRef = useRef<HTMLDivElement>(null);
   const errorRef = useRef<HTMLDivElement>(null);
+  const focusOnceRendered = useFocusOnceRendered();
   // A rejected case is not rejected again: once its button has gone, the card takes the focus.
   const focusCardOnceRejected = useRef(false);
   useEffect(() => {
@@ -783,8 +786,8 @@ export function ReturnDetail(): ReactNode {
             }
             // Finished or reported meanwhile: the form goes, so the page says why.
             await refresh();
+            focusOnceRendered(() => errorRef.current);
             setError(message);
-            requestAnimationFrame(() => errorRef.current?.focus());
           }}
           onFailed={async (message, err) => {
             // Taken back: the case is settled anew, and the refusal says why.
@@ -1154,8 +1157,8 @@ export function ReturnDetail(): ReactNode {
                     const said = declaredOf(it);
                     const part = !said.kind ? 'kind' : !said.reason?.trim() ? 'reason' : null;
                     if (part) {
+                      focusOnceRendered(() => (part === 'kind' ? deductionKindRef : deductionReasonRef).current);
                       setDeductionMissing({ itemId: it.returnCaseItemId, part });
-                      requestAnimationFrame(() => (part === 'kind' ? deductionKindRef : deductionReasonRef).current?.focus());
                       return;
                     }
                   }
@@ -1247,6 +1250,10 @@ export function ReturnDetail(): ReactNode {
             </Button>
           </CardContent>
         </Card>
+      )}
+
+      {rc.refundPayout && (
+        <RefundPayoutCard caseId={id} payout={rc.refundPayout} currency={rc.currency} canWrite={canWrite} onChanged={refresh} />
       )}
 
       {/*

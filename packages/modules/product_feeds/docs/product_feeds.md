@@ -351,6 +351,36 @@ previous file, with that product in it, **stays available at the link**. No noti
 If the feed is to stay without products, disable it: that stops the public URL. A file already
 delivered to a partner's server stays there, so remove it on their side.
 
+#### Early runs
+
+A schedule set shortly before the channel's fetch is the first choice: it brings every change, prices
+and stock included. When a product that is no longer for sale must not wait that long, also switch on
+**Also generate early when a product starts or stops being sellable** on the Settings tab. It is off
+by default and set for each feed.
+
+- **What counts:** the product's status, also in one channel or language, its publication dates
+  (when they come, too), audience, visibility, archiving, deletion, and joining or leaving the
+  feed's sales channel. Changes count from the moment you switch it on.
+- **What does not:** a change of category, attribute, price or stock. It waits for the schedule,
+  also when the feed's criteria use it.
+- **When it runs:** after five minutes without another such change, or thirty minutes after the
+  first one. The platform checks every five minutes, so it can start up to five minutes later. A
+  bulk edit or an import gives one run.
+- **How often:** two early runs are at least an hour apart, or ten times the duration of the last
+  run when that is longer. None starts when the scheduled run is due within thirty minutes.
+
+The feed's page says that a change is waiting and when the run starts at the earliest. The run list
+shows such a run as *Early*.
+
+Most changes do not say which channel they concern, so a run can start for a product this feed does
+not contain. **If the feed is pushed to a partner, every early run sends the whole file**, up to 24
+times a day; check that the partner accepts that. A channel that fetches the file itself still shows
+the old one until its next fetch.
+
+Keep a schedule on the feed as well: a change is not recorded while the module is switched off, and
+one can be lost when the server stops at that very moment. An early run that fails is not repeated
+early either. The scheduled run, or a run by hand, brings the change in all three cases.
+
 ### The link, and rotating it
 
 The public URL contains a random token. The **Feed link** card shows it in full whenever the feed
@@ -457,7 +487,7 @@ The **selection fields** of an edit are `selectionRule`, `salesChannelId`, `pric
 book), `currencyCode`, `pricePresentation`, `taxCountry`, `languageCode` and `feedTemplateId`: each
 decides which products the file holds or which prices it carries (the language and the template
 too, because a product whose required field, link, image or category mapping cannot be filled is
-skipped). The name, the slug, the schedule and **Enabled** are not selection fields, and a
+skipped). The name, the slug, the schedule, the switch for early runs and **Enabled** are not selection fields, and a
 restricted administrator may still change them. A field counts as changed only when its value
 differs from the stored one — the currency and the tax country in any letter case, an empty tax
 country as none and the selection rule in any key order are the same value — so saving the
@@ -482,7 +512,7 @@ and the stored link and delivery target stay as they were.
 - It is judged from the administrator's role at the time of the request; a mapping change applies
   from the next request. Each refusal is logged at `warn` with the administrator's id and the
   action.
-- **Not refused**: an edit of the name, slug, schedule or **Enabled**, delete, revoking the link,
+- **Not refused**: an edit of the name, slug, schedule, early runs or **Enabled**, delete, revoking the link,
   the runs, the templates, the category mappings, and of delivery the read, the attempts list,
   removing the target and **Test connection**, which checks a connection and delivers no product
   data. Some of them answer a restricted administrator differently, as described below.
@@ -862,7 +892,16 @@ Two BullMQ surfaces, registered only when `BACKEND_ROLE !== 'api'`:
 - `product_feeds.generate` — one job per run; the worker claims, heartbeats per batch, generates,
   publishes and then enforces retention. Idempotent under redelivery.
 - a module-wide sweep every 5 minutes releasing claims whose heartbeat has gone stale, marking the
-  run `failed(worker_lost)` and deleting the partial object.
+  run `failed(worker_lost)` and deleting the partial object. The same tick starts the
+  [early runs](#early-runs) that are due.
+
+An early run starts from a mark on the feed's row (`change_waiting_since`, `change_last_at`), because
+each process hears only the changes it made itself. `product.updated.v1` marks every feed with the
+switch on when its `changedFields` name a status, the publication window, the audience, the visibility
+or the archive; `product.deleted.v1` marks them too, and so does `sales_channels.lifecycle_changed`
+with `invalidateAll`, since deleting a channel moves products to the default one without a membership
+event. `sales_channels.membership_changed` marks the feeds of its channel. A process writes at most one
+such statement in 30 seconds. Whichever run claims the feed next clears the mark.
 
 Per-feed schedules are BullMQ Job Schedulers keyed `feed:<id>`; the reconciler at start upserts
 every enabled scheduled feed and removes every `feed:*` scheduler with no live counterpart.

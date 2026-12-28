@@ -102,4 +102,16 @@ describe('rfqDraft store', () => {
     window.localStorage.setItem(RFQ_DRAFT_STORAGE_KEY, '{not json');
     expect(readRfqDraft()).toEqual([]);
   });
+
+  it('keeps two variants of a product as two lines, each changed on its own (#3558)', () => {
+    addRfqDraftItem({ ...base, variantId: 'red', variantSku: 'S-RED', quantity: 2 });
+    addRfqDraftItem({ ...base, variantId: 'blue', variantSku: 'S-BLUE', quantity: 3 });
+    addRfqDraftItem({ ...base, variantId: 'red', variantSku: 'S-RED', quantity: 1 });
+    const lines = () => readRfqDraft().map((line) => [line.variantSku, line.quantity]);
+    expect(lines()).toEqual([['S-RED', 3], ['S-BLUE', 3]]);
+    setRfqDraftQuantity('p1', 7, null, 'blue');
+    expect(lines()).toEqual([['S-RED', 3], ['S-BLUE', 7]]);
+    removeRfqDraftItem('p1', 'red');
+    expect(lines()).toEqual([['S-BLUE', 7]]);
+  });
 });

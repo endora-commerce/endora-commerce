@@ -83,6 +83,13 @@ vi.mock('../../lib/api/payments', () => ({
   },
 }));
 vi.mock('../../lib/api/credit-limit', () => ({ getMyCreditLimit: async () => null }));
+// Issue #3642 — the checkout draft has its own suite (`test/checkout/checkout-draft.test.tsx`);
+// here it is held still so the requests these cases count are the ones they are about.
+vi.mock('../../lib/api/checkout-draft', () => ({
+  readCheckoutDraft: async () => null,
+  writeCheckoutDraft: async () => undefined,
+  clearCheckoutDraft: async () => undefined,
+}));
 vi.mock('../../lib/api/quick-order', () => ({ getResolvedQuickOrderDefaults: async () => null }));
 vi.mock('../../lib/api/account', () => ({ getMe: async () => null }));
 vi.mock('../../components/CreditLimitWidget', () => ({ CreditLimitWidget: () => null }));
@@ -584,8 +591,8 @@ describe('each placement code reads in English and Polish on the failure page', 
   it.each([
     [
       'ORDER_CART_APPROVAL_REQUIRED.cart_approval_not_submitted',
-      'Your role requires approval of this cart before it can be ordered. Send it for approval first.',
-      'Twoja rola wymaga akceptacji tego koszyka przed zamówieniem. Najpierw wyślij go do akceptacji.',
+      'Your role requires approval of this cart before it can be ordered. Send it for approval first; a cart changed after it was approved must be sent again.',
+      'Twoja rola wymaga akceptacji tego koszyka przed zamówieniem. Najpierw wyślij go do akceptacji; koszyk zmieniony po akceptacji trzeba wysłać ponownie.',
     ],
     [
       'CART_PRICE_CHANGED',

@@ -146,6 +146,24 @@ describe('RecordHistoryChangeList', () => {
 });
 
 describe('RecordHistory', () => {
+  it('shows the code the caller named itself with beside the actor, and nothing for an entry without one (issue #2720)', async () => {
+    loadPage.mockResolvedValue({
+      data: [entry(3, { callerSource: 'erp.sync' }), entry(2, { callerSource: null }), entry(1)],
+      pagination: { hasMore: false, cursor: null },
+      truncated: false,
+    });
+    mount(<History />);
+    const [named, ...rest] = await screen.findAllByRole('listitem');
+    expect(named).toHaveTextContent(`Ada Min · ${core('history.actor.source', { code: 'erp.sync' })} · `);
+    for (const item of rest) expect(item).not.toHaveTextContent('Source');
+  });
+
+  it.each(['en', 'pl'])('names it with the audit log’s own words (%s)', (language) => {
+    const bundle = (module: string): Record<string, string> =>
+      JSON.parse(readFileSync(resolve(process.cwd(), `../packages/modules/${module}/i18n/${language}.json`), 'utf8')) as Record<string, string>;
+    expect(bundle('_i18n')['history.actor.source']).toBe(bundle('audit_logs')['auditLog.actor.source']);
+  });
+
   it('shows each entry as its injected heading, who and when, and its changes in the injected words', async () => {
     loadPage.mockResolvedValue({ data: [entry(2)], pagination: { hasMore: false, cursor: null }, truncated: false });
     mount(<History renderLead={(item) => <p>Lead of {item.id}</p>} />);

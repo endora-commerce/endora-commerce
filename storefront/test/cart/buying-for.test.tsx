@@ -86,7 +86,7 @@ describe('CartBuyingForNotice (FR-113, FR-116)', () => {
 describe('checkout — the payer fixed by the cart (FR-060)', () => {
   it('shows the payer as fixed, with no choice', () => {
     const html = renderToString(
-      <CheckoutPayerScope payers={[PAYER]} initialPayerId={PAYER.payerOrganizationId} fixed>
+      <CheckoutPayerScope payers={[PAYER]} initialPayerId={PAYER.payerOrganizationId} fixedBy="cart">
         <PayerSelector locale="en-US" organizationName="Buyer X" />
       </CheckoutPayerScope>,
     );

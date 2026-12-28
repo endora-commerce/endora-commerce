@@ -118,3 +118,17 @@ describe('adminQuoteRequestListQuerySchema — parties and currency (`specs/199-
     }
   });
 });
+
+describe('adminQuoteRequestListQuerySchema — source', () => {
+  it('reads `source=admin|customer`; absent is both', () => {
+    expect(adminQuoteRequestListQuerySchema.parse({ source: 'admin' }).source).toBe('admin');
+    expect(adminQuoteRequestListQuerySchema.parse({ source: 'customer' }).source).toBe('customer');
+    expect(adminQuoteRequestListQuerySchema.parse({})).not.toHaveProperty('source');
+  });
+
+  it('refuses any other value', () => {
+    for (const source of ['crm_opportunity', 'Admin', '']) {
+      expect(adminQuoteRequestListQuerySchema.safeParse({ source }).success, source).toBe(false);
+    }
+  });
+});

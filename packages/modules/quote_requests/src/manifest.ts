@@ -292,6 +292,13 @@ const QUOTE_NOTIFICATION_EMAILS = [
     variables: [...CUSTOMER_COMMON, V.reason],
   },
   {
+    code: 'quote_request_customer_variant_completed',
+    name: 'Quote completed by the seller (customer)',
+    group: 'quote_requests',
+    description: 'Sent to the customer side when a sales representative sets the last missing variant of a quote the customer was waiting for.',
+    variables: [...CUSTOMER_COMMON, V.validUntil],
+  },
+  {
     code: 'quote_request_operator_submitted',
     name: 'New quote request (operator)',
     group: 'quote_requests',
@@ -423,7 +430,7 @@ export const manifest = defineModuleManifest({
       name: 'relatedPayerLinkReadPort',
       kind: 'degrades-without',
       whenAbsent:
-        'A quote request has no linked payer: its payer candidates are the root of the branch tree and the branch itself.',
+        'A quote request has no linked payer: its only payer candidate is the branch itself. An order placed from a quote naming another payer is stopped.',
       reason:
         'Not `dependencies`: related_payers depends on orders → carts → quote_requests, so the edge would close a ' +
         'cycle, and the payer module would become a dead switch. Every read asks `effectiveState.isPresent` in ' +
@@ -633,6 +640,8 @@ export const manifest = defineModuleManifest({
     // refused while a line has no agreed price; `details.lines` names them.
     { code: 'QUOTE_INCOMPLETE', tokens: ['share'] },
     { code: 'QUOTE_VALIDITY_ENDED', tokens: ['lapsed', 'withdrawn', 'unavailable', 'superseded'] },
+    // Issue #3309 — raised by `orders` at placement; a quote is what it is about.
+    { code: 'QUOTE_PAYER_NOT_USABLE', tokens: ['not_usable', 'not_permitted', 'choose_in_cart', 'mismatch'] },
     { code: 'RFQ_ALREADY_CLAIMED' },
     { code: 'RFQ_EMPTY' },
     { code: 'RFQ_EXPIRED' },
@@ -682,6 +691,11 @@ export const manifest = defineModuleManifest({
     { code: 'RFQ_SUPERSEDED' },
     { code: 'RFQ_BASE_QUOTE_ACCEPTED' },
     { code: 'RFQ_BASE_QUOTE_CHOICE_UNAVAILABLE' },
+    // Issue #3558 — a quote line of a product sold in variants that names none. Minted by this
+    // issue; owner and reason in `MINTED_ERROR_CODES`.
+    { code: 'QUOTE_LINE_VARIANT_MISSING' },
+    { code: 'QUOTE_LINE_HAS_VARIANT' },
+    { code: 'QUOTE_AWAITING_SELLER' },
   ],
   /**
    * `rfqs:handle` is declared in the core `PERMISSION_CATALOGUE`, which carries

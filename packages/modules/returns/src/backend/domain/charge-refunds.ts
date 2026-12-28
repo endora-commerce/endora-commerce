@@ -106,18 +106,22 @@ export function completesOrder(
  * calendar days of `returns.time_zone`, a last day on a weekend moving to the
  * Monday.
  *
- * Deliberately not `isWithinStatutoryPeriod`, which answers `true` while the
- * period has not started: with no anchor this answers `false`, so the default
- * never applies on an order that was not completed (it cannot fail open).
+ * An order that was not completed has no anchor, and its period has not started:
+ * a consumer's withdrawal from it is in time by definition (issue #905), so the
+ * default is the cap there as well. Any other case on such an order answers
+ * `false`: the default cannot fail open.
  */
 export function isWithinWithdrawalWindow(input: {
   freeReturnEligible: boolean;
   submittedAt: Date;
   /** `withdrawalPeriodAnchor(ctx)`; `null` = the order has not been completed. */
   completingAt: Date | null;
+  /** The case is a consumer's withdrawal, as it was classified when it was filed. */
+  consumerWithdrawal?: boolean | null;
   /** `returns.time_zone` for the order's channel. */
   timeZone: string;
 }): boolean {
+  if (input.completingAt === null) return input.freeReturnEligible || input.consumerWithdrawal === true;
   return (
     input.freeReturnEligible ||
     isWithinFreeWindow(input.submittedAt, input.completingAt, STATUTORY_WITHDRAWAL_DAYS, input.timeZone)

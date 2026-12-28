@@ -431,7 +431,7 @@
   "urlKeys.takeoverConfirm": "Take over",
   "addresses.title": "Blog addresses",
   "addresses.description": "The blog's URL prefix per sales channel, and former ones that redirect.",
-  "addresses.settingsHint": "The prefixes are set in Settings (blog.url_prefix and blog.url_prefix_by_language).",
+  "addresses.settingsHint": "Prefixes are set in Settings (blog.url_prefix and blog.url_prefix_by_language).",
   "addresses.settingsLink": "Open Settings",
   "addresses.empty": "No prefix has been recorded yet. Prefixes appear here once the storefront has served the blog or a prefix has been changed.",
   "addresses.current": "Current",

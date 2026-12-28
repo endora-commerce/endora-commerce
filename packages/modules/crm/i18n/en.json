@@ -552,7 +552,7 @@
   "links.quote.partiallyAgreed": "Partially agreed",
   "links.quote.notYetAgreed": "Not yet agreed",
   "links.quote.unavailable": "Quote request unavailable",
-  "links.quote.unavailableHint": "It was removed, your role does not give access to it, or the Quote Requests module is switched off.",
+  "links.quote.unavailableHint": "Removed, not open to your role, or the Quote Requests module is switched off.",
   "links.quote.unlink.label": "Unlink quote request {number}",
   "links.quote.linked": "The quote request was linked.",
   "links.quote.unlinked": "The quote request was unlinked.",

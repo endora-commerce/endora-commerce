@@ -20,6 +20,7 @@ import { useCheckoutSubmitGuard } from './CheckoutForm';
 import { useCheckoutCoupon } from './CouponField';
 import { PlaceOrderButton } from './PlaceOrderButton';
 import { PAYMENT_OPTIONS_CHANGED } from './PaymentMethods';
+import { QuotePayerNotice } from './QuotePayerNotice';
 import { QuoteValidityNotice } from './QuoteValidityNotice';
 import { TableScroll } from '../TableScroll';
 
@@ -178,6 +179,10 @@ export function CheckoutReview({
   const totals = result.kind === 'ready' ? result.totals : null;
   const lines = totals ? totals.belowMinimumLines ?? [] : cartMinimums(cart);
   const quote = totals?.quoteCommitmentRefusal ?? null;
+  // Issue #3309 — the payer the quote names: refused, or not the one this page shows any more.
+  const namedPayer = totals?.quotePayer ?? null;
+  const quotePayer = namedPayer === null ? null
+    : namedPayer.refusal ?? ((namedPayer.payerOrganizationId ?? '') === selection.payerOrganizationId ? null : 'mismatch');
   const isPayer = Boolean(selection.payerOrganizationId);
   const estimate = !isPayer && !selection.billingAddressId;
   const usesBuyerCredit = !isPayer && buyerCreditMethodIds.includes(selection.paymentMethodId);
@@ -208,6 +213,7 @@ export function CheckoutReview({
   const block = placeOrderBlock({
     canTransact, deliveryMethodCount, paymentMethodCount: selection.paymentMethodId ? 1 : 0,
     belowMinimum: !canPlaceOrder({ belowMinimumLines: lines }), quoteEnded: quote !== null,
+    quotePayerRefused: quotePayer !== null,
   });
   // A preview that could not be read stops nobody, a named payer included: placement checks the amounts.
   const previewBlocksPlacement = checking || result.kind === 'currency-mismatch' || result.kind === 'product-refusal' ||
@@ -215,7 +221,7 @@ export function CheckoutReview({
   const blocked = block ?? (previewBlocksPlacement ? 'preview' : null);
   useCheckoutSubmitGuard((data) => blocked === null && sameSelection(selection, readSelection(data)));
   const blockedBy = block === 'below-minimum' ? 'checkout-below-minimum'
-    : block === 'quote-ended' ? 'checkout-quote-ended' : blocked === 'preview' && notice ? 'checkout-preview-status' : undefined;
+    : block === 'quote-ended' ? 'checkout-quote-ended' : block === 'quote-payer' ? 'checkout-quote-payer' : blocked === 'preview' && notice ? 'checkout-preview-status' : undefined;
 
   // Keep the non-orderable, no-method review as a cart snapshot, never as a
   // fallback for a refused preview or a mixture of stored currencies.
@@ -258,6 +264,7 @@ export function CheckoutReview({
       {initialPaymentNotice && selection.payerOrganizationId === initial.selection.payerOrganizationId
         ? <p role="alert" className="b2b-auth__hint">{initialPaymentNotice}</p> : null}
       <QuoteValidityNotice id="checkout-quote-ended" refusal={quote} locale={locale} quoteRequestsPresent={quoteRequestsPresent} t={t} />
+      <QuotePayerNotice id="checkout-quote-payer" refusal={quote === null ? quotePayer : null} locale={locale} t={t} />
       <BelowMinimumSummary id="checkout-below-minimum" rows={checkoutBelowMinimumRows(lines, cart.items, locale)} locale={locale} t={t} />
       <div aria-live="polite">{checking ? <p id="checkout-preview-status" className="b2b-auth__hint">{notice}</p> : null}</div>
       {notice && !checking && !(isPayer && result.kind === 'unavailable') ? (

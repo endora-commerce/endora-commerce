@@ -687,6 +687,8 @@
   "errors.PRODUCT_UNMANAGED_STOCK": "Dla tego produktu nie jest prowadzony stan magazynowy, więc powiadomienie o dostępności nie jest potrzebne.",
   "errors.SYSTEM_ATTRIBUTE_SET_IMMUTABLE": "Ten zestaw atrybutów należy do konfiguracji samej platformy. Jego kod jest stałym kluczem integracyjnym i nie można go zmienić, a samego zestawu nie można usunąć. Jeśli potrzebujesz innego, utwórz własny zestaw atrybutów i przenieś na niego produkty.",
   "errors.PRODUCT_BELOW_MINIMUM_QUANTITY": "Minimalna ilość zamówienia produktu „{productName}” to {minimum} szt.",
+  "errors.PRODUCT_VARIANT_NOT_FOUND": "Wybrany wariant produktu {sku} nie jest już dostępny. Otwórz stronę produktu i wybierz inny.",
+  "errors.PRODUCT_VARIANT_REQUIRED": "Produkt {sku} ma warianty. Otwórz jego stronę, wybierz wariant i dodaj go stamtąd.",
   "errors.PACKAGING_UNIT_BELOW_MINIMUM_QUANTITY": "Produkt „{productName}” należy zamówić w ilości co najmniej {minimum} × {packagingUnitName}.",
   "errors.PACKAGING_UNIT_MISMATCH": "Jednostka opakowania w pozycji {lineNumber} („{productName}”) nie odpowiada jednostkom opakowania produktu.",
   "errors.SCOPE_INVALID": "Ta zmiana dotyczy kanału sprzedaży, do którego produkt nie jest przypisany, albo języka, którego ten kanał nie obsługuje. Przypisz produkt do kanału lub wybierz jeden z jego języków i zapisz ponownie.",

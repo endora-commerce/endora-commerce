@@ -46,6 +46,7 @@ const CONTRACT: Row[] = [
   ['revised', 'modified', null, C, C, C, NONE, NONE],
   ['approved', 'approved', { approvedBy: 'admin' }, C, C, C, NONE, NONE],
   ['canceled', 'canceled', { canceledBy: 'admin' }, C, C, C, NONE, NONE],
+  ['variant_completed', 'variant-completed', null, C, C, C, NONE, NONE],
 ];
 
 describe('the quote request notification matrix (contracts/notification-matrix.md §1)', () => {

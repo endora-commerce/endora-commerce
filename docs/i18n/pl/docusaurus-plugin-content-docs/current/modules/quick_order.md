@@ -33,7 +33,9 @@ sprawdzane względem katalogu:
 - Odpowiedź dzieli wiersze na `recognized` i `rejected` (każdy odrzucony z powodem: `sku_missing`,
   `quantity_invalid`, `product_not_found`, `product_archived`, `malformed_row`,
   `variant_not_resolved`, `variant_ambiguous`, `row_limit_exceeded`, `below_minimum`) i zawiera
-  `summary`. `product_archived` oznacza, że produkt jest zarchiwizowany (akcją Archiwizuj
+  `summary`. Wiersz z samym SKU produktu sprzedawanego w wariantach bierze jego wariant, gdy produkt ma
+  dokładnie jeden, a dostaje `variant_ambiguous`, gdy ma ich kilka: podaj SKU wariantu albo dodaj
+  kolumny jego atrybutów. `product_archived` oznacza, że produkt jest zarchiwizowany (akcją Archiwizuj
   katalogu), niezależnie od statusu; produkt jedynie wyłączony w kanale kupującego dostaje
   `product_not_found`, jak każdy produkt, którego kupujący nie może tam zamówić.
 - SKU jest najpierw dopasowywane w dokładnym brzmieniu. SKU, które w takim brzmieniu niczego nie
@@ -109,8 +111,14 @@ innym, dla obu celów, tak samo dla kupującego i operatora.
     wiersz 13).
   - `refused`: produkt został rozpoznany, ale koszyk nie przyjął pozycji. Wpis zawiera `code`, kod
     błędu API: `CART_PRODUCT_QUOTE_ONLY`, `CART_PRODUCT_UNPRICED`,
-    `CART_PRODUCT_COMPOSITE` (zestaw albo produkt grupowany), `CART_LINE_CAP_EXCEEDED` albo
+    `CART_PRODUCT_COMPOSITE` (zestaw albo produkt grupowany), `PRODUCT_VARIANT_REQUIRED` albo
+    `PRODUCT_VARIANT_NOT_FOUND` (produkt sprzedawany w wariantach bez wariantu albo z wariantem,
+    którego nie ma), `CART_LINE_CAP_EXCEEDED` albo
     `LINE_QUANTITY_EXCEEDED`.
+
+  Każdy wpis może też mieć `message`: powód jako zdanie w języku odpowiedzi. Pozycję `refused`
+  opisuje moduł, do którego należy jej kod, więc klient API może pokazać odmowę, której kodu nie zna.
+  Kod bez zdania przychodzi bez `message`.
 
   Odpowiedź zawiera też `addedCount`, liczbę dodanych pozycji, więc `addedCount + rejected.length`
   to liczba wysłanych pozycji. Budowanie, które niczego nie dodaje, również odpowiada `200`, z
@@ -254,6 +262,8 @@ każdej części i ile wierszy ma każdy arkusz.
 oznaczonych jako **`quick_searchable`** (osobna flaga logiczna w `product_attributes`, przełączana w
 zarządzaniu atrybutami w panelu). Wartości atrybutów bez tej flagi nigdy nie są dopasowywane.
 Wymaga sesji; ograniczone do kanału sprzedaży.
+Produkt sprzedawany w wariantach ma w wyniku `variantRequired: true`: zamiast go dodać, strona
+prowadzi na stronę produktu, na której wybiera się wariant.
 Dostępność i nazwy wyników zależą od języka żądania: `Accept-Language` jest czytany jako lista z
 wagami `q` dopasowywana do języków kanału sprzedaży, a w braku dopasowania obowiązuje język domyślny
 kanału. W tym samym języku oceniane są produkty przy budowaniu i przy zakupie jednym kliknięciem.

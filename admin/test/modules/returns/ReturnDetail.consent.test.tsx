@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { renderWithI18n, passthroughBundle } from '../../helpers/render-with-i18n';
@@ -117,6 +117,7 @@ const BUNDLE = {
     'consent.badge',
     'consent.panelTitle',
     'consent.explanation',
+    'consent.buyerTaxId',
     'consent.none',
     'consent.evidence',
     'consent.record',
@@ -299,6 +300,16 @@ describe('ReturnDetail — a consumer withdrawal settles as a refund unless cons
 });
 
 describe('ReturnDetail — the consumer’s consent is recorded and revoked by the operator (#905)', () => {
+  it('shows a tax ID the buyer gave at checkout, and nothing without one', async () => {
+    renderDetail();
+    expect(await screen.findByText('consent.explanation')).toBeInTheDocument();
+    expect(screen.queryByText(/consent\.buyerTaxId/)).not.toBeInTheDocument();
+    cleanup();
+    currentCase = { ...CASE, buyerTaxId: '5260001246' };
+    renderDetail();
+    expect(await screen.findByText(/consent\.buyerTaxId/)).toBeInTheDocument();
+  });
+
   it('records consent with a resolution, a date and an evidence note', async () => {
     postSpy.mockResolvedValue({ data: { ...CASE, alternativeResolutionConsent: CONSENT } });
     renderDetail();

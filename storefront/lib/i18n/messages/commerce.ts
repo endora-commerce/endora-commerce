@@ -70,6 +70,15 @@ export const commerce = defineMessages({
     'commerce.cart.line.unavailable.outOfStock': 'Out of stock.',
     'commerce.cart.line.unavailable.notPurchasable': 'No longer available.',
     'commerce.cart.line.unavailable.noPriceInCustomerList': 'Pricing unavailable for your account.',
+    'commerce.cart.line.unavailable.variantRequired':
+      'This product is sold in variants and this line has none. Choose a variant on the product page, then remove this line.',
+    'commerce.cart.line.unavailable.variantUnavailable':
+      'The chosen variant is no longer available. Choose another one on the product page, then remove this line.',
+    'commerce.cart.line.unavailable.noVariants':
+      'This product currently has no variant for sale. Remove this line to place the order.',
+    'commerce.cart.line.unavailable.awaitingSeller':
+      'The seller has to complete the quote this line comes from. Remove the line and order from the quote again once it is complete.',
+    'commerce.cart.line.unavailable.chooseVariant': 'Choose a variant',
     'commerce.cart.totals.subtotal.one': 'Subtotal ({count} item)',
     'commerce.cart.totals.subtotal.few': 'Subtotal ({count} items)',
     'commerce.cart.totals.subtotal.many': 'Subtotal ({count} items)',
@@ -99,12 +108,20 @@ export const commerce = defineMessages({
     'commerce.cart.dropped.reason.outOfStock': 'out of stock',
     'commerce.cart.dropped.reason.noPriceInCustomerList': 'no price available',
     'commerce.cart.dropped.reason.compositeProduct': 'it is a set, so add it from its product page',
+    'commerce.cart.dropped.reason.variantRequired': 'it is sold in variants, so choose one on its product page',
+    'commerce.cart.dropped.reason.variantUnavailable': 'the chosen variant is no longer available',
     'commerce.cart.dropped.reason.removedByConversion': 'skipped during conversion',
     // `specs/170-organization-roles/` — approval follows the member's role, and an approver is
     // anyone holding `carts.approve`, not only the administrator (FR-031, FR-032).
     'commerce.cart.approval.pending': 'Your cart is awaiting approval in your organization.',
     'commerce.cart.approval.couponDropped':
       'The coupon {code} no longer applies, so the amount to pay no longer includes its discount. Your cart is back with the approver in your organization.',
+    // Issue #3633 — a change by the buyer withdraws the approval; one by the system returns the cart to its approver.
+    'commerce.cart.approval.approvedChange': 'If you change it, the approval is withdrawn and you have to send it again.',
+    'commerce.cart.approval.changed':
+      'Your cart was changed after it was approved, so the approval was withdrawn. Send it for approval again.',
+    'commerce.cart.approval.pricesUpdated':
+      'Prices in your cart have changed since it was approved. Your cart is back with the approver in your organization.',
     'commerce.cart.approval.approved': 'Your cart has been approved and is ready for checkout.',
     'commerce.cart.approval.rejected': 'Your cart was rejected by an approver in your organization.',
     'commerce.cart.approval.rejectedWithReason':
@@ -169,6 +186,14 @@ export const commerce = defineMessages({
     'commerce.checkout.currencyPreviewMismatch': 'The selected delivery method no longer matches your basket’s currency. Choose another available method.',
     'commerce.checkout.currencyPaymentChanged': 'The selected payment method no longer matches this shop’s currency. Use another available payment method.',
     'commerce.checkout.currencyPaymentRefresh': 'The selected payment method no longer matches this shop’s currency. Refresh checkout to see updated payment options.',
+    // Issue #3642 — checkout reopened after a refused order, with what the buyer chose kept.
+    'commerce.checkout.draft.deliveryMethodGone': 'The delivery method {name} is no longer available. Another one is selected, please check it.',
+    'commerce.checkout.draft.paymentMethodGone': 'The payment method {name} is no longer available. Another one is selected, please check it.',
+    'commerce.checkout.draft.payerGone': 'The payer {name} is no longer available. Your own organization is selected, please check it.',
+    'commerce.checkout.draft.deliveryAddressGone': 'The delivery address you chose is no longer available. Another one is selected, please check it.',
+    'commerce.checkout.draft.billingAddressGone': 'The billing address you chose is no longer available. Another one is selected, please check it.',
+    'commerce.checkout.draft.deliveryPointGone': 'The pickup point {name} could not be kept, because its delivery method is no longer available. Choose a pickup point again after checking the delivery method.',
+    'commerce.checkout.draft.deliveryPoint': 'Pickup point: {name}',
     'commerce.checkout.placeOrder': 'Place order',
     'commerce.checkout.placingOrder': 'Placing order…',
     'commerce.checkout.placeFailed': 'Could not place the order.',
@@ -322,6 +347,12 @@ export const commerce = defineMessages({
     'commerce.error.CART_PRODUCT_UNPRICED': 'This product has no price, so it cannot be added to the cart.',
     'commerce.error.CART_PRODUCT_COMPOSITE':
       'This product is a set, so it cannot be added to the cart on its own. Open its product page, choose what it contains and add it there.',
+    'commerce.error.PRODUCT_VARIANT_REQUIRED':
+      'This product is sold in variants. Open its product page, choose a variant and add it from there.',
+    'commerce.error.PRODUCT_VARIANT_NOT_FOUND':
+      'The chosen variant is no longer available. Open the product page and choose another one.',
+    'commerce.error.QUOTE_AWAITING_SELLER':
+      'An item of this quote had no variant when it went into the cart. When the seller has set it, place the order from the quote again.',
     'commerce.error.CART_QUANTITY_INVALID': 'This quantity cannot be ordered. Change it and try again.',
     'commerce.error.LINE_QUANTITY_EXCEEDED': 'A line can hold at most 1,000,000 pieces. Lower the quantity and try again.',
     'commerce.error.CART_PRICE_CHANGED': 'The prices in your cart have changed. Review your cart and place the order again.',
@@ -350,7 +381,7 @@ export const commerce = defineMessages({
     'commerce.error.ORDER_CART_APPROVAL_REQUIRED.cart_approval_coupon_dropped':
       "A coupon on this cart no longer applies, so the amount to pay no longer includes its discount. The cart is back with your organization's approver; you can place the order once it is approved again.",
     'commerce.error.ORDER_CART_APPROVAL_REQUIRED.cart_approval_not_submitted':
-      'Your role requires approval of this cart before it can be ordered. Send it for approval first.',
+      'Your role requires approval of this cart before it can be ordered. Send it for approval first; a cart changed after it was approved must be sent again.',
     'commerce.error.ORDER_CART_APPROVAL_REQUIRED.cart_approval_pending':
       'This cart is awaiting approval by an approver in your organization. You can place the order once it is approved.',
     'commerce.error.ORDER_CART_APPROVAL_REQUIRED.cart_approval_rejected':
@@ -379,6 +410,12 @@ export const commerce = defineMessages({
       'The available credit limit ({available}) does not cover this order ({total}). Reduce the order or choose a different payment method.',
     'commerce.errorFigures.ORDER_BELOW_MINIMUM_VALUE':
       'The value of the order ({subtotal}) is below the minimum order value of this store ({minimum}).',
+    'commerce.errorFigures.PRODUCT_VARIANT_REQUIRED':
+      'Product {sku} is sold in variants. Open its product page, choose a variant and add it from there.',
+    'commerce.errorFigures.PRODUCT_VARIANT_NOT_FOUND':
+      'The chosen variant of product {sku} is no longer available. Open the product page and choose another one.',
+    'commerce.errorFigures.PROMOTION_USAGE_LIMIT_REACHED':
+      'A promotion in your cart has reached its usage limit, so the order was not placed. The order now costs {total}. You can place it again at this price.',
     'commerce.errorFigures.PRODUCT_BELOW_MINIMUM_QUANTITY':
       'A product is below its minimum order quantity ({count} pcs). Increase the quantity and try again.',
     'commerce.errorFigures.PACKAGING_UNIT_BELOW_MINIMUM_QUANTITY':
@@ -404,6 +441,16 @@ export const commerce = defineMessages({
     // `specs/219-quote-base-document/` (FR-054) — placement refused: a newer quote replaced this one.
     'commerce.error.QUOTE_VALIDITY_ENDED.superseded':
       'The quote these prices were agreed on was replaced by a newer one, so the cart cannot be ordered at them. Order from the newer quote, or remove the quoted items from your cart.',
+    'commerce.error.QUOTE_PAYER_NOT_USABLE':
+      'This order comes from a quote that names its payer, and it can only be paid by that payer. Contact your sales representative.',
+    'commerce.error.QUOTE_PAYER_NOT_USABLE.not_usable':
+      'The payer named on the quote can no longer pay for this order, so it cannot be placed. Contact your sales representative.',
+    'commerce.error.QUOTE_PAYER_NOT_USABLE.not_permitted':
+      'The quote names another company as the payer, and your role does not allow ordering with a payer. Ask a person in your organization whose role allows it.',
+    'commerce.error.QUOTE_PAYER_NOT_USABLE.choose_in_cart':
+      'The quote names a different payer than your cart. In the cart, choose who you are buying for as the quote says, then go to checkout again.',
+    'commerce.error.QUOTE_PAYER_NOT_USABLE.mismatch':
+      'This order comes from a quote and must be paid by the payer named on it. Reload the checkout and try again.',
     'commerce.error.ORGANIZATION_PERMISSION_REQUIRED':
       'Your role does not allow this. Ask an administrator of your organization for this permission.',
     'commerce.error.PROMOTION_USAGE_LIMIT_REACHED':
@@ -477,6 +524,15 @@ export const commerce = defineMessages({
     'commerce.cart.line.unavailable.outOfStock': 'Brak na stanie.',
     'commerce.cart.line.unavailable.notPurchasable': 'Produkt nie jest już dostępny.',
     'commerce.cart.line.unavailable.noPriceInCustomerList': 'Brak ceny dla Twojego konta.',
+    'commerce.cart.line.unavailable.variantRequired':
+      'Ten produkt ma warianty, a w tej pozycji żadnego nie wybrano. Wybierz wariant na stronie produktu, a potem usuń tę pozycję.',
+    'commerce.cart.line.unavailable.variantUnavailable':
+      'Wybrany wariant nie jest już dostępny. Wybierz inny na stronie produktu, a potem usuń tę pozycję.',
+    'commerce.cart.line.unavailable.noVariants':
+      'Ten produkt nie ma teraz żadnego wariantu w sprzedaży. Usuń tę pozycję, aby złożyć zamówienie.',
+    'commerce.cart.line.unavailable.awaitingSeller':
+      'Sprzedawca musi uzupełnić ofertę, z której pochodzi ta pozycja. Usuń ją i zamów z oferty ponownie, gdy będzie kompletna.',
+    'commerce.cart.line.unavailable.chooseVariant': 'Wybierz wariant',
     'commerce.cart.totals.subtotal.one': 'Suma ({count} pozycja)',
     'commerce.cart.totals.subtotal.few': 'Suma ({count} pozycje)',
     'commerce.cart.totals.subtotal.many': 'Suma ({count} pozycji)',
@@ -505,10 +561,17 @@ export const commerce = defineMessages({
     'commerce.cart.dropped.reason.outOfStock': 'brak na stanie',
     'commerce.cart.dropped.reason.noPriceInCustomerList': 'brak ceny dla Twojego konta',
     'commerce.cart.dropped.reason.compositeProduct': 'to zestaw, dodaj go ze strony produktu',
+    'commerce.cart.dropped.reason.variantRequired': 'produkt ma warianty, wybierz jeden na jego stronie',
+    'commerce.cart.dropped.reason.variantUnavailable': 'wybrany wariant nie jest już dostępny',
     'commerce.cart.dropped.reason.removedByConversion': 'pominięto podczas konwersji',
     'commerce.cart.approval.pending': 'Twój koszyk oczekuje na akceptację w Twojej organizacji.',
     'commerce.cart.approval.couponDropped':
       'Kupon {code} już nie obowiązuje, więc kwota do zapłaty nie uwzględnia już jego rabatu. Koszyk wrócił do osoby zatwierdzającej w Twojej organizacji.',
+    'commerce.cart.approval.approvedChange': 'Jeśli go zmienisz, akceptacja zostanie wycofana i trzeba będzie wysłać go ponownie.',
+    'commerce.cart.approval.changed':
+      'Twój koszyk zmienił się po akceptacji, więc akceptacja została wycofana. Wyślij go do akceptacji ponownie.',
+    'commerce.cart.approval.pricesUpdated':
+      'Ceny w Twoim koszyku zmieniły się po akceptacji. Koszyk wrócił do osoby zatwierdzającej w Twojej organizacji.',
     'commerce.cart.approval.approved': 'Twój koszyk został zaakceptowany i jest gotowy do realizacji.',
     'commerce.cart.approval.rejected': 'Twój koszyk został odrzucony przez osobę zatwierdzającą w Twojej organizacji.',
     'commerce.cart.approval.rejectedWithReason':
@@ -570,6 +633,14 @@ export const commerce = defineMessages({
     'commerce.checkout.currencyPreviewMismatch': 'Wybrana metoda dostawy nie odpowiada już walucie koszyka. Wybierz inną dostępną metodę.',
     'commerce.checkout.currencyPaymentChanged': 'Wybrana metoda płatności nie odpowiada już walucie sklepu. Skorzystaj z innej dostępnej metody płatności.',
     'commerce.checkout.currencyPaymentRefresh': 'Wybrana metoda płatności nie odpowiada już walucie sklepu. Odśwież stronę, aby sprawdzić aktualne metody płatności.',
+    // Issue #3642 — checkout reopened after a refused order, with what the buyer chose kept.
+    'commerce.checkout.draft.deliveryMethodGone': 'Metoda dostawy {name} nie jest już dostępna. Zaznaczono inną, sprawdź ją.',
+    'commerce.checkout.draft.paymentMethodGone': 'Metoda płatności {name} nie jest już dostępna. Zaznaczono inną, sprawdź ją.',
+    'commerce.checkout.draft.payerGone': 'Płatnik {name} nie jest już dostępny. Zaznaczono Twoją organizację, sprawdź to.',
+    'commerce.checkout.draft.deliveryAddressGone': 'Wybrany adres dostawy nie jest już dostępny. Zaznaczono inny, sprawdź go.',
+    'commerce.checkout.draft.billingAddressGone': 'Wybrany adres rozliczeniowy nie jest już dostępny. Zaznaczono inny, sprawdź go.',
+    'commerce.checkout.draft.deliveryPointGone': 'Nie udało się zachować punktu odbioru {name}, ponieważ jego metoda dostawy nie jest już dostępna. Sprawdź metodę dostawy i wybierz punkt odbioru ponownie.',
+    'commerce.checkout.draft.deliveryPoint': 'Punkt odbioru: {name}',
     'commerce.checkout.placeOrder': 'Złóż zamówienie',
     'commerce.checkout.placingOrder': 'Składanie zamówienia…',
     'commerce.checkout.placeFailed': 'Nie udało się złożyć zamówienia.',
@@ -720,6 +791,12 @@ export const commerce = defineMessages({
     'commerce.error.CART_PRODUCT_UNPRICED': 'Ten produkt nie ma ceny, dlatego nie można dodać go do koszyka.',
     'commerce.error.CART_PRODUCT_COMPOSITE':
       'Ten produkt jest zestawem, dlatego nie można dodać do koszyka jego samego. Otwórz stronę produktu, wybierz zawartość zestawu i dodaj go stamtąd.',
+    'commerce.error.PRODUCT_VARIANT_REQUIRED':
+      'Ten produkt ma warianty. Otwórz jego stronę, wybierz wariant i dodaj go stamtąd.',
+    'commerce.error.PRODUCT_VARIANT_NOT_FOUND':
+      'Wybrany wariant nie jest już dostępny. Otwórz stronę produktu i wybierz inny.',
+    'commerce.error.QUOTE_AWAITING_SELLER':
+      'Jedna z pozycji tej oferty trafiła do koszyka bez wariantu. Gdy sprzedawca go uzupełni, złóż zamówienie z oferty ponownie.',
     'commerce.error.CART_QUANTITY_INVALID': 'Tej ilości nie można zamówić. Zmień ją i spróbuj ponownie.',
     'commerce.error.LINE_QUANTITY_EXCEEDED': 'Pozycja może mieć najwyżej 1 000 000 sztuk. Zmniejsz ilość i spróbuj ponownie.',
     'commerce.error.CART_PRICE_CHANGED': 'Ceny w Twoim koszyku uległy zmianie. Sprawdź koszyk i złóż zamówienie ponownie.',
@@ -748,7 +825,7 @@ export const commerce = defineMessages({
     'commerce.error.ORDER_CART_APPROVAL_REQUIRED.cart_approval_coupon_dropped':
       'Kupon w tym koszyku już nie obowiązuje, więc kwota do zapłaty nie uwzględnia już jego rabatu. Koszyk wrócił do osoby zatwierdzającej w Twojej organizacji; zamówienie złożysz, gdy zostanie ponownie zaakceptowany.',
     'commerce.error.ORDER_CART_APPROVAL_REQUIRED.cart_approval_not_submitted':
-      'Twoja rola wymaga akceptacji tego koszyka przed zamówieniem. Najpierw wyślij go do akceptacji.',
+      'Twoja rola wymaga akceptacji tego koszyka przed zamówieniem. Najpierw wyślij go do akceptacji; koszyk zmieniony po akceptacji trzeba wysłać ponownie.',
     'commerce.error.ORDER_CART_APPROVAL_REQUIRED.cart_approval_pending':
       'Ten koszyk czeka na akceptację osoby zatwierdzającej w Twojej organizacji. Zamówienie złożysz, gdy koszyk zostanie zaakceptowany.',
     'commerce.error.ORDER_CART_APPROVAL_REQUIRED.cart_approval_rejected':
@@ -776,6 +853,12 @@ export const commerce = defineMessages({
       'Dostępny limit kredytowy ({available}) nie pokrywa wartości tego zamówienia ({total}). Zmniejsz zamówienie albo wybierz inną metodę płatności.',
     'commerce.errorFigures.ORDER_BELOW_MINIMUM_VALUE':
       'Wartość zamówienia ({subtotal}) jest niższa od minimalnej wartości zamówienia w tym sklepie ({minimum}).',
+    'commerce.errorFigures.PRODUCT_VARIANT_REQUIRED':
+      'Produkt {sku} ma warianty. Otwórz jego stronę, wybierz wariant i dodaj go stamtąd.',
+    'commerce.errorFigures.PRODUCT_VARIANT_NOT_FOUND':
+      'Wybrany wariant produktu {sku} nie jest już dostępny. Otwórz stronę produktu i wybierz inny.',
+    'commerce.errorFigures.PROMOTION_USAGE_LIMIT_REACHED':
+      'Promocja w Twoim koszyku osiągnęła limit użyć, więc zamówienie nie zostało złożone. Zamówienie kosztuje teraz {total}. Możesz je złożyć ponownie w tej cenie.',
     'commerce.errorFigures.PRODUCT_BELOW_MINIMUM_QUANTITY':
       'Ilość produktu jest poniżej minimalnej ilości zamówienia ({count} szt.). Zwiększ ilość i spróbuj ponownie.',
     'commerce.errorFigures.PACKAGING_UNIT_BELOW_MINIMUM_QUANTITY':
@@ -800,6 +883,16 @@ export const commerce = defineMessages({
       'Nie można teraz potwierdzić cen uzgodnionych w ofercie, więc nie można złożyć zamówienia z koszyka po tych cenach. Usuń z koszyka pozycje z oferty, aby zamówić po aktualnych cenach.',
     'commerce.error.QUOTE_VALIDITY_ENDED.superseded':
       'Oferta, w której uzgodniono te ceny, została zastąpiona nowszą, więc nie można złożyć zamówienia z koszyka po tych cenach. Zamów z nowszej oferty albo usuń z koszyka pozycje z oferty.',
+    'commerce.error.QUOTE_PAYER_NOT_USABLE':
+      'To zamówienie pochodzi z oferty, w której wskazano płatnika, i może je opłacić tylko ten płatnik. Skontaktuj się z opiekunem handlowym.',
+    'commerce.error.QUOTE_PAYER_NOT_USABLE.not_usable':
+      'Płatnik wskazany w ofercie nie może już zapłacić za to zamówienie, więc nie można go złożyć. Skontaktuj się z opiekunem handlowym.',
+    'commerce.error.QUOTE_PAYER_NOT_USABLE.not_permitted':
+      'W ofercie jako płatnika wskazano inną firmę, a Twoja rola nie pozwala zamawiać z płatnikiem. Poproś osobę w Twojej organizacji, której rola na to pozwala.',
+    'commerce.error.QUOTE_PAYER_NOT_USABLE.choose_in_cart':
+      'W ofercie wskazano innego płatnika niż w Twoim koszyku. W koszyku wybierz, dla kogo kupujesz, zgodnie z ofertą, i wróć do składania zamówienia.',
+    'commerce.error.QUOTE_PAYER_NOT_USABLE.mismatch':
+      'To zamówienie pochodzi z oferty i musi je opłacić płatnik wskazany w ofercie. Odśwież stronę składania zamówienia i spróbuj ponownie.',
     'commerce.error.ORGANIZATION_PERMISSION_REQUIRED':
       'Twoja rola na to nie pozwala. Poproś administratora swojej organizacji o to uprawnienie.',
     'commerce.error.PROMOTION_USAGE_LIMIT_REACHED':

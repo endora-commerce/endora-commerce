@@ -14,8 +14,10 @@ import {
   RETURNS_REFUND_STATEMENT_ERASURE_SCOPE_REASON,
   RETURNS_UPLOAD_SWEEP_SCOPE_REASON,
   startReturnsMaintenance,
+  type ReturnsClockInput,
   type ReturnsMaintenanceJobDeps,
 } from './workers/returns-maintenance-worker.js';
+import { startReturnsHousekeeping, type ReturnsHousekeepingJobDeps } from './workers/returns-housekeeping-worker.js';
 import type {
   AdminI18nTranslatePort,
   AdminNotificationRecordPort,
@@ -31,10 +33,13 @@ import type {
   CreditTopupReadPort,
   IssuedCorrectionReadPort,
   PaymentRefundRecordReadPort,
+  PaymentRefundRouteReadPort,
+  WithdrawalFunctionReadPort,
   UnfinishedSettlementReadPort,
   InvoiceReadPort,
   CustomerAccountReadPort,
   EmailDefaultsRegistryPort,
+  EmailDeliveryAnonymizationPort,
   EmailMailerPort,
   OrderEmailLanguagePort,
   OrderReadPort,
@@ -68,6 +73,7 @@ import { UnfinishedSettlementReadService } from './services/unfinished-settlemen
 import { ReturnRefundReadService } from './services/return-refund-read-service.js';
 import { ReturnStoredFileService } from './services/return-stored-file-service.js';
 import { ReturnCorrectiveInvoiceService } from './services/return-corrective-invoice-service.js';
+import { withdrawalPeriod, withdrawalPeriodAnchor } from './domain/withdrawal-period.js';
 import { createReturnsTimeZoneResolver, createReturnsTimeZoneValidator } from './services/time-zone-validator.js';
 import { createAwaitingFirstInvoiceReader, createFirstInvoiceReader, createVatInvoiceIssuerReader } from './services/order-invoiced.js';
 import {
@@ -93,9 +99,11 @@ import {
   RETURN_SETTLED_DEFAULT,
   RETURN_STATUS_ENTERED_DEFAULT,
   RETURN_SUBMITTED_DEFAULT,
+  RETURN_WITHDRAWAL_ACKNOWLEDGEMENT_DEFAULT,
+  RETURN_WITHDRAWAL_CANCELLED_DEFAULT,
 } from './email-templates/transactional-defaults.js';
 import { createChannelTimeZoneResolver } from './services/time-zone-validator.js';
-import { createAdminBell } from './services/notifications/admin-bell.js';
+import { createAdminBell, type AdminBell } from './services/notifications/admin-bell.js';
 import { createGuestLinks, type GuestLinkSeal, type GuestLinks } from './services/guest/guest-tracking-link.js';
 import { createGuestAvailability, type GuestAvailability } from './services/guest/guest-availability.js';
 import { GuestVerificationService } from './services/guest/guest-verification-service.js';
@@ -137,6 +145,12 @@ import {
   RETURNS_MERGE_PARTICIPATION_KEY,
   ReturnsOrganizationMergeParticipant,
 } from './merge/organization-merge-participant.js';
+import { ReturnStatusGraphService } from './services/return-status-graph-service.js';
+import { WithdrawalFunctionReadService } from './services/withdrawal-function-read-port.js';
+import { RETURNS_REFUND_ACCOUNT_SCOPE_REASON, ReturnRefundAccountService } from './services/return-refund-account-service.js';
+import { createShopContactReader } from './services/notifications/shop-contact.js';
+import { refundDetailsAsked } from './services/refund-details-asked.js';
+import { RETURNS_ACKNOWLEDGEMENT_SCOPE_REASON, WithdrawalAcknowledgementService } from './services/withdrawal-acknowledgement-service.js';
 
 /**
  * `returns` — four settlement ports and a dead callback (feature 072, wave 2,
@@ -222,11 +236,14 @@ export interface ReturnsCradle {
   /** The language of the messages to the person who filed a case (issue #3346). */
   readonly returnsCaseLanguage: CaseLanguageResolver;
   readonly returnsNotificationProducer: ReturnsNotificationProducer;
+  readonly returnsAdminBell: AdminBell;
   readonly returnsNotificationDispatch: ReturnsNotificationDispatch;
   readonly returnsNotificationProcessor: (job: ReturnsNotificationJobLike) => Promise<unknown>;
   // --- Erasure and maintenance (180 research R-15) ---
   readonly returnsErasureService: ReturnErasureService;
   readonly returnsMaintenanceDeps: ReturnsMaintenanceJobDeps;
+  /** Issue #905 — the hourly passes a consumer's withdrawal needs. */
+  readonly returnsHousekeepingDeps: ReturnsHousekeepingJobDeps;
   // --- Guest complaints (`specs/181-guest-complaints/`) ---
   /**
    * The platform's purpose-bound seal (`cursorSeal`, owner ruling of 2026-11-16, research
@@ -383,6 +400,12 @@ export function registerModule(ctx: ModuleContext): void {
           // comment and a transition into a marked status each enqueue a job.
           enqueueNotification: enqueueAfterCommit(ctx, () => cradle().returnsNotificationProducer),
           adminUsers: lazyPort<AdminUserReadPort>(ctx, 'adminUserReadPort'),
+          customers: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
+          refundDetails: refundDetailsAsked({
+            isPresent: () => effectiveState.isPresent('payments'),
+            routes: lazyPort<PaymentRefundRouteReadPort>(ctx, 'paymentRefundRouteReadPort'),
+            log: ctx.log,
+          }),
           // 180 phase B — a no-order line's product (R-17) and the attachments' bytes
           // (R-12). Both owners are non-deactivatable.
           catalog: lazyPort<CatalogProductAvailabilityPort>(ctx, 'catalogProductAvailabilityPort'),
@@ -447,8 +470,22 @@ export function registerModule(ctx: ModuleContext): void {
     returnsNotificationProducer: ctx
       .asFunction(({ moduleQueueRedis }: ReturnsCradle) => createReturnsNotificationProducer(moduleQueueRedis))
       .singleton(),
+    returnsAdminBell: ctx
+      .asFunction(() =>
+        createAdminBell({
+          // `degrades-without` (R-3): asked first, never caught as a refusal.
+          isPresent: () => effectiveState.isPresent('admin_notifications'),
+          adminUsers: lazyPort<AdminUserReadPort>(ctx, 'adminUserReadPort'),
+          permissions: lazyPort<PermissionReadPort>(ctx, 'permissionService'),
+          notifications: lazyPort<AdminNotificationRecordPort>(ctx, 'adminNotificationRecordPort'),
+          // 181 FR-051 — a guest case's bell reaches only unrestricted administrators;
+          // `organizations` is a binding dependency and `nonDeactivatable`.
+          tenantScope: lazyPort<AdminTenantScopePort>(ctx, 'adminTenantScopePort'),
+        }),
+      )
+      .singleton(),
     returnsNotificationDispatch: ctx
-      .asFunction(({ emFactory, returnsStorefrontOrigin, returnsCaseLanguage, returnsGuestLinks }: ReturnsCradle) => {
+      .asFunction(({ emFactory, returnsAdminBell, returnsStorefrontOrigin, returnsCaseLanguage, returnsGuestLinks }: ReturnsCradle) => {
         const settings = lazyPort<ReturnsModuleOptions['settingsService']>(ctx, 'settingsReadPort');
         return new ReturnsNotificationDispatch({
           isPresent: () => effectiveState.isPresent('returns'),
@@ -460,17 +497,16 @@ export function registerModule(ctx: ModuleContext): void {
           filerLanguage: returnsCaseLanguage,
           // The zone the storefront shows the same date in, not `returns.time_zone`.
           timeZone: createChannelTimeZoneResolver(settings),
+          // Issue #905 — what the storefront shows for the order: counted now, in `returns.time_zone`.
+          withdrawalPeriodEnd: async (orderId) => {
+            const order = await lazyPort<OrderReturnContextPort>(ctx, 'orderReturnContextPort').getReturnContext(orderId);
+            if (!order) return null;
+            const timeZone = await createReturnsTimeZoneResolver(settings)(order.salesChannelId);
+            const { endsAt } = withdrawalPeriod(withdrawalPeriodAnchor(order), { timeZone, freeReturnDays: 0 });
+            return endsAt === null ? null : { endsAt, timeZone };
+          },
           newCaseRecipients: createNewCaseRecipientResolver({ settings }),
-          bell: createAdminBell({
-            // `degrades-without` (R-3): asked first, never caught as a refusal.
-            isPresent: () => effectiveState.isPresent('admin_notifications'),
-            adminUsers: lazyPort<AdminUserReadPort>(ctx, 'adminUserReadPort'),
-            permissions: lazyPort<PermissionReadPort>(ctx, 'permissionService'),
-            notifications: lazyPort<AdminNotificationRecordPort>(ctx, 'adminNotificationRecordPort'),
-            // 181 FR-051 — a guest case's bell reaches only unrestricted administrators;
-            // `organizations` is a binding dependency and `nonDeactivatable`.
-            tenantScope: lazyPort<AdminTenantScopePort>(ctx, 'adminTenantScopePort'),
-          }),
+          bell: returnsAdminBell,
           // Issue #3513 — `invoices` is asked first, never caught as a refusal (`degrades-without`).
           debitNoteEmail: createDebitNoteEmail({
             debitNote: lazyPort<DebitNotePort>(ctx, 'debitNotePort'),
@@ -494,6 +530,7 @@ export function registerModule(ctx: ModuleContext): void {
           bundle: (key, language) =>
             lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translate('returns', key, language),
           storefrontOrigin: returnsStorefrontOrigin,
+          shopContact: createShopContactReader(settings),
           adminBaseUrl: configuredAdminBaseUrl(),
           log: (message, context) => ctx.log.warn(context, message),
         });
@@ -567,6 +604,7 @@ export function registerModule(ctx: ModuleContext): void {
             storage: lazyPort<ObjectStoragePort>(ctx, 'objectStoragePort'),
             erasure,
             refundStatements: ctx.cradle<ReturnsCradle>().returnsRefundStatementErasure,
+            emailDeliveries: lazyPort<EmailDeliveryAnonymizationPort>(ctx, 'emailDeliveryAnonymizationPort'),
           }),
       )
       .singleton(),
@@ -604,6 +642,37 @@ export function registerModule(ctx: ModuleContext): void {
         }),
       )
       .singleton(),
+    returnsHousekeepingDeps: ctx
+      .asFunction(({ emFactory, commandBus, returnsAdminBell, returnsNotificationDispatch }: ReturnsCradle): ReturnsHousekeepingJobDeps => {
+        const refundAccounts = new ReturnRefundAccountService({
+          emFactory,
+          commandBus,
+          graphService: new ReturnStatusGraphService(emFactory, commandBus),
+        });
+        const acknowledgements = new WithdrawalAcknowledgementService({
+          emFactory,
+          acknowledge: (returnCaseId) => returnsNotificationDispatch.acknowledge(returnCaseId),
+          bell: returnsAdminBell,
+          log: ctx.log,
+        });
+        return {
+          isPresent: () => effectiveState.isPresent('returns'),
+          passes: [
+            {
+              scopeReason: RETURNS_ACKNOWLEDGEMENT_SCOPE_REASON,
+              hasWork: (now) => acknowledgements.hasUnsent(now),
+              run: (now) => acknowledgements.resend(now),
+            },
+            {
+              scopeReason: RETURNS_REFUND_ACCOUNT_SCOPE_REASON,
+              hasWork: (now) => refundAccounts.hasExpired(now),
+              run: (now) => refundAccounts.clearExpired(now, ctx.log),
+            },
+          ],
+          log: ctx.log,
+        };
+      })
+      .singleton(),
   });
 
   ctx.subscribe(CUSTOMER_ACCOUNT_ANONYMIZED_EVENT, async (payload) => {
@@ -613,13 +682,14 @@ export function registerModule(ctx: ModuleContext): void {
 
   ctx.routes(async (app) => {
     const cradle = ctx.cradle<ReturnsCradle>();
-    await startReturnsMaintenance({
-      deps: cradle.returnsMaintenanceDeps,
+    const clock = {
       processRunsWorkers: cradle.processRunsWorkers,
       moduleQueueRedis: cradle.moduleQueueRedis,
-      attach: (worker) => ctx.worker(worker, { logger: app.log }),
-      onClose: (close) => app.addHook('onClose', close),
-    });
+      attach: (worker: Parameters<ReturnsClockInput['attach']>[0]) => ctx.worker(worker, { logger: app.log }),
+      onClose: (close: () => Promise<void>) => void app.addHook('onClose', close),
+    };
+    await startReturnsMaintenance({ ...clock, deps: cradle.returnsMaintenanceDeps });
+    await startReturnsHousekeeping(clock, cradle.returnsHousekeepingDeps);
   });
   // --- end of Erasure and maintenance --------------------------------------------------
 
@@ -684,6 +754,21 @@ export function registerModule(ctx: ModuleContext): void {
               invoices: lazyPort<InvoiceReadPort>(ctx, 'invoiceReadPort'),
             }),
           ),
+      )
+      .singleton(),
+  );
+
+  // Issue #905 — where a consumer withdraws from an order, for `orders`' confirmation e-mail.
+  ctx.di.providePort<WithdrawalFunctionReadPort>(
+    'withdrawalFunctionReadPort',
+    ctx
+      .asFunction(
+        ({ returnsStorefrontOrigin }: ReturnsCradle) =>
+          new WithdrawalFunctionReadService({
+            orderContext: lazyPort<OrderReturnContextPort>(ctx, 'orderReturnContextPort'),
+            organizationDetails: lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
+            storefrontOrigin: returnsStorefrontOrigin,
+          }),
       )
       .singleton(),
   );
@@ -758,6 +843,8 @@ export function registerModule(ctx: ModuleContext): void {
     defaults.register('return_rejected', RETURN_REJECTED_DEFAULT, 'returns');
     defaults.register('return_new_case', RETURN_NEW_CASE_DEFAULT, 'returns');
     defaults.register('return_submitted', RETURN_SUBMITTED_DEFAULT, 'returns');
+    defaults.register('return_withdrawal_acknowledgement', RETURN_WITHDRAWAL_ACKNOWLEDGEMENT_DEFAULT, 'returns');
+    defaults.register('return_withdrawal_cancelled', RETURN_WITHDRAWAL_CANCELLED_DEFAULT, 'returns');
     defaults.register('return_comment_added', RETURN_COMMENT_ADDED_DEFAULT, 'returns');
     defaults.register('return_status_entered', RETURN_STATUS_ENTERED_DEFAULT, 'returns');
     defaults.register('return_settled', RETURN_SETTLED_DEFAULT, 'returns');

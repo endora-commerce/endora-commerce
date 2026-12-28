@@ -19,10 +19,15 @@ Admin routes are gated by `orders:read` (read) / `orders:write` (mutations).
 | `GET /api/v1/orders` | customer | List orders: own orders, or the Organization's with `orders.view_organization` (see below) |
 | `GET /api/v1/orders/:id` | customer | Order detail. Each line carries `productSlug`, the product's URL key now, on the sales channel and in the language of the request: `/p/<key>` opens the product. It is `null` when the product cannot be opened there (deleted, switched off, not in the channel or not for this customer): show the name without a link |
 | `GET /api/v1/orders/:id/invoice` | customer | Invoice download: the order's newest ready invoice (kind `invoice`, never a proforma or correction), rendered from the invoice template by the `invoices` module (`404 INVOICE_NOT_READY` until one is ready). Every document of the order is listed at `…/invoices` |
+| `GET /api/v1/checkout/draft` | customer | What the buyer's session kept at checkout after a refused order, or `null` (see *What checkout keeps after a refused order*) |
+| `PUT /api/v1/checkout/draft` | customer | Keep it (at most 32 KiB, note at most 4000 characters, invoice company name at most 255 and tax ID at most 32); starts its one hour |
+| `DELETE /api/v1/checkout/draft` | customer | Drop it |
 | `GET /api/v1/admin/orders` | admin | List every order (cross-organization) |
 | `GET /api/v1/admin/orders/:id` | admin | Order detail (bypasses customer scope) |
 | `POST /api/v1/admin/orders/:id/status` | admin | Status transition (audited) |
 | `POST /api/v1/admin/orders/:id/payment-status` | admin | Payment status transition (audited) |
+| `GET /api/v1/admin/orders/:id/refund-mark` | admin | The figures behind the *refunded* mark: received, refunded, kept, and what the mark adds (`orders:write`) |
+| `DELETE /api/v1/admin/orders/:id/refund-mark` | admin | Withdraws a *refunded* mark set by hand: the order is paid again (`orders:write`, audited) |
 
 Server-side code writes an order through `orderCommandPort` (see *Server-side
 writes* below).
@@ -176,7 +181,7 @@ with `409 ORDER_CART_APPROVAL_REQUIRED`;
 
 | `details.code` | Basket | Sentence (English) |
 | --- | --- | --- |
-| `cart_approval_not_submitted` | never sent for approval | *"Your role requires approval of this cart before it can be ordered. Send it for approval first."* |
+| `cart_approval_not_submitted` | never sent for approval, or changed by its owner after the approval | *"Your role requires approval of this cart before it can be ordered. Send it for approval first; a cart changed after it was approved must be sent again."* |
 | `cart_approval_pending` | awaiting an approver | *"This cart is awaiting approval by an approver in your organization. You can place the order once it is approved."* |
 | `cart_approval_coupon_dropped` | approved, but its coupon no longer counts; the refusal took the coupon off and sent the basket back to its approver | *"A coupon on this cart no longer applies, so the amount to pay no longer includes its discount. The cart is back with your organization's approver; you can place the order once it is approved again."* |
 | `cart_approval_rejected` | rejected | *"This cart was rejected by an approver in your organization, so it cannot be ordered."* |
@@ -205,6 +210,30 @@ buyer can order again.
   10 seconds. An added product then goes into the next cart. After 10 seconds the
   change is refused with `409 VERSION_CONFLICT` (`details.code: 'cart_busy'`) and
   nothing is saved. Reading the cart never waits.
+
+## What checkout keeps after a refused order
+
+When placement refuses an order, whatever the reason, the storefront keeps what the
+buyer chose at checkout: the note, the delivery and payment methods, the pickup point
+and a carrier's own delivery details, the delivery and billing addresses, whether
+billing is the same as delivery, the invoice company name and tax ID typed for this
+order (and, for a personal account, the choice of a company invoice), and the payer
+with its billing address. Checkout reopens with them whenever it is opened while they
+are kept, from *Try again* or directly. An address the buyer typed is in the address
+book by then, so it is selected again and not created a second time. A carrier's pickup point is sent again only with its own
+delivery method, and a new choice in the carrier's picker replaces it.
+
+A method, an address or a payer that is no longer offered is not restored: checkout
+selects another one, names what is gone and asks the buyer to check the choice. A
+payer fixed by the cart or named by a quote stays: the payment method and billing
+address kept for it come back, and nothing kept for another payer does. What was kept
+for one cart is not used for another.
+
+It is kept by this module, for the buyer's session and Organization only, for one
+hour after the refusal. Opening checkout again does not extend the hour and does not
+use it up; placing an order clears it. It is never put in the address of a page.
+Nothing deletes it early when a buyer's data is anonymised: it expires within the
+hour.
 
 ## Method allow-lists at placement
 
@@ -356,7 +385,8 @@ Two actors move it: an **operator** through
 
 - `awaiting_payment` and `deferred` are set when the order is placed (`deferred`
   for an order placed against a credit limit) and are never reached later.
-- `refunded` is final: nothing moves an order out of it.
+- `refunded` is final: no move of this graph leaves it. A mark an operator set
+  by hand is withdrawn instead (*The refunded mark*, below).
 - Only a paid order can be refunded.
 - `failed` is set only by settlement, when a gateway declines a payment. The
   operator route accepts only `paid` and `refunded`; any other value is `400`
@@ -374,12 +404,46 @@ refusal never confirms that such an order exists.
 | --- | --- | --- |
 | `payment_refunded` | The order is refunded, so its payment status can no longer change | `from`, `to` |
 | `payment_not_paid` | `refunded` was asked for an order that was never paid | `from`, `to` |
+| `payment_not_refunded` | The mark was to be withdrawn from an order that is not refunded | `from`, `to` |
+| `payment_refund_recorded` | The mark was to be withdrawn, but a payment of the order was refunded in full | `from`, `to` |
 
 Settlement follows the same graph through `orderPaymentStatusApplyPort`, whose
 answer carries `outcome` — `applied`, `unchanged` or `refused`. A refused move is
 an answer, not an error: the payment is still recorded, and the order keeps its
 payment status. The admin order page's "Change…" dialog offers exactly the
 operator's targets; for a refunded order it offers none.
+
+### The refunded mark
+
+An operator who marks an order **refunded** states that the whole amount
+received was given back. No money moves. A VAT invoice not issued yet may be
+refused on the strength of it (see the `invoices` page), so the dialog shows,
+before the mark is confirmed:
+
+- what was received: the captured payments, or the order's total when a person
+  recorded it as paid;
+- what was refunded so far: by the payment gateway, and by settled returns once
+  their transfer is confirmed, each refund once;
+- what a return kept, as damages and as a fee;
+- what the mark records as refunded beyond that.
+
+It warns when a return kept part of the money, and when goods were sent (the
+order's status is *Shipment Sent* or *Completed*, or a return was settled) and
+not all of them came back. A shop with a status of its own for sent goods gets
+the figures and the first warning only. The warnings do not block the mark. The
+same figures are answered by `GET /api/v1/admin/orders/:id/refund-mark`. With
+`payments` or `returns` switched off, they leave out what that module recorded.
+
+A mark set by mistake is **withdrawn** on the order page, by whoever may set it
+(`orders:write`). The order is paid again, the history records who withdrew it
+(`order.refund_mark_withdraw`), and `order.payment_status_changed.v1` is
+announced with `from: refunded`, `to: paid`. No credit is released or taken. The
+mark can be set again afterwards.
+
+An order whose payment was **refunded in full through the gateway** carries no
+mark of an operator's, so there is nothing to withdraw: `409`
+`payment_refund_recorded`, and the page offers no button. With `payments`
+switched off that record cannot be asked, and the withdrawal is allowed.
 
 ## What a transition owes: follow-ups
 
@@ -579,6 +643,13 @@ that fails announces nothing.
   order with no lines is `409 ORDER_CLONE_NO_LINES`; with `quote_requests` absent,
   the buyer's clone is refused `403 ORGANIZATION_PERMISSION_REQUIRED` and the
   operator's `503 MODULE_DISABLED`).
+  A line of a product sold in variants needs a variant the product still has. A reorder and a buyer's copy leave out a line
+  without one and name it in `unavailableItems` (`variant_required`,
+  `variant_unavailable`); the order page says which products were left out and why
+  before it leads on. A buyer's copy with no line left is refused with the same
+  codes as a new request. An operator's copy keeps such a line, and the quote
+  cannot be shared until its variant is set. A reorder also answers `addedCount`,
+  the number of lines now in the cart.
 
 ### The Create order screen
 
@@ -616,6 +687,12 @@ one is among them.
   rules.
 
 Both are disabled, each with a hint, for an operator without `catalog:read`.
+
+A line of a product sold in variants asks for the **variant**, and none is
+chosen in advance: **Create order** stays disabled until every such line has one.
+An order sent without it — here or through the API — is refused with
+`422 PRODUCT_VARIANT_REQUIRED`, and one with a variant the product does not have
+with `422 PRODUCT_VARIANT_NOT_FOUND`, before anything is written.
 
 Each line shows the product's name and SKU, an editable quantity, the unit
 price, the line total and a remove action. Changing a quantity, the customer,
@@ -1180,6 +1257,54 @@ details. `invoices` answers which over `orderTransferDetailsPort`; with that mod
 says that the shop sends them. It is part of `order.paymentLine`, so an edited template that holds
 the *Payment method* block or that variable shows it too. Every copy of the e-mail carries it.
 
+A consumer's order has a button that opens the form to withdraw from the contract for that order,
+after signing in. Its address is the variable `order.withdrawalUrl`, which is empty for a company's
+order, and then the button is left out. `returns` answers it over `withdrawalFunctionReadPort`; with
+that module off the variable is empty. The button stands once: at the end of the e-mail, and on an
+order of more than 100 lines above the products. A consumer's e-mail lists every line, so on such an
+order a mail program can stop before the end, and the button would be missing.
+
+**A long order.** Some mail programs stop showing a message at about 102 KB, and then the totals and
+the addresses under the lines are missing. So the e-mail of an order placed on a company account shows
+the first 100 lines, then how many more there are and a link to the order's page in the shop (which
+opens after signing in), then the totals and the addresses as usual. The number is fixed. An order of
+up to 100 lines, and any order placed on a personal account, shows every line. An order placed before
+the shop recorded the kind of account shows every line too. With more than about 200 lines, such an
+e-mail can still be cut in Gmail before the totals and the addresses; the buyer then opens the whole
+message there.
+
+The *Order summary* block does this by itself, also in a text you changed. A text with its own loop
+over `order.items` still gets every line. To shorten it in the same way, loop over `order.firstItems`
+while it is not empty:
+
+```text
+{{if order.firstItems}}{{for item in order.firstItems}}…{{/for}}{{else}}{{for item in order.items}}…{{/for}}{{/if}}
+{{if order.moreItemsText}}{{var order.moreItemsText}} {{var order.moreItemsLinkText}}: {{var order.moreItemsUrl}}{{/if}}
+```
+
+| Variable | On a long order of a company | On any other |
+| --- | --- | --- |
+| `order.items` | every line | every line |
+| `order.firstItems` | the first 100 lines | empty |
+| `order.moreItemsCount` | how many lines are not shown | `0` |
+| `order.moreItemsText` | the sentence, such as *There are 200 more lines.* | empty |
+| `order.moreItemsLinkText` | the link's text | empty |
+| `order.moreItemsUrl` | the address of the order's page, empty when it is not known | empty |
+
+**If you changed the text of this e-mail,** the button is not in it. The law asks for the withdrawal
+function to be easy to find for as long as the period runs, so add it: a *Button* block labelled
+*Withdraw from contract here* with the address
+
+```text
+{{var order.withdrawalUrl}}
+```
+
+That address is filled on every consumer's order, so the button stands where you put it. Put it above
+the products, or use two buttons to have it where the shop's own text has it: one above the products
+with `{{var order.withdrawalUrlAboveItems}}`, one at the end with
+`{{var order.withdrawalUrlBelowItems}}`. Only one of the two is filled, the first on an order of more
+than 100 lines, and a button with an empty address is left out.
+
 ## The language of an order {#order-language}
 
 An order records the language it was placed in (`orders.language`, `OrderRecord.language`): the
@@ -1224,7 +1349,11 @@ no company name, no tax ID — unless the buyer ticks *I need a company invoice*
 at checkout and types the company's name and NIP, which are then validated as
 at company registration. The invoice, its PDF, the confirmation e-mail and the
 order screen print a tax-ID line only when the order carries one. An order
-keeps the snapshot it was placed with. The admin order screen's *Organization*
+keeps the snapshot it was placed with. It also records, when it is placed, whether
+the Organization was a personal one and whether the billing data held a tax ID
+(`orders.placed_by_personal_account`, `placed_with_tax_id`; empty on orders placed
+before they existed). `returns` decides by them whether a consumer may withdraw, so
+a later change of the account changes nothing. The admin order screen's *Organization*
 panel likewise prints no tax ID for a personal Organization and labels it
 *Individual customer* instead: the admin order reply carries
 `organization.taxId: null` and `organization.isPersonal: true` for it.
@@ -1249,6 +1378,10 @@ On a cart bought for the payer on its own terms, the payer must be the cart's, a
 promotions and the minimum order value are those of the cart's payer context. Any refusal refuses
 the whole placement; nothing is written, reserved or emitted. Without the *Related payers* module
 an order naming a payer is refused and every other order is unaffected.
+
+An order placed from a quote that names its payer is paid by that payer: placement refuses any other
+(`422 QUOTE_PAYER_NOT_USABLE`), and the preview answers the payer, and why it cannot pay now, as
+`quotePayer`. The Quote Requests module's page, *Parties*, lists the cases.
 
 `orders` also publishes `paidOrderReadPort`, the payer's read-only view of the orders it pays for:
 constrained to the payer, without the delivery address, the customer note or the comments.

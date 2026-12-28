@@ -1945,7 +1945,8 @@ unlinked, each assignment, tag change, note, message, attachment and event.
 Each entry says **when**, **what** (`action`), **who** (`actor`) and the state
 **before** and **after**:
 
-- `actor.kind` is `admin` with the person's id and name, or `system` — nobody
+- `actor.kind` is `admin` with the person's id and name, `customer` for a change
+  a customer made in the storefront, without saying who, or `system` — nobody
   did it by hand: an order moved the opportunity, or the opportunity was created
   automatically;
 - a status change carries `before.status` and `after.status`, what caused it

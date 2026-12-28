@@ -248,7 +248,8 @@ export const manifest = defineModuleManifest({
       name: 'relatedPayerPolicyPort',
       kind: 'refuses-without',
       whenAbsent:
-        'an order naming a related payer cannot be placed or previewed; every other order is unaffected',
+        'an order naming a related payer cannot be placed or previewed, and an order from a quote naming ' +
+        'another payer than the buyer is stopped; every other order is unaffected',
       reason:
         '`specs/182-related-payers/` (research R-6) — placement and the total preview ask the ' +
         'policy port whether the named payer is usable, for its billing address and through it ' +
@@ -516,6 +517,28 @@ export const manifest = defineModuleManifest({
         '`effectiveState.isPresent` per send and falls back to this module’s own baseline.',
     },
     {
+      moduleId: 'payments',
+      name: 'paymentReadPort',
+      kind: 'degrades-without',
+      whenAbsent:
+        'the figures shown before an order is marked refunded count no payment records, and a ' +
+        'refunded mark can be withdrawn without asking them',
+      reason:
+        'Issue #2904 — the figures behind the *refunded* mark, and whether a payment record says ' +
+        'the money went back, which an operator may then not undo. `effectiveState.isPresent` is ' +
+        'asked per call. Not `dependencies`: `payments` declares this module.',
+    },
+    {
+      moduleId: 'returns',
+      name: 'returnRefundReadPort',
+      kind: 'degrades-without',
+      whenAbsent: 'the figures shown before an order is marked refunded count no returns',
+      reason:
+        'Issue #2904 — what the settled returns of an order refunded, withheld and took back, for ' +
+        'the same figures. `effectiveState.isPresent` is asked per call. Not `dependencies`: ' +
+        '`returns` declares this module.',
+    },
+    {
       moduleId: 'shipments',
       name: 'shippingEmailRendererPort',
       kind: 'degrades-without',
@@ -581,6 +604,16 @@ export const manifest = defineModuleManifest({
         'the entries above: `invoices` declares this module, so `dependencies` would close a ' +
         'cycle, and an acknowledged edge would make `invoices.enabled` unusable. The send asks ' +
         '`effectiveState.isPresent` first, and an order is confirmed either way.',
+    },
+    {
+      moduleId: 'returns',
+      name: 'withdrawalFunctionReadPort',
+      kind: 'degrades-without',
+      whenAbsent: 'the confirmation e-mail of a consumer’s order holds no link to withdraw from the contract',
+      reason:
+        'The withdrawal form, and who may use it, are `returns`’ (issue #905). That module declares ' +
+        'this one, so `dependencies` would close a cycle. The send asks `effectiveState.isPresent` ' +
+        'first, and an order is confirmed either way.',
     },
     {
       moduleId: 'invoices',
@@ -765,7 +798,7 @@ export const manifest = defineModuleManifest({
     { code: 'ORDER_STATUS_TERMINAL_HAS_TRANSITIONS', tokens: ['mark_terminal', 'add_transition'] },
     { code: 'ORDER_STATUS_NOT_DELETABLE', tokens: ['initial', 'system'] },
     // Issue #1574 — the money axis's transition graph refuses the move.
-    { code: 'ORDER_PAYMENT_STATUS_TRANSITION_NOT_ALLOWED', tokens: ['payment_refunded', 'payment_not_paid'] },
+    { code: 'ORDER_PAYMENT_STATUS_TRANSITION_NOT_ALLOWED', tokens: ['payment_refunded', 'payment_not_paid', 'payment_not_refunded', 'payment_refund_recorded'] },
     { code: 'ORDER_STATUS_IN_USE' },
     { code: 'ORDER_INTAKE_LINES_REFUSED' },
     { code: 'ORDER_INTAKE_BUSY' },
@@ -828,6 +861,21 @@ export const manifest = defineModuleManifest({
       variables: [
         { key: 'order.businessId', label: 'Order number', sampleValue: 'ORD-1042' },
         { key: 'customer.firstName', label: 'Customer first name', sampleValue: 'Anna' },
+        {
+          key: 'order.withdrawalUrl',
+          label: 'Link to withdraw from the contract (a consumer’s order only, empty otherwise)',
+          sampleValue: 'https://shop.example.com/orders/…/withdraw',
+        },
+        {
+          key: 'order.withdrawalUrlBelowItems',
+          label: 'The same link, for a button at the end (empty on an order of more than 100 lines)',
+          sampleValue: 'https://shop.example.com/orders/…/withdraw',
+        },
+        {
+          key: 'order.withdrawalUrlAboveItems',
+          label: 'The same link, for a button above the products (only on an order of more than 100 lines)',
+          sampleValue: ' ',
+        },
         { key: 'order.shippingLine', label: 'Delivery method line', sampleValue: 'Courier — 15.00 PLN' },
         { key: 'order.paymentLine', label: 'Payment method line', sampleValue: 'Card (+5.00 PLN)' },
         { key: 'order.discountsText', label: 'Applied discounts', sampleValue: '  none' },
@@ -845,6 +893,13 @@ export const manifest = defineModuleManifest({
         },
         { key: 'order.billingAddressText', label: 'Billing address', sampleValue: '  Acme Sp. z o.o.' },
         { key: 'order.items', label: 'Order line items (list)', sampleValue: '[{"name":"Widget A","sku":"W-A","quantity":2,"price":"120,00 PLN"},{"name":"Widget B","sku":"W-B","quantity":1,"price":"990,00 PLN"}]' },
+        // Issue #3670 — set only on a long order, which the two sample lines are not, so the samples
+        // read as empty; an absent sample would show as `{order.moreItemsText}`.
+        { key: 'order.firstItems', label: 'The lines a long order shows (list, empty for a shorter one)', sampleValue: '[]' },
+        { key: 'order.moreItemsCount', label: 'How many more lines a long order has', sampleValue: '0' },
+        { key: 'order.moreItemsText', label: 'Sentence that says how many more lines there are', sampleValue: ' ' },
+        { key: 'order.moreItemsLinkText', label: 'Text of the link to a long order', sampleValue: ' ' },
+        { key: 'order.moreItemsUrl', label: 'Link to a long order', sampleValue: ' ' },
       ],
     },
     {

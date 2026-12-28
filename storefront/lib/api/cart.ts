@@ -53,6 +53,10 @@ export interface CartItem {
     | 'out_of_stock'
     | 'not_purchasable'
     | 'no_price_in_customer_list'
+    | 'variant_required'
+    | 'variant_unavailable'
+    | 'no_variants'
+    | 'awaiting_seller'
     | null;
   /** Feature 027 — display-ready name resolved against Accept-Language. */
   productName?: string | null;
@@ -121,9 +125,14 @@ export interface CartSummary {
       | 'removed_by_conversion'
       /** Feature 155 — the line would leave its product below a minimum. */
       | 'below_minimum'
-      | 'composite_product';
+      | 'composite_product'
+      /** Issue #3558 — a configurable product without a variant, or with one that is gone. */
+      | 'variant_required'
+      | 'variant_unavailable';
     /** Feature 155 — the minimum a `below_minimum` line missed. */
     minimum?: number;
+    /** Issue #2143 — the reason worded by the backend. */
+    message?: string;
   }>;
   /** Feature 027 — set when GET silently dropped a previously-valid coupon. */
   couponDroppedThisRead?: { code: string; reason: string } | null;
@@ -159,11 +168,13 @@ export interface CartSummary {
 }
 
 /** `cartApprovalReturnSchema` in the contracts. */
-export interface CartApprovalReturn {
-  cause: 'coupon_dropped';
-  code: string;
-  reason: string;
-  returnedAt: string;
+export type CartApprovalReturn =
+  | { cause: 'coupon_dropped'; code: string; reason: string; returnedAt: string }
+  | { cause: 'prices_updated' | 'cart_changed'; returnedAt: string };
+
+/** Whether the buyer's change withdrew the cart's approval, so that they must send it again (issue #3633). */
+export function approvalWithdrawn(cart: Pick<CartSummary, 'primaryCta' | 'approvalReturn'>): boolean {
+  return cart.primaryCta === 'submit_for_approval' && cart.approvalReturn?.cause === 'cart_changed';
 }
 
 /** Issue #650 — `CartSummary.previousRejection`. */
@@ -311,6 +322,22 @@ export async function addCartItem(
     method: 'POST',
     path: '/api/v1/cart/items',
     body: payload,
+    rawCookieHeader: combineCookies(jar) || null,
+    ...(ctx ? { ctx } : {}),
+  });
+  return { cart: result.data!, newAnonCookie: extractAnonCookieFromHeaders(result.setCookie) };
+}
+
+/** Adds the lines together: one the basket refuses refuses them all. */
+export async function addCartItems(
+  jar: CartCookieJar,
+  lines: ReadonlyArray<{ productId: string; variantId?: string; quantity: number }>,
+  ctx?: RequestContext,
+): Promise<CartResult> {
+  const result = await apiMutate<CartSummary>({
+    method: 'POST',
+    path: '/api/v1/cart/items/batch',
+    body: { lines },
     rawCookieHeader: combineCookies(jar) || null,
     ...(ctx ? { ctx } : {}),
   });

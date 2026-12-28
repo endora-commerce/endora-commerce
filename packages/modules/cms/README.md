@@ -45,7 +45,7 @@ Everything below is a **peer** dependency, so the application resolves exactly o
 - `@mikro-orm/postgresql` ^7.2.11
 - `@puckeditor/core` ^0 — *optional*
 - `fastify` ^5.11.0
-- `ioredis` ^5
+- `ioredis` ^6
 - `lucide-react` ^1 — *optional*
 - `react` ^19 — *optional*
 - `react-dom` ^19 — *optional*
