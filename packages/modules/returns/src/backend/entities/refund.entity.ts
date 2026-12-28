@@ -24,6 +24,9 @@ import { randomUUID } from 'crypto';
 export class Refund {
   [OptionalProps]?:
     | 'id'
+    | 'payoutDue'
+    | 'paidOutAt'
+    | 'paidOutByAdminUserId'
     | 'paymentMethodId'
     | 'externalReference'
     | 'providerDetails'
@@ -112,6 +115,22 @@ export class Refund {
    */
   @Property({ type: 'decimal', precision: 14, scale: 2, nullable: true })
   creditDebtLowered?: string | null = null;
+
+  /**
+   * Issue #905 — a person sends this money (all of `amount` but
+   * `creditDebtLowered`): no gateway sent it and no credit limit was raised by
+   * it. `settlementState` does not say so: a refund by bank transfer is `issued`
+   * as soon as it is settled.
+   */
+  @Property({ type: 'boolean' })
+  payoutDue: boolean = false;
+
+  /** When an operator confirmed that they sent it; set only on a refund with `payoutDue`. */
+  @Property({ type: 'datetime', nullable: true })
+  paidOutAt?: Date | null = null;
+
+  @Property({ type: 'uuid', nullable: true })
+  paidOutByAdminUserId?: string | null = null;
 
   @Property({ type: 'integer' })
   attemptNo: number = 1;

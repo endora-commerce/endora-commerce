@@ -1006,13 +1006,17 @@ export class OrderService {
   }
 
   /**
-   * Where the consumer withdraws from the order (issue #905), `''` for anybody else. The e-mail goes
-   * out without it rather than not at all.
+   * Where the consumer withdraws from the order (issue #905), `''` for anybody else. When it cannot be
+   * read the e-mail goes out without it, and the log says so.
    */
   private async withdrawalAddress(order: Order, language: string): Promise<string> {
     try {
       return (await this.neighbours.withdrawalFunction()?.addressForOrder(order.id, language)) ?? '';
-    } catch {
+    } catch (error) {
+      this.log?.warn(
+        { orderId: order.id, error: error instanceof Error ? error.message : String(error) },
+        'orders: the confirmation e-mail goes out without the link to the withdrawal form; its address could not be read',
+      );
       return '';
     }
   }

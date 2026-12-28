@@ -652,6 +652,13 @@ A deployment that is already configured into a collision is reported at boot,
 once per colliding pair, and is **not** blocked: a fixable invoicing
 misconfiguration must not become a storefront outage.
 
+## Before you uninstall it {#before-you-uninstall}
+
+Finish every started settlement of a return first (see *A settlement
+started and not finished* in *Returns*). A normal `module:uninstall` keeps which corrective invoice belongs to which return: install the module
+again and finish the settlement then. Never uninstall it with `--hard` while a
+settlement is started: the record of what was issued for a return is deleted and cannot be restored.
+
 ## In the audit log
 
 Issuing an invoice and issuing a correction are each one entry in the

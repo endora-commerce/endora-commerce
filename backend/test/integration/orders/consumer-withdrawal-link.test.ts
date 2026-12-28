@@ -1,5 +1,5 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import type { EmailMailerSendInput, OrderReturnContextPort } from '@endora-commerce/contracts';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { EmailMailerSendInput, OrderReturnContextPort, WithdrawalFunctionReadPort } from '@endora-commerce/contracts';
 import { InMemoryMailer } from '../../../../packages/modules/email/src/backend/services/mailer.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import {
@@ -92,6 +92,22 @@ describe('order placement — what it knows of a consumer (#905)', () => {
       const { mail } = await place();
       expect(`${mail.text} ${mail.html}`).not.toMatch(/withdraw/i);
     });
+  });
+
+  it('leaves it out when its address cannot be read, and says so in the log with the order', async () => {
+    await personal();
+    const form = h.container.resolve<WithdrawalFunctionReadPort>('withdrawalFunctionReadPort');
+    const read = vi.spyOn(form, 'addressForOrder').mockRejectedValue(new Error('no answer'));
+    const { log } = h.container.resolve<{ log: { warn: (...entry: unknown[]) => void } }>('orderService');
+    const warn = vi.spyOn(log, 'warn');
+    try {
+      const { id, mail } = await place();
+      expect(`${mail.text} ${mail.html}`).not.toMatch(/withdraw/i);
+      expect(warn).toHaveBeenCalledWith(expect.objectContaining({ orderId: id }), expect.stringContaining('without the link'));
+    } finally {
+      read.mockRestore();
+      warn.mockRestore();
+    }
   });
 
   it('answers nothing for an order placed before it was recorded', async () => {

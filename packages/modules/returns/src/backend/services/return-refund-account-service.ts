@@ -11,6 +11,7 @@ import {
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
+import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import { consentDateRefusal } from '../domain/consumer-withdrawal.js';
 import { ReturnCase } from '../entities/return-case.entity.js';
 import { ReturnWithdrawalStatement } from '../entities/return-withdrawal-statement.entity.js';
@@ -140,32 +141,47 @@ export class ReturnRefundAccountService {
     return anyRowExists(this.deps.emFactory(), [expired(now)]);
   }
 
-  /** One pass, inside the system scope the worker opened. The consent stays as evidence. */
-  async clearExpired(now: Date): Promise<number> {
+  /**
+   * One pass, inside the system scope the worker opened. The consent stays as evidence. A case that
+   * fails holds back no other; the next pass tries it again.
+   */
+  async clearExpired(now: Date, log: { warn(context: Record<string, unknown>, message: string): void }): Promise<number> {
     const rows = expired(now);
     let cleared = 0;
+    let failed = 0;
     for (;;) {
       const due = await this.deps
         .emFactory()
-        .execute<Array<{ id: string }>>(`select c."id" ${rows.from} order by c."closed_at" asc, c."id" asc limit ?`, [
+        .execute<Array<{ id: string }>>(`select c."id" ${rows.from} order by c."closed_at" asc, c."id" asc limit ? offset ?`, [
           ...rows.params,
           REFUND_ACCOUNT_BATCH_SIZE,
+          // The ones that failed are still due, and come first.
+          failed,
         ]);
       for (const { id } of due) {
-        await this.deps.commandBus.run<void>({
-          action: 'return_case.refund_account.clear',
-          objectType: 'return_case',
-          objectId: id,
-          run: async ({ em }) => {
-            const rc = await loadLocked(em, id);
-            if (!rc.refundAccountNumber) return { result: undefined, skipAudit: true };
-            const before = refundAccountSnapshot(rc);
-            await forgetNumber(em, rc);
-            await em.flush();
-            return { result: undefined, before, after: { ...refundAccountSnapshot(rc), trigger: 'retention' } };
-          },
-        });
-        cleared += 1;
+        try {
+          await this.deps.commandBus.run<void>({
+            action: 'return_case.refund_account.clear',
+            objectType: 'return_case',
+            objectId: id,
+            run: async ({ em }) => {
+              const rc = await loadLocked(em, id);
+              if (!rc.refundAccountNumber) return { result: undefined, skipAudit: true };
+              const before = refundAccountSnapshot(rc);
+              await forgetNumber(em, rc);
+              await em.flush();
+              return { result: undefined, before, after: { ...refundAccountSnapshot(rc), trigger: 'retention' } };
+            },
+          });
+          cleared += 1;
+        } catch (error) {
+          rethrowIfModuleDisabled(error);
+          failed += 1;
+          log.warn(
+            { returnCaseId: id, error: error instanceof Error ? error.message : String(error) },
+            'returns: an account number could not be cleared; the next pass retries',
+          );
+        }
       }
       if (due.length < REFUND_ACCOUNT_BATCH_SIZE) return cleared;
     }
@@ -178,8 +194,9 @@ export class ReturnRefundAccountService {
 
 /**
  * The cases whose number no refund needs: closed {@link REFUND_ACCOUNT_RETENTION_DAYS} days ago,
- * and the last refund of the case issued as long ago. While that one waits to be paid by hand or
- * has failed, the number stays.
+ * and the last refund of the case made as long ago. One that a person sends is made when an operator
+ * confirms the payout, whatever its settlement says; any other when it is issued. Until then the
+ * number stays.
  */
 function expired(now: Date): WorkRows {
   const cutoff = new Date(now.getTime() - REFUND_ACCOUNT_RETENTION_DAYS * DAY_MS);
@@ -190,13 +207,16 @@ function expired(now: Date): WorkRows {
         and not exists (
           select 1 from "refunds" r
           where r."return_case_id" = c."id"
-            and (r."settlement_state" <> 'issued' or r."updated_at" >= ?)
+            and case when r."payout_due"
+              then r."paid_out_at" is null or r."paid_out_at" >= ?
+              else r."settlement_state" <> 'issued' or r."updated_at" >= ?
+            end
             and not exists (
               select 1 from "refunds" later
               where later."return_case_id" = c."id" and later."attempt_no" > r."attempt_no"
             )
         )`,
-    params: [cutoff, cutoff],
+    params: [cutoff, cutoff, cutoff],
   };
 }
 

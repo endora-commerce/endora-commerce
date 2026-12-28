@@ -5,6 +5,7 @@ import type {
   BulkTransitionResult,
   ReturnCaseCommentDto,
   ClosedCaseRefund,
+  ReturnRefundPayout,
   ClosedCaseRefundStatementRequest,
   CorrectionReplacement,
   SettlementRequest,
@@ -104,6 +105,9 @@ export const returnsClient = {
     },
   ): Promise<SettlementResult> =>
     unwrap(apiClient.post<Wrap<SettlementResult>>(`/api/v1/admin/returns/${id}/settlement`, body)),
+  /** Issue #905 — `paidOut: false` takes the confirmation back. */
+  recordRefundPayout: (id: string, paidOut: boolean): Promise<ReturnRefundPayout> =>
+    unwrap(apiClient.put<Wrap<ReturnRefundPayout>>(`/api/v1/admin/returns/${id}/refund-payout`, { paidOut })),
   /** Issue #3419 — the unconfirmed refund of a case that has ended; `null` when there is nothing to say. */
   closedCaseRefund: (id: string): Promise<ClosedCaseRefund | null> =>
     unwrap(apiClient.get<Wrap<ClosedCaseRefund | null>>(`/api/v1/admin/returns/${id}/refund-statement`)),
