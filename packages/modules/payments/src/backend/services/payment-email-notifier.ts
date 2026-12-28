@@ -122,7 +122,7 @@ export class PaymentEmailNotifier {
       // brought us here is true about the Payment row, not necessarily about
       // the order (a late decline on an order already marked paid).
       if (order.paymentStatus !== status) return this.notSent(orderId, 'payment_status_differs');
-      if (status === 'paid' && compareDecimals(order.total, 0) === 0) return { sent: false, reason: 'nothing_to_pay' };
+      if (status === 'paid' && compareDecimals(order.total, 0) === 0) return this.notSent(orderId, 'nothing_to_pay');
       const customer = await this.deps.customerAccountRead.findById(
         order.placedByCustomerAccountId,
       );

@@ -222,7 +222,9 @@ każdej metodzie płatności:
   danych do przelewu. Metoda z limitem kredytowym nadal wymaga limitu w walucie zamówienia;
 - `payment.received.v1` jest emitowane po zapisaniu zamówienia, więc przesyłka, która czeka na
   płatność, zostaje utworzona. E-mail o płatności nie jest wysyłany;
-- kupujący nie może go anulować, tak jak każdego opłaconego zamówienia; może to zrobić sklep.
+- kupujący może je anulować tylko wtedy, gdy ma ono początkowy status zamówienia. Metoda przenosi
+  opłacone zamówienie do statusu **paid**, chyba że ustawisz inny `statusOnSuccess`, a stamtąd może je
+  anulować tylko sklep.
 
 ## Punkty rozszerzenia
 

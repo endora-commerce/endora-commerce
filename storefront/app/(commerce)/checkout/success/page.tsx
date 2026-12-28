@@ -95,7 +95,12 @@ export default async function CheckoutSuccessPage({
   // a claim the platform hands out once — see
   // `lib/analytics/purchase-conversion.ts`.
   const purchase = purchaseTrackingPayload(order);
-  const transfer = order.paymentMethod.kind === 'bank_transfer' ? await getOrderTransferDetails(session, order.id) : null;
+  // As the order page does: an order with nothing left to pay is not told of a transfer, also when
+  // the platform cannot say how to make one (issue #3575).
+  const transfer =
+    order.paymentMethod.kind === 'bank_transfer' && order.paymentStatus === 'awaiting_payment'
+      ? await getOrderTransferDetails(session, order.id)
+      : null;
   return (
     <>
       {/* Feature 049 — GA4 purchase (no-op unless Enhanced Ecommerce is on). */}

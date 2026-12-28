@@ -144,7 +144,7 @@ describe('payments — the payment-status notifier reports what happened (#78)',
       reason: 'nothing_to_pay',
     });
     expect(sender.sent).toHaveLength(0);
-    expect(logged).toHaveLength(0);
+    expect(logged[0]!.context).toMatchObject({ orderId: ORDER_ID, reason: 'nothing_to_pay' });
   });
 
   it('reports a composition with no transport', async () => {

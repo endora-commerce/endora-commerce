@@ -245,7 +245,8 @@ it is placed, with every payment method:
   transfer details. The credit-limit method still needs a credit limit in the order's currency;
 - `payment.received.v1` is emitted once the order is saved, so a shipment that waits for the payment
   is created. The payment e-mail is not sent;
-- the buyer cannot cancel it, as with any paid order; the shop can.
+- the buyer can cancel it only while it stands at the initial order status. A method moves a paid
+  order to **paid** unless you set another `statusOnSuccess`, and from there only the shop cancels it.
 
 ## Extension points
 

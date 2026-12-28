@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { EmailMailerSendInput, PaymentAdapterRegistryPort, PaymentRefundPort } from '@endora-commerce/contracts';
+import type { EmailMailerSendInput, PaymentAdapterRegistryPort, PaymentRefundPort, ShippingAdapterRegistryPort } from '@endora-commerce/contracts';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { InMemoryMailer } from '../../../../packages/modules/email/src/backend/services/mailer.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
@@ -126,6 +126,41 @@ describe('an order with nothing to pay (issue #3575)', () => {
     expect(heard('order.status_changed.v1', id).map((e) => [e.payload['from'], e.payload['to']])).toEqual([['new', 'paid']]);
   });
 
+  it('can be cancelled by the buyer at the initial status, and not once it moved on', async () => {
+    const cancel = (id: string) => h.app.inject({ method: 'POST', url: `/api/v1/orders/${id}/cancel`, cookies: CUSTOMER });
+    const offered = async (id: string) =>
+      ((await h.app.inject({ method: 'GET', url: `/api/v1/orders/${id}`, cookies: CUSTOMER })).json() as { data: { customerCancellable: boolean } }).data
+        .customerCancellable;
+
+    const moved = await place(await method('bank_transfer'));
+    expect(await offered(moved.id)).toBe(false);
+    const refused = await cancel(moved.id);
+    expect([refused.statusCode, (refused.json() as { error: { code: string } }).error.code]).toEqual([409, 'ORDER_NOT_CANCELLABLE']);
+    expect(await orderOf(moved.id)).toMatchObject({ status: 'paid' });
+
+    const fresh = await place(await method('bank_transfer', 'new'));
+    expect(await offered(fresh.id)).toBe(true);
+    const cancelled = await cancel(fresh.id);
+    expect(cancelled.statusCode, cancelled.body).toBe(200);
+    expect(await orderOf(fresh.id)).toMatchObject({ status: 'cancelled' });
+  });
+
+  it('gets the shipment that is created on payment', async () => {
+    const create = vi.spyOn(h.container.resolve<{ createShipment: (orderId: string) => Promise<unknown> }>('shipmentService'), 'createShipment');
+    const adapter = h.container.resolve<ShippingAdapterRegistryPort>('shippingAdapterRegistry').get('personal_pickup')!;
+    const before = adapter.shouldAutoCreateOnPaid;
+    adapter.shouldAutoCreateOnPaid = async () => true;
+    try {
+      const { id } = await place(await method('bank_transfer'));
+      await expect.poll(() => create.mock.calls.map(([orderId]) => orderId)).toEqual([id]);
+      const shipments = () => h.em().getConnection().execute('select 1 from shipments where order_id = ?', [id]) as Promise<unknown[]>;
+      await expect.poll(async () => (await shipments()).length).toBe(1);
+    } finally {
+      if (before) adapter.shouldAutoCreateOnPaid = before;
+      else delete adapter.shouldAutoCreateOnPaid;
+    }
+  });
+
   it('gives no transfer details, not in the confirmation either, and tells nobody of a payment', async () => {
     const { id, nextAction } = await place(await method('bank_transfer'));
     expect(nextAction).toEqual({ kind: 'none' });
@@ -195,8 +230,9 @@ describe('an order with nothing to pay (issue #3575)', () => {
     }
   });
 
-  it('is invoiced once by the automatic invoice of paid orders, and gets no proforma', async () => {
+  it('is invoiced once by the automatic invoice of paid orders, and gets no proforma, also where bank transfer orders get one', async () => {
     await setSetting(h, 'invoices.auto_issue.trigger_status', 'paid');
+    await setSetting(h, 'invoices.proforma.issue_on_order', true);
     try {
       const { id } = await place(await method('bank_transfer'));
       const invoices = () => read(() => h.em().fork().find(Invoice, { orderId: id }));
@@ -205,6 +241,7 @@ describe('an order with nothing to pay (issue #3575)', () => {
       expect((await invoices()).map((i) => [i.kind, i.total])).toEqual([['invoice', '0.00']]);
     } finally {
       await setSetting(h, 'invoices.auto_issue.trigger_status', '');
+      await setSetting(h, 'invoices.proforma.issue_on_order', false);
     }
   });
 
