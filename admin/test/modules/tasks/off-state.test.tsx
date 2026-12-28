@@ -183,6 +183,9 @@ const sidebarHrefs = (): (string | null)[] =>
   [...document.querySelectorAll('.b2b-sidebar a')].map((a) => a.getAttribute('href'));
 
 const notFoundIsRendered = (): boolean => screen.queryAllByText(/app\.notFound/).length > 0;
+// Issue #3555: a screen of a module that is on, withheld by permission, names the permission
+// it needs instead of answering "not found".
+const noAccessIsRendered = (): boolean => screen.queryAllByText(/app\.noAccess\./).length > 0;
 
 const concreteUrl = (pattern: string): string => pattern.replace(/:[A-Za-z]+/g, '00000000-0000-4000-8000-0000000000f1');
 
@@ -211,7 +214,7 @@ describe('tasks admin surface', () => {
     shell.unmount();
     for (const route of routes) {
       const rendered = renderAt(concreteUrl(route.path));
-      await waitFor(() => expect(notFoundIsRendered(), route.path).toBe(false));
+      await waitFor(() => expect(notFoundIsRendered() || noAccessIsRendered(), route.path).toBe(false));
       rendered.unmount();
     }
   });
@@ -220,7 +223,7 @@ describe('tasks admin surface', () => {
     presentModules = new Set(['tasks']);
     permissions = new Set([...READ_AND_WRITE, 'tasks:configure']);
     renderAt('/tasks/settings/general');
-    await waitFor(() => expect(notFoundIsRendered()).toBe(false));
+    await waitFor(() => expect(notFoundIsRendered() || noAccessIsRendered()).toBe(false));
     const row = document.querySelector('.b2b-sidebar a[href="/tasks/settings"]');
     expect(row?.classList.contains('is-active')).toBe(true);
   });
@@ -244,7 +247,7 @@ describe('tasks admin surface', () => {
     presentModules = new Set(['tasks']);
     permissions = new Set(['tasks:read']);
     const reader = renderAt('/tasks/new');
-    await waitFor(() => expect(notFoundIsRendered()).toBe(true));
+    await waitFor(() => expect(noAccessIsRendered()).toBe(true));
     reader.unmount();
 
     permissions = new Set(READ_AND_WRITE);
@@ -252,11 +255,11 @@ describe('tasks admin surface', () => {
     expect(sidebarHrefs()).not.toContain('/tasks/settings');
     writerShell.unmount();
     const writer = renderAt('/tasks/settings');
-    await waitFor(() => expect(notFoundIsRendered()).toBe(true));
+    await waitFor(() => expect(noAccessIsRendered()).toBe(true));
     writer.unmount();
     for (const path of ['/tasks/settings/workflow', '/tasks/settings/priorities', '/tasks/settings/tags', '/tasks/settings/general']) {
       const settings = renderAt(path);
-      await waitFor(() => expect(notFoundIsRendered(), path).toBe(true));
+      await waitFor(() => expect(noAccessIsRendered(), path).toBe(true));
       settings.unmount();
     }
 
@@ -267,7 +270,7 @@ describe('tasks admin surface', () => {
     shell.unmount();
     for (const path of ['/tasks', '/tasks/mine']) {
       const list = renderAt(path);
-      await waitFor(() => expect(notFoundIsRendered(), path).toBe(true));
+      await waitFor(() => expect(noAccessIsRendered(), path).toBe(true));
       list.unmount();
     }
   });
@@ -331,7 +334,7 @@ describe('tasks admin surface', () => {
     expect(sidebarHrefs()).toEqual(expect.arrayContaining(['/tasks/mine', '/tasks']));
     shell.unmount();
     const list = renderAt('/tasks');
-    await waitFor(() => expect(notFoundIsRendered()).toBe(false));
+    await waitFor(() => expect(notFoundIsRendered() || noAccessIsRendered()).toBe(false));
     list.unmount();
   });
 });

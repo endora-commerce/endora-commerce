@@ -631,10 +631,6 @@ export const DEMO_USAGE_SECTIONS: readonly DemoUsageSection[] = [
     statements: [`delete from addresses where organization_id in ${ORGANIZATIONS}`],
   },
   {
-    name: "addresses saved by the demo organisation's accounts",
-    statements: [`delete from customer_addresses where customer_account_id in ${ACCOUNTS}`],
-  },
-  {
     // Feature 160 — a price book naming the organisation in its audience set
     // loses the member with it (`on delete cascade`); the display mode set for
     // it has no foreign key and is withdrawn here.

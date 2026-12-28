@@ -197,7 +197,7 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
   const tokens = new NewsletterTokenHelper(options.tokenSecret);
   const optIn = new NewsletterOptInService(options.settings, tokens);
   const content = new NewsletterContentService(options.blockRendering ?? {});
-  const audience = new NewsletterAudienceResolver(options.emFactory);
+  const audience = new NewsletterAudienceResolver(options.emFactory, options.resolveDefaultChannelId);
   const providers = new NewsletterProviderRegistry(
     options.settings,
     options.credentials,
@@ -334,7 +334,7 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
       ? { resolveEmailBranding: options.resolveEmailBranding }
       : {}),
     resolveDefaultChannelId: options.resolveDefaultChannelId,
-    ...(planQueue ? { plans: campaignPlanJobs(planQueue) } : {}),
+    ...(planQueue && sendQueue ? { plans: campaignPlanJobs(planQueue, sendQueue) } : {}),
   });
 
   return async (app) => {

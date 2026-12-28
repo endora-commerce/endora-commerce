@@ -966,7 +966,9 @@ export class OrderService {
   private async confirmationTransferDetails(order: Order): Promise<OrderTransferDetails | null> {
     if (!orderAwaitsTransfer(order)) return null;
     try {
-      return (await this.neighbours.orderTransferDetails()?.forOrder(order)) ?? { kind: 'sent_by_shop' };
+      // Issue #3448 — `placed`: a proforma the shop issues by itself is issued before the e-mail names it.
+      const details = this.neighbours.orderTransferDetails();
+      return (await details?.forOrder(order, { placed: true })) ?? { kind: 'sent_by_shop' };
     } catch {
       return { kind: 'sent_by_shop' };
     }
@@ -2763,7 +2765,19 @@ export class OrderService {
           // first one left, exactly as it did when each line re-read its rows
           // after the one before had raised `reserved`.
           const availableByStockKey = new Map(
-            lockedStock.map((row) => [stockLevelKey(row.productId, row.variantId, row.warehouseId), row.available]),
+            lockedStock.map((row) => [
+              stockLevelKey(row.productId, row.stockVariantId === undefined ? row.variantId : row.stockVariantId, row.warehouseId),
+              row.available,
+            ]),
+          );
+
+          // Issue #3558 — which row each line draws on, as `inventory` answered it.
+          // Variants that share their product's stock are planned against one figure.
+          const stockVariantByLine = new Map(
+            lockedStock.map((row) => [
+              stockLineKey(row.productId, row.variantId),
+              row.stockVariantId === undefined ? row.variantId : row.stockVariantId,
+            ]),
           );
 
           for (const item of items) {
@@ -2775,11 +2789,12 @@ export class OrderService {
             }
 
             const variantId = item.variantId ?? null;
+            const stockVariantId = stockVariantByLine.get(stockLineKey(item.productId, variantId)) ?? null;
             const candidates = candidateWarehouses.map((row) => ({
               warehouseId: row.warehouseId,
               warehouseCode: row.warehouseCode,
               isDefault: row.isDefault,
-              available: availableByStockKey.get(stockLevelKey(item.productId, variantId, row.warehouseId)) ?? 0,
+              available: availableByStockKey.get(stockLevelKey(item.productId, stockVariantId, row.warehouseId)) ?? 0,
             }));
 
             // Precedence: Product → Organization → Sales Channel → platform default.
@@ -2853,7 +2868,7 @@ export class OrderService {
               allocations: allocationsForLine,
             });
             for (const allocation of allocationsForLine) {
-              const key = stockLevelKey(item.productId, variantId, allocation.warehouseId);
+              const key = stockLevelKey(item.productId, stockVariantId, allocation.warehouseId);
               availableByStockKey.set(key, (availableByStockKey.get(key) ?? 0) - allocation.quantity);
             }
             allocationPlan.push(allocationsForLine);
@@ -3209,6 +3224,8 @@ export class OrderService {
           warehouseId: string;
           quantity: number;
           isBackorder: boolean;
+          productId: string;
+          variantId: string | null;
         }> = [];
         for (let i = 0; i < orderItems.length; i++) {
           const plan = allocationPlan[i];
@@ -3220,6 +3237,8 @@ export class OrderService {
               warehouseId: allocation.warehouseId,
               quantity: allocation.quantity,
               isBackorder: allocation.isBackorder,
+              productId: oi.productId,
+              variantId: oi.variantId ?? null,
             });
           }
         }

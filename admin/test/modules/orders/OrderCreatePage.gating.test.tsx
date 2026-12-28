@@ -76,7 +76,7 @@ beforeEach(() => {
   getSpy.mockReset();
   postSpy.mockReset();
   getSpy.mockImplementation((path: string) => {
-    if (path.includes('/addresses')) return Promise.resolve({ data: { personal: [], organization: [] } });
+    if (path.includes('/addresses')) return Promise.resolve({ data: { organization: [] } });
     if (path === '/api/v1/admin/customers/cust-1') return Promise.resolve({ data: JAN });
     if (path.startsWith('/api/v1/admin/customers')) return Promise.resolve({ data: [JAN, EWA] });
     if (path === '/api/v1/admin/catalog/products/prod-1') return Promise.resolve({ data: PRODUCT });

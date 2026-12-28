@@ -55,10 +55,13 @@ export interface BulkImportRowErrorDetail {
  * - `url_key_shadows_redirect` — feature 214, ruling OQ-4a, categories imports: a written URL key
  *   whose address is the exact source of an enabled URL redirects rule. The key is written; the
  *   rule is reported, never changed. Carries `index`, `column`, `key` and `ruleIds`.
+ * - `stock_counted_per_variant` — issue #3558, stock imports: the file gave a variant of the product
+ *   its own stock for the first time. Each of its variants now uses only its own, and one without a
+ *   quantity is out of stock. Carries `sku`.
  *
  * @extensible unknown values: show the row and column it names, otherwise a generic warning, and ignore fields you do not know.
  */
-export type BulkImportWarningKind = 'unmapped_locale' | 'url_key_shadows_redirect';
+export type BulkImportWarningKind = 'unmapped_locale' | 'url_key_shadows_redirect' | 'stock_counted_per_variant';
 
 /**
  * One run warning of a {@link BulkImportReport}. A warning does not refuse anything; each kind
@@ -66,6 +69,8 @@ export type BulkImportWarningKind = 'unmapped_locale' | 'url_key_shadows_redirec
  */
 export interface BulkImportWarning {
   kind: BulkImportWarningKind;
+  /** `stock_counted_per_variant`: the product's SKU. */
+  sku?: string;
   /** The 0-based data row the warning is about. */
   index?: number;
   /** The file column the warning is about. */
@@ -84,7 +89,8 @@ export interface BulkImportWarning {
 
 /**
  * Either every row landed or none did: `imported` is 0 whenever `errors` is
- * non-empty.
+ * non-empty. The stock import is the exception (issue #3558): it stores every row it can and names
+ * the others in `errors`, because one bad line must not hold up a stock update.
  *
  * That is the operator-facing promise rather than an implementation detail —
  * there is no import-run ledger and no idempotency key anywhere in the
@@ -99,7 +105,7 @@ export interface BulkImportReport {
    * per-column count of `NULL` and `INHERIT` cells (shown before "Apply" after a dry run).
    */
   cellCounts?: Array<{ column: string; null: number; inherit: number }>;
-  /** The run warnings of products and categories imports; nothing they name was refused. */
+  /** The run warnings of products, categories and stock imports; nothing they name was refused. */
   warnings?: BulkImportWarning[];
   /**
    * Products and categories imports: the cells refused one by one, the row's other fields applying.
