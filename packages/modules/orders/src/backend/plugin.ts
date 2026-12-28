@@ -56,6 +56,7 @@ import type {
   InvoicePdfPort,
   InvoiceReadPort,
   OrderTransferDetailsPort,
+  WithdrawalFunctionReadPort,
   LinePricePort,
   LinePricesPort,
   OrderStatusRegistry,
@@ -249,6 +250,8 @@ export interface OrdersModuleOptions {
   invoicePdf: () => InvoicePdfPort | null;
   /** `invoices`' transfer details for the confirmation e-mail; `null` while that module is off. */
   orderTransferDetails: () => OrderTransferDetailsPort | null;
+  /** `returns`' withdrawal form, for the confirmation e-mail; `null` while that module is off. */
+  withdrawalFunction: () => WithdrawalFunctionReadPort | null;
   /**
    * `quote_requests`' row read model, for the one question placement has of it:
    * may this order name the request its basket was seeded from
@@ -572,6 +575,7 @@ export function commerceModule(options: OrdersModuleOptions) {
           cartPlacementApply: options.cartPlacementApply,
           cartRead: options.cartRead,
           orderTransferDetails: options.orderTransferDetails,
+          withdrawalFunction: options.withdrawalFunction,
           quoteRequestRead: options.quoteRequestRead,
           customFieldCarry: options.customFieldCarry,
           paymentPlacementApply: options.paymentPlacementApply,

@@ -391,6 +391,44 @@ describe('returns — the deadline to reimburse a consumer withdrawal (#905)', (
     expect(await hasWork()).toEqual([false, false, false, false]);
   });
 
+  it('tells a consumer by what the order recorded, at filing and in the hourly job alike, and by the organization on an earlier order', async () => {
+    /** [who files, what the order recorded: a personal account, a tax ID; whether that is a consumer]. */
+    const orders = [
+      // Recorded as a company's; the account is personal by now.
+      [consumer, false, 'PL5260001246', false],
+      // The other way round: a consumer's order of an account that is a company by now.
+      [business, true, null, true],
+      // A personal account that gave a tax ID stays a consumer; the operator sees the number.
+      [consumer, true, 'PL5260001246', true],
+      // Placed before anything was recorded.
+      [consumer, null, null, true],
+      [business, null, null, false],
+    ] as const;
+    const sql = (text: string, params: unknown[]) => h.em().getConnection().execute(text, params);
+    const ids: string[] = [];
+    for (const [member, personal, taxId, isConsumer] of orders) {
+      const order = await orderPlacedBy(h.em(), member);
+      await sql(
+        `update "orders" set "placed_by_personal_account" = ?, "placed_with_tax_id" = ?,
+           "billing_address" = "billing_address" || jsonb_build_object('taxId', ?::text) where "id" = ?`,
+        [personal, personal === null ? null : taxId !== null, taxId, order.orderId],
+      );
+      const id = await fileCase(h, member, order);
+      ids.push(id);
+      expect((await detail(id)).consumerWithdrawal).toBe(isConsumer);
+      expect((await deadline(id)) !== undefined).toBe(isConsumer);
+    }
+    await sql(
+      `update "return_cases" set "consumer_withdrawal" = null, "withdrawal_received_at" = null, "reimbursement_due_at" = null where "id" in (${ids.map(() => '?').join(', ')})`,
+      ids,
+    );
+    await tick();
+    for (const [index, id] of ids.entries()) {
+      expect((await detail(id)).consumerWithdrawal).toBe(orders[index]![3]);
+      expect((await deadline(id)) !== undefined).toBe(orders[index]![3]);
+    }
+  });
+
   async function run(em: EntityManager, direction: 'up' | 'down'): Promise<void> {
     const url = new URL('../../../../packages/modules/returns/src/migrations/index.js', import.meta.url).href;
     const { migrations } = (await import(url)) as { migrations: Array<(new (driver: never, config: never) => Migration) & { name: string }> };

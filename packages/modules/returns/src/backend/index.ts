@@ -37,6 +37,7 @@ import type {
   IssuedCorrectionReadPort,
   PaymentRefundRecordReadPort,
   PaymentRefundRouteReadPort,
+  WithdrawalFunctionReadPort,
   UnfinishedSettlementReadPort,
   InvoiceReadPort,
   CustomerAccountReadPort,
@@ -148,6 +149,7 @@ import {
   RETURNS_MERGE_PARTICIPATION_KEY,
   ReturnsOrganizationMergeParticipant,
 } from './merge/organization-merge-participant.js';
+import { WithdrawalFunctionReadService } from './services/withdrawal-function-read-port.js';
 import { RETURNS_REFUND_ACCOUNT_SCOPE_REASON, ReturnRefundAccountService } from './services/return-refund-account-service.js';
 import { createShopContactReader } from './services/notifications/shop-contact.js';
 import { refundDetailsAsked } from './services/refund-details-asked.js';
@@ -776,6 +778,21 @@ export function registerModule(ctx: ModuleContext): void {
               invoices: lazyPort<InvoiceReadPort>(ctx, 'invoiceReadPort'),
             }),
           ),
+      )
+      .singleton(),
+  );
+
+  // Issue #905 — where a consumer withdraws from an order, for `orders`' confirmation e-mail.
+  ctx.di.providePort<WithdrawalFunctionReadPort>(
+    'withdrawalFunctionReadPort',
+    ctx
+      .asFunction(
+        ({ returnsStorefrontOrigin }: ReturnsCradle) =>
+          new WithdrawalFunctionReadService({
+            orderContext: lazyPort<OrderReturnContextPort>(ctx, 'orderReturnContextPort'),
+            organizationDetails: lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
+            storefrontOrigin: returnsStorefrontOrigin,
+          }),
       )
       .singleton(),
   );

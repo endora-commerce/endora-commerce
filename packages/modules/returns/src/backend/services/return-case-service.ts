@@ -114,11 +114,11 @@ export interface ReturnCaseServiceDeps {
   /** Free-return window in days for a sales channel (0 = no free-return option). */
   resolveFreeReturnDays: (salesChannelId: string) => Promise<number>;
   /**
-   * Whether the order's Organization is personal (B2C), through
-   * `organizations`' port (issue #876): a consumer's withdrawal refunds the
-   * delivery and the payment surcharge. Absent: no Organization is.
+   * Whether a consumer placed the order (`placedByConsumer`, issue #876): a
+   * consumer's withdrawal refunds the delivery and the payment surcharge.
+   * Absent: no order is a consumer's.
    */
-  isPersonalOrganization?: (organizationId: string | null, placedAt?: Date) => Promise<boolean>;
+  isConsumersOrder?: (context: OrderReturnContext) => Promise<boolean>;
   /**
    * `returns.time_zone` for a sales channel (issue #905): the IANA zone the
    * free-return window counts calendar days in. Always a zone the runtime
@@ -717,7 +717,7 @@ export class ReturnCaseService {
           basis: 'provisional',
           kind: input.kind,
           current,
-          isPersonal: (await this.deps.isPersonalOrganization?.(ctx.organizationId, ctx.placedAt)) ?? false,
+          isPersonal: (await this.deps.isConsumersOrder?.(ctx)) ?? false,
           withinWindow: isWithinWithdrawalWindow({
             freeReturnEligible,
             submittedAt: now,
@@ -1274,7 +1274,10 @@ export class ReturnCaseService {
     if (!isUuidShape(id)) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Return case not found.');
     const rc = await em.findOne(ReturnCase, { id });
     if (!rc) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Return case not found.');
-    return this.mapDetail(em, rc.id, { customerView: false });
+    const detail = await this.mapDetail(em, rc.id, { customerView: false });
+    if (rc.consumerWithdrawal !== true || !rc.orderId) return detail;
+    const order = await this.deps.orderContext.getReturnContext(rc.orderId);
+    return { ...detail, buyerTaxId: order?.buyerAtPlacement?.taxId ?? null };
   }
 
   // --- internals ----------------------------------------------------------
@@ -1296,8 +1299,7 @@ export class ReturnCaseService {
 
   /**
    * What decides whether a return from this order is a consumer's withdrawal (issue #905, design
-   * §2): an Organization that was a consumer when the order was placed
-   * (`organizationWasConsumerAt`, FR-040), the order's period, and that it was not cancelled.
+   * §2): that a consumer placed it (`placedByConsumer`), the order's period, and that it was not cancelled.
    */
   private async withdrawalFacts(order: OrderRecord, ctx: OrderReturnContext): Promise<WithdrawalFacts> {
     return { ...(await withdrawalBasisOf(this.deps, ctx)), orderCancelled: order.status === ORDER_STATUS_CANCELLED };

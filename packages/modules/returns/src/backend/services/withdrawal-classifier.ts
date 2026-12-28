@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { OrderReturnContext, OrganizationDetailsPort } from '@endora-commerce/contracts';
 import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
 import { RETURNS_SETTING_CODES } from '../../manifest.js';
+import { placedByConsumer } from '../domain/consumer-order.js';
 import { classifyConsumerWithdrawal } from '../domain/consumer-withdrawal.js';
 import { withdrawalPeriod, withdrawalPeriodAnchor, type WithdrawalPeriod } from '../domain/withdrawal-period.js';
 
@@ -19,22 +20,6 @@ export function createFreeReturnDaysResolver(settings: Pick<SettingsReadPort, 'g
   };
 }
 
-/**
- * `specs/177-tax-id-scope/` FR-040 — whether the order's organization was a
- * consumer when the order was placed: personal now, or personal until a
- * conversion to a company that came after the order. The withdrawal right
- * follows the order, not the organization's current kind.
- */
-export function organizationWasConsumerAt(
-  organization: { isPersonal: boolean; convertedToCompanyAt?: Date | null } | null | undefined,
-  placedAt: Date,
-): boolean {
-  if (!organization) return false;
-  if (organization.isPersonal) return true;
-  const convertedAt = organization.convertedToCompanyAt;
-  return convertedAt != null && placedAt.getTime() < new Date(convertedAt).getTime();
-}
-
 export interface WithdrawalClassifierDeps {
   readonly organizationDetails: Pick<OrganizationDetailsPort, 'findById'>;
   readonly resolveFreeReturnDays: (salesChannelId: string) => Promise<number>;
@@ -43,7 +28,7 @@ export interface WithdrawalClassifierDeps {
 
 /** What the order says of the consumer's right to withdraw. */
 export interface WithdrawalBasis {
-  /** The Organization was a consumer when the order was placed, also after a later conversion (FR-040). */
+  /** A consumer placed the order (`placedByConsumer`), whatever became of the account. */
   readonly wasConsumer: boolean;
   readonly period: WithdrawalPeriod;
 }
@@ -55,7 +40,7 @@ export async function withdrawalBasisOf(deps: WithdrawalClassifierDeps, ctx: Ord
     deps.resolveTimeZone(ctx.salesChannelId),
   ]);
   return {
-    wasConsumer: organizationWasConsumerAt(organization, ctx.placedAt),
+    wasConsumer: placedByConsumer(ctx, organization),
     period: withdrawalPeriod(withdrawalPeriodAnchor(ctx), { timeZone, freeReturnDays }),
   };
 }

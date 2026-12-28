@@ -1137,7 +1137,11 @@ odróżnia taką sprawę od każdego innego zwrotu i rozlicza ją zgodnie z tym.
   zgłoszony po okresie karencji jest zwrotem handlowym na zasadach sklepu i nic z poniższego go nie
   dotyczy. O tym, czy organizacja jest *osobista*, decyduje chwila złożenia zamówienia: zamówienie
   złożone, gdy organizacja była osobista, pozostaje zamówieniem konsumenta także po tym, jak operator
-  przekształci tę organizację w firmę. Przedsiębiorca na jednoosobowej działalności kupujący przez organizację firmową może mieć
+  przekształci tę organizację w firmę. Zamówienie zapisuje to przy złożeniu; dla zamówienia złożonego,
+  zanim zaczęło to zapisywać, decyduje organizacja i chwila jej przekształcenia. Od umowy może odstąpić
+  także konto osobiste, które podało przy zamówieniu NIP: panel **Odstąpienie konsumenta od umowy**
+  pokazuje ten numer, bo zakup mógł być związany z działalnością gospodarczą, i decyduje operator.
+  Przedsiębiorca na jednoosobowej działalności kupujący przez organizację firmową może mieć
   to samo prawo (art. 38a); platforma nie potrafi tego rozpoznać, więc taką sprawę operator prowadzi
   ręcznie.
 - **Sprawy zgłoszone przed tym wydaniem** nie mają odpowiedzi (`consumerWithdrawal: null`) i są
@@ -1383,6 +1387,8 @@ importy wnętrza innych modułów:
 - `PaymentRefundPort` (payments) — wykonanie zwrotu, odpowiedź `pending_manual`, gdy nie ma
   integracji z operatorem płatności, informacja `moneySent`, że nikt nie musi już wysyłać pieniędzy, albo
   odmowa, gdy bramka, która przyjęła płatność, jest wyłączona.
+- `WithdrawalFunctionReadPort` — publikowany przez ten moduł: adres formularza odstąpienia dla
+  zamówienia konsumenta, na potrzeby e-maila z potwierdzeniem zamówienia.
 - `PaymentRefundRouteReadPort` (payments) — jak można zwrócić płatność za zamówienie, na potrzeby
   formularza odstąpienia; pytany tylko wtedy, gdy moduł płatności jest włączony.
 - `CorrectiveInvoicePort` (invoices) — utworzenie faktury `correction` albo odpowiedź, że korekta nie

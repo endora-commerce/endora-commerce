@@ -105,6 +105,7 @@
   "consent.badge": "Consumer withdrawal",
   "consent.panelTitle": "Consumer withdrawal",
   "consent.explanation": "This case is a consumer's withdrawal from a distance contract. It is refunded by the same means of payment the consumer used, unless they expressly agreed to credit toward future orders, a replacement or a repair.",
+  "consent.buyerTaxId": "The customer gave a tax ID at checkout: {taxId}. The account is a personal one, so the right to withdraw applies unless the purchase was made for a business.",
   "consent.none": "No consent to credit toward future orders, a replacement or a repair is on record.",
   "consent.evidence": "Evidence",
   "consent.record": "Record consent",

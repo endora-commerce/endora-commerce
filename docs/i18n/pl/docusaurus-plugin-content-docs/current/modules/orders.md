@@ -1165,6 +1165,19 @@ to moduł `invoices` przez `orderTransferDetailsPort`; gdy jest wyłączony, e-m
 prześle sklep. Informacja jest częścią `order.paymentLine`, więc pokazuje ją także zmieniony szablon,
 który ma blok metody płatności albo tę zmienną. Jest w każdej kopii e-maila.
 
+Zamówienie konsumenta ma przycisk, który po zalogowaniu otwiera formularz odstąpienia od umowy
+dotyczącej tego zamówienia. Jego adres to zmienna `order.withdrawalUrl`; dla zamówienia firmy jest
+pusta i wtedy przycisku nie ma. Podaje go moduł `returns` przez `withdrawalFunctionReadPort`; gdy jest
+wyłączony, zmienna jest pusta.
+
+**Jeśli zmieniono treść tego e-maila,** przycisku w nim nie ma. Prawo wymaga, żeby funkcję odstąpienia
+łatwo było znaleźć przez cały czas trwania terminu, więc dodaj go: blok *Przycisk* z napisem *Odstąp od
+umowy tutaj* i adresem
+
+```text
+{{var order.withdrawalUrl}}
+```
+
 ## Język zamówienia {#order-language}
 
 Zamówienie zapisuje język, w którym je złożono (`orders.language`, `OrderRecord.language`): język
@@ -1208,7 +1221,11 @@ kupujący zaznaczy przy finalizacji *Chcę fakturę na firmę* i wpisze nazwę f
 oraz NIP, które są wtedy sprawdzane tak jak przy rejestracji firmy. Faktura, jej
 PDF, e-mail z potwierdzeniem i ekran zamówienia pokazują wiersz z NIP tylko
 wtedy, gdy zamówienie go zawiera. Zamówienie zachowuje migawkę, z którą zostało
-złożone. Panel *Organizacja* na ekranie zamówienia w panelu administracyjnym
+złożone. Przy składaniu zapisuje też, czy Organizacja była osobista i czy dane do
+faktury zawierały NIP (`orders.placed_by_personal_account`, `placed_with_tax_id`;
+puste dla zamówień złożonych, zanim powstały). Według nich `returns` rozstrzyga, czy
+konsument może odstąpić od umowy, więc późniejsza zmiana konta niczego nie zmienia.
+Panel *Organizacja* na ekranie zamówienia w panelu administracyjnym
 również nie pokazuje NIP Organizacji osobistej, tylko etykietę *Klient
 indywidualny*: odpowiedź administracyjna zamówienia zawiera dla niej
 `organization.taxId: null` i `organization.isPersonal: true`.

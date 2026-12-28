@@ -105,6 +105,7 @@
   "consent.badge": "Odstąpienie od umowy",
   "consent.panelTitle": "Odstąpienie konsumenta od umowy",
   "consent.explanation": "Ta sprawa to odstąpienie konsumenta od umowy zawartej na odległość. Pieniądze zwraca się takim samym sposobem zapłaty, jakiego użył konsument, chyba że wyraźnie zgodził się na środki na przyszłe zamówienia, wymianę lub naprawę.",
+  "consent.buyerTaxId": "Klient podał przy zamówieniu numer NIP: {taxId}. Konto jest osobiste, więc prawo odstąpienia przysługuje, chyba że zakup był związany z działalnością gospodarczą.",
   "consent.none": "Nie zapisano zgody konsumenta na środki na przyszłe zamówienia, wymianę ani naprawę.",
   "consent.evidence": "Dowód zgody",
   "consent.record": "Zapisz zgodę",

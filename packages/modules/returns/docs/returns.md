@@ -1275,7 +1275,11 @@ settles it accordingly.
   grace is a commercial return under the shop's own policy, and nothing below
   applies to it. *Personal* is judged at the moment the order was placed: an
   order placed while the Organization was personal stays a consumer's after an
-  operator converts that Organization to a company. A sole trader buying through a company Organization may have
+  operator converts that Organization to a company. The order records it when it is
+  placed; an order placed before it did goes by the Organization and the time of its
+  conversion. A personal account that gave a tax ID at checkout may withdraw as well:
+  the **Consumer withdrawal** panel shows the tax ID, because the purchase may have
+  been made for a business, and the operator decides. A sole trader buying through a company Organization may have
   the same right under Polish law (art. 38a); the platform cannot tell, so an
   operator handles such a case by hand.
 - **Cases filed before this release** carry no answer (`consumerWithdrawal:
@@ -1562,6 +1566,8 @@ internal imports:
   where no PSP integration exists, say with `moneySent` that nobody has to send
   the money, or refuse when the gateway that took the
   payment is switched off.
+- `WithdrawalFunctionReadPort` — published by this module: the address of the withdrawal form
+  of a consumer's order, for the order confirmation e-mail.
 - `PaymentRefundRouteReadPort` (payments) — how the order's payment can be given back,
   for the withdrawal form; asked only while payments is on.
 - `CorrectiveInvoicePort` (invoices) — create a `correction` invoice, or answer
