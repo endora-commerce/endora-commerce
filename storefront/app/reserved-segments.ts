@@ -102,30 +102,8 @@ export const RESERVED_TOP_LEVEL_SEGMENTS: readonly string[] = [
 
 /**
  * The top-level segments that are **language-neutral** (`specs/167-storefront-locale-path/`
- * `contracts/url-shape.md` §4, OR-8): never prefixed with a language, never redirected
- * for one, and given no language headers by the middleware. Every entry is a reserved
- * segment (a unit test holds it).
- *
- * - `api` — route handlers (cache revalidation and the like), not pages;
- * - `pwa` — the service worker's files;
- * - `offline` — the static offline page, precached at one address;
- * - `service-unavailable` — the outage rewrite target, never linked;
- * - `gone` — the rewrite target of a URL redirect rule answering 410 (spec 213), never linked;
- * - the files served at the root (`robots.txt`, `llms.txt`, `sitemap.xml`, `manifest.webmanifest`);
- * - `seo-sitemaps` — the rewrite target of the sitemap's files (spec 217), never linked.
- *
- * Route handlers in the page namespace (`/newsletter/subscribe`, `/session-expired`)
- * are deliberately **not** here: they are reached from a page and keep its prefix.
+ * `contracts/url-shape.md` §4). The list and the reason for each entry are the contracts'
+ * (`storefront-locale-path.ts`, issue #2707): the backend's redirect checks read the same one.
+ * Every entry is a reserved segment (a unit test holds it).
  */
-export const LANGUAGE_NEUTRAL_SEGMENTS: readonly string[] = [
-  'api',
-  'gone',
-  'pwa',
-  'offline',
-  'service-unavailable',
-  'robots.txt',
-  'llms.txt',
-  'sitemap.xml',
-  'seo-sitemaps',
-  'manifest.webmanifest',
-];
+export { STOREFRONT_LANGUAGE_NEUTRAL_SEGMENTS as LANGUAGE_NEUTRAL_SEGMENTS } from '@endora-commerce/contracts/storefront-locale-path';
