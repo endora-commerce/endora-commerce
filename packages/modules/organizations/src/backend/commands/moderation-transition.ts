@@ -2,6 +2,7 @@ import { OptimisticLockError } from '@mikro-orm/core';
 import { isUuidShape } from '@endora-commerce/contracts';
 import type { Command, CommandActor } from '@endora-commerce/platform/commands';
 import { Organization, type OrganizationStatus } from '../entities/organization.entity.js';
+import { clearTaxIdRetry } from '../registry-lookup/retry-schedule.js';
 import { moderationAuditState } from '../services/organization-audit-state.js';
 import {
   OrganizationNotFoundError,
@@ -77,6 +78,9 @@ export function makeModerationTransitionCommand(
       const before = moderationAuditState(org);
       const readVersion = org.version;
       spec.mutate(org, actor);
+      // Issue #1878 — a person decided, so no late registry answer follows. The automatic
+      // approval of a new Organization keeps its retry: its tax ID is still unverified.
+      if (spec.newStatus !== 'active' || actor.kind !== 'system') clearTaxIdRetry(org);
       try {
         await em.flush();
       } catch (err) {

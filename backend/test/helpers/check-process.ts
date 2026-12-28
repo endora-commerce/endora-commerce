@@ -191,6 +191,8 @@ export function relayedSignalOf(code: number): string | null {
 
 export interface SpawnCheckOptions {
   readonly cwd: string;
+  /** The child's environment; this process's own when omitted. */
+  readonly env?: NodeJS.ProcessEnv;
 }
 
 /**
@@ -208,7 +210,11 @@ export function spawnCheck(
   const oomBaseline: CgroupMemory | null = readCgroupMemory();
 
   return new Promise((resolve) => {
-    const child = spawn(command, [...argv], { cwd: options.cwd, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(command, [...argv], {
+      cwd: options.cwd,
+      env: options.env,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
     let output = '';
     let bytes = 0;
     let unspawned: string | null = null;
