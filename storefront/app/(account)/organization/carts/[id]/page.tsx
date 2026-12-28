@@ -21,6 +21,7 @@ import { orgCartOrderHref } from '../../../../../lib/account/org-cart-order';
 import { isRecordId } from '../../../../../lib/record-id';
 import { approveCartAction, rejectCartAction } from './actions';
 import { TableScroll } from '../../../../../components/TableScroll';
+import { formatDayAndTime } from '../../../../../lib/i18n/moment';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
@@ -28,6 +29,12 @@ import { TableScroll } from '../../../../../components/TableScroll';
  * page a search result should ever land a buyer on.
  */
 export const metadata: Metadata = { robots: { index: false, follow: false } };
+
+/** Why the cart was approved and is not any more; the coupon's sentence names its code. */
+const APPROVAL_RETURN_KEYS = {
+  prices_updated: 'account.orgCart.pricesUpdated',
+  cart_changed: 'account.orgCart.changed',
+} as const;
 
 /**
  * One cart of the Organization, for a member who may approve carts (issue #650;
@@ -57,7 +64,7 @@ export default async function OrganizationCartPage({
   const me = await getMe(session);
   const access = organizationAreaAccess(me, 'carts');
   if (access === 'absent') return await localeRedirect('/account');
-  const { locale, ctx } = await getServerContext();
+  const { locale, ctx, timeZone } = await getServerContext();
   const t = tForLocale(locale);
   const back = (
     <p className="mb-3 mt-0 text-[13px]">
@@ -105,7 +112,7 @@ export default async function OrganizationCartPage({
   const doneKey = orgCartDoneKey(query.done);
   const errorKey = orgCartErrorKey(query.error);
   const reasonInvalid = query.error === 'REASON_REQUIRED' || query.error === 'REASON_TOO_LONG';
-  const when = (iso: string | null): string => (iso ? new Date(iso).toLocaleString(locale) : '—');
+  const when = (iso: string | null): string => (iso ? formatDayAndTime(iso, locale, timeZone) : '—');
   const pending = cart.approvalStatus === 'pending';
   const ownCart = cart.ownerCustomerAccountId === me.customerAccount.id;
   const net = t('commerce.common.net');
@@ -215,6 +222,13 @@ export default async function OrganizationCartPage({
       )}
 
       <h2>{t('account.orgCart.decision')}</h2>
+      {cart.approvalReturn ? (
+        <p className="text-[13px]" role="status">
+          {cart.approvalReturn.cause === 'coupon_dropped'
+            ? format(t('account.orgCart.couponDropped'), { code: cart.approvalReturn.code })
+            : t(APPROVAL_RETURN_KEYS[cart.approvalReturn.cause])}
+        </p>
+      ) : null}
       {pending && ownCart ? (
         <p className="text-[13px] text-muted">{t('account.orgCart.ownCart')}</p>
       ) : pending ? (

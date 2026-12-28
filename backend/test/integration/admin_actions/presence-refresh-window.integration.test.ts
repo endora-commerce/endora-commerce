@@ -220,7 +220,7 @@ async function seed(em: EntityManager): Promise<void> {
     label_key: 'prw1.label',
     icon: 'Plus',
     target_route: '/prw1',
-    required_permission: null,
+    required_permissions: null,
     keywords: JSON.stringify([]),
     weight: 100,
   });

@@ -186,11 +186,13 @@ export async function registerSettingsAdminRoutes(
    */
   async function commentaryOf(
     setting: Setting,
+    language: string,
   ): Promise<{ notice?: SettingNotice; confirmation?: SettingWriteConfirmation }> {
     const input: SettingNoticeInput = {
       code: setting.code,
       ownerModuleId: setting.ownerModule,
       value: setting.valueType === 'secret' ? null : setting.globalValue ?? setting.defaultValue,
+      language,
     };
     const [notice, confirmation] = await Promise.all([
       noticeFor ? noticeFor(input) : null,
@@ -254,8 +256,9 @@ export async function registerSettingsAdminRoutes(
       activationControl: boolean;
       missingWritePermission?: string | undefined;
     }>,
+    language: string,
   ): Promise<SettingGroupDto> {
-    const commentary = await Promise.all(settings.map((s) => commentaryOf(s.setting)));
+    const commentary = await Promise.all(settings.map((s) => commentaryOf(s.setting, language)));
     return {
       id: group.id,
       code: group.code,
@@ -310,8 +313,9 @@ export async function registerSettingsAdminRoutes(
         if (readable.length === 0 && settings.length > 0) continue;
         groups.push({ group, settings: readable });
       }
+      const language = await request.responseLanguage();
       return {
-        groups: await Promise.all(groups.map((g) => serializeGroup(g.group, g.settings))),
+        groups: await Promise.all(groups.map((g) => serializeGroup(g.group, g.settings, language))),
       };
     },
   );
@@ -327,7 +331,7 @@ export async function registerSettingsAdminRoutes(
         editable,
         activationControl,
         missingWritePermission: await missingWritePermissionOf(request, reply, setting.code),
-        ...(await commentaryOf(setting)),
+        ...(await commentaryOf(setting, await request.responseLanguage())),
       });
     },
   );
@@ -372,7 +376,7 @@ export async function registerSettingsAdminRoutes(
       return serializeSetting(detail.setting, detail.values, {
         editable: detail.editable,
         activationControl: detail.activationControl,
-        ...(await commentaryOf(detail.setting)),
+        ...(await commentaryOf(detail.setting, await request.responseLanguage())),
       });
     },
   );
@@ -396,7 +400,7 @@ export async function registerSettingsAdminRoutes(
       return serializeSetting(detail.setting, detail.values, {
         editable: detail.editable,
         activationControl: detail.activationControl,
-        ...(await commentaryOf(detail.setting)),
+        ...(await commentaryOf(detail.setting, await request.responseLanguage())),
       });
     },
   );

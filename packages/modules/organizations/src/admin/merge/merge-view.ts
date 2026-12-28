@@ -1,4 +1,7 @@
 import {
+  MERGE_UNATTRIBUTED_MODULE,
+  describeUndeclaredReferences,
+  undeclaredReferencesOf,
   ORGANIZATION_MERGE_PHASES,
   RECORD_MERGE_HOST_STRUCTURE_KEY,
   type OrganizationMergePreview,
@@ -26,6 +29,7 @@ const resolved = (t: Translate, scope: string, key: string, params?: Record<stri
 
 /** A module's display name from its own bundle (`module.name`), else its id. */
 export function moduleName(t: Translate, moduleId: string): string {
+  if (moduleId === MERGE_UNATTRIBUTED_MODULE) return t('organizations', 'merge.flow.incomplete.unknownModule');
   return resolved(t, moduleId, 'module.name') ?? moduleId;
 }
 
@@ -384,4 +388,14 @@ export function mergeCustomFieldRefusals(
     fields[raw.path] ??= typeof raw.issue === 'string' ? raw.issue : '';
   }
   return Object.keys(fields).length > 0 ? fields : null;
+}
+
+/**
+ * The undeclared references of a refused start, as text the operator passes on
+ * to whoever maintains the shop: `my_module: MyEntity.organizationId, …`; `''`
+ * when the refusal names none.
+ */
+export function undeclaredReferencesText(preview: OrganizationMergePreview): string {
+  const refusal = preview.refusals.find((r) => r.code === 'RECORD_MERGE_PARTICIPATION_INCOMPLETE');
+  return refusal === undefined ? '' : describeUndeclaredReferences(undeclaredReferencesOf(refusal));
 }

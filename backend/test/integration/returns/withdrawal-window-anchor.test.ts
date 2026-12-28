@@ -74,7 +74,8 @@ describe('905 — the return window counts from completed_at [integration]', () 
     expect(await returnable(orderId)).toMatchObject({ eligible: true, freeReturnEligible: true });
   });
 
-  it('declares returns.time_zone, defaulting to Europe/Warsaw', async () => {
-    expect(await h.settings.settingsService.get('returns.time_zone', null, z.string())).toBe('Europe/Warsaw');
+  it('declares returns.time_zone empty, so the days are counted in the zone of the channel (issue #2991)', async () => {
+    expect(await h.settings.settingsService.get('returns.time_zone', null, z.string())).toBe('');
+    expect(await h.settings.settingsService.get('sales_channels.time_zone', null, z.string())).toBe('Europe/Warsaw');
   });
 });

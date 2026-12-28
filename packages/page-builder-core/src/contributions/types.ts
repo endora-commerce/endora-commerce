@@ -100,4 +100,13 @@ export interface BlockPresence {
  * what `render` may read — `useDocumentSample()`, the document type's sample,
  * which is what lets a canvas show the same data the PDF preview renders.
  */
-export type DocumentBlockEditorConfig = PageBuilderBlockEditorConfig;
+export type DocumentBlockEditorConfig = PageBuilderBlockEditorConfig & {
+  /**
+   * The English texts an earlier version of this block stored as defaults, by
+   * prop (issue #3443). Such a text prints in English whatever the document's
+   * languages are, where the empty field prints the document's own label. The
+   * editor counts the props that still hold exactly this text and offers to
+   * clear them; any other text is the operator's and is left alone.
+   */
+  readonly formerEnglishDefaults?: Readonly<Record<string, string>>;
+};

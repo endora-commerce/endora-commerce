@@ -122,6 +122,26 @@ describe('board card fields (User Story 19)', () => {
     }
   });
 
+  // `specs/224-crm-stalled-opportunities/` FR-035 — the days of an instant filter are the
+  // reporting time zone's; the zone is bound like every other value.
+  it('counts the days of updatedAt / closedAt in the time zone it is handed, UTC by default', () => {
+    const card = builtinBoardCardFields(false).filter((f) => f.key === 'updatedAt' || f.key === 'closedAt');
+    expect(card).toHaveLength(2);
+    const filters = { 'builtin:updatedAt': { from: '2026-12-02' }, 'builtin:closedAt': { to: '2026-12-01' } };
+    const fragments = (zone?: string) =>
+      boardFieldFilterConditions(card, filters, zone).map(
+        (condition) => (condition as unknown as { id: { $in: { sql: string; params: unknown[] } } }).id.$in,
+      );
+    const warsaw = fragments('Europe/Warsaw');
+    expect(warsaw).toHaveLength(2);
+    for (const fragment of warsaw) {
+      expect(fragment.sql).toContain('::timestamp at time zone ?');
+      expect(fragment.params).toContain('Europe/Warsaw');
+      expect(fragment.sql.split('?').length - 1).toBe(fragment.params.length);
+    }
+    for (const fragment of fragments()) expect(fragment.params).toContain('UTC');
+  });
+
   it('names a Sales Channel in one language, the reader\'s first (N-BFR1)', () => {
     const channel = { code: 'b2b', defaultLanguage: 'de-DE', name: { 'en-US': 'Wholesale', 'pl-PL': 'Hurt', 'de-DE': 'Großhandel' } };
     expect(salesChannelName(channel, 'pl-PL')).toBe('Hurt');

@@ -49,7 +49,7 @@ import { getMe, type MeResult } from '../../../../lib/api/account';
 import { commerceAbilities, memberSession } from '../../../../lib/commerce-permissions';
 import { moduleActionPresence, withModulePresence } from '../../../../lib/module-action-presence';
 import { linkedPriceLabels } from '../../../../lib/linked-price';
-import { addCartItem, type CartCookieJar } from '../../../../lib/api/cart';
+import { addCartItem, approvalWithdrawn, type CartCookieJar } from '../../../../lib/api/cart';
 import {
   getAnonCartCookie,
   getSessionCookie,
@@ -181,7 +181,7 @@ export default async function ProductPage({
   const slug = routeSegment((await params).slug);
   const search = searchParams ? await searchParams : {};
   const selectedVariantSku = typeof search.variant === 'string' ? search.variant : null;
-  const { ctx, locale, modules, currency, defaultCurrency } = await getServerContext();
+  const { ctx, locale, modules, currency, defaultCurrency, timeZone } = await getServerContext();
   const t = tForLocale(locale);
 
   // Feature 163 — which product the key names here, or the permanent redirect to
@@ -632,7 +632,7 @@ export default async function ProductPage({
 
       {productTabs.length > 0 ? <ProductTabs tabs={productTabs} /> : null}
 
-      <ProductReviewsSection reviews={reviews} productPath={product.paths.canonical} variant={selectedVariantSku} locale={locale} />
+      <ProductReviewsSection reviews={reviews} productPath={product.paths.canonical} variant={selectedVariantSku} locale={locale} timeZone={timeZone} />
 
       {product.links ? (
         <ProductLinksSections
@@ -857,6 +857,7 @@ async function addToCartAction(
     };
   }
   const qty = Number.isFinite(quantity) && quantity >= 1 ? Math.floor(quantity) : 1;
+  let withdrawn: boolean;
   try {
     // `ctx` carries the storefront's language: the minimum refusal (FR-008) is worded in it.
     const { ctx } = await getServerContext();
@@ -871,11 +872,12 @@ async function addToCartAction(
       ctx,
     );
     if (result.newAnonCookie) await setAnonCartCookie(result.newAnonCookie);
+    withdrawn = approvalWithdrawn(result.cart);
   } catch (err) {
     return {
       status: 'error',
       message: cartActionFailure(err, await failureLocale(), 'product.addToCartFailed'),
     };
   }
-  return { status: 'success', token: nextAddToCartToken(prevState) };
+  return { status: 'success', token: nextAddToCartToken(prevState), approvalWithdrawn: withdrawn };
 }

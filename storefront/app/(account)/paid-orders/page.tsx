@@ -25,7 +25,7 @@ export default async function PaidOrdersPage({
   const session = await getSessionCookie();
   if (!session) return await localeRedirect('/login?next=/paid-orders');
   const { cursor } = await searchParams;
-  const { locale, ctx, modules } = await getServerContext();
+  const { locale, ctx, modules, timeZone } = await getServerContext();
   if (!modules.isPresent('related_payers')) notFound();
   const page = await listPaidOrders(session, ctx, cursor);
   if (!page) notFound();
@@ -34,7 +34,7 @@ export default async function PaidOrdersPage({
   return (
     <div className="b2b-auth max-w-[820px]">
       <h1>{t('account.paidOrders.heading')}</h1>
-      <PaidOrdersTable orders={page.orders} locale={locale} />
+      <PaidOrdersTable orders={page.orders} locale={locale} timeZone={timeZone} />
       {page.hasMore && page.cursor ? (
         <p className="mt-4">
           <LocalizedLink href={`/paid-orders?cursor=${encodeURIComponent(page.cursor)}`} className="b2b-account__link b2b-account__link--standalone">

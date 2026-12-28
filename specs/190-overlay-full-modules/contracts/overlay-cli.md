@@ -39,7 +39,9 @@ deployment (read from sources: decorator syntax nodes, as for packages' sources)
 
 - Overlay boundary analysis (`overlay-ports.md` §3) — exit 1 after writing its report.
 - Deployment admin registries and Tailwind sources (`overlay-admin-layer.md`).
-- Palette coverage per deployment (`overlay-admin-layer.md` §4) — exit 1 after writing.
+- Palette coverage per deployment (`overlay-admin-layer.md` §4) — exit 1 after writing. Only a
+  deployment that ships an admin layer is refused; a manifest that could not be read is a warning
+  for the others (#1960).
 - The `overlaySchemaFiles` refusal is gone (`overlay-schema-discovery.md` §4).
 
 ## §5 Tests

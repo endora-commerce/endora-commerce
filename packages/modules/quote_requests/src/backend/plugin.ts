@@ -291,6 +291,8 @@ export interface QuoteRequestsModuleOptions {
     sender: () => TransactionalEmailSender | undefined;
     salesChannels: Pick<SalesChannelResolutionPort, 'getById' | 'getSystemDefault'>;
     storefrontUrl: (salesChannelId: string) => Promise<string | null>;
+    /** Issue #2991 — the time zone the channel shows dates in. */
+    timeZone: (salesChannelId: string | null) => Promise<string>;
     isPresent: (moduleId: string) => boolean;
   };
   /**
@@ -495,6 +497,7 @@ export function quoteRequestsModule(options: QuoteRequestsModuleOptions): {
       sender: options.delivery.sender,
       channels: options.delivery.salesChannels,
       storefrontUrl: options.delivery.storefrontUrl,
+      timeZone: options.delivery.timeZone,
     }),
     isPresent: options.delivery.isPresent,
     ...(options.log ? { log: (message: string, context: Record<string, unknown>) => options.log!.warn(context, message) } : {}),

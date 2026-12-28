@@ -56,6 +56,8 @@ export interface MethodSalesChannelOption {
   code: string;
   label: string;
   active: boolean;
+  /** The channel of whatever names none, where the route says so. */
+  systemDefault?: boolean;
 }
 
 /**
@@ -124,6 +126,7 @@ export function useSalesChannelOptions(
             code: ch.code,
             label: channelLabel(ch.name, ch.code, language),
             active: ch.active,
+            systemDefault: ch.systemDefault === true,
           })),
         );
         setStatus('ready');

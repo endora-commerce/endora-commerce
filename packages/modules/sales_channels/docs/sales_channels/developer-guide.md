@@ -179,6 +179,11 @@ hand — the derivation lives in `@endora-commerce/contracts`:
 `urlLanguageAliases`, so a headless storefront never re-derives them. The admin channel
 shapes carry `prefixDefaultLanguage`; it is written by the audited identity Command.
 
+The same answer carries `timeZone`, the IANA name of the zone in which the channel shows
+dates. Write a moment for a customer with `formatMoment(value, language, timeZone, options)`
+from `@endora-commerce/contracts`. In a module, read the zone with
+`salesChannelTimeZoneFor(read, channelId)`, which also covers a record without a channel.
+
 ## Taking part in a channel update {#channel-update-hook}
 
 `SALES_CHANNEL_HOOKABLE_ACTIONS.update` (`sales_channel.update`, `beforeCommit`) runs in the

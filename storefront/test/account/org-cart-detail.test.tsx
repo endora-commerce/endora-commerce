@@ -142,6 +142,29 @@ describe('organization cart detail — issue #650', () => {
     },
   );
 
+  it.each([
+    ['en-US', 'The coupon SPRING on this cart stopped applying after the approval'],
+    ['pl-PL', 'Kupon SPRING w tym koszyku przestał obowiązywać po akceptacji'],
+  ])('tells the approver why an approved cart is back, in %s', async (l, sentence) => {
+    locale = l;
+    expect(await render()).not.toContain(sentence);
+    detail = pendingCart({
+      approvalReturn: { cause: 'coupon_dropped', code: 'SPRING', reason: 'expired', returnedAt: '2026-12-28T09:00:00.000Z' },
+    });
+    expect(await render()).toContain(sentence);
+  });
+
+  it.each([
+    ['en-US', 'pending', 'prices_updated', 'Prices in this cart changed after the approval.'],
+    ['pl-PL', 'pending', 'prices_updated', 'Ceny w tym koszyku zmieniły się po akceptacji.'],
+    ['en-US', 'not_required', 'cart_changed', 'The cart changed after it was approved'],
+    ['pl-PL', 'not_required', 'cart_changed', 'Koszyk zmienił się po akceptacji'],
+  ] as const)('tells them in %s of a cart now %s why (%s)', async (l, approvalStatus, cause, sentence) => {
+    locale = l;
+    detail = pendingCart({ approvalStatus, approvalReturn: { cause, returnedAt: '2026-12-28T09:00:00.000Z' } });
+    expect(await render()).toContain(sentence);
+  });
+
   it('shows the reason a rejected cart was rejected for', async () => {
     detail = pendingCart({
       status: 'rejected',

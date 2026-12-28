@@ -49,9 +49,6 @@ export const RETURNS_SETTING_CODES = {
   GUEST_DATA_RETENTION_DAYS: 'returns.guest_data_retention_days',
 } as const;
 
-/** `returns.time_zone`'s default, and what a value the runtime does not know falls back to. */
-export const RETURNS_DEFAULT_TIME_ZONE = 'Europe/Warsaw';
-
 const settings = defineModuleSettingsManifest({
   moduleCode: 'returns',
   groups: [{ code: 'returns', name: 'Returns' }],
@@ -61,7 +58,7 @@ const settings = defineModuleSettingsManifest({
       code: 'returns.enabled',
       name: 'Returns enabled',
       description:
-        'Switches the returns and complaints flow on or off: the customer-facing RMA request, the admin case list and the settlement paths that refund a payment, issue a corrective invoice or top up a credit limit. Nothing is dropped — open cases, their history and their refunds stay in the database and resume exactly where they were.',
+        'Switches the returns and complaints flow on or off: the customer-facing RMA request, the admin case list and the settlement paths that refund a payment, issue a corrective invoice or top up a credit limit. Nothing is dropped — open cases, their history and their refunds stay in the database and resume exactly where they were. While it is off the storefront has no function to withdraw from a contract, which the law requires of a shop that sells to consumers online: provide it another way.',
       groupCode: 'returns',
       valueType: 'boolean',
       defaultValue: true,
@@ -102,15 +99,19 @@ const settings = defineModuleSettingsManifest({
       enumOptions: ['customer', 'shop'],
     },
     {
-      // Issue #905 (design D3.4). A module setting of its own, as
-      // `tasks.time_zone` is: there is no platform-wide shop time zone.
+      // Issue #905 (design D3.4); issue #2991 — an override. Empty, the
+      // periods count in the sales channel's zone, `sales_channels.time_zone`.
       code: RETURNS_SETTING_CODES.TIME_ZONE,
       name: 'Time zone of the return windows',
       description:
-        'The IANA time zone (e.g. Europe/Warsaw) in which return and withdrawal periods count calendar days.',
+        "The IANA time zone in which return periods count days. Empty: the sales channel's time zone.",
       groupCode: 'returns',
       valueType: 'string',
-      defaultValue: RETURNS_DEFAULT_TIME_ZONE,
+      defaultValue: '',
+      // A shop installed before #2991 has the former default stored; naming it lets the
+      // reconciler move that row instead of refusing to boot. `sales_channels.time_zone`
+      // has the same default, so the periods count as before.
+      previousDefaultValues: ['Europe/Warsaw'],
     },
     {
       // `specs/180-off-platform-complaints/` FR-A01, research R-4. The shape of
@@ -211,7 +212,9 @@ export const manifest = defineModuleManifest({
   // `specs/180-off-platform-complaints/` phase B adds `assets_library`, whose
   // `objectStoragePort` holds the attachments' bytes (research R-12), and `catalog`,
   // whose `catalogProductAvailabilityPort` judges a no-order line's product (R-17).
-  // Both declare `nonDeactivatable`, so neither bind costs an operator a control.
+  // Both declare `nonDeactivatable`, so neither bind costs an operator a control. So does
+  // `email`, whose `emailDeliveryAnonymizationPort` forgets the address a withdrawal
+  // statement gave (issue #905).
   dependencies: [
     '_i18n',
     'admin_users',
@@ -219,6 +222,7 @@ export const manifest = defineModuleManifest({
     'auth',
     'catalog',
     'customer_accounts',
+    'email',
     'orders',
     'organizations',
     'settings',
@@ -469,6 +473,38 @@ export const manifest = defineModuleManifest({
         variable('caseUrl', 'Link to the case in the customer account', 'https://shop.example.com/returns/…'),
       ],
     },
+    // Issue #905 — in place of `return_submitted` for a consumer's withdrawal. It cannot be
+    // switched off: its default declares `nonDeactivatable`.
+    {
+      code: 'return_withdrawal_acknowledgement',
+      name: 'Withdrawal from the contract received (to the customer)',
+      group: 'returns',
+      variables: [
+        variable('consumerName', 'Name on the statement', 'Ewa Nowak'),
+        variable('orderNumber', 'Order number', 'ORD-1042'),
+        variable('submittedAt', 'Received at, with the time zone', '13 Nov 2026, 10:30 CET'),
+        variable('wholeOrder', 'The whole order ("yes" or empty)', 'yes'),
+        variable('partOfOrder', 'A part of the order ("yes" or empty)', ''),
+        variable('withdrawnItems', 'Products', '1 × Cordless drill'),
+        variable('confirmationEmail', 'E-mail address on the statement', 'ewa@example.com'),
+        variable('caseReference', 'Case reference', '#3F9A21C0'),
+        variable('caseUrl', 'Link to the case in the customer account', 'https://shop.example.com/returns/…'),
+      ],
+    },
+    {
+      code: 'return_withdrawal_cancelled',
+      name: 'Withdrawal from the contract cancelled (to the customer)',
+      group: 'returns',
+      variables: [
+        variable('byCustomer', 'The customer cancelled it ("yes" or empty)', 'yes'),
+        variable('byShop', 'The shop cancelled it ("yes" or empty)', ''),
+        variable('orderNumber', 'Order number', 'ORD-1042'),
+        variable('submittedAt', 'Received at, with the time zone', '13 Nov 2026, 10:30 CET'),
+        variable('withdrawnItems', 'Products', '1 × Cordless drill'),
+        variable('withdrawUntil', 'Last day to withdraw again (or empty)', '27 Nov 2026'),
+        variable('orderUrl', 'Link to the order in the customer account', 'https://shop.example.com/orders/…'),
+      ],
+    },
     {
       code: 'return_comment_added',
       name: 'Message on a return or complaint (to the customer)',
@@ -695,6 +731,12 @@ export const manifest = defineModuleManifest({
    */
   errorCodes: [
     { code: 'RETURN_LINE_NOT_RETURNABLE' },
+    // Issue #905 — `details.reason` says why; the sentence is one.
+    { code: 'RETURN_WITHDRAWAL_UNAVAILABLE' },
+    { code: 'RETURN_WITHDRAWAL_CANCELLED' },
+    { code: 'RETURN_WITHDRAWAL_SUBMISSION_ID_USED' },
+    { code: 'RETURN_WITHDRAWAL_CUSTOMER_ONLY' },
+    { code: 'RETURN_WITHDRAWAL_RATE_LIMITED' },
     { code: 'RETURN_SAVED_VIEW_NAME_TAKEN' },
     { code: 'RETURN_ALTERNATIVE_RESOLUTION_CONSENT_REQUIRED' },
     // Issue #625 (#86) — business-state refusals that were `VALIDATION_FAILED`.
@@ -715,7 +757,17 @@ export const manifest = defineModuleManifest({
     { code: 'RETURN_EARLIER_ATTEMPT_UNKNOWN', tokens: ['payments', 'credit_limits', 'invoices'] },
     {
       code: 'RETURN_REFUND_STATEMENT_REFUSED',
-      tokens: ['partly_reported', 'corrected', 'invoices_off', 'none_unconfirmed', 'future_date'],
+      tokens: [
+        'partly_reported',
+        'corrected',
+        'invoices_off',
+        'none_unconfirmed',
+        'future_date',
+        'case_open',
+        'before_request',
+        'already_stated',
+        'reported_after_statement',
+      ],
     },
     {
       code: 'RETURN_CORRECTION_WAIVER_REFUSED',

@@ -513,7 +513,7 @@ describe('quote PDF — the remembered template and the choices (T020)', () => {
     const data = {
       generatedAt: AT,
       quote: {
-        id: ID(1), businessId: 'QR-1', status: 'pending', revisionNumber: 1, createdAt: AT, submittedAt: null,
+        id: ID(1), businessId: 'QR-1', status: 'pending', revisionNumber: 1, createdAt: AT, issuedAt: AT, submittedAt: null,
         approvedAt: null, expiresAt: null, headerNote: null, taxRate: 0.23, currency: 'PLN',
       },
       channel: null,

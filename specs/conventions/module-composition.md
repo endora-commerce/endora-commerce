@@ -67,12 +67,14 @@ never add a "module options" object for something the module can read itself.
    rows, in its own step, through its own audited Commands — never another module's tables.
    1. **A persisted property that references a host is declared by its own module** — any
       `organizationId`, `organizationIds`, `*OrganizationId(s)`, or `projectId` / `*ProjectId` outside
-      `projects`, plus a polymorphic column (`scope = 'organization'`) — in the manifest's
+      `projects`, the key of a side table on a host (`extends`) whatever it is called, plus a
+      polymorphic column (`scope = 'organization'`) — in the manifest's
       `merge.participates`, with a disposition per reference (`re_point`, `union`, `survivor_wins`,
       `survivor_wins_fill_gaps`, `sum`, `stricter`, `kept`) and a phase of the host's.
       `check:merge-participation` fails the build for an undeclared one, and the platform refuses a
       merge start (`409 RECORD_MERGE_PARTICIPATION_INCOMPLETE`) while an effectively present module
-      holds one. A participation of only `kept` and plain `survivor_wins` writes nothing and needs
+      holds one, an overlay module included; `endora generate` warns an instance about its own. A
+      participation of only `kept` and plain `survivor_wins` writes nothing and needs
       no phase and no participant.
    2. **A participation that moves rows registers its participant** —
       `ctx.merge.participate(host, key, participant)` under the declared key; composition refuses a

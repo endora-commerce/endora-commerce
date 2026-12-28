@@ -1,12 +1,14 @@
 import { LockMode } from '@mikro-orm/core';
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type { CustomerAccountReadPort, ObjectStoragePort } from '@endora-commerce/contracts';
+import type { CustomerAccountReadPort, EmailDeliveryAnonymizationPort, ObjectStoragePort } from '@endora-commerce/contracts';
 import type { Command, CommandBus, ErasureGrant } from '@endora-commerce/platform/commands';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { withoutDeductionReasons } from '../domain/settlement-decision.js';
 import { ReturnCase } from '../entities/return-case.entity.js';
 import { ReturnCaseAttachment } from '../entities/return-case-attachment.entity.js';
 import { ReturnCaseItem } from '../entities/return-case-item.entity.js';
+import { ReturnWithdrawalStatement } from '../entities/return-withdrawal-statement.entity.js';
+import type { RefundStatementErasure } from './refund-statement-erasure.js';
 
 /**
  * Erasing a customer's personal data from their return cases
@@ -37,7 +39,9 @@ export const RECONCILE_PAGE = 500;
 export interface ReturnErasureServiceDeps {
   readonly emFactory: () => EntityManager;
   readonly commandBus: Pick<CommandBus, 'run'>;
-  readonly customerAccounts: Pick<CustomerAccountReadPort, 'findByIds'>;
+  readonly customerAccounts: Pick<CustomerAccountReadPort, 'findByIds' | 'findByEmail'>;
+  /** `email`'s log of what was sent, which names the address a withdrawal statement gave (issue #905). */
+  readonly emailDeliveries: EmailDeliveryAnonymizationPort;
   /** `assets_library`'s object store, where the files' bytes are (research R-12). */
   readonly storage: Pick<ObjectStoragePort, 'getForBackend'>;
   readonly now?: () => Date;
@@ -47,6 +51,8 @@ export interface ReturnErasureServiceDeps {
    * triggers' Command carries it; without it the composed bus refuses it `COMMAND_ERASURE_UNBOUND`.
    */
   readonly erasure: ErasureGrant;
+  /** Issue #3419 — the reasons `payments` keeps. The daily pass clears what {@link ReturnErasureService.reconcile} erases. */
+  readonly refundStatements: Pick<RefundStatementErasure, 'clear'>;
 }
 
 export class ReturnErasureService {
@@ -54,7 +60,11 @@ export class ReturnErasureService {
 
   /** The event's body: erase in the system scope — there is no request behind it. */
   eraseForAccount(customerAccountId: string): Promise<number> {
-    return withSystemScope(RETURNS_ERASE_FOR_ACCOUNT_REASON, () => this.erase(customerAccountId));
+    return withSystemScope(RETURNS_ERASE_FOR_ACCOUNT_REASON, async () => {
+      const erased = await this.erase(customerAccountId);
+      await this.deps.refundStatements.clear(customerAccountId);
+      return erased;
+    });
   }
 
   /** Erase one account's data; answers the number of cases stamped. Runs inside a system scope. */
@@ -65,9 +75,26 @@ export class ReturnErasureService {
       (await em.count(ReturnCase, { customerAccountId, personalDataErasedAt: null })) +
       (await em.count(ReturnCaseAttachment, { customerAccountId }));
     if (pending === 0) return 0;
+    await this.forgetStatedAddresses(customerAccountId);
     return this.deps.commandBus.run(
       eraseReturnPersonalDataCommand(customerAccountId, this.now(), (row) => this.deleteObject(row), this.deps.erasure),
     );
+  }
+
+  /**
+   * The addresses the account's withdrawal statements gave leave `email`'s delivery log too, before
+   * the statements forget them (issue #905). `customers` does it for the account's own. An address
+   * another live account uses stays: its log is that person's.
+   */
+  private async forgetStatedAddresses(customerAccountId: string): Promise<void> {
+    const statements = await this.deps
+      .emFactory()
+      .find(ReturnWithdrawalStatement, { customerAccountId, confirmationEmail: { $ne: null } }, { fields: ['id', 'confirmationEmail'] });
+    for (const address of new Set(statements.map((s) => s.confirmationEmail!.trim().toLowerCase()))) {
+      const holder = await this.deps.customerAccounts.findByEmail(address);
+      const another = holder !== null && holder.id !== customerAccountId && holder.deletedAt === null && holder.anonymizedAt === null;
+      if (!another) await this.deps.emailDeliveries.anonymizeForRecipient(address);
+    }
   }
 
   /** Accounts anonymised while `returns` was off whose cases still hold their data. */
@@ -197,12 +224,19 @@ export function eraseReturnPersonalDataCommand(
         );
         await em.nativeUpdate(ReturnCaseItem, { returnCaseId: { $in: caseIds }, deductionReason: { $ne: null } }, { deductionReason: null });
         await eraseDecisionReasons(em, caseIds);
+        // Issue #905 (owner ruling of 2026-11-07) — a withdrawal statement is the shop's
+        // evidence and stays; the name and the address of who sent it do not.
+        await em.nativeUpdate(
+          ReturnWithdrawalStatement,
+          { returnCaseId: { $in: caseIds } },
+          { consumerName: null, confirmationEmail: null, submissionDigest: null },
+        );
       }
       if (fileIds.length > 0) await em.nativeDelete(ReturnCaseAttachment, { id: { $in: fileIds } });
       return {
         result: caseIds.length,
         before: null,
-        after: { caseCount: caseIds.length, attachmentCount: fileIds.length, fields: ['contact', 'returnAddress', 'deductionReason'] },
+        after: { caseCount: caseIds.length, attachmentCount: fileIds.length, fields: ['contact', 'returnAddress', 'deductionReason', 'consumerName', 'confirmationEmail'] },
       };
     },
   };

@@ -14,6 +14,7 @@ import {
   type DebitNoteResult,
   type OrderReadPort,
   type TranslationLanguage,
+  documentDayOf,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import { orgInScope, withSystemScope } from '@endora-commerce/platform/tenancy';
@@ -37,6 +38,7 @@ import {
   type InvoiceLanguagesResolver,
   type NamePair,
 } from './invoice-languages.js';
+import { momentOfIssue, type DocumentTimeZoneResolver } from './document-day.js';
 import { invoiceOwnerOrganizationId } from './invoice-owner.js';
 import type { InvoiceNumberGenerator } from './invoice-number-generator.js';
 import type { InvoiceCommandRunner } from './invoice-service.js';
@@ -65,6 +67,8 @@ export interface DebitNoteServiceDeps {
    * always supplies it; without it (a unit test) such a note is in Polish.
    */
   languages?: InvoiceLanguagesResolver;
+  /** Issue #3424 — the zone the note's day is read in. Without it, the shipped default. */
+  timeZone?: DocumentTimeZoneResolver;
   /** Issue #3284 — sends the buyer's e-mail; fails when it is worth another attempt (issue #3513). */
   email?: (note: DebitNoteRecord, to: { buyerReadsReturn: boolean }) => Promise<void>;
 }
@@ -121,7 +125,7 @@ export class DebitNoteService implements DebitNotePort {
     const issuedLabels = await labelsAtIssue(this.deps.lineProse?.translate, prose, DEBIT_NOTE_LABEL_KEYS);
 
     const debitNoteId = randomUUID();
-    const issuedAt = new Date();
+    const { issuedAt, issuedOn } = await momentOfIssue(this.deps.timeZone, order.salesChannelId);
     const buyer = {
       name: order.billingAddress.companyName ?? order.billingAddress.recipientName,
       taxId: order.billingAddress.taxId ?? '',
@@ -132,7 +136,7 @@ export class DebitNoteService implements DebitNotePort {
       country: order.billingAddress.country,
     };
     const write = async (tx: EntityManager): Promise<DebitNote> => {
-      const number = await this.deps.numbers().next(tx, 'debit_note', order.salesChannelId, issuedAt);
+      const number = await this.deps.numbers().next(tx, 'debit_note', order.salesChannelId, issuedOn);
       const note = tx.create(DebitNote, {
         id: debitNoteId,
         number,
@@ -142,6 +146,7 @@ export class DebitNoteService implements DebitNotePort {
         returnReference: input.rmaNumber,
         salesChannelId: order.salesChannelId ?? null,
         issuedAt,
+        issuedOn,
         settledOn: input.settledOn,
         currency: input.currency,
         total,
@@ -382,6 +387,7 @@ export class DebitNoteService implements DebitNotePort {
       returnReference: note.returnReference ?? null,
       salesChannelId: note.salesChannelId ?? null,
       issuedAt: note.issuedAt.toISOString(),
+      issuedOn: documentDayOf(note),
       settledOn: note.settledOn,
       primaryLanguage: note.primaryLanguage ?? null,
       secondaryLanguage: note.secondaryLanguage ?? null,
@@ -431,6 +437,7 @@ function listItem(note: DebitNote): AdminDebitNoteListItem {
     returnCaseId: note.returnCaseId,
     returnReference: note.returnReference ?? null,
     issuedAt: note.issuedAt.toISOString(),
+    issuedOn: documentDayOf(note),
     currency: note.currency,
     total: Number(note.total),
   };

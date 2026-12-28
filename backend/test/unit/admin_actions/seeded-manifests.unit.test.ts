@@ -25,7 +25,7 @@ interface ExpectedAction {
   actionId: string;
   targetRoute: string;
   icon: string;
-  requiredPermission: string | undefined;
+  requiredPermission: string | readonly string[] | undefined;
   weight: number;
   labelKey: string;
 }
@@ -89,7 +89,8 @@ const EXPECTED: ReadonlyArray<ExpectedAction> = [
     actionId: 'open-rfq-inbox',
     targetRoute: '/quote-requests',
     icon: 'Inbox',
-    requiredPermission: 'rfqs:handle',
+    // Issue #3451 — offered to a reader as well as a handler.
+    requiredPermission: ['rfqs:read', 'rfqs:handle'],
     weight: 310,
     labelKey: 'actions.openInbox.label',
   },
@@ -194,7 +195,7 @@ describe('seeded action manifests — v1 set', () => {
       if (!found) return;
       expect(found.targetRoute).toBe(expected.targetRoute);
       expect(found.icon).toBe(expected.icon);
-      expect(found.requiredPermission).toBe(expected.requiredPermission);
+      expect(found.requiredPermission).toEqual(expected.requiredPermission);
       expect(found.weight).toBe(expected.weight);
       expect(found.labelKey).toBe(expected.labelKey);
       // Re-validate via the Zod schema to catch any drift in shape.
