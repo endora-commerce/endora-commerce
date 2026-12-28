@@ -482,6 +482,30 @@ describe('addItems — resolution first (F1, FR-035)', () => {
     expect(r.writes).toEqual({ flushes: 0, created: 0 });
   });
 
+  it('a batch refused as a whole writes nothing for a line without a price, nor past the line cap', async () => {
+    const unpriced = rig({
+      carts: [existingCart()],
+      resolveLinePrice: async ({ product: p }) =>
+        p.id === B
+          ? { amount: '10.00', currency: 'PLN', priceListId: 'pl-1', isSale: false, bracketStartQuantity: 1, displayMode: 'gross_only' }
+          : null,
+    });
+    const whole = { onLineError: 'throw', onBelowMinimum: 'throw' } as const;
+    const lines = [
+      { productId: B, quantity: 1 },
+      { productId: C, quantity: 10 },
+    ];
+    await expect(unpriced.service.addItems(ACTOR, lines, whole)).rejects.toMatchObject({ code: ERROR_CODES.CART_PRODUCT_UNPRICED });
+    expect(unpriced.items).toHaveLength(0);
+
+    const held = Array.from({ length: CART_MAX_LINES - 1 }, (_, at) => ({
+      id: `held-${at}`, cartId: 'cart-1', productId: `other-${at}`, variantId: null, packagingUnitId: null, quantity: 1,
+    }));
+    const full = rig({ carts: [existingCart()], items: [...held] });
+    await expect(full.service.addItems(ACTOR, lines, whole)).rejects.toMatchObject({ code: ERROR_CODES.CART_LINE_CAP_EXCEEDED });
+    expect(full.items).toHaveLength(CART_MAX_LINES - 1);
+  });
+
   it('a quantity below one is a resolution failure like addItem\'s', async () => {
     const r = rig({ carts: [existingCart()] });
     const result = await r.service.addItems(ACTOR, [{ productId: B, quantity: 0 }], { onLineError: 'report' });
@@ -504,13 +528,15 @@ describe('addItems — resolution first (F1, FR-035)', () => {
 
 describe('addItems — a cart closed before a line is written', () => {
   /** The order of the cart closes it, which empties it, while the first line of `closesAt` is priced. */
-  function closingRig(closesAt: string): Rig {
+  function closingRig(closesAt: string, atPricing = 1): Rig {
     let closed = false;
+    let pricings = 0;
     const r: Rig = rig({
       carts: [existingCart()],
       items: [{ id: 'held', cartId: 'cart-1', productId: C, variantId: null, packagingUnitId: null, quantity: 5 }],
       resolveLinePrice: async ({ product: p }) => {
-        if (p.id === closesAt && !closed) {
+        if (p.id === closesAt) pricings += 1;
+        if (pricings === atPricing && !closed) {
           closed = true;
           r.carts[0]!['status'] = 'completed';
           r.items.splice(0, r.items.length, ...r.items.filter((i) => i['cartId'] !== 'cart-1'));
@@ -547,7 +573,8 @@ describe('addItems — a cart closed before a line is written', () => {
   });
 
   it("'throw' reports a line below a minimum there once a line was written", async () => {
-    const r = closingRig(C);
+    // Its first pricing is the whole batch's, asked before anything is written.
+    const r = closingRig(C, 2);
     const result = await r.service.addItems(
       ACTOR,
       [

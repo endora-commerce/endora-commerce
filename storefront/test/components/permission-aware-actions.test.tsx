@@ -286,7 +286,7 @@ describe('CartLine — read-only for a member without `carts.create`', () => {
     saveToListLabel: 'Save to list',
     netSuffix: 'net',
     grossSuffix: 'gross',
-    unavailable: { out_of_stock: 'oos', not_purchasable: 'np', no_price_in_customer_list: 'nop', variant_required: 'vr', variant_unavailable: 'vu', awaiting_seller: 'as' },
+    unavailable: { out_of_stock: 'oos', not_purchasable: 'np', no_price_in_customer_list: 'nop', variant_required: 'vr', variant_unavailable: 'vu', no_variants: 'nv', awaiting_seller: 'as' },
   };
   const noop = async (): Promise<void> => undefined;
   const render = (props: { editable?: boolean; canSaveToList?: boolean }): string =>

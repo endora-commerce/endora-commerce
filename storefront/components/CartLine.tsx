@@ -52,6 +52,7 @@ export interface CartLineViewModel {
     | 'no_price_in_customer_list'
     | 'variant_required'
     | 'variant_unavailable'
+    | 'no_variants'
     | 'awaiting_seller'
     | null;
   /** Resolved + display-ready name; the parent looked it up. */
@@ -115,6 +116,7 @@ interface CartLineProps {
       no_price_in_customer_list: string;
       variant_required: string;
       variant_unavailable: string;
+      no_variants: string;
       awaiting_seller: string;
     };
   };
@@ -174,11 +176,14 @@ export function CartLine({
   const needsVariant =
     line.unavailable === true &&
     (line.unavailableReason === 'variant_required' || line.unavailableReason === 'variant_unavailable');
-  // On a line priced by a quote it is the seller who sets the variant, so nothing is offered here.
+  // On a line priced by a quote it is the seller who sets the variant, and a product with no
+  // variants left has none to choose, so nothing is offered here.
   const gone =
     needsVariant ||
     (line.unavailable === true &&
-      (line.unavailableReason === 'not_purchasable' || line.unavailableReason === 'awaiting_seller'));
+      (line.unavailableReason === 'not_purchasable' ||
+        line.unavailableReason === 'no_variants' ||
+        line.unavailableReason === 'awaiting_seller'));
   // Feature 155 (FR-013) — the server's below-minimum verdict, worded beside the name.
   const belowText = gone ? null : belowMinimumText(line, activeLocale);
   const belowId = `cart-line-${line.id}-minimum`;
