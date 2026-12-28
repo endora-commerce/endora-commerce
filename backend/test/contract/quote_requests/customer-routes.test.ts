@@ -9,6 +9,8 @@ import { seedCustomFieldAudienceCases } from '../../helpers/custom-field-audienc
 import { adminUserIdKeys, deepStrict, disagreements, keyPaths } from '../../helpers/strict-schema.js';
 import { quoteRequestSchema } from '@endora-commerce/contracts';
 import { TEST_ADMIN_ID } from '../../helpers/test-actors.js';
+import { seedCartOrganization, type CartFixtureOrganization } from '../../helpers/cart-approval-roles.js';
+import { markUnsharedForTest } from '../../helpers/quote-request-share.js';
 
 /**
  * T026 — Customer-facing Quote Requests routes.
@@ -526,6 +528,85 @@ describe('Customer Quote Requests routes (US1)', () => {
       expect(copy.items.map((item) => item.groupId)).toEqual([null, null]);
       // In the order the buyer was shown: the grouped line first.
       expect(copy.items.map((item) => item.productId)).toEqual([SEED_PRODUCT_102_ID, SEED_PRODUCT_101_ID]);
+    });
+  });
+
+  /**
+   * `specs/225-quote-decline-reasons/` (FR-038 – FR-040, FR-064, SC-004, R-12) — the optional
+   * `section` of the customer list. A buyer of a fresh Organization, so that the counts are exact:
+   * one quote per status, beside an unshared quote of theirs and a colleague's quote, neither of
+   * which they may see and so neither of which may be counted.
+   */
+  describe('225 — Current and Closed sections', () => {
+    type Listed = { data: Array<{ id: string; status: string }>; counts?: { current: number; closed: number } };
+    const STATUSES = ['Created from admin', 'Pending', 'Canceled', 'Approved', 'Completed', 'Expired', 'Superseded'];
+    const CLOSED = new Set(['Canceled', 'Expired', 'Superseded']);
+    let org: CartFixtureOrganization;
+    const statusById = new Map<string, string>();
+    let colleagueQuoteId: string;
+
+    const raiseAs = async (cookie: string, status: string): Promise<string> => {
+      const res = await h.app.inject({
+        method: 'POST',
+        url: '/api/v1/quote-requests',
+        cookies: { b2b_session: cookie },
+        payload: { items: [{ productId: SEED_PRODUCT_101_ID, quantity: 1 }] },
+      });
+      expect(res.statusCode, res.body).toBe(201);
+      const id = (res.json() as { data: { id: string } }).data.id;
+      await h.em().getConnection().execute(`update "quote_requests" set "status" = ? where "id" = ?`, [status, id]);
+      return id;
+    };
+    const list = async (cookie: string, query = '') =>
+      h.app.inject({ method: 'GET', url: `/api/v1/quote-requests${query}`, cookies: { b2b_session: cookie } });
+
+    beforeAll(async () => {
+      org = await seedCartOrganization(h, { label: '225 sections', members: { Buyer: 'member', Colleague: 'member' }, channels: ['default'] });
+      const buyer = org.actors.Buyer!.cookie;
+      for (const status of STATUSES) statusById.set(await raiseAs(buyer, status), status);
+      // Would be counted as current if the counts read past the sharing rule.
+      await markUnsharedForTest(h.em(), await raiseAs(buyer, 'Pending'));
+      // Would be counted as closed if the counts read past the account rule.
+      colleagueQuoteId = await raiseAs(org.actors.Colleague!.cookie, 'Canceled');
+    });
+
+    afterAll(() => org.release());
+
+    it('puts every status in exactly one section, Completed among the current, and counts only what the buyer may see', async () => {
+      const buyer = org.actors.Buyer!.cookie;
+      const all = (await list(buyer)).json() as Listed;
+      for (const section of ['current', 'closed'] as const) {
+        const res = await list(buyer, `?section=${section}`);
+        expect(res.statusCode, res.body).toBe(200);
+        const body = res.json() as Listed;
+        const expected = all.data.filter((row) => CLOSED.has(row.status) === (section === 'closed')).map((row) => row.id);
+        expect(body.data.map((row) => row.id)).toEqual(expected);
+        expect(body.counts).toEqual({ current: 4, closed: 3 });
+      }
+      expect(new Map(all.data.map((row) => [row.id, row.status]))).toEqual(statusById);
+    });
+
+    it("counts the colleague's own quote for the colleague, the positive control of the account rule", async () => {
+      const res = await list(org.actors.Colleague!.cookie, '?section=closed');
+      expect(res.statusCode, res.body).toBe(200);
+      const body = res.json() as Listed;
+      expect(body.data.map((row) => row.id)).toEqual([colleagueQuoteId]);
+      expect(body.counts).toEqual({ current: 0, closed: 1 });
+    });
+
+    it('answers without a section exactly as before: every visible quote, closed ones included, and no counts', async () => {
+      const res = await list(org.actors.Buyer!.cookie);
+      expect(res.statusCode, res.body).toBe(200);
+      const body = res.json() as Listed & Record<string, unknown>;
+      expect(Object.keys(body).sort()).toEqual(['data', 'pagination']);
+      expect(body.pagination).toEqual({ limit: 50, nextCursor: null, hasMore: false });
+      expect(body.data.map((row) => row.status).sort()).toEqual([...STATUSES].sort());
+    });
+
+    it('refuses an unknown section with 400 VALIDATION_FAILED', async () => {
+      const res = await list(org.actors.Buyer!.cookie, '?section=archived');
+      expect(res.statusCode, res.body).toBe(400);
+      expect((res.json() as { error: { code: string } }).error.code).toBe('VALIDATION_FAILED');
     });
   });
 });

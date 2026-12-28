@@ -129,8 +129,8 @@ pass with no existing case edited. Database review and security review (plan, *S
 
 ## Phase 5 — Current and Closed
 
-- [ ] T027 [S] [PG] Failing cases in `CTT/quote_requests/customer-routes.test.ts`, with a customer of their own so that the counts are exact: all seven statuses fall in the right section; the counts leave out unshared quotes and a colleague's; the answer without `section` is unchanged; an unknown section is 400. (FR-038 – FR-040, FR-064, SC-004)
-- [ ] T028 [S] Contract types, the optional query, `#listSummaries` with one `where`, and the counts. (FR-038, FR-040)
+- [x] T027 [S] [PG] Failing cases in `CTT/quote_requests/customer-routes.test.ts`, with a customer of their own so that the counts are exact: all seven statuses fall in the right section; the counts leave out unshared quotes and a colleague's; the answer without `section` is unchanged; an unknown section is 400. (FR-038 – FR-040, FR-064, SC-004)
+- [x] T028 [S] Contract types, the optional query, `#listSummaries` with one `where`, and the counts. (FR-038, FR-040)
 - [ ] T029 [S] Failing test `ST/rfq/rfq-list-sections.test.tsx` (no existing file renders the list's navigation): current first, both counts, the open section marked, empty sentences. (FR-038)
 - [ ] T030 [S] `page.tsx`, `closed/page.tsx`, one shared list component, `lib/api/rfq.ts`, EN and PL messages. (FR-038, FR-039, FR-062)
 - [ ] T031 [S] Changeset and upgrade note: the *Closed* section appears on upgrade. (FR-061)
