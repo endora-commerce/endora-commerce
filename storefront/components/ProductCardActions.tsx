@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import {
   invalidateShoppingListMembership,
   loadShoppingListMembership,
@@ -10,6 +11,8 @@ import {
   removeFromDefaultListAction,
 } from '../lib/actions/shoppingList';
 import { addRfqDraftItem } from '../lib/rfqDraft';
+import { CartAddedPopup } from './CartAddedPopup';
+import { ADD_TO_CART_IDLE, nextAddToCartToken, type AddToCartResult } from '../lib/cartAddState';
 import { addProductToCartAction, getProductCardStateAction } from '../lib/actions/cart';
 import {
   cardActionVisibility,
@@ -112,6 +115,8 @@ export function ProductCardActions(props: {
   const translate = useTranslator(props.locale ?? 'pl-PL');
   const [cfg, setCfg] = useState<CardState | null>(null);
   const [cartState, setCartState] = useState<ActionState>('idle');
+  /** Shown only for an add that withdrew the cart's approval: the button's tooltip has no room for it. */
+  const [withdrawn, setWithdrawn] = useState<AddToCartResult>(ADD_TO_CART_IDLE);
   const [listState, setListState] = useState<ActionState>('idle');
   /** Whether this product is currently in the customer's default list. */
   const localize = useLocalizedPath();
@@ -161,6 +166,9 @@ export function ProductCardActions(props: {
       );
       if (!res.ok) throw new Error('cart');
       window.dispatchEvent(new CustomEvent('b2b:cart:changed'));
+      if (res.approvalWithdrawn) {
+        setWithdrawn((prev) => ({ status: 'success', token: nextAddToCartToken(prev), approvalWithdrawn: true }));
+      }
       setCartState('done');
       window.setTimeout(() => setCartState('idle'), 1500);
     } catch {
@@ -284,6 +292,10 @@ export function ProductCardActions(props: {
           </button>
         </WithTooltip>
       ) : null}
+      {/* On the page, not in the card: a card moves under the pointer, and would hold a fixed popup in itself. */}
+      {withdrawn.status === 'success'
+        ? createPortal(<CartAddedPopup state={withdrawn} locale={props.locale ?? 'pl-PL'} />, document.body)
+        : null}
     </div>
   );
 }

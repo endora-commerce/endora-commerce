@@ -15,8 +15,10 @@ import {
   sendInvoiceEmailRequestSchema,
   type IssueInvoiceEmailOutcome,
   type OrderReadPort,
+  documentDayOf,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
+import { issuedBound } from './services/issued-filter.js';
 import { Invoice } from './entities/invoice.entity.js';
 import { NOT_PROFORMA_PLACEHOLDER } from './services/proforma.js';
 import type { DeferredInvoices } from './services/deferred-invoices.js';
@@ -102,10 +104,10 @@ export async function registerInvoicesAdminRoutes(
       // `specs/182-related-payers/` RP-8 — the Organization an invoice belongs to (the order's
       // payer, else its buyer; an ERP row's own). Applied with the reach, after the read.
       const organizationFilter = q['filter[organizationId]']?.trim() || null;
-      const issuedAt: Record<string, Date> = {};
-      if (q['filter[issuedFrom]']) issuedAt['$gte'] = new Date(q['filter[issuedFrom]'] as string);
-      if (q['filter[issuedTo]']) issuedAt['$lte'] = new Date(q['filter[issuedTo]'] as string);
-      if (Object.keys(issuedAt).length) where['issuedAt'] = issuedAt;
+      const issued = [
+        ...issuedBound('$gte', q['filter[issuedFrom]']),
+        ...issuedBound('$lte', q['filter[issuedTo]']),
+      ];
       const total: Record<string, number> = {};
       if (q['filter[totalMin]'] && Number.isFinite(Number(q['filter[totalMin]'])))
         total['$gte'] = Number(q['filter[totalMin]']);
@@ -141,7 +143,7 @@ export async function registerInvoicesAdminRoutes(
       // out-of-scope row never shortens a page, never ends the walk early, and
       // never becomes the cursor, which is always the last row answered.
       const batch = limit + 1;
-      const listed: FilterQuery<Invoice>[] = [where, NOT_PROFORMA_PLACEHOLDER];
+      const listed: FilterQuery<Invoice>[] = [where, ...issued, NOT_PROFORMA_PLACEHOLDER];
       const visible: Invoice[] = [];
       const businessIdByOrder = new Map<string, string>();
       let position: InvoiceListPosition | null = after;
@@ -425,6 +427,7 @@ function serialize(i: Invoice, orderBusinessId: string | null): AdminInvoiceList
     kind: i.kind,
     number: i.number,
     issuedAt: i.issuedAt.toISOString(),
+    issuedOn: documentDayOf(i),
     currency: i.currency,
     total: Number(i.total),
     status: i.status,

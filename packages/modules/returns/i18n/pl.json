@@ -114,7 +114,7 @@
   "consent.resolution": "Na co zgodził się konsument",
   "consent.givenAt": "Data i godzina wyrażenia zgody",
   "consent.note": "Dowód zgody",
-  "consent.noteHint": "Gdzie zgoda jest udokumentowana, np. e-mail klienta z 10 listopada 2026 r., zgłoszenie nr 123.",
+  "consent.noteHint": "Gdzie zgoda jest udokumentowana, np. e-mail klienta z 10 listopada, zgłoszenie nr 123.",
   "consent.save": "Zapisz zgodę",
   "consent.cancel": "Anuluj",
   "consent.recordedInfo": "Zapisano zgodę.",
@@ -634,6 +634,6 @@
   "detail.withoutCorrection.open": "Dokończ bez faktury korygującej",
   "detail.withoutCorrection.paidByHand": "Zwrot został przeze mnie wypłacony ręcznie.",
   "detail.withoutCorrection.paidByHandMissing": "Potwierdź, że zwrot został wypłacony ręcznie. Platforma go nie wyśle.",
-  "detail.withoutCorrection.documentHint": "Jeśli fakturę korygującą zastępuje inny dokument, podaj jego numer i datę. Bez niego sprawa zostanie zamknięta i pozostanie na liście faktur korygujących do wystawienia.",
+  "detail.withoutCorrection.documentHint": "Jeśli korektę zastępuje inny dokument, podaj go. Bez niego korekta pozostanie do wystawienia.",
   "detail.withoutCorrection.finish": "Zamknij sprawę bez faktury korygującej"
 }

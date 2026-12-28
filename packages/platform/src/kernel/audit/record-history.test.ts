@@ -134,6 +134,24 @@ describe('readRecordHistory', () => {
     ]);
   });
 
+  it('leaves out what the owner does not show, before paging, and reads the whole reach for it', async () => {
+    const { page, asked } = read(
+      Array.from({ length: 6 }, (_, index) => entry(index)),
+      { query: { limit: 2 }, shows: ({ id }) => Number(id.slice(-1)) % 2 === 0 },
+    );
+    const first = await page;
+    expect(first.data.map(({ id }) => id)).toEqual(['entry-0', 'entry-2']);
+    expect(first.pagination.hasMore).toBe(true);
+    expect(asked.limits).toEqual([RECORD_HISTORY_REACH + 1]);
+  });
+
+  it('calls the administrators what the owner calls them', async () => {
+    const { page } = read([entry(1, { actorAdminUserId: ADMIN })], {
+      nameAdmins: async (admins) => (admin) => `${admins.length}: ${admin.email}`,
+    });
+    expect((await page).data[0]?.actor).toEqual({ kind: 'admin', id: ADMIN, name: '1: ada@example.test' });
+  });
+
   it('asks the owner nothing for an empty page', async () => {
     const { page, asked } = read([], {
       serve: async () => {
@@ -156,6 +174,24 @@ describe('withStoredValues', () => {
       before: { name: 'A', customFieldValues: { tier: 1 } },
       after: { changedCustomFields: ['guide'], name: 'B', customFieldValues: { tier: 2 } },
     });
+  });
+
+  it('leaves no name beside a row that says it holds them all, under whatever key', () => {
+    expect(
+      withStoredValues(
+        { before: null, after: { changedFields: ['value'], valueChangeId: ROW } },
+        { before: null, after: { valueAmount: '2.00', valueCurrency: 'PLN' }, holdsEveryName: true },
+      ),
+    ).toEqual({ before: null, after: { valueAmount: '2.00', valueCurrency: 'PLN' } });
+  });
+
+  it('keeps no state after for what went, whose stored side is empty', () => {
+    expect(
+      withStoredValues(
+        { before: { position: 4, changedFields: ['name'], valueChangeId: ROW }, after: null },
+        { before: { name: 'Snagging' }, after: {} },
+      ),
+    ).toEqual({ before: { position: 4, name: 'Snagging' }, after: null });
   });
 
   it('keeps every name and drops the pointer when the row is gone', () => {

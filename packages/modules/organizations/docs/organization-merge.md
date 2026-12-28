@@ -59,7 +59,7 @@ The preview says in words why two organizations cannot be merged, before anythin
 | The duplicate is above the organization to keep in the tree | Merge them the other way round, or move one of them first. |
 | The organizations belong to different trees | Move one into the other's tree first, then merge. |
 | Another merge already involves one of these records | Wait for it, or resume it if it needs attention. |
-| **Merging is not available yet** | See below. |
+| **This merge cannot start** | See below. |
 
 ### When a value is refused {#when-a-value-is-refused}
 
@@ -76,10 +76,12 @@ refused, nothing changes, and you are back on the values step with the value mar
   merge adds recipients you may not change — ask an administrator who holds the permission it
   names to start the merge.
 
-**Merging is not available yet** lists the areas of the platform that cannot yet move their
-records to the organization that stays. Until every area that holds records of an
-organization can do so, the preview works and the start is refused. Nothing is lost by
-previewing; start the merge once the notice is gone.
+**This merge cannot start** lists the areas of the shop that hold records of an organization
+and do not say what a merge does with them. Those records would be left on the archived
+organization, so the preview works and the start is refused. You cannot set this in the
+administration panel. The notice ends with a text naming each table to declare: copy it and
+pass it on to whoever maintains the shop. Nothing is lost by previewing; start the merge once
+the notice is gone.
 
 ## Following a merge {#following-a-merge}
 

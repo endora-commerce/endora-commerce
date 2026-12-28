@@ -7,7 +7,8 @@ import type { PlatformLogger } from '../logging.js';
 import { enterSystemScope } from '../scope.js';
 import { mergeFreezeState } from '../../tenancy/merge-freeze.js';
 import { mergeReferenceGuard } from '../../tenancy/merge-reference-guard.js';
-import { entityOwnerFromPath, populationFromMetadata, runtimeMergeCoverage } from './completeness.js';
+import { activeEntityExtensionContext } from '../entity-extensions/context.js';
+import { entityOwner, populationFromMetadata, runtimeMergeCoverage } from './completeness.js';
 import type { RecordMergeRegistry } from './registry.js';
 import { runRecordMerge, type RecordMergeChangedEvent, type RecordMergeRunOutcome, type RecordMergeRunnerDeps } from './runner.js';
 import { PlatformRecordMergeService, loadMergeFreezeSnapshot, type RecordMergeService } from './service.js';
@@ -82,13 +83,21 @@ export function createRecordMergeRuntime(options: CreateRecordMergeRuntimeOption
 
   let coverage: MergeCoverageResult | undefined;
   const computeCoverage = (): MergeCoverageResult => {
+    const { extensions, tables } = activeEntityExtensionContext();
     coverage ??= runtimeMergeCoverage({
       population: populationFromMetadata(
         [...new Set(options.orm.getMetadata().getAll().values())]
           .filter((meta) => !meta.embeddable && !meta.virtual && !meta.abstract)
-          .map((meta) => ({ className: meta.className, properties: meta.properties, path: meta.path })),
-        (_className, path) => entityOwnerFromPath(path),
+          .map((meta) => ({
+            className: meta.className,
+            properties: meta.properties,
+            path: meta.path,
+            tableName: meta.tableName,
+            primaryKeys: meta.primaryKeys,
+          })),
+        (meta) => entityOwner(meta, tables),
       ),
+      sideTables: extensions.map(({ moduleId, declaration }) => ({ moduleId, ...declaration })),
       declarations: options.registry.allDeclarations(),
     });
     return coverage;

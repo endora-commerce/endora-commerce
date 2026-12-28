@@ -2409,12 +2409,6 @@ export interface UnfinishedSettlement {
  */
 export interface UnfinishedSettlementReadPort {
   findForOrder(orderId: string): Promise<UnfinishedSettlement | null>;
-  /**
-   * The IANA time zone returns of the channel count calendar days in. The day
-   * an invoice that waited for a return was due is read in it, as the days on
-   * that return's documents are.
-   */
-  timeZoneFor(salesChannelId: string): Promise<string>;
 }
 
 /** What a return case's settlement did to the credit of the Organization (issue #2903). */

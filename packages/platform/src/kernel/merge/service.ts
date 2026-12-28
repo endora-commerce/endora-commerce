@@ -334,7 +334,16 @@ export class PlatformRecordMergeService implements RecordMergeService {
       this.#holdsHostReference(moduleId, hostType),
     );
     if (incomplete.length > 0) {
-      refusals.push({ code: ERROR_CODES.RECORD_MERGE_PARTICIPATION_INCOMPLETE, details: { modules: incomplete } });
+      // Which table it is, and not only whose: the reader cannot fix it, and
+      // passes it on to whoever maintains the shop (issue #1984).
+      const references = this.deps
+        .coverage()
+        .findings.filter(
+          (finding) =>
+            finding.kind === 'undeclared-reference' && finding.host === hostType && incomplete.includes(finding.moduleId),
+        )
+        .map(({ moduleId, entity, property }) => ({ module: moduleId, entity, property }));
+      refusals.push({ code: ERROR_CODES.RECORD_MERGE_PARTICIPATION_INCOMPLETE, details: { modules: incomplete, references } });
     }
 
     return {

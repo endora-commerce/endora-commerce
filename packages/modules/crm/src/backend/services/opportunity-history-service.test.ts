@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { OpportunityReference } from '@endora-commerce/contracts';
-import { HISTORY_REACH, OpportunityHistoryService } from './opportunity-history-service.js';
+import { OpportunityHistoryService } from './opportunity-history-service.js';
 
 /**
  * What the history endpoint adds to an audit entry, against stub ports: the
@@ -78,6 +78,8 @@ function build(
 
 /** The audit port's own cap (`AuditPort.query`): it never answers more, whatever is asked. */
 const PORT_CAP = 500;
+/** One entry fewer than the port can answer, so the last one proves there is more. */
+const HISTORY_REACH = PORT_CAP - 1;
 
 describe('OpportunityHistoryService — the reach of a history (second review)', () => {
   const many = (count: number): StubEntry[] => Array.from({ length: count }, (_, index) => entry(index, null, null));
@@ -97,8 +99,14 @@ describe('OpportunityHistoryService — the reach of a history (second review)',
     throw new Error('the history did not end');
   }
 
-  it('serves one entry fewer than the port can answer, so the last one proves there is more', () => {
-    expect(HISTORY_REACH).toBe(PORT_CAP - 1);
+  // Never by name: the reader's reach may not show the person.
+  it('says that a customer wrote an entry, without a name, and otherwise the system (#3628)', async () => {
+    const customer = { ...entry(0, null, null), actorCustomerAccountId: OPPORTUNITY };
+    const { data } = await build([customer, entry(1, null, null)]).service.list(OPPORTUNITY, { limit: 50 });
+    expect(data.map((item) => item.actor)).toEqual([
+      { kind: 'customer', id: null, name: null },
+      { kind: 'system', id: null, name: null },
+    ]);
   });
 
   it('a short history is whole: nothing is cut and nothing says so', async () => {
