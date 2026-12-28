@@ -33,15 +33,15 @@ interface Stored {
 const bundle = (language: 'en' | 'pl'): Record<string, string> =>
   JSON.parse(readFileSync(new URL(`../../../i18n/${language}.json`, import.meta.url), 'utf8')) as Record<string, string>;
 
-function harness(stored: Stored[], options: { template?: boolean; language?: 'en' | 'pl' } = {}) {
+function harness(stored: Stored[], options: { template?: boolean; language?: 'en' | 'pl'; perVariant?: string[] } = {}) {
   const products = stored.map((p) => ({ manageStock: true, ...p }));
   const mails: EmailMailerSendInput[] = [];
   const templates: TemplateEmailSendInput[] = [];
   const reads: string[][] = [];
   const em = {
     execute: async (sql: string, [ids]: [string]) => {
-      // No product counts stock per variant (issue #3558).
-      if (!sql.includes('on_hand')) return [];
+      // The products that count stock per variant (issue #3558).
+      if (!sql.includes('on_hand')) return (options.perVariant ?? []).map((id) => ({ product_id: id }));
       const asked = JSON.parse(ids) as string[];
       return products.filter((p) => asked.includes(p.id)).map((p) => ({ product_id: p.id, on_hand: String(p.onHand) }));
     },
@@ -134,6 +134,19 @@ describe('the low-stock digest of a stock synchronisation (issue #2897)', () => 
     expect(h.mails).toHaveLength(1);
     expect(h.mails[0]!.meta).toMatchObject({ productCount: 1 });
     expect(h.mails[0]!.text).toContain('Product 6 (SKU SKU-006): 5, threshold 5');
+  });
+
+  it('counts the variants of a product that counts per variant, and not its own quantity (issue #3558)', async () => {
+    const h = harness([product(1, 4), product(2, 4), product(3, 4)], { perVariant: ['p1', 'p2'] });
+    await h.service.sendDigest('run-v', [
+      { ...change(1, 12, 4), ofVariants: true as const },
+      change(2, 9, 0), // the product's own quantity, which counts nowhere
+      change(3, 9, 4),
+    ]);
+    expect(h.mails).toHaveLength(1);
+    expect(h.mails[0]!.meta).toMatchObject({ productCount: 2 });
+    expect(h.mails[0]!.text).toContain('SKU-001): 4');
+    expect(h.mails[0]!.text).not.toContain('SKU-002');
   });
 
   it('sends nothing when no product crossed', async () => {
