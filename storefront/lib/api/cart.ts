@@ -628,6 +628,10 @@ export interface OrgCartDetail extends Omit<OrgCartSummary, 'ownerCustomerAccoun
   rejectedReason: string | null;
   /** As {@link CartSummary.approvalReturn}. */
   approvalReturn?: CartApprovalReturn | null;
+  /** Issue #3634 — as on {@link CartSummary}, for the prices stored on the lines; an older backend answers none. */
+  discount?: { code: string | null; amount: number; currency: string } | null;
+  grandTotal?: { amount: number; currency: string } | null;
+  vat?: CartVat | null;
   items: OrgCartDetailLine[];
 }
 

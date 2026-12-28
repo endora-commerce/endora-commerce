@@ -337,7 +337,7 @@ w `details.permission` i jego przetłumaczoną nazwą w `details.permissionLabel
 | Metoda i ścieżka | Przeznaczenie |
 | --- | --- |
 | `GET /api/v1/organization/carts` | Lista wszystkich koszyków w organizacji wywołującego |
-| `GET /api/v1/organization/carts/:id` | Szczegóły koszyka członka organizacji wraz z pozycjami (`items`: nazwa, SKU, ilość, cena jednostkowa i wartość pozycji w zapisanej wysokości) |
+| `GET /api/v1/organization/carts/:id` | Szczegóły koszyka członka organizacji wraz z pozycjami (`items`: nazwa, SKU, ilość, cena jednostkowa i wartość pozycji w zapisanej wysokości) oraz kwotami: `total` (wartość netto pozycji), `discount` z kodem kuponu, `grandTotal` (wartość netto po rabacie) i `vat`, obliczonymi tak jak w koszyku kupującego. `vat.grandTotalGross` to kwota do zapłaty bez kosztów dostawy i płatności |
 | `POST /api/v1/organization/carts/:id/approve` | Akceptacja oczekującego koszyka; koszyk, który nie oczekuje na akceptację, daje `422 CART_APPROVAL_NOT_PENDING`, własny oczekujący koszyk — `422 CART_APPROVAL_SELF_APPROVE` |
 | `POST /api/v1/organization/carts/:id/reject` | Odrzucenie oczekującego koszyka z wymaganym powodem; odmowy jak przy akceptacji |
 | `GET /api/v1/organization/cart-approval-limit` | Limit akceptacji organizacji (`limit`, `null`, gdy go nie ma) i czas ostatniej zmiany |

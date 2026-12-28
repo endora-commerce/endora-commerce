@@ -347,7 +347,7 @@ naming the permission in `details.permission` and its translated name in
 | Verb + Path | Purpose |
 | --- | --- |
 | `GET /api/v1/organization/carts` | List every cart in the caller's Organization |
-| `GET /api/v1/organization/carts/:id` | Detail of a member's cart, with its lines (`items`: name, SKU, quantity, unit price and line total as stored) |
+| `GET /api/v1/organization/carts/:id` | Detail of a member's cart, with its lines (`items`: name, SKU, quantity, unit price and line total as stored) and what they come to: `total` (the lines' net), `discount` with the coupon's code, `grandTotal` (net after the discount) and `vat`, computed as on the buyer's cart. `vat.grandTotalGross` is the amount to pay, without delivery and payment charges |
 | `POST /api/v1/organization/carts/:id/approve` | Approve a pending cart; a cart not awaiting approval is `422 CART_APPROVAL_NOT_PENDING`, one's own pending cart `422 CART_APPROVAL_SELF_APPROVE` |
 | `POST /api/v1/organization/carts/:id/reject` | Reject a pending cart with a required reason; refused as approve is |
 | `GET /api/v1/organization/cart-approval-limit` | The organization's approval limit (`limit`, `null` when there is none) and when it was last changed |

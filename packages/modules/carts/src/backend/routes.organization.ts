@@ -13,6 +13,7 @@ import {
   type CustomerAccountReadPort,
   type OrganizationPermissionPort,
   type OrgCartDetailView,
+  type ProductTaxRateResolver,
 } from '@endora-commerce/contracts';
 import { z } from 'zod';
 import type { EntityManager } from '@mikro-orm/postgresql';
@@ -22,9 +23,11 @@ import type { CartApprovalService } from './services/cart-approval-service.js';
 import type { CartOrganizationVisibilityService } from './services/cart-organization-visibility-service.js';
 import { HttpError } from '@endora-commerce/platform/http';
 import { getResolvedChannel, type RequireCustomerGuard } from '@endora-commerce/platform/kernel';
-import { cartLineAmount, cartSubtotal } from './services/cart-money.js';
+import { cartAmountsView, cartLineAmount, cartSubtotal, cartVatMoney } from './services/cart-money.js';
 import { productMetaOf } from './services/cart-line-meta.js';
 import { approvalReturnOf } from './services/cart-approval-return.js';
+import { cartLineTaxRates } from './services/cart-coupon-check.js';
+import type { CartCouponService } from './services/cart-coupon-service.js';
 import { cartOwnerIdentity } from './services/cart-owner-identity.js';
 
 /**
@@ -87,6 +90,9 @@ export interface CartsOrganizationRoutesDeps {
   cartApprovalLimits: Pick<CartApprovalLimitService, 'view' | 'set'>;
   /** Issue #650 — the names and SKUs of a cart's lines on the detail. */
   catalogProducts: Pick<CatalogProductReadPort, 'findByIds'>;
+  /** Issue #3634 — the discount and the VAT of the cart, as its buyer's cart read computes them. */
+  cartPromotions: Pick<CartCouponService, 'computeApplication'>;
+  taxRates: ProductTaxRateResolver;
   visibilityService: CartOrganizationVisibilityService;
   emFactory: () => EntityManager;
   /** Declared on the routes that validate a body, so it runs before validation. */
@@ -113,6 +119,8 @@ export async function registerCartsOrganizationRoutes(
     visibilityService,
     customerAccounts,
     catalogProducts,
+    cartPromotions,
+    taxRates: resolveTaxRates,
     requireCustomer,
     resolveCartActor,
     organizationPermissions,
@@ -175,6 +183,21 @@ export async function registerCartsOrganizationRoutes(
           ? await catalogProducts.findByIds(Array.from(new Set(items.map((it) => it.productId))))
           : [];
       const meta = productMetaOf(products, await request.responseLanguage(), new Set());
+      // Issue #3634 — what the approver decides on: the amount the buyer pays for these
+      // lines. A failure fails the view, rather than show an amount without the discount.
+      const taxRates = await cartLineTaxRates(resolveTaxRates, products, cart, items);
+      const application = items.length > 0 ? await cartPromotions.computeApplication(cart, items, taxRates) : null;
+      const amounts = cartAmountsView({
+        money: cartVatMoney(
+          items.map((it) => ({ unitPrice: it.unitPrice, quantity: it.quantity, taxRate: taxRates.get(it.id) ?? 0 })),
+          application?.discountTotal ?? 0,
+          application?.lineDiscounts,
+        ),
+        currency,
+        code: cart.appliedPromotionCode ?? null,
+        discountTotal: application?.discountTotal ?? 0,
+        vatKnown: items.length > 0,
+      });
       const data: OrgCartDetailView = {
         id: cart.id,
         ownerCustomerAccountId: cart.customerAccountId ?? null,
@@ -184,6 +207,7 @@ export async function registerCartsOrganizationRoutes(
         approvalStatus: cart.approvalStatus,
         itemCount: items.length,
         total: { amount: total, currency },
+        ...amounts,
         lastActivityAt: cart.lastActivityAt.toISOString(),
         submittedForApprovalAt: cart.submittedForApprovalAt?.toISOString() ?? null,
         approvedAt: cart.approvedAt?.toISOString() ?? null,

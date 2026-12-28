@@ -18,7 +18,8 @@ import { setupBackendServer, teardownBackendServer, type BackendServerHandle } f
  * the cart goes back to its approver (owner ruling of 2026-12-28): on the
  * buyer's next cart read, and on an order placed with no read in between. The
  * buyer and the approver are told why. A coupon that is already gone when the
- * approver decides comes off with the decision, so they are not asked twice.
+ * approver decides comes off with the decision, so they are not asked twice. The
+ * approver sees the amounts the buyer sees (issue #3634).
  */
 const CHANNEL = { 'x-sales-channel': 'pl_retail' };
 
@@ -160,6 +161,7 @@ describe('carts — an approved cart whose coupon stopped counting returns to it
        values (?, ?, ?, 'percentage_off_cart', '{"percent": 10}', true, now(), now())`,
       [PROMOTION, `Dropped coupon ${RUN}`, CODE],
     );
+    await sql(`insert into "sales_channel_promotions" ("sales_channel_id", "promotion_id") values (?, ?)`, [channelId, PROMOTION]);
   }, 60_000);
 
   afterAll(async () => {
@@ -243,6 +245,27 @@ describe('carts — an approved cart whose coupon stopped counting returns to it
     const placed = await place();
     expect(placed.statusCode, placed.body).toBe(201);
     expect(await history(id)).toEqual([]);
+  });
+
+  it('shows the approver the coupon, the discount and the amount to pay that its buyer reads (issue #3634)', async () => {
+    interface Amounts {
+      subtotal?: { amount: number };
+      total?: { amount: number };
+      discount: { code: string | null; amount: number } | null;
+      grandTotal: { amount: number };
+      vat: { grandTotalGross: number };
+    }
+    const id = await pendingBasket();
+    const buyer = await ok<Amounts>(call(MEMBER, 'GET', '/api/v1/cart'));
+    const approver = await ok<Amounts>(call(ADMIN, 'GET', `/api/v1/organization/carts/${id}`));
+    expect(buyer.discount).toMatchObject({ code: CODE });
+    expect(buyer.discount!.amount).toBeGreaterThan(0);
+    expect(approver.discount).toEqual(buyer.discount);
+    expect(approver.grandTotal).toEqual(buyer.grandTotal);
+    expect(approver.vat).toEqual(buyer.vat);
+    // The lines' net before the discount, as before.
+    expect(approver.total).toEqual(buyer.subtotal);
+    expect(approver.vat.grandTotalGross).toBeLessThan(buyer.vat.grandTotalGross + buyer.discount!.amount);
   });
 
   it('is left alone by a read while another request holds it', async () => {
