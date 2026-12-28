@@ -43,9 +43,9 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | `sales_channels` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `settings` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `transactional_emails` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
-| `admin_notifications` | no | degrades-without `adminNotificationRecordPort` — CRM stops notifying people about assignments and messages; everything else in CRM keeps working |
+| `admin_notifications` | no | degrades-without `adminNotificationRecordPort` — CRM stops notifying people about assignments and messages, and about stalled opportunities (recorded as not told, never replayed); everything else in CRM keeps working |
 | `admin_search` | no | contributes-to `adminSearchProviderRegistry` |
-| `analytics` | no | degrades-without `reportingTimeZonePort` — CRM analytics count days in UTC instead of the reporting time zone. |
+| `analytics` | no | degrades-without `reportingTimeZonePort` — CRM analytics, the overdue mark and the date filters of the opportunity list and board count days in UTC instead of the reporting time zone. |
 | `projects` | no | degrades-without `projectCommandPort` — A quote's Opportunity is not added to the quote's Project, nor removed from it. |
 | `projects` | no | degrades-without `projectReadPort` — References to Projects show as unavailable and Projects are not offered after @@. |
 | `quote_requests` | no | degrades-without `quoteRequestCustomFieldCarryPort` — Values of Sales Opportunities are not carried into Quote Requests created from them |
@@ -74,6 +74,7 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | `open-opportunities` | `/crm/opportunities` | `crm:read` |
 | `open-opportunity-board` | `/crm/board` | `crm:read` |
 | `open-quotes-board` | `/crm/board` | `crm:read` |
+| `open-stalled-opportunities` | `/crm/opportunities/stalled` | `crm:read` |
 
 ## Settings
 

@@ -111,6 +111,7 @@ export function makeRecordTaxIdValidationCommand(
         startTaxIdRetry(org, { errorKind: result.errorKind, plSources: input.plSources ?? null }, now);
       }
       if (result.outcome !== 'deferred') clearTaxIdRetry(org);
+      const legalNameBefore = org.legalName ?? null;
       const appliedAutoFill = input.applyAutoFill && result.outcome === 'validated' && !!result.legalName;
       if (appliedAutoFill) org.legalName = result.legalName;
       await em.flush();
@@ -122,7 +123,13 @@ export function makeRecordTaxIdValidationCommand(
           status: org.status,
         },
         before: null,
-        after: { provider: input.provider, outcome: result.outcome, appliedAutoFill },
+        after: {
+          provider: input.provider,
+          outcome: result.outcome,
+          appliedAutoFill,
+          // Named, so the Organization's history says it (#1031); never the value.
+          ...(appliedAutoFill && legalNameBefore !== org.legalName ? { changedFields: ['legalName'] } : {}),
+        },
       };
     },
   };

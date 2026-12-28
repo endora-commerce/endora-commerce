@@ -8917,6 +8917,22 @@
         }
       }
     },
+    "/api/v1/admin/returns/{id}/refund-statement": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/returns/{id}/reject": {
       "post": {
         "responses": {
@@ -10221,6 +10237,15 @@
       }
     },
     "/api/v1/admin/url-redirects/rules/bulk": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/url-redirects/rules/bulk/validate": {
       "post": {
         "responses": {
           "200": {

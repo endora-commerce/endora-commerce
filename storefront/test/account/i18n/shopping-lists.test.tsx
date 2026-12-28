@@ -86,6 +86,16 @@ vi.mock('../../../lib/api/shopping-lists', () => ({
   removeShoppingListItem: async () => undefined,
   updateShoppingList: async () => undefined,
 }));
+/** The cart the page reads after an add: one that lost its approval to it, when `true` (issue #3633). */
+let approvalWithdrawn = false;
+vi.mock('../../../lib/api/cart', async (actual) => ({
+  ...(await actual<typeof import('../../../lib/api/cart')>()),
+  getCart: async () => ({
+    cart: approvalWithdrawn
+      ? { primaryCta: 'submit_for_approval', approvalReturn: { cause: 'cart_changed', returnedAt: '2026-12-28T09:00:00.000Z' } }
+      : { primaryCta: 'submit_for_approval', approvalReturn: null },
+  }),
+}));
 vi.mock('../../../lib/api/catalog', () => ({
   getProductBySlug: async () => ({ name: 'Bolt', sku: 'BOLT-1', slug: 'bolt', variants: [{ id: 'v1234567890', sku: 'BOLT-1-M8' }] }),
 }));
@@ -109,6 +119,7 @@ beforeEach(() => {
   seeded = [];
   lists = [];
   detailList = list;
+  approvalWithdrawn = false;
 });
 
 describe('shopping-list overview — the shop language (issue #85)', () => {
@@ -438,5 +449,19 @@ describe('shopping-list detail — its links look like links (issue #1214)', () 
   it('styles the quote-request link inside the conversion notice', async () => {
     const html = await raw({ rfqAdded: '1', rfqId: 'rfq-1' });
     expect(html).toMatch(/<a class="b2b-account__link" href="\/quote-requests\/rfq-1">/);
+  });
+});
+
+describe('shopping-list detail — lines added to an approved cart (issue #3633)', () => {
+  it.each([
+    ['en-US', 'Your cart was changed after it was approved, so the approval was withdrawn.'],
+    ['pl-PL', 'Twój koszyk zmienił się po akceptacji, więc akceptacja została wycofana.'],
+  ])('says in %s that the approval was withdrawn, once a line was added', async (l, sentence) => {
+    locale = l;
+    expect(await renderDetail({ cartAdded: '2' })).not.toContain(sentence);
+    approvalWithdrawn = true;
+    expect(await renderDetail({ cartAdded: '2' })).toContain(sentence);
+    expect(await renderDetail({ cartAdded: '0' })).not.toContain(sentence);
+    expect(await renderDetail()).not.toContain(sentence);
   });
 });

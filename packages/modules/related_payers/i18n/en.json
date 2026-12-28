@@ -95,7 +95,7 @@
   "panel.salesChannel.error": "The sales channels could not be loaded.",
   "panel.address.error": "The payer's billing addresses could not be loaded.",
   "panel.address.none": "The payer has no billing address yet, so the link allows all of them.",
-  "panel.create.addressHint": "A new organization has no billing address yet, so the link allows all of them. Limit it to one later with Change billing address.",
+  "panel.create.addressHint": "Any billing address is allowed for now; limit it with Change billing address.",
   "errors.RELATED_PAYER_NOT_USABLE": "This payer cannot be used for this order right now.",
   "organizationPermissions.related_payers.order_with_payer.label": "Place orders with a related payer",
   "organizationPermissions.related_payers.order_with_payer.description": "Choose a related payer for an order at checkout.",

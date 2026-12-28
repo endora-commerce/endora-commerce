@@ -218,11 +218,22 @@ recorded field keeps its name. Names, e-mails, addresses, free text and every
 custom field value become `[erased]`, which the audit viewer shows as *Erased*.
 On the rows the customer wrote for themselves, the IP address and user agent
 are erased too. Rows about other records, such as the customer's orders, keep
-their own history. Each anonymized customer gets one `audit.redacted` entry,
-written by the system, that holds only counts and ids. The rule itself is
+their state, action, object and time, but the customer's IP address and browser
+are erased on whatever record the entry sits. That includes entries written
+before 0.110.0, which name no acting customer. An entry an operator wrote
+keeps the operator's address. Each anonymized customer gets one `audit.redacted` entry,
+written by the system, that holds only counts and ids. The erasure changes
+audit entries only: consents and withdrawal statements stay in their own
+stores. The rule itself is
 described in the audit log module's documentation, under *Redaction on
 anonymisation*. The history is erased before the account itself, so an account
 counts as anonymized only once its history is erased too.
+
+When the redaction rules change, the sweep redacts the history of accounts
+anonymized earlier again, by the current rules, in bounded daily batches until
+none is left. The account records which version of the rules last redacted its
+history. Only the history is redacted again: nothing else about the account
+changes, and no anonymization event is sent a second time.
 
 The sweep also erases the reasons operators and approvers gave for rejecting
 the account's carts, keeping each cart's status; the carts module documents

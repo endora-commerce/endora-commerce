@@ -49,7 +49,7 @@ rdzenia działa bez zmian.
   porównuje się z raportem **w obie strony**: build kończy się błędem zarówno przy rozbieżności bez
   uzasadnienia, jak i przy uzasadnieniu rozbieżności, której już nie ma.
 
-## W instancji
+## W instancji {#in-an-instance}
 
 Wszystko na tej stronie opisano z perspektywy repozytorium platformy, w którym drzewo nakładki
 wdrożenia referencyjnego to `backend/src/apps/`. W **instancji** — drzewie, które zapisuje
@@ -91,6 +91,14 @@ wdrożenia referencyjnego to `backend/src/apps/`. W **instancji** — drzewie, k
   `pnpm run migrate` wykonuje jego migracje, `module:status <id>` je wymienia, wyłączenie modułu
   albo miękkie odinstalowanie zachowuje jego tabele i wiersze, a `module:uninstall --hard` je
   wycofuje.
+- **Jedna baza, jedno wdrożenie** — `migrate` uruchomione bez `DEPLOYMENT` albo z inną wartością
+  nie widzi modułów nakładkowych wdrożenia, do którego należy baza. Oznacza wtedy
+  [kolumny rozszerzeń](./schema-extensions.md) zadeklarowane przez te moduły jako osierocone,
+  a wcześniej wypisuje komunikat z nazwą wdrożenia i modułów. Żadna kolumna ani wartość nie jest
+  usuwana: przywróć `DEPLOYMENT` i uruchom `pnpm run migrate` jeszcze raz, a kolumny zostaną
+  dołączone jak wcześniej. Zrób to przed `module:schema-extensions drop`, bo to polecenie
+  osierocone kolumny usuwa. Jeśli pracujesz nad dwoma wdrożeniami równolegle, daj każdemu własną
+  bazę.
 
 Całość krok po kroku pokazuje [Utwórz swój pierwszy moduł](../create-your-first-module.md).
 
@@ -135,7 +143,9 @@ zainstalowany pakiet i obowiązują go te same reguły:
   [Zadeklarowane kolumny rozszerzające](./schema-extensions.md).
 - **Udział w scalaniu** — tabela wskazująca organizację (lub inny scalany host) określa, co
   scalanie robi z wierszami organizacji scalanej, w `merge.participates` manifestu i przez
-  `ctx.merge.participate`, tak jak w pakiecie. Bez tej deklaracji kontrola pokrycia odrzuca drzewo.
+  `ctx.merge.participate`, tak jak w pakiecie. Bez tej deklaracji `endora generate` wypisuje
+  ostrzeżenie, a takie scalanie jest odrzucane, dopóki moduł jest włączony. W repozytorium platformy
+  kontrola pokrycia odrzuca drzewo.
 - **Przeniesienie zachowuje identyfikator** — moduł przeniesiony później z nakładki do pakietu
   zachowuje identyfikator modułu, więc migracje, które baza danych już zapisała, nadal się
   zgadzają.

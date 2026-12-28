@@ -47,7 +47,7 @@
  * run that could not find the tree it was pointed at has said nothing.
  */
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 
 import {
@@ -102,6 +102,7 @@ import {
   type ReleaseIndexEntry,
 } from '../lib/release-index.js';
 import { InstanceHostError } from '../new-instance/host.js';
+import { overlayMergeLines, overlayMergeWarnings, type OverlayMergeWarning } from './merge-participation.js';
 import { adminFormsLines, adminFormsSection, instanceAdminForms, type AdminFormsJudgement } from './admin-forms.js';
 import {
   instancePaletteCoverage,
@@ -234,6 +235,12 @@ export interface GenerateResult {
    */
   readonly overlayBoundary: readonly OverlayBoundaryFinding[];
   /**
+   * Every Organization or Project reference of an overlay module that its
+   * `merge.participates` does not declare (issue #1984). Warnings: printed,
+   * and the run still exits 0.
+   */
+  readonly overlayMerge: readonly OverlayMergeWarning[];
+  /**
    * The release modules this run declared (or, on a dry run, would declare)
    * because an installed module needs them — see the file header.
    */
@@ -258,6 +265,11 @@ export interface GenerateResult {
    * (`specs/190-overlay-full-modules/` FR-085). Empty with no admin member.
    */
   readonly palette: readonly DeploymentPaletteCoverage[];
+  /**
+   * The admin registries of a deployment no longer under `apps/`, absolute: removed,
+   * or on a dry run to be removed (issue #1959).
+   */
+  readonly orphanRegistries: readonly string[];
   /**
    * The admin-forms analysis over the installed packages and each deployment's
    * overlay modules (`specs/193-admin-form-extensions/` FR-012). Empty with no
@@ -385,6 +397,7 @@ export async function runGenerate(options: GenerateOptions = {}): Promise<Genera
   // design system resolve, so a headless instance is a tree this command must
   // still be able to serve.
   let palette: readonly DeploymentPaletteCoverage[] = [];
+  let orphanRegistries: readonly string[] = [];
   let adminForms: readonly AdminFormsJudgement[] = [];
   try {
     const contributions = collectAdminContributions(scan.packages);
@@ -398,6 +411,7 @@ export async function runGenerate(options: GenerateOptions = {}): Promise<Genera
       if (error instanceof OverlayAdminInputError) throw new GenerateInputError(error.message);
       throw error;
     }
+    orphanRegistries = overlayAdmin.orphans;
     palette = await instancePaletteCoverage(root, scan.packages);
     adminForms = await instanceAdminForms(root, scan.packages, firstPartyModulePairs(options));
     artefacts.push(
@@ -558,7 +572,9 @@ export async function runGenerate(options: GenerateOptions = {}): Promise<Genera
   // deployment on disk for the same reason: a client's tree holds them all, and an
   // edge into another deployment is one of the findings. Nothing is written for it;
   // its findings are printed and refuse the run after the artefacts are on disk.
-  const overlayBoundary = analyzeOverlayBoundary(overlayBoundaryInputUnder(root)).findings;
+  const overlaySources = overlayBoundaryInputUnder(root);
+  const overlayBoundary = analyzeOverlayBoundary(overlaySources).findings;
+  const overlayMerge = overlayMergeWarnings(overlaySources.sources);
 
   // No member and no deployment is a workspace this command has anything to do
   // with, and a run that wrote nothing and said it succeeded is the silent green
@@ -592,6 +608,9 @@ export async function runGenerate(options: GenerateOptions = {}): Promise<Genera
   }
 
   if (options.dryRun !== true) {
+    // Before the writes: where names differ only in case, an orphan and its successor
+    // are one file, and removing it afterwards would take the new one away.
+    for (const orphan of orphanRegistries) rmSync(orphan);
     for (const artefact of artefacts) {
       mkdirSync(dirname(artefact.path), { recursive: true });
       writeFileSync(artefact.path, artefact.content, 'utf8');
@@ -613,11 +632,13 @@ export async function runGenerate(options: GenerateOptions = {}): Promise<Genera
     swept,
     divergence,
     overlayBoundary,
+    overlayMerge,
     declared: release.declared,
     unlisted: release.unlisted,
     releaseIndexError: release.releaseIndexError,
     packageAdmit: packageAdmitFindings(scan, firstPartyModulePairs(options)),
     palette,
+    orphanRegistries,
     adminForms,
     dryRun: options.dryRun === true,
   };
@@ -889,6 +910,12 @@ export function generateReport(result: GenerateResult): readonly string[] {
         `${artefact.label}`,
     ),
   );
+  for (const orphan of result.orphanRegistries) {
+    lines.push(
+      `${result.dryRun ? 'would remove' : 'removed'} ${relative(result.root, orphan)} — the admin ` +
+        `registry of a deployment that is no longer under apps/`,
+    );
+  }
   if (result.swept.length > 0) {
     lines.push(
       `removed ${String(result.swept.length)} module reference page(s) no installed module ` +
@@ -941,6 +968,7 @@ export function generateReport(result: GenerateResult): readonly string[] {
         } — fails ${finding.failed.map((clause) => `[${clause}]`).join(' ')}`,
     );
   }
+  lines.push(...overlayMergeLines(result.overlayMerge));
   lines.push(...paletteReport(result.palette));
   lines.push(...adminFormsLines(result.adminForms));
   if (result.collected !== null) {

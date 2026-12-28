@@ -1,5 +1,6 @@
-import type { ReactNode } from 'react';
-import { DateInput, Label, Select } from '@endora-commerce/admin-kit/ui';
+import { useId, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
+import { Checkbox, DateInput, HelpTip, Label, Select } from '@endora-commerce/admin-kit/ui';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import type { OpportunityFilterParams } from '../api.js';
 import { AssigneeLookup, OrganizationLookup, SalesChannelLookup } from './LookupPickers.js';
@@ -22,6 +23,10 @@ export interface SharedOpportunityFilters {
   salesChannelId: string | null;
   createdFrom: string;
   createdTo: string;
+  /** `specs/224-crm-stalled-opportunities/` FR-032 — only the stalled ones. */
+  stalled: boolean;
+  /** Only the overdue ones. */
+  overdue: boolean;
 }
 
 export type AssigneeFilter = '' | 'me' | 'unassigned' | 'person';
@@ -37,6 +42,8 @@ export const NO_SHARED_FILTERS: SharedOpportunityFilters = {
   salesChannelId: null,
   createdFrom: '',
   createdTo: '',
+  stalled: false,
+  overdue: false,
 };
 
 export function hasSharedFilters(filters: SharedOpportunityFilters): boolean {
@@ -47,15 +54,24 @@ export function hasSharedFilters(filters: SharedOpportunityFilters): boolean {
     filters.tagIds.length > 0 ||
     filters.salesChannelId !== null ||
     filters.createdFrom !== '' ||
-    filters.createdTo !== ''
+    filters.createdTo !== '' ||
+    filters.stalled ||
+    filters.overdue
   );
 }
 
 /** One filter of {@link SharedOpportunityFilters}, the search aside — the search is the toolbar's own box. */
-export type SharedFilterKey = 'organization' | 'assignee' | 'tags' | 'salesChannel' | 'created';
+export type SharedFilterKey = 'organization' | 'assignee' | 'tags' | 'salesChannel' | 'created' | 'stall';
 
 /** Every shared filter, in the order a screen's *More filters* panel lists those it folds away. */
-export const SHARED_FILTER_KEYS: readonly SharedFilterKey[] = ['organization', 'assignee', 'tags', 'salesChannel', 'created'];
+export const SHARED_FILTER_KEYS: readonly SharedFilterKey[] = [
+  'organization',
+  'assignee',
+  'tags',
+  'salesChannel',
+  'created',
+  'stall',
+];
 
 /** Whether one shared filter narrows the list. "A person" with nobody chosen yet narrows nothing. */
 export function sharedFilterActive(filters: SharedOpportunityFilters, key: SharedFilterKey): boolean {
@@ -70,6 +86,8 @@ export function sharedFilterActive(filters: SharedOpportunityFilters, key: Share
       return filters.salesChannelId !== null;
     case 'created':
       return filters.createdFrom !== '' || filters.createdTo !== '';
+    case 'stall':
+      return filters.stalled || filters.overdue;
   }
 }
 
@@ -83,13 +101,13 @@ export function hiddenSharedFilterCount(filters: SharedOpportunityFilters, prima
 }
 
 /** The filters the board's toolbar always shows beside the search (issue #1505, WORK-05). */
-export const BOARD_PRIMARY_FILTERS: readonly SharedFilterKey[] = ['assignee', 'organization'];
+export const BOARD_PRIMARY_FILTERS: readonly SharedFilterKey[] = ['assignee', 'organization', 'stall'];
 /** The board's other shared filters, behind *More filters* with the card-field filters. */
 export const BOARD_MORE_FILTERS: readonly SharedFilterKey[] = SHARED_FILTER_KEYS.filter(
   (key) => !BOARD_PRIMARY_FILTERS.includes(key),
 );
 /** The shared filter the list's toolbar shows beside the search, its state and its status (issue #1505). */
-export const LIST_PRIMARY_FILTERS: readonly SharedFilterKey[] = ['assignee'];
+export const LIST_PRIMARY_FILTERS: readonly SharedFilterKey[] = ['assignee', 'stall'];
 /** The list's other shared filters, behind *More filters* with the custom-field filters. */
 export const LIST_MORE_FILTERS: readonly SharedFilterKey[] = SHARED_FILTER_KEYS.filter(
   (key) => !LIST_PRIMARY_FILTERS.includes(key),
@@ -111,6 +129,8 @@ export function sharedFilterParams(filters: SharedOpportunityFilters): Opportuni
     ...(filters.salesChannelId ? { salesChannelId: filters.salesChannelId } : {}),
     ...(filters.createdFrom ? { createdFrom: filters.createdFrom } : {}),
     ...(filters.createdTo ? { createdTo: filters.createdTo } : {}),
+    ...(filters.stalled ? { stalled: true } : {}),
+    ...(filters.overdue ? { overdue: true } : {}),
   };
 }
 
@@ -127,6 +147,11 @@ export interface OpportunityFilterFieldsProps {
    * organization"). `panel`: a labelled cell of the *More filters* panel.
    */
   placement: 'toolbar' | 'panel';
+  /**
+   * The stalled route (`specs/224-crm-stalled-opportunities/` FR-034): *Stalled only* is the
+   * route itself, so in its place is a link to the whole list — this address.
+   */
+  allOpportunitiesHref?: string;
 }
 
 /**
@@ -145,6 +170,8 @@ export function OpportunityFilterFields(props: OpportunityFilterFieldsProps): Re
   const { idPrefix, filters, onChange, only, placement } = props;
   const t = useTranslation('crm');
   const inRow = placement === 'toolbar';
+  /** Names the help tip beside *Stalled only* — "More information: Stalled only". */
+  const stalledLabelId = `${useId()}-stalled`;
 
   /** A control under its visible label in the panel; on its own, named by `aria-label`, in the row. */
   const cell = (key: string, label: ReactNode, control: ReactNode, rowClassName: string): ReactNode =>
@@ -263,6 +290,44 @@ export function OpportunityFilterFields(props: OpportunityFilterFieldsProps): Re
                 onChange={(picked): void => onChange({ createdTo: picked })}
               />
             </div>
+          </div>
+        );
+      case 'stall':
+        // Two toggles, each its own label: a checkbox's name is its words (`contracts/admin-ui.md` §2).
+        // What a day is is said here, once per screen, behind a focusable ⓘ (OQ-2).
+        return (
+          <div key={key} className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <span className="flex items-center gap-1.5">
+              {props.allOpportunitiesHref === undefined ? (
+                <label className="flex min-h-11 items-center gap-2 text-sm sm:min-h-9">
+                  <Checkbox
+                    checked={filters.stalled}
+                    onChange={(event): void => onChange({ stalled: event.target.checked })}
+                  />
+                  <span id={stalledLabelId}>{t('opportunity.list.filter.stalled')}</span>
+                </label>
+              ) : (
+                <>
+                  <Link
+                    to={props.allOpportunitiesHref}
+                    className="inline-flex min-h-11 items-center rounded-sm text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-9"
+                  >
+                    {t('opportunity.stalled.showAll')}
+                  </Link>
+                  <span id={stalledLabelId} hidden>
+                    {t('opportunity.list.filter.stalled')}
+                  </span>
+                </>
+              )}
+              <HelpTip subjectId={stalledLabelId}>{t('opportunity.stall.tooltip')}</HelpTip>
+            </span>
+            <label className="flex min-h-11 items-center gap-2 text-sm sm:min-h-9">
+              <Checkbox
+                checked={filters.overdue}
+                onChange={(event): void => onChange({ overdue: event.target.checked })}
+              />
+              {t('opportunity.list.filter.overdue')}
+            </label>
           </div>
         );
     }

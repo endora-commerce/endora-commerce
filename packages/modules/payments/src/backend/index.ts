@@ -41,7 +41,7 @@ import { PaymentReferenceService } from './services/payment-reference-port.js';
 import { PaymentPlacementApplyService } from './services/payment-placement-apply-port.js';
 import type { PaymentPlacementApplyPort } from '@endora-commerce/mod-orders/ports';
 import { PaymentRefundProvider } from './services/payment-refund.js';
-import { PaymentRefundLedger } from './services/payment-refund-ledger.js';
+import { PAYMENT_ERASE_STATEMENT_REASON_ACTION, PaymentRefundLedger } from './services/payment-refund-ledger.js';
 import { gatewayRefundRegistry } from './services/registry-singleton.js';
 import { PaymentEmailNotifier } from './services/payment-email-notifier.js';
 import { resolvePaymentEmailRenderer } from './services/payment-email-renderer.js';
@@ -227,6 +227,7 @@ export function registerModule(ctx: ModuleContext): void {
    * already made for the same idempotency key. The bus is read per call, as
    * `credit_limits` reads it.
    */
+  const statementReasonErasure = ctx.erasureGrant(PAYMENT_ERASE_STATEMENT_REASON_ACTION);
   ctx.di.providePort<PaymentRefundPort>(
     'paymentRefundPort',
     ctx
@@ -235,7 +236,7 @@ export function registerModule(ctx: ModuleContext): void {
           new PaymentRefundProvider(
             lazyPort<OrderReadPort>(ctx, 'orderReadPort'),
             lazyPort<PaymentMethodReadPort>(ctx, 'paymentMethodReadPort'),
-            new PaymentRefundLedger(emFactory, () => ctx.cradle<PaymentsCradle>().commandBus),
+            new PaymentRefundLedger(emFactory, () => ctx.cradle<PaymentsCradle>().commandBus, statementReasonErasure),
           ),
       )
       .singleton(),

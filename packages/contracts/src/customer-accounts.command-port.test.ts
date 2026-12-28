@@ -34,6 +34,7 @@ describe('CustomerAccountCommandPort (186 US3)', () => {
       | 'setPreferredLanguage'
       | 'removeMember'
       | 'anonymize'
+      | 'recordHistoryRedaction'
     >();
   });
 
@@ -113,5 +114,15 @@ describe('CustomerAccountCommandPort (186 US3)', () => {
       (cutoff: Date) => Promise<CustomerAccountRecord[]>
     >();
     expectTypeOf<CustomerAccountReadPort['hasDueForAnonymization']>().toEqualTypeOf<(cutoff: Date) => Promise<boolean>>();
+  });
+
+  it('lists the anonymized accounts whose history older redaction rules erased, and records the rules version (#3585)', () => {
+    expectTypeOf<CustomerAccountReadPort['listDueForHistoryRedaction']>().toEqualTypeOf<
+      (version: number, limit: number) => Promise<CustomerAccountRecord[]>
+    >();
+    expectTypeOf<CustomerAccountReadPort['hasDueForHistoryRedaction']>().toEqualTypeOf<(version: number) => Promise<boolean>>();
+    expectTypeOf<CustomerAccountCommandPort['recordHistoryRedaction']>().toEqualTypeOf<
+      (id: string, version: number, options?: AggregateCommandOptions) => Promise<CustomerAccountRecord>
+    >();
   });
 });

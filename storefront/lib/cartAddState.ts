@@ -9,7 +9,8 @@
  */
 export type AddToCartResult =
   | { status: 'idle' }
-  | { status: 'success'; token: number }
+  /** `approvalWithdrawn`: the cart was approved, and adding to it withdrew the approval (issue #3633). */
+  | { status: 'success'; token: number; approvalWithdrawn?: boolean }
   | { status: 'error'; message: string };
 
 export const ADD_TO_CART_IDLE: AddToCartResult = { status: 'idle' };
