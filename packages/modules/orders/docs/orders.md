@@ -575,8 +575,7 @@ that fails announces nothing.
   order with no lines is `409 ORDER_CLONE_NO_LINES`; with `quote_requests` absent,
   the buyer's clone is refused `403 ORGANIZATION_PERMISSION_REQUIRED` and the
   operator's `503 MODULE_DISABLED`).
-  A line of a product sold in variants needs a variant the product still has
-  ([Products](./catalog.md)). A reorder and a buyer's copy leave out a line
+  A line of a product sold in variants needs a variant the product still has. A reorder and a buyer's copy leave out a line
   without one and name it in `unavailableItems` (`variant_required`,
   `variant_unavailable`); the order page says which products were left out and why
   before it leads on. A buyer's copy with no line left is refused with the same

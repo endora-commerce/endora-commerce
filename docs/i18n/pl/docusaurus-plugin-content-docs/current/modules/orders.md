@@ -544,8 +544,7 @@ złożenie zamówienia niczego nie ogłasza.
   (zamówienie bez pozycji daje `409 ORDER_CLONE_NO_LINES`; bez modułu `quote_requests` kopia
   kupującego jest odrzucana z `403 ORGANIZATION_PERMISSION_REQUIRED`, a kopia operatora z
   `503 MODULE_DISABLED`).
-  Pozycja produktu sprzedawanego w wariantach musi mieć wariant, który ten produkt nadal ma
-  ([Produkty](./catalog.md)). Ponowne zamówienie i kopia kupującego pomijają pozycję bez niego i
+  Pozycja produktu sprzedawanego w wariantach musi mieć wariant, który ten produkt nadal ma. Ponowne zamówienie i kopia kupującego pomijają pozycję bez niego i
   wymieniają ją w `unavailableItems` (`variant_required`, `variant_unavailable`); strona zamówienia
   podaje, które produkty pominięto i dlaczego, zanim poprowadzi dalej. Kopia kupującego, w której nie
   zostaje żadna pozycja, jest odrzucana z tymi samymi kodami co nowe zapytanie. Kopia operatora

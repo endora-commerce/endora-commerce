@@ -248,42 +248,34 @@ export function ProductCardActions(props: {
     addToCartLabel: props.addToCartMinimumLabel,
   });
 
-  const listButton = (
-    <WithTooltip label={labels.list}>
-      <button
-        type="button"
-        onClick={(): void => void toggleList()}
-        disabled={listState === 'busy'}
-        aria-pressed={inList}
-        className="icon-btn"
-        aria-label={labels.list}
-      >
-        <HeartIcon filled={inList} />
-      </button>
-    </WithTooltip>
-  );
-
-  if (props.needsVariant) {
-    const label = translate('card.chooseVariant');
-    return (
-      <div className="mt-[10px] flex flex-wrap gap-[6px]">
+  const chooseVariant = translate('card.chooseVariant');
+  return (
+    <div className="mt-[10px] flex flex-wrap gap-[6px]">
+      {props.needsVariant ? (
         <LocalizedAnchor
           href={`/p/${encodeURIComponent(props.productSlug)}#variants`}
           className="btn btn--outline btn--sm"
-          aria-label={`${label}: ${props.productName}`}
+          aria-label={`${chooseVariant}: ${props.productName}`}
         >
-          {label}
+          {chooseVariant}
         </LocalizedAnchor>
-        {/* On the list already: taking it off needs no variant. */}
-        {visible.list && inList ? listButton : null}
-      </div>
-    );
-  }
-
-  return (
-    <div className="mt-[10px] flex flex-wrap gap-[6px]">
-      {visible.list ? listButton : null}
-      {visible.quote ? (
+      ) : null}
+      {/* On the list already: taking it off needs no variant. */}
+      {visible.list && (!props.needsVariant || inList) ? (
+        <WithTooltip label={labels.list}>
+          <button
+            type="button"
+            onClick={(): void => void toggleList()}
+            disabled={listState === 'busy'}
+            aria-pressed={inList}
+            className="icon-btn"
+            aria-label={labels.list}
+          >
+            <HeartIcon filled={inList} />
+          </button>
+        </WithTooltip>
+      ) : null}
+      {visible.quote && !props.needsVariant ? (
         <WithTooltip label={labels.quote}>
           <button
             type="button"
@@ -295,7 +287,7 @@ export function ProductCardActions(props: {
           </button>
         </WithTooltip>
       ) : null}
-      {visible.cart ? (
+      {visible.cart && !props.needsVariant ? (
         <WithTooltip label={labels.cart}>
           <button
             type="button"
