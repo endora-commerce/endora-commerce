@@ -26,6 +26,8 @@ import {
   productReviewSummariesQuerySchema,
   productReviewSummariesResponseSchema,
   productReviewSummarySchema,
+  productReviewsListingResponseSchema,
+  productReviewsListingSchema,
   productReviewUpdateInputSchema,
   type ProductReviewImportReport,
   type ProductReviewImportRow,
@@ -199,6 +201,16 @@ describe('public review shapes (storefront-api.md §1, FR-034)', () => {
     expect(productReviewSummariesQuerySchema.parse({ productIds: `${PRODUCT_ID},${PRODUCT_ID}` })).toEqual({
       productIds: [PRODUCT_ID],
     });
+  });
+
+  it('the listing setting is one boolean, in the API envelope (#2973)', () => {
+    expect(productReviewsListingSchema.parse({ listingStars: true })).toEqual({ listingStars: true });
+    expect(productReviewsListingSchema.parse({ listingStars: false })).toEqual({ listingStars: false });
+    expect(productReviewsListingSchema.safeParse({}).success).toBe(false);
+    expect(productReviewsListingSchema.safeParse({ listingStars: 'true' }).success).toBe(false);
+    expect(productReviewsListingSchema.safeParse({ listingStars: true, offered: true }).success).toBe(false);
+    expect(productReviewsListingResponseSchema.parse({ data: { listingStars: false } })).toEqual({ data: { listingStars: false } });
+    expect(productReviewsListingResponseSchema.safeParse({ listingStars: false }).success).toBe(false);
   });
 
   it('a listing summary is a positive count and an average', () => {

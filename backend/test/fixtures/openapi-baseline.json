@@ -12103,6 +12103,15 @@
         }
       }
     },
+    "/api/v1/product-reviews/listing": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/product-reviews/products/{productId}": {
       "get": {
         "responses": {
