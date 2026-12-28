@@ -1170,7 +1170,7 @@ payment e-mail renderer registry (`payments/services/payment-email-renderer.ts`)
 — an adapter's `renderers.email` key overrides the platform default.
 
 An order that awaits a bank transfer has the way to pay under its payment method: the ready
-proforma's number, or else the seller's account from the invoice settings of the order's sales
+proforma's number (issued just before the e-mail where the shop issues it by itself, see *Invoices*), or else the seller's account from the invoice settings of the order's sales
 channel with the order's number as the title of the transfer, or else that the shop sends the
 details. `invoices` answers which over `orderTransferDetailsPort`; with that module off the e-mail
 says that the shop sends them. It is part of `order.paymentLine`, so an edited template that holds

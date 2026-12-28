@@ -9,7 +9,7 @@ import type {
 import { AuditLogService } from '@endora-commerce/platform/composition';
 import { AuditLogEntry, hashPassword } from '@endora-commerce/platform/kernel';
 import { setupTestDb, type TestDb } from '../../helpers/test-db.js';
-import { Address, CustomerAccount, CustomerAddress, Organization } from '../../helpers/package-entities.js';
+import { Address, CustomerAccount, type Organization } from '../../helpers/package-entities.js';
 import { seedAdHocOrganization } from '../../helpers/seed-organizations.js';
 import {
   customerAccountCommandsFor,
@@ -30,7 +30,6 @@ import { PersonalOrganizationService } from '../../../../packages/modules/organi
 // `specs/193-admin-form-extensions/` D-300.34 — the provisioning's body on a test's `em`; module-local, never exported.
 import { provisionOnEm } from '../../../../packages/modules/organizations/src/backend/services/personal-organization-provision.testing.js';
 import { toOrganizationRecord } from '../../../../packages/modules/organizations/src/backend/services/organization-details-port.js';
-import { AddressBookRetirementService } from '../../../../packages/modules/customers/src/backend/services/address-book-retirement-service.js';
 import { CustomerAuthorityService } from '../../../../packages/modules/customers/src/backend/services/customer-authority-service.js';
 import { CustomerDeletionService } from '../../../../packages/modules/customers/src/backend/services/customer-deletion-service.js';
 import { EventBus } from '@endora-commerce/platform/events';
@@ -42,17 +41,17 @@ import { transactionBoundCommandBus } from '../../helpers/sales-channels-service
  *
  * An address the customer deleted before the account was anonymised is a
  * soft-deleted row that still holds the street, the phone and the recipient's
- * name, and so is every row of the retired personal book (`customer_addresses`)
- * — the rows the retirement job moved, the ones the customer deleted, and a
- * refused one. Each owner scrubs its own table: `addresses` the Organization
- * book, through `anonymizeForOrganization`; `customers` its retired book. The
- * same fields get the same values as the live-row scrub (`'-'`, no phone, not
- * default, country kept); a row already soft-deleted keeps its `deletedAt`.
+ * name. `addresses` scrubs the Organization book through
+ * `anonymizeForOrganization`: the same fields get the same values as the
+ * live-row scrub (`'-'`, no phone, not default, country kept), and a row
+ * already soft-deleted keeps its `deletedAt`. (The rows of the retired personal
+ * book, `customer_addresses`, were scrubbed here too until
+ * `specs/173-b2c-address-book-merge/` release 2 dropped the table.)
  *
- * Both are driven through `sweep()`, and a second run changes nothing: no row,
- * no audit entry, no event.
+ * Driven through `sweep()`, and a second run changes nothing: no row, no audit
+ * entry, no event.
  */
-describe('Anonymization sweep — address rows the customer deleted, and the retired book (issue #927)', () => {
+describe('Anonymization sweep — address rows the customer deleted (issue #927)', () => {
   let db: TestDb;
   let em: EntityManager;
   let audit: AuditLogService;
@@ -136,16 +135,6 @@ describe('Anonymization sweep — address rows the customer deleted, and the ret
         anonymizedEvents.push(event.customerAccountId);
       },
     });
-    const retiredBook = new AddressBookRetirementService({
-      emFactory: () => em,
-      accounts: customerAccountPortsFor(() => em).read,
-      organizations: {
-        findByIds: async (ids) =>
-          (await em.find(Organization, { id: { $in: [...ids] } })).map(toOrganizationRecord),
-      },
-      addresses,
-      auditLog: audit,
-    });
     svc = new CustomerDeletionService(
       accounts,
       accountWrites,
@@ -153,7 +142,6 @@ describe('Anonymization sweep — address rows the customer deleted, and the ret
       new CustomerAuthorityService({ canSeeOrganization: async () => true }),
       addresses,
       async () => 365,
-      retiredBook,
       // Issue #920 — `carts`' step; this file seeds no cart.
       { anonymizeForCustomerAccount: async () => 0 },
       // Issue #928 — `email`'s step; this file seeds no delivery record.
@@ -162,7 +150,6 @@ describe('Anonymization sweep — address rows the customer deleted, and the ret
       {
         redaction: { redact: async () => ({ rowsInScope: 0, rowsChanged: 0, markerWritten: false }) },
         addressReads: { listIdsForOrganization: async () => [] },
-        retiredAddressBook: { listIdsForAccount: async () => [] },
       },
     );
   });
@@ -210,30 +197,6 @@ describe('Anonymization sweep — address rows the customer deleted, and the ret
     const account = await make();
     await make();
     return { account, organization };
-  }
-
-  /** One row of the retired personal book, written the way release 1 left it. */
-  async function retiredRow(
-    customerAccountId: string,
-    over: Partial<{
-      kind: 'delivery' | 'billing';
-      isDefault: boolean;
-      deletedAt: Date | null;
-      mergedIntoAddressId: string | null;
-      mergedAt: Date | null;
-      mergeRefusal: string | null;
-    }> = {},
-  ): Promise<string> {
-    const row = em.create(CustomerAddress, {
-      customerAccountId,
-      kind: 'delivery',
-      ...PERSONAL,
-      isDefault: false,
-      deletedAt: null,
-      ...over,
-    });
-    await em.persist(row).flush();
-    return row.id;
   }
 
   async function auditRowsFor(objectIds: readonly string[]): Promise<AuditLogEntry[]> {
@@ -292,53 +255,12 @@ describe('Anonymization sweep — address rows the customer deleted, and the ret
     for (const value of [...SEEDED, c.organizationId]) expect(serialised).not.toContain(value);
   });
 
-  it('I-927-2 — blanks every row of the retired personal book: moved, deleted by the customer, refused', async () => {
-    const c = await personalCustomer();
-    const moved = await retiredRow(c.id, {
-      kind: 'delivery',
-      deletedAt: new Date('2026-11-05T10:00:00.000Z'),
-      mergedIntoAddressId: randomUUID(),
-      mergedAt: new Date('2026-11-05T10:00:00.000Z'),
-    });
-    const deletedEarlier = await retiredRow(c.id, { kind: 'billing', deletedAt: new Date('2025-01-02T03:04:05.000Z') });
-    const refused = await retiredRow(c.id, { kind: 'delivery', isDefault: true, mergeRefusal: 'DICTIONARY_ENTRY_INACTIVE' });
-    const ids = [moved, deletedEarlier, refused];
-
-    await accountWrites.softDelete(c.id);
-    expect(await sweepFor([c.id], after(60_000))).toEqual([c.id]);
-
-    em.clear();
-    for (const id of ids) expectBlanked(await em.findOneOrFail(CustomerAddress, { id }));
-    expect((await em.findOneOrFail(CustomerAddress, { id: deletedEarlier })).deletedAt!.toISOString()).toBe(
-      '2025-01-02T03:04:05.000Z',
-    );
-    // Provenance and the refusal code are not personal data and stay.
-    expect((await em.findOneOrFail(CustomerAddress, { id: moved })).mergedIntoAddressId).not.toBeNull();
-    expect((await em.findOneOrFail(CustomerAddress, { id: refused })).mergeRefusal).toBe('DICTIONARY_ENTRY_INACTIVE');
-
-    const entries = await em.find(AuditLogEntry, { action: 'customer_address.anonymized', objectId: { $in: ids } });
-    expect(entries.map((e) => e.objectId).sort()).toEqual([...ids].sort());
-    const byId = new Map(entries.map((e) => [e.objectId, e]));
-    expect(byId.get(moved)!.stateBefore).toEqual({ kind: 'delivery', wasDeleted: true });
-    expect(byId.get(deletedEarlier)!.stateBefore).toEqual({ kind: 'billing', wasDeleted: true });
-    expect(byId.get(refused)!.stateBefore).toEqual({ kind: 'delivery', wasDeleted: false });
-    for (const entry of entries) expect(entry.actorAdminUserId ?? null).toBeNull();
-    const serialised = JSON.stringify(entries.map((e) => [e.stateBefore, e.stateAfter]));
-    for (const value of [...SEEDED, c.id]) expect(serialised).not.toContain(value);
-
-    expect(announcedFor(c.id)).toEqual([c.id]);
-  });
-
   it('I-927-3 — a second sweep changes no row, writes no audit entry and announces nothing', async () => {
     const c = await personalCustomer();
     const live = await addresses.createAddress(c.organizationId, { ...PERSONAL, kind: 'delivery' });
     const removed = await addresses.createAddress(c.organizationId, { ...PERSONAL, kind: 'billing' });
     await addresses.deleteAddress(c.organizationId, removed.id);
-    const retired = [
-      await retiredRow(c.id, { deletedAt: new Date('2025-01-02T03:04:05.000Z') }),
-      await retiredRow(c.id, { kind: 'billing' }),
-    ];
-    const objectIds = [c.id, c.organizationId, live.id, removed.id, ...retired];
+    const objectIds = [c.id, c.organizationId, live.id, removed.id];
 
     await accountWrites.softDelete(c.id);
     expect(await sweepFor([c.id], after(60_000))).toEqual([c.id]);
@@ -347,13 +269,12 @@ describe('Anonymization sweep — address rows the customer deleted, and the ret
       addresses: (await em.find(Address, { id: { $in: [live.id, removed.id] } }, { orderBy: { id: 'asc' } })).map((a) => ({
         ...a,
       })),
-      retired: (await em.find(CustomerAddress, { id: { $in: retired } }, { orderBy: { id: 'asc' } })).map((a) => ({ ...a })),
     });
     const first = await snapshot();
     // The first run did the whole scrub, so the second has nothing to do.
-    for (const row of [...first.addresses, ...first.retired]) expectBlanked(row);
+    for (const row of first.addresses) expectBlanked(row);
     const firstAudit = (await auditRowsFor(objectIds)).map((e) => e.id);
-    // One entry for each of the account, the organisation and the four address rows.
+    // One entry for each of the account, the organisation and the two address rows.
     expect(
       (await auditRowsFor(objectIds)).filter((e) => e.action.endsWith('.anonymized')).map((e) => e.objectId).sort(),
     ).toEqual([...objectIds].sort());
@@ -366,18 +287,16 @@ describe('Anonymization sweep — address rows the customer deleted, and the ret
     expect(announcedFor(c.id)).toEqual([c.id]);
   });
 
-  it("I-927-4 — a company member's retired rows are blanked; the company's own addresses are not touched", async () => {
+  it("I-927-4 — a company member's anonymisation leaves the company's own addresses untouched", async () => {
     const { account, organization } = await companyMember();
     const companyLive = await addresses.createAddress(organization.id, { ...PERSONAL, kind: 'delivery' });
     const companyRemoved = await addresses.createAddress(organization.id, { ...PERSONAL, kind: 'billing' });
     await addresses.deleteAddress(organization.id, companyRemoved.id);
-    const retired = await retiredRow(account.id, { deletedAt: new Date('2025-01-02T03:04:05.000Z') });
 
     await accountWrites.softDelete(account.id);
     expect(await sweepFor([account.id], after(60_000))).toEqual([account.id]);
 
     em.clear();
-    expectBlanked(await em.findOneOrFail(CustomerAddress, { id: retired }));
     for (const id of [companyLive.id, companyRemoved.id]) {
       expect(await em.findOneOrFail(Address, { id })).toMatchObject({ street: PERSONAL.street, recipientName: PERSONAL.recipientName });
     }

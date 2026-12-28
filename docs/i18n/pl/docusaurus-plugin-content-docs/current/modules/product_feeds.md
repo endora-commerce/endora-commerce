@@ -127,8 +127,12 @@ który nie jest niczyim kupującym, więc żadna cena kontraktowa organizacji an
 niego nie trafia. Każdy produkt jest wyceniany dla ilości 1, w walucie feedu, przez cenniki (moduł
 `price_lists`): jego cena bazowa albo cena z cennika katalogowego dla wszystkich w kanale, albo cena
 promocyjna, gdy jest niższa. Produkt bez ceny w walucie feedu jest pomijany z powodem
-`missing_price`. Pozycje feedu to produkty: produkt z wariantami jest publikowany w cenie samego
-produktu, a nie osobno dla każdego wariantu.
+`missing_price`.
+
+Szablon, który ma **jedną pozycję na wariant**, tak jak szablony Google i Meta, publikuje każdy
+wariant w jego własnej cenie: tej, którą pokazuje strona produktu po wybraniu tego wariantu. Wariant
+bez ceny jest pomijany z powodem `missing_price`, a pozostałe warianty produktu zostają. Szablon z jedną
+pozycją na produkt publikuje cenę samego produktu.
 
 Cena jest zapisywana z dwoma miejscami po przecinku. Feed brutto — domyślna prezentacja — dolicza
 do ceny netto stawkę podatku kraju podatkowego feedu i zaokrągla dokładny wynik połówkowo w górę:
@@ -185,8 +189,9 @@ edycji feedów produktowych; bez niego pole wyboru jest wyłączone i mówi, kt�
 Pole wyboru odczytuje `GET /api/v1/admin/product-feeds/:id/price-book-options` (`product_feeds:read`
 i `price_lists:read`): każdy cennik w walucie feedu, a także przypięty cennik niezależnie od waluty,
 każdy z `unpublishableReason` (`null`, gdy by publikował). Przypięty feed publikuje wtedy własne linie tego cennika — ceny stałe oraz procenty i
-korekty liczone od ceny katalogowej, jaką kanał naliczałby bez tego cennika — a **produkt, którego
-cennik nie wycenia, nie trafia do feedu**. Cennik cen bazowych publikuje swoje ceny bazowe.
+korekty liczone od ceny katalogowej, jaką kanał naliczałby bez tego cennika — a **produkt ani wariant,
+którego cennik nie wycenia, nie trafia do feedu**. Wariant dostaje własny wiersz cennika, a gdy go nie
+ma, wiersze cennika dla swojego produktu, liczone od ceny katalogowej wariantu. Cennik cen bazowych publikuje swoje ceny bazowe.
 Przypięty cennik jest publikowany **tylko wtedy, gdy w chwili generowania obowiązuje kogokolwiek w
 kanale feedu**:
 
@@ -209,7 +214,8 @@ nie jest dalej udostępniany. Wycofany plik nie jest usuwany: nadal można go po
 które go utworzyło, a zwykła retencja usuwa go po następnej publikacji. Dopóki ostatnim
 generowaniem feedu jest wycofanie, strona feedu informuje, że plik został wycofany. Liczba
 dopasowań w *Criteria* i kryterium zakresu cen korzystają z tych samych cen, które opublikuje
-następne generowanie.
+następne generowanie, odczytanych dla samego produktu: w feedzie z jedną pozycją na wariant kryterium
+wybiera produkty według ceny produktu, a wybrany produkt ma w feedzie każdy wariant z ceną.
 
 ### Mapowanie kategorii (Google i Meta)
 
@@ -766,11 +772,13 @@ repozytorium nie może nigdzie wysłać katalogu z cenami.
 
 Generowanie nigdy nie czyta tabel innego modułu. Feed nieprzypięty wycenia każdą partię jednym
 wywołaniem `resolveLinePrices` portu `pricingService` modułu `price_lists`, jako gość
-(`organization: null`, `customerGroupId: null`), w kanale i walucie feedu, dla ilości 1, bez
-wariantu. Feed przypięty czyta `namedListPrices({ priceListId, currencyCode, productIds,
-salesChannelId })` — wiersze cennika inne niż wiersze wariantów, przy ilości 1, liczone od ceny
-katalogowej gościa w kanale wyliczonej **bez przypiętego cennika**; produktu, którego cennik nie
-wycenia, nie ma w odpowiedzi (`services/named-list-price-resolver.ts`). Odpowiedź jest pusta, dopóki
+(`organization: null`, `customerGroupId: null`), w kanale i walucie feedu, dla ilości 1: jedna
+linia na wariant, gdy szablon ma pozycje wariantów, a w przeciwnym razie jedna na produkt. Feed
+przypięty czyta `namedListPrices({ priceListId, currencyCode, productIds, variantIds,
+salesChannelId })` — wiersze cennika przy ilości 1, liczone od ceny katalogowej gościa w kanale
+wyliczonej **bez przypiętego cennika**, pod identyfikatorem produktu i każdego wariantu
+z `variantIds`; produktu ani wariantu, którego cennik nie wycenia, nie ma w odpowiedzi
+(`services/named-list-price-resolver.ts`). Odpowiedź jest pusta, dopóki
 cennik nie jest publikowany: `namedListPublishability({ priceListId, currencyCode, salesChannelId })`
 w tym samym `FeedPricingPort` (`plugin.ts`) mówi, czy jest, a jeśli nie — dlaczego, jednym z powodów
 `pinnedPriceBookUnpublishableReasonSchema` z `@endora-commerce/contracts` (`not_found`,

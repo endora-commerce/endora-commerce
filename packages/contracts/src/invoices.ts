@@ -376,7 +376,15 @@ export type OrderTransferDetails = z.infer<typeof orderTransferDetailsSchema>;
  * sends the details.
  */
 export interface OrderTransferDetailsPort {
-  forOrder(order: Pick<OrderRecord, 'id' | 'businessId' | 'salesChannelId'>): Promise<OrderTransferDetails>;
+  forOrder(
+    order: Pick<OrderRecord, 'id' | 'businessId' | 'salesChannelId'>,
+    /**
+     * Issue #3448 — `placed`: the order has just been placed and has committed. Where the shop
+     * issues the proforma of such orders by itself, it is issued first and named. That it could
+     * not be issued never makes the call throw.
+     */
+    options?: { readonly placed?: boolean },
+  ): Promise<OrderTransferDetails>;
 }
 
 /** `GET /api/v1/orders/:id/transfer-details`; `null` when the order awaits no transfer of this buyer. */
@@ -1049,3 +1057,17 @@ export const deferredInvoiceSchema = z.object({
 export type DeferredInvoice = z.infer<typeof deferredInvoiceSchema>;
 export const deferredInvoiceResponseSchema = z.object({ data: deferredInvoiceSchema.nullable() });
 export type DeferredInvoiceResponse = z.infer<typeof deferredInvoiceResponseSchema>;
+
+/** What the seller's data lacks for a proforma the shop issues by itself (issue #3448). */
+export const proformaMissingDataSchema = z.enum(['tax_id', 'company_data', 'bank_account']);
+export type ProformaMissingData = z.infer<typeof proformaMissingDataSchema>;
+
+/**
+ * `GET /api/v1/admin/orders/:orderId/proforma-on-order` — why the shop issued no proforma for an
+ * order it issues one for by itself: the seller's data `missing` in the order's sales channel.
+ * `null` when nothing is missing, or the order is to have no such proforma.
+ */
+export const proformaOnOrderResponseSchema = z.object({
+  data: z.object({ missing: z.array(proformaMissingDataSchema).min(1) }).nullable(),
+});
+export type ProformaOnOrderResponse = z.infer<typeof proformaOnOrderResponseSchema>;

@@ -178,6 +178,9 @@ function sidebarHrefs(): (string | null)[] {
 
 /** The admin's own unknown-path answer, rendered by `ModuleRoute`'s gate. */
 const notFoundIsRendered = (): boolean => screen.queryAllByText(/app\.notFound/).length > 0;
+// Issue #3555: a screen of a module that is on, withheld by permission, names the permission
+// it needs instead of answering "not found".
+const noAccessIsRendered = (): boolean => screen.queryAllByText(/app\.noAccess\./).length > 0;
 
 /** Every route the module declares, in its own declaration order. */
 const ROUTES: readonly string[] = [
@@ -223,7 +226,7 @@ describe('product_feeds owns its admin surface', () => {
       await waitFor(() =>
         expect(screen.queryAllByText(/app\.moduleScreenLoading/).length === 0).toBe(true),
       );
-      expect(notFoundIsRendered(), `${path} must resolve to a screen`).toBe(false);
+      expect(notFoundIsRendered() || noAccessIsRendered(), `${path} must resolve to a screen`).toBe(false);
       rendered.unmount();
     }
   });
@@ -261,7 +264,7 @@ describe('product_feeds owns its admin surface', () => {
 
     for (const path of ROUTES) {
       const rendered = renderAt(path);
-      await waitFor(() => expect(notFoundIsRendered()).toBe(true));
+      await waitFor(() => expect(noAccessIsRendered()).toBe(true));
       rendered.unmount();
     }
   });
@@ -278,7 +281,7 @@ describe('product_feeds owns its admin surface', () => {
     shell.unmount();
 
     const rendered = renderAt('/product-feeds');
-    await waitFor(() => expect(notFoundIsRendered()).toBe(true));
+    await waitFor(() => expect(noAccessIsRendered()).toBe(true));
     rendered.unmount();
   });
 
@@ -298,7 +301,7 @@ describe('product_feeds owns its admin surface', () => {
     await waitFor(() =>
       expect(screen.queryAllByText(/app\.moduleScreenLoading/).length === 0).toBe(true),
     );
-    expect(notFoundIsRendered()).toBe(false);
+    expect(notFoundIsRendered() || noAccessIsRendered()).toBe(false);
     deepLink.unmount();
   });
 
