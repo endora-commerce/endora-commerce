@@ -501,6 +501,9 @@ export const account = defineMessages({
     'account.orgCart.rejecting': 'Rejecting…',
     'account.orgCart.couponDropped':
       'The coupon {code} on this cart stopped applying after the approval, so the amount to pay no longer includes its discount. The cart needs a new decision.',
+    'account.orgCart.pricesUpdated': 'Prices in this cart changed after the approval. The cart needs a new decision.',
+    'account.orgCart.changed':
+      'The cart changed after it was approved, so the approval was withdrawn. You will be asked again when its owner sends it.',
     'account.orgCart.notPending': 'This cart is not awaiting approval, so there is nothing to decide.',
     'account.orgCart.ownCart': 'This is your own cart: another member allowed to approve carts answers it.',
     'account.orgCart.done.approved': 'The cart was approved. Its owner can now place the order.',
@@ -1545,6 +1548,9 @@ export const account = defineMessages({
     'account.orgCart.rejecting': 'Odrzucanie…',
     'account.orgCart.couponDropped':
       'Kupon {code} w tym koszyku przestał obowiązywać po akceptacji, więc kwota do zapłaty nie uwzględnia już jego rabatu. Koszyk wymaga nowej decyzji.',
+    'account.orgCart.pricesUpdated': 'Ceny w tym koszyku zmieniły się po akceptacji. Koszyk wymaga nowej decyzji.',
+    'account.orgCart.changed':
+      'Koszyk zmienił się po akceptacji, więc akceptacja została wycofana. Dostaniesz nową prośbę, gdy właściciel wyśle go ponownie.',
     'account.orgCart.notPending': 'Ten koszyk nie oczekuje na akceptację, więc nie ma tu nic do zdecydowania.',
     'account.orgCart.ownCart': 'To Twój własny koszyk: odpowie na niego inny członek, który może akceptować koszyki.',
     'account.orgCart.done.approved': 'Koszyk został zaakceptowany. Jego właściciel może teraz złożyć zamówienie.',

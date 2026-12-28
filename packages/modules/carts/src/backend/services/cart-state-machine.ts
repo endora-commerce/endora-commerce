@@ -65,9 +65,9 @@ export function nextApprovalState(
 
     case 'buyer_mutation':
       // Re-arm rule: any buyer-driven mutation on an `approved` cart
-      // silently drops it back to `pending`. Any other state is a no-op
+      // withdraws the approval; the buyer submits again. Any other state is a no-op
       // (the service short-circuits before calling).
-      if (from === 'approved') return { ok: true, next: 'pending' };
+      if (from === 'approved') return { ok: true, next: 'not_required' };
       return { ok: false, reason: 'not_applicable' };
 
     case 'policy_off':
@@ -120,8 +120,8 @@ export function derivePrimaryCta(input: {
 }
 
 /**
- * `true` when an `approved` cart should be silently re-armed to
- * `pending` because the buyer just mutated it. Lives here so the
+ * `true` when an `approved` cart's approval is withdrawn because the
+ * buyer just mutated it. Lives here so the
  * various write paths (add / update / remove / coupon apply / coupon
  * clear) all agree on the same rule.
  */

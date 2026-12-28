@@ -2980,6 +2980,30 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       '`orders` only reports the stamp through `OrderReturnContextPort` — so `returns` owns ' +
       'the sentence, and its `createCase` is the one raise site.',
   },
+  RETURN_WITHDRAWAL_UNAVAILABLE: {
+    to: 'returns',
+    reason:
+      'Minted by issue #905 for the withdrawal function: the order is outside it, with the reason in ' +
+      '`details.reason`. `returns` classifies a withdrawal and its `submitWithdrawal` is the one raise site.',
+  },
+  RETURN_WITHDRAWAL_CANCELLED: {
+    to: 'returns',
+    reason:
+      'Minted by issue #905 for a submission key whose withdrawal was cancelled since. The noun is ' +
+      'the return case, and `returns` alone reads its status and its key.',
+  },
+  RETURN_WITHDRAWAL_SUBMISSION_ID_USED: {
+    to: 'returns',
+    reason: 'Minted by issue #905 for a submission id used already for other content. The noun is the withdrawal, which `returns` owns, and `returns` raises it.',
+  },
+  RETURN_WITHDRAWAL_CUSTOMER_ONLY: {
+    to: 'returns',
+    reason: 'Minted by issue #905 for a statement sent or cancelled from a support session. The noun is the withdrawal, which `returns` owns, and `returns` raises it.',
+  },
+  RETURN_WITHDRAWAL_RATE_LIMITED: {
+    to: 'returns',
+    reason: 'Minted by issue #905 for the withdrawal route’s own limit per account. The noun is the withdrawal, which `returns` owns, and `returns` raises it.',
+  },
   CUSTOM_FIELD_FILTER_UNAVAILABLE: {
     to: 'custom_fields',
     reason:
