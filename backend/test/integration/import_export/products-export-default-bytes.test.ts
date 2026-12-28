@@ -8,15 +8,16 @@ import { scopedValuesFixture, type ScopedValuesFixture } from '../../helpers/sco
 
 /**
  * Spec 216 (coordinator ruling 2026-12-23, option A; `contracts/products-csv-seo.md` §6) — SEO columns
- * and the byte order mark are asked for:
+ * are asked for:
  *
- * - the default products export is the file as before 216, with `seo` on and with `seo` off: no byte
- *   order mark, no SEO column, byte for byte the same as `?columns=catalog`, and this file's rows
- *   exactly as the pre-216 export wrote them (fixed columns, then `name@<channel>`);
- * - `?columns=seo` and `?columns=all` start with a byte order mark and carry the SEO columns;
- * - the import accepts each of the three files with and without a byte order mark.
+ * - the default products export has no SEO column, with `seo` on and with `seo` off, is byte for byte
+ *   the same as `?columns=catalog`, and holds this file's rows exactly as the pre-216 export wrote
+ *   them (fixed columns, then `name@<channel>`);
+ * - `?columns=seo` and `?columns=all` carry the SEO columns;
+ * - every one of them starts with a UTF-8 byte order mark (issue #3046),
+ *   and the import accepts each of the three files with and without it.
  */
-describe('216 — the default products export is unchanged; SEO columns and the BOM are asked for', () => {
+describe('216 — the default products export is unchanged; SEO columns are asked for', () => {
   let h: BackendServerHandle;
   let fx: ScopedValuesFixture;
   let channel: string;
@@ -76,11 +77,11 @@ describe('216 — the default products export is unchanged; SEO columns and the 
     const on = await exportRaw();
     const catalog = await exportRaw('catalog');
     const off = await withModuleOff('seo', 'deactivated', () => exportRaw());
-    expect(on.subarray(0, 3).equals(Buffer.from([0xef, 0xbb, 0xbf]))).toBe(false);
+    expect(on.subarray(0, 3).equals(Buffer.from([0xef, 0xbb, 0xbf]))).toBe(true);
     expect(on.equals(catalog)).toBe(true);
     expect(on.equals(off)).toBe(true);
     const text = on.toString('utf8');
-    expect(text.startsWith('id,sku,slug,type,status,visibility,name,description,minOrderQuantity,returnable')).toBe(true);
+    expect(text.startsWith('\uFEFFid,sku,slug,type,status,visibility,name,description,minOrderQuantity,returnable')).toBe(true);
     expect(text).not.toContain('seo:');
     // This file's rows as the pre-216 export wrote them: the fixed Global columns, then `name@<channel>`.
     const { header, rows } = mine(text);
@@ -110,7 +111,7 @@ describe('216 — the default products export is unchanged; SEO columns and the 
     for (const columns of ['catalog', 'seo', 'all']) {
       const { header, rows } = mine((await exportRaw(columns)).toString('utf8'));
       const csv = serializeCsv([header, ...rows]);
-      for (const payload of [csv, `\uFEFF${csv}`]) {
+      for (const payload of [csv, csv.slice(1)]) {
         const res = await h.app.inject({
           method: 'POST',
           url: `/api/v1/admin/import/products?profileId=${opted}`,
