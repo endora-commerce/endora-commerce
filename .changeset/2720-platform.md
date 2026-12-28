@@ -2,4 +2,4 @@
 "@endora-commerce/platform": minor
 ---
 
-`readRecordHistory` serves each entry's `callerSource`, and the new `readCallerSource` reads it for a module with a reader of its own. An entry recorded before 0.116.0 carries the code as `stateAfter.source`; it is served from there and left out of the state (#2720).
+`readRecordHistory` serves each entry's `callerSource`, the code the caller of the write named itself with. An entry recorded before 0.116.0 carries it as `stateAfter.source`; it is served from there, and the same value is not listed again as a changed field (#2720).
