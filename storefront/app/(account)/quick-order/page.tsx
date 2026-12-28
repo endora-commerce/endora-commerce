@@ -70,6 +70,16 @@ const QUERY_MAX = 120;
 /** A quote request's id — the only shape `?rfqId=` is looked up in. */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/**
+ * Issue #3386 — a preview row's controls in the storefront's own classes, as the members and roles
+ * rows have them (issue #663): a bordered field and outline buttons, each at the 44px touch floor
+ * (Fitts's Law, WCAG 2.5.8), *Remove* in the error ink and in its own column, away from *Update*.
+ */
+const ROW_QUANTITY_CLASS =
+  'h-touch w-[5rem] rounded-sm border border-line bg-surface px-[10px] font-mono text-[13px] text-fg hover:border-line-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--brand-600)]';
+const ROW_ACTION_CLASS = 'btn btn--outline btn--sm min-h-touch';
+const ROW_DESTRUCTIVE_CLASS = `${ROW_ACTION_CLASS} border-bad text-bad`;
+
 /** The id of the notice that says a preview is over the build limit; both build actions cite it. */
 const BUILD_LIMIT_NOTICE_ID = 'quick-order-build-limit';
 
@@ -603,7 +613,7 @@ function PreviewPanel({
                     <td>{r.sku}</td>
                     <td>{r.resolvedVariantSku ?? '—'}</td>
                     <td>
-                      <form action={updateQuantityAction} id={`qty-${r.line}`} noValidate>
+                      <form action={updateQuantityAction} id={`qty-${r.line}`} noValidate className="flex flex-nowrap items-center gap-2">
                         <input type="hidden" name="line" value={r.line} />
                         <input
                           type="number"
@@ -611,16 +621,20 @@ function PreviewPanel({
                           min={1}
                           max={LINE_QUANTITY_MAX}
                           defaultValue={r.quantity}
-                          style={{ width: 72 }}
+                          className={ROW_QUANTITY_CLASS}
                           aria-label={t('quickOrder.qtyFor').replace('{sku}', () => r.sku)}
                         />
-                        <button type="submit">{t('quickOrder.preview.update')}</button>
+                        <button type="submit" className={ROW_ACTION_CLASS}>
+                          {t('quickOrder.preview.update')}
+                        </button>
                       </form>
                     </td>
                     <td>
                       <form action={removeRecognizedAction}>
                         <input type="hidden" name="line" value={r.line} />
-                        <button type="submit">{t('quickOrder.preview.remove')}</button>
+                        <button type="submit" className={ROW_DESTRUCTIVE_CLASS}>
+                          {t('quickOrder.preview.remove')}
+                        </button>
                       </form>
                     </td>
                   </tr>

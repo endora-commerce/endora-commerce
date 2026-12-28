@@ -486,12 +486,12 @@ describe('organization pages — the shop language (issue #85)', () => {
       Page({ searchParams: Promise.resolve({ status: 'invited', email: 'ola@example.com' }) }),
     );
     expect(en).toContain('Invitation sent.');
-    expect(en).toContain('Name Email Role Actions');
+    expect(en).toContain('Person Role Actions');
     expect(en).toContain('Pending invitations');
     expect(en).toContain('Send invitation');
     expect(en).not.toMatch(POLISH_DIACRITIC);
     expect(pl).toContain('Zaproszenie zostało wysłane.');
-    expect(pl).toContain('Imię i nazwisko E-mail Rola Działania');
+    expect(pl).toContain('Osoba Rola Działania');
     expect(pl).toContain('Członek');
     expect(pl).toContain('Oczekujące zaproszenia');
     expect(pl).toContain('Wyślij zaproszenie');
