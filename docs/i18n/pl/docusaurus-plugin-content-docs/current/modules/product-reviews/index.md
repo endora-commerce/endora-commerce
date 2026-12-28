@@ -205,7 +205,8 @@ Moduł dodaje dwie pozycje w sekcji **Katalog** menu bocznego; obie można też 
   zgłoszeniem nadużycia, od najczęściej zgłaszanych.
 
 Listy można przeszukiwać po tytule, tekście i nazwie publicznej oraz filtrować według kanału
-sprzedaży, języka, weryfikacji, źródła i otwartych zgłoszeń. Na każdej zakładce poza *Oczekujące* można
+sprzedaży, języka, weryfikacji, źródła i otwartych zgłoszeń. W części *Więcej filtrów* jest też filtr
+według produktu, dla administratora z uprawnieniem **Wyświetlanie katalogu**. Na każdej zakładce poza *Oczekujące* można
 też filtrować i sortować według oceny; *Oczekujące* nie oferuje ani jednego, ani drugiego, więc kolejki
 nie da się przeglądać według oceny.
 
