@@ -23,8 +23,8 @@ const CUSTOMER = { b2b_session: 'stub-customer-session' };
 
 describe('an order from a quote is paid by the quote\'s payer (issue #3309)', () => {
   let h: BackendServerHandle;
-  /** Two linked payers, and a company X has no link to — as a head office named before the change. */
-  const payers = { y: '', z: '', unlinked: '' };
+  /** Two linked payers, one linked on its own terms, and a company X has no link to — as a head office named before the change. */
+  const payers = { y: '', z: '', ownTerms: '', unlinked: '' };
   const billing: Record<string, string> = {};
   const sql = <T = Record<string, unknown>>(statement: string, params: unknown[] = []) =>
     h.em().getConnection().execute(statement, params) as Promise<T[]>;
@@ -87,7 +87,7 @@ describe('an order from a quote is paid by the quote\'s payer (issue #3309)', ()
       payload: { scope: 'all', value: true },
     });
     expect(setting.statusCode, setting.body).toBe(200);
-    for (const key of ['y', 'z', 'unlinked'] as const) {
+    for (const key of ['y', 'z', 'ownTerms', 'unlinked'] as const) {
       payers[key] = await makeOrganization(h.em(), `Quote payer ${key}`);
       billing[payers[key]] = await makeAddress(h.em(), payers[key], 'billing');
       if (key === 'unlinked') continue;
@@ -95,7 +95,7 @@ describe('an order from a quote is paid by the quote\'s payer (issue #3309)', ()
         method: 'POST',
         url: `/api/v1/admin/organizations/${X}/related-payers`,
         cookies: ADMIN,
-        payload: { payerOrganizationId: payers[key] },
+        payload: { payerOrganizationId: payers[key], ...(key === 'ownTerms' ? { commercialTerms: 'payer' } : {}) },
       });
       expect(link.statusCode, link.body).toBe(201);
     }
@@ -141,6 +141,36 @@ describe('an order from a quote is paid by the quote\'s payer (issue #3309)', ()
     expect(await previewedPayer()).toEqual({ payerOrganizationId: payers.unlinked, refusal: 'not_usable' });
     await expectRefused(payers.unlinked, 'not_usable');
     await expectRefused(null, 'not_usable');
+  });
+
+  it('sends the buyer to the cart for a payer on its own terms, and keeps the quoted price there', async () => {
+    const lines = async () => {
+      const cart = await h.app.inject({ method: 'GET', url: '/api/v1/cart', cookies: CUSTOMER });
+      expect(cart.statusCode, cart.body).toBe(200);
+      return (cart.json().data.items as Array<{ productId: string; quantity: number; unitPrice: number }>).map(
+        ({ productId, quantity, unitPrice }) => ({ productId, quantity, unitPrice }),
+      );
+    };
+    await quoteInBasket(payers.ownTerms);
+    const quoted = [{ productId: SEED_PRODUCT_101_ID, quantity: 2, unitPrice: 11.25 }];
+    expect(await lines()).toEqual(quoted);
+    expect(await previewedPayer()).toEqual({ payerOrganizationId: payers.ownTerms, refusal: 'choose_in_cart' });
+    await expectRefused(payers.ownTerms, 'choose_in_cart');
+
+    const buyingFor = await h.app.inject({
+      method: 'PUT',
+      url: '/api/v1/cart/buying-for',
+      cookies: CUSTOMER,
+      payload: { payerOrganizationId: payers.ownTerms },
+    });
+    expect(buyingFor.statusCode, buyingFor.body).toBe(200);
+    expect(await previewedPayer()).toEqual({ payerOrganizationId: payers.ownTerms, refusal: null });
+    expect(await lines()).toEqual(quoted);
+    const placed = await place(payers.ownTerms);
+    expect(placed.statusCode, placed.body).toBe(201);
+    expect(placed.json().data.payer).toMatchObject({ organizationId: payers.ownTerms });
+    const [line] = await sql<{ unit_price: string }>(`select "unit_price" from "order_items" where "order_id" = ?`, [placed.json().data.id]);
+    expect(Number(line!.unit_price)).toBe(11.25);
   });
 
   it('stops the order when related_payers is off, and is back when it is on', async () => {
