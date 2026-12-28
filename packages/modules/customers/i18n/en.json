@@ -57,7 +57,7 @@
   "detail.impersonate.title": "Impersonate {name}?",
   "detail.impersonate.message": "A support session signs you in to the storefront as this customer, in this browser. Everything you do there is logged against your admin account.",
   "detail.impersonate.reasonLabel": "Reason (optional)",
-  "detail.impersonate.reasonHint": "For example a ticket number. Stored with the session record, not in the audit log.",
+  "detail.impersonate.reasonHint": "E.g. a ticket number. Stored with the session record, not in the audit log.",
   "detail.impersonate.confirm": "Start support session",
   "detail.impersonate.started": "Support session started for {name}.",
   "detail.impersonate.startedHelp": "Open the storefront in this browser to act as the customer. End the session here or with “End support session” in the storefront banner.",

@@ -9,13 +9,21 @@ import { registerModule } from './index.js';
  * `specs/189-command-middleware/` D-296.12 (issue #2171): the module asks the
  * kernel, while it registers, for the grant of the erasure its own field set
  * declares — the one the composed bus binds `customer_account.anonymized` to —
- * and for no other. The registry is sealed with this module's erasures only,
+ * and for the one its manifest's `erasureActions` declares (issue #3585), and
+ * for no other. The registry is sealed with this module's erasures only,
  * so a grant asked for any other action refuses the composition here.
  */
 describe('customer_accounts — the erasure grant', () => {
   it('asks for the grant of its own declared erasure while it registers', () => {
-    const declared = (customerAccountFieldSetRegistration.erasures ?? []).map(({ action }) => ({ action, moduleId: 'customer_accounts' }));
-    expect(declared.map(({ action }) => action)).toEqual(['customer_account.anonymized']);
+    const declared = [
+      ...(customerAccountFieldSetRegistration.erasures ?? []).map(({ action }) => action),
+      // Issue #3585 — the erasure no field set carries, from the manifest (D-296.13).
+      ...(manifest.erasureActions ?? []),
+    ].map((action) => ({ action, moduleId: 'customer_accounts' }));
+    expect(declared.map(({ action }) => action)).toEqual([
+      'customer_account.anonymized',
+      'customer_account.history_redaction_recorded',
+    ]);
     const grants = sealedErasureGrants(declared);
     const asked = vi.spyOn(grants.registry, 'grant');
     const composed = composeModuleForTest({
@@ -24,8 +32,12 @@ describe('customer_accounts — the erasure grant', () => {
       erasureGrantRegistry: grants.registry,
     });
     try {
-      expect(asked.mock.calls).toEqual([['customer_accounts', 'customer_account.anonymized']]);
+      expect(asked.mock.calls).toEqual([
+        ['customer_accounts', 'customer_account.anonymized'],
+        ['customer_accounts', 'customer_account.history_redaction_recorded'],
+      ]);
       expect(asked.mock.results[0]?.value).toBe(grants.grantOf('customer_account.anonymized'));
+      expect(asked.mock.results[1]?.value).toBe(grants.grantOf('customer_account.history_redaction_recorded'));
     } finally {
       composed.dispose();
     }

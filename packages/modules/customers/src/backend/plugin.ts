@@ -349,6 +349,8 @@ export function customersModule(options: CustomersModuleOptions): {
     {
       redaction: options.auditRedactionService,
       addressReads: options.addressReadPort,
+      // Issue #3585 — the personal organization of an account anonymized under older rules.
+      organizations: options.organizationDetailsPort,
     },
   );
   const presenceService = new CustomerPresenceService(

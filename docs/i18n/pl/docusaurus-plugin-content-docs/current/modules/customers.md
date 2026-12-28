@@ -244,6 +244,12 @@ dokumentacja modułu dziennika audytu, w sekcji *Usuwanie danych przy anonimizac
 samym kontem, więc konto uznaje się za zanonimizowane dopiero wtedy, gdy jego historia też została
 usunięta.
 
+Gdy reguły usuwania się zmieniają, zadanie ponownie usuwa dane z historii kont zanonimizowanych
+wcześniej, według obecnych reguł, w ograniczonych codziennych partiach, aż nie zostanie żadne takie
+konto. Konto zapisuje, która wersja reguł ostatnio usunęła dane z jego historii. Ponownie usuwana
+jest tylko historia: nic innego w koncie się nie zmienia, a zdarzenie anonimizacji nie jest
+wysyłane drugi raz.
+
 Zadanie usuwa też uzasadnienia, które operatorzy i osoby akceptujące podali, odrzucając koszyki tego
 konta; każdy koszyk zachowuje swój status. Co jest usuwane, a co zostaje, opisuje moduł koszyków
 (*Przechowywanie historii zmian*).

@@ -143,7 +143,9 @@ zainstalowany pakiet i obowiązują go te same reguły:
   [Zadeklarowane kolumny rozszerzające](./schema-extensions.md).
 - **Udział w scalaniu** — tabela wskazująca organizację (lub inny scalany host) określa, co
   scalanie robi z wierszami organizacji scalanej, w `merge.participates` manifestu i przez
-  `ctx.merge.participate`, tak jak w pakiecie. Bez tej deklaracji kontrola pokrycia odrzuca drzewo.
+  `ctx.merge.participate`, tak jak w pakiecie. Bez tej deklaracji `endora generate` wypisuje
+  ostrzeżenie, a takie scalanie jest odrzucane, dopóki moduł jest włączony. W repozytorium platformy
+  kontrola pokrycia odrzuca drzewo.
 - **Przeniesienie zachowuje identyfikator** — moduł przeniesiony później z nakładki do pakietu
   zachowuje identyfikator modułu, więc migracje, które baza danych już zapisała, nadal się
   zgadzają.

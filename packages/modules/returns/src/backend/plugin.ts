@@ -351,6 +351,7 @@ export function returnsModule(
     emFactory,
     graphService,
     ...options.closedCaseRefund,
+    settlement: settlementService,
     paymentRefund: options.paymentRefund,
     resolveTimeZone,
   });
