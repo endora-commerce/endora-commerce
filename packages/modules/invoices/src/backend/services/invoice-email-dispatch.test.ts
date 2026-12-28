@@ -95,10 +95,10 @@ describe('the e-mails about a correction and a debit note', () => {
     currency: 'PLN',
   } as unknown as DebitNote;
 
-  function dispatcher(opts: { sendOnIssue: boolean; mode?: 'attachment' | 'link'; status?: string; payer?: PayerNotice }) {
+  function dispatcher(opts: { sendOnIssue: boolean; mode?: 'attachment' | 'link'; status?: string; broken?: object; log?: InvoiceEmailDispatchDeps['log']; kind?: string; payer?: PayerNotice }) {
     const sent: TransactionalEmailSendInput[] = [];
     const base = deps({ send: async (input) => (sent.push(input), { status: 'sent' }) }, async () => ({ bytes: Buffer.from('correction pdf') }));
-    const detail = { ...DETAIL, kind: 'correction', number: 'KOR 1/2026', status: opts.status ?? 'ready' } as unknown as InvoiceDetail;
+    const detail = { ...DETAIL, kind: opts.kind ?? 'correction', number: 'KOR 1/2026', status: opts.status ?? 'ready' } as unknown as InvoiceDetail;
     const values: Record<string, unknown> = {
       [INVOICES_SETTING_CODES.EMAIL_DELIVERY_MODE]: opts.mode ?? 'attachment',
       [INVOICES_SETTING_CODES.EMAIL_SEND_ON_ISSUE]: opts.sendOnIssue,
@@ -108,8 +108,9 @@ describe('the e-mails about a correction and a debit note', () => {
       sent,
       service: new InvoiceEmailDispatcher({
         ...base,
-        invoiceService: { buildDetail: async () => detail } as unknown as InvoiceEmailDispatchDeps['invoiceService'],
-        settingsService: { get: async (code, _channel, schema) => schema.parse(values[code]) },
+        invoiceService: { buildDetail: async () => detail, ...opts.broken } as unknown as InvoiceEmailDispatchDeps['invoiceService'],
+        settingsService: { get: async (code, _channel, schema) => schema.parse(values[code]), ...opts.broken },
+        ...(opts.log ? { log: opts.log } : {}),
         resolvePayerNotice: async () => opts.payer ?? null,
       }),
     };
@@ -117,7 +118,7 @@ describe('the e-mails about a correction and a debit note', () => {
 
   it('names a correction as a correction', async () => {
     const { service, sent } = dispatcher({ sendOnIssue: true });
-    await service.correctionIssued(DETAIL.id);
+    await service.issued(DETAIL.id);
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({
       code: 'invoice_correction_issued',
@@ -128,12 +129,22 @@ describe('the e-mails about a correction and a debit note', () => {
     expect(sent[0]!.attachments![0]!.filename).toBe('correction-KOR_1_2026.pdf');
   });
 
+  // Issue #3452 — also the one a vendor has just numbered.
+  it.each([
+    [true, ['invoice_issued']],
+    [false, []],
+  ])('an invoice follows the setting too (%s)', async (sendOnIssue, codes) => {
+    const { service, sent } = dispatcher({ sendOnIssue, kind: 'invoice' });
+    await service.issued(DETAIL.id);
+    expect(sent.map((m) => m.code)).toEqual(codes);
+  });
+
   it("tells the payer's people of a correction too, and of a debit note only the buyer", async () => {
     const { service, sent } = dispatcher({
       sendOnIssue: true,
       payer: { recipients: [{ customerAccountId: 'p1', email: 'accounting@payer.example' }], orderPagePath: '/paid-orders/ORDER' },
     });
-    await service.correctionIssued(DETAIL.id);
+    await service.issued(DETAIL.id);
     expect(sent.map((m) => [m.to, m.code, m.messageId])).toEqual([
       ['accounting@payer.example', 'invoice_correction_issued', `invoice_correction_issued:${DETAIL.id}:payer:p1`],
       ['buyer@example.com', 'invoice_correction_issued', `invoice_correction_issued:${DETAIL.id}`],
@@ -146,7 +157,7 @@ describe('the e-mails about a correction and a debit note', () => {
 
   it('waits for the number a vendor assigns', async () => {
     const { service, sent } = dispatcher({ sendOnIssue: true, status: 'pending' });
-    await service.correctionIssued(DETAIL.id);
+    await service.issued(DETAIL.id);
     expect(sent).toEqual([]);
   });
 
@@ -170,9 +181,20 @@ describe('the e-mails about a correction and a debit note', () => {
     expect(sent[0]!.attachments).toHaveLength(1);
   });
 
+  it.each([
+    ['the document', { buildDetail: async () => Promise.reject(new Error('connection lost')) }],
+    ['the setting', { get: async () => Promise.reject(new Error('connection lost')) }],
+  ] as const)('never fails the caller when %s cannot be read, and logs it (#3452)', async (_label, broken) => {
+    const logged: unknown[] = [];
+    const { service, sent } = dispatcher({ sendOnIssue: true, broken, log: (_message, context) => void logged.push(context) });
+    await service.issued(DETAIL.id);
+    expect(sent).toEqual([]);
+    expect(logged).toEqual([{ invoiceId: DETAIL.id, reason: 'failed', error: 'connection lost' }]);
+  });
+
   it('sends neither while the setting is off', async () => {
     const { service, sent } = dispatcher({ sendOnIssue: false });
-    await service.correctionIssued(DETAIL.id);
+    await service.issued(DETAIL.id);
     await service.debitNoteIssued(NOTE, { buyerReadsReturn: true });
     expect(sent).toEqual([]);
   });
@@ -194,6 +216,23 @@ describe('the payer of the order', () => {
   };
   const render = () => vi.fn(async () => ({ bytes: new Uint8Array([0x25]) }));
   const urlOf = (input: TransactionalEmailSendInput) => (input.variables as { invoice: { downloadUrl: string } }).invoice.downloadUrl;
+
+  it.each([
+    ['invoice', 'invoice_issued'],
+    ['proforma', 'proforma_issued'],
+  ] as const)('an %s sent again has an id of its own, named after its e-mail', async (kind, code) => {
+    const sent: TransactionalEmailSendInput[] = [];
+    const base = deps({ send: async (input) => (sent.push(input), { status: 'sent' }) }, render());
+    const dispatcher = new InvoiceEmailDispatcher({
+      ...base,
+      settingsService: settings,
+      invoiceService: { buildDetail: async () => ({ ...DETAIL, kind }) },
+    } as never);
+    await dispatcher.dispatch(DETAIL.id);
+    await dispatcher.dispatch(DETAIL.id, { resend: true });
+    expect(sent[0]!.messageId).toBe(`${code}:${DETAIL.id}`);
+    expect(sent[1]!.messageId).toMatch(new RegExp(`^${code}:${DETAIL.id}:resend:\\d+$`));
+  });
 
   it('gets the same e-mail with a link to its own page; somebody who is also the buyer gets one', async () => {
     const sent: TransactionalEmailSendInput[] = [];

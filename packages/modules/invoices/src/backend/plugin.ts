@@ -23,9 +23,9 @@ import type { LoadAssetImage } from './pdf-components/embed-logo-images.js';
 import { InvoiceNumberGenerator, createSettingsPatternResolver } from './services/invoice-number-generator.js';
 import { DebitNoteService } from './services/debit-note-service.js';
 import { renderDebitNotePdf } from './pdf-components/debit-note-pdf.js';
-import { Invoice } from './entities/invoice.entity.js';
 import { createInvoiceLanguagesResolver } from './services/invoice-languages.js';
 import { OrderTransferDetailsService } from './services/order-transfer-details.js';
+import { markInvoiceEmailed, ProformaOnOrder } from './services/proforma-on-order.js';
 import { SellerSettingsResolver, type SettingsReader } from './services/seller-settings.js';
 import { InvoiceEmailDispatcher, type PayerNotice } from './services/invoice-email-dispatch.js';
 import { createAutoIssueReactor } from './services/auto-issue-reactor.js';
@@ -154,6 +154,8 @@ export interface InvoicesModuleHandle {
   debitNoteService: DebitNoteService;
   /** Issue #3302 — how a buyer pays by transfer; published as `orderTransferDetailsPort`. */
   transferDetails: OrderTransferDetailsService;
+  /** Issue #3448 — issues the proforma of a placed order; `index.ts` registers its outbox handler. */
+  proformaOnOrder: ProformaOnOrder;
   /**
    * The logo loader this module resolved for itself (T118c).
    *
@@ -206,6 +208,7 @@ export function invoicesModule(options: InvoicesModuleOptions): {
   // plausible-looking outcome rather than a visible failure. The module
   // resolves all three itself now and there is nothing left to be absent.
   const emailDispatcher = new InvoiceEmailDispatcher({
+    recordSent: (invoiceId) => markInvoiceEmailed(options.emFactory, invoiceId),
     orderReadPort: options.orderReadPort,
     invoiceService,
     documents: options.documents,
@@ -218,11 +221,7 @@ export function invoicesModule(options: InvoicesModuleOptions): {
     resolveLanguage: options.resolveLanguage,
     ...(options.channelUrlFactsFor ? { channelUrlFactsFor: options.channelUrlFactsFor } : {}),
   });
-  emailOnReadyHolder.dispatch = async (invoiceId) => {
-    const ready = await options.emFactory().findOne(Invoice, { id: invoiceId });
-    if (ready?.kind === 'correction') await emailDispatcher.correctionIssued(invoiceId);
-    else await emailDispatcher.dispatch(invoiceId);
-  };
+  emailOnReadyHolder.dispatch = (invoiceId) => emailDispatcher.issued(invoiceId);
 
   // FR-002 — the auto-issue reactor. `backend.ts` registers it through
   // `ctx.subscribe`, so a switched-off module issues nothing.
@@ -257,7 +256,15 @@ export function invoicesModule(options: InvoicesModuleOptions): {
     },
   });
 
-  const transferDetails = new OrderTransferDetailsService(options.emFactory, sellerSettings);
+  const proformaOnOrder = new ProformaOnOrder({
+    emFactory: options.emFactory,
+    orders: options.orderReadPort,
+    invoices: invoiceService,
+    settings: options.settingsService,
+    seller: sellerSettings,
+    email: emailDispatcher,
+  });
+  const transferDetails = new OrderTransferDetailsService(options.emFactory, sellerSettings, proformaOnOrder);
 
   const handle: InvoicesModuleHandle = {
     autoIssueReactor,
@@ -267,6 +274,7 @@ export function invoicesModule(options: InvoicesModuleOptions): {
     emailDispatcher,
     debitNoteService,
     transferDetails,
+    proformaOnOrder,
     loadAssetImage: options.loadAssetImage,
     issuedLabels: (invoiceId) => invoiceService.issuedLabels(invoiceId),
   };
@@ -278,6 +286,7 @@ export function invoicesModule(options: InvoicesModuleOptions): {
       requireAdmin: options.requireAdmin,
       invoiceService,
       deferredInvoices,
+      proformaOnOrder,
       documents: options.documents,
       emailDispatcher,
       resolveAdminUserId: options.resolveAdminUserId,

@@ -80,6 +80,8 @@ export interface InvoiceEmailDispatchDeps {
    * the logical path.
    */
   channelUrlFactsFor?: (salesChannelId: string | null) => Promise<ChannelUrlFacts | null>;
+  /** Issue #3448 — records that the document was e-mailed; its failure is logged, the message has left. */
+  recordSent?: (invoiceId: string) => Promise<void>;
   log?: InvoiceEmailLog;
 }
 
@@ -116,7 +118,7 @@ const EMAIL_OF: Partial<Record<InvoiceKind, { code: DocumentEmail['code']; file:
  * which is no invoice, has `proforma_issued` (issue #3459).
  * Builds template variables, optionally attaches the rendered PDF (attachment
  * mode) or supplies a storefront download link (link mode), and sends through
- * the transactional_emails sender. Idempotent on `messageId`.
+ * the transactional_emails sender. Idempotent on the message's id.
  *
  * **Best-effort, and now audible.** A failure still never throws to the caller
  * — issuance must not be undone (FR-029) — but the tolerance is narrow: a
@@ -141,7 +143,7 @@ export class InvoiceEmailDispatcher {
 
   async dispatch(
     invoiceId: string,
-    opts: { mode?: 'attachment' | 'link'; messageId?: string } = {},
+    opts: { mode?: 'attachment' | 'link'; /** Sent again on purpose, so under an id of its own. */ resend?: boolean } = {},
   ): Promise<InvoiceEmailDispatchResult> {
     return this.contained({ invoiceId }, async (sender) => {
       const detail = await this.deps.invoiceService.buildDetail(invoiceId);
@@ -149,11 +151,11 @@ export class InvoiceEmailDispatcher {
       // Issues #3284 and #3459 — a correction and a proforma say what they are, each by a template of its own.
       const { code, file } = EMAIL_OF[detail.kind] ?? { code: 'invoice_issued', file: 'invoice' };
       const document = { number: detail.number, total: detail.grossTotal.toFixed(2), currency: detail.currency };
-      return this.deliver(sender, {
+      const reason = await this.deliver(sender, {
         code,
         orderId: detail.orderId,
         salesChannelId: detail.salesChannelId,
-        messageId: opts.messageId ?? `${code}:${detail.id}`,
+        messageId: `${code}:${detail.id}${opts.resend ? `:resend:${Date.now()}` : ''}`,
         ...(opts.mode ? { mode: opts.mode } : {}),
         // Owner ruling OR-14 (feature 167) — the storefront order page, which lists
         // the order's invoices with their PDF download, in the e-mail's language. The
@@ -174,22 +176,48 @@ export class InvoiceEmailDispatcher {
         payerToo: true,
         meta: { kind: code, invoiceId: detail.id, orderId: detail.orderId },
       });
+      if (reason === null) {
+        await this.deps.recordSent?.(detail.id).catch((error: unknown) =>
+          this.log('[invoices] that the document was e-mailed was not recorded', {
+            invoiceId: detail.id,
+            error: error instanceof Error ? error.message : error,
+          }),
+        );
+      }
+      return reason;
     });
   }
 
   /**
-   * Issue #3284 — what just became an issued correction is e-mailed when
-   * `invoices.email.send_on_issue` is on for its channel. One that waits for a
-   * vendor's number is not issued yet: it comes here again once it has it.
+   * An invoice (issue #3452) or a correction (issue #3284) just issued is
+   * e-mailed when `invoices.email.send_on_issue` is on for its channel. One that
+   * waits for a vendor's number is not issued yet: it comes here once it has it.
+   *
+   * Contained as the sending is: the number is stored by now, so a read that
+   * fails must not fail the vendor's call, whose repeat has nothing left to do.
+   * The log then says that nothing was sent, as when the sending fails.
    */
-  async correctionIssued(invoiceId: string): Promise<void> {
-    const detail = await this.deps.invoiceService.buildDetail(invoiceId);
-    if (detail.status === 'ready' && (await this.sendOnIssueEnabled(detail.salesChannelId))) await this.dispatch(invoiceId);
+  async issued(invoiceId: string): Promise<void> {
+    const wanted = async (): Promise<boolean> => {
+      const detail = await this.deps.invoiceService.buildDetail(invoiceId);
+      return detail.status === 'ready' && (await this.sendOnIssueEnabled(detail.salesChannelId));
+    };
+    if (await this.asked({ invoiceId }, wanted)) await this.dispatch(invoiceId);
+  }
+
+  private async asked(subject: Record<string, string>, wanted: () => Promise<boolean>): Promise<boolean> {
+    try {
+      return await wanted();
+    } catch (error) {
+      rethrowIfModuleDisabled(error);
+      this.notSent(subject, 'failed', error);
+      return false;
+    }
   }
 
   /** The same for a debit note that was just issued. Its download is on the return's page. */
   async debitNoteIssued(note: DebitNote, { buyerReadsReturn }: { buyerReadsReturn: boolean }): Promise<void> {
-    if (!(await this.sendOnIssueEnabled(note.salesChannelId))) return;
+    if (!(await this.asked({ debitNoteId: note.id }, () => this.sendOnIssueEnabled(note.salesChannelId)))) return;
     await this.contained({ debitNoteId: note.id }, (sender) =>
       this.deliver(sender, {
         code: 'debit_note_issued',

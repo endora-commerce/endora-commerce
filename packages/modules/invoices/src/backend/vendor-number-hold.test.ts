@@ -318,6 +318,7 @@ describe('invoices — send-on-issue skips a pending vendor hold', () => {
         issueWithOutcome: vi.fn(async () => ({ detail: PENDING_DETAIL })),
       } as unknown as InvoicesAdminDeps['invoiceService'],
       documents: { render: async () => { throw new Error('not rendered in this test'); } },
+      proformaOnOrder: { missingFor: async () => [] },
       emailDispatcher: {
         dispatch,
         sendOnIssueEnabled,
