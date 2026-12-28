@@ -603,8 +603,8 @@ export class AdminNotificationService {
     access: PermissionAccess,
   ): boolean {
     if (entry.audience === 'all_admins') {
-      const { requiredPermission } = entry;
-      return requiredPermission ? hasPermission(access.heldPermissions, requiredPermission) : seesBroadcasts(access);
+      const required = entry.requiredPermission ?? null;
+      return required === null ? seesBroadcasts(access) : hasPermission(access.heldPermissions, required);
     }
     return entry.targetAdminUserId === adminUserId;
   }
