@@ -719,7 +719,8 @@ export const manifest = defineModuleManifest({
       descriptionKey: 'actions.openModerationQueue.description',
       icon: 'Building2',
       targetRoute: '/organizations/moderation',
-      requiredPermission: 'customers:read',
+      // Issue #3603 — the list's own pair, as `open-organizations`.
+      requiredPermission: ['customers:read', 'customers:manage'],
       keywords: ['moderation', 'pending', 'verification', 'approve', 'queue'],
       keywordsKey: 'actions.openModerationQueue.keywords',
       weight: 215,
