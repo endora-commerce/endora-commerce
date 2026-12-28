@@ -112,6 +112,24 @@ describe('the Quote request document type', () => {
   });
 });
 
+/** Issue #3418 — a long name kept some 80 pt of the table once every optional column printed. */
+describe('the built-in layout’s product column', () => {
+  it('prints the variant, the SKU and the packaging unit under the name, and none as a column', () => {
+    const content = documentTemplateContentSchema.parse(type.defaultContent());
+    for (const language of ['en-US', 'pl-PL'] as const) {
+      const table = content.languages[language]!.content.find((node) => node.type === 'document_templates.ItemsTable')!;
+      const { columns } = table.props as { columns: { field: string; under?: unknown[] }[] };
+      expect(columns.map((column) => column.field)).toEqual([
+        'row.number', 'productName', 'quantity', 'listUnitPrice', 'discountPercent', 'unitPrice', 'vatRate', 'lineNet', 'lineGross',
+      ]);
+      const label = QUOTE_DOCUMENT_TEXTS[language].fields;
+      expect(columns[1]!.under).toEqual(
+        ['variant', 'sku', 'packagingUnit'].map((field) => ({ field, label: label[field], visibleWhen: { op: 'has_value' } })),
+      );
+    }
+  });
+});
+
 /** `specs/208-quote-line-editing/` T052 — the built-in layout prints the description after the note. */
 describe('208 — the built-in layout’s detail row', () => {
   it('holds the note, then the labelled description, in both trees; the collection declares dividers', () => {

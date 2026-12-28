@@ -99,7 +99,7 @@ przykład `/sitemap-products-3.xml` albo `/sitemap-pages.xml`. Nie może też le
 sklepu, bez którego kupujący się nie obejdzie, rozpoznawanym po pierwszym segmencie: `account`,
 `api`, `auth`, `cart`, `checkout`, `consent`, `invitations`, `login`, `newsletter`, `organization`,
 `paid-orders`, `password-reset`, `quote-request`, `quote-requests`, `register`, `register-customer`,
-`session-expired` i `verify`.
+`session-expired`, `verify` i `withdraw`.
 
 Ustawienie *Zarezerwowane segmenty adresów stron* (`cms.reserved_slug_segments`), puste w świeżej
 instalacji, dodaje do tej listy własne obszary wdrożenia, z wyjątkiem segmentów produktów i

@@ -238,6 +238,18 @@ export const productReviewSummariesResponseSchema = z
   .strict();
 export type ProductReviewSummariesResponse = z.infer<typeof productReviewSummariesResponseSchema>;
 
+/**
+ * `GET /api/v1/product-reviews/listing` (#2973): whether lists of products on the request channel show
+ * averages — true only while the channel offers reviews and **Average on product lists** is on. A
+ * storefront that reads false asks for no summaries.
+ */
+export const productReviewsListingSchema = z.object({ listingStars: z.boolean() }).strict();
+export type ProductReviewsListing = z.infer<typeof productReviewsListingSchema>;
+
+/** The route's whole answer, in the API envelope. */
+export const productReviewsListingResponseSchema = z.object({ data: productReviewsListingSchema }).strict();
+export type ProductReviewsListingResponse = z.infer<typeof productReviewsListingResponseSchema>;
+
 /** `on_behalf`: the session was opened by an administrator on the customer's behalf (FR-010a). */
 export const PRODUCT_REVIEW_ELIGIBILITY_REASONS = ['ok', 'already_reviewed', 'purchase_required', 'not_offered', 'on_behalf'] as const;
 

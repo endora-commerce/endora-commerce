@@ -195,7 +195,7 @@ describe('admin quick order on behalf — the visibility category (spec product-
       ]);
       expect(cart.status, cart.raw).toBe(200);
       expect(cart.body.data.addedCount).toBe(1);
-      expect(cart.body.data.rejected).toEqual([{ index: 1, productId: missing, variantId: null, quantity: 1, reason: 'product_not_found' }]);
+      expect(cart.body.data.rejected).toEqual([{ index: 1, productId: missing, variantId: null, quantity: 1, reason: 'product_not_found', message: 'Product not found' }]);
 
       const quote = await build(ADMIN, 'quote_request', [
         { productId: SEED_PRODUCT_101_ID, quantity: 1 },
@@ -242,7 +242,7 @@ describe('admin quick order on behalf — the visibility category (spec product-
           { productId: excluded.id, quantity: 1 },
         ]);
         expect(res.status, res.raw).toBe(200);
-        expect(res.body.data.rejected).toEqual([{ index: 1, productId: excluded.id, variantId: null, quantity: 1, reason: 'product_not_found' }]);
+        expect(res.body.data.rejected).toEqual([{ index: 1, productId: excluded.id, variantId: null, quantity: 1, reason: 'product_not_found', message: 'Product not found' }]);
       } finally {
         // The rest of the file runs on a channel no rule governs.
         await rules.detach();

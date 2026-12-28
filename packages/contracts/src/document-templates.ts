@@ -513,6 +513,13 @@ export const itemsTableEntryConditionSchema = z.discriminatedUnion('op', [
   z.object({ op: z.literal('has_value'), field: fieldPath.optional() }),
 ]);
 
+export const itemsTableDetailEntrySchema = z.object({
+  field: fieldPath,
+  label: z.string().max(ITEMS_TABLE_LIMITS.maxLabelLength).default(''),
+  visibleWhen: itemsTableEntryConditionSchema.default({ op: 'has_value' }),
+});
+export type ItemsTableDetailEntry = z.infer<typeof itemsTableDetailEntrySchema>;
+
 export const itemsTableColumnSchema = z.object({
   id: z.string().regex(/^[A-Za-z0-9_-]{1,40}$/),
   field: fieldPath,
@@ -528,15 +535,13 @@ export const itemsTableColumnSchema = z.object({
    * saved before it prints exactly as it did.
    */
   link: booleanLike.default(false),
+  /**
+   * Issue #3418 — what the cell prints below the value, in smaller type: entries as the detail
+   * row's, on one line. Empty by default, so every layout saved before it prints as it did.
+   */
+  under: z.array(itemsTableDetailEntrySchema).max(ITEMS_TABLE_LIMITS.maxDetailEntries).default([]),
 });
 export type ItemsTableColumn = z.infer<typeof itemsTableColumnSchema>;
-
-export const itemsTableDetailEntrySchema = z.object({
-  field: fieldPath,
-  label: z.string().max(ITEMS_TABLE_LIMITS.maxLabelLength).default(''),
-  visibleWhen: itemsTableEntryConditionSchema.default({ op: 'has_value' }),
-});
-export type ItemsTableDetailEntry = z.infer<typeof itemsTableDetailEntrySchema>;
 
 export const itemsTableDetailRowSchema = z.object({
   enabled: booleanLike.default(false),

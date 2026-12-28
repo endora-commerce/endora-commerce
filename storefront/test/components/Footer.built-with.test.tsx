@@ -11,7 +11,7 @@ const ALL_PRESENT: ModulePresenceSet = { isPresent: () => true, presentIds: [], 
  * so a visit that started in a shop's footer can be told apart in the product
  * site's analytics from every other referral.
  */
-const LINKS = { categories: [], pages: { regulamin: '/terms', 'polityka-prywatnosci': '/privacy', cookies: '/cookies' } };
+const LINKS = { categories: [], consumers: false, pages: { regulamin: '/terms', 'polityka-prywatnosci': '/privacy', cookies: '/cookies' } };
 
 describe('Footer — the "built with" credit', () => {
   const html = renderToString(<Footer links={LINKS} locale="en-US" modules={ALL_PRESENT} />);

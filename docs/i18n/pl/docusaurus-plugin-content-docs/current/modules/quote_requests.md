@@ -120,9 +120,15 @@ utworzenie i edycja przez opiekuna handlowego odrzucają dłuższą listę z `40
 Te cztery zapisy przyjmują treść żądania do **4 MiB** (po stronie klienta) i **8 MiB** (po stronie
 opiekuna); zwykłe zapytanie z 1000 pozycji i uwagami po 200 znaków ma około 0,31 MiB. Większa
 treść jest odrzucana z `413 QUOTE_REQUEST_TOO_LARGE`, którego komunikat prosi o skrócenie uwag albo
-podzielenie oferty na kilka; formularz zapytania w sklepie oraz formularze tworzenia i modyfikacji
-w panelu administracyjnym pokazują go i zachowują to, co wpisał użytkownik. Pozostałe ścieżki
-zachowują domyślny limit serwera, 1 MiB.
+podzielenie oferty na kilka; formularze tworzenia i modyfikacji w panelu administracyjnym pokazują
+go i zachowują to, co wpisał użytkownik. Pozostałe ścieżki zachowują domyślny limit serwera, 1 MiB.
+
+Limit 4 MiB po stronie klienta dotyczy własnych programów sklepu — integracji, które wywołują API
+bezpośrednio. Formularz zapytania w referencyjnym sklepie wysyła szkic do **900 KiB** (około
+0,9 MB): wysyła go przez akcję serwera Next.js, a Next odrzuca treść akcji większą niż 1 MB, zanim
+API zostanie wywołane. Większy szkic nie jest wysyłany; formularz pokazuje to samo zdanie co
+`QUOTE_REQUEST_TOO_LARGE` i zachowuje pozycje oraz uwagi. Zwykły szkic z 1000 pozycji i uwagami
+o długości 2000 znaków ma około 93 KB.
 
 Trzy endpointy przypisujące opiekuna handlowego *do* organizacji — `GET`, `POST` i `DELETE` pod
 `/api/v1/admin/organizations/:id/sales-reps` — należą do modułu **organizations** i są chronione
@@ -1598,9 +1604,10 @@ realizacji* sklepu). Sumy: razem wg cennika, rabaty, razem netto, stawka VAT, VA
   kolumnę albo zaznaczyć *Drukuj jako link* w kolumnie nazwy produktu, by każda nazwa była linkiem do
   swojej strony (domyślnie wyłączone).
 
-Układ wbudowany drukuje liczbę porządkową, produkt, SKU, ilość, opakowanie, cenę katalogową i rabat %
-(obie tylko wtedy, gdy któraś pozycja ma rabat), cenę po rabacie, stawkę VAT, wartość netto i
-brutto, uwagi pod pozycją oraz sumy — po angielsku i po polsku.
+Układ wbudowany drukuje liczbę porządkową, produkt, ilość, cenę katalogową i rabat % (obie tylko
+wtedy, gdy któraś pozycja ma rabat), cenę po rabacie, stawkę VAT, wartość netto i brutto, uwagi pod
+pozycją oraz sumy — po angielsku i po polsku. Wariant, SKU i opakowanie stoją pod nazwą produktu,
+każde wtedy, gdy pozycja je ma, więc długa nazwa ma więcej miejsca.
 
 **Grupy w PDF.** Pogrupowana oferta drukuje każdą grupę, która ma pozycję, jako wiersz nagłówka — jej
 nazwę i liczbę pozycji — potem jej pozycje, a następnie wiersz sumy częściowej dla każdej sumy

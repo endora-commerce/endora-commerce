@@ -7,8 +7,8 @@
  * English bundle:
  *
  *   - `*.page.description`, `*.subtitle` — at most 80: one line under a title;
- *   - `*.hint` — at most 80: one line beside a field; text over 80 moves to
- *     the field's `help`;
+ *   - `*.hint` and a camelCase `*…Hint` — at most 80: one line beside a
+ *     field; text over 80 moves to the field's `help`;
  *   - `*.help` — at most 280: the `HelpTip` ⓘ popover; anything longer belongs
  *     in the module's documentation page, linked;
  *   - `settingLabels.*.description` — at most 120: one row of the settings
@@ -74,13 +74,20 @@ export interface TextBudgetRule {
  * The budgets, as ruled. A key takes the first family it matches; the grammar
  * is the **last segment** (or, for a page description and a setting, the last
  * two and the first), so `actions.newProduct.description` — a palette entry —
- * and a camelCase `…Hint` are outside it.
+ * is outside it.
+ *
+ * The `hint` family reads its last segment two ways (issue #3583): the segment
+ * `hint`, and a camelCase segment ending in `Hint` after a lower-case letter or
+ * a digit (`stallThresholdHint`, `utf8Hint`). Both are the line the admin shows
+ * beside a field, so they are one family with one budget rather than two rules
+ * whose numbers could drift apart; a report names the family the copy is in,
+ * and the key beside it shows the spelling.
  */
 export const TEXT_BUDGETS: readonly TextBudgetRule[] = [
   { id: 'setting-description', pattern: /^settingLabels\..+\.description$/, budget: 120 },
   { id: 'page-description', pattern: /(^|\.)page\.description$/, budget: 80 },
   { id: 'subtitle', pattern: /(^|\.)subtitle$/, budget: 80 },
-  { id: 'hint', pattern: /(^|\.)hint$/, budget: 80 },
+  { id: 'hint', pattern: /(^|\.)hint$|[a-z0-9]Hint$/, budget: 80 },
   { id: 'help', pattern: /(^|\.)help$/, budget: 280 },
 ];
 
@@ -241,7 +248,8 @@ export function checkTextBudget(input: {
 export const TEXT_BUDGET_BASELINE: Readonly<Record<string, number>> = {
   // Measured with `--print-baseline` on `origin/master` 2026-11-20 (issue #1451); re-measured
   // 2026-11-21 after `promotions.page.description` was cut (#1436), and 2026-11-22 after
-  // `product_feeds:feeds.settings.priceBook.hint` was cut (#1567).
+  // `product_feeds:feeds.settings.priceBook.hint` was cut (#1567). Re-measured 2026-12-28 when
+  // camelCase `…Hint` keys joined the `hint` family (issue #3583): one of them is over budget.
   '_i18n:pageBuilder.fieldText.editorName.hint': 81,
   '_i18n:returns.detail.settlement.charge.hint': 200,
   'catalog:productsList.bulkEdit.archive.hint': 123,
@@ -252,6 +260,7 @@ export const TEXT_BUDGET_BASELINE: Readonly<Record<string, number>> = {
   'product_feeds:delivery.empty.subtitle': 121,
   'product_feeds:feeds.empty.subtitle': 90,
   'product_feeds:templates.startingPoint.hint': 103,
+  'returns:refundAccount.consentHint': 111,
   'seo:productLink.hint': 95,
 };
 

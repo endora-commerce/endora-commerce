@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import {
   PRODUCT_REVIEWS_SETTING_CODES as CODES,
   productReviewSummariesResponseSchema,
+  productReviewsListingResponseSchema,
   productReviewsPageSchema,
 } from '@endora-commerce/contracts';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
@@ -346,6 +347,39 @@ describe('product_reviews — public routes (storefront-api.md §1)', () => {
         expect(res.statusCode).toBe(400);
         expect(res.json().error.code).toBe('VALIDATION_FAILED');
       }
+    });
+  });
+
+  describe('GET /listing (#2973)', () => {
+    const listing = (headers: Record<string, string> = ON_A, cookies?: Record<string, string>) =>
+      h.app.inject({ method: 'GET', url: '/api/v1/product-reviews/listing', headers, ...(cookies ? { cookies } : {}) });
+
+    it('answers true by default, in the envelope, without a session', async () => {
+      const res = await listing();
+      expect(res.statusCode, res.body).toBe(200);
+      expect(productReviewsListingResponseSchema.parse(res.json())).toEqual({ data: { listingStars: true } });
+    });
+
+    it('answers false while the channel’s listing stars are off, or while it offers no reviews', async () => {
+      await setReviewSetting(h, CODES.LISTING_STARS, false, [PR_CHANNEL_A]);
+      expect((await listing()).json()).toEqual({ data: { listingStars: false } });
+      await setReviewSetting(h, CODES.LISTING_STARS, true, [PR_CHANNEL_A]);
+      await setReviewSetting(h, CODES.CHANNEL_ENABLED, false, [PR_CHANNEL_A]);
+      expect((await listing()).json()).toEqual({ data: { listingStars: false } });
+    });
+
+    it('takes no query and refuses a channel that does not resolve', async () => {
+      const res = await listing({ 'x-sales-channel': 'no_such_channel' });
+      expect(res.statusCode).toBe(400);
+      expect(res.json().error.code).toBe('UNKNOWN_SALES_CHANNEL');
+    });
+
+    it('is cached as the other public reads are', async () => {
+      const anonymous = await listing();
+      expect(anonymous.headers['cache-control']).toBe('public, max-age=60');
+      const signedIn = await listing(ON_A, { b2b_session: 'stub-customer-session' });
+      expect(signedIn.statusCode, signedIn.body).toBe(200);
+      expect(signedIn.headers['cache-control']).toBe('private, no-store');
     });
   });
 
