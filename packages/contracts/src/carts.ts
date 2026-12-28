@@ -129,6 +129,7 @@ export const couponDropReasonSchema = z.enum([
   'wrong_customer_group',
   'wrong_organization',
   'coupon_format_invalid',
+  'usage_limit_reached',
 ]);
 export type CouponDropReason = z.infer<typeof couponDropReasonSchema>;
 

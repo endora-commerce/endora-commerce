@@ -19,6 +19,7 @@
   "errors.CART_COUPON_REJECTED.wrong_channel": "This coupon does not apply in this sales channel.",
   "errors.CART_COUPON_REJECTED.wrong_customer_group": "This coupon is not available for your customer group.",
   "errors.CART_COUPON_REJECTED.wrong_organization": "This coupon is not available for your organization.",
+  "errors.CART_COUPON_REJECTED.usage_limit_reached": "This coupon has been used the maximum number of times.",
   "errors.CART_COUPON_REJECTED.coupon_format_invalid": "Coupon codes use only uppercase letters, digits, '-' and '_'.",
 
   "lines.unavailable.out_of_stock": "Out of stock.",

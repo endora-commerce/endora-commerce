@@ -35,10 +35,15 @@ let retry: { opened: boolean; nextAction: { kind: string } } = { opened: true, n
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+let removedCoupon: string | null = null;
 vi.mock('../../lib/session', () => ({
   getSessionCookie: async () => 'sess',
   getAnonCartCookie: async () => null,
   setAnonCartCookie: async () => undefined,
+  setRemovedCouponFlash: async (code: string | null) => {
+    removedCoupon = code;
+  },
+  readRemovedCouponFlash: async () => removedCoupon,
 }));
 vi.mock('../../lib/server-context', () => ({
   getServerContext: async () => ({ locale, ctx: { locale, salesChannelCode: 'pl-shop', viewerSession: 'sess' }, modules: { isPresent: (id: string) => id !== 'product_reviews', presentIds: [], absentIds: [] } }),
@@ -158,6 +163,7 @@ async function failureText(sp: Record<string, string | string[]>): Promise<strin
 
 beforeEach(() => {
   locale = 'en-US';
+  removedCoupon = null;
   failure = null;
   methodsAvailable = false;
   displayMode = 'net_only';
@@ -766,6 +772,28 @@ describe('checkout’s placement redirects with a code, never a sentence', () =>
       code: 'cart_approval_not_submitted',
     });
     expect(await submit()).toBe('/checkout/failure?reason=ORDER_CART_APPROVAL_REQUIRED.cart_approval_not_submitted');
+  });
+
+  // Issue #3638 — the coupon's code goes in a cookie: a URL carries no text a buyer or an operator wrote.
+  it.each([
+    ['en-US', 'The coupon SPRING no longer applies and was removed from your cart, so the order was not placed. This coupon has been used the maximum number of times. The order now costs PLN 39.98. You can place it again at this price.'],
+    ['pl-PL', 'Kupon SPRING już nie obowiązuje i został usunięty z koszyka, więc zamówienie nie zostało złożone. Ten kupon został już wykorzystany maksymalną liczbę razy. Zamówienie kosztuje teraz 39,98 zł. Możesz je złożyć ponownie w tej cenie.'],
+  ])('names the coupon a refused order lost, why, and the new total (%s)', async (language, sentence) => {
+    locale = language;
+    failure = new StorefrontApiError(409, 'ORDER_COUPON_REMOVED', 'The coupon SPRING…', undefined, {
+      couponCode: 'SPRING', reason: 'usage_limit_reached', total: '39.98', currency: 'PLN', cartId: 'c1',
+    });
+    const target = new URL(await submit(), 'http://store.test');
+    expect(target.pathname + target.search).toBe(
+      '/checkout/failure?reason=ORDER_COUPON_REMOVED&why=usage_limit_reached&total=39.98&currency=PLN',
+    );
+    const query = Object.fromEntries(target.searchParams);
+    expect((await failureText(query)).replace(/\s+/gu, ' ')).toContain(sentence);
+    removedCoupon = null;
+    const bare = await failureText({ ...query, why: untrustedDetail });
+    expect(bare).not.toContain('SPRING');
+    expect(bare).not.toContain(untrustedDetail);
+    expect(bare).toMatch(/39[.,]98/);
   });
 
   it('carries PLACE_FAILED for anything it cannot name', async () => {

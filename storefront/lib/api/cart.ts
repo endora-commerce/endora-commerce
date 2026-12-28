@@ -365,7 +365,8 @@ export interface ApplyCouponRejected {
     | 'wrong_channel'
     | 'wrong_customer_group'
     | 'wrong_organization'
-    | 'coupon_format_invalid';
+    | 'coupon_format_invalid'
+    | 'usage_limit_reached';
   shortfall?: { amount: number; currency: string };
 }
 

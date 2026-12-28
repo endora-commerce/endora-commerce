@@ -75,6 +75,8 @@ const COMMERCE_API_ERROR_KEYS = {
   // Issue #628 — a promotion's last use went between the cart and placement. One sentence with
   // or without a coupon: the backend's `with_coupon` names the code, which a URL never carries.
   PROMOTION_USAGE_LIMIT_REACHED: 'commerce.error.PROMOTION_USAGE_LIMIT_REACHED',
+  // Issue #3638 — the coupon came off the cart; the failure page adds its code, the reason and the new total.
+  ORDER_COUPON_REMOVED: 'commerce.error.ORDER_COUPON_REMOVED',
   // Issue #641 — one-click buy refused by the setting or the buyer's defaults; the token is the reason.
   ONE_CLICK_UNAVAILABLE: 'commerce.error.ONE_CLICK_UNAVAILABLE',
   'ONE_CLICK_UNAVAILABLE.setting_disabled': 'commerce.error.ONE_CLICK_UNAVAILABLE.setting_disabled',

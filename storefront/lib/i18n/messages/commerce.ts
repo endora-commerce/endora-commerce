@@ -88,6 +88,7 @@ export const commerce = defineMessages({
     'commerce.cart.coupon.rejected.wrongChannel': 'This coupon does not apply in this sales channel.',
     'commerce.cart.coupon.rejected.wrongCustomerGroup': 'This coupon is not available for your customer group.',
     'commerce.cart.coupon.rejected.wrongOrganization': 'This coupon is not available for your organization.',
+    'commerce.cart.coupon.rejected.usageLimitReached': 'This coupon has been used the maximum number of times.',
     'commerce.cart.coupon.rejected.formatInvalid':
       "Coupon codes use only uppercase letters, digits, '-' and '_'.",
     'commerce.cart.coupon.rejected.generic': 'This coupon code could not be applied.',
@@ -176,6 +177,9 @@ export const commerce = defineMessages({
     'commerce.checkout.coupon.belowMinSpend': 'Your cart does not meet this coupon’s minimum spend.',
     'commerce.checkout.coupon.notAvailable': 'This coupon is not available for your account.',
     'commerce.checkout.coupon.generic': 'This coupon could not be applied.',
+    'commerce.checkout.couponRemoved.named':
+      'The coupon {code} no longer applies and was removed from your cart, so the order was not placed.',
+    'commerce.checkout.couponRemoved.total': 'The order now costs {total}. You can place it again at this price.',
     'commerce.checkout.paymentMethod': 'Payment method',
     'commerce.checkout.orderingUnavailable': 'Ordering is currently unavailable.',
 
@@ -408,6 +412,8 @@ export const commerce = defineMessages({
       'The quote these prices were agreed on was replaced by a newer one, so the cart cannot be ordered at them. Order from the newer quote, or remove the quoted items from your cart.',
     'commerce.error.ORGANIZATION_PERMISSION_REQUIRED':
       'Your role does not allow this. Ask an administrator of your organization for this permission.',
+    'commerce.error.ORDER_COUPON_REMOVED':
+      'The coupon on your cart no longer applies and was removed, so the order was not placed.',
     'commerce.error.PROMOTION_USAGE_LIMIT_REACHED':
       'A promotion in your cart has reached its usage limit, so the order was not placed. Go back to your cart to see the current price.',
     'commerce.error.ONE_CLICK_UNAVAILABLE': 'One-click buy is not available for this product right now.',
@@ -496,6 +502,7 @@ export const commerce = defineMessages({
     'commerce.cart.coupon.rejected.wrongChannel': 'Ten kupon nie obowiązuje w tym kanale sprzedaży.',
     'commerce.cart.coupon.rejected.wrongCustomerGroup': 'Ten kupon nie jest dostępny dla Twojej grupy klientów.',
     'commerce.cart.coupon.rejected.wrongOrganization': 'Ten kupon nie jest dostępny dla Twojej organizacji.',
+    'commerce.cart.coupon.rejected.usageLimitReached': 'Ten kupon został już wykorzystany maksymalną liczbę razy.',
     'commerce.cart.coupon.rejected.formatInvalid':
       "Kody kuponów mogą zawierać tylko wielkie litery, cyfry oraz znaki '-' i '_'.",
     'commerce.cart.coupon.rejected.generic': 'Nie udało się zastosować kuponu.',
@@ -579,6 +586,9 @@ export const commerce = defineMessages({
     'commerce.checkout.coupon.belowMinSpend': 'Wartość koszyka nie osiąga minimalnej kwoty wymaganej dla tego kuponu.',
     'commerce.checkout.coupon.notAvailable': 'Ten kupon nie jest dostępny dla Twojego konta.',
     'commerce.checkout.coupon.generic': 'Nie udało się zastosować tego kuponu.',
+    'commerce.checkout.couponRemoved.named':
+      'Kupon {code} już nie obowiązuje i został usunięty z koszyka, więc zamówienie nie zostało złożone.',
+    'commerce.checkout.couponRemoved.total': 'Zamówienie kosztuje teraz {total}. Możesz je złożyć ponownie w tej cenie.',
     'commerce.checkout.paymentMethod': 'Metoda płatności',
     'commerce.checkout.orderingUnavailable': 'Składanie zamówień jest obecnie niedostępne.',
 
@@ -806,6 +816,8 @@ export const commerce = defineMessages({
       'Oferta, w której uzgodniono te ceny, została zastąpiona nowszą, więc nie można złożyć zamówienia z koszyka po tych cenach. Zamów z nowszej oferty albo usuń z koszyka pozycje z oferty.',
     'commerce.error.ORGANIZATION_PERMISSION_REQUIRED':
       'Twoja rola na to nie pozwala. Poproś administratora swojej organizacji o to uprawnienie.',
+    'commerce.error.ORDER_COUPON_REMOVED':
+      'Kupon w Twoim koszyku już nie obowiązuje i został usunięty, więc zamówienie nie zostało złożone.',
     'commerce.error.PROMOTION_USAGE_LIMIT_REACHED':
       'Promocja w Twoim koszyku osiągnęła limit użyć, więc zamówienie nie zostało złożone. Wróć do koszyka, aby zobaczyć aktualną cenę.',
     'commerce.error.ONE_CLICK_UNAVAILABLE': 'Zakup jednym kliknięciem nie jest teraz dostępny dla tego produktu.',

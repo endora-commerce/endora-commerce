@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { getSessionCookie, getAnonCartCookie } from '../../../lib/session';
+import { getSessionCookie, getAnonCartCookie, setRemovedCouponFlash } from '../../../lib/session';
 import {
   CART_UNAVAILABLE,
   getCart,
@@ -22,6 +22,7 @@ import { readCheckoutConsent, recordCheckoutConsent } from '../../../lib/reviews
 import { listCountries } from '../../../lib/api/dictionary';
 import { placeOrder, previewOrderTotal } from '../../../lib/api/orders';
 import { getProductDisplayMode, PRICING_UNAVAILABLE } from '../../../lib/api/pricing';
+import { classifyCouponRemoved, couponRemovedFailureHref, couponRemovedText } from '../../../lib/checkout/coupon-removed';
 import { classifyCurrencyMismatch, currencyMismatchFailureHref } from '../../../lib/checkout/currency-mismatch';
 import { getMyCreditLimit } from '../../../lib/api/credit-limit';
 import { CreditLimitWidget } from '../../../components/CreditLimitWidget';
@@ -290,6 +291,13 @@ export default async function CheckoutPage(_props: {
         locale={locale}
       />
 
+      {/* Issue #3638 — this read of the cart took a coupon off: the summary below is already without it. */}
+      {cart.couponDroppedThisRead ? (
+        <p role="status" className="mt-2 rounded-sm border border-[#fde68a] bg-[#fef7e7] px-[10px] py-[8px] text-[12px] text-[#b45309]">
+          {couponRemovedText(cart.couponDroppedThisRead, tr)}
+        </p>
+      ) : null}
+
       {/* Issue #1250 — the coupon form sits after the checkout form, not inside it. */}
       <CouponScope action={couponAction}>
         <CheckoutForm action={submitAction} className="b2b-auth__form">
@@ -533,6 +541,13 @@ async function submitAction(formData: FormData): Promise<void> {
       const mismatch = classifyCurrencyMismatch(err.details);
       if (mismatch) return await localeRedirect(currencyMismatchFailureHref(mismatch));
     }
+    if (err instanceof StorefrontApiError && err.code === 'ORDER_COUPON_REMOVED') {
+      const removed = classifyCouponRemoved(err.details);
+      if (removed) {
+        await setRemovedCouponFlash(removed.code);
+        return await localeRedirect(couponRemovedFailureHref(removed));
+      }
+    }
     return await localeRedirect(
       `/checkout/failure?reason=${CHECKOUT_ERRORS.failureCode(err, 'PLACE_FAILED')}${errorFiguresQuery(err)}`,
     );
@@ -602,6 +617,8 @@ function couponRejectionMessage(reason: string, locale: string): string {
       return t('commerce.checkout.coupon.expired');
     case 'below_min_spend':
       return t('commerce.checkout.coupon.belowMinSpend');
+    case 'usage_limit_reached':
+      return t('commerce.cart.coupon.rejected.usageLimitReached');
     case 'wrong_channel':
     case 'wrong_customer_group':
     case 'wrong_organization':

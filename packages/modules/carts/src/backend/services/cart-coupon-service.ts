@@ -11,7 +11,7 @@ import type {
   PromotionCodePort,
 } from '@endora-commerce/contracts';
 import type { CartApprovalService } from './cart-approval-service.js';
-import type { CartCouponCheck, DroppedCoupon } from './cart-coupon-check.js';
+import { couponBuyerOf, type CartCouponCheck, type DroppedCoupon } from './cart-coupon-check.js';
 import { resolveCartCustomerGroupId } from './customer-group-resolver.js';
 import { cartGoodsGross, cartShortfall } from './cart-money.js';
 
@@ -167,7 +167,7 @@ export class CartCouponService {
     // drop response (the snapshot's eligibility filter inside applyToCart
     // is opaque to callers, so we re-implement the precondition checks
     // here for the reason mapping).
-    const promotion = await this.promotionCodes.resolveByCode(code);
+    const promotion = await this.promotionCodes.resolveByCode(code, couponBuyerOf(managedCart));
     if (!promotion) {
       return { outcome: 'dropped', reason: 'invalid_code' };
     }
@@ -183,6 +183,7 @@ export class CartCouponService {
     if (promotion.organizationId && promotion.organizationId !== buyer.organizationId) {
       return { outcome: 'dropped', reason: 'wrong_organization' };
     }
+    if (promotion.refusal) return { outcome: 'dropped', reason: promotion.refusal };
 
     const items = await em.find(CartItem, { cartId: managedCart.id });
     const gross = cartGoodsGross(items, taxRates);
@@ -222,7 +223,8 @@ export class CartCouponService {
       }),
       deliveryTotal: 0,
       promotionCode: code,
-      customerAccountId: cart.customerAccountId ?? null,
+      salesChannelId: managedCart.salesChannelId ?? null,
+      customerAccountId: managedCart.customerAccountId ?? null,
     };
 
     const application = await this.promotionService.applyToCart(snapshot);

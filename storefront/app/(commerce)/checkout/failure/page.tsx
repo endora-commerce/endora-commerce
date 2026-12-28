@@ -4,7 +4,8 @@ import { PaymentFailurePanel } from '../../../../components/checkout/PaymentFail
 import { getMyOrder } from '../../../../lib/api/orders';
 import { retryOrderPayment } from '../../../../lib/api/payments';
 import { offersPaymentRetry, paymentRetryDestination } from '../../../../lib/payment-retry';
-import { getSessionCookie } from '../../../../lib/session';
+import { getSessionCookie, readRemovedCouponFlash } from '../../../../lib/session';
+import { orderCouponRemovedText } from '../../../../lib/checkout/coupon-removed';
 import { getServerContext } from '../../../../lib/server-context';
 import { StorefrontApiError } from '../../../../lib/api/client';
 import {
@@ -58,9 +59,11 @@ export default async function CheckoutFailurePage({
     available?: string;
     total?: string;
     currency?: string | string[];
+    /** Issue #3638 — why the coupon came off the cart. */
+    why?: string | string[];
   }>;
 }): Promise<ReactNode> {
-  const { reason: rawReason, id, outcome: rawOutcome, currency, ...figures } = await searchParams;
+  const { reason: rawReason, id, outcome: rawOutcome, currency: rawCurrency, why, ...figures } = await searchParams;
   const { locale } = await getServerContext();
 
   // The placement failure: no order was ever created, so there is nothing to
@@ -69,12 +72,17 @@ export default async function CheckoutFailurePage({
   // Issue #791 — a minimum or credit-limit refusal names its figures when they
   // are in shape, and reads as its bare sentence when they are not.
   if (!id) {
+    const currency = Array.isArray(rawCurrency) ? undefined : rawCurrency;
     const reason = Array.isArray(rawReason) ? 'FAILED' : rawReason;
-    const mismatch = readCurrencyMismatch(reason, currency);
+    const mismatch = readCurrencyMismatch(reason, rawCurrency);
     const fallbackReason = isCurrencyMismatchReason(reason) ? 'ORDER_CURRENCY_MISMATCH' : reason;
+    const couponText =
+      reason === 'ORDER_COUPON_REMOVED'
+        ? orderCouponRemovedText({ why, total: figures.total, currency }, await readRemovedCouponFlash(), tForLocale(locale), locale)
+        : null;
     const text = mismatch
       ? currencyMismatchText(mismatch, tForLocale(locale))
-      : urlErrorText(CHECKOUT_ERRORS, fallbackReason, { ...figures, currency: Array.isArray(currency) ? undefined : currency }, locale);
+      : (couponText ?? urlErrorText(CHECKOUT_ERRORS, fallbackReason, { ...figures, currency }, locale));
     return <FailurePanel reason={text} alreadyOrdered={reason === 'VERSION_CONFLICT.cart_ordered'} locale={locale} />;
   }
 
