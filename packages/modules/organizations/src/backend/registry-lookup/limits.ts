@@ -44,6 +44,12 @@ export const REGISTRY_BUDGETS: Readonly<Record<RegistryProvider, RegistryBudget>
   mf_pl: { limit: 60, window: 'warsaw_day' },
 };
 
+/**
+ * The share of a registry's budget the automatic retries may take (issue #1878):
+ * a third, so new registrations keep the rest and the total sent does not grow.
+ */
+export const RETRY_BUDGET_SHARE = 1 / 3;
+
 /** Timeouts (R-7 layer 5). The whole lookup answers within {@link LOOKUP_DEADLINE_MS} (FR-007). */
 export const GUS_REQUEST_TIMEOUT_MS = 4000;
 export const GUS_TOTAL_TIMEOUT_MS = 6000;

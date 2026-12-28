@@ -13,8 +13,12 @@ const FILE = 'packages/contracts/src/import-export.ts';
 const setOf = (alias: string) => [...sets.values()].find((set) => set.file === FILE && set.alias === alias);
 
 describe('214 — BulkImportWarningKind is an extensible closed set (contract-surface.md § Closed sets)', () => {
-  it('holds the two kinds and states how a consumer handles one it does not know', () => {
-    expect(setOf('BulkImportWarningKind')?.members).toEqual(['unmapped_locale', 'url_key_shadows_redirect']);
+  it('holds the three kinds and states how a consumer handles one it does not know', () => {
+    expect(setOf('BulkImportWarningKind')?.members).toEqual([
+      'unmapped_locale',
+      'url_key_shadows_redirect',
+      'stock_counted_per_variant',
+    ]);
     expect(setOf('BulkImportWarningKind')?.handling).toBe(
       'show the row and column it names, otherwise a generic warning, and ignore fields you do not know',
     );

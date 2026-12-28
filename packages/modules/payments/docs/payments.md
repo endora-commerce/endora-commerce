@@ -206,6 +206,12 @@ became of it: that it was made, with the provider's reference and the date
 it was not (`stateNotMade`, `payment.refund_stated_not_made`). The second is not
 taken while the provider has reported a refund that may be this one.
 
+An operator who finishes a return without its corrective invoice can state that they paid
+the refund by hand (`paymentRefundPort.statePaidByHand`, `payment.refund_stated_paid_by_hand`).
+A gateway refund that was waiting to be paid by hand, was never recorded or was not made then
+counts as issued: nobody pays it again, and it lowers what the payment can still refund. It is
+not taken while a gateway may have made the refund.
+
 `paymentRefundRouteReadPort` answers how an order's payment can be given back, so a consumer's
 withdrawal asks for a bank account number only where the refund needs one: the way it came (a
 gateway that refunds, also while it is switched off, or a credit limit), by bank transfer, or not
@@ -231,6 +237,21 @@ the order has a paid one.
 `payment.received.v1`, `payment.failed.v1`, `payment.refunded.v1`. These are
 events on the in-process event bus; none of them is delivered to outbound
 webhooks.
+
+## Orders with nothing to pay {#nothing-to-pay}
+
+An order whose total is 0, for example after a discount of the whole basket, is paid at the moment
+it is placed, with every payment method:
+
+- its payment is recorded with an amount of 0 and the status `paid`;
+- the order stands at the method's `statusOnSuccess` if the order lifecycle leads there from
+  `statusOnPending`, and otherwise at `statusOnPending`;
+- the payment adapter is not called, nothing is drawn from a credit limit, and the buyer gets no
+  transfer details. The credit-limit method still needs a credit limit in the order's currency;
+- `payment.received.v1` is emitted once the order is saved, so a shipment that waits for the payment
+  is created. The payment e-mail is not sent;
+- the buyer can cancel it only while it stands at the initial order status. A method moves a paid
+  order to **paid** unless you set another `statusOnSuccess`, and from there only the shop cancels it.
 
 ## Extension points
 

@@ -116,6 +116,13 @@ export const RETURN_CASE_AUDIT_KEYS: ReadonlySet<string> = new Set([
   'correctiveInvoiceId',
   // Issue #2787 (Q-B): the return cases whose corrections carry a complaint's money, by id.
   'includedInReturnCaseIds',
+  // Issue #3412: a settlement finished without its corrective invoice — the code it was refused
+  // with, that the operator stated they paid the refund by hand, and the number and date of the
+  // document that replaces the correction, which the entry has to name (owner decision).
+  'correctionRefusedWith',
+  'refundStatedPaidByHand',
+  'replacedByNumber',
+  'replacedByDate',
 ]);
 
 /**

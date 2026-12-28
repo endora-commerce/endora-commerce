@@ -1,4 +1,5 @@
 import { Asset } from '../../helpers/package-entities.js';
+import { AuditLogEntry } from '@endora-commerce/platform/kernel';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
@@ -57,6 +58,11 @@ describe('category main image (T086)', () => {
     expect(r.statusCode).toBe(200);
     const data = (r.json() as { data: { mainImageAssetId: string } }).data;
     expect(data.mainImageAssetId).toBe(asset.id);
+
+    // The image was the only change, so the entry has to show it.
+    const entry = await h.em().fork().findOneOrFail(AuditLogEntry, { objectType: 'category', objectId: category.id, action: 'category.update' });
+    expect(entry.stateBefore).toMatchObject({ mainImageAssetId: category.mainImageAssetId ?? null });
+    expect(entry.stateAfter).toMatchObject({ mainImageAssetId: asset.id });
 
     // Try to soft-delete the asset → should be blocked by reference protection.
     const del = await h.app.inject({

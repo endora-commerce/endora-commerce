@@ -229,7 +229,7 @@ describe('catalogCategoryCommandPort — the admin routes’ Commands (#1826)', 
     const key = `p186c_note_${stamp}`;
     const values = h.container.resolve<CustomFieldValuePort>('customFieldValueService');
     const [a, b] = [await fresh(), await fresh()];
-    const { port: viaPort } = await expectPortParity({
+    const { route: viaRoute, port: viaPort } = await expectPortParity({
       viaRoute: () =>
         observe(a, () => route('PATCH', `${CATEGORIES}/${a}`, { customFieldValues: { [key]: 'From the admin' } }), updatedFor(a)),
       viaPort: () =>
@@ -245,6 +245,11 @@ describe('catalogCategoryCommandPort — the admin routes’ Commands (#1826)', 
         ),
     });
     expect(viaPort.audit.map((e) => e.action)).toEqual(['category.update']);
+    // Issue #1972 — both entries name the custom field that changed, never its value.
+    for (const { audit } of [viaRoute, viaPort]) {
+      expect(audit[0]!.stateAfter).toMatchObject({ changedCustomFields: [key] });
+      expect(JSON.stringify([audit[0]!.stateBefore, audit[0]!.stateAfter])).not.toContain('From the');
+    }
     const read = h.container.resolve<CatalogCategoryReadPort>('catalogCategoryReadPort');
     expect((await read.findById(b))!.customFieldValues).toEqual({ [key]: 'From the port' });
 

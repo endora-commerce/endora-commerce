@@ -27,7 +27,7 @@ interface ActionRow {
   description_key: string | null;
   icon: string;
   target_route: string;
-  required_permission: string | null;
+  required_permissions: string[] | null;
   keywords: string[];
   weight: number;
   version: number;
@@ -44,7 +44,7 @@ function rowsOf(): ActionRow[] {
       description_key: action.descriptionKey ?? null,
       icon: action.icon,
       target_route: action.targetRoute,
-      required_permission: action.requiredPermission ?? null,
+      required_permissions: action.requiredPermission === undefined ? null : [action.requiredPermission].flat(),
       keywords: [...(action.keywords ?? [])],
       weight: action.weight ?? 100,
       version: 1,
@@ -91,11 +91,11 @@ async function visible(options: {
 
 describe('price_lists palette actions (161 FR-029)', () => {
   it('declares the four actions', () => {
-    expect(rowsOf().map((r) => [r.action_id, r.target_route, r.required_permission])).toEqual([
-      ['open-price-lists', '/price-lists', 'price_lists:read'],
-      ['new-price-book', '/price-lists/new', 'price_lists:write'],
-      ['open-price-explainer', '/price-lists/explain', 'price_lists:read'],
-      ['open-pricing-settings', '/price-lists/display-modes', 'price_lists:read'],
+    expect(rowsOf().map((r) => [r.action_id, r.target_route, r.required_permissions])).toEqual([
+      ['open-price-lists', '/price-lists', ['price_lists:read']],
+      ['new-price-book', '/price-lists/new', ['price_lists:write']],
+      ['open-price-explainer', '/price-lists/explain', ['price_lists:read']],
+      ['open-pricing-settings', '/price-lists/display-modes', ['price_lists:read']],
     ]);
   });
 

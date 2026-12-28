@@ -31,6 +31,8 @@ interface Data {
 }
 
 function setup(opts: {
+  timeZone?: string;
+  now?: string;
   rows?: TemplateRow[];
   registration?: Partial<DocumentTypeRegistration<Data, { stamp: string }>>;
   present?: Set<string>;
@@ -88,11 +90,12 @@ function setup(opts: {
   const assets = { openAssetBytes: vi.fn(async () => ({ bytes: new Uint8Array([0x89, 0x50]), mimeType: 'image/png' })) };
   const log = vi.fn();
   const renderer = new DocumentRenderer({
+    timeZone: async () => opts.timeZone ?? 'Europe/Warsaw',
     registry,
     resolver,
     declarations: new BlockDeclarations(() => manifests, isPresent),
     assets,
-    now: () => new Date('2026-10-17T10:00:00.000Z'),
+    now: () => new Date(opts.now ?? '2026-10-17T10:00:00.000Z'),
     log,
   });
   return { renderer, present, assets, log };
@@ -260,6 +263,34 @@ describe('DocumentRenderer — page', () => {
   });
 });
 
+describe('DocumentRenderer — the time zone of the sales channel (issue #2991)', () => {
+  it('hands the zone to the blocks and writes the date of the day in it', async () => {
+    const zones: string[] = [];
+    const headerOn = async (timeZone: string): Promise<string> => {
+      const { renderer } = setup({
+        timeZone,
+        now: '2026-10-17T22:30:00.000Z',
+        rows: [row('t1', tree([node('acme.Body')], { headerText: '{{date}}' }))],
+        blocks: [
+          {
+            name: 'acme.Body',
+            moduleId: 'acme',
+            render: ({ context }) => {
+              zones.push(context.timeZone);
+              return { text: 'body' };
+            },
+          },
+        ],
+      });
+      const { definition } = await renderer.buildDefinition(input());
+      return (definition.header as (p: number, n: number) => { text: string })(1, 1).text;
+    };
+    expect(await headerOn('Europe/Warsaw')).toBe('October 18, 2026');
+    expect(await headerOn('America/New_York')).toBe('October 17, 2026');
+    expect(zones).toEqual(['Europe/Warsaw', 'America/New_York']);
+  });
+});
+
 describe('DocumentRenderer — failures', () => {
   it('turns a block that throws into DOCUMENT_RENDER_FAILED and logs template, version and block', async () => {
     const { renderer, log } = setup({
@@ -377,6 +408,7 @@ describe('DocumentRenderer — a type declaring a line collection (153)', () => 
     } as DocumentTypeRegistration<LinesData>);
     const log = vi.fn();
     const renderer = new DocumentRenderer({
+      timeZone: async () => 'Europe/Warsaw',
       registry,
       resolver: new TemplateResolver({ findDefaults: async () => [], findById: async () => null, findApplicable: async () => [] }),
       declarations: new BlockDeclarations(() => [], isPresent),

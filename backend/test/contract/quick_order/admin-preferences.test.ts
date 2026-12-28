@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   setupBackendServer,
@@ -5,8 +6,8 @@ import {
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
 import { ERROR_CODES } from '@endora-commerce/contracts';
-import { TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
-import { CustomerAddress, PaymentMethod } from '../../helpers/package-entities.js';
+import { TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
+import { PaymentMethod } from '../../helpers/package-entities.js';
 
 /**
  * Feature 039 (US2 / FR-018) — admin manages default preferences on behalf of
@@ -61,18 +62,10 @@ describe('Admin quick-order default preferences', () => {
     ).toBe(paymentId);
   });
 
-  it('refuses a personal-book address as an organization default with 403 ADDRESS_NOT_OWNED (issue #769)', async () => {
-    const em = h.em();
-    const personal = em.create(CustomerAddress, {
-      customerAccountId: TEST_CUSTOMER_ID,
-      kind: 'billing',
-      recipientName: 'Quick order admin personal address',
-      street: 'ul. Prywatna 769',
-      city: 'Warszawa',
-      postalCode: '00-769',
-      country: 'PL',
-    });
-    await em.persist(personal).flush();
+  it('refuses an id outside the Organization book as an organization default with 403 ADDRESS_NOT_OWNED (issue #769)', async () => {
+    // What a former personal-book address id is since `specs/173-b2c-address-book-merge/`
+    // release 2 dropped that book: an id no Organization address carries.
+    const personal = { id: randomUUID() };
 
     const put = await h.app.inject({
       method: 'PUT',

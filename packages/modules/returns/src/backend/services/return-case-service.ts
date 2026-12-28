@@ -5,7 +5,6 @@ import {
   ORDER_STATUS_CANCELLED,
   RETURN_CASE_CREATED_EVENT,
   isUuidShape,
-  moneyDifference,
   returnCaseOrderLockKey,
 } from '@endora-commerce/contracts';
 import type {
@@ -38,6 +37,7 @@ import type {
   WithdrawalUnavailableReason,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
+import { replacementOf } from '../commands/return-case-corrective-invoice-record.command.js';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { ReturnCase } from '../entities/return-case.entity.js';
 import { ReturnCaseItem } from '../entities/return-case-item.entity.js';
@@ -47,6 +47,7 @@ import { ReturnWithdrawalStatement } from '../entities/return-withdrawal-stateme
 import { caseLinesOf, dayIn } from './case-lines.js';
 import { ReturnReason } from '../entities/return-reason.entity.js';
 import { Refund } from '../entities/refund.entity.js';
+import { creditDebtOf } from '../domain/credit-debt.js';
 import { RETURN_STATUS_CANCELLED, resolveReturnStatusName, type ReturnStatusGraph } from '../domain/return-status-graph.js';
 import { isWithinFreeWindow } from '../domain/free-return-window.js';
 import { caseReference } from '../domain/case-reference.js';
@@ -1330,6 +1331,7 @@ export class ReturnCaseService {
       // reads it here.
       em.findOne(Refund, { returnCaseId: id }),
     ]);
+    const creditDebt = creditDebtOf(refund);
     const visibleComments = comments.filter((c) => !opts.customerView || c.isCustomerVisible);
     // 180 FR-A41 — who authorized it, for the operator. The buyer's view names no
     // operator: it carries the time and leaves the authorizer out.
@@ -1381,9 +1383,16 @@ export class ReturnCaseService {
         returnableAtPurchase: it.orderItemId ? (returnableAtPurchase.get(it.orderItemId) ?? null) : null,
         serialNumber: it.serialNumber ?? null,
         // Issue #2787 (PR 3) — what the settlement withheld on the line, and
-        // why: the operator's, never the buyer's view.
-        ...(!opts.customerView && it.deductionKind && it.deductionAmount != null
-          ? { deduction: { kind: it.deductionKind, amount: Number(it.deductionAmount), reason: it.deductionReason ?? null } }
+        // why. The buyer reads both (issue #3284), except the operator's words
+        // about a refused parcel: its document never prints them either.
+        ...(it.deductionKind && it.deductionAmount != null
+          ? {
+              deduction: {
+                kind: it.deductionKind,
+                amount: Number(it.deductionAmount),
+                reason: opts.customerView && rc.deliveryRefused === true ? null : (it.deductionReason ?? null),
+              },
+            }
           : {}),
       })),
       comments: visibleComments.map((c) => ({
@@ -1405,15 +1414,16 @@ export class ReturnCaseService {
         ? {
             outcome: await this.correctiveOutcomeShown(rc, refund),
             invoiceId: refund.correctiveInvoiceId ?? null,
+            // Issue #3412 — the operator's record; the buyer has the document itself.
+            ...(!opts.customerView && replacementOf(refund) ? { replacedBy: replacementOf(refund)! } : {}),
           }
         : null,
-      ...(refund?.creditDebtLowered != null
+      ...(creditDebt
         ? {
             creditDebt: {
-              lowered: Number(refund.creditDebtLowered),
-              rest: Number(moneyDifference(refund.amount, refund.creditDebtLowered)),
-              // The settlement found no limit to raise.
-              ...(refund.resolutionType === 'credit' && !refund.creditLimitTopupApplied ? { restOutstanding: true as const } : {}),
+              lowered: Number(creditDebt.lowered),
+              rest: Number(creditDebt.rest),
+              ...(creditDebt.outstanding ? { restOutstanding: true as const } : {}),
             },
           }
         : {}),
@@ -1423,11 +1433,15 @@ export class ReturnCaseService {
         surcharge: Number(rc.approvedSurchargeRefund),
       },
       consumerWithdrawal: rc.consumerWithdrawal ?? null,
-      // Issue #2787 — the refused-parcel mark, on the operator's view only.
-      ...(opts.customerView ? {} : { deliveryRefused: rc.deliveryRefused === true }),
+      // Issue #2787 — the refused-parcel mark. The buyer's view has it as the
+      // reason something was withheld (issue #3284), and not otherwise.
+      ...(opts.customerView && !(rc.deliveryRefused === true && items.some((it) => it.deductionKind))
+        ? {}
+        : { deliveryRefused: rc.deliveryRefused === true }),
       // Issue #2787 (PR 3) — the debit note the case's damages are documented
-      // by, as the case recorded it: readable while `invoices` is off.
-      ...(!opts.customerView && rc.debitNoteOutcome
+      // by, as the case recorded it: readable while `invoices` is off. One that
+      // was not issued is the operator's to know (issue #3284).
+      ...(rc.debitNoteOutcome && (!opts.customerView || rc.debitNoteOutcome === 'issued')
         ? { debitNote: { outcome: rc.debitNoteOutcome, id: rc.debitNoteId ?? null, number: rc.debitNoteNumber ?? null } }
         : {}),
       withdrawalStatement: statement ? withdrawalStatementOf(statement, { hideEmail: opts.hideStatementEmail === true }) : null,

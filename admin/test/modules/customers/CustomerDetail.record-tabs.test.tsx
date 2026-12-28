@@ -259,7 +259,7 @@ const search = (): URLSearchParams => new URLSearchParams(address().split('?')[1
 beforeEach(() => {
   getSpy.mockReset().mockImplementation(async (url: string) => {
     if (url === DETAIL_URL) return { data: customer() };
-    if (url === `${DETAIL_URL}/addresses`) return { data: { organization: [], personal: [] } };
+    if (url === `${DETAIL_URL}/addresses`) return { data: { organization: [] } };
     if (url === `${DETAIL_URL}/carts`) return { data: { current: null, abandoned: [] } };
     return { data: [], meta: { total: 0, page: 1, pageSize: 20 } };
   });
@@ -505,7 +505,7 @@ describe('CustomerDetail — a contributed tab joins the one Save (spec 197 WP-1
     getSpy.mockImplementation(async (url: string) => {
       if (url === DETAIL_URL) return { data: customer() };
       if (url === '/api/v1/admin/custom-fields/definitions?entityType=customer') return { data: [LOYALTY_DEFINITION] };
-      if (url === `${DETAIL_URL}/addresses`) return { data: { organization: [], personal: [] } };
+      if (url === `${DETAIL_URL}/addresses`) return { data: { organization: [] } };
       return { data: [], meta: { total: 0, page: 1, pageSize: 20 } };
     });
     patchSpy.mockImplementation(async (url: string) => {
@@ -647,7 +647,7 @@ describe('CustomerDetail — slot fields on a contributed tab (spec 197 WP-14, l
         return { data: { ...customer(), extensions: { [PROBE]: { creditNumber: 'KU-100' } } } };
       }
       if (url === DETAIL_URL) return { data: customer() };
-      if (url === `${DETAIL_URL}/addresses`) return { data: { organization: [], personal: [] } };
+      if (url === `${DETAIL_URL}/addresses`) return { data: { organization: [] } };
       if (url === `${DETAIL_URL}/carts`) return { data: { current: null, abandoned: [] } };
       return { data: [], meta: { total: 0, page: 1, pageSize: 20 } };
     });

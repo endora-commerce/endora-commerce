@@ -52,6 +52,56 @@ export const PRODUCT_ADMIN_READ_PERMISSION = 'catalog:read';
 /** Events after which a product's address or visibility may have changed. */
 export const PRODUCT_ADDRESS_CHANGE_EVENTS = ['product.created.v1', 'product.updated.v1', 'product.archived.v1', 'product.deleted.v1'] as const;
 
+/**
+ * T144 — the `changedFields` of `product.updated.v1` known to change neither a product's address nor
+ * who may see it: what the product source answers from is its URL keys, status, archiving,
+ * publication window, audience and channels. A change naming only these compiles no redirects.
+ *
+ * **Add a name only after checking that.** A name missing here compiles, which is slower and never
+ * wrong; `url-address-sources.test.ts` fails for a field nobody has classified. The categories and
+ * attribute values stand here because a website rule that moves a product over them announces
+ * `sales_channels.membership_changed`.
+ */
+export const PRODUCT_FIELDS_WITHOUT_ADDRESS: ReadonlySet<string> = new Set([
+  'sku',
+  'name',
+  'description',
+  'attributeSetId',
+  'attributeValues',
+  'categoryIds',
+  'variants',
+  'media',
+  'gallery',
+  'attachments',
+  'packagingUnits',
+  'stockMode',
+  'manageStock',
+  'backorderEnabled',
+  'lowStockThreshold',
+  'lowStockThresholdMode',
+  'fulfilmentStrategy',
+  'fulfilmentStrategyWarehouseOrder',
+  'minOrderQuantity',
+  'returnable',
+  'orderRules',
+  'seo',
+  'seo:title',
+  'seo:description',
+  'seo:ogTitle',
+  'seo:ogDescription',
+  'seo:ogImageUrl',
+  'seo:robots',
+  'seo:canonical',
+]);
+
+/** {@link UrlAddressSource.mayChangeCompiled} of a product: `false` only for a `product.updated.v1` naming nothing but {@link PRODUCT_FIELDS_WITHOUT_ADDRESS}. */
+export function productChangeMayMoveAddress(event: string, payload: unknown): boolean {
+  if (event !== 'product.updated.v1') return true;
+  const fields = (payload as { changedFields?: unknown } | null | undefined)?.changedFields;
+  if (!Array.isArray(fields) || fields.length === 0) return true;
+  return !fields.every((field) => typeof field === 'string' && PRODUCT_FIELDS_WITHOUT_ADDRESS.has(field));
+}
+
 export interface ProductAddressSourceDeps {
   readonly emFactory: () => EntityManager;
   readonly availability: Pick<ProductAvailabilityService, 'describeChannelAvailability' | 'filterAvailable'>;
@@ -178,6 +228,7 @@ export function createProductAddressSource(deps: ProductAddressSourceDeps): UrlA
   return {
     entityType: 'product',
     changeEvents: PRODUCT_ADDRESS_CHANGE_EVENTS,
+    mayChangeCompiled: productChangeMayMoveAddress,
     tracksMoves: false,
 
     async compileAddresses(channelId, ids) {

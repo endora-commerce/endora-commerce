@@ -12,6 +12,7 @@ import {
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { CommandBus } from '@endora-commerce/platform/commands';
+import { productStockMode } from './services/stock-scope.js';
 import { StockLevel } from './entities/stock-level.entity.js';
 import { Warehouse } from './entities/warehouse.entity.js';
 import { StockLevelService } from './services/stock-level-service.js';
@@ -62,6 +63,17 @@ export function inventoryPromptTools(deps: InventoryPromptToolsDeps): PromptActi
       ? deps.productVisibility.productHidden(await deps.productVisibility.scopeFor(adminUserId), productId)
       : false;
 
+  /** The tool sets the product's own quantity, which counts nowhere once each variant has its own (issue #3558). */
+  const refusePerVariant = async (productId: string): Promise<void> => {
+    if ((await productStockMode(deps.emFactory(), productId)) === 'per_variant') {
+      throw new HttpError(
+        422,
+        'VALIDATION_FAILED',
+        'This product counts stock per variant, so a quantity for the product itself would not count. Set the quantities of its variants with the stock import.',
+      );
+    }
+  };
+
   const searchWarehouses: PromptActionTool<SearchWarehousesParams> = {
     id: 'inventory.search_warehouses',
     moduleId: 'inventory',
@@ -100,6 +112,7 @@ export function inventoryPromptTools(deps: InventoryPromptToolsDeps): PromptActi
       const em = deps.emFactory();
       const product = await deps.catalogProducts.findById(params.productId);
       if (!product || (await hiddenFrom(ctx.adminUserId, product.id))) throw productNotFound();
+      await refusePerVariant(product.id);
       if (!isUuidShape(params.warehouseId)) throw new HttpError(404, 'WAREHOUSE_NOT_FOUND', 'Warehouse not found.');
       const warehouse = await em.findOne(Warehouse, { id: params.warehouseId });
       if (!warehouse) throw new HttpError(404, 'WAREHOUSE_NOT_FOUND', 'Warehouse not found.');
@@ -119,6 +132,7 @@ export function inventoryPromptTools(deps: InventoryPromptToolsDeps): PromptActi
     execute: async (params, ctx: ToolContext) => {
       // Spec 202 (FR-081, TM-3 (2)) — checked again at execution, for the invoking admin.
       if (await hiddenFrom(ctx.adminUserId, params.productId)) throw productNotFound();
+      await refusePerVariant(params.productId);
       const result = await stockLevelService.setOnHand({
         productId: params.productId,
         warehouseId: params.warehouseId,

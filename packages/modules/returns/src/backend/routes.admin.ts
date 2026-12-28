@@ -25,6 +25,7 @@ import {
   adminEraseGuestDataRequestSchema,
   type AdminEraseGuestDataResult,
   type ReturnNotificationHealth,
+  correctionReplacementSchema,
 } from '@endora-commerce/contracts';
 import { savedViewActor } from './saved-view-actor.js';
 import type { ReturnCaseService } from './services/return-case-service.js';
@@ -429,6 +430,18 @@ export async function registerReturnsAdminRoutes(
     { preHandler: requireAdmin('returns:write') },
     async (request) => {
       const data = await correctiveInvoiceService.issueForCase(request.params.id);
+      return { data };
+    },
+  );
+
+  // Issue #3412 — the document that stands in for a correction still to be
+  // issued, entered under the permission that issues it.
+  app.put<{ Params: { id: string } }>(
+    '/api/v1/admin/returns/:id/corrective-invoice/replacement',
+    { preHandler: requireAdmin('returns:write'), schema: { body: correctionReplacementSchema } },
+    async (request) => {
+      const body = correctionReplacementSchema.parse(request.body);
+      const data = await correctiveInvoiceService.replaceForCase(request.params.id, body);
       return { data };
     },
   );

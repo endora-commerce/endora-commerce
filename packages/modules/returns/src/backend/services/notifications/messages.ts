@@ -9,7 +9,15 @@
  * as absent, so a link that cannot be built is `''`, never a broken URL.
  */
 
-import { pickOperatorText, translationLanguageOf, type TranslationLanguage } from '@endora-commerce/contracts';
+import type { CreditDebt } from '../../domain/credit-debt.js';
+import {
+  compareDecimals,
+  moneySum,
+  pickOperatorText,
+  translationLanguageOf,
+  type ResolutionType,
+  type TranslationLanguage,
+} from '@endora-commerce/contracts';
 import { messageLanguageOf } from '@endora-commerce/platform/kernel';
 
 /**
@@ -91,6 +99,50 @@ export function formatDay(at: Date, language: string, timeZone: string): string 
     return new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeZone }).format(at);
   } catch {
     return at.toISOString().slice(0, 10);
+  }
+}
+
+/** What a settled case tells its filer (issue #3284). Amounts are two-place decimal strings. */
+export interface SettledCase {
+  readonly resolutionType: ResolutionType;
+  readonly currency: string;
+  readonly total: string;
+  /** What it lowered of a debt on a credit limit, and what was left (issue #3395). */
+  readonly creditDebt: CreditDebt | null;
+  /** What was withheld on each line. */
+  readonly withheld: readonly string[];
+}
+
+/**
+ * How the case was settled, as variables: `yes` for the way it went, and each
+ * amount in the currency, `''` when the sentence about it does not apply. A
+ * payout is a part *to be* paid: nothing here says that a transfer was made.
+ */
+export function settlementVariables(settled: SettledCase, language: string) {
+  const { resolutionType, creditDebt } = settled;
+  const amount = (value: string): string => formatAmount(value, settled.currency, language);
+  const when = (applies: boolean, value: string): string => (applies ? value : '');
+  const rest = creditDebt && compareDecimals(creditDebt.rest, 0) > 0 ? amount(creditDebt.rest) : '';
+  const withheld = moneySum(['0.00', ...settled.withheld]);
+  return {
+    refundAmount: when(resolutionType === 'refund' && !creditDebt, amount(settled.total)),
+    creditAmount: when(resolutionType === 'credit' && !creditDebt, amount(settled.total)),
+    debtLowered: creditDebt && compareDecimals(creditDebt.lowered, 0) > 0 ? amount(creditDebt.lowered) : '',
+    payoutAmount: when(resolutionType === 'refund', rest),
+    remainingCredit: when(resolutionType === 'credit' && !creditDebt?.outstanding, rest),
+    outstandingCredit: when(creditDebt?.outstanding === true, rest),
+    withheldAmount: when(compareDecimals(withheld, 0) > 0, amount(withheld)),
+    isReplacement: when(resolutionType === 'replacement', 'yes'),
+    isRepair: when(resolutionType === 'repair', 'yes'),
+    isSettledOutside: when(resolutionType === 'settled_outside', 'yes'),
+  };
+}
+
+function formatAmount(value: string, currency: string, language: string): string {
+  try {
+    return new Intl.NumberFormat(language, { style: 'currency', currency }).format(Number(value));
+  } catch {
+    return `${value} ${currency}`;
   }
 }
 

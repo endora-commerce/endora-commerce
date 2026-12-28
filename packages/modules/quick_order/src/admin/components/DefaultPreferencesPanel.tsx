@@ -174,13 +174,16 @@ function addressLabel(a: AdminAddressRow): string {
   return `${a.recipientName} — ${a.street}, ${a.postalCode} ${a.city}`;
 }
 
-/** The addresses the panel offers: the Organization's, or a customer's own and their Organization's. */
+/**
+ * The addresses the panel offers: the Organization's book — for a customer, their
+ * Organization's, the one book they order from (`specs/173-b2c-address-book-merge/`).
+ */
 async function readAddresses(scope: PreferenceScope, scopeId: string): Promise<AddressOption[]> {
   const rows =
     scope === 'customer'
       ? await apiClient
-          .get<{ data: { personal: AdminAddressRow[]; organization: AdminAddressRow[] } }>(`/api/v1/admin/customers/${scopeId}/addresses`)
-          .then((res) => [...res.data.personal, ...res.data.organization])
+          .get<{ data: { organization: AdminAddressRow[] } }>(`/api/v1/admin/customers/${scopeId}/addresses`)
+          .then((res) => res.data.organization)
       : (await apiClient.get<{ data: AdminAddressRow[] }>(`/api/v1/admin/organizations/${scopeId}/addresses`)).data;
   return (rows ?? []).map((a) => ({ id: a.id, kind: a.kind, label: addressLabel(a) }));
 }

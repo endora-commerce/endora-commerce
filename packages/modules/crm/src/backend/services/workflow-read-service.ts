@@ -43,6 +43,9 @@ export class WorkflowReadService {
         isInitial: status.isInitial,
         weight: status.weight,
         color: status.color,
+        stallThresholdDays: status.stallThresholdDays ?? null,
+        stallThresholdSetAt: status.stallThresholdSetAt ?? null,
+        winProbability: status.winProbability ?? null,
       })),
       transitions.map((transition) => ({
         fromStatusCode: transition.fromStatusCode,
@@ -66,6 +69,9 @@ export class WorkflowReadService {
     return {
       statuses: graph.statuses.map((status) => ({
         ...status,
+        stallThresholdDays: status.stallThresholdDays ?? null,
+        stallThresholdSetAt: status.stallThresholdSetAt ? status.stallThresholdSetAt.toISOString() : null,
+        winProbability: status.winProbability ?? null,
         inUseCount: counts.get(status.code) ?? 0,
       })),
       transitions: graph.transitions.map((transition) => ({ ...transition })),

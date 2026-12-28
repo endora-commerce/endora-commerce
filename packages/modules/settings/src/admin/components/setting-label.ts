@@ -162,12 +162,19 @@ export function resolveSettingOption(
  * `null` when the read carried no notice.
  */
 export function resolveSettingNotice(
-  setting: LabelledSetting & { readonly notice?: { code: string; message: string } | undefined },
+  setting: LabelledSetting & { readonly notice?:
+      | { code: string; message: string; params?: Record<string, string | number> | undefined }
+      | undefined },
   source: SettingLabelSource,
 ): string | null {
   if (!setting.notice) return null;
   return (
-    fromOwnerBundle(setting.ownerModule, settingNoticeKey(setting.code, setting.notice.code), source) ??
+    fromOwnerBundle(
+      setting.ownerModule,
+      settingNoticeKey(setting.code, setting.notice.code),
+      source,
+      setting.notice.params,
+    ) ??
     setting.notice.message
   );
 }
@@ -225,7 +232,9 @@ export interface SettingLabels {
   settingDescription(setting: LabelledSetting): string | null;
   settingOption(setting: LabelledSetting, optionValue: string): string;
   settingNotice(
-    setting: LabelledSetting & { readonly notice?: { code: string; message: string } | undefined },
+    setting: LabelledSetting & { readonly notice?:
+      | { code: string; message: string; params?: Record<string, string | number> | undefined }
+      | undefined },
   ): string | null;
   settingConfirmation(
     setting: LabelledSetting & {

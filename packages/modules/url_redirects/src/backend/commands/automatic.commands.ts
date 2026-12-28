@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { normalizeSource, URL_REDIRECT_RULES_PER_CHANNEL, type TrackedAddress } from '@endora-commerce/contracts';
 import type { Command } from '@endora-commerce/platform/commands';
-import { UrlRedirectChannelState } from '../entities/url-redirect-channel-state.entity.js';
+import { NEVER_COMPILED_HASH, UrlRedirectChannelState } from '../entities/url-redirect-channel-state.entity.js';
 import { UrlRedirectKnownAddress } from '../entities/url-redirect-known-address.entity.js';
 import { UrlRedirectRule } from '../entities/url-redirect-rule.entity.js';
 import { underLanguage, type HopChannelLanguages } from '../services/hop-language.js';
@@ -357,9 +357,6 @@ const CHUNK = 1_000;
 /** The channel-level warning the record Command keeps on the channel's compile state. */
 export const AUTOMATIC_OVERFLOW = 'automatic_overflow';
 
-/** An all-zero hash for a channel state row the overflow warning creates before any compile. */
-const NEVER_COMPILED = '0'.repeat(64);
-
 /** The SQL store, on the Command's transaction. */
 export function createAutomaticStore(em: EntityManager): AutomaticStore {
   const loaded = new Map<string, UrlRedirectRule>();
@@ -437,7 +434,7 @@ export function createAutomaticStore(em: EntityManager): AutomaticStore {
       if (state === null && count === null) return;
       const row =
         state ??
-        em.create(UrlRedirectChannelState, { salesChannelId: channelId, publicHash: NEVER_COMPILED, lazyHash: NEVER_COMPILED, compiledAt: new Date(0) });
+        em.create(UrlRedirectChannelState, { salesChannelId: channelId, publicHash: NEVER_COMPILED_HASH, lazyHash: NEVER_COMPILED_HASH, compiledAt: new Date(0) });
       const rest = (row.warnings as Array<{ code?: unknown }>).filter((w) => w.code !== AUTOMATIC_OVERFLOW);
       row.warnings = count === null ? rest : [...rest, { ruleId: null, code: AUTOMATIC_OVERFLOW, count }];
       em.persist(row);

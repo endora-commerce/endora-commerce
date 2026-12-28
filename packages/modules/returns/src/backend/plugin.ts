@@ -328,6 +328,11 @@ export function returnsModule(
     ...(options.enqueueNotification ? { enqueueNotification: options.enqueueNotification } : {}),
   });
 
+  // Issue #3513 — a job of the notifications queue, so a mail server that does not
+  // answer is tried again. Not awaited, and never rejected: the case is settled.
+  const emailDebitNote = (rc: { readonly id: string }): void => {
+    void options.enqueueNotification?.({ kind: 'debit_note_issued', returnCaseId: rc.id });
+  };
   const settlementService = new ReturnSettlementService({
     emFactory,
     events: eventBus,
@@ -345,6 +350,7 @@ export function returnsModule(
     commandBus: options.commandBus,
     debitNote: options.debitNote,
     debitNoteAvailable: options.debitNoteAvailable,
+    emailDebitNote,
   });
   const consentService = new ReturnConsentService({ commandBus: options.commandBus, graphService });
   const refundAccountService = new ReturnRefundAccountService({ emFactory, commandBus: options.commandBus, graphService });
@@ -367,6 +373,7 @@ export function returnsModule(
     commandBus: options.commandBus,
     debitNote: options.debitNote,
     available: options.debitNoteAvailable,
+    emailDebitNote,
     resolveTimeZone,
   });
 

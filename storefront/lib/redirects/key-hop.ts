@@ -3,8 +3,9 @@ import { channelHeaders } from '../channel/channel-header';
 /**
  * A question the middleware asks before it sends an address to a language: has the page this
  * address names moved to another key there? Products (`product-key-hop.ts`) and blog posts and
- * categories (`blog-key-hop.ts`) keep their former URL keys themselves, so the channel's public
- * redirect map does not know them, and their own page would answer only after the language redirect.
+ * categories (`blog-key-hop.ts`) keep their former URL keys themselves, and a catalogue category has
+ * its keys of other languages (`category-key-hop.ts`), so the channel's public redirect map does not
+ * know them, and their own page would answer only after the language redirect.
  *
  * It is the one backend read of the middleware made after the others, so it is kept cheap
  * (issue #3205):
@@ -59,23 +60,32 @@ export interface KeyHopSource {
   readonly resolvePath: string;
   /** Whether a path the backend answered is a page of this kind; any other is not followed. */
   readonly isPagePath: (path: string) => boolean;
+  /** Whether a temporary redirect is followed too; without it only a permanent one is. */
+  readonly followsTemporary?: boolean;
 }
 
-/** The path of a permanent redirect in the resolve's body, or `null`. */
-function permanentPathOf(body: unknown, isPagePath: KeyHopSource['isPagePath']): string | null {
+/** Where the page is, and whether for good. */
+export interface KeyHopAnswer {
+  readonly path: string;
+  readonly permanent: boolean;
+}
+
+/** The redirect in the resolve's body, when `source` follows it, or `null`. */
+function answerOf(body: unknown, source: KeyHopSource): KeyHopAnswer | null {
   if (typeof body !== 'object' || body === null) return null;
   const data = (body as { data?: unknown }).data;
   if (typeof data !== 'object' || data === null) return null;
   const { kind, path, permanent } = data as { kind?: unknown; path?: unknown; permanent?: unknown };
-  if (kind !== 'redirect' || permanent !== true || typeof path !== 'string') return null;
-  return isPagePath(path) ? path : null;
+  if (kind !== 'redirect' || typeof permanent !== 'boolean' || typeof path !== 'string') return null;
+  if (!permanent && source.followsTemporary !== true) return null;
+  return source.isPagePath(path) ? { path, permanent } : null;
 }
 
 /**
- * The page's address when the resolve answers `key` with a permanent redirect, else `null`. Never
+ * Where the resolve redirects `key`, when `source` follows that redirect, else `null`. Never
  * rejects. The caller asks only about a key the grammar of its kind allows.
  */
-export function createKeyHop(deps: KeyHopDeps, source: KeyHopSource): (key: string, visitor: KeyHopVisitor) => Promise<string | null> {
+export function createKeyHop(deps: KeyHopDeps, source: KeyHopSource): (key: string, visitor: KeyHopVisitor) => Promise<KeyHopAnswer | null> {
   /** Question → when its "no" stops counting. Insertion order is age order. */
   const negatives = new Map<string, number>();
   let pausedUntil = 0;
@@ -113,7 +123,7 @@ export function createKeyHop(deps: KeyHopDeps, source: KeyHopSource): (key: stri
         signal: AbortSignal.timeout(KEY_HOP_TIMEOUT_MS),
       });
       if (response.status >= 500) return failed();
-      const moved = response.status === 200 ? permanentPathOf(await response.json(), source.isPagePath) : null;
+      const moved = response.status === 200 ? answerOf(await response.json(), source) : null;
       failuresInARow = 0;
       if (moved === null && anonymous && [200, 404, 410].includes(response.status)) remember(question);
       return moved;

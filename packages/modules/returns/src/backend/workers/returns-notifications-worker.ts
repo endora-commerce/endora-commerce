@@ -15,6 +15,7 @@ import type {
  * **A job carries ids and nothing else**: `case_submitted { returnCaseId }`,
  * `comment_notify { returnCaseCommentId }`, `status_entered { returnCaseId,
  * statusCode, eventId }`, `withdrawal_cancelled { returnCaseId }`,
+ * `case_settled { returnCaseId }`, `debit_note_issued { returnCaseId }`,
  * `guest_verification { verificationId }` and
  * `guest_link_reissued { caseId, trackingVersion }` (`specs/181-guest-complaints/` —
  * every guest link is re-derived when the job runs). What the e-mails say is read when the job runs, so no
@@ -56,6 +57,10 @@ function jobIdOf(job: ReturnsNotificationJob): string {
       return `status-${job.eventId}`;
     case 'withdrawal_cancelled':
       return `withdrawal-cancelled-${job.returnCaseId}`;
+    case 'case_settled':
+      return `settled-${job.returnCaseId}`;
+    case 'debit_note_issued':
+      return `debit-note-${job.returnCaseId}`;
     case 'guest_verification':
       return `guest-verification-${job.verificationId}`;
     case 'guest_link_reissued':

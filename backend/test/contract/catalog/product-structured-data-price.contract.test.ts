@@ -111,6 +111,8 @@ describe('#3160 — the price in a product’s structured data is the price its 
       priceCurrency: 'PLN',
       priceSpecification: { '@type': 'UnitPriceSpecification', price, priceCurrency: 'PLN', valueAddedTaxIncluded: included },
     });
+    // Issue #3572 — the catalogue does not know the stock, so it states none.
+    expect(offers).not.toHaveProperty('availability');
     // The shareable answer.
     expect(res.headers['cache-control']).toBeUndefined();
   });

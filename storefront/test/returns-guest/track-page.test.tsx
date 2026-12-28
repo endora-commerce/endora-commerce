@@ -100,6 +100,15 @@ describe('the tracking page (S-7)', () => {
     expect(text).toContain(en('returns.guest.track.anyone'));
   });
 
+  // Issue #3284
+  it('says how a settled complaint was settled, and nothing before it is', async () => {
+    expect(visibleText(await render())).not.toContain(en('returns.settlement.heading'));
+    getTrackedCase.mockResolvedValue({ ...VIEW, isClosed: true, resolutionType: 'repair' });
+    const text = visibleText(await render());
+    expect(text).toContain(en('returns.settlement.heading'));
+    expect(text).toContain(en('returns.settlement.repair'));
+  });
+
   it('downloads through the storefront’s own route, never an image preview through the token URL (F-12)', async () => {
     const out = await render();
     expect(out).toContain(`href="/returns/track/${TOKEN}/files/00000000-0000-4000-8000-0000000000f1"`);

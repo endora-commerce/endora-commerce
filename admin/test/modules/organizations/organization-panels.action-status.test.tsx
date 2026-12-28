@@ -1,3 +1,4 @@
+import type { ComponentProps } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -246,5 +247,38 @@ describe('VatValidationPanel — an administrator without customers:manage (#210
     await Promise.resolve();
     expect(getSpy).not.toHaveBeenCalled();
     expect(document.querySelector('[data-slot="alert"]')).toBeNull();
+  });
+});
+
+describe('VatValidationPanel — the automatic retry of an unanswered lookup (#1878)', () => {
+  const bundle = {
+    organizations: {
+      'vatValidation.retry.waiting': 'next {when}, attempt {attempt} of {max}',
+      'vatValidation.retry.ended': 'no answer since {since}, {attempts} of {max}',
+    },
+  };
+  const since = '2026-12-28T10:00:00.000Z';
+  const show = (retry: NonNullable<ComponentProps<typeof VatValidationPanel>['summary']['retry']> | null) =>
+    renderWithI18n(
+      <VatValidationPanel
+        organizationId={ORG}
+        canManage={false}
+        summary={{ outcome: 'deferred', provider: 'vies', validatedAt: since, retry }}
+        onChanged={vi.fn()}
+      />,
+      bundle,
+    );
+
+  it('says when the next attempt is and which one, with the limit the API answers', () => {
+    show({ nextAttemptAt: '2026-12-28T10:35:00.000Z', attempts: 1, maxAttempts: 7, since });
+    expect(screen.getByText(/^next .+, attempt 2 of 7$/)).toBeInTheDocument();
+  });
+
+  it('says that the attempts have ended, and nothing when there are none', () => {
+    const { unmount } = show({ nextAttemptAt: null, attempts: 0, maxAttempts: 4, since });
+    expect(screen.getByText(/^no answer since .+, 0 of 4$/)).toBeInTheDocument();
+    unmount();
+    show(null);
+    expect(screen.queryByText(/attempt|no answer/)).toBeNull();
   });
 });

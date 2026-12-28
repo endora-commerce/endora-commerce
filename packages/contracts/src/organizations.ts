@@ -162,6 +162,22 @@ export const adminOrganizationSchema = organizationSchema.extend({
       outcome: vatValidationOutcomeSchema.nullable(),
       provider: vatValidationProviderSchema.nullable(),
       validatedAt: isoDateTimeSchema.nullable(),
+      /**
+       * Issue #1878 — the automatic retry of a lookup the registry did not answer;
+       * `null` when nothing is retried. `nextAttemptAt` is `null` once the
+       * automatic attempts have ended without an answer.
+       */
+      retry: z
+        .object({
+          nextAttemptAt: isoDateTimeSchema.nullable(),
+          /** Automatic attempts made so far, of `maxAttempts`. */
+          attempts: z.number().int().nonnegative(),
+          maxAttempts: z.number().int().positive(),
+          /** When the first lookup went unanswered. */
+          since: isoDateTimeSchema,
+        })
+        .nullable()
+        .optional(),
     })
     .optional(),
   /** Feature 055 — this Organization's custom-field values. */
@@ -2115,6 +2131,8 @@ export interface VatValidator {
     taxId: string;
     /** Optional country hint extracted upstream (VIES needs the country split). */
     countryCode?: string | undefined;
+    /** How long to wait for the registry; absent, the adapter's own time (issue #1878). */
+    timeoutMs?: number | undefined;
   }): Promise<VatValidationResult>;
 }
 

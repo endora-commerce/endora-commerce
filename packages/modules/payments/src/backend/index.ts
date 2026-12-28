@@ -423,6 +423,11 @@ export function registerModule(ctx: ModuleContext): void {
       .singleton(),
   );
 
+  ctx.subscribe('order.created.v1', async (payload) => {
+    const { orderId } = payload as unknown as { orderId: string };
+    await ctx.cradle<PaymentsCradle>().receivePaymentHandler.announceSettledAtPlacement(orderId);
+  });
+
   ctx.subscribe('payment.received.v1', async (payload) => {
     const { orderId } = payload as unknown as { orderId: string };
     await ctx.cradle<PaymentsCradle>().paymentEmailNotifier.notify(orderId, 'paid', null);
