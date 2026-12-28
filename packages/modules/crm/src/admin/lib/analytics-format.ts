@@ -42,3 +42,42 @@ export function monthLabel(month: string, language: string): string {
     new Date(Date.UTC(year, index - 1, 1)),
   );
 }
+
+/**
+ * Every period of a range, oldest first — `YYYY-MM-DD` days or `YYYY-MM` months — so a chart of
+ * stalls over time has an axis without gaps (`specs/224-crm-stalled-opportunities/` FR-051). The
+ * range's two dates are already days of the reporting time zone's calendar.
+ */
+export function periodsOf(from: string, to: string, bucket: 'day' | 'month'): string[] {
+  const first = Date.parse(`${from}T00:00:00.000Z`);
+  const last = Date.parse(`${to}T00:00:00.000Z`);
+  if (Number.isNaN(first) || Number.isNaN(last) || last < first) return [];
+  const periods: string[] = [];
+  if (bucket === 'day') {
+    for (let day = first; day <= last; day += DAY * 1000) periods.push(new Date(day).toISOString().slice(0, 10));
+    return periods;
+  }
+  const cursor = new Date(first);
+  cursor.setUTCDate(1);
+  while (cursor.getTime() <= last) {
+    periods.push(cursor.toISOString().slice(0, 7));
+    cursor.setUTCMonth(cursor.getUTCMonth() + 1);
+  }
+  return periods;
+}
+
+/** The calendar date an instant falls on in `timeZone`, `YYYY-MM-DD` — "recorded from …". */
+export function calendarDateIn(instant: string, timeZone: string | null): string {
+  const date = new Date(instant);
+  if (Number.isNaN(date.getTime())) return instant;
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: timeZone ?? 'UTC',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(date);
+  } catch {
+    return date.toISOString().slice(0, 10);
+  }
+}

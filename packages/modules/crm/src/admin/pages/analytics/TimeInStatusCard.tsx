@@ -15,7 +15,8 @@ import {
 import { useAppLanguage, useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { crmAnalyticsApi, type AnalyticsAnswer, type AnalyticsFilters } from '../../analytics-api.js';
 import { daysOf, durationLabel } from '../../lib/analytics-format.js';
-import { workflowStatusLabel } from '../../lib/labels.js';
+import { NO_VALUE, workflowStatusLabel } from '../../lib/labels.js';
+import { daysLabel } from '../../lib/stall-format.js';
 import { useReportedTimeZone } from '../../lib/reporting-time-zone.js';
 
 export interface TimeInStatusCardProps {
@@ -30,6 +31,11 @@ const NEUTRAL = '#64748b';
  * Average time in each selected status. The chart and the table say the same
  * thing; the table is what a screen reader is given, and it also carries what a
  * bar cannot — how many stays the average is over, and a status nobody entered.
+ *
+ * `specs/224-crm-stalled-opportunities/` FR-053 — extended rather than
+ * duplicated: each status's alert threshold is marked on the chart, and the
+ * table says it and how many of the stays were over it — against the threshold
+ * the status has **today**, which the card says.
  */
 export function TimeInStatusCard({ filters, statuses }: TimeInStatusCardProps): ReactNode {
   const t = useTranslation('crm');
@@ -61,6 +67,12 @@ export function TimeInStatusCard({ filters, statuses }: TimeInStatusCardProps): 
 
   const chart = (rows: readonly OpportunityTimeInStatusRow[]): EChartProps['option'] => {
     const drawn = rows.filter((row) => row.sampleCount > 0 && row.averageSeconds !== null);
+    // One line per threshold, named by the statuses that carry it.
+    const thresholds = new Map<number, string[]>();
+    for (const row of drawn) {
+      if (row.thresholdDays === null || row.thresholdDays === undefined) continue;
+      thresholds.set(row.thresholdDays, [...(thresholds.get(row.thresholdDays) ?? []), nameOf(row.statusCode)]);
+    }
     return {
       animation: !prefersReducedMotion(),
       grid: { left: 8, right: 32, top: 8, bottom: 28, containLabel: true },
@@ -94,6 +106,22 @@ export function TimeInStatusCard({ filters, statuses }: TimeInStatusCardProps): 
             value: daysOf(row.averageSeconds ?? 0),
             itemStyle: { color: byCode.get(row.statusCode)?.color ?? NEUTRAL },
           })),
+          ...(thresholds.size > 0
+            ? {
+                markLine: {
+                  silent: true,
+                  symbol: 'none',
+                  lineStyle: { color: colors.muted, type: 'dashed' as const },
+                  label: { color: colors.muted },
+                  data: [...thresholds.entries()]
+                    .sort(([a], [b]) => a - b)
+                    .map(([days, names]) => ({
+                      xAxis: days,
+                      label: { formatter: `${names.join(', ')}: ${daysLabel(days, language, 'short')}` },
+                    })),
+                },
+              }
+            : {}),
         },
       ],
     };
@@ -136,6 +164,8 @@ export function TimeInStatusCard({ filters, statuses }: TimeInStatusCardProps): 
                   <TableHead>{t('analytics.status.col.status')}</TableHead>
                   <TableHead className="text-right">{t('analytics.status.col.average')}</TableHead>
                   <TableHead className="text-right">{t('analytics.status.col.stays')}</TableHead>
+                  <TableHead className="text-right">{t('analytics.status.col.threshold')}</TableHead>
+                  <TableHead className="text-right">{t('analytics.status.col.overThreshold')}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -157,12 +187,23 @@ export function TimeInStatusCard({ filters, statuses }: TimeInStatusCardProps): 
                       )}
                     </TableCell>
                     <TableCell className="text-right tabular-nums">{row.sampleCount}</TableCell>
+                    <TableCell className="whitespace-nowrap text-right tabular-nums">
+                      {row.thresholdDays === null || row.thresholdDays === undefined
+                        ? NO_VALUE
+                        : daysLabel(row.thresholdDays, language)}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {row.overThresholdCount === null || row.overThresholdCount === undefined ? NO_VALUE : row.overThresholdCount}
+                    </TableCell>
                   </TableRow>
                 ))}
               </TableBody>
             </Table>
           </div>
           <p className="text-xs text-muted-foreground">{t('analytics.status.note')}</p>
+          {data.some((row) => row.thresholdDays !== null && row.thresholdDays !== undefined) ? (
+            <p className="text-xs text-muted-foreground">{t('analytics.status.thresholdNote')}</p>
+          ) : null}
         </>
       )}
     </FigureCard>

@@ -1,15 +1,20 @@
 import { useCallback, useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import type { OpportunityWorkflowStatus } from '@endora-commerce/contracts';
 import { Card, DateInput, Label, PageHeader, Select } from '@endora-commerce/admin-kit/ui';
-import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { RANGE_PRESETS, isDayRange, presetRange, type DayRange, type RangePreset } from '@endora-commerce/admin-kit/lib';
 import { crmApi } from '../api.js';
-import type { AnalyticsFilters } from '../analytics-api.js';
+import { useAppLanguage, useTranslation } from '@endora-commerce/admin-kit/i18n';
+import type { AnalyticsFilters, StalledNowFilters } from '../analytics-api.js';
 import { AssigneeLookup, SalesChannelLookup } from '../components/LookupPickers.js';
+import { calendarDateIn } from '../lib/analytics-format.js';
+import { calendarDateLabel } from '../lib/labels.js';
 import { ReportingTimeZoneContext } from '../lib/reporting-time-zone.js';
 import { AverageValueCard } from './analytics/AverageValueCard.js';
 import { HandlingTimeCard } from './analytics/HandlingTimeCard.js';
 import { RepEffectivenessCard } from './analytics/RepEffectivenessCard.js';
+import { StalledNowCard } from './analytics/StalledNowCard.js';
+import { StallOutcomesCard } from './analytics/StallOutcomesCard.js';
+import { StallTrendCard } from './analytics/StallTrendCard.js';
 import { TimeInStatusCard } from './analytics/TimeInStatusCard.js';
 import { TopOpportunitiesCard } from './analytics/TopOpportunitiesCard.js';
 
@@ -39,6 +44,12 @@ import { TopOpportunitiesCard } from './analytics/TopOpportunitiesCard.js';
  * filters, and the presets take "today" from that zone's calendar rather than
  * this computer's.
  *
+ * **Stalled opportunities** (`specs/224-crm-stalled-opportunities/` FR-050 –
+ * FR-057) is a section of its own under the grid: what stalls now, whatever the
+ * range, then the stalls recorded in the range and what became of them. Those
+ * two exist only from the first recorded stall on, and the section says from
+ * when.
+ *
  * The screen opens on `crm:analytics`. The status names and the two pickers
  * are read from `crm:read` endpoints, which that code's `requires` names; a
  * role holding the analytics code alone still gets every figure, with status
@@ -46,6 +57,7 @@ import { TopOpportunitiesCard } from './analytics/TopOpportunitiesCard.js';
  */
 export function AnalyticsPage(): ReactNode {
   const t = useTranslation('crm');
+  const { language } = useAppLanguage();
   const ids = useId();
   const [preset, setPreset] = useState<RangePreset>('thisMonth');
   const [range, setRange] = useState<DayRange>(() => presetRange('thisMonth'));
@@ -55,6 +67,10 @@ export function AnalyticsPage(): ReactNode {
   // The zone the server counted in, as the figures name it (issues #474, #475).
   const [timeZone, setTimeZone] = useState<string | null>(null);
   const reportTimeZone = useCallback((zone: string): void => setTimeZone(zone), []);
+  // The earliest stall the reader may see, as *Stalls over time* answers it (FR-057):
+  // `undefined` until it has, `null` while nothing has been recorded.
+  const [firstRecordedAt, setFirstRecordedAt] = useState<string | null | undefined>(undefined);
+  const reportFirstRecorded = useCallback((first: string | null): void => setFirstRecordedAt(first), []);
 
   // A preset means days of the reporting time zone's calendar: once the zone is
   // known — or if it changes — the preset on screen is taken again in it. A
@@ -87,6 +103,11 @@ export function AnalyticsPage(): ReactNode {
         ? { from: range.from, to: range.to, salesChannelId, assignedAdminUserId: assigneeId }
         : null,
     [valid, range.from, range.to, salesChannelId, assigneeId],
+  );
+  // *Stalled now* is now: the range does not narrow it, the channel and the rep do.
+  const nowFilters = useMemo<StalledNowFilters>(
+    () => ({ salesChannelId, assignedAdminUserId: assigneeId }),
+    [salesChannelId, assigneeId],
   );
 
   const presetLabel: Record<RangePreset, string> = {
@@ -206,6 +227,27 @@ export function AnalyticsPage(): ReactNode {
         <RepEffectivenessCard filters={filters} />
         <TopOpportunitiesCard filters={filters} />
       </div>
+
+      <section aria-labelledby={`${ids}-stalls`} className="mt-10 space-y-4">
+        <div className="space-y-1">
+          <h2 id={`${ids}-stalls`} className="text-lg font-semibold tracking-tight">
+            {t('analytics.stall.title')}
+          </h2>
+          <p className="text-sm text-muted-foreground">{t('analytics.stall.dayNote')}</p>
+          {firstRecordedAt ? (
+            <p className="text-sm text-muted-foreground">
+              {t('analytics.stall.recordedFrom', {
+                date: calendarDateLabel(calendarDateIn(firstRecordedAt, timeZone), language),
+              })}
+            </p>
+          ) : null}
+        </div>
+        <div className="grid gap-6 lg:grid-cols-2">
+          <StalledNowCard filters={valid ? nowFilters : null} statuses={statuses} />
+          <StallTrendCard filters={filters} onFirstRecorded={reportFirstRecorded} />
+          <StallOutcomesCard filters={filters} statuses={statuses} firstRecordedAt={firstRecordedAt} />
+        </div>
+      </section>
     </ReportingTimeZoneContext.Provider>
   );
 }
