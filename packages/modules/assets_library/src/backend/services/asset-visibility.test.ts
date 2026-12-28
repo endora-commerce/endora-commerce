@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ERROR_CODES, type AssetReference, type AssetReferenceDescriptor } from '@endora-commerce/contracts';
+import { ERROR_CODES, type AssetReference, type AssetReferenceDescriptor, type AssetReferenceHit } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import { AssetReferenceRegistry } from './reference-registry.js';
 import { AssetVisibility, assetNotFound, type AssetVisibilityContext } from './asset-visibility.js';
@@ -391,6 +391,48 @@ describe('AssetVisibility.exclusionFor (R-5)', () => {
     const h = harness([tasks]);
     expect(await h.visibility.exclusionFor(async () => [])).toEqual([]);
     expect(tasks.calls.findReferences).toEqual([]);
+  });
+});
+
+describe('AssetVisibility.visibleReferences — in the reader’s language (issue #2730)', () => {
+  const BUNDLE: Record<string, string> = { 'catalog.assetReferences.gallery': 'Produkt „{name}” — pozycja {position}' };
+  const translate = async (moduleId: string, key: string, _language: string, params: Record<string, string | number> = {}) => {
+    const sentence = BUNDLE[`${moduleId}.${key}`];
+    return sentence?.replace(/\{(\w+)\}/g, (_match, name: string) => String(params[name])) ?? `${moduleId}.${key}`;
+  };
+  const reference = (message?: AssetReferenceHit['message']): AssetReferenceDescriptor => ({
+    ownerModuleId: 'catalog',
+    findReferences: async () => [
+      { kind: 'product_gallery', entityId: 'p1', label: 'Product "Bolt"', assetId: A1, ...(message ? { message } : {}) },
+    ],
+  });
+  const gallery = { key: 'assetReferences.gallery', params: { name: { 'en-US': 'Bolt', pl: 'Śruba' }, position: 2 } };
+  const labels = async (descriptor: AssetReferenceDescriptor, language?: string, withTranslate = true) => {
+    const registry = new AssetReferenceRegistry();
+    registry.register(descriptor);
+    const visibility = new AssetVisibility({
+      registry,
+      isPresent: () => true,
+      permissions: () => ({ listPermissions: async () => ['*'] }),
+      tenantContext: asWildcard,
+      ...(withTranslate ? { translate: { translate } } : {}),
+    });
+    return visibility.visibleReferences(A1, language);
+  };
+
+  it('writes the owner’s sentence, with a per-language name in the same language, and nothing else on the wire', async () => {
+    expect(await labels(reference(gallery), 'pl')).toEqual([
+      { kind: 'product_gallery', entityId: 'p1', label: 'Produkt „Śruba” — pozycja 2' },
+    ]);
+  });
+
+  it.each([
+    ['a caller with no language', () => labels(reference(gallery))],
+    ['a composition with no translator', () => labels(reference(gallery), 'pl', false)],
+    ['a contributor that sends no message', () => labels(reference(), 'pl')],
+    ['a bundle without the key', () => labels(reference({ key: 'assetReferences.gone' }), 'pl')],
+  ])('answers the English label for %s', async (_case, read) => {
+    expect(await read()).toEqual([{ kind: 'product_gallery', entityId: 'p1', label: 'Product "Bolt"' }]);
   });
 });
 

@@ -20,7 +20,7 @@ interface StoredRow {
 }
 
 function build(
-  entries: Array<{ before: unknown; after: unknown; action?: string; customerId?: string }>,
+  entries: Array<{ before: unknown; after: unknown; action?: string; callerSource?: string; customerId?: string }>,
   stored: StoredRow[] = [],
   canSeeContext = true,
   mayReadCustomFields = true,
@@ -43,6 +43,7 @@ function build(
           actorCustomerAccountId: entry.customerId ?? null,
           stateBefore: entry.before,
           stateAfter: entry.after,
+          callerSource: entry.callerSource ?? null,
         })) as never,
     },
     adminUsers: { findByIds: async () => [] } as never,
@@ -104,6 +105,17 @@ describe('TaskHistoryService — values from the Task’s own store (#470)', () 
     const page = await list();
     expect(page.data[0]).toMatchObject({ before: { title: 'Old' }, after: { title: 'Older' } });
     expect(execute).not.toHaveBeenCalled();
+  });
+
+  it('serves the code the caller named itself with, of a new entry and of one recorded before 0.116.0 (#2720)', async () => {
+    const { list } = build([
+      { before: { status: 'open' }, after: { status: 'done' }, callerSource: 'erp.sync' },
+      { before: { status: 'open' }, after: { status: 'done', source: 'erp.sync' } },
+      { before: { status: 'open' }, after: { status: 'done' } },
+    ]);
+    const { data } = await list();
+    expect(data.map((row) => row.callerSource)).toEqual(['erp.sync', 'erp.sync', null]);
+    for (const row of data) expect(row.after).toEqual({ status: 'done' });
   });
 });
 

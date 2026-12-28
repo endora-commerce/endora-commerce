@@ -935,5 +935,6 @@
   "opportunity.stalled.empty.body": "No open opportunity has stayed in a status past its alert threshold.",
   "opportunity.stalled.empty.noThresholdTitle": "No status has an alert threshold",
   "opportunity.stalled.empty.noThresholdBody": "Set one on an open status in CRM → Configuration → Statuses & moves.",
-  "opportunity.stalled.empty.noThresholdAction": "Set alert thresholds"
+  "opportunity.stalled.empty.noThresholdAction": "Set alert thresholds",
+  "assetReferences.opportunity": "Sales opportunity {number}"
 }

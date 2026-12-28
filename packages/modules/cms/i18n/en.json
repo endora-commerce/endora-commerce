@@ -3132,5 +3132,9 @@
   "footerPages.reorder.cancelled": "Move cancelled. {name} is at position {index} of {total}.",
   "footerPages.reorder.moved": "{name} moved to position {index} of {total}.",
   "footerPages.reorder.atStart": "{name} is already first.",
-  "footerPages.reorder.atEnd": "{name} is already last."
+  "footerPages.reorder.atEnd": "{name} is already last.",
+  "assetReferences.page": "CMS page \"{name}\"",
+  "assetReferences.pageSharingImage": "CMS page \"{name}\" (sharing image)",
+  "assetReferences.block": "CMS block \"{name}\"",
+  "assetReferences.template": "CMS template \"{name}\""
 }

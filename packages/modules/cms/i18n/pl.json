@@ -3132,5 +3132,9 @@
   "footerPages.reorder.cancelled": "Anulowano przesuwanie. {name} jest na pozycji {index} z {total}.",
   "footerPages.reorder.moved": "Przesunięto: {name}, pozycja {index} z {total}.",
   "footerPages.reorder.atStart": "{name} jest już na początku.",
-  "footerPages.reorder.atEnd": "{name} jest już na końcu."
+  "footerPages.reorder.atEnd": "{name} jest już na końcu.",
+  "assetReferences.page": "Strona CMS „{name}”",
+  "assetReferences.pageSharingImage": "Strona CMS „{name}” (obraz do udostępniania)",
+  "assetReferences.block": "Blok CMS „{name}”",
+  "assetReferences.template": "Szablon CMS „{name}”"
 }

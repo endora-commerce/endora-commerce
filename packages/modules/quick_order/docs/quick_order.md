@@ -132,6 +132,11 @@ before anything else, for both targets and for buyer and operator alike.
     `CART_LINE_CAP_EXCEEDED` or
     `LINE_QUANTITY_EXCEEDED`.
 
+  Each entry can also have a `message`: the reason as a sentence in the
+  language of the response. A `refused` line is worded by the module that owns
+  its code, so a client can show a refusal whose code it does not know. A code
+  without a sentence comes without a `message`.
+
   The response also has `addedCount`, the number of lines added, so
   `addedCount + rejected.length` is the number of items sent. A build that adds
   nothing still answers `200`, with `addedCount: 0` and every line reported; if

@@ -202,5 +202,13 @@
   "transactionalEmails.cart_rejected.name": "Koszyk odrzucony",
   "transactionalEmails.cart_rejected.description": "Wysyłany do kupującego, gdy osoba akceptująca koszyki w jego organizacji odrzuci jego koszyk — razem z powodem.",
   "module.description": "Koszyk: zbieranie pozycji, ceny, cykl życia i akceptacja.",
-  "module.nonDeactivatableReason": "Koszyk, przez który przechodzi każda ścieżka zamawiania — zamówienie, szybkie zamówienie i zapytanie ofertowe."
+  "module.nonDeactivatableReason": "Koszyk, przez który przechodzi każda ścieżka zamawiania — zamówienie, szybkie zamówienie i zapytanie ofertowe.",
+  "droppedLine.not_purchasable": "Tego produktu nie można tu kupić",
+  "droppedLine.out_of_stock": "Brak w magazynie",
+  "droppedLine.no_price_in_customer_list": "Brak ceny dostępnej dla Ciebie",
+  "droppedLine.removed_by_conversion": "Nie udało się przenieść do koszyka",
+  "droppedLine.below_minimum": "Poniżej minimalnej ilości zamówienia (minimum {minimum})",
+  "droppedLine.composite_product": "To zestaw — dodaj go ze strony produktu",
+  "droppedLine.variant_required": "Ten produkt ma warianty — wybierz jeden na jego stronie",
+  "droppedLine.variant_unavailable": "Wybrany wariant nie jest już dostępny"
 }

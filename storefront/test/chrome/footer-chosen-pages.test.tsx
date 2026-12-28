@@ -85,6 +85,12 @@ describe('the footer pages an operator chose', () => {
     expect(pagesIn(html)).toEqual(['/pl/dane-firmy Dane firmy', '/pl/regulamin Regulamin sklepu', ...LEGAL.slice(1)]);
   });
 
+  it('keeps the contact and the withdrawal link whatever is chosen', async () => {
+    const html = await footer({ support: [], legal: [] });
+    expect(html).toMatch(/href="[^"]*\/kontakt"/);
+    expect(html).toMatch(/href="[^"]*\/withdraw"/);
+  });
+
   it('uses the name and address of the visitor\'s language, and leaves out a page without it', async () => {
     const html = await footer({ support: [IMPRINT, STORE], legal: [] }, { locale: 'en-US' });
     expect(pagesIn(html).slice(0, 1)).toEqual(['/en/stores Our stores']);

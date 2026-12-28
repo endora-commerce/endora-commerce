@@ -1,6 +1,7 @@
 import { categoryLogicalPath, type CmsFooterPageLink, type CmsPageIndexEntry, type CmsPageIndexResponse } from '@endora-commerce/contracts';
 import { getCategoryTree } from './api/catalog';
 import type { RequestContext } from './api/client';
+import { getCustomerRegistrationOptions } from './api/customer-registration';
 import { getCmsFooterIndex } from './api/cms';
 import { isModuleDisabled } from './api/module-absence';
 import type { ModulePresenceSet } from './api/module-presence';
@@ -43,6 +44,8 @@ export interface FooterLinks {
    * looked-for legal pages and never replaces them.
    */
   readonly chosen?: { readonly support: readonly FooterPage[] | null; readonly legal: readonly FooterPage[] };
+  /** The shop sells to consumers, who may withdraw from a contract (issue #905): it lets one register alone. */
+  readonly consumers: boolean;
 }
 
 const CATEGORY_COUNT = 4;
@@ -88,11 +91,12 @@ export async function getFooterLinks(
   anonymousAccess: boolean,
   modules: Pick<ModulePresenceSet, 'isPresent'>,
 ): Promise<FooterLinks> {
-  const [tree, index] = await Promise.all([
+  const [tree, index, registration] = await Promise.all([
     anonymousAccess ? getCategoryTree(ctx).catch((err: unknown) => leftOut('categories', err, [])) : [],
     modules.isPresent('cms')
       ? getCmsFooterIndex(FOOTER_PAGE_SLUGS, ctx, anonymousAccess).catch((err: unknown) => leftOut('pages', err, NO_PAGES))
       : NO_PAGES,
+    getCustomerRegistrationOptions(ctx, { revalidate: 300 }),
   ]);
   // One root over the whole catalogue is not a choice of departments: "Catalog" stands above it already.
   const departments = tree.length === 1 && tree[0]!.children.length > 0 ? tree[0]!.children : tree;
@@ -107,6 +111,8 @@ export async function getFooterLinks(
           },
         }
       : {}),
+    // Unknown is shown: a company loses nothing by the link, a consumer would lose the way in.
+    consumers: registration?.allowRegistrationWithoutOrganization ?? true,
   };
 }
 

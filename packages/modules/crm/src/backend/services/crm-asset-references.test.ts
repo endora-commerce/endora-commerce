@@ -59,7 +59,13 @@ describe('the CRM asset-reference descriptor (feature 166)', () => {
     const descriptor = opportunityAttachmentReferenceDescriptor(em.emFactory, deps(true).deps);
 
     expect(await descriptor.findReferences([ASSET_1])).toEqual([
-      { kind: 'crm_opportunity_attachment', entityId: OPP_IN, label: 'Sales opportunity O-1', assetId: ASSET_1 },
+      {
+        kind: 'crm_opportunity_attachment',
+        entityId: OPP_IN,
+        label: 'Sales opportunity O-1',
+        message: { key: 'assetReferences.opportunity', params: { number: 'O-1' } },
+        assetId: ASSET_1,
+      },
     ]);
     expect(em.statements).toHaveLength(1);
   });
