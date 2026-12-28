@@ -5993,6 +5993,15 @@
         }
       }
     },
+    "/api/v1/admin/organizations/{id}/history": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/organizations/{id}/impersonate": {
       "post": {
         "responses": {
@@ -10209,6 +10218,15 @@
         }
       }
     },
+    "/api/v1/admin/url-redirects/rules/bulk/validate": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/url-redirects/rules/check-url": {
       "post": {
         "responses": {
@@ -10904,6 +10922,29 @@
     },
     "/api/v1/catalog/sitemap.xml": {
       "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/checkout/draft": {
+      "delete": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "put": {
         "responses": {
           "200": {
             "description": "OK"

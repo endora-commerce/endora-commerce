@@ -601,6 +601,45 @@ export const placeOrderRequestSchema = z.object({
 export type PlaceOrderRequest = z.infer<typeof placeOrderRequestSchema>;
 
 /**
+ * Issue #3642 — what the buyer chose at checkout, kept after a refused placement so that
+ * "Try again" reopens checkout as they left it. `orders` keeps one per buyer session, scoped to
+ * the buyer's Organization (`GET` / `PUT` / `DELETE /api/v1/checkout/draft`), for
+ * {@link CHECKOUT_DRAFT_TTL_SECONDS} after it was written. It never travels in a URL.
+ *
+ * `cartId` names the cart it was written for: checkout ignores a draft for another cart. The
+ * labels are the chosen methods' names in the page language at write time, so checkout can name
+ * a method that is no longer offered.
+ */
+export const checkoutDraftSchema = z.object({
+  cartId: uuidSchema,
+  /** The same cap as {@link placeOrderRequestSchema}'s `customerNote`. */
+  customerNote: z.string().max(4000).optional(),
+  deliveryMethodId: uuidSchema.optional(),
+  paymentMethodId: uuidSchema.optional(),
+  /** The pickup point and the delivery method it was chosen for. */
+  deliveryPoint: z
+    .object({
+      methodId: uuidSchema,
+      provider: z.string().min(1).max(100),
+      pointId: z.string().min(1).max(255),
+      label: z.string().max(255).optional(),
+      address: z.string().max(500).optional(),
+    })
+    .optional(),
+  labels: z.object({
+    deliveryMethod: z.string().max(255).optional(),
+    paymentMethod: z.string().max(255).optional(),
+  }),
+});
+export type CheckoutDraft = z.infer<typeof checkoutDraftSchema>;
+
+/** How long a checkout draft is kept after it was written, in seconds. A read does not extend it. */
+export const CHECKOUT_DRAFT_TTL_SECONDS = 60 * 60;
+
+/** The largest checkout-draft body the route reads, in bytes; a larger one is refused with 413. */
+export const CHECKOUT_DRAFT_MAX_BYTES = 32 * 1024;
+
+/**
  * Read-only order-total preview for the active cart with a chosen delivery +
  * payment method (feature 049). Computes the exact total server-side — including
  * per-product VAT, delivery cost, payment surcharge, and promotion discount —

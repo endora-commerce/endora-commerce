@@ -26,6 +26,9 @@ import { classifyCurrencyMismatch, currencyMismatchFailureHref } from '../../../
 import { getMyCreditLimit } from '../../../lib/api/credit-limit';
 import { CreditLimitWidget } from '../../../components/CreditLimitWidget';
 import { getResolvedQuickOrderDefaults } from '../../../lib/api/quick-order';
+import { clearCheckoutDraft, readCheckoutDraft, writeCheckoutDraft } from '../../../lib/api/checkout-draft';
+import { checkoutDraftFromForm, restoreCheckoutDraft, type RestoredCheckout } from '../../../lib/checkout/checkout-draft';
+import { settledWithin } from '../../../lib/reviews/product-reviews-read';
 import { ShippingMethods } from '../../../components/checkout/ShippingMethods';
 import { AddressSection } from '../../../components/checkout/AddressSection';
 import { isPersonalOrganization } from '../../../lib/account/organization-area';
@@ -34,6 +37,7 @@ import {
   selectablePaymentMethods,
 } from '../../../lib/checkout/payment-method-eligibility';
 import { tForLocale } from '../../../lib/i18n/messages';
+import { format } from '../../../lib/i18n/format';
 import {
   CouponField,
   CouponScope,
@@ -64,6 +68,13 @@ import { LocalizedLink } from '../../../lib/i18n/localized-link';
  * page a search result should ever land a buyer on.
  */
 export const metadata: Metadata = { robots: { index: false, follow: false } };
+
+/**
+ * Issue #3642 — how long checkout waits on the kept draft, to read it, write it after a refusal
+ * or clear it after a placement. It is a convenience: past this the page opens fresh and the
+ * redirect leaves without it.
+ */
+const DRAFT_WAIT_MS = 2_000;
 
 /**
  * Checkout (T157 / FR-046, FR-049). One page, four sections — pick a
@@ -102,6 +113,7 @@ export default async function CheckoutPage(_props: {
     Awaited<ReturnType<typeof getResolvedQuickOrderDefaults>> | null,
     Awaited<ReturnType<typeof listCountries>>,
     Awaited<ReturnType<typeof readCheckoutConsent>>,
+    Awaited<ReturnType<typeof readCheckoutDraft>>,
   ];
   try {
     loaded = await Promise.all([
@@ -121,6 +133,8 @@ export default async function CheckoutPage(_props: {
       listCountries({ locale }).catch(() => []),
       // `specs/215-product-reviews/` — never rejects, and holds the page for half a second at most.
       readCheckoutConsent({ session, ctx, modules }),
+      // Issue #3642 — what the buyer chose before a refused placement; none when it cannot be read.
+      settledWithin(DRAFT_WAIT_MS, readCheckoutDraft(session), null),
     ]);
   } catch (err) {
     // A stale/expired `b2b_session` cookie is still truthy, so it slips past
@@ -142,6 +156,7 @@ export default async function CheckoutPage(_props: {
     defaults,
     countries,
     offeredConsent,
+    draft,
   ] = loaded;
   // `carts` is not present (issue #132). There is nothing to check out, and the
   // cart page owns the copy that says so — sending the buyer there is one
@@ -238,10 +253,19 @@ export default async function CheckoutPage(_props: {
   let initialPaymentMethods = filterPaymentMethodsForApplePaySupport(
     fixedPayerId ? methodsByPayer[fixedPayerId] ?? [] : paymentMethods, false,
   );
+  // Issue #3642 — a draft kept after a refused placement of this cart takes precedence over the
+  // buyer's saved defaults. A kept method no longer offered is not restored, and is named.
+  const restored = restoreCheckoutDraft(draft, {
+    cartId: cart.id,
+    deliveryMethods,
+    paymentMethods: initialPaymentMethods,
+  });
+  const preferredDeliveryId = restored?.deliveryMethodId ?? defaults?.deliveryMethodId ?? null;
+  const preferredPaymentId = restored?.paymentMethodId ?? (fixedPayerId ? null : defaults?.paymentMethodId ?? null);
   const selection: PreviewSelection = {
     payerOrganizationId: fixedPayerId ?? '',
-    deliveryMethodId: preselectedId(deliveryMethods, defaults?.deliveryMethodId ?? null),
-    paymentMethodId: preselectedId(initialPaymentMethods, fixedPayerId ? null : defaults?.paymentMethodId ?? null),
+    deliveryMethodId: preselectedId(deliveryMethods, preferredDeliveryId),
+    paymentMethodId: preselectedId(initialPaymentMethods, preferredPaymentId),
     billingAddressId: fixedPayerId ? fixedPayer?.billingAddresses[0]?.id ?? ''
       : defaults?.billingAddressId ? preselectedId(billingAddrs, defaults.billingAddressId)
         : preselectedId(deliveryAddrs, defaults?.shippingAddressId ?? null),
@@ -311,18 +335,29 @@ export default async function CheckoutPage(_props: {
             organizationTaxId={me?.organization ? organizationCompanyTaxId(me.organization) : null}
           />
 
+          {restored?.unavailable.deliveryMethod ? (
+            <p role="status" className="b2b-auth__hint">
+              {format(tr('commerce.checkout.draft.deliveryMethodGone'), { name: restored.unavailable.deliveryMethod })}
+            </p>
+          ) : null}
           <ShippingMethods
             methods={deliveryMethods}
-            preferredId={defaults?.deliveryMethodId ?? null}
+            preferredId={preferredDeliveryId}
             pricesNet={side === 'net'}
             locale={locale}
           />
+          <KeptDeliveryPoint restored={restored} t={tr} />
 
+          {restored?.unavailable.paymentMethod ? (
+            <p role="status" className="b2b-auth__hint">
+              {format(tr('commerce.checkout.draft.paymentMethodGone'), { name: restored.unavailable.paymentMethod })}
+            </p>
+          ) : null}
           <PayerAwarePaymentMethods
             methods={paymentMethods}
             methodsByPayer={methodsByPayer}
             currency={defaultCurrency}
-            preferredId={defaults?.paymentMethodId ?? null}
+            preferredId={restored?.paymentMethodId ?? defaults?.paymentMethodId ?? null}
             pricesNet={side === 'net'}
             locale={locale}
           />
@@ -331,7 +366,14 @@ export default async function CheckoutPage(_props: {
           <CouponField applied={cart.discount ?? null} locale={locale} />
           <div className="b2b-auth__field">
             <label htmlFor="note">{tr('commerce.checkout.note')}</label>
-            <textarea id="note" name="customerNote" rows={3} maxLength={4000} placeholder=" " />
+            <textarea
+              id="note"
+              name="customerNote"
+              rows={3}
+              maxLength={4000}
+              placeholder=" "
+              defaultValue={restored?.customerNote ?? ''}
+            />
           </div>
 
           {reviewConsent ? <ReviewRequestConsentField wording={reviewConsent} t={tr} /> : null}
@@ -382,6 +424,38 @@ export default async function CheckoutPage(_props: {
         </CheckoutForm>
       </CouponScope>
     </div>
+  );
+}
+
+/**
+ * Issue #3642 — the pickup point kept after a refused placement. Restored as the form fields the
+ * placement reads, and shown, while its delivery method is the one selected: placement ignores a
+ * point sent for another method, so changing the method drops it as it always did. A point whose
+ * method is gone is named instead.
+ */
+function KeptDeliveryPoint({ restored, t }: {
+  restored: RestoredCheckout | null;
+  t: ReturnType<typeof tForLocale>;
+}): ReactNode {
+  if (restored?.unavailable.deliveryPoint) {
+    return (
+      <p role="status" className="b2b-auth__hint">
+        {format(t('commerce.checkout.draft.deliveryPointGone'), { name: restored.unavailable.deliveryPoint })}
+      </p>
+    );
+  }
+  const point = restored?.deliveryPoint;
+  if (!point) return null;
+  const name = point.label ?? point.pointId;
+  return (
+    <p role="status" className="b2b-auth__hint">
+      {format(t('commerce.checkout.draft.deliveryPoint'), { name: point.address ? `${name}, ${point.address}` : name })}
+      <input type="hidden" name="deliveryPointProvider" value={point.provider} />
+      <input type="hidden" name="deliveryPointId" value={point.pointId} />
+      <input type="hidden" name="deliveryPointMethodId" value={point.methodId} />
+      {point.label ? <input type="hidden" name="deliveryPointLabel" value={point.label} /> : null}
+      {point.address ? <input type="hidden" name="deliveryPointAddress" value={point.address} /> : null}
+    </p>
   );
 }
 
@@ -513,13 +587,16 @@ async function submitAction(formData: FormData): Promise<void> {
   const session = await getSessionCookie();
   if (!session) return await localeRedirect('/login?next=/checkout');
 
-  const { ctx, modules } = await getServerContext();
+  const { ctx, modules, locale } = await getServerContext();
   let order;
   try {
     // The action's own request carries the channel the buyer is shopping, and
     // the placement has to be told: see `placeOrder`.
     order = await placeOrder(session, await buildPlaceOrderPayload(session, formData), ctx);
   } catch (err) {
+    // Issue #3642 — first, before any refusal is told apart, so every refusal passes here: keep
+    // what the buyer chose, so that "Try again" reopens checkout as they left it. Never in the URL.
+    await keepCheckoutDraft(session, formData, ctx, locale);
     // Feature 036 (US4) — placement failed: the transaction rolled back, so the
     // cart is intact. Send the buyer to the Failure Page with a reason-specific
     // message and a "Try again" button (rather than re-rendering checkout).
@@ -537,6 +614,9 @@ async function submitAction(formData: FormData): Promise<void> {
       `/checkout/failure?reason=${CHECKOUT_ERRORS.failureCode(err, 'PLACE_FAILED')}${errorFiguresQuery(err)}`,
     );
   }
+  // Issue #3642 — the order exists, so what a refusal kept is done with. Best effort: a draft left
+  // behind belongs to a cart that is gone, which checkout ignores, and expires within the hour.
+  await settledWithin(DRAFT_WAIT_MS, clearCheckoutDraft(session), undefined);
   await recordCheckoutConsent(formData, order.id, { session, ctx, modules });
   // Feature 036 — a gateway method returns a redirect next-action; send the
   // buyer to the gateway. Otherwise land on the Success Page, which shows the
@@ -552,6 +632,38 @@ async function submitAction(formData: FormData): Promise<void> {
   // action above, which is `orders`' own contract and names no vendor. A shop
   // that copies an inline gateway's fragment in re-adds its hop here.
   return await localeRedirect(`/checkout/success?id=${order.id}`);
+}
+
+/**
+ * Issue #3642 — keep the checkout choices after a refused placement. Best effort: whatever fails
+ * here, the refusal still redirects. The cart and the method lists are read again on the server,
+ * so the labels are the methods' own names, not anything the form sent.
+ */
+async function keepCheckoutDraft(
+  session: string,
+  formData: FormData,
+  ctx: Awaited<ReturnType<typeof getServerContext>>['ctx'],
+  locale: string,
+): Promise<void> {
+  await settledWithin(DRAFT_WAIT_MS, writeDraft(), undefined);
+
+  async function writeDraft(): Promise<void> {
+    const cartResult = await getCart(await readJar());
+    // No cart to name, nothing checkout could restore the draft against.
+    if (cartResult === CART_UNAVAILABLE || !cartResult.cart.id) return;
+    const cartId = cartResult.cart.id;
+    const payerOrganizationId = ((formData.get('payerOrganizationId') as string | null) ?? '').trim();
+    const [deliveryMethods, paymentMethods] = await Promise.all([
+      listDeliveryMethods(ctx),
+      payerOrganizationId ? listPaymentMethodsForPayer(session, ctx, payerOrganizationId) : listPaymentMethods(ctx),
+    ]);
+    await writeCheckoutDraft(session, checkoutDraftFromForm(formData, {
+      cartId,
+      deliveryMethods,
+      paymentMethods,
+      locale,
+    }));
+  }
 }
 
 /**

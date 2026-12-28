@@ -167,6 +167,11 @@ export const commerce = defineMessages({
     'commerce.checkout.currencyPreviewMismatch': 'The selected delivery method no longer matches your basket’s currency. Choose another available method.',
     'commerce.checkout.currencyPaymentChanged': 'The selected payment method no longer matches this shop’s currency. Use another available payment method.',
     'commerce.checkout.currencyPaymentRefresh': 'The selected payment method no longer matches this shop’s currency. Refresh checkout to see updated payment options.',
+    // Issue #3642 — checkout reopened after a refused order, with what the buyer chose kept.
+    'commerce.checkout.draft.deliveryMethodGone': 'The delivery method {name} is no longer available. Choose another.',
+    'commerce.checkout.draft.paymentMethodGone': 'The payment method {name} is no longer available. Choose another.',
+    'commerce.checkout.draft.deliveryPointGone': 'The pickup point {name} could not be kept, because its delivery method is no longer available. Choose a delivery method and a pickup point again.',
+    'commerce.checkout.draft.deliveryPoint': 'Pickup point: {name}',
     'commerce.checkout.placeOrder': 'Place order',
     'commerce.checkout.placingOrder': 'Placing order…',
     'commerce.checkout.placeFailed': 'Could not place the order.',
@@ -564,6 +569,11 @@ export const commerce = defineMessages({
     'commerce.checkout.currencyPreviewMismatch': 'Wybrana metoda dostawy nie odpowiada już walucie koszyka. Wybierz inną dostępną metodę.',
     'commerce.checkout.currencyPaymentChanged': 'Wybrana metoda płatności nie odpowiada już walucie sklepu. Skorzystaj z innej dostępnej metody płatności.',
     'commerce.checkout.currencyPaymentRefresh': 'Wybrana metoda płatności nie odpowiada już walucie sklepu. Odśwież stronę, aby sprawdzić aktualne metody płatności.',
+    // Issue #3642 — checkout reopened after a refused order, with what the buyer chose kept.
+    'commerce.checkout.draft.deliveryMethodGone': 'Metoda dostawy {name} nie jest już dostępna. Wybierz inną.',
+    'commerce.checkout.draft.paymentMethodGone': 'Metoda płatności {name} nie jest już dostępna. Wybierz inną.',
+    'commerce.checkout.draft.deliveryPointGone': 'Nie udało się zachować punktu odbioru {name}, ponieważ jego metoda dostawy nie jest już dostępna. Wybierz ponownie metodę dostawy i punkt odbioru.',
+    'commerce.checkout.draft.deliveryPoint': 'Punkt odbioru: {name}',
     'commerce.checkout.placeOrder': 'Złóż zamówienie',
     'commerce.checkout.placingOrder': 'Składanie zamówienia…',
     'commerce.checkout.placeFailed': 'Nie udało się złożyć zamówienia.',

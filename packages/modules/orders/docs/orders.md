@@ -19,6 +19,9 @@ Admin routes are gated by `orders:read` (read) / `orders:write` (mutations).
 | `GET /api/v1/orders` | customer | List orders: own orders, or the Organization's with `orders.view_organization` (see below) |
 | `GET /api/v1/orders/:id` | customer | Order detail. Each line carries `productSlug`, the product's URL key now, on the sales channel and in the language of the request: `/p/<key>` opens the product. It is `null` when the product cannot be opened there (deleted, switched off, not in the channel or not for this customer): show the name without a link |
 | `GET /api/v1/orders/:id/invoice` | customer | Invoice download: the order's newest ready invoice (kind `invoice`, never a proforma or correction), rendered from the invoice template by the `invoices` module (`404 INVOICE_NOT_READY` until one is ready). Every document of the order is listed at `…/invoices` |
+| `GET /api/v1/checkout/draft` | customer | What the buyer's session kept at checkout after a refused order, or `null` (see *What checkout keeps after a refused order*) |
+| `PUT /api/v1/checkout/draft` | customer | Keep it (at most 32 KiB, note at most 4000 characters); starts its one hour |
+| `DELETE /api/v1/checkout/draft` | customer | Drop it |
 | `GET /api/v1/admin/orders` | admin | List every order (cross-organization) |
 | `GET /api/v1/admin/orders/:id` | admin | Order detail (bypasses customer scope) |
 | `POST /api/v1/admin/orders/:id/status` | admin | Status transition (audited) |
@@ -204,6 +207,20 @@ buyer can order again.
   10 seconds. An added product then goes into the next cart. After 10 seconds the
   change is refused with `409 VERSION_CONFLICT` (`details.code: 'cart_busy'`) and
   nothing is saved. Reading the cart never waits.
+
+## What checkout keeps after a refused order
+
+When placement refuses an order, whatever the reason, the storefront keeps what the
+buyer chose at checkout: the note, the delivery and payment methods and the pickup
+point. *Try again* then opens checkout as the buyer left it. A method or a pickup
+point that is no longer offered is not restored: checkout names it and asks the
+buyer to choose again. What was kept for one cart is not used for another.
+
+It is kept by this module, for the buyer's session and Organization only, for one
+hour after the refusal. Opening checkout again does not extend the hour and does not
+use it up; placing an order clears it. It is never put in the address of a page.
+Nothing deletes it early when a buyer's data is anonymised: it expires within the
+hour.
 
 ## Method allow-lists at placement
 
