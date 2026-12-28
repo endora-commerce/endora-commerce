@@ -46,7 +46,7 @@ const PRODUCT_WRITES = {
   returnable: () => ({ patch: { returnable: true }, before: { returnable: false } }),
   publishFrom: () => ({ patch: { publishFrom: FROM }, before: { publishFrom: null } }),
   publishUntil: () => ({ patch: { publishUntil: UNTIL }, before: { publishUntil: null } }),
-  // Accepted, and not written by the update.
+  // Accepted, and not written by the update (#3600).
   assetIds: null,
   initialStock: null,
   downloadAssetId: null,
