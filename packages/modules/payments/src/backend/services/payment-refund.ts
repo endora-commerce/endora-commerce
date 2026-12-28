@@ -150,27 +150,26 @@ export class PaymentRefundProvider implements PaymentRefundPort {
   }
 
   /**
-   * Prefer the adapter the order was placed with (snapshot), then the order's
-   * payment method row. Do not use the settlement refund-method id for PSP
-   * resolution when the order snapshot already names an adapter.
+   * Do not use the settlement refund-method id for PSP resolution when the order already names an
+   * adapter: it is the last resort (legacy callers / missing snapshot).
    */
   private async resolveOrderAdapterKey(
     order: OrderRecord | null,
     settlementPaymentMethodId: string | undefined,
   ): Promise<string | null> {
-    const fromSnapshot = order?.paymentMethodSnapshot?.adapter?.trim();
-    if (fromSnapshot) return fromSnapshot;
-
-    if (order?.paymentMethodId) {
-      const method = await this.paymentMethodRead.findById(order.paymentMethodId);
-      if (method?.adapter) return method.adapter;
-    }
-
-    // Last resort: settlement form method (legacy callers / missing snapshot).
-    if (settlementPaymentMethodId) {
-      const method = await this.paymentMethodRead.findById(settlementPaymentMethodId);
-      return method?.adapter ?? null;
-    }
-    return null;
+    const ofOrder = await orderAdapterKey(order, this.paymentMethodRead);
+    if (ofOrder || !settlementPaymentMethodId) return ofOrder;
+    return (await this.paymentMethodRead.findById(settlementPaymentMethodId))?.adapter ?? null;
   }
+}
+
+/** The adapter the order was placed with (its snapshot), else its payment method's. */
+export async function orderAdapterKey(
+  order: OrderRecord | null,
+  paymentMethodRead: PaymentMethodReadPort,
+): Promise<string | null> {
+  const fromSnapshot = order?.paymentMethodSnapshot?.adapter?.trim();
+  if (fromSnapshot) return fromSnapshot;
+  if (!order?.paymentMethodId) return null;
+  return (await paymentMethodRead.findById(order.paymentMethodId))?.adapter || null;
 }

@@ -35,7 +35,20 @@ export const RETURN_CASE_AUDIT_KEYS: ReadonlySet<string> = new Set([
   'attachmentCount',
   'clauseCount',
   'consumerWithdrawal',
-  // Who filed or wrote it when that is not the actor: `'guest'`, and the guest's session by id.
+  // Issue #905, `return_case.create`: the withdrawal statement by id, its door and scope by code,
+  // and whether it came within the statutory period — never the name, the address or a product.
+  'withdrawalStatementId',
+  'withdrawalChannel',
+  'withdrawalScope',
+  'withinStatutoryPeriod',
+  // Issue #905, `return_case.refund_account.*`: whether there is a number, whether it is another one,
+  // and when and through whom the consumer consented — never the number or the note.
+  'hasRefundAccount',
+  'refundAccountReplaced',
+  'refundMethodConsentAt',
+  'refundMethodConsentSource',
+  // Who filed or wrote it when that is not the actor: `'guest'`, and the guest's session by id;
+  // `'customer'` when they filed in a system scope (issue #905).
   'by',
   'guestSessionId',
   // `return.status_changed`: that a reason was given, never the reason.

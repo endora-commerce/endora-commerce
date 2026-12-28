@@ -13,6 +13,8 @@ import type {
   ReturnDeliveryMethodDto,
   ReturnReasonDto,
   RecordAlternativeConsentRequest,
+  RecordRefundAccountRequest,
+  RefundAccount,
   ReturnNotificationHealth,
   ReturnCaseClauseDto,
   CreateReturnCaseClauseRequest,
@@ -130,6 +132,14 @@ export const returnsClient = {
     unwrap(apiClient.post<Wrap<ReturnCaseDetail>>(`/api/v1/admin/returns/${id}/alternative-consent`, body)),
   revokeAlternativeConsent: (id: string): Promise<ReturnCaseDetail> =>
     unwrap(apiClient.delete<Wrap<ReturnCaseDetail>>(`/api/v1/admin/returns/${id}/alternative-consent`)),
+
+  // The account a consumer's refund goes to (issue #905). Reading the whole number is recorded.
+  refundAccount: (id: string): Promise<RefundAccount> =>
+    unwrap(apiClient.get<Wrap<RefundAccount>>(`/api/v1/admin/returns/${id}/refund-account`)),
+  recordRefundAccount: (id: string, body: RecordRefundAccountRequest): Promise<ReturnCaseDetail> =>
+    unwrap(apiClient.put<Wrap<ReturnCaseDetail>>(`/api/v1/admin/returns/${id}/refund-account`, body)),
+  clearRefundAccount: (id: string): Promise<ReturnCaseDetail> =>
+    unwrap(apiClient.delete<Wrap<ReturnCaseDetail>>(`/api/v1/admin/returns/${id}/refund-account`)),
 
   /**
    * The payment methods a refund can name, so the settlement form offers names

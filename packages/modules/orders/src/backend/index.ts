@@ -28,6 +28,7 @@ import type {
   InvoicePdfPort,
   InvoiceReadPort,
   OrderTransferDetailsPort,
+  WithdrawalFunctionReadPort,
   OrderCommandPort,
   OrderExternalReferencePort,
   OrderListPort,
@@ -666,6 +667,10 @@ export function registerModule(ctx: ModuleContext): void {
             orderTransferDetails: () =>
               effectiveState.isPresent('invoices')
                 ? lazyPort<OrderTransferDetailsPort>(ctx, 'orderTransferDetailsPort')
+                : null,
+            withdrawalFunction: () =>
+              effectiveState.isPresent('returns')
+                ? lazyPort<WithdrawalFunctionReadPort>(ctx, 'withdrawalFunctionReadPort')
                 : null,
             // The request a basket was seeded from, read back at placement
             // (`specs/143-crm-sales-opportunities/`, FR-100). Presence is asked
