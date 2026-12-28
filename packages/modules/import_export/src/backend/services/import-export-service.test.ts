@@ -219,11 +219,11 @@ function service2(ports: Ports): InstanceType<typeof ImportExportService> {
 }
 
 /**
- * Spec 216 (`contracts/products-csv-seo.md` §6, research R-10; T044) — the products export starts with a
- * UTF-8 byte order mark; an entity that does not declare one (stock) writes none.
+ * Issue #3046 — every export starts with one UTF-8 byte order mark, so a spreadsheet does not read it in
+ * the system's code page, and an import reads past it. Until then only the files with SEO columns had one.
  */
-describe('ImportExportService — the export byte order mark (216)', () => {
-  it('writes one before the products header only when SEO columns are asked for, and none before the stock header', async () => {
+describe('ImportExportService — the export byte order mark (#3046)', () => {
+  it('writes one before the header, whatever the entity and the columns', async () => {
     present.clear();
     for (const owner of ALL_OWNERS) present.add(owner);
     present.add('seo');
@@ -233,12 +233,11 @@ describe('ImportExportService — the export byte order mark (216)', () => {
       catalogAttributes: { listAll: async () => [] },
       inventory: { listAll: async () => [] },
     } as unknown as Ports);
-    // Coordinator ruling (2026-12-23): the default export is today's bytes.
-    expect((await s.exportToCsv('products')).startsWith('id,sku,')).toBe(true);
-    expect((await s.exportFile('products', { columns: 'catalog' })).csv.startsWith('id,sku,')).toBe(true);
+    expect((await s.exportToCsv('products')).startsWith('\uFEFFid,sku,')).toBe(true);
+    expect((await s.exportFile('products', { columns: 'catalog' })).csv.startsWith('\uFEFFid,sku,')).toBe(true);
     expect((await s.exportFile('products', { columns: 'all' })).csv.startsWith('\uFEFFid,sku,')).toBe(true);
     expect((await s.exportFile('products', { columns: 'seo' })).csv.startsWith('\uFEFFsku')).toBe(true);
-    expect((await s.exportToCsv('stock')).startsWith('\uFEFF')).toBe(false);
+    expect((await s.exportToCsv('stock')).startsWith('\uFEFFproduct_sku,')).toBe(true);
   });
 });
 

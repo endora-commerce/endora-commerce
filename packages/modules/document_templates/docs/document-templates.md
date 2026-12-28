@@ -79,8 +79,10 @@ shows it in the browser's own viewer.
 
 **Page settings** (the root of the tree) set the page size (A4 or Letter),
 orientation (automatic — landscape from three compared products — portrait or
-landscape), margins, base font size, an optional repeating header and footer
-text, and page numbers.
+landscape), margins (0 to 144 pt each), base font size (6 to 18), an optional
+repeating header and footer text, and page numbers. The editor shows the values a
+number may take beside its name; a save with any other value is refused and the
+message names the field and those values.
 
 **Merge fields** are placeholders typed into a text, such as `{{date}}` or
 `{{customerName}}`, replaced when the PDF is produced. The editor lists the

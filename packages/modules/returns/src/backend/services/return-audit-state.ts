@@ -34,6 +34,7 @@ export const RETURN_CASE_AUDIT_KEYS: ReadonlySet<string> = new Set([
   'lineCount',
   'attachmentCount',
   'clauseCount',
+  // Also `return_case.consumer_withdrawal.classify` (issue #905): a boolean before and after.
   'consumerWithdrawal',
   // Issue #905, `return_case.create`: the withdrawal statement by id, its door and scope by code,
   // and whether it came within the statutory period — never the name, the address or a product.
@@ -91,9 +92,12 @@ export const RETURN_CASE_AUDIT_KEYS: ReadonlySet<string> = new Set([
   'direction',
   'status',
   // `return_case.alternative_consent.record` / `.revoke`: the resolution code, when, and its source code.
+  // `return_case.withdrawal_received_at.set`: when the withdrawal was received, never the note.
   'resolution',
   'at',
   'source',
+  // `return_case.reimbursement_exclusion.set` (issue #905): whether the case is outside the deadline, never why.
+  'excluded',
   // `return_case.delivery_refused.set` (issue #2787): the refused-parcel mark, a boolean.
   'deliveryRefused',
   // `return_case.erase_personal_data` / `.guest_data.erase`: counts, the trigger code and the

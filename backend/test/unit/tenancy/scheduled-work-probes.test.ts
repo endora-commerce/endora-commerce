@@ -98,6 +98,9 @@ const PROBES = [
   { module: 'carts', file: 'services/cart-abandonment-worker.ts', method: 'hasSweepWork' },
   // Issue #2903 — the automatic invoices that wait for a return to be settled.
   { module: 'invoices', file: 'services/deferred-invoices.ts', method: 'hasWaiting' },
+  // Issue #905 — the refund deadlines of consumers who withdrew, and the bell about them.
+  { module: 'returns', file: 'services/reimbursement-deadlines.ts', method: 'hasUncounted' },
+  { module: 'returns', file: 'services/reimbursement-bell.ts', method: 'hasDue' },
   // Issue #905 — the withdrawals whose acknowledgement has not gone out.
   { module: 'returns', file: 'services/withdrawal-acknowledgement-service.ts', method: 'hasUnsent' },
   { module: 'returns', file: 'services/return-refund-account-service.ts', method: 'hasExpired' },

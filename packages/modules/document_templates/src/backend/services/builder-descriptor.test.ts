@@ -86,6 +86,13 @@ describe('buildDocumentBuilderConfig', () => {
       'baseFontSize', 'headerText', 'footerText', 'showPageNumbers', 'pageNumberFormat',
     ]);
   });
+
+  it('serves the values a numeric page setting takes (#3240)', () => {
+    const { rootFields } = setup().config();
+    expect(rootFields['marginTop']).toMatchObject({ type: 'number', min: 0, max: 144 });
+    expect(rootFields['baseFontSize']).toMatchObject({ type: 'number', min: 6, max: 18 });
+    expect(Object.values(rootFields).filter((f) => f.type === 'number').every((f) => f.min !== undefined && f.max !== undefined)).toBe(true);
+  });
 });
 
 describe('buildDocumentBuilderConfig — collection blocks (153)', () => {

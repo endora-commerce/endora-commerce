@@ -3,6 +3,7 @@ import {
   PRICE_BOOK_PERCENT_MAX,
   PRICE_BOOK_PERCENT_MIN,
   csvCell,
+  csvDownload,
   readCsvCell,
   slugify,
   type PriceBookBatchRowInput,
@@ -110,13 +111,12 @@ export function columnHeader(column: CsvColumn, language: CsvLanguage): string {
 /** What a row must carry to be exported — a `PriceBookRow` is one. */
 export type CsvExportRow = Pick<PriceBookRow, 'selectionKind' | 'naturalKey' | 'minQuantity' | 'maxQuantity' | 'price'>;
 
-const BOM = '﻿';
 const EOL = '\r\n';
 
 /** One file: a BOM, the header, one CRLF-terminated line per row, `;`-separated. */
 export function exportCsv(rows: readonly CsvExportRow[], language: CsvLanguage): string {
   const lines = [csvHeader(language), ...rows.map((row) => exportCells(row, language))];
-  return BOM + lines.map(fileLine).join(EOL) + EOL;
+  return csvDownload(lines.map(fileLine).join(EOL) + EOL);
 }
 
 /** The columns that hold numbers: a signed value is written as it is, not as text. */
@@ -185,7 +185,7 @@ export function exportFiles(
 /** The refused lines in the same format, with a reason column (FR-041). */
 export function refusedRowsCsv(lines: ReadonlyArray<{ readonly cells: readonly string[]; readonly reason: string }>, language: CsvLanguage): string {
   const all = [[...csvHeader(language), REASON_COLUMN[language]], ...lines.map((l) => [...l.cells.slice(0, CSV_COLUMNS.length), l.reason])];
-  return BOM + all.map(fileLine).join(EOL) + EOL;
+  return csvDownload(all.map(fileLine).join(EOL) + EOL);
 }
 
 // ---- Import: bytes -----------------------------------------------------------------
@@ -223,7 +223,7 @@ export function decodeCsv(bytes: Uint8Array, encoding?: CsvEncoding): { text: st
 }
 
 function stripBom(text: string): string {
-  return text.startsWith(BOM) ? text.slice(1) : text;
+  return text.startsWith('\uFEFF') ? text.slice(1) : text;
 }
 
 // ---- Import: text --------------------------------------------------------------------

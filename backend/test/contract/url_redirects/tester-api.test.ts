@@ -267,7 +267,7 @@ describe('url_redirects tester API (213 T104)', () => {
     expect(res.headers['content-type']).toMatch(/^text\/csv/);
     expect(res.headers['content-disposition']).toMatch(/attachment/);
     const lines = res.body.trimEnd().split('\n');
-    expect(lines[0]).toBe('row,url,expected,first_status,hops,final_url,final_status,outcome,error,chain');
+    expect(lines[0]).toBe('\uFEFFrow,url,expected,first_status,hops,final_url,final_status,outcome,error,chain');
     expect(res.body).toContain('HYPERLINK');
     // No cell of the file starts with a formula lead.
     for (const line of lines.slice(1)) {

@@ -9008,6 +9008,15 @@
         }
       }
     },
+    "/api/v1/admin/returns/{id}/reimbursement-exclusion": {
+      "put": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/returns/{id}/reject": {
       "post": {
         "responses": {
@@ -9060,6 +9069,15 @@
     },
     "/api/v1/admin/returns/{id}/transition": {
       "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/returns/{id}/withdrawal-received-at": {
+      "put": {
         "responses": {
           "200": {
             "description": "OK"
