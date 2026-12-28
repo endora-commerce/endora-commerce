@@ -1345,6 +1345,8 @@ export type ReorderUnavailableReason = z.infer<typeof reorderUnavailableItemSche
 export const customerReorderResponseSchema = z.object({
   cartId: uuidSchema,
   checkoutUrl: z.string(),
+  /** How many of the order's lines are in the basket now. */
+  addedCount: z.number().int().nonnegative(),
   unavailableItems: z.array(reorderUnavailableItemSchema),
 });
 export type CustomerReorderResponse = z.infer<typeof customerReorderResponseSchema>;
@@ -1358,6 +1360,8 @@ export type AdminReorderResponse = z.infer<typeof adminReorderResponseSchema>;
 
 export const cloneOrderToQuoteResponseSchema = z.object({
   quoteRequestId: uuidSchema,
+  /** Issue #3558 — a buyer's copy leaves out a line whose variant they have to choose; an operator's keeps it. */
+  unavailableItems: z.array(reorderUnavailableItemSchema),
 });
 export type CloneOrderToQuoteResponse = z.infer<typeof cloneOrderToQuoteResponseSchema>;
 

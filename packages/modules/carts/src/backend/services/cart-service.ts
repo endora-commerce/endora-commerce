@@ -1814,6 +1814,8 @@ export class CartService {
     em: EntityManager,
     customer: CustomerContext,
     items: CartItem[],
+    /** Issue #3558 — also answer the lines whose variant is missing or gone; the merge keeps them, so it does not ask. */
+    options: { judgeVariants?: boolean } = {},
   ): Promise<Map<string, CartSeedUnorderableLine['reason']>> {
     const refused = new Map<string, CartSeedUnorderableLine['reason']>();
     if (items.length === 0) return refused;
@@ -1854,7 +1856,7 @@ export class CartService {
           : [];
       }),
     );
-    const variantCodes = await lineVariantCodes(this.catalogProducts, items, products);
+    const variantCodes = options.judgeVariants ? await lineVariantCodes(this.catalogProducts, items, products) : new Map();
     for (const item of items) {
       const answer = answers.get(item.id);
       if (!answer) continue;

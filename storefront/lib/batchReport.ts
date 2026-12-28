@@ -188,7 +188,7 @@ function emptyReport<T>(): CarriedReport<T> {
 const toBase64Url = (payload: CarriedReport<unknown>): string =>
   Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
 
-function encodeCarried<T>(lines: readonly unknown[], project: (line: unknown) => T | null): string {
+export function encodeCarried<T>(lines: readonly unknown[], project: (line: unknown) => T | null): string {
   const kept: T[] = [];
   for (const line of lines.slice(0, REPORT_CAP)) {
     const projected = project(line);
@@ -205,7 +205,7 @@ function encodeCarried<T>(lines: readonly unknown[], project: (line: unknown) =>
   return encoded;
 }
 
-function decodeCarried<T>(
+export function decodeCarried<T>(
   value: string | undefined | null,
   guard: (line: unknown) => line is T,
   normalise: (line: T) => T = (line) => line,

@@ -927,6 +927,8 @@ export class RfqAdminService {
     const rfq = await this.findVisibleForAdmin(em, ctx, rfqId);
     const line = isUuidShape(itemId) ? await em.findOne(QuoteRequestItem, { id: itemId, quoteRequestId: rfq.id }) : null;
     if (!line) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Quote Request line not found.');
+    const [product] = await this.deps.catalogProducts.findByIds([line.productId], { liveOnly: true });
+    if (!product) return [];
     const variants = await this.deps.catalogProducts.listVariantsByProductIds([line.productId]);
     const visible = await this.deps.productVisibility.visibleLines(
       RfqAdminService.operatorOf(ctx),

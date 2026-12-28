@@ -236,21 +236,6 @@ export function ProductCardActions(props: {
   );
   if (!visible.cart && !visible.list && !visible.quote) return null;
 
-  if (props.needsVariant) {
-    const label = translate('card.chooseVariant');
-    return (
-      <div className="mt-[10px] flex flex-wrap gap-[6px]">
-        <LocalizedAnchor
-          href={`/p/${encodeURIComponent(props.productSlug)}#variants`}
-          className="btn btn--outline btn--sm"
-          aria-label={`${label}: ${props.productName}`}
-        >
-          {label}
-        </LocalizedAnchor>
-      </div>
-    );
-  }
-
   // Order: shopping list → quote → cart. Each action is an icon button (icons
   // consistent with the header) and reveals its label as a tooltip on hover.
   const labels = productCardActionLabels({
@@ -263,22 +248,41 @@ export function ProductCardActions(props: {
     addToCartLabel: props.addToCartMinimumLabel,
   });
 
+  const listButton = (
+    <WithTooltip label={labels.list}>
+      <button
+        type="button"
+        onClick={(): void => void toggleList()}
+        disabled={listState === 'busy'}
+        aria-pressed={inList}
+        className="icon-btn"
+        aria-label={labels.list}
+      >
+        <HeartIcon filled={inList} />
+      </button>
+    </WithTooltip>
+  );
+
+  if (props.needsVariant) {
+    const label = translate('card.chooseVariant');
+    return (
+      <div className="mt-[10px] flex flex-wrap gap-[6px]">
+        <LocalizedAnchor
+          href={`/p/${encodeURIComponent(props.productSlug)}#variants`}
+          className="btn btn--outline btn--sm"
+          aria-label={`${label}: ${props.productName}`}
+        >
+          {label}
+        </LocalizedAnchor>
+        {/* On the list already: taking it off needs no variant. */}
+        {visible.list && inList ? listButton : null}
+      </div>
+    );
+  }
+
   return (
     <div className="mt-[10px] flex flex-wrap gap-[6px]">
-      {visible.list ? (
-        <WithTooltip label={labels.list}>
-          <button
-            type="button"
-            onClick={(): void => void toggleList()}
-            disabled={listState === 'busy'}
-            aria-pressed={inList}
-            className="icon-btn"
-            aria-label={labels.list}
-          >
-            <HeartIcon filled={inList} />
-          </button>
-        </WithTooltip>
-      ) : null}
+      {visible.list ? listButton : null}
       {visible.quote ? (
         <WithTooltip label={labels.quote}>
           <button

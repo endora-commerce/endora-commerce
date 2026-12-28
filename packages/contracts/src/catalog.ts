@@ -3808,6 +3808,8 @@ export interface CatalogQuickSearchHit {
    */
   name: string;
   status: ProductStatus;
+  /** Issue #3558 — a `configurable` product is ordered as one of its variants. */
+  type: ProductType;
   matchedOn: CatalogQuickSearchField[];
 }
 

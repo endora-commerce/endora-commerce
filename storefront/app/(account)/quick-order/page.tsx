@@ -126,6 +126,7 @@ export default async function QuickOrderPage({
     problem?: string;
     /** Issue #791 — the figures beside `problem`, typed values read through `lib/url-typed-values.ts`. */
     min?: string;
+    sku?: string;
     minValue?: string;
     subtotal?: string;
     available?: string;
@@ -330,6 +331,14 @@ export default async function QuickOrderPage({
                   <tr key={r.productId}>
                     <td>{r.sku}</td>
                     <td>{r.name}</td>
+                    {r.variantRequired ? (
+                      <td colSpan={2}>
+                        <LocalizedAnchor href={`/p/${encodeURIComponent(r.slug)}#variants`} className="b2b-account__link" aria-label={`${t('card.chooseVariant')}: ${r.name}`}>
+                          {t('card.chooseVariant')}
+                        </LocalizedAnchor>
+                      </td>
+                    ) : (
+                    <>
                     <td>
                       <form action={addSearchResultAction} id={`add-${r.productId}`} noValidate>
                         <input type="hidden" name="q" value={searchQuery} />
@@ -348,6 +357,8 @@ export default async function QuickOrderPage({
                         {t('quickOrder.search.add')}
                       </button>
                     </td>
+                    </>
+                    )}
                   </tr>
                 ))
               )}

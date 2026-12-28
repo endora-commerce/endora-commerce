@@ -460,9 +460,11 @@ export default async function ProductPage({
               */}
             {notForSale ? (
               <p className="m-0 text-[14px] text-fg-soft">{t('product.variants.noneForSale')}</p>
-            ) : variantToChoose ? (
+            ) : variantToChoose && (abilities.editCart || abilities.requestQuote || abilities.editShoppingLists) ? (
               <div className="flex flex-col items-start gap-3">
-                <p className="m-0 text-[14px] text-fg-soft">{t('product.variants.chooseFirst')}</p>
+                {abilities.editCart || abilities.requestQuote ? (
+                  <p className="m-0 text-[14px] text-fg-soft">{t('product.variants.chooseFirst')}</p>
+                ) : null}
                 <a href="#variants" className="btn btn--dark btn--lg">
                   {t('card.chooseVariant')}
                 </a>

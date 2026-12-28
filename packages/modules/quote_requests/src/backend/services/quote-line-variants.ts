@@ -30,14 +30,14 @@ export const COMPLETABLE_STATUSES: ReadonlySet<RfqStatus> = new Set<RfqStatus>([
   'Approved',
 ]);
 
-/** The stored lines whose variant is missing or gone, by line id. A line of an unknown product is not judged. */
+/** The stored lines whose variant is missing or gone, by line id. A line of an unknown or deleted product is not judged. */
 export async function quoteLineVariantCodes(
   reads: QuoteLineVariantReads,
   lines: ReadonlyArray<Pick<StoredLine, 'id' | 'productId' | 'variantId'>>,
 ): Promise<Map<string, LineVariantCode>> {
   if (lines.length === 0) return new Map();
   const products = new Map(
-    (await reads.findByIds([...new Set(lines.map((line) => line.productId))])).map((product) => [product.id, product]),
+    (await reads.findByIds([...new Set(lines.map((line) => line.productId))], { liveOnly: true })).map((product) => [product.id, product]),
   );
   const judged = lines.flatMap((line) => {
     const product = products.get(line.productId);

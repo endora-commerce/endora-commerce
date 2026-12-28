@@ -154,8 +154,8 @@ describe('a quote line names its variant (issue #3558)', () => {
       `select "state_before", "state_after" from "audit_log_entries" where "object_id" = ? and "action" = 'quote_request.complete_line_variant'`,
       [quote.id],
     );
-    const line = { itemId: quote.items[0]!.id, productId: SHIRT, productName: expect.any(String) };
-    expect(audit).toMatchObject([{ state_before: { ...line, variantId: null }, state_after: { ...line, variantId: red } }]);
+    const line = { itemId: quote.items[0]!.id, productId: SHIRT, expiresAt: quote.expiresAt };
+    expect(audit).toEqual([{ state_before: { ...line, variantId: null }, state_after: { ...line, variantId: red } }]);
     expect(await told(quote.id)).toEqual(['customer_email', 'customer_in_app', 'customer_push']);
   });
 

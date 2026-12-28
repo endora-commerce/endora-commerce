@@ -539,7 +539,6 @@ export function makeCompleteLineVariantCommand(
       const auditState = () => ({
         itemId: line.id,
         productId: line.productId,
-        productName: line.productName,
         variantId: line.variantId ?? null,
         expiresAt: rfq.expiresAt?.toISOString() ?? null,
       });
