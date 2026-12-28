@@ -175,7 +175,14 @@ export type CatalogSeoProductMetaCopy = (
 import { HttpError } from '@endora-commerce/platform/http';
 import { assertMergeWritable } from '@endora-commerce/platform/tenancy';
 import { Category } from '../entities/category.entity.js';
-import { assertVariantValues, assertVariantValuesFree, variantAxesBySet, variantProblems, type SameVariantValues } from './variant-values.js';
+import {
+  assertVariantValues,
+  assertVariantValuesFree,
+  namesUnknownKeyOrOption,
+  variantAxesBySet,
+  variantProblems,
+  type SameVariantValues,
+} from './variant-values.js';
 import { Product } from '../entities/product.entity.js';
 import { ProductUrlKey } from '../entities/product-url-key.entity.js';
 import { ProductUrlRedirect } from '../entities/product-url-redirect.entity.js';
@@ -2993,9 +3000,10 @@ export class CatalogAdminService {
     let axes = await this.#variantAxes(em, parent);
     try {
       assertVariantValues(axes, values, stored?.variantAttributeValues);
-    } catch {
+    } catch (refusal) {
       // The definitions are cached: an option made a moment ago in another process may be missing here.
-      axes = await this.#variantAxes(em, parent, { fresh: true });
+      if (!namesUnknownKeyOrOption(axes, refusal)) throw refusal;
+      axes = await this.#requireAttributeRead().withStoredDefinitions(axes);
       assertVariantValues(axes, values, stored?.variantAttributeValues);
     }
     if (sameValues === 'accept') return;
@@ -3005,9 +3013,9 @@ export class CatalogAdminService {
     assertVariantValuesFree(axes, values, others);
   }
 
-  async #variantAxes(em: EntityManager, product: Product, options: { fresh?: boolean } = {}): Promise<CatalogAttributeView[]> {
+  async #variantAxes(em: EntityManager, product: Product): Promise<CatalogAttributeView[]> {
     const setId = product.attributeSetId;
-    return (await variantAxesBySet(em, this.#requireAttributeRead(), [setId], options)).get(setId ?? '') ?? [];
+    return (await variantAxesBySet(em, this.#requireAttributeRead(), [setId])).get(setId ?? '') ?? [];
   }
 
   /** Issue #3579 — the variants of {@link listVariants} with what is wrong with their values. */
