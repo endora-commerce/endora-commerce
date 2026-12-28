@@ -79,7 +79,7 @@ function render(props: Record<string, unknown>, over: Partial<ItemsTableInput> =
   }) as { stack: Record<string, unknown>[]; margin: number[] };
 }
 
-type Cell = { text?: string; colSpan?: number; alignment?: string; bold?: boolean; fillColor?: string; italics?: boolean };
+type Cell = { text?: string | readonly Record<string, unknown>[]; colSpan?: number; alignment?: string; bold?: boolean; fillColor?: string; italics?: boolean };
 const tableOf = (node: { stack: Record<string, unknown>[] }) =>
   node.stack[0] as { table: { headerRows: number; dontBreakRows: boolean; widths: unknown[]; body: Cell[][] }; fontSize: number };
 const rowTexts = (body: Cell[][]) => body.map((row) => row.map((cell) => cell.text ?? ''));
@@ -265,6 +265,49 @@ describe('renderItemsTable — a column printed as a link (issue #1904)', () => 
       ),
     ).table.body as LinkCell[][];
     expect(body[1]![0]).toEqual({ text: '—', alignment: 'left' });
+  });
+});
+
+describe('renderItemsTable — entries under a value (issue #3418)', () => {
+  const under = [
+    { field: 'brand', label: 'Brand', visibleWhen: { op: 'has_value' } },
+    { field: 'note', label: '', visibleWhen: { op: 'has_value' } },
+  ];
+
+  it('prints them in the same cell, in smaller type, each only when the line has it', () => {
+    const { table } = tableOf(render({ columns: [column('c1', 'name', { under }), column('c2', 'price')], fontSize: 8 }));
+    expect(table.body[1]![0]!.text).toEqual([
+      { text: 'Bolt' },
+      { text: '\nBrand: Acme · Urgent', fontSize: 7, color: '#475569' },
+    ]);
+    expect(table.body[2]![0]!.text).toEqual([{ text: 'Nut' }, { text: '\nBrand: Bolts Inc', fontSize: 7, color: '#475569' }]);
+    expect(table.body[1]![1]!.text).toBe('PLN\u00a010.00');
+  });
+
+  it.each([
+    ['a line without any of them', under, [{ name: text('Bolt') }]],
+    ['an entry never shown', [{ field: 'brand', label: '', visibleWhen: { op: 'never' } }], [{ name: text('Bolt'), brand: text('Acme') }]],
+    ['a layout saved before the setting', undefined, [{ name: text('Bolt'), brand: text('Acme') }]],
+    ['a setting that cannot be read', 'x', [{ name: text('Bolt'), brand: text('Acme') }]],
+  ])('%s prints the value alone', (_case, setting, rows) => {
+    const node = render({ columns: [column('c1', 'name', { under: setting })] }, { items: items(rows) });
+    expect(tableOf(node).table.body[1]![0]!.text).toBe('Bolt');
+  });
+
+  it('only the value links, not what stands under it', () => {
+    const node = render(
+      { columns: [column('c1', 'name', { under, link: true })] },
+      {
+        catalogue: { fields: FIELDS.map((f) => (f.path === 'name' ? { ...f, linkPath: 'url' } : f)), summaryFields: [] },
+        items: items([{ name: text('Bolt'), brand: text('Acme'), url: text('https://shop.example.com/p/bolt') }]),
+      },
+    );
+    const cell = tableOf(node).table.body[1]![0]!;
+    expect(cell).not.toHaveProperty('link');
+    expect(cell.text).toEqual([
+      { text: 'Bolt', link: 'https://shop.example.com/p/bolt', color: '#1d4ed8' },
+      { text: '\nBrand: Acme', fontSize: 8, color: '#475569' },
+    ]);
   });
 });
 
