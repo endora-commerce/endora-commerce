@@ -281,7 +281,8 @@ report's counts match, and each count opens the list with the same quotes.
    aside; expired and superseded quotes are not counted.
 3. **Given** a viewer who may not see every quote, **Then** only quotes they may see are counted.
 4. **Given** a count of declines or cancels, **When** the manager opens it, **Then** the quote list shows
-   those quotes. The count of quotes whose closer is unknown is not a link.
+   those quotes. The count of quotes whose closer is unknown is not a link, nor is the total of the row
+   *No reason given* while there are such quotes.
 
 ---
 
@@ -447,7 +448,8 @@ card moves to the first stage, then the second. Decline; the card is lost and na
   total under a label of their own. Discarded drafts MUST be left out. It MUST be computed from quotes
   and work without the CRM. A period is whole days in the platform's reporting time zone, in the report
   and in the list filter alike. Each count MUST open the list with the same quotes, limited to the
-  status *Canceled*, except the count of quotes whose closer is unknown.
+  status *Canceled*, except the count of quotes whose closer is unknown and the total of the row for
+  quotes with no reason, while that total leaves such quotes out.
 - **FR-043**: The filters and the report MUST apply the reader's Organization reach and the visibility
   setting of `specs/222-quote-request-visibility/`, so that no count reveals a quote they may not see.
 - **FR-044**: Managing the list MUST need a new permission, shown on the roles screen. Reading the
@@ -487,10 +489,12 @@ card moves to the first stage, then the second. Decline; the card is lost and na
   is absent. With the admin bell off, a change request still succeeds.
 - **FR-064**: A customer MUST be able to read the active reasons only while signed in, and
   MUST never reach a quote of another Organization through any action here.
-- **FR-065**: For a decline, a cancel and a change request, a quote id that is unknown, or that names a
-  quote not shared with the customer, of another Organization, or outside what the administrator may see
-  (FR-043), MUST get the same not-found answer. It MUST come before any answer about a reason, a comment
-  or a change request.
+- **FR-065**: For a decline, a cancel and a change request, a quote id that is unknown, of another
+  Organization, not shared with the customer (customer actions only; an operator may discard an unshared
+  draft, FR-014), or outside what the administrator may see (FR-043), MUST get the same not-found answer.
+  It MUST come before any answer about a reason or a change request that depends on the quote or on the
+  list. A malformed body may be refused first, because that answer depends on the body alone and is the
+  same for every id.
 - **FR-066**: The screen that manages the reasons MUST NOT be in a release whose Admin UI cancel window
   does not yet ask for a reason (DR-19).
 
@@ -509,8 +513,8 @@ card moves to the first stage, then the second. Decline; the card is lost and na
 - **SC-001**: While the list has an active reason, 100% of customer declines and operator cancels made
   by a person on a shared quote have one.
 - **SC-002**: A customer declines with a reason, or asks for a change, in under 30 seconds.
-- **SC-003**: For any period, the report's total, without the quotes whose closer is unknown, equals the
-  number of matching quotes in the list.
+- **SC-003**: For any period, the report's total, the quotes whose closer is unknown included, equals the
+  number of shared *Canceled* quotes in the list for that period.
 - **SC-004**: After an upgrade with an empty list, every existing API test of declining, cancelling and
   listing quotes passes unchanged.
 - **SC-005**: Every free-text reason stored before the upgrade is readable where it was before.

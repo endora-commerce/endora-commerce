@@ -151,7 +151,7 @@ people (no role permission guards accept or reject today), the same revision pin
 
 **Order of refusals, for decline, cancel, accept and change request (FR-065).**
 
-1. Not found: `404`, the same body for an unknown, malformed, unshared, foreign or (admin) 222-hidden id. Judged on a plain read before any lock,
+1. Not found: `404`, the same body for an unknown, malformed, foreign, (customer) unshared or (admin) 222-hidden id. An operator may discard an unshared draft (FR-014). Judged on a plain read before any lock,
    as the share does since `dc3ada2421`.
 2. Superseded, then the status and the change-request state, then the version or revision the caller read.
 3. The list lock and the reason (R-03). Decline and cancel only.

@@ -87,6 +87,6 @@ Guard: Read. Both days are required; a reversed range is `400`. Counts *Canceled
 `share` is a fraction of its column's sum, 0 when the sum is 0. Only reasons with a quote in the period have a row.
 `closerNotRecorded` counts *Canceled* quotes with no record of who closed them. They are in no row, only here and in `totals.total`, so the rows' totals plus this number are the total.
 
-**Links.** `closerNotRecorded` is never a link. While it is above 0, `totals.total` and the total of the null row are plain text too, because the list has no filter that leaves
-those quotes out. Every other count opens the list with `scope=all`, `status=Canceled`, `sharing=shared`, `closedFrom`, `closedTo`,
+**Links.** `closerNotRecorded` is never a link. While it is above 0, the total of the null row is plain text too, because the list has no filter that leaves
+those quotes out. `totals.total` includes them, so it is a link, without `closedBy` and without a reason filter. Every other count opens the list with `scope=all`, `status=Canceled`, `sharing=shared`, `closedFrom`, `closedTo`,
 the row's `declineReason` or `withoutDeclineReason=true`, and the column's `closedBy`.
