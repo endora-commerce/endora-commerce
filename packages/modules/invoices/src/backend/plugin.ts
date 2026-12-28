@@ -15,6 +15,7 @@ import {
   InvoiceService,
   type CapturedPaymentsLookup,
   type InvoiceCommandRunner,
+  type InvoiceServiceLog,
   type ReturnRefundsLookup,
 } from './services/invoice-service.js';
 import type { LedgerNumberingLookup } from './services/vendor-number-hold.js';
@@ -122,6 +123,8 @@ export interface InvoicesModuleOptions {
    * records its one audit entry (FR-035).
    */
   commandBus: InvoiceCommandRunner;
+  /** Reports a vendor's "paid" message that is not applied (issue #3306). */
+  log: InvoiceServiceLog;
   /** Feature 054 — the full audit sink (co-transactional). */
   auditLog?: AuditPort;
   /**
@@ -206,6 +209,7 @@ export function invoicesModule(options: InvoicesModuleOptions): {
     createOrderReturnsLock(options.emFactory),
     documentLanguages,
     documentTimeZone,
+    options.log,
   );
   // T118c — built unconditionally. The three inputs used to be optional bridge
   // members, so a composition that supplied two of the three got no dispatcher

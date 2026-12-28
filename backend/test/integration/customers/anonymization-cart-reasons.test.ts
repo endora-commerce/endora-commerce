@@ -134,6 +134,7 @@ describe('Anonymization sweep — reasons written about the subject’s carts (i
       {
         redaction: { redact: async () => ({ rowsInScope: 0, rowsChanged: 0, markerWritten: false }) },
         addressReads: { listIdsForOrganization: async () => [] },
+        organizations: { findById: async () => null },
       },
     );
   }

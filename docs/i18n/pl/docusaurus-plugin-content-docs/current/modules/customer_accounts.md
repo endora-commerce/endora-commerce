@@ -268,6 +268,7 @@ modułu. Pobieraj go przy każdym użyciu przez
 | `setPreferredLanguage(id, { language }, options?)` | `customer_account.set_preferred_language` | — (strona konta kupującego) |
 | `removeMember(id, options?)` | `customer_account.remove_member` | `DELETE /api/v1/admin/organizations/:id/members/:customerAccountId` |
 | `anonymize(id, options?)` | `customer_account.anonymized` | — (cykliczna anonimizacja po okresie przechowywania) |
+| `recordHistoryRedaction(id, version, options?)` | `customer_account.history_redaction_recorded` | — (cykliczna anonimizacja, gdy usunęła dane z historii konta) |
 
 **Jedna ścieżka zapisu.** Endpointy panelu modułów `customers` i `organizations` wywołują ten
 port, więc kliknięcie operatora i wywołanie po stronie serwera uruchamiają to samo polecenie

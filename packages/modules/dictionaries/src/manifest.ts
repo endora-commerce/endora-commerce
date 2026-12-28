@@ -142,14 +142,13 @@ export const manifest = defineModuleManifest({
    * operator can see changes and the advertisement is now gated the way every
    * other one is.
    *
-   * **Both declare `dictionary.write`.** Every write under
-   * `/api/v1/admin/dictionary/*` enforces it, and every `GET` accepts it beside
-   * `dictionary.read` (issue #3238), so the palette never advertises a 403.
-   * Naming `dictionary.read` alone here would hide both entries from every role
-   * that holds only `dictionary.write`. Since issue #3451 an action may list
-   * both codes, any one of which offers it; these two still name the write code
-   * alone, so a reader opens the registry from the sidebar, whose entries accept
-   * either code.
+   * **Both name `dictionary.read` and `dictionary.write`** (issue #3603).
+   * Both screens only read: every `GET` under `/api/v1/admin/dictionary/*`,
+   * the orphan report included, accepts either code (issue #3238), and the
+   * sidebar offers both screens to either. Since issue #3451 an action may list
+   * several codes, any one of which offers it, so a reader finds them in the
+   * palette as well. The write controls on the screens stay behind
+   * `dictionary.write`.
    */
   actions: [
     {
@@ -158,7 +157,7 @@ export const manifest = defineModuleManifest({
       descriptionKey: 'actions.openDictionary.description',
       icon: 'Languages',
       targetRoute: '/dictionary',
-      requiredPermission: DICTIONARY_PERMISSIONS.WRITE,
+      requiredPermission: [DICTIONARY_PERMISSIONS.READ, DICTIONARY_PERMISSIONS.WRITE],
       keywords: ['dictionary', 'countries', 'currencies', 'languages', 'i18n'],
       keywordsKey: 'actions.openDictionary.keywords',
       weight: 250,
@@ -173,7 +172,7 @@ export const manifest = defineModuleManifest({
       // unprefixed `/dictionaries/audit` route still resolves and is
       // deliberately not advertised twice.
       targetRoute: '/admin/dictionaries/audit',
-      requiredPermission: DICTIONARY_PERMISSIONS.WRITE,
+      requiredPermission: [DICTIONARY_PERMISSIONS.READ, DICTIONARY_PERMISSIONS.WRITE],
       keywords: ['dictionary', 'audit', 'orphan', 'references'],
       keywordsKey: 'actions.openDictionaryAudit.keywords',
       weight: 251,

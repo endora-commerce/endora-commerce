@@ -246,6 +246,7 @@ import { Migration20261115T145934CustomerAccountsPreferredLanguage } from '@endo
 import { Migration20261223T131723CustomerAccountsCommunicationConsents } from '@endora-commerce/mod-customer-accounts/migrations';
 import { Migration20261223T211958CustomerAccountsConsentsPerChannel } from '@endora-commerce/mod-customer-accounts/migrations';
 import { Migration20261225T024500CustomerAccountsResetTokenRecipient } from '@endora-commerce/mod-customer-accounts/migrations';
+import { Migration20261228T081830CustomerAccountsHistoryRedactionVersion } from '@endora-commerce/mod-customer-accounts/migrations';
 
 // ── customer_notifications ──────────────────────────────────────────────────
 import { Migration20261113T082045CustomerNotificationsInit } from '@endora-commerce/mod-customer-notifications/migrations';
@@ -323,6 +324,7 @@ import { Migration20261226T013200InvoicesInvoiceLineDiscount } from '@endora-com
 import { Migration20261226T085709InvoicesDeferredIssues } from '@endora-commerce/mod-invoices/migrations';
 import { Migration20261226T120551InvoicesTwoLanguages } from '@endora-commerce/mod-invoices/migrations';
 import { Migration20261226T132415InvoicesDebitNoteTwoLanguages } from '@endora-commerce/mod-invoices/migrations';
+import { Migration20261226T143514InvoicesReductionsNotPaid } from '@endora-commerce/mod-invoices/migrations';
 import { Migration20261226T201500InvoicesDocumentDay } from '@endora-commerce/mod-invoices/migrations';
 import { Migration20261226T224500InvoicesEmailedAt } from '@endora-commerce/mod-invoices/migrations';
 
@@ -824,6 +826,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('customer_accounts', Migration20261223T131723CustomerAccountsCommunicationConsents),
   migration('customer_accounts', Migration20261223T211958CustomerAccountsConsentsPerChannel),
   migration('customer_accounts', Migration20261225T024500CustomerAccountsResetTokenRecipient),
+  migration('customer_accounts', Migration20261228T081830CustomerAccountsHistoryRedactionVersion),
 
   // ── customer_notifications ──────────────────────────────────────────────────
   migration('customer_notifications', Migration20261113T082045CustomerNotificationsInit),
@@ -901,6 +904,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('invoices', Migration20261226T085709InvoicesDeferredIssues),
   migration('invoices', Migration20261226T120551InvoicesTwoLanguages),
   migration('invoices', Migration20261226T132415InvoicesDebitNoteTwoLanguages),
+  migration('invoices', Migration20261226T143514InvoicesReductionsNotPaid),
   migration('invoices', Migration20261226T201500InvoicesDocumentDay),
   migration('invoices', Migration20261226T224500InvoicesEmailedAt),
 

@@ -102,6 +102,7 @@ import {
   type ReleaseIndexEntry,
 } from '../lib/release-index.js';
 import { InstanceHostError } from '../new-instance/host.js';
+import { overlayMergeLines, overlayMergeWarnings, type OverlayMergeWarning } from './merge-participation.js';
 import { adminFormsLines, adminFormsSection, instanceAdminForms, type AdminFormsJudgement } from './admin-forms.js';
 import {
   instancePaletteCoverage,
@@ -233,6 +234,12 @@ export interface GenerateResult {
    * finding.
    */
   readonly overlayBoundary: readonly OverlayBoundaryFinding[];
+  /**
+   * Every Organization or Project reference of an overlay module that its
+   * `merge.participates` does not declare (issue #1984). Warnings: printed,
+   * and the run still exits 0.
+   */
+  readonly overlayMerge: readonly OverlayMergeWarning[];
   /**
    * The release modules this run declared (or, on a dry run, would declare)
    * because an installed module needs them — see the file header.
@@ -565,7 +572,9 @@ export async function runGenerate(options: GenerateOptions = {}): Promise<Genera
   // deployment on disk for the same reason: a client's tree holds them all, and an
   // edge into another deployment is one of the findings. Nothing is written for it;
   // its findings are printed and refuse the run after the artefacts are on disk.
-  const overlayBoundary = analyzeOverlayBoundary(overlayBoundaryInputUnder(root)).findings;
+  const overlaySources = overlayBoundaryInputUnder(root);
+  const overlayBoundary = analyzeOverlayBoundary(overlaySources).findings;
+  const overlayMerge = overlayMergeWarnings(overlaySources.sources);
 
   // No member and no deployment is a workspace this command has anything to do
   // with, and a run that wrote nothing and said it succeeded is the silent green
@@ -623,6 +632,7 @@ export async function runGenerate(options: GenerateOptions = {}): Promise<Genera
     swept,
     divergence,
     overlayBoundary,
+    overlayMerge,
     declared: release.declared,
     unlisted: release.unlisted,
     releaseIndexError: release.releaseIndexError,
@@ -958,6 +968,7 @@ export function generateReport(result: GenerateResult): readonly string[] {
         } — fails ${finding.failed.map((clause) => `[${clause}]`).join(' ')}`,
     );
   }
+  lines.push(...overlayMergeLines(result.overlayMerge));
   lines.push(...paletteReport(result.palette));
   lines.push(...adminFormsLines(result.adminForms));
   if (result.collected !== null) {
