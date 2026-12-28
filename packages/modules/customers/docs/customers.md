@@ -218,8 +218,13 @@ recorded field keeps its name. Names, e-mails, addresses, free text and every
 custom field value become `[erased]`, which the audit viewer shows as *Erased*.
 On the rows the customer wrote for themselves, the IP address and user agent
 are erased too. Rows about other records, such as the customer's orders, keep
-their own history. Each anonymized customer gets one `audit.redacted` entry,
-written by the system, that holds only counts and ids. The rule itself is
+their state, action, object and time, but the customer's IP address and browser
+are erased on whatever record the entry sits. That includes entries written
+before 0.110.0, which name no acting customer. An entry an operator wrote
+keeps the operator's address. Each anonymized customer gets one `audit.redacted` entry,
+written by the system, that holds only counts and ids. The erasure changes
+audit entries only: consents and withdrawal statements stay in their own
+stores. The rule itself is
 described in the audit log module's documentation, under *Redaction on
 anonymisation*. The history is erased before the account itself, so an account
 counts as anonymized only once its history is erased too.

@@ -18,7 +18,7 @@ import { organizationSalesChannelsAnswer } from '../../helpers/organization-sale
  * User Stories 1 and 2).
  *
  * `organizations` enumerates the zone with `useRecordTabZone`, splices the contributed run after
- * its last tab (Sales, or Tax when Sales is not offered), and selects a tab from `?tab=<id>`, with
+ * its last tab (History), and selects a tab from `?tab=<id>`, with
  * Overview as the bare address. It names no contributor: the contributor here is a test-only
  * module, `test_probe`, present only in this file. A contributed panel is layer 1: its writes are
  * immediate and the page's one Save does not count them (FR-012).
@@ -269,7 +269,7 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 describe('OrganizationDetail — the organization.detail.tabs zone (spec 197 WP-5)', () => {
-  it('splices the contributed run after Sales, ordered by weight, with its count and accessible name', async () => {
+  it('splices the contributed run after History, ordered by weight, with its count and accessible name', async () => {
     renderDetail();
     await strip();
     await waitFor(() => expect(screen.getByRole('tab', { name: 'Logistics, shipments: 3' })).toBeInTheDocument());
@@ -279,6 +279,7 @@ describe('OrganizationDetail — the organization.detail.tabs zone (spec 197 WP-
       T('detail.tabs.commerce'),
       T('detail.tabs.tax'),
       T('detail.tabs.sales'),
+      T('detail.tabs.history'),
       'Visits',
       'Logistics 3',
     ]);
@@ -290,7 +291,7 @@ describe('OrganizationDetail — the organization.detail.tabs zone (spec 197 WP-
     expect(panelModule).not.toHaveBeenCalled();
   });
 
-  it('puts the run after Tax when Sales is not offered', async () => {
+  it('puts the run after History when Sales is not offered', async () => {
     renderDetail({ permissions: ['customers:read', 'customers:manage', 'test_probe:read'] });
     await strip();
     await waitFor(() => expect(screen.getByRole('tab', { name: 'Logistics, shipments: 3' })).toBeInTheDocument());
@@ -299,6 +300,7 @@ describe('OrganizationDetail — the organization.detail.tabs zone (spec 197 WP-
       T('detail.tabs.members'),
       T('detail.tabs.commerce'),
       T('detail.tabs.tax'),
+      T('detail.tabs.history'),
       'Visits',
       'Logistics 3',
     ]);
@@ -391,6 +393,7 @@ describe('OrganizationDetail — the organization.detail.tabs zone (spec 197 WP-
       T('detail.tabs.commerce'),
       T('detail.tabs.tax'),
       T('detail.tabs.sales'),
+      T('detail.tabs.history'),
     ]);
   });
 
