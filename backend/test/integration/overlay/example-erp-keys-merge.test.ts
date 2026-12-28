@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createRecordMergeRuntime } from '@endora-commerce/platform/composition';
 
 import {
   EXAMPLE_ERP_KEY_KEPT,
@@ -121,5 +122,80 @@ describe('example_erp_keys — Organization merge participant [integration]', ()
     const { survivorId, loserId } = await insertOrganizationPair(h);
     const preview = await participant.preview({ hostType: 'organization', survivorId, loserId, hostContext: {} });
     expect(preview).toEqual({ counts: { 'ExampleErpOrganizationKey.organizationId': 0 }, conflicts: [], warnings: [], refusals: [] });
+  });
+});
+
+/**
+ * Issue #1984 — the start is held to an overlay module's tables too. What
+ * attributes them is the module that registered the entity: an overlay module
+ * is not a package, so the entity's path names nobody.
+ */
+describe('an overlay table in the check a merge start is held to [integration]', () => {
+  const noLog = { info: () => {}, warn: () => {}, error: () => {} };
+  const adminCookies = { b2b_session: 'stub-admin-session' };
+
+  it('leaves a row already on an archived loser where it is', async () => {
+    const { survivorId, loserId } = await insertOrganizationPair(h);
+    const start = await h.app.inject({
+      method: 'POST',
+      url: `/api/v1/admin/organizations/${survivorId}/merges`,
+      cookies: adminCookies,
+      payload: { loserId, acknowledgeIrreversible: true },
+    });
+    expect(start.statusCode, start.body).toBe(202);
+    const mergeId = (start.json() as { data: { id: string } }).data.id;
+    await h.recordMergeRuntime.run(mergeId);
+    // The row an earlier merge left behind, before the module declared anything.
+    const left = uniqueKey();
+    await seedRows(h, [keyRow(loserId, left)]);
+
+    expect(await h.recordMergeRuntime.catchUp()).not.toContain(mergeId);
+    await h.recordMergeRuntime.run(mergeId);
+
+    // The query the upgrade note gives finds it, and nothing has moved it.
+    const rows = await mergeSql<Array<{ organization_id: string; merged_into_organization_id: string }>>(
+      h,
+      `select t."organization_id", o."merged_into_organization_id" from "${TABLE}" t
+         join "organizations" o on o."id" = t."organization_id" where o."merged_into_organization_id" is not null and t."erp_key" = ?`,
+      [left],
+    );
+    expect(rows).toEqual([{ organization_id: loserId, merged_into_organization_id: survivorId }]);
+  });
+
+  it('finds every reference of the deployment declared', () => {
+    expect(h.recordMergeRuntime.coverage().findings).toEqual([]);
+  });
+
+  // Last in the file: a second runtime takes over the process's reference guard.
+  it('refuses the start when the module declares nothing, naming the module, the entity and the property', async () => {
+    const composed = h.recordMergeRuntime.registry;
+    const undeclared = new Proxy(composed, {
+      get(target, name) {
+        if (name === 'allDeclarations') return () => target.allDeclarations().filter((one) => one.moduleId !== MODULE_ID);
+        const value: unknown = Reflect.get(target, name, target);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+    let present = true;
+    const runtime = createRecordMergeRuntime({
+      orm: h.orm,
+      emFactory: h.em,
+      registry: undeclared,
+      isPresent: (moduleId) => moduleId !== MODULE_ID || present,
+      log: noLog,
+    });
+    const { survivorId, loserId } = await insertOrganizationPair(h);
+    const refusals = async () => (await runtime.service.preview('organization', survivorId, loserId)).refusals;
+    expect(await refusals()).toEqual([
+      {
+        code: 'RECORD_MERGE_PARTICIPATION_INCOMPLETE',
+        details: {
+          modules: [MODULE_ID],
+          references: [{ module: MODULE_ID, entity: 'ExampleErpOrganizationKey', property: 'organizationId' }],
+        },
+      },
+    ]);
+    present = false;
+    expect(await refusals()).toEqual([]);
   });
 });

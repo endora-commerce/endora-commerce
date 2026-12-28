@@ -37,6 +37,7 @@ import {
   makeUpdateCustomerAccountProfileCommand,
 } from '../commands/customer-account-profile.commands.js';
 import { makePromoteOrganizationAdminCommand } from '../commands/customer-account-promote-admin.command.js';
+import { makeRecordHistoryRedactionCommand } from '../commands/customer-account-record-history-redaction.command.js';
 import { makeRegisterStandaloneCommand } from '../commands/customer-account-register-standalone.command.js';
 import { makeRemoveMemberCommand } from '../commands/customer-account-remove-member.command.js';
 import {
@@ -107,6 +108,12 @@ export interface CustomerAccountCommandServiceDeps {
    */
   readonly anonymization?: ErasureGrant;
   /**
+   * Issue #3585 — the erasure grant of `customer_account.history_redaction_recorded`,
+   * declared in the manifest's `erasureActions`. The version write carries it;
+   * absent, the composed bus refuses it `COMMAND_ERASURE_UNBOUND`.
+   */
+  readonly historyRedaction?: ErasureGrant;
+  /**
    * The buyer-self-service grants of `customer_account.create` and
    * `customer_account.register_standalone` (`specs/189-command-middleware/`
    * D-296.14), which this module's `registerModule` received from
@@ -147,6 +154,8 @@ const rollupInputSchema = z.object({ enabled: z.boolean() });
 const verifiedInputSchema = z.object({ verifiedAt: z.date() });
 const roleInputSchema = z.object({ organizationRoleId: z.string().min(1) });
 const languageInputSchema = z.object({ language: patchCustomerPreferredLanguageBodySchema.shape.preferredLanguage });
+/** Issue #3585 — a rules version is a small positive integer: the column is a `smallint`. */
+const historyRedactionInputSchema = z.object({ version: z.number().int().min(1).max(32_767) });
 
 /** Parses a port input; a refusal is `422 VALIDATION_FAILED` with a field error per issue. */
 function parseOrRefuse<T>(schema: ZodType<T>, value: unknown): T {
@@ -411,6 +420,16 @@ export class CustomerAccountCommandService implements CustomerAccountCommandPort
       });
     }
     return this.#record(account);
+  }
+
+  async recordHistoryRedaction(
+    id: string,
+    version: number,
+    options: AggregateCommandOptions = {},
+  ): Promise<CustomerAccountRecord> {
+    const caller = callerOf(options);
+    const input = parseOrRefuse(historyRedactionInputSchema, { version });
+    return this.#record(await this.#run(makeRecordHistoryRedactionCommand({ customerAccountId: id, version: input.version, erasure: this.deps.historyRedaction }), caller));
   }
 
   /**
