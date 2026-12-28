@@ -53,10 +53,10 @@ describe('quote request body limits (issue #943)', () => {
   });
 
   it('the ordinary 1,000-line bodies are far below their limits', () => {
-    // Recorded for the pull request: 325,167 bytes (0.31 MiB, 7.8 % of 4 MiB) the buyer's,
-    // 325,388 bytes (0.31 MiB, 3.9 % of 8 MiB) the operator's with two custom-field values.
-    expect(bodyBytes(bodies.customer)).toBe(325_167);
-    expect(bodyBytes(bodies.operator)).toBe(325_388);
+    // Recorded for the pull request: 326,168 bytes (0.31 MiB, 7.8 % of 4 MiB) the buyer's,
+    // 326,389 bytes (0.31 MiB, 3.9 % of 8 MiB) the operator's with two custom-field values.
+    expect(bodyBytes(bodies.customer)).toBe(326_168);
+    expect(bodyBytes(bodies.operator)).toBe(326_389);
     expect(bodyBytes(bodies.customer)).toBeLessThan(QUOTE_REQUEST_CUSTOMER_BODY_LIMIT / 10);
     expect(bodyBytes(bodies.operator)).toBeLessThan(QUOTE_REQUEST_ADMIN_BODY_LIMIT / 10);
   });

@@ -83,16 +83,19 @@ import {
   DifferenceCell,
   ReferenceCell,
   ReferenceDifferenceCell,
-  probeCustomerPrice,
   proposalOf,
   referencePriceOf,
   referenceViewOf,
+  resolveCustomerPrices,
   useCurrentPrices,
   type CurrentPrices,
+  type CustomerPriceAnswers,
+  type CustomerPriceLine,
   type ReferenceView,
 } from '../reference-view.js';
 import { RfqHistory } from './RfqHistory.js';
 import { PartiesCard } from '../components/PartiesCard.js';
+import { DetailSidebarLayout } from '../components/DetailSidebarLayout.js';
 import { rfqPageNotice, shareRefusalFromArrival, type ShownShareRefusal } from './rfq-page-notice.js';
 import {
   SectionSummary,
@@ -477,11 +480,18 @@ export function RfqDetail(): ReactNode {
   // screen learns it (its own share, a re-read), the Modify card starts again from
   // the stored quote: its days field meant "days from sharing" and must not be
   // saved as a new deadline on a quote the customer now sees.
-  const unsharedNow = rfq?.sharedWithCustomer === false;
-  const unsharedBefore = useRef(unsharedNow);
+  //
+  // Issue #943 — only a change the screen saw happen: the first state read, the quote loading,
+  // is where the card starts, not a reset. It used to count as one — `null` (nothing loaded)
+  // differed from "not shared yet" — so a quote not shared yet remounted the card as it loaded,
+  // and the card opened on `?tab=modify` sent every request it makes on opening twice.
+  const unsharedNow = rfq === null ? null : rfq.sharedWithCustomer === false;
+  const unsharedBefore = useRef<boolean | null>(unsharedNow);
   useEffect(() => {
-    if (unsharedBefore.current === unsharedNow) return;
+    if (unsharedNow === null || unsharedBefore.current === unsharedNow) return;
+    const known = unsharedBefore.current !== null;
     unsharedBefore.current = unsharedNow;
+    if (!known) return;
     setModifyDirty(false);
     setModifyEpoch((n) => n + 1);
   }, [unsharedNow]);
@@ -1784,6 +1794,15 @@ function ModifyCard({
   const splitLabels = useQuoteSplitLineLabels();
   const summaryText = useSectionSummaryText();
   const format = useRfqNumberFormat();
+  /**
+   * Issue #943 — the product names the quote already holds, for the line pickers (`knownLabels`):
+   * a kept line's picker shows its name without asking the catalogue, once per line. A product the
+   * operator picks comes with its name from the picker's own search.
+   */
+  const knownProductNames = useMemo(
+    () => Object.fromEntries(rfq.items.filter((it) => it.productName).map((it) => [it.productId, it.productName])),
+    [rfq.items],
+  );
   const [headerNote, setHeaderNote] = useState(rfq.headerNote ?? '');
   // Issue #1449 (DS-19) — a refused save is said in the save bar, beside "Save revision",
   // not in the page-top alert the operator has scrolled away from.
@@ -1858,41 +1877,53 @@ function ModifyCard({
   // only edits the negotiated delta. Never clobbers a value already present (an
   // existing agreed price, or one the operator just typed). A failed probe
   // leaves the input empty (L2).
+  //
+  // Issue #943 — through the Overview's batched helper: the lines go in chunks
+  // of at most 200, and each chunk's answers are applied in one `setLines`. An
+  // answer lands on the line of its key, and only while that line still names
+  // the product it was asked for; a chunk that failed leaves its own lines empty.
   const prefillAgreed = useCallback(
     (
-      key: string,
-      line: { productId: string; variantId: string | null; quantity: number },
-      options: { onOpen?: boolean } = {},
+      lines: ReadonlyArray<CustomerPriceLine>,
+      options: { onOpen?: boolean; signal?: AbortSignal } = {},
     ): void => {
-      void probeCustomerPrice(rfq, line).then((price) => {
-        const fill = (prev: ModifyLineDraft[]): ModifyLineDraft[] =>
-          prev.map((l) =>
-            l.key === key && l.productId === line.productId
-              ? {
-                  ...l,
-                  currentPrice: price,
-                  ...(price !== null && l.agreedUnitPrice.trim() === ''
-                    ? { agreedUnitPrice: unitPriceDisplayText(price.amount) }
-                    : {}),
-                }
-              : l,
-          );
-        setLines(fill);
-        if (options.onOpen) setBaselineLines(fill);
-      });
+      const askedProduct = new Map(lines.map((line) => [line.key, line.productId]));
+      void resolveCustomerPrices(
+        rfq,
+        lines,
+        (answers: CustomerPriceAnswers) => {
+          const fill = (prev: ModifyLineDraft[]): ModifyLineDraft[] =>
+            prev.map((l) => {
+              if (!answers.has(l.key) || askedProduct.get(l.key) !== l.productId) return l;
+              const price = answers.get(l.key) ?? null;
+              return {
+                ...l,
+                currentPrice: price,
+                ...(price !== null && l.agreedUnitPrice.trim() === ''
+                  ? { agreedUnitPrice: unitPriceDisplayText(price.amount) }
+                  : {}),
+              };
+            });
+          setLines(fill);
+          if (options.onOpen) setBaselineLines(fill);
+        },
+        options.signal,
+      );
     },
     [rfq],
   );
 
   // On mount, prefill only the lines where the request itself defines no price
   // (neither agreed nor proposed). Lines that already carry a request-defined
-  // price keep it as the modification's starting point.
+  // price keep it as the modification's starting point. Leaving (or a remount)
+  // aborts what is still being asked.
   useEffect(() => {
-    rfq.items.forEach((it) => {
-      if (it.productId && it.agreedUnitPrice === null && it.desiredUnitPrice === null) {
-        prefillAgreed(it.id, { productId: it.productId, variantId: it.variantId ?? null, quantity: it.quantity }, { onOpen: true });
-      }
-    });
+    const controller = new AbortController();
+    const unpriced = rfq.items
+      .filter((it) => it.productId && it.agreedUnitPrice === null && it.desiredUnitPrice === null)
+      .map((it) => ({ key: it.id, productId: it.productId, variantId: it.variantId ?? null, quantity: it.quantity }));
+    if (unpriced.length > 0) prefillAgreed(unpriced, { onOpen: true, signal: controller.signal });
+    return (): void => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -2340,6 +2371,7 @@ function ModifyCard({
                       id={`rfq-modify-${l.key}-product`}
                       ariaLabel={t('rfq.detail.modify.product')}
                       value={l.productId || null}
+                      knownLabels={knownProductNames}
                       showNoFixedPriceMarker
                       invalid={refused}
                       ariaDescribedBy={refused ? refusedId : undefined}
@@ -2361,7 +2393,7 @@ function ModifyCard({
                           noFixedPrice: undefined,
                         });
                         unmark(l.key);
-                        if (v) prefillAgreed(l.key, { productId: v, variantId: null, quantity: qtyNum });
+                        if (v) prefillAgreed([{ key: l.key, productId: v, variantId: null, quantity: qtyNum }]);
                       }}
                     />
                     {showsMarker ? <NoFixedPriceMarker /> : null}
@@ -2511,12 +2543,6 @@ function ModifyCard({
 }
 
 /**
- * The tabs alone, or the tabs and a sidebar beside them (issue #1452, UX audit
- * DS-20) — the grid of the Task detail screen. With no sidebar it adds no element,
- * so the screen is the single column it was. In DOM order the sidebar follows
- * the tabs, so the main content comes first on a narrow screen.
- */
-/**
  * Issue #2002 — a Modify line cell's name, shown where the column heads are not
  * (the lines section too narrow for the full row). Hidden from assistive
  * technology: every control of the line carries its own accessible name.
@@ -2526,16 +2552,6 @@ function ModifyCellLabel({ children }: { children: ReactNode }): ReactNode {
     <span aria-hidden="true" className="mb-1 block text-xs font-medium text-muted-foreground @min-[64rem]:hidden">
       {children}
     </span>
-  );
-}
-
-function DetailSidebarLayout({ sidebar, children }: { sidebar: ReactNode; children: ReactNode }): ReactNode {
-  if (sidebar === null) return children;
-  return (
-    <div className="grid items-start gap-x-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
-      {children}
-      {sidebar}
-    </div>
   );
 }
 

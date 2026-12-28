@@ -455,6 +455,9 @@ export const commerce = defineMessages({
     'commerce.error.ONE_CLICK_UNAVAILABLE.missing_defaults':
       'One-click buy needs your default addresses, delivery method and payment method. Set them in your account, or add the product to the cart and place the order from there.',
     'commerce.error.VALIDATION_FAILED.too_many_items': 'Too many lines to build at once. Split the list and build it in parts.',
+    // Issue #943 — a quote request past its size limit (413).
+    'commerce.error.QUOTE_REQUEST_TOO_LARGE':
+      'This quote request is too large to send. Shorten the notes, or split it into several quote requests.',
     'commerce.error.QUICK_ORDER_IMPORT_TOO_LARGE': 'The file is too large to import. Split the list into smaller files and import them one by one.',
     'commerce.error.QUICK_ORDER_IMPORT_TOO_LARGE.file_bytes':
       'The file is larger than the import accepts. Split the list into smaller files and import them one by one.',
@@ -890,6 +893,8 @@ export const commerce = defineMessages({
     'commerce.error.ONE_CLICK_UNAVAILABLE.missing_defaults':
       'Zakup jednym kliknięciem wymaga domyślnych adresów, metody dostawy i metody płatności. Ustaw je na swoim koncie albo dodaj produkt do koszyka i złóż zamówienie z koszyka.',
     'commerce.error.VALIDATION_FAILED.too_many_items': 'Za dużo pozycji naraz. Podziel listę i utwórz ją w częściach.',
+    'commerce.error.QUOTE_REQUEST_TOO_LARGE':
+      'To zapytanie ofertowe jest za duże, aby je wysłać. Skróć uwagi albo podziel je na kilka zapytań ofertowych.',
     'commerce.error.QUICK_ORDER_IMPORT_TOO_LARGE': 'Plik jest za duży, aby go zaimportować. Podziel listę na mniejsze pliki i zaimportuj je po kolei.',
     'commerce.error.QUICK_ORDER_IMPORT_TOO_LARGE.file_bytes':
       'Plik jest większy, niż przyjmuje import. Podziel listę na mniejsze pliki i zaimportuj je po kolei.',

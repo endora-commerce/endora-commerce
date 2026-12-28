@@ -113,9 +113,11 @@ answered an error makes one quote request, not two.
 
 A quote request holds at most **1,000 lines**. The customer's create and draft edit and the
 operator's create and edit refuse a longer list with `400 VALIDATION_FAILED`. Those four writes
-take a request body up to the largest valid one, about 12.7 MiB for the customer's and 24.4 MiB
-for the operator's; a larger body is refused with `413`. Every other route keeps the server's
-default of 1 MiB.
+take a request body of up to **4 MiB** (the customer's) and **8 MiB** (the operator's); an
+ordinary 1,000-line request with 200-character notes is about 0.31 MiB. A larger body is refused
+with `413 QUOTE_REQUEST_TOO_LARGE`, whose message tells the user to shorten the notes or split the
+quote into several; the storefront's quote form and the admin's create and modify forms show it
+and keep what the user typed. Every other route keeps the server's default of 1 MiB.
 
 The three endpoints that assign a sales representative *to* an organization —
 `GET`, `POST` and `DELETE` under

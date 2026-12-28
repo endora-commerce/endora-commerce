@@ -14,14 +14,20 @@ import { QUOTE_REQUEST_LINE_ITEMS_MAX } from '@endora-commerce/contracts';
 /** About as long as a line note people write: 200 characters. */
 export const ORDINARY_NOTE_LENGTH = 200;
 
-const NOTE_TEXT =
-  'Proszę o dostawę w paczkach po 10 sztuk, termin realizacji do końca miesiąca. ' +
-  'Uwagi dotyczące opakowania i etykiet są w załączniku; zażółć gęślą jaźń. ' +
-  'Faktura na oddział w Łodzi, odbiór własny możliwy w środę lub piątek.';
+/**
+ * A note as a Polish buyer writes one, by language: the Polish letters are what the size is about
+ * (two bytes each in UTF-8), and the map says in which language the text is.
+ */
+const NOTE_TEXT = {
+  pl:
+    'Proszę o dostawę w paczkach po 10 sztuk, termin realizacji do końca miesiąca. ' +
+    'Uwagi dotyczące opakowania i etykiet są w załączniku; zażółć gęślą jaźń. ' +
+    'Faktura na oddział w Łodzi, odbiór własny możliwy w środę lub piątek.',
+} as const;
 
 /** A note of exactly {@link ORDINARY_NOTE_LENGTH} characters, numbered so no two are equal. */
 export function ordinaryNote(n: number): string {
-  const text = `Pozycja ${n + 1}: ${NOTE_TEXT} ${NOTE_TEXT}`;
+  const text = `${n + 1}: ${NOTE_TEXT.pl} ${NOTE_TEXT.pl}`;
   return text.slice(0, ORDINARY_NOTE_LENGTH);
 }
 

@@ -57,6 +57,7 @@
   "errors.QUOTE_LINE_VARIANT_MISSING": "Pozycja tej oferty nie ma wariantu, który można zamówić. Ustal wariant każdej takiej pozycji i spróbuj ponownie.",
   "errors.QUOTE_LINE_HAS_VARIANT": "Ta pozycja ma już wariant. Aby go zmienić, zmodyfikuj ofertę.",
   "errors.QUOTE_AWAITING_SELLER": "Sprzedawca musi uzupełnić tę ofertę, zanim będzie można z niej zamówić: jedna z pozycji nie ma wariantu.",
+  "errors.QUOTE_REQUEST_TOO_LARGE": "To zapytanie ofertowe jest za duże, aby je wysłać. Skróć uwagi albo podziel je na kilka zapytań ofertowych.",
   "nav.quoteRequests.label": "Zapytania ofertowe",
   "organizationSales.title": "Nowe zapytanie ofertowe",
   "organizationSales.description": "Przygotuj zapytanie ofertowe dla tej organizacji.",

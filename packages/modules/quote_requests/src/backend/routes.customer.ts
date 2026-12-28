@@ -19,7 +19,7 @@ import {
   requestScopeLanguage,
 } from '@endora-commerce/contracts';
 import type { RfqService, CustomerContext } from './services/rfq-service.js';
-import { QUOTE_REQUEST_CUSTOMER_BODY_LIMIT } from './request-body-limits.js';
+import { QUOTE_REQUEST_CUSTOMER_BODY_LIMIT, quoteRequestBodyTooLarge } from './request-body-limits.js';
 import { HttpError } from '@endora-commerce/platform/http';
 import { getResolvedChannel } from '@endora-commerce/platform/kernel';
 
@@ -172,8 +172,9 @@ export async function registerQuoteRequestsCustomerRoutes(
     {
       preHandler: [requireCustomer, mayCreateQuoteRequest],
       schema: { body: createQuoteRequestSchema },
-      // Issue #943 — up to 1,000 lines; the largest valid body (`request-body-limits.ts`).
+      // Issue #943 — up to 1,000 lines: 4 MiB, past it `413 QUOTE_REQUEST_TOO_LARGE` (`request-body-limits.ts`).
       bodyLimit: QUOTE_REQUEST_CUSTOMER_BODY_LIMIT,
+      errorHandler: quoteRequestBodyTooLarge,
     },
     async (request, reply) => {
       const ctx = await resolveCustomerContext(request);
@@ -203,6 +204,7 @@ export async function registerQuoteRequestsCustomerRoutes(
       preHandler: requireCustomer,
       schema: { body: patchQuoteRequestSchema },
       bodyLimit: QUOTE_REQUEST_CUSTOMER_BODY_LIMIT,
+      errorHandler: quoteRequestBodyTooLarge,
       config: { rateLimit: DRAFT_EDIT_RATE_LIMIT },
     },
     async (request, reply) => {

@@ -117,9 +117,12 @@ które odpowiedziało błędem, tworzy jedno zapytanie ofertowe, nie dwa.
 
 Zapytanie ofertowe zawiera najwyżej **1000 pozycji**. Utworzenie i edycja szkicu przez klienta oraz
 utworzenie i edycja przez opiekuna handlowego odrzucają dłuższą listę z `400 VALIDATION_FAILED`.
-Te cztery zapisy przyjmują treść żądania do rozmiaru największej poprawnej, około 12,7 MiB po
-stronie klienta i 24,4 MiB po stronie opiekuna; większa treść jest odrzucana z `413`. Pozostałe
-ścieżki zachowują domyślny limit serwera, 1 MiB.
+Te cztery zapisy przyjmują treść żądania do **4 MiB** (po stronie klienta) i **8 MiB** (po stronie
+opiekuna); zwykłe zapytanie z 1000 pozycji i uwagami po 200 znaków ma około 0,31 MiB. Większa
+treść jest odrzucana z `413 QUOTE_REQUEST_TOO_LARGE`, którego komunikat prosi o skrócenie uwag albo
+podzielenie oferty na kilka; formularz zapytania w sklepie oraz formularze tworzenia i modyfikacji
+w panelu administracyjnym pokazują go i zachowują to, co wpisał użytkownik. Pozostałe ścieżki
+zachowują domyślny limit serwera, 1 MiB.
 
 Trzy endpointy przypisujące opiekuna handlowego *do* organizacji — `GET`, `POST` i `DELETE` pod
 `/api/v1/admin/organizations/:id/sales-reps` — należą do modułu **organizations** i są chronione

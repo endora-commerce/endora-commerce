@@ -57,6 +57,7 @@
   "errors.QUOTE_LINE_VARIANT_MISSING": "An item of this quote has no variant that can be ordered. Set the variant of each such item, then try again.",
   "errors.QUOTE_LINE_HAS_VARIANT": "This item already has a variant. To change it, revise the quote.",
   "errors.QUOTE_AWAITING_SELLER": "The seller has to complete this quote before it can be ordered: an item has no variant.",
+  "errors.QUOTE_REQUEST_TOO_LARGE": "This quote request is too large to send. Shorten the notes, or split it into several quote requests.",
   "nav.quoteRequests.label": "Quote requests",
   "organizationSales.title": "New quote request",
   "organizationSales.description": "Prepare a quote request for this organization.",

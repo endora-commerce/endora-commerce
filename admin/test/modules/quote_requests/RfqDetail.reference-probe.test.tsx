@@ -181,7 +181,10 @@ describe('RfqDetail current-price probe', () => {
     // No line shows a price that is not its own.
     const rows = rowsByLine();
     for (let i = 0; i < 450; i += 1) {
-      const prices = (rows.get(i)?.textContent ?? '').match(/\d+\.37 PLN/g) ?? [];
+      // Cell by cell: a row's text runs its cells together (a quantity of 1 before 0.37 PLN).
+      const prices = [...(rows.get(i)?.querySelectorAll('td') ?? [])].flatMap(
+        (cell) => cell.textContent?.match(/^\d+\.37 PLN/) ?? [],
+      );
       expect(prices.every((price) => price === `${i}.37 PLN`), `line ${i}: ${prices.join(', ')}`).toBe(true);
     }
   }, 30_000);
@@ -199,7 +202,7 @@ describe('RfqDetail current-price probe', () => {
     const rows = rowsByLine();
     expect(rows.get(0)?.textContent).toContain('0.37 PLN');
     expect(rows.get(1)?.textContent).toContain('rfq.detail.reference.none');
-    expect(rows.get(1)?.textContent).not.toMatch(/\d+\.37 PLN/);
+    for (const cell of rows.get(1)?.querySelectorAll('td') ?? []) expect(cell.textContent).not.toMatch(/^\d+\.37 PLN/);
   });
 
   it('a refresh with unchanged lines asks nothing again and keeps the prices shown', async () => {

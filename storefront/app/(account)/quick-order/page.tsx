@@ -950,10 +950,16 @@ async function addNextStepAction(): Promise<void> {
  * Where a build that failed goes. Issue #943: a cart build whose answer did not come back
  * (`buildOutcomeUnknown`) may have added the lines, and the preview is as it was, so a retry would
  * add them again — the page says they may already be in the cart (`build_unknown`). Issue #791: a
- * minimum refusal also carries the minimum, as a typed value.
+ * minimum refusal also carries the minimum, as a typed value. Issue #943: a quote request refused
+ * `413` for its size says so (`QUOTE_REQUEST_TOO_LARGE`).
  */
 async function buildFailed(err: unknown, target: 'cart' | 'quote_request'): Promise<never> {
   if (target === 'cart' && buildOutcomeUnknown(err)) return await localeRedirect('/quick-order?problem=build_unknown');
+  // Issue #943 — a quote request refused for its size, whichever code the 413 carries: the
+  // buyer is told to split it, and the preview stays as it was to split.
+  if (target === 'quote_request' && (err as { status?: unknown } | null)?.status === 413) {
+    return await localeRedirect('/quick-order?problem=QUOTE_REQUEST_TOO_LARGE');
+  }
   return await localeRedirect(`/quick-order?problem=${QUICK_ORDER_ERRORS.failureCode(err, 'build_failed')}${errorFiguresQuery(err)}`);
 }
 

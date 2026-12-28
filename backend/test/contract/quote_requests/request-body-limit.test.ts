@@ -140,9 +140,9 @@ describe('quote requests — request body limit (issue #943)', () => {
 
   it('accepts an ordinary 1,000-line request on both sides, far below the limit', async () => {
     const { customer, operator } = bodies();
-    // Recorded for the pull request: the buyer's 325,167 bytes, the operator's 325,388.
-    expect(bodyBytes(customer)).toBe(325_167);
-    expect(bodyBytes(operator)).toBe(325_388);
+    // Recorded for the pull request: the buyer's 326,168 bytes, the operator's 326,389.
+    expect(bodyBytes(customer)).toBe(326_168);
+    expect(bodyBytes(operator)).toBe(326_389);
 
     const created = await h.app.inject({ method: 'POST', url: '/api/v1/quote-requests', cookies: CUSTOMER, payload: customer });
     expect(created.statusCode, created.body.slice(0, 300)).toBe(201);
