@@ -308,6 +308,7 @@ export class CartAdminService {
         deliveryTotal: 0,
         promotionCode: cart.appliedPromotionCode ?? null,
         salesChannelId: cart.salesChannelId ?? null,
+        customerAccountId: cart.customerAccountId ?? null,
       });
       discountTotal = application.discountTotal;
       lineDiscounts = application.lineDiscounts;
