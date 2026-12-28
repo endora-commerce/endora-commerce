@@ -59,7 +59,7 @@ export class ConsentProofService {
 
   searchOptions(): CommunicationConsentProofSearchOptions {
     this.assertReach();
-    return { byAddress: this.deps.codec() !== null, byOrder: this.orderSearch() !== null };
+    return { byAddress: this.deps.codec() !== null, byOrder: this.deps.orders() !== null };
   }
 
   /** Searches, records the search, and only then answers: a search that cannot be recorded tells nothing. */
@@ -186,22 +186,16 @@ export class ConsentProofService {
     return { ...(await this.latest({ id: { $in: ids } })), unreadable, withoutAddress };
   }
 
-  /** `null` without `orders`, or with an order port of a deployment's own that cannot answer. */
-  private orderSearch(): ((orderNumber: string) => Promise<string[]>) | null {
-    const orders = this.deps.orders();
-    return orders?.findIdsByBusinessId ? (orderNumber) => orders.findIdsByBusinessId!(orderNumber) : null;
-  }
-
   private async byOrder(typed: string): Promise<Found> {
-    const search = this.orderSearch();
-    if (search === null) {
+    const orders = this.deps.orders();
+    if (orders === null) {
       throw new HttpError(
         422,
         ERROR_CODES.COMMUNICATION_CONSENT_PROOF_ORDER_SEARCH_UNAVAILABLE,
         'Orders are not available on this instance, so proofs cannot be found by an order number.',
       );
     }
-    const orderIds = await search(typed);
+    const orderIds = await orders.findIdsByBusinessId(typed);
     const found = await this.latest({ provenanceKind: 'order', provenanceId: { $in: orderIds } });
     return { ...found, orderIds, unreadable: 0, withoutAddress: 0 };
   }

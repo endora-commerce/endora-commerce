@@ -42,15 +42,6 @@ describe('the search by address', () => {
   });
 });
 
-describe('the search by order number', () => {
-  it('is not offered when the order port cannot answer it', async () => {
-    await expect(inScope(async () => service({ orders: () => ({}) }).searchOptions())).resolves.toMatchObject({ byOrder: false });
-    await expect(
-      inScope(() => service({ orders: () => ({}) }).lookup({ by: 'order', orderNumber: 'ZAM-12', reason: REASON }, 'en')),
-    ).rejects.toMatchObject({ code: 'COMMUNICATION_CONSENT_PROOF_ORDER_SEARCH_UNAVAILABLE' });
-  });
-});
-
 describe('the deletion', () => {
   it('goes past one batch and past a proof that fails, and says at the end that one failed', async () => {
     const ids = Array.from({ length: 1_200 }, () => randomUUID()).sort();

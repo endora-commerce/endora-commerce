@@ -113,8 +113,7 @@ Each batch awaits the database, which yields the event loop. It opens each envel
 **By order.** `customer_accounts` cannot depend on `orders` (`orders` depends on it). It therefore declares a
 `nonBindingDependencies` entry `{ moduleId: 'orders', name: 'orderReadPort', kind: 'degrades-without' }`
 (the `mfa` precedent), probes presence first and then resolves `lazyPort<OrderReadPort>`.
-`findIdsByBusinessId(n)` answers the orders with exactly that number, whatever its case. It is an optional
-member of the port: without it the search by order is unavailable, as it is without `orders`. The proofs then come from
+`findIdsByBusinessId(n)` answers the orders with exactly that number, whatever its case. The proofs then come from
 `provenance_kind = 'order'` and those orders' ids. An unknown number answers an empty list.
 
 ### 4.1 `communication_consent_proof.lookup` (Command, audit only)

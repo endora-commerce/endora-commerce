@@ -1775,9 +1775,9 @@ export interface OrderReadPort {
   /**
    * Ids of the orders whose business id is `businessId`, whatever its case. For a caller that needs one
    * order's number and not those that contain it, which {@link findIdsByBusinessIdLike} may cap away
-   * (issue #3020). Optional, so that an implementation without it stays one.
+   * (issue #3020).
    */
-  findIdsByBusinessId?(businessId: string): Promise<string[]>;
+  findIdsByBusinessId(businessId: string): Promise<string[]>;
   /**
    * The distinct sales channels one customer has ordered on, most recently
    * ordered-on first. A customer with no orders answers `[]`.
