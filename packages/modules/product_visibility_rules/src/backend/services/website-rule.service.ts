@@ -127,6 +127,8 @@ export interface GovernedChannel {
   readonly productRuleId: string;
   readonly productRuleName: string;
   readonly definition: ProductRuleDefinition;
+  /** The rule version the attachment was applied under, as read with the rule (the change command sets it). */
+  readonly appliedRuleVersion: number;
 }
 
 /** One attachment row with its rule, as the governed-channel reads select it. */
@@ -135,10 +137,17 @@ interface GovernedRow {
   readonly product_rule_id: string;
   readonly name: string;
   readonly definition: ProductRuleDefinition;
+  readonly applied_rule_version: number;
 }
 
 function toGovernedChannel(r: GovernedRow): GovernedChannel {
-  return { salesChannelId: r.sales_channel_id, productRuleId: r.product_rule_id, productRuleName: r.name, definition: r.definition };
+  return {
+    salesChannelId: r.sales_channel_id,
+    productRuleId: r.product_rule_id,
+    productRuleName: r.name,
+    definition: r.definition,
+    appliedRuleVersion: r.applied_rule_version,
+  };
 }
 
 /** What the facts of one evaluation read: the attribute catalogue and the usable price flags. */
@@ -439,7 +448,7 @@ export class WebsiteRuleService {
       applied += await this.#inTransaction(async (tx) => {
         await fence.assertCurrent(tx);
         let changed = 0;
-        if (await this.#governedBy(tx, channelId, ruleId)) {
+        if (await this.#governedBy(tx, channelId, ruleId, null)) {
           const ids = (op: 'join' | 'leave') => rows.filter((row) => row.op === op && (op === 'leave' || live.has(row.product_id))).map((row) => row.product_id);
           changed += await this.#writeMany(tx, channelId, ids('join'), 'join', ruleId);
           changed += await this.#writeMany(tx, channelId, ids('leave'), 'leave', ruleId);
@@ -705,7 +714,7 @@ export class WebsiteRuleService {
    */
   async governedChannels(): Promise<GovernedChannel[]> {
     const rows = await this.#em().getConnection().execute<GovernedRow[]>(
-      `select a."sales_channel_id", a."product_rule_id", r."name", r."definition"
+      `select a."sales_channel_id", a."product_rule_id", r."name", r."definition", a."applied_rule_version"
          from "website_rule_attachments" a join "product_rules" r on r."id" = a."product_rule_id"
         order by a."sales_channel_id"`,
     );
@@ -718,7 +727,7 @@ export class WebsiteRuleService {
   async governingFor(salesChannelId: string): Promise<GovernedChannel | null> {
     if (!isUuidShape(salesChannelId)) return null;
     const [row] = await this.#em().getConnection().execute<GovernedRow[]>(
-      `select a."sales_channel_id", a."product_rule_id", r."name", r."definition"
+      `select a."sales_channel_id", a."product_rule_id", r."name", r."definition", a."applied_rule_version"
          from "website_rule_attachments" a join "product_rules" r on r."id" = a."product_rule_id"
         where a."sales_channel_id" = ?`,
       [salesChannelId],
@@ -766,7 +775,7 @@ export class WebsiteRuleService {
       for (const batch of chunks(writes, this.limits.applyBatch)) {
         changed += await this.#inTransaction(async (tx) => {
           await fence.assertCurrent(tx);
-          if (!(await this.#governedBy(tx, g.salesChannelId, g.productRuleId))) return 0;
+          if (!(await this.#governedBy(tx, g.salesChannelId, g.productRuleId, g.appliedRuleVersion))) return 0;
           const ids = (op: 'join' | 'leave') => batch.filter(([, o]) => o === op).map(([productId]) => productId);
           return (
             (await this.#writeMany(tx, g.salesChannelId, ids('join'), 'join', g.productRuleId)) +
@@ -855,17 +864,25 @@ export class WebsiteRuleService {
     return this.deps.eventBus.run(() => this.#em().transactional((tx) => work(tx as EntityManager)));
   }
 
-  /** Whether `channelId` is still governed by `ruleId`, read in the writing transaction. */
-  async #governedBy(tx: EntityManager, channelId: string, ruleId: string): Promise<boolean> {
+  /**
+   * Whether `channelId` is still governed by `ruleId` and, when `appliedVersion` is given, still at
+   * that rule version, read in the writing transaction. A batch evaluated under an earlier version
+   * of the rule writes nothing: the change command moved the attachment to the new version, and the
+   * batch's diff was computed under the old definition (issue #3649).
+   */
+  async #governedBy(tx: EntityManager, channelId: string, ruleId: string, appliedVersion: number | null): Promise<boolean> {
     const rows = await tx
       .getConnection()
-      .execute<Array<{ product_rule_id: string }>>(
-        `select "product_rule_id" from "website_rule_attachments" where "sales_channel_id" = ? for share`,
+      .execute<Array<{ product_rule_id: string; applied_rule_version: number }>>(
+        `select "product_rule_id", "applied_rule_version" from "website_rule_attachments" where "sales_channel_id" = ? for share`,
         [channelId],
         'all',
         tx.getTransactionContext(),
       );
-    return rows[0]?.product_rule_id === ruleId && (await this.deps.channels().getById(channelId)) !== null;
+    const attachment = rows[0];
+    if (attachment?.product_rule_id !== ruleId) return false;
+    if (appliedVersion !== null && attachment.applied_rule_version !== appliedVersion) return false;
+    return (await this.deps.channels().getById(channelId)) !== null;
   }
 
   /** The joins and leaves of `productIds` on `channelId` under `definition`. */

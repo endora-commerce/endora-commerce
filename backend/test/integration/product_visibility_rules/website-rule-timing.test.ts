@@ -287,6 +287,69 @@ describe('website rule steady state (spec 202, T059)', () => {
     });
   });
 
+  describe('a check that read the rule before the rule changed (issue #3649)', () => {
+    /** Until a statement on the attachments table waits for a row lock in this run's database. */
+    async function untilAttachmentLockWaits(): Promise<void> {
+      for (let i = 0; i < 500; i += 1) {
+        const [row] = await sql<{ n: number }>(
+          `select count(*)::int as n from pg_stat_activity
+            where datname = current_database() and pid <> pg_backend_pid()
+              and wait_event_type = 'Lock' and query like '%website_rule_attachments%' and query like '%for share%'`,
+        );
+        if (row!.n > 0) return;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      throw new Error('the check never waited on the rule change');
+    }
+
+    it('a check that began before the rule changed lists nothing under the new rule', async () => {
+      await clearWebsiteRules(h);
+      const channel = await createChannel(h, 'wt-stale-check');
+      const product = await createProduct(h, { color: 'blue' });
+      const ruleId = await attach({ match: 'all', conditions: [{ kind: 'attribute_choice', attributeKey: 'color', optionKeys: ['red'] }] }, [channel]);
+      // Under the rule as attached (red) the product is red now: a check that reads it joins it.
+      await sql(`update "products" set "attribute_values" = '{"color":"red"}'::jsonb where "id" = ?`, [product]);
+      expect(await isMember(h, channel, product)).toBe(false);
+
+      const recorder = recordMembershipEvents(h);
+      // The rule change (what the change command writes) on a transaction that holds the attachment's
+      // row lock and has not committed yet: the new definition is blue, the attachment moves to version 2.
+      const change = h.em().fork();
+      await change.begin();
+      let settled = false;
+      try {
+        await change.execute(`update "product_rules" set "definition" = ?::jsonb, "version" = "version" + 1 where "id" = ?`, [
+          JSON.stringify({ match: 'all', conditions: [{ kind: 'attribute_choice', attributeKey: 'color', optionKeys: ['blue'] }] }),
+          ruleId,
+        ]);
+        await change.execute(
+          `update "website_rule_attachments" set "applied_rule_version" = (select "version" from "product_rules" where "id" = ?) where "product_rule_id" = ?`,
+          [ruleId, ruleId],
+        );
+        // The check began before the change: it read the rule at version 1 and its batch now waits on
+        // the attachment's row lock. Its read sees only what is committed, so it still has red.
+        const check = websiteRules(h).reconcileAll();
+        check.catch(() => undefined);
+        await untilAttachmentLockWaits();
+        await change.commit();
+        settled = true;
+        await check;
+      } finally {
+        if (!settled) await change.rollback();
+        recorder.stop();
+      }
+
+      // The batch was evaluated under version 1, so it writes no membership: the product is not
+      // listed, and no membership of this channel changed.
+      expect(await isMember(h, channel, product)).toBe(false);
+      expect(recorder.events.filter((e) => e.channelId === channel)).toEqual([]);
+
+      // The next check evaluates under the new rule (blue), which does not select the red product.
+      await websiteRules(h).reconcileAll();
+      expect(await isMember(h, channel, product)).toBe(false);
+    });
+  });
+
   describe('the website-rule pass lock across processes (review of #2388)', () => {
     const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn() } as unknown as PlatformLogger;
 
