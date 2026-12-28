@@ -17,6 +17,9 @@ export type NotifiedQuoteRequest = Pick<
   'id' | 'organizationId' | 'customerAccountId' | 'assignedAdminUserId'
 >;
 
+/** What decides who is told: no id, so it may be asked for a request that is not written yet. */
+export type NotifiedParties = Omit<NotifiedQuoteRequest, 'id'> & Partial<Pick<QuoteRequest, 'createdByAdminUserId'>>;
+
 /**
  * Who stands on each side of a request, resolved when the change commits
  * (`contracts/notification-matrix.md` rule 1). Each answers ids; duplicates are
@@ -24,9 +27,9 @@ export type NotifiedQuoteRequest = Pick<
  */
 export interface NotificationRecipientResolver {
   /** `customer_accounts` ids: the requester and the members who may open the request. */
-  customerSide(rfq: NotifiedQuoteRequest): Promise<readonly string[]>;
+  customerSide(rfq: NotifiedParties): Promise<readonly string[]>;
   /** `admin_users` ids: the operators told about a customer-side change. */
-  operatorSide(rfq: NotifiedQuoteRequest): Promise<readonly string[]>;
+  operatorSide(rfq: NotifiedParties): Promise<readonly string[]>;
 }
 
 export interface RecordNotificationsInput {
@@ -43,6 +46,17 @@ export interface RecordNotificationsInput {
    * entry of the row's `contactSourceEventTypes`, refused for any other.
    */
   contactOnly?: boolean;
+  /**
+   * {@link RfqNotificationService.sidesOf} the change, read before the caller's
+   * transaction opened. Absent, they are read here, on another connection.
+   */
+  sides?: NotificationSides;
+}
+
+/** Who stands on each side of a change; empty for a side its matrix row does not tell. */
+export interface NotificationSides {
+  readonly customer: readonly string[];
+  readonly operator: readonly string[];
 }
 
 export interface PlannedNotification {
@@ -93,20 +107,31 @@ export function plannedNotifications(
 export class RfqNotificationService {
   constructor(private readonly recipients: NotificationRecipientResolver) {}
 
+  /**
+   * The sides `change` tells. The reads go through other modules' ports, each on
+   * a connection of its own, so a write that many buyers may make at once asks
+   * before it opens its transaction and hands the answer to {@link record}.
+   */
+  async sidesOf(change: QuoteRequestNotificationChange, rfq: NotifiedParties): Promise<NotificationSides> {
+    const row = NOTIFICATION_MATRIX[change];
+    const audiences = new Set(RECORDED_CHANNELS.map((channel) => row.channels[channel]));
+    return {
+      customer:
+        audiences.has('customer') || audiences.has('customer_except_actor')
+          ? await this.recipients.customerSide(rfq)
+          : [],
+      operator: audiences.has('operator') ? await this.recipients.operatorSide(rfq) : [],
+    };
+  }
+
   /** Returns the number of records written. */
   async record(within: EntityManager, input: RecordNotificationsInput): Promise<number> {
     // Notification delivery bookkeeping — per-recipient delivery records written
     // in the transaction of the audited transition they announce, not an audited
     // domain-state mutation of their own (research R-19); `persistPlanned` writes them.
     assertSourceEvent(input.change, input.sourceEvent, input.contactOnly);
-    const row = NOTIFICATION_MATRIX[input.change];
-    const audiences = new Set(RECORDED_CHANNELS.map((channel) => row.channels[channel]));
-    const side =
-      audiences.has('customer') || audiences.has('customer_except_actor')
-        ? await this.recipients.customerSide(input.rfq)
-        : [];
+    const { customer: side, operator } = input.sides ?? (await this.sidesOf(input.change, input.rfq));
     const customer = input.contactOnly === true ? side.filter((id) => id === input.rfq.customerAccountId) : side;
-    const operator = audiences.has('operator') ? await this.recipients.operatorSide(input.rfq) : [];
     const planned = plannedNotifications(
       input.change,
       { customer, operator },

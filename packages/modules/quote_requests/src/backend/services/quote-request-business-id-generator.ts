@@ -39,19 +39,26 @@ export class QuoteRequestBusinessIdGenerator {
   ) {}
 
   async generate(em: EntityManager): Promise<string> {
-    const sequence = await this.drawSequence(em);
+    return (await this.prepare())(em);
+  }
+
+  /**
+   * Reads the prefix and the suffix now and answers the draw alone. A caller
+   * that numbers inside a transaction prepares before it opens: the settings
+   * are read on a connection of their own, and a transaction that waits for a
+   * second connection can stall the pool.
+   */
+  async prepare(): Promise<DrawSequence> {
     const prefix = await this.resolve((s) => s.resolvePrefix());
     const suffix = await this.resolve((s) => s.resolveSuffix());
-    return `${prefix}${sequence}${suffix}`;
+    return async (em) => `${prefix}${await this.drawSequence(em)}${suffix}`;
   }
 
   /**
    * Resolve a prefix/suffix, swallowing any resolver failure as `''`.
    *
-   * The catch-all is deliberate and stays (feature 072, D-43): `drawSequence`
-   * runs before it, so a throw rolls the transaction back after `nextval` has
-   * been consumed — the sequence gaps and the RFQ is refused over a cosmetic
-   * prefix. What changes is that it is observable, and that a disabled module
+   * The catch-all is deliberate and stays (feature 072, D-43): without it the
+   * RFQ is refused over a cosmetic prefix. What changes is that it is observable, and that a disabled module
    * still refuses rather than being turned into a missing affix.
    */
   private async resolve(
