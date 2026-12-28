@@ -24,6 +24,15 @@
  * matched by name. Anything else is left as written and **reported**, because
  * a package the command looked at and skipped is a line the operator should see.
  *
+ * ## MikroORM and ioredis in the instance root move with the platform (issue #2042)
+ *
+ * An instance declares `@mikro-orm/*` and `ioredis` in its **root** manifest, at
+ * the ranges its platform declared on the day it was created. They are not
+ * packages of the release, but the release's packages resolve against them: a
+ * root left on `^6` under a platform that needs `^7` installs, and fails later
+ * in `tsc`. So each one the target platform declares moves up to that range,
+ * and never down.
+ *
  * ## Validate completely, then write, then run
  *
  * `install/index.ts`' discipline. Every precondition — the instance, its
@@ -78,6 +87,12 @@ export class UpgradeHostError extends Error {
  */
 export type RegistryProbe = (name: string, spec: string) => Promise<string | null>;
 
+/** The ranges one published manifest declares: its peers over its dependencies. */
+export type DeclaredRanges = Readonly<Record<string, string>>;
+
+/** What `name@version` declares in the registry, or `null` when it could not be read. */
+export type RegistryRanges = (name: string, version: string) => Promise<DeclaredRanges | null>;
+
 /** One command of the run. Data, so a test asserts the list rather than a shell. */
 export interface UpgradeStep {
   readonly id: 'install' | 'setup' | 'storefront-install';
@@ -107,6 +122,8 @@ export interface UpgradeOptions {
   readonly run?: ((step: UpgradeStep) => Promise<number>) | undefined;
   /** Which versions are published. Defaults to asking `pnpm view` in the instance. */
   readonly registry?: RegistryProbe | undefined;
+  /** What a published version declares. Defaults to asking `pnpm view` in the instance. */
+  readonly registryRanges?: RegistryRanges | undefined;
   /** The release index naming the release's packages. Defaults to this CLI's own. */
   readonly releaseIndexFile?: string | undefined;
 }
@@ -122,7 +139,11 @@ export interface RangeChange {
 export interface LeftAlone {
   readonly name: string;
   readonly spec: string;
-  readonly why: 'not part of this release' | 'not a version range';
+  readonly why:
+    | 'not part of this release'
+    | 'not a version range'
+    | 'newer than this release needs'
+    | 'not declared by the platform';
 }
 
 /** Everything decided about one file. */
@@ -134,6 +155,8 @@ export interface FilePlan {
   readonly before: string;
   readonly after: string;
   readonly changes: readonly RangeChange[];
+  /** The `@mikro-orm/*` and `ioredis` ranges it moves to what the target platform declares (issue #2042). */
+  readonly shared: readonly RangeChange[];
   readonly left: readonly LeftAlone[];
   /** For a lockfile: the entry keys it drops. */
   readonly dropped: readonly string[];
@@ -178,6 +201,81 @@ export function compareVersions(left: string, right: string): number {
   if (preA === null) return 1;
   if (preB === null) return -1;
   return preA.localeCompare(preB, 'en', { numeric: true });
+}
+
+/** What the release's packages and the instance's own code must resolve to one copy of. */
+function isShared(name: string): boolean {
+  return name.startsWith('@mikro-orm/') || name === 'ioredis';
+}
+
+/** `^6`, `~7.2` or `7.2.11`: a range with one lower bound, which is what two of can be compared. */
+const PLAIN_RANGE = /^([~^]?)(\d+)(?:\.(\d+))?(?:\.(\d+(?:-[0-9A-Za-z.-]+)?))?$/;
+
+function plainRange(spec: string): { readonly operator: string; readonly lowest: string } | null {
+  const match = PLAIN_RANGE.exec(spec.trim());
+  if (match === null) return null;
+  return { operator: match[1]!, lowest: `${match[2]!}.${match[3] ?? '0'}.${match[4] ?? '0'}` };
+}
+
+/**
+ * The instance root's `@mikro-orm/*` and `ioredis` ranges against what the target platform
+ * declares (issue #2042), in the manifest's own text.
+ *
+ * A range that starts lower than the platform's moves to where the platform's
+ * starts, its operator kept; the same or a newer one stays. One that cannot be
+ * compared is a refusal unless it is already, word for word, the platform's:
+ * so writing that range by hand always settles it.
+ */
+export function rewriteSharedRanges(
+  text: string,
+  platform: DeclaredRanges,
+): {
+  readonly text: string;
+  readonly shared: readonly RangeChange[];
+  readonly left: readonly LeftAlone[];
+  readonly unreadable: readonly { readonly name: string; readonly spec: string; readonly wanted: string }[];
+} {
+  const changes = new Map<string, RangeChange>();
+  const left = new Map<string, LeftAlone>();
+  const unreadable = new Map<string, { name: string; spec: string; wanted: string }>();
+  let after = text;
+  for (const { name, spec } of sharedEntries(text)) {
+    const wanted = platform[name];
+    if (wanted === undefined) {
+      left.set(name, { name, spec, why: 'not declared by the platform' });
+      continue;
+    }
+    if (spec === wanted) continue;
+    const own = plainRange(spec);
+    const needed = plainRange(wanted);
+    if (own === null || needed === null) {
+      unreadable.set(name, { name, spec, wanted });
+      continue;
+    }
+    const order = compareVersions(own.lowest, needed.lowest);
+    if (order > 0) left.set(name, { name, spec, why: 'newer than this release needs' });
+    if (order >= 0) continue;
+    const to = `${own.operator}${needed.lowest}`;
+    changes.set(name, { name, from: spec, to });
+    after = replaceSpec(after, name, spec, to);
+  }
+  return { text: after, shared: [...changes.values()], left: [...left.values()], unreadable: [...unreadable.values()] };
+}
+
+/** Every `@mikro-orm/*` and `ioredis` dependency of a manifest, by name. */
+function sharedEntries(text: string): readonly { readonly name: string; readonly spec: string }[] {
+  const manifest = JSON.parse(text) as Record<string, unknown>;
+  return DEPENDENCY_FIELDS.flatMap((field) => Object.entries((manifest[field] ?? {}) as Record<string, unknown>))
+    .flatMap(([name, spec]) => (isShared(name) && typeof spec === 'string' ? [{ name, spec }] : []))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** One dependency's spec, replaced in the manifest's own text and nowhere else. */
+function replaceSpec(text: string, name: string, from: string, to: string): string {
+  return text.replace(
+    new RegExp(`("${escapeRegExp(name)}"\\s*:\\s*")${escapeRegExp(from)}"`, 'g'),
+    (_whole, head: string) => `${head}${to}"`,
+  );
 }
 
 function escapeRegExp(text: string): string {
@@ -231,10 +329,7 @@ export function rewriteManifestText(
       declared.add(name);
       if (moved === spec) continue;
       changes.set(name, { name, from: spec, to: moved });
-      after = after.replace(
-        new RegExp(`("${escapeRegExp(name)}"\\s*:\\s*")${escapeRegExp(spec)}"`, 'g'),
-        (_whole, head: string) => `${head}${moved}"`,
-      );
+      after = replaceSpec(after, name, spec, moved);
     }
   }
   const byName = (a: { name: string }, b: { name: string }): number => a.name.localeCompare(b.name);
@@ -317,30 +412,43 @@ function readText(file: string): string {
   }
 }
 
-/** A run of `pnpm view`, in the instance, so its `.npmrc` and registry apply. */
-function pnpmRegistry(cwd: string): RegistryProbe {
-  return (name, spec) =>
-    new Promise((resolveVersion) => {
-      const child = spawn('pnpm', ['view', `${name}@${spec}`, 'version', '--json'], {
-        cwd,
-        stdio: ['ignore', 'pipe', 'ignore'],
-      });
-      let out = '';
-      child.stdout.on('data', (chunk: Buffer) => {
-        out += chunk.toString('utf8');
-      });
-      child.on('error', () => resolveVersion(null));
-      child.on('close', (code) => {
-        if (code !== 0 || out.trim().length === 0) return resolveVersion(null);
-        try {
-          const parsed = JSON.parse(out) as unknown;
-          const value = Array.isArray(parsed) ? parsed[parsed.length - 1] : parsed;
-          resolveVersion(typeof value === 'string' ? value : null);
-        } catch {
-          resolveVersion(null);
-        }
-      });
+/** What `pnpm view` answers, run in the instance so its `.npmrc` and registry apply; `null` for no answer. */
+function pnpmView(cwd: string, argv: readonly string[]): Promise<unknown> {
+  return new Promise((answer) => {
+    const child = spawn('pnpm', ['view', ...argv, '--json'], { cwd, stdio: ['ignore', 'pipe', 'ignore'] });
+    let out = '';
+    child.stdout.on('data', (chunk: Buffer) => {
+      out += chunk.toString('utf8');
     });
+    child.on('error', () => answer(null));
+    child.on('close', (code) => {
+      if (code !== 0 || out.trim().length === 0) return answer(null);
+      try {
+        const parsed = JSON.parse(out) as unknown;
+        answer(Array.isArray(parsed) ? parsed[parsed.length - 1] : parsed);
+      } catch {
+        answer(null);
+      }
+    });
+  });
+}
+
+function pnpmRegistry(cwd: string): RegistryProbe {
+  return async (name, spec) => {
+    const version = await pnpmView(cwd, [`${name}@${spec}`, 'version']);
+    return typeof version === 'string' ? version : null;
+  };
+}
+
+/** The whole manifest is asked for: with two fields named, `view` drops one that is absent. */
+function pnpmRegistryRanges(cwd: string): RegistryRanges {
+  return async (name, version) => declaredRangesOf(await pnpmView(cwd, [`${name}@${version}`]));
+}
+
+function declaredRangesOf(manifest: unknown): DeclaredRanges | null {
+  if (typeof manifest !== 'object' || manifest === null) return null;
+  const { dependencies, peerDependencies } = manifest as Record<string, Record<string, string> | undefined>;
+  return { ...dependencies, ...peerDependencies };
 }
 
 /** `items` through `probe`, at most `limit` at a time, answers in order. */
@@ -478,6 +586,36 @@ export async function runUpgrade(options: UpgradeOptions = {}): Promise<UpgradeR
     );
   }
 
+  // What the target platform needs of MikroORM and ioredis, asked only when the root declares it. The
+  // installed copy answers for itself, so an upgrade that already moved its packages needs
+  // no registry to put a range right that it left behind.
+  const rootText = readText(join(instanceDir, 'package.json'));
+  let platformRanges: DeclaredRanges | null = null;
+  if (sharedEntries(rootText).length > 0) {
+    platformRanges =
+      installed === to
+        ? declaredRangesOf(JSON.parse(readText(installedManifest)))
+        : await (options.registryRanges ?? pnpmRegistryRanges(instanceDir))(platformName, to);
+    if (platformRanges === null) {
+      throw new UpgradeHostError(
+        `the registry did not answer what ${platformName}@${to} declares, so this run cannot tell what ` +
+          "the instance's own `@mikro-orm/*` and `ioredis` ranges have to be. Either that " +
+          'version is not published or the registry could not be reached. Nothing was written.',
+      );
+    }
+    const { unreadable } = rewriteSharedRanges(rootText, platformRanges);
+    if (unreadable.length > 0) {
+      throw refusal(
+        unreadable.map(
+          ({ name, spec, wanted }) =>
+            `the root package.json declares ${name} as \`${spec}\`, which this command cannot compare with ` +
+            `the \`${wanted}\` that ${platformName}@${to} declares. Set it to \`${wanted}\` and run the ` +
+            'upgrade again.',
+        ),
+      );
+    }
+  }
+
   // --- the plan, decided completely before anything is written ------------
   const trees = [
     { tree: 'instance' as const, dir: instanceDir, manifests: memberDirs(instanceDir) },
@@ -498,13 +636,24 @@ export async function runUpgrade(options: UpgradeOptions = {}): Promise<UpgradeR
         throw new UpgradeHostError(`${file} could not be read as JSON.`);
       }
       for (const name of rewritten.declared) declared.add(name);
-      files.push({ file, tree: tree.tree, before, after: rewritten.text, changes: rewritten.changes, left: rewritten.left, dropped: [] });
+      const shared =
+        platformRanges !== null && dir === instanceDir ? rewriteSharedRanges(rewritten.text, platformRanges) : null;
+      files.push({
+        file,
+        tree: tree.tree,
+        before,
+        after: shared?.text ?? rewritten.text,
+        changes: rewritten.changes,
+        shared: shared?.shared ?? [],
+        left: [...rewritten.left, ...(shared?.left ?? [])],
+        dropped: [],
+      });
     }
     const lockfile = join(tree.dir, 'pnpm-lock.yaml');
     if (existsSync(lockfile) && statSync(lockfile).isFile()) {
       const before = readText(lockfile);
       const pruned = pruneLockfile(before, release, to);
-      files.push({ file: lockfile, tree: tree.tree, before, after: pruned.text, changes: [], left: [], dropped: pruned.dropped });
+      files.push({ file: lockfile, tree: tree.tree, before, after: pruned.text, changes: [], shared: [], left: [], dropped: pruned.dropped });
     }
   }
 
@@ -609,6 +758,9 @@ export async function runUpgrade(options: UpgradeOptions = {}): Promise<UpgradeR
     if (plan.changes.length > 0) {
       say(`  ${shown(plan)}: ${String(plan.changes.length)} release range(s) to ${to} — an exact pin stays exact`);
       if (dry) for (const change of plan.changes) say(`    ${change.name} ${change.from} → ${change.to}`);
+    }
+    for (const move of plan.shared) {
+      say(`  ${shown(plan)}: ${move.name} ${move.from} → ${move.to} — what ${platformName} ${to} runs on`);
     }
     for (const kept of plan.left) say(`  ${shown(plan)}: left as written: ${kept.name} ${kept.spec} — ${kept.why}`);
     if (plan.dropped.length > 0) {
