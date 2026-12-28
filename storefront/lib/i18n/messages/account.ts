@@ -499,6 +499,8 @@ export const account = defineMessages({
     'account.orgCart.reasonHint': 'Its owner sees this reason in their cart. Up to 2000 characters.',
     'account.orgCart.reject': 'Reject cart',
     'account.orgCart.rejecting': 'Rejecting…',
+    'account.orgCart.couponDropped':
+      'The coupon {code} on this cart stopped applying after the approval, so the amount to pay no longer includes its discount. The cart needs a new decision.',
     'account.orgCart.notPending': 'This cart is not awaiting approval, so there is nothing to decide.',
     'account.orgCart.ownCart': 'This is your own cart: another member allowed to approve carts answers it.',
     'account.orgCart.done.approved': 'The cart was approved. Its owner can now place the order.',
@@ -1541,6 +1543,8 @@ export const account = defineMessages({
     'account.orgCart.reasonHint': 'Właściciel zobaczy ten powód w swoim koszyku. Maksymalnie 2000 znaków.',
     'account.orgCart.reject': 'Odrzuć koszyk',
     'account.orgCart.rejecting': 'Odrzucanie…',
+    'account.orgCart.couponDropped':
+      'Kupon {code} w tym koszyku przestał obowiązywać po akceptacji, więc kwota do zapłaty nie uwzględnia już jego rabatu. Koszyk wymaga nowej decyzji.',
     'account.orgCart.notPending': 'Ten koszyk nie oczekuje na akceptację, więc nie ma tu nic do zdecydowania.',
     'account.orgCart.ownCart': 'To Twój własny koszyk: odpowie na niego inny członek, który może akceptować koszyki.',
     'account.orgCart.done.approved': 'Koszyk został zaakceptowany. Jego właściciel może teraz złożyć zamówienie.',

@@ -313,7 +313,11 @@ export default async function CartPage({
           rejectedReason={null}
           submitForApprovalAction={submitForApprovalAction}
           linesBlockedNote={cartBlocksCheckout(cart) ? tForLocale(locale)('cart.approvalBlocked') : null}
-          strings={strings.approvalBanner}
+          strings={{
+            ...strings.approvalBanner,
+            // The system took the coupon off after the approval: the buyer is told why the cart is waiting again.
+            ...(cart.approvalReturn ? { pending: strings.approvalReturned(cart.approvalReturn.code) } : {}),
+          }}
         />
       ) : null}
 
@@ -773,6 +777,7 @@ function STRINGS(locale: string): {
   convertButtons: Parameters<typeof CartConvertButtons>[0]['strings'];
   dropped: Parameters<typeof CartDroppedLinesBanner>[0]['strings'];
   approvalBanner: Parameters<typeof CartApprovalBanner>[0]['strings'];
+  approvalReturned: (code: string) => string;
   previousRejection: (reason: string | null, restored: boolean) => string;
   previousOrganization: (moved: NonNullable<CartSummary['previousOrganization']>) => string;
   readOnlyNote: string;
@@ -888,6 +893,7 @@ function STRINGS(locale: string): {
       submissionRequired: t('commerce.cart.approval.submissionRequired'),
       submitButton: t('commerce.common.submitForApproval'),
     },
+    approvalReturned: (code: string) => format(t('commerce.cart.approval.couponDropped'), { code }),
     previousRejection: (reason: string | null, restored: boolean) =>
       [
         reason

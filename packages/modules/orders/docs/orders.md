@@ -183,9 +183,10 @@ with `409 ORDER_CART_APPROVAL_REQUIRED`;
 | --- | --- | --- |
 | `cart_approval_not_submitted` | never sent for approval | *"Your role requires approval of this cart before it can be ordered. Send it for approval first."* |
 | `cart_approval_pending` | awaiting an approver | *"This cart is awaiting approval by an approver in your organization. You can place the order once it is approved."* |
+| `cart_approval_coupon_dropped` | approved, but its coupon no longer counts; the refusal took the coupon off and sent the basket back to its approver | *"A coupon on this cart no longer applies, so the amount to pay no longer includes its discount. The cart is back with your organization's approver; you can place the order once it is approved again."* |
 | `cart_approval_rejected` | rejected | *"This cart was rejected by an approver in your organization, so it cannot be ordered."* |
 
-The basket is kept as it was. Unaffected: the basket of every member whose role
+The basket is kept as it was, apart from a coupon that no longer counts. Unaffected: the basket of every member whose role
 holds *Place orders without approval* (*Administrator* always does), and orders
 placed from a working basket — admin order
 creation, one-click buy and the external order API — which do not place the

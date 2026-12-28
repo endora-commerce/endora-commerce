@@ -107,6 +107,13 @@ export class SettlementAttempts {
     };
   }
 
+  /** The case's refund when the provider reported one after it was stated that this one was not made (issue #3342). */
+  async reportedAfterStatement(returnCaseId: string): Promise<{ amount: number; reported: number } | null> {
+    if (!this.deps.isPresent('payments')) return null;
+    const record = await this.deps.refundRecords.findByIdempotencyKey(returnCaseId);
+    return record?.reportedAfterStatement ? { amount: Number(record.amount), reported: Number(record.reported) } : null;
+  }
+
   /**
    * Whether the module a decision asks first for its money can be asked now: a
    * refund that lowers a debt asks `credit_limits` before `payments`.

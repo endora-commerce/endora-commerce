@@ -414,6 +414,39 @@ off-state test should do the same.
 - Deleting a host row deletes its side row through the cascade. A soft delete (`deleted_at`)
   leaves it in place.
 
+## When two host records are merged
+
+Two organizations, or two projects, can be merged into one. Your side table on such a host holds
+a row for each, so your manifest says what a merge does with it, in `merge.participates`. The
+reference is the key of your entity, whatever it is called:
+
+<!-- verbatim-from: backend/src/apps/example/modules/example_erp_keys/manifest.ts -->
+
+```ts
+  merge: {
+    participates: [
+      {
+        host: 'organization',
+        key: 'erp-keys',
+        phase: 'configuration',
+        references: [
+          { entity: 'ExampleErpOrganizationKey', property: 'organizationId', disposition: 'survivor_wins_fill_gaps' },
+        ],
+      },
+    ],
+  },
+```
+
+`survivor_wins_fill_gaps` moves the row only when the record that stays has none, and `kept` leaves
+it on the archived record. A disposition that moves rows also needs a participant, which
+`registerModule` hands to `ctx.merge.participate(…)`; the reference module's is in `merge.ts`.
+`kept` needs neither a participant nor a `phase`.
+
+While your module is on and its table is not declared, a merge of that host is refused with
+`409 RECORD_MERGE_PARTICIPATION_INCOMPLETE`, naming your module, the entity and the property.
+`endora generate` prints the same as a warning for the overlay modules of an instance, before
+anybody tries a merge.
+
 ## What a side table does not get
 
 The platform does not generate a side table from the declaration. You write the migration, and
