@@ -384,6 +384,7 @@ describe('the routes that call it', () => {
     '(account)/account/notifications/page.tsx': 'account page, module gate',
     '(account)/account/reviews/page.tsx': 'account page, module gate',
     'gone/page.tsx': 'the gone page itself, behind its internal header',
+    'q/page.tsx': 'the page of a printed code without a file, behind its internal header',
   };
 
   function files(dir: string): string[] {

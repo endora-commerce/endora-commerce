@@ -21,6 +21,7 @@ Biblioteka zasobów (Assets Library) to warstwa plików cyfrowych platformy. Zap
 - Widoczność zależną od czytającego: plik używany tylko przez rekordy, których ktoś nie może
   zobaczyć — prywatne zadanie, projekt, którego nie jest członkiem, szansę sprzedażową spoza jego
   zasięgu — jest przed nim ukryty. Zobacz [Kto widzi które pliki](#who-sees-which-files).
+- Kod QR pliku i liczbę jego otwarć. Zobacz [Kod QR i otwarcia](#qr-code).
 - Okresowe czyszczenie, które trwale usuwa pliki usunięte miękko i podmienione wersje po upływie
   okresu przechowywania.
 
@@ -45,7 +46,7 @@ Biblioteka zasobów (Assets Library) to warstwa plików cyfrowych platformy. Zap
 
 Panel otwiera bibliotekę z menu bocznego albo z palety poleceń (⌘K / CTRL+K → „Biblioteka
 zasobów”, dla każdego z uprawnieniem `assets.read`). Panel szczegółów pliku zawiera link do
-udostępnienia, stały link, **Podmień plik**, poprzednią wersję z przyciskiem **Przywróć poprzednią
+udostępnienia, stały link, kod QR, **Podmień plik**, poprzednią wersję z przyciskiem **Przywróć poprzednią
 wersję** oraz usuwanie. Każda kontrolka zapisu wymaga uprawnienia `assets.write`.
 
 ## Ograniczenia przesyłania
@@ -333,6 +334,87 @@ wpisywania i prosi o potwierdzenie przed zmianą lub usunięciem ustawionego sta
 
 Ustawienie i usunięcie stałego linku to audytowane komendy `asset.permalink_set` i
 `asset.permalink_remove`. Wyszukiwanie na liście dopasowuje także stałe linki.
+
+## Kod QR i otwarcia {#qr-code}
+
+Plik publiczny może mieć **kod QR** do druku na opakowaniu, ulotce lub maszynie. Kod zawiera adres
+sklepu, `https://<sklep>/q/<kod>`, a nigdy adres pliku. Platforma szuka pliku przy każdym skanie, więc
+wydrukowany kod otwiera aktualny plik także po jego podmianie, zmianie nazwy, zmianie stałego linku
+i przeniesieniu do innego magazynu.
+
+1. Otwórz plik w bibliotece i wybierz **Utwórz kod QR**. Potrzebne jest uprawnienie `assets.write`
+   i plik publiczny. Plik ma jeden kod, który nigdy się nie zmienia.
+2. Jeśli masz więcej niż jeden kanał sprzedaży, wybierz **Domenę w kodzie**. Ten sam kod działa
+   w domenie każdego kanału. Kanału bez adresu sklepu (`sales_channels.storefront_url` albo
+   `STOREFRONT_BASE_URL` wdrożenia) nie ma na liście.
+3. Pobierz kod jako **SVG**, który skaluje się bez strat, albo **PNG** o szerokości około 2000 pikseli.
+   Oba mają margines wymagany przez normę, a kod daje się odczytać nawet po uszkodzeniu jednej czwartej.
+
+Utworzony kod widzi i pobiera każdy, kto ma `assets.read`.
+
+Przed pierwszym pobraniem z daną domeną serwer raz otwiera adres kodu i informuje obok przycisków, gdy
+sklep nie odpowiada tak, jak powinien: własny storefront albo storefront przed aktualizacją nie ma
+trasy `/q`. Pobieranie nie jest blokowane; zeskanuj kod przed wydrukiem.
+
+:::caution Wydrukowany kod zależy od domeny
+Kod działa, dopóki jego domena prowadzi do Twojego sklepu. Po zmianie domeny przekieruj całą starą
+domenę na nową razem ze ścieżkami: `/q/<kod>` pozostaje bez zmian.
+:::
+
+### Co odpowiada skan {#what-a-scan-answers}
+
+| Kod | Odpowiedź |
+| --- | --- |
+| prowadzi do pliku publicznego | `302` na aktualny adres pliku, `Cache-Control: no-store` |
+| prowadzi do pliku prywatnego, usuniętego lub trwale usuniętego albo nigdy nie został wydany | `404` i strona sklepu z informacją, że dokument jest niedostępny; nie podaje ani pliku, ani powodu |
+| nie dał się sprawdzić, bo API nie odpowiada | `503` i strona z prośbą, by spróbować za chwilę |
+
+Kod działa także w sklepie otwartym tylko dla zalogowanych klientów: jego plik jest publiczny. Nie ma
+daty ważności. Zmiana pliku na prywatny zatrzymuje kod, a ponowna zmiana na publiczny lub przywrócenie
+pliku uruchamia go znowu. Panel uprzedza o tym i podaje liczbę otwarć, zanim plik z kodem zostanie
+zmieniony na prywatny lub usunięty. Trwale usunięty plik zabiera swój kod ze sobą.
+
+### Otwarcia {#openings}
+
+Panel pliku pokazuje, ile razy go otwarto: razem i w ostatnich 30 dniach, dzień po dniu:
+
+- **Kod QR**: skany, które doprowadziły do pliku.
+- **Link bezpośredni**: otwarcia linku do udostępnienia lub stałego linku, które dotarły do platformy.
+
+To otwarcia, nie osoby: dwa skany tej samej osoby to dwa otwarcia, a podgląd utworzony przez
+komunikator też jest otwarciem. Zapisywana jest tylko liczba dla pliku, dnia i rodzaju. Adres IP,
+przeglądarka, ciasteczka i godzina nie są zapisywane. Dni liczone są w strefie
+`analytics.reporting_time_zone`, a bez modułu analityki w UTC; panel podaje nazwę strefy.
+
+Nie są liczone: plik pokazany na stronie sklepu lub w panelu (jego adres ma `?v=`), po raz drugi plik,
+do którego prowadzi skan, żądanie `HEAD`, dalsza część pliku pobierana przez odtwarzacz i plik prywatny
+otwarty podpisanym linkiem.
+
+Linku bezpośredniego nie zawsze da się policzyć i panel to mówi, zamiast pokazywać zero:
+
+| Gdzie jest plik | Link bezpośredni |
+| --- | --- |
+| na tym serwerze | liczony |
+| na tym serwerze, gdy `assets.local.public_url_base` wskazuje inny adres | liczony, gdy żądanie tu dotrze; CDN pod tym adresem może odpowiadać sam |
+| w S3 lub GCS, ze stałym linkiem | liczony tylko stały link |
+| w S3 lub GCS, bez stałego linku | nie jest liczony: link prowadzi prosto do magazynu |
+
+Otwarcia są sumowane w pamięci i zapisywane co kilka sekund oraz przy zatrzymaniu serwera, więc
+liczenie nie spowalnia odpowiedzi. Serwer, który ulegnie awarii, traci te kilka sekund.
+
+### Dla programistów: własny storefront {#for-developers-a-storefront-of-your-own}
+
+Obsłuż `GET /q/<kod>` w domenie sklepu, poza prefiksem języka, i zapytaj API
+`GET /api/v1/storefront/asset-codes/<kod>`:
+
+- `200` z `{ "data": { "url": "…" } }`: odpowiedz `302` na ten adres z `Cache-Control: no-store`.
+- `404` z kodem `ASSET_NOT_FOUND`: pokaż, że dokument jest niedostępny, ze statusem `404`.
+- cokolwiek innego: kod może być dobry, więc poproś, by spróbować ponownie (`503`).
+
+Każda odpowiedź z adresem liczy jedno otwarcie. Gdy Twój sklep został zapytany metodą `HEAD`, dodaj
+`?count=0`. Do każdej odpowiedzi dodaj nagłówek `x-endora-asset-code`: z kodem, gdy prowadzi on do
+pliku, a w pozostałych przypadkach z wartością `none`. Po nim sprawdzenie przed pobraniem poznaje sklep, który
+obsługuje kody. Serwer pośredniczący przed sklepem musi przekazywać `/q/` do storefrontu.
 
 ## Poprzednia wersja i przywracanie {#previous-version-and-restore}
 

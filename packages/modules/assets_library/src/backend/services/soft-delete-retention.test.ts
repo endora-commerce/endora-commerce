@@ -63,6 +63,10 @@ function fixture(options: SettingRow = {}) {
     requireAdmin: () => async () => undefined,
     isModulePresent: () => true,
     permissions: () => ({ listPermissions: async () => [] }),
+    channels: { listAll: async () => [] },
+    shopAddress: async () => null,
+    reportingTimeZone: async () => 'UTC',
+    logWarn: { warn: () => undefined },
   });
   return { handle, asset, folder, flush, options };
 }

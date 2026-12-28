@@ -23,6 +23,8 @@ The Assets Library is the platform's digital-asset substrate. It owns:
   — a private Task, a Project they are not a member of, an Opportunity
   outside their reach — is hidden from that reader. See
   [Who sees which files](#who-sees-which-files).
+- A QR code for a file, and how many times the file was opened. See
+  [QR code and openings](#qr-code).
 - A retention sweep that hard-deletes soft-deleted assets and replaced files
   once their retention period has passed.
 
@@ -49,7 +51,7 @@ The Assets Library is the platform's digital-asset substrate. It owns:
 
 The admin opens the library from the sidebar or from the command palette
 (⌘K / CTRL+K → "Assets library", for anyone holding `assets.read`). The asset
-detail drawer holds the shareable link, the permalink, **Replace file**, the
+detail drawer holds the shareable link, the permalink, the QR code, **Replace file**, the
 previous version with **Restore**, and the delete action. Every write control
 needs `assets.write`.
 
@@ -374,6 +376,87 @@ is changed or removed.
 Setting and removing a permalink are the audited Commands
 `asset.permalink_set` and `asset.permalink_remove`. The list search also
 matches permalinks.
+
+## QR code and openings {#qr-code}
+
+A public file can have a **QR code** to print on packaging, a leaflet or a machine. The code holds an
+address of the shop, `https://<shop>/q/<code>`, and never the address of the file. The platform looks
+the file up at each scan, so the printed code keeps opening the current file after it is replaced,
+renamed, given another permalink or moved to other storage.
+
+1. Open the file in the library and choose **Make QR code**. It needs `assets.write` and a public file.
+   A file has one code, which never changes.
+2. With more than one sales channel, choose the **Domain in the code**. The same code works on the
+   domain of every channel; a channel without a storefront address (`sales_channels.storefront_url`,
+   or `STOREFRONT_BASE_URL` of the deployment) is not offered.
+3. Download it as **SVG**, which scales without loss, or **PNG**, about 2,000 pixels wide. Both have the
+   quiet zone the standard asks for; a quarter of the code may be damaged and it is still read.
+
+Anyone with `assets.read` sees and downloads a code that was made.
+
+Before the first download with a domain the server opens the code's address once and says beside the
+downloads when the shop does not answer as it should: a storefront of your own, or one not yet
+upgraded, has no `/q` route. The download goes on; scan the code before you print it.
+
+:::caution A printed code depends on the domain
+The code works only as long as its domain leads to your shop. After a move to another domain, redirect
+the whole old domain to the new one, with its paths: `/q/<code>` stays the same.
+:::
+
+### What a scan answers
+
+| The code | Answer |
+| --- | --- |
+| leads to a public file | `302` to the file's current address, `Cache-Control: no-store` |
+| leads to a private, deleted or purged file, or was never issued | `404` and a page of the shop that says the document is not available; it names neither the file nor the reason |
+| could not be looked up, because the API does not answer | `503` and the page that asks to try again in a moment |
+
+A code works on a shop that is open to signed-in customers only: its file is public. It has no expiry
+date. Making the file private stops it, and making it public again, or restoring it, starts it again.
+The admin panel says so, with the number of openings, before a file with a code is made private or
+deleted. A purged file takes its code with it.
+
+### Openings
+
+The file's panel shows how many times it was opened, in total and in the last 30 days, day by day:
+
+- **QR code**: scans that led to the file.
+- **Direct link**: openings of the shareable link or the permalink that reached the platform.
+
+These are openings, not people: the same person scanning twice is two, and so is a preview made by a
+messenger. Only a number per file, day and kind is kept. No IP address, browser, cookie or time of day
+is recorded. The days are those of `analytics.reporting_time_zone`, and of UTC without the analytics
+module; the panel names the time zone.
+
+Not counted: a file shown on a page of the shop or the admin panel (its address carries `?v=`), the
+file a scan leads to a second time, a `HEAD` request, a later part of a file a player asks for, and a
+private file opened with a signed link.
+
+The direct link cannot always be counted, and the panel says so instead of showing a zero:
+
+| Where the file is kept | Direct link |
+| --- | --- |
+| on this server | counted |
+| on this server, with `assets.local.public_url_base` set to another address | counted when the request gets here; a CDN at that address may answer by itself |
+| in S3 or GCS, with a permalink | only the permalink is counted |
+| in S3 or GCS, without a permalink | not counted: the link leads straight to the storage |
+
+The openings are added up in memory and written every few seconds and when the server stops, so
+counting never slows an answer down. A server that crashes loses those few seconds.
+
+### For developers: a storefront of your own
+
+Serve `GET /q/<code>` on the shop's domain, outside any language prefix, and ask the API
+`GET /api/v1/storefront/asset-codes/<code>`:
+
+- `200` with `{ "data": { "url": "…" } }`: answer `302` to that address with `Cache-Control: no-store`.
+- `404` with the code `ASSET_NOT_FOUND`: show that the document is not available, with status `404`.
+- anything else: the code may be good, so ask the visitor to try again (`503`).
+
+Each answer with an address counts one opening. When you were asked with `HEAD`, add `?count=0`. Put the
+header `x-endora-asset-code` on every answer, with the code when it leads to a file and `none`
+otherwise: this is how the check before a download recognises a shop that serves codes. A reverse proxy
+in front of the shop has to pass `/q/` to the storefront.
 
 ## Previous version and restore
 

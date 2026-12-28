@@ -2,7 +2,7 @@
 
 **Feature Branch**: `feat/1237-asset-qr-codes`
 **Created**: 2026-12-28
-**Status**: Draft — open questions Q1 to Q6 wait for a ruling
+**Status**: Implemented; Q1 to Q6 ruled on 2026-12-28 (*Rulings* below)
 **Issue**: #1237. The Digital Product Passport (#1238) is out of scope.
 **Ground**: `specs/156-asset-stable-url/` (one address across file replacements), `specs/166-asset-reference-visibility/` (which files an administrator sees).
 
@@ -50,7 +50,8 @@ A customer scans a leaflet whose file was made private or deleted.
 1. **Given** a code whose file is private or deleted, **When** it is scanned, **Then** the visitor sees a plain page in the shop's language saying that the document is not available. The page names neither the file nor the reason.
 2. **Given** a code that was never issued, **When** its address is opened, **Then** the answer is the same page with the same status.
 3. **Given** the file is public again, or restored, **When** the code is scanned, **Then** it opens the file.
-4. **Given** a file with a code, **When** an administrator makes it private or deletes it, **Then** the confirmation says that a QR code leads to it, and how many times it was opened.
+4. **Given** a file with a code, **When** an administrator makes it private or deletes it, **Then** the confirmation says that a QR code leads to it, how many times it was opened, and that the code works again if the file becomes public again.
+5. **Given** the shop cannot reach the API, **When** a code is scanned, **Then** the visitor is asked to try again in a moment (`503`), and is never told that the document is not available.
 
 ### User Story 3 — See how often it was opened (Priority: P2)
 
@@ -77,6 +78,7 @@ A customer scans a leaflet whose file was made private or deleted.
 - **FR-003**: Opening it MUST find the file by its code at that moment and answer `302`, `Cache-Control: no-store`, to the file's current public address **with its version**, which the direct count does not count (FR-012).
 - **FR-004**: A code MUST have no expiry. Making the file private is how it is stopped; there is no separate switch for a code.
 - **FR-005**: Private, deleted, purged and never issued MUST give one answer: `404`, `no-store`, `noindex`, the page of User Story 2. No answer tells them apart.
+- **FR-005a**: Every answer of the address MUST carry the header `x-endora-asset-code`: the code when it leads to a file, `none` otherwise. Before the first download with a channel's domain the server asks that address once with `HEAD`, for at most 5 seconds and following no redirect, and tells by the header whether the shop serves codes. It MUST ask only the channel's configured address, and MUST warn without blocking the download.
 - **FR-006**: The address MUST be kept out of the sitemap and of search engines, and MUST NOT be given a language prefix or a sign-in.
 
 ### The image
@@ -90,8 +92,9 @@ A customer scans a leaflet whose file was made private or deleted.
 - **FR-010**: Only a number per file, day and kind (`qr`, `direct`) is kept. No IP address, browser, cookie, referrer, language or time of day is read for it or kept.
 - **FR-011**: A code is counted when it leads to a file, on `GET` only. The page of User Story 2 is not counted.
 - **FR-012**: A direct opening is a `GET` of a public file's link **without** `v`, answered with the file, a redirect to it or `304`. A request for a later part of a file (`Range` not starting at 0) is not a new opening.
-- **FR-013**: Counting MUST NOT delay or fail an answer. The process adds up openings in memory and writes them every few seconds and when it stops. A crash can lose those few seconds; the documentation says so.
+- **FR-013**: Counting MUST NOT delay or fail an answer. The process adds up openings in memory, bounded in number, and writes them every few seconds and when it stops, with one atomic addition so that several processes do not overwrite each other. A crash can lose those few seconds; the documentation says so.
 - **FR-014**: Where the direct link does not pass through the platform, or a CDN stands before it, the panel MUST say so instead of showing a figure that looks complete.
+- **FR-014a**: A day is a day of `analytics.reporting_time_zone`, as in the other daily figures of the admin panel, and of UTC without the analytics module. The panel names the time zone.
 - **FR-015**: The counts stay as long as the file and go with it when it is purged.
 
 ### Access and audit
@@ -101,7 +104,7 @@ A customer scans a leaflet whose file was made private or deleted.
 
 ### Data
 
-- `asset_qr_codes`: `asset_id` (key, removed with the asset), `code` (unique), `created_at`, `created_by`.
+- `asset_qr_codes`: `asset_id` (key, removed with the asset), `code` (unique), `created_at`. Who made it is in the audit entry (FR-017).
 - `asset_access_days`: `asset_id`, `day`, `kind`, `count`; one row per file, day and kind, removed with the asset.
 - A purged file's code is not remembered: 60 random bits do not repeat.
 
@@ -116,19 +119,16 @@ The product passport (#1238); a code for a product or a page; colours and a logo
 - **SC-003**: With counting on, the 95th percentile of `GET /assets/file/…` moves by less than 1 ms, and with the table locked no request waits.
 - **SC-004**: The database holds nothing from which a person could be found among the openings.
 
-## Open questions
+## Rulings (2026-12-28)
 
-**Q1. Whose address is in the code?** `assets_library` is served by the API; the shop's domain belongs to the storefront.
+**Q1. Whose address is in the code? The shop's own domain**, `https://<channel's shop>/q/<code>`, a route of the storefront that asks the API. It survives a move of the API, is short enough for a small print, and the "not available" page is the shop's, in its language. The operator picks the channel whose domain is printed; the code works on every channel's domain. `/q` stands outside the language prefix and is reserved against CMS pages, categories and redirect rules. Its cost: a shop with a storefront of its own, or one not yet upgraded, has no such route, hence the check of FR-005a. Rejected: an address of the API, whose host is a technical name that may change and is no channel's.
 
-- **A (recommended). The shop's own domain**: `https://<channel's shop>/q/<code>`, a small route of the storefront that asks the API. It fits "the channel's own domain", survives a move of the API, is short enough for a small print, and the "not available" page is the shop's, in its language. The operator picks the channel when there is more than one; the code works on every channel. Its cost: a shop with a storefront of its own, or one not yet upgraded, has no such route, and a code printed there would be dead. So before the first download the server opens the address once itself and the panel warns if it does not answer as a code should.
-- **B. The API**: `<API>/assets/file/q/<code>`. It works with every storefront on the day of the upgrade. But the API's host is a technical name that may change, it is no channel's, and a page would have to be drawn by the API.
+**Q2. Can it be switched off? No.** Nothing is public until somebody makes a code, and a switch would kill every code already printed. `assets_library` itself cannot be switched off.
 
-**Q2. Can it be switched off?** Constitution XVII wants optional things to be switchable, and `assets_library` cannot be switched off. **Recommended: no switch.** Nothing is public until somebody makes a code, and a switch would kill every code already printed. A separate module would have the same problem and would need a hook into the file route for the direct count.
+**Q3. Is the direct count shown? Yes**, with *not counted* where the platform does not see the openings. One scan counts once: opening the file through a code is not a direct opening. `HEAD` is not counted.
 
-**Q3. Is the direct count worth showing in this form?** It is real for files on this server and for permalinks, and absent for bucket and CDN addresses. **Recommended: show it, named "Direct link: openings that reached the shop", with *not counted* where it cannot be.** The alternative is to count codes only and leave the direct link out.
+**Q4. When does a day end?** By the rule the other daily figures already follow (FR-014a).
 
-**Q4. When does a day end?** **Recommended: UTC**, written on the panel. A file belongs to no channel, so there is no channel whose time zone would be right for it. The alternative is the default channel's time zone, as customers see dates.
+**Q5. What happens when a file with a code is made private or deleted? A warning** with the number of openings, not a refusal. It also says that the code works again if the file becomes public again.
 
-**Q5. What happens when a file with a code is deleted?** **Recommended: a warning with the number of openings, not a refusal**, as User Story 2 says. The file can be restored within its retention and the code works again.
-
-**Q6. Should the panel's counts be kept for ever?** **Recommended: yes**, as FR-015 says: a row is a file, a day and a number, with nobody's data. The alternative is to drop daily rows after two years and keep the total.
+**Q6. How long are the counts kept? As long as the file.**

@@ -21,6 +21,7 @@ export interface HopChannelLanguages {
 const LANGUAGE_NEUTRAL_SEGMENTS: ReadonlySet<string> = new Set([
   'api',
   'pwa',
+  'q',
   'offline',
   'service-unavailable',
   'robots.txt',

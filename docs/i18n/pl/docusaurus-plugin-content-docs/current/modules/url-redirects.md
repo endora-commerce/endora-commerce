@@ -98,7 +98,7 @@ przenoszony jest każdy parametr, a parametr nazwany w samym celu ma pierwszeńs
 przykład `/sitemap-products-3.xml` albo `/sitemap-pages.xml`. Nie może też leżeć w obszarze
 sklepu, bez którego kupujący się nie obejdzie, rozpoznawanym po pierwszym segmencie: `account`,
 `api`, `auth`, `cart`, `checkout`, `consent`, `invitations`, `login`, `newsletter`, `organization`,
-`paid-orders`, `password-reset`, `quote-request`, `quote-requests`, `register`, `register-customer`,
+`paid-orders`, `password-reset`, `q`, `quote-request`, `quote-requests`, `register`, `register-customer`,
 `session-expired`, `verify` i `withdraw`.
 
 Ustawienie *Zarezerwowane segmenty adresów stron* (`cms.reserved_slug_segments`), puste w świeżej
