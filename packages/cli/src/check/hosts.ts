@@ -42,6 +42,12 @@ import {
   PREFIX as BLOCK_RENDERERS_PREFIX,
 } from '../rules/block-renderers.js';
 import { checkBundlePairing, type ModuleUnderCheck } from '../rules/bundle-pairing.js';
+import {
+  checkModuleLayers,
+  describeModuleLayersPackage,
+  judgedLayersDeclared,
+  PREFIX as MODULE_LAYERS_PREFIX,
+} from '../rules/module-layers.js';
 import { checkExtensibleTables, publishedBindings } from '../rules/extensible-tables.js';
 import {
   ENTITY_HINT,
@@ -392,6 +398,54 @@ const blockRenderers: PackageRuleHost = (layout) => {
     result.findings.map((finding) => ({
       rule: id,
       key: `${finding.kind}|${layout.keyOf(finding.path)}|${String(finding.line)}`,
+      location: `${layout.keyOf(finding.path)}:${String(finding.line)}`,
+      message: `${finding.kind}: ${finding.detail}`,
+    })),
+  );
+};
+
+/* ------------------------------------------------------------ module-layers */
+
+/**
+ * A package's admin layer and its backend layer do not import each other, and
+ * its neutral layers stay neutral (issue #2745).
+ *
+ * The subject is the package's own declaration: an `exports` subpath publishing
+ * an admin, a backend or a neutral layer. A package with none of them has no
+ * layer to cross and is `not-applicable`. The walk is every source file under
+ * the package's source root, tests included, and the coverage token holds the
+ * judged layers the map publishes against those the walk read a file of.
+ */
+const moduleLayers: PackageRuleHost = (layout) => {
+  const id = 'check:module-layers';
+  const pkg = describeModuleLayersPackage(layout.packageRoot);
+  if (pkg === null) {
+    return unreadable(
+      id,
+      `${layout.packageRoot} could not be read as a module package: its \`package.json\` ` +
+        `declares no \`endora: { "type": "module", "id": … }\`.`,
+      null,
+    );
+  }
+  const declared = judgedLayersDeclared(pkg);
+  if (declared.length === 0) return notApplicable(id, absentDeclaration(entryOf(id)));
+
+  const result = checkModuleLayers([pkg]);
+  const readSize: ReadSizeInput = {
+    prefix: MODULE_LAYERS_PREFIX,
+    files: result.filesRead,
+    sites: result.sitesJudged,
+    coverage: [{ source: PACKAGE_EXPORTS, expected: declared.length, covered: result.layersRead.size }],
+  };
+  const short = readSizeOrShortWalk(id, readSize);
+  if (!short.ok) return short.result;
+
+  return ran(
+    id,
+    readSize,
+    result.findings.map((finding) => ({
+      rule: id,
+      key: `${finding.kind}|${layout.keyOf(finding.path)}|${String(finding.specifier)}`,
       location: `${layout.keyOf(finding.path)}:${String(finding.line)}`,
       message: `${finding.kind}: ${finding.detail}`,
     })),
@@ -1986,6 +2040,7 @@ export const PACKAGE_HOSTS: ReadonlyMap<string, PackageRuleHost> = new Map<
   ['check:extensible-tables', extensibleTables],
   ['check:kernel-boundary', kernelBoundary],
   ['check:merge-participation', mergeParticipation],
+  ['check:module-layers', moduleLayers],
   ['check:nul-bytes', nulBytes],
   ['check:platform-surface', platformSurface],
   ['check:port-catches', portCatches],

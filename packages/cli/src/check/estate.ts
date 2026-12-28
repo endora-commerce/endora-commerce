@@ -924,6 +924,24 @@ export const ESTATE: readonly EstateEntry[] = [
     tier: 'B',
   },
   {
+    id: 'check:module-layers',
+    script: 'backend/scripts/check-module-layers.ts',
+    scope: 'package',
+    /**
+     * Built with the rule (issue #2745). A package's admin and backend layers,
+     * and the neutral layer both read, are the package's own, and so is the
+     * `exports` map that says which of them exist — so it is Tier A and has no
+     * signal a lone package cannot evaluate.
+     */
+    host: 'built',
+    subjectDeclaration: {
+      kind: 'exports-subpath',
+      declaration: '`exports` subpath publishing an admin, a backend or a neutral layer',
+    },
+    readsArtefact: false,
+    tier: 'A',
+  },
+  {
     id: 'check:naming',
     script: 'scripts/check-naming.sh',
     scope: 'package',

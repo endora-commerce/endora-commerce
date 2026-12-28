@@ -248,6 +248,8 @@ import {
   createBlockRendererFixture,
   manifestWithExports,
 } from '../../helpers/block-renderers-fixture.js';
+import * as hostModuleLayers from '../../../scripts/check-module-layers.js';
+import { moduleLayersOver } from '../../helpers/module-layers-fixture.js';
 import * as hostBundlePairing from '../../../scripts/check-bundle-pairing.js';
 import * as hostContainerImports from '../../../scripts/check-container-imports.js';
 import * as hostEntityDecorators from '../../../scripts/check-entity-decorators.js';
@@ -257,6 +259,7 @@ import * as hostCommandCoverage from '../../../scripts/check-command-coverage.js
 import * as ruleNulBytes from '@endora-commerce/cli/rules/nul-bytes.js';
 import * as ruleBlockRenderers from '@endora-commerce/cli/rules/block-renderers.js';
 import * as ruleBundlePairing from '@endora-commerce/cli/rules/bundle-pairing.js';
+import * as ruleModuleLayers from '@endora-commerce/cli/rules/module-layers.js';
 import * as ruleContainerImports from '@endora-commerce/cli/rules/container-imports.js';
 import * as ruleEntityDecorators from '@endora-commerce/cli/rules/entity-decorators.js';
 import * as ruleSubscribeSeam from '@endora-commerce/cli/rules/subscribe-seam.js';
@@ -4013,6 +4016,16 @@ const BUNDLE_PAIRING_COMPLIANT: FixtureModule = {
  * two builders over one population are two answers waiting to disagree.
  */
 /**
+ * `check-module-layers` over a module package on disk, for findings of exactly
+ * one kind. The builder is `test/helpers/module-layers-fixture.ts` and the
+ * companion test calls the same one; the package is described off disk first,
+ * which is the top of the analysis.
+ */
+function moduleLayerFindings(overrides: Readonly<Record<string, string | null>>, kind: string): number {
+  return moduleLayersOver(overrides).findings.filter((finding) => finding.kind === kind).length;
+}
+
+/**
  * `check-block-renderers` over a module package on disk, for findings of
  * exactly one kind — so no signal goes blind behind another's red.
  *
@@ -5390,6 +5403,59 @@ const CHECKS: readonly CheckEntry[] = [
           },
           'layer-without-subpath',
         ),
+      ),
+    },
+  },
+  {
+    // Issue #2745 — a module package's admin and backend layers do not import
+    // each other, and the neutral layer both may read stays neutral
+    // (`module-composition.md` § *Backend, admin and the neutral layers*).
+    //
+    // Each proof enters as a **module package on disk** through the shared
+    // builder (`test/helpers/module-layers-fixture.ts`): the description that
+    // derives the layers from the fixture's own `exports` map and build layout,
+    // TypeScript reading every specifier, then the rule. One proof per spelling
+    // the header claims, so a reader that loses one cannot hide behind another.
+    script: 'backend/scripts/check-module-layers.ts',
+    npmScript: 'check:module-layers',
+    job: 'quality',
+    companionTest: 'backend/test/unit/scripts/check-module-layers.test.ts',
+    vacuousGuard: 'exit-2',
+    readSize: 'reported',
+    residueGuard: 'derived-population',
+    red: {
+      'admin-imports-backend': top(() =>
+        moduleLayerFindings({ 'src/admin/x.ts': "import { seedDemo } from '../backend/demo.js';\nexport const x = seedDemo;\n" }, 'admin-imports-backend'),
+      ),
+      'admin-imports-backend-by-own-package-name': top(() =>
+        moduleLayerFindings({ 'src/admin/x.ts': "export { registerModule } from '@acme/mod-crm/backend';\n" }, 'admin-imports-backend'),
+      ),
+      'admin-imports-backend-through-vi-mock': top(() =>
+        moduleLayerFindings({ 'src/admin/x.test.ts': "import { vi } from 'vitest';\nvi.mock('../backend/demo.js');\n" }, 'admin-imports-backend'),
+      ),
+      'admin-imports-backend-as-a-type': top(() =>
+        moduleLayerFindings({ 'src/admin/x.ts': "export type X = typeof import('../backend/index.js');\n" }, 'admin-imports-backend'),
+      ),
+      'backend-imports-admin': top(() =>
+        moduleLayerFindings({ 'src/backend/x.test.ts': "import { contributions } from '../admin/index.js';\nexport const x = contributions;\n" }, 'backend-imports-admin'),
+      ),
+      'backend-imports-admin-ui': top(() =>
+        moduleLayerFindings(
+          { 'src/admin-ui/W.tsx': 'export const W = 1;\n', 'src/backend/x.ts': "export { W } from '../admin-ui/W.js';\n" },
+          'backend-imports-admin',
+        ),
+      ),
+      'neutral-layer-import-node-builtin': top(() =>
+        moduleLayerFindings({ 'src/document/x.ts': "import { readFileSync } from 'node:fs';\nexport const x = readFileSync;\n" }, 'neutral-layer-import'),
+      ),
+      'neutral-layer-import-dom-only': top(() =>
+        moduleLayerFindings({ 'src/document/x.ts': "import { createRoot } from 'react-dom/client';\nexport const x = createRoot;\n" }, 'neutral-layer-import'),
+      ),
+      'neutral-layer-import-into-backend': top(() =>
+        moduleLayerFindings({ 'src/neutral/x.ts': "export { seedDemo } from '../backend/demo.js';\n" }, 'neutral-layer-import'),
+      ),
+      'computed-specifier': top(() =>
+        moduleLayerFindings({ 'src/document/x.ts': "const n = 'node:fs';\nexport const x = () => import(n);\n" }, 'computed-specifier'),
       ),
     },
   },
@@ -12955,6 +13021,12 @@ describe('every red proof enters at the top of the analysis', () => {
       // findings and are in the companion test, as are the two refusals that
       // are exit 2 rather than a finding.
       'backend/scripts/check-block-renderers.ts': 7,
+      // Four findings: the two crossings, each through the spellings the header
+      // claims (a relative path, the package's own name, a `vi.mock` path, an
+      // `import()` type, the `admin-ui` sibling), the neutral layer's allowed set
+      // three ways (a Node built-in, a DOM-only module, the backend), and a
+      // computed specifier in a neutral layer.
+      'backend/scripts/check-module-layers.ts': 10,
       // Three findings, and nine more shapes of which six are discriminations.
       // The ratio is the point: this check lands over a population of 46, so
       // what needs proving is not that it can go red — the tree does that — but
@@ -14120,6 +14192,7 @@ describe('a relocated analysis has one implementation and two hosts', () => {
       ['check:nul-bytes', hostNulBytes as unknown as Record<string, unknown>, ruleNulBytes as unknown as Record<string, unknown>],
       ['check:bundle-pairing', hostBundlePairing as unknown as Record<string, unknown>, ruleBundlePairing as unknown as Record<string, unknown>],
       ['check:block-renderers', hostBlockRenderers as unknown as Record<string, unknown>, ruleBlockRenderers as unknown as Record<string, unknown>],
+      ['check:module-layers', hostModuleLayers as unknown as Record<string, unknown>, ruleModuleLayers as unknown as Record<string, unknown>],
       ['check:container-imports', hostContainerImports as unknown as Record<string, unknown>, ruleContainerImports as unknown as Record<string, unknown>],
       ['check:entity-decorators', hostEntityDecorators as unknown as Record<string, unknown>, ruleEntityDecorators as unknown as Record<string, unknown>],
       ['check:queue-names', hostQueueNames as unknown as Record<string, unknown>, ruleQueueNames as unknown as Record<string, unknown>],
