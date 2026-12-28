@@ -592,12 +592,6 @@ export const PORT_CATCHES_TO_DRAIN: Readonly<Record<string, string>> = {
     'is the only correct answer: this timer *is* the loop, and the next tick decides presence ' +
     'again. Logged with the error. Retires if the sweep moves to a BullMQ job, whose work gate ' +
     'answers the question for it.',
-  'packages/modules/invoices/src/backend/plugin.ts:emailDispatcher#promise':
-    'AFTER THE FACT, with nobody waiting (issue #3284): the debit note is committed when its ' +
-    'e-mail starts, and the settlement that issued it does not wait for a mail server. A ' +
-    're-throw would be an unhandled rejection, which ends the process, not an answer to ' +
-    'anybody. A module switched off in that moment means no e-mail; the failure is logged with ' +
-    'the error and the note can be downloaded. Retires if the e-mail moves to a queue job.',
   'packages/modules/catalog/src/backend/services/product-page-revalidation.ts:governedChannelIds':
     'AFTER THE FACT, and the presence answer is decided before the port is asked (spec 202, ' +
     'FR-059/FR-061/FR-073). `governedChannelIds` is the closure `governedChannelIdsSource` ' +

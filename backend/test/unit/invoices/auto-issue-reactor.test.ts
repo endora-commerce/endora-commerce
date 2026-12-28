@@ -56,10 +56,8 @@ function fakes(opts: {
   const waits: Array<[string, unknown]> = [];
 
   const dispatcher = {
-    async sendOnIssueEnabled(): Promise<boolean> {
-      return opts.sendOnIssue ?? true;
-    },
-    async dispatch(invoiceId: string): Promise<InvoiceEmailDispatchResult> {
+    async issued(invoiceId: string): Promise<InvoiceEmailDispatchResult | null> {
+      if (opts.sendOnIssue === false) return null;
       dispatched.push(invoiceId);
       return opts.dispatch ? opts.dispatch(invoiceId) : { sent: true };
     },
