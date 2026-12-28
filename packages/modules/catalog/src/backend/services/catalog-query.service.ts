@@ -19,7 +19,7 @@ import { GroupedItem } from '../entities/grouped-item.entity.js';
 import { ProductPackagingUnit } from '../entities/product-packaging-unit.entity.js';
 import { BundleSlot } from '../entities/bundle-slot.entity.js';
 import { BundleSlotOption } from '../entities/bundle-slot-option.entity.js';
-import { grossRangeRates, listingPriceRange, type ListingPriceRange } from './listing-price-range.js';
+import { grossPriceOrder, grossRangeRates, listingPriceRange, type ListingPriceRange } from './listing-price-range.js';
 import { vatRateFieldFor, type BuyerVatRates } from './product-vat-rates.js';
 import { resolvePrimaryAssetUrls } from './primary-asset-url.js';
 import { effectiveGallery, loadGalleryScopes } from './gallery-scopes.js';
@@ -44,6 +44,9 @@ import {
   type EffectiveValueScope,
   type SqlExpression,
 } from './effective-value.sql.js';
+import { gatheredProductsCondition } from './gathered-products.sql.js';
+import { nameOrderedPageSql, type NameOrderedRow } from './name-ordered-page.sql.js';
+import { textSearchPageCondition } from './text-search-page.sql.js';
 import {
   availableAmong,
   globalScopeFields,
@@ -65,6 +68,7 @@ import {
   type DisplayMode,
   type PriceRangeBasisRequest,
   compareDecimal,
+  compareDecimals,
   productDefaultPath,
   productPath,
   isOrderMinimumEligibleType,
@@ -164,6 +168,11 @@ function cursorAmount(value: unknown): string | null {
   } catch {
     return null;
   }
+}
+
+/** The gross a cursor of a gross order carries (issue #3438): an exact decimal, of more places than a price has. */
+function cursorGross(value: unknown): { gross?: string } {
+  return typeof value === 'string' && /^\d{1,20}\.\d{1,24}$/.test(value) ? { gross: value } : {};
 }
 
 /**
@@ -446,6 +455,10 @@ export const PRICE_RANGE_WALK_CURSOR_PURPOSE = 'catalog.listing.price-range-walk
  * `productId`, the price order's own keyset) and the default listing's keyset
  * (`after`): see `#listRemainder`.
  *
+ * `gross` says that the walk is ordered by gross prices, and where it stands
+ * (issue #3438). A walk without it goes on by net prices to its end, so one begun
+ * before the stored prices could answer a gross order does not change its order.
+ *
  * Every field is checked when the cursor is read (`#priceCursor`): a cursor that
  * does not open or parse, or names a value of the wrong shape, is discarded and
  * the walk starts at its first page — what the default listing does with a
@@ -455,10 +468,10 @@ export const PRICE_RANGE_WALK_CURSOR_PURPOSE = 'catalog.listing.price-range-walk
  * again, once, rather than an error.
  */
 type PriceListingCursor =
-  | { stream: 'priced'; amount: string; productId: string }
+  | { stream: 'priced'; amount: string; productId: string; gross?: string | undefined }
   | { stream: 'tail'; createdAt: string; id: string }
   | { stream: 'unordered'; cursor: string }
-  | { stream: 'rest'; amount: string; productId: string; after: ListingKeysetCursor };
+  | { stream: 'rest'; amount: string; productId: string; gross?: string | undefined; after: ListingKeysetCursor };
 
 /**
  * What a price walk reads once per page for its viewer: the pricing context
@@ -624,15 +637,24 @@ export type ResolveSeoProductMeta = (input: {
 }) => Promise<SeoProductMetaValues | null>;
 
 /**
- * `specs/221-numbered-pagination/` FR-050 — the statement time limit of a numbered page read and of
- * the product count. A page read that reaches it fails as any failed listing read does; a count
- * answers `null`.
+ * `specs/221-numbered-pagination/` FR-050 — the statement time limit of a numbered page read, of a
+ * listing with a text search (issue #3552), of the filter counts and of the product count. A page read or the filter
+ * counts that reach it are refused, `503 CATALOG_LISTING_TIMED_OUT`; a product count answers `null`.
  */
 export const LISTING_STATEMENT_TIME_LIMIT = '5s';
+
+/** `Retry-After` of a listing that reached its time limit: long enough that callers do not pile up on a slow database. */
+const LISTING_RETRY_AFTER_SECONDS = 10;
 
 /** PostgreSQL's `query_canceled`, which a reached `statement_timeout` raises; MikroORM copies `code` onto its exception. */
 const isStatementTimeout = (error: unknown): boolean =>
   typeof error === 'object' && error !== null && (error as { code?: unknown }).code === '57014';
+
+/** `changedSince` for a statement that finds its products by itself; the listing's `where` states it too. */
+const changedSinceCondition = ({ changedSince }: ListProductsParams): ListingCondition[] =>
+  changedSince
+    ? [{ sql: (alias) => `${alias}.updated_at > ?::timestamptz`, params: [new Date(changedSince).toISOString()] }]
+    : [];
 
 export interface ListResult<T> {
   data: T[];
@@ -1269,6 +1291,46 @@ export class CatalogQueryService {
       if (known !== undefined && offset >= known + params.limit) return nothing();
     }
 
+    // The name order has a statement of its own, which names the page's rows (issue #2851). A
+    // numbered page is offered in the default order only and keeps the statement below.
+    const named =
+      keyset.byName && pageInfo === undefined
+        ? await this.#nameOrderedPage(em, params, ctx, narrowing, filters, decodedCursor)
+        : null;
+
+    // A text search inside a category, in the default order, finds its page's products first (issue
+    // #3552). Over a whole channel it does not: the statement below walks the products newest first
+    // and stops once the page is full, where finding every match first reads the names of the whole
+    // catalogue. Of 300 000 products, 43 ms against 1 009 ms for the text "a".
+    const [availability, ...narrowed] = narrowing;
+    const searched = Boolean(params.q) && !keyset.byName && pageInfo === undefined;
+    const found =
+      searched && categoryIds !== null
+        ? textSearchPageCondition({
+            availability,
+            narrowing: [...narrowed, ...changedSinceCondition(params)],
+            filters: filters.conditions,
+            ...(decodedCursor !== null && 'createdAt' in decodedCursor
+              ? { after: { createdAt: new Date(decodedCursor.createdAt).toISOString(), id: decodedCursor.id } }
+              : {}),
+            limit: params.limit + 1,
+          })
+        : null;
+
+    /** The listing's own walk, which stops at the page's last row. */
+    const walked = (tx: EntityManager) =>
+      tx.find(
+        Product,
+        {
+          $and: [
+            where,
+            ...(decodedCursor ? [keyset.after(decodedCursor)] : []),
+            ...[...narrowing, ...filters.conditions].map((c) => ({ [raw(c.sql, c.params)]: [] })),
+          ],
+        },
+        { limit: params.limit + 1, orderBy: keyset.orderBy() },
+      );
+
     // Over-fetch by one to detect hasMore — one more **matching** row, which is
     // what makes `hasMore` a statement about the listing rather than about the
     // table.
@@ -1282,23 +1344,26 @@ export class CatalogQueryService {
     // early return, nothing that can throw.
     //
     // A numbered page (`specs/221-numbered-pagination/`) is the same statement with an offset, under
-    // the listing's statement time limit (FR-050): one that reaches it fails the request as any
-    // failed listing read does. The availability condition stays in its row-by-row form — the
-    // statement stops at `limit + 1` rows, which is what that form is for (issue #2845).
+    // the listing's statement time limit (FR-050): one that reaches it is refused with `503
+    // CATALOG_LISTING_TIMED_OUT`. The availability condition stays in its row-by-row form — the
+    // statement stops at `limit + 1` rows, which is what that form is for (issue #2845). A text
+    // search is under the same limit: it reads every product it may match, and it is asked of the
+    // database by every visitor at once when the search index is down (issue #3552).
     const products =
-      pageInfo === undefined
-        ? await em.find(
-            Product,
-            {
-              $and: [
-                where,
-                ...(decodedCursor ? [keyset.after(decodedCursor)] : []),
-                ...[...narrowing, ...filters.conditions].map((c) => ({ [raw(c.sql, c.params)]: [] })),
-              ],
-            },
-            { limit: params.limit + 1, orderBy: keyset.orderBy() },
+      named !== null
+        ? named.products
+        : found !== null
+        ? await this.#listingRead(em, (tx) =>
+            tx.find(
+              Product,
+              { $and: [where, { [raw(found.sql, found.params)]: [] }] },
+              { limit: params.limit + 1, orderBy: keyset.orderBy() },
+            ),
+            { compile: false },
           )
-        : await this.#underListingTimeLimit(em, (tx) =>
+        : pageInfo === undefined
+        ? await (searched ? this.#listingRead(em, walked, { compile: false }) : walked(em))
+        : await this.#listingRead(em, (tx) =>
             tx.find(
               Product,
               { $and: [where, ...[...narrowing, ...filters.conditions].map((c) => ({ [raw(c.sql, c.params)]: [] }))] },
@@ -1306,13 +1371,15 @@ export class CatalogQueryService {
             ),
           );
 
-    const hasMore = products.length > params.limit;
-    const page = hasMore ? products.slice(0, params.limit) : products;
+    const hasMore = named?.hasMore ?? products.length > params.limit;
+    const page = named === null && hasMore ? products.slice(0, params.limit) : products;
     const lastOfPage = page[page.length - 1];
     const nextCursor =
-      hasMore && lastOfPage
-        ? encodeObjectCursor(keyset.of(lastOfPage, await this.#cursorNames(em, keyset, [lastOfPage], ctx)))
-        : null;
+      named !== null
+        ? named.cursor && encodeObjectCursor(named.cursor)
+        : hasMore && lastOfPage
+          ? encodeObjectCursor(keyset.of(lastOfPage, await this.#cursorNames(em, keyset, [lastOfPage], ctx)))
+          : null;
 
     // The availability and attribute predicates once more, over the rows the
     // statement returned — kept deliberately, as defence in depth.
@@ -1625,6 +1692,9 @@ export class CatalogQueryService {
    * **A product has no price of its own** (feature 160, FR-042): the priced
    * stream is the price surface — every price a book gives this viewer — and
    * everything else is the tail.
+   *
+   * **Where the cards show gross prices at several VAT rates, the order is by gross**
+   * (issue #3438), on the same terms as the price range: `priceBasis` asks for it.
    */
   async #listByViewerPrice(
     em: EntityManager,
@@ -1650,14 +1720,16 @@ export class CatalogQueryService {
     if (decoded?.stream === 'rest') {
       return this.#listRemainder(em, params, ctx, where, direction, scope, decoded, decoded.after);
     }
-    const range = await this.#priceRange(params, ctx);
+    const rates = await grossRangeRates(params.priceBasis, ctx.pageDisplayMode, ctx.vatRates);
+    const range = listingPriceRange(params, rates);
+    const gross = grossPriceOrder(rates, range)?.order;
     const { restrictToProductIds } = scope;
 
     // A cursor issued under another sort is discarded rather than
     // reinterpreted: the existing behaviour for a cursor that does not parse.
     const startInTail = decoded?.stream === 'tail';
     let priceCursor: ListingPriceOrderCursor | null =
-      decoded?.stream === 'priced' ? { amount: decoded.amount, productId: decoded.productId } : null;
+      decoded?.stream === 'priced' ? { amount: decoded.amount, productId: decoded.productId, gross: decoded.gross } : null;
     let tailCursor: { createdAt: string; id: string } | null =
       decoded?.stream === 'tail' ? { createdAt: decoded.createdAt, id: decoded.id } : null;
 
@@ -1696,6 +1768,7 @@ export class CatalogQueryService {
         limit: chunkSize,
         ...(restrictToProductIds !== undefined ? { restrictToProductIds } : {}),
         ...(range ? { amountRange: range.net } : {}),
+        ...(gross ? { gross } : {}),
       });
       // Feature 160 (`specs/160-pricing-model-v2/contracts/price-surface.md` §3)
       // — no price order exists yet for this channel and currency, and none is
@@ -1723,7 +1796,7 @@ export class CatalogQueryService {
         break;
       }
       const last = chunk.rows[chunk.rows.length - 1]!;
-      priceCursor = { amount: last.amount, productId: last.productId };
+      priceCursor = { amount: last.amount, productId: last.productId, gross: last.gross };
 
       const byId = await this.#visibleProductsInOrder(
         em,
@@ -1736,7 +1809,7 @@ export class CatalogQueryService {
         const product = byId.get(row.productId);
         if (!product || range?.passes(row.amount, product.type) === false) continue;
         collected.push(product);
-        cursors.push({ stream: 'priced', amount: row.amount, productId: row.productId });
+        cursors.push({ stream: 'priced', amount: row.amount, productId: row.productId, gross: row.gross });
         if (collected.length >= target) break;
       }
     }
@@ -1892,7 +1965,7 @@ export class CatalogQueryService {
       case 'priced': {
         const amount = cursorAmount(decoded['amount']);
         const productId = decoded['productId'];
-        return amount !== null && isUuidText(productId) ? { stream: 'priced', amount, productId } : null;
+        return amount !== null && isUuidText(productId) ? { stream: 'priced', amount, productId, ...cursorGross(decoded['gross']) } : null;
       }
       case 'tail': {
         const at = keyset.parse(decoded);
@@ -1903,7 +1976,7 @@ export class CatalogQueryService {
         const productId = decoded['productId'];
         const after = keyset.parse(decoded['after']);
         return amount !== null && isUuidText(productId) && after !== null
-          ? { stream: 'rest', amount, productId, after }
+          ? { stream: 'rest', amount, productId, ...cursorGross(decoded['gross']), after }
           : null;
       }
       case 'unordered':
@@ -2024,10 +2097,14 @@ export class CatalogQueryService {
     boundary: ListingPriceOrderCursor,
     after: ListingKeysetCursor | null,
   ): Promise<ListResult<ProductSummary>> {
-    const range = await this.#priceRange(params, ctx);
+    const rates = await grossRangeRates(params.priceBasis, ctx.pageDisplayMode, ctx.vatRates);
+    const range = listingPriceRange(params, rates);
+    const grossOf = boundary.gross === undefined ? undefined : grossPriceOrder(rates, range)?.grossOf;
     const sign = direction === 'asc' ? 1 : -1;
-    const afterBoundary = (amount: string, productId: string): boolean => {
-      const byAmount = compareDecimal(amount, boundary.amount);
+    const afterBoundary = (amount: string, { id: productId, type }: Product): boolean => {
+      const byAmount = grossOf
+        ? compareDecimals(grossOf(amount, type), boundary.gross!)
+        : compareDecimal(amount, boundary.amount);
       const byId = productId < boundary.productId ? -1 : productId > boundary.productId ? 1 : 0;
       return sign * (byAmount || byId) > 0;
     };
@@ -2036,13 +2113,14 @@ export class CatalogQueryService {
       start: after,
       keep: (price, product) => {
         if (price === null) return range === undefined;
-        return range?.passes(price.amount, product.type) !== false && afterBoundary(price.amount, product.id);
+        return range?.passes(price.amount, product.type) !== false && afterBoundary(price.amount, product);
       },
       cursorOf: (next) =>
         this.#sealCursor(PRICE_WALK_CURSOR_PURPOSE, {
           stream: 'rest',
           amount: boundary.amount,
           productId: boundary.productId,
+          gross: boundary.gross,
           after: next,
         } satisfies PriceListingCursor),
       what: 'price-ordered (order lost)',
@@ -3127,6 +3205,7 @@ export class CatalogQueryService {
     this.#assertFilterable(Object.keys(selected), attrs);
     const effective = this.#overrideContext(channel, ctx.preferredLanguage);
     const matched: ListingCondition[] = [];
+    let searched = false;
     if (narrowing.ids !== undefined) {
       const ids = [...narrowing.ids];
       matched.push(
@@ -3137,6 +3216,7 @@ export class CatalogQueryService {
     }
     if (narrowing.q !== undefined && narrowing.q.trim().length > 0) {
       matched.push(await this.#textSearchCondition(narrowing.q, ctx, effective));
+      searched = true;
     }
     if (narrowing.minPrice !== undefined || narrowing.maxPrice !== undefined) {
       ctx = await this.#refusePriceControlsWherePricesHidden(ctx);
@@ -3168,10 +3248,21 @@ export class CatalogQueryService {
     // counted products is omitted (an option facet with no hit, a range with no
     // min/max), unless something in it is selected (issue #1380). No product facet
     // at all when the category names nothing.
+    // The products of a text search are found first (issue #3552): every one is counted, so unlike a
+    // page of the listing there is no last row to stop at.
+    const narrowed: ListingCondition[] = listing === null ? [] : listing.slice(1);
+    if (searched && narrowed.length === 0) narrowed.push(this.#channelProducts(ctx));
     const counted =
       listing === null
         ? new Map<string, FacetResult>()
-        : await this.#countFacets(em, attrs, selected, effective, listing[0], [...listing.slice(1), ...matched]);
+        : await this.#countFacets(
+            em,
+            attrs,
+            selected,
+            effective,
+            listing[0],
+            searched ? [gatheredProductsCondition({ narrowing: narrowed, filters: matched })] : [...narrowed, ...matched],
+          );
     const nonEmpty: FilterDefinition[] = [];
     for (const a of attrs) {
       const facet = counted.get(a.key);
@@ -3237,7 +3328,8 @@ export class CatalogQueryService {
       matches: (value, wanted) => this.#attributeCondition(value, wanted),
     });
     if (statement === null) return new Map();
-    const rows = await em.execute<FacetCountsRow[]>(statement.sql, statement.params);
+    const read = (tx: EntityManager) => tx.execute<FacetCountsRow[]>(statement.sql, statement.params);
+    const rows = await this.#listingRead(em, read, { compile: false });
     return facetResults(attributes, statement.tally(rows), selected);
   }
 
@@ -3340,20 +3432,49 @@ export class CatalogQueryService {
   }
 
   /**
+   * {@link #underListingTimeLimit} for a read the caller waits for: reaching the limit is the
+   * caller's `503 CATALOG_LISTING_TIMED_OUT`, with `Retry-After` and never kept by a cache.
+   */
+  async #listingRead<T>(em: EntityManager, run: (tx: EntityManager) => Promise<T>, options?: { compile?: boolean }): Promise<T> {
+    try {
+      return await this.#underListingTimeLimit(em, run, options);
+    } catch (error) {
+      if (!isStatementTimeout(error)) throw error;
+      const refusal = new HttpError(503, ERROR_CODES.CATALOG_LISTING_TIMED_OUT, 'The product list took too long to load. Try again in a moment.', undefined, {
+        'Retry-After': String(LISTING_RETRY_AFTER_SECONDS),
+        'Cache-Control': 'private, no-store',
+      });
+      // The error handler logs a 5xx; the cancelled statement goes into that log line with it.
+      throw Object.assign(refusal, { cause: error });
+    }
+  }
+
+  /**
    * `specs/221-numbered-pagination/` FR-050 — `run` inside a transaction of its own (a savepoint
    * inside a caller's) whose statements are bounded by {@link LISTING_STATEMENT_TIME_LIMIT}: the
    * precedent of spec 208's bound in `catalog-admin.service.ts`. `set_config(…, true)` is local to
    * the transaction; the previous value is put back after a success, and a failure rolls the
    * setting back with the transaction.
+   *
+   * `compile: false` keeps Postgres from compiling the statement (JIT). A text search is estimated
+   * far above what it costs once channels have names of their own, and compiling it took 0.6 s of
+   * the 1.1 s a search of 50 000 products needed (issue #3552).
    */
-  async #underListingTimeLimit<T>(em: EntityManager, run: (tx: EntityManager) => Promise<T>): Promise<T> {
+  async #underListingTimeLimit<T>(
+    em: EntityManager,
+    run: (tx: EntityManager) => Promise<T>,
+    { compile = true }: { compile?: boolean } = {},
+  ): Promise<T> {
     return em.transactional(async (tx) => {
-      const [current] = await tx.execute<Array<{ previous: string }>>(
-        `select current_setting('statement_timeout') as "previous"`,
+      const [current] = await tx.execute<Array<{ previous: string; jit: string }>>(
+        `select current_setting('statement_timeout') as "previous", current_setting('jit') as "jit"`,
       );
-      await tx.execute(`select set_config('statement_timeout', ?, true)`, [LISTING_STATEMENT_TIME_LIMIT]);
+      const set = (limit: string, jit: string) =>
+        tx.execute(`select set_config('statement_timeout', ?, true), set_config('jit', ?, true)`, [limit, jit]);
+      const previous = [current?.previous ?? '0', current?.jit ?? 'on'] as const;
+      await set(LISTING_STATEMENT_TIME_LIMIT, compile ? previous[1] : 'off');
       const result = await run(tx);
-      await tx.execute(`select set_config('statement_timeout', ?, true)`, [current?.previous ?? '0']);
+      await set(...previous);
       return result;
     });
   }
@@ -3634,6 +3755,59 @@ export class CatalogQueryService {
           : null,
       after: (cursor) => afterKeysetCursor(cursor, '$lt'),
       orderBy: () => ({ createdAt: 'desc', id: 'desc' }),
+    };
+  }
+
+  /**
+   * The channel's products, for a statement without a category that reads every product its filters
+   * match: they are then asked of these alone, and a small channel does not pay for the catalogue.
+   */
+  #channelProducts(ctx: CatalogQueryContext): ListingCondition {
+    const inChannel = this.#requireChannelMembership().entityIdsInChannelSubquery(ctx.resolvedChannel.id, 'product');
+    return { sql: (alias) => `${alias}.id in (${inChannel.sql})`, params: inChannel.params };
+  }
+
+  /**
+   * Issue #2851 — one page in the order of the effective name: `nameOrderedPageSql` names its rows
+   * and the products are read by id. `cursor` is what `#keysetFor`'s `of` answers for the last row.
+   *
+   * What follows the page is decided on the named rows, not on the products read: one deleted
+   * between the two statements makes the page shorter and never ends the listing.
+   */
+  async #nameOrderedPage(
+    em: EntityManager,
+    params: ListProductsParams,
+    ctx: CatalogQueryContext,
+    [availability, ...narrowing]: [AvailabilityCondition, ...ListingCondition[]],
+    filters: ListingFilters,
+    after: ListingKeysetCursor | null,
+  ): Promise<{ products: Product[]; hasMore: boolean; cursor: NameOrderedRow | null }> {
+    const statement = nameOrderedPageSql({
+      availability,
+      narrowing: [
+        ...narrowing,
+        ...(filters.conditions.length > 0 && !params.categorySlug ? [this.#channelProducts(ctx)] : []),
+        ...changedSinceCondition(params),
+      ],
+      filters: filters.conditions,
+      scope: this.#overrideContext(ctx.resolvedChannel, ctx.preferredLanguage),
+      direction: params.sort === '-name' ? 'desc' : 'asc',
+      ...(after !== null && 'name' in after ? { after } : {}),
+      limit: params.limit + 1,
+    });
+    const read = (tx: EntityManager) => tx.execute<NameOrderedRow[]>(statement.sql, statement.params);
+    const rows = params.q ? await this.#listingRead(em, read, { compile: false }) : await read(em);
+    const page = rows.slice(0, params.limit);
+    const byId =
+      page.length === 0
+        ? new Map<string, Product>()
+        : new Map((await em.find(Product, { id: { $in: page.map((row) => row.id) } })).map((p) => [p.id, p]));
+    const hasMore = rows.length > params.limit;
+    const last = page[page.length - 1];
+    return {
+      products: page.flatMap((row) => byId.get(row.id) ?? []),
+      hasMore,
+      cursor: hasMore && last ? { name: last.name, id: last.id } : null,
     };
   }
 

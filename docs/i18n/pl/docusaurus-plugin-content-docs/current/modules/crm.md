@@ -2749,8 +2749,9 @@ szansy.
 - **Edycja, która trafi na równoczesną zmianę pól dodatkowych**, jest ponownie
   walidowana i powtarzana. Hooki działają raz, dla próby, która zapisuje.
 - **Edycja, która niczego nie zmienia**, nie tworzy wpisu i nie zmienia wersji,
-  ale jej hooki `beforeCommit` nadal się uruchamiają, a wiersze outboxa nadal
-  są zapisywane, z pustymi `changedFields` i `changedCustomFields`.
+  ale jej hooki `beforeCommit` nadal się uruchamiają, z pustymi `changedFields`
+  i `changedCustomFields`. Handler `afterCommit` dostaje powiadomienie tylko
+  wtedy, gdy taki hook zgłosił własny zapis.
 - **Żaden inny zapis CRM nie jest dostępny dla hooków** — zmiana statusu,
   przypisanie, etykiety, powiązania, notatki i wiadomości, wydarzenia,
   załączniki i usunięcie. Hook zarejestrowany na którymś z nich jest odrzucany

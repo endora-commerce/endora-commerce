@@ -77,6 +77,7 @@ function makeHarness(options: { readonly middleware?: boolean; readonly grants?:
   });
   const seen: [string, boolean][] = [];
   hooks.useFieldRuleCheck({
+    permissionChecker: () => undefined,
     fieldRuleCheck: (action) =>
       ['widget.update', 'widget.import', 'widget.register', 'gadget.register'].includes(action)
         ? (ctx: FieldRuleCheckContext) => void seen.push([`${ctx.action}:${ctx.objectId}`, ctx.buyerSelfService])

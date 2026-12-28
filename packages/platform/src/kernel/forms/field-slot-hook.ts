@@ -13,7 +13,7 @@ import type { CommandHookContext, CommandHookEntry, SlotProjectionDeclaration } 
 import { HttpError } from '../../http/error-envelope.js';
 import { forbiddenDetail } from './field-rule-check.js';
 import { FIELD_RULE_ERROR_MESSAGES } from './messages.js';
-import { ambientPermissionChecker, forbiddenReason } from './permissions.js';
+import { forbiddenReason } from './permissions.js';
 
 /**
  * The write half of a slot field (`specs/193-admin-form-extensions/` FR-014,
@@ -214,11 +214,19 @@ export function fieldSlotHook<S extends z.ZodType, F extends FieldSetDeclaration
     const parsed = spec.schema.safeParse(ctx.extension);
     if (!parsed.success) throw slotInputInvalid(moduleId, parsed.error.issues);
     const changed = await spec.write(ctx, parsed.data as z.infer<S>);
+    const checker = currentFieldPermissionChecker();
     const forbidden: FieldWriteForbiddenDetail[] = [];
     for (const key of [...new Set(changed)].sort()) {
       const permission = spec.writePermissions?.[key];
       if (permission === undefined) continue;
-      const reason = await forbiddenReason(ctx.actor, permission, currentFieldPermissionChecker() ?? ambientPermissionChecker);
+      if (checker === undefined) {
+        // Issue #2202 — a composition defect, not the actor's: said as one, and still nothing is written.
+        throw new Error(
+          `[forms] fieldSlotHook of module '${moduleId}' guards '${key}' with '${permission}', but the Command Bus that ran it was ` +
+            'handed no permission checker. Compose its hook registry with a FormRegistry (`useFieldRuleCheck`).',
+        );
+      }
+      const reason = await forbiddenReason(ctx.actor, permission, checker);
       if (reason !== null) forbidden.push(forbiddenDetail(`extensions.${moduleId}.${key}`, permission, reason));
     }
     if (forbidden.length > 0) {

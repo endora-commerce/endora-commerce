@@ -14,11 +14,11 @@ import { pageHeadMetadata } from '../../../../lib/seo/page-head';
 import {
   getCategoryPageContent,
   getCategoryTree,
-  getFilters,
   getProductCount,
   listProducts,
   resolveCategoryKey,
 } from '../../../../lib/api/catalog';
+import { getListingFilters } from '../../../../lib/catalog/listing-filters';
 import {
   categoryLogicalPath,
   LISTING_DEFAULT_PAGE_SIZE,
@@ -226,7 +226,7 @@ export default async function CategoryPage({ params, searchParams }: PageProps):
   // filters, not the whole catalogue's. Started before the tree is read: the
   // read needs the Global key, not the node. The no-op `catch` only keeps a page
   // that ends early (`notFound()`) from leaving it unhandled; it is awaited
-  // with the listing below, where a failure still fails the page.
+  // with the listing below, where a refusal still fails the page.
   const { minPrice, maxPrice } = priceQuery;
   const priceRange = minPrice !== undefined || maxPrice !== undefined ? { minPrice, maxPrice } : null;
   const narrowing = {
@@ -234,7 +234,7 @@ export default async function CategoryPage({ params, searchParams }: PageProps):
     ...(hasAttributeFilters ? { attributeFilters } : {}),
     ...priceRange,
   };
-  const filtersRead = getFilters(ctx, narrowing);
+  const filtersRead = getListingFilters(ctx, narrowing);
   filtersRead.catch(() => undefined);
   // Issue #3437 — how many products a price range leaves in this category. Never rejects.
   const rangeCountRead = priceRange === null ? null : getProductCount(narrowing, ctx).catch(() => null);

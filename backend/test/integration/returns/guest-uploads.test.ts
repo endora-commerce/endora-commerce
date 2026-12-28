@@ -1,7 +1,8 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ERROR_CODES } from '@endora-commerce/contracts';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
-import { ReturnCaseAttachment } from '../../helpers/package-entities.js';
+import { ReturnCase, ReturnCaseAttachment, ReturnCaseItem } from '../../helpers/package-entities.js';
 import { resetReturnGraph } from './helpers.js';
 import { SMALL_PDF, complaintReasonId, file, noOrderBody, upload } from './off-platform-fixtures.js';
 import { allowGuests, caseIdOfToken, fileAsGuest, guestBody, guestUpload, openGuestSession } from './guest-fixtures.js';
@@ -63,6 +64,27 @@ describe('returns — a guest’s pending uploads', () => {
     expect(row.returnCaseId).toBe(caseId);
     expect(row.expiresAt ?? null).toBeNull();
     expect(row.guestSessionId).toBe(session.verificationId);
+  });
+
+  it('answers the complaint sent again with its files and a changed text as it was filed (#3547)', async () => {
+    const session = await openGuestSession(h);
+    const uploadId = uploadIdOf(await guestUpload(h, session.sessionToken, PDF));
+    const submissionKey = randomUUID();
+    const body = (description: string) =>
+      guestBody(reasonId, {
+        submissionKey,
+        attachments: [{ uploadId }],
+        lines: [{ modelName: 'Drill X200', quantity: 1, reasonId, description }],
+      });
+    const first = await fileAsGuest(h, session.sessionToken, body('It broke'));
+    expect(first.statusCode, first.body).toBe(201);
+    const again = await fileAsGuest(h, session.sessionToken, body('It broke twice'));
+    expect(again.statusCode, again.body).toBe(200);
+    expect(again.json()).toEqual(first.json());
+    const cases = await h.em().fork().find(ReturnCase, { guestSessionId: session.verificationId }, { filters: false });
+    expect(cases).toHaveLength(1);
+    const items = await h.em().fork().find(ReturnCaseItem, { returnCaseId: cases[0]!.id }, { filters: false });
+    expect(items.map((item) => item.description)).toEqual(['It broke']);
   });
 
   it('refuses another session’s upload and a customer’s upload as unknown', async () => {

@@ -309,7 +309,12 @@ on **Settings → Returns**, globally or per sales channel. It is off by default
   list marks it *Bought elsewhere* and can filter by **Origin**; the detail shows the
   purchase, the contact and the return address as the customer gave them.
 - **Submitting twice** — the form carries a submission key, so submitting it again
-  (a double click, the browser's back button) returns the case already filed.
+  (a double click, the browser's back button) returns the case already filed. The key
+  stays with the answers while the form comes back after an error, so a customer who sends
+  it again because the answer was lost gets that case too, with its files. The page says
+  that the case had been filed before and shows it as it was sent the first time; a
+  change made in the form since is not added to it. A form opened afresh is a new case.
+  The same holds for a guest's complaint and for a return or complaint about an order.
 
 ## Complaints from guests
 

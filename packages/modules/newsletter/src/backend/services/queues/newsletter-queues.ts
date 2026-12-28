@@ -1,8 +1,9 @@
-import { Queue, UnrecoverableError, Worker, type Processor, type QueueOptions, type WorkerOptions } from 'bullmq';
+import { Queue, UnrecoverableError, Worker, type QueueOptions, type WorkerOptions } from 'bullmq';
 import type { Redis } from 'ioredis';
 
 import { enterSystemScope } from '@endora-commerce/platform/kernel';
 import type { SendRecordOutcome } from '../campaign-dispatch.service.js';
+import type { CampaignPlanJobs } from '../campaign.service.js';
 import type { SendRecordTaken } from '../send-record-claim.js';
 import { ConfirmationEmailNotSentError, type ConfirmationEmailAttempt, type ConfirmationEmailJob } from '../confirmation-email.js';
 
@@ -12,7 +13,8 @@ import { ConfirmationEmailNotSentError, type ConfirmationEmailAttempt, type Conf
  * producer-only-enqueue, and consumed by the separable `worker.ts` entrypoint.
  *
  *  - `newsletter.campaign.plan` — one job per send/scheduled-fire; resolves the
- *    audience and claims + enqueues per-recipient send jobs.
+ *    audience and claims + enqueues per-recipient send jobs. And a repeatable
+ *    one, which queues the campaigns whose job was lost (issue #3545).
  *  - `newsletter.send` — one job per recipient; renders + dispatches. One more,
  *    later, for a recipient another run is sending to (issue #3471).
  *  - `newsletter.automation.step` — one job per (run, step); send or delayed wait.
@@ -29,9 +31,12 @@ export const AUTOMATION_STEP_QUEUE = 'newsletter.automation.step';
 export const AUTOMATION_RESUME_QUEUE = 'newsletter.automation.resume';
 /** How often the worker looks for steps whose job was lost. */
 export const AUTOMATION_REPAIR_EVERY_MS = 10 * 60_000;
+/** How often the worker looks for campaigns whose job was lost (issue #3545). */
+export const CAMPAIGN_REPAIR_EVERY_MS = 10 * 60_000;
 
+/** The campaign to send; none for the repeatable job, which looks for campaigns whose job was lost. */
 export interface CampaignPlanJobData {
-  campaignId: string;
+  campaignId?: string;
 }
 export interface SendJobData {
   recordId: string;
@@ -123,12 +128,39 @@ export async function scheduleAutomationRepair(queue: Queue<AutomationResumeJobD
   await queue.upsertJobScheduler('newsletter.automation.repair', { every: AUTOMATION_REPAIR_EVERY_MS }, { name: 'repair', data: {} });
 }
 
+/** Installs the repeatable repair of the campaigns; idempotent by its id. */
+export async function scheduleCampaignRepair(queue: Queue<CampaignPlanJobData>): Promise<void> {
+  await queue.upsertJobScheduler('newsletter.campaign.repair', { every: CAMPAIGN_REPAIR_EVERY_MS }, { name: 'repair', data: {} });
+}
+
+/** The plan jobs as the campaign service uses them (issue #3545). */
+export function campaignPlanJobs(queue: Queue<CampaignPlanJobData>): CampaignPlanJobs {
+  return {
+    enqueue: (campaignId, jobId, delayMs) => queue.add('plan', { campaignId }, { jobId, ...(delayMs ? { delay: delayMs } : {}) }),
+    remove: (jobId) => queue.remove(jobId),
+    isPending: async (jobId) => !NOT_PENDING.has(await queue.getJobState(jobId)),
+  };
+}
+
+const NOT_PENDING: ReadonlySet<string> = new Set(['completed', 'failed', 'unknown']);
+
 export function createCampaignPlanWorker(
   redis: Redis,
-  processor: Processor<CampaignPlanJobData>,
+  sendQueue: Queue<SendJobData>,
+  campaigns: {
+    planCampaign(campaignId: string, jobId?: string): Promise<readonly string[]>;
+    requeueLostPlans(): Promise<unknown>;
+  },
   overrides?: Partial<WorkerOptions>,
 ): Worker<CampaignPlanJobData> {
-  return new Worker<CampaignPlanJobData>(CAMPAIGN_PLAN_QUEUE, (job) => enterSystemScope('newsletter campaign-plan', () => processor(job)), {
+  return new Worker<CampaignPlanJobData>(CAMPAIGN_PLAN_QUEUE, (job) => enterSystemScope('newsletter campaign-plan', async () => {
+    const { campaignId } = job.data;
+    if (campaignId === undefined) {
+      await campaigns.requeueLostPlans();
+      return;
+    }
+    for (const recordId of await campaigns.planCampaign(campaignId, job.id)) await queueSend(sendQueue, { recordId, campaignId });
+  }), {
     connection: redis,
     concurrency: 4,
     ...overrides,

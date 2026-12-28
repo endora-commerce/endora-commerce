@@ -184,6 +184,8 @@ export const subscriberConsentRecordSchema = z.object({
   /** The text exactly as shown (FR-010). */
   text: newsletterConsentTextSchema,
   language: newsletterConsentLanguageSchema,
+  /** The sales channel whose consents were asked; `null` when it was not recorded. */
+  salesChannelId: z.string().uuid().nullable(),
   grantedAt: z.string().datetime(),
   source: newsletterConsentSourceSchema,
   withdrawnAt: z.string().datetime().nullable(),
@@ -199,6 +201,8 @@ export const subscriberDetailSchema = subscriberSummarySchema.extend({
    */
   verifiedBy: z.object({ customerAccountId: z.string().uuid().nullable() }).nullable(),
   customFields: z.record(z.string(), customFieldValueSchema),
+  /** The language the subscriber signed up in; `null` when it is not known. */
+  language: newsletterConsentLanguageSchema.nullable(),
   confirmedAt: z.string().datetime().nullable(),
   unsubscribedAt: z.string().datetime().nullable(),
   unsubscribeReason: z.string().nullable(),
@@ -243,7 +247,10 @@ export const createSubscriberRequestSchema = z.object({
   tags: z.array(z.string().min(1)).optional(),
   customFields: z.record(z.string(), customFieldValueSchema).optional(),
   source: z.string().max(64).optional(),
+  /** Also the channel the attested consents are recorded for; without it their channel stays unknown. */
   salesChannelId: z.string().uuid().optional(),
+  /** The subscriber's language, one of the platform's. Absent, it stays as it is. */
+  language: newsletterConsentLanguageSchema.optional(),
   /**
    * Feature 196 — the codes the operator attests (FR-023): recorded with source
    * `admin` or `api` in the platform default language, never enforced.
@@ -809,7 +816,7 @@ export type MoveNewsletterConsentDefinitionRequest = z.infer<typeof moveNewslett
 
 /**
  * The subscriber export's columns, in order. The first eight are unchanged in
- * name and order (FR-022).
+ * name and order (FR-022), and a new column goes to the end.
  */
 export const NEWSLETTER_SUBSCRIBER_CSV_COLUMNS = [
   'email',
@@ -821,6 +828,7 @@ export const NEWSLETTER_SUBSCRIBER_CSV_COLUMNS = [
   'unsubscribeReason',
   'customFields',
   'consents',
+  'language',
 ] as const;
 
 /** One element of the export's `consents` cell, newest first. No text (FR-022). */
@@ -829,6 +837,7 @@ export const subscriberConsentCsvEntrySchema = z
     code: newsletterConsentCodeSchema,
     type: newsletterConsentTypeSchema,
     language: newsletterConsentLanguageSchema,
+    salesChannelId: z.string().uuid().nullable(),
     grantedAt: z.string().datetime(),
     withdrawnAt: z.string().datetime().nullable(),
   })

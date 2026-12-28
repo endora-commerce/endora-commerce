@@ -213,15 +213,60 @@ preview need only the session.
   leaves the previous preview as it was.
 - **Building takes at most 200 lines.** When a preview has more than 200
   recognised lines (rejected rows are not built and do not count), the
-  storefront says so above the actions and disables *Add all to cart* and *Send
-  as quote request* until lines are removed or the file is split. The build's
-  own `too_many_items` refusal stays as the guard.
+  storefront says so above the actions and disables *Send as quote request*
+  until lines are removed or the file is split. The build's own
+  `too_many_items` refusal stays as the guard.
+- **Past 200 lines the cart is built in steps** (issue #943). A buyer who may
+  build a cart is offered *Add the next 200 to cart* in place of *Add all to
+  cart*, on the page and in the mobile action bar. A step sends the first 200
+  recognised lines in preview order, leaving out any line that already carries
+  a verdict (`notAdded`) from an earlier build: sending it again would only
+  repeat the verdict. Afterwards the preview holds the lines the step did not
+  add, each kept as after any partial build (below), followed by every line the
+  step did not send. The import's rejected rows stay too. A status, which takes
+  the focus, says how many lines were added and how many are still in the list,
+  and lists each line that step did not add, with why. It never lists the
+  import's rejected rows or a line an earlier step left out: the preview
+  records the file lines the step gave a verdict (`stepVerdictLines`), and any
+  other write of the preview drops them. As after the last build, the list
+  holds at most the count the address carries, and *+N more* counts the lines
+  it cannot name. Once 200 or fewer
+  lines remain, *Add all to cart* is back and builds the rest. A buyer who may
+  only request quotes sees the notice and no step. The admin *Quick order on
+  behalf* screen works the same way: past 200 lines *Add the next 200 to cart*
+  replaces *Build cart*, the screen says how many lines remain and lists the
+  lines that step did not add, and *Build quote request* is disabled with a
+  notice. When every line left is one an earlier step left out, *Build cart* is
+  disabled and the notice says to correct the file and import it again.
+- **An answer that does not come back** (issue #943). When a cart build's
+  answer does not come back (a network failure, a timeout, an answer that
+  cannot be read, or a 5xx other than `MODULE_DISABLED`), the lines may already
+  be in the cart, and the list is as it was, so trying again would add them
+  twice. The storefront says the lines may already be in the cart, with a link
+  to it, before the buyer adds them again (`problem=build_unknown`). The
+  on-behalf screen says the same in the operator's words, with a link to the
+  customer's cart an earlier build answered with, or else to the cart list, for
+  an operator who holds `carts:read`. A clean refusal reads as before. Two
+  builds sent at the same moment, from two tabs, are not held back.
+- **A full cart does not end the list** (issue #943). The cart holds at most 200
+  different products and refuses each further one with
+  `CART_LINE_CAP_EXCEEDED`. Such a line gets no verdict: it stays in the list as
+  a line not yet sent, is not listed among the lines not added, and the next
+  step or *Add all to cart* sends it again. With 50 products already in the
+  cart, a step adds 150 and the other 50 wait. A line of a product already in
+  the cart still goes in, its quantity added. The status says once that the cart
+  is full (place the order or request a quote, then add the next ones), links to
+  the cart, and says the list is kept for 60 minutes after its last change; the
+  address carries the count as `full`. The on-behalf screen says the same in the
+  operator's words, with a link to the customer's cart for an operator who holds
+  `carts:read`.
 - It expires **one hour after its last write**. A read does not extend it. An
   expired preview reads as `null`, and the storefront tells the buyer to paste or
   upload the list again.
 - After a cart build that did not add every line, the storefront keeps exactly
   the lines it did not add, matched to `rejected[]` by `index`, each where the
-  buyer can act on it. A `below_minimum` or `refused` line stays among the
+  buyer can act on it. A `below_minimum` line, or a `refused` line with a code
+  other than `CART_LINE_CAP_EXCEEDED`, stays among the
   recognised lines with its verdict (`notAdded`), so the buyer can change its
   quantity, remove it or send it as a quote request. A `product_not_found` line
   moves to the rejected rows and reads *Product not found*, as an unknown SKU

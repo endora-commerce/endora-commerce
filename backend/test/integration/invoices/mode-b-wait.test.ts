@@ -92,7 +92,27 @@ describe('invoices — mode B waits for the vendor number [integration]', () => 
     const ready = await withSystemScope('read mode B invoice', () =>
       h.em().fork().findOneOrFail(Invoice, { id: body.data.id }),
     );
+    expect(ready.emailedAt ?? null).toEqual(sendOnIssue ? expect.any(Date) : null);
     expect(ready.status).toBe('ready');
     expect(ready.number).toBe(number);
+  });
+
+  // Issue #3513 — the process stopped between storing the number and queuing the e-mail.
+  it.each([
+    { label: 'sends the lost e-mail, once', number: 'FV/FIX/44', ageDays: 0, mails: 1 },
+    { label: 'sends none for an old document, which may have been e-mailed before that was recorded', number: 'FV/FIX/45', ageDays: 8, mails: 0 },
+  ])('a number reported again $label', async ({ number, ageDays, mails }) => {
+    await h.settings.adminService.setValueForSubset('invoices.email.send_on_issue', ['il-mode-b'], true, null, AUDIT);
+    const { orderId } = await seedInvoiceableOrder(h.em(), { salesChannelId: channelId });
+    const created = await h.app.inject({ method: 'POST', url: `/api/v1/admin/orders/${orderId}/invoices`, payload: { kind: 'invoice' }, ...ADMIN });
+    expect(created.statusCode, created.body).toBe(201);
+    const { id } = (created.json() as { data: { id: string } }).data;
+    await withSystemScope('a number stored, its e-mail lost', () =>
+      h.em().fork().nativeUpdate(Invoice, { id }, { number, status: 'ready', createdAt: new Date(Date.now() - ageDays * 86_400_000) }),
+    );
+    for (let i = 0; i < 2; i += 1) {
+      await withSystemScope('the vendor reports it again', () => h.invoices.invoiceService.applyVendorAssignedNumber(id, number));
+      expect(mailsOf(id)).toHaveLength(mails);
+    }
   });
 });

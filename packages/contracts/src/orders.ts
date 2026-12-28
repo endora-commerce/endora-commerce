@@ -1865,7 +1865,8 @@ export interface PlacedOrderRecord extends OrderRecord {
  * **Deprecated** (`specs/186-aggregate-ports/` US11): its one method is
  * superseded by {@link OrderCommandPort.place}, which runs the same
  * `order.place` Command and adds `source` and `extensions`; this port delegates
- * to it, and the whole port may be removed from 0.115.0.
+ * to it, its caller rules included (issue #2389), and the whole port may be
+ * removed from 0.115.0.
  *
  * `quick_order`'s one-click buy is the only consumer: it seeds the cart and
  * then places. It already reaches the service through a lazy accessor that can
@@ -2287,7 +2288,7 @@ export interface OrderCommandPort {
    * basket (`options.workingBasketId`, else their active basket of the order's
    * channel), as the buyer checkout `POST /api/v1/orders` does: one Command,
    * one transaction, with the same stock allocation, credit reservation,
-   * promotion usage, payment row, proforma, `order.place` command hooks,
+   * promotion usage, payment row, `order.place` command hooks,
    * announcements and confirmation e-mail (`specs/186-aggregate-ports/` US11,
    * issue #1887). Supersedes `OrderPlacementPort.placeOrder`.
    *
@@ -2297,9 +2298,24 @@ export interface OrderCommandPort {
    * point or `source`: when `ctx.impersonatorAdminUserId` names an
    * administrator the order is stamped with them, and the entry is
    * `order.place_on_behalf` with origin `on_behalf`; else, under a `customer`
-   * actor, `order.place` with origin `storefront`; else — a `system` actor, or
-   * an `admin` actor without an impersonation (`withSystemScopeActingFor`) —
-   * `order.place` with origin `integration`.
+   * actor, `order.place` with origin `storefront`; else, under a
+   * `system` actor, `order.place` with origin `integration`.
+   *
+   * **Who may call it** (issue #2389). The caller is decided from the ambient
+   * actor as the first step, before the input is parsed:
+   *
+   * | Ambient actor | Acts as |
+   * | --- | --- |
+   * | customer | the buyer |
+   * | administrator impersonating a customer | that customer |
+   * | API key, worker, other system context | the system |
+   * | administrator without an impersonation, `withSystemScopeActingFor` included | — `403 FORBIDDEN`, no `details`, no order |
+   *
+   * The port places whatever the basket holds and checks no line against an
+   * administrator's product visibility category, so an administrator orders
+   * through `POST /api/v1/admin/orders`, which does. The refusal is the port's
+   * own authorisation: it holds whatever the state of `product_visibility_rules`,
+   * and `ctx.impersonatorAdminUserId` does not lift it.
    *
    * **The payer** is `request.payerOrganizationId`, validated by
    * `related_payers` inside the placement exactly as at checkout, never
@@ -2314,7 +2330,7 @@ export interface OrderCommandPort {
    * together with a billing override among it) is refused
    * `422 VALIDATION_FAILED`; every other refusal is the checkout's, with its
    * status and code, and writes nothing. Every refusal, a `422
-   * VALIDATION_FAILED` included, removes the working basket
+   * VALIDATION_FAILED` and the `403` above included, removes the working basket
    * `options.workingBasketId` named. No permission is checked, and `ctx`
    * is taken as the caller states it: the caller vouches that the customer
    * account belongs to the Organization and may order for it.

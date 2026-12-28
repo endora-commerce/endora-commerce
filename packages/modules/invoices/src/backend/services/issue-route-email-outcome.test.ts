@@ -94,6 +94,7 @@ function buildDeps(dispatcher: InvoiceEmailDispatcher): InvoicesAdminDeps {
     requireAdmin: () => async () => undefined,
     invoiceService: { issueWithOutcome: vi.fn(async () => ({ detail: DETAIL })) } as unknown as InvoiceService,
     documents: { render: async () => { throw new Error('not rendered in this test'); } },
+    proformaOnOrder: { missingFor: async () => [] },
     emailDispatcher: dispatcher,
     // `specs/110-instance-repository/` T118c — required, because the module
     // resolves the platform's `adminContextResolver` itself and no composition

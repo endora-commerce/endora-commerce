@@ -39,6 +39,7 @@
   "cache.namespace.carts.label": "Cart pricing",
   "cache.namespace.carts.description": "Cached cart re-pricing snapshots.",
   "page.title": "Settings",
+  "page.readOnly": "You can view these settings but not change them. Changing them takes the permission to edit settings.",
   "groups.page.title": "Setting groups",
   "groups.newGroup.title": "New group",
   "groups.newGroup.codePlaceholder": "code (snake_case)",

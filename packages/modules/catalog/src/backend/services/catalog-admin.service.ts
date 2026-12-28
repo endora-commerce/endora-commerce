@@ -36,8 +36,8 @@ export interface CatalogEvents extends Record<string, EventBase> {
   'product.updated.v1': EventBase & { productId: string; changedFields: string[] };
   'product.archived.v1': EventBase & { productId: string };
   /**
-   * `formerUrlKeys` (feature 163, T155 CACHE-1) — the redirect keys and former Global keys the deletion
-   * removed, so a subscriber dropping the product's cached pages can still name them.
+   * `formerUrlKeys` (feature 163, T155 CACHE-1) — the redirect keys, former Global keys and channel keys
+   * (issue #3532) the deletion removed, so a subscriber dropping the product's cached pages can still name them.
    */
   'product.deleted.v1': EventBase & { productId: string; formerUrlKeys?: string[] };
   'attribute.updated.v1': EventBase & {
@@ -175,6 +175,7 @@ import { HttpError } from '@endora-commerce/platform/http';
 import { assertMergeWritable } from '@endora-commerce/platform/tenancy';
 import { Category } from '../entities/category.entity.js';
 import { Product } from '../entities/product.entity.js';
+import { ProductUrlKey } from '../entities/product-url-key.entity.js';
 import { ProductUrlRedirect } from '../entities/product-url-redirect.entity.js';
 import { allocateFreeSlug } from './url-key.service.js';
 import { currentCategorySlug } from './category-former-slugs.js';
@@ -1956,22 +1957,30 @@ export class CatalogAdminService {
           name: product.name,
           deletedAt: product.deletedAt ?? null,
         };
-        // Feature 163 (FR-072) — a deleted product's old URL keys stop redirecting.
-        const urlRedirects = (await em.find(ProductUrlRedirect, { productId: id })).map((row) => ({
-          id: row.id,
-          languageCode: row.languageCode ?? null,
-          key: row.key,
-        }));
-        if (urlRedirects.length > 0) await em.nativeDelete(ProductUrlRedirect, { productId: id });
         const formerSlugs = await dropFormerProductSlugs(em, id);
         product.deletedAt = new Date();
         // Issue #693 — the variants are deleted with their product, at the same instant, so
         // their SKUs are freed with the product's: uniqueness holds among live rows only.
         await em.nativeUpdate(ProductVariant, { parentProductId: id, deletedAt: null }, { deletedAt: product.deletedAt });
         await em.flush();
+        // Feature 163 (FR-072) — a deleted product's old URL keys stop redirecting. Issue #3532 — its
+        // keys on sales channels are free for another product; the Global key stays taken. After the
+        // flush: a key write that holds the product's row has committed what it wrote by then.
+        const urlRedirects = (await em.find(ProductUrlRedirect, { productId: id })).map((row) => ({
+          id: row.id,
+          languageCode: row.languageCode ?? null,
+          key: row.key,
+        }));
+        if (urlRedirects.length > 0) await em.nativeDelete(ProductUrlRedirect, { productId: id });
+        const urlKeys = (await em.find(ProductUrlKey, { productId: id })).map((row) => ({
+          channelId: row.salesChannelId,
+          languageCode: row.languageCode ?? null,
+          key: row.key,
+        }));
+        if (urlKeys.length > 0) await em.nativeDelete(ProductUrlKey, { productId: id });
         return {
-          result: { id: product.id, formerUrlKeys: [...new Set([...urlRedirects.map((row) => row.key), ...formerSlugs])] },
-          before: { ...stateBefore, urlRedirects },
+          result: { id: product.id, formerUrlKeys: [...new Set([...urlRedirects, ...urlKeys].map((row) => row.key).concat(formerSlugs))] },
+          before: { ...stateBefore, urlRedirects, urlKeys },
           after: {
             ...stateBefore,
             deletedAt: product.deletedAt?.toISOString() ?? null,

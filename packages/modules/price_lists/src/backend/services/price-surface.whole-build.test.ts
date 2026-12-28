@@ -45,6 +45,7 @@ interface FakeProfile {
   markedAt: string | null;
   generation: number;
   revision: number;
+  typesStored: boolean;
 }
 
 interface FakeRow {
@@ -135,6 +136,7 @@ function harness(options: Options): Harness {
     markedAt: null,
     generation: 0,
     revision: 0,
+    typesStored: false,
   });
   let state: State = {
     profiles: [
@@ -184,9 +186,9 @@ function harness(options: Options): Harness {
           };
         });
     }
-    if (/^select "id", "state", "serving_generation", "revision" from "price_profiles"/.test(s)) {
+    if (/^select "id", "state", "serving_generation", "revision", "product_types_stored" from "price_profiles"/.test(s)) {
       const p = byKey(params[3]);
-      return p ? [{ id: p.id, state: p.state, serving_generation: p.generation, revision: p.revision }] : [];
+      return p ? [{ id: p.id, state: p.state, serving_generation: p.generation, revision: p.revision, product_types_stored: p.typesStored }] : [];
     }
     if (/^insert into "price_profiles"/.test(s)) {
       if (!byKey(params[4])) {
@@ -265,17 +267,20 @@ function harness(options: Options): Harness {
     if (/from "pg_class"/.test(s)) return [{ reltuples: 1_000_000 }];
     if (/^analyze/.test(s)) return [];
     if (/^update "price_profiles" set "state" = 'ready'/.test(s)) {
-      const p = byId(params[2])!;
+      const p = byId(params[3])!;
       p.state = 'ready';
       p.generation = Number(params[0]);
       p.revision += 1;
-      p.stale = p.stale && p.markedAt !== (params[1] ?? null);
+      p.typesStored = params[1] === true;
+      p.stale = p.stale && p.markedAt !== (params[2] ?? null);
       log.push(`swap:${p.id}`);
       return [];
     }
     if (/^update "price_profiles" set "revision" = "revision" \+ 1/.test(s)) {
-      byId(params[0])!.revision += 1;
-      log.push(`refresh:${String(params[0])}`);
+      const p = byId(params[1])!;
+      p.revision += 1;
+      p.typesStored = p.typesStored && params[0] === true;
+      log.push(`refresh:${p.id}`);
       return [];
     }
     if (/^delete from "price_profile_stale_products" where "id" = any/.test(s)) {

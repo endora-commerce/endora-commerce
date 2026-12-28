@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FilterQuery } from '@mikro-orm/core';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
@@ -7,6 +8,8 @@ import {
   type AdminInvoiceListResponse,
   type DeferredInvoiceResponse,
   type DocumentRenderPort,
+  type InvoiceEmailOnIssueResponse,
+  type ProformaOnOrderResponse,
   isUuidShape,
   issueInvoiceRequestSchema,
   sendInvoiceEmailRequestSchema,
@@ -15,7 +18,9 @@ import {
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import { Invoice } from './entities/invoice.entity.js';
+import { NOT_PROFORMA_PLACEHOLDER } from './services/proforma.js';
 import type { DeferredInvoices } from './services/deferred-invoices.js';
+import type { ProformaOnOrder } from './services/proforma-on-order.js';
 import { orgInScope, withSystemScope } from '@endora-commerce/platform/tenancy';
 import { invoiceOwnerOrganizationId } from './services/invoice-owner.js';
 import type { InvoiceService } from './services/invoice-service.js';
@@ -35,7 +40,7 @@ import {
 export interface InvoiceEmailDispatcher {
   dispatch(
     invoiceId: string,
-    opts?: { mode?: 'attachment' | 'link'; messageId?: string },
+    opts?: { mode?: 'attachment' | 'link'; resend?: boolean },
   ): Promise<InvoiceEmailDispatchResult>;
   sendOnIssueEnabled(salesChannelId: string | null): Promise<boolean>;
 }
@@ -53,6 +58,7 @@ export interface InvoicesAdminDeps {
   invoiceService: InvoiceService;
   /** Issue #2903 — the automatic invoices that wait for a return to be settled. */
   deferredInvoices: Pick<DeferredInvoices, 'find'>;
+  proformaOnOrder: Pick<ProformaOnOrder, 'missingFor'>;
   /** `document_templates`' render port (`specs/152-compare-pdf-template/`). */
   documents: Pick<DocumentRenderPort, 'render'>;
   /**
@@ -135,13 +141,14 @@ export async function registerInvoicesAdminRoutes(
       // out-of-scope row never shortens a page, never ends the walk early, and
       // never becomes the cursor, which is always the last row answered.
       const batch = limit + 1;
+      const listed: FilterQuery<Invoice>[] = [where, NOT_PROFORMA_PLACEHOLDER];
       const visible: Invoice[] = [];
       const businessIdByOrder = new Map<string, string>();
       let position: InvoiceListPosition | null = after;
       for (;;) {
         const rows: Invoice[] = await em.find(
           Invoice,
-          position ? { $and: [where, afterPosition(position)] } : where,
+          { $and: position ? [...listed, afterPosition(position)] : listed },
           { orderBy: { issuedAt: 'desc', id: 'desc' }, limit: batch },
         );
         visible.push(...(await scoped(rows, businessIdByOrder, organizationFilter)));
@@ -220,6 +227,34 @@ export async function registerInvoicesAdminRoutes(
     },
   );
 
+  // Whether issuing a document for the order sends the customer an e-mail: the panel says it before
+  // it issues a proforma (issue #3448).
+  app.get<{ Params: { orderId: string } }>(
+    '/api/v1/admin/orders/:orderId/invoices/email-on-issue',
+    { preHandler: requireAdmin('invoices:write') },
+    async (request): Promise<InvoiceEmailOnIssueResponse> => {
+      const order = isUuidShape(request.params.orderId) ? await orderReadPort.findById(request.params.orderId) : null;
+      if (!order || !(await orgInScope(order.organizationId ?? ''))) {
+        throw new HttpError(404, ERROR_CODES.ORDER_NOT_FOUND, 'Order not found.');
+      }
+      return { data: { enabled: await deps.emailDispatcher.sendOnIssueEnabled(order.salesChannelId ?? null) } };
+    },
+  );
+
+  // Issue #3448 — why the shop, which issues proformas by itself, issued none for the order.
+  app.get<{ Params: { orderId: string } }>(
+    '/api/v1/admin/orders/:orderId/proforma-on-order',
+    { preHandler: requireAdmin('invoices:read') },
+    async (request): Promise<ProformaOnOrderResponse> => {
+      const order = isUuidShape(request.params.orderId) ? await orderReadPort.findById(request.params.orderId) : null;
+      if (!order || !(await orgInScope(order.organizationId ?? ''))) {
+        throw new HttpError(404, ERROR_CODES.ORDER_NOT_FOUND, 'Order not found.');
+      }
+      const missing = await deps.proformaOnOrder.missingFor(order);
+      return { data: missing.length > 0 ? { missing } : null };
+    },
+  );
+
   // Issue an invoice/proforma for an order -------------------------------
   app.post<{ Params: { orderId: string } }>(
     '/api/v1/admin/orders/:orderId/invoices',
@@ -295,12 +330,11 @@ export async function registerInvoicesAdminRoutes(
       // The reason word is unchanged — it was `email_not_configured` until
       // issue #149, an eighth word for one of the seven reasons a caller can
       // translate.
-      const messageId = `invoice_issued:${request.params.id}:resend:${Date.now()}`;
       // Issue #103 — the operator asked for this send explicitly, so the reason
       // it did not happen belongs in the answer rather than only in the log.
       const result = await deps.emailDispatcher.dispatch(request.params.id, {
         ...(body.mode ? { mode: body.mode } : {}),
-        messageId,
+        resend: true,
       });
       return {
         data: result.sent ? { ok: true } : { ok: false, reason: result.reason },
