@@ -396,6 +396,8 @@ export const commerce = defineMessages({
       'Product {sku} is sold in variants. Open its product page, choose a variant and add it from there.',
     'commerce.errorFigures.PRODUCT_VARIANT_NOT_FOUND':
       'The chosen variant of product {sku} is no longer available. Open the product page and choose another one.',
+    'commerce.errorFigures.PROMOTION_USAGE_LIMIT_REACHED':
+      'A promotion in your cart has reached its usage limit, so the order was not placed. The order now costs {total}. You can place it again at this price.',
     'commerce.errorFigures.PRODUCT_BELOW_MINIMUM_QUANTITY':
       'A product is below its minimum order quantity ({count} pcs). Increase the quantity and try again.',
     'commerce.errorFigures.PACKAGING_UNIT_BELOW_MINIMUM_QUANTITY':
@@ -810,6 +812,8 @@ export const commerce = defineMessages({
       'Produkt {sku} ma warianty. Otwórz jego stronę, wybierz wariant i dodaj go stamtąd.',
     'commerce.errorFigures.PRODUCT_VARIANT_NOT_FOUND':
       'Wybrany wariant produktu {sku} nie jest już dostępny. Otwórz stronę produktu i wybierz inny.',
+    'commerce.errorFigures.PROMOTION_USAGE_LIMIT_REACHED':
+      'Promocja w Twoim koszyku osiągnęła limit użyć, więc zamówienie nie zostało złożone. Zamówienie kosztuje teraz {total}. Możesz je złożyć ponownie w tej cenie.',
     'commerce.errorFigures.PRODUCT_BELOW_MINIMUM_QUANTITY':
       'Ilość produktu jest poniżej minimalnej ilości zamówienia ({count} szt.). Zwiększ ilość i spróbuj ponownie.',
     'commerce.errorFigures.PACKAGING_UNIT_BELOW_MINIMUM_QUANTITY':
