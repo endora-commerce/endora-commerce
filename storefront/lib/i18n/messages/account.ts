@@ -912,6 +912,8 @@ export const account = defineMessages({
     'account.quote.lineDescriptionLabel': "Seller's note:",
     'account.quoteRequest.totals.net': 'Net total',
     'account.quoteRequest.totals.vat': 'VAT ({rate}%)',
+    'account.quoteRequest.totals.vatMayChange':
+      'VAT is shown for your organization. On the order it may change with the billing address or the payer.',
     'account.quoteRequest.totals.gross': 'Gross total',
     'account.quoteRequest.history': 'Change history',
     'account.quoteRequest.event.created': 'Request created',
@@ -1955,6 +1957,8 @@ export const account = defineMessages({
     'account.quote.lineDescriptionLabel': 'Opis od sprzedawcy:',
     'account.quoteRequest.totals.net': 'Suma netto',
     'account.quoteRequest.totals.vat': 'VAT ({rate}%)',
+    'account.quoteRequest.totals.vatMayChange':
+      'VAT podano dla Twojej organizacji. W zamówieniu może się zmienić w zależności od adresu rozliczeniowego lub płatnika.',
     'account.quoteRequest.totals.gross': 'Suma brutto',
     'account.quoteRequest.history': 'Historia zmian',
     'account.quoteRequest.event.created': 'Utworzono zapytanie',

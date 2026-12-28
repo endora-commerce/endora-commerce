@@ -443,12 +443,11 @@ shared with the customer.
 - the **payer** — the Organization that pays (`payerOrganizationId`).
 
 **Payer candidates and the preset.** The payer is one of the branch's candidates, in this order:
-its payer links from `related_payers` that are usable on the quote's channel now, the head office
-(when the branch is not the root itself), and the branch. One usable link presets the payer to
-it; several links leave the payer empty for the operator to pick (an operator's create then has to
-name one, `422 RFQ_PAYER_REQUIRED`); no link presets the head office (the branch, for a root).
-Organizations between the branch and the root are never candidates. With `related_payers` off,
-there are no links. `GET /api/v1/admin/quote-requests/party-candidates` lists the candidates, the
+its payer links from `related_payers` that are usable on the quote's channel now, and the branch.
+One usable link presets the payer to it; several links leave the payer empty for the operator to
+pick (an operator's create then has to name one, `422 RFQ_PAYER_REQUIRED`); no link presets the
+branch. A head office pays for a branch only through a payer link, as on any order: without one it
+is not a candidate (issue #3309). With `related_payers` off, there are no links. `GET /api/v1/admin/quote-requests/party-candidates` lists the candidates, the
 contacts and the preset for the create and change screens, and
 `GET /api/v1/admin/quote-requests/branch-search` finds a branch by name or tax ID across the trees
 the representative reaches. Both need `rfqs:handle`.
@@ -459,10 +458,28 @@ approval of a customer's request — and is never changed afterwards except by a
 merge. A payer that has stopped being a candidate is refused at that moment
 (`422 RFQ_PAYER_NOT_CANDIDATE`, token `stale`) until the operator picks a current one.
 
+**Who pays for the order.** An order placed from the quote is paid by the payer the quote names. The
+checkout keeps that payer and offers no other, and an order naming another payer, or none, is
+refused (`422 QUOTE_PAYER_NOT_USABLE`, token `mismatch`). When the named payer cannot pay now, the
+order is stopped and the checkout says what to do:
+
+| Token | When | The buyer is told |
+| --- | --- | --- |
+| `not_usable` | The payer has no usable link to the buyer any more, is a head office named without a link, or `related_payers` is off. | To contact the seller. |
+| `not_permitted` | The buyer's role does not allow ordering with a payer. | To ask a person whose role does. |
+| `choose_in_cart` | The basket is bought for a different payer than the quote's, or the link is on the payer's terms and the basket is not bought for it. | To choose *Buying for* in the basket. |
+
+`POST /api/v1/orders/preview-total` answers the same beforehand as `quotePayer`. A quote that names
+no payer — one from before quotes had a payer, or with several links and none picked — leaves the
+choice to the buyer, as on any order. A payer cannot be changed once it is fixed, so for a stopped
+order add the payer link, or make a new quote from this one with the right payer.
+
 **Changing the parties.** `PATCH /api/v1/admin/quote-requests/:id/parties` (`rfqs:handle`,
 `If-Match`) takes `customerAccountId`, `organizationId` and `payerOrganizationId`, at least one. It
 runs the hookable Command `quote_request.change_parties` and answers the admin detail. The branch
-changes only on an unshared quote and only to a branch assigned to the quote's channel; the payer
+changes only on an unshared quote and only to a branch assigned to the quote's channel, for which
+the quote's payer may pay too — so a draft whose branch pays for itself does not move to a sister
+branch, and that branch needs a new quote; the payer
 changes only while it is not fixed, or fills an empty one; the contact changes while the quote is
 open, and on an `Approved` quote only from a contact who is not a member of the branch (a
 head-office account, an account that left the branch, or a deleted one) to an eligible member of
@@ -928,7 +945,9 @@ rules, which can differ between product types. A line added while editing has a
 rate once the change is saved; until then its section shows the net only. Once it became an order, it shows
 the rates stored on that order's lines, also when the VAT status or a tax rule
 changes later: in the buyer's and the administrator's detail and list replies
-and in the PDF. Where the lines have several rates, the detail prints a VAT
+and in the PDF. The order's own VAT follows its payer and billing address,
+which the customer page, the admin detail and the built-in PDF layout say under
+the totals. Where the lines have several rates, the detail prints a VAT
 row per rate. When the whole order has one rate, that rate is also shown for a
 product the order no longer holds. Where the rates cannot be read — the order's
 lines are gone, a product of the quote is not in an order with several rates, or

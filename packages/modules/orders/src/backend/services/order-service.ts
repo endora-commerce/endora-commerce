@@ -3,7 +3,6 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
   ORDER_STATUS_INITIAL,
-  ORDER_PAYMENT_STATUS_CHANGED_EVENT,
   accountMessageLanguage,
   compareDecimals,
   lineAmountHalfUp,
@@ -42,6 +41,7 @@ import {
 import type { EventBase, EventBus } from '@endora-commerce/platform/events';
 import { HttpError } from '@endora-commerce/platform/http';
 import {
+  effectiveState,
   ModuleDisabledError,
   rethrowIfModuleDisabled,
 } from '@endora-commerce/platform/kernel';
@@ -56,6 +56,7 @@ import { orderEmailLanguage } from './order-email-language.js';
 import type { AuditPort, PlatformLogger } from '@endora-commerce/platform/kernel';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { withCallerOptions, type CallerOptions } from '../commands/caller-options.js';
+import { announcePaymentStatusChange } from './payment-status-announcement.js';
 import { makeOrderPaymentStatusTransitionCommand } from '../commands/order-payment-status-transition.command.js';
 import { getTenantContext, withSystemScope } from '@endora-commerce/platform/tenancy';
 import { NoSystemDefaultChannel } from '@endora-commerce/platform/kernel';
@@ -147,6 +148,7 @@ import {
   carryQuoteGrouping,
   type OrderLineGroupingInput,
 } from '../domain/quote-line-groups.js';
+import { namesQuotePayer, quotePayerOf, quotePayerRefusalFor, type QuotePayer } from '../domain/quote-payer.js';
 import { quoteSourceHonoursExemptions } from '../domain/quote-source-exemption.js';
 import {
   judgeQuoteCommitments,
@@ -206,6 +208,7 @@ import type {
   PaymentMethodRecord,
   OrderPreviewTotalResponse,
   QuoteCommitmentRefusal,
+  QuotePayerRefusal,
   QuoteRequestLineRecord,
   ProductDisplayModePort,
   QuoteRequestReadPort,
@@ -1654,6 +1657,32 @@ export class OrderService {
     return { organizationId: ctx.organizationId, customerGroupId: await this.resolveCustomerGroupId(ctx.customerAccountId, org) };
   }
 
+  /**
+   * Issue #3309 — why the payer a quote names cannot pay for its order now, or `null`. Judged by
+   * the rule of any order's payer ({@link #vouchPayer}); without `related_payers` nothing can
+   * vouch for one, so the order is stopped rather than placed on the buyer.
+   */
+  async #quotePayerRefusal(
+    ctx: CustomerContext,
+    quotePayer: QuotePayer,
+    salesChannelId: string,
+    cart: Pick<CartRecord, 'buyingForOrganizationId' | 'buyingForTerms'> | null,
+    tx?: EntityManager,
+  ): Promise<QuotePayerRefusal | null> {
+    if (quotePayer.payerOrganizationId !== null && !effectiveState.isPresent('related_payers')) return 'not_usable';
+    try {
+      if (quotePayer.payerOrganizationId !== null) {
+        await this.#vouchPayer(ctx, quotePayer.payerOrganizationId, undefined, salesChannelId, cart, tx);
+      }
+      assertCartContextNamed(cart, quotePayer.payerOrganizationId);
+      return null;
+    } catch (error) {
+      rethrowIfModuleDisabled(error);
+      if (!(error instanceof HttpError) || error.code !== ERROR_CODES.RELATED_PAYER_NOT_USABLE) throw error;
+      return quotePayerRefusalFor((error.details as { reason?: unknown } | undefined)?.reason);
+    }
+  }
+
   async #vouchPayer(
     ctx: CustomerContext,
     payerOrganizationId: string,
@@ -1770,6 +1799,8 @@ export class OrderService {
     currency: string;
     belowMinimumLines: OrderPreviewTotalResponse['belowMinimumLines'];
     quoteCommitmentRefusal: QuoteCommitmentRefusal | null;
+    /** Issue #3309 — the payer the quote names, and why placement stops the order for it; `null`: no rule. */
+    quotePayer: (QuotePayer & { refusal: QuotePayerRefusal | null }) | null;
   }> {
     // `cartReadPort` reads and prices the preview snapshot (D-169). Only
     // placement passes its transaction to `cartPlacementApply`.
@@ -1874,6 +1905,11 @@ export class OrderService {
       items,
       quoteSource.quoteRequest,
     );
+    // Issue #3309 — the payer the quote names, and whether placement will stop the order for it.
+    const quotePayer = quotePayerOf(quoteSource);
+    const quotePayerRefusal = quotePayer
+      ? await this.#quotePayerRefusal(ctx, quotePayer, basketChannelId, cart)
+      : null;
     // Placement owns the drift refusal and refresh. Preview uses the same
     // pricing answer without writing: only confirmed snapshots can cause a
     // line-currency refusal, but its details still describe the stored basket.
@@ -1969,6 +2005,7 @@ export class OrderService {
       currency: totals.currency,
       belowMinimumLines,
       quoteCommitmentRefusal,
+      quotePayer: quotePayer && { payerOrganizationId: quotePayer.payerOrganizationId, refusal: quotePayerRefusal },
     };
   }
 
@@ -2621,6 +2658,17 @@ export class OrderService {
         // `specs/182-related-payers/` — a named payer is vouched for inside this
         // transaction (FR-068: nothing is reserved or written before), and its billing
         // address comes from the payer, through the policy port (FR-063).
+        //
+        // Issue #3309 — an order placed from a quote is paid by the payer the quote names. A
+        // payer it names that cannot pay now stops the order, and is said before a mismatch:
+        // reloading the checkout would not help that buyer.
+        const quotePayer = quotePayerOf(quoteSource);
+        if (quotePayer) {
+          const refusal = await this.#quotePayerRefusal(ctx, quotePayer, orderChannel.id, cart, tx);
+          if (refusal !== null || !namesQuotePayer(quotePayer, req.payerOrganizationId)) {
+            throw quotePayerNotUsable(refusal ?? 'mismatch');
+          }
+        }
         const payer = req.payerOrganizationId
           ? await this.#vouchPayer(ctx, req.payerOrganizationId, req.billingAddressId, orderChannel.id, cart, tx)
           : null;
@@ -3769,24 +3817,7 @@ export class OrderService {
       ),
     );
 
-    // `specs/215-product-reviews/` §1d (review S3) — announced here, once
-    // `run` has returned: a Command has no after-commit step of its own, so a
-    // refused or rolled-back change, which makes `run` throw, announces
-    // nothing. A request for the status the order already has moved nothing
-    // and announces nothing either. Ids, both statuses and the kind of the
-    // ambient actor — never the actor's id.
-    if (from !== order.paymentStatus) {
-      this.events.emit(ORDER_PAYMENT_STATUS_CHANGED_EVENT, {
-        eventId: randomUUID(),
-        occurredAt: new Date().toISOString(),
-        orderId: order.id,
-        organizationId: order.organizationId,
-        salesChannelId: order.salesChannelId,
-        from,
-        to: order.paymentStatus,
-        actor: getTenantContext()?.actor.kind === 'admin' ? 'admin' : 'system',
-      });
-    }
+    announcePaymentStatusChange(this.events, order, from);
 
     if (owes && this.transitionEffects) {
       try {
@@ -3930,6 +3961,13 @@ function paymentMethodNotActive(paymentMethodId: string): HttpError {
     'Payment method is not active.',
     { paymentMethodId },
   );
+}
+
+/** Issue #3309 — an order placed from a quote names another payer than the quote, or that payer cannot pay now. */
+function quotePayerNotUsable(token: QuotePayerRefusal | 'mismatch'): HttpError {
+  return new HttpError(422, ERROR_CODES.QUOTE_PAYER_NOT_USABLE, 'The payer named on the quote cannot pay for this order.', {
+    code: token,
+  });
 }
 
 /**

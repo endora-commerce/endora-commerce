@@ -283,7 +283,7 @@ export interface FillPartiesResult {
  * `quote_request.fill_parties` — the one-time fill of a quote that exists at the upgrade
  * (`specs/199-quote-request-parties/` FR-013, research R-14, data-model I-3; T041). The branch and
  * contact are the quote's own columns already; this sets the empty payer to the branch's preset
- * (FR-001: one linked payer; else the root or the branch when no link exists), read from the tree
+ * (FR-001: one linked payer; else the branch when no link exists), read from the tree
  * and the payer links of the day of the fill.
  *
  * - A system actor: the `parties-filled` entry names no administrator.

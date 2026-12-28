@@ -1431,6 +1431,10 @@ export function RfqDetail(): ReactNode {
                       </tfoot>
                     ) : null}
                   </Table>
+                  {/* Issue #3309 — the order's own VAT once it is one; until then it follows who pays and where. */}
+                  {vatRows.length > 0 && rfq.status !== 'Completed' ? (
+                    <p className="mt-2 text-sm text-muted-foreground">{tPdf('detail.vatMayChange')}</p>
+                  ) : null}
                 </Section>
                 {/* Feature 055 — operator-defined custom fields for this quote request. */}
                 {!isTerminal ? (

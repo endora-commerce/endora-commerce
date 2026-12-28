@@ -5669,6 +5669,22 @@
         }
       }
     },
+    "/api/v1/admin/orders/{id}/refund-mark": {
+      "delete": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/orders/{id}/reorder": {
       "post": {
         "responses": {

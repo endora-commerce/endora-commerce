@@ -21,6 +21,7 @@ describe('designation writes schedule a flag rebuild', () => {
           requested.push(code);
         },
       },
+      websiteRulesCurrent: async () => true,
     });
     return { svc, requested };
   }

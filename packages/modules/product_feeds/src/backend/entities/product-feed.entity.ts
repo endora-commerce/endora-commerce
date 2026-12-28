@@ -85,6 +85,21 @@ export class ProductFeed {
   @Property({ type: 'boolean', fieldName: 'enabled' })
   enabled: boolean = true;
 
+  /** Run before the schedule when a product starts or stops being sellable (issue #439). */
+  @Property({ type: 'boolean', fieldName: 'early_run_on_change' })
+  earlyRunOnChange: boolean = false;
+
+  /** The first change no run has picked up yet; cleared by the next run's claim. */
+  @Property({ type: 'datetime', fieldName: 'change_waiting_since', nullable: true })
+  changeWaitingSince?: Date | null;
+
+  @Property({ type: 'datetime', fieldName: 'change_last_at', nullable: true })
+  changeLastAt?: Date | null;
+
+  /** When the last early run was started; the next one keeps its distance from it. */
+  @Property({ type: 'datetime', fieldName: 'early_run_started_at', nullable: true })
+  earlyRunStartedAt?: Date | null;
+
   /** SHA-256 hex of the access token; the plaintext is never stored (`api_keys` precedent). */
   @Property({ type: 'string', length: 64, columnType: 'char(64)', fieldName: 'token_hash', nullable: true })
   tokenHash?: string | null;

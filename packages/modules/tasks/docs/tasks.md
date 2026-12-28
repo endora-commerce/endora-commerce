@@ -342,7 +342,8 @@ other change to a task, needs only the permission to change tasks.
 
 **History.** Every change of a task — its fields, assignees, status, priority,
 tags, parent, links, attachments, reminders, comments edited or deleted,
-publication and privacy — is recorded with who did it and when, and the task's
+publication and privacy — is recorded with who did it and when (*Customer*,
+without a name, for a change a customer made), and the task's
 history lists them, newest first. The history records the length of a
 description, never its text. A project the task has left, and you may not see,
 is not named in it.
