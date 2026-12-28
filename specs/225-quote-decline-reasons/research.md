@@ -1,6 +1,6 @@
 # Research: Quote decline reasons and customer change requests
 
-**Measured on** `origin/master` `339b63960e`, release `0.117.0`. Shorthands: `CT` = `packages/contracts/src`,
+**Measured on** `origin/master` `339b63960e`, release `0.117.0`, and compared again with master on 2026-12-28 (*Drift*, at the end). Shorthands: `CT` = `packages/contracts/src`,
 `QR` = `packages/modules/quote_requests/src`, `CRM` = `packages/modules/crm/src/backend`,
 `PJ` = `packages/modules/projects/src`. Prior specs are cited by number.
 
@@ -35,9 +35,9 @@ a list with no closed alias. `QuoteRequestStatus` and `RfqStatus` do not change 
 the port's `cancel` input only gain optional members, which the surface allows.
 
 **Fallback.** T013 runs `check:release-intent -- --since v0.117.0` twice: with the two members only, then with the
-markers too. A violation from the members: the markers ship alone in the next release and PR 2 waits for its tag. PR 4
-is then split: the decline window goes on after PR 1 and 3, PR 5 follows it, and *Ask for a change* waits with PR 2. A
-violation only from the markers: ship the members without them.
+markers too. A violation from the members: the markers ship alone in the next release and PR 2 waits for its tag. PR 4 and 8
+are then split: their decline and cancel windows go on after PR 1 and 3, PR 5 follows both, and *Ask for a change* with its panel
+waits with PR 2. A violation only from the markers: ship the members without them.
 
 *Rejected:* announcing first anyway. It delays the feature one release for a rule that does not apply.
 
@@ -64,8 +64,10 @@ would touch `projects`, which spec 223 is changing. A setting holding a list: no
 
 **Decision.** The check runs inside the decline or cancel Command.
 
+0. The refusals that are about the quote, in the order of R-05: not found first.
 1. If the path requires a reason, or the input names one, take
-   `pg_advisory_xact_lock_shared('quote_requests.decline_reasons')`.
+   `pg_advisory_xact_lock_shared(hashtextextended('quote_requests.decline_reasons', 0))`, the repository's key pattern
+   (`QR/backend/services/quote-request-list-view-service.ts` 210).
 2. Read the named reason and whether an active one exists. Named but unknown or archived:
    `422 RFQ_DECLINE_REASON_UNAVAILABLE`. None named, one is active and the path requires it:
    `422 RFQ_DECLINE_REASON_REQUIRED`.
@@ -74,7 +76,8 @@ would touch `projects`, which spec 223 is changing. A setting holding a list: no
 Every write to the list takes the same lock exclusively. A decline therefore sees the list before or after
 an add or an archive, never halfway, and the reason it names cannot be deleted under it. **Order: list
 lock, then quote row.** List writes never lock a quote row: a delete runs only when no quote names the
-reason, so the foreign key finds no row to lock. `read committed` gives the statement after the lock a
+reason, so the foreign key finds no row to lock. That count reads **past the tenant filter and the visibility setting** (system scope): a reason
+used only by quotes the list manager may not see is still in use, and the foreign key would refuse anyway with a 500. `read committed` gives the statement after the lock a
 fresh snapshot. Declines do not block each other.
 
 **Who requires.** A flag of the Command, `requireDeclineReason`, set by the two HTTP paths and ignored for
@@ -92,7 +95,10 @@ These are all the writers of `Canceled`: `quote-request-buyer-commands.ts` 553 a
 `quote-request-admin-commands.ts` 380. The port runs the second one.
 
 **Release safety.** The flag is turned on for each HTTP path by the pull request that ships that path's
-picker (plan, *Delivery*). Until then the path accepts and stores a reason without requiring one.
+picker (plan, *Delivery*). Until then the path accepts and stores a reason without requiring one. The screen that adds reasons comes last, after
+both flags are on (FR-066, DR-19), so there is never an installation with a reason and a window that cannot send one.
+
+**`reasonCode` as input** is `^[a-z0-9_]{1,64}$`, the database check. Anything else is a `400` and never reaches SQL or a log.
 
 *Rejected:* a check in the route or service before the Command (an add in between is missed); `for share`
 on the reason row alone (it does not see a reason being *added*); a check constraint (it cannot ask the list).
@@ -114,11 +120,18 @@ admin*). One function and one SQL fragment say so, and every reader uses them.
 | Event | Writer | Effect |
 | --- | --- | --- |
 | revision | `quote-request-admin-commands.ts`, modify (716) | clears; awaits already set there |
-| shared quote that keeps this one open | new child Command in `share-command.ts` | clears, awaits, `version + 1` |
+| shared quote that keeps this one open | new child Command in `share-command.ts`, only when the conditions below hold | clears, awaits, `version + 1` |
 | approve, cancel, decline | the admin and buyer Commands | the status ends it |
 | expiry | `rfq-expiry-worker.ts` 397 | the status ends it |
 | superseded | `supersede-command.ts` 48 | the status ends it |
 | order completes the quote | `order-completion-reactor.ts` 147 | the status ends it |
+
+**Keep-open share.** The share already locks both quotes in one statement, in id order. Its select also reads `change_requested_at`. The child Command
+`quote_request.end_change_request` runs only when all of these hold for the locked older quote: the choice is *keep open*; it is being changed; same
+Organization; the sharer reaches it and sees it under 222, by the judgement that *close* uses today. The child takes the row `for update` itself
+(already held in this transaction) and reads it again before it writes, so it is right on its own. In every other case nothing runs: no write, version, audit entry, event or refusal.
+So an unanswered *Pending* request stays unacceptable (US2.12), an *Approved* one stays approved, and a hidden one stays being changed
+with the share succeeding and saying nothing about it (US2.11).
 
 No transition leads from a closed or accepted status back to an open one, so SC-006 holds by construction.
 
@@ -136,12 +149,22 @@ still counts from the change request. Its validity date protects it as before.
 `respondToRevision` (`services/rfq-service.ts` 1141): the same finder (`findVisibleForCustomer`), the same
 people (no role permission guards accept or reject today), the same revision pin.
 
-Checks, in order, before the write and again on the locked row: visible, else 404; not superseded; open and
-awaiting an answer, else `409 RFQ_NO_OFFER_TO_CHANGE`; not being changed, else
-`409 RFQ_CHANGE_ALREADY_REQUESTED`; the revision the customer read, else `409 VERSION_CONFLICT`. A lapsed
+**Order of refusals, for decline, cancel, accept and change request (FR-065).**
+
+1. Not found: `404`, the same body for an unknown, malformed, unshared, foreign or (admin) 222-hidden id. Judged on a plain read before any lock,
+   as the share does since `dc3ada2421`.
+2. Superseded, then the status and the change-request state, then the version or revision the caller read.
+3. The list lock and the reason (R-03). Decline and cancel only.
+4. The quote row's lock, and points 1 and 2 again on the locked row.
+
+So a caller who may not see a quote learns neither its state, nor whether a change was requested, nor whether a reason is required. The body's own shape
+(`400`: an empty comment, a malformed code) is checked first, as on every route: it is the same for every id.
+
+For a change request point 2 reads: not superseded; open and awaiting an answer, else `409 RFQ_NO_OFFER_TO_CHANGE`; not being changed, else
+`409 RFQ_CHANGE_ALREADY_REQUESTED` (tested before *awaiting*, which is false then); the revision the customer read, else `409 VERSION_CONFLICT`. A lapsed
 validity date does not refuse.
 
-**Accept** gains one guard before its others: being changed, `409 RFQ_BEING_CHANGED`. It is needed because
+**Accept** gains one guard, after not found and superseded and before its others: being changed, `409 RFQ_BEING_CHANGED`. It is needed because
 `sellerHasOffered` (`rfq-service.ts` 1961) is true for every *Created from admin* quote, whatever awaits.
 Decline is not guarded.
 
@@ -149,22 +172,34 @@ Decline is not guarded.
 loser would answer `VERSION_CONFLICT`. As 219 did for superseded, `lockUnchangedRow` gains an option by
 which the customer's three answers read the locked row first and give its reason: being changed, already
 requested, or no longer open. The operator's stale save keeps `VERSION_CONFLICT` (FR-037): the change request
-bumped the version, and `If-Match` is compared.
+bumped the version, and `If-Match` is compared. **`If-Match` stays optional**: a save without it is accepted, ends the state and
+counts as the seller's answer. The Admin UI always sends it.
+
+**Against a keep-open share** both orders end well. The request first: the share waits for the row, finds it being changed and answers it. The share first,
+older quote awaiting: the share leaves the row as it is, and the waiting request then succeeds. The share first, older quote being changed: a request
+that read it before the commit is refused as already requested; one that reads it after is a new request with the next number.
+
+**Rate limit.** `request-change` takes the module's `preHandler` limiter of the draft edit (`QR/backend/routes.customer.ts` 39, 30 a minute per caller and
+quote): it carries free text and can be repeated after every answer. Accept and decline stay under the platform's limiter only: either ends the quote, so each
+succeeds once, and a refused one costs one read before any lock.
 
 *Rejected:* counting a change request as a revision (nothing in the offer changed); allowing accept (OQ-3).
 
 ## R-06 Who closed the quote
 
-**Decision.** Column `canceled_by` (`customer`, `admin`, null), written with *Canceled*. The migration fills
-it from the `canceled` event by the rule the read port uses today
-(`services/quote-request-read-port.ts` 183–215): the payload's `canceledBy`, else the actor. The read port
-then reads the column and falls back to the event only for a null.
+**Decision.** Column `canceled_by` (`customer`, `admin`, null), written with *Canceled*. One rule fills it for old quotes (data-model §5):
+the latest `canceled` event's valid `canceledBy`; else `admin` for an administrator actor, `customer` for a customer actor; else null.
+
+**The read port is aligned.** `quote-request-read-port.ts` 183–203 (`#records`) falls back to `admin` for an event that names nobody. It now reads the column, and for a
+null the event by the same rule, so it answers null there. This is compatible with the published contract: `QuoteRequestRecord.canceledBy` already
+is `'customer' | 'admin' | null` and optional (`CT/quote-requests.ts` 1772). Only its comment, "`null` while not cancelled", gains "or when it is not recorded".
+
+*What CRM does with the null.* `canceledTrigger` still answers `canceled` for a shared quote, so the card moves as before. `triggerReason` treats an unknown closer as a customer,
+so the text is stored and **no longer published**. 209 wrote that rule for this case, and it is the safe side. Such quotes are old and closed; only a sweep that catches one up is affected.
 
 **A row that has no answer.** `20260503T141344_quote_requests_workflow` turned the legacy status `rejected`
-into *Canceled* and wrote no event. For such a quote nothing says who closed it. **Default applied:** it
-stays null, matches neither *declined* nor *cancelled*, and is counted in the report's total and shown
-there as *closer not recorded*, only when there is one. So SC-003 holds and nothing is guessed. The product
-owner may prefer another reading (plan, *Open points*).
+into *Canceled* and wrote no event, and its event table allows an entry with no actor (190–191). Such a quote stays null (DR-18): it matches neither
+*declined* nor *cancelled*, the report counts it in the total under its own label, which is not a link, and the screens say that the quote was canceled without saying by whom.
 
 *Rejected:* filtering through the event table (a join per list read, and the payload is not indexed);
 calling all of them operator cancels (a guess).
@@ -227,15 +262,18 @@ file, as `192` did.
 - *Closed in a period*: `canceled_at`, `expired_at` or `superseded_at`, by status, in the half-open
   interval of the chosen days. The vocabulary calls all three closed; a report link adds the status.
 - *No reason given*: status *Canceled*, shared, `decline_reason_id` null.
+- *A reason*: status *Canceled* and the reason of that code. **An unknown code matches nothing**: the code is resolved first, and no row gives a condition that is false, never
+  `decline_reason_id is null`. After an order completes a cancelled quote the column stays, so the status is part of the condition.
 
 **Visibility (FR-043).** The list keeps its conditions: the tenant filter plus `quoteVisibilityWhere`
 (`rfq-admin-service.ts`, `listAll`). The report is raw SQL, which the tenant filter does not reach, so it adds
-the reach constraint and `quoteVisibilitySql(await quoteVisibility.current())` itself. A missing context
+the reach constraint and `quoteVisibilitySql(await quoteVisibility.current())` itself, in the form of `rfq-admin-service.ts` 548–560: `orgConstraintFor()`, and
+**when `reachesNoOrganization` holds, zeros without a query**, since an empty reach must never read as no restriction. A missing context
 throws. SC-003 is a test: the same reader, the same period, report total = list total.
 
 **Links.** The list opens on the scope *mine* unless the address says otherwise (`RfqList.tsx`, `scope` state) and
 today reads only `scope`, `status`, `sharing` and custom fields from the address. The new filters are read from
-the address too, and every report link carries `scope=all`.
+the address too, and every report link carries `scope=all` and `status=Canceled`. *Closer not recorded* has no link: no filter names those quotes.
 
 **Days.** `analytics.reporting_time_zone` through `reportingTimeZonePort`, `UTC` when `analytics` is off, as
 `CRM/services/reporting-time-zone.ts` does. The range arithmetic is written again here, as CRM and Projects
@@ -243,16 +281,18 @@ did, because a module may not import another's internals. New manifest edge: `no
 `degrades-without`, to `analytics`.
 
 **Cost.** The report is one grouped read through a partial index on `canceled_at` for shared cancelled
-quotes; the reasons are joined from a table of tens of rows. *Being changed* has a partial index. The
-other filters narrow an already indexed list. T048 records the plans.
+quotes; the reasons are joined from a table of tens of rows. *Being changed* has a partial index. The same index serves the list's period filter
+for shared *Canceled* quotes, and nothing else: a period over *Expired* or *Superseded*, or over unshared cancels, has no index of its own. T048
+measures the report and each of those with a **selective** period (one week of a history of years) on 100 000 quotes. Threshold: a case that scans the whole table and takes over
+200 ms gets a partial index on its own column in PR 6. None is added on a guess.
 
 *Rejected:* counts from history events (they hold several entries per quote, and an order may have
 completed it since); a cache or summary table (visibility differs per reader).
 
 ## R-12 The storefront's two sections
 
-**Decision.** `GET /api/v1/quote-requests` takes an optional `section=current|closed` with `page` and
-`pageSize`. With it, the answer is that page, `pagination` with the total, and `counts` of both sections.
+**Decision.** `GET /api/v1/quote-requests` takes an optional `section=current|closed`. With it, the answer is today's, narrowed to that section, plus
+`counts` of both sections.
 Without it the answer is today's, byte for byte (DR-13, SC-004). Both share one `where`
 (`rfq-service.ts`, `#listSummaries`), so visibility cannot differ. Pages: `/quote-requests` and
 `/quote-requests/closed`; a static segment wins over `[id]`, and an id is a uuid.
@@ -260,7 +300,9 @@ Without it the answer is today's, byte for byte (DR-13, SC-004). Both share one 
 *Closed* = *Canceled*, *Expired*, *Superseded*. *Current* = everything else, written as "not closed", so a
 status added later is shown first rather than hidden.
 
-*Rejected:* splitting in the storefront from the full list (it reads every quote to show one page); a
+**No pager.** FR-038 asks for sections, counts, addresses and empty sentences. Today's list is not paged, and each section is shorter than it. A pager is a change of its own.
+
+*Rejected:* splitting in the storefront from the full list (an API client gets no sections, and the open page reads both); a
 second endpoint (two places for one visibility rule).
 
 ## R-13 CRM: triggers that repeat
@@ -269,9 +311,19 @@ second endpoint (two places for one visibility rule).
 `crm_quote_trigger_outcomes_opportunity_trigger_unique (opportunity_id, trigger_code)`
 (`20261208T130308_crm_quote_led_mode.ts` 176). A customer may ask for a change many times.
 
-**Decision.** Column `occurrence int not null default 0`, and the unique index over
-`(opportunity_id, trigger_code, occurrence)`. Existing triggers use 0. The two new ones use the quote's
-`changeRequestNumber`.
+The code of today names that index in `on conflict ("opportunity_id", "trigger_code") where "outcome" <> 'skipped'` (`CRM/services/quote-trigger-outcomes.ts` 33). If the index is
+dropped or its columns change, every settled outcome of the old code fails: during a rolling deploy, and after a code rollback.
+
+**Decision.** A new table `crm_quote_change_outcomes` for the two repeating triggers, with `occurrence` = the quote's `changeRequestNumber` and
+a unique partial index over `(opportunity_id, trigger_code, occurrence)`. The existing table, its index and its statements do not change. The old
+code never reads or writes the new table, so both releases run on one schema, in either order, without a stop. `writeQuoteTriggerOutcome` and the two
+lookups choose the table by whether the trigger carries an occurrence.
+
+*Cost accepted:* two tables with one shape, and the ordering rule below reads both. A unique index cannot span them, so the opportunity's row lock is what orders them.
+
+*Rejected:* a column `occurrence` and a wider index in the existing table (breaks the old `on conflict`, and beside the old index a second occurrence is still refused); two releases, adding the index
+and code first and dropping the old index later (delays the feature one release and still leaves the second release without a code rollback); a documented stop (costs downtime, and does not help a rollback);
+the number inside `trigger_code` (`change_requested:3`: no migration, but a mapping lookup by an invented code and numbers parsed out of text).
 
 | Trigger | Owed when the quote's record says |
 | --- | --- |
@@ -284,12 +336,17 @@ has passed moves nothing (FR-050), and the sweep's catch-up uses the same table.
 **Out of order.** Two handlers may overlap. Under the opportunity's row lock, `change_requested` n is refused as settled
 when `change_answered` with the same or a later number, a later `change_requested`, or a closing trigger
 (`accepted`, `converted`, `rejected`, `canceled`, `expired`, `superseded`) is settled. The same holds for
-`change_answered` n and later requests. Otherwise a card could stay in *Being changed* after the answer.
+`change_answered` n, later requests and closing triggers. Otherwise a card could stay in *Being changed* after the answer.
+
+**Every outcome is written under that lock.** Today only an applied move is: `quote-trigger-service.ts` 146–151 records `ignored_closed`, `unmapped` and *already at the stage* through
+`quoteTriggerOutcomeCommand` with no lock. A decline whose trigger is unmapped could then settle between the check and the move of a `change_requested`, which would put the card into *Being changed*
+for good. So `quoteTriggerOutcomeCommand` takes the opportunity `for update`, for every trigger, and then judges again: already settled, overtaken, closed, already at the stage. Lock
+order is unchanged: the opportunity, then its outcomes.
 
 **Places that assume once per trigger:** `writeQuoteTriggerOutcome` (its `on conflict` target),
-`settledQuoteTriggerOutcome`, `repeatsLatestSkip` (all `services/quote-trigger-outcomes.ts`), the callers in
-`quote-trigger-service.ts`, and the call in `opportunity-transition-service.ts` 287–297.
-`domain/opportunity-stall.ts` 155–160 asks only for closing triggers and does not change.
+`settledQuoteTriggerOutcome`, `repeatsLatestSkip` (all `services/quote-trigger-outcomes.ts`; the last one also compares `occurrence`, or a refusal of request 2 would be taken for that of request 1), the callers in
+`quote-trigger-service.ts`, `catchUp` included, and the call in `opportunity-transition-service.ts` 287–297.
+`domain/opportunity-stall.ts` 155–160 asks only for closing triggers, which stay where they are, and does not change.
 
 **Defaults.** The seed gains the open stage `being_changed` after `shared`, and two mappings. Its edges come from
 `planQuoteLedSeed`, which joins every open stage to every target. An installation already seeded has the mark in
@@ -329,9 +386,10 @@ no quote and no number. Accepted: the holder administers platform configuration.
 ## R-16 Migrations
 
 **Decision.** Three migrations, one per pull request that needs one: `quote_requests` reasons (PR 1),
-`quote_requests` change requests (PR 2), `crm` occurrence (PR 7). They follow
+`quote_requests` change requests (PR 2), the new `crm` table (PR 7). They follow
 `20261216T084045_quote_requests_base_quote_chain.ts`: `lock_timeout` 3 s, the event scan into a temporary table before any
-`alter`, a second pass after it, widened checks `not valid`, and a `down()` that refuses while the new data exists.
+`alter`, a second pass after it, widened checks `not valid`, and a `down()` that refuses while the new data exists. Foreign key and new checks are
+`not valid` too, and the partial indexes come after both passes. All three are additive, so the previous release runs on the new schema; what it leaves behind is repaired by the re-runnable SQL of data-model §5.
 
 `canceled_by` and `updated_at`: the backfill writes neither `version` nor `updated_at`.
 
@@ -340,6 +398,15 @@ no quote and no number. Accepted: the holder administers platform configuration.
 `docs/docs/upgrading-an-instance/0.118.0.md` does not exist yet, and the release pull request creates it
 (`specs/conventions/release-intent.md`). **Decision:** each pull request writes its note in its changeset and in the
 module page. If the version page exists when the pull request is prepared, the note goes there as well, EN and PL.
+
+## Drift on master, `339b63960e` to 2026-12-28
+
+- `dc3ada2421`, `share-command.ts`: a share now judges reach and 222 visibility on the plain read, before any lock, and again on the locked row. The keep-open and close logic is
+  the same, so R-04 stands; its line numbers move by about 9. R-05 takes over the pattern.
+- R-10: `directive-engine.ts` has not changed. `audit-state.md` gained a rule for value stores (#1031), which this feature does not use; §1, §2 and §5 are as cited.
+- `packages/modules/crm` and `packages/platform/src/commands` have not changed.
+- Shared files moved and need a rebase, no design change: `CT/{errors,admin-contributions}.ts`, `storefront/lib/commerce-errors.ts`, `storefront/lib/i18n/messages/account.ts`,
+  `openapi-baseline.json`, `migrations-registry.generated.ts` (regenerate).
 
 ## Not verified
 

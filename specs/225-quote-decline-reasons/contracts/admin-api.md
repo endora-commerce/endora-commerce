@@ -9,7 +9,7 @@ Base `/api/v1/admin/quote-requests/decline-reasons`, declared before `/:id`.
 
 | Route | Guard | PR | Answers |
 | --- | --- | --- | --- |
-| `GET ?active=true` | Read or Manage | 1 | 200, in `position` order; all rows without `active` |
+| `GET ?active=true` | Read (PR 1); Read or Manage (from PR 5, which adds the permission) | 1 | 200, in `position` order; all rows without `active` |
 | `POST` | Manage | 5 | 201 |
 | `PATCH /:id` | Manage | 5 | 200; the code never changes |
 | `POST /:id/archive`, `/:id/restore` | Manage | 5 | 200; repeating writes nothing |
@@ -24,12 +24,17 @@ QuoteDeclineReason = {
 body = { defaultName: string /* 1..120 */, name?: Record<language, string /* 1..120 */> }  // strict; PATCH: at least one
 ```
 
+PR 5 is released last, with or after PR 8 (FR-066).
+
 Refusals: `404 RFQ_DECLINE_REASON_NOT_FOUND`, `409 RFQ_DECLINE_REASON_NAME_TAKEN`, `409 RFQ_DECLINE_REASON_IN_USE`.
 
 ## 2. Cancel — extended
 
 `POST /api/v1/admin/quote-requests/:id/cancel`, body `{ reason?: string, reasonCode?: string }`, strict.
-`reason` is the comment. `If-Match` as today.
+`reason` is the comment; `reasonCode` matches `^[a-z0-9_]{1,64}$`, else `400`. `If-Match` as today, optional.
+
+Order: `404` (one body for an unknown, malformed, foreign or 222-hidden id) → `RFQ_SUPERSEDED` → status → version → the reason. A caller who may not
+see the quote therefore never learns whether a reason is required (FR-065).
 
 | Case | Answer |
 | --- | --- |
@@ -42,7 +47,7 @@ Refusals: `404 RFQ_DECLINE_REASON_NOT_FOUND`, `409 RFQ_DECLINE_REASON_NAME_TAKEN
 | Field | Where | Value |
 | --- | --- | --- |
 | `declineReason` | list, detail | `{ code, name } \| null`, only while *Canceled* |
-| `canceledBy` | list, detail | `'customer' \| 'admin' \| null`, only while *Canceled* |
+| `canceledBy` | list, detail | `'customer' \| 'admin' \| null`, only while *Canceled*; absent = not *Canceled*, null = *Canceled* and not recorded (DR-18) |
 | `beingChanged` | list, detail | boolean |
 | `changeRequest` | detail | `{ comment, requestedAt, requestedBy: { displayName: string \| null } } \| null`, only while being changed |
 
@@ -56,17 +61,17 @@ gain `declineReason: { code, name } | null`; `reason` stays the comment.
 | Parameter | Value |
 | --- | --- |
 | `beingChanged` | `true` |
-| `closedBy` | `customer` \| `admin` (unshared drafts never match) |
-| `declineReason` | a reason's code, archived included; an unknown code matches nothing |
-| `withoutDeclineReason` | `true`; with `declineReason`: `400 VALIDATION_FAILED` |
-| `closedFrom`, `closedTo` | `YYYY-MM-DD`, both included, in the reporting time zone; reversed: `400` |
+| `closedBy` | `customer` \| `admin`; *Canceled* only; unshared drafts and quotes with no recorded closer never match |
+| `declineReason` | a reason's code, archived included; matches only *Canceled* quotes; an unknown code answers an empty list, never the quotes without a reason |
+| `withoutDeclineReason` | `true`: *Canceled*, shared, no reason; with `declineReason`: `400 VALIDATION_FAILED` |
+| `closedFrom`, `closedTo` | `YYYY-MM-DD`, both included, in the reporting time zone; covers *Canceled*, *Expired* and *Superseded*; reversed: `400` |
 
 They combine with every existing filter by *and*. Saved views store them under the same names; the server keeps view filters as opaque data (`saved-list-views.ts` 54), so only the screen changes. A saved view with an
 unknown value ignores it, as today.
 
 ## 5. Report — `GET /api/v1/admin/quote-requests/decline-report?from&to` (PR 6)
 
-Guard: Read. Both days are required; a reversed range is `400`.
+Guard: Read. Both days are required; a reversed range is `400`. Counts *Canceled* quotes only. A reader whose Organization reach is empty gets zeros.
 
 ```ts
 { data: {
@@ -80,7 +85,8 @@ Guard: Read. Both days are required; a reversed range is `400`.
 ```
 
 `share` is a fraction of its column's sum, 0 when the sum is 0. Only reasons with a quote in the period have a row.
-`closerNotRecorded` counts quotes closed before the platform recorded who did it; they are in `total` only.
+`closerNotRecorded` counts *Canceled* quotes with no record of who closed them. They are in no row, only here and in `totals.total`, so the rows' totals plus this number are the total.
 
-**Links.** Every count opens the list with `scope=all`, `status=Canceled`, `sharing=shared`, `closedFrom`, `closedTo`,
+**Links.** `closerNotRecorded` is never a link. While it is above 0, `totals.total` and the total of the null row are plain text too, because the list has no filter that leaves
+those quotes out. Every other count opens the list with `scope=all`, `status=Canceled`, `sharing=shared`, `closedFrom`, `closedTo`,
 the row's `declineReason` or `withoutDeclineReason=true`, and the column's `closedBy`.

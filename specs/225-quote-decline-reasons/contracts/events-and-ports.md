@@ -18,7 +18,7 @@ Optional on the type, always filled by the module:
 | Field | Value |
 | --- | --- |
 | `declineReason?` | `{ code, defaultName, name } \| null`, while *Canceled* |
-| `canceledBy?` | exists; now from the column |
+| `canceledBy?` | exists; now from the column, for a null from the event by the rule of data-model §5. **Null also for a *Canceled* quote whose closer is not recorded**, where it answered `admin` for an event that names nobody. The type already allows it; its comment is corrected (R-06) |
 | `beingChanged?` | boolean |
 | `changeRequestNumber?` | number, 0 = never |
 
@@ -26,7 +26,7 @@ The comment of a change request is not on the record.
 
 ## 3. `quoteRequestCommandPort.cancel`
 
-Input gains `reasonCode?: string | null`. Never refused for lacking one. A named one that is unknown or archived is refused
+Input gains `reasonCode?: string | null`, same pattern. Never refused for lacking one. A named one that is unknown or archived is refused
 `422 RFQ_DECLINE_REASON_UNAVAILABLE`.
 
 ## 4. Commands
@@ -35,7 +35,7 @@ Input gains `reasonCode?: string | null`. Never refused for lacking one. A named
 | --- | --- | --- |
 | `quote_request.decline_reason.{create,update,archive,restore,delete}` | `quote_decline_reason` | code, names, archived, position |
 | `quote_request.request_change` | `quote_request` | `changeRequestNumber`, `revisionNumber`, `version` |
-| `quote_request.end_change_request` (child of the share) | `quote_request` | `changeRequestNumber`, `version` |
+| `quote_request.end_change_request` (child of the share, run only when the older quote is being changed and the sharer may see it) | `quote_request` | `changeRequestNumber`, `version` |
 | `quote_request.cancel`, `quote_request.respond_to_revision` | as today | gain `declineReasonCode`; the second also `hasReason` |
 
 ## 5. Notifications
@@ -48,7 +48,8 @@ E-mail code `quote_request_customer_change_requested`; variables: the shared one
 
 `BUILT_IN_QUOTE_TRIGGERS` gains `change_requested` and `change_answered`. When they are owed: research R-13. Default stage
 `being_changed`, open, EN *Being changed*, PL *W trakcie zmian*. Mappings: `change_requested` → `being_changed`,
-`change_answered` → `shared`. An installation that was already switched on gets neither.
+`change_answered` → `shared`. An installation that was already switched on gets neither. Their outcomes are kept in the new table
+`crm_quote_change_outcomes`; `crm_quote_trigger_outcomes` is unchanged.
 
 ## 7. Error codes
 

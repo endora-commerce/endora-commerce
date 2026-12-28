@@ -2,7 +2,7 @@
 
 **Feature Branch**: `feat/225-quote-decline-reasons`
 **Created**: 2026-12-28
-**Status**: Draft, clarified 2026-12-28 (*Clarifications*). No question is open. DR-1 – DR-17 are
+**Status**: Draft, clarified 2026-12-28 (*Clarifications*). No question is open. DR-1 – DR-19 are
 defaults the owner may veto.
 **Input**: A business that sells through quotes wants to know why quotes are lost, and wants a customer
 to be able to ask for a change instead of declining. The operator keeps a list of decline reasons
@@ -114,12 +114,20 @@ in the two rows marked **gap**.
   customer API keeps returning every visible quote, so existing clients see no difference.
 - **DR-14 A shared new quote that keeps this one open is an answer too.** The representative chose to
   leave both offers usable (219, User Story 5), so this one awaits the customer's answer again, on its
-  old terms. Otherwise the customer could never accept it.
+  old terms. Otherwise the customer could never accept it. This holds only if this quote is being
+  changed: sharing never makes an unanswered request acceptable. And it holds only if whoever shares may
+  see this quote; if not, it is left untouched and stays being changed until somebody with access
+  answers it, in line with 219 and `specs/222-quote-request-visibility/`.
 - **DR-15 An open change request stops no clock.** The validity date and automatic expiry run on, as
   they do for a customer request nobody has answered.
 - **DR-16 One change request at a time, without edit or withdrawal.** The next one is possible after the
   seller's answer.
 - **DR-17 Reasons are offered in the order they were added**, as in projects.
+- **DR-18 An unknown closer stays unknown.** A very old, migrated *Canceled* quote may have no record of
+  who closed it. It is neither *declined* nor *cancelled by an operator*; the report counts it under a
+  label of its own, and no screen claims who closed it.
+- **DR-19 The screen that manages the reasons is not released before the operator's cancel window asks
+  for one.** Otherwise adding the first reason would make every cancel from the Admin UI fail.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -183,8 +191,8 @@ offer awaiting their answer again. Works with an empty reason list and with the 
 4. **Given** a quote being changed, **When** an operator saves a revision, **Then** the state ends and
    the customer is asked for an answer as for any revision.
 5. **Given** a quote being changed, **When** a quote based on it is shared and closes it, **Then** it
-   is *Superseded* and no longer being changed. **Given** the representative chose to keep it open,
-   **Then** it awaits the customer's answer again on its unchanged terms.
+   is *Superseded* and no longer being changed. **Given** the representative chose to keep it open
+   and may see it, **Then** it awaits the customer's answer again on its unchanged terms.
 6. **Given** an operator was editing the quote when the change request arrived, **When** they save,
    **Then** the save is refused as an edit of an outdated quote, so they see the comment first.
 7. **Given** a quote being changed, **When** the customer declines it, **Then** User Story 1 applies.
@@ -194,6 +202,11 @@ offer awaiting their answer again. Works with an empty reason list and with the 
    seller is preparing an answer, and a direct acceptance is refused with that explanation.
 10. **Given** a quote being changed, **When** an operator cancels it, **Then** User Story 1 applies, the
     quote is closed and no longer being changed, and the change request stays in its history.
+11. **Given** a quote being changed that the representative sharing a quote based on it may not see,
+    **When** they share with the choice to keep it open, **Then** the share succeeds, the older quote is
+    unchanged and still being changed, and the customer cannot accept it.
+12. **Given** a request the seller has not answered, **When** a quote based on it is shared and keeps it
+    open, **Then** the request still cannot be accepted.
 
 ---
 
@@ -240,10 +253,12 @@ exactly its quote, and a saved view brings the filter back.
    such quotes.
 2. **Given** cancelled quotes, **When** the manager filters by *declined by the customer*, **Then**
    quotes cancelled by an operator are left out, and the other way round.
-3. **Given** a reason, archived or not, **When** the manager filters by it, **Then** only quotes closed
-   with it are listed.
+3. **Given** a reason, archived or not, **When** the manager filters by it, **Then** only *Canceled*
+   quotes with that reason are listed. **Given** a reason code that does not exist, **Then** the list is
+   empty.
 4. **Given** quotes declined before this feature, **Then** the *declined by the customer* filter
-   includes them.
+   includes them. **Given** a *Canceled* quote with no record of who closed it, **Then** neither the
+   *declined* nor the *cancelled* filter includes it, and the *Canceled* status filter does.
 
 ---
 
@@ -260,10 +275,13 @@ report's counts match, and each count opens the list with the same quotes.
 
 1. **Given** a period, **Then** the report shows, per reason, the number of quotes declined by
    customers and the number cancelled by operators, separately, each with its share.
-2. **Given** quotes closed without a reason from the list, **Then** they are counted in a row *No
-   reason given*, so that the total equals the quotes closed in the period.
+2. **Given** quotes canceled without a reason from the list, **Then** they are counted in a row *No
+   reason given*. **Given** canceled quotes with no record of who closed them, **Then** they are counted
+   under a label of their own. The total equals the quotes canceled in the period, discarded drafts
+   aside; expired and superseded quotes are not counted.
 3. **Given** a viewer who may not see every quote, **Then** only quotes they may see are counted.
-4. **Given** a count, **When** the manager opens it, **Then** the quote list shows those quotes.
+4. **Given** a count of declines or cancels, **When** the manager opens it, **Then** the quote list shows
+   those quotes. The count of quotes whose closer is unknown is not a link.
 
 ---
 
@@ -359,9 +377,11 @@ card moves to the first stage, then the second. Decline; the card is lost and na
 **Where the reason is shown**
 
 - **FR-020**: The admin quote screen and the admin history MUST show the reason, the comment and
-  whether the customer or an operator closed the quote.
+  whether the customer or an operator closed the quote. When that is not recorded, they MUST say that
+  the quote was canceled and MUST NOT say by whom.
 - **FR-021**: The customer's page of a *Canceled* quote MUST show the reason, the comment and whether
-  their own side or the seller closed it, whoever closed it. The operator's cancel window for a shared
+  their own side or the seller closed it, whoever closed it. When that is not recorded, the page MUST
+  say that the quote was canceled and MUST NOT say by whom. The operator's cancel window for a shared
   quote MUST say that the customer will see them.
 - **FR-022**: The *offer rejected* and *quote cancelled* e-mails MUST give the reason in the
   recipient's language, followed by the comment, wherever they give the free text today, including
@@ -381,8 +401,11 @@ card moves to the first stage, then the second. Decline; the card is lost and na
   and when the offer was revised since the customer read it.
 - **FR-032**: The state MUST end when an operator saves a revision, approves or cancels the quote, when
   the customer declines, when the quote expires or is superseded, and when a quote an operator based on
-  it is shared and keeps it open. After a revision, and in the last case, the offer MUST await the
-  customer's answer again. *Submit again* MUST NOT end the state.
+  it is shared and keeps it open, by somebody who may see it. After a revision, and in the last case, the
+  offer MUST await the customer's answer again. *Submit again* MUST NOT end the state. Such a share by
+  somebody who may not see the quote MUST succeed and MUST leave the quote, its state and its history
+  untouched. A share that keeps open a quote that is not being changed MUST NOT change whether that
+  quote can be accepted.
 - **FR-033**: While a quote is being changed, the customer MUST be able to decline it and MUST NOT be able
   to accept it. An acceptance MUST be refused with an error of its own, on the storefront and through the
   API, whoever created the quote and although its revision has not changed.
@@ -393,7 +416,9 @@ card moves to the first stage, then the second. Decline; the card is lost and na
   one who asked by the notification centre and push. The e-mail MUST have its own editable template.
 - **FR-036**: A change request MUST count as activity for automatic expiry and MUST NOT alter the
   offer's validity date. The passing of that date MUST NOT end the state or close the quote.
-- **FR-037**: An operator's save based on the quote as it was before the change request MUST be refused.
+- **FR-037**: An operator's save that states the version of the quote it was based on MUST be refused when
+  a change request arrived after that version. The Admin UI MUST always state it. In the API the version
+  stays optional, as today: a save without one is accepted and counts as the seller's answer.
 
 **The customer's closed quotes**
 
@@ -410,14 +435,19 @@ card moves to the first stage, then the second. Decline; the card is lost and na
 
 - **FR-041**: The admin list MUST offer filters for *being changed*, for *declined by the customer* or
   *cancelled by an operator*, for the decline reason (*no reason given* included) and for the period in
-  which a quote was closed, each combinable with the existing filters and kept in saved views. The
-  *declined* and *cancelled* filters MUST cover quotes closed before this feature. Discarded drafts MUST
-  NOT match *cancelled by an operator*; status and sharing find them, as today.
+  which a quote was closed (*Canceled*, *Expired* or *Superseded*), each combinable with the existing
+  filters and kept in saved views. The *declined* and *cancelled* filters MUST cover quotes closed
+  before this feature. Discarded drafts MUST NOT match *cancelled by an operator*; status and sharing
+  find them, as today. A *Canceled* quote with no record of who closed it MUST match neither *declined*
+  nor *cancelled*. The reason filter, *no reason given* included, MUST match only *Canceled* quotes; an
+  unknown reason code MUST match nothing.
 - **FR-042**: The report MUST count, for a chosen period, the quotes now *Canceled* by the moment they
   were closed: per reason, customers' declines and operators' cancels separately, with shares, and one
-  row for quotes with no reason from the list. Discarded drafts MUST be left out. It MUST be computed
-  from quotes and work without the CRM. A period is whole days in the platform's reporting time zone,
-  in the report and in the list filter alike. Each count MUST open the list with the same quotes.
+  row for quotes with no reason from the list. Quotes with no record of who closed them MUST be in the
+  total under a label of their own. Discarded drafts MUST be left out. It MUST be computed from quotes
+  and work without the CRM. A period is whole days in the platform's reporting time zone, in the report
+  and in the list filter alike. Each count MUST open the list with the same quotes, limited to the
+  status *Canceled*, except the count of quotes whose closer is unknown.
 - **FR-043**: The filters and the report MUST apply the reader's Organization reach and the visibility
   setting of `specs/222-quote-request-visibility/`, so that no count reveals a quote they may not see.
 - **FR-044**: Managing the list MUST need a new permission, shown on the roles screen. Reading the
@@ -457,6 +487,12 @@ card moves to the first stage, then the second. Decline; the card is lost and na
   is absent. With the admin bell off, a change request still succeeds.
 - **FR-064**: A customer MUST be able to read the active reasons only while signed in, and
   MUST never reach a quote of another Organization through any action here.
+- **FR-065**: For a decline, a cancel and a change request, a quote id that is unknown, or that names a
+  quote not shared with the customer, of another Organization, or outside what the administrator may see
+  (FR-043), MUST get the same not-found answer. It MUST come before any answer about a reason, a comment
+  or a change request.
+- **FR-066**: The screen that manages the reasons MUST NOT be in a release whose Admin UI cancel window
+  does not yet ask for a reason (DR-19).
 
 ### Key Entities
 
@@ -473,7 +509,8 @@ card moves to the first stage, then the second. Decline; the card is lost and na
 - **SC-001**: While the list has an active reason, 100% of customer declines and operator cancels made
   by a person on a shared quote have one.
 - **SC-002**: A customer declines with a reason, or asks for a change, in under 30 seconds.
-- **SC-003**: For any period, the report's total equals the number of matching quotes in the list.
+- **SC-003**: For any period, the report's total, without the quotes whose closer is unknown, equals the
+  number of matching quotes in the list.
 - **SC-004**: After an upgrade with an empty list, every existing API test of declining, cancelling and
   listing quotes passes unchanged.
 - **SC-005**: Every free-text reason stored before the upgrade is readable where it was before.
@@ -495,6 +532,12 @@ card moves to the first stage, then the second. Decline; the card is lost and na
 - Archiving quotes after their validity ends, and ordering from an expired quote.
 - A classification of quotes by kind; custom fields cover it.
 - Offering the cancellation event to outbound webhooks.
+
+### Known gap, for a separate decision
+
+- Comments on quotes and in the CRM are not anonymized today when a customer account is. This feature adds
+  one more such text, the change request's comment, and does not close the gap. Nobody has decided yet
+  whether and how to close it.
 
 ## Assumptions
 
