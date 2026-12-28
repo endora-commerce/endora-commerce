@@ -51,6 +51,7 @@ settlement form is shown for is resolved by settling it: neither has a *Move to 
 | `GET\|POST /api/v1/admin/returns/:id/settlement` | admin | Prefill / execute settlement |
 | `PUT /api/v1/admin/returns/:id/delivery-refused` | admin | Mark a return's parcel refused and never delivered, or clear the mark, before settlement (see *A parcel refused and never delivered*) |
 | `PUT /api/v1/admin/returns/:id/corrective-invoice/replacement` | admin (`returns:write`) | Enter, or correct, the number and date of the document that replaces a corrective invoice still to be issued (see *A settlement started and not finished*) |
+| `PUT /api/v1/admin/returns/:id/refund-payout` | admin (`returns:write`) | Confirm that a refund sent by hand was paid out (`paidOut: true`), or take that back (`false`; see *A refund that a person pays out*) |
 | `POST /api/v1/admin/returns/:id/debit-note` | admin (`returns:write`) | Issue the debit note of a settled case's damages that failed or waited for `invoices` (see *Fee or damages withheld on a return line*) |
 | `POST\|DELETE /api/v1/admin/returns/:id/alternative-consent` | admin | Record / revoke the consumer's consent to a resolution other than a refund (see *Consumer withdrawal*) |
 | `GET\|PUT\|DELETE /api/v1/admin/returns/:id/refund-account` | admin (`returns:write`) | Read the whole number of the account a consumer's refund goes to / record it, with or without the consent to a transfer / delete both (see *The account of the refund*) |
@@ -963,6 +964,16 @@ issued, and the day. Closing the case clears it.
     corrective invoice was issued (`corrected`), or `invoices` is switched off and
     may know of one (`invoices_off`). Switch it on then; a settlement that issues
     no corrective invoice does not need it.
+  - **No refund was made, and the return is not to be settled now** (issue #3342).
+    *No refund was made: take the settlement back* takes the statement with a reason,
+    and is refused in the same cases. The started settlement is gone and the return
+    stays open: settle it later, reject it, or cancel it where your workflow has that step
+    (the default one does not, for a received return). No money is sent. What the
+    settlement took off a debt on a credit limit is owed again, and all of it happens
+    together or not at all. If the money did go out after all, it is paid a second time
+    when somebody settles the return again. The audit log records
+    `payment.refund_stated_not_made` and `return.settlement_decision_dropped`. The API is
+    `POST /api/v1/admin/returns/:id/refund-statement`, as for a return that has ended.
 
   A refund the provider has reported in full since counts as made when it is the
   payment's only one and nothing was reported before it: *Finish the settlement*
@@ -996,6 +1007,31 @@ issued, and the day. Closing the case clears it.
   `payments` is off. A refund the gateway definitely refused holds nothing and shows no
   card. The API is
   `GET` and `POST /api/v1/admin/returns/:id/refund-statement`.
+- **When the provider reports a refund after it was stated that none was made**
+  (issue #3342), its word goes first. The refund is unconfirmed again
+  (`reportedAfterStatement`), never made by itself, because the report does not name the
+  refund it is about. Only what no confirmed refund of the payment explains, and what was not
+  reported yet when the statement was made, counts. The statement stays in the audit log.
+  While another return of the order has a refund nobody confirmed, the report may be of that
+  one: first state what happened to it. If that one was made and explains the report, the
+  warning goes.
+  - **On an open return** the page warns, and the settlement asks about the refund as
+    before the statement. A settlement as a refund that states nothing is refused, through the
+    API too (`RETURN_REFUND_STATEMENT_REFUSED`, `reported_after_statement`), and no money is
+    sent. If the money did go out, settle the return as a refund and state that it was made:
+    no money is sent then either.
+  - **On a return that has ended** the page warns for good, with the amount reported. Ask
+    the provider, and settle it with the customer outside the system. No other statement is
+    taken.
+  - A return settled again as a refund before the report came has been paid twice, as the
+    form said it would be. The page then warns that the provider reports more refunded on
+    the payment than the refunds known on the platform explain, with both amounts and a link
+    to the order. What was reported before the return's refund was asked for is not counted,
+    so an older refund made in the provider's panel raises no warning; a later one does.
+- **Before you uninstall `payments`, `invoices` or `credit_limits`**, finish every started
+  settlement. After a normal uninstall, install the module again and finish it. Never
+  uninstall one of them with `--hard` while a settlement is started: the record of what was
+  paid is deleted and cannot be restored.
 - **A refund reported on another payment.** When the order has another paid
   payment on which the provider reported a refund no confirmed refund explains, the page
   names its amount (`reportedOnOtherPayments`). It is never counted as this one.
@@ -1063,6 +1099,27 @@ issued, and the day. Closing the case clears it.
 Erasing the customer's personal data removes the reasons from an open decision;
 the settlement still finishes.
 
+## A refund that a person pays out {#refund-payout}
+
+A settlement records a refund at once, but only a payment gateway sends the money by
+itself. A refund by bank transfer, one the gateway left to the shop (`pending_manual`), and
+a credit that raised no credit limit are sent by a person, later. The case page then shows
+*Refund payout* with the amount to send, without what only lowered a debt on a credit limit:
+
+- *Mark as paid out* records when it was confirmed and by whom. Confirmed twice, or from two
+  windows, it keeps the first date. *Take back the confirmation* clears it.
+- A refund that a gateway made shows nothing here and cannot be confirmed
+  (`409 RETURN_REFUND_STATEMENT_REFUSED`, `no_payout_due`). A settlement finished with the
+  statement that the refund was paid by hand is confirmed by it.
+- For a refund left as `pending_manual`, the first confirmation also tells `payments`
+  (`statePaidByHand`), so no gateway is asked for it later and it counts against what the
+  payment can still refund. Taking the confirmation back leaves that as it is: the money is
+  still to be sent by hand. While `payments` is switched off, such a refund cannot be confirmed.
+- The settlement state, the case's status and the documents do not change, no e-mail is sent,
+  and the buyer is not shown any of it.
+- Of the refunds settled before this was recorded, only those left as `pending_manual` ask for
+  a confirmation. Nothing on the others says who sent them.
+
 ## Refusals
 
 Each refusal below has its own code and a sentence in English and Polish,
@@ -1092,7 +1149,7 @@ unchanged. The status code travels as `details.statusCode`, because
 | `RETURN_EARLIER_ATTEMPT_UNKNOWN` | `409` | the settlement route — a case filed before the upgrade may hold an earlier attempt, and a module that would know is switched off; send `nothingDoneEarlier: true` to state that nothing was done | `code` (`payments`, `credit_limits` or `invoices`, the first of them), `modules`, `reference`, `returnCaseId` |
 | `RETURN_CORRECTION_WAIVER_REFUSED` | `409` | the settlement route with `withoutCorrectiveInvoice`, and the replacement route — the case cannot go without its corrective invoice | `code` (`not_started`, `correction_possible`, `money_not_moved`, `future_date`, `not_to_issue`), `returnCaseId` |
 | `RETURN_PAYOUT_MISMATCH` | `422` | the settlement route — `payoutAmount`, what the request expects a refund to pay out, is not what is to be paid out; the rest lowers a debt on a credit limit | `requested`, `payable`, `lowered`, `currency` |
-| `RETURN_REFUND_STATEMENT_REFUSED` | `409` | the settlement route (`refundMade`, `refundNotMade`) and `POST …/refund-statement` — what the request states about the case's refund does not agree with what is known | `code` (`partly_reported`, `corrected`, `invoices_off`, `none_unconfirmed`, `future_date`, `case_open`, `before_request` or `already_stated`), `returnCaseId`, with `partly_reported` `amount`, `reported`, `currency`, and with `already_stated` `statedBy`, `statedOn` |
+| `RETURN_REFUND_STATEMENT_REFUSED` | `409` | the settlement route (`refundMade`, `refundNotMade`), `POST …/refund-statement` and `PUT …/refund-payout` — what the request states about the case's refund does not agree with what is known | `code` (`partly_reported`, `corrected`, `invoices_off`, `none_unconfirmed`, `future_date`, `case_open`, `before_request`, `already_stated`, `no_payout_due`, `gateway_asked` or `reported_after_statement`), `returnCaseId`, with `partly_reported` and `reported_after_statement` `amount`, `reported`, `currency`, and with `already_stated` `statedBy`, `statedOn` |
 | `RETURN_REFUND_EXCEEDS_PAID` | `422` | the same route — a refund above what may be refunded, for a line or, with `code` `delivery` / `surcharge`, a charge | `returnCaseItemId` (a line), `requested`, `maximum`, `currency` |
 | `RETURN_REFUND_GATEWAY_FAILED` | `502` | the same route — the payment gateway refused the refund; nothing is settled. With `code` `unconfirmed`, nothing confirms that no money moved, and the settlement stays open | `code`, `settlementState`, `failureReason` (the gateway's words), `providerDetails` |
 | `RETURN_STATUS_CODE_TAKEN` | `409` | `POST /api/v1/admin/returns/statuses` — another status has the code | `statusCode` |
@@ -1322,8 +1379,10 @@ While the payments module is off, the form asks for both. `GET
   `returns:write`, and the audit log records who read it and on which case. A colleague
   of the customer sees neither the number nor the consent.
 - **How long it is kept.** The number is deleted 30 days after the case was closed and
-  its refund was issued, whichever is later. While the refund waits to be paid by hand,
-  or has failed, the number stays. When and how the consent was given is kept with the
+  its refund was made, whichever is later. A refund that a person sends counts as made
+  when an operator confirms the payout (**Mark as paid out**): until then the number
+  stays, and it stays again when the confirmation is taken back. It also stays while a
+  refund through a gateway waits or has failed. When and how the consent was given is kept with the
   case. The shop's bank statement is the proof of the transfer, not this number.
 
 ## Returnable products
@@ -1400,7 +1459,9 @@ each reduced line's deduction kind, and the debit note's outcome and id;
 waiting, failed or 0.115.0 `not_due` correction moved to, with the refund and the correction by id
 and whether the order's invoice or an operator issued it;
 `return_case.debit_note.record` records a debit note issued from the case, the
-outcome before and the note's id. The
+outcome before and the note's id;
+`return_case.refund_payout.record` records whether a refund's payout is confirmed, before
+and after, and the refund's id. The
 amounts are on the case and its refund. A reason given with a status change is
 passed to the status events that change emits and
 is not recorded anywhere else. Marking a parcel
@@ -1463,7 +1524,8 @@ internal imports:
   is a personal one (B2C), which decides whether a withdrawal refunds the
   delivery and the surcharge.
 - `PaymentRefundPort` (payments) — issue the refund, answer `pending_manual`
-  where no PSP integration exists, or refuse when the gateway that took the
+  where no PSP integration exists, say with `moneySent` that nobody has to send
+  the money, or refuse when the gateway that took the
   payment is switched off.
 - `WithdrawalFunctionReadPort` — published by this module: the address of the withdrawal form
   of a consumer's order, for the order confirmation e-mail.
@@ -1604,6 +1666,11 @@ Migration `20261227T180000_returns_refund_account.ts` adds
 `return_cases.refund_account_number`, `refund_account_rejected` and the
 `refund_method_consent_*` columns, all `null` for every existing case (see *The account
 of the refund*). Rolling it back drops them, with the numbers and consents recorded.
+
+Migration `20261227T182000_returns_refund_payout.ts` adds `refunds.payout_due`, `true` for
+the existing refunds left as `pending_manual`, and `paid_out_at` and
+`paid_out_by_admin_user_id`, `null` for every existing refund (see *A refund that a person
+pays out*). Rolling it back drops the three columns, with the confirmations.
 
 ## When organizations are merged {#when-organizations-are-merged}
 

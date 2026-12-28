@@ -216,6 +216,14 @@ refund's record with who and when and never in the audit log (see *Returns*).
 `returns` has the reason cleared when the customer's data is erased
 (`eraseStatementReasons`, audited as `payment.erase_refund_statement_reason`).
 
+What the provider reports after the statement that a refund was not made goes before
+the statement (issue #3342). The refund is pending again (`reportedAfterStatement`), never
+made by itself, because a report names no refund; a repeated request asks no gateway until an
+operator states that the refund was made, and the amount counts against the payment. A report
+that a confirmed refund of the payment explains, or that was there when the statement was made, changes nothing. `returns`
+runs the statement inside its own Command (`stateNotMadeCommand`) when it takes a started
+settlement back, so both happen or neither does.
+
 An operator who finishes a return without its corrective invoice can state that they paid
 the refund by hand (`paymentRefundPort.statePaidByHand`, `payment.refund_stated_paid_by_hand`).
 A gateway refund that was waiting to be paid by hand, was never recorded or was not made then
@@ -241,6 +249,13 @@ A gateway order with no paid payment row has nothing to cap against: its
 refund is sent to the gateway without the cap. It is recorded all the same, so
 a retry with the same key is recognised, and it counts against the payment once
 the order has a paid one.
+
+## Before you uninstall it {#before-you-uninstall}
+
+Finish every started settlement of a return first (see *A settlement
+started and not finished* in *Returns*). A normal `module:uninstall` keeps what was refunded: install the module
+again and finish the settlement then. Never uninstall it with `--hard` while a
+settlement is started: the record of what was refunded is deleted and cannot be restored.
 
 ## Events emitted
 

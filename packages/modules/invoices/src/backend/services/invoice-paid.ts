@@ -1,4 +1,4 @@
-import { compareDecimals, moneyDifference, moneySum, type OrderReturnRefund } from '@endora-commerce/contracts';
+import { compareDecimals, moneyDifference, moneySum, refundsOutsidePayments, type OrderReturnRefund } from '@endora-commerce/contracts';
 
 /** What an invoice is told about the order's money when it is issued. */
 export interface InvoicePaidInput {
@@ -93,15 +93,7 @@ export function invoicePaidPosition(input: InvoicePaidInput): InvoicePaidPositio
       .filter((refund) => throughGateway(refund) && refund.settlementState !== 'failed')
       .map((refund) => refund.amount),
   );
-  const outsidePayments = moneySum(
-    counted
-      .filter(
-        (refund) =>
-          refund.settlementState === 'issued' &&
-          (refund.resolutionType === 'credit' || input.paymentKind !== 'gateway'),
-      )
-      .map((refund) => refund.amount),
-  );
+  const outsidePayments = refundsOutsidePayments(counted, input.paymentKind);
 
   let received: string;
   let refunded: string;

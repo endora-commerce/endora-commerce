@@ -74,6 +74,7 @@ import type { OrderCommentService } from './services/order-comment-service.js';
 import type { OrderComment } from './entities/order-comment.entity.js';
 import type { OrderComment as OrderCommentView } from '@endora-commerce/contracts';
 import type { OrderReorderService } from './services/order-reorder-service.js';
+import type { OrderRefundMarkService } from './services/order-refund-mark-service.js';
 import type { OrderCloneToQuoteService } from './services/order-clone-to-quote-service.js';
 import type { OrderCreationAdminService } from './services/order-creation-admin-service.js';
 import { orderLineRefs, type OrderLineVisibility } from './services/admin-product-visibility.js';
@@ -107,6 +108,7 @@ export interface OrdersDeps {
   orderCommentService: OrderCommentService;
   /** Feature 038 US6 — reorder. */
   orderReorderService: OrderReorderService;
+  orderRefundMarkService: OrderRefundMarkService;
   /** Feature 038 US7 — clone an order into a Quote Request. */
   orderCloneToQuoteService: OrderCloneToQuoteService;
   /** Feature 038 US3 — create an order on behalf of a customer. */
@@ -1419,6 +1421,23 @@ export async function registerOrderRoutes(
         () => serializeAdminOrder(emFactory(), order),
         deps.log,
       );
+    },
+  );
+
+  // --- The refunded mark (issue #2904) ----------------------------------
+  // Both for whoever may set the mark: the figures are what is read before it.
+  app.get<{ Params: { id: string } }>(
+    '/api/v1/admin/orders/:id/refund-mark',
+    { preHandler: requireAdmin('orders:write') },
+    async (request) => ({ data: await deps.orderRefundMarkService.figures(request.params.id) }),
+  );
+
+  app.delete<{ Params: { id: string } }>(
+    '/api/v1/admin/orders/:id/refund-mark',
+    { preHandler: requireAdmin('orders:write') },
+    async (request) => {
+      const order = await deps.orderRefundMarkService.withdraw(request.params.id);
+      return replyAfterCommittedWrite(order, () => serializeAdminOrder(emFactory(), order), deps.log);
     },
   );
 
