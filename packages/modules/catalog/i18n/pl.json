@@ -1939,5 +1939,11 @@
   "bulkOperations.notification.edit.failed.title": "Edycja masowa nie powiodła się",
   "bulkOperations.notification.edit.failed.body": "Nie udało się ukończyć edycji masowej (produkty: {total}): {error}.",
   "bulkOperations.notification.email.footer": "Szczegóły znajdziesz na stronie Akcje masowe w panelu administracyjnym.",
-  "bulkOperations.notification.unknownError": "nieznany błąd"
+  "bulkOperations.notification.unknownError": "nieznany błąd",
+  "assetReferences.productGallery": "Produkt „{name}” — pozycja {position} w galerii",
+  "assetReferences.productAttachment": "Produkt „{name}” — załącznik „{attachment}”",
+  "assetReferences.productDownload": "Produkt „{name}” — plik do pobrania",
+  "assetReferences.productContent": "Produkt „{name}” — treść „{attribute}”",
+  "assetReferences.categoryMainImage": "Kategoria „{name}” — obraz główny",
+  "assetReferences.categoryContent": "Kategoria „{name}” — treść strony"
 }

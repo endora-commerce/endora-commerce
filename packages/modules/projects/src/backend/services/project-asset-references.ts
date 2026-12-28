@@ -66,6 +66,7 @@ export function projectAttachmentReferenceDescriptor(
         kind: 'project_attachment',
         entityId: row.id,
         label: `Project ${row.number}`,
+        message: { key: 'assetReferences.project', params: { number: row.number } },
       }));
     },
     readerRestriction: projectAttachmentReaderRestriction(emFactory, restriction),

@@ -164,5 +164,6 @@
   "listActions.deleteFailed": "Nie udało się usunąć. Sprawdź połączenie i spróbuj ponownie.",
   "settingLabels.megamenu.enabled.name": "Megamenu włączone",
   "module.name": "Megamenu",
-  "module.description": "Kreator wielokolumnowego menu rozwijanego."
+  "module.description": "Kreator wielokolumnowego menu rozwijanego.",
+  "assetReferences.menu": "Megamenu „{name}”"
 }

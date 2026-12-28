@@ -34,6 +34,7 @@ export function registerLandingPageAssetReferences(registry: AssetReferenceRegis
         kind: 'filter_landing_page_content',
         entityId: row.id,
         label: `Filter landing page "${row.code}"`,
+        message: { key: 'assetReferences.page', params: { code: row.code } },
       }));
     },
   });
