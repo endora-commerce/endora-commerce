@@ -57,6 +57,7 @@ import { createCartReadPort, createCartWritePort } from './services/cart-read-po
 import { CartShoppingListRegistry } from './services/cart-shopping-list-registry.js';
 import { CartService } from './services/cart-service.js';
 import { CartUpsellService } from './services/cart-upsell-service.js';
+import { CartCouponCheck } from './services/cart-coupon-check.js';
 import { CartCouponService } from './services/cart-coupon-service.js';
 import { CartConversionService } from './services/cart-conversion-service.js';
 import { CartAdminService } from './services/cart-admin-service.js';
@@ -300,6 +301,7 @@ export function registerModule(ctx: ModuleContext): void {
               },
               log: (message, context) => ctx.log.warn(context, message),
             }),
+            couponCheckOf(ctx),
           ),
       )
       .singleton(),
@@ -425,6 +427,7 @@ export function registerModule(ctx: ModuleContext): void {
             { permissions: lazyPort<OrganizationPermissionPort>(ctx, 'organizationPermissionPort') },
             // A stored price brought up to date is a change an approval covers.
             cartApprovalService,
+            couponCheckOf(ctx),
           ),
       )
       .singleton(),
@@ -477,6 +480,7 @@ export function registerModule(ctx: ModuleContext): void {
       lazyPort<PromotionCodePort>(ctx, 'promotionCodePort'),
       lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
       lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
+      couponCheckOf(ctx),
       cradle.cartApprovalService,
     );
     // One chain names the buyer for the basket's lines and for its up-sells (issue #3195).
@@ -695,6 +699,18 @@ export const entities = [
 ];
 
 /** The policy port while `related_payers` is present, else `null` (`degrades-without`). */
+/** Whether a cart's coupon still counts: one rule for the cart read, the approver's decision and placement. */
+function couponCheckOf(ctx: ModuleContext): CartCouponCheck {
+  return new CartCouponCheck(
+    lazyPort<PromotionCodePort>(ctx, 'promotionCodePort'),
+    createProductTaxRateResolver({
+      taxProfiles: lazyPort<OrganizationTaxProfilePort>(ctx, 'organizationTaxProfilePort'),
+      taxes: lazyPort<TaxServicePort>(ctx, 'taxService'),
+    }),
+    lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort'),
+  );
+}
+
 function relatedPayerPolicy(ctx: ModuleContext): RelatedPayerPolicyPort | null {
   return effectiveState.isPresent('related_payers')
     ? lazyPort<RelatedPayerPolicyPort>(ctx, 'relatedPayerPolicyPort')

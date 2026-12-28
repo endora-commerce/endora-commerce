@@ -1,6 +1,7 @@
 import { unitPriceHalfUp, isUuidShape } from '@endora-commerce/contracts';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type {
+  CartApprovalStatus,
   CartCustomerContext,
   CartReadPort,
   CartRecord,
@@ -18,6 +19,7 @@ import { CartAlreadyOrdered, CartChangedWhileOrdering, changedCart, changedLine,
 import { discardWorkingBasketOn } from './working-basket.js';
 import { basketAwaitsApproval, type CartApprovalPolicyReads } from './cart-approval-policy.js';
 import { approvedContentsFingerprint } from './cart-approval-contents.js';
+import type { CartCouponCheck } from './cart-coupon-check.js';
 import type { CartApprovalService } from './cart-approval-service.js';
 
 /**
@@ -60,7 +62,9 @@ export class CartPlacementApplyService implements CartPlacementApplyPort {
      * re-arm it causes ({@link refreshLinePrices}): the price is part of what an approval
      * covers.
      */
-    private readonly approval?: Pick<CartApprovalService, 'writeContents'>,
+    private readonly approval?: Pick<CartApprovalService, 'writeContents' | 'dropCoupon'>,
+    /** Whether an approved basket's coupon still counts; without it the amount approved is another. */
+    private readonly couponCheck?: Pick<CartCouponCheck, 'dropped'>,
   ) {}
 
   async awaitsApproval(
@@ -83,8 +87,9 @@ export class CartPlacementApplyService implements CartPlacementApplyPort {
   }
 
   /**
-   * Whether the basket is `approved` and still answers the fingerprint its
-   * approval stored. A basket with no fingerprint — approved before the
+   * Whether the basket is `approved`, still answers the fingerprint its
+   * approval stored, and its coupon still counts: without it the buyer would
+   * pay more than was approved. A basket with no fingerprint — approved before the
    * fingerprint was recorded — answers `false`, as does an id that names no
    * basket: neither can be matched to what was approved.
    */
@@ -93,7 +98,23 @@ export class CartPlacementApplyService implements CartPlacementApplyPort {
     const cart = await em.findOne(Cart, { id: cartId });
     if (!cart || cart.approvalStatus !== 'approved' || !cart.approvedContentsFingerprint) return false;
     const items = await em.find(CartItem, { cartId: cart.id });
-    return approvedContentsFingerprint(cart, items) === cart.approvedContentsFingerprint;
+    if (approvedContentsFingerprint(cart, items) !== cart.approvedContentsFingerprint) return false;
+    return !(await this.couponCheck?.dropped(cart, items));
+  }
+
+  async dropUnusableCoupon(input: { cartId: string }): Promise<{ approvalStatus: CartApprovalStatus } | null> {
+    const em = this.emFactory();
+    const cart = await em.findOne(Cart, { id: input.cartId });
+    if (!cart?.customerAccountId || !this.approval || !this.couponCheck) return null;
+    const coupon = await this.couponCheck.dropped(cart, await em.find(CartItem, { cartId: cart.id }));
+    if (!coupon) return null;
+    const written = await this.approval.dropCoupon({
+      cartId: cart.id,
+      customerAccountId: cart.customerAccountId,
+      coupon,
+      wait: true,
+    });
+    return written && { approvalStatus: written.approvalStatus };
   }
 
   async readActiveForPlacement(

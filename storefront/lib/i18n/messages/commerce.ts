@@ -103,6 +103,8 @@ export const commerce = defineMessages({
     // `specs/170-organization-roles/` — approval follows the member's role, and an approver is
     // anyone holding `carts.approve`, not only the administrator (FR-031, FR-032).
     'commerce.cart.approval.pending': 'Your cart is awaiting approval in your organization.',
+    'commerce.cart.approval.couponDropped':
+      'The coupon {code} no longer applies, so the amount to pay no longer includes its discount. Your cart is back with the approver in your organization.',
     'commerce.cart.approval.approved': 'Your cart has been approved and is ready for checkout.',
     'commerce.cart.approval.rejected': 'Your cart was rejected by an approver in your organization.',
     'commerce.cart.approval.rejectedWithReason':
@@ -345,6 +347,8 @@ export const commerce = defineMessages({
       'A product is not available in the quantity ordered. Reduce the quantity or remove the product from the order.',
     'commerce.error.ORDER_CART_APPROVAL_REQUIRED':
       'This cart must be approved in your organization before the order can be placed.',
+    'commerce.error.ORDER_CART_APPROVAL_REQUIRED.cart_approval_coupon_dropped':
+      "A coupon on this cart no longer applies, so the amount to pay no longer includes its discount. The cart is back with your organization's approver; you can place the order once it is approved again.",
     'commerce.error.ORDER_CART_APPROVAL_REQUIRED.cart_approval_not_submitted':
       'Your role requires approval of this cart before it can be ordered. Send it for approval first.',
     'commerce.error.ORDER_CART_APPROVAL_REQUIRED.cart_approval_pending':
@@ -503,6 +507,8 @@ export const commerce = defineMessages({
     'commerce.cart.dropped.reason.compositeProduct': 'to zestaw, dodaj go ze strony produktu',
     'commerce.cart.dropped.reason.removedByConversion': 'pominięto podczas konwersji',
     'commerce.cart.approval.pending': 'Twój koszyk oczekuje na akceptację w Twojej organizacji.',
+    'commerce.cart.approval.couponDropped':
+      'Kupon {code} już nie obowiązuje, więc kwota do zapłaty nie uwzględnia już jego rabatu. Koszyk wrócił do osoby zatwierdzającej w Twojej organizacji.',
     'commerce.cart.approval.approved': 'Twój koszyk został zaakceptowany i jest gotowy do realizacji.',
     'commerce.cart.approval.rejected': 'Twój koszyk został odrzucony przez osobę zatwierdzającą w Twojej organizacji.',
     'commerce.cart.approval.rejectedWithReason':
@@ -739,6 +745,8 @@ export const commerce = defineMessages({
       'Produkt nie jest dostępny w zamówionej ilości. Zmniejsz ilość albo usuń produkt z zamówienia.',
     'commerce.error.ORDER_CART_APPROVAL_REQUIRED':
       'Ten koszyk musi zostać zaakceptowany w Twojej organizacji, zanim złożysz zamówienie.',
+    'commerce.error.ORDER_CART_APPROVAL_REQUIRED.cart_approval_coupon_dropped':
+      'Kupon w tym koszyku już nie obowiązuje, więc kwota do zapłaty nie uwzględnia już jego rabatu. Koszyk wrócił do osoby zatwierdzającej w Twojej organizacji; zamówienie złożysz, gdy zostanie ponownie zaakceptowany.',
     'commerce.error.ORDER_CART_APPROVAL_REQUIRED.cart_approval_not_submitted':
       'Twoja rola wymaga akceptacji tego koszyka przed zamówieniem. Najpierw wyślij go do akceptacji.',
     'commerce.error.ORDER_CART_APPROVAL_REQUIRED.cart_approval_pending':

@@ -513,9 +513,13 @@ function quoteCommitmentEnded(reason: QuoteCommitmentRefusal): HttpError {
  * Issue #648 — the refusal of a basket that awaits its Organization's approval,
  * with a token per approval state, so the buyer is told what to do next.
  */
-function cartApprovalRequired(cart: { id: string; approvalStatus: CartApprovalStatus }): HttpError {
-  const token =
-    cart.approvalStatus === 'pending'
+function cartApprovalRequired(
+  cart: { id: string; approvalStatus: CartApprovalStatus },
+  couponDropped = false,
+): HttpError {
+  const token = couponDropped
+    ? 'cart_approval_coupon_dropped'
+    : cart.approvalStatus === 'pending'
       ? 'cart_approval_pending'
       : cart.approvalStatus === 'rejected_by_org_admin'
         ? 'cart_approval_rejected'
@@ -2258,6 +2262,8 @@ export class OrderService {
     // The basket a placement refused for stale line prices — brought up to date
     // once the transaction has rolled back, below.
     let repriceCartId: string | null = null;
+    // An approved cart that was refused while it holds a coupon: the coupon may be what stopped it.
+    let couponCartId: string | null = null;
     // The Command's transaction **is** the placement's: `write` runs on the
     // bus's transactional `em`, the `order.place` `beforeCommit` hooks run
     // after it — so they see the usage rows, and a refusal removes them too —
@@ -2410,6 +2416,7 @@ export class OrderService {
             tx,
           ))
         ) {
+          if (cart.approvalStatus === 'approved' && cart.appliedPromotionCode) couponCartId = cart.id;
           throw cartApprovalRequired(cart);
         }
 
@@ -3502,6 +3509,15 @@ export class OrderService {
             '[orders] could not bring the cart prices up to date after refusing the placement',
           );
         }
+      }
+      if (couponCartId !== null) {
+        // The refusal travels whatever happens here: the buyer's next cart read does the same.
+        const cartId: string = couponCartId;
+        const left = await this.neighbours.cartPlacementApply.dropUnusableCoupon?.({ cartId }).catch((dropError: unknown) => {
+          this.log?.warn({ err: dropError, cartId }, '[orders] could not take the unusable coupon off the refused cart');
+          return null;
+        });
+        if (left) throw cartApprovalRequired({ id: cartId, approvalStatus: left.approvalStatus }, true);
       }
       throw error;
     });

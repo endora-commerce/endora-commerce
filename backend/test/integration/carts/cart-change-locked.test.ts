@@ -297,6 +297,8 @@ describe('carts — a change and an approval that meet', () => {
       const cartId = await basket(coupon);
       await submit();
       expect((await approve(cartId)).statusCode).toBe(200);
+      // `CODE` names no promotion, so the approval took it off.
+      if (coupon !== null) await sql(`update "carts" set "applied_promotion_code" = ? where "id" = ?`, [CODE, cartId]);
       // Raised when the transaction commits: everything the change writes has been written by then.
       const name = `cart_locked_${RUN}`;
       await sql(
@@ -412,7 +414,9 @@ describe('carts — a change and an approval that meet', () => {
     /** The drop, by a read that saw the cart before `change` was committed. */
     async function dropAfter(cartId: string, change: string): Promise<unknown> {
       const em = h.em().fork();
-      const coupons = new CartCouponService(h.em, {} as never, { resolveByCode: async () => null } as never, {} as never, {} as never);
+      const coupons = new CartCouponService(h.em, {} as never, {} as never, {} as never, {} as never, {
+        dropped: async () => ({ code: CODE, reason: 'invalid_code' }),
+      });
       const [cart, items] = [await em.findOneOrFail(Cart, { id: cartId }), await em.find(CartItem, { cartId })];
       await sql(change, [cartId]);
       return (await coupons.reevaluateOnRead(cart, items)).dropped;
