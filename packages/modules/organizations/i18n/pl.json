@@ -364,6 +364,7 @@
   "history.value.person": "Osoba prywatna",
   "history.value.company": "Firma",
   "history.value.formerWarehouse": "dawny magazyn",
+  "history.value.unnamedWarehouse": "magazyn, którego nazwy nie można pokazać",
   "history.value.creditInheritanceMode.shared_pool": "Wspólny limit z organizacją nadrzędną",
   "history.value.creditInheritanceMode.independent_default": "Własny limit",
   "history.action.other": "Inna zmiana",

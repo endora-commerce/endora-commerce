@@ -2048,13 +2048,13 @@ pokazuje komunikat; **Otwórz weryfikację VAT** otwiera zakładkę Podatki przy
 Zakładka **Historia** pokazuje, co zrobiono z organizacją, od najnowszych: działanie, kto je
 wykonał i kiedy. Historia sięga 499 wpisów wstecz; jeśli są wcześniejsze, zakładka o tym mówi.
 
-Wartość przed zmianą i po niej pokazuje dla tych pól: nazwa, numer podatkowy, status VAT, odbiorcy
-potwierdzeń zamówień, strategia realizacji z kolejnością magazynów oraz pola własne. Dotyczy to
-każdego zapisu, także wykonanego przez integrację albo przez kupującego. Inne zmiany są tylko nazwane:
+Wartość przed zmianą i po niej pokazuje dla tych pól: nazwa, numer podatkowy, status VAT,
+strategia realizacji z kolejnością magazynów oraz pola własne. Dotyczy to każdego zapisu, także wykonanego przez integrację albo przez kupującego. Inne zmiany są tylko nazwane:
 
-- nazwa prawna, adres rejestrowy i grupa klientów — tylko nazwa pola;
+- nazwa prawna, adres rejestrowy, grupa klientów i odbiorcy potwierdzeń zamówień — tylko nazwa pola;
+  adresów odbiorców historia w ogóle nie przechowuje;
 - pole własne typu *page builder* — tylko nazwa pola;
-- zmiana zapisana przed wersją 0.119.0 podaje nazwy zmienionych pól, bo ich wartości nie zachowano;
+- zmiana zapisana przed wersją 0.118.0 podaje nazwy zmienionych pól, bez ich wartości;
 - utworzenie organizacji nie pokazuje wartości: są na stronie, dopóki ktoś ich nie zmieni.
 
 Tekst dłuższy niż 500 znaków jest zapisywany w skróconej postaci, a lista do 50 pozycji; zakładka
@@ -2063,6 +2063,8 @@ podaje wtedy *(skrócone)*. Jeśli dwie wartości różnią się dopiero dalej, 
 Pola własne wymagają `custom_fields:read`. Bez tego uprawnienia historia nie pokazuje ani ich
 wartości, ani nazw. Wartości nigdy nie trafiają do dziennika audytu platformy, jego eksportu ani do
 webhooków: są wierszami `organization_value_changes`, które czyta tylko ta historia.
+
+Historia firmy przechowuje wartości jej pól własnych, więc nie wpisuj w nie danych osobowych.
 
 Wiersze są przechowywane tak długo jak wpisy audytu organizacji, których platforma nie usuwa.
 **Anonimizacja organizacji klienta prywatnego usuwa jej wiersze** w tej samej transakcji. Tak samo

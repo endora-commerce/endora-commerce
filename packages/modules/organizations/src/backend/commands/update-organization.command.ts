@@ -156,7 +156,7 @@ export function makeUpdateOrganizationCommand(
       if (!isDeepStrictEqual(after.orderConfirmationEmails, before.orderConfirmationEmails)) {
         org.orderConfirmationEmails = after.orderConfirmationEmails;
       }
-      const stored = recordOrganizationValueChange(em, org.id, valuesBefore, organizationValues(org));
+      const stored = await recordOrganizationValueChange(em, org.id, valuesBefore, organizationValues(org));
       try {
         await em.flush();
       } catch (err) {

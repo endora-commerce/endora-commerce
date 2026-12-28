@@ -130,7 +130,7 @@ export function makeChangeTaxIdCommand(params: {
       org.vatValidatedAt = null;
       org.vatValidationProvider = null;
       org.vatValidationOutcome = null;
-      const stored = recordOrganizationValueChange(em, org.id, valuesBefore, organizationValues(org));
+      const stored = await recordOrganizationValueChange(em, org.id, valuesBefore, organizationValues(org));
       clearTaxIdRetry(org);
       try {
         await em.flush();

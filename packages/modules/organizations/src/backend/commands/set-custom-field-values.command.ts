@@ -110,7 +110,7 @@ export function makeSetCustomFieldValuesCommand(input: {
       const before = organizationValues(org);
       await applyCustomFieldMerge(org, input.merge);
       const after = organizationValues(org);
-      const stored = recordOrganizationValueChange(em, org.id, before, after);
+      const stored = await recordOrganizationValueChange(em, org.id, before, after);
       await em.flush();
       changedCustomFields = changedKeys(before.customFieldValues, after.customFieldValues);
       return {

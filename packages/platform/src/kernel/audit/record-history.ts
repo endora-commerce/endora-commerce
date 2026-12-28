@@ -164,6 +164,12 @@ export interface RecordHistoryInput {
   readonly objectType: string;
   readonly objectId: string;
   readonly query: RecordHistoryQuery;
+  /**
+   * What an entry's own states may show, before the store's values take the place of the names; as
+   * recorded when absent. A record whose older entries still hold values serves their names here:
+   * past this point a value from the entry and one from the store look the same.
+   */
+  readonly recorded?: (entry: RecordHistoryStates) => RecordHistoryStates;
   /** The owner's store rows for the pointers of this page, **read by the record's own id**, by row id. */
   readonly valueChanges: (ids: readonly string[]) => Promise<ReadonlyMap<string, RecordValueChange>>;
   /** What this reader sees of the page's entries, in their order, one answer per entry. Never called for an empty page. */
@@ -202,8 +208,9 @@ export async function readRecordHistory(deps: RecordHistoryDeps, input: RecordHi
   const actors = actorIds.length > 0 ? await deps.adminUsers.findByIds(actorIds) : [];
   const names = new Map(actors.map((admin) => [admin.id, `${admin.firstName} ${admin.lastName}`.trim() || admin.email]));
 
-  const recorded = page.map((entry) => ({ before: entry.stateBefore ?? null, after: entry.stateAfter ?? null }));
-  const pointers = recorded.map(valueChangeIdOf);
+  const stored = page.map((entry) => ({ before: entry.stateBefore ?? null, after: entry.stateAfter ?? null }));
+  const pointers = stored.map(valueChangeIdOf);
+  const recorded = input.recorded === undefined ? stored : stored.map(input.recorded);
   const ids = [...new Set(pointers.filter((id): id is string => id !== null))];
   const changes = ids.length > 0 ? await input.valueChanges(ids) : new Map<string, RecordValueChange>();
   const states = recorded.map((entry, index) => {

@@ -33,7 +33,6 @@ type Row = Record<string, unknown> & { id: string };
 class MemoryEm {
   readonly tables = new Map<string, Row[]>([
     ['Organization', []],
-    ['OrganizationValueChange', []],
     ['SalesChannel', [{ id: CHANNEL_A }, { id: CHANNEL_B }]],
   ]);
   flushes = 0;

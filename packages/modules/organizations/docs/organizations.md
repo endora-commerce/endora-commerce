@@ -2158,13 +2158,13 @@ The **History** tab lists what was done to the organization, newest first: the a
 and when. A history reaches back 499 entries; when earlier ones exist, the tab says so.
 
 For these fields it shows the value before and the value after: the name, the tax ID, the VAT
-status, the order-confirmation recipients, the fulfilment strategy with its warehouse order, and
-the custom fields. This holds for every write, one made by an integration or by the buyer included.
+status, the fulfilment strategy with its warehouse order, and the custom fields. This holds for every write, one made by an integration or by the buyer included.
 Other changes are named without values:
 
-- the legal name, the registered address and the customer group are named only;
+- the legal name, the registered address, the customer group and the order-confirmation recipients
+  are named only: the recipients' addresses are not stored in the history at all;
 - a custom field of the *page builder* type is named only;
-- a change recorded before 0.119.0 names the fields that changed, because their values were not kept;
+- a change recorded before 0.118.0 names the fields that changed, without their values;
 - creating an organization shows no values: they are on the page until something changes them.
 
 A text longer than 500 characters is stored shortened, a list up to 50 items, and the tab says
@@ -2173,6 +2173,8 @@ A text longer than 500 characters is stored shortened, a list up to 50 items, an
 Custom fields need `custom_fields:read`. Without it the history shows neither their values nor
 their names. The values are never in the platform audit log, its export or the webhooks: they are
 rows of `organization_value_changes`, which only this history reads.
+
+A company's history keeps the values of its custom fields, so do not put personal data in them.
 
 The rows are kept as long as the organization's audit entries, which the platform does not delete.
 **Anonymising a private customer's organization deletes its rows**, in the same transaction. So

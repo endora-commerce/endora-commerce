@@ -116,14 +116,12 @@ function harness() {
       return row;
     },
     // Issue #1031 — the row's lock, and the row of the changed values.
-    async execute() {
+    async execute(sql: string, params: string[] = []) {
+      if (sql.includes('organization_value_changes')) {
+        const [id, organizationId, was, is] = params;
+        stored.push({ id, organizationId, before: JSON.parse(was!), after: JSON.parse(is!) });
+      }
       return [];
-    },
-    create(_entity: unknown, data: Record<string, unknown>) {
-      return { id: '00000000-0000-4000-8000-000000001031', ...data };
-    },
-    persist(row: Record<string, unknown>) {
-      stored.push(row);
     },
     async flush() {
       flushes.push(state.inTransaction);

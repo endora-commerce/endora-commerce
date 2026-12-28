@@ -174,7 +174,7 @@ export function makeMergeFinalizeCommand(deps: MergeFinalizeDeps, input: MergeSt
         }
         // Issue #1031 — what the survivor took over is a row of the survivor; the
         // loser's own rows stay with it.
-        stored = recordOrganizationValueChange(em, survivor.id, valuesBefore, organizationValues(survivor));
+        stored = await recordOrganizationValueChange(em, survivor.id, valuesBefore, organizationValues(survivor));
         await em.flush();
       } catch (error) {
         if (taxIdConflictOf(error) !== null) throw taxIdExistsRefusal();

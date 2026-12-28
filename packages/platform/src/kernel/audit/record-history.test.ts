@@ -123,6 +123,17 @@ describe('readRecordHistory', () => {
     expect(asked.ids).toEqual([[ROW]]);
   });
 
+  it('lets the owner answer for an entry’s own states before the store’s values stand in it', async () => {
+    const { page } = read([entry(1, { stateBefore: { name: 'Held' }, stateAfter: { valueChangeId: ROW, changedFields: ['name'], other: 'Held' } }), entry(2, { stateAfter: { name: 'Held' } })], {
+      recorded: ({ before }) => ({ before: before === null ? null : {}, after: { changedFields: ['name'] } }),
+      valueChanges: async () => new Map([[ROW, { before: { name: 'Old' }, after: { name: 'New' } }]]),
+    });
+    expect((await page).data.map(({ before, after }) => ({ before, after }))).toEqual([
+      { before: { name: 'Old' }, after: { name: 'New' } },
+      { before: null, after: { changedFields: ['name'] } },
+    ]);
+  });
+
   it('asks the owner nothing for an empty page', async () => {
     const { page, asked } = read([], {
       serve: async () => {

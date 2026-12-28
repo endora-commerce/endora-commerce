@@ -205,7 +205,8 @@ so a removal draws the fields the record had whichever form it recorded.
   history of its own, read under the book's rule scope. Delivered in this release, staged.
 - **O-4 — historical rows stay as they are (option a).** The rule applies from the release that
   ships it. Values already in `audit_log_entries` are not scrubbed or rewritten; a history serves a
-  pre-change entry as it is stored.
+  pre-change entry as it is stored — except an Organization's (#1031), which serves the names of what
+  differs: a private person's Organization can become a company's, and the old entry stays.
 
 ## Owner ruling (2026-12-26, #3412)
 

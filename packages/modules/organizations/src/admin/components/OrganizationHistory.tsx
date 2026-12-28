@@ -23,6 +23,13 @@ const DEFINITIONS_URL = '/api/v1/admin/custom-fields/definitions?entityType=orga
 /** The rows that name fields whose values the history does not hold: one statement, not a before and an after. */
 const NAMES_ONLY: ReadonlySet<string> = new Set(['changedFields', 'changedCustomFields']);
 
+/** The warehouses the reader's own list names, and what it says of one that is not in it. */
+interface KnownWarehouses {
+  readonly names: ReadonlyMap<string, string>;
+  readonly missing: 'loading' | 'gone' | 'unknown';
+}
+const LOADING_WAREHOUSES: KnownWarehouses = { names: new Map(), missing: 'loading' };
+
 function isState(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
@@ -93,17 +100,21 @@ export function OrganizationHistory({ organizationId, isPersonal, reloadKey, chr
 
   // Inactive warehouses too: an older order may name one.
   const wantsWarehouses = rows.some(({ field }) => field === 'fulfilmentStrategyWarehouseOrder');
-  const [warehouseNames, setWarehouseNames] = useState<ReadonlyMap<string, string>>(new Map());
+  const [warehouses, setWarehouses] = useState<KnownWarehouses>(LOADING_WAREHOUSES);
   useEffect(() => {
     if (!wantsWarehouses) return undefined;
     let live = true;
     apiClient
-      .get<{ items: Array<{ id: string; name: string }> }>('/api/v1/admin/warehouses?pageSize=200')
+      .get<{ items: Array<{ id: string; name: string }>; total: number }>('/api/v1/admin/warehouses?pageSize=200')
       .then((response) => {
-        if (live) setWarehouseNames(new Map(response.items.map((warehouse) => [warehouse.id, warehouse.name])));
+        if (!live) return;
+        const names = new Map(response.items.map((warehouse) => [warehouse.id, warehouse.name]));
+        // Only a list that is whole proves that a warehouse is gone.
+        setWarehouses({ names, missing: response.total > names.size ? 'unknown' : 'gone' });
       })
       .catch(() => {
-        if (live) setWarehouseNames(new Map());
+        // No permission for the inventory, or the module is off.
+        if (live) setWarehouses({ names: new Map(), missing: 'unknown' });
       });
     return (): void => {
       live = false;
@@ -131,6 +142,11 @@ export function OrganizationHistory({ organizationId, isPersonal, reloadKey, chr
     return Array.isArray(raw) ? raw.map(word).join(', ') : word(raw);
   };
 
+  const missingWarehouse = (): string => {
+    if (warehouses.missing === 'loading') return '…';
+    return own(warehouses.missing === 'gone' ? 'history.value.formerWarehouse' : 'history.value.unnamedWarehouse');
+  };
+
   const renderValue = (field: string, raw: unknown): string => {
     if (isShortenedHistoryValue(raw)) return own('history.value.shortened', { value: renderValue(field, raw.value) });
     if (raw === null || raw === undefined || raw === '' || (Array.isArray(raw) && raw.length === 0)) {
@@ -149,7 +165,7 @@ export function OrganizationHistory({ organizationId, isPersonal, reloadKey, chr
       case 'fulfilmentStrategy':
         return t(`fulfilment.strategy.${String(raw)}`);
       case 'fulfilmentStrategyWarehouseOrder':
-        return (raw as unknown[]).map((id) => warehouseNames.get(String(id)) ?? own('history.value.formerWarehouse')).join(', ');
+        return (raw as unknown[]).map((id) => warehouses.names.get(String(id)) ?? missingWarehouse()).join(', ');
       case 'changedFields':
         return [...new Set((raw as unknown[]).map((name) => fieldLabel(String(name))))].join(', ');
       case 'changedCustomFields':

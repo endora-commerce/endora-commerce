@@ -1,17 +1,17 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { RecordHistoryPageSchema, type RecordHistoryPage } from '@endora-commerce/contracts';
+import { RecordHistoryPageSchema, type OrganizationCommandPort, type RecordHistoryPage } from '@endora-commerce/contracts';
 import type { Command, CommandBus } from '@endora-commerce/platform/commands';
 import type { RecordMergeRuntime } from '@endora-commerce/platform/composition';
 import type { RecordMergeService } from '@endora-commerce/platform/kernel';
-import { withSystemScope } from '@endora-commerce/platform/tenancy';
+import { MissingTenantContextError, withSystemScope } from '@endora-commerce/platform/tenancy';
 import { expectNoAuditValues } from '@endora-commerce/test-kit/audit';
 import { makeMergeStartCommand } from '../../../../packages/modules/organizations/src/backend/commands/merge-start.command.js';
 import { makeUpdateOrganizationCommand } from '../../../../packages/modules/organizations/src/backend/commands/update-organization.command.js';
-import { runWithTenantContext, type TenantContext } from '../../../src/tenancy/tenant-context.js';
+import { runWithTenantContext, runWithoutTenantContext, type TenantContext } from '../../../src/tenancy/tenant-context.js';
 import { AdminRole, AdminUser } from '../../helpers/package-entities.js';
 import { uniqueNip } from '../../helpers/polish-tax-id.js';
-import { ADMIN_COOKIES, TEST_ADMIN_ID } from '../../helpers/test-actors.js';
+import { ADMIN_COOKIES, TEST_ADMIN_ID, TEST_CUSTOMER_ID } from '../../helpers/test-actors.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 
 /**
@@ -168,18 +168,18 @@ describe("an Organization's change history (#1031)", () => {
       name: `S1031-OLD-${stamp}`,
       status: 'active',
       vatStatus: 'vat_payer',
-      fulfilmentStrategy: null,
-      orderConfirmationEmails: [`s1031-old-${stamp}@example.test`],
       customFieldValues: { [TIER]: `S1031-GOLD-${stamp}` },
     });
     expect(page.data[0]!.after).toEqual({
       name: `S1031-NEW-${stamp}`,
       status: 'active',
       vatStatus: 'vat_exempt',
-      fulfilmentStrategy: null,
-      orderConfirmationEmails: [`s1031-new-${stamp}@example.test`],
+      // Employees' addresses: named, and stored nowhere but on the record.
+      changedFields: ['orderConfirmationEmails'],
       customFieldValues: { [TIER]: `S1031-PLATINUM-${stamp}` },
     });
+
+    expect(JSON.stringify(await rowsOf(id))).not.toMatch(/orderConfirmationEmails|s1031-(old|new)/);
 
     const audit = await call('GET', `/api/v1/admin/audit-log?objectType=organization&objectId=${id}`);
     expect(audit.statusCode, audit.body).toBe(200);
@@ -261,6 +261,86 @@ describe("an Organization's change history (#1031)", () => {
     expect((await call('GET', historyUrl(id, '?cursor=nonsense'))).statusCode).toBe(400);
   });
 
+  /** The states an edit recorded before names-only recording (#470): the whole Organization, either side. */
+  async function wholeRecordEntry(id: string): Promise<void> {
+    const whole = (over: object) => ({
+      id,
+      name: 'Jan Kowalski',
+      legalName: 'Jan Kowalski Handel',
+      taxId: null,
+      status: 'active',
+      vatStatus: 'vat_payer',
+      isPersonal: true,
+      registeredAddress: { street: 'ul. Tajna 7', city: 'Łódź', postalCode: '90-001', country: 'PL' },
+      orderConfirmationEmails: ['jan.kowalski@h1031.example'],
+      fulfilmentStrategy: null,
+      fulfilmentStrategyWarehouseOrder: null,
+      blockedReason: 'S1031-REASON',
+      customFieldValues: { [TIER]: 'S1031-PRIVATE' },
+      ...over,
+    });
+    await sql(
+      `insert into "audit_log_entries" ("id","acted_at","action","object_type","object_id","state_before","state_after")
+       values (?, now() - interval '2 days', 'organization.create', 'organization', ?, null, ?::jsonb),
+              (?, now() - interval '1 day', 'organization.admin_patch', 'organization', ?, ?::jsonb, ?::jsonb)`,
+      [
+        randomUUID(),
+        id,
+        JSON.stringify(whole({})),
+        randomUUID(),
+        id,
+        JSON.stringify(whole({})),
+        JSON.stringify(whole({ name: 'Jan Nowak', orderConfirmationEmails: ['jan.nowak@h1031.example'], customFieldValues: { [TIER]: 'S1031-PRIVATE-2' } })),
+      ],
+    );
+  }
+  const PRIVATE = /Kowalski|Nowak|Tajna|S1031-(PRIVATE|REASON)|h1031\.example/i;
+
+  it('serves only the names of an entry that holds values itself, recorded before names-only recording', async () => {
+    const id = await organization();
+    await wholeRecordEntry(id);
+    const page = await history(id);
+    expect(JSON.stringify(page)).not.toMatch(PRIVATE);
+    expect(page.data.map((entry) => [entry.action, entry.before, entry.after])).toEqual([
+      [
+        'organization.admin_patch',
+        { status: 'active', isPersonal: true },
+        { status: 'active', isPersonal: true, changedFields: ['name', 'orderConfirmationEmails'], changedCustomFields: [TIER] },
+      ],
+      ['organization.create', null, { status: 'active', isPersonal: true }],
+    ]);
+    expect(JSON.stringify(await history(id, NO_CUSTOM_FIELDS))).not.toContain(TIER);
+  });
+
+  it('takes a port write as before the store: another Organization’s scope is accepted, no scope at all is refused', async () => {
+    const id = await organization({ name: 'H1031 Parent' });
+    const port = h.container.resolve<OrganizationCommandPort>('organizationCommandPort');
+    const elsewhere: TenantContext = { mode: 'single-org', organizationId: await organization(), customerAccountId: null, actor: { kind: 'api_key', id: randomUUID() } };
+    await runWithTenantContext(elsewhere, async () => {
+      await port.update(id, { name: 'H1031 Parent renamed' });
+      await port.setCustomFieldValues(id, (current) => Promise.resolve({ ...current, [TIER]: 'silver' }));
+    });
+    expect((await rowsOf(id)).map((row) => row.after)).toEqual([{ name: 'H1031 Parent renamed' }, { customFieldValues: { [TIER]: 'silver' } }]);
+
+    // The Command Bus asks for a scope before the Command runs, and did before the store existed.
+    await runWithoutTenantContext(async () => {
+      await expect(port.update(id, { name: 'H1031 Never' })).rejects.toThrow(MissingTenantContextError);
+      await expect(port.setCustomFieldValues(id, (current) => Promise.resolve(current))).rejects.toThrow(MissingTenantContextError);
+    });
+    expect(await rowsOf(id)).toHaveLength(2);
+  });
+
+  it('stores a buyer’s own change, and says that a customer made it', async () => {
+    const id = await organization({ custom: { [TIER]: 'gold' } });
+    const port = h.container.resolve<OrganizationCommandPort>('organizationCommandPort');
+    const buyer: TenantContext = { mode: 'single-org', organizationId: id, customerAccountId: TEST_CUSTOMER_ID, actor: { kind: 'customer', id: TEST_CUSTOMER_ID } };
+    await runWithTenantContext(buyer, () => port.setCustomFieldValues(id, (current) => Promise.resolve({ ...current, [TIER]: 'silver' })));
+    expect(await rowsOf(id)).toEqual([{ before: { customFieldValues: { [TIER]: 'gold' } }, after: { customFieldValues: { [TIER]: 'silver' } } }]);
+    expect((await history(id)).data).toMatchObject([
+      { action: 'organization.set_custom_field_values', actor: { kind: 'customer', id: null, name: null }, after: { customFieldValues: { [TIER]: 'silver' } } },
+    ]);
+  });
+
   it('deletes a private person’s rows when the organization is anonymised', async () => {
     const id = await organization({ personal: true, name: 'Jan Kowalski' });
     const accountId = await member(id, true);
@@ -275,6 +355,7 @@ describe("an Organization's change history (#1031)", () => {
   it('starts a converted company’s history without the private person’s values', async () => {
     const id = await organization({ personal: true, name: 'Jan Kowalski' });
     await member(id);
+    await wholeRecordEntry(id);
     await patch(id, { name: 'Jan Nowak' });
     const res = await call('POST', `/api/v1/admin/organizations/${id}/convert-to-company`, {
       name: 'Nowak sp. z o.o.',
@@ -287,7 +368,9 @@ describe("an Organization's change history (#1031)", () => {
     const page = await history(id);
     const converted = page.data.find((entry) => entry.action === 'organization.convert_to_company');
     expect(converted).toMatchObject({ before: { isPersonal: true }, after: { isPersonal: false, changedFields: expect.arrayContaining(['name']) } });
-    expect(JSON.stringify(page)).not.toMatch(/Kowalski|Jan Nowak/);
+    expect(JSON.stringify(page)).not.toMatch(/Kowalski|Jan Nowak|Tajna|S1031-(PRIVATE|REASON)|h1031\.example/i);
+    // The old entry is still there, by name.
+    expect(page.data.filter((entry) => entry.action === 'organization.admin_patch')).toHaveLength(2);
   });
 
   it('records the old and the new tax ID of a correction', async () => {
@@ -326,12 +409,12 @@ describe("an Organization's change history (#1031)", () => {
 
     expect(await rowsOf(survivor)).toEqual([
       {
-        before: { name: 'H1031 Survivor', orderConfirmationEmails: ['a@h1031.example'] },
-        after: { name: 'H1031 Loser renamed', orderConfirmationEmails: ['a@h1031.example', 'b@h1031.example'] },
+        before: { name: 'H1031 Survivor' },
+        after: { name: 'H1031 Loser renamed' },
       },
     ]);
     const finalized = (await history(survivor)).data.find((entry) => entry.action === 'organization.merge.finalize');
-    expect(finalized).toMatchObject({ before: { name: 'H1031 Survivor' }, after: { name: 'H1031 Loser renamed' } });
+    expect(finalized).toMatchObject({ before: { name: 'H1031 Survivor' }, after: { name: 'H1031 Loser renamed', changedFields: ['orderConfirmationEmails'] } });
 
     expect(await rowsOf(loser)).toHaveLength(1);
     const kept = (await history(loser)).data.find((entry) => entry.action === 'organization.admin_patch');

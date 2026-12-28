@@ -42,7 +42,8 @@ export const ORGANIZATION_ANONYMIZED_ACTION = 'organization.anonymized';
  * - What it clears: the name, the legal name, the order-confirmation
  *   recipients, every custom field value (#802), the block and rejection
  *   reasons (#843) and the registered address's lines, keeping the country.
- *   Every row of the value store (#1031) goes with them.
+ *   Every row of the value store (#1031) goes with them. A row found already
+ *   scrubbed returns before any of this, so nothing is deleted there.
  *   `deletedAt` is stamped unless an operator's soft delete already set it.
  * - The entry records what was erased without repeating it: whether a legal
  *   name and each reason existed, how many recipients there were and which

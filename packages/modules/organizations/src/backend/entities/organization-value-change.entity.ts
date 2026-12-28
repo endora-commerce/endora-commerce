@@ -54,7 +54,6 @@ export interface OrganizationValueState {
   name?: unknown;
   taxId?: unknown;
   vatStatus?: string;
-  orderConfirmationEmails?: unknown;
   fulfilmentStrategy?: string | null;
   fulfilmentStrategyWarehouseOrder?: unknown;
   customFieldValues?: Record<string, unknown>;

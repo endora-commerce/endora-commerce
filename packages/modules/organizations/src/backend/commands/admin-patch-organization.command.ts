@@ -126,7 +126,7 @@ export function makeAdminPatchOrganizationCommand(input: {
         org.fulfilmentStrategyWarehouseOrder = patch.fulfilmentStrategyWarehouseOrder;
       }
       if (input.mergeCustomFieldValues) await applyCustomFieldMerge(org, input.mergeCustomFieldValues);
-      const stored = recordOrganizationValueChange(em, org.id, valuesBefore, organizationValues(org));
+      const stored = await recordOrganizationValueChange(em, org.id, valuesBefore, organizationValues(org));
       const state = organizationPatchAuditState(baseline, org);
       changed = {
         changedFields: state.after['changedFields'] as string[],

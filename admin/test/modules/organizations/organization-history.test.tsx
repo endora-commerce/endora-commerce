@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, within } from '@testing-library/react';
+import { cleanup, screen, within } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { RecordHistoryEntry } from '@endora-commerce/contracts';
@@ -65,7 +65,7 @@ beforeEach(() => {
         ],
       });
     }
-    if (url.includes('/admin/warehouses')) return Promise.resolve({ items: [{ id: WAREHOUSE, code: 'W1', name: 'Gdańsk' }] });
+    if (url.includes('/admin/warehouses')) return Promise.resolve({ items: [{ id: WAREHOUSE, code: 'W1', name: 'Gdańsk' }], total: 1 });
     return Promise.reject(new Error(`unexpected ${url}`));
   });
 });
@@ -100,6 +100,22 @@ describe('OrganizationHistory (#1031)', () => {
       'Warehouse order': fromTo('—', 'Gdańsk, a former warehouse'),
       Tier: fromTo('Silver', 'Gold'),
     });
+  });
+
+  it('says that a warehouse’s name cannot be shown where the list does not prove that it is gone', async () => {
+    const order = () => [entry('organization.admin_patch', { fulfilmentStrategyWarehouseOrder: null }, { fulfilmentStrategyWarehouseOrder: [WAREHOUSE] })];
+    const answer = getSpy.getMockImplementation()!;
+    for (const warehouses of [
+      () => Promise.reject(new Error('403')),
+      () => Promise.resolve({ items: [{ id: GONE, code: 'W2', name: 'Other' }], total: 201 }),
+    ]) {
+      entries = order();
+      getSpy.mockImplementation((url: string) => (url.includes('/admin/warehouses') ? warehouses() : answer(url)));
+      renderHistory();
+      expect(await screen.findByText('a warehouse whose name cannot be shown')).toBeInTheDocument();
+      expect(screen.queryByText(/former warehouse/)).not.toBeInTheDocument();
+      cleanup();
+    }
   });
 
   it('names a field whose value was not kept, and guesses nothing', async () => {

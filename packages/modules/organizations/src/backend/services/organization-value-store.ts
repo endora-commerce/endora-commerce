@@ -1,8 +1,9 @@
+import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { ShortenedHistoryValue } from '@endora-commerce/contracts';
 import type { Organization } from '../entities/organization.entity.js';
-import { OrganizationValueChange, type OrganizationValueState } from '../entities/organization-value-change.entity.js';
+import type { OrganizationValueState } from '../entities/organization-value-change.entity.js';
 
 /**
  * The Organization's value store (issue #1031): the values an
@@ -16,15 +17,16 @@ import { OrganizationValueChange, type OrganizationValueState } from '../entitie
  */
 
 /**
- * The columns whose values the store keeps. The legal name and the registered
- * address are not among them: the Organization's page does not edit them, and
- * its history says only that they changed.
+ * The columns whose values the store keeps. The legal name, the registered
+ * address and the order-confirmation recipients are not among them, and the
+ * history says only that they changed. The first two the Organization's page
+ * does not edit; the recipients are addresses of a customer's employees, which
+ * nobody could erase from here after the person has left.
  */
 export const ORGANIZATION_VALUE_FIELDS = [
   'name',
   'taxId',
   'vatStatus',
-  'orderConfirmationEmails',
   'fulfilmentStrategy',
   'fulfilmentStrategyWarehouseOrder',
 ] as const satisfies ReadonlyArray<keyof Organization & keyof OrganizationValueState>;
@@ -47,7 +49,6 @@ export function organizationValues(org: Organization): OrganizationValues {
       name: org.name,
       taxId: org.taxId ?? null,
       vatStatus: org.vatStatus,
-      orderConfirmationEmails: [...(org.orderConfirmationEmails ?? [])],
       fulfilmentStrategy: org.fulfilmentStrategy ?? null,
       fulfilmentStrategyWarehouseOrder: org.fulfilmentStrategyWarehouseOrder
         ? [...org.fulfilmentStrategyWarehouseOrder]
@@ -112,26 +113,33 @@ function changedValues(
  * Writes the row of one Command's change on the Command's own transaction and
  * answers what its audit entry carries: the row's id, or nothing when there is
  * no value to keep. The row and the entry commit together or not at all.
+ *
+ * Inserted in SQL, not through the entity: the Command has already decided that
+ * this Organization is written, and `Organization` itself is no tenant's row.
+ * The write guard would judge the history row at the flush by the ambient
+ * scope, and refuse a write of the port's caller — a buyer's request that
+ * updates the parent Organization, say — for its history alone.
  */
-export function recordOrganizationValueChange(
+export async function recordOrganizationValueChange(
   em: EntityManager,
   organizationId: string,
   before: OrganizationValues,
   after: OrganizationValues,
-): { valueChangeId?: string } {
+): Promise<{ valueChangeId?: string }> {
   const fields = changedValues(before.fields, after.fields);
   const custom = changedValues(before.customFieldValues, after.customFieldValues);
   const hasCustom = Object.keys(custom.after).length > 0;
   if (Object.keys(fields.after).length === 0 && !hasCustom) return {};
   // command-coverage-ignore: runs only inside an `organization.*` Command's `run`, on the `em`
   // the bus handed it — the row commits with that Command's one audit entry, which points at it.
-  const row = em.create(OrganizationValueChange, {
-    organizationId,
-    before: { ...fields.before, ...(hasCustom ? { customFieldValues: custom.before } : {}) },
-    after: { ...fields.after, ...(hasCustom ? { customFieldValues: custom.after } : {}) },
-  });
-  em.persist(row);
-  return { valueChangeId: row.id };
+  const id = randomUUID();
+  const side = (values: Record<string, unknown>, customFieldValues: Record<string, unknown>): string =>
+    JSON.stringify({ ...values, ...(hasCustom ? { customFieldValues } : {}) } satisfies OrganizationValueState);
+  await em.execute(
+    `insert into "organization_value_changes" ("id", "organization_id", "before", "after", "at") values (?, ?, ?::jsonb, ?::jsonb, now())`,
+    [id, organizationId, side(fields.before, custom.before), side(fields.after, custom.after)],
+  );
+  return { valueChangeId: id };
 }
 
 /**

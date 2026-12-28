@@ -364,6 +364,7 @@
   "history.value.person": "Private person",
   "history.value.company": "Company",
   "history.value.formerWarehouse": "a former warehouse",
+  "history.value.unnamedWarehouse": "a warehouse whose name cannot be shown",
   "history.value.creditInheritanceMode.shared_pool": "Shares the parent's limit",
   "history.value.creditInheritanceMode.independent_default": "Own limit",
   "history.action.other": "Other change",
