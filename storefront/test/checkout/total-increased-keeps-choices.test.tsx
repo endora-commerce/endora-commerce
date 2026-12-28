@@ -33,6 +33,8 @@ let payers: CheckoutPayer[];
 let draft: unknown;
 let created: number;
 let courierPrice: number;
+/** The payer a quote names, which the page learns from its first preview. */
+let quoted: boolean;
 let orders: Array<Record<string, unknown>>;
 
 vi.mock('../../lib/session', () => ({
@@ -98,7 +100,8 @@ const fetchBackend = async (url: string | URL | Request, init?: RequestInit): Pr
   const total = totalOf(body);
   if (path === '/api/v1/orders/preview-total') {
     return Response.json({ data: { subtotal: 30, taxTotal: 0, deliveryTotal: 0, paymentSurcharge: 0, discountTotal: 0,
-      total, currency: 'PLN', belowMinimumLines: [], quoteCommitmentRefusal: null } });
+      total, currency: 'PLN', belowMinimumLines: [], quoteCommitmentRefusal: null,
+      ...(quoted ? { quotePayer: { payerOrganizationId: PAYER, refusal: null } } : {}) } });
   }
   if (path !== '/api/v1/orders') throw new Error(`Unexpected checkout test request: ${method} ${path}`);
   orders.push(body);
@@ -177,6 +180,7 @@ beforeEach(() => {
   draft = null;
   created = 0;
   courierPrice = 10;
+  quoted = false;
   orders = [];
   vi.stubEnv('BACKEND_BASE_URL', 'http://backend.test');
   vi.stubGlobal('fetch', fetchBackend);
@@ -208,6 +212,19 @@ describe('ordering again after a higher total', () => {
     expect(again.alert).toContain('The order now costs PLN 50.00');
     expect(orders[1]).toMatchObject({ payerOrganizationId: PAYER, billingAddressId: PAYER_BILL_2, paymentMethodId: TRANSFER,
       expectedTotal: { amount: '50', currency: 'PLN' } });
+  });
+
+  it('names the payer a quote fixes, and confirms the total worked out for that payer', async () => {
+    quoted = true;
+    payers = [payer('buyer')];
+    const again = await refusedThenPlaced({ deliveryMethodId: COURIER, paymentMethodId: TRANSFER, payerBillingAddressId: PAYER_BILL_2 });
+    // 53.00 would be the total of the first preview, asked before the page knew the payer.
+    expect(again.alert).toContain('The order now costs PLN 50.00');
+    const same = { payerOrganizationId: PAYER, billingAddressId: PAYER_BILL_2, deliveryMethodId: COURIER, paymentMethodId: TRANSFER };
+    expect(orders).toMatchObject([
+      { ...same, expectedTotal: { amount: '40', currency: 'PLN' } },
+      { ...same, expectedTotal: { amount: '50', currency: 'PLN' } },
+    ]);
   });
 
   it('keeps the note, the methods and a typed address, which is saved once', async () => {
