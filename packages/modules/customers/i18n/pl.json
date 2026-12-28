@@ -228,7 +228,7 @@
   "history.field.blockSource": "Kto zablokował",
   "history.field.hasBlockReason": "Podano powód",
   "history.field.subtreeRollupEnabled": "Widzi dane oddziałów",
-  "history.field.changedFields": "Zmienione, wartości nie pokazano",
-  "history.field.changedCustomFields": "Zmienione pola niestandardowe, wartości nie pokazano",
+  "history.field.changedFields": "Zmienione (bez wartości)",
+  "history.field.changedCustomFields": "Zmienione pola niestandardowe (bez wartości)",
   "module.description": "Logika biznesowa cyklu życia klienta: rejestracja, samoobsługa, blokowanie, logowanie jako klient, grupy, usuwanie i obecność."
 }

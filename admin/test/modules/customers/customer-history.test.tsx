@@ -80,8 +80,14 @@ describe('CustomerHistory (#3627)', () => {
     expect(await rows()).toEqual({
       'First name': fromTo('Jan', 'Janina'),
       Tier: fromTo('Silver', 'Gold'),
-      [EN['history.field.changedFields']!]: 'Email',
+      [EN['history.field.changedFields']!]: 'E-mail',
     });
+  });
+
+  it('lists the first name before the last name, whatever the stored order', async () => {
+    entries = [entry('customer_account.update_profile', { lastName: 'A', firstName: 'B' }, { lastName: 'C', firstName: 'D' })];
+    renderHistory();
+    expect(Object.keys(await rows())).toEqual(['First name', 'Last name']);
   });
 
   it('names a group, a former one too', async () => {

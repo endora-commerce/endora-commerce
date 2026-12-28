@@ -38,8 +38,8 @@ function accountNotFound(): HttpError {
  * old confirmation would let an operator verify an address by editing it.
  * `409 EMAIL_ALREADY_REGISTERED` when another live account holds the address.
  * The entry names the fields that changed, never the values (D-288): the names'
- * are in this module's value store (issue #3627). It is
- * written even for a patch that changed nothing, as it always was.
+ * are in this module's value store (issue #3627). A
+ * patch that changes nothing records nothing.
  *
  * Hookable, both phases (`specs/193-admin-form-extensions/` FR-110): a hook is
  * handed the after-state through `toRecord`, which the caller builds with
@@ -104,6 +104,7 @@ export function makeUpdateCustomerAccountProfileCommand(input: {
       if (patch.lastName !== undefined) account.lastName = patch.lastName;
       await em.flush();
       changedFields = changedKeys(before, snapshot());
+      if (changedFields.length === 0) return { result: account, skipAudit: true };
       const kept = await recordAccountValueChange(em, account.id, valuesBefore, accountValues(account));
       return { result: account, before: null, after: { changedFields, ...kept } };
     },

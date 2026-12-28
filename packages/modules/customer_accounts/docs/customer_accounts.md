@@ -229,7 +229,8 @@ never its values:
 - a block (`customer_account.blocked`, `.unblocked`) records when, its source
   and `hasBlockReason`, never the reason;
 - a custom-field change (`customer.custom_fields.update`) names the changed keys
-  as `changedCustomFields`;
+  as `changedCustomFields`. Since 0.118.0 a profile or custom-field save that changes no value
+  records no entry;
 - a role change records the role by id and kind, never a custom role's name;
 - a preferred-language change (`customer_account.set_preferred_language`)
   records `changedFields: ['preferredLanguage']` and where it came from as

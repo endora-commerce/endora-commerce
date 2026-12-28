@@ -220,7 +220,7 @@
   "history.field.other": "Other field",
   "history.field.firstName": "First name",
   "history.field.lastName": "Last name",
-  "history.field.email": "Email",
+  "history.field.email": "E-mail",
   "history.field.emailVerifiedAt": "E-mail confirmation",
   "history.field.organizationId": "Organization",
   "history.field.organizationRoleId": "Role in the organization",

@@ -444,10 +444,9 @@ describe('customer.custom_fields.update is hookable', () => {
 });
 
 describe('a no-op write still runs its hooks once (no stale-retry branch)', () => {
-  // Neither update Command answers `skipAudit` or retries: a save that changes
-  // nothing records its entry, as it always did, and so runs each hook once
-  // with empty change lists. The bus runs hooks on a `skipAudit` outcome too,
-  // so a stale-and-retry branch would double them; there is none here.
+  // Both answer `skipAudit` for a save that changes nothing (issue #3627): no
+  // entry and no `afterCommit` row. The bus still runs each `beforeCommit` hook
+  // once, with empty change lists; one that writes notes it and gets both.
   it('customer_account.update_profile with an unchanged patch', async () => {
     const recording = recordingCommandHooks();
     const h = harness([
@@ -459,8 +458,8 @@ describe('a no-op write still runs its hooks once (no stale-retry branch)', () =
 
     expect(recording.calls).toHaveLength(1);
     expect((recording.calls[0]!.data as CustomerAccountUpdateHookData).changedFields).toEqual([]);
-    expect(h.outbox()).toHaveLength(1);
-    expect(h.audits).toHaveLength(1);
+    expect(h.outbox()).toEqual([]);
+    expect(h.audits).toEqual([]);
   });
 
   it('customer.custom_fields.update with a merge that changes nothing', async () => {
@@ -477,10 +476,8 @@ describe('a no-op write still runs its hooks once (no stale-retry branch)', () =
 
     expect(recording.calls).toHaveLength(1);
     expect((recording.calls[0]!.data as CustomerAccountUpdateHookData).changedCustomFields).toEqual([]);
-    expect(h.outbox().map((row) => row['data'])).toEqual([
-      { customerAccountId: account.id, organizationId: ORG, changedFields: [], changedCustomFields: [] },
-    ]);
-    expect(h.audits).toHaveLength(1);
+    expect(h.outbox()).toEqual([]);
+    expect(h.audits).toEqual([]);
   });
 });
 

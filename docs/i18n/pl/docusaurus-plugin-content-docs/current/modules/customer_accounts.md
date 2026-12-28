@@ -230,7 +230,8 @@ nigdy jego wartości:
 - blokada (`customer_account.blocked`, `.unblocked`) zapisuje moment, źródło i
   `hasBlockReason`, nigdy sam powód;
 - zmiana pól niestandardowych (`customer.custom_fields.update`) wymienia
-  zmienione klucze jako `changedCustomFields`;
+  zmienione klucze jako `changedCustomFields`. Od wersji 0.118.0 zapis profilu lub pól
+  niestandardowych, który nie zmienia żadnej wartości, nie tworzy wpisu;
 - zmiana roli zapisuje rolę przez identyfikator i rodzaj, nigdy nazwę roli
   niestandardowej;
 - zmiana preferowanego języka (`customer_account.set_preferred_language`)

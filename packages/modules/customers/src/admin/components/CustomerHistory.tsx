@@ -10,6 +10,13 @@ const NO_VALUE = '—';
 /** A field this module's bundle has words for. */
 const shows = (field: string): boolean => historyFieldKey(field) !== null;
 
+/** The first name, then the last name, then the rest as recorded: the stored order is the database's. */
+const NAMES = ['firstName', 'lastName'];
+function namesFirst<T extends { readonly field: string }>(rows: readonly T[]): T[] {
+  const place = ({ field }: T): number => (NAMES.includes(field) ? NAMES.indexOf(field) : NAMES.length);
+  return [...rows].sort((a, b) => place(a) - place(b));
+}
+
 export interface CustomerHistoryProps {
   readonly customerId: string;
   /** Changes when the page changed the account: that edit is the newest entry here. */
@@ -60,7 +67,7 @@ export function CustomerHistory({ customerId, reloadKey }: CustomerHistoryProps)
       history={history}
       copy={{ empty: own('history.empty'), end: own('history.end'), truncated: own('history.truncated') }}
       heading={(entry) => own(historyActionKey(entry.action))}
-      changes={rowsOf}
+      changes={(entry) => namesFirst(rowsOf(entry))}
       fieldLabel={fieldLabel}
       renderValue={renderValue}
       renderChange={(change) => (isNamesOnlyHistoryField(change.field) ? renderValue(change.field, change.after) : undefined)}

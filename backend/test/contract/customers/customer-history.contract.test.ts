@@ -295,10 +295,40 @@ describe("a customer's change history (#3627)", () => {
     expect(JSON.stringify(blocked)).not.toContain('S3627-BLOCK');
   });
 
+  it('a save that changes no value leaves neither a row nor an entry', async () => {
+    const id = await customer(await organization(repId), { custom: { [TIER]: 'gold' } });
+    await asAdmin(() => accounts.updateProfile(id, { firstName: 'Jan', lastName: 'Kowalski' }));
+    await asAdmin(() => accounts.setCustomFieldValues(id, async (current) => ({ ...current, [TIER]: 'gold' })));
+    expect(await rowsOf(id)).toEqual([]);
+    expect((await history(id)).data).toEqual([]);
+  });
+
+  it('while its custom fields are being saved, a record that references the account is still written', async () => {
+    const id = await customer(await organization(repId));
+    await asAdmin(() =>
+      accounts.setCustomFieldValues(id, async (current) => {
+        await h
+          .em()
+          .fork()
+          .transactional(async (em) => {
+            await em.execute(`set local lock_timeout = '2s'`);
+            await em.execute(
+              `insert into "customer_account_value_changes" ("id","customer_account_id","before","after","at") values (?, ?, '{}'::jsonb, '{}'::jsonb, now())`,
+              [randomUUID(), id],
+            );
+          });
+        return { ...current, [TIER]: 'gold' };
+      }),
+    );
+    expect(await rowsOf(id)).toHaveLength(2);
+  });
+
   it('deletes the values when the account is anonymised; a row found later puts it back on the list, once', async () => {
     const reads = h.container.resolve<CustomerAccountReadPort>('customerAccountReadPort');
     const id = await customer(await organization(repId));
     await asAdmin(() => accounts.updateProfile(id, { lastName: 'Nowak' }));
+    await asAdmin(() => accounts.setCustomFieldValues(id, async (current) => ({ ...current, [TIER]: 'h3627-gold' })));
+    expect(await rowsOf(id)).toHaveLength(2);
     await sql(`update "customer_accounts" set "deleted_at" = now() - interval '400 days' where "id" = ?`, [id]);
     const sweep = <T>(work: () => Promise<T>) => withSystemScope('3627: the retention sweep', work);
     const due = async () => (await sweep(() => reads.listDueForAnonymization(CUTOFF))).some((account) => account.id === id);
@@ -306,7 +336,7 @@ describe("a customer's change history (#3627)", () => {
     await sweep(() => accounts.anonymize(id));
     expect(await rowsOf(id)).toEqual([]);
     expect(await due()).toBe(false);
-    expect(JSON.stringify(await history(id))).not.toMatch(/Kowalski|Nowak/);
+    expect(JSON.stringify(await history(id))).not.toMatch(/Kowalski|Nowak|h3627-gold/);
 
     await sql(
       `insert into "customer_account_value_changes" ("id","customer_account_id","before","after","at") values (?, ?, '{"lastName":"Kowalski"}'::jsonb, '{"lastName":"Nowak"}'::jsonb, now())`,
