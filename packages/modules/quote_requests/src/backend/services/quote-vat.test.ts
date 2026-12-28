@@ -46,6 +46,7 @@ describe('readQuoteVat', () => {
     id,
     organizationId,
     convertedOrderId,
+    sharedWithCustomer: true,
   });
 
   const products = (types: Record<string, ProductType> = {}) => ({
@@ -58,12 +59,13 @@ describe('readQuoteVat', () => {
     vi.fn(async (input: Parameters<ProductTaxRateResolver>[0]) =>
       new Map(input.productTypes.map((type) => [type, exempt.includes(input.organizationId ?? '') ? 0 : (rates[type] ?? 0)])),
     );
+  const noOtherPayer = async () => new Map<string, string | null>();
   const noOrders = { listItemsForOrders: vi.fn(async () => []) };
 
   // Issue #3290.
   it('shows each line of an open quote at the rate of its product', async () => {
     const vat = await readQuoteVat(
-      { orders: noOrders, products: products({ goods: 'simple', course: 'virtual' }), productTaxRates: ratesOf({ simple: 0.23, virtual: 0.08 }) },
+      { payerCountries: noOtherPayer, orders: noOrders, products: products({ goods: 'simple', course: 'virtual' }), productTaxRates: ratesOf({ simple: 0.23, virtual: 0.08 }) },
       [quote('both', 'org-a'), quote('course-only', 'org-a')],
       (id) => (id === 'both' ? ['goods', 'course'] : ['course']),
     );
@@ -74,7 +76,7 @@ describe('readQuoteVat', () => {
 
   it('is one rate of 0 for an exempt buyer, whatever the products', async () => {
     const vat = await readQuoteVat(
-      { orders: noOrders, products: products({ goods: 'simple', course: 'virtual' }), productTaxRates: ratesOf({ simple: 0.23, virtual: 0.08 }, ['org-a']) },
+      { payerCountries: noOtherPayer, orders: noOrders, products: products({ goods: 'simple', course: 'virtual' }), productTaxRates: ratesOf({ simple: 0.23, virtual: 0.08 }, ['org-a']) },
       [quote('q', 'org-a')],
       () => ['goods', 'course'],
     );
@@ -83,7 +85,7 @@ describe('readQuoteVat', () => {
 
   it('takes the `simple` class for a product the catalogue no longer has and for a quote without lines', async () => {
     const vat = await readQuoteVat(
-      { orders: noOrders, products: products({ course: 'virtual' }), productTaxRates: ratesOf({ simple: 0.23, virtual: 0.08 }) },
+      { payerCountries: noOtherPayer, orders: noOrders, products: products({ course: 'virtual' }), productTaxRates: ratesOf({ simple: 0.23, virtual: 0.08 }) },
       [quote('gone', 'org-a'), quote('empty', 'org-b')],
       (id) => (id === 'gone' ? ['deleted', 'course'] : []),
     );
@@ -96,7 +98,7 @@ describe('readQuoteVat', () => {
     const productTaxRates = ratesOf({ simple: 0.23 }, ['org-b']);
     const catalog = products({ p: 'simple' });
     const vat = await readQuoteVat(
-      { orders: { listItemsForOrders }, products: catalog, productTaxRates },
+      { payerCountries: noOtherPayer, orders: { listItemsForOrders }, products: catalog, productTaxRates },
       [
         quote('open-1', 'org-a'),
         quote('open-2', 'org-a'),
@@ -124,10 +126,88 @@ describe('readQuoteVat', () => {
   it('does not ask orders where no quote became one', async () => {
     const listItemsForOrders = vi.fn(async () => []);
     await readQuoteVat(
-      { orders: { listItemsForOrders }, products: products(), productTaxRates: ratesOf({ simple: 0.23 }) },
+      { payerCountries: noOtherPayer, orders: { listItemsForOrders }, products: products(), productTaxRates: ratesOf({ simple: 0.23 }) },
       [quote('q', 'org-a')],
       () => [],
     );
     expect(listItemsForOrders).not.toHaveBeenCalled();
+  });
+
+  describe('the payer (issue #3309)', () => {
+    const paidBy = (id: string, over: Partial<QuoteVatSource> = {}): QuoteVatSource => ({
+      ...quote(id, 'buyer'),
+      payerOrganizationId: 'payer',
+      payerFixedAt: new Date(),
+      sharedWithCustomer: true,
+      ...over,
+    });
+    /** The rate of the one that is asked for: the buyer 23%, the payer by its country, 0 when exempt. */
+    const rates = (payerIsExempt = false) =>
+      vi.fn(async (input: Parameters<ProductTaxRateResolver>[0]) => {
+        const rate = input.organizationId !== 'payer' ? 0.23 : payerIsExempt ? 0 : input.country === 'DE' ? 0.19 : 0.23;
+        return new Map(input.productTypes.map((type) => [type, rate]));
+      });
+    const read = async (source: QuoteVatSource, country: string | null, productTaxRates = rates()) => {
+      const payerCountries = vi.fn(async (quotes: ReadonlyArray<{ id: string }>) => new Map(quotes.map(({ id }) => [id, country])));
+      const vat = await readQuoteVat(
+        { orders: noOrders, products: products({ goods: 'simple' }), productTaxRates, payerCountries },
+        [source],
+        () => ['goods'],
+      );
+      return { rate: vat.get(source.id)!.taxRate, payerCountries, productTaxRates };
+    };
+
+    it('charges the payer’s VAT status at the country of the address the quote prints for it', async () => {
+      expect((await read(paidBy('q'), 'DE')).rate).toBe(0.19);
+      expect((await read(paidBy('q'), 'DE', rates(true))).rate).toBe(0);
+    });
+
+    it('asks for the payer’s registered country when the quote prints no address', async () => {
+      const { productTaxRates } = await read(paidBy('q'), null);
+      expect(productTaxRates).toHaveBeenCalledWith({ organizationId: 'payer', productTypes: ['simple'] });
+    });
+
+    it('shows the buyer’s VAT while the payer is not shown: a request nobody has answered', async () => {
+      const { rate, payerCountries } = await read(paidBy('q', { payerFixedAt: null }), 'DE', rates(true));
+      expect(rate).toBe(0.23);
+      expect(payerCountries).not.toHaveBeenCalled();
+    });
+
+    it('shows the payer’s on an operator’s draft, which prints it', async () => {
+      expect((await read(paidBy('q', { payerFixedAt: null, sharedWithCustomer: false }), 'DE')).rate).toBe(0.19);
+    });
+
+    it('asks nothing for a quote without a payer or paid by the buyer, and keeps the buyer’s rate', async () => {
+      for (const payerOrganizationId of [null, 'buyer']) {
+        const { rate, payerCountries } = await read(paidBy('q', { payerOrganizationId }), 'DE');
+        expect(rate).toBe(0.23);
+        expect(payerCountries).not.toHaveBeenCalled();
+      }
+    });
+
+    it('shows the buyer’s when the payer no longer exists', async () => {
+      const vat = await readQuoteVat(
+        { orders: noOrders, products: products({ goods: 'simple' }), productTaxRates: rates(true), payerCountries: async () => new Map() },
+        [paidBy('q')],
+        () => ['goods'],
+      );
+      expect(vat.get('q')!.taxRate).toBe(0.23);
+    });
+
+    it('asks each payer and country once, whatever the number of quotes', async () => {
+      const productTaxRates = rates();
+      const vat = await readQuoteVat(
+        {
+          orders: noOrders,
+          products: products({ goods: 'simple' }),
+          productTaxRates,
+          payerCountries: async () => new Map([['a', 'DE'], ['b', 'DE'], ['c', 'PL']]),
+        },
+        [paidBy('a'), paidBy('b'), paidBy('c'), quote('d', 'buyer')],
+        () => ['goods'],
+      );
+      expect(['a', 'b', 'c', 'd'].map((id) => vat.get(id)!.taxRate)).toEqual([0.19, 0.19, 0.23, 0.23]);
+      expect(productTaxRates).toHaveBeenCalledTimes(3);
+    });
   });
 });

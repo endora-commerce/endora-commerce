@@ -352,6 +352,7 @@
   "share.modify.saved": "Zapisano. Klient zobaczy ofertę, gdy ją udostępnisz.",
   "share.cancel.placeholder": "Dlaczego ta oferta jest anulowana? Klient nigdy jej nie zobaczy.",
   "detail.vatMayChange": "VAT podano dla nabywcy. W zamówieniu może się zmienić w zależności od adresu rozliczeniowego lub płatnika.",
+  "detail.vatOfPayer": "VAT podano dla płatnika. W zamówieniu może się zmienić w zależności od adresu rozliczeniowego.",
   "module.description": "Proces zapytań ofertowych (RFQ) inicjowanych przez klienta, z wyceną przez administratora, akceptacjami i wygasaniem.",
   "merge.participation.organization-policy": "ustawienia",
   "merge.participation.organization-records": "zapytania ofertowe",

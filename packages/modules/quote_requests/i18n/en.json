@@ -344,6 +344,7 @@
   "share.modify.saved": "Saved. The customer sees it once you share the quote.",
   "share.cancel.placeholder": "Why is this quote canceled? The customer never sees it.",
   "detail.vatMayChange": "VAT is shown for the buyer. On the order it may change with the billing address or the payer.",
+  "detail.vatOfPayer": "VAT is shown for the payer. On the order it may change with the billing address.",
   "module.description": "Customer-initiated RFQ workflow with admin pricing, approvals, and expiry.",
   "merge.participation.organization-policy": "settings",
   "merge.participation.organization-records": "quote requests",
