@@ -1,5 +1,5 @@
 import type { Content, ContentText, TableCell } from 'pdfmake/interfaces.js';
-import { unitPriceFractionDigits, type InvoiceDetail } from '@endora-commerce/contracts';
+import { unitPriceFractionDigits, type InvoiceDetail, documentDayOf } from '@endora-commerce/contracts';
 import { amountToWords, type AmountToWordsLocale } from '../services/amount-to-words.js';
 import { fillPlaceholders, INVOICES_PROSE_EN, type InvoicesProseKey } from '../invoices-prose.js';
 
@@ -145,14 +145,14 @@ export function interpolate(text: string, inv: InvoiceDetail): string {
     'invoice.number': inv.number,
     'invoice.total': money(inv.grossTotal, numberLanguageOf(inv)),
     'invoice.currency': inv.currency,
-    'invoice.issuedAt': inv.issuedAt.slice(0, 10),
-    'invoice.saleDate': inv.saleDate ?? inv.issuedAt.slice(0, 10),
+    'invoice.issuedAt': documentDayOf(inv),
+    'invoice.saleDate': inv.saleDate ?? documentDayOf(inv),
     'invoice.amountDue': money(printedAmountDue(inv), numberLanguageOf(inv)),
     'invoice.overpayment': money(inv.overpayment, numberLanguageOf(inv)),
     // Issue #3282 — empty on every document that prints no reduction.
     'invoice.reduction': reduction !== null ? money(reduction, numberLanguageOf(inv)) : '',
     'invoice.correctedNumber': corrected?.number ?? '',
-    'invoice.correctedIssuedAt': corrected?.issuedAt.slice(0, 10) ?? '',
+    'invoice.correctedIssuedAt': corrected ? documentDayOf(corrected) : '',
     'invoice.correctedKsefNumber': corrected?.ksefReferenceNumber ?? '',
     'buyer.name': inv.buyer.name,
     'seller.legalName': inv.seller.legalName,
@@ -206,7 +206,7 @@ export function headerSection(
       {
         text: fillPlaceholders(label('pdf.label.correctedInvoice'), {
           number: corrected.number,
-          date: corrected.issuedAt.slice(0, 10),
+          date: documentDayOf(corrected),
         }),
         alignment: align,
       },
@@ -243,7 +243,7 @@ export function headerSection(
   if (bool(props, 'showIssuedAt', true)) {
     rows.push([
       {
-        text: `${str(props, 'labelIssuedAt', label('pdf.label.issuedAt'))}: ${inv.issuedAt.slice(0, 10)}`,
+        text: `${str(props, 'labelIssuedAt', label('pdf.label.issuedAt'))}: ${documentDayOf(inv)}`,
         alignment: align,
       },
     ]);
@@ -251,7 +251,7 @@ export function headerSection(
   if (bool(props, 'showSaleDate', true)) {
     rows.push([
       {
-        text: `${str(props, 'labelSaleDate', label('pdf.label.saleDate'))}: ${inv.saleDate ?? inv.issuedAt.slice(0, 10)}`,
+        text: `${str(props, 'labelSaleDate', label('pdf.label.saleDate'))}: ${inv.saleDate ?? documentDayOf(inv)}`,
         alignment: align,
       },
     ]);

@@ -15,6 +15,7 @@ import {
   adminSourceRootIn,
   collectOverlayAdminSources,
   DeploymentAdminLayerError,
+  orphanDeploymentRegistries,
   renderDeploymentAdminRegistriesInto,
 } from '../lib/admin-artefacts.js';
 import { publishedManifestEntryOf, type ModulePackage } from '../lib/module-packages.js';
@@ -39,11 +40,18 @@ export interface DeploymentRegistryArtefact {
   readonly label: string;
 }
 
-/** Every deployment's admin registry and the overlay `@source` lines, rendered for `root`. */
+/**
+ * Every deployment's admin registry and the overlay `@source` lines, rendered for `root`,
+ * and the registries of a deployment that is gone, which the run removes (issue #1959).
+ */
 export function renderInstanceOverlayAdmin(
   root: string,
   header: string,
-): { readonly registries: readonly DeploymentRegistryArtefact[]; readonly sources: readonly string[] } {
+): {
+  readonly registries: readonly DeploymentRegistryArtefact[];
+  readonly sources: readonly string[];
+  readonly orphans: readonly string[];
+} {
   const adminSourceRoot = adminSourceRootIn(root);
   const appsRoot = join(root, 'apps');
   try {
@@ -58,6 +66,7 @@ export function renderInstanceOverlayAdmin(
               `(${String(rendered.modules)} overlay module(s))`,
       })),
       sources: collectOverlayAdminSources(adminSourceRoot, appsRoot),
+      orphans: orphanDeploymentRegistries(adminSourceRoot, appsRoot),
     };
   } catch (error: unknown) {
     if (error instanceof DeploymentAdminLayerError) throw new OverlayAdminInputError(error.message);
@@ -105,18 +114,39 @@ export async function instancePaletteCoverage(
   }));
 }
 
-/** The report lines: one per deployment that ships an admin layer, then each finding. */
+/** What a deployment is refused for. One that ships no admin layer has no page to judge (#1960). */
+function refusalsOf(result: DeploymentPaletteCoverage): number {
+  return result.surfaces === 0 ? 0 : result.findings.length + result.unreadable.length;
+}
+
+/**
+ * The report lines: one per deployment that ships an admin layer, then each finding; and
+ * a warning, once, for each manifest only a deployment without one could not read (#1960).
+ */
 export function paletteReport(palette: readonly DeploymentPaletteCoverage[]): readonly string[] {
   const lines: string[] = [];
+  const refused = new Set<string>();
   for (const result of palette) {
-    if (result.surfaces === 0 && result.unreadable.length === 0) continue;
-    const clean = result.findings.length === 0 && result.unreadable.length === 0;
+    if (result.surfaces === 0) continue;
+    const count = refusalsOf(result);
     lines.push(
       `palette coverage of ${result.deployment}: ${String(result.surfaces)} overlay admin layer(s), ` +
-        (clean ? 'clean' : `${String(result.findings.length + result.unreadable.length)} finding(s)`),
+        (count === 0 ? 'clean' : `${String(count)} finding(s)`),
     );
     for (const finding of result.findings) lines.push(`  [palette] ${describeFinding(finding)}`);
-    for (const line of result.unreadable) lines.push(`  [palette-unreadable] ${line}`);
+    for (const line of result.unreadable) {
+      lines.push(`  [palette-unreadable] ${line}`);
+      refused.add(line);
+    }
+  }
+  const warnings = new Set(
+    palette
+      .filter((result) => result.surfaces === 0)
+      .flatMap((result) => result.unreadable)
+      .filter((line) => !refused.has(line)),
+  );
+  for (const line of warnings) {
+    lines.push(`warning: ${line}. No overlay admin layer depends on it, so this run goes on`);
   }
   return lines;
 }
@@ -127,7 +157,7 @@ export function paletteReport(palette: readonly DeploymentPaletteCoverage[]): re
  * overlay manifest, and the admin those artefacts build is what shows it.
  */
 export function paletteRefusal(palette: readonly DeploymentPaletteCoverage[]): string | null {
-  const failing = palette.filter((result) => result.findings.length > 0 || result.unreadable.length > 0);
+  const failing = palette.filter((result) => refusalsOf(result) > 0);
   if (failing.length === 0) return null;
   const lines = [
     `palette coverage is not clean for ${failing.map((result) => result.deployment).join(', ')}. ` +

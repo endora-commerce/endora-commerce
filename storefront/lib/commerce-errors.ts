@@ -40,6 +40,8 @@ const COMMERCE_API_ERROR_KEYS = {
   PACKAGING_UNIT_BELOW_MINIMUM_QUANTITY: 'commerce.error.PACKAGING_UNIT_BELOW_MINIMUM_QUANTITY',
   STOCK_UNAVAILABLE: 'commerce.error.STOCK_UNAVAILABLE',
   ORDER_CART_APPROVAL_REQUIRED: 'commerce.error.ORDER_CART_APPROVAL_REQUIRED',
+  'ORDER_CART_APPROVAL_REQUIRED.cart_approval_coupon_dropped':
+    'commerce.error.ORDER_CART_APPROVAL_REQUIRED.cart_approval_coupon_dropped',
   'ORDER_CART_APPROVAL_REQUIRED.cart_approval_not_submitted':
     'commerce.error.ORDER_CART_APPROVAL_REQUIRED.cart_approval_not_submitted',
   'ORDER_CART_APPROVAL_REQUIRED.cart_approval_pending': 'commerce.error.ORDER_CART_APPROVAL_REQUIRED.cart_approval_pending',

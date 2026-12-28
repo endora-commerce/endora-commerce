@@ -50,7 +50,7 @@ core stays deployment-agnostic and the bare-core build keeps working unchanged.
   against the report **both ways**: a divergence with no sentence fails the
   build, and so does a sentence describing a divergence that is gone.
 
-## In an instance
+## In an instance {#in-an-instance}
 
 Everything on this page is written from inside the platform repository, where the reference
 deployment's overlay tree is `backend/src/apps/`. In an **instance** — the tree
@@ -91,6 +91,13 @@ own:
   `module:uninstall` and `module:status` treat an overlay module like any other. `pnpm run
   migrate` applies its migrations, `module:status <id>` lists them, switching it off or a soft
   uninstall keeps its tables and rows, and `module:uninstall --hard` reverts them.
+- **One database, one deployment** — a `migrate` that runs without `DEPLOYMENT`, or under another
+  one, does not see the overlay modules of the deployment the database belongs to. It marks the
+  [extension columns](./schema-extensions.md) those modules declared as orphaned and first prints a
+  notice that names the deployment and the modules. No column and no value is dropped: set
+  `DEPLOYMENT` back and run `pnpm run migrate` again, and the columns are attached as before. Do
+  that before you run `module:schema-extensions drop`, which does drop orphaned columns. To work on
+  two deployments side by side, give each its own database.
 
 [Create your first Module](../create-your-first-module.md) walks through all of it.
 

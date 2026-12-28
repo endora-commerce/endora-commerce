@@ -117,6 +117,8 @@ const NOT_A_WRITE: Readonly<Record<string, string>> = {
   'crm.status.create': 'Workflow configuration.',
   'crm.status.update': 'Workflow configuration.',
   'crm.status.set_initial': 'Workflow configuration.',
+  // `specs/224-crm-stalled-opportunities/` — the idle threshold of a status.
+  'crm.status.set_stall_threshold': 'Workflow configuration.',
   'crm.status.delete': 'Workflow configuration.',
   'crm.status.reorder': 'Workflow configuration.',
   'crm.status.set_transitions': 'Workflow configuration.',
@@ -128,6 +130,10 @@ const NOT_A_WRITE: Readonly<Record<string, string>> = {
   'crm.event_reminder.expire': 'An Event reminder’s delivery state.',
   'crm.event_reminder.claim': 'An Event reminder’s delivery state.',
   'crm.event_reminder.record': 'An Event reminder’s delivery state.',
+  // `specs/224-crm-stalled-opportunities/` — the stall facts and their alert state.
+  'crm.opportunity_stall.detect': 'A stall fact about a stay, no field of the set.',
+  'crm.opportunity_stall.claim': 'A stall fact’s alert state.',
+  'crm.opportunity_stall.record': 'A stall fact’s alert state.',
   // Feature 209 — the quote-led pairing row: which Opportunity a quote has, and its retries.
   'crm.quote_opportunity.claim': 'A quote’s pairing row, no field of the set.',
   'crm.quote_opportunity.record_failure': 'A quote’s pairing row, no field of the set.',

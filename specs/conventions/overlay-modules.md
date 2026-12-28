@@ -141,7 +141,8 @@ below is unchanged. What D-297 holds every overlay module to:
   refused; an instance's answers for its overlays.
 - **Its admin layer is `admin/index.tsx`** (FR-080 – FR-086, #1855), exporting the
   `contributions` a package's `./admin` layer exports. It lands in its deployment's own registry,
-  `admin/src/deployments/<deployment>.generated.ts`, never in the bare-core one; the admin build
+  `admin/src/deployments/<deployment>.generated.ts`, never in the bare-core one (deleting a
+  deployment? `composer:generate` removes its registry, `composer:check` refuses it); the admin build
   selects one registry from `DEPLOYMENT` (unset is `none`, a missing one refuses the build). The
   admin's type-check owns the layer and the backend's overlay program excludes it. Palette
   coverage, the permission inventory, `check:action-route-permissions` and the bundle-shape test

@@ -1,3 +1,4 @@
+import { documentDayOf } from '@endora-commerce/contracts';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type {
   DocumentRenderPort,
@@ -104,6 +105,7 @@ export function toInvoiceRecord(invoice: Invoice): InvoiceRecord {
     origin: invoice.origin,
     number: invoice.number,
     issuedAt: invoice.issuedAt,
+    issuedOn: documentDayOf(invoice),
     saleDate: invoice.saleDate ?? null,
     paymentDueDate: invoice.paymentDueDate ?? null,
     paymentMethod: invoice.paymentMethod ?? null,

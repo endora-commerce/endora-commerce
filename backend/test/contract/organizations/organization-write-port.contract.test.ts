@@ -207,6 +207,8 @@ describe('a connector’s Organization find, create and update [contract] (#1029
     expect(audit[0]?.stateAfter).toEqual({
       vatStatus: 'vat_exempt',
       changedFields: ['legalName', 'name', 'orderConfirmationEmails', 'registeredAddress', 'vatStatus'],
+      // Where the values are: a row of the module's own store (#1031), not a value.
+      valueChangeId: expect.any(String),
     });
 
     // The tax ID is not this port's to change.

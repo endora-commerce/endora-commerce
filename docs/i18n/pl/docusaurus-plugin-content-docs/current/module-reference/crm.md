@@ -43,9 +43,9 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 | `sales_channels` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `settings` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `transactional_emails` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
-| `admin_notifications` | nie | degrades-without `adminNotificationRecordPort` — CRM przestaje powiadamiać o przypisaniach i wiadomościach; wszystko inne w CRM działa dalej |
+| `admin_notifications` | nie | degrades-without `adminNotificationRecordPort` — CRM przestaje powiadamiać o przypisaniach i wiadomościach oraz o utkniętych szansach (zapisanych jako niepowiadomione, nigdy nie powtarzanych); wszystko inne w CRM działa dalej |
 | `admin_search` | nie | contributes-to `adminSearchProviderRegistry` |
-| `analytics` | nie | degrades-without `reportingTimeZonePort` — analityka CRM liczy dni w UTC zamiast w strefie czasowej raportów. |
+| `analytics` | nie | degrades-without `reportingTimeZonePort` — analityka CRM, oznaczenie „po terminie” i filtry dat na liście i tablicy szans liczą dni w UTC zamiast w strefie czasowej raportów. |
 | `projects` | nie | degrades-without `projectCommandPort` — szansa sprzedażowa zapytania ofertowego nie jest dodawana do jego projektu ani z niego usuwana. |
 | `projects` | nie | degrades-without `projectReadPort` — odwołania do projektów są pokazywane jako niedostępne, a po @@ nie są proponowane projekty. |
 | `quote_requests` | nie | degrades-without `quoteRequestCustomFieldCarryPort` — wartości szans sprzedażowych nie są przenoszone do zapytań ofertowych utworzonych z tych szans |
@@ -74,6 +74,7 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 | `open-opportunities` | `/crm/opportunities` | `crm:read` |
 | `open-opportunity-board` | `/crm/board` | `crm:read` |
 | `open-quotes-board` | `/crm/board` | `crm:read` |
+| `open-stalled-opportunities` | `/crm/opportunities/stalled` | `crm:read` |
 
 ## Ustawienia
 

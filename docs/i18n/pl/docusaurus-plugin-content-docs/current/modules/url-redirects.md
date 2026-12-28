@@ -189,7 +189,9 @@ cel zachowujący resztę adresu oraz plik, na przykład `/robots.txt`, nie są s
 ### Limity {#limits}
 
 Kanał sprzedaży mieści najwyżej 100 000 reguł, z czego najwyżej 1 000 to reguły typu prefix lub
-pattern. Reguła dla wszystkich kanałów liczy się do limitu każdego kanału.
+pattern. Reguła dla wszystkich kanałów liczy się do limitu każdego kanału. Do
+doboru serwera: każdy proces sklepu potrzebuje na jeden kanał sprzedaży około 25 MB pamięci przy
+50 000 przekierowań i około 50 MB przy 100 000.
 
 ## Przekierowania automatyczne {#automatic-redirects}
 

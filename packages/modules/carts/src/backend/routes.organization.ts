@@ -22,6 +22,7 @@ import { HttpError } from '@endora-commerce/platform/http';
 import { getResolvedChannel, type RequireCustomerGuard } from '@endora-commerce/platform/kernel';
 import { cartLineAmount, cartSubtotal } from './services/cart-money.js';
 import { productMetaOf } from './services/cart-line-meta.js';
+import { approvalReturnOf } from './services/cart-approval-return.js';
 import { cartOwnerIdentity } from './services/cart-owner-identity.js';
 
 /**
@@ -182,6 +183,7 @@ export async function registerCartsOrganizationRoutes(
         approvedAt: cart.approvedAt?.toISOString() ?? null,
         rejectedAt: cart.rejectedAt?.toISOString() ?? null,
         rejectedReason: cart.rejectedReason ?? null,
+        approvalReturn: await approvalReturnOf(deps.emFactory(), cart),
         items: items.map((it) => {
           const name = meta.get(it.productId)?.name ?? null;
           return {

@@ -151,6 +151,7 @@ import type { CrmMessageReadBaseline as CrmMessageReadBaselineRow } from '../../
 import type { CrmOpportunityMessageRead as CrmOpportunityMessageReadRow } from '../../../packages/modules/crm/src/backend/entities/crm-opportunity-message-read.entity.js';
 import type { CrmOpportunityLink as CrmOpportunityLinkRow } from '../../../packages/modules/crm/src/backend/entities/crm-opportunity-link.entity.js';
 import type { CrmOpportunityReference as CrmOpportunityReferenceRow } from '../../../packages/modules/crm/src/backend/entities/crm-opportunity-reference.entity.js';
+import type { CrmOpportunityStall as CrmOpportunityStallRow } from '../../../packages/modules/crm/src/backend/entities/crm-opportunity-stall.entity.js';
 import type { CrmOpportunityStatus as CrmOpportunityStatusRow } from '../../../packages/modules/crm/src/backend/entities/crm-opportunity-status.entity.js';
 import type { CrmOpportunityStatusHistory as CrmOpportunityStatusHistoryRow } from '../../../packages/modules/crm/src/backend/entities/crm-opportunity-status-history.entity.js';
 import type { CrmOpportunityStatusTransition as CrmOpportunityStatusTransitionRow } from '../../../packages/modules/crm/src/backend/entities/crm-opportunity-status-transition.entity.js';
@@ -1156,6 +1157,7 @@ export const CrmMessageReadBaseline = classNamed<CrmMessageReadBaselineRow>(inst
 export const CrmOpportunityMessageRead = classNamed<CrmOpportunityMessageReadRow>(installedModuleEntities, 'crm', 'CrmOpportunityMessageRead');
 export const CrmOpportunityLink = classNamed<CrmOpportunityLinkRow>(installedModuleEntities, 'crm', 'CrmOpportunityLink');
 export const CrmOpportunityReference = classNamed<CrmOpportunityReferenceRow>(installedModuleEntities, 'crm', 'CrmOpportunityReference');
+export const CrmOpportunityStall = classNamed<CrmOpportunityStallRow>(installedModuleEntities, 'crm', 'CrmOpportunityStall');
 export const CrmOpportunityStatus = classNamed<CrmOpportunityStatusRow>(installedModuleEntities, 'crm', 'CrmOpportunityStatus');
 export const CrmOpportunityStatusHistory = classNamed<CrmOpportunityStatusHistoryRow>(installedModuleEntities, 'crm', 'CrmOpportunityStatusHistory');
 export const CrmOpportunityStatusTransition = classNamed<CrmOpportunityStatusTransitionRow>(installedModuleEntities, 'crm', 'CrmOpportunityStatusTransition');

@@ -52,7 +52,7 @@ Każdy ekran, który przyjmuje zakładki dodane przez moduły, jest **gospodarze
 | --- | --- | --- | --- | --- | --- | --- |
 | Edytor produktu (`catalog`) | `product.editor.tabs` | `productId`, `productType`, `scope`, `saveSession` | po `seo`, na końcu | `details` | tak | zakresy, pola |
 | Zamówienie (`orders`) | `order.detail.tabs` | `orderId` | po `comments`, na końcu | `overview` | — | — |
-| Organizacja (`organizations`) | `organization.detail.tabs` | `organizationId`, `saveSession` | po `sales`, na końcu | `overview` | tak | pola |
+| Organizacja (`organizations`) | `organization.detail.tabs` | `organizationId`, `saveSession` | po `history`, na końcu | `overview` | tak | pola |
 | Klient (`customers`) | `customer.detail.tabs` | `customerId`, `saveSession` | między `profile` a `activity` | `profile` | tak | pola |
 | Szansa sprzedaży (`crm`) | `opportunity.detail.tabs` | `opportunityId` | po `events`, przed `notes` | `overview` | — | — |
 | Zapytanie ofertowe (`quote_requests`) | `quote_request.detail.tabs` | `quoteRequestId` | między `modify` a `history` (po `overview` przy zamkniętym zapytaniu) | `overview` | — | — |
