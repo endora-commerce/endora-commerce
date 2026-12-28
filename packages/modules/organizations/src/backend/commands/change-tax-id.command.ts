@@ -10,6 +10,7 @@ import {
 } from '@endora-commerce/contracts';
 import type { Command } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
+import { clearTaxIdRetry } from '../registry-lookup/retry-schedule.js';
 import { Organization } from '../entities/organization.entity.js';
 import { taxIdConflictOf } from '../services/tax-id-conflict.js';
 import { TaxIdScopeService } from '../services/tax-id-scope-service.js';
@@ -126,6 +127,7 @@ export function makeChangeTaxIdCommand(params: {
       org.vatValidatedAt = null;
       org.vatValidationProvider = null;
       org.vatValidationOutcome = null;
+      clearTaxIdRetry(org);
       try {
         await em.flush();
       } catch (err) {

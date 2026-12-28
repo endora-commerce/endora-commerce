@@ -20,7 +20,6 @@ import {
 import { HttpError } from '@endora-commerce/platform/http';
 import { getResolvedChannel } from '@endora-commerce/platform/kernel';
 import type { CustomerDefaultsService } from './services/customer-defaults-service.js';
-import { addressBookRetired } from './address-book-retired.js';
 
 /**
  * Customer self-service routes (feature 040, US1). Each endpoint is scoped to
@@ -263,25 +262,6 @@ export async function registerCustomersSelfRoutes(
     },
   );
 
-  // ── Address book (US2) — retired ──────────────────────────────────────
-  //
-  // `specs/173-b2c-address-book-merge/` release 1 (OD-3, OD-5, OD-8): the
-  // personal address book is retired for everyone. Every former endpoint
-  // answers `410 CUSTOMER_ADDRESS_BOOK_RETIRED` — reads included, since the
-  // book they served no longer exists for its customer — and the one book is
-  // the Organization's, at `/api/v1/organizations/mine/addresses`. The
-  // customer guard still runs first, so an anonymous caller is told to sign in
-  // rather than about a book. Release 2 removes these routes.
-  for (const [method, url] of [
-    ['GET', '/api/v1/me/customer/addresses'],
-    ['POST', '/api/v1/me/customer/addresses'],
-    ['PATCH', '/api/v1/me/customer/addresses/:addressId'],
-    ['DELETE', '/api/v1/me/customer/addresses/:addressId'],
-    ['PUT', '/api/v1/me/customer/addresses/:addressId/default'],
-  ] as const) {
-    app.route({ method, url, preHandler: requireCustomer, handler: async () => addressBookRetired() });
-  }
-
   // ── Default payment / delivery method; address defaults read (US2) ──────
 
   // GET /api/v1/me/customer/defaults
@@ -302,12 +282,11 @@ export async function registerCustomersSelfRoutes(
     { preHandler: requireCustomer, schema: { body: updateCustomerDefaultsRequestSchema } },
     async (request) => {
       const actor = resolveCustomerActor(request);
+      // FR-010 — an address default lives in the Organization book, where it
+      // is set. The schema is strict, so a body naming `billingAddressId` or
+      // `shippingAddressId` is a validation error rather than ignored
+      // (`specs/173-b2c-address-book-merge/` release 2).
       const body = updateCustomerDefaultsRequestSchema.parse(request.body);
-      // FR-010 — an address default lives in the Organization book now, where
-      // it is set; naming one here, even as `null`, is a personal-book write.
-      if (body.billingAddressId !== undefined || body.shippingAddressId !== undefined) {
-        addressBookRetired();
-      }
       const updated = await customerDefaultsService.setForCustomer(
         actor.customerAccountId,
         await organizationOf(actor),

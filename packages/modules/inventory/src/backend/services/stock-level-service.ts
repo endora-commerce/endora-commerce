@@ -643,6 +643,42 @@ export class StockLevelService {
     return out;
   }
 
+  /**
+   * Issue #3571 — `inStock` of {@link resolveAvailabilityBands} for variants, over the same
+   * warehouses. One statement reads the quantities and the stock mode, so a product that switches
+   * meanwhile is never read as half of each.
+   */
+  async resolveVariantAvailability(
+    variants: ReadonlyArray<{ productId: string; variantId: string }>,
+    candidateWarehouseIds: readonly string[],
+  ): Promise<Map<string, { inStock: boolean }>> {
+    if (variants.length === 0) return new Map();
+    const products = await this.catalogProducts.findByIds([...new Set(variants.map((v) => v.productId))]);
+    const unmanaged = new Set(products.filter((product) => !product.manageStock).map((product) => product.id));
+    const warehouses =
+      candidateWarehouseIds.length > 0
+        ? ` and sl.warehouse_id in (${candidateWarehouseIds.map(() => '?').join(', ')})`
+        : '';
+    const rows = (await this.emFactory().execute(
+      `select v.variant_id, sum(sl.on_hand) as on_hand
+         from jsonb_to_recordset(?::jsonb) as v(product_id uuid, variant_id uuid)
+         join stock_levels sl on sl.product_id = v.product_id and (sl.variant_id is null or sl.variant_id = v.variant_id)
+        where ${countedRows('sl')}${warehouses}
+        group by v.variant_id`,
+      [
+        JSON.stringify(variants.map((v) => ({ product_id: v.productId, variant_id: v.variantId }))),
+        ...candidateWarehouseIds,
+      ],
+    )) as Array<{ variant_id: string; on_hand: string | null }>;
+    const onHand = new Map(rows.map((row) => [row.variant_id, Number(row.on_hand ?? 0)]));
+    return new Map(
+      variants.map((v) => [
+        v.variantId,
+        { inStock: unmanaged.has(v.productId) || (onHand.get(v.variantId) ?? 0) > 0 },
+      ]),
+    );
+  }
+
   private async loadGlobalThresholds(em: EntityManager): Promise<ThresholdLevel> {
     const row = await em.findOne(InventoryThreshold, { scopeKind: 'global', scopeId: null });
     return {

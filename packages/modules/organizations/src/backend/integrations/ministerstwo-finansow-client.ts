@@ -88,9 +88,9 @@ export class MinisterstwoFinansowClient implements VatValidator {
     this.minIntervalMs = options.minIntervalMs ?? 100;
   }
 
-  async validate(input: { taxId: string }): Promise<VatValidationResult> {
+  async validate(input: { taxId: string; timeoutMs?: number | undefined }): Promise<VatValidationResult> {
     const nip = input.taxId.replace(/^PL/i, '').replace(/[\s-]+/g, '');
-    const result = await this.search(nip);
+    const result = await this.search(nip, input.timeoutMs);
     switch (result.status) {
       case 'invalid':
         return {
@@ -125,7 +125,7 @@ export class MinisterstwoFinansowClient implements VatValidator {
   }
 
   /** Ask the White List about one ten-digit NIP. Never throws. */
-  async search(nip: string): Promise<MfSearchResult> {
+  async search(nip: string, timeoutMs = this.timeoutMs): Promise<MfSearchResult> {
     if (!/^[0-9]{10}$/.test(nip)) return { status: 'invalid', errorKind: 'invalid_format' };
 
     await this.throttle();
@@ -133,7 +133,7 @@ export class MinisterstwoFinansowClient implements VatValidator {
     const date = todayIsoDate();
     const url = `${this.baseUrl}/api/search/nip/${nip}?date=${date}`;
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
 
     try {
       const res = await this.fetchImpl(url, {

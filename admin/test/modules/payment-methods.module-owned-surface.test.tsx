@@ -144,6 +144,9 @@ function sidebarHrefs(): (string | null)[] {
 
 /** The admin's own unknown-path answer, rendered by `ModuleRoute`'s gate. */
 const notFoundIsRendered = (): boolean => screen.queryAllByText(/app\.notFound/).length > 0;
+// Issue #3555: a screen of a module that is on, withheld by permission, names the permission
+// it needs instead of answering "not found".
+const noAccessIsRendered = (): boolean => screen.queryAllByText(/app\.noAccess\./).length > 0;
 
 /** The screen's own heading key, rendered as its passthrough placeholder. */
 const screenIsRendered = (): boolean =>
@@ -197,7 +200,7 @@ describe('payment_methods owns its admin surface', () => {
     shell.unmount();
 
     const deepLink = renderAt('/payment-methods');
-    await waitFor(() => expect(notFoundIsRendered()).toBe(true));
+    await waitFor(() => expect(noAccessIsRendered()).toBe(true));
     expect(screenIsRendered()).toBe(false);
     deepLink.unmount();
   });

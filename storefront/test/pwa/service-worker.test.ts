@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { resolve, dirname } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { ANONYMOUS_PAGE_HEADER } from '../../lib/pwa/anonymous-page';
+import { ANONYMOUS_PAGE_HEADER, ANONYMOUS_PAGE_PREFIX_HEADER } from '../../lib/pwa/anonymous-page';
 
 /**
  * T236 / FR-104 — service worker contract.
@@ -179,7 +179,10 @@ describe('service-worker.js — pages kept for offline use', () => {
       const { pathname } = new URL(keyOf(input));
       if (pathname === '/pwa/config') return Response.json({ cachingEnabled: b.cachingEnabled });
       const marked = b.person === null && b.openChannel;
-      return new Response(`${pathname} for ${b.person ?? 'anyone'}`, { headers: marked ? { [ANONYMOUS_PAGE_HEADER]: '1' } : {} });
+      const prefix = /^\/(pl|en|de-at)(\/|$)/.exec(pathname)?.[1];
+      return new Response(`${pathname} for ${b.person ?? 'anyone'}`, {
+        headers: marked ? { [ANONYMOUS_PAGE_HEADER]: '1', ...(prefix ? { [ANONYMOUS_PAGE_PREFIX_HEADER]: prefix } : {}) } : {},
+      });
     };
     const storeOf = (name: string) => {
       const store = b.stores.get(name) ?? new Map<string, Response>();
@@ -268,6 +271,19 @@ describe('service-worker.js — pages kept for offline use', () => {
     expect(await start(b).open('/p/never-seen')).toContain('/offline');
   });
 
+  it('keeps the same pages behind a language prefix, and no other page (issue #3223)', async () => {
+    const b = browser();
+    const worker = start(b);
+    await worker.installAndActivate();
+    const pages = ['/pl', '/en', '/pl/catalog', '/pl/c/tools', '/de-at/p/drill', '/en/search?q=drill'];
+    for (const path of [...pages, '/pl/cart', '/faq', '/pl/faq', '/plc/catalog', '/cart']) await worker.open(path);
+    expect(kept(b)).toEqual(pages.map((path) => `https://example.com${path}`));
+    b.online = false;
+    expect(await start(b).open('/pl/catalog')).toBe('/pl/catalog for anyone');
+    expect(await start(b).open('/en/catalog')).toContain('/offline');
+    expect(await start(b).open('/pl/cart')).toContain('/offline');
+  });
+
   it('keeps no page on a closed channel, nor with caching switched off', async () => {
     for (const extra of [{ openChannel: false }, { cachingEnabled: false }]) {
       const b = browser(extra);
@@ -290,7 +306,8 @@ describe('service-worker.js — pages kept for offline use', () => {
     expect(await start(b).open('/catalog')).not.toContain('Anna');
   });
 
-  it('knows the mark by the name the middleware writes', () => {
+  it('knows both headers by the name the middleware writes', () => {
     expect(swSource).toContain(`const ANONYMOUS_PAGE_HEADER = '${ANONYMOUS_PAGE_HEADER}';`);
+    expect(swSource).toContain(`const ANONYMOUS_PAGE_PREFIX_HEADER = '${ANONYMOUS_PAGE_PREFIX_HEADER}';`);
   });
 });

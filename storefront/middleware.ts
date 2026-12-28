@@ -127,7 +127,8 @@ import {
  *
  * Only this function sees both the session cookie and the channel's rule, so a page
  * rendered without a session on a store open to anonymous visitors gets a response
- * header (`lib/pwa/anonymous-page.ts`), and the worker keeps no page without it.
+ * header (`lib/pwa/anonymous-page.ts`), and the worker keeps no page without it. Another
+ * one names the language prefix of the address, which the worker cannot know.
  *
  * ## It answers the channel's URL redirect rules, and the trailing slash
  *
@@ -224,11 +225,12 @@ export async function middleware(request: NextRequest, event?: NextFetchEvent): 
   stampChannel(requestHeaders, channelCode, identity);
 
   // A page the render is about to answer: the service worker keeps it only when it is marked.
-  const page = (response: NextResponse): NextResponse =>
+  const page = (response: NextResponse, languagePrefix = ''): NextResponse =>
     withRobots(
       markAnonymousPage(response, {
         hasSession: request.cookies.has(SESSION_COOKIE),
         anonymousAccess: identity?.anonymousAccess ?? null,
+        languagePrefix,
       }),
       directive,
     );
@@ -341,7 +343,7 @@ export async function middleware(request: NextRequest, event?: NextFetchEvent): 
   if (blog?.kind === 'rewrite') {
     const rewritten = request.nextUrl.clone();
     rewritten.pathname = blog.path;
-    return page(NextResponse.rewrite(rewritten, { request: { headers: requestHeaders } }));
+    return page(NextResponse.rewrite(rewritten, { request: { headers: requestHeaders } }), parsed.prefix);
   }
 
   if (parsed.prefix === '') {
@@ -349,7 +351,7 @@ export async function middleware(request: NextRequest, event?: NextFetchEvent): 
   }
   const rewritten = request.nextUrl.clone();
   rewritten.pathname = parsed.logicalPath;
-  return page(NextResponse.rewrite(rewritten, { request: { headers: requestHeaders } }));
+  return page(NextResponse.rewrite(rewritten, { request: { headers: requestHeaders } }), parsed.prefix);
 }
 
 /** Where the product, category or blog entry a language redirect names by another key is in that language, or `null`. */

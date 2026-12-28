@@ -587,6 +587,25 @@ export class ReceivePaymentHandler {
   }
 
   /**
+   * Issue #3575 — announce the payment of an order placed with nothing to pay, whose row
+   * placement opened as paid. Any other order is left alone: its payment announces itself.
+   */
+  async announceSettledAtPlacement(orderId: string): Promise<void> {
+    const payment = await this.emFactory().findOne(Payment, { orderId, status: 'paid', amount: '0.00' });
+    if (!payment) return;
+    const method = await this.paymentMethodRead.findById(payment.paymentMethodId);
+    this.events?.emit('payment.received.v1', {
+      eventId: randomUUID(),
+      occurredAt: new Date().toISOString(),
+      orderId,
+      paymentId: payment.id,
+      adapter: method?.adapter ?? '',
+      externalReference: null,
+      attemptNo: payment.attemptNo,
+    });
+  }
+
+  /**
    * Reflect a gateway refund onto the Payment + Order (feature 049). Driven by
    * the `charge.refunded` webhook for BOTH Dashboard- and platform-initiated
    * refunds. `refundedAmount` is the gateway's cumulative total, so this is

@@ -40,6 +40,7 @@ function harness(
     adminBaseUrl?: string | null;
     filerLanguage?: DispatchDeps['filerLanguage'];
     customerEmail?: string | null;
+    debitNoteEmail?: DispatchDeps['debitNoteEmail'];
     guestVerification?: Awaited<ReturnType<DispatchDeps['store']['loadGuestVerification']>>;
     comment?: { id: string; returnCaseId: string; body: string; isCustomerVisible: boolean; notifyCustomer: boolean } | null;
   } = {},
@@ -96,6 +97,7 @@ function harness(
     timeZone: async () => 'Europe/Warsaw',
     newCaseRecipients: async () => ({ recipients: ['a@shop.example', 'b@shop.example'], invalid: ['not-an-address'] }),
     bell,
+    debitNoteEmail: vi.fn(opts.debitNoteEmail ?? (async () => true)),
     guestLinks: { verificationToken: (id: string) => `sealed-${id}`, trackingToken: (id: string, v: number) => `track-${id}-${v}` },
     storefrontOrigin: async (salesChannelId) => (salesChannelId === 'ch-2' ? 'https://second.example' : 'https://shop.example'),
     adminBaseUrl: opts.adminBaseUrl === undefined ? 'https://admin.example' : opts.adminBaseUrl,
@@ -292,6 +294,28 @@ describe('status_entered', () => {
     const report = await dispatch.dispatch({ kind: 'status_entered', returnCaseId: CASE_ID, statusCode: 'gone', eventId: EVENT_ID });
     expect(report.skipped).toBe('gone');
     expect(send).not.toHaveBeenCalled();
+  });
+});
+
+/** Issue #3513 — `invoices` writes the debit note's e-mail; the job is what tries it again. */
+describe('debit_note_issued', () => {
+  const JOB = { kind: 'debit_note_issued', returnCaseId: CASE_ID } as const;
+
+  it('asks for the e-mail of the case as it is now', async () => {
+    const { dispatch, deps, send } = harness();
+    await expect(dispatch.dispatch(JOB)).resolves.toEqual({ messages: [] });
+    expect(deps.debitNoteEmail).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: CASE_ID, customerAccountId: CUSTOMER_ID, organizationId: ORGANIZATION_ID }));
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('fails when it could not be sent, so the job is tried again', async () => {
+    const { dispatch } = harness({ debitNoteEmail: async () => Promise.reject(new Error('the mail server is down')) });
+    await expect(dispatch.dispatch(JOB)).rejects.toThrow('the mail server is down');
+  });
+
+  it('skips a case that is gone, and one there is nothing to ask about', async () => {
+    await expect(harness({ rc: null }).dispatch.dispatch(JOB)).resolves.toEqual({ skipped: 'gone', messages: [] });
+    await expect(harness({ debitNoteEmail: async () => false }).dispatch.dispatch(JOB)).resolves.toEqual({ skipped: 'gone', messages: [] });
   });
 });
 

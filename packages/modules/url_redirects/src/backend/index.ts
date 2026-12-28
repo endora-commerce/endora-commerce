@@ -675,8 +675,9 @@ export function registerModule(ctx: ModuleContext): void {
       startCompileWorker({
         connection: cradle.moduleQueueRedis,
         run: (channelId) => cradle.urlRedirectCompileService.compile(channelId),
+        failed: (channelId, at) => cradle.urlRedirectCompileService.recordFailure(channelId, at),
         attach: (worker) => ctx.worker(worker, { logger: app.log }),
-        log: { error: (obj, msg) => ctx.log.error(obj, msg) },
+        log: { warn: (obj, msg) => ctx.log.warn(obj, msg), error: (obj, msg) => ctx.log.error(obj, msg) },
       });
     }
     app.addHook('onClose', async () => {
@@ -692,7 +693,10 @@ export function registerModule(ctx: ModuleContext): void {
       await startReconcileWorker({
         connection: cradle.moduleQueueRedis,
         queue: reconcileQueue,
-        run: (job) => runReconcileJob(cradle.urlRedirectReconcileService, job),
+        run: (job) =>
+          runReconcileJob(cradle.urlRedirectReconcileService, job, async () =>
+            cradle.urlRedirectCompileScheduler.schedule(await cradle.urlRedirectCompileService.failedChannels()),
+          ),
         attach: (worker) => ctx.worker(worker, { logger: app.log }),
         log: { error: (obj, msg) => ctx.log.error(obj, msg) },
       });

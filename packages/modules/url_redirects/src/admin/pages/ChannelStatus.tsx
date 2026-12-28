@@ -108,6 +108,14 @@ function ChannelCard({ channel }: { readonly channel: UrlRedirectChannelStatus }
             {channel.anonymousAccess ? null : <Badge variant="outline">{t('status.closed')}</Badge>}
           </div>
 
+          {channel.failedSince === null ? null : (
+            <Alert variant="destructive">
+              <AlertDescription>
+                {t(channel.compiledAt === null ? 'status.failedNeverApplied' : 'status.failed', { time: formatDateTime(channel.failedSince, language) })}
+              </AlertDescription>
+            </Alert>
+          )}
+
           {channel.revision === null ? (
             <p className="text-sm text-muted-foreground">{t('status.notCompiled')}</p>
           ) : (

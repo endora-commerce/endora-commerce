@@ -68,6 +68,8 @@ async function payAndShip(em: EntityManager, events: EventBus): Promise<string> 
     placed_by_customer_account_id: TEST_CUSTOMER_EMPTY_ID,
     sales_channel_id: channel.id,
     payment_status: 'paid',
+    // An order with nothing to pay gets no payment e-mail (#3575).
+    total: '123.00',
   });
   const base = { eventId: randomUUID(), occurredAt: new Date().toISOString(), orderId };
   events.emit('payment.received.v1' as never, { ...base, paymentId: randomUUID() } as never);

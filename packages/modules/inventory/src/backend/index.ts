@@ -42,6 +42,7 @@ import { effectiveState } from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import type { SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
 import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
+import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { inventoryModule, type InventoryModuleOptions } from './plugin.js';
 import type { AdjustedPayload } from './services/availability-worker.js';
 import type { SettingsValueChangedPayload } from './services/threshold-settings-mirror.js';
@@ -67,7 +68,7 @@ import { WarehouseChannelAssignment } from './entities/warehouse-channel-assignm
 import { Warehouse } from './entities/warehouse.entity.js';
 import { StockSync } from './entities/stock-sync.entity.js';
 import { StockSyncItem } from './entities/stock-sync-item.entity.js';
-import { retireAllDeletedVariants, retireDeletedVariants } from './services/retired-variants.js';
+import { RETIRED_VARIANTS_REASON, retireAllDeletedVariants, retireDeletedVariants } from './services/retired-variants.js';
 
 /**
  * `inventory` — three capabilities the test harness never had (feature 072,
@@ -413,6 +414,15 @@ export function registerModule(ctx: ModuleContext): void {
               candidateWarehouseIds.length > 0 ? candidateWarehouseIds : undefined,
             );
           },
+          async resolveVariantAvailability(
+            variants: ReadonlyArray<{ productId: string; variantId: string }>,
+            salesChannelId: string,
+          ) {
+            return stockLevels.resolveVariantAvailability(
+              variants,
+              await warehouseChannels.resolveCandidateWarehouseIds(salesChannelId),
+            );
+          },
         };
       })
       .singleton(),
@@ -484,10 +494,12 @@ export function registerModule(ctx: ModuleContext): void {
     stopWatchingPresence = effectiveState.onPresenceInstalled(() => {
       const before = present;
       present = effectiveState.isPresent('inventory');
-      if (present && !before) catchingUp = catchUp();
+      // Not a start: whatever refreshed the presence has no system scope, so this opens one.
+      if (present && !before) catchingUp = withSystemScope(RETIRED_VARIANTS_REASON, catchUp);
     });
     if (!effectiveState.isPresent('inventory')) return;
-    // Beside the boot, not before it: a start must not wait for a scan of the stock table.
+    // Beside the boot, not before it: a start must not wait for a scan of the stock table. It runs
+    // in the system scope of `onBoot`; one of its own would be an audit row at every process start.
     catchingUp = catchUp();
   });
 

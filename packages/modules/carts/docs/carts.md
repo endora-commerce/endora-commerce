@@ -518,6 +518,14 @@ concurrent passes are harmless: a pass takes only carts that are still due.
   `converted_to_quote_request_id` set. A line in a packaging unit is sent with
   its `packagingUnitId`; a line whose unit has since been deleted is sent as
   plain pieces, with its piece quantity unchanged.
+  A cart gives one order or one quote request, never both: one an order was
+  placed from meanwhile answers `409 VERSION_CONFLICT` (`details.code:
+  'cart_ordered'`), and no quote request is made. The same cart converted twice
+  at once gives one quote request, and both requests answer with it. When the quote request fails,
+  the cart stays open with its lines. A conversion waits at most 10 seconds for
+  the cart, and for a place: one process converts at most two carts at a time.
+  Then it answers `409 VERSION_CONFLICT` (`details.code: 'cart_busy'`) with
+  nothing changed.
 - **Quote Request → Cart**: adds the QR's items as one batch
   (`CartService.addItems`, see *Order minimums* below), priced from the price
   books like any other line. The QR's `desired_unit_price` is intentionally dropped — the

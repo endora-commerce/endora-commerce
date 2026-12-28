@@ -65,8 +65,8 @@ export interface DebitNoteServiceDeps {
    * always supplies it; without it (a unit test) such a note is in Polish.
    */
   languages?: InvoiceLanguagesResolver;
-  /** Issue #3284 — sends the buyer's e-mail, without waiting for the mail server. */
-  email?: (note: DebitNoteRecord, to: { buyerReadsReturn: boolean }) => void;
+  /** Issue #3284 — sends the buyer's e-mail; fails when it is worth another attempt (issue #3513). */
+  email?: (note: DebitNoteRecord, to: { buyerReadsReturn: boolean }) => Promise<void>;
 }
 
 /**
@@ -187,7 +187,7 @@ export class DebitNoteService implements DebitNotePort {
   async emailForReturn({ returnCaseId, buyerReadsReturn }: Parameters<DebitNotePort['emailForReturn']>[0]): Promise<void> {
     if (!this.deps.email) return;
     const note = await this.deps.emFactory().findOne(DebitNote, { returnCaseId });
-    if (note) this.deps.email(await this.#record(note), { buyerReadsReturn });
+    if (note) await this.deps.email(await this.#record(note), { buyerReadsReturn });
   }
 
   /**

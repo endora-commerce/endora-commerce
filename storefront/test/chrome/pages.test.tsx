@@ -165,16 +165,16 @@ describe('the 404 page', () => {
 describe('the offline fallback', () => {
   it('is in English for an English shop', async () => {
     const html = await render(() => OfflinePage());
-    expect(html).toContain('<h1>You are offline</h1>');
-    expect(html).toContain('Re-connect to the internet');
+    expect(html).toContain('You are offline</h1>');
+    expect(html).toContain('This page cannot be shown without an internet connection');
     expect((await offlineMetadata()).title).toBe('Offline');
   });
 
   it('is in Polish for a Polish shop', async () => {
     locale = 'pl-PL';
     const html = await render(() => OfflinePage());
-    expect(html).toContain('<h1>Jesteś offline</h1>');
-    expect(html).toContain('Połącz się ponownie z internetem');
+    expect(html).toContain('Jesteś offline</h1>');
+    expect(html).toContain('Tej strony nie można wyświetlić bez połączenia z internetem');
     expect((await offlineMetadata()).title).toBe('Brak połączenia');
   });
 
