@@ -120,7 +120,7 @@ export default async function ShoppingListDetailPage({
     (id) => getProductBySlug(id, ctx),
   );
 
-  const approvalNotice = Number(sp.cartAdded) > 0 ? await cartApprovalWithdrawnNotice(session, locale) : null;
+  const approvalNotice = Number(sp.cartAdded) > 0 ? await cartApprovalWithdrawnNotice(session, locale, ctx) : null;
 
   return (
     <>

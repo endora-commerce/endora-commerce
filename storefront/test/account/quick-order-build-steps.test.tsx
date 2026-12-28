@@ -25,10 +25,12 @@ let buildFailure: unknown = null;
 
 /** The cart the page reads after an add: one that lost its approval to it, when `true` (issue #3633). */
 let approvalWithdrawn = false;
+/** The store the cart was read for. */
+let readFor: unknown = null;
 vi.mock('../../lib/api/cart', async (actual) => ({
   ...(await actual<typeof import('../../lib/api/cart')>()),
-  getCart: async () => ({
-    cart: approvalWithdrawn
+  getCart: async (_jar: unknown, ctx: unknown) => ({
+    cart: ((readFor = ctx), approvalWithdrawn)
       ? { primaryCta: 'submit_for_approval', approvalReturn: { cause: 'cart_changed', returnedAt: '2026-12-28T09:00:00.000Z' } }
       : { primaryCta: 'submit_for_approval', approvalReturn: null },
   }),
@@ -168,13 +170,22 @@ describe('quick order — lines added to an approved cart (issue #3633)', () => 
       expect(page).toContain(sentence);
       expect(page).toContain(link);
     }
+    // A build that added every line carries no counts; the checkout would refuse this cart, so it is not offered.
+    const full = dom(await html({ built: 'cart' }));
+    expect(full.textContent).toContain(sentence);
+    expect(full.querySelector('a[href$="/cart"]')).not.toBeNull();
+    expect(full.querySelector('a[href$="/checkout"]')).toBeNull();
+    expect(readFor).toEqual({ locale: l });
+    expect(await html({ built: 'quote', sent: '3', rejected: '1' })).not.toContain(sentence);
     // Nothing reached the cart, or nothing was sent: the page does not read it.
     expect(await html({ built: 'cart', sent: '3', rejected: '3' })).not.toContain(sentence);
     expect(await html()).not.toContain(sentence);
   });
 
   it('says nothing of it for a cart that was not approved', async () => {
-    expect(await html({ built: 'cart', sent: '3', rejected: '0' })).not.toContain('approval was withdrawn');
+    const page = dom(await html({ built: 'cart' }));
+    expect(page.textContent).not.toContain('approval was withdrawn');
+    expect(page.querySelector('a[href$="/checkout"]')).not.toBeNull();
   });
 });
 

@@ -201,8 +201,10 @@ export default async function QuickOrderPage({
   // Issue #1253 — a build has used what the buyer typed: the kept paste and quantities go.
   const buildDone = sp.built === 'cart' || sp.built === 'quote' || stepDone;
   const step = preview ? cartStepOf(preview, abilities) : [];
-  const approvalNotice =
-    sentCount > notAddedCount + cartFullCount ? await cartApprovalWithdrawnNotice(session, locale) : null;
+  // A build that added every line carries no counts.
+  const linesAdded =
+    (sp.built === 'cart' || stepDone) && (sentCount === 0 || sentCount > notAddedCount + cartFullCount);
+  const approvalNotice = linesAdded ? await cartApprovalWithdrawnNotice(session, locale, ctx) : null;
   const searchResults = searchQuery
     ? await searchProducts(session, searchQuery, ctx).catch(() => [])
     : [];
@@ -229,8 +231,14 @@ export default async function QuickOrderPage({
       ) : null}
       {sp.built === 'cart' && notAddedCount === 0 && cartFullCount === 0 ? (
         <p className="b2b-auth__success">
-          {t('quickOrder.built.cart')} <LocalizedLink href="/cart" className="b2b-account__link">{t('quickOrder.build.openCart')}</LocalizedLink> ·{' '}
-          <LocalizedLink href="/checkout" className="b2b-account__link">{t('quickOrder.built.goToCheckout')}</LocalizedLink>.
+          {t('quickOrder.built.cart')} <LocalizedLink href="/cart" className="b2b-account__link">{t('quickOrder.build.openCart')}</LocalizedLink>
+          {approvalNotice ? null : (
+            <>
+              {' ·'}{' '}
+              <LocalizedLink href="/checkout" className="b2b-account__link">{t('quickOrder.built.goToCheckout')}</LocalizedLink>
+            </>
+          )}
+          .
         </p>
       ) : null}
       {stepDone ? (
