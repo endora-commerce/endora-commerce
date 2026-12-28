@@ -606,6 +606,16 @@ export const manifest = defineModuleManifest({
         '`effectiveState.isPresent` first, and an order is confirmed either way.',
     },
     {
+      moduleId: 'returns',
+      name: 'withdrawalFunctionReadPort',
+      kind: 'degrades-without',
+      whenAbsent: 'the confirmation e-mail of a consumer’s order holds no link to withdraw from the contract',
+      reason:
+        'The withdrawal form, and who may use it, are `returns`’ (issue #905). That module declares ' +
+        'this one, so `dependencies` would close a cycle. The send asks `effectiveState.isPresent` ' +
+        'first, and an order is confirmed either way.',
+    },
+    {
       moduleId: 'invoices',
       name: 'invoicePdfPort',
       kind: 'degrades-without',
@@ -851,6 +861,11 @@ export const manifest = defineModuleManifest({
       variables: [
         { key: 'order.businessId', label: 'Order number', sampleValue: 'ORD-1042' },
         { key: 'customer.firstName', label: 'Customer first name', sampleValue: 'Anna' },
+        {
+          key: 'order.withdrawalUrl',
+          label: 'Link to withdraw from the contract (a consumer’s order only, empty otherwise)',
+          sampleValue: 'https://shop.example.com/orders/…/withdraw',
+        },
         { key: 'order.shippingLine', label: 'Delivery method line', sampleValue: 'Courier — 15.00 PLN' },
         { key: 'order.paymentLine', label: 'Payment method line', sampleValue: 'Card (+5.00 PLN)' },
         { key: 'order.discountsText', label: 'Applied discounts', sampleValue: '  none' },

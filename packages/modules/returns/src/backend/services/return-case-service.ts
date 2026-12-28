@@ -28,6 +28,7 @@ import type {
   ReturnableResponse,
   ReturnCaseDetail,
   ReturnCaseSummary,
+  RefundDetailsAsked,
   SubmitWithdrawalRequest,
   SubmitWithdrawalResult,
   WithdrawalAvailability,
@@ -52,6 +53,7 @@ import { RETURN_STATUS_CANCELLED, resolveReturnStatusName, type ReturnStatusGrap
 import { isWithinFreeWindow } from '../domain/free-return-window.js';
 import { caseReference } from '../domain/case-reference.js';
 import { resolveAuthorizers } from './authorizer-names.js';
+import { refundPayoutOf } from './return-refund-payout-service.js';
 import { isWithinStatutoryPeriod, withdrawalPeriod, withdrawalPeriodAnchor } from '../domain/withdrawal-period.js';
 import { classifyConsumerWithdrawal } from '../domain/consumer-withdrawal.js';
 import { approvedAmount } from '../domain/refund-math.js';
@@ -70,6 +72,8 @@ import {
   nonReturnableRequestedLines,
   returnableVerdict,
 } from './return-eligibility.js';
+import { placedByConsumer } from '../domain/consumer-order.js';
+import { refundAccountFields, refundAccountOf } from './return-refund-account-service.js';
 import {
   notIncludedLines,
   returnableLines,
@@ -80,22 +84,6 @@ import {
   withdrawalStatementOf,
   type WithdrawalFacts,
 } from './withdrawal-statement.js';
-
-/**
- * `specs/177-tax-id-scope/` FR-040 — whether the order's organization was a
- * consumer when the order was placed: personal now, or personal until a
- * conversion to a company that came after the order. The withdrawal right
- * follows the order, not the organization's current kind.
- */
-export function organizationWasConsumerAt(
-  organization: { isPersonal: boolean; convertedToCompanyAt?: Date | null } | null | undefined,
-  placedAt: Date,
-): boolean {
-  if (!organization) return false;
-  if (organization.isPersonal) return true;
-  const convertedAt = organization.convertedToCompanyAt;
-  return convertedAt != null && placedAt.getTime() < new Date(convertedAt).getTime();
-}
 
 export interface ReturnCaseServiceDeps {
   emFactory: () => EntityManager;
@@ -120,14 +108,16 @@ export interface ReturnCaseServiceDeps {
    * starts with, and the ones of a statement made through the returns form.
    */
   customers: Pick<CustomerAccountReadPort, 'findById'>;
+  /** What the withdrawal form asks about the refund (issue #905), from how the order was paid. */
+  refundDetails: (orderId: string) => Promise<RefundDetailsAsked>;
   /** Free-return window in days for a sales channel (0 = no free-return option). */
   resolveFreeReturnDays: (salesChannelId: string) => Promise<number>;
   /**
-   * Whether the order's Organization is personal (B2C), through
-   * `organizations`' port (issue #876): a consumer's withdrawal refunds the
-   * delivery and the payment surcharge. Absent: no Organization is.
+   * Whether a consumer placed the order (`placedByConsumer`, issue #876): a
+   * consumer's withdrawal refunds the delivery and the payment surcharge.
+   * Absent: no order is a consumer's.
    */
-  isPersonalOrganization?: (organizationId: string | null, placedAt?: Date) => Promise<boolean>;
+  isConsumersOrder?: (context: OrderReturnContext) => Promise<boolean>;
   /**
    * `returns.time_zone` for a sales channel (issue #905): the IANA zone the
    * free-return window counts calendar days in. Always a zone the runtime
@@ -250,6 +240,7 @@ interface WithdrawalFiling {
   readonly consumerName: string;
   readonly confirmationEmail: string;
   readonly scope: WithdrawalScope;
+  readonly refund: SubmitWithdrawalRequest['refund'];
   /** `submissionDigest` of the request. */
   readonly digest: string;
 }
@@ -372,9 +363,10 @@ export class ReturnCaseService {
   }
 
   private async availabilityOf({ order, ctx }: PlacedOrder, customer: ReturnCustomerContext): Promise<WithdrawalAvailability> {
-    const [facts, consumed, account] = await Promise.all([
+    const [facts, consumed, refundDetails, account] = await Promise.all([
       this.withdrawalFacts(order, ctx),
       this.consumedQuantities(order.id),
+      this.deps.refundDetails(order.id),
       this.deps.customers.findById(customer.customerAccountId),
     ]);
     const lines = returnableLines(ctx, consumed);
@@ -390,6 +382,7 @@ export class ReturnCaseService {
         confirmationEmail: account?.email ?? '',
         orderNumber: order.businessId,
       },
+      refundDetails,
       lines,
     };
   }
@@ -439,7 +432,13 @@ export class ReturnCaseService {
           lines,
           submissionKey: input.submissionId,
           ...(input.comment ? { comment: input.comment } : {}),
-          withdrawal: { consumerName: input.consumerName, confirmationEmail: input.confirmationEmail, scope: input.scope, digest },
+          withdrawal: {
+            consumerName: input.consumerName,
+            confirmationEmail: input.confirmationEmail,
+            scope: input.scope,
+            digest,
+            refund: input.refund,
+          },
         },
         customer,
         filing,
@@ -717,7 +716,7 @@ export class ReturnCaseService {
           basis: 'provisional',
           kind: input.kind,
           current,
-          isPersonal: (await this.deps.isPersonalOrganization?.(ctx.organizationId, ctx.placedAt)) ?? false,
+          isPersonal: (await this.deps.isConsumersOrder?.(ctx)) ?? false,
           withinWindow: isWithinWithdrawalWindow({
             freeReturnEligible,
             submittedAt: now,
@@ -748,6 +747,7 @@ export class ReturnCaseService {
           acceptedClauses: shownClauses,
           clausesAcceptedAt: shownClauses.length > 0 ? now : null,
           submissionKey: input.submissionKey ?? null,
+          ...refundAccountFields(input.withdrawal?.refund, now),
         });
         em.persist(rc);
 
@@ -1271,7 +1271,10 @@ export class ReturnCaseService {
     if (!isUuidShape(id)) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Return case not found.');
     const rc = await em.findOne(ReturnCase, { id });
     if (!rc) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Return case not found.');
-    return this.mapDetail(em, rc.id, { customerView: false });
+    const detail = await this.mapDetail(em, rc.id, { customerView: false });
+    if (rc.consumerWithdrawal !== true || !rc.orderId) return detail;
+    const order = await this.deps.orderContext.getReturnContext(rc.orderId);
+    return { ...detail, buyerTaxId: order?.buyerAtPlacement?.taxId ?? null };
   }
 
   // --- internals ----------------------------------------------------------
@@ -1293,8 +1296,7 @@ export class ReturnCaseService {
 
   /**
    * What decides whether a return from this order is a consumer's withdrawal (issue #905, design
-   * §2): an Organization that was a consumer when the order was placed
-   * (`organizationWasConsumerAt`, FR-040), the order's period, and that it was not cancelled.
+   * §2): that a consumer placed it (`placedByConsumer`), the order's period, and that it was not cancelled.
    */
   private async withdrawalFacts(order: OrderRecord, ctx: OrderReturnContext): Promise<WithdrawalFacts> {
     const [organization, freeReturnDays, timeZone] = await Promise.all([
@@ -1303,7 +1305,7 @@ export class ReturnCaseService {
       this.deps.resolveTimeZone(ctx.salesChannelId),
     ]);
     return {
-      wasConsumer: organizationWasConsumerAt(organization, ctx.placedAt),
+      wasConsumer: placedByConsumer(ctx, organization),
       orderCancelled: order.status === ORDER_STATUS_CANCELLED,
       period: withdrawalPeriod(withdrawalPeriodAnchor(ctx), { timeZone, freeReturnDays }),
     };
@@ -1387,6 +1389,7 @@ export class ReturnCaseService {
       em.findOne(Refund, { returnCaseId: id }),
     ]);
     const creditDebt = creditDebtOf(refund);
+    const refundPayout = opts.customerView ? null : await refundPayoutOf(refund, this.deps.adminUsers);
     const visibleComments = comments.filter((c) => !opts.customerView || c.isCustomerVisible);
     // 180 FR-A41 — who authorized it, for the operator. The buyer's view names no
     // operator: it carries the time and leaves the authorizer out.
@@ -1473,6 +1476,7 @@ export class ReturnCaseService {
             ...(!opts.customerView && replacementOf(refund) ? { replacedBy: replacementOf(refund)! } : {}),
           }
         : null,
+      ...(refundPayout ? { refundPayout } : {}),
       ...(creditDebt
         ? {
             creditDebt: {
@@ -1500,6 +1504,7 @@ export class ReturnCaseService {
         ? { debitNote: { outcome: rc.debitNoteOutcome, id: rc.debitNoteId ?? null, number: rc.debitNoteNumber ?? null } }
         : {}),
       withdrawalStatement: statement ? withdrawalStatementOf(statement, { hideEmail: opts.hideStatementEmail === true }) : null,
+      refundAccount: opts.hideStatementEmail ? null : refundAccountOf(rc, opts),
       alternativeResolutionConsent: alternativeResolutionConsentOf(rc, opts),
       authorizedAt: rc.authorizedAt ? rc.authorizedAt.toISOString() : null,
       authorizedBy,

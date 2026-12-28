@@ -65,6 +65,10 @@ export function returnContextFrom(
     | 'discountTotal'
   > & {
     vatMethod?: OrderVatMethod | null | undefined;
+    /** Issue #905 — absent on an order placed before they were recorded. */
+    placedByPersonalAccount?: boolean | null | undefined;
+    placedWithTaxId?: boolean | null | undefined;
+    billingAddress?: { taxId?: string } | null | undefined;
     /** Issue #904 — absent on a caller that predates it: read as charges without VAT. */
     chargeLines?: OrderChargeLine[] | null | undefined;
     /** `specs/182-related-payers/` — absent on a caller that predates it: read as no payer. */
@@ -104,6 +108,15 @@ export function returnContextFrom(
     // `specs/177-tax-id-scope/` FR-040 — `returns` compares it with the
     // organization's `convertedToCompanyAt`.
     placedAt: order.placedAt,
+    // Issue #905 — whether the buyer was a consumer is decided by what was known then.
+    buyerAtPlacement:
+      order.placedByPersonalAccount == null
+        ? null
+        : {
+            personalAccount: order.placedByPersonalAccount,
+            taxIdGiven: order.placedWithTaxId === true,
+            taxId: order.billingAddress?.taxId ?? null,
+          },
     // Issue #905 — the refund of a consumer's withdrawal proposes it.
     paymentMethodId: order.paymentMethodId ?? null,
     // Issue #3377 — placement reserved the credit, and only `paid` (or a cancellation) releases it.

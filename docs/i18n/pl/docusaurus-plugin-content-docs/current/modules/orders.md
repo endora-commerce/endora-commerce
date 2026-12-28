@@ -19,6 +19,9 @@ Trasy administracyjne są chronione przez `orders:read` (odczyt) i `orders:write
 | `GET /api/v1/orders` | klient | Lista zamówień: własne albo całej organizacji z uprawnieniem `orders.view_organization` (zob. niżej) |
 | `GET /api/v1/orders/:id` | klient | Szczegóły zamówienia. Każda pozycja ma `productSlug`, czyli obecny klucz URL produktu w kanale sprzedaży i języku żądania: `/p/<klucz>` otwiera produkt. Wartość `null` oznacza, że produktu nie da się tam otworzyć (usunięty, wyłączony, spoza kanału albo niedostępny dla tego klienta): pokaż nazwę bez odnośnika |
 | `GET /api/v1/orders/:id/invoice` | klient | Pobieranie faktury: najnowsza gotowa faktura zamówienia (rodzaj `invoice`, nigdy proforma ani korekta), renderowana z szablonu faktury przez moduł `invoices` (`404 INVOICE_NOT_READY`, dopóki żadna nie jest gotowa). Wszystkie dokumenty zamówienia są wymienione pod `…/invoices` |
+| `GET /api/v1/checkout/draft` | klient | To, co sesja kupującego zachowała w kasie po odrzuconym zamówieniu, albo `null` (zob. *Co kasa zachowuje po odrzuconym zamówieniu*) |
+| `PUT /api/v1/checkout/draft` | klient | Zachowanie wyborów (najwyżej 32 KiB, uwaga najwyżej 4000 znaków, nazwa firmy do faktury najwyżej 255, NIP najwyżej 32); rozpoczyna ich godzinę |
+| `DELETE /api/v1/checkout/draft` | klient | Usunięcie zachowanych wyborów |
 | `GET /api/v1/admin/orders` | administrator | Lista wszystkich zamówień (we wszystkich organizacjach) |
 | `GET /api/v1/admin/orders/:id` | administrator | Szczegóły zamówienia (bez ograniczenia do klienta) |
 | `POST /api/v1/admin/orders/:id/status` | administrator | Zmiana statusu (audytowana) |
@@ -201,6 +204,27 @@ pokazuje aktualny koszyk, a kupujący może złożyć zamówienie ponownie.
   zamówienie, najwyżej 10 sekund. Dodany produkt trafia wtedy do następnego koszyka. Po 10 sekundach zmiana jest odrzucana
   z `409 VERSION_CONFLICT` (`details.code: 'cart_busy'`) i nic nie zostaje zapisane. Odczyt koszyka
   nigdy nie czeka.
+
+## Co kasa zachowuje po odrzuconym zamówieniu
+
+Gdy złożenie zamówienia zostaje odrzucone, z jakiegokolwiek powodu, sklep zachowuje to, co kupujący
+wybrał w kasie: uwagę, metodę dostawy i płatności, punkt odbioru i dane dostawy przewoźnika, adres
+dostawy i adres rozliczeniowy, wybór „taki sam jak adres dostawy”, nazwę firmy i NIP wpisane do
+faktury za to zamówienie (a na koncie prywatnym także wybór faktury na firmę) oraz płatnika z jego
+adresem rozliczeniowym. Kasa otwiera się z nimi zawsze, gdy zostaje otwarta w czasie ich
+przechowywania, z *Spróbuj ponownie* albo bezpośrednio. Adres wpisany przez kupującego jest już wtedy w książce adresowej, więc zostaje ponownie
+zaznaczony, a nie utworzony drugi raz. Punkt odbioru przewoźnika jest wysyłany ponownie tylko z jego
+metodą dostawy, a nowy wybór w module wyboru przewoźnika go zastępuje.
+
+Metoda, adres albo płatnik, których już nie ma w ofercie, nie są przywracane: kasa zaznacza inne,
+podaje, czego już nie ma, i prosi kupującego o sprawdzenie wyboru. Płatnik ustalony przez koszyk
+albo wskazany w ofercie pozostaje: zachowana dla niego metoda płatności i adres rozliczeniowy wracają,
+a nic, co zachowano dla innego płatnika, nie wraca. To, co zachowano dla jednego koszyka, nie jest używane dla innego.
+
+Wybory przechowuje ten moduł, wyłącznie dla sesji i organizacji kupującego, przez godzinę od
+odrzucenia. Ponowne otwarcie kasy nie wydłuża tej godziny i nie zużywa wyborów; złożenie zamówienia
+je usuwa. Nigdy nie trafiają do adresu strony. Nic nie usuwa ich wcześniej, gdy dane kupującego są
+anonimizowane: wygasają w ciągu godziny.
 
 ## Listy dozwolonych metod przy składaniu zamówienia
 
@@ -1175,6 +1199,19 @@ to moduł `invoices` przez `orderTransferDetailsPort`; gdy jest wyłączony, e-m
 prześle sklep. Informacja jest częścią `order.paymentLine`, więc pokazuje ją także zmieniony szablon,
 który ma blok metody płatności albo tę zmienną. Jest w każdej kopii e-maila.
 
+Zamówienie konsumenta ma przycisk, który po zalogowaniu otwiera formularz odstąpienia od umowy
+dotyczącej tego zamówienia. Jego adres to zmienna `order.withdrawalUrl`; dla zamówienia firmy jest
+pusta i wtedy przycisku nie ma. Podaje go moduł `returns` przez `withdrawalFunctionReadPort`; gdy jest
+wyłączony, zmienna jest pusta.
+
+**Jeśli zmieniono treść tego e-maila,** przycisku w nim nie ma. Prawo wymaga, żeby funkcję odstąpienia
+łatwo było znaleźć przez cały czas trwania terminu, więc dodaj go: blok *Przycisk* z napisem *Odstąp od
+umowy tutaj* i adresem
+
+```text
+{{var order.withdrawalUrl}}
+```
+
 ## Język zamówienia {#order-language}
 
 Zamówienie zapisuje język, w którym je złożono (`orders.language`, `OrderRecord.language`): język
@@ -1218,7 +1255,11 @@ kupujący zaznaczy przy finalizacji *Chcę fakturę na firmę* i wpisze nazwę f
 oraz NIP, które są wtedy sprawdzane tak jak przy rejestracji firmy. Faktura, jej
 PDF, e-mail z potwierdzeniem i ekran zamówienia pokazują wiersz z NIP tylko
 wtedy, gdy zamówienie go zawiera. Zamówienie zachowuje migawkę, z którą zostało
-złożone. Panel *Organizacja* na ekranie zamówienia w panelu administracyjnym
+złożone. Przy składaniu zapisuje też, czy Organizacja była osobista i czy dane do
+faktury zawierały NIP (`orders.placed_by_personal_account`, `placed_with_tax_id`;
+puste dla zamówień złożonych, zanim powstały). Według nich `returns` rozstrzyga, czy
+konsument może odstąpić od umowy, więc późniejsza zmiana konta niczego nie zmienia.
+Panel *Organizacja* na ekranie zamówienia w panelu administracyjnym
 również nie pokazuje NIP Organizacji osobistej, tylko etykietę *Klient
 indywidualny*: odpowiedź administracyjna zamówienia zawiera dla niej
 `organization.taxId: null` i `organization.isPersonal: true`.

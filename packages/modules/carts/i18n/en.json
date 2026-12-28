@@ -202,5 +202,13 @@
   "transactionalEmails.cart_rejected.name": "Cart rejected",
   "transactionalEmails.cart_rejected.description": "Sent to the buyer when a member of their Organization who approves carts rejects their cart, with the reason.",
   "module.description": "Shopping cart aggregation, pricing, lifecycle, and approval gate.",
-  "module.nonDeactivatableReason": "The basket every ordering path assembles — checkout, quick order and the quote flow all go through it."
+  "module.nonDeactivatableReason": "The basket every ordering path assembles — checkout, quick order and the quote flow all go through it.",
+  "droppedLine.not_purchasable": "This product cannot be bought here",
+  "droppedLine.out_of_stock": "Out of stock",
+  "droppedLine.no_price_in_customer_list": "No price available for you",
+  "droppedLine.removed_by_conversion": "Could not be moved to the cart",
+  "droppedLine.below_minimum": "Below the minimum order quantity (minimum {minimum})",
+  "droppedLine.composite_product": "This product is a set — add it from its product page",
+  "droppedLine.variant_required": "This product is sold in variants — choose one on its product page",
+  "droppedLine.variant_unavailable": "The chosen variant is no longer available"
 }

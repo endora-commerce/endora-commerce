@@ -6,7 +6,7 @@ import {
 } from '@endora-commerce/contracts';
 import type { RequestContext } from '../api/client';
 import type { ModulePresenceSet } from '../api/module-presence';
-import { getProductReviewsPage, getProductReviewSummaries, getReviewEligibility } from '../api/product-reviews';
+import { getProductReviewsListing, getProductReviewsPage, getProductReviewSummaries, getReviewEligibility } from '../api/product-reviews';
 import { getSessionCookie } from '../session';
 import { readCount } from '../url-typed-values';
 
@@ -18,7 +18,7 @@ import { readCount } from '../url-typed-values';
 
 /** The product page streams its reviews, so this only bounds how long their place stays open. */
 const PAGE_WAIT_MS = 3_000;
-/** A listing waits for its averages before it is sent. */
+/** A listing waits for its averages before it is sent: the channel's setting and the averages together. */
 const LISTING_WAIT_MS = 500;
 /** The highest page the API takes (`productReviewsPageQuerySchema`). */
 const MAX_PAGE = 10_000;
@@ -66,15 +66,25 @@ async function readReviews(productId: string, wanted: number, ctx: RequestContex
   return { page, signedIn: session !== null, eligibility };
 }
 
-/** The averages of the listed products that have reviews, by product id. */
+/**
+ * The averages of the listed products that have reviews, by product id. A channel whose lists show no
+ * averages is asked for none (#2973); a setting that cannot be read asks for them as before.
+ */
 export async function readProductRatings(productIds: readonly string[], { ctx, modules }: Scope): Promise<ProductRatings> {
   if (productIds.length === 0 || !modules.isPresent('product_reviews')) return {};
+  // One limit for the setting and the averages together: the setting adds no time to the list.
+  return await settledWithin(LISTING_WAIT_MS, readListedRatings(productIds, ctx), {});
+}
+
+async function readListedRatings(productIds: readonly string[], ctx: RequestContext): Promise<ProductRatings> {
+  const shown = await getProductReviewsListing(ctx).catch(() => true);
+  if (!shown) return {};
   const chunks: string[][] = [];
   for (let start = 0; start < productIds.length; start += PRODUCT_REVIEW_SUMMARIES_MAX_IDS) {
     chunks.push(productIds.slice(start, start + PRODUCT_REVIEW_SUMMARIES_MAX_IDS));
   }
-  const reads = Promise.all(chunks.map((ids) => getProductReviewSummaries(ids, ctx)));
-  return await settledWithin(LISTING_WAIT_MS, reads.then((parts) => Object.assign({}, ...parts) as ProductRatings), {});
+  const parts = await Promise.all(chunks.map((ids) => getProductReviewSummaries(ids, ctx)));
+  return Object.assign({}, ...parts) as ProductRatings;
 }
 
 /** The read's answer, or `otherwise` when it fails or is not there in time. */

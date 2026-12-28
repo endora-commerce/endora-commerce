@@ -71,6 +71,8 @@ export interface BuildOrderConfirmationEmailInput {
       adapter?: string;
       additionalPrice?: number;
     };
+    /** Issue #905 — where a consumer withdraws from the order; empty for anybody else. */
+    withdrawalUrl?: string;
     /** Adapter's e-mail renderer key (adapter.renderers.email), resolved by the caller. */
     paymentRendererKey: string | null;
     /** How to pay an order that awaits a bank transfer (issue #3302); absent for any other. */
@@ -244,6 +246,7 @@ export function buildOrderConfirmationVariables(
   return {
     order: {
       businessId: order.businessId,
+      withdrawalUrl: order.withdrawalUrl ?? '',
       currency,
       shippingLine,
       paymentLine,

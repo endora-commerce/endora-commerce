@@ -220,7 +220,14 @@ export function eraseReturnPersonalDataCommand(
         await em.nativeUpdate(
           ReturnCase,
           { id: { $in: caseIds } },
-          { contact: null, returnAddress: null, personalDataErasedAt: at },
+          {
+            contact: null,
+            returnAddress: null,
+            // Issue #905 — when and how the consumer consented stays; the account and the operator's words go.
+            refundAccountNumber: null,
+            refundMethodConsentNote: null,
+            personalDataErasedAt: at,
+          },
         );
         await em.nativeUpdate(ReturnCaseItem, { returnCaseId: { $in: caseIds }, deductionReason: { $ne: null } }, { deductionReason: null });
         await eraseDecisionReasons(em, caseIds);
@@ -236,7 +243,7 @@ export function eraseReturnPersonalDataCommand(
       return {
         result: caseIds.length,
         before: null,
-        after: { caseCount: caseIds.length, attachmentCount: fileIds.length, fields: ['contact', 'returnAddress', 'deductionReason', 'consumerName', 'confirmationEmail'] },
+        after: { caseCount: caseIds.length, attachmentCount: fileIds.length, fields: ['contact', 'returnAddress', 'deductionReason', 'consumerName', 'confirmationEmail', 'refundAccountNumber', 'refundMethodConsentNote'] },
       };
     },
   };

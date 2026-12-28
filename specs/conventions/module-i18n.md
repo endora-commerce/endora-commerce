@@ -210,6 +210,10 @@ either — it turns on one derived fact:
   already does: `error.code` is on the wire for a consumer to branch on, `error.message` is the
   sentence the backend resolved. Do not move this to the consumer; it is what issue #234 fixed,
   and a third-party consumer with no vocabulary would render raw codes.
+  A successful answer that reports lines it did not take does the same (issue #2143): the reason
+  stays a code, and `request.responseMessage({ moduleId, key, params })`, or `({ code })` for a
+  refusal code, answers the sentence for an optional `message` beside it. It answers `null` when
+  there is no sentence, and then no `message` is sent.
   **"Can" means capability, not current practice** — a site with a resolvable reader that simply
   does not consult them is case 1 with the translation step missing, never case 2. Read it the
   other way and the rule is circular: it would classify every un-internationalised site as case 2

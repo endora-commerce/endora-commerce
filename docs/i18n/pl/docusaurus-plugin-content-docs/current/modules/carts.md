@@ -519,7 +519,9 @@ bierze tylko koszyki, które nadal na to czekają.
   pomijane i zwracane w `droppedLines[]` z typowanym powodem; pozycja poniżej minimum produktu jest
   pomijana z powodem `below_minimum` i swoim `minimum` (wcześniej zgłaszano ją jako
   `no_price_in_customer_list`), a produkt, którego kupujący już nie widzi — z powodem
-  `not_purchasable`.
+  `not_purchasable`. Każdy wpis ma też opcjonalne `message`: powód jako zdanie w języku odpowiedzi,
+  dla klienta API, który nie ma własnego tekstu dla tego powodu. To samo dotyczy `skippedLines[]`
+  w `previousRejection` i `previousOrganization` koszyka.
 - **Zaakceptowane zapytanie ofertowe → koszyk** (`POST
   /api/v1/quote-requests/:id/convert-to-order`, należy do modułu zapytań ofertowych): koszyk jest
   czyszczony i wypełniany pozycjami zapytania w **uzgodnionych** cenach jednostkowych przez
