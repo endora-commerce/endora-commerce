@@ -10977,6 +10977,29 @@
         }
       }
     },
+    "/api/v1/checkout/draft": {
+      "delete": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "put": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/checkout/payers": {
       "get": {
         "responses": {
