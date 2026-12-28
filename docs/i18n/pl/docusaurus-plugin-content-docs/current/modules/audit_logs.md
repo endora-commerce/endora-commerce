@@ -71,8 +71,11 @@ z historii audytu, w miejscu. To jedyna zmiana, jaka kiedykolwiek dotyka istniej
 
 **Zakres.** Wpisy o koncie klienta, jego organizacji osobistej, adresach tej organizacji (także
 tych, które klient wcześniej usunął) i jego dawnych adresach klienta. Wpisy o czymkolwiek innym
-zachowują własne migawki, tak jak same obiekty: zamówienie złożone przez klienta zachowuje swoją
-historię, choć to klient ją zapisał.
+zachowują stan, akcję, obiekt i czas, tak jak same obiekty: zamówienie złożone przez klienta
+zachowuje swoją historię, choć to klient ją zapisał. Usuwane są w nich tylko adres IP i
+identyfikator przeglądarki klienta (zob. niżej). Usuwanie zapisuje tabelę audytu i nic poza nią:
+zgody i oświadczenia o ich wycofaniu pozostają we własnych magazynach, z własnym okresem
+przechowywania.
 
 **Co zostaje.** Każdy wpis, jego akcja, wykonawcy, czas, obiekt, identyfikator żądania i
 `callerSource`. W
@@ -90,13 +93,31 @@ zmieniły. Wartość zostaje tylko wtedy, gdy jest jedną z poniższych:
 Każda inna wartość zmienia się w znacznik `"[erased]"`. Dotyczy to imion i nazwisk, adresów
 e-mail, adresów i numerów telefonów, każdego dowolnego tekstu oraz **każdej wartości pola
 niestandardowego**, niezależnie od jej typu. Numer NIP czy identyfikator zewnętrzny też jest
-usuwany, bo nie jest UUID. We wpisach, które klient zapisał we własnym imieniu, usuwane są też adres
-IP i identyfikator przeglądarki (user agent). We wpisie zapisanym przez administratora należą one
-do administratora i zostają.
+usuwany, bo nie jest UUID.
+
+**Adres IP i identyfikator przeglądarki.** Są usuwane z każdego wpisu, który spowodował klient,
+niezależnie od tego, jakiego rekordu dotyczy wpis, a z wpisu o innym rekordzie nie jest usuwane nic
+więcej. Rozstrzyga jedna reguła, w tej kolejności:
+
+1. Wpis, który jako wykonawcę wskazuje administratora, zachowuje je: należą do administratora,
+   także gdy działa on w imieniu klienta.
+2. Wpis, który wskazuje działającego klienta, traci je, gdy to klient anonimizowany, a w
+   przeciwnym razie je zachowuje, także dla współpracownika z tej samej firmy na koncie klienta.
+3. Wpis, który wskazuje klienta tylko jako klienta, w imieniu którego działano, bez
+   administratora, traci je.
+4. Wpis `tenant.escape_hatch` traci je, gdy zapisanym w nim wykonawcą jest ten klient.
+5. Wpis, który nie wskazuje nikogo, traci je, gdy dotyczy konta klienta albo jego organizacji
+   osobistej, a przy każdym innym rekordzie je zachowuje. W takich wpisach, które zapisujący przed
+   wersją 0.110.0 zostawiali bez wykonawcy, adres jest usuwany nawet wtedy, gdy może należeć do
+   integracji albo operatora.
+
+Wpisy o innym rekordzie są wyszukiwane wyłącznie po identyfikatorze klienta, w kształtach z reguł
+od 2 do 4, i tylko dopóki zawierają adres IP albo identyfikator przeglądarki.
 
 **Ślad operacji.** Każdy zanonimizowany klient dostaje jeden wpis `audit.redacted`, zapisany przez
 system, dotyczący konta klienta. Zawiera tylko liczby i identyfikatory: ile wpisów było w zakresie
-i ile się zmieniło, w podziale na typy obiektów.
+i ile się zmieniło, w podziale na typy obiektów, a pod kluczem `outsideTargets` także ile wpisów o
+innych rekordach znaleziono i ile z nich się zmieniło.
 
 **Idempotentne i nieodwracalne.** Wpis już wyczyszczony nie jest zapisywany ponownie, więc drugie
 uruchomienie niczego nie zmienia i nie zapisuje drugiego wpisu `audit.redacted`. Uruchomienie
