@@ -431,7 +431,7 @@ describe('WebsiteRulesPage (T073)', () => {
       productId: PRODUCT,
       name: 'Drill',
       sku: 'DR-1',
-      conflicts: [{ key: 'drill', languageCode: null, former: false, heldBy: { productId: HOLDER, name: 'Old drill' } }],
+      conflicts: [{ key: 'drill', languageCode: null, former: false, heldBy: { productId: HOLDER, name: 'Old drill', languageCode: null } }],
       ...over,
     });
 
@@ -469,6 +469,20 @@ describe('WebsiteRulesPage (T073)', () => {
       ]);
       expect(within(dialog).getByText(k('rules.leftOff.heldByHidden'))).toBeInTheDocument();
       expect(within(dialog).queryByText(k('rules.leftOff.hidden'))).toBeNull();
+    });
+
+    it('opens the other product in the language it has the key in, and says where a former address is deleted', async () => {
+      state.leftOff = {
+        items: [row({ conflicts: [{ key: 'drill', languageCode: null, former: true, heldBy: { productId: HOLDER, name: 'Old drill', languageCode: 'pl-PL' } }] })],
+        hidden: 0,
+        total: 1,
+      };
+      const dialog = await openLeftOff();
+      expect(await within(dialog).findByRole('link', { name: 'Old drill' })).toHaveAttribute(
+        'href',
+        `/catalog/products/${HOLDER}?scope=cl&channel=${CHANNEL_X}&field=urlKey&language=pl-PL`,
+      );
+      expect(within(dialog).getByText(k('rules.leftOff.formerHelp'))).toBeInTheDocument();
     });
 
     it('counts the ones the administrator may not see, and says when another reason keeps one off', async () => {

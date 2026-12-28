@@ -9,6 +9,8 @@ export interface LeftOffConflict {
   /** A former address of the other product. */
   readonly former: boolean;
   readonly heldByProductId: string | null;
+  /** The language the other product has the key in; `null` — for the whole channel. */
+  readonly heldByLanguageCode: string | null;
 }
 
 /**

@@ -257,7 +257,9 @@ On a governed channel the rule is the only writer of product membership:
   `422 ENTITY_WOULD_HAVE_ZERO_CHANNELS`.
 - A product that meets the rule stays off the channel while its URL key is another product's there. The
   rule adds the others. The channel on the *Website rules* page then says how many products were left
-  off, and opens a list of them with the key, the other product and a link to where the key is changed;
+  off, and opens a list of them with the key, the other product and a link to where the key is changed (a former
+  address is deleted under *Redirects* of the product it belonged to). A product an overlay module's
+  own check keeps off the channel is counted too, and the list says that it is not about the key;
   a product you are not allowed to see is counted but not named. It also says when all products were
   last checked, or "not checked yet" until the first check after an upgrade, a new or changed rule, or
   the module being switched on again. The server's log gets a warning with

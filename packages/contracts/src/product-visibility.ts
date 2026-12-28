@@ -714,7 +714,14 @@ export const websiteRuleLeftOffResponseSchema = z.object({
           /** The key is a former address of the other product, not its current one. */
           former: z.boolean(),
           /** Absent when the caller may not see the other product. */
-          heldBy: z.object({ productId: uuidSchema, name: z.string() }).optional(),
+          heldBy: z
+            .object({
+              productId: uuidSchema,
+              name: z.string(),
+              /** The language it has the key in; `null` — for the whole channel. */
+              languageCode: z.string().nullable(),
+            })
+            .optional(),
         }),
       ),
     }),

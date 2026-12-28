@@ -171,6 +171,7 @@ function leftOffConflicts(refusal: MembershipAdmissionRefusal): LeftOffConflict[
     languageCode: c.claimLanguageCode ?? null,
     former: c.kind === 'redirect',
     heldByProductId: c.heldByProductId ?? null,
+    heldByLanguageCode: c.languageCode ?? null,
   }));
 }
 
@@ -443,7 +444,8 @@ export class WebsiteRuleService {
     const preview = await em.findOne(WebsiteRulePreview, { id: previewId });
     if (!preview || preview.status !== 'applied' || !preview.productRuleId) return { applied: 0 };
     const ruleId = preview.productRuleId;
-    let applied = 0;
+    const version = (preview.ruleVersion ?? 0) + (preview.kind === 'change' ? 1 : 0);
+    let written = 0;
     for (;;) {
       const next = await em.getConnection().execute<Array<{ sales_channel_id: string; product_id: string; op: 'join' | 'leave' }>>(
         `select "sales_channel_id", "product_id", "op" from "website_rule_preview_changes" where "preview_id" = ?
@@ -456,12 +458,13 @@ export class WebsiteRuleService {
       const channelId = next[0]!.sales_channel_id;
       const rows = next.filter((row) => row.sales_channel_id === channelId);
       const live = await this.#liveIds(rows.filter((r) => r.op === 'join').map((r) => r.product_id));
-      applied += await this.#inTransaction(async (tx) => {
+      written += await this.#inTransaction(async (tx) => {
         await fence.assertCurrent(tx);
         let changed = 0;
-        if (await this.#governedBy(tx, channelId, ruleId)) {
+        const applied = await this.#appliedVersion(tx, channelId, ruleId);
+        if (applied !== null) {
           const ids = (op: 'join' | 'leave') => rows.filter((row) => row.op === op && (op === 'leave' || live.has(row.product_id))).map((row) => row.product_id);
-          changed += await this.#writeMany(tx, channelId, ids('join'), 'join', ruleId);
+          changed += await this.#writeMany(tx, channelId, ids('join'), 'join', ruleId, applied === version);
           changed += await this.#writeMany(tx, channelId, ids('leave'), 'leave', ruleId);
         }
         await tx.getConnection().execute(
@@ -479,8 +482,8 @@ export class WebsiteRuleService {
         return changed;
       });
     }
-    await this.#checked(Object.keys(preview.counts ?? {}), ruleId, (preview.ruleVersion ?? 0) + (preview.kind === 'change' ? 1 : 0));
-    return { applied };
+    await this.#checked(Object.keys(preview.counts ?? {}), ruleId, version);
+    return { applied: written };
   }
 
   /** Detach (FR-058). */
@@ -519,9 +522,9 @@ export class WebsiteRuleService {
     const items = rows.flatMap((row) => {
       const product = products.get(row.productId);
       if (product === undefined) return [];
-      const conflicts = row.conflicts.map(({ key, languageCode, former, heldByProductId }) => {
+      const conflicts = row.conflicts.map(({ key, languageCode, former, heldByProductId, heldByLanguageCode }) => {
         const holder = heldByProductId === null ? undefined : products.get(heldByProductId);
-        return { key, languageCode, former, ...(holder ? { heldBy: { productId: holder.id, name: holder.name } } : {}) };
+        return { key, languageCode, former, ...(holder ? { heldBy: { productId: holder.id, name: holder.name, languageCode: heldByLanguageCode } } : {}) };
       });
       return [{ productId: product.id, name: product.name, sku: product.sku, conflicts }];
     });
@@ -829,10 +832,11 @@ export class WebsiteRuleService {
       for (const batch of chunks(writes, this.limits.applyBatch)) {
         changed += await this.#inTransaction(async (tx) => {
           await fence.assertCurrent(tx);
-          if (!(await this.#governedBy(tx, g.salesChannelId, g.productRuleId))) return 0;
+          const applied = await this.#appliedVersion(tx, g.salesChannelId, g.productRuleId);
+          if (applied === null) return 0;
           const ids = (op: 'join' | 'leave') => batch.filter(([, o]) => o === op).map(([productId]) => productId);
           return (
-            (await this.#writeMany(tx, g.salesChannelId, ids('join'), 'join', g.productRuleId)) +
+            (await this.#writeMany(tx, g.salesChannelId, ids('join'), 'join', g.productRuleId, applied === g.ruleVersion)) +
             (await this.#writeMany(tx, g.salesChannelId, ids('leave'), 'leave', g.productRuleId))
           );
         });
@@ -861,7 +865,7 @@ export class WebsiteRuleService {
     if (listed.length === 0) return;
     await this.#inTransaction(async (tx) => {
       await fence.assertCurrent(tx);
-      if (!(await this.#governedBy(tx, g.salesChannelId, g.productRuleId))) return;
+      if ((await this.#appliedVersion(tx, g.salesChannelId, g.productRuleId)) !== g.ruleVersion) return;
       // command-coverage-ignore: a list the system's own check derives from the rule and the catalogue —
       // no one's decision and no membership; the memberships it reports on are audited where they are
       // written, through the kernel's batch mutator.
@@ -897,10 +901,18 @@ export class WebsiteRuleService {
    * kernel's batch mutator (R-11: a rule attach moves tens of thousands), and their
    * admissions-ledger rows (N2): a join records each admitted product's effective channel status
    * (read for the whole batch, on the admitting transaction), a leave deletes the rows. A product
-   * that cannot join (its URL key is another's there) is left off, listed and logged. Answers
-   * how many memberships changed.
+   * that cannot join (its URL key is another's there) is left off and logged, and listed while
+   * `current`: the rule did not change since the products were evaluated. Answers how many
+   * memberships changed.
    */
-  async #writeMany(tx: EntityManager, channelId: string, productIds: readonly string[], op: 'join' | 'leave', ruleId: string): Promise<number> {
+  async #writeMany(
+    tx: EntityManager,
+    channelId: string,
+    productIds: readonly string[],
+    op: 'join' | 'leave',
+    ruleId: string,
+    current = false,
+  ): Promise<number> {
     if (productIds.length === 0) return 0;
     const options = { em: tx, governorToken: this.deps.governor.token(), source: websiteRuleAuditSource(ruleId) };
     const conn = tx.getConnection();
@@ -908,7 +920,7 @@ export class WebsiteRuleService {
       // Read ahead of the join: it is on a connection of its own, and the join may hold the channel.
       const statusOf = new Map((await this.deps.products().findByIds(productIds)).map(({ id, status }) => [id, status]));
       const { changedIds, admissionRefusals = [] } = await this.deps.membership().addManyToChannel(channelId, 'product', productIds, options);
-      await this.#recordLeftOff(tx, channelId, productIds, admissionRefusals);
+      if (current) await this.#recordLeftOff(tx, channelId, productIds, admissionRefusals);
       if (admissionRefusals.length > 0) {
         this.deps.log?.warn(
           {
@@ -970,17 +982,22 @@ export class WebsiteRuleService {
     return this.deps.eventBus.run(() => this.#em().transactional((tx) => work(tx as EntityManager)));
   }
 
-  /** Whether `channelId` is still governed by `ruleId`, read in the writing transaction. */
-  async #governedBy(tx: EntityManager, channelId: string, ruleId: string): Promise<boolean> {
+  /**
+   * The version of `ruleId` applied to `channelId`; `null` when the rule no longer governs it. Read
+   * under a lock in the writing transaction, so that a change of the rule waits for the write.
+   */
+  async #appliedVersion(tx: EntityManager, channelId: string, ruleId: string): Promise<number | null> {
     const rows = await tx
       .getConnection()
-      .execute<Array<{ product_rule_id: string }>>(
-        `select "product_rule_id" from "website_rule_attachments" where "sales_channel_id" = ? for share`,
+      .execute<Array<{ product_rule_id: string; applied_rule_version: number }>>(
+        `select "product_rule_id", "applied_rule_version" from "website_rule_attachments" where "sales_channel_id" = ? for share`,
         [channelId],
         'all',
         tx.getTransactionContext(),
       );
-    return rows[0]?.product_rule_id === ruleId && (await this.deps.channels().getById(channelId)) !== null;
+    const [row] = rows;
+    if (row?.product_rule_id !== ruleId || (await this.deps.channels().getById(channelId)) === null) return null;
+    return row.applied_rule_version;
   }
 
   /** The joins and leaves of `productIds` on `channelId` under `definition`. */

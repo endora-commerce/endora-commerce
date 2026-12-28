@@ -268,7 +268,9 @@ W kanale z regułą reguła jest jedynym, kto zapisuje przynależność produkt�
 - Produkt spełniający regułę pozostaje poza kanałem, dopóki jego klucz URL ma tam inny produkt. Reguła
   dodaje pozostałe. Przy kanale na stronie *Reguły witryn* widać wtedy liczbę pominiętych produktów
   i można otworzyć ich listę z kluczem, drugim produktem i odnośnikiem do miejsca, w którym zmienia się
-  klucz; produkt, którego nie możesz zobaczyć, jest policzony, ale nie nazwany. Widać też,
+  klucz (dawny adres usuwa się na liście *Przekierowania* produktu, do którego należał). Policzony jest
+  też produkt, którego nie dopuszcza do kanału własne sprawdzenie modułu nakładki; lista mówi wtedy, że
+  nie chodzi o klucz; produkt, którego nie możesz zobaczyć, jest policzony, ale nie nazwany. Widać też,
   kiedy ostatnio sprawdzono wszystkie produkty, albo „jeszcze nie sprawdzono”: do pierwszego sprawdzenia
   po aktualizacji, dołączeniu lub zmianie reguły albo ponownym włączeniu modułu. Dziennik serwera dostaje
   ostrzeżenie z liczbą pominiętych i kilkoma pierwszymi.

@@ -140,12 +140,13 @@ function LeftOffRow({ item, salesChannelId }: { readonly item: LeftOff; readonly
               ) : (
                 <>
                   <span className="text-muted-foreground">{t(conflict.former ? 'rules.leftOff.formerOf' : 'rules.leftOff.heldBy')} </span>
-                  <Link className="underline underline-offset-4" to={urlKeyAddress(conflict.heldBy.productId, salesChannelId, null)}>
+                  <Link className="underline underline-offset-4" to={urlKeyAddress(conflict.heldBy.productId, salesChannelId, conflict.heldBy.languageCode)}>
                     {conflict.heldBy.name}
                   </Link>
                 </>
               )}
             </p>
+            {conflict.former && conflict.heldBy !== undefined ? <p className="text-muted-foreground">{t('rules.leftOff.formerHelp')}</p> : null}
           </div>
           <Button asChild size="sm" variant="outline">
             <Link to={urlKeyAddress(item.productId, salesChannelId, conflict.languageCode)} aria-label={t('rules.leftOff.changeNamed', { name: item.name })}>

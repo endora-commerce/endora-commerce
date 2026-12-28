@@ -182,9 +182,10 @@ admission — a per-language status write never sets it (N3).
 ### `website_rule_left_offs` (issue #3495)
 
 Primary key `(sales_channel_id, product_id)`; `conflicts` `jsonb not null`: the URL keys of the
-product that are taken on the channel (`key`, `languageCode`, `former`, `heldByProductId`). A product
+product that are taken on the channel (`key`, `languageCode`, `former`, `heldByProductId`, `heldByLanguageCode`), empty when another
+admission check refused it. A product
 that meets the rule and could not be added has a row; its next evaluation, a change of the rule and
-the end of the attachment remove it. `website_rule_attachments.left_offs_checked_at` (`timestamptz
+the end of the attachment remove it; a check that read an earlier version of the rule writes none. `website_rule_attachments.left_offs_checked_at` (`timestamptz
 null`) is when every product was last evaluated on the channel; `null`, or a presence change not yet
 reconciled (R-15), reads "not checked yet".
 
