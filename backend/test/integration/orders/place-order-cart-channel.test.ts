@@ -161,6 +161,7 @@ describe('order placement — the basket of the order’s channel', () => {
       refreshLinePrices: (input) => realPlacement.refreshLinePrices(input),
       readWorkingForPlacement: (em, ctx) => realPlacement.readWorkingForPlacement(em, ctx),
       discardWorkingBasket: (input) => realPlacement.discardWorkingBasket(input),
+      unusableCoupon: (em, input) => realPlacement.unusableCoupon(em, input),
       dropUnusableCoupon: (input) => realPlacement.dropUnusableCoupon(input),
       awaitsApproval: (input) => realPlacement.awaitsApproval(input),
     };

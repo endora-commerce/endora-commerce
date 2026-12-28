@@ -12,7 +12,7 @@ import { CartNoLongerOpen } from '../commands/cart-line.commands.js';
 import { lockCart } from '../commands/cart-row-lock.js';
 import { Cart } from '../entities/cart.entity.js';
 import { CartItem } from '../entities/cart-item.entity.js';
-import type { CartLinePriceDrift, CartPlacementApplyPort } from '../../ports/index.js';
+import type { CartLinePriceDrift, CartPlacementApplyPort, CartUnusableCoupon } from '../../ports/index.js';
 import { toCartItemRecord, toCartRecord } from './cart-read-port.js';
 import { agreementOf, storedPriceDiffers, storeLinePrices, type CartLineAgreement, type CartLinePricing } from './cart-line-pricing.js';
 import { CartAlreadyOrdered, CartChangedWhileOrdering, changedCart, changedLine, moveToNextCart } from './cart-placement-changes.js';
@@ -102,7 +102,15 @@ export class CartPlacementApplyService implements CartPlacementApplyPort {
     return !(await this.couponCheck?.dropped(cart, items));
   }
 
-  async dropUnusableCoupon(input: { cartId: string }): Promise<{ approvalStatus: CartApprovalStatus } | null> {
+  async unusableCoupon(em: EntityManager, input: { cartId: string }): Promise<CartUnusableCoupon | null> {
+    const cart = await em.findOne(Cart, { id: input.cartId });
+    if (!cart || !this.couponCheck) return null;
+    return this.couponCheck.dropped(cart, await em.find(CartItem, { cartId: cart.id }));
+  }
+
+  async dropUnusableCoupon(input: {
+    cartId: string;
+  }): Promise<(CartUnusableCoupon & { approvalStatus: CartApprovalStatus }) | null> {
     const em = this.emFactory();
     const cart = await em.findOne(Cart, { id: input.cartId });
     if (!cart?.customerAccountId || !this.approval || !this.couponCheck) return null;
@@ -114,7 +122,7 @@ export class CartPlacementApplyService implements CartPlacementApplyPort {
       coupon,
       wait: true,
     });
-    return written && { approvalStatus: written.approvalStatus };
+    return written && { ...coupon, approvalStatus: written.approvalStatus };
   }
 
   async readActiveForPlacement(

@@ -664,8 +664,10 @@ code through `PromotionService.applyToCart(snapshot)`. The
 `CartCouponService.apply(cart, code)` method:
 
 1. Looks up the named `Promotion` row.
-2. Runs the local pre-checks (existence, validity window, org match, min
-   cart subtotal) and emits a typed `CouponDropReason` on the first failure.
+2. Runs the pre-checks (existence, validity window, org match, sales channel,
+   usage limits, min cart subtotal) and emits a typed `CouponDropReason` on the
+   first failure: `wrong_channel` for a coupon the basket's channel does not
+   offer, `usage_limit_reached` for one that is used up.
 3. If pre-checks pass, calls `applyToCart` and verifies the named promotion
    is in the returned `appliedPromotions[]`.
 4. On success: writes `cart.applied_promotion_code = code`, audits
@@ -675,10 +677,16 @@ code through `PromotionService.applyToCart(snapshot)`. The
    does not change the cart.
 
 `GET /api/v1/cart` calls `reevaluateOnRead(cart, items)`: a code that no longer
-counts (it expired, or the cart fell below its minimum spend after a line was
+counts (it expired, its usage limit is used up, the channel no longer offers it,
+or the cart fell below its minimum spend after a line was
 removed) is dropped, the response surfaces `couponDroppedThisRead`, and an approved
 cart returns to its approver (see *Lifecycle*). `CartCouponCheck` holds
-the rule; the approver's decision and placement ask it too.
+the rule; the approver's decision and placement ask it too. A coupon that counts
+and gives nothing, because another promotion is better for the buyer, stays on
+the cart. Placement refuses any cart whose coupon no longer counts and takes the
+coupon off (`409 ORDER_COUPON_REMOVED`, or `409 ORDER_CART_APPROVAL_REQUIRED` for
+an approved cart), so a buyer never pays more than the cart showed without being
+told.
 
 ## Extension points
 

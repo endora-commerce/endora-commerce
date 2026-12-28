@@ -138,7 +138,7 @@ import { buildCarrySkipNote } from '../order-carry-note.js';
  * `PlacementStockSnapshot`, published records rather than the managed rows this
  * module could have moved any column of.
  */
-import type { CartLinePriceDrift, CartPlacementApplyPort } from '@endora-commerce/mod-carts/ports';
+import type { CartLinePriceDrift, CartPlacementApplyPort, CartUnusableCoupon } from '@endora-commerce/mod-carts/ports';
 import type { InventoryReservationApplyPort } from '@endora-commerce/mod-inventory/ports';
 import { releaseOrderAllocations } from './order-allocation-release.js';
 import type { OrderTransitionEffectService } from './order-transition-effect-service.js';
@@ -561,6 +561,35 @@ function cartApprovalRequired(
     ERROR_CODES.ORDER_CART_APPROVAL_REQUIRED,
     'This basket must be approved by your organization before the order can be placed.',
     { code: token, cartId: cart.id, approvalStatus: cart.approvalStatus },
+  );
+}
+
+/** Issue #3638 — the coupon on the buyer's basket no longer counts. It is off the basket when this is answered. */
+function couponRemoved(
+  cartId: string,
+  coupon: CartUnusableCoupon,
+  now: { total: string; currency: string },
+): HttpError {
+  return new HttpError(
+    409,
+    ERROR_CODES.ORDER_COUPON_REMOVED,
+    `The coupon ${coupon.code} no longer applies and was removed, so the order was not placed. It now costs ${now.total} ${now.currency}.`,
+    { couponCode: coupon.code, reason: coupon.reason, ...now, cartId },
+  );
+}
+
+/** Issue #3654 — nobody is charged more than they were shown. Without `shown` nothing is compared. */
+function assertTotalAsShown(
+  shown: PlaceOrderRequest['expectedTotal'],
+  now: { total: string; currency: string },
+  cartId: string,
+): void {
+  if (!shown || (shown.currency === now.currency && compareDecimals(now.total, shown.amount) <= 0)) return;
+  throw new HttpError(
+    409,
+    ERROR_CODES.ORDER_TOTAL_INCREASED,
+    `The order now costs ${now.total} ${now.currency}, more than the ${shown.amount} ${shown.currency} shown, so it was not placed.`,
+    { expectedTotal: shown.amount, expectedCurrency: shown.currency, ...now, cartId },
   );
 }
 
@@ -3073,6 +3102,17 @@ export class OrderService {
         };
         const { money, currency, appliedPromotionCode, appliedPromotions } =
           await this.computeMonetaryTotals(totalsInput);
+        // Issue #3638 — the buyer's own basket is never ordered at a total its page did not show. A
+        // coupon that took part counts; one that did not is judged by the basket's owner.
+        const couponCode = workingBasketId ? null : (cart.appliedPromotionCode ?? null);
+        if (couponCode !== null && !appliedPromotions.some((ap) => ap.couponId)) {
+          const unusable = await this.neighbours.cartPlacementApply.unusableCoupon(tx, { cartId: cart.id });
+          if (unusable) {
+            couponCartId = cart.id;
+            throw couponRemoved(cart.id, unusable, { total: money.total, currency });
+          }
+        }
+        assertTotalAsShown(req.expectedTotal, { total: money.total, currency }, cart.id);
         const total = Number(money.total);
         // Issue #3575 — an order with nothing to pay is settled here: no adapter is asked, no
         // credit is drawn, and it stands where a payment would have moved it.
@@ -3296,8 +3336,19 @@ export class OrderService {
             // Another order took the last use. The buyer reads what the order costs without the promotion.
             if (!(error instanceof HttpError) || error.code !== ERROR_CODES.PROMOTION_USAGE_LIMIT_REACHED) throw error;
             const details = error.details as Record<string, unknown> | undefined;
-            if (details?.['couponCode'] !== undefined) throw error;
-            const now = await this.computeMonetaryTotals(totalsInput);
+            const lostCoupon = couponCode !== null && details?.['couponCode'] === couponCode;
+            const now = await this.computeMonetaryTotals({
+              ...totalsInput,
+              ...(lostCoupon ? { appliedPromotionCode: null } : {}),
+            });
+            if (lostCoupon) {
+              couponCartId = cart.id;
+              throw couponRemoved(
+                cart.id,
+                { code: couponCode, reason: 'usage_limit_reached' },
+                { total: now.money.total, currency: now.currency },
+              );
+            }
             throw new HttpError(error.statusCode, error.code, error.message, {
               ...details,
               total: now.money.total,
@@ -3706,7 +3757,9 @@ export class OrderService {
           this.log?.warn({ err: dropError, cartId }, '[orders] could not take the unusable coupon off the refused cart');
           return null;
         });
-        if (left) throw cartApprovalRequired({ id: cartId, approvalStatus: left.approvalStatus }, true);
+        if (left && left.approvalStatus !== 'not_required') {
+          throw cartApprovalRequired({ id: cartId, approvalStatus: left.approvalStatus }, true);
+        }
       }
       throw error;
     });
