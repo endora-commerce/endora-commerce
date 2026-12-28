@@ -73,6 +73,8 @@ export interface VisibilityConfigDeps {
   readonly roles: () => Pick<AdminRolePort, 'list' | 'getById'>;
   readonly prices: () => Pick<CatalogueReferencePricePort, 'designationStatus' | 'designationStatuses' | 'designatableBooks'>;
   readonly flagsScheduler: CataloguePriceFlagsScheduler;
+  /** Whether the website rules were evaluated since the module was last switched off or on. */
+  readonly websiteRulesCurrent: () => Promise<boolean>;
 }
 
 function toTarget(row: VisibilityRoleMapping): ProductVisibilityMappingTarget {
@@ -92,7 +94,7 @@ export class VisibilityConfigService {
 
   async overview(): Promise<ProductVisibilityOverviewResponse> {
     const em = this.deps.emFactory();
-    const [currencies, roles, categories, conditions, mappings, designations, generations, rules, attachments] = await Promise.all([
+    const [currencies, roles, categories, conditions, mappings, designations, generations, rules, attachments, leftOff] = await Promise.all([
       this.deps.currencies().list(),
       this.deps.roles().list(),
       em.find(VisibilityCategory, {}, { orderBy: { name: 'asc' } }),
@@ -102,7 +104,10 @@ export class VisibilityConfigService {
       em.find(CataloguePriceGeneration, {}),
       em.find(ProductRule, {}, { orderBy: { name: 'asc' } }),
       em.find(WebsiteRuleAttachment, {}),
+      em.execute<Array<{ id: string; n: number }>>(`select "sales_channel_id" as "id", count(*)::int as "n" from "website_rule_left_offs" group by 1`),
     ]);
+    const leftOffCurrent = attachments.length > 0 && (await this.deps.websiteRulesCurrent());
+    const leftOffByChannel = new Map(leftOff.map((row) => [row.id, row.n]));
     const liveRoleIds = new Set(roles.map((r) => r.id));
     const mappingByRole = new Map(mappings.filter((m) => liveRoleIds.has(m.adminRoleId)).map((m) => [m.adminRoleId, m]));
     const designationByCurrency = new Map(designations.map((d) => [d.currencyCode, d]));
@@ -161,6 +166,10 @@ export class VisibilityConfigService {
         salesChannelId: a.salesChannelId,
         productRuleId: a.productRuleId,
         attachedAt: a.attachedAt.toISOString(),
+        leftOff:
+          leftOffCurrent && a.leftOffsCheckedAt
+            ? { count: leftOffByChannel.get(a.salesChannelId) ?? 0, checkedAt: a.leftOffsCheckedAt.toISOString() }
+            : null,
       })),
     };
   }

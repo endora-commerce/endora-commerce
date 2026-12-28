@@ -313,8 +313,8 @@ describe('the selection fields of a feed edit (spec 202 D32, FR-110)', () => {
       ].sort(),
     );
     // A new key of the update body fails here until it is classified: a selection field, or one of
-    // the four that change neither which products nor which prices the file holds.
-    const allowed = ['name', 'slug', 'schedule', 'enabled'];
+    // those that change neither which products nor which prices the file holds.
+    const allowed = ['name', 'slug', 'schedule', 'enabled', 'earlyRunOnChange'];
     expect(Object.keys(updateProductFeedRequestSchema.shape).sort()).toEqual(
       [...PRODUCT_FEED_SELECTION_FIELDS, ...allowed].sort(),
     );
