@@ -13,6 +13,7 @@ type Labels = {
   summary: string;
   shipping: string;
   billing: string;
+  withdraw: string;
 };
 
 function bodyTree(labels: Labels) {
@@ -41,6 +42,18 @@ function bodyTree(labels: Labels) {
       { type: 'orders.EmailOrderTotals', props: { id: 'oc-summary', title: labels.summary } },
       { type: 'orders.EmailShippingAddress', props: { id: 'oc-shipping', title: labels.shipping } },
       { type: 'orders.EmailBillingAddress', props: { id: 'oc-billing', title: labels.billing } },
+      // Issue #905 — dropped while the variable is empty: only a consumer's order has the address.
+      {
+        type: 'transactional_emails.EmailButton',
+        props: {
+          id: 'oc-withdraw',
+          label: labels.withdraw,
+          href: '{{var order.withdrawalUrl}}',
+          align: 'left',
+          backgroundColor: '#f3f4f6',
+          textColor: '#1f2937',
+        },
+      },
       { type: 'transactional_emails.EmailSpacer', props: { id: 'oc-spacer-bottom', height: 16 } },
       { type: 'transactional_emails.EmailInsertBlock', props: { id: 'oc-footer', code: 'default_email_footer' } },
     ],
@@ -66,6 +79,7 @@ export const ORDER_CONFIRMATION_DEFAULT = {
         summary: 'Summary',
         shipping: 'Shipping address',
         billing: 'Billing address',
+        withdraw: 'Withdraw from contract here',
       }),
       'pl-PL': bodyTree({
         thanks: 'Dziękujemy za zamówienie',
@@ -77,6 +91,7 @@ export const ORDER_CONFIRMATION_DEFAULT = {
         summary: 'Podsumowanie',
         shipping: 'Adres dostawy',
         billing: 'Adres rozliczeniowy',
+        withdraw: 'Odstąp od umowy tutaj',
       }),
     },
   } as Record<string, unknown>,

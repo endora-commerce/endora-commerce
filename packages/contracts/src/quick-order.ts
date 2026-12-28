@@ -180,6 +180,9 @@ export const QUICK_ORDER_PREVIEW_TTL_SECONDS = 60 * 60;
  */
 export const QUICK_ORDER_PREVIEW_REFUSAL_CODE_PATTERN = /^[A-Z][A-Z0-9_]{0,63}$/;
 
+/** The longest sentence a kept `refused` verdict carries. */
+export const QUICK_ORDER_PREVIEW_MESSAGE_MAX = 300;
+
 const previewNotAddedVariantsSchema = z.discriminatedUnion('reason', [
   z.object({
     reason: z.literal('below_minimum'),
@@ -191,6 +194,8 @@ const previewNotAddedVariantsSchema = z.discriminatedUnion('reason', [
   z.object({
     reason: z.literal('refused'),
     code: z.string().max(64).regex(QUICK_ORDER_PREVIEW_REFUSAL_CODE_PATTERN),
+    /** Issue #2143 — the build's sentence for the code, for a storefront that does not know it. */
+    message: z.string().max(QUICK_ORDER_PREVIEW_MESSAGE_MAX).optional(),
   }),
 ]);
 
@@ -301,6 +306,11 @@ const reportLineBase = {
   productId: uuidSchema,
   variantId: uuidSchema.nullable(),
   quantity: z.number().int().positive(),
+  /**
+   * Issue #2143 — why the line was not added, in the language of the response, for a client that has no wording of
+   * its own for the reason. Absent when the module has no sentence for it.
+   */
+  message: z.string().optional(),
 };
 
 /**

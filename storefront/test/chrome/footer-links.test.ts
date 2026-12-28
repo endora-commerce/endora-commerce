@@ -7,9 +7,11 @@ import { StorefrontApiError } from '../../lib/api/client';
  * the seven looked-for CMS pages that are published in the page's language, at the backend's address.
  */
 
-const reads = vi.hoisted(() => ({ getCategoryTree: vi.fn(), getCmsPagesBySlugs: vi.fn() }));
+const reads = vi.hoisted(() => ({ getCategoryTree: vi.fn(), getCmsPagesBySlugs: vi.fn(), registration: vi.fn() }));
 vi.mock('../../lib/api/catalog', () => ({ getCategoryTree: reads.getCategoryTree }));
 vi.mock('../../lib/api/cms', () => ({ getCmsPagesBySlugs: reads.getCmsPagesBySlugs }));
+
+vi.mock('../../lib/api/customer-registration', () => ({ getCustomerRegistrationOptions: reads.registration }));
 
 const { getFooterLinks } = await import('../../lib/footer-links');
 
@@ -32,9 +34,19 @@ const links = (locale: string, open = true, cms = true) =>
 beforeEach(() => {
   reads.getCategoryTree.mockReset().mockResolvedValue(['a', 'b', 'c', 'd', 'e'].map(category));
   reads.getCmsPagesBySlugs.mockReset().mockResolvedValue(PAGES);
+  reads.registration.mockReset().mockResolvedValue({ allowRegistrationWithoutOrganization: false });
 });
 
 describe('getFooterLinks', () => {
+  it.each([
+    [{ allowRegistrationWithoutOrganization: true }, true],
+    [{ allowRegistrationWithoutOrganization: false }, false],
+    [null, true],
+  ])('says whether the shop sells to consumers, for the way to withdraw from a contract: %j', async (answer, expected) => {
+    reads.registration.mockResolvedValue(answer);
+    expect((await links('pl-PL')).consumers).toBe(expected);
+  });
+
   it('names the first four top-level categories at their address on the channel', async () => {
     expect((await links('pl-PL')).categories).toEqual([
       { path: '/c/a', name: 'A' }, { path: '/c/b', name: 'B' }, { path: '/c/c', name: 'C' }, { path: '/c/d', name: 'D' },

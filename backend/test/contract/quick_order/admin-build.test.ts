@@ -194,6 +194,7 @@ describe('Admin quick-order on behalf', () => {
           reason: 'below_minimum',
           kind: 'pieces',
           minimum: 10,
+          message: expect.any(String),
         },
       ]);
       const em = h.em();
@@ -239,7 +240,7 @@ describe('Admin quick-order on behalf', () => {
       const data = quickOrderBuildResponseSchema.parse((res.json() as { data: unknown }).data);
       expect(data.addedCount).toBe(1);
       expect(data.rejected).toEqual([
-        { index: 1, productId: H.id, variantId: null, quantity: 5, reason: 'product_not_found' },
+        { index: 1, productId: H.id, variantId: null, quantity: 5, reason: 'product_not_found', message: expect.any(String) },
       ]);
       expect(res.body).not.toContain(H.nameEn);
       expect(await runLines()).toEqual([[D.id, 1]]);

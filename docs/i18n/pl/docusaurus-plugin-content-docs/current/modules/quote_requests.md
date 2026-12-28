@@ -1604,9 +1604,10 @@ realizacji* sklepu). Sumy: razem wg cennika, rabaty, razem netto, stawka VAT, VA
   kolumnę albo zaznaczyć *Drukuj jako link* w kolumnie nazwy produktu, by każda nazwa była linkiem do
   swojej strony (domyślnie wyłączone).
 
-Układ wbudowany drukuje liczbę porządkową, produkt, SKU, ilość, opakowanie, cenę katalogową i rabat %
-(obie tylko wtedy, gdy któraś pozycja ma rabat), cenę po rabacie, stawkę VAT, wartość netto i
-brutto, uwagi pod pozycją oraz sumy — po angielsku i po polsku.
+Układ wbudowany drukuje liczbę porządkową, produkt, ilość, cenę katalogową i rabat % (obie tylko
+wtedy, gdy któraś pozycja ma rabat), cenę po rabacie, stawkę VAT, wartość netto i brutto, uwagi pod
+pozycją oraz sumy — po angielsku i po polsku. Wariant, SKU i opakowanie stoją pod nazwą produktu,
+każde wtedy, gdy pozycja je ma, więc długa nazwa ma więcej miejsca.
 
 **Grupy w PDF.** Pogrupowana oferta drukuje każdą grupę, która ma pozycję, jako wiersz nagłówka — jej
 nazwę i liczbę pozycji — potem jej pozycje, a następnie wiersz sumy częściowej dla każdej sumy

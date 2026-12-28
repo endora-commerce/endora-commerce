@@ -55,9 +55,10 @@ export function buildRejectionLabel(line: QuickOrderBuildReportLine, t: Translat
     return t('onBehalf.build.rejectedLine', {
       sku,
       quantity: line.quantity,
+      // Issue #2143 — a code this page has no words for is worded by the build.
       reason: LABELLED_REFUSALS.has(line.code)
         ? t(`onBehalf.build.refused.${line.code}`)
-        : t('onBehalf.build.refusedGeneric'),
+        : (line.message ?? t('onBehalf.build.refusedGeneric')),
     });
   }
   const key =

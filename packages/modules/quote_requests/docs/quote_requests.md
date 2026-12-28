@@ -1697,10 +1697,11 @@ total gross.
   Print it as a column, or tick *Print as a link* on the product name column
   to make each name a link to its page (off by default).
 
-The built-in layout prints position, product, SKU, quantity, packaging unit,
-list price and discount % (both only when a line is discounted), price after
-discount, VAT rate, net and gross, the line note under its line, and the
-totals, in English and Polish.
+The built-in layout prints position, product, quantity, list price and
+discount % (both only when a line is discounted), price after discount, VAT
+rate, net and gross, the line note under its line, and the totals, in English
+and Polish. The variant, the SKU and the packaging unit stand under the
+product's name, each when the line has it, so a long name keeps its room.
 
 **Groups on the PDF.** A grouped quote prints each group that holds a line as
 a heading row — its name and item count — then its lines, then a subtotal row

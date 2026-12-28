@@ -3,6 +3,7 @@ import { headers } from 'next/headers';
 import { getSessionCookie, clearSessionCookie } from '../../lib/session';
 import { getGuestAvailability } from '../../lib/api/returns-guest';
 import { isReturnsEntryPath, signedOutReturnsTarget } from '../../lib/returns/guest';
+import { withdrawalEntry } from '../../lib/returns/withdrawal';
 import { getMe } from '../../lib/api/account';
 import { listOrganizationCarts } from '../../lib/api/cart';
 import { getUnreadNotificationCount } from '../../lib/api/customer-notifications';
@@ -62,7 +63,9 @@ export default async function AccountLayout({
     me = await getMe(session);
   } catch (err) {
     if (err instanceof StorefrontApiError && err.status === 401) {
-      return await localeRedirect(`/session-expired?next=${(await fromNewsletter()) ? NEWSLETTER_PATH : '/account'}`);
+      return await localeRedirect(
+        `/session-expired?next=${withdrawalEntry(await requestPath()) ?? ((await fromNewsletter()) ? NEWSLETTER_PATH : '/account')}`,
+      );
     }
     throw err;
   }
@@ -176,6 +179,9 @@ async function signedOutTarget(): Promise<string> {
   const pathname = await requestPath();
   if (pathname === CONSENTS_PATH) return CONSENTS_SIGN_IN_PATH;
   if (await fromNewsletter()) return `/login?next=${NEWSLETTER_PATH}`;
+  // Issue #905 — the link of an order's confirmation e-mail leads through signing in to its form.
+  const withdrawal = withdrawalEntry(pathname);
+  if (withdrawal) return `/login?next=${encodeURIComponent(withdrawal)}`;
   if (!isReturnsEntryPath(pathname)) return '/login?next=/account';
   const { ctx } = await getServerContext();
   return signedOutReturnsTarget(`${pathname}${(await headers()).get('x-search') ?? ''}`, await getGuestAvailability({ ctx }));
