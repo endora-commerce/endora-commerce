@@ -367,6 +367,10 @@ export default async function QuoteRequestDetailPage({
             </table>
           </TableScroll>
         </FoldingTable>
+        {/* Issue #3309 — the order's own VAT once it is one; until then it follows who pays and where. */}
+        {vatRows.length > 0 && rfq.status !== 'Completed' ? (
+          <p className="mt-2 text-[13px] text-muted">{t('account.quoteRequest.totals.vatMayChange')}</p>
+        ) : null}
       </div>
 
       {/*

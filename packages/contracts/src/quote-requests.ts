@@ -665,10 +665,10 @@ export type RfqComparisonAgainstLastSeen = z.infer<typeof rfqComparisonAgainstLa
 // ---------------------------------------------------------------------------
 
 /**
- * Where a payer candidate comes from (contracts/payer-candidates.md §2): a
- * usable `related_payers` link of the branch, the root of the branch's tree,
- * or the branch itself. An Organization between the branch and the root is
- * never a candidate.
+ * Where a payer candidate comes from: a usable `related_payers` link of the
+ * branch, or the branch itself. `root` — the head office of the branch without
+ * a link — is no longer produced (issue #3309): a head office pays for a branch
+ * only through a payer link, and is then `linked`. The value stays readable.
  */
 export const quoteRequestPayerKindSchema = z.enum(['linked', 'root', 'self']);
 export type QuoteRequestPayerKind = z.infer<typeof quoteRequestPayerKindSchema>;
@@ -1230,8 +1230,7 @@ export const adminCreateQuoteRequestSchema = z
     /**
      * `specs/199-quote-request-parties/` (FR-001) — the payer, one of the
      * branch's current payer candidates. Absent: the preset (the one linked
-     * payer, else the root, else the branch); with several payer links there is
-     * none, and the route refuses `422 RFQ_PAYER_REQUIRED`.
+     * payer, else the branch); with several payer links there is none, and the route refuses `422 RFQ_PAYER_REQUIRED`.
      */
     payerOrganizationId: uuidSchema.optional(),
     headerNote: z.string().max(2000).optional(),
@@ -1414,7 +1413,7 @@ const partyOrganizationRefSchema = z.object({
 
 /**
  * The answer of the party-candidates route. Candidates are in the rule's order
- * (linked payers, the root, the branch); `preset` is `null` with several links.
+ * (linked payers, then the branch); `preset` is `null` with several links.
  * `contacts` are every member account of the branch and of the root, deleted
  * ones and ones that left excluded. Organizations outside the operator's scope
  * are included, with these fields only (PQ-3).

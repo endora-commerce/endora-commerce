@@ -436,11 +436,11 @@ czy obie oferty są mu udostępnione.
 
 **Kandydaci na płatnika i ustawienie domyślne.** Płatnik jest jednym z kandydatów oddziału, w tej
 kolejności: jego powiązania płatników z `related_payers`, których można teraz użyć w kanale oferty,
-centrala (gdy oddział nie jest korzeniem) i sam oddział. Jedno takie powiązanie ustawia płatnika na
-nie; kilka zostawia płatnika pustego do wyboru przez operatora (oferta tworzona przez operatora musi
-wtedy go wskazać, `422 RFQ_PAYER_REQUIRED`); brak powiązań ustawia centralę (dla korzenia — sam
-oddział). Organizacje między oddziałem a korzeniem nigdy nie są kandydatami. Gdy `related_payers`
-jest wyłączony, powiązań nie ma. `GET /api/v1/admin/quote-requests/party-candidates` zwraca
+i sam oddział. Jedno takie powiązanie ustawia płatnika na nie; kilka zostawia płatnika pustego do
+wyboru przez operatora (oferta tworzona przez operatora musi wtedy go wskazać,
+`422 RFQ_PAYER_REQUIRED`); brak powiązań ustawia oddział. Centrala płaci za oddział tylko przez
+powiązanie płatnika, jak w każdym zamówieniu: bez niego nie jest kandydatem (zgłoszenie #3309). Gdy
+`related_payers` jest wyłączony, powiązań nie ma. `GET /api/v1/admin/quote-requests/party-candidates` zwraca
 kandydatów, osoby kontaktowe i ustawienie domyślne dla ekranów tworzenia i zmiany, a
 `GET /api/v1/admin/quote-requests/branch-search` znajduje oddział po nazwie lub NIP w drzewach, do
 których handlowiec ma dostęp. Oba wymagają `rfqs:handle`.
@@ -451,11 +451,28 @@ zmiana lub akceptacja zapytania klienta — i potem nie zmienia się, chyba że 
 Organizacji. Płatnik, który przestał być kandydatem, jest w tym momencie odrzucany
 (`422 RFQ_PAYER_NOT_CANDIDATE`, token `stale`), dopóki operator nie wybierze aktualnego.
 
+**Kto płaci za zamówienie.** Zamówienie złożone z oferty opłaca płatnik, którego wskazuje oferta.
+Składanie zamówienia zachowuje tego płatnika i nie proponuje innego, a zamówienie wskazujące innego
+płatnika albo żadnego jest odrzucane (`422 QUOTE_PAYER_NOT_USABLE`, token `mismatch`). Gdy wskazany
+płatnik nie może teraz zapłacić, zamówienie jest zatrzymane, a strona mówi, co zrobić:
+
+| Token | Kiedy | Co widzi kupujący |
+| --- | --- | --- |
+| `not_usable` | Płatnik nie ma już użytecznego powiązania z kupującym, jest centralą wskazaną bez powiązania albo `related_payers` jest wyłączony. | Prośbę o kontakt ze sprzedawcą. |
+| `not_permitted` | Rola kupującego nie pozwala zamawiać z płatnikiem. | Prośbę o zwrócenie się do osoby, której rola na to pozwala. |
+| `choose_in_cart` | Koszyk jest kupowany dla innego płatnika niż w ofercie albo powiązanie jest na warunkach płatnika, a koszyk nie jest dla niego kupowany. | Prośbę o wybór w koszyku, dla kogo kupuje. |
+
+`POST /api/v1/orders/preview-total` podaje to samo wcześniej jako `quotePayer`. Oferta bez płatnika
+— sprzed wprowadzenia płatnika w ofertach albo z kilkoma powiązaniami i bez wyboru — zostawia wybór
+kupującemu, jak w każdym zamówieniu. Ustalonego płatnika nie można zmienić, więc przy zatrzymanym
+zamówieniu dodaj powiązanie płatnika albo utwórz z tej oferty nową, z właściwym płatnikiem.
+
 **Zmiana stron.** `PATCH /api/v1/admin/quote-requests/:id/parties` (`rfqs:handle`, `If-Match`)
 przyjmuje `customerAccountId`, `organizationId` i `payerOrganizationId`, co najmniej jedno z nich.
 Uruchamia polecenie z hookami `quote_request.change_parties` i zwraca szczegóły oferty panelu.
 Oddział zmienia się tylko w nieudostępnionej ofercie i tylko na oddział przypisany do kanału
-oferty; płatnik — tylko dopóki nie jest ustalony, albo gdy wypełnia pustego; osoba kontaktowa —
+oferty, za który płatnik oferty też może płacić — szkicu, w którym oddział płaci sam za siebie, nie
+można więc przenieść na oddział siostrzany, ten potrzebuje nowej oferty; płatnik — tylko dopóki nie jest ustalony, albo gdy wypełnia pustego; osoba kontaktowa —
 dopóki oferta jest otwarta, a w ofercie `Approved` tylko z osoby, która nie jest członkiem
 oddziału (konto centrali, konto, które opuściło oddział, lub konto usunięte), na uprawnionego
 członka oddziału (aby oddział mógł zamówić). Zmiana osoby kontaktowej w udostępnionej ofercie powiadamia tylko nową
@@ -846,7 +863,9 @@ stawkę, oferta pokazuje ją także przy produkcie, którego w zamówieniu już 
 da się odczytać — zamówienie nie ma już pozycji, produktu z oferty nie ma w zamówieniu z kilkoma
 stawkami albo moduł zamówień jest wyłączony — oferta pokazuje kwoty netto bez VAT. W API mówi o tym pole `taxRateStatus`: `single`
 (`taxRate` dotyczy każdej pozycji), `mixed` (`taxRate` wynosi `0`, a stawkę ma każda pozycja) albo
-`unknown` (wszystkie stawki wynoszą `0` i żadna nie jest prawdziwą stawką).
+`unknown` (wszystkie stawki wynoszą `0` i żadna nie jest prawdziwą stawką). VAT zamówienia zależy od
+jego płatnika i adresu rozliczeniowego, o czym strona klienta, szczegóły w panelu i wbudowany układ
+PDF informują pod sumami.
 
 **Zapis.** Grupowanie zapisuje ten sam przycisk, który zapisuje pozycje — **Zapisz rewizję** albo
 przycisk tworzenia — w tym samym zapisie, z tym samym sprawdzeniem współbieżności, i jest ono

@@ -633,6 +633,10 @@ describe('payment-status transitions (issue #1574)', () => {
     expect(
       orderPaymentStatusRefusalDetailsSchema.parse({ code: 'payment_refunded', from: 'refunded', to: 'paid' }),
     ).toEqual({ code: 'payment_refunded', from: 'refunded', to: 'paid' });
+    // Issue #2904 — the two refusals of the withdrawal of a mark.
+    for (const code of ['payment_not_refunded', 'payment_refund_recorded'] as const) {
+      expect(orderPaymentStatusRefusalDetailsSchema.parse({ code, from: 'refunded', to: 'paid' }).code).toBe(code);
+    }
     expect(() =>
       orderPaymentStatusRefusalDetailsSchema.parse({ code: 'other', from: 'refunded', to: 'paid' }),
     ).toThrow();
