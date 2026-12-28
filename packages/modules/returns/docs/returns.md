@@ -661,9 +661,10 @@ from it only the files that no row of `return_case_attachments` still names.
   the complaint included, reach what the line was paid; from then on the
   case shows, and the settlement form offers, at most what is left of it, and
   the audit entry names the line the bound held (`ceilingBoundItemIds`). The platform cannot tell which unit came
-  back. Before settling a return, check the order's other cases for an earlier
-  complaint on the same line: if the defective unit the complaint compensated
-  is the one coming back, lower the amount by hand.
+  back, so the settlement form of a return names, under the product, each earlier
+  complaint that paid money back on the same line, with the amount and a link: if the
+  defective unit the complaint compensated is the one coming back, lower the
+  amount by hand.
 - **A consumer's withdrawal refunds the delivery and the payment surcharge**
   (Directive 2011/83/EU art. 13(1), Polish Consumer Rights Act art. 32 ust. 1).
   The case that brings back the last returned unit of a B2C order (the order's

@@ -8,6 +8,7 @@ import {
   refundsOutsideKeptState,
   VOID_STATUS_CODES,
 } from '../domain/kept-state.js';
+import { caseReference } from '../domain/case-reference.js';
 import { approvedAmount, effectiveDefaultRefunds, type RefundOrder } from '../domain/refund-math.js';
 import { chargeRefunds, completesOrder, type ChargeRefund } from '../domain/charge-refunds.js';
 import { isLineReturnable } from './return-eligibility.js';
@@ -99,6 +100,33 @@ export function complaintMoney(history: OrderCases, excludeCaseId?: string): Arr
   return history.items
     .filter((it) => outside.has(it.returnCaseId))
     .map((it) => ({ orderItemId: it.orderItemId, amount: approvedAmount(it.approvedRefundAmount) }));
+}
+
+/**
+ * The complaints that already gave money back for each order line (issue #921),
+ * one entry per case, oldest first: the {@link complaintMoney} of the order, by
+ * the case it was paid in. A line approved at zero names nothing.
+ */
+export function complaintsByLine(
+  history: OrderCases,
+  excludeCaseId: string,
+): Map<string, Array<{ returnCaseId: string; reference: string; amount: number }>> {
+  const byLine = new Map<string, Array<{ returnCaseId: string; reference: string; amount: number }>>();
+  const complaints = history.cases
+    .filter((c) => c.id !== excludeCaseId && refundsOutsideKeptState(c))
+    .sort((a, b) => a.submittedAt.getTime() - b.submittedAt.getTime());
+  for (const c of complaints) {
+    const amounts = new Map<string, string[]>();
+    for (const it of history.items.filter((item) => item.returnCaseId === c.id)) {
+      amounts.set(it.orderItemId, [...(amounts.get(it.orderItemId) ?? []), approvedAmount(it.approvedRefundAmount)]);
+    }
+    for (const [orderItemId, approved] of amounts) {
+      const amount = Number(moneySum(approved));
+      if (amount <= 0) continue;
+      byLine.set(orderItemId, [...(byLine.get(orderItemId) ?? []), { returnCaseId: c.id, reference: caseReference(c), amount }]);
+    }
+  }
+  return byLine;
 }
 
 /**
