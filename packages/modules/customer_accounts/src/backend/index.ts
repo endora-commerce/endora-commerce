@@ -322,6 +322,11 @@ export function registerModule(ctx: ModuleContext): void {
   // closed over by the scrub's factory below and never registered in the
   // container: the bus runs `customer_account.anonymized` only with it.
   const anonymization = ctx.erasureGrant('customer_account.anonymized');
+  // Issue #3585 — and the rules version the retention sweep records with each
+  // history redaction, declared in the manifest's `erasureActions`: a
+  // catch-all `admit` that let the scrub through must not hold the account's
+  // erasure up at its last step.
+  const historyRedaction = ctx.erasureGrant('customer_account.history_redaction_recorded');
   // `specs/189-command-middleware/` D-296.14 — the kernel's grants for the
   // buyer's own writes this module's manifest lists in
   // `buyerSelfServiceActions`, closed over by their factories and never
@@ -355,6 +360,7 @@ export function registerModule(ctx: ModuleContext): void {
           sessions: lazyPort<AuthSessionPort>(ctx, 'authSessionPort'),
           afterCommit: (fn) => ctx.cradle<CustomerAccountsCradle>().eventBus.afterScope(fn),
           anonymization,
+          historyRedaction,
           buyerSelfServiceGrants,
           buyerSelfServiceCallChecks,
           // `specs/170-forms-module/` research R-17 — the anonymisation is

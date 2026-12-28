@@ -1,0 +1,5 @@
+---
+'@endora-commerce/mod-customer-accounts': minor
+---
+
+A customer account records which version of the audit redaction rules last erased its history (#3585). A new migration adds `customer_accounts.history_redaction_version` (`smallint`, nullable, no backfill); `null` means never, or before versioning. `CustomerAccountReadService` implements `listDueForHistoryRedaction(version, limit)` and `hasDueForHistoryRedaction(version)`: the anonymized accounts below `version`, in id order, and the one-bit question over the same rows. `CustomerAccountCommandService.recordHistoryRedaction(id, version)` runs the new Command `customer_account.history_redaction_recorded`. It only raises the version, records `{ historyRedactionVersion }` before and after, and records nothing when the account is already at that version or above. The action is declared in the manifest's `erasureActions` and carries its own erasure grant, so a catch-all `admit` that lets `customer_account.anonymized` through lets it through too.

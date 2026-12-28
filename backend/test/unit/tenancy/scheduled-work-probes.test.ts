@@ -75,6 +75,12 @@ const PROBES = [
     file: 'services/customer-account-ports.ts',
     method: 'hasDueForAnonymization',
   },
+  // Issue #3585 — and for the anonymized accounts whose history older redaction rules erased.
+  {
+    module: 'customer_accounts',
+    file: 'services/history-redaction-work.ts',
+    method: 'hasDueForHistoryRedaction',
+  },
   // Issue #923 — and `organizations` for the personal organisations an earlier rule left incompletely scrubbed.
   {
     module: 'organizations',

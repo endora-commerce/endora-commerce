@@ -229,6 +229,12 @@ described in the audit log module's documentation, under *Redaction on
 anonymisation*. The history is erased before the account itself, so an account
 counts as anonymized only once its history is erased too.
 
+When the redaction rules change, the sweep redacts the history of accounts
+anonymized earlier again, by the current rules, in bounded daily batches until
+none is left. The account records which version of the rules last redacted its
+history. Only the history is redacted again: nothing else about the account
+changes, and no anonymization event is sent a second time.
+
 The sweep also erases the reasons operators and approvers gave for rejecting
 the account's carts, keeping each cart's status; the carts module documents
 what it erases and what it keeps (*Audit retention*).
