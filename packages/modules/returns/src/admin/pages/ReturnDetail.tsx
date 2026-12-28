@@ -10,6 +10,7 @@ import { returnStatusName } from '../labels.js';
 import { ResolutionRadioGroup } from '../components/ResolutionRadioGroup.js';
 import { NO_REFUND_MADE, NotMadeRefused, OtherPaymentsReported, OtherStatedMadeWarning, RefundMadeFields, completeRefundMade, type RefundMade } from '../components/RefundStatements.js';
 import { ClosedCaseRefundCard } from '../components/ClosedCaseRefundCard.js';
+import { RefundPayoutCard } from '../components/RefundPayoutCard.js';
 import { HeldByUnconfirmedRefunds, heldByReturns } from '../components/HeldByUnconfirmedRefunds.js';
 import { UnfinishedSettlementCard } from '../components/UnfinishedSettlementCard.js';
 import { ReplaceCorrectionForm } from '../components/CorrectionReplacement.js';
@@ -172,6 +173,7 @@ export function ReturnDetail(): ReactNode {
   const [rejecting, setRejecting] = useState(false);
   const rejectButtonRef = useRef<HTMLButtonElement>(null);
   const actionsCardRef = useRef<HTMLDivElement>(null);
+  const errorRef = useRef<HTMLDivElement>(null);
   // A rejected case is not rejected again: once its button has gone, the card takes the focus.
   const focusCardOnceRejected = useRef(false);
   useEffect(() => {
@@ -556,9 +558,11 @@ export function ReturnDetail(): ReactNode {
       />
 
       {(error || loadFailed) && (
-        <Alert variant="destructive">
-          <AlertDescription>{error ?? tr('detail.loadFailed')}</AlertDescription>
-        </Alert>
+        <div ref={errorRef} tabIndex={-1} className="focus:outline-none">
+          <Alert variant="destructive">
+            <AlertDescription>{error ?? tr('detail.loadFailed')}</AlertDescription>
+          </Alert>
+        </div>
       )}
       <HeldByUnconfirmedRefunds caseIds={heldBy} />
       {/* Actions — none of them for an operator who may only read the case (#3338). */}
@@ -725,9 +729,11 @@ export function ReturnDetail(): ReactNode {
       <AttachmentsCard rc={rc} />
       {(rc.acceptedClauses ?? []).length > 0 && <AcceptedClausesCard rc={rc} />}
 
-      {rc.orderId && (statusIsTerminal || rc.resolutionType != null || rc.statusCode === 'resolved') && (
+      {rc.orderId && (
         <ClosedCaseRefundCard
           caseId={id}
+          revision={rc}
+          orderId={rc.orderId}
           canWrite={canWrite}
           settledAs={
             rc.resolutionType === 'settled_outside'
@@ -762,6 +768,25 @@ export function ReturnDetail(): ReactNode {
             actionsStatus.show(t('returns.detail.settlement.done'));
           }}
           onRefundNotMade={() => setSettlingAnew(true)}
+          onTakenBack={async () => {
+            setError(null);
+            await refresh();
+            actionsStatus.show(tr('detail.takeBack.done'));
+            // The form that was sent is gone, so focus goes to what can be done now.
+            requestAnimationFrame(() => actionsCardRef.current?.focus());
+          }}
+          onReread={async (message) => {
+            const reread = await returnsClient.settlementPrefill(id).catch(() => null);
+            // The form stays, and says why it was refused.
+            if (!reread || (reread.decision && reread.refundUnconfirmed?.notMade === 'allowed')) {
+              if (reread) setPrefill(reread);
+              return;
+            }
+            // Finished or reported meanwhile: the form goes, so the page says why.
+            await refresh();
+            setError(message);
+            requestAnimationFrame(() => errorRef.current?.focus());
+          }}
           onFailed={async (message, err) => {
             // Taken back: the case is settled anew, and the refusal says why.
             const reread = await returnsClient.settlementPrefill(id).catch(() => null);
@@ -1223,6 +1248,10 @@ export function ReturnDetail(): ReactNode {
             </Button>
           </CardContent>
         </Card>
+      )}
+
+      {rc.refundPayout && (
+        <RefundPayoutCard caseId={id} payout={rc.refundPayout} currency={rc.currency} canWrite={canWrite} onChanged={refresh} />
       )}
 
       {/*

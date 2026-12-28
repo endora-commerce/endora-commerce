@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { RefundAccountView, ReturnCaseDetail, SubmitWithdrawalResult, WithdrawalAvailability } from '@endora-commerce/contracts';
+import type { CommandBus } from '@endora-commerce/platform/commands';
 import { AuditLogEntry } from '@endora-commerce/platform/kernel';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { ADMIN_COOKIES } from '../../helpers/test-actors.js';
@@ -299,6 +300,54 @@ describe('905 — the account of a consumer’s refund', () => {
       expect(cleared.map((e) => e.stateAfter!['trigger'])).toEqual(['retention']);
     }
     for (const id of kept) expect(await wholeNumber(id)).toBe(IBAN);
+  });
+
+  it('waits for the payout a person makes, and counts its 30 days from the confirmation', async () => {
+    const deps = h.container.resolve('returnsHousekeepingDeps') as ReturnsHousekeepingJobDeps;
+    const pass = () => runReturnsHousekeepingJob(deps, new Date());
+    const settled = async (paidDaysAgo: number | null, state = 'issued') => {
+      const { id } = await withdraw({ accountNumber: TYPED });
+      const at = (days: number) => new Date(Date.now() - days * DAY_MS);
+      const em = h.em().fork();
+      await em.nativeUpdate(ReturnCase, { id }, { statusCode: 'resolved', closedAt: at(40) }, { filters: false });
+      em.create(Refund, {
+        returnCaseId: id,
+        resolutionType: 'refund',
+        amount: '10.00',
+        currency: 'PLN',
+        settlementState: state,
+        payoutDue: true,
+        paidOutAt: paidDaysAgo === null ? null : at(paidDaysAgo),
+        updatedAt: at(40),
+      } as never);
+      await em.flush();
+      return id;
+    };
+    const waiting = await settled(null);
+    const recent = await settled(29);
+    const paid = await settled(31);
+    const paidByHand = await settled(31, 'pending_manual');
+    const takenBack = await settled(31);
+    await h.em().fork().nativeUpdate(Refund, { returnCaseId: takenBack }, { paidOutAt: null });
+    await pass();
+    for (const id of [waiting, recent, takenBack]) expect(await wholeNumber(id)).toBe(IBAN);
+    for (const id of [paid, paidByHand]) expect(await wholeNumber(id)).toBeNull();
+
+    // A case that cannot be cleared, the oldest of them, holds back no other.
+    const [broken, next] = [await settled(60), await settled(31)];
+    await h.em().fork().nativeUpdate(ReturnCase, { id: broken }, { closedAt: new Date(0) }, { filters: false });
+    const bus = h.container.resolve('commandBus') as CommandBus;
+    const run = bus.run.bind(bus);
+    const refused = vi.spyOn(bus, 'run').mockImplementation(((command, ...rest) => {
+      if (command.objectId === broken) return Promise.reject(new Error('broken row'));
+      return run(command, ...rest);
+    }) as CommandBus['run']);
+    const warn = vi.spyOn(deps.log, 'warn');
+    await pass().finally(() => refused.mockRestore());
+    expect(await wholeNumber(next)).toBeNull();
+    expect(await wholeNumber(broken)).toBe(IBAN);
+    expect(warn).toHaveBeenCalledWith(expect.objectContaining({ returnCaseId: broken }), expect.stringContaining('next pass retries'));
+    warn.mockRestore();
   });
 
   it('goes with the customer’s data; that and when the consent was given stays', async () => {

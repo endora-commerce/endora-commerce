@@ -98,6 +98,7 @@ const ledgerAnswering = (answer: () => Promise<RefundLedgerClaim>): FakeLedger =
     },
     known: async () => null,
     stateNotMade: async () => true,
+    stateNotMadeCommand: async () => null,
     stateMade: async () => true,
     eraseStatementReasons: async () => 0,
     statePaidByHand: async () => true,
@@ -166,7 +167,7 @@ describe('PaymentRefundProvider — a gateway whose module is switched off', () 
 
     try {
       const result = await providerFor(FIXTURE_ADAPTER_KEY).refund(input);
-      expect(result).toEqual({ state: 'issued', externalReference: 're_1' });
+      expect(result).toEqual({ state: 'issued', externalReference: 're_1', moneySent: true });
     } finally {
       gatewayRefundRegistry.unregister(FIXTURE_ADAPTER_KEY);
     }
@@ -206,7 +207,7 @@ describe('PaymentRefundProvider — the per-key refund ledger (#1630)', () => {
     }));
     try {
       const result = await providerFor(ADAPTER, ledger).refund(input);
-      expect(result).toEqual({ state: 'issued', externalReference: 're_1' });
+      expect(result).toEqual({ state: 'issued', externalReference: 're_1', moneySent: true });
       expect(handler.calls(), 'a replayed refund must not reach the gateway again').toBe(0);
       expect(ledger.recorded).toEqual([]);
     } finally {
@@ -219,7 +220,7 @@ describe('PaymentRefundProvider — the per-key refund ledger (#1630)', () => {
     const ledger = dispatchingLedger();
     try {
       const result = await providerFor(ADAPTER, ledger).refund(input);
-      expect(result).toEqual({ state: 'issued', externalReference: 're_2' });
+      expect(result).toEqual({ state: 'issued', externalReference: 're_2', moneySent: true });
       expect(handler.calls()).toBe(1);
       expect(ledger.claims).toEqual([input.idempotencyKey]);
       expect(ledger.recorded).toEqual([{ recordId: 'record-1', state: 'issued' }]);
@@ -268,7 +269,7 @@ describe('PaymentRefundProvider — the per-key refund ledger (#1630)', () => {
   });
 
   it.each([
-    ['answers a refund already made', { state: 'issued', externalReference: 're_1' } as const, { state: 'issued', externalReference: 're_1' }],
+    ['answers a refund already made', { state: 'issued', externalReference: 're_1' } as const, { state: 'issued', externalReference: 're_1', moneySent: true }],
     ['keeps an unconfirmed one unconfirmed', 'unconfirmed' as const, { state: 'failed', failureReason: expect.any(String) }],
     ['books a new one for a person to pay', null, { state: 'pending_manual', failureReason: expect.any(String) }],
   ])('%s when the gateway is not installed (issue #3342)', async (_name, known, answered) => {
@@ -297,6 +298,7 @@ describe('PaymentRefundProvider — the per-key refund ledger (#1630)', () => {
       refusingPaymentMethodRead,
       ledger,
     );
+    // Issue #905 — no `moneySent`: a person sends it.
     expect(await offline.refund(input)).toEqual({ state: 'issued', externalReference: input.idempotencyKey });
     expect(ledger.claims).toEqual([]);
   });

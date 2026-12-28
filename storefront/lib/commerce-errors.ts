@@ -71,6 +71,12 @@ const COMMERCE_API_ERROR_KEYS = {
   'QUOTE_VALIDITY_ENDED.unavailable': 'commerce.error.QUOTE_VALIDITY_ENDED.unavailable',
   // `specs/219-quote-base-document/` (FR-054) — a newer quote replaced the one the basket is priced at.
   'QUOTE_VALIDITY_ENDED.superseded': 'commerce.error.QUOTE_VALIDITY_ENDED.superseded',
+  // Issue #3309 — an order from a quote is paid by the payer the quote names.
+  QUOTE_PAYER_NOT_USABLE: 'commerce.error.QUOTE_PAYER_NOT_USABLE',
+  'QUOTE_PAYER_NOT_USABLE.not_usable': 'commerce.error.QUOTE_PAYER_NOT_USABLE.not_usable',
+  'QUOTE_PAYER_NOT_USABLE.not_permitted': 'commerce.error.QUOTE_PAYER_NOT_USABLE.not_permitted',
+  'QUOTE_PAYER_NOT_USABLE.choose_in_cart': 'commerce.error.QUOTE_PAYER_NOT_USABLE.choose_in_cart',
+  'QUOTE_PAYER_NOT_USABLE.mismatch': 'commerce.error.QUOTE_PAYER_NOT_USABLE.mismatch',
   ORGANIZATION_PERMISSION_REQUIRED: 'commerce.error.ORGANIZATION_PERMISSION_REQUIRED',
   // Issue #628 — a promotion's last use went between the cart and placement. One sentence with
   // or without a coupon: the backend's `with_coupon` names the code, which a URL never carries.
