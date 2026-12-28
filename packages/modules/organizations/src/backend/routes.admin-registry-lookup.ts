@@ -18,8 +18,9 @@ import type { RegistryLookupService } from './registry-lookup/registry-lookup-se
  * - Not gated on `organizations.registration.registry_lookup_enabled`: that
  *   switch decides whether anonymous visitors of the storefront may ask the
  *   registries, as the operator's *Validate now* does not read it either.
- * - Shares the lookup's cache and the platform-wide registry budgets, so an
- *   operator's fetches draw on the same daily allowance as the registrations.
+ * - Shares the lookup's cache, and draws on a capped share of the platform-wide
+ *   registry budgets (`ADMIN_BUDGET_SHARE`): past it a fetch answers
+ *   `unavailable`, and the registrations keep the rest.
  * - The answer carries no `lookupId`: an operator's create persists no
  *   registration snapshot, and the ticket the lookup mints expires unused.
  */
@@ -27,9 +28,11 @@ import type { RegistryLookupService } from './registry-lookup/registry-lookup-se
 export const ADMIN_REGISTRY_LOOKUP_PATH = '/api/v1/admin/organizations/registry-lookup';
 
 /**
- * Fetches per administrator per ten minutes. Enough to fill in a batch of
- * organizations by hand; a stuck client cannot spend the registries' shared
- * budget on its own.
+ * Fetches per administrator per ten minutes, per process: enough to fill in a
+ * batch of organizations by hand, and a stuck client is stopped early. It is
+ * not what protects the registries' daily allowances: an operator lookup draws
+ * on a capped share of each registry's platform-wide budget in Redis
+ * (`ADMIN_BUDGET_SHARE`), so the storefront registrations keep the rest.
  */
 export const ADMIN_REGISTRY_LOOKUP_RATE_LIMIT = {
   max: 30,
@@ -86,7 +89,7 @@ export async function registerAdminRegistryLookupRoutes(
     },
     async (request, reply) => {
       const body = adminRegistryLookupRequestSchema.parse(request.body);
-      const result = await deps.lookupService().lookup(body);
+      const result = await deps.lookupService().lookup(body, { origin: 'admin' });
       reply.header('cache-control', 'no-store');
       const response: AdminRegistryLookupResponse = { data: adminRegistryLookupDataOf(result) };
       return response;

@@ -2,10 +2,10 @@ import { REGISTRY_LOOKUP_COUNTRIES, type AdminRegistryLookupCompany } from '@end
 
 /**
  * *Fetch company data* on *New organization*: how a registry answer meets what
- * the operator already typed. Conservative by rule — a field is filled only
- * while it is empty, never one the declared form made read-only or hides, and a
- * typed value that differs from the registry's is kept and reported, so the
- * operator decides.
+ * is in the form. Conservative by rule — a field is filled while it is empty or
+ * still holds what an earlier lookup filled (the operator did not type it),
+ * never one the declared form hides or locks, and a typed value that differs
+ * from the registry's is kept and reported, so the operator decides.
  */
 
 export type RegistryFillField = 'name' | 'street' | 'postalCode' | 'city' | 'country';
@@ -15,11 +15,14 @@ export interface RegistryFillValues {
   registeredAddress: { street: string; postalCode: string; city: string; country: string };
 }
 
-/** Which declared fields the operator may write right now (rendered and not read-only). */
+/** Which declared fields the operator may write (shown, not read-only, permitted). */
 export interface RegistryFillWritable {
   name: boolean;
   registeredAddress: boolean;
 }
+
+/** What the previous lookup put in each field it filled. */
+export type RegistryFilledValues = Partial<Record<RegistryFillField, string>>;
 
 export interface RegistryFillOutcome {
   values: RegistryFillValues;
@@ -27,6 +30,10 @@ export interface RegistryFillOutcome {
   filled: RegistryFillField[];
   /** Typed by the operator and different from the registry's, in form order. */
   kept: RegistryFillField[];
+  /** The registry supplies them, but the form does not let them be written. */
+  notEditable: RegistryFillField[];
+  /** What this lookup put in the fields it filled — the next lookup may replace those. */
+  filledValues: RegistryFilledValues;
 }
 
 const same = (a: string, b: string): boolean => a.trim().toLocaleUpperCase() === b.trim().toLocaleUpperCase();
@@ -35,17 +42,31 @@ export function fillFromRegistry(
   current: RegistryFillValues,
   company: AdminRegistryLookupCompany,
   writable: RegistryFillWritable,
+  previouslyFilled: RegistryFilledValues = {},
 ): RegistryFillOutcome {
   const filled: RegistryFillField[] = [];
   const kept: RegistryFillField[] = [];
-  const pick = (field: RegistryFillField, typed: string, registry: string | null, canWrite: boolean): string => {
-    if (!canWrite || registry === null || registry.trim() === '') return typed;
-    if (typed.trim() === '') {
-      filled.push(field);
+  const notEditable: RegistryFillField[] = [];
+  const filledValues: RegistryFilledValues = {};
+  const pick = (field: RegistryFillField, inForm: string, registry: string | null, canWrite: boolean): string => {
+    const supplied = registry !== null && registry.trim() !== '';
+    // Empty, or still exactly what an earlier lookup put there: not the operator's.
+    const replaceable = inForm.trim() === '' || inForm === previouslyFilled[field];
+    if (!canWrite) {
+      if (supplied && replaceable && !same(inForm, registry)) notEditable.push(field);
+      return inForm;
+    }
+    if (!supplied) {
+      // An earlier company's value is not left behind; an empty field beats it.
+      return inForm !== '' && inForm === previouslyFilled[field] ? '' : inForm;
+    }
+    if (replaceable) {
+      if (inForm !== registry) filled.push(field);
+      filledValues[field] = registry;
       return registry;
     }
-    if (!same(typed, registry)) kept.push(field);
-    return typed;
+    if (!same(inForm, registry)) kept.push(field);
+    return inForm;
   };
   const address = current.registeredAddress;
   const values: RegistryFillValues = {
@@ -57,21 +78,35 @@ export function fillFromRegistry(
       country: pick('country', address.country, company.country, writable.registeredAddress),
     },
   };
-  return { values, filled, kept };
+  return { values, filled, kept, notEditable, filledValues };
 }
 
 const LOOKUP_COUNTRIES: ReadonlySet<string> = new Set([...REGISTRY_LOOKUP_COUNTRIES, 'GR']);
 
+/** ISO `GR` and VIES's `EL` are one country. */
+const pickerCountry = (code: string): string => (code === 'EL' ? 'GR' : code);
+
+export type LookupCountry =
+  | { kind: 'ok'; country: string }
+  | { kind: 'missing' }
+  | { kind: 'conflict'; prefix: string; country: string };
+
 /**
  * The country a lookup asks about: the two-letter code typed in the form, else
- * an EU prefix the tax ID starts with (`DE123456789`), else none — the form
- * never guesses one. The backend lets a prefix override the country either way.
+ * an EU prefix the tax ID starts with (`DE123456789`). Neither, or a malformed
+ * code, is `missing` — the form never guesses one. A prefix naming another
+ * country than the one typed is a `conflict` for the operator to resolve: the
+ * registry would answer for the prefix's country, and its address would land
+ * under the typed one.
  */
-export function lookupCountryOf(taxId: string, typedCountry: string): string | null {
+export function lookupCountryOf(taxId: string, typedCountry: string): LookupCountry {
   const typed = typedCountry.trim().toUpperCase();
-  // A country typed but not a two-letter code is no country to ask about.
-  if (typed !== '') return /^[A-Z]{2}$/.test(typed) ? typed : null;
-  const prefix = /^[A-Z]{2}/.exec(taxId.replace(/[\s.-]+/g, '').toUpperCase())?.[0];
-  if (prefix === undefined || !LOOKUP_COUNTRIES.has(prefix)) return null;
-  return prefix === 'EL' ? 'GR' : prefix;
+  const rawPrefix = /^[A-Z]{2}/.exec(taxId.replace(/[\s.-]+/g, '').toUpperCase())?.[0];
+  const prefix = rawPrefix !== undefined && LOOKUP_COUNTRIES.has(rawPrefix) ? pickerCountry(rawPrefix) : null;
+  if (typed !== '') {
+    if (!/^[A-Z]{2}$/.test(typed)) return { kind: 'missing' };
+    if (prefix !== null && prefix !== pickerCountry(typed)) return { kind: 'conflict', prefix, country: typed };
+    return { kind: 'ok', country: typed };
+  }
+  return prefix === null ? { kind: 'missing' } : { kind: 'ok', country: prefix };
 }

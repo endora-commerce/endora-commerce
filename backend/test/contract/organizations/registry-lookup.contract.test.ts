@@ -338,15 +338,25 @@ describe('registry lookup (feature 173)', () => {
       const res = await adminLookup(taxId, 'PL', MANAGER);
       expect(res.statusCode, res.body).toBe(200);
       expect(res.headers['cache-control']).toBe('no-store');
-      const data = adminRegistryLookupResponseSchema.parse(res.json()).data;
-      expect(data).toMatchObject({
-        status: 'found',
-        normalizedTaxId: taxId,
-        country: 'PL',
-        source: 'gus',
-        company: { street: 'ul. Rejestrowa 12/3', postalCode: '00-950', city: 'Warszawa', country: 'PL', vatStatus: 'active' },
+      // Exactly the form's fields: no `lookupId`, no REGON, no fetch time.
+      expect(res.json()).toEqual({
+        data: {
+          status: 'found',
+          normalizedTaxId: taxId,
+          country: 'PL',
+          source: 'gus',
+          company: {
+            name: `GUS REGISTERED COMPANY ${taxId} SPÓŁKA Z OGRANICZONĄ ODPOWIEDZIALNOŚCIĄ`,
+            street: 'ul. Rejestrowa 12/3',
+            postalCode: '00-950',
+            city: 'Warszawa',
+            country: 'PL',
+            vatStatus: 'active',
+            activityStatus: 'active',
+          },
+        },
       });
-      expect(Object.keys(res.json().data as object)).not.toContain('lookupId');
+      expect(adminRegistryLookupResponseSchema.safeParse(res.json()).success).toBe(true);
     });
 
     it('answers not_found with no company', async () => {

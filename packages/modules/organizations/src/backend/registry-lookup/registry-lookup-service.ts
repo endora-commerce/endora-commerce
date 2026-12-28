@@ -42,7 +42,7 @@ import { normalizeTaxId } from './tax-id.js';
 export interface RegistryLookupServiceDeps {
   /** Read per lookup, so a composition's override is what runs. */
   clients: () => OrganizationsRegistryClients;
-  store: Pick<RegistryLookupStore, 'readAnswer' | 'writeAnswer' | 'mintTicket' | 'consumeBudget'>;
+  store: Pick<RegistryLookupStore, 'readAnswer' | 'writeAnswer' | 'mintTicket' | 'consumeBudget' | 'consumeAdminBudget'>;
   /** `registry_lookup_pl_sources`; a throw or an unknown value reads as `gus_mf`. */
   readPlSources: () => Promise<unknown>;
   /** The GUS credential, or `null` when none is selected or it cannot be used. */
@@ -52,6 +52,13 @@ export interface RegistryLookupServiceDeps {
   legDeadlineMs?: number;
   logger?: { info(obj: object, msg: string): void };
 }
+
+/**
+ * Who asks: a registration (the storefront), or an operator on the admin
+ * *New organization* form, whose lookups draw on a capped share of each
+ * registry's budget (`ADMIN_BUDGET_SHARE`).
+ */
+export type RegistryLookupOrigin = 'registration' | 'admin';
 
 const SOURCE_OF: Readonly<Record<RegistryProvider, RegistrySource>> = { gus_pl: 'gus', mf_pl: 'mf', vies: 'vies' };
 
@@ -64,7 +71,11 @@ export class RegistryLookupService {
     this.legDeadlineMs = deps.legDeadlineMs ?? LOOKUP_DEADLINE_MS - 1000;
   }
 
-  async lookup(request: { taxId: string; country: string }): Promise<RegistryLookupResult> {
+  async lookup(
+    request: { taxId: string; country: string },
+    options: { origin?: RegistryLookupOrigin } = {},
+  ): Promise<RegistryLookupResult> {
+    const origin = options.origin ?? 'registration';
     const normalized = normalizeTaxId(request);
     if (normalized.kind !== 'ok') {
       return {
@@ -85,7 +96,7 @@ export class RegistryLookupService {
         const ticket = await this.deps.store.mintTicket(cached, true);
         return toLookupResult(cached, ticket.lookupId);
       }
-      const merged = plSources !== null ? await this.polish(plSources, taxId) : await this.vies(country, taxId);
+      const merged = plSources !== null ? await this.polish(plSources, taxId, origin) : await this.vies(country, taxId, origin);
       const answer: RegistryLookupAnswer = {
         status: merged.status,
         country,
@@ -97,7 +108,9 @@ export class RegistryLookupService {
         attempts: merged.attempts,
         fetchedAt: new Date(this.now()).toISOString(),
       };
-      await this.deps.store.writeAnswer(answer);
+      // An operator's `unavailable` may be its own share running out: not cached,
+      // so a registration of the same number is not served that refusal.
+      if (!(origin === 'admin' && answer.status === 'unavailable')) await this.deps.store.writeAnswer(answer);
       const ticket = await this.deps.store.mintTicket(answer, false);
       return toLookupResult(answer, ticket.lookupId);
     } catch (err) {
@@ -125,21 +138,25 @@ export class RegistryLookupService {
     }
   }
 
-  private async polish(mode: RegistryPlSources, taxId: string): Promise<MergedLookup> {
+  private async polish(mode: RegistryPlSources, taxId: string, origin: RegistryLookupOrigin): Promise<MergedLookup> {
     const clients = this.deps.clients();
     const input = { taxId, country: 'PL' };
     const [gus, mf] = await Promise.all([
-      mode === 'mf' ? Promise.resolve(null) : this.gusLeg(clients.gusPl, input),
-      mode === 'gus' ? Promise.resolve(null) : this.leg(clients.mfPl, input),
+      mode === 'mf' ? Promise.resolve(null) : this.gusLeg(clients.gusPl, input, origin),
+      mode === 'gus' ? Promise.resolve(null) : this.leg(clients.mfPl, input, origin),
     ]);
     return mergePolishLegs(mode, { gus, mf });
   }
 
-  private async vies(country: string, taxId: string): Promise<MergedLookup> {
-    return mergeViesLeg(await this.leg(this.deps.clients().vies, { taxId, country }));
+  private async vies(country: string, taxId: string, origin: RegistryLookupOrigin): Promise<MergedLookup> {
+    return mergeViesLeg(await this.leg(this.deps.clients().vies, { taxId, country }, origin));
   }
 
-  private async gusLeg(client: CompanyRegistryClient, input: CompanyRegistryLookupInput): Promise<RegistryLeg> {
+  private async gusLeg(
+    client: CompanyRegistryClient,
+    input: CompanyRegistryLookupInput,
+    origin: RegistryLookupOrigin,
+  ): Promise<RegistryLeg> {
     let credential: GusCredential | null;
     try {
       credential = await this.deps.resolveGusCredential();
@@ -152,7 +169,7 @@ export class RegistryLookupService {
     if (credential === null) {
       return { provider: 'gus_pl', outcome: 'skipped', record: null, errorKind: 'not_configured', durationMs: null };
     }
-    return this.leg(client, { ...input, gusCredential: credential });
+    return this.leg(client, { ...input, gusCredential: credential }, origin);
   }
 
   /**
@@ -160,9 +177,15 @@ export class RegistryLookupService {
    * error propagates (fail closed); a client that throws or does not answer in
    * time is an `unavailable` leg.
    */
-  private async leg(client: CompanyRegistryClient, input: CompanyRegistryLookupInput): Promise<RegistryLeg> {
+  private async leg(
+    client: CompanyRegistryClient,
+    input: CompanyRegistryLookupInput,
+    origin: RegistryLookupOrigin,
+  ): Promise<RegistryLeg> {
     const provider = client.provider;
-    if (!(await this.deps.store.consumeBudget(provider))) {
+    const withinBudget =
+      origin === 'admin' ? await this.deps.store.consumeAdminBudget(provider) : await this.deps.store.consumeBudget(provider);
+    if (!withinBudget) {
       return { provider, outcome: 'unavailable', record: null, errorKind: 'budget_exhausted', durationMs: null };
     }
     const started = this.now();

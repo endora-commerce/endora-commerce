@@ -189,6 +189,8 @@ describe('Fetch company data', () => {
 
     expect(statusRegion()).toHaveTextContent(msg('create.lookup.needCountry'));
     expect(document.activeElement).toBe(input('create.field.country'));
+    // The field that took focus is described by the reason, so a screen reader says why.
+    expect(input('create.field.country')).toHaveAccessibleDescription(expect.stringContaining(msg('create.lookup.needCountry')));
     expect(postSpy).not.toHaveBeenCalled();
     // Positive control: with the country typed the same click asks the registry.
     postSpy.mockResolvedValue(answer('not_found'));
@@ -205,6 +207,7 @@ describe('Fetch company data', () => {
 
     expect(statusRegion()).toHaveTextContent(msg('create.lookup.needTaxId'));
     expect(document.activeElement).toBe(input('create.field.taxId'));
+    expect(input('create.field.taxId')).toHaveAccessibleDescription(expect.stringContaining(msg('create.lookup.needTaxId')));
     expect(postSpy).not.toHaveBeenCalled();
   });
 
@@ -273,6 +276,65 @@ describe('Fetch company data', () => {
     expect(statusRegion()).not.toHaveTextContent(msg('create.lookup.found', { source: en['vatValidation.provider.gus_pl']! }));
   });
 
+  it('replaces what an earlier lookup filled when the operator fetches again for another tax ID', async () => {
+    const B: AdminRegistryLookupResponse = {
+      data: {
+        ...FOUND.data,
+        normalizedTaxId: '7740001454',
+        company: { ...FOUND.data.company!, name: 'Druga Firma S.A.', street: 'ul. Inna 1', postalCode: '87-100', city: null },
+      },
+    };
+    postSpy.mockResolvedValueOnce(FOUND).mockResolvedValueOnce(B);
+    renderCreate();
+    await ready();
+    type('create.field.taxId', '5260250995');
+    type('create.field.country', 'PL');
+    fireEvent.click(fetchButton());
+    await waitFor(() => expect(input('create.field.name').value).toBe('Firma Testowa Sp. z o.o.'));
+    // The operator corrects one field by hand: that one is theirs now.
+    type('create.field.postalCode', '00-951');
+
+    type('create.field.taxId', '7740001454');
+    // An edit of the tax ID retires the note about the previous company.
+    expect(statusRegion().textContent).toBe('');
+    fireEvent.click(fetchButton());
+
+    await waitFor(() => expect(input('create.field.name').value).toBe('Druga Firma S.A.'));
+    expect(input('create.field.street').value).toBe('ul. Inna 1');
+    // The first company's city is not left behind when the second registry gives none.
+    expect(input('create.field.city').value).toBe('');
+    expect(input('create.field.postalCode').value).toBe('00-951');
+    expect(statusRegion()).toHaveTextContent(msg('create.lookup.kept', { fields: en['create.field.postalCode']! }));
+  });
+
+  it('says the form already holds the data when a repeated fetch changes nothing', async () => {
+    postSpy.mockResolvedValue(FOUND);
+    renderCreate();
+    await ready();
+    type('create.field.taxId', '5260250995');
+    type('create.field.country', 'PL');
+    fireEvent.click(fetchButton());
+    await waitFor(() => expect(input('create.field.name').value).toBe('Firma Testowa Sp. z o.o.'));
+
+    fireEvent.click(fetchButton());
+
+    await waitFor(() => expect(postSpy).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(statusRegion()).toHaveTextContent(msg('create.lookup.nothingFilled')));
+  });
+
+  it('asks the operator to reconcile a tax ID prefix with a different country, and sends nothing', async () => {
+    renderCreate();
+    await ready();
+    type('create.field.taxId', 'PL5260250995');
+    type('create.field.country', 'DE');
+
+    fireEvent.click(fetchButton());
+
+    expect(statusRegion()).toHaveTextContent(msg('create.lookup.countryConflict', { prefix: 'PL', country: 'DE' }));
+    expect(document.activeElement).toBe(input('create.field.country'));
+    expect(postSpy).not.toHaveBeenCalled();
+  });
+
   it('never writes into a field an override made read-only', async () => {
     postSpy.mockResolvedValue(FOUND);
     renderCreate({
@@ -299,6 +361,7 @@ describe('Fetch company data', () => {
 
     await waitFor(() => expect(input('create.field.street').value).toBe('ul. Rejestrowa 12/3'));
     expect(input('create.field.name').value).toBe('');
+    expect(statusRegion()).toHaveTextContent(msg('create.lookup.notEditable', { fields: en['create.field.name']! }));
   });
 
   it('never fills a field an override hides, so the create does not carry registry data unseen', async () => {
