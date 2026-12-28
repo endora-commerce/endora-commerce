@@ -1113,6 +1113,31 @@ dotyczącej tego zamówienia. Jego adres to zmienna `order.withdrawalUrl`; dla z
 pusta i wtedy przycisku nie ma. Podaje go moduł `returns` przez `withdrawalFunctionReadPort`; gdy jest
 wyłączony, zmienna jest pusta.
 
+**Długie zamówienie.** Niektóre programy pocztowe przestają pokazywać wiadomość przy około 102 KB i
+wtedy brakuje sum i adresów, które są pod pozycjami. Dlatego e-mail o zamówieniu złożonym na koncie
+firmowym pokazuje pierwsze 100 pozycji, potem ile jest ich jeszcze i odnośnik do strony zamówienia w
+sklepie (otwiera się po zalogowaniu), a potem sumy i adresy jak zwykle. Ta liczba jest stała.
+Zamówienie do 100 pozycji i każde zamówienie złożone na koncie osobistym pokazuje wszystkie pozycje.
+Wszystkie pokazuje też zamówienie złożone, zanim sklep zaczął zapisywać rodzaj konta.
+
+Robi to sam blok *Order summary*, także w zmienionej treści. Treść z własną pętlą po `order.items`
+nadal dostaje wszystkie pozycje. Żeby skrócić ją tak samo, użyj pętli po `order.firstItems`, gdy ta
+lista nie jest pusta:
+
+```text
+{{if order.firstItems}}{{for item in order.firstItems}}…{{/for}}{{else}}{{for item in order.items}}…{{/for}}{{/if}}
+{{if order.moreItemsText}}{{var order.moreItemsText}} {{var order.moreItemsLinkText}}: {{var order.moreItemsUrl}}{{/if}}
+```
+
+| Zmienna | W długim zamówieniu firmy | W każdym innym |
+| --- | --- | --- |
+| `order.items` | wszystkie pozycje | wszystkie pozycje |
+| `order.firstItems` | pierwsze 100 pozycji | pusta |
+| `order.moreItemsCount` | liczba pozycji, których nie pokazano | `0` |
+| `order.moreItemsText` | zdanie, np. *Jest jeszcze 200 pozycji.* | pusta |
+| `order.moreItemsLinkText` | napis odnośnika | pusta |
+| `order.moreItemsUrl` | adres strony zamówienia; pusty, gdy nie jest znany | pusta |
+
 **Jeśli zmieniono treść tego e-maila,** przycisku w nim nie ma. Prawo wymaga, żeby funkcję odstąpienia
 łatwo było znaleźć przez cały czas trwania terminu, więc dodaj go: blok *Przycisk* z napisem *Odstąp od
 umowy tutaj* i adresem

@@ -230,6 +230,12 @@ import {
 } from './organization-method-allow-list-gate.js';
 import { loadArrangedOrderLines } from './order-line-order.js';
 import type { OrdersTranslate } from '../orders-prose.js';
+import {
+  orderLinesLeftOut,
+  resolveOrderMoreLines,
+  type OrderMoreLines,
+  type OrderMoreLinesReader,
+} from '../email-templates/order-more-lines.js';
 
 
 export interface OrderEvents extends Record<string, EventBase> {
@@ -764,6 +770,7 @@ export class OrderService {
   private readonly translate: OrdersTranslate | undefined;
   /** The `core` bundle, for the order e-mail's totals and address labels (issue #2457). */
   private readonly translateCore: OrdersTranslate | undefined;
+  private readonly moreLines: OrderMoreLinesReader | undefined;
   private readonly displayModes: ProductDisplayModePort | undefined;
 
   constructor(
@@ -839,6 +846,8 @@ export class OrderService {
        * (issue #2457). Absent, `email-components`' English or Polish.
        */
       translateCore?: OrdersTranslate;
+      /** The sentence and the link under the first lines of a long order (issue #3670). Absent, English and no link. */
+      moreLines?: OrderMoreLinesReader;
       /**
        * `price_lists`' display mode, by which the order e-mail shows net or gross
        * rows (issue #904). Absent, net.
@@ -882,6 +891,7 @@ export class OrderService {
     this.creditAvailability = paymentDeps?.creditAvailability;
     this.translate = paymentDeps?.translate;
     this.translateCore = paymentDeps?.translateCore;
+    this.moreLines = paymentDeps?.moreLines;
     this.displayModes = paymentDeps?.displayModes;
     this.log = paymentDeps?.log;
     this.resolveMinOrderValue = paymentDeps?.resolveMinOrderValue;
@@ -1021,6 +1031,16 @@ export class OrderService {
     }
   }
 
+  /** What stands under the first lines of a long order, `null` when the e-mail shows them all (issue #3670). */
+  private async confirmationMoreLines(order: Order, lineCount: number, language: string): Promise<OrderMoreLines | null> {
+    const leftOut = orderLinesLeftOut(lineCount, order.placedByPersonalAccount);
+    if (leftOut === 0) return null;
+    return (
+      (await this.moreLines?.(order, leftOut, language)) ??
+      resolveOrderMoreLines(leftOut, language, undefined, null)
+    );
+  }
+
   private async sendOrderConfirmation(order: Order): Promise<OrderEmailResult> {
     const emailContext = { orderId: order.id, code: 'order_confirmation' };
     if (!this.mailer) return orderEmailNotSent(undefined, emailContext, 'no_transport');
@@ -1077,6 +1097,7 @@ export class OrderService {
             deliveryAddress: order.deliveryAddress,
             billingAddress: order.billingAddress,
           },
+          moreLines: await this.confirmationMoreLines(order, items.length, language),
           items: items.map((it) => ({
             productSnapshot: { sku: it.productSnapshot.sku, name: it.productSnapshot.name },
             quantity: it.quantity,
@@ -1168,6 +1189,7 @@ export class OrderService {
           deliveryAddress: order.deliveryAddress,
           billingAddress: order.billingAddress,
         },
+        moreLines: await this.confirmationMoreLines(order, items.length, language),
         items: items.map((it) => ({
           productSnapshot: { sku: it.productSnapshot.sku, name: it.productSnapshot.name },
           quantity: it.quantity,

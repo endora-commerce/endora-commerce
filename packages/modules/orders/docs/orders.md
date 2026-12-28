@@ -1185,6 +1185,31 @@ after signing in. Its address is the variable `order.withdrawalUrl`, which is em
 order, and then the button is left out. `returns` answers it over `withdrawalFunctionReadPort`; with
 that module off the variable is empty.
 
+**A long order.** Some mail programs stop showing a message at about 102 KB, and then the totals and
+the addresses under the lines are missing. So the e-mail of an order placed on a company account shows
+the first 100 lines, then how many more there are and a link to the order's page in the shop (which
+opens after signing in), then the totals and the addresses as usual. The number is fixed. An order of
+up to 100 lines, and any order placed on a personal account, shows every line. An order placed before
+the shop recorded the kind of account shows every line too.
+
+The *Order summary* block does this by itself, also in a text you changed. A text with its own loop
+over `order.items` still gets every line. To shorten it in the same way, loop over `order.firstItems`
+while it is not empty:
+
+```text
+{{if order.firstItems}}{{for item in order.firstItems}}…{{/for}}{{else}}{{for item in order.items}}…{{/for}}{{/if}}
+{{if order.moreItemsText}}{{var order.moreItemsText}} {{var order.moreItemsLinkText}}: {{var order.moreItemsUrl}}{{/if}}
+```
+
+| Variable | On a long order of a company | On any other |
+| --- | --- | --- |
+| `order.items` | every line | every line |
+| `order.firstItems` | the first 100 lines | empty |
+| `order.moreItemsCount` | how many lines are not shown | `0` |
+| `order.moreItemsText` | the sentence, such as *There are 200 more lines.* | empty |
+| `order.moreItemsLinkText` | the link's text | empty |
+| `order.moreItemsUrl` | the address of the order's page, empty when it is not known | empty |
+
 **If you changed the text of this e-mail,** the button is not in it. The law asks for the withdrawal
 function to be easy to find for as long as the period runs, so add it: a *Button* block labelled
 *Withdraw from contract here* with the address
