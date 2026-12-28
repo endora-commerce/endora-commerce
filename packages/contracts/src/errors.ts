@@ -342,6 +342,12 @@ export const ERROR_CODES = {
   QUICK_ORDER_IMPORT_TOO_LARGE: 'QUICK_ORDER_IMPORT_TOO_LARGE',
   QUOTE_INCOMPLETE: 'QUOTE_INCOMPLETE',
   QUOTE_VALIDITY_ENDED: 'QUOTE_VALIDITY_ENDED',
+  /**
+   * 422 — an order placed from a quote is paid by the payer the quote names
+   * (issue #3309). Token `mismatch` (the order names another payer, or none), or
+   * one of `quotePayerRefusalSchema`: that payer cannot pay for it now.
+   */
+  QUOTE_PAYER_NOT_USABLE: 'QUOTE_PAYER_NOT_USABLE',
   // Quote PDF by e-mail (`specs/153-quote-request-pdf-template/`, owner answer
   // Q4, FR-097). Declared by the `quote_requests` module's manifest.
   /** The quote PDF is larger than an e-mail may carry; `details.maxBytes` names the limit. */

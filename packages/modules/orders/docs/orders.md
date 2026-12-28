@@ -1249,6 +1249,10 @@ promotions and the minimum order value are those of the cart's payer context. An
 the whole placement; nothing is written, reserved or emitted. Without the *Related payers* module
 an order naming a payer is refused and every other order is unaffected.
 
+An order placed from a quote that names its payer is paid by that payer: placement refuses any other
+(`422 QUOTE_PAYER_NOT_USABLE`), and the preview answers the payer, and why it cannot pay now, as
+`quotePayer`. The Quote Requests module's page, *Parties*, lists the cases.
+
 `orders` also publishes `paidOrderReadPort`, the payer's read-only view of the orders it pays for:
 constrained to the payer, without the delivery address, the customer note or the comments.
 

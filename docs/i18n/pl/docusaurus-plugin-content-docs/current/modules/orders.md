@@ -1179,6 +1179,10 @@ odrzuca całe zamówienie; nic nie zostaje zapisane, zarezerwowane ani wyemitowa
 *Related payers* zamówienie wskazujące płatnika jest odrzucane, a pozostałe zamówienia działają bez
 zmian.
 
+Zamówienie złożone z oferty, która wskazuje płatnika, opłaca ten płatnik: złożenie z innym jest
+odrzucane (`422 QUOTE_PAYER_NOT_USABLE`), a podgląd podaje płatnika i powód, dla którego nie może teraz
+zapłacić, jako `quotePayer`. Przypadki wymienia strona modułu Oferty, część *Strony oferty*.
+
 `orders` publikuje też `paidOrderReadPort` — widok płatnika na opłacane przez niego zamówienia, tylko
 do odczytu: zawężony do płatnika, bez adresu dostawy, uwagi klienta i komentarzy.
 

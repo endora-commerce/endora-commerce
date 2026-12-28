@@ -248,7 +248,8 @@ export const manifest = defineModuleManifest({
       name: 'relatedPayerPolicyPort',
       kind: 'refuses-without',
       whenAbsent:
-        'an order naming a related payer cannot be placed or previewed; every other order is unaffected',
+        'an order naming a related payer cannot be placed or previewed, and an order from a quote naming ' +
+        'another payer than the buyer is stopped; every other order is unaffected',
       reason:
         '`specs/182-related-payers/` (research R-6) — placement and the total preview ask the ' +
         'policy port whether the named payer is usable, for its billing address and through it ' +

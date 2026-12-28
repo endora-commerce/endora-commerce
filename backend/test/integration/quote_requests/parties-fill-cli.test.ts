@@ -23,7 +23,7 @@ interface Stored {
  * declaration over the harness's composed container:
  *
  * - the dry run lists each quote with an empty payer and the payer it would get, and writes nothing;
- * - `--apply` sets the preset (here the root) and leaves a branch with several payer links empty;
+ * - `--apply` sets the preset (here the branch itself) and leaves a branch with several payer links empty;
  * - one `parties-filled` history entry per filled quote, by the system (no administrator);
  * - zero notifications;
  * - a second run changes nothing.
@@ -34,7 +34,7 @@ interface Stored {
 describe('quote_requests parties-fill (199 T041)', () => {
   let h: BackendServerHandle;
   const ids = { head: '', branch: '', several: '' };
-  const quotes = { root: '', several: '' };
+  const quotes = { own: '', several: '' };
 
   const sql = <T>(query: string, params: unknown[] = []) => h.em().fork().getConnection().execute<T[]>(query, params);
   const stored = async (id: string): Promise<Stored> =>
@@ -103,7 +103,7 @@ describe('quote_requests parties-fill (199 T041)', () => {
       await bindOrganizationsToFixtureChannelsSql(em, [head.id, branch.id, several.id]);
       Object.assign(ids, { head: head.id, branch: branch.id, several: several.id });
     });
-    quotes.root = await legacyQuote(ids.branch);
+    quotes.own = await legacyQuote(ids.branch);
     quotes.several = await legacyQuote(ids.several);
     const setting = await h.app.inject({
       method: 'PUT',
@@ -136,40 +136,40 @@ describe('quote_requests parties-fill (199 T041)', () => {
   });
 
   it('the dry run lists each quote and its payer, and writes nothing (US1-15)', async () => {
-    const before = [await stored(quotes.root), await stored(quotes.several)];
+    const before = [await stored(quotes.own), await stored(quotes.several)];
     const { code, lines } = await run([]);
     expect(code).toBe(0);
-    expect(lines.find((l) => l.includes(quotes.root))).toContain(`payer=${ids.head}`);
+    expect(lines.find((l) => l.includes(quotes.own))).toContain(`payer=${ids.branch}`);
     expect(lines.find((l) => l.includes(quotes.several))).toContain('payer stays empty');
     expect(lines.at(-1)).toContain('dry run: nothing was written');
-    expect([await stored(quotes.root), await stored(quotes.several)]).toEqual(before);
-    expect(await fills(quotes.root)).toEqual([]);
+    expect([await stored(quotes.own), await stored(quotes.several)]).toEqual(before);
+    expect(await fills(quotes.own)).toEqual([]);
   });
 
   it('--apply sets the preset, leaves several links empty, records one system entry and notifies nobody (US1-19)', async () => {
-    const before = await stored(quotes.root);
-    const notified = await notifications(quotes.root);
+    const before = await stored(quotes.own);
+    const notified = await notifications(quotes.own);
     const { code, lines } = await run(['--apply']);
     expect(code, lines.join('\n')).toBe(0);
-    expect(await stored(quotes.root)).toEqual({ payer_organization_id: ids.head, version: before.version + 1 });
+    expect(await stored(quotes.own)).toEqual({ payer_organization_id: ids.branch, version: before.version + 1 });
     expect((await stored(quotes.several)).payer_organization_id).toBeNull();
-    const entries = await fills(quotes.root);
+    const entries = await fills(quotes.own);
     expect(entries).toHaveLength(1);
-    expect(entries[0]).toMatchObject({ actor_admin_user_id: null, payload: { type: 'parties-filled', payer: { before: null, after: ids.head } } });
+    expect(entries[0]).toMatchObject({ actor_admin_user_id: null, payload: { type: 'parties-filled', payer: { before: null, after: ids.branch } } });
     expect(await fills(quotes.several)).toEqual([]);
-    expect(await notifications(quotes.root)).toBe(notified);
-    const history = await h.app.inject({ method: 'GET', url: `${QR}/${quotes.root}/history`, cookies: ADMIN });
+    expect(await notifications(quotes.own)).toBe(notified);
+    const history = await h.app.inject({ method: 'GET', url: `${QR}/${quotes.own}/history`, cookies: ADMIN });
     const kinds = (history.json() as { data: { entries: Array<{ kind: string }> } }).data.entries.map((e) => e.kind);
     expect(kinds).toContain('parties_filled');
   });
 
   it('a second run changes nothing', async () => {
-    const before = [await stored(quotes.root), await stored(quotes.several)];
+    const before = [await stored(quotes.own), await stored(quotes.several)];
     const { code, lines } = await run(['--apply']);
     expect(code).toBe(0);
-    expect(lines.find((l) => l.includes(quotes.root))).toBeUndefined();
-    expect([await stored(quotes.root), await stored(quotes.several)]).toEqual(before);
-    expect(await fills(quotes.root)).toHaveLength(1);
+    expect(lines.find((l) => l.includes(quotes.own))).toBeUndefined();
+    expect([await stored(quotes.own), await stored(quotes.several)]).toEqual(before);
+    expect(await fills(quotes.own)).toHaveLength(1);
   });
 
   it('an unknown argument is refused, and nothing runs', async () => {
