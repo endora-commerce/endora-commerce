@@ -70,6 +70,7 @@ import { tForLocale } from '../../../../lib/i18n/messages';
 import { cartActionFailure } from '../../../../lib/cart-action-failure';
 import { CART_ERRORS } from '../../../../lib/commerce-errors';
 import { errorFiguresQuery } from '../../../../lib/url-error-figures';
+import { bundleSetLines, groupedSetLines, type SetMemberLine } from '../../../../lib/set-members';
 import { withoutViewer } from '../../../../lib/api/client';
 import { getPageDirectives } from '../../../../lib/api/seo-directives';
 import { pageHeadMetadata } from '../../../../lib/seo/page-head';
@@ -782,68 +783,30 @@ async function oneClickAction(
 
 async function addGroupedToCartAction(formData: FormData): Promise<void> {
   'use server';
-  // Each child of the grouped product is submitted as `item=productId:quantity`.
   // A grouped product is a fixed set, so we add one cart line per child rather
   // than the (price-less) container product itself.
-  const entries = (formData.getAll('item') as string[])
-    .map((e) => e.trim())
-    .filter(Boolean);
-  if (entries.length === 0) return await localeRedirect('/cart?error=MISSING_PRODUCT');
+  const lines = groupedSetLines(formData);
+  if (lines === null) return await localeRedirect('/cart?error=PRODUCT_VARIANT_REQUIRED');
+  return await addSetToCart(lines);
+}
+
+async function addBundleToCartAction(formData: FormData): Promise<void> {
+  'use server';
+  // The cart API has no native bundle line, so — like grouped products — we add
+  // one cart line per selected slot option.
+  return await addSetToCart(bundleSetLines(formData));
+}
+
+async function addSetToCart(lines: SetMemberLine[]): Promise<void> {
+  if (lines.length === 0) return await localeRedirect('/cart?error=MISSING_PRODUCT');
   const jar = await readCartJar();
   let anon: string | null = jar.anon ?? null;
   // `ctx` carries the storefront's language and channel, so a refusal reads in the page's language.
   const { ctx } = await getServerContext();
   try {
-    for (const entry of entries) {
-      const [productId, qtyRaw] = entry.split(':');
-      if (!productId) continue;
-      const quantity = Number(qtyRaw ?? '1');
-      const qty = Number.isFinite(quantity) && quantity >= 1 ? Math.floor(quantity) : 1;
-      const result = await addCartItem(
-        { ...jar, anon },
-        { productId, quantity: qty },
-        ctx,
-      );
-      // Reuse the freshly-minted anon cart for the remaining children so every
-      // line lands in the same cart.
-      if (result.newAnonCookie) anon = result.newAnonCookie;
-    }
-    if (anon && anon !== (jar.anon ?? null)) await setAnonCartCookie(anon);
-  } catch (err) {
-    return await localeRedirect(`/cart?error=${CART_ERRORS.failureCode(err, 'ADD_TO_CART_FAILED')}${errorFiguresQuery(err)}`);
-  }
-  return await localeRedirect('/cart');
-}
-
-async function addBundleToCartAction(formData: FormData): Promise<void> {
-  'use server';
-  // A bundle PDP submits, per slot, the selected option's PRODUCT id
-  // (`slot_<slotId>_product`) and a quantity (`slot_<slotId>_qty`). The cart
-  // API has no native bundle line, so — like grouped products — we add one
-  // cart line per selected slot option. Unselected optional slots are skipped.
-  const selections: { productId: string; quantity: number }[] = [];
-  for (const [key, value] of formData.entries()) {
-    const match = /^slot_(.+)_product$/.exec(key);
-    if (!match) continue;
-    const productId = String(value).trim();
-    if (!productId) continue;
-    const quantityRaw = formData.get(`slot_${match[1]}_qty`);
-    const quantity = Number(quantityRaw ?? '1');
-    const qty = Number.isFinite(quantity) && quantity >= 1 ? Math.floor(quantity) : 1;
-    selections.push({ productId, quantity: qty });
-  }
-  if (selections.length === 0) return await localeRedirect('/cart?error=MISSING_PRODUCT');
-  const jar = await readCartJar();
-  let anon: string | null = jar.anon ?? null;
-  const { ctx } = await getServerContext();
-  try {
-    for (const sel of selections) {
-      const result = await addCartItem(
-        { ...jar, anon },
-        { productId: sel.productId, quantity: sel.quantity },
-        ctx,
-      );
-      // Reuse the freshly-minted anon cart for the remaining slots so every
+    for (const line of lines) {
+      const result = await addCartItem({ ...jar, anon }, line, ctx);
+      // Reuse the freshly-minted anon cart for the remaining lines so every
       // line lands in the same cart.
       if (result.newAnonCookie) anon = result.newAnonCookie;
     }
