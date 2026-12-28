@@ -117,6 +117,7 @@ export const healthLabels = defineEnumLabels<UrlRedirectRule['health']>({
   channel_inactive: 'health.channel_inactive',
   dropped_loop: 'health.dropped_loop',
   unsafe_target: 'health.unsafe_target',
+  source_protected: 'health.source_protected',
   disabled: 'health.disabled',
   not_compiled: 'health.not_compiled',
   kept_by_owner: 'health.kept_by_owner',
@@ -144,6 +145,7 @@ export function healthTone(health: string): 'success' | 'warning' | 'destructive
     case 'channel_inactive':
     case 'dropped_loop':
     case 'unsafe_target':
+    case 'source_protected':
       return 'destructive';
     default:
       return 'secondary';

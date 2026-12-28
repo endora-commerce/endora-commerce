@@ -102,6 +102,8 @@ które odpowiedziało błędem, tworzy jedno zapytanie ofertowe, nie dwa.
 | `PUT /api/v1/admin/quote-requests/:id/base-quote-choice` | administrator | `{ onShare }` (`close` albo `keep_open`): co udostępnienie tego szkicu zrobi z jego ofertą bazową. Opcjonalny `If-Match`. |
 | `POST /api/v1/admin/quote-requests/:id/share` | administrator | Udostępnienie nieudostępnionej oferty jej klientowi — zob. *Oferty nieudostępnione i udostępnianie*. Opcjonalny `If-Match`; dla oferty na podstawie innej opcjonalne pole treści `confirmedBaseQuoteStatus`. |
 | `PATCH /api/v1/admin/quote-requests/:id` | administrator | Zmiana zapytania w statusie Pending lub Created from admin → wymaga ponownej akceptacji klienta (przy ofercie nieudostępnionej nikt nie dostaje powiadomienia). |
+| `GET /api/v1/admin/quote-requests/:id/items/:itemId/variants` | administrator | Warianty, które operator może ustawić w pozycji — zob. *Wariant pozycji*. |
+| `PUT /api/v1/admin/quote-requests/:id/items/:itemId/variant` | administrator | `{ variantId, expiresInDays? }`: ustawienie wariantu pozycji, która go nie ma, i opcjonalnie późniejszego terminu ważności. Opcjonalny `If-Match`. |
 | `POST /api/v1/admin/quote-requests/:id/approve` | administrator | Zatwierdzenie zapytania w statusie Pending, którego każda pozycja ma uzgodnioną cenę jednostkową. |
 | `POST /api/v1/admin/quote-requests/:id/prepare-customer-basket` | administrator | Wypełnienie koszyka klienta, do którego należy zatwierdzone zapytanie, pozycjami po uzgodnionych cenach jednostkowych — z zastąpieniem jego dotychczasowej zawartości — aby klient sfinalizował zakup w checkoucie. Koszyk należy do kanału, w którym złożono zapytanie. Te same zasady co przy konwersji wykonywanej przez klienta; zapisywane w audycie jako `quote_request.prepare_customer_basket`. |
 | `POST /api/v1/admin/quote-requests/:id/cancel` | administrator | Anulowanie z opcjonalnym powodem. |
@@ -189,6 +191,7 @@ Udostępnienie jest odrzucane — nic nie jest zapisywane i nikt nie dostaje pow
 | Oferta ma status `Superseded` | `409 RFQ_SUPERSEDED` |
 | `If-Match` wskazuje starszą wersję | `409 VERSION_CONFLICT` |
 | Pozycja nie ma uzgodnionej ceny jednostkowej | `409 QUOTE_INCOMPLETE`; `details.code` to `share`, a `details.lines` wymienia każdą taką pozycję (`id`, `position`, `productName`, `variantLabel`, `groupName`) w kolejności wyświetlania |
+| Pozycja produktu sprzedawanego w wariantach nie wskazuje żadnego albo wskazuje usunięty | `409 QUOTE_LINE_VARIANT_MISSING`; `details.lines` wymienia każdą taką pozycję w ten sam sposób |
 | Konto klienta nie należy już do organizacji oferty, zostało usunięte lub zanonimizowane albo jest zablokowane | `409 RFQ_SHARE_CUSTOMER_UNAVAILABLE`; `details.code` to `not_member`, `inactive` lub `blocked` |
 | Odmawia hook innego modułu | status, kod i `details` tego hooka — zob. [Akcja dostępna dla hooków](#hookable-action) |
 | Udostępnienie zamknęłoby ofertę bazową, którą klient zaakceptował, gdy potwierdzenie pokazywało jeszcze inny status | `409 RFQ_BASE_QUOTE_ACCEPTED`; `details.status` to status oferty bazowej — zob. [Oferty na podstawie innej](#based-on-another-share) |
@@ -576,6 +579,43 @@ W praktyce oznacza to, że:
   obowiązywać, nie da się zamienić na zamówienie. Jego pozycji nie można już edytować, więc
   rozwiązaniem jest `resubmit`, które tworzy nowe zapytanie do wyceny przez sprzedawcę.
 
+## Wariant pozycji {#line-variant}
+
+Produkt sprzedawany w wariantach wycenia się jako jeden z nich, aby zamówienie utworzone z oferty
+mówiło, co wysłać.
+
+- **Zapytanie klienta** wskazuje wariant w każdej takiej pozycji. Pozycja bez wariantu jest odrzucana
+  z kodem `422 PRODUCT_VARIANT_REQUIRED`, a pozycja z wariantem usuniętym albo należącym do innego
+  produktu z kodem `422 PRODUCT_VARIANT_NOT_FOUND`.
+- **Pozycję operatora** można zapisać bez wariantu, tak jak można ją zapisać bez ceny. Udostępnienie
+  oferty, jej zatwierdzenie i przygotowanie koszyka klienta są wtedy odrzucane z kodem
+  `409 QUOTE_LINE_VARIANT_MISSING`, który wymienia te pozycje.
+- **Ekran szczegółów oznacza taką pozycję** jako *Brak wariantu* i proponuje **Ustal wariant**.
+  Działa to w ofercie o statusie `Pending`, `Created from admin` albo `Approved`, także
+  udostępnionej: zmienia się tylko wariant. Uzgodniona cena, ilość, status i rewizja pozostają,
+  a klient nie musi akceptować oferty ponownie. Zmiana jest zapisywana w audycie jako
+  `quote_request.complete_line_variant` i widać ją w Historii, także u klienta. Pozycja, której
+  wariant nadal można zamówić, odpowiada `409 QUOTE_LINE_HAS_VARIANT`: inny wariant to zmiana oferty
+  i przechodzi przez *Modyfikację*.
+- **Klient** z ofertą, w której jest taka pozycja — udostępnioną lub zaakceptowaną przed
+  wprowadzeniem tej reguły albo z wariantem usuniętym później — czyta, że sprzedawca musi uzupełnić
+  ofertę, i do tego czasu nie może jej zamówić (`409 QUOTE_AWAITING_SELLER`). Gdy ustalono ostatni
+  brakujący wariant, dostaje jedną wiadomość: e-mailem (`quote_request_customer_variant_completed`),
+  w centrum powiadomień i jako push. Koszyk wypełniony wcześniej z tej oferty zachowuje pozycję bez wariantu; klient
+  składa zamówienie z oferty jeszcze raz.
+- **Razem z wariantem można przesunąć termin ważności**, bo klient czekał na sprzedawcę. Okno
+  pokazuje termin i proponuje nowy, gdy obecny minął albo zostało do niego mniej niż tydzień:
+  domyślną ważność sklepu, a bez niej 14 dni od dziś. Operator potwierdza go, zmienia albo usuwa.
+  W API jest to opcjonalne `expiresInDays` (od 1 do 3650, liczone od teraz). Termin można przesunąć
+  tylko na późniejszy (inaczej `400 VALIDATION_FAILED`), oferta bez terminu go nie dostaje, a klient
+  nie akceptuje jej ponownie. Zmiana jest w audycie, w Historii i w wiadomości. Oferty, której termin
+  minął i nie został przesunięty, nadal nie można zamówić, więc nikt nie dostaje wtedy wiadomości.
+  Oferta o statusie `Expired` odpowiada `410 RFQ_EXPIRED`: klient składa zapytanie ponownie. Wysłany
+  wcześniej PDF zachowuje stary termin; wyślij go jeszcze raz, jeśli klient go potrzebuje.
+
+Obie odpowiedzi ze szczegółami zawierają `awaitingSeller` przy ofercie i `needsVariant` przy każdej
+pozycji.
+
 ## Termin ważności
 
 Operator może nadać ofercie termin — *Ważna przez N dni* przy rewizji zapytania lub przy tworzeniu
@@ -853,8 +893,11 @@ tworzenia nie pokazuje VAT, więc jego sekcje pokazują liczbę pozycji i warto�
 
 **Która stawka VAT.** Oferta przechowuje ceny netto, a nie stawkę VAT. Dopóki nie stanie się
 zamówieniem, każda pozycja pokazuje stawkę, którą zamówienie złożone teraz naliczyłoby za jej
-produkt: według statusu VAT i kraju rejestracji organizacji oraz reguł podatkowych, które mogą się
-różnić między typami produktów. Pozycja dodana podczas edycji ma stawkę dopiero po zapisaniu zmiany;
+produkt według reguł podatkowych, które mogą się różnić między typami produktów. Status VAT i kraj są
+tymi płatnika, którego oferta pokazuje: jego status VAT i kraj adresu, który oferta dla niego
+drukuje, a bez adresu kraj jego rejestracji. Gdy płaci kupujący albo oferta nie pokazuje płatnika, są
+to status VAT i kraj rejestracji kupującego. Zapytanie klienta nie pokazuje płatnika przed pierwszą
+odpowiedzią, więc do tego czasu jego VAT jest VAT-em kupującego, także w panelu. Pozycja dodana podczas edycji ma stawkę dopiero po zapisaniu zmiany;
 do tego czasu jej sekcja pokazuje tylko wartość netto. Gdy stała się zamówieniem, pokazuje stawki zapisane w pozycjach
 tego zamówienia, także wtedy, gdy status VAT albo reguła podatkowa zmieni się później: w widoku
 szczegółów i na liście, u kupującego i u administratora, oraz w pliku PDF. Jeżeli pozycje mają
@@ -864,7 +907,7 @@ da się odczytać — zamówienie nie ma już pozycji, produktu z oferty nie ma 
 stawkami albo moduł zamówień jest wyłączony — oferta pokazuje kwoty netto bez VAT. W API mówi o tym pole `taxRateStatus`: `single`
 (`taxRate` dotyczy każdej pozycji), `mixed` (`taxRate` wynosi `0`, a stawkę ma każda pozycja) albo
 `unknown` (wszystkie stawki wynoszą `0` i żadna nie jest prawdziwą stawką). VAT zamówienia zależy od
-jego płatnika i adresu rozliczeniowego, o czym strona klienta, szczegóły w panelu i wbudowany układ
+adresu rozliczeniowego wybranego przy składaniu zamówienia i od płatnika, o czym strona klienta, szczegóły w panelu i wbudowany układ
 PDF informują pod sumami.
 
 **Zapis.** Grupowanie zapisuje ten sam przycisk, który zapisuje pozycje — **Zapisz rewizję** albo
@@ -1552,9 +1595,10 @@ realizacji* sklepu). Sumy: razem wg cennika, rabaty, razem netto, stawka VAT, VA
   kolumnę albo zaznaczyć *Drukuj jako link* w kolumnie nazwy produktu, by każda nazwa była linkiem do
   swojej strony (domyślnie wyłączone).
 
-Układ wbudowany drukuje liczbę porządkową, produkt, SKU, ilość, opakowanie, cenę katalogową i rabat %
-(obie tylko wtedy, gdy któraś pozycja ma rabat), cenę po rabacie, stawkę VAT, wartość netto i
-brutto, uwagi pod pozycją oraz sumy — po angielsku i po polsku.
+Układ wbudowany drukuje liczbę porządkową, produkt, ilość, cenę katalogową i rabat % (obie tylko
+wtedy, gdy któraś pozycja ma rabat), cenę po rabacie, stawkę VAT, wartość netto i brutto, uwagi pod
+pozycją oraz sumy — po angielsku i po polsku. Wariant, SKU i opakowanie stoją pod nazwą produktu,
+każde wtedy, gdy pozycja je ma, więc długa nazwa ma więcej miejsca.
 
 **Grupy w PDF.** Pogrupowana oferta drukuje każdą grupę, która ma pozycję, jako wiersz nagłówka — jej
 nazwę i liczbę pozycji — potem jej pozycje, a następnie wiersz sumy częściowej dla każdej sumy
@@ -1846,6 +1890,7 @@ Są dwie strony.
 | Operator zapisuje nową ofertę (rewizję) | e-mail, wpis w centrum, push | — |
 | Operator zatwierdza zapytanie | e-mail, wpis w centrum, push | — |
 | Operator anuluje zapytanie | e-mail, wpis w centrum, push | — |
+| Operator ustala ostatni brakujący wariant w ofercie, na którą klient czeka | e-mail, wpis w centrum, push | — |
 | Zamówienie kończy zapytanie | nic — wystarcza potwierdzenie zamówienia | — |
 
 Kupujący, którego własne działanie wywołało zmianę, dostaje **e-mail** jako
@@ -1864,7 +1909,7 @@ nie dodaje.
 
 ### Co niesie każdy kanał
 
-- **E-mail do kupującego** — jeden z dziewięciu e-maili w grupie *Zapytania
+- **E-mail do kupującego** — jeden z dziesięciu e-maili w grupie *Zapytania
   ofertowe* w **Szablonach e-maili**, w języku odbiorcy, o ile kanał sprzedaży zapytania
   go oferuje, a w przeciwnym razie w domyślnym języku tego kanału (dla zapytania
   złożonego bez kanału w języku zapisanym na koncie, a bez niego po angielsku). Podaje numer
@@ -1906,7 +1951,7 @@ więcej.
 
 ### E-maile
 
-Wszystkie jedenaście jest domyślnie włączonych. Ich temat i treść edytuje się —
+Wszystkie dwanaście jest domyślnie włączonych. Ich temat i treść edytuje się —
 dla każdego języka i kanału sprzedaży — albo wyłącza każdy z nich w **Szablonach
 e-maili**; każdy ma domyślną treść po angielsku i po polsku.
 
@@ -1921,6 +1966,7 @@ e-maili**; każdy ma domyślną treść po angielsku i po polsku.
 | `quote_request_customer_revised` | strona kupującego | operator zapisuje ofertę czekającą na kupującego |
 | `quote_request_customer_approved` | strona kupującego | operator zatwierdza zapytanie |
 | `quote_request_customer_canceled` | strona kupującego | operator anuluje zapytanie |
+| `quote_request_customer_variant_completed` | strona kupującego | operator ustala ostatni brakujący wariant w ofercie, na którą klient czekał |
 | `quote_request_operator_submitted` | strona operatora | kupujący składa zapytanie |
 | `quote_request_operator_resubmitted` | strona operatora | kupujący składa zapytanie ponownie |
 

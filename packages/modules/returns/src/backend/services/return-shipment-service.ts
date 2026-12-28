@@ -82,6 +82,10 @@ export class ReturnShipmentService {
       objectId: shipment.id,
       run: async ({ em }) => {
         await em.persist(shipment).flush();
+        // Issue #905 — the proof that the goods were sent back, once.
+        if (shipment.direction === 'inbound' && shipment.externalReference) {
+          await em.nativeUpdate(ReturnCase, { id: caseId, returnProofAt: null }, { returnProofAt: shipment.createdAt });
+        }
         return { result: toDto(shipment), before: null, after: { returnCaseId: caseId, direction: shipment.direction } };
       },
     });
@@ -109,6 +113,9 @@ export class ReturnShipmentService {
         if (!row) throw shipmentNotFound();
         row.status = 'received';
         await em.flush();
+        if (row.direction === 'inbound') {
+          await em.nativeUpdate(ReturnCase, { id: caseId, goodsReceivedAt: null }, { goodsReceivedAt: new Date() });
+        }
         return { result: row, before: { status: 'pending' }, after: { status: 'received' } };
       },
     });

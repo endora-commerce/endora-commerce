@@ -286,6 +286,7 @@ Each approval step sends an e-mail, after the step has been saved:
 | --- | --- |
 | `GET /api/v1/cart` | The active cart of the request's sales channel (lazy-create); the payload includes `status`, `approvalStatus`, `salesChannelId`, `grandTotal`, `discount`, `primaryCta`, `droppedLines`, `couponDroppedThisRead`, `lastActivityAt`, `previousRejection`, `approvalReturn`, `vat` (see *Line prices*). Not gated by any permission |
 | `POST /api/v1/cart/items` | Add line item (200-line cap enforced); answers the lines at their stored prices, without the discount and the VAT, which the next `GET /api/v1/cart` shows — `carts.create` for a signed-in member; a guest is not judged |
+| `POST /api/v1/cart/items/batch` | Add several lines (`lines`, each as above) together — the members of a grouped product or a bundle. A line that cannot be ordered refuses all of them and nothing is added; more than 200 lines answer `422 CART_LINE_CAP_EXCEEDED` before any of them is looked up; answers and permission as above |
 | `PATCH /api/v1/cart/items/:itemId` | Update quantity (accepts `0` to delete); answers the basket as `GET /api/v1/cart` does, the discount and the VAT included — permission as above |
 | `DELETE /api/v1/cart/items/:itemId` | Remove line; answers the basket, as above — permission as above |
 | `POST /api/v1/cart/items/:itemId/save-to-shopping-list` | Push line to a Purchase List — `shopping_lists.create` |
@@ -367,6 +368,18 @@ price for the line's **current** quantity:
   ship. Quick order reports the line, a shopping list and a reorder leave it out
   and name it (`composite_product`). A line from an accepted quote, and one that
   was in a cart before this rule, stay.
+- A product **sold in variants** (`configurable`) is ordered as one of its
+  variants. A line that names none is refused on every way into the cart with
+  `422 PRODUCT_VARIANT_REQUIRED`, and one whose variant was deleted or belongs to
+  another product with `422 PRODUCT_VARIANT_NOT_FOUND` (`details.lines`). A
+  product with no variants left is not for sale. A line that was in a cart
+  before this rule, or whose variant is deleted later, stays there and is marked
+  (`unavailableReason` `variant_required` or `variant_unavailable`): the buyer
+  chooses a variant on the product page and removes the old line. When the product
+  has no variant left the reason is `no_variants`, and the line can only be
+  removed. The cart never
+  picks a variant by itself. On a line priced by a quote the reason is
+  `awaiting_seller`: the seller sets the variant on the quote.
 - A line seeded from an accepted quote keeps the agreed price only while it
   holds the agreed quantity. At any other quantity it is priced from the price
   books, and it gets the agreed price back at the agreed quantity.
@@ -531,7 +544,10 @@ concurrent passes are harmless: a pass takes only carts that are still due.
   `droppedLines[]` with typed reasons; a line below a product's minimum is
   dropped with `below_minimum` and its `minimum` (it used to be reported as
   `no_price_in_customer_list`), and a product the buyer may no longer see with
-  `not_purchasable`.
+  `not_purchasable`. Each entry also has an optional `message`, the reason as
+  a sentence in the language of the response, for a client that has no wording
+  of its own for the reason. The same goes for `skippedLines[]` of
+  `previousRejection` and `previousOrganization` in the cart.
 - **Accepted Quote Request → Cart** (`POST
   /api/v1/quote-requests/:id/convert-to-order`, owned by the Quote Requests
   module): the cart is cleared and seeded with the quote's lines at the

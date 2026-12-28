@@ -37,6 +37,7 @@ export interface PaletteFacts {
 /** Which named limit a too-long list of the Line items table broke. */
 const ITEMS_TABLE_LIST_LIMITS: Readonly<Record<string, { limit: string; max: number }>> = {
   columns: { limit: 'maxColumns', max: ITEMS_TABLE_LIMITS.maxColumns },
+  'columns.under': { limit: 'maxDetailEntries', max: ITEMS_TABLE_LIMITS.maxDetailEntries },
   'detailRow.entries': { limit: 'maxDetailEntries', max: ITEMS_TABLE_LIMITS.maxDetailEntries },
   totals: { limit: 'maxTotals', max: ITEMS_TABLE_LIMITS.maxTotals },
 };
@@ -66,7 +67,7 @@ function validateItemsTable(index: number, props: Readonly<Record<string, unknow
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
     const path = issue?.path.join('.') ?? '';
-    const limit = issue?.code === 'too_big' ? ITEMS_TABLE_LIST_LIMITS[path] : undefined;
+    const limit = issue?.code === 'too_big' ? ITEMS_TABLE_LIST_LIMITS[path.replace(/^columns\.\d+\./, 'columns.')] : undefined;
     throw invalid(issue?.message ?? 'The table settings are not valid.', {
       path: `content.${index}.props${path ? `.${path}` : ''}`,
       blockName: ITEMS_TABLE_BLOCK_NAME,

@@ -278,6 +278,7 @@ Każdy krok akceptacji wysyła e-mail, gdy krok zostanie już zapisany:
 | --- | --- |
 | `GET /api/v1/cart` | Aktywny koszyk kanału sprzedaży żądania (tworzony przy pierwszym odczycie); odpowiedź zawiera `status`, `approvalStatus`, `salesChannelId`, `grandTotal`, `discount`, `primaryCta`, `droppedLines`, `couponDroppedThisRead`, `lastActivityAt`, `previousRejection`, `approvalReturn`, `vat` (zobacz *Ceny pozycji*). Nie wymaga żadnego uprawnienia |
 | `POST /api/v1/cart/items` | Dodanie pozycji (limit 200 pozycji); odpowiada pozycjami w zapisanych cenach, bez rabatu i VAT, które pokazuje dopiero następne `GET /api/v1/cart` — `carts.create` dla zalogowanego członka; gość nie jest sprawdzany |
+| `POST /api/v1/cart/items/batch` | Dodanie kilku pozycji razem (`lines`, każda jak wyżej) — składników produktu grupowanego albo zestawu. Pozycja, której nie można zamówić, odrzuca wszystkie i nic nie zostaje dodane; na więcej niż 200 pozycji odpowiedzią jest `422 CART_LINE_CAP_EXCEEDED`, zanim którakolwiek zostanie sprawdzona; odpowiedź i uprawnienie jak wyżej |
 | `PATCH /api/v1/cart/items/:itemId` | Zmiana ilości (`0` usuwa pozycję); odpowiada koszykiem tak jak `GET /api/v1/cart`, razem z rabatem i VAT — uprawnienie jak wyżej |
 | `DELETE /api/v1/cart/items/:itemId` | Usunięcie pozycji; odpowiada koszykiem jak wyżej — uprawnienie jak wyżej |
 | `POST /api/v1/cart/items/:itemId/save-to-shopping-list` | Przeniesienie pozycji na listę zakupów — `shopping_lists.create` |
@@ -355,6 +356,16 @@ Pozycja koszyka jest zamawiana po zapisanej cenie `unit_price`, dlatego ta cena 
   taką pozycję, a lista zakupowa i ponowne zamówienie pomijają ją i wymieniają (`composite_product`).
   Pozycja z zaakceptowanej oferty oraz taka, która była w koszyku przed wprowadzeniem tej reguły,
   zostaje.
+- Produkt **sprzedawany w wariantach** (`configurable`) zamawia się jako jeden z jego wariantów.
+  Pozycja, która nie wskazuje wariantu, jest odrzucana na każdej drodze do koszyka z kodem
+  `422 PRODUCT_VARIANT_REQUIRED`, a pozycja z wariantem usuniętym albo należącym do innego produktu
+  z kodem `422 PRODUCT_VARIANT_NOT_FOUND` (`details.lines`). Produkt bez żadnego wariantu nie jest
+  w sprzedaży. Pozycja, która była w koszyku przed wprowadzeniem tej reguły albo której wariant
+  usunięto później, zostaje w nim i jest oznaczona (`unavailableReason` `variant_required` albo
+  `variant_unavailable`): kupujący wybiera wariant na stronie produktu i usuwa starą pozycję. Gdy
+  produkt nie ma już żadnego wariantu, powodem jest `no_variants` i pozycję można tylko usunąć. Koszyk
+  nigdy sam nie wybiera wariantu. Przy pozycji z ceną z oferty powodem jest `awaiting_seller`:
+  wariant ustala sprzedawca w ofercie.
 - Pozycja wypełniona z zaakceptowanego zapytania ofertowego zachowuje uzgodnioną cenę tylko przy
   uzgodnionej ilości. Przy każdej innej ilości jest wyceniana z cenników, a po powrocie do
   uzgodnionej ilości odzyskuje uzgodnioną cenę.
@@ -506,7 +517,9 @@ bierze tylko koszyki, które nadal na to czekają.
   pomijane i zwracane w `droppedLines[]` z typowanym powodem; pozycja poniżej minimum produktu jest
   pomijana z powodem `below_minimum` i swoim `minimum` (wcześniej zgłaszano ją jako
   `no_price_in_customer_list`), a produkt, którego kupujący już nie widzi — z powodem
-  `not_purchasable`.
+  `not_purchasable`. Każdy wpis ma też opcjonalne `message`: powód jako zdanie w języku odpowiedzi,
+  dla klienta API, który nie ma własnego tekstu dla tego powodu. To samo dotyczy `skippedLines[]`
+  w `previousRejection` i `previousOrganization` koszyka.
 - **Zaakceptowane zapytanie ofertowe → koszyk** (`POST
   /api/v1/quote-requests/:id/convert-to-order`, należy do modułu zapytań ofertowych): koszyk jest
   czyszczony i wypełniany pozycjami zapytania w **uzgodnionych** cenach jednostkowych przez

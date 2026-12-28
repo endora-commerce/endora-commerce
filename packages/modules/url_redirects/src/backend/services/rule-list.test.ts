@@ -89,7 +89,7 @@ function service(overrides: Partial<RuleServiceDeps>): RuleService {
 }
 
 function snapshot(publicIds: Iterable<string>, lazyIds: Iterable<string>): CompileSnapshot {
-  return { active: true, compiledAt: COMPILED_AT, publicIds: new Set(publicIds), lazyIds: new Set(lazyIds), warnings: new Map() };
+  return { active: true, compiledAt: COMPILED_AT, publicIds: new Set(publicIds), lazyIds: new Set(lazyIds), warnings: new Map(), languages: { urlLanguages: [], aliases: [] } };
 }
 
 describe('RuleService.list — the health filter (review of #2755, nit 1)', () => {

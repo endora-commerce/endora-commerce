@@ -246,3 +246,13 @@ describe('the headings of the account area (issue #3224)', () => {
     expect(readFileSync(join(cwd(), 'components/account/AddressBook.tsx'), 'utf8')).toContain('<h1>');
   });
 });
+
+describe('signing in on the way to a withdrawal from a contract (issue #905)', () => {
+  it.each(['/withdraw', '/orders/0f0e0d0c-0b0a-4908-8706-050403020100/withdraw'])('leads back to %s', async (path) => {
+    pathname = path;
+    await expect(AccountLayout({ children: null })).rejects.toThrow();
+    session = 'ended';
+    await expect(AccountLayout({ children: null })).rejects.toThrow();
+    expect(redirects).toEqual([`/login?next=${encodeURIComponent(path)}`, `/session-expired?next=${path}`]);
+  });
+});

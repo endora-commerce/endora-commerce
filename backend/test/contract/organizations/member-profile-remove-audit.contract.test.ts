@@ -147,7 +147,7 @@ describe('admin member profile PATCH and member DELETE — one Command entry eac
       expect(entry!.objectType).toBe('customer_account');
       expect(entry!.actorAdminUserId).not.toBeNull();
       expect(entry!.stateBefore ?? null).toBeNull();
-      expect(entry!.stateAfter).toEqual({ changedFields: ['email', 'firstName'] });
+      expect(entry!.stateAfter).toEqual({ changedFields: ['email', 'firstName'], valueChangeId: expect.any(String) });
       const recorded = JSON.stringify([entry!.stateBefore, entry!.stateAfter]);
       for (const value of [old.email, old.firstName, old.lastName, next.email, next.firstName]) {
         expect(recorded).not.toContain(value);

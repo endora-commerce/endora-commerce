@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { BANK_ACCOUNT_NUMBER_INPUT_MAX } from './bank-account-number.js';
 import { calendarDateSchema, isoDateTimeSchema, uuidSchema } from './common.js';
 import { moneySum } from './money-decimal.js';
 import { twoDecimalAmount } from './money-input.js';
@@ -63,6 +64,31 @@ export const alternativeResolutionConsentSchema = z.object({
   source: alternativeConsentSourceSchema,
 });
 export type AlternativeResolutionConsent = z.infer<typeof alternativeResolutionConsentSchema>;
+
+/**
+ * Where a consumer's refund goes when their payment cannot be returned the way it came, and their
+ * consent to a transfer (issue #905), as a case's detail shows it. The number is masked in every
+ * view; the whole one is `GET /api/v1/admin/returns/:id/refund-account`.
+ */
+export const refundAccountViewSchema = z.object({
+  accountNumberMasked: z.string().nullable(),
+  /** A number was sent with the withdrawal and not kept, because it was no valid one. */
+  accountNumberRejected: z.boolean(),
+  consent: z
+    .object({
+      at: isoDateTimeSchema,
+      source: alternativeConsentSourceSchema,
+      /** The operator's evidence and who recorded it; the buyer's view leaves both out. */
+      note: z.string().optional(),
+      byAdminUserId: uuidSchema.nullable().optional(),
+    })
+    .nullable(),
+});
+export type RefundAccountView = z.infer<typeof refundAccountViewSchema>;
+
+/** `GET /api/v1/admin/returns/:id/refund-account`: the whole number, an IBAN. Each read is audited. */
+export const refundAccountSchema = z.object({ accountNumber: z.string().nullable() });
+export type RefundAccount = z.infer<typeof refundAccountSchema>;
 
 /** State of a recorded refund's money movement. */
 export const settlementStateSchema = z.enum(['issued', 'pending_manual', 'failed']);
@@ -440,6 +466,87 @@ export const returnCreditDebtSchema = z.object({
 });
 export type ReturnCreditDebt = z.infer<typeof returnCreditDebtSchema>;
 
+/**
+ * Issue #905 — a settled case whose money a person at the shop sends: a bank
+ * transfer, or anything no payment gateway sent. `amount` is what goes out,
+ * without what only lowered a debt. `paidOutAt`: when an operator confirmed
+ * that they sent it, `null` until then; `by` names them.
+ */
+export const returnRefundPayoutSchema = z.object({
+  amount: z.number().finite().positive(),
+  paidOutAt: isoDateTimeSchema.nullable(),
+  by: z.string().nullable(),
+});
+export type ReturnRefundPayout = z.infer<typeof returnRefundPayoutSchema>;
+
+/** `PUT /admin/returns/:id/refund-payout`: `true` confirms the payout, `false` takes the confirmation back. */
+export const refundPayoutRequestSchema = z.object({ paidOut: z.boolean() }).strict();
+export type RefundPayoutRequest = z.infer<typeof refundPayoutRequestSchema>;
+
+/**
+ * Issue #905 — where a consumer's withdrawal stands against the 14 days to
+ * reimburse it (Directive 2011/83 art. 13):
+ *
+ * - `awaiting_goods`: neither the goods nor the proof of sending arrived, so the
+ *   refund may be withheld;
+ * - `on_track`, `due_soon` (three days or fewer are left), `overdue`;
+ * - `payout_pending`: settled, and a person has not confirmed sending the money;
+ * - `settlement_unfinished`: a settlement was started and not finished, so the
+ *   money may have moved;
+ * - `reimbursed`.
+ */
+export const reimbursementStateSchema = z.enum([
+  'awaiting_goods',
+  'on_track',
+  'due_soon',
+  'overdue',
+  'payout_pending',
+  'settlement_unfinished',
+  'reimbursed',
+]);
+export type ReimbursementState = z.infer<typeof reimbursementStateSchema>;
+
+/** The deadline as the list shows it. */
+export const returnReimbursementSchema = z.object({
+  state: reimbursementStateSchema,
+  dueAt: isoDateTimeSchema,
+  /** The due date passed before the case was reimbursed. */
+  pastDue: z.boolean(),
+});
+export type ReturnReimbursement = z.infer<typeof returnReimbursementSchema>;
+
+/** The deadline as the case shows it. `state` is `null` when the case ended without a refund or is outside the deadline. */
+export const returnReimbursementDetailSchema = returnReimbursementSchema.extend({
+  state: reimbursementStateSchema.nullable(),
+  /** When the shop received the withdrawal; `receivedNote` says how that is known, when an operator set it. */
+  receivedAt: isoDateTimeSchema,
+  receivedNote: z.string().nullable(),
+  /**
+   * The consumer withdrew before the order was completed and nothing came back:
+   * the goods may never have been sent, so the deadline does not wait for them.
+   */
+  goodsNotExpected: z.boolean(),
+  /** An operator took the case out of the deadline. `by` is `null` for an administrator who no longer exists. */
+  // `reason` is empty once the customer's personal data was erased.
+  excluded: z.object({ at: isoDateTimeSchema, reason: z.string(), by: z.string().nullable() }).nullable(),
+});
+export type ReturnReimbursementDetail = z.infer<typeof returnReimbursementDetailSchema>;
+
+/**
+ * `PUT /admin/returns/:id/withdrawal-received-at`: the shop received the
+ * withdrawal before the case was filed. Never later than the filing.
+ */
+export const withdrawalReceivedAtRequestSchema = z
+  .object({ receivedAt: isoDateTimeSchema, note: z.string().trim().min(1).max(2000) })
+  .strict();
+export type WithdrawalReceivedAtRequest = z.infer<typeof withdrawalReceivedAtRequestSchema>;
+
+/** `PUT /admin/returns/:id/reimbursement-exclusion`: a reason takes the case out of the deadline, `null` puts it back. */
+export const reimbursementExclusionRequestSchema = z
+  .object({ reason: z.string().trim().min(1).max(2000).nullable() })
+  .strict();
+export type ReimbursementExclusionRequest = z.infer<typeof reimbursementExclusionRequestSchema>;
+
 export const withdrawalScopeSchema = z.enum(['whole_order', 'lines']);
 export type WithdrawalScope = z.infer<typeof withdrawalScopeSchema>;
 
@@ -495,6 +602,10 @@ export const returnCaseDetailSchema = returnCaseSummarySchema.extend({
    * "not requested" (D-92).
    */
   correctiveInvoice: returnCaseCorrectiveInvoiceSchema.nullable(),
+  /** Issue #905 — set when a person sends the case's money. The operator's view only. */
+  refundPayout: returnRefundPayoutSchema.optional(),
+  /** Issue #905 — the deadline to reimburse a consumer's withdrawal. The operator's view only. */
+  reimbursement: returnReimbursementDetailSchema.optional(),
   /**
    * Issue #3395 — on a case settled with money, when it lowered a debt on a credit limit, or when a
    * credit raised no limit because the organization has none (`restOutstanding`, `lowered` may be 0).
@@ -540,6 +651,17 @@ export const returnCaseDetailSchema = returnCaseSummarySchema.extend({
    * Optional on the wire, so an older producer still parses.
    */
   withdrawalStatement: withdrawalStatementSchema.nullable().optional(),
+  /**
+   * Issue #905 — the account a consumer's refund goes to, masked, and their consent; `null` when
+   * neither was given, and to a colleague of the consumer. Optional on the wire, as above.
+   */
+  refundAccount: refundAccountViewSchema.nullable().optional(),
+  /**
+   * Issue #905 — on a consumer withdrawal in the operator's view: the tax ID the billing data of the
+   * order held when it was placed, `null` when there was none or nothing recorded it. A personal
+   * account may withdraw either way; the operator sees that the purchase may have been a business one.
+   */
+  buyerTaxId: z.string().nullable().optional(),
   /** The consumer's consent to a resolution other than a refund, when one is on record (design D1). */
   alternativeResolutionConsent: alternativeResolutionConsentSchema.nullable(),
   /** When the case entered `authorized`; null while it has not. */
@@ -619,6 +741,15 @@ export const returnableResponseSchema = z.object({
 export type ReturnableResponse = z.infer<typeof returnableResponseSchema>;
 
 /**
+ * What the withdrawal form asks about the refund (issue #905): `none` — the payment is returned the
+ * way it came; `account` — it was a bank transfer, so the number is useful and no consent is
+ * needed; `account_and_consent` — it cannot be returned that way, or nothing says that it can.
+ * Every field stays optional: none of them may hold a withdrawal back.
+ */
+export const refundDetailsAskedSchema = z.enum(['none', 'account', 'account_and_consent']);
+export type RefundDetailsAsked = z.infer<typeof refundDetailsAskedSchema>;
+
+/**
  * `GET /api/v1/orders/:orderId/withdrawal` (issue #905, design §5.2) — whether the account that
  * placed the order may withdraw from the contract now (Directive 2011/83 art. 11a). Anyone else
  * is answered `404`, as for an order that does not exist.
@@ -633,8 +764,11 @@ export const withdrawalAvailabilitySchema = z.object({
   periodEndsAt: isoDateTimeSchema.nullable(),
   /** The last instant a withdrawal is accepted: the longer free-return window and the grace included. */
   availableUntil: isoDateTimeSchema.nullable(),
+  /** The IANA zone the period is counted in: the dates above, and the receipt, are shown in it. */
+  timeZone: z.string(),
   /** What the form starts with, from the account and the order. */
   prefill: z.object({ consumerName: z.string(), confirmationEmail: z.string(), orderNumber: z.string() }),
+  refundDetails: refundDetailsAskedSchema,
   /** Every line of the order; one with `returnable: false` or nothing left cannot be withdrawn. */
   lines: z.array(returnableLineSchema),
 });
@@ -748,6 +882,17 @@ export const submitWithdrawalRequestSchema = z
     /** An optional question, never required. */
     reasonId: uuidSchema.optional(),
     comment: z.string().trim().max(2000).optional(),
+    /**
+     * Where the refund goes when it cannot go back the way it came. A number that is not valid
+     * never refuses the withdrawal: it is not kept, and `returnCase.refundAccount` says so.
+     */
+    refund: z
+      .strictObject({
+        accountNumber: z.string().max(BANK_ACCOUNT_NUMBER_INPUT_MAX).optional(),
+        /** The consent to a refund by transfer; never ticked in advance. */
+        transferConsent: z.boolean().optional(),
+      })
+      .optional(),
     /** The confirmation function's own value: a draft never files anything. */
     confirm: z.literal(true),
   })
@@ -1117,6 +1262,8 @@ export const adminReturnRowSchema = returnCaseSummarySchema.extend({
   authorizedBy: returnCaseAuthorizerSchema.nullable(),
   /** Issue #3412 — settled with money, and its corrective invoice was refused and is still to be issued or replaced. */
   correctionToIssue: z.literal(true).optional(),
+  /** Issue #905 — the deadline to reimburse a consumer's withdrawal; absent once reimbursed, and on any other case. */
+  reimbursement: returnReimbursementSchema.optional(),
 });
 export type AdminReturnRow = z.infer<typeof adminReturnRowSchema>;
 
@@ -1358,6 +1505,15 @@ export const settlementPrefillSchema = z.object({
       defaultRefundAmount: z.number().finite(),
       approvedRefundAmount: z.number().finite(),
       /**
+       * Issue #921 — on an open return: the complaints of the same order line that
+       * were settled with money, at what each was approved for on it. The platform
+       * cannot tell whether the unit coming back is the one they compensated, so
+       * the operator decides whether to lower the amount. Absent when there is none.
+       */
+      earlierComplaints: z
+        .array(z.object({ returnCaseId: uuidSchema, reference: z.string(), amount: z.number().finite() }))
+        .optional(),
+      /**
        * Issue #2787 — on an open return line, the kinds an amount withheld on it
        * may be declared as: `['fee', 'damages']`, or `['damages']` on a refused
        * parcel, where there was no supply to charge a fee with VAT on. Absent on
@@ -1545,6 +1701,17 @@ export const recordAlternativeConsentRequestSchema = z.object({
 export type RecordAlternativeConsentRequest = z.infer<typeof recordAlternativeConsentRequestSchema>;
 
 /**
+ * `PUT /api/v1/admin/returns/:id/refund-account` (issue #905): the operator records the account the
+ * consumer gave by e-mail or telephone, and their consent to a transfer. Without `consent` the one
+ * on record stays for the same number and goes with another.
+ */
+export const recordRefundAccountRequestSchema = z.object({
+  accountNumber: z.string().trim().min(1).max(BANK_ACCOUNT_NUMBER_INPUT_MAX),
+  consent: z.object({ givenAt: isoDateTimeSchema, note: z.string().trim().min(1).max(2000) }).optional(),
+});
+export type RecordRefundAccountRequest = z.infer<typeof recordRefundAccountRequestSchema>;
+
+/**
  * `PUT /api/v1/admin/returns/:id/delivery-refused` (issue #2787): the operator
  * marks a return case *Parcel refused — never delivered*, or clears the mark.
  * Refused once the case is settled (`409 INVALID_TRANSITION`,
@@ -1662,7 +1829,13 @@ export const adminReturnsSortSchema = z.enum([
   'submittedAt:desc',
   'rmaNumber:asc',
   'rmaNumber:desc',
+  'reimbursementDueAt:asc',
+  'reimbursementDueAt:desc',
 ]);
+
+/** The states the returns list filters by, comma-separated in the query. */
+export const reimbursementFilterSchema = reimbursementStateSchema.exclude(['reimbursed']);
+export type ReimbursementFilter = z.infer<typeof reimbursementFilterSchema>;
 
 export const adminReturnsListQuerySchema = z.object({
   /** Comma-separated status codes. */
@@ -1678,6 +1851,11 @@ export const adminReturnsListQuerySchema = z.object({
   origin: z.enum(['platform', 'off_platform', 'off_platform_customer', 'guest']).optional(),
   /** Issue #3412 — `to_issue`: the cases whose corrective invoice was refused and is still to be issued or replaced. */
   correction: z.enum(['to_issue']).optional(),
+  /** Issue #905 — where a consumer's withdrawal stands against its deadline: comma-separated {@link reimbursementFilterSchema} values. */
+  reimbursement: z
+    .string()
+    .optional()
+    .refine((v) => !v || v.split(',').every((s) => reimbursementFilterSchema.safeParse(s).success), 'Unknown reimbursement state.'),
   q: z.string().optional(),
   sort: adminReturnsSortSchema.optional(),
   page: z.coerce.number().int().positive().optional(),
@@ -1762,6 +1940,13 @@ export interface PaymentRefundResult {
    * duplicate, or has an expired key does not say it.
    */
   nothingMoved?: true;
+  /**
+   * Issue #905 — with `issued`: the money went out, so nobody has to send it. The
+   * platform's `payments` sets it for every refund a gateway made; the gateway's
+   * handler does not. Without it an `issued` refund is one that a person sends,
+   * and the case asks the operator to confirm the payout.
+   */
+  moneySent?: true;
   externalReference?: string | null;
   providerDetails?: Record<string, unknown>;
   failureReason?: string;
@@ -1909,6 +2094,38 @@ export interface PaymentRefundRecordReadPort {
   /** The record under the key a refund was asked with; a return settlement's is its case id. */
   findByIdempotencyKey(idempotencyKey: string): Promise<PaymentRefundRecordView | null>;
 }
+
+/**
+ * Container name: `withdrawalFunctionReadPort`. Owner: `returns`.
+ *
+ * Where a consumer withdraws from the contract of an order (issue #905): the address of the form for
+ * that order in the store of its channel, for a message to the buyer. `null` when the order was not
+ * a consumer's, or the channel has no address.
+ *
+ * **Owner off:** the seam fails closed. A reader that may degrade decides presence first: without
+ * `returns` there is no such form.
+ */
+export interface WithdrawalFunctionReadPort {
+  addressForOrder(orderId: string, language: string): Promise<string | null>;
+}
+
+/**
+ * Container name: `paymentRefundRouteReadPort`. Owner: `payments`.
+ *
+ * How an order's payment can be given back (issue #905), so a consumer's withdrawal asks for an
+ * account number and a consent only where they are of use: `same_means` — the way it came, with
+ * nothing asked of the customer; `bank_transfer` — it came by transfer, so only the account number
+ * is missing; `other_means` — it cannot go back that way: cash on delivery, a gateway without
+ * refunds, or an order that `payments` knows nothing of.
+ *
+ * **Owner off:** the seam fails closed. A reader that may degrade decides presence first.
+ */
+export interface PaymentRefundRouteReadPort {
+  findByOrderId(orderId: string): Promise<PaymentRefundRoute>;
+}
+
+/** @extensible unknown values: treat one as `other_means`. */
+export type PaymentRefundRoute = 'same_means' | 'bank_transfer' | 'other_means';
 
 /**
  * One money-moving resolution a settled return case recorded for an order
@@ -2361,6 +2578,13 @@ export interface OrderReturnContext {
    * withdrawal right for an order placed before its `convertedToCompanyAt`.
    */
   placedAt: Date;
+  /**
+   * Issue #905 — what the order recorded of its buyer when it was placed, so whether they were a
+   * consumer does not change with the account later: whether the Organization was a personal one,
+   * and whether the billing data held a tax ID, with that tax ID while the order still has it.
+   * `null`, or left out, on an order placed before it was recorded.
+   */
+  buyerAtPlacement?: { personalAccount: boolean; taxIdGiven: boolean; taxId: string | null } | null;
   /**
    * The payment method the order was paid with (issue #905): a consumer's
    * withdrawal is refunded by the same means of payment unless they agree

@@ -357,7 +357,7 @@ export class RuleService {
       const candidates = await em.find(UrlRedirectRule, where as FilterQuery<UrlRedirectRule>, {
         // Literal at the call site: a paged read ends its order on `id` (issue #1760).
         orderBy: { [SORT_COLUMN[query.sort]]: query.order === 'asc' ? 'asc nulls last' : 'desc nulls last', id: 'asc' },
-        fields: ['id', 'salesChannelId', 'enabled', 'updatedAt'],
+        fields: ['id', 'salesChannelId', 'enabled', 'updatedAt', 'sourcePath', 'languageCode'],
         limit: HEALTH_SCAN_WINDOW + 1,
         offset,
         disableIdentityMap: true,
@@ -496,7 +496,7 @@ export class RuleService {
    * else the system-default channel (T154, `contracts/admin-api.md` §1).
    */
   private async standings(
-    rows: readonly Pick<UrlRedirectRule, 'id' | 'salesChannelId' | 'enabled' | 'updatedAt'>[],
+    rows: readonly Pick<UrlRedirectRule, 'id' | 'salesChannelId' | 'enabled' | 'updatedAt' | 'sourcePath' | 'languageCode'>[],
     scope: RespondScope,
   ): Promise<Map<string, RuleStanding>> {
     const out = new Map<string, RuleStanding>();

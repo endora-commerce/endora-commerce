@@ -57,6 +57,13 @@ import type { QuoteRequestBusinessIdGenerator } from './quote-request-business-i
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import { raisedInScopeLanguage, raisedOnChannelId } from './raised-on-channel.js';
 import { hasUnpricedLine, quoteIncompleteError, unitPriceText } from './agreed-price.js';
+import {
+  COMPLETABLE_STATUSES,
+  assertLineVariants,
+  awaitingSellerError,
+  missingVariantRefusal,
+  quoteLineVariantCodes,
+} from './quote-line-variants.js';
 import { channelMismatchError, conversionStorefrontOrigin, quoteChannelName } from './conversion-storefront.js';
 import type { NotificationKick } from './notifications/kick.js';
 import { summarize } from './summarize.js';
@@ -261,7 +268,7 @@ export interface RfqServiceDeps {
    * `specs/199-quote-request-parties/` T022 — the payer a customer's new request takes (the
    * preset of its branch on its channel, or none with several payer links).
    */
-  partyCandidates: Pick<PartyCandidatesService, 'resolve' | 'rootOf' | 'partiesOf'>;
+  partyCandidates: Pick<PartyCandidatesService, 'resolve' | 'rootOf' | 'partiesOf' | 'payerCountries'>;
   /**
    * `specs/199-quote-request-parties/` T037 (FR-024, research R-09) and checkpoint A, decision D1 —
    * a conversion seeds the basket of the channel the quote was raised on. When that is not the
@@ -512,7 +519,12 @@ export class RfqService {
     productIdsOf: (quoteId: string) => readonly string[],
   ): Promise<Map<string, QuoteVat>> {
     return readQuoteVat(
-      { orders: this.deps.orders, products: this.deps.catalogProducts, productTaxRates: this.deps.productTaxRates },
+      {
+        orders: this.deps.orders,
+        products: this.deps.catalogProducts,
+        productTaxRates: this.deps.productTaxRates,
+        payerCountries: (paidByAnother) => this.deps.partyCandidates.payerCountries(paidByAnother),
+      },
       quotes,
       productIdsOf,
     );
@@ -662,6 +674,13 @@ export class RfqService {
       // line naming a product that does not exist is. One message for all
       // three, so the response cannot be used to tell them apart.
       throw new HttpError(404, ERROR_CODES.PRODUCT_NOT_FOUND, 'One or more products do not exist.');
+    }
+    // Issue #3558 — a buyer asks about a variant, not about the product it belongs to.
+    if (options.variantsLater !== true) {
+      await assertLineVariants(
+        this.deps.catalogProducts,
+        input.items.map((line) => ({ product: productById.get(line.productId)!, variantId: line.variantId })),
+      );
     }
 
     // Feature 155 (FR-026, FR-012, FR-029) — packaging, then minimums, after
@@ -830,6 +849,16 @@ export class RfqService {
 
       // Research R5.3 — pair by product, variant, packaging name, position.
       const { paired } = pairLines(existing, resolvedLines, 'customer');
+      // Issue #3558 — a line stored before a variant was asked for stays editable; the seller sets it.
+      await assertLineVariants(
+        this.deps.catalogProducts,
+        body.items.flatMap((line, index) => {
+          const row = paired[index];
+          return row && (row.variantId ?? null) === (line.variantId ?? null)
+            ? []
+            : [{ product: productById.get(line.productId)!, variantId: line.variantId }];
+        }),
+      );
 
       // A paired line whose product, variant, quantity and packaging unit are
       // unchanged keeps its stored reference; every other line is priced
@@ -1351,6 +1380,8 @@ export class RfqService {
     em: EntityManager,
     rfq: QuoteRequest,
     owner: { customerAccountId: string; organizationId: string; salesChannelId: string },
+    /** Issue #3558 — who reads the refusal of a line without a variant: the seller completes it. */
+    audience: 'customer' | 'operator' = 'customer',
   ): Promise<{ cartId: string; itemCount: number; quoteLineCount: number; consolidateLines: boolean }> {
     assertApprovedForBasket(rfq);
     // `specs/219-quote-base-document/` (FR-054) — asked again on the row as locked, `for share`, on
@@ -1454,6 +1485,10 @@ export class RfqService {
         'One or more Quote Request line products are no longer available.',
       );
     }
+
+    // Issue #3558 — a quote agreed before its lines named variants, or whose variant was deleted.
+    const variantMissing = await missingVariantRefusal(this.deps.catalogProducts, { lines: items });
+    if (variantMissing) throw audience === 'operator' ? variantMissing : awaitingSellerError();
 
     // `specs/205-quote-conversion-line-consolidation/` — read after every refusal above and before
     // the basket is cleared, for the basket's own channel (FR-003, FR-018). A read that fails throws
@@ -1668,6 +1703,10 @@ export class RfqService {
     // Feature 155 (FR-030) — computed for the admin reply only; the customer
     // path never reads the catalogue for it (threat S7).
     const minimumWarnings = forAdmin ? await this.#minimumWarnings(items, rfq.salesChannelId) : [];
+    // Issue #3558 — both replies: the seller sets the variant, the customer reads why they wait.
+    const variantCodes = COMPLETABLE_STATUSES.has(rfq.status)
+      ? await quoteLineVariantCodes(this.deps.catalogProducts, items)
+      : new Map<string, never>();
 
     let comparison: RfqComparisonAgainstLastSeen | null = null;
     if (rfq.awaitingCustomerRevisionAcceptance) {
@@ -1714,6 +1753,7 @@ export class RfqService {
         : {}),
       status: rfq.status,
       awaitingCustomerRevisionAcceptance: rfq.awaitingCustomerRevisionAcceptance,
+      awaitingSeller: variantCodes.size > 0,
       currentRevisionNumber: rfq.currentRevisionNumber,
       lastCustomerSeenRevisionNumber: rfq.lastCustomerSeenRevisionNumber,
       headerNote: rfq.headerNote ?? null,
@@ -1737,6 +1777,7 @@ export class RfqService {
           productSlug: it.productSlug ?? null,
           variantId: it.variantId ?? null,
           variantLabel: it.variantLabel ?? null,
+          needsVariant: variantCodes.has(it.id),
           quantity: it.quantity,
           desiredUnitPrice: it.desiredUnitPrice != null ? Number(it.desiredUnitPrice) : null,
           agreedUnitPrice: it.agreedUnitPrice != null ? Number(it.agreedUnitPrice) : null,

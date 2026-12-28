@@ -18,6 +18,9 @@ import {
   type ReturnsMaintenanceJobDeps,
 } from './workers/returns-maintenance-worker.js';
 import { startReturnsHousekeeping, type ReturnsHousekeepingJobDeps } from './workers/returns-housekeeping-worker.js';
+import { REIMBURSEMENT_BELL_SCOPE_REASON, ReimbursementBell } from './services/reimbursement-bell.js';
+import { REIMBURSEMENT_DEADLINES_SCOPE_REASON, ReimbursementDeadlines } from './services/reimbursement-deadlines.js';
+import { createFreeReturnDaysResolver } from './services/withdrawal-classifier.js';
 import type {
   AdminI18nTranslatePort,
   AdminNotificationRecordPort,
@@ -33,6 +36,8 @@ import type {
   CreditTopupReadPort,
   IssuedCorrectionReadPort,
   PaymentRefundRecordReadPort,
+  PaymentRefundRouteReadPort,
+  WithdrawalFunctionReadPort,
   UnfinishedSettlementReadPort,
   InvoiceReadPort,
   CustomerAccountReadPort,
@@ -114,6 +119,7 @@ import {
 } from './services/guest/guest-erasure.js';
 import { trackingUrlOf } from './services/notifications/customer-message.js';
 import { createDebitNoteEmail } from './services/debit-note-email.js';
+import { ReturnStatusGraphService } from './services/return-status-graph-service.js';
 import { ReturnCaseScope } from './services/return-case-scope.js';
 import { ReturnsNotificationDispatch, type ReturnsNotificationJob } from './services/notifications/dispatch.js';
 import { createNewCaseRecipientResolver } from './services/notifications/recipients.js';
@@ -143,6 +149,10 @@ import {
   RETURNS_MERGE_PARTICIPATION_KEY,
   ReturnsOrganizationMergeParticipant,
 } from './merge/organization-merge-participant.js';
+import { WithdrawalFunctionReadService } from './services/withdrawal-function-read-port.js';
+import { RETURNS_REFUND_ACCOUNT_SCOPE_REASON, ReturnRefundAccountService } from './services/return-refund-account-service.js';
+import { createShopContactReader } from './services/notifications/shop-contact.js';
+import { refundDetailsAsked } from './services/refund-details-asked.js';
 import { RETURNS_ACKNOWLEDGEMENT_SCOPE_REASON, WithdrawalAcknowledgementService } from './services/withdrawal-acknowledgement-service.js';
 
 /**
@@ -394,6 +404,11 @@ export function registerModule(ctx: ModuleContext): void {
           enqueueNotification: enqueueAfterCommit(ctx, () => cradle().returnsNotificationProducer),
           adminUsers: lazyPort<AdminUserReadPort>(ctx, 'adminUserReadPort'),
           customers: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
+          refundDetails: refundDetailsAsked({
+            isPresent: () => effectiveState.isPresent('payments'),
+            routes: lazyPort<PaymentRefundRouteReadPort>(ctx, 'paymentRefundRouteReadPort'),
+            log: ctx.log,
+          }),
           // 180 phase B — a no-order line's product (R-17) and the attachments' bytes
           // (R-12). Both owners are non-deactivatable.
           catalog: lazyPort<CatalogProductAvailabilityPort>(ctx, 'catalogProductAvailabilityPort'),
@@ -518,6 +533,7 @@ export function registerModule(ctx: ModuleContext): void {
           bundle: (key, language) =>
             lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translate('returns', key, language),
           storefrontOrigin: returnsStorefrontOrigin,
+          shopContact: createShopContactReader(settings),
           adminBaseUrl: configuredAdminBaseUrl(),
           log: (message, context) => ctx.log.warn(context, message),
         });
@@ -629,13 +645,37 @@ export function registerModule(ctx: ModuleContext): void {
         }),
       )
       .singleton(),
+    // Issue #905 — the hourly passes: acknowledgements that did not go out, then the refund deadlines of
+    // consumers who withdrew: earlier cases first, then the bell.
     returnsHousekeepingDeps: ctx
-      .asFunction(({ emFactory, returnsAdminBell, returnsNotificationDispatch }: ReturnsCradle): ReturnsHousekeepingJobDeps => {
+      .asFunction(({ emFactory, commandBus, returnsAdminBell, returnsNotificationDispatch }: ReturnsCradle): ReturnsHousekeepingJobDeps => {
         const acknowledgements = new WithdrawalAcknowledgementService({
           emFactory,
           acknowledge: (returnCaseId) => returnsNotificationDispatch.acknowledge(returnCaseId),
           bell: returnsAdminBell,
           log: ctx.log,
+        });
+        const settings = lazyPort<ReturnsModuleOptions['settingsService']>(ctx, 'settingsReadPort');
+        const shared = {
+          emFactory,
+          graph: new ReturnStatusGraphService(emFactory, commandBus),
+          resolveTimeZone: createReturnsTimeZoneResolver(settings),
+          log: ctx.log,
+        };
+        const refundAccounts = new ReturnRefundAccountService({ emFactory, commandBus, graphService: shared.graph });
+        const deadlines = new ReimbursementDeadlines({
+          ...shared,
+          commandBus,
+          orderContext: lazyPort<OrderReturnContextPort>(ctx, 'orderReturnContextPort'),
+          organizationDetails: lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
+          resolveFreeReturnDays: createFreeReturnDaysResolver(settings),
+        });
+        const bell = new ReimbursementBell({
+          ...shared,
+          isPresent: () => effectiveState.isPresent('admin_notifications'),
+          adminUsers: lazyPort<AdminUserReadPort>(ctx, 'adminUserReadPort'),
+          permissions: lazyPort<PermissionReadPort>(ctx, 'permissionService'),
+          notifications: lazyPort<AdminNotificationRecordPort<EntityManager>>(ctx, 'adminNotificationRecordPort'),
         });
         return {
           isPresent: () => effectiveState.isPresent('returns'),
@@ -644,6 +684,13 @@ export function registerModule(ctx: ModuleContext): void {
               scopeReason: RETURNS_ACKNOWLEDGEMENT_SCOPE_REASON,
               hasWork: (now) => acknowledgements.hasUnsent(now),
               run: (now) => acknowledgements.resend(now),
+            },
+            { scopeReason: REIMBURSEMENT_DEADLINES_SCOPE_REASON, hasWork: () => deadlines.hasUncounted(), run: (now) => deadlines.run(now) },
+            { scopeReason: REIMBURSEMENT_BELL_SCOPE_REASON, hasWork: (now) => bell.hasDue(now), run: (now) => bell.run(now) },
+            {
+              scopeReason: RETURNS_REFUND_ACCOUNT_SCOPE_REASON,
+              hasWork: (now) => refundAccounts.hasExpired(now),
+              run: (now) => refundAccounts.clearExpired(now, ctx.log),
             },
           ],
           log: ctx.log,
@@ -731,6 +778,21 @@ export function registerModule(ctx: ModuleContext): void {
               invoices: lazyPort<InvoiceReadPort>(ctx, 'invoiceReadPort'),
             }),
           ),
+      )
+      .singleton(),
+  );
+
+  // Issue #905 — where a consumer withdraws from an order, for `orders`' confirmation e-mail.
+  ctx.di.providePort<WithdrawalFunctionReadPort>(
+    'withdrawalFunctionReadPort',
+    ctx
+      .asFunction(
+        ({ returnsStorefrontOrigin }: ReturnsCradle) =>
+          new WithdrawalFunctionReadService({
+            orderContext: lazyPort<OrderReturnContextPort>(ctx, 'orderReturnContextPort'),
+            organizationDetails: lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
+            storefrontOrigin: returnsStorefrontOrigin,
+          }),
       )
       .singleton(),
   );

@@ -1,6 +1,8 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { FilterQuery } from '@mikro-orm/core';
+import { reimbursementOf, reimbursementWhere, payoutsPending } from './return-reimbursement-service.js';
 import type {
+  ReimbursementFilter,
   AdminUserReadPort,
   AdminReturnRow,
   AdminReturnsListQuery,
@@ -45,11 +47,17 @@ export class ReturnListService {
 
     const page = query.page ?? 1;
     const pageSize = query.pageSize ?? DEFAULT_PAGE_SIZE;
-    const [field, dir] = (query.sort ?? (query.correction ? 'submittedAt:asc' : 'submittedAt:desc')).split(':') as [string, 'asc' | 'desc'];
-    // The corrections to issue (issue #3412) wait longest first.
+    const [field, dir] = (
+      query.sort ?? (query.reimbursement ? 'reimbursementDueAt:asc' : query.correction ? 'submittedAt:asc' : 'submittedAt:desc')
+    ).split(':') as [string, 'asc' | 'desc'];
+    // The corrections to issue (issue #3412) wait longest first; the withdrawals to reimburse (issue #905), by their deadline.
     // `id` breaks ties in the key's direction so offset pages never repeat or
     // skip a case sharing the sort key (issue #1760).
-    const orderBy = field === 'rmaNumber' ? { rmaNumber: dir, id: dir } : { submittedAt: dir, id: dir };
+    const orderBy = field === 'rmaNumber'
+        ? { rmaNumber: dir, id: dir }
+        : field === 'reimbursementDueAt'
+          ? { reimbursementDueAt: `${dir} nulls last` as const, id: dir }
+          : { submittedAt: dir, id: dir };
 
     const [cases, total] = await em.findAndCount(ReturnCase, where, {
       orderBy,
@@ -61,6 +69,12 @@ export class ReturnListService {
     // 180 D-3 — the first line's name and the line count, one read for the page.
     const lines = await caseLinesOf(em, cases.map((rc) => rc.id));
     const toIssue = await correctionsToIssue(em, cases.map((rc) => rc.id));
+    const toPayOut = await payoutsPending(em, cases.map((rc) => rc.id));
+    const now = new Date();
+    const deadlineOf = (rc: ReturnCase) => {
+      const reimbursement = reimbursementOf(rc, { payoutPending: toPayOut.has(rc.id), closed: graph.isTerminal(rc.statusCode), now });
+      return reimbursement ? { reimbursement } : {};
+    };
     const rows: AdminReturnRow[] = cases.map((rc) => ({
       id: rc.id,
       rmaNumber: rc.rmaNumber ?? null,
@@ -82,6 +96,7 @@ export class ReturnListService {
       organizationName: null,
       authorizedBy: authorizers.get(rc.id) ?? null,
       ...(toIssue.has(rc.id) ? { correctionToIssue: true as const } : {}),
+      ...deadlineOf(rc),
     }));
 
     return { rows, total, counts: await this.statusCounts() };
@@ -141,6 +156,11 @@ export class ReturnListService {
     if (query.origin === 'guest') Object.assign(where, { customerAccountId: null });
     // Issue #3412 — the ids go back into the tenant-filtered list query, as below.
     if (query.correction === 'to_issue') Object.assign(where, { id: { $in: [...(await correctionsToIssue(this.deps.emFactory()))] } });
+    if (query.reimbursement) {
+      const terminalCodes = (await this.deps.graphService.loadGraph()).terminalCodes();
+      const states = query.reimbursement.split(',') as ReimbursementFilter[];
+      Object.assign(where, await reimbursementWhere(this.deps.emFactory(), states, { terminalCodes, now: new Date() }));
+    }
     if (query.rmaNumber) Object.assign(where, { rmaNumber: { $ilike: `%${escapeLikePattern(query.rmaNumber)}%` } });
     if (query.q) {
       const q = query.q.trim();

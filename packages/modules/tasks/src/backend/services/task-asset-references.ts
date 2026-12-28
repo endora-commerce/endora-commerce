@@ -73,6 +73,7 @@ export function taskAttachmentReferenceDescriptor(
         kind: 'task_attachment',
         entityId: row.id,
         label: `Task ${row.number}`,
+        message: { key: 'assetReferences.task', params: { number: row.number } },
       }));
     },
     readerRestriction: taskAttachmentReaderRestriction(emFactory, restriction),

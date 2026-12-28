@@ -220,19 +220,19 @@ export function RfqDraftView(props: {
 
           {items.map((line) => (
             <DraftLine
-              key={line.productId}
+              key={`${line.productId}:${line.variantId ?? ''}`}
               line={line}
               t={t}
               locale={props.locale}
               minimum={minimums[line.slug] ?? null}
               proposalsAllowed={proposalsAllowed}
               onQty={(q): void =>
-                setItems(setRfqDraftQuantity(line.productId, q, minimums[line.slug] ?? null))
+                setItems(setRfqDraftQuantity(line.productId, q, minimums[line.slug] ?? null, line.variantId))
               }
               onProposedPrice={(p): void =>
-                setItems(setRfqDraftProposedPrice(line.productId, p))
+                setItems(setRfqDraftProposedPrice(line.productId, p, line.variantId))
               }
-              onRemove={(): void => setItems(removeRfqDraftItem(line.productId))}
+              onRemove={(): void => setItems(removeRfqDraftItem(line.productId, line.variantId))}
             />
           ))}
 
@@ -309,6 +309,7 @@ export function buildSubmitItems(
 ): CreateRfqLine[] {
   return items.map((i) => ({
     productId: i.productId,
+    ...(i.variantId ? { variantId: i.variantId } : {}),
     quantity: i.quantity,
     ...(proposalsAllowed && i.proposedUnitPrice != null
       ? { desiredUnitPrice: i.proposedUnitPrice }
@@ -428,7 +429,7 @@ export function DraftLine({
   const below = floor > 1 && line.quantity < floor;
   const belowText = below ? belowMinimumText({ belowMinimum: { kind: 'pieces', minimum: floor } }, locale, translate) : null;
   const statement = !below ? minimumStatement({ minOrderQuantity: minimum }, null, locale, translate) : null;
-  const belowId = `rfq-line-${line.productId}-minimum`;
+  const belowId = `rfq-line-${line.variantId ?? line.productId}-minimum`;
   const [qtyText, setQtyText] = useState<string | null>(null);
   return (
     <div className="grid grid-cols-[56px_1fr_130px_140px_120px_28px] items-center gap-[14px] border-b border-line px-[22px] py-[14px] last:border-b-0 max-[720px]:grid-cols-[56px_1fr_auto]">
@@ -446,7 +447,7 @@ export function DraftLine({
       <div className="flex min-w-0 flex-col gap-[2px]">
         {line.slug ? (
           <LocalizedAnchor
-            href={`/p/${encodeURIComponent(line.slug)}`}
+            href={`/p/${encodeURIComponent(line.slug)}${line.variantSku ? `?variant=${encodeURIComponent(line.variantSku)}` : ''}`}
             className="line-clamp-2 text-[14px] font-semibold leading-[1.3] text-fg no-underline hover:underline"
           >
             {line.name}
@@ -456,6 +457,9 @@ export function DraftLine({
             {line.name}
           </span>
         )}
+        {line.variantSku ? (
+          <span className="truncate font-mono text-[11px] text-muted">{line.variantSku}</span>
+        ) : null}
         <span className="text-[11px] text-muted">
           {line.unitPrice
             ? `${formatMoney(line.unitPrice.amount, line.unitPrice.currency, locale, { unitPrice: true })} ${t.net}`

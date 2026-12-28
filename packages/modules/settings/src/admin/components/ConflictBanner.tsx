@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
+import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { Alert, AlertDescription, Button } from '@endora-commerce/admin-kit/ui';
 interface Props {
-  message?: string;
+  message: string;
   onRefresh: () => void;
 }
 
@@ -11,15 +12,13 @@ interface Props {
  * to refresh and retry — matches the pattern used in feature 003 governance.
  */
 export function ConflictBanner({ message, onRefresh }: Props): ReactNode {
+  const t = useTranslation('settings');
   return (
     <Alert className="border-amber-300 bg-amber-50 text-amber-900">
       <AlertDescription className="flex items-center justify-between gap-4">
-        <span>
-          {message ??
-            'Someone else changed this setting since you opened it. Refresh to load the latest value, then re-apply your edit.'}
-        </span>
+        <span>{message}</span>
         <Button variant="outline" size="sm" onClick={onRefresh}>
-          Refresh
+          {t('conflict.refresh')}
         </Button>
       </AlertDescription>
     </Alert>

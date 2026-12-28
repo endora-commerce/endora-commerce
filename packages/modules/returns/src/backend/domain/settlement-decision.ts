@@ -172,6 +172,8 @@ export function refundStatementRefused(
     | 'case_open'
     | 'before_request'
     | 'already_stated'
+    | 'no_payout_due'
+    | 'gateway_asked'
     | 'reported_after_statement',
   refund: Pick<RefundUnconfirmed, 'amount' | 'reported'> | null = null,
   more: Record<string, string> = {},

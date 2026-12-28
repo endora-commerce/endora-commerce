@@ -183,7 +183,7 @@ tab's button and on its panel, and the check lists every contributed tab with it
 
 Contributed tabs appear together, in one run, at the slot the host chose (the table under *Which
 screens take tabs*): by default after the host's content tabs and before its audit-trail tab
-(*History*, *Activity*), which stays last. Within the run they are ordered by `weight`, then by
+(*History*, *Activity*), which stays last (on the customer page both do, *Activity* and then *History*). Within the run they are ordered by `weight`, then by
 module id. A strip with many tabs scrolls; no host caps the number.
 
 ### Presence {#presence}

@@ -65,11 +65,26 @@ export class ReturnCase {
     | 'debitNoteId'
     | 'debitNoteNumber'
     | 'withdrawalReceivedAt'
+    | 'withdrawalReceivedNote'
+    | 'withdrawnBeforeCompletion'
+    | 'reimbursementDueAt'
+    | 'reimbursementNotifiedState'
+    | 'goodsReceivedAt'
+    | 'returnProofAt'
+    | 'reimbursementExcludedAt'
+    | 'reimbursementExcludedReason'
+    | 'reimbursementExcludedByAdminUserId'
     | 'alternativeConsentResolution'
     | 'alternativeConsentAt'
     | 'alternativeConsentNote'
     | 'alternativeConsentByAdminUserId'
     | 'alternativeConsentSource'
+    | 'refundAccountNumber'
+    | 'refundAccountRejected'
+    | 'refundMethodConsentAt'
+    | 'refundMethodConsentSource'
+    | 'refundMethodConsentNote'
+    | 'refundMethodConsentByAdminUserId'
     | 'createdAt'
     | 'updatedAt';
 
@@ -261,10 +276,52 @@ export class ReturnCase {
 
   /**
    * When the trader received the consumer's withdrawal (design D2): the moment
-   * the case was filed, on a consumer withdrawal; `null` on any other case.
+   * the case was filed, or an earlier one an operator set, on a consumer
+   * withdrawal; `null` on any other case.
    */
   @Property({ type: 'datetime', nullable: true })
   withdrawalReceivedAt?: Date | null;
+
+  /** How it is known that the withdrawal came before the case was filed. */
+  @Property({ type: 'text', nullable: true })
+  withdrawalReceivedNote?: string | null;
+
+  /**
+   * The last instant to reimburse the withdrawal, counted from
+   * `withdrawalReceivedAt` (`domain/reimbursement-deadline.ts`).
+   */
+  @Property({ type: 'datetime', nullable: true })
+  reimbursementDueAt?: Date | null;
+
+  /** What the admin bell last said about the deadline (`ReimbursementAlert`), so it says each thing once. */
+  @Property({ type: 'string', length: 16, nullable: true })
+  reimbursementNotifiedState?: string | null;
+
+  /** When the goods came back: the case first entered `received`, or an inbound shipment was received. Never cleared. */
+  @Property({ type: 'datetime', nullable: true })
+  goodsReceivedAt?: Date | null;
+
+  /** When the first inbound shipment with a tracking reference was recorded: the proof that the goods were sent back. */
+  @Property({ type: 'datetime', nullable: true })
+  returnProofAt?: Date | null;
+
+  /**
+   * A consumer withdrawal filed before the order entered its completing status
+   * (issue #905). The goods may never have left the shop, so the deadline to
+   * reimburse does not wait for them. Fixed at filing.
+   */
+  @Property({ type: 'boolean', default: false })
+  withdrawnBeforeCompletion: boolean = false;
+
+  /** An operator took the case out of the deadline; the three are set and cleared together. */
+  @Property({ type: 'datetime', nullable: true })
+  reimbursementExcludedAt?: Date | null;
+
+  @Property({ type: 'text', nullable: true })
+  reimbursementExcludedReason?: string | null;
+
+  @Property({ type: 'uuid', nullable: true })
+  reimbursementExcludedByAdminUserId?: string | null;
 
   /**
    * The consumer's consent to settle the withdrawal otherwise than by a refund
@@ -285,6 +342,31 @@ export class ReturnCase {
 
   @Property({ type: 'string', length: 32, nullable: true })
   alternativeConsentSource?: AlternativeConsentSource | null;
+
+  /**
+   * Issue #905 — the IBAN a consumer's refund goes to when their payment cannot be returned the way
+   * it came. Personal data: read in full only through `ReturnRefundAccountService.read`.
+   */
+  @Property({ type: 'text', nullable: true })
+  refundAccountNumber?: string | null;
+
+  /** `true` = the number sent with the withdrawal was no valid one and was not kept. */
+  @Property({ type: 'boolean', nullable: true })
+  refundAccountRejected?: boolean | null;
+
+  /** The consumer's consent to a transfer to that account; `null` = none is on record. */
+  @Property({ type: 'datetime', nullable: true })
+  refundMethodConsentAt?: Date | null;
+
+  @Property({ type: 'string', length: 32, nullable: true })
+  refundMethodConsentSource?: AlternativeConsentSource | null;
+
+  /** The operator's evidence, for a consent given outside the storefront. */
+  @Property({ type: 'text', nullable: true })
+  refundMethodConsentNote?: string | null;
+
+  @Property({ type: 'uuid', nullable: true })
+  refundMethodConsentByAdminUserId?: string | null;
 
   // --- `specs/180-off-platform-complaints/` phase B (data-model §2.1) ---------
 
