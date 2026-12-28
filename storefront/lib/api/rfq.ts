@@ -44,6 +44,8 @@ export interface RfqItem {
   productSlug: string | null;
   variantId: string | null;
   variantLabel: string | null;
+  /** Issue #3558 — the seller still has to set this line's variant; absent on an older backend. */
+  needsVariant?: boolean;
   quantity: number;
   desiredUnitPrice: number | null;
   agreedUnitPrice: number | null;
@@ -135,6 +137,8 @@ export interface RfqDetail {
   customerAccountId: string;
   status: RfqStatus;
   awaitingCustomerRevisionAcceptance: boolean;
+  /** Issue #3558 — a line has `needsVariant`: the quote cannot be ordered until the seller sets it. */
+  awaitingSeller?: boolean;
   currentRevisionNumber: number;
   lastCustomerSeenRevisionNumber: number;
   headerNote: string | null;

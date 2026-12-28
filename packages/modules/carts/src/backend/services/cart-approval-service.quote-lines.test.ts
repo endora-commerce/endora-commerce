@@ -53,7 +53,7 @@ function harness(sourceQuoteRequestId: string | null, lineQuoteRequestId: string
     {} as CartAuditService,
     { can: vi.fn(async () => false), rolesHolding: vi.fn() } as never,
     {} as never,
-    {} as never,
+    { findByIds: async () => [], listVariantsByProductIds: async () => [] } as never,
     {} as never,
     availability as never,
     // The Command Bus: these cases are refused before the submission's Command.

@@ -128,6 +128,8 @@ describe('product feeds — admin CRUD [contract]', () => {
     expect(body.data.issuedToken.url).toContain(body.data.issuedToken.token);
     expect(body.data.feed['name']).toBe('Created feed');
     expect(body.data.feed['enabled']).toBe(true);
+    expect(body.data.feed['earlyRunOnChange']).toBe(false);
+    expect(body.data.feed['waitingChange']).toBeNull();
 
     // Reading it back DOES return the link again. This inverts the original
     // FR-046 reading, deliberately: the token is now stored encrypted at rest
@@ -354,6 +356,17 @@ describe('product feeds — admin CRUD [contract]', () => {
       expect(feed['enabled']).toBe(false);
       expect(feed['name']).toBe('Mutable feed');
       expect(Number(feed['version'])).toBe(beforeVersion + 1);
+    });
+
+    it('switches early runs on, and a later edit of something else leaves them on (issue #439)', async () => {
+      const patch = async (payload: Record<string, unknown>) => {
+        const res = await h.app.inject({ method: 'PATCH', url: `/api/v1/admin/product-feeds/${feedId}`, ...ADMIN, payload });
+        expect(res.statusCode, res.body).toBe(200);
+        return (res.json() as { data: Record<string, unknown> }).data;
+      };
+      expect((await patch({ earlyRunOnChange: true }))['earlyRunOnChange']).toBe(true);
+      expect((await patch({ name: 'Mutable feed' }))['earlyRunOnChange']).toBe(true);
+      expect((await patch({ earlyRunOnChange: false }))['earlyRunOnChange']).toBe(false);
     });
 
     it('duplicates into an independent feed with its OWN token (FR-022)', async () => {

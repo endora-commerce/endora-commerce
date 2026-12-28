@@ -437,7 +437,14 @@ describe('stock shared by the variants of a product (issue #3558) [integration]'
 
     it('leaves the reservation of a line without a variant on the product row, and releases it there', async () => {
       const { warehouse, shirt } = await shelf(10);
-      await order(shirt, [{ variantId: null, quantity: 2 }]);
+      await order(shirt, [{ variantId: shirt.red, quantity: 2 }]);
+      // Placement asks for a variant now; an order placed before that has none on its line and its reservation.
+      await sql(
+        `update stock_allocations set variant_id = null
+          where order_item_id in (select id from order_items where product_id = ?)`,
+        [shirt.id],
+      );
+      await sql(`update order_items set variant_id = null where product_id = ?`, [shirt.id]);
       await setStock(shirt, warehouse.id, shirt.red, 3);
       expect((await levels(shirt))[0]).toEqual({ variant: 'product', on_hand: 10, reserved: 2 });
       await release(shirt);
@@ -519,18 +526,18 @@ describe('stock shared by the variants of a product (issue #3558) [integration]'
       expect((await roster(shirt)).cumulativeOnHand).toBe(4);
     });
 
-    it('sells nothing to a line without a variant, as the shop shows, and everything again once the stock is shared', async () => {
+    it('has nothing for a line without a variant nor for one with no stock, as the shop shows, and everything again once the stock is shared', async () => {
       const { warehouse, shirt } = await shelf(5);
       await setStock(shirt, warehouse.id, shirt.red, 0);
       expect(await available(shirt, null, warehouse.id)).toBe(0);
-      await basket(shirt, [{ variantId: null, quantity: 1 }]);
+      await basket(shirt, [{ variantId: shirt.red, quantity: 1 }]);
       const refused = await place();
       expect(refused.statusCode, refused.body).toBe(409);
       expect((await levels(shirt))[0]).toEqual({ variant: 'product', on_hand: 5, reserved: 0 });
 
       await share(shirt, [{ warehouseId: warehouse.id, onHand: 5 }]);
       expect(await available(shirt, null, warehouse.id)).toBe(5);
-      await order(shirt, [{ variantId: null, quantity: 1 }]);
+      await order(shirt, [{ variantId: shirt.red, quantity: 1 }]);
     });
 
     it('leaves a reservation it moved alone when a stock synchronisation completes beside it', async () => {

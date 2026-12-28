@@ -19,6 +19,7 @@
   "errors.CART_COUPON_REJECTED.wrong_channel": "Ten kupon nie obowiązuje w tym kanale sprzedaży.",
   "errors.CART_COUPON_REJECTED.wrong_customer_group": "Ten kupon nie jest dostępny dla Twojej grupy klientów.",
   "errors.CART_COUPON_REJECTED.wrong_organization": "Ten kupon nie jest dostępny dla Twojej organizacji.",
+  "errors.CART_COUPON_REJECTED.usage_limit_reached": "Ten kupon został już wykorzystany maksymalną liczbę razy.",
   "errors.CART_COUPON_REJECTED.coupon_format_invalid": "Kody kuponów mogą zawierać tylko duże litery, cyfry, '-' i '_'.",
 
   "lines.unavailable.out_of_stock": "Brak na stanie.",
@@ -46,6 +47,8 @@
   "dropped.out_of_stock": "Pominięto — produkt jest niedostępny w magazynie.",
   "dropped.no_price_in_customer_list": "Pominięto — brak ceny dla Twojego konta.",
   "dropped.composite_product": "Pominięto — to zestaw. Dodaj go ze strony produktu.",
+  "dropped.variant_required": "Pominięto, bo nie wybrano wariantu. Wybierz go na stronie produktu.",
+  "dropped.variant_unavailable": "Pominięto, bo ten wariant nie jest już dostępny. Wybierz inny na stronie produktu.",
   "dropped.removed_by_conversion": "Pominięto podczas konwersji.",
   "dropped.banner.heading": "Niektóre pozycje zostały pominięte",
   "dropped.banner.intro": "Następujące produkty nie zostały dodane, ponieważ:",
@@ -215,5 +218,14 @@
   "approvalLimit.amountInvalid": "Wpisz kwotę większą od zera, z najwyżej dwoma miejscami po przecinku.",
   "approvalLimit.currencyRequired": "Wybierz walutę.",
   "approvalLimit.loadError": "Nie udało się wczytać limitu akceptacji.",
-  "approvalLimit.retry": "Spróbuj ponownie"
+  "approvalLimit.retry": "Spróbuj ponownie",
+
+  "droppedLine.not_purchasable": "Tego produktu nie można tu kupić",
+  "droppedLine.out_of_stock": "Brak w magazynie",
+  "droppedLine.no_price_in_customer_list": "Brak ceny dostępnej dla Ciebie",
+  "droppedLine.removed_by_conversion": "Nie udało się przenieść do koszyka",
+  "droppedLine.below_minimum": "Poniżej minimalnej ilości zamówienia (minimum {minimum})",
+  "droppedLine.composite_product": "To zestaw — dodaj go ze strony produktu",
+  "droppedLine.variant_required": "Ten produkt ma warianty — wybierz jeden na jego stronie",
+  "droppedLine.variant_unavailable": "Wybrany wariant nie jest już dostępny"
 }

@@ -25,6 +25,7 @@ interface CartAnswer {
   approvalStatus: string;
   primaryCta: string;
   approvalLimit: { amount: number; currency: string } | null;
+  couponDroppedThisRead: { code: string; reason: string } | null;
   items: Array<{ id: string; quantity: number }>;
   grandTotal: { amount: number };
 }
@@ -42,7 +43,7 @@ describe('carts — automatic approval of a cart up to the organization limit', 
   const sql = <T = Record<string, unknown>>(query: string, params: unknown[] = []): Promise<T[]> =>
     h.em().getConnection().execute(query, params) as Promise<T[]>;
 
-  type Who = 'member' | 'trusted' | 'approver' | 'operator';
+  type Who = 'member' | 'trusted' | 'approver' | 'boundApprover' | 'operator';
   function call(who: Who, method: 'GET' | 'POST' | 'PUT' | 'PATCH', url: string, payload?: Record<string, unknown>) {
     const cookie = who === 'operator' ? 'stub-admin-session' : org.actors[who]!.cookie;
     return h.app.inject({
@@ -80,8 +81,14 @@ describe('carts — automatic approval of a cart up to the organization limit', 
     });
   const approve = (cartId: string) => ok(call('approver', 'POST', `/api/v1/organization/carts/${cartId}/approve`, {}));
   const submit = () => call('member', 'POST', '/api/v1/cart/submit-for-approval');
+  /** How often the cart was sent to its approvers; each gets a message of their own. */
   const asked = (cartId: string) =>
-    mailer.sent.filter((m) => m.meta?.['cartId'] === cartId && m.meta['kind'] === 'cart_approval_requested').length;
+    mailer.sent.filter(
+      (m) =>
+        m.meta?.['cartId'] === cartId &&
+        m.meta['kind'] === 'cart_approval_requested' &&
+        m.to === org.actors['approver']!.email,
+    ).length;
   const history = (cartId: string, action: string) =>
     sql<{ actor: string; from: string | null; to: string | null; metadata: Record<string, unknown> }>(
       `select "actor_type" as "actor", "from_state" as "from", "to_state" as "to", "metadata"
@@ -100,6 +107,8 @@ describe('carts — automatic approval of a cart up to the organization limit', 
       [org.organizationId],
     );
 
+  const expireCoupon = () => sql(`update "promotions" set "valid_until" = '2020-01-01' where "id" = ?`, [promotionId]);
+
   /** A basket of one line; answers it as the buyer reads it. */
   async function basket(who: 'member' | 'trusted' = 'member'): Promise<CartAnswer> {
     await emptyCustomerBasket(h, { customerAccountId: org.actors[who]!.id, salesChannelId: channelId });
@@ -117,6 +126,8 @@ describe('carts — automatic approval of a cart up to the organization limit', 
         member: 'member',
         trusted: { permissions: ['carts.create', 'carts.edit', 'carts.order_without_approval', 'orders.place'] },
         approver: 'administrator',
+        // Approves carts, and their own need approval.
+        boundApprover: { permissions: ['carts.create', 'carts.edit', 'carts.approve', 'orders.place'] },
       },
     });
     addressId = (
@@ -183,6 +194,19 @@ describe('carts — automatic approval of a cart up to the organization limit', 
       expect(await refused(call('member', 'PUT', LIMIT, { limit: null }))).toMatchObject(expected);
     });
 
+    it('is read, and not set, by an approver whose own carts need approval', async () => {
+      await setLimit(100);
+      expect(await ok(call('boundApprover', 'GET', LIMIT))).toMatchObject({ limit: { amount: 100, currency: 'PLN' } });
+      for (const limit of [{ amount: 1_000_000, currency: 'PLN' }, null]) {
+        expect(await refused(call('boundApprover', 'PUT', LIMIT, { limit }))).toMatchObject({
+          status: 403,
+          code: ERROR_CODES.ORGANIZATION_PERMISSION_REQUIRED,
+          details: { permission: 'carts.order_without_approval' },
+        });
+      }
+      expect(await ok(call('approver', 'GET', LIMIT))).toMatchObject({ limit: { amount: 100, currency: 'PLN' } });
+    });
+
     it.each([
       { amount: 0, currency: 'PLN' },
       { amount: -5, currency: 'PLN' },
@@ -206,6 +230,14 @@ describe('carts — automatic approval of a cart up to the organization limit', 
       expect(await ok(call('operator', 'GET', url))).toMatchObject({ limit });
       expect(await ok(call('approver', 'GET', LIMIT))).toMatchObject({ limit });
       expect((await platformAudit()).at(-1)).toMatchObject({ member: null, operator: expect.any(String) as string });
+      const page = (await call('operator', 'GET', `/api/v1/admin/organizations/${org.organizationId}/history`)).json() as {
+        data: Array<{ action: string; actor: { kind: string }; after: unknown }>;
+      };
+      expect(page.data[0]).toMatchObject({
+        action: 'cart.approval_limit_set',
+        actor: { kind: 'admin' },
+        after: { changedFields: ['amount', 'currency'] },
+      });
       for (const id of [randomUUID(), 'not-an-id']) {
         expect(await refused(call('operator', 'GET', `/api/v1/admin/organizations/${id}/cart-approval-limit`))).toMatchObject({
           status: 404,
@@ -282,10 +314,15 @@ describe('carts — automatic approval of a cart up to the organization limit', 
     await setLimit(discounted.grandTotal.amount);
     expect(await readCart()).toMatchObject({ primaryCta: 'checkout' });
 
-    await sql(`update "promotions" set "valid_until" = '2020-01-01' where "id" = ?`, [promotionId]);
-    expect(await refused(place())).toMatchObject({ status: 409 });
+    await expireCoupon();
+    expect(await refused(place())).toMatchObject({ status: 409, code: ERROR_CODES.ORDER_CART_APPROVAL_REQUIRED });
     expect(await stored(id)).toMatchObject({ status: 'active' });
-    expect(await readCart()).toMatchObject({ approvalStatus: 'not_required', primaryCta: 'submit_for_approval' });
+    // The cart page tells both: the coupon came off, and approval is needed.
+    expect(await readCart()).toMatchObject({
+      approvalStatus: 'not_required',
+      primaryCta: 'submit_for_approval',
+      couponDroppedThisRead: { code: CODE, reason: 'expired' },
+    });
     expect(await refused(place())).toMatchObject({ code: ERROR_CODES.ORDER_CART_APPROVAL_REQUIRED });
     expect(asked(id)).toBe(0);
   });
@@ -351,9 +388,52 @@ describe('carts — automatic approval of a cart up to the organization limit', 
       expect((await submit()).statusCode).toBe(200);
       await approve(id);
       await setLimit(grandTotal.amount);
-      await sql(`update "promotions" set "valid_until" = '2020-01-01' where "id" = ?`, [promotionId]);
+      await expireCoupon();
       expect(await readCart()).toMatchObject({ approvalStatus: 'not_required', primaryCta: 'checkout' });
       expect(asked(id)).toBe(1);
+    });
+
+    async function approvedWithCoupon(): Promise<{ id: string; net: number }> {
+      const { id, grandTotal } = await basket();
+      await ok(call('member', 'POST', '/api/v1/cart/coupon', { code: CODE }));
+      expect((await submit()).statusCode).toBe(200);
+      await approve(id);
+      return { id, net: grandTotal.amount };
+    }
+
+    it('a coupon that stopped counting before the order: the limit covers the cart, and the buyer orders at the new total', async () => {
+      const { id, net } = await approvedWithCoupon();
+      await setLimit(net);
+      await expireCoupon();
+      const refusal = await refused(place());
+      expect(refusal).toMatchObject({
+        status: 409,
+        code: ERROR_CODES.ORDER_COUPON_REMOVED,
+        details: { couponCode: CODE, reason: 'expired', cartId: id },
+      });
+      expect(await stored(id)).toEqual({ status: 'active', approval: 'not_required' });
+
+      const placed = await place();
+      expect(placed.statusCode, placed.body).toBe(201);
+      const { total } = refusal.details as { total: string };
+      expect(
+        await sql(`select "total"::numeric(14,2)::text as "total" from "orders" where "id" = (select "completed_order_id" from "carts" where "id" = ?)`, [id]),
+      ).toEqual([{ total: Number(total).toFixed(2) }]);
+      expect(await history(id, 'approval_auto_granted')).toHaveLength(1);
+      expect(asked(id)).toBe(1);
+    });
+
+    it('a coupon that stopped counting before the order: above the limit the cart goes back to its approver', async () => {
+      const { id, net } = await approvedWithCoupon();
+      await setLimit(net - 0.01);
+      await expireCoupon();
+      expect(await refused(place())).toMatchObject({
+        status: 409,
+        code: ERROR_CODES.ORDER_CART_APPROVAL_REQUIRED,
+        details: { code: 'cart_approval_coupon_dropped', approvalStatus: 'pending' },
+      });
+      expect(await stored(id)).toEqual({ status: 'active', approval: 'pending' });
+      expect(asked(id)).toBe(2);
     });
   });
 

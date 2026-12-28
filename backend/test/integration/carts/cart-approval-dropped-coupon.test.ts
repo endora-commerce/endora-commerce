@@ -161,7 +161,7 @@ describe('carts — an approved cart whose coupon stopped counting returns to it
        values (?, ?, ?, 'percentage_off_cart', '{"percent": 10}', true, now(), now())`,
       [PROMOTION, `Dropped coupon ${RUN}`, CODE],
     );
-    await sql(`insert into "sales_channel_promotions" ("sales_channel_id", "promotion_id") values (?, ?)`, [channelId, PROMOTION]);
+    await h.salesChannels.membershipService.addToChannel(channelId, 'promotion', PROMOTION);
   }, 60_000);
 
   afterAll(async () => {

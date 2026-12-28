@@ -354,7 +354,7 @@ export class PromotionService {
 
     // Feature 045 (US3) — resolve a presented code through the coupon table
     // (legacy `promotions.code` gating is preserved below for back-compat).
-    let couponMatch: { promotionId: string; couponId: string } | null = null;
+    let couponMatch: { promotionId: string; couponId: string; coupon: PromotionCoupon } | null = null;
     const couponedPromotionIds = new Set<string>();
     if (all.length > 0) {
       const coupons = await em.find(PromotionCoupon, {
@@ -364,7 +364,7 @@ export class PromotionService {
       for (const c of coupons) couponedPromotionIds.add(c.promotionId);
       if (snapshot.promotionCode) {
         const match = coupons.find((c) => c.code === snapshot.promotionCode);
-        if (match) couponMatch = { promotionId: match.promotionId, couponId: match.id };
+        if (match) couponMatch = { promotionId: match.promotionId, couponId: match.id, coupon: match };
       }
     }
 
@@ -459,7 +459,7 @@ export class PromotionService {
     const exhausted = await this.usageService.filterExhausted(eligible, {
       organizationId: snapshot.organizationId,
       customerAccountId: snapshot.customerAccountId ?? null,
-    });
+    }, couponMatch?.coupon ?? null);
     if (exhausted.size > 0) eligible = eligible.filter((p) => !exhausted.has(p.id));
 
     // Feature 045 — apply in priority order (DESC) with deterministic

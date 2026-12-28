@@ -276,8 +276,10 @@ akceptacji. Bez limitu nic się nie zmienia.
   `approval_auto_granted` z limitem, kwotą i walutą. Każda zmiana limitu trafia do dziennika audytu
   jako `cart.approval_limit_set`; wpis podaje zmienione pola, nie kwotę.
 
-Limit ustawia członek z uprawnieniem *Akceptowanie i odrzucanie koszyków współpracowników* — w
-sklepie, na stronie koszyków organizacji — albo operator z uprawnieniem `carts:approval_limit:write`,
+Limit ustawia członek, który ma oba uprawnienia: *Akceptowanie i odrzucanie koszyków
+współpracowników* oraz *Składanie zamówień bez akceptacji* — w sklepie, na stronie koszyków organizacji. Członek, który
+akceptuje koszyki, ale którego własne koszyki wymagają akceptacji, widzi tam limit i nie może go
+zmienić. Limit ustawia też operator z uprawnieniem `carts:approval_limit:write`,
 na karcie **Handel** organizacji w panelu administracyjnym. Wartość jest jedna i obowiązuje ostatnia
 zmiana.
 
@@ -317,6 +319,7 @@ Każdy krok akceptacji wysyła e-mail, gdy krok zostanie już zapisany:
 | --- | --- |
 | `GET /api/v1/cart` | Aktywny koszyk kanału sprzedaży żądania (tworzony przy pierwszym odczycie); odpowiedź zawiera `status`, `approvalStatus`, `salesChannelId`, `grandTotal`, `discount`, `primaryCta`, `droppedLines`, `couponDroppedThisRead`, `lastActivityAt`, `previousRejection`, `approvalReturn`, `approvalLimit`, `vat` (zobacz *Ceny pozycji*). Nie wymaga żadnego uprawnienia |
 | `POST /api/v1/cart/items` | Dodanie pozycji (limit 200 pozycji); odpowiada pozycjami w zapisanych cenach, bez rabatu i VAT, które pokazuje dopiero następne `GET /api/v1/cart` — `carts.create` dla zalogowanego członka; gość nie jest sprawdzany |
+| `POST /api/v1/cart/items/batch` | Dodanie kilku pozycji razem (`lines`, każda jak wyżej) — składników produktu grupowanego albo zestawu. Pozycja, której nie można zamówić, odrzuca wszystkie i nic nie zostaje dodane; na więcej niż 200 pozycji odpowiedzią jest `422 CART_LINE_CAP_EXCEEDED`, zanim którakolwiek zostanie sprawdzona; odpowiedź i uprawnienie jak wyżej |
 | `PATCH /api/v1/cart/items/:itemId` | Zmiana ilości (`0` usuwa pozycję); odpowiada koszykiem tak jak `GET /api/v1/cart`, razem z rabatem i VAT — uprawnienie jak wyżej |
 | `DELETE /api/v1/cart/items/:itemId` | Usunięcie pozycji; odpowiada koszykiem jak wyżej — uprawnienie jak wyżej |
 | `POST /api/v1/cart/items/:itemId/save-to-shopping-list` | Przeniesienie pozycji na listę zakupów — `shopping_lists.create` |
@@ -341,7 +344,7 @@ w `details.permission` i jego przetłumaczoną nazwą w `details.permissionLabel
 | `POST /api/v1/organization/carts/:id/approve` | Akceptacja oczekującego koszyka; koszyk, który nie oczekuje na akceptację, daje `422 CART_APPROVAL_NOT_PENDING`, własny oczekujący koszyk — `422 CART_APPROVAL_SELF_APPROVE` |
 | `POST /api/v1/organization/carts/:id/reject` | Odrzucenie oczekującego koszyka z wymaganym powodem; odmowy jak przy akceptacji |
 | `GET /api/v1/organization/cart-approval-limit` | Limit akceptacji organizacji (`limit`, `null`, gdy go nie ma) i czas ostatniej zmiany |
-| `PUT /api/v1/organization/cart-approval-limit` | Ustawienie limitu albo jego usunięcie przez `limit: null` |
+| `PUT /api/v1/organization/cart-approval-limit` | Ustawienie limitu albo jego usunięcie przez `limit: null`. Wymaga też `carts.order_without_approval` |
 
 Dostęp do każdej trasy `organization/*` wymaga uprawnienia organizacji `carts.approve`. Koszyki innej
 organizacji zwracają 404 (tak samo jak nieistniejące, by nie ujawniać ich istnienia). Przełącznik
@@ -398,6 +401,16 @@ Pozycja koszyka jest zamawiana po zapisanej cenie `unit_price`, dlatego ta cena 
   taką pozycję, a lista zakupowa i ponowne zamówienie pomijają ją i wymieniają (`composite_product`).
   Pozycja z zaakceptowanej oferty oraz taka, która była w koszyku przed wprowadzeniem tej reguły,
   zostaje.
+- Produkt **sprzedawany w wariantach** (`configurable`) zamawia się jako jeden z jego wariantów.
+  Pozycja, która nie wskazuje wariantu, jest odrzucana na każdej drodze do koszyka z kodem
+  `422 PRODUCT_VARIANT_REQUIRED`, a pozycja z wariantem usuniętym albo należącym do innego produktu
+  z kodem `422 PRODUCT_VARIANT_NOT_FOUND` (`details.lines`). Produkt bez żadnego wariantu nie jest
+  w sprzedaży. Pozycja, która była w koszyku przed wprowadzeniem tej reguły albo której wariant
+  usunięto później, zostaje w nim i jest oznaczona (`unavailableReason` `variant_required` albo
+  `variant_unavailable`): kupujący wybiera wariant na stronie produktu i usuwa starą pozycję. Gdy
+  produkt nie ma już żadnego wariantu, powodem jest `no_variants` i pozycję można tylko usunąć. Koszyk
+  nigdy sam nie wybiera wariantu. Przy pozycji z ceną z oferty powodem jest `awaiting_seller`:
+  wariant ustala sprzedawca w ofercie.
 - Pozycja wypełniona z zaakceptowanego zapytania ofertowego zachowuje uzgodnioną cenę tylko przy
   uzgodnionej ilości. Przy każdej innej ilości jest wyceniana z cenników, a po powrocie do
   uzgodnionej ilości odzyskuje uzgodnioną cenę.
@@ -549,7 +562,9 @@ bierze tylko koszyki, które nadal na to czekają.
   pomijane i zwracane w `droppedLines[]` z typowanym powodem; pozycja poniżej minimum produktu jest
   pomijana z powodem `below_minimum` i swoim `minimum` (wcześniej zgłaszano ją jako
   `no_price_in_customer_list`), a produkt, którego kupujący już nie widzi — z powodem
-  `not_purchasable`.
+  `not_purchasable`. Każdy wpis ma też opcjonalne `message`: powód jako zdanie w języku odpowiedzi,
+  dla klienta API, który nie ma własnego tekstu dla tego powodu. To samo dotyczy `skippedLines[]`
+  w `previousRejection` i `previousOrganization` koszyka.
 - **Zaakceptowane zapytanie ofertowe → koszyk** (`POST
   /api/v1/quote-requests/:id/convert-to-order`, należy do modułu zapytań ofertowych): koszyk jest
   czyszczony i wypełniany pozycjami zapytania w **uzgodnionych** cenach jednostkowych przez
@@ -652,8 +667,10 @@ Moduł koszyków nigdy nie zawiera logiki promocji — przekazuje kod kuponu kup
 `PromotionService.applyToCart(snapshot)`. Metoda `CartCouponService.apply(cart, code)`:
 
 1. Wyszukuje wiersz `Promotion` o podanej nazwie.
-2. Wykonuje lokalne sprawdzenia wstępne (czy istnieje, okres ważności, zgodność organizacji, minimalna
-   wartość koszyka) i przy pierwszym niespełnionym zwraca typowany `CouponDropReason`.
+2. Wykonuje sprawdzenia wstępne (czy istnieje, okres ważności, zgodność organizacji, kanał sprzedaży,
+   limity użyć, minimalna wartość koszyka) i przy pierwszym niespełnionym zwraca typowany
+   `CouponDropReason`: `wrong_channel` dla kuponu, którego kanał koszyka nie oferuje,
+   `usage_limit_reached` dla kuponu już wykorzystanego.
 3. Gdy sprawdzenia przejdą, wywołuje `applyToCart` i weryfikuje, że wskazana promocja jest w zwróconym
    `appliedPromotions[]`.
 4. Po powodzeniu: zapisuje `cart.applied_promotion_code = code`, zapisuje w audycie
@@ -661,11 +678,16 @@ Moduł koszyków nigdy nie zawiera logiki promocji — przekazuje kod kuponu kup
 5. Przy każdym niepowodzeniu: zwraca `{outcome: 'dropped', reason, shortfall?}` i nie zmienia
    koszyka.
 
-`GET /api/v1/cart` wywołuje `reevaluateOnRead(cart, items)`: kod, który już nie obowiązuje (wygasł
-albo po usunięciu pozycji koszyk spadł poniżej jego minimalnej wartości), jest usuwany, odpowiedź
+`GET /api/v1/cart` wywołuje `reevaluateOnRead(cart, items)`: kod, który już nie obowiązuje (wygasł,
+jego limit użyć jest wykorzystany, kanał już go nie oferuje albo po usunięciu pozycji koszyk spadł
+poniżej jego minimalnej wartości), jest usuwany, odpowiedź
 zawiera `couponDroppedThisRead`, a zaakceptowany koszyk wraca do akceptującego (zobacz
 *Cykl życia*). Regułę zawiera `CartCouponCheck`; pytają o nią także decyzja
-akceptującego i składanie zamówienia.
+akceptującego i składanie zamówienia. Kupon, który obowiązuje, ale nic nie daje, bo inna promocja jest
+dla kupującego korzystniejsza, zostaje w koszyku. Składanie zamówienia odrzuca każdy koszyk, którego
+kupon już nie obowiązuje, i usuwa ten kupon (`409 ORDER_COUPON_REMOVED`, a dla koszyka
+zaakceptowanego `409 ORDER_CART_APPROVAL_REQUIRED`), więc kupujący nigdy nie płaci więcej, niż
+pokazywał koszyk, bez informacji o tym.
 
 ## Punkty rozszerzenia
 

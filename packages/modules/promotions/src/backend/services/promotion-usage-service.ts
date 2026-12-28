@@ -36,7 +36,7 @@ interface CounterGuard {
 function buildGuards(
   p: Promotion,
   coupon: PromotionCoupon | null,
-  ctx: UsageContext,
+  ctx: Pick<UsageContext, 'organizationId' | 'customerAccountId'>,
 ): CounterGuard[] {
   const guards: CounterGuard[] = [];
   if (p.usageLimitGlobal != null) {
@@ -77,6 +77,8 @@ export class PromotionUsageService {
   async filterExhausted(
     candidates: Promotion[],
     ctx: { organizationId: string | null; customerAccountId: string | null },
+    /** The coupon presented: its own limit scope takes the place of the global one, as `finalize` counts it. */
+    coupon: PromotionCoupon | null = null,
   ): Promise<Set<string>> {
     const exhausted = new Set<string>();
     const withLimits = candidates.filter(
@@ -94,30 +96,14 @@ export class PromotionUsageService {
     // the promotion here (issue #207).
     const em = this.emFactory();
     for (const p of withLimits) {
-      const keys: Array<{ type: string; key: string; limit: number }> = [];
-      if (p.usageLimitGlobal != null) keys.push({ type: 'global', key: p.id, limit: p.usageLimitGlobal });
-      if (p.usageLimitPerOrganization != null && ctx.organizationId) {
-        keys.push({
-          type: 'organization',
-          key: `${p.id}:${ctx.organizationId}`,
-          limit: p.usageLimitPerOrganization,
-        });
-      }
-      if (p.usageLimitPerCustomer != null && ctx.customerAccountId) {
-        keys.push({
-          type: 'customer',
-          key: `${p.id}:${ctx.customerAccountId}`,
-          limit: p.usageLimitPerCustomer,
-        });
-      }
-      for (const k of keys) {
+      for (const guard of buildGuards(p, coupon?.promotionId === p.id ? coupon : null, ctx)) {
         const rows = (await em.execute(
           `select "count" from "promotion_usage_counters"
             where "scope_type" = ? and "scope_key" = ?`,
-          [k.type, k.key],
+          [guard.scopeType, guard.scopeKey],
         )) as Array<{ count: number }>;
         const row = rows[0];
-        if (row && row.count >= k.limit) {
+        if (row && row.count >= guard.limit) {
           exhausted.add(p.id);
           break;
         }
@@ -198,12 +184,14 @@ export class PromotionUsageService {
           // A buyer reads this (issue #628): the sentence names the coupon they
           // applied, when there is one, and never the promotion's id. The
           // promotion's name is the operator's, not shown on the storefront.
+          // A code kept on the promotion itself is the buyer's coupon as much as a row of its own.
+          const couponCode = coupon?.code ?? p.code;
           throw new HttpError(
             409,
             ERROR_CODES.PROMOTION_USAGE_LIMIT_REACHED,
             'A promotion in your cart has reached its usage limit, so the order was not placed.',
-            coupon
-              ? { code: 'with_coupon', promotionId: a.promotionId, couponCode: coupon.code }
+            couponCode
+              ? { code: 'with_coupon', promotionId: a.promotionId, couponCode }
               : { promotionId: a.promotionId },
           );
         }

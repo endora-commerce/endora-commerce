@@ -7,7 +7,7 @@ import { CustomerAccount } from '../../helpers/package-entities.js';
 import { CUSTOMER_COOKIES } from '../../helpers/test-actors.js';
 import { holdCommand, waitUntilBlocked } from '../../helpers/hold-command.js';
 import { markUnsharedForTest, shareQuoteRequestForTest } from '../../helpers/quote-request-share.js';
-import { makeOrganization } from '../related_payers/fixtures.js';
+import { makeAddress, makeOrganization } from '../related_payers/fixtures.js';
 
 const ADMIN = { b2b_session: 'stub-admin-session' };
 const QR = '/api/v1/admin/quote-requests';
@@ -128,6 +128,17 @@ describe('a creation linked to a base quote against a branch change of that base
       payload: { scope: 'all', value: true },
     });
     expect(enabled.statusCode, enabled.body).toBe(200);
+    // One payer for both branches: a quote moves only to a branch its payer pays for (#3309).
+    await makeAddress(h.em(), ids.head, 'billing');
+    for (const branch of [ids.a, ids.b]) {
+      const linked = await h.app.inject({
+        method: 'POST',
+        url: `/api/v1/admin/organizations/${branch}/related-payers`,
+        cookies: ADMIN,
+        payload: { payerOrganizationId: ids.head },
+      });
+      expect(linked.statusCode, linked.body).toBe(201);
+    }
   }, 180_000);
 
   afterAll(async () => {

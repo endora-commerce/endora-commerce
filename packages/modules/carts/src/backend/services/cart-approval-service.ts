@@ -34,6 +34,7 @@ import type {
 } from '@endora-commerce/contracts';
 import type { CartAuditService } from './cart-audit-service.js';
 import { assertCartMeetsMinimums, toCartMinimumItem } from './cart-minimums.js';
+import { assertCartNamesVariants } from './cart-line-variants.js';
 import { availableRecords, basketNamesAt, basketScopeLanguage, quoteLineRecords, withBasketOrderRules } from './cart-availability.js';
 import { cartAudience } from './cart-service.js';
 import { readOrganizationCarts } from './organization-cart-reach.js';
@@ -142,7 +143,7 @@ export class CartApprovalService {
      * Feature 155 (owner ruling 2026-10-18) — the basket's products and units, so a
      * basket below a minimum is refused before it is sent for approval.
      */
-    private readonly catalogProducts: Pick<CatalogProductReadPort, 'findByIds' | 'listPackagingUnitsByProductIds'>,
+    private readonly catalogProducts: Pick<CatalogProductReadPort, 'findByIds' | 'listPackagingUnitsByProductIds' | 'listVariantsByProductIds'>,
     /**
      * Feature 155 (FR-039) — `orders`' checkout-preview confirmation of the
      * basket's quote source, so a quote-seeded line is exempt at submit only
@@ -330,6 +331,12 @@ export class CartApprovalService {
       );
     }
 
+    // Issue #3558 — a line without its variant cannot be ordered, so it cannot be sent for approval.
+    await assertCartNamesVariants(
+      this.catalogProducts,
+      items,
+      await this.catalogProducts.findByIds([...new Set(items.map((item) => item.productId))]),
+    );
     await assertCartMeetsMinimums(this.catalogProducts, {
       cart: { sourceQuoteRequestId: cart.sourceQuoteRequestId ?? null },
       items: items.map(toCartMinimumItem),

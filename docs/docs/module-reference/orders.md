@@ -63,13 +63,16 @@ Rendered from the module's own manifest, and from nothing written by hand. What 
 | `payment_methods` | no | degrades-without `paymentOrderStatusRegistry` — checkout offers no payment method to choose from |
 | `payments` | no | degrades-without `paymentEmailRendererPort` — the order confirmation still goes out, with the payment line written from the method snapshot instead of a gateway’s own wording |
 | `payments` | no | refuses-without `paymentPlacementApplyPort` — the shop takes no orders at all: no payment method is left to choose, and a placement reaching checkout anyway is refused rather than recorded unpaid |
+| `payments` | no | degrades-without `paymentReadPort` — the figures shown before an order is marked refunded count no payment records, and a refunded mark can be withdrawn without asking them |
 | `product_visibility_rules` | no | degrades-without `adminProductVisibilityPort` — order lines are not checked against a visibility category |
 | `promotions` | no | refuses-without `promotionService` — no order can be placed or previewed at all — the discount total is recomputed through the promotion engine on every checkout, not only on a discounted basket |
 | `promotions` | no | refuses-without `promotionUsageFinalizer` — a basket carrying a discount cannot become an order — the redemption row is written inside the placement transaction, so the order rolls back with it |
 | `prompt_actions` | no | contributes-to `promptActionToolRegistry` |
 | `quote_requests` | no | degrades-without `quoteRequestReadPort` — a basket still priced at a quote`s agreed prices is refused, since nothing can confirm the quote is still valid; any other basket is placed as before and names no quote |
 | `quote_requests` | no | refuses-without `rfqService` — an order cannot be turned back into a quote — the reorder-as-quote action on the order screen refuses, and every other order surface keeps serving |
-| `related_payers` | no | refuses-without `relatedPayerPolicyPort` — an order naming a related payer cannot be placed or previewed; every other order is unaffected |
+| `related_payers` | no | refuses-without `relatedPayerPolicyPort` — an order naming a related payer cannot be placed or previewed, and an order from a quote naming another payer than the buyer is stopped; every other order is unaffected |
+| `returns` | no | degrades-without `returnRefundReadPort` — the figures shown before an order is marked refunded count no returns |
+| `returns` | no | degrades-without `withdrawalFunctionReadPort` — the confirmation e-mail of a consumer’s order holds no link to withdraw from the contract |
 | `shipments` | no | degrades-without `shippingEmailRendererPort` — the order confirmation still goes out, with the delivery line written from the method snapshot instead of a carrier’s own wording |
 
 ## Permissions

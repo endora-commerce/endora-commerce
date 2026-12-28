@@ -247,6 +247,8 @@ describe('QuickOrderImportPipeline', () => {
       type: 'configurable',
       minOrderQuantity,
     });
+    /** The same minimum on a product ordered by its own SKU: a configurable one names a variant (#3558). */
+    const S = (minOrderQuantity: number | null = 10): ProductLike => ({ ...A(minOrderQuantity), type: 'simple' });
     const D: ProductLike = { id: 'pD', sku: 'D', status: 'active', deletedAt: null, type: 'simple', minOrderQuantity: null };
     const VARIANTS: VariantBySku[] = [
       { id: 'vRed', sku: 'A-RED', parentProductId: 'pA', parent: { type: 'configurable', minOrderQuantity: 10 } },
@@ -282,7 +284,7 @@ describe('QuickOrderImportPipeline', () => {
     });
 
     it('sums duplicate rows before judging; the merged row is rejected once, at its first line', async () => {
-      const pipeline = new QuickOrderImportPipeline(lookupOf({ products: [A()] }));
+      const pipeline = new QuickOrderImportPipeline(lookupOf({ products: [S()] }));
       const ok = await pipeline.run(parseCsvRows('sku,quantity\nA,5\nA,5'), { audience: BUYER });
       expect(ok.recognized).toHaveLength(1);
       expect(ok.recognized[0]).toMatchObject({ quantity: 10, mergedFromLines: [3] });
@@ -315,7 +317,7 @@ describe('QuickOrderImportPipeline', () => {
 
     it('judges the minimum of the buyer’s channel, not the global one (spec 163, FR-100)', async () => {
       const lookup = lookupOf({
-        products: [A(null), D],
+        products: [S(null), D],
         channelMinimums: { b2b: { pA: 10 }, b2c: { pA: 1 } },
       });
       const pipeline = new QuickOrderImportPipeline(lookup);
@@ -325,14 +327,14 @@ describe('QuickOrderImportPipeline', () => {
       const inB2c = await pipeline.run(parseCsvRows(csv), { audience: BUYER, salesChannelId: 'b2c' });
       expect(inB2c.rejected).toEqual([]);
       // A channel that overrides nothing keeps the global minimum.
-      const global10 = new QuickOrderImportPipeline(lookupOf({ products: [A(10)], channelMinimums: { b2c: { pA: 1 } } }));
+      const global10 = new QuickOrderImportPipeline(lookupOf({ products: [S(10)], channelMinimums: { b2c: { pA: 1 } } }));
       expect((await global10.run(parseCsvRows(csv), { audience: BUYER, salesChannelId: 'b2b' })).rejected).toHaveLength(1);
       expect((await global10.run(parseCsvRows(csv), { audience: BUYER, salesChannelId: 'b2c' })).rejected).toEqual([]);
     });
 
     it('ignores a product with no minimum, a minimum of 1, and a stored minimum on an ineligible type', async () => {
       const bundle: ProductLike = { id: 'pB', sku: 'B', status: 'active', deletedAt: null, type: 'bundle', minOrderQuantity: 10 };
-      const pipeline = new QuickOrderImportPipeline(lookupOf({ products: [A(1), D, bundle] }));
+      const pipeline = new QuickOrderImportPipeline(lookupOf({ products: [S(1), D, bundle] }));
       const result = await pipeline.run(parseCsvRows('sku,quantity\nA,1\nD,1\nB,1'), { audience: BUYER });
       expect(result.recognized).toHaveLength(3);
       expect(result.rejected).toEqual([]);
@@ -354,8 +356,17 @@ describe('QuickOrderImportPipeline', () => {
       expect(result.summary).toMatchObject({ recognizedCount: 3, rejectedCount: 0, warningCount: 2 });
     });
 
+    it('a product sold in variants is refused without one, for the buyer and for the operator (#3558)', async () => {
+      const pipeline = new QuickOrderImportPipeline(lookupOf({ products: [A(null)] }));
+      for (const audience of [BUYER, 'unrestricted'] as const) {
+        const result = await pipeline.run(parseCsvRows('sku,quantity\nA,5'), { audience });
+        expect(result.recognized).toEqual([]);
+        expect(result.rejected).toEqual([{ line: 2, raw: 'A,5', reason: 'variant_not_resolved' }]);
+      }
+    });
+
     it('operator: warningCount is 0 when nothing is below a minimum', async () => {
-      const pipeline = new QuickOrderImportPipeline(lookupOf({ products: [A()] }));
+      const pipeline = new QuickOrderImportPipeline(lookupOf({ products: [S()] }));
       const result = await pipeline.run(parseCsvRows('sku,quantity\nA,10'), { audience: 'unrestricted' });
       expect(result.summary.warningCount).toBe(0);
     });

@@ -103,8 +103,8 @@ describe('The first response fixes the payer (199)', () => {
   });
 
   it('the first response fixes the preset payer; a later one does not check again (US1-13, R3-R4)', async () => {
-    const { quoteId } = await submitted('13');
-    expect(await state(quoteId)).toMatchObject({ payer_organization_id: head, payer_fixed_at: null });
+    const { quoteId, branchId } = await submitted('13');
+    expect(await state(quoteId)).toMatchObject({ payer_organization_id: branchId, payer_fixed_at: null });
 
     const first = await respond(quoteId, 'first');
     expect(first.statusCode, first.body).toBe(200);
@@ -119,7 +119,7 @@ describe('The first response fixes the payer (199)', () => {
   });
 
   it('a stored payer whose link was revoked refuses the first response stale, writing nothing (US1-16)', async () => {
-    const { quoteId, linkIds, payerIds } = await submitted('16', 1);
+    const { quoteId, branchId, linkIds, payerIds } = await submitted('16', 1);
     expect((await state(quoteId)).payer_organization_id).toBe(payerIds[0]);
     const revoked = await h.app.inject({ method: 'POST', url: `/api/v1/admin/related-payers/links/${linkIds[0]}/revoke`, cookies: ADMIN, payload: {} });
     expect(revoked.statusCode, revoked.body).toBe(200);
@@ -131,7 +131,7 @@ describe('The first response fixes the payer (199)', () => {
     expect(await state(quoteId)).toEqual(before);
 
     // The operator picks the payer again through `change_parties`: the stored one is no candidate any more.
-    const picked = await h.app.inject({ method: 'PATCH', url: `/api/v1/admin/quote-requests/${quoteId}/parties`, cookies: ADMIN, payload: { payerOrganizationId: head } });
+    const picked = await h.app.inject({ method: 'PATCH', url: `/api/v1/admin/quote-requests/${quoteId}/parties`, cookies: ADMIN, payload: { payerOrganizationId: branchId } });
     expect(picked.statusCode, picked.body).toBe(200);
     expect((await respond(quoteId, 'picked again')).statusCode).toBe(200);
     expect((await state(quoteId)).payer_fixed_at).not.toBeNull();

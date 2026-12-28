@@ -16,6 +16,8 @@ import { codeLabel } from '../../../../lib/account/labels';
 import { format } from '../../../../lib/i18n/format';
 import { LocalizedLink } from '../../../../lib/i18n/localized-link';
 import { organizationAreaAccess } from '../../../../lib/account/organization-area';
+import { can } from '../../../../lib/organization-permissions';
+import { formatMoney } from '../../../../lib/i18n/money';
 import { NetMoney, OrgCartOwner } from '../../../../components/account/OrgCartParts';
 import { orgCartOrderHref } from '../../../../lib/account/org-cart-order';
 import { TableScroll } from '../../../../components/TableScroll';
@@ -116,6 +118,16 @@ export default async function OrganizationCartsPage({
           <p className="b2b-auth__error" role="alert">
             {t('account.orgCarts.limit.loadFailed')}
           </p>
+        ) : !can(me.customerAccount, 'carts.order_without_approval') ? (
+          // FR-002 — nobody frees their own carts.
+          <>
+            <p className="m-0">
+              {limit
+                ? format(t('account.orgCarts.limit.current'), { amount: formatMoney(limit.amount, limit.currency, locale) })
+                : t('account.orgCarts.limit.none')}
+            </p>
+            <p className="b2b-auth__hint m-0">{t('account.orgCarts.limit.whoSets')}</p>
+          </>
         ) : (
           <CartApprovalLimitForm
             action={setCartApprovalLimitAction}

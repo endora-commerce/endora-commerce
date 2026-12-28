@@ -1,10 +1,20 @@
-import type { CompiledRedirectMap, UrlRedirectRule as UrlRedirectRuleResponse } from '@endora-commerce/contracts';
+import {
+  channelUrlLanguageAliases,
+  channelUrlLanguages,
+  type CompiledRedirectMap,
+  type UrlRedirectRule as UrlRedirectRuleResponse,
+} from '@endora-commerce/contracts';
+import type { CompilerChannel } from './compiler.js';
+import type { HopChannelLanguages } from './hop-language.js';
+import { isProtectedSource } from './protected-source.js';
 
 /**
  * `specs/213-url-redirects/` T154 — a rule's `tier` and `health` read from its channel's last
  * compile (`contracts/admin-api.md` §1 *Tier and health*, `data-model.md` §1): the tier from the
  * rule ids of the two compiled maps, the health from the warnings stored on
- * `url_redirect_channel_states`. Nothing here asks an owner or compiles anything.
+ * `url_redirect_channel_states`. Nothing here asks an owner or compiles anything. One health is read
+ * from the rule itself: a source in a protected area (issue #3689), since the last compile may be
+ * older than the release that protected it.
  */
 
 export type RuleTier = UrlRedirectRuleResponse['tier'];
@@ -24,6 +34,8 @@ export interface CompileSnapshot {
   readonly warnings: ReadonlyMap<string, readonly string[]>;
   /** Rule id left out of a loop → the other rules of that loop, as the compile recorded them (#3280). */
   readonly loops?: ReadonlyMap<string, readonly string[]>;
+  /** The channel's URL languages. */
+  readonly languages: HopChannelLanguages;
 }
 
 /** A rule's tier and health, and on `dropped_loop` the ids of the rules it loops with. */
@@ -56,6 +68,7 @@ const FLAGGED: readonly RuleHealth[] = ['target_missing', 'target_unavailable', 
 /** The snapshot of one channel, from its two serving maps and its state row (`null` before the first compile). */
 export function snapshotOf(input: {
   readonly active: boolean;
+  readonly languages: HopChannelLanguages;
   readonly publicMap: Pick<CompiledRedirectMap, 'rules'>;
   readonly lazySet: Pick<CompiledRedirectMap, 'rules'>;
   readonly state: { readonly compiledAt: Date; readonly warnings: readonly unknown[] } | null;
@@ -72,6 +85,7 @@ export function snapshotOf(input: {
   }
   return {
     active: input.active,
+    languages: input.languages,
     compiledAt: input.state?.compiledAt ?? null,
     publicIds: new Set(input.publicMap.rules.id),
     lazyIds: new Set(input.lazySet.rules.id),
@@ -82,11 +96,14 @@ export function snapshotOf(input: {
 
 /** A rule's tier and health on the channel whose last compile `snapshot` is; `null` ⇒ no compile known. */
 export function ruleStanding(
-  rule: { readonly id: string; readonly enabled: boolean; readonly updatedAt: Date },
+  rule: { readonly id: string; readonly enabled: boolean; readonly updatedAt: Date; readonly sourcePath: string; readonly languageCode?: string | null },
   snapshot: CompileSnapshot | null,
 ): RuleStanding {
   if (!rule.enabled) return { tier: 'none', health: 'disabled' };
   if (snapshot !== null && !snapshot.active) return { tier: 'none', health: 'channel_inactive' };
+  if (snapshot !== null && isProtectedSource({ sourcePath: rule.sourcePath, languageCode: rule.languageCode ?? null }, snapshot.languages)) {
+    return { tier: 'none', health: 'source_protected' };
+  }
   if (snapshot === null || snapshot.compiledAt === null || rule.updatedAt.getTime() > snapshot.compiledAt.getTime()) {
     return { tier: 'none', health: 'not_compiled' };
   }
@@ -123,7 +140,7 @@ export function loopWithOf(
 }
 
 export interface SnapshotReaderDeps {
-  readonly channels: () => Promise<readonly { readonly id: string; readonly active: boolean }[]>;
+  readonly channels: () => Promise<readonly Pick<CompilerChannel, 'id' | 'active' | 'defaultLanguage' | 'prefixDefaultLanguage' | 'languages'>[]>;
   /** The serving copies; a missing one is compiled on the spot (data-model.md §6). */
   readonly maps: {
     publicMap(channelId: string): Promise<Pick<CompiledRedirectMap, 'rules'>>;
@@ -144,13 +161,14 @@ export function createSnapshotReader(deps: SnapshotReaderDeps): (channelIds: rea
     for (const channelId of new Set(channelIds)) {
       const channel = channels.find((c) => c.id === channelId);
       if (channel === undefined) continue;
+      const languages = { urlLanguages: channelUrlLanguages(channel), aliases: channelUrlLanguageAliases(channel) };
       if (!channel.active) {
-        out.set(channelId, { active: false, compiledAt: null, publicIds: new Set(), lazyIds: new Set(), warnings: new Map() });
+        out.set(channelId, { active: false, languages, compiledAt: null, publicIds: new Set(), lazyIds: new Set(), warnings: new Map() });
         continue;
       }
       const publicMap = await deps.maps.publicMap(channelId);
       const lazySet = await deps.maps.lazySet(channelId);
-      out.set(channelId, snapshotOf({ active: true, publicMap, lazySet, state: await deps.state(channelId) }));
+      out.set(channelId, snapshotOf({ active: true, languages, publicMap, lazySet, state: await deps.state(channelId) }));
     }
     return out;
   };

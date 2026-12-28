@@ -16,7 +16,8 @@ import { setMobileViewport } from '../../setup';
  * - every key a screen asks for exists in both languages (a missing key is reported through
  *   `console.warn("[i18n] missing …")` and renders the key);
  * - no sentence on either screen states how many products a role cannot see (TM-2). Only the
- *   preview's join / leave counts are numbers about products, and they are announced by FR-053.
+ *   preview's join / leave counts, announced by FR-053, and the products a rule left off its channel
+ *   (issue #3495) are numbers about products, and neither depends on a role.
  */
 
 const MODULE = 'product_visibility_rules';
@@ -42,7 +43,7 @@ const OVERVIEW: ProductVisibilityOverviewResponse = {
     { roleId: QUOTE_REP, code: 'rep_domestic', name: 'Domestic rep', effect: 'mapped', categoryId: CAT, handlesQuoteRequests: true, warnings: ['integrations_manage', 'customers_impersonate'] },
   ],
   productRules: [{ id: RULE, name: 'Flag A', version: 1 }],
-  websiteRuleAttachments: [{ salesChannelId: CH_X, productRuleId: RULE, attachedAt: '2026-11-20T10:00:00.000Z' }],
+  websiteRuleAttachments: [{ salesChannelId: CH_X, productRuleId: RULE, attachedAt: '2026-11-20T10:00:00.000Z', leftOff: { count: 2, checkedAt: '2026-11-20T11:00:00.000Z' } }],
 };
 
 vi.mock('@endora-commerce/admin-kit/lib', async () => {

@@ -160,6 +160,109 @@ export const RETURN_SUBMITTED_DEFAULT = {
   languages: LANGS,
 };
 
+/**
+ * The acknowledgement of a consumer's withdrawal (issue #905): the statement's content with the
+ * date and time it was received, on a durable medium (Directive 2011/83 art. 11a(4)). It takes the
+ * place of `return_submitted` for a withdrawal and cannot be switched off. The wording is plain
+ * text the operator may edit; every variable named here is part of what the law asks for, apart
+ * from the case's reference and link.
+ */
+export const RETURN_WITHDRAWAL_ACKNOWLEDGEMENT_DEFAULT = {
+  defaultSubject: {
+    'en-US': 'We received your withdrawal from the contract (order {{var orderNumber}})',
+    'pl-PL': 'Otrzymaliśmy Twoje oświadczenie o odstąpieniu od umowy (zamówienie {{var orderNumber}})',
+  } as Record<string, string>,
+  defaultContent: {
+    schema_version: 1,
+    languages: {
+      'en-US': simpleEmailBodyTree({
+        idPrefix: 'return-withdrawal',
+        heading: 'We received your withdrawal from the contract',
+        text: [
+          'We received your statement of withdrawal on {{var submittedAt}}. Keep this e-mail as your confirmation.',
+          'Name: {{var consumerName}}',
+          'Order: {{var orderNumber}}',
+          '{{if wholeOrder}}You withdraw from the whole order{{/if}}{{if partOfOrder}}You withdraw from part of the order{{/if}}: {{var withdrawnItems}}',
+          '{{if notIncludedItems}}Not included, because it cannot be returned: {{var notIncludedItems}}{{/if}}',
+          'E-mail address for this confirmation: {{var confirmationEmail}}',
+          'Case: {{var caseReference}}',
+          '{{if refundAccountRejected}}The bank account number you gave was not valid, so we did not keep it. Your withdrawal stands. Contact us to give the right number.{{/if}}',
+          'We refund your payment within 14 days of receiving the statement. We may wait with the refund until the goods, or proof that you sent them back, reach us.',
+          '{{if caseUrl}}How to send the goods back and what happens next is on the page of the case.{{/if}}',
+          '{{if shopContact}}Contact: {{var shopContact}}{{/if}}',
+        ].join('\n'),
+        ctaLabel: 'View the case',
+        ctaHref: '{{var caseUrl}}',
+      }),
+      'pl-PL': simpleEmailBodyTree({
+        idPrefix: 'return-withdrawal',
+        heading: 'Otrzymaliśmy Twoje oświadczenie o odstąpieniu od umowy',
+        text: [
+          'Twoje oświadczenie o odstąpieniu od umowy otrzymaliśmy {{var submittedAt}}. Zachowaj tę wiadomość jako potwierdzenie.',
+          'Imię i nazwisko: {{var consumerName}}',
+          'Zamówienie: {{var orderNumber}}',
+          '{{if wholeOrder}}Odstępujesz od umowy w całości{{/if}}{{if partOfOrder}}Odstępujesz od umowy w części{{/if}}: {{var withdrawnItems}}',
+          '{{if notIncludedItems}}Nie obejmuje produktów, których nie można zwrócić: {{var notIncludedItems}}{{/if}}',
+          'Adres e-mail do tego potwierdzenia: {{var confirmationEmail}}',
+          'Sprawa: {{var caseReference}}',
+          '{{if refundAccountRejected}}Podany numer rachunku bankowego był nieprawidłowy, więc go nie zapisaliśmy. Twoje odstąpienie od umowy jest ważne. Skontaktuj się z nami, aby podać właściwy numer.{{/if}}',
+          'Płatność zwrócimy w ciągu 14 dni od otrzymania oświadczenia. Możemy wstrzymać się ze zwrotem do chwili otrzymania towaru lub dowodu jego odesłania.',
+          '{{if caseUrl}}Jak odesłać towar i co dalej, znajdziesz na stronie sprawy.{{/if}}',
+          '{{if shopContact}}Kontakt: {{var shopContact}}{{/if}}',
+        ].join('\n'),
+        ctaLabel: 'Zobacz sprawę',
+        ctaHref: '{{var caseUrl}}',
+      }),
+    },
+  } as Record<string, unknown>,
+  languages: LANGS,
+  nonDeactivatable: { reason: 'The law requires the shop to confirm a withdrawal it received.' },
+};
+
+/**
+ * A withdrawal was cancelled (issue #905): the contract stands. It goes out whoever cancelled the
+ * case, so no withdrawal ends without the consumer knowing.
+ */
+export const RETURN_WITHDRAWAL_CANCELLED_DEFAULT = {
+  defaultSubject: {
+    'en-US': '{{if byCustomer}}You cancelled your withdrawal{{/if}}{{if byShop}}We cancelled your withdrawal{{/if}} (order {{var orderNumber}})',
+    'pl-PL': '{{if byCustomer}}Twoje odstąpienie od umowy zostało anulowane{{/if}}{{if byShop}}Anulowaliśmy Twoje odstąpienie od umowy{{/if}} (zamówienie {{var orderNumber}})',
+  } as Record<string, string>,
+  defaultContent: {
+    schema_version: 1,
+    languages: {
+      'en-US': simpleEmailBodyTree({
+        idPrefix: 'return-withdrawal-cancelled',
+        heading: 'Your withdrawal was cancelled',
+        text: [
+          '{{if byCustomer}}You cancelled{{/if}}{{if byShop}}We cancelled{{/if}} the withdrawal from the contract we received from you on {{var submittedAt}}. The contract for order {{var orderNumber}} stands.',
+          'Products: {{var withdrawnItems}}',
+          'You can withdraw again as long as the withdrawal period runs{{if withdrawUntil}}, until {{var withdrawUntil}}{{/if}}.',
+          '{{if byCustomer}}If you did not mean to cancel it, withdraw again or contact us.{{/if}}{{if byShop}}You did not ask for this? Withdraw again or contact us.{{/if}}',
+          '{{if shopContact}}Contact: {{var shopContact}}{{/if}}',
+        ].join('\n'),
+        ctaLabel: 'View the order',
+        ctaHref: '{{var orderUrl}}',
+      }),
+      'pl-PL': simpleEmailBodyTree({
+        idPrefix: 'return-withdrawal-cancelled',
+        heading: 'Twoje odstąpienie od umowy zostało anulowane',
+        text: [
+          '{{if byCustomer}}Na Twoją prośbę anulowaliśmy{{/if}}{{if byShop}}Anulowaliśmy{{/if}} odstąpienie od umowy, które otrzymaliśmy od Ciebie {{var submittedAt}}. Umowa dotycząca zamówienia {{var orderNumber}} obowiązuje.',
+          'Produkty: {{var withdrawnItems}}',
+          'Możesz odstąpić od umowy ponownie, dopóki trwa termin na odstąpienie{{if withdrawUntil}}, do {{var withdrawUntil}}{{/if}}.',
+          '{{if byCustomer}}Jeśli anulowanie nie było Twoim zamiarem, odstąp od umowy ponownie lub skontaktuj się z nami.{{/if}}{{if byShop}}To nie była Twoja prośba? Odstąp od umowy ponownie lub skontaktuj się z nami.{{/if}}',
+          '{{if shopContact}}Kontakt: {{var shopContact}}{{/if}}',
+        ].join('\n'),
+        ctaLabel: 'Zobacz zamówienie',
+        ctaHref: '{{var orderUrl}}',
+      }),
+    },
+  } as Record<string, unknown>,
+  languages: LANGS,
+  nonDeactivatable: { reason: 'The consumer must have a record that the contract stands again.' },
+};
+
 export const RETURN_COMMENT_ADDED_DEFAULT = {
   defaultSubject: {
     'en-US': 'A message about your case {{var caseReference}}',

@@ -2,6 +2,7 @@ import type { FeedArtefact } from '../entities/feed-artefact.entity.js';
 import type { FeedRun } from '../entities/feed-run.entity.js';
 import type { ProductFeed } from '../entities/product-feed.entity.js';
 import type { ProductFeedRow, ProductFeedService } from './product-feed.service.js';
+import { earlyRunPlan } from './early-run-plan.js';
 import { nextRunOf } from './queues/cron-repeat-strategy.js';
 
 /**
@@ -64,6 +65,7 @@ export function toFeedDto(
 ): Record<string, unknown> {
   const feed = row.feed;
   const withheld = counts === 'withheld';
+  const waiting = earlyRunPlan(feed, row.lastRun?.durationMs ?? null);
   const dto: Record<string, unknown> = {
     id: feed.id,
     name: feed.name,
@@ -83,6 +85,10 @@ export function toFeedDto(
         ? { cron: feed.scheduleCron, timezone: feed.scheduleTimezone }
         : null,
     enabled: feed.enabled,
+    earlyRunOnChange: feed.earlyRunOnChange,
+    waitingChange: waiting
+      ? { since: waiting.since.toISOString(), runsAt: waiting.runsAt.toISOString(), by: waiting.by }
+      : null,
     token: tokenView(feed, feeds, link),
     lastRun: row.lastRun ? toRunSummary(row.lastRun, counts) : null,
     nextRunAt: nextRunOf(feed)?.toISOString() ?? null,

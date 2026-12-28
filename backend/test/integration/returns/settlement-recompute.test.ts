@@ -398,8 +398,15 @@ describe('returns — the default refund recomputed at settlement (#874, #875)',
       await receive(complaint);
       await settled(complaint, { amounts: [12.32] });
       const ret = await openCase(o.orderId, [{ orderItemId: o.items[0]!, quantity: 1 }]);
+      const again = await openCase(o.orderId, [{ orderItemId: o.items[0]!, quantity: 1 }], 'complaint');
+      // Issue #921 — a complaint names no earlier one: its amount is a price reduction of its own.
+      expect((await prefill(again))[0]).not.toHaveProperty('earlierComplaints');
+      await reject(again);
       await receive(ret);
+      // A complaint without money is not named, and nothing is once the return is settled.
+      expect((await prefill(ret))[0]).toMatchObject({ earlierComplaints: [{ returnCaseId: complaint.id, amount: 12.32 }] });
       await settled(ret);
+      expect((await prefill(ret))[0]).not.toHaveProperty('earlierComplaints');
       expect(await refundOf(ret)).toBe('12.32');
       expect(await leftPaid(o.orderId, o.total)).toBe('12.30');
     });
@@ -459,7 +466,14 @@ describe('returns — the default refund recomputed at settlement (#874, #875)',
       await settled(complaint, { amounts: [6.15] });
       const ret = await openCase(o.orderId, [{ orderItemId: o.items[0]!, quantity: 1 }]);
       await receive(ret);
-      expect(await prefill(ret)).toEqual([expect.objectContaining({ defaultRefundAmount: 11.03, approvedRefundAmount: 11.03 })]);
+      expect(await prefill(ret)).toEqual([
+        expect.objectContaining({
+          defaultRefundAmount: 11.03,
+          approvedRefundAmount: 11.03,
+          // Issue #921 — the form names the complaint that may be about the same unit.
+          earlierComplaints: [{ returnCaseId: complaint.id, reference: expect.any(String), amount: 6.15 }],
+        }),
+      ]);
       await settled(ret, { amounts: [4.88] });
       expect(await refundOf(ret)).toBe('4.88');
       expect(await stored(ret)).toEqual([['11.03', '1.29', '4.88']]);

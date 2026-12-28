@@ -40,7 +40,7 @@ import { cartOwnerIdentity } from './services/cart-owner-identity.js';
  *   - POST   /api/v1/organization/carts/:id/approve            carts.approve
  *   - POST   /api/v1/organization/carts/:id/reject             carts.approve
  *   - GET    /api/v1/organization/cart-approval-limit          carts.approve
- *   - PUT    /api/v1/organization/cart-approval-limit          carts.approve
+ *   - PUT    /api/v1/organization/cart-approval-limit          carts.approve and carts.order_without_approval
  *
  * The gate is the organization permission `carts.approve` (FR-032, FR-033),
  * declared as a `preHandler` after `requireCustomer`: a member whose role lacks
@@ -50,7 +50,8 @@ import { cartOwnerIdentity } from './services/cart-owner-identity.js';
  * switch (`PATCH /api/v1/organization/policies/cart-approval`) is removed (OR-3):
  * whether a buyer needs approval is their role's `carts.order_without_approval`,
  * and up to what amount nobody does is the Organization's one approval limit
- * (`specs/225-cart-approval-limit/`), which the members who approve set.
+ * (`specs/225-cart-approval-limit/`). The members who approve set it, but only those
+ * who order without approval themselves: nobody frees their own carts (FR-002).
  * Anti-enumeration: a foreign organization's carts return 404, not 403.
  */
 
@@ -128,6 +129,7 @@ export async function registerCartsOrganizationRoutes(
 
   /** Signed in, and the role holds `carts.approve` — judged before any handler. */
   const approver = [requireCustomer, organizationPermissionPreHandler(organizationPermissions, 'carts.approve')];
+  const limitSetter = [...approver, organizationPermissionPreHandler(organizationPermissions, 'carts.order_without_approval')];
 
   /** The approver the guards admitted, as the service takes it. */
   const approverOf = (request: FastifyRequest): { customerAccountId: string; organizationId: string } => {
@@ -243,7 +245,7 @@ export async function registerCartsOrganizationRoutes(
 
   app.put(
     '/api/v1/organization/cart-approval-limit',
-    { preHandler: approver, schema: { body: setCartApprovalLimitRequestSchema } },
+    { preHandler: limitSetter, schema: { body: setCartApprovalLimitRequestSchema } },
     async (request): Promise<{ data: CartApprovalLimitView }> => {
       const { customerAccountId, organizationId } = approverOf(request);
       const { limit } = setCartApprovalLimitRequestSchema.parse(request.body);

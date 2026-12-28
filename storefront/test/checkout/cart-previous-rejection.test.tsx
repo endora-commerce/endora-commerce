@@ -266,4 +266,21 @@ describe('cart page — the organization’s approval limit', () => {
     cart = { ...cart, approvalLimit: null };
     expect(await render()).not.toContain(sentence);
   });
+
+  it.each([
+    ['en-US', 'Submit for approval'],
+    ['pl-PL', 'Zgłoś do akceptacji'],
+  ])('a cart over it once its coupon came off says both, in %s', async (l, submit) => {
+    locale = l;
+    cart = {
+      ...summary([line('1', 1)]),
+      approvalStatus: 'not_required',
+      primaryCta: 'submit_for_approval',
+      approvalLimit: { amount: 500, currency: 'PLN' },
+      couponDroppedThisRead: { code: 'SPRING', reason: 'expired' },
+    };
+    const html = await render();
+    expect(html).toMatch(/SPRING[^<]*/);
+    expect(html).toContain(submit);
+  });
 });

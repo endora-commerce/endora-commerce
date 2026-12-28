@@ -36,6 +36,7 @@ const ALL_IDS = REGISTERED_MANIFESTS.map((entry) => entry.manifest.id);
 const PROBES = [
   { method: 'GET' as const, url: `/api/v1/product-reviews/products/${PRODUCT}`, headers: ON_RETAIL },
   { method: 'GET' as const, url: `/api/v1/product-reviews/summaries?productIds=${PRODUCT}`, headers: ON_RETAIL },
+  { method: 'GET' as const, url: '/api/v1/product-reviews/listing', headers: ON_RETAIL },
   { method: 'GET' as const, url: `/api/v1/product-reviews/products/${NOTHING}/eligibility`, headers: ON_RETAIL, cookies: CUSTOMER },
   { method: 'POST' as const, url: '/api/v1/product-reviews', headers: ON_RETAIL, cookies: CUSTOMER, payload: { rating: 'x' } },
   { method: 'GET' as const, url: '/api/v1/me/product-reviews', headers: ON_RETAIL, cookies: CUSTOMER },

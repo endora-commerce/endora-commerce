@@ -27,6 +27,8 @@ export interface ReturnsUploadRoutesDeps {
   /** `requireCustomer` plus the `returns.create` gate: an upload exists only to be filed. */
   createsReturns: Array<(req: FastifyRequest, reply: unknown) => Promise<void> | void>;
   customerContextOf: (req: FastifyRequest) => ReturnCustomerContext;
+  /** `ReturnCaseService.withOwnCase`. */
+  withOwnCase: <T>(id: string, customer: ReturnCustomerContext, run: (customer: ReturnCustomerContext) => Promise<T>) => Promise<T>;
 }
 
 function noFile(): HttpError {
@@ -96,10 +98,10 @@ export async function registerReturnsUploadRoutes(app: FastifyInstance, deps: Re
       '/api/v1/returns/:id/attachments',
       { preHandler: deps.requireCustomer },
       async (request, reply) => {
-        const data = await deps.attachmentService.addToCase(
-          request.params.id,
-          deps.customerContextOf(request),
-          await readFile(request),
+        const { id } = request.params;
+        const file = await readFile(request);
+        const data = await deps.withOwnCase(id, deps.customerContextOf(request), (customer) =>
+          deps.attachmentService.addToCase(id, customer, file),
         );
         reply.code(201);
         return { data };

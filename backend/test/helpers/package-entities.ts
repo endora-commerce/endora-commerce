@@ -54,6 +54,7 @@ import type { NewsletterSuppression as NewsletterSuppressionRow } from '../../..
 import type { NewsletterTag as NewsletterTagRow } from '../../../packages/modules/newsletter/src/backend/entities/newsletter-tag.entity.js';
 import type { PromptActionRequest as PromptActionRequestRow } from '../../../packages/modules/prompt_actions/src/backend/entities/prompt-action-request.entity.js';
 import type { Refund as RefundRow } from '../../../packages/modules/returns/src/backend/entities/refund.entity.js';
+import type { ReturnWithdrawalStatement as ReturnWithdrawalStatementRow } from '../../../packages/modules/returns/src/backend/entities/return-withdrawal-statement.entity.js';
 import type { ReturnCase as ReturnCaseRow } from '../../../packages/modules/returns/src/backend/entities/return-case.entity.js';
 import type { ReturnCaseAttachment as ReturnCaseAttachmentRow } from '../../../packages/modules/returns/src/backend/entities/return-case-attachment.entity.js';
 import type { ReturnCaseClause as ReturnCaseClauseRow } from '../../../packages/modules/returns/src/backend/entities/return-case-clause.entity.js';
@@ -91,6 +92,7 @@ import type { FormLayoutOverride as FormLayoutOverrideRow } from '../../../packa
 import type { FormLayoutOperation as FormLayoutOperationRow } from '../../../packages/modules/custom_fields/src/backend/entities/form-layout-operation.entity.js';
 import type { CustomerAccount as CustomerAccountRow } from '../../../packages/modules/customer_accounts/src/backend/entities/customer-account.entity.js';
 import type { CustomerCommunicationConsent as CustomerCommunicationConsentRow } from '../../../packages/modules/customer_accounts/src/backend/entities/customer-communication-consent.entity.js';
+import type { CustomerAccountValueChange as CustomerAccountValueChangeRow } from '../../../packages/modules/customer_accounts/src/backend/entities/customer-account-value-change.entity.js';
 import type { CustomerGroup as CustomerGroupRow } from '../../../packages/modules/customer_accounts/src/backend/entities/customer-group.entity.js';
 import type { PasswordResetToken as PasswordResetTokenRow } from '../../../packages/modules/customer_accounts/src/backend/entities/password-reset-token.entity.js';
 import type { AvailabilityNotification as AvailabilityNotificationRow } from '../../../packages/modules/inventory/src/backend/entities/availability-notification.entity.js';
@@ -642,6 +644,11 @@ export const ReturnGuestVerification = classNamed<ReturnGuestVerificationRow>(
   'returns',
   'ReturnGuestVerification',
 );
+export const ReturnWithdrawalStatement = classNamed<ReturnWithdrawalStatementRow>(
+  installedModuleEntities,
+  'returns',
+  'ReturnWithdrawalStatement',
+);
 export const ReturnReason = classNamed<ReturnReasonRow>(
   installedModuleEntities,
   'returns',
@@ -837,6 +844,11 @@ export const CustomerCommunicationConsent = classNamed<CustomerCommunicationCons
   installedModuleEntities,
   'customer_accounts',
   'CustomerCommunicationConsent',
+);
+export const CustomerAccountValueChange = classNamed<CustomerAccountValueChangeRow>(
+  installedModuleEntities,
+  'customer_accounts',
+  'CustomerAccountValueChange',
 );
 export const CustomerGroup = classNamed<CustomerGroupRow>(
   installedModuleEntities,

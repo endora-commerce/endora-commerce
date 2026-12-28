@@ -457,6 +457,7 @@ export function RulesList(): ReactNode {
           <div className="flex flex-col items-start gap-1">
             <Badge variant={healthTone(row.health)}>{healthLabels.label(t, row.health)}</Badge>
             <LoopNote loopWith={row.loopWith} />
+            {row.health === 'source_protected' ? <span className="text-xs text-muted-foreground">{t('health.source_protected.hint')}</span> : null}
             {/* Only the exception is named: a rule served to everyone needs no line (ruling on S3). */}
             {row.tier === 'lazy' ? (
               <span className="text-xs text-muted-foreground" title={t('tier.lazy')}>

@@ -54,6 +54,8 @@ const FEED = {
   selectionRule: { kind: 'all' },
   schedule: { cron: '0 0 * 13 *', timezone: 'UTC' },
   enabled: true,
+  earlyRunOnChange: false,
+  waitingChange: null,
   token: { prefix: '0fgh4wx9', rotatedAt: null, revokedAt: null, url: null, urlIsLive: false },
   lastRun: null,
   nextRunAt: null,

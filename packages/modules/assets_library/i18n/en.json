@@ -166,5 +166,6 @@
   "settingLabels.assets.local.public_url_base.description": "Public URL prefix for asset files, e.g. a CDN. Empty: built from PUBLIC_API_BASE_URL.",
   "module.name": "Assets library",
   "module.description": "Storage adapter registry (local / S3 / GCS), asset upload, and reference tracking.",
-  "module.nonDeactivatableReason": "Media storage. Product images, CMS media and e-mail assets all resolve here, and \"we do not want files\" is not a business decision."
+  "module.nonDeactivatableReason": "Media storage. Product images, CMS media and e-mail assets all resolve here, and \"we do not want files\" is not a business decision.",
+  "assetReferences.administrator": "Administrator \"{name}\""
 }

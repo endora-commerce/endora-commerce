@@ -125,8 +125,9 @@ Odpowiedź zachowuje kolejność pozycji. Każda pozycja ma albo cenę (`amount`
 `bracketStartQuantity`, `priceListId`), albo `price: null` z `reason` równym
 `sku_not_in_assortment` lub `price_unavailable`. `priceListId` to cennik, który wycenił pozycję, a
 `bracketStartQuantity` — ilość, od której zaczyna się jej próg ilościowy; nazwy pól pochodzą sprzed
-obecnych cenników i zostały zachowane dla zgodności. Pozycja wskazuje SKU produktu; SKU wariantu nie
-jest wyszukiwane i daje `sku_not_in_assortment`. Braki w pojedynczych pozycjach to dane, a nie
+obecnych cenników i zostały zachowane dla zgodności. Pozycja wskazuje SKU tak samo jak
+pozycja zamówienia (patrz *Idempotentne składanie zamówień*): SKU produktu albo, gdy produkt jest
+sprzedawany w wariantach, SKU wariantu. Braki w pojedynczych pozycjach to dane, a nie
 błędy — zawsze dostajesz odpowiedź dla całego zestawu. Ponad 200 pozycji to `422 VALIDATION_FAILED`.
 
 Gwarancja: dla dowolnej pary `(sku, quantity)` zwrócona kwota jest równa, co do grosza, kwocie, którą
@@ -156,6 +157,11 @@ Idempotency-Key: acme-order-1001
 - Ponowne użycie klucza z **inną** treścią ⇒ `409 IDEMPOTENCY_KEY_REUSED`.
 - Adresy: podaj identyfikatory istniejących adresów organizacji albo obiekty `deliveryAddress` /
   `billingAddress` bezpośrednio w treści.
+- `sku` pozycji to SKU produktu. Dla produktu sprzedawanego w wariantach wyślij **SKU wariantu**:
+  o asortymencie i dostępności decyduje produkt, a cena jest ceną wariantu. SKU samego takiego
+  produktu jest przyjmowane, gdy ma on dokładnie jeden wariant, i zamawia ten wariant; gdy ma ich
+  kilka albo żadnego, zamówienie jest odrzucane z kodem `422 PRODUCT_VARIANT_REQUIRED`. SKU
+  usuniętego wariantu jest nieznane.
 - Odrzucenie pojedynczych pozycji daje odpowiedź `422 ORDER_INTAKE_LINES_REFUSED` dla całego
   zamówienia, której `details` to tablica problemów przy każdej pozycji (`{ path, issue, sku }`,
   `issue` `SKU_NOT_IN_ASSORTMENT` albo `PRICE_UNAVAILABLE`); nic nie zostaje zapisane. Do zgłoszenia

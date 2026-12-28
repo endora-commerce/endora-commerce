@@ -3,6 +3,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import { z } from 'zod';
 import type {
   AdminUserReadPort,
+  CustomerAccountReadPort,
   CatalogProductAvailabilityPort,
   CorrectiveInvoicePort,
   DebitNotePort,
@@ -13,7 +14,9 @@ import type {
   OrderReturnContextPort,
   OrganizationDetailsPort,
   OrganizationPermissionPort,
+  OrderReturnContext,
   PaymentRefundPort,
+  RefundDetailsAsked,
 } from '@endora-commerce/contracts';
 import { ERROR_CODES } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
@@ -24,7 +27,9 @@ import { RETURNS_SETTING_CODES } from '../manifest.js';
 import { createReturnsTimeZoneResolver } from './services/time-zone-validator.js';
 import { ReturnStatusGraphService } from './services/return-status-graph-service.js';
 import { ReturnTransitionService } from './services/return-transition-service.js';
-import { ReturnCaseService, organizationWasConsumerAt } from './services/return-case-service.js';
+import { placedByConsumer } from './domain/consumer-order.js';
+import { ReturnCaseService } from './services/return-case-service.js';
+import { createFreeReturnDaysResolver } from './services/withdrawal-classifier.js';
 import { ReturnCaseScope } from './services/return-case-scope.js';
 import type { VatInvoiceIssuer } from './services/order-invoiced.js';
 import { ReturnCommentService } from './services/return-comment-service.js';
@@ -33,6 +38,9 @@ import { ClosedCaseRefundService, type ClosedCaseRefundServiceDeps } from './ser
 import { ReturnSettlementService } from './services/return-settlement-service.js';
 import { ReturnCorrectiveInvoiceService, type FirstInvoice } from './services/return-corrective-invoice-service.js';
 import { ReturnDebitNoteService } from './services/return-debit-note-service.js';
+import { ReturnRefundAccountService } from './services/return-refund-account-service.js';
+import { ReturnRefundPayoutService } from './services/return-refund-payout-service.js';
+import { ReturnReimbursementService } from './services/return-reimbursement-service.js';
 import { ReturnConsentService } from './services/return-consent-service.js';
 import { ReturnDeliveryRefusedService } from './services/return-delivery-refused-service.js';
 import { ReturnDeliveryMethodService } from './services/return-delivery-method-service.js';
@@ -60,9 +68,6 @@ import type { GuestAvailability } from './services/guest/guest-availability.js';
 import { reissueTrackingLink, type GuestLinks } from './services/guest/guest-tracking-link.js';
 import type { GuestVerificationService } from './services/guest/guest-verification-service.js';
 import { createGuestRetentionReader, type GuestDataErasure } from './services/guest/guest-erasure.js';
-
-/** Default free-return window when the setting cannot be resolved (manifest default). */
-const DEFAULT_FREE_RETURN_DAYS = 14;
 
 export interface ReturnsModuleOptions {
   emFactory: () => EntityManager;
@@ -145,6 +150,10 @@ export interface ReturnsModuleOptions {
    * (`specs/180-off-platform-complaints/` FR-A41).
    */
   adminUsers: Pick<AdminUserReadPort, 'findByIds'>;
+  /** `customer_accounts`' reader: the name and address a withdrawal statement starts with (issue #905). */
+  customers: Pick<CustomerAccountReadPort, 'findById'>;
+  /** Issue #905 — what the withdrawal form asks about the refund. */
+  refundDetails: (orderId: string) => Promise<RefundDetailsAsked>;
   /** A sentence of this module's bundle in a language (the CSV export, 180 FR-A41). */
   translate: (key: string, language: string) => Promise<string>;
   /** `catalog`'s availability and texts: a no-order line's product (180 research R-17). */
@@ -204,17 +213,7 @@ export function returnsModule(
     ...(options.enqueueNotification ? { enqueueNotification: options.enqueueNotification } : {}),
   });
 
-  const resolveFreeReturnDays = async (salesChannelId: string): Promise<number> => {
-    try {
-      return await settingsService.get(
-        RETURNS_SETTING_CODES.FREE_RETURN_DAYS,
-        salesChannelId,
-        z.number(),
-      );
-    } catch {
-      return DEFAULT_FREE_RETURN_DAYS;
-    }
-  };
+  const resolveFreeReturnDays = createFreeReturnDaysResolver(settingsService);
 
   // Issue #905 — the zone the windows count calendar days in. A value the
   // runtime does not know (written around the validator, straight into the
@@ -243,14 +242,9 @@ export function returnsModule(
     }
   };
 
-  // Issue #876 — a consumer (B2C) is a personal Organization; an order without one is not a consumer's.
-  // `specs/177-tax-id-scope/` FR-040 — given the order's placement time, an Organization converted
-  // to a company after it still counts as the consumer it was.
-  const isPersonalOrganization = async (organizationId: string | null, placedAt?: Date): Promise<boolean> => {
-    if (!organizationId) return false;
-    const organization = await options.organizationDetails.findById(organizationId);
-    return placedAt ? organizationWasConsumerAt(organization, placedAt) : (organization?.isPersonal ?? false);
-  };
+  // Issues #876, #905 — whether a consumer placed the order, by what was known then.
+  const isConsumersOrder = async (order: OrderReturnContext): Promise<boolean> =>
+    placedByConsumer(order, order.organizationId ? await options.organizationDetails.findById(order.organizationId) : null);
 
   const caseScope = new ReturnCaseScope(options.organizationPermissions);
   const attachmentService = new ReturnAttachmentService({
@@ -279,8 +273,10 @@ export function returnsModule(
     attachments: attachmentService,
     clauses: clauseService,
     organizationDetails: options.organizationDetails,
+    customers: options.customers,
+    refundDetails: options.refundDetails,
     resolveFreeReturnDays,
-    isPersonalOrganization,
+    isConsumersOrder,
     resolveTimeZone,
     adminUsers: options.adminUsers,
     commandBus: options.commandBus,
@@ -339,7 +335,7 @@ export function returnsModule(
     awaitingFirstInvoice: options.awaitingFirstInvoice,
     vatInvoiceIssuer: options.vatInvoiceIssuer,
     orderContext,
-    isPersonalOrganization,
+    isConsumersOrder,
     resolveTimeZone,
     commandBus: options.commandBus,
     debitNote: options.debitNote,
@@ -355,7 +351,17 @@ export function returnsModule(
     paymentRefund: options.paymentRefund,
     resolveTimeZone,
   });
+  // Issue #905 — *Mark as paid out*, for the money a person sends.
+  const refundPayoutService = new ReturnRefundPayoutService({
+    emFactory,
+    commandBus: options.commandBus,
+    paymentRefund: options.paymentRefund,
+    adminUsers: options.adminUsers,
+  });
+  // Issue #905 — the deadline to reimburse a consumer's withdrawal.
+  const reimbursementService = new ReturnReimbursementService({ commandBus: options.commandBus, resolveTimeZone });
   const consentService = new ReturnConsentService({ commandBus: options.commandBus, graphService });
+  const refundAccountService = new ReturnRefundAccountService({ emFactory, commandBus: options.commandBus, graphService });
   // Issue #2787 — the refused-parcel mark, a Command of its own.
   const deliveryRefusedService = new ReturnDeliveryRefusedService({
     commandBus: options.commandBus,
@@ -385,13 +391,14 @@ export function returnsModule(
     salesChannelId: string,
     language: string,
     kind: 'return' | 'complaint',
-    consumerWithdrawal: boolean,
+    { consumerWithdrawal, statement }: { consumerWithdrawal: boolean; statement: boolean },
   ) => {
     const [offPlatformComplaintsEnabled, proofOfPurchaseRequired, confirmationEmailEnabled, timeZone, clauses] =
       await Promise.all([
         readFlag(RETURNS_SETTING_CODES.OFF_PLATFORM_COMPLAINTS_ENABLED, salesChannelId),
         readFlag(RETURNS_SETTING_CODES.PROOF_OF_PURCHASE_REQUIRED, salesChannelId),
-        options.emailState.isActive('return_submitted'),
+        // Issue #905 — a withdrawal is acknowledged by an e-mail nobody can switch off.
+        statement ? true : options.emailState.isActive('return_submitted'),
         resolveTimeZone(salesChannelId),
         clauseService.forForm({ salesChannelId, kind, consumerWithdrawal, language }),
       ]);
@@ -433,7 +440,8 @@ export function returnsModule(
       caseService,
       commentService,
       attachmentService,
-      complaintFormConfig: (salesChannelId, language) => formConfigFor(salesChannelId, language, 'complaint', false),
+      complaintFormConfig: (salesChannelId, language) => 
+        formConfigFor(salesChannelId, language, 'complaint', { consumerWithdrawal: false, statement: false }),
       complaintReasons: () => reasonService.listActive('complaint'),
     });
   }
@@ -444,7 +452,10 @@ export function returnsModule(
     commentService,
     settlementService,
     closedCaseRefundService,
+    refundPayoutService,
+    reimbursementService,
     consentService,
+    refundAccountService,
     deliveryRefusedService,
     correctiveInvoiceService,
     debitNoteService,

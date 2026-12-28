@@ -189,6 +189,10 @@ export {
   type RecordValueChange,
   type ServedRecordHistoryEntry,
 } from './audit/record-history.js';
+/** What such a history serves of the entries themselves: codes and the names of what changed. */
+export { recordedNamesOnly } from './audit/recorded-names.js';
+/** What such a store keeps of a change: only what differs, a long text or list shortened. */
+export { changedRecordValues } from './audit/record-values.js';
 
 /**
  * Erasing an anonymised subject's audit history in place (issue #844) — the

@@ -132,7 +132,7 @@ describe('invoices — a refused parcel (#2787)', () => {
   async function settleReturn(
     orderId: string,
     lines: Array<{ orderItemId: string; quantity: number }>,
-    options: { refused?: boolean; createCorrectiveInvoice?: boolean; refusedWith?: string } = {},
+    options: { refused?: boolean; createCorrectiveInvoice?: boolean; refusedWith?: string; damages?: number } = {},
   ): Promise<{ caseId: string; rmaNumber: string; correctiveInvoiceId: string | null; correctiveInvoiceRequired: unknown }> {
     const reasonId = await anyReasonId(h.em());
     const created = await h.app.inject({
@@ -174,7 +174,11 @@ describe('invoices — a refused parcel (#2787)', () => {
         cookies: ADMIN_COOKIE,
         payload: {
           resolutionType: 'refund',
-          lines: pf.items.map((it) => ({ returnCaseItemId: it.returnCaseItemId, approvedRefundAmount: it.defaultRefundAmount })),
+          lines: pf.items.map((it) => ({
+            returnCaseItemId: it.returnCaseItemId,
+            approvedRefundAmount: Number(moneyDifference(it.defaultRefundAmount, options.damages ?? 0)),
+            ...(options.damages ? { deductionKind: 'damages', deductionReason: 'Damaged on the way back' } : {}),
+          })),
           refundPaymentMethodId: randomUUID(),
           ...(createCorrectiveInvoice === undefined ? {} : { createCorrectiveInvoice }),
         },
@@ -322,6 +326,45 @@ describe('invoices — a refused parcel (#2787)', () => {
       expect([data.netTotal, data.taxTotal, data.grossTotal]).toEqual([27.28, 2.14, 29.42]);
       expect(data.vatSummary).toContainEqual({ taxRate: 0.23, netTotal: 4.28, vatAmount: 0.99, grossTotal: 5.27 });
       expect(data.lines.find((l) => l.lineKind === 'delivery' && l.taxRate === 0.23)).toMatchObject({ netValue: 4.28, grossValue: 5.27 });
+    });
+
+    // Issue #2904 — what an operator reads before marking the order refunded, and the way back.
+    it('shows the damages before the refunded mark, and invoices the kept goods once a mark set by mistake is withdrawn', async () => {
+      const { orderId, gadget } = await seedOrder();
+      const refused = await settleReturn(orderId, [{ orderItemId: gadget, quantity: 1 }], { refused: true, damages: 10 });
+      await paidOut(refused.caseId);
+      const mark = (method: 'GET' | 'DELETE') =>
+        h.app.inject({ method, url: `/api/v1/admin/orders/${orderId}/refund-mark`, cookies: ADMIN_COOKIE });
+
+      const shown = await mark('GET');
+      expect(shown.statusCode, shown.body).toBe(200);
+      expect((shown.json() as { data: unknown }).data).toEqual({
+        currency: 'PLN',
+        received: '61.50',
+        refunded: '14.60',
+        keptDamages: '10.00',
+        keptFees: '0.00',
+        markAdds: '46.90',
+        goodsKept: true,
+        withdrawable: false,
+      });
+
+      const marked = await h.app.inject({
+        method: 'POST',
+        url: `/api/v1/admin/orders/${orderId}/payment-status`,
+        cookies: ADMIN_COOKIE,
+        payload: { to: 'refunded' },
+      });
+      expect(marked.statusCode, marked.body).toBe(200);
+      const refusedInvoice = await issueRaw(orderId);
+      expect(refusedInvoice.statusCode, refusedInvoice.body).toBe(422);
+      expect((refusedInvoice.json() as { error: { code: string } }).error.code).toBe('INVOICE_ORDER_REFUNDED');
+
+      const withdrawn = await mark('DELETE');
+      expect(withdrawn.statusCode, withdrawn.body).toBe(200);
+      const issued = await issue(orderId);
+      expect(issued.data.lines.map((l) => [l.name, l.quantity, l.grossValue])).toEqual([['Widget', 3, 36.9]]);
+      expect([issued.data.grossTotal, issued.data.paidTotal, issued.data.amountDue]).toEqual([36.9, 36.9, 0]);
     });
 
     it('refuses the invoice of an order refused in full, as an order returned in full was', async () => {

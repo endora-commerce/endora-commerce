@@ -99,7 +99,7 @@ przykład `/sitemap-products-3.xml` albo `/sitemap-pages.xml`. Nie może też le
 sklepu, bez którego kupujący się nie obejdzie, rozpoznawanym po pierwszym segmencie: `account`,
 `api`, `auth`, `cart`, `checkout`, `consent`, `invitations`, `login`, `newsletter`, `organization`,
 `paid-orders`, `password-reset`, `quote-request`, `quote-requests`, `register`, `register-customer`,
-`session-expired` i `verify`.
+`session-expired`, `verify` i `withdraw`.
 
 Ustawienie *Zarezerwowane segmenty adresów stron* (`cms.reserved_slug_segments`), puste w świeżej
 instalacji, dodaje do tej listy własne obszary wdrożenia, z wyjątkiem segmentów produktów i
@@ -686,8 +686,10 @@ Sam plik jest importowany i eksportowany przez centrum importu i eksportu:
 Każda reguła ma `tier` i `health` takie, jakie zostawiła ostatnia kompilacja kanału: `tier` to
 `public` (obsługiwana dla wszystkich), `lazy` (odpowiada tylko na stronie, która byłaby „nie
 znaleziono”, zalogowanemu odwiedzającemu, który może widzieć cel) albo `none`; reguła zapisana lub
-zmieniona po ostatniej kompilacji ma `not_compiled` do następnej. Reguła dla wszystkich kanałów jest
-odczytywana w kanale, którym filtrowana jest lista, a w przeciwnym razie w kanale domyślnym.
+zmieniona po ostatniej kompilacji ma `not_compiled` do następnej. Reguła, której źródło wydanie
+objęło ochroną po jej zapisaniu (zob. *Adresy, których reguła nie może użyć*), ma od razu
+`source_protected`, bez kompilacji. Reguła dla wszystkich kanałów jest odczytywana w kanale, którym
+filtrowana jest lista, a w przeciwnym razie w kanale domyślnym.
 
 `origin=product` i `origin=blog` wyświetlają dawne klucze, które produkty i blog przechowują same, tylko
 do odczytu: odpowiadają stałym przekierowaniem, gdy klucz nie jest już aktualny, nie można ich tu
@@ -751,7 +753,9 @@ przekierowań*.
   sortowaniem według trafień lub ostatnich trafień. Filtry, wyszukiwanie i sortowanie zostają w
   adresie strony, więc odnośnik lub powrót z reguły je zachowuje. Każdy wiersz pokazuje stan
   reguły; reguła, którą ostatnia kompilacja podaje tylko zalogowanym kupującym, którzy widzą cel,
-  tam gdzie strony by nie znaleziono, jest oznaczona *Tylko zalogowani kupujący*. Zaznaczone
+  tam gdzie strony by nie znaleziono, jest oznaczona *Tylko zalogowani kupujący*. Reguła zapisana, zanim wydanie objęło ochroną jej stary
+  adres, jest oznaczona *Nigdy nie przekierowuje*: pozostaje bez zmian, dopóki nie podasz innego
+  starego adresu albo jej nie usuniesz. Zaznaczone
   reguły można razem włączyć, wyłączyć lub usunąć, a zbiorcze usunięcie można cofnąć zaraz po
   nim — zob. *Cofanie zbiorczego usunięcia*. Cel będący encją pokazuje swoją nazwę, gdy
   użytkownik może widzieć encję, oraz swój adres w każdym języku, także gdy użytkownik nie może
