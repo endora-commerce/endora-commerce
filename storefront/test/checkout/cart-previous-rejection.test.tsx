@@ -199,3 +199,20 @@ describe('cart page — the buyer changed organization (issue #3375)', () => {
     expect(await render()).toContain(sentence);
   });
 });
+
+describe('cart page — an approved cart back with its approver', () => {
+  it.each([
+    ['en-US', 'The coupon SPRING no longer applies', 'Your cart is awaiting approval in your organization.'],
+    ['pl-PL', 'Kupon SPRING już nie obowiązuje', 'Twój koszyk oczekuje na akceptację w Twojej organizacji.'],
+  ])('names the coupon that stopped applying, in %s', async (l, why, waiting) => {
+    locale = l;
+    const pending: CartSummary = { ...summary([line('1', 1)]), approvalStatus: 'pending', primaryCta: 'awaiting_approval' };
+    cart = pending;
+    expect(await render()).toContain(waiting);
+    cart = {
+      ...pending,
+      approvalReturn: { cause: 'coupon_dropped', code: 'SPRING', reason: 'expired', returnedAt: '2026-12-28T09:00:00.000Z' },
+    };
+    expect(await render()).toContain(why);
+  });
+});
