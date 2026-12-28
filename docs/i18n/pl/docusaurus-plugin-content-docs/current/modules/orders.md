@@ -1177,7 +1177,9 @@ wtedy brakuje sum i adresów, które są pod pozycjami. Dlatego e-mail o zamówi
 firmowym pokazuje pierwsze 100 pozycji, potem ile jest ich jeszcze i odnośnik do strony zamówienia w
 sklepie (otwiera się po zalogowaniu), a potem sumy i adresy jak zwykle. Ta liczba jest stała.
 Zamówienie do 100 pozycji i każde zamówienie złożone na koncie osobistym pokazuje wszystkie pozycje.
-Wszystkie pokazuje też zamówienie złożone, zanim sklep zaczął zapisywać rodzaj konta.
+Wszystkie pokazuje też zamówienie złożone, zanim sklep zaczął zapisywać rodzaj konta. Gdy pozycji jest
+więcej niż około 200, Gmail może uciąć taki e-mail przed sumami i adresami; kupujący otwiera tam wtedy
+całą wiadomość.
 
 Robi to sam blok *Order summary*, także w zmienionej treści. Treść z własną pętlą po `order.items`
 nadal dostaje wszystkie pozycje. Żeby skrócić ją tak samo, użyj pętli po `order.firstItems`, gdy ta

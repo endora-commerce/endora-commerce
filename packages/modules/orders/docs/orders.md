@@ -1256,7 +1256,9 @@ the addresses under the lines are missing. So the e-mail of an order placed on a
 the first 100 lines, then how many more there are and a link to the order's page in the shop (which
 opens after signing in), then the totals and the addresses as usual. The number is fixed. An order of
 up to 100 lines, and any order placed on a personal account, shows every line. An order placed before
-the shop recorded the kind of account shows every line too.
+the shop recorded the kind of account shows every line too. With more than about 200 lines, such an
+e-mail can still be cut in Gmail before the totals and the addresses; the buyer then opens the whole
+message there.
 
 The *Order summary* block does this by itself, also in a text you changed. A text with its own loop
 over `order.items` still gets every line. To shorten it in the same way, loop over `order.firstItems`
