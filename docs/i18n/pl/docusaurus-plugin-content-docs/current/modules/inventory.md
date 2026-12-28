@@ -63,6 +63,7 @@ rodzaj luki, który każda z czterech wcześniejszych poprawek uprawnień znajdo
 | `GET /api/v1/admin/inventory/levels` | `inventory:read` | Lista produktów z łącznym stanem, rozbiciem na magazyny i przedziałem dostępności |
 | `PUT /api/v1/admin/inventory/levels` | `inventory:write` | Ustawienie bezwzględnego stanu dla `(productId, warehouseId, variantId?)`; emituje `inventory.adjusted.v1` |
 | `GET /api/v1/admin/inventory/products/:productId/variant-levels` | `inventory:read` | Warianty produktu ze stanem każdego z nich w każdym magazynie oraz sposób liczenia stanu produktu |
+| `POST /api/v1/admin/inventory/products/:productId/split-stock` | `inventory:write` | Nadanie każdemu wariantowi produktu własnego stanu, z ilościami wszystkich wariantów w `levels` |
 | `POST /api/v1/admin/inventory/products/:productId/share-stock` | `inventory:write` | Powrót produktu do stanu wspólnego dla wariantów, z ilościami podanymi w `levels` |
 | `PUT /api/v1/admin/inventory/warehouse-low-stock-thresholds` | `inventory:write` | Progi niskiego stanu dla par (produkt, magazyn) |
 | `GET /api/v1/admin/inventory/low-stock` | `inventory:read` | Produkty, których łączny stan jest równy `lowStockThreshold` albo niższy |
@@ -142,9 +143,11 @@ Warianty produktu albo **dzielą** stan produktu, albo **każdy ma własny**. To
 - **Stan wspólny**, domyślnie. Ilość ustawiona dla produktu służy wszystkim wariantom. Dwa warianty w jednym zamówieniu korzystają z tych samych sztuk: 3 czerwone i 3 niebieskie zostaną odrzucone, gdy zostało 5.
 - **Stan osobny dla każdego wariantu.** Każdy wariant korzysta tylko z własnej ilości. Wariant bez ilości jest niedostępny, a ilość ustawiona dla samego produktu nigdzie się nie liczy. Pozycja zamówienia bez wariantu albo z usuniętym wariantem nie znajduje żadnego stanu.
 
-**Co to zmienia.** Pierwsza ilość zapisana dla jednego wariantu produktu, także 0, sprawia, że produkt liczy stan osobno dla każdego wariantu, we wszystkich magazynach. Robi to ilość zastosowana w edytorze produktu albo `PUT /api/v1/admin/inventory/levels` z `variantId`, [synchronizacja stanów](#stock-synchronisation-from-an-erp), która wymienia wszystkie warianty produktu, albo plik stanów (*Import / eksport*) z `variant_id`; raport z pliku wymienia każdy taki produkt. Plik zapisuje takie produkty po kilka naraz, każdy ze wszystkimi jego wierszami, więc duży plik nie wstrzymuje zamówień. Gdy baza zawiedzie w trakcie, zapisane wiersze zostają, raport wymienia każdy, który mógł się nie zapisać, a ten sam plik można wysłać jeszcze raz: ilość już zapisana niczego nie zmienia. Podaj od razu ilości wszystkich wariantów. Rezerwacja ani sprzedaż na zamówienie nigdy tego nie zmienia, usunięcie wariantu też nie: ilość usuniętego wariantu przestaje się liczyć, a produkt nadal liczy stan osobno dla każdego wariantu. `variantId`, które nie jest wariantem tego produktu, jest odrzucane.
+**Co to zmienia.** Pierwsza ilość zapisana dla jednego wariantu produktu, także 0, sprawia, że produkt liczy stan osobno dla każdego wariantu, we wszystkich magazynach. Robi to *Nadaj każdemu wariantowi własny stan* w edytorze produktu (`POST …/products/:productId/split-stock`, które przyjmuje od razu ilości wszystkich wariantów), `PUT /api/v1/admin/inventory/levels` z `variantId`, [synchronizacja stanów](#stock-synchronisation-from-an-erp), która wymienia wszystkie warianty produktu niemającego stanu w innym magazynie, albo plik stanów (*Import / eksport*) z `variant_id`; raport z pliku wymienia każdy taki produkt. Plik zapisuje takie produkty po kilka naraz, każdy ze wszystkimi jego wierszami, więc duży plik nie wstrzymuje zamówień. Gdy baza zawiedzie w trakcie, zapisane wiersze zostają, raport wymienia każdy, który mógł się nie zapisać, a ten sam plik można wysłać jeszcze raz: ilość już zapisana niczego nie zmienia. Podaj od razu ilości wszystkich wariantów. Rezerwacja ani sprzedaż na zamówienie nigdy tego nie zmienia, usunięcie wariantu też nie: ilość usuniętego wariantu przestaje się liczyć, a produkt nadal liczy stan osobno dla każdego wariantu. `variantId`, które nie jest wariantem tego produktu, jest odrzucane.
 
 **Otwarte zamówienia.** Gdy produkt zaczyna liczyć stan osobno, otwarte rezerwacje przechodzą na warianty, dla których powstały. Wariant może mieć wtedy więcej rezerwacji niż sztuk. To stan prawdziwy: jest pokazywany bez zmian, a wariantu nie można kupić, dopóki stan nie pokryje rezerwacji. Pozycja zamówienia bez wariantu zostaje zarezerwowana na produkcie. Anulowanie oddaje sztuki tam, gdzie są w tej chwili zarezerwowane.
+
+**Dwóch operatorów.** `PUT /api/v1/admin/inventory/levels` przyjmuje opcjonalne `expectedStockMode` (`shared` albo `per_variant`), czyli sposób liczenia stanu, który widział wywołujący. Gdy ktoś go w tym czasie zmienił, nic nie jest zapisywane, a odpowiedź to `409 STOCK_MODE_CHANGED`. Edytor produktu zawsze wysyła to pole. `split-stock` odpowiada tak samo, gdy każdy wariant ma już własny stan.
 
 **Powrót do stanu wspólnego.** `POST /api/v1/admin/inventory/products/:productId/share-stock` przyjmuje ilość, którą produkt ma **teraz**, łącznie dla wszystkich wariantów:
 
@@ -156,7 +159,7 @@ Ilość zapisana na produkcie nie liczyła się w tym czasie i może być dawno 
 
 **Alerty.** Obie zmiany porównują sumę produktu przed zmianą i po niej z jego progiem niskiego stanu.
 
-**W edytorze produktu.** Zakładka *Magazyn* produktu z wariantami ma sekcję **Stan według wariantów**: jeden wiersz na wariant, z jego stanem, rezerwacjami i polem na nową ilość, dla magazynu wybranego nad tabelą. Dopóki stan jest wspólny, przed zapisem pierwszej ilości pojawia się pytanie. Mówi ono, że ilość podana dla produktu przestanie się liczyć, że wariant bez podanej ilości będzie niedostępny, oraz ile zarezerwowanych sztuk przejdzie na swoje warianty. Gdy każdy wariant ma już własny stan, sekcja *Stan według magazynu* pokazuje sumy wariantów i nie przyjmuje ilości, a **Wróć do wspólnego stanu** pyta, ile sztuk produkt ma w każdym magazynie, i podpowiada łączny stan jego wariantów.
+**W edytorze produktu.** Zakładka *Magazyn* produktu z wariantami ma sekcję **Stan według wariantów**: jeden wiersz na wariant, z jego stanem, rezerwacjami i polem na nową ilość, dla magazynu wybranego nad tabelą. Dopóki stan jest wspólny, sekcja ma zamiast tego przycisk **Nadaj każdemu wariantowi własny stan**. Jego okno przyjmuje ilości wszystkich wariantów w każdym magazynie, obok obecnego stanu produktu, i zapisuje je razem, więc żaden wariant nie staje się po drodze niedostępny. Mówi też, że ilość podana dla produktu przestanie się liczyć, ile zarezerwowanych sztuk przejdzie na swoje warianty i co od tej pory musi wysyłać ERP. Puste pole oznacza 0, a każdy wariant potrzebuje co najmniej jednej ilości. O ilość wpisaną i niezastosowaną edytor pyta przed wyjściem z produktu. Gdy każdy wariant ma już własny stan, sekcja *Stan według magazynu* pokazuje sumy wariantów i nie przyjmuje ilości, a **Wróć do wspólnego stanu** pyta, ile sztuk produkt ma w każdym magazynie, i podpowiada łączny stan jego wariantów.
 
 ## Flagi produktu
 
@@ -283,18 +286,25 @@ albo SKU produktu, gdy warianty mają wspólny stan.
 
 - **Stan jest wspólny, a synchronizacja wymienia wszystkie warianty**: od tej synchronizacji każdy
   wariant ma własny stan, w każdym magazynie, a otwarte rezerwacje przechodzą na swoje warianty.
-  Ilość, którą produkt miał w innym magazynie, przestaje się liczyć, więc tamten magazyn też
-  synchronizuj według wariantów.
-- **Stan jest wspólny, a w synchronizacji brakuje wariantu**: ilości wariantów nie są używane, bo
-  brakujące stałyby się niedostępne, choć nikt tego nie zgłosił. Produkt zachowuje swój stan albo
-  dostaje ilość wysłaną pod jego własnym SKU.
-- **Produkt liczy już stan osobno dla każdego wariantu**: wymienione warianty dostają swoją ilość,
-  a pozostałe **zachowują dotychczasową**. Inaczej niż produkt, pominięty wariant nie jest ustawiany
-  na 0, także wtedy, gdy pominięto cały produkt. Wariant, który się wyprzedał, wyślij z ilością 0.
-- **SKU produktu, który liczy stan osobno dla każdego wariantu**: jego ilość nie jest używana.
+  Dzieje się tak tylko wtedy, gdy produkt nie ma stanu w innym magazynie, bo tamta ilość przestałaby
+  się liczyć.
+- **Stan jest wspólny, a w synchronizacji brakuje wariantu albo produkt ma stan w innym magazynie**:
+  nic się nie przełącza, a ilości wariantów nie są używane. Produkt zachowuje swój stan albo dostaje
+  ilość wysłaną pod jego własnym SKU. Produktowi ze stanem w kilku magazynach najpierw nadaj własne
+  stany wariantów w edytorze produktu.
+- **Produkt liczy już stan osobno dla każdego wariantu**: wymienione warianty dostają swoją ilość.
+  Gdy synchronizacja wymienia tylko część wariantów, pozostałe **zachowują dotychczasową**, więc
+  wariant, który się wyprzedał, wyślij z ilością 0.
+- **Produkt liczy stan osobno dla każdego wariantu, a synchronizacja nie wymienia żadnego z nich**:
+  gdy pomija cały produkt albo wysyła jego SKU z ilością 0, wszystkie warianty dostają 0 w tym
+  magazynie. Ilość większa od 0 nie jest używana, bo nie wiadomo, których wariantów dotyczy;
+  warianty zachowują swoje ilości.
 
 Podsumowanie wymienia te produkty i warianty w `variantStock`, a ekran magazynu pokazuje je przy
-ostatniej synchronizacji.
+ostatniej synchronizacji. Gdy synchronizacja przełączyła produkt albo czegoś nie użyła, operator
+dostaje też e-mail transakcyjny **Stany wariantów po synchronizacji stanów** (`stock_sync_variants`),
+wysyłany do odbiorcy alertów o niskim stanie. Synchronizacja, która zgłasza tylko to, co zgłosiła
+poprzednia synchronizacja tego magazynu, nie wysyła nic.
 
 **Zamówienia.** Synchronizacja zapisuje tylko `on_hand`; `reserved` nadal odejmuje zamówienia złożone
 na platformie, więc zamówienie czekające na płatność pozostaje odjęte. Zamówienie, które ERP już ma,
@@ -405,7 +415,7 @@ nie wysyła nic. Konektor, który wywołuje port importu partiami, powoduje jede
 wywołanie to osobny przebieg. To osobny e-mail transakcyjny, więc operator edytuje go oraz włącza i wyłącza
 niezależnie od pojedynczego alertu (`low_stock_alert`), który nadal wysyła każda inna zmiana stanu.
 
-Oba są pisane w domyślnym języku domyślnego kanału systemu. Tego samego języka używa ich
+Alert, zestawienie i wiadomość o wariantach są pisane w domyślnym języku domyślnego kanału systemu. Tego samego języka używa ich
 szablon e-maila transakcyjnego i zwykła wiadomość tekstowa wysyłana, gdy szablon jest
 niedostępny. Zwykły tekst pochodzi z pakietu tłumaczeń tego modułu (`lowStockAlert.email.*`,
 `lowStockDigest.email.*`);

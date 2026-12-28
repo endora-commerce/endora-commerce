@@ -9,6 +9,7 @@ import {
   setProductWarehouseLowStockThresholdsRequestSchema,
   setStockLevelRequestSchema,
   shareProductStockRequestSchema,
+  splitProductStockRequestSchema,
   updateWarehouseRequestSchema,
   type CatalogProductReadPort,
   type VisibilityPredicate,
@@ -174,6 +175,7 @@ export async function registerInventoryAdminRoutes(
           warehouseId: body.warehouseId,
           ...(body.variantId ? { variantId: body.variantId } : {}),
           onHand: body.onHand,
+          ...(body.expectedStockMode ? { expectedStockMode: body.expectedStockMode } : {}),
         },
       );
       return { data };
@@ -201,6 +203,16 @@ export async function registerInventoryAdminRoutes(
     async (request) => {
       const { levels } = shareProductStockRequestSchema.parse(request.body);
       return { data: await stockLevelService.shareProductStock(request.params.productId, levels) };
+    },
+  );
+
+  // Issue #3558 — each variant gets its own stock, with the quantities of all of them given here.
+  app.post<{ Params: { productId: string } }>(
+    '/api/v1/admin/inventory/products/:productId/split-stock',
+    { preHandler: requireAdmin('inventory:write'), schema: { body: splitProductStockRequestSchema } },
+    async (request) => {
+      const { levels } = splitProductStockRequestSchema.parse(request.body);
+      return { data: await stockLevelService.splitProductStock(request.params.productId, levels) };
     },
   );
 

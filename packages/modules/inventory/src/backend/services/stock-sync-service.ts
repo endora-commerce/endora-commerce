@@ -87,7 +87,7 @@ export interface StockSyncServiceDeps {
   /** `inventory.adjusted.v1`, once per changed level, after the completion committed (FR-022). */
   eventBus?: Pick<EventBus, 'emit' | 'run'>;
   /** One digest of the products the run took to their low-stock threshold (issue #2897). */
-  lowStockAlerts?: Pick<LowStockAlertService, 'sendDigest'>;
+  lowStockAlerts?: Pick<LowStockAlertService, 'sendDigest' | 'sendVariantStockReport'>;
   now?: () => Date;
 }
 
@@ -222,7 +222,27 @@ export class StockSyncService {
         JSON.stringify({ level: 'warn', msg: 'stock synchronisation low-stock digest failed', syncId: id, error: String(err) }),
       );
     });
+    if (!outcome.alreadyCompleted) {
+      this.reportVariantStock(summary).catch((err: unknown) => {
+        console.warn(
+          JSON.stringify({ level: 'warn', msg: 'stock synchronisation variant report failed', syncId: id, error: String(err) }),
+        );
+      });
+    }
     return summary;
+  }
+
+  /** Issue #3558 — tells the operator what the run did with variants, unless the warehouse's run before said the same. */
+  private async reportVariantStock({ syncId, warehouseCode, variantStock }: StockSyncSummary): Promise<void> {
+    if (!variantStock || !this.deps.lowStockAlerts) return;
+    const em = this.deps.emFactory();
+    const run = await em.findOneOrFail(StockSync, { id: syncId });
+    const previous = await em.findOne(
+      StockSync,
+      { warehouseId: run.warehouseId, status: 'completed', snapshotAt: { $lt: run.snapshotAt } },
+      { orderBy: { snapshotAt: 'desc' } },
+    );
+    await this.deps.lowStockAlerts.sendVariantStockReport(syncId, warehouseCode, variantStock, previous?.variantStock ?? null);
   }
 
   async status(syncId: string): Promise<StockSyncSummary> {

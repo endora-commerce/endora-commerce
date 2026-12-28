@@ -12,7 +12,7 @@ import type { PuckDataTree } from '@endora-commerce/email-components/schema/enve
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 
-import { LOW_STOCK_DIGEST_DEFAULT } from '../email-templates/transactional-defaults.js';
+import { LOW_STOCK_DIGEST_DEFAULT, STOCK_SYNC_VARIANTS_DEFAULT } from '../email-templates/transactional-defaults.js';
 import { LOW_STOCK_DIGEST_PRODUCTS_MAX, LowStockAlertService } from './low-stock-alert-service.js';
 
 /**
@@ -227,5 +227,75 @@ describe('the low-stock digest of a stock synchronisation (issue #2897)', () => 
 
     const { moreCount: _none, ...digest } = variables['digest'] as Record<string, unknown>;
     expect(renderDirectives(renderEmailText(content), { digest })).not.toContain('…');
+  });
+});
+
+describe('the message about the stock of variants (issue #3558)', () => {
+  const none = { count: 0, skus: [] as string[] };
+  const nothing = {
+    switchedToPerVariant: none,
+    stockLeftElsewhere: none,
+    partialProducts: none,
+    variantsNotInRun: none,
+    ignoredProductQuantities: none,
+  };
+  const list = (...skus: string[]) => ({ count: skus.length, skus });
+
+  it('names what the run switched and what it did not use, in one e-mail to the operator', async () => {
+    const h = harness([]);
+    await h.service.sendVariantStockReport(
+      'sync-1',
+      'MAIN',
+      { ...nothing, switchedToPerVariant: list('TEE'), partialProducts: list('CAP', 'HAT') },
+      null,
+    );
+    expect(h.mails).toHaveLength(1);
+    expect(h.mails[0]).toMatchObject({
+      messageId: 'inventory.stock-sync-variants:sync-1',
+      to: 'stock@example.test',
+      kind: 'stock_sync_variants',
+      subject: 'Stock of variants after a synchronisation: MAIN',
+    });
+    expect(h.mails[0]!.text).toContain(
+      'Not changed, because a variant of the product was missing: CAP, HAT\n' +
+        'Each variant has its own stock from now on, in every warehouse: TEE\n',
+    );
+  });
+
+  it('sends nothing for a run without variants, or one that says what the run before said', async () => {
+    const h = harness([]);
+    const same = { ...nothing, partialProducts: list('CAP'), variantsNotInRun: list('TEE-RED') };
+    await h.service.sendVariantStockReport('sync-1', 'MAIN', nothing, null);
+    await h.service.sendVariantStockReport('sync-2', 'MAIN', same, same);
+    await h.service.sendVariantStockReport('sync-3', 'MAIN', { ...same, variantsNotInRun: none }, same);
+    expect(h.mails).toEqual([]);
+  });
+
+  it('writes again for something new, also beyond the SKUs the summary lists, and for every switch', async () => {
+    const h = harness([]);
+    const before = { ...nothing, partialProducts: list('CAP') };
+    await h.service.sendVariantStockReport('a', 'MAIN', { ...nothing, partialProducts: list('HAT') }, before);
+    await h.service.sendVariantStockReport('b', 'MAIN', { ...nothing, partialProducts: { count: 2, skus: ['CAP'] } }, before);
+    const switched = { ...nothing, switchedToPerVariant: list('TEE') };
+    await h.service.sendVariantStockReport('c', 'MAIN', switched, switched);
+    expect(h.mails.map((mail) => mail.messageId?.split(':')[1])).toEqual(['a', 'b', 'c']);
+    expect(h.mails[1]!.text).toContain('CAP … (+1)');
+  });
+
+  it.each([
+    ['en-US', 'Not changed, because a variant of the product was missing: CAP'],
+    ['pl-PL', 'Bez zmian, bo brakowało któregoś wariantu produktu: CAP'],
+  ] as const)('renders the %s template with a line only for what there is to say', async (language, line) => {
+    const h = harness([], { template: true });
+    await h.service.sendVariantStockReport('sync-1', 'MAIN', { ...nothing, partialProducts: list('CAP') }, null);
+    expect(h.mails).toEqual([]);
+    expect(h.templates[0]).toMatchObject({ code: 'stock_sync_variants' });
+    const content = (STOCK_SYNC_VARIANTS_DEFAULT.defaultContent['languages'] as Record<string, PuckDataTree>)[language]!;
+    const text = renderDirectives(renderEmailText(content), h.templates[0]!.variables as Record<string, unknown>);
+    expect(text).toContain(line);
+    expect(text).toContain('MAIN');
+    expect(text).not.toContain('{{');
+    expect(text.match(/: CAP/g)).toHaveLength(1);
+    expect(text).not.toContain(language === 'pl-PL' ? 'własny stan' : 'own stock');
   });
 });

@@ -237,6 +237,16 @@ export class AvailabilityWorker {
     if (Number(rows[0]?.on_hand ?? 0) > 0) await this.dispatchForStockIncrease(stock);
   }
 
+  /** `inventory.product_stock_split.v1` — each variant has its own stock now: whoever waits for one that has some is told. */
+  async handleProductStockSplit({ productId }: { productId: string }): Promise<void> {
+    const rows = (await this.emFactory().execute(
+      `select variant_id from stock_levels sl where product_id = ? and ${countedRows('sl')} group by variant_id having sum(on_hand) > 0 order by variant_id`,
+      [productId],
+    )) as Array<{ variant_id: string }>;
+    for (const { variant_id: variantId } of rows) await this.dispatchForStockIncrease({ productId, variantId });
+    if (rows.length > 0) await this.dispatchForStockIncrease({ productId, variantId: null });
+  }
+
   /** `inventory.product_stock_shared.v1` — the product's own stock serves its variants again. */
   async handleProductStockShared(payload: { productId: string }): Promise<void> {
     const rows = (await this.emFactory().execute(

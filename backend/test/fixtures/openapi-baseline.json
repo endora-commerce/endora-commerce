@@ -4575,6 +4575,15 @@
         }
       }
     },
+    "/api/v1/admin/inventory/products/{productId}/split-stock": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/inventory/products/{productId}/variant-levels": {
       "get": {
         "responses": {

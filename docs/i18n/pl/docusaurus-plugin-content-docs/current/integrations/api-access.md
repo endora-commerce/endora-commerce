@@ -287,7 +287,7 @@ po przekroczeniu czasu jest bezpieczne.
 `status` to `open`, `completed`, `superseded` albo `expired`. `received` liczy przyjęte pozycje,
 `recognised` te, którym odpowiada produkt albo wariant, a `unknown` pozostałe; `unknownSkus` wymienia najwyżej 100
 z nich, rosnąco. `changed` liczy stany wymienionych produktów i wariantów, których ilość się zmieniła, `zeroed`
-stany pominiętych produktów, które zmieniły się z niezerowych na 0, a `releasedAllocations` zwolnione
+stany pominiętych produktów albo ich wariantów, które zmieniły się z niezerowych na 0, a `releasedAllocations` zwolnione
 rezerwacje zamówień (niżej); wszystkie trzy wynoszą 0 do chwili zatwierdzenia.
 
 ### Produkty z wariantami {#products-with-variants}
@@ -298,11 +298,14 @@ w `variantStock`, co zrobiono; każda lista ma `count` i najwyżej 100 SKU.
 
 | Pole | Co wymienia |
 | --- | --- |
-| `switchedToPerVariant` | Produkty, których stan był wspólny. Synchronizacja wymieniła wszystkie ich warianty, więc od teraz każdy wariant ma własny stan, **w każdym magazynie** |
-| `stockLeftElsewhere` | Te z nich, które miały ilość w innym magazynie. Ta ilość przestała się liczyć; tamten magazyn też synchronizuj według wariantów |
+| `switchedToPerVariant` | Produkty, których stan był wspólny. Synchronizacja wymieniła wszystkie ich warianty, a produkt nie miał stanu w innym magazynie, więc od teraz każdy wariant ma własny stan, **w każdym magazynie** |
+| `stockLeftElsewhere` | Produkty ze wspólnym stanem, których wszystkie warianty wymieniono, a które mają stan w innym magazynie. **Nic nie zostało przełączone**, a ilości wariantów nie użyto. Nadaj każdemu wariantowi własny stan w edytorze produktu albo ustaw 0 w drugim magazynie |
 | `partialProducts` | Produkty ze wspólnym stanem, w których zabrakło wariantu. Ilości wariantów **nie zostały użyte** |
-| `variantsNotInRun` | Pominięte warianty wymienionych produktów, które liczą stan osobno dla każdego wariantu. **Zachowały swoją ilość**: na 0 ustawiane są tylko pominięte produkty, więc wariant, który się wyprzedał, wyślij z ilością 0 |
-| `ignoredProductQuantities` | Produkty, które liczą stan osobno dla każdego wariantu, a zostały wysłane także pod własnym SKU. Ta ilość nie została użyta |
+| `variantsNotInRun` | Pominięte warianty produktów, których inne warianty wymieniono. **Zachowały swoją ilość**, więc wariant, który się wyprzedał, wyślij z ilością 0 |
+| `ignoredProductQuantities` | Produkty, które liczą stan osobno dla każdego wariantu, a zostały wysłane tylko pod własnym SKU, z ilością większą od 0. Ta ilość nie została użyta, a warianty zachowały swoje |
+
+Produkt, który liczy stan osobno dla każdego wariantu, a którego synchronizacja nie wymienia albo
+wysyła pod własnym SKU z ilością 0, nie ma stanu w tym magazynie: wszystkie jego warianty dostają 0.
 
 `variantStock` to `null` do chwili zatwierdzenia synchronizacji.
 

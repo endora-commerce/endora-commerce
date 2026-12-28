@@ -328,6 +328,7 @@ export const manifest = defineModuleManifest({
     // `specs/219-erp-stock-sync/` — the full stock synchronisation an ERP pushes.
     { code: 'STOCK_SYNC_DUPLICATE_SKU' },
     { code: 'STOCK_SYNC_EMPTY' },
+    { code: 'STOCK_MODE_CHANGED' },
     { code: 'STOCK_SYNC_INCOMPLETE' },
     { code: 'STOCK_SYNC_NOT_FOUND' },
     { code: 'STOCK_SYNC_NOT_OPEN' },
@@ -372,6 +373,19 @@ export const manifest = defineModuleManifest({
           sampleValue: 'Widget (WID-001): 0 / 5\nGadget (GAD-002): 3 / 10',
         },
         { key: 'digest.moreCount', label: 'Products left out of the list (empty when none)', sampleValue: '12' },
+      ],
+    },
+    {
+      code: 'stock_sync_variants',
+      name: 'Stock of variants after a stock synchronisation',
+      group: 'inventory',
+      variables: [
+        { key: 'sync.warehouse', label: 'Warehouse code', sampleValue: 'MAIN' },
+        { key: 'sync.stockLeftElsewhere', label: 'Products not changed because another warehouse has stock of them (empty when none)', sampleValue: 'TEE-001' },
+        { key: 'sync.partialProducts', label: 'Products not changed because a variant was missing (empty when none)', sampleValue: 'TEE-002, TEE-003' },
+        { key: 'sync.ignoredProductQuantities', label: 'Products whose own quantity was not used (empty when none)', sampleValue: 'TEE-004' },
+        { key: 'sync.variantsNotInRun', label: 'Variants that were missing and kept their quantity (empty when none)', sampleValue: 'TEE-005-RED' },
+        { key: 'sync.switchedToPerVariant', label: 'Products whose variants have their own stock from now on (empty when none)', sampleValue: 'TEE-006' },
       ],
     },
     {

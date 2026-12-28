@@ -3,6 +3,7 @@ import type {
   CatalogProductReadPort,
   CatalogProductRecord,
   EmailMailerPort,
+  StockSyncVariantStock,
   TemplateEmailPort,
   TranslationLanguage,
 } from '@endora-commerce/contracts';
@@ -37,6 +38,13 @@ const LOW_STOCK_PROSE_EN = {
     'Products a stock synchronisation or a stock file took to their low-stock threshold or below it: {count}\n\n{list}\n',
   'lowStockDigest.email.line': '{name} (SKU {sku}): {cumulative}, threshold {threshold}',
   'lowStockDigest.email.more': '…and {count} more. The Low stock screen in the admin panel lists every product.',
+  'stockSyncVariants.email.subject': 'Stock of variants after a synchronisation: {warehouse}',
+  'stockSyncVariants.email.text': 'A stock synchronisation of the warehouse {warehouse} named products with variants that need your attention:\n\n{list}\n\nThe Inventory screen in the admin panel shows the last synchronisation.\n',
+  'stockSyncVariants.email.switchedToPerVariant': 'Each variant has its own stock from now on, in every warehouse: {skus}',
+  'stockSyncVariants.email.stockLeftElsewhere': 'Not changed, because another warehouse has stock of the product: {skus}',
+  'stockSyncVariants.email.partialProducts': 'Not changed, because a variant of the product was missing: {skus}',
+  'stockSyncVariants.email.variantsNotInRun': 'Variants that were missing and kept their quantity: {skus}',
+  'stockSyncVariants.email.ignoredProductQuantities': 'Quantity not used, because it was sent for the product and each of its variants has its own stock: {skus}',
 } as const;
 
 type LowStockProseKey = keyof typeof LOW_STOCK_PROSE_EN;
@@ -79,6 +87,18 @@ export interface LowStockSummaryRow {
  */
 export const LOW_STOCK_DIGEST_PRODUCTS_MAX = 50;
 
+/** How many SKUs one line of the message about variants lists. */
+const VARIANT_REPORT_SKUS_MAX = 50;
+
+/** In the order an operator acts on them: what a buyer may be missing first. */
+const VARIANT_REPORT_LINES = [
+  'stockLeftElsewhere',
+  'partialProducts',
+  'ignoredProductQuantities',
+  'variantsNotInRun',
+  'switchedToPerVariant',
+] as const satisfies ReadonlyArray<keyof StockSyncVariantStock>;
+
 /** How many changed products one read of the digest covers. */
 const LOW_STOCK_DIGEST_READ_CHUNK = 1000;
 
@@ -98,7 +118,7 @@ export interface AdjustedPayload {
 
 /** One alert, in both the forms it can be sent in. */
 interface AlertMessage {
-  code: 'low_stock_alert' | 'low_stock_digest';
+  code: 'low_stock_alert' | 'low_stock_digest' | 'stock_sync_variants';
   messageId: string;
   variables: Record<string, unknown>;
   meta: Record<string, unknown>;
@@ -216,8 +236,11 @@ export class LowStockAlertService {
     }
   }
 
-  /** `inventory.product_stock_shared.v1` — the quantity an operator gave may be below the variants' total. */
-  async handleProductStockShared(payload: { productId: string; cumulativeBefore: number }): Promise<void> {
+  /**
+   * `inventory.product_stock_shared.v1` and `inventory.product_stock_split.v1` — the quantities an
+   * operator gave may be less than what counted before.
+   */
+  async handleProductStockModeChanged(payload: { productId: string; cumulativeBefore: number }): Promise<void> {
     const product = await this.catalogProducts.findById(payload.productId);
     if (!product || !product.manageStock || product.lowStockThreshold === null) return;
     const after = await countedOnHand(this.emFactory(), product.id);
@@ -286,6 +309,44 @@ export class LowStockAlertService {
         return {
           subject: await this.prose('lowStockDigest.email.subject', language, { count }),
           text: await this.prose('lowStockDigest.email.text', language, { count, list: lines.join('\n') }),
+        };
+      },
+    });
+  }
+
+  /**
+   * Issue #3558 — one e-mail that says what a stock synchronisation did with the stock of variants,
+   * when it changed how a product counts, or could not use what it was sent. An ERP sends the same
+   * mistake with every run, so what the warehouse's run before reported already (`previous`) is no
+   * reason to write again.
+   */
+  async sendVariantStockReport(
+    syncId: string,
+    warehouseCode: string,
+    stock: StockSyncVariantStock,
+    previous: StockSyncVariantStock | null,
+  ): Promise<void> {
+    const isNew = VARIANT_REPORT_LINES.some((key) => {
+      const known = key === 'switchedToPerVariant' ? undefined : previous?.[key];
+      return stock[key].count > (known?.count ?? 0) || stock[key].skus.some((sku) => !known?.skus.includes(sku));
+    });
+    if (!isNew) return;
+    const lines = VARIANT_REPORT_LINES.flatMap((key) => {
+      const { count, skus } = stock[key];
+      const listed = skus.slice(0, VARIANT_REPORT_SKUS_MAX);
+      return count === 0 ? [] : [{ key, skus: `${listed.join(', ')}${count > listed.length ? ` … (+${count - listed.length})` : ''}` }];
+    });
+    await this.deliver({
+      code: 'stock_sync_variants',
+      messageId: `inventory.stock-sync-variants:${syncId}`,
+      variables: { sync: { warehouse: warehouseCode, ...Object.fromEntries(lines.map((line) => [line.key, line.skus])) } },
+      meta: { syncId, warehouse: warehouseCode },
+      fallback: async (language) => {
+        const list: string[] = [];
+        for (const { key, skus } of lines) list.push(await this.prose(`stockSyncVariants.email.${key}`, language, { skus }));
+        return {
+          subject: await this.prose('stockSyncVariants.email.subject', language, { warehouse: warehouseCode }),
+          text: await this.prose('stockSyncVariants.email.text', language, { warehouse: warehouseCode, list: list.join('\n') }),
         };
       },
     });

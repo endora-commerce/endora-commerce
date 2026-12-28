@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { useState, type ReactNode } from 'react';
+import { ApiError } from '@endora-commerce/admin-kit/lib';
 import type { Warehouse } from '@endora-commerce/contracts';
 import { renderWithI18n } from '../../helpers/render-with-i18n';
 import { expectNoAxeViolations } from '../../helpers/axe';
@@ -39,22 +41,34 @@ let blue: Levels;
 let movableReserved: number;
 const onChanged = vi.fn();
 
-const section = async (props: { warehouses?: Warehouse[]; editable?: boolean } = {}) => {
-  const { container } = renderWithI18n(
-    <ProductVariantStockSection
-      productId={PRODUCT}
-      warehouses={props.warehouses ?? WAREHOUSES}
-      productOnHand={9}
-      editable={props.editable ?? true}
-      onChanged={onChanged}
-    />,
-    { core, catalog },
+/** Holds what is typed, as the editor does. */
+function Section(props: { warehouses?: Warehouse[]; editable?: boolean }): ReactNode {
+  const [drafts, setDrafts] = useState<ReadonlyMap<string, string>>(new Map());
+  return (
+    <>
+      <output data-testid="drafts">{drafts.size}</output>
+      <ProductVariantStockSection
+        productId={PRODUCT}
+        warehouses={props.warehouses ?? WAREHOUSES}
+        productOnHand={new Map([[WARSAW, 9]])}
+        editable={props.editable ?? true}
+        drafts={drafts}
+        setDrafts={setDrafts}
+        onChanged={onChanged}
+      />
+    </>
   );
-  await screen.findByText('Colour: Red');
+}
+const refusal = (status: number, code: string, message: string) => new ApiError(status, { error: { code, message } } as never);
+
+const section = async (props: { warehouses?: Warehouse[]; editable?: boolean } = {}) => {
+  const { container } = renderWithI18n(<Section {...props} />, { core, catalog });
+  await screen.findByRole('heading', { name: /^Stock by variant/ });
   return container;
 };
 const quantity = (variant: string, warehouse = 'Warsaw') => screen.getByRole('spinbutton', { name: `New quantity of Colour: ${variant} in ${warehouse}` });
 const apply = (variant: string, warehouse = 'Warsaw') => screen.getByRole('button', { name: `Apply quantity of Colour: ${variant} in ${warehouse}` });
+const OPEN_CONFIRM = { name: 'Give own stock' };
 const cells = (variant: string) =>
   within(screen.getByText(`Colour: ${variant}`).closest('tr')!)
     .getAllByRole('cell')
@@ -79,47 +93,83 @@ beforeEach(() => {
     },
   }));
   put.mockImplementation(async (_path: string, body: { onHand: number }) => {
-    mode = 'per_variant';
     red = [{ warehouseId: WARSAW, onHand: body.onHand, reserved: 0 }];
     return { data: {} };
   });
 });
 
 describe('the stock of the variants', () => {
-  it('asks before the first quantity, says what it changes, and then writes it', async () => {
-    movableReserved = 4;
-    const container = await section();
-    expect(cells('Red')).toEqual(['—', '—']);
-    expect(apply('Red')).toBeDisabled();
-    fireEvent.change(quantity('Red'), { target: { value: '3' } });
-    fireEvent.click(apply('Red'));
-    const dialog = await screen.findByRole('dialog', { name: 'Count stock per variant?' });
-    expect(dialog).toHaveTextContent('own quantity (9) no longer counts');
-    expect(dialog).toHaveTextContent('move to their variants: 4.');
-    expect(put).not.toHaveBeenCalled();
+  const OPEN = { name: 'Give each variant its own stock' };
+  const openSplit = async () => {
+    await section();
+    fireEvent.click(screen.getByRole('button', OPEN));
+    return screen.findByRole('dialog', { name: 'Give each variant its own stock?' });
+  };
 
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Count per variant' }));
-    await waitFor(() => expect(cells('Red')).toEqual(['3', '0']));
-    expect(put).toHaveBeenCalledExactlyOnceWith('/api/v1/admin/inventory/levels', {
-      productId: PRODUCT,
-      variantId: RED,
-      warehouseId: WARSAW,
-      onHand: 3,
+  it('takes the quantities of every variant in one dialog and writes them in one request', async () => {
+    movableReserved = 4;
+    post.mockImplementation(async () => {
+      mode = 'per_variant';
+      red = [{ warehouseId: WARSAW, onHand: 3, reserved: 0 }];
+      return { data: { productId: PRODUCT, stockMode: mode, zeroedWarehouses: [] } };
     });
+    const dialog = await openSplit();
+    // Nothing is written variant by variant while they share the stock.
+    expect(screen.queryByRole('button', { name: /^Apply quantity/ })).toBeNull();
+    expect(dialog).toHaveTextContent('move to their variants: 4.');
+    expect(dialog).toHaveTextContent('If an ERP synchronises the stock, it has to send the quantity of each variant');
+    expect(dialog).toHaveTextContent('0 / 9');
+    const confirm = within(dialog).getByRole('button', OPEN_CONFIRM);
+    expect(confirm).toBeDisabled();
+    fireEvent.change(quantity('Red'), { target: { value: '3' } });
+    // Blue would be sold out by oversight.
+    expect(confirm).toBeDisabled();
+    fireEvent.change(quantity('Blue', 'Berlin'), { target: { value: '0' } });
+    expect(confirm).toBeEnabled();
+    fireEvent.change(quantity('Blue'), { target: { value: '-1' } });
+    expect(confirm).toBeDisabled();
+    fireEvent.change(quantity('Blue'), { target: { value: '' } });
+    expect(dialog).toHaveTextContent('3 / 9');
+    await expectNoAxeViolations(dialog);
+    fireEvent.click(confirm);
+    await waitFor(() => expect(cells('Red')).toEqual(['3', '0']));
     expect(cells('Blue')).toEqual(['0', '0']);
+    expect(post).toHaveBeenCalledExactlyOnceWith(`/api/v1/admin/inventory/products/${PRODUCT}/split-stock`, {
+      levels: [
+        { variantId: RED, warehouseId: WARSAW, onHand: 3 },
+        { variantId: BLUE, warehouseId: BERLIN, onHand: 0 },
+      ],
+    });
+    expect(put).not.toHaveBeenCalled();
     expect(onChanged).toHaveBeenCalledOnce();
-    expect(await screen.findByText('Stock of Colour: Red in Warsaw set to 3.')).toBeInTheDocument();
-    await expectNoAxeViolations(container);
+    expect(await screen.findByText('Each variant has its own stock now.')).toBeInTheDocument();
   });
 
-  it('writes nothing when the question is declined, and keeps what was typed', async () => {
-    await section();
-    fireEvent.change(quantity('Red'), { target: { value: '0' } });
-    fireEvent.click(apply('Red'));
-    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+  it('writes nothing when the dialog is cancelled', async () => {
+    const dialog = await openSplit();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(put).not.toHaveBeenCalled();
-    expect(quantity('Red')).toHaveValue(0);
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('keeps what was typed when the write is refused, and shows the variants when somebody else was first', async () => {
+    const dialog = await openSplit();
+    fireEvent.change(quantity('Red'), { target: { value: '3' } });
+    fireEvent.change(quantity('Blue'), { target: { value: '4' } });
+    post.mockRejectedValueOnce(new Error('down'));
+    fireEvent.click(within(dialog).getByRole('button', OPEN_CONFIRM));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Save failed.');
+    expect(quantity('Red')).toHaveValue(3);
+
+    post.mockImplementationOnce(async () => {
+      mode = 'per_variant';
+      blue = [{ warehouseId: WARSAW, onHand: 6, reserved: 0 }];
+      throw refusal(409, 'STOCK_MODE_CHANGED', 'Somebody else was first.');
+    });
+    fireEvent.click(within(dialog).getByRole('button', OPEN_CONFIRM));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByRole('alert')).toHaveTextContent('Somebody else was first.');
+    expect(cells('Blue')).toEqual(['6', '0']);
   });
 
   it('writes a quantity at once when the product counts per variant, in the chosen warehouse', async () => {
@@ -132,7 +182,14 @@ describe('the stock of the variants', () => {
     fireEvent.change(quantity('Blue', 'Berlin'), { target: { value: '7' } });
     fireEvent.click(apply('Blue', 'Berlin'));
     await waitFor(() => expect(put).toHaveBeenCalledOnce());
-    expect(put.mock.calls[0]![1]).toMatchObject({ variantId: BLUE, warehouseId: BERLIN, onHand: 7 });
+    expect(put.mock.calls[0]![1]).toEqual({
+      productId: PRODUCT,
+      variantId: BLUE,
+      warehouseId: BERLIN,
+      onHand: 7,
+      expectedStockMode: 'per_variant',
+    });
+    await waitFor(() => expect(screen.getByTestId('drafts')).toHaveTextContent('0'));
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
@@ -175,6 +232,38 @@ describe('the stock of the variants', () => {
     fireEvent.click(apply('Red'));
     expect(await screen.findByRole('alert')).toHaveTextContent('Save failed.');
     expect(quantity('Red')).toHaveValue(8);
+    expect(screen.getByTestId('drafts')).toHaveTextContent('1');
+    // Typed back to what is there, nothing is waiting.
+    fireEvent.change(quantity('Red'), { target: { value: '0' } });
+    expect(screen.getByTestId('drafts')).toHaveTextContent('0');
+  });
+
+  it('shows the shared stock when somebody else returned to it before the quantity was applied', async () => {
+    mode = 'per_variant';
+    put.mockImplementation(async () => {
+      mode = 'shared';
+      throw refusal(409, 'STOCK_MODE_CHANGED', 'The stock is shared by now.');
+    });
+    await section();
+    fireEvent.change(quantity('Red'), { target: { value: '8' } });
+    fireEvent.click(apply('Red'));
+    expect(await screen.findByRole('button', OPEN)).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('The stock is shared by now.');
+    expect(onChanged).toHaveBeenCalledOnce();
+  });
+
+  it('is not there when inventory is switched off, and says so when it cannot be read', async () => {
+    get.mockRejectedValueOnce(refusal(503, 'MODULE_DISABLED', 'off'));
+    const { unmount } = renderWithI18n(<Section />, { core, catalog });
+    await waitFor(() => expect(get).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(screen.queryByText(/Stock by variant/)).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    unmount();
+
+    get.mockRejectedValueOnce(new Error('down'));
+    renderWithI18n(<Section />, { core, catalog });
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load the stock of the variants.');
   });
 
   it('asks for no warehouse when there is one, and offers no way back to a reader', async () => {

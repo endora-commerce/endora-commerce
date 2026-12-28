@@ -179,6 +179,32 @@ export const shareProductStockResponseSchema = z.object({
 export type ShareProductStockResponse = z.infer<typeof shareProductStockResponseSchema>;
 
 /**
+ * `POST /api/v1/admin/inventory/products/:productId/split-stock` — issue #3558: from now on each
+ * variant of the product has its own stock. `levels` names every variant at least once, so that none
+ * is sold out unnoticed; a variant has 0 in a warehouse where it is not named.
+ */
+export const splitProductStockRequestSchema = z.object({
+  levels: z
+    .array(z.object({ variantId: uuidSchema, warehouseId: uuidSchema, onHand: z.number().int().nonnegative() }))
+    .min(1)
+    .max(10_000)
+    .refine((levels) => new Set(levels.map((level) => `${level.variantId}:${level.warehouseId}`.toLowerCase())).size === levels.length, {
+      message: 'A variant is named twice for one warehouse.',
+    }),
+});
+export type SplitProductStockRequest = z.infer<typeof splitProductStockRequestSchema>;
+
+export const splitProductStockResponseSchema = z.object({
+  data: z.object({
+    productId: uuidSchema,
+    stockMode: productStockModeSchema,
+    /** Warehouses with stock of the product for which `levels` names no variant: they now count 0. */
+    zeroedWarehouses: z.array(z.object({ id: uuidSchema, code: z.string(), name: z.string() })),
+  }),
+});
+export type SplitProductStockResponse = z.infer<typeof splitProductStockResponseSchema>;
+
+/**
  * `GET /api/v1/admin/inventory/products/:productId/variant-levels` — issue #3558: the variants of a
  * product with the stock each has in every warehouse where it has a row. While `stockMode` is
  * `shared` the product's own stock serves them all and these quantities count nowhere.
@@ -267,6 +293,11 @@ export const setStockLevelRequestSchema = z.object({
   warehouseId: uuidSchema,
   variantId: uuidSchema.optional(),
   onHand: z.number().int().nonnegative(),
+  /**
+   * Issue #3558 — how the caller saw the product count its stock. When it counts another way by now,
+   * nothing is written and the answer is `409 STOCK_MODE_CHANGED`. Left out, nothing is compared.
+   */
+  expectedStockMode: productStockModeSchema.optional(),
 });
 export type SetStockLevelRequest = z.infer<typeof setStockLevelRequestSchema>;
 
@@ -538,15 +569,18 @@ export type StockSyncSkuList = z.infer<typeof stockSyncSkuListSchema>;
  * their variants.
  *
  * - `switchedToPerVariant` — products whose variants shared their stock. The run named every one of
- *   their variants, so each variant has its own stock from now on, in every warehouse.
- * - `stockLeftElsewhere` — of those, the products that had a quantity of their own in another
- *   warehouse. It counts no longer: that warehouse needs the quantities of the variants as well.
+ *   their variants and no other warehouse had stock of the product, so each variant has its own
+ *   stock from now on, in every warehouse.
+ * - `stockLeftElsewhere` — products with shared stock of which the run named every variant, and that
+ *   have a quantity in another warehouse. It would count nowhere once the variants had their own
+ *   stock, so nothing was switched: the variants' quantities were not used.
  * - `partialProducts` — products with shared stock of which the run named some variants only. The
  *   variants' quantities were not used, and the product kept its stock.
  * - `variantsNotInRun` — variants the run left out, of products that count stock per variant and
  *   that it did name. They kept their quantity.
- * - `ignoredProductQuantities` — products that count stock per variant and that the run named by
- *   their own SKU as well: that quantity was not used.
+ * - `ignoredProductQuantities` — products that count stock per variant and that the run named only
+ *   by their own SKU, with a quantity above 0. Nothing says which variants have it, so it was not
+ *   used and the variants kept theirs.
  */
 export const stockSyncVariantStockSchema = z.object({
   switchedToPerVariant: stockSyncSkuListSchema,

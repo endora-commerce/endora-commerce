@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type Dispatch, type FormEvent, type ReactNode, type SetStateAction } from 'react';
 import {
   productVariantLevelsResponseSchema,
   type ProductVariantLevelsResponse,
   type ShareProductStockResponse,
+  type SplitProductStockResponse,
   type Warehouse,
 } from '@endora-commerce/contracts';
 import { ApiError, apiClient } from '@endora-commerce/admin-kit/lib';
-import { ImmediateBadge, ModalDialog, useConfirmDialog } from '@endora-commerce/admin-kit/components';
+import { ImmediateBadge, ModalDialog } from '@endora-commerce/admin-kit/components';
 import {
   Alert,
   Button,
@@ -24,9 +25,11 @@ import {
   useInlineStatus,
 } from '@endora-commerce/admin-kit/ui';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { withoutStockDrafts, withStockDraft, type StockDrafts } from './editor/editor-context.js';
 import { RowApplyButton } from './RowApplyButton.js';
 
 type VariantStock = ProductVariantLevelsResponse['data'];
+type ZeroedWarehouses = ShareProductStockResponse['data']['zeroedWarehouses'];
 
 /** A typed quantity, or `null` when nothing usable is typed. */
 function quantityOf(text: string): number | null {
@@ -36,56 +39,71 @@ function quantityOf(text: string): number | null {
 
 const messageOf = (error: unknown, fallback: string): string => (error instanceof ApiError ? error.envelope.error.message : fallback);
 
+/** The product counts its stock another way than this screen shows. */
+export const stockModeChanged = (error: unknown): boolean => error instanceof ApiError && error.envelope.error.code === 'STOCK_MODE_CHANGED';
+
+/** `inventory` is switched off, or not installed. */
+const inventoryIsOff = (error: unknown): boolean =>
+  error instanceof ApiError && (error.status === 404 || error.envelope.error.code === 'MODULE_DISABLED');
+
 /**
  * The stock of each variant of a product — issue #3558.
  *
- * Until somebody gives one variant a quantity, all of them use the product's own stock. The first
- * quantity changes that for every variant and every warehouse, so it is asked about before it is
- * written; the way back asks how many pieces there are, because the product's own quantity counted
+ * At first all variants use the product's own stock. Giving each its own changes that for every
+ * variant and every warehouse, so one dialog takes the quantities of all of them and one request
+ * writes them: written one by one, the others would be sold out meanwhile. The way back asks how many pieces there are, because the product's own quantity counted
  * nowhere meanwhile and may be long out of date.
  *
- * Each row writes at once, as the rows of *Stock by warehouse* do.
+ * Each row writes at once, as the rows of *Stock by warehouse* do. With `inventory` switched off the
+ * section is not there.
  */
 export function ProductVariantStockSection({
   productId,
   warehouses,
   productOnHand,
   editable,
+  drafts,
+  setDrafts,
+  reloadKey = 0,
   onChanged,
 }: {
   productId: string;
   warehouses: readonly Warehouse[];
-  /** What the product has now, over all warehouses. */
-  productOnHand: number;
+  /** What the product has now, by warehouse. */
+  productOnHand: ReadonlyMap<string, number>;
   editable: boolean;
+  /** What is typed and not applied; the editor holds it. */
+  drafts: StockDrafts;
+  setDrafts: Dispatch<SetStateAction<StockDrafts>>;
+  /** Another number reads the variants again. */
+  reloadKey?: number;
   /** The product's totals, or the way it counts its stock, changed. */
   onChanged: () => void;
 }): ReactNode {
   const t = useTranslation('catalog');
-  const { confirm, confirmDialog } = useConfirmDialog();
   const status = useInlineStatus();
-  const tableRef = useRef<HTMLDivElement>(null);
+  const switchRef = useRef<HTMLButtonElement>(null);
   const [stock, setStock] = useState<VariantStock | null>(null);
-  const [loadFailed, setLoadFailed] = useState(false);
+  const [loadFailed, setLoadFailed] = useState<'off' | 'failed' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [chosen, setChosen] = useState<string | null>(null);
-  const [drafts, setDrafts] = useState<ReadonlyMap<string, string>>(new Map());
   const [saving, setSaving] = useState<string | null>(null);
-  const [sharing, setSharing] = useState(false);
+  const [dialog, setDialog] = useState<'split' | 'share' | null>(null);
 
   const load = useCallback(async (): Promise<void> => {
     try {
       const response = await apiClient.get<unknown>(`/api/v1/admin/inventory/products/${productId}/variant-levels`);
       setStock(productVariantLevelsResponseSchema.parse(response).data);
-      setLoadFailed(false);
-    } catch {
-      setLoadFailed(true);
+      setLoadFailed(null);
+    } catch (err) {
+      setLoadFailed(inventoryIsOff(err) ? 'off' : 'failed');
     }
   }, [productId]);
   useEffect(() => {
     void load();
-  }, [load]);
+  }, [load, reloadKey]);
 
+  if (loadFailed === 'off') return null;
   if (loadFailed) {
     return (
       <EditorSection title={t('inventoryTab.variants.title')}>
@@ -98,19 +116,6 @@ export function ProductVariantStockSection({
   const perVariant = stock.stockMode === 'per_variant';
 
   const apply = async (variant: VariantStock['variants'][number], onHand: number): Promise<void> => {
-    if (!perVariant) {
-      const agreed = await confirm({
-        title: t('inventoryTab.variants.switchTitle'),
-        message: (
-          <>
-            {t('inventoryTab.variants.switchBody', { onHand: productOnHand.toLocaleString() })}
-            {stock.movableReserved > 0 ? ` ${t('inventoryTab.variants.switchReserved', { count: stock.movableReserved })}` : ''}
-          </>
-        ),
-        confirmLabel: t('inventoryTab.variants.switchConfirm'),
-      });
-      if (!agreed) return;
-    }
     setSaving(variant.variantId);
     setError(null);
     status.clear();
@@ -120,32 +125,47 @@ export function ProductVariantStockSection({
         variantId: variant.variantId,
         warehouseId: warehouse.id,
         onHand,
+        expectedStockMode: 'per_variant',
       });
-      setDrafts((previous) => {
-        const next = new Map(previous);
-        next.delete(`${variant.variantId}:${warehouse.id}`);
-        return next;
-      });
+      setDrafts((previous) => withoutStockDrafts(previous, (key) => key === `variant:${variant.variantId}:${warehouse.id}`));
       await load();
       onChanged();
       status.show(t('inventoryTab.variants.saved', { variant: variant.label, warehouse: warehouse.name, value: onHand }));
     } catch (err) {
       setError(messageOf(err, t('inventoryTab.error.save')));
+      if (stockModeChanged(err)) {
+        await load();
+        onChanged();
+      }
     } finally {
       setSaving(null);
     }
   };
 
-  const shared = async (zeroed: ShareProductStockResponse['data']['zeroedWarehouses']): Promise<void> => {
-    setSharing(false);
-    setDrafts(new Map());
+  /** The product counts its stock another way: what was typed for the old one means nothing now. */
+  const switched = async (to: 'split' | 'share', zeroed: ZeroedWarehouses): Promise<void> => {
+    setDialog(null);
+    setDrafts((previous) => withoutStockDrafts(previous, (key) => !key.startsWith('threshold:')));
+    setError(null);
     await load();
     onChanged();
+    const names = { warehouses: zeroed.map((w) => w.name).join(', ') };
     status.show(
-      zeroed.length === 0
-        ? t('inventoryTab.variants.shared')
-        : t('inventoryTab.variants.sharedZeroed', { warehouses: zeroed.map((w) => w.name).join(', ') }),
+      to === 'share'
+        ? zeroed.length === 0
+          ? t('inventoryTab.variants.shared')
+          : t('inventoryTab.variants.sharedZeroed', names)
+        : zeroed.length === 0
+          ? t('inventoryTab.variants.split')
+          : t('inventoryTab.variants.splitZeroed', names),
     );
+  };
+  /** Somebody else was first: show what is true now. */
+  const outdated = async (message: string): Promise<void> => {
+    setDialog(null);
+    await load();
+    onChanged();
+    setError(message);
   };
 
   return (
@@ -162,8 +182,8 @@ export function ProductVariantStockSection({
       {error ? <Alert variant="destructive">{error}</Alert> : null}
       {stock.variants.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t('inventoryTab.variants.none')}</p>
-      ) : (
-        <div ref={tableRef} tabIndex={-1} className="space-y-3 outline-none">
+      ) : !perVariant ? null : (
+        <div className="space-y-3">
           {warehouses.length > 1 ? (
             <div className="max-w-72 space-y-1">
               <Label htmlFor={`variant-stock-warehouse-${productId}`}>{t('inventoryTab.column.warehouse')}</Label>
@@ -194,8 +214,8 @@ export function ProductVariantStockSection({
               {stock.variants.map((variant) => {
                 const level = variant.levels.find((l) => l.warehouseId === warehouse.id);
                 const current = level?.onHand ?? 0;
-                const key = `${variant.variantId}:${warehouse.id}`;
-                const draft = drafts.get(key) ?? (perVariant ? String(current) : '');
+                const key = `variant:${variant.variantId}:${warehouse.id}`;
+                const draft = drafts.get(key) ?? String(current);
                 const quantity = quantityOf(draft);
                 const names = { variant: variant.label, warehouse: warehouse.name };
                 return (
@@ -206,11 +226,8 @@ export function ProductVariantStockSection({
                         <div className="font-mono text-xs text-muted-foreground">{variant.sku}</div>
                       )}
                     </TableCell>
-                    {/* While the stock is shared a variant's own figures count nowhere, so none is shown. */}
-                    <TableCell className="text-right tabular-nums">{perVariant ? current.toLocaleString() : '—'}</TableCell>
-                    <TableCell className="text-right tabular-nums">
-                      {perVariant ? (level?.reserved ?? 0).toLocaleString() : '—'}
-                    </TableCell>
+                    <TableCell className="text-right tabular-nums">{current.toLocaleString()}</TableCell>
+                    <TableCell className="text-right tabular-nums">{(level?.reserved ?? 0).toLocaleString()}</TableCell>
                     <TableCell className="text-right">
                       <Input
                         className="ml-auto w-24 text-right"
@@ -218,7 +235,7 @@ export function ProductVariantStockSection({
                         min="0"
                         aria-label={t('inventoryTab.variants.newValueFor', names)}
                         value={draft}
-                        onChange={(event): void => setDrafts((previous) => new Map(previous).set(key, event.target.value))}
+                        onChange={(event): void => setDrafts((previous) => withStockDraft(previous, key, event.target.value, String(current)))}
                       />
                     </TableCell>
                     <TableCell className="whitespace-nowrap">
@@ -226,7 +243,7 @@ export function ProductVariantStockSection({
                         label={t('inventoryTab.variants.applyFor', names)}
                         text={t('inventoryTab.action.apply')}
                         busy={saving === variant.variantId}
-                        disabled={saving !== null || quantity === null || (perVariant && quantity === current)}
+                        disabled={saving !== null || quantity === null || quantity === current}
                         onApply={(): void => {
                           if (quantity !== null) void apply(variant, quantity);
                         }}
@@ -239,23 +256,180 @@ export function ProductVariantStockSection({
           </Table>
         </div>
       )}
-      {perVariant && editable ? (
-        <Button type="button" variant="outline" size="sm" disabled={saving !== null} onClick={(): void => setSharing(true)}>
-          {t('inventoryTab.variants.share')}
+      {editable && stock.variants.length > 0 ? (
+        <Button
+          ref={switchRef}
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={saving !== null}
+          onClick={(): void => setDialog(perVariant ? 'share' : 'split')}
+        >
+          {t(perVariant ? 'inventoryTab.variants.share' : 'inventoryTab.variants.switch')}
         </Button>
       ) : null}
-      {sharing ? (
+      {dialog === 'split' ? (
+        <SplitStockDialog
+          productId={productId}
+          warehouses={warehouses}
+          productOnHand={productOnHand}
+          stock={stock}
+          finalFocusRef={switchRef}
+          onClose={(): void => setDialog(null)}
+          onSplit={(zeroed): void => void switched('split', zeroed)}
+          onOutdated={(message): void => void outdated(message)}
+        />
+      ) : null}
+      {dialog === 'share' ? (
         <ShareStockDialog
           productId={productId}
           warehouses={warehouses}
           stock={stock}
-          finalFocusRef={tableRef}
-          onClose={(): void => setSharing(false)}
-          onShared={(zeroed): void => void shared(zeroed)}
+          finalFocusRef={switchRef}
+          onClose={(): void => setDialog(null)}
+          onShared={(zeroed): void => void switched('share', zeroed)}
         />
       ) : null}
-      {confirmDialog}
     </EditorSection>
+  );
+}
+
+/**
+ * Asks what each variant has in each warehouse, beside what the product has there now. An empty
+ * field is 0; every variant needs one quantity at least, so that none is sold out by oversight.
+ */
+function SplitStockDialog({
+  productId,
+  warehouses,
+  productOnHand,
+  stock,
+  finalFocusRef,
+  onClose,
+  onSplit,
+  onOutdated,
+}: {
+  productId: string;
+  warehouses: readonly Warehouse[];
+  productOnHand: ReadonlyMap<string, number>;
+  stock: VariantStock;
+  finalFocusRef: React.RefObject<HTMLButtonElement | null>;
+  onClose: () => void;
+  onSplit: (zeroed: ZeroedWarehouses) => void;
+  onOutdated: (message: string) => void;
+}): ReactNode {
+  const t = useTranslation('catalog');
+  const formId = `split-stock-${productId}`;
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [values, setValues] = useState<ReadonlyMap<string, string>>(new Map());
+  const typed = stock.variants.flatMap((variant) =>
+    warehouses.flatMap((w) => {
+      const text = values.get(`${variant.variantId}:${w.id}`) ?? '';
+      return text.trim() === '' ? [] : [{ variantId: variant.variantId, warehouseId: w.id, onHand: quantityOf(text) }];
+    }),
+  );
+  const levels = typed.flatMap((level) => (level.onHand === null ? [] : [{ ...level, onHand: level.onHand }]));
+  const complete = levels.length === typed.length && stock.variants.every((variant) => levels.some((level) => level.variantId === variant.variantId));
+
+  const submit = async (event: FormEvent): Promise<void> => {
+    event.preventDefault();
+    // The dialog sits inside the editor's own form.
+    event.stopPropagation();
+    if (!complete || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const response = await apiClient.post<SplitProductStockResponse>(`/api/v1/admin/inventory/products/${productId}/split-stock`, { levels });
+      onSplit(response.data.zeroedWarehouses);
+    } catch (err) {
+      const message = messageOf(err, t('inventoryTab.error.save'));
+      if (stockModeChanged(err)) {
+        onOutdated(message);
+        return;
+      }
+      setError(message);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <ModalDialog
+      title={t('inventoryTab.variants.switchTitle')}
+      widthClassName="max-w-3xl"
+      busy={busy}
+      dismissOnScrim={false}
+      onClose={onClose}
+      finalFocusRef={finalFocusRef}
+      footer={
+        <>
+          <Button type="button" variant="outline" disabled={busy} onClick={onClose}>
+            {t('productEditor.urlKeys.cancel')}
+          </Button>
+          <Button type="submit" form={formId} disabled={busy || !complete} aria-busy={busy ? true : undefined}>
+            {t('inventoryTab.variants.switchConfirm')}
+          </Button>
+        </>
+      }
+    >
+      <form id={formId} className="space-y-3" onSubmit={(event): void => void submit(event)}>
+        <p className="text-sm">{t('inventoryTab.variants.switchBody')}</p>
+        <p className="text-sm">{t('inventoryTab.variants.switchErp')}</p>
+        {stock.movableReserved > 0 ? (
+          <p className="text-sm">{t('inventoryTab.variants.switchReserved', { count: stock.movableReserved })}</p>
+        ) : null}
+        {error ? <Alert variant="destructive">{error}</Alert> : null}
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>{t('inventoryTab.variants.column.variant')}</TableHead>
+              {warehouses.map((w) => (
+                <TableHead key={w.id} className="text-right">
+                  {w.name}
+                </TableHead>
+              ))}
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {stock.variants.map((variant) => (
+              <TableRow key={variant.variantId}>
+                <TableCell>
+                  {variant.label}
+                  {variant.label === variant.sku ? null : <div className="font-mono text-xs text-muted-foreground">{variant.sku}</div>}
+                </TableCell>
+                {warehouses.map((w) => {
+                  const key = `${variant.variantId}:${w.id}`;
+                  return (
+                    <TableCell key={w.id} className="text-right">
+                      <Input
+                        className="ml-auto w-24 text-right"
+                        type="number"
+                        min="0"
+                        aria-label={t('inventoryTab.variants.newValueFor', { variant: variant.label, warehouse: w.name })}
+                        value={values.get(key) ?? ''}
+                        onChange={(event): void => setValues((previous) => new Map(previous).set(key, event.target.value))}
+                      />
+                    </TableCell>
+                  );
+                })}
+              </TableRow>
+            ))}
+            <TableRow>
+              <TableCell>{t('inventoryTab.variants.switchTotals')}</TableCell>
+              {warehouses.map((w) => (
+                <TableCell key={w.id} className="text-right tabular-nums">
+                  {levels
+                    .filter((level) => level.warehouseId === w.id)
+                    .reduce((sum, level) => sum + level.onHand, 0)
+                    .toLocaleString()}
+                  {' / '}
+                  {(productOnHand.get(w.id) ?? 0).toLocaleString()}
+                </TableCell>
+              ))}
+            </TableRow>
+          </TableBody>
+        </Table>
+      </form>
+    </ModalDialog>
   );
 }
 
@@ -271,9 +445,9 @@ function ShareStockDialog({
   productId: string;
   warehouses: readonly Warehouse[];
   stock: VariantStock;
-  finalFocusRef: React.RefObject<HTMLDivElement | null>;
+  finalFocusRef: React.RefObject<HTMLButtonElement | null>;
   onClose: () => void;
-  onShared: (zeroed: ShareProductStockResponse['data']['zeroedWarehouses']) => void;
+  onShared: (zeroed: ZeroedWarehouses) => void;
 }): ReactNode {
   const t = useTranslation('catalog');
   const formId = `share-stock-${productId}`;

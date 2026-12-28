@@ -13,7 +13,7 @@ import type { Command } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { DEFAULT_WAREHOUSE_ID, Warehouse } from '../entities/warehouse.entity.js';
 import { StockSync } from '../entities/stock-sync.entity.js';
-import { countedRows, lockProductsForSwitch, perVariantProducts, switchToPerVariant, type PerVariantSwitch } from '../services/stock-scope.js';
+import { countedRows, lockProductsForRun, perVariantProducts, switchToPerVariant, type PerVariantSwitch } from '../services/stock-scope.js';
 import type { StockLevelChange } from './stock-level.commands.js';
 
 /**
@@ -405,12 +405,18 @@ export type StockSyncCompleteResult =
 interface VariantPlan {
   /** The variants whose quantity is used. */
   variantIds: string[];
-  /** The products they belong to. */
+  /** The products whose variants' stock this run sets: those they belong to, and those in `zeroed`. */
   productIds: string[];
   /** Of those, the products whose variants share their stock until this run. */
   toSwitch: string[];
-  /** Products with shared stock of which some variant is missing; their variants' quantities are not used. */
-  partial: Map<string, string>;
+  /** Products that go on sharing their stock, although the run named variants of them: those quantities are not used. */
+  stayShared: Set<string>;
+  /** Of those, by SKU: some variant is missing from the run. */
+  partial: string[];
+  /** Of those, by SKU: another warehouse has stock of the product, which would count nowhere. */
+  stockElsewhere: string[];
+  /** Products that count per variant and that the run left out, or named only themselves with 0: every variant gets 0. */
+  zeroed: Set<string>;
   variantsNotInRun: string[];
   skuByProduct: Map<string, string>;
   /** One named variant of each product that switches. */
@@ -422,25 +428,66 @@ interface VariantPlan {
  *
  * - a product that counts stock per variant takes the quantities of the variants named, and the
  *   others keep theirs;
- * - a product with shared stock takes them only when the run names every variant it has, and counts
- *   per variant from then on. Otherwise some variants would silently be sold out.
+ * - a product with shared stock takes them only when the run names every variant it has and no other
+ *   warehouse has stock of the product, and counts per variant from then on. Then nothing is guessed:
+ *   the run has said what each variant has. Otherwise some variants, or a warehouse, would silently
+ *   be sold out;
+ * - a product that counts per variant and that the run left out altogether, or named only by its own
+ *   SKU with the quantity 0, has nothing in this warehouse, and so has none of its variants (FR-005a).
  */
-async function planVariants(em: EntityManager, values: StockSyncCompleteValues): Promise<VariantPlan> {
-  const plan: VariantPlan = { variantIds: [], productIds: [], toSwitch: [], partial: new Map(), variantsNotInRun: [], skuByProduct: new Map(), anyVariant: new Map() };
+async function planVariants(em: EntityManager, values: StockSyncCompleteValues, warehouseId: string): Promise<VariantPlan> {
+  const plan: VariantPlan = {
+    variantIds: [],
+    productIds: [],
+    toSwitch: [],
+    stayShared: new Set(),
+    partial: [],
+    stockElsewhere: [],
+    zeroed: new Set(),
+    variantsNotInRun: [],
+    skuByProduct: new Map(),
+    anyVariant: new Map(),
+  };
   const rows = (await em.execute(
     `select "product_id", "variant_id" from "stock_sync_items" where "sync_id" = ? and "variant_id" is not null`,
     [values.syncId],
   )) as Array<{ product_id: string; variant_id: string }>;
-  if (rows.length === 0) return plan;
   const named = new Set(rows.map((row) => row.variant_id));
   const productIds = [...new Set(rows.map((row) => row.product_id))];
-  await lockProductsForSwitch(em, productIds);
-  const perVariant = await perVariantProducts(em, productIds);
+  const nothingLeft = (
+    (await em.execute(
+      `select distinct sl."product_id" from "stock_levels" sl
+        where sl."warehouse_id" = ? and sl."variant_id" is not null and sl."retired_at" is null and ${PER_VARIANT('sl')}
+          and not exists (select 1 from "stock_sync_items" i
+                           where i."sync_id" = ? and i."product_id" = sl."product_id"
+                             and (i."variant_id" is not null or i."quantity" > 0))`,
+      [warehouseId, values.syncId],
+    )) as Array<{ product_id: string }>
+  ).map((row) => row.product_id);
+  if (productIds.length + nothingLeft.length === 0) return plan;
+  await lockProductsForRun(em, { toSwitch: productIds, toRead: nothingLeft });
+  // Asked again under the lock: an operator may have returned a product to shared stock meanwhile.
+  const perVariant = await perVariantProducts(em, [...productIds, ...nothingLeft]);
+  plan.zeroed = new Set(nothingLeft.filter((id) => perVariant.has(id)));
+  plan.productIds.push(...plan.zeroed);
+  if (rows.length === 0) return plan;
+  const elsewhere = new Set(
+    (
+      (await em.execute(
+        `select distinct "product_id" from "stock_levels"
+          where "variant_id" is null and "on_hand" > 0 and "warehouse_id" <> ?
+            and "product_id" in (select (jsonb_array_elements_text(?::jsonb))::uuid)`,
+        [warehouseId, JSON.stringify(productIds)],
+      )) as Array<{ product_id: string }>
+    ).map((row) => row.product_id),
+  );
   for (const { productId, sku, variants } of await values.variantsOfProducts(productIds)) {
     plan.skuByProduct.set(productId, sku);
     const inRun = variants.filter((variant) => named.has(variant.id));
-    if (!perVariant.has(productId) && inRun.length < Math.max(1, variants.length)) {
-      plan.partial.set(productId, sku);
+    const partial = inRun.length < Math.max(1, variants.length);
+    if (!perVariant.has(productId) && (partial || elsewhere.has(productId))) {
+      plan.stayShared.add(productId);
+      (partial ? plan.partial : plan.stockElsewhere).push(sku);
       continue;
     }
     if (inRun.length === 0) continue;
@@ -500,7 +547,7 @@ const PER_VARIANT = (alias: string): string =>
  * 5. A row is opened for each product or variant named that has none and a
  *    quantity above 0; every product-level row gets its quantity, or 0 when the
  *    synchronisation left the product out (FR-005a), and every variant named
- *    gets its own. Only `on_hand` is written.
+ *    gets its own; the variants of a product that was left out get 0 as well. Only `on_hand` is written.
  * 6. The allocations of 3. are released and their `reserved` taken off,
  *    relative to the locked row (FR-015, FR-016).
  * 7. The session is closed with its counts; the staged items go.
@@ -575,7 +622,7 @@ export function makeCompleteStockSyncCommand(values: StockSyncCompleteValues): C
 
       // 2. Issue #3558 — the products named by the SKUs of their variants. Their lock comes before
       // every row, as in a placement and in an operator's write of one variant.
-      const plan = await planVariants(em, values);
+      const plan = await planVariants(em, values, warehouseId);
 
       // 3. The reservations this run may release or move, by id and before any stock row: the order
       // an order cancellation takes them in.
@@ -604,11 +651,19 @@ export function makeCompleteStockSyncCommand(values: StockSyncCompleteValues): C
         `select "id" from "stock_levels"
           where ("warehouse_id" = ?
                  and ("variant_id" is null or "variant_id" in (select (jsonb_array_elements_text(?::jsonb))::uuid)))
+             or ("warehouse_id" = ? and "product_id" in (select (jsonb_array_elements_text(?::jsonb))::uuid))
              or "product_id" in (select (jsonb_array_elements_text(?::jsonb))::uuid)
              or "id" in (select a."stock_level_id" from "stock_allocations" a
                           where a."id" in (select (jsonb_array_elements_text(?::jsonb))::uuid))
           order by "product_id", "variant_id" nulls first, "warehouse_id" for update`,
-        [warehouseId, JSON.stringify(plan.variantIds), JSON.stringify(plan.toSwitch), JSON.stringify(contained)],
+        [
+          warehouseId,
+          JSON.stringify(plan.variantIds),
+          warehouseId,
+          JSON.stringify([...plan.zeroed]),
+          JSON.stringify(plan.toSwitch),
+          JSON.stringify(contained),
+        ],
       );
       const switched = await switchToPerVariant(em, plan.toSwitch);
       const totalsBefore = await countedTotals(em, plan.productIds);
@@ -658,7 +713,21 @@ export function makeCompleteStockSyncCommand(values: StockSyncCompleteValues): C
          returning sl."product_id", null as "variant_id", old."on_hand" as "before", 0 as "after"`,
         [values.now, warehouseId, values.syncId],
       )) as ChangedRow[];
-      // 5c. The variants named. One that was left out keeps its quantity, and is reported.
+      // 5c. The variants of a product that has nothing here, according to the run.
+      const zeroedVariants =
+        plan.zeroed.size === 0
+          ? []
+          : ((await em.execute(
+              `update "stock_levels" sl
+                  set "on_hand" = 0, "updated_at" = ?
+                 from "stock_levels" old
+                where old."id" = sl."id" and sl."warehouse_id" = ? and sl."variant_id" is not null and sl."retired_at" is null
+                  and old."on_hand" <> 0 and sl."product_id" in (select (jsonb_array_elements_text(?::jsonb))::uuid)
+               returning sl."product_id", sl."variant_id", old."on_hand" as "before", 0 as "after"`,
+              [values.now, warehouseId, JSON.stringify([...plan.zeroed])],
+            )) as ChangedRow[]);
+      // 5d. The variants named. One that was left out while others of its product were named keeps
+      // its quantity, and is reported.
       const ofVariants =
         plan.variantIds.length === 0
           ? []
@@ -674,8 +743,9 @@ export function makeCompleteStockSyncCommand(values: StockSyncCompleteValues): C
             )) as ChangedRow[]);
 
       // 6. FR-016 — release, relative to the rows this transaction holds. Only from a row whose
-      // quantity the ERP answers for in this run: a product whose variants were named in part kept
-      // its quantity, and so did a variant that was left out, and the reservation goes on counting.
+      // quantity the ERP answers for in this run: a product that goes on sharing its stock although
+      // its variants were named kept its quantity, and so did a variant that was left out, and the
+      // reservation goes on counting.
       let releasedAllocations = 0;
       if (contained.length > 0) {
         const positions = (await em.execute(
@@ -707,8 +777,8 @@ export function makeCompleteStockSyncCommand(values: StockSyncCompleteValues): C
         );
         const releasable = placed.filter((a) =>
           a.variant_id !== null && perVariant.has(a.product_id)
-            ? usedVariants.has(a.variant_id)
-            : !plan.partial.has(a.product_id) || namedItself.has(a.product_id),
+            ? usedVariants.has(a.variant_id) || plan.zeroed.has(a.product_id)
+            : !plan.stayShared.has(a.product_id) || namedItself.has(a.product_id),
         );
         const released = (await em.execute(
           `update "stock_allocations" set "released_at" = ?
@@ -732,8 +802,8 @@ export function makeCompleteStockSyncCommand(values: StockSyncCompleteValues): C
 
       // 7. Close with the counts.
       const changedCount = named.length + ofVariants.length;
-      const zeroedCount = zeroed.length;
-      const variantStock = await reportVariants(em, values.syncId, warehouseId, plan);
+      const zeroedCount = zeroed.length + zeroedVariants.length;
+      const variantStock = await reportVariants(em, values.syncId, plan);
       await closeSession(em, values.syncId, 'completed', values.now, {
         batchCount: values.batchCount,
         changed: changedCount,
@@ -751,7 +821,7 @@ export function makeCompleteStockSyncCommand(values: StockSyncCompleteValues): C
       });
       const changes: StockLevelChange[] = [
         ...[...named, ...zeroed].map(change),
-        ...announceVariants(ofVariants.map(change), switched, totalsBefore, warehouseId, plan),
+        ...announceVariants([...ofVariants, ...zeroedVariants].map(change), switched, totalsBefore, warehouseId, plan),
       ];
       const totalsAfter = await countedTotals(em, plan.productIds);
       const variantTotals = plan.productIds.map((productId) => ({
@@ -823,24 +893,19 @@ function announceVariants(
 async function reportVariants(
   em: EntityManager,
   syncId: string,
-  warehouseId: string,
   plan: VariantPlan,
 ): Promise<StockSyncVariantStock> {
-  const elsewhere = (await em.execute(
-    `select distinct "product_id" from "stock_levels"
-      where "variant_id" is null and "on_hand" > 0 and "warehouse_id" <> ?
-        and "product_id" in (select (jsonb_array_elements_text(?::jsonb))::uuid)`,
-    [warehouseId, JSON.stringify(plan.toSwitch)],
-  )) as Array<{ product_id: string }>;
   const ignored = (await em.execute(
-    `select i."sku" from "stock_sync_items" i where i."sync_id" = ? and i."variant_id" is null and ${PER_VARIANT('i')}`,
+    `select i."sku" from "stock_sync_items" i
+      where i."sync_id" = ? and i."variant_id" is null and i."quantity" > 0 and ${PER_VARIANT('i')}
+        and not exists (select 1 from "stock_sync_items" v
+                         where v."sync_id" = i."sync_id" and v."product_id" = i."product_id" and v."variant_id" is not null)`,
     [syncId],
   )) as Array<{ sku: string }>;
-  const skus = (ids: readonly string[]): StockSyncSkuList => skuList(ids.map((id) => plan.skuByProduct.get(id)!));
   return {
-    switchedToPerVariant: skus(plan.toSwitch),
-    stockLeftElsewhere: skus(elsewhere.map((level) => level.product_id)),
-    partialProducts: skuList([...plan.partial.values()]),
+    switchedToPerVariant: skuList(plan.toSwitch.map((id) => plan.skuByProduct.get(id)!)),
+    stockLeftElsewhere: skuList(plan.stockElsewhere),
+    partialProducts: skuList(plan.partial),
     variantsNotInRun: skuList(plan.variantsNotInRun),
     ignoredProductQuantities: skuList(ignored.map((item) => item.sku)),
   };

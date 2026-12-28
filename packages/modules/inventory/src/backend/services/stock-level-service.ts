@@ -4,11 +4,11 @@ import type {
   CatalogCategoryRecord,
   CatalogProductReadPort,
 } from '@endora-commerce/contracts';
-import type { ProductVariantLevelsResponse, ShareProductStockResponse } from '@endora-commerce/contracts';
+import type { ProductVariantLevelsResponse, ShareProductStockResponse, SplitProductStockResponse } from '@endora-commerce/contracts';
 import { escapeLikePattern } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { CommandBus } from '@endora-commerce/platform/commands';
-import { makeAdjustStockLevelCommand, makeShareProductStockCommand } from '../commands/stock-level.commands.js';
+import { makeAdjustStockLevelCommand, makeShareProductStockCommand, makeSplitProductStockCommand } from '../commands/stock-level.commands.js';
 import { isUuidShape } from '@endora-commerce/contracts';
 import type { VisibilityPredicate } from '@endora-commerce/contracts';
 import { NO_PRODUCT_PREDICATE, clauseSql, productClause } from './admin-product-visibility.js';
@@ -78,6 +78,7 @@ export interface SetOnHandInput {
   warehouseId: string;
   variantId?: string | null;
   onHand: number;
+  expectedStockMode?: ProductStockMode;
 }
 
 export interface SetOnHandResult {
@@ -529,6 +530,7 @@ export class StockLevelService {
           warehouseId: input.warehouseId,
           variantId: input.variantId ?? null,
           onHand: input.onHand,
+          ...(input.expectedStockMode ? { expectedStockMode: input.expectedStockMode } : {}),
         }),
       ),
     );
@@ -598,6 +600,26 @@ export class StockLevelService {
       makeShareProductStockCommand({ productId: product.id, productSku: product.sku, levels }),
     );
     return { productId: product.id, stockMode: 'shared', changed, zeroedWarehouses };
+  }
+
+  /** Gives each variant of a product its own stock, all quantities at once (issue #3558). */
+  async splitProductStock(
+    productId: string,
+    levels: ReadonlyArray<{ variantId: string; warehouseId: string; onHand: number }>,
+  ): Promise<SplitProductStockResponse['data']> {
+    const product = isUuidShape(productId) ? await this.catalogProducts.findById(productId, { liveOnly: true }) : null;
+    if (!product) throw new HttpError(404, 'PRODUCT_NOT_FOUND', 'Product not found');
+    const variants = await this.catalogProducts.listVariantsByProductIds([product.id]);
+    const named = new Set(levels.map((level) => level.variantId.toLowerCase()));
+    const missing = variants.filter((variant) => !named.has(variant.id)).map((variant) => variant.sku);
+    if (missing.length > 0) {
+      throw new HttpError(422, 'VALIDATION_FAILED', `Give a quantity for every variant of the product. Missing: ${missing.join(', ')}.`);
+    }
+    if (named.size > variants.length) throw new HttpError(422, 'VALIDATION_FAILED', 'The product has no such variant.');
+    const { zeroedWarehouses } = await this.commandBus.run(
+      makeSplitProductStockCommand({ productId: product.id, productSku: product.sku, levels }),
+    );
+    return { productId: product.id, stockMode: 'per_variant', zeroedWarehouses };
   }
 
   /**

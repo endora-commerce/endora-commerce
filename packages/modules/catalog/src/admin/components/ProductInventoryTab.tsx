@@ -25,8 +25,8 @@ import {
   useInlineStatus,
 } from '@endora-commerce/admin-kit/ui';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
-import { useProductEditor } from './editor/editor-context.js';
-import { ProductVariantStockSection } from './ProductVariantStockSection.js';
+import { useProductEditor, withoutStockDrafts, withStockDraft } from './editor/editor-context.js';
+import { ProductVariantStockSection, stockModeChanged } from './ProductVariantStockSection.js';
 import { RowApplyButton } from './RowApplyButton.js';
 
 /**
@@ -122,8 +122,7 @@ export function ProductInventoryTab({ productId, editable = true }: { productId:
   const [perWarehouseThreshold, setPerWarehouseThreshold] = useState<
     Map<string, number | null>
   >(new Map());
-  const [thresholdDraft, setThresholdDraft] = useState<Map<string, string>>(new Map());
-  const [draft, setDraft] = useState<Map<string, string>>(new Map());
+  const { stockDrafts, setStockDrafts } = editor;
   /** Each variant has its own stock, so a quantity set for the product would not count (issue #3558). */
   const [perVariant, setPerVariant] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -164,15 +163,6 @@ export function ProductInventoryTab({ productId, editable = true }: { productId:
       }
       setPerWarehouse(onHandMap);
       setPerWarehouseThreshold(thresholdMap);
-      const initialOnHand = new Map<string, string>();
-      const initialThreshold = new Map<string, string>();
-      for (const w of whRes.items) {
-        initialOnHand.set(w.id, String(onHandMap.get(w.id) ?? 0));
-        const tv = thresholdMap.get(w.id);
-        initialThreshold.set(w.id, tv == null ? '' : String(tv));
-      }
-      setDraft(initialOnHand);
-      setThresholdDraft(initialThreshold);
       if (allowNegativeSetting) {
         const effective = allowNegativeSetting.globalValue ?? allowNegativeSetting.defaultValue;
         setAllowNegativeGlobal(effective === true);
@@ -190,19 +180,24 @@ export function ProductInventoryTab({ productId, editable = true }: { productId:
     void refresh();
   }, [refresh]);
 
-  /** The figures again after a variant's stock changed; what is typed in the other rows stays. */
+  /** The figures again after a variant's stock changed. */
   const refreshFigures = useCallback(async (): Promise<void> => {
     try {
       const roster = await apiClient.get<RosterResponse>(`/api/v1/admin/inventory/levels?productId=${productId}`);
       const row = roster.items[0];
-      const onHand = new Map((row?.perWarehouse ?? []).map((pw) => [pw.warehouseId, pw.onHand]));
       setPerVariant(row?.stockMode === 'per_variant');
-      setPerWarehouse(onHand);
-      setDraft((previous) => new Map([...previous.keys()].map((id) => [id, String(onHand.get(id) ?? 0)])));
+      setPerWarehouse(new Map((row?.perWarehouse ?? []).map((pw) => [pw.warehouseId, pw.onHand])));
     } catch {
       setError(LOAD_FAILED);
     }
   }, [productId]);
+
+  const [variantsReload, setVariantsReload] = useState(0);
+  /** Somebody else changed how the product counts its stock: read it all again. */
+  const variantsChanged = async (): Promise<void> => {
+    setVariantsReload((count) => count + 1);
+    await refreshFigures();
+  };
 
   const totalOnHand = useMemo(() => {
     let s = 0;
@@ -225,11 +220,13 @@ export function ProductInventoryTab({ productId, editable = true }: { productId:
     const trimmed = raw.trim();
     return trimmed === '' ? null : Math.max(0, Number.parseInt(trimmed, 10) || 0);
   };
+  const onHandText = (warehouseId: string): string => String(perWarehouse.get(warehouseId) ?? 0);
+  const thresholdText = (warehouseId: string): string => String(perWarehouseThreshold.get(warehouseId) ?? '');
   const onHandFromDraft = (raw: string): number => Math.max(0, Number.parseInt(raw, 10) || 0);
 
   const handleSaveWarehouseThreshold = async (warehouse: Warehouse): Promise<void> => {
     const warehouseId = warehouse.id;
-    const threshold = thresholdFromDraft(thresholdDraft.get(warehouseId) ?? '');
+    const threshold = thresholdFromDraft(stockDrafts.get(`threshold:${warehouseId}`) ?? thresholdText(warehouseId));
     setSavingThreshold(warehouseId);
     setError(null);
     status.clear();
@@ -243,6 +240,7 @@ export function ProductInventoryTab({ productId, editable = true }: { productId:
         next.set(warehouseId, threshold);
         return next;
       });
+      setStockDrafts((previous) => withoutStockDrafts(previous, (key) => key === `threshold:${warehouseId}`));
       status.show(t('inventoryTab.lowStock.perWarehouseSaved', { warehouse: warehouse.name }));
     } catch (err) {
       setError(
@@ -257,7 +255,7 @@ export function ProductInventoryTab({ productId, editable = true }: { productId:
 
   const handleSave = async (warehouse: Warehouse): Promise<void> => {
     const warehouseId = warehouse.id;
-    const onHand = onHandFromDraft(draft.get(warehouseId) ?? '0');
+    const onHand = onHandFromDraft(stockDrafts.get(`stock:${warehouseId}`) ?? onHandText(warehouseId));
     setSaving(warehouseId);
     setError(null);
     status.clear();
@@ -266,15 +264,18 @@ export function ProductInventoryTab({ productId, editable = true }: { productId:
         productId,
         warehouseId,
         onHand,
+        expectedStockMode: 'shared',
       });
       setPerWarehouse((prev) => {
         const next = new Map(prev);
         next.set(warehouseId, res.data.after);
         return next;
       });
+      setStockDrafts((previous) => withoutStockDrafts(previous, (key) => key === `stock:${warehouseId}`));
       status.show(t('inventoryTab.success.save', { warehouse: warehouse.name, value: res.data.after }));
     } catch (err) {
       setError(err instanceof ApiError ? err.envelope.error.message : t('inventoryTab.error.save'));
+      if (stockModeChanged(err)) await variantsChanged();
     } finally {
       setSaving(null);
     }
@@ -410,8 +411,8 @@ export function ProductInventoryTab({ productId, editable = true }: { productId:
             {warehouses.map((w) => {
               const current = perWarehouse.get(w.id) ?? 0;
               const resolvedThreshold = perWarehouseThreshold.get(w.id) ?? null;
-              const draftValue = thresholdDraft.get(w.id) ?? '';
-              const onHandDraft = draft.get(w.id) ?? '0';
+              const draftValue = stockDrafts.get(`threshold:${w.id}`) ?? thresholdText(w.id);
+              const onHandDraft = (perVariant ? undefined : stockDrafts.get(`stock:${w.id}`)) ?? onHandText(w.id);
               const stockChanged = onHandFromDraft(onHandDraft) !== current;
               const thresholdChanged = thresholdFromDraft(draftValue) !== resolvedThreshold;
               return (
@@ -429,11 +430,7 @@ export function ProductInventoryTab({ productId, editable = true }: { productId:
                       disabled={perVariant}
                       {...(perVariant ? { 'aria-describedby': `product-${productId}-per-variant` } : {})}
                       onChange={(e): void =>
-                        setDraft((prev) => {
-                          const next = new Map(prev);
-                          next.set(w.id, e.target.value);
-                          return next;
-                        })
+                        setStockDrafts((previous) => withStockDraft(previous, `stock:${w.id}`, e.target.value, onHandText(w.id)))
                       }
                     />
                   </TableCell>
@@ -461,11 +458,9 @@ export function ProductInventoryTab({ productId, editable = true }: { productId:
                               : t('inventoryTab.lowStock.perWarehousePlaceholder')
                           }
                           onChange={(e): void =>
-                            setThresholdDraft((prev) => {
-                              const next = new Map(prev);
-                              next.set(w.id, e.target.value);
-                              return next;
-                            })
+                            setStockDrafts((previous) =>
+                              withStockDraft(previous, `threshold:${w.id}`, e.target.value, thresholdText(w.id)),
+                            )
                           }
                         />
                       </TableCell>
@@ -490,8 +485,11 @@ export function ProductInventoryTab({ productId, editable = true }: { productId:
         <ProductVariantStockSection
           productId={productId}
           warehouses={warehouses}
-          productOnHand={totalOnHand}
+          productOnHand={perWarehouse}
           editable={editable}
+          drafts={stockDrafts}
+          setDrafts={setStockDrafts}
+          reloadKey={variantsReload}
           onChanged={(): void => void refreshFigures()}
         />
       ) : null}
