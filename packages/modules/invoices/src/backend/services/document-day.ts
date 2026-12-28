@@ -1,14 +1,27 @@
 import { z } from 'zod';
-import { DEFAULT_SALES_CHANNEL_TIME_ZONE, SALES_CHANNEL_TIME_ZONE_SETTING, salesChannelTimeZoneFor } from '@endora-commerce/contracts';
+import { DEFAULT_SALES_CHANNEL_TIME_ZONE, SALES_CHANNEL_TIME_ZONE_SETTING, salesChannelTimeZoneOf } from '@endora-commerce/contracts';
+import { SettingNotRegistered, SettingOutOfScopeForChannel } from '@endora-commerce/platform/kernel';
 import type { SettingsReader } from './seller-settings.js';
 
 /** The time zone of a sales channel. */
 export type DocumentTimeZoneResolver = (salesChannelId: string | null) => Promise<string>;
 
-/** The zone the customer reads the channel's dates in, `sales_channels.time_zone` (issue #2991). */
+/**
+ * The zone the customer reads the channel's dates in, `sales_channels.time_zone` (issue #2991).
+ *
+ * A value that is not set or names no zone is the shipped default. A read that **fails** is not:
+ * a page may show a date in the default zone, but a document would keep that date and its number
+ * for good. The error goes on, nothing is issued, and the issue is repeated.
+ */
 export function createDocumentTimeZoneResolver(settings: SettingsReader): DocumentTimeZoneResolver {
-  return (salesChannelId) =>
-    salesChannelTimeZoneFor((id) => settings.get(SALES_CHANNEL_TIME_ZONE_SETTING, id, z.string()), salesChannelId);
+  return async (salesChannelId) => {
+    try {
+      return salesChannelTimeZoneOf(await settings.get(SALES_CHANNEL_TIME_ZONE_SETTING, salesChannelId, z.unknown()));
+    } catch (error) {
+      if (error instanceof SettingNotRegistered || error instanceof SettingOutOfScopeForChannel) return DEFAULT_SALES_CHANNEL_TIME_ZONE;
+      throw error;
+    }
+  };
 }
 
 /** When a document is issued: the moment, and the day it is dated. */

@@ -76,6 +76,11 @@ strefy serwera. Drukowana data wystawienia, data sprzedaży, jeśli jej nie poda
 w numerze oraz rok, z którego licznika pochodzi numer, to jeden i ten sam dzień. Jest zapisywany
 z dokumentem (`issued_on`), więc późniejsza zmiana strefy go nie zmienia.
 
+**Zmieniaj strefę tylko wtedy, gdy danego dnia nie wystawiono żadnego dokumentu, i nie na przełomie
+miesiąca ani roku.** W nowej strefie może trwać jeszcze poprzedni dzień: następny dokument ma wtedy
+datę o dzień wcześniejszą niż już wystawiony, a na przełomie roku bierze numer z roku, który właśnie
+się zamknął. Nic tego nie blokuje.
+
 - Każdy kanał sprzedaży ma własny licznik. Około północy 31 grudnia dwa kanały w różnych strefach są
   przez kilka godzin w różnych latach i każdy dokument bierze rok swojego kanału.
 - API podaje ten dzień jako `issuedOn` (`RRRR-MM-DD`) obok chwili `issuedAt`, tak samo
@@ -83,8 +88,13 @@ z dokumentem (`issued_on`), więc późniejsza zmiana strefy go nie zmienia.
   z `@endora-commerce/contracts`: sama data z `issuedAt` to dzień w UTC, który może być inny.
 - Dokument wystawiony przed wersją 0.118.0 zachowuje datę, którą ma na wydruku, czyli dzień w UTC.
   Tak samo dokument zaimportowany.
+- Numer, który nadaje system księgowy, zależy od zegara tego systemu, więc może wskazywać inny dzień
+  albo miesiąc niż data dokumentu tutaj.
+- Dokument nie powstaje, gdy nie da się odczytać strefy: błędna data i numer zostałyby na nim na
+  stałe. Nieustawiona strefa to `Europe/Warsaw`.
 - `filter[issuedFrom]` i `filter[issuedTo]` listy faktur porównują ten dzień, gdy są podane jako
-  `RRRR-MM-DD`, a chwilę wystawienia, gdy są podane jako chwila.
+  `RRRR-MM-DD`, z oboma dniami włącznie, a chwilę wystawienia, gdy są podane jako chwila. Każda inna
+  wartość daje odpowiedź `400`.
 
 ### Języki faktury {#the-languages-of-an-invoice}
 

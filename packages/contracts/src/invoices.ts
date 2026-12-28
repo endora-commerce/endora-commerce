@@ -213,7 +213,8 @@ export const invoiceSchema = z.object({
   issuedAt: isoDateTimeSchema,
   /**
    * Issue #3424 — the day the document is dated, in its sales channel's time zone. Always sent.
-   * Read this, not the date part of `issuedAt`.
+   * Read this, not the date part of `issuedAt`. A document imported from an ERP, and one issued
+   * before the day was stored, has the UTC day of `issuedAt`.
    */
   issuedOn: calendarDateSchema.optional(),
   saleDate: z.string().nullable(),
@@ -247,7 +248,8 @@ export const correctedInvoiceRefSchema = z.object({
   issuedAt: isoDateTimeSchema,
   /**
    * Issue #3424 — the day the document is dated, in its sales channel's time zone. Always sent.
-   * Read this, not the date part of `issuedAt`.
+   * Read this, not the date part of `issuedAt`. A document imported from an ERP, and one issued
+   * before the day was stored, has the UTC day of `issuedAt`.
    */
   issuedOn: calendarDateSchema.optional(),
   /** Its own KSeF number, `null` until one is recorded. */
@@ -318,7 +320,8 @@ export const adminInvoiceListItemSchema = z.object({
   issuedAt: isoDateTimeSchema,
   /**
    * Issue #3424 — the day the document is dated, in its sales channel's time zone. Always sent.
-   * Read this, not the date part of `issuedAt`.
+   * Read this, not the date part of `issuedAt`. A document imported from an ERP, and one issued
+   * before the day was stored, has the UTC day of `issuedAt`.
    */
   issuedOn: calendarDateSchema.optional(),
   currency: z.string().length(3),
@@ -349,7 +352,8 @@ export const orderInvoiceListItemSchema = z.object({
   issuedAt: isoDateTimeSchema,
   /**
    * Issue #3424 — the day the document is dated, in its sales channel's time zone. Always sent.
-   * Read this, not the date part of `issuedAt`.
+   * Read this, not the date part of `issuedAt`. A document imported from an ERP, and one issued
+   * before the day was stored, has the UTC day of `issuedAt`.
    */
   issuedOn: calendarDateSchema.optional(),
   currency: z.string().length(3),
@@ -572,7 +576,7 @@ export interface InvoiceRecord {
   origin: InvoiceOrigin;
   number: string;
   issuedAt: Date;
-  /** Issue #3424 — the day the document is dated (`YYYY-MM-DD`). Always given; read this, not the date part of `issuedAt`. */
+  /** Issue #3424 — the day the document is dated (`YYYY-MM-DD`), as `documentDayOf` reads it. Always given; read this, not the date part of `issuedAt`. */
   issuedOn?: string;
   /** ISO date (no time) — the tax point, which is not the issue timestamp. */
   saleDate: string | null;
@@ -961,8 +965,8 @@ export const erpSaleDocumentListItemSchema = z.object({
   documentKind: erpSaleDocumentKindSchema,
   issuedAt: isoDateTimeSchema,
   /**
-   * Issue #3424 — the day the document is dated, in its sales channel's time zone. Always sent.
-   * Read this, not the date part of `issuedAt`.
+   * Issue #3424 — the day the document is dated: the UTC day of `issuedAt`, because an imported
+   * document stores no day of its own. Always sent.
    */
   issuedOn: calendarDateSchema.optional(),
   currency: z.string(),

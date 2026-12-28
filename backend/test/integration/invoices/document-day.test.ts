@@ -140,6 +140,50 @@ describe('invoices — the day of a document (#3424)', () => {
     expect(await read(id)).toMatchObject({ issuedOn: '2036-02-28', saleDate: '2036-02-28', number });
   });
 
+  it('a zone changed between two documents dates the next one, and leaves the first', async () => {
+    const setZone = (zone: string) =>
+      h.settings.adminService.setValueForSubset('sales_channels.time_zone', ['inv-day-pl'], zone, null, audit);
+    at('2038-06-30T23:30:00Z');
+    const first = await issue('pl');
+    try {
+      vi.useRealTimers();
+      await setZone('America/New_York');
+      at('2038-06-30T23:40:00Z');
+      const second = await issue('pl');
+      // Issued later and dated a day earlier: what the setting's help warns about.
+      expect([first.issuedOn, second.issuedOn]).toEqual(['2038-07-01', '2038-06-30']);
+      expect([period(first.number), period(second.number)]).toEqual(['07/2038', '06/2038']);
+      expect(seq(second.number)).toBe(seq(first.number) + 1);
+      expect(await read(first.id)).toMatchObject({ issuedOn: '2038-07-01', number: first.number });
+    } finally {
+      vi.useRealTimers();
+      await setZone('Europe/Warsaw');
+    }
+  });
+
+  it('issues nothing, and takes no number, when the zone cannot be read', async () => {
+    at('2039-05-10T12:00:00Z');
+    const before = await issue('us');
+    const { orderId } = await seedInvoiceableOrder(h.em(), { salesChannelId: channels.us });
+    const settings = h.container.resolve<{ get: (code: string, ...rest: unknown[]) => Promise<unknown> }>('settingsReadPort');
+    const get = settings.get.bind(settings);
+    const spy = vi.spyOn(settings, 'get').mockImplementation(async (code, ...rest) => {
+      if (code === 'sales_channels.time_zone') throw new Error('test: the database does not answer');
+      return get(code, ...rest);
+    });
+    const post = () =>
+      h.app.inject({ method: 'POST', url: `/api/v1/admin/orders/${orderId}/invoices`, cookies: ADMIN_COOKIE, payload: { kind: 'invoice' } });
+    try {
+      expect((await post()).statusCode).toBe(500);
+    } finally {
+      spy.mockRestore();
+    }
+    const again = await post();
+    expect(again.statusCode, again.body).toBe(201);
+    const issued = await read((again.json() as { data: { id: string } }).data.id);
+    expect(seq(issued.number)).toBe(seq(before.number) + 1);
+  });
+
   it('the admin list filters by the day of the document', async () => {
     at('2037-02-28T23:30:00Z');
     const march = await issue('pl');
@@ -157,5 +201,9 @@ describe('invoices — the day of a document (#3424)', () => {
     expect(await list('2037-02-01', '2037-02-28')).toMatchObject([{ id: march.id, issuedOn: '2037-02-28' }]);
     // Moments still compare the moment of issue.
     expect(await list('2037-02-28T23:00:00Z', '2037-02-28T23:59:59Z')).toHaveLength(1);
+    for (const value of ['2037-13-45', '2037-02-30', 'yesterday']) {
+      const res = await h.app.inject({ method: 'GET', url: `/api/v1/admin/invoices?filter[issuedFrom]=${value}`, cookies: ADMIN_COOKIE });
+      expect(res.statusCode, value).toBe(400);
+    }
   });
 });

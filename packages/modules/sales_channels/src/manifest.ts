@@ -37,7 +37,7 @@ const settings = defineModuleSettingsManifest({
       // it for counting return days.
       code: SALES_CHANNEL_TIME_ZONE_SETTING,
       name: 'Time zone',
-      description: 'The IANA time zone (e.g. Europe/Warsaw) of the dates customers see, and of the issue date of invoices and notes.',
+      description: 'The IANA time zone (e.g. Europe/Warsaw) of the dates customers see, and of the issue date of invoices and notes. Do not change it on a day documents were issued.',
       groupCode: 'sales_channels',
       valueType: 'string',
       defaultValue: DEFAULT_SALES_CHANNEL_TIME_ZONE,

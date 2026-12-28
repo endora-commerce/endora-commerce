@@ -45,7 +45,7 @@ The **Time zone** section of the edit page sets the zone in which customers of t
 
 - It is the setting `sales_channels.time_zone`, so reading it needs `settings:read` and changing it needs `settings:write`. The *Settings* screen can set one zone for every channel; a zone set on a channel's page applies to that channel only.
 - Return and withdrawal periods are counted in this zone too, unless `returns.time_zone` names another one.
-- Invoices, proformas, corrections and debit notes are dated and numbered by the day in this zone. A document already issued keeps its date.
+- Invoices, proformas, corrections and debit notes are dated and numbered by the day in this zone. A document already issued keeps its date. Change the zone only when no document was issued that day, and not around the turn of a month or a year: the next document could otherwise be dated a day before the last one.
 - It does not change the other dates in the admin panel.
 
 ## Opening and closing a store to anonymous visitors {#anonymous-access}

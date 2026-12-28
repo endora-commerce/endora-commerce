@@ -178,6 +178,23 @@ describe('invoices — the first VAT invoice waits for a return being settled (#
     expect(await saleDateOf(byHand.orderId)).toBe('2026-11-30');
   });
 
+  it('reads that day in the zone of the sales channel, not in the one returns are counted in (#3424)', async () => {
+    const setReturnsZone = (zone: string) =>
+      h.settings.adminService.setValueForAllChannels('returns.time_zone', zone, null, { actorAdminUserId: '00000000-0000-0000-0000-000000000000' });
+    const { orderId, caseId } = await unfinishedCase();
+    await due(orderId);
+    // 1 December in Warsaw, the channel's zone; still 30 November in New York.
+    await dueAt(orderId, '2026-12-01T03:30:00Z');
+    await dropDecision(caseId);
+    await setReturnsZone('America/New_York');
+    try {
+      await withSystemScope('test: the sweep', () => reactor().resumeAll());
+      expect(await saleDateOf(orderId)).toBe('2026-12-01');
+    } finally {
+      await setReturnsZone('');
+    }
+  });
+
   it('shows why it is still not issued once no return is in the way, and holds back no other order', async () => {
     const [first, second] = [await unfinishedCase(), await unfinishedCase()];
     for (const { orderId, caseId } of [first, second]) {
