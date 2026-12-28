@@ -72,6 +72,10 @@ Comma**. In LibreOffice Calc, choose **Unicode (UTF-8)** and the comma in the wi
 the file is opened. Both ways, set columns with codes, such as SKU, to text, or the spreadsheet may
 drop leading zeros.
 
+The other CSV files the admin downloads start with the same mark and separate their cells with commas:
+orders, returns, coupon codes, newsletter subscribers, form entries, the issues of a product feed run
+and the report of a redirect test. A product feed file has no mark, because a sales channel reads it.
+
 A file saved from such an Excel with semicolons imports as well: see *Columns* under
 *The products import*.
 
