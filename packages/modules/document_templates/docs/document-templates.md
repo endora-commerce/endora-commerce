@@ -86,7 +86,8 @@ text, and page numbers.
 `{{customerName}}`, replaced when the PDF is produced. The editor lists the
 merge fields of the document type; `{{page}}` and `{{pages}}` work in the
 header, footer and page-number format only. A merge field without a value prints
-empty; a misspelled one prints as typed.
+empty; a misspelled one prints as typed. `{{date}}` is the day the PDF is
+produced, in the time zone of the document's sales channel.
 
 **Languages.** A template holds one layout per language. The product comparison
 may hold every active content language: a buyer gets the layout in the language
