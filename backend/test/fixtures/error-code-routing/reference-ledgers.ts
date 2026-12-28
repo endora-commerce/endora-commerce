@@ -112,16 +112,6 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'bulk operation with nothing it can restore (a non-reversible edit), formerly a ' +
       '`VERSION_CONFLICT`. The noun is the catalog bulk operation; `catalog` raises it.',
   },
-  CUSTOMER_ADDRESS_BOOK_RETIRED: {
-    to: 'customers',
-    reason:
-      'Minted by `specs/173-b2c-address-book-merge/` release 1 (OD-8): every former ' +
-      'personal-address-book endpoint answers `410 Gone` with it, for every caller. The noun is ' +
-      'the personal address book, which `customers` owns and retires; release 2 removes the ' +
-      'code with the stub routes. It replaced `CUSTOMER_ADDRESS_NOT_FOUND`, which left the ' +
-      'enumeration — and so the frozen capture, whose key set is the enumeration\'s — when ' +
-      'nothing raised it any more.',
-  },
   ADMIN_USER_AVATAR_NOT_FOUND: {
     to: 'admin_users',
     reason:
@@ -3473,6 +3463,18 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'Minted by issue #3545 with the check itself: sending or scheduling a campaign that is no longer ' +
       'a draft or scheduled; the status travels in `details`.',
   },
+  NEWSLETTER_CAMPAIGN_CHANNEL_UNAVAILABLE: {
+    to: 'newsletter',
+    reason:
+      'Minted by issue #3176 with the check itself: sending or scheduling a campaign filtered by a sales ' +
+      'channel that was deleted or is switched off.',
+  },
+  NEWSLETTER_CAMPAIGN_AUDIENCE_EMPTY: {
+    to: 'newsletter',
+    reason:
+      'Minted by issue #3176 with the check itself: sending or scheduling a campaign whose filters no ' +
+      'active subscriber passes.',
+  },
   NEWSLETTER_PROVIDER_NOT_CONFIGURED: {
     to: 'newsletter',
     reason:
@@ -3651,6 +3653,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'for the category row lock or one of its key locks, held by another save of the same category ' +
       'or key. The noun is a category URL key, a `catalog` row; the one raise site is the category ' +
       'key writer.',
+  },
+  CATALOG_LISTING_TIMED_OUT: {
+    to: 'catalog',
+    reason:
+      'Minted by issue #3576 for a product listing, or its filter counts, that reached the 5 s ' +
+      'statement time limit; it was `500 INTERNAL`. The noun is the product listing, a `catalog` ' +
+      'read; the one raise site is `CatalogQueryService`.',
   },
   PRODUCT_URL_KEYS_BUSY: {
     to: 'catalog',

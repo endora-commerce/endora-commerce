@@ -91,7 +91,7 @@ const automation = {
   name: 'Welcome',
   language: 'en-US',
   triggerType: 'all',
-  triggerTagIds: [],
+  triggerTagIds: [], salesChannelId: null,
   reentryPolicy: 'once',
   status: 'paused',
   version: 3,

@@ -1,22 +1,16 @@
 import { cache } from 'react';
 import { headers } from 'next/headers';
 import { unstable_rethrow } from 'next/navigation';
+import { BackendReadTimeoutError, READ_TIMEOUT_MS } from './time-limit';
+
+export { BackendReadTimeoutError, READ_TIMEOUT_MS };
 
 /**
  * How long the storefront waits for the backend before a page stops waiting (issue #2916).
  *
- * Both numbers are here and nowhere else, and neither is configurable: they say when a visitor is
+ * Both numbers, `READ_TIMEOUT_MS` (`time-limit.ts`) and the one below, are written once, and neither is configurable: they say when a visitor is
  * better served by "try again" than by more waiting, which does not depend on the deployment.
  */
-
-/**
- * One read, its body included.
- *
- * The slowest healthy read known is 2.2 s, the last page of a 240,000-product listing
- * (`specs/221-numbered-pagination/plan.md`), whose statements the backend itself stops at 5 s. Ten
- * seconds is twice that stop, so a read cut off here was not going to be a normal answer.
- */
-export const READ_TIMEOUT_MS = 10_000;
 
 /**
  * All reads of one page render together.
@@ -26,19 +20,6 @@ export const READ_TIMEOUT_MS = 10_000;
  * at once: an optional part is left out, as on any failed read, and a main read fails the page.
  */
 export const PAGE_READS_TIMEOUT_MS = 20_000;
-
-/**
- * A read that was given up on. Its name is the one `AbortSignal.timeout` rejects with, which
- * `errorSignals` (`backend-reachability.ts`) reads as a slow backend. It is deliberately no
- * `StorefrontApiError`: the backend answered nothing, so no caller may take it for a `404`.
- */
-export class BackendReadTimeoutError extends Error {
-  override readonly name = 'TimeoutError';
-
-  constructor(path: string) {
-    super(`[storefront] the backend did not answer ${path} in time`);
-  }
-}
 
 interface PageReads {
   readonly startedAt: number;

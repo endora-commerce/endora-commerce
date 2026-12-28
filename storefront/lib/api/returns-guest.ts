@@ -14,7 +14,9 @@ import {
 import { backendBaseUrl } from '../env.mjs';
 import { activeChannelHeaders } from './channel-headers';
 import { StorefrontApiError, type RequestContext } from './client';
+import { withReadTimeout } from './read-timeout';
 import type { ReturnFileInput } from './returns';
+import { openFile } from './time-limit';
 
 /**
  * The guest complaint API (`specs/181-guest-complaints/` contracts/guest-api.md G1 – G10).
@@ -71,7 +73,19 @@ async function call<T>(
   return (await callWithStatus<T>(method, path, credential, opts, body)).data;
 }
 
-async function callWithStatus<T>(
+/** A read stops waiting as every page read does; a write does not, for it might still succeed (issue #2942). */
+function callWithStatus<T>(
+  method: 'GET' | 'POST' | 'DELETE',
+  path: string,
+  credential: Credential,
+  opts: GuestCallOptions,
+  body?: unknown,
+): Promise<{ data: T; status: number }> {
+  const request = (): Promise<{ data: T; status: number }> => send<T>(method, path, credential, opts, body);
+  return method === 'GET' ? withReadTimeout(path, request) : request();
+}
+
+async function send<T>(
   method: 'GET' | 'POST' | 'DELETE',
   path: string,
   credential: Credential,
@@ -175,8 +189,12 @@ export function addTrackedAttachment(
 
 /** G10 — a file of the token's case, unread: the caller streams it. */
 export async function openTrackedFile(trackingToken: string, attachmentId: string, opts: GuestCallOptions = {}): Promise<Response> {
-  return fetch(`${backendBaseUrl()}${TRACK}/attachments/${encodeURIComponent(attachmentId)}/file`, {
-    headers: await headersFor({ trackingToken }, opts),
-    cache: 'no-store',
-  });
+  const path = `${TRACK}/attachments/${encodeURIComponent(attachmentId)}/file`;
+  return openFile(path, async (signal) =>
+    fetch(`${backendBaseUrl()}${path}`, {
+      headers: await headersFor({ trackingToken }, opts),
+      cache: 'no-store',
+      signal,
+    }),
+  );
 }

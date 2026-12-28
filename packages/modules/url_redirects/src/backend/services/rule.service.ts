@@ -13,6 +13,8 @@ import {
   type CompiledEntityAddresses,
   type FormerAddress,
   type UrlRedirectBulkBody,
+  type UrlRedirectBulkValidateBody,
+  type UrlRedirectBulkValidateResponse,
   type UrlRedirectCheckUrlBody,
   type UrlRedirectCheckUrlResponse,
   type UrlRedirectCreateBody,
@@ -40,7 +42,7 @@ import { redirectsFormerKeys } from './former-key-lookup.js';
 import { lockNaturalKeys, lockRules } from './natural-key.js';
 import { hopLanguages, type HopChannelLanguages, type HopLanguage } from './hop-language.js';
 import { checkRuleGraph, type GraphChannel, type GraphReport, type GraphRule, type GraphRuleStore } from './graph-check.js';
-import { loopRefusal, refusalError, throwFirstRefusal } from './issues.js';
+import { chainLeftDetails, loopRefusal, refusalError, throwFirstRefusal } from './issues.js';
 import type { NormalizedRule, RuleValidator, RuleValidatorChannel } from './rule-validator.js';
 import { loopWithOf, ruleStanding, type CompileSnapshot, type RuleStanding } from './rule-standing.js';
 
@@ -604,14 +606,28 @@ export class RuleService {
    * rules alongside clears it. A removal writes no natural key, so it takes the rules' lock only.
    */
   private async assertRemovalSafe(em: EntityManager, ids: readonly string[], action: 'disable' | 'delete', locked = false): Promise<void> {
+    const report = await this.removalReport(em, ids, action, locked);
+    if (report !== null) throwFirstRefusal(graphRefusals(report, false, null));
+  }
+
+  /** The graph without `ids`, as a disable or a delete leaves it; `null` when none of them is in it. */
+  private async removalReport(em: EntityManager, ids: readonly string[], action: 'disable' | 'delete', locked: boolean): Promise<GraphReport | null> {
     const rows = await em.find(UrlRedirectRule, { id: { $in: [...ids] }, enabled: true });
-    if (rows.length === 0) return;
+    if (rows.length === 0) return null;
     const previous = rows.map(graphRule);
-    const report =
-      action === 'delete'
-        ? await this.checkGraph([], em, { previous, removed: previous.map((rule) => rule.id) }, locked)
-        : await this.checkGraph(previous.map((rule) => ({ ...rule, enabled: false })), em, { previous }, locked);
-    throwFirstRefusal(graphRefusals(report, false, null));
+    return action === 'delete'
+      ? this.checkGraph([], em, { previous, removed: previous.map((rule) => rule.id) }, locked)
+      : this.checkGraph(previous.map((rule) => ({ ...rule, enabled: false })), em, { previous }, locked);
+  }
+
+  /**
+   * What a disable or a delete of these rules would leave behind (T140), for the confirmation to say
+   * before the operator answers it. Only warnings: a loop is refused by the write itself, and a rule
+   * that is already off, or gone, takes nothing away. Writes nothing.
+   */
+  async validateBulk(body: UrlRedirectBulkValidateBody): Promise<UrlRedirectBulkValidateResponse> {
+    const report = await this.removalReport(this.deps.emFactory(), body.ids, body.action, false);
+    return { warnings: report === null ? [] : this.graphWarnings(report, null) };
   }
 
   /**
@@ -852,13 +868,14 @@ export class RuleService {
     });
   }
 
-  private graphWarnings(report: GraphReport, ownId: string): UrlRedirectIssue[] {
+  private graphWarnings(report: GraphReport, ownId: string | null): UrlRedirectIssue[] {
     const name = (id: string) => (id === ownId ? null : id);
     return report.warnings.map(
       (w): UrlRedirectIssue => ({
         code: w.code,
         // A keep-the-rest chain a removal leaves names its two rules, as the refusal of a save does (review of #2726).
-        details: w.via === undefined ? { ruleId: name(w.ruleId) } : { ruleId: name(w.ruleId), chain: [w.ruleId, ...w.via].map(name) },
+        details:
+          w.via === undefined || w.left === undefined ? { ruleId: name(w.ruleId) } : chainLeftDetails([w.ruleId, ...w.via].map(name), w.left),
       }),
     );
   }

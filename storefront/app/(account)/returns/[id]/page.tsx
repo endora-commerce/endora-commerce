@@ -17,8 +17,11 @@ import { getMe } from '../../../../lib/api/account';
 import { filedByColleague } from '../../../../lib/returns/returnForm';
 import { FilePicker } from '../../../../components/returns/FilePicker';
 import { CaseConversation, CaseFiles, CaseItems, CasePurchaseContact } from '../../../../components/returns/CaseSections';
+import { CaseSettlement } from '../../../../components/returns/CaseSettlement';
+import { settlementDocuments } from '../../../../lib/returns/settlementDocuments';
 import { caseViewOfDetail } from '../../../../lib/returns/caseView';
 import { TableScroll } from '../../../../components/TableScroll';
+import { formatDay } from '../../../../lib/i18n/moment';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
@@ -50,7 +53,7 @@ export default async function ReturnDetailPage({
   // Issue #749 — an id that cannot name a case goes where an unknown one does, unasked.
   if (!isRecordId(id)) return await localeRedirect('/returns');
 
-  const { locale, ctx } = await getServerContext();
+  const { locale, ctx, timeZone } = await getServerContext();
   let detail;
   let me;
   try {
@@ -91,6 +94,31 @@ export default async function ReturnDetailPage({
     : detail.reference
       ? format(t(`returns.case.title.${detail.kind}`), { reference: detail.reference })
       : t('account.return.fallbackTitle');
+  // Issue #3395 — of an order on a credit limit, only what was paid for it is paid out.
+  const resolution = detail.resolutionType === 'credit' ? 'credit' : 'refund';
+  const debt = detail.resolutionType === resolution ? detail.creditDebt : undefined;
+  const debtLeaves = debt?.restOutstanding ? 'outstanding' : debt && debt.rest > 0 ? 'rest' : 'none';
+  const creditDebtSentence = !debt
+    ? null
+    : debt.lowered === 0
+      ? // No debt either: a credit for an organization without a limit is the shop's to settle.
+        format(t('returns.settlement.creditOutstanding'), { amount: money(debt.rest) })
+      : format(t(`account.return.creditDebt.${resolution}.${debtLeaves}`), {
+          lowered: money(debt.lowered),
+          rest: money(debt.rest),
+        });
+  // Issue #3284 — of a parcel that was not collected, one fixed sentence: the shop's words are not sent here.
+  const withheld = detail.items.flatMap((it) =>
+    it.deduction
+      ? [{
+          key: it.id,
+          productName: it.productName,
+          kind: it.deduction.kind,
+          amount: money(it.deduction.amount),
+          reason: detail.deliveryRefused ? t('returns.settlement.withheld.notCollected') : it.deduction.reason,
+        }]
+      : [],
+  );
   // 181 design review F-12 — the case's sections, shared with the guest's tracking page.
   const view = caseViewOfDetail(detail, caseBase, (kind) =>
     codeLabel(t, 'account.returnAuthor', isColleaguesCase && kind === 'customer' ? 'colleague' : kind),
@@ -180,16 +208,18 @@ export default async function ReturnDetailPage({
         </table>
       </TableScroll>
       )}
-      {/* Issue #3395 — of an order on a credit limit, only what was paid for it is paid out. */}
-      {detail.creditDebt && (detail.resolutionType === 'refund' || detail.resolutionType === 'credit') ? (
-        <p>
-          {format(t(`account.return.creditDebt.${detail.resolutionType}.${detail.creditDebt.restOutstanding ? 'outstanding' : detail.creditDebt.rest > 0 ? 'rest' : 'none'}`), {
-            lowered: money(detail.creditDebt.lowered),
-            rest: money(detail.creditDebt.rest),
-          })}
-        </p>
-      ) : null}
       </section>
+
+      {detail.resolutionType ? (
+        <CaseSettlement
+          resolution={detail.resolutionType}
+          amount={money(detail.totalRefundAmount)}
+          debt={creditDebtSentence}
+          withheld={withheld}
+          documents={await settlementDocuments(session, detail, t)}
+          t={t}
+        />
+      ) : null}
 
       <CasePurchaseContact view={view} t={t} locale={locale} />
 
@@ -270,7 +300,7 @@ export default async function ReturnDetailPage({
               <summary>
                 {c.label}
                 {detail.clausesAcceptedAt && c.mode === 'must_accept'
-                  ? ` · ${new Date(detail.clausesAcceptedAt).toLocaleDateString(locale)}`
+                  ? ` · ${formatDay(detail.clausesAcceptedAt, locale, timeZone)}`
                   : ''}
               </summary>
               <p className="whitespace-pre-line text-[13px] text-fg-soft">{c.text}</p>
@@ -288,7 +318,7 @@ export default async function ReturnDetailPage({
 
       <section className="b2b-stacked__card">
         <h2>{t('account.return.conversation')}</h2>
-        <CaseConversation view={view} t={t} locale={locale} authorLabel={(author) => author} />
+        <CaseConversation view={view} t={t} locale={locale} timeZone={timeZone} authorLabel={(author) => author} />
 
         {isTerminal ? (
           <p className="text-[13px] text-muted">{t('account.return.closed')}</p>

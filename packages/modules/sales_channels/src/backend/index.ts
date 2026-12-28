@@ -4,6 +4,7 @@ import type {
   AssetReadPort,
   DictionaryValidator,
   SalesChannelAttributionRegistryPort,
+  SettingWriteValidatorRegistryPort,
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { EventBus } from '@endora-commerce/platform/events';
@@ -24,6 +25,7 @@ import type {
 import { SalesChannelAttributionRegistry } from './services/sales-channel-attribution-registry.js';
 import { SalesChannelsService } from './services/sales-channels.service.js';
 import type { AdminAuditContext, ChannelBridgeRead } from './services/sales-channels.service.js';
+import { createSalesChannelTimeZoneValidator } from './services/time-zone-validator.js';
 import { registerSalesChannelsAdminRoutes } from './routes.admin.js';
 import { registerSalesChannelsStorefrontRoutes } from './routes.storefront.js';
 
@@ -164,6 +166,13 @@ export function registerModule(ctx: ModuleContext): void {
       resolution: lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort'),
       settings: lazyPort<SettingsReadPort>(ctx, 'settingsReadPort'),
     });
+  });
+
+  // Issue #2991 — a contribution into `settings`' validator registry, so it carries no probe.
+  ctx.onBoot(() => {
+    lazyPort<SettingWriteValidatorRegistryPort>(ctx, 'settingWriteValidatorRegistry').register(
+      createSalesChannelTimeZoneValidator(),
+    );
   });
 }
 

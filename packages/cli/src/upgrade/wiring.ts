@@ -11,6 +11,8 @@
  *   (#1855), when the instance has one;
  * - `backend/tsconfig.apps.json` and the root `.dockerignore`, each written when absent, and
  *   the deployment registries' line appended to `.gitignore`;
+ * - the root `tsconfig.json`, which gains `experimentalDecorators` when it does not set it
+ *   (`./legacy-decorators.ts`, #1943), whatever else the client wrote in it;
  * - the backend member's `build`, `dev` and `typecheck` scripts, and the root's `typecheck`
  *   and the `typecheck` term of `setup`.
  *
@@ -35,6 +37,7 @@ import { join } from 'node:path';
 import { DOCKER_IGNORE_PATH, dockerIgnore } from '../new-instance/deploy.js';
 import { planInstance, type PlanInput } from '../new-instance/template.js';
 import { analyzeEntrySource, remedyFor } from '../rules/trusted-proxy-entries.js';
+import { DECORATORS_OPTION, judgeLegacyDecorators, ROOT_TSCONFIG } from './legacy-decorators.js';
 import { PREVIOUS_WIRING } from './wiring-renderings.js';
 
 /**
@@ -227,6 +230,14 @@ export function planWiring(instanceDir: string): WiringPlan {
   const dockerIgnorePath = join(instanceDir, DOCKER_IGNORE_PATH);
   if (!existsSync(dockerIgnorePath)) {
     changes.push({ what: DOCKER_IGNORE_PATH, file: dockerIgnorePath, after: dockerIgnore(), created: true });
+  }
+
+  const rootConfig = join(instanceDir, ROOT_TSCONFIG);
+  if (existsSync(rootConfig)) {
+    const verdict = judgeLegacyDecorators(readFileSync(rootConfig, 'utf8'), rootConfig);
+    const what = `${ROOT_TSCONFIG} compilerOptions.${DECORATORS_OPTION}`;
+    if (verdict.kind === 'insert') changes.push({ what, file: rootConfig, after: verdict.after });
+    else if (verdict.kind === 'report') edited.push({ what, remedy: verdict.remedy });
   }
 
   for (const path of ENTRY_FILES) {

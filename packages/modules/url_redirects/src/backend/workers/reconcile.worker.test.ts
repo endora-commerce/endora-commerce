@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { UrlAddressSource } from '@endora-commerce/contracts';
 import { PENDING_ALL, pendingChannel, type ReconcileState } from '../services/address-reconcile.js';
-import { pendingMembers, ReconcileScheduler, RECONCILE_DELAY_MS, type ReconcileQueue } from './reconcile.worker.js';
+import { pendingMembers, RECONCILE_DRAIN_JOB, RECONCILE_PERIODIC_JOB, ReconcileScheduler, RECONCILE_DELAY_MS, runReconcileJob, type ReconcileQueue } from './reconcile.worker.js';
 
 /**
  * `specs/213-url-redirects/` T089a — the fast path's producer reads the ids an event may have moved
@@ -121,5 +121,16 @@ describe('the reconcile scheduler (213 T089, T089a)', () => {
     await h.scheduler.changed('cms_page');
     expect([...(h.pending.get('cms_page') ?? [])]).toEqual([PENDING_ALL]);
     expect(h.jobs).toHaveLength(1);
+  });
+});
+
+describe('runReconcileJob (213 T150)', () => {
+  it('asks again for the failed compiles with the periodic pass, and not with a drain', async () => {
+    const log: string[] = [];
+    const service = { periodic: async () => void log.push('periodic'), drain: async (type: string) => void log.push(`drain ${type}`) } as never;
+    const retry = async () => void log.push('retry');
+    await runReconcileJob(service, { name: RECONCILE_PERIODIC_JOB, data: {} }, retry);
+    await runReconcileJob(service, { name: RECONCILE_DRAIN_JOB, data: { entityType: 'cms_page' } }, retry);
+    expect(log).toEqual(['retry', 'periodic', 'drain cms_page']);
   });
 });

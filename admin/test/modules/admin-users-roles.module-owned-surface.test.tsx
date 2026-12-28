@@ -173,6 +173,9 @@ function sidebarHrefs(): (string | null)[] {
 
 /** The admin's own unknown-path answer, rendered by `ModuleRoute`'s gate. */
 const notFoundIsRendered = (): boolean => screen.queryAllByText(/app\.notFound/).length > 0;
+// Issue #3555: a screen of a module that is on, withheld by permission, names the permission
+// it needs instead of answering "not found".
+const noAccessIsRendered = (): boolean => screen.queryAllByText(/app\.noAccess\./).length > 0;
 
 /** Both modules present, an operator holding the one code both screens enforce. */
 function allOn(): void {
@@ -231,7 +234,7 @@ describe('admin_users and admin_roles own their admin surfaces', () => {
     expect(sidebarHrefs()).not.toContain('/admin-roles');
 
     const deepLink = renderAt('/admin-users');
-    await waitFor(() => expect(notFoundIsRendered()).toBe(true));
+    await waitFor(() => expect(noAccessIsRendered()).toBe(true));
     deepLink.unmount();
   });
 

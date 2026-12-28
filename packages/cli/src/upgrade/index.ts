@@ -56,6 +56,7 @@ import {
   rewriteRange,
 } from '../lib/release-index.js';
 import { workspaceGlobs } from '../new-module/host.js';
+import { ROOT_TSCONFIG } from './legacy-decorators.js';
 import { applyWiringPlan, planWiring, type WiringPlan } from './wiring.js';
 
 // The range rule lives beside the release index because `endora generate`
@@ -689,7 +690,8 @@ async function finishWiring(
   for (const kept of wiring.edited) {
     say(`  ${kept.what}: edited by hand, left as it is — ${kept.remedy}`);
   }
-  if (wiring.edited.length > 0) {
+  // Not said of the root `tsconfig.json`: only a test runner reads it (#1943).
+  if (wiring.edited.some((kept) => !kept.what.startsWith(ROOT_TSCONFIG))) {
     say(
       '  A file left as it is still runs: the instance composes as it did before this release ' +
         '(its overlay code is not compiled, and one line at boot says nothing was compared).',

@@ -8,18 +8,18 @@ import { quotePartiesBlock } from './parties.js';
 
 /** T025 — the four quote blocks: defaults, toggles, empty sections, hostile props, the PDF's language. */
 
-const context: DocumentRenderContext = { documentType: 'quote_requests.quote_request', language: 'en-US', salesChannelId: null, preview: false, pageWidth: 500 };
+const context: DocumentRenderContext = { documentType: 'quote_requests.quote_request', language: 'en-US', salesChannelId: null, preview: false, pageWidth: 500, timeZone: 'Europe/Warsaw' };
 const render = (
   block: typeof quoteHeaderBlock,
   props: Record<string, unknown> = {},
-  over: { data?: QuoteRequestDocumentData; language?: string } = {},
+  over: { data?: QuoteRequestDocumentData; language?: string; timeZone?: string } = {},
 ) =>
   block.render({
     props,
     data: over.data ?? sampleQuoteRequestData(over.language ?? 'en-US'),
     prepared: undefined,
     language: over.language ?? 'en-US',
-    context,
+    context: { ...context, timeZone: over.timeZone ?? context.timeZone },
     interpolate: (text) => text.replace('{{quoteNumber}}', 'QR-000153'),
   }) as Record<string, unknown>;
 
@@ -42,17 +42,25 @@ describe('QuoteHeader', () => {
     expect(textsOf(render(quoteHeaderBlock))).toEqual([
       'Quote',
       'Quote number: QR-000153',
-      'Date: October 17, 2026',
+      'Date: October 16, 2026',
       'Valid until: November 16, 2026',
       'Revision: 2',
     ]);
     expect(textsOf(render(quoteHeaderBlock, {}, { language: 'pl-PL' }))).toEqual([
       'Oferta',
       'Numer oferty: QR-000153',
-      'Data: 17 października 2026',
+      'Data: 16 października 2026',
       'Ważna do: 16 listopada 2026',
       'Wersja: 2',
     ]);
+  });
+
+  it('prints the day the quote was issued, not the day of the download, in the zone of its channel (issues #2991, #3423)', () => {
+    const sample = sampleQuoteRequestData('en-US');
+    // Already 11 October in Warsaw, still the 10th in New York; downloaded a week later.
+    const data = { ...sample, generatedAt: '2026-10-17T10:00:00.000Z', quote: { ...sample.quote, issuedAt: '2026-10-10T22:30:00.000Z' } };
+    expect(textsOf(render(quoteHeaderBlock, {}, { data }))).toContain('Date: October 11, 2026');
+    expect(textsOf(render(quoteHeaderBlock, {}, { data, timeZone: 'America/New_York' }))).toContain('Date: October 10, 2026');
   });
 
   it('every line can be switched off; labels are the template’s and interpolated', () => {

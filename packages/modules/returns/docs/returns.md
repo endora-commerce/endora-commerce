@@ -165,6 +165,7 @@ page, and the admin search finds a case by it, with or without the `#`.
 | *Return or complaint received* (`return_submitted`) | the customer who filed the case | a case is filed |
 | *Message on a return or complaint* (`return_comment_added`) | the customer who filed the case | an operator posts a customer-visible comment with *Notify customer by e-mail* |
 | *Return or complaint status changed* (`return_status_entered`) | the customer who filed the case | the case enters a status marked *E-mail customer on entry* |
+| *Return or complaint settled* (`return_settled`) | the customer who filed the case | the case is settled |
 
 **The language.** A message to the customer or the guest who filed the case is written in:
 
@@ -200,6 +201,15 @@ The shop's own copy (*New return or complaint*) is always in the channel's defau
   Marking a status sends nothing for the cases already in it. *Authorized* and
   *Rejected* cannot be marked: they send their own e-mail, so a customer gets one
   e-mail per transition.
+- **Settlement** (issue #3284) — settling a case always sends one e-mail that says
+  how: the refund or the credit, what lowered a debt on a credit limit and what is
+  left to be paid out, a replacement, a repair, or a settlement outside the shop,
+  and what was withheld in total. A credit for an organization without a credit
+  limit is not promised: the e-mail and the buyer's page say that the shop settles
+  it with the customer. It replaces the status e-mail of that transition,
+  whether or not the status is marked. It never says that a transfer was made, and
+  never carries the internal note. Moving a case to *Resolved* without settling it
+  follows the status's mark, as any other move.
 - **Return or complaint** — *Return or complaint authorized* and *Return or complaint
   rejected* name what the customer filed. Their texts choose the wording with
   `{{if isReturn}}…{{/if}}` and `{{if isComplaint}}…{{/if}}`; a text you saved yourself
@@ -231,6 +241,7 @@ The shop's own copy (*New return or complaint*) is always in the channel's defau
   | *Complaint received (to a guest)* (`return_guest_submitted`) | a guest files a case |
   | *Message on a complaint (to a guest)* (`return_guest_comment_added`) | an operator posts a visible comment with *Notify customer by e-mail* |
   | *Complaint status changed (to a guest)* (`return_guest_status_entered`) | the case enters a status marked *E-mail customer on entry* |
+  | *Complaint settled (to a guest)* (`return_guest_settled`) | the case is settled: replaced, repaired or settled outside the shop |
   | *Complaint authorized (to a guest)* (`return_guest_authorized`) | the case is authorized |
   | *Complaint rejected (to a guest)* (`return_guest_rejected`) | the case is rejected, with the reason |
   | *New tracking link for a complaint (to a guest)* (`return_guest_link_reissued`) | an operator sends a new tracking link |
@@ -568,7 +579,7 @@ from it only the files that no row of `return_case_attachments` still names.
   *Create corrective invoice* ticked and disabled, with a hint saying why. See
   *The corrective invoice after a VAT invoice* below for a settlement after it. The
   correction's line names the return and the calendar day it was settled in the
-  shop's `returns.time_zone`. What was withheld — the effective default less the
+  shop's time zone. What was withheld — the effective default less the
   approved amount — is a fee or damages, as the operator declares it on the
   line (see *Fee or damages withheld on a return line*). When
   a line came back in full before the invoice after a complaint on it, the
@@ -591,7 +602,7 @@ from it only the files that no row of `return_case_attachments` still names.
   quantity a later return of the line is credited from. A complaint resolved by
   replacement or repair issues no correction. The correction's line names the
   case and the calendar day the complaint was settled in the shop's
-  `returns.time_zone`. A complaint settled with a refund
+  time zone. A complaint settled with a refund
   or a credit before the order was invoiced, whether or not the money has been
   paid out yet, gets the same correction, issued straight after the order's
   first VAT invoice, which charges the goods at full value; until then the case
@@ -760,7 +771,7 @@ the order's invoice must not document a sale that did not happen. Since 0.117.0
   does (see *The corrective invoice after a VAT invoice*). The correction's line
   names it: *Delivery refused (return RMA-… of 2026-12-12): product* on an
   English invoice, and the Polish equivalent on a Polish one, the date being
-  the day the case was settled in `returns.time_zone`.
+  the day the case was settled in the shop's time zone.
 
 ## Fee or damages withheld on a return line {#fee-or-damages}
 
@@ -827,8 +838,15 @@ What the screen and the API ask for:
 - **On the case.** Each settled line that withheld an amount shows it with its
   kind and reason, and the case shows its debit note with its number; holders
   of `invoices:read` download it from there. The admin read carries
-  `items[].deduction` and `debitNote`; the storefront's read of the case does
-  neither.
+  `items[].deduction` and `debitNote`.
+- **What the buyer sees** (issue #3284). The case page in the shop says how the
+  case was settled: the refund or the credit, a replacement, a repair, or a
+  settlement outside the shop; a guest's tracking page says the same. Each line
+  that withheld an amount shows it with its kind and **the reason the operator
+  typed**, also on cases settled earlier. Of a refused parcel it says only that the
+  parcel was not collected: the typed reason stays with the shop. The page names
+  the debit note, and links it and the corrective invoice for a buyer who may see
+  the order. The internal note of a settlement is never sent to the shop's pages.
 
 Damages are not money paid toward the order's VAT documents: the buyer paid
 them and did not get them back, but the corrective invoice credits the goods in
@@ -1069,11 +1087,12 @@ is; the Orders page asks operators to complete an order when the goods have
 been delivered. This module does not read Shipments for it, so switching
 Shipments off changes nothing about either window.
 
-- **Calendar days in `returns.time_zone`.** A period of *n* days ends at the end
-  of the *n*-th calendar day after the day of completion, in the zone the
-  setting names (an IANA name, default `Europe/Warsaw`, settable per sales
-  channel; a zone the runtime does not know is refused). The day of completion
-  itself is not counted.
+- **Calendar days in the time zone of the sales channel.** A period of *n* days
+  ends at the end of the *n*-th calendar day after the day of completion, in the
+  zone set on the channel's page (`sales_channels.time_zone`, default
+  `Europe/Warsaw`). `returns.time_zone` is empty by default; a zone named there
+  (an IANA name, settable per sales channel; one the runtime does not know is
+  refused) is used instead. The day of completion itself is not counted.
 - **Weekends.** A last day on a Saturday or Sunday moves to the following
   Monday. Public holidays are not modelled: there is no holiday calendar.
 - **The statutory period** is 14 days, whatever `returns.free_return_days` says

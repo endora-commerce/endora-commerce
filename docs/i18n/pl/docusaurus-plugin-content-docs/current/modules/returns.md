@@ -151,6 +151,7 @@ szczegółów, a wyszukiwarka w panelu znajduje po nim sprawę, z `#` albo bez.
 | *Otrzymaliśmy zwrot lub reklamację* (`return_submitted`) | klient, który złożył sprawę | po złożeniu sprawy |
 | *Wiadomość w sprawie zwrotu lub reklamacji* (`return_comment_added`) | klient, który złożył sprawę | operator dodaje komentarz widoczny dla klienta z opcją *Powiadom klienta e-mailem* |
 | *Zmiana statusu zwrotu lub reklamacji* (`return_status_entered`) | klient, który złożył sprawę | sprawa wchodzi w status oznaczony *E-mail do klienta po wejściu* |
+| *Rozliczenie zwrotu lub reklamacji* (`return_settled`) | klient, który złożył sprawę | sprawa zostaje rozliczona |
 
 **Język.** Wiadomość do klienta albo gościa, który złożył sprawę, jest pisana:
 
@@ -183,6 +184,13 @@ Kopia dla sklepu (*New return or complaint*) jest zawsze w domyślnym języku ka
   statusu początkowego działa tylko przy późniejszym przejściu w niego. Oznaczenie statusu niczego nie
   wysyła do spraw, które już go mają. *Authorized* i *Rejected* nie można oznaczyć: wysyłają własną
   wiadomość, więc klient dostaje jedną wiadomość na przejście.
+- **Rozliczenie** (zgłoszenie #3284) — rozliczenie sprawy zawsze wysyła jedną wiadomość, która mówi,
+  jak ją rozstrzygnięto: zwrot pieniędzy albo kredyt, kwota, o którą zmniejszył się dług na limicie
+  kredytowym, i to, co zostaje do wypłaty, wymiana, naprawa albo zakończenie poza sklepem, oraz ile
+  łącznie potrącono. Kredytu dla organizacji bez limitu kredytowego nie obiecuje: wiadomość i strona
+  kupującego mówią, że sklep rozliczy tę kwotę z klientem. Zastępuje ona wiadomość o statusie dla tego przejścia, niezależnie od oznaczenia
+  statusu. Nigdy nie mówi, że przelew został wykonany, i nigdy nie zawiera wewnętrznej notatki.
+  Przeniesienie sprawy w *Resolved* bez rozliczenia podlega oznaczeniu statusu, jak każde inne.
 - **Zwrot czy reklamacja** — *Akceptacja zwrotu lub reklamacji* i *Odrzucenie zwrotu lub
   reklamacji* nazywają to, co zgłosił klient. Ich teksty wybierają słowa przez
   `{{if isReturn}}…{{/if}}` i `{{if isComplaint}}…{{/if}}`; tekst zapisany przez Ciebie
@@ -213,6 +221,7 @@ Kopia dla sklepu (*New return or complaint*) jest zawsze w domyślnym języku ka
   | *Otrzymaliśmy reklamację (do gościa)* (`return_guest_submitted`) | gość składa sprawę |
   | *Wiadomość w sprawie reklamacji (do gościa)* (`return_guest_comment_added`) | operator dodaje widoczny komentarz z opcją *Powiadom klienta e-mailem* |
   | *Zmiana statusu reklamacji (do gościa)* (`return_guest_status_entered`) | sprawa wchodzi w status oznaczony *E-mail do klienta po wejściu* |
+  | *Rozliczenie reklamacji (do gościa)* (`return_guest_settled`) | sprawa zostaje rozliczona: wymiana, naprawa albo zakończenie poza sklepem |
   | *Reklamacja autoryzowana (do gościa)* (`return_guest_authorized`) | sprawa zostaje autoryzowana |
   | *Reklamacja odrzucona (do gościa)* (`return_guest_rejected`) | sprawa zostaje odrzucona, z powodem |
   | *Nowy link do śledzenia reklamacji (do gościa)* (`return_guest_link_reissued`) | operator wysyła nowy link do śledzenia |
@@ -521,7 +530,7 @@ których nie wskazuje już żaden wiersz `return_case_attachments`.
   korekta jest obowiązkowa: rozliczenie pokazuje *Wystaw fakturę korygującą* jako zaznaczone i
   wyłączone, z podpowiedzią wyjaśniającą dlaczego. Rozliczenie po niej opisuje sekcja *Faktura
   korygująca po fakturze VAT* niżej. Pozycja korekty podaje zwrot i dzień kalendarzowy
-  jego rozliczenia w strefie czasowej sklepu (`returns.time_zone`). To, co zatrzymano — efektywna
+  jego rozliczenia w strefie czasowej sklepu. To, co zatrzymano — efektywna
   kwota domyślna pomniejszona o kwotę zatwierdzoną — jest opłatą albo odszkodowaniem, zależnie od
   tego, jak operator określi je na pozycji (zob. *Opłata albo odszkodowanie potrącone na pozycji
   zwrotu*). Gdy pozycja wróciła w całości przed
@@ -541,7 +550,7 @@ których nie wskazuje już żaden wiersz `return_case_attachments`.
   uznaje zatwierdzoną kwotę według stawki VAT pozycji jako obniżkę ceny: ilość 0, bez części rabatu
   zamówienia i bez wpływu na ilość, od której liczony jest późniejszy zwrot tej pozycji. Reklamacja
   rozwiązana wymianą albo naprawą nie powoduje korekty. Pozycja korekty wskazuje sprawę i dzień
-  kalendarzowy rozliczenia reklamacji w strefie czasowej sklepu (`returns.time_zone`). Reklamacja rozliczona zwrotem pieniędzy albo środkami na koncie przed
+  kalendarzowy rozliczenia reklamacji w strefie czasowej sklepu. Reklamacja rozliczona zwrotem pieniędzy albo środkami na koncie przed
   wystawieniem faktury, niezależnie od tego, czy pieniądze zostały już wypłacone, dostaje taką samą
   korektę, wystawianą zaraz po pierwszej fakturze VAT zamówienia, która nalicza towary w pełnej
   wartości; do tego czasu sprawa pokazuje, że faktura korygująca czeka na fakturę. Dla takiej
@@ -682,7 +691,7 @@ dokumentować sprzedaży, do której nie doszło. Od 0.117.0 (zgłoszenie #2787)
   dlaczego, i odrzuca prośbę o jej wyłączenie, jak każde rozliczenie po fakturze VAT wystawionej
   przez platformę (zob. *Faktura korygująca po fakturze VAT*). Pozycja korekty
   wskazuje odmowę: *Odmowa przyjęcia przesyłki (zwrot RMA-… z dnia 2026-12-12): produkt*, gdzie datą
-  jest dzień rozliczenia sprawy w `returns.time_zone`.
+  jest dzień rozliczenia sprawy w strefie czasowej sklepu.
 
 ## Opłata albo odszkodowanie potrącone na pozycji zwrotu {#fee-or-damages}
 
@@ -739,8 +748,14 @@ Czego wymagają ekran i API:
   Nota nigdy nie jest wystawiana dwa razy dla jednej sprawy.
 - **Na sprawie.** Każda rozliczona pozycja, która zatrzymała kwotę, pokazuje ją z rodzajem i
   powodem, a sprawa pokazuje swoją notę księgową z numerem; posiadacze `invoices:read` pobierają ją
-  stamtąd. Odczyt administracyjny zawiera `items[].deduction` i `debitNote`; odczyt sprawy w
-  storefroncie nie zawiera żadnego z nich.
+  stamtąd. Odczyt administracyjny zawiera `items[].deduction` i `debitNote`.
+- **Co widzi kupujący** (zgłoszenie #3284). Strona sprawy w sklepie podaje, jak ją rozstrzygnięto:
+  zwrot pieniędzy albo kredyt, wymiana, naprawa albo zakończenie poza sklepem; strona śledzenia
+  gościa podaje to samo. Każda pozycja, na której coś potrącono, pokazuje kwotę, jej rodzaj i
+  **powód wpisany przez operatora**, także w sprawach rozliczonych wcześniej. O nieodebranej
+  przesyłce strona mówi tylko tyle, że nie została odebrana: wpisany powód zostaje w sklepie. Strona
+  podaje numer noty księgowej, a kupującemu, który może zobaczyć zamówienie, daje linki do noty i do
+  faktury korygującej. Wewnętrzna notatka rozliczenia nigdy nie trafia na strony sklepu.
 
 Odszkodowanie nie jest zapłatą na poczet dokumentów VAT zamówienia: kupujący je zapłacił i nie
 dostał go z powrotem, ale faktura korygująca uznaje towar w całości, a odszkodowanie rozlicza nota
@@ -948,10 +963,11 @@ zrealizowanie zamówienia przez operatora jest najbliższym dostępnym faktem; s
 operatorów, by realizowali zamówienie, gdy towar został doręczony. Moduł nie odczytuje do tego
 modułu Shipments, więc jego wyłączenie nie zmienia żadnego z terminów.
 
-- **Dni kalendarzowe w `returns.time_zone`.** Termin *n* dni kończy się z końcem *n*-tego dnia
-  kalendarzowego po dniu realizacji, w strefie wskazanej przez ustawienie (nazwa IANA, domyślnie
-  `Europe/Warsaw`, ustawiana także dla kanału sprzedaży; strefa nieznana środowisku jest
-  odrzucana). Samego dnia realizacji się nie wlicza.
+- **Dni kalendarzowe w strefie czasowej kanału sprzedaży.** Termin *n* dni kończy się z końcem
+  *n*-tego dnia kalendarzowego po dniu realizacji, w strefie ustawionej na stronie kanału
+  (`sales_channels.time_zone`, domyślnie `Europe/Warsaw`). Ustawienie `returns.time_zone` jest
+  domyślnie puste; wpisana w nim strefa (nazwa IANA, ustawiana także dla kanału sprzedaży; strefa
+  nieznana środowisku jest odrzucana) ma pierwszeństwo. Samego dnia realizacji się nie wlicza.
 - **Weekendy.** Ostatni dzień przypadający w sobotę lub niedzielę przesuwa się na najbliższy
   poniedziałek. Święta nie są uwzględniane: nie ma kalendarza świąt.
 - **Termin ustawowy** wynosi 14 dni bez względu na `returns.free_return_days` — kanał ustawiony na

@@ -41,7 +41,7 @@ describe('counted sentences for a locale the catalogue does not ship', () => {
 
   it('CreditLimitWidget reads "across 1 order", not "across 1 orders"', () => {
     const html = renderToString(
-      <CreditLimitWidget
+      <CreditLimitWidget timeZone="Europe/Warsaw"
         locale={UNSHIPPED}
         limit={{
           organizationId: 'org-1',

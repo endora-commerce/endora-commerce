@@ -88,6 +88,7 @@ function deps(overrides: Partial<FeedGenerationDeps>): FeedGenerationDeps {
     catalogUrlKeys: { effectiveKeys: async () => new Map() },
     resolvePublicImageUrls: async () => new Map<string, string>(),
     resolveAvailability: async () => new Map(),
+    resolveVariantAvailability: async () => new Map(),
     resolveAnonymousPrice: async () => new Map(),
     ...overrides,
   } as unknown as FeedGenerationDeps;

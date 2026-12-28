@@ -47,7 +47,7 @@ import {
   URL_REDIRECTS_COMPILE_QUEUE,
   type CompileQueue,
 } from './services/compile-service.js';
-import { ChangeBatch, URL_REDIRECTS_CHANGES_COLLECTED_EVENT } from './services/change-batch.js';
+import { ChangeBatch, mayChangeCompiled, URL_REDIRECTS_CHANGES_COLLECTED_EVENT } from './services/change-batch.js';
 import { createUrlRedirectMapPort, RedirectMapStore } from './services/map-store.js';
 import { createUrlRedirectSettingsValidator, URL_REDIRECT_SETTING_CODES } from './services/host-list-validator.js';
 import { createCaseSensitivityValidator, type CaseVariantGroup } from './services/case-sensitivity-validator.js';
@@ -208,6 +208,9 @@ export function registerModule(ctx: ModuleContext): void {
    * `ctx.subscribe` gates the handler on this module's presence, and the sources are listed when
    * the event arrives, so an absent owner's type is not reconciled.
    *
+   * No compile for an event every present source naming it knows to change nothing compiled
+   * (`mayChangeCompiled`, T144): a product's new description, for one ({@link mayChangeCompiled}).
+   *
    * An event this module already compiles for with its own channel scope ({@link COMPILED_PER_CHANNEL},
    * subscribed below) asks here for the reconcile only: `sales_channels.membership_changed` names
    * its one channel, and the category source names it too (T041c).
@@ -220,14 +223,17 @@ export function registerModule(ctx: ModuleContext): void {
       subscribedEvents.add(event);
       ctx.subscribe(event, (payload: unknown) => {
         const cradle = ctx.cradle<UrlRedirectsCradle>();
-        const tracking = cradle.urlAddressSourceRegistry
+        const naming = cradle.urlAddressSourceRegistry
           .list()
-          .filter((e) => e.source.tracksMoves && e.source.changeEvents.includes(event));
-        for (const { source } of tracking) {
+          .map((e) => e.source)
+          .filter((source) => source.changeEvents.includes(event));
+        const tracking = naming.filter((source) => source.tracksMoves);
+        for (const source of tracking) {
           collected.reconcile(source.entityType, pendingMembers(source, event, payload));
         }
-        if (!COMPILED_PER_CHANNEL.has(event)) collected.compile(null);
-        signalCollected();
+        const compiles = !COMPILED_PER_CHANNEL.has(event) && mayChangeCompiled(naming, event, payload);
+        if (compiles) collected.compile(null);
+        if (compiles || tracking.length > 0) signalCollected();
       });
     }
   };
@@ -669,8 +675,9 @@ export function registerModule(ctx: ModuleContext): void {
       startCompileWorker({
         connection: cradle.moduleQueueRedis,
         run: (channelId) => cradle.urlRedirectCompileService.compile(channelId),
+        failed: (channelId, at) => cradle.urlRedirectCompileService.recordFailure(channelId, at),
         attach: (worker) => ctx.worker(worker, { logger: app.log }),
-        log: { error: (obj, msg) => ctx.log.error(obj, msg) },
+        log: { warn: (obj, msg) => ctx.log.warn(obj, msg), error: (obj, msg) => ctx.log.error(obj, msg) },
       });
     }
     app.addHook('onClose', async () => {
@@ -686,7 +693,10 @@ export function registerModule(ctx: ModuleContext): void {
       await startReconcileWorker({
         connection: cradle.moduleQueueRedis,
         queue: reconcileQueue,
-        run: (job) => runReconcileJob(cradle.urlRedirectReconcileService, job),
+        run: (job) =>
+          runReconcileJob(cradle.urlRedirectReconcileService, job, async () =>
+            cradle.urlRedirectCompileScheduler.schedule(await cradle.urlRedirectCompileService.failedChannels()),
+          ),
         attach: (worker) => ctx.worker(worker, { logger: app.log }),
         log: { error: (obj, msg) => ctx.log.error(obj, msg) },
       });
