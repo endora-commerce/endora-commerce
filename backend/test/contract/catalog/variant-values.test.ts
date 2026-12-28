@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { adminProductVariantsResponseSchema, type AdminProductVariantProblems, type CatalogProductCommandPort } from '@endora-commerce/contracts';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { adminProductVariantsResponseSchema, type AdminProductVariantProblems, type CatalogProductCommandPort, type CustomFieldDefinitionReadPort } from '@endora-commerce/contracts';
 import { createAttributeFixture } from '@endora-commerce/demo-composition';
 import { withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
 import { TEST_ADMIN_ID } from '../../helpers/test-actors.js';
@@ -190,6 +190,22 @@ describe('the values of a variant (issue #3579)', () => {
       [COLOUR],
     );
     await created(id, { [COLOUR]: 'amber', [SIZE]: 's' });
+  });
+
+  it('drops nobody\'s definitions however often it refuses', async () => {
+    const id = await product();
+    const dropped = vi.spyOn(h.customFields.cache, 'publishInvalidate');
+    try {
+      for (const values of [{ [COLOUR]: 'teal' }, { [BRAND]: 'acme' }, { [COLOUR]: 'teal' }]) {
+        expect(await create(id, values)).toMatchObject({ status: 400 });
+      }
+      expect(dropped).not.toHaveBeenCalled();
+      // The read that does drop them is seen here.
+      await (h.container.cradle as never as { customFieldDefinitionReadPort: CustomFieldDefinitionReadPort }).customFieldDefinitionReadPort.listForEntityFresh('product');
+      expect(dropped).toHaveBeenCalledTimes(1);
+    } finally {
+      dropped.mockRestore();
+    }
   });
 
   it('an axis that is taken off marks the variants that use it, and leaves them on sale', async () => {
