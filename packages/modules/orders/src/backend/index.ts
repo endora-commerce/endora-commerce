@@ -28,6 +28,7 @@ import type {
   InvoicePdfPort,
   InvoiceReadPort,
   OrderTransferDetailsPort,
+  WithdrawalFunctionReadPort,
   OrderCommandPort,
   OrderExternalReferencePort,
   OrderListPort,
@@ -104,6 +105,8 @@ import type { OrderPaymentStatusApplyPort } from '../ports/index.js';
 import { commerceModule, type OrdersModuleOptions } from './plugin.js';
 import { OrderCustomFieldCarryReceiver } from './services/order-custom-field-carry-receiver.js';
 import { PurchaseConversionService } from './services/purchase-conversion-service.js';
+import { CheckoutDraftStore } from './services/checkout-draft-store.js';
+import { registerCheckoutDraftRoutes } from './routes.checkout-draft.js';
 import { emitOrderStatusAfter } from './events/order-status-events.js';
 import { OrderPaymentStatusApplyService } from './services/order-payment-status-apply-port.js';
 import { orderEmailLanguage } from './services/order-email-language.js';
@@ -278,6 +281,8 @@ export interface OrdersCradle {
   readonly orderTransitionServiceAccessor: () => OrderTransitionService | null;
   /** Issue #277 — the per-order claim on the GA4 `purchase` conversion. */
   readonly orderPurchaseConversion: PurchaseConversionService;
+  /** Issue #3642 — the buyer's checkout choices kept after a refused placement, in Redis. */
+  readonly checkoutDraftStore: CheckoutDraftStore;
   /**
    * The follow-ups an order transition owes — recorded with the status, run
    * after it commits, retried until they complete
@@ -445,6 +450,17 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.di.register({
     orderPurchaseConversion: ctx
       .asFunction(({ emFactory }: OrdersCradle) => new PurchaseConversionService(emFactory))
+      .singleton(),
+  });
+
+  /**
+   * Issue #3642 — what the buyer chose at checkout, kept after a refused placement so that
+   * "Try again" reopens checkout as they left it: one draft per buyer session, in Redis, with a
+   * one-hour TTL. Per-session state like `quick_order`'s preview, not a Command.
+   */
+  ctx.di.register({
+    checkoutDraftStore: ctx
+      .asFunction(({ redis }: OrdersCradle) => new CheckoutDraftStore(redis))
       .singleton(),
   });
 
@@ -676,6 +692,10 @@ export function registerModule(ctx: ModuleContext): void {
             orderTransferDetails: () =>
               effectiveState.isPresent('invoices')
                 ? lazyPort<OrderTransferDetailsPort>(ctx, 'orderTransferDetailsPort')
+                : null,
+            withdrawalFunction: () =>
+              effectiveState.isPresent('returns')
+                ? lazyPort<WithdrawalFunctionReadPort>(ctx, 'withdrawalFunctionReadPort')
                 : null,
             // The request a basket was seeded from, read back at placement
             // (`specs/143-crm-sales-opportunities/`, FR-100). Presence is asked
@@ -1176,6 +1196,12 @@ export function registerModule(ctx: ModuleContext): void {
 
   ctx.routes(async (app) => {
     await cradle().orders(app);
+
+    await registerCheckoutDraftRoutes(app, {
+      store: cradle().checkoutDraftStore,
+      requireCustomer: (req, reply) => cradle().requireCustomer(req, reply),
+      resolveCustomerContext: (req: FastifyRequest) => cradle().customerContextResolver(req),
+    });
 
     // The sweep that retries outstanding order follow-ups
     // (`specs/142-order-transition-atomicity/`, D6). `ctx.worker` applies

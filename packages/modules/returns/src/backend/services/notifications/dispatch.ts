@@ -97,6 +97,8 @@ export interface NotificationStatement {
   readonly lines: ReadonlyArray<{ productName: string; quantity: number }>;
   /** What a withdrawal from the whole order left out, because it cannot be returned. */
   readonly notIncluded: ReadonlyArray<{ productName: string; quantity: number }>;
+  /** The account number sent with it was no valid one and was not kept. */
+  readonly refundAccountRejected: boolean;
   readonly acknowledgementSentAt: Date | null;
   /** The copy to the account's own address. */
   readonly copySentAt: Date | null;
@@ -177,6 +179,8 @@ export interface DispatchDeps {
   readonly now?: () => Date;
   /** The address of the case's channel, without a trailing slash; `''` when there is none. */
   readonly storefrontOrigin: (salesChannelId: string, language: string) => Promise<string>;
+  /** The shop's e-mail address and telephone number for its customers; `''` when it has set none. */
+  readonly shopContact: (salesChannelId: string) => Promise<string>;
   readonly adminBaseUrl: string | null;
   readonly log: (message: string, context: Record<string, unknown>) => void;
 }
@@ -660,6 +664,7 @@ export class ReturnsNotificationDispatch {
       withdrawUntil:
         period !== null && period.endsAt > now ? formatDay(period.endsAt, language, period.timeZone) : '',
       orderUrl: base === '' || rc.orderId === null ? '' : `${base}/orders/${rc.orderId}`,
+      shopContact: await this.deps.shopContact(rc.salesChannelId),
     };
     for (const [key, address] of [
       [CUSTOMER_KEY, to.stated],
@@ -706,10 +711,12 @@ export class ReturnsNotificationDispatch {
       wholeOrder: statement.wholeOrder ? 'yes' : '',
       partOfOrder: statement.wholeOrder ? '' : 'yes',
       withdrawnItems: productList(statement.lines),
+      refundAccountRejected: statement.refundAccountRejected ? 'yes' : '',
       notIncludedItems: statement.notIncluded.length > 0 ? productList(statement.notIncluded) : '',
       confirmationEmail: to.stated,
       caseReference: caseReference(rc),
       caseUrl: caseLink(await this.deps.storefrontOrigin(rc.salesChannelId, language), rc.id),
+      shopContact: await this.deps.shopContact(rc.salesChannelId),
     };
     const message = (address: string, messageId: string) => ({
       code,

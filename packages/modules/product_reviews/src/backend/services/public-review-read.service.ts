@@ -5,6 +5,7 @@ import {
   type ProductAudience,
   type ProductReviewPublic,
   type ProductReviewsPage,
+  type ProductReviewsListing,
   type ProductReviewSummariesResponse,
   type ProductReviewSummary,
 } from '@endora-commerce/contracts';
@@ -163,6 +164,15 @@ export class PublicReviewReadService {
     if (rows.length === 0) return [];
     const byId = new Map((await em.find(ProductReview, { id: { $in: rows.map((row) => row.id) } })).map((review) => [review.id, review]));
     return rows.map((row) => byId.get(row.id)).filter((review): review is ProductReview => review !== undefined);
+  }
+
+  /**
+   * Whether lists of products on the request channel show averages (#2973): the condition
+   * {@link readSummaries} answers nothing under, so a storefront that reads false need not ask it.
+   */
+  async readListing(request: PublicReadRequest): Promise<ProductReviewsListing> {
+    const settings = await this.deps.scope.channelSettings(request.channelId);
+    return { listingStars: settings.offered && settings.listingStars };
   }
 
   /** The listing stars: only available products with a visible review (FR-037). */

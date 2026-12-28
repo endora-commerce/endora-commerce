@@ -24,6 +24,7 @@ import {
   type OrderPlaceOrigin,
   type OrderTransferDetails,
   type OrderTransferDetailsPort,
+  type WithdrawalFunctionReadPort,
   type OriginReference,
   type PlaceOrderRequest,
   type PromotionApplication,
@@ -427,6 +428,8 @@ export interface OrderServiceNeighbourPorts {
   readonly cartRead: CartReadPort;
   /** `invoices`' transfer details for the confirmation e-mail; `null` while that module is off. */
   readonly orderTransferDetails: () => OrderTransferDetailsPort | null;
+  /** `returns`' withdrawal form, for the confirmation e-mail; `null` while that module is off. */
+  readonly withdrawalFunction: () => WithdrawalFunctionReadPort | null;
   /**
    * The Quote Request a basket says it was seeded from, read back before the
    * order is stamped with it — `null` when `quote_requests` is not effectively
@@ -1010,6 +1013,22 @@ export class OrderService {
     }
   }
 
+  /**
+   * Where the consumer withdraws from the order (issue #905), `''` for anybody else. When it cannot be
+   * read the e-mail goes out without it, and the log says so.
+   */
+  private async withdrawalAddress(order: Order, language: string): Promise<string> {
+    try {
+      return (await this.neighbours.withdrawalFunction()?.addressForOrder(order.id, language)) ?? '';
+    } catch (error) {
+      this.log?.warn(
+        { orderId: order.id, error: error instanceof Error ? error.message : String(error) },
+        'orders: the confirmation e-mail goes out without the link to the withdrawal form; its address could not be read',
+      );
+      return '';
+    }
+  }
+
   private async sendOrderConfirmation(order: Order): Promise<OrderEmailResult> {
     const emailContext = { orderId: order.id, code: 'order_confirmation' };
     if (!this.mailer) return orderEmailNotSent(undefined, emailContext, 'no_transport');
@@ -1054,6 +1073,7 @@ export class OrderService {
             paymentRendererKey: rendererKey,
             transfer,
             shippingRendererKey,
+            withdrawalUrl: await this.withdrawalAddress(order, language),
             subtotal: order.subtotal,
             taxTotal: order.taxTotal,
             discountTotal: order.discountTotal,
@@ -3069,6 +3089,14 @@ export class OrderService {
               })
             : null;
 
+        // Defaulted from the Organization; the buyer may override either at checkout for this order
+        // only. A personal Organization contributes no default (issue #759).
+        const billingCompany = billingCompanyData(
+          org,
+          req,
+          payer ? { name: payer.usable.payerName, taxId: payer.usable.payerTaxId } : null,
+        );
+
         const order = tx.create(Order, {
           id: orderId,
           organizationId: ctx.organizationId,
@@ -3096,15 +3124,10 @@ export class OrderService {
             postalCode: billing.postalCode,
             country: billing.country,
             phone: billing.phone ?? null,
-            // Default the billing company + tax-id from the Organization; the
-            // buyer may override either at checkout for this order only. A
-            // personal Organization contributes no default (issue #759).
-            ...billingCompanyData(
-              org,
-              req,
-              payer ? { name: payer.usable.payerName, taxId: payer.usable.payerTaxId } : null,
-            ),
+            ...billingCompany,
           },
+          placedByPersonalAccount: org.isPersonal,
+          placedWithTaxId: Boolean(billingCompany.taxId),
           // `specs/182-related-payers/` (FR-067) — the payer, as order data.
           ...(payer
             ? {

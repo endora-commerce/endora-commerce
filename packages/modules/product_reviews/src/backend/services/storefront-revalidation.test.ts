@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ModuleDisabledError } from '@endora-commerce/platform/kernel';
-import { PRODUCT_REVIEW_EVENTS, PRODUCT_REVIEWS_SETTING_CODES as CODES } from '@endora-commerce/contracts';
+import {
+  PRODUCT_REVIEW_EVENTS,
+  PRODUCT_REVIEWS_SETTING_CODES as CODES,
+  PRODUCT_REVIEWS_STOREFRONT_CACHE_TAGS as TAGS,
+} from '@endora-commerce/contracts';
 import {
   PRODUCT_REVIEWS_CACHE_SETTING_CODES,
   PRODUCT_REVIEWS_SETTINGS_FINGERPRINT_KEY,
@@ -102,6 +106,24 @@ describe('a settings change (review S6)', () => {
       const h = harness();
       await h.revalidation.onSettingChanged({ settingCode, salesChannelIds: [CHANNEL], globalValueUpdated: false });
       expect(h.revalidator.revalidate, settingCode).toHaveBeenCalledWith(['product_reviews:all', 'product_reviews:summaries']);
+    }
+  });
+
+  it('of the two the listing read depends on, either way and by write or reset, drops the tag that read carries (#2973)', async () => {
+    // `GET /listing` is `channel_enabled && listing_stars`; the storefront keeps it under `TAGS.all`. The
+    // event names the setting and the channels, never the value, so on → off and off → on are the same
+    // payload here; `listing-setting.test.ts` writes both directions through the settings API.
+    for (const settingCode of [CODES.CHANNEL_ENABLED, CODES.LISTING_STARS]) {
+      for (const [write, payload] of [
+        ['one channel', { settingCode, salesChannelIds: [CHANNEL], globalValueUpdated: false, valueType: 'boolean' }],
+        ['every channel', { settingCode, salesChannelIds: [], globalValueUpdated: true, valueType: 'boolean' }],
+        ['a reset of every channel', { settingCode, salesChannelIds: [], globalValueUpdated: true, valueType: 'boolean' }],
+      ] as const) {
+        const h = harness();
+        await h.revalidation.onSettingChanged(payload);
+        expect(h.revalidator.revalidate, `${settingCode}: ${write}`).toHaveBeenCalledTimes(1);
+        expect(h.revalidator.revalidate.mock.calls[0]![0], `${settingCode}: ${write}`).toContain(TAGS.all);
+      }
     }
   });
 

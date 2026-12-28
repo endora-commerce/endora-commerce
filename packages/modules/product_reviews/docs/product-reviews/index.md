@@ -320,7 +320,9 @@ is not their own ([Abuse reports](#abuse-reports)).
 
 Reviews never delay a product page. The page is sent at once and its reviews follow in the same
 answer; if they cannot be read within three seconds, the page is shown without them. A product list
-waits for its averages for at most half a second. In a browser without JavaScript the reviews are in
+waits for its averages for at most half a second. While **Average on product lists** is off, or the
+channel offers no reviews, the storefront does not ask for the averages at all, and a change of either
+setting reaches it at once. In a browser without JavaScript the reviews are in
 the page's source but are not displayed.
 
 The storefront shows a product's **approved** reviews, newest first, with the count of reviews, the
@@ -494,6 +496,7 @@ review requests, which apply everywhere.
 | --- | --- | --- |
 | `GET /api/v1/product-reviews/products/:productId?page=` | anyone | The approved reviews and their counts |
 | `GET /api/v1/product-reviews/summaries?productIds=` | anyone | The count and average of up to 60 products, for product lists |
+| `GET /api/v1/product-reviews/listing` | anyone | Whether product lists on the channel show averages: `{ "listingStars": true }` only while the channel offers reviews and **Average on product lists** is on |
 | `GET /api/v1/product-reviews/products/:productId/eligibility` | signed-in customer | Whether the customer can review the product, and why not |
 | `POST /api/v1/product-reviews` | signed-in customer | Writes a review |
 | `GET /api/v1/me/product-reviews?page=` | signed-in customer | The customer's own reviews on every channel, with their status |

@@ -11,7 +11,8 @@ import { getResolvedChannel } from '@endora-commerce/platform/kernel';
 import type { PublicReadRequest, PublicReviewReadService } from './services/public-review-read.service.js';
 
 /**
- * The public reads (`specs/215-product-reviews/` contracts/storefront-api.md §1). Anonymous callers
+ * The public reads (`specs/215-product-reviews/` contracts/storefront-api.md §1, and the listing setting
+ * of #2973). Anonymous callers
  * are welcome; every answer is the request channel's, for the reader's audience. Registered through
  * `ctx.routes`, so each answers `503 MODULE_DISABLED` while the module is off.
  */
@@ -61,6 +62,14 @@ export async function registerPublicReviewRoutes(app: FastifyInstance, deps: Pub
     if (!productId.success) throw new HttpError(404, ERROR_CODES.PRODUCT_NOT_FOUND, 'Product not found.');
     const read = publicReadRequestOf(request);
     const data = await deps.service().readProduct(read, productId.data, query.page);
+    markCacheable(reply, read);
+    return { data };
+  });
+
+  // Whether the channel's lists show averages at all (#2973): read before any summaries.
+  app.get('/api/v1/product-reviews/listing', async (request, reply) => {
+    const read = publicReadRequestOf(request);
+    const data = await deps.service().readListing(read);
     markCacheable(reply, read);
     return { data };
   });

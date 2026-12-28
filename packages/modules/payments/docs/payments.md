@@ -230,6 +230,11 @@ A gateway refund that was waiting to be paid by hand, was never recorded or was 
 counts as issued: nobody pays it again, and it lowers what the payment can still refund. It is
 not taken while a gateway may have made the refund.
 
+`paymentRefundRouteReadPort` answers how an order's payment can be given back, so a consumer's
+withdrawal asks for a bank account number only where the refund needs one: the way it came (a
+gateway that refunds, also while it is switched off, or a credit limit), by bank transfer, or not
+that way at all (cash on delivery, a gateway without refunds).
+
 None of this needs the gateway's module. While it is switched off or uninstalled,
 a refund already made is still answered from its record. A pending one of an
 uninstalled gateway stays pending, and is not put on the platform's books, where

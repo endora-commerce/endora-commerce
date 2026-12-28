@@ -113,7 +113,12 @@ export function PayerSelector({
  * and not submitted (the placement takes them from the payer; an override with a payer
  * is refused), and a billing address chosen among the payer's allowed ones only.
  */
-export function PayerBillingSection({ payer, locale }: { payer: CheckoutPayer; locale: string }): ReactNode {
+export function PayerBillingSection({ payer, locale, preferredAddressId = null }: {
+  payer: CheckoutPayer;
+  locale: string;
+  /** Issue #3642 — the billing address kept after a refused order, when it is still the payer's. */
+  preferredAddressId?: string | null;
+}): ReactNode {
   const t = useTranslator(locale);
   return (
     <fieldset className="b2b-auth__form" style={{ border: 0, padding: 0 }}>
@@ -131,7 +136,11 @@ export function PayerBillingSection({ payer, locale }: { payer: CheckoutPayer; l
       <select
         name="payerBillingAddressId"
         aria-label={t('checkout.payer.billingAddress')}
-        defaultValue={payer.billingAddresses[0]?.id}
+        defaultValue={
+          payer.billingAddresses.some((a) => a.id === preferredAddressId)
+            ? preferredAddressId ?? undefined
+            : payer.billingAddresses[0]?.id
+        }
         className={SELECT_CLASS}
       >
         {payer.billingAddresses.map((a) => (
@@ -150,6 +159,7 @@ export function PayerAwarePaymentMethods({
   methodsByPayer,
   currency,
   preferredId,
+  preferredByPayer = {},
   locale,
   pricesNet,
 }: {
@@ -157,6 +167,8 @@ export function PayerAwarePaymentMethods({
   methodsByPayer: Readonly<Record<string, PaymentMethodSummary[]>>;
   currency?: string | undefined;
   preferredId?: string | null;
+  /** Issue #3642 — a method to preselect per payer (one kept after a refused order). */
+  preferredByPayer?: Readonly<Record<string, string>>;
   locale?: string | undefined;
   pricesNet?: boolean;
 }): ReactNode {
@@ -167,7 +179,7 @@ export function PayerAwarePaymentMethods({
       key={payer?.payerOrganizationId ?? 'own'}
       methods={list}
       currency={currency}
-      preferredId={payer ? null : (preferredId ?? null)}
+      preferredId={payer ? (preferredByPayer[payer.payerOrganizationId] ?? null) : (preferredId ?? null)}
       locale={locale}
       {...(pricesNet ? { pricesNet } : {})}
     />
