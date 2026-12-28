@@ -415,6 +415,7 @@ import { Migration20261201T154728OrganizationsJoinRequestDeciderKindLength } fro
 import { Migration20261224T141309OrganizationsPersonalVatStatus } from '@endora-commerce/mod-organizations/migrations';
 import { Migration20261224T230137OrganizationsRegisteredSalesChannel } from '@endora-commerce/mod-organizations/migrations';
 import { Migration20261225T191800OrganizationsVerificationTokenRecipient } from '@endora-commerce/mod-organizations/migrations';
+import { Migration20261227T213000OrganizationsTaxIdRetry } from '@endora-commerce/mod-organizations/migrations';
 
 // ── payment_methods ─────────────────────────────────────────────────────────
 import { Migration20260611T140353PaymentMethodsAdapter } from '@endora-commerce/mod-payment-methods/migrations';
@@ -589,6 +590,7 @@ import { Migration20260903T101748TransactionalEmailsNamespaceBlockNames } from '
 // ── url_redirects ───────────────────────────────────────────────────────────
 import { Migration20261217T160245UrlRedirectsInit } from '@endora-commerce/mod-url-redirects/migrations';
 import { Migration20261220T080011UrlRedirectsOperations } from '@endora-commerce/mod-url-redirects/migrations';
+import { Migration20261226T164650UrlRedirectsCompileFailure } from '@endora-commerce/mod-url-redirects/migrations';
 
 // ── webhooks ────────────────────────────────────────────────────────────────
 import { Migration20260425T091359WebhooksUs7Init } from '@endora-commerce/mod-webhooks/migrations';
@@ -985,6 +987,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('organizations', Migration20261224T141309OrganizationsPersonalVatStatus),
   migration('organizations', Migration20261224T230137OrganizationsRegisteredSalesChannel),
   migration('organizations', Migration20261225T191800OrganizationsVerificationTokenRecipient),
+  migration('organizations', Migration20261227T213000OrganizationsTaxIdRetry),
 
   // ── payment_methods ─────────────────────────────────────────────────────────
   migration('payment_methods', Migration20260611T140353PaymentMethodsAdapter),
@@ -1159,6 +1162,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   // ── url_redirects ───────────────────────────────────────────────────────────
   migration('url_redirects', Migration20261217T160245UrlRedirectsInit),
   migration('url_redirects', Migration20261220T080011UrlRedirectsOperations),
+  migration('url_redirects', Migration20261226T164650UrlRedirectsCompileFailure),
 
   // ── webhooks ────────────────────────────────────────────────────────────────
   migration('webhooks', Migration20260425T091359WebhooksUs7Init),

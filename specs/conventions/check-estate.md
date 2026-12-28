@@ -218,17 +218,19 @@ reading it can get wrong — a check that exits `128 + n` as a verdict of its ow
 does — is named in the message rather than hidden, because at the `close` event the two are
 the same two values and no analysis here can separate them.
 
-**A check's peak RSS is a measurement with an expiry date, and it has expired once already.**
-`PEAK_BYTES_PER_CHECK` in `check-read-size.test.ts` is the divisor the pool is sized with, and
-the numbers that stood beside it (746 MB and 627 MB for the two heaviest, 2026-08-24) were an
-**under**-estimate of the tree eighteen days later: re-measured 2026-09-11 over every recorded
-check, `check-port-shape` peaks at 836 MB and `check-port-catches` at 828, the 41 `tsx` checks
-run 232–836 MB with a median of 593, and nothing else reaches 700. Do not write those numbers
-anywhere else — they are in that constant's own doc block, where the derivation reads them —
-and re-measure rather than widen when the tree grows. **`check-port-shape` growing by a third
-in eighteen days is its own piece of work** and is not a message repair: it is a single
-process that will not fit a 4 GB container beside three sibling vitest forks for very much
-longer.
+**A check's peak RSS is a measurement with an expiry date, so every run takes it again.**
+`PEAK_BYTES_PER_CHECK` in `check-read-size.test.ts` is the divisor the pool is sized with. It
+expired twice while it was a number written down beside a one-off measurement — the second
+time by two thirds, with nothing saying so. Since 2026-12-27 each `tsx` check's spawn records
+the summed peak resident size of its process tree, through a preload passed in `NODE_OPTIONS`
+so the command a check is spawned with is unchanged; the check's case *peaked within the memory
+the pool is sized for* fails when that figure exceeds the constant, and a `[read-size peaks]`
+line prints the three heaviest on every run, green or red. Do not write the figures anywhere
+else — they are in that constant's own doc block — and when the case fails, re-measure from
+that line and raise the constant in the merge request that grew the check, never ahead of one.
+**`check-port-shape` is the heaviest by a wide margin** and that is its own piece of work, not a
+divisor's: a single process that size will not fit a 4 GB container beside sibling vitest forks
+for very much longer.
 
 The inventory entry carries the red proofs, and two properties decide whether they are worth
 anything (issue #130). **The fixture enters at the top of the analysis** — source text, a
@@ -252,8 +254,9 @@ them". So a module-tree walk derives its expected population from the generated 
 index and refuses when a registered module contributed no source —
 `backend/scripts/lib/module-population.ts`, and never a count written down, here or in a
 check (D-100). `backend/test/unit/scripts/moved-module-tree.test.ts` spawns each of them
-over a fixture backend whose modules are gone and whose registry still lists them; the
-inventory's `residueGuard` field is the two-way link to it.
+over a fixture backend whose modules are gone and whose registry still lists them; the list is
+`backend/test/helpers/moved-module-tree-checks.ts`, shared with the two split files described
+below, and the inventory's `residueGuard` field is the two-way link to all of them.
 
 **An absent population outside the repository is a notice, not exit 2, only under four
 conditions** (`specs/193-admin-form-extensions/` D-300.39). The first user,
@@ -286,18 +289,33 @@ comes from `pnpm-workspace.yaml`, never from a path written down: `packages/modu
 no check and in no ledger. A check takes `layout.moduleWalkRoots` (module sources) or
 `layout.sourceRoots` (the whole application tree plus each package), and `layout.keyOf` /
 `layout.displayOf` for the two key shapes the ledgers already use — both byte-identical for a
-tree that has not moved. The split half of `moved-module-tree.test.ts` is the proof: every
-check in that file's list, over a fixture with some modules in packages and the rest in
-`src/modules`, exits **0**, and over the same tree with one module's `package.json` removed —
-nothing else changed — every one of them exits **2**. **Which** modules the fixture puts where
-is a **pool** and not a roster, and a module leaving `backend/src/modules` for real therefore
-costs no edit to it: the fixture relocates whichever pool members the application tree still
-holds, counts the real module packages toward the same floor, and refuses — naming the pool —
-when too few modules would sit outside the application tree for the split to stage anything.
-The counts are printed by the run and are deliberately written down neither here nor in the
-fixture (D-100); what is written down is the pool, because "this module carries no ledger key,
-no `scripts/*.ts` entry point, no cross-owner permission gate and no overlay reach" is not a
-property a walk can decide.
+tree that has not moved. The proof is two files, one per fixture tree, so the suite's workers
+run them beside the moved-tree file. `moved-module-tree-split.test.ts` builds a split of its
+own from **made-up modules placed by hand**: two workspace packages under `packages/modules/`,
+one module in `backend/src/modules/`, beside the platform-resident `_lifecycle`. Every check
+in the shared list that can reach a verdict over so small a tree exits **0** there, and over the
+same tree with one package's `package.json` withheld — nothing else changed — every check in
+the list exits **2** naming it. The rest need this repository's whole tree to *pass* — their
+ledgers name its files, or their population is its documentation site, admin or generated
+registries — and `NEEDS_THE_WHOLE_TREE` in the shared list says which and why, one reason per
+check. They exit **0** in `moved-module-tree-whole.test.ts`, over a copy of the whole tree with
+the same made-up modules added in both roots. Making a check ignore either root reds its
+passing case in whichever of the two files holds it. The tree used to be a copy of this
+repository with a **pool** of real modules relocated back into the application tree; the pool
+ran dry when its last candidate became a package, and from then on the "split" tree was a copy
+of a one-root checkout and proved nothing about a second root. Made-up modules cannot run dry,
+and a module leaving `backend/src/modules` for real costs neither file an edit.
+
+**Two placements the made-up tree does not use, and why.** An overlay root
+(`backend/src/apps/<deployment>/modules/`) is a real second root, but a module there that the
+core index registers is discovered twice, and three checks fail on it — two die with a
+`ModuleIdCollisionError` (D-104), one refuses with *produced none* for the module — so the application
+tree is the second root the fixture uses. And `check-test-ownership` reads every module
+directory as a package: a module in the application tree is either short of a package test
+script (its owning member is the backend) or, given a test beside it, a test owned by the
+application. It therefore passes over the whole tree **without** the made-up modules, whose
+second root is the platform-resident `_lifecycle`; that is a defect in the check, recorded
+rather than worked around in the fixture.
 
 Both run in CI as GitLab's `quality:static` job — full tree, every MR and every push to
 `master`. They need only bash, grep, perl and POSIX awk (no `pnpm install`), so keep them
