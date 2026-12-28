@@ -177,7 +177,7 @@ export interface BookPricingDeps {
    */
   productDisplayModes: (input: {
     productIds: readonly string[];
-    categoryIdsByProduct: ReadonlyMap<string, ReadonlySet<string>>;
+    categoryIdsByProduct?: ReadonlyMap<string, ReadonlySet<string>>;
   }) => Promise<Map<string, DisplayMode>>;
   /**
    * Issue #491 — whether any product or category override is `none`: the only
@@ -456,6 +456,16 @@ export class BookPricing {
       }
     }
     return { currencyCode, answered };
+  }
+
+  /** Which of the products are withheld from every viewer, by their own step of the display-mode chain (issue #491). */
+  async withheldAmong(productIds: readonly string[]): Promise<string[]> {
+    if (productIds.length === 0) return [];
+    const modes = await this.deps.productDisplayModes({ productIds });
+    return productIds.filter((id) => {
+      const mode = modes.get(id);
+      return mode !== undefined && displayModeWithholdsAmounts(mode);
+    });
   }
 
   /** Whether a product's own display-mode step may withhold it — see {@link BookPricingDeps.anyProductStepWithholds}. */
@@ -908,6 +918,8 @@ export class BookPricing {
    * off itself), ranked as the book's own selections rank. A product the book
    * does not price is absent. The base book answers its base prices. Nothing at
    * all while the book does not publish ({@link namedBookPublishability}).
+   * Issue #3571 — a variant in `variantIds` is answered under its own id: the book's rows for it
+   * and for its product, over the variant's own catalogue price.
    * Two resolutions' worth of statements for the whole batch.
    */
   async namedBookPrices(input: {
@@ -915,6 +927,7 @@ export class BookPricing {
     salesChannelId: string;
     currencyCode: string;
     products: readonly PricedProductRef[];
+    variantIds?: readonly string[];
   }): Promise<Map<string, string>> {
     const out = new Map<string, string>();
     if (input.products.length === 0) return out;
@@ -942,31 +955,39 @@ export class BookPricing {
           key: `${guestProfile.key}:without:${header.id}`,
           books: guestProfile.books.filter((b) => b.id !== header.id),
         };
-    const guest = await this.resolve(
-      input.products.map((product) => ({ key: product.id, product, quantity: 1 })),
-      guestViewer,
-      undefined,
-      withoutBook,
-    );
+    // One line per product, and one per variant asked for — keyed by its own id.
+    const lines: PricingLineRequest[] = input.products.map((product) => ({ key: product.id, product, quantity: 1 }));
+    const asked = new Set(input.variantIds ?? []);
+    const productById = new Map(input.products.map((product) => [product.id, product]));
+    const variants = new Map<string, CatalogProductVariantRecord>();
+    if (asked.size > 0) {
+      for (const variant of await this.deps.variantRead().listVariantsByProductIds([...productById.keys()])) {
+        const product = productById.get(variant.parentProductId);
+        if (!product || !asked.has(variant.id)) continue;
+        variants.set(variant.id, variant);
+        lines.push({ key: variant.id, product, variantId: variant.id, quantity: 1 });
+      }
+    }
+    const guest = await this.resolve(lines, guestViewer, variants, withoutBook);
     if (header.is_system) {
-      for (const product of input.products) {
-        const base = guest.get(product.id)?.resolution.base?.amount;
-        if (base !== undefined) out.set(product.id, base);
+      for (const { key } of lines) {
+        const base = guest.get(key)?.resolution.base?.amount;
+        if (base !== undefined) out.set(key, base);
       }
       return out;
     }
     const productIds = input.products.map((p) => p.id);
-    const rows = (await this.#loadRows(em, [input.bookId], productIds, [])).filter((r) => r.variantId === null);
+    const rows = await this.#loadRows(em, [input.bookId], productIds, [...variants.keys()]);
     // The catalogue price stands as the base the book's rows are taken off.
     const reference: BookRow[] = [];
-    for (const product of input.products) {
-      const answer = guest.get(product.id);
+    for (const { key, product, variantId } of lines) {
+      const answer = guest.get(key);
       const catalogue = answer?.resolution.catalogue?.amount ?? answer?.resolution.base?.amount;
       if (catalogue === undefined) continue;
       reference.push({
-        id: bracketRowId(product.id, `${currencyCode}:reference`, 1),
+        id: bracketRowId(key, `${currencyCode}:reference`, 1),
         bookId: '__reference__',
-        variantId: null,
+        variantId: variantId ?? null,
         productId: product.id,
         categoryId: null,
         attributeKey: null,
@@ -991,15 +1012,15 @@ export class BookPricing {
       precedence,
       eligibleAttributes,
     });
-    for (const product of input.products) {
+    for (const line of lines) {
       const resolution = resolver.resolve({
-        productId: product.id,
-        variantId: null,
+        productId: line.product.id,
+        variantId: line.variantId ?? null,
         quantity: 1,
-        categoryIds: categoryIdsByProduct.get(product.id) ?? new Set<string>(),
-        attributes: product.attributeValues ?? {},
+        categoryIds: categoryIdsByProduct.get(line.product.id) ?? new Set<string>(),
+        attributes: effectiveAttributes(line, variants),
       });
-      if (resolution.catalogue) out.set(product.id, resolution.catalogue.amount);
+      if (resolution.catalogue) out.set(line.key, resolution.catalogue.amount);
     }
     return out;
   }

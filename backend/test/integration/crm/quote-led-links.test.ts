@@ -187,6 +187,20 @@ describe('crm quote-led mode — where a quote’s opportunity is shown (R-13)',
     expect(links).toHaveLength(1);
     return links[0]!;
   }
+  it('the bell leads a recipient the quote is hidden from to the opportunity (spec 222 FR-011)', async () => {
+    const handler = await seedCrmAdmin(h.em(), 'quote-led-links-narrowed', ['crm:read', 'rfqs:handle']);
+    const manager = await seedCrmAdmin(h.em(), 'quote-led-links-manager', ['crm:read', 'rfqs:handle', 'rfqs:see_all']);
+    try {
+      await setCrmSetting(h, 'quote_requests.visibility', 'own');
+      expect(await bellLink(handler.adminUserId, quote.opportunityId)).toBe(`/crm/opportunities/${quote.opportunityId}`);
+      expect(await bellLink(manager.adminUserId, quote.opportunityId)).toBe(`/quote-requests/${quote.id}`);
+    } finally {
+      await setCrmSetting(h, 'quote_requests.visibility', 'everyone');
+      handler.undo();
+      manager.undo();
+    }
+  });
+
   /** The classic opportunity's description mentions the quote's opportunity; its chips, as `cookies` reads them. */
   async function chips(cookies: Record<string, string>): Promise<unknown[]> {
     const description = `See ${formatOpportunityReferenceToken('opportunity', quote.opportunityId)}.`;

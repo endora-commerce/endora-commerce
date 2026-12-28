@@ -51,6 +51,10 @@ export interface CmsPagePickerProps {
   ariaLabel?: string;
   id?: string;
   className?: string;
+  /** The field fails the host's check: `aria-invalid` on it. The message is the host's. */
+  invalid?: boolean | undefined;
+  /** Ids of the host's text that describes the field, such as its error. */
+  ariaDescribedBy?: string | undefined;
   /**
    * Pages never offered, whatever the search returns — a page editor's own
    * page and its descendants, for a parent picker (feature 163). A filter on
@@ -160,6 +164,8 @@ export function CmsPagePicker(props: CmsPagePickerProps): ReactNode {
       ariaLabel={props.ariaLabel ?? t('cmsPicker.pages.label')}
       id={props.id ?? ''}
       className={props.className ?? ''}
+      {...(props.invalid === true ? { invalid: true } : {})}
+      {...(props.ariaDescribedBy !== undefined ? { ariaDescribedBy: props.ariaDescribedBy } : {})}
       selectedLabel={selectedLabel}
     />
   );

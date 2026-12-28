@@ -122,9 +122,8 @@ export class ProductFeed {
   @Property({ type: 'uuid', fieldName: 'last_run_id', nullable: true })
   lastRunId?: string | null;
 
-  /** Cached from `queue.getJobSchedulers()`; display only, never authoritative. */
-  @Property({ type: 'datetime', fieldName: 'next_run_at', nullable: true })
-  nextRunAt?: Date | null;
+  // The table still has `next_run_at`, which nothing reads or writes: 0.117.0
+  // needs it, and issue #3489 drops it. The next run is `nextRunOf`.
 
   /** Rolling average; powers the "run time approaching interval" warning. */
   @Property({ type: 'integer', fieldName: 'avg_run_duration_ms', nullable: true })

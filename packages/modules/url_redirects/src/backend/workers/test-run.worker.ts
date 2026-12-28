@@ -2,9 +2,11 @@ import { Queue, Worker } from 'bullmq';
 import type { Redis } from 'ioredis';
 import {
   csvCell,
+  isTestableAddress,
   neutraliseSpreadsheetCell,
   URL_REDIRECT_TEST_ADDRESSES_MAX,
   URL_REDIRECT_TEST_MAX_HOPS,
+  URL_REDIRECT_TEST_NOT_AN_ADDRESS,
   URL_REDIRECT_TEST_REQUESTS_MAX,
   URL_REDIRECT_TEST_RESULTS_CSV_COLUMNS,
   type UrlRedirectTestResult,
@@ -94,7 +96,10 @@ export function runLimitRefusal(input: { addresses: number; byAdministrator: num
 
 function outcomeOf(follow: FollowResult, expected: string | undefined, caseSensitive: boolean): UrlRedirectTestResult['outcome'] {
   if (follow.end !== 'completed') return follow.end;
-  if (expected === undefined || follow.finalUrl === null) return 'pass';
+  if (expected === undefined) return follow.finalStatus === 410 ? 'gone' : follow.hops > 0 ? 'redirected' : 'not_redirected';
+  // A missing or failing page is not the page the operator expects, whatever its address (issue #3219).
+  if (follow.finalStatus !== null && follow.finalStatus >= 400) return 'fail';
+  if (follow.finalUrl === null) return 'pass';
   return sameAddress(follow.finalUrl, expected, { caseSensitive }) ? 'pass' : 'fail';
 }
 
@@ -155,7 +160,9 @@ export async function executeTestRun(deps: TestRunDeps, job: TestRunJobData): Pr
           inputUrl: row.url,
           expectedUrl: row.expected ?? null,
         };
-        if (context.restricted.has(index)) {
+        if (!isTestableAddress(row.url)) {
+          done.push({ ...base, firstStatus: null, hops: 0, finalUrl: null, finalStatus: null, outcome: 'not_an_address', errorCode: URL_REDIRECT_TEST_NOT_AN_ADDRESS, chain: [] });
+        } else if (context.restricted.has(index)) {
           done.push({ ...base, firstStatus: null, hops: 0, finalUrl: null, finalStatus: null, outcome: 'restricted_not_checked', errorCode: null, chain: [] });
         } else {
           const follow = await deps.http.follow({

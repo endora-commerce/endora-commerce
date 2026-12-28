@@ -18,6 +18,7 @@ import { Order } from '../entities/order.entity.js';
 import { OrderStatus } from '../entities/order-status.entity.js';
 import { OrderItem } from '../entities/order-item.entity.js';
 import { OrderAccessService } from './order-access-service.js';
+import { loadArrangedLinesForOrders, loadArrangedOrderLines } from './order-line-order.js';
 import type { OrderStatusGraphService } from './order-status-graph-service.js';
 import { isUuidShape } from '@endora-commerce/contracts';
 
@@ -137,7 +138,7 @@ export class OrderReadService implements OrderReadPort {
   async listPurchasesOfProductForCustomer(
     customer: Pick<OrderCustomerContext, 'customerAccountId' | 'organizationId'>,
     productId: string,
-    options: { placedAtOrBefore: Date; limit: number; includeRefunded?: boolean },
+    options: { placedAtOrBefore: Date; limit: number; includeRefunded?: boolean; orderId?: string },
   ): Promise<OrderProductPurchase[]> {
     const { placedAtOrBefore, limit } = options;
     if (!Number.isInteger(limit) || limit < 1 || limit > PURCHASES_LIMIT_MAX) {
@@ -146,7 +147,7 @@ export class OrderReadService implements OrderReadPort {
     if (!(placedAtOrBefore instanceof Date) || Number.isNaN(placedAtOrBefore.getTime())) {
       throw new RangeError('listPurchasesOfProductForCustomer: placedAtOrBefore must be a valid Date.');
     }
-    if (!isUuidShape(productId)) return [];
+    if (!isUuidShape(productId) || (options.orderId !== undefined && !isUuidShape(options.orderId))) return [];
 
     const ambient = getTenantContext();
     const ownScope = ambient?.actor.kind === 'customer' && ambient.customerAccountId === customer.customerAccountId;
@@ -155,7 +156,10 @@ export class OrderReadService implements OrderReadPort {
       placedAt: { $lte: placedAtOrBefore },
       status: { $ne: ORDER_STATUS_CANCELLED },
       paymentStatus: { $in: [...PURCHASE_PAYMENT_STATUSES, ...(options.includeRefunded ? [REFUNDED] : [])] },
-      id: { $in: raw('(select "order_id" from "order_items" where "product_id" = ?)', [productId]) },
+      id: {
+        $in: raw('(select "order_id" from "order_items" where "product_id" = ?)', [productId]),
+        ...(options.orderId === undefined ? {} : { $eq: options.orderId }),
+      },
     });
     const em = this.emFactory();
     const orders = await em.find(Order, where as FilterQuery<Order>, {
@@ -250,12 +254,14 @@ export class OrderReadService implements OrderReadPort {
   }
 
   async listItems(orderId: string): Promise<OrderItemRecord[]> {
-    const items = await this.emFactory().find(
-      OrderItem,
-      { orderId },
-      { orderBy: { createdAt: 'asc', id: 'asc' } },
-    );
-    return items.map(toOrderItemRecord);
+    // Issue #3258 — the order page's order: an issued document numbers its lines from it.
+    const { lines } = await loadArrangedOrderLines(this.emFactory(), orderId);
+    return lines.map(toOrderItemRecord);
+  }
+
+  async listItemsForOrders(orderIds: readonly string[]): Promise<OrderItemRecord[]> {
+    if (orderIds.length === 0) return [];
+    return (await loadArrangedLinesForOrders(this.emFactory(), orderIds)).map(toOrderItemRecord);
   }
 }
 
@@ -268,6 +274,7 @@ export function toOrderRecord(order: Order): OrderRecord {
     placedByCustomerAccountId: order.placedByCustomerAccountId,
     placedOnBehalfByAdminUserId: order.placedOnBehalfByAdminUserId ?? null,
     salesChannelId: order.salesChannelId,
+    language: order.language ?? null,
     status: order.status,
     paymentStatus: order.paymentStatus,
     deliveryAddress: order.deliveryAddress,
@@ -284,6 +291,7 @@ export function toOrderRecord(order: Order): OrderRecord {
     discountTotal: order.discountTotal,
     deliveryTotal: order.deliveryTotal,
     chargeLines: order.chargeLines ?? null,
+    vatMethod: order.vatMethod ?? null,
     total: order.total,
     currency: order.currency,
     promotionCode: order.promotionCode ?? null,
@@ -312,6 +320,7 @@ export function toOrderItemRecord(item: OrderItem): OrderItemRecord {
     orderId: item.orderId,
     productId: item.productId,
     productSnapshot: item.productSnapshot,
+    productNames: item.productNames ?? null,
     variantId: item.variantId ?? null,
     variantSnapshot: item.variantSnapshot ?? null,
     packagingUnitSnapshot: item.packagingUnitSnapshot ?? null,
@@ -319,6 +328,8 @@ export function toOrderItemRecord(item: OrderItem): OrderItemRecord {
     unitPrice: item.unitPrice,
     taxRate: item.taxRate,
     lineTotal: item.lineTotal,
+    discountAmount: item.discountAmount,
+    discountNet: item.discountNet,
     createdAt: item.createdAt,
   };
 }

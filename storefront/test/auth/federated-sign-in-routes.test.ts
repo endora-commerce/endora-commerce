@@ -174,7 +174,7 @@ describe('GET /auth/federated/complete', () => {
 
   it('redeems the code server-to-server with the browser’s binding and its sign-in cookies', async () => {
     const seen = stubFetch({
-      body: { data: { status: 'authenticated', redirectPath: '/en/account', cartMerge: null } },
+      body: { data: { status: 'authenticated', redirectPath: '/en/account', basketMerge: null } },
       setCookie: ['b2b_session=sess-1; Path=/; HttpOnly; SameSite=Lax'],
     });
     await complete(
@@ -198,7 +198,7 @@ describe('GET /auth/federated/complete', () => {
 
   it('signs the browser in on this host and sends it where the sign-in started', async () => {
     stubFetch({
-      body: { data: { status: 'authenticated', redirectPath: '/en/account/orders', cartMerge: null } },
+      body: { data: { status: 'authenticated', redirectPath: '/en/account/orders', basketMerge: null } },
       setCookie: ['b2b_session=sess-1; Path=/; HttpOnly; SameSite=Lax'],
     });
     const res = await complete(get(`/auth/federated/complete?code=${CODE}`));
@@ -217,7 +217,7 @@ describe('GET /auth/federated/complete', () => {
     'a %s basket leaves the notice and drops the drained basket cookie, as the password sign-in does',
     async (outcome) => {
       stubFetch({
-        body: { data: { status: 'authenticated', redirectPath: '/account', cartMerge: { outcome, destinationCartId: CART_ID } } },
+        body: { data: { status: 'authenticated', redirectPath: '/account', basketMerge: { outcome, destinationCartId: CART_ID } } },
         setCookie: ['b2b_session=sess-1; Path=/; HttpOnly'],
       });
       await complete(get(`/auth/federated/complete?code=${CODE}`));
@@ -226,6 +226,17 @@ describe('GET /auth/federated/complete', () => {
       expect(jar.has('b2b_cart_anon')).toBe(false);
     },
   );
+
+  it('reads the merge under its former name, from a backend before 0.117.0', async () => {
+    stubFetch({
+      body: { data: { status: 'authenticated', redirectPath: '/account', cartMerge: { outcome: 'merged', destinationCartId: CART_ID } } },
+      setCookie: ['b2b_session=sess-1; Path=/; HttpOnly'],
+    });
+    await complete(get(`/auth/federated/complete?code=${CODE}`));
+
+    expect(jar.get('b2b_cart_merge_flash')?.value).toBe('merged');
+    expect(jar.has('b2b_cart_anon')).toBe(false);
+  });
 
   it('hands an enrolled customer to the code screen with the challenge in its cookie', async () => {
     stubFetch({
@@ -241,7 +252,7 @@ describe('GET /auth/federated/complete', () => {
 
   it('never redirects off the shop, whatever the answer says', async () => {
     stubFetch({
-      body: { data: { status: 'authenticated', redirectPath: '//evil.test/x', cartMerge: null } },
+      body: { data: { status: 'authenticated', redirectPath: '//evil.test/x', basketMerge: null } },
       setCookie: ['b2b_session=sess-1; Path=/'],
     });
     expect(locationOf(await complete(get(`/auth/federated/complete?code=${CODE}`)))).toBe(
@@ -333,7 +344,7 @@ describe('GET /auth/federated/complete?intent=link — linking from account sett
 
   it('a sign-in never forwards the session cookie', async () => {
     const seen = stubFetch({
-      body: { data: { status: 'authenticated', redirectPath: '/account', cartMerge: null } },
+      body: { data: { status: 'authenticated', redirectPath: '/account', basketMerge: null } },
       setCookie: ['b2b_session=sess-1; Path=/; HttpOnly'],
     });
     await complete(get(`/auth/federated/complete?code=${CODE}`));

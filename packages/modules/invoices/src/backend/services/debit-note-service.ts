@@ -13,15 +13,30 @@ import {
   type DebitNotePort,
   type DebitNoteResult,
   type OrderReadPort,
-  type SupportedLanguage,
+  type TranslationLanguage,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import { orgInScope, withSystemScope } from '@endora-commerce/platform/tenancy';
 import { DebitNote } from '../entities/debit-note.entity.js';
 import { DebitNoteLine } from '../entities/debit-note-line.entity.js';
 import { Invoice } from '../entities/invoice.entity.js';
+import { InvoiceLine } from '../entities/invoice-line.entity.js';
+import { labelsAtIssue, type StoredInvoiceLabels } from '../document/issued-labels.js';
+import { INVOICE_RENDER_LANGUAGE } from '../document/invoice-document-type.js';
 import { makeIssueDebitNoteCommand } from '../commands/debit-note-issue.command.js';
+import { DEBIT_NOTE_LABEL_KEYS } from '../pdf-components/debit-note-pdf.js';
 import { invoicesProse, type InvoicesTranslate } from '../invoices-prose.js';
+import {
+  isGoodsLine,
+  languagePair,
+  orderItemName,
+  proseLanguages,
+  secondText,
+  storedLanguages,
+  type InvoiceLanguages,
+  type InvoiceLanguagesResolver,
+  type NamePair,
+} from './invoice-languages.js';
 import { invoiceOwnerOrganizationId } from './invoice-owner.js';
 import type { InvoiceNumberGenerator } from './invoice-number-generator.js';
 import type { InvoiceCommandRunner } from './invoice-service.js';
@@ -30,8 +45,8 @@ import { afterPosition, decodeInvoiceListCursor, encodeInvoiceListCursor, type I
 
 export interface DebitNoteServiceDeps {
   emFactory: () => EntityManager;
-  /** `orders`' read model: the buyer, the channel and the order's business id. */
-  orders: Pick<OrderReadPort, 'findById'> & Partial<Pick<OrderReadPort, 'findByIds'>>;
+  /** `orders`' read model: the buyer, the channel, the order's business id and its lines' names. */
+  orders: Pick<OrderReadPort, 'findById' | 'listItems'> & Partial<Pick<OrderReadPort, 'findByIds'>>;
   /**
    * The module's one number generator, reached per call: it is a gated port,
    * so resolving it while this service is built would ask the gate at boot.
@@ -41,11 +56,17 @@ export interface DebitNoteServiceDeps {
   /** Runs `debit_note.issued`; the bus records its one entry. */
   commandBus: InvoiceCommandRunner;
   /**
-   * The language the lines are named in — the document's,
-   * `INVOICE_RENDER_LANGUAGE` — and this module's bundle. Without a
-   * translator, English.
+   * This module's bundle, which the lines are named from in the note's
+   * languages. `language` replaces the primary one. Without a translator, English.
    */
-  lineProse?: { readonly translate?: InvoicesTranslate | undefined; readonly language?: SupportedLanguage };
+  lineProse?: { readonly translate?: InvoicesTranslate | undefined; readonly language?: TranslationLanguage };
+  /**
+   * Issue #3389 — the languages of a note whose order has no VAT invoice yet. The composition
+   * always supplies it; without it (a unit test) such a note is in Polish.
+   */
+  languages?: InvoiceLanguagesResolver;
+  /** Issue #3284 — sends the buyer's e-mail; fails when it is worth another attempt (issue #3513). */
+  email?: (note: DebitNoteRecord, to: { buyerReadsReturn: boolean }) => Promise<void>;
 }
 
 /**
@@ -61,44 +82,43 @@ export interface DebitNoteServiceDeps {
  * a ledger or e-invoicing, may take it for one.
  *
  * One note per return case: the case id is the idempotency key, and asked
- * again the service answers the note already issued (D-91).
+ * again the service answers the note already issued (D-91) — when its
+ * amounts are the ones asked for. Other amounts are refused with
+ * `DEBIT_NOTE_AMOUNT_CHANGED` (issue #2903): a settlement retried after a
+ * failed commit must not settle with damages the note does not state.
  */
 export class DebitNoteService implements DebitNotePort {
   constructor(private readonly deps: DebitNoteServiceDeps) {}
 
+  async validateNoNoteForReturn(returnCaseId: string): Promise<void> {
+    await this.#issuedWithSameAmounts({ returnCaseId, lines: [] });
+  }
+
   async validateForReturn(input: DebitNoteInput): Promise<void> {
-    const em = this.deps.emFactory();
-    if (await em.findOne(DebitNote, { returnCaseId: input.returnCaseId })) return;
+    if (await this.#issuedWithSameAmounts(input)) return;
     await this.#prepare(input);
   }
 
   async issueForReturn(input: DebitNoteInput): Promise<DebitNoteResult> {
-    const em = this.deps.emFactory();
-    const already = await em.findOne(DebitNote, { returnCaseId: input.returnCaseId });
+    const already = await this.#issuedWithSameAmounts(input);
     if (already) return { id: already.id, number: already.number };
+    const em = this.deps.emFactory();
 
     const { order, seller, total, lines } = await this.#prepare(input);
     const invoice = await em.findOne(Invoice, { orderId: input.orderId, kind: 'invoice' });
     const correction = await em.findOne(Invoice, { correctionIdempotencyKey: input.returnCaseId, kind: 'correction' });
-    const language = this.deps.lineProse?.language ?? 'en';
-    const translate = this.deps.lineProse?.translate;
-    const rma = input.rmaNumber;
-    const names: string[] = [];
-    for (const line of lines) {
-      const key = input.deliveryRefused
-        ? rma
-          ? 'debitNote.lineDeliveryRefused'
-          : 'debitNote.lineDeliveryRefusedUnreferenced'
-        : rma
-          ? 'debitNote.line'
-          : 'debitNote.lineUnreferenced';
-      // A reason erased with the customer's data before a retry: the generic wording.
-      const reason = line.reason.trim() === '' ? await invoicesProse(translate, 'debitNote.reasonGeneric', language, {}) : line.reason;
-      // The column's width.
-      names.push(
-        (await invoicesProse(translate, key, language, { reason, product: line.productName, ...(rma ? { rma } : {}) })).slice(0, 512),
-      );
-    }
+    const languages = invoice
+      ? storedLanguages(invoice)
+      : ((await this.deps.languages?.forOrder(order)) ?? languagePair(INVOICE_RENDER_LANGUAGE, null));
+    const products = await this.#productNames(em, invoice, input.orderId, languages, lines);
+    const prose = proseLanguages(languages);
+    const names = await this.#lineNames(input, lines, this.deps.lineProse?.language ?? prose.primary, products.map((p) => p.primary));
+    const secondNames =
+      prose.secondary === null
+        ? null
+        : await this.#lineNames(input, lines, prose.secondary, products.map((p) => p.secondary ?? p.primary));
+
+    const issuedLabels = await labelsAtIssue(this.deps.lineProse?.translate, prose, DEBIT_NOTE_LABEL_KEYS);
 
     const debitNoteId = randomUUID();
     const issuedAt = new Date();
@@ -119,7 +139,7 @@ export class DebitNoteService implements DebitNotePort {
         orderId: input.orderId,
         orderNumber: order.businessId ?? null,
         returnCaseId: input.returnCaseId,
-        returnReference: rma,
+        returnReference: input.rmaNumber,
         salesChannelId: order.salesChannelId ?? null,
         issuedAt,
         settledOn: input.settledOn,
@@ -131,6 +151,9 @@ export class DebitNoteService implements DebitNotePort {
         invoiceNumber: invoice?.number ?? null,
         correctionId: correction?.id ?? null,
         correctionNumber: correction?.number ?? null,
+        primaryLanguage: invoice ? (invoice.primaryLanguage ?? null) : this.deps.languages ? languages.primary : null,
+        secondaryLanguage: languages.secondary,
+        issuedLabels,
       });
       await tx.persist(note).flush();
       lines.forEach((line, i) => {
@@ -139,6 +162,7 @@ export class DebitNoteService implements DebitNotePort {
           ordinal: i + 1,
           orderItemId: line.orderItemId,
           name: names[i]!,
+          secondaryName: secondText(names[i]!, secondNames?.[i]),
           amount: line.amount,
         });
       });
@@ -160,6 +184,106 @@ export class DebitNoteService implements DebitNotePort {
     return { id: note.id, number: note.number };
   }
 
+  async emailForReturn({ returnCaseId, buyerReadsReturn }: Parameters<DebitNotePort['emailForReturn']>[0]): Promise<void> {
+    if (!this.deps.email) return;
+    const note = await this.deps.emFactory().findOne(DebitNote, { returnCaseId });
+    if (note) await this.deps.email(await this.#record(note), { buyerReadsReturn });
+  }
+
+  /**
+   * Issue #3389 — the products' names in the note's languages, as the VAT invoice names them; without
+   * one, or for a line it does not carry, as the order kept them. Never today's product name.
+   */
+  async #productNames(
+    em: EntityManager,
+    invoice: Invoice | null,
+    orderId: string,
+    languages: InvoiceLanguages,
+    lines: DebitNoteInput['lines'],
+  ): Promise<NamePair[]> {
+    const invoiced = invoice ? (await em.find(InvoiceLine, { invoiceId: invoice.id })).filter(isGoodsLine) : [];
+    const billedOf = (orderItemId: string) => invoiced.find((l) => l.orderItemId === orderItemId);
+    const items = lines.every((l) => billedOf(l.orderItemId)) ? [] : await this.deps.orders.listItems(orderId);
+    return lines.map((line) => {
+      const billed = billedOf(line.orderItemId);
+      if (billed) return { primary: billed.name, secondary: billed.secondaryName ?? null };
+      const item = items.find((i) => i.id === line.orderItemId);
+      return item ? orderItemName(item, line.productName, languages) : { primary: line.productName, secondary: null };
+    });
+  }
+
+  /** The lines' texts in one language, each naming its product. */
+  async #lineNames(
+    input: DebitNoteInput,
+    lines: DebitNoteInput['lines'],
+    language: TranslationLanguage,
+    products: readonly string[],
+  ): Promise<string[]> {
+    const translate = this.deps.lineProse?.translate;
+    const rma = input.rmaNumber;
+    const key = input.deliveryRefused
+      ? rma
+        ? 'debitNote.lineDeliveryRefused'
+        : 'debitNote.lineDeliveryRefusedUnreferenced'
+      : rma
+        ? 'debitNote.line'
+        : 'debitNote.lineUnreferenced';
+    const names: string[] = [];
+    for (const [i, line] of lines.entries()) {
+      // A reason erased with the customer's data before a retry: the generic wording.
+      const reason = line.reason.trim() === '' ? await invoicesProse(translate, 'debitNote.reasonGeneric', language, {}) : line.reason;
+      const text = await invoicesProse(translate, key, language, { reason, product: products[i]!, ...(rma ? { rma } : {}) });
+      // The column's width.
+      names.push(text.slice(0, 512));
+    }
+    return names;
+  }
+
+  /**
+   * Issue #2903 — the note already issued for the case, or `null`. Its line
+   * amounts, by order line, and its total must be the input's: a retry with
+   * the same damages is answered with it, other damages are refused, so no
+   * settlement stores damages its note does not state. No lines asks for no
+   * note at all: any issued note is then refused.
+   */
+  async #issuedWithSameAmounts(input: Pick<DebitNoteInput, 'returnCaseId' | 'lines'>): Promise<DebitNote | null> {
+    const em = this.deps.emFactory();
+    const note = await em.findOne(DebitNote, { returnCaseId: input.returnCaseId });
+    if (!note) return null;
+    const stored = (await em.find(DebitNoteLine, { debitNoteId: note.id }, { orderBy: { ordinal: 'asc' } })).sort(
+      (a, b) => a.ordinal - b.ordinal,
+    );
+    const issued = stored.map((l) => ({ orderItemId: l.orderItemId ?? null, amount: roundHalfUp(l.amount) }));
+    const names = stored.map((l) => l.name);
+    const requested = input.lines.map((l) => ({ orderItemId: l.orderItemId, amount: roundHalfUp(l.amount) }));
+    const requestedTotal = moneySum(requested.map((l) => l.amount));
+    if (sameAmounts(issued, requested) && compareDecimals(note.total, requestedTotal) === 0) return note;
+    // The sentence names each line by its product, as the operator settles
+    // it; a line the input no longer has, by the text the note states.
+    const productOf = new Map(input.lines.map((l) => [l.orderItemId, l.productName]));
+    const lineAmounts = issued
+      .map((l, i) => `${(l.orderItemId && productOf.get(l.orderItemId)) || names[i]}: ${l.amount} ${note.currency}`)
+      .join('; ');
+    const total = roundHalfUp(note.total);
+    throw new HttpError(
+      422,
+      ERROR_CODES.DEBIT_NOTE_AMOUNT_CHANGED,
+      `Debit note ${note.number} was already issued for this return for ${total} ${note.currency} (${lineAmounts}), ` +
+        'so a note for other amounts cannot be issued. Settle the return with these damages on each line. Nothing was issued.',
+      {
+        returnCaseId: input.returnCaseId,
+        debitNoteId: note.id,
+        number: note.number,
+        currency: note.currency,
+        total,
+        lineAmounts,
+        lines: issued,
+        requestedTotal,
+        requestedLines: requested,
+      },
+    );
+  }
+
   /**
    * Every refusal, before a number is drawn: a note with no line or no
    * amount, an order that cannot be read, a seller with no company data.
@@ -178,6 +302,13 @@ export class DebitNoteService implements DebitNotePort {
     if (!order) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Order not found.');
     const seller = await this.deps.sellerSettings.resolve(order.salesChannelId);
     return { order, seller, lines, total: moneySum(lines.map((l) => l.amount)) };
+  }
+
+  /** The labels the note was issued with; `null` for one that stores none (issue #3389). */
+  async issuedLabels(debitNoteId: string): Promise<StoredInvoiceLabels | null> {
+    if (!isUuidShape(debitNoteId)) return null;
+    const note = await this.deps.emFactory().findOne(DebitNote, { id: debitNoteId }, { fields: ['issuedLabels'] });
+    return note?.issuedLabels ?? null;
   }
 
   /**
@@ -229,7 +360,19 @@ export class DebitNoteService implements DebitNotePort {
     const em = this.deps.emFactory();
     const note = await em.findOne(DebitNote, { id });
     if (!note || (await this.#inReach([note])).length === 0) throw notFound();
-    const lines = await em.find(DebitNoteLine, { debitNoteId: note.id }, { orderBy: { ordinal: 'asc' } });
+    return this.#record(note);
+  }
+
+  /** A note of `orderId`, for a buyer whose reach of that order the caller has decided (issue #3284). */
+  async getOfOrder(orderId: string, id: string): Promise<DebitNoteRecord> {
+    if (!isUuidShape(id) || !isUuidShape(orderId)) throw notFound();
+    const note = await this.deps.emFactory().findOne(DebitNote, { id, orderId });
+    if (!note) throw notFound();
+    return this.#record(note);
+  }
+
+  async #record(note: DebitNote): Promise<DebitNoteRecord> {
+    const lines = await this.deps.emFactory().find(DebitNoteLine, { debitNoteId: note.id }, { orderBy: { ordinal: 'asc' } });
     return {
       id: note.id,
       number: note.number,
@@ -240,6 +383,8 @@ export class DebitNoteService implements DebitNotePort {
       salesChannelId: note.salesChannelId ?? null,
       issuedAt: note.issuedAt.toISOString(),
       settledOn: note.settledOn,
+      primaryLanguage: note.primaryLanguage ?? null,
+      secondaryLanguage: note.secondaryLanguage ?? null,
       currency: note.currency,
       total: Number(note.total),
       invoiceId: note.invoiceId ?? null,
@@ -248,7 +393,13 @@ export class DebitNoteService implements DebitNotePort {
       correctionNumber: note.correctionNumber ?? null,
       seller: note.sellerSnapshot,
       buyer: note.buyerSnapshot,
-      lines: lines.map((l) => ({ ordinal: l.ordinal, orderItemId: l.orderItemId ?? null, name: l.name, amount: Number(l.amount) })),
+      lines: lines.map((l) => ({
+        ordinal: l.ordinal,
+        orderItemId: l.orderItemId ?? null,
+        name: l.name,
+        secondaryName: l.secondaryName ?? null,
+        amount: Number(l.amount),
+      })),
     };
   }
 
@@ -283,6 +434,25 @@ function listItem(note: DebitNote): AdminDebitNoteListItem {
     currency: note.currency,
     total: Number(note.total),
   };
+}
+
+/**
+ * Whether two sets of note lines carry the same amount on the same order
+ * line, in any order. A stored line whose order line is no longer known
+ * matches nothing, so such a note is never taken for the input.
+ */
+function sameAmounts(
+  issued: ReadonlyArray<{ orderItemId: string | null; amount: string }>,
+  requested: ReadonlyArray<{ orderItemId: string; amount: string }>,
+): boolean {
+  if (issued.length !== requested.length) return false;
+  const remaining = [...requested];
+  for (const line of issued) {
+    const at = remaining.findIndex((r) => r.orderItemId === line.orderItemId && compareDecimals(r.amount, line.amount) === 0);
+    if (at < 0) return false;
+    remaining.splice(at, 1);
+  }
+  return true;
 }
 
 function notFound(): HttpError {

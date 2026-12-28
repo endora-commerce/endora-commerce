@@ -409,11 +409,48 @@ describe('product_reviews — admin routes (admin-api.md)', () => {
       expect(listed?.verifiedOrderId).toBeNull();
     });
 
-    it('a dropped mark answers that it is not confirmed and when it was checked, and nothing else', async () => {
-      // The table keeps no order beside a dropped mark (`product_reviews_verified_order_chk`).
-      const id = await inOrg(orgA, { verified: false, verification_basis: null, verified_order_id: null, verified_checked_at: new Date('2026-12-21T00:00:00Z') });
-      const detail = productReviewAdminDetailSchema.parse(dataOf(await call('GET', `/${id}`, PR_ADMIN)));
-      expect(detail).toMatchObject({ verification: 'none', verificationBasis: null, verifiedOrderId: null, verifiedCheckedAt: '2026-12-21T00:00:00.000Z' });
+    it('names the customer only to an administrator who may read customers, and never finds a review by that name', async () => {
+      const id = await insertReview(h, { productId: SEED_PRODUCT_101_ID, salesChannelId: channelA, author: { customerAccountId: TEST_CUSTOMER_ID, organizationId: orgA }, overrides: { status: 'approved' } });
+      const [account] = await h.em().getConnection().execute<Array<{ first_name: string; last_name: string }>>('select first_name, last_name from customer_accounts where id = ?', [TEST_CUSTOMER_ID]);
+      const name = `${account!.first_name} ${account!.last_name}`.trim();
+      const reader = await seedCrmAdmin(h.em().fork(), 'pr-customer-reader', [...MODERATE, 'customers:read']);
+      try {
+        const detail = async (cookies: Cookies) => (await call('GET', `/${id}`, cookies)).body;
+        const listed = async (cookies: Cookies) => productReviewAdminListResponseSchema.parse(dataOf(await call('GET', '?status=all', cookies))).reviews.find((row) => row.id === id);
+        expect(productReviewAdminDetailSchema.parse(JSON.parse(await detail(reader.cookies)).data).customerName).toBe(name);
+        expect((await listed(reader.cookies))?.customerName).toBe(name);
+        expect(productReviewAdminDetailSchema.parse(JSON.parse(await detail(moderator.cookies)).data).customerName).toBeNull();
+        expect(await detail(moderator.cookies)).not.toContain(account!.last_name);
+        expect((await listed(moderator.cookies))?.customerName).toBeNull();
+        const answered = await call('PUT', `/${id}/reply`, moderator.cookies, { body: 'Thank you.' });
+        expect(productReviewAdminRowSchema.parse(dataOf(answered)).customerName).toBeNull();
+        for (const cookies of [reader.cookies, moderator.cookies]) {
+          const found = productReviewAdminListResponseSchema.parse(dataOf(await call('GET', `?status=all&q=${encodeURIComponent(account!.last_name)}`, cookies)));
+          expect(found.reviews.map((row) => row.id)).not.toContain(id);
+        }
+      } finally {
+        reader.undo();
+      }
+    });
+
+    it('tells a mark that was lost from one that was never given, and says nothing about the order', async () => {
+      const order = await insertPurchase(h, { customerAccountId: TEST_CUSTOMER_ID, organizationId: orgA, salesChannelId: channelA, productId: SEED_PRODUCT_101_ID });
+      orders.push(order);
+      const checked = { verified: false, verification_basis: null, verified_checked_at: new Date('2026-12-21T00:00:00Z') };
+      const lost = await inOrg(orgA, { ...checked, verified_order_id: order });
+      const never = await inOrg(orgA, { ...checked, verified_order_id: null });
+      const confirmed = await inOrg(orgA, { verified: true, verification_basis: 'order', verified_order_id: order });
+
+      const unconfirmed = { verification: 'none', verificationBasis: null, verifiedOrderId: null, verifiedCheckedAt: '2026-12-21T00:00:00.000Z' };
+      const detail = async (id: string) => productReviewAdminDetailSchema.parse(dataOf(await call('GET', `/${id}`, PR_ADMIN)));
+      const lostAnswer = await call('GET', `/${lost}`, PR_ADMIN);
+      expect(productReviewAdminDetailSchema.parse(dataOf(lostAnswer))).toMatchObject({ ...unconfirmed, verificationLost: true });
+      expect(lostAnswer.body).not.toContain(order);
+      expect(await detail(never)).toMatchObject({ ...unconfirmed, verificationLost: false });
+      expect((await detail(confirmed)).verificationLost).toBe(false);
+
+      const listed = productReviewAdminListResponseSchema.parse(dataOf(await call('GET', '?status=all', PR_ADMIN))).reviews;
+      expect([lost, never, confirmed].map((id) => listed.find((row) => row.id === id)?.verificationLost)).toEqual([true, false, false]);
     });
   });
 });

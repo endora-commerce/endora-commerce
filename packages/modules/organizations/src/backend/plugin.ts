@@ -3,12 +3,12 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type {
   AddressServicePort,
-  CartMergeOutcome,
   CustomFieldListFilterPort,
   CustomFieldValuePort,
   CustomerAccountMemberCommandPort,
   CustomerAccountCommandPort,
   CustomerAccountReadPort,
+  CustomerEmailVerificationPort,
   CustomerAuthPort,
   CustomerPasswordResetPort,
   CustomerAccountRoleCommandPort,
@@ -16,29 +16,27 @@ import type {
   EmailMailerPort,
   OrganizationPermissionPort,
   OrganizationRoleReadPort,
-  TranslationLanguage,
 } from '@endora-commerce/contracts';
-import type { EventBus } from '@endora-commerce/platform/events';
 import type { OrganizationModerationService } from './services/organization-moderation-service.js';
 import type { OrganizationRestrictionService } from './services/organization-restriction-service.js';
 import type { OrganizationEffectivePriceListsService } from './services/organization-effective-pricelists-service.js';
 import type { OrganizationTaxIdValidationService } from './services/organization-tax-id-validation-service.js';
 import {
   RegistrationService,
-  type OrganizationEventBus,
   type RegistrationJoinRequests,
   type RegistrationRegistryLookup,
 } from './services/registration-service.js';
 import { EmailVerificationService, type EmailVerificationJoinRequests } from './services/email-verification-service.js';
-import { InvitationService } from './services/invitation-service.js';
+import { InvitationService, type InvitationServiceDeps } from './services/invitation-service.js';
 import { noopOrgTemplateEmail, type OrgTemplateEmail } from './services/org-template-email.js';
 import type {
   AuditPort,
   SalesChannelMembershipPort,
   SchemaExtensionReads,
 } from '@endora-commerce/platform/kernel';
+import { createStorefrontAddressResolver } from '@endora-commerce/platform/kernel';
+import type { CustomerSignInSteps } from './complete-customer-sign-in.js';
 import { registerOrganizationsPublicRoutes } from './routes.public.js';
-import { createStorefrontOriginResolver } from './services/storefront-origin.js';
 import { registerOrganizationsCustomerRoutes } from './routes.customer.js';
 import { registerOrganizationsStorefrontRoutes } from './routes.storefront.js';
 import { OrganizationContextService } from './services/organization-context-service.js';
@@ -58,7 +56,9 @@ import type { ModuleTranslate } from './services/moderation-evaluation-reads.js'
 import type { OrganizationsTranslate } from './services/organizations-prose.js';
 import type { PasswordResetRequestProducer } from './workers/password-reset-request-worker.js';
 import type { PasswordResetThrottleNotices } from './services/password-reset-throttle-notices.js';
+import type { EmailVerificationResendLimit } from './services/email-verification-resend-limit.js';
 import type { InvitationCreateLimit } from './services/invitation-create-limit.js';
+import type { MemberRemovedProducer } from './workers/member-removed-worker.js';
 
 /**
  * Composition root for the organizations + customer_accounts + addresses
@@ -118,15 +118,9 @@ export interface OrganizationsModuleOptions {
    */
   organizationRoles: OrganizationRoleReadPort;
   customerAccountRoles: CustomerAccountRoleCommandPort;
-  /**
-   * The language the template invitation e-mail is sent in — the
-   * system-default sales channel's, as `templateEmailPort` resolves it, reduced
-   * to an enabled translation language (issue #2457) — for the role label it
-   * shows (#667, FR-008).
-   */
-  resolveEmailLanguage: () => Promise<TranslationLanguage>;
+  /** The channel an operator's invitation is sent for: the company's own (issue #3206). */
+  companyChannel: NonNullable<InvitationServiceDeps['companyChannel']>;
   emFactory: () => EntityManager;
-  eventBus: EventBus;
   requireCustomer: (req: FastifyRequest, reply: unknown) => Promise<void>;
   resolveCustomerContext: (req: FastifyRequest) => {
     customerAccountId: string;
@@ -135,28 +129,8 @@ export interface OrganizationsModuleOptions {
   };
   /** Expose the /api/v1/_test/latest-verification-token probe (test-only). */
   exposeTestProbe?: boolean;
-  /**
-   * Optional post-login hook — the commerce module uses this to merge
-   * carts; the comparisons module uses it to adopt the customer's
-   * anonymous Comparison (R-2). Each token is extracted from the request
-   * cookies if present and forwarded to the hook. The optional
-   * `cartMerge` return field carries the outcome of the cart-merge step
-   * back to the login route so it can serialise the result for the
-   * storefront (feature 037-cart-merge-on-login).
-   */
-  onLogin?: (ctx: {
-    customerAccountId: string;
-    /** Null for no-org Customer accounts (feature 026 US2). */
-    organizationId: string | null;
-    anonymousCartToken?: string;
-    /** `compare_token` cookie value, if the caller was building an anonymous comparison. */
-    anonymousCompareToken?: string;
-    /**
-     * Issue #1188 — the channel the sign-in belongs to when its request carries
-     * none (the federated callback). Absent: the request's resolved channel.
-     */
-    salesChannelId?: string;
-  }) => Promise<{ cartMerge?: CartMergeOutcome }>;
+  /** What runs when a customer has signed in (issue #3096). */
+  signInSteps: CustomerSignInSteps;
   /** Admin gate for /admin/organizations routes. */
   requireAdmin?: RequireAdminFactory;
   /** Read-only org routes accept `customers:read` OR `customers:manage`. */
@@ -181,11 +155,11 @@ export interface OrganizationsModuleOptions {
   // until T120. They existed only to feed the template adapter this module used
   // to assemble; `transactional_emails` resolves both inside the one adapter it
   // now owns.
-  /** Storefront base URL for the invitation accept link. */
+  /** Where links to the shop start when the channel names no usable address. */
   storefrontBaseUrl?: string;
   /**
    * Issue #1371 — a channel's `sales_channels.storefront_url`, the storefront
-   * the self-service password-reset link opens. Absent, or answering nothing
+   * the self-service password-reset and the invitation links open. Absent, or answering nothing
    * usable: {@link storefrontBaseUrl}.
    */
   readChannelStorefrontUrl?: (salesChannelId: string) => Promise<string | null>;
@@ -204,6 +178,11 @@ export interface OrganizationsModuleOptions {
    * a deployment spends one budget per Organization.
    */
   invitationCreateLimit: Pick<InvitationCreateLimit, 'take'>;
+  /** Issue #3174 — the request for a verification e-mail, and *Send again*'s budgets. */
+  emailVerification: CustomerEmailVerificationPort;
+  /** Queues the e-mail to a removed member (issue #3115). */
+  memberRemoved: Pick<MemberRemovedProducer, 'enqueue'>;
+  emailVerificationResendLimit: Pick<EmailVerificationResendLimit, 'admits'>;
   /** Required when `requireAdmin` is set — audit trail for admin org mutations. */
   auditLogService?: AuditPort;
   /**
@@ -311,6 +290,10 @@ export function organizationsModule(options: OrganizationsModuleOptions) {
     // resolves the same one.
     const orgTemplateEmail = options.templateEmail ?? noopOrgTemplateEmail;
     const storefrontBaseUrl = options.storefrontBaseUrl ?? 'http://localhost:3000';
+    const storefrontOriginFor = createStorefrontAddressResolver(
+      options.readChannelStorefrontUrl ?? (async () => null),
+      storefrontBaseUrl,
+    );
     const latestTokenByEmail = new Map<string, string>();
     const accountPorts = {
       read: options.customerAccountRead,
@@ -321,7 +304,6 @@ export function organizationsModule(options: OrganizationsModuleOptions) {
     const registrationService = new RegistrationService({
       emFactory: options.emFactory,
       commandBus: options.commandBus,
-      events: options.eventBus as OrganizationEventBus,
       accounts: { read: options.customerAccountRead, commands: options.customerAccountCommands },
       buyerSelfServiceGrants: options.buyerSelfServiceGrants,
       ...(options.dictionaryValidator ? { dictionaryValidator: options.dictionaryValidator } : {}),
@@ -345,11 +327,10 @@ export function organizationsModule(options: OrganizationsModuleOptions) {
       accounts: accountPorts,
       commandBus: options.commandBus,
       mailer,
-      acceptBaseUrl: storefrontBaseUrl,
-      events: options.eventBus as OrganizationEventBus,
+      acceptBaseUrlFor: storefrontOriginFor,
       templateEmail: orgTemplateEmail,
       ...(options.translate ? { translate: options.translate } : {}),
-      resolveEmailLanguage: options.resolveEmailLanguage,
+      companyChannel: options.companyChannel,
       // 189 D-296.15 — the caller grant the account create is claimed with.
       buyerSelfService: options.buyerSelfServiceGrants.invitationAccountCreate,
     });
@@ -368,19 +349,18 @@ export function organizationsModule(options: OrganizationsModuleOptions) {
       mailer,
       templateEmail: orgTemplateEmail,
       storefrontBaseUrl,
-      storefrontOriginFor: createStorefrontOriginResolver(
-        options.readChannelStorefrontUrl ?? (async () => null),
-        storefrontBaseUrl,
-      ),
+      storefrontOriginFor,
       passwordResetRequests: options.passwordResetRequests,
       passwordResetThrottleNotices: options.passwordResetThrottleNotices,
       organizationRoles: options.organizationRoles,
       organizationPermissions: options.organizationPermissions,
-      ...(options.onLogin ? { onLogin: options.onLogin } : {}),
+      signInSteps: options.signInSteps,
     });
     await registerOrganizationsCustomerRoutes(app, {
       customerAuthService,
       addressService,
+      emailVerification: options.emailVerification,
+      emailVerificationResendLimit: options.emailVerificationResendLimit,
       customerAccountRead: options.customerAccountRead,
       requireCustomer: options.requireCustomer,
       resolveCustomerContext: options.resolveCustomerContext,
@@ -407,6 +387,7 @@ export function organizationsModule(options: OrganizationsModuleOptions) {
     await registerMembersRoutes(app, {
       invitationService,
       roleService,
+      memberRemoved: options.memberRemoved,
       customerAccountRead: options.customerAccountRead,
       organizationPermissions: options.organizationPermissions,
       organizationRoles: options.organizationRoles,
@@ -457,8 +438,9 @@ export function organizationsModule(options: OrganizationsModuleOptions) {
         organizationRoles: options.organizationRoles,
         commandBus: options.commandBus,
         auditLogService: options.auditLogService,
+        emailVerification: options.emailVerification,
+        memberRemoved: options.memberRemoved,
         salesRepScope: options.salesRepScope,
-        eventBus: options.eventBus as OrganizationEventBus,
         addressService,
         ...(options.moderationService ? { moderationService: options.moderationService } : {}),
         ...(options.restrictionService ? { restrictionService: options.restrictionService } : {}),

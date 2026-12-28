@@ -22,13 +22,34 @@ export interface CompileSnapshot {
   readonly lazyIds: ReadonlySet<string>;
   /** Rule id → the codes the last compile recorded for it, in the order recorded. */
   readonly warnings: ReadonlyMap<string, readonly string[]>;
+  /** Rule id left out of a loop → the other rules of that loop, as the compile recorded them (#3280). */
+  readonly loops?: ReadonlyMap<string, readonly string[]>;
 }
 
-/** A stored warning (`{ ruleId, code }`) or the trailing `{ truncated }` count. */
-type StoredWarning = { ruleId?: unknown; code?: unknown; truncated?: unknown };
+/** A rule's tier and health, and on `dropped_loop` the ids of the rules it loops with. */
+export interface RuleStanding {
+  readonly tier: RuleTier;
+  readonly health: RuleHealth;
+  readonly loopWith?: readonly string[];
+}
+
+/** A stored warning (`{ ruleId, code }`, with `loopWith` on a loop) or the trailing `{ truncated }` count. */
+type StoredWarning = { ruleId?: unknown; code?: unknown; truncated?: unknown; loopWith?: unknown };
+
+/** The rule ids a stored loop warning names; `null` for any other, and for one stored before they were recorded. */
+export function loopRulesOf(warning: { readonly loopWith?: unknown }): string[] | null {
+  return Array.isArray(warning.loopWith) ? warning.loopWith.filter((id): id is string => typeof id === 'string') : null;
+}
 
 /** Why the compile left an enabled rule out of both tiers, first reason first. */
-const DROPPED: readonly RuleHealth[] = ['channel_inactive', 'language_not_served', 'unsafe_target', 'shadowed_by_live_page', 'dropped_loop'];
+const DROPPED: readonly RuleHealth[] = [
+  'channel_inactive',
+  'language_not_served',
+  'unsafe_target',
+  'shadowed_by_live_page',
+  'behind_redirect_to_live_page',
+  'dropped_loop',
+];
 /** The flags of a rule in force, the most urgent first. */
 const FLAGGED: readonly RuleHealth[] = ['target_missing', 'target_unavailable', 'shadows_live_page', 'lazy_only_when_not_found', 'target_moved'];
 
@@ -40,11 +61,14 @@ export function snapshotOf(input: {
   readonly state: { readonly compiledAt: Date; readonly warnings: readonly unknown[] } | null;
 }): CompileSnapshot {
   const warnings = new Map<string, string[]>();
+  const loops = new Map<string, readonly string[]>();
   for (const entry of (input.state?.warnings ?? []) as StoredWarning[]) {
     if (typeof entry.ruleId !== 'string' || typeof entry.code !== 'string') continue;
     const codes = warnings.get(entry.ruleId) ?? [];
     codes.push(entry.code);
     warnings.set(entry.ruleId, codes);
+    const loopWith = loopRulesOf(entry);
+    if (loopWith !== null) loops.set(entry.ruleId, loopWith);
   }
   return {
     active: input.active,
@@ -52,6 +76,7 @@ export function snapshotOf(input: {
     publicIds: new Set(input.publicMap.rules.id),
     lazyIds: new Set(input.lazySet.rules.id),
     warnings,
+    loops,
   };
 }
 
@@ -59,7 +84,7 @@ export function snapshotOf(input: {
 export function ruleStanding(
   rule: { readonly id: string; readonly enabled: boolean; readonly updatedAt: Date },
   snapshot: CompileSnapshot | null,
-): { tier: RuleTier; health: RuleHealth } {
+): RuleStanding {
   if (!rule.enabled) return { tier: 'none', health: 'disabled' };
   if (snapshot !== null && !snapshot.active) return { tier: 'none', health: 'channel_inactive' };
   if (snapshot === null || snapshot.compiledAt === null || rule.updatedAt.getTime() > snapshot.compiledAt.getTime()) {
@@ -69,13 +94,32 @@ export function ruleStanding(
   const tier: RuleTier = snapshot.publicIds.has(rule.id) ? 'public' : snapshot.lazyIds.has(rule.id) ? 'lazy' : 'none';
   if (tier === 'none') {
     // A loop member may carry the flags it was placed with; being dropped is what counts.
-    if (codes.includes('dropped_loop')) return { tier, health: 'dropped_loop' };
+    if (codes.includes('dropped_loop')) {
+      const loopWith = snapshot.loops?.get(rule.id);
+      return { tier, health: 'dropped_loop', ...(loopWith === undefined ? {} : { loopWith }) };
+    }
     const dropped = DROPPED.find((code) => codes.includes(code));
     // Neither placed nor flagged: its warning was past the stored 1 000, or it changed since.
     return { tier, health: dropped ?? 'not_compiled' };
   }
   const flag = FLAGGED.find((code) => codes.includes(code));
   return { tier, health: flag ?? (tier === 'public' ? 'in_force' : 'in_force_lazy') };
+}
+
+/**
+ * The rules a loop warning names, as the admin API shows them: read from the rules as stored now.
+ * `undefined` when the warning records none, or when every rule it names is gone.
+ */
+export function loopWithOf(
+  ids: readonly string[] | null | undefined,
+  rules: ReadonlyMap<string, { readonly sourceDisplay: string; readonly languageCode?: string | null }>,
+): UrlRedirectRuleResponse['loopWith'] {
+  if (ids === null || ids === undefined) return undefined;
+  const found = ids.flatMap((id) => {
+    const rule = rules.get(id);
+    return rule === undefined ? [] : [{ id, source: rule.sourceDisplay, languageCode: rule.languageCode ?? null }];
+  });
+  return ids.length > 0 && found.length === 0 ? undefined : found;
 }
 
 export interface SnapshotReaderDeps {

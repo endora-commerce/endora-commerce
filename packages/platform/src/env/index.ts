@@ -380,14 +380,14 @@ export const PLATFORM_ENVIRONMENT_INPUTS: readonly EnvironmentInput[] = [
   {
     name: 'BACKEND_RATE_LIMIT_MAX',
     describes: {
-      en: 'How many requests one client may make in the rate-limiting window.',
-      pl: 'Ile żądań może wykonać jeden klient w oknie limitowania.',
+      en: 'How many requests one client address may make a minute; 1000 when empty. All pages the storefront renders count as one client. A starting value: 10 requests per page view, times the page views a second to carry, times 60 (20 page views a second: 12000).',
+      pl: 'Ile żądań na minutę może wykonać jeden adres klienta; puste oznacza 1000. Wszystkie strony renderowane przez sklep liczą się jako jeden klient. Wartość na początek: 10 żądań na odsłonę, razy liczba odsłon na sekundę, które sklep ma obsłużyć, razy 60 (20 odsłon na sekundę: 12000).',
     },
     requirement: {
       kind: 'optional',
       without: {
-        en: "the limit cannot be tuned to this instance's traffic.",
-        pl: 'limitu nie da się dostroić do ruchu tej instancji.',
+        en: 'the limit stays at 1000 requests a minute, which a busy storefront can reach.',
+        pl: 'limit pozostaje na 1000 żądań na minutę, a sklep z dużym ruchem może go osiągnąć.',
       },
     },
     secret: false,

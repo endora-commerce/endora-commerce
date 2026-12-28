@@ -60,8 +60,9 @@ function harness(over: { rc?: Record<string, unknown>; available?: boolean; lock
         return out.result;
       }),
     },
-    debitNote: { validateForReturn: vi.fn(), issueForReturn: vi.fn(async () => NOTE) },
+    debitNote: { validateForReturn: vi.fn(), validateNoNoteForReturn: vi.fn(), issueForReturn: vi.fn(async () => NOTE) },
     available: vi.fn(() => over.available ?? true),
+    emailDebitNote: vi.fn(),
     resolveTimeZone: vi.fn(async () => 'Europe/Warsaw'),
   };
   const service = new ReturnDebitNoteService(deps as unknown as ReturnDebitNoteServiceDeps);
@@ -72,6 +73,8 @@ describe('ReturnDebitNoteService — the operator issues a note that waits (#278
   it('issues the note from the stored damages, and records it on the case', async () => {
     const { service, rc, deps } = harness();
     await expect(service.issueForCase(CASE_ID)).resolves.toEqual({ outcome: 'issued', id: NOTE.id, number: NOTE.number });
+    // Issue #3284 — the case was settled before, so the buyer is told now.
+    expect(deps.emailDebitNote).toHaveBeenCalledExactlyOnceWith(rc);
     expect(deps.debitNote.issueForReturn).toHaveBeenCalledWith({
       returnCaseId: CASE_ID,
       orderId: ORDER_ID,

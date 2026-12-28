@@ -75,6 +75,13 @@ describe('checkRuleGraph (213 T017, research R-12)', () => {
     expect(report.loops).toEqual([['r1']]);
   });
 
+  it('follows a target written in the other spelling of an accented letter: a loop and a chain (issue #3147)', async () => {
+    const loop = await run([rule('r1', '/caf%C3%A9', '/cafe\u0301/')], ['r1']);
+    expect(loop.loops).toEqual([['r1']]);
+    const chain = await run([rule('new', '/a', '/cafe\u0301'), rule('old', '/caf%C3%A9', '/c')], ['new']);
+    expect(chain.chains.map((c) => [c.ruleId, c.via])).toEqual([['new', ['old']]]);
+  });
+
   it('reports a chain with the final target, whichever end the changed rule is', async () => {
     const rules = [rule('new', '/a', '/b'), rule('old', '/b', '/c')];
     const upstream = await run(rules, ['new']);

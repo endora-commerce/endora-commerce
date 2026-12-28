@@ -7,6 +7,7 @@ import { resolveLocaleWithoutConfig } from '../../lib/i18n/locale';
 import { LANGUAGE_PREFIX_REQUEST_HEADER, LANGUAGE_REQUEST_HEADER } from '../../lib/i18n/locale-path';
 import { FALLBACK_LOCALE } from '../../lib/i18n/document-locale';
 import { GONE_REQUEST_HEADER } from '../../lib/redirects/internal-headers';
+import { getServerContext } from '../../lib/server-context';
 
 /**
  * The page a URL redirect rule answering `410` renders
@@ -32,21 +33,34 @@ export async function generateMetadata(): Promise<Metadata> {
 
 async function goneCopy() {
   const requestHeaders = await headers();
-  // The path's language, when the middleware parsed one, ahead of the browser's preference.
-  const pathLanguage = requestHeaders.get(LANGUAGE_REQUEST_HEADER);
-  const acceptLanguage = requestHeaders.get('accept-language');
-  const locale = resolveLocaleWithoutConfig({
-    acceptLanguage: [pathLanguage, acceptLanguage].filter((v): v is string => Boolean(v)).join(',') || null,
-    available: CATALOGUE_LOCALES,
-    fallback: FALLBACK_LOCALE,
-  });
   const prefix = requestHeaders.get(LANGUAGE_PREFIX_REQUEST_HEADER) ?? '';
   return {
-    t: tForLocale(locale),
+    t: tForLocale(await goneLocale(requestHeaders)),
     rewritten: requestHeaders.get(GONE_REQUEST_HEADER) === '1',
     home: prefix === '' ? '/' : `/${prefix}`,
     search: `${prefix === '' ? '' : `/${prefix}`}/search`,
   };
+}
+
+/**
+ * The language of the document the root layout stamps on `<html lang>`: the path's, else the
+ * channel's default (feature 167). A visitor's `Accept-Language` decides nothing for a rendered
+ * page, and a crawler sends none, so a gone address without a language prefix is told in the
+ * shop's own language rather than the platform's fallback under a Polish `<html lang>`.
+ * Only when that context cannot be read does the path's language, then the browser's, decide.
+ */
+async function goneLocale(requestHeaders: Awaited<ReturnType<typeof headers>>): Promise<string> {
+  try {
+    return (await getServerContext()).locale;
+  } catch {
+    const pathLanguage = requestHeaders.get(LANGUAGE_REQUEST_HEADER);
+    const acceptLanguage = requestHeaders.get('accept-language');
+    return resolveLocaleWithoutConfig({
+      acceptLanguage: [pathLanguage, acceptLanguage].filter((v): v is string => Boolean(v)).join(',') || null,
+      available: CATALOGUE_LOCALES,
+      fallback: FALLBACK_LOCALE,
+    });
+  }
 }
 
 export default async function GonePage(): Promise<ReactNode> {

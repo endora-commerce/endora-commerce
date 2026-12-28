@@ -102,38 +102,10 @@ import type { KnownViolation } from './assertions';
  * `#6e6e77` in the light scope. The entries it held — price captions, price
  * suffixes, facet counts and the result count — are gone, so what is left here
  * is the breadcrumb links' `target-size`.
+ *
+ * ## The breadcrumb links are 24px high, and the list is empty (issue #3429)
+ *
+ * The last entries were the links of the breadcrumb trail, 16px high. They were keyed by the link's
+ * place in the trail, so a category one level deeper than the entries knew turned the run red.
  */
-export const KNOWN_ACCESSIBILITY_VIOLATIONS: readonly KnownViolation[] = [
-  {
-    route: '/catalog',
-    rule: 'target-size',
-    target: 'a',
-    impact: 'serious',
-    reason: 'a breadcrumb link: 16px tall with 18px of safe clickable space, against the 24px minimum target size WCAG 2.2 adds (2.5.8)',
-    repairedBy: 'the breadcrumb trail giving its links vertical padding, or its row more line height',
-  },
-  {
-    route: '/c/[slug]',
-    rule: 'target-size',
-    target: 'a',
-    impact: 'serious',
-    reason: 'a breadcrumb link: 16px tall with 18px of safe clickable space, against the 24px minimum target size WCAG 2.2 adds (2.5.8)',
-    repairedBy: 'the breadcrumb trail giving its links vertical padding, or its row more line height',
-  },
-  {
-    route: '/c/[slug]',
-    rule: 'target-size',
-    target: 'a#2',
-    impact: 'serious',
-    reason: 'a breadcrumb link: 16px tall with 18px of safe clickable space, against the 24px minimum target size WCAG 2.2 adds (2.5.8)',
-    repairedBy: 'the breadcrumb trail giving its links vertical padding, or its row more line height',
-  },
-  {
-    route: '/search',
-    rule: 'target-size',
-    target: 'a',
-    impact: 'serious',
-    reason: 'a breadcrumb link: 16px tall with 18px of safe clickable space, against the 24px minimum target size WCAG 2.2 adds (2.5.8)',
-    repairedBy: 'the breadcrumb trail giving its links vertical padding, or its row more line height',
-  },
-];
+export const KNOWN_ACCESSIBILITY_VIOLATIONS: readonly KnownViolation[] = [];

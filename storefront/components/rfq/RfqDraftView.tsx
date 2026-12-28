@@ -4,7 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useLocalizedPath } from '../../lib/i18n/localized-link';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { LINE_QUANTITY_MAX, lineAmountHalfUp, moneySum, unitPriceDisplayText } from '@endora-commerce/contracts';
-import { formatMoney as formatMoneyShared, type FormatMoneyOptions } from '../../lib/i18n/money';
+import { formatMoney } from '../../lib/i18n/money';
 import {
   clampDraftQuantity,
   clearRfqDraft,
@@ -26,6 +26,7 @@ import { readDraftMinimums, submitQuoteRequest } from '../../app/(commerce)/quot
 import type { CreateRfqLine } from '../../lib/api/rfq';
 import { belowMinimumText } from '../../lib/cartMinimum';
 import { formatCount, minimumStatement } from '../../lib/orderMinimum';
+import { amountLabel } from '../../lib/i18n/amount-label';
 import { format } from '../../lib/i18n/format';
 import { LocalizedLink, LocalizedAnchor } from '../../lib/i18n/localized-link';
 import { tForLocale, type Translator } from '../../lib/i18n/messages';
@@ -38,6 +39,8 @@ import { useTranslator } from '../../lib/i18n/translation-overrides';
  * lines, issue #1253), then press "Submit quote request" to create the actual
  * server-side Quote Request via
  * `POST /api/v1/quote-requests` (one-shot, full `items[]` payload).
+ *
+ * The draft holds net prices whatever the shop shows, and every amount says so (issue #3259).
  *
  * On success the draft is cleared and the buyer is routed to the quote-request
  * success page (`/quote-requests/success?id=…`). Anonymous buyers (401) are
@@ -261,7 +264,7 @@ export function RfqDraftView(props: {
           <div className="flex items-center justify-between py-[10px] text-[13px]">
             <span className="text-muted">{t.estTotalLabel}</span>
             <span className="font-mono font-semibold text-fg">
-              {subtotal !== null && currency ? formatMoney(subtotal, currency) : t.onRequest}
+              {subtotal !== null && currency ? formatMoney(subtotal, currency, props.locale) : t.onRequest}
             </span>
           </div>
 
@@ -454,7 +457,9 @@ export function DraftLine({
           </span>
         )}
         <span className="text-[11px] text-muted">
-          {line.unitPrice ? formatMoney(line.unitPrice.amount, line.unitPrice.currency, { unitPrice: true }) : t.onRequest}
+          {line.unitPrice
+            ? `${formatMoney(line.unitPrice.amount, line.unitPrice.currency, locale, { unitPrice: true })} ${t.net}`
+            : t.onRequest}
           {' / '}
           {t.unit}
         </span>
@@ -536,7 +541,7 @@ export function DraftLine({
       </div>
 
       {proposalsAllowed ? (
-        <label className="flex flex-col gap-[3px]">
+        <label className="flex flex-col gap-[3px] max-[720px]:col-span-2">
           <span className="text-[10px] font-medium uppercase tracking-[0.04em] text-muted">
             {t.proposedPriceLabel}
           </span>
@@ -564,26 +569,32 @@ export function DraftLine({
           </span>
         </label>
       ) : (
-        <div className="flex flex-col gap-[3px]">
+        <div className="flex flex-col gap-[3px] max-[720px]:col-span-2">
           <span className="text-[10px] font-medium uppercase tracking-[0.04em] text-muted">
             {t.catalogPriceLabel}
           </span>
           <span className="py-[6px] text-right font-mono text-[14px] text-fg">
             {line.unitPrice
-              ? formatMoney(line.unitPrice.amount, line.unitPrice.currency, { unitPrice: true })
+              ? formatMoney(line.unitPrice.amount, line.unitPrice.currency, locale, { unitPrice: true })
               : t.onRequest}
           </span>
         </div>
       )}
 
       <span className="text-right font-mono text-[14px] font-semibold text-fg max-[720px]:hidden" aria-label={t.lineTotalLabel}>
-        {lineTotal !== null ? formatMoney(lineTotal, currency) : '—'}
+        {lineTotal !== null ? (
+          <>
+            {formatMoney(lineTotal, currency, locale)} <span className="text-[11px] font-normal text-muted">{t.net}</span>
+          </>
+        ) : (
+          '—'
+        )}
       </span>
 
       <button
         type="button"
         onClick={onRemove}
-        className="grid h-[28px] w-[28px] cursor-pointer place-items-center rounded-sm border border-transparent bg-transparent text-muted transition hover:bg-surface-alt hover:text-[#b91c1c]"
+        className="grid h-[28px] w-[28px] max-[720px]:self-end max-[720px]:mb-[3px] max-[720px]:justify-self-end cursor-pointer place-items-center rounded-sm border border-transparent bg-transparent text-muted transition hover:bg-surface-alt hover:text-[#b91c1c]"
         aria-label={t.removeLabel}
         title={t.removeLabel}
       >
@@ -614,10 +625,6 @@ function Breadcrumbs({ t }: { t: Strings }): ReactNode {
   );
 }
 
-function formatMoney(amount: number, currency: string, options: FormatMoneyOptions = {}): string {
-  return formatMoneyShared(amount, currency, undefined, options);
-}
-
 export interface Strings {
   home: string;
   breadcrumbLabel: string;
@@ -634,6 +641,7 @@ export interface Strings {
   linesLabel: string;
   estTotalLabel: string;
   onRequest: string;
+  net: string;
   unit: string;
   qtyLabel: string;
   proposedPriceLabel: string;
@@ -669,14 +677,15 @@ export function strings(locale: string, t: Translator = tForLocale(locale)): Str
     clearAll: t('commerce.rfqDraft.clearAll'),
     summaryHeading: t('commerce.common.summary'),
     linesLabel: t('commerce.rfqDraft.linesLabel'),
-    estTotalLabel: t('commerce.rfqDraft.estTotal'),
+    estTotalLabel: amountLabel(t, 'commerce.rfqDraft.estTotal', 'net'),
     onRequest: t('commerce.common.priceOnRequest'),
+    net: t('commerce.common.net'),
     unit: t('commerce.common.pieceUnit'),
     qtyLabel: t('common.quantity'),
-    proposedPriceLabel: t('commerce.rfqDraft.proposedPrice'),
-    catalogPriceLabel: t('commerce.rfqDraft.catalogPrice'),
+    proposedPriceLabel: amountLabel(t, 'commerce.rfqDraft.proposedPrice', 'net'),
+    catalogPriceLabel: amountLabel(t, 'commerce.rfqDraft.catalogPrice', 'net'),
     lockedPricingNote: t('commerce.rfqDraft.lockedPricingNote'),
-    lineTotalLabel: t('commerce.common.lineTotal'),
+    lineTotalLabel: amountLabel(t, 'commerce.common.lineTotal', 'net'),
     removeLabel: t('commerce.common.remove'),
     noteLabel: t('commerce.rfqDraft.noteLabel'),
     notePlaceholder: t('commerce.rfqDraft.notePlaceholder'),

@@ -2,7 +2,8 @@
 
 Prerequisites: `pnpm run build:packages`, `pnpm run dev:infra`, `pnpm run setup` (runs every install
 hook), `pnpm run dev`. Admin at the dev admin URL, storefront at the dev storefront URL, a seeded B2C
-customer and a product available on the default channel.
+customer and a product available on the default channel. For a walk on a production build, seed first:
+the demo seed refuses `NODE_ENV=production`.
 
 ## After PR A — foundation
 
@@ -30,8 +31,8 @@ customer and a product available on the default channel.
 6. Open an approved review → *Edit text*: replace a phone number in the text with reason *Personal
    data*; the drawer shows *Edited by the shop*; the audit entry shows `changedFields: ["body"]` and
    the reason code, and neither the old nor the new text.
-7. Verification: the customer of step 1 has a completed order of the product, so the review is
-   verified. Create and settle a return of all its units for that order (admin → Returns): within a
+7. Verification: a customer who has a completed, paid order of the product writes a review of it after
+   placing the order, and the review is verified. Create and settle a return of all its units for that order (admin → Returns): within a
    minute the review's verification shows none and the product's verified count drops; its status is
    unchanged.
 7a. Payment (ruling S2): a second customer places an order of the product by bank transfer and
@@ -45,7 +46,8 @@ customer and a product available on the default channel.
 
 ## After PR C — storefront
 
-1. Open the product page without JavaScript: summary near the title, *Reviews* section with the
+1. Open the product page (the page source holds the same section; both are streamed, so a browser without
+   JavaScript displays neither, FR-035): summary near the title, *Reviews* section with the
    verification statement above the list (the built-in text for the weakest policy the visible
    reviews were collected under, in English and, on the Polish page, in Polish), the approved review
    with its marker — a storefront review without a qualifying order says *Not verified* —, *Sign in
@@ -64,11 +66,11 @@ customer and a product available on the default channel.
 
 ## After PR D — import
 
-1. Admin → *Import / export* → *Product reviews* → upload `fixtures/product-reviews-sample.csv`
-   (in the module's test fixtures) with *Dry run*: the report lists the intentionally bad rows.
+1. Admin → *Import / export* → *Product reviews* → upload `backend/test/fixtures/product-reviews/import-sample.csv`:
+   the report lists the intentionally bad rows.
 2. Import: reviews appear with their original dates; rows with `verified_at_source = true` show
    *Verified purchase (previous shop)* on the product page, the others *Imported, not verified*;
-   import again: `skippedDuplicates` equals the row count, no new reviews. A row without `source` or
+   import again: every accepted row is reported unchanged, no new reviews. A row without `source` or
    `external_id` is refused.
 
 ## After PR R — the communication-consent register
@@ -83,7 +85,7 @@ customer and a product available on the default channel.
 4. Amendment WL-1: alter one character of the token in a withdrawal link and follow it, signed out: the
    browser lands on `/pl/consent/withdraw/invalid` (no token in the address bar), in Polish, saying only
    that the link no longer works, with one button *Zaloguj się, aby zarządzać zgodami na e-maile*.
-   Press it and sign in: the browser ends on `/pl/account/communication-consents#consents` with focus on
+   Press it and sign in: the browser ends on `/pl/account/communication-consents?at=consents` with focus on
    the list's heading. Signed in, the same page offers *Zarządzaj zgodami na e-maile* straight to the list.
    Follow the original (valid) link again after withdrawing: the same confirmation, and no new audit entry.
    Grant the consent again (the purpose module's own toggle) and follow the original link once more: it
@@ -91,7 +93,8 @@ customer and a product available on the default channel.
 
 ## After PR E — review requests with consent
 
-1. Settings: `requests_enabled` on for the channel, `request_delay_days` 0.
+1. Settings: `requests_enabled` on for the channel, `request_delay_days` 0, and the channel's *Legal name of
+   the sender* and *Privacy policy address*: without both no consent is offered.
 2. As a customer without consent, complete an order: nothing is scheduled.
 3. Checkout again: an **unticked** *review requests* checkbox appears; tick it and place the order. The
    database holds one `customer_communication_consents` row (purpose `product_reviews.review_requests`)

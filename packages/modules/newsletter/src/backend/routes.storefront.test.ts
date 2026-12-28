@@ -37,6 +37,7 @@ async function appWith(clicks: RecordedClick[], opens: string[] = []): Promise<F
     },
     recordClick: async (id: string, linkId: string | null, url: string | null) => {
       clicks.push({ id, linkId, url });
+      return null;
     },
   } as unknown as NewsletterTrackingService;
   await registerNewsletterStorefrontRoutes(instance, {
@@ -47,7 +48,7 @@ async function appWith(clicks: RecordedClick[], opens: string[] = []): Promise<F
     consentCatalog: {} as NewsletterStorefrontDeps['consentCatalog'],
     resolveChannelIdByCode: async () => null,
     resolveDefaultChannelId: async () => null,
-    storefrontBaseUrl: STOREFRONT,
+    subscriberPageUrl: async (_subscriberId, path) => `${STOREFRONT}${path}`,
   });
   app = instance;
   return instance;
@@ -194,5 +195,21 @@ describe('publicConsentSource', () => {
     expect(publicConsentSource(undefined)).toBe('storefront');
     expect(publicConsentSource('partner-widget')).toBe('storefront');
     expect(publicConsentSource('admin')).toBe('storefront');
+  });
+});
+
+describe('POST /api/v1/newsletter/unsubscribe (issue #3175)', () => {
+  it('has a limit of its own, and keeps the form bodies it reads to itself', async () => {
+    const instance = Fastify();
+    const limits: unknown[] = [];
+    instance.addHook('onRoute', ({ method, url, config }) => {
+      if (method === 'POST' && url === '/api/v1/newsletter/unsubscribe') limits.push((config as { rateLimit?: unknown }).rateLimit);
+    });
+    await registerNewsletterStorefrontRoutes(instance, { tokens } as unknown as NewsletterStorefrontDeps);
+    app = instance;
+    expect(limits).toEqual([{ max: 6000, timeWindow: '1 minute' }]);
+    const form = { method: 'POST' as const, headers: { 'content-type': 'application/x-www-form-urlencoded' }, payload: 'List-Unsubscribe=One-Click' };
+    expect((await instance.inject({ ...form, url: '/api/v1/newsletter/unsubscribe?token=none' })).statusCode).toBe(200);
+    expect((await instance.inject({ ...form, url: '/api/v1/newsletter/subscribe' })).statusCode).toBe(415);
   });
 });

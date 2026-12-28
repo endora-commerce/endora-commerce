@@ -29,6 +29,7 @@ An operator switches this module on and off on **/platform/modules**. The choice
 
 | Module | Binding | What it means |
 | --- | --- | --- |
+| `admin_roles` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `auth` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `catalog` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `customer_accounts` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
@@ -45,12 +46,16 @@ An operator switches this module on and off on **/platform/modules**. The choice
 
 | Code | Label | Also needs |
 | --- | --- | --- |
+| `product_reviews:import` | Import product reviews | `product_reviews:read` |
 | `product_reviews:moderate` | Moderate product reviews | `product_reviews:read` |
 | `product_reviews:read` | View product reviews | — |
 
 ## Command palette
 
-_None._
+| Action | Opens | Permission |
+| --- | --- | --- |
+| `open-product-reviews` | `/product-reviews` | `product_reviews:read` |
+| `open-reported-product-reviews` | `/product-reviews/reported` | `product_reviews:read` |
 
 ## Settings
 
@@ -65,7 +70,11 @@ _None._
 | `product_reviews.moderation_mode` | Publishing of new reviews | `string` |
 | `product_reviews.notify_pending` | Notify about reviews to moderate | `boolean` |
 | `product_reviews.page_size` | Reviews per page | `number` |
+| `product_reviews.request_delay_days` | Days before the request | `number` |
+| `product_reviews.request_trigger_status` | Order status that asks for a review | `string` |
+| `product_reviews.requests_enabled` | Ask for reviews by e-mail | `boolean` |
 | `product_reviews.submission_policy` | Who can write a review | `string` |
+| `product_reviews.verification_statement` | Review verification statement | `json` |
 
 ## Translations
 

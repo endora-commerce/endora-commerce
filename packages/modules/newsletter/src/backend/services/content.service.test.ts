@@ -60,6 +60,64 @@ describe('renderNewsletterEmail', () => {
     expect(out.text).toContain('https://shop.example/newsletter/unsubscribe');
   });
 
+  it.each([
+    ['en-US', 'Unsubscribe', 'this address is subscribed to our newsletter'],
+    ['pl-PL', 'Wypisz się', 'zapisano ten adres do naszego newslettera'],
+  ])('adds the unsubscribe link to an e-mail whose author left it out (%s)', (language, label, reason) => {
+    const url = 'https://shop.example/newsletter/unsubscribe?token=abc&x=1';
+    const out = renderNewsletterEmail({
+      subject: 'x',
+      content: textTree('Body {{if missing}}<a href="{{var unsubscribeUrl}}">x</a>{{/if}}'),
+      language,
+      context: { ...baseContext, unsubscribeUrl: url },
+    });
+    expect(out.html).toMatch(new RegExp(`Body[\\s\\S]*${reason}[\\s\\S]*href="${url.replace('?', '\\?').replace('&', '&amp;')}"[^>]*>${label}</a>`));
+    expect(out.text).toContain(reason);
+    expect(out.text).toContain(url);
+  });
+
+  it('adds it to an empty e-mail and leaves one that has it alone', () => {
+    const empty = renderNewsletterEmail({
+      subject: 'x', content: {}, context: baseContext,
+      embeds: { blocks: { newsletter_default_footer: textTree('Stored footer') }, templates: {} },
+    });
+    expect(empty.html).not.toContain('Stored footer');
+    expect(empty.text).not.toContain('Stored footer');
+    expect(empty.html).toContain('>Unsubscribe</a>');
+    const own = renderNewsletterEmail({
+      subject: 'x',
+      content: {
+        root: { props: {} },
+        content: [
+          {
+            type: 'transactional_emails.EmailFooterLegal',
+            props: { id: 'f', text: 'Our shop. <a href="{{var unsubscribeUrl}}">Leave</a>' },
+          },
+        ],
+        zones: {},
+      },
+      context: baseContext,
+    });
+    expect(own.html).toContain('>Leave</a>');
+    expect(own.text).toContain('Our shop. Leave:');
+    expect(own.html).not.toContain('subscribed to our newsletter');
+    expect(own.text).not.toContain('subscribed to our newsletter');
+  });
+
+  it.each([
+    ['en-US', 'this address is subscribed to our newsletter', 'Unsubscribe'],
+    ['pl-PL', 'zapisano ten adres do naszego newslettera', 'Wypisz się'],
+  ])('explains the newsletter subscription in the default footer (%s)', (language, reason, label) => {
+    const out = renderNewsletterEmail({ subject: 'x', content: defaultFooterTree(), language, context: baseContext });
+    for (const part of [out.html, out.text]) {
+      expect(part).toContain(reason);
+      expect(part).not.toMatch(/your account|Twoim koncie/);
+      expect(part.split(baseContext.unsubscribeUrl)).toHaveLength(2);
+    }
+    expect(out.html).toContain(`>${label}</a>`);
+    expect(out.text).toContain(`${label}: ${baseContext.unsubscribeUrl}`);
+  });
+
   it('keeps the shared default footer\'s unsubscribe link, in HTML and in text (#520)', () => {
     // The transactional fix drops this link while `unsubscribeUrl` is empty;
     // newsletter always injects it, so its footer must keep the link.
@@ -77,6 +135,8 @@ describe('renderNewsletterEmail', () => {
       context: baseContext,
     });
     expect(out.html).toContain('href="https://shop.example/newsletter/unsubscribe?token=abc"');
+    expect(out.html).toContain('this address is subscribed to our newsletter');
+    expect(out.text).toContain('this address is subscribed to our newsletter');
     expect(out.html).toContain('>Unsubscribe</a>');
     expect(out.text).toContain('Unsubscribe: https://shop.example/newsletter/unsubscribe?token=abc');
     expect(out.text).not.toContain('<a');
@@ -219,22 +279,22 @@ describe('NewsletterContentService with contributed block renderers', () => {
     },
   };
 
-  it('renders a registered block in HTML and text, with its directives resolved', () => {
+  it('renders a registered block in HTML and text, with its directives resolved', async () => {
     const service = new NewsletterContentService({ blockRenderers: () => badge });
-    const out = service.render({ subject: 'News', content, context });
+    const out = await service.render({ subject: 'News', content, context });
     expect(out.html).toContain('crm-badge:Gold Ada');
     expect(out.text).toContain('crm-badge-text:Gold');
   });
 
-  it('renders nothing of the block when its owner is reported absent', () => {
+  it('renders nothing of the block when its owner is reported absent', async () => {
     const service = new NewsletterContentService({ blockRenderers: () => ({}) });
-    const out = service.render({ subject: 'News', content, context });
+    const out = await service.render({ subject: 'News', content, context });
     expect(out.html).toContain('Hi Ada');
     expect(out.html).not.toContain('crm-badge');
     expect(out.text).not.toContain('crm-badge');
   });
 
-  it('still renders the message when a renderer throws, and reports the block with its owner', () => {
+  it('still renders the message when a renderer throws, and reports the block with its owner', async () => {
     const boom = new Error('boom');
     const onBlockFailure = vi.fn();
     const service = new NewsletterContentService({
@@ -247,14 +307,14 @@ describe('NewsletterContentService with contributed block renderers', () => {
       }),
       onBlockFailure,
     });
-    const out = service.render({ subject: 'News', content, context });
+    const out = await service.render({ subject: 'News', content, context });
     expect(out.html).toContain('Hi Ada');
     expect(out.text).toContain('Hi Ada');
     expect(onBlockFailure).toHaveBeenCalledWith({ block: 'crm.Badge', owner: 'crm', error: boom });
   });
 
-  it('renders as before when constructed with nothing', () => {
-    const out = new NewsletterContentService().render({ subject: 'News', content, context });
+  it('renders as before when constructed with nothing', async () => {
+    const out = await new NewsletterContentService().render({ subject: 'News', content, context });
     expect(out.html).toContain('Hi Ada');
     expect(out.html).not.toContain('crm-badge');
   });

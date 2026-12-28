@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
 import { GROWTH, LINEAR_BOUND, growthRatio } from './linear-time.cases.js';
 import {
   CRAWLER_TEXT_MAX_BYTES,
@@ -8,12 +8,40 @@ import {
   SEO_META_CHANGED_MAX_TARGETS,
   chunkSeoMetaChangedTargets,
   composeCrawlerFile,
+  listingFilterCount,
+  listingHasQuery,
+  listingIsNoindex,
   seoMetaChangedEventSchema,
+  sitemapChannelStatusSchema,
   storefrontCrawlerFilesResponseSchema,
   storefrontCrawlerFilesSchema,
   storefrontRobotsPolicyResponseSchema,
   storefrontRobotsPolicySchema,
+  SEO_DESCRIPTION_DISPLAY_LENGTH,
+  SEO_META_IMPORT_UNDO_DEPTH,
+  SEO_META_SHEET_COLUMNS,
+  SEO_META_SHEET_ROWS_MAX,
+  SEO_META_SHEET_VALUE_COLUMNS,
+  SEO_PRODUCT_FILE_COLUMNS,
+  SEO_TITLE_DISPLAY_LENGTH,
+  seoMetaImportListResponseSchema,
+  seoMetaImportReportSchema,
+  seoMetaImportRevertResponseSchema,
+  type SeoCellCheckAnswer,
+  type SeoColumnFamily,
+  type SeoFileColumn,
+  type SeoMetaImportReport,
+  type SeoMetaOverrideCommandPort,
+  type SeoMetaSheetRow,
+  type SeoProductCellCheck,
+  type SeoMetaOverrideReadPort,
+  type SeoProductMetaOwnValue,
+  type SeoProductMetaWritePort,
+  type SeoProductOverrideRow,
+  type SeoSheetCellOp,
 } from './seo.js';
+import { PRODUCT_FIELD_SCOPE_SETS, type FieldScopeSpec } from './product-scope-model.js';
+import { LISTING_ROBOTS_STATES, LISTING_ROBOTS_VECTORS } from './seo-listing-robots.vectors.js';
 
 /**
  * `specs/144-seo-search-engine-robots/contracts/crawler-policy.md` §1 — what
@@ -627,5 +655,235 @@ describe('chunkSeoMetaChangedTargets', () => {
   it('drops a repeated target, and answers no chunk for none', () => {
     expect(chunkSeoMetaChangedTargets([target(1), { ...target(1) }, target(2)])).toEqual([[target(1), target(2)]]);
     expect(chunkSeoMetaChangedTargets([])).toEqual([]);
+  });
+});
+
+/** `specs/217-sitemap-index/contracts/` — the additive members of T004. */
+describe('sitemap members (spec 217)', () => {
+  const files = { index: true, follow: true, robotsTxtCustom: '', llmsTxtAdditional: '', shop: { name: '' } };
+  it('reads a sitemap address, a null one, and an older backend that sends none', () => {
+    const url = 'https://shop.example.com/sitemap.xml';
+    expect(storefrontCrawlerFilesSchema.parse({ ...files, sitemapUrl: url }).sitemapUrl).toBe(url);
+    expect(storefrontCrawlerFilesSchema.parse({ ...files, sitemapUrl: null }).sitemapUrl).toBeNull();
+    expect(storefrontCrawlerFilesSchema.parse(files).sitemapUrl).toBeUndefined();
+    expect(storefrontCrawlerFilesSchema.safeParse({ ...files, sitemapUrl: 'sitemap.xml' }).success).toBe(false);
+  });
+
+  it('describes a channel whose rebuild failed for a missing source', () => {
+    const row = {
+      generatedAt: null, byteSize: 0, urlCount: 0,
+      salesChannelCode: 'pl', salesChannelName: 'PL', storefrontUrl: 'https://shop.example.com', storefrontUrlSource: 'setting',
+      state: 'failed', advertised: 'yes', lastFailedAt: '2026-12-17T10:00:00.000Z', lastError: 'no source',
+      failureCode: 'source_missing', missingSource: { type: 'widgets', contributorModuleId: 'widget_module' },
+      servedGeneratedAt: null, servedAgeSeconds: null,
+      hostCheck: { state: 'unchecked', configuredHost: 'shop.example.com', seenHost: null, lastMismatchAt: null, lastMatchAt: null },
+      fileCount: 0, indexUrl: 'https://shop.example.com/sitemap.xml', sharedHostWith: [],
+    };
+    expect(sitemapChannelStatusSchema.parse(row)).toEqual(row);
+    expect(sitemapChannelStatusSchema.safeParse({ ...row, state: 'elsewhere' }).success).toBe(false);
+  });
+});
+
+/**
+ * Spec 216 (FR-060; `specs/216-seo-metadata-import-export/contracts/ports.md` §11.1, §11.3,
+ * `contracts/products-csv-seo.md` §1a) — the products file's SEO columns are one table of data, and
+ * the per-cell check of `seo`'s write port is a method of its own.
+ */
+describe('SEO_PRODUCT_FILE_COLUMNS (spec 216, FR-060)', () => {
+  it('holds the five columns of products-csv-seo.md §1a and the two of spec 220, by position', () => {
+    expect(SEO_PRODUCT_FILE_COLUMNS).toEqual([
+      { field: 'title', column: 'seo:title', position: 1, nullCell: 'empty_value', displayLength: SEO_TITLE_DISPLAY_LENGTH },
+      { field: 'description', column: 'seo:description', position: 2, nullCell: 'empty_value', displayLength: SEO_DESCRIPTION_DISPLAY_LENGTH },
+      { field: 'ogTitle', column: 'seo:ogTitle', position: 3, nullCell: 'empty_value' },
+      { field: 'ogDescription', column: 'seo:ogDescription', position: 4, nullCell: 'empty_value' },
+      { field: 'ogImageUrl', column: 'seo:ogImageUrl', position: 5, nullCell: 'empty_value' },
+      { field: 'robots', column: 'seo:robots', position: 6, nullCell: 'not_emptyable' },
+      { field: 'canonical', column: 'seo:canonical', position: 7, nullCell: 'not_emptyable' },
+    ]);
+    expect(SEO_TITLE_DISPLAY_LENGTH).toBe(60);
+    expect(SEO_DESCRIPTION_DISPLAY_LENGTH).toBe(160);
+  });
+
+  it('spells each column as its family, seo:<field>', () => {
+    for (const row of SEO_PRODUCT_FILE_COLUMNS) expect(row.column).toBe(`seo:${row.field}`);
+  });
+
+  it('accepts NULL exactly where the field scope set of the family takes an empty override', () => {
+    const sets: Record<string, FieldScopeSpec> = PRODUCT_FIELD_SCOPE_SETS;
+    for (const row of SEO_PRODUCT_FILE_COLUMNS) {
+      expect(sets[row.column], row.column).toBeDefined();
+      expect(row.nullCell === 'empty_value', row.column).toBe(sets[row.column]!.emptyable);
+    }
+  });
+
+  it('is typed as rows, not as a literal tuple, so a row added later changes no type', () => {
+    expectTypeOf(SEO_PRODUCT_FILE_COLUMNS).toEqualTypeOf<readonly SeoFileColumn[]>();
+    expectTypeOf<(typeof SEO_PRODUCT_FILE_COLUMNS)[number]['field']>().toEqualTypeOf<string>();
+    const later: SeoFileColumn = { field: 'later', column: 'seo:later', position: 8, nullCell: 'not_emptyable' };
+    expect([...SEO_PRODUCT_FILE_COLUMNS, later]).toHaveLength(8);
+  });
+
+  it('SeoColumnFamily is open: any seo:<x> is one, a bare field is not', () => {
+    const family: SeoColumnFamily = 'seo:anything';
+    expect(family).toBe('seo:anything');
+    // @ts-expect-error — a family carries the seo: prefix.
+    const bare: SeoColumnFamily = 'title';
+    expect(bare).toBe('title');
+  });
+});
+
+describe('SeoProductMetaWritePort.checkCells (spec 216, ports.md §11.3)', () => {
+  it('takes product cells and answers one outcome per cell, its refusal code a plain string', async () => {
+    const cell: SeoProductCellCheck = { productId: 'p', scope: { level: 'global' }, field: 'robots', op: { op: 'set', value: 'x' } };
+    const answers: SeoCellCheckAnswer[] = [{ ok: true, op: { op: 'set', value: 'x' } }, { ok: false, code: 'a_code_spec_220_adds' }];
+    const port = {
+      readWithin: async () => ({}),
+      applyWithin: async () => ({ before: {}, after: {} }),
+      checkCells: async (input: { cells: readonly SeoProductCellCheck[] }) => answers.slice(0, input.cells.length),
+    } satisfies SeoProductMetaWritePort;
+    expectTypeOf<Parameters<SeoProductMetaWritePort['checkCells']>[0]>().toEqualTypeOf<{ cells: readonly SeoProductCellCheck[] }>();
+    expectTypeOf<ReturnType<SeoProductMetaWritePort['checkCells']>>().toEqualTypeOf<Promise<SeoCellCheckAnswer[]>>();
+    expectTypeOf<Extract<SeoCellCheckAnswer, { ok: false }>['code']>().toEqualTypeOf<string>();
+    expect(await port.checkCells({ cells: [cell, cell] })).toEqual(answers);
+  });
+});
+
+/**
+ * Spec 216 (`contracts/ports.md` §1; T038) — the read port of the override aggregate, products half:
+ * `listProductOverrides` pages every product override row, its values keyed by the projection key
+ * as stored (open, so a later column's value is listed with no type change). `exportSheetRows`
+ * arrives with the sheet.
+ */
+describe('SeoMetaOverrideReadPort.listProductOverrides (spec 216, ports.md §1)', () => {
+  it('pages SeoProductOverrideRow records whose values are an open record', async () => {
+    const row: SeoProductOverrideRow = {
+      productId: 'p',
+      channelId: null,
+      languageCode: null,
+      values: { title: { own: 'T' }, description: { own: { empty: true } }, keywords: { own: 'drill' } },
+    };
+    const port = {
+      listProductOverrides: async (cursor: string | null, limit: number) => ({ rows: cursor === null && limit > 0 ? [row] : [], next: null }),
+      exportSheetRows: async () => ({ rows: [], next: null }),
+    } satisfies SeoMetaOverrideReadPort;
+    expect(await port.listProductOverrides(null, 500)).toEqual({ rows: [row], next: null });
+    expectTypeOf<SeoProductOverrideRow['values']>().toEqualTypeOf<Readonly<Record<string, SeoProductMetaOwnValue>>>();
+    expectTypeOf<keyof SeoMetaOverrideReadPort>().toEqualTypeOf<'listProductOverrides' | 'exportSheetRows'>();
+  });
+});
+
+describe('the SEO metadata sheet (spec 216, seo-meta-sheet.md §2, §2a)', () => {
+  it('bounds a file and the undo history', () => {
+    expect(SEO_META_SHEET_ROWS_MAX).toBe(50_000);
+    expect(SEO_META_IMPORT_UNDO_DEPTH).toBe(20);
+  });
+
+  it('holds the value columns after the identity columns, NULL refused in each', () => {
+    expect(SEO_META_SHEET_VALUE_COLUMNS).toEqual([
+      { field: 'title', column: 'title', position: 5, nullCell: 'not_emptyable', displayLength: SEO_TITLE_DISPLAY_LENGTH },
+      { field: 'description', column: 'description', position: 6, nullCell: 'not_emptyable', displayLength: SEO_DESCRIPTION_DISPLAY_LENGTH },
+      { field: 'ogTitle', column: 'ogTitle', position: 7, nullCell: 'not_emptyable' },
+      { field: 'ogDescription', column: 'ogDescription', position: 8, nullCell: 'not_emptyable' },
+      { field: 'ogImageUrl', column: 'ogImageUrl', position: 9, nullCell: 'not_emptyable' },
+      { field: 'robots', column: 'robots', position: 10, nullCell: 'not_emptyable' },
+      { field: 'canonical', column: 'canonical', position: 11, nullCell: 'not_emptyable' },
+    ]);
+    expectTypeOf<SeoSheetCellOp['op']>().toEqualTypeOf<'set' | 'inherit'>();
+    expect(SEO_META_SHEET_COLUMNS).toEqual([
+      'entity_type', 'id', 'key', 'language', 'title', 'description', 'ogTitle', 'ogDescription', 'ogImageUrl', 'robots', 'canonical',
+    ]);
+    expectTypeOf(SEO_META_SHEET_VALUE_COLUMNS).toEqualTypeOf<readonly SeoFileColumn[]>();
+    expectTypeOf(SEO_META_SHEET_COLUMNS).toEqualTypeOf<readonly string[]>();
+  });
+
+  const outcomes = { created: 1, updated: 0, removed: 0, unchanged: 0, refused: 0 };
+  const id = '21600000-0000-4000-8000-000000000001';
+
+  it('the report requires importId, and its positions are 0-based indexes', () => {
+    const report: SeoMetaImportReport = {
+      dryRun: true,
+      outcomes,
+      importId: null,
+      errors: [{ index: 0, code: 'not_found' }],
+      fieldErrors: [{ index: 1, column: 'title', code: 'too_long' }],
+      warnings: [
+        { kind: 'seo_display_length', column: 'title', limit: 60, rows: 1, firstIndexes: [0] },
+        { kind: 'language_not_offered', language: 'de-DE', rows: 2 },
+        { kind: 'key_differs', index: 0 },
+      ],
+    };
+    expect(seoMetaImportReportSchema.parse(report)).toEqual(report);
+    const { importId: _importId, ...withoutId } = report;
+    expect(seoMetaImportReportSchema.safeParse(withoutId).success).toBe(false);
+    expect(seoMetaImportReportSchema.safeParse({ ...report, errors: [{ index: -1, code: 'x' }] }).success).toBe(false);
+  });
+
+  it('the list and the undo answers parse', () => {
+    const listed = {
+      id, createdAt: '2026-12-23T10:00:00.000Z', fileName: null, importedByAdminUserId: id, importedByName: null,
+      counts: outcomes, revertible: true, undoStatus: 'none', revertedAt: null,
+    };
+    expect(seoMetaImportListResponseSchema.parse({ data: [listed] })).toEqual({ data: [listed] });
+    const undo = {
+      reverted: 1, conflictCount: 1, undoStatus: 'partially_reverted',
+      conflicts: [{ entityType: 'category', entityId: id, key: 'drills', language: 'pl-PL', reason: 'changed_since_operation' }],
+    };
+    expect(seoMetaImportRevertResponseSchema.parse({ data: undo })).toEqual({ data: undo });
+  });
+
+  it('the port takes the row identity as the file wrote it', async () => {
+    const port = {
+      importOverrides: async (rows, options) => ({
+        dryRun: options.dryRun, outcomes: { ...outcomes, created: rows.length }, importId: null, errors: [], fieldErrors: [], warnings: [],
+      }),
+    } satisfies SeoMetaOverrideCommandPort;
+    const row: SeoMetaSheetRow = { entityType: 'anything', language: 'x', cells: { title: { op: 'set', value: 'T' }, robots: { op: 'inherit' } } };
+    expect((await port.importOverrides([row], { dryRun: true })).outcomes.created).toBe(1);
+  });
+});
+
+/** `specs/218-filter-landing-pages/contracts/seo-listing-robots.md` §2 and §3. */
+describe('the robots policy of filtered listings', () => {
+  const base = { index: true, follow: true };
+
+  it('is an optional member of the robots policy, and an unknown member of it is dropped', () => {
+    expect(storefrontRobotsPolicySchema.parse(base)).toEqual(base);
+    expect(storefrontRobotsPolicySchema.parse({ ...base, listings: { noindexFromFilterCount: 2, later: 1 } })).toEqual({
+      ...base,
+      listings: { noindexFromFilterCount: 2 },
+    });
+    expect(storefrontRobotsPolicySchema.parse({ ...base, listings: { noindexFromFilterCount: null } }).listings).toEqual({
+      noindexFromFilterCount: null,
+    });
+  });
+
+  it.each([[0], [-1], [1.5], ['2'], [undefined]])('refuses a threshold of %j', (noindexFromFilterCount) => {
+    expect(storefrontRobotsPolicySchema.safeParse({ ...base, listings: { noindexFromFilterCount } }).success).toBe(false);
+  });
+
+  const inputOf = (search: Readonly<Record<string, string | readonly string[]>>) => ({
+    attributeFilters: Object.fromEntries(
+      Object.entries(search).flatMap(([name, value]) => {
+        const key = /^filter\[attr\.([^\]]+)\]$/.exec(name)?.[1];
+        return key === undefined ? [] : [[key, typeof value === 'string' ? [value] : value]];
+      }),
+    ),
+    hasPriceBound: 'minPrice' in search || 'maxPrice' in search,
+    q: search['q'],
+  });
+
+  it.each(LISTING_ROBOTS_STATES)('counts the filters and reads the query of $name', ({ search, filterCount, hasQuery }) => {
+    expect(listingFilterCount(inputOf(search))).toBe(filterCount);
+    expect(listingHasQuery(search['q'])).toBe(hasQuery);
+  });
+
+  it.each(LISTING_ROBOTS_VECTORS)('$name → $noindex', ({ surface, state, policy, noindex }) => {
+    expect(listingIsNoindex({ surface, ...inputOf(state.search) }, policy)).toBe(noindex);
+  });
+
+  it('follows whatever threshold the policy names', () => {
+    const one = { surface: 'category', attributeFilters: { color: ['red'] }, hasPriceBound: false, q: undefined } as const;
+    expect(listingIsNoindex(one, { noindexFromFilterCount: 1 })).toBe(true);
+    expect(listingIsNoindex(one, { noindexFromFilterCount: 3 })).toBe(false);
   });
 });

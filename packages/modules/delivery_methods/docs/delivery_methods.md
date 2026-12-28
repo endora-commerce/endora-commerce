@@ -147,7 +147,9 @@ platform's sales-channel membership service.
 
 A `delivery_methods` row carries: `code` (unique), `adapter` (registry key),
 per-language `name` (default + overrides), `cost` + `currency` (the `price`
-surcharge added to the order total), `status` (`active`/`inactive`),
+the buyer pays, a gross amount added to the order total; the VAT in it follows
+the goods, see *VAT on the delivery and the payment surcharge* in the orders
+documentation), `status` (`active`/`inactive`),
 `statusOnSuccess` / `statusOnFailure` (Order-status references applied when
 shipment generation succeeds/fails). There is **no** `statusOnPending` and no
 `kind` column — a shipping method is identified by its `adapter` alone.

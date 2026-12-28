@@ -1,13 +1,16 @@
 'use client';
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { PaymentMethodSummary } from '../../lib/api/methods';
 import { resolvePaymentMethodRenderer } from '../../lib/payment-renderers/registry';
 import {
   filterPaymentMethodsForApplePaySupport,
   isApplePayAvailable,
+  isApplePayMethodCode,
 } from '../../lib/apple-pay';
 import { useTranslator } from '../../lib/i18n/translation-overrides';
+
+export const PAYMENT_OPTIONS_CHANGED = 'checkout-payment-options-changed';
 
 /**
  * Checkout "Payment methods" section (feature 034, US2). Renders each eligible
@@ -30,21 +33,30 @@ export function PaymentMethods({
   currency,
   preferredId,
   locale,
+  pricesNet,
 }: {
   methods: PaymentMethodSummary[];
   currency?: string | undefined;
   /** Feature 039 — pre-select this method (the resolved default) when present. */
   preferredId?: string | null;
   locale?: string | undefined;
+  /** The buyer sees net prices, so a surcharge, which is gross, says so (issue #904). */
+  pricesNet?: boolean;
 }): ReactNode {
   // Hide Apple Pay until client confirms support (avoids showing it on Chrome/Android).
-  const [visibleMethods, setVisibleMethods] = useState(() =>
-    filterPaymentMethodsForApplePaySupport(methods, false),
-  );
+  const [applePaySupported, setApplePaySupported] = useState(false);
+  const fieldset = useRef<HTMLFieldSetElement>(null);
+  useEffect(() => {
+    setApplePaySupported(isApplePayAvailable());
+  }, [methods]);
+  const visibleMethods = filterPaymentMethodsForApplePaySupport(methods, applePaySupported);
 
   useEffect(() => {
-    setVisibleMethods(filterPaymentMethodsForApplePaySupport(methods, isApplePayAvailable()));
-  }, [methods]);
+    // The browser may now have a preselected option without a radio change event.
+    if (applePaySupported && methods.some((method) => isApplePayMethodCode(method.code))) {
+      fieldset.current?.dispatchEvent(new Event(PAYMENT_OPTIONS_CHANGED, { bubbles: true }));
+    }
+  }, [applePaySupported, methods]);
 
   const t = useTranslator(locale ?? 'en-US');
 
@@ -54,7 +66,7 @@ export function PaymentMethods({
   const selectedIdx = preferredIdx >= 0 ? preferredIdx : 0;
 
   return (
-    <fieldset className="b2b-auth__form border-0 p-0">
+    <fieldset ref={fieldset} className="b2b-auth__form border-0 p-0">
       <legend className="font-semibold">{t('commerce.checkout.paymentMethod')}</legend>
       {visibleMethods.length === 0 ? (
         <p className="muted">{t('checkout.payment.none')}</p>
@@ -68,6 +80,7 @@ export function PaymentMethods({
               defaultChecked={i === selectedIdx}
               currency={currency}
               locale={locale}
+              {...(pricesNet ? { pricesNet } : {})}
             />
           );
         })

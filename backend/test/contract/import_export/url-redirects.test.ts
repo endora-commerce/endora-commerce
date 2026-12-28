@@ -109,6 +109,35 @@ describe('Import/Export — url-redirects (213 T078)', () => {
     expect(dryRun.json().data.importId).toBeUndefined();
   });
 
+  it('imports a two-column list of old and new addresses, and names the column a bare key needs (issue #3129)', async () => {
+    const csv = `source,target\n/two-${tag}/a,/two-${tag}/new\n/two-${tag}/b,SKU-1\n`;
+    const checked = await importFile(csv, ADMIN, '?dryRun=true&fileName=two.csv');
+    expect(checked.statusCode, checked.body).toBe(200);
+    const { summary, rows } = checked.json().data as { summary: Record<string, number>; rows: Array<{ rowNumber: number; code: string; message: string }> };
+    expect(summary).toMatchObject({ created: 1, refused: 1 });
+    expect(rows).toEqual([expect.objectContaining({ rowNumber: 3, code: 'TARGET_TYPE_REQUIRED' })]);
+    for (const word of ['target_type', 'path', 'url', 'product', 'category']) expect(rows[0]?.message).toContain(word);
+  });
+
+  it('names the query column for an address whose query does not fit it (issue #3362)', async () => {
+    const csv = [
+      'source,target,query',
+      `/query-${tag}/a.php?id=7,/x,`,
+      `/query-${tag}/b,/x,match`,
+      `/query-${tag}/c.php?id=7,/x,match`,
+    ].join('\n');
+    const checked = await importFile(csv, ADMIN, '?dryRun=true&fileName=query.csv');
+    expect(checked.statusCode, checked.body).toBe(200);
+    const { summary, rows } = checked.json().data as { summary: Record<string, number>; rows: Array<{ rowNumber: number; code: string; message: string }> };
+    expect(summary).toMatchObject({ created: 1, refused: 2 });
+    expect(rows.map((row) => [row.rowNumber, row.code])).toEqual([
+      [2, 'URL_REDIRECT_SOURCE_INVALID'],
+      [3, 'URL_REDIRECT_SOURCE_INVALID'],
+    ]);
+    expect(rows[0]?.message).toContain('Write match in the query column');
+    expect(rows[1]?.message).toContain('The query column says match');
+  });
+
   it('applies a file as one import, lists it and undoes it', async () => {
     const csv = [
       'channel,source,target_type,target,status,note',

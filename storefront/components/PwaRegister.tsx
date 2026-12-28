@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslator } from '../lib/i18n/translation-overrides';
+import { reloadOnUpdate } from '../lib/pwa/reload-on-update';
 
 /**
  * Registers the storefront service worker (feature 046) and surfaces a
@@ -14,11 +15,18 @@ import { useTranslator } from '../lib/i18n/translation-overrides';
  * Update flow: the SW does NOT `skipWaiting` on its own; when a new worker
  * reaches the `waiting` state we show the prompt, and only on the user's click
  * do we post `pwa:skip-waiting` and reload — so an update never discards
- * in-progress work mid-task (FR-028).
+ * in-progress work mid-task (FR-028). The first worker a browser gets takes the
+ * page over without a reload (`reloadOnUpdate`).
  */
 export function PwaRegister({ locale }: { locale: string }): React.ReactElement | null {
   const t = useTranslator(locale);
   const [waiting, setWaiting] = useState<ServiceWorker | null>(null);
+  const accepted = useRef(false);
+
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return undefined;
+    return reloadOnUpdate(navigator.serviceWorker, () => window.location.reload(), () => accepted.current);
+  }, []);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -26,7 +34,6 @@ export function PwaRegister({ locale }: { locale: string }): React.ReactElement 
     if (process.env.NODE_ENV === 'development') return;
 
     const version = process.env['NEXT_PUBLIC_BUILD_ID'] ?? 'v1';
-    let reloading = false;
 
     navigator.serviceWorker
       .register(`/service-worker.js?v=${encodeURIComponent(version)}`)
@@ -45,12 +52,6 @@ export function PwaRegister({ locale }: { locale: string }): React.ReactElement 
       .catch(() => {
         // Swallow — the user gets the non-PWA experience.
       });
-
-    navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (reloading) return;
-      reloading = true;
-      window.location.reload();
-    });
   }, []);
 
   if (!waiting) return null;
@@ -67,6 +68,7 @@ export function PwaRegister({ locale }: { locale: string }): React.ReactElement 
         type="button"
         className="ml-[12px] underline"
         onClick={() => {
+          accepted.current = true;
           waiting.postMessage({ type: 'pwa:skip-waiting' });
         }}
       >

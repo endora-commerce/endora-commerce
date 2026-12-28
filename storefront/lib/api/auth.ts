@@ -83,6 +83,8 @@ export async function verifyEmail(
   return result.data!;
 }
 
+// A backend before 0.117.0 names the merge `cartMerge`; every sign-in below reads both.
+
 export interface LoginCustomerPayload {
   email: string;
   password: string;
@@ -92,7 +94,7 @@ export type LoginCustomerResult =
   | {
       status: 'authenticated';
       sessionCookieValue: string | null;
-      cartMerge: CartMergeOutcomePublic | null;
+      basketMerge: CartMergeOutcomePublic | null;
     }
   | { status: 'mfaRequired'; challengeId: string }
   | { status: 'mfaSetupRequired'; setupTicket: string };
@@ -122,7 +124,7 @@ export async function loginCustomer(
   return {
     status: 'authenticated',
     sessionCookieValue: pickSessionCookie(result.setCookie),
-    cartMerge: data.cartMerge ?? null,
+    basketMerge: data.basketMerge ?? data.cartMerge ?? null,
   };
 }
 
@@ -136,7 +138,7 @@ export async function loginCustomer(
 export async function verifyCustomerMfa(
   payload: { challengeId: string; code: string },
   ctx?: RequestContext,
-): Promise<{ sessionCookieValue: string | null; cartMerge: CartMergeOutcomePublic | null }> {
+): Promise<{ sessionCookieValue: string | null; basketMerge: CartMergeOutcomePublic | null }> {
   const result = await apiMutate<MfaVerifyResponse['data']>({
     method: 'POST',
     path: '/api/v1/auth/customer/mfa/verify',
@@ -147,7 +149,7 @@ export async function verifyCustomerMfa(
   await rememberKnownDevice(result.setCookie);
   return {
     sessionCookieValue: pickSessionCookie(result.setCookie),
-    cartMerge: result.data?.cartMerge ?? null,
+    basketMerge: result.data?.basketMerge ?? result.data?.cartMerge ?? null,
   };
 }
 
@@ -163,6 +165,8 @@ export interface RegisterStandaloneCustomerResult {
   customerAccount: { id: string; email: string; organizationId: string | null };
   /** Auto-login session cookie value (the backend logs the new account straight in). */
   sessionCookieValue: string | null;
+  /** What became of the signed-out basket, as at a sign-in. */
+  basketMerge: CartMergeOutcomePublic | null;
 }
 
 /**
@@ -176,15 +180,19 @@ export async function registerStandaloneCustomer(
 ): Promise<RegisterStandaloneCustomerResult> {
   const result = await apiMutate<{
     customerAccount: { id: string; email: string; organizationId: string | null };
+    basketMerge?: CartMergeOutcomePublic;
   }>({
     method: 'POST',
     path: '/api/v1/customers/register',
     body: payload,
+    // The signed-out basket and comparison, which the new account takes over (issue #3096).
+    rawCookieHeader: await signInCookieHeader(),
     ...(ctx ? { ctx } : {}),
   });
   return {
     customerAccount: result.data!.customerAccount,
     sessionCookieValue: pickSessionCookie(result.setCookie),
+    basketMerge: result.data!.basketMerge ?? null,
   };
 }
 

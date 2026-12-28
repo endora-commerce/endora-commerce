@@ -40,6 +40,8 @@ zabezpieczenia cyklu życia chroniące platformę przed danymi bez kanału.
   `isPublic`, która ukrywała ceny także przed zalogowanymi klientami, została wycofana na jego
   rzecz.
 
+- **Adres sklepu** — ustawienie kanału `sales_channels.storefront_url`, czyli adres, pod którym odpowiada sklep tego kanału; kanał bez niego korzysta z `STOREFRONT_BASE_URL`. Od tego adresu zaczynają się linki do sklepu w e-mailach, dokumentach, feedach produktowych i przekierowaniach, razem z jego ścieżką, jeśli ją ma; wartość, która nie jest adresem `http(s)`, liczy się dla nich jak pusta i trafia do logu jako ostrzeżenie. E-mail z fakturą korzysta z własnego ustawienia `invoices.storefront_base_url`. Podgląd `robots.txt` na ekranie SEO i mapa witryny używają samej domeny z tego adresu: każdy adres w mapie witryny kanału leży pod tym adresem, a `robots.txt` wskazuje mapę właśnie tam. Kanał bez obu adresów nie udostępnia mapy witryny — `/sitemap.xml` odpowiada „nie znaleziono”, a `robots.txt` nie wskazuje żadnej mapy.
+
 - **Dostęp klientów** — organizacje obsługiwane przez kanał (przypisanie `organization`) to kanały,
   w których członkowie danej organizacji mogą się logować i kupować. Brak przypisania oznacza brak
   dostępu.
@@ -92,7 +94,8 @@ tak jak dotąd.
 Kilka tras pozostaje dostępnych w każdym aktywnym kanale, bo wywołujący nie jest kupującym w tym
 sklepie albo musi do nich dotrzeć, żeby nim zostać: logowanie, wylogowanie, reset hasła, weryfikacja
 adresu e-mail, rejestracja firmy, zaproszenia, odczyty tożsamości kanału, konfiguracja języków,
-polityka robotów, feedy produktowe i linki newslettera w wiadomościach e-mail. Nie należy do nich
+adres bloga, polityka robotów, ustawienia manifestu aplikacji webowej wraz z jej ikonami, informacja,
+czy linki są ładowane z wyprzedzeniem, feedy produktowe i linki newslettera w wiadomościach e-mail. Nie należy do nich
 samodzielna rejestracja klienta indywidualnego (B2C): od razu loguje nowe konto, więc w sklepie
 zamkniętym dla niezalogowanych odwiedzających jest odrzucana.
 

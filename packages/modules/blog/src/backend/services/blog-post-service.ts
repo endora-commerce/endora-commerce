@@ -23,6 +23,7 @@ import { assertLinkableAsset, assertLinkableContentAssets, type LinkableAssetRea
 import { assertContentBlockCss } from './block-css-guard.js';
 import { assertSlugAvailable } from './blog-slug-collision.js';
 import type { BlogCacheService } from './blog-cache.js';
+import { writeAndReport, type BlogContentChanged } from './blog-content-events.js';
 
 type PostRow = {
   id: string;
@@ -81,6 +82,8 @@ export class BlogPostService {
     private readonly assets?: LinkableAssetReader,
     /** Feature 171 (US7) — the administrators a post can name as its author. */
     private readonly authors?: BlogAuthors,
+    /** Spec 217 — told, once a write committed, which channels' blog it changed. */
+    private readonly contentChanged?: BlogContentChanged,
   ) {}
 
   // ────────────────────────────────────────────────────────────────────
@@ -171,7 +174,7 @@ export class BlogPostService {
     if (input.content) assertContentBlockCss(input.content);
     if (input.authorAdminUserId) await this.assertAuthor(input.authorAdminUserId);
 
-    return em.transactional(async (tx) => {
+    return this.write(em, id, async (tx) => {
       // Slug-collision guard runs first so we don't pollute the post row
       // when the slug is already taken.
       await assertSlugAvailable(tx, {
@@ -259,7 +262,7 @@ export class BlogPostService {
 
   async patch(id: string, input: PatchBlogPostRequest): Promise<BlogPostDetail> {
     const em = this.emFactory();
-    return em.transactional(async (tx) => {
+    return this.write(em, id, async (tx) => {
       const existing = await this.findRow(tx, id);
       if (!existing) {
         throw new HttpError(404, ERROR_CODES.BLOG_POST_NOT_FOUND, 'Blog post not found.');
@@ -382,7 +385,7 @@ export class BlogPostService {
     input: PutBlogPostContentRequest,
   ): Promise<BlogPostDetail> {
     const em = this.emFactory();
-    return em.transactional(async (tx) => {
+    return this.write(em, id, async (tx) => {
       const existing = await this.findRow(tx, id);
       if (!existing) {
         throw new HttpError(404, ERROR_CODES.BLOG_POST_NOT_FOUND, 'Blog post not found.');
@@ -410,7 +413,7 @@ export class BlogPostService {
 
   async setTags(id: string, tagIds: string[], version: number): Promise<BlogPostDetail> {
     const em = this.emFactory();
-    return em.transactional(async (tx) => {
+    return this.write(em, id, async (tx) => {
       const existing = await this.findRow(tx, id);
       if (!existing) {
         throw new HttpError(404, ERROR_CODES.BLOG_POST_NOT_FOUND, 'Blog post not found.');
@@ -440,7 +443,7 @@ export class BlogPostService {
       );
     }
     const em = this.emFactory();
-    return em.transactional(async (tx) => {
+    return this.write(em, id, async (tx) => {
       const existing = await this.findRow(tx, id);
       if (!existing) {
         throw new HttpError(404, ERROR_CODES.BLOG_POST_NOT_FOUND, 'Blog post not found.');
@@ -473,7 +476,7 @@ export class BlogPostService {
     version: number,
   ): Promise<BlogPostDetail> {
     const em = this.emFactory();
-    return em.transactional(async (tx) => {
+    return this.write(em, id, async (tx) => {
       const existing = await this.findRow(tx, id);
       if (!existing) {
         throw new HttpError(404, ERROR_CODES.BLOG_POST_NOT_FOUND, 'Blog post not found.');
@@ -514,7 +517,7 @@ export class BlogPostService {
 
   async softDelete(id: string, version: number): Promise<{ detachedFromParents: string[] }> {
     const em = this.emFactory();
-    return em.transactional(async (tx) => {
+    return this.write(em, id, async (tx) => {
       const existing = await this.findRow(tx, id);
       if (!existing) {
         throw new HttpError(404, ERROR_CODES.BLOG_POST_NOT_FOUND, 'Blog post not found.');
@@ -583,7 +586,7 @@ export class BlogPostService {
     opts: { setPublishedAt: boolean },
   ): Promise<BlogPostDetail> {
     const em = this.emFactory();
-    const detail = await em.transactional(async (tx) => {
+    const detail = await this.write(em, id, async (tx) => {
       const existing = await this.findRow(tx, id);
       if (!existing) {
         throw new HttpError(404, ERROR_CODES.BLOG_POST_NOT_FOUND, 'Blog post not found.');
@@ -611,6 +614,15 @@ export class BlogPostService {
     // the blog list. Publishing is exactly the transition users report here.
     await this.invalidateCacheForPost(detail.slug, detail.slug);
     return detail;
+  }
+
+  /** One post's write in a transaction, reported with the post's channels before and after it (217). */
+  private write<T>(em: EntityManager, id: string, fn: (tx: EntityManager) => Promise<T>): Promise<T> {
+    return writeAndReport(
+      em,
+      { channelsOf: async (tx) => (isUuidShape(id) ? this.loadChannelIds(tx, id) : []), changed: this.contentChanged },
+      fn,
+    );
   }
 
   private async findRow(em: EntityManager, id: string): Promise<PostRow | null> {

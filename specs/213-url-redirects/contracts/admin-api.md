@@ -279,7 +279,7 @@ Promotion is `POST /rules` with `notFoundEntryId` (research R-10).
 | `POST /test-runs/live` | `url_redirects:write` | `url_redirect.test_run.create` — body `{ channelId, baseUrl, rows }`; answers `202` with the run id |
 | `GET /test-runs`, `GET /test-runs/:id`, `GET /test-runs/:id/results.csv` | `url_redirects:read` | — live runs only; every cell of `results.csv` through `csvCell` (remote `final_url` and hop URLs included) |
 | `POST /test-runs/:id/cancel` | `url_redirects:write` | `url_redirect.test_run.cancel` |
-| `GET /channels` | `url_redirects:read` | — per channel: revision, compiled at, counts, warnings (the compile warnings of data-model.md, `automatic_overflow` included), limits used. Each warning is `{ ruleId, code, sourceDisplay, languageCode }`: the rule's source as written and its language (`null` for a raw-path rule), read from the rule as stored now, so the screen names the rule without a second request (designer review S12); all three are `null` on a channel-level warning, and `sourceDisplay` and `languageCode` are `null` for a rule deleted since the compile |
+| `GET /channels` | `url_redirects:read` | — per channel: revision, compiled at, counts, warnings (the compile warnings of data-model.md, `automatic_overflow` included), limits used, and `failedSince`, since when the compile fails after its retries (`null` once one succeeds, T150). Each warning is `{ ruleId, code, sourceDisplay, languageCode }`: the rule's source as written and its language (`null` for a raw-path rule), read from the rule as stored now, so the screen names the rule without a second request (designer review S12); all three are `null` on a channel-level warning, and `sourceDisplay` and `languageCode` are `null` for a rule deleted since the compile |
 
 The two routes are separate so each `requireAdmin` is a literal the permission inventory reads.
 
@@ -301,7 +301,7 @@ show the author.
 | --- | --- | --- |
 | `URL_REDIRECT_RULE_NOT_FOUND` | 404 | unknown rule id, or an id that is not a UUID (`details.ruleId`) |
 | `URL_REDIRECT_SOURCE_INVALID` | 422 | empty, `/`, not a path, too long, `.`/`..` segments, invalid encoding |
-| `URL_REDIRECT_SOURCE_PROTECTED` | 422 | technical address or reserved storefront area (`details.segment`) |
+| `URL_REDIRECT_SOURCE_PROTECTED` | 422 | technical address, or a protected or reserved storefront area, behind a language prefix too (`details.segment`) |
 | `URL_REDIRECT_SOURCE_TAKEN` | 409 | same natural key exists (`details.ruleId`) |
 | `URL_REDIRECT_SOURCE_CASE_VARIANT` | 422 | another rule in force — stored, or saved or enabled in the same write — differs only in the case of its source, and a channel the rule covers is case-insensitive (owner ruling OD-2) (`details.ruleId`, `details.sourcePath` of that rule, `details.salesChannelIds` the case-insensitive channels) |
 | `URL_REDIRECT_CASE_VARIANTS_EXIST` | 422 | a settings write would turn `url_redirects.case_sensitive` off on a channel whose rules in force differ only in case (owner ruling OD-2); answered by the settings route through the module's setting validator (`details.settingCode`, `details.salesChannelIds`, `details.groups`: `[{ salesChannelId, languageCode, matchType, sourcePathFolded, rules: [{ id, sourcePath }] }]`) |
@@ -334,7 +334,9 @@ consulted only on a would-be 404 and cannot hide the live page, research R-20 §
 research R-12 step 6), `LAZY_RULE_BEHIND_LANGUAGE_REDIRECT` (a rule with no language and an
 unprefixed source that the compile can only put in the lazy tier, on a channel whose default
 language is prefixed: the language redirect answers the address first, so the rule never applies;
-`details.salesChannelId`, `details.prefixedSource`, `details.languageCode`; T153, ruling 2 on #2750).
+`details.salesChannelId`, `details.prefixedSource`, `details.languageCode`; T153, ruling 2 on #2750), `TARGET_REPEATS_LANGUAGE_PREFIX` (a language
+rule's path target that already starts with a language prefix, on a channel that adds the rule's own;
+`details.salesChannelId`, `details.targetPath`, `details.languageCode`; #3263).
 
 **Restricted administrators**: `targetLabel` is present only when the caller may see the entity
 under its owner's admin read rule (§1, T159);

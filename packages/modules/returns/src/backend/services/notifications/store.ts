@@ -1,4 +1,6 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
+import { creditDebtOf } from '../../domain/credit-debt.js';
+import { Refund } from '../../entities/refund.entity.js';
 import { ReturnCase } from '../../entities/return-case.entity.js';
 import { ReturnCaseComment } from '../../entities/return-case-comment.entity.js';
 import { ReturnCaseItem } from '../../entities/return-case-item.entity.js';
@@ -20,6 +22,7 @@ export function createNotificationStore(emFactory: () => EntityManager): Notific
       const rc = await em.findOne(ReturnCase, { id: returnCaseId });
       if (!rc) return null;
       const items = await em.find(ReturnCaseItem, { returnCaseId }, { orderBy: { id: 'asc' } });
+      const refund = rc.resolutionType ? await em.findOne(Refund, { returnCaseId }) : null;
       return {
         id: rc.id,
         rmaNumber: rc.rmaNumber ?? null,
@@ -34,6 +37,16 @@ export function createNotificationStore(emFactory: () => EntityManager): Notific
         contact: rc.contact ? { name: rc.contact.name, email: rc.contact.email } : null,
         personalDataErasedAt: rc.personalDataErasedAt ?? null,
         trackingVersion: rc.trackingVersion ?? null,
+        settlement: rc.resolutionType
+          ? {
+              resolutionType: rc.resolutionType,
+              currency: rc.currency,
+              total: rc.totalRefundAmount,
+              creditDebt: creditDebtOf(refund),
+              withheld: items.flatMap((it) => (it.deductionAmount != null ? [it.deductionAmount] : [])),
+            }
+          : null,
+        language: rc.language ?? null,
       };
     },
     async loadGuestVerification(verificationId) {
@@ -43,6 +56,7 @@ export function createNotificationStore(emFactory: () => EntityManager): Notific
         id: row.id,
         salesChannelId: row.salesChannelId,
         email: row.email,
+        language: row.language,
         linkExpiresAt: row.linkExpiresAt,
         redeemedAt: row.redeemedAt ?? null,
       };

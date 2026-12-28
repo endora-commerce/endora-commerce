@@ -64,17 +64,19 @@ const VALUE_KINDS: ReadonlySet<SpecifierKind> = new Set<SpecifierKind>([
 describe('the production composition root and the module packages', () => {
   const source = readFileSync(COMPOSITION, 'utf8');
   const key = relative(REPO_ROOT, COMPOSITION);
-  const specifiers = namedSpecifiers(source, key).filter((specifier) =>
-    specifier.text.startsWith(MODULE_PACKAGE_PREFIX),
-  );
+  const every = namedSpecifiers(source, key);
+  const specifiers = every.filter((specifier) => specifier.text.startsWith(MODULE_PACKAGE_PREFIX));
 
   it('reads the file it is about', () => {
-    // The population is defined by the presence of the thing being checked, so
-    // an empty read passes vacuously. `composition.ts` reaches module packages
-    // for types by the score and will go on doing so until T118; zero reaches
-    // of any kind means the file moved, was renamed, or stopped parsing.
-    expect(specifiers.length, `${key} names no ${MODULE_PACKAGE_PREFIX}* specifier at all`)
-      .toBeGreaterThan(0);
+    // An empty read passes vacuously, so the reader has to find what the file is bound to name: the
+    // platform's composition. Zero means the file moved, was renamed, or stopped parsing.
+    expect(every.map((specifier) => specifier.text)).toContain('@endora-commerce/platform/composition');
+  });
+
+  it('names no module package at all, a type included', () => {
+    // Issue #3112 took the last contribution out of this root, and the last type import went with it. One
+    // that comes back is a contribution that comes back.
+    expect(specifiers.map((specifier) => `${key}:${specifier.line} ${specifier.text}`)).toEqual([]);
   });
 
   it('names no module package as a value import', () => {

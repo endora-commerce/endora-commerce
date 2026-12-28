@@ -176,7 +176,7 @@ export interface SearchModuleOptions {
    * built without it would write the index inline beside the drain, which is
    * the second writer R-22 exists to remove.
    */
-  indexSync: Pick<SearchIndexSync, 'mark' | 'exclusive' | 'markSettingsDirty'>;
+  indexSync: Pick<SearchIndexSync, 'mark' | 'exclusive' | 'markSettingsDirty' | 'categoryScope' | 'recordCategoryScope'>;
 }
 
 export interface SearchModuleHandle {
@@ -252,6 +252,8 @@ export function searchModule(options: SearchModuleOptions): SearchModuleResult {
     channelMembership: options.salesChannelMembership,
     availability: options.catalogAvailability,
     resolveTaskTimeoutMs: resolveIndexTaskTimeoutMs,
+    // Issue #2680 — a full reindex records each channel's category scope where the marks are kept.
+    categoryScope: options.indexSync,
   });
   // Handlers only: `backend.ts` registers them through `ctx.subscribe`, which
   // is what makes this module's effective state decide whether they run.

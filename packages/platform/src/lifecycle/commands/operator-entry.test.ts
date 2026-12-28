@@ -6,6 +6,7 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 
 import { currentPlatformLogger, platformLogger } from '../../kernel/logging.js';
 import { instanceOperatorRuntime, runInstanceOperatorCommand } from './operator-entry.js';
+import { OverlaySchemaError } from '../../overlay/overlay-schema.js';
 import { runStatusCommand } from './status.js';
 
 /**
@@ -284,5 +285,44 @@ describe('runInstanceOperatorCommand', () => {
     expect(err[0]).toContain(join(moduleDir, 'package.json'));
     // A message, not an exception dump.
     expect(err[0]).not.toMatch(/\n\s+at /);
+  });
+
+  /** Run a command whose ORM configuration throws `error`, up to its exit. */
+  async function runOver(error: Error): Promise<{ thrown: unknown; err: string[] }> {
+    const err: string[] = [];
+    const exit = vi.spyOn(process, 'exit').mockImplementation((code) => {
+      throw new Error(`exit ${String(code)}`);
+    });
+    try {
+      const thrown: unknown = await runInstanceOperatorCommand({
+        deploymentRoot: emptyDeploymentRoot(),
+        ormConfig: () => Promise.reject(error),
+        env: {},
+        err: (line) => err.push(line),
+        argv: [],
+        run: async (_argv, runtime) => {
+          await runtime.resources();
+          return 0;
+        },
+      }).catch((e: unknown) => e);
+      return { thrown, err };
+    } finally {
+      exit.mockRestore();
+    }
+  }
+
+  it('prints an overlay refusal raised while opening the ORM as one message, and exits 1', async () => {
+    // A malformed overlay migration is read with the ORM configuration, after the
+    // manifest set resolved: the API and `migrate` print it as a sentence.
+    const refusal = new OverlaySchemaError('migration-file-shape', 'proof_notice', '[overlay] not named like a migration');
+    const { thrown, err } = await runOver(refusal);
+    expect(thrown).toEqual(new Error('exit 1'));
+    expect(err.at(-1)).toBe('[overlay] not named like a migration\n');
+  });
+
+  it('leaves any other error of the command as it was thrown', async () => {
+    const defect = new Error('a defect');
+    const { thrown } = await runOver(defect);
+    expect(thrown).toBe(defect);
   });
 });

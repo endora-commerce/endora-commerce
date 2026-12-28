@@ -20,7 +20,7 @@ module's services.
 | `POST /api/v1/auth/customer/logout` | Destroy session |
 | `POST /api/v1/me/password` | Change password (rejects wrong `currentPassword`). A successful change signs the account out of every other session (the one the request was made from is kept), retires its outstanding reset tokens and withdraws any sign-in it had begun and not finished. |
 | `POST /api/v1/auth/password-reset/request` | Begin reset flow. A new link retires every earlier unused one, so only the newest e-mail works. Repeated requests for one address are limited (see below) |
-| `POST /api/v1/auth/password-reset/confirm` | Redeem reset token. A redeemed token signs the account out of **every** session, retires its other outstanding reset tokens and withdraws any sign-in it had begun and not finished. |
+| `POST /api/v1/auth/password-reset/confirm` | Redeem reset token. A redeemed token signs the account out of **every** session, retires its other outstanding reset tokens and withdraws any sign-in it had begun and not finished. It also verifies the address the link was sent to. A link works only while the account has that address; a change of the address ends every open one. |
 | `GET /api/v1/admin/customer-groups` | Admin: list customer groups (`customer_groups:read`) |
 | `PUT /api/v1/admin/customer-groups/:code` | Admin: create or update the group with that code — `name`, optional `description` (`customer_groups:write`) |
 | `DELETE /api/v1/admin/customer-groups/:id` | Admin: delete a customer group, `204` (`customer_groups:write`) |
@@ -148,6 +148,25 @@ provisioned for the prepared account's id takes that account and no other.
 Both refuse an address already registered with **409
 `EMAIL_ALREADY_REGISTERED`**, from the pre-check and from the unique index.
 
+### When an account is created {#account-created}
+
+Once an account is created and committed, the Command announces
+`customer_account.created.v1` (`CUSTOMER_ACCOUNT_CREATED_EVENT`), once per
+account, whichever way it was created: a business registration, a registration
+that asks to join a company, an accepted invitation, an operator, a customer's
+own registration, a first federated sign-in, or another module. It carries
+`eventId`, `occurredAt`, `customerAccountId` and `organizationId`, and no
+personal data. A module that creates an account does not announce it itself.
+
+For a private customer `organizationId` is the personal Organization. The event
+does not say which of the two it is. A subscriber meant for companies only asks
+with one read, and stops for a private customer:
+
+```ts
+const organization = await organizationDetailsPort.findById(event.organizationId);
+if (!organization || organization.isPersonal) return;
+```
+
 ### Stamping a verified address from another module
 
 `customer_account.email_verified` is published the same two ways:
@@ -158,8 +177,16 @@ returns it for a caller to run as a **child** through `ctx.run`. The
 verification link in `organizations` uses the child: the stamp, the token's
 consumption, the registrant's join-request submit and their entries commit
 together, and two clicks on one link stamp the account once. An account
-already verified keeps its first stamp and records nothing; an unknown id is
-**404 `NOT_FOUND`**.
+already verified keeps its first stamp, records nothing and answers
+`alreadyVerified: true`; an unknown id is **404 `NOT_FOUND`**. The child also takes `expectedEmail`, the address the caller
+has proof of: an account with another address by then is refused with **400
+`TOKEN_INVALID_OR_EXPIRED`** and is not stamped.
+
+`passwordResetService.redeemReset(token, newPassword)` sets the password and answers
+`{ customerAccountId, provenEmail }`: the address the reset link was sent to
+(`null` for a link that names none). It does not stamp the account;
+`organizations` does, through the child above. `confirmReset` does the same and
+answers nothing.
 
 ### What the audit log holds
 
@@ -206,7 +233,9 @@ never its values:
   `callerSource`;
 - a roll-up change (`customer_account.set_subtree_rollup`) records the
   `subtreeRollupEnabled` flag before and after. It is a Command, so the entry
-  is written in the change's transaction.
+  is written in the change's transaction;
+- a consent to an e-mail (`communication_consent.grant`, `.withdraw`) records
+  its purpose, source and channel, never the text or the language.
 
 The account itself holds the values.
 
@@ -276,6 +305,14 @@ unblock, a restore and a write that does not commit announce nothing. The
 anonymisation keeps its own `customer_account.anonymized.v1`. `api_keys`
 revokes the account's keys on all three.
 
+**Announcing a verified address.** When the stamp of `customer_account.email_verified`
+is set and committed, `customer_account.email_verified.v1`
+(`CUSTOMER_ACCOUNT_EMAIL_VERIFIED_EVENT`) is announced with the same four fields
+and no address. Verifying a verified address again announces nothing. A module that
+holds something by e-mail address asks `customerAccountReadPort.findVerifiedByEmails(emails)`
+for the live accounts that have verified those addresses; an account that merely
+has an address is not in the answer. `newsletter` links its subscribers this way.
+
 **Who wrote it.** The actor is the ambient one, never a parameter: an
 administrator inside an admin request, or under `withSystemScopeActingFor`; the
 **system** actor under `withSystemScope` in a worker, which records no
@@ -331,8 +368,11 @@ moves. The sweep's work list, `listDueForAnonymization` and
 Every account can record the language its owner reads, as
 `CustomerAccountRecord.preferredLanguage`: one language tag, spelled as the
 sales channel that captured it spells it (`pl-PL`, `en-US`), or `null` while it
-is not known. It is what e-mails composed for the account outside a request are
-meant to be written in. Inside a request nothing changes: the response language
+is not known. A message about an order is written in the language the order was
+placed in; this one is used for an order that no storefront page placed (see the
+`orders` module) and for every other message to the account: about a quote
+request, a basket waiting for approval, a payer request, a complaint without an
+order, or the account itself. Inside a request nothing changes: the response language
 still follows the request's `Accept-Language` header.
 
 **Where it comes from.**
@@ -358,8 +398,9 @@ still follows the request's `Accept-Language` header.
   that replaces a stored language. See the `customers` module.
 
 **Reading it.** `customerAccountReadPort` returns the field on every record. A
-sender resolves it against the channel it renders for:
-`scopeLanguageOf(renderChannel, preferredLanguage)` — the exact language, else
+sender resolves it against the channel it renders for, with
+`accountMessageLanguage(channel, preferredLanguage)` of
+`@endora-commerce/contracts` — the exact language, else
 one of the same base language, else that channel's default. A language the
 channel no longer offers therefore falls back rather than failing, and nothing
 is migrated when a channel drops a language.
@@ -377,9 +418,151 @@ audit entry, never logged, and the anonymisation sweep erases it with the name
 and the e-mail; an account anonymised before the field existed that still holds
 one is finished by the next sweep.
 
+## Consents to e-mails {#communication-consents}
+
+Some e-mails may be sent only to a customer who has agreed to them. This module keeps one register of
+those consents, for every module that sends such an e-mail. The register is here because this module
+cannot be switched off: a customer can always withdraw, whether or not the module that sends the e-mail
+is on. The one
+module of this version that asks for such a consent is `product_reviews`, for its review requests.
+Newsletter consents are not kept here; the `newsletter` module has its own.
+
+**What is stored.** One row per consent, as the proof that it was given: when, where (at checkout or in
+the account), on which sales channel, in which language, the sender's legal name, the text exactly as the
+customer saw it with the deployment's own wording, the text under it and the address of the privacy policy,
+and what it was given with, such as an order. A withdrawal adds its time and way to the row, and each e-mail
+sent under the consent the time it was sent. The row is otherwise never changed, and agreeing again makes a
+new one. The audit log records each grant and withdrawal with codes and ids only, never the text.
+
+:::warning
+
+When the account is anonymised, its consents are deleted with it, and with them the proof that they were
+given. If you need that proof for longer, set a longer *Customer deletion retention window (days)*
+(`customers.deletion_retention_days`) before you delete accounts. All other data of a deleted account is then
+kept longer as well, not the consents alone.
+
+:::
+
+**One consent per sales channel.** A consent given in one shop allows no e-mail from another. The link in an
+e-mail withdraws the consent of the channel the e-mail came from, and the customer's list names the shop of
+each.
+
+### Who sends the e-mails {#consent-sender}
+
+A consent names the company that sends the e-mails and shows where its privacy policy is. State both for each
+sales channel in **Settings → E-mail consents**. Both are empty by default.
+
+| Setting | Code | What it holds |
+| --- | --- | --- |
+| Legal name of the sender | `customer_accounts.consent_sender_name` | The full legal name, up to 200 characters. Customers see it as the sender, in the text they agree to, and as the controller of their personal data, in the text under it |
+| Privacy policy address | `customer_accounts.consent_privacy_policy_url` | A full web address, starting with `https://` or `http://`. It is linked under the text |
+
+- **While either is empty**, no consent is offered on the channel and nothing is sent under one given there
+  before.
+- **Changing the legal name** stops the e-mails to everyone who agreed under the former name, because they
+  agreed to e-mails from somebody else. They are asked again. Their consents are not changed, so putting the
+  former name back brings them back. An agreement to the new name ends the former consent, which stays as
+  proof.
+- **Changing the address** does not affect consents given before. Each keeps the address that was shown.
+
+Under the text, outside the box, the customer reads that the consent can be withdrawn at any time, that this
+does not affect e-mails sent before, and who controls the data, with a link to the privacy policy. The words
+can be changed under **Settings → Translations** (`communicationConsents.notice`). Keep `{company}` in them, as
+in the text of the consent: without it no consent is offered in that language. Consents given before stay valid.
+
+**How a customer withdraws.**
+
+- **By the link in the e-mail.** It opens a page with one button and needs no sign-in. Opening the page
+  withdraws nothing, so a mail program that follows links cannot withdraw. A link used twice confirms
+  again and writes nothing. Pressing the button more than 15 minutes after the link was opened, or in a
+  browser that keeps no cookies, asks the customer to open the link again.
+- **In the account**, on *E-mail consents*, which lists the consents not withdrawn, with the shop, the text
+  agreed to and a *Withdraw* button each. The account menu shows the page while there is a consent in it, or while a
+  module that asks for one is on.
+
+**Only the customer agrees.** An administrator signed in as the customer cannot give a consent for them, and
+can withdraw one. A deleted account is not written to while it can still be restored.
+
+**An administrator** sees a customer's consents, withdrawn ones included, on the customer's record under
+**Activity → E-mail consents**. The list is read only.
+
+**While the module that asked for a consent is off**, it sends nothing. Its consents stay valid, can be
+seen and withdrawn, and apply again when the module is switched on.
+
+**When a link no longer works**, the customer sees one page, in the language of the e-mail, that says so
+and leads to *E-mail consents*, through sign-in when needed. It does not say why. A customer whose account has
+no access to the sales channel is asked to contact the store instead; an administrator signed in as the customer can
+withdraw the consent. A link stops working when:
+
+- the instance's session key (`SESSION_COOKIE_SECRET`) is changed. That voids every link already sent, as
+  it signs everyone out and voids the guest links of `returns`. The account page still withdraws;
+- the customer withdrew the consent and has agreed again since. The old link does not end the new
+  consent; the link in a newer e-mail does.
+
+The link of an account that was deleted or anonymised still confirms, because nothing will be sent.
+
+**The limit on the link** is 60 requests in ten minutes per visitor. The storefront calls the backend for
+the visitor and passes the address on, so the backend has to trust the storefront as a proxy:
+`TRUSTED_PROXY_HOPS` or `TRUSTED_PROXY_ADDRESSES`. Without that, all visitors share one limit, and a flood
+from one of them stops the link for everyone.
+
+| Verb + Path | Purpose |
+| --- | --- |
+| `GET /api/v1/me/communication-consents` | The signed-in customer's consents that are not withdrawn, each with its `id` and the name of its shop, and whether any module that asks for one is on (`offered`). `label` is `null` while the consent's module is off |
+| `DELETE /api/v1/me/communication-consents/:consentId` | Withdraw one, `204`; the same when it has ended already. `404` for an unknown id and for another customer's |
+| `POST /api/v1/communication-consents/withdraw` | Withdraw by the link's `token`, no sign-in, `204`; `422 COMMUNICATION_CONSENT_LINK_INVALID` for a link that no longer works |
+| `POST /api/v1/communication-consents/withdraw/check` | What the route above would answer; writes nothing |
+
+### Asking for a consent from another module
+
+Declare the purpose from a contribution `ctx.onBoot` hook, with `customer_accounts` in the manifest's
+`dependencies`:
+
+```ts
+ctx.onBoot(() => {
+  const purposes = lazyPort<CommunicationConsentPurposeRegistryPort>(ctx, 'communicationConsentPurposeRegistry');
+  purposes.register({
+    code: 'my_module.follow_up',
+    contributorModuleId: 'my_module',
+    resolveText: async ({ language, senderName }) =>
+      (await i18n.translate('my_module', 'followUp.consentText', language)).replace('{company}', () => senderName),
+    labelMessage: { scope: 'my_module', key: 'followUp.consentLabel' },
+  });
+});
+```
+
+The code is the module's id, a dot and a name in `snake_case`. The text may have up to 2 000 characters
+and has to contain `senderName`, the legal name from the settings; a text without it is not offered, and leaves the
+consents given before as they are.
+`resolveText` also gets `shopName` and `salesChannelId`.
+Then use `communicationConsentPort` (`CommunicationConsentPort` in `@endora-commerce/contracts`):
+
+- `offeredOn(salesChannelId)` answers whether the channel's sender and privacy policy are stated. Offer no
+  consent, and schedule no e-mail, where it answers `false`;
+- `state(accountId, code, { language, salesChannelId })` answers whether a consent is active on the channel, and
+  `wording`: the text of the box, the notice and the link to the privacy policy under it, and the hash of all
+  three. Show them all and send the hash back with the customer's decision, for the same language and channel.
+  `wording` is `null` while nothing can be agreed to: show no box then, even if `active` is `true`;
+- `canBeAgreedTo(code, { language, salesChannelId })` answers `false` where `wording` is `null`. Use it to tell the
+  shop that nobody is asked;
+- `grant(…)` records the consent. The hash of anything else than what is current is refused with `409
+  COMMUNICATION_CONSENT_TEXT_CHANGED`, so what is stored is always what was shown. A session an administrator opened
+  on the customer's behalf is refused with `403 COMMUNICATION_CONSENT_ON_BEHALF_REFUSED`; whom else your
+  route lets grant is its own decision. `state` and `grant` answer `422
+  COMMUNICATION_CONSENT_PURPOSE_UNAVAILABLE` for a purpose whose module is off, and `grant` also where
+  `wording` is `null`;
+- `activeAmong(accountIds, code, salesChannelId)` answers which accounts agreed on that channel to its present
+  sender, without deleted ones. Ask it right before sending, for the channel the e-mail is sent from;
+- `withdrawalToken({ customerAccountId, purposeCode, salesChannelId })` answers the `token` for the e-mail's link and
+  the `consentId`, or `null` when no consent is active. The link is `/consent/withdraw/link?token=…` on the channel's storefront, with the e-mail
+  language's URL prefix;
+- `emailSent(consentId)` notes on the consent when an e-mail was sent under it. Call it after each, with the
+  `consentId` that came with the token.
+
 ## Entities
 
-`CustomerAccount` (email, passwordHash, organizationRoleId, preferredLanguage), `PasswordResetToken`.
+`CustomerAccount` (email, passwordHash, organizationRoleId, preferredLanguage), `PasswordResetToken`,
+`CustomerCommunicationConsent` (one consent to a kind of e-mail; see *Consents to e-mails*).
 `organizationRoleId` names the account's organization role. The older two-value
 `role` (`organization_admin | regular_user`) is still kept in step with it while
 the platform moves off it, and will be removed.

@@ -1,11 +1,16 @@
 import type { ReactNode } from 'react';
 import type { Metadata, Viewport } from 'next';
 import { Header } from '../components/Header';
+import { PageLocaleSwitcher } from '../components/PageLocaleSwitcher';
+import { ReloadOnLanguageChange } from '../components/ReloadOnLanguageChange';
+import { NewsletterSignup } from '../components/newsletter/NewsletterSignup';
 import { Footer } from '../components/Footer';
+import { getFooterLinks } from '../lib/footer-links';
 import { MobileTabBar } from '../components/mobile/MobileTabBar';
 import { tForLocale } from '../lib/i18n/messages';
 import { Hook } from '../components/Hook';
 import { PwaRegister } from '../components/PwaRegister';
+import { ScrollTopAfterSubmit } from '../components/ScrollTopAfterSubmit';
 import { InstallPrompt } from '../components/pwa/InstallPrompt';
 import { PushOptIn } from '../components/pwa/PushOptIn';
 import { SpeculationRules } from '../components/SpeculationRules';
@@ -14,6 +19,7 @@ import { NavigationFeedback } from '../components/NavigationFeedback';
 import { CartMergeToast } from '../components/CartMergeToast';
 import { CheckoutHeader } from '../components/checkout/CheckoutHeader';
 import { HeaderSwitch } from '../components/HeaderSwitch';
+import { PageShell } from '../components/PageShell';
 import { getActiveMegamenu } from '../lib/api/megamenu';
 import { getServerContext } from '../lib/server-context';
 import { LocalePathProvider } from '../lib/i18n/localized-link';
@@ -23,6 +29,7 @@ import { localizePath } from '../lib/i18n/locale-path';
 import { blockPresenceOf } from '../lib/page-builder/presence';
 import { BlockRenderScope } from '../components/BlockRenderScope';
 import { siteUrl } from '../lib/seo/site-url';
+import { pageOrigin } from '../lib/seo/page-origin';
 import { generatorMarker } from '../lib/generator-marker.mjs';
 import { StorefrontDocument } from '../lib/theme/StorefrontDocument';
 import { fetchDictionary } from '../lib/dictionary/client';
@@ -31,6 +38,7 @@ import { getCartItemCount } from '../lib/api/cart';
 import { getUnreadNotificationCount } from '../lib/api/customer-notifications';
 import { format } from '../lib/i18n/format';
 import { getMe, type MeResult } from '../lib/api/account';
+import { offersNewsletterSignup } from '../lib/api/newsletter';
 import { StorefrontApiError } from '../lib/api/client';
 import { getSalesChannelAccess } from '../lib/api/sales-channel';
 import { signOutAction } from '../lib/actions/sign-out';
@@ -52,6 +60,7 @@ import { CookieConsentMessage } from '../components/analytics/CookieConsentMessa
 import { getAnonCartCookie, getSessionCookie } from '../lib/session';
 import { headers } from 'next/headers';
 import { isSecretBearingPath } from '../lib/analytics/secret-paths';
+import { isConsentLinkPath } from '../lib/consent/withdraw-landing';
 import { DEFAULT_STOREFRONT_THEME_CODE } from '../lib/theme/instance-themes';
 import { UNAVAILABLE_HEADER } from '../lib/service-unavailable';
 import {
@@ -132,9 +141,12 @@ async function readViewer(session: string): Promise<ViewerRead> {
 
 /**
  * `metadataBase` is what makes every route's `alternates.canonical` a **path**
- * (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-012). The deployment's origin
- * is declared once, here; a route that spelled its own absolute URL would go on
- * naming the old origin after a move, with nothing to notice.
+ * (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-012). It is the page's origin,
+ * declared once, here: the request channel's storefront origin, the one its
+ * sitemap lists, else `siteUrl()` (`lib/seo/page-origin.ts`). A route that
+ * spelled its own absolute URL would go on naming the old origin after a move,
+ * with nothing to notice. During an outage no channel can be read, so the
+ * outage render stays on `siteUrl()`.
  *
  * The default title and description are in the page's language (issue #85).
  * `generator` names the platform, with no version, unless the deployment
@@ -143,12 +155,12 @@ async function readViewer(session: string): Promise<ViewerRead> {
  * bare-document branch takes it: every backend read would fail.
  */
 export async function generateMetadata(): Promise<Metadata> {
-  const locale = (await isUnreachableBackendRender())
-    ? await outageLocale()
-    : (await getServerContext()).locale;
+  const outage = await isUnreachableBackendRender();
+  const locale = outage ? await outageLocale() : (await getServerContext()).locale;
+  const metadataBase = outage ? siteUrl() : await pageOrigin();
   const t = tForLocale(locale);
   return {
-    metadataBase: siteUrl(),
+    metadataBase,
     title: t('chrome.layout.title'),
     description: t('chrome.layout.description'),
     manifest: '/manifest.webmanifest',
@@ -208,20 +220,22 @@ export default async function RootLayout({
         theme={{ code: DEFAULT_STOREFRONT_THEME_CODE, unknownRequest: null }}
       >
         {robotsDefault !== null ? <meta name="robots" content={robotsDefault} /> : null}
-        <div className="flex min-h-screen flex-col bg-bg">
+        <PageShell>
           <main id="main-content" tabIndex={-1} className="flex-1">
             {children}
           </main>
-        </div>
+        </PageShell>
       </StorefrontDocument>
     );
   }
 
-  const { config, locale, currency, ctx, theme, modules, brandTokens, urlState } = await getServerContext();
+  const { config, locale, currency, ctx, theme, modules, brandTokens, urlState, anonymousAccess } = await getServerContext();
   const t = tForLocale(locale);
   // `specs/181-guest-complaints/` design review F-2 — the guest's tracking and verification
-  // pages carry a bearer token in their address: no third-party tag is loaded on them.
-  const trackers = !isSecretBearingPath((await headers()).get('x-pathname'));
+  // pages carry a bearer token in their address, as every page an e-mail links to does: no
+  // third-party tag is loaded on them.
+  const requestHeaders = await headers();
+  const trackers = !isSecretBearingPath(`${requestHeaders.get('x-pathname') ?? ''}${requestHeaders.get('x-search') ?? ''}`);
   // Feature 036 US5 — checkout uses a minimal, logo-only header. The full vs
   // minimal switch is decided per-route by the <HeaderSwitch> client component
   // (`usePathname`), because this Server-Component layout is NOT re-run on
@@ -245,6 +259,8 @@ export default async function RootLayout({
     gtmConfig,
     sessionUnread,
     translationOverrides,
+    footerLinks,
+    newsletterOffered,
   ] = await Promise.all([
     getActiveMegamenu(ctx),
     fetchDictionary({ ctx }),
@@ -279,18 +295,24 @@ export default async function RootLayout({
     // `getServerContext()` already loaded for the server components: the same cached read,
     // handed to the client components below through `TranslationOverridesProvider`.
     loadTranslationOverrides(locale, ctx.salesChannelCode),
+    // The footer's categories and information pages: two cached reads, never a failed render.
+    getFooterLinks(ctx, locale, anonymousAccess, modules),
+    offersNewsletterSignup(ctx, { anonymousAccess, modules }),
   ]);
   const me = viewer.me;
   // Read beside the identity, counted only for a buyer the identity read confirmed.
   const unreadNotificationCount = me ? sessionUnread : 0;
-  if (viewer.refusal === 'sign_in_required') {
+  // Spec 215 — withdrawing a consent by an e-mail's link needs no access to this store, so a visitor's
+  // own session must not stand in the way of it either.
+  const pathname = (await headers()).get('x-pathname');
+  const refusal = isConsentLinkPath(pathname) ? null : viewer.refusal;
+  if (refusal === 'sign_in_required') {
     // Feature 167 — `x-pathname` is the logical path; the visitor comes back to it
     // under the current prefix, through the prefixed session-expired page.
-    const pathname = (await headers()).get('x-pathname') ?? '/';
-    redirect(localizePath(`/session-expired?next=${encodeURIComponent(localizePath(pathname, urlState))}`, urlState));
+    redirect(localizePath(`/session-expired?next=${encodeURIComponent(localizePath(pathname ?? '/', urlState))}`, urlState));
   }
   // Asked only on a refusal: it is the viewer's own answer and is never cached.
-  const access = viewer.refusal === 'not_permitted' ? await getSalesChannelAccess(ctx) : null;
+  const access = refusal === 'not_permitted' ? await getSalesChannelAccess(ctx) : null;
   return (
     // <html lang> + <html data-theme>. Both are server-stamped: the locale for
     // crawlers, the theme because the channel's token set has to be in the
@@ -309,6 +331,8 @@ export default async function RootLayout({
       {/* Feature 167 — every link below gets the current language's prefix through
           `LocalizedLink` / `useLocalizedPath`, which read this. */}
       <LocalePathProvider value={urlState}>
+      <ReloadOnLanguageChange />
+      <ScrollTopAfterSubmit />
       {/* Spec 206 — client components read the operator's wording through `useTranslator`,
           which reads this: the overridden entries only, never the catalogue. */}
       <TranslationOverridesProvider value={translationOverrides}>
@@ -321,7 +345,7 @@ export default async function RootLayout({
         locale={locale}
         channel={ctx.salesChannelCode}
       >
-        <div className="flex min-h-screen flex-col bg-bg">
+        <PageShell>
           {/* Bypass Blocks (WCAG 2.4.1). The first tab stop on every page,
               visible only while focused, so a keyboard reader is not made to
               traverse the header and the megamenu on every navigation. It is
@@ -356,8 +380,10 @@ export default async function RootLayout({
                   megamenu={megamenu}
                   user={me}
                   salesChannelCode={ctx.salesChannelCode}
+                  signInRequired={!anonymousAccess && me === null}
                   modules={modules}
                   unreadNotificationCount={unreadNotificationCount}
+                  languageSwitcher={<PageLocaleSwitcher label={t('header.language')} homeLabel={t('nav.home')} />}
                 />
                 <Hook code="header.bottom" />
               </>
@@ -365,16 +391,17 @@ export default async function RootLayout({
           />
           <main id="main-content" tabIndex={-1} className="flex-1">
             {/* Feature 037 — post-login cart-merge confirmation. The
-                component reads-and-clears its own flash cookie, so it
-                renders to `null` on every page except the one that
-                immediately follows a successful merge. */}
+                component reads its own flash cookie, so it renders to
+                `null` on every page except the one that immediately
+                follows a successful merge. */}
             <CartMergeToast />
             {/* Feature 046 — PWA install prompt + push opt-in. Both render to
                 null unless supported and enabled (graceful degradation). */}
             <InstallPrompt locale={locale} />
-            <PushOptIn locale={locale} />
+            {/* A closed channel takes a subscription from a signed-in buyer only. */}
+            {anonymousAccess || ctx.viewerSession ? <PushOptIn locale={locale} /> : null}
             <Hook code="page.top" />
-            {viewer.refusal === 'not_permitted' ? (
+            {refusal === 'not_permitted' ? (
               <ChannelAccessDenied locale={locale} access={access} signOut={signOutAction} />
             ) : (
               <RouteTransition>{children}</RouteTransition>
@@ -386,7 +413,19 @@ export default async function RootLayout({
           <Hook code="footer.before" />
           <Footer
             locale={locale}
+            links={footerLinks}
             modules={modules}
+            newsletter={
+              newsletterOffered && ctx.salesChannelCode ? (
+                <NewsletterSignup
+                  place="footer"
+                  channelCode={ctx.salesChannelCode}
+                  ctx={ctx}
+                  locale={locale}
+                  returnTo="/newsletter/subscribed?status=error"
+                />
+              ) : null
+            }
             top={<Hook code="footer.top" />}
             bottom={<Hook code="footer.bottom" />}
             copyright={<Hook code="footer.copyright" />}
@@ -421,7 +460,7 @@ export default async function RootLayout({
               account: t('nav.account'),
             }}
           />
-        </div>
+        </PageShell>
       </DictionaryProvider>
       <PwaRegister locale={locale} />
       <SpeculationRules enabled={speculation.enabled} eagerness={speculation.eagerness} />

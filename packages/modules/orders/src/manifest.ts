@@ -149,7 +149,7 @@ export const manifest = defineModuleManifest({
   // rather than a flip-time refusal.
   dependencies: [
     // `_i18n` owns `adminI18nService`, from which the in-code order
-    // confirmation takes its sentences in the channel's language (issue #95).
+    // confirmation takes its sentences in the order's language (issue #95).
     // It declares `activation.nonDeactivatable`, so the edge costs no operator
     // an activation control.
     '_i18n',
@@ -291,6 +291,20 @@ export const manifest = defineModuleManifest({
         '`effectiveState.isPresent`: with the owner absent the command reports credit ' +
         'holdings as not examined and still repairs stock. `dependencies` was never ' +
         'available, for the reason given on `creditLimitService` above.',
+    },
+    {
+      moduleId: 'credit_limits',
+      name: 'creditAvailabilityReadPort',
+      kind: 'refuses-without',
+      whenAbsent:
+        'no order can be placed against a credit limit; an order that drew one can still be ' +
+        'cancelled or marked paid, and its reservation is released once the module is back on',
+      reason:
+        'Issue #3575 — an order with a total of 0 on the credit-limit method draws nothing, so ' +
+        'placement asks this read whether the organization has a limit instead of reserving. A ' +
+        '`lazyPort` forward with no fallback: with the owner off the placement is refused, as it ' +
+        'is by `creditLimitService` above, whose sentence this repeats. `dependencies` was never ' +
+        'available, for the reason given there.',
     },
     {
       moduleId: 'promotions',
@@ -557,19 +571,16 @@ export const manifest = defineModuleManifest({
     },
     {
       moduleId: 'invoices',
-      name: 'invoicePlacementApplyPort',
+      name: 'orderTransferDetailsPort',
       kind: 'degrades-without',
-      whenAbsent: 'an order is placed without a proforma document; nothing else about the order changes',
+      whenAbsent:
+        'the confirmation e-mail of an order paid by bank transfer says that the shop sends the ' +
+        'transfer details, instead of naming the proforma or the account',
       reason:
-        'The proforma row placement opens, on the placement `EntityManager` because ' +
-        '`invoices_order_fk` (`on delete restrict`) means it cannot exist before its order ' +
-        'does (feature 080, T048; D-169). Same ground as the two entries above: `invoices` ' +
-        'declares this module, so `dependencies` would close a cycle, and an acknowledged ' +
-        'edge would keep the bind and make `invoices.enabled` unusable, because this module ' +
-        'is non-deactivatable. `order-service.ts` asks `effectiveState.isPresent` before the ' +
-        'call and skips it whole. The degrade is the repair, not its cost: until T048 this ' +
-        'module wrote the row itself, so an operator who had switched invoicing off went on ' +
-        'having a document opened in every placement.',
+        'The proforma and the seller’s account are `invoices` data (issue #3302). Same ground as ' +
+        'the entries above: `invoices` declares this module, so `dependencies` would close a ' +
+        'cycle, and an acknowledged edge would make `invoices.enabled` unusable. The send asks ' +
+        '`effectiveState.isPresent` first, and an order is confirmed either way.',
     },
     {
       moduleId: 'invoices',
@@ -715,6 +726,8 @@ export const manifest = defineModuleManifest({
     { code: 'IDEMPOTENCY_KEY_REUSED' },
     { code: 'ORDER_NOT_CANCELLABLE' },
     { code: 'ORDER_NOT_FOUND' },
+    // Issue #3292 — a Polish billing tax id typed at checkout whose last digit does not match.
+    { code: 'ORDER_BILLING_TAX_ID_INVALID' },
     // Feature 154 — placement refuses a basket of another sales channel.
     { code: 'ORDER_SALES_CHANNEL_MISMATCH' },
     // Issue #515 — an operator's order on a customer's behalf names a channel
@@ -744,7 +757,7 @@ export const manifest = defineModuleManifest({
     // `specs/199-quote-request-parties/` (FR-024) — a basket made from a quote whose
     // line currency is not the order's. Minted by this feature; owner and reason in
     // `MINTED_ERROR_CODES`.
-    { code: 'ORDER_CURRENCY_MISMATCH' },
+    { code: 'ORDER_CURRENCY_MISMATCH', tokens: ['payment_surcharge_currency_mismatch'] },
     // Issue #627 (#86) — the order-status configuration and the external API
     // intake. The status code is `details.statusCode`; the tokens pick the
     // sentence for the two raise sites a code has.
@@ -822,7 +835,7 @@ export const manifest = defineModuleManifest({
           key: 'order.summaryText',
           label: 'Order summary',
           sampleValue:
-            '  Subtotal: 99.99 PLN\n  Tax: 23.00 PLN\n  Delivery: 15.00 PLN\n  Total: 137.99 PLN',
+            '  Subtotal net: 100.00 PLN\n  Delivery net: 13.00 PLN\n  Payment surcharge net: 2.03 PLN\n  Tax 23%: 26.46 PLN\n  Total gross: 141.49 PLN',
         },
         {
           key: 'order.shippingAddressText',

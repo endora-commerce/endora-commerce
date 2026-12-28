@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { addressClassKey, type UrlAddressSource } from '@endora-commerce/contracts';
+import { BLOG_CONTENT_CHANGED_EVENT, addressClassKey, type UrlAddressSource } from '@endora-commerce/contracts';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 
 /**
@@ -91,7 +91,9 @@ describe('blog address sources (213 T035)', () => {
     }
   });
 
-  it('declares itself: no move tracking', () => {
+  it('declares itself: every blog change asks for a compile, no move tracking', () => {
+    expect(posts.changeEvents).toEqual([BLOG_CONTENT_CHANGED_EVENT]);
+    expect(categories.changeEvents).toEqual([BLOG_CONTENT_CHANGED_EVENT]);
     expect(posts.tracksMoves).toBe(false);
     expect(categories.tracksMoves).toBe(false);
   });
@@ -136,6 +138,9 @@ describe('blog address sources (213 T035)', () => {
         [addressClassKey('en-US', `/blog/${key('old-post')}`), 'former'],
       ]),
     );
+    // The entity behind a former key, for the pairs that are one (issue #3219); redirected while SEO is on.
+    expect(await posts.formerKeyTargets!(channelX, items)).toEqual(new Map([[addressClassKey('en-US', `/blog/${key('old-post')}`), ids.post]]));
+    expect(posts.redirectsFormerKeys!()).toBe(true);
     expect(await categories.classifyPaths(channelX, items)).toEqual(new Map([[addressClassKey('en-US', `/blog/${key('cat')}`), 'live']]));
   });
 

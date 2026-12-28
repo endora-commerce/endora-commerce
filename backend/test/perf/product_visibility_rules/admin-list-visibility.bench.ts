@@ -178,6 +178,9 @@ describe.skipIf(!shouldRun)('product visibility — flags and predicate at scale
       exclusive: (reason, work, options) =>
         queued !== undefined ? queued.exclusive(reason, work, options) : work({ isLeaseLost: () => false }),
       markSettingsDirty: async () => queued?.markSettingsDirty(),
+      // Issue #2680 — the channel's category scope, kept in the same store once it exists.
+      categoryScope: async (channelId) => queued?.categoryScope(channelId),
+      recordCategoryScope: async (channelId, restricted) => queued?.recordCategoryScope(channelId, restricted),
       close: async () => queued?.close(),
     };
     h = await setupBackendServer({ moduleOverrides: { searchIndexSync: lateSync } });

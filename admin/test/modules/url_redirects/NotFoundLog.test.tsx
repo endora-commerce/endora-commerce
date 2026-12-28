@@ -30,10 +30,12 @@ function channelStatus(salesChannelId: string, code: string): UrlRedirectChannel
   return {
     salesChannelId,
     code,
+    name: { en: `Shop ${code}` },
     active: true,
     anonymousAccess: true,
     revision: 1,
     compiledAt: '2026-12-18T09:30:00.000Z',
+    failedSince: null,
     ruleCount: 0,
     exactCount: 0,
     patternCount: 0,

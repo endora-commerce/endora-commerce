@@ -12,6 +12,7 @@ import { ProductContentCard, type ProductContentCardBlocker } from './ProductCon
 import { contentLanguageFallback } from './ContentLanguageNotes.js';
 import { pickAttributeLabel as pickLabel } from '../lib/variant-axes.js';
 import { BooleanControl, NumberControl, SelectControl, TextControl, type SelectOption } from './editor/scoped-controls.js';
+import { editorAdminAccess } from '../lib/attribute-admin-access.js';
 
 /**
  * The product's Attributes tab at the editor scope (feature 174, T027 / T100;
@@ -39,6 +40,11 @@ import { BooleanControl, NumberControl, SelectControl, TextControl, type SelectO
  * members (D-300.89). Each member takes its `forms[].members` entry's label and help, resolved in
  * the reader's language, and is ordered by `declaredFamilyMembers` (D-300.85) — the editor's
  * declared form holds both (`attributeMembers`). A member takes no read-only override (D-300.38).
+ *
+ * Issue #1336 (feature 175 FR-036) — the attribute's admin access level: a `read` attribute is shown
+ * with no input and says why, tied to the value; a `read` content card keeps its summary and offers
+ * no **Edit content**; a `hidden` attribute or card is not rendered. Nothing of either is staged, so
+ * a Save never sends them and their stored values stay.
  */
 
 export interface ProductAttributesTabProps {
@@ -166,14 +172,16 @@ export function ProductAttributesTab({ labelOverride, helpOverride }: ProductAtt
   }, [setId]);
 
   if (!data) return null;
-  if (data.attributes.length === 0 && content.length === 0) {
+  const shownContent = content.filter((attr) => editorAdminAccess(attr) !== 'hidden');
+  const shownAttributes = data.attributes.filter((attr) => editorAdminAccess(attr) !== 'hidden');
+  if (shownAttributes.length === 0 && shownContent.length === 0) {
     return <p className="text-sm text-muted-foreground">{t('productEditor.attributes.empty')}</p>;
   }
   const blocker = contentCardBlocker({ savedSetId: setId, stagedSetId, editors: contentEditors.length });
   // D-300.85: the set's order, after the served member positions; a member the order does not
   // name (a read newer than the order) keeps its set place after the ordered ones.
   const position = new Map(attributeMembers.keys.map((key, index) => [key, index]));
-  const attributes = [...data.attributes].sort(
+  const attributes = [...shownAttributes].sort(
     (a, b) => (position.get(attributeMemberKey(a.key)) ?? Number.MAX_SAFE_INTEGER) - (position.get(attributeMemberKey(b.key)) ?? Number.MAX_SAFE_INTEGER),
   );
 
@@ -186,6 +194,7 @@ export function ProductAttributesTab({ labelOverride, helpOverride }: ProductAtt
           const memberLabel = effectiveTextOf(entry?.label, translate, language);
           const label = memberLabel ?? ownLabel;
           const opts = options[attr.key] ?? [];
+          const readOnlyLevel = editorAdminAccess(attr) === 'read';
           const render = (p: ScopedFieldControlProps<unknown>): ReactNode => {
             switch (attr.valueType) {
               case 'boolean':
@@ -245,6 +254,8 @@ export function ProductAttributesTab({ labelOverride, helpOverride }: ProductAtt
                 helpOverride={effectiveTextOf(entry?.help, translate, language)}
                 textField={attr.valueType === 'string'}
                 emptyMeaning={t('productEditor.emptyMeaning.noValue')}
+                presentationReadOnly={readOnlyLevel}
+                readOnlyReason={readOnlyLevel ? t('productEditor.attributes.readOnlyReason') : undefined}
                 note={
                   <AdminZone
                     name="product.editor.field.after"
@@ -255,9 +266,9 @@ export function ProductAttributesTab({ labelOverride, helpOverride }: ProductAtt
               />
           );
         })}
-        {content.length > 0 ? (
+        {shownContent.length > 0 ? (
           <ProductContentCards
-            content={content}
+            content={shownContent}
             productId={ctx.productId}
             adminLanguage={adminLanguage}
             blocker={blocker}
@@ -307,7 +318,7 @@ function ProductContentCards({
             languages={[...offer.editable, ...offer.outside]}
             stored={attr.languages}
             preferredLanguage={preferredContentLanguage(stored, adminLanguage) ?? ''}
-            blocker={blocker}
+            blocker={editorAdminAccess(attr) === 'read' ? 'readOnly' : blocker}
           />
         );
       })}

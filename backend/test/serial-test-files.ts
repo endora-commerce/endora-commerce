@@ -55,6 +55,24 @@ export const SERIAL_TEST_FILES: readonly SerialTestEntry[] = [
       'listing degrades to Postgres; while the variable is set, the shared search instance is in play.',
   },
   {
+    pattern: 'test/contract/catalog/product-list-page.test.ts',
+    reason:
+      'Feature 221 — its search case sets CATALOG_SEARCH_BACKEND=meilisearch and asserts that numbered ' +
+      'pages still come from Postgres; while the variable is set, the shared search instance is in play.',
+  },
+  {
+    pattern: 'test/integration/catalog/channel-url-key-readers.test.ts',
+    reason:
+      'Its list case builds a channel index in the shared Meilisearch instance and reads the ' +
+      'listing from it (CATALOG_SEARCH_BACKEND=meilisearch).',
+  },
+  {
+    pattern: 'test/integration/catalog/category-url-keys-emitters.test.ts',
+    reason:
+      'Feature 214 (T037) — writes product documents into the one shared Meilisearch instance and ' +
+      'asserts their categorySlugs before and after the upgrade migration and its announcement.',
+  },
+  {
     pattern: 'test/integration/_lifecycle/non-binding-degradation.integration.test.ts',
     reason:
       'Switches the catalogue listing to Meilisearch (CATALOG_SEARCH_BACKEND=meilisearch) and ' +
@@ -102,6 +120,13 @@ export const SERIAL_TEST_FILES: readonly SerialTestEntry[] = [
       'Spec 206 — asserts that a process keeps its translation snapshot while no message arrives on ' +
       'the Redis channel b2b:_i18n:translations-changed; pub/sub ignores the database index, so a ' +
       'reconcile or override write in any other worker reaches it and drops the snapshot.',
+  },
+  {
+    pattern: 'test/integration/tenancy/process-start-audit.test.ts',
+    reason:
+      'Issue #120 — asserts that every audit row of a spawned CLI command is the command`s own. The ' +
+      'process subscribes to the cache announcements while it boots, and each one another worker sends ' +
+      'meanwhile is a system scope of its own, so a row of its own.',
   },
 ];
 

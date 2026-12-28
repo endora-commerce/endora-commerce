@@ -21,6 +21,8 @@ import { expectNoAuditValues, type AuditSentinel } from '@endora-commerce/test-k
 import type { RecordAuditInput } from '@endora-commerce/platform/kernel';
 import { withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
 import { makeSendDocumentCommand, type DocumentCommandDeps } from '../commands/document-template-commands.js';
+import { makeSupersedeQuoteRequestCommand } from '../commands/supersede-command.js';
+import { makeSetBaseQuoteChoiceCommand } from '../commands/base-quote-choice-command.js';
 import { makePrepareCustomerBasketCommand } from '../commands/quote-request-admin-commands.js';
 import {
   makeBuyerConvertToOrderCommand,
@@ -91,6 +93,12 @@ class FakeEm {
     return row;
   }
 
+  /** The locked status read of a path a *Superseded* quote refuses (spec 219, FR-054). */
+  async execute(sql: string): Promise<Row[]> {
+    const quote = this.table('QuoteRequest')[0] as unknown as { status: string; version: number } | undefined;
+    return sql.includes('"status"') && quote ? [{ status: quote.status, version: quote.version }] : [];
+  }
+
   persist(row: object): this {
     const rows = this.table(row.constructor.name);
     if (!rows.includes(row as Row)) rows.push(row as Row);
@@ -153,6 +161,7 @@ describe('quote_requests audit state carries names, never values (#470)', () => 
     const quote = seedQuote(h.em);
     const receiver = new QuoteRequestCustomFieldCarryReceiver({
       commandBus: h.commandBus,
+      quoteVisibility: { sees: async () => true },
       customFieldCarry: {
         plan: async ({
           sourceValues,
@@ -208,6 +217,7 @@ describe('quote_requests audit state carries names, never values (#470)', () => 
     };
     const deps: DocumentCommandDeps = {
       isPlatformAdmin: () => true,
+      quoteVisibility: { sees: async () => true },
       salesRepScope: { canSeeOrganization: async () => true },
       listChoices: async () => ({ templates: [], effectiveDefaultId: null, builtInLanguages: ['en-US'] }),
       sender: () => sender as never,
@@ -365,6 +375,79 @@ describe('quote_requests audit state carries names, never values (#470)', () => 
     expect(QUOTE_REQUEST_AUDIT_KEYS.has('separatorCount')).toBe(true);
     expect(QUOTE_REQUEST_AUDIT_KEYS.has('lineDescriptionCount')).toBe(true);
   });
+
+  it('spec 219 — .create_on_behalf of a quote based on another records the base by id and the choice by code (T018)', () => {
+    const base = randomUUID();
+    const entries = [
+      {
+        action: 'quote_request.create_on_behalf',
+        stateBefore: null,
+        stateAfter: { status: 'Created from admin', itemCount: 1, baseQuoteRequestId: base, baseQuoteOnShare: 'close' },
+      },
+    ];
+    expectNoAuditValues(entries as never, SENTINELS);
+    expectOnlyAllowedKeys(entries as never);
+    expect(QUOTE_REQUEST_AUDIT_KEYS.has('baseQuoteRequestId')).toBe(true);
+    expect(QUOTE_REQUEST_AUDIT_KEYS.has('baseQuoteOnShare')).toBe(true);
+    // An id and a code: never the base's number or status.
+    expect(Object.keys(entries[0]!.stateAfter)).not.toContain('baseQuoteBusinessId');
+  });
+
+  it('spec 219 — .supersede records the status, the moment, the version and the derived quote by id; never a number (T029)', async () => {
+    const h = harness();
+    const quote = seedQuote(h.em);
+    const derived = randomUUID();
+    const append = vi.fn(async () => ({ id: 'event' }));
+    await asAdmin(() =>
+      h.commandBus.run(
+        makeSupersedeQuoteRequestCommand(
+          { quoteRequestId: quote.id, supersededByQuoteRequestId: derived, actor: { adminUserId: ADMIN, roleLabel: S.label }, now: new Date('2026-12-17T10:00:00.000Z') },
+          { eventService: { append } as never },
+        ),
+      ),
+    );
+    expectNoAuditValues(h.entries, [...SENTINELS, 'QR-000470']);
+    expectOnlyAllowedKeys(h.entries);
+    expect(h.entries).toHaveLength(1);
+    expect(h.entries[0]).toMatchObject({
+      action: 'quote_request.supersede',
+      objectId: quote.id,
+      stateBefore: { status: 'Pending', version: 3 },
+      stateAfter: { status: 'Superseded', supersededAt: '2026-12-17T10:00:00.000Z', version: 4, supersededByQuoteRequestId: derived },
+    });
+    expect(quote).toMatchObject({ status: 'Superseded', awaitingCustomerRevisionAcceptance: false, version: 4 });
+    expect(append).toHaveBeenCalledWith(
+      expect.objectContaining({ quoteRequestId: quote.id, eventType: 'superseded', payload: { type: 'superseded', supersededByRfqId: derived } }),
+      expect.anything(),
+    );
+  });
+
+  it('spec 219 — .set_base_quote_choice records the code before and after and the version, nothing of either quote (T030)', async () => {
+    const h = harness();
+    const base = randomUUID();
+    const quote = seedQuote(h.em);
+    Object.assign(quote, { status: 'Created from admin', sharedWithCustomer: false, baseQuoteRequestId: base, baseQuoteOnShare: 'close' });
+    // The base's Organization and status, then the row lock's version and status.
+    h.em.execute = async (sql: string) =>
+      sql.includes('"organization_id"') ? [{ organization_id: ORG, status: 'Pending' }] : [{ version: quote.version, status: quote.status }];
+    await asAdmin(() =>
+      h.commandBus.run(
+        makeSetBaseQuoteChoiceCommand(
+          { quoteRequestId: quote.id, onShare: 'keep_open', expectedVersion: 3, adminUserId: ADMIN },
+          { salesRepAssignment: { canSeeOrganization: async () => true }, quoteVisibility: { sees: async () => true }, isPlatformAdmin: () => true },
+        ),
+      ),
+    );
+    expectNoAuditValues(h.entries, [...SENTINELS, 'QR-000470']);
+    expectOnlyAllowedKeys(h.entries);
+    expect(h.entries).toHaveLength(1);
+    expect(h.entries[0]).toMatchObject({
+      action: 'quote_request.set_base_quote_choice',
+      objectId: quote.id,
+      stateBefore: { baseQuoteOnShare: 'close', version: 3 },
+      stateAfter: { baseQuoteOnShare: 'keep_open', version: 4 },
+    });
+  });
 });
 
 /**
@@ -379,7 +462,8 @@ describe('quote_requests buyer and basket Commands carry names, never values (#2
   class CommandEm extends FakeEm {
     async execute(sql: string): Promise<Row[]> {
       const quote = this.table('QuoteRequest')[0] as unknown as QuoteRequest;
-      return sql.includes('"version"') ? [{ version: quote.version }] : [{ awaiting: quote.awaitingCustomerRevisionAcceptance }];
+      if (sql.includes('"version"')) return [{ version: quote.version, status: quote.status }];
+      return sql.includes('"status"') ? [{ status: quote.status }] : [{ awaiting: quote.awaitingCustomerRevisionAcceptance }];
     }
 
     async findOneOrFail(entity: { name: string }, where: Row): Promise<Row> {

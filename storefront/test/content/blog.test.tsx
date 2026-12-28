@@ -96,7 +96,7 @@ describe('blog index', () => {
 
 describe('blog category', () => {
   it('reads English: empty state, subcategories and pagination', () => {
-    const html = renderToString(<BlogCategoryPage payload={CATEGORY} locale="en-US" />);
+    const html = renderToString(<BlogCategoryPage origin="https://shop.example.com/" payload={CATEGORY} locale="en-US" />);
     expect(html).toContain('No posts in this category yet.');
     expect(html).toContain('aria-label="Subcategories"');
     expect(html).toContain('aria-label="Pagination"');
@@ -106,7 +106,7 @@ describe('blog category', () => {
   });
 
   it('reads Polish', () => {
-    const html = renderToString(<BlogCategoryPage payload={CATEGORY} locale="pl-PL" />);
+    const html = renderToString(<BlogCategoryPage origin="https://shop.example.com/" payload={CATEGORY} locale="pl-PL" />);
     expect(html).toContain('W tej kategorii nie ma jeszcze wpisów.');
     expect(html).toContain('aria-label="Podkategorie"');
     expect(html).toContain('aria-label="Paginacja"');
@@ -117,8 +117,8 @@ describe('blog category', () => {
 
 describe('blog tag', () => {
   it('says no post carries the tag, in both languages', () => {
-    expect(renderToString(<BlogTagPage payload={TAG} locale="en-US" />)).toContain('No posts carry this tag yet.');
-    expect(renderToString(<BlogTagPage payload={TAG} locale="pl-PL" />)).toContain('Żaden wpis nie ma jeszcze tego tagu.');
+    expect(renderToString(<BlogTagPage origin="https://shop.example.com/" payload={TAG} locale="en-US" />)).toContain('No posts carry this tag yet.');
+    expect(renderToString(<BlogTagPage origin="https://shop.example.com/" payload={TAG} locale="pl-PL" />)).toContain('Żaden wpis nie ma jeszcze tego tagu.');
   });
 });
 

@@ -58,11 +58,13 @@ function servedPage(overrides: Partial<ServedPage> = {}): ServedPage {
     status: 200,
     html,
     declaredJsonLd: ['Product', 'Offer'],
+    shopDescription: null,
     domainContent: {
       heading: 'Pump 01',
       priceOrQuote: { currencyAffix: 'zł', quotePhrase: 'Request a quote' },
     },
     expectedCanonical: '/p/pump-01',
+    expectedAlternates: null,
     ...overrides,
   };
 }
@@ -138,6 +140,13 @@ describe('the served-HTML findings', () => {
     );
   });
 
+  it('a page about one thing may have no description, and never the shop\'s', () => {
+    const page = servedPage({ shopDescription: 'A B2B shop.' });
+    expect(kinds(page)).toEqual([]);
+    expect(kinds({ ...page, html: page.html.replace(/<meta[^>]*>/u, '') })).toEqual([]);
+    expect(kinds({ ...page, html: page.html.replace('A pump.', 'A B2B shop. – page 2') })).toEqual(['shop-meta-description']);
+  });
+
   it('missing-canonical', () => {
     const page = servedPage();
     expect(kinds({ ...page, html: page.html.replace(/<link[^>]*>/u, '') })).toContain(
@@ -150,6 +159,28 @@ describe('the served-HTML findings', () => {
     expect(
       kinds({ ...page, html: page.html.replace('/p/pump-01"', '/p/pump-02"') }),
     ).toContain('canonical-mismatch');
+  });
+
+  it('alternates-mismatch — a page owes the address of each of its languages, and only those', () => {
+    const links =
+      '<link rel="alternate" hrefLang="pl-PL" href="https://shop.example.com/pl/c/drills/czerwone"/>' +
+      '<link rel="alternate" hrefLang="en-US" href="https://shop.example.com/en/c/drills/red"/>' +
+      '<link rel="alternate" hrefLang="x-default" href="https://shop.example.com/c/drills/czerwone"/>';
+    const page = servedPage({
+      expectedAlternates: {
+        'pl-PL': '/pl/c/drills/czerwone',
+        'en-US': '/en/c/drills/red',
+        'x-default': '/c/drills/czerwone',
+      },
+    });
+    const served = (alternates: string): ServedPage => ({ ...page, html: page.html.replace('</head>', `${alternates}</head>`) });
+    expect(kinds(served(links))).toEqual([]);
+    expect(kinds(page)).toEqual(['alternates-mismatch']);
+    // The other language under this page's own key.
+    expect(kinds(served(links.replace('/en/c/drills/red', '/en/c/drills/czerwone')))).toEqual(['alternates-mismatch']);
+    expect(kinds(served(`${links}<link rel="alternate" hrefLang="de-DE" href="https://shop.example.com/de/c/drills/red"/>`))).toEqual([
+      'alternates-mismatch',
+    ]);
   });
 
   it('missing-h1 and multiple-h1', () => {

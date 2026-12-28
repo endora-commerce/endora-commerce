@@ -28,6 +28,7 @@ import {
   unitPriceHalfUp,
   withChannelOrderRules,
   isUuidShape,
+  taxRatesByProductType,
 } from '@endora-commerce/contracts';
 import type {
   AdminOrderDetail,
@@ -35,6 +36,7 @@ import type {
   OrderPendingEffect,
   CatalogProductAvailabilityPort,
   CatalogProductReadPort,
+  CatalogProductUrlKeyReadPort,
   CustomerAccountReadPort,
   CustomFieldListFilterPort,
   CustomFieldValuePort,
@@ -48,13 +50,13 @@ import type {
   PaymentMethodReadPort,
 } from '@endora-commerce/contracts';
 import type { EntityManager } from '@mikro-orm/postgresql';
-import { HttpError } from '@endora-commerce/platform/http';
+import { HttpError, productAudienceOf } from '@endora-commerce/platform/http';
 import { orgInScope } from '@endora-commerce/platform/tenancy';
 import { getResolvedChannel, rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import type { CommandBus } from '@endora-commerce/platform/commands';
-import { orderTotalsMoney } from './services/order-money.js';
-import type { OrderService } from './services/order-service.js';
+import { orderSummaryNumbers, orderTotalsMoney } from './services/order-money.js';
+import { assertDeliveryCurrency, assertLineCurrencies, assertPaymentSurchargeCurrency, type OrderService } from './services/order-service.js';
 import { assertMethodsOfferedInChannel } from './services/method-channel-gate.js';
 import {
   customerAudience,
@@ -81,6 +83,7 @@ import type { CustomerOrderCancellationService } from './services/order-cancella
 import type { PurchaseConversionService } from './services/purchase-conversion-service.js';
 import { Order } from './entities/order.entity.js';
 import { orderCustomFieldsUpdateCommand } from './services/order-audit-state.js';
+import { withProductSlugs } from './services/order-line-links.js';
 import { replyAfterCommittedWrite } from './services/committed-write-reply.js';
 import {
   listExternalReferenceRows,
@@ -171,10 +174,13 @@ export interface OrdersDeps {
    * returning rows from tables deactivation does not drop.
    */
   catalogProductRead: CatalogProductReadPort;
+  /** The URL keys the buyer's order detail links its lines by. */
+  catalogUrlKeys: Pick<CatalogProductUrlKeyReadPort, 'effectiveKeys'>;
   /** Feature 163 — the admin preview reports a line no longer available in the channel. */
   catalogProductAvailability: Pick<
     CatalogProductAvailabilityPort,
     'filterAvailable' | 'effectiveOrderRules' | 'effectiveTexts'
+    | 'effectivePackagingUnitNames'
   >;
   customerAccountRead: CustomerAccountReadPort;
   organizationDetails: OrganizationDetailsPort;
@@ -451,7 +457,19 @@ export async function registerOrderRoutes(
     async (request) => {
       const ctx = resolveCustomerContext(request);
       const order = await orderService.getById(request.params.id, ctx);
-      return { data: await serializeForBuyer(order, ctx.customerAccountId) };
+      const detail = await serializeForBuyer(order, ctx.customerAccountId);
+      // On the channel the page is read on, not the order's: that is where a link is opened.
+      const channel = getResolvedChannel(request);
+      const items = await withProductSlugs(
+        { availability: deps.catalogProductAvailability, urlKeys: deps.catalogUrlKeys },
+        detail.items,
+        {
+          channelId: channel.id,
+          languageCode: requestScopeLanguage(channel, request.headers['accept-language']),
+          audience: productAudienceOf(request),
+        },
+      );
+      return { data: { ...detail, items } };
     },
   );
 
@@ -958,7 +976,7 @@ export async function registerOrderRoutes(
         paymentMethodId: paymentMethod?.id,
       });
 
-      const currency = deliveryMethod?.currency ?? salesChannel.defaultCurrency;
+      const currency = salesChannel.defaultCurrency;
       const customerGroupId = customer.customerGroupId ?? organization?.customerGroupId ?? null;
 
       const lines: Array<{
@@ -973,7 +991,7 @@ export async function registerOrderRoutes(
         unavailable?: boolean;
       }> = [];
       /** Each priced line with its product tax class (VAT resolves the way `placeOrder` resolves it). */
-      const pricedLines: Array<{ line: { quantity: number; taxRate?: number }; productType: string; unitPrice: string }> =
+      const pricedLines: Array<{ line: (typeof lines)[number]; productType: string; unitPrice: string }> =
         [];
       const messages: Array<{ productId: string; code: string; minimum?: number }> = [];
 
@@ -1078,7 +1096,6 @@ export async function registerOrderRoutes(
                 organization: organization ?? null,
                 customerGroupId,
                 salesChannel,
-                currencyCode: currency,
               },
             })
           : new Map();
@@ -1123,6 +1140,11 @@ export async function registerOrderRoutes(
         });
       }
 
+      // There is no stored basket in admin preview: these are the prices the
+      // working basket would carry. Check both before totaling any amounts.
+      const priced = evaluated.filter((entry) => entry.code === null);
+      if (deliveryMethod) assertDeliveryCurrency(currency, deliveryMethod.currency, priced);
+      assertLineCurrencies(currency, priced);
       // Step 5 (feature 155, FR-009, FR-035): the minimum, judged only over the
       // lines that passed steps 1–4 — a line with an earlier code counts toward
       // no total and never carries a minimum. Creating the order would refuse
@@ -1176,6 +1198,10 @@ export async function registerOrderRoutes(
         pricedLines.push({ line: priced, productType: product.type, unitPrice });
       }
 
+      // Keep unavailable-line diagnostics ahead of surcharge validation: a
+      // working basket with no orderable lines cannot reach monetary totals.
+      if (paymentMethod && pricedLines.length > 0) assertPaymentSurchargeCurrency(paymentMethod, currency, priced);
+
       // VAT from the same authority `placeOrder` uses, per product tax class —
       // not the flat 23% this endpoint used to apply (issue #124). That constant
       // was the preview's own invention: it disagreed with the order it claims
@@ -1184,14 +1210,11 @@ export async function registerOrderRoutes(
       // when nobody could tell it was wrong.
       const vatStatus = organization?.vatStatus ?? 'vat_payer';
       const taxCountry = organization?.registeredAddress?.country ?? null;
-      const rateByProductType = new Map<string, number>();
-      for (const productType of new Set(pricedLines.map((p) => p.productType))) {
-        const rate =
-          vatStatus === 'vat_payer'
-            ? await deps.resolveTaxRate({ country: taxCountry, productType, vatStatus })
-            : 0;
-        rateByProductType.set(productType, rate);
-      }
+      const rateByProductType = await taxRatesByProductType(
+        { vatStatus, country: taxCountry },
+        pricedLines.map((p) => p.productType),
+        deps.resolveTaxRate,
+      );
       // Feature 159 (FR-060) — the create screen sums a group's VAT from these.
       for (const { line, productType } of pricedLines) line.taxRate = rateByProductType.get(productType) ?? 0;
       // The totals placement computes, with the same function (issue #417): VAT
@@ -1204,7 +1227,7 @@ export async function registerOrderRoutes(
           taxRate: rateByProductType.get(productType) ?? 0,
         })),
         deliveryTotal: deliveryMethod ? deliveryMethod.cost : 0,
-        paymentSurcharge: paymentMethod ? (paymentMethod.additionalPrice ?? '0') : 0,
+        paymentSurcharge: pricedLines.length > 0 ? (paymentMethod?.additionalPrice ?? '0') : 0,
         discountTotal: 0,
       });
 
@@ -1212,12 +1235,7 @@ export async function registerOrderRoutes(
         data: {
           lines,
           summary: {
-            subtotal: Number(money.subtotal),
-            taxTotal: Number(money.taxTotal),
-            deliveryTotal: Number(money.deliveryTotal),
-            paymentSurcharge: Number(money.paymentSurcharge),
-            discountTotal: Number(money.discountTotal),
-            total: Number(money.total),
+            ...orderSummaryNumbers(money),
             currency,
           },
           messages,

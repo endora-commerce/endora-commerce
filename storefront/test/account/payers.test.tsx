@@ -141,7 +141,7 @@ describe('Payers page (T076)', () => {
   });
 
   it('lists the sent requests as the sender sees them, with a rejection reason and withdraw for a pending one', () => {
-    const html = renderToString(<SentRequestsTable requests={SENT} locale="en-US" withdrawAction={noop} />);
+    const html = renderToString(<SentRequestsTable label="Requests sent" requests={SENT} locale="en-US" withdrawAction={noop} />);
     expect(html).toContain('PL5260001246');
     expect(html).toContain('Pending');
     expect(html).toContain('Rejected');
@@ -206,8 +206,21 @@ describe('Payers page (T076)', () => {
     expect(PAYERS_ERRORS.failureCode(new Error('network'), 'FAILED')).toBe('FAILED');
     expect(PAYERS_ERRORS.errorKey('RELATED_PAYER_REQUEST_LIMIT')).toBe('account.payers.error.limit');
     expect(PAYERS_ERRORS.errorKey('RELATED_PAYER_REQUEST_DECIDED')).toBe('account.payers.error.decided');
+    expect(PAYERS_ERRORS.errorKey('RELATED_PAYER_LINK_EXISTS')).toBe('account.payers.error.linked');
+    expect(PAYERS_ERRORS.errorKey('RELATED_PAYER_OWN_TAX_ID')).toBe('account.payers.error.ownTaxId');
     expect(PAYERS_ERRORS.errorKey('<script>')).toBe('account.payers.error.failed');
     expect(PAYERS_ERRORS.errorKey(undefined)).toBeNull();
+  });
+
+  // Issue #3292 — a request naming a Polish tax ID with a wrong last digit says what to fix.
+  it('says what to fix when the tax ID of a request has a wrong last digit, in both languages', async () => {
+    const { StorefrontApiError } = await import('../../lib/api/client');
+    const refusal = new StorefrontApiError(422, 'RELATED_PAYER_TAX_ID_INVALID', 'A sentence the URL never carries.');
+    expect(PAYERS_ERRORS.failureCode(refusal, 'FAILED')).toBe('RELATED_PAYER_TAX_ID_INVALID');
+    const key = PAYERS_ERRORS.errorKey('RELATED_PAYER_TAX_ID_INVALID');
+    expect(key).toBe('account.payers.error.taxIdChecksum');
+    expect(tForLocale('en-US')(key!)).toBe('Check the tax ID: the last digit does not match.');
+    expect(tForLocale('pl-PL')(key!)).toBe('Sprawdź numer NIP: ostatnia cyfra się nie zgadza.');
   });
 
   // Owner, 2026-11-19 — "revoke" has one Polish verb everywhere (admin, storefront, e-mails).
@@ -221,8 +234,22 @@ describe('Payers page (T076)', () => {
   });
 
   it('speaks Polish in Polish', () => {
-    const html = renderToString(<SentRequestsTable requests={SENT} locale="pl-PL" withdrawAction={noop} />);
+    const html = renderToString(<SentRequestsTable label="Requests sent" requests={SENT} locale="pl-PL" withdrawAction={noop} />);
     expect(html).toContain('Oczekuje');
     expect(html).toContain('Odrzucona');
+  });
+});
+
+describe('the payer reads the prices column from its own side (issue #3382)', () => {
+  it.each([
+    ['en-US', 'buyer', 'The buyer’s prices'],
+    ['en-US', 'payer', 'Our prices'],
+    ['pl-PL', 'buyer', 'Ceny kupującego'],
+    ['pl-PL', 'payer', 'Nasze ceny'],
+  ] as const)('%s, priced on the %s’s terms', (locale, commercialTerms, label) => {
+    const html = renderToString(
+      <PayeesTable links={[{ ...LINK, name: 'Buyer X', commercialTerms }]} locale={locale} revokeAction={noop} />,
+    );
+    expect(html).toContain(`<td>${label}</td>`);
   });
 });

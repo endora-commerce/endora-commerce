@@ -10,6 +10,14 @@ import type { ScopeLevel } from '@endora-commerce/contracts';
  * whatever it holds; `{"v": null}` is an empty override and answers "nothing" — detected with
  * `jsonb_typeof(value -> 'v') = 'null'`, never with `->>`, which folds `null` and `""` (R22).
  *
+ * **Change both.** The filter counts state the attribute chain a second time, for all attributes of a
+ * product at once (`effectiveValues` in `facet-counts.sql.ts`): one read per attribute, as here,
+ * would repeat the override lookup for every attribute of every product. Every row holds a `v`
+ * (`product_value_overrides_value_wrapped`), so `value -> 'v'` is never SQL `NULL` in either.
+ * `backend/test/integration/catalog/facet-count-sql-parity.test.ts` holds the two to one answer.
+ * The name order states the text chain a second time, as joins (`name-ordered-page.sql.ts`);
+ * `backend/test/integration/catalog/name-ordered-page-parity.test.ts` holds those two to one order.
+ *
  * `effective-value.sql.test.ts` and `backend/test/integration/catalog/effective-text-parity.test.ts`
  * hold the SQL equal to the TypeScript chain (T033, T035).
  *
@@ -58,6 +66,11 @@ function overrideValue(w: Writer, alias: string, attributeKey: string, channelId
   return `${head}${language} limit 1)`;
 }
 
+/** The text a present override row answers: an empty or non-text one is `''`. */
+export function overrideTextSql(value: string): string {
+  return `(case when jsonb_typeof(${value} -> 'v') = 'string' then ${value} ->> 'v' else '' end)`;
+}
+
 /**
  * The effective Name (or Description) at (channel, language) as one `text` expression. An empty
  * override answers `''` (a deliberately empty description sorts and searches as no text); no row
@@ -65,13 +78,11 @@ function overrideValue(w: Writer, alias: string, attributeKey: string, channelId
  */
 export function effectiveTextSql(attributeKey: 'name' | 'description', scope: EffectiveValueScope): SqlExpression {
   return render((w, alias) => {
-    const text = (value: string) =>
-      `(case when jsonb_typeof(${value} -> 'v') = 'string' then ${value} ->> 'v' else '' end)`;
     const legs: string[] = [];
     if (scope.languageCode !== null) {
-      legs.push(`when x.cl is not null then ${text('x.cl')}`);
+      legs.push(`when x.cl is not null then ${overrideTextSql('x.cl')}`);
     }
-    legs.push(`when x.c is not null then ${text('x.c')}`);
+    legs.push(`when x.c is not null then ${overrideTextSql('x.c')}`);
     const cl = scope.languageCode === null ? 'null::jsonb' : overrideValue(w, alias, attributeKey, scope.channelId, scope.languageCode);
     const c = overrideValue(w, alias, attributeKey, scope.channelId, null);
     return `(select case ${legs.join(' ')} else coalesce(${alias}.${attributeKey}, '') end from (select ${cl} as cl, ${c} as c) x)`;

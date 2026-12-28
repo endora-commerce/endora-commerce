@@ -7,6 +7,7 @@ import {
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
+import { setChannelAnonymousAccess } from '../../helpers/sales-channel-access.js';
 import { withModuleOff } from '../../helpers/off-state.js';
 
 /**
@@ -106,6 +107,25 @@ describe('storefront blog routing contract (feature 171, T013)', () => {
       expect(res.statusCode, res.body).toBe(200);
       expect(blogRoutingResponseSchema.parse(res.json()).data.formerPrefixes).toEqual([]);
     });
+  });
+
+  it('answers on a channel closed to anonymous visitors, where every read of the blog’s content stays refused', async () => {
+    await setChannelAnonymousAccess(h, channel.code, false);
+    try {
+      const res = await routing(channel.code);
+      expect(res.statusCode, res.body).toBe(200);
+      const { data } = blogRoutingResponseSchema.parse(res.json());
+      // Address prefixes and nothing else.
+      expect(Object.keys(data).sort()).toEqual(['defaultPrefix', 'formerPrefixes', 'prefixes']);
+
+      for (const url of ['by-channel', 'by-slug?slug=x', 'tag-by-code?code=x', 'posts?limit=3']) {
+        const refused = await h.app.inject({ method: 'GET', url: `/api/v1/blog/${url}`, headers: { 'x-sales-channel': channel.code } });
+        expect(refused.statusCode, url).toBe(403);
+        expect((refused.json() as { error: { code: string } }).error.code, url).toBe('SALES_CHANNEL_SIGN_IN_REQUIRED');
+      }
+    } finally {
+      await setChannelAnonymousAccess(h, channel.code, true);
+    }
   });
 
   it('answers 404 BLOG_DISABLED when the blog is disabled in the channel', async () => {

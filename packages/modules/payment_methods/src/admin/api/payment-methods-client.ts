@@ -30,6 +30,7 @@ export interface AdminPaymentMethod {
   name: Record<string, string>;
   status: 'active' | 'inactive';
   additionalPrice: number;
+  currency?: string | null;
   statusOnPending: string;
   statusOnSuccess: string;
   statusOnFailure: string;
@@ -49,6 +50,7 @@ export interface PaymentMethodUpsertBody {
   kind: AdminPaymentMethod['kind'];
   adapter?: string;
   additionalPrice?: number;
+  currency?: string | null;
   status?: 'active' | 'inactive';
   statusOnPending?: string;
   statusOnSuccess?: string;
@@ -56,6 +58,10 @@ export interface PaymentMethodUpsertBody {
 }
 
 export const paymentMethodsClient = {
+  currencies(): Promise<Array<{ code: string }>> {
+    return apiClient.get<{ data: Array<{ code: string }> }>('/api/v1/admin/payment-methods/currencies')
+      .then((r) => r.data);
+  },
   list(): Promise<AdminPaymentMethod[]> {
     return apiClient
       .get<{ data: AdminPaymentMethod[] }>('/api/v1/admin/payment-methods')

@@ -65,9 +65,23 @@ export type UpdateAddressInput = Partial<{
   city: string;
   postalCode: string;
   country: string;
-  phone: string;
+  /** `null` removes the phone number. */
+  phone: string | null;
   isDefault: boolean;
 }>;
+
+/** How {@link AddressServicePort.updateAddress} writes, apart from what it writes. */
+export interface UpdateAddressOptions {
+  /**
+   * The `updatedAt` the caller read the address at. The update is refused with
+   * `409 VERSION_CONFLICT`, writing nothing, when somebody changed the address
+   * since; it is compared under a lock on the row. Absent, the last write wins.
+   *
+   * Another address becoming the default takes the flag from this one without
+   * changing its `updatedAt`, so that is no conflict.
+   */
+  expectedUpdatedAt?: Date;
+}
 
 /**
  * Container name: `addressReadPort`. Owner: `addresses`.
@@ -169,6 +183,7 @@ export interface AddressServicePort {
     organizationId: string,
     addressId: string,
     patch: UpdateAddressInput,
+    options?: UpdateAddressOptions,
   ): Promise<AddressRecord>;
   deleteAddress(organizationId: string, addressId: string): Promise<void>;
   /**

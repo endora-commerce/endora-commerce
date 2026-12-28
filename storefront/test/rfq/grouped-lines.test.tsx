@@ -53,7 +53,7 @@ function html(props: { groups: Array<{ id: string; name: string; position: numbe
           lines={props.items}
           columnCount={5}
           locale={props.locale ?? 'en-US'}
-          taxRate={0.23}
+          taxRates={{ taxRate: 0.23 }}
           currency="PLN"
           renderRow={row}
         />
@@ -113,12 +113,12 @@ describe('GroupedLineRows', () => {
     expect(
       quoteSectionTotals(
         [item('a', { agreedUnitPrice: null, desiredUnitPrice: 3 }), item('b', { agreedUnitPrice: null, desiredUnitPrice: 2 })],
-        0.23,
+        { taxRate: 0.23 },
       ),
-    ).toEqual({ count: 2, net: 10, vat: 2.3, gross: 12.3 });
+    ).toEqual({ count: 2, net: 10, vat: 2.3, gross: 12.3, vatRows: [{ rate: 0.23, vat: 2.3 }] });
     expect(
-      quoteSectionTotals([item('a', { agreedUnitPrice: null, desiredUnitPrice: 3 }), item('b', { agreedUnitPrice: null })], 0.23),
-    ).toEqual({ count: 2, net: null, vat: null, gross: null });
+      quoteSectionTotals([item('a', { agreedUnitPrice: null, desiredUnitPrice: 3 }), item('b', { agreedUnitPrice: null })], { taxRate: 0.23 }),
+    ).toEqual({ count: 2, net: null, vat: null, gross: null, vatRows: [] });
   });
 
   it('speaks Polish: Pozostałe pozycje and the plural forms', () => {
@@ -218,10 +218,10 @@ describe('describeRfqDiff speaks the page language', () => {
   // Issue #2000 — the prices read as bare decimals (`1.50`) beside totals formatted as money.
   it('formats the prices as money in the currency, a unit price at its significant places', () => {
     const added: RfqDiffEntry = { kind: 'line_added', productId: 'p', productName: 'Bolt', quantity: 2, agreedUnitPrice: 1.5 };
-    expect(describeRfqDiff(added, 'pl-PL', 'PLN')).toMatch(/^Dodano: Bolt × 2 po 1,50\s*zł$/);
+    expect(describeRfqDiff(added, 'pl-PL', 'PLN')).toMatch(/^Dodano: Bolt × 2 po 1,50\s*zł netto$/);
     const price: RfqDiffEntry = { kind: 'line_agreed_unit_price', productId: 'p', productName: 'Bolt', before: 1.5, after: 0.0125 };
-    expect(describeRfqDiff(price, 'pl-PL', 'PLN')).toMatch(/^Bolt: cena 1,50\s*zł → 0,0125\s*zł$/);
-    expect(describeRfqDiff({ ...price, before: null }, 'pl-PL', 'PLN')).toMatch(/^Bolt: cena — → 0,0125\s*zł$/);
+    expect(describeRfqDiff(price, 'pl-PL', 'PLN')).toMatch(/^Bolt: cena 1,50\s*zł netto → 0,0125\s*zł netto$/);
+    expect(describeRfqDiff({ ...price, before: null }, 'pl-PL', 'PLN')).toMatch(/^Bolt: cena — → 0,0125\s*zł netto$/);
   });
 
   it('keeps a product name that looks like a replacement pattern verbatim', () => {

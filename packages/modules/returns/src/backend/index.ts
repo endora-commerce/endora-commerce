@@ -26,10 +26,15 @@ import type {
   CorrectiveInvoicePort,
   DebitNotePort,
   CreditTopupPort,
+  CreditTopupReadPort,
+  IssuedCorrectionReadPort,
+  PaymentRefundRecordReadPort,
+  UnfinishedSettlementReadPort,
   InvoiceReadPort,
   CustomerAccountReadPort,
   EmailDefaultsRegistryPort,
   EmailMailerPort,
+  OrderEmailLanguagePort,
   OrderReadPort,
   OrderReturnContextPort,
   OrganizationDetailsPort,
@@ -38,6 +43,7 @@ import type {
   PermissionReadPort,
   ReturnCaseCommandPort,
   ReturnRefundReadPort,
+  ReturnStoredFilePort,
   SettingWriteValidatorRegistryPort,
   TransactionalEmailSender,
 } from '@endora-commerce/contracts';
@@ -50,16 +56,23 @@ import {
   lazyPort,
   deferRequireAdmin,
   messageLanguageOf,
+  createStorefrontAddressResolver,
 } from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import { returnsModule, type ReturnsModuleOptions } from './plugin.js';
 import { ReturnEmailNotifier } from './services/return-email-notifier.js';
+import { SettlementAttempts } from './services/settlement-attempts.js';
+import { UnfinishedSettlementReadService } from './services/unfinished-settlement-read-service.js';
 import { ReturnRefundReadService } from './services/return-refund-read-service.js';
+import { ReturnStoredFileService } from './services/return-stored-file-service.js';
 import { ReturnCorrectiveInvoiceService } from './services/return-corrective-invoice-service.js';
 import { createReturnsTimeZoneResolver, createReturnsTimeZoneValidator } from './services/time-zone-validator.js';
 import { createAwaitingFirstInvoiceReader, createFirstInvoiceReader, createVatInvoiceIssuerReader } from './services/order-invoiced.js';
 import {
+  createCaseLanguageResolver,
   createChannelLanguageResolver,
+  createLanguageStorefrontAddress,
+  type CaseLanguageResolver,
   createCustomerEmailResolver,
 } from './services/notification-context.js';
 import {
@@ -69,11 +82,13 @@ import {
   RETURN_GUEST_COMMENT_ADDED_DEFAULT,
   RETURN_GUEST_LINK_REISSUED_DEFAULT,
   RETURN_GUEST_REJECTED_DEFAULT,
+  RETURN_GUEST_SETTLED_DEFAULT,
   RETURN_GUEST_STATUS_ENTERED_DEFAULT,
   RETURN_GUEST_SUBMITTED_DEFAULT,
   RETURN_GUEST_VERIFICATION_DEFAULT,
   RETURN_NEW_CASE_DEFAULT,
   RETURN_REJECTED_DEFAULT,
+  RETURN_SETTLED_DEFAULT,
   RETURN_STATUS_ENTERED_DEFAULT,
   RETURN_SUBMITTED_DEFAULT,
 } from './email-templates/transactional-defaults.js';
@@ -91,6 +106,8 @@ import {
   createGuestRetentionReader,
 } from './services/guest/guest-erasure.js';
 import { trackingUrlOf } from './services/notifications/customer-message.js';
+import { createDebitNoteEmail } from './services/debit-note-email.js';
+import { ReturnCaseScope } from './services/return-case-scope.js';
 import { ReturnsNotificationDispatch, type ReturnsNotificationJob } from './services/notifications/dispatch.js';
 import { createNewCaseRecipientResolver } from './services/notifications/recipients.js';
 import { createNotificationStore } from './services/notifications/store.js';
@@ -197,8 +214,12 @@ export interface ReturnsCradle {
   // --- Notifications (`specs/180-off-platform-complaints/` research R-2) ---
   readonly processRunsWorkers: boolean;
   readonly moduleQueueRedis: Redis | undefined;
-  /** Where a customer's case page lives: `<storefrontBaseUrl>/returns/<id>` (R-5). */
+  /** The deployment's storefront, for a channel without its own **Storefront URL**. */
   readonly storefrontBaseUrl: string;
+  /** Where a customer's case page lives: `<origin of the case's channel>/returns/<id>` (R-5). */
+  readonly returnsStorefrontOrigin: (salesChannelId: string, language: string) => Promise<string>;
+  /** The language of the messages to the person who filed a case (issue #3346). */
+  readonly returnsCaseLanguage: CaseLanguageResolver;
   readonly returnsNotificationProducer: ReturnsNotificationProducer;
   readonly returnsNotificationDispatch: ReturnsNotificationDispatch;
   readonly returnsNotificationProcessor: (job: ReturnsNotificationJobLike) => Promise<unknown>;
@@ -222,7 +243,8 @@ export interface ReturnsCradle {
  * Hand one notification job to the queue after the write it announces committed
  * (`specs/180-off-platform-complaints/` research R-2). A failure to enqueue is
  * logged and goes no further: the action it follows has already been answered
- * (FR-A50). This is the accepted loss window R-2 states.
+ * (FR-A50). This is the accepted loss window R-2 states. So is a job a
+ * composition without queues does not take.
  */
 function enqueueAfterCommit(
   ctx: ModuleContext,
@@ -230,7 +252,9 @@ function enqueueAfterCommit(
 ): (job: ReturnsNotificationJob) => Promise<void> {
   return async (job) => {
     try {
-      await producer().enqueue(job);
+      if (!(await producer().enqueue(job))) {
+        ctx.log.warn({ kind: job.kind }, '[returns] a notification was not sent: this process has no queue connection');
+      }
     } catch (error) {
       ctx.log.warn(
         { kind: job.kind, error: error instanceof Error ? error.message : String(error) },
@@ -269,11 +293,14 @@ export function registerModule(ctx: ModuleContext): void {
           ),
           {
             getTransactionalEmailSender: () => cradle().transactionalEmailSenderAccessor(),
-            resolveLanguage: createChannelLanguageResolver(emFactory),
+            resolveLanguage: (rc) => cradle().returnsCaseLanguage(rc),
             // `specs/181-guest-complaints/` FR-044 — the guest twins carry the case's
             // current link, re-derived at send time.
-            guestTrackingUrl: (returnCaseId, trackingVersion) =>
-              trackingUrlOf(cradle().storefrontBaseUrl, cradle().returnsGuestLinks.trackingToken(returnCaseId, trackingVersion)),
+            guestTrackingUrl: async (rc, trackingVersion, language) =>
+              trackingUrlOf(
+                await cradle().returnsStorefrontOrigin(rc.salesChannelId, language),
+                cradle().returnsGuestLinks.trackingToken(rc.id, trackingVersion),
+              ),
           },
         );
         return returnsModule({
@@ -312,6 +339,18 @@ export function registerModule(ctx: ModuleContext): void {
           paymentRefund: lazyPort<PaymentRefundPort>(ctx, 'paymentRefundPort'),
           correctiveInvoice: lazyPort<CorrectiveInvoicePort>(ctx, 'correctiveInvoicePort'),
           creditTopup: lazyPort<CreditTopupPort>(ctx, 'creditTopupPort'),
+          // Issue #2903 — what an unfinished settlement left behind, each
+          // owner asked only while it is present (`degrades-without`).
+          attempts: new SettlementAttempts({
+            isPresent: (moduleId) => effectiveState.isPresent(moduleId),
+            isOff: (moduleId) => {
+              const state = effectiveState.presence(moduleId);
+              return state !== undefined && state.platformState !== 'not-installed' && !effectiveState.isPresent(moduleId);
+            },
+            refundRecords: lazyPort<PaymentRefundRecordReadPort>(ctx, 'paymentRefundRecordReadPort'),
+            creditTopups: lazyPort<CreditTopupReadPort>(ctx, 'creditTopupReadPort'),
+            issuedCorrections: lazyPort<IssuedCorrectionReadPort>(ctx, 'issuedCorrectionReadPort'),
+          }),
           // Issue #2754 — whether the order still waits for its first VAT invoice,
           // through `invoices`' published reader; asked only while that owner is present.
           awaitingFirstInvoice: createAwaitingFirstInvoiceReader({
@@ -376,11 +415,33 @@ export function registerModule(ctx: ModuleContext): void {
   // processor is it inside the system scope — what the worker runs, and what a test
   // drives. Modelled on `forms`' notifications.
   ctx.di.register({
+    returnsStorefrontOrigin: ctx
+      .asFunction(({ storefrontBaseUrl, emFactory }: ReturnsCradle) => {
+        const settings = lazyPort<ReturnsModuleOptions['settingsService']>(ctx, 'settingsReadPort');
+        return createLanguageStorefrontAddress(
+          emFactory,
+          createStorefrontAddressResolver(
+            (salesChannelId) => settings.get('sales_channels.storefront_url', salesChannelId, z.string()),
+            storefrontBaseUrl,
+          ),
+        );
+      })
+      .singleton(),
+    returnsCaseLanguage: ctx
+      .asFunction(({ emFactory }: ReturnsCradle) =>
+        createCaseLanguageResolver({
+          emFactory,
+          orders: lazyPort<OrderReadPort>(ctx, 'orderReadPort'),
+          orderLanguage: lazyPort<OrderEmailLanguagePort>(ctx, 'orderEmailLanguagePort'),
+          accounts: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
+        }),
+      )
+      .singleton(),
     returnsNotificationProducer: ctx
       .asFunction(({ moduleQueueRedis }: ReturnsCradle) => createReturnsNotificationProducer(moduleQueueRedis))
       .singleton(),
     returnsNotificationDispatch: ctx
-      .asFunction(({ emFactory, storefrontBaseUrl, returnsGuestLinks }: ReturnsCradle) => {
+      .asFunction(({ emFactory, returnsStorefrontOrigin, returnsCaseLanguage, returnsGuestLinks }: ReturnsCradle) => {
         const settings = lazyPort<ReturnsModuleOptions['settingsService']>(ctx, 'settingsReadPort');
         return new ReturnsNotificationDispatch({
           isPresent: () => effectiveState.isPresent('returns'),
@@ -389,6 +450,7 @@ export function registerModule(ctx: ModuleContext): void {
           customers: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
           organizations: lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
           language: createChannelLanguageResolver(emFactory),
+          filerLanguage: returnsCaseLanguage,
           // The zone the filing date is shown in; an unknown value falls back to the
           // manifest default, as the return windows do.
           timeZone: async (salesChannelId) => {
@@ -410,6 +472,14 @@ export function registerModule(ctx: ModuleContext): void {
             // `organizations` is a binding dependency and `nonDeactivatable`.
             tenantScope: lazyPort<AdminTenantScopePort>(ctx, 'adminTenantScopePort'),
           }),
+          // Issue #3513 — `invoices` is asked first, never caught as a refusal (`degrades-without`).
+          debitNoteEmail: createDebitNoteEmail({
+            debitNote: lazyPort<DebitNotePort>(ctx, 'debitNotePort'),
+            available: () => effectiveState.isPresent('invoices'),
+            log: (message, context) => ctx.log.warn(context, message),
+            orderContext: lazyPort<OrderReturnContextPort>(ctx, 'orderReturnContextPort'),
+            scope: new ReturnCaseScope(lazyPort<OrganizationPermissionPort>(ctx, 'organizationPermissionPort')),
+          }),
           guestLinks: returnsGuestLinks,
           // 181 FR-050 — "{name} (guest)" in the e-mail's language, any enabled
           // one (issue #2605); a language that is not enabled reads English.
@@ -424,7 +494,7 @@ export function registerModule(ctx: ModuleContext): void {
           // reduces the e-mail's language before it asks.
           bundle: (key, language) =>
             lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translate('returns', key, language),
-          storefrontBaseUrl,
+          storefrontOrigin: returnsStorefrontOrigin,
           adminBaseUrl: configuredAdminBaseUrl(),
           log: (message, context) => ctx.log.warn(context, message),
         });
@@ -601,6 +671,20 @@ export function registerModule(ctx: ModuleContext): void {
       .singleton(),
   );
 
+  /** Issue #2903 — whether a settlement of an order was started and not finished; `invoices` asks before the first VAT invoice. */
+  ctx.di.providePort<UnfinishedSettlementReadPort>(
+    'unfinishedSettlementReadPort',
+    ctx
+      .asFunction(
+        ({ emFactory }: ReturnsCradle) =>
+          new UnfinishedSettlementReadService(
+            emFactory,
+            createReturnsTimeZoneResolver(lazyPort<ReturnsModuleOptions['settingsService']>(ctx, 'settingsReadPort')),
+          ),
+      )
+      .singleton(),
+  );
+
   /**
    * Issue #2754 — the return case aggregate's write port: the corrections the
    * order's complaints wait for, issued straight after the order's first VAT
@@ -629,6 +713,17 @@ export function registerModule(ctx: ModuleContext): void {
       .singleton(),
   );
 
+  /** Issue #2700 — the files whose attachment rows a demo reset has deleted, removed after its commit. */
+  ctx.di.providePort<ReturnStoredFilePort>(
+    'returnStoredFilePort',
+    ctx
+      .asFunction(
+        ({ emFactory }: ReturnsCradle) =>
+          new ReturnStoredFileService(emFactory, lazyPort<ObjectStoragePort>(ctx, 'objectStoragePort')),
+      )
+      .singleton(),
+  );
+
   /**
    * The default subject and content for the transactional emails this
    * module declares in its manifest (T143a).
@@ -651,6 +746,8 @@ export function registerModule(ctx: ModuleContext): void {
     defaults.register('return_submitted', RETURN_SUBMITTED_DEFAULT, 'returns');
     defaults.register('return_comment_added', RETURN_COMMENT_ADDED_DEFAULT, 'returns');
     defaults.register('return_status_entered', RETURN_STATUS_ENTERED_DEFAULT, 'returns');
+    defaults.register('return_settled', RETURN_SETTLED_DEFAULT, 'returns');
+    defaults.register('return_guest_settled', RETURN_GUEST_SETTLED_DEFAULT, 'returns');
     defaults.register('return_guest_verification', RETURN_GUEST_VERIFICATION_DEFAULT, 'returns');
     defaults.register('return_guest_submitted', RETURN_GUEST_SUBMITTED_DEFAULT, 'returns');
     defaults.register('return_guest_comment_added', RETURN_GUEST_COMMENT_ADDED_DEFAULT, 'returns');

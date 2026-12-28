@@ -14,12 +14,15 @@ import { z } from 'zod';
 import { ERROR_CODES } from './errors.js';
 import { isoDateTimeSchema, productVisibilitySchema, UUID_SHAPE_PATTERN, uuidSchema } from './common.js';
 import { PRODUCT_DESCRIPTION_MAX, PRODUCT_NAME_MAX, productStatusSchema, productTypeSchema } from './catalog.js';
+import { customFieldAdminAccessSchema } from './custom-fields.js';
 import { ORDER_MINIMUM_MAX } from './order-minimums.js';
 import { SCOPED_SOURCES, type ScopeRef, type ScopedSource } from './product-scope-model.js';
 import { fieldPathSchema, scopeMissingValueSchema, scopeRequestSchema, scopeWarningSchema } from './product-scopes.js';
 import { PRODUCT_URL_KEY_MAX, productSlugSchema, URL_KEY_TAKEOVER_MAX } from './product-url-keys.js';
 import { scopeVersionTokenSchema, scopedWrite } from './scoped-write-encoding.js';
 import { HTTP_URL_PATTERN } from './http-url-pattern.js';
+import { ogImageUrlSchema, SEO_PRODUCT_META_MAX, seoPageRobotsTokenSchema } from './seo.js';
+import { SEO_CANONICAL_OVERRIDE_MAX_LENGTH } from './seo-page-directives.js';
 
 // --- Bounds (R21) -----------------------------------------------------------------------------
 
@@ -37,14 +40,7 @@ export const SCOPED_AUDIT_CELL_MAX_BYTES = 4096;
 /** The most target channels one copy names. */
 export const SCOPED_COPY_TARGETS_MAX = 64;
 
-/** SEO field lengths (`contracts/seo-ports.md` §2). */
-export const SEO_PRODUCT_META_MAX = {
-  title: 160,
-  description: 400,
-  ogTitle: 160,
-  ogDescription: 400,
-  ogImageUrl: 2048,
-} as const;
+export { SEO_PRODUCT_META_MAX };
 
 const FORBIDDEN_RECORD_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
@@ -220,6 +216,12 @@ export const scopedValuesDataSchema = z.object({
       label: z.record(z.string(), z.string()),
       valueType: z.string(),
       isRequired: z.boolean(),
+      /**
+       * Issue #1336 (feature 175 FR-036) — the attribute's admin access level: the editor shows a
+       * `read` value with no input and leaves a `hidden` one out. Absent from an older read (`edit`).
+       * The panel's convenience only: no write path reads it (FR-007).
+       */
+      adminAccess: customFieldAdminAccessSchema.optional(),
       view: scopedFieldViewSchema(z.unknown()),
     }),
   ),
@@ -279,6 +281,12 @@ export const scopedValuesQuerySchema = scopeRequestSchema;
 const nameValue = z.string().min(1).max(PRODUCT_NAME_MAX);
 const descriptionValue = z.string().max(PRODUCT_DESCRIPTION_MAX);
 const textValue = (max: number) => z.string().max(max);
+
+/**
+ * The longest canonical cell the save parses: twice the §1 limit, so an over-long cell still
+ * reaches the write port and is refused there as `too_long` rather than as a malformed body.
+ */
+const SEO_CANONICAL_CELL_WIRE_MAX = SEO_CANONICAL_OVERRIDE_MAX_LENGTH * 2;
 
 /** The Global-only product fields a save writes at Global (FR-081); elsewhere `GLOBAL_ONLY_FIELD`. */
 export const globalOnlyProductFieldsSchema = z
@@ -372,7 +380,14 @@ export const scopedValueChangesSchema = z
         description: scopedWrite(textValue(SEO_PRODUCT_META_MAX.description)),
         ogTitle: scopedWrite(textValue(SEO_PRODUCT_META_MAX.ogTitle)),
         ogDescription: scopedWrite(textValue(SEO_PRODUCT_META_MAX.ogDescription)),
-        ogImageUrl: scopedWrite(httpUrlSchema),
+        // Spec 216, ruling OQ-4 — the shared rule of the editor, the products file and the SEO
+        // screen: an http(s) address without credentials, or a path starting with a single `/`.
+        ogImageUrl: scopedWrite(ogImageUrlSchema),
+        // Spec 220 (`directives-api.md` §3) — the page directives. A canonical cell is taken as
+        // written: its §1 problems, a target that is the product itself and a missing target are
+        // `seo`'s write port's to refuse (`422 SCOPED_VALUE_INVALID`, naming the reason).
+        robots: scopedWrite(seoPageRobotsTokenSchema),
+        canonical: scopedWrite(z.string().max(SEO_CANONICAL_CELL_WIRE_MAX)),
       })
       .strict()
       .optional(),

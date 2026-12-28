@@ -6,6 +6,7 @@ import type { ProductListSort } from '@endora-commerce/contracts';
 import { format } from '../lib/i18n/format';
 import { formatCount } from '../lib/orderMinimum';
 import { useTranslator } from '../lib/i18n/translation-overrides';
+import { startNavigation } from './NavigationFeedback';
 
 /**
  * Optional mobile-only Filters trigger (the `MobileFilterSheet` element)
@@ -24,10 +25,18 @@ import { useTranslator } from '../lib/i18n/translation-overrides';
  * UI responsive while the SSR re-render runs. `baseQuery` carries
  * search params we want to preserve across pushes (q, attribute
  * filters, etc.) — `cursor` is intentionally dropped so pagination
- * rewinds to page 1 when sort/limit/view changes.
+ * rewinds to page 1 when sort/limit/view changes. `page` is dropped by a
+ * sort or page-size change and kept by a view change, which shows the same
+ * products (`specs/221-numbered-pagination/` FR-032).
  */
 export function CatalogToolbar(props: {
   shown: number;
+  /**
+   * `specs/221-numbered-pagination/` FR-015 — the page of a numbered listing
+   * being shown, so the range line reads its positions in the whole listing
+   * (`25–48` on page 2 of 24). 1 when not given.
+   */
+  page?: number;
   sort: ProductListSort;
   limit: 24 | 48 | 96;
   view: 'grid' | 'list';
@@ -65,15 +74,19 @@ export function CatalogToolbar(props: {
     return Object.entries(props.baseQuery).filter(([k]) => k !== 'cursor');
   }, [props.baseQuery]);
 
-  const navigate = (overrides: Record<string, string>): void => {
-    const params = new URLSearchParams(baseEntries);
+  const navigate = (overrides: Record<string, string>, keepPage = false): void => {
+    const params = new URLSearchParams(baseEntries.filter(([k]) => keepPage || k !== 'page'));
     for (const [k, v] of Object.entries(overrides)) {
       if (v) params.set(k, v);
       else params.delete(k);
     }
     const qs = params.toString();
+    const target = qs ? `${pathname}?${qs}` : pathname;
+    // Issue #2876 — the progress bar. Outside the transition, which would hold the bar back until
+    // the new listing is there; and not for the address already shown, which never commits.
+    if (new URL(target, window.location.href).href !== window.location.href) startNavigation();
     startTransition(() => {
-      router.push(qs ? `${pathname}?${qs}` : pathname);
+      router.push(target);
     });
   };
 
@@ -86,8 +99,11 @@ export function CatalogToolbar(props: {
     navigate({ limit: next === 24 ? '' : String(next) });
   };
   const onViewChange = (next: 'grid' | 'list'): void => {
-    navigate({ view: next === 'grid' ? '' : next });
+    navigate({ view: next === 'grid' ? '' : next }, true);
   };
+
+  const from = ((props.page ?? 1) - 1) * props.limit + 1;
+  const to = from + props.shown - 1;
 
   return (
     <>
@@ -108,8 +124,11 @@ export function CatalogToolbar(props: {
           ) : (
             <>
               {t('commerce.listing.showing')}{' '}
-              <strong className="font-mono font-semibold text-fg">1–{props.shown}</strong>{' '}
-              <span className="max-md:hidden">{t.plural('commerce.listing.results', props.shown)}</span>
+              <strong className="font-mono font-semibold text-fg">
+                {from}–{to}
+              </strong>{' '}
+              {/* The noun agrees with the number next to it, the range's end. */}
+              <span className="max-md:hidden">{t.plural('commerce.listing.results', to)}</span>
             </>
           )}
         </span>

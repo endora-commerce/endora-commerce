@@ -368,13 +368,16 @@ export class EventReminderService {
   /**
    * Where the e-mail's link leads for the recipient (`specs/209-quote-led-crm/` R-13). The bell is
    * already written, so a failure here must not cost the e-mail: it is logged in full and the
-   * link is the CRM's own, as before the mode.
+   * link is the CRM's own, as before the mode. Except `quote_requests` switched off in that very
+   * moment: that refusal is passed on, as everywhere, and the reminder ends with the bell.
    */
   async #linkTarget(claim: ClaimedReminder, recipientId: string): Promise<OpportunityQuoteTarget | null> {
     if (!this.deps.linkTarget) return null;
     try {
       return await this.deps.linkTarget(claim.opportunityId, recipientId);
     } catch (error) {
+      // The quote's owner switched off since its presence was asked: a presence answer is never swallowed.
+      rethrowIfModuleDisabled(error);
       this.deps.log('crm: the reminder e-mail’s link target could not be resolved; it links to the opportunity', {
         err: error,
         eventId: claim.id,

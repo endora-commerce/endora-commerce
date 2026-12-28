@@ -23,6 +23,7 @@ import {
   teardownBackendServer,
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
+import { readSitemap } from '../../helpers/sitemap.js';
 import { TEST_CUSTOMER_ID } from '../../helpers/test-actors.js';
 import {
   buyerChannelIds,
@@ -435,19 +436,11 @@ describe('163 — deploy parity on the buyer surfaces [integration]', () => {
   });
 
   it('keeps the sitemap: the active members, and nothing that was not listed', async () => {
-    const regen = await h.app.inject({
-      method: 'POST',
-      url: `/api/v1/admin/seo/sitemap/${RETAIL}/regenerate`,
-      cookies: ADMIN,
-      headers: { 'x-sales-channel': RETAIL },
-    });
-    expect(regen.statusCode, regen.body).toBe(200);
-    const res = await h.app.inject({ method: 'GET', url: '/api/v1/catalog/sitemap.xml', headers: { 'x-sales-channel': RETAIL } });
-    expect(res.statusCode).toBe(200);
-    expect(res.body).toContain(`/p/${slug(activeA)}`);
-    expect(res.body).toContain(`/p/${slug(activeZ)}`);
+    const sitemap = await readSitemap(h.app, RETAIL, { rebuild: true });
+    expect(sitemap).toContain(`/p/${slug(activeA)}`);
+    expect(sitemap).toContain(`/p/${slug(activeZ)}`);
     for (const p of [formerDraft, formerInactive, formerInactiveElsewhere, nonMember]) {
-      expect(res.body).not.toContain(`/p/${slug(p)}`);
+      expect(sitemap).not.toContain(`/p/${slug(p)}`);
     }
   });
 

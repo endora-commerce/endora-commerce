@@ -32,7 +32,7 @@ const EMAIL = 'stub-customer-empty@example.com';
 interface CompletionBody {
   data: {
     status: 'authenticated';
-    cartMerge?: { outcome: 'adopted' | 'merged' | 'noop'; destinationCartId: string } | null;
+    basketMerge?: { outcome: 'adopted' | 'merged' | 'noop'; destinationCartId: string } | null;
   };
 }
 
@@ -127,10 +127,10 @@ describe('two-step customer sign-in — the signed-out basket is carried over (#
     const body = complete.json() as CompletionBody & { data: { recoveryCodes: string[] } };
     recoveryCodes = body.data.recoveryCodes;
     expect(recoveryCodes).toHaveLength(10);
-    expect(body.data.cartMerge?.outcome).toBe('adopted');
+    expect(body.data.basketMerge?.outcome).toBe('adopted');
     expect(clearsAnonCookie(complete.headers['set-cookie'])).toBe(true);
 
-    const adopted = await h.em().fork().findOneOrFail(Cart, { id: body.data.cartMerge!.destinationCartId });
+    const adopted = await h.em().fork().findOneOrFail(Cart, { id: body.data.basketMerge!.destinationCartId });
     expect(adopted.customerAccountId).toBe(TEST_CUSTOMER_EMPTY_ID);
     const lines = await h.em().fork().find(CartItem, { cartId: adopted.id });
     expect(lines.map((line) => line.productId)).toEqual([SEED_PRODUCT_101_ID]);
@@ -151,11 +151,11 @@ describe('two-step customer sign-in — the signed-out basket is carried over (#
     expect(verify.statusCode).toBe(200);
     const body = verify.json() as CompletionBody;
     expect(body.data.status).toBe('authenticated');
-    expect(body.data.cartMerge?.outcome).toBe('merged');
+    expect(body.data.basketMerge?.outcome).toBe('merged');
     expect(clearsAnonCookie(verify.headers['set-cookie'])).toBe(true);
     expect(verify.cookies.find((c) => c.name === 'b2b_session')?.value).toBeTruthy();
 
-    const lines = await h.em().fork().find(CartItem, { cartId: body.data.cartMerge!.destinationCartId });
+    const lines = await h.em().fork().find(CartItem, { cartId: body.data.basketMerge!.destinationCartId });
     expect(lines.map((line) => line.productId).sort()).toEqual([SEED_PRODUCT_101_ID, SEED_PRODUCT_102_ID].sort());
   });
 
@@ -168,7 +168,7 @@ describe('two-step customer sign-in — the signed-out basket is carried over (#
       payload: { challengeId: login.challengeId, code: recoveryCodes[1] },
     });
     expect(verify.statusCode).toBe(200);
-    expect((verify.json() as CompletionBody).data.cartMerge ?? null).toBeNull();
+    expect((verify.json() as CompletionBody).data.basketMerge ?? null).toBeNull();
     expect(clearsAnonCookie(verify.headers['set-cookie'])).toBe(false);
   });
 
@@ -188,7 +188,7 @@ describe('two-step customer sign-in — the signed-out basket is carried over (#
       });
       expect(verify.statusCode).toBe(200);
       expect(verify.cookies.find((c) => c.name === 'b2b_session')?.value).toBeTruthy();
-      expect((verify.json() as CompletionBody).data.cartMerge ?? null).toBeNull();
+      expect((verify.json() as CompletionBody).data.basketMerge ?? null).toBeNull();
       expect(clearsAnonCookie(verify.headers['set-cookie'])).toBe(false);
       expect(spy).toHaveBeenCalledOnce();
     } finally {

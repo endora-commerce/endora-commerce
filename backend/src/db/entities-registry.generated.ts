@@ -71,7 +71,6 @@ import { entities as crmEntities } from '@endora-commerce/mod-crm/backend';
 import { entities as currenciesEntities } from '@endora-commerce/mod-currencies/backend';
 import { entities as customFieldsEntities } from '@endora-commerce/mod-custom-fields/backend';
 import { entities as customerAccountsEntities } from '@endora-commerce/mod-customer-accounts/backend';
-import { entities as customersEntities } from '@endora-commerce/mod-customers/backend';
 import { entities as customerNotificationsEntities } from '@endora-commerce/mod-customer-notifications/backend';
 import { entities as invoicesEntities } from '@endora-commerce/mod-invoices/backend';
 import { entities as deliveryMethodsEntities } from '@endora-commerce/mod-delivery-methods/backend';
@@ -81,6 +80,7 @@ import { entities as emailEntities } from '@endora-commerce/mod-email/backend';
 import { entities as organizationsEntities } from '@endora-commerce/mod-organizations/backend';
 import { entities as erpConnectorEntities } from '@endora-commerce/mod-erp-connector/backend';
 import { entities as productFeedsEntities } from '@endora-commerce/mod-product-feeds/backend';
+import { entities as filterLandingPagesEntities } from '@endora-commerce/mod-filter-landing-pages/backend';
 import { entities as formsEntities } from '@endora-commerce/mod-forms/backend';
 import { entities as googleAnalyticsEntities } from '@endora-commerce/mod-google-analytics/backend';
 import { entities as importExportEntities } from '@endora-commerce/mod-import-export/backend';
@@ -151,7 +151,6 @@ export const ALL_ENTITIES = [
   ...(currenciesEntities as readonly EntityClassLike[]),
   ...(customFieldsEntities as readonly EntityClassLike[]),
   ...(customerAccountsEntities as readonly EntityClassLike[]),
-  ...(customersEntities as readonly EntityClassLike[]),
   ...(customerNotificationsEntities as readonly EntityClassLike[]),
   ...(invoicesEntities as readonly EntityClassLike[]),
   ...(deliveryMethodsEntities as readonly EntityClassLike[]),
@@ -161,6 +160,7 @@ export const ALL_ENTITIES = [
   ...(organizationsEntities as readonly EntityClassLike[]),
   ...(erpConnectorEntities as readonly EntityClassLike[]),
   ...(productFeedsEntities as readonly EntityClassLike[]),
+  ...(filterLandingPagesEntities as readonly EntityClassLike[]),
   ...(formsEntities as readonly EntityClassLike[]),
   ...(googleAnalyticsEntities as readonly EntityClassLike[]),
   ...(importExportEntities as readonly EntityClassLike[]),
@@ -226,7 +226,6 @@ export const ENTITY_OWNERS: ReadonlyArray<readonly [moduleId: string, entities: 
   ['currencies', currenciesEntities as readonly EntityClassLike[]],
   ['custom_fields', customFieldsEntities as readonly EntityClassLike[]],
   ['customer_accounts', customerAccountsEntities as readonly EntityClassLike[]],
-  ['customers', customersEntities as readonly EntityClassLike[]],
   ['customer_notifications', customerNotificationsEntities as readonly EntityClassLike[]],
   ['invoices', invoicesEntities as readonly EntityClassLike[]],
   ['delivery_methods', deliveryMethodsEntities as readonly EntityClassLike[]],
@@ -236,6 +235,7 @@ export const ENTITY_OWNERS: ReadonlyArray<readonly [moduleId: string, entities: 
   ['organizations', organizationsEntities as readonly EntityClassLike[]],
   ['erp_connector', erpConnectorEntities as readonly EntityClassLike[]],
   ['product_feeds', productFeedsEntities as readonly EntityClassLike[]],
+  ['filter_landing_pages', filterLandingPagesEntities as readonly EntityClassLike[]],
   ['forms', formsEntities as readonly EntityClassLike[]],
   ['google_analytics', googleAnalyticsEntities as readonly EntityClassLike[]],
   ['import_export', importExportEntities as readonly EntityClassLike[]],

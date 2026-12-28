@@ -17,6 +17,7 @@ import type { RequestContext } from './client';
 import { StorefrontApiError } from './client';
 import { backendBaseUrl } from '../env.mjs';
 import { activeChannelHeaders } from './channel-headers';
+import { withReadTimeout } from './read-timeout';
 
 /**
  * The backend's origin, read per call.
@@ -118,8 +119,11 @@ export async function apiMutate<T>(opts: MutateOptions): Promise<MutateResult<T>
     throwFromErrorEnvelope(response.status, envelope);
   }
 
-  const payload = (await response.json()) as { data: T };
-  return { data: payload.data, status: response.status, setCookie };
+  // An accepted request (202) may answer without a body.
+  const payload = (response.status === 202 ? await response.json().catch(() => null) : await response.json()) as {
+    data: T;
+  } | null;
+  return { data: payload?.data ?? null, status: response.status, setCookie };
 }
 
 /**
@@ -146,23 +150,25 @@ export async function apiGetAuthedEnvelope<E extends { data: unknown }>(opts: {
   sessionCookie: string;
   ctx?: RequestContext;
 }): Promise<E> {
-  const headers: Record<string, string> = {
-    Accept: 'application/json',
-    Cookie: `b2b_session=${opts.sessionCookie}`,
-    ...(await activeChannelHeaders(opts.ctx)),
-  };
-  if (opts.ctx?.locale) headers['Accept-Language'] = opts.ctx.locale;
-
-  const response = await fetch(`${backendBaseUrl()}${opts.path}`, {
-    method: 'GET',
-    headers,
-    cache: 'no-store',
+  // A read like those of `client.ts`, so it stops waiting as they do; `apiMutate` never does.
+  return await withReadTimeout(opts.path, async () => {
+    const headers: Record<string, string> = {
+      Accept: 'application/json',
+      Cookie: `b2b_session=${opts.sessionCookie}`,
+      ...(await activeChannelHeaders(opts.ctx)),
+    };
+    if (opts.ctx?.locale) headers['Accept-Language'] = opts.ctx.locale;
+    const response = await fetch(`${backendBaseUrl()}${opts.path}`, {
+      method: 'GET',
+      headers,
+      cache: 'no-store',
+    });
+    if (!response.ok) {
+      const envelope = await response.json().catch(() => null);
+      throwFromErrorEnvelope(response.status, envelope);
+    }
+    return (await response.json()) as E;
   });
-  if (!response.ok) {
-    const envelope = await response.json().catch(() => null);
-    throwFromErrorEnvelope(response.status, envelope);
-  }
-  return (await response.json()) as E;
 }
 
 function collectSetCookie(headers: Headers): string[] {

@@ -9,16 +9,19 @@ import { tForLocale } from '../../../lib/i18n/messages';
 export function BlogTagPage({
   payload,
   locale,
+  origin,
 }: {
   payload: BlogTagByCodeResponse;
   /** The page language, for the page's own words and the cards' dates. */
   locale: string;
+  /** The page's origin (`pageOrigin()`), for the trail's structured data. */
+  origin: string;
 }): ReactNode {
   const t = tForLocale(locale);
   const { tag, posts } = payload;
   return (
     <div className="space-y-8">
-      <Breadcrumbs locale={locale}
+      <Breadcrumbs locale={locale} origin={origin}
         crumbs={payload.breadcrumb.map((c) => ({ href: c.url, label: c.name }))}
       />
 

@@ -376,7 +376,7 @@ describe('the buyer’s quote request create is hookable: assignee routing insid
       const entries = await auditOf(rfq.id);
       expect(entries.map((entry) => [entry.action, entry.stateBefore ?? null, entry.stateAfter, entry.callerSource ?? null])).toEqual([
         ['quote_request.assign', { assignedAdminUserId: null }, { assignedAdminUserId: TEST_ADMIN_ID }, HOOK_MODULE],
-        ['quote_request.resubmit', null, { status: 'Pending', itemCount: 1, salesChannelId: resubmitted[0]!.salesChannelId }, null],
+        ['quote_request.resubmit', null, { status: 'Pending', itemCount: 1, salesChannelId: resubmitted[0]!.salesChannelId, baseQuoteRequestId: sourceId }, null],
       ]);
       for (const entry of entries) expect(entry.actorCustomerAccountId).toBe(org.requester.id);
       expect(await operatorRecipients(rfq.id)).toEqual(
@@ -404,7 +404,7 @@ describe('the buyer’s quote request create is hookable: assignee routing insid
       expect(res.statusCode, res.body).toBe(201);
       const rfq = (res.json() as { data: { id: string } }).data;
       expect((await auditOf(rfq.id)).map((entry) => [entry.action, entry.stateBefore ?? null, entry.stateAfter])).toEqual([
-        ['quote_request.resubmit', null, { status: 'Pending', itemCount: 1, salesChannelId: resubmitted[0]!.salesChannelId }],
+        ['quote_request.resubmit', null, { status: 'Pending', itemCount: 1, salesChannelId: resubmitted[0]!.salesChannelId, baseQuoteRequestId: sourceId }],
       ]);
       expect(await operatorRecipients(rfq.id)).toEqual([`admin_email:${org.rep.id}`, `admin_in_app:${org.rep.id}`]);
     });

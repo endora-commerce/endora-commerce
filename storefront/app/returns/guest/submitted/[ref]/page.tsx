@@ -5,7 +5,7 @@ import { richText } from '../../../../../lib/account/labels';
 import { format } from '../../../../../lib/i18n/format';
 import { tForLocale } from '../../../../../lib/i18n/messages';
 import { localeRedirect, localizedPath } from '../../../../../lib/i18n/navigation';
-import { LocalizedLink } from '../../../../../lib/i18n/localized-link';
+import { LocalizedForm, LocalizedLink } from '../../../../../lib/i18n/localized-link';
 import { RETURNS_GUEST_FILED_COOKIE, decodeGuestFiled } from '../../../../../lib/returns/guest';
 import { absoluteUrl } from '../../../../../lib/seo/site-url';
 import { getServerContext } from '../../../../../lib/server-context';
@@ -46,6 +46,7 @@ export default async function GuestSubmittedPage({ params }: { params: Promise<{
   return (
     <div className="b2b-auth b2b-stacked">
       <h1>{format(t('returns.guest.submitted.heading'), { reference: filed.ref })}</h1>
+      {filed.already ? <p>{t('returns.guest.submitted.already')}</p> : null}
       <p>{richText(t('returns.guest.submitted.body'), { email: <strong>{filed.email}</strong> })}</p>
       <section className="b2b-stacked__card" aria-labelledby="guest-link-heading">
         <h2 id="guest-link-heading">{t('returns.guest.submitted.linkHeading')}</h2>
@@ -69,11 +70,11 @@ export default async function GuestSubmittedPage({ params }: { params: Promise<{
       </section>
       <div className="b2b-stacked__actions">
         {live ? <LocalizedLink href="/returns/guest/new">{t('returns.guest.submitted.another')}</LocalizedLink> : null}
-        <form method="post" action="/returns/guest/leave">
+        <LocalizedForm method="post" action="/returns/guest/leave">
           <button type="submit" className="btn btn--ghost">
             {t('returns.guest.submitted.done')}
           </button>
-        </form>
+        </LocalizedForm>
       </div>
     </div>
   );

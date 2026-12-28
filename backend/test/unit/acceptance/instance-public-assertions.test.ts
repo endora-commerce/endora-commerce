@@ -29,6 +29,7 @@ import {
   evaluateLockfile,
   evaluateLogin,
   evaluateStorefront,
+  firstProductLink,
   lockfileEntries,
   publicExitCode,
   oneShotCommand,
@@ -426,6 +427,18 @@ describe('P2 — with `--demo`, the storefront renders a catalogue', () => {
   it('passes when the catalogue answers 200 and links a product', () => {
     expect(
       evaluateStorefront({ ...RAN, status: 200, html: '<a href="/p/blue-chair">' }).state,
+    ).toBe('pass');
+  });
+
+  it('finds a product under its language prefix, the address a channel writes by default', () => {
+    // A storefront path carries the language (feature 167); `/p/…` alone is a channel
+    // whose default language is unprefixed.
+    expect(firstProductLink('<a href="/pl/kontakt"><a href="/pl/p/blue-chair">')).toBe('/pl/p/blue-chair');
+    expect(firstProductLink('<a href="/pt-br/p/x-1">')).toBe('/pt-br/p/x-1');
+    expect(firstProductLink('<a href="/p/blue-chair">')).toBe('/p/blue-chair');
+    expect(firstProductLink('<a href="https://other.example/pl/p/x">')).toBeUndefined();
+    expect(
+      evaluateStorefront({ ...RAN, status: 200, html: '<a href="/pl/p/blue-chair">' }).state,
     ).toBe('pass');
   });
 

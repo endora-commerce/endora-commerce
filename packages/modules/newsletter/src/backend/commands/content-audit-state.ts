@@ -27,6 +27,8 @@ export const NEWSLETTER_CONTENT_AUDIT_KEYS = [
   'triggerTagIds',
   'salesChannelId',
   'language',
+  'audienceByChannel',
+  'audienceByLanguage',
   'trackingEnabled',
   'reentryPolicy',
   'stepCount',
@@ -56,6 +58,8 @@ export type CampaignSnapshot = {
   readonly targetTagIds: string[];
   readonly salesChannelId: string | null;
   readonly language: string;
+  readonly audienceByChannel: boolean;
+  readonly audienceByLanguage: boolean;
   readonly trackingEnabled: boolean;
   readonly scheduledAt: string | null;
   readonly version: number;
@@ -91,6 +95,8 @@ export function campaignSnapshot(campaign: NewsletterCampaign): CampaignSnapshot
     targetTagIds: [...campaign.targetTagIds],
     salesChannelId: campaign.salesChannelId ?? null,
     language: campaign.language,
+    audienceByChannel: campaign.audienceByChannel,
+    audienceByLanguage: campaign.audienceByLanguage,
     trackingEnabled: campaign.trackingEnabled,
     scheduledAt: campaign.scheduledAt ? campaign.scheduledAt.toISOString() : null,
     version: campaign.version,

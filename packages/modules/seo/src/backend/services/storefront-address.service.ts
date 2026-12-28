@@ -15,7 +15,7 @@ import { z } from 'zod';
  * (`crawler-file-preview.service.ts`) makes a request to it, and must not make
  * one to a fallback — that is an address nobody configured.
  *
- * This was `SitemapGeneratorService`'s private method. It moved here, unchanged
+ * This was a private method of the first sitemap generator. It moved here, unchanged
  * in what it answers, when a second caller needed the same three rungs
  * (`specs/144-seo-search-engine-robots/research.md` R2). The rung order itself
  * is `pickStorefrontAddress` from `@endora-commerce/contracts`, shared with the

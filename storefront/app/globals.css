@@ -675,6 +675,7 @@
 @layer components{
   .b2b-pricing-block { @apply flex flex-col gap-1; }
   .b2b-pricing-block--card { @apply text-[13px]; }
+  .b2b-pricing-block--listing { @apply text-[16px]; }
   .b2b-pricing-block--pdp { @apply text-[18px]; }
   .b2b-pricing-block__base { @apply flex items-baseline gap-[6px] text-[11px] text-muted; }
   .b2b-pricing-block__base--struck .b2b-pricing-block__amount,
@@ -919,6 +920,7 @@
   /* Why the visitor is on the sign-in page — information, not an error. */
   .b2b-auth__notice { @apply m-0 rounded-sm border border-line bg-surface-alt px-[12px] py-[10px] text-[13px] text-fg-soft; }
   .b2b-auth__hint { @apply mt-4 text-[12px] text-muted; }
+  .b2b-auth__field-error { @apply mt-4 text-[12px] text-bad; }
   .b2b-auth p.b2b-auth__hint { @apply mt-4; }
   .b2b-auth .b2b-auth__form + p.b2b-auth__hint { @apply mt-8; }
   /* Feature 173 — the registry lookup beside the tax ID. The button is
@@ -946,11 +948,33 @@
   .b2b-account__nav { @apply flex flex-col gap-[2px]; }
   .b2b-account__nav a { @apply rounded-sm px-[12px] py-[8px] text-[13px] text-fg-soft; }
   .b2b-account__nav a:hover { @apply bg-surface-alt; }
+  .b2b-account__nav a[aria-current] { @apply bg-surface-alt font-semibold text-fg; }
+  /* Issue #3224 — on a phone, where the menu stands above the page, its links are
+     folded behind this button; the same width at which `.b2b-account` is one column. */
+  .b2b-account__menu { @apply flex flex-col gap-[2px] max-[720px]:hidden; }
+  .b2b-account__menu[data-open='true'] { @apply max-[720px]:flex; }
+  .b2b-account__menu a { @apply max-[720px]:flex max-[720px]:min-h-touch max-[720px]:items-center max-[720px]:text-[14px]; }
+  .b2b-account__menu .b2b-account__logout { @apply max-[720px]:min-h-touch; }
+  .b2b-account__menu-toggle { @apply mt-2 hidden min-h-touch w-full cursor-pointer items-center justify-between gap-3 rounded-md border border-line-strong bg-surface px-[12px] py-[8px] text-left text-[14px] font-medium text-fg max-[720px]:flex; }
+  .b2b-account__menu-toggle:focus-visible { @apply outline-2 outline-offset-2 outline-[color:var(--brand-600)]; }
+  /* The button needs script; without it the links stay in view. */
+  @media (scripting: none) {
+    .b2b-account__menu { @apply max-[720px]:flex; }
+    .b2b-account__menu-toggle { @apply max-[720px]:hidden; }
+  }
+  .b2b-account__menu-current { @apply block text-[13px] font-normal text-muted [overflow-wrap:anywhere]; }
   .b2b-account__logout { @apply mt-3 inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-md border border-line bg-surface-alt px-[12px] py-[8px] text-center text-[13px] font-medium text-fg-soft transition-[background-color,border-color,color] duration-150; }
   .b2b-account__logout:hover { @apply border-line-strong bg-surface text-[color:var(--ink-900)]; }
   .b2b-account__logout:focus-visible { @apply outline-2 outline-offset-2 outline-[color:var(--brand-600)]; }
   .b2b-account__panel { @apply rounded-lg border border-line bg-surface p-[22px]; }
-  .b2b-account__panel h2 { @apply mt-0; }
+  /* Issue #3224 — a page's own heading, then its sections: each level a step smaller. */
+  .b2b-account__panel h1 { @apply text-[24px]; }
+  .b2b-account__panel h2 { @apply mt-0 text-[18px]; }
+  .b2b-account__panel h3 { @apply text-[15px]; }
+  /* `components/TableScroll.tsx`: a table wider than the screen scrolls inside its own frame. The
+     ring is drawn inside the frame, which would clip it. */
+  .table-scroll { @apply overflow-x-auto; }
+  .table-scroll:focus-visible { @apply outline-2 -outline-offset-2 outline-[color:var(--brand-600)]; }
   .b2b-account__table { @apply w-full border-collapse; }
   .b2b-account__table th, .b2b-account__table td { @apply border-b border-line p-[10px] text-left text-[13px]; }
   .b2b-account__table th { @apply text-[11px] font-medium uppercase tracking-[0.04em] text-muted; }
@@ -991,7 +1015,7 @@
   .b2b-account__comments { @apply m-0 flex list-none flex-col gap-[10px] p-0; }
   .b2b-account__comments li { @apply rounded-md border border-line bg-surface-alt px-[14px] py-[10px]; }
   .b2b-account__comments li small { @apply block text-[11px] text-subtle; }
-  .b2b-account__comments li p { @apply mb-0 mt-[4px] text-[13px] leading-[1.5] text-fg; }
+  .b2b-account__comments li p { @apply mb-0 mt-[4px] text-[13px] leading-[1.5] text-fg whitespace-pre-line; }
   /* Modal dialog primitive (`components/ModalDialog.tsx`, issue #801) — a
      native <dialog> in the top layer. Never set `display` on `.b2b-dialog`
      itself: it would override the closed dialog's UA `display: none`. A 16px
@@ -1074,8 +1098,9 @@ html:has(.b2b-dialog[open]) { overflow: hidden; }
   position: static;
   top: auto;
   transform: none;
-  /* Tailwind 4's `-translate-y-1/2` is the `translate` property, not `transform`. */
-  translate: none;
+  /* Undoes `-translate-y-1/2`, which Tailwind 4 writes as `translate` from this variable. Not
+     `translate: none`: the production build folds it into `transform` and loses it (#3364). */
+  --tw-translate-y: 0px;
   pointer-events: auto;
   font-size: 14px;
   font-weight: 400;
@@ -1102,9 +1127,10 @@ html:has(.b2b-dialog[open]) { overflow: hidden; }
 .b2b-stacked.b2b-stacked .b2b-auth__field label,
 .b2b-stacked.b2b-stacked .b2b-auth__field .b2b-stacked__label {
   position: static;
-  /* Tailwind 4's `-translate-y-1/2` is the `translate` property, not `transform`. */
   transform: none;
-  translate: none;
+  /* Undoes `-translate-y-1/2`, which Tailwind 4 writes as `translate` from this variable. Not
+     `translate: none`: the production build folds it into `transform` and loses it (#3364). */
+  --tw-translate-y: 0px;
   pointer-events: auto;
   font-size: 13px;
   font-weight: 500;

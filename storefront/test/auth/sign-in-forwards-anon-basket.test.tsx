@@ -188,7 +188,7 @@ describe('the sign-in page, end to end over the real auth and session helpers', 
       jar.set(ANON, ANON_TOKEN);
       const seen = stubFetch({
         body: {
-          data: { status: 'authenticated', cartMerge: { outcome, destinationCartId: CART_ID } },
+          data: { status: 'authenticated', basketMerge: { outcome, destinationCartId: CART_ID } },
         },
         setCookie: ['b2b_session=s.tok; Path=/; HttpOnly', `${ANON}=; Max-Age=0; Path=/`],
       });
@@ -202,11 +202,24 @@ describe('the sign-in page, end to end over the real auth and session helpers', 
     },
   );
 
+  it('reads the merge under its former name, from a backend before 0.117.0', async () => {
+    jar.set(ANON, ANON_TOKEN);
+    stubFetch({
+      body: { data: { status: 'authenticated', cartMerge: { outcome: 'merged', destinationCartId: CART_ID } } },
+      setCookie: ['b2b_session=s.tok; Path=/; HttpOnly'],
+    });
+
+    expect(await signIn()).toBe('/cart');
+
+    expect(jar.has(ANON)).toBe(false);
+    expect(jar.get('b2b_cart_merge_flash')).toBe('merged');
+  });
+
   // Issue #1189 — the password sign-in page sends the signed-out comparison, so it survives sign-in.
   it('a password sign-in sends the signed-out comparison and keeps its cookie', async () => {
     jar.set(COMPARE, COMPARE_TOKEN);
     const seen = stubFetch({
-      body: { data: { status: 'authenticated', cartMerge: null } },
+      body: { data: { status: 'authenticated', basketMerge: null } },
       setCookie: ['b2b_session=s.tok; Path=/; HttpOnly'],
     });
 
@@ -221,13 +234,53 @@ describe('the sign-in page, end to end over the real auth and session helpers', 
     jar.set(ANON, ANON_TOKEN);
     stubFetch({
       body: {
-        data: { status: 'authenticated', cartMerge: { outcome: 'noop', destinationCartId: CART_ID } },
+        data: { status: 'authenticated', basketMerge: { outcome: 'noop', destinationCartId: CART_ID } },
       },
       setCookie: ['b2b_session=s.tok; Path=/; HttpOnly'],
     });
 
     expect(await signIn()).toBe('/cart');
 
+    expect(jar.has('b2b_cart_merge_flash')).toBe(false);
+  });
+});
+
+/** Issue #3096 — a private registration signs the new customer in, so it takes the signed-out basket over too. */
+describe('a private registration carries the signed-out basket', () => {
+  const register = { email: 'new@example.test', password: 'a-long-password', firstName: 'A', lastName: 'B' };
+  const answer = (basketMerge?: { outcome: string; destinationCartId: string }) => ({
+    body: {
+      data: { customerAccount: { id: 'c-1', email: register.email, organizationId: null }, ...(basketMerge ? { basketMerge } : {}) },
+    },
+    setCookie: ['b2b_session=new-session; Path=/'],
+  });
+
+  async function submit(): Promise<string> {
+    const { default: RegisterCustomerPage } = await import('../../app/(auth)/register-customer/page');
+    const page = await RegisterCustomerPage({ searchParams: Promise.resolve({}) });
+    const action = actionsOf(page).get('registerCustomerAction')!;
+    return redirectOf(() => action(form(register) as never));
+  }
+
+  beforeEach(() => {
+    jar.set(ANON, ANON_TOKEN);
+    jar.set(COMPARE, COMPARE_TOKEN);
+  });
+
+  it('forwards both guest cookies, drops the taken-over basket’s and leaves the notice', async () => {
+    const seen = stubFetch(answer({ outcome: 'adopted', destinationCartId: CART_ID }));
+    expect(await submit()).toBe('/account');
+    const call = seen.find((each) => each.url.endsWith('/api/v1/customers/register'))!;
+    expect(call.cookie).toBe(`${ANON}=${ANON_TOKEN}; ${COMPARE}=${COMPARE_TOKEN}`);
+    expect(jar.get('b2b_session')).toBe('new-session');
+    expect(jar.has(ANON)).toBe(false);
+    expect(jar.get('b2b_cart_merge_flash')).toBe('adopted');
+  });
+
+  it('keeps the guest basket and shows no notice when nothing was merged', async () => {
+    stubFetch(answer());
+    expect(await submit()).toBe('/account');
+    expect(jar.get(ANON)).toBe(ANON_TOKEN);
     expect(jar.has('b2b_cart_merge_flash')).toBe(false);
   });
 });

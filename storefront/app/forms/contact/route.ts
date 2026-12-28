@@ -17,7 +17,8 @@
  * marketing consent ticked and the newsletter module present, the address is also subscribed
  * through the newsletter's existing public endpoint (`source: 'cms-contact-form'`), so the
  * channel's opt-in mode applies; that step never changes the answer. While `cms` is absent the
- * handler answers `404`, as the block is already gone from every page.
+ * handler answers `404`, as the block is already gone from every page. On a store open to
+ * signed-in customers only both calls carry the buyer's session; on an open one neither does.
  *
  * Feature 196 (`specs/196-newsletter-consents/` OQ-1, owner ruling 2026-12-02): while the newsletter
  * is on, the block's opt-in is the newsletter's consent definitions, posted as `consents` codes; the
@@ -172,12 +173,16 @@ export async function POST(request: Request): Promise<Response> {
   const submission: ContactFormSubmission = withoutEmptyKeys(parsed.data);
 
   const channelCode = request.headers.get(SALES_CHANNEL_REQUEST_HEADER) || 'default';
+  let session: { sessionCookie?: string } = {};
   let outcome: ContactFormOutcome;
   try {
+    const { ctx, anonymousAccess } = await getServerContext();
+    if (!anonymousAccess && ctx.viewerSession) session = { sessionCookie: ctx.viewerSession };
     outcome = await submitContactForm({
       submission,
       channelCode,
       forwardedFor: request.headers.get('x-forwarded-for'),
+      ...session,
     });
   } catch {
     outcome = 'unavailable';
@@ -196,7 +201,7 @@ export async function POST(request: Request): Promise<Response> {
         source: 'cms-contact-form',
         ...(consents.length > 0 ? { consents } : {}),
         language: locale,
-      });
+      }, session);
     } catch (err) {
       console.warn('[forms/contact] newsletter subscription failed', err instanceof Error ? err.message : err);
       // Feature 196 — a required consent left out is the visitor's to fix, so they are told;

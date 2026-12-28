@@ -1,5 +1,9 @@
 import { defineEnumLabels } from '@endora-commerce/admin-kit/lib';
-import type { RfqStatus } from '@endora-commerce/contracts';
+import type {
+  CommunicationConsentSource,
+  CommunicationConsentWithdrawalSource,
+  RfqStatus,
+} from '@endora-commerce/contracts';
 
 /**
  * The customer detail's enum labels (issues #1434, #1476). Every key is in the
@@ -18,6 +22,7 @@ export const quoteRequestStatusLabels = defineEnumLabels<RfqStatus>({
   Approved: 'detail.rfqs.status.approved',
   Completed: 'detail.rfqs.status.completed',
   Expired: 'detail.rfqs.status.expired',
+  Superseded: 'detail.rfqs.status.superseded',
 });
 
 export const cartStatusLabels = defineEnumLabels({
@@ -25,6 +30,17 @@ export const cartStatusLabels = defineEnumLabels({
   abandoned: 'detail.carts.status.abandoned',
   completed: 'detail.carts.status.completed',
   rejected: 'detail.carts.status.rejected',
+});
+
+export const consentSourceLabels = defineEnumLabels<CommunicationConsentSource>({
+  checkout: 'detail.consents.source.checkout',
+  account: 'detail.consents.source.account',
+});
+
+export const consentWithdrawalLabels = defineEnumLabels<CommunicationConsentWithdrawalSource>({
+  email_link: 'detail.consents.withdrawal.emailLink',
+  account: 'detail.consents.withdrawal.account',
+  sender_changed: 'detail.consents.withdrawal.senderChanged',
 });
 
 export const addressKindLabels = defineEnumLabels({

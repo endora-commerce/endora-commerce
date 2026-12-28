@@ -4,10 +4,13 @@ import {
   type NewsletterStatusResponse,
   type NewsletterSubscribeResponse,
   type PublicNewsletterConsent,
+  type PublicUnsubscribeResponse,
   type SelfNewsletterStatus,
+  type SelfUnsubscribeRequest,
 } from '@endora-commerce/contracts';
 import { apiGet, StorefrontApiError, type RequestContext } from './client';
 import { apiMutate, apiGetAuthed } from './mutations';
+import { withReadTimeout } from './read-timeout';
 import { backendBaseUrl } from '../env.mjs';
 import { channelHeaders } from '../channel/channel-header';
 
@@ -39,13 +42,13 @@ import { channelHeaders } from '../channel/channel-header';
  */
 export async function getNewsletterStatus(channelCode: string): Promise<NewsletterStatusResponse> {
   try {
-    const res = await fetch(
-      `${backendBaseUrl()}/api/v1/newsletter/status?channel=${encodeURIComponent(channelCode)}`,
-      { headers: channelHeaders(channelCode), cache: 'no-store' },
-    );
-    if (!res.ok) return { enabled: false, optInMode: 'double' };
-    const body = (await res.json()) as { data: NewsletterStatusResponse };
-    return body.data;
+    const path = `/api/v1/newsletter/status?channel=${encodeURIComponent(channelCode)}`;
+    return await withReadTimeout(path, async () => {
+      const res = await fetch(`${backendBaseUrl()}${path}`, { headers: channelHeaders(channelCode), cache: 'no-store' });
+      if (!res.ok) return { enabled: false, optInMode: 'double' };
+      const body = (await res.json()) as { data: NewsletterStatusResponse };
+      return body.data;
+    });
   } catch {
     return { enabled: false, optInMode: 'double' };
   }
@@ -59,26 +62,49 @@ export const NEWSLETTER_CONSENTS_API_PATH = '/api/v1/newsletter/consents';
  * definitions that apply to the request's channel, with their text in the page language (the
  * platform default where a language has none), ordered by position.
  *
- * The same for every viewer, so read anonymously — the channel and the language only — from the
- * shared 60 s cache entry, tagged so a definition change drops it. `[]` when the newsletter is
- * absent or the read fails: the surface then shows no consent, and the server decides.
+ * The same for every viewer, so read anonymously from the shared 60 s cache entry, tagged so a
+ * definition change drops it; on a channel closed to anonymous visitors `apiGet` repeats the read
+ * as the signed-in buyer. `[]` is a channel that asks for no consent; `null` is a read that failed:
+ * a form then says that signing up is not possible, never shows without its consents (issue #3178).
  */
-export async function getNewsletterConsents(ctx: RequestContext): Promise<PublicNewsletterConsent[]> {
-  // The language rides on the URL as well as `Accept-Language`, so each language has its own entry.
-  const query = ctx.locale ? `?language=${encodeURIComponent(ctx.locale)}` : '';
-  const anonymous: RequestContext = {
-    ...(ctx.salesChannelCode !== undefined ? { salesChannelCode: ctx.salesChannelCode } : {}),
-    ...(ctx.locale !== undefined ? { locale: ctx.locale } : {}),
-  };
+export async function getNewsletterConsents(ctx: RequestContext): Promise<PublicNewsletterConsent[] | null> {
   try {
-    const response = await apiGet<{ data: { items: PublicNewsletterConsent[] } }>(`${NEWSLETTER_CONSENTS_API_PATH}${query}`, anonymous, {
+    const response = await apiGet<{ data: { items: PublicNewsletterConsent[] } }>(consentsPath(ctx), consentsContext(ctx), {
       revalidate: 60,
       tags: [NEWSLETTER_STOREFRONT_CACHE_TAGS.consents],
     });
-    return Array.isArray(response.data?.items) ? response.data.items : [];
+    return Array.isArray(response.data?.items) ? response.data.items : null;
   } catch {
-    return [];
+    return null;
   }
+}
+
+/** What the read is told: the channel, the language and the buyer's session for a closed channel. */
+function consentsContext(ctx: RequestContext): RequestContext {
+  return {
+    ...(ctx.salesChannelCode !== undefined ? { salesChannelCode: ctx.salesChannelCode } : {}),
+    ...(ctx.locale !== undefined ? { locale: ctx.locale } : {}),
+    ...(ctx.viewerSession !== undefined ? { viewerSession: ctx.viewerSession } : {}),
+  };
+}
+
+/** The language rides on the URL as well as `Accept-Language`, so each language has its own cache entry. */
+function consentsPath(ctx: RequestContext): string {
+  return `${NEWSLETTER_CONSENTS_API_PATH}${ctx.locale ? `?language=${encodeURIComponent(ctx.locale)}` : ''}`;
+}
+
+/**
+ * Whether a page may offer the public sign-up. Not while the newsletter is absent; on a channel
+ * closed to anonymous visitors only to a signed-in buyer, since it refuses anyone else's sign-up;
+ * and not when the consents cannot be read, so no form stands without its consent text.
+ */
+export async function offersNewsletterSignup(
+  ctx: RequestContext,
+  { anonymousAccess, modules }: { anonymousAccess: boolean; modules: { isPresent(id: 'newsletter'): boolean } },
+): Promise<boolean> {
+  if (!ctx.salesChannelCode || !modules.isPresent('newsletter')) return false;
+  if (!anonymousAccess && !ctx.viewerSession) return false;
+  return (await getNewsletterConsents(ctx)) !== null;
 }
 
 /**
@@ -113,12 +139,16 @@ export async function subscribeNewsletter(input: {
   consents?: string[];
   /** Feature 196: the language of the page the consents were shown in. */
   language?: string;
-}): Promise<NewsletterSubscribeResponse> {
+}, options: {
+  /** The buyer's session, on a channel closed to anonymous visitors only (issue #3178): it refuses the sign-up without one. */
+  sessionCookie?: string | undefined;
+} = {}): Promise<NewsletterSubscribeResponse> {
   try {
     const res = await apiMutate<NewsletterSubscribeResponse>({
       method: 'POST',
       path: '/api/v1/newsletter/subscribe',
       body: input,
+      ...(options.sessionCookie ? { sessionCookie: options.sessionCookie } : {}),
     });
     return res.data ?? { status: 'pending' };
   } catch (error) {
@@ -126,12 +156,14 @@ export async function subscribeNewsletter(input: {
   }
 }
 
-export async function publicUnsubscribe(token: string, reason?: string): Promise<void> {
-  await apiMutate({
+/** Whether the link ended the subscription; `false`: it is no longer valid. */
+export async function publicUnsubscribe(token: string, reason?: string): Promise<boolean> {
+  const res = await apiMutate<PublicUnsubscribeResponse>({
     method: 'POST',
     path: '/api/v1/newsletter/unsubscribe',
     body: { token, reason },
   });
+  return res.data?.ok === true;
 }
 
 export async function getSelfNewsletter(sessionCookie: string): Promise<SelfNewsletterStatus> {
@@ -147,20 +179,22 @@ export async function selfSubscribeNewsletter(
   sessionCookie: string,
   body: { consents?: string[]; language?: string } = {},
   ctx?: RequestContext,
-): Promise<void> {
+): Promise<NewsletterSubscribeResponse> {
   try {
-    await apiMutate({
+    const res = await apiMutate<NewsletterSubscribeResponse>({
       method: 'POST',
       path: '/api/v1/me/newsletter/subscribe',
       body,
       sessionCookie,
       ...(ctx !== undefined ? { ctx } : {}),
     });
+    return res.data ?? { status: 'pending' };
   } catch (error) {
     throw consentRefusalOf(error);
   }
 }
 
-export async function selfUnsubscribeNewsletter(sessionCookie: string, reason?: string): Promise<void> {
-  await apiMutate({ method: 'POST', path: '/api/v1/me/newsletter/unsubscribe', body: { reason }, sessionCookie });
+/** Ends the account's subscription of its own address, or with `earlierAddress` only what still goes to an address it used before. */
+export async function selfUnsubscribeNewsletter(sessionCookie: string, body: SelfUnsubscribeRequest = {}): Promise<void> {
+  await apiMutate({ method: 'POST', path: '/api/v1/me/newsletter/unsubscribe', body, sessionCookie });
 }

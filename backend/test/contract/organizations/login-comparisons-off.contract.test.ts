@@ -9,31 +9,28 @@ import { withModuleOff } from '../../helpers/off-state.js';
 import { STUB_CUSTOMER_PASSWORD } from '../../helpers/seed-organizations.js';
 
 /**
- * D-70 — the login hook's comparison adoption is **decided**, not caught.
+ * D-70 — the comparison's adoption at sign-in is **decided**, not caught.
  *
- * `POST /api/v1/auth/customer/login` invokes `organizationsLoginHook` inside a
- * bare `catch` (`organizations/routes.public.ts:177`) which feature 037
- * FR-007/FR-008 and SC-004 require: a merge failure must not break a login that
- * has already written its session cookie. That `catch` stays, and stays bare.
+ * `POST /api/v1/auth/customer/login` runs each registered sign-in step inside a bare `catch`
+ * (`organizations/complete-customer-sign-in.ts`) which feature 037 FR-007/FR-008 and SC-004 require: a
+ * failing step must not break a login that has already written its session cookie. That `catch` stays, and
+ * stays bare.
  *
- * What this file pins is the other half. The root contribution asks
- * `effectiveState.isPresent('comparisons')` **before** resolving the gated
- * `comparisonService`, so an operator who switched the module off produces a
- * skipped adoption rather than a swallowed `ModuleDisabledError`.
+ * What this file pins is the other half. `customerSignInStepRegistry` asks whether the step's module is
+ * present **before** running it, so an operator who switched `comparisons` off produces a skipped adoption
+ * rather than a swallowed `ModuleDisabledError`.
  *
  * Three assertions, and only the third can tell those two apart:
  *
- *   1. the login still answers 200 — true with or without the probe, because
- *      the `catch` would absorb the gate's throw either way;
- *   2. `adoptAnonymousComparison` is never called — also true either way, since
- *      a closed gate throws before the method is reached;
- *   3. **no `cart_merge_on_login_failed` line is logged** — true only with the
- *      probe. Delete it and this is the assertion that goes red.
+ *   1. the login still answers 200 — true with or without the probe, because the `catch` would absorb the
+ *      gate's throw either way;
+ *   2. `adoptAnonymousComparison` is never called — also true either way, since a closed gate throws before
+ *      the method is reached;
+ *   3. **no `customer_sign_in_step_failed` line is logged** — true only with the probe. Delete it and this
+ *      is the assertion that goes red.
  *
- * The companion pin lives in
- * `test/contract/auth/customer-login-cart-merge.contract.test.ts:203`, which
- * goes red if the route's `catch` is deleted. Both are named in this site's
- * `PORT_CATCHES_TO_DRAIN` reason, so a sweep meets them before editing anything.
+ * The companion pin lives in `test/contract/auth/customer-login-cart-merge.contract.test.ts`, which goes red
+ * if the `catch` is deleted.
  */
 
 /**
@@ -109,11 +106,11 @@ describe('POST /api/v1/auth/customer/login — comparisons switched off (D-70)',
       // the gate's `ModuleDisabledError` lands in the route's `catch` and this
       // line appears. It is the only one of the three that can tell a decided
       // adoption from a caught one.
-      const failures = lines.filter((line) => line.includes('cart_merge_on_login_failed'));
+      const failures = lines.filter((line) => line.includes('customer_sign_in_step_failed'));
       expect(
         failures,
-        'the login hook reported a failure for a module the operator switched off — ' +
-          'the presence probe in the root contribution is missing or ineffective',
+        'a sign-in step reported a failure for a module the operator switched off — ' +
+          'the presence probe of customerSignInStepRegistry is missing or ineffective',
       ).toEqual([]);
     } finally {
       adopt.mockRestore();

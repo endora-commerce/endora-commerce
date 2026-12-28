@@ -170,7 +170,7 @@ rekord, do którego zadanie należy; Projekty — członkostwo; CRM — `crm:rea
   pliku.
 - Użycie go w innym miejscu też jest odrzucane jak dla brakującego pliku, a brakujący plik jest tam
   odrzucany również. Dotyczy to osadzenia go na stronie, w bloku lub szablonie CMS, na stronie
-  kategorii, w treści produktu, we wpisie na blogu lub w opisie kategorii bloga, w szablonie
+  kategorii, w treści produktu, we wpisie na blogu lub w opisie kategorii bloga, na stronie docelowej filtrów, w szablonie
   dokumentu i jego podglądzie oraz w e-mailu, bloku e-maila lub szablonie e-maila. Dotyczy też
   wybrania go jako obrazu udostępniania strony, domyślnego obrazu udostępniania, logo sklepu, logo
   e-maili, ikony aplikacji lub logo kanału sprzedaży. Plik, który jest już
@@ -490,7 +490,7 @@ poniższych:
 - `products.download_asset_id` (produkty do pobrania)
 - `categories.main_image_asset_id` (główny obraz kategorii)
 - dokument Page Buildera — strona, blok lub szablon CMS, treść kategorii lub produktu, wpis bloga,
-  opis kategorii bloga — zawierający identyfikator pod kluczem kończącym się na `assetId`
+  opis kategorii bloga, wprowadzenie lub stopka strony filtrów — zawierający identyfikator pod kluczem kończącym się na `assetId`
   (`assetId`, `iconAssetId`, `mainImageAssetId`, …). Identyfikator pod innym kluczem nigdy nie jest
   wyświetlany, więc nie jest odwołaniem: nie blokuje usunięcia i nie odsłania ukrytego pliku
 

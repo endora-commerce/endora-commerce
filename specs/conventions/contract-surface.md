@@ -208,6 +208,14 @@ a forced dependency change — ships without one when, **in the same merge reque
    keyed by the entry id: the base release it breaks against, the one finding kind it licenses, the
    D-number, the anchor and why it cannot wait.
 
+**Breaking changes while adoption is low (owner ruling D-307, 2026-12-18; in force until
+2027-01-31).** The owner's policy of 2026-11-26, numbered D-307: while few deployments consume the
+contract surface, a break that would otherwise take a deprecation release is made now, in one step,
+as a ruled break — the three items above, citing `D-307`, with a **Breaking** paragraph in the
+changeset and the upgrade note. On 2027-01-31 the owner decides whether to extend or change it;
+until a ruling extends it, a break after that date needs its own D-number or the deprecation
+release. The first use is `specs/214-category-url-keys/` (the import report warnings).
+
 The ledger is two-way like every ledger in the estate: an entry with no announced upgrade note
 fails, an entry matching no break fails, and an entry whose base release has shipped is deleted by
 the **next release pull request** — not by whichever unrelated pull request happens to be first

@@ -158,6 +158,22 @@ describe('crm contributes the quote request detail zone', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(en('orderPanel.pick.failedQuoteRequest'));
   });
 
+  it('issue #3238 — shows the linked opportunity to a reader holding rfqs:read alone', async () => {
+    linked = LINKED;
+    renderZone({ permissions: ['crm:read', 'crm:write', 'rfqs:read'] });
+    const heading = await screen.findByRole('heading', { name: en('orderPanel.title') });
+    const panel = heading.closest('section') as HTMLElement;
+    expect(await within(panel).findByRole('link', { name: /OPP-000042/ })).toBeTruthy();
+  });
+
+  it('issue #3238 — offers no link or create to a crm:write holder without rfqs:handle: linking needs it', async () => {
+    renderZone({ permissions: ['crm:read', 'crm:write', 'rfqs:read'] });
+    expect(await screen.findByText(en('orderPanel.noneQuoteRequest'))).toBeTruthy();
+    expect(screen.queryByRole('button', { name: en('orderPanel.link') })).toBeNull();
+    expect(screen.queryByRole('link', { name: en('orderPanel.create') })).toBeNull();
+    expect(getSpy.mock.calls.map(([path]) => path)).toEqual([DOCUMENT_URL]);
+  });
+
   it('renders nothing and asks nothing without crm:read, or while crm is not in the enabled set', async () => {
     const refused = renderZone({ permissions: ['rfqs:handle'] });
     await waitFor(() => expect(refused.textContent).toBe(''));

@@ -10,6 +10,7 @@ import type { AuditPort } from '@endora-commerce/platform/kernel';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { sealedErasureGrants } from '@endora-commerce/test-kit/command-middleware';
 import { CustomerAccount } from '../entities/customer-account.entity.js';
+import { CustomerCommunicationConsent } from '../entities/customer-communication-consent.entity.js';
 import { CustomerAccountCommandService } from '../services/customer-account-command-port.js';
 
 /**
@@ -60,6 +61,12 @@ function harness(options: { failCommit?: boolean; withoutGrant?: boolean } = {})
     },
     flush: async () => {
       steps.push('flush');
+    },
+    nativeDelete: async (entity: unknown, where: unknown) => {
+      if (entity !== CustomerCommunicationConsent) throw new Error('unexpected entity');
+      expect(where).toEqual({ customerAccountId: ACCOUNT_ID });
+      steps.push('delete-consents');
+      return 2;
     },
     fork: () => em,
     transactional: async <T>(work: (tem: EntityManager) => Promise<T>): Promise<T> => {
@@ -131,7 +138,14 @@ describe('customer_account.anonymized — the anonymisation event', () => {
 
     await service.anonymize(ACCOUNT_ID);
 
-    expect(steps).toEqual(['begin', 'flush', 'audit:customer_account.anonymized', 'commit', 'emit']);
+    expect(steps).toEqual([
+      'begin',
+      'flush',
+      'delete-consents',
+      'audit:customer_account.anonymized',
+      'commit',
+      'emit',
+    ]);
     // The sweep's system scope: the entry names no administrator.
     expect(audited[0]!.actorAdminUserId).toBeNull();
     expect(emitted).toHaveLength(1);
@@ -184,6 +198,8 @@ describe('customer_account.anonymized — the scrub (#802)', () => {
       anonymizedAt: null,
       customFieldKeys: ['birthday', 'nickname'],
       hadBlockReason: false,
+      // `specs/215-product-reviews/` FR-066: the consents go with the scrub, and the entry counts them.
+      communicationConsentCount: 2,
     });
     const serialized = JSON.stringify([audited[0]!.stateBefore, audited[0]!.stateAfter]);
     for (const personal of ['ada@example.com', 'Ada', 'Lovelace', '1990-01-01']) {

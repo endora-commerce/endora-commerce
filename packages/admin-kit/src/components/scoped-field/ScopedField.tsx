@@ -94,6 +94,13 @@ export interface ScopedFieldProps<T> {
   wide?: boolean;
   /** Extra content at the end of the head row (a per-field menu). */
   headExtra?: ReactNode;
+  /**
+   * Why the operator cannot edit this field, in words (issue #1336: an attribute whose admin access
+   * is read-only). Said below the control and in the control's description at every scope, so the
+   * missing input is never the only sign. The caller's text; it does not itself make the field
+   * read-only.
+   */
+  readOnlyReason?: ReactNode;
 }
 
 type Mode = 'global' | 'inherit' | 'pending' | 'own' | 'stagedInherit';
@@ -128,6 +135,7 @@ export function ScopedField<T>(props: ScopedFieldProps<T>): ReactNode {
     required = false,
     wide = false,
     headExtra,
+    readOnlyReason,
   } = props;
   const t = useTranslation('core');
   const [unticked, setUnticked] = useState(false);
@@ -157,6 +165,13 @@ export function ScopedField<T>(props: ScopedFieldProps<T>): ReactNode {
   const srcId = `${id}-src`;
   const errId = `${id}-error`;
   const missingId = `${id}-missing`;
+  const reasonId = `${id}-reason`;
+  const reasonLine = readOnlyReason ? (
+    <p id={reasonId} className="m-0 inline-flex items-center gap-1">
+      <Lock className="size-3" aria-hidden="true" />
+      <span>{readOnlyReason}</span>
+    </p>
+  ) : null;
   const headClass = 'flex flex-wrap items-center gap-x-2 gap-y-1 self-end';
 
   // --- Global only outside Global, or not supported at this level --------------------------
@@ -183,10 +198,11 @@ export function ScopedField<T>(props: ScopedFieldProps<T>): ReactNode {
             value: view.value,
             readOnly: true,
             onChange: () => undefined,
-            inputProps: { id, 'aria-describedby': srcId, 'aria-invalid': undefined },
+            inputProps: { id, 'aria-describedby': readOnlyReason ? `${srcId} ${reasonId}` : srcId, 'aria-invalid': undefined },
           })}
         </div>
         <div className="text-xs text-muted-foreground">
+          {reasonLine}
           <p id={srcId} className="m-0">
             {notHere ? t('scopedField.notAtThisScope', { levels: levelsText }) : t('scopedField.sameEverywhere')}
           </p>
@@ -331,7 +347,9 @@ export function ScopedField<T>(props: ScopedFieldProps<T>): ReactNode {
 
   const noteId = `${id}-note`;
   const describedBy =
-    [note ? noteId : null, source ? srcId : null, missing ? missingId : null, error ? errId : null].filter(Boolean).join(' ') ||
+    [readOnlyReason ? reasonId : null, note ? noteId : null, source ? srcId : null, missing ? missingId : null, error ? errId : null]
+      .filter(Boolean)
+      .join(' ') ||
     undefined;
   const ownEmpty = !atGlobal && mode === 'own' && isEmpty(value);
 
@@ -379,6 +397,7 @@ export function ScopedField<T>(props: ScopedFieldProps<T>): ReactNode {
         })}
       </div>
       <div className="flex flex-col gap-0.5 text-xs text-muted-foreground">
+        {reasonLine}
         {note ? <div id={noteId}>{note}</div> : null}
         {source ? (
           <p id={srcId} className="m-0 inline-flex items-center gap-1">
@@ -392,12 +411,15 @@ export function ScopedField<T>(props: ScopedFieldProps<T>): ReactNode {
             <span>{missing}</span>
           </p>
         ) : null}
-        {error ? (
-          <p id={errId} className="m-0 inline-flex items-center gap-1 text-destructive">
-            <TriangleAlert className="size-3" aria-hidden="true" />
-            <span>{error}</span>
-          </p>
-        ) : null}
+        {/* Always there: an error set while the operator is elsewhere, on leaving the field, is announced. */}
+        <div aria-live="polite" className="empty:-mt-0.5">
+          {error ? (
+            <p id={errId} className="m-0 inline-flex items-center gap-1 text-destructive">
+              <TriangleAlert className="size-3" aria-hidden="true" />
+              <span>{error}</span>
+            </p>
+          ) : null}
+        </div>
       </div>
     </div>
   );

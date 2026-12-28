@@ -21,7 +21,6 @@ import {
   CustomerDeletionService,
   type AnonymizedHistoryDeps,
 } from '../../../../packages/modules/customers/src/backend/services/customer-deletion-service.js';
-import { AddressBookRetirementService } from '../../../../packages/modules/customers/src/backend/services/address-book-retirement-service.js';
 import { PersonalOrganizationService } from '../../../../packages/modules/organizations/src/backend/services/personal-organization-service.js';
 // `specs/193-admin-form-extensions/` D-300.34 — the provisioning's body on a test's `em`; module-local, never exported.
 import { provisionOnEm } from '../../../../packages/modules/organizations/src/backend/services/personal-organization-provision.testing.js';
@@ -54,7 +53,7 @@ import {
 } from '../../../../packages/modules/addresses/src/backend/services/address-ports.js';
 import { AuditRedactionService } from '@endora-commerce/platform/composition';
 import { AUDIT_ERASED_MARKER } from '@endora-commerce/contracts';
-import { CustomerAddress, EmailDelivery } from '../../helpers/package-entities.js';
+import { EmailDelivery } from '../../helpers/package-entities.js';
 import { ANONYMIZED_EMAIL_RECIPIENT } from '@endora-commerce/contracts';
 import { EmailDeliveryAnonymizationService } from '../../../../packages/modules/email/src/backend/services/email-delivery-anonymization-service.js';
 import { EventBus } from '@endora-commerce/platform/events';
@@ -64,7 +63,6 @@ import { transactionBoundCommandBus } from '../../helpers/sales-channels-service
 const NO_HISTORY: AnonymizedHistoryDeps = {
   redaction: { redact: async () => ({ rowsInScope: 0, rowsChanged: 0, markerWritten: false }) },
   addressReads: { listIdsForOrganization: async () => [] },
-  retiredAddressBook: { listIdsForAccount: async () => [] },
 };
 
 /**
@@ -156,8 +154,6 @@ describe('CustomerDeletionService', () => {
       overrides.addresses ?? addresses,
       // `customers.deletion_retention_days`, at its default (issue #800).
       async () => 365,
-      // Issue #927 — the retired personal book; this file seeds no row of it.
-      { anonymizeForAccount: async () => 0 },
       // Issue #920 — `carts`' step; this file seeds no cart. Its behaviour is
       // `anonymization-cart-reasons.test.ts`.
       { anonymizeForCustomerAccount: async () => 0 },
@@ -813,6 +809,7 @@ describe('CustomerDeletionService', () => {
       anonymizedAt: null,
       customFieldKeys: ['birthday', 'shoe_size'],
       hadBlockReason: false,
+      communicationConsentCount: 0,
     });
   });
 
@@ -1542,7 +1539,6 @@ describe('CustomerDeletionService', () => {
       blockReason: 'Subject844 abused the returns policy',
       street: 'ul. Tajna 844',
       deletedStreet: 'ul. Usunięta 17',
-      legacyStreet: 'ul. Dawna 9',
       phone: '+48 844 844 844',
     };
 
@@ -1593,13 +1589,6 @@ describe('CustomerDeletionService', () => {
         history: {
           redaction: overrides.redaction ?? new AuditRedactionService(() => em, audit),
           addressReads: new AddressReadService(() => em),
-          retiredAddressBook: new AddressBookRetirementService({
-            emFactory: () => em,
-            accounts: accounts,
-            organizations: { findByIds: async () => [] },
-            addresses,
-            auditLog: audit,
-          }),
         },
       });
     }
@@ -1607,8 +1596,8 @@ describe('CustomerDeletionService', () => {
     /**
      * A personal subject with a history: its own profile edits (with its IP),
      * an operator's block and custom-field edit, its organisation's legal name
-     * and recipients, a live address, an address it deleted before deletion,
-     * and a row in the retired personal book.
+     * and recipients, a live address, and an address it deleted before
+     * deletion.
      */
     async function subjectWithHistory() {
       const c = await makePersonalCustomer();
@@ -1625,19 +1614,6 @@ describe('CustomerDeletionService', () => {
       const live = await addresses.createAddress(c.organizationId, { ...input, street: PERSONAL.street, kind: 'delivery' });
       const gone = await addresses.createAddress(c.organizationId, { ...input, street: PERSONAL.deletedStreet, kind: 'billing' });
       await addresses.deleteAddress(c.organizationId, gone.id);
-      const legacy = em.create(CustomerAddress, {
-        customerAccountId: c.id,
-        kind: 'delivery',
-        recipientName: input.recipientName,
-        street: PERSONAL.legacyStreet,
-        city: 'Kraków',
-        postalCode: '30-844',
-        country: 'PL',
-        phone: PERSONAL.phone,
-        deletedAt: new Date(),
-        mergeRefusal: 'COUNTRY_NOT_ALLOWED',
-      });
-      await em.persist(legacy).flush();
 
       const own = { actorCustomerAccountId: c.id, ipAddress: SUBJECT_IP, userAgent: SUBJECT_UA, requestId: 'req-844-own' };
       const operator = { actorAdminUserId: actor.adminUserId, ipAddress: OPERATOR_IP, userAgent: OPERATOR_UA, requestId: 'req-844-op' };
@@ -1659,12 +1635,10 @@ describe('CustomerDeletionService', () => {
           stateAfter: { street: PERSONAL.street, phone: PERSONAL.phone, countryCode: 'PL', kind: 'delivery' } },
         { ...own, action: 'address.created', objectType: 'address', objectId: gone.id,
           stateAfter: { street: PERSONAL.deletedStreet, recipientName: input.recipientName } },
-        { ...own, action: 'customer_address.created', objectType: 'customer_address', objectId: legacy.id,
-          stateAfter: { street: PERSONAL.legacyStreet, phone: PERSONAL.phone, mergeRefusal: 'COUNTRY_NOT_ALLOWED' } },
       ];
       for (const write of writes) audit.recordWithin(em, write);
       await em.flush();
-      return { c, org, objectIds: [c.id, org.id, live.id, gone.id, legacy.id], live, gone, legacy };
+      return { c, org, objectIds: [c.id, org.id, live.id, gone.id], live, gone };
     }
 
     it('I-844-1 — no seeded value survives in the subject’s history, and every column but the values is unchanged (AC-844-1)', async () => {
@@ -1703,7 +1677,7 @@ describe('CustomerDeletionService', () => {
 
     it('I-844-2 — one audit.redacted row with counts and ids only, and a second sweep changes nothing (AC-844-2)', async () => {
       const svc = redactingService();
-      const { c, org, objectIds, live, gone, legacy } = await subjectWithHistory();
+      const { c, org, objectIds, live, gone } = await subjectWithHistory();
       await svc.softDelete(c.id, actor);
       await svc.sweep(0, new Date(Date.now() + 60_000));
 
@@ -1722,7 +1696,6 @@ describe('CustomerDeletionService', () => {
           customer_account: [c.id],
           organization: [org.id],
           address: expect.arrayContaining([live.id, gone.id]),
-          customer_address: [legacy.id],
         },
       });
       expect(JSON.stringify(marker.stateAfter)).not.toContain(PERSONAL.email);

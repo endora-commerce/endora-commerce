@@ -16,6 +16,7 @@ import { Alert, AlertDescription } from '../../ui/alert.js';
 import { Button } from '../../ui/button.js';
 import { DateInput } from '../../ui/date-input.js';
 import { EditorSection, type EditorSectionChrome, type EditorSectionHeading } from '../../ui/editor-section.js';
+import { Input } from '../../ui/input.js';
 import { Label } from '../../ui/label.js';
 import { Select } from '../../ui/select.js';
 import { useTranslation } from '../../i18n/useTranslation.js';
@@ -401,7 +402,7 @@ export function CustomFieldValuesPanel({
           // pairing ties the value to its label; no `aria-labelledby`: the value is text, not a control.
           const text = formatReadValue(d, current[d.key], language, t);
           return (
-            <dl key={d.id} className="space-y-1">
+            <dl key={d.id} className="grid gap-1.5">
               <dt className="text-sm font-medium leading-none">{resolveCustomFieldLabel(d.label, d.labelDefault, language)}</dt>
               <dd id={`${fieldIdPrefix}-${d.key}`} className="min-w-0 text-sm">
                 {d.webAddress === true ? <WebAddressLink value={current[d.key]} fallback={text} /> : text}
@@ -422,7 +423,8 @@ export function CustomFieldValuesPanel({
         const errorId = `${controlId}-error`;
         const labelId = `${controlId}-label`;
         return (
-          <div key={d.id} className="space-y-1">
+          // One layout for every field: the label above its control, with a gap.
+          <div key={d.id} className="grid gap-1.5">
             <Label id={labelId} htmlFor={d.valueType === 'multiselect' ? undefined : controlId}>
               {resolveCustomFieldLabel(d.label, d.labelDefault, language)}
               {d.required && <span className="text-destructive"> *</span>}
@@ -459,7 +461,11 @@ export function CustomFieldValuesPanel({
   );
 }
 
-const inputClass = 'h-9 rounded-md border border-input bg-background px-3 text-sm';
+/**
+ * The width of a text, number, date and select control: the row's width up to a
+ * cap, the same for all four, so a section mixing them reads as one column.
+ */
+const controlWidth = 'w-full max-w-md';
 
 /** `edit` for a definition read from a server that predates feature 175. */
 function accessOf(def: CustomFieldDefinitionDto): CustomFieldAdminAccess {
@@ -539,17 +545,18 @@ function renderInput(
           id={`${prefix}-${def.key}`}
           {...invalid}
           type="checkbox"
+          className="size-4 justify-self-start"
           checked={value === true}
           onChange={(e) => onChange(e.target.checked)}
         />
       );
     case 'number':
       return (
-        <input
+        <Input
           id={`${prefix}-${def.key}`}
           {...invalid}
           type="number"
-          className={inputClass}
+          className={controlWidth}
           value={value === undefined || value === null ? '' : String(value)}
           onChange={(e) => onChange(e.target.value === '' ? null : Number(e.target.value))}
         />
@@ -559,7 +566,7 @@ function renderInput(
         <DateInput
           id={`${prefix}-${def.key}`}
           {...invalid}
-          className="w-auto"
+          className={controlWidth}
           value={typeof value === 'string' ? value : ''}
           onChange={(next) => onChange(next || null)}
         />
@@ -569,6 +576,7 @@ function renderInput(
         <Select
           id={`${prefix}-${def.key}`}
           {...invalid}
+          className={controlWidth}
           value={typeof value === 'string' ? value : ''}
           onChange={(e) => onChange(e.target.value || null)}
         >
@@ -612,10 +620,11 @@ function renderInput(
     }
     default:
       return (
-        <input
+        <Input
           id={`${prefix}-${def.key}`}
           {...invalid}
-          className={def.webAddress === true ? `${inputClass} w-full` : inputClass}
+          // Feature 223 — an address takes the row's whole width: a long address is not cut at the cap.
+          className={def.webAddress === true ? 'w-full' : controlWidth}
           // Feature 223 — an address is typed with the URL keyboard, never capitalised or corrected.
           {...(def.webAddress === true ? { inputMode: 'url' as const, autoCapitalize: 'none', spellCheck: false } : {})}
           value={typeof value === 'string' ? value : ''}

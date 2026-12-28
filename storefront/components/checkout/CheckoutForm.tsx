@@ -1,12 +1,26 @@
 'use client';
 
-import { type ReactNode } from 'react';
+import { createContext, useContext, useLayoutEffect, useRef, type RefObject, type ReactNode } from 'react';
 import { ensureShippingAdapterDataOnFormData } from '../../lib/checkout/shipping-adapter-data';
+import { useCheckoutCoupon } from './CouponField';
+
+type SubmitGuard = (data: FormData) => boolean;
+const SubmitGuardContext = createContext<RefObject<SubmitGuard | null> | null>(null);
+
+/** Keep the form's guard in sync with the review committed to the screen. */
+export function useCheckoutSubmitGuard(guard: SubmitGuard): void {
+  const registered = useContext(SubmitGuardContext);
+  useLayoutEffect(() => {
+    if (!registered) return;
+    registered.current = guard;
+    return () => { registered.current = null; };
+  }, [registered, guard]);
+}
 
 /**
  * Checkout `<form>` wrapper (feature 068).
  *
- * The one thing it does is the reason it is a client component: it re-applies
+ * The client form checks the preview before submission and re-applies
  * the delivery adapter's hidden fields onto `FormData` before the Server Action
  * runs, because a carrier picker may render them outside this element (a map
  * panel in a portal). See `lib/checkout/shipping-adapter-data.ts` for the
@@ -31,15 +45,23 @@ export function CheckoutForm({
   children: ReactNode;
   className?: string;
 }): ReactNode {
+  const guard = useRef<SubmitGuard | null>(null);
+  const { pending } = useCheckoutCoupon();
+  const maySubmit = (data: FormData) => !pending && guard.current?.(data) === true;
   return (
     <form
       className={className}
+      onSubmit={(event) => {
+        // Also covers keyboard submission. Preventing the event keeps the buyer's input intact.
+        if (!maySubmit(new FormData(event.currentTarget))) event.preventDefault();
+      }}
       action={async (formData) => {
+        if (!maySubmit(formData)) return;
         ensureShippingAdapterDataOnFormData(formData);
         await action(formData);
       }}
     >
-      {children}
+      <SubmitGuardContext.Provider value={guard}>{children}</SubmitGuardContext.Provider>
     </form>
   );
 }

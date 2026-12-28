@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   ERROR_CODES,
   stockSyncBatchResultSchema,
@@ -37,6 +37,11 @@ const ADMIN = { b2b_session: 'stub-admin-session' };
 const BUYER = { cookies: { b2b_session: 'stub-customer-session' } };
 const DEFAULT_WAREHOUSE_ID = '00000000-0000-4000-8000-00000000d017';
 const BASE = '/api/v1/external/inventory/stock-syncs';
+
+interface ProductRef {
+  sku: string;
+  id: string;
+}
 
 interface ErrorBody {
   error: { code: string; message: string; details?: Record<string, unknown> };
@@ -695,6 +700,60 @@ describe('ERP stock synchronisation (spec 219)', () => {
       const res = await h.app.inject({ method: 'GET', url: '/api/v1/admin/inventory/stock-syncs/latest', cookies: ADMIN });
       expect(res.statusCode).toBe(200);
       expect((res.json() as { data: StockSyncSummary }).data).toEqual(summary);
+    });
+  });
+
+  describe('low stock after a run (issue #2897)', () => {
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    /** The recorded sends of `kind`. */
+    const recorded = async (kind: string): Promise<Array<{ message_id: string; subject: string; status: string }>> =>
+      sql(`select "message_id", "subject", "status" from "email_deliveries" where "kind" = ?`, [kind]);
+
+    it('reports every product the run took to its threshold in one digest, and sends no single alert', async () => {
+      vi.stubEnv('INVENTORY_LOW_STOCK_RECIPIENT', 'stock@example.test');
+      const warehouse = await createWarehouse();
+      const products = await createProducts(4);
+      const [a, b, , plenty] = products as [ProductRef, ProductRef, ProductRef, ProductRef];
+      for (const p of products) await setLevel(p.id, warehouse.id, 9);
+      await sql(
+        `update "products" set "manage_stock" = true, "low_stock_threshold" = 5 where "id" in (?, ?, ?, ?)`,
+        products.map((p) => p.id),
+      );
+      const alertsBefore = (await recorded('low_stock_alert')).length;
+
+      // The event of every changed level names the run.
+      const runs = new Map<string, unknown>();
+      const off = h.eventBus.on('inventory.adjusted.v1' as never, ((payload: { productId: string; syncId?: string }) => {
+        runs.set(payload.productId, payload.syncId);
+      }) as never);
+
+      const syncId = await start({ warehouseCode: warehouse.code });
+      const res = await batch(syncId, 1, [
+        { sku: a.sku, quantity: 5 },
+        { sku: b.sku, quantity: 1 },
+        { sku: plenty.sku, quantity: 6 },
+      ]);
+      expect(res.statusCode, res.body).toBe(200);
+      await completed(syncId, 1);
+
+      // The digest and the events follow the answer.
+      await vi.waitFor(
+        async () => {
+          expect(await recorded('low_stock_digest')).toHaveLength(1);
+          expect([...runs.keys()].sort()).toEqual(products.map((p) => p.id).sort());
+        },
+        { timeout: 10_000 },
+      );
+      off();
+      const [digest] = await recorded('low_stock_digest');
+      expect(digest!.message_id).toBe(`inventory.low-stock-digest:${syncId}`);
+      // `a`, `b` and the one the ERP left out; `plenty` stays above its threshold.
+      expect(digest!.subject).toMatch(/: 3$/);
+      expect(new Set(runs.values())).toEqual(new Set([syncId]));
+      expect(await recorded('low_stock_alert')).toHaveLength(alertsBefore);
     });
   });
 

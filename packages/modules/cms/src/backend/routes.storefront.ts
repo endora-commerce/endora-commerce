@@ -3,7 +3,7 @@
 // (the `analytics` precedent).
 import type {} from '@fastify/rate-limit';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { ERROR_CODES, contactFormSubmissionSchema, requestScopeLanguage } from '@endora-commerce/contracts';
+import { ERROR_CODES, cmsPageIndexQuerySchema, contactFormSubmissionSchema, hasControlCharacter, requestScopeLanguage } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import { getResolvedChannel } from '@endora-commerce/platform/kernel';
 import type { StorefrontResolver } from './services/storefront-resolver.js';
@@ -103,10 +103,19 @@ export async function registerCmsStorefrontRoutes(
    * It takes no language, unlike the three lookups around it. A sitemap carries
    * addresses, and a page's address is the same in every language it is served
    * in; the language is resolved when the document is fetched, by `by-slug`.
+   *
+   * `slugs` narrows it to the few pages a caller looks for, such as the storefront's footer.
    */
   app.get('/api/v1/cms/pages/by-channel', async (request) => {
+    const query = cmsPageIndexQuerySchema.safeParse(request.query ?? {});
+    if (!query.success) {
+      throw new HttpError(400, ERROR_CODES.VALIDATION_FAILED, 'Invalid CMS page index query.', {
+        issues: query.error.issues,
+      });
+    }
     const pages = await deps.storefrontResolver.listPublishedPages({
       resolvedChannel: resolvedChannel(request),
+      slugs: query.data.slugs,
     });
     return { data: { pages } };
   });
@@ -118,7 +127,7 @@ export async function registerCmsStorefrontRoutes(
       throw new HttpError(400, ERROR_CODES.VALIDATION_FAILED, 'Missing CMS block code.');
     }
 
-    const block = await deps.storefrontResolver.resolveBlockByCode({
+    const block = hasControlCharacter(code) ? null : await deps.storefrontResolver.resolveBlockByCode({
       code,
       resolvedChannel: resolvedChannel(request),
       language: query['language'] ?? headerLanguage(request),
@@ -136,7 +145,7 @@ export async function registerCmsStorefrontRoutes(
       throw new HttpError(400, ERROR_CODES.VALIDATION_FAILED, 'Missing CMS hook code.');
     }
 
-    const hook = await deps.storefrontResolver.resolveHookByCode({
+    const hook = hasControlCharacter(code) ? null : await deps.storefrontResolver.resolveHookByCode({
       code,
       resolvedChannel: resolvedChannel(request),
       language: query['language'] ?? headerLanguage(request),

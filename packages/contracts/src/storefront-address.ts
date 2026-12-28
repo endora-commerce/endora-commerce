@@ -8,6 +8,10 @@
  * and an address nobody configured (`fallback`) — and only the **origin** of a configured address
  * is ever called, never one carrying credentials.
  *
+ * `configuredStorefrontOrigin` combines the two into the origin a channel's pages and its sitemap
+ * both name (the storefront's `metadataBase`, `seo`'s sitemap). `configuredStorefrontAddress` is the
+ * rule for a **link** to the shop, in an e-mail, a feed or a document: it keeps a path.
+ *
  * The file is bundled into the admin and the storefront, so it stays pure (review 17): the caller
  * reads the setting and the environment variable and passes the values in. Nothing here reads a
  * setting, the environment or the network.
@@ -24,6 +28,7 @@ declare const URL: new (input: string) => {
   readonly password: string;
   readonly hostname: string;
   readonly origin: string;
+  readonly pathname: string;
 };
 
 /** Which rung an address came from. */
@@ -76,4 +81,48 @@ export function storefrontOriginOf(address: string): string | null {
   if (url.username !== '' || url.password !== '') return null;
   if (url.hostname === '') return null;
   return url.origin;
+}
+
+/**
+ * The origin a channel's storefront is configured at: the setting's, else the environment
+ * value's, through {@link pickStorefrontAddress} and {@link storefrontOriginOf}. Any path, query or
+ * fragment of the configured value is dropped. `null` when neither is configured, never the local
+ * development fallback, and `null` when the rung that answered is not a usable origin (credentials,
+ * another scheme, not an address): a broken setting is not passed over for the environment value.
+ *
+ * The one rule for "the origin a channel's pages and sitemap name": `seo`'s sitemap stamps it on
+ * every listed address and advertises no sitemap when it is `null`, and `sales_channels` serves it
+ * to the storefront as `PublicSalesChannel.storefrontOrigin`, the base of the page's canonical.
+ */
+export function configuredStorefrontOrigin(input: {
+  readonly setting: string | null | undefined;
+  readonly env: string | null | undefined;
+}): string | null {
+  const address = pickStorefrontAddress(input);
+  return address.source === 'fallback' ? null : storefrontOriginOf(address.url);
+}
+
+/**
+ * An address a link can be built on: `http(s)`, without credentials, its path kept and its trailing
+ * slash, query and fragment dropped, so a root-relative path can follow it. `null` when it is none.
+ */
+export function storefrontLinkBaseOf(address: string | null | undefined): string | null {
+  const value = configured(address);
+  const origin = value === null ? null : storefrontOriginOf(value);
+  return origin === null ? null : `${origin}${new URL(value!).pathname}`.replace(/\/+$/, '');
+}
+
+/**
+ * The address links to a channel's shop start with (issue #3206): the setting's, else the
+ * environment value's, each only when {@link storefrontLinkBaseOf} can use it. `null` when neither
+ * can be used: there is no shop to link to, and the local development storefront is nobody's.
+ *
+ * Unlike {@link configuredStorefrontOrigin}, a setting that cannot be used counts as not set. A page
+ * without a canonical address is still a page; a password reset without a link is of no use.
+ */
+export function configuredStorefrontAddress(input: {
+  readonly setting: string | null | undefined;
+  readonly env: string | null | undefined;
+}): string | null {
+  return storefrontLinkBaseOf(input.setting) ?? storefrontLinkBaseOf(input.env);
 }

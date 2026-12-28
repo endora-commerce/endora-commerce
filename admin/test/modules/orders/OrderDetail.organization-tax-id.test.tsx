@@ -53,7 +53,7 @@ const ORDER = {
   placedAt: '2026-05-22T12:00:00Z',
 };
 
-const BUNDLE = passthroughBundle('core', ['orderDetail.sections.organization', 'orderDetail.org.taxId', 'orderDetail.org.individualCustomer']);
+const BUNDLE = passthroughBundle('core', ['orderDetail.sections.organization', 'orderDetail.org.taxId', 'orderDetail.org.individualCustomer', 'orderDetail.vatStatus.vat_payer', 'orderDetail.vatStatus.vat_payer_personal']);
 
 function answer(organization: Record<string, unknown>): void {
   getSpy.mockReset();
@@ -90,14 +90,17 @@ describe('OrderDetail — Organization panel tax id (#767)', () => {
     expect(screen.getByText('5260250274')).toBeInTheDocument();
     expect(screen.getByText(/orderDetail\.org\.taxId/)).toBeInTheDocument();
     expect(screen.queryByText('orderDetail.org.individualCustomer')).not.toBeInTheDocument();
+    expect(screen.getByText(/orderDetail\.vatStatus\.vat_payer$/)).toBeInTheDocument();
   });
 
   it('labels a personal Organization "Individual customer" where the tax-id line was', async () => {
-    answer({ id: ORDER.organizationId, name: 'Jan Kowalski', legalName: null, taxId: null, isPersonal: true, vatStatus: 'vat_exempt' });
+    answer({ id: ORDER.organizationId, name: 'Jan Kowalski', legalName: null, taxId: null, isPersonal: true, vatStatus: 'vat_payer' });
     renderDetail();
     await waitFor(() => expect(screen.getByText('Jan Kowalski')).toBeInTheDocument());
     expect(screen.queryByText(/orderDetail\.org\.taxId/)).not.toBeInTheDocument();
     // Owner ruling of 2026-11-05: the line says what the Organization is instead.
     expect(screen.getByText('orderDetail.org.individualCustomer')).toBeInTheDocument();
+    // A private person is charged VAT but is no VAT payer.
+    expect(screen.getByText(/orderDetail\.vatStatus\.vat_payer_personal$/)).toBeInTheDocument();
   });
 });

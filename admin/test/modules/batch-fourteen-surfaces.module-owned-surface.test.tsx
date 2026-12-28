@@ -271,8 +271,9 @@ const SUBJECTS: readonly Subject[] = [
     // The one module in this batch that is a contributor as well as a host —
     // P7a and P7b gave it two while its screens were still `App.tsx`'s, and
     // feature 154 withdrew P7b's when `organizations` took the Organization's
-    // channels into a panel of its own.
-    zones: ['product.editor.channels'],
+    // channels into a panel of its own. Issue #2680 added the category
+    // editor's channel membership, after that editor's Save row since part 3b.
+    zones: ['product.editor.channels', 'category.editor.immediate'],
     mounts: [
       ['sales_channels/src/admin/pages/SalesChannelEditPage.tsx', 'sales_channel.editor.after'],
     ],
@@ -412,6 +413,9 @@ function sidebarHrefs(): (string | null)[] {
 
 /** The admin's own unknown-path answer, rendered by `ModuleRoute`'s gate. */
 const notFoundIsRendered = (): boolean => screen.queryAllByText(/app\.notFound/).length > 0;
+// Issue #3555: a screen of a module that is on, withheld by permission, names the permission
+// it needs instead of answering "not found".
+const noAccessIsRendered = (): boolean => screen.queryAllByText(/app\.noAccess\./).length > 0;
 
 /**
  * A concrete URL for a declared route pattern.
@@ -485,7 +489,7 @@ describe.each(SUBJECTS)('$module owns its admin surface', (subject) => {
       // The screen's own content is behind a `React.lazy` boundary and a
       // pending fetch, so what is asserted is the gate's answer: `ModuleRoute`
       // let the route through, which is the opposite of the two cases below.
-      await waitFor(() => expect(notFoundIsRendered(), pattern).toBe(false));
+      await waitFor(() => expect(notFoundIsRendered() || noAccessIsRendered(), pattern).toBe(false));
       rendered.unmount();
     }
   });
@@ -529,7 +533,7 @@ describe.each(SUBJECTS)('$module owns its admin surface', (subject) => {
     shell.unmount();
 
     const deepLink = renderAt(subject.route);
-    await waitFor(() => expect(notFoundIsRendered()).toBe(true));
+    await waitFor(() => expect(noAccessIsRendered()).toBe(true));
     deepLink.unmount();
   });
 
@@ -552,7 +556,7 @@ describe.each(SUBJECTS)('$module owns its admin surface', (subject) => {
       back.unmount();
 
       const screenBack = renderAt(subject.route);
-      await waitFor(() => expect(notFoundIsRendered(), code).toBe(false));
+      await waitFor(() => expect(notFoundIsRendered() || noAccessIsRendered(), code).toBe(false));
       screenBack.unmount();
     }
   });
@@ -775,9 +779,10 @@ describe('the surfaces each module does not contribute, derived from the contrib
     // contribution set** rather than asserted. `customers` contributes to no
     // zone at all — a host and nothing else — `organizations` to one since
     // feature 173, and `sales_channels` to the one P7a declared while its
-    // screens were still `App.tsx`'s. Asserted as an equality, so a zone silently dropped in the
-    // move fails here; `product-channels-zone.test.tsx` drives the one that
-    // remains over the real provider.
+    // screens were still `App.tsx`'s plus the category editor's (issue #2680).
+    // Asserted as an equality, so a zone silently dropped in the move fails
+    // here; `product-channels-zone.test.tsx` and `category-channels-zone.test.tsx`
+    // drive them over the real provider.
     const contributions = CONTRIBUTIONS.get(subject.module);
     expect((contributions?.zones ?? []).map((zone) => zone.zone)).toEqual(subject.zones);
   });

@@ -59,12 +59,11 @@ export const manifest = defineModuleManifest({
    * currencies required the authority to delete one.
    *
    * The **other** door to this table is `dictionaries`'
-   * `/api/v1/admin/dictionary/currencies/*`, gated on `dictionary.write`. It is
-   * out of this repair's scope and is reported rather than changed: that is the
-   * screen an operator actually uses, it is a code `dictionaries` owns rather
-   * than a borrowed one, and re-gating it is the same question asked of the
-   * whole reference-data registry (countries and languages alike) rather than
-   * of currencies.
+   * `/api/v1/admin/dictionary/currencies/*`, gated on codes `dictionaries`
+   * owns rather than borrowed ones. Since issue #3238 its reads accept
+   * `dictionary.read` or `dictionary.write` and its writes stay on
+   * `dictionary.write`, the same pair across the whole reference-data registry
+   * (countries and languages alike) rather than one for currencies.
    *
    * No data migration: see `test/contract/currencies/permission-authority.test.ts`.
    */

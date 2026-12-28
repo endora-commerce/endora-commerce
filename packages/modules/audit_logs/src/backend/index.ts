@@ -1,4 +1,4 @@
-import type { AuditReferenceRegistryPort } from '@endora-commerce/contracts';
+import type { AdminUserReadPort, AuditReferenceRegistryPort } from '@endora-commerce/contracts';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
@@ -31,14 +31,13 @@ import { RecentActivityVisibility } from './services/recent-activity-visibility.
  * `AuditPort` is what every module writes through — and what is left here
  * is the *reading* half, which is this module's own.
  *
- * **`auditActorResolver` is a contribution, not a dependency**, and the
+ * **Naming the administrators is not a `dependencies` entry**, and the
  * distinction is the whole design of this file. Turning a bare actor id into a
  * name and an e-mail needs `admin_users`, but needing it for a *column* is not
- * the same as needing it to function. So the name is owned and defaulted here,
- * a composition root that ships `admin_users` overrides it, and the manifest
- * declares no edge — because a `dependencies` entry would make the lifecycle
- * refuse to disable `admin_users` while the audit log is on, which is precisely
- * backwards.
+ * the same as needing it to function. So `auditActorResolver` reads
+ * `adminUserReadPort`, the manifest declares that read `degrades-without`, and
+ * the lifecycle never refuses to take `admin_users` away because the audit log
+ * is on, which would be precisely backwards.
  *
  * **What that buys, exactly — D-102.** The enrichment degrades and the *record*
  * does not: with `admin_users` absent the audit rows still render, with raw
@@ -57,10 +56,9 @@ import { RecentActivityVisibility } from './services/recent-activity-visibility.
  * recorded rather than quietly narrowed, because the interesting content of
  * that sentence was the part that turned out to be false.
  *
- * The root registers a **gated** resolver, since deciding what "`admin_users`
- * is present" means is a composition-root question, not one this module should
- * answer by hard-coding another module's id. When `admin_users` converts it
- * publishes the resolver itself and the root's entry disappears.
+ * The resolver was a composition root's contribution until issue #3112, so an
+ * installation whose root contributes nothing showed bare ids. A composition
+ * that still contributes its own replaces this module's.
  */
 
 export interface AuditLogsCradle {
@@ -181,11 +179,14 @@ export function registerModule(ctx: ModuleContext): void {
       )
       .singleton(),
 
-    // Contribution point, defaulted to absent by its owner. A deployment
-    // without `admin_users` reads the audit log with raw actor ids rather than
-    // failing to read it.
+    // `admin_users`' own answer, read per request. The gate on the port refuses
+    // while that module is absent, and `resolveActors` above turns the refusal
+    // into raw actor ids. A composition may contribute its own resolver.
     auditActorResolver: ctx
-      .asFunction((): ((ids: string[]) => Promise<AuditActorIdentity[]>) | undefined => undefined)
+      .asFunction((): AuditLogsCradle['auditActorResolver'] => async (ids) => {
+        const admins = await lazyPort<AdminUserReadPort>(ctx, 'adminUserReadPort').findByIds(ids);
+        return admins.map(({ id, firstName, lastName, email }) => ({ id, firstName, lastName, email }));
+      })
       .singleton(),
   });
 

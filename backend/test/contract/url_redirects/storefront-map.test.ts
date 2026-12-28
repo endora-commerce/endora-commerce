@@ -124,6 +124,7 @@ describe('url_redirects storefront map (213 T037)', () => {
     const row = rows.find((r) => r['salesChannelId'] === open.id);
     expect(row).toMatchObject({
       code: open.code,
+      name: { 'en-US': '213 map' },
       active: true,
       anonymousAccess: true,
       ruleCount: expect.any(Number),
@@ -162,6 +163,44 @@ describe('url_redirects storefront map (213 T037)', () => {
       expect(warning).toHaveProperty('sourceDisplay');
       expect(warning).toHaveProperty('languageCode');
     }
+  });
+
+  it('shows a compile that failed for good until one succeeds, also on a channel never compiled (T150)', async () => {
+    const service = h.container.resolve<{
+      compile(channelId: string): Promise<unknown>;
+      recordFailure(channelId: string, at: Date): Promise<Date>;
+      failedChannels(): Promise<string[]>;
+    }>('urlRedirectCompileService');
+    const statusOf = async (channelId: string) => {
+      const res = await h.app.inject({ method: 'GET', url: `${BASE}/channels`, cookies: ADMIN });
+      expect(res.statusCode, res.body).toBe(200);
+      return urlRedirectChannelStatusListResponseSchema.parse(res.json()).data.find((r) => r.salesChannelId === channelId);
+    };
+    const at = new Date('2026-12-26T10:00:00.000Z');
+
+    await service.compile(open.id);
+    const before = await statusOf(open.id);
+    expect(before?.failedSince).toBeNull();
+    await service.recordFailure(open.id, at);
+    expect(await statusOf(open.id)).toEqual({ ...before, failedSince: at.toISOString() });
+    // A later failure keeps the time of the first.
+    expect(await service.recordFailure(open.id, new Date('2026-12-26T10:15:00.000Z'))).toEqual(at);
+    expect((await statusOf(open.id))?.failedSince).toBe(at.toISOString());
+    expect(await service.failedChannels()).toContain(open.id);
+    await service.compile(open.id);
+    expect((await statusOf(open.id))?.failedSince).toBeNull();
+    expect(await service.failedChannels()).not.toContain(open.id);
+
+    await h.em().execute(`delete from url_redirect_channel_states where sales_channel_id = ?`, [empty.id]);
+    await service.recordFailure(empty.id, at);
+    expect(await statusOf(empty.id)).toMatchObject({ revision: null, compiledAt: null, failedSince: at.toISOString() });
+    await service.compile(empty.id);
+    expect(await statusOf(empty.id)).toMatchObject({ revision: 1, failedSince: null });
+
+    // A channel deleted meanwhile keeps nothing.
+    const gone = '00000000-0000-4000-8000-00000000dead';
+    await service.recordFailure(gone, at);
+    expect(await service.failedChannels()).not.toContain(gone);
   });
 
   it('answers 503 MODULE_DISABLED while the module is off', async () => {

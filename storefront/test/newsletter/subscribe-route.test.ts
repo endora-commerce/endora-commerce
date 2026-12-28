@@ -12,8 +12,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
  */
 
 const subscribeNewsletter = vi.fn();
+const sentWith: unknown[] = [];
 const present = vi.fn((_id: string) => true);
 const page = { locale: 'en-US' };
+const access = { anonymousAccess: true };
 
 const { NewsletterConsentRequiredError } = vi.hoisted(() => ({
   NewsletterConsentRequiredError: class NewsletterConsentRequiredError extends Error {
@@ -24,12 +26,15 @@ const { NewsletterConsentRequiredError } = vi.hoisted(() => ({
 }));
 
 vi.mock('../../lib/api/newsletter', () => ({
-  subscribeNewsletter: (input: unknown) => subscribeNewsletter(input),
+  subscribeNewsletter: (input: unknown, options: unknown) => {
+    sentWith.push(options);
+    return subscribeNewsletter(input);
+  },
   NewsletterConsentRequiredError,
 }));
 
 vi.mock('../../lib/server-context', () => ({
-  getServerContext: async () => ({ locale: page.locale, ctx: { locale: page.locale } }),
+  getServerContext: async () => ({ locale: page.locale, ctx: { locale: page.locale, viewerSession: 'sess' }, ...access }),
 }));
 
 vi.mock('../../lib/api/module-presence', () => ({
@@ -120,6 +125,16 @@ describe('POST /newsletter/subscribe', () => {
   ])('falls back to / for a returnTo of %s (%s)', async (returnTo) => {
     const res = await post({ ...VALID, returnTo });
     expect(res.headers.get('location')).toBe('/?newsletter=pending#signup');
+  });
+
+  // Issue #3178 — a closed channel refuses the sign-up without the buyer's session; an open one needs none.
+  it('sends the buyer\'s session on a closed channel only', async () => {
+    sentWith.length = 0;
+    await post(VALID);
+    access.anonymousAccess = false;
+    await post(VALID);
+    access.anonymousAccess = true;
+    expect(sentWith).toEqual([{}, { sessionCookie: 'sess' }]);
   });
 
   it('omits an anchor outside the anchor pattern', async () => {

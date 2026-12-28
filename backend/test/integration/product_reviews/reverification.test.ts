@@ -168,6 +168,17 @@ describe('product_reviews — the badge follows its order', () => {
     expect((await row(id))['version']).toBe(2);
   });
 
+  it('keeps the badge of an order that counts behind twenty newer ones that do not', async () => {
+    const by = await author();
+    const productId = randomUUID();
+    const earned = await purchase(by, productId);
+    for (let n = 0; n < 20; n += 1) await purchase(by, productId, { placedAt: ago(9), paymentStatus: 'refunded' });
+    const id = await review(by, productId, verifiedBy(earned));
+
+    await job('revoke', earned);
+    expect(await badge(id)).toEqual([true, earned]);
+  });
+
   it('moves to another order that qualifies, without a public change', async () => {
     const by = await author();
     const productId = randomUUID();

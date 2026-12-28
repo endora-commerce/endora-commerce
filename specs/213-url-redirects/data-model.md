@@ -99,6 +99,7 @@ One row per sales channel that has ever compiled; the Redis map is the serving c
 | `public_hash` | char(64) | sha256 of the canonical public payload |
 | `lazy_hash` | char(64) | sha256 of the lazy set (decides whether the lazy copy in Redis is rewritten; never served) |
 | `compiled_at` | timestamptz | |
+| `failed_since` | timestamptz null | since when the compile fails after its retries (T150); `null` once one succeeds. A row whose hashes are all zeros has never compiled |
 | `rule_count` | integer | rules in force (public + lazy; admin only) |
 | `exact_count`, `pattern_count`, `prefix_count` | integer | |
 | `byte_size` | integer | serialised map size |
@@ -238,6 +239,7 @@ two kinds of lock in opposite orders. A restored rule's `natural_key_hash` is re
 | `url_redirects:rl:resolve:session:<hash>` | token bucket of the resolve limiter per session — always spent | resolve route |
 | `url_redirects:rl:resolve:ip:<addr>` | token bucket per trusted-proxy client IP — spent as well when present; a call needs room in both | resolve route |
 | `url_redirects:reconcile-pending:<entityType>` | set of entity ids named by change events, drained by the reconcile job | change-event subscribers / reconcile worker |
+| `url_redirects:reconcile-pending-channels:<entityType>` | set of channel ids whose every entity of the type may have moved (issue #2966); apart from the ids, because a worker of the release before reads each of those as an entity id | change-event subscribers / reconcile worker |
 | `url_redirects:nf-quota:<channelId>:<window>` | hash: `trusted`, `direct`, `ip:<addr>` → new paths accepted | telemetry route |
 | `url_redirects:nf:<channelId>` | sorted set path → hits since last flush | telemetry route |
 | `url_redirects:nf-seen:<channelId>` | hash path → first/last seen | telemetry route |

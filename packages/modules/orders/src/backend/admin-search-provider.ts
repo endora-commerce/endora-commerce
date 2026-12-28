@@ -67,12 +67,14 @@ export function createOrderAdminSearchProvider(deps: OrderAdminSearchProviderDep
         fields: query.fields,
         limit: query.limit,
       });
+      // The admin's medium date; the server does not know the browser's zone, so the day is UTC's.
+      const day = new Intl.DateTimeFormat(query.language, { dateStyle: 'medium', timeZone: 'UTC' });
       return {
         hasMore,
         hits: rows.map((row) => ({
           id: row.id,
-          title: row.businessId,
-          subtitle: [row.organizationName, row.placedAt.slice(0, 10), `${row.total.toFixed(2)} ${row.currency}`]
+          title: `#${row.businessId}`,
+          subtitle: [row.organizationName, day.format(new Date(row.placedAt)), `${row.total.toFixed(2)} ${row.currency}`]
             .filter((part): part is string => Boolean(part))
             .join(' · '),
           status: {

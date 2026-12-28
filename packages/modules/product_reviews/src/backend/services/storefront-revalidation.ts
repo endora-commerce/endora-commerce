@@ -29,6 +29,7 @@ export const PRODUCT_REVIEWS_CACHE_SETTING_CODES: readonly string[] = Object.fre
   CODES.LANGUAGE_DISPLAY,
   CODES.PAGE_SIZE,
   CODES.LISTING_STARS,
+  CODES.VERIFICATION_STATEMENT,
 ]);
 
 /** Where the maintenance run keeps the fingerprint of the settings it last saw. */

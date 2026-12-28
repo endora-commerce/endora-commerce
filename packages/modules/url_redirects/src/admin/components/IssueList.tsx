@@ -3,6 +3,7 @@ import { AlertTriangle, XCircle } from 'lucide-react';
 import { ApiError } from '@endora-commerce/admin-kit/lib';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { URL_REDIRECT_ERROR_CODES, URL_REDIRECT_WARNING_CODES, type UrlRedirectIssue } from '@endora-commerce/contracts';
+import { queryReasonOf } from '../lib/issue-fields.js';
 
 /**
  * A refusal or a warning of `contracts/admin-api.md` §5, in the reader's language: the sentence of
@@ -45,7 +46,7 @@ export function issueOfError(error: unknown): UrlRedirectIssue | null {
 /** The sentence of a refusal: `errors.<CODE>`, or `errors.<CODE>.<token>` when the details name one. */
 export function refusalMessage(t: Translate, issue: UrlRedirectIssue): string {
   if (!ERROR_CODES.has(issue.code)) return t('refusal.generic');
-  const token = issue.details?.['code'];
+  const token = issue.details?.['code'] ?? queryReasonOf(issue);
   const key = typeof token === 'string' && /^[a-z_]+$/.test(token) ? `errors.${issue.code}.${token}` : `errors.${issue.code}`;
   const sources = loopSourcesOf(issue);
   const sourceList = sources.map(({ source, languageCode }) => (languageCode === null ? source : `${source} (${languageCode})`)).join(', ');
@@ -66,31 +67,8 @@ export function warningMessage(t: Translate, issue: UrlRedirectIssue): string {
   return WARNING_CODES.has(issue.code) ? t(`warnings.${issue.code}`, sentenceParams(issue.details)) : issue.code;
 }
 
-/** Each rule of a loop by its source, followed by its language when it has one. */
-function LoopSources({ issue }: { readonly issue: UrlRedirectIssue }): ReactNode {
-  const t = useTranslation('url_redirects');
-  const sources = loopSourcesOf(issue);
-  if (sources.length === 0) return null;
-  return (
-    <ol aria-label={t('refusal.loopSources')} className="mt-1 list-decimal space-y-0.5 pl-5">
-      {sources.map(({ source, languageCode }, index) => (
-        // A source may repeat across languages, so the position keys the entry.
-        <li key={`${index}:${source}`}>
-          <code className="font-mono text-xs">{source}</code>
-          {languageCode === null ? null : (
-            <>
-              {' '}
-              <span className="text-muted-foreground">{languageCode}</span>
-            </>
-          )}
-        </li>
-      ))}
-    </ol>
-  );
-}
-
 /**
- * One refusal: its sentence and, for a loop, its rules. `prefixed` reads "Blocks saving:" before
+ * One refusal: its sentence, which for a loop names its rules. `prefixed` reads "Blocks saving:" before
  * it, visually hidden, where it sits beside warnings that only the icon and colour tell apart.
  */
 export function RefusalItem({ issue, prefixed = false }: { readonly issue: UrlRedirectIssue; readonly prefixed?: boolean }): ReactNode {
@@ -103,7 +81,6 @@ export function RefusalItem({ issue, prefixed = false }: { readonly issue: UrlRe
           {prefixed ? <span className="sr-only">{`${t('issue.refusalPrefix')} `}</span> : null}
           <span>{refusalMessage(t, issue)}</span>
         </p>
-        {issue.code === 'URL_REDIRECT_LOOP' ? <LoopSources issue={issue} /> : null}
       </div>
     </div>
   );
@@ -123,9 +100,11 @@ export function IssueList({
 }): ReactNode {
   const t = useTranslation('url_redirects');
   if (refusals.length === 0 && warnings.length === 0) return null;
+  // Two refusals can share one sentence: a rule that chains, and the one that leads into it (issue #3210).
+  const told = [...new Map(refusals.map((issue) => [refusalMessage(t, issue), issue])).values()];
   return (
     <ul className="space-y-2">
-      {refusals.map((issue, index) => (
+      {told.map((issue, index) => (
         <li key={`r${index}`}>
           <RefusalItem issue={issue} prefixed />
         </li>

@@ -1,8 +1,11 @@
 import { storefrontPagePathFor, type ChannelUrlFacts } from '@endora-commerce/contracts';
 import { z } from 'zod';
 import type {
+  DebitNote,
   DocumentRenderPort,
+  InvoiceDetail,
   InvoiceEmailNotSentReason,
+  InvoiceKind,
   OrderReadPort,
   OrderRecord,
   TransactionalEmailSender,
@@ -42,6 +45,13 @@ export type InvoiceEmailDispatchResult =
  */
 export type InvoiceEmailLog = (message: string, context: Record<string, unknown>) => void;
 
+/** The people at an order's payer who are told of its invoice, and the page they read the order on. */
+export interface PayerNotice {
+  readonly recipients: ReadonlyArray<{ readonly customerAccountId: string; readonly email: string }>;
+  /** Logical storefront path, no language prefix. */
+  readonly orderPagePath: string;
+}
+
 export interface InvoiceEmailDispatchDeps {
   /**
    * `orders`' published read model (feature 075, Phase C), which replaced this
@@ -57,30 +67,109 @@ export interface InvoiceEmailDispatchDeps {
    * template the download follows (owner answer N1, FR-093).
    */
   documents: Pick<DocumentRenderPort, 'render'>;
+  /** The debit note's PDF, as its download draws it (issue #3284). */
+  renderDebitNote: (note: DebitNote) => Promise<Buffer>;
   settingsService: SettingsReader;
   getSender: () => TransactionalEmailSender | undefined;
   resolveRecipientEmail: (order: OrderRecord) => Promise<string | null>;
-  resolveLanguage: (salesChannelId: string | null) => Promise<string>;
+  /** Issue #3387 — `null`, or absent, when no payer is to be told. */
+  resolvePayerNotice?: (order: OrderRecord) => Promise<PayerNotice | null>;
+  resolveLanguage: (order: OrderRecord) => Promise<string>;
   /**
    * Feature 167 (OR-14) — the channel's URL-language facts, so the e-mail links the
    * storefront order page under the e-mail language's prefix. Absent, or no channel:
    * the logical path.
    */
   channelUrlFactsFor?: (salesChannelId: string | null) => Promise<ChannelUrlFacts | null>;
+  /** Issue #3448 — records that the document was e-mailed; its failure is logged, the message has left. */
+  recordSent?: (invoiceId: string) => Promise<void>;
   log?: InvoiceEmailLog;
+  /**
+   * Issue #3513 — hands the e-mail about an issued document to the queue; `false`
+   * when this composition has none, and the e-mail is then sent at once.
+   */
+  enqueueIssued?: (invoiceId: string) => Promise<boolean>;
 }
 
+/** What earlier attempts of the same job already sent, by key and never by address, and how to record more of it. */
+export interface InvoiceEmailAttempt {
+  readonly done: readonly string[];
+  record(done: readonly string[]): Promise<void>;
+}
+
+/** One run of the sending: what is sent already, and what failed and is worth another attempt. */
+class Sending {
+  readonly failures: unknown[] = [];
+  private readonly done: Set<string>;
+
+  constructor(private readonly attempt?: InvoiceEmailAttempt) {
+    this.done = new Set(attempt?.done ?? []);
+  }
+
+  has(key: string): boolean {
+    return this.done.has(key);
+  }
+
+  /** Recorded message by message, so a restart between two repeats neither. */
+  async answered(key: string): Promise<void> {
+    this.done.add(key);
+    await this.attempt?.record([...this.done]);
+  }
+}
+
+const BUYER_KEY = 'buyer';
+
+/** What the e-mails about an invoice, a correction and a debit note differ in. */
+interface DocumentEmail {
+  readonly code: 'invoice_issued' | 'proforma_issued' | 'invoice_correction_issued' | 'debit_note_issued';
+  readonly orderId: string;
+  readonly salesChannelId: string | null;
+  readonly messageId: string;
+  readonly mode?: 'attachment' | 'link';
+  /** The storefront page the document is downloaded from; `null` when the buyer cannot open one. */
+  readonly path: string | null;
+  readonly variables: (downloadUrl: string, order: OrderRecord) => Record<string, unknown>;
+  readonly filename: string;
+  readonly render: () => Promise<Buffer>;
+  /** Whether it also goes to the people of an Organization that pays for the order (issue #3387). */
+  readonly payerToo?: true;
+  /** Called when the buyer's own message has left, not again when a job repeats the others. */
+  readonly buyerTold?: () => Promise<void>;
+  readonly document: { readonly type: 'invoice' | 'debit_note'; readonly id: string };
+  readonly meta: Record<string, unknown>;
+}
+
+const NO_PAYER: PayerNotice = { recipients: [], orderPagePath: '' };
+const PAYER_NOT_SENT = "[invoices] the payer's invoice e-mail was not sent";
+
+/** The template of a kind that has its own, and what its file is called; any other is sent as an invoice. */
+const EMAIL_OF: Partial<Record<InvoiceKind, { code: DocumentEmail['code']; file: string }>> = {
+  proforma: { code: 'proforma_issued', file: 'proforma' },
+  correction: { code: 'invoice_correction_issued', file: 'correction' },
+};
+
 /**
- * Dispatches the `invoice_issued` transactional email (feature 047, US5).
+ * Dispatches the `invoice_issued` transactional email (feature 047, US5), and
+ * since issue #3284 the ones about a correction and a debit note. A proforma,
+ * which is no invoice, has `proforma_issued` (issue #3459).
  * Builds template variables, optionally attaches the rendered PDF (attachment
  * mode) or supplies a storefront download link (link mode), and sends through
- * the transactional_emails sender. Idempotent on `messageId`.
+ * the transactional_emails sender. Idempotent on the message's id.
  *
  * **Best-effort, and now audible.** A failure still never throws to the caller
  * — issuance must not be undone (FR-029) — but the tolerance is narrow: a
  * `ModuleDisabledError` is a presence answer and is re-thrown, everything else
  * is named in the result and written to the log. Issue #78 tracks the callers
  * that discard the result; the log is what covers them until it lands.
+ *
+ * **What nobody asked for by hand goes through a queue** (issue #3513): {@link issued}
+ * hands it over, and {@link sendIssued} is the job. A job, and
+ * {@link debitNoteIssued}, which a job of `returns` asks for, throw what failed, so
+ * that it is tried again.
+ *
+ * **The payer's people get it too** (issue #3387), each a message of their own, when another
+ * Organization pays for the order. The answer is about the buyer's message: one of the payer's
+ * that does not go out is logged and changes nothing else.
  *
  * An invoice whose order carries **no sales channel** is an ordinary case, not a
  * failure: every setting below is then read platform-wide (`null`, D-41), and
@@ -95,70 +184,240 @@ export class InvoiceEmailDispatcher {
 
   async dispatch(
     invoiceId: string,
-    opts: { mode?: 'attachment' | 'link'; messageId?: string } = {},
+    opts: { mode?: 'attachment' | 'link'; /** Sent again on purpose, so under an id of its own. */ resend?: boolean } = {},
   ): Promise<InvoiceEmailDispatchResult> {
-    try {
-      const sender = this.deps.getSender();
-      if (!sender) return this.notSent(invoiceId, 'no_sender');
+    return this.contained({ invoiceId }, async (sender) =>
+      this.deliverInvoice(sender, await this.deps.invoiceService.buildDetail(invoiceId), opts, new Sending()),
+    );
+  }
 
-      const detail = await this.deps.invoiceService.buildDetail(invoiceId);
-      if (!detail.orderId) return this.notSent(invoiceId, 'invoice_not_found');
-      const order = await this.deps.orderReadPort.findById(detail.orderId);
-      if (!order) return this.notSent(invoiceId, 'invoice_not_found');
-      const to = await this.deps.resolveRecipientEmail(order);
-      if (!to) return this.notSent(invoiceId, 'no_recipient');
-
-      const channelId = detail.salesChannelId;
-      const language = await this.deps.resolveLanguage(channelId);
-      const mode = opts.mode ?? (await this.resolveMode(channelId));
-      const baseUrl = await this.resolveBaseUrl(channelId);
-      // Owner ruling OR-14 (feature 167) — the storefront order page, which lists
-      // the order's invoices with their PDF download, in the e-mail's language. The
-      // former `/orders/:id/invoices/:id/pdf` storefront address was served by nothing.
-      const orderPagePath = storefrontPagePathFor({
+  private async deliverInvoice(
+    sender: TransactionalEmailSender,
+    detail: InvoiceDetail,
+    opts: { mode?: 'attachment' | 'link'; resend?: boolean },
+    sending: Sending,
+  ): Promise<InvoiceEmailNotSentReason | null> {
+    if (!detail.orderId) return 'invoice_not_found';
+    // Issues #3284 and #3459 — a correction and a proforma say what they are, each by a template of its own.
+    const { code, file } = EMAIL_OF[detail.kind] ?? { code: 'invoice_issued', file: 'invoice' };
+    const document = { number: detail.number, total: detail.grossTotal.toFixed(2), currency: detail.currency };
+    return this.deliver(
+      sender,
+      {
+        code,
+        orderId: detail.orderId,
+        salesChannelId: detail.salesChannelId,
+        messageId: `${code}:${detail.id}${opts.resend ? `:resend:${Date.now()}` : ''}`,
+        ...(opts.mode ? { mode: opts.mode } : {}),
+        // Owner ruling OR-14 (feature 167) — the storefront order page, which lists
+        // the order's invoices with their PDF download, in the e-mail's language. The
+        // former `/orders/:id/invoices/:id/pdf` storefront address was served by nothing.
         path: `/orders/${encodeURIComponent(detail.orderId)}`,
-        channel: this.deps.channelUrlFactsFor ? await this.deps.channelUrlFactsFor(channelId) : null,
-        requestedLanguage: language,
-      });
-      const downloadUrl = baseUrl ? `${baseUrl.replace(/\/$/, '')}${orderPagePath}` : '';
-
-      const variables: Record<string, unknown> = {
-        invoice: {
-          number: detail.number,
-          total: detail.grossTotal.toFixed(2),
-          currency: detail.currency,
-          downloadUrl,
-        },
-        order: { businessId: order.businessId },
-      };
-
-      const attachments =
-        mode === 'attachment'
-          ? [
-              {
-                filename: `invoice-${detail.number.replace(/\W+/g, '_')}.pdf`,
-                content: await renderInvoicePdf(this.deps.documents, detail),
-                contentType: 'application/pdf',
-              },
-            ]
-          : undefined;
-
-      const outcome = await sender.send({
-        code: 'invoice_issued',
-        salesChannelId: channelId,
-        language,
-        to,
-        messageId: opts.messageId ?? `invoice_issued:${detail.id}`,
-        variables,
-        ...(attachments ? { attachments } : {}),
+        variables: (downloadUrl, order) => ({
+          ...(detail.kind === 'proforma'
+            ? { proforma: { ...document, orderUrl: downloadUrl } }
+            : { invoice: { ...document, downloadUrl } }),
+          order: { businessId: order.businessId },
+        }),
+        filename: `${file}-${detail.number.replace(/\W+/g, '_')}.pdf`,
+        render: () => renderInvoicePdf(this.deps.documents, detail),
         // D-59 — the delivery record has to be findable by the document, not
         // only by the recipient: "was invoice FV 1/2026 delivered" is the
         // support question this whole record exists to answer.
         document: { type: 'invoice', id: detail.id },
-        meta: { kind: 'invoice_issued', invoiceId: detail.id, orderId: detail.orderId },
+        payerToo: true,
+        buyerTold: () => this.recordSent(detail.id),
+        meta: { kind: code, invoiceId: detail.id, orderId: detail.orderId },
+      },
+      sending,
+    );
+  }
+
+  /** Issue #3448 — the message has left by now, so a record that fails is logged and fails nothing. */
+  private async recordSent(invoiceId: string): Promise<void> {
+    try {
+      await this.deps.recordSent?.(invoiceId);
+    } catch (error) {
+      rethrowIfModuleDisabled(error);
+      this.log('[invoices] that the document was e-mailed was not recorded', {
+        invoiceId,
+        error: error instanceof Error ? error.message : error,
       });
-      if (outcome.status !== 'sent') return this.notSent(invoiceId, outcome.status);
-      return { sent: true };
+    }
+  }
+
+  /**
+   * An invoice (issue #3452) or a correction (issue #3284) just issued is
+   * e-mailed when `invoices.email.send_on_issue` is on for its channel. One that
+   * waits for a vendor's number is not issued yet: it comes here once it has it.
+   *
+   * Contained as the sending is: the number is stored by now, so a read that
+   * fails must not fail the vendor's call, whose repeat has nothing left to do.
+   * The log then says that nothing was sent, as when the sending fails.
+   *
+   * Handed to the queue where there is one (issue #3513). `null` when it was, or
+   * when no e-mail is wanted; otherwise what became of the one sent here.
+   */
+  async issued(invoiceId: string): Promise<InvoiceEmailDispatchResult | null> {
+    try {
+      if (!(await this.wanted(invoiceId))) return null;
+    } catch (error) {
+      rethrowIfModuleDisabled(error);
+      return this.notSent({ invoiceId }, 'failed', error);
+    }
+    if (await this.enqueued(invoiceId)) return null;
+    return this.dispatch(invoiceId);
+  }
+
+  /**
+   * One job of the queue. Whether an e-mail is wanted is asked again, as it is
+   * now. Throws what failed, after every other message was tried.
+   */
+  async sendIssued(invoiceId: string, attempt?: InvoiceEmailAttempt): Promise<void> {
+    const detail = await this.wanted(invoiceId);
+    if (!detail) return;
+    await this.sent({ invoiceId }, (sender, sending) => this.deliverInvoice(sender, detail, {}, sending), attempt);
+  }
+
+  /** The document, when it is issued and its channel mails documents on issue. */
+  private async wanted(invoiceId: string): Promise<InvoiceDetail | null> {
+    const detail = await this.deps.invoiceService.buildDetail(invoiceId);
+    return detail.status === 'ready' && (await this.sendOnIssueEnabled(detail.salesChannelId)) ? detail : null;
+  }
+
+  /** A queue that does not take the job must not lose the e-mail: it is sent at once instead. */
+  private async enqueued(invoiceId: string): Promise<boolean> {
+    try {
+      return (await this.deps.enqueueIssued?.(invoiceId)) ?? false;
+    } catch (error) {
+      rethrowIfModuleDisabled(error);
+      this.log('[invoices] the invoice e-mail could not be queued, and is sent at once', {
+        invoiceId,
+        error: error instanceof Error ? error.message : error,
+      });
+      return false;
+    }
+  }
+
+  /** What a job runs: an answer is final and logged when it is not `sent`; a failure is thrown, to be tried again. */
+  private async sent(
+    subject: Record<string, string>,
+    send: (sender: TransactionalEmailSender, sending: Sending) => Promise<InvoiceEmailNotSentReason | null>,
+    attempt?: InvoiceEmailAttempt,
+  ): Promise<void> {
+    const sender = this.deps.getSender();
+    if (!sender) return void this.notSent(subject, 'no_sender');
+    const sending = new Sending(attempt);
+    const reason = await send(sender, sending);
+    if (sending.failures.length > 0) throw sending.failures[0];
+    if (reason !== null) this.notSent(subject, reason);
+  }
+
+  /**
+   * The same for a debit note that was just issued. Its download is on the
+   * return's page. Throws what failed: `returns` asks from a job of its own.
+   */
+  async debitNoteIssued(note: DebitNote, { buyerReadsReturn }: { buyerReadsReturn: boolean }): Promise<void> {
+    if (!(await this.sendOnIssueEnabled(note.salesChannelId))) return;
+    await this.sent({ debitNoteId: note.id }, (sender, sending) =>
+      this.deliver(
+        sender,
+        {
+          code: 'debit_note_issued',
+          orderId: note.orderId,
+          salesChannelId: note.salesChannelId,
+          messageId: `debit_note_issued:${note.id}`,
+          // A guest's order, or a colleague's return the buyer may not read: no link, so the PDF itself.
+          path: buyerReadsReturn ? `/returns/${encodeURIComponent(note.returnCaseId)}` : null,
+          ...(buyerReadsReturn ? {} : { mode: 'attachment' as const }),
+          variables: (downloadUrl, order) => ({
+            debitNote: {
+              number: note.number,
+              total: note.total.toFixed(2),
+              currency: note.currency,
+              downloadUrl,
+            },
+            order: { businessId: order.businessId },
+          }),
+          filename: `debit-note-${note.number.replace(/\W+/g, '_')}.pdf`,
+          render: () => this.deps.renderDebitNote(note),
+          document: { type: 'debit_note', id: note.id },
+          meta: { kind: 'debit_note_issued', debitNoteId: note.id, orderId: note.orderId },
+        },
+        sending,
+      ),
+    );
+  }
+
+  /** One document's e-mail to the buyer of its order, and to its payer's people: `null` when the buyer's was sent, else why it was not. */
+  private async deliver(
+    sender: TransactionalEmailSender,
+    doc: DocumentEmail,
+    sending: Sending,
+  ): Promise<InvoiceEmailNotSentReason | null> {
+    const order = await this.deps.orderReadPort.findById(doc.orderId);
+    if (!order) return 'invoice_not_found';
+    const to = await this.deps.resolveRecipientEmail(order);
+    const payer = doc.payerToo ? await this.payerNotice(doc.document.id, order, to, sending) : NO_PAYER;
+    if (!to && payer.recipients.length === 0) return 'no_recipient';
+
+    const channelId = doc.salesChannelId;
+    const language = await this.deps.resolveLanguage(order);
+    const mode = doc.mode ?? (await this.resolveMode(channelId));
+    const baseUrl = await this.resolveBaseUrl(channelId);
+    const channel = this.deps.channelUrlFactsFor ? await this.deps.channelUrlFactsFor(channelId) : null;
+    const pageUrl = (path: string | null): string =>
+      baseUrl && path !== null ? `${baseUrl.replace(/\/$/, '')}${storefrontPagePathFor({ path, channel, requestedLanguage: language })}` : '';
+    const attachments =
+      mode === 'attachment'
+        ? [{ filename: doc.filename, content: await doc.render(), contentType: 'application/pdf' }]
+        : undefined;
+
+    const send = (recipient: string, messageId: string, path: string | null) =>
+      sender.send({
+        code: doc.code,
+        salesChannelId: channelId,
+        language,
+        to: recipient,
+        messageId,
+        variables: doc.variables(pageUrl(path), order),
+        ...(attachments ? { attachments } : {}),
+        document: doc.document,
+        meta: doc.meta,
+      });
+
+    for (const person of payer.recipients) {
+      const context = { invoiceId: doc.document.id, recipientId: person.customerAccountId };
+      const key = `payer:${person.customerAccountId}`;
+      if (sending.has(key)) continue;
+      try {
+        const outcome = await send(person.email, `${doc.messageId}:payer:${person.customerAccountId}`, payer.orderPagePath);
+        if (outcome.status !== 'sent') this.log(PAYER_NOT_SENT, { ...context, reason: outcome.status });
+        await sending.answered(key);
+      } catch (error) {
+        rethrowIfModuleDisabled(error);
+        sending.failures.push(error);
+        this.log(PAYER_NOT_SENT, { ...context, reason: 'failed', error: error instanceof Error ? error.message : error });
+      }
+    }
+    if (!to) return 'no_recipient';
+    if (sending.has(BUYER_KEY)) return null;
+    const outcome = await send(to, doc.messageId, doc.path);
+    await sending.answered(BUYER_KEY);
+    if (outcome.status !== 'sent') return outcome.status;
+    await doc.buyerTold?.();
+    return null;
+  }
+
+  private async contained(
+    subject: Record<string, string>,
+    send: (sender: TransactionalEmailSender) => Promise<InvoiceEmailNotSentReason | null>,
+  ): Promise<InvoiceEmailDispatchResult> {
+    try {
+      const sender = this.deps.getSender();
+      if (!sender) return this.notSent(subject, 'no_sender');
+      const reason = await send(sender);
+      return reason === null ? { sent: true } : this.notSent(subject, reason);
     } catch (error) {
       // A switched-off module is a presence answer about the whole operation,
       // not an e-mail that failed to render; absorbing it would report "sent
@@ -166,17 +425,41 @@ export class InvoiceEmailDispatcher {
       rethrowIfModuleDisabled(error);
       // Everything else is contained: issuance is committed and must not be
       // undone because the message did not go out (FR-029). It is named, though.
-      return this.notSent(invoiceId, 'failed', error);
+      return this.notSent(subject, 'failed', error);
+    }
+  }
+
+  /** Who at the payer to tell, the buyer left out: somebody who is both gets one e-mail. */
+  private async payerNotice(
+    invoiceId: string,
+    order: OrderRecord,
+    buyerEmail: string | null,
+    sending: Sending,
+  ): Promise<PayerNotice> {
+    try {
+      const notice = await this.deps.resolvePayerNotice?.(order);
+      if (!notice) return NO_PAYER;
+      const told = new Set(buyerEmail ? [buyerEmail.toLowerCase()] : []);
+      const recipients = notice.recipients.filter(({ email }) => {
+        const address = email.toLowerCase();
+        return told.has(address) ? false : Boolean(told.add(address));
+      });
+      return { ...notice, recipients };
+    } catch (error) {
+      rethrowIfModuleDisabled(error);
+      sending.failures.push(error);
+      this.log(PAYER_NOT_SENT, { invoiceId, reason: 'failed', error: error instanceof Error ? error.message : error });
+      return NO_PAYER;
     }
   }
 
   private notSent(
-    invoiceId: string,
+    subject: Record<string, string>,
     reason: InvoiceEmailNotSentReason,
     error?: unknown,
   ): InvoiceEmailDispatchResult {
     this.log('[invoices] the invoice e-mail was not sent', {
-      invoiceId,
+      ...subject,
       reason,
       ...(error === undefined ? {} : { error: error instanceof Error ? error.message : error }),
     });

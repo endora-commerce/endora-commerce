@@ -339,7 +339,7 @@ function ContentSection(): ReactNode {
         <SectionSlotStatus section="content" />
         <ScopedFieldGrid>
           <DeclaredFormSection section="content" className={IN_FIELD_GRID} />
-          <ProductUrlRedirects productId={ctx.productId} canWrite={!ctx.readOnly} />
+          <ProductUrlRedirects productId={ctx.productId} version={ctx.state.version} canWrite={!ctx.readOnly} />
         </ScopedFieldGrid>
       </EditorSection>
     </DeclaredFormProvider>

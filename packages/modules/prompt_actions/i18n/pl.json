@@ -15,7 +15,7 @@
   "panel.back": "Wróć",
   "panel.close": "Zamknij",
   "panel.planHeading": "Asystent proponuje:",
-  "panel.affectedCount": "Zmiana obejmie {count} rekord(ów)",
+  "panel.affectedCount": "Rekordy objęte zmianą: {count}",
   "panel.sampleHeading": "Przykładowe dopasowane rekordy:",
   "panel.currentValue": "Obecna wartość:",
   "panel.expiresHint": "Ten plan trzeba potwierdzić w ciągu 10 minut.",

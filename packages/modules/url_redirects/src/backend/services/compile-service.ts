@@ -7,7 +7,7 @@ import {
 import type { SettingsReadResult } from '@endora-commerce/platform/kernel';
 import { randomUUID } from 'node:crypto';
 import { AUTOMATIC_OVERFLOW } from '../commands/automatic.commands.js';
-import { UrlRedirectChannelState } from '../entities/url-redirect-channel-state.entity.js';
+import { NEVER_COMPILED_HASH, UrlRedirectChannelState } from '../entities/url-redirect-channel-state.entity.js';
 import { UrlRedirectRule } from '../entities/url-redirect-rule.entity.js';
 import { compileChannel, emptyRedirectMap, type CompilerSources, type CompileResult } from './compiler.js';
 import { URL_REDIRECT_SETTING_CODES } from './host-list-validator.js';
@@ -38,7 +38,15 @@ export interface CompileServiceDeps {
   readonly sources: CompilerSources;
   readonly store: RedirectMapStore;
   readonly emit: (event: typeof URL_REDIRECTS_MAP_COMPILED_EVENT, payload: UrlRedirectMapCompiledEvent) => void;
+  /**
+   * Issue #3113 — the modules of the registered address sources that are present now. A compile
+   * records them with its copy; absent, nothing is recorded and no copy is ever found changed.
+   */
+  readonly presentOwners?: () => readonly string[];
 }
+
+/** The owners as a copy records them: each once, sorted. */
+const ownerSet = (owners: readonly string[]): string[] => [...new Set(owners)].sort();
 
 export class RedirectCompileService {
   /** Per channel, the compile that has started and not finished. */
@@ -84,6 +92,71 @@ export class RedirectCompileService {
     return this.#read('lazy', channelId);
   }
 
+  /**
+   * Drops the channels' serving copies, so their next read compiles. A compile of this process that
+   * has already started may have read what the drop is about — a module's presence — before it changed,
+   * and would write its result after the drop: its copy is dropped too, once it has finished.
+   */
+  async forget(channelIds: readonly string[]): Promise<void> {
+    const running = channelIds.flatMap((id) => {
+      const run = this.#running.get(id);
+      return run === undefined ? [] : [{ id, run }];
+    });
+    await this.deps.store.forget(channelIds);
+    await Promise.all(
+      running.map(async ({ id, run }) => {
+        await run.catch(() => undefined);
+        await this.deps.store.forget([id]);
+      }),
+    );
+  }
+
+  /**
+   * Issue #3113 — drops the copies compiled with other address-source owners than the ones present
+   * now, and answers their channels. A module switched while no process ran is seen here: a process
+   * that starts asks this once, after every owner has registered. A copy that records no owners
+   * counts as different. A failed read reaches the caller, and nothing is dropped.
+   */
+  async forgetChangedSinceCompile(channelIds: readonly string[]): Promise<string[]> {
+    const presentOwners = this.deps.presentOwners;
+    if (presentOwners === undefined || channelIds.length === 0) return [];
+    const recorded = await this.deps.store.readOwners(channelIds);
+    const now = JSON.stringify(ownerSet(presentOwners()));
+    const changed = channelIds.filter((_id, index) => {
+      const owners = recorded[index];
+      return owners === null || owners === undefined || JSON.stringify(owners) !== now;
+    });
+    if (changed.length > 0) await this.forget(changed);
+    return changed;
+  }
+
+  /**
+   * T150 — keeps that the channel's compile failed for good, until one succeeds. The channel status
+   * shows it, and the periodic pass compiles the channel again ({@link failedChannels}). Answers since
+   * when the channel fails: `at` for the first failure, which later ones leave as it is.
+   */
+  async recordFailure(channelId: string, at: Date): Promise<Date> {
+    if (!(await this.deps.channels()).some((c) => c.id === channelId)) return at;
+    // command-coverage-ignore: derived compile state, like the row #compile writes.
+    const [row] = await this.deps.emFactory().execute<Array<{ failed_since: Date | string }>>(
+      `insert into url_redirect_channel_states
+              (sales_channel_id, revision, public_hash, lazy_hash, compiled_at, rule_count, exact_count, pattern_count, prefix_count, byte_size, warnings, failed_since)
+       values (?, 0, ?, ?, to_timestamp(0), 0, 0, 0, 0, 0, '[]'::jsonb, ?)
+       on conflict (sales_channel_id) do update set failed_since = coalesce(url_redirect_channel_states.failed_since, excluded.failed_since)
+       returning failed_since`,
+      [channelId, NEVER_COMPILED_HASH, NEVER_COMPILED_HASH, at],
+    );
+    return row === undefined ? at : new Date(row.failed_since);
+  }
+
+  /** The channels whose last compile failed for good. */
+  async failedChannels(): Promise<string[]> {
+    const rows = await this.deps
+      .emFactory()
+      .execute<Array<{ id: string }>>(`select sales_channel_id::text as id from url_redirect_channel_states where failed_since is not null order by 1`);
+    return rows.map((row) => row.id);
+  }
+
   async #read(tier: 'public' | 'lazy', channelId: string): Promise<CompiledRedirectMap> {
     const channel = (await this.deps.channels()).find((c) => c.id === channelId);
     if (channel === undefined || !channel.active) {
@@ -110,7 +183,10 @@ export class RedirectCompileService {
       await this.deps.store.forget([channelId]);
       return null;
     }
-    const [{ hosts }, sensitivity, settings] = await Promise.all([
+    // Issue #3113 — taken before anything is read: an owner switched while this compile runs leaves
+    // a copy that records the owners before the switch, so it reads as changed, never as current.
+    const owners = this.deps.presentOwners === undefined ? undefined : ownerSet(this.deps.presentOwners());
+    const [{ hosts, channelByHost }, sensitivity, settings] = await Promise.all([
       this.deps.validator.allowedHosts(channels),
       this.deps.validator.caseSensitivity([channelId]),
       this.deps.settings.getMany([URL_REDIRECT_SETTING_CODES.NOT_FOUND_LOG_ENABLED], channelId),
@@ -134,6 +210,7 @@ export class RedirectCompileService {
         },
         rules: rules.map((row) => ({ ...row, sourceQuery: row.sourceQuery ?? null, salesChannelId: row.salesChannelId ?? null, languageCode: row.languageCode ?? null })),
         allowedHosts: hosts,
+        ownHosts: [...channelByHost].filter(([, id]) => id === channelId).map(([host]) => host),
         sources: this.deps.sources,
         previous: state === null ? null : { revision: Number(state.revision), publicHash: state.publicHash, lazyHash: state.lazyHash },
       });
@@ -144,6 +221,7 @@ export class RedirectCompileService {
       row.publicHash = compiled.publicHash;
       row.lazyHash = compiled.lazyHash;
       row.compiledAt = compiledAt;
+      row.failedSince = null;
       row.ruleCount = compiled.counts.rules;
       row.exactCount = compiled.counts.exact;
       row.patternCount = compiled.counts.pattern;
@@ -157,7 +235,7 @@ export class RedirectCompileService {
       // waited for the lock reads the rules after this commit and writes after this write, so
       // the last write is always the newest compile (review S2). Both tiers every time — the
       // copy may have been lost even when nothing changed. A failed write rolls the state back.
-      await this.deps.store.write(channelId, { publicMap: compiled.publicMap, lazySet: compiled.lazySet });
+      await this.deps.store.write(channelId, { publicMap: compiled.publicMap, lazySet: compiled.lazySet }, owners);
       return compiled;
     });
     if (result.publicChanged || result.lazyChanged) {

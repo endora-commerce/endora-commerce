@@ -12,7 +12,7 @@ import { rfqNumberFormat } from '../../../../packages/modules/quote_requests/src
  */
 describe('quoteTotals', () => {
   it('takes the VAT on the exact net total (T1 at 5 %)', () => {
-    expect(quoteTotals([{ agreedUnitPrice: 0.7, quantity: 1 }], 0.05)).toEqual({ net: 0.7, tax: 0.04, gross: 0.74 });
+    expect(quoteTotals([{ agreedUnitPrice: 0.7, quantity: 1 }], { taxRate: 0.05 })).toEqual({ net: 0.7, tax: 0.04, gross: 0.74, vatRows: [{ rate: 0.05, vat: 0.04 }] });
   });
 
   it('sums the lines exactly (V2 at one rate)', () => {
@@ -22,19 +22,51 @@ describe('quoteTotals', () => {
           { agreedUnitPrice: 0.1, quantity: 3 },
           { agreedUnitPrice: 29.5, quantity: 1 },
         ],
-        0.23,
+        { taxRate: 0.23 },
       ),
-    ).toEqual({ net: 29.8, tax: 6.85, gross: 36.65 });
+    ).toEqual({ net: 29.8, tax: 6.85, gross: 36.65, vatRows: [{ rate: 0.23, vat: 6.85 }] });
   });
 
   it('is null unless every line is priced', () => {
-    expect(quoteTotals([{ agreedUnitPrice: null, quantity: 1 }], 0.23)).toBeNull();
+    expect(quoteTotals([{ agreedUnitPrice: null, quantity: 1 }], { taxRate: 0.23 })).toBeNull();
+  });
+
+  // Issue #3166 — a quote that became an order shows the VAT its order was placed with.
+  it('prints a VAT row per rate where the order charged several', () => {
+    const lines = [
+      { agreedUnitPrice: 100, quantity: 1, taxRate: 0.23 },
+      { agreedUnitPrice: 10, quantity: 5, taxRate: 0 },
+    ];
+    expect(quoteTotals(lines, { taxRate: 0, taxRateStatus: 'mixed' })).toEqual({
+      net: 150,
+      tax: 23,
+      gross: 173,
+      vatRows: [
+        { rate: 0, vat: 0 },
+        { rate: 0.23, vat: 23 },
+      ],
+    });
+  });
+
+  it('has a net and no VAT where the order’s rates cannot be read', () => {
+    expect(quoteTotals([{ agreedUnitPrice: 100, quantity: 1, taxRate: 0 }], { taxRate: 0, taxRateStatus: 'unknown' })).toEqual({
+      net: 100,
+      tax: null,
+      gross: null,
+      vatRows: [],
+    });
   });
 });
 
 describe('sectionTotals (quote screens)', () => {
   it('takes a section’s VAT half-up on the exact product, not the binary 0.03 (T1)', () => {
     expect(sectionTotals([{ net: 0.7, reference: null }], 0.05)).toMatchObject({ net: 0.7, vat: 0.04, gross: 0.74 });
+  });
+
+  it('takes each line’s own rate, and shows no VAT when one is not known (#3166)', () => {
+    const at = (taxRate: number | null) => ({ net: 100, reference: null, taxRate });
+    expect(sectionTotals([at(0.23), at(0.08)], null)).toMatchObject({ net: 200, vat: 31, gross: 231 });
+    expect(sectionTotals([at(0.23), at(null)], null)).toMatchObject({ net: 200, vat: null, gross: null });
   });
 });
 

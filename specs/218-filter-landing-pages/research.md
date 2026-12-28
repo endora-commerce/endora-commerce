@@ -39,13 +39,15 @@ tag for traceability.
 | Spec 214 leaves `/c/<key>/…` unclaimed for this feature | `specs/214-category-url-keys/research.md` R-2, R-17; spec.md Edge Cases |
 | Spec 213's address-source registry is open to landing pages | `specs/213-url-redirects/research.md` R-8, R-19; spec FR-026 |
 | Spec 217's declared registry `seoSitemapSourceRegistry`: a source is `{ contributorModuleId, type, list, connect }`, built around `createSitemapChangeRelay()`; the contributor reports its own changes; no list of types or change events exists; the index orders files by type code; `landing` named as 218's type | `specs/217-sitemap-index/contracts/sitemap-sources.md` §1, §2a; `spec.md` FR-080 – FR-082; `research.md` R-2, R-4 (branch `origin/feat/217-sitemap-index`) |
-| Spec 213's address source names `changeEvents`; the ids an event names are read by `entityIdsFrom(eventName, payload)` (agreed in the #2682 amendment); the 15-minute reconcile is the bound | `specs/213-url-redirects/contracts/events-and-ports.md` §3; issue #2682 |
+| Spec 213's address source names `changeEvents`; the ids an event names are read by `changedIds(event, payload)` (spec 213 T089a, in place of the `entityIdsFrom` the #2682 amendment proposed); the 15-minute reconcile is the bound | `specs/213-url-redirects/contracts/events-and-ports.md` §3; issue #2682 |
 
 ## R-1 — A new module, `filter_landing_pages` (OQ-7)
 
 **Decision**: a new module `filter_landing_pages` (package `@endora-commerce/mod-filter-landing-pages`,
-`packages/modules/filter_landing_pages/`). `dependencies: ['auth', 'catalog', 'settings']`; every
-other relation is non-binding (R-8, R-9, R-10, R-13).
+`packages/modules/filter_landing_pages/`). `dependencies: ['assets_library', 'auth', 'catalog', 'settings']`; the file
+import (PR-7) adds `admin_roles` (may this administrator read the catalogue) and `_i18n` (the report's
+sentences), neither of which an operator can switch off. Every other relation is non-binding (R-8, R-9,
+R-10, R-13).
 
 **Rationale**: the domain is "operator-chosen listing pages with content": it owns records,
 addresses, content, a storefront contract, a sitemap type, an address source and an import entity. It
@@ -392,7 +394,7 @@ reason: 'lists filter landing pages in each channel sitemap' }]` (217 contract �
   `channel.id` (key = the id as text, strictly increasing, `after < key < before`), active pages with
   valid filters, at most `limit` entities. Per page one `SitemapEntity` with one `SitemapEntry` per
   version whose language is among `channel.languages`, is servable (data-model §3) and whose category
-  `catalogCategoryReadPort.reachableStorefrontPaths(ids, channel.id, { memberOnly: true })` answers in
+  `catalogCategoryReadPort.reachableStorefrontPaths(ids, channel.id)` answers in
   that language (R-16) — so "landing entries ⊆ category entries" holds by construction — and whose
   emptiness record says it lists at least one product (R-20, review S1). `path` is the
   prefixed path, `logicalPath` the path without the prefix, `lastModified` the version's
@@ -411,9 +413,10 @@ reason: 'lists filter landing pages in each channel sitemap' }]` (217 contract �
   - `filter_landing_pages.changed.v1` (R-9; emitted by every landing Command and re-emitted on the
     category events with the affected landing ids) ⇒ `notify({ salesChannelIds, entityIds:
     landingPageIds })`;
-  - `sales_channels.membership_changed` with `entityType: 'category'` ⇒ the landing ids of
-    (`channelId`, `entityId`) from the index ⇒ `notify({ salesChannelIds: [channelId], entityIds })`,
-    nothing when there are none.
+  - `sales_channels.membership_changed` with `entityType: 'category'` ⇒ `notify({ salesChannelIds:
+    [channelId], entityIds: null })`, and `category.deleted.v1` ⇒ every channel: the first category
+    assigned, or the last one removed or deleted, changes every category there (issue #2680). Both
+    also drop the landing index and the storefront's copies.
   Not reported here, by design: a channel's languages, URL or robots (`seo`'s own channel-wide
   triggers), this module being switched on or off (`seo` reacts to `module.activation.changed` for
   any module that registered a source — derived from the registry; on ⇒ only `landing` is marked), and
@@ -446,16 +449,16 @@ only, `contributes-to` edge), `entityType: 'filter_landing_page'`, `tracksMoves:
 
 | Member | Answer |
 | --- | --- |
-| `changeEvents` | `['filter_landing_pages.changed.v1']` |
-| `entityIdsFrom(eventName, payload)` | for `filter_landing_pages.changed.v1`: the payload's `landingPageIds` (parsed with the event schema); a payload that does not parse ⇒ `null` (spec 213 then leaves the entities to its reconcile) — the member agreed in the #2682 amendment |
+| `changeEvents` | `['filter_landing_pages.changed.v1', 'sales_channels.membership_changed']` — the second because a channel's category assignments decide which categories it shows (issue #2680), and so every landing address on it |
+| `changedIds(eventName, payload)` | for `filter_landing_pages.changed.v1`: the payload's `landingPageIds` (parsed with the event schema; `[]` when it names none); a payload that does not parse ⇒ `'*'`, every landing page (the contract's answer where the source cannot say; cms answers the same); `sales_channels.membership_changed` ⇒ `'*'`, or `[]` when the payload's `entityType` names anything but `category`; another event name ⇒ `[]`. The member of spec 213's `UrlAddressSource` contract (`packages/contracts/src/url-redirects.ts`, T089a) that replaced the `entityIdsFrom` proposed in the #2682 amendment |
 | `compileAddresses(channelId, ids)` | per servable id, `visibility: 'public'` and its logical path per language; unservable ids absent |
 | `visibleAddress(req, id, L)` | the path at L when servable, else `null` |
 | `classifyPaths(channelId, items)` | `live` only for the current address of a version that is **servable** at (channel, L) — the data-model §3 predicate `compileAddresses` already applies (active, filters valid, category reachable, language offered, channel active); otherwise not `live`, so 213 does not compile away a rule whose source answers 404 (review S3, spec FR-032). Never `former` |
-| `resolveKeys(keys, viewer)` | `<channel code>/<page code>` or the id |
-| `visibleToAdmin(ids)` | every existing id (landing pages carry no visibility rule) |
+| `resolveKeys(keys, viewer)` | `<channel code>/<page code>` or the id — only for a viewer who holds `filter_landing_pages:read`, or the system; nothing for anyone else |
+| `visibleToAdmin(ids, viewer)` / `labels(ids, viewer, L)` | for a viewer who holds `filter_landing_pages:read`, or the system (`adminUserId` `null`): every existing id; for anyone else none, as the contract's "under the owner's own admin read rule" asks and as `cms` (`cms.read`) and catalog do with theirs. The permission is read through `admin_roles`' `permissionService`, a binding dependency since the import (#2989). The label is the version's heading at L, else the page code (PR #3003 review: the first version answered every id to every viewer) |
 | `missing(ids)` | deleted ids |
 | `formerAddresses` | empty — former addresses are 213's automatic rules |
-| `addressesOf(ids)` / `listAddresses(channelId, …)` | current addresses per (page, language) |
+| `addressesOf(ids, { includeDependents })` / `listAddresses(channelId, …)` | current addresses per servable (page, language), on the page's own channel; no dependents; `listAddresses` pages whole pages in id order |
 
 **Change event** `filter_landing_pages.changed.v1` — `{ eventId, occurredAt, landingPageIds,
 salesChannelIds, categoryIds, cause: 'write' | 'category' }` — emitted after commit by every landing
@@ -468,14 +471,19 @@ unreachable. The subscriber therefore takes the category's **subtree** — the c
 descendants, derived from one `catalogCategoryReadPort.listAll()` read by parent links — and re-emits
 for every landing page of a category in it. `category.url_keys.updated.v1` affects the category's own
 pages only (category addresses are flat, `/c/<key>`, so a key change moves no descendant).
-`category.deleted.v1` re-emits the deleted category's own pages plus those of every category the
-same `listAll()` read shows with an ancestor missing or inactive. Events carry at most 1 000 ids;
-larger sets are split. This is how a category key change reaches 213's fast path **with landing ids**, rather than
+`category.deleted.v1` re-emits the deleted category's own pages only, with no tree read: `category.delete` refuses a category with live children
+(`409 CATEGORY_HAS_CHILDREN`), so no descendant is left to announce
+(changed in the review of PR-2; the earlier rule re-emitted every page under any missing or inactive
+ancestor). Events carry at most 1 000 ids;
+larger sets are split. The category events of one commit are collected and announced together
+(`contracts/sources-and-events.md` §1): one per category would read the whole tree once per renamed
+category of an import. A timer or a tick does not do it, because the bus awaits every subscriber of an
+event, `search`'s re-index among them, before it dispatches the next. This is how a category key change reaches 213's fast path **with landing ids**, rather than
 213 putting category ids in the landing type's pending set.
 
 **Rationale**: FR-026 of 213 — automatic redirects by registration; categories already work this way.
 Re-emitting with our own ids keeps 213's "the event names the source's entities" assumption true, and
-`entityIdsFrom` (#2682) is how 213 reads them, so SC-005 holds within seconds. Durability is 213's
+`changedIds` (213's contract, T089a) is how 213 reads them, so SC-005 holds within seconds. Durability is 213's
 15-minute reconcile, which needs no event and stays the safety net.
 
 **Alternatives rejected**: listing the category events in `changeEvents` (213 would add **category**
@@ -498,9 +506,9 @@ coupling. **Alternatives rejected**: refusing the save (a migration may delibera
 ## R-11 — Admin surfaces
 
 **Decision**:
-- Permissions `filter_landing_pages:read`, `filter_landing_pages:write` (advisory `requires:
-  ['catalog:read']` on both: the category and attribute pickers read catalogue data through the
-  module's own projections, but the category picker component calls catalog's tree endpoint).
+- Permissions `filter_landing_pages:read`, `filter_landing_pages:write` (no `requires`:
+  the channel, category and attribute pickers read through the module's own routes, so the two codes
+  are enough; PR-3b replaced the catalogue's picker component, which needed `catalog:read`).
 - Routes `/filter-landing-pages` (list, `index: true`), `/filter-landing-pages/new`,
   `/filter-landing-pages/:id`. Sidebar entry under the catalogue group.
 - Palette actions `open-filter-landing-pages` (→ list, `:read`) and `new-filter-landing-page` (→ `/new`,
@@ -535,9 +543,10 @@ one save of the editor), `.delete`, `.import` (one per applied file; counts and 
 so `audit-state.md`'s tenant rule does not restrict values: before/after carry the page and its
 versions, except the two Page Builder documents, which are recorded as `{ bytes, sha256 }` per
 language (a document may weigh 1 MiB; the audit row is not the content store). `changedFields` names
-them when they change.
+them when they change. No Command records a revert, as `category.content.update` records none: landing
+pages have no undo in 0.117.0.
 
-**Alternatives rejected**: one Command per version (an editor save is one operator act and one undo);
+**Alternatives rejected**: one Command per version (an editor save is one operator act and one audit entry);
 full documents in the audit row (audit table bloat, no reader needs the body).
 
 ## R-13 — Import and export (OQ-8)
@@ -591,9 +600,8 @@ through one additive port method:
 
 ```ts
 // catalogCategoryReadPort — feature 218, additive
-reachableStorefrontPaths(categoryIds: readonly string[], channelId: string,
-  options?: { memberOnly?: boolean }): Promise<Map<string, Map<string, string>>>;
-// = 214's categoryStorefrontPaths (reachable only), optionally ∩ channel membership (217 ruling OQ-6)
+reachableStorefrontPaths(categoryIds: readonly string[], channelId: string): Promise<Map<string, Map<string, string>>>;
+// = 214's categoryStorefrontPaths (reachable only) ∩ the categories the channel shows (issue #2680)
 ```
 
 The storefront route already relies on 214's resolve. Category deleted ⇒ the page shows "category
@@ -611,7 +619,7 @@ cheaper to reason about and the operator sees the state).
   registry (R-9); `/c/` sources are allowed by 213 FR-013; automatic rules for landing moves are exact,
   language-scoped, "only when not found" 308s, compiled out while the address is live
   (`classifyPaths`). How the fast path reads a source's ids from a `changeEvents` payload is settled by
-  the #2682 amendment: `UrlAddressSource.entityIdsFrom(eventName, payload)`, which this source
+  the #2682 amendment: `UrlAddressSource.changedIds(event, payload)`, which this source
   implements over `landingPageIds`; the 15-minute reconcile stays the safety net. `rulesAtSources`
   (same amendment) is consumed as `degrades-without` (R-10).
 - **214 (category URL keys)**: `/c/<key>/<slug>` uses the space 214 left free; landing addresses use
@@ -677,16 +685,24 @@ language is still served (`200`, content, an empty listing), but is not offered 
   false, follow: true }` with **no canonical and no alternates** — the same no-mixed-signals shape as
   the `seo` listing rule (rulings OQ-2 (a), A). A crawler is an anonymous visitor, so the decision a
   crawler sees is the anonymous one.
-- **Everything that speaks for the page from elsewhere** — the sitemap source and the other versions'
-  alternates (`resolve`'s `paths`) — reads the module's **emptiness record**: per (page, language), has
+- **Everything that speaks for the page from elsewhere** — the sitemap source, the other versions'
+  alternates (`resolve`'s `paths`) and the category index's `hasProducts` (FR-016) — reads the module's **emptiness record**: per (page, language), has
   at least one product, evaluated with `catalogProductFilterPort.listSellable({ productIds: subtree ∩
   membership, filter, scope: { channelId, languageTag: L }, limit: 1 })` — effective availability at
   (channel, language) for the anonymous audience. It lives in the per-channel index (R-7), is refreshed
-  when missing or older than 15 minutes, and is dropped with the index on the module's own writes and
-  category events. The sitemap source fills the records of its `list` page in one bounded pass before
+  when missing or older than 15 minutes. The module's own writes and category events drop the records
+  of the categories the event names, not the channel's others: an import of categories would
+  otherwise make every landing page of the channel read its products again. A category that moves also
+  changes what its old and new ancestors list; their records follow within the 15 minutes, as after a
+  product change. The sitemap source fills the records of its `list` page in one bounded pass before
   answering and leaves out empty versions and their alternates.
+- **The category index asks for no more than its links need** (2026-12-24): in the operator's order,
+  until 25 pages list a product (24 links, and one because a landing page leaves itself out), 8 at a
+  time, and for at most 300 ms. A page not asked about, or not answered in time, goes without the member
+  and is linked; the answer is recorded for the next request.
 - **Staleness, accepted and documented**: product changes emit nothing this module subscribes to, so a
-  version that becomes empty or non-empty reaches the other versions' heads within 15 minutes and the
+  version that becomes empty or non-empty reaches the other versions' heads, and "popular selections",
+  within 15 minutes (and the storefront's own 5 minutes) and the
   sitemap at 217's next reconcile (6 hours) or the next landing or category event. The page's own
   directive is never stale.
 - **Editor**: the per-language count and the two warnings of R-11.

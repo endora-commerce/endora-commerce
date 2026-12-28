@@ -50,6 +50,9 @@ const AUDITED_WRITE_HELPERS = ['#auditedWrite'] as const;
  * name with why, and held to exist, so a new wrapper is a decision rather than a skip.
  */
 const COMMAND_WRAPPERS: Readonly<Record<string, string>> = {
+  boundedCategoryCommand:
+    'services/category-write-wait.ts — issue #2949: bounds the lock waits of a Category Command whose action is ' +
+    'collected where that Command is built',
   // `withCallerOptions` is the platform's since issue #1961 (`@endora-commerce/platform/commands`): it is
   // not in these sources, and its call sites hand it a Command built where its action is collected.
   withProductStatusHookData:
@@ -355,6 +358,7 @@ const NOT_A_WRITE: Readonly<Record<string, string>> = {
   'product.restore': 'clears archivedAt, which is no field of the set',
   'product.bulk_update.restore': 'the bulk edit’s Restore (spec 193 FR-113): clears archivedAt, which is no field of the set',
   'product.url_redirect.delete': 'removes a redirect row; the URL keys are untouched',
+  'sales_channel.product_url_redirects.follow_languages': 'moves redirect rows with the languages of a channel; the URL keys are untouched',
   'product.content.update': 'a Page Builder content attribute, stored in its own table; no member of attributeValues.* (D-300.35)',
   'product.bulk_update.undo': 'an undo restores an admitted state; it is not a writer (FR-113, R-22)',
   'product.bulk_update': 'a bulk edit’s summary entry (issue #2474): writes nothing; each product is written by its own Command',
@@ -386,6 +390,10 @@ const NOT_A_WRITE: Readonly<Record<string, string>> = {
   'category.delete': 'a category, another entity; its product links go with it, not a product write',
   'category.content.update': 'a category’s content, another entity',
   'category.inventory_thresholds.set': 'a category’s stock thresholds, another entity',
+  // Feature 214.
+  'category.url_keys.set': 'a category’s URL keys, another entity',
+  'category.former_spelling.disable': 'a category’s upgrade record row, another entity',
+  'category.former_spelling.disable.undo': 'a category’s upgrade record row, another entity',
   'catalog.categories.import': 'imports categories, another entity',
   'catalog.attribute.create': 'an attribute definition, not a product value',
   'catalog.attribute.update': 'an attribute definition, not a product value',

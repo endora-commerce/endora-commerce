@@ -127,7 +127,7 @@ describe('admin global search — Order provider (spec 150)', () => {
 
   it('maps a hit to its admin screen, organization and status', async () => {
     const [hit] = (await searchAsPlatform(provider(), providerQuery(`NUM${T}`, ['number']))).hits;
-    expect(hit).toMatchObject({ title: `NUM${T}-1`, targetRoute: `/orders/${ids['number']}` });
+    expect(hit).toMatchObject({ title: `#NUM${T}-1`, targetRoute: `/orders/${ids['number']}` });
     expect(hit?.subtitle).toContain(`Alpha ${T}`);
     expect(hit?.status?.code).toBe('new');
   });

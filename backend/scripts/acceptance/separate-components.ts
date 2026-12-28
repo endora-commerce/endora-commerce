@@ -81,7 +81,7 @@ import { publishablePackages } from '@endora-commerce/cli/lib/release-index.js';
 import { nodeWorkspaceFs, workspaceMembers } from '@endora-commerce/cli/lib/workspace-packages.js';
 
 import { resolveDatabaseTarget } from './assertions.js';
-import { adminPasswordFlag } from './instance-public-assertions.js';
+import { adminPasswordFlag, firstProductLink } from './instance-public-assertions.js';
 import { startLocalRegistry, tarballFrom, type LocalRegistry } from './local-registry.js';
 import { armExitWatchdog, stopProcessGroup, trackProcessGroup } from './process-teardown.js';
 import {
@@ -548,7 +548,7 @@ async function main(): Promise<number> {
           );
           const home = await through('/');
           const catalogue = await (await through('/catalog')).text();
-          const link = /href="(\/p\/[^"]+)"/.exec(catalogue)?.[1];
+          const link = firstProductLink(catalogue);
           let product: { link: string; status: number; heading: string } | null = null;
           if (link !== undefined) {
             const page = await through(link);
@@ -753,7 +753,7 @@ async function main(): Promise<number> {
             home = await waitFor(`${shopOrigin}/`, Date.now() + BOOT_TIMEOUT_MS, shop);
             if (home === 200) {
               const catalogue = await (await fetch(`${shopOrigin}/catalog`, { signal: AbortSignal.timeout(60_000) })).text();
-              const link = /href="(\/p\/[^"]+)"/.exec(catalogue)?.[1];
+              const link = firstProductLink(catalogue);
               if (link !== undefined) {
                 const page = await fetch(`${shopOrigin}${link}`, { signal: AbortSignal.timeout(60_000) });
                 const html = await page.text();

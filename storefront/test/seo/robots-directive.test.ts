@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   ROBOTS_DEFAULT_REQUEST_HEADER,
   ROBOTS_RESPONSE_HEADER,
+  FILTERED_LISTINGS_REQUEST_HEADER,
+  forwardListingPolicy,
+  listingPolicyFromHeaders,
   forwardRobotsDefault,
   robotsDirective,
   robotsDirectiveFromHeader,
@@ -90,6 +93,42 @@ describe('the request header the root layout reads', () => {
     const headers = new Headers({ [ROBOTS_DEFAULT_REQUEST_HEADER]: 'index, follow' });
     forwardRobotsDefault(headers, 'nofollow');
     expect(headers.get(ROBOTS_DEFAULT_REQUEST_HEADER)).toBe('nofollow');
+  });
+});
+
+/** `specs/218-filter-landing-pages/contracts/seo-listing-robots.md` §4. */
+describe('the request header the listings read', () => {
+  const read = (listings?: { noindexFromFilterCount: number | null }) =>
+    ({ kind: 'value', value: { index: true, follow: true, ...(listings ? { listings } : {}) } }) as const;
+  const roundTrip = (headers: Headers) => listingPolicyFromHeaders((name) => headers.get(name));
+
+  it('carries the channel\u2019s threshold to the render', () => {
+    const headers = new Headers();
+    forwardListingPolicy(headers, read({ noindexFromFilterCount: 2 }));
+    expect(headers.get('x-robots-filtered-listings')).toBe('2');
+    expect(roundTrip(headers)).toEqual({ noindexFromFilterCount: 2 });
+  });
+
+  it.each([
+    ['never', read({ noindexFromFilterCount: null })],
+    ['an older backend', read()],
+    ['no policy', { kind: 'none' } as const],
+    ['an unknown policy', { kind: 'unknown' } as const],
+  ])('is deleted for %s, so a value a client sent never survives', (_name, policy) => {
+    const headers = new Headers({ [FILTERED_LISTINGS_REQUEST_HEADER]: '1' });
+    forwardListingPolicy(headers, policy);
+    expect(headers.has(FILTERED_LISTINGS_REQUEST_HEADER)).toBe(false);
+    expect(roundTrip(headers)).toBeUndefined();
+  });
+
+  it('replaces a value a client sent', () => {
+    const headers = new Headers({ [FILTERED_LISTINGS_REQUEST_HEADER]: '9' });
+    forwardListingPolicy(headers, read({ noindexFromFilterCount: 2 }));
+    expect(headers.get(FILTERED_LISTINGS_REQUEST_HEADER)).toBe('2');
+  });
+
+  it.each(['0', '-1', '1.5', '02', ' 2', '2, 3', 'two', '', '1e3', '9999999999'])('accepts no other spelling: %j', (value) => {
+    expect(listingPolicyFromHeaders(() => value)).toBeUndefined();
   });
 });
 

@@ -30,6 +30,7 @@ export const commerce = defineMessages({
     'commerce.common.subtotal': 'Subtotal',
     'commerce.common.discount': 'Discount',
     'commerce.common.discountWithCode': 'Discount ({code})',
+    'commerce.common.discountWithCodeGross': 'Discount ({code}, {amount} gross)',
     'commerce.common.total': 'Total',
     'commerce.common.submitForApproval': 'Submit for approval',
     'commerce.common.loading': 'Loading…',
@@ -60,6 +61,7 @@ export const commerce = defineMessages({
     'commerce.cart.unavailable.body':
       'Online ordering is switched off in this shop right now. The product catalogue is still available.',
     'commerce.cart.taxesNote': 'Taxes and delivery are calculated at checkout.',
+    'commerce.cart.deliveryNote': 'Delivery is calculated at checkout.',
     'commerce.cart.line.unitPrice': 'Unit price',
     'commerce.cart.line.saveToList': 'Save to list',
     'commerce.cart.line.update': 'Update',
@@ -96,6 +98,7 @@ export const commerce = defineMessages({
     'commerce.cart.dropped.reason.notPurchasable': 'no longer available',
     'commerce.cart.dropped.reason.outOfStock': 'out of stock',
     'commerce.cart.dropped.reason.noPriceInCustomerList': 'no price available',
+    'commerce.cart.dropped.reason.compositeProduct': 'it is a set, so add it from its product page',
     'commerce.cart.dropped.reason.removedByConversion': 'skipped during conversion',
     // `specs/170-organization-roles/` — approval follows the member's role, and an approver is
     // anyone holding `carts.approve`, not only the administrator (FR-031, FR-032).
@@ -113,6 +116,14 @@ export const commerce = defineMessages({
     'commerce.cart.approval.previousRejectedRestored':
       'Its items have been restored to this cart so you can change it and submit it again.',
     'commerce.cart.readOnlyNote': 'Your role does not allow changing the cart. You can still view it and order it.',
+    'commerce.cart.previousOrganization.carried':
+      'Your organization has changed. We moved the products in your cart; the prices and availability are those of your new organization.',
+    'commerce.cart.previousOrganization.nothingCarried':
+      'Your organization has changed. The products in your previous cart cannot be bought there.',
+    'commerce.cart.previousOrganization.quote':
+      'Your organization has changed. Your previous cart was made from a quote for your previous organization, so it was not moved.',
+    'commerce.cart.previousOrganization.creationNotAllowed':
+      'Your organization has changed. Your role in the new organization does not allow creating a cart, so the products in your previous cart were not moved.',
     'commerce.cart.upsells.heading': 'You might also need',
     'commerce.cart.banner.qrCreated': "We've sent your cart to sales as a new quote request.",
     'commerce.cart.banner.listAdded': 'Saved line to your "{list}" list.',
@@ -129,11 +140,33 @@ export const commerce = defineMessages({
     'commerce.checkout.heading': 'Checkout',
     'commerce.checkout.empty': 'Your cart is empty — add a product before checking out.',
     'commerce.checkout.note': 'Note for the seller (optional)',
-    'commerce.checkout.creditExceeded': 'Your cart total ({total}) exceeds the available credit. The credit-limit payment option is hidden until you reduce the cart or contact support to raise your limit.',
+    'commerce.checkout.creditExceeded': 'Your cart total ({total}) exceeds the available credit. Choose another payment method, reduce the cart, or contact support to raise your limit.',
     'commerce.checkout.review': 'Review',
+    // Issue #904 — an order's summary; `{rate}` arrives with its own space, or empty.
+    'order.totals.products': 'Products',
+    // Issue #926 — the discount's net in the row, the coupon's gross amount beside its code.
+    'order.totals.discountNetWithCode': 'Discount net ({code}, {amount} gross)',
+    'order.totals.delivery': 'Delivery',
+    'order.totals.surcharge': 'Payment surcharge',
+    'order.totals.vat': 'VAT{rate}',
+    'order.totals.includingVat': 'including VAT{rate}',
+    'commerce.checkout.subtotalNet': 'Net subtotal',
     'commerce.checkout.netTotal': 'Net total',
+    'commerce.checkout.lineAmountNet': '{amount} net',
+    'commerce.checkout.lineAmountGross': '{amount} gross',
     'commerce.checkout.quantity': 'x {count}',
     'commerce.checkout.backToCart': 'Back to cart',
+    'commerce.checkout.currencyDelivery': 'Choose a delivery method in the shop’s currency ({currency}).',
+    'commerce.checkout.currencyMixed': 'This basket contains prices in different currencies. All prices must be in the shop’s current currency ({currency}). Review your basket before placing an order.',
+    'commerce.checkout.currencyOffDefault': 'This basket cannot be ordered in the shop’s current currency ({currency}). Please contact the seller.',
+    'commerce.checkout.previewChecking': 'Checking your order totals…',
+    'commerce.checkout.estimatedTotal': 'Estimated total to pay',
+    'commerce.checkout.estimatedTotalTax': 'Tax may change when your new billing address is used.',
+    'commerce.checkout.previewUnavailable': 'We couldn’t show your order totals. You can still place the order: the amounts are checked again when you do.',
+    'commerce.checkout.currencyNoDelivery': 'No delivery method is available in this basket’s currency. Contact the shop to complete your order.',
+    'commerce.checkout.currencyPreviewMismatch': 'The selected delivery method no longer matches your basket’s currency. Choose another available method.',
+    'commerce.checkout.currencyPaymentChanged': 'The selected payment method no longer matches this shop’s currency. Use another available payment method.',
+    'commerce.checkout.currencyPaymentRefresh': 'The selected payment method no longer matches this shop’s currency. Refresh checkout to see updated payment options.',
     'commerce.checkout.placeOrder': 'Place order',
     'commerce.checkout.placingOrder': 'Placing order…',
     'commerce.checkout.placeFailed': 'Could not place the order.',
@@ -214,6 +247,7 @@ export const commerce = defineMessages({
     'commerce.listing.activeFilters': 'Active ({count})',
     'commerce.listing.removeFilterNamed': 'Remove filter: {filter}',
     'commerce.listing.removeFilter': 'Remove filter',
+    'commerce.listing.filtersUnavailable': 'The filters could not be loaded. Try again in a moment.',
     'commerce.listing.showing': 'Showing',
     'commerce.listing.noResults': '0 results',
     'commerce.listing.results.one': 'result',
@@ -231,6 +265,12 @@ export const commerce = defineMessages({
     'commerce.listing.view.grid': 'Grid',
     'commerce.listing.view.list': 'List',
     'commerce.listing.pagination': 'Pagination',
+    'commerce.listing.pageLink': 'Page {page}',
+    'commerce.listing.pageSuffix': '{title} – page {page}',
+    'commerce.listing.popularSelections': 'Popular selections',
+    'commerce.listing.subcategories': 'Subcategories',
+    'commerce.listing.subcategoriesShowAll': 'Show all ({count})',
+    'commerce.listing.subcategoriesShowFewer': 'Show fewer',
 
     // ── product gallery
     'commerce.gallery.previous': 'Previous image',
@@ -278,9 +318,21 @@ export const commerce = defineMessages({
     'commerce.error.CART_PRODUCT_QUOTE_ONLY':
       'This product is sold on request only, so it cannot be added to the cart. Ask for a quote instead.',
     'commerce.error.CART_PRODUCT_UNPRICED': 'This product has no price, so it cannot be added to the cart.',
+    'commerce.error.CART_PRODUCT_COMPOSITE':
+      'This product is a set, so it cannot be added to the cart on its own. Open its product page, choose what it contains and add it there.',
     'commerce.error.CART_QUANTITY_INVALID': 'This quantity cannot be ordered. Change it and try again.',
     'commerce.error.LINE_QUANTITY_EXCEEDED': 'A line can hold at most 1,000,000 pieces. Lower the quantity and try again.',
     'commerce.error.CART_PRICE_CHANGED': 'The prices in your cart have changed. Review your cart and place the order again.',
+    'commerce.error.VERSION_CONFLICT.cart_busy':
+      'This cart is being ordered or sent as a quote request right now. Try again in a moment.',
+    'commerce.error.VERSION_CONFLICT.cart_changed':
+      'Your cart changed while you were ordering. Review your cart and place the order again.',
+    'commerce.error.VERSION_CONFLICT.cart_ordered':
+      'The order from this cart has already been placed. You will find it in your orders.',
+    'commerce.error.VERSION_CONFLICT.cart_organization_changed':
+      'Your organization changed while you were ordering. Review your cart and place the order again.',
+    'commerce.error.ORDER_CURRENCY_MISMATCH': 'The basket prices and delivery method must use one currency. Review the basket; if its prices match, choose a delivery method in that currency.',
+    'commerce.error.ORDER_CURRENCY_MISMATCH.payment_surcharge_currency_mismatch': 'The selected payment method no longer matches this shop’s currency. Go back to checkout and choose another available payment method.',
     'commerce.error.CART_APPROVAL_NOT_REQUIRED':
       'Your role lets you place orders without approval, so this cart does not need to be sent for approval. Place the order directly.',
     'commerce.error.CART_APPROVAL_ALREADY_SUBMITTED': 'This cart has already been sent for approval.',
@@ -333,6 +385,8 @@ export const commerce = defineMessages({
       'The credit limit is held in a different currency than this order. Pay with another method, or ask your account manager for a credit limit in this currency.',
     'commerce.error.ADDRESS_NOT_OWNED':
       'That address does not belong to your organization. Choose one of your organization’s saved addresses, or add a new one.',
+    'commerce.error.ORDER_BILLING_TAX_ID_INVALID':
+      'Check the tax ID: the last digit does not match. Go back to checkout and correct the billing tax ID.',
     'commerce.error.ORGANIZATION_SUSPENDED':
       'This organization is not active, so orders cannot be placed. Contact your sales representative to have it reactivated.',
     'commerce.error.QUOTE_VALIDITY_ENDED':
@@ -343,6 +397,9 @@ export const commerce = defineMessages({
       'The quote these prices were agreed on is no longer in force, so the cart cannot be ordered at them. Ask your sales representative for a new quote, or remove the quoted items from your cart.',
     'commerce.error.QUOTE_VALIDITY_ENDED.unavailable':
       'Prices agreed on a quote cannot be confirmed at the moment, so the cart cannot be ordered at them. Remove the quoted items from your cart to order at current prices.',
+    // `specs/219-quote-base-document/` (FR-054) — placement refused: a newer quote replaced this one.
+    'commerce.error.QUOTE_VALIDITY_ENDED.superseded':
+      'The quote these prices were agreed on was replaced by a newer one, so the cart cannot be ordered at them. Order from the newer quote, or remove the quoted items from your cart.',
     'commerce.error.ORGANIZATION_PERMISSION_REQUIRED':
       'Your role does not allow this. Ask an administrator of your organization for this permission.',
     'commerce.error.PROMOTION_USAGE_LIMIT_REACHED':
@@ -376,6 +433,7 @@ export const commerce = defineMessages({
     'commerce.common.subtotal': 'Suma częściowa',
     'commerce.common.discount': 'Rabat',
     'commerce.common.discountWithCode': 'Rabat ({code})',
+    'commerce.common.discountWithCodeGross': 'Rabat ({code}, {amount} brutto)',
     'commerce.common.total': 'Razem',
     'commerce.common.submitForApproval': 'Zgłoś do akceptacji',
     'commerce.common.loading': 'Wczytywanie…',
@@ -406,6 +464,7 @@ export const commerce = defineMessages({
     'commerce.cart.unavailable.body':
       'Zakupy online są w tej chwili wyłączone w tym sklepie. Katalog produktów pozostaje dostępny.',
     'commerce.cart.taxesNote': 'Podatki i koszty dostawy zostaną naliczone w następnym kroku.',
+    'commerce.cart.deliveryNote': 'Koszty dostawy zostaną naliczone w następnym kroku.',
     'commerce.cart.line.unitPrice': 'Cena jednostkowa',
     'commerce.cart.line.saveToList': 'Zapisz na liście',
     'commerce.cart.line.update': 'Zaktualizuj',
@@ -441,6 +500,7 @@ export const commerce = defineMessages({
     'commerce.cart.dropped.reason.notPurchasable': 'produkt jest niedostępny',
     'commerce.cart.dropped.reason.outOfStock': 'brak na stanie',
     'commerce.cart.dropped.reason.noPriceInCustomerList': 'brak ceny dla Twojego konta',
+    'commerce.cart.dropped.reason.compositeProduct': 'to zestaw, dodaj go ze strony produktu',
     'commerce.cart.dropped.reason.removedByConversion': 'pominięto podczas konwersji',
     'commerce.cart.approval.pending': 'Twój koszyk oczekuje na akceptację w Twojej organizacji.',
     'commerce.cart.approval.approved': 'Twój koszyk został zaakceptowany i jest gotowy do realizacji.',
@@ -455,6 +515,14 @@ export const commerce = defineMessages({
     'commerce.cart.approval.previousRejectedRestored':
       'Jego pozycje zostały przywrócone do tego koszyka, więc możesz go poprawić i wysłać ponownie.',
     'commerce.cart.readOnlyNote': 'Twoja rola nie pozwala zmieniać koszyka. Możesz go przeglądać i zamówić.',
+    'commerce.cart.previousOrganization.carried':
+      'Zmieniła się Twoja organizacja. Produkty z koszyka przenieśliśmy; obowiązują dla nich ceny i dostępność nowej organizacji.',
+    'commerce.cart.previousOrganization.nothingCarried':
+      'Zmieniła się Twoja organizacja. Produktów z poprzedniego koszyka nie można w niej kupić.',
+    'commerce.cart.previousOrganization.quote':
+      'Zmieniła się Twoja organizacja. Poprzedni koszyk powstał z oferty dla poprzedniej organizacji, dlatego nie został przeniesiony.',
+    'commerce.cart.previousOrganization.creationNotAllowed':
+      'Zmieniła się Twoja organizacja. Twoja rola w nowej organizacji nie pozwala tworzyć koszyków, dlatego produkty z poprzedniego koszyka nie zostały przeniesione.',
     'commerce.cart.upsells.heading': 'Możesz też potrzebować',
     'commerce.cart.banner.qrCreated': 'Twój koszyk został wysłany do działu sprzedaży jako nowe zapytanie ofertowe.',
     'commerce.cart.banner.listAdded': 'Pozycja została zapisana na liście „{list}”.',
@@ -471,11 +539,31 @@ export const commerce = defineMessages({
     'commerce.checkout.heading': 'Kasa',
     'commerce.checkout.empty': 'Twój koszyk jest pusty — dodaj produkt, zanim przejdziesz do kasy.',
     'commerce.checkout.note': 'Uwagi dla sprzedawcy (opcjonalnie)',
-    'commerce.checkout.creditExceeded': 'Wartość koszyka ({total}) przekracza dostępny limit kredytowy. Płatność w ramach limitu kredytowego jest ukryta, dopóki nie zmniejszysz koszyka lub nie skontaktujesz się z obsługą w sprawie podwyższenia limitu.',
+    'commerce.checkout.creditExceeded': 'Wartość koszyka ({total}) przekracza dostępny limit kredytowy. Wybierz inną metodę płatności, zmniejsz wartość koszyka lub skontaktuj się z obsługą w sprawie podwyższenia limitu.',
     'commerce.checkout.review': 'Przegląd zamówienia',
+    'order.totals.products': 'Produkty',
+    'order.totals.discountNetWithCode': 'Rabat netto ({code}, {amount} brutto)',
+    'order.totals.delivery': 'Dostawa',
+    'order.totals.surcharge': 'Dopłata za płatność',
+    'order.totals.vat': 'VAT{rate}',
+    'order.totals.includingVat': 'w tym VAT{rate}',
+    'commerce.checkout.subtotalNet': 'Suma częściowa netto',
     'commerce.checkout.netTotal': 'Razem netto',
+    'commerce.checkout.lineAmountNet': '{amount} netto',
+    'commerce.checkout.lineAmountGross': '{amount} brutto',
     'commerce.checkout.quantity': 'x {count}',
     'commerce.checkout.backToCart': 'Wróć do koszyka',
+    'commerce.checkout.currencyDelivery': 'Wybierz metodę dostawy w walucie sklepu ({currency}).',
+    'commerce.checkout.currencyMixed': 'Koszyk zawiera ceny w różnych walutach. Wszystkie ceny muszą być w aktualnej walucie sklepu ({currency}). Sprawdź koszyk przed złożeniem zamówienia.',
+    'commerce.checkout.currencyOffDefault': 'Tego koszyka nie można zamówić w aktualnej walucie sklepu ({currency}). Skontaktuj się ze sprzedawcą.',
+    'commerce.checkout.previewChecking': 'Sprawdzamy kwoty zamówienia…',
+    'commerce.checkout.estimatedTotal': 'Szacunkowa kwota do zapłaty',
+    'commerce.checkout.estimatedTotalTax': 'Podatek może się zmienić po uwzględnieniu nowego adresu rozliczeniowego.',
+    'commerce.checkout.previewUnavailable': 'Nie udało się pokazać kwot zamówienia. Możesz mimo to złożyć zamówienie: kwoty zostaną wtedy sprawdzone ponownie.',
+    'commerce.checkout.currencyNoDelivery': 'Brak metody dostawy w walucie tego koszyka. Skontaktuj się ze sklepem, aby złożyć zamówienie.',
+    'commerce.checkout.currencyPreviewMismatch': 'Wybrana metoda dostawy nie odpowiada już walucie koszyka. Wybierz inną dostępną metodę.',
+    'commerce.checkout.currencyPaymentChanged': 'Wybrana metoda płatności nie odpowiada już walucie sklepu. Skorzystaj z innej dostępnej metody płatności.',
+    'commerce.checkout.currencyPaymentRefresh': 'Wybrana metoda płatności nie odpowiada już walucie sklepu. Odśwież stronę, aby sprawdzić aktualne metody płatności.',
     'commerce.checkout.placeOrder': 'Złóż zamówienie',
     'commerce.checkout.placingOrder': 'Składanie zamówienia…',
     'commerce.checkout.placeFailed': 'Nie udało się złożyć zamówienia.',
@@ -556,6 +644,7 @@ export const commerce = defineMessages({
     'commerce.listing.activeFilters': 'Aktywne ({count})',
     'commerce.listing.removeFilterNamed': 'Usuń filtr: {filter}',
     'commerce.listing.removeFilter': 'Usuń filtr',
+    'commerce.listing.filtersUnavailable': 'Nie udało się wczytać filtrów. Spróbuj ponownie za chwilę.',
     'commerce.listing.showing': 'Wyświetlono',
     'commerce.listing.noResults': '0 wyników',
     'commerce.listing.results.one': 'wynik',
@@ -573,6 +662,12 @@ export const commerce = defineMessages({
     'commerce.listing.view.grid': 'Siatka',
     'commerce.listing.view.list': 'Lista',
     'commerce.listing.pagination': 'Stronicowanie',
+    'commerce.listing.pageLink': 'Strona {page}',
+    'commerce.listing.pageSuffix': '{title} – strona {page}',
+    'commerce.listing.popularSelections': 'Popularne wybory',
+    'commerce.listing.subcategories': 'Podkategorie',
+    'commerce.listing.subcategoriesShowAll': 'Pokaż wszystkie ({count})',
+    'commerce.listing.subcategoriesShowFewer': 'Pokaż mniej',
 
     // ── product gallery
     'commerce.gallery.previous': 'Poprzednie zdjęcie',
@@ -617,9 +712,21 @@ export const commerce = defineMessages({
     'commerce.error.CART_PRODUCT_QUOTE_ONLY':
       'Ten produkt jest sprzedawany wyłącznie na zapytanie, dlatego nie można dodać go do koszyka. Wyślij zapytanie ofertowe.',
     'commerce.error.CART_PRODUCT_UNPRICED': 'Ten produkt nie ma ceny, dlatego nie można dodać go do koszyka.',
+    'commerce.error.CART_PRODUCT_COMPOSITE':
+      'Ten produkt jest zestawem, dlatego nie można dodać do koszyka jego samego. Otwórz stronę produktu, wybierz zawartość zestawu i dodaj go stamtąd.',
     'commerce.error.CART_QUANTITY_INVALID': 'Tej ilości nie można zamówić. Zmień ją i spróbuj ponownie.',
     'commerce.error.LINE_QUANTITY_EXCEEDED': 'Pozycja może mieć najwyżej 1 000 000 sztuk. Zmniejsz ilość i spróbuj ponownie.',
     'commerce.error.CART_PRICE_CHANGED': 'Ceny w Twoim koszyku uległy zmianie. Sprawdź koszyk i złóż zamówienie ponownie.',
+    'commerce.error.VERSION_CONFLICT.cart_busy':
+      'Ten koszyk jest właśnie zamawiany albo wysyłany jako zapytanie ofertowe. Spróbuj ponownie za chwilę.',
+    'commerce.error.VERSION_CONFLICT.cart_changed':
+      'Twój koszyk zmienił się w trakcie składania zamówienia. Sprawdź koszyk i złóż zamówienie ponownie.',
+    'commerce.error.VERSION_CONFLICT.cart_ordered':
+      'Zamówienie z tego koszyka zostało już złożone. Znajdziesz je na liście swoich zamówień.',
+    'commerce.error.VERSION_CONFLICT.cart_organization_changed':
+      'Twoja organizacja zmieniła się w trakcie składania zamówienia. Sprawdź koszyk i złóż zamówienie ponownie.',
+    'commerce.error.ORDER_CURRENCY_MISMATCH': 'Ceny w koszyku i metoda dostawy muszą być w jednej walucie. Sprawdź koszyk; jeśli ceny są w jednej walucie, wybierz metodę dostawy w tej walucie.',
+    'commerce.error.ORDER_CURRENCY_MISMATCH.payment_surcharge_currency_mismatch': 'Wybrana metoda płatności nie odpowiada już walucie sklepu. Wróć do kasy i wybierz inną dostępną metodę płatności.',
     'commerce.error.CART_APPROVAL_NOT_REQUIRED':
       'Twoja rola pozwala składać zamówienia bez akceptacji, więc tego koszyka nie trzeba wysyłać do akceptacji. Złóż zamówienie bezpośrednio.',
     'commerce.error.CART_APPROVAL_ALREADY_SUBMITTED': 'Ten koszyk został już wysłany do akceptacji.',
@@ -671,6 +778,8 @@ export const commerce = defineMessages({
       'Limit kupiecki jest prowadzony w innej walucie niż to zamówienie. Wybierz inną metodę płatności albo poproś swojego opiekuna handlowego o limit kupiecki w tej walucie.',
     'commerce.error.ADDRESS_NOT_OWNED':
       'Ten adres nie należy do Twojej organizacji. Wybierz jeden z zapisanych adresów organizacji albo dodaj nowy.',
+    'commerce.error.ORDER_BILLING_TAX_ID_INVALID':
+      'Sprawdź numer NIP: ostatnia cyfra się nie zgadza. Wróć do zamówienia i popraw NIP do faktury.',
     'commerce.error.ORGANIZATION_SUSPENDED':
       'Ta organizacja nie jest aktywna, więc nie można składać zamówień. Skontaktuj się ze swoim opiekunem handlowym, aby ją ponownie aktywować.',
     'commerce.error.QUOTE_VALIDITY_ENDED':
@@ -681,6 +790,8 @@ export const commerce = defineMessages({
       'Oferta, w której uzgodniono te ceny, już nie obowiązuje, więc nie można złożyć zamówienia z koszyka po tych cenach. Poproś opiekuna handlowego o nową ofertę albo usuń z koszyka pozycje z oferty.',
     'commerce.error.QUOTE_VALIDITY_ENDED.unavailable':
       'Nie można teraz potwierdzić cen uzgodnionych w ofercie, więc nie można złożyć zamówienia z koszyka po tych cenach. Usuń z koszyka pozycje z oferty, aby zamówić po aktualnych cenach.',
+    'commerce.error.QUOTE_VALIDITY_ENDED.superseded':
+      'Oferta, w której uzgodniono te ceny, została zastąpiona nowszą, więc nie można złożyć zamówienia z koszyka po tych cenach. Zamów z nowszej oferty albo usuń z koszyka pozycje z oferty.',
     'commerce.error.ORGANIZATION_PERMISSION_REQUIRED':
       'Twoja rola na to nie pozwala. Poproś administratora swojej organizacji o to uprawnienie.',
     'commerce.error.PROMOTION_USAGE_LIMIT_REACHED':

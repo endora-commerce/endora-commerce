@@ -1,5 +1,8 @@
 import type { Metadata } from 'next';
+import { routeSegment } from '../../../../lib/route-segment';
+import { withoutRedirectedAlternates } from '../../../../lib/seo/hreflang-redirects';
 import type { ReactNode } from 'react';
+import { categoryLogicalPath } from '@endora-commerce/contracts';
 import {
   type AddToCartResult,
   nextAddToCartToken,
@@ -21,6 +24,7 @@ import { PdpPriceToggle } from '../../../../components/pricing/PdpPriceToggle';
 import { StockBadge } from '../../../../components/StockBadge';
 import { NotifyWhenAvailableDialog } from '../../../../components/inventory/NotifyWhenAvailableDialog';
 import { BackorderHint } from '../../../../components/inventory/BackorderHint';
+import { OrderCurrencyNotice } from '../../../../components/OrderCurrencyNotice';
 import { ProductBuyActions } from '../../../../components/ProductBuyActions';
 import { AddToShoppingListButton } from '../../../../components/AddToShoppingListButton';
 import { CompareToggle } from '../../../../components/CompareToggle';
@@ -34,15 +38,17 @@ const PDP_API_BASE = publicApiBaseUrl();
 import { ParametryTab } from '../../../../components/attributes/ParametryTab';
 import { Hook } from '../../../../components/Hook';
 import { LocalizedLink } from '../../../../lib/i18n/localized-link';
-import { JsonLd } from '../../../../lib/seo/JsonLd';
+import { ProductJsonLd, ProductReviewsSection, ProductReviewsSummaryLink } from '../../../../components/reviews/ProductReviews';
+import { startProductReviews } from '../../../../lib/reviews/product-reviews-read';
 import { ViewItemTracker } from '../../../../components/analytics/EcommerceTrackers';
 import { getStorefrontQuoteRequestSettings } from '../../../../lib/api/rfq';
-import { getProductBySlug, resolveProductKey } from '../../../../lib/api/catalog';
+import { getCategoryTree, getProductBySlug, resolveProductKey } from '../../../../lib/api/catalog';
 import { getResolvedPrice, PRICING_UNAVAILABLE } from '../../../../lib/api/pricing';
 import { getStorefrontProductStock } from '../../../../lib/api/inventory';
 import { getMe, type MeResult } from '../../../../lib/api/account';
 import { commerceAbilities, memberSession } from '../../../../lib/commerce-permissions';
 import { moduleActionPresence, withModulePresence } from '../../../../lib/module-action-presence';
+import { linkedPriceLabels } from '../../../../lib/linked-price';
 import { addCartItem, type CartCookieJar } from '../../../../lib/api/cart';
 import {
   getAnonCartCookie,
@@ -54,6 +60,8 @@ import {
   getOneClickEligibility,
   placeOneClickOrder,
 } from '../../../../lib/api/quick-order';
+import { PageLanguagePathsMarker } from '../../../../components/PageLanguagePathsMarker';
+import { pageLanguagePaths } from '../../../../lib/i18n/page-languages';
 import { getServerContext } from '../../../../lib/server-context';
 import { alternateLanguages, productById, productIdForKey } from './resolution';
 import { productTabPlan } from '../../../../lib/catalog/product-tabs';
@@ -63,8 +71,15 @@ import { cartActionFailure } from '../../../../lib/cart-action-failure';
 import { CART_ERRORS } from '../../../../lib/commerce-errors';
 import { errorFiguresQuery } from '../../../../lib/url-error-figures';
 import { withoutViewer } from '../../../../lib/api/client';
+import { getPageDirectives } from '../../../../lib/api/seo-directives';
+import { pageHeadMetadata } from '../../../../lib/seo/page-head';
+import { productShareImage, productShareImages } from '../../../../lib/seo/share-image';
+import { productStructuredData } from '../../../../lib/seo/product-json-ld';
+import { categoryTrail } from '../../../../lib/catalog/category-tree';
 import { publicApiBaseUrl } from '../../../../lib/env.mjs';
+import { justPlacedOrderHref } from '../../../../lib/orders/just-placed';
 import { localeRedirect } from '../../../../lib/i18n/navigation';
+import { pageOrigin } from '../../../../lib/seo/page-origin';
 
 interface PageProps {
   params: Promise<{ slug: string }>;
@@ -72,7 +87,7 @@ interface PageProps {
    * `variant` — a preselected variant SKU. The page language is the path's
    * (feature 167, OR-4); 163's interim `?lang=` is no longer read.
    */
-  searchParams?: Promise<{ variant?: string | string[] }>;
+  searchParams?: Promise<{ variant?: string | string[]; reviewsPage?: string | string[] }>;
 }
 
 /**
@@ -86,22 +101,34 @@ export async function generateMetadata({
   params,
   searchParams,
 }: PageProps): Promise<Metadata> {
-  const { slug } = await params;
+  const slug = routeSegment((await params).slug);
   const search = searchParams ? await searchParams : {};
   const variantSku = typeof search.variant === 'string' ? search.variant : null;
-  const { ctx, locale } = await getServerContext();
+  const { ctx, locale, modules, anonymousAccess } = await getServerContext();
   // Deliberately the anonymous answer, even for a signed-in buyer (issue
   // #265): this output is the crawler's and the social card's, it carries no
   // price to personalise, and asking it as the buyer would cost the shared
   // Data Cache entry every visitor to this page reuses.
-  const anonymous = withoutViewer(ctx);
+  // Only a channel closed to anonymous visitors is asked as the buyer: it has no crawler, and the
+  // buyer's tab must name the product.
+  const reader = anonymousAccess === false ? ctx : withoutViewer(ctx);
   try {
     // Feature 163 — the key first (K1). A redirect key has no metadata of its
     // own: the page answers the permanent redirect, so nothing here is indexed.
-    const resolution = await resolveProductKey(slug, anonymous);
+    const resolution = await resolveProductKey(slug, reader);
     if (resolution.kind === 'redirect') return { robots: { index: false, follow: true } };
-    const product = await getProductBySlug(resolution.productId, anonymous);
-    const languages = alternateLanguages(product.paths);
+    // Spec 220 — the product's own robots directive and canonical override, read beside the
+    // product (it never rejects; `null` leaves the head as it was).
+    const [product, directives] = await Promise.all([
+      getProductBySlug(resolution.productId, reader),
+      getPageDirectives({ entityType: 'product', entityId: resolution.productId }, reader, modules),
+    ]);
+    // Issue #3041 — no language at an address a public URL redirect rule covers.
+    const languages = await withoutRedirectedAlternates(alternateLanguages(product.paths));
+    const pageHead = pageHeadMetadata(
+      { canonical: product.paths.canonical, languages },
+      { directives },
+    );
     // Feature 002 (T052) — if `?variant=<sku>` is present and the
     // SKU is a known variant, surface the variant's identity in the
     // social card title so different variants get distinct previews
@@ -114,6 +141,7 @@ export async function generateMetadata({
         ? product.variants.find((v) => v.sku === variantSku) ?? null
         : null;
     const titleSuffix = selectedVariant ? ` — ${selectedVariant.sku}` : '';
+    const shareImage = productShareImage(product);
     return {
       title: `${product.seo.metaTitle}${titleSuffix}`,
       description: product.seo.metaDescription,
@@ -123,15 +151,22 @@ export async function generateMetadata({
       // should hold and the rest point at it. Feature 163 (FR-074) — both the
       // canonical and the `hreflang` alternates are the backend's paths, built
       // for the effective key per language; alternates only where the product
-      // is available to anonymous visitors.
+      // is available to anonymous visitors. Spec 220 — `resolvePageHead` over them: the product's
+      // `noindex` drops both, an active canonical override replaces the canonical and drops the
+      // alternates, and an excluded language version leaves them (`page-head-resolution.md` §3b).
+      ...(pageHead.robots !== undefined ? { robots: pageHead.robots } : {}),
       alternates: {
-        canonical: product.paths.canonical,
-        ...(languages ? { languages } : {}),
+        canonical: pageHead.alternates.canonical,
+        ...(pageHead.alternates.languages ? { languages: pageHead.alternates.languages } : {}),
       },
+      // Issue #3213 — `og:url` is the page's own address, as on a CMS page and a filter landing page.
+      // Issue #3209 — the image is one a link preview can fetch: the next product image when the
+      // resolved one is not an http(s) address (an inline SVG placeholder), and none when no image is.
       openGraph: {
         title: `${product.seo.openGraph.title}${titleSuffix}`,
         description: product.seo.openGraph.description,
-        images: product.seo.openGraph.imageUrl ? [product.seo.openGraph.imageUrl] : undefined,
+        url: product.paths.canonical,
+        ...(shareImage !== null ? { images: [shareImage] } : {}),
       },
     };
   } catch {
@@ -143,10 +178,10 @@ export default async function ProductPage({
   params,
   searchParams,
 }: PageProps): Promise<ReactNode> {
-  const { slug } = await params;
+  const slug = routeSegment((await params).slug);
   const search = searchParams ? await searchParams : {};
   const selectedVariantSku = typeof search.variant === 'string' ? search.variant : null;
-  const { ctx, locale, modules } = await getServerContext();
+  const { ctx, locale, modules, currency, defaultCurrency } = await getServerContext();
   const t = tForLocale(locale);
 
   // Feature 163 — which product the key names here, or the permanent redirect to
@@ -154,8 +189,20 @@ export default async function ProductPage({
   const productId = await productIdForKey(slug, ctx);
   const product = await productById(productId, ctx);
 
+  // Started here and never awaited: the page is sent without waiting for its reviews.
+  const reviews = startProductReviews(product.id, search.reviewsPage, { ctx, modules });
+
   const primaryCategory = product.categories[0];
-  const rfqSettings = await getStorefrontQuoteRequestSettings();
+  // Issue #3213 — the breadcrumb names every category above the product's own, read off the cached
+  // tree; a tree that cannot be read, or does not hold the category, leaves the category alone.
+  const categoryCrumbs = primaryCategory
+    ? await getCategoryTree(ctx)
+        .then((tree) => categoryTrail(tree, primaryCategory.id))
+        .catch(() => [])
+        .then((trail) => (trail.length > 0 ? trail : [primaryCategory]))
+    : [];
+  const origin = await pageOrigin();
+  const rfqSettings = await getStorefrontQuoteRequestSettings(ctx);
   const stock = await getStorefrontProductStock(product.id, ctx);
   const member = await readMember();
   const customerEmail = member?.customerAccount.email ?? null;
@@ -185,12 +232,18 @@ export default async function ProductPage({
   let price = product.price;
   const vatRate = product.vatRate ?? null;
   const isQuoteOnly = resolved?.displayMode === 'none';
+  // Resolve the optional variant the buyer selected via `?variant=<sku>`
+  // to the UUID the purchase will use.
+  const selectedVariantId =
+    selectedVariantSku
+      ? product.variants.find((v) => v.sku === selectedVariantSku)?.id ?? null
+      : null;
   // Feature 039 (US5) — one-click buy is offered only to a logged-in buyer who
   // is eligible (setting enabled for the channel + all four valid defaults).
   // One-click buying is `quick_order`'s: while it is off it is not asked (issue #672).
   const oneClickSession = modules.isPresent('quick_order') ? await getSessionCookie() : null;
   const oneClick = oneClickSession
-    ? await getOneClickEligibility(oneClickSession, product.id, ctx).catch(() => null)
+    ? await getOneClickEligibility(oneClickSession, product.id, ctx, selectedVariantId).catch(() => null)
     : null;
   const oneClickEnabled = oneClick?.enabled === true;
   // Issue #359 — on for the channel and open to this member, but the defaults
@@ -199,12 +252,6 @@ export default async function ProductPage({
   const oneClickNeedsDefaults =
     oneClick?.enabled === false &&
     (oneClick.reason === 'missing_defaults' || oneClick.reason === 'ineligible_default');
-  // Resolve the optional variant the buyer selected via `?variant=<sku>`
-  // to its UUID so the Add-to-cart form posts the right variantId.
-  const selectedVariantId =
-    selectedVariantSku
-      ? product.variants.find((v) => v.sku === selectedVariantSku)?.id ?? null
-      : null;
   // Feature 160 (FR-031) — a selected variant is priced as itself: the price
   // the cart will charge for it, resolved by the price books. One resolution,
   // and only when a variant is selected; the listing's "from" price stands
@@ -226,6 +273,13 @@ export default async function ProductPage({
     }
   }
 
+  // Issue #3164 — a linked product or a set line shows the gross on a store that shows gross prices, at
+  // its own rate. Where it shows the net on a store that shows gross prices too, it says so.
+  const { netLabel, grossLabel } = linkedPriceLabels(resolved?.displayMode, {
+    net: t('commerce.common.net'),
+    gross: t('commerce.common.gross'),
+  });
+
   // The "Add to compare" toggle rides in the ProductBuyActions second row when
   // that row renders; otherwise it's shown on its own below the action zone.
   const buyShowCart = !!price && !stock?.showNotifyButton && abilities.editCart;
@@ -236,6 +290,10 @@ export default async function ProductPage({
     !isQuoteOnly &&
     buyRowOffered &&
     (buyShowCart || buyShowQuote);
+
+  // Issue #3348 — the page offers a way into the cart, so it says which currency the order is in.
+  const cartOffered =
+    product.type === 'simple' || product.type === 'configurable' ? !isQuoteOnly && buyShowCart : abilities.editCart;
 
   // Industria PDP detail tabs (below the gallery). "Opis" (description) is the
   // lead tab; "Parametry" and "Załączniki" are added only when they have
@@ -283,6 +341,7 @@ export default async function ProductPage({
   // T155 (B3)'s own `lang` mark on this element is gone.
   return (
     <div className="mx-auto max-w-[1360px] px-[24px] pt-[18px] pb-[64px] max-md:pb-[96px]">
+      <PageLanguagePathsMarker paths={await pageLanguagePaths()} />
       {/* Feature 049 — GA4 view_item (no-op unless Enhanced Ecommerce is on). */}
       <ViewItemTracker
         item={{
@@ -293,13 +352,12 @@ export default async function ProductPage({
           ...(price?.currency ? { currency: price.currency } : {}),
         }}
       />
-      <Breadcrumbs locale={locale}
+      <Breadcrumbs locale={locale} origin={origin.toString()}
         crumbs={[
           { href: '/', label: t('nav.home') },
           { href: '/catalog', label: t('catalog.heading') },
-          ...(primaryCategory
-            ? [{ href: `/c/${primaryCategory.slug}`, label: primaryCategory.name }]
-            : []),
+          // Feature 214 — each category's address at this channel and language.
+          ...categoryCrumbs.map((category) => ({ href: categoryLogicalPath(category.urlKey), label: category.name })),
           // Feature 163 — the page's own URL as the backend built it (`productPath()`).
           { href: product.paths.canonical, label: product.name },
         ]}
@@ -333,6 +391,7 @@ export default async function ProductPage({
             <span className="inline-flex gap-[6px]">
               {t('commerce.pdp.sku')} <strong className="font-medium text-fg">{product.sku}</strong>
             </span>
+            <ProductReviewsSummaryLink reviews={reviews} locale={locale} />
           </div>
           {/* Give the price extra breathing room (above + below) so it draws the
               eye on the PDP. In both-mode the net/gross switch pins to the price
@@ -373,6 +432,16 @@ export default async function ProductPage({
 
           {stock?.backorderEnabled && stock.isOutOfStock ? (
             <BackorderHint label={t('product.backorder.hint')} />
+          ) : null}
+
+          {cartOffered ? (
+            <OrderCurrencyNotice
+              place="product"
+              chosen={currency}
+              channelDefault={defaultCurrency}
+              locale={locale}
+              className="mt-4"
+            />
           ) : null}
 
           <div className="mt-4 flex flex-col items-stretch gap-3">
@@ -517,6 +586,8 @@ export default async function ProductPage({
             <VariantPicker
               productSlug={product.slug}
               locale={locale}
+              displayMode={resolved?.displayMode}
+              vatRate={vatRate}
               variants={product.variants.map((v) => ({
                 ...v,
                 price: v.id === selectedVariantId ? selectedVariantPrice : null,
@@ -538,6 +609,8 @@ export default async function ProductPage({
               addToCartLabel={t('product.grouped.addBundleToCart')}
               addToCartAction={addGroupedToCartAction}
               locale={locale}
+              netLabel={netLabel}
+              grossLabel={grossLabel}
             />
           ) : null}
 
@@ -559,6 +632,8 @@ export default async function ProductPage({
 
       {productTabs.length > 0 ? <ProductTabs tabs={productTabs} /> : null}
 
+      <ProductReviewsSection reviews={reviews} productPath={product.paths.canonical} variant={selectedVariantSku} locale={locale} />
+
       {product.links ? (
         <ProductLinksSections
           related={product.links.related}
@@ -569,11 +644,21 @@ export default async function ProductPage({
             seeAll: t('product.links.seeAll'),
           }}
           locale={locale}
+          netLabel={netLabel}
+          grossLabel={grossLabel}
         />
       ) : null}
       <Hook code="product.bottom" />
 
-      <JsonLd data={product.structuredDataJsonLd} />
+      {/* Issue #3213 — no empty value, and the page's own address and fetchable images (#3209); the stock shown above (#3572). */}
+      <ProductJsonLd
+        product={productStructuredData(product.structuredDataJsonLd, {
+          url: new URL(product.paths.canonical, origin).toString(),
+          images: productShareImages(product).map((image) => new URL(image, origin).toString()),
+          stock,
+        })}
+        reviews={reviews}
+      />
     </div>
   );
 }
@@ -674,7 +759,8 @@ async function oneClickAction(
     await localeRedirect(result!.nextAction.url);
     return _prevState;
   }
-  await localeRedirect(`/orders/${result!.order.id}`);
+  // Issue #3286 — the order page thanks only for an order placed a moment ago.
+  await localeRedirect(justPlacedOrderHref(result!.order.id));
   return _prevState;
 }
 

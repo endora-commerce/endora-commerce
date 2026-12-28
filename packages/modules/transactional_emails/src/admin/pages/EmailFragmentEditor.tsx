@@ -14,7 +14,7 @@ import {
   listEmailTemplatesForApply,
   loadEmailTemplateCanvas,
 } from '@endora-commerce/page-builder-admin/email';
-import { PageBuilderEditorLayout } from '@endora-commerce/page-builder-admin';
+import { ignoreLoadCompletion, PageBuilderEditorLayout } from '@endora-commerce/page-builder-admin';
 import { EmailEditorPane } from '../components/EmailEditorPane.js';
 
 const emptyData: Data = { root: { props: {} }, content: [] };
@@ -139,6 +139,11 @@ export function EmailFragmentEditor({ kind }: EmailFragmentEditorProps): React.R
                 </div>
               }
             />
+            {canWrite ? null : (
+              <Alert>
+                <AlertDescription>{t('editor.readOnly')}</AlertDescription>
+              </Alert>
+            )}
             {error ? (
               <Alert variant="destructive">
                 <AlertDescription>{error}</AlertDescription>
@@ -180,8 +185,11 @@ export function EmailFragmentEditor({ kind }: EmailFragmentEditorProps): React.R
         builder={
           <EmailEditorPane
             editorKey={`${kind}:${id}:${language}`}
+            // Issue #3034 — what the canvas completes while it loads is no edit.
+            onLoadNormalized={ignoreLoadCompletion}
             data={content}
             onChange={setContent}
+            readOnly={!canWrite}
             {...(canWrite
               ? {
                   onSaveAsTemplate: async (

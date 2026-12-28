@@ -210,6 +210,11 @@ export const KnownIconNameSchema = z.enum([
   // palette actions (contracts/admin-ui.md §2). No glyph on the list says
   // "announcement" — `Bell` is the notification centre's — so the name joins it.
   'Megaphone',
+  // `specs/215-product-reviews/` (contracts/admin-surfaces.md §1) — `product_reviews`' sidebar entries
+  // and palette actions: the star of a rating for the moderation queue, the flag of an abuse report
+  // for the reported reviews. Neither glyph was on the list.
+  'Star',
+  'Flag',
 ]);
 export type KnownIconName = z.infer<typeof KnownIconNameSchema>;
 

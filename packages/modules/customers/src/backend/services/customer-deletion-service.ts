@@ -1,7 +1,6 @@
 import {
   ADDRESS_AUDIT_KEEP_KEYS,
   CUSTOMER_ACCOUNT_AUDIT_KEEP_KEYS,
-  CUSTOMER_ADDRESS_AUDIT_KEEP_KEYS,
   ERROR_CODES,
   ORGANIZATION_AUDIT_KEEP_KEYS,
   type AddressReadPort,
@@ -19,7 +18,6 @@ import {
   type AuditRedactionPort,
   type AuditRedactionTarget,
 } from '@endora-commerce/platform/kernel';
-import type { AddressBookRetirementService } from './address-book-retirement-service.js';
 import type { CustomerAuthorityService } from './customer-authority-service.js';
 import type { ModerationActor } from './customer-moderation-service.js';
 
@@ -73,10 +71,11 @@ export class AnonymizationSweepError extends AggregateError {
  * **The order of the sweep (issue #800).** No transaction spans the three
  * owners, so the sweep is made restartable instead: the account's
  * `anonymizedAt` is the cascade's commit marker and is written **last** —
- * organisation, then its saved addresses, then the account's rows in this
- * module's retired personal book (issue #927), then the reasons written about
- * the account's carts (issue #920), then the records of the e-mails sent to the
- * account (issue #928), then the account. Until that last
+ * organisation, then its saved addresses, then the reasons written about the
+ * account's carts (issue #920), then the records of the e-mails sent to the
+ * account (issue #928), then the account. (The account's rows in the retired
+ * personal address book were a step here, issue #927, until
+ * `specs/173-b2c-address-book-merge/` release 2 dropped that table.) Until that last
  * write commits the account is still on `listDueForAnonymization`, and every
  * earlier step converges (each writes only what is still missing and audits only
  * what it wrote), so the next tick finishes whatever a crash left. The price
@@ -105,11 +104,6 @@ export class CustomerDeletionService {
      * it so that the window it honours is the sweep's, not a second one.
      */
     private readonly resolveRetentionDays: () => Promise<number>,
-    /**
-     * This module's retired personal address book (`customer_addresses`,
-     * issue #927): every row of the anonymized account is blanked with it.
-     */
-    private readonly retiredAddressBook: Pick<AddressBookRetirementService, 'anonymizeForAccount'>,
     /**
      * `carts`' step (issue #920): the reasons operators and approvers wrote
      * about the account's carts. `carts` is `nonDeactivatable` and already a
@@ -261,10 +255,6 @@ export class CustomerDeletionService {
     // which are the customer's one address book, are cleared and blanked.
     // Order snapshots are copies on `orders`' rows and stay as they are.
     if (organization) await this.addresses.anonymizeForOrganization(organization.id);
-    // Issue #927 — and every row of the account's retired personal book, which
-    // is this module's own table: the moved and the deleted rows still hold
-    // the data. Any account, since the book was the account's.
-    await this.retiredAddressBook.anonymizeForAccount(customerAccountId);
     // Issue #920 — and the reasons written about the account's carts, on any
     // account: a company member's basket is theirs too.
     await this.carts.anonymizeForCustomerAccount(customerAccountId);
@@ -281,9 +271,17 @@ export class CustomerDeletionService {
   /**
    * Step 3 of the cascade (issue #844): the audit rows about the account and,
    * for an individual, about its personal organisation and every address it
-   * ever had there, plus the account's rows in the retired personal book. The
-   * ids are named here, from the subject's own records; a company organisation
-   * is never named, because `anonymizeIfOrphaned` answers `null` for it.
+   * ever had there. The ids are named here, from the subject's own records; a
+   * company organisation is never named, because `anonymizeIfOrphaned` answers
+   * `null` for it.
+   *
+   * The rows of the retired personal address book were a target too, until
+   * `specs/173-b2c-address-book-merge/` release 2 dropped the table their ids
+   * were read from. Their states hold only ids, codes, booleans and dates,
+   * which the redaction keeps in any case, so leaving them out changes nothing
+   * it writes. The entries a customer wrote about the book (before 0.110.0)
+   * carry no IP address or user agent and no acting customer, so there was
+   * nothing else on them for the redaction to erase.
    */
   private async redactHistory(customerAccountId: string, organizationId: string | null): Promise<void> {
     const targets: AuditRedactionTarget[] = [
@@ -305,11 +303,6 @@ export class CustomerDeletionService {
         },
       );
     }
-    targets.push({
-      objectType: 'customer_address',
-      objectIds: await this.history.retiredAddressBook.listIdsForAccount(customerAccountId),
-      keepKeys: CUSTOMER_ADDRESS_AUDIT_KEEP_KEYS,
-    });
     await this.history.redaction.redact({
       reason: 'anonymization',
       subject: { objectType: 'customer_account', objectId: customerAccountId },
@@ -351,8 +344,6 @@ export interface AnonymizedHistoryDeps {
   readonly redaction: AuditRedactionPort;
   /** `addresses`' read: every address id of the personal organisation. */
   readonly addressReads: Pick<AddressReadPort, 'listIdsForOrganization'>;
-  /** This module's retired personal book: every row id of the account. */
-  readonly retiredAddressBook: Pick<AddressBookRetirementService, 'listIdsForAccount'>;
 }
 
 /**

@@ -153,9 +153,13 @@ export const productReviewCreateInputSchema = z.object({
   rating: z.number().int().min(1).max(5),
   title: z.string().trim().max(120).optional(),
   body: z.string().trim().max(5000).optional(),
-  displayName: z.string().trim().min(1).max(60).refine((v) => !v.includes('@')).optional(),
+  displayName: z.string().trim().max(60).refine((v) => !v.includes('@')).optional(),
 }).strict();
 ```
+
+An omitted `displayName` is defaulted from the account; an **empty** one stores none, so the review is
+shown as *Anonymous customer*, which is what the form says beside an emptied field (FR-011). The same
+holds on `PATCH`, where omitting it keeps the stored name.
 
 `201` → `productReviewOwnSchema` (below). Refusals: `404 PRODUCT_NOT_FOUND` (unknown / unavailable,
 FR-015), `404 PRODUCT_REVIEWS_NOT_OFFERED`, `409 PRODUCT_REVIEW_ALREADY_EXISTS` (`details.reviewId`),
@@ -198,6 +202,11 @@ Body: `productReviewUpdateInputSchema` = `{ rating?, title?, body?, displayName?
 Body `{ reason: 'spam' | 'offensive' | 'off_topic' | 'personal_data' | 'other' }`. `204` (also when
 already reported by this shopper — idempotent, nothing written the second time). `404` unless the
 review is approved and visible on the request channel. `422 PRODUCT_REVIEW_OWN_REVIEW` for the author.
+`403 PRODUCT_REVIEW_ON_BEHALF_REFUSED` from a session an administrator opened on the customer's behalf,
+before the body is validated, as for the review writes (*coordinator ruling of 2026-12-23*: a report is
+the customer's own statement, as a review is; FR-010a). Eligibility answers `canReport: false` there, and
+the storefront does not show the report action. At most 60 requests an hour per customer account,
+whatever each answers (`429 RATE_LIMITED`), in a bucket of its own beside the author writes'.
 
 ### Review-request consent (PR E) — over the register's port
 
@@ -209,15 +218,15 @@ e-mail link and the account consent list are the register's own routes.
 
   ```ts
   export const productReviewRequestConsentStateSchema = z.object({
-    offered: z.boolean(),            // requests_enabled on the request channel
+    offered: z.boolean(),            // requests_enabled and channel_enabled on the request channel, and its sender stated
     active: z.boolean(),             // an active consent exists
     grantedAt: z.string().datetime().nullable(),
     source: z.enum(['checkout', 'account']).nullable(),
-    text: z.string(),                // the consent text in the request language, override-resolved
-                                     // (spec 206) — exactly what the client renders
-    textHash: z.string().regex(/^[0-9a-f]{64}$/), // SHA-256 of `text` (UTF-8), research R-28;
-                                     // `active`, `grantedAt`, `source`, `text`, `textHash` are the
-                                     // register's `state(...)`
+    wording: communicationConsentWordingSchema.nullable(), // { text, notice, privacyPolicyUrl, textHash }: all
+                                     // the client renders, in the request language and override-resolved
+                                     // (spec 206), and the hash it sends back (research R-28); null while nothing
+                                     // can be agreed to (communication-consents.md §1a); `offered` is then false.
+                                     // All but `offered` are the register's `state(...)`
   }).strict();
   ```
 

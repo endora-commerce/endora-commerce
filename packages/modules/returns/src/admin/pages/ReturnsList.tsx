@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
-import { Download, ListChecks, Store, Undo2, UserRound } from 'lucide-react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { Download, FileWarning, ListChecks, Store, Undo2, UserRound } from 'lucide-react';
 import {
   ApiError,
   apiBaseUrl,
@@ -45,6 +45,10 @@ const KINDS = ['return', 'complaint'] as const;
  */
 const ORIGINS = ['platform', 'off_platform', 'off_platform_customer', 'guest'] as const;
 
+/** Issue #3412 — the one value of the correction filter. */
+const TO_ISSUE = 'to_issue';
+const OLDEST_FIRST = 'submittedAt:asc';
+
 /** Returns / RMA admin list (feature 046, US8). */
 export function ReturnsList(): ReactNode {
   const { language } = useTranslationContext();
@@ -76,13 +80,40 @@ export function ReturnsList(): ReactNode {
   const [kindFilter, setKindFilter] = useState('');
   // 180 FR-B35, D-6 — kept in saved views, never in the URL, as the other filters.
   const [originFilter, setOriginFilter] = useState('');
+  // Issue #3412 — the cases whose corrective invoice is still to be issued. The command
+  // palette opens the list on it (`?correction=to_issue`); from there it is a filter like
+  // the others, so the address is cleaned.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const asked = searchParams.get('correction') === TO_ISSUE;
+  const [correctionFilter, setCorrectionFilter] = useState(asked ? TO_ISSUE : '');
   // 181 design review A-2 — one search box over the RMA number, the case reference and the
   // whole contact e-mail (`q`), not an RMA-number field: a guest case is found by its e-mail.
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [sort, setSort] = useState<string>(DEFAULT_SORT);
+  const [sort, setSort] = useState<string>(asked ? OLDEST_FIRST : DEFAULT_SORT);
 
   const [selected, setSelected] = useState<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (!asked) return;
+    setStatusCodes([]);
+    setKindFilter('');
+    setOriginFilter('');
+    setSearch('');
+    setDebouncedSearch('');
+    setCorrectionFilter(TO_ISSUE);
+    setSort(OLDEST_FIRST);
+    setSearchParams((params) => {
+      params.delete('correction');
+      return params;
+    }, { replace: true });
+  }, [asked, setSearchParams]);
+
+  /** The corrections to issue wait longest first; without the filter the newest case leads again. */
+  const filterByCorrection = (value: string): void => {
+    setCorrectionFilter(value);
+    setSort(value ? OLDEST_FIRST : DEFAULT_SORT);
+  };
 
   // Debounce the free-text search.
   useEffect(() => {
@@ -106,9 +137,10 @@ export function ReturnsList(): ReactNode {
     if (statusCodes.length) p.set('status', statusCodes.join(','));
     if (kindFilter) p.set('kind', kindFilter);
     if (originFilter) p.set('origin', originFilter);
+    if (correctionFilter) p.set('correction', correctionFilter);
     if (debouncedSearch.trim()) p.set('q', debouncedSearch.trim());
     return `?${p.toString()}`;
-  }, [pager.query.page, pager.query.pageSize, sort, statusCodes, kindFilter, originFilter, debouncedSearch]);
+  }, [pager.query.page, pager.query.pageSize, sort, statusCodes, kindFilter, originFilter, correctionFilter, debouncedSearch]);
 
   const refresh = useCallback(async (): Promise<void> => {
     setLoading(true);
@@ -135,7 +167,7 @@ export function ReturnsList(): ReactNode {
   // pager goes back to the first page on a page-size change itself).
   useEffect(() => {
     resetPage();
-  }, [resetPage, statusCodes, kindFilter, originFilter, debouncedSearch, sort]);
+  }, [resetPage, statusCodes, kindFilter, originFilter, correctionFilter, debouncedSearch, sort]);
 
   // Issue #1815 — the operator's name for the status in the admin's language.
   const statusLabel = useCallback(
@@ -210,6 +242,9 @@ export function ReturnsList(): ReactNode {
           },
         ]
       : []),
+    ...(correctionFilter
+      ? [{ key: 'correction', label: tr('list.correctionToIssue'), onRemove: (): void => filterByCorrection('') }]
+      : []),
   ];
   const filtersActive = filterChips.length > 0 || search.trim() !== '';
   /** Whether the rows on screen were read through a filter — what the empty state tells apart. */
@@ -226,6 +261,7 @@ export function ReturnsList(): ReactNode {
       ...(statusCodes.length ? { status: statusCodes } : {}),
       ...(kindFilter ? { kind: kindFilter } : {}),
       ...(originFilter ? { origin: originFilter } : {}),
+      ...(correctionFilter ? { correction: correctionFilter } : {}),
       ...(trimmedSearch ? { q: trimmedSearch } : {}),
     },
     sort: { field: sortField, dir: sortDir === 'asc' ? 'asc' : 'desc' },
@@ -245,6 +281,7 @@ export function ReturnsList(): ReactNode {
     setKindFilter(typeof kind === 'string' && (KINDS as readonly string[]).includes(kind) ? kind : '');
     const origin = f['origin'];
     setOriginFilter(typeof origin === 'string' && (ORIGINS as readonly string[]).includes(origin) ? origin : '');
+    setCorrectionFilter(f['correction'] === TO_ISSUE ? TO_ISSUE : '');
     const saved = typeof f['q'] === 'string' ? f['q'] : typeof f['rmaNumber'] === 'string' ? f['rmaNumber'] : '';
     setSearch(saved);
     setDebouncedSearch(saved);
@@ -256,6 +293,7 @@ export function ReturnsList(): ReactNode {
     setStatusCodes([]);
     setKindFilter('');
     setOriginFilter('');
+    setCorrectionFilter('');
     setSearch('');
   };
 
@@ -305,6 +343,12 @@ export function ReturnsList(): ReactNode {
             <Badge variant="outline" className="gap-1">
               <Store className="size-3" aria-hidden="true" />
               {tr('list.offPlatform')}
+            </Badge>
+          )}
+          {r.correctionToIssue && (
+            <Badge variant="outline" className="gap-1">
+              <FileWarning className="size-3" aria-hidden="true" />
+              {tr('list.correctionToIssue')}
             </Badge>
           )}
           {r.guest && (
@@ -480,6 +524,16 @@ export function ReturnsList(): ReactNode {
                     {tr(`list.origin.${o}`)}
                   </option>
                 ))}
+              </Select>
+              <Select
+                id="correction"
+                aria-label={tr('list.filter.correction')}
+                value={correctionFilter}
+                onChange={(e): void => filterByCorrection(e.target.value)}
+                className="w-auto"
+              >
+                <option value="">{tr('list.filter.correction')}</option>
+                <option value={TO_ISSUE}>{tr('list.correctionToIssue')}</option>
               </Select>
               <Select
                 id="rsort"

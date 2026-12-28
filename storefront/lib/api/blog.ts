@@ -7,7 +7,7 @@ import {
   type ProductSummary,
 } from '@endora-commerce/contracts';
 import { listProducts } from './catalog';
-import { apiGet, StorefrontApiError, type RequestContext } from './client';
+import { apiGet, isClosedToVisitor, StorefrontApiError, type RequestContext } from './client';
 import { isModuleDisabled } from './module-absence';
 import type { ModulePresenceSet } from './module-presence';
 
@@ -67,6 +67,7 @@ export async function getBlogBySlug(
     return res.data;
   } catch (err) {
     if (err instanceof StorefrontApiError && err.status === 404) return null;
+    if (isClosedToVisitor(err, ctx)) return null;
     // Feature 171 — a switched-off `blog` is an absence here too, as on the index.
     if (isModuleDisabled(err)) return null;
     throw err;
@@ -92,6 +93,7 @@ export async function getBlogTagByCode(
     return res.data;
   } catch (err) {
     if (err instanceof StorefrontApiError && err.status === 404) return null;
+    if (isClosedToVisitor(err, ctx)) return null;
     // Feature 171 — a switched-off `blog` is an absence here too, as on the index.
     if (isModuleDisabled(err)) return null;
     throw err;

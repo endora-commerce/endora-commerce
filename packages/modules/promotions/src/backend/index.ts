@@ -1,8 +1,13 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { ChannelMemberEntityType } from '@endora-commerce/contracts';
 import type {
+  CatalogCategoryReadPort,
   CatalogProductReadPort,
   CatalogPromoAttributePort,
+  CustomerGroupReadPort,
+  DeliveryMethodReadPort,
+  OrganizationDetailsPort,
+  PaymentMethodReadPort,
   PromotionApplyPort,
   PromotionCodePort,
   DictionaryValidator,
@@ -13,8 +18,9 @@ import type {
   OrganizationReadPort,
   RequireAdminFactory,
   SalesChannelMembershipPort,
+  SalesChannelResolutionPort,
 } from '@endora-commerce/platform/kernel';
-import { lazyPort } from '@endora-commerce/platform/kernel';
+import { effectiveState, lazyPort } from '@endora-commerce/platform/kernel';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { PromotionUsageFinalizer } from '../ports/index.js';
 import { PromotionService } from './services/promotion-service.js';
@@ -30,6 +36,7 @@ import { PromotionRuleStore } from './services/promotion-rule-store.js';
 import { PromotionStatsService } from './services/promotion-stats-service.js';
 import { registerPromotionRoutes } from './routes.js';
 import type { PromotionRuleTargetPorts } from './routes.js';
+import { createRuleTargets } from './services/rule-targets.js';
 import { registerPromotionCurrencyReferences } from './services/promotion-currency-reference.js';
 import {
   PROMOTIONS_MERGE_PARTICIPATION_KEY,
@@ -60,13 +67,12 @@ import {
  * costs: the absent branch is untested by construction and only tests ever run
  * it.
  *
- * **One bundle stays in the root**, for the reason `megamenu`'s did.
- * `ruleTargets` reads `organizations`, `categories`, `payment_methods` and
- * `delivery_methods` tables directly; it belongs to modules that have not
- * converted, and pulling it in would give this module reads of storage it does
- * not own.
+ * `ruleTargets` was a bundle of the root's, which read four other modules'
+ * tables, so an installation whose root contributes nothing had empty pickers
+ * in the Rule Builder. Since issue #3112 this module fills it itself, from the
+ * owners' read ports (`services/rule-targets.ts`).
  *
- * `catalogQueryPort` used to be the second, and this comment used to say the
+ * `catalogQueryPort` used to come from the root too, and this comment used to say the
  * honest end state was for the two methods this module reached on
  * `CatalogQueryService` to move behind a narrower port. Feature 075's Phase P
  * did exactly that: `catalogPromoAttributePort` is those two questions, and
@@ -108,7 +114,7 @@ export interface PromotionsCradle {
    * "organizations"` each root spelled by hand against another module's table.
    */
   readonly organizationReadPort: OrganizationReadPort;
-  /** Rule Builder picker sources; root-shaped, reads four other modules' tables. */
+  /** The Rule Builder's picker sources; a composition may contribute its own. */
   readonly promotionRuleTargets: PromotionRuleTargetPorts;
   readonly promotionService: PromotionService;
   readonly promotionCouponService: CouponService;
@@ -142,10 +148,26 @@ export function registerModule(ctx: ModuleContext): void {
   });
 
   ctx.di.register({
-    // Contribution point: a composition with no picker sources gets empty
-    // pickers, not a broken Rule Builder.
+    // The owners' read ports, asked at every request. A composition that
+    // contributes its own sources replaces these (issue #3112).
     promotionRuleTargets: ctx
-      .asFunction((): PromotionRuleTargetPorts => ({}))
+      .asFunction(
+        (): PromotionRuleTargetPorts =>
+          createRuleTargets({
+            salesChannels: lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort'),
+            customerGroups: lazyPort<CustomerGroupReadPort>(ctx, 'customerGroupReadPort'),
+            organizations: lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
+            categories: lazyPort<CatalogCategoryReadPort>(ctx, 'catalogCategoryReadPort'),
+            paymentMethods: () =>
+              effectiveState.isPresent('payment_methods')
+                ? lazyPort<PaymentMethodReadPort>(ctx, 'paymentMethodReadPort')
+                : null,
+            deliveryMethods: () =>
+              effectiveState.isPresent('delivery_methods')
+                ? lazyPort<DeliveryMethodReadPort>(ctx, 'deliveryMethodReadPort')
+                : null,
+          }),
+      )
       .singleton(),
 
     promotionCouponService: ctx

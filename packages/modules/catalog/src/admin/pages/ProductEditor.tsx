@@ -13,6 +13,7 @@ import { Archive, ArchiveRestore, ChevronDown, Copy, Lock, Plus, RotateCw, Trash
 import {
   ERROR_CODES,
   PRODUCT_FORMS,
+  type CustomFieldAdminAccess,
   type ExtensionAttributes,
   type ScopeMissingValue,
   type ScopeRef,
@@ -94,7 +95,7 @@ import { useConfirmRemoval } from '../components/editor/confirm-removal.js';
 import { RowRemoveButton } from '../components/editor/RowRemoveButton.js';
 import { ProductCreateForm } from './ProductCreateForm.js';
 import { describeIncompletePair } from '../lib/product-scopes-api.js';
-import { takeoverDetails, urlKeyErrorMessage, describeKeyInLanguage } from '../lib/product-url-keys-api.js';
+import { takeoverDetails, urlKeyErrorMessage, describeKeyInLanguage, isValidUrlKey, urlKeyGrammarRefusal } from '../lib/product-url-keys-api.js';
 import {
   initialEditorState,
   fieldViewAt,
@@ -104,6 +105,7 @@ import {
   type ImmediateFamily,
   type ScopedEditorState,
 } from '../lib/scoped-editor-store.js';
+import { fieldAdminAccess, isHiddenField } from '../lib/attribute-admin-access.js';
 import { getEditorPreference, getScopedValues, putEditorPreference, saveScopedValues } from '../lib/scoped-values-api.js';
 import { editorFieldPathOf } from '../lib/product-form-fields.js';
 import { DEFAULT_TAB_ID, REMOVED_TABS, TAB_IDS, isOwnTab, type TabId } from '../lib/product-editor-tabs.js';
@@ -737,6 +739,11 @@ function ScopedProductEditor({
         const parent = scopeShortWords(parentScope(s.scope), data.validScopes, t, adminLanguage);
         const errors: Record<string, string> = {};
         for (const [path, op] of s.staged) {
+          // A key outside the contract's grammar is said on its field, before the request.
+          if (path === 'urlKey' && op.op === 'set' && typeof op.value === 'string' && !isValidUrlKey(op.value)) {
+            errors[path] = t('productEditor.save.error.urlKeyInvalid');
+            continue;
+          }
           if (op.op !== 'empty') continue;
           if (fieldViewAt(data, path)?.required || refusesEmpty(path, s)) {
             errors[path] =
@@ -907,6 +914,15 @@ function ScopedProductEditor({
       setTimeout(() => document.getElementById(fieldDomId('urlKey'))?.focus(), 0);
       return;
     }
+    // The request validation refused the key's grammar: said on the key's field, in the operator's
+    // words, never as the generic validation sentence alone.
+    const urlKeyRefusal = urlKeyGrammarRefusal(err);
+    if (urlKeyRefusal) {
+      dispatch({ type: 'errors', errors: { urlKey: t('productEditor.save.error.urlKeyInvalid') } });
+      setFormError(urlKeyRefusal.unmapped > 0 ? { kind: 'message', text: e.message } : { kind: 'validation', count: 1 });
+      setTimeout(() => document.getElementById(fieldDomId('urlKey'))?.focus(), 0);
+      return;
+    }
     if (e.code === ERROR_CODES.SCOPE_INCOMPLETE && Array.isArray(e.details?.['pairs'])) {
       const pairs = e.details['pairs'] as Array<{ channelId: string; languageCode: string; missing: ScopeMissingValue[] }>;
       const name = (id: string): string => channelName(s.data?.validScopes ?? { channels: [] }, id);
@@ -975,7 +991,9 @@ function ScopedProductEditor({
     let unshown = 0;
     for (const entry of details) {
       const path = typeof entry['path'] === 'string' ? editorFieldPathOf(entry['path']) : undefined;
-      const shown = path !== undefined && s.data !== null && (s.staged.has(path) || fieldViewAt(s.data, path) !== null);
+      // Issue #1336 — a hidden attribute is not on screen: a refusal there stays a form-level message.
+      const shown =
+        path !== undefined && s.data !== null && !isHiddenField(s.data, path) && (s.staged.has(path) || fieldViewAt(s.data, path) !== null);
       if (!shown) {
         unshown += 1;
         continue;
@@ -1791,6 +1809,7 @@ function ScopedProductEditor({
           >
             <ProductScopeOverview
               productId={productId}
+              fieldAccess={(field): CustomFieldAdminAccess => fieldAdminAccess(state.data, field)}
               links={{
                 href: (scope, field): string => {
                   const sp = searchWithScope(searchParams, scope);

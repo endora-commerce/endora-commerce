@@ -209,6 +209,11 @@ A change to any `blog.*` setting drops the platform-wide settings cache at the
 write seam and then fires an `EventBus` event, which wipes the storefront cache
 (see Cache strategy below).
 
+The storefront reads the page number of the index, a category and a tag as it does on a category of
+products. Page 1 is the list's own address: `?page=1`, an empty `page` and `?page=007` answer one `308`
+to the address without it or with the plain number, the rest of the query kept. A `page` that is not
+a number, is zero or is given twice answers `404`, as a page past the last does.
+
 ### The blog's address
 
 A `blog.url_prefix` write is judged by the blog itself, through the Settings module's
@@ -274,6 +279,20 @@ languages it is in — which the storefront writes as `hreflang` links and uses 
 language switcher. Every key write is one audited command (`blog.url_keys.update`,
 `blog.url_redirect.delete`).
 
+An old address takes one redirect, also without a language prefix. On a sales channel whose default
+language carries a path prefix, `/<prefix>/<key>` is first sent to a language. Before that redirect
+the reference storefront asks `GET /api/v1/blog/resolve/:key` in the language it leads to:
+
+- `{ kind: "redirect", path, permanent: true }` — a former key: the visitor goes straight to the
+  entry's address in that language with one **308**, also when the blog's prefix changed;
+- `permanent: false` — the key is the entry's current key in another language of the channel, so the
+  address is a live one: the language redirect is sent as before;
+- `{ kind: "entry" }`, a current key, or `404 BLOG_POST_NOT_FOUND`: the language redirect as before.
+
+The question has the same limits as the one about products: it waits half a second at most, a
+negative answer for an anonymous visitor is remembered for a minute, and after three failures in a
+row nothing is asked for five seconds. While the SEO module is off, a former key is not a redirect.
+
 ## Authors
 
 A post can name one **author**: an administrator, chosen in the editor among the active
@@ -307,9 +326,10 @@ array if it has drifted.
 | ------ | ------------------------------------- | -------------------------------------------------------- |
 | GET    | `/api/v1/blog/by-channel?page=…`      | `BlogIndexResponse` — a page of posts (`posts.data`, `posts.pagination`) by `posts_per_page`, first-level Categories on page 1 |
 | GET    | `/api/v1/blog/by-slug?slug=…`         | Discriminated `BlogBySlugResponse` (category / post)     |
+| GET    | `/api/v1/blog/resolve/:key`           | `BlogKeyResolution` — whether a key is current or moved, without the entry's content |
 | GET    | `/api/v1/blog/tag-by-code?code=…`     | `BlogTagByCodeResponse` — paginated posts for the Tag    |
 | GET    | `/api/v1/blog/posts?page=…&perPage=…&categorySlug=…&tagCode=…&authorId=…` | `{ data: BlogPostCard[], pagination }` — published posts, newest first, page by page |
-| GET    | `/api/v1/blog/routing`                | `BlogRoutingResponse` — the channel's prefix per language and its former prefixes; `404 BLOG_DISABLED` when the blog is disabled in the channel |
+| GET    | `/api/v1/blog/routing`                | `BlogRoutingResponse` — the channel's prefix per language and its former prefixes; `404 BLOG_DISABLED` when the blog is disabled in the channel. Answers on a channel closed to anonymous visitors too |
 
 Admin, for the blog's addresses: `GET /api/v1/admin/blog/addresses?salesChannelId=…`
 (`blog.read`) lists the current and former prefixes, and
@@ -331,6 +351,23 @@ All four:
 - read `blog.*` settings from the channel-aware Settings service;
 - return `404 BLOG_DISABLED` (or `BLOG_POST_NOT_FOUND` / `BLOG_TAG_NOT_FOUND`) when the resolved scope has no matching content — except `/posts`, which answers an empty list;
 - ride the [`BlogCacheService`](#cache-strategy) Redis read-through.
+
+## The sitemap
+
+While the SEO module is on, a channel with the blog on (`blog.enabled`) lists in its sitemap, in
+`sitemap-blog-N.xml`, the blog index, every enabled category and every published, active post
+assigned to it: each in the channel languages it is in, at its address under that language's blog
+prefix, with its other languages as alternates. Tag pages and the further pages of a list
+(`?page=2`) are not listed.
+
+`lastmod` is the later of a post's last edit and its publication, a category's last edit, and for the
+index the newest post it lists; the index has none while it lists no post.
+
+A write to a post, a category, a URL key or a `blog.*` setting reaches the sitemap within 2 minutes.
+Once the write has committed, the blog publishes `blog.content_changed.v1` on the in-process bus with
+the channels it changed (`null` for every channel), and its own sitemap source reports them. The
+event is internal: no webhook is offered it. With the blog switched off, its files leave the index at
+once and are kept; switched back on, they are served again and only they are rendered anew.
 
 ## Cache strategy
 

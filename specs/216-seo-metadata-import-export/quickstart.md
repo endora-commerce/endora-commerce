@@ -36,7 +36,7 @@ carries `seo_columns_ignored`; the product's SEO title is unchanged.
 
 ## 4. Category and CMS sheet (US4, US5)
 
-1. Export **SEO metadata** (`GET /api/v1/admin/export/seo_meta.csv`): one row per override with
+1. Export **SEO metadata** (`GET /api/v1/admin/export/seo-meta.csv`): one row per override with
    `id`; a CMS page's `key` is its slug.
 2. Upload:
 
@@ -47,7 +47,7 @@ carries `seo_columns_ignored`; the product's SEO title is unchanged.
    product,SKU-001,pl-PL,x,,
    ```
 
-   Dry run (`POST /api/v1/admin/import/seo_meta?dryRun=true`): row 2 `created`; row 3 `created` with `ogImageUrl` refused `unsafe_url`; row 4 refused
+   Dry run (`POST /api/v1/admin/import/seo-meta?dryRun=true`): row 2 `created`; row 3 `created` with `ogImageUrl` refused `unsafe_url`; row 4 refused
    `product_in_products_file`. Apply. SEO screen → Recent imports lists it.
 3. Edit the category override in the SEO editor, then **Undo import**: the CMS override is removed,
    the category override is listed as a conflict and kept. The import is
@@ -60,3 +60,13 @@ of step 1 through *PIM nightly*: it imports, with `seo_columns_ignored`. Through
 migration*: `400`, header issues naming the SEO columns. The centre no longer lists **SEO
 metadata**; `GET /api/v1/admin/seo/meta-imports` answers `503 MODULE_DISABLED`; the profile dialog
 hides the choice. Switch it back on: everything is as before.
+
+## 6. Whole override rows (2026-12-23, requirements from spec 220)
+
+Once spec 220's PR-1 is on `master`: in the SEO editor give the category `drills` (`pl-PL`) a
+*Noindex, follow* robots directive beside its title. Import a sheet row for it with `INHERIT` in
+`title`: the row is `updated`, not `removed`, and the directive is still there. Undo the import: the
+title is back and the directive is unchanged. Give a CMS page only a robots directive, export the
+sheet: its row is there with empty value cells; re-import the file unchanged: every row `unchanged`,
+no import record. In a products dry run, a too-long `seo:title` cell is reported `too_long` for its
+column and the row's `name` cell is still counted as imported.

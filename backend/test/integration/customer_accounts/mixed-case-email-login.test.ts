@@ -8,6 +8,7 @@ import {
 import { ManifestReconciler } from '../../../src/kernel/settings/manifest-reconciler.js';
 import { manifest as customersManifest } from '../../../../packages/modules/customers/src/manifest.js';
 import { CustomerAccount } from '../../helpers/package-entities.js';
+import { uniqueNip } from '../../helpers/polish-tax-id.js';
 
 /**
  * A buyer who registers with a mixed-case address must be able to log in with
@@ -91,7 +92,7 @@ describe('customer_accounts — a mixed-case e-mail can log in', () => {
       payload: {
         organization: {
           name: `Mixed Case Co ${stamp}`,
-          taxId: `PL${String(stamp).slice(-10)}`,
+          taxId: `PL${uniqueNip()}`,
           registeredAddress: {
             street: 'ul. Mieszana 1',
             city: 'Gdańsk',

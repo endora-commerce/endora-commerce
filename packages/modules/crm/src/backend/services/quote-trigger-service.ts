@@ -106,13 +106,18 @@ export class QuoteTriggerService {
    * an Opportunity back behind an `accepted` that was applied. R-06's rules apply as for an event.
    */
   async catchUp(
-    quote: TriggerQuoteRecord & Pick<QuoteRequestRecord, 'status' | 'payerFixedAt'>,
+    quote: TriggerQuoteRecord & Pick<QuoteRequestRecord, 'status' | 'payerFixedAt'> & Partial<Pick<QuoteRequestRecord, 'approvedAt'>>,
   ): Promise<QuoteTriggerOutcome[]> {
     if (!(await isQuoteLedMode(this.deps.settings))) return [];
     const pair = await this.#pair(quote.id);
     if (!pair?.opportunityId) return [];
     const facts = triggerFacts(quote);
-    const owed = triggersOwedBy({ ...facts, status: quote.status, payerFixedAt: quote.payerFixedAt ?? null });
+    const owed = triggersOwedBy({
+      ...facts,
+      status: quote.status,
+      payerFixedAt: quote.payerFixedAt ?? null,
+      approvedAt: quote.approvedAt ?? null,
+    });
     const em = this.deps.emFactory();
     let from = 0;
     for (let index = 0; index < owed.length; index += 1) {

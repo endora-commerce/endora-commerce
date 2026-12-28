@@ -538,17 +538,76 @@ export const TaskMentionableLookupQuerySchema = z.object({
 });
 export type TaskMentionableLookupQuery = z.infer<typeof TaskMentionableLookupQuerySchema>;
 
+/**
+ * `GET /tasks/lookups/people?q=` or `?id=&id=` — whom the list may be filtered
+ * by, at most 20 (issue #502). A search or ids, not both; an id the answer does
+ * not name is left out of it.
+ */
+export const TaskPersonLookupQuerySchema = z
+  .object({
+    q: lookupSearchSchema,
+    id: repeatable(uuid).refine((ids) => ids === undefined || ids.length <= 20, { message: 'At most 20 ids.' }),
+  })
+  .refine((query) => query.q === undefined || query.id === undefined, {
+    message: 'People are looked up by name or by id, not both.',
+    path: ['id'],
+  });
+export type TaskPersonLookupQuery = z.infer<typeof TaskPersonLookupQuerySchema>;
+
 /** `GET /tasks/lookups/documents?q=` — answers `RecordDocumentLookupResponse`. */
 export const TaskDocumentLookupQuerySchema = z.object({ q: lookupSearchSchema });
 export type TaskDocumentLookupQuery = z.infer<typeof TaskDocumentLookupQuerySchema>;
 
-/** `GET /tasks/lookups/records?kind=&q=` — link targets (R-16). */
-export const TaskRecordLookupQuerySchema = z.object({ kind: taskLinkKindSchema, q: lookupSearchSchema });
+/**
+ * Why `GET /tasks/lookups/records` is asked: `link` — the records a Task may be
+ * linked to, the default; `filter` — the records the list may be filtered by,
+ * which is reading them. A kind whose link asks more than its read differs
+ * between the two: a Quote Request is linked with `rfqs:handle` and read with
+ * `rfqs:read` too (issue #3238).
+ */
+export const TASK_RECORD_LOOKUP_PURPOSES = ['link', 'filter'] as const;
+export const taskRecordLookupPurposeSchema = z.enum(TASK_RECORD_LOOKUP_PURPOSES);
+export type TaskRecordLookupPurpose = z.infer<typeof taskRecordLookupPurposeSchema>;
+
+/**
+ * `GET /tasks/lookups/records?kind=&q=` or `?kind=&id=` — the records a Task may
+ * be linked to (R-16), and the list be filtered by (issue #502), told apart by
+ * `purpose`. A search or one id, not both.
+ */
+export const TaskRecordLookupQuerySchema = z
+  .object({
+    kind: taskLinkKindSchema,
+    q: lookupSearchSchema,
+    id: uuid.optional(),
+    purpose: taskRecordLookupPurposeSchema.default('link'),
+  })
+  .refine((query) => query.q === undefined || query.id === undefined, {
+    message: 'A record is looked up by a search or by its id, not both.',
+    path: ['id'],
+  });
 export type TaskRecordLookupQuery = z.infer<typeof TaskRecordLookupQuerySchema>;
 
 /** `GET /tasks/lookups/contexts?q=` — the Project/Stage picker through each present descriptor. */
 export const TaskContextLookupQuerySchema = z.object({ q: lookupSearchSchema });
 export type TaskContextLookupQuery = z.infer<typeof TaskContextLookupQuerySchema>;
+
+/**
+ * `GET /tasks/lookups/context-filters?q=` or `?contextType=&contextId=` — the
+ * contexts the list may be filtered by (issue #502): those whose Tasks the
+ * caller may see, whether or not they may put a Task into one. Answers as
+ * `lookups/contexts` does.
+ */
+export const TaskContextFilterLookupQuerySchema = z
+  .object({ q: lookupSearchSchema, contextType: taskContextTypeSchema.optional(), contextId: uuid.optional() })
+  .refine((query) => (query.contextType === undefined) === (query.contextId === undefined), {
+    message: 'A context is its type and its id together.',
+    path: ['contextId'],
+  })
+  .refine((query) => query.q === undefined || query.contextId === undefined, {
+    message: 'A context is looked up by a search or by its id, not both.',
+    path: ['contextId'],
+  });
+export type TaskContextFilterLookupQuery = z.infer<typeof TaskContextFilterLookupQuerySchema>;
 
 // ---------------------------------------------------------------------------
 // §4 Configuration requests
@@ -1019,6 +1078,8 @@ export const TaskCountResponseSchema = dataEnvelope(TaskCountSchema);
 export const TaskStatusChangeResponseSchema = dataEnvelope(TaskStatusChangeResultSchema);
 export const TaskAssigneeLookupResponseSchema = dataEnvelope(z.array(TaskAssigneeOptionSchema));
 export const TaskMentionableLookupResponseSchema = dataEnvelope(z.array(TaskAssigneeOptionSchema));
+/** An id and a display name; never an e-mail address. */
+export const TaskPersonLookupResponseSchema = dataEnvelope(z.array(TaskPersonSchema));
 export const TaskRecordLookupResponseSchema = dataEnvelope(z.array(TaskLookupOptionSchema));
 export const TaskContextLookupResponseSchema = dataEnvelope(z.array(TaskContextOptionSchema));
 export const TaskCommentResponseSchema = dataEnvelope(TaskCommentSchema);

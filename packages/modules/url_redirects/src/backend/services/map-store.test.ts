@@ -4,6 +4,7 @@ import { buildRedirectMap, type CompiledRedirectMap, type RedirectRuleDescriptor
 import {
   createUrlRedirectMapPort,
   lazySetKey,
+  ownersKey,
   publicMapKey,
   RedirectMapStore,
   URL_REDIRECT_MAP_CACHE_TTL_MS,
@@ -38,6 +39,10 @@ function fakeRedis() {
       let n = 0;
       for (const key of keys) if (entries.delete(key)) n++;
       return n;
+    },
+    async mget(...keys: string[]) {
+      commands.push(`mget ${keys.join(' ')}`);
+      return keys.map((key) => entries.get(key) ?? null);
     },
     async publish(channel: string, message: string) {
       published.push([channel, message]);
@@ -200,5 +205,27 @@ describe('urlRedirectMapPort (213 T034, T039)', () => {
       { languageCode: null, logicalPath: '/other', rawPath: '/other' },
     ]);
     expect(answer).toEqual([true, false, false, false]);
+  });
+});
+
+describe('RedirectMapStore and the owners a copy was compiled with (issue #3113)', () => {
+  it('writes the owners beside the tiers, reads them back per channel, and forgets them with the tiers', async () => {
+    const { redis, entries } = fakeRedis();
+    const store = new RedirectMapStore(redis);
+    await store.write(A, maps(A, 1), ['catalog', 'cms']);
+    await store.write(B, maps(B, 1));
+    expect(entries.get(ownersKey(A))).toBe(JSON.stringify(['catalog', 'cms']));
+    expect(await store.readOwners([A, B])).toEqual([['catalog', 'cms'], null]);
+
+    await store.forget([A]);
+    expect(entries.has(ownersKey(A))).toBe(false);
+    expect(await store.readOwners([A])).toEqual([null]);
+  });
+
+  it('reads a record it cannot use as none', async () => {
+    const { redis, entries } = fakeRedis();
+    const store = new RedirectMapStore(redis);
+    entries.set(ownersKey(A), JSON.stringify({ not: 'a list' }));
+    expect(await store.readOwners([A])).toEqual([null]);
   });
 });

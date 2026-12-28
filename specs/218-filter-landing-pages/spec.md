@@ -16,7 +16,7 @@ read port, amended by issue #2682 with `rulesAtSources`), #2670 → `specs/214-c
 (the sitemap source registry; PR #2696), #2673 → `specs/216-seo-metadata-import-export/`, #2689
 (per-page robots `noindex`, future), #2698 (stable numbered pagination with self-canonical pages,
 follow-up of ruling OQ-3), #2682 (spec 213 amendment: `rulesAtSources` and
-`UrlAddressSource.entityIdsFrom`).
+`UrlAddressSource.changedIds`).
 
 ## Context
 
@@ -129,8 +129,8 @@ form directly.
 5. **Given** a visitor on `/c/wiertarki?filter[attr.brand]=bosch&filter[attr.voltage]=18v`, **When**
    the "remove 18 V" chip is rendered, **Then** its link is `/c/wiertarki/bosch`.
 6. **Given** a category with landing pages, **When** its page is rendered in a language, **Then** a
-   "popular selections" list links every active landing page of that category that has a version in
-   that language, by its heading; a category without any renders no list.
+   "popular selections" list links the active landing pages of that category that have a version in
+   that language and list a product (FR-016), by heading; a category without any renders no list.
 7. **Given** a landing page that has no version in the visitor's language, **When** the matching
    query state is requested in that language, **Then** it is served as today (no redirect).
 8. **Given** the landing page is inactive, **Then** nothing redirects or links to it.
@@ -443,11 +443,18 @@ first reports, row by row, what would be created or updated and what is refused.
   state, *ruling OQ-3*; see FR-018), language alternates for every language in which the page is served, `x-default`
   when the channel's default language is one of them, social-preview title and description equal to
   the title and meta description, and the robots directive "index, follow" subject to the channel's
-  default robots.
+  default robots. *(Amended for page N ≥ 2 of a canonical state by
+  `specs/221-numbered-pagination/` FR-026: `?page=N` is its own canonical, has no language alternates, and its title and
+  description end in " – page N".)* A version without a meta description has none, on the sharing card
+  either: the shop's general sentence MUST NOT stand in for it *(coordinator ruling of 2026-12-23,
+  issue #2955; spec 221 FR-023)*.
 - **FR-013**: Letter-case and trailing-slash variants of a landing address MUST answer one permanent
   redirect to the address; a slug of another language of the same page MUST answer one temporary
   redirect to the address in the requested language; a current but not effective category key MUST
   answer one permanent redirect to the landing address under the effective key — never two hops.
+  *(Accepted exception, PR-4: an address typed by hand that has both a former key or slug **and** a
+  filter in its query takes two — first to the page's address, then to the state the filter makes. No
+  link the platform renders has that form.)*
 - **FR-014**: A category request whose filter state equals an active landing page's filter set,
   in a language the page is served in, MUST answer one permanent redirect to the landing address,
   carrying every non-filter parameter over *(ruling OQ-5)*. The redirect MUST NOT be storable by any cache
@@ -456,14 +463,19 @@ first reports, row by row, what would be created or updated and what is refused.
   chips, clear links) MUST point at the landing address.
 - **FR-016**: A category page MUST list, in a "popular selections" block, links to the active
   landing pages of that category served in the request's language, by heading, in the operator's
-  order, **at most 24 links** (the first 24 in that order).
+  order, **at most 24 links** (the first 24 in that order). A page the module's record says is empty
+  (FR-023) MUST be left out and take no place of another; one the record does not know yet is linked.
+  The block MUST NOT cost a product read per request, nor hold the page for a slow one: the record's
+  refresh bound applies. *(Ruling 2026-12-24: an empty page is `noindex`, a visitor finds nothing on
+  it, and it pushed pages with products out of the 24.)*
 - **FR-017**: Filter, sort, page-size, view or cursor states of a category that no landing page
   matches MUST keep canonicalising to the category's address, except a state that carries the SEO
   module's filtered-listing `noindex` (FR-071), which carries no canonical.
 - **FR-018**: A landing page's canonical MUST be its bare address — the language prefix, `/c/`, the
   category's effective key and the slug, with **no query parameter** — whatever parameters the request
   carries, including the sort, page-size, view, cursor and tracking parameters the FR-014 redirect
-  carried over *(ruling OQ-5)*.
+  carried over *(ruling OQ-5)*. *(Amended for page N ≥ 2 of a canonical state by
+  `specs/221-numbered-pagination/` FR-026.)*
 - **FR-019**: A landing page MUST be indexable ("index, follow", subject only to the channel's
   default robots) whatever the number of its filter values, except when its listing is empty
   (FR-023); the filtered-listing rule of FR-070 never applies to a landing address.
@@ -485,7 +497,8 @@ first reports, row by row, what would be created or updated and what is refused.
   channel in its language MUST still answer `200`, but MUST declare `noindex, follow` with no
   canonical and no language alternates, MUST NOT be listed in the sitemap, and MUST NOT be named as an
   alternate by its other versions. The page decides its own directive from the listing it renders; the
-  sitemap and the other versions' alternates use the module's record of which versions are empty,
+  sitemap, the other versions' alternates and "popular selections" (FR-016) use the module's record of
+  which versions are empty,
   which may lag product changes by the module's refresh bound.
 
 **Redirects (spec 213)**
@@ -494,7 +507,7 @@ first reports, row by row, what would be created or updated and what is refused.
   that a slug change or a category address change leaves a permanent redirect from each former
   address to the landing page's current address, in one hop, while URL redirects is on — and so that
   a redirect rule may target a landing page *(ruling OQ-7)*. The registration MUST tell URL redirects
-  which landing pages each of its change announcements names (spec 213's `entityIdsFrom`, agreed in
+  which landing pages each of its change announcements names (spec 213's `changedIds`, T089a, which replaced the member proposed in
   the #2682 amendment), so a move is redirected within seconds; spec 213's periodic reconcile remains
   the bound when an announcement is lost.
 - **FR-031**: Saving a version whose address is the source of a URL redirect rule MUST ask for
@@ -739,7 +752,8 @@ Each ruling keeps the alternatives that were considered. Tasks that implement a 
   217's check); make `/catalog?q=…` settings-driven (the same results would be indexable at one address
   and not the other); redirect `/catalog?q=…` to `/search?q=…` (changes navigation, out of this
   ruling's scope).
-- **OQ-3 — Pagination canonical.** **Ruling: keep today's rule** (as recommended) — page 2+ of a
+- **OQ-3 — Pagination canonical.** *(Amended for page N ≥ 2 of a canonical state by
+  `specs/221-numbered-pagination/` FR-026.)* **Ruling: keep today's rule** (as recommended) — page 2+ of a
   category or landing page canonicalises to the first page, indexable and followed (unless the state
   carries the filtered-listing `noindex`, then without a canonical, per OQ-2 (a)). The storefront
   paginates by an opaque cursor that changes when the catalogue changes, so "page 2" has no stable

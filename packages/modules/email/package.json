@@ -1,6 +1,6 @@
 {
   "name": "@endora-commerce/mod-email",
-  "version": "0.116.0",
+  "version": "0.117.0",
   "type": "module",
   "sideEffects": false,
   "description": "Mailer abstraction with Console / SMTP drivers for transactional email.",
@@ -58,11 +58,11 @@
   "devDependencies": {
     "@endora-commerce/contracts": "workspace:*",
     "@endora-commerce/platform": "workspace:*",
-    "@mikro-orm/core": "^7.2.13",
-    "@mikro-orm/decorators": "^7.2.13",
-    "@mikro-orm/migrations": "^7.2.13",
-    "@mikro-orm/postgresql": "^7.2.13",
-    "@types/node": "^22.20.7",
+    "@mikro-orm/core": "^7.2.16",
+    "@mikro-orm/decorators": "^7.2.16",
+    "@mikro-orm/migrations": "^7.2.16",
+    "@mikro-orm/postgresql": "^7.2.16",
+    "@types/node": "^22.20.8",
     "nodemailer": "^10.6.3",
     "typescript": "^6.0.3",
     "vitest": "^4.1.12"

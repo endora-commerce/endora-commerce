@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ruleStanding, snapshotOf, type CompileSnapshot } from './rule-standing.js';
+import { loopWithOf, ruleStanding, snapshotOf, type CompileSnapshot } from './rule-standing.js';
 
 /**
  * `specs/213-url-redirects/` T154 — a rule's `tier` and `health` read from its channel's last
@@ -43,7 +43,7 @@ describe('ruleStanding (213 T154)', () => {
     expect(ruleStanding(rule('pub'), snapshot({ active: false }))).toEqual({ tier: 'none', health: 'channel_inactive' });
   });
 
-  it.each(['language_not_served', 'unsafe_target', 'shadowed_by_live_page', 'dropped_loop', 'channel_inactive'] as const)(
+  it.each(['language_not_served', 'unsafe_target', 'shadowed_by_live_page', 'behind_redirect_to_live_page', 'dropped_loop', 'channel_inactive'] as const)(
     'answers a rule the compile dropped with %s',
     (code) => {
       expect(ruleStanding(rule('gone'), snapshot({ warnings: new Map([['gone', [code]]]) }))).toEqual({ tier: 'none', health: code });
@@ -101,6 +101,18 @@ describe('snapshotOf (213 T154)', () => {
     expect([...snap.lazyIds]).toEqual(['b']);
     expect(snap.warnings.get('b')).toEqual(['target_missing', 'target_moved']);
     expect(snap.warnings.get('c')).toEqual(['dropped_loop']);
+  });
+
+  it('keeps the rules a loop warning names, and none for one stored before they were recorded (#3280)', () => {
+    const warnings = [{ ruleId: 'c', code: 'dropped_loop', loopWith: ['a', 'b'] }, { ruleId: 'd', code: 'dropped_loop' }];
+    const snap = snapshotOf({ active: true, publicMap: map([]), lazySet: map([]), state: { compiledAt: COMPILED_AT, warnings } });
+    expect(ruleStanding(rule('c'), snap)).toEqual({ tier: 'none', health: 'dropped_loop', loopWith: ['a', 'b'] });
+    expect(ruleStanding(rule('d'), snap)).toEqual({ tier: 'none', health: 'dropped_loop' });
+    const stored = new Map([['b', { sourceDisplay: '/B', languageCode: 'de' }]]);
+    expect(loopWithOf(['a', 'b'], stored)).toEqual([{ id: 'b', source: '/B', languageCode: 'de' }]);
+    expect(loopWithOf(['a'], stored)).toBeUndefined();
+    expect(loopWithOf([], stored)).toEqual([]);
+    expect(loopWithOf(null, stored)).toBeUndefined();
   });
 
   it('has no compile time without a state row', () => {

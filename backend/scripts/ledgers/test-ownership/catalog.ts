@@ -8,10 +8,10 @@
  * deletes its entry in the same merge request. Delete this file when the last entry goes;
  * an empty shard is refused, because a done signal that says nothing is not one.
  *
- * Every entry here is **scheduled**, not retained: the file is `catalog`'s and the
- * only thing between it and its package is the batch that moves it. A retained entry — a
- * plain string — is the other claim, that the file is right to stay under
- * `backend/test`, and there is none in this shard.
+ * Every entry here but one is **scheduled**: the file is `catalog`'s and the only thing
+ * between it and its package is the batch that moves it. A retained entry — a plain string —
+ * is the other claim, that the file is right to stay under `backend/test`; the one below says
+ * why.
  */
 import type { TestOwnershipLedgerEntry } from '../../check-test-ownership.js';
 
@@ -58,6 +58,11 @@ const NEEDS_CHANNEL_SCOPE: TestOwnershipLedgerEntry = {
  */
 export const entries: Readonly<Record<string, TestOwnershipLedgerEntry>> = {
   'backend/test/unit/catalog/bulk-notification-presence.test.ts': SCHEDULED,
+  'backend/test/unit/catalog/category-url-keys-release-gate.test.ts':
+    'Retained: it reads the registered manifests (`src/lifecycle/registered-manifests.ts`), the ' +
+    'generated list helpers under `test/helpers/` and `test/unit/catalog/category-url-key-writer-ownership.test.ts`, ' +
+    'none of which a module package can import, and spec 214 names this path for its release gate ' +
+    '(`specs/214-category-url-keys/` T061).',
   'backend/test/unit/catalog/public-filters-query.test.ts': NEEDS_CHANNEL_SCOPE,
   'backend/test/unit/catalog/public-listing-currency.test.ts': NEEDS_CHANNEL_SCOPE,
   'backend/test/unit/catalog/public-search-backend-presence.test.ts': SCHEDULED,

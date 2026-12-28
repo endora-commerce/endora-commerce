@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ABSENT_SEGMENT,
   buildConformancePlan,
+  expectedAlternatesOf,
   fillRoute,
   planRefusal,
   readSeoDeclaration,
@@ -53,6 +54,7 @@ function fixtures(without: readonly SubjectKind[] = []): FixtureManifest {
   const all = {
     product: { kind: 'product', segments: ['pump-01'], name: 'Pump 01' },
     category: { kind: 'category', segments: ['pumps'], name: 'Pumps' },
+    filterLandingPage: { kind: 'filterLandingPage', segments: ['pumps', 'acme'], name: 'Acme pumps' },
     blogPost: { kind: 'blogPost', segments: ['hello'], name: 'Hello' },
     contentPage: { kind: 'contentPage', segments: ['terms'], name: 'Terms' },
   } as const satisfies Record<SubjectKind, { kind: SubjectKind; segments: string[]; name: string }>;
@@ -77,7 +79,7 @@ function manifestFor(declarations: readonly RouteDeclaration[]): Record<string, 
 }
 
 /**
- * A ledger of this test's own, because the real one is **empty**.
+ * A ledger of this test's own, because the real one drains.
  *
  * Three refusals below are about what an entry *does* — it excludes a route
  * from the page set, it can leave the set empty, and it goes stale when the
@@ -172,7 +174,8 @@ describe('the absent half of the page set', () => {
       declaration('/', ['Organization'], 'storefront/app/seo.ts'),
       declaration('/catalog', [], 'storefront/app/(catalog)/catalog/seo.ts'),
     ];
-    const plan = buildConformancePlan(input({ declarations, manifest: manifestFor(declarations) }));
+    // No ledger: an entry over a route these declarations do not name is a refusal of its own.
+    const plan = buildConformancePlan(input({ declarations, manifest: manifestFor(declarations) }), {});
     expect(plan.absent).toEqual([]);
     expect(planRefusal(plan)).toBeNull();
   });
@@ -325,9 +328,8 @@ describe('the subjectless-route ledger', () => {
     expect(planRefusal(plan)).toBeNull();
   });
 
-  it('is empty, so the route types this job declares are the ones it measures', () => {
-    // The state a draining two-way ledger is supposed to reach. It is asserted
-    // rather than assumed, because "no entry" and "the entries were not read"
+  it('names every declared route type this job does not measure', () => {
+    // Asserted rather than assumed, because "no entry" and "the entries were not read"
     // look identical from a passing loop — which is why the three proofs above
     // supply their own `LEDGER` instead of resting on this one.
     expect(Object.keys(ROUTE_TYPES_WITHOUT_A_SUBJECT)).toEqual([]);
@@ -411,5 +413,40 @@ describe('the address a page is served at', () => {
   it('refuses when the channel default is not the language the fixtures were seeded in', () => {
     expect(servingLanguage([en, pl], 'en-US')).toMatchObject({ refusal: expect.stringContaining('pl-PL') });
     expect(servingLanguage([], 'pl-PL')).toMatchObject({ refusal: expect.stringContaining('no default') });
+  });
+});
+
+describe('the hreflang links a page owes', () => {
+  const pl = { languageCode: 'pl-PL', prefix: 'pl', prefixed: true, isDefault: true };
+  const en = { languageCode: 'en-US', prefix: 'en', prefixed: true, isDefault: false };
+  const subject: FixtureSubject = {
+    kind: 'filterLandingPage',
+    segments: ['drills', 'czerwone'],
+    name: 'Czerwone wiertła',
+    languages: [
+      { languageCode: 'en-US', segments: ['drills', 'red'] },
+      { languageCode: 'pl-PL', segments: ['drills', 'czerwone'] },
+    ],
+  };
+
+  it('names each language at its own address, and the default one without a prefix', () => {
+    expect(expectedAlternatesOf('/c/[slug]/[landing]', subject, [pl, en])).toEqual({
+      'pl-PL': '/pl/c/drills/czerwone',
+      'en-US': '/en/c/drills/red',
+      'x-default': '/c/drills/czerwone',
+    });
+  });
+
+  it('leaves out a language the channel does not offer', () => {
+    expect(expectedAlternatesOf('/c/[slug]/[landing]', subject, [pl])).toEqual({
+      'pl-PL': '/pl/c/drills/czerwone',
+      'x-default': '/c/drills/czerwone',
+    });
+  });
+
+  it('expects nothing of a subject that names no languages', () => {
+    const plain = { kind: 'category', segments: ['drills'], name: 'Wiertła' } as const;
+    expect(expectedAlternatesOf('/c/[slug]', plain, [pl, en])).toBeNull();
+    expect(expectedAlternatesOf('/catalog', null, [pl, en])).toBeNull();
   });
 });

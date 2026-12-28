@@ -215,6 +215,67 @@ describe('CommandBus — afterCommit outbox rows (176 T040)', () => {
     expect(h.outboxRows().map((row) => row.hookModule)).toEqual(['acme_erp']);
   });
 
+  // Issue #2252 — an owner that answered `skipAudit` wrote nothing, so there is nothing to announce.
+  it('writes no row for a Command that wrote nothing, and still runs its beforeCommit hooks', async () => {
+    const h = makeHarness();
+    const seen: unknown[] = [];
+    h.registry.register('acme_erp', [
+      { id: 'notify-erp', on: WIDGET_CREATE, phase: 'afterCommit', handler: notify },
+      { id: 'look', on: WIDGET_CREATE, phase: 'beforeCommit', handler: ({ data }) => void seen.push(data) },
+    ]);
+    h.registry.seal(composition());
+    const outboxData = vi.fn(() => ({ organizationId: ORG_ID, status: 'active' }));
+
+    const result = await run(() =>
+      h.bus.run(createWidget({ outboxData, run: async () => ({ result: { id: 'w-1' }, skipAudit: true }) })),
+    );
+
+    expect(result).toEqual({ id: 'w-1' });
+    expect(seen).toEqual([{ id: 'w-1' }]);
+    expect(outboxData).not.toHaveBeenCalled();
+    expect(h.outboxRows()).toEqual([]);
+    expect(h.committedAudit).toEqual([]);
+    expect(h.wake.wake).not.toHaveBeenCalled();
+  });
+
+  it('writes the rows when a hook noted a write of its own, though the owner wrote nothing', async () => {
+    const h = makeHarness();
+    h.registry.register('acme_erp', [{ id: 'notify-erp', on: WIDGET_CREATE, phase: 'afterCommit', handler: notify }]);
+    h.registry.register('acme_crm', [
+      { id: 'write', on: WIDGET_CREATE, phase: 'beforeCommit', handler: (ctx) => ctx.noteAuditChanges(['x_acme_crm_ref']) },
+    ]);
+    h.registry.seal(composition());
+
+    await run(() => h.bus.run(createWidget({ run: async () => ({ result: { id: 'w-1' }, skipAudit: true }) })));
+
+    expect(h.outboxRows().map((row) => row.hookId)).toEqual(['notify-erp']);
+    expect(h.committedAudit).toHaveLength(1);
+  });
+
+  it('a child that wrote something is announced, though its parent wrote nothing of its own', async () => {
+    const h = makeHarness();
+    h.registry.register('acme_erp', [
+      { id: 'notify-widget', on: WIDGET_CREATE, phase: 'afterCommit', handler: notify },
+      { id: 'notify-part', on: PART_CREATE, phase: 'afterCommit', handler: notify },
+    ]);
+    h.registry.seal(composition());
+    const part = createWidget({ action: 'part.create', objectType: 'part', objectId: 'p-1' });
+
+    await run(() =>
+      h.bus.run(
+        createWidget({
+          run: async (ctx) => {
+            await ctx.run!(part);
+            return { result: { id: 'w-1' }, skipAudit: true };
+          },
+        }),
+      ),
+    );
+
+    expect(h.outboxRows().map((row) => row.hookId)).toEqual(['notify-part']);
+    expect(h.wake.wake).toHaveBeenCalledTimes(1);
+  });
+
   it('writes no row, asks for no outbox data and wakes nothing when no handler is present', async () => {
     const h = makeHarness({ present: () => false });
     h.registry.register('acme_erp', [{ id: 'notify-erp', on: WIDGET_CREATE, phase: 'afterCommit', handler: notify }]);

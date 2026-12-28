@@ -32,7 +32,7 @@ const state: {
   policy: { kind: 'none' },
   reachability: 'reachable',
   probes: 0,
-  identity: { kind: 'value', value: { code: 'retail', anonymousAccess: true, prefixDefaultLanguage: true, urlLanguages: [], urlLanguageAliases: [] } },
+  identity: { kind: 'value', value: { code: 'retail', anonymousAccess: true, prefixDefaultLanguage: true, urlLanguages: [], urlLanguageAliases: [], storefrontOrigin: null } },
 };
 
 vi.mock('../../lib/seo/crawler-policy', () => ({
@@ -80,7 +80,7 @@ beforeEach(() => {
   state.policy = { kind: 'none' };
   state.reachability = 'reachable';
   state.probes = 0;
-  state.identity = { kind: 'value', value: { code: 'retail', anonymousAccess: true, prefixDefaultLanguage: true, urlLanguages: [], urlLanguageAliases: [] } };
+  state.identity = { kind: 'value', value: { code: 'retail', anonymousAccess: true, prefixDefaultLanguage: true, urlLanguages: [], urlLanguageAliases: [], storefrontOrigin: null } };
   vi.mocked(readRobotsPolicy).mockClear();
 });
 
@@ -115,6 +115,28 @@ describe('a document', () => {
     // The client's own header is gone from what the render sees.
     expect(forwarded(response).has('x-robots-default')).toBe(false);
     expect(forwarded(response).get('x-pathname')).toBe('/cart');
+  });
+
+  /** Spec 218, `contracts/seo-listing-robots.md` §4: written or deleted on every request, as the directive is. */
+  it('hands the filtered-listings threshold to the render, never a client\u2019s own', async () => {
+    const client = { 'x-robots-filtered-listings': '1' };
+    state.policy = { kind: 'value', value: { index: true, follow: true, listings: { noindexFromFilterCount: 2 } } };
+    for (const path of ['/c/pumps', '/icons/icon-192.png']) {
+      const answer = await middleware(request(path, client));
+      expect(forwarded(answer).get('x-robots-filtered-listings'), path).toBe('2');
+      expect(answer.headers.has('X-Robots-Tag'), path).toBe(false);
+    }
+    for (const policy of [
+      { kind: 'none' },
+      { kind: 'unknown' },
+      { kind: 'value', value: { index: true, follow: true } },
+      { kind: 'value', value: { index: true, follow: true, listings: { noindexFromFilterCount: null } } },
+    ] as const) {
+      state.policy = policy;
+      for (const path of ['/c/pumps', '/icons/icon-192.png']) {
+        expect(forwarded(await middleware(request(path, client))).has('x-robots-filtered-listings'), path).toBe(false);
+      }
+    }
   });
 
   it('is asked about for the channel the request names', async () => {
@@ -214,7 +236,7 @@ describe.each([
 describe('a store closed to anonymous visitors', () => {
   const CLOSED: ChannelIdentityRead = {
     kind: 'value',
-    value: { code: 'trade', anonymousAccess: false, prefixDefaultLanguage: true, urlLanguages: [], urlLanguageAliases: [] },
+    value: { code: 'trade', anonymousAccess: false, prefixDefaultLanguage: true, urlLanguages: [], urlLanguageAliases: [], storefrontOrigin: null },
   };
 
   it.each(['/', '/catalog', '/p/pump', '/c/valves', '/cart', '/checkout', '/register-customer', '/compare'])(

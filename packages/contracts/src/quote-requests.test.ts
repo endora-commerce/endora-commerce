@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
 import {
   createQuoteRequestSchema,
   patchQuoteRequestSchema,
@@ -279,8 +279,19 @@ describe('quote request history — entries and response', () => {
     for (const kind of quoteRequestHistoryEntryKindSchema.options) {
       expect(quoteRequestHistoryEntrySchema.parse({ ...ENTRY, kind }).kind).toBe(kind);
     }
-    // 192 added `shared`; `specs/199-quote-request-parties/` added `parties_changed` and `parties_filled`.
-    expect(quoteRequestHistoryEntryKindSchema.options).toHaveLength(17);
+    // 192 added `shared`; `specs/199-quote-request-parties/` added `parties_changed` and `parties_filled`;
+    // `specs/219-quote-base-document/` added `derived_quote_created` (projected) and `superseded`.
+    expect(quoteRequestHistoryEntryKindSchema.options).toHaveLength(19);
+    expect(quoteRequestHistoryEntryKindSchema.options).toEqual(expect.arrayContaining(['derived_quote_created', 'superseded']));
+  });
+
+  it('219 — an entry may name its related quote, as its reader may see it', () => {
+    const related = { id: ID(40), businessId: 'Q-40', status: 'Superseded' };
+    expect(quoteRequestHistoryEntrySchema.parse({ ...ENTRY, kind: 'derived_quote_created', relatedQuote: related }).relatedQuote).toEqual(related);
+    expect(quoteRequestHistoryEntrySchema.parse({ ...ENTRY, kind: 'superseded', relatedQuote: null }).relatedQuote).toBeNull();
+    expect(quoteRequestHistoryEntrySchema.parse(ENTRY)).not.toHaveProperty('relatedQuote');
+    expect(quoteRequestHistoryEntrySchema.safeParse({ ...ENTRY, relatedQuote: { id: ID(40) } }).success).toBe(false);
+    expect(rfqEventTypeSchema.parse('superseded')).toBe('superseded');
   });
 
   it('refuses an unknown entry kind', () => {
@@ -1616,6 +1627,185 @@ describe('208 — the representative description and separators (contracts/quote
     expect(quoteRequestDocumentDataSchema.shape.separators.parse(undefined)).toEqual([]);
     const separators = [{ id: S1, title: 'Lighting', groupId: null, lineIndex: 0, ordinal: 0 }];
     expect(quoteRequestDocumentDataSchema.shape.separators.parse(separators)).toEqual(separators);
+  });
+});
+
+describe('219 — the base-document chain (contracts/admin-api.md §1–§5, events-and-ports.md §1, §4)', () => {
+  const A = '0b8f5f0e-2a0e-4f55-8a53-0f3f7cbe0a01';
+  const ORG = '6a3b1e9d-0c1f-4a8e-9a2d-4b7f0c5d2e02';
+  const ACCOUNT = '7c4d2f0e-1d2a-4b9f-8a3e-5c8f1d6e3f03';
+  const LINE = '8d5e3a1f-2e3b-4caf-9b4f-6d9a2e7f4a04';
+  const PRODUCT = '9e6f4b2a-3f4c-4dbf-8c5a-7eab3f8a5b05';
+  const CREATE = { organizationId: ORG, customerAccountId: ACCOUNT, items: [{ productId: PRODUCT, quantity: 2 }] };
+
+  it('Superseded is a status, and it is not open', () => {
+    expect(qr.rfqStatusSchema.parse('Superseded')).toBe('Superseded');
+    expect(qr.OPEN_QUOTE_REQUEST_STATUSES).not.toContain('Superseded');
+    expect([...qr.OPEN_QUOTE_REQUEST_STATUSES].sort()).toEqual(['Approved', 'Created from admin', 'Pending']);
+    const status: qr.QuoteRequestStatus = 'Superseded';
+    expect(qr.rfqStatusSchema.options).toContain(status);
+  });
+
+  it('a related quote is an id, a number and a status, and nothing else', () => {
+    const related = { id: A, businessId: 'Q-2026-0001', status: 'Pending' };
+    expect(qr.relatedQuoteSchema.parse(related)).toEqual(related);
+    expect(qr.relatedQuoteSchema.safeParse({ ...related, status: 'Open' }).success).toBe(false);
+    expect(qr.relatedQuoteSchema.safeParse({ ...related, organizationId: ORG }).success).toBe(false);
+    expect(qr.relatedQuoteSchema.safeParse({ id: A, status: 'Pending' }).success).toBe(false);
+  });
+
+  it('the admin create takes a base, its choice and a base line per line', () => {
+    const parsed = adminCreateQuoteRequestSchema.parse({
+      ...CREATE,
+      baseQuoteRequestId: A.toUpperCase(),
+      baseQuoteOnShare: 'keep_open',
+      items: [{ productId: PRODUCT, quantity: 2, baseLineId: LINE.toUpperCase() }],
+    });
+    expect(parsed.baseQuoteRequestId).toBe(A);
+    expect(parsed.baseQuoteOnShare).toBe('keep_open');
+    expect(parsed.items[0]!.baseLineId).toBe(LINE);
+    for (const onShare of ['close', 'keep_open']) {
+      expect(adminCreateQuoteRequestSchema.safeParse({ ...CREATE, baseQuoteRequestId: A, baseQuoteOnShare: onShare }).success).toBe(true);
+    }
+    expect(adminCreateQuoteRequestSchema.safeParse({ ...CREATE, baseQuoteRequestId: A }).success).toBe(true);
+    expect(adminCreateQuoteRequestSchema.safeParse({ ...CREATE, baseQuoteRequestId: A, baseQuoteOnShare: 'open' }).success).toBe(false);
+    expect(adminCreateQuoteRequestSchema.safeParse({ ...CREATE, baseQuoteRequestId: 'not-a-uuid' }).success).toBe(false);
+    expect(
+      adminCreateQuoteRequestSchema.safeParse({ ...CREATE, items: [{ productId: PRODUCT, quantity: 1, baseLineId: 'x' }] }).success,
+    ).toBe(false);
+  });
+
+  it('a choice without a base is refused', () => {
+    expect(adminCreateQuoteRequestSchema.safeParse({ ...CREATE, baseQuoteOnShare: 'close' }).success).toBe(false);
+    expect(adminCreateQuoteRequestSchema.safeParse({ ...CREATE, baseQuoteOnShare: 'keep_open' }).success).toBe(false);
+  });
+
+  it('the share body takes the base status the confirmation showed, and stays strict', () => {
+    expect(adminShareQuoteRequestSchema.parse({})).toEqual({});
+    expect(adminShareQuoteRequestSchema.parse({ confirmedBaseQuoteStatus: 'Approved' })).toEqual({ confirmedBaseQuoteStatus: 'Approved' });
+    expect(adminShareQuoteRequestSchema.safeParse({ confirmedBaseQuoteStatus: 'Accepted' }).success).toBe(false);
+    expect(adminShareQuoteRequestSchema.safeParse({ confirmedBaseQuoteStatus: 'Pending', notify: false }).success).toBe(false);
+  });
+
+  it('the choice body is strict and names one of two values', () => {
+    expect(qr.adminSetBaseQuoteChoiceSchema.parse({ onShare: 'close' })).toEqual({ onShare: 'close' });
+    expect(qr.adminSetBaseQuoteChoiceSchema.parse({ onShare: 'keep_open' })).toEqual({ onShare: 'keep_open' });
+    expect(qr.adminSetBaseQuoteChoiceSchema.safeParse({}).success).toBe(false);
+    expect(qr.adminSetBaseQuoteChoiceSchema.safeParse({ onShare: null }).success).toBe(false);
+    expect(qr.adminSetBaseQuoteChoiceSchema.safeParse({ onShare: 'close', baseQuoteRequestId: A }).success).toBe(false);
+    expect(qr.BASE_QUOTE_ON_SHARE_VALUES).toEqual(['close', 'keep_open']);
+  });
+
+  const DRAFT_LINE = {
+    baseLineId: LINE,
+    productId: PRODUCT,
+    productName: 'Bolt M8',
+    variantId: null,
+    variantLabel: null,
+    packagingUnitName: 'Box',
+    packagingUnitBaseQuantity: 10,
+    quantity: 3,
+    agreedUnitPrice: 12.5,
+    lineNote: 'North wing',
+    lineDescription: null,
+    groupKey: 'g1',
+  };
+  const DRAFT = {
+    baseQuote: { id: A, businessId: 'Q-2026-0001', status: 'Approved' },
+    organizationId: ORG,
+    customerAccountId: null,
+    payerOrganizationId: null,
+    salesChannelId: null,
+    currency: 'PLN',
+    headerNote: null,
+    customFieldValues: { colour: 'red' },
+    groups: [{ key: 'g1', name: 'Ground floor' }],
+    lines: [DRAFT_LINE],
+    separators: [{ title: 'Lighting', groupKey: 'g1', lineIndex: 0 }],
+    leftOutLines: [{ productName: 'Gone', variantLabel: null }],
+    baseQuoteOnShareDefault: 'close',
+  };
+
+  it('the derivation draft carries the prefill, and a closed base offers no choice', () => {
+    expect(qr.adminQuoteRequestDerivationDraftSchema.parse(DRAFT)).toEqual(DRAFT);
+    expect(qr.adminQuoteRequestDerivationDraftSchema.parse({ ...DRAFT, baseQuoteOnShareDefault: null }).baseQuoteOnShareDefault).toBeNull();
+    expect(qr.adminQuoteRequestDerivationDraftSchema.safeParse({ ...DRAFT, baseQuoteOnShareDefault: 'open' }).success).toBe(false);
+    expect(qr.adminQuoteRequestDerivationDraftSchema.safeParse({ ...DRAFT, lines: [{ ...DRAFT_LINE, agreedUnitPrice: null }] }).success).toBe(true);
+  });
+
+  it('the derivation draft never carries a proposed price or a validity, not even as null', () => {
+    const line = qr.adminQuoteRequestDerivationDraftSchema.shape.lines.element;
+    expect(Object.keys(line.shape)).not.toContain('desiredUnitPrice');
+    expect(qr.adminQuoteRequestDerivationDraftSchema.safeParse({ ...DRAFT, lines: [{ ...DRAFT_LINE, desiredUnitPrice: null }] }).success).toBe(
+      false,
+    );
+    expect(qr.adminQuoteRequestDerivationDraftSchema.safeParse({ ...DRAFT, expiresAt: null }).success).toBe(false);
+    expect(qr.adminQuoteRequestDerivationDraftSchema.safeParse({ ...DRAFT, expiresInDays: 30 }).success).toBe(false);
+  });
+
+  it('rfq.created_by_admin.v1 names the base when there is one', () => {
+    const withoutBase = { rfqId: A, organizationId: ORG, adminUserId: null, origin: null } satisfies qr.RfqCreatedByAdminEventPayload;
+    const withBase = { ...withoutBase, baseQuoteRequestId: LINE } satisfies qr.RfqCreatedByAdminEventPayload;
+    expectTypeOf<qr.RfqCreatedByAdminEventPayload['baseQuoteRequestId']>().toEqualTypeOf<string | undefined>();
+    expect(withoutBase).not.toHaveProperty('baseQuoteRequestId');
+    expect(withBase.baseQuoteRequestId).toBe(LINE);
+  });
+});
+
+describe('219 — the chain on the quote replies (admin-api.md §5, customer-api.md §1; T011)', () => {
+  const REPLY = {
+    id: ID(10),
+    businessId: 'Q-1',
+    organizationId: ID(11),
+    customerAccountId: ID(12),
+    status: 'Superseded',
+    awaitingCustomerRevisionAcceptance: false,
+    currentRevisionNumber: 1,
+    lastCustomerSeenRevisionNumber: 1,
+    headerNote: null,
+    cancellationReason: null,
+    items: [],
+    events: [],
+    comparisonAgainstLastSeen: null,
+    submittedAt: null,
+    approvedAt: null,
+    canceledAt: null,
+    completedAt: null,
+    expiredAt: null,
+    expiresAt: null,
+    convertedOrderId: null,
+    createdAt: AT,
+    updatedAt: AT,
+    version: 2,
+  };
+  const RELATED = { id: ID(13), businessId: 'Q-2', status: 'Pending' };
+
+  it('a reply written before the feature still parses', () => {
+    const parsed = quoteRequestSchema.parse(REPLY);
+    expect(parsed).not.toHaveProperty('baseQuote');
+    expect(parsed).not.toHaveProperty('derivedQuotes');
+  });
+
+  it('the customer reply: the base and the derived quotes, nothing else', () => {
+    const parsed = quoteRequestSchema.parse({ ...REPLY, baseQuote: RELATED, derivedQuotes: [RELATED] });
+    expect(parsed.baseQuote).toEqual(RELATED);
+    expect(parsed.derivedQuotes).toEqual([RELATED]);
+    expect(quoteRequestSchema.safeParse({ ...REPLY, baseQuote: { ...RELATED, organizationId: ID(11) } }).success).toBe(false);
+  });
+
+  it('the admin reply: the two out-of-reach flags, the choice and the closing moment', () => {
+    const parsed = quoteRequestSchema.parse({
+      ...REPLY,
+      baseQuote: null,
+      baseQuoteOutOfReach: true,
+      derivedQuotes: [],
+      derivedQuotesOutOfReach: true,
+      baseQuoteOnShare: null,
+      supersededAt: AT,
+    });
+    expect(parsed).toMatchObject({ baseQuoteOutOfReach: true, derivedQuotesOutOfReach: true, baseQuoteOnShare: null, supersededAt: AT });
+    expect(quoteRequestSchema.safeParse({ ...REPLY, derivedQuotesOutOfReach: 2 }).success).toBe(false);
+    expect(quoteRequestSchema.safeParse({ ...REPLY, baseQuoteOnShare: 'open' }).success).toBe(false);
   });
 });
 

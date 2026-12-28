@@ -114,7 +114,6 @@ describe.each(['en', 'pl'] as const)('customer history panel labels (%s)', (lang
             isDefault: false,
           },
         ],
-        personal: [],
       },
     });
     render(language, <AddressesPanel customerId={CUSTOMER_ID} onChanged={(): void => undefined} />);

@@ -36,6 +36,8 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 | `orders` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `organizations` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
 | `sales_channels` | tak | ten moduł instaluje się i migruje po nim, a operator nie może go wyłączyć, dopóki ten moduł działa |
+| `delivery_methods` | nie | degrades-without `deliveryMethodReadPort` — edytor reguł nie ma metod dostawy do wyboru |
+| `payment_methods` | nie | degrades-without `paymentMethodReadPort` — edytor reguł nie ma metod płatności do wyboru |
 
 ## Uprawnienia
 

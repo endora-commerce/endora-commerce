@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type {
   CustomerAccountRecord,
@@ -13,13 +13,14 @@ import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { EmailVerificationToken } from '../entities/email-verification-token.entity.js';
 import { Organization } from '../entities/organization.entity.js';
 import { OrganizationTaxIdValidation } from '../entities/organization-tax-id-validation.entity.js';
+import { startTaxIdRetry } from '../registry-lookup/retry-schedule.js';
 import type { RegistrationValidationRow } from '../registry-lookup/registration-snapshot.js';
 import { ORGANIZATION_CREATED_FIELDS, presentFields } from '../services/organization-audit-state.js';
 import { toOrganizationRecord } from '../services/organization-details-port.js';
 import { predefinedRoleIdOn } from '../services/organization-role-store.js';
-import { organizationWriteError, taxIdExistsRefusal } from '../services/organization-write.js';
+import { assertTaxIdAcceptable, organizationWriteError, taxIdExistsRefusal } from '../services/organization-write.js';
 import { TaxIdLookupService } from '../services/tax-id-lookup-service.js';
-import type { OrganizationEventBus } from '../services/registration-service.js';
+import { newVerificationToken } from '../services/verification-token.js';
 
 /**
  * `organization.register` — a business registers on the storefront
@@ -51,8 +52,8 @@ import type { OrganizationEventBus } from '../services/registration-service.js';
  * (`specs/177-tax-id-scope/` research R-6, R-15).
  *
  * `organization.registered.v1` is this Command's event; `customer_account.created.v1`
- * is emitted from its run into the bus's event scope. Both dispatch once, after
- * the commit, and never after a rollback.
+ * is its child's, `customer_account.create`. Both dispatch once, after the
+ * commit, and never after a rollback.
  *
  * Audit state (`specs/conventions/audit-state.md`, D-288, O-2): names, never
  * values — the status code, the names of the fields the Organization was
@@ -62,7 +63,6 @@ import type { OrganizationEventBus } from '../services/registration-service.js';
  * the raw verification token, which only the result carries.
  */
 export interface RegisterOrganizationCommandDeps {
-  events: OrganizationEventBus;
   /**
    * The buyer-self-service grant of `organization.register`
    * (`specs/189-command-middleware/` D-296.14), from this module's
@@ -141,6 +141,11 @@ export function makeRegisterOrganizationCommand(
       status: result.organization.status,
     }),
     run: async (ctx) => {
+      // Issue #3292 — before anything is read or written.
+      assertTaxIdAcceptable(
+        { taxId: request.organization.taxId, country: request.organization.registeredAddress.country },
+        'organization.taxId',
+      );
       const { em } = ctx;
       if (!ctx.run) throw new Error('organization.register runs its account as a child Command; run it on the bus.');
       // `specs/177-tax-id-scope/` FR-024 — through the one tax-ID lookup, on this
@@ -161,6 +166,7 @@ export function makeRegisterOrganizationCommand(
           country: request.organization.registeredAddress.country,
         },
         customFieldValues: input.customFieldValues.organization,
+        registeredSalesChannelId: input.salesChannelId,
       });
       try {
         await em.persist(organization).flush();
@@ -186,26 +192,17 @@ export function makeRegisterOrganizationCommand(
 
       if (input.lookupRow) await persistLookupRow(em, organization, input.lookupRow);
 
-      const verificationToken = randomBytes(32).toString('base64url');
+      const verification = newVerificationToken(customerAccount.email);
       const token = em.create(EmailVerificationToken, {
         customerAccountId: customerAccount.id,
-        tokenHash: createHash('sha256').update(verificationToken, 'utf8').digest('hex'),
+        tokenHash: verification.tokenHash,
+        recipientProof: verification.recipientProof,
         expiresAt: new Date(Date.now() + TOKEN_TTL_HOURS * 60 * 60 * 1_000),
       });
       await em.persist(token).flush();
 
-      // Into the bus's event scope: dispatched on commit, dropped on rollback.
-      // The same event `emitCustomerAccountCreated` sends from the other
-      // creation paths.
-      deps.events.emit('customer_account.created.v1', {
-        eventId: randomUUID(),
-        occurredAt: new Date().toISOString(),
-        customerAccountId: customerAccount.id,
-        organizationId: organization.id,
-      });
-
       return {
-        result: { organization, customerAccount, verificationToken },
+        result: { organization, customerAccount, verificationToken: verification.rawToken },
         before: null,
         after: {
           status: organization.status,
@@ -263,9 +260,13 @@ async function persistLookupRow(
         registryDetails: row.registryDetails,
         submittedValues: row.submittedValues,
       });
-      organization.vatValidatedAt = new Date();
+      const now = new Date();
+      organization.vatValidatedAt = now;
       organization.vatValidationProvider = row.provider;
       organization.vatValidationOutcome = row.outcome;
+      if (row.outcome === 'deferred') {
+        startTaxIdRetry(organization, { errorKind: row.errorKind, plSources: row.registryDetails.plSources }, now);
+      }
       await em.flush();
     },
   );

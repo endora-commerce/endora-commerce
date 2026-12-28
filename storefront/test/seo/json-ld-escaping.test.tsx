@@ -4,7 +4,6 @@ import { describe, expect, it } from 'vitest';
 import { renderToString } from 'react-dom/server';
 import { Breadcrumbs } from '../../components/Breadcrumbs';
 import { JsonLd } from '../../lib/seo/JsonLd';
-import { absoluteUrl } from '../../lib/seo/site-url';
 
 const STOREFRONT_ROOT = join(__dirname, '..', '..');
 const SCANNED = ['app', 'components', 'lib'];
@@ -32,7 +31,7 @@ describe('structured data blocks', () => {
 
   it('breadcrumb labels and links are escaped inside the BreadcrumbList block', () => {
     const html = renderToString(
-      <Breadcrumbs locale="en-US"
+      <Breadcrumbs locale="en-US" origin="http://vip.localhost:3000/"
         crumbs={[
           { href: '/', label: 'Home' },
           { href: '/p/x</script><script>alert(1)</script>', label: '</script><img src=x onerror=alert(1)>' },
@@ -44,9 +43,12 @@ describe('structured data blocks', () => {
     expect(script![1]).not.toContain('<');
     const parsed = JSON.parse(script![1]!) as { itemListElement: Array<{ name: string; item: string }> };
     expect(parsed.itemListElement[1]!.name).toBe('</script><img src=x onerror=alert(1)>');
-    // Feature 163 (T082): the item is absolute now (`absoluteUrl`), so the
+    // Feature 163 (T082): the item is absolute now, on the page's origin, so the
     // path arrives percent-encoded — still never a raw `<` inside the block.
-    expect(parsed.itemListElement[1]!.item).toBe(absoluteUrl('/p/x</script><script>alert(1)</script>'));
+    expect(parsed.itemListElement[1]!.item).toBe(
+      new URL('/p/x</script><script>alert(1)</script>', 'http://vip.localhost:3000/').toString(),
+    );
+    expect(parsed.itemListElement[1]!.item.startsWith('http://vip.localhost:3000/')).toBe(true);
     expect(parsed.itemListElement[1]!.item).not.toContain('<');
   });
 

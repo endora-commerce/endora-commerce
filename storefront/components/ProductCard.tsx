@@ -10,16 +10,10 @@ import { QuoteRequestCta } from './pricing/QuoteRequestCta';
 import { ProductCardActions } from './ProductCardActions';
 import type { PriceDisplay } from '../lib/api/pricing';
 import { toAbsoluteAssetUrl } from '../lib/asset-url';
-import { publicApiBaseUrl } from '../lib/env.mjs';
 import { LocalizedLink } from '../lib/i18n/localized-link';
 import type { ModuleActionPresence } from '../lib/module-action-presence';
-
-// Handed to the client `<ProductCardActions>` (shopping-list heart + add to
-// cart), which fetches from the browser — so it must be the public,
-// build-time-baked `NEXT_PUBLIC_API_BASE_URL`, never the server-only
-// `BACKEND_BASE_URL` (internal `http://backend:3001`) that triggers a Mixed
-// Content block over HTTPS.
-const CARD_API_BASE = publicApiBaseUrl();
+import type { ProductRatings } from '../lib/reviews/product-reviews-read';
+import { ProductRating } from './reviews/RatingSummary';
 
 /**
  * Industria-themed product card. Renders the brand/SKU strip, name,
@@ -68,6 +62,8 @@ export function ProductCard(props: {
    * does. Resolved by the server page from `getServerContext().modules`.
    */
   presence: ModuleActionPresence;
+  /** The product's average rating, as a link to its reviews; nothing is shown without one. */
+  rating?: ProductRatings[string] | undefined;
 }): ReactNode {
   const { product, locale, stock, resolved, presence } = props;
   // Issue #852 — the product's own rate for this buyer, as the catalogue read
@@ -129,13 +125,12 @@ export function ProductCard(props: {
             {product.name}
           </h3>
         </LocalizedLink>
+        {props.rating ? <ProductRating rating={props.rating} href={`/p/${product.slug}#reviews`} locale={locale} t={t} /> : null}
         <div className="mt-auto flex items-end justify-between gap-2 border-t border-line pt-[10px]">
           <div>{renderPriceSlot({ product, locale, resolved, t, vatRate, quoteRequests: presence.quoteRequests })}</div>
           {stockNode}
         </div>
         <ProductCardActions
-          apiBase={CARD_API_BASE}
-          salesChannelCode={props.salesChannelCode}
           productId={product.id}
           productSlug={product.slug}
           productName={product.name}
@@ -194,6 +189,29 @@ function renderPriceSlot(args: {
           variant="card"
           listLabel={t('product.listPrice')}
           yourPriceLabel={t('product.yourPrice')}
+        />
+      </>
+    );
+  }
+
+  // A listing hands no `resolved`; on a store that shows gross prices the card then renders the
+  // product's own resolution through the block the product page uses, so both show the same amount.
+  // The other modes keep the two lines below.
+  const own = product.resolvedPrice;
+  if (own?.displayMode === 'gross_only' && own.basePrice) {
+    return (
+      <>
+        <div className="industria-product-card__price__from">
+          {product.priceVariesByVariant ? t('product.priceFromVariants') : t('commerce.productCard.fromPerPiece')}
+        </div>
+        <BaseSalePriceBlock
+          basePrice={own.basePrice}
+          salePrice={own.salePrice}
+          listPrice={own.listPrice ?? null}
+          displayMode={own.displayMode}
+          locale={locale}
+          vatRate={vatRate}
+          variant="listing"
         />
       </>
     );

@@ -14,6 +14,10 @@ export const INVOICES_SETTING_CODES = {
   SELLER_TAX_ID: 'invoices.seller.tax_id',
   SELLER_COMPANY_DATA: 'invoices.seller.company_data',
   AUTO_ISSUE_TRIGGER_STATUS: 'invoices.auto_issue.trigger_status',
+  /** Issue #2556 — the language a document is issued in first; the buyer's is printed beside it. */
+  PRIMARY_LANGUAGE: 'invoices.primary_language',
+  /** Issue #3448 — whether placing an order to be paid by transfer issues its proforma. */
+  PROFORMA_ISSUE_ON_ORDER: 'invoices.proforma.issue_on_order',
   EMAIL_SEND_ON_ISSUE: 'invoices.email.send_on_issue',
   EMAIL_DELIVERY_MODE: 'invoices.email.delivery_mode',
   NUMBERING_INVOICE_PATTERN: 'invoices.numbering.invoice.pattern',
@@ -66,9 +70,28 @@ export const invoicesSettingsManifest = defineModuleSettingsManifest({
       defaultValue: '',
     },
     {
+      code: INVOICES_SETTING_CODES.PROFORMA_ISSUE_ON_ORDER,
+      name: 'Proforma for bank transfer orders',
+      description: "Placing an order to be paid by transfer issues its proforma and uses a number. Fill in the seller's account first.",
+      groupCode: 'invoices',
+      valueType: 'boolean',
+      defaultValue: false,
+    },
+    {
+      code: INVOICES_SETTING_CODES.PRIMARY_LANGUAGE,
+      name: 'Primary language of invoices',
+      description:
+        "The language of your accounting and KSeF. The order's language is printed beside it when that is another one.",
+      groupCode: 'invoices',
+      valueType: 'string',
+      defaultValue: 'pl-PL',
+      enumOptions: ['pl-PL', 'en-US'],
+    },
+    {
       code: INVOICES_SETTING_CODES.EMAIL_SEND_ON_ISSUE,
       name: 'Email invoice on issue',
-      description: 'When enabled, the invoice is emailed to the customer automatically once issued.',
+      description:
+        'When enabled, an invoice, a correction or a debit note is emailed to the customer automatically once issued.',
       groupCode: 'invoices',
       valueType: 'boolean',
       defaultValue: false,
@@ -244,6 +267,22 @@ export const manifest = defineModuleManifest({
       reason:
         'InvoiceService.issue issues, straight after an order\'s first VAT invoice, the corrective invoices of the complaints settled before it (issue #2754), through the returns module.',
     },
+    {
+      moduleId: 'returns',
+      name: 'unfinishedSettlementReadPort',
+      kind: 'degrades-without',
+      whenAbsent: 'A VAT invoice is issued without asking whether a return of the order is still being settled: no return can be.',
+      reason:
+        'InvoiceService.issue refuses, and automatic issuing defers, the first VAT invoice of an order with a return whose settlement was started and not finished (issue #2903), which the returns module knows.',
+    },
+    {
+      moduleId: 'related_payers',
+      name: 'paidOrderRecipientsPort',
+      kind: 'degrades-without',
+      whenAbsent: 'The invoice e-mail of an order another organization pays for goes to the buyer alone.',
+      reason:
+        'InvoiceEmailDispatcher sends the invoice also to the payer\'s members who see the orders it pays for (issue #3387), which the related_payers module knows.',
+    },
   ],
   settings: invoicesSettingsManifest,
   i18n: { bundlesDir: 'i18n' },
@@ -260,6 +299,44 @@ export const manifest = defineModuleManifest({
         { key: 'invoice.currency', label: 'Currency', sampleValue: 'PLN' },
         { key: 'order.businessId', label: 'Order number', sampleValue: 'ORD-1042' },
         { key: 'invoice.downloadUrl', label: 'Download link', sampleValue: 'https://shop.example.com/orders/…' },
+      ],
+    },
+    // Issue #3284 — sent under the same setting as the invoice.
+    {
+      code: 'invoice_correction_issued',
+      name: 'Corrective invoice issued',
+      group: 'invoices',
+      variables: [
+        { key: 'invoice.number', label: 'Corrective invoice number', sampleValue: 'FK 3/2026' },
+        { key: 'invoice.total', label: 'Corrected amount', sampleValue: '14.13' },
+        { key: 'invoice.currency', label: 'Currency', sampleValue: 'PLN' },
+        { key: 'order.businessId', label: 'Order number', sampleValue: 'ORD-1042' },
+        { key: 'invoice.downloadUrl', label: 'Download link', sampleValue: 'https://shop.example.com/orders/…' },
+      ],
+    },
+    {
+      code: 'debit_note_issued',
+      name: 'Debit note issued',
+      group: 'invoices',
+      variables: [
+        { key: 'debitNote.number', label: 'Debit note number', sampleValue: 'NK 1/2026' },
+        { key: 'debitNote.total', label: 'Debit note total', sampleValue: '2.00' },
+        { key: 'debitNote.currency', label: 'Currency', sampleValue: 'PLN' },
+        { key: 'order.businessId', label: 'Order number', sampleValue: 'ORD-1042' },
+        { key: 'debitNote.downloadUrl', label: 'Link to the return', sampleValue: 'https://shop.example.com/returns/…' },
+      ],
+    },
+    // Issue #3459 — a proforma is a request for payment and has a template of its own.
+    {
+      code: 'proforma_issued',
+      name: 'Proforma issued',
+      group: 'invoices',
+      variables: [
+        { key: 'proforma.number', label: 'Proforma number', sampleValue: 'PF 26/2026' },
+        { key: 'proforma.total', label: 'Proforma total', sampleValue: '6648.15' },
+        { key: 'proforma.currency', label: 'Currency', sampleValue: 'PLN' },
+        { key: 'order.businessId', label: 'Order number', sampleValue: 'ORD-1042' },
+        { key: 'proforma.orderUrl', label: 'Order page link', sampleValue: 'https://shop.example.com/orders/…' },
       ],
     },
   ],
@@ -348,6 +425,10 @@ export const manifest = defineModuleManifest({
     // refuses to invoice an order refunded in full before it was invoiced. No
     // `details`, so no token.
     { code: 'INVOICE_ORDER_REFUNDED' },
+    // Minted by issue #2903 — the first VAT invoice of an order waits for a
+    // return whose settlement was started and not finished. One reason, so no
+    // token; `details.reference` names the return.
+    { code: 'INVOICE_RETURN_UNFINISHED' },
     // Issue #633 (#86) — business refusals of issuance and correction that were
     // `VALIDATION_FAILED` with an English sentence. `seller-settings.ts` raises
     // the first; `corrective-invoice.ts` the four correction refusals, which
@@ -366,6 +447,13 @@ export const manifest = defineModuleManifest({
     // Issue #2787 (PR 3) — `debit-note-service.ts` refuses a debit note with
     // no line or no amount. Its `details` carry `returnCaseId`, no token.
     { code: 'DEBIT_NOTE_EMPTY' },
+    // Issue #2903 — the same service refuses a note asked again for a case
+    // with other amounts than the note issued for it states. No token.
+    { code: 'DEBIT_NOTE_AMOUNT_CHANGED' },
+    // Issue #3448 — `invoice-service.ts` refuses a second proforma, naming the
+    // issued one's number, and a proforma for a cancelled order. No token.
+    { code: 'PROFORMA_ALREADY_ISSUED' },
+    { code: 'PROFORMA_ORDER_CANCELLED' },
   ],
   actions: [
     {

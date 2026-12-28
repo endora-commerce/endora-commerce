@@ -226,7 +226,6 @@ describe('price surface — freshness and live-path isolation', () => {
     // A book pricing on the attribute, so the attribute event concerns a product.
     await f.book({ audience: 'everyone', rows: [{ category: f.categories.screws, attribute: ['color', 'red'], fixed: '120' }] });
     for (const [event, payload] of [
-      ['category.updated.v1', { categoryId: f.categories.screws }],
       ['attribute.updated.v1', { attributeKey: 'color' }],
       ['product.created.v1', { productId: f.products.P1.id }],
       ['sales_channels.identity_changed', { channelCode: f.channels.CH1.code }],

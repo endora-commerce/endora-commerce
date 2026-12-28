@@ -11,10 +11,13 @@ import { tForLocale } from '../../../lib/i18n/messages';
 export function BlogCategoryPage({
   payload,
   locale,
+  origin,
 }: {
   payload: BlogBySlugCategoryResponse;
   /** The page language, for the page's own words and the cards' dates. */
   locale: string;
+  /** The page's origin (`pageOrigin()`), for the trail's structured data. */
+  origin: string;
 }): ReactNode {
   const t = tForLocale(locale);
   const { category, posts } = payload;
@@ -25,7 +28,7 @@ export function BlogCategoryPage({
 
   return (
     <div className="space-y-8">
-      <Breadcrumbs locale={locale}
+      <Breadcrumbs locale={locale} origin={origin}
         crumbs={category.breadcrumb.map((c) => ({ href: c.url, label: c.name }))}
       />
 

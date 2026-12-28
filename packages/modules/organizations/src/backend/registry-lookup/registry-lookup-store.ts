@@ -18,6 +18,7 @@ import {
   ANSWER_TTL_SECONDS,
   REGISTRY_BUDGETS,
   REGISTRY_LOOKUP_REDIS_PREFIX,
+  RETRY_BUDGET_SHARE,
   TICKET_TTL_SECONDS,
   type RegistryBudget,
 } from './limits.js';
@@ -228,6 +229,31 @@ export class RegistryLookupStore {
       if (used === 1) await this.redis.expire(key, window.ttlSeconds);
       return used <= this.budgets[provider].limit;
     });
+  }
+
+  /**
+   * The same for an automatic retry (issue #1878), which may take
+   * {@link RETRY_BUDGET_SHARE} of the budget and counts towards the whole.
+   * Refused: when the window ends, and the next one can be drawn on.
+   */
+  async consumeRetryBudget(provider: RegistryProvider): Promise<{ ok: true } | { ok: false; until: Date }> {
+    const window = budgetWindow(provider, this.now(), this.budgets);
+    const key = `${REGISTRY_LOOKUP_REDIS_PREFIX}budget-retry:${provider}:${window.id}`;
+    const share = Math.floor(this.budgets[provider].limit * RETRY_BUDGET_SHARE);
+    const within = await this.attempt('consumeRetryBudget', async () => {
+      const used = await this.redis.incr(key);
+      if (used === 1) await this.redis.expire(key, window.ttlSeconds);
+      return used <= share;
+    });
+    if (within && (await this.consumeBudget(provider))) return { ok: true };
+    return { ok: false, until: this.budgetWindowEnd(provider) };
+  }
+
+  /** When the registry's current budget window ends: the hour, or the White List's Warsaw day. */
+  budgetWindowEnd(provider: RegistryProvider): Date {
+    const at = this.now();
+    // The counter outlives its window by an hour (`budgetWindow`).
+    return new Date(at + (budgetWindow(provider, at, this.budgets).ttlSeconds - 3600) * 1000);
   }
 }
 

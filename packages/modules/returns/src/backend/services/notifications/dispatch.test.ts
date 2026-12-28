@@ -38,7 +38,10 @@ function harness(
     send?: (input: TransactionalEmailSendInput) => Promise<TransactionalSendOutcome>;
     present?: boolean;
     adminBaseUrl?: string | null;
+    filerLanguage?: DispatchDeps['filerLanguage'];
     customerEmail?: string | null;
+    debitNoteEmail?: DispatchDeps['debitNoteEmail'];
+    guestVerification?: Awaited<ReturnType<DispatchDeps['store']['loadGuestVerification']>>;
     comment?: { id: string; returnCaseId: string; body: string; isCustomerVisible: boolean; notifyCustomer: boolean } | null;
   } = {},
 ) {
@@ -64,7 +67,7 @@ function harness(
           ? { id: COMMENT_ID, returnCaseId: CASE_ID, body: 'Your parcel arrived.', isCustomerVisible: true, notifyCustomer: true }
           : opts.comment,
       ),
-      loadGuestVerification: vi.fn(async () => null),
+      loadGuestVerification: vi.fn(async () => opts.guestVerification ?? null),
       loadStatus: vi.fn(async (code: string) =>
         code === 'received' ? { code, name: { en: 'Received', pl: 'Odebrane' }, defaultName: 'Received' } : null,
       ),
@@ -87,14 +90,16 @@ function harness(
     },
     organizations: { findById: vi.fn(async () => ({ id: ORGANIZATION_ID, name: 'Acme' }) as never) },
     language: async () => 'pl-PL',
+    filerLanguage: opts.filerLanguage ?? (async () => 'pl-PL'),
     // Issue #2457 — the kind label from this module's own bundles.
     bundle: async (key: string, language: string) =>
       ((language === 'pl' ? pl : en) as Record<string, string>)[key] ?? `returns.${key}`,
     timeZone: async () => 'Europe/Warsaw',
     newCaseRecipients: async () => ({ recipients: ['a@shop.example', 'b@shop.example'], invalid: ['not-an-address'] }),
     bell,
+    debitNoteEmail: vi.fn(opts.debitNoteEmail ?? (async () => true)),
     guestLinks: { verificationToken: (id: string) => `sealed-${id}`, trackingToken: (id: string, v: number) => `track-${id}-${v}` },
-    storefrontBaseUrl: 'https://shop.example',
+    storefrontOrigin: async (salesChannelId) => (salesChannelId === 'ch-2' ? 'https://second.example' : 'https://shop.example'),
     adminBaseUrl: opts.adminBaseUrl === undefined ? 'https://admin.example' : opts.adminBaseUrl,
     log,
   };
@@ -140,6 +145,18 @@ describe('case_submitted', () => {
     expect(bell.announceNewCase).toHaveBeenCalledTimes(1);
     expect(report.bell).toEqual({ status: 'recorded', adminUserIds: ['a1'] });
     expect(report.messages).toContainEqual({ code: 'return_new_case', recipient: 'shop', status: 'invalid_recipient' });
+  });
+
+  it('writes the shop’s copy in the channel language and the filer’s in the filer’s (issue #3346)', async () => {
+    const { dispatch, sent } = harness({ filerLanguage: async () => 'en-US' });
+    await dispatch.dispatch({ kind: 'case_submitted', returnCaseId: CASE_ID });
+    await dispatch.dispatch({ kind: 'comment_notify', returnCaseCommentId: COMMENT_ID });
+    await dispatch.dispatch({ kind: 'status_entered', returnCaseId: CASE_ID, statusCode: 'received', eventId: 'e-1' });
+    const of = (code: string) => sent.find((m) => m.code === code)!;
+    expect(of('return_new_case')).toMatchObject({ language: 'pl-PL', variables: { kindLabel: 'Reklamacja' } });
+    expect(of('return_submitted')).toMatchObject({ language: 'en-US', variables: { kindLabel: 'Complaint' } });
+    expect(of('return_comment_added').language).toBe('en-US');
+    expect(of('return_status_entered')).toMatchObject({ language: 'en-US', variables: { statusName: 'Received' } });
   });
 
   it('names the RMA number as the reference once there is one, and leaves the admin link empty without a base URL', async () => {
@@ -277,5 +294,199 @@ describe('status_entered', () => {
     const report = await dispatch.dispatch({ kind: 'status_entered', returnCaseId: CASE_ID, statusCode: 'gone', eventId: EVENT_ID });
     expect(report.skipped).toBe('gone');
     expect(send).not.toHaveBeenCalled();
+  });
+});
+
+/** Issue #3513 — `invoices` writes the debit note's e-mail; the job is what tries it again. */
+describe('debit_note_issued', () => {
+  const JOB = { kind: 'debit_note_issued', returnCaseId: CASE_ID } as const;
+
+  it('asks for the e-mail of the case as it is now', async () => {
+    const { dispatch, deps, send } = harness();
+    await expect(dispatch.dispatch(JOB)).resolves.toEqual({ messages: [] });
+    expect(deps.debitNoteEmail).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: CASE_ID, customerAccountId: CUSTOMER_ID, organizationId: ORGANIZATION_ID }));
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('fails when it could not be sent, so the job is tried again', async () => {
+    const { dispatch } = harness({ debitNoteEmail: async () => Promise.reject(new Error('the mail server is down')) });
+    await expect(dispatch.dispatch(JOB)).rejects.toThrow('the mail server is down');
+  });
+
+  it('skips a case that is gone, and one there is nothing to ask about', async () => {
+    await expect(harness({ rc: null }).dispatch.dispatch(JOB)).resolves.toEqual({ skipped: 'gone', messages: [] });
+    await expect(harness({ debitNoteEmail: async () => false }).dispatch.dispatch(JOB)).resolves.toEqual({ skipped: 'gone', messages: [] });
+  });
+});
+
+/** Issue #3284 — one e-mail says how the case was settled; the shop's own note is not even in the case it reads. */
+describe('case_settled', () => {
+  const JOB = { kind: 'case_settled', returnCaseId: CASE_ID } as const;
+  const settled = (over: Partial<NonNullable<NotificationCase['settlement']>> = {}): NonNullable<NotificationCase['settlement']> => ({
+    resolutionType: 'refund',
+    currency: 'PLN',
+    total: '15.00',
+    creditDebt: null,
+    withheld: [],
+    ...over,
+  });
+  const NOTHING = {
+    refundAmount: '',
+    creditAmount: '',
+    debtLowered: '',
+    payoutAmount: '',
+    remainingCredit: '',
+    outstandingCredit: '',
+    withheldAmount: '',
+    isReplacement: '',
+    isRepair: '',
+    isSettledOutside: '',
+  };
+  const plain = (vars: Record<string, unknown>) =>
+    Object.fromEntries(Object.entries(vars).map(([k, v]) => [k, String(v).replace(/\s/g, ' ')]));
+
+  it.each([
+    ['a refund and what was withheld', settled({ withheld: ['9.60', '0.40'] }), { refundAmount: '15,00 zł', withheldAmount: '10,00 zł' }],
+    ['a credit', settled({ resolutionType: 'credit' }), { creditAmount: '15,00 zł' }],
+    [
+      'a refund that lowered a debt, and the part to pay out',
+      settled({ creditDebt: { lowered: '10.00', rest: '5.00', outstanding: false } }),
+      { debtLowered: '10,00 zł', payoutAmount: '5,00 zł' },
+    ],
+    ['a refund that only lowered a debt', settled({ creditDebt: { lowered: '15.00', rest: '0.00', outstanding: false } }), { debtLowered: '15,00 zł' }],
+    [
+      'a credit that lowered a debt',
+      settled({ resolutionType: 'credit', creditDebt: { lowered: '10.00', rest: '5.00', outstanding: false } }),
+      { debtLowered: '10,00 zł', remainingCredit: '5,00 zł' },
+    ],
+    [
+      'a credit without a limit, after a debt',
+      settled({ resolutionType: 'credit', creditDebt: { lowered: '10.00', rest: '5.00', outstanding: true } }),
+      { debtLowered: '10,00 zł', outstandingCredit: '5,00 zł' },
+    ],
+    [
+      'a credit without a limit',
+      settled({ resolutionType: 'credit', creditDebt: { lowered: '0.00', rest: '15.00', outstanding: true } }),
+      { outstandingCredit: '15,00 zł' },
+    ],
+    ['a replacement', settled({ resolutionType: 'replacement', total: '0.00' }), { isReplacement: 'yes' }],
+    ['a repair', settled({ resolutionType: 'repair', total: '0.00' }), { isRepair: 'yes' }],
+    ['a settlement outside the shop', settled({ resolutionType: 'settled_outside', total: '0.00' }), { isSettledOutside: 'yes' }],
+  ])('says %s, and nothing else', async (_name, settlement, said) => {
+    const { dispatch, sent } = harness({ rc: baseCase({ settlement }) });
+    await dispatch.dispatch(JOB);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ code: 'return_settled', to: 'filer@example.test', messageId: `return_settled:${CASE_ID}` });
+    expect(plain(sent[0]!.variables)).toEqual({
+      ...NOTHING,
+      ...said,
+      caseReference: '#3F9A21C0',
+      caseUrl: `https://shop.example/returns/${CASE_ID}`,
+    });
+  });
+
+  it('writes it in the language of who filed the case', async () => {
+    const settlement = settled({ resolutionType: 'refund', total: '9.60' });
+    const { dispatch, sent } = harness({ rc: baseCase({ settlement }), filerLanguage: async () => 'en-US' });
+    await dispatch.dispatch(JOB);
+    expect(sent[0]).toMatchObject({ language: 'en-US', variables: { refundAmount: expect.stringContaining('9.60') } });
+  });
+
+  it('sends a guest the twin, with the tracking link and no amount', async () => {
+    const { dispatch, sent } = harness({
+      rc: baseCase({
+        customerAccountId: null,
+        organizationId: null,
+        orderId: null,
+        trackingVersion: 2,
+        contact: { name: 'Ola', email: 'guest@example.test' },
+        settlement: settled({ resolutionType: 'repair', total: '0.00' }),
+      } as Partial<NotificationCase>),
+    });
+    await dispatch.dispatch(JOB);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({
+      code: 'return_guest_settled',
+      to: 'guest@example.test',
+      messageId: `return_guest_settled:${CASE_ID}`,
+      variables: { isRepair: 'yes', isReplacement: '', isSettledOutside: '', trackingUrl: expect.stringContaining('/returns/track/') },
+    });
+    expect(sent[0]!.variables).not.toHaveProperty('refundAmount');
+  });
+
+  it('sends nothing for a case that is not settled', async () => {
+    const { dispatch, send } = harness();
+    expect((await dispatch.dispatch(JOB)).skipped).toBe('gone');
+    expect(send).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * Issue #3206 — a shop with two channels on two hosts: every link a buyer gets is on the
+ * host of the case's own channel.
+ */
+describe('the links of a case on a channel with its own address', () => {
+  const SECOND = 'https://second.example';
+
+  it.each([
+    ['return_submitted', { kind: 'case_submitted', returnCaseId: CASE_ID }],
+    ['return_comment_added', { kind: 'comment_notify', returnCaseCommentId: COMMENT_ID }],
+    ['return_status_entered', { kind: 'status_entered', returnCaseId: CASE_ID, statusCode: 'received', eventId: EVENT_ID }],
+  ] as const)('%s links the case page on that channel', async (code, job) => {
+    const { dispatch, sent } = harness({ rc: baseCase({ salesChannelId: 'ch-2' }) });
+    await dispatch.dispatch(job);
+    expect(sent.find((m) => m.code === code)!.variables['caseUrl']).toBe(`${SECOND}/returns/${CASE_ID}`);
+  });
+
+  it('a guest’s tracking link, first and reissued, is on that channel', async () => {
+    const rc = baseCase({
+      salesChannelId: 'ch-2',
+      customerAccountId: null,
+      organizationId: null,
+      trackingVersion: 2,
+      contact: { name: 'Ola', email: 'guest@example.test' },
+    } as Partial<NotificationCase>);
+    const { dispatch, sent } = harness({ rc });
+    await dispatch.dispatch({ kind: 'comment_notify', returnCaseCommentId: COMMENT_ID });
+    await dispatch.dispatch({ kind: 'guest_link_reissued', caseId: CASE_ID, trackingVersion: 2 });
+    expect(sent.map((m) => m.variables['trackingUrl'])).toEqual([
+      `${SECOND}/returns/track/track-${CASE_ID}-2`,
+      `${SECOND}/returns/track/track-${CASE_ID}-2`,
+    ]);
+  });
+
+  it('a guest’s confirmation link and sign-in link are on that channel', async () => {
+    const { dispatch, sent } = harness({
+      guestVerification: {
+        id: 'v-1',
+        salesChannelId: 'ch-2',
+        email: 'guest@example.test',
+        language: 'en-US',
+        linkExpiresAt: new Date(Date.now() + 60_000),
+        redeemedAt: null,
+      } as never,
+    });
+    await dispatch.dispatch({ kind: 'guest_verification', verificationId: 'v-1' });
+    expect(sent[0]!.variables).toMatchObject({
+      verifyUrl: `${SECOND}/returns/guest/verify?token=sealed-v-1`,
+      signInUrl: `${SECOND}/login`,
+      hasAccount: '',
+      accountSignInUrl: '',
+    });
+  });
+
+  it('offers the guest’s sign-in link of that channel only to an address with an account', async () => {
+    const { dispatch, sent, deps } = harness({
+      guestVerification: {
+        id: 'v-1',
+        salesChannelId: 'ch-2',
+        email: 'filer@example.test',
+        linkExpiresAt: new Date(Date.now() + 60_000),
+        redeemedAt: null,
+      } as never,
+    });
+    deps.customers.findByEmail = vi.fn(async () => ({ id: CUSTOMER_ID, deletedAt: null, anonymizedAt: null }) as never);
+    await dispatch.dispatch({ kind: 'guest_verification', verificationId: 'v-1' });
+    expect(sent[0]!.variables).toMatchObject({ hasAccount: 'yes', accountSignInUrl: `${SECOND}/login` });
   });
 });

@@ -15,6 +15,7 @@ import type {
   QuoteRequestSeparator,
 } from '@endora-commerce/contracts';
 import {
+  accountMessageLanguage,
   arrangeLineGroups,
   flattenSections,
   interleaveSeparators,
@@ -29,6 +30,7 @@ import { localized } from '../../document/texts.js';
 import { quoteBooleanTextsIn, type QuoteDocumentTranslate } from './texts-in.js';
 import { displayAttributeValue, mergedAttributeValues } from '../services/line-attribute-values.js';
 import type { PartiesQuote } from '../services/party-candidates-service.js';
+import type { QuoteVat } from '../services/quote-vat.js';
 import { rfqAudience } from '../services/rfq-service.js';
 
 /**
@@ -78,11 +80,15 @@ export interface QuoteDocumentDataBuilderDeps {
   /** Issue #1904 — the effective URL keys per channel language. */
   readonly catalogUrlKeys: Pick<CatalogProductUrlKeyReadPort, 'effectiveKeys'>;
   /**
-   * Issue #1904 — a channel's storefront address (`resolveCustomerStorefrontUrl`:
+   * Issue #1904 — a channel's storefront address (`storefrontAddressFor`:
    * the setting, then `STOREFRONT_BASE_URL`); `null` when neither is configured.
    */
   readonly storefrontUrl: (salesChannelId: string) => Promise<string | null>;
-  readonly taxRate: (organizationId: string) => Promise<number>;
+  /** The VAT the quote shows (issue #3166): its order's once it became one, else the present rate. */
+  readonly quoteVat: (
+    quote: Pick<QuoteRequest, 'id' | 'organizationId' | 'convertedOrderId'>,
+    productIds: readonly string[],
+  ) => Promise<QuoteVat>;
   /**
    * `specs/199-quote-request-parties/` T035 — the quote's parties as the admin detail reads them
    * (`PartyCandidatesService.partiesOf`, system scope, FR-006 address).
@@ -108,6 +114,7 @@ export type QuoteDocumentQuote = Pick<
   | 'expiresAt'
   | 'headerNote'
   | 'organizationId'
+  | 'convertedOrderId'
   | 'customerAccountId'
   | 'assignedAdminUserId'
   | 'salesChannelId'
@@ -158,10 +165,16 @@ export class QuoteDocumentDataBuilder {
     this.now = deps.now ?? (() => new Date());
   }
 
-  /** The default language of the quote's channel — the system default channel's for a quote with none. */
-  async suggestedLanguage(salesChannelId: string | null | undefined): Promise<string> {
+  /**
+   * The requester's language while the quote's channel offers it, else that channel's default, as
+   * its e-mails (issue #3346) — the system default channel's for a quote with none.
+   */
+  async suggestedLanguage(
+    salesChannelId: string | null | undefined,
+    requesterLanguage: string | null | undefined,
+  ): Promise<string> {
     const channel = salesChannelId ? await this.deps.salesChannels.getById(salesChannelId) : null;
-    return (channel ?? (await this.deps.salesChannels.getSystemDefault())).defaultLanguage;
+    return accountMessageLanguage(channel ?? (await this.deps.salesChannels.getSystemDefault()), requesterLanguage);
   }
 
   async build(input: {
@@ -187,13 +200,13 @@ export class QuoteDocumentDataBuilder {
     // `specs/199-quote-request-parties/` FR-006, I-5 — a shared request before its first response
     // carries no payer, whoever it is sent to; an operator draft's preview does.
     const payerPrinted = quote.payerOrganizationId != null && !(quote.sharedWithCustomer && quote.payerFixedAt == null);
-    const [organization, customer, rep, channel, taxRate, products, variants, attributes, definitions, parties] =
+    const [organization, customer, rep, channel, vat, products, variants, attributes, definitions, parties] =
       await Promise.all([
         this.deps.organizations.findById(quote.organizationId),
         this.deps.customerAccounts.findById(quote.customerAccountId),
         quote.assignedAdminUserId ? this.deps.adminUsers.findById(quote.assignedAdminUserId) : null,
         quote.salesChannelId ? this.deps.salesChannels.getById(quote.salesChannelId) : null,
-        this.deps.taxRate(quote.organizationId),
+        this.deps.quoteVat(quote, productIds),
         productIds.length > 0 ? this.deps.catalogProducts.findByIds(productIds) : [],
         variantParents.length > 0 ? this.deps.catalogProducts.listVariantsByProductIds(variantParents) : [],
         this.deps.attributes.listByFlag('isVisibleOnProductPage'),
@@ -265,7 +278,8 @@ export class QuoteDocumentDataBuilder {
         approvedAt: quote.approvedAt?.toISOString() ?? null,
         expiresAt: quote.expiresAt?.toISOString() ?? null,
         headerNote: quote.headerNote ?? null,
-        taxRate,
+        taxRate: vat.taxRate,
+        taxRateStatus: vat.status,
         // `specs/199-quote-request-parties/` T035 (FR-020) — the stored document currency.
         currency: quote.currency,
       },
@@ -318,6 +332,7 @@ export class QuoteDocumentDataBuilder {
           referenceUnitPrice: decimal(line.referenceUnitPrice),
           referenceCurrency: line.referenceCurrency ?? null,
           lineCurrency: line.lineCurrency,
+          taxRate: vat.rateOf(line.productId),
           lineNote: line.lineNote ?? null,
           lineDescription: line.lineDescription?.trim() ? line.lineDescription : null,
           attributes: attributeValues(line),

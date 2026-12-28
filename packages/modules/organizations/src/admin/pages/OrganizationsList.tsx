@@ -30,6 +30,7 @@ import {
   type ListPageLoad,
 } from '@endora-commerce/admin-kit/components';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
+import { vatStatusLabelKey } from '../lib/vat-status-label.js';
 
 const STATUSES = ['pending_verification', 'active', 'blocked', 'rejected'] as const;
 type StatusFilter = '' | (typeof STATUSES)[number];
@@ -412,7 +413,7 @@ export function OrganizationsList({
               id: 'vat',
               header: t('organizations.column.vat'),
               hideOnMobile: true,
-              render: (o) => own(`vatStatus.${o.vatStatus}`),
+              render: (o) => own(vatStatusLabelKey(o.vatStatus, o.isPersonal)),
             },
             {
               id: 'registered',

@@ -44,7 +44,7 @@ which owner can answer for a path, are read from the registered sources (FR-081 
 - **`entitiesAtPaths`** is added by this feature (its PR-1p). The built-in implementations answer from
   the same lookups the owners already run for spec 213's `UrlAddressSource.classifyPaths`
   (`packages/contracts/src/url-redirects.ts`) — products: effective keys and kept former keys;
-  categories: spec 214's key resolution; CMS pages: the localized page path — extended to return the
+  categories: spec 214's key resolution, only the categories the channel shows (issue #2680); CMS pages: the localized page path — extended to return the
   entity id. `classifyPaths` itself is not reused by `seo`: it answers only `live` / `former` with no
   entity, and it is registered with `url_redirects`, a module `seo` only degrades without. Alternatives
   in `research.md` R-3a.
@@ -52,6 +52,10 @@ which owner can answer for a path, are read from the registered sources (FR-081 
 ## 2. The step (`packages/modules/seo/src/backend/services/sitemap-indexability.ts`)
 
 Input: one rendered part's entities after steps 2 – 3, the channel, the source's `seoEntityType`.
+Spec 217 left the step as `(salesChannelId, entries) => boolean[]`, which carries neither; it is
+widened inside `seo` (it is internal, not a published contract) to
+`({ channel, seoEntityType, entities }) => Set<SitemapEntry>` — the part's entities with the entries
+the redirect step kept, answered with the entries not to list.
 
 1. Source without `seoEntityType` ⇒ entities returned unchanged.
 2. Otherwise one query for the override rows of the part's entity ids that hold a robots or canonical
@@ -77,10 +81,14 @@ FR-018), and landing pages are not SEO entities. The channel gate (D) is step 2'
 ## 3. Freshness (FR-021)
 
 - `seo` subscribes to its own `SEO_PAGE_DIRECTIVES_CHANGED_EVENT` (`directives-api.md` §5) through
-  `ctx.subscribe` (gated on its own presence) and, for each target, calls the `notify` of every
-  registered source whose `seoEntityType` equals the target's type, with `{ salesChannelIds,
-  entityIds }` — the same marks a contributor's own change makes (217 R-3, R-4). No new Redis key, no
-  new worker.
+  `ctx.subscribe` (gated on its own presence) and, for every **present** source whose `seoEntityType`
+  is a type the event names, reports `{ salesChannelIds, entityIds }` — the event's channels and that
+  type's target ids — to `seoSitemapNotify(source.type, change)`, the one sink every source's `notify`
+  is bound to by the registry (`source.connect`); a source's relay is the contributor's to call, so
+  `seo` calls the sink it binds rather than the relay. The marks are the ones a contributor's own
+  change makes (217 R-3, R-4): the notifier collects the ids of one event per type into one write, so
+  a thousand pages are one mark write and some part renders, never one build each. No new Redis key,
+  no new worker (`services/sitemap-indexability.ts`).
 - A change of a **target's** reachability or address (a product leaves the channel, a category key
   changes) is reported by its owner for the target only; the pages naming it — by identity, or by a
   path that becomes or stops being its address — are re-evaluated at their next part render or by the

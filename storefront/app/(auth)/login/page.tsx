@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { sanitiseNext } from '../../../lib/auth/next-path';
 import { loginCustomer } from '../../../lib/api/auth';
 import { beginMfaSetupTicket } from '../../../lib/api/mfa';
+import { assertCookieSecretUsable, reportedCookieSecretRefusal } from '../../../lib/cookie-secret';
 import {
   clearAnonCartCookie,
   setCartMergeFlash,
@@ -156,10 +157,13 @@ async function loginAction(formData: FormData): Promise<void> {
     // forced-setup screen (the secret rides in an httpOnly cookie, not the URL).
     let begun;
     try {
+      // Issue #3248 — the setup's secret travels in a sealed cookie, so it does not start without
+      // the key; the sealing below then cannot refuse.
+      assertCookieSecretUsable();
       begun = await beginMfaSetupTicket(result.setupTicket);
-    } catch {
+    } catch (err) {
       return await localeRedirect(
-        `/login?error=SETUP_START_FAILED&next=${encodeURIComponent(next)}`,
+        `/login?error=${reportedCookieSecretRefusal(err) ? 'MFA_UNAVAILABLE' : 'SETUP_START_FAILED'}&next=${encodeURIComponent(next)}`,
       );
     }
     await setMfaSetupTicketCookie({
@@ -180,15 +184,15 @@ async function loginAction(formData: FormData): Promise<void> {
   // cookie so the next page render can show the confirmation toast.
   // `noop` outcomes deliberately skip the flash (FR-018).
   if (
-    result.cartMerge?.outcome === 'adopted' ||
-    result.cartMerge?.outcome === 'merged'
+    result.basketMerge?.outcome === 'adopted' ||
+    result.basketMerge?.outcome === 'merged'
   ) {
     // The anon cart was drained into the customer cart and marked completed
     // backend-side; drop the now-stale anon cookie so later reads (e.g. after
     // a session expiry) don't fall back to that emptied cart and make the cart
     // appear to vanish.
     await clearAnonCartCookie();
-    await setCartMergeFlash(result.cartMerge.outcome);
+    await setCartMergeFlash(result.basketMerge.outcome);
   }
   return await localeRedirect(next);
 }

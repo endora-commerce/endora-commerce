@@ -8,6 +8,7 @@ import {
   normalizeRequestPath,
   normalizeSource,
   notFoundPathAdmissible,
+  PROTECTED_STOREFRONT_SEGMENTS,
   trailingSlashRedirect,
   validateTarget,
   type RedirectRuleDescriptor,
@@ -67,6 +68,124 @@ describe('normalizeSource — repeated slashes, backslashes, encoding (ruling R1
   it('keeps a match query sorted and canonical', () => {
     const result = normalizeSource('/list?b=2&a=%31', { matchType: 'exact', queryHandling: 'match', caseSensitive: false });
     expect(result).toMatchObject({ ok: true, source: { path: '/list', queryKey: 'a=1&b=2' } });
+  });
+});
+
+describe('one spelling of an accented letter (issue #3147)', () => {
+  const header = { channelId: 'c1', revision: 1, caseSensitive: true, notFoundLog: false, allowedHosts: [], languages: ['pl-PL'] };
+  const exact = { matchType: 'exact', queryHandling: 'ignore', caseSensitive: true } as const;
+  const stored = (sourcePath: string, extra: Partial<RedirectRuleDescriptor> = {}): RedirectRuleDescriptor => ({
+    id: 'r1',
+    scope: 'channel',
+    matchType: 'exact',
+    sourcePath,
+    sourceQuery: [],
+    languageCode: null,
+    status: 301,
+    queryHandling: 'ignore',
+    keepRemainder: false,
+    createdAt: '2026-12-24T00:00:00.000Z',
+    target: { kind: 'path', path: '/cel-e\u0301' },
+    ...extra,
+  });
+  const ask = (rules: RedirectRuleDescriptor[], rawPath: string, search = '') => matchRedirect(buildRedirectMap(header, rules), { rawPath, search, language: null });
+  const spellings = ['/caf\u00e9', '/cafe\u0301', '/caf%C3%A9', '/cafe%CC%81'];
+
+  it('normalises every spelling of a source to one', () => {
+    expect(spellings.map((source) => normalizeSource(source, exact)).map((r) => r.ok && r.source.path)).toEqual(Array(4).fill('/caf%C3%A9'));
+    const query = normalizeSource('/list?k=o\u0301', { ...exact, queryHandling: 'match' });
+    expect(query.ok && query.source.queryKey).toBe('k=%C3%B3');
+    const pattern = normalizeSource('/x/o\u0301-*', { ...exact, matchType: 'pattern' });
+    expect(pattern.ok && pattern.source.path).toBe('/x/%C3%B3-*');
+  });
+
+  it('matches every spelling of a request, also with a source stored before it was normalised', () => {
+    for (const source of ['/caf%C3%A9', '/cafe%CC%81']) {
+      for (const path of spellings) {
+        // The target is sent as the operator wrote it.
+        expect(ask([stored(source)], path), `${source} for ${path}`).toMatchObject({ ruleId: 'r1', location: '/cel-e\u0301' });
+      }
+    }
+    expect(ask([stored('/list', { queryHandling: 'match', sourceQuery: [['k', 'o%CC%81']] })], '/list', '?k=%C3%B3')).not.toBeNull();
+    expect(ask([stored('/x/o%CC%81-*', { matchType: 'pattern' })], '/x/%C3%B3-1')).not.toBeNull();
+    expect(ask([stored('/o%CC%81', { matchType: 'prefix' })], '/%C3%B3/1')).not.toBeNull();
+  });
+
+  it('lets the older of two rules that differ in the spelling alone win', () => {
+    const later = stored('/cafe%CC%81', { id: 'r2', createdAt: '2026-12-25T00:00:00.000Z' });
+    expect(ask([later, stored('/caf%C3%A9')], '/caf%C3%A9')).toMatchObject({ ruleId: 'r1' });
+  });
+
+  it('leaves case and percent-encoding as they were', () => {
+    expect(ask([stored('/caf%C3%A9')], '/CAF%C3%89')).toBeNull();
+    expect(normalizeRequestPath('/CAFE\u0301', { caseSensitive: false })).toEqual({ folded: ['caf%C3%A9'], preserved: ['CAF%C3%89'] });
+    expect(normalizeRequestPath('/a%2Fb/%7Ex', { caseSensitive: true })?.preserved).toEqual(['a%2Fb', '~x']);
+    // A pair with a composed letter only in lower case.
+    expect(normalizeRequestPath('/J\u030c', { caseSensitive: false })?.folded).toEqual(normalizeRequestPath('/\u01f0', { caseSensitive: false })?.folded);
+  });
+});
+
+describe('the storefront areas no rule may take over', () => {
+  const exact = { matchType: 'exact', queryHandling: 'ignore', caseSensitive: true } as const;
+  const header = {
+    channelId: 'c1',
+    revision: 1,
+    caseSensitive: false,
+    notFoundLog: false,
+    allowedHosts: [],
+    languages: ['en-US', 'pl-PL'],
+  };
+  const descriptor = (matchType: 'exact' | 'prefix' | 'pattern', sourcePath: string, languageCode: string | null = null) => ({
+    id: `${matchType} ${sourcePath}`,
+    scope: 'all' as const,
+    matchType,
+    sourcePath,
+    sourceQuery: [],
+    languageCode,
+    status: 301 as const,
+    queryHandling: 'ignore' as const,
+    keepRemainder: false,
+    createdAt: '2026-12-24T00:00:00.000Z',
+    target: { kind: 'path' as const, path: '/catalog' },
+  });
+
+  it.each(PROTECTED_STOREFRONT_SEGMENTS)('refuses a source in /%s, in any case and below it', (segment) => {
+    for (const source of [`/${segment}`, `/${segment}/`, `/${segment}/step`, `/${segment.toUpperCase()}`]) {
+      expect(normalizeSource(source, exact), source).toMatchObject({ ok: false, problem: { code: 'URL_REDIRECT_SOURCE_PROTECTED' } });
+    }
+    for (const matchType of ['prefix', 'pattern'] as const) {
+      const source = matchType === 'prefix' ? `/${segment}` : `/${segment}/**`;
+      expect(normalizeSource(source, { ...exact, matchType }), source).toMatchObject({
+        ok: false,
+        problem: { code: 'URL_REDIRECT_SOURCE_PROTECTED' },
+      });
+    }
+  });
+
+  it('leaves the addresses a shop moves from another platform free', () => {
+    for (const source of ['/catalog/product/view/7', '/search', '/orders', '/kontakt', '/checkout-info', '/my/cart']) {
+      expect(normalizeSource(source, exact), source).toMatchObject({ ok: true });
+    }
+  });
+
+  it.each([
+    ['a prefix rule over a language', descriptor('prefix', '/pl')],
+    ['a pattern over a language', descriptor('pattern', '/pl/**')],
+    ['a pattern over part of a segment', descriptor('pattern', '/pl/ch*')],
+    ['an address with its language prefix', descriptor('exact', '/pl/checkout')],
+    ['a rule with a language', descriptor('exact', '/checkout', 'pl-PL')],
+  ])('%s never answers for the checkout', (_name, rule) => {
+    const map = buildRedirectMap(header, [rule]);
+    const request = { rawPath: '/pl/checkout', search: '', language: { code: 'pl-PL', logicalPath: '/checkout', prefix: '/pl' } };
+    expect(matchRedirect(map, request)).toBeNull();
+    expect(answeringRuleIds(map, request)).toEqual([]);
+  });
+
+  it('a prefix rule over a language still answers for every other address', () => {
+    const map = buildRedirectMap(header, [descriptor('prefix', '/pl')]);
+    const request = { rawPath: '/pl/stara', search: '', language: { code: 'pl-PL', logicalPath: '/stara', prefix: '/pl' } };
+    expect(matchRedirect(map, request)).toMatchObject({ kind: 'redirect' });
+    expect(answeringRuleIds(map, request)).toHaveLength(1);
   });
 });
 
@@ -295,5 +414,20 @@ describe('answeringRuleIds', () => {
       if (decision !== null) expect(answeringRuleIds(map, request)).toContain(decision.ruleId);
     }
     expect(answeringRuleIds(map, { rawPath: '/nothing', search: '', language: null })).toEqual([]);
+  });
+});
+
+describe('automatic rules in the map', () => {
+  const at = (path: string) => ({ rawPath: path, search: '', language: null });
+
+  it('are marked, and their decision says so; no other decision carries the mark', () => {
+    const map = vectorMap([vectorRule({ sourcePath: '/written' }), vectorRule({ sourcePath: '/moved', automatic: true })]);
+    expect(map.automatic?.map((index) => Object.entries(map.exact).find(([, rules]) => rules.includes(index))?.[0])).toEqual(['/moved']);
+    expect(matchRedirect(map, at('/moved'))).toMatchObject({ kind: 'redirect', automatic: true });
+    expect(matchRedirect(map, at('/written'))).not.toHaveProperty('automatic');
+  });
+
+  it('leave a map without one as it was', () => {
+    expect(vectorMap([vectorRule({ sourcePath: '/written' })])).not.toHaveProperty('automatic');
   });
 });

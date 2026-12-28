@@ -33,6 +33,17 @@ export const productSlugSchema = z
   .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'must be kebab-case');
 export type ProductSlug = z.infer<typeof productSlugSchema>;
 
+/**
+ * Whether a stored slug names this product: by its Global key, or by one it had before (issue #3088).
+ * The backend lists no former slug that is another live product's Global key.
+ */
+export function productHasSlug(
+  product: { readonly slug: string; readonly formerSlugs?: readonly string[] | undefined },
+  slug: string,
+): boolean {
+  return product.slug === slug || (product.formerSlugs?.includes(slug) ?? false);
+}
+
 const languageCodeSchema = z.string().min(1).max(16);
 
 /** NFC, then lower case — what every key writer does before {@link productSlugSchema} (R12). */
@@ -168,10 +179,26 @@ const keyAddressSchema = { channelId: uuidSchema.nullable(), languageCode: langu
 
 /** `409 URL_KEY_TAKEN` details. */
 export const urlKeyTakenDetailsSchema = z.object({
+  /**
+   * Set when a product cannot join a sales channel (issue #3268); it picks the sentence, and `key`,
+   * `language`, `channel` (its code) and `product` fill it. `_former`: the key is a former address of
+   * `product`. `_hidden`: the caller may not see the other product.
+   */
+  code: z
+    .enum(['joins_channel', 'joins_channel_former', 'joins_channel_hidden', 'moves_to_default', 'moves_to_default_former', 'moves_to_default_hidden'])
+    .optional(),
+  key: z.string().optional(),
+  language: z.string().optional(),
+  channel: z.string().optional(),
+  product: z.string().optional(),
   conflicts: z.array(
     z.object({
       ...keyAddressSchema,
       key: z.string(),
+      /** `redirect` — the holder's former address. Absent on a key write, which answers takeovers apart. */
+      kind: z.enum(['current', 'redirect']).optional(),
+      /** On a join — where the joining product has the key; `null`: its key for the whole channel. */
+      claimLanguageCode: languageCodeSchema.nullable().optional(),
       /** Spec 202 (FR-082, TM-2) — absent when the holder is hidden from the caller: key and channel only. */
       heldByProductId: uuidSchema.optional(),
       heldByProductName: z.string().optional(),
@@ -179,6 +206,34 @@ export const urlKeyTakenDetailsSchema = z.object({
   ),
 });
 export type UrlKeyTakenDetails = z.infer<typeof urlKeyTakenDetailsSchema>;
+
+/** The most products a `409 CHANNEL_LANGUAGE_URL_KEY_CONFLICTS` lists, and how many of them its sentence names. */
+export const CHANNEL_LANGUAGE_CONFLICTS_MAX = 50;
+export const CHANNEL_LANGUAGE_CONFLICTS_NAMED = 5;
+
+/**
+ * `409 CHANNEL_LANGUAGE_URL_KEY_CONFLICTS` details (issue #3268): products of the channel that would
+ * use a key another product has there, in a language the channel does not offer yet.
+ */
+export const channelLanguageUrlKeyConflictsDetailsSchema = z.object({
+  /** Every such product, those not listed below included. */
+  total: z.number().int(),
+  /** The new languages, comma-separated. */
+  languages: z.string(),
+  /** The first {@link CHANNEL_LANGUAGE_CONFLICTS_NAMED} products with their keys, as the sentence says them. */
+  examples: z.string(),
+  /** At most {@link CHANNEL_LANGUAGE_CONFLICTS_MAX}. A product hidden from the caller is left unnamed. */
+  conflicts: z.array(
+    z.object({
+      key: z.string(),
+      productId: uuidSchema.optional(),
+      productName: z.string().optional(),
+      heldByProductId: uuidSchema.optional(),
+      heldByProductName: z.string().optional(),
+    }),
+  ),
+});
+export type ChannelLanguageUrlKeyConflictsDetails = z.infer<typeof channelLanguageUrlKeyConflictsDetailsSchema>;
 
 /** `409 URL_KEY_REDIRECT_TAKEOVER_REQUIRED` details. */
 export const urlKeyRedirectTakeoverRequiredDetailsSchema = z.object({
@@ -231,8 +286,13 @@ export type ProductKeyResolution = z.infer<typeof productKeyResolutionSchema>;
 export const productPagePathsSchema = z.object({
   canonical: z.string(),
   alternates: z.array(z.object({ languageCode: languageCodeSchema, path: z.string() })),
-  /** {@link productDefaultPath} of the key at the channel's default language — `hreflang="x-default"`. */
-  xDefault: z.string(),
+  /**
+   * {@link productDefaultPath} of the key at the channel's default language — `hreflang="x-default"`;
+   * `null` when the product is not available to anonymous visitors in that language (that address
+   * answers 404, so nothing points at it — spec 217, as the sitemap). An older backend always sends
+   * a string.
+   */
+  xDefault: z.string().nullable(),
 });
 export type ProductPagePaths = z.infer<typeof productPagePathsSchema>;
 
@@ -279,4 +339,39 @@ export interface CatalogProductUrlKeyReadPort {
    * `catalogProductAvailabilityPort.filterAvailable` first and links only what is left.
    */
   effectiveKeys(productIds: readonly string[], channelId: string): Promise<Map<string, Map<string, string>>>;
+}
+
+// --- Port — catalogStorefrontLinkPort (owner `catalog`, issue #3269) ------------
+
+/**
+ * Container name: `catalogStorefrontLinkPort`. Owner: `catalog`.
+ *
+ * The full addresses of product and category pages in one sales channel's shop, for a message that
+ * leaves the platform: an e-mail stores which product or category it shows, and asks here when it is
+ * sent. `catalog` is non-deactivatable, so the port is always present.
+ */
+export interface CatalogStorefrontLinkPort {
+  /**
+   * Per id, the shop's address, then the page's address in the language: the language prefix and the
+   * effective URL key of the channel. `salesChannelId: null`, or a channel that is gone, reads as the
+   * system default; a language the channel does not offer reads as its default language.
+   *
+   * An id with no page there is absent: a product the channel does not carry or does not show in that
+   * language, a category the channel does not show or that is not reachable, anything deleted. The
+   * publication window and the audience of a product are **not** applied, because the reader, and the
+   * day the message is read, are not known here.
+   */
+  links(input: {
+    readonly productIds: readonly string[];
+    readonly categoryIds: readonly string[];
+    readonly salesChannelId: string | null;
+    readonly language: string | null;
+  }): Promise<CatalogStorefrontLinks>;
+}
+
+export interface CatalogStorefrontLinks {
+  /** productId → address. */
+  readonly products: ReadonlyMap<string, string>;
+  /** categoryId → address. */
+  readonly categories: ReadonlyMap<string, string>;
 }

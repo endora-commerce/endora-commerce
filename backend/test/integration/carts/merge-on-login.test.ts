@@ -129,11 +129,11 @@ describe('cart merges anon→customer on login (integration)', () => {
     expect(login.statusCode).toBe(200);
     const loginBody = login.json() as {
       data: {
-        cartMerge?: { outcome: 'adopted' | 'merged' | 'noop'; destinationCartId: string };
+        basketMerge?: { outcome: 'adopted' | 'merged' | 'noop'; destinationCartId: string };
       };
     };
-    expect(loginBody.data.cartMerge?.outcome).toBe('merged');
-    expect(loginBody.data.cartMerge?.destinationCartId).toBe(custCart.id);
+    expect(loginBody.data.basketMerge?.outcome).toBe('merged');
+    expect(loginBody.data.basketMerge?.destinationCartId).toBe(custCart.id);
 
     // 4. The destination cart now holds A×5, B×1, C×4.
     em.clear();

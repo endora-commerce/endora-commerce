@@ -302,6 +302,12 @@ describe('Organization merge — the organizations host', () => {
     beforeAll(async () => {
       survivor = await company({ name: 'Survivor Co', custom: { tier: 'gold' }, emails: ['a@example.test'] });
       loser = await company({ name: 'Loser Co', custom: { tier: 'silver', region: 'north' }, emails: ['b@example.test', 'A@example.test'] });
+      // Issue #1878 — the registry did not answer for the loser's number, and is asked again.
+      await sql(
+        `update "organizations" set "vat_validation_outcome" = 'deferred', "vat_validated_at" = now(), "tax_id_retry_attempts" = 2,
+                "tax_id_retry_at" = '2099-01-02T00:00:00Z', "tax_id_retry_since" = '2099-01-01T00:00:00Z' where "id" = ?`,
+        [loser.id],
+      );
       child = await company({ parentId: loser.id });
       customRoleId = randomUUID();
       await sql(
@@ -409,6 +415,16 @@ describe('Organization merge — the organizations host', () => {
         [survivor.id, channelId],
       );
       expect(channels).toHaveLength(1);
+    });
+
+    it('takes the schedule of an unanswered lookup over with the tax ID and its outcome (#1878)', async () => {
+      const [row] = await sql<unknown[]>(
+        `select "vat_validation_outcome", "tax_id_retry_attempts", "tax_id_retry_at" = '2099-01-02T00:00:00Z' as "at",
+                "tax_id_retry_since" = '2099-01-01T00:00:00Z' as "since" from "organizations" where "id" = ?`,
+        [survivor.id],
+      );
+      expect(row).toEqual({ vat_validation_outcome: 'deferred', tax_id_retry_attempts: 2, at: true, since: true });
+      await sql(`update "organizations" set "tax_id_retry_at" = null where "id" in (?, ?)`, [survivor.id, loser.id]);
     });
 
     it('applies the chosen values, the e-mail union and the filled custom fields, and takes the loser’s tax ID (FR-030 – FR-033)', async () => {

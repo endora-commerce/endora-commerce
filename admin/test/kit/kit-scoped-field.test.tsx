@@ -236,6 +236,20 @@ describe('ScopedField (feature 174, FR-060…FR-065)', () => {
     expect(jump).toHaveBeenCalledWith(AT_C);
   });
 
+  // The product SEO tab checks an image address on leaving the field, when the focus is elsewhere.
+  it('an error is said in a live region that is there before it', () => {
+    const { container, rerender } = renderEn(<Harness />);
+    const region = container.querySelector('[aria-live="polite"]');
+    expect(region).toBeEmptyDOMElement();
+    rerender(
+      <TranslationProvider language="en" initialBundle={shippedCoreBundle('en')}>
+        <Harness error="Name is required." />
+      </TranslationProvider>,
+    );
+    expect(container.querySelector('[aria-live="polite"]')).toBe(region);
+    expect(region).toHaveTextContent('Name is required.');
+  });
+
   it('an error is announced as part of the control description and marks it invalid', () => {
     renderEn(<Harness view={view({ value: 'W', ownValue: 'W', source: 'set' })} error="Name is required." />);
     const control = screen.getByLabelText('Name');
