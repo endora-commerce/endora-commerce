@@ -16,6 +16,7 @@ import { organizationAreaAccess } from '../../../../lib/account/organization-are
 import { NetMoney, OrgCartOwner } from '../../../../components/account/OrgCartParts';
 import { orgCartOrderHref } from '../../../../lib/account/org-cart-order';
 import { TableScroll } from '../../../../components/TableScroll';
+import { formatDayAndTime } from '../../../../lib/i18n/moment';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
@@ -50,7 +51,7 @@ export default async function OrganizationCartsPage({
   const me = await getMe(session);
   const access = organizationAreaAccess(me, 'carts');
   if (access === 'absent' || !me.organization) return await localeRedirect('/account');
-  const { locale } = await getServerContext();
+  const { locale, timeZone } = await getServerContext();
   const t = tForLocale(locale);
   if (access === 'refused') {
     return (
@@ -170,10 +171,10 @@ export default async function OrganizationCartsPage({
                         </td>
                       </>
                     )}
-                    <td>{new Date(cart.lastActivityAt).toLocaleString(locale)}</td>
+                    <td>{formatDayAndTime(cart.lastActivityAt, locale, timeZone)}</td>
                     <td>
                       {cart.submittedForApprovalAt
-                        ? new Date(cart.submittedForApprovalAt).toLocaleString(locale)
+                        ? formatDayAndTime(cart.submittedForApprovalAt, locale, timeZone)
                         : '—'}
                     </td>
                     <td>

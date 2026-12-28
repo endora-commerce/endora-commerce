@@ -223,6 +223,7 @@ export function formatDocumentValue(
   value: DocumentValue | undefined,
   format: DocumentValueFormat | undefined,
   language: string,
+  timeZone?: string,
 ): string {
   if (!documentValueHasValue(value)) return '';
   const v = value as NonNullable<DocumentValue>;
@@ -263,7 +264,7 @@ export function formatDocumentValue(
         if (Number.isNaN(date.getTime())) return v.value;
         return new Intl.DateTimeFormat(language, {
           dateStyle: f.dateStyle ?? 'medium',
-          ...(dateOnly ? { timeZone: 'UTC' } : {}),
+          ...(dateOnly ? { timeZone: 'UTC' } : timeZone !== undefined ? { timeZone } : {}),
         }).format(date);
       }
     }

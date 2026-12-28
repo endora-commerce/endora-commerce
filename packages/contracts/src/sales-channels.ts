@@ -350,6 +350,11 @@ export const PublicSalesChannelSchema = z.object({
     .refine((value) => storefrontOriginOf(value) === value, { message: 'Expected an origin' })
     .nullable()
     .optional(),
+  /**
+   * The IANA time zone the channel shows its dates in (`sales_channels.time_zone`, issue #2991).
+   * Absent from a backend that predates it; the storefront then uses the setting's default.
+   */
+  timeZone: z.string().optional(),
 });
 export type PublicSalesChannel = z.infer<typeof PublicSalesChannelSchema>;
 

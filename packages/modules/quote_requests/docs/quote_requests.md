@@ -1527,6 +1527,11 @@ it, else with that channel's default language (the system default channel for a
 quote without one). Every printed text, number, amount
 and date follows it, and so does the e-mail.
 
+**Date of the quote.** The PDF prints the day the current revision was made; for a
+quote without a revision, the day it was submitted, else the day it was created.
+Downloading the PDF again on another day does not change it. The date and *Valid
+until* are days in the time zone of the quote's sales channel.
+
 **What the PDF prints.** The quote's **current** lines and prices, built for
 the requesting representative: the header (number, date, validity date,
 revision), the buyer organisation with its tax ID and address (for a personal

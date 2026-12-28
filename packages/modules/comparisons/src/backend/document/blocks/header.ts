@@ -1,3 +1,4 @@
+import { formatMoment } from '@endora-commerce/contracts';
 import { align, bool, color, num, str } from '../props.js';
 import type { ComparisonBlockRenderer } from '../types.js';
 
@@ -8,7 +9,7 @@ import type { ComparisonBlockRenderer } from '../types.js';
 export const comparisonHeaderBlock: ComparisonBlockRenderer = {
   name: 'comparisons.ComparisonHeader',
   moduleId: 'comparisons',
-  render({ props, data, language, interpolate }) {
+  render({ props, data, language, context, interpolate }) {
     const stack: Record<string, unknown>[] = [
       {
         text: interpolate(str(props, 'title', 'Product comparison')),
@@ -18,7 +19,7 @@ export const comparisonHeaderBlock: ComparisonBlockRenderer = {
       },
     ];
     if (bool(props, 'showDate', true)) {
-      const date = new Intl.DateTimeFormat(language, { dateStyle: 'long' }).format(new Date(data.generatedAt));
+      const date = formatMoment(data.generatedAt, language, context.timeZone, { dateStyle: 'long' });
       const label = str(props, 'dateLabel', 'Date:');
       stack.push({ text: label.trim() === '' ? date : `${interpolate(label)} ${date}`, color: '#475569', fontSize: 9 });
     }
