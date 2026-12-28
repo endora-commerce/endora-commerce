@@ -74,6 +74,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * Issue #3386 — a preview row's controls in the storefront's own classes, as the members and roles
  * rows have them (issue #663): a bordered field and outline buttons, each at the 44px touch floor
  * (Fitts's Law, WCAG 2.5.8), *Remove* in the error ink and in its own column, away from *Update*.
+ * Issue #3706 — a search result's quantity and *Add* take the same (Law of Similarity).
  */
 const ROW_QUANTITY_CLASS =
   'h-touch w-[5rem] rounded-sm border border-line bg-surface px-[10px] font-mono text-[13px] text-fg hover:border-line-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--brand-600)]';
@@ -362,11 +363,12 @@ export default async function QuickOrderPage({
                           productId={r.productId}
                           ariaLabel={t('quickOrder.qtyFor').replace('{sku}', () => r.sku)}
                           forget={buildDone}
+                          className={ROW_QUANTITY_CLASS}
                         />
                       </form>
                     </td>
                     <td>
-                      <button type="submit" form={`add-${r.productId}`}>
+                      <button type="submit" form={`add-${r.productId}`} className={ROW_ACTION_CLASS}>
                         {t('quickOrder.search.add')}
                       </button>
                     </td>

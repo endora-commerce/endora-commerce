@@ -884,8 +884,11 @@
   .b2b-auth__field textarea::placeholder { @apply text-transparent transition-[color] duration-150; }
   .b2b-auth__field input:focus::placeholder,
   .b2b-auth__field textarea:focus::placeholder { @apply text-subtle; }
+  /* Issue #3706 — `translate` moves with `top`: a floating label drops the resting
+     `-translate-y-1/2`, and untransitioned that drop came at once while `top` still glided, so for
+     150ms the label sat over the text in the field. */
   .b2b-auth__field label {
-    @apply pointer-events-none absolute left-[12px] top-1/2 origin-top-left -translate-y-1/2 text-[14px] font-medium text-muted transition-[top,transform,color] duration-150;
+    @apply pointer-events-none absolute left-[12px] top-1/2 origin-top-left -translate-y-1/2 text-[14px] font-medium text-muted transition-[top,transform,translate,color] duration-150;
   }
   .b2b-auth__row { @apply grid grid-cols-2 gap-3 max-[480px]:grid-cols-1; }
   .b2b-auth__actions { @apply mt-2 flex gap-2; }
@@ -971,6 +974,12 @@
   .b2b-account__panel h1 { @apply text-[24px] break-words; }
   .b2b-account__panel h2 { @apply text-[18px]; }
   .b2b-account__panel h3 { @apply text-[15px]; }
+  /* Issue #3706 — a page that is a `.b2b-auth` card (orders, an order, paid orders, returns) sits in
+     the panel, which is already a card: inside it the page keeps the class's heading and muted
+     paragraphs but not the card, whose border, padding and margins took a phone's width (Law of
+     Common Region). Outside the panel — a guest's return, sign-in — the card stays. A root without
+     a width of its own gets the account pages' 720px rather than the sign-in card's 480px. */
+  .b2b-account__panel > .b2b-auth { @apply m-0 max-w-[720px] rounded-none border-0 bg-transparent p-0; }
   /* Issue #3386 — the base rule gives headings no margin, so a section heading touched the table
      above it and the form below. More space above than below ties it to its own section (Law of
      Proximity). `:where()` keeps these at one class, so the dialog title's own `m-0`, a utility
