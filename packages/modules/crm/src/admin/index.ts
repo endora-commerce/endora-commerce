@@ -82,6 +82,13 @@ export const contributions: AdminContributions = {
       requiredPermission: WRITE_PERMISSION,
     },
     {
+      // `specs/224-crm-stalled-opportunities/` FR-034 — the list with *Stalled only* fixed on; the
+      // read behind it is the list's, `crm:read`. Static, so ranked before `/:id`.
+      path: `${OPPORTUNITIES_PATH}/stalled`,
+      component: () => import('./pages/StalledOpportunitiesPage.js'),
+      requiredPermission: READ_PERMISSION,
+    },
+    {
       path: `${OPPORTUNITIES_PATH}/:id`,
       component: () => import('./pages/OpportunityDetail.js'),
       requiredPermission: READ_PERMISSION,

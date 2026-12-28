@@ -134,6 +134,27 @@ describe('ModuleActionSchema', () => {
       expect(() => ModuleActionSchema.parse({ ...validAction, entryApiRoute })).toThrow();
     }
   });
+
+  // Issue #3451 — an action two codes open, either one alone.
+  it('accepts a non-empty list of codes, any one of which opens the action', () => {
+    const parsed = ModuleActionSchema.parse({
+      ...validAction,
+      requiredPermission: ['rfqs:read', 'rfqs:handle'],
+    });
+    expect(parsed.requiredPermission).toEqual(['rfqs:read', 'rfqs:handle']);
+  });
+
+  it('refuses an empty list of codes, which would read as no gate', () => {
+    expect(() => ModuleActionSchema.parse({ ...validAction, requiredPermission: [] })).toThrow();
+  });
+
+  it('holds every code in the list to the single-code bounds', () => {
+    for (const code of ['', 'x'.repeat(65)]) {
+      expect(() =>
+        ModuleActionSchema.parse({ ...validAction, requiredPermission: ['rfqs:read', code] }),
+      ).toThrow();
+    }
+  });
 });
 
 describe('parseBundleKeywords', () => {

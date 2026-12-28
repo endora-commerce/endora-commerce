@@ -23,7 +23,7 @@ interface ActionRow {
   keywords_key: string | null;
   icon: string;
   target_route: string;
-  required_permission: string | null;
+  required_permissions: string[] | null;
   keywords: string[];
   weight: number;
   version: number;
@@ -37,7 +37,7 @@ const NEW_CREDENTIAL: ActionRow = {
   keywords_key: 'actions.newCredential.keywords',
   icon: 'Plus',
   target_route: '/credentials/new',
-  required_permission: null,
+  required_permissions: null,
   keywords: ['credential', 'configuration'],
   weight: 251,
   version: 1,

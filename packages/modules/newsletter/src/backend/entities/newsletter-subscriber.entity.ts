@@ -7,12 +7,16 @@ import { randomUUID } from 'crypto';
 /** A sign-up waiting for its confirmation link ({@link NewsletterSubscriber.pendingSignup}). */
 export interface NewsletterPendingSignup {
   readonly id: string;
+  /** The proposal was cleaned after expiry; its old link cannot confirm an operator-style entry. */
+  readonly expired?: boolean;
   /**
    * What the sign-up asked, applied when its own link is followed: until then
    * the address has said nothing. Absent on an operator's entry, whose consents
    * and tags are recorded at once, and on a sign-up older than this field.
    */
   readonly proposal?: {
+    /** Greatest recorded expiry epoch second for this signup; not necessarily the most recently processed email. Absent on legacy proposals. */
+    readonly expiresAt?: number;
     readonly source: NewsletterConsentSource;
     /** The submission time, ISO. */
     readonly grantedAt: string;
