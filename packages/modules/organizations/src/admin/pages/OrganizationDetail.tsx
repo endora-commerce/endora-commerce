@@ -201,8 +201,8 @@ function hostChangeCount(
  * channels, roles and sales representatives stay immediate, each labelled so. The session is one
  * per organization.
  *
- * Issue #1468 (SALES-01, DEC-07) — one editor per concept. The organization status is shown and
- * changed only by the moderation panel, its one writer; the VAT status is read-only in the header
+ * Issue #1468 (SALES-01, DEC-07) — one editor per concept. The organization status is changed only
+ * by the moderation panel, its one writer, and shown read-only in the header; so is the VAT status,
  * and changed by the immediate "Change VAT status…" dialog (owner ruling OQ-1 = B). Neither is
  * staged, counted or sent by the Save.
  *
@@ -671,11 +671,14 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
     // A participant's controls are in the stack it rendered in: Overview's or Commerce's.
     const stack = session.zoneOf(partId) === 'organization.detail.overview' ? overviewZoneRef.current : zoneRef.current;
     const root: ParentNode | null = partId === 'host' ? document : stack;
+    // Without a marked field, a participant's first control — preferring one in an open section
+    // (a refused part's section opens by itself), so "Show" does not unfold an unrelated one.
+    const controls = [...(stack?.querySelectorAll<HTMLElement>('select, input, textarea') ?? [])];
     const target =
       root?.querySelector<HTMLElement>('[aria-invalid="true"]') ??
       (partId === 'host'
         ? document.getElementById('orderConfEmails')
-        : stack?.querySelector<HTMLElement>('select, input, textarea'));
+        : (controls.find((control) => control.closest('[hidden]') === null) ?? controls[0]));
     const owner = target?.closest<HTMLElement>('[data-org-tab]')?.dataset['orgTab'];
     if (owner !== undefined) selectTab(organizationTabOf(owner, salesTabShown));
     // A control in a folded section of Commerce cannot take focus until the section opens.
@@ -710,9 +713,9 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
   // cursor (and unmount it, losing its "Organization approved" status) — the next visit places it.
   const [moderationPlacement, setModerationPlacement] = useState<{ readonly id: string; readonly first: boolean } | null>(null);
   if (org && moderationPlacement?.id !== org.id) {
-    setModerationPlacement({ id: org.id, first: org.status === 'pending_verification' });
+    setModerationPlacement({ id: org.id, first: org.status !== 'active' });
   }
-  const moderationFirst = org && moderationPlacement?.id === org.id ? moderationPlacement.first : org?.status === 'pending_verification';
+  const moderationFirst = org && moderationPlacement?.id === org.id ? moderationPlacement.first : org?.status !== 'active';
 
   if (resource.initialLoading) return <DetailSkeleton label={t('organizations.loading')} />;
   if (!org)
@@ -895,13 +898,14 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
           panelProps={resource.busyProps}
         >
           <div hidden={tab !== 'overview'} data-org-tab="overview" className="space-y-(--section-gap)">
-            {/* An organization awaiting verification opens on its moderation, the decision to make;
-                past it, the tab opens on what the people selling to it need, and moderation (still
-                the status's one writer, #1468) closes the tab. */}
+            {/* An active organization opens on what the people selling to it need, and moderation
+                (still the status's one writer, #1468) closes the tab. One awaiting verification
+                opens on its moderation, the decision to make; a blocked or rejected one too, so its
+                reason and Unblock are not buried. */}
             {moderationFirst ? moderation : null}
 
             {/* Issue #2550 — what other modules say about the organization, right under its
-                moderation while it awaits verification and first on the tab after. Sections of this tab's card, not cards. The status is the page's, so
+                moderation unless it is active, and first on the tab when it is. Sections of this tab's card, not cards. The status is the page's, so
                 a panel shown only while the organization is `pending_verification` goes once the
                 moderation decision has been re-read. The wrapper draws no rule and is hidden while
                 the zone renders nothing, so without a contribution the tab is what it was. A panel
@@ -1002,7 +1006,9 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
                 section="notifications"
                 frame={(content) => (
                   <EditorSection title={t('organizations.detail.notificationsCard')}>
-                    <EditorSectionWork dirty={org !== null && edits.emailsText !== undefined && 'orderConfirmationEmails' in patchBodyOf({ emailsText: edits.emailsText }, org)} />
+                    <EditorSectionWork
+                    invalid={declared.errors['orderConfirmationEmails'] !== undefined}
+                    dirty={org !== null && edits.emailsText !== undefined && 'orderConfirmationEmails' in patchBodyOf({ emailsText: edits.emailsText }, org)} />
                     {content}
                   </EditorSection>
                 )}

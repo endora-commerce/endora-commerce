@@ -403,8 +403,8 @@ export const AdminZoneNameSchema = z.enum([
   /**
    * The stack of panels on the organization detail's Overview tab: directly
    * under the host's moderation panel while the organization awaits
-   * verification (issue #2550), and first on the tab once it is past
-   * moderation, whose section then closes the tab.
+   * verification, is blocked or was rejected (issue #2550), and first on the
+   * tab for an active one, whose moderation section then closes the tab.
    *
    * Mounted **once** per organization, on `organization.detail.after`'s terms:
    * every contribution is a **section** of the tab's card (the zone's default
@@ -1525,8 +1525,8 @@ export interface OrganizationDetailZoneProps {
 
 /**
  * A zone mounted once on an organization detail's Overview tab, under the
- * moderation panel while the organization awaits verification and first on
- * the tab after it (`organization.detail.overview`, issue #2550).
+ * moderation panel unless the organization is active, and first on the tab
+ * when it is (`organization.detail.overview`, issue #2550).
  *
  * {@link OrganizationDetailZoneProps} plus the organization's current status:
  * the one fact a panel there needs to decide whether it has anything to say —

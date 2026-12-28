@@ -35,7 +35,7 @@ import { useTranslation } from '../i18n/useTranslation.js';
 import { ApiError } from '../lib/api-client.js';
 import { useSurfaceVisibility } from '../lib/surface-visibility.js';
 import { useZoneContribution } from './contribution-context.js';
-import { useEditorSectionWork } from '../ui/editor-section.js';
+import { useEditorSectionWork } from '../ui/section-work.js';
 import type { ParticipantIssues, SaveOutcome, SavePart } from './run-save.js';
 import {
   SaveSessionStore,

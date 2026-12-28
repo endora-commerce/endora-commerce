@@ -301,8 +301,8 @@ describe('organization detail — one Save (feature 180, WP-7)', () => {
     // The sales channels are a section of the Commerce tab (#1515).
     // Its name says it holds the staged e-mails: "Commerce (unsaved changes)".
     fireEvent.click(screen.getByRole('tab', { name: new RegExp(`^${orgEn['detail.tabs.commerce']!}`) }));
-    // Commerce's sections fold: open the channels.
-    fireEvent.click(await screen.findByRole('button', { name: new RegExp(`^${orgEn['salesChannels.title']!}`) }));
+    // Commerce's sections fold, but the channels start open: they decide whether members sign in.
+    expect(await screen.findByRole('button', { name: new RegExp(`^${orgEn['salesChannels.title']!}`) })).toHaveAttribute('aria-expanded', 'true');
     const trade = await screen.findByRole('checkbox', { name: /Trade/ });
     fireEvent.click(trade);
     await waitFor(() => expect(writes).toEqual([`PUT ${CHANNELS_URL}`]));

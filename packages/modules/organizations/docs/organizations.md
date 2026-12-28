@@ -2121,9 +2121,15 @@ open tab (`?tab=members`, `commerce`, `tax`, `sales`), so a link can open one di
 | **Sales** | The sales representatives (with `organizations:assign-sales-rep`), then the panels other modules add about selling to the organization (CRM opportunities, projects). Shown only while one of them is there |
 
 The Commerce tab is long, so its sections fold: each shows its heading and its one-line
-description, and opens when you click the heading. A folded section keeps what you typed in it,
-says **Unsaved changes** while it holds a change the **Save** has not sent, and opens by itself
-on a field the Save refused. The panels other modules add fold with the tab's own.
+description, and opens when you click the heading; **Sales channels** starts open. A folded
+section keeps what you typed in it, says **Unsaved changes** while it holds a change the **Save**
+has not sent, and opens by itself when the Save refuses one of its fields or it shows an error or a
+warning, and stays open while you fix it. The panels other modules add fold with the tab's own.
+
+For module authors: a panel in a folding section reports its unsaved work from inside its own
+`EditorSection`. `useSaveParticipant` does it when it is called in a child of the section; a panel
+that calls it above its section renders `<EditorSectionWork dirty invalid>` inside the section from
+the participant's status.
 
 For module authors: the Commerce tab's panels are the admin zone `organization.detail.after`, and
 the Sales tab's are `organization.detail.sales`, which hands a contribution `{ organizationId }`
@@ -2131,9 +2137,9 @@ and no save session — the Sales tab is not part of the screen's one Save. Cont
 `organization.detail.after` keep working unchanged.
 
 The Overview tab has a zone of its own, `organization.detail.overview`, directly under the
-moderation panel while the organization awaits verification. Past moderation (active, blocked or
-rejected) the zone opens the tab and the moderation section closes it, so the tab starts with what
-the people selling to the organization need. The place is set by the status the page was opened
+moderation panel while the organization awaits verification, is blocked or was rejected, so the
+decision to make, or the reason, comes first. For an active organization the zone opens the tab and
+the moderation section closes it, so the tab starts with what the people selling to it need. The place is set by the status the page was opened
 with: an **Approve** leaves the section where it is. It hands a contribution `{ organizationId, saveSession, status }`: `status` is
 the organization's current status, so a panel can show itself only while the organization is
 `pending_verification`, and after a moderation decision it receives the new status. A panel that

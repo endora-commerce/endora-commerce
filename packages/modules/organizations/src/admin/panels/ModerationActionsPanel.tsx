@@ -56,7 +56,7 @@ interface ModalState {
  * Unblock, rejected → none. Four buttons with three disabled and no reason
  * given asked the operator to work out which one was live (Hick). It is
  * the one place an organization's status is changed (issue #1468; the page header shows it
- * read-only, so it is seen while this section sits at the foot of Overview);
+ * read-only, so it is seen while this section sits at the foot of an active organization's Overview);
  * an operator without `customers:manage` sees the status and no action.
  * Reject + Block open a small Reason modal (Reject requires a non-empty
  * reason; Block's reason is optional). A 409 VERSION_CONFLICT response

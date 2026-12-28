@@ -2012,10 +2012,16 @@ otwartą zakładkę (`?tab=members`, `commerce`, `tax`, `sales`), więc link mo�
 | **Sprzedaż** | Opiekunów handlowych (z `organizations:assign-sales-rep`), a po nich panele dodawane przez inne moduły o sprzedaży tej organizacji (szanse sprzedaży CRM, projekty). Widoczna tylko wtedy, gdy jest w niej któraś z tych części |
 
 Zakładka Handel jest długa, więc jej sekcje są zwijane: każda pokazuje nagłówek i jednozdaniowy
-opis, a rozwija się po kliknięciu nagłówka. Zwinięta sekcja zachowuje to, co w niej wpisano,
-pokazuje **Niezapisane zmiany**, dopóki ma zmianę niewysłaną przez **Zapisz**, i sama się
-rozwija przy polu odrzuconym przez zapis. Panele dodawane przez inne moduły zwijają się tak samo
-jak własne sekcje zakładki.
+opis, a rozwija się po kliknięciu nagłówka; **Kanały sprzedaży** są od początku rozwinięte.
+Zwinięta sekcja zachowuje to, co w niej wpisano, pokazuje **Niezapisane zmiany**, dopóki ma
+zmianę niewysłaną przez **Zapisz**, i sama się rozwija, gdy zapis odrzuci któreś z jej pól albo
+gdy pokazuje błąd lub ostrzeżenie, a potem zostaje rozwinięta, dopóki to poprawiasz. Panele
+dodawane przez inne moduły zwijają się tak samo jak własne sekcje zakładki.
+
+Dla autorów modułów: panel w zwijanej sekcji zgłasza niezapisane zmiany od wewnątrz własnej
+`EditorSection`. `useSaveParticipant` robi to, gdy jest wywołany w komponencie wewnątrz sekcji;
+panel, który wywołuje go nad swoją sekcją, renderuje w niej `<EditorSectionWork dirty invalid>`
+na podstawie stanu uczestnika.
 
 Dla autorów modułów: panele zakładki Handel to strefa panelu administracyjnego
 `organization.detail.after`, a zakładki Sprzedaż — `organization.detail.sales`, która przekazuje
@@ -2023,9 +2029,10 @@ wkładowi `{ organizationId }` i żadnej sesji zapisu — zakładka Sprzedaż ni
 przycisku Zapisz tego ekranu. Wkłady do `organization.detail.after` działają bez zmian.
 
 Zakładka Przegląd ma własną strefę, `organization.detail.overview`, bezpośrednio pod panelem
-moderacji, dopóki organizacja czeka na weryfikację. Po moderacji (organizacja aktywna, zablokowana
-lub odrzucona) strefa otwiera zakładkę, a sekcja moderacji ją zamyka, więc zakładka zaczyna się od
-tego, czego potrzebują osoby sprzedające tej organizacji. O miejscu decyduje status, z jakim
+moderacji, gdy organizacja czeka na weryfikację, jest zablokowana albo została odrzucona, więc
+najpierw widać decyzję do podjęcia albo jej powód. Dla aktywnej organizacji strefa otwiera
+zakładkę, a sekcja moderacji ją zamyka, więc zakładka zaczyna się od tego, czego potrzebują osoby
+sprzedające tej organizacji. O miejscu decyduje status, z jakim
 otwarto stronę: **Zatwierdź** zostawia sekcję tam, gdzie jest. Przekazuje ona wkładowi `{ organizationId, saveSession, status }`: `status` to bieżący
 status organizacji, więc panel może pokazywać się tylko wtedy, gdy organizacja ma status
 `pending_verification`, a po decyzji moderacyjnej otrzymuje nowy status. Panel, który coś edytuje,

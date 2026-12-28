@@ -14,6 +14,15 @@ import { ChevronRight } from 'lucide-react';
 import { useTranslation } from '../i18n/useTranslation.js';
 import { cn } from '../lib/utils.js';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './card.js';
+import { REVEAL_EVENT, WorkReporterContext, type EditorSectionWorkState, type WorkReporter } from './section-work.js';
+
+export {
+  EditorSectionWork,
+  revealEditorSections,
+  useEditorSectionWork,
+  type EditorSectionWorkProps,
+  type EditorSectionWorkState,
+} from './section-work.js';
 
 /**
  * How a section is drawn: `section` — a heading, an optional line and a rule
@@ -73,59 +82,23 @@ export function EditorSectionCollapseProvider({ children }: EditorSectionCollaps
   return <CollapseContext.Provider value>{children}</CollapseContext.Provider>;
 }
 
-/** What a part of a section's content says about its unsaved work. */
-export type EditorSectionWorkState = 'clean' | 'dirty' | 'invalid';
-
-interface WorkReporter {
-  report(id: string, state: EditorSectionWorkState): void;
-}
-
-const WorkReporterContext = createContext<WorkReporter | null>(null);
-
-/**
- * Tells the folding section around the caller whether its part holds unsaved (`dirty`) or
- * refused (`invalid`) work — `useSaveParticipant` does it for every participant. Nothing
- * outside a folding section.
- */
-export function useEditorSectionWork(state: EditorSectionWorkState): void {
-  const reporter = useContext(WorkReporterContext);
-  const id = useId();
-  useEffect(() => {
-    reporter?.report(id, state);
-  }, [reporter, id, state]);
-  useEffect(() => () => reporter?.report(id, 'clean'), [reporter, id]);
-}
-
-export interface EditorSectionWorkProps {
-  readonly dirty?: boolean;
-  readonly invalid?: boolean;
-}
-
-/** `useEditorSectionWork` as an element, for a host section whose edits the host holds. */
-export function EditorSectionWork({ dirty = false, invalid = false }: EditorSectionWorkProps): ReactNode {
-  useEditorSectionWork(invalid ? 'invalid' : dirty ? 'dirty' : 'clean');
-  return null;
+/** Whether a folded body holds a refused field or an alert with text. */
+function needsAttention(node: HTMLElement): boolean {
+  if (node.querySelector('[aria-invalid="true"]') !== null) return true;
+  return [...node.querySelectorAll('[role="alert"]')].some((alert) => (alert.textContent ?? '').trim().length > 0);
 }
 
 /** Text, not a dot alone (WCAG 1.4.1): a folded section holds work the Save has not sent. */
-function UnsavedHint(): ReactNode {
+function UnsavedHint({ id }: { id: string }): ReactNode {
   const t = useTranslation('core');
   return (
-    <span className="rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200">
+    <span
+      id={id}
+      className="relative z-10 inline-flex items-center rounded-md border border-[var(--warn)]/40 bg-[var(--warn-soft)] px-2 py-0.5 text-xs font-medium text-[var(--warn-soft-fg)]"
+    >
       {t('form.unsavedChanges.hint')}
     </span>
   );
-}
-
-/** The event `revealEditorSections` dispatches; a folding section opens on it. */
-const REVEAL_EVENT = 'editorsection:reveal';
-
-/**
- * Opens every folded section around `target`, so it can take focus — call it before focusing a
- * control that may sit in a folded section (a refused field a Save summary points at).
- */
-export function revealEditorSections(target: Element | null | undefined): void {
-  target?.dispatchEvent(new CustomEvent(REVEAL_EVENT, { bubbles: true }));
 }
 
 export interface EditorSectionProps extends Omit<HTMLAttributes<HTMLElement>, 'title'> {
@@ -195,6 +168,7 @@ export function EditorSection({
   const headingId = `${id ?? generated}-title`;
   const descriptionId = description ? `${id ?? generated}-description` : undefined;
   const bodyId = `${id ?? generated}-body`;
+  const hintId = `${id ?? generated}-unsaved`;
   const Heading = as;
 
   const [open, setOpen] = useState(defaultOpen);
@@ -211,16 +185,35 @@ export function EditorSection({
   const reporter = useMemo<WorkReporter>(() => ({ report }), [report]);
   const invalid = [...work.values()].includes('invalid');
   const unsaved = work.size > 0;
-  // A refused field is never hidden: the section opens while it holds one.
-  const expanded = !folds || open || invalid;
+  // Refused work opens the section, and it stays open while the operator fixes it: the first edit
+  // clears the refusal, and folding then would hide the control that has focus.
+  useEffect(() => {
+    if (invalid) setOpen(true);
+  }, [invalid]);
+  const expanded = !folds || open;
 
   const root = useRef<HTMLElement | null>(null);
+  const body$ = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     const node = root.current;
     if (!folds || node === null) return undefined;
     const reveal = (): void => setOpen(true);
     node.addEventListener(REVEAL_EVENT, reveal);
     return () => node.removeEventListener(REVEAL_EVENT, reveal);
+  }, [folds]);
+  // What the section's content says out loud is never folded away: a refused field (marked
+  // `aria-invalid`) or an alert with text — a load error, an overdrawn credit limit — opens it,
+  // whichever module rendered it.
+  useEffect(() => {
+    const node = body$.current;
+    if (!folds || node === null || typeof MutationObserver === 'undefined') return undefined;
+    const check = (): void => {
+      if (needsAttention(node)) setOpen(true);
+    };
+    check();
+    const observer = new MutationObserver(check);
+    observer.observe(node, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['aria-invalid', 'role'] });
+    return () => observer.disconnect();
   }, [folds]);
 
   // Children are not under the mount any more: a section inside this one is a section, and does
@@ -277,22 +270,25 @@ export function EditorSection({
       )}
     >
       <div className="space-y-1">
-        <div className="flex items-center justify-between gap-2">
+        <div className={cn('flex items-center justify-between gap-2', folds && 'relative')}>
           <Heading
             id={headingId}
             className="text-(length:--fs-section-title) font-semibold leading-tight tracking-tight"
           >
             {folds ? (
+              // The whole header row is the target (Fitts, WCAG 2.5.8): the button's `after:` layer
+              // stretches over it, and the action and the hint sit above that layer.
               <button
                 type="button"
                 aria-expanded={expanded}
                 aria-controls={bodyId}
+                aria-describedby={!expanded && unsaved ? hintId : undefined}
                 onClick={(): void => setOpen(!expanded)}
-                className="-mx-1 inline-flex items-center gap-1.5 rounded-sm px-1 text-left hover:text-foreground/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="-mx-1 inline-flex min-h-8 items-center gap-1.5 rounded-sm px-1 text-left after:absolute after:inset-0 after:rounded-md hover:after:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-sm:min-h-11"
               >
                 <ChevronRight
                   aria-hidden="true"
-                  className={cn('size-4 shrink-0 text-muted-foreground transition-transform', expanded && 'rotate-90')}
+                  className={cn('size-4 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none', expanded && 'rotate-90')}
                 />
                 {title}
               </button>
@@ -302,9 +298,11 @@ export function EditorSection({
           </Heading>
           {folds && !expanded && unsaved ? (
             <div className="flex items-center gap-2">
-              <UnsavedHint />
-              {action ?? null}
+              <UnsavedHint id={hintId} />
+              {action ? <div className="relative z-10">{action}</div> : null}
             </div>
+          ) : folds && action ? (
+            <div className="relative z-10">{action}</div>
           ) : (
             (action ?? null)
           )}
@@ -317,7 +315,7 @@ export function EditorSection({
       </div>
       {folds ? (
         // Hidden, not unmounted: a participant keeps its draft and its fields their values.
-        <div id={bodyId} hidden={!expanded} className={cn('space-y-3', contentClassName)}>
+        <div ref={body$} id={bodyId} hidden={!expanded} className={contentClassName ?? 'space-y-3'}>
           {body}
         </div>
       ) : contentClassName ? (

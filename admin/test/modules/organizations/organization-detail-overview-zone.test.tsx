@@ -264,11 +264,11 @@ describe('OrganizationDetail — the organization.detail.overview zone (issue #2
     expect(within(moderation as HTMLElement).getByRole('button', { name: C('organizations.moderation.action.block') })).toBeEnabled();
   });
 
-  it.each(['blocked', 'rejected'] as const)('a %s organization has its moderation at the foot of the tab too', async (current) => {
+  it.each(['blocked', 'rejected'] as const)('a %s organization opens on its moderation, so its reason is not buried', async (current) => {
     status = current;
     renderDetail([]);
     const moderation = await moderationSection();
-    expect(overviewTab().lastElementChild).toBe(moderation);
+    expect(overviewTab().firstElementChild).toBe(moderation);
   });
 
   it('while awaiting verification, the moderation section opens the tab', async () => {
