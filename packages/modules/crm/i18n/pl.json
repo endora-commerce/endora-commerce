@@ -911,7 +911,7 @@
   "workflow.field.stallThresholdDays": "Próg alertu (dni)",
   "workflow.field.stallThresholdHint": "Dzień to 24 godziny liczone od chwili wejścia szansy w ten status.",
   "workflow.field.winProbability": "Prawdopodobieństwo wygranej (%)",
-  "workflow.field.winProbabilityHint": "Służy do ważenia wartości utkniętych szans w analityce.",
+  "workflow.field.winProbabilityHint": "Zapisywane przy każdej szansie sprzedażowej, gdy utknie.",
   "workflow.error.stallThresholdDays": "Wpisz liczbę całkowitą dni od 1 do 365 albo zostaw pole puste.",
   "workflow.error.winProbability": "Wpisz liczbę całkowitą od 0 do 100 albo zostaw pole puste.",
   "workflow.col.stallThreshold": "Próg alertu",

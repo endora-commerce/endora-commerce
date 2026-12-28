@@ -1002,7 +1002,7 @@ To co innego niż utknięcie: szansa może być jednym, oboma albo żadnym.
 W **CRM → Konfiguracja → Statusy i przejścia** edytuj otwarty status i wpisz
 **Próg alertu (dni)** — liczbę całkowitą od 1 do 365; puste pole oznacza brak
 alertu. To samo okno przyjmuje **Prawdopodobieństwo wygranej (%)** statusu, od 0
-do 100, którym w analityce ważona jest wartość utkniętych szans; puste pole
+do 100, zapisywane przy każdej szansie sprzedażowej, gdy utknie; puste pole
 oznacza brak i żadna wartość nie jest za nie zgadywana. Żadne z tych pól nie
 jest dostępne dla statusu wygranego, przegranego ani zamkniętego, a zmiana
 statusu na taki czyści oba. Tabela statusów pokazuje próg w kolumnie **Próg
