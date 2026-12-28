@@ -53,6 +53,7 @@ import { Migration20261223T082202OrdersSourceQuoteRequestIndex } from './2026122
 import { Migration20261226T013100OrdersOrderItemDiscounts } from './20261226T013100_orders_order_item_discounts.js';
 import { Migration20261226T081306OrdersOrderLanguage } from './20261226T081306_orders_order_language.js';
 import { Migration20261226T101502OrdersOrderItemProductNames } from './20261226T101502_orders_order_item_product_names.js';
+import { Migration20261227T200000OrdersBuyerAtPlacement } from './20261227T200000_orders_buyer_at_placement.js';
 
 export const migrations = [
   Migration20260611T140355OrdersBusinessId,
@@ -86,6 +87,7 @@ export const migrations = [
   Migration20261226T013100OrdersOrderItemDiscounts,
   Migration20261226T081306OrdersOrderLanguage,
   Migration20261226T101502OrdersOrderItemProductNames,
+  Migration20261227T200000OrdersBuyerAtPlacement,
 ];
 
 export {
@@ -120,4 +122,5 @@ export {
   Migration20261226T013100OrdersOrderItemDiscounts,
   Migration20261226T081306OrdersOrderLanguage,
   Migration20261226T101502OrdersOrderItemProductNames,
+  Migration20261227T200000OrdersBuyerAtPlacement,
 };

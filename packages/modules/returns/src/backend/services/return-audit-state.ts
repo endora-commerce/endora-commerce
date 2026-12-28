@@ -41,6 +41,12 @@ export const RETURN_CASE_AUDIT_KEYS: ReadonlySet<string> = new Set([
   'withdrawalChannel',
   'withdrawalScope',
   'withinStatutoryPeriod',
+  // Issue #905, `return_case.refund_account.*`: whether there is a number, whether it is another one,
+  // and when and through whom the consumer consented — never the number or the note.
+  'hasRefundAccount',
+  'refundAccountReplaced',
+  'refundMethodConsentAt',
+  'refundMethodConsentSource',
   // Who filed or wrote it when that is not the actor: `'guest'`, and the guest's session by id;
   // `'customer'` when they filed in a system scope (issue #905).
   'by',
@@ -116,6 +122,8 @@ export const RETURN_CASE_AUDIT_KEYS: ReadonlySet<string> = new Set([
   // document that replaces the correction, which the entry has to name (owner decision).
   'correctionRefusedWith',
   'refundStatedPaidByHand',
+  // Issue #905, `return_case.refund_payout.record`: whether the payout is confirmed, a boolean.
+  'paidOut',
   'replacedByNumber',
   'replacedByDate',
 ]);

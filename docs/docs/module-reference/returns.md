@@ -49,6 +49,7 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | `invoices` | no | degrades-without `issuedCorrectionReadPort` — a case whose settlement an older version left unfinished is not recognised by its corrective invoice; nothing else about the settlement changes |
 | `payments` | no | refuses-without `paymentRefundPort` — a return cannot be settled as a refund — the money-back resolution refuses and the case stays where it was, retryable; every other resolution, and the rest of the returns flow, is unaffected |
 | `payments` | no | degrades-without `paymentRefundRecordReadPort` — the case of an unfinished settlement cannot say whether its refund went out; settling as a refund refuses while payments is off, and every other resolution is unaffected |
+| `payments` | no | degrades-without `paymentRefundRouteReadPort` — the withdrawal form asks every consumer for a bank account number and for the consent to a refund by transfer; both are optional, and the withdrawal goes through without them |
 
 ## Permissions
 

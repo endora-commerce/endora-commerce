@@ -135,6 +135,13 @@ describe.each<Language>(['en', 'pl'])('buildRejectionLabel — one label per rea
     expect(label).not.toContain('SOMETHING_NEW');
     expect(label).not.toContain('quick_order.');
   });
+
+  it('reads such a code with the sentence the build sent, when it sent one (#2143)', () => {
+    const message = 'At most one pallet a week.';
+    expect(buildRejectionLabel({ ...base, reason: 'refused', code: 'SOMETHING_NEW', message }, t, 'ODD')).toBe(
+      tr(language, 'onBehalf.build.rejectedLine', { sku: 'ODD', quantity: 5, reason: message }),
+    );
+  });
 });
 
 describe.each<Language>(['en', 'pl'])('Quick order on behalf — the build report (%s)', (language) => {
