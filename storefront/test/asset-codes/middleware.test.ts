@@ -119,7 +119,7 @@ describe('a scanned QR code', () => {
   });
 
   it('leaves other addresses alone', async () => {
-    for (const path of ['/pl/quick-order', '/pl/quote-request', '/pl/qa/2345abcdefgh']) {
+    for (const path of ['/quick-order', '/qa', `/qa/${CODE}`, `/q-something/${CODE}`, '/q-something', '/pl/quick-order', `/pl/qa/${CODE}`]) {
       expect((await open(path)).headers[ASSET_CODE_HEADER], path).toBeUndefined();
     }
     expect(backend).not.toHaveBeenCalled();

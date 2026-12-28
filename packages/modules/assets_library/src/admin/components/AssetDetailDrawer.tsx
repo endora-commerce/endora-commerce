@@ -400,12 +400,14 @@ function AssetDetailDrawerBody({
   };
 
   // What a printed code loses, for the dialogs that take the file away (FR-004). A code that could
-  // not be read is said to be unknown rather than passed over.
+  // not be read is said to be unknown rather than passed over; while it loads, the controls that open
+  // those dialogs wait for it.
+  const qrLoading = !qr.failed && (qr.state === null || qr.counts === null);
   const qrWarning =
-    qr.state === null
+    qr.state === null || qr.counts === null
       ? t('detail.qr.warning.unknown')
       : qr.state.code !== null
-        ? t('detail.qr.warning.stops', { count: new Intl.NumberFormat(language).format(qr.counts?.totals.qr ?? 0) })
+        ? t('detail.qr.warning.stops', { count: new Intl.NumberFormat(language).format(qr.counts.totals.qr) })
         : null;
 
   // The confirming button stays focusable while its own request is in flight:
@@ -621,7 +623,11 @@ function AssetDetailDrawerBody({
               </>
             )}
             errorMessage={(e): ReactNode => sentenceOf(refusalOf(e))}
-            {...(canWrite ? {} : { disabledReason: t('detail.visibilityNoPermission') })}
+            {...(!canWrite
+              ? { disabledReason: t('detail.visibilityNoPermission') }
+              : qrLoading
+                ? { disabledReason: t('detail.qr.warning.loading') }
+                : {})}
           />
 
           <div className="text-xs text-muted-foreground">
@@ -707,11 +713,11 @@ function AssetDetailDrawerBody({
             type="button"
             variant="destructive"
             size="sm"
-            disabled={busy || detail.references.length > 0}
+            disabled={busy || qrLoading || detail.references.length > 0}
             title={
               detail.references.length > 0
                 ? t('detail.softDeleteBlockedTitle')
-                : t('detail.softDeleteTitle')
+                : t(qrLoading ? 'detail.qr.warning.loading' : 'detail.softDeleteTitle')
             }
             onClick={(): void => {
               // A permalink and a printed code stop serving the file: say so first (FR-020).

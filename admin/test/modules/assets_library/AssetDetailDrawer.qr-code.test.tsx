@@ -202,6 +202,24 @@ describe('taking the file away', () => {
     await waitFor(() => expect(client.current!.softDeleteAsset).toHaveBeenCalledWith(ASSET_ID));
   });
 
+  it('waits for the answer while it loads, and says neither "could not be checked" nor "0 times"', async () => {
+    let answer: (state: ReturnType<typeof coded>) => void = () => undefined;
+    client.current!.getQrCode.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    client.current!.getAccessCounts.mockResolvedValue(accessCounts({ totals: { qr: 41, direct: 0 } }));
+    const user = userEvent.setup();
+    render();
+    const remove = await screen.findByRole('button', { name: new RegExp(en('detail.softDelete')) });
+    const change = screen.getByRole('button', { name: `${core('common.statusChange.change')} ${en('detail.visibility')}` });
+    expect(remove).toBeDisabled();
+    expect(change).toBeDisabled();
+    expect(screen.getByText(en('detail.qr.warning.loading'))).toBeInTheDocument();
+    answer(coded());
+    await waitFor(() => expect(remove).toBeEnabled());
+    expect(change).toBeEnabled();
+    await user.click(remove);
+    expect(await screen.findByText(warning)).toBeInTheDocument();
+  });
+
   it('says it could not tell when the code could not be read', async () => {
     client.current!.getQrCode.mockRejectedValue(new Error('offline'));
     const user = userEvent.setup();

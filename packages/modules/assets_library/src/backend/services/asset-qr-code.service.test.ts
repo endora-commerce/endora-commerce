@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { ASSET_QR_CODE_HEADER, isAssetQrCodeShaped } from '@endora-commerce/contracts';
 import { AssetQrCode } from '../entities/asset-qr-code.entity.js';
+import { qrSvg } from './qr-image.js';
 import { AssetQrCodeService, directCoverageOf, newQrCode } from './asset-qr-code.service.js';
 
 const ASSET = '0b8f3c1e-2d4a-4b6c-8e9f-1a2b3c4d5e6f';
@@ -9,7 +10,10 @@ const CHANNEL = '5a1d0f3e-9c2b-4d7a-8b6e-0f1e2d3c4b5a';
 const CODE = '2345abcdefgh';
 
 /** The service over an asset that has a code, on one channel; `fetchFn` answers the check. */
-function build(fetchFn: typeof fetch): AssetQrCodeService {
+function build(
+  fetchFn: typeof fetch,
+  { shop = 'https://shop.example.test', now }: { shop?: string; now?: () => Date } = {},
+): AssetQrCodeService {
   const em = {
     fork: () => em,
     findOne: async (entity: unknown) =>
@@ -21,7 +25,8 @@ function build(fetchFn: typeof fetch): AssetQrCodeService {
     channels: {
       listAll: async () => [{ id: CHANNEL, code: 'b2b', name: {}, active: true, systemDefault: true }] as never,
     },
-    shopAddress: async () => 'https://shop.example.test',
+    shopAddress: async () => shop,
+    ...(now ? { now } : {}),
     timeZone: async () => 'UTC',
     currentUrl: async () => '',
     hasFrontAddress: async () => false,
@@ -38,7 +43,39 @@ describe('a printed code', () => {
   });
 });
 
+describe('the printed address', () => {
+  it.each([
+    ['https://shop.example.test', 'https://shop.example.test'],
+    ['https://shop.example.test/pl', 'https://shop.example.test'],
+    ['https://shop.example.test:8443/en/shop/?a=b', 'https://shop.example.test:8443'],
+  ])('is the origin of %s and the code, whatever path the channel is configured with', async (shop, origin) => {
+    const asked = vi.fn(async () => new Response(null, { status: 302, headers: { [ASSET_QR_CODE_HEADER]: CODE } }));
+    const service = build(asked, { shop });
+    expect((await service.state(ASSET)).addresses.map((address) => address.url)).toEqual([`${origin}/q/${CODE}`]);
+    expect((await service.image(ASSET, { channelId: CHANNEL, format: 'svg' })).body).toBe(qrSvg(`${origin}/q/${CODE}`));
+    await service.check(ASSET, CHANNEL);
+    expect(asked).toHaveBeenCalledWith(`${origin}/q/${CODE}`, expect.anything());
+  });
+
+  it('is none when the configured address is no address', async () => {
+    expect((await build(vi.fn(), { shop: 'shop' }).state(ASSET)).addresses[0]!.url).toBeNull();
+  });
+});
+
 describe('the check before a download', () => {
+  it('asks the shop once a minute, however often and however many ask', async () => {
+    let at = 0;
+    const asked = vi.fn(async () => new Response(null, { status: 404 }));
+    const service = build(asked, { now: () => new Date(at) });
+    await Promise.all([service.check(ASSET, CHANNEL), service.check(ASSET, CHANNEL)]);
+    at = 59_999;
+    expect(await service.check(ASSET, CHANNEL)).toBe('not_served');
+    expect(asked).toHaveBeenCalledTimes(1);
+    at = 60_000;
+    await service.check(ASSET, CHANNEL);
+    expect(asked).toHaveBeenCalledTimes(2);
+  });
+
   const answer = (status: number, mark: string | null) =>
     vi.fn(async () => new Response(null, { status, headers: mark === null ? {} : { [ASSET_QR_CODE_HEADER]: mark } }));
 

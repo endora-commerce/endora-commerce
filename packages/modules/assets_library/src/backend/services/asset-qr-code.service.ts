@@ -30,6 +30,8 @@ export const ASSET_QR_CODE_CREATE_ACTION = 'asset.qr_code_create';
 
 /** How long the check before a download waits for the shop's answer. */
 export const QR_CHECK_TIMEOUT_MS = 5_000;
+/** How long an address's check is remembered, so that asking again and again sends one request. */
+export const QR_CHECK_MEMORY_MS = 60_000;
 /** How many days the panel shows one by one. */
 export const ACCESS_COUNT_DAYS = 30;
 
@@ -51,6 +53,14 @@ export interface AssetQrCodeServiceDeps {
   readonly fetchFn?: typeof fetch;
   readonly checkTimeoutMs?: number;
   readonly now?: () => Date;
+}
+
+/**
+ * The shop's address without its path. A channel can be configured as `https://shop.example/pl`, and
+ * the shop serves `/q/<code>` outside every language prefix.
+ */
+function originOf(address: string | null): string | null {
+  return address !== null && URL.canParse(address) ? new URL(address).origin : null;
 }
 
 /** Twelve characters drawn from the system's random source. */
@@ -81,6 +91,9 @@ export function directCoverageOf(
  * printed with, where it leads when scanned, and what was counted.
  */
 export class AssetQrCodeService {
+  /** The last check of each address, kept for {@link QR_CHECK_MEMORY_MS}. */
+  readonly #checks = new Map<string, { readonly at: number; readonly result: Promise<AssetQrCodeCheckResult> }>();
+
   constructor(private readonly deps: AssetQrCodeServiceDeps) {}
 
   async state(assetId: string): Promise<AssetQrCodeState> {
@@ -141,9 +154,20 @@ export class AssetQrCodeService {
    * Opens the code's address once, as a scan would but without counting (`HEAD`), and says whether
    * our own answer came back. Only the channel's configured address is asked, no redirect is
    * followed, and nothing of the answer but its status and one header is read.
+   * The result holds for a minute, so that nobody can make this server send requests in a loop.
    */
   async check(assetId: string, channelId: string): Promise<AssetQrCodeCheckResult> {
     const { code, url } = await this.#printed(assetId, channelId);
+    const now = (this.deps.now?.() ?? new Date()).getTime();
+    for (const [checked, { at }] of this.#checks) if (now - at >= QR_CHECK_MEMORY_MS) this.#checks.delete(checked);
+    const held = this.#checks.get(url);
+    if (held) return held.result;
+    const result = this.#ask(code, url);
+    this.#checks.set(url, { at: now, result });
+    return result;
+  }
+
+  async #ask(code: string, url: string): Promise<AssetQrCodeCheckResult> {
     const fetchFn = this.deps.fetchFn ?? fetch;
     try {
       const response = await fetchFn(url, {
@@ -226,7 +250,7 @@ export class AssetQrCodeService {
       .sort((a, b) => Number(b.systemDefault) - Number(a.systemDefault));
     return Promise.all(
       channels.map(async (channel) => {
-        const shop = await this.deps.shopAddress(channel.id);
+        const shop = originOf(await this.deps.shopAddress(channel.id));
         return {
           channelId: channel.id,
           channelCode: channel.code,

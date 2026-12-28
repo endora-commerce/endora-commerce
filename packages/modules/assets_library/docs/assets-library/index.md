@@ -380,7 +380,8 @@ matches permalinks.
 ## QR code and openings {#qr-code}
 
 A public file can have a **QR code** to print on packaging, a leaflet or a machine. The code holds an
-address of the shop, `https://<shop>/q/<code>`, and never the address of the file. The platform looks
+address of the shop, `https://<shop>/q/<code>`, and never the address of the file. A path in the shop's
+configured address, such as `/pl`, is left out. The platform looks
 the file up at each scan, so the printed code keeps opening the current file after it is replaced,
 renamed, given another permalink or moved to other storage.
 
@@ -396,7 +397,8 @@ Anyone with `assets.read` sees and downloads a code that was made.
 
 Before the first download with a domain the server opens the code's address once and says beside the
 downloads when the shop does not answer as it should: a storefront of your own, or one not yet
-upgraded, has no `/q` route. The download goes on; scan the code before you print it.
+upgraded, has no `/q` route. The download goes on; scan the code before you print it. The
+result is kept for a minute, so ask again a minute after you change the shop.
 
 :::caution A printed code depends on the domain
 The code works only as long as its domain leads to your shop. After a move to another domain, redirect
@@ -414,7 +416,8 @@ the whole old domain to the new one, with its paths: `/q/<code>` stays the same.
 A code works on a shop that is open to signed-in customers only: its file is public. It has no expiry
 date. Making the file private stops it, and making it public again, or restoring it, starts it again.
 The admin panel says so, with the number of openings, before a file with a code is made private or
-deleted. A purged file takes its code with it.
+deleted. A purged file takes its code with it. The code stops opening a file made private at once, but a
+browser or a CDN that already holds the file may keep showing it, as with any public file.
 
 ### Openings
 

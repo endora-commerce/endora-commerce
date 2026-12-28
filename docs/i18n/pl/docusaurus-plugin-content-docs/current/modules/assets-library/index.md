@@ -338,7 +338,8 @@ Ustawienie i usunięcie stałego linku to audytowane komendy `asset.permalink_se
 ## Kod QR i otwarcia {#qr-code}
 
 Plik publiczny może mieć **kod QR** do druku na opakowaniu, ulotce lub maszynie. Kod zawiera adres
-sklepu, `https://<sklep>/q/<kod>`, a nigdy adres pliku. Platforma szuka pliku przy każdym skanie, więc
+sklepu, `https://<sklep>/q/<kod>`, a nigdy adres pliku. Ścieżka w skonfigurowanym adresie sklepu, na przykład
+`/pl`, jest pomijana. Platforma szuka pliku przy każdym skanie, więc
 wydrukowany kod otwiera aktualny plik także po jego podmianie, zmianie nazwy, zmianie stałego linku
 i przeniesieniu do innego magazynu.
 
@@ -354,7 +355,8 @@ Utworzony kod widzi i pobiera każdy, kto ma `assets.read`.
 
 Przed pierwszym pobraniem z daną domeną serwer raz otwiera adres kodu i informuje obok przycisków, gdy
 sklep nie odpowiada tak, jak powinien: własny storefront albo storefront przed aktualizacją nie ma
-trasy `/q`. Pobieranie nie jest blokowane; zeskanuj kod przed wydrukiem.
+trasy `/q`. Pobieranie nie jest blokowane; zeskanuj kod przed wydrukiem. Wynik jest pamiętany przez
+minutę, więc po zmianie w sklepie sprawdź ponownie po minucie.
 
 :::caution Wydrukowany kod zależy od domeny
 Kod działa, dopóki jego domena prowadzi do Twojego sklepu. Po zmianie domeny przekieruj całą starą
@@ -372,7 +374,9 @@ domenę na nową razem ze ścieżkami: `/q/<kod>` pozostaje bez zmian.
 Kod działa także w sklepie otwartym tylko dla zalogowanych klientów: jego plik jest publiczny. Nie ma
 daty ważności. Zmiana pliku na prywatny zatrzymuje kod, a ponowna zmiana na publiczny lub przywrócenie
 pliku uruchamia go znowu. Panel uprzedza o tym i podaje liczbę otwarć, zanim plik z kodem zostanie
-zmieniony na prywatny lub usunięty. Trwale usunięty plik zabiera swój kod ze sobą.
+zmieniony na prywatny lub usunięty. Trwale usunięty plik zabiera swój kod ze sobą. Kod od razu
+przestaje otwierać plik zmieniony na prywatny, ale przeglądarka lub CDN, które już mają ten plik, mogą go
+nadal pokazywać, jak każdy plik publiczny.
 
 ### Otwarcia {#openings}
 

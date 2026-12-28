@@ -117,8 +117,25 @@ describe('an asset’s QR code', () => {
 
   it('ends with one code when two administrators make the first one at once', async () => {
     const id = await asset();
-    const both = await Promise.all([makeCode(id), makeCode(id)]);
+    // Held from here, so that both requests are under way and wait before either can finish.
+    const both = await h.em().fork().transactional(async (em) => {
+      await em.execute('select 1 from assets where id = ? for update', [id]);
+      const requests = [makeCode(id), makeCode(id)];
+      await vi.waitFor(
+        async () => {
+          const [row] = await h.em().fork().execute<Array<{ n: number }>>(
+            `select count(*)::int as n from pg_stat_activity
+              where datname = current_database() and wait_event_type = 'Lock' and query like '%assets%'`,
+          );
+          expect(row!.n).toBe(2);
+        },
+        { timeout: 10_000, interval: 50 },
+      );
+      return requests;
+    }).then((requests) => Promise.all(requests));
     expect(both[0]!.code).toBe(both[1]!.code);
+    const entries = await h.em().fork().find(AuditLogEntry, { objectId: id, action: 'asset.qr_code_create' });
+    expect(entries).toHaveLength(1);
   });
 
   it('keeps leading to the file after a replacement, a rename, a permalink and its change', async () => {
@@ -213,10 +230,13 @@ describe('an asset’s QR code', () => {
     expect(fetchSpy.mock.calls.map(([url, init]) => [String(url), init?.method, init?.redirect])).toEqual([
       [`${SHOP}/q/${code}`, 'HEAD', 'manual'],
     ]);
+    // The answer of an address holds for a minute: the shop is not asked again.
+    expect((await admin('POST', `${id}/qr-code/check`, { channelId })).json().data.result).toBe('opens');
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    const other = await asset();
+    await makeCode(other);
     fetchSpy.mockResolvedValue(new Response('<html/>', { status: 200 }));
-    expect((await admin('POST', `${id}/qr-code/check`, { channelId })).json().data.result).toBe('not_served');
-    fetchSpy.mockRejectedValue(new Error('no route'));
-    expect((await admin('POST', `${id}/qr-code/check`, { channelId })).json().data.result).toBe('unreachable');
+    expect((await admin('POST', `${other}/qr-code/check`, { channelId })).json().data.result).toBe('not_served');
   });
 });
 
