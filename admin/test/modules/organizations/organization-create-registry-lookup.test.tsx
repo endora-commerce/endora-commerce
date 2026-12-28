@@ -197,6 +197,30 @@ describe('Fetch company data', () => {
     await waitFor(() => expect(postSpy).toHaveBeenCalledTimes(1));
   });
 
+  it('asks for the tax ID first when it is empty, and sends nothing', async () => {
+    renderCreate();
+    await ready();
+
+    fireEvent.click(fetchButton());
+
+    expect(statusRegion()).toHaveTextContent(msg('create.lookup.needTaxId'));
+    expect(document.activeElement).toBe(input('create.field.taxId'));
+    expect(postSpy).not.toHaveBeenCalled();
+  });
+
+  it('says the registry lists the company as no longer active', async () => {
+    postSpy.mockResolvedValue({ data: { ...FOUND.data, company: { ...FOUND.data.company!, activityStatus: 'ceased' } } });
+    renderCreate();
+    await ready();
+    type('create.field.taxId', '5260250995');
+    type('create.field.country', 'PL');
+
+    fireEvent.click(fetchButton());
+
+    await waitFor(() => expect(statusRegion()).toHaveTextContent(msg('create.lookup.ceased')));
+    expect(input('create.field.city').value).toBe('Warszawa');
+  });
+
   it.each([
     ['not_found', 'create.lookup.notFound'],
     ['unavailable', 'create.lookup.unavailable'],
@@ -275,5 +299,38 @@ describe('Fetch company data', () => {
 
     await waitFor(() => expect(input('create.field.street').value).toBe('ul. Rejestrowa 12/3'));
     expect(input('create.field.name').value).toBe('');
+  });
+
+  it('never fills a field an override hides, so the create does not carry registry data unseen', async () => {
+    postSpy.mockImplementation(async (url: string) => (url === LOOKUP_URL ? FOUND : { data: { id: 'created' } }));
+    renderCreate({
+      forms: [
+        {
+          id: ORGANIZATION_FORMS.create.id,
+          fieldSet: 'organization',
+          fields: [
+            field('name', 'identity', 0),
+            field('taxId', 'identity', 1),
+            field('parentId', 'parent', 2),
+            field('registeredAddress', 'address', 3, { hidden: true }),
+            field('status', 'access', 4),
+            field('salesChannelIds', 'access', 5),
+          ],
+        },
+      ],
+    });
+    await ready();
+    // The country field is hidden with the address: the prefix names the country.
+    type('create.field.taxId', 'PL5260250995');
+
+    fireEvent.click(fetchButton());
+    await waitFor(() => expect(input('create.field.name').value).toBe('Firma Testowa Sp. z o.o.'));
+    fireEvent.click(screen.getByRole('button', { name: msg('create.submit') }));
+
+    await waitFor(() => expect(postSpy).toHaveBeenCalledTimes(2));
+    const [url, body] = postSpy.mock.calls[1] as [string, { name: string; registeredAddress: Record<string, string> }];
+    expect(url).toBe('/api/v1/admin/organizations');
+    expect(body.name).toBe('Firma Testowa Sp. z o.o.');
+    expect(body.registeredAddress).toEqual({ street: '', postalCode: '', city: '', country: '' });
   });
 });

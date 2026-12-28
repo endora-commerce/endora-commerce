@@ -63,13 +63,14 @@ export function fillFromRegistry(
 const LOOKUP_COUNTRIES: ReadonlySet<string> = new Set([...REGISTRY_LOOKUP_COUNTRIES, 'GR']);
 
 /**
- * The country a lookup asks about: the one typed in the form, else an EU prefix
- * the tax ID starts with (`DE123456789`), else none — the form never guesses
- * one. The backend lets a prefix override the country either way.
+ * The country a lookup asks about: the two-letter code typed in the form, else
+ * an EU prefix the tax ID starts with (`DE123456789`), else none — the form
+ * never guesses one. The backend lets a prefix override the country either way.
  */
 export function lookupCountryOf(taxId: string, typedCountry: string): string | null {
   const typed = typedCountry.trim().toUpperCase();
-  if (typed !== '') return typed;
+  // A country typed but not a two-letter code is no country to ask about.
+  if (typed !== '') return /^[A-Z]{2}$/.test(typed) ? typed : null;
   const prefix = /^[A-Z]{2}/.exec(taxId.replace(/[\s.-]+/g, '').toUpperCase())?.[0];
   if (prefix === undefined || !LOOKUP_COUNTRIES.has(prefix)) return null;
   return prefix === 'EL' ? 'GR' : prefix;
