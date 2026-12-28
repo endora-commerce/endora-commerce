@@ -303,15 +303,19 @@ The check reads the product's global state only. Status, window or audience over
 
 A subscription records the sales channel and the language it was made in: the channel the request resolved to, and the language resolved from the request's `Accept-Language` against that channel's languages (the channel's default language when it serves none of them). The e-mail names the product as the subscriber saw it — its channel × language name, else its channel name, else its global name. A subscription made before the channel and language were recorded, or whose channel has since been deleted, gets the global name. The message itself is the **Back in stock notification** transactional e-mail (`availability_back_in_stock`), which an operator edits in the e-mail builder like any other, and it is rendered in the subscription's channel and language too: the channel's override for that language, else the global override, else the shipped default (English and Polish). A subscription made before the channel and language were recorded, or whose channel has since been deleted, is rendered on the system-default channel in its default language. An operator who switches the e-mail off stops it for every subscriber: the subscriptions are consumed and nothing is sent — not a fallback text.
 
+**After a stock file.** A stock file, the one of *Import / Export* or the one of a single warehouse, tells the customers who wait by the same rules, once each. The import does not wait for the messages: it puts one job in the queue `inventory.stock-import-notices`, and that job sends the low-stock e-mail of the file and then the customers' e-mails. When the job runs, a product that is sold out again is passed over and its customers keep waiting. A job that fails is tried again, up to five times; nobody who was told is told twice. Without a queue the process that ran the import sends the messages after it has answered. An import that broke off tells what it stored.
+
+`inventory.adjusted.v1` of a warehouse file names the file in `importId`. The file of *Import / Export* emits no such event.
+
 **Known limitation.** The fan-out runs only when stock rises from zero. If a product is restored or switched back on while it already has stock, its queued subscribers are not notified until the next time its stock rises from zero.
 
 ## Low-stock alerts
 
 `LowStockAlertService.attach(eventBus)` listens for the same event. When cumulative on-hand crosses from above the product's `lowStockThreshold` to at-or-below it, one email goes to the recipient configured by `inventory.low_stock_alert_recipient_email`. The detector is platform-wide, not per-channel.
 
-A stock synchronisation sends one e-mail for the whole run instead: the **Low stock after a stock
-synchronisation** transactional e-mail (`low_stock_digest`), to the same recipient. It lists the
-products the run took to their threshold or below it, lowest stock first, with their on-hand and
+A stock synchronisation and a stock file (*Import / Export* and the file of one warehouse) send one
+e-mail for the whole run instead: the **Low stock after a stock update** transactional e-mail
+(`low_stock_digest`), to the same recipient. It lists the products the run took to their threshold or below it, lowest stock first, with their on-hand and
 threshold: at most 50, then how many more there are. A run that took no product there sends
 nothing. It is a separate transactional e-mail, so an operator edits it and switches it on and off
 apart from the single alert (`low_stock_alert`), which every other stock change still sends.

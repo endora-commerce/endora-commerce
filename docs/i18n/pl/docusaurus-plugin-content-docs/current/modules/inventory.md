@@ -351,6 +351,18 @@ przechowywane, albo zapis, którego kanał został później usunięty, jest ren
 systemu i w jego domyślnym języku. Operator, który wyłączy ten e-mail, wyłącza go dla wszystkich
 subskrybentów: zapisy zostają zużyte i nic nie jest wysyłane — także żaden tekst zastępczy.
 
+**Po pliku ze stanami.** Plik ze stanami, ten z *Import / Eksport* i ten jednego magazynu, powiadamia
+czekających klientów według tych samych reguł, każdego raz. Import nie czeka na wiadomości: wstawia
+jedno zadanie do kolejki `inventory.stock-import-notices`, a ono wysyła e-mail o niskich stanach z
+tego pliku, a potem e-maile do klientów. Produkt, który w chwili wykonania zadania znów jest
+wyprzedany, zostaje pominięty, a jego klienci czekają dalej. Zadanie, które się nie powiodło, jest
+ponawiane, najwyżej pięć razy w sumie; kto dostał wiadomość, nie dostaje jej drugi raz. Bez kolejki
+wiadomości wysyła proces, który wykonał import, po udzieleniu odpowiedzi. Import przerwany w trakcie
+powiadamia o tym, co zapisał.
+
+Zdarzenie `inventory.adjusted.v1` z pliku jednego magazynu wskazuje plik w polu `importId`. Plik z
+*Import / Eksport* nie emituje tego zdarzenia.
+
 **Znane ograniczenie.** Rozsyłka uruchamia się tylko wtedy, gdy stan rośnie od zera. Jeśli produkt
 zostanie przywrócony albo ponownie włączony, gdy ma już stan, oczekujący subskrybenci dostaną
 powiadomienie dopiero przy następnym wzroście stanu od zera.
@@ -362,10 +374,11 @@ powyżej `lowStockThreshold` produktu do tej wartości albo poniżej, wysyłany 
 odbiorcy z `inventory.low_stock_alert_recipient_email`. Wykrywanie działa dla całej platformy, a nie
 osobno dla kanałów.
 
-Synchronizacja stanów wysyła zamiast tego jeden e-mail na cały przebieg: e-mail transakcyjny
-**Niskie stany po synchronizacji** (`low_stock_digest`), do tego samego odbiorcy. Wymienia produkty,
-których stan spadł w synchronizacji do progu lub poniżej, od najniższego stanu, ze stanem i progiem:
-najwyżej 50, a potem liczbę pozostałych. Synchronizacja, w której żaden produkt nie spadł do progu,
+Synchronizacja stanów i plik ze stanami (*Import / Eksport* oraz plik jednego magazynu) wysyłają
+zamiast tego jeden e-mail na cały przebieg: e-mail transakcyjny **Niskie stany po aktualizacji
+stanów** (`low_stock_digest`), do tego samego odbiorcy. Wymienia produkty, których stan spadł w tym
+przebiegu do progu lub poniżej, od najniższego stanu, ze stanem i progiem:
+najwyżej 50, a potem liczbę pozostałych. Przebieg, w którym żaden produkt nie spadł do progu,
 nie wysyła nic. To osobny e-mail transakcyjny, więc operator edytuje go oraz włącza i wyłącza
 niezależnie od pojedynczego alertu (`low_stock_alert`), który nadal wysyła każda inna zmiana stanu.
 

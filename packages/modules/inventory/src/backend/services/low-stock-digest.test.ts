@@ -97,18 +97,18 @@ const change = (n: number, before: number, after: number) => ({ productId: `p${n
 describe('the low-stock digest of a stock synchronisation (issue #2897)', () => {
   it('sends one e-mail naming every product that crossed, lowest stock first', async () => {
     const h = harness([product(1, 4), product(2, 0, 3)]);
-    await h.service.sendSyncDigest('run-1', [change(1, 9, 4), change(2, 8, 0)]);
+    await h.service.sendDigest('run-1', [change(1, 9, 4), change(2, 8, 0)]);
 
     expect(h.mails).toHaveLength(1);
     expect(h.mails[0]).toMatchObject({
       messageId: 'inventory.low-stock-digest:run-1',
       to: 'stock@example.test',
       kind: 'low_stock_digest',
-      subject: 'Low stock after a stock synchronisation: 2',
-      meta: { syncId: 'run-1', productCount: 2 },
+      subject: 'Low stock after a stock update: 2',
+      meta: { runId: 'run-1', productCount: 2 },
     });
     expect(h.mails[0]!.text).toBe(
-      'Products a stock synchronisation took to their low-stock threshold or below it: 2\n\n' +
+      'Products a stock synchronisation or a stock file took to their low-stock threshold or below it: 2\n\n' +
         'Product 2 (SKU SKU-002): 0, threshold 3\nProduct 1 (SKU SKU-001): 4, threshold 5\n',
     );
   });
@@ -122,7 +122,7 @@ describe('the low-stock digest of a stock synchronisation (issue #2897)', () => 
       { ...product(5, 0), manageStock: false },
       product(6, 5), // 6 → 5 over all warehouses
     ]);
-    await h.service.sendSyncDigest('run-2', [
+    await h.service.sendDigest('run-2', [
       change(1, 9, 0),
       change(2, 3, 0),
       change(3, 0, 5),
@@ -138,8 +138,8 @@ describe('the low-stock digest of a stock synchronisation (issue #2897)', () => 
 
   it('sends nothing when no product crossed', async () => {
     const h = harness([product(1, 9)]);
-    await h.service.sendSyncDigest('run-3', [change(1, 12, 9)]);
-    await h.service.sendSyncDigest('run-4', []);
+    await h.service.sendDigest('run-3', [change(1, 12, 9)]);
+    await h.service.sendDigest('run-4', []);
     expect(h.mails).toEqual([]);
   });
 
@@ -147,7 +147,7 @@ describe('the low-stock digest of a stock synchronisation (issue #2897)', () => 
     const count = LOW_STOCK_DIGEST_PRODUCTS_MAX + 12;
     const numbers = Array.from({ length: count }, (_, i) => i + 1);
     const h = harness(numbers.map((n) => product(n, 0)));
-    await h.service.sendSyncDigest('run-5', numbers.map((n) => change(n, 9, 0)));
+    await h.service.sendDigest('run-5', numbers.map((n) => change(n, 9, 0)));
 
     expect(h.mails).toHaveLength(1);
     const text = h.mails[0]!.text;
@@ -159,7 +159,7 @@ describe('the low-stock digest of a stock synchronisation (issue #2897)', () => 
   it('reads a large run in parts and still sends one e-mail', async () => {
     const numbers = Array.from({ length: 2500 }, (_, i) => i + 1);
     const h = harness(numbers.map((n) => product(n, 0)));
-    await h.service.sendSyncDigest('run-6', numbers.map((n) => change(n, 9, 0)));
+    await h.service.sendDigest('run-6', numbers.map((n) => change(n, 9, 0)));
 
     expect(h.reads.map((ids) => ids.length)).toEqual([1000, 1000, 500]);
     expect(h.mails).toHaveLength(1);
@@ -183,8 +183,8 @@ describe('the low-stock digest of a stock synchronisation (issue #2897)', () => 
 
   it('writes the plain text in Polish from the shipped bundle', async () => {
     const h = harness([product(1, 0)], { language: 'pl' });
-    await h.service.sendSyncDigest('run-8', [change(1, 9, 0)]);
-    expect(h.mails[0]!.subject).toBe('Niskie stany po synchronizacji: 1');
+    await h.service.sendDigest('run-8', [change(1, 9, 0)]);
+    expect(h.mails[0]!.subject).toBe('Niskie stany po aktualizacji: 1');
     expect(h.mails[0]!.text).toContain('Product 1 (SKU SKU-001): 0, próg 5');
   });
 
@@ -195,7 +195,7 @@ describe('the low-stock digest of a stock synchronisation (issue #2897)', () => 
       numbers.map((n) => ({ ...product(n, 0), name: `Bolt <M${n}>` })),
       { template: true },
     );
-    await h.service.sendSyncDigest('run-9', numbers.map((n) => change(n, 9, 0)));
+    await h.service.sendDigest('run-9', numbers.map((n) => change(n, 9, 0)));
     expect(h.mails).toEqual([]);
     expect(h.templates).toHaveLength(1);
     expect(h.templates[0]).toMatchObject({ code: 'low_stock_digest', language: 'en-US' });

@@ -362,7 +362,7 @@ export const manifest = defineModuleManifest({
     },
     {
       code: 'low_stock_digest',
-      name: 'Low stock after a stock synchronisation',
+      name: 'Low stock after a stock update',
       group: 'inventory',
       variables: [
         { key: 'digest.productCount', label: 'Number of products', sampleValue: '2' },

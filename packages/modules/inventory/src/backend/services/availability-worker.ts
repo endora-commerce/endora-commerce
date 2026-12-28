@@ -21,6 +21,8 @@ export interface AdjustedPayload {
   after: number;
   /** The product's total before, on the write that made it count stock per variant (issue #3558). */
   cumulativeBefore?: number;
+  /** The stock file that made the change, when one did (issue #3589). */
+  importId?: string;
 }
 
 /**
@@ -183,7 +185,8 @@ export class AvailabilityWorker {
    * (issue #107). It used to be a bare `eventBus.on` here.
    */
   async handleAdjusted(payload: AdjustedPayload): Promise<void> {
-    if (payload.after <= 0) return;
+    // The customers a stock file brings something back for are told from its queue (issue #3589).
+    if (payload.importId || payload.after <= 0) return;
     const em = this.emFactory();
     // `em.execute`, not `em.getKnex()`: a knex handle takes its own pooled
     // connection, so a caller that raised this event from inside a transaction
@@ -211,6 +214,16 @@ export class AvailabilityWorker {
     }
     // Who asked about the product and named no variant waits for the first variant to come back.
     if (await crossed(null)) await this.dispatchForStockIncrease({ productId: payload.productId, variantId: null });
+  }
+
+  /** Stock that a file brought back (issue #3589), told by a job: whoever waits, unless it is gone again. */
+  async handleRestocked(stock: { productId: string; variantId: string | null; everyVariant?: true }): Promise<void> {
+    const rows = (await this.emFactory().execute(
+      `select sum(on_hand) as on_hand from stock_levels sl
+        where product_id = ? and ${countedRows('sl')}${stock.variantId ? ' and variant_id = ?' : ''}`,
+      [stock.productId, ...(stock.variantId ? [stock.variantId] : [])],
+    )) as Array<{ on_hand: string | null }>;
+    if (Number(rows[0]?.on_hand ?? 0) > 0) await this.dispatchForStockIncrease(stock);
   }
 
   /** `inventory.product_stock_shared.v1` — the product's own stock serves its variants again. */

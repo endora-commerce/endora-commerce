@@ -686,7 +686,7 @@ describe('stock shared by the variants of a product (issue #3558) [integration]'
       expect(again.warnings?.map((warning) => (warning as { sku: string }).sku).sort()).toEqual([...missing].sort());
       for (const one of shirts) expect(await roster(one)).toMatchObject({ stockMode: 'per_variant', cumulativeOnHand: 3 });
       expect((await levels(sold)).find((level) => level.variant === 'red')).toEqual({ variant: 'red', on_hand: 2, reserved: 1 });
-      // A stock file announces no change of a level, so neither run can send a low-stock message.
+      // A stock file announces no change of a level; what it tells is one summary (#3589).
       expect(announced).not.toHaveBeenCalled();
     });
 

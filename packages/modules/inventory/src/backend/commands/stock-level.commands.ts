@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { Command } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
+import { importedProducts, type ImportedProduct } from '../services/stock-import-notices.js';
 import { StockLevel } from '../entities/stock-level.entity.js';
 import { Warehouse } from '../entities/warehouse.entity.js';
 import { lockStockLevels } from '../services/stock-level-locks.js';
@@ -45,13 +46,14 @@ export interface StockLevelChange {
 
 /**
  * The `inventory.adjusted.v1` payload for one change. `syncId` is present only on a change a stock
- * synchronisation made: it names the run, which reports its low-stock products together.
+ * synchronisation made, and `importId` on one a stock file made: each names the run, which reports
+ * its low-stock products together.
  */
 export function adjustedEvent(
   change: StockLevelChange,
-  syncId?: string,
-): StockLevelChange & { eventId: string; occurredAt: string; syncId?: string } {
-  return { eventId: randomUUID(), occurredAt: new Date().toISOString(), ...change, ...(syncId ? { syncId } : {}) };
+  run: { syncId?: string; importId?: string } = {},
+): StockLevelChange & { eventId: string; occurredAt: string; syncId?: string; importId?: string } {
+  return { eventId: randomUUID(), occurredAt: new Date().toISOString(), ...change, ...run };
 }
 
 /** Sets one level's on-hand on `em`, creating the row when there is none; answers the count it replaced. */
@@ -247,7 +249,8 @@ export interface StockLevelBulkImportValues {
  * warehouse, on one transaction, and records one summary entry for the file
  * (feature 024: never one per row). A row the store refuses rolls back every
  * row of the file. Answers each level that changed, for the caller to dispatch
- * `inventory.adjusted.v1` once the file has committed.
+ * `inventory.adjusted.v1` once the file has committed, and what the file changed
+ * of each product (issue #3589).
  *
  * @param operationId the id the entry is recorded against: an import has no
  *   row of its own, so it is a fresh id per file, as before.
@@ -255,7 +258,7 @@ export interface StockLevelBulkImportValues {
 export function makeBulkImportStockLevelsCommand(
   values: StockLevelBulkImportValues,
   operationId: string,
-): Command<StockLevelChange[]> {
+): Command<{ changes: StockLevelChange[]; products: ImportedProduct[] }> {
   return {
     action: STOCK_LEVEL_BULK_IMPORT_ACTION,
     objectType: 'bulk_operation',
@@ -275,7 +278,7 @@ export function makeBulkImportStockLevelsCommand(
       }
       const warehouse = await em.findOne(Warehouse, { id: values.warehouseId });
       return {
-        result: changes,
+        result: { changes, products: await importedProducts(em, changes) },
         before: null,
         after: {
           warehouseId: values.warehouseId,

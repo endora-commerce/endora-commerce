@@ -32,9 +32,9 @@ const LOW_STOCK_PROSE_EN = {
   'lowStockAlert.email.text':
     'Cumulative on-hand for "{name}" (SKU {sku}) has crossed the low-stock threshold.\n\n' +
     '  Current cumulative on-hand: {cumulative}\n  Threshold: {threshold}\n',
-  'lowStockDigest.email.subject': 'Low stock after a stock synchronisation: {count}',
+  'lowStockDigest.email.subject': 'Low stock after a stock update: {count}',
   'lowStockDigest.email.text':
-    'Products a stock synchronisation took to their low-stock threshold or below it: {count}\n\n{list}\n',
+    'Products a stock synchronisation or a stock file took to their low-stock threshold or below it: {count}\n\n{list}\n',
   'lowStockDigest.email.line': '{name} (SKU {sku}): {cumulative}, threshold {threshold}',
   'lowStockDigest.email.more': '…and {count} more. The Low stock screen in the admin panel lists every product.',
 } as const;
@@ -90,6 +90,8 @@ export interface AdjustedPayload {
   after: number;
   /** The stock synchronisation that made the change, when one did. */
   syncId?: string;
+  /** The stock file that made the change, when one did (issue #3589). */
+  importId?: string;
   /** The product's total before, on the write that made it count stock per variant (issue #3558). */
   cumulativeBefore?: number;
 }
@@ -114,8 +116,8 @@ interface AlertMessage {
  * single platform-side mailbox configured by
  * `inventory.low_stock_alert_recipient_email`.
  *
- * A stock synchronisation changes many products at once, so its crossings go
- * out together as one digest (`sendSyncDigest`, issue #2897).
+ * A stock synchronisation and a stock file change many products at once, so their
+ * crossings go out together as one digest (`sendDigest`, issues #2897, #3589).
  *
  * `listLowStock()` powers the admin Home Stock Alerts panel + the
  * dedicated `/inventory/low-stock` page.
@@ -187,8 +189,8 @@ export class LowStockAlertService {
    * `eventBus.on` here, which kept mailing while `inventory` was switched off.
    */
   async handleAdjusted(payload: AdjustedPayload): Promise<void> {
-    // The run reports its products together, in `sendSyncDigest`.
-    if (payload.syncId) return;
+    // A synchronisation and a file report their products together, in `sendDigest`.
+    if (payload.syncId || payload.importId) return;
     const em = this.emFactory();
     const product = await this.catalogProducts.findById(payload.productId);
     if (!product || !product.manageStock) return;
@@ -225,15 +227,15 @@ export class LowStockAlertService {
   }
 
   /**
-   * One e-mail listing the products a stock synchronisation took to their
-   * low-stock threshold or below it; none when there is no such product.
+   * One e-mail listing the products a stock synchronisation or a stock file (`runId`)
+   * took to their low-stock threshold or below it; none when there is no such product.
    *
    * `changes` are the levels the run changed. A run writes one level per
    * product, the product's own in the run's warehouse, so a change's delta is
    * the product's whole delta.
    */
-  async sendSyncDigest(
-    syncId: string,
+  async sendDigest(
+    runId: string,
     changes: readonly { productId: string; before: number; after: number }[],
   ): Promise<void> {
     // Only a decrease can cross.
@@ -251,7 +253,7 @@ export class LowStockAlertService {
     const more = count - listed.length;
     await this.deliver({
       code: 'low_stock_digest',
-      messageId: `inventory.low-stock-digest:${syncId}`,
+      messageId: `inventory.low-stock-digest:${runId}`,
       variables: {
         digest: {
           productCount: count,
@@ -267,7 +269,7 @@ export class LowStockAlertService {
           ...(more > 0 ? { moreCount: more } : {}),
         },
       },
-      meta: { syncId, productCount: count },
+      meta: { runId, productCount: count },
       fallback: async (language) => {
         const lines: string[] = [];
         for (const row of listed) {

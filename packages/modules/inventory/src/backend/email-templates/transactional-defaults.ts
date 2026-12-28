@@ -49,24 +49,24 @@ function lowStockDigestTree(opts: { heading: string; count: string; threshold: s
   return { ...tree, content };
 }
 
-/** One message per stock synchronisation, listing the products it took to their threshold (issue #2897). */
+/** One message per stock synchronisation or stock file, listing the products it took to their threshold (issues #2897, #3589). */
 export const LOW_STOCK_DIGEST_DEFAULT = {
   defaultSubject: {
-    'en-US': 'Low stock after a stock synchronisation: {{var digest.productCount}}',
-    'pl-PL': 'Niskie stany po synchronizacji: {{var digest.productCount}}',
+    'en-US': 'Low stock after a stock update: {{var digest.productCount}}',
+    'pl-PL': 'Niskie stany po aktualizacji: {{var digest.productCount}}',
   } as Record<string, string>,
   defaultContent: {
     schema_version: 1,
     languages: {
       'en-US': lowStockDigestTree({
-        heading: 'Low stock after a synchronisation',
-        count: 'Products a stock synchronisation took to their low-stock threshold or below it: {{var digest.productCount}}',
+        heading: 'Low stock after a stock update',
+        count: 'Products a stock synchronisation or a stock file took to their low-stock threshold or below it: {{var digest.productCount}}',
         threshold: 'threshold',
         more: '…and {{var digest.moreCount}} more. The Low stock screen in the admin panel lists every product.',
       }),
       'pl-PL': lowStockDigestTree({
-        heading: 'Niskie stany po synchronizacji',
-        count: 'Produkty, których stan spadł w synchronizacji do progu niskiego stanu lub poniżej: {{var digest.productCount}}',
+        heading: 'Niskie stany po aktualizacji',
+        count: 'Produkty, których stan spadł po synchronizacji lub imporcie stanów do progu niskiego stanu lub poniżej: {{var digest.productCount}}',
         threshold: 'próg',
         more: '…i jeszcze {{var digest.moreCount}}. Wszystkie produkty są na ekranie Niskie stany w panelu administracyjnym.',
       }),

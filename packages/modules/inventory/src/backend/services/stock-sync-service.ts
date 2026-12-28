@@ -66,7 +66,7 @@ export async function dispatchAdjustedEvents(
       const change = changes[next]!;
       next += 1;
       try {
-        await bus.run(async () => bus.emit(INVENTORY_ADJUSTED_EVENT, adjustedEvent(change, syncId) as never));
+        await bus.run(async () => bus.emit(INVENTORY_ADJUSTED_EVENT, adjustedEvent(change, { syncId }) as never));
       } catch (err) {
         console.warn(
           JSON.stringify({ level: 'warn', msg: 'stock synchronisation event dispatch failed', error: String(err) }),
@@ -87,7 +87,7 @@ export interface StockSyncServiceDeps {
   /** `inventory.adjusted.v1`, once per changed level, after the completion committed (FR-022). */
   eventBus?: Pick<EventBus, 'emit' | 'run'>;
   /** One digest of the products the run took to their low-stock threshold (issue #2897). */
-  lowStockAlerts?: Pick<LowStockAlertService, 'sendSyncDigest'>;
+  lowStockAlerts?: Pick<LowStockAlertService, 'sendDigest'>;
   now?: () => Date;
 }
 
@@ -197,7 +197,7 @@ export class StockSyncService {
     // which it is; what the events trigger (back-in-stock e-mails, low-stock
     // alerts) follows, as it does after any stock change.
     if (this.deps.eventBus) void dispatchAdjustedEvents(this.deps.eventBus, outcome.changes, id);
-    this.deps.lowStockAlerts?.sendSyncDigest(id, outcome.changes).catch((err: unknown) => {
+    this.deps.lowStockAlerts?.sendDigest(id, outcome.changes).catch((err: unknown) => {
       console.warn(
         JSON.stringify({ level: 'warn', msg: 'stock synchronisation low-stock digest failed', syncId: id, error: String(err) }),
       );
