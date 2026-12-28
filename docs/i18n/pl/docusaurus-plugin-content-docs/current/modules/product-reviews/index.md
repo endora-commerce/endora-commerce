@@ -318,14 +318,16 @@ sprawdzania opinii ([Informacja o weryfikacji opinii](#verification-statement)) 
 z linkami do pozostałych. Produkt bez opinii też ma tę sekcję, z informacją o weryfikacji. Listy
 produktów — katalog, wyniki wyszukiwania, strony kategorii i strony filtrów — pokazują średnią i liczbę
 opinii przy każdym produkcie, który je ma, chyba że ustawienie **Średnia na listach produktów** jest
-wyłączone; one również prowadzą do opinii o produkcie.
+wyłączone; one również prowadzą do opinii o produkcie. Tak samo jest na kafelkach produktów wbudowanej
+strony głównej i przy powiązanych produktach artykułu na blogu.
 
 Przy opinii w innym języku niż język strony jest podany jej język. Zalogowany klient może użyć przycisku
 **Zgłoś** przy opinii, która nie jest jego ([Zgłoszenia nadużyć](#abuse-reports)).
 
 Opinie nigdy nie opóźniają strony produktu. Strona jest wysyłana od razu, a opinie dochodzą w tej samej
 odpowiedzi; jeśli nie uda się ich odczytać w trzy sekundy, strona jest pokazywana bez nich. Lista
-produktów czeka na średnie najwyżej pół sekundy. Gdy ustawienie **Średnia na listach produktów** jest
+produktów czeka na średnie najwyżej pół sekundy. Strona główna i artykuł na blogu nie czekają: są wysyłane od razu,
+a średnie dochodzą później albo po pół sekundy są pomijane. Gdy ustawienie **Średnia na listach produktów** jest
 wyłączone albo kanał nie oferuje opinii, sklep w ogóle nie pyta o średnie, a zmiana któregokolwiek
 z tych ustawień dociera do niego od razu. W przeglądarce bez JavaScriptu opinie są w źródle
 strony, ale się nie wyświetlają.
@@ -483,7 +485,7 @@ zamówienia i liczbą dni dla próśb o opinię, które obowiązują wszędzie.
 | Pokazywane opinie z | tylko z tego kanału | *Z każdego udostępniającego kanału* pokazuje opinie wszystkich kanałów ustawionych na udostępnianie. Kanał, który zatrzymuje swoje opinie, nigdy nie pokazuje cudzych. |
 | Pokazywane języki opinii | wszystkie języki, najpierw język strony | *Tylko język strony* pokazuje i liczy tylko opinie w języku strony. |
 | Opinii na stronę | 10 | Od 1 do 50. |
-| Średnia na listach produktów | włączone | Wyłączone: listy produktów nie pokazują średniej. |
+| Średnia na listach produktów | włączone | Wyłączone: listy produktów, strona główna i artykuły na blogu nie pokazują średniej. |
 | Informacja o weryfikacji opinii | brak | Własna [informacja o weryfikacji](#verification-statement) sklepu dla każdego języka. Język bez niej pokazuje informację wbudowaną. |
 | Słowa wstrzymujące opinię | brak | Zobacz [Publikacja](#publishing). |
 | Powiadomienia o opiniach do moderacji | włączone | Dotyczy całej platformy. Wyłączone: brak powiadomień o opiniach do moderacji. |
