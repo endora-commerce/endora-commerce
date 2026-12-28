@@ -28,6 +28,8 @@ import { anyRowExists, type WorkRows } from './scheduled-work-probe.js';
  * entry; every other view shows it masked, and no audit entry holds it.
  */
 
+export const RETURNS_REFUND_ACCOUNT_SCOPE_REASON = 'returns: clear the account numbers no refund needs any more';
+
 /** How long a closed case whose refund is paid out keeps the number. */
 export const REFUND_ACCOUNT_RETENTION_DAYS = 30;
 export const REFUND_ACCOUNT_BATCH_SIZE = 200;

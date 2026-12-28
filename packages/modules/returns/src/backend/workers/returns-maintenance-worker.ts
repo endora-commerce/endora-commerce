@@ -40,73 +40,73 @@ export interface ReturnsMaintenanceJobDeps {
   readonly log: { warn(context: Record<string, unknown>, message: string): void };
 }
 
-export async function runReturnsMaintenanceJob(deps: ReturnsMaintenanceJobDeps, now: Date = new Date()): Promise<void> {
-  await runReturnsPasses(deps, [deps.uploads, deps.erasure, deps.guestRetention, deps.guestVerifications], now, (pass) =>
-    enterSystemScope(pass.scopeReason, () => pass.run(now)),
-  );
-}
-
-/**
- * Run `passes` in order: presence before each, the probe outside its scope, a failure logged.
- * `inScope` runs one pass in the system scope; each worker's own job opens it.
- */
+/** The passes of a tick in order: each asks whether it has work, then runs in a system scope of its own. */
 export async function runReturnsPasses(
   deps: Pick<ReturnsMaintenanceJobDeps, 'isPresent' | 'log'>,
   passes: readonly ReturnsMaintenancePass[],
   now: Date,
-  inScope: (pass: ReturnsMaintenancePass) => Promise<unknown>,
 ): Promise<void> {
-  const run = async (pass: ReturnsMaintenancePass): Promise<void> => {
-    let hasWork = true;
-    try {
-      hasWork = await pass.hasWork(now);
-    } catch (error) {
-      rethrowIfModuleDisabled(error);
-      hasWork = true;
-    }
-    if (!hasWork) return;
-    try {
-      await inScope(pass);
-    } catch (error) {
-      rethrowIfModuleDisabled(error);
-      deps.log.warn(
-        { pass: pass.scopeReason, error: error instanceof Error ? error.message : String(error) },
-        'returns: a maintenance pass failed; the next tick retries',
-      );
-    }
-  };
   for (const pass of passes) {
     if (!deps.isPresent()) return;
-    await run(pass);
+    await runPass(deps, pass, now);
   }
 }
 
-export async function startReturnsMaintenance(input: {
-  readonly deps: ReturnsMaintenanceJobDeps;
+async function runPass(deps: Pick<ReturnsMaintenanceJobDeps, 'log'>, pass: ReturnsMaintenancePass, now: Date): Promise<void> {
+  let hasWork = true;
+  try {
+    hasWork = await pass.hasWork(now);
+  } catch (error) {
+    rethrowIfModuleDisabled(error);
+    hasWork = true;
+  }
+  if (!hasWork) return;
+  try {
+    await enterSystemScope(pass.scopeReason, () => pass.run(now));
+  } catch (error) {
+    rethrowIfModuleDisabled(error);
+    deps.log.warn(
+      { pass: pass.scopeReason, error: error instanceof Error ? error.message : String(error) },
+      'returns: a maintenance pass failed; the next tick retries',
+    );
+  }
+}
+
+export function runReturnsMaintenanceJob(deps: ReturnsMaintenanceJobDeps, now: Date = new Date()): Promise<void> {
+  return runReturnsPasses(deps, [deps.uploads, deps.erasure, deps.guestRetention, deps.guestVerifications], now);
+}
+
+/** What a repeatable queue of this module is started with. */
+export interface ReturnsClockInput {
   readonly processRunsWorkers: boolean;
   readonly moduleQueueRedis: Redis | undefined;
   readonly attach: (worker: Worker<ReturnsMaintenanceJobData>) => void;
   readonly onClose: (close: () => Promise<void>) => void;
-}): Promise<boolean> {
+}
+
+export function startReturnsMaintenance(input: ReturnsClockInput & { readonly deps: ReturnsMaintenanceJobDeps }): Promise<boolean> {
+  return startReturnsClock(input, {
+    queue: RETURNS_MAINTENANCE_QUEUE,
+    everyMs: RETURNS_MAINTENANCE_EVERY_MS,
+    run: () => runReturnsMaintenanceJob(input.deps),
+  });
+}
+
+/** One queue, one worker, one schedule of the queue's own name. */
+export async function startReturnsClock(
+  input: ReturnsClockInput,
+  clock: { readonly queue: string; readonly everyMs: number; readonly run: () => Promise<void> },
+): Promise<boolean> {
   const { processRunsWorkers, moduleQueueRedis } = input;
   if (!processRunsWorkers || moduleQueueRedis === undefined) return false;
-  const queue = new Queue<ReturnsMaintenanceJobData>(RETURNS_MAINTENANCE_QUEUE, {
+  const queue = new Queue<ReturnsMaintenanceJobData>(clock.queue, {
     connection: moduleQueueRedis,
     defaultJobOptions: { removeOnComplete: { count: 20 }, removeOnFail: { count: 100 }, attempts: 3 },
   });
   input.onClose(async () => {
     await queue.close();
   });
-  input.attach(
-    new Worker<ReturnsMaintenanceJobData>(RETURNS_MAINTENANCE_QUEUE, () => runReturnsMaintenanceJob(input.deps), {
-      connection: moduleQueueRedis,
-      concurrency: 1,
-    }),
-  );
-  await queue.upsertJobScheduler(
-    RETURNS_MAINTENANCE_SCHEDULER_ID,
-    { every: RETURNS_MAINTENANCE_EVERY_MS },
-    { name: 'sweep', data: {} },
-  );
+  input.attach(new Worker<ReturnsMaintenanceJobData>(clock.queue, clock.run, { connection: moduleQueueRedis, concurrency: 1 }));
+  await queue.upsertJobScheduler(clock.queue, { every: clock.everyMs }, { name: 'sweep', data: {} });
   return true;
 }
