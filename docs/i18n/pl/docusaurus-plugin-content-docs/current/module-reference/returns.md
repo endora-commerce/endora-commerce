@@ -49,6 +49,7 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 | `invoices` | nie | degrades-without `issuedCorrectionReadPort` — sprawa, której rozliczenia nie dokończyła starsza wersja, nie jest rozpoznawana po fakturze korygującej; poza tym rozliczenie się nie zmienia |
 | `payments` | nie | refuses-without `paymentRefundPort` — zwrotu nie można rozliczyć jako zwrotu pieniędzy — takie rozliczenie jest odrzucane, a sprawa zostaje w dotychczasowym stanie i można spróbować ponownie; pozostałe rodzaje rozliczeń i reszta obsługi zwrotów działają bez zmian |
 | `payments` | nie | degrades-without `paymentRefundRecordReadPort` — sprawa z niedokończonym rozliczeniem nie może powiedzieć, czy zwrot pieniędzy został wysłany; rozliczenie zwrotem pieniędzy jest odrzucane, gdy płatności są wyłączone, a każde inne rozstrzygnięcie działa bez zmian |
+| `payments` | nie | degrades-without `paymentRefundRouteReadPort` — formularz odstąpienia prosi każdego konsumenta o numer rachunku bankowego i o zgodę na zwrot przelewem; oba pola są nieobowiązkowe, a odstąpienie przechodzi bez nich |
 
 ## Uprawnienia
 

@@ -18,6 +18,8 @@ import {
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import type { AlternativeResolution, ReturnCaseDetail } from '@endora-commerce/contracts';
 import { returnsClient } from '../api/returns-client.js';
+import { RefundAccountField } from '../components/RefundAccountField.js';
+import { browserTimeZone, consentDateError, localDateTimeValue, type ConsentDateError } from '../lib/consent-date.js';
 import { ResolutionRadioGroup } from '../components/ResolutionRadioGroup.js';
 
 /** The id of the panel, which the settlement form's hint moves focus to. */
@@ -26,26 +28,13 @@ export const CONSUMER_WITHDRAWAL_PANEL_ID = 'consumer-withdrawal';
 const RESOLUTIONS: readonly AlternativeResolution[] = ['credit', 'replacement', 'repair'];
 const NOTE_MAX = 2000;
 
-/** `YYYY-MM-DDTHH:mm` in the browser's zone, the value a `datetime-local` input holds. */
-export function localDateTimeValue(at: Date): string {
-  const pad = (n: number): string => String(n).padStart(2, '0');
-  return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}T${pad(at.getHours())}:${pad(at.getMinutes())}`;
-}
-
-/** The browser's IANA zone, the one a `datetime-local` value is read in. */
-function browserTimeZone(): string {
-  return Intl.DateTimeFormat().resolvedOptions().timeZone;
-}
-
 export type ConsentField = 'resolution' | 'givenAt' | 'note';
-export type ConsentFieldError = 'resolution' | 'givenAtMissing' | 'givenAtFuture' | 'givenAtBeforeFiled' | 'note';
+export type ConsentFieldError = 'resolution' | ConsentDateError | 'note';
 export type ConsentFormErrors = Partial<Record<ConsentField, ConsentFieldError>>;
 
 /**
  * What stops the consent dialog from saving, field by field. Checked on submit,
  * rather than through a Save button that stays disabled without saying why.
- * The date rules mirror the server's (`consentDateRefusal`), so the operator
- * meets them beside the field instead of in a `422` after the round trip.
  */
 export function consentFormErrors(input: {
   resolution: AlternativeResolution | null;
@@ -56,10 +45,8 @@ export function consentFormErrors(input: {
 }): ConsentFormErrors {
   const errors: ConsentFormErrors = {};
   if (input.resolution === null) errors.resolution = 'resolution';
-  const givenAt = input.givenAt ? new Date(input.givenAt) : null;
-  if (!givenAt || Number.isNaN(givenAt.getTime())) errors.givenAt = 'givenAtMissing';
-  else if (givenAt.getTime() > input.now.getTime()) errors.givenAt = 'givenAtFuture';
-  else if (givenAt.getTime() < new Date(input.submittedAt).getTime()) errors.givenAt = 'givenAtBeforeFiled';
+  const dateError = consentDateError(input);
+  if (dateError) errors.givenAt = dateError;
   if (input.note.trim().length === 0) errors.note = 'note';
   return errors;
 }
@@ -148,6 +135,9 @@ export function ConsumerWithdrawalPanel(props: {
           </div>
         )}
         <InlineStatus {...status.props} />
+        <div className="border-t pt-3">
+          <RefundAccountField rc={rc} closed={closed} onChanged={onChanged} />
+        </div>
         {dialog === 'record' && (
           <RecordConsentDialog
             caseId={rc.id}

@@ -36,6 +36,7 @@ import type {
   CreditTopupReadPort,
   IssuedCorrectionReadPort,
   PaymentRefundRecordReadPort,
+  PaymentRefundRouteReadPort,
   UnfinishedSettlementReadPort,
   InvoiceReadPort,
   CustomerAccountReadPort,
@@ -147,6 +148,9 @@ import {
   RETURNS_MERGE_PARTICIPATION_KEY,
   ReturnsOrganizationMergeParticipant,
 } from './merge/organization-merge-participant.js';
+import { RETURNS_REFUND_ACCOUNT_SCOPE_REASON, ReturnRefundAccountService } from './services/return-refund-account-service.js';
+import { createShopContactReader } from './services/notifications/shop-contact.js';
+import { refundDetailsAsked } from './services/refund-details-asked.js';
 import { RETURNS_ACKNOWLEDGEMENT_SCOPE_REASON, WithdrawalAcknowledgementService } from './services/withdrawal-acknowledgement-service.js';
 
 /**
@@ -398,6 +402,11 @@ export function registerModule(ctx: ModuleContext): void {
           enqueueNotification: enqueueAfterCommit(ctx, () => cradle().returnsNotificationProducer),
           adminUsers: lazyPort<AdminUserReadPort>(ctx, 'adminUserReadPort'),
           customers: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
+          refundDetails: refundDetailsAsked({
+            isPresent: () => effectiveState.isPresent('payments'),
+            routes: lazyPort<PaymentRefundRouteReadPort>(ctx, 'paymentRefundRouteReadPort'),
+            log: ctx.log,
+          }),
           // 180 phase B — a no-order line's product (R-17) and the attachments' bytes
           // (R-12). Both owners are non-deactivatable.
           catalog: lazyPort<CatalogProductAvailabilityPort>(ctx, 'catalogProductAvailabilityPort'),
@@ -522,6 +531,7 @@ export function registerModule(ctx: ModuleContext): void {
           bundle: (key, language) =>
             lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translate('returns', key, language),
           storefrontOrigin: returnsStorefrontOrigin,
+          shopContact: createShopContactReader(settings),
           adminBaseUrl: configuredAdminBaseUrl(),
           log: (message, context) => ctx.log.warn(context, message),
         });
@@ -650,6 +660,7 @@ export function registerModule(ctx: ModuleContext): void {
           resolveTimeZone: createReturnsTimeZoneResolver(settings),
           log: ctx.log,
         };
+        const refundAccounts = new ReturnRefundAccountService({ emFactory, commandBus, graphService: shared.graph });
         const deadlines = new ReimbursementDeadlines({
           ...shared,
           commandBus,
@@ -674,6 +685,11 @@ export function registerModule(ctx: ModuleContext): void {
             },
             { scopeReason: REIMBURSEMENT_DEADLINES_SCOPE_REASON, hasWork: () => deadlines.hasUncounted(), run: (now) => deadlines.run(now) },
             { scopeReason: REIMBURSEMENT_BELL_SCOPE_REASON, hasWork: (now) => bell.hasDue(now), run: (now) => bell.run(now) },
+            {
+              scopeReason: RETURNS_REFUND_ACCOUNT_SCOPE_REASON,
+              hasWork: (now) => refundAccounts.hasExpired(now),
+              run: (now) => refundAccounts.clearExpired(now, ctx.log),
+            },
           ],
           log: ctx.log,
         };

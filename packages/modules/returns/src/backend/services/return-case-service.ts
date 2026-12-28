@@ -28,6 +28,7 @@ import type {
   ReturnableResponse,
   ReturnCaseDetail,
   ReturnCaseSummary,
+  RefundDetailsAsked,
   SubmitWithdrawalRequest,
   SubmitWithdrawalResult,
   WithdrawalAvailability,
@@ -73,6 +74,7 @@ import {
   nonReturnableRequestedLines,
   returnableVerdict,
 } from './return-eligibility.js';
+import { refundAccountFields, refundAccountOf } from './return-refund-account-service.js';
 import {
   notIncludedLines,
   returnableLines,
@@ -107,6 +109,8 @@ export interface ReturnCaseServiceDeps {
    * starts with, and the ones of a statement made through the returns form.
    */
   customers: Pick<CustomerAccountReadPort, 'findById'>;
+  /** What the withdrawal form asks about the refund (issue #905), from how the order was paid. */
+  refundDetails: (orderId: string) => Promise<RefundDetailsAsked>;
   /** Free-return window in days for a sales channel (0 = no free-return option). */
   resolveFreeReturnDays: (salesChannelId: string) => Promise<number>;
   /**
@@ -237,6 +241,7 @@ interface WithdrawalFiling {
   readonly consumerName: string;
   readonly confirmationEmail: string;
   readonly scope: WithdrawalScope;
+  readonly refund: SubmitWithdrawalRequest['refund'];
   /** `submissionDigest` of the request. */
   readonly digest: string;
 }
@@ -359,9 +364,10 @@ export class ReturnCaseService {
   }
 
   private async availabilityOf({ order, ctx }: PlacedOrder, customer: ReturnCustomerContext): Promise<WithdrawalAvailability> {
-    const [facts, consumed, account] = await Promise.all([
+    const [facts, consumed, refundDetails, account] = await Promise.all([
       this.withdrawalFacts(order, ctx),
       this.consumedQuantities(order.id),
+      this.deps.refundDetails(order.id),
       this.deps.customers.findById(customer.customerAccountId),
     ]);
     const lines = returnableLines(ctx, consumed);
@@ -377,6 +383,7 @@ export class ReturnCaseService {
         confirmationEmail: account?.email ?? '',
         orderNumber: order.businessId,
       },
+      refundDetails,
       lines,
     };
   }
@@ -426,7 +433,13 @@ export class ReturnCaseService {
           lines,
           submissionKey: input.submissionId,
           ...(input.comment ? { comment: input.comment } : {}),
-          withdrawal: { consumerName: input.consumerName, confirmationEmail: input.confirmationEmail, scope: input.scope, digest },
+          withdrawal: {
+            consumerName: input.consumerName,
+            confirmationEmail: input.confirmationEmail,
+            scope: input.scope,
+            digest,
+            refund: input.refund,
+          },
         },
         customer,
         filing,
@@ -737,6 +750,7 @@ export class ReturnCaseService {
           acceptedClauses: shownClauses,
           clausesAcceptedAt: shownClauses.length > 0 ? now : null,
           submissionKey: input.submissionKey ?? null,
+          ...refundAccountFields(input.withdrawal?.refund, now),
         });
         em.persist(rc);
 
@@ -1490,6 +1504,7 @@ export class ReturnCaseService {
         ? { debitNote: { outcome: rc.debitNoteOutcome, id: rc.debitNoteId ?? null, number: rc.debitNoteNumber ?? null } }
         : {}),
       withdrawalStatement: statement ? withdrawalStatementOf(statement, { hideEmail: opts.hideStatementEmail === true }) : null,
+      refundAccount: opts.hideStatementEmail ? null : refundAccountOf(rc, opts),
       alternativeResolutionConsent: alternativeResolutionConsentOf(rc, opts),
       authorizedAt: rc.authorizedAt ? rc.authorizedAt.toISOString() : null,
       authorizedBy,

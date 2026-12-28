@@ -9,6 +9,7 @@ import {
   createReturnSavedViewRequestSchema,
   createReturnShipmentRequestSchema,
   recordAlternativeConsentRequestSchema,
+  recordRefundAccountRequestSchema,
   returnDeliveryMethodCreateSchema,
   returnDeliveryMethodUpdateSchema,
   returnReasonCreateSchema,
@@ -38,6 +39,7 @@ import type { ClosedCaseRefundService } from './services/closed-case-refund-serv
 import type { ReturnRefundPayoutService } from './services/return-refund-payout-service.js';
 import type { ReturnSettlementService } from './services/return-settlement-service.js';
 import type { ReturnReimbursementService } from './services/return-reimbursement-service.js';
+import type { ReturnRefundAccountService } from './services/return-refund-account-service.js';
 import type { ReturnConsentService } from './services/return-consent-service.js';
 import type { ReturnDeliveryRefusedService } from './services/return-delivery-refused-service.js';
 import type { ReturnCorrectiveInvoiceService } from './services/return-corrective-invoice-service.js';
@@ -71,6 +73,7 @@ export interface ReturnsAdminRoutesDeps {
   refundPayoutService: ReturnRefundPayoutService;
   reimbursementService: ReturnReimbursementService;
   consentService: ReturnConsentService;
+  refundAccountService: ReturnRefundAccountService;
   /** Issue #2787 — the refused-parcel mark, Command `return_case.delivery_refused.set`. */
   deliveryRefusedService: ReturnDeliveryRefusedService;
   /** Issue #2754 — the operator's *Issue corrective invoice* on a complaint whose correction waits or failed. */
@@ -110,6 +113,7 @@ export async function registerReturnsAdminRoutes(
     settlementService,
     closedCaseRefundService,
     consentService,
+    refundAccountService,
     deliveryRefusedService,
     correctiveInvoiceService,
     deliveryMethodService,
@@ -530,6 +534,36 @@ export async function registerReturnsAdminRoutes(
     { preHandler: requireAdmin('returns:write'), schema: { body: reimbursementExclusionRequestSchema } },
     async (request) => {
       await deps.reimbursementService.setExclusion(request.params.id, reimbursementExclusionRequestSchema.parse(request.body).reason);
+      return { data: await caseService.getByIdForAdmin(request.params.id) };
+    },
+  );
+
+  // --- The account a consumer's refund goes to (issue #905) ------------------
+  // The case detail shows the number masked. The whole one is read here, by those who settle, and
+  // each read leaves an audit entry.
+  const REFUND_ACCOUNT = '/api/v1/admin/returns/:id/refund-account';
+  app.get<{ Params: { id: string } }>(
+    REFUND_ACCOUNT,
+    { preHandler: requireAdmin('returns:write') },
+    async (request, reply) => {
+      const data = await refundAccountService.read(request.params.id);
+      reply.header('cache-control', 'no-store');
+      return { data };
+    },
+  );
+  app.put<{ Params: { id: string } }>(
+    REFUND_ACCOUNT,
+    { preHandler: requireAdmin('returns:write'), schema: { body: recordRefundAccountRequestSchema } },
+    async (request) => {
+      await refundAccountService.record(request.params.id, recordRefundAccountRequestSchema.parse(request.body));
+      return { data: await caseService.getByIdForAdmin(request.params.id) };
+    },
+  );
+  app.delete<{ Params: { id: string } }>(
+    REFUND_ACCOUNT,
+    { preHandler: requireAdmin('returns:write') },
+    async (request) => {
+      await refundAccountService.clear(request.params.id);
       return { data: await caseService.getByIdForAdmin(request.params.id) };
     },
   );

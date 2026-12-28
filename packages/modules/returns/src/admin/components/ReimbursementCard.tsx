@@ -18,7 +18,7 @@ import {
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import type { ReturnReimbursement, ReturnReimbursementDetail } from '@endora-commerce/contracts';
 import { returnsClient } from '../api/returns-client.js';
-import { localDateTimeValue } from '../pages/ConsumerWithdrawalPanel.js';
+import { localDateTimeValue } from '../lib/consent-date.js';
 
 /** Past the due date it is urgent; near it, or with money still to be sent, it needs attention. */
 export function reimbursementTone({ state, pastDue }: Pick<ReturnReimbursement, 'state' | 'pastDue'>): 'destructive' | 'warning' | 'default' {

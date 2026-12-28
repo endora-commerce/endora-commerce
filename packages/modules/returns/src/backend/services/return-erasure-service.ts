@@ -17,6 +17,8 @@ export const ERASED_FIELDS = [
   'deductionReason',
   'consumerName',
   'confirmationEmail',
+  'refundAccountNumber',
+  'refundMethodConsentNote',
   'withdrawalReceivedNote',
   'reimbursementExcludedReason',
   'alternativeConsentNote',
@@ -236,7 +238,9 @@ export function eraseReturnPersonalDataCommand(
             contact: null,
             returnAddress: null,
             personalDataErasedAt: at,
-            // Issue #905 — what an operator wrote freely; the dates, who and the facts stay.
+            // Issue #905 — the account, and what an operator wrote freely; the dates, who and what was agreed stay.
+            refundAccountNumber: null,
+            refundMethodConsentNote: null,
             withdrawalReceivedNote: null,
             reimbursementExcludedReason: null,
             alternativeConsentNote: null,

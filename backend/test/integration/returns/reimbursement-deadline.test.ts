@@ -167,7 +167,7 @@ describe('returns — the deadline to reimburse a consumer withdrawal (#905)', (
     }
     expect(await rung(early)).toEqual(['due_soon', 'overdue']);
     expect(await rung(waiting)).toEqual([]);
-    expect(await hasWork()).toEqual([false, false, false]);
+    expect(await hasWork()).toEqual([false, false, false, false]);
 
     // The goods had been sent after all, and came back.
     expect((await admin('POST', at(early, '/shipments'), { direction: 'inbound', externalReference: 'TRACK-EARLY' })).statusCode).toBeLessThan(300);
@@ -355,7 +355,7 @@ describe('returns — the deadline to reimburse a consumer withdrawal (#905)', (
     for (const id of [onTrack, atHome, paid, excluded]) expect(await rung(id)).toEqual([]);
     expect(await rung(late, outsider.adminUserId)).toEqual([]);
     // What the question asks for is what the pass told: nothing is asked about again.
-    expect(await hasWork()).toEqual([false, false, false]);
+    expect(await hasWork()).toEqual([false, false, false, false]);
 
     await dueIn(soon, -1000);
     await tick();
@@ -388,7 +388,7 @@ describe('returns — the deadline to reimburse a consumer withdrawal (#905)', (
     expect(await audited(unclassified, 'return_case.consumer_withdrawal.classify')).toEqual([[{ consumerWithdrawal: null }, { consumerWithdrawal: true }]]);
     expect(await audited(uncounted, 'return_case.consumer_withdrawal.classify')).toEqual([[{ consumerWithdrawal: true }, { consumerWithdrawal: true }]]);
     expect(await audited(company, 'return_case.consumer_withdrawal.classify')).toEqual([[{ consumerWithdrawal: null }, { consumerWithdrawal: false }]]);
-    expect(await hasWork()).toEqual([false, false, false]);
+    expect(await hasWork()).toEqual([false, false, false, false]);
   });
 
   async function run(em: EntityManager, direction: 'up' | 'down'): Promise<void> {

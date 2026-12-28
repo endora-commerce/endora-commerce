@@ -99,6 +99,7 @@ const PROBES = [
   { module: 'returns', file: 'services/reimbursement-bell.ts', method: 'hasDue' },
   // Issue #905 — the withdrawals whose acknowledgement has not gone out.
   { module: 'returns', file: 'services/withdrawal-acknowledgement-service.ts', method: 'hasUnsent' },
+  { module: 'returns', file: 'services/return-refund-account-service.ts', method: 'hasExpired' },
 ] as const;
 
 const HELPER = 'services/scheduled-work-probe.ts';

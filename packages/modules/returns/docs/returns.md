@@ -54,6 +54,7 @@ settlement form is shown for is resolved by settling it: neither has a *Move to 
 | `PUT /api/v1/admin/returns/:id/refund-payout` | admin (`returns:write`) | Confirm that a refund sent by hand was paid out (`paidOut: true`), or take that back (`false`; see *A refund that a person pays out*) |
 | `POST /api/v1/admin/returns/:id/debit-note` | admin (`returns:write`) | Issue the debit note of a settled case's damages that failed or waited for `invoices` (see *Fee or damages withheld on a return line*) |
 | `POST\|DELETE /api/v1/admin/returns/:id/alternative-consent` | admin | Record / revoke the consumer's consent to a resolution other than a refund (see *Consumer withdrawal*) |
+| `GET\|PUT\|DELETE /api/v1/admin/returns/:id/refund-account` | admin (`returns:write`) | Read the whole number of the account a consumer's refund goes to / record it, with or without the consent to a transfer / delete both (see *The account of the refund*) |
 | `GET\|POST /api/v1/admin/returns/:id/comments` | admin | List / add comment (visibility + notify; see *Notifications*) |
 | `GET /api/v1/admin/returns/notification-health` | admin | Where the new-case e-mail goes to nobody (see *Notifications*) |
 | `GET\|POST /api/v1/admin/returns/:id/shipments` + `/:shipmentId/receive` | admin | Return shipments |
@@ -483,7 +484,7 @@ moves the case to *Resolved* from any open status.
 ## Erasing personal data
 
 When a customer account is anonymised, its cases keep their lines, purchase data
-and comments, and lose the contact details, the return address, every file, the
+and comments, and lose the contact details, the return address, the account number of a refund, every file, the
 reason an operator gave for an amount withheld on a line, the notes an operator wrote
 about a withdrawal (how it was received, why it was taken out of the refund deadline, and the
 evidence of the consumer's consent; the dates, who and what was agreed stay), and the reason given when
@@ -1368,10 +1369,51 @@ place; the storefront page that uses it arrives in a later release.
   effective without the shop's consent. An operator can still do it, for example
   at the customer's request, and the e-mail then says that the shop did.
 - **Personal data.** Erasing a customer's personal data clears the name and the
-  e-mail address of the statement, and that address in the log of sent e-mails
-  unless another account uses it. The rest is kept as the shop's evidence.
+  e-mail address of the statement, the account number of the refund, and that
+  address in the log of sent e-mails unless another account uses it. The rest is
+  kept as the shop's evidence.
 - **`returns.enabled` switched off** takes the function away with the module. A
   shop that sells to consumers online must then provide it another way.
+
+### The account of the refund {#refund-account}
+
+A consumer's payment goes back the way it came, unless the consumer expressly
+agreed to another way (Directive 2011/83 art. 13(1)). Some payments cannot go
+back that way. So the withdrawal form may ask for a bank account number and for
+the consent to a refund by bank transfer:
+
+| The order was paid | The form asks for |
+| --- | --- |
+| By bank transfer | The account number; no consent is needed |
+| By cash on delivery, or through a gateway that cannot refund | The account number and the consent |
+| Through a gateway that refunds, or from a credit limit | Nothing |
+
+While the payments module is off, the form asks for both. `GET
+/api/v1/orders/:orderId/withdrawal` answers it in `refundDetails`.
+
+- **Nothing here holds a withdrawal back.** Both are optional. A number that is not
+  valid is not kept; the withdrawal is accepted, and the answer and the
+  acknowledgement e-mail say that the number was not kept and that the customer
+  should contact the shop. The e-mail names the shop's customer service address, or
+  its main one, and its telephone number, as set under **Settings → Shop**.
+- **What is a valid number.** An IBAN of any country, checked by its check digits, or
+  a Polish number of 26 digits.
+- **What the customer gives by e-mail or telephone** an operator with `returns:write`
+  records in the **Consumer withdrawal** panel of the case: the number and, if it was
+  given, the consent with its date and an evidence note. The consent belongs to the
+  number it was given for: another number without a new consent has none, and
+  **Delete the number and the consent** removes both. A closed case takes a number
+  only when it was settled as a refund.
+- **Who sees the number.** Everybody who may read the case, and the customer, see its
+  country and its last four characters. **Show the whole number** needs
+  `returns:write`, and the audit log records who read it and on which case. A colleague
+  of the customer sees neither the number nor the consent.
+- **How long it is kept.** The number is deleted 30 days after the case was closed and
+  its refund was made, whichever is later. A refund that a person sends counts as made
+  when an operator confirms the payout (**Mark as paid out**): until then the number
+  stays, and it stays again when the confirmation is taken back. It also stays while a
+  refund through a gateway waits or has failed. When and how the consent was given is kept with the
+  case. The shop's bank statement is the proof of the transfer, not this number.
 
 ## Returnable products
 
@@ -1471,6 +1513,11 @@ customer's or the clause's text. Erasing an account's data
 (`return_case.erase_personal_data`) records the number of cases and files and the
 names of the fields erased.
 
+The account of a consumer's refund (`return_case.refund_account.record`, `.clear` and
+`.read`) is recorded by whether there is a number and whether it is another one than
+before, and by when and through whom the consent was given: never the number or the
+evidence note. `trigger` says whether an operator deleted it or its time ran out.
+
 A guest's writes are recorded with `by: 'guest'` and no actor: filing
 (`return_case.create`, with the guest session's id), a comment through the tracking link
 (`return_case.comment.add_by_guest`, with the comment's length, never its text) and a
@@ -1515,6 +1562,8 @@ internal imports:
   where no PSP integration exists, say with `moneySent` that nobody has to send
   the money, or refuse when the gateway that took the
   payment is switched off.
+- `PaymentRefundRouteReadPort` (payments) — how the order's payment can be given back,
+  for the withdrawal form; asked only while payments is on.
 - `CorrectiveInvoicePort` (invoices) — create a `correction` invoice, or answer
   that none is due because the order carries no invoice to correct. A
   consumer's completing withdrawal also names the delivery and surcharge it
@@ -1645,6 +1694,11 @@ Migration `20261226T165000_returns_refund_correction_replaced.ts` adds
 `refunds.correction_replaced_by_number` and `correction_replaced_by_date`, `null` for
 every existing refund, and the outcome `replaced`. Rolling it back drops both columns
 and records `not_requested` for the refunds whose correction was replaced.
+
+Migration `20261227T180000_returns_refund_account.ts` adds
+`return_cases.refund_account_number`, `refund_account_rejected` and the
+`refund_method_consent_*` columns, all `null` for every existing case (see *The account
+of the refund*). Rolling it back drops them, with the numbers and consents recorded.
 
 Migration `20261227T182000_returns_refund_payout.ts` adds `refunds.payout_due`, `true` for
 the existing refunds left as `pending_manual`, and `paid_out_at` and

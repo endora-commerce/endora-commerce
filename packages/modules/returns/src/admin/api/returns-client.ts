@@ -15,6 +15,8 @@ import type {
   ReturnReasonDto,
   RecordAlternativeConsentRequest,
   WithdrawalReceivedAtRequest,
+  RecordRefundAccountRequest,
+  RefundAccount,
   ReturnNotificationHealth,
   ReturnCaseClauseDto,
   CreateReturnCaseClauseRequest,
@@ -142,6 +144,13 @@ export const returnsClient = {
   /** `null` puts the case back into the deadline. */
   setReimbursementExclusion: (id: string, reason: string | null): Promise<ReturnCaseDetail> =>
     unwrap(apiClient.put<Wrap<ReturnCaseDetail>>(`/api/v1/admin/returns/${id}/reimbursement-exclusion`, { reason })),
+  // The account a consumer's refund goes to (issue #905). Reading the whole number is recorded.
+  refundAccount: (id: string): Promise<RefundAccount> =>
+    unwrap(apiClient.get<Wrap<RefundAccount>>(`/api/v1/admin/returns/${id}/refund-account`)),
+  recordRefundAccount: (id: string, body: RecordRefundAccountRequest): Promise<ReturnCaseDetail> =>
+    unwrap(apiClient.put<Wrap<ReturnCaseDetail>>(`/api/v1/admin/returns/${id}/refund-account`, body)),
+  clearRefundAccount: (id: string): Promise<ReturnCaseDetail> =>
+    unwrap(apiClient.delete<Wrap<ReturnCaseDetail>>(`/api/v1/admin/returns/${id}/refund-account`)),
 
   /**
    * The payment methods a refund can name, so the settlement form offers names
