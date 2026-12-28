@@ -105,7 +105,7 @@ export default async function OrganizationCartsPage({
       </p>
 
       {/* `specs/225-cart-approval-limit/` — up to what amount nobody has to approve. */}
-      <section aria-labelledby="cart-approval-limit">
+      <section aria-labelledby="cart-approval-limit" className="mb-6">
         <h2 id="cart-approval-limit">{t('account.orgCarts.limit.heading')}</h2>
         {params.limit === 'saved' ? (
           <p className="b2b-auth__success" role="status">

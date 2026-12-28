@@ -93,7 +93,7 @@ export function CartApprovalLimitForm({
               ))}
             </select>
           </div>
-          <CartSubmitButton className="btn btn--dark min-h-touch" label={t('account.orgCarts.limit.save')} />
+          <CartSubmitButton className="btn btn--dark min-h-touch justify-center" label={t('account.orgCarts.limit.save')} />
         </div>
         <p id="cart-approval-limit-hint" className="b2b-auth__hint m-0">
           {t('account.orgCarts.limit.hint')}
