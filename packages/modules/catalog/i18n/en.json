@@ -687,6 +687,8 @@
   "errors.PRODUCT_UNMANAGED_STOCK": "Stock is not tracked for this product, so you do not need a back-in-stock notification.",
   "errors.SYSTEM_ATTRIBUTE_SET_IMMUTABLE": "This attribute set is part of the platform's own configuration. Its code is a stable integration key and cannot be changed, and the set itself cannot be deleted. Create your own attribute set and move the products onto it if you need a different one.",
   "errors.PRODUCT_BELOW_MINIMUM_QUANTITY": "\"{productName}\" has a minimum order quantity of {minimum} pcs.",
+  "errors.PRODUCT_VARIANT_NOT_FOUND": "The chosen variant of product {sku} is no longer available. Open the product page and choose another one.",
+  "errors.PRODUCT_VARIANT_REQUIRED": "Product {sku} is sold in variants. Open its product page, choose a variant and add it from there.",
   "errors.PACKAGING_UNIT_BELOW_MINIMUM_QUANTITY": "\"{productName}\" must be ordered in at least {minimum} × {packagingUnitName}.",
   "errors.PACKAGING_UNIT_MISMATCH": "The packaging unit on line {lineNumber} (\"{productName}\") does not match the product's packaging units.",
   "errors.SCOPE_INVALID": "This change names a sales channel the product is not assigned to, or a language that sales channel does not offer. Assign the product to the channel or choose one of its languages, then save again.",

@@ -467,6 +467,7 @@ import { Migration20260806T125806ProductFeedsDelivery } from '@endora-commerce/m
 import { Migration20261023T195611ProductFeedsRunWithdrawalReason } from '@endora-commerce/mod-product-feeds/migrations';
 import { Migration20261023T234605ProductFeedsPriceListFkDropped } from '@endora-commerce/mod-product-feeds/migrations';
 import { Migration20261025T145041ProductFeedsGoogleTemplatePackFields } from '@endora-commerce/mod-product-feeds/migrations';
+import { Migration20261228T144000ProductFeedsEarlyRun } from '@endora-commerce/mod-product-feeds/migrations';
 
 // ── product_reviews ─────────────────────────────────────────────────────────
 import { Migration20261222T144536ProductReviewsInit } from '@endora-commerce/mod-product-reviews/migrations';
@@ -479,6 +480,7 @@ import { Migration20261125T131915ProductVisibilityRulesVisibilityConfiguration }
 import { Migration20261125T131918ProductVisibilityRulesCataloguePriceFlagsAndWebsiteRule } from '@endora-commerce/mod-product-visibility-rules/migrations';
 import { Migration20261130T111117ProductVisibilityRulesAdmittedChannelStatus } from '@endora-commerce/mod-product-visibility-rules/migrations';
 import { Migration20261211T133311ProductVisibilityRulesWebsiteRulePassEpochs } from '@endora-commerce/mod-product-visibility-rules/migrations';
+import { Migration20261228T081119ProductVisibilityRulesWebsiteRuleLeftOffs } from '@endora-commerce/mod-product-visibility-rules/migrations';
 
 // ── projects ────────────────────────────────────────────────────────────────
 import { Migration20261026T144350ProjectsInit } from '@endora-commerce/mod-projects/migrations';
@@ -533,6 +535,7 @@ import { Migration20261124T131435QuoteRequestsQuoteRequestSharing } from '@endor
 import { Migration20261202T082402QuoteRequestsQuoteRequestParties } from '@endora-commerce/mod-quote-requests/migrations';
 import { Migration20261210T155458QuoteRequestsQuoteLineDescriptionAndSeparators } from '@endora-commerce/mod-quote-requests/migrations';
 import { Migration20261216T084045QuoteRequestsBaseQuoteChain } from '@endora-commerce/mod-quote-requests/migrations';
+import { Migration20261227T191200QuoteRequestsVariantCompletedEvent } from '@endora-commerce/mod-quote-requests/migrations';
 
 // ── related_payers ──────────────────────────────────────────────────────────
 import { Migration20261118T144820RelatedPayersLinksAndRequests } from '@endora-commerce/mod-related-payers/migrations';
@@ -556,6 +559,7 @@ import { Migration20261226T082347ReturnsSettlementDecision } from '@endora-comme
 import { Migration20261226T091959ReturnsCaseLanguage } from '@endora-commerce/mod-returns/migrations';
 import { Migration20261226T151200ReturnsRefundCreditDebtLowered } from '@endora-commerce/mod-returns/migrations';
 import { Migration20261226T165000ReturnsRefundCorrectionReplaced } from '@endora-commerce/mod-returns/migrations';
+import { Migration20261228T120000ReturnsWithdrawalStatementSends } from '@endora-commerce/mod-returns/migrations';
 
 // ── search ──────────────────────────────────────────────────────────────────
 import { Migration20260501T123145SearchPhraseRecordsInit } from '@endora-commerce/mod-search/migrations';
@@ -1046,6 +1050,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('product_feeds', Migration20261023T195611ProductFeedsRunWithdrawalReason),
   migration('product_feeds', Migration20261023T234605ProductFeedsPriceListFkDropped),
   migration('product_feeds', Migration20261025T145041ProductFeedsGoogleTemplatePackFields),
+  migration('product_feeds', Migration20261228T144000ProductFeedsEarlyRun),
 
   // ── product_reviews ─────────────────────────────────────────────────────────
   migration('product_reviews', Migration20261222T144536ProductReviewsInit),
@@ -1058,6 +1063,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('product_visibility_rules', Migration20261125T131918ProductVisibilityRulesCataloguePriceFlagsAndWebsiteRule),
   migration('product_visibility_rules', Migration20261130T111117ProductVisibilityRulesAdmittedChannelStatus),
   migration('product_visibility_rules', Migration20261211T133311ProductVisibilityRulesWebsiteRulePassEpochs),
+  migration('product_visibility_rules', Migration20261228T081119ProductVisibilityRulesWebsiteRuleLeftOffs),
 
   // ── projects ────────────────────────────────────────────────────────────────
   migration('projects', Migration20261026T144350ProjectsInit),
@@ -1112,6 +1118,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('quote_requests', Migration20261202T082402QuoteRequestsQuoteRequestParties),
   migration('quote_requests', Migration20261210T155458QuoteRequestsQuoteLineDescriptionAndSeparators),
   migration('quote_requests', Migration20261216T084045QuoteRequestsBaseQuoteChain),
+  migration('quote_requests', Migration20261227T191200QuoteRequestsVariantCompletedEvent),
 
   // ── related_payers ──────────────────────────────────────────────────────────
   migration('related_payers', Migration20261118T144820RelatedPayersLinksAndRequests),
@@ -1135,6 +1142,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('returns', Migration20261226T091959ReturnsCaseLanguage),
   migration('returns', Migration20261226T151200ReturnsRefundCreditDebtLowered),
   migration('returns', Migration20261226T165000ReturnsRefundCorrectionReplaced),
+  migration('returns', Migration20261228T120000ReturnsWithdrawalStatementSends),
 
   // ── search ──────────────────────────────────────────────────────────────────
   migration('search', Migration20260501T123145SearchPhraseRecordsInit),

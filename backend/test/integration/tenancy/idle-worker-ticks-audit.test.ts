@@ -464,7 +464,7 @@ describe('idle worker ticks write no escape-hatch audit row (issue #120)', () =>
   describe('product_feeds — the stale-claim reaper', () => {
     const ADMIN = { cookies: { b2b_session: 'stub-admin-session' } };
     const tick = () =>
-      asWorker(() => runFeedRunReaperTick({ reaper: h.productFeeds.reaper }));
+      asWorker(() => runFeedRunReaperTick({ reaper: h.productFeeds.reaper, earlyRuns: h.productFeeds.earlyRuns }));
 
     let channelId: string;
     let templateId: string;
@@ -549,6 +549,7 @@ describe('idle worker ticks write no escape-hatch audit row (issue #120)', () =>
             },
             releaseStaleClaims: () => h.productFeeds.reaper.releaseStaleClaims(),
           },
+          earlyRuns: h.productFeeds.earlyRuns,
         }),
       );
 

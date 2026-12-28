@@ -151,11 +151,12 @@ export class CatalogQuickSearchService implements CatalogQuickSearchPort {
         name: string;
         effective_name: string;
         status: string;
+        type: string;
         attribute_values: Record<string, unknown>;
       }>
     >(
       `select p.id::text as id, p.sku, p.slug, p.name, ${effectiveName.sql('p')} as effective_name,
-              p.status, p.attribute_values
+              p.status, p.type, p.attribute_values
          from products p
         where ${available.sql('p')}
           and (
@@ -191,6 +192,7 @@ export class CatalogQuickSearchService implements CatalogQuickSearchPort {
       // Feature 174 — the name effective at (C, L) (`contracts/readers.md` §2).
       name: row.effective_name,
       status: row.status as CatalogQuickSearchHit['status'],
+      type: row.type as CatalogQuickSearchHit['type'],
       matchedOn: matchedOnFor(row, lowered, quickKeys),
     }));
   }

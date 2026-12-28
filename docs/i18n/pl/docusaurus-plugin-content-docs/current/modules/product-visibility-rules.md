@@ -189,7 +189,7 @@ włączony.
 
 | Metoda i ścieżka | Co robi |
 | --- | --- |
-| `GET /overview` | waluty ze wskazaniem i jego stanem, kategorie, skutek każdej roli, to, czy obsługuje zapytania ofertowe (`handlesQuoteRequests`), i jej ostrzeżenia, reguły produktów i ich kanały |
+| `GET /overview` | waluty ze wskazaniem i jego stanem, kategorie, skutek każdej roli, to, czy obsługuje zapytania ofertowe (`handlesQuoteRequests`), i jej ostrzeżenia, reguły produktów i ich kanały, każdy z liczbą pominiętych produktów i czasem sprawdzenia (`leftOff`, `null` do pierwszego sprawdzenia) |
 | `POST /categories`, `PATCH /categories/:id`, `DELETE /categories/:id` | kategorie (`If-Match` z wersją) |
 | `PUT /role-mappings/:roleId` | `{ "target": { "kind": "category", "categoryId": "…" } }`, `{ "target": { "kind": "unrestricted" } }` albo `{ "target": null }` |
 | `PUT /designations/:currencyCode`, `DELETE /designations/:currencyCode` | wskazanie `{ "priceListId", "salesChannelId" }` albo powrót do cennika bazowego |
@@ -198,6 +198,7 @@ włączony.
 | `POST /product-rules`, `GET /product-rules/:id`, `PATCH /product-rules/:id`, `DELETE /product-rules/:id` | reguły produktów; `GET` podaje wersję jako `ETag`, `PATCH` przyjmuje `If-Match` |
 | `POST /website-rules/previews`, `GET /website-rules/previews/:id`, `POST /website-rules/previews/:id/confirm` | podgląd, odpytywanie i potwierdzenie dołączenia albo zmiany |
 | `DELETE /website-rules/attachments/:salesChannelId` | odłączenie reguły od kanału |
+| `GET /website-rules/attachments/:salesChannelId/left-off` | produkty, których reguła nie mogła dodać do kanału, strona po stronie (`page`, `pageSize`) |
 
 ## Reguły witryn {#website-rules}
 
@@ -265,7 +266,14 @@ W kanale z regułą reguła jest jedynym, kto zapisuje przynależność produkt�
 - Usunięcie kanału, którego produkty miałyby przejść do kanału domyślnego z regułą, jest odrzucane
   kodem `422 ENTITY_WOULD_HAVE_ZERO_CHANNELS`.
 - Produkt spełniający regułę pozostaje poza kanałem, dopóki jego klucz URL ma tam inny produkt. Reguła
-  dodaje pozostałe i zapisuje w dzienniku serwera ostrzeżenie z liczbą pominiętych i kilkoma pierwszymi.
+  dodaje pozostałe. Przy kanale na stronie *Reguły witryn* widać wtedy liczbę pominiętych produktów
+  i można otworzyć ich listę z kluczem, drugim produktem i odnośnikiem do miejsca, w którym zmienia się
+  klucz (dawny adres usuwa się na liście *Przekierowania* produktu, do którego należał). Policzony jest
+  też produkt, którego nie dopuszcza do kanału własne sprawdzenie modułu nakładki; lista mówi wtedy, że
+  nie chodzi o klucz; produkt, którego nie możesz zobaczyć, jest policzony, ale nie nazwany. Widać też,
+  kiedy ostatnio sprawdzono wszystkie produkty, albo „jeszcze nie sprawdzono”: do pierwszego sprawdzenia
+  po aktualizacji, dołączeniu lub zmianie reguły albo ponownym włączeniu modułu. Dziennik serwera dostaje
+  ostrzeżenie z liczbą pominiętych i kilkoma pierwszymi.
   Nadaj produktowi własny klucz w tym kanale (można to zrobić przed dodaniem), a reguła go doda. Gdy
   zmieni się zamiast tego klucz drugiego produktu, pominięty doda cogodzinne sprawdzenie.
 

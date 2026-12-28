@@ -202,6 +202,37 @@ describe('Admin quote request list — server-side page, filters and sort (issue
     }
   });
 
+  // Who made the quote, apart from its status: `Created from admin` is gone once the quote is
+  // approved, canceled or expired, and the origin is not.
+  it('narrows by source on the server, marks each row, and keeps the source past the status', async () => {
+    const approved = priced[1]!.id;
+    const source = (body: ListBody, id: string): unknown =>
+      (body.data.find((r) => r.id === id) as (Row & { source?: unknown }) | undefined)?.source;
+    await h.em().getConnection().execute(`update "quote_requests" set "status" = 'Approved' where "id" = ?`, [approved]);
+    try {
+      const byAdmin = await list('assignmentScope=all&pageSize=200&source=admin');
+      expect(byAdmin.data.map((r) => r.id)).toEqual(expect.arrayContaining(priced.map((p) => p.id)));
+      expect(byAdmin.data.map((r) => r.id)).not.toContain(pendingId);
+      expect(new Set(byAdmin.data.map((r) => (r as Row & { source?: unknown }).source))).toEqual(new Set(['admin']));
+      expect(byAdmin.pagination.total).toBe(byAdmin.data.length);
+
+      const byCustomer = await list('assignmentScope=all&pageSize=200&source=customer');
+      expect(byCustomer.data.map((r) => r.id)).toContain(pendingId);
+      expect(byCustomer.data.map((r) => r.id)).not.toContain(approved);
+      expect(new Set(byCustomer.data.map((r) => (r as Row & { source?: unknown }).source))).toEqual(new Set(['customer']));
+
+      const all = await list('assignmentScope=all&pageSize=200');
+      expect(all.pagination.total).toBe(byAdmin.pagination.total + byCustomer.pagination.total);
+      expect(source(all, approved)).toBe('admin');
+      expect(source(all, pendingId)).toBe('customer');
+
+      const refused = await h.app.inject({ method: 'GET', url: `${LIST}?source=crm_opportunity`, ...ADMIN });
+      expect(refused.statusCode, refused.body).toBe(400);
+    } finally {
+      await h.em().getConnection().execute(`update "quote_requests" set "status" = 'Created from admin' where "id" = ?`, [approved]);
+    }
+  });
+
   it('sorts by the last change by default, newest first', async () => {
     const body = await list('assignmentScope=all&pageSize=200');
     const times = body.data.map((r) => Date.parse(r.updatedAt));

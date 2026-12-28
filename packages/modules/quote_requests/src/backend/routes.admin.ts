@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import {
   adminApproveQuoteRequestSchema,
+  adminCompleteQuoteLineVariantSchema,
   adminAssignQuoteRequestSchema,
   adminCancelQuoteRequestSchema,
   adminChangeQuoteRequestPartiesSchema,
@@ -122,6 +123,7 @@ export async function registerQuoteRequestsAdminRoutes(
       ...(query.payerOrganizationId ? { payerOrganizationId: query.payerOrganizationId } : {}),
       ...(query.customerAccountId ? { customerAccountId: query.customerAccountId } : {}),
       ...(query.currency ? { currency: query.currency } : {}),
+      ...(query.source ? { source: query.source } : {}),
       sort: query.sort,
       page: query.page,
       pageSize: query.pageSize,
@@ -346,6 +348,33 @@ export async function registerQuoteRequestsAdminRoutes(
       const ctx = await resolveAdminContext(request);
       const body = adminSetBaseQuoteChoiceSchema.parse(request.body);
       const rfq = await adminService.setBaseQuoteChoice(ctx, request.params.id, parseIfMatch(request), body.onShare);
+      setEtag(reply, rfq.version);
+      return { data: rfq };
+    },
+  );
+
+  // Issue #3558 — what a line stored without a variant can be completed with.
+  app.get<{ Params: { id: string; itemId: string } }>(
+    '/api/v1/admin/quote-requests/:id/items/:itemId/variants',
+    { preHandler: guard },
+    async (request) => {
+      const ctx = await resolveAdminContext(request);
+      return { data: await adminService.lineVariantOptions(ctx, request.params.id, request.params.itemId) };
+    },
+  );
+
+  // Issue #3558 — the variant of a line stored without one, at the price already agreed.
+  app.put<{ Params: { id: string; itemId: string } }>(
+    '/api/v1/admin/quote-requests/:id/items/:itemId/variant',
+    { preHandler: guard, schema: { body: adminCompleteQuoteLineVariantSchema } },
+    async (request, reply) => {
+      const ctx = await resolveAdminContext(request);
+      const { variantId, expiresInDays } = adminCompleteQuoteLineVariantSchema.parse(request.body);
+      const rfq = await adminService.completeLineVariant(ctx, request.params.id, parseIfMatch(request), {
+        itemId: request.params.itemId,
+        variantId,
+        ...(expiresInDays !== undefined ? { expiresInDays } : {}),
+      });
       setEtag(reply, rfq.version);
       return { data: rfq };
     },

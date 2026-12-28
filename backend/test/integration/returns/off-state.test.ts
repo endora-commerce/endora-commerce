@@ -93,6 +93,21 @@ describe('returns off-state (Constitution XVII)', () => {
         { url: '/api/v1/admin/returns/statuses', cookies: admin },
         { url: '/api/v1/returns/reasons', headers: channel },
         { url: '/api/v1/returns', headers: channel },
+        // Issue #905 — the withdrawal function goes with the module, on both axes.
+        { url: `/api/v1/orders/${ABSENT_CASE_ID}/withdrawal`, headers: channel, cookies: CUSTOMER_COOKIE },
+        {
+          method: 'POST',
+          url: `/api/v1/orders/${ABSENT_CASE_ID}/withdrawal`,
+          headers: channel,
+          cookies: CUSTOMER_COOKIE,
+          payload: {
+            submissionId: ABSENT_CASE_ID,
+            consumerName: 'Off State',
+            confirmationEmail: 'off@example.test',
+            scope: 'whole_order',
+            confirm: true,
+          },
+        },
         // Issue #905 — the consent Commands go with the module, on both axes:
         // while it is off no consent is recorded or revoked.
         {

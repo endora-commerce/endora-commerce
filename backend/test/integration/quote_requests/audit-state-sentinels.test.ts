@@ -51,6 +51,7 @@ const EXPECTED_ACTIONS = [
   'quote_request.change_parties',
   'quote_request.share',
   'quote_request.cancel',
+  'quote_request.complete_line_variant',
   'quote_request.fill_parties',
   'quote_request_policy.organization.set',
   'quote_request_policy.customer_account.set',
@@ -377,6 +378,43 @@ describe('quote_requests — the audit log carries names, never values (D-288, #
     expectClean(entries, [organizationId, customerAccountId]);
     expect(only(entries, 'quote_request_policy.organization.set').stateAfter).toEqual({ priceProposalsAllowed: false });
     expect(only(entries, 'quote_request_policy.customer_account.set').stateAfter).toEqual({ override: 'allowed' });
+  });
+
+  it('the operator sets the variant of a line — the ids, never the product’s name (#3558)', async () => {
+    const productId = randomUUID();
+    const variantId = randomUUID();
+    const quote = await onBehalf();
+    await sql(
+      `insert into "products" ("id", "sku", "slug", "name", "type", "status", "created_at", "updated_at")
+       values (?, ?, ?, ?::jsonb, 'configurable', 'active', now(), now())`,
+      [productId, `S470-${productId.slice(0, 8)}`, `s470-${productId.slice(0, 8)}`, JSON.stringify({ 'en-US': 'S470-PRODUCT-NAME' })],
+    );
+    await sql(
+      `insert into "product_variants" ("id", "parent_product_id", "sku", "created_at", "updated_at") values (?, ?, ?, now(), now())`,
+      [variantId, productId, `S470-V-${productId.slice(0, 8)}`],
+    );
+    // A line stored before the rule: its product was simple then.
+    const [line] = await sql<{ id: string }>(
+      `update "quote_request_items" set "product_id" = ?, "variant_id" = null, "product_name" = 'S470-PRODUCT-NAME' where "quote_request_id" = ? returning "id"`,
+      [productId, quote.id],
+    );
+    try {
+      await ok(
+        h.app.inject({
+          method: 'PUT',
+          url: `${QR}/${quote.id}/items/${line!.id}/variant`,
+          cookies: ADMIN,
+          headers: { 'if-match': `"${quote.version}"` },
+          payload: { variantId },
+        }),
+      );
+      const entries = await entriesOf(quote.id, { action: 'quote_request.complete_line_variant' });
+      expectClean(entries, ['S470-PRODUCT-NAME']);
+      expect(only(entries, 'quote_request.complete_line_variant').stateAfter).toMatchObject({ itemId: line!.id, productId, variantId });
+    } finally {
+      await sql(`delete from "product_variants" where "id" = ?`, [variantId]);
+      await sql(`delete from "products" where "id" = ?`, [productId]);
+    }
   });
 
   it('an Organization merge — the merge, the other Organization and the requests moved, by id', async () => {

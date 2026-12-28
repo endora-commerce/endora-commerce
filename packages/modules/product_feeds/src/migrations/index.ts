@@ -6,7 +6,7 @@
  * `src/packages/package-runtime.ts` takes `exported['migrations']` and refuses
  * the package outright when it is absent (D-168).
  *
- * **Nine classes, listed in ascending timestamp, which orders this module's
+ * **Listed in ascending timestamp, which orders this module's
  * own migrations and nothing else** (feature 081). Where the block sits
  * relative to every other module's is decided by the manifest `dependencies`
  * graph, and packaging changes no manifest, so this move leaves the committed
@@ -34,6 +34,7 @@ import { Migration20260806T125806ProductFeedsDelivery } from './20260806T125806_
 import { Migration20261023T195611ProductFeedsRunWithdrawalReason } from './20261023T195611_product_feeds_run_withdrawal_reason.js';
 import { Migration20261023T234605ProductFeedsPriceListFkDropped } from './20261023T234605_product_feeds_price_list_fk_dropped.js';
 import { Migration20261025T145041ProductFeedsGoogleTemplatePackFields } from './20261025T145041_product_feeds_google_template_pack_fields.js';
+import { Migration20261228T144000ProductFeedsEarlyRun } from './20261228T144000_product_feeds_early_run.js';
 
 export const migrations = [
   Migration20260802T073547ProductFeedsInit,
@@ -46,6 +47,7 @@ export const migrations = [
   Migration20261023T195611ProductFeedsRunWithdrawalReason,
   Migration20261023T234605ProductFeedsPriceListFkDropped,
   Migration20261025T145041ProductFeedsGoogleTemplatePackFields,
+  Migration20261228T144000ProductFeedsEarlyRun,
 ];
 
 export {
@@ -59,4 +61,5 @@ export {
   Migration20261023T195611ProductFeedsRunWithdrawalReason,
   Migration20261023T234605ProductFeedsPriceListFkDropped,
   Migration20261025T145041ProductFeedsGoogleTemplatePackFields,
+  Migration20261228T144000ProductFeedsEarlyRun,
 };

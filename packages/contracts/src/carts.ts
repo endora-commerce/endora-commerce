@@ -72,6 +72,13 @@ export const addCartItemRequestSchema = z.object({
 });
 export type AddCartItemRequest = z.infer<typeof addCartItemRequestSchema>;
 
+/**
+ * Issue #3558 — `POST /api/v1/cart/items/batch`: the members of a set, added together or not at all.
+ * More lines than a cart holds answer `CART_LINE_CAP_EXCEEDED`.
+ */
+export const addCartItemsRequestSchema = z.object({ lines: z.array(addCartItemRequestSchema).min(1) });
+export type AddCartItemsRequest = z.infer<typeof addCartItemsRequestSchema>;
+
 // Foundation `updateCartItemRequestSchema` previously required positive
 // quantity; feature 027 widens it to allow `0` (which deletes the line)
 // per the storefront-cart contract. The old export `updateCartItemRequest`
@@ -141,6 +148,10 @@ export const cartDroppedLineReasonSchema = z.enum([
   'below_minimum',
   /** Issue #3376 — a bundle or a grouped set, which is added from its product page. */
   'composite_product',
+  /** Issue #3558 — the product is sold in variants and the line names none. */
+  'variant_required',
+  /** Issue #3558 — the line's variant was deleted, or is not the product's. */
+  'variant_unavailable',
 ]);
 export type CartDroppedLineReason = z.infer<typeof cartDroppedLineReasonSchema>;
 
@@ -148,6 +159,14 @@ export const cartLineUnavailableReasonSchema = z.enum([
   'out_of_stock',
   'not_purchasable',
   'no_price_in_customer_list',
+  /** Issue #3558 — no variant is chosen: the buyer chooses one on the product page. */
+  'variant_required',
+  /** Issue #3558 — the chosen variant was deleted. */
+  'variant_unavailable',
+  /** Issue #3558 — the product is sold in variants and has none left: there is nothing to choose. */
+  'no_variants',
+  /** Issue #3558 — the same on a line priced by a quote: the seller sets the variant on the quote. */
+  'awaiting_seller',
 ]);
 export type CartLineUnavailableReason = z.infer<typeof cartLineUnavailableReasonSchema>;
 
@@ -317,16 +336,22 @@ const couponDroppedThisReadSchema = z
   .nullable();
 
 /**
- * Why a cart that awaits approval is back with its approver: the system took
- * its coupon off after the approval, because it no longer counts, and the
- * amount to pay rose. `null` for a cart the buyer sent or changed.
+ * Why an approved cart is approved no longer. What the system changed sends the
+ * cart back to its approver (`pending`): its coupon no longer counts, its prices
+ * were brought up to date, or the payer it was bought for can no longer be used.
+ * `cart_changed`: the buyer changed the cart, which withdraws the approval
+ * (`not_required`) until they send it again. `null` for any other cart.
  */
-export const cartApprovalReturnSchema = z.object({
-  cause: z.literal('coupon_dropped'),
-  code: z.string(),
-  reason: couponDropReasonSchema,
-  returnedAt: isoDateTimeSchema,
-});
+export const cartApprovalReturnSchema = z.discriminatedUnion('cause', [
+  z.object({
+    cause: z.literal('coupon_dropped'),
+    code: z.string(),
+    reason: couponDropReasonSchema,
+    returnedAt: isoDateTimeSchema,
+  }),
+  z.object({ cause: z.literal('prices_updated'), returnedAt: isoDateTimeSchema }),
+  z.object({ cause: z.literal('cart_changed'), returnedAt: isoDateTimeSchema }),
+]);
 export type CartApprovalReturn = z.infer<typeof cartApprovalReturnSchema>;
 
 /**
@@ -1056,9 +1081,10 @@ export interface CartSeedUnorderableLine {
   variantId: string | null;
   /**
    * `unpriced`: nothing prices it for this customer; `quote_only`: sold on request only;
-   * `composite`: a bundle or a grouped set without the products it consists of.
+   * `composite`: a bundle or a grouped set without the products it consists of; `variant_required`: sold in
+   * variants, and none is named; `variant_unavailable`: the variant is gone.
    */
-  reason: 'unpriced' | 'quote_only' | 'composite';
+  reason: 'unpriced' | 'quote_only' | 'composite' | 'variant_required' | 'variant_unavailable';
 }
 
 /**

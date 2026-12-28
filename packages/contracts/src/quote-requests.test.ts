@@ -280,9 +280,10 @@ describe('quote request history — entries and response', () => {
       expect(quoteRequestHistoryEntrySchema.parse({ ...ENTRY, kind }).kind).toBe(kind);
     }
     // 192 added `shared`; `specs/199-quote-request-parties/` added `parties_changed` and `parties_filled`;
-    // `specs/219-quote-base-document/` added `derived_quote_created` (projected) and `superseded`.
-    expect(quoteRequestHistoryEntryKindSchema.options).toHaveLength(19);
-    expect(quoteRequestHistoryEntryKindSchema.options).toEqual(expect.arrayContaining(['derived_quote_created', 'superseded']));
+    // `specs/219-quote-base-document/` added `derived_quote_created` (projected) and `superseded`;
+    // issue #3558 added `variant_completed`.
+    expect(quoteRequestHistoryEntryKindSchema.options).toHaveLength(20);
+    expect(quoteRequestHistoryEntryKindSchema.options).toEqual(expect.arrayContaining(['derived_quote_created', 'superseded', 'variant_completed']));
   });
 
   it('219 — an entry may name its related quote, as its reader may see it', () => {

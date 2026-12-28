@@ -23,6 +23,8 @@ Trasy administracyjne są chronione przez `orders:read` (odczyt) i `orders:write
 | `GET /api/v1/admin/orders/:id` | administrator | Szczegóły zamówienia (bez ograniczenia do klienta) |
 | `POST /api/v1/admin/orders/:id/status` | administrator | Zmiana statusu (audytowana) |
 | `POST /api/v1/admin/orders/:id/payment-status` | administrator | Zmiana statusu płatności (audytowana) |
+| `GET /api/v1/admin/orders/:id/refund-mark` | administrator | Kwoty stojące za oznaczeniem zwrotu: otrzymane, zwrócone, zatrzymane i to, co doda oznaczenie (`orders:write`) |
+| `DELETE /api/v1/admin/orders/:id/refund-mark` | administrator | Wycofuje oznaczenie zwrotu ustawione ręcznie: zamówienie jest znów opłacone (`orders:write`, w dzienniku audytu) |
 
 Kod po stronie serwera zmienia zamówienie przez `orderCommandPort` (zob. *Zapisy po stronie
 serwera* niżej).
@@ -172,7 +174,7 @@ oraz `code` nazywający stan:
 
 | `details.code` | Koszyk | Komunikat (po polsku) |
 | --- | --- | --- |
-| `cart_approval_not_submitted` | nigdy nieprzekazany do akceptacji | *„Twoja rola wymaga akceptacji tego koszyka przed zamówieniem. Najpierw wyślij go do akceptacji.”* |
+| `cart_approval_not_submitted` | nigdy nieprzekazany do akceptacji albo zmieniony przez właściciela po akceptacji | *„Twoja rola wymaga akceptacji tego koszyka przed zamówieniem. Najpierw wyślij go do akceptacji; koszyk zmieniony po akceptacji trzeba wysłać ponownie.”* |
 | `cart_approval_pending` | czeka na osobę akceptującą | *„Ten koszyk czeka na akceptację osoby zatwierdzającej w Twojej organizacji. Zamówienie złożysz, gdy koszyk zostanie zaakceptowany.”* |
 | `cart_approval_coupon_dropped` | zaakceptowany, ale jego kupon już nie obowiązuje; odmowa usunęła kupon i odesłała koszyk do akceptującego | *„Kupon w tym koszyku już nie obowiązuje, więc kwota do zapłaty nie uwzględnia już jego rabatu. Koszyk wrócił do osoby zatwierdzającej w Twojej organizacji; zamówienie złożysz, gdy zostanie ponownie zaakceptowany.”* |
 | `cart_approval_rejected` | odrzucony | *„Ten koszyk został odrzucony przez osobę zatwierdzającą w Twojej organizacji, więc nie można go zamówić.”* |
@@ -338,7 +340,8 @@ oraz **rozliczenie** — moduł `payments`, który zapisuje to, co zgłosiła br
 
 - `awaiting_payment` i `deferred` są ustawiane przy składaniu zamówienia (`deferred` dla zamówienia
   złożonego w ramach limitu kredytowego) i później nie da się do nich wrócić.
-- `refunded` jest ostateczny: nic nie wyprowadza z niego zamówienia.
+- `refunded` jest ostateczny: żadna zmiana z tego grafu z niego nie wyprowadza. Oznaczenie ustawione
+  ręcznie przez operatora można natomiast wycofać (*Oznaczenie zwrotu*, niżej).
 - Zwrócić można tylko opłacone zamówienie.
 - `failed` ustawia wyłącznie rozliczenie, gdy bramka odrzuci płatność. Endpoint operatora przyjmuje
   tylko `paid` i `refunded`; każda inna wartość daje `400`
@@ -355,12 +358,42 @@ odmowa nigdy nie potwierdza, że takie zamówienie istnieje.
 | --- | --- | --- |
 | `payment_refunded` | Zamówienie jest zwrócone, więc jego statusu płatności nie można już zmienić | `from`, `to` |
 | `payment_not_paid` | Zażądano `refunded` dla zamówienia, które nigdy nie zostało opłacone | `from`, `to` |
+| `payment_not_refunded` | Oznaczenie miało zostać wycofane, ale zamówienie nie jest zwrócone | `from`, `to` |
+| `payment_refund_recorded` | Oznaczenie miało zostać wycofane, ale płatność za zamówienie została w całości zwrócona | `from`, `to` |
 
 Rozliczenie stosuje ten sam graf przez `orderPaymentStatusApplyPort`, którego odpowiedź zawiera
 `outcome` — `applied`, `unchanged` albo `refused`. Odmowa jest odpowiedzią, a nie błędem: płatność
 zostaje zapisana, a zamówienie zachowuje swój status płatności. Okno „Zmień…” na stronie zamówienia
 w panelu administracyjnym proponuje dokładnie te statusy, które może ustawić operator; dla
 zwróconego zamówienia nie proponuje żadnego.
+
+### Oznaczenie zwrotu {#the-refunded-mark}
+
+Operator, który oznacza zamówienie jako **zwrócone**, stwierdza, że oddano całą otrzymaną kwotę.
+Żadne pieniądze nie są przesyłane. Na tej podstawie wystawienie faktury VAT, której jeszcze nie ma,
+może się skończyć odmową (zob. stronę `invoices`), dlatego przed potwierdzeniem okno pokazuje:
+
+- ile otrzymano: pobrane płatności albo wartość zamówienia, gdy opłacenie zapisała osoba;
+- ile dotychczas zwrócono: przez bramkę płatniczą oraz w rozliczonych zwrotach towaru, których
+  przelew potwierdzono; każdy zwrot liczy się raz;
+- ile zatrzymano przy zwrocie towaru: jako odszkodowanie i jako opłatę;
+- ile ponad to oznaczenie uzna za zwrócone.
+
+Okno ostrzega, gdy przy zwrocie towaru zatrzymano część pieniędzy oraz gdy towar wysłano (status
+zamówienia to *Przesyłka wysłana* albo *Zakończone* lub rozliczono zwrot towaru) i nie wrócił
+w całości. Sklep, który ma własny status dla wysłanego towaru, zobaczy kwoty i tylko pierwsze
+ostrzeżenie. Ostrzeżenia nie blokują oznaczenia. Te same kwoty zwraca
+`GET /api/v1/admin/orders/:id/refund-mark`. Gdy `payments` albo `returns` jest wyłączone, kwoty nie
+obejmują tego, co zapisał ten moduł.
+
+Oznaczenie ustawione przez pomyłkę **wycofuje się** na stronie zamówienia; może to zrobić każdy, kto
+może je ustawić (`orders:write`). Zamówienie jest znów opłacone, historia zapisuje, kto je wycofał
+(`order.refund_mark_withdraw`), a `order.payment_status_changed.v1` jest ogłaszane z `from: refunded`
+i `to: paid`. Kredyt nie jest ani zwalniany, ani zajmowany. Oznaczenie można potem ustawić ponownie.
+
+Zamówienie, którego płatność została **w całości zwrócona przez bramkę**, nie ma oznaczenia
+operatora, więc nie ma czego wycofać: odpowiedź to `409` `payment_refund_recorded`, a strona nie
+pokazuje przycisku. Gdy `payments` jest wyłączone, nie można tego sprawdzić i wycofanie jest dozwolone.
 
 ## Co wynika z przejścia: działania następcze
 
@@ -548,6 +581,12 @@ złożenie zamówienia niczego nie ogłasza.
   (zamówienie bez pozycji daje `409 ORDER_CLONE_NO_LINES`; bez modułu `quote_requests` kopia
   kupującego jest odrzucana z `403 ORGANIZATION_PERMISSION_REQUIRED`, a kopia operatora z
   `503 MODULE_DISABLED`).
+  Pozycja produktu sprzedawanego w wariantach musi mieć wariant, który ten produkt nadal ma. Ponowne zamówienie i kopia kupującego pomijają pozycję bez niego i
+  wymieniają ją w `unavailableItems` (`variant_required`, `variant_unavailable`); strona zamówienia
+  podaje, które produkty pominięto i dlaczego, zanim poprowadzi dalej. Kopia kupującego, w której nie
+  zostaje żadna pozycja, jest odrzucana z tymi samymi kodami co nowe zapytanie. Kopia operatora
+  zachowuje taką pozycję, a oferty nie można udostępnić, dopóki wariant nie zostanie ustalony.
+  Ponowne zamówienie zwraca też `addedCount`, czyli liczbę pozycji, które są teraz w koszyku.
 
 ### Ekran tworzenia zamówienia
 
@@ -581,6 +620,12 @@ jest wśród nich.
 - **Szybkie dodawanie po nazwie lub SKU**, obok, dopisuje jeden produkt według tych samych zasad.
 
 Bez uprawnienia `catalog:read` obie te opcje są nieaktywne i każda pokazuje podpowiedź.
+
+Pozycja produktu sprzedawanego w wariantach pyta o **wariant** i żaden nie jest wybrany z góry:
+**Utwórz zamówienie** pozostaje nieaktywne, dopóki każda taka pozycja go nie ma. Zamówienie wysłane
+bez wariantu — tutaj albo przez API — jest odrzucane z kodem `422 PRODUCT_VARIANT_REQUIRED`,
+a z wariantem, którego produkt nie ma, z kodem `422 PRODUCT_VARIANT_NOT_FOUND`, zanim cokolwiek
+zostanie zapisane.
 
 Każda pozycja pokazuje nazwę i SKU produktu, edytowalną ilość, cenę jednostkową, wartość pozycji
 i akcję usunięcia. Zmiana ilości, klienta, kanału sprzedaży, metody dostawy albo metody płatności
@@ -1179,6 +1224,10 @@ promocje i minimalna wartość zamówienia pochodzą z kontekstu płatnika w kos
 odrzuca całe zamówienie; nic nie zostaje zapisane, zarezerwowane ani wyemitowane. Bez modułu
 *Related payers* zamówienie wskazujące płatnika jest odrzucane, a pozostałe zamówienia działają bez
 zmian.
+
+Zamówienie złożone z oferty, która wskazuje płatnika, opłaca ten płatnik: złożenie z innym jest
+odrzucane (`422 QUOTE_PAYER_NOT_USABLE`), a podgląd podaje płatnika i powód, dla którego nie może teraz
+zapłacić, jako `quotePayer`. Przypadki wymienia strona modułu Oferty, część *Strony oferty*.
 
 `orders` publikuje też `paidOrderReadPort` — widok płatnika na opłacane przez niego zamówienia, tylko
 do odczytu: zawężony do płatnika, bez adresu dostawy, uwagi klienta i komentarzy.

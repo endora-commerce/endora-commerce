@@ -15,6 +15,8 @@ const COUNT = /^[1-9]\d{0,8}$/;
 const AMOUNT = /^(?:0|[1-9]\d{0,11})(?:\.\d{1,2})?$/;
 /** An ISO 4217 currency code. */
 const CURRENCY = /^[A-Z]{3}$/;
+/** A SKU as shops write them: letters, digits and `. _ / + -`, no spaces, at most 64 characters. */
+const SKU = /^[\p{L}\p{N}][\p{L}\p{N}._/+-]{0,63}$/u;
 
 type Raw = string | null | undefined;
 
@@ -57,4 +59,14 @@ export function writeAmount(value: unknown): string | null {
 /** A currency code as the URL carries it, or `null` when the reader would drop it. */
 export function writeCurrency(value: unknown): string | null {
   return typeof value === 'string' && CURRENCY.test(value) ? value : null;
+}
+
+/** A product's SKU, or `null`: one with a space reads as free text and is dropped. */
+export function readSku(raw: Raw): string | null {
+  return typeof raw === 'string' && SKU.test(raw) ? raw : null;
+}
+
+/** A SKU as the URL carries it, or `null` when the reader would drop it. */
+export function writeSku(value: unknown): string | null {
+  return typeof value === 'string' ? readSku(value) : null;
 }

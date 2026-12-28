@@ -124,7 +124,7 @@ describe('GET /api/v1/admin/quote-requests/party-candidates', () => {
     await teardownBackendServer(h);
   });
 
-  it('200: the branch, its root, root and self as candidates, the root preset, strictly as published', async () => {
+  it('200: the branch, its root, itself as the only candidate without a payer link (issue #3309), strictly as published', async () => {
     const res = await get(`organizationId=${ids.branch}`);
     expect(res.statusCode, res.body).toBe(200);
     const data = (res.json() as { data: unknown }).data;
@@ -132,11 +132,8 @@ describe('GET /api/v1/admin/quote-requests/party-candidates', () => {
     const body = adminQuoteRequestPartyCandidatesResponseSchema.parse(data);
     expect(body.branch).toMatchObject({ organizationId: ids.branch, isRoot: false, taxId: `PL199PCB${stamp}` });
     expect(body.root).toMatchObject({ organizationId: ids.head, taxId: `PL199PCH${stamp}` });
-    expect(body.candidates.map((c) => [c.organizationId, c.kind])).toEqual([
-      [ids.head, 'root'],
-      [ids.branch, 'self'],
-    ]);
-    expect(body.preset).toBe(ids.head);
+    expect(body.candidates.map((c) => [c.organizationId, c.kind])).toEqual([[ids.branch, 'self']]);
+    expect(body.preset).toBe(ids.branch);
     expect(body).not.toHaveProperty('storedPayerIsCandidate');
   });
 
@@ -204,8 +201,10 @@ describe('GET /api/v1/admin/quote-requests/party-candidates', () => {
       ).storedPayerIsCandidate;
     const setPayer = (payer: string) =>
       h.em().getConnection().execute(`update "quote_requests" set "payer_organization_id" = ? where "id" = ?`, [payer, quoteId]);
-    await setPayer(ids.head);
+    await setPayer(ids.branch);
     expect(await ask()).toBe(true);
+    await setPayer(ids.head);
+    expect(await ask()).toBe(false);
     await setPayer(ids.elsewhere);
     expect(await ask()).toBe(false);
   });

@@ -209,7 +209,8 @@ w danym kanale, według tej samej reguły co zamówienie i bez uprawnień żadne
 zakresie systemowym. `quote_requests` czyta go, ustalając kandydatów na płatnika oferty
 (`specs/199-quote-request-parties/`): jedno takie powiązanie ustawia płatnika oferty, kilka
 zostawia wybór operatorowi. `salesChannelId: null` jest oceniany w kanale domyślnym. Gdy moduł jest
-wyłączony, `quote_requests` nie używa powiązanych płatników, a kandydatami są centrala i oddział.
+wyłączony, `quote_requests` nie używa powiązanych płatników, a jedynym kandydatem jest oddział.
+Centrala płaci za ofertę oddziału tylko przez powiązanie płatnika.
 
 `paidOrderRecipientsPort` (`PaidOrderRecipientsPort.recipientsOf(payerOrganizationId)`) zwraca
 aktywnych członków płatnika, których rola ma *Podgląd zamówień, za które płacimy*. `invoices` czyta

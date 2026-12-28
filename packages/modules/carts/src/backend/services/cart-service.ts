@@ -13,6 +13,7 @@ import {
   type ProductAudience,
   isUuidShape,
   LINE_QUANTITY_MAX,
+  type CartSeedUnorderableLine,
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
@@ -45,6 +46,7 @@ import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import type { SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
 import { assertMergeWritable } from '@endora-commerce/platform/tenancy';
 import { droppedReasonOf, isCompositeProduct, refuseCompositeProduct } from './cart-composite-products.js';
+import { lineVariantCodes, refuseLineVariant } from './cart-line-variants.js';
 import { basketNamesAt, basketScopeLanguage, withBasketOrderRules } from './cart-availability.js';
 import type { CartRecomputeCache } from './cart-recompute-cache.js';
 import { discardWorkingBasketOn } from './working-basket.js';
@@ -127,6 +129,13 @@ export interface CartActor {
  * cap"). The 201st distinct line is refused with HTTP 422.
  */
 export const CART_MAX_LINES = 200;
+
+/** Refuses a batch no basket can hold, whatever its lines are; asked before anything is read for it. */
+export function refuseMoreLinesThanACartHolds(count: number): void {
+  if (count > CART_MAX_LINES) {
+    throw new HttpError(422, ERROR_CODES.CART_LINE_CAP_EXCEEDED, 'cart_line_cap_exceeded', { maximum: CART_MAX_LINES });
+  }
+}
 
 /**
  * Issue #351 (architect ruling R3 on PR #1009) — a line a request would take
@@ -770,7 +779,9 @@ export class CartService {
    *    `details.lines` by its `index` — before anything is written (D1).
    * 3. **Add the accepted lines** through `addItem`'s own write (line cap,
    *    quote-only and pricing refusals unchanged). With `'throw'` a refusal here
-   *    is thrown as `addItem` throws it, the earlier lines staying added; with
+   *    is thrown as `addItem` throws it, the earlier lines staying added — so
+   *    with `onBelowMinimum: 'throw'` too, where the batch is refused as a whole,
+   *    these refusals are asked before the first line is written; with
    *    `'report'` it is the line's `failed` outcome. When the cart is closed
    *    before a line is written — an order was placed from it — that line and
    *    the ones after it take steps 2 and 3 again with the buyer's next cart;
@@ -829,11 +840,7 @@ export class CartService {
       // would be placed from part of the request.
       throw new Error("[carts] addItems: workingBasket needs onLineError 'throw' — a reported failure would leave a partly written working basket.");
     }
-    if (lines.length > CART_MAX_LINES) {
-      throw new HttpError(422, ERROR_CODES.CART_LINE_CAP_EXCEEDED, 'cart_line_cap_exceeded', {
-        maximum: CART_MAX_LINES,
-      });
-    }
+    refuseMoreLinesThanACartHolds(lines.length);
     assertCartActor(actor);
     const outcomes = new Map<number, CartBatchLineOutcome>();
 
@@ -887,13 +894,19 @@ export class CartService {
             : await this.getOrCreateForAnon(em, actor.anonymousToken!, this.#basketChannelOf(actor)),
         );
         // Step 2 — the minimums with the cart, over the vetted records only.
-        rejections = await this.#judgeBatch(
-          cart,
-          (await em.find(CartItem, { cartId: cart.id })).map(toCartMinimumItem),
-          remaining,
-          cart.salesChannelId,
-        );
+        const stored = await em.find(CartItem, { cartId: cart.id });
+        rejections = await this.#judgeBatch(cart, stored.map(toCartMinimumItem), remaining, cart.salesChannelId);
         if (written === 0) await this.#throwIfBelowMinimum(actor, rejections, remaining, options);
+        if (written === 0 && options.onLineError === 'throw' && options.onBelowMinimum === 'throw') {
+          const lineKey = (line: { variantId?: string | null; packagingUnitId?: string | null }, productId: string): string =>
+            `${productId}|${line.variantId ?? ''}|${line.packagingUnitId ?? ''}`;
+          const keys = new Set([
+            ...stored.map((line) => lineKey(line, line.productId)),
+            ...remaining.map(({ input, resolved }) => lineKey(input, resolved.product.id)),
+          ]);
+          refuseMoreLinesThanACartHolds(keys.size);
+          await this.#assertBatchOrderable(em, actor, remaining, rejections, false, payerTermsOf(cart));
+        }
       }
 
       // Step 3 — the accepted lines, in input order.
@@ -966,7 +979,8 @@ export class CartService {
 
   /**
    * The write step's pricing refusals, asked before a `workingBasket` batch
-   * creates its basket (`'throw'` mode): every line to be written is priced at
+   * creates its basket, and before a batch refused as a whole writes its first
+   * line (`'throw'` mode): every line to be written is priced at
    * the quantity its write will price it at — the running total of its
    * `(product, variant, unit)` key, as `#planLine` merges a repeated line into
    * the first. The basket being written is a fresh one, so there is no agreed
@@ -982,12 +996,15 @@ export class CartService {
     resolvedLines: ReadonlyArray<{ index: number; input: CartBatchLineInput; resolved: ResolvedCartLine }>,
     rejections: ReadonlyMap<number, CartBatchRejection>,
     keepRepeated: boolean,
+    /** `payerTermsOf` the basket written to; a working basket has none. */
+    pricingOrganizationId: ReturnType<typeof payerTermsOf> = null,
   ): Promise<void> {
     const pricingCtx = await this.#linePricing.contextFor(em, {
       organizationId: actor.customer?.organizationId ?? null,
       signedIn: actor.customer !== undefined,
       salesChannelId: this.#basketChannelOf(actor),
       customerAccountId: actor.customer?.customerAccountId ?? null,
+      pricingOrganizationId,
     });
     const quantities = new Map<string, number>();
     const lines: Array<Parameters<CartLinePricing['orderablePrices']>[1][number]> = [];
@@ -1289,6 +1306,7 @@ export class CartService {
     if (!available.has(product.id)) throw notFound();
     // Issue #3376 — asked after the visibility: a set this shopper may not see is not found.
     refuseCompositeProduct(product);
+    await refuseLineVariant(this.catalogProducts, product, input.variantId);
 
     // Feature 043 — ordering by a packaging unit (e.g. a pallet): the line is
     // measured in base pieces (`baseQuantity × units`) and snapshots the unit
@@ -1811,8 +1829,10 @@ export class CartService {
     em: EntityManager,
     customer: CustomerContext,
     items: CartItem[],
-  ): Promise<Map<string, 'unpriced' | 'quote_only' | 'composite'>> {
-    const refused = new Map<string, 'unpriced' | 'quote_only' | 'composite'>();
+    /** Issue #3558 — also answer the lines whose variant is missing or gone; the merge keeps them, so it does not ask. */
+    options: { judgeVariants?: boolean } = {},
+  ): Promise<Map<string, CartSeedUnorderableLine['reason']>> {
+    const refused = new Map<string, CartSeedUnorderableLine['reason']>();
     if (items.length === 0) return refused;
     // `specs/182-related-payers/` FR-111 — the lines take the price of the basket they now sit
     // in: a basket bought for a payer on its terms prices them for the payer (the sign-in merge
@@ -1851,6 +1871,7 @@ export class CartService {
           : [];
       }),
     );
+    const variantCodes = options.judgeVariants ? await lineVariantCodes(this.catalogProducts, items, products) : new Map();
     for (const item of items) {
       const answer = answers.get(item.id);
       if (!answer) continue;
@@ -1858,6 +1879,9 @@ export class CartService {
       // Issue #3376 — a set without its products: a reorder leaves it out, whatever it costs.
       const product = productById.get(item.productId);
       if (product && isCompositeProduct(product)) refused.set(item.id, 'composite');
+      // Issue #3558 — nor is a variant chosen for the buyer.
+      const variantCode = variantCodes.get(item.id);
+      if (variantCode) refused.set(item.id, variantCode === 'PRODUCT_VARIANT_REQUIRED' ? 'variant_required' : 'variant_unavailable');
       if (!answer.ok) continue;
       item.unitPrice = answer.unitPrice;
       item.currency = answer.currency;

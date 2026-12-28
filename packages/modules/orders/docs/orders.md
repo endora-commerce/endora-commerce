@@ -23,6 +23,8 @@ Admin routes are gated by `orders:read` (read) / `orders:write` (mutations).
 | `GET /api/v1/admin/orders/:id` | admin | Order detail (bypasses customer scope) |
 | `POST /api/v1/admin/orders/:id/status` | admin | Status transition (audited) |
 | `POST /api/v1/admin/orders/:id/payment-status` | admin | Payment status transition (audited) |
+| `GET /api/v1/admin/orders/:id/refund-mark` | admin | The figures behind the *refunded* mark: received, refunded, kept, and what the mark adds (`orders:write`) |
+| `DELETE /api/v1/admin/orders/:id/refund-mark` | admin | Withdraws a *refunded* mark set by hand: the order is paid again (`orders:write`, audited) |
 
 Server-side code writes an order through `orderCommandPort` (see *Server-side
 writes* below).
@@ -176,7 +178,7 @@ with `409 ORDER_CART_APPROVAL_REQUIRED`;
 
 | `details.code` | Basket | Sentence (English) |
 | --- | --- | --- |
-| `cart_approval_not_submitted` | never sent for approval | *"Your role requires approval of this cart before it can be ordered. Send it for approval first."* |
+| `cart_approval_not_submitted` | never sent for approval, or changed by its owner after the approval | *"Your role requires approval of this cart before it can be ordered. Send it for approval first; a cart changed after it was approved must be sent again."* |
 | `cart_approval_pending` | awaiting an approver | *"This cart is awaiting approval by an approver in your organization. You can place the order once it is approved."* |
 | `cart_approval_coupon_dropped` | approved, but its coupon no longer counts; the refusal took the coupon off and sent the basket back to its approver | *"A coupon on this cart no longer applies, so the amount to pay no longer includes its discount. The cart is back with your organization's approver; you can place the order once it is approved again."* |
 | `cart_approval_rejected` | rejected | *"This cart was rejected by an approver in your organization, so it cannot be ordered."* |
@@ -356,7 +358,8 @@ Two actors move it: an **operator** through
 
 - `awaiting_payment` and `deferred` are set when the order is placed (`deferred`
   for an order placed against a credit limit) and are never reached later.
-- `refunded` is final: nothing moves an order out of it.
+- `refunded` is final: no move of this graph leaves it. A mark an operator set
+  by hand is withdrawn instead (*The refunded mark*, below).
 - Only a paid order can be refunded.
 - `failed` is set only by settlement, when a gateway declines a payment. The
   operator route accepts only `paid` and `refunded`; any other value is `400`
@@ -374,12 +377,46 @@ refusal never confirms that such an order exists.
 | --- | --- | --- |
 | `payment_refunded` | The order is refunded, so its payment status can no longer change | `from`, `to` |
 | `payment_not_paid` | `refunded` was asked for an order that was never paid | `from`, `to` |
+| `payment_not_refunded` | The mark was to be withdrawn from an order that is not refunded | `from`, `to` |
+| `payment_refund_recorded` | The mark was to be withdrawn, but a payment of the order was refunded in full | `from`, `to` |
 
 Settlement follows the same graph through `orderPaymentStatusApplyPort`, whose
 answer carries `outcome` — `applied`, `unchanged` or `refused`. A refused move is
 an answer, not an error: the payment is still recorded, and the order keeps its
 payment status. The admin order page's "Change…" dialog offers exactly the
 operator's targets; for a refunded order it offers none.
+
+### The refunded mark
+
+An operator who marks an order **refunded** states that the whole amount
+received was given back. No money moves. A VAT invoice not issued yet may be
+refused on the strength of it (see the `invoices` page), so the dialog shows,
+before the mark is confirmed:
+
+- what was received: the captured payments, or the order's total when a person
+  recorded it as paid;
+- what was refunded so far: by the payment gateway, and by settled returns once
+  their transfer is confirmed, each refund once;
+- what a return kept, as damages and as a fee;
+- what the mark records as refunded beyond that.
+
+It warns when a return kept part of the money, and when goods were sent (the
+order's status is *Shipment Sent* or *Completed*, or a return was settled) and
+not all of them came back. A shop with a status of its own for sent goods gets
+the figures and the first warning only. The warnings do not block the mark. The
+same figures are answered by `GET /api/v1/admin/orders/:id/refund-mark`. With
+`payments` or `returns` switched off, they leave out what that module recorded.
+
+A mark set by mistake is **withdrawn** on the order page, by whoever may set it
+(`orders:write`). The order is paid again, the history records who withdrew it
+(`order.refund_mark_withdraw`), and `order.payment_status_changed.v1` is
+announced with `from: refunded`, `to: paid`. No credit is released or taken. The
+mark can be set again afterwards.
+
+An order whose payment was **refunded in full through the gateway** carries no
+mark of an operator's, so there is nothing to withdraw: `409`
+`payment_refund_recorded`, and the page offers no button. With `payments`
+switched off that record cannot be asked, and the withdrawal is allowed.
 
 ## What a transition owes: follow-ups
 
@@ -579,6 +616,13 @@ that fails announces nothing.
   order with no lines is `409 ORDER_CLONE_NO_LINES`; with `quote_requests` absent,
   the buyer's clone is refused `403 ORGANIZATION_PERMISSION_REQUIRED` and the
   operator's `503 MODULE_DISABLED`).
+  A line of a product sold in variants needs a variant the product still has. A reorder and a buyer's copy leave out a line
+  without one and name it in `unavailableItems` (`variant_required`,
+  `variant_unavailable`); the order page says which products were left out and why
+  before it leads on. A buyer's copy with no line left is refused with the same
+  codes as a new request. An operator's copy keeps such a line, and the quote
+  cannot be shared until its variant is set. A reorder also answers `addedCount`,
+  the number of lines now in the cart.
 
 ### The Create order screen
 
@@ -616,6 +660,12 @@ one is among them.
   rules.
 
 Both are disabled, each with a hint, for an operator without `catalog:read`.
+
+A line of a product sold in variants asks for the **variant**, and none is
+chosen in advance: **Create order** stays disabled until every such line has one.
+An order sent without it — here or through the API — is refused with
+`422 PRODUCT_VARIANT_REQUIRED`, and one with a variant the product does not have
+with `422 PRODUCT_VARIANT_NOT_FOUND`, before anything is written.
 
 Each line shows the product's name and SKU, an editable quantity, the unit
 price, the line total and a remove action. Changing a quantity, the customer,
@@ -1249,6 +1299,10 @@ On a cart bought for the payer on its own terms, the payer must be the cart's, a
 promotions and the minimum order value are those of the cart's payer context. Any refusal refuses
 the whole placement; nothing is written, reserved or emitted. Without the *Related payers* module
 an order naming a payer is refused and every other order is unaffected.
+
+An order placed from a quote that names its payer is paid by that payer: placement refuses any other
+(`422 QUOTE_PAYER_NOT_USABLE`), and the preview answers the payer, and why it cannot pay now, as
+`quotePayer`. The Quote Requests module's page, *Parties*, lists the cases.
 
 `orders` also publishes `paidOrderReadPort`, the payer's read-only view of the orders it pays for:
 constrained to the payer, without the delivery address, the customer note or the comments.

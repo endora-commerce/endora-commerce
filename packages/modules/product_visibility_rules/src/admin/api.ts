@@ -15,6 +15,7 @@ import type {
   ProductVisibilityOverviewResponse,
   ProductVisibilityRoleMappingResponse,
   SalesChannelListResponse,
+  WebsiteRuleLeftOffResponse,
   WebsiteRulePreviewCreateBody,
   WebsiteRulePreviewResponse,
 } from '@endora-commerce/contracts';
@@ -95,6 +96,12 @@ export const productVisibilityClient = {
 
   detach(salesChannelId: string): Promise<unknown> {
     return apiClient.delete(`${BASE}/website-rules/attachments/${seg(salesChannelId)}`);
+  },
+
+  /** The products the channel's rule could not add to it, a page at a time (issue #3495). */
+  async leftOff(salesChannelId: string, page: number, pageSize: number): Promise<WebsiteRuleLeftOffResponse> {
+    const qs = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+    return (await apiClient.get<{ data: WebsiteRuleLeftOffResponse }>(`${BASE}/website-rules/attachments/${seg(salesChannelId)}/left-off?${qs.toString()}`)).data;
   },
 
   /**
