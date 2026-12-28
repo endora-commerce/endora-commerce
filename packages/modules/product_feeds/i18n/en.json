@@ -76,7 +76,7 @@
   "feeds.settings.criteria": "Which products",
   "feeds.settings.schedule": "Schedule",
   "feeds.settings.earlyRun": "Also generate early when a product starts or stops being sellable",
-  "feeds.settings.earlyRun.hint": "Status, publication dates, audience, visibility, archiving, deletion and membership of the sales channel count, from the moment you save this. A change of category, attribute, price or stock waits for the schedule. Early runs are at least an hour apart. If the feed is pushed to a partner, each early run sends the whole file.",
+  "feeds.settings.earlyRun.hint": "A change of category, attribute, price or stock waits for the schedule.",
   "feeds.settings.enabled": "Feed enabled",
   "feeds.settings.save": "Save changes",
   "feeds.settings.saved": "Saved",

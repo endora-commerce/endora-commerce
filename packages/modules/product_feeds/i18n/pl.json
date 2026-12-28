@@ -76,7 +76,7 @@
   "feeds.settings.criteria": "Które produkty",
   "feeds.settings.schedule": "Harmonogram",
   "feeds.settings.earlyRun": "Generuj też wcześniej, gdy produkt zacznie lub przestanie być dostępny w sprzedaży",
-  "feeds.settings.earlyRun.hint": "Liczą się status, daty publikacji, odbiorcy, widoczność, archiwizacja, usunięcie i przypisanie do kanału sprzedaży, od chwili zapisania tego ustawienia. Zmiana kategorii, atrybutu, ceny lub stanu magazynowego czeka na harmonogram. Wcześniejsze uruchomienia dzieli co najmniej godzina. Jeśli feed jest wysyłany do partnera, każde z nich wysyła cały plik.",
+  "feeds.settings.earlyRun.hint": "Zmiana kategorii, atrybutu, ceny lub stanu magazynowego czeka na harmonogram.",
   "feeds.settings.enabled": "Feed włączony",
   "feeds.settings.save": "Zapisz zmiany",
   "feeds.settings.saved": "Zapisano",
