@@ -92,7 +92,7 @@ export class VisibilityConfigService {
 
   async overview(): Promise<ProductVisibilityOverviewResponse> {
     const em = this.deps.emFactory();
-    const [currencies, roles, categories, conditions, mappings, designations, generations, rules, attachments] = await Promise.all([
+    const [currencies, roles, categories, conditions, mappings, designations, generations, rules, attachments, leftOff] = await Promise.all([
       this.deps.currencies().list(),
       this.deps.roles().list(),
       em.find(VisibilityCategory, {}, { orderBy: { name: 'asc' } }),
@@ -102,7 +102,9 @@ export class VisibilityConfigService {
       em.find(CataloguePriceGeneration, {}),
       em.find(ProductRule, {}, { orderBy: { name: 'asc' } }),
       em.find(WebsiteRuleAttachment, {}),
+      em.execute<Array<{ id: string; n: number }>>(`select "sales_channel_id" as "id", count(*)::int as "n" from "website_rule_left_offs" group by 1`),
     ]);
+    const leftOffByChannel = new Map(leftOff.map((row) => [row.id, row.n]));
     const liveRoleIds = new Set(roles.map((r) => r.id));
     const mappingByRole = new Map(mappings.filter((m) => liveRoleIds.has(m.adminRoleId)).map((m) => [m.adminRoleId, m]));
     const designationByCurrency = new Map(designations.map((d) => [d.currencyCode, d]));
@@ -161,6 +163,7 @@ export class VisibilityConfigService {
         salesChannelId: a.salesChannelId,
         productRuleId: a.productRuleId,
         attachedAt: a.attachedAt.toISOString(),
+        leftOffCount: leftOffByChannel.get(a.salesChannelId) ?? 0,
       })),
     };
   }

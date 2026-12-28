@@ -67,8 +67,8 @@ function overview(): ProductVisibilityOverviewResponse {
       { id: RULE_EVIL, name: EVIL, version: 1 },
     ],
     websiteRuleAttachments: [
-      { salesChannelId: CHANNEL_X, productRuleId: RULE_A, attachedAt: '2026-11-20T10:00:00.000Z' },
-      ...(allGoverned ? [{ salesChannelId: CHANNEL_Y, productRuleId: RULE_A, attachedAt: '2026-11-21T10:00:00.000Z' }] : []),
+      { salesChannelId: CHANNEL_X, productRuleId: RULE_A, attachedAt: '2026-11-20T10:00:00.000Z', leftOffCount: state.leftOff === null ? 0 : state.leftOff.total },
+      ...(allGoverned ? [{ salesChannelId: CHANNEL_Y, productRuleId: RULE_A, attachedAt: '2026-11-21T10:00:00.000Z', leftOffCount: 0 }] : []),
     ],
   };
 }
@@ -87,6 +87,8 @@ const state = vi.hoisted(() => ({
   /** `/attributes`: the list, an empty list, or no answer until the gate opens. */
   attributes: 'listed' as 'listed' | 'empty',
   attributesGate: null as null | Promise<void>,
+  /** What the channel's rule could not add to it; `null`: nothing. */
+  leftOff: null as null | { items: unknown[]; hidden: number; total: number },
 }));
 
 vi.mock('@endora-commerce/admin-kit/lib', async () => {
@@ -125,6 +127,10 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
               ],
             },
           };
+        }
+        if (url.includes('/left-off?')) {
+          const query = new URL(url, 'http://x').searchParams;
+          return { data: { ...state.leftOff, page: Number(query.get('page')), pageSize: Number(query.get('pageSize')) } };
         }
         const rule = /\/product-rules\/([^/]+)$/.exec(url);
         if (rule) return { data: savedRules[rule[1]!] };
@@ -214,6 +220,7 @@ describe('WebsiteRulesPage (T073)', () => {
   beforeEach(() => {
     setMobileViewport(false);
     state.calls.length = 0;
+    state.leftOff = null;
     state.previewAnswers = [
       { status: 'pending', counts: {} },
       { status: 'ready', counts: { [CHANNEL_Y]: { join: 12, leave: 3 } } },
@@ -411,6 +418,62 @@ describe('WebsiteRulesPage (T073)', () => {
     const channel = within(dialog).getByLabelText(k('rules.attach.field.channel'), { exact: false });
     await waitFor(() => expect(within(channel).getAllByRole('option').map((o) => (o as HTMLOptionElement).value)).toContain(CHANNEL_Y));
     expect(within(channel).getAllByRole('option').map((o) => (o as HTMLOptionElement).value)).not.toContain(CHANNEL_X);
+  });
+
+  describe('the products a rule left off its channel (issue #3495)', () => {
+    const PRODUCT = '00000000-0000-4000-8000-0000000000d1';
+    const HOLDER = '00000000-0000-4000-8000-0000000000d2';
+    const row = (over: object = {}) => ({
+      productId: PRODUCT,
+      name: 'Drill',
+      sku: 'DR-1',
+      conflicts: [{ key: 'drill', languageCode: null, former: false, heldBy: { productId: HOLDER, name: 'Old drill' } }],
+      ...over,
+    });
+
+    async function openLeftOff(): Promise<HTMLElement> {
+      render(['product_visibility:read']);
+      const governed = await screen.findByRole('region', { name: k('rules.channels.title') });
+      fireEvent.click(within(governed).getByRole('button', { name: k('rules.channels.leftOffNamed') }));
+      return screen.findByRole('dialog');
+    }
+
+    it('says nothing while the rule added every product', async () => {
+      render();
+      await screen.findByRole('region', { name: k('rules.channels.title') });
+      expect(screen.queryByRole('button', { name: k('rules.channels.leftOffNamed') })).toBeNull();
+    });
+
+    it('lists each with its key, the other product and the way to where the key is changed', async () => {
+      state.leftOff = { items: [row(), row({ productId: HOLDER, name: 'Saw', conflicts: [{ key: 'pila', languageCode: 'pl-PL', former: true }] })], hidden: 0, total: 2 };
+      const dialog = await openLeftOff();
+      expect(await within(dialog).findByText('drill')).toBeInTheDocument();
+      expect(within(dialog).getByRole('link', { name: 'Old drill' })).toHaveAttribute('href', `/catalog/products/${HOLDER}?scope=channel&channel=${CHANNEL_X}&field=urlKey`);
+      const change = within(dialog).getAllByRole('link', { name: k('rules.leftOff.changeNamed') });
+      expect(change.map((link) => link.getAttribute('href'))).toEqual([
+        `/catalog/products/${PRODUCT}?scope=channel&channel=${CHANNEL_X}&field=urlKey`,
+        `/catalog/products/${HOLDER}?scope=cl&channel=${CHANNEL_X}&field=urlKey&language=pl-PL`,
+      ]);
+      expect(within(dialog).getByText(k('rules.leftOff.heldByHidden'))).toBeInTheDocument();
+      expect(within(dialog).queryByText(k('rules.leftOff.hidden'))).toBeNull();
+    });
+
+    it('counts the ones the administrator may not see, and says when another reason keeps one off', async () => {
+      state.leftOff = { items: [row({ conflicts: [] })], hidden: 1, total: 2 };
+      const dialog = await openLeftOff();
+      expect(await within(dialog).findByText(k('rules.leftOff.hidden'))).toBeInTheDocument();
+      expect(within(dialog).getByText(k('rules.leftOff.otherReason'))).toBeInTheDocument();
+    });
+
+    it('offers to load again after a failure', async () => {
+      state.leftOff = { items: [row()], hidden: 0, total: 1 };
+      state.refuse = { method: 'GET', url: '/left-off', status: 500, code: 'INTERNAL', message: 'Down.' };
+      const dialog = await openLeftOff();
+      expect(await within(dialog).findByText(k('rules.leftOff.error'))).toBeInTheDocument();
+      fireEvent.click(within(dialog).getByRole('button', { name: k('config.retry') }));
+      expect(await within(dialog).findByText('Drill')).toBeInTheDocument();
+      expect(within(dialog).queryByText(k('rules.leftOff.error'))).toBeNull();
+    });
   });
 
   it('detaches a channel after a confirmation (FR-058)', async () => {

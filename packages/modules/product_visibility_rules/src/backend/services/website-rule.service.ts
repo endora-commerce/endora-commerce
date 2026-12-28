@@ -3,6 +3,7 @@ import {
   ERROR_CODES,
   PRODUCT_VISIBILITY_ERROR_CODES as E,
   isUuidShape,
+  urlKeyTakenDetailsSchema,
   websiteRuleAuditSource,
   type CatalogAttributeReadPort,
   type CatalogProductReadPort,
@@ -15,13 +16,15 @@ import {
   type ProductRuleView,
   type ProductGlobalStatus,
   type ProductStatusHookData,
+  type WebsiteRuleLeftOffQuery,
+  type WebsiteRuleLeftOffResponse,
   type WebsiteRulePreviewCreateBody,
   type WebsiteRulePreviewResponse,
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { EventBus } from '@endora-commerce/platform/events';
 import { HttpError } from '@endora-commerce/platform/http';
-import type { SalesChannelMembershipPort, SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
+import type { MembershipAdmissionRefusal, SalesChannelMembershipPort, SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
 import {
   productRuleCreateCommand,
   productRuleDeleteCommand,
@@ -34,6 +37,7 @@ import {
 } from '../commands/website-rule-commands.js';
 import { ProductRule } from '../entities/product-rule.entity.js';
 import { WebsiteRuleAttachment } from '../entities/website-rule-attachment.entity.js';
+import { WebsiteRuleLeftOff, type LeftOffConflict } from '../entities/website-rule-left-off.entity.js';
 import { WebsiteRulePreview } from '../entities/website-rule-preview.entity.js';
 import type { WebsiteRuleGovernorHandle } from './membership-governor.js';
 import {
@@ -152,6 +156,17 @@ function chunks<T>(values: readonly T[], size: number): T[][] {
   const out: T[][] = [];
   for (let i = 0; i < values.length; i += size) out.push(values.slice(i, i + size));
   return out;
+}
+
+/** The taken URL keys a refusal names; none when another check refused the product. */
+function leftOffConflicts(refusal: MembershipAdmissionRefusal): LeftOffConflict[] {
+  const parsed = refusal.code === ERROR_CODES.URL_KEY_TAKEN ? urlKeyTakenDetailsSchema.safeParse(refusal.details) : null;
+  return (parsed?.data?.conflicts ?? []).map((c) => ({
+    key: c.key,
+    languageCode: c.claimLanguageCode ?? null,
+    former: c.kind === 'redirect',
+    heldByProductId: c.heldByProductId ?? null,
+  }));
 }
 
 function previewNotFound(): HttpError {
@@ -468,6 +483,41 @@ export class WebsiteRuleService {
     await this.deps.commandBus.run(websiteRuleDetachCommand(salesChannelId));
   }
 
+  /**
+   * Issue #3495 — a page of the products the rule of `salesChannelId` could not add to it, named for
+   * a caller who may see the products `visible` answers. A hidden product is counted only, and a
+   * hidden holder of a URL key is left out.
+   */
+  async listLeftOff(
+    salesChannelId: string,
+    query: WebsiteRuleLeftOffQuery,
+    visible: (productIds: readonly string[]) => Promise<ReadonlySet<string>>,
+  ): Promise<WebsiteRuleLeftOffResponse> {
+    const notGoverned = () => new HttpError(404, ERROR_CODES.NOT_FOUND, 'No product rule governs this sales channel.');
+    if (!isUuidShape(salesChannelId)) throw notGoverned();
+    const em = this.#em();
+    if ((await em.count(WebsiteRuleAttachment, { salesChannelId })) === 0) throw notGoverned();
+    const { page, pageSize } = query;
+    const [rows, total] = await em.findAndCount(
+      WebsiteRuleLeftOff,
+      { salesChannelId },
+      { orderBy: { productId: 'asc' }, limit: pageSize, offset: (page - 1) * pageSize },
+    );
+    const ids = [...new Set(rows.flatMap((row) => [row.productId, ...row.conflicts.flatMap((c) => c.heldByProductId ?? [])]))];
+    const seen = ids.length === 0 ? new Set<string>() : await visible(ids);
+    const products = new Map((await this.deps.products().findByIds(ids.filter((id) => seen.has(id)))).map((p) => [p.id, p]));
+    const items = rows.flatMap((row) => {
+      const product = products.get(row.productId);
+      if (product === undefined) return [];
+      const conflicts = row.conflicts.map(({ key, languageCode, former, heldByProductId }) => {
+        const holder = heldByProductId === null ? undefined : products.get(heldByProductId);
+        return { key, languageCode, former, ...(holder ? { heldBy: { productId: holder.id, name: holder.name } } : {}) };
+      });
+      return [{ productId: product.id, name: product.name, sku: product.sku, conflicts }];
+    });
+    return { items, hidden: rows.length - items.length, page, pageSize, total };
+  }
+
   // ── Steady state (R-11, SC-005, Q2 A) ───────────────────────────────────────────
 
   /** Mark products for re-evaluation on every governed channel; durable before it returns. */
@@ -762,6 +812,8 @@ export class WebsiteRuleService {
     let changed = 0;
     for (const g of governed) {
       const { joins, leaves } = await this.#diff(g.salesChannelId, g.definition, productIds, facts, context);
+      const joining = new Set(joins);
+      await this.#settle(g, productIds.filter((id) => !joining.has(id)), fence);
       const writes = [...joins.map((p) => [p, 'join'] as const), ...leaves.map((p) => [p, 'leave'] as const)];
       for (const batch of chunks(writes, this.limits.applyBatch)) {
         changed += await this.#inTransaction(async (tx) => {
@@ -778,12 +830,46 @@ export class WebsiteRuleService {
     return changed;
   }
 
+  /** Issue #3495 — products the rule does not have to add any more are no longer listed as left off. */
+  async #settle(g: GovernedChannel, productIds: readonly string[], fence: WebsiteRulePassFence): Promise<void> {
+    const listed = await this.#em().find(WebsiteRuleLeftOff, { salesChannelId: g.salesChannelId, productId: { $in: [...productIds] } });
+    if (listed.length === 0) return;
+    await this.#inTransaction(async (tx) => {
+      await fence.assertCurrent(tx);
+      if (!(await this.#governedBy(tx, g.salesChannelId, g.productRuleId))) return;
+      await tx.nativeDelete(WebsiteRuleLeftOff, { salesChannelId: g.salesChannelId, productId: { $in: listed.map((row) => row.productId) } });
+    });
+  }
+
+  /** Issue #3495 — of the products just tried on the channel, exactly the refused ones are listed as left off. */
+  async #recordLeftOff(tx: EntityManager, channelId: string, tried: readonly string[], refusals: readonly MembershipAdmissionRefusal[]): Promise<void> {
+    const refused = refusals.map((refusal) => ({ product_id: refusal.entityId, conflicts: leftOffConflicts(refusal) }));
+    const conn = tx.getConnection();
+    const trx = tx.getTransactionContext();
+    await conn.execute(
+      `delete from "website_rule_left_offs" where "sales_channel_id" = ? and "product_id" = any(?::uuid[]) and not ("product_id" = any(?::uuid[]))`,
+      [channelId, uuidArray(tried), uuidArray(refused.map((r) => r.product_id))],
+      'run',
+      trx,
+    );
+    if (refused.length === 0) return;
+    await conn.execute(
+      `insert into "website_rule_left_offs" ("sales_channel_id", "product_id", "conflicts")
+       select ?, r."product_id", r."conflicts" from jsonb_to_recordset(?::jsonb) as r("product_id" uuid, "conflicts" jsonb)
+       on conflict ("sales_channel_id", "product_id") do update set "conflicts" = excluded."conflicts"
+         where "website_rule_left_offs"."conflicts" is distinct from excluded."conflicts"`,
+      [channelId, JSON.stringify(refused)],
+      'run',
+      trx,
+    );
+  }
+
   /**
    * The governor-token membership writes of one channel and one direction, set-based through the
    * kernel's batch mutator (R-11: a rule attach moves tens of thousands), and their
    * admissions-ledger rows (N2): a join records each admitted product's effective channel status
    * (read for the whole batch, on the admitting transaction), a leave deletes the rows. A product
-   * that cannot join (its URL key is another's there) is left off and logged. Answers
+   * that cannot join (its URL key is another's there) is left off, listed and logged. Answers
    * how many memberships changed.
    */
   async #writeMany(tx: EntityManager, channelId: string, productIds: readonly string[], op: 'join' | 'leave', ruleId: string): Promise<number> {
@@ -794,6 +880,7 @@ export class WebsiteRuleService {
       // Read ahead of the join: it is on a connection of its own, and the join may hold the channel.
       const statusOf = new Map((await this.deps.products().findByIds(productIds)).map(({ id, status }) => [id, status]));
       const { changedIds, admissionRefusals = [] } = await this.deps.membership().addManyToChannel(channelId, 'product', productIds, options);
+      await this.#recordLeftOff(tx, channelId, productIds, admissionRefusals);
       if (admissionRefusals.length > 0) {
         this.deps.log?.warn(
           {

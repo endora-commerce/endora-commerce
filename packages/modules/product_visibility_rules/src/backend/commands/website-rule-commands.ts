@@ -10,6 +10,7 @@ import type { Command, CommandContext } from '@endora-commerce/platform/commands
 import { HttpError } from '@endora-commerce/platform/http';
 import { ProductRule } from '../entities/product-rule.entity.js';
 import { WebsiteRuleAdmission } from '../entities/website-rule-admission.entity.js';
+import { WebsiteRuleLeftOff } from '../entities/website-rule-left-off.entity.js';
 import { WebsiteRuleAttachment } from '../entities/website-rule-attachment.entity.js';
 import { WebsiteRulePreview } from '../entities/website-rule-preview.entity.js';
 import { uuidArray } from '../sql-arrays.js';
@@ -63,7 +64,7 @@ async function loadRule(em: Em, id: string, expectedVersion?: number): Promise<P
 }
 
 /**
- * Drop the attachments (and admissions) of channels that no longer exist — a sales channel deleted
+ * Drop the attachments (with their admissions and left-off products) of channels that no longer exist — a sales channel deleted
  * while governed leaves its rows behind (no foreign key leaves this module, data-model §0). The
  * service names them; the Command removes them in its own transaction before it decides.
  */
@@ -71,6 +72,7 @@ async function dropDeadAttachments(em: Em, deadChannelIds: readonly string[]): P
   if (deadChannelIds.length === 0) return { attachments: 0, admissions: 0 };
   const attachments = await em.nativeDelete(WebsiteRuleAttachment, { salesChannelId: { $in: [...deadChannelIds] } });
   const admissions = await em.nativeDelete(WebsiteRuleAdmission, { salesChannelId: { $in: [...deadChannelIds] } });
+  await em.nativeDelete(WebsiteRuleLeftOff, { salesChannelId: { $in: [...deadChannelIds] } });
   return { attachments, admissions };
 }
 
@@ -262,6 +264,8 @@ export function websiteRuleChangeCommand(
       rule.version += 1;
       const attachments = await em.find(WebsiteRuleAttachment, { productRuleId: rule.id });
       for (const a of attachments) a.appliedRuleVersion = rule.version;
+      // What the former conditions left off; the apply job writes what the new ones do.
+      await em.nativeDelete(WebsiteRuleLeftOff, { salesChannelId: { $in: channelIds } });
       preview.status = 'applied';
       await em.flush();
       return {
@@ -331,6 +335,7 @@ export function websiteRuleDetachCommand(salesChannelId: string): Command<void> 
       const before = { productRuleId: attachment.productRuleId, appliedRuleVersion: attachment.appliedRuleVersion };
       em.remove(attachment);
       await em.nativeDelete(WebsiteRuleAdmission, { salesChannelId });
+      await em.nativeDelete(WebsiteRuleLeftOff, { salesChannelId });
       await em.flush();
       return { result: undefined, before, after: null };
     },

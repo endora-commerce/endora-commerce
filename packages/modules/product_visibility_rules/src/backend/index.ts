@@ -2,6 +2,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import type { FastifyRequest } from 'fastify';
 import type { Redis } from 'ioredis';
 import {
+  ADMIN_PERMISSION_WILDCARD,
   CATALOG_HOOKABLE_ACTIONS,
   CATALOGUE_PRICES_CHANGED_EVENT,
   type AdminProductVisibilityPort,
@@ -57,6 +58,7 @@ import { VisibilityCategoryCondition } from './entities/visibility-category-cond
 import { VisibilityCategory } from './entities/visibility-category.entity.js';
 import { VisibilityRoleMapping } from './entities/visibility-role-mapping.entity.js';
 import { WebsiteRuleAdmission } from './entities/website-rule-admission.entity.js';
+import { WebsiteRuleLeftOff } from './entities/website-rule-left-off.entity.js';
 import { WebsiteRuleAttachment } from './entities/website-rule-attachment.entity.js';
 import { WebsiteRulePassEpoch } from './entities/website-rule-pass-epoch.entity.js';
 import { WebsiteRulePreviewChange } from './entities/website-rule-preview-change.entity.js';
@@ -229,6 +231,12 @@ export function registerModule(ctx: ModuleContext): void {
       resolveAdminUserId: (request) => ctx.cradle<ProductVisibilityRulesCradle>().adminContextResolver(request).adminUserId,
       callerScopeKind: async (adminUserId) => (await productVisibilityScope.resolveScope(adminUserId)).kind,
       websiteRules: productVisibilityWebsiteRules,
+      visibleProductIds: async (adminUserId, productIds) => {
+        const permissions = await lazyPort<PermissionReadPort>(ctx, 'permissionService').listPermissions(adminUserId);
+        if (!permissions.includes('catalog:read') && !permissions.includes(ADMIN_PERMISSION_WILDCARD)) return new Set();
+        const scope = await productVisibilityScope.resolveScope(adminUserId);
+        return (await productVisibilityScope.filterVisible(scope, { productIds })).productIds;
+      },
     });
   });
 
@@ -394,6 +402,7 @@ export const entities = [
   WebsiteRulePreview,
   WebsiteRulePreviewChange,
   WebsiteRuleAdmission,
+  WebsiteRuleLeftOff,
   WebsiteRuleStaleProduct,
   WebsiteRulePassEpoch,
 ];

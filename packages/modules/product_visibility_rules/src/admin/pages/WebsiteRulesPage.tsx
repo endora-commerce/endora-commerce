@@ -1,5 +1,5 @@
 import { useCallback, useId, useMemo, useState, type FormEvent, type ReactNode } from 'react';
-import { Globe, ListFilter, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Globe, ListFilter, Pencil, Plus, Trash2, TriangleAlert } from 'lucide-react';
 import { PRODUCT_VISIBILITY_PERMISSIONS, type ProductVisibilityOverviewResponse } from '@endora-commerce/contracts';
 import { ModalDialog, useConfirmDialog } from '@endora-commerce/admin-kit/components';
 import { formatDateTime, useAuth } from '@endora-commerce/admin-kit/lib';
@@ -19,6 +19,7 @@ import {
 } from '@endora-commerce/admin-kit/ui';
 import { productVisibilityClient } from '../api.js';
 import { AttachDialog } from '../components/AttachDialog.js';
+import { LeftOffDialog } from '../components/LeftOffDialog.js';
 import { RuleEditorDialog } from '../components/RuleEditorDialog.js';
 import { callerIsUnrestricted, channelName, missingChannelKey, refusalMessage } from '../lib/labels.js';
 import { PREVIEW_SLOW_AFTER_MS } from '../lib/use-preview-flow.js';
@@ -53,7 +54,7 @@ export function WebsiteRulesPage({ pollIntervalMs = 2000, slowAfterMs = PREVIEW_
   const status = useInlineStatus();
   const { show } = status;
   const { confirm, confirmDialog } = useConfirmDialog();
-  const [dialog, setDialog] = useState<'new' | 'attach' | { rename: Rule } | { edit: Rule } | null>(null);
+  const [dialog, setDialog] = useState<'new' | 'attach' | { rename: Rule } | { edit: Rule } | { leftOff: string } | null>(null);
 
   const permitted = hasPermission(PRODUCT_VISIBILITY_PERMISSIONS.MANAGE);
   const unrestricted = overview !== null && callerIsUnrestricted(overview, me?.role?.id);
@@ -198,6 +199,19 @@ export function WebsiteRulesPage({ pollIntervalMs = 2000, slowAfterMs = PREVIEW_
                       <p className="text-xs text-muted-foreground">
                         {t('rules.channels.since')} {formatDateTime(attachment.attachedAt, language)}
                       </p>
+                      {attachment.leftOffCount > 0 ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="link"
+                          className="h-auto p-0 text-foreground pointer-coarse:min-h-11"
+                          aria-label={t('rules.channels.leftOffNamed', { count: attachment.leftOffCount, channel: nameOfChannel(attachment.salesChannelId) })}
+                          onClick={(): void => setDialog({ leftOff: attachment.salesChannelId })}
+                        >
+                          <TriangleAlert aria-hidden="true" />
+                          {t('rules.channels.leftOff', { count: attachment.leftOffCount })}
+                        </Button>
+                      ) : null}
                     </div>
                     {writable ? (
                       <Button
@@ -305,6 +319,9 @@ export function WebsiteRulesPage({ pollIntervalMs = 2000, slowAfterMs = PREVIEW_
                 await reload();
               }}
             />
+          ) : null}
+          {dialog !== null && typeof dialog === 'object' && 'leftOff' in dialog ? (
+            <LeftOffDialog salesChannelId={dialog.leftOff} channelName={nameOfChannel(dialog.leftOff)} onClose={(): void => setDialog(null)} />
           ) : null}
           {dialog !== null && typeof dialog === 'object' && 'rename' in dialog ? (
             <RenameDialog

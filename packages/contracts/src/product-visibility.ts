@@ -600,7 +600,13 @@ export const productVisibilityOverviewResponseSchema = z.object({
     z.object({ id: uuidSchema, name: z.string(), version: z.number().int().positive() }),
   ),
   websiteRuleAttachments: z.array(
-    z.object({ salesChannelId: uuidSchema, productRuleId: uuidSchema, attachedAt: isoDateTimeSchema }),
+    z.object({
+      salesChannelId: uuidSchema,
+      productRuleId: uuidSchema,
+      attachedAt: isoDateTimeSchema,
+      /** Issue #3495 — products that meet the rule and could not be added to the channel. */
+      leftOffCount: z.number().int().nonnegative(),
+    }),
   ),
 });
 export type ProductVisibilityOverviewResponse = z.infer<typeof productVisibilityOverviewResponseSchema>;
@@ -676,6 +682,45 @@ export const productRuleAttributesResponseSchema = z.object({
   ),
 });
 export type ProductRuleAttributesResponse = z.infer<typeof productRuleAttributesResponseSchema>;
+
+/** `GET /website-rules/attachments/:salesChannelId/left-off` — the page asked for (issue #3495). */
+export const websiteRuleLeftOffQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).max(100_000).default(1),
+  pageSize: z.coerce.number().int().min(1).max(500).default(20),
+});
+export type WebsiteRuleLeftOffQuery = z.infer<typeof websiteRuleLeftOffQuerySchema>;
+
+/**
+ * The products that meet a channel's rule and could not be added to it, with the reason. `total`
+ * counts all of them. A product the caller may not see is not in `items`: `hidden` is how many such
+ * products the page holds.
+ */
+export const websiteRuleLeftOffResponseSchema = z.object({
+  items: z.array(
+    z.object({
+      productId: uuidSchema,
+      name: z.string(),
+      sku: z.string(),
+      /** The URL keys of the product that are taken on the channel; empty when something else keeps it off. */
+      conflicts: z.array(
+        z.object({
+          key: z.string(),
+          /** The language the product has the key in; `null` — for the whole channel. */
+          languageCode: z.string().nullable(),
+          /** The key is a former address of the other product, not its current one. */
+          former: z.boolean(),
+          /** Absent when the caller may not see the other product. */
+          heldBy: z.object({ productId: uuidSchema, name: z.string() }).optional(),
+        }),
+      ),
+    }),
+  ),
+  hidden: z.number().int().nonnegative(),
+  page: z.number().int().positive(),
+  pageSize: z.number().int().positive(),
+  total: z.number().int().nonnegative(),
+});
+export type WebsiteRuleLeftOffResponse = z.infer<typeof websiteRuleLeftOffResponseSchema>;
 
 /** `POST /website-rules/previews` — 202. */
 export const websiteRulePreviewCreatedSchema = z.object({ previewId: uuidSchema });
