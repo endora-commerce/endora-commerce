@@ -115,7 +115,7 @@ describe('GA custom event — Delete asks first, away from Save (#1464)', () => 
     await openDelete();
     const dialog = await screen.findByRole('dialog');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Delete event' }));
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent('The event could not be deleted');
+    await waitFor(() => expect(within(dialog).getByRole('alert')).toHaveTextContent('The event could not be deleted'));
     expect(screen.queryByText('events list')).toBeNull();
   });
 });

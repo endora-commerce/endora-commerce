@@ -177,7 +177,7 @@ describe('CustomerDetail — account actions ask first (#1471)', () => {
     const confirmButton = within(dialog).getByRole('button', { name: 'Delete customer' });
     await userEvent.click(confirmButton);
 
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent('This customer is the last administrator.');
+    await waitFor(() => expect(within(dialog).getByRole('alert')).toHaveTextContent('This customer is the last administrator.'));
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     expect(confirmButton).toBeEnabled();
     expect(deleteSpy).toHaveBeenCalledTimes(1);

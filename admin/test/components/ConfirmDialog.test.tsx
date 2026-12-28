@@ -219,7 +219,7 @@ describe('useConfirmDialog — an action run inside the dialog (#1464)', () => {
     const { dialog } = await open();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
 
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Could not delete: boom');
+    await waitFor(() => expect(within(dialog).getByRole('alert')).toHaveTextContent('Could not delete: boom'));
     expect(dialog).toHaveAccessibleDescription(expect.stringContaining('Could not delete: boom'));
     expect(within(dialog).getByRole('button', { name: 'Delete' })).toBeEnabled();
     expect(onResult).not.toHaveBeenCalled();

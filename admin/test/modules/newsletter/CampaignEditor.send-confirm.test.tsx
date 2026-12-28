@@ -165,7 +165,7 @@ describe('CampaignEditor — send asks first, naming the audience (#1462)', () =
     expect(confirmButton).toHaveAttribute('aria-busy', 'true');
     reject(new Error('boom'));
 
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent('campaign.send.failed');
+    await waitFor(() => expect(within(dialog).getByRole('alert')).toHaveTextContent('campaign.send.failed'));
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     expect(confirmButton).toBeEnabled();
     expect(sendCampaign).toHaveBeenCalledTimes(1);
