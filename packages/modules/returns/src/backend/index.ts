@@ -33,6 +33,8 @@ import type {
   CreditTopupReadPort,
   IssuedCorrectionReadPort,
   PaymentRefundRecordReadPort,
+  PaymentRefundRouteReadPort,
+  WithdrawalFunctionReadPort,
   UnfinishedSettlementReadPort,
   InvoiceReadPort,
   CustomerAccountReadPort,
@@ -143,6 +145,11 @@ import {
   RETURNS_MERGE_PARTICIPATION_KEY,
   ReturnsOrganizationMergeParticipant,
 } from './merge/organization-merge-participant.js';
+import { ReturnStatusGraphService } from './services/return-status-graph-service.js';
+import { WithdrawalFunctionReadService } from './services/withdrawal-function-read-port.js';
+import { RETURNS_REFUND_ACCOUNT_SCOPE_REASON, ReturnRefundAccountService } from './services/return-refund-account-service.js';
+import { createShopContactReader } from './services/notifications/shop-contact.js';
+import { refundDetailsAsked } from './services/refund-details-asked.js';
 import { RETURNS_ACKNOWLEDGEMENT_SCOPE_REASON, WithdrawalAcknowledgementService } from './services/withdrawal-acknowledgement-service.js';
 
 /**
@@ -394,6 +401,11 @@ export function registerModule(ctx: ModuleContext): void {
           enqueueNotification: enqueueAfterCommit(ctx, () => cradle().returnsNotificationProducer),
           adminUsers: lazyPort<AdminUserReadPort>(ctx, 'adminUserReadPort'),
           customers: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
+          refundDetails: refundDetailsAsked({
+            isPresent: () => effectiveState.isPresent('payments'),
+            routes: lazyPort<PaymentRefundRouteReadPort>(ctx, 'paymentRefundRouteReadPort'),
+            log: ctx.log,
+          }),
           // 180 phase B — a no-order line's product (R-17) and the attachments' bytes
           // (R-12). Both owners are non-deactivatable.
           catalog: lazyPort<CatalogProductAvailabilityPort>(ctx, 'catalogProductAvailabilityPort'),
@@ -518,6 +530,7 @@ export function registerModule(ctx: ModuleContext): void {
           bundle: (key, language) =>
             lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translate('returns', key, language),
           storefrontOrigin: returnsStorefrontOrigin,
+          shopContact: createShopContactReader(settings),
           adminBaseUrl: configuredAdminBaseUrl(),
           log: (message, context) => ctx.log.warn(context, message),
         });
@@ -630,7 +643,12 @@ export function registerModule(ctx: ModuleContext): void {
       )
       .singleton(),
     returnsHousekeepingDeps: ctx
-      .asFunction(({ emFactory, returnsAdminBell, returnsNotificationDispatch }: ReturnsCradle): ReturnsHousekeepingJobDeps => {
+      .asFunction(({ emFactory, commandBus, returnsAdminBell, returnsNotificationDispatch }: ReturnsCradle): ReturnsHousekeepingJobDeps => {
+        const refundAccounts = new ReturnRefundAccountService({
+          emFactory,
+          commandBus,
+          graphService: new ReturnStatusGraphService(emFactory, commandBus),
+        });
         const acknowledgements = new WithdrawalAcknowledgementService({
           emFactory,
           acknowledge: (returnCaseId) => returnsNotificationDispatch.acknowledge(returnCaseId),
@@ -644,6 +662,11 @@ export function registerModule(ctx: ModuleContext): void {
               scopeReason: RETURNS_ACKNOWLEDGEMENT_SCOPE_REASON,
               hasWork: (now) => acknowledgements.hasUnsent(now),
               run: (now) => acknowledgements.resend(now),
+            },
+            {
+              scopeReason: RETURNS_REFUND_ACCOUNT_SCOPE_REASON,
+              hasWork: (now) => refundAccounts.hasExpired(now),
+              run: (now) => refundAccounts.clearExpired(now, ctx.log),
             },
           ],
           log: ctx.log,
@@ -731,6 +754,21 @@ export function registerModule(ctx: ModuleContext): void {
               invoices: lazyPort<InvoiceReadPort>(ctx, 'invoiceReadPort'),
             }),
           ),
+      )
+      .singleton(),
+  );
+
+  // Issue #905 — where a consumer withdraws from an order, for `orders`' confirmation e-mail.
+  ctx.di.providePort<WithdrawalFunctionReadPort>(
+    'withdrawalFunctionReadPort',
+    ctx
+      .asFunction(
+        ({ returnsStorefrontOrigin }: ReturnsCradle) =>
+          new WithdrawalFunctionReadService({
+            orderContext: lazyPort<OrderReturnContextPort>(ctx, 'orderReturnContextPort'),
+            organizationDetails: lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
+            storefrontOrigin: returnsStorefrontOrigin,
+          }),
       )
       .singleton(),
   );

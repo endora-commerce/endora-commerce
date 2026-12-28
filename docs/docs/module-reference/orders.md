@@ -72,6 +72,7 @@ Rendered from the module's own manifest, and from nothing written by hand. What 
 | `quote_requests` | no | refuses-without `rfqService` — an order cannot be turned back into a quote — the reorder-as-quote action on the order screen refuses, and every other order surface keeps serving |
 | `related_payers` | no | refuses-without `relatedPayerPolicyPort` — an order naming a related payer cannot be placed or previewed, and an order from a quote naming another payer than the buyer is stopped; every other order is unaffected |
 | `returns` | no | degrades-without `returnRefundReadPort` — the figures shown before an order is marked refunded count no returns |
+| `returns` | no | degrades-without `withdrawalFunctionReadPort` — the confirmation e-mail of a consumer’s order holds no link to withdraw from the contract |
 | `shipments` | no | degrades-without `shippingEmailRendererPort` — the order confirmation still goes out, with the delivery line written from the method snapshot instead of a carrier’s own wording |
 
 ## Permissions
