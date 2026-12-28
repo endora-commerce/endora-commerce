@@ -136,7 +136,7 @@ describe('CatalogAdminService variant writes — product.updated.v1 is the Comma
     });
   }
 
-  it('records the same audit state as before', async () => {
+  it('records the state each write leaves, with the same fields on both sides of an update', async () => {
     const { service, commands } = rig();
     await writes.create(service);
     await writes.update(service);
@@ -147,7 +147,7 @@ describe('CatalogAdminService variant writes — product.updated.v1 is the Comma
         'product_variant.update',
         'product_variant',
         { sku: 'PARENT-RED', variantAttributeValues: { color: 'red' }, stockLevel: 3 },
-        { sku: 'PARENT-RED', stockLevel: 7 },
+        { sku: 'PARENT-RED', variantAttributeValues: { color: 'red' }, stockLevel: 7 },
       ],
       ['product_variant.delete', 'product_variant', { parentProductId: PRODUCT_ID, sku: 'PARENT-RED' }, null],
     ]);
