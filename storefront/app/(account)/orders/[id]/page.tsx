@@ -12,7 +12,9 @@ import {
 import { retryOrderPayment } from '../../../../lib/api/payments';
 import { offersCancellation } from '../../../../lib/order-cancel';
 import { offersPaymentRetry, paymentRetryDestination } from '../../../../lib/payment-retry';
-import { getReturnable } from '../../../../lib/api/returns';
+import { getReturnable, getWithdrawalAvailability } from '../../../../lib/api/returns';
+import { isPastStatutoryPeriod, withdrawalDate, withdrawalHref } from '../../../../lib/returns/withdrawal';
+import type { WithdrawalAvailability } from '@endora-commerce/contracts';
 import { mayStartReturn, orderReturnAction, type OrderReturnAction } from '../../../../lib/returns/returnForm';
 import { getMe } from '../../../../lib/api/account';
 import { memberSession } from '../../../../lib/commerce-permissions';
@@ -179,13 +181,16 @@ export default async function OrderConfirmationPage({
   //
   // Issue #672 — and only while `returns` is present: off, it is not even asked.
   let returnAction: OrderReturnAction | null = null;
+  // Issue #905 — the consumer's right to withdraw, whatever their role: the backend answers it to
+  // the account that placed the order and to nobody else.
+  let withdrawal: WithdrawalAvailability | null = null;
   if (modules.isPresent('returns')) {
-    try {
-      const returnable = await getReturnable(session, id);
-      returnAction = orderReturnAction(returnable, order.id, locale, mayStartReturn(member));
-    } catch {
-      returnAction = null;
-    }
+    const [returnable, availability] = await Promise.all([
+      getReturnable(session, id).catch(() => null),
+      getWithdrawalAvailability(session, id).catch(() => null),
+    ]);
+    returnAction = returnable ? orderReturnAction(returnable, order.id, locale, mayStartReturn(member)) : null;
+    withdrawal = availability?.available ? availability : null;
   }
 
   // Issue #904 — the totals on the side the shop shows this buyer prices on,
@@ -250,6 +255,21 @@ export default async function OrderConfirmationPage({
               {t('order.cancel.cta')}
             </button>
           </form>
+        </div>
+      ) : null}
+
+      {withdrawal ? (
+        <div className="mb-6">
+          <p className="b2b-auth__hint">
+            {withdrawal.periodEndsAt && !isPastStatutoryPeriod(withdrawal)
+              ? format(t('account.withdraw.orderHintUntil'), {
+                  date: withdrawalDate(withdrawal.periodEndsAt, locale, withdrawal.timeZone),
+                })
+              : t('account.withdraw.orderHint')}
+          </p>
+          <LocalizedLink href={withdrawalHref(order.id)} className="btn btn--outline mt-2">
+            {t('account.withdraw.here')}
+          </LocalizedLink>
         </div>
       ) : null}
 

@@ -231,10 +231,10 @@ export async function registerReturnsCustomerRoutes(
     '/api/v1/returns/:id',
     { preHandler: requireCustomer },
     async (request) => {
-      const data = await caseService.getForCustomer(
-        request.params.id,
-        customerContextOf(request, resolveCustomerAccountId),
-        await request.responseLanguage(),
+      const { id } = request.params;
+      const language = await request.responseLanguage();
+      const data = await caseService.withOwnCase(id, customerContextOf(request, resolveCustomerAccountId), (customer) =>
+        caseService.getForCustomer(id, customer, language),
       );
       return { data };
     },
@@ -263,9 +263,11 @@ export async function registerReturnsCustomerRoutes(
     '/api/v1/returns/:id/comments',
     { preHandler: requireCustomer, schema: { body: customerAddCommentRequestSchema } },
     async (request, reply) => {
-      const customerAccountId = resolveCustomerAccountId(request);
+      const { id } = request.params;
       const body = customerAddCommentRequestSchema.parse(request.body);
-      const data = await commentService.addByCustomer(request.params.id, customerAccountId, body);
+      const data = await caseService.withOwnCase(id, customerContextOf(request, resolveCustomerAccountId), (customer) =>
+        commentService.addByCustomer(id, customer.customerAccountId, body),
+      );
       reply.status(201);
       return { data };
     },
@@ -275,12 +277,10 @@ export async function registerReturnsCustomerRoutes(
     '/api/v1/returns/:id/select-delivery-method',
     { preHandler: requireCustomer, schema: { body: selectReturnDeliveryMethodRequestSchema } },
     async (request) => {
-      const customerAccountId = resolveCustomerAccountId(request);
+      const { id } = request.params;
       const body = selectReturnDeliveryMethodRequestSchema.parse(request.body);
-      const data = await deliveryMethodService.selectForCase(
-        request.params.id,
-        customerAccountId,
-        body.returnDeliveryMethodId,
+      const data = await caseService.withOwnCase(id, customerContextOf(request, resolveCustomerAccountId), (customer) =>
+        deliveryMethodService.selectForCase(id, customer.customerAccountId, body.returnDeliveryMethodId),
       );
       return { data };
     },
@@ -290,12 +290,10 @@ export async function registerReturnsCustomerRoutes(
     '/api/v1/returns/:id/cancel',
     { preHandler: requireCustomer },
     async (request) => {
-      const customerAccountId = resolveCustomerAccountId(request);
-      const data = await caseService.cancelByCustomer(
-        request.params.id,
-        customerAccountId,
-        await request.responseLanguage(),
-        isSupportSession(request),
+      const { id } = request.params;
+      const language = await request.responseLanguage();
+      const data = await caseService.withOwnCase(id, customerContextOf(request, resolveCustomerAccountId), (customer) =>
+        caseService.cancelByCustomer(id, customer.customerAccountId, language, isSupportSession(request)),
       );
       return { data };
     },
@@ -307,16 +305,16 @@ export async function registerReturnsCustomerRoutes(
     requireCustomer,
     createsReturns,
     customerContextOf: (request) => customerContextOf(request, resolveCustomerAccountId),
+    withOwnCase: (id, customer, run) => caseService.withOwnCase(id, customer, run),
   });
 
   app.get<{ Params: { id: string; attachmentId: string } }>(
     '/api/v1/returns/:id/attachments/:attachmentId/file',
     { preHandler: requireCustomer },
     async (request, reply) => {
-      const served = await attachmentService.openForCustomer(
-        request.params.id,
-        request.params.attachmentId,
-        customerContextOf(request, resolveCustomerAccountId),
+      const { id, attachmentId } = request.params;
+      const served = await caseService.withOwnCase(id, customerContextOf(request, resolveCustomerAccountId), (customer) =>
+        attachmentService.openForCustomer(id, attachmentId, customer),
       );
       return sendAttachment(reply, served, { inlineImages: false });
     },

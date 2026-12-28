@@ -70,7 +70,7 @@ vi.mock('../../lib/api/orders', async () => {
   const actual = await vi.importActual<typeof import('../../lib/api/orders')>('../../lib/api/orders');
   return { ...actual, getMyOrder: async () => order, listOrderComments: async () => [] };
 });
-vi.mock('../../lib/api/returns', () => ({ getReturnable: async () => ({ eligible: false, lines: [] }) }));
+vi.mock('../../lib/api/returns', () => ({ getWithdrawalAvailability: async () => ({ available: false }), getReturnable: async () => ({ eligible: false, lines: [] }) }));
 vi.mock('../../lib/api/invoices', () => ({
   listMyOrderInvoices: async () => [],
   invoiceDownloadUrl: () => '#',
