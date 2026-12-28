@@ -2263,7 +2263,10 @@ The mechanism belongs to the platform; this module is the host of the `organizat
 type in it. Every other module moves its own rows that reference the loser, in its own step and
 its own audited Commands. Until every module that holds such a reference has declared how its
 rows follow, the preview works and a start is refused with
-`409 RECORD_MERGE_PARTICIPATION_INCOMPLETE`, naming the modules in `details.modules`.
+`409 RECORD_MERGE_PARTICIPATION_INCOMPLETE`, naming the modules in `details.modules` and each
+undeclared reference in `details.references` (`module`, `entity`, `property`). This holds for
+the tables of an instance's own overlay modules too, and for the key of every side table on an
+organization.
 
 How an operator merges, follows and resumes a merge in the Admin UI is the
 [merge guide](./organization-merge.md).

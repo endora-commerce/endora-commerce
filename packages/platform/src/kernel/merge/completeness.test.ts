@@ -2,8 +2,10 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { MERGE_UNATTRIBUTED_MODULE } from '@endora-commerce/contracts';
 import {
   KERNEL_MERGE_PARTICIPATIONS,
+  entityOwner,
   entityOwnerFromPath,
   incompleteModules,
   populationFromMetadata,
@@ -47,7 +49,7 @@ const ordersDeclared: MergeParticipationOwnership = {
 };
 
 describe('the runtime completeness twin', () => {
-  const population = populationFromMetadata(metadata, (_className, path) => (path ? owners[path] : undefined));
+  const population = populationFromMetadata(metadata, (meta) => (meta.path ? owners[meta.path] : undefined));
 
   it('derives the population from the metadata, attributed to the owning module', () => {
     expect(population.map((entity) => `${entity.moduleId}:${entity.entity}`).sort()).toEqual([
@@ -110,5 +112,29 @@ describe('the runtime completeness twin', () => {
     expect(entityOwnerFromPath(join(root, 'platform', 'dist', 'kernel', 'a.js'))).toBe('core');
     expect(entityOwnerFromPath(join(root, 'nowhere.js'))).toBeUndefined();
     expect(entityOwnerFromPath(undefined)).toBeUndefined();
+  });
+
+  // Issue #1984: an overlay module is not a package, so its path names nobody.
+  describe('who an entity belongs to', () => {
+    const tables = new Map([['acme_keys', { moduleId: 'acme_erp', origin: 'overlay' as const, className: 'AcmeKey' }]]);
+    const overlay = { className: 'AcmeKey', properties: { organizationId: {} }, path: '/nowhere/acme-key.entity.js', tableName: 'acme_keys' };
+
+    it('is the module that registered it, before anything its path says', () => {
+      expect(entityOwner(overlay, tables)).toBe('acme_erp');
+      const result = runtimeMergeCoverage({ population: populationFromMetadata([overlay], (meta) => entityOwner(meta, tables)), declarations: [] });
+      expect(incompleteModules(result, (moduleId) => moduleId === 'acme_erp')).toEqual(['acme_erp']);
+      expect(incompleteModules(result, () => false)).toEqual([]);
+    });
+
+    it('is reported as unknown when neither says, and then refuses a start whatever is switched on', () => {
+      expect(entityOwner(overlay, new Map())).toBeUndefined();
+      const result = runtimeMergeCoverage({ population: populationFromMetadata([overlay], (meta) => entityOwner(meta, null)), declarations: [] });
+      expect(incompleteModules(result, () => false)).toEqual([MERGE_UNATTRIBUTED_MODULE]);
+    });
+
+    it('is nobody new for a second class over a table another entity owns: that owner moves the rows', () => {
+      const projection = { ...overlay, className: 'AcmeKeyProjection' };
+      expect(populationFromMetadata([projection], (meta) => entityOwner(meta, tables))).toEqual([]);
+    });
   });
 });
