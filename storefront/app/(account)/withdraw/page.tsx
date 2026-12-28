@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { listMyOrders } from '../../../lib/api/orders';
 import { LocalizedLink } from '../../../lib/i18n/localized-link';
 import { tForLocale } from '../../../lib/i18n/messages';
+import { formatDay } from '../../../lib/i18n/moment';
 import { localeRedirect } from '../../../lib/i18n/navigation';
 import { withdrawalHref } from '../../../lib/returns/withdrawal';
 import { getServerContext } from '../../../lib/server-context';
@@ -21,7 +22,7 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function WithdrawChooseOrderPage(): Promise<ReactNode> {
   const session = await getSessionCookie();
   if (!session) return await localeRedirect('/login?next=/withdraw');
-  const [{ locale }, all] = await Promise.all([getServerContext(), listMyOrders(session)]);
+  const [{ locale, timeZone }, all] = await Promise.all([getServerContext(), listMyOrders(session)]);
   const t = tForLocale(locale);
   const orders = all.filter((order) => order.status !== 'cancelled');
   return (
@@ -37,7 +38,7 @@ export default async function WithdrawChooseOrderPage(): Promise<ReactNode> {
             {orders.map((order) => (
               <li key={order.id}>
                 <LocalizedLink href={withdrawalHref(order.id)} className="b2b-account__link b2b-account__link--standalone">
-                  {order.businessId} — {new Date(order.placedAt).toLocaleDateString(locale)}
+                  {order.businessId} — {formatDay(order.placedAt, locale, timeZone)}
                 </LocalizedLink>
               </li>
             ))}
