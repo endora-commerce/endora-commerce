@@ -65,6 +65,7 @@ import { derivePrimaryCta } from './services/cart-state-machine.js';
 import { previousOrganizationOf } from './services/cart-organization-change.js';
 import { approvalReturnOf } from './services/cart-approval-return.js';
 import { previousRejectionOf } from './services/cart-previous-rejection.js';
+import { withDroppedLineMessages } from './services/dropped-line-messages.js';
 import {
   evaluateCartViewMinimums,
   toCartMinimumItem,
@@ -346,6 +347,7 @@ export async function registerCartRoutes(app: FastifyInstance, deps: CartsDeps):
    * the basket of an Organization they have left.
    */
   const answer = async (
+    request: FastifyRequest,
     actor: {
       customer?: {
         customerAccountId: string;
@@ -374,7 +376,22 @@ export async function registerCartRoutes(app: FastifyInstance, deps: CartsDeps):
     // A basket that was approved answers for itself, not for the one rejected before it.
     const previousRejection = customer && !approvalReturn ? await previousRejectionOf(emFactory(), payload) : null;
     const previousOrganization = customer ? await previousOrganizationOf(emFactory(), payload.id) : null;
-    return { data: { ...payload, primaryCta, previousRejection, previousOrganization, approvalReturn } };
+    return {
+      data: {
+        ...payload,
+        primaryCta,
+        // Issue #2143 — their lines are kept as codes and worded for this reader.
+        previousRejection: previousRejection && {
+          ...previousRejection,
+          skippedLines: await withDroppedLineMessages(request, previousRejection.skippedLines),
+        },
+        previousOrganization: previousOrganization && {
+          ...previousOrganization,
+          skippedLines: await withDroppedLineMessages(request, previousOrganization.skippedLines),
+        },
+        approvalReturn,
+      },
+    };
   };
 
   const basketFor = async (actor: ReturnType<typeof resolveCartActor>): Promise<Cart | null> => {
@@ -499,7 +516,7 @@ export async function registerCartRoutes(app: FastifyInstance, deps: CartsDeps):
         customerAccountId: actor.customer.customerAccountId,
         salesChannelId: actor.salesChannelId,
       });
-      if (!usable) return answer(actor, serializeCart(cart, await cartService.getItems(cart.id)));
+      if (!usable) return answer(request, actor, serializeCart(cart, await cartService.getItems(cart.id)));
     }
     return fullCartView(request, actor, cart, { settles: false });
   }
@@ -702,6 +719,7 @@ export async function registerCartRoutes(app: FastifyInstance, deps: CartsDeps):
       }
     }
     return answer(
+      request,
       actor,
       serializeCart(
         cart,
@@ -774,7 +792,7 @@ export async function registerCartRoutes(app: FastifyInstance, deps: CartsDeps):
         })),
         { onLineError: 'throw', onBelowMinimum: 'throw', language: await request.responseLanguage() },
       );
-      return answer(actor, serializeCart(result.cart, result.items));
+      return answer(request, actor, serializeCart(result.cart, result.items));
     },
   );
 
@@ -797,7 +815,7 @@ export async function registerCartRoutes(app: FastifyInstance, deps: CartsDeps):
       );
       // The short form (issue #3293): what follows an add reads the line count only, so the full
       // basket here would be a cost no page needs.
-      return answer(actor, serializeCart(result.cart, result.items));
+      return answer(request, actor, serializeCart(result.cart, result.items));
     },
   );
 
@@ -1037,7 +1055,7 @@ export async function registerCartRoutes(app: FastifyInstance, deps: CartsDeps):
         // Issue #1293 — the lines judged in the request's scope language.
         { language, ...(actor.languageTag !== undefined ? { languageTag: actor.languageTag } : {}) },
       );
-      return { data: result };
+      return { data: { ...result, droppedLines: await withDroppedLineMessages(request, result.droppedLines) } };
     },
   );
 
@@ -1060,7 +1078,7 @@ export async function registerCartRoutes(app: FastifyInstance, deps: CartsDeps):
         salesChannelId: actor.salesChannelId,
         ...(actor.languageTag !== undefined ? { languageTag: actor.languageTag } : {}),
       });
-      return { data: result };
+      return { data: { ...result, droppedLines: await withDroppedLineMessages(request, result.droppedLines) } };
     },
   );
 

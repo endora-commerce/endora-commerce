@@ -1,3 +1,4 @@
+import { parseCsv, rowsToRecords } from '@endora-commerce/contracts';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   setupBackendServer,
@@ -62,7 +63,10 @@ describe('Coupon generator (feature 045)', () => {
     });
     expect(csv.statusCode).toBe(200);
     expect(csv.headers['content-type']).toContain('text/csv');
-    expect(csv.body.split('\n').filter((l) => l && l !== 'code')).toHaveLength(100);
+    // One UTF-8 byte order mark, at the start (issue #3046); read back, the column keeps its name.
+    expect(csv.body.startsWith('\uFEFFcode\n')).toBe(true);
+    expect(csv.body.lastIndexOf('\uFEFF')).toBe(0);
+    expect(new Set(rowsToRecords(parseCsv(csv.body)).map((row) => row['code']))).toEqual(codes);
   });
 
   it('exports a code a spreadsheet would read as a formula with a leading apostrophe', async () => {
@@ -80,7 +84,7 @@ describe('Coupon generator (feature 045)', () => {
       url: `/api/v1/admin/promotions/${id}/coupon-batches/${batchId}/export`,
       cookies: adminCookie,
     });
-    const lines = csv.body.split('\n').filter((l) => l && l !== 'code');
+    const lines = parseCsv(csv.body).slice(1).map((row) => row[0]);
     expect(lines).toHaveLength(2);
     for (const line of lines) expect(line).toMatch(/^'=1\+[A-Z0-9]{8}$/);
   });

@@ -25,6 +25,7 @@ import {
   getSessionCookie,
   setAnonCartCookie,
 } from '../../../lib/session';
+import { couponRemovedText } from '../../../lib/checkout/coupon-removed';
 import { StorefrontApiError } from '../../../lib/api/client';
 import { OrganizationModerationBanner } from '../../../components/OrganizationModerationBanner';
 import { CartLine, type CartLineViewModel } from '../../../components/CartLine';
@@ -345,6 +346,7 @@ export default async function CartPage({
             productName: d.productName,
             reason: d.reason,
             minimum: d.minimum,
+            message: d.message,
           }))}
           strings={strings.dropped}
         />
@@ -456,7 +458,8 @@ export default async function CartPage({
                           | 'wrong_channel'
                           | 'wrong_customer_group'
                           | 'wrong_organization'
-                          | 'coupon_format_invalid',
+                          | 'coupon_format_invalid'
+                          | 'usage_limit_reached',
                         // Issue #791 — read only when both are in shape; otherwise the bare refusal.
                         ...(couponShortfall ? { shortfall: couponShortfall } : {}),
                       }
@@ -867,7 +870,7 @@ function STRINGS(locale: string): {
       applyButton: t('checkout.coupon.apply'),
       clearButton: t('commerce.common.remove'),
       activeCode: () => t('commerce.cart.coupon.active'),
-      autoDropped: (code: string) => format(t('commerce.cart.coupon.autoDropped'), { code }),
+      autoDropped: (code: string, reason: string) => couponRemovedText({ code, reason }, t),
       rejectedReason: (reason: string, shortfall?: { amount: number; currency: string }) => {
         const labels: Record<string, string> = {
           invalid_code: t('commerce.cart.coupon.rejected.invalidCode'),
@@ -881,6 +884,7 @@ function STRINGS(locale: string): {
           wrong_customer_group: t('commerce.cart.coupon.rejected.wrongCustomerGroup'),
           wrong_organization: t('commerce.cart.coupon.rejected.wrongOrganization'),
           coupon_format_invalid: t('commerce.cart.coupon.rejected.formatInvalid'),
+          usage_limit_reached: t('commerce.cart.coupon.rejected.usageLimitReached'),
         };
         // `?couponError=` is the buyer's to edit: only a reason this page names is read (issue #745).
         return Object.hasOwn(labels, reason) ? labels[reason]! : t('commerce.cart.coupon.rejected.generic');

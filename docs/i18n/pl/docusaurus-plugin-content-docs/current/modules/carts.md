@@ -517,7 +517,9 @@ bierze tylko koszyki, które nadal na to czekają.
   pomijane i zwracane w `droppedLines[]` z typowanym powodem; pozycja poniżej minimum produktu jest
   pomijana z powodem `below_minimum` i swoim `minimum` (wcześniej zgłaszano ją jako
   `no_price_in_customer_list`), a produkt, którego kupujący już nie widzi — z powodem
-  `not_purchasable`.
+  `not_purchasable`. Każdy wpis ma też opcjonalne `message`: powód jako zdanie w języku odpowiedzi,
+  dla klienta API, który nie ma własnego tekstu dla tego powodu. To samo dotyczy `skippedLines[]`
+  w `previousRejection` i `previousOrganization` koszyka.
 - **Zaakceptowane zapytanie ofertowe → koszyk** (`POST
   /api/v1/quote-requests/:id/convert-to-order`, należy do modułu zapytań ofertowych): koszyk jest
   czyszczony i wypełniany pozycjami zapytania w **uzgodnionych** cenach jednostkowych przez
@@ -620,8 +622,10 @@ Moduł koszyków nigdy nie zawiera logiki promocji — przekazuje kod kuponu kup
 `PromotionService.applyToCart(snapshot)`. Metoda `CartCouponService.apply(cart, code)`:
 
 1. Wyszukuje wiersz `Promotion` o podanej nazwie.
-2. Wykonuje lokalne sprawdzenia wstępne (czy istnieje, okres ważności, zgodność organizacji, minimalna
-   wartość koszyka) i przy pierwszym niespełnionym zwraca typowany `CouponDropReason`.
+2. Wykonuje sprawdzenia wstępne (czy istnieje, okres ważności, zgodność organizacji, kanał sprzedaży,
+   limity użyć, minimalna wartość koszyka) i przy pierwszym niespełnionym zwraca typowany
+   `CouponDropReason`: `wrong_channel` dla kuponu, którego kanał koszyka nie oferuje,
+   `usage_limit_reached` dla kuponu już wykorzystanego.
 3. Gdy sprawdzenia przejdą, wywołuje `applyToCart` i weryfikuje, że wskazana promocja jest w zwróconym
    `appliedPromotions[]`.
 4. Po powodzeniu: zapisuje `cart.applied_promotion_code = code`, zapisuje w audycie
@@ -629,11 +633,16 @@ Moduł koszyków nigdy nie zawiera logiki promocji — przekazuje kod kuponu kup
 5. Przy każdym niepowodzeniu: zwraca `{outcome: 'dropped', reason, shortfall?}` i nie zmienia
    koszyka.
 
-`GET /api/v1/cart` wywołuje `reevaluateOnRead(cart, items)`: kod, który już nie obowiązuje (wygasł
-albo po usunięciu pozycji koszyk spadł poniżej jego minimalnej wartości), jest usuwany, odpowiedź
+`GET /api/v1/cart` wywołuje `reevaluateOnRead(cart, items)`: kod, który już nie obowiązuje (wygasł,
+jego limit użyć jest wykorzystany, kanał już go nie oferuje albo po usunięciu pozycji koszyk spadł
+poniżej jego minimalnej wartości), jest usuwany, odpowiedź
 zawiera `couponDroppedThisRead`, a zaakceptowany koszyk wraca do akceptującego (zobacz
 *Cykl życia*). Regułę zawiera `CartCouponCheck`; pytają o nią także decyzja
-akceptującego i składanie zamówienia.
+akceptującego i składanie zamówienia. Kupon, który obowiązuje, ale nic nie daje, bo inna promocja jest
+dla kupującego korzystniejsza, zostaje w koszyku. Składanie zamówienia odrzuca każdy koszyk, którego
+kupon już nie obowiązuje, i usuwa ten kupon (`409 ORDER_COUPON_REMOVED`, a dla koszyka
+zaakceptowanego `409 ORDER_CART_APPROVAL_REQUIRED`), więc kupujący nigdy nie płaci więcej, niż
+pokazywał koszyk, bez informacji o tym.
 
 ## Punkty rozszerzenia
 

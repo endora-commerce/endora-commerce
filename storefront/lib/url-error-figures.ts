@@ -17,9 +17,11 @@ import { readAmount, readCount, readCurrency, readSku, writeAmount, writeCount, 
  * - `ORDER_BELOW_MINIMUM_VALUE` — `minValue`, `subtotal` and `currency` (#832): the store's
  *   minimum order value and the basket's subtotal, as the backend rounds them;
  * - `PRODUCT_VARIANT_REQUIRED` / `PRODUCT_VARIANT_NOT_FOUND` — `sku`, the product's (#3558): a code
- *   in a fixed shape, never its name.
+ *   in a fixed shape, never its name;
  * - `PROMOTION_USAGE_LIMIT_REACHED` — `total` and `currency`: what the refused order costs
- *   without the promotion whose last use went to another order.
+ *   without the promotion whose last use went to another order;
+ * - `ORDER_TOTAL_INCREASED` — `total` and `currency`: what the refused order costs now, more
+ *   than the checkout showed (#3654).
  *
  * Every amount is a display figure rounded to two places: the page formats it and never does
  * arithmetic with it.
@@ -93,7 +95,7 @@ export function errorFiguresQuery(err: unknown): string {
   } else if (VARIANT_CODES.has(found.code)) {
     const sku = writeSku(found.details['sku']);
     if (sku !== null) qs.set('sku', sku);
-  } else if (found.code === 'PROMOTION_USAGE_LIMIT_REACHED') {
+  } else if (found.code === 'PROMOTION_USAGE_LIMIT_REACHED' || found.code === 'ORDER_TOTAL_INCREASED') {
     const total = writeAmount(found.details['total']);
     const currency = writeCurrency(found.details['currency']);
     if (total !== null && currency !== null) {
@@ -140,11 +142,13 @@ export function urlErrorText(
         subtotal: formatMoney(subtotal, currency, locale),
       });
     }
-  } else if (key === 'commerce.error.PROMOTION_USAGE_LIMIT_REACHED') {
+  } else if (key === 'commerce.error.PROMOTION_USAGE_LIMIT_REACHED' || key === 'commerce.error.ORDER_TOTAL_INCREASED') {
     const total = readAmount(figures.total);
     const currency = readCurrency(figures.currency);
     if (total !== null && currency !== null) {
-      return format(t('commerce.errorFigures.PROMOTION_USAGE_LIMIT_REACHED'), {
+      const worded = key === 'commerce.error.ORDER_TOTAL_INCREASED'
+        ? 'commerce.errorFigures.ORDER_TOTAL_INCREASED' : 'commerce.errorFigures.PROMOTION_USAGE_LIMIT_REACHED';
+      return format(t(worded), {
         total: formatMoney(total, currency, locale),
       });
     }

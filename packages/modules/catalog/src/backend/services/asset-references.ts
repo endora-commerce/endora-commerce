@@ -71,6 +71,7 @@ function productGalleryDescriptor(
         kind: 'product_gallery',
         entityId: r.product_id,
         label: `Product "${pickName(r.product_name)}" — gallery position ${r.position}`,
+        message: { key: 'assetReferences.productGallery', params: { name: nameParam(r.product_name), position: r.position } },
       }));
     },
   };
@@ -104,6 +105,7 @@ function productAttachmentDescriptor(
         kind: 'product_attachment',
         entityId: r.product_id,
         label: `Product "${pickName(r.product_name)}" — attachment "${r.attachment_name}"`,
+        message: { key: 'assetReferences.productAttachment', params: { name: nameParam(r.product_name), attachment: r.attachment_name } },
       }));
     },
   };
@@ -128,6 +130,7 @@ function productVirtualDownloadDescriptor(
         kind: 'product_virtual_download',
         entityId: r.product_id,
         label: `Product "${pickName(r.product_name)}" — virtual download`,
+        message: { key: 'assetReferences.productDownload', params: { name: nameParam(r.product_name) } },
       }));
     },
   };
@@ -152,6 +155,7 @@ function categoryMainImageDescriptor(
         kind: 'category_main_image',
         entityId: r.category_id,
         label: `Category "${pickName(r.category_name)}" — main image`,
+        message: { key: 'assetReferences.categoryMainImage', params: { name: nameParam(r.category_name) } },
       }));
     },
   };
@@ -202,6 +206,7 @@ function categoryContentDescriptor(
         kind: 'category_content',
         entityId: r.category_id,
         label: `Category "${pickName(r.category_name)}" — page content`,
+        message: { key: 'assetReferences.categoryContent', params: { name: nameParam(r.category_name) } },
       }));
     },
   };
@@ -251,6 +256,10 @@ function productContentDescriptor(
         kind: 'product_content',
         entityId: r.product_id,
         label: `Product "${pickName(r.product_name)}" — content "${keys.get(r.attribute_id) ?? r.attribute_id}"`,
+        message: {
+          key: 'assetReferences.productContent',
+          params: { name: nameParam(r.product_name), attribute: keys.get(r.attribute_id) ?? r.attribute_id },
+        },
       }));
     },
   };
@@ -270,4 +279,10 @@ function textArrayLiteral(assetIds: readonly string[]): string | null {
 function pickName(blob: Record<string, string> | string): string {
   if (typeof blob === 'string') return blob;
   return blob['en-US'] ?? blob['en'] ?? blob['pl'] ?? Object.values(blob)[0] ?? '(unnamed)';
+}
+
+/** The name as the library reads it in the reader's language; a dash for a record without one. */
+function nameParam(blob: Record<string, string> | string): Record<string, string> | string {
+  if (typeof blob === 'string') return blob;
+  return Object.values(blob).some((name) => name) ? blob : '—';
 }

@@ -307,8 +307,15 @@ describe('the authorizer and the case reference (180 FR-A41 – FR-A44, D-7)', (
     );
   });
 
-  it('leaves the sort unchanged: the authorizer is not sortable', () => {
-    expect(adminReturnsSortSchema.options).toEqual(['submittedAt:asc', 'submittedAt:desc', 'rmaNumber:asc', 'rmaNumber:desc']);
+  it('sorts by the filing, the number and the refund deadline (issue #905): the authorizer is not sortable', () => {
+    expect(adminReturnsSortSchema.options).toEqual([
+      'submittedAt:asc',
+      'submittedAt:desc',
+      'rmaNumber:asc',
+      'rmaNumber:desc',
+      'reimbursementDueAt:asc',
+      'reimbursementDueAt:desc',
+    ]);
   });
 });
 

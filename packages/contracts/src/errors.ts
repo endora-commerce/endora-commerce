@@ -632,6 +632,21 @@ export const ERROR_CODES = {
    * `cart_approval_rejected`.
    */
   ORDER_CART_APPROVAL_REQUIRED: 'ORDER_CART_APPROVAL_REQUIRED',
+  /**
+   * 409 — the coupon on the buyer's basket no longer counts (issue #3638). It
+   * is off the basket, which can be ordered again at the new total.
+   * `details: { couponCode, reason, total, currency, cartId }`; `reason` is a
+   * `CouponDropReason`, `total` a decimal string.
+   */
+  ORDER_COUPON_REMOVED: 'ORDER_COUPON_REMOVED',
+  /**
+   * 409 — the order costs more than the buyer was shown (`expectedTotal` of
+   * the request, issue #3654). Nothing was ordered; the same request with the
+   * new total goes through.
+   * `details: { expectedTotal, expectedCurrency, total, currency, cartId }`,
+   * the totals as decimal strings.
+   */
+  ORDER_TOTAL_INCREASED: 'ORDER_TOTAL_INCREASED',
   // Saved list views (`specs/147-saved-views/`, FR-022) — an admin already
   // holds a view on the order list whose name differs only by case or
   // surrounding spaces.

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ERROR_CODES, type SubmitWithdrawalResult, type WithdrawalAvailability } from '@endora-commerce/contracts';
+import { ERROR_CODES, type ReturnCaseDetail, type SubmitWithdrawalResult, type WithdrawalAvailability } from '@endora-commerce/contracts';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { InMemoryMailer } from '../../../../packages/modules/email/src/backend/services/mailer.js';
 import {
@@ -121,6 +121,8 @@ describe('905 — the withdrawal function', () => {
         available: true,
         periodStartsAt: null,
         periodEndsAt: null,
+        // The zone the period and the acknowledgement count in, for the store's pages.
+        timeZone: 'Europe/Warsaw',
         prefill: { consumerName: 'WP14 Consumer', confirmationEmail: consumer.email },
       });
 
@@ -181,9 +183,9 @@ describe('905 — the withdrawal function', () => {
   });
 
   describe('the account moved to another Organization after the order', () => {
-    async function moved(from: string) {
+    async function moved(from: string, completedDaysAgo?: null) {
       const placer = await makeMember(h.em().fork(), from, 'member', { label: 'Moved' });
-      const { orderId } = await order({ placer });
+      const { orderId } = await order({ placer, ...(completedDaysAgo === null ? { completedDaysAgo } : {}) });
       const company = await makeOrganization(h.em().fork(), '905 New employer');
       const organizationRoleId = await predefinedRoleIdOf(h.em().fork(), company, 'member');
       await h.em().fork().nativeUpdate(CustomerAccount, { id: placer.id }, { organizationId: company, organizationRoleId }, { filters: false });
@@ -208,6 +210,36 @@ describe('905 — the withdrawal function', () => {
       expect(entry!.stateAfter).toMatchObject({ by: 'customer' });
       await processReturnsNotification(h, jobsOf(id)[0]!);
       expect(mails('return_withdrawal_acknowledgement', id)).toHaveLength(1);
+
+      // The e-mail leads to the case: the consumer opens it, answers in it and takes it back.
+      const opened = await asMember(h, placer, 'GET', `/api/v1/returns/${id}`);
+      expect(opened.statusCode, opened.body).toBe(200);
+      expect(dataOf<{ withdrawalStatement: { confirmationEmail: string } }>(opened).withdrawalStatement.confirmationEmail).toBe(placer.email);
+      expect((await asMember(h, placer, 'POST', `/api/v1/returns/${id}/comments`, { body: 'When do you collect it?' })).statusCode).toBe(201);
+      const employer = CUSTOMER_COOKIES[placer.cookie]!.organizationId;
+      const newColleague = await makeMember(h.em().fork(), employer, 'administrator', { label: 'NewColleague' });
+      expect((await asMember(h, newColleague, 'GET', `/api/v1/returns/${id}`)).statusCode).toBe(404);
+      const cancelled = await asMember(h, placer, 'POST', `/api/v1/returns/${id}/cancel`, {});
+      expect(cancelled.statusCode, cancelled.body).toBe(200);
+      const [change] = await h.em().fork().find(AuditLogEntry, { objectId: id, action: 'return.status_changed' });
+      expect(change!.stateAfter).toMatchObject({ statusCode: 'cancelled', by: 'customer' });
+    });
+
+    it('counts the 14 days to refund from the withdrawal, also before the order was completed', async () => {
+      const { placer, orderId } = await moved(await personalOrganization('905 Before the move, open order'), null);
+      const res = await withdraw(orderId, body({ confirmationEmail: placer.email }), placer);
+      expect(res.statusCode, res.body).toBe(201);
+      const { id } = dataOf<SubmitWithdrawalResult>(res).returnCase;
+      const admin = await h.app.inject({ method: 'GET', url: `/api/v1/admin/returns/${id}`, cookies: ADMIN_COOKIE });
+      const { submittedAt, reimbursement } = dataOf<ReturnCaseDetail>(admin);
+      expect(reimbursement).toMatchObject({ state: 'on_track', goodsNotExpected: true, receivedAt: submittedAt });
+      const days = (Date.parse(reimbursement!.dueAt) - Date.parse(submittedAt)) / DAY_MS;
+      expect(days).toBeGreaterThanOrEqual(14);
+      expect(days).toBeLessThan(17.1);
+      // The customer opens the case from the e-mail, and is not told the shop's deadline.
+      const opened = await asMember(h, placer, 'GET', `/api/v1/returns/${id}`);
+      expect(opened.statusCode, opened.body).toBe(200);
+      expect(opened.body).not.toContain('reimbursement');
     });
 
     it('does not reach the orders placed for a company left behind', async () => {

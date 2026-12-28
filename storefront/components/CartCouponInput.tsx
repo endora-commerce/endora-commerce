@@ -25,7 +25,8 @@ interface CartCouponInputProps {
       | 'wrong_channel'
       | 'wrong_customer_group'
       | 'wrong_organization'
-      | 'coupon_format_invalid';
+      | 'coupon_format_invalid'
+      | 'usage_limit_reached';
     shortfall?: { amount: number; currency: string };
   } | null;
   /** Server actions wired by the parent (the cart page). */

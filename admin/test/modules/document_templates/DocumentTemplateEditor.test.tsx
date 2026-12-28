@@ -8,6 +8,8 @@ import type { Config, Data } from '@puckeditor/core';
 import { ApiError } from '@endora-commerce/admin-kit/lib';
 import { adminSession, everyDeclaredModule, modulePresence, renderWithSession } from '../../helpers/render-with-session';
 import { expectNoAxeViolations } from '../../helpers/axe';
+import EN from '../../../../packages/modules/document_templates/i18n/en.json';
+import PL from '../../../../packages/modules/document_templates/i18n/pl.json';
 import { BUNDLE, comparisonConfig, detail, invoiceConfig, typeDetail } from './fixtures';
 
 /**
@@ -51,7 +53,11 @@ const { DocumentTemplateEditor } = await import(
   '../../../../packages/modules/document_templates/src/admin/pages/DocumentTemplateEditor'
 );
 
-function renderEditor(permissions: string[] = ['*']): HTMLElement {
+const TEXTS: Readonly<Record<'en' | 'pl', Readonly<Record<string, string>>>> = { en: EN, pl: PL };
+
+/** With `texts`, the module's own sentences in that language instead of their keys. */
+function renderEditor(permissions: string[] = ['*'], texts?: 'en' | 'pl'): HTMLElement {
+  const own = texts === undefined ? {} : { document_templates: TEXTS[texts] };
   return renderWithSession(
     <StrictMode>
       <MemoryRouter initialEntries={['/document-templates/00000000-0000-4000-8000-0000000000d1']}>
@@ -84,7 +90,7 @@ function renderEditor(permissions: string[] = ['*']): HTMLElement {
           },
         },
       ],
-      bundle: BUNDLE,
+      bundle: { ...BUNDLE, ...own },
     },
   ).container;
 }
@@ -142,6 +148,49 @@ describe('DocumentTemplateEditor (spec 152)', () => {
     expect(api.saveTemplateContent.mock.calls[0]?.[3]).toBe(3);
     expect(await screen.findByRole('dialog')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'editor.conflict.reload' })).toBeTruthy();
+  });
+
+  const refuseSave = (details: Record<string, unknown>): void => {
+    api.saveTemplateContent.mockRejectedValueOnce(
+      new ApiError(422, { error: { code: 'DOCUMENT_TEMPLATE_INVALID', message: 'server text', requestId: 'r', details } } as never),
+    );
+  };
+  const alertAfterSave = async (language: 'en' | 'pl' = 'en'): Promise<string> => {
+    renderEditor(['*'], language);
+    await waitFor(() => expect(lastPuck).not.toBeNull());
+    fireEvent.click(await screen.findByRole('button', { name: TEXTS[language]['editor.save']! }));
+    return (await screen.findByRole('alert')).textContent ?? '';
+  };
+
+  it('names the field a save was refused for, and the values it takes (#3240)', async () => {
+    refuseSave({ code: 'value_out_of_range', path: 'root.props.marginTop', field: 'marginTop', min: 0, max: 144 });
+    expect(await alertAfterSave('pl')).toContain('Pole „Margines górny (pkt)” przyjmuje liczbę od 0 do 144.');
+  });
+
+  it('keeps the general text for a refusal that names no reason', async () => {
+    refuseSave({ path: 'content' });
+    expect(await alertAfterSave()).toContain(TEXTS.en['errors.DOCUMENT_TEMPLATE_INVALID']!);
+  });
+
+  it('labels the page settings in the administrator’s language, with the values a number takes, and holds no larger one (#3240)', async () => {
+    api.getBuilderConfig.mockResolvedValue({
+      ...comparisonConfig(),
+      rootFields: {
+        orientation: { type: 'select', label: 'Orientation', options: [{ label: 'Portrait', value: 'portrait' }] },
+        marginTop: { type: 'number', label: 'Margin top (pt)', min: 0, max: 144 },
+        baseFontSize: { type: 'number', label: 'Base font size', min: 6, max: 18 },
+        later: { type: 'text', label: 'Added later' },
+      },
+    });
+    renderEditor(['*'], 'pl');
+    await waitFor(() => expect(lastPuck).not.toBeNull());
+    expect(lastPuck!.config.root?.fields).toEqual({
+      orientation: { type: 'select', label: 'Orientacja', options: [{ label: 'Pionowa', value: 'portrait' }] },
+      marginTop: { type: 'number', label: 'Margines górny (pkt), od 0 do 144', min: 0, max: 144 },
+      // No `min`: Puck would drop the 1 of a 12.
+      baseFontSize: { type: 'number', label: 'Bazowy rozmiar czcionki, od 6 do 18', max: 18 },
+      later: { type: 'text', label: 'Added later' },
+    });
   });
 
   // Issue #3034 — Puck reports a block it completes on load (an image's library address) as a

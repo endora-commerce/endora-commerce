@@ -5,6 +5,7 @@ import {
   MFA_CHALLENGE_COOKIE_NAME,
   RETURNS_GUEST_SESSION_COOKIE,
 } from '@endora-commerce/contracts';
+import { COUPON_CODE } from './checkout/coupon-removed';
 import type { Flash } from './flash';
 import { openCookieValue, sealCookieValue } from './sealed-cookie';
 import { siteUrl } from './seo/site-url';
@@ -48,6 +49,7 @@ const ANON_COMPARE_COOKIE = 'compare_token';
 // Published by the contracts package: the backend sets the same cookie when a
 // federated sign-in carries the signed-out basket over (issue #1188).
 const CART_MERGE_FLASH_COOKIE = CART_MERGE_FLASH_COOKIE_NAME;
+const REMOVED_COUPON_FLASH_COOKIE = 'b2b_removed_coupon_flash';
 // Published by the contracts package: the backend sets the same cookie when a
 // federated sign-in hands over to the second step.
 const MFA_CHALLENGE_COOKIE = MFA_CHALLENGE_COOKIE_NAME;
@@ -289,6 +291,30 @@ export async function readCartMergeFlash(): Promise<CartMergeFlashOutcome | null
   const jar = await cookies();
   const value = jar.get(CART_MERGE_FLASH_COOKIE)?.value ?? null;
   return value === 'adopted' || value === 'merged' ? value : null;
+}
+
+/**
+ * The code of the coupon a refused order lost (issue #3638), for the checkout failure page the
+ * redirect leads to. It lives for a minute; past that the page says the same without the code.
+ */
+export async function setRemovedCouponFlash(code: string | null): Promise<void> {
+  const jar = await cookies();
+  if (code === null) {
+    jar.delete(REMOVED_COUPON_FLASH_COOKIE);
+    return;
+  }
+  jar.set(REMOVED_COUPON_FLASH_COOKIE, code, {
+    path: '/',
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: await secureCookie(),
+    maxAge: 60,
+  });
+}
+
+export async function readRemovedCouponFlash(): Promise<string | null> {
+  const value = (await cookies()).get(REMOVED_COUPON_FLASH_COOKIE)?.value ?? '';
+  return COUPON_CODE.test(value) ? value : null;
 }
 
 const FLASH_COOKIES: Readonly<Record<Flash, string>> = {

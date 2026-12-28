@@ -24,6 +24,12 @@ export interface OrganizationRoleRow {
   kind: OrganizationRoleKind;
   name: string | null;
   nameNormalized: string | null;
+  /**
+   * Issue #2733 — set by the upgrade on a role whose name already collided with
+   * an older role's in the canonical form; kept while the name is, cleared by a
+   * rename.
+   */
+  nameCollisionKept: boolean;
   description: string | null;
   permissions: string[];
   memberDefaultsOffered: string[];

@@ -57,7 +57,8 @@ substitutes at send time.
   (`transactional_emails.*`). The resolved logo is exposed to every email as
   `{{var branding.logoUrl}}`.
 - **Variables** — Magento-2-style directives over the content + subject:
-  `{{var path}}`, `{{if path}}…{{/if}}`, `{{for alias in list}}…{{/for}}`. Values
+  `{{var path}}`, `{{if path}}…{{/if}}` (with an optional
+  `{{else}}`), `{{for alias in list}}…{{/for}}`. Values
   are HTML-escaped in the HTML body and raw in the plain-text alternative. A
   missing value resolves to empty — an email is never sent with an unresolved
   `{{…}}` and a missing variable never fails a send. The admin editor exposes an

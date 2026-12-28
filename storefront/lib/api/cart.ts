@@ -131,6 +131,8 @@ export interface CartSummary {
       | 'variant_unavailable';
     /** Feature 155 — the minimum a `below_minimum` line missed. */
     minimum?: number;
+    /** Issue #2143 — the reason worded by the backend. */
+    message?: string;
   }>;
   /** Feature 027 — set when GET silently dropped a previously-valid coupon. */
   couponDroppedThisRead?: { code: string; reason: string } | null;
@@ -390,7 +392,8 @@ export interface ApplyCouponRejected {
     | 'wrong_channel'
     | 'wrong_customer_group'
     | 'wrong_organization'
-    | 'coupon_format_invalid';
+    | 'coupon_format_invalid'
+    | 'usage_limit_reached';
   shortfall?: { amount: number; currency: string };
 }
 

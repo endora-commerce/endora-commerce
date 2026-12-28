@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { getSessionCookie, getAnonCartCookie } from '../../../lib/session';
+import { getSessionCookie, getAnonCartCookie, setRemovedCouponFlash } from '../../../lib/session';
 import {
   CART_UNAVAILABLE,
   getCart,
@@ -16,16 +16,26 @@ import {
   PayerSelector,
 } from '../../../components/checkout/CheckoutPayer';
 import { CheckoutForm } from '../../../components/checkout/CheckoutForm';
-import { CheckoutReview, type CheckoutPreview, type PreviewSelection } from '../../../components/checkout/CheckoutReview';
+import { CheckoutReview, type CheckoutPreview, type PreviewSelection, type RefusedTotal } from '../../../components/checkout/CheckoutReview';
 import { ReviewRequestConsentField } from '../../../components/reviews/ReviewRequestConsentField';
 import { readCheckoutConsent, recordCheckoutConsent } from '../../../lib/reviews/checkout-consent';
 import { listCountries } from '../../../lib/api/dictionary';
 import { placeOrder, previewOrderTotal } from '../../../lib/api/orders';
 import { getProductDisplayMode, PRICING_UNAVAILABLE } from '../../../lib/api/pricing';
+import { classifyCouponRemoved, couponRemovedFailureHref, couponRemovedText } from '../../../lib/checkout/coupon-removed';
 import { classifyCurrencyMismatch, currencyMismatchFailureHref } from '../../../lib/checkout/currency-mismatch';
 import { getMyCreditLimit } from '../../../lib/api/credit-limit';
 import { CreditLimitWidget } from '../../../components/CreditLimitWidget';
 import { getResolvedQuickOrderDefaults } from '../../../lib/api/quick-order';
+import { clearCheckoutDraft, readCheckoutDraft, writeCheckoutDraft } from '../../../lib/api/checkout-draft';
+import {
+  checkoutDraftFromForm,
+  restoreCheckoutDraft,
+  type ResolvedCheckoutAddresses,
+  type RestoredCheckout,
+} from '../../../lib/checkout/checkout-draft';
+import { KeptDeliveryChoice } from '../../../components/checkout/KeptDeliveryChoice';
+import { settledWithin } from '../../../lib/reviews/product-reviews-read';
 import { ShippingMethods } from '../../../components/checkout/ShippingMethods';
 import { AddressSection } from '../../../components/checkout/AddressSection';
 import { isPersonalOrganization } from '../../../lib/account/organization-area';
@@ -34,6 +44,7 @@ import {
   selectablePaymentMethods,
 } from '../../../lib/checkout/payment-method-eligibility';
 import { tForLocale } from '../../../lib/i18n/messages';
+import { format } from '../../../lib/i18n/format';
 import {
   CouponField,
   CouponScope,
@@ -45,12 +56,15 @@ import { OrganizationModerationBanner } from '../../../components/OrganizationMo
 import { StorefrontApiError } from '../../../lib/api/client';
 import { CHECKOUT_ERRORS } from '../../../lib/commerce-errors';
 import { filterPaymentMethodsForApplePaySupport } from '../../../lib/apple-pay';
-import { errorFiguresQuery } from '../../../lib/url-error-figures';
+import { errorFiguresQuery, urlErrorText } from '../../../lib/url-error-figures';
+import { readMoney } from '../../../lib/url-typed-values';
 import { getMe } from '../../../lib/api/account';
 import { BeginCheckoutTracker } from '../../../components/analytics/EcommerceTrackers';
 import {
-  shippingAdapterDataFromFormData,
+  deliveryChoicesFromFormData,
   ensureShippingAdapterDataOnFormData,
+  KEPT_FIELD_PREFIX,
+  SHIPPING_ADAPTER_DATA_PREFIX,
 } from '../../../lib/checkout/shipping-adapter-data';
 import type { Metadata } from 'next';
 import { organizationCompanyTaxId } from '@endora-commerce/contracts';
@@ -66,6 +80,13 @@ import { LocalizedLink } from '../../../lib/i18n/localized-link';
 export const metadata: Metadata = { robots: { index: false, follow: false } };
 
 /**
+ * Issue #3642 — how long checkout waits on the kept draft, to read it, write it after a refusal
+ * or clear it after a placement. It is a convenience: past this the page opens fresh and the
+ * redirect leaves without it.
+ */
+const DRAFT_WAIT_MS = 2_000;
+
+/**
  * Checkout (T157 / FR-046, FR-049). One page, four sections — pick a
  * delivery address + a billing address from the org's saved set, choose
  * delivery + payment methods, optionally add a promotion code or note,
@@ -76,11 +97,15 @@ export const metadata: Metadata = { robots: { index: false, follow: false } };
  * needs an authenticated session.
  */
 
-export default async function CheckoutPage(_props: {
+/** A parameter given once; a repeated one is out of shape. */
+const one = (value: string | string[] | undefined): string | undefined => (typeof value === 'string' ? value : undefined);
+
+export default async function CheckoutPage({ searchParams }: {
   /**
-   * Issue #745 — no `error`: no checkout action redirects here with one (placement refusals go
-   * to `/checkout/failure`), so whatever a link puts there is not read. Issue #1250 — nor
-   * `couponError`: the coupon action answers its refusal as state rather than a redirect.
+   * Issue #745 — of `error`, one code is read: the refusal of an order that costs more than this
+   * page showed (issue #3654), with its figures. Every other refusal goes to `/checkout/failure`,
+   * so any other code a link puts there is not read. Issue #1250 — nor is `couponError`: the
+   * coupon action answers its refusal as state rather than a redirect.
    */
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }): Promise<ReactNode> {
@@ -102,6 +127,7 @@ export default async function CheckoutPage(_props: {
     Awaited<ReturnType<typeof getResolvedQuickOrderDefaults>> | null,
     Awaited<ReturnType<typeof listCountries>>,
     Awaited<ReturnType<typeof readCheckoutConsent>>,
+    Awaited<ReturnType<typeof readCheckoutDraft>>,
   ];
   try {
     loaded = await Promise.all([
@@ -121,6 +147,8 @@ export default async function CheckoutPage(_props: {
       listCountries({ locale }).catch(() => []),
       // `specs/215-product-reviews/` — never rejects, and holds the page for half a second at most.
       readCheckoutConsent({ session, ctx, modules }),
+      // Issue #3642 — what the buyer chose before a refused placement; none when it cannot be read.
+      settledWithin(DRAFT_WAIT_MS, readCheckoutDraft(session), null),
     ]);
   } catch (err) {
     // A stale/expired `b2b_session` cookie is still truthy, so it slips past
@@ -142,6 +170,7 @@ export default async function CheckoutPage(_props: {
     defaults,
     countries,
     offeredConsent,
+    draft,
   ] = loaded;
   // `carts` is not present (issue #132). There is nothing to check out, and the
   // cart page owns the copy that says so — sending the buyer there is one
@@ -233,18 +262,40 @@ export default async function CheckoutPage(_props: {
   // so an empty saved-address book no longer blocks checkout.
   const deliveryAddrs = addresses.filter((a) => a.kind === 'delivery');
   const billingAddrs = addresses.filter((a) => a.kind === 'billing');
-  const fixedPayer = payers.find((payer) => payer.payerOrganizationId === fixedPayerId);
   // Match PaymentMethods' first render. Apple Pay can become available after hydration.
-  let initialPaymentMethods = filterPaymentMethodsForApplePaySupport(
-    fixedPayerId ? methodsByPayer[fixedPayerId] ?? [] : paymentMethods, false,
+  const paymentMethodsFor = (payerId: string | null) => filterPaymentMethodsForApplePaySupport(
+    payerId ? methodsByPayer[payerId] ?? [] : paymentMethods, false,
   );
+  // Issue #3642 — a draft kept after a refused placement of this cart takes precedence over the
+  // buyer's saved defaults. What is no longer offered is not restored, and is named. A payer the
+  // page fixes wins over the kept one, and is the one precedence point: the cart's *Buying for*
+  // here, and the payer a quote names once the preview has said so (below).
+  const restoreFor = (pagePayerId: string | null) => restoreCheckoutDraft(draft, {
+    cartId: cart.id,
+    deliveryMethods,
+    paymentMethodsFor,
+    payers,
+    fixedPayerId: pagePayerId,
+    deliveryAddresses: deliveryAddrs,
+    billingAddresses: billingAddrs,
+  });
+  let restored = restoreFor(fixedPayerId);
+  const initialPayerId = fixedPayerId ?? restored?.payerOrganizationId ?? null;
+  const initialPayer = payers.find((payer) => payer.payerOrganizationId === initialPayerId);
+  let initialPaymentMethods = paymentMethodsFor(initialPayerId);
+  const preferredDeliveryId = restored?.deliveryMethodId ?? defaults?.deliveryMethodId ?? null;
+  const preferredPaymentId = restored?.paymentMethodId ?? (initialPayerId ? null : defaults?.paymentMethodId ?? null);
+  const preferredShippingAddressId = restored?.deliveryAddressId ?? defaults?.shippingAddressId ?? null;
+  const preferredBillingAddressId = restored?.billingSameAsShipping === true ? null
+    : restored?.billingAddressId ?? defaults?.billingAddressId ?? null;
+  const preferredPayerBillingAddressId = restored?.payerBillingAddressId ?? null;
   const selection: PreviewSelection = {
-    payerOrganizationId: fixedPayerId ?? '',
-    deliveryMethodId: preselectedId(deliveryMethods, defaults?.deliveryMethodId ?? null),
-    paymentMethodId: preselectedId(initialPaymentMethods, fixedPayerId ? null : defaults?.paymentMethodId ?? null),
-    billingAddressId: fixedPayerId ? fixedPayer?.billingAddresses[0]?.id ?? ''
-      : defaults?.billingAddressId ? preselectedId(billingAddrs, defaults.billingAddressId)
-        : preselectedId(deliveryAddrs, defaults?.shippingAddressId ?? null),
+    payerOrganizationId: initialPayerId ?? '',
+    deliveryMethodId: preselectedId(deliveryMethods, preferredDeliveryId),
+    paymentMethodId: preselectedId(initialPaymentMethods, preferredPaymentId),
+    billingAddressId: initialPayerId ? preselectedId(initialPayer?.billingAddresses ?? [], preferredPayerBillingAddressId)
+      : preferredBillingAddressId ? preselectedId(billingAddrs, preferredBillingAddressId)
+        : preselectedId(deliveryAddrs, preferredShippingAddressId),
   };
   const [firstPreview, priceDisplay] = await Promise.all([
     readCheckoutPreview(session, ctx, selection),
@@ -278,15 +329,25 @@ export default async function CheckoutPage(_props: {
   if (quotePayerId !== null && quotePayerId !== selection.payerOrganizationId) {
     const named = payers.find((payer) => payer.payerOrganizationId === quotePayerId);
     if (named) {
+      // Issue #3642 — the quote's payer joins the fixed payer: what was kept is judged again for it.
+      restored = restoreFor(fixedPayerId ?? quotePayerId);
       initialPaymentMethods = filterPaymentMethodsForApplePaySupport(methodsByPayer[quotePayerId] ?? [], false);
       selection.payerOrganizationId = quotePayerId;
-      selection.paymentMethodId = preselectedId(initialPaymentMethods, null);
-      selection.billingAddressId = named.billingAddresses[0]?.id ?? '';
+      selection.paymentMethodId = preselectedId(initialPaymentMethods, restored?.paymentMethodId ?? null);
+      selection.billingAddressId = preselectedId(named.billingAddresses, restored?.payerBillingAddressId ?? null);
       preview = await readCheckoutPreview(session, ctx, selection);
       await withoutRefusedMethods();
     }
   }
   const keepsQuotePayer = quotePayer?.refusal === null && (quotePayerId ?? '') === selection.payerOrganizationId;
+  const { error, total, currency } = await searchParams;
+  const refusedTotal: RefusedTotal | null = error === 'ORDER_TOTAL_INCREASED'
+    ? {
+        text: urlErrorText(CHECKOUT_ERRORS, error, { total: one(total), currency: one(currency) }, locale) ?? '',
+        bare: tr('commerce.error.ORDER_TOTAL_INCREASED'),
+        now: readMoney(one(total), one(currency)),
+      }
+    : null;
   const side = amountSide(priceDisplay === null || priceDisplay === PRICING_UNAVAILABLE ? null : priceDisplay.displayMode);
 
   return (
@@ -309,6 +370,13 @@ export default async function CheckoutPage(_props: {
         locale={locale}
       />
 
+      {/* Issue #3638 — this read of the cart took a coupon off: the summary below is already without it. */}
+      {cart.couponDroppedThisRead ? (
+        <p role="status" className="mt-2 rounded-sm border border-[#fde68a] bg-[#fef7e7] px-[10px] py-[8px] text-[12px] text-[#b45309]">
+          {couponRemovedText(cart.couponDroppedThisRead, tr)}
+        </p>
+      ) : null}
+
       {/* Issue #1250 — the coupon form sits after the checkout form, not inside it. */}
       <CouponScope action={couponAction}>
         <CheckoutForm action={submitAction} className="b2b-auth__form">
@@ -318,35 +386,67 @@ export default async function CheckoutPage(_props: {
             initialPayerId={selection.payerOrganizationId || null}
             fixedBy={fixedPayerId ? 'cart' : keepsQuotePayer ? 'quote' : null}
           >
+          {restored?.unavailable.payer ? (
+            <p role="status" className="b2b-auth__hint">
+              {format(tr('commerce.checkout.draft.payerGone'), { name: restored.unavailable.payer })}
+            </p>
+          ) : null}
           <PayerSelector
             locale={locale}
             organizationName={me?.organization?.legalName || me?.organization?.name || null}
           />
+          {restored?.unavailable.deliveryAddress ? (
+            <p role="status" className="b2b-auth__hint">{tr('commerce.checkout.draft.deliveryAddressGone')}</p>
+          ) : null}
+          {restored?.unavailable.billingAddress ? (
+            <p role="status" className="b2b-auth__hint">{tr('commerce.checkout.draft.billingAddressGone')}</p>
+          ) : null}
           <AddressSection
             deliveryAddresses={deliveryAddrs}
             billingAddresses={billingAddrs}
             locale={locale}
             personalOrganization={isPersonalOrganization(me?.organization ?? null)}
             countries={countries}
-            preferredShippingAddressId={defaults?.shippingAddressId ?? null}
-            preferredBillingAddressId={defaults?.billingAddressId ?? null}
+            preferredShippingAddressId={preferredShippingAddressId}
+            preferredBillingAddressId={preferredBillingAddressId}
+            initialBillingSame={restored?.billingSameAsShipping ?? undefined}
+            initialBillingCompanyName={restored?.billingCompanyName ?? undefined}
+            initialBillingTaxId={restored?.billingTaxId ?? undefined}
+            initialCompanyInvoice={restored?.companyInvoice
+              ?? Boolean(restored?.billingCompanyName || restored?.billingTaxId)}
+            preferredPayerBillingAddressId={restored?.payerBillingAddressId ?? null}
             organizationName={me?.organization?.legalName || me?.organization?.name || null}
             // A personal Organization's tax id is a placeholder, never a default (#757, #767).
             organizationTaxId={me?.organization ? organizationCompanyTaxId(me.organization) : null}
           />
 
+          {restored?.unavailable.deliveryMethod ? (
+            <p role="status" className="b2b-auth__hint">
+              {format(tr('commerce.checkout.draft.deliveryMethodGone'), { name: restored.unavailable.deliveryMethod })}
+            </p>
+          ) : null}
           <ShippingMethods
             methods={deliveryMethods}
-            preferredId={defaults?.deliveryMethodId ?? null}
+            preferredId={preferredDeliveryId}
             pricesNet={side === 'net'}
             locale={locale}
           />
+          <KeptDeliveryPoint restored={restored} t={tr} />
 
+          {restored?.unavailable.paymentMethod ? (
+            <p role="status" className="b2b-auth__hint">
+              {format(tr('commerce.checkout.draft.paymentMethodGone'), { name: restored.unavailable.paymentMethod })}
+            </p>
+          ) : null}
           <PayerAwarePaymentMethods
             methods={paymentMethods}
             methodsByPayer={methodsByPayer}
             currency={defaultCurrency}
-            preferredId={defaults?.paymentMethodId ?? null}
+            preferredId={(selection.payerOrganizationId ? null : restored?.paymentMethodId) ?? defaults?.paymentMethodId ?? null}
+            // Keyed by whoever pays as the page opens (fixed, quote-named or kept), so the ticked
+            // method is the one the first preview was counted for.
+            preferredByPayer={selection.payerOrganizationId && restored?.paymentMethodId
+              ? { [selection.payerOrganizationId]: restored.paymentMethodId } : {}}
             pricesNet={side === 'net'}
             locale={locale}
           />
@@ -355,7 +455,14 @@ export default async function CheckoutPage(_props: {
           <CouponField applied={cart.discount ?? null} locale={locale} />
           <div className="b2b-auth__field">
             <label htmlFor="note">{tr('commerce.checkout.note')}</label>
-            <textarea id="note" name="customerNote" rows={3} maxLength={4000} placeholder=" " />
+            <textarea
+              id="note"
+              name="customerNote"
+              rows={3}
+              maxLength={4000}
+              placeholder=" "
+              defaultValue={restored?.customerNote ?? ''}
+            />
           </div>
 
           {reviewConsent ? <ReviewRequestConsentField wording={reviewConsent} t={tr} /> : null}
@@ -381,6 +488,7 @@ export default async function CheckoutPage(_props: {
               ...(cart.vat?.discountNet !== undefined ? { discountNet: cart.vat.discountNet } : {}),
             }}
             locale={locale}
+            refusedTotal={refusedTotal}
             deliveryMethodCount={deliveryMethods.length}
             canTransact={canTransact}
             moderationMessage={me?.organization?.moderationMessage ?? null}
@@ -406,6 +514,48 @@ export default async function CheckoutPage(_props: {
         </CheckoutForm>
       </CouponScope>
     </div>
+  );
+}
+
+/**
+ * Issue #3642 — the pickup point and the carrier's adapter data kept after a refused placement,
+ * for the delivery method they were chosen for. Sent under their own `kept.` names, so a carrier
+ * picker's own fields, which come first, win whenever they hold a choice; shown and sent only
+ * while that method is selected (`KeptDeliveryChoice`), and placement takes them for no other
+ * method. A point whose method is gone is named instead.
+ */
+function KeptDeliveryPoint({ restored, t }: {
+  restored: RestoredCheckout | null;
+  t: ReturnType<typeof tForLocale>;
+}): ReactNode {
+  if (restored?.unavailable.deliveryPoint) {
+    return (
+      <p role="status" className="b2b-auth__hint">
+        {format(t('commerce.checkout.draft.deliveryPointGone'), { name: restored.unavailable.deliveryPoint })}
+      </p>
+    );
+  }
+  const point = restored?.deliveryPoint ?? null;
+  const adapterData = restored?.shippingAdapterData ?? null;
+  const methodId = restored?.deliveryMethodId;
+  if ((!point && !adapterData) || !methodId) return null;
+  const name = point ? point.label ?? point.pointId : '';
+  return (
+    <KeptDeliveryChoice methodId={methodId}>
+      {point ? format(t('commerce.checkout.draft.deliveryPoint'), { name: point.address ? `${name}, ${point.address}` : name }) : null}
+      <input type="hidden" name={`${KEPT_FIELD_PREFIX}deliveryMethodId`} value={methodId} />
+      {point ? (
+        <>
+          <input type="hidden" name={`${KEPT_FIELD_PREFIX}deliveryPointProvider`} value={point.provider} />
+          <input type="hidden" name={`${KEPT_FIELD_PREFIX}deliveryPointId`} value={point.pointId} />
+          {point.label ? <input type="hidden" name={`${KEPT_FIELD_PREFIX}deliveryPointLabel`} value={point.label} /> : null}
+          {point.address ? <input type="hidden" name={`${KEPT_FIELD_PREFIX}deliveryPointAddress`} value={point.address} /> : null}
+        </>
+      ) : null}
+      {Object.entries(adapterData ?? {}).map(([key, value]) => (
+        <input key={key} type="hidden" name={`${KEPT_FIELD_PREFIX}${SHIPPING_ADAPTER_DATA_PREFIX}${key}`} value={value} />
+      ))}
+    </KeptDeliveryChoice>
   );
 }
 
@@ -467,6 +617,8 @@ async function readJar(): Promise<CartCookieJar> {
 async function buildPlaceOrderPayload(
   session: string,
   formData: FormData,
+  /** Issue #3642 — filled as addresses resolve, so a refusal keeps one created before it. */
+  resolved: ResolvedCheckoutAddresses = {},
 ): Promise<Parameters<typeof placeOrder>[1]> {
   const field = (name: string): string => ((formData.get(name) as string | null) ?? '').trim();
   async function resolveAddress(kind: 'delivery' | 'billing', prefix: string): Promise<string> {
@@ -486,6 +638,7 @@ async function buildPlaceOrderPayload(
   const promo = (formData.get('promotionCode') as string | null) || undefined;
   const note = (formData.get('customerNote') as string | null) || undefined;
   const deliveryAddressId = await resolveAddress('delivery', 'delivery');
+  resolved.deliveryAddressId = deliveryAddressId;
   // `specs/182-related-payers/` — with a payer, billing is one of the payer's addresses and
   // the company data is the payer's: no override is sent (FR-061, FR-062).
   const payerOrganizationId = field('payerOrganizationId');
@@ -494,40 +647,31 @@ async function buildPlaceOrderPayload(
     : formData.get('billingSameAsShipping') != null
       ? deliveryAddressId
       : await resolveAddress('billing', 'billing');
+  if (!payerOrganizationId) resolved.billingAddressId = billingAddressId;
   const billingCompanyName = payerOrganizationId ? '' : field('billingCompanyName');
   const billingTaxId = payerOrganizationId ? '' : field('billingTaxId');
-  const deliveryPointProvider = field('deliveryPointProvider');
-  const deliveryPointId = field('deliveryPointId');
-  const deliveryPointMethodId = field('deliveryPointMethodId');
-  const deliveryPointLabel = field('deliveryPointLabel');
-  const deliveryPointAddress = field('deliveryPointAddress');
   const selectedDeliveryMethodId = (formData.get('deliveryMethodId') as string) ?? '';
-  // Feature 068 — a delivery adapter's own fields, via shippingAdapterData.
+  // Feature 068 — a delivery adapter's own fields, via shippingAdapterData. Issue #3642 — a field
+  // written twice takes its first non-empty value, and a point or adapter data kept after a refused
+  // order fills in only what the carrier's picker left empty, for its own method only.
   ensureShippingAdapterDataOnFormData(formData);
-  const shippingAdapterData = shippingAdapterDataFromFormData(formData);
+  const { deliveryPoint, shippingAdapterData } = deliveryChoicesFromFormData(formData, selectedDeliveryMethodId);
+  const expectedTotal = field('expectedTotal');
+  const expectedTotalCurrency = field('expectedTotalCurrency');
   return {
     deliveryAddressId,
     billingAddressId,
     deliveryMethodId: selectedDeliveryMethodId,
     paymentMethodId: (formData.get('paymentMethodId') as string) ?? '',
+    ...(expectedTotal && expectedTotalCurrency
+      ? { expectedTotal: { amount: expectedTotal, currency: expectedTotalCurrency } }
+      : {}),
     ...(payerOrganizationId ? { payerOrganizationId } : {}),
     ...(promo ? { promotionCode: promo } : {}),
     ...(note ? { customerNote: note } : {}),
     ...(billingCompanyName ? { billingCompanyName } : {}),
     ...(billingTaxId ? { billingTaxId } : {}),
-    ...(deliveryPointProvider &&
-    deliveryPointId &&
-    deliveryPointMethodId &&
-    deliveryPointMethodId === selectedDeliveryMethodId
-      ? {
-          deliveryPoint: {
-            provider: deliveryPointProvider,
-            pointId: deliveryPointId,
-            ...(deliveryPointLabel ? { label: deliveryPointLabel } : {}),
-            ...(deliveryPointAddress ? { address: deliveryPointAddress } : {}),
-          },
-        }
-      : {}),
+    ...(deliveryPoint ? { deliveryPoint } : {}),
     ...(shippingAdapterData ? { shippingAdapterData } : {}),
   };
 }
@@ -537,13 +681,18 @@ async function submitAction(formData: FormData): Promise<void> {
   const session = await getSessionCookie();
   if (!session) return await localeRedirect('/login?next=/checkout');
 
-  const { ctx, modules } = await getServerContext();
+  const { ctx, modules, locale } = await getServerContext();
   let order;
+  const resolved: ResolvedCheckoutAddresses = {};
   try {
     // The action's own request carries the channel the buyer is shopping, and
     // the placement has to be told: see `placeOrder`.
-    order = await placeOrder(session, await buildPlaceOrderPayload(session, formData), ctx);
+    order = await placeOrder(session, await buildPlaceOrderPayload(session, formData, resolved), ctx);
   } catch (err) {
+    // Issue #3642 — first, before any refusal is told apart, so every refusal passes here: keep
+    // what the buyer chose, so that "Try again" reopens checkout as they left it. Never in the URL.
+    // `resolved` holds the addresses placement had resolved, a newly created one included.
+    await keepCheckoutDraft(session, formData, resolved, ctx, locale);
     // Feature 036 (US4) — placement failed: the transaction rolled back, so the
     // cart is intact. Send the buyer to the Failure Page with a reason-specific
     // message and a "Try again" button (rather than re-rendering checkout).
@@ -557,10 +706,25 @@ async function submitAction(formData: FormData): Promise<void> {
       const mismatch = classifyCurrencyMismatch(err.details);
       if (mismatch) return await localeRedirect(currencyMismatchFailureHref(mismatch));
     }
+    if (err instanceof StorefrontApiError && err.code === 'ORDER_COUPON_REMOVED') {
+      const removed = classifyCouponRemoved(err.details);
+      if (removed) {
+        await setRemovedCouponFlash(removed.code);
+        return await localeRedirect(couponRemovedFailureHref(removed));
+      }
+    }
+    // Issue #3654 — the order costs more than the summary showed: back to the summary, which now
+    // shows the new total. The order goes again only when the buyer presses the button.
+    if (err instanceof StorefrontApiError && err.code === 'ORDER_TOTAL_INCREASED') {
+      return await localeRedirect(`/checkout?error=${CHECKOUT_ERRORS.failureCode(err, 'PLACE_FAILED')}${errorFiguresQuery(err)}`);
+    }
     return await localeRedirect(
       `/checkout/failure?reason=${CHECKOUT_ERRORS.failureCode(err, 'PLACE_FAILED')}${errorFiguresQuery(err)}`,
     );
   }
+  // Issue #3642 — the order exists, so what a refusal kept is done with. Best effort: a draft left
+  // behind belongs to a cart that is gone, which checkout ignores, and expires within the hour.
+  await settledWithin(DRAFT_WAIT_MS, clearCheckoutDraft(session), undefined);
   await recordCheckoutConsent(formData, order.id, { session, ctx, modules });
   // Feature 036 — a gateway method returns a redirect next-action; send the
   // buyer to the gateway. Otherwise land on the Success Page, which shows the
@@ -576,6 +740,43 @@ async function submitAction(formData: FormData): Promise<void> {
   // action above, which is `orders`' own contract and names no vendor. A shop
   // that copies an inline gateway's fragment in re-adds its hop here.
   return await localeRedirect(`/checkout/success?id=${order.id}`);
+}
+
+/**
+ * Issue #3642 — keep the checkout choices after a refused placement. Best effort: whatever fails
+ * here, the refusal still redirects. The cart and the method lists are read again on the server,
+ * so the labels are the methods' own names, not anything the form sent.
+ */
+async function keepCheckoutDraft(
+  session: string,
+  formData: FormData,
+  resolved: ResolvedCheckoutAddresses,
+  ctx: Awaited<ReturnType<typeof getServerContext>>['ctx'],
+  locale: string,
+): Promise<void> {
+  await settledWithin(DRAFT_WAIT_MS, writeDraft(), undefined);
+
+  async function writeDraft(): Promise<void> {
+    const cartResult = await getCart(await readJar());
+    // No cart to name, nothing checkout could restore the draft against.
+    if (cartResult === CART_UNAVAILABLE || !cartResult.cart.id) return;
+    const cartId = cartResult.cart.id;
+    const payerOrganizationId = ((formData.get('payerOrganizationId') as string | null) ?? '').trim();
+    const [deliveryMethods, paymentMethods, payers] = await Promise.all([
+      listDeliveryMethods(ctx),
+      payerOrganizationId ? listPaymentMethodsForPayer(session, ctx, payerOrganizationId) : listPaymentMethods(ctx),
+      // The payer's name, for checkout to name it should it be gone.
+      payerOrganizationId ? listCheckoutPayers(session, ctx).catch(() => []) : Promise.resolve([]),
+    ]);
+    await writeCheckoutDraft(session, checkoutDraftFromForm(formData, {
+      cartId,
+      deliveryMethods,
+      paymentMethods,
+      payers,
+      locale,
+      resolved,
+    }));
+  }
 }
 
 /**
@@ -626,6 +827,8 @@ function couponRejectionMessage(reason: string, locale: string): string {
       return t('commerce.checkout.coupon.expired');
     case 'below_min_spend':
       return t('commerce.checkout.coupon.belowMinSpend');
+    case 'usage_limit_reached':
+      return t('commerce.cart.coupon.rejected.usageLimitReached');
     case 'wrong_channel':
     case 'wrong_customer_group':
     case 'wrong_organization':

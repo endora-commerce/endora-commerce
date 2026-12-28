@@ -110,6 +110,9 @@ product's status:
   - `composite_product` (cart only) — a bundle or a grouped product, which is
     added from its product page.
 
+Each entry also has an optional `message`: the reason as a sentence in the
+language of the response.
+
 A product the buyer may no longer see, or that the channel does not publish,
 is skipped as `product_not_found` — exactly like a deleted product, with no
 name or minimum. Every other line is still added; the conversion is not rolled

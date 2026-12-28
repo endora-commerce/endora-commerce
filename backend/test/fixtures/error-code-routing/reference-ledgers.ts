@@ -2342,6 +2342,21 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'approved. The raise site is `orders`\' placement, which asks `carts` through ' +
       '`CartPlacementApplyPort.awaitsApproval`; the noun is the order being placed.',
   },
+  ORDER_COUPON_REMOVED: {
+    to: 'orders',
+    reason:
+      'Minted by issue #3638 for the refusal order placement earns when the coupon on the buyer\'s own ' +
+      'basket no longer counts. The raise site is `orders`\' placement, which asks `carts` through ' +
+      '`CartPlacementApplyPort.unusableCoupon` and answers the total without the coupon; ' +
+      '`CART_COUPON_REJECTED` is not reused: it refuses a code a buyer enters, and leaves the basket as it was.',
+  },
+  ORDER_TOTAL_INCREASED: {
+    to: 'orders',
+    reason:
+      'Minted by issue #3654 for the refusal order placement earns when the order costs more than the ' +
+      'total its request says the buyer was shown. The noun is the order being placed. ' +
+      '`CART_PRICE_CHANGED` is not reused: it names lines whose price moved, and here the lines may be unchanged.',
+  },
   ORGANIZATION_PERSONAL: {
     to: 'organizations',
     reason:

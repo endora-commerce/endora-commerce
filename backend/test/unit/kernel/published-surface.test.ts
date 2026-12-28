@@ -215,6 +215,10 @@ const PUBLISHED_KERNEL_SURFACE: Readonly<Record<string, readonly string[]>> = {
     'RecordValueChange',
     'ServedRecordHistoryEntry',
   ],
+  /** Issue #3627 — what a module's own value store keeps of a change, shared by the modules that have one. */
+  'audit/record-values.js': ['changedRecordValues'],
+  /** Issue #3627 — the history serves names only of what an entry itself holds. */
+  'audit/recorded-names.js': ['recordedNamesOnly'],
   /**
    * Issue #844 — the one non-append write on the audit table, a port of its own
    * beside {@link AuditPort} so that port's contract stays append-only. The

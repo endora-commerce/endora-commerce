@@ -242,13 +242,15 @@ describe('Shopping list CRUD + convert-to-cart', () => {
         method: 'POST',
         url: `/api/v1/shopping-lists/${list.id}/convert-to-cart`,
         cookies: COOKIE,
+        // Issue #2143 — the sentence beside the reason is in the caller's language.
+        headers: { 'accept-language': 'pl-PL' },
         payload: {},
       });
       expect(res.statusCode, res.body).toBe(200);
       const data = (res.json() as { data: { added: number; skipped: unknown[] } }).data;
       expect(data.added).toBe(1);
       expect(data.skipped).toEqual([
-        { itemId: list.itemIdOf.get(A.id), productId: A.id, reason: 'below_minimum', minimum: 10 },
+        { itemId: list.itemIdOf.get(A.id), productId: A.id, reason: 'below_minimum', minimum: 10, message: 'Poniżej minimum (10 szt.)' },
       ]);
     });
 
@@ -262,6 +264,7 @@ describe('Shopping list CRUD + convert-to-cart', () => {
         method: 'POST',
         url: `/api/v1/cart/from-shopping-list/${list.id}`,
         cookies: COOKIE,
+        headers: { 'accept-language': 'pl-PL' },
       });
       expect(res.statusCode, res.body).toBe(200);
       const data = (
@@ -271,7 +274,12 @@ describe('Shopping list CRUD + convert-to-cart', () => {
       ).data;
       expect(data.appendedLineCount).toBe(1);
       expect(data.droppedLines).toEqual([
-        expect.objectContaining({ productId: A.id, reason: 'below_minimum', minimum: 10 }),
+        expect.objectContaining({
+          productId: A.id,
+          reason: 'below_minimum',
+          minimum: 10,
+          message: 'Poniżej minimalnej ilości zamówienia (minimum 10)',
+        }),
       ]);
     });
 
@@ -293,7 +301,7 @@ describe('Shopping list CRUD + convert-to-cart', () => {
         const data = (res.json() as { data: { added: number; skipped: unknown[] } }).data;
         expect(data.added).toBe(1);
         expect(data.skipped).toEqual([
-          { itemId: list.itemIdOf.get(H.id), productId: H.id, reason: 'product_not_found' },
+          { itemId: list.itemIdOf.get(H.id), productId: H.id, reason: 'product_not_found', message: 'Product no longer available' },
         ]);
         expect(res.body).not.toContain(H.nameEn);
       } finally {

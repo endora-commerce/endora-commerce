@@ -37,6 +37,15 @@ export type CheckoutPreview =
   | { kind: 'product-refusal'; code: 'CART_PRODUCT_UNPRICED' | 'PRODUCT_NOT_FOUND' }
   | { kind: 'idle' | 'checking' | 'unavailable' };
 
+/** Issue #3654 — the last order was refused, because it costs more than this review showed. */
+export interface RefusedTotal {
+  /** The sentence with what the order cost then, and the one without a figure. */
+  text: string;
+  bare: string;
+  /** What the order cost then; `null` when the address did not hold an amount and a currency. */
+  now: { amount: number; currency: string } | null;
+}
+
 export type CheckoutPreviewAction = (selection: PreviewSelection) => Promise<CheckoutPreview>;
 export interface InitialCheckoutPreview { selection: PreviewSelection; result: CheckoutPreview }
 type ReviewItem = Pick<CartItem, 'id' | 'productId' | 'quantity' | 'unitPrice' | 'displayName' | 'productName' | 'productSku' | 'unavailable' | 'belowMinimum' | 'lineGross'>;
@@ -89,7 +98,7 @@ const absDecimal = (value: string): string => value.replace(/^-/, '');
 export function CheckoutReview({
   action, initial, cart, locale, deliveryMethodCount, canTransact, moderationMessage,
   quoteRequestsPresent, creditLimit, creditSummary, buyerCreditMethodIds = [], payerCredits = {}, side = 'net',
-  initialPaymentNotice = null,
+  initialPaymentNotice = null, refusedTotal = null,
 }: {
   action: CheckoutPreviewAction;
   initial: InitialCheckoutPreview;
@@ -107,6 +116,7 @@ export function CheckoutReview({
   /** The side the shop shows this buyer prices on: gross where it shows them gross only. */
   side?: 'net' | 'gross';
   initialPaymentNotice?: string | null;
+  refusedTotal?: RefusedTotal | null;
 }): ReactNode {
   const t = useTranslator(locale);
   const anchor = useRef<HTMLDivElement>(null);
@@ -210,6 +220,16 @@ export function CheckoutReview({
     : result.kind === 'product-refusal' ? t(commerceApiErrorKey(result.code) ?? unavailableKey)
     : result.kind === 'unavailable' ? t(unavailableKey)
     : creditRefusal || (deliveryMethodCount === 0 ? t('commerce.checkout.currencyNoDelivery') : null);
+  // The refusal is about the choices the page opened with. Its figure is told only while the summary
+  // shows the same total, or can show none.
+  const refused = refusedTotal !== null && sameSelection(selection, initial.selection) ? refusedTotal : null;
+  const refusedNow = refused?.now ?? null;
+  const tellsRefused = refusedNow !== null && (totals
+    ? totals.currency === refusedNow.currency && compareDecimals(totals.total, refusedNow.amount) === 0
+    : result.kind === 'unavailable');
+  const told = checking ? null
+    : totals ? { amount: totals.total, currency: totals.currency }
+      : tellsRefused ? refusedNow : null;
   const block = placeOrderBlock({
     canTransact, deliveryMethodCount, paymentMethodCount: selection.paymentMethodId ? 1 : 0,
     belowMinimum: !canPlaceOrder({ belowMinimumLines: lines }), quoteEnded: quote !== null,
@@ -327,6 +347,17 @@ export function CheckoutReview({
           <h3>{t('checkout.payer.totalsTitle')}</h3>
           <p className="b2b-auth__hint">{notice}</p>
         </section>
+      ) : null}
+
+      {/* Issue #3654 — the total the buyer is looking at: placement refuses an order that costs more. */}
+      {told ? (
+        <>
+          <input type="hidden" name="expectedTotal" value={String(told.amount)} />
+          <input type="hidden" name="expectedTotalCurrency" value={told.currency} />
+        </>
+      ) : null}
+      {refused ? (
+        <p role="alert" className="b2b-auth__error">{tellsRefused ? refused.text : refused.bare}</p>
       ) : null}
 
       <div className="b2b-auth__actions items-center justify-between">

@@ -5693,6 +5693,11 @@ const CHECKS: readonly CheckEntry[] = [
       'help-over-280': top(() =>
         textBudgetFindings({ 'orders.field.code.help': 'x'.repeat(281) }, {}, 'over-budget'),
       ),
+      // Issue #3583: a camelCase `…Hint` is a field hint spelled another way,
+      // so a grammar that read only the `hint` segment would pass this one.
+      'camel-case-hint-over-80': top(() =>
+        textBudgetFindings({ 'orders.field.codeHint': 'x'.repeat(81) }, {}, 'over-budget'),
+      ),
       // A palette entry's description is outside the grammar.
       'an-action-description-is-not-budgeted': top(() =>
         textBudgetFindings(
@@ -12940,10 +12945,11 @@ describe('every red proof enters at the top of the analysis', () => {
       // spec 197 WP-14's), the unreadable declaration and the five exit-2
       // reasons (193 T033).
       'backend/scripts/check-admin-forms.ts': 22,
-      // Four findings, the help popover's own 280 edge, and three
-      // discriminations: a setting description at 120, a help popover at 280,
-      // and a palette description outside the grammar.
-      'backend/scripts/check-text-budget.ts': 8,
+      // Four findings, the help popover's own 280 edge, a camelCase `…Hint`
+      // over 80 (issue #3583), and three discriminations: a setting description
+      // at 120, a help popover at 280, and a palette description outside the
+      // grammar.
+      'backend/scripts/check-text-budget.ts': 9,
       // Seven findings, one proof each. The discriminations — the allowed
       // imports, a scoped stylesheet, a package with no layer — assert zero
       // findings and are in the companion test, as are the two refusals that

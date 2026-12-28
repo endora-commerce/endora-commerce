@@ -29,7 +29,7 @@ import {
   savedListViewSchema,
   savedListViewSortSchema,
 } from './saved-list-views.js';
-import { twoDecimalAmount } from './money-input.js';
+import { twoDecimalAmountString, twoDecimalAmount } from './money-input.js';
 import { lineQuantitySchema, REQUEST_LINE_ITEMS_MAX } from './line-bounds.js';
 import { invoiceKindSchema, vatSummaryRowSchema } from './invoices.js';
 import { payerCommercialTermsSchema } from './related-payers.js';
@@ -588,6 +588,18 @@ export const placeOrderRequestSchema = z.object({
    * issue #3309).
    */
   payerOrganizationId: uuidSchema.optional(),
+  /**
+   * Issue #3654 — the total the buyer was shown, to pay with VAT, delivery and
+   * the payment surcharge. An order that costs more, or is in another currency,
+   * is refused with `409 ORDER_TOTAL_INCREASED` and the total it costs now; one
+   * that costs less goes through. Absent: nothing is compared.
+   */
+  expectedTotal: z
+    .object({
+      amount: twoDecimalAmountString(z.string(), { pattern: /^\d+(?:\.\d+)?$/ }),
+      currency: z.string().length(3),
+    })
+    .optional(),
 }).superRefine((val, ctx) => {
   if (val.payerOrganizationId === undefined) return;
   for (const field of ['billingCompanyName', 'billingTaxId'] as const) {
@@ -602,6 +614,67 @@ export const placeOrderRequestSchema = z.object({
   }
 });
 export type PlaceOrderRequest = z.infer<typeof placeOrderRequestSchema>;
+
+/**
+ * Issue #3642 — what the buyer chose at checkout, kept after a refused placement so that
+ * "Try again" reopens checkout as they left it. `orders` keeps one per buyer session, scoped to
+ * the buyer's Organization (`GET` / `PUT` / `DELETE /api/v1/checkout/draft`), for
+ * {@link CHECKOUT_DRAFT_TTL_SECONDS} after it was written. It never travels in a URL.
+ *
+ * `cartId` names the cart it was written for: checkout ignores a draft for another cart. The
+ * labels are the chosen methods' and payer's names in the page language at write time, so
+ * checkout can name one that is no longer offered.
+ */
+export const checkoutDraftSchema = z.object({
+  cartId: uuidSchema,
+  /** The same cap as {@link placeOrderRequestSchema}'s `customerNote`. */
+  customerNote: z.string().max(4000).optional(),
+  deliveryMethodId: uuidSchema.optional(),
+  paymentMethodId: uuidSchema.optional(),
+  /** The pickup point and the delivery method it was chosen for. */
+  deliveryPoint: z
+    .object({
+      methodId: uuidSchema,
+      provider: z.string().min(1).max(100),
+      pointId: z.string().min(1).max(255),
+      label: z.string().max(255).optional(),
+      address: z.string().max(500).optional(),
+    })
+    .optional(),
+  /**
+   * A carrier's `shippingAdapterData` and the delivery method it was given for; checkout sends it
+   * again only while that method is the selected one.
+   */
+  shippingAdapterData: z
+    .object({
+      methodId: uuidSchema,
+      values: z.record(z.string().min(1).max(100), z.string().max(1000)),
+    })
+    .optional(),
+  /** The addresses as placement resolved them: a newly typed one is in the address book by then. */
+  deliveryAddressId: uuidSchema.optional(),
+  billingAddressId: uuidSchema.optional(),
+  billingSameAsShipping: z.boolean().optional(),
+  /** A personal account's choice of a company invoice, with which it types the two fields below. */
+  companyInvoice: z.boolean().optional(),
+  /** The same caps as {@link placeOrderRequestSchema}'s billing overrides. */
+  billingCompanyName: z.string().max(255).optional(),
+  billingTaxId: z.string().max(32).optional(),
+  payerOrganizationId: uuidSchema.optional(),
+  payerBillingAddressId: uuidSchema.optional(),
+  labels: z.object({
+    deliveryMethod: z.string().max(255).optional(),
+    paymentMethod: z.string().max(255).optional(),
+    payer: z.string().max(255).optional(),
+  }),
+});
+export type CheckoutDraft = z.infer<typeof checkoutDraftSchema>;
+
+/** How long a checkout draft is kept after it was written, in seconds. A read does not extend it. */
+export const CHECKOUT_DRAFT_TTL_SECONDS = 60 * 60;
+
+/** The largest checkout-draft body the route reads, in bytes; a larger one is refused with 413. */
+export const CHECKOUT_DRAFT_MAX_BYTES = 32 * 1024;
 
 /**
  * Read-only order-total preview for the active cart with a chosen delivery +

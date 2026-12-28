@@ -265,6 +265,13 @@ export const PICKER_HOSTS: readonly PickerHost[] = [
     pickers: ['CustomerPicker', 'ProductPicker'],
   },
   {
+    // Permission gate: admin/test/modules/product_reviews/. The product filter, offered to a holder of `catalog:read` only (issue #3055).
+    file: 'packages/modules/product_reviews/src/admin/components/ReviewList.tsx',
+    codes: ['product_reviews:read'],
+    pickers: ['ProductPicker'],
+    permissionGatedPickers: ['ProductPicker'],
+  },
+  {
     file: 'packages/modules/quick_order/src/admin/pages/QuickOrderOnBehalfPage.tsx',
     codes: ['orders:write'],
     pickers: ['CustomerPicker', 'OrganizationPicker'],

@@ -24,6 +24,7 @@ import {
   type OrderPlaceOrigin,
   type OrderTransferDetails,
   type OrderTransferDetailsPort,
+  type WithdrawalFunctionReadPort,
   type OriginReference,
   type PlaceOrderRequest,
   type PromotionApplication,
@@ -137,7 +138,7 @@ import { buildCarrySkipNote } from '../order-carry-note.js';
  * `PlacementStockSnapshot`, published records rather than the managed rows this
  * module could have moved any column of.
  */
-import type { CartLinePriceDrift, CartPlacementApplyPort } from '@endora-commerce/mod-carts/ports';
+import type { CartLinePriceDrift, CartPlacementApplyPort, CartUnusableCoupon } from '@endora-commerce/mod-carts/ports';
 import type { InventoryReservationApplyPort } from '@endora-commerce/mod-inventory/ports';
 import { releaseOrderAllocations } from './order-allocation-release.js';
 import type { OrderTransitionEffectService } from './order-transition-effect-service.js';
@@ -232,7 +233,12 @@ import {
   type OrganizationMethodChoice,
 } from './organization-method-allow-list-gate.js';
 import { loadArrangedOrderLines } from './order-line-order.js';
-import type { OrdersTranslate } from '../orders-prose.js';
+import type { OrdersTranslate, OrdersTranslatePlural } from '../orders-prose.js';
+import {
+  orderLinesLeftOut,
+  resolveOrderMoreLines,
+  type OrderMoreLines,
+} from '../email-templates/order-more-lines.js';
 
 
 export interface OrderEvents extends Record<string, EventBase> {
@@ -427,6 +433,8 @@ export interface OrderServiceNeighbourPorts {
   readonly cartRead: CartReadPort;
   /** `invoices`' transfer details for the confirmation e-mail; `null` while that module is off. */
   readonly orderTransferDetails: () => OrderTransferDetailsPort | null;
+  /** `returns`' withdrawal form, for the confirmation e-mail; `null` while that module is off. */
+  readonly withdrawalFunction: () => WithdrawalFunctionReadPort | null;
   /**
    * The Quote Request a basket says it was seeded from, read back before the
    * order is stamped with it — `null` when `quote_requests` is not effectively
@@ -553,6 +561,35 @@ function cartApprovalRequired(
     ERROR_CODES.ORDER_CART_APPROVAL_REQUIRED,
     'This basket must be approved by your organization before the order can be placed.',
     { code: token, cartId: cart.id, approvalStatus: cart.approvalStatus },
+  );
+}
+
+/** Issue #3638 — the coupon on the buyer's basket no longer counts. It is off the basket when this is answered. */
+function couponRemoved(
+  cartId: string,
+  coupon: CartUnusableCoupon,
+  now: { total: string; currency: string },
+): HttpError {
+  return new HttpError(
+    409,
+    ERROR_CODES.ORDER_COUPON_REMOVED,
+    `The coupon ${coupon.code} no longer applies and was removed, so the order was not placed. It now costs ${now.total} ${now.currency}.`,
+    { couponCode: coupon.code, reason: coupon.reason, ...now, cartId },
+  );
+}
+
+/** Issue #3654 — nobody is charged more than they were shown. Without `shown` nothing is compared. */
+function assertTotalAsShown(
+  shown: PlaceOrderRequest['expectedTotal'],
+  now: { total: string; currency: string },
+  cartId: string,
+): void {
+  if (!shown || (shown.currency === now.currency && compareDecimals(now.total, shown.amount) <= 0)) return;
+  throw new HttpError(
+    409,
+    ERROR_CODES.ORDER_TOTAL_INCREASED,
+    `The order now costs ${now.total} ${now.currency}, more than the ${shown.amount} ${shown.currency} shown, so it was not placed.`,
+    { expectedTotal: shown.amount, expectedCurrency: shown.currency, ...now, cartId },
   );
 }
 
@@ -765,6 +802,10 @@ export class OrderService {
   private readonly translate: OrdersTranslate | undefined;
   /** The `core` bundle, for the order e-mail's totals and address labels (issue #2457). */
   private readonly translateCore: OrdersTranslate | undefined;
+  private readonly translatePlural: OrdersTranslatePlural | undefined;
+  private readonly orderPageUrl:
+    | ((orderId: string, channelId: string | null, language: string) => Promise<string | null>)
+    | undefined;
   private readonly displayModes: ProductDisplayModePort | undefined;
 
   constructor(
@@ -840,6 +881,10 @@ export class OrderService {
        * (issue #2457). Absent, `email-components`' English or Polish.
        */
       translateCore?: OrdersTranslate;
+      /** This module's bundle by count, for the sentence under the first lines of a long order (issue #3670). */
+      translatePlural?: OrdersTranslatePlural;
+      /** The order's page in the shop it was placed in. Absent, the e-mail has no link to it (issue #3670). */
+      orderPageUrl?: (orderId: string, channelId: string | null, language: string) => Promise<string | null>;
       /**
        * `price_lists`' display mode, by which the order e-mail shows net or gross
        * rows (issue #904). Absent, net.
@@ -883,6 +928,8 @@ export class OrderService {
     this.creditAvailability = paymentDeps?.creditAvailability;
     this.translate = paymentDeps?.translate;
     this.translateCore = paymentDeps?.translateCore;
+    this.translatePlural = paymentDeps?.translatePlural;
+    this.orderPageUrl = paymentDeps?.orderPageUrl;
     this.displayModes = paymentDeps?.displayModes;
     this.log = paymentDeps?.log;
     this.resolveMinOrderValue = paymentDeps?.resolveMinOrderValue;
@@ -1010,6 +1057,32 @@ export class OrderService {
     }
   }
 
+  /**
+   * Where the consumer withdraws from the order (issue #905), `''` for anybody else. When it cannot be
+   * read the e-mail goes out without it, and the log says so.
+   */
+  private async withdrawalAddress(order: Order, language: string): Promise<string> {
+    try {
+      return (await this.neighbours.withdrawalFunction()?.addressForOrder(order.id, language)) ?? '';
+    } catch (error) {
+      this.log?.warn(
+        { orderId: order.id, error: error instanceof Error ? error.message : String(error) },
+        'orders: the confirmation e-mail goes out without the link to the withdrawal form; its address could not be read',
+      );
+      return '';
+    }
+  }
+
+  /** What stands under the first lines of a long order, `null` when the e-mail shows them all (issue #3670). */
+  private async confirmationMoreLines(order: Order, lineCount: number, language: string): Promise<OrderMoreLines | null> {
+    const leftOut = orderLinesLeftOut(lineCount, order.placedByPersonalAccount);
+    if (leftOut === 0) return null;
+    const channelId = order.salesChannelId ?? null;
+    const url = (await this.orderPageUrl?.(order.id, channelId, language)) ?? null;
+    const { translate, translatePlural } = this;
+    return resolveOrderMoreLines(leftOut, language, { translate, translatePlural }, channelId, url);
+  }
+
   private async sendOrderConfirmation(order: Order): Promise<OrderEmailResult> {
     const emailContext = { orderId: order.id, code: 'order_confirmation' };
     if (!this.mailer) return orderEmailNotSent(undefined, emailContext, 'no_transport');
@@ -1054,6 +1127,7 @@ export class OrderService {
             paymentRendererKey: rendererKey,
             transfer,
             shippingRendererKey,
+            withdrawalUrl: await this.withdrawalAddress(order, language),
             subtotal: order.subtotal,
             taxTotal: order.taxTotal,
             discountTotal: order.discountTotal,
@@ -1065,6 +1139,7 @@ export class OrderService {
             deliveryAddress: order.deliveryAddress,
             billingAddress: order.billingAddress,
           },
+          moreLines: await this.confirmationMoreLines(order, items.length, language),
           items: items.map((it) => ({
             productSnapshot: { sku: it.productSnapshot.sku, name: it.productSnapshot.name },
             quantity: it.quantity,
@@ -1156,6 +1231,7 @@ export class OrderService {
           deliveryAddress: order.deliveryAddress,
           billingAddress: order.billingAddress,
         },
+        moreLines: await this.confirmationMoreLines(order, items.length, language),
         items: items.map((it) => ({
           productSnapshot: { sku: it.productSnapshot.sku, name: it.productSnapshot.name },
           quantity: it.quantity,
@@ -3026,6 +3102,17 @@ export class OrderService {
         };
         const { money, currency, appliedPromotionCode, appliedPromotions } =
           await this.computeMonetaryTotals(totalsInput);
+        // Issue #3638 — the buyer's own basket is never ordered at a total its page did not show. A
+        // coupon that took part counts; one that did not is judged by the basket's owner.
+        const couponCode = workingBasketId ? null : (cart.appliedPromotionCode ?? null);
+        if (couponCode !== null && !appliedPromotions.some((ap) => ap.couponId)) {
+          const unusable = await this.neighbours.cartPlacementApply.unusableCoupon(tx, { cartId: cart.id });
+          if (unusable) {
+            couponCartId = cart.id;
+            throw couponRemoved(cart.id, unusable, { total: money.total, currency });
+          }
+        }
+        assertTotalAsShown(req.expectedTotal, { total: money.total, currency }, cart.id);
         const total = Number(money.total);
         // Issue #3575 — an order with nothing to pay is settled here: no adapter is asked, no
         // credit is drawn, and it stands where a payment would have moved it.
@@ -3069,6 +3156,14 @@ export class OrderService {
               })
             : null;
 
+        // Defaulted from the Organization; the buyer may override either at checkout for this order
+        // only. A personal Organization contributes no default (issue #759).
+        const billingCompany = billingCompanyData(
+          org,
+          req,
+          payer ? { name: payer.usable.payerName, taxId: payer.usable.payerTaxId } : null,
+        );
+
         const order = tx.create(Order, {
           id: orderId,
           organizationId: ctx.organizationId,
@@ -3096,15 +3191,10 @@ export class OrderService {
             postalCode: billing.postalCode,
             country: billing.country,
             phone: billing.phone ?? null,
-            // Default the billing company + tax-id from the Organization; the
-            // buyer may override either at checkout for this order only. A
-            // personal Organization contributes no default (issue #759).
-            ...billingCompanyData(
-              org,
-              req,
-              payer ? { name: payer.usable.payerName, taxId: payer.usable.payerTaxId } : null,
-            ),
+            ...billingCompany,
           },
+          placedByPersonalAccount: org.isPersonal,
+          placedWithTaxId: Boolean(billingCompany.taxId),
           // `specs/182-related-payers/` (FR-067) — the payer, as order data.
           ...(payer
             ? {
@@ -3246,8 +3336,19 @@ export class OrderService {
             // Another order took the last use. The buyer reads what the order costs without the promotion.
             if (!(error instanceof HttpError) || error.code !== ERROR_CODES.PROMOTION_USAGE_LIMIT_REACHED) throw error;
             const details = error.details as Record<string, unknown> | undefined;
-            if (details?.['couponCode'] !== undefined) throw error;
-            const now = await this.computeMonetaryTotals(totalsInput);
+            const lostCoupon = couponCode !== null && details?.['couponCode'] === couponCode;
+            const now = await this.computeMonetaryTotals({
+              ...totalsInput,
+              ...(lostCoupon ? { appliedPromotionCode: null } : {}),
+            });
+            if (lostCoupon) {
+              couponCartId = cart.id;
+              throw couponRemoved(
+                cart.id,
+                { code: couponCode, reason: 'usage_limit_reached' },
+                { total: now.money.total, currency: now.currency },
+              );
+            }
             throw new HttpError(error.statusCode, error.code, error.message, {
               ...details,
               total: now.money.total,
@@ -3656,7 +3757,9 @@ export class OrderService {
           this.log?.warn({ err: dropError, cartId }, '[orders] could not take the unusable coupon off the refused cart');
           return null;
         });
-        if (left) throw cartApprovalRequired({ id: cartId, approvalStatus: left.approvalStatus }, true);
+        if (left && left.approvalStatus !== 'not_required') {
+          throw cartApprovalRequired({ id: cartId, approvalStatus: left.approvalStatus }, true);
+        }
       }
       throw error;
     });

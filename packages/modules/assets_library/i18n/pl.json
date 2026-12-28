@@ -166,5 +166,6 @@
   "settingLabels.assets.local.public_url_base.description": "Publiczny prefiks adresów plików, np. CDN. Pusty: budowany z PUBLIC_API_BASE_URL.",
   "module.name": "Biblioteka plików",
   "module.description": "Rejestr magazynów plików (lokalny / S3 / GCS), wgrywanie plików i śledzenie, gdzie są używane.",
-  "module.nonDeactivatableReason": "Magazyn mediów. Zdjęcia produktów, media CMS i pliki w e-mailach — wszystko pochodzi stąd, a „nie chcemy plików” nie jest decyzją biznesową."
+  "module.nonDeactivatableReason": "Magazyn mediów. Zdjęcia produktów, media CMS i pliki w e-mailach — wszystko pochodzi stąd, a „nie chcemy plików” nie jest decyzją biznesową.",
+  "assetReferences.administrator": "Administrator „{name}”"
 }

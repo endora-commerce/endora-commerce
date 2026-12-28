@@ -40,6 +40,14 @@ export function registerCmsAssetReferences(
   registry.register(cmsAssetReferenceDescriptor(emFactory));
 }
 
+/** The sentence of this module's bundle for each row kind of the scan. */
+const MESSAGE_KEYS: Readonly<Record<string, string>> = {
+  cms_page: 'assetReferences.page',
+  cms_page_share_image: 'assetReferences.pageSharingImage',
+  cms_block: 'assetReferences.block',
+  cms_template: 'assetReferences.template',
+};
+
 function cmsAssetReferenceDescriptor(
   emFactory: () => EntityManager,
 ): AssetReferenceDescriptor {
@@ -89,7 +97,14 @@ function cmsAssetReferenceDescriptor(
               : r.kind === 'cms_block'
               ? `CMS block "${r.name}"`
               : `CMS template "${r.name}"`;
-        return { assetId: r.asset_id, kind: 'cms_body_embed', entityId: r.id, label };
+        const key = MESSAGE_KEYS[r.kind];
+        return {
+          assetId: r.asset_id,
+          kind: 'cms_body_embed',
+          entityId: r.id,
+          label,
+          ...(key ? { message: { key, params: { name: r.name } } } : {}),
+        };
       });
     },
   };

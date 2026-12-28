@@ -26,9 +26,21 @@ describe('CartCouponCheck', () => {
     ['no live promotion', null, 'invalid_code'],
     ['one that ended', { validUntil: new Date('2020-01-01') }, 'expired'],
     ['one that has not started', { validFrom: new Date('2999-01-01') }, 'expired'],
+    ['one its channel does not offer', { refusal: 'wrong_channel' }, 'wrong_channel'],
+    ['one used up', { refusal: 'usage_limit_reached' }, 'usage_limit_reached'],
     ['a minimum above the gross', { minCartSubtotal: '123.01' }, 'below_min_spend'],
   ] as const)('drops a code of %s', async (_name, promotion, reason) => {
     expect(await harness(promotion as never).check.dropped(cart, [LINE])).toEqual({ code: 'SPRING', reason });
+  });
+
+  it('asks for the buyer whose usage counts: the payer’s organization on its terms, the cart’s own account and channel', async () => {
+    const { check, resolveByCode } = harness({ refusal: null });
+    const own = { ...cart, customerAccountId: 'customer-1', salesChannelId: 'channel-1' };
+    const buyer = { customerAccountId: 'customer-1', salesChannelId: 'channel-1' };
+    expect(await check.dropped(own, [LINE])).toBeNull();
+    expect(resolveByCode).toHaveBeenLastCalledWith('SPRING', { ...buyer, organizationId: 'org-1' });
+    await check.dropped({ ...own, buyingForTerms: 'payer', buyingForOrganizationId: 'payer-1' }, [LINE]);
+    expect(resolveByCode).toHaveBeenLastCalledWith('SPRING', { ...buyer, organizationId: 'payer-1' });
   });
 
   it('compares the minimum with the gross, at rates it reads for the payer whose terms apply', async () => {
