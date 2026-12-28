@@ -315,6 +315,7 @@ describe('Quick-order Excel import + build', () => {
           reason: 'below_minimum',
           kind: 'pieces',
           minimum: 10,
+          message: 'Below the minimum (10 pcs)',
         },
       ]);
       // The wire shape is the contract's: parsing strips nothing. `packagingUnitName`
@@ -396,7 +397,7 @@ describe('Quick-order Excel import + build', () => {
         expect(quickOrderBuildResponseSchema.parse(body.data)).toEqual(body.data);
         expect(body.data.addedCount, cause).toBe(1);
         expect(body.data.rejected, cause).toEqual([
-          { index: 1, productId, variantId: null, quantity: 5, reason: 'product_not_found' },
+          { index: 1, productId, variantId: null, quantity: 5, reason: 'product_not_found', message: 'Product not found' },
         ]);
         for (const name of [H.nameEn, H.namePl, G.nameEn, G.namePl, X.nameEn, X.namePl]) {
           expect(res.body, cause).not.toContain(name);
@@ -434,22 +435,34 @@ describe('Quick-order Excel import + build', () => {
     });
 
     it.each([
-      ['sold on request only', () => Q, ERROR_CODES.CART_PRODUCT_QUOTE_ONLY],
-      ['without a price', () => P, ERROR_CODES.CART_PRODUCT_UNPRICED],
+      [
+        'sold on request only',
+        () => Q,
+        ERROR_CODES.CART_PRODUCT_QUOTE_ONLY,
+        'Ten produkt jest sprzedawany wyłącznie na zapytanie, dlatego nie można dodać go do koszyka. Wyślij zapytanie ofertowe.',
+      ],
+      [
+        'without a price',
+        () => P,
+        ERROR_CODES.CART_PRODUCT_UNPRICED,
+        'Ten produkt nie ma ceny, dlatego nie można dodać go do koszyka.',
+      ],
     ] as const)(
       'US1 #5 — a line %s is reported refused with its code, and the lines around it are added [SC-003]',
-      async (_case, product, code) => {
-        const res = await build([
+      async (_case, product, code, message) => {
+        const lines = [
           { productId: D.id, quantity: 1 },
           { productId: product().id, quantity: 1 },
           { productId: A.id, quantity: 10 },
-        ]);
+        ];
+        // Issue #2143 — worded as the refusal of the same product added alone, by the code's owner.
+        const res = await build(lines, 'pl');
         expect(res.statusCode, res.body).toBe(200);
         const body = res.json() as BuildBody;
         expect(quickOrderBuildResponseSchema.parse(body.data)).toEqual(body.data);
         expect(body.data.addedCount).toBe(2);
         expect(body.data.rejected).toEqual([
-          { index: 1, productId: product().id, variantId: null, quantity: 1, reason: 'refused', code },
+          { index: 1, productId: product().id, variantId: null, quantity: 1, reason: 'refused', code, message },
         ]);
         expect([...(await fixtureLines())].sort()).toEqual([[A.id, 10], [D.id, 1]].sort());
       },

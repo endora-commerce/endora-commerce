@@ -124,6 +124,8 @@ export interface CartSummary {
       | 'composite_product';
     /** Feature 155 — the minimum a `below_minimum` line missed. */
     minimum?: number;
+    /** Issue #2143 — the reason worded by the backend. */
+    message?: string;
   }>;
   /** Feature 027 — set when GET silently dropped a previously-valid coupon. */
   couponDroppedThisRead?: { code: string; reason: string } | null;

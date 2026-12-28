@@ -54,6 +54,22 @@ describe('CartDroppedLinesBanner — SSR rendering', () => {
     expect(html).toContain('out of stock');
   });
 
+  it('words a reason it knows itself, and one it does not know with the backend’s sentence (#2143)', () => {
+    const line = { productId: '00000000-0000-4000-8000-000000000103', productName: 'Copper pipe' };
+    const html = renderToString(
+      <CartDroppedLinesBanner
+        droppedLines={[
+          { ...line, reason: 'out_of_stock', message: 'Brak w magazynie' },
+          { ...line, reason: 'recalled' as 'out_of_stock', message: 'Wycofany przez producenta' },
+        ]}
+        strings={STRINGS}
+      />,
+    );
+    expect(html).toContain('out of stock');
+    expect(html).not.toContain('Brak w magazynie');
+    expect(html).toContain('Wycofany przez producenta');
+  });
+
   it('renders the no_price_in_customer_list reason label', () => {
     const html = renderToString(
       <CartDroppedLinesBanner
