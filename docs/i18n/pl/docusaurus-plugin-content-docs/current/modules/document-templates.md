@@ -73,8 +73,10 @@ PDF otwiera się w oknie nad edytorem; **Otwórz w nowej karcie** pokazuje go w 
 przeglądarki.
 
 **Ustawienia strony** (korzeń drzewa) określają rozmiar strony (A4 lub Letter), orientację
-(automatyczną — poziomą od trzech porównywanych produktów — pionową lub poziomą), marginesy, bazowy
-rozmiar czcionki, opcjonalny powtarzany tekst nagłówka i stopki oraz numery stron.
+(automatyczną — poziomą od trzech porównywanych produktów — pionową lub poziomą), marginesy (od 0 do 144 pkt),
+bazowy rozmiar czcionki (od 6 do 18), opcjonalny powtarzany tekst nagłówka i stopki oraz numery stron.
+Edytor pokazuje dozwolone wartości liczby obok jej nazwy; zapis z inną wartością jest odrzucany, a
+komunikat podaje pole i te wartości.
 
 **Pola korespondencji** to symbole wpisywane w tekst, np. `{{date}}` albo `{{customerName}}`,
 zastępowane podczas generowania PDF. Edytor wyświetla pola korespondencji danego typu dokumentu;
