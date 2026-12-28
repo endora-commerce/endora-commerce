@@ -32,4 +32,15 @@ describe('return_case.corrective_invoice.record audit state', () => {
     const keys = await recordedKeys({ returnCaseId: 'case-1', refundId: 'refund-1', next: { outcome: 'failed' }, trigger: 'operator' });
     expect(keys.filter((key) => !RETURN_CASE_AUDIT_KEYS.has(key))).toEqual([]);
   });
+
+  it('records the document that replaced the correction, under allowlisted keys (#3412)', async () => {
+    const keys = await recordedKeys({
+      returnCaseId: 'case-1',
+      refundId: 'refund-1',
+      next: { outcome: 'replaced', document: { number: 'KOR/7', date: '2026-12-20' } },
+      trigger: 'operator',
+    });
+    expect(keys).toEqual(expect.arrayContaining(['replacedByNumber', 'replacedByDate']));
+    expect(keys.filter((key) => !RETURN_CASE_AUDIT_KEYS.has(key))).toEqual([]);
+  });
 });

@@ -163,7 +163,6 @@ import { returnableAtPurchase } from './returnable-at-purchase.js';
 import { discountedDelivery, orderAmountRows, orderSummaryNumbers, orderTotalsMoney } from './order-money.js';
 import { apiKeyPlacementAuditState, placeAuditState, placeOnBehalfAuditState } from './order-audit-state.js';
 import { makeOrderPlaceCommand, orderPlaceOrigin } from '../commands/order-place.command.js';
-import type { InvoicePlacementApplyPort } from '@endora-commerce/mod-invoices/ports';
 import type { PaymentPlacementApplyPort } from '../../ports/index.js';
 import type { CreditLimitPort } from '@endora-commerce/mod-credit-limits/ports';
 import type { PromotionUsageFinalizer } from '@endora-commerce/mod-promotions/ports';
@@ -177,7 +176,6 @@ export type {
   CartPlacementApplyPort,
   CreditLimitPort,
   InventoryReservationApplyPort,
-  InvoicePlacementApplyPort,
   PaymentPlacementApplyPort,
   PromotionUsageFinalizer,
 };
@@ -227,7 +225,6 @@ import {
   type OrganizationMethodChoice,
 } from './organization-method-allow-list-gate.js';
 import { loadArrangedOrderLines } from './order-line-order.js';
-import { toOrderItemRecord, toOrderRecord } from './order-read-port.js';
 import type { OrdersTranslate } from '../orders-prose.js';
 
 
@@ -405,18 +402,6 @@ export interface OrderServiceNeighbourPorts {
    * re-opened to serve a read (D-169).
    */
   readonly cartRead: CartReadPort;
-  /**
-   * The proforma placement opens — `null` when `invoices` is not effectively
-   * present (feature 080, T048).
-   *
-   * An accessor rather than a field, and for the same reason `inventory` above
-   * is one: the module is switchable, this module is not, so the edge is
-   * declared `degrades-without` and placement asks before it calls. With
-   * invoicing off no proforma is opened and nothing else about the order
-   * changes — which is what `invoices.enabled`'s own description promises an
-   * operator, and what this module did not do while it wrote the row itself.
-   */
-  readonly invoicePlacementApply: () => InvoicePlacementApplyPort | null;
   /** `invoices`' transfer details for the confirmation e-mail; `null` while that module is off. */
   readonly orderTransferDetails: () => OrderTransferDetailsPort | null;
   /**
@@ -982,7 +967,9 @@ export class OrderService {
   private async confirmationTransferDetails(order: Order): Promise<OrderTransferDetails | null> {
     if (!orderAwaitsTransfer(order)) return null;
     try {
-      return (await this.neighbours.orderTransferDetails()?.forOrder(order)) ?? { kind: 'sent_by_shop' };
+      // Issue #3448 — `placed`: a proforma the shop issues by itself is issued before the e-mail names it.
+      const details = this.neighbours.orderTransferDetails();
+      return (await details?.forOrder(order, { placed: true })) ?? { kind: 'sent_by_shop' };
     } catch {
       return { kind: 'sent_by_shop' };
     }
@@ -2006,7 +1993,8 @@ export class OrderService {
    * order: the quotes' advisory locks, in id order (only for a basket that
    * relies on a quote), then the `stock_levels` row locks
    * (`lockStockForPlacement`), then the business-id sequence and its own
-   * rows. A share that closes a quote takes the same advisory lock
+   * rows, then the row of the basket's cart (`closeForOrder`, issue #3526), and
+   * after it the payment and the credit reservation. A share that closes a quote takes the same advisory lock
    * (`lockForSupersession`) and only then the quote rows, which placement never
    * locks. An ordinary basket never takes an advisory lock, and no placement
    * takes one after a row lock, so no transaction waits for an advisory lock
@@ -2379,7 +2367,7 @@ export class OrderService {
           : await this.neighbours.cartPlacementApply.readActiveForPlacement(tx, basketCtx);
         const cart = basket?.cart ?? null;
         const items = basket?.items ?? [];
-        if (!cart || items.length === 0) {
+        if (!basket || !cart || items.length === 0) {
           throw new HttpError(409, ERROR_CODES.CART_EMPTY, 'Cart is empty.');
         }
         assertCartOfOrganization(cart, ctx.organizationId);
@@ -3271,6 +3259,23 @@ export class OrderService {
         }
         await tx.flush();
 
+        // Close the cart, before the payment and everything after it that may have
+        // an effect outside the database (issue #3526). `carts` locks it and
+        // compares it with `basket`, which this order was allowed and priced on: a
+        // changed cart is refused with 409 while nothing has been started, and a
+        // second order from the same cart waits here and is refused in turn. A
+        // line added meanwhile moves to the buyer's next cart.
+        //
+        // Written by `carts`, on **this** transaction, and held by
+        // `carts_completed_order_fk` (`carts.completed_order_id` -> `orders.id`,
+        // `on delete set null`): the pointer cannot be written before the order
+        // exists, and a second transaction would commit the completion for a
+        // placement that then failed — which is the property
+        // `test/integration/orders/place-order-failure-preserves-cart.test.ts`
+        // asserts. Not a `cartWritePort` call: that port opens its own
+        // transaction, and this one may not.
+        await this.neighbours.cartPlacementApply.closeForOrder(tx, { judged: basket, orderId: order.id });
+
         // Inside the placement transaction, and required to be: `payments_order_fk`
         // (`on delete restrict`) means this row cannot exist before the order does,
         // and the order does not commit until this method returns. See the import.
@@ -3423,61 +3428,6 @@ export class OrderService {
           await this.neighbours.paymentPlacementApply.markDeferred(tx, { paymentId: payment.id });
         }
 
-        // Kick off the proforma — status stays `pending` for the unit test that
-        // hits the "not ready" contract; fixtures transition it to `ready` for
-        // the download test.
-        //
-        // Written by `invoices`, on **this** transaction, for the reason the
-        // `payments` note above gives about `invoices_order_fk` (feature 080,
-        // T048; D-169). The constraint is untouched — a foreign key needs the
-        // table and never the class — and what moved is the statement, to the
-        // module that owns the table.
-        //
-        // **Presence is decided here, and the call is skipped whole.** `invoices`
-        // is switchable and this module is not, so the edge is declared
-        // `degrades-without` with `whenAbsent: 'an order is placed without a
-        // proforma document'`, and this is the check that declaration obliges.
-        // Until it existed, an operator who switched invoicing off went on having
-        // a row written into `invoices`' own table by every placement — the shape
-        // issue #188 names, one table over — while `invoices.enabled`'s
-        // description promised them the opposite.
-        const invoicePlacement = this.neighbours.invoicePlacementApply();
-        if (invoicePlacement !== null) {
-          await invoicePlacement.createProformaForOrder(tx, {
-            orderId: order.id,
-            currency,
-            total: money.total,
-            // Issue #904 — an order has one proforma, so this one lists what the
-            // order charges, the delivery and the surcharge at each of their rates.
-            contents: { order: toOrderRecord(order), items: orderItems.map(toOrderItemRecord) },
-          });
-        }
-
-        // Clear cart — the cart produced an Order, so its lifecycle terminates
-        // in `completed` per feature 027's renamed status vocabulary. Also
-        // release the anonymous-cart token (always null on an authenticated
-        // checkout today, but defensively cleared for future edge cases
-        // where a customer might check out from an anon-derived cart that
-        // still carries the token).
-        // Written by `carts`, on **this** transaction, and held by
-        // `carts_completed_order_fk` (`carts.completed_order_id` -> `orders.id`,
-        // `on delete set null`): the pointer cannot be written before the order
-        // exists, and a second transaction would commit the completion for a
-        // placement that then failed — which is the property
-        // `test/integration/orders/place-order-failure-preserves-cart.test.ts`
-        // asserts. The cart-side column is the direction that forces that;
-        // `orders.cart_id` would have been satisfiable by a split.
-        //
-        // It was four statements written here against `carts`' two tables until
-        // feature 080's T048. The transaction is unchanged and so is the
-        // constraint — a foreign key needs the table and never the class (D-169)
-        // — and what moved is the statements, to the module that owns them. Not a
-        // `cartWritePort` call even now: that port opens its own transaction, and
-        // this one may not.
-        await this.neighbours.cartPlacementApply.completeForOrder(tx, {
-          cartId: cart.id,
-          orderId: order.id,
-        });
         await tx.flush();
 
         const occurredAt = new Date().toISOString();

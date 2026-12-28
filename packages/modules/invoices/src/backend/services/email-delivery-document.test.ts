@@ -57,6 +57,7 @@ function deps(sender: TransactionalEmailSender): InvoiceEmailDispatchDeps {
     documents: {
       render: async () => ({ bytes: Buffer.from('%PDF-fake') }),
     } as unknown as InvoiceEmailDispatchDeps['documents'],
+    renderDebitNote: async () => Buffer.alloc(0),
     settingsService: {
       async get<T>(code: string, _channel: string | null, schema: z.ZodType<T>): Promise<T> {
         return schema.parse(PLATFORM_WIDE[code]);

@@ -31,6 +31,7 @@ describe('customerMessageFor', () => {
       return_submitted: 'return_guest_submitted',
       return_comment_added: 'return_guest_comment_added',
       return_status_entered: 'return_guest_status_entered',
+      return_settled: 'return_guest_settled',
       return_authorized: 'return_guest_authorized',
       return_rejected: 'return_guest_rejected',
     });

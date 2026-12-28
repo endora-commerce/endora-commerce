@@ -180,6 +180,7 @@ export class NewsletterSubscriberAdminService {
         code: record.code,
         type: record.type,
         language: record.language,
+        salesChannelId: record.salesChannelId ?? null,
         grantedAt: record.grantedAt.toISOString(),
         withdrawnAt: record.withdrawnAt?.toISOString() ?? null,
       }));
@@ -194,6 +195,7 @@ export class NewsletterSubscriberAdminService {
           r.unsubscribeReason ?? '',
           JSON.stringify(r.customFields),
           JSON.stringify(consents),
+          r.language ?? '',
         ]
           .map((v) => csvCell(String(v)))
           .join(','),
@@ -224,6 +226,7 @@ export class NewsletterSubscriberAdminService {
       customerAccountId: s.customerAccountId ?? null,
       verifiedBy: await this.links.verifiedBy(s),
       customFields: s.customFields,
+      language: s.language ?? null,
       confirmedAt: s.confirmedAt?.toISOString() ?? null,
       unsubscribedAt: s.unsubscribedAt?.toISOString() ?? null,
       unsubscribeReason: s.unsubscribeReason ?? null,
@@ -244,6 +247,7 @@ function toConsentRecord(record: NewsletterSubscriberConsent): SubscriberConsent
     type: record.type,
     text: record.text,
     language: record.language,
+    salesChannelId: record.salesChannelId ?? null,
     grantedAt: record.grantedAt.toISOString(),
     source: record.source,
     withdrawnAt: record.withdrawnAt?.toISOString() ?? null,

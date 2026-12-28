@@ -31,7 +31,7 @@ import {
 } from './saved-list-views.js';
 import { twoDecimalAmount } from './money-input.js';
 import { lineQuantitySchema, REQUEST_LINE_ITEMS_MAX } from './line-bounds.js';
-import { vatSummaryRowSchema } from './invoices.js';
+import { invoiceKindSchema, vatSummaryRowSchema } from './invoices.js';
 import { payerCommercialTermsSchema } from './related-payers.js';
 import type { AggregateCommandOptions, CustomFieldMerge } from './aggregate-ports.js';
 import type { EntityExtensionReadOptions, WithEntityExtensions } from './entity-extensions.js';
@@ -2298,7 +2298,7 @@ export interface OrderCommandPort {
    * basket (`options.workingBasketId`, else their active basket of the order's
    * channel), as the buyer checkout `POST /api/v1/orders` does: one Command,
    * one transaction, with the same stock allocation, credit reservation,
-   * promotion usage, payment row, proforma, `order.place` command hooks,
+   * promotion usage, payment row, `order.place` command hooks,
    * announcements and confirmation e-mail (`specs/186-aggregate-ports/` US11,
    * issue #1887). Supersedes `OrderPlacementPort.placeOrder`.
    *
@@ -2427,7 +2427,8 @@ export const paidOrderDetailSchema = paidOrderSummarySchema.extend({
   payer: orderPayerSchema,
   deliveryMethodName: z.string(),
   /** The order's invoice documents, downloadable through the paid-order route. */
-  invoices: z.array(z.object({ id: uuidSchema, number: z.string() })),
+  /** `kind` names a correction as one (issue #3284). Optional on the wire, so an older producer still parses. */
+  invoices: z.array(z.object({ id: uuidSchema, number: z.string(), kind: invoiceKindSchema.optional() })),
 });
 export type PaidOrderDetail = z.infer<typeof paidOrderDetailSchema>;
 

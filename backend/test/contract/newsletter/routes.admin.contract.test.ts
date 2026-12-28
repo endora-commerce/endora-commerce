@@ -230,6 +230,28 @@ describe('Newsletter admin subscribers — consents (feature 196)', () => {
     expect(Date.parse(read.consents[0]!.grantedAt)).toBeGreaterThan(Date.parse(read.consents[1]!.grantedAt));
   });
 
+  it("keeps the channel and the language an operator names, and refuses ones the platform does not have (issue #3176)", async () => {
+    const address = email('channel');
+    const [channel] = (await h.em().getConnection().execute(`select id from sales_channels limit 1`)) as Array<{ id: string }>;
+    const body = { email: address, source: 'admin', consents: ['newsletter_marketing'] };
+    const post = (payload: Record<string, unknown>) => h.app.inject({ method: 'POST', url: SUBSCRIBERS, cookies: ADMIN, payload });
+    for (const [payload, path] of [
+      [{ ...body, salesChannelId: '31760000-0000-4000-8000-0000000000ff' }, 'salesChannelId'],
+      [{ ...body, language: 'xx-XX' }, 'language'],
+    ] as const) {
+      const refused = await post(payload);
+      expect(refused.statusCode, refused.body).toBe(422);
+      expect(refused.body).toContain(`"path":"${path}"`);
+    }
+    const created = await post({ ...body, salesChannelId: channel!.id, language: 'pl-PL' });
+    expect(created.statusCode, created.body).toBe(201);
+    const [row] = (await h.em().getConnection().execute(`select id from newsletter_subscribers where email = ?`, [address])) as Array<{ id: string }>;
+    expect(await detail(row!.id)).toMatchObject({ language: 'pl-PL', consents: [{ salesChannelId: channel!.id }] });
+    const csv = await h.app.inject({ method: 'GET', url: `${SUBSCRIBERS}/export?q=${encodeURIComponent(address)}`, cookies: ADMIN });
+    expect(csv.body.trim().split('\n')[1]).toMatch(/,pl-PL$/);
+    expect(csv.body).toContain(channel!.id);
+  });
+
   it('says a pre-feature consent was recorded without itemised text, inventing no record (US4-2)', async () => {
     const address = email('legacy');
     const [row] = (await h.em().getConnection().execute(
@@ -272,8 +294,8 @@ describe('Newsletter admin subscribers — consents (feature 196)', () => {
     const all = await h.app.inject({ method: 'GET', url: `${SUBSCRIBERS}/export?q=${encodeURIComponent(holder)}`, cookies: ADMIN });
     const [header, line] = all.body.trim().split('\n');
     expect(header!.split(',')).toEqual([...NEWSLETTER_SUBSCRIBER_CSV_COLUMNS]);
-    // The last cell is the JSON array, quoted by the CSV escaping.
-    const cell = line!.slice(line!.lastIndexOf(',"[') + 2, -1).replace(/""/g, '"');
+    // The JSON array, quoted by the CSV escaping; the language is the last cell.
+    const cell = line!.slice(line!.lastIndexOf(',"[') + 2, line!.lastIndexOf('",')).replace(/""/g, '"');
     const entries = JSON.parse(cell) as unknown[];
     expect(entries).toHaveLength(1);
     expect(subscriberConsentCsvEntrySchema.parse(entries[0])).toMatchObject({ code: 'newsletter_marketing', withdrawnAt: null });

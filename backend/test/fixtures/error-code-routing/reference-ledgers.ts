@@ -190,6 +190,18 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'invoiced: there is no sale left to document. The noun is the invoice, which `invoices` ' +
       'owns, and `invoices` raises it; the automatic issuance skips the order and logs the code.',
   },
+  PROFORMA_ALREADY_ISSUED: {
+    to: 'invoices',
+    reason:
+      'Minted by issue #3448 for a proforma asked for an order that has one. The sentence names the ' +
+      'issued number. Before it, the request answered VERSION_CONFLICT, as a second VAT invoice does.',
+  },
+  PROFORMA_ORDER_CANCELLED: {
+    to: 'invoices',
+    reason:
+      'Minted by issue #3448 for a proforma asked for a cancelled order: there is nothing to pay. ' +
+      'Before it, such a request was answered with a document.',
+  },
   INVOICE_RETURN_UNFINISHED: {
     to: 'invoices',
     reason:
@@ -1557,6 +1569,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
     reason:
       'Minted by issue #3395 for a refund that expects to pay out another amount than the customer has ' +
       'paid of a return, while the rest lowers a debt on a credit limit. New with the code: the field is new.',
+  },
+  RETURN_CORRECTION_WAIVER_REFUSED: {
+    to: 'returns',
+    reason:
+      'Minted by issue #3412 for a return that cannot go without its corrective invoice: finished ' +
+      'without it, or given a document that replaces it (tokens say why not). New with the code: ' +
+      'neither existed before.',
   },
   RETURN_REFUND_STATEMENT_REFUSED: {
     to: 'returns',
@@ -3481,6 +3500,12 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'with an English literal the envelope never replaces: ' +
       'cancelling a campaign that is no longer a draft or scheduled; the status travels in `details`.',
   },
+  NEWSLETTER_CAMPAIGN_NOT_SENDABLE: {
+    to: 'newsletter',
+    reason:
+      'Minted by issue #3545 with the check itself: sending or scheduling a campaign that is no longer ' +
+      'a draft or scheduled; the status travels in `details`.',
+  },
   NEWSLETTER_PROVIDER_NOT_CONFIGURED: {
     to: 'newsletter',
     reason:
@@ -3659,6 +3684,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'for the category row lock or one of its key locks, held by another save of the same category ' +
       'or key. The noun is a category URL key, a `catalog` row; the one raise site is the category ' +
       'key writer.',
+  },
+  CATALOG_LISTING_TIMED_OUT: {
+    to: 'catalog',
+    reason:
+      'Minted by issue #3576 for a product listing, or its filter counts, that reached the 5 s ' +
+      'statement time limit; it was `500 INTERNAL`. The noun is the product listing, a `catalog` ' +
+      'read; the one raise site is `CatalogQueryService`.',
   },
   PRODUCT_URL_KEYS_BUSY: {
     to: 'catalog',

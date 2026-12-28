@@ -104,6 +104,7 @@ describe('newsletter campaign dispatch (US2)', () => {
     void e;
 
     const campaign = em.create(NewsletterCampaign, {
+      status: 'sending',
       name: 'Promo blast',
       subject: 'Hi {{var subscriber.email}}',
       content: textTree('Deals inside'),
@@ -130,6 +131,51 @@ describe('newsletter campaign dispatch (US2)', () => {
     expect(provider.sent.every((m) => m.headers?.['List-Unsubscribe-Post'] === 'List-Unsubscribe=One-Click')).toBe(true);
   });
 
+  describe('which campaign a plan job may send (issue #3545)', () => {
+    /** A campaign to one new subscriber, as it was left by what happened to it. */
+    async function campaignWith(state: { status: 'draft' | 'scheduled' | 'cancelled' | 'sent' | 'partially_failed' | 'failed'; dispatchJobId: string | null }) {
+      const em = db.em();
+      const tag = em.create(NewsletterTag, { code: 'plan-job', name: 'Plan job' });
+      const reader = em.create(NewsletterSubscriber, { email: 'plan-job@x.test', status: 'active' });
+      await em.flush();
+      em.create(NewsletterSubscriberTag, { subscriberId: reader.id, tagId: tag.id });
+      const campaign = em.create(NewsletterCampaign, {
+        name: 'C', subject: 'S', content: textTree('B'), language: 'en-US', targetType: 'tag', targetTagIds: [tag.id], ...state,
+      });
+      await em.flush();
+      return campaign.id;
+    }
+
+    it.each(['draft', 'cancelled', 'sent', 'partially_failed', 'failed'] as const)('none that is %s, and its status stays', async (status) => {
+      const id = await campaignWith({ status, dispatchJobId: 'job-1' });
+      expect(await service.planCampaign(id, 'job-1')).toEqual([]);
+      expect(await db.em().count(NewsletterSendRecord, { campaignId: id })).toBe(0);
+      expect(await statusOf(id)).toBe(status);
+    });
+
+    it('only the job the campaign names', async () => {
+      const id = await campaignWith({ status: 'scheduled', dispatchJobId: 'second' });
+      expect(await service.planCampaign(id, 'first')).toEqual([]);
+      expect(await statusOf(id)).toBe('scheduled');
+      expect(await service.planCampaign(id, 'second')).toHaveLength(1);
+      expect(await statusOf(id)).toBe('sending');
+    });
+
+    it('any job where the campaign names none', async () => {
+      const id = await campaignWith({ status: 'scheduled', dispatchJobId: null });
+      expect(await service.planCampaign(id, '17')).toHaveLength(1);
+    });
+
+    it('the same job again while the campaign is being sent, which finishes an interrupted plan', async () => {
+      const id = await campaignWith({ status: 'scheduled', dispatchJobId: 'job-1' });
+      const records = await service.planCampaign(id, 'job-1');
+      expect(await service.planCampaign(id, 'job-1')).toEqual(records);
+      expect(await service.sendRecord(records[0]!, id)).toBe('sent');
+      expect(await service.planCampaign(id, 'job-1')).toEqual([]);
+      expect(await statusOf(id)).toBe('sent');
+    });
+  });
+
   /** A campaign to `emails`, planned: every recipient is queued and nobody has been sent anything. */
   async function planned(emails: string[]) {
     const em = db.em();
@@ -138,6 +184,7 @@ describe('newsletter campaign dispatch (US2)', () => {
     await em.flush();
     for (const s of subscribers) em.create(NewsletterSubscriberTag, { subscriberId: s.id, tagId: tag.id });
     const campaign = em.create(NewsletterCampaign, {
+      status: 'sending',
       name: 'Recheck', subject: 'Hi', content: textTree('Deals'), language: 'en-US', targetType: 'tag', targetTagIds: [tag.id],
     });
     await em.flush();
@@ -349,6 +396,7 @@ describe('newsletter campaign dispatch (US2)', () => {
     await em.flush();
     em.create(NewsletterSubscriberTag, { subscriberId: a.id, tagId: tag.id });
     const campaign = em.create(NewsletterCampaign, {
+      status: 'sending',
       name: 'C',
       subject: 'S',
       content: {
@@ -397,6 +445,7 @@ describe('newsletter campaign dispatch (US2)', () => {
     await em.flush();
     for (const reader of readers) em.create(NewsletterSubscriberTag, { subscriberId: reader.id, tagId: tag.id });
     const campaign = em.create(NewsletterCampaign, {
+      status: 'sending',
       name: 'C',
       subject: 'S',
       content: { root: { props: {} }, content: [{ type: 'catalog.EmailProductCard', props: { id: 'p', productId: 'p1', productSlug: 'drill', href: '', ctaLabel: 'View' } }], zones: {} },
@@ -436,6 +485,7 @@ describe('newsletter campaign dispatch (US2)', () => {
     await em.flush();
     for (const reader of readers) em.create(NewsletterSubscriberTag, { subscriberId: reader.id, tagId: tag.id });
     const campaign = em.create(NewsletterCampaign, {
+      status: 'sending',
       name: 'C',
       subject: 'S',
       content: { root: { props: {} }, content: [{ type: 'catalog.EmailProductCard', props: { id: 'p', productId: 'p1', productSlug: 'drill', href: '', ctaLabel: 'View' } }], zones: {} },
@@ -460,6 +510,7 @@ describe('newsletter campaign dispatch (US2)', () => {
     await em.flush();
     em.create(NewsletterSubscriberTag, { subscriberId: a.id, tagId: tag.id });
     const campaign = em.create(NewsletterCampaign, {
+      status: 'sending',
       name: 'C',
       subject: 'S',
       content: textTree('B'),
@@ -492,6 +543,7 @@ describe('newsletter campaign dispatch (US2)', () => {
     await em.flush();
     em.create(NewsletterSubscriberTag, { subscriberId: a.id, tagId: tag.id });
     const campaign = em.create(NewsletterCampaign, {
+      status: 'sending',
       name: 'Tracked',
       subject: 'S',
       content: buttonTree(DEAL),
@@ -579,6 +631,7 @@ describe('newsletter campaign dispatch (US2)', () => {
       await em.flush();
       for (const s of subscribers) em.create(NewsletterSubscriberTag, { subscriberId: s.id, tagId: tag.id });
       const campaign = em.create(NewsletterCampaign, {
+        status: 'sending',
         name: 'Outcome',
         subject: 'S',
         content: textTree('B'),

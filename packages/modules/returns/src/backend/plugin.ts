@@ -26,6 +26,7 @@ import { ReturnStatusGraphService } from './services/return-status-graph-service
 import { ReturnTransitionService } from './services/return-transition-service.js';
 import { ReturnCaseService, organizationWasConsumerAt } from './services/return-case-service.js';
 import { ReturnCaseScope } from './services/return-case-scope.js';
+import { createDebitNoteEmail } from './services/debit-note-email.js';
 import type { VatInvoiceIssuer } from './services/order-invoiced.js';
 import { ReturnCommentService } from './services/return-comment-service.js';
 import type { SettlementAttempts } from './services/settlement-attempts.js';
@@ -319,6 +320,7 @@ export function returnsModule(
     ...(options.enqueueNotification ? { enqueueNotification: options.enqueueNotification } : {}),
   });
 
+  const emailDebitNote = createDebitNoteEmail({ debitNote: options.debitNote, orderContext, scope: caseScope });
   const settlementService = new ReturnSettlementService({
     emFactory,
     events: eventBus,
@@ -336,6 +338,7 @@ export function returnsModule(
     commandBus: options.commandBus,
     debitNote: options.debitNote,
     debitNoteAvailable: options.debitNoteAvailable,
+    emailDebitNote,
   });
   const consentService = new ReturnConsentService({ commandBus: options.commandBus, graphService });
   // Issue #2787 — the refused-parcel mark, a Command of its own.
@@ -357,6 +360,7 @@ export function returnsModule(
     commandBus: options.commandBus,
     debitNote: options.debitNote,
     available: options.debitNoteAvailable,
+    emailDebitNote,
     resolveTimeZone,
   });
 

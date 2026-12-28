@@ -18,7 +18,7 @@
 //
 // A hook registered on `beforeCommit` runs inside the placement's transaction,
 // **last**: after the order, its lines, the stock allocation, the credit
-// reservation, the promotion usage rows, the payment row, the proforma and the
+// reservation, the promotion usage rows, the payment row and the
 // cart's completion are written. Throwing an `HttpError` (`CommandHookRefusal`)
 // rolls all of it back, and the caller receives that status, code and details.
 //

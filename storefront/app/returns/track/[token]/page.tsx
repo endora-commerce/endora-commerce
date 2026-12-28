@@ -15,6 +15,7 @@ import { getServerContext } from '../../../../lib/server-context';
 import { CartSubmitButton } from '../../../../components/CartSubmitButton';
 import { FilePicker } from '../../../../components/returns/FilePicker';
 import { CaseConversation, CaseFiles, CaseItems, CasePurchaseContact } from '../../../../components/returns/CaseSections';
+import { CaseSettlement } from '../../../../components/returns/CaseSettlement';
 
 /** Not indexed (FR-011); `Referrer-Policy: no-referrer` and `X-Robots-Tag` come from `next.config.js` (F-5). */
 export const metadata: Metadata = { robots: { index: false, follow: false } };
@@ -102,6 +103,8 @@ export default async function TrackedComplaintPage({
           </LocalizedLink>
         </p>
       ) : null}
+
+      {rc.resolutionType ? <CaseSettlement resolution={rc.resolutionType} t={t} /> : null}
 
       <section className="b2b-stacked__card">
         <h2>{t('account.common.items')}</h2>

@@ -87,8 +87,9 @@ function entityFilesOf(pkg: ModulePackage): Map<string, string> {
 }
 
 const PACKAGES = discoverModulePackages(root);
-const MULTI_ENTITY = PACKAGES.map((pkg) => ({ pkg, entities: entityFilesOf(pkg) }))
-  .filter((candidate) => candidate.entities.size >= 2)
+/** Every module package with the entity classes it declares, read once and shared by every case. */
+const DECLARED = PACKAGES.map((pkg) => ({ pkg, entities: entityFilesOf(pkg) }));
+const MULTI_ENTITY = DECLARED.filter((candidate) => candidate.entities.size >= 2)
   .sort((a, b) => b.entities.size - a.entities.size || a.pkg.name.localeCompare(b.pkg.name));
 
 /** The package this file's compile fixtures are written against — the one with the most entities. */
@@ -157,7 +158,48 @@ describe('criterion 7 — the runtime half: one class, by name, loudly', () => {
 describe('criterion 7 — the type half, compiled', () => {
   const names = [...SUBJECT.entities.keys()].sort().slice(0, 2);
 
-  function compile(body: string): string {
+  /**
+   * One consumer program holding every probe that shares its compiler options,
+   * each probe in a file of its own, so `tsc` starts once rather than once per
+   * case and each case reads only the diagnostics its own file produced.
+   *
+   * A shared program can hide one probe's result behind another's error in one
+   * way: `tsc` reports type errors only when the program has no syntactic,
+   * options or global diagnostic, so such a diagnostic anywhere suppresses the
+   * type errors of every file. `sentinel.ts` holds a type error that is always
+   * there; when it is missing, the type check did not run and no case trusts
+   * its own file's silence.
+   */
+  type Probe = 'collapse' | 'repair' | 'omitted';
+  const SENTINEL = 'sentinel';
+
+  interface Diagnostic {
+    /** The file as `tsc` prints it, relative to the consumer; `null` for a global diagnostic. */
+    readonly file: string | null;
+    readonly code: string;
+    /** The whole diagnostic, its indented continuation lines included. */
+    readonly text: string;
+  }
+
+  /** `tsc`'s plain output, one entry per diagnostic. */
+  function diagnosticsOf(output: string): Diagnostic[] {
+    const found: Diagnostic[] = [];
+    for (const line of output.split('\n')) {
+      const located = /^(.+?)\(\d+,\d+\): error (TS\d+):/.exec(line);
+      const global = located === null ? /^error (TS\d+):/.exec(line) : null;
+      if (located !== null) {
+        found.push({ file: located[1]!, code: located[2]!, text: line });
+      } else if (global !== null) {
+        found.push({ file: null, code: global[1]!, text: line });
+      } else if (line.trim() !== '' && found.length > 0) {
+        const last = found.pop()!;
+        found.push({ ...last, text: `${last.text}\n${line}` });
+      }
+    }
+    return found;
+  }
+
+  function compile(bodies: Readonly<Record<string, string>>): string {
     const consumer = mkdtempSync(join(tmpdir(), 'crit7-consumer-'));
     try {
       mkdirSync(join(consumer, 'src'), { recursive: true });
@@ -185,7 +227,9 @@ describe('criterion 7 — the type half, compiled', () => {
           include: ['src/**/*'],
         }),
       );
-      writeFileSync(join(consumer, 'src', 'probe.ts'), body);
+      for (const [file, body] of Object.entries(bodies)) {
+        writeFileSync(join(consumer, 'src', `${file}.ts`), body);
+      }
       try {
         execFileSync(join(root, 'node_modules', '.bin', 'tsc'), ['-p', 'tsconfig.json'], {
           cwd: consumer,
@@ -223,14 +267,16 @@ describe('criterion 7 — the type half, compiled', () => {
     `import { entityNamed } from '${relative(consumerSrc, join(backendRoot, 'src/packages/package-entity-lookup.js')).replace(/^(?!\.)/, './')}';`,
   ];
 
-  it('reproduces the collapse: the inferred form checks a payload against the wrong entity', () => {
-    // `entityNamedLegacy` is the shape the seed carried before this repair — `C`
-    // inferred from the array, which for a multi-entity package is the union of
-    // its constructors. TypeScript picks one constituent at the inference site,
-    // so at most one of the two payloads below can be checked against the entity
-    // it was written for.
-    const output = compile(
-      [
+  function probeBodies(): Record<Probe | typeof SENTINEL, string> {
+    const first = names[0];
+    if (first === undefined) throw new Error('[criterion-7] no entity name');
+    return {
+      // `entityNamedLegacy` is the shape the seed carried before this repair —
+      // `C` inferred from the array, which for a multi-entity package is the
+      // union of its constructors. TypeScript picks one constituent at the
+      // inference site, so at most one of the two payloads below can be checked
+      // against the entity it was written for.
+      collapse: [
         ...imports(),
         'declare function entityNamedLegacy<C>(published: readonly C[], name: string): C;',
         ...names.map(
@@ -240,16 +286,7 @@ describe('criterion 7 — the type half, compiled', () => {
         ),
         '',
       ].join('\n'),
-    );
-
-    expect(output, 'the union no longer collapses — has `entities` stopped being heterogeneous?')
-      .toMatch(/error TS2345/);
-    expect(output).toContain('is not assignable to parameter of type');
-  });
-
-  it('the repair types every entity of the same package precisely', () => {
-    const output = compile(
-      [
+      repair: [
         ...imports(),
         ...names.map(
           (name) =>
@@ -258,9 +295,57 @@ describe('criterion 7 — the type half, compiled', () => {
         ),
         '',
       ].join('\n'),
-    );
+      omitted: [
+        ...imports(),
+        `export const row${first} = createLike(entityNamed(entities, '${first}'), ` +
+          `null as unknown as ${first});`,
+        '',
+      ].join('\n'),
+      [SENTINEL]: "export const typeChecked: number = 'the type check ran';\n",
+    };
+  }
+
+  let shared: { readonly output: string; readonly diagnostics: Diagnostic[] } | undefined;
+  /** The shared compile, run by whichever case asks first. */
+  function sharedCompile(): { readonly output: string; readonly diagnostics: Diagnostic[] } {
+    if (shared === undefined) {
+      const output = compile(probeBodies());
+      shared = { output, diagnostics: diagnosticsOf(output) };
+    }
+    return shared;
+  }
+
+  /** One probe's own diagnostics, once the shared compile is shown to have type-checked. */
+  function probeOutput(probe: Probe): string {
+    const { output, diagnostics } = sharedCompile();
+    expect(
+      diagnostics.some((d) => d.file === `src/${SENTINEL}.ts` && d.code === 'TS2322'),
+      `the shared compile did not reach the type check, so no probe can be read:\n${output}`,
+    ).toBe(true);
+    return diagnostics
+      .filter((d) => d.file === `src/${probe}.ts`)
+      .map((d) => d.text)
+      .join('\n');
+  }
+
+  it('reproduces the collapse: the inferred form checks a payload against the wrong entity', () => {
+    const output = probeOutput('collapse');
+
+    expect(output, 'the union no longer collapses — has `entities` stopped being heterogeneous?')
+      .toMatch(/error TS2345/);
+    expect(output).toContain('is not assignable to parameter of type');
+  });
+
+  it('the repair types every entity of the same package precisely', () => {
+    const output = probeOutput('repair');
 
     expect(output.trim()).toBe('');
+    // Alone in its program, an error in a file every probe imports was this
+    // case's failure; sharing the program must not make it nobody's.
+    const outside = sharedCompile().diagnostics.filter(
+      (d) => d.file === null || !d.file.startsWith('src/'),
+    );
+    expect(outside.map((d) => d.text).join('\n')).toBe('');
   });
 
   it('refuses the row type omitted, which would otherwise accept every payload', () => {
@@ -268,16 +353,7 @@ describe('criterion 7 — the type half, compiled', () => {
     // against `object` — quieter than the collapse and strictly worse, since the
     // collapse at least errors when two entities' shapes disagree. The default
     // is unsatisfiable so the first use says so.
-    const name = names[0];
-    if (name === undefined) throw new Error('[criterion-7] no entity name');
-    const output = compile(
-      [
-        ...imports(),
-        `export const row${name} = createLike(entityNamed(entities, '${name}'), ` +
-          `null as unknown as ${name});`,
-        '',
-      ].join('\n'),
-    );
+    const output = probeOutput('omitted');
 
     expect(output).toContain('EntityRowTypeIsRequired');
   });
@@ -286,6 +362,10 @@ describe('criterion 7 — the type half, compiled', () => {
     // Why the call sites name `dist`: `backend/tsconfig.build.json` sets
     // `rootDir: ./src`, and a `.ts` outside it is TS6059 **even for an
     // `import type`** — the file still joins the program. A `.d.ts` is exempt.
+    //
+    // Compiled apart from the shared program above because the two cannot share
+    // options: under this `rootDir` the other probes' own import of the real
+    // `package-entity-lookup.ts` is TS6059 as well.
     const name = names[0];
     if (name === undefined) throw new Error('[criterion-7] no entity name');
     const source = SUBJECT.entities.get(name);
@@ -393,6 +473,8 @@ function hostProgramSources(): string[] {
 
 interface EntityReach {
   readonly file: string;
+  /** The file's syntax tree, kept so a lookup's imports are read without a second parse. */
+  readonly source: ts.SourceFile;
   /** Module ids reached through `backend/src/modules/<id>/entities/`. */
   readonly inTree: readonly string[];
   /** `entityNamed<Row>(array, 'Name', …)` calls, one per constructed class. */
@@ -480,12 +562,14 @@ function readReaches(file: string): EntityReach {
   };
   visit(source);
 
-  return { file, inTree: [...inTree].sort(), lookups, packageReaches };
+  return { file, source, inTree: [...inTree].sort(), lookups, packageReaches };
 }
 
 /** Where a name arrives from, and under which original name. */
-function importOf(file: string, local: string): { specifier: string; original: string; typeOnly: boolean } | null {
-  const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
+function importOf(
+  source: ts.SourceFile,
+  local: string,
+): { specifier: string; original: string; typeOnly: boolean } | null {
   for (const statement of source.statements) {
     if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) continue;
     const bindings = statement.importClause?.namedBindings;
@@ -566,9 +650,8 @@ describe("criterion 7 — the population, and every call site's two halves agree
     // makes the `dist/…` path a checked copy of a derived fact rather than a
     // written-down one (D-100).
     const declaring = new Map<string, { pkg: ModulePackage; entities: Map<string, string> }>();
-    for (const pkg of PACKAGES) {
-      const entities = entityFilesOf(pkg);
-      for (const name of entities.keys()) declaring.set(`${pkg.name}:${name}`, { pkg, entities });
+    for (const declared of DECLARED) {
+      for (const name of declared.entities.keys()) declaring.set(`${declared.pkg.name}:${name}`, declared);
     }
 
     for (const reach of HOST_REACHES) {
@@ -599,13 +682,13 @@ describe("criterion 7 — the population, and every call site's two halves agree
           continue;
         }
 
-        const rowImport = importOf(reach.file, lookup.rowType ?? '');
+        const rowImport = importOf(reach.source, lookup.rowType ?? '');
         expect(rowImport, `${where}: '${lookup.rowType ?? ''}' is not imported here`).not.toBeNull();
         if (rowImport === null) continue;
         expect(rowImport.typeOnly, `${where}: the row type must be an \`import type\``).toBe(true);
         expect(rowImport.original, `${where}: the row type names a different class`).toBe(lookup.name);
 
-        const arrayImport = importOf(reach.file, lookup.array ?? '');
+        const arrayImport = importOf(reach.source, lookup.array ?? '');
         expect(arrayImport, `${where}: '${lookup.array ?? ''}' is not imported here`).not.toBeNull();
         if (arrayImport === null) continue;
         expect(arrayImport.original, `${where}: the array must be the published \`entities\``).toBe(

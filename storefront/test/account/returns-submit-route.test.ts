@@ -9,6 +9,8 @@ import { StorefrontApiError } from '../../lib/api/client';
 const uploadReturnFile = vi.fn();
 const createReturnCase = vi.fn();
 let session: string | null = 'sess-1';
+const DEFAULT_URLS = { languages: [{ languageCode: 'en-US', prefix: 'en', prefixed: false, isDefault: true }], aliases: [], current: 'en-US' };
+let urlState: unknown = DEFAULT_URLS;
 
 vi.mock('../../lib/api/returns', () => ({
   uploadReturnFile: (...args: unknown[]) => uploadReturnFile(...args),
@@ -19,11 +21,13 @@ vi.mock('../../lib/server-context', () => ({
   getServerContext: async () => ({
     locale: 'en-US',
     ctx: { salesChannelCode: 'default', locale: 'en-US' },
-    urlState: { languages: [{ languageCode: 'en-US', prefix: 'en', prefixed: false, isDefault: true }], aliases: [], current: 'en-US' },
+    urlState,
   }),
 }));
 
 const KEY = '9b2d3c4e-5f60-4718-8a9b-0c1d2e3f4a5b';
+const UPLOAD = '7c3d0e22-2222-4222-8222-222222222222';
+const ORDER = '11111111-2222-4333-8444-555555555555';
 const BASE: Record<string, string> = {
   origin: 'elsewhere',
   submissionKey: KEY,
@@ -60,6 +64,7 @@ function attemptOf(response: Response): Record<string, unknown> | null {
 
 beforeEach(() => {
   session = 'sess-1';
+  urlState = DEFAULT_URLS;
   uploadReturnFile.mockReset();
   createReturnCase.mockReset();
   uploadReturnFile.mockImplementation(async (_s: string, input: { type: string }) => ({ uploadId: `up-${input.type}` }));
@@ -109,6 +114,47 @@ describe('POST /returns/submit', () => {
     expect(attempt['answers']).toMatchObject({ 'contact.name': 'Anna Nowak' });
     expect(attempt['uploads']).toEqual([{ uploadId: 'up-photo', filename: 'p.png', type: 'photo' }]);
     expect(JSON.stringify(attempt)).not.toContain('png\u0000');
+  });
+
+  it('keeps the submission key and the form with the answers when the answer to a filed case was lost (#3547)', async () => {
+    createReturnCase.mockRejectedValue(new TypeError('fetch failed'));
+    const res = await post({ ...BASE, keepUpload: UPLOAD });
+    expect(res.headers.get('location')).toBe('/returns/new?origin=elsewhere&error=refused');
+    expect(res.headers.get('location')).not.toContain(KEY);
+    expect(attemptOf(res)).toMatchObject({
+      submissionKey: KEY,
+      form: '/returns/new?origin=elsewhere',
+      uploads: [{ uploadId: UPLOAD }],
+    });
+    const order = await post({ orderId: ORDER, kind: 'complaint', submissionKey: KEY });
+    expect(attemptOf(order)).toMatchObject({ submissionKey: KEY, form: `/returns/new?orderId=${ORDER}&kind=complaint` });
+    // Not a key: nothing of it is kept.
+    expect(attemptOf(await post({ ...BASE, submissionKey: 'x' }))).not.toHaveProperty('submissionKey');
+  });
+
+  it('clears the attempt once a case is filed, and says when the case had been filed before (#3547)', async () => {
+    const filed = await post(BASE);
+    expect(filed.headers.get('location')).toBe('/returns/case-1?submitted=1');
+    expect(filed.headers.get('set-cookie')).toMatch(/^returns_attempt=; Path=\/returns; Max-Age=0/);
+    createReturnCase.mockResolvedValue({ id: 'case-1', alreadyFiled: true });
+    const again = await post(BASE);
+    expect(again.headers.get('location')).toBe('/returns/case-1?submitted=already');
+    expect(again.headers.get('set-cookie')).toMatch(/Max-Age=0/);
+  });
+
+  it('scopes the attempt to the returns pages of the shop’s language path, where the form comes back', async () => {
+    urlState = {
+      languages: [
+        { languageCode: 'en-US', prefix: 'en', prefixed: false, isDefault: true },
+        { languageCode: 'pl-PL', prefix: 'pl', prefixed: true, isDefault: false },
+      ],
+      aliases: [],
+      current: 'pl-PL',
+    };
+    createReturnCase.mockRejectedValue(new TypeError('fetch failed'));
+    const res = await post(BASE);
+    expect(res.headers.get('location')).toBe('/pl/returns/new?origin=elsewhere&error=refused');
+    expect(res.headers.get('set-cookie')).toMatch(/Path=\/pl\/returns;/);
   });
 
   it('refuses a post with no line, on both paths, with an error rather than a silent redirect (D-15)', async () => {

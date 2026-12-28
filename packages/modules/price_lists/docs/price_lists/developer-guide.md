@@ -305,6 +305,16 @@ too slow, so price sorting and price-range filtering read a precomputed **price 
 - A buyer's page is a **two-stream merge**: the buyer profile's rows, then the everyone profile's
   rows minus the products the first stream holds — two index-ordered streams whatever the number of
   books.
+- The stored prices are net. **Where the shop shows gross prices at several VAT rates**, `catalog` asks
+  `orderByUnitPrice` for `gross` with the rate of each product type, and the page is ordered by the
+  exact `net × (1 + rate)`, before rounding. Each row stores its product's type
+  (`price_profile_prices.product_type`): at one rate net order is gross order, so each type is read by
+  itself through an index and the reads are merged. A profile whose rows were built before the type
+  was stored (`price_profiles.product_types_stored` is false) answers in net order until the worker has
+  rebuilt it, and a walk keeps the order it began in. A product's type cannot be changed through the
+  product API. A module or an import that changes `products.type` in the database itself must announce
+  `product.updated.v1` for the product: until then its stored row keeps the old type, and only its place in
+  the order is wrong, never the price shown.
 - A **price range in another order**, its total and its facet counts read the same rows through
   `productPricedWithinCondition`: a condition on one product, which `catalog` places in its own
   statement beside its visibility conditions. Up to 1 000 matching products are named by id; more are gathered

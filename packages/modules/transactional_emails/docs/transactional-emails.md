@@ -295,7 +295,8 @@ via event subscribers: payments (`payment_status_changed`, on payment
 received/failed) and shipments (`shipment_created`, on shipment created).
 
 Other modules register their own: carts (`cart_approval_requested`,
-`cart_approved`, `cart_rejected`), invoices (`invoice_issued`), quote requests
+`cart_approved`, `cart_rejected`), invoices (`invoice_issued`,
+`invoice_correction_issued`, `debit_note_issued`, `proforma_issued`), quote requests
 (`quote_request_pdf` and the eleven `quote_request_customer_*` /
 `quote_request_operator_*` notification emails), CRM (`crm_event_reminder`),
 projects (`projects_stage_deadline_alert`) and tasks (`tasks_task_reminder`,

@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { LockMode } from '@mikro-orm/core';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ANONYMOUS_PRODUCT_AUDIENCE,
@@ -1534,24 +1535,35 @@ export class CartService {
     // command-coverage-ignore: bumps the ephemeral cart's lastActivityAt for the
     // abandonment sweep — transient bookkeeping, not an audited domain mutation.
     const em = this.emFactory();
-    let cart: Cart | null = null;
+    let held: Cart | null = null;
     if (actor.customer) {
-      cart = await this.#touchedBasketOf(em, actor.customer);
+      held = await this.#touchedBasketOf(em, actor.customer);
     } else if (actor.anonymousToken) {
-      cart = await em.findOne(Cart, {
+      held = await em.findOne(Cart, {
         anonymousCartToken: actor.anonymousToken,
         salesChannelId: this.#basketChannelOf(actor),
         status: { $in: ['active', 'abandoned'] },
       });
     }
-    if (!cart) return null;
-    cart.lastActivityAt = new Date();
-    if (cart.status === 'abandoned') {
-      cart.status = 'active';
-      cart.abandonmentNotifiedAt = null;
-    }
-    await em.flush();
-    return cart;
+    if (!held) return null;
+    const { id } = held;
+    return this.emFactory().transactional(async (tx) => {
+      // A cart another request holds is in use, by an order placed from it above
+      // all: opening the cart page does not wait for it.
+      const cart = await tx.findOne(
+        Cart,
+        { id, status: { $in: ['active', 'abandoned'] } },
+        { lockMode: LockMode.PESSIMISTIC_PARTIAL_WRITE },
+      );
+      if (!cart) return null;
+      cart.lastActivityAt = new Date();
+      if (cart.status === 'abandoned') {
+        cart.status = 'active';
+        cart.abandonmentNotifiedAt = null;
+      }
+      await tx.flush();
+      return cart;
+    });
   }
 
   /**
