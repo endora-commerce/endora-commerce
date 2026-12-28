@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderToString } from 'react-dom/server';
 import type { CartSummary } from '../../lib/api/cart';
+import { tForLocale } from '../../lib/i18n/messages';
 
 /**
  * Issue #650 — a buyer whose basket was rejected is told so, and why. The
@@ -214,5 +215,26 @@ describe('cart page — an approved cart back with its approver', () => {
       approvalReturn: { cause: 'coupon_dropped', code: 'SPRING', reason: 'expired', returnedAt: '2026-12-28T09:00:00.000Z' },
     };
     expect(await render()).toContain(why);
+    cart = { ...pending, approvalReturn: { cause: 'prices_updated', returnedAt: '2026-12-28T09:00:00.000Z' } };
+    expect(await render()).not.toContain(waiting);
+  });
+
+  it.each([
+    ['en-US', 'Your cart changed after it was approved', 'you have to send the cart for approval again', 'Your role requires approval'],
+    ['pl-PL', 'Twój koszyk zmienił się po akceptacji', 'trzeba będzie wysłać koszyk do akceptacji jeszcze raz', 'Twoja rola wymaga akceptacji'],
+  ])('warns before a change and says after it that the approval is gone, with the button, in %s', async (l, gone, warning, plain) => {
+    locale = l;
+    cart = { ...summary([line('1', 1)]), approvalStatus: 'approved', primaryCta: 'checkout' };
+    expect(await render()).toContain(warning);
+    cart = {
+      ...cart,
+      approvalStatus: 'not_required',
+      primaryCta: 'submit_for_approval',
+      approvalReturn: { cause: 'cart_changed', returnedAt: '2026-12-28T09:00:00.000Z' },
+    };
+    const html = await render();
+    expect(html).toContain(gone);
+    expect(html).toContain(tForLocale(l)('commerce.common.submitForApproval'));
+    expect(html).not.toContain(plain);
   });
 });

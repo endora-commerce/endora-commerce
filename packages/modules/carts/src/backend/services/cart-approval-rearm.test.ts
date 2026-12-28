@@ -16,10 +16,10 @@ import type { Cart, CartApprovalStatus, CartStatus } from '../entities/cart.enti
  */
 
 /** `stored` is the status the Command finds under its lock; `read` the one the caller holds. */
-function harness(read: CartApprovalStatus, stored: CartApprovalStatus = read, status: CartStatus = 'active') {
+function harness(read: CartApprovalStatus, stored: CartApprovalStatus = read, status: CartStatus = 'active', emailDispatch?: object) {
   const history: Array<Record<string, unknown>> = [];
   const row = (approvalStatus: CartApprovalStatus) =>
-    ({ id: 'cart-1', approvalStatus, submittedForApprovalAt: new Date('2026-11-01T00:00:00Z') }) as unknown as Cart;
+    ({ id: 'cart-1', organizationId: 'org-1', approvalStatus, submittedForApprovalAt: new Date('2026-11-01T00:00:00Z') }) as unknown as Cart;
   const cart = row(read);
   const locked = Object.assign(row(stored), { status });
   const tx = {
@@ -37,7 +37,7 @@ function harness(read: CartApprovalStatus, stored: CartApprovalStatus = read, st
     return result;
   });
   const service = new CartApprovalService(
-    ...([() => ({ transactional: (body: (em: EntityManager) => unknown) => body(tx) }), {}, {}, {}, {}, {}, {}, { run }] as unknown as ConstructorParameters<typeof CartApprovalService>),
+    ...([() => ({ transactional: (body: (em: EntityManager) => unknown) => body(tx) }), {}, {}, {}, {}, {}, {}, { run }, () => undefined, emailDispatch] as unknown as ConstructorParameters<typeof CartApprovalService>),
   );
   const em = { flush: vi.fn(), persist: vi.fn() } as unknown as EntityManager;
   const write = vi.fn((_em: EntityManager, target: Cart) => {
@@ -49,7 +49,7 @@ function harness(read: CartApprovalStatus, stored: CartApprovalStatus = read, st
 describe('CartApprovalService.writeContents', () => {
   it.each([
     ['pending', 'not_required'],
-    ['approved', 'pending'],
+    ['approved', 'not_required'],
   ] as const)('a cart %s goes to %s, with the change, on the Command manager', async (from, to) => {
     const h = harness(from);
     const written = await h.service.writeContents(h.em, h.cart, 'buyer-1', h.write);
@@ -91,7 +91,7 @@ describe('CartApprovalService.writeContents', () => {
 
   it.each([
     ['pending', 'not_required'],
-    ['approved', 'pending'],
+    ['approved', 'not_required'],
   ] as const)('a cart that became %s after it was read goes to %s, written once', async (stored, to) => {
     const h = harness('not_required', stored);
     const written = await h.service.writeContents(h.em, h.cart, 'buyer-1', h.write);
@@ -124,6 +124,39 @@ describe('CartApprovalService.writeContents', () => {
     expect(h.em.flush).toHaveBeenCalledTimes(1);
     expect(h.tx.findOne).not.toHaveBeenCalled();
     expect(h.run).not.toHaveBeenCalled();
+  });
+
+  it("the system's change of an approved cart asks the approvers again, once", async () => {
+    const onSubmittedForApproval = vi.fn(async () => undefined);
+    const h = harness('approved', 'approved', 'active', { onSubmittedForApproval });
+    const written = await h.service.writeContents(h.em, h.cart, 'buyer-1', h.write, { cause: 'prices_updated' });
+    expect(written).toMatchObject({ approvalStatus: 'pending', approvedContentsFingerprint: null });
+    expect(h.history).toEqual([
+      expect.objectContaining({ actorType: 'system', metadata: { cause: 'prices_updated' }, fromState: 'approved', toState: 'pending' }),
+    ]);
+    expect(onSubmittedForApproval).toHaveBeenCalledExactlyOnceWith({
+      cart: written,
+      submitter: { customerAccountId: 'buyer-1', organizationId: 'org-1' },
+    });
+  });
+
+  it("a buyer's change sends no e-mail, nor does a system change of a cart still waiting", async () => {
+    const onSubmittedForApproval = vi.fn(async () => undefined);
+    const bought = harness('approved', 'approved', 'active', { onSubmittedForApproval });
+    await bought.service.writeContents(bought.em, bought.cart, 'buyer-1', bought.write);
+    const waiting = harness('pending', 'pending', 'active', { onSubmittedForApproval });
+    const written = await waiting.service.writeContents(waiting.em, waiting.cart, 'buyer-1', waiting.write, { cause: 'prices_updated' });
+    expect(written.approvalStatus).toBe('not_required');
+    expect(onSubmittedForApproval).not.toHaveBeenCalled();
+  });
+
+  it('a write that finds the change made already moves no approval and tells nobody', async () => {
+    const onSubmittedForApproval = vi.fn(async () => undefined);
+    const h = harness('approved', 'pending', 'active', { onSubmittedForApproval });
+    const written = await h.service.writeContents(h.em, h.cart, 'buyer-1', () => false, { cause: 'prices_updated' });
+    expect(written.approvalStatus).toBe('pending');
+    expect(h.history).toEqual([]);
+    expect(h.outcomes).toEqual([{ action: 'cart.approval_resubmission_required', skipAudit: true }]);
   });
 
   it('a cart that left approval meanwhile is written and records nothing', async () => {

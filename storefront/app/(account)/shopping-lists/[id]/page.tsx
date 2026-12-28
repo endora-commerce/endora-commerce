@@ -8,6 +8,7 @@ import {
   removeShoppingListItem,
   updateShoppingList,
 } from '../../../../lib/api/shopping-lists';
+import { cartApprovalWithdrawn } from '../../../../lib/api/cart-approval';
 import { getSessionCookie } from '../../../../lib/session';
 import { getCommerceAbilitiesAction } from '../../../../lib/actions/cart';
 import { StorefrontApiError } from '../../../../lib/api/client';
@@ -109,6 +110,8 @@ export default async function ShoppingListDetailPage({
   const counted = (base: string, raw: string | undefined): string => t.plural(base, Number(raw ?? 0));
   // Feature 155 (FR-011) — which rows the conversion left out, and why (a minimum included).
   // Carried capped (the first rows plus a count), so the URL stays bounded.
+  // The lines may have gone into an approved cart, which has to be sent for approval again.
+  const withdrawn = Number(sp.cartAdded ?? 0) > 0 && (await cartApprovalWithdrawn(session, ctx));
   const cartSkipReport = sp.cartAdded !== undefined ? decodeConversionSkips(sp.cartSkips) : { lines: [], more: 0 };
   // Issue #1161 — the quote-request conversion names its skipped rows the same way, each with its reason.
   const rfqSkipReport = sp.rfqAdded !== undefined ? decodeConversionSkips(sp.rfqSkips) : { lines: [], more: 0 };
@@ -133,6 +136,12 @@ export default async function ShoppingListDetailPage({
           {sp.cartSkipped && Number(sp.cartSkipped) > 0
             ? ` ${counted('account.shoppingList.cartSkipped', sp.cartSkipped)}`
             : ''}
+        </p>
+      ) : null}
+      {withdrawn ? (
+        <p className="b2b-auth__warning" role="status">
+          {t('product.cartPopup.approvalWithdrawn')}{' '}
+          <LocalizedLink href="/cart" className="b2b-account__link">{t('product.cartPopup.goToCart')}</LocalizedLink>
         </p>
       ) : null}
       <ConversionSkipReport

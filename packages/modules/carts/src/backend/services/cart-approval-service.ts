@@ -15,6 +15,7 @@ import {
   lockedOpenCart,
   makeCartContentsReArmCommand,
   type CartContentsWrite,
+  type SystemCartChange,
 } from '../commands/cart-line.commands.js';
 import { makeCartCouponDropCommand } from '../commands/cart-coupon-drop.command.js';
 import { lockCart } from '../commands/cart-row-lock.js';
@@ -49,8 +50,10 @@ import type { CartCouponCheck, DroppedCoupon } from './cart-coupon-check.js';
  *   pending       → rejected_by_org_admin (a holder of `carts.approve`
  *                                          rejects; main status also flips
  *                                          to `rejected`)
- *   approved      → pending (buyer mutates cart post-approval, or the system
- *                            takes off a coupon that no longer counts; re-arm)
+ *   approved      → not_required (buyer mutates cart post-approval; must submit
+ *                                 again, issue #3633)
+ *   approved      → pending (the system takes off a coupon that no longer counts
+ *                            or brings the prices up to date; re-arm)
  *   pending       → not_required (buyer mutates cart while it awaits
  *                                 approval; must submit again, issue #649)
  *   pending       → not_required (the owner's role gains
@@ -355,11 +358,16 @@ export class CartApprovalService {
    */
   async dropCoupon(input: Parameters<typeof makeCartCouponDropCommand>[0]): Promise<Cart | null> {
     const cart = await this.commandBus.run(makeCartCouponDropCommand(input));
-    if (cart?.approvalStatus === 'pending' && cart.organizationId) {
-      const submitter = { customerAccountId: input.customerAccountId, organizationId: cart.organizationId };
-      await this.dispatch(() => this.emailDispatch!.onSubmittedForApproval({ cart, submitter }));
-    }
+    if (cart) await this.#askApproversAgain(cart, input.customerAccountId);
     return cart;
+  }
+
+  /** The approvers' e-mail for a cart the system's own change left `pending`: it was `approved` before. */
+  async #askApproversAgain(cart: Cart, customerAccountId: string): Promise<void> {
+    const { organizationId } = cart;
+    if (cart.approvalStatus !== 'pending' || !organizationId) return;
+    const submitter = { customerAccountId, organizationId };
+    await this.dispatch(() => this.emailDispatch!.onSubmittedForApproval({ cart, submitter }));
   }
 
   async #droppedCouponOf(cartId: string, actor: ApproveActor): Promise<DroppedCoupon | null> {
@@ -533,7 +541,10 @@ export class CartApprovalService {
    * a reorder or an accepted quote, a stored price brought up to date — and
    * moves a cart in approval back one step with it:
    *
-   *   approved → pending       the change needs approving again (feature 027)
+   *   approved → not_required  the buyer's change withdraws the approval, and the
+   *                            buyer submits again (issue #3633)
+   *   approved → pending       a change the `system` made: the approvers are
+   *                            asked again, by e-mail, as on a submission
    *   pending  → not_required  issue #649 (owner ruling 2026-11-03, option b):
    *                            the administrator would otherwise approve
    *                            contents other than those submitted, so the
@@ -565,6 +576,7 @@ export class CartApprovalService {
     cart: Cart,
     customerAccountId: string | null | undefined,
     write: CartContentsWrite,
+    system?: SystemCartChange,
   ): Promise<Cart> {
     if (!customerAccountId) {
       await write(em, cart);
@@ -572,7 +584,13 @@ export class CartApprovalService {
       return cart;
     }
     const written = cartIsInApproval(cart) ? null : await this.#writeOutsideApproval(cart.id, write);
-    return written ?? this.commandBus.run(makeCartContentsReArmCommand({ cartId: cart.id, customerAccountId, write }));
+    if (written) return written;
+    const reArmed = await this.commandBus.run(
+      makeCartContentsReArmCommand({ cartId: cart.id, customerAccountId, write, ...(system ? { system } : {}) }),
+    );
+    // One change, one e-mail: a cart that was `pending` already, or did not change, comes back otherwise.
+    if (system) await this.#askApproversAgain(reArmed, customerAccountId);
+    return reArmed;
   }
 
   /** {@link writeContents} for a cart in no approval; `null`, with nothing written, when the locked cart is in one. */

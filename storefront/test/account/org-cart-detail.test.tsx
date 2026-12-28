@@ -154,6 +154,14 @@ describe('organization cart detail — issue #650', () => {
     expect(await render()).toContain(sentence);
   });
 
+  it('tells the approver that prices changed after the approval, or that the buyer changed the cart', async () => {
+    locale = 'en-US';
+    detail = pendingCart({ approvalReturn: { cause: 'prices_updated', returnedAt: '2026-12-28T09:00:00.000Z' } });
+    expect(await render()).toContain('Prices in this cart changed after the approval');
+    detail = pendingCart({ approvalStatus: 'not_required', approvalReturn: { cause: 'cart_changed', returnedAt: '2026-12-28T09:00:00.000Z' } });
+    expect(await render()).toContain('The cart changed after it was approved');
+  });
+
   it('shows the reason a rejected cart was rejected for', async () => {
     detail = pendingCart({
       status: 'rejected',

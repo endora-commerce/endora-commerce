@@ -136,7 +136,7 @@ export interface CartSummary {
    * again or ordered since.
    */
   previousRejection?: CartPreviousRejection | null;
-  /** Set while the cart awaits approval again because its coupon stopped applying after the approval. */
+  /** Why the cart lost its approval; `null` once it is sent again. */
   approvalReturn?: CartApprovalReturn | null;
   /**
    * Issue #3375 — this basket replaced the one of an organization the buyer has left; `null` once
@@ -159,10 +159,10 @@ export interface CartSummary {
 }
 
 /** `cartApprovalReturnSchema` in the contracts. */
-export interface CartApprovalReturn {
-  cause: 'coupon_dropped';
-  code: string;
-  reason: string;
+export type CartApprovalReturn = (
+  | { cause: 'coupon_dropped'; code: string; reason: string }
+  | { cause: 'prices_updated' | 'cart_changed' }
+) & {
   returnedAt: string;
 }
 

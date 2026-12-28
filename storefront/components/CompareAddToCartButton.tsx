@@ -2,6 +2,8 @@
 
 import { useState, type ReactNode } from 'react';
 import { addProductToCartAction } from '../lib/actions/cart';
+import { ADD_TO_CART_IDLE, nextAddToCartToken, type AddToCartResult } from '../lib/cartAddState';
+import { CartAddedPopup } from './CartAddedPopup';
 import { cardAddToCartPayload, minimumStatement } from '../lib/orderMinimum';
 import { compareAddButtonLabel, compareAddFailure } from '../lib/buyActionLabels';
 import { useTranslator } from '../lib/i18n/translation-overrides';
@@ -50,6 +52,7 @@ export function CompareAddToCartButton(props: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
+  const [withdrawn, setWithdrawn] = useState<AddToCartResult>(ADD_TO_CART_IDLE);
 
   const onClick = async (): Promise<void> => {
     if (busy || props.disabled) return;
@@ -65,6 +68,7 @@ export function CompareAddToCartButton(props: {
         return;
       }
       setSuccess(true);
+      if (res.approvalWithdrawn) setWithdrawn((prev) => ({ status: 'success', token: nextAddToCartToken(prev), approvalWithdrawn: true }));
       // Notify the header cart counter so it refreshes if it's listening.
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('b2b:cart:changed'));
@@ -94,6 +98,7 @@ export function CompareAddToCartButton(props: {
         </div>
       ) : null}
       {error ? <div className="mt-1 text-[12px] text-bad">{error}</div> : null}
+      <CartAddedPopup state={withdrawn} locale={props.locale} />
     </>
   );
 }

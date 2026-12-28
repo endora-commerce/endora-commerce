@@ -106,6 +106,12 @@ export const commerce = defineMessages({
     'commerce.cart.approval.couponDropped':
       'The coupon {code} no longer applies, so the amount to pay no longer includes its discount. Your cart is back with the approver in your organization.',
     'commerce.cart.approval.approved': 'Your cart has been approved and is ready for checkout.',
+    'commerce.cart.approval.approvedChangeNote':
+      'If you change it, the approval no longer applies and you have to send the cart for approval again.',
+    'commerce.cart.approval.withdrawn':
+      'Your cart changed after it was approved, so the approval no longer applies. Send it for approval again before you order.',
+    'commerce.cart.approval.pricesUpdated':
+      'Prices in your cart changed after it was approved. Your cart is back with the approver in your organization.',
     'commerce.cart.approval.rejected': 'Your cart was rejected by an approver in your organization.',
     'commerce.cart.approval.rejectedWithReason':
       'Your cart was rejected by an approver in your organization. Reason: {reason}',
@@ -350,7 +356,7 @@ export const commerce = defineMessages({
     'commerce.error.ORDER_CART_APPROVAL_REQUIRED.cart_approval_coupon_dropped':
       "A coupon on this cart no longer applies, so the amount to pay no longer includes its discount. The cart is back with your organization's approver; you can place the order once it is approved again.",
     'commerce.error.ORDER_CART_APPROVAL_REQUIRED.cart_approval_not_submitted':
-      'Your role requires approval of this cart before it can be ordered. Send it for approval first.',
+      'This cart is not approved: it has not been sent for approval, or it changed after it was approved. Send it for approval before you order.',
     'commerce.error.ORDER_CART_APPROVAL_REQUIRED.cart_approval_pending':
       'This cart is awaiting approval by an approver in your organization. You can place the order once it is approved.',
     'commerce.error.ORDER_CART_APPROVAL_REQUIRED.cart_approval_rejected':
@@ -510,6 +516,12 @@ export const commerce = defineMessages({
     'commerce.cart.approval.couponDropped':
       'Kupon {code} już nie obowiązuje, więc kwota do zapłaty nie uwzględnia już jego rabatu. Koszyk wrócił do osoby zatwierdzającej w Twojej organizacji.',
     'commerce.cart.approval.approved': 'Twój koszyk został zaakceptowany i jest gotowy do realizacji.',
+    'commerce.cart.approval.approvedChangeNote':
+      'Jeśli go zmienisz, akceptacja przestanie obowiązywać i trzeba będzie wysłać koszyk do akceptacji jeszcze raz.',
+    'commerce.cart.approval.withdrawn':
+      'Twój koszyk zmienił się po akceptacji, więc nie jest już zaakceptowany. Zanim zamówisz, wyślij go do akceptacji jeszcze raz.',
+    'commerce.cart.approval.pricesUpdated':
+      'Ceny w Twoim koszyku zmieniły się po akceptacji. Koszyk wrócił do osoby zatwierdzającej w Twojej organizacji.',
     'commerce.cart.approval.rejected': 'Twój koszyk został odrzucony przez osobę zatwierdzającą w Twojej organizacji.',
     'commerce.cart.approval.rejectedWithReason':
       'Twój koszyk został odrzucony przez osobę zatwierdzającą w Twojej organizacji. Powód: {reason}',
@@ -748,7 +760,7 @@ export const commerce = defineMessages({
     'commerce.error.ORDER_CART_APPROVAL_REQUIRED.cart_approval_coupon_dropped':
       'Kupon w tym koszyku już nie obowiązuje, więc kwota do zapłaty nie uwzględnia już jego rabatu. Koszyk wrócił do osoby zatwierdzającej w Twojej organizacji; zamówienie złożysz, gdy zostanie ponownie zaakceptowany.',
     'commerce.error.ORDER_CART_APPROVAL_REQUIRED.cart_approval_not_submitted':
-      'Twoja rola wymaga akceptacji tego koszyka przed zamówieniem. Najpierw wyślij go do akceptacji.',
+      'Ten koszyk nie jest zaakceptowany: nie wysłano go do akceptacji albo zmienił się po niej. Zanim zamówisz, wyślij go do akceptacji.',
     'commerce.error.ORDER_CART_APPROVAL_REQUIRED.cart_approval_pending':
       'Ten koszyk czeka na akceptację osoby zatwierdzającej w Twojej organizacji. Zamówienie złożysz, gdy koszyk zostanie zaakceptowany.',
     'commerce.error.ORDER_CART_APPROVAL_REQUIRED.cart_approval_rejected':

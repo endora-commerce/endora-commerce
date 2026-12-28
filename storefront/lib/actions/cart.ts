@@ -2,6 +2,7 @@
 
 import { getMe } from '../api/account';
 import { addCartItem, getCartItemCount, type CartCookieJar } from '../api/cart';
+import { approvalWithdrawn } from '../cart-approval-return';
 import { StorefrontApiError } from '../api/client';
 import { getProductCardButtons } from '../api/product-card-buttons';
 import {
@@ -49,7 +50,8 @@ export async function getCartItemCountAction(): Promise<number> {
 }
 
 export type AddProductToCartResult =
-  | { ok: true }
+  /** `approvalWithdrawn`: the cart was approved, and has to be sent for approval again. */
+  | { ok: true; approvalWithdrawn?: boolean }
   /** `message` is the backend's own refusal text, or null when there is none. */
   | { ok: false; message: string | null };
 
@@ -70,7 +72,7 @@ export async function addProductToCartAction(input: {
   try {
     const result = await addCartItem(await readCartJar(), { productId, quantity });
     if (result.newAnonCookie) await setAnonCartCookie(result.newAnonCookie);
-    return { ok: true };
+    return approvalWithdrawn(result.cart) ? { ok: true, approvalWithdrawn: true } : { ok: true };
   } catch (err) {
     // `detail`, not `message`: the latter carries the `CODE: ` prefix meant for logs.
     return { ok: false, message: err instanceof StorefrontApiError ? err.detail : null };

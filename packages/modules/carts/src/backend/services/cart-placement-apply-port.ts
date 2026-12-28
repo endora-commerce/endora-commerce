@@ -9,6 +9,7 @@ import type {
   CatalogProductReadPort,
 } from '@endora-commerce/contracts';
 import { CartNoLongerOpen } from '../commands/cart-line.commands.js';
+import { PRICES_UPDATED } from './cart-approval-return.js';
 import { lockCart } from '../commands/cart-row-lock.js';
 import { Cart } from '../entities/cart.entity.js';
 import { CartItem } from '../entities/cart-item.entity.js';
@@ -254,20 +255,20 @@ export class CartPlacementApplyService implements CartPlacementApplyPort {
       ),
     );
     if (prices.size === 0) return;
-    const write = async (target: EntityManager): Promise<void> =>
+    const write = async (target: EntityManager): Promise<boolean> =>
       storeLinePrices(
         target === em ? lines.map(({ item }) => item) : await target.find(CartItem, { cartId: input.cartId }),
         prices,
       );
     // The approval covered the old prices: an approved basket goes back to its
-    // approver, a submitted one to its buyer, in the transaction that writes
-    // the new prices. The basket is read whole here — `#currentPrices` loads a few
+    // approver, who is told, a submitted one to its buyer, in the transaction that
+    // writes the new prices. The basket is read whole here — `#currentPrices` loads a few
     // columns only — so the approval columns are written from a full row.
     if (this.approval) {
       const cart = await em.findOne(Cart, { id: input.cartId }, { refresh: true });
       if (cart) {
         try {
-          await this.approval.writeContents(em, cart, cart.customerAccountId, write);
+          await this.approval.writeContents(em, cart, cart.customerAccountId, write, { cause: PRICES_UPDATED });
         } catch (err) {
           // An order was placed from the basket meanwhile: it holds no price to bring up to date.
           if (!(err instanceof CartNoLongerOpen)) throw err;

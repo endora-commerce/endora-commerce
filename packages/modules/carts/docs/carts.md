@@ -80,34 +80,41 @@ Re-arm rule: any change to what a cart holds (a line added or removed, a
 quantity changed, a coupon applied or removed, the lines replaced by a reorder
 or an accepted quote, guest lines merged in at sign-in, the payer chosen or
 reset, a line's price brought up to date after a placement refused it) on a
-cart that is in approval moves it back one step, in the same transaction as
+cart that is in approval withdraws that approval, in the same transaction as
 the change and with an
 `approval_resubmission_required` audit entry:
 
-- an `approved` cart drops back to `pending`, so the changed basket is approved
-  again before it is ordered;
-- a `pending` cart returns to `not_required` — the state it was submitted from —
-  so the approver never approves contents other than those submitted. It
-  leaves the approvers' pending list, approving or rejecting it answers
-  `CART_APPROVAL_NOT_PENDING`, and the buyer is offered **Submit for approval**
-  (`primaryCta: 'submit_for_approval'`) again.
+| The cart is | What changes it | It becomes | Who is told |
+| --- | --- | --- | --- |
+| `approved` | the buyer: lines, quantity, coupon, payer; also a payer that can no longer be used | `not_required` | the buyer, on the page of the change and in the basket; the approvers get their e-mail when the buyer sends it again |
+| `approved` | the system: a coupon that no longer counts, prices brought up to date | `pending` | the approvers, by the same e-mail as on a submission, at once; the buyer in the basket |
+| `pending` | either of them | `not_required` | the buyer is offered **Submit for approval** again |
+
+A `not_required` cart leaves the approvers' pending list, approving or rejecting
+it answers `CART_APPROVAL_NOT_PENDING`, and the buyer is offered **Submit for
+approval** (`primaryCta: 'submit_for_approval'`), so the approver never approves
+contents other than those submitted. The basket warns the buyer of this while the
+cart is `approved`. Prices brought up to date at once are one change, however many
+lines they touch, and an update that leaves every price as it was changes nothing.
 
 A rejected cart is closed (`status: 'rejected'`) and cannot be submitted again,
 so a `pending` cart was always submitted from `not_required`.
 
-The same happens when the system takes the coupon off, because it expired, was
-withdrawn or no longer reaches its minimum spend: the amount to pay is
-higher than when the cart was approved. The history row's actor is `system`, and
-the basket (`GET /api/v1/cart`) and the approver's view of it
-(`GET /api/v1/organization/carts/:id`) answer `approvalReturn` — `cause`, the
-coupon's `code`, the `reason` and `returnedAt` — while the cart waits for the new
-decision, so both pages say why. A coupon that no longer counts when the approver
+The system takes a coupon off because it expired, was withdrawn or no longer
+reaches its minimum spend: the amount to pay is higher than when the cart was
+approved. The history row of a change the system makes names `system` as its actor.
+
+The basket (`GET /api/v1/cart`, and the answer to an added or changed line) and the
+approver's view of it (`GET /api/v1/organization/carts/:id`) answer `approvalReturn`
+until the cart is sent or approved again, so both pages say why it lost its
+approval: `cause` (`cart_changed`, `prices_updated` or `coupon_dropped`),
+`returnedAt`, and for a coupon its `code` and the `reason`. A coupon that no longer counts when the approver
 approves comes off with the approval, and the cart stays `approved`. Every coupon the
 system takes off counts, also one that gave no discount on this cart.
 
 A change and a decision about the same cart wait for each other: whether the
 change moves the approval is decided on the cart as it is when it is written. A
-cart approved a moment earlier goes back to `pending`, and an approval that waited
+cart approved a moment earlier loses its approval, and an approval that waited
 for a change is refused, because the cart is no longer `pending`. Once an order has
 closed the cart, or it was rejected, a product being added goes into the buyer's
 next cart; every other change is refused with `409 VERSION_CONFLICT` and nothing is

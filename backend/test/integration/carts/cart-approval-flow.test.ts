@@ -117,9 +117,10 @@ describe('cart approval, end to end (issue #619)', () => {
     });
   }
 
-  async function addLine(actor: { cookie: string }): Promise<void> {
+  async function addLine(actor: { cookie: string }) {
     const res = await call(actor, 'POST', '/api/v1/cart/items', { productId: SEED_PRODUCT_101_ID, quantity: 1 });
     expect(res.statusCode, res.body).toBe(200);
+    return res;
   }
 
   async function stored(cartId: string): Promise<CartRow> {
@@ -264,10 +265,27 @@ describe('cart approval, end to end (issue #619)', () => {
     expect((twice.json() as { error: { code: string } }).error.code).toBe(ERROR_CODES.CART_APPROVAL_NOT_PENDING);
   });
 
-  it('a member who changes an approved cart sends it back to pending (re-arm), stored', async () => {
+  it('a member who changes an approved cart withdraws the approval, is told, and sends it again', async () => {
     await addLine(MEMBER);
-    expect((await stored(memberCartId)).approval_status).toBe('pending');
+    expect((await stored(memberCartId)).approval_status).toBe('not_required');
     expect(await auditActions(memberCartId)).toContain('approval_resubmission_required');
+    expect(await listedIds(ADMIN_A, '?approvalStatus=pending')).not.toContain(memberCartId);
+    const told = {
+      approvalStatus: 'not_required',
+      primaryCta: 'submit_for_approval',
+      approvalReturn: { cause: 'cart_changed', returnedAt: expect.any(String) },
+    };
+    expect(((await call(MEMBER, 'GET', '/api/v1/cart')).json() as { data: unknown }).data).toMatchObject(told);
+    // A further change does not hide why; the answer to an add says it too.
+    const added = await addLine(MEMBER);
+    expect((added.json() as { data: unknown }).data).toMatchObject(told);
+
+    const again = await call(MEMBER, 'POST', '/api/v1/cart/submit-for-approval');
+    expect(again.statusCode, again.body).toBe(200);
+    expect(((await call(MEMBER, 'GET', '/api/v1/cart')).json() as { data: unknown }).data).toMatchObject({
+      approvalStatus: 'pending',
+      approvalReturn: null,
+    });
     expect(await listedIds(ADMIN_A, '?approvalStatus=pending')).toContain(memberCartId);
   });
 

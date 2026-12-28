@@ -91,31 +91,40 @@ koszyka. Robi to także wtedy, gdy próg porzucenia wynosi `0`.
 Ponowne wymaganie akceptacji: każda zmiana zawartości koszyka (dodanie lub usunięcie pozycji,
 zmiana ilości, dodanie lub usunięcie kuponu, zastąpienie pozycji przez ponowne zamówienie lub
 przyjętą ofertę, dołączenie pozycji koszyka gościa przy logowaniu, wybór lub wyzerowanie płatnika,
-aktualizacja ceny pozycji po odrzuceniu zamówienia) w koszyku objętym akceptacją cofa
-go o jeden krok — w tej samej transakcji co zmiana i z wpisem audytu
+aktualizacja ceny pozycji po odrzuceniu zamówienia) w koszyku objętym akceptacją cofa tę
+akceptację — w tej samej transakcji co zmiana i z wpisem audytu
 `approval_resubmission_required`:
 
-- koszyk `approved` wraca do `pending`, więc zmieniony koszyk musi zostać ponownie zaakceptowany,
-  zanim zostanie z niego złożone zamówienie;
-- koszyk `pending` wraca do `not_required` — stanu, z którego został przekazany do akceptacji —
-  więc akceptujący nigdy nie akceptuje innej zawartości niż przekazana. Koszyk znika z listy
-  oczekujących, jego akceptacja lub odrzucenie zwraca `CART_APPROVAL_NOT_PENDING`,
-  a kupujący ponownie widzi **Zgłoś do akceptacji** (`primaryCta: 'submit_for_approval'`).
+| Koszyk jest | Kto go zmienia | Przechodzi w | Kto się dowiaduje |
+| --- | --- | --- | --- |
+| `approved` | kupujący: pozycje, ilość, kupon, płatnik; także płatnik, z którego nie można już korzystać | `not_required` | kupujący, na stronie, na której zmienił koszyk, i w koszyku; akceptujący dostają e-mail, gdy kupujący wyśle koszyk ponownie |
+| `approved` | system: kupon, który już nie obowiązuje, zaktualizowane ceny | `pending` | akceptujący, od razu, tym samym e-mailem co przy wysłaniu; kupujący w koszyku |
+| `pending` | jeden lub drugi | `not_required` | kupujący ponownie widzi **Zgłoś do akceptacji** |
+
+Koszyk `not_required` znika z listy oczekujących, jego akceptacja lub odrzucenie zwraca
+`CART_APPROVAL_NOT_PENDING`, a kupujący widzi **Zgłoś do akceptacji**
+(`primaryCta: 'submit_for_approval'`), więc akceptujący nigdy nie akceptuje innej zawartości niż
+przekazana. Dopóki koszyk jest `approved`, strona koszyka uprzedza o tym kupującego. Ceny
+zaktualizowane naraz to jedna zmiana, niezależnie od liczby pozycji, a aktualizacja, po której
+wszystkie ceny są takie same, niczego nie zmienia.
 
 Odrzucony koszyk jest zamknięty (`status: 'rejected'`) i nie można go ponownie przekazać, więc
 koszyk `pending` zawsze został przekazany ze stanu `not_required`.
 
-Tak samo dzieje się, gdy kupon usuwa system, bo kupon wygasł, został wycofany albo koszyk nie
-osiąga już jego minimalnej wartości: kwota do zapłaty jest wyższa niż w chwili akceptacji.
-Wykonawcą wpisu w historii jest `system`, a koszyk (`GET /api/v1/cart`) i jego widok
-dla akceptującego (`GET /api/v1/organization/carts/:id`) zwracają `approvalReturn` — `cause`, `code`
-kuponu, `reason` i `returnedAt` — dopóki koszyk czeka na nową decyzję, więc obie strony podają
-powód. Kupon, który nie obowiązuje już w chwili akceptacji, jest usuwany razem z nią, a koszyk
+System usuwa kupon, który wygasł, został wycofany albo którego minimalnej wartości koszyk już nie
+osiąga: kwota do zapłaty jest wyższa niż w chwili akceptacji. Wykonawcą wpisu w historii o zmianie,
+której dokonał system, jest `system`.
+
+Koszyk (`GET /api/v1/cart` oraz odpowiedź na dodanie lub zmianę pozycji) i jego widok dla
+akceptującego (`GET /api/v1/organization/carts/:id`) zwracają `approvalReturn`, dopóki koszyk nie
+zostanie ponownie wysłany lub zaakceptowany, więc obie strony podają, dlaczego stracił akceptację:
+`cause` (`cart_changed`, `prices_updated` lub `coupon_dropped`), `returnedAt`, a dla kuponu także
+jego `code` i `reason`. Kupon, który nie obowiązuje już w chwili akceptacji, jest usuwany razem z nią, a koszyk
 pozostaje `approved`. Liczy się każdy kupon usunięty przez system, także taki, który nie dawał
 rabatu w tym koszyku.
 
 Zmiana i decyzja dotyczące tego samego koszyka czekają na siebie: o tym, czy zmiana cofa akceptację,
-decyduje stan koszyka w chwili zapisu. Koszyk zaakceptowany chwilę wcześniej wraca do `pending`,
+decyduje stan koszyka w chwili zapisu. Koszyk zaakceptowany chwilę wcześniej traci akceptację,
 a akceptacja, która czekała na zmianę, jest odrzucana, bo koszyk nie jest już `pending`. Gdy
 zamówienie zamknęło już koszyk albo koszyk został odrzucony, dodawany produkt trafia do następnego
 koszyka kupującego, a każda inna zmiana jest odrzucana z `409 VERSION_CONFLICT`

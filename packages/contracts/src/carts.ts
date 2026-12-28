@@ -317,16 +317,25 @@ const couponDroppedThisReadSchema = z
   .nullable();
 
 /**
- * Why a cart that awaits approval is back with its approver: the system took
- * its coupon off after the approval, because it no longer counts, and the
- * amount to pay rose. `null` for a cart the buyer sent or changed.
+ * Why a cart lost its approval; `null` for one that did not, and once the buyer
+ * has sent it again.
+ *
+ * - `coupon_dropped`, `prices_updated` — the system took the coupon off because
+ *   it no longer counts, or brought the prices up to date: the cart is `pending`
+ *   again and its approvers are told.
+ * - `cart_changed` — the contents or the payer changed (issue #3633): the cart is
+ *   `not_required`, and the buyer sends it again.
  */
-export const cartApprovalReturnSchema = z.object({
-  cause: z.literal('coupon_dropped'),
-  code: z.string(),
-  reason: couponDropReasonSchema,
-  returnedAt: isoDateTimeSchema,
-});
+export const cartApprovalReturnSchema = z.discriminatedUnion('cause', [
+  z.object({
+    cause: z.literal('coupon_dropped'),
+    code: z.string(),
+    reason: couponDropReasonSchema,
+    returnedAt: isoDateTimeSchema,
+  }),
+  z.object({ cause: z.literal('prices_updated'), returnedAt: isoDateTimeSchema }),
+  z.object({ cause: z.literal('cart_changed'), returnedAt: isoDateTimeSchema }),
+]);
 export type CartApprovalReturn = z.infer<typeof cartApprovalReturnSchema>;
 
 /**

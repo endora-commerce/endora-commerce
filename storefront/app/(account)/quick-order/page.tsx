@@ -38,6 +38,7 @@ import {
 import type { Metadata } from 'next';
 import { LINE_QUANTITY_MAX, QUICK_ORDER_BUILD_MAX_ITEMS, QUICK_ORDER_PREVIEW_TTL_SECONDS } from '@endora-commerce/contracts';
 import { localeRedirect } from '../../../lib/i18n/navigation';
+import { cartApprovalWithdrawn } from '../../../lib/api/cart-approval';
 import { QUICK_ORDER_ERRORS } from '../../../lib/commerce-errors';
 import { errorFiguresQuery, urlErrorText } from '../../../lib/url-error-figures';
 import { LocalizedLink, LocalizedAnchor } from '../../../lib/i18n/localized-link';
@@ -200,6 +201,12 @@ export default async function QuickOrderPage({
   // Issue #1253 — a build has used what the buyer typed: the kept paste and quantities go.
   const buildDone = sp.built === 'cart' || sp.built === 'quote' || stepDone;
   const step = preview ? cartStepOf(preview, abilities) : [];
+  // The lines may have gone into an approved cart, which has to be sent for approval again.
+  const withdrawn =
+    (sp.built === 'cart' || stepDone) &&
+    // A build that added every line carries no counts.
+    (sentCount === 0 || sentCount > notAddedCount + cartFullCount) &&
+    (await cartApprovalWithdrawn(session, ctx));
   const searchResults = searchQuery
     ? await searchProducts(session, searchQuery, ctx).catch(() => [])
     : [];
@@ -224,10 +231,21 @@ export default async function QuickOrderPage({
           {sp.problem === 'build_unknown' ? <> <LocalizedLink href="/cart" className="b2b-account__link">{t('quickOrder.build.openCart')}</LocalizedLink></> : null}
         </p>
       ) : null}
+      {withdrawn ? (
+        <p className="b2b-auth__warning" role="status">
+          {t('product.cartPopup.approvalWithdrawn')}
+        </p>
+      ) : null}
       {sp.built === 'cart' && notAddedCount === 0 && cartFullCount === 0 ? (
         <p className="b2b-auth__success">
-          {t('quickOrder.built.cart')} <LocalizedLink href="/cart" className="b2b-account__link">{t('quickOrder.build.openCart')}</LocalizedLink> ·{' '}
-          <LocalizedLink href="/checkout" className="b2b-account__link">{t('quickOrder.built.goToCheckout')}</LocalizedLink>.
+          {t('quickOrder.built.cart')} <LocalizedLink href="/cart" className="b2b-account__link">{t('quickOrder.build.openCart')}</LocalizedLink>
+          {withdrawn ? null : (
+            <>
+              {' '}·{' '}
+              <LocalizedLink href="/checkout" className="b2b-account__link">{t('quickOrder.built.goToCheckout')}</LocalizedLink>
+            </>
+          )}
+          .
         </p>
       ) : null}
       {stepDone ? (

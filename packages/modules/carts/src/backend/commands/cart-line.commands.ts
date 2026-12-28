@@ -8,7 +8,7 @@ import { type CartApprovalStatus } from '../entities/cart.entity.js';
 import type { CartAuditActorType, CartAuditEntry } from '../entities/cart-audit-entry.entity.js';
 import { CartItem } from '../entities/cart-item.entity.js';
 import { stageCartHistory, type CartAuditRecordInput } from '../services/cart-audit-service.js';
-import { COUPON_DROPPED } from '../services/cart-approval-return.js';
+import { COUPON_DROPPED, PRICES_UPDATED } from '../services/cart-approval-return.js';
 import type { DroppedCoupon } from '../services/cart-coupon-check.js';
 import { lockCart } from './cart-row-lock.js';
 
@@ -86,27 +86,25 @@ export interface CartHistoryActor {
   readonly actorId?: string;
 }
 
+/** A change the system makes on its own, as the history row of the cart it sends back keeps it. */
+export type SystemCartChange = ({ readonly cause: typeof COUPON_DROPPED } & DroppedCoupon) | { readonly cause: typeof PRICES_UPDATED };
+
 /**
  * The approval transition of a content change, made on `cart` — or `null` when
  * the cart is in no approval to re-arm.
  *
- *   approved → pending       the change needs approving again (feature 027)
+ *   approved → not_required  the buyer changed it and sends it again (issue #3633)
+ *   approved → pending       the system changed it: the buyer has nothing to do, so
+ *                            the approvers are asked again
  *   pending  → not_required  the submission is withdrawn (issue #649)
  */
-function applyApprovalReArm(cart: Cart): { from: CartApprovalStatus; to: CartApprovalStatus } | null {
+function applyApprovalReArm(cart: Cart, bySystem: boolean): { from: CartApprovalStatus; to: CartApprovalStatus } | null {
+  if (!cartIsInApproval(cart)) return null;
   const from = cart.approvalStatus;
-  let to: CartApprovalStatus;
-  if (from === 'approved') {
-    to = 'pending';
-    cart.submittedForApprovalAt = new Date();
-    // What the approval covered no longer describes the basket.
-    cart.approvedContentsFingerprint = null;
-  } else if (from === 'pending') {
-    to = 'not_required';
-    cart.submittedForApprovalAt = null;
-  } else {
-    return null;
-  }
+  const to: CartApprovalStatus = from === 'approved' && bySystem ? 'pending' : 'not_required';
+  cart.submittedForApprovalAt = to === 'pending' ? new Date() : null;
+  // What the approval covered no longer describes the basket.
+  cart.approvedContentsFingerprint = null;
   cart.approvalStatus = to;
   return { from, to };
 }
@@ -120,20 +118,20 @@ function applyApprovalReArm(cart: Cart): { from: CartApprovalStatus; to: CartApp
 export function makeCartApprovalReArmCommand(input: {
   readonly cart: Cart;
   readonly customerAccountId: string;
-  /** Set when the system made the change by taking this coupon off: the history row is its own then, and says why. */
-  readonly droppedCoupon?: DroppedCoupon;
+  /** Set when the system made the change: the history row is its own then, and says why. */
+  readonly system?: SystemCartChange;
 }): Command<CartAuditEntry | null> {
   return {
     action: 'cart.approval_resubmission_required',
     objectType: 'cart',
     objectId: input.cart.id,
     async run({ em }) {
-      const moved = applyApprovalReArm(input.cart);
+      const moved = applyApprovalReArm(input.cart, input.system !== undefined);
       if (!moved) return { result: null, skipAudit: true };
       const row = stageCartHistory(em, {
         cartId: input.cart.id,
-        ...(input.droppedCoupon
-          ? { actorType: 'system', metadata: { cause: COUPON_DROPPED, ...input.droppedCoupon } }
+        ...(input.system
+          ? { actorType: 'system', metadata: { ...input.system } }
           : { actorType: 'customer', actorId: input.customerAccountId }),
         action: 'approval_resubmission_required',
         fromState: moved.from,
@@ -144,8 +142,11 @@ export function makeCartApprovalReArmCommand(input: {
   };
 }
 
-/** A change of what the cart `cart` holds, written on the manager it is handed and never flushed by it. */
-export type CartContentsWrite = (em: EntityManager, cart: Cart) => void | Promise<void>;
+/**
+ * A change of what the cart `cart` holds, written on the manager it is handed and never flushed by
+ * it. `false`: the cart already held it, so there is nothing to approve again.
+ */
+export type CartContentsWrite = (em: EntityManager, cart: Cart) => void | boolean | Promise<void | boolean>;
 
 /**
  * The same action, for a content change that has no Command of its own — a
@@ -159,6 +160,8 @@ export function makeCartContentsReArmCommand(input: {
   readonly cartId: string;
   readonly customerAccountId: string;
   readonly write: CartContentsWrite;
+  /** As {@link makeCartApprovalReArmCommand}'s. */
+  readonly system?: SystemCartChange;
 }): Command<Cart> {
   return {
     action: 'cart.approval_resubmission_required',
@@ -166,10 +169,11 @@ export function makeCartContentsReArmCommand(input: {
     objectId: input.cartId,
     async run(ctx) {
       const cart = await lockedOpenCart(ctx.em, input.cartId);
-      await input.write(ctx.em, cart);
+      if ((await input.write(ctx.em, cart)) === false) return { result: cart, skipAudit: true };
       const { result: row, ...entry } = await makeCartApprovalReArmCommand({
         cart,
         customerAccountId: input.customerAccountId,
+        ...(input.system ? { system: input.system } : {}),
       }).run(ctx);
       return row ? { ...entry, result: cart } : { result: cart, skipAudit: true };
     },

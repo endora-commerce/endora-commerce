@@ -273,13 +273,16 @@ export function agreementOf(item: {
 /** What a stored line's price becomes, by line id. */
 export type StoredLinePrices = ReadonlyMap<string, Pick<CartItem, 'unitPrice' | 'currency'> & { priceSource: CartItem['priceSource'] | null }>;
 
-/** Stores `prices` on `lines`, flushing nothing; a line it does not name keeps its price. */
-export function storeLinePrices(lines: readonly CartItem[], prices: StoredLinePrices): void {
+/** Stores `prices` on `lines`, flushing nothing; a line it does not name keeps its price. Answers whether any price changed. */
+export function storeLinePrices(lines: readonly CartItem[], prices: StoredLinePrices): boolean {
+  let changed = false;
   for (const line of lines) {
     const price = prices.get(line.id);
     if (!price) continue;
+    changed ||= storedPriceDiffers(line, price);
     line.unitPrice = price.unitPrice;
     line.currency = price.currency;
     line.priceSource = price.priceSource ?? null;
   }
+  return changed;
 }

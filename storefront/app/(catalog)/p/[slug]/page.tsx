@@ -50,6 +50,7 @@ import { commerceAbilities, memberSession } from '../../../../lib/commerce-permi
 import { moduleActionPresence, withModulePresence } from '../../../../lib/module-action-presence';
 import { linkedPriceLabels } from '../../../../lib/linked-price';
 import { addCartItem, type CartCookieJar } from '../../../../lib/api/cart';
+import { approvalWithdrawn } from '../../../../lib/cart-approval-return';
 import {
   getAnonCartCookie,
   getSessionCookie,
@@ -857,6 +858,7 @@ async function addToCartAction(
     };
   }
   const qty = Number.isFinite(quantity) && quantity >= 1 ? Math.floor(quantity) : 1;
+  let withdrawn: boolean;
   try {
     // `ctx` carries the storefront's language: the minimum refusal (FR-008) is worded in it.
     const { ctx } = await getServerContext();
@@ -871,11 +873,12 @@ async function addToCartAction(
       ctx,
     );
     if (result.newAnonCookie) await setAnonCartCookie(result.newAnonCookie);
+    withdrawn = approvalWithdrawn(result.cart);
   } catch (err) {
     return {
       status: 'error',
       message: cartActionFailure(err, await failureLocale(), 'product.addToCartFailed'),
     };
   }
-  return { status: 'success', token: nextAddToCartToken(prevState) };
+  return { status: 'success', token: nextAddToCartToken(prevState), ...(withdrawn ? { approvalWithdrawn: true } : {}) };
 }

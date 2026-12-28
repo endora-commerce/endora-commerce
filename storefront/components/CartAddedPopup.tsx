@@ -10,7 +10,8 @@ import { useTranslator } from '../lib/i18n/translation-overrides';
  * `useActionState` result of the add-to-cart form: on success it announces
  * "product added" (with a link to the cart) and refreshes the header cart badge
  * via the `b2b:cart:changed` event; on error it surfaces the message. The popup
- * auto-dismisses and can be closed manually. Replaces the previous behaviour of
+ * auto-dismisses and can be closed manually; one that says the cart lost its
+ * approval stays until it is closed. Replaces the previous behaviour of
  * force-redirecting the buyer to `/cart`.
  *
  * The labels default to the catalogue's in `locale`, the page's language passed
@@ -34,12 +35,17 @@ export function CartAddedPopup(props: {
     continueLabel = t('product.cartPopup.continue'),
     closeLabel = t('product.cartPopup.close'),
   } = props;
-  const [view, setView] = useState<{ ok: boolean; text: string } | null>(null);
+  const withdrawnNote = t('product.cartPopup.approvalWithdrawn');
+  const [view, setView] = useState<{ ok: boolean; text: string; note?: string } | null>(null);
 
   useEffect(() => {
     if (state.status === 'success') {
       // No navigation now, so tell the header cart badge to refresh itself.
       window.dispatchEvent(new CustomEvent('b2b:cart:changed'));
+      if (state.approvalWithdrawn) {
+        setView({ ok: true, text: addedLabel, note: withdrawnNote });
+        return undefined;
+      }
       setView({ ok: true, text: addedLabel });
       const id = window.setTimeout(() => setView(null), 8000);
       return () => window.clearTimeout(id);
@@ -52,7 +58,7 @@ export function CartAddedPopup(props: {
     return undefined;
     // Re-run whenever the action returns a new state object (success tokens make
     // repeated adds distinct).
-  }, [state, addedLabel]);
+  }, [state, addedLabel, withdrawnNote]);
 
   if (!view) return null;
 
@@ -70,6 +76,7 @@ export function CartAddedPopup(props: {
       </span>
       <div className="flex-1">
         <p className="font-medium">{view.text}</p>
+        {view.note ? <p className="mt-1 text-fg">{view.note}</p> : null}
         {view.ok ? (
           <div className="mt-2 flex flex-wrap gap-2">
             <button

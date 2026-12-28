@@ -40,7 +40,7 @@ const STATES: Record<CartAuditAction, readonly [string | null, string | null]> =
   approval_approved: ['pending', 'approved'],
   approval_rejected: ['pending', 'rejected_by_org_admin'],
   approval_policy_reset: ['pending', 'not_required'],
-  approval_resubmission_required: ['approved', 'pending'],
+  approval_resubmission_required: ['approved', 'not_required'],
   coupon_applied: [null, null],
   coupon_dropped: [null, null],
   converted_to_qr: ['active', 'converted'],

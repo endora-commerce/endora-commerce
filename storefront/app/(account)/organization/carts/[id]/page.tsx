@@ -19,6 +19,7 @@ import { organizationAreaAccess } from '../../../../../lib/account/organization-
 import { NetMoney, OrgCartOwner } from '../../../../../components/account/OrgCartParts';
 import { orgCartOrderHref } from '../../../../../lib/account/org-cart-order';
 import { isRecordId } from '../../../../../lib/record-id';
+import { APPROVER_RETURN_MESSAGE, returnedCoupon } from '../../../../../lib/cart-approval-return';
 import { approveCartAction, rejectCartAction } from './actions';
 import { TableScroll } from '../../../../../components/TableScroll';
 import { formatDayAndTime } from '../../../../../lib/i18n/moment';
@@ -218,7 +219,7 @@ export default async function OrganizationCartPage({
       <h2>{t('account.orgCart.decision')}</h2>
       {cart.approvalReturn ? (
         <p className="text-[13px]" role="status">
-          {format(t('account.orgCart.couponDropped'), { code: cart.approvalReturn.code })}
+          {format(t(APPROVER_RETURN_MESSAGE[cart.approvalReturn.cause]), returnedCoupon(cart.approvalReturn))}
         </p>
       ) : null}
       {pending && ownCart ? (

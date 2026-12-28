@@ -53,6 +53,8 @@ interface CartApprovalBannerProps {
   strings: {
     pending: string;
     approved: string;
+    /** What changing the approved cart does; absent for a buyer who may not change it. */
+    approvedNote?: string;
     rejected: (reason: string | null) => string;
     submissionRequired: string;
     submitButton: string;
@@ -79,6 +81,7 @@ export function CartApprovalBanner({
     return (
       <div className={`${base} border-[#bbf7d0] bg-[#ecfdf3] text-ok`} role="status">
         {strings.approved}
+        {strings.approvedNote ? <span className="text-fg-soft"> {strings.approvedNote}</span> : null}
       </div>
     );
   }

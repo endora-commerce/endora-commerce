@@ -76,6 +76,8 @@ export const core = defineMessages({
     'product.cartPopup.goToCart': 'Go to cart',
     'product.cartPopup.continue': 'Continue shopping',
     'product.cartPopup.close': 'Close',
+    'product.cartPopup.approvalWithdrawn':
+      'The cart was approved before it changed. Send it for approval again before you order.',
     'card.list.add': 'Add to shopping list',
     'card.list.remove': 'Remove from shopping list',
     'card.list.failed': 'Could not change the list',
@@ -714,6 +716,8 @@ export const core = defineMessages({
     'product.cartPopup.goToCart': 'Przejdź do koszyka',
     'product.cartPopup.continue': 'Kontynuuj zakupy',
     'product.cartPopup.close': 'Zamknij',
+    'product.cartPopup.approvalWithdrawn':
+      'Koszyk był zaakceptowany, ale się zmienił. Zanim zamówisz, wyślij go do akceptacji jeszcze raz.',
     'card.list.add': 'Dodaj do listy zakupów',
     'card.list.remove': 'Usuń z listy zakupów',
     'card.list.failed': 'Nie udało się zmienić listy',

@@ -11,6 +11,8 @@ import {
 } from '../lib/actions/shoppingList';
 import { addRfqDraftItem } from '../lib/rfqDraft';
 import { addProductToCartAction, getProductCardStateAction } from '../lib/actions/cart';
+import { ADD_TO_CART_IDLE, nextAddToCartToken, type AddToCartResult } from '../lib/cartAddState';
+import { CartAddedPopup } from './CartAddedPopup';
 import {
   cardActionVisibility,
   VISITOR_ABILITIES,
@@ -112,6 +114,7 @@ export function ProductCardActions(props: {
   const translate = useTranslator(props.locale ?? 'pl-PL');
   const [cfg, setCfg] = useState<CardState | null>(null);
   const [cartState, setCartState] = useState<ActionState>('idle');
+  const [withdrawn, setWithdrawn] = useState<AddToCartResult>(ADD_TO_CART_IDLE);
   const [listState, setListState] = useState<ActionState>('idle');
   /** Whether this product is currently in the customer's default list. */
   const localize = useLocalizedPath();
@@ -162,6 +165,7 @@ export function ProductCardActions(props: {
       if (!res.ok) throw new Error('cart');
       window.dispatchEvent(new CustomEvent('b2b:cart:changed'));
       setCartState('done');
+      if (res.approvalWithdrawn) setWithdrawn((prev) => ({ status: 'success', token: nextAddToCartToken(prev), approvalWithdrawn: true }));
       window.setTimeout(() => setCartState('idle'), 1500);
     } catch {
       setCartState('error');
@@ -284,6 +288,7 @@ export function ProductCardActions(props: {
           </button>
         </WithTooltip>
       ) : null}
+      <CartAddedPopup state={withdrawn} locale={props.locale ?? 'pl-PL'} />
     </div>
   );
 }

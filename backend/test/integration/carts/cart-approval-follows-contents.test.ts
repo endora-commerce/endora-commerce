@@ -267,27 +267,27 @@ describe('carts — an approved cart returns to pending approval when its conten
     expect((await stored(cartId)).status).toBe('active');
   }
 
-  it('an approved cart returns to pending approval when a reorder replaces its lines', async () => {
+  it('an approved cart loses its approval when a reorder replaces its lines', async () => {
     const cartId = await approvedBasket();
     await cartWritePortOf(h).replaceItemsForCustomer(basketCtx(), [
       { productId: SEED_PRODUCT_102_ID, quantity: 3, unitPrice: '10.00', currency: 'PLN' },
     ]);
-    expect(await stored(cartId)).toMatchObject({ status: 'active', approval_status: 'pending', lines: 1 });
-    expect(await resubmissions(cartId)).toEqual([{ from_state: 'approved', to_state: 'pending' }]);
+    expect(await stored(cartId)).toMatchObject({ status: 'active', approval_status: 'not_required', lines: 1 });
+    expect(await resubmissions(cartId)).toEqual([{ from_state: 'approved', to_state: 'not_required' }]);
   });
 
-  it('an approved cart returns to pending approval when an accepted quote replaces its lines', async () => {
+  it('an approved cart loses its approval when an accepted quote replaces its lines', async () => {
     const cartId = await approvedBasket();
     await cartWritePortOf(h).replaceItemsForCustomer(
       basketCtx(),
       [{ productId: SEED_PRODUCT_101_ID, quantity: 4, unitPrice: '9.00', currency: 'PLN' }],
       { sourceQuoteRequestId: randomUUID() },
     );
-    expect(await stored(cartId)).toMatchObject({ status: 'active', approval_status: 'pending' });
-    expect(await resubmissions(cartId)).toEqual([{ from_state: 'approved', to_state: 'pending' }]);
+    expect(await stored(cartId)).toMatchObject({ status: 'active', approval_status: 'not_required' });
+    expect(await resubmissions(cartId)).toEqual([{ from_state: 'approved', to_state: 'not_required' }]);
   });
 
-  it('an approved cart returns to pending approval when guest lines are merged into it at sign-in', async () => {
+  it('an approved cart loses its approval when guest lines are merged into it at sign-in', async () => {
     const cartId = await approvedBasket();
     const token = `anon-approval-contents-${randomUUID()}`;
     const guest = await h.app.inject({
@@ -301,11 +301,11 @@ describe('carts — an approved cart returns to pending approval when its conten
 
     const outcome = await h.cartService()!.mergeAnonymousIntoCustomer(token, basketCtx() as never);
     expect(outcome).toMatchObject({ outcome: 'merged', destinationCartId: cartId });
-    expect(await stored(cartId)).toMatchObject({ status: 'active', approval_status: 'pending', lines: 2 });
-    expect(await resubmissions(cartId)).toEqual([{ from_state: 'approved', to_state: 'pending' }]);
+    expect(await stored(cartId)).toMatchObject({ status: 'active', approval_status: 'not_required', lines: 2 });
+    expect(await resubmissions(cartId)).toEqual([{ from_state: 'approved', to_state: 'not_required' }]);
   });
 
-  it('an approved cart returns to pending approval when its payer is chosen, and when that choice is reset', async () => {
+  it('an approved cart loses its approval when its payer is chosen, and when that choice is reset', async () => {
     await setSetting(h, 'related_payers.enabled', true);
     const payerId = await makeOrganization(h.em(), 'Approval contents payer');
     await makeAddress(h.em(), payerId, 'billing');
@@ -321,10 +321,12 @@ describe('carts — an approved cart returns to pending approval when its conten
 
     const choose = await call(MEMBER, 'PUT', '/api/v1/cart/buying-for', { payerOrganizationId: payerId });
     expect(choose.statusCode, choose.body).toBe(200);
-    expect(await stored(cartId)).toMatchObject({ status: 'active', approval_status: 'pending', lines: 1 });
+    expect(await stored(cartId)).toMatchObject({ status: 'active', approval_status: 'not_required', lines: 1 });
     expect(await payerOf(cartId)).toBe(payerId);
     expect(await rearmTransactions(cartId)).toEqual([{ with_history: true, with_cart: true }]);
 
+    const again = await call(MEMBER, 'POST', '/api/v1/cart/submit-for-approval');
+    expect(again.statusCode, again.body).toBe(200);
     const approve = await call(ADMIN, 'POST', `/api/v1/organization/carts/${cartId}/approve`, {});
     expect(approve.statusCode, approve.body).toBe(200);
     const revoke = await h.app.inject({
@@ -338,15 +340,15 @@ describe('carts — an approved cart returns to pending approval when its conten
     // The buyer's next cart read finds the payer no longer usable and resets it.
     const read = await call(MEMBER, 'GET', '/api/v1/cart');
     expect(read.statusCode, read.body).toBe(200);
-    expect(await stored(cartId)).toMatchObject({ status: 'active', approval_status: 'pending', lines: 1 });
+    expect(await stored(cartId)).toMatchObject({ status: 'active', approval_status: 'not_required', lines: 1 });
     expect(await payerOf(cartId)).toBeNull();
     expect(await resubmissions(cartId)).toEqual([
-      { from_state: 'approved', to_state: 'pending' },
-      { from_state: 'approved', to_state: 'pending' },
+      { from_state: 'approved', to_state: 'not_required' },
+      { from_state: 'approved', to_state: 'not_required' },
     ]);
     const entry = {
       state_before: { state: 'approved' },
-      state_after: { state: 'pending' },
+      state_after: { state: 'not_required' },
       actor_customer_account_id: MEMBER.id,
     };
     expect(await rearmEntries(cartId)).toEqual([entry, entry]);
@@ -407,11 +409,11 @@ describe('carts — an approved cart returns to pending approval when its conten
   it('a basket outside approval is replaced by a reorder with no re-arm recorded', async () => {
     const cartId = await approvedBasket();
     const seed = [{ productId: SEED_PRODUCT_102_ID, quantity: 2, unitPrice: '10.00', currency: 'PLN' }];
-    // approved → pending → not_required, and then nothing left to re-arm.
-    for (let i = 0; i < 3; i += 1) await cartWritePortOf(h).replaceItemsForCustomer(basketCtx(), seed);
+    // approved → not_required, and then nothing left to re-arm.
+    for (let i = 0; i < 2; i += 1) await cartWritePortOf(h).replaceItemsForCustomer(basketCtx(), seed);
     expect(await stored(cartId)).toMatchObject({ approval_status: 'not_required', lines: 1 });
-    expect(await resubmissions(cartId)).toHaveLength(2);
-    expect(await rearmEntries(cartId)).toHaveLength(2);
+    expect(await resubmissions(cartId)).toHaveLength(1);
+    expect(await rearmEntries(cartId)).toHaveLength(1);
   });
 
   it('placement orders an approved basket whose lines and payer are those approved', async () => {

@@ -266,14 +266,14 @@ describe('cart line writes run as Commands (issue #2474)', () => {
     await asSystem(() => w.service.addItem(ACTOR, { productId: P1, quantity: 1 }));
 
     expect(actions(w)).toEqual(['cart.approval_resubmission_required', 'cart.line_added']);
-    expect(w.entries[0]).toMatchObject({ stateBefore: { state: 'approved' }, stateAfter: { state: 'pending' } });
+    expect(w.entries[0]).toMatchObject({ stateBefore: { state: 'approved' }, stateAfter: { state: 'not_required' } });
     expect(w.history.map((row) => row['action'])).toEqual(['approval_resubmission_required', 'line_added']);
     // The history reads by time: the line's row is never before the re-arm's.
     const [reArmRow, lineRow] = w.history as unknown as Array<{ occurredAt: Date }>;
     expect(lineRow!.occurredAt.getTime()).toBeGreaterThan(reArmRow!.occurredAt.getTime());
     // …and never stamped before the clock it was written at.
     expect(lineRow!.occurredAt.getTime()).toBeGreaterThanOrEqual(started);
-    expect(w.carts[0]).toMatchObject({ approvalStatus: 'pending' });
+    expect(w.carts[0]).toMatchObject({ approvalStatus: 'not_required' });
   });
 
   it('addItems runs one Command per line, the row count the hand-written writer landed', async () => {
@@ -282,19 +282,16 @@ describe('cart line writes run as Commands (issue #2474)', () => {
       w.service.addItems(ACTOR, [{ productId: P1, quantity: 1 }, { productId: P2, quantity: 3 }], { onLineError: 'throw' }),
     );
 
-    // Each line re-arms the basket as each line always did: the first takes it
-    // from `approved` to `pending`, the second withdraws that submission.
+    // The first line withdraws the approval; the second finds the cart in none.
     expect(actions(w)).toEqual([
       'cart.approval_resubmission_required',
       'cart.line_added',
-      'cart.approval_resubmission_required',
       'cart.line_added',
     ]);
     expect(w.entries.filter((e) => e.action === 'cart.approval_resubmission_required').map((e) => [e.stateBefore, e.stateAfter])).toEqual([
-      [{ state: 'approved' }, { state: 'pending' }],
-      [{ state: 'pending' }, { state: 'not_required' }],
+      [{ state: 'approved' }, { state: 'not_required' }],
     ]);
-    expect(w.history).toHaveLength(4);
+    expect(w.history).toHaveLength(3);
     expect(w.writes.every((write) => write.endsWith(':in'))).toBe(true);
     expect(w.pricedInTransaction.every((open) => !open)).toBe(true);
   });
