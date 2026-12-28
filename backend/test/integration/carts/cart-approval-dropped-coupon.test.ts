@@ -10,6 +10,7 @@ import { SEED_PRODUCT_101_ID } from '../../helpers/seed-catalog.js';
 import { SEED_DELIVERY_METHOD_ID, SEED_PAYMENT_METHOD_ID } from '../../helpers/seed-commerce.js';
 import { predefinedRoleIdOf } from '../../helpers/seed-organization-roles.js';
 import { CUSTOMER_COOKIES } from '../../helpers/test-actors.js';
+import { InMemoryMailer } from '../../../../packages/modules/email/src/backend/services/mailer.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 
 /**
@@ -30,6 +31,7 @@ describe('carts — an approved cart whose coupon stopped counting returns to it
   let h: BackendServerHandle;
   let channelId: string;
   let addressId: string;
+  const mailer = new InMemoryMailer();
   const RUN = randomUUID().slice(0, 8);
   const ORG = randomUUID();
   const PROMOTION = randomUUID();
@@ -62,6 +64,12 @@ describe('carts — an approved cart whose coupon stopped counting returns to it
     couponDroppedThisRead: unknown;
     approvalReturn: unknown;
   }
+  /** The approval requests e-mailed about a cart, by message id. */
+  const requested = (cartId: string) => {
+    const messages = mailer.sent.filter((m) => m.meta?.['cartId'] === cartId && m.meta['kind'] === 'cart_approval_requested');
+    expect(messages.map((m) => m.to)).toEqual(messages.map(() => `coupon-approval-administrator-${RUN}@example.com`));
+    return messages.map((m) => m.messageId);
+  };
   const readCart = () => ok<CartAnswer>(call(MEMBER, 'GET', '/api/v1/cart'));
   const approverSees = (cartId: string) =>
     ok<{ approvalStatus: string; approvalReturn: unknown }>(call(ADMIN, 'GET', `/api/v1/organization/carts/${cartId}`));
@@ -103,7 +111,7 @@ describe('carts — an approved cart whose coupon stopped counting returns to it
   const returned = { cause: 'coupon_dropped', code: CODE, reason: 'expired', returnedAt: expect.any(String) as string };
 
   beforeAll(async () => {
-    h = await setupBackendServer();
+    h = await setupBackendServer({ organizationsMailer: mailer });
     const em = h.em();
     channelId = (await em.findOneOrFail(SalesChannel, { code: 'pl_retail' })).id;
     em.create(Organization, {
@@ -170,8 +178,11 @@ describe('carts — an approved cart whose coupon stopped counting returns to it
       couponDroppedThisRead: { code: CODE, reason: 'expired' },
       approvalReturn: returned,
     });
+    // The approver is asked again, in a message of its own.
+    expect(new Set(requested(id)).size).toBe(2);
     // The next read has no drop to report and still says why the cart waits.
     expect(await readCart()).toMatchObject({ couponDroppedThisRead: null, approvalReturn: returned });
+    expect(requested(id)).toHaveLength(2);
     expect(await approverSees(id)).toMatchObject({ approvalStatus: 'pending', approvalReturn: returned });
     expect(await stored(id)).toEqual({ approval: 'pending', code: null });
     expect(await history(id)).toEqual([
@@ -192,6 +203,7 @@ describe('carts — an approved cart whose coupon stopped counting returns to it
     expect(await orders()).toBe(before);
     expect(await stored(id)).toEqual({ approval: 'pending', code: null });
     expect(await approverSees(id)).toMatchObject({ approvalReturn: returned });
+    expect(new Set(requested(id)).size).toBe(2);
   });
 
   it('is ordered without the coupon once it is approved again', async () => {
@@ -222,6 +234,7 @@ describe('carts — an approved cart whose coupon stopped counting returns to it
       couponDroppedThisRead: { code: CODE, reason: 'expired' },
     });
     expect(await stored(id)).toEqual({ approval: 'not_required', code: null });
+    expect(requested(id)).toHaveLength(1);
   });
 
   it('stays approved while its coupon counts', async () => {
@@ -240,5 +253,6 @@ describe('carts — an approved cart whose coupon stopped counting returns to it
       expect(await readCart()).toMatchObject({ approvalStatus: 'approved', couponDroppedThisRead: null });
     });
     expect(await stored(id)).toEqual({ approval: 'approved', code: CODE });
+    expect(requested(id)).toHaveLength(1);
   });
 });

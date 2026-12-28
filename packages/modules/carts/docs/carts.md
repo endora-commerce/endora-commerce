@@ -96,8 +96,8 @@ A rejected cart is closed (`status: 'rejected'`) and cannot be submitted again,
 so a `pending` cart was always submitted from `not_required`.
 
 The same happens when the system takes the coupon off, because it expired, was
-withdrawn or no longer reaches its minimum spend: the amount to pay no longer
-includes the discount the approver saw. The history row's actor is `system`, and
+withdrawn or no longer reaches its minimum spend: the amount to pay is
+higher than when the cart was approved. The history row's actor is `system`, and
 the basket (`GET /api/v1/cart`) and the approver's view of it
 (`GET /api/v1/organization/carts/:id`) answer `approvalReturn` — `cause`, the
 coupon's `code`, the `reason` and `returnedAt` — while the cart waits for the new
@@ -259,7 +259,7 @@ Each approval step sends an e-mail, after the step has been saved:
 
 | E-mail (template code) | Sent when | To |
 | --- | --- | --- |
-| Cart sent for approval (`cart_approval_requested`) | A member sends a basket for approval | Every member of the Organization whose role holds *Approve and reject colleagues' carts* (administrators included) — one message each, never the sender. A blocked, deleted or anonymised member is not told. |
+| Cart sent for approval (`cart_approval_requested`) | A member sends a basket for approval, or the system sends an approved one back because it took the coupon off | Every member of the Organization whose role holds *Approve and reject colleagues' carts* (administrators included) — one message each, never the sender. A blocked, deleted or anonymised member is not told. |
 | Cart approved (`cart_approved`) | An approver approves the basket | The member who owns the basket, naming who approved it |
 | Cart rejected (`cart_rejected`) | An approver rejects the basket | The member who owns the basket, with the reason the approver gave |
 

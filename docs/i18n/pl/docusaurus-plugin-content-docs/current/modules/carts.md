@@ -106,8 +106,8 @@ Odrzucony koszyk jest zamknięty (`status: 'rejected'`) i nie można go ponownie
 koszyk `pending` zawsze został przekazany ze stanu `not_required`.
 
 Tak samo dzieje się, gdy kupon usuwa system, bo kupon wygasł, został wycofany albo koszyk nie
-osiąga już jego minimalnej wartości: kwota do zapłaty nie uwzględnia już rabatu, który widział
-akceptujący. Wykonawcą wpisu w historii jest `system`, a koszyk (`GET /api/v1/cart`) i jego widok
+osiąga już jego minimalnej wartości: kwota do zapłaty jest wyższa niż w chwili akceptacji.
+Wykonawcą wpisu w historii jest `system`, a koszyk (`GET /api/v1/cart`) i jego widok
 dla akceptującego (`GET /api/v1/organization/carts/:id`) zwracają `approvalReturn` — `cause`, `code`
 kuponu, `reason` i `returnedAt` — dopóki koszyk czeka na nową decyzję, więc obie strony podają
 powód. Kupon, który nie obowiązuje już w chwili akceptacji, jest usuwany razem z nią, a koszyk
@@ -254,7 +254,7 @@ Każdy krok akceptacji wysyła e-mail, gdy krok zostanie już zapisany:
 
 | E-mail (kod szablonu) | Kiedy | Do kogo |
 | --- | --- | --- |
-| Koszyk przekazany do akceptacji (`cart_approval_requested`) | Członek przekazuje koszyk do akceptacji | Każdy członek organizacji, którego rola ma uprawnienie *Akceptowanie i odrzucanie koszyków współpracowników* (także administratorzy) — osobna wiadomość dla każdego, nigdy dla nadawcy. Członek zablokowany, usunięty lub zanonimizowany nie dostaje wiadomości. |
+| Koszyk przekazany do akceptacji (`cart_approval_requested`) | Członek przekazuje koszyk do akceptacji albo system odsyła zaakceptowany koszyk, bo usunął kupon | Każdy członek organizacji, którego rola ma uprawnienie *Akceptowanie i odrzucanie koszyków współpracowników* (także administratorzy) — osobna wiadomość dla każdego, nigdy dla nadawcy. Członek zablokowany, usunięty lub zanonimizowany nie dostaje wiadomości. |
 | Koszyk zaakceptowany (`cart_approved`) | Akceptujący akceptuje koszyk | Członek, do którego koszyk należy, z informacją, kto go zaakceptował |
 | Koszyk odrzucony (`cart_rejected`) | Akceptujący odrzuca koszyk | Członek, do którego koszyk należy, z powodem podanym przez akceptującego |
 

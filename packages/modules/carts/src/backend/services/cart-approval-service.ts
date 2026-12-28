@@ -348,11 +348,18 @@ export class CartApprovalService {
 
   /**
    * Takes a coupon that no longer counts off an account's cart and sends a cart
-   * in approval back one step ({@link makeCartCouponDropCommand}). Answers the
-   * cart as written, `null` when there was nothing to take off.
+   * in approval back one step ({@link makeCartCouponDropCommand}). The approvers
+   * are asked again as on a submission: a cart that is `pending` now was
+   * `approved` before. Answers the cart as written, `null` when there was
+   * nothing to take off.
    */
-  dropCoupon(input: Parameters<typeof makeCartCouponDropCommand>[0]): Promise<Cart | null> {
-    return this.commandBus.run(makeCartCouponDropCommand(input));
+  async dropCoupon(input: Parameters<typeof makeCartCouponDropCommand>[0]): Promise<Cart | null> {
+    const cart = await this.commandBus.run(makeCartCouponDropCommand(input));
+    if (cart?.approvalStatus === 'pending' && cart.organizationId) {
+      const submitter = { customerAccountId: input.customerAccountId, organizationId: cart.organizationId };
+      await this.dispatch(() => this.emailDispatch!.onSubmittedForApproval({ cart, submitter }));
+    }
+    return cart;
   }
 
   async #droppedCouponOf(cartId: string, actor: ApproveActor): Promise<DroppedCoupon | null> {
