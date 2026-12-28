@@ -27,13 +27,22 @@
  * Issue #3014 — a storefront that accepts the connection but never answers used to make
  * every call wait out its own timeout, one after another, so a write sending a thousand
  * calls took minutes. A timeout now pauses that storefront for `pauseMs` (default
- * {@link DEFAULT_PAUSE_MS}): its calls return at once, unsent, until the pause ends, and
- * the first call after it tries again. The pause is kept per storefront base URL and
- * shared by every instance, like the warning record. The tags skipped during a pause are
- * not sent again: every tagged storefront fetch carries its own `revalidate` time, so
- * those pages refresh when it runs out. One warning per pause, written when it ends,
- * says so with the counts and a few example tags. A log line carries
- * {@link LOGGED_TAG_EXAMPLES} tags and the count, never a whole thousand-tag call.
+ * {@link DEFAULT_PAUSE_MS}): its calls return at once, unsent, until the pause ends. The
+ * pause is kept per storefront base URL and shared by every instance, like the warning
+ * record, and its timer never holds a process that is shutting down.
+ *
+ * Nothing skipped is lost without a trace. The pause holds the tags of the call that
+ * timed out and of every call it skipped, once each, up to {@link MAX_HELD_TAGS}; when it
+ * ends they are sent in one call (the storefront's `/api/revalidate` takes any number).
+ * Sending again is safe: a tag only marks cached entries stale, so a late or repeated
+ * one cannot bring older content back. If that send times out too, a new pause starts
+ * and keeps those tags for one more send only; tags skipped meanwhile are new. A tag
+ * over the bound, or out of sends, is left to its own cache time — every tagged
+ * storefront fetch carries a `revalidate` time — and counted.
+ *
+ * A pause writes one warning when it starts, and a second when it ends if it skipped or
+ * dropped anything, with the counts. A log line carries {@link LOGGED_TAG_EXAMPLES} tags
+ * and the count, never a whole thousand-tag call.
  */
 import { platformLogger } from '../kernel/logging.js';
 
@@ -52,13 +61,32 @@ const LOGGED_TAG_EXAMPLES = 5;
 /** Per storefront and outcome: when it was last logged, and how many repeats were held since. */
 const recentWarnings = new Map<string, { loggedAt: number; suppressed: number }>();
 
-/** A storefront whose calls are skipped: the call that timed out, and what was skipped since. */
+/** How many tags a pause holds back to send when it ends; the rest are left to their cache time. */
+const MAX_HELD_TAGS = 500;
+
+/** A storefront whose calls are skipped, and what is sent when that ends. */
 interface Pause {
   timer: ReturnType<typeof setTimeout>;
-  tags: string[];
+  /** Tag → whether its next send is its last: it rode a send that timed out at the end of a pause. */
+  held: Map<string, boolean>;
+  /** Tags left to their cache time: over {@link MAX_HELD_TAGS}, or out of sends. */
+  droppedTagCount: number;
   skippedCalls: number;
   skippedTagCount: number;
   skippedTags: string[];
+}
+
+/** Hold tags in a pause, once each and up to the bound. A fresh tag outranks one on its last send. */
+function hold(pause: Pause, tags: Iterable<readonly [string, boolean]>): void {
+  for (const [tag, last] of tags) {
+    if (pause.held.has(tag)) {
+      if (!last) pause.held.set(tag, false);
+    } else if (pause.held.size < MAX_HELD_TAGS) {
+      pause.held.set(tag, last);
+    } else {
+      pause.droppedTagCount += 1;
+    }
+  }
 }
 
 /** Per storefront base URL: the pause in force, if any. Process-wide, like {@link recentWarnings}. */
@@ -115,8 +143,16 @@ export class StorefrontRevalidator {
         if (pause.skippedTags.length >= LOGGED_TAG_EXAMPLES) break;
         pause.skippedTags.push(tag);
       }
+      hold(pause, tags.map((tag) => [tag, false] as const));
       return;
     }
+    if ((await this.post(tags)) === 'timeout') {
+      this.pause(tags.map((tag) => [tag, false] as const), 0);
+    }
+  }
+
+  /** One call to the storefront. A refusal or a transport failure is logged here; a timeout is the caller's. */
+  private async post(tags: string[]): Promise<'sent' | 'failed' | 'timeout'> {
     const fetchFn = this.options.fetchFn ?? globalThis.fetch;
     // A timer of our own rather than `AbortSignal.timeout`, so a timeout is told apart
     // from any other abort or transport failure — only a timeout pauses the storefront.
@@ -138,7 +174,7 @@ export class StorefrontRevalidator {
       });
       if (response.ok) {
         this.recovered();
-        return;
+        return 'sent';
       }
       this.warn(
         String(response.status),
@@ -147,9 +183,11 @@ export class StorefrontRevalidator {
           ? '[storefront-revalidate] refused: REVALIDATE_SECRET differs between the backend and the storefront'
           : '[storefront-revalidate] refused',
       );
+      return 'failed';
     } catch (err) {
-      if (timedOut) this.pause(tags);
-      else this.warn('transport', { err, ...tagSummary(tags) }, '[storefront-revalidate] failed');
+      if (timedOut) return 'timeout';
+      this.warn('transport', { err, ...tagSummary(tags) }, '[storefront-revalidate] failed');
+      return 'failed';
     } finally {
       clearTimeout(timer);
     }
@@ -160,32 +198,67 @@ export class StorefrontRevalidator {
   }
 
   /**
-   * Skip this storefront's calls for the pause, then write its one warning. A timeout that
-   * lands while a pause is already in force (a call sent before it began) joins that pause.
+   * Skip this storefront's calls for the pause and hold `tags` to send when it ends. A
+   * timeout that lands while a pause is already in force (a call sent before it began)
+   * joins that pause instead of starting another.
    */
-  private pause(tags: string[]): void {
+  private pause(tags: ReadonlyArray<readonly [string, boolean]>, droppedTagCount: number): void {
     const key = this.pauseKey;
-    if (pauses.has(key)) return;
+    const current = pauses.get(key);
+    if (current !== undefined) {
+      current.droppedTagCount += droppedTagCount;
+      hold(current, tags);
+      return;
+    }
     const pausedMs = this.options.pauseMs ?? DEFAULT_PAUSE_MS;
-    const logger = this.logger;
-    const timer = setTimeout(() => {
-      const ended = pauses.get(key);
-      pauses.delete(key);
-      if (ended === undefined) return;
-      (logger ?? platformLogger()).warn(
+    // Nobody awaits the send the timer starts, so nothing it does may reject unhandled.
+    const timer = setTimeout(() => void this.endPause(key, pausedMs).catch(() => undefined), pausedMs);
+    // A pause must not keep a process that is shutting down alive.
+    timer.unref?.();
+    const pause: Pause = {
+      timer,
+      held: new Map(),
+      droppedTagCount,
+      skippedCalls: 0,
+      skippedTagCount: 0,
+      skippedTags: [],
+    };
+    hold(pause, tags);
+    pauses.set(key, pause);
+    (this.logger ?? platformLogger()).warn(
+      { pausedMs, ...tagSummary(tags.map(([tag]) => tag)) },
+      '[storefront-revalidate] timed out; calls to this storefront are paused, and what they name is sent when the pause ends',
+    );
+  }
+
+  /** End a pause: report what it skipped, then send what it held. */
+  private async endPause(key: string, pausedMs: number): Promise<void> {
+    const ended = pauses.get(key);
+    pauses.delete(key);
+    if (ended === undefined) return;
+    if (ended.skippedCalls > 0 || ended.droppedTagCount > 0) {
+      (this.logger ?? platformLogger()).warn(
         {
           pausedMs,
-          ...tagSummary(ended.tags),
           skippedCalls: ended.skippedCalls,
           skippedTagCount: ended.skippedTagCount,
           skippedTags: ended.skippedTags,
+          resentTagCount: ended.held.size,
+          droppedTagCount: ended.droppedTagCount,
         },
-        '[storefront-revalidate] timed out; calls to this storefront were skipped for the pause, and the pages they name refresh at their own cache time',
+        '[storefront-revalidate] pause ended; the held tags are sent now, and the dropped ones are left to their own cache time',
       );
-    }, pausedMs);
-    // A pause must not keep a process that is shutting down alive.
-    timer.unref?.();
-    pauses.set(key, { timer, tags, skippedCalls: 0, skippedTagCount: 0, skippedTags: [] });
+    }
+    if (ended.held.size === 0) return;
+    if ((await this.post([...ended.held.keys()])) !== 'timeout') return;
+    // Timed out again: a tag gets one more send, then it is left to its cache time.
+    const again: Array<readonly [string, boolean]> = [];
+    let dropped = 0;
+    for (const [tag, last] of ended.held) {
+      if (last) dropped += 1;
+      else again.push([tag, true]);
+    }
+    this.pause(again, dropped);
   }
 
   private warn(outcome: string, obj: Record<string, unknown>, msg: string): void {
