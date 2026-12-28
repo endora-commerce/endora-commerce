@@ -262,7 +262,7 @@ export class PartyCandidatesService {
     if (branch === null || branch.deletedAt !== null) return null;
     const rootId = rootIdOf(branch);
     const linked = await this.deps.linkedPayers(branch.id, { salesChannelId, at: this.deps.now() });
-    const { candidates, preset } = payerCandidates({ branchId: branch.id, rootId, linked });
+    const { candidates, preset } = payerCandidates({ branchId: branch.id, linked });
     return { branch, rootId, candidates, preset };
   }
 

@@ -19,10 +19,15 @@ Admin routes are gated by `orders:read` (read) / `orders:write` (mutations).
 | `GET /api/v1/orders` | customer | List orders: own orders, or the Organization's with `orders.view_organization` (see below) |
 | `GET /api/v1/orders/:id` | customer | Order detail. Each line carries `productSlug`, the product's URL key now, on the sales channel and in the language of the request: `/p/<key>` opens the product. It is `null` when the product cannot be opened there (deleted, switched off, not in the channel or not for this customer): show the name without a link |
 | `GET /api/v1/orders/:id/invoice` | customer | Invoice download: the order's newest ready invoice (kind `invoice`, never a proforma or correction), rendered from the invoice template by the `invoices` module (`404 INVOICE_NOT_READY` until one is ready). Every document of the order is listed at `…/invoices` |
+| `GET /api/v1/checkout/draft` | customer | What the buyer's session kept at checkout after a refused order, or `null` (see *What checkout keeps after a refused order*) |
+| `PUT /api/v1/checkout/draft` | customer | Keep it (at most 32 KiB, note at most 4000 characters, invoice company name at most 255 and tax ID at most 32); starts its one hour |
+| `DELETE /api/v1/checkout/draft` | customer | Drop it |
 | `GET /api/v1/admin/orders` | admin | List every order (cross-organization) |
 | `GET /api/v1/admin/orders/:id` | admin | Order detail (bypasses customer scope) |
 | `POST /api/v1/admin/orders/:id/status` | admin | Status transition (audited) |
 | `POST /api/v1/admin/orders/:id/payment-status` | admin | Payment status transition (audited) |
+| `GET /api/v1/admin/orders/:id/refund-mark` | admin | The figures behind the *refunded* mark: received, refunded, kept, and what the mark adds (`orders:write`) |
+| `DELETE /api/v1/admin/orders/:id/refund-mark` | admin | Withdraws a *refunded* mark set by hand: the order is paid again (`orders:write`, audited) |
 
 Server-side code writes an order through `orderCommandPort` (see *Server-side
 writes* below).
@@ -206,6 +211,30 @@ buyer can order again.
   change is refused with `409 VERSION_CONFLICT` (`details.code: 'cart_busy'`) and
   nothing is saved. Reading the cart never waits.
 
+## What checkout keeps after a refused order
+
+When placement refuses an order, whatever the reason, the storefront keeps what the
+buyer chose at checkout: the note, the delivery and payment methods, the pickup point
+and a carrier's own delivery details, the delivery and billing addresses, whether
+billing is the same as delivery, the invoice company name and tax ID typed for this
+order (and, for a personal account, the choice of a company invoice), and the payer
+with its billing address. Checkout reopens with them whenever it is opened while they
+are kept, from *Try again* or directly. An address the buyer typed is in the address
+book by then, so it is selected again and not created a second time. A carrier's pickup point is sent again only with its own
+delivery method, and a new choice in the carrier's picker replaces it.
+
+A method, an address or a payer that is no longer offered is not restored: checkout
+selects another one, names what is gone and asks the buyer to check the choice. A
+payer fixed by the cart or named by a quote stays: the payment method and billing
+address kept for it come back, and nothing kept for another payer does. What was kept
+for one cart is not used for another.
+
+It is kept by this module, for the buyer's session and Organization only, for one
+hour after the refusal. Opening checkout again does not extend the hour and does not
+use it up; placing an order clears it. It is never put in the address of a page.
+Nothing deletes it early when a buyer's data is anonymised: it expires within the
+hour.
+
 ## Method allow-lists at placement
 
 An Organization can be restricted to a subset of delivery and payment methods
@@ -356,7 +385,8 @@ Two actors move it: an **operator** through
 
 - `awaiting_payment` and `deferred` are set when the order is placed (`deferred`
   for an order placed against a credit limit) and are never reached later.
-- `refunded` is final: nothing moves an order out of it.
+- `refunded` is final: no move of this graph leaves it. A mark an operator set
+  by hand is withdrawn instead (*The refunded mark*, below).
 - Only a paid order can be refunded.
 - `failed` is set only by settlement, when a gateway declines a payment. The
   operator route accepts only `paid` and `refunded`; any other value is `400`
@@ -374,12 +404,46 @@ refusal never confirms that such an order exists.
 | --- | --- | --- |
 | `payment_refunded` | The order is refunded, so its payment status can no longer change | `from`, `to` |
 | `payment_not_paid` | `refunded` was asked for an order that was never paid | `from`, `to` |
+| `payment_not_refunded` | The mark was to be withdrawn from an order that is not refunded | `from`, `to` |
+| `payment_refund_recorded` | The mark was to be withdrawn, but a payment of the order was refunded in full | `from`, `to` |
 
 Settlement follows the same graph through `orderPaymentStatusApplyPort`, whose
 answer carries `outcome` — `applied`, `unchanged` or `refused`. A refused move is
 an answer, not an error: the payment is still recorded, and the order keeps its
 payment status. The admin order page's "Change…" dialog offers exactly the
 operator's targets; for a refunded order it offers none.
+
+### The refunded mark
+
+An operator who marks an order **refunded** states that the whole amount
+received was given back. No money moves. A VAT invoice not issued yet may be
+refused on the strength of it (see the `invoices` page), so the dialog shows,
+before the mark is confirmed:
+
+- what was received: the captured payments, or the order's total when a person
+  recorded it as paid;
+- what was refunded so far: by the payment gateway, and by settled returns once
+  their transfer is confirmed, each refund once;
+- what a return kept, as damages and as a fee;
+- what the mark records as refunded beyond that.
+
+It warns when a return kept part of the money, and when goods were sent (the
+order's status is *Shipment Sent* or *Completed*, or a return was settled) and
+not all of them came back. A shop with a status of its own for sent goods gets
+the figures and the first warning only. The warnings do not block the mark. The
+same figures are answered by `GET /api/v1/admin/orders/:id/refund-mark`. With
+`payments` or `returns` switched off, they leave out what that module recorded.
+
+A mark set by mistake is **withdrawn** on the order page, by whoever may set it
+(`orders:write`). The order is paid again, the history records who withdrew it
+(`order.refund_mark_withdraw`), and `order.payment_status_changed.v1` is
+announced with `from: refunded`, `to: paid`. No credit is released or taken. The
+mark can be set again afterwards.
+
+An order whose payment was **refunded in full through the gateway** carries no
+mark of an operator's, so there is nothing to withdraw: `409`
+`payment_refund_recorded`, and the page offers no button. With `payments`
+switched off that record cannot be asked, and the withdrawal is allowed.
 
 ## What a transition owes: follow-ups
 
@@ -1249,6 +1313,10 @@ On a cart bought for the payer on its own terms, the payer must be the cart's, a
 promotions and the minimum order value are those of the cart's payer context. Any refusal refuses
 the whole placement; nothing is written, reserved or emitted. Without the *Related payers* module
 an order naming a payer is refused and every other order is unaffected.
+
+An order placed from a quote that names its payer is paid by that payer: placement refuses any other
+(`422 QUOTE_PAYER_NOT_USABLE`), and the preview answers the payer, and why it cannot pay now, as
+`quotePayer`. The Quote Requests module's page, *Parties*, lists the cases.
 
 `orders` also publishes `paidOrderReadPort`, the payer's read-only view of the orders it pays for:
 constrained to the payer, without the delivery address, the customer note or the comments.

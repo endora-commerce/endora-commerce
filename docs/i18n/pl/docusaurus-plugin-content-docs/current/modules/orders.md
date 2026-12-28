@@ -19,10 +19,15 @@ Trasy administracyjne są chronione przez `orders:read` (odczyt) i `orders:write
 | `GET /api/v1/orders` | klient | Lista zamówień: własne albo całej organizacji z uprawnieniem `orders.view_organization` (zob. niżej) |
 | `GET /api/v1/orders/:id` | klient | Szczegóły zamówienia. Każda pozycja ma `productSlug`, czyli obecny klucz URL produktu w kanale sprzedaży i języku żądania: `/p/<klucz>` otwiera produkt. Wartość `null` oznacza, że produktu nie da się tam otworzyć (usunięty, wyłączony, spoza kanału albo niedostępny dla tego klienta): pokaż nazwę bez odnośnika |
 | `GET /api/v1/orders/:id/invoice` | klient | Pobieranie faktury: najnowsza gotowa faktura zamówienia (rodzaj `invoice`, nigdy proforma ani korekta), renderowana z szablonu faktury przez moduł `invoices` (`404 INVOICE_NOT_READY`, dopóki żadna nie jest gotowa). Wszystkie dokumenty zamówienia są wymienione pod `…/invoices` |
+| `GET /api/v1/checkout/draft` | klient | To, co sesja kupującego zachowała w kasie po odrzuconym zamówieniu, albo `null` (zob. *Co kasa zachowuje po odrzuconym zamówieniu*) |
+| `PUT /api/v1/checkout/draft` | klient | Zachowanie wyborów (najwyżej 32 KiB, uwaga najwyżej 4000 znaków, nazwa firmy do faktury najwyżej 255, NIP najwyżej 32); rozpoczyna ich godzinę |
+| `DELETE /api/v1/checkout/draft` | klient | Usunięcie zachowanych wyborów |
 | `GET /api/v1/admin/orders` | administrator | Lista wszystkich zamówień (we wszystkich organizacjach) |
 | `GET /api/v1/admin/orders/:id` | administrator | Szczegóły zamówienia (bez ograniczenia do klienta) |
 | `POST /api/v1/admin/orders/:id/status` | administrator | Zmiana statusu (audytowana) |
 | `POST /api/v1/admin/orders/:id/payment-status` | administrator | Zmiana statusu płatności (audytowana) |
+| `GET /api/v1/admin/orders/:id/refund-mark` | administrator | Kwoty stojące za oznaczeniem zwrotu: otrzymane, zwrócone, zatrzymane i to, co doda oznaczenie (`orders:write`) |
+| `DELETE /api/v1/admin/orders/:id/refund-mark` | administrator | Wycofuje oznaczenie zwrotu ustawione ręcznie: zamówienie jest znów opłacone (`orders:write`, w dzienniku audytu) |
 
 Kod po stronie serwera zmienia zamówienie przez `orderCommandPort` (zob. *Zapisy po stronie
 serwera* niżej).
@@ -200,6 +205,27 @@ pokazuje aktualny koszyk, a kupujący może złożyć zamówienie ponownie.
   z `409 VERSION_CONFLICT` (`details.code: 'cart_busy'`) i nic nie zostaje zapisane. Odczyt koszyka
   nigdy nie czeka.
 
+## Co kasa zachowuje po odrzuconym zamówieniu
+
+Gdy złożenie zamówienia zostaje odrzucone, z jakiegokolwiek powodu, sklep zachowuje to, co kupujący
+wybrał w kasie: uwagę, metodę dostawy i płatności, punkt odbioru i dane dostawy przewoźnika, adres
+dostawy i adres rozliczeniowy, wybór „taki sam jak adres dostawy”, nazwę firmy i NIP wpisane do
+faktury za to zamówienie (a na koncie prywatnym także wybór faktury na firmę) oraz płatnika z jego
+adresem rozliczeniowym. Kasa otwiera się z nimi zawsze, gdy zostaje otwarta w czasie ich
+przechowywania, z *Spróbuj ponownie* albo bezpośrednio. Adres wpisany przez kupującego jest już wtedy w książce adresowej, więc zostaje ponownie
+zaznaczony, a nie utworzony drugi raz. Punkt odbioru przewoźnika jest wysyłany ponownie tylko z jego
+metodą dostawy, a nowy wybór w module wyboru przewoźnika go zastępuje.
+
+Metoda, adres albo płatnik, których już nie ma w ofercie, nie są przywracane: kasa zaznacza inne,
+podaje, czego już nie ma, i prosi kupującego o sprawdzenie wyboru. Płatnik ustalony przez koszyk
+albo wskazany w ofercie pozostaje: zachowana dla niego metoda płatności i adres rozliczeniowy wracają,
+a nic, co zachowano dla innego płatnika, nie wraca. To, co zachowano dla jednego koszyka, nie jest używane dla innego.
+
+Wybory przechowuje ten moduł, wyłącznie dla sesji i organizacji kupującego, przez godzinę od
+odrzucenia. Ponowne otwarcie kasy nie wydłuża tej godziny i nie zużywa wyborów; złożenie zamówienia
+je usuwa. Nigdy nie trafiają do adresu strony. Nic nie usuwa ich wcześniej, gdy dane kupującego są
+anonimizowane: wygasają w ciągu godziny.
+
 ## Listy dozwolonych metod przy składaniu zamówienia
 
 Organizację można ograniczyć do wybranych metod dostawy i płatności (zob. moduł `organizations`,
@@ -338,7 +364,8 @@ oraz **rozliczenie** — moduł `payments`, który zapisuje to, co zgłosiła br
 
 - `awaiting_payment` i `deferred` są ustawiane przy składaniu zamówienia (`deferred` dla zamówienia
   złożonego w ramach limitu kredytowego) i później nie da się do nich wrócić.
-- `refunded` jest ostateczny: nic nie wyprowadza z niego zamówienia.
+- `refunded` jest ostateczny: żadna zmiana z tego grafu z niego nie wyprowadza. Oznaczenie ustawione
+  ręcznie przez operatora można natomiast wycofać (*Oznaczenie zwrotu*, niżej).
 - Zwrócić można tylko opłacone zamówienie.
 - `failed` ustawia wyłącznie rozliczenie, gdy bramka odrzuci płatność. Endpoint operatora przyjmuje
   tylko `paid` i `refunded`; każda inna wartość daje `400`
@@ -355,12 +382,42 @@ odmowa nigdy nie potwierdza, że takie zamówienie istnieje.
 | --- | --- | --- |
 | `payment_refunded` | Zamówienie jest zwrócone, więc jego statusu płatności nie można już zmienić | `from`, `to` |
 | `payment_not_paid` | Zażądano `refunded` dla zamówienia, które nigdy nie zostało opłacone | `from`, `to` |
+| `payment_not_refunded` | Oznaczenie miało zostać wycofane, ale zamówienie nie jest zwrócone | `from`, `to` |
+| `payment_refund_recorded` | Oznaczenie miało zostać wycofane, ale płatność za zamówienie została w całości zwrócona | `from`, `to` |
 
 Rozliczenie stosuje ten sam graf przez `orderPaymentStatusApplyPort`, którego odpowiedź zawiera
 `outcome` — `applied`, `unchanged` albo `refused`. Odmowa jest odpowiedzią, a nie błędem: płatność
 zostaje zapisana, a zamówienie zachowuje swój status płatności. Okno „Zmień…” na stronie zamówienia
 w panelu administracyjnym proponuje dokładnie te statusy, które może ustawić operator; dla
 zwróconego zamówienia nie proponuje żadnego.
+
+### Oznaczenie zwrotu {#the-refunded-mark}
+
+Operator, który oznacza zamówienie jako **zwrócone**, stwierdza, że oddano całą otrzymaną kwotę.
+Żadne pieniądze nie są przesyłane. Na tej podstawie wystawienie faktury VAT, której jeszcze nie ma,
+może się skończyć odmową (zob. stronę `invoices`), dlatego przed potwierdzeniem okno pokazuje:
+
+- ile otrzymano: pobrane płatności albo wartość zamówienia, gdy opłacenie zapisała osoba;
+- ile dotychczas zwrócono: przez bramkę płatniczą oraz w rozliczonych zwrotach towaru, których
+  przelew potwierdzono; każdy zwrot liczy się raz;
+- ile zatrzymano przy zwrocie towaru: jako odszkodowanie i jako opłatę;
+- ile ponad to oznaczenie uzna za zwrócone.
+
+Okno ostrzega, gdy przy zwrocie towaru zatrzymano część pieniędzy oraz gdy towar wysłano (status
+zamówienia to *Przesyłka wysłana* albo *Zakończone* lub rozliczono zwrot towaru) i nie wrócił
+w całości. Sklep, który ma własny status dla wysłanego towaru, zobaczy kwoty i tylko pierwsze
+ostrzeżenie. Ostrzeżenia nie blokują oznaczenia. Te same kwoty zwraca
+`GET /api/v1/admin/orders/:id/refund-mark`. Gdy `payments` albo `returns` jest wyłączone, kwoty nie
+obejmują tego, co zapisał ten moduł.
+
+Oznaczenie ustawione przez pomyłkę **wycofuje się** na stronie zamówienia; może to zrobić każdy, kto
+może je ustawić (`orders:write`). Zamówienie jest znów opłacone, historia zapisuje, kto je wycofał
+(`order.refund_mark_withdraw`), a `order.payment_status_changed.v1` jest ogłaszane z `from: refunded`
+i `to: paid`. Kredyt nie jest ani zwalniany, ani zajmowany. Oznaczenie można potem ustawić ponownie.
+
+Zamówienie, którego płatność została **w całości zwrócona przez bramkę**, nie ma oznaczenia
+operatora, więc nie ma czego wycofać: odpowiedź to `409` `payment_refund_recorded`, a strona nie
+pokazuje przycisku. Gdy `payments` jest wyłączone, nie można tego sprawdzić i wycofanie jest dozwolone.
 
 ## Co wynika z przejścia: działania następcze
 
@@ -1179,6 +1236,10 @@ promocje i minimalna wartość zamówienia pochodzą z kontekstu płatnika w kos
 odrzuca całe zamówienie; nic nie zostaje zapisane, zarezerwowane ani wyemitowane. Bez modułu
 *Related payers* zamówienie wskazujące płatnika jest odrzucane, a pozostałe zamówienia działają bez
 zmian.
+
+Zamówienie złożone z oferty, która wskazuje płatnika, opłaca ten płatnik: złożenie z innym jest
+odrzucane (`422 QUOTE_PAYER_NOT_USABLE`), a podgląd podaje płatnika i powód, dla którego nie może teraz
+zapłacić, jako `quotePayer`. Przypadki wymienia strona modułu Oferty, część *Strony oferty*.
 
 `orders` publikuje też `paidOrderReadPort` — widok płatnika na opłacane przez niego zamówienia, tylko
 do odczytu: zawężony do płatnika, bez adresu dostawy, uwagi klienta i komentarzy.

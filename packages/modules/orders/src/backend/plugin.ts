@@ -73,6 +73,7 @@ import type {
 } from '@endora-commerce/contracts';
 import { createBusinessIdGenerator } from './services/business-id-generator.js';
 import { registerOrderRoutes } from './routes.js';
+import { OrderRefundMarkService, type OrderRefundMarkFacts } from './services/order-refund-mark-service.js';
 import type { PurchaseConversionService } from './services/purchase-conversion-service.js';
 import type { OrderConfirmationRenderers } from './email-templates/order-confirmation.js';
 // Feature 035 — shipping-method adapter framework + shipment lifecycle.
@@ -383,6 +384,8 @@ export interface OrdersModuleOptions {
    * instance.
    */
   transitionEffects: OrderTransitionEffectService;
+  /** Issue #2904 — what the *refunded* mark is judged against, from `payments` and `returns`. */
+  refundMarkFacts: OrderRefundMarkFacts;
   /** The module's logger; the transition engine warns through it. */
   log?: PlatformLogger;
   /**
@@ -690,6 +693,12 @@ export function commerceModule(options: OrdersModuleOptions) {
     if (options.exposeOrderCommentService) options.exposeOrderCommentService(orderCommentService);
 
     await registerOrderRoutes(app, {
+      orderRefundMarkService: new OrderRefundMarkService({
+        emFactory: options.emFactory,
+        commandBus: options.commandBus,
+        events: options.eventBus as OrderEventBus,
+        facts: options.refundMarkFacts,
+      }),
       orderService,
       orderStatusGraphService,
       orderTransitionService,

@@ -43,6 +43,8 @@ import type {
   RelatedPayerPolicyPort,
   PaidOrderReadPort,
   PaymentEmailRendererPort,
+  PaymentReadPort,
+  ReturnRefundReadPort,
   PaymentMethodReadPort,
   QuoteRequestReadPort,
   PromptActionToolRegistryPort,
@@ -102,6 +104,8 @@ import type { OrderPaymentStatusApplyPort } from '../ports/index.js';
 import { commerceModule, type OrdersModuleOptions } from './plugin.js';
 import { OrderCustomFieldCarryReceiver } from './services/order-custom-field-carry-receiver.js';
 import { PurchaseConversionService } from './services/purchase-conversion-service.js';
+import { CheckoutDraftStore } from './services/checkout-draft-store.js';
+import { registerCheckoutDraftRoutes } from './routes.checkout-draft.js';
 import { emitOrderStatusAfter } from './events/order-status-events.js';
 import { OrderPaymentStatusApplyService } from './services/order-payment-status-apply-port.js';
 import { orderEmailLanguage } from './services/order-email-language.js';
@@ -276,6 +280,8 @@ export interface OrdersCradle {
   readonly orderTransitionServiceAccessor: () => OrderTransitionService | null;
   /** Issue #277 — the per-order claim on the GA4 `purchase` conversion. */
   readonly orderPurchaseConversion: PurchaseConversionService;
+  /** Issue #3642 — the buyer's checkout choices kept after a refused placement, in Redis. */
+  readonly checkoutDraftStore: CheckoutDraftStore;
   /**
    * The follow-ups an order transition owes — recorded with the status, run
    * after it commits, retried until they complete
@@ -447,6 +453,17 @@ export function registerModule(ctx: ModuleContext): void {
   });
 
   /**
+   * Issue #3642 — what the buyer chose at checkout, kept after a refused placement so that
+   * "Try again" reopens checkout as they left it: one draft per buyer session, in Redis, with a
+   * one-hour TTL. Per-session state like `quick_order`'s preview, not a Command.
+   */
+  ctx.di.register({
+    checkoutDraftStore: ctx
+      .asFunction(({ redis }: OrdersCradle) => new CheckoutDraftStore(redis))
+      .singleton(),
+  });
+
+  /**
    * The follow-ups an order transition owes
    * (`specs/142-order-transition-atomicity/`, D1–D3, D6).
    *
@@ -592,6 +609,14 @@ export function registerModule(ctx: ModuleContext): void {
             redis,
             purchaseConversion: orderPurchaseConversion,
             transitionEffects: orderTransitionEffectService,
+            // Issue #2904 — both `degrades-without`: with either off, the figures
+            // leave out what only it knows.
+            refundMarkFacts: {
+              payments: () =>
+                effectiveState.isPresent('payments') ? lazyPort<PaymentReadPort>(ctx, 'paymentReadPort') : null,
+              returns: () =>
+                effectiveState.isPresent('returns') ? lazyPort<ReturnRefundReadPort>(ctx, 'returnRefundReadPort') : null,
+            },
             log: ctx.log,
             translate: (key, language, params, options) =>
               lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translate(
@@ -1166,6 +1191,12 @@ export function registerModule(ctx: ModuleContext): void {
 
   ctx.routes(async (app) => {
     await cradle().orders(app);
+
+    await registerCheckoutDraftRoutes(app, {
+      store: cradle().checkoutDraftStore,
+      requireCustomer: (req, reply) => cradle().requireCustomer(req, reply),
+      resolveCustomerContext: (req: FastifyRequest) => cradle().customerContextResolver(req),
+    });
 
     // The sweep that retries outstanding order follow-ups
     // (`specs/142-order-transition-atomicity/`, D6). `ctx.worker` applies
