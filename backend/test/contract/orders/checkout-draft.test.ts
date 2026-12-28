@@ -46,6 +46,7 @@ const draft = {
   deliveryAddressId: '00000000-0000-4000-8000-00000000a3a1',
   billingAddressId: '00000000-0000-4000-8000-00000000a3a2',
   billingSameAsShipping: false,
+  companyInvoice: true,
   billingCompanyName: 'Kept Company sp. z o.o.',
   billingTaxId: 'PL7740001454',
   payerOrganizationId: '00000000-0000-4000-8000-00000000f3f1',

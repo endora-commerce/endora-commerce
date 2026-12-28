@@ -157,6 +157,7 @@ describe('checkoutDraftSchema (issue #3642)', () => {
       deliveryAddressId: '00000000-0000-4000-8000-00000000a001',
       billingAddressId: '00000000-0000-4000-8000-00000000a002',
       billingSameAsShipping: false,
+      companyInvoice: true,
       billingCompanyName: 'Kept Company sp. z o.o.',
       billingTaxId: 'PL7740001454',
       payerOrganizationId: '00000000-0000-4000-8000-00000000f001',

@@ -49,6 +49,8 @@ let storedDraft: unknown;
 let placementReply: () => Response;
 /** What the fake carrier picker holds: empty, or a choice the buyer made in it. */
 let picker: { pointId: string; target: string } | null;
+/** The buyer's Organization is a personal (B2C) one: company data is opt-in (`companyInvoice`). */
+let personal: boolean;
 
 vi.mock('../../lib/session', () => ({
   getSessionCookie: async () => 'sess',
@@ -97,7 +99,7 @@ vi.mock('../../lib/api/quick-order', () => ({
   getResolvedQuickOrderDefaults: async () => ({ deliveryMethodId: COURIER, paymentMethodId: CARD, shippingAddressId: ADDR_DEFAULT }),
 }));
 vi.mock('../../lib/api/account', () => ({
-  getMe: async () => ({ impersonation: null, organization: { name: 'Buyer Org', legalName: 'Buyer Org Ltd', taxId: 'PL5260001246', status: 'active', canTransact: true } }),
+  getMe: async () => ({ impersonation: null, organization: { name: 'Buyer Org', legalName: 'Buyer Org Ltd', taxId: 'PL5260001246', status: 'active', canTransact: true, isPersonal: personal } }),
 }));
 vi.mock('../../components/CreditLimitWidget', () => ({ CreditLimitWidget: () => null }));
 vi.mock('../../components/analytics/EcommerceTrackers', () => ({ BeginCheckoutTracker: () => null }));
@@ -229,6 +231,7 @@ beforeEach(() => {
   storedDraft = null;
   placementReply = refused;
   picker = null;
+  personal = false;
   requests.length = 0;
   vi.stubEnv('BACKEND_BASE_URL', 'http://backend.test');
   vi.stubGlobal('fetch', fetchBackend);
@@ -440,5 +443,65 @@ describe('a carrier’s pickup point and adapter data (issue #3642, review 3 and
     expect(container.textContent).toContain('Pickup point: Locker KEPT01');
     await act(async () => root.unmount());
     container.remove();
+  });
+});
+
+describe('additions for #3654, which reuses the draft (issue #3642)', () => {
+  it('a typed delivery and billing address are saved once each: placing again adds no copy', async () => {
+    const before = addresses.length;
+    await submit(form({
+      deliveryMethodId: COURIER, paymentMethodId: TRANSFER,
+      delivery_recipientName: 'Jan', delivery_street: 'Typed 9', delivery_city: 'Warszawa', delivery_postalCode: '00-009', delivery_country: 'PL',
+      billing_recipientName: 'Jan', billing_street: 'Bill 9', billing_city: 'Warszawa', billing_postalCode: '00-009', billing_country: 'PL',
+    }));
+    expect(draftWrites()[0]!.body).toMatchObject({ deliveryAddressId: ADDR_NEW, billingAddressId: BILL_OTHER, billingSameAsShipping: false });
+    expect(addresses.length).toBe(before + 2);
+
+    placementReply = placed;
+    const { root, tree } = await host();
+    expect(valueOf(root, 'select[name="deliveryAddressId"]')).toBe(ADDR_NEW);
+    expect(valueOf(root, 'select[name="billingAddressId"]')).toBe(BILL_OTHER);
+    expect(await submit(formDataOf(root), tree)).toBe('/checkout/success?id=o1');
+    // Exactly one new address of each kind, from the first attempt only.
+    expect(addresses.length).toBe(before + 2);
+    expect(created).toEqual([{ kind: 'delivery', street: 'Typed 9' }, { kind: 'billing', street: 'Bill 9' }]);
+    expect(placementBody()).toMatchObject({ deliveryAddressId: ADDR_NEW, billingAddressId: BILL_OTHER });
+  });
+
+  it('a personal account keeps the company-invoice choice with the typed company name and tax ID', async () => {
+    personal = true;
+    await submit(form({
+      deliveryMethodId: COURIER, paymentMethodId: TRANSFER, deliveryAddressId: ADDR_OTHER, billingSameAsShipping: 'on',
+      companyInvoice: 'on', billingCompanyName: 'Jan Kowalski Consulting', billingTaxId: 'PL7740001454',
+    }));
+    expect(draftWrites()[0]!.body).toMatchObject({
+      companyInvoice: true, billingCompanyName: 'Jan Kowalski Consulting', billingTaxId: 'PL7740001454',
+    });
+
+    const { root } = await host();
+    expect(root.querySelector<HTMLInputElement>('input[name="companyInvoice"]')?.checked).toBe(true);
+    expect(valueOf(root, 'input[name="billingCompanyName"]')).toBe('Jan Kowalski Consulting');
+    expect(valueOf(root, 'input[name="billingTaxId"]')).toBe('PL7740001454');
+  });
+
+  it('a personal account that did not ask for a company invoice gets none back', async () => {
+    personal = true;
+    await submit(form({ deliveryMethodId: COURIER, paymentMethodId: TRANSFER, deliveryAddressId: ADDR_OTHER, billingSameAsShipping: 'on' }));
+    expect(draftWrites()[0]!.body).toMatchObject({ companyInvoice: false });
+    const { root } = await host();
+    expect(root.querySelector<HTMLInputElement>('input[name="companyInvoice"]')?.checked).toBe(false);
+    expect(root.querySelector('input[name="billingCompanyName"]')).toBeNull();
+  });
+
+  it('restores when /checkout is opened directly, with no referrer, query or failure page', async () => {
+    storedDraft = draftWith({ customerNote: 'Opened straight away.' });
+    const tree = await CheckoutPage({ searchParams: Promise.resolve({}) });
+    const root = document.createElement('div');
+    root.innerHTML = renderToString(<>{tree}</>);
+    expect(root.querySelector<HTMLTextAreaElement>('textarea[name="customerNote"]')?.value).toBe('Opened straight away.');
+    expect(valueOf(root, 'select[name="deliveryAddressId"]')).toBe(ADDR_OTHER);
+    expect(valueOf(root, 'input[name="billingCompanyName"]')).toBe('Kept Company sp. z o.o.');
+    // Only the draft was read to get there: nothing about where the buyer came from.
+    expect(requests.filter(({ path }) => path === DRAFT_PATH).map(({ method }) => method)).toEqual(['GET']);
   });
 });
