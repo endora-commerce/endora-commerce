@@ -12,6 +12,7 @@ import {
   submitCartForApproval,
   setCartBuyingFor,
   saveCartItemToShoppingList,
+  type CartApprovalReturn,
   type CartCookieJar,
   type CartItem,
   type CartSummary,
@@ -99,6 +100,7 @@ export default async function CartPage({
     typed?: string;
     /** Issue #745 — the minimum a refused edit of that line was below (a whole number). */
     min?: string;
+    sku?: string;
     couponError?: string;
     /** Issue #791 — a decimal amount and an ISO 4217 code, read through `lib/url-typed-values.ts`. */
     couponShortfall?: string;
@@ -315,8 +317,12 @@ export default async function CartPage({
           linesBlockedNote={cartBlocksCheckout(cart) ? tForLocale(locale)('cart.approvalBlocked') : null}
           strings={{
             ...strings.approvalBanner,
-            // The system took the coupon off after the approval: the buyer is told why the cart is waiting again.
-            ...(cart.approvalReturn ? { pending: strings.approvalReturned(cart.approvalReturn.code) } : {}),
+            // Changing an approved cart withdraws the approval; a role that may not change it is not warned.
+            ...(abilities.editCart ? { approved: strings.approvedAndEditable } : {}),
+            // Why a cart that was approved waits again, or must be sent again.
+            ...(cart.approvalReturn
+              ? { [cart.approvalReturn.cause === 'cart_changed' ? 'submissionRequired' : 'pending']: strings.approvalReturned(cart.approvalReturn) }
+              : {}),
           }}
         />
       ) : null}
@@ -749,6 +755,12 @@ async function submitForApprovalAction(): Promise<void> {
 
 type CartPrimaryCtaState = NonNullable<CartSummary['primaryCta']>;
 
+/** Why a cart that was approved is approved no longer; the coupon's sentence names its code beside these. */
+const APPROVAL_RETURN_KEYS = {
+  prices_updated: 'commerce.cart.approval.pricesUpdated',
+  cart_changed: 'commerce.cart.approval.changed',
+} as const;
+
 /** Issue #751 — the cart subheading's plural base, per what the buyer can do next. */
 const SUBHEADING_BY_CTA = {
   checkout: 'commerce.cart.subheading',
@@ -778,7 +790,8 @@ function STRINGS(locale: string): {
   convertButtons: Parameters<typeof CartConvertButtons>[0]['strings'];
   dropped: Parameters<typeof CartDroppedLinesBanner>[0]['strings'];
   approvalBanner: Parameters<typeof CartApprovalBanner>[0]['strings'];
-  approvalReturned: (code: string) => string;
+  approvedAndEditable: string;
+  approvalReturned: (why: CartApprovalReturn) => string;
   previousRejection: (reason: string | null, restored: boolean) => string;
   previousOrganization: (moved: NonNullable<CartSummary['previousOrganization']>) => string;
   readOnlyNote: string;
@@ -824,6 +837,10 @@ function STRINGS(locale: string): {
         out_of_stock: t('commerce.cart.line.unavailable.outOfStock'),
         not_purchasable: t('commerce.cart.line.unavailable.notPurchasable'),
         no_price_in_customer_list: t('commerce.cart.line.unavailable.noPriceInCustomerList'),
+        variant_required: t('commerce.cart.line.unavailable.variantRequired'),
+        variant_unavailable: t('commerce.cart.line.unavailable.variantUnavailable'),
+        no_variants: t('commerce.cart.line.unavailable.noVariants'),
+        awaiting_seller: t('commerce.cart.line.unavailable.awaitingSeller'),
       },
     },
     autosave: {
@@ -881,6 +898,8 @@ function STRINGS(locale: string): {
       reasonOutOfStock: t('commerce.cart.dropped.reason.outOfStock'),
       reasonNoPriceInCustomerList: t('commerce.cart.dropped.reason.noPriceInCustomerList'),
       reasonCompositeProduct: t('commerce.cart.dropped.reason.compositeProduct'),
+      reasonVariantRequired: t('commerce.cart.dropped.reason.variantRequired'),
+      reasonVariantUnavailable: t('commerce.cart.dropped.reason.variantUnavailable'),
       reasonRemovedByConversion: t('commerce.cart.dropped.reason.removedByConversion'),
       reasonBelowMinimum: (minimum: number | undefined) => droppedBelowMinimumReason(minimum, locale),
     },
@@ -894,7 +913,11 @@ function STRINGS(locale: string): {
       submissionRequired: t('commerce.cart.approval.submissionRequired'),
       submitButton: t('commerce.common.submitForApproval'),
     },
-    approvalReturned: (code: string) => format(t('commerce.cart.approval.couponDropped'), { code }),
+    approvedAndEditable: `${t('commerce.cart.approval.approved')} ${t('commerce.cart.approval.approvedChange')}`,
+    approvalReturned: (why: CartApprovalReturn) =>
+      why.cause === 'coupon_dropped'
+        ? format(t('commerce.cart.approval.couponDropped'), { code: why.code })
+        : t(APPROVAL_RETURN_KEYS[why.cause]),
     previousRejection: (reason: string | null, restored: boolean) =>
       [
         reason

@@ -368,6 +368,8 @@ export const quickOrderSearchResultSchema = z.object({
   slug: z.string(),
   status: z.enum(['active', 'inactive']),
   matchedOn: z.array(quickOrderSearchMatchSchema).optional(),
+  /** Issue #3558 — sold in variants: it cannot be added from here, its product page offers them. */
+  variantRequired: z.boolean(),
 });
 export type QuickOrderSearchResult = z.infer<typeof quickOrderSearchResultSchema>;
 

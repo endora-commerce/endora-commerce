@@ -10,6 +10,9 @@ export const ORDER_ERRORS = defineUrlErrors({
   api: {
     ORDER_NOT_CANCELLABLE: 'account.order.error.ORDER_NOT_CANCELLABLE',
     ORDER_COMMENTS_CLOSED: 'account.order.error.ORDER_COMMENTS_CLOSED',
+    // Issue #3558 — every line of the order needs a variant to be chosen again.
+    PRODUCT_VARIANT_REQUIRED: 'account.order.error.variantsToChoose',
+    PRODUCT_VARIANT_NOT_FOUND: 'account.order.error.variantsToChoose',
     ORDER_CLONE_NO_LINES: 'account.order.error.ORDER_CLONE_NO_LINES',
     PAYMENT_NOT_DUE: 'account.order.error.PAYMENT_NOT_DUE',
     PAYMENT_ORDER_CLOSED: 'account.order.error.PAYMENT_ORDER_CLOSED',

@@ -1150,7 +1150,8 @@ export type ApiInlineAddress = z.infer<typeof apiInlineAddressSchema>;
 
 /**
  * `POST /api/v1/external/orders` body (bound API keys only). Line items are
- * addressed by SKU + quantity; the response reuses the existing serialized
+ * addressed by SKU + quantity — the SKU of a product, or of the variant for a
+ * product sold in variants (issue #3558); the response reuses the existing serialized
  * order envelope — no bespoke partner DTO.
  */
 export const apiPlaceOrderRequestSchema = z
@@ -1329,12 +1330,24 @@ export type CustomerAddOrderCommentRequest = z.infer<typeof customerAddOrderComm
 export const reorderUnavailableItemSchema = z.object({
   productId: uuidSchema,
   variantId: uuidSchema.nullable().optional(),
-  reason: z.enum(['discontinued', 'out_of_catalog_scope', 'out_of_stock', 'no_price', 'composite_product']),
+  reason: z.enum([
+    'discontinued',
+    'out_of_catalog_scope',
+    'out_of_stock',
+    'no_price',
+    'composite_product',
+    /** Issue #3558 — the earlier order names no variant, or one that is gone. */
+    'variant_required',
+    'variant_unavailable',
+  ]),
 });
+export type ReorderUnavailableReason = z.infer<typeof reorderUnavailableItemSchema>['reason'];
 
 export const customerReorderResponseSchema = z.object({
   cartId: uuidSchema,
   checkoutUrl: z.string(),
+  /** How many of the order's lines are in the basket now. */
+  addedCount: z.number().int().nonnegative(),
   unavailableItems: z.array(reorderUnavailableItemSchema),
 });
 export type CustomerReorderResponse = z.infer<typeof customerReorderResponseSchema>;
@@ -1348,6 +1361,8 @@ export type AdminReorderResponse = z.infer<typeof adminReorderResponseSchema>;
 
 export const cloneOrderToQuoteResponseSchema = z.object({
   quoteRequestId: uuidSchema,
+  /** Issue #3558 — a buyer's copy leaves out a line whose variant they have to choose; an operator's keeps it. */
+  unavailableItems: z.array(reorderUnavailableItemSchema),
 });
 export type CloneOrderToQuoteResponse = z.infer<typeof cloneOrderToQuoteResponseSchema>;
 

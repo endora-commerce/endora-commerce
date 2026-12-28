@@ -725,6 +725,7 @@ export const manifest = defineModuleManifest({
         'case_open',
         'before_request',
         'already_stated',
+        'reported_after_statement',
       ],
     },
     {

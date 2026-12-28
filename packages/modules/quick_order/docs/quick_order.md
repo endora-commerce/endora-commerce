@@ -35,6 +35,9 @@ normalized to the same row model and validated against the catalog:
   per-row reason: `sku_missing`, `quantity_invalid`, `product_not_found`,
   `product_archived`, `malformed_row`, `variant_not_resolved`,
   `variant_ambiguous`, `row_limit_exceeded`, `below_minimum`) plus a `summary`.
+  A row with only the SKU of a product sold in variants takes its variant when
+  the product has exactly one, and is `variant_ambiguous` when it has several:
+  name the variant's SKU, or add its attribute columns.
   `product_archived` means the product is archived (the catalogue's Archive
   action), whatever its status; a product that is merely switched off for the
   buyer's channel answers `product_not_found`, like any product the buyer cannot
@@ -124,7 +127,9 @@ before anything else, for both targets and for buyer and operator alike.
   - `refused`: the product resolved but the cart would not take the line. The
     entry has `code`, the API error code: `CART_PRODUCT_QUOTE_ONLY`,
     `CART_PRODUCT_UNPRICED`, `CART_PRODUCT_COMPOSITE` (a bundle or a grouped
-    product), `CART_LINE_CAP_EXCEEDED` or
+    product), `PRODUCT_VARIANT_REQUIRED` or `PRODUCT_VARIANT_NOT_FOUND` (a
+    product sold in variants without one, or with a variant it does not have),
+    `CART_LINE_CAP_EXCEEDED` or
     `LINE_QUANTITY_EXCEEDED`.
 
   Each entry can also have a `message`: the reason as a sentence in the
@@ -295,6 +300,8 @@ bytes each part unpacks to, and each sheet's rows.
 values of attributes flagged **`quick_searchable`** (an independent boolean on
 `product_attributes`, toggled in the admin Attributes manager). Values of
 non-flagged attributes never match. Session-gated; channel-scoped.
+A product sold in variants is found with `variantRequired: true`: the page leads
+to its product page to choose one instead of adding it.
 Availability and the hits' names follow the request's language: `Accept-Language`
 is read as a q-weighted list matched against the sales channel's languages,
 else the channel's default. The build, and one-click buy, judge their products

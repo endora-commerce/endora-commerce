@@ -1,15 +1,14 @@
 /**
  * `SUBSCRIBE` on an ioredis client only once its handshake is over (issue #1096).
  *
- * ioredis writes a `SUBSCRIBE` issued in the `connect` state — the TCP socket is
- * up, the ready check's `INFO` not yet sent — straight to the socket, because
- * the command carries Redis's `loading` flag. When the `SUBSCRIBE` reply lands
- * first, the connection is already in subscriber mode: ioredis refuses its own
- * `INFO` (`Connection in subscriber mode, only subscriber commands may be
- * used`), re-opens the socket, and a message published during that reconnect
- * reaches no one. In every other state the command is either written on a
- * ready connection or parked in the offline queue, which ioredis flushes only
- * after `ready` — so `connect` is the one state to wait out.
+ * Up to ioredis 5, a `SUBSCRIBE` issued in the `connect` state — the TCP socket
+ * is up, the ready check's `INFO` not yet sent — went straight to the socket.
+ * When its reply landed first, the connection was already in subscriber mode:
+ * ioredis refused its own `INFO`, re-opened the socket, and a message published
+ * during that reconnect reached no one. ioredis 6 queues the command until the
+ * handshake is over (#2662), so there this wait is a second guard — and the only
+ * one on a client with `enableOfflineQueue: false`, where the command would be
+ * rejected instead of queued.
  *
  * Every cross-process invalidation subscriber subscribes through this
  * function, so the ordering no longer depends on where in boot the call

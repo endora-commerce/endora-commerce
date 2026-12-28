@@ -162,6 +162,7 @@ import {
   availableOnly,
   quoteBoundProductIds,
 } from './placement-minimums.js';
+import { refuseLinesWithoutVariant } from './placement-variants.js';
 import { returnableAtPurchase } from './returnable-at-purchase.js';
 import { discountedDelivery, orderAmountRows, orderSummaryNumbers, orderTotalsMoney } from './order-money.js';
 import { apiKeyPlacementAuditState, placeAuditState, placeOnBehalfAuditState } from './order-audit-state.js';
@@ -1521,6 +1522,8 @@ export class OrderService {
     organizationId: string;
     /** The buyer's effective group — see {@link resolveCustomerGroupId}. */
     customerGroupId: string | null;
+    /** Who the usage limits per customer are counted for: the account `finalizeUsage` counts, on a payer's terms too. */
+    customerAccountId: string;
   }): Promise<{
     /** The same totals as two-place decimal strings — what placement stores (issue #417). */
     money: ReturnType<typeof orderTotalsMoney>;
@@ -1580,6 +1583,7 @@ export class OrderService {
         deliveryTotal: Number(roundHalfUp(input.deliveryCost)),
         promotionCode: input.appliedPromotionCode ?? null,
         salesChannelId: input.salesChannelId ?? null,
+        customerAccountId: input.customerAccountId,
       };
       const application = await this.promotion.applyToCart(snapshot);
       if (application.discountTotal > 0) {
@@ -1954,6 +1958,7 @@ export class OrderService {
       salesChannelId: cart.salesChannelId ?? null,
       // FR-112 — on the payer's terms, promotions are evaluated for the payer.
       ...(await this.#promotionBuyer(ctx, org, payer)),
+      customerAccountId: ctx.customerAccountId,
     });
 
     return {
@@ -2599,6 +2604,10 @@ export class OrderService {
         );
         if (quoteCommitment !== null) throw quoteCommitmentEnded(quoteCommitment);
 
+        // Issue #3558 — the last word on a line's variant, for every way in and for lines stored
+        // before the ways in asked. A line sold at a quote's price is the seller's to complete.
+        await refuseLinesWithoutVariant(this.neighbours.catalogProductRead, items, productById);
+
         // `specs/182-related-payers/` — a named payer is vouched for inside this
         // transaction (FR-068: nothing is reserved or written before), and its billing
         // address comes from the payer, through the policy port (FR-063).
@@ -2952,12 +2961,7 @@ export class OrderService {
         // All monetary math (subtotal, per-product VAT, delivery, surcharge,
         // promotion discount) runs through one shared computation so the storefront
         // preview endpoint and order placement can never drift.
-        const {
-          money,
-          currency,
-          appliedPromotionCode,
-          appliedPromotions,
-        } = await this.computeMonetaryTotals({
+        const totalsInput: Parameters<OrderService['computeMonetaryTotals']>[0] = {
           items,
           productById,
           // FR-064 — with a payer, its VAT status and its billing address's country.
@@ -2970,7 +2974,10 @@ export class OrderService {
           salesChannelId: cart.salesChannelId ?? null,
           organizationId: promotionBuyer.organizationId,
           customerGroupId,
-        });
+          customerAccountId: ctx.customerAccountId,
+        };
+        const { money, currency, appliedPromotionCode, appliedPromotions } =
+          await this.computeMonetaryTotals(totalsInput);
         const total = Number(money.total);
         // Issue #3575 — an order with nothing to pay is settled here: no adapter is asked, no
         // credit is drawn, and it stands where a payment would have moved it.
@@ -3187,6 +3194,17 @@ export class OrderService {
               couponId: ap.couponId ?? null,
               amount: ap.amount,
             })),
+          }).catch(async (error: unknown) => {
+            // Another order took the last use. The buyer reads what the order costs without the promotion.
+            if (!(error instanceof HttpError) || error.code !== ERROR_CODES.PROMOTION_USAGE_LIMIT_REACHED) throw error;
+            const details = error.details as Record<string, unknown> | undefined;
+            if (details?.['couponCode'] !== undefined) throw error;
+            const now = await this.computeMonetaryTotals(totalsInput);
+            throw new HttpError(error.statusCode, error.code, error.message, {
+              ...details,
+              total: now.money.total,
+              currency: now.currency,
+            });
           });
         }
 

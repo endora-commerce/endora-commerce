@@ -33,7 +33,7 @@ Everything below is a **peer** dependency, so the application resolves exactly o
 - `@mikro-orm/postgresql` ^7.2.11
 - `fastify` ^5.11.0
 - `fastify-plugin` ^6
-- `ioredis` ^5
+- `ioredis` ^6
 
 ## What the tarball carries
 

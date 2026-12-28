@@ -201,6 +201,7 @@ export async function registerQuickOrderRoutes(
         slug: hit.slug,
         status: hit.status,
         matchedOn: hit.matchedOn,
+        variantRequired: hit.type === 'configurable',
       })),
     };
   });

@@ -98,6 +98,13 @@ export const ERROR_CODES = {
   PACKAGING_UNIT_BELOW_MINIMUM_QUANTITY: 'PACKAGING_UNIT_BELOW_MINIMUM_QUANTITY',
   PACKAGING_UNIT_MISMATCH: 'PACKAGING_UNIT_MISMATCH',
 
+  // Issue #3558 — the variant a line names (owned by `catalog`, raised by the modules that accept
+  // lines: carts, orders, shopping_lists, quote_requests). `details.sku` is the product's.
+  /** The product is sold in variants and the line names none. */
+  PRODUCT_VARIANT_REQUIRED: 'PRODUCT_VARIANT_REQUIRED',
+  /** The variant was deleted, or belongs to another product. */
+  PRODUCT_VARIANT_NOT_FOUND: 'PRODUCT_VARIANT_NOT_FOUND',
+
   // Catalog 160 — a product or variant write names an old price field; prices
   // are set in price books (owned by `catalog`, raised by its admin writes and
   // by the products import of `import_export`)
@@ -341,6 +348,16 @@ export const ERROR_CODES = {
    */
   QUICK_ORDER_IMPORT_TOO_LARGE: 'QUICK_ORDER_IMPORT_TOO_LARGE',
   QUOTE_INCOMPLETE: 'QUOTE_INCOMPLETE',
+  /**
+   * Issue #3558 — a line of the quote names no variant of a product sold in variants, or one that
+   * was deleted. The operator's refusal (share, approve, prepare the
+   * customer's basket); `details.lines` names the lines.
+   */
+  QUOTE_LINE_VARIANT_MISSING: 'QUOTE_LINE_VARIANT_MISSING',
+  /** The line names a variant its product has; another one is a new negotiation (`modify`). */
+  QUOTE_LINE_HAS_VARIANT: 'QUOTE_LINE_HAS_VARIANT',
+  /** The buyer's side of `QUOTE_LINE_VARIANT_MISSING`: the seller completes the quote, then it can be ordered. */
+  QUOTE_AWAITING_SELLER: 'QUOTE_AWAITING_SELLER',
   QUOTE_VALIDITY_ENDED: 'QUOTE_VALIDITY_ENDED',
   // Quote PDF by e-mail (`specs/153-quote-request-pdf-template/`, owner answer
   // Q4, FR-097). Declared by the `quote_requests` module's manifest.
@@ -750,9 +767,12 @@ export const ERROR_CODES = {
    * invoice was issued (`corrected`), or `invoices` is switched off
    * (`invoices_off`). That it was made: no refund of the case is waiting for an
    * answer (`none_unconfirmed`), or its date is in the future (`future_date`).
-   * On a case that has ended (issue #3419) also: it has not (`case_open`), the
-   * date is before the refund was asked for (`before_request`), or it was stated
-   * already (`already_stated`, with `statedBy` and `statedOn`).
+   * On its own route (issues #3419, #3342) also: the case is open and has no
+   * started settlement to take back (`case_open`), the date is before the refund was asked for (`before_request`), or it was stated
+   * already (`already_stated`, with `statedBy` and `statedOn`). A settlement as a
+   * refund that states nothing is refused while the provider's report came after
+   * the statement that none was made (`reported_after_statement`, with `amount`,
+   * `reported`, `currency`; issue #3342).
    */
   RETURN_REFUND_STATEMENT_REFUSED: 'RETURN_REFUND_STATEMENT_REFUSED',
   /**

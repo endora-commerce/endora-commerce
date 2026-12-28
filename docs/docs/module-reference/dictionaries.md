@@ -44,8 +44,8 @@ Rendered from the module's own manifest, and from nothing written by hand. What 
 
 | Action | Opens | Permission |
 | --- | --- | --- |
-| `open-dictionary` | `/dictionary` | `dictionary.write` |
-| `open-dictionary-audit` | `/admin/dictionaries/audit` | `dictionary.write` |
+| `open-dictionary` | `/dictionary` | one of `dictionary.read`, `dictionary.write` |
+| `open-dictionary-audit` | `/admin/dictionaries/audit` | one of `dictionary.read`, `dictionary.write` |
 
 ## Settings
 

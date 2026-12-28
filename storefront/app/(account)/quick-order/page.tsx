@@ -44,6 +44,7 @@ import { LocalizedLink, LocalizedAnchor } from '../../../lib/i18n/localized-link
 import { TableScroll } from '../../../components/TableScroll';
 import { formatCount } from '../../../lib/orderMinimum';
 import { CartSubmitButton } from '../../../components/CartSubmitButton';
+import { cartApprovalWithdrawnNotice } from '../../../components/CartApprovalWithdrawnNotice';
 import { FocusOnMount } from '../../../components/account/FocusOnMount';
 
 /**
@@ -126,6 +127,7 @@ export default async function QuickOrderPage({
     problem?: string;
     /** Issue #791 — the figures beside `problem`, typed values read through `lib/url-typed-values.ts`. */
     min?: string;
+    sku?: string;
     minValue?: string;
     subtotal?: string;
     available?: string;
@@ -200,6 +202,10 @@ export default async function QuickOrderPage({
   // Issue #1253 — a build has used what the buyer typed: the kept paste and quantities go.
   const buildDone = sp.built === 'cart' || sp.built === 'quote' || stepDone;
   const step = preview ? cartStepOf(preview, abilities) : [];
+  // A build that added every line carries no counts.
+  const linesAdded =
+    (sp.built === 'cart' || stepDone) && (sentCount === 0 || sentCount > notAddedCount + cartFullCount);
+  const approvalNotice = linesAdded ? await cartApprovalWithdrawnNotice(session, locale, ctx) : null;
   const searchResults = searchQuery
     ? await searchProducts(session, searchQuery, ctx).catch(() => [])
     : [];
@@ -226,8 +232,14 @@ export default async function QuickOrderPage({
       ) : null}
       {sp.built === 'cart' && notAddedCount === 0 && cartFullCount === 0 ? (
         <p className="b2b-auth__success">
-          {t('quickOrder.built.cart')} <LocalizedLink href="/cart" className="b2b-account__link">{t('quickOrder.build.openCart')}</LocalizedLink> ·{' '}
-          <LocalizedLink href="/checkout" className="b2b-account__link">{t('quickOrder.built.goToCheckout')}</LocalizedLink>.
+          {t('quickOrder.built.cart')} <LocalizedLink href="/cart" className="b2b-account__link">{t('quickOrder.build.openCart')}</LocalizedLink>
+          {approvalNotice ? null : (
+            <>
+              {' ·'}{' '}
+              <LocalizedLink href="/checkout" className="b2b-account__link">{t('quickOrder.built.goToCheckout')}</LocalizedLink>
+            </>
+          )}
+          .
         </p>
       ) : null}
       {stepDone ? (
@@ -268,6 +280,7 @@ export default async function QuickOrderPage({
           {sentCount > notAddedCount ? <LocalizedLink href="/cart" className="b2b-account__link b2b-account__link--standalone">{t('quickOrder.build.openCart')}</LocalizedLink> : null}
         </section>
       ) : null}
+      {approvalNotice}
       {sp.built === 'quote' ? (
         <p className="b2b-auth__success">
           {t('quickOrder.built.quote')}
@@ -330,6 +343,14 @@ export default async function QuickOrderPage({
                   <tr key={r.productId}>
                     <td>{r.sku}</td>
                     <td>{r.name}</td>
+                    {r.variantRequired ? (
+                      <td colSpan={2}>
+                        <LocalizedAnchor href={`/p/${encodeURIComponent(r.slug)}#variants`} className="b2b-account__link" aria-label={`${t('card.chooseVariant')}: ${r.name}`}>
+                          {t('card.chooseVariant')}
+                        </LocalizedAnchor>
+                      </td>
+                    ) : (
+                    <>
                     <td>
                       <form action={addSearchResultAction} id={`add-${r.productId}`} noValidate>
                         <input type="hidden" name="q" value={searchQuery} />
@@ -348,6 +369,8 @@ export default async function QuickOrderPage({
                         {t('quickOrder.search.add')}
                       </button>
                     </td>
+                    </>
+                    )}
                   </tr>
                 ))
               )}

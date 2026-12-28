@@ -334,7 +334,10 @@ function HistoryEntry({ entry, f }: { entry: QuoteRequestHistoryEntry; f: Format
         <p className="mt-1 whitespace-pre-wrap break-words">{t('reason', { text: entry.reason })}</p>
       ) : null}
       {entry.note !== null ? (
-        <p className="mt-1 whitespace-pre-wrap break-words">{t('note', { text: entry.note })}</p>
+        <p className="mt-1 whitespace-pre-wrap break-words">
+          {/* Issue #3558 — on this entry the text is the line's product, not somebody's note. */}
+          {entry.kind === 'variant_completed' ? entry.note : t('note', { text: entry.note })}
+        </p>
       ) : null}
       {entry.relatedQuote !== undefined ? (
         // `specs/219-quote-base-document/` (FR-013, FR-058) — the other quote by its number, as a

@@ -16,6 +16,8 @@ import { ModuleDisabledError, type AuditRedactionInput } from '@endora-commerce/
 import {
   AnonymizationSweepError,
   CustomerDeletionService,
+  HISTORY_REDACTION_BATCH_SIZE,
+  HISTORY_REDACTION_RULES_VERSION,
   retentionCutoff,
   type AnonymizedHistoryDeps,
 } from './customer-deletion-service.js';
@@ -39,6 +41,7 @@ type Step = 'org' | 'addresses' | 'carts' | 'emailDeliveries' | 'account';
 const NO_HISTORY: AnonymizedHistoryDeps = {
   redaction: { redact: async () => ({ rowsInScope: 0, rowsChanged: 0, markerWritten: true }) },
   addressReads: { listIdsForOrganization: async () => [] },
+  organizations: { findById: async () => null },
 };
 
 function harness(failAt: { step: Step; error: Error } | null = null) {
@@ -56,6 +59,10 @@ function harness(failAt: { step: Step; error: Error } | null = null) {
       return true;
     },
     listDueForAnonymization: async () => due,
+    // Issue #3585 — no account anonymized under older rules.
+    hasDueForHistoryRedaction: async () => false,
+    listDueForHistoryRedaction: async () => [],
+    recordHistoryRedaction: async (id: string) => due.find((d) => d.id === id)!,
     anonymize: async (id: string) => {
       calls.push(['account', id]);
       fail('account');
@@ -179,6 +186,9 @@ describe('CustomerDeletionService.sweep — subjects an earlier rule left unfini
       }) as unknown as CustomerAccountRecord;
     const accountWrites = {
       listDueForAnonymization: async () => options.due.map((id) => record(id, `org-${id}`, null)),
+      // Issue #3585 — no account anonymized under older rules.
+      listDueForHistoryRedaction: async () => [],
+      recordHistoryRedaction: async (id: string) => record(id, `org-${id}`, new Date()),
       anonymize: async (id: string) => record(id, `org-${id}`, new Date()),
     } as unknown as CustomerAccountCommandPort;
     const accounts = {
@@ -324,6 +334,11 @@ describe('CustomerDeletionService.hasDue (issue #857)', () => {
         asked.push('accounts');
         return options.accountsDue;
       },
+      // Issue #3585 — no account anonymized under older rules.
+      hasDueForHistoryRedaction: async () => {
+        asked.push('history');
+        return false;
+      },
     } as unknown as CustomerAccountCommandPort;
     const personalOrganizations = {
       hasIncompletelyScrubbed: async () => {
@@ -352,7 +367,7 @@ describe('CustomerDeletionService.hasDue (issue #857)', () => {
   it('#923 U-5 — answers yes when no account is due but an organisation is incompletely scrubbed', async () => {
     const { service, asked } = probeHarness({ accountsDue: false, orgs: true });
     expect(await service.hasDue(30, new Date())).toBe(true);
-    expect(asked).toEqual(['accounts', 'organizations']);
+    expect(asked).toEqual(['accounts', 'history', 'organizations']);
   });
 
   it('#923 U-6 — answers no only when both sides have nothing', async () => {
@@ -407,6 +422,12 @@ describe("CustomerDeletionService.sweep — the subject's audit history (issue #
     } as unknown as CustomerAccountRecord;
     const accountWrites = {
       listDueForAnonymization: async () => [record],
+      listDueForHistoryRedaction: async () => [],
+      // Issue #3585 — the rules version, written once the redaction succeeded.
+      recordHistoryRedaction: async (_id: string, version: number) => {
+        calls.push(`version:${version}`);
+        return record;
+      },
       anonymize: async () => {
         calls.push('account');
         return record;
@@ -434,6 +455,7 @@ describe("CustomerDeletionService.sweep — the subject's audit history (issue #
           return options.addressIds ?? [];
         },
       },
+      organizations: { findById: async () => null },
     };
     const service = new CustomerDeletionService(
       // The work list is the read port's since `specs/186-aggregate-ports/`.
@@ -465,10 +487,18 @@ describe("CustomerDeletionService.sweep — the subject's audit history (issue #
     return { service, calls, redactions, addressQueries };
   }
 
-  it('U-844-1 — redacts after every other scrub, and before the account', async () => {
+  it('U-844-1 — redacts after every other scrub, and before the account; the rules version follows the redaction (#3585)', async () => {
     const { service, calls } = historyHarness({ personal: true });
     expect(await service.sweep(0, new Date())).toBe(1);
-    expect(calls).toEqual(['org', 'addresses', 'carts', 'emailDeliveries', 'redact', 'account']);
+    expect(calls).toEqual([
+      'org',
+      'addresses',
+      'carts',
+      'emailDeliveries',
+      'redact',
+      `version:${HISTORY_REDACTION_RULES_VERSION}`,
+      'account',
+    ]);
   });
 
   it('U-844-2 — a personal subject names its account, organisation and every address (deleted ones too)', async () => {
@@ -515,6 +545,230 @@ describe("CustomerDeletionService.sweep — the subject's audit history (issue #
     const error = await service.sweep(0, new Date()).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(AggregateError);
     expect((error as AggregateError).message).toContain(ACCOUNT);
+    // Issue #3585 — and its rules version is not written.
     expect(calls).toEqual(['org', 'addresses', 'carts', 'emailDeliveries', 'redact']);
+  });
+});
+
+/**
+ * Issue #3585 — an account anonymized under older redaction rules has its
+ * history redacted again by the current ones. `customer_accounts` keeps the
+ * rules version that last redacted an account's history; the sweep takes up
+ * the anonymized accounts below {@link HISTORY_REDACTION_RULES_VERSION} in
+ * bounded batches, and runs the history step and the version write only.
+ */
+describe('CustomerDeletionService.sweep — history redacted under older rules (issue #3585)', () => {
+  const ORG = (id: string) => `00000000-0000-4000-8000-0000035850${id.slice(-2)}`;
+
+  function reRedactionHarness(options: {
+    stale: string[];
+    due?: string[];
+    company?: string[];
+    liveMemberIn?: string[];
+    redactFailsFor?: string;
+  }) {
+    const calls: string[] = [];
+    const redactions: AuditRedactionInput[] = [];
+    const listed: Array<[number, number]> = [];
+    const record = (id: string, anonymizedAt: Date | null) =>
+      ({
+        id,
+        organizationId: ORG(id),
+        anonymizedAt,
+        email: anonymizedAt ? `deleted+${id}@anonymized.invalid` : `${id}@example.test`,
+      }) as unknown as CustomerAccountRecord;
+    const accountWrites = {
+      listDueForAnonymization: async () => (options.due ?? []).map((id) => record(id, null)),
+      listDueForHistoryRedaction: async (version: number, limit: number) => {
+        listed.push([version, limit]);
+        return options.stale.map((id) => record(id, new Date('2025-02-03T04:05:06.000Z')));
+      },
+      listByOrganization: async (organizationId: string, query?: { activeOnly?: boolean }) => {
+        calls.push(`members:${organizationId}:${query?.activeOnly === true ? 'active' : 'all'}`);
+        const id = (options.liveMemberIn ?? []).find((acc) => ORG(acc) === organizationId);
+        return id ? [record(`${id}-colleague`, null)] : [];
+      },
+      recordHistoryRedaction: async (id: string, version: number) => {
+        calls.push(`version:${id}:${version}`);
+        return record(id, new Date());
+      },
+      anonymize: async (id: string) => {
+        calls.push(`account:${id}`);
+        return record(id, new Date());
+      },
+    } as unknown as CustomerAccountCommandPort;
+    const personalOrganizations = {
+      anonymizeIfOrphaned: async (id: string) => {
+        calls.push(`org:${id}`);
+        return { id: ORG(id) } as OrganizationRecord;
+      },
+      listIncompletelyScrubbed: async () => [],
+    } as unknown as PersonalOrganizationPort;
+    const history: AnonymizedHistoryDeps = {
+      redaction: {
+        redact: async (input) => {
+          calls.push(`redact:${input.subject.objectId}`);
+          redactions.push(input);
+          if (options.redactFailsFor === input.subject.objectId) throw new Error('redaction failed');
+          return { rowsInScope: 0, rowsChanged: 0, markerWritten: false };
+        },
+      },
+      addressReads: {
+        listIdsForOrganization: async (organizationId) => {
+          calls.push(`addresses-read:${organizationId}`);
+          return [];
+        },
+      },
+      // The read-only lookup: an organization anonymized long ago is still answered.
+      organizations: {
+        findById: async (id: string) => {
+          calls.push(`org-read:${id}`);
+          const company = (options.company ?? []).some((acc) => ORG(acc) === id);
+          return { id, isPersonal: !company, deletedAt: new Date('2025-02-03T04:05:06.000Z') } as unknown as OrganizationRecord;
+        },
+      },
+    };
+    const service = new CustomerDeletionService(
+      accountWrites as unknown as CustomerAccountReadPort,
+      accountWrites,
+      personalOrganizations,
+      {} as CustomerAuthorityService,
+      {
+        anonymizeForOrganization: async (organizationId: string) => {
+          calls.push(`addresses:${organizationId}`);
+          return 0;
+        },
+      },
+      async () => 365,
+      {
+        anonymizeForCustomerAccount: async (id: string) => {
+          calls.push(`carts:${id}`);
+          return 0;
+        },
+      },
+      {
+        anonymizeForRecipient: async (recipient: string) => {
+          calls.push(`emailDeliveries:${recipient}`);
+          return 0;
+        },
+      },
+      history,
+    );
+    return { service, calls, redactions, listed };
+  }
+
+  const ACC_A = '00000000-0000-4000-8000-0000035851a1';
+  const ACC_B = '00000000-0000-4000-8000-0000035851b2';
+  const ACC_C = '00000000-0000-4000-8000-0000035851c3';
+
+  it('U-3585-1 — asks for one bounded batch below the current rules version', async () => {
+    const { service, listed } = reRedactionHarness({ stale: [] });
+    expect(await service.sweep(0, new Date())).toBe(0);
+    expect(HISTORY_REDACTION_RULES_VERSION).toBe(1);
+    expect(listed).toEqual([[HISTORY_REDACTION_RULES_VERSION, HISTORY_REDACTION_BATCH_SIZE]]);
+  });
+
+  it('U-3585-2 — runs the history step and the version write only: no account write, no event, no e-mail, no cart, no organization scrub', async () => {
+    const { service, calls, redactions } = reRedactionHarness({ stale: [ACC_A] });
+    expect(await service.sweep(0, new Date())).toBe(1);
+    expect(calls).toEqual([
+      `org-read:${ORG(ACC_A)}`,
+      `members:${ORG(ACC_A)}:active`,
+      `addresses-read:${ORG(ACC_A)}`,
+      `redact:${ACC_A}`,
+      `version:${ACC_A}:${HISTORY_REDACTION_RULES_VERSION}`,
+    ]);
+    // The same input a fresh anonymization passes, so the current rules apply in full.
+    expect(redactions).toEqual([
+      {
+        reason: 'anonymization',
+        subject: { objectType: 'customer_account', objectId: ACC_A },
+        subjectActorAccountId: ACC_A,
+        subjectPersonalOrganizationId: ORG(ACC_A),
+        networkDetailsOutsideTargets: 'subject-caused',
+        targets: [
+          { objectType: 'customer_account', objectIds: [ACC_A], keepKeys: CUSTOMER_ACCOUNT_AUDIT_KEEP_KEYS },
+          { objectType: 'organization', objectIds: [ORG(ACC_A)], keepKeys: ORGANIZATION_AUDIT_KEEP_KEYS },
+        ],
+      },
+    ]);
+  });
+
+  it('U-3585-3 — a company member, or a personal organization with a live member, names only the account', async () => {
+    const { service, redactions } = reRedactionHarness({ stale: [ACC_A, ACC_B], company: [ACC_A], liveMemberIn: [ACC_B] });
+    expect(await service.sweep(0, new Date())).toBe(2);
+    expect(redactions.map((r) => [r.subject.objectId, r.subjectPersonalOrganizationId, r.targets.map((t) => t.objectType)])).toEqual([
+      [ACC_A, null, ['customer_account']],
+      [ACC_B, null, ['customer_account']],
+    ]);
+  });
+
+  it('U-3585-4 — a failed redaction keeps that account’s version, does not stop the batch, and is named once at the end', async () => {
+    const { service, calls } = reRedactionHarness({ stale: [ACC_A, ACC_B, ACC_C], redactFailsFor: ACC_B });
+    const error = await service.sweep(0, new Date()).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(AnonymizationSweepError);
+    expect((error as AnonymizationSweepError).failures.map((f) => f.customerAccountId)).toEqual([ACC_B]);
+    expect((error as AggregateError).message).toContain(ACC_B);
+    expect((error as AggregateError).message).not.toContain(ACC_A);
+    expect(calls.filter((c) => c.startsWith('version:'))).toEqual([
+      `version:${ACC_A}:${HISTORY_REDACTION_RULES_VERSION}`,
+      `version:${ACC_C}:${HISTORY_REDACTION_RULES_VERSION}`,
+    ]);
+  });
+
+  it('U-3585-5 — an account the cascade already runs this tick is not redacted a second time', async () => {
+    const { service, calls } = reRedactionHarness({ stale: [ACC_A], due: [ACC_A] });
+    expect(await service.sweep(0, new Date())).toBe(1);
+    expect(calls.filter((c) => c.startsWith('redact:'))).toEqual([`redact:${ACC_A}`]);
+    expect(calls.filter((c) => c.startsWith('version:'))).toEqual([`version:${ACC_A}:${HISTORY_REDACTION_RULES_VERSION}`]);
+    expect(calls).toContain(`account:${ACC_A}`);
+  });
+});
+
+describe('CustomerDeletionService.hasDue — history redacted under older rules (issue #3585)', () => {
+  function probe(options: { accountsDue: boolean; history: boolean; orgs: boolean }) {
+    const asked: Array<[string, unknown]> = [];
+    const accounts = {
+      hasDueForAnonymization: async () => {
+        asked.push(['accounts', null]);
+        return options.accountsDue;
+      },
+      hasDueForHistoryRedaction: async (version: number) => {
+        asked.push(['history', version]);
+        return options.history;
+      },
+    } as unknown as CustomerAccountReadPort;
+    const personalOrganizations = {
+      hasIncompletelyScrubbed: async () => {
+        asked.push(['organizations', null]);
+        return options.orgs;
+      },
+    } as unknown as PersonalOrganizationPort;
+    const service = new CustomerDeletionService(
+      accounts,
+      {} as CustomerAccountCommandPort,
+      personalOrganizations,
+      {} as CustomerAuthorityService,
+      { anonymizeForOrganization: async () => 0 },
+      async () => 365,
+      { anonymizeForCustomerAccount: async () => 0 },
+      { anonymizeForRecipient: async () => 0 },
+      NO_HISTORY,
+    );
+    return { service, asked };
+  }
+
+  it('U-3585-6 — answers yes while a re-redaction backlog exists, asking with the current rules version', async () => {
+    const { service, asked } = probe({ accountsDue: false, history: true, orgs: false });
+    expect(await service.hasDue(30, new Date())).toBe(true);
+    expect(asked).toEqual([
+      ['accounts', null],
+      ['history', HISTORY_REDACTION_RULES_VERSION],
+    ]);
+  });
+
+  it('U-3585-7 — answers no when there is nothing on any side, so the idle tick enters no scope', async () => {
+    const { service } = probe({ accountsDue: false, history: false, orgs: false });
+    expect(await service.hasDue(30, new Date())).toBe(false);
   });
 });

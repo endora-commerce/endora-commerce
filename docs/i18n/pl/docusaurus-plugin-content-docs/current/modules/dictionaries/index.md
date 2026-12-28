@@ -68,8 +68,8 @@ Aby nadać roli dostęp tylko do odczytu, otwórz **Dostęp → Role**, edytuj r
 rejestru słownika** i zapisz. Role utworzone przed pojawieniem się tego kodu nie dostają go same.
 Rola administratora platformy ma już każdy kod.
 
-Pozycje palety poleceń dla słownika i audytu słownika pozostają przy `dictionary.write`. Rola tylko
-do odczytu otwiera oba ekrany z paska bocznego, w sekcji **Kanały**.
+Rola tylko do odczytu otwiera oba ekrany z paska bocznego, w sekcji **Kanały**, i znajduje je
+w palecie poleceń (⌘K / Ctrl+K): każda pozycja jest dostępna dla roli z dowolnym z tych kodów.
 
 ## Katalog języków
 

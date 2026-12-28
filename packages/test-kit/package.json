@@ -76,7 +76,7 @@
     "@mikro-orm/decorators": "^7.2.11",
     "@mikro-orm/postgresql": "^7.2.11",
     "fastify": "^5.11.0",
-    "ioredis": "^5",
+    "ioredis": "^6",
     "pg": "^8",
     "vitest": "^4.1.11"
   },
@@ -97,7 +97,7 @@
     "@types/node": "^22.20.8",
     "@types/pg": "^8.23.1",
     "fastify": "^5.12.10",
-    "ioredis": "^5.10.1",
+    "ioredis": "^6.2.0",
     "pg": "^8.23.1",
     "typescript": "^6.0.3",
     "vitest": "^4.1.12",

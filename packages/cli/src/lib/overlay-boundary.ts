@@ -286,7 +286,7 @@ export function describeOverlayBoundaryFinding(finding: OverlayBoundaryFinding):
  * declares exactly what the bare literal does. Unwrapping reaches a literal; it never
  * makes one, so a name or a spread underneath still reads as `null`.
  */
-function unwrapLiteral(node: ts.Expression): ts.Expression {
+export function unwrapLiteral(node: ts.Expression): ts.Expression {
   let value = node;
   while (
     ts.isAsExpression(value) ||
@@ -373,7 +373,7 @@ function stringPropertyOf(entry: ts.ObjectLiteralExpression, wanted: string): st
  * when the manifest is not an object literal (`defineModuleManifest({ … })` or a plain
  * one, either {@link unwrapLiteral}-wrapped) or carries no such property.
  */
-function manifestPropertyOf(source: string, file: string, wanted: string): ts.Expression | null {
+export function manifestPropertyOf(source: string, file: string, wanted: string): ts.Expression | null {
   const tree = parseSource(file, source);
   for (const statement of tree.statements) {
     if (!ts.isVariableStatement(statement)) continue;

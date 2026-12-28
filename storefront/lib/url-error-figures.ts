@@ -3,11 +3,11 @@ import { format } from './i18n/format';
 import { formatMoney } from './i18n/money';
 import { formatCount } from './orderMinimum';
 import type { UrlErrorVocabulary } from './url-errors';
-import { readAmount, readCount, readCurrency, writeAmount, writeCount, writeCurrency } from './url-typed-values';
+import { readAmount, readCount, readCurrency, readSku, writeAmount, writeCount, writeCurrency, writeSku } from './url-typed-values';
 
 /**
  * Issue #791 — the figures the backend's sentences carried, brought back beside a URL-borne
- * error code as typed values (`specs/conventions/module-i18n.md`). Two refusals carry them:
+ * error code as typed values (`specs/conventions/module-i18n.md`). These refusals carry them:
  *
  * - `LIMIT_INSUFFICIENT` — `available`, `total` and `currency`: the credit limit still
  *   available and the refused order's total, both the placing organization's own figures
@@ -15,7 +15,11 @@ import { readAmount, readCount, readCurrency, writeAmount, writeCount, writeCurr
  * - `PRODUCT_BELOW_MINIMUM_QUANTITY` / `PACKAGING_UNIT_BELOW_MINIMUM_QUANTITY` — `min`, the
  *   minimum. Never the product's or the packaging unit's name: a name is free text;
  * - `ORDER_BELOW_MINIMUM_VALUE` — `minValue`, `subtotal` and `currency` (#832): the store's
- *   minimum order value and the basket's subtotal, as the backend rounds them.
+ *   minimum order value and the basket's subtotal, as the backend rounds them;
+ * - `PRODUCT_VARIANT_REQUIRED` / `PRODUCT_VARIANT_NOT_FOUND` — `sku`, the product's (#3558): a code
+ *   in a fixed shape, never its name.
+ * - `PROMOTION_USAGE_LIMIT_REACHED` — `total` and `currency`: what the refused order costs
+ *   without the promotion whose last use went to another order.
  *
  * Every amount is a display figure rounded to two places: the page formats it and never does
  * arithmetic with it.
@@ -33,8 +37,10 @@ export interface UrlErrorFigures {
   available?: string | undefined;
   total?: string | undefined;
   currency?: string | undefined;
+  sku?: string | undefined;
 }
 
+const VARIANT_CODES = new Set(['PRODUCT_VARIANT_REQUIRED', 'PRODUCT_VARIANT_NOT_FOUND']);
 const MINIMUM_CODES = new Set(['PRODUCT_BELOW_MINIMUM_QUANTITY', 'PACKAGING_UNIT_BELOW_MINIMUM_QUANTITY']);
 
 /** The refusal's code and `details`, read by shape (this module is reached from client code). */
@@ -84,6 +90,16 @@ export function errorFiguresQuery(err: unknown): string {
       qs.set('subtotal', subtotal);
       qs.set('currency', currency);
     }
+  } else if (VARIANT_CODES.has(found.code)) {
+    const sku = writeSku(found.details['sku']);
+    if (sku !== null) qs.set('sku', sku);
+  } else if (found.code === 'PROMOTION_USAGE_LIMIT_REACHED') {
+    const total = writeAmount(found.details['total']);
+    const currency = writeCurrency(found.details['currency']);
+    if (total !== null && currency !== null) {
+      qs.set('total', total);
+      qs.set('currency', currency);
+    }
   }
   const tail = qs.toString();
   return tail === '' ? '' : `&${tail}`;
@@ -124,6 +140,14 @@ export function urlErrorText(
         subtotal: formatMoney(subtotal, currency, locale),
       });
     }
+  } else if (key === 'commerce.error.PROMOTION_USAGE_LIMIT_REACHED') {
+    const total = readAmount(figures.total);
+    const currency = readCurrency(figures.currency);
+    if (total !== null && currency !== null) {
+      return format(t('commerce.errorFigures.PROMOTION_USAGE_LIMIT_REACHED'), {
+        total: formatMoney(total, currency, locale),
+      });
+    }
   } else if (key === 'commerce.error.PRODUCT_BELOW_MINIMUM_QUANTITY' || key === 'commerce.error.PACKAGING_UNIT_BELOW_MINIMUM_QUANTITY') {
     const minimum = readCount(figures.min);
     if (minimum !== null) {
@@ -134,6 +158,18 @@ export function urlErrorText(
             : 'commerce.errorFigures.PACKAGING_UNIT_BELOW_MINIMUM_QUANTITY',
         ),
         { count: formatCount(minimum, locale) },
+      );
+    }
+  } else if (key === 'commerce.error.PRODUCT_VARIANT_REQUIRED' || key === 'commerce.error.PRODUCT_VARIANT_NOT_FOUND') {
+    const sku = readSku(figures.sku);
+    if (sku !== null) {
+      return format(
+        t(
+          key === 'commerce.error.PRODUCT_VARIANT_REQUIRED'
+            ? 'commerce.errorFigures.PRODUCT_VARIANT_REQUIRED'
+            : 'commerce.errorFigures.PRODUCT_VARIANT_NOT_FOUND',
+        ),
+        { sku },
       );
     }
   }

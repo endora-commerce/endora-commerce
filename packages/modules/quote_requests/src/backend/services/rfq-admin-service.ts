@@ -10,6 +10,7 @@ import {
   type AdminPatchQuoteRequest,
   type QuoteRequest as RfqDto,
   type QuoteRequestHistory,
+  type QuoteRequestSource,
   type QuoteRequestSummary,
   customFieldFilterUnavailable,
   type AdminUserReadPort,
@@ -31,6 +32,7 @@ import {
   type AdminQuoteRequestPartyCandidatesQuery,
   type AdminQuoteRequestPartyCandidatesResponse,
   type OrderQuoteSourcePort,
+  type QuoteLineVariantOption,
   type RfqStatus,
   type BaseQuoteOnShare,
 } from '@endora-commerce/contracts';
@@ -49,6 +51,7 @@ import type {
 import {
   makeApproveQuoteRequestCommand,
   makeAssignQuoteRequestCommand,
+  makeCompleteLineVariantCommand,
   makeCancelQuoteRequestCommand,
   makeCreateOnBehalfCommand,
   makeModifyQuoteRequestCommand,
@@ -95,6 +98,14 @@ import {
 } from './history/history-projection.js';
 import { deliveriesByEvent, type HistoryDeliveryInput } from './history/history-deliveries.js';
 import { isBranchMember } from '../commands/party-commands.js';
+
+/**
+ * Who made the quote (the admin list's *Origin*): only the buyer's path stamps `submittedAt`, and an
+ * operator's quote never carries it — so the answer outlives the status `Created from admin`.
+ */
+function quoteRequestSource(rfq: Pick<QuoteRequest, 'submittedAt'>): QuoteRequestSource {
+  return rfq.submittedAt != null ? 'customer' : 'admin';
+}
 
 /**
  * Admin-facing Quote Requests service — feature 008 workflow.
@@ -156,6 +167,8 @@ export interface AdminListFilter {
   payerOrganizationId?: string;
   customerAccountId?: string;
   currency?: string;
+  /** Who made the quote: an operator (`admin`) or the buyer's path (`customer`); absent = both. */
+  source?: QuoteRequestSource;
   /** Issue #317 — default `updatedAt:desc`. */
   sort?: AdminQuoteRequestListSort;
   /** Issue #317 — one-based; default 1. */
@@ -383,6 +396,8 @@ export class RfqAdminService {
     if (filter.payerOrganizationId) where['payerOrganizationId'] = filter.payerOrganizationId;
     if (filter.customerAccountId) where['customerAccountId'] = filter.customerAccountId;
     if (filter.currency) where['currency'] = filter.currency;
+    // The rule of `quoteRequestSource`, as a condition.
+    if (filter.source) where['submittedAt'] = filter.source === 'customer' ? { $ne: null } : null;
     // Feature 157 — one condition, a member of `$and`: it narrows the
     // organization and status conditions above and never replaces them.
     const customFieldCondition = await this.customFieldCondition(filter.customFieldFilters);
@@ -500,6 +515,7 @@ export class RfqAdminService {
         payerOrganizationId: rfq.payerOrganizationId ?? null,
         payerName: rfq.payerOrganizationId ? (payerNames.get(rfq.payerOrganizationId) ?? null) : null,
         contactDisplayName: customer ? customerDisplayName(customer) : null,
+        source: quoteRequestSource(rfq),
       };
     });
     return { rows, total };
@@ -919,6 +935,45 @@ export class RfqAdminService {
     );
   }
 
+  /** Issue #3558 — the variants a line can be completed with: those of its product this operator may see. */
+  async lineVariantOptions(ctx: AdminContext, rfqId: string, itemId: string): Promise<QuoteLineVariantOption[]> {
+    const em = this.deps.emFactory();
+    const rfq = await this.findVisibleForAdmin(em, ctx, rfqId);
+    const line = isUuidShape(itemId) ? await em.findOne(QuoteRequestItem, { id: itemId, quoteRequestId: rfq.id }) : null;
+    if (!line) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Quote Request line not found.');
+    const [product] = await this.deps.catalogProducts.findByIds([line.productId], { liveOnly: true });
+    if (!product) return [];
+    const variants = await this.deps.catalogProducts.listVariantsByProductIds([line.productId]);
+    const visible = await this.deps.productVisibility.visibleLines(
+      RfqAdminService.operatorOf(ctx),
+      variants.map((variant) => ({ productId: line.productId, variantId: variant.id })),
+    );
+    const labels = variantLabelDirectory(variants);
+    return variants
+      .filter((_, index) => visible[index])
+      .map((variant) => ({ id: variant.id, sku: variant.sku, label: labels.get(variant.id)! }));
+  }
+
+  /** Issue #3558 — the variant of a line that has none, without a new negotiation. */
+  async completeLineVariant(
+    ctx: AdminContext,
+    rfqId: string,
+    expectedVersion: number | null,
+    line: { itemId: string; variantId: string; expiresInDays?: number },
+  ): Promise<RfqDto> {
+    return this.#writeAnswered(
+      ctx,
+      'completeLineVariant',
+      makeCompleteLineVariantCommand(this.deps, {
+        quoteRequestId: rfqId,
+        operator: RfqAdminService.operatorOf(ctx),
+        expectedVersion,
+        ...line,
+      }),
+      { notifies: true },
+    );
+  }
+
   // -------------------------------------------------------------------------
   // Prepare the customer's basket (issue #170)
   // -------------------------------------------------------------------------
@@ -979,7 +1034,7 @@ export class RfqAdminService {
       makePrepareCustomerBasketCommand({
         quoteRequestId: rfq.id,
         customerAccountId: owner.customerAccountId,
-        seed: (within) => this.deps.rfqService.seedBasketFromApproved(within, rfq, owner),
+        seed: (within) => this.deps.rfqService.seedBasketFromApproved(within, rfq, owner, 'operator'),
       }),
       { notifies: false },
     );
@@ -1058,6 +1113,7 @@ export class RfqAdminService {
             notificationService: this.deps.notificationService,
             revisionService: this.deps.revisionService,
             partyCandidates: this.deps.partyCandidates,
+            catalogProducts: this.deps.catalogProducts,
             ...(this.deps.orderQuoteSource ? { orderQuoteSource: this.deps.orderQuoteSource } : {}),
             log: { warn: (context, message) => this.deps.log.warn(context, message) },
           },
@@ -1362,7 +1418,7 @@ export class RfqAdminService {
 }
 
 /** The operator's writes whose answer carries the "no fixed price" marker. */
-type AdminWriteOperation = 'createOnBehalf' | 'modify' | 'share' | 'approve' | 'cancel' | 'assign' | 'changeParties' | 'setBaseQuoteChoice';
+type AdminWriteOperation = 'createOnBehalf' | 'modify' | 'completeLineVariant' | 'share' | 'approve' | 'cancel' | 'assign' | 'changeParties' | 'setBaseQuoteChoice';
 
 /** What an operator's write answers once committed, beside what it wrote. */
 interface AnsweredWrite<R, A> {
