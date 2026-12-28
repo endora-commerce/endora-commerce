@@ -502,6 +502,8 @@ describe('crm quote-led mode off — today’s behaviour (FR-003, US5 1)', () =>
       'open-crm-workflow',
       'open-opportunities',
       'open-opportunity-board',
+      // `specs/224-crm-stalled-opportunities/` — shown with the mode off, as the list it opens is.
+      'open-stalled-opportunities',
     ]);
 
     const flags = await surfaceFlags();

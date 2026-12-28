@@ -1,5 +1,5 @@
 import { cookies, headers } from 'next/headers';
-import type { CmsBrandTokens, I18nConfigResponse } from '@endora-commerce/contracts';
+import { salesChannelTimeZoneOf, type CmsBrandTokens, type I18nConfigResponse } from '@endora-commerce/contracts';
 import { getBrandTokens } from './api/brand';
 import { getI18nConfig } from './api/i18n';
 import { getPublicSalesChannel } from './api/sales-channel';
@@ -80,6 +80,11 @@ export interface ServerContext {
    * `siteUrl()`.
    */
   storefrontOrigin: string | null;
+  /**
+   * The time zone the store shows its dates in (issue #2991), for `lib/i18n/moment.ts`. The
+   * setting's default when the channel could not be read or the backend predates the member.
+   */
+  timeZone: string;
 }
 
 export async function getServerContext(): Promise<ServerContext> {
@@ -147,6 +152,7 @@ export async function getServerContext(): Promise<ServerContext> {
     brandTokens,
     urlState: { languages: urlLanguages, aliases: channel?.urlLanguageAliases ?? [], current: locale },
     storefrontOrigin: channel?.storefrontOrigin ?? null,
+    timeZone: salesChannelTimeZoneOf(channel?.timeZone),
     ctx: {
       ...(salesChannelCode !== undefined ? { salesChannelCode } : {}),
       locale,

@@ -51,6 +51,8 @@ const PROBES = [
   { module: 'crm', file: 'services/event-reminder-service.ts', method: 'hasSweepWork' },
   // `specs/209-quote-led-crm/` — quote-led mode's sweep: retry, retention, seed, reconcile.
   { module: 'crm', file: 'services/quote-led-sweep-probe.ts', method: 'hasWork' },
+  // `specs/224-crm-stalled-opportunities/` — the stall job's tick.
+  { module: 'crm', file: 'services/opportunity-stall-service.ts', method: 'hasStallWork' },
   { module: 'product_feeds', file: 'services/feed-run-reaper.service.ts', method: 'hasClaimedRuns' },
   { module: 'price_lists', file: 'services/price-list-status-worker.ts', method: 'hasDueTransitions' },
   { module: 'quote_requests', file: 'services/rfq-expiry-worker.ts', method: 'hasExpirable' },

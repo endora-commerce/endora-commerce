@@ -25,6 +25,7 @@ export function sampleQuoteRequestData(
       businessId: 'QR-000153',
       status: 'Approved',
       revisionNumber: 2,
+      issuedAt: '2026-10-16T13:30:00.000Z',
       createdAt: '2026-10-10T09:00:00.000Z',
       submittedAt: '2026-10-10T09:05:00.000Z',
       approvedAt: '2026-10-16T14:00:00.000Z',

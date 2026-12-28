@@ -60,14 +60,20 @@ export default async function SearchPage(props: PageProps): Promise<ReactNode> {
   );
 }
 
+/** The parameters a listing adds to the address of the search it shows. */
+const SAME_SEARCH: ReadonlySet<string> = new Set(['cursor', 'sort', 'limit', 'view']);
+
 /**
  * The phrase this request searches for, or `null` when it shows only a part of its results: the next
  * page, or the results under a filter or a price range. What such a page lists says nothing about how
  * much the phrase found, and an empty one would be recorded as a phrase without results.
+ *
+ * `null` as well when the toolbar shows the same results another way (issue #3605): the search was
+ * recorded when it was made.
  */
 function committedPhrase(params: Record<string, string | string[] | undefined>): string | null {
   const q = typeof params['q'] === 'string' ? params['q'].trim() : '';
   const { minPrice, maxPrice } = parsePriceBounds(params);
-  const part = Object.entries(params).some(([key, value]) => value !== undefined && (key === 'cursor' || key.startsWith('filter[')));
+  const part = Object.entries(params).some(([key, value]) => value !== undefined && (SAME_SEARCH.has(key) || key.startsWith('filter[')));
   return q === '' || part || minPrice !== undefined || maxPrice !== undefined ? null : q;
 }

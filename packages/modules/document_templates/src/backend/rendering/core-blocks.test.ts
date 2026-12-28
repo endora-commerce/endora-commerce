@@ -9,6 +9,7 @@ const context: DocumentRenderContext = {
   salesChannelId: null,
   preview: false,
   pageWidth: 500,
+  timeZone: 'Europe/Warsaw',
 };
 const interpolate = (text: string): string => text.replace('{{date}}', '17 October 2026');
 const images = new Map([['logo', 'data:image/png;base64,AAAA']]);

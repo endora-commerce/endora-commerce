@@ -6,6 +6,7 @@ import { tForLocale } from '../lib/i18n/messages';
 import { richText } from '../lib/account/labels';
 import { LocalizedLink } from '../lib/i18n/localized-link';
 import { TableScroll } from './TableScroll';
+import { formatDayAndTime } from '../lib/i18n/moment';
 
 /**
  * Credit limit summary widget (T219). Used by Account and Checkout to
@@ -19,6 +20,8 @@ export interface CreditLimitWidgetProps {
   showReservations?: boolean;
   /** The page language (e.g. `pl-PL`): the widget's copy, dates and amounts. */
   locale: string;
+  /** The store's time zone (`ServerContext.timeZone`). */
+  timeZone: string;
   /**
    * Issue #3383 — whether this member may open *Orders we pay for* (`showsPaidOrders`). An
    * order a related buyer placed on this limit is the buyer's: it opens there, never under
@@ -30,7 +33,7 @@ export interface CreditLimitWidgetProps {
 }
 
 export function CreditLimitWidget(props: CreditLimitWidgetProps): ReactNode {
-  const { limit, locale, as: Heading = 'h3' } = props;
+  const { limit, locale, timeZone, as: Heading = 'h3' } = props;
   const t = tForLocale(locale);
   const money = (amount: number): string => formatMoney(amount, limit.currency, locale);
   // The Organization's count, not the list's length: the list holds only the
@@ -101,7 +104,7 @@ export function CreditLimitWidget(props: CreditLimitWidgetProps): ReactNode {
                     )}
                   </td>
                   <td>{money(r.amount)}</td>
-                  <td>{new Date(r.createdAt).toLocaleString(locale)}</td>
+                  <td>{formatDayAndTime(r.createdAt, locale, timeZone)}</td>
                 </tr>
               ))}
             </tbody>

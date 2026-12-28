@@ -4,6 +4,7 @@ import {
   ERROR_CODES,
   isUuidShape,
   urlRedirectBulkBodySchema,
+  urlRedirectBulkValidateBodySchema,
   urlRedirectCheckUrlBodySchema,
   urlRedirectCreateBodySchema,
   urlRedirectListQuerySchema,
@@ -115,6 +116,12 @@ export async function registerUrlRedirectAdminRoutes(app: FastifyInstance, deps:
   app.post(`${BASE}/rules/bulk`, { preHandler: requireAdmin('url_redirects:write') }, async (request) => {
     const body = parseBody(urlRedirectBulkBodySchema, request.body);
     return { data: await rules.bulk(body) };
+  });
+
+  // A read for the confirmation of a disable or a delete: what would be left behind (T140).
+  app.post(`${BASE}/rules/bulk/validate`, { preHandler: requireAdmin('url_redirects:read') }, async (request) => {
+    const body = parseBody(urlRedirectBulkValidateBodySchema, request.body);
+    return { data: await rules.validateBulk(body) };
   });
 
   // A read: the form's live check writes nothing, so it needs only the read permission.

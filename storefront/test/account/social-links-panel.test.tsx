@@ -28,7 +28,7 @@ async function noop(): Promise<void> {}
 
 function render(links: MfaSocialLink[], locale = 'en-US'): string {
   return renderToString(
-    <SocialLinksPanel links={links} locale={locale} unlinkAction={noop} />,
+    <SocialLinksPanel timeZone="Europe/Warsaw" links={links} locale={locale} unlinkAction={noop} />,
   );
 }
 

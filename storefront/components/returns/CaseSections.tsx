@@ -3,6 +3,7 @@ import { codeLabel } from '../../lib/account/labels';
 import type { MessageKey } from '../../lib/i18n/messages';
 import { fileExtension, formatBytes } from '../../lib/returns/attachments';
 import type { CaseView, CaseViewFile } from '../../lib/returns/caseView';
+import { formatDayAndTime } from '../../lib/i18n/moment';
 
 /**
  * The sections of a case page (`specs/181-guest-complaints/` design review F-12): the
@@ -152,11 +153,13 @@ export function CaseConversation({
   view,
   t,
   locale,
+  timeZone,
   authorLabel,
 }: {
   view: CaseView;
   t: T;
   locale: string;
+  timeZone: string;
   authorLabel: (author: string) => string;
 }): ReactNode {
   return view.comments.length === 0 ? (
@@ -166,7 +169,7 @@ export function CaseConversation({
       {view.comments.map((c) => (
         <li key={c.id}>
           <small>
-            {authorLabel(c.author)} · {new Date(c.createdAt).toLocaleString(locale)}
+            {authorLabel(c.author)} · {formatDayAndTime(c.createdAt, locale, timeZone)}
           </small>
           <p>{c.body}</p>
         </li>
