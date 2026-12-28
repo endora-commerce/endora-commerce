@@ -102,7 +102,8 @@ the basket (`GET /api/v1/cart`) and the approver's view of it
 (`GET /api/v1/organization/carts/:id`) answer `approvalReturn` — `cause`, the
 coupon's `code`, the `reason` and `returnedAt` — while the cart waits for the new
 decision, so both pages say why. A coupon that no longer counts when the approver
-approves comes off with the approval, and the cart stays `approved`.
+approves comes off with the approval, and the cart stays `approved`. Every coupon the
+system takes off counts, also one that gave no discount on this cart.
 
 A change and a decision about the same cart wait for each other: whether the
 change moves the approval is decided on the cart as it is when it is written. A

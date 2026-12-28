@@ -111,7 +111,8 @@ akceptujący. Wykonawcą wpisu w historii jest `system`, a koszyk (`GET /api/v1/
 dla akceptującego (`GET /api/v1/organization/carts/:id`) zwracają `approvalReturn` — `cause`, `code`
 kuponu, `reason` i `returnedAt` — dopóki koszyk czeka na nową decyzję, więc obie strony podają
 powód. Kupon, który nie obowiązuje już w chwili akceptacji, jest usuwany razem z nią, a koszyk
-pozostaje `approved`.
+pozostaje `approved`. Liczy się każdy kupon usunięty przez system, także taki, który nie dawał
+rabatu w tym koszyku.
 
 Zmiana i decyzja dotyczące tego samego koszyka czekają na siebie: o tym, czy zmiana cofa akceptację,
 decyduje stan koszyka w chwili zapisu. Koszyk zaakceptowany chwilę wcześniej wraca do `pending`,
