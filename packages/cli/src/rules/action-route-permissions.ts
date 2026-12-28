@@ -165,8 +165,12 @@ export interface ActionRecord {
   readonly moduleId: string;
   readonly actionId: string;
   readonly targetRoute: string;
-  /** Absent when the manifest declares none — the `missing` finding's input. */
-  readonly requiredPermission?: string;
+  /**
+   * Absent when the manifest declares none — the `missing` finding's input. A
+   * list is an any-of set (issue #3451): the palette offers the action to an
+   * operator holding any one code, so each one must open the route alone.
+   */
+  readonly requiredPermission?: string | readonly string[];
   /**
    * The admin API route the screen opens on, when the manifest declares one
    * (issue #1088) — the comparison then takes it instead of reconstructing an
@@ -904,6 +908,14 @@ export function isSufficient(code: string, clauses: readonly (readonly string[])
   return clauses.every((clause) => clause.includes(code));
 }
 
+/**
+ * An action's declared codes as a list — one code, or the any-of list
+ * (issue #3451); empty when it declares none.
+ */
+export function declaredCodes(action: Pick<ActionRecord, 'requiredPermission'>): readonly string[] {
+  return action.requiredPermission === undefined ? [] : [action.requiredPermission].flat();
+}
+
 /** A gate's clauses as a stable string, so two candidates can be compared. */
 function gateKey(clauses: GateClauses): string {
   return clauses === null ? '<unreadable>' : JSON.stringify(clauses.map((c) => [...c].sort()));
@@ -920,7 +932,10 @@ export interface Finding {
   readonly moduleId: string;
   readonly actionId: string;
   readonly targetRoute: string;
-  /** The declared code, or `null` for a `missing` finding. */
+  /**
+   * The declared code — a list's codes joined with `, ` — or `null` for a
+   * `missing` finding.
+   */
   readonly declared: string | null;
   /** What the entry route enforces, rendered for a human. */
   readonly enforced: string;
@@ -957,7 +972,7 @@ export function findDisagreements(input: ComparisonInput): Finding[] {
       moduleId: action.moduleId,
       actionId: action.actionId,
       targetRoute: action.targetRoute,
-      declared: action.requiredPermission ?? null,
+      declared: action.requiredPermission === undefined ? null : declaredCodes(action).join(', '),
     };
     const resolved = resolveTarget(action, input.routes);
     if (resolved === null) {
@@ -1008,7 +1023,7 @@ export function findDisagreements(input: ComparisonInput): Finding[] {
       findings.push({ ...base, kind: 'missing', enforced: renderClauses(clauses), where });
       continue;
     }
-    if (!isSufficient(action.requiredPermission, clauses)) {
+    if (!declaredCodes(action).every((code) => isSufficient(code, clauses))) {
       findings.push({ ...base, kind: 'mismatched', enforced: renderClauses(clauses), where });
     }
   }
