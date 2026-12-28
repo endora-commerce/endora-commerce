@@ -79,7 +79,7 @@ function render(props: Record<string, unknown>, over: Partial<ItemsTableInput> =
   }) as { stack: Record<string, unknown>[]; margin: number[] };
 }
 
-type Cell = { text?: string | readonly Record<string, unknown>[]; colSpan?: number; alignment?: string; bold?: boolean; fillColor?: string; italics?: boolean };
+type Cell = { text?: string; colSpan?: number; alignment?: string; bold?: boolean; fillColor?: string; italics?: boolean };
 const tableOf = (node: { stack: Record<string, unknown>[] }) =>
   node.stack[0] as { table: { headerRows: number; dontBreakRows: boolean; widths: unknown[]; body: Cell[][] }; fontSize: number };
 const rowTexts = (body: Cell[][]) => body.map((row) => row.map((cell) => cell.text ?? ''));
