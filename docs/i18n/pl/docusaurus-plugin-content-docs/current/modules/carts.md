@@ -487,7 +487,9 @@ bierze tylko koszyki, które nadal na to czekają.
   w międzyczasie złożono zamówienie, dostaje odpowiedź `409 VERSION_CONFLICT` (`details.code:
   'cart_ordered'`) i zapytanie nie powstaje. Ten sam koszyk zamieniany dwa razy jednocześnie daje jedno
   zapytanie, a oba żądania dostają je w odpowiedzi. Gdy zapytania nie da się utworzyć, koszyk pozostaje
-  otwarty ze swoimi pozycjami.
+  otwarty ze swoimi pozycjami. Zamiana czeka najwyżej 10 sekund na koszyk i na swoją kolej: jeden
+  proces zamienia najwyżej dwa koszyki naraz. Potem odpowiada `409 VERSION_CONFLICT`
+  (`details.code: 'cart_busy'`) i niczego nie zmienia.
 - **Zapytanie ofertowe → koszyk**: dodaje pozycje zapytania jedną partią
   (`CartService.addItems`, zob. *Minimalne ilości zamówienia* niżej), wyceniane z cenników jak
   każda inna pozycja. `desired_unit_price` z zapytania jest celowo pomijane — źródłem prawdy są

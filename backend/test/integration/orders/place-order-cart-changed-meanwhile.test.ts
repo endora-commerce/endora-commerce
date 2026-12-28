@@ -1,13 +1,17 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { RfqCustomerPort } from '@endora-commerce/contracts';
+import type { CatalogProductReadPort, QuoteRequestReadPort, RfqCustomerPort } from '@endora-commerce/contracts';
 import { EventBus } from '@endora-commerce/platform/events';
+import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import { OrderService, type OrderEventBus } from '../../../../packages/modules/orders/dist/backend/services/order-service.js';
 import { PaymentAdapterRegistry } from '../../../../packages/modules/payment_methods/src/backend/services/payment-adapter-registry.js';
 import { EnumOrderStatusRegistry } from '../../../../packages/modules/payment_methods/src/backend/services/order-status-registry.port.js';
 import { builtInPaymentAdapters } from '../../../../packages/modules/payments/src/backend/adapters/built-in-adapters.js';
-import type { CartService } from '../../../../packages/modules/carts/src/backend/services/cart-service.js';
+import { Cart } from '../../../../packages/modules/carts/dist/backend/entities/cart.entity.js';
+import { CartConversionService } from '../../../../packages/modules/carts/dist/backend/services/cart-conversion-service.js';
+import type { CartService } from '../../../../packages/modules/carts/dist/backend/services/cart-service.js';
 import type { CartAbandonmentWorker } from '../../../../packages/modules/carts/src/backend/services/cart-abandonment-worker.js';
+import { connectionPool } from '../../helpers/connection-pool.js';
 import { systemDefaultSalesChannelId } from '../../helpers/sales-channel-fixtures.js';
 import { emptyCustomerBasket } from '../../helpers/customer-basket.js';
 import { orderPlacementCommandBus, orderServiceNeighbours } from '../../helpers/orders-neighbour-ports.js';
@@ -301,6 +305,56 @@ describe('placeOrder — a cart changed meanwhile', () => {
       const ids = answers.map((res) => (res.json() as { data: { quoteRequestId: string } }).data.quoteRequestId);
       expect(ids[0]).toBe(ids[1]);
       expect(await quotes()).toBe(before + 1);
+    });
+
+    it('is refused for a cart that was abandoned meanwhile', async () => {
+      const before = await quotes();
+      const { id } = await openCart();
+      let converting: ReturnType<typeof convert> | undefined;
+      await h.em().fork().transactional(async (holder) => {
+        await holder.execute(`update "carts" set "status" = 'abandoned' where "id" = ?`, [id]);
+        converting = convert();
+        void converting.then(() => undefined);
+        await new Promise((resolve) => setTimeout(resolve, 1_000));
+      });
+      const res = await converting!;
+      expect(res.statusCode, res.body).toBe(409);
+      expect(refusal(res)).toMatchObject({ code: 'VERSION_CONFLICT' });
+      expect(await quotes()).toBe(before);
+      expect(await sql(`select "status" from "carts" where "id" = ?`, [id])).toEqual([{ status: 'abandoned' }]);
+    });
+
+    it('is made for every one of more carts at once than the pool has connections', async () => {
+      const before = await quotes();
+      const count = (await connectionPool(h.em())).max + 2;
+      const ids = Array.from({ length: count }, () => randomUUID());
+      for (const id of ids) {
+        await sql(
+          `insert into "carts" ("id", "anonymous_cart_token", "sales_channel_id", "status", "approval_status", "last_activity_at", "version", "created_at", "updated_at")
+           values (?, ?, ?, 'active', 'not_required', now(), 1, now(), now())`,
+          [id, `convert-${id}`, channelId],
+        );
+        await sql(
+          `insert into "cart_items" select (jsonb_populate_record(i, jsonb_build_object('id', gen_random_uuid(), 'cart_id', ?::uuid))).* from "cart_items" i where i."cart_id" = ?`,
+          [id, (await openCart()).id],
+        );
+      }
+      const service = new CartConversionService(
+        h.em,
+        carts(),
+        h.container.resolve<RfqCustomerPort>('rfqService'),
+        h.container.resolve<QuoteRequestReadPort>('quoteRequestReadPort'),
+        h.container.resolve<CatalogProductReadPort>('catalogProductReadPort'),
+        h.container.resolve<SalesChannelMembershipPort>('salesChannelMembershipPort'),
+      );
+      const rows = await h.em().fork().find(Cart, { id: { $in: ids } });
+      const made = await Promise.all(
+        rows.map((cart) =>
+          service.convertToQuoteRequest(cart, { customerAccountId: TEST_CUSTOMER_ID, organizationId: TEST_ORGANIZATION_ID }),
+        ),
+      );
+      expect(new Set(made.map((one) => one.quoteRequestId)).size).toBe(count);
+      expect(await quotes()).toBe(before + count);
     });
 
     it('leaves the cart open with its lines when the quote request fails', async () => {

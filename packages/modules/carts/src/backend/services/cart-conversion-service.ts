@@ -1,7 +1,7 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { ERROR_CODES } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
-import { CartNoLongerOpen, cartIsClosed } from '../commands/cart-line.commands.js';
+import { CartNoLongerOpen } from '../commands/cart-line.commands.js';
 import { lockCart } from '../commands/cart-row-lock.js';
 import type { Cart } from '../entities/cart.entity.js';
 import { CartItem } from '../entities/cart-item.entity.js';
@@ -15,6 +15,7 @@ import type {
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import { productIdsInRequestChannel } from '@endora-commerce/platform/kernel';
 import { CartAlreadyOrdered } from './cart-placement-changes.js';
+import { ConversionSlots } from './conversion-slots.js';
 import { droppedReasonOf } from './cart-composite-products.js';
 import type { CartService, CustomerContext as CartCustomerContext } from './cart-service.js';
 
@@ -70,6 +71,8 @@ export interface AppendShoppingListResult {
 }
 
 export class CartConversionService {
+  readonly #slots = new ConversionSlots();
+
   constructor(
     private readonly emFactory: () => EntityManager,
     private readonly cartService: CartService,
@@ -102,7 +105,9 @@ export class CartConversionService {
    * A cart another request converted meanwhile answers with the quote request
    * that one made: the same buyer asked twice for the same cart. The quote
    * request is written by its own module, on a transaction of its own: when that
-   * fails, this one rolls back and the cart stays as it was.
+   * fails, this one rolls back and the cart stays as it was. That takes more
+   * than one database connection, so a process runs only a few conversions at a
+   * time ({@link ConversionSlots}).
    */
   async convertToQuoteRequest(
     cart: Cart,
@@ -115,8 +120,8 @@ export class CartConversionService {
      */
     options: { language?: string; languageTag?: string } = {},
   ): Promise<ConvertToQrResult> {
-    const { quoteRequestId, closed } = await this.emFactory().transactional((em) =>
-      this.#convertHeldCart(em, cart.id, ctx, note, options),
+    const { quoteRequestId, closed } = await this.#slots.run((leftMs) =>
+      this.emFactory().transactional((em) => this.#convertHeldCart(em, cart.id, `${leftMs}ms`, ctx, note, options)),
     );
 
     // The caller's copy, read on another manager, answers as the row now stands.
@@ -131,6 +136,7 @@ export class CartConversionService {
   async #convertHeldCart(
     em: EntityManager,
     cartId: string,
+    wait: string,
     ctx: RfqCustomerContext,
     note: string | undefined,
     options: { language?: string; languageTag?: string },
@@ -138,10 +144,10 @@ export class CartConversionService {
     // command-coverage-ignore: the durable write is the RFQ (RfqService
     // .createForCustomer, audited as quote_request.create); this only marks the
     // ephemeral cart completed and clears its items — transient working state.
-    const held = await lockCart(em, { id: cartId });
+    const held = await lockCart(em, { id: cartId }, { wait });
     if (held?.completedOrderId) throw new CartAlreadyOrdered(held.id);
     if (held?.convertedToQuoteRequestId) return { quoteRequestId: held.convertedToQuoteRequestId, closed: held };
-    if (!held || cartIsClosed(held)) throw new CartNoLongerOpen();
+    if (held?.status !== 'active') throw new CartNoLongerOpen();
     const items = await em.find(CartItem, { cartId: held.id }, { orderBy: { createdAt: 'asc', id: 'asc' } });
     if (items.length === 0) {
       throw new HttpError(422, ERROR_CODES.CART_EMPTY, 'cart_empty');

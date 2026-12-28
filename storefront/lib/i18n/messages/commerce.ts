@@ -323,7 +323,7 @@ export const commerce = defineMessages({
     'commerce.error.LINE_QUANTITY_EXCEEDED': 'A line can hold at most 1,000,000 pieces. Lower the quantity and try again.',
     'commerce.error.CART_PRICE_CHANGED': 'The prices in your cart have changed. Review your cart and place the order again.',
     'commerce.error.VERSION_CONFLICT.cart_busy':
-      'An order is being placed from this cart. Nothing was changed; try again in a moment.',
+      'This cart is being ordered or sent as a quote request right now. Try again in a moment.',
     'commerce.error.VERSION_CONFLICT.cart_changed':
       'Your cart changed while you were ordering. Review your cart and place the order again.',
     'commerce.error.VERSION_CONFLICT.cart_ordered':
@@ -716,7 +716,7 @@ export const commerce = defineMessages({
     'commerce.error.LINE_QUANTITY_EXCEEDED': 'Pozycja może mieć najwyżej 1 000 000 sztuk. Zmniejsz ilość i spróbuj ponownie.',
     'commerce.error.CART_PRICE_CHANGED': 'Ceny w Twoim koszyku uległy zmianie. Sprawdź koszyk i złóż zamówienie ponownie.',
     'commerce.error.VERSION_CONFLICT.cart_busy':
-      'Z tego koszyka jest właśnie składane zamówienie. Nic nie zostało zmienione; spróbuj ponownie za chwilę.',
+      'Ten koszyk jest właśnie zamawiany albo wysyłany jako zapytanie ofertowe. Spróbuj ponownie za chwilę.',
     'commerce.error.VERSION_CONFLICT.cart_changed':
       'Twój koszyk zmienił się w trakcie składania zamówienia. Sprawdź koszyk i złóż zamówienie ponownie.',
     'commerce.error.VERSION_CONFLICT.cart_ordered':

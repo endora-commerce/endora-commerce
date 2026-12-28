@@ -1024,7 +1024,7 @@
   "errors.UNAUTHORIZED": "Authentication is required.",
   "errors.VALIDATION_FAILED": "Request failed validation.",
   "errors.VERSION_CONFLICT": "The resource was changed by another process.",
-  "errors.VERSION_CONFLICT.cart_busy": "An order is being placed from this cart. Nothing was changed; try again in a moment.",
+  "errors.VERSION_CONFLICT.cart_busy": "This cart is being ordered or sent as a quote request right now. Try again in a moment.",
   "errors.VERSION_CONFLICT.cart_changed": "Your cart changed while you were ordering. Review your cart and place the order again.",
   "errors.VERSION_CONFLICT.cart_ordered": "The order from this cart has already been placed. You will find it in your orders.",
   "errors.VERSION_CONFLICT.cart_organization_changed": "Your organization changed while you were ordering. Review your cart and place the order again.",
