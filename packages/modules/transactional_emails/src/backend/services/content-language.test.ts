@@ -1,7 +1,7 @@
 import { registerTranslationLanguageProvider } from '@endora-commerce/platform/kernel';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { editableContentLanguages, pickContentLanguage } from './content-language.js';
+import { editableContentLanguages, openingContentLanguage, pickContentLanguage } from './content-language.js';
 
 /**
  * Issue #2457 — which stored body a template e-mail is sent from. Language beats
@@ -151,5 +151,21 @@ describe('editableContentLanguages — what the editor offers and a save accepts
     enable();
     const editable = editableContentLanguages(['en-US', 'pl-PL'], [{ defaultLanguage: 'de-DE', languages: [] }]);
     expect(editable).toEqual(['en-US', 'pl-PL']);
+  });
+});
+
+describe('openingContentLanguage — the body the editor opens with (#3241)', () => {
+  const editable = ['en-US', 'pl-PL', 'de-DE', 'de-AT'];
+
+  it.each([
+    ['the operator’s language, matched by its primary language', ['en-US', 'pl-PL'], 'pl', 'en-US', 'pl-PL'],
+    ['the channel’s default where the operator’s language has no body', ['en-US', 'pl-PL'], 'de', 'pl-PL', 'pl-PL'],
+    ['a body of the channel default’s primary language', ['en-US', 'de-DE'], 'fr', 'de-AT', 'de-DE'],
+    ['no language that may not be edited', ['en-US', 'fr-FR'], 'fr', null, null],
+    ['nothing where neither has a body', ['en-US'], 'pl', 'de-DE', null],
+    ['nothing where no language is known', ['en-US'], undefined, undefined, null],
+  ])('answers %s', (_name, stored, operator, channelDefault, expected) => {
+    enable('de', 'fr');
+    expect(openingContentLanguage(stored, editable, operator, channelDefault)).toBe(expected);
   });
 });
