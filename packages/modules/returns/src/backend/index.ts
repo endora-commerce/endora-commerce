@@ -12,8 +12,10 @@ import {
   RETURNS_ERASURE_SCOPE_REASON,
   RETURNS_UPLOAD_SWEEP_SCOPE_REASON,
   startReturnsMaintenance,
+  type ReturnsClockInput,
   type ReturnsMaintenanceJobDeps,
 } from './workers/returns-maintenance-worker.js';
+import { startReturnsHousekeeping, type ReturnsHousekeepingJobDeps } from './workers/returns-housekeeping-worker.js';
 import type {
   AdminI18nTranslatePort,
   AdminNotificationRecordPort,
@@ -134,12 +136,7 @@ import {
   RETURNS_MERGE_PARTICIPATION_KEY,
   ReturnsOrganizationMergeParticipant,
 } from './merge/organization-merge-participant.js';
-import { WithdrawalAcknowledgementService } from './services/withdrawal-acknowledgement-service.js';
-import {
-  RETURNS_ACKNOWLEDGEMENT_SCOPE_REASON,
-  startReturnsWithdrawals,
-  type ReturnsWithdrawalsJobDeps,
-} from './workers/returns-withdrawals-worker.js';
+import { RETURNS_ACKNOWLEDGEMENT_SCOPE_REASON, WithdrawalAcknowledgementService } from './services/withdrawal-acknowledgement-service.js';
 
 /**
  * `returns` — four settlement ports and a dead callback (feature 072, wave 2,
@@ -232,7 +229,7 @@ export interface ReturnsCradle {
   readonly returnsErasureService: ReturnErasureService;
   readonly returnsMaintenanceDeps: ReturnsMaintenanceJobDeps;
   /** Issue #905 — the hourly passes a consumer's withdrawal needs. */
-  readonly returnsWithdrawalsDeps: ReturnsWithdrawalsJobDeps;
+  readonly returnsHousekeepingDeps: ReturnsHousekeepingJobDeps;
   // --- Guest complaints (`specs/181-guest-complaints/`) ---
   /**
    * The platform's purpose-bound seal (`cursorSeal`, owner ruling of 2026-11-16, research
@@ -589,8 +586,8 @@ export function registerModule(ctx: ModuleContext): void {
         }),
       )
       .singleton(),
-    returnsWithdrawalsDeps: ctx
-      .asFunction(({ emFactory, returnsAdminBell, returnsNotificationDispatch }: ReturnsCradle): ReturnsWithdrawalsJobDeps => {
+    returnsHousekeepingDeps: ctx
+      .asFunction(({ emFactory, returnsAdminBell, returnsNotificationDispatch }: ReturnsCradle): ReturnsHousekeepingJobDeps => {
         const acknowledgements = new WithdrawalAcknowledgementService({
           emFactory,
           acknowledge: (returnCaseId) => returnsNotificationDispatch.acknowledge(returnCaseId),
@@ -619,20 +616,14 @@ export function registerModule(ctx: ModuleContext): void {
 
   ctx.routes(async (app) => {
     const cradle = ctx.cradle<ReturnsCradle>();
-    await startReturnsMaintenance({
-      deps: cradle.returnsMaintenanceDeps,
+    const clock = {
       processRunsWorkers: cradle.processRunsWorkers,
       moduleQueueRedis: cradle.moduleQueueRedis,
-      attach: (worker) => ctx.worker(worker, { logger: app.log }),
-      onClose: (close) => app.addHook('onClose', close),
-    });
-    await startReturnsWithdrawals({
-      deps: cradle.returnsWithdrawalsDeps,
-      processRunsWorkers: cradle.processRunsWorkers,
-      moduleQueueRedis: cradle.moduleQueueRedis,
-      attach: (worker) => ctx.worker(worker, { logger: app.log }),
-      onClose: (close) => app.addHook('onClose', close),
-    });
+      attach: (worker: Parameters<ReturnsClockInput['attach']>[0]) => ctx.worker(worker, { logger: app.log }),
+      onClose: (close: () => Promise<void>) => void app.addHook('onClose', close),
+    };
+    await startReturnsMaintenance({ ...clock, deps: cradle.returnsMaintenanceDeps });
+    await startReturnsHousekeeping({ ...clock, deps: cradle.returnsHousekeepingDeps });
   });
   // --- end of Erasure and maintenance --------------------------------------------------
 
