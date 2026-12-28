@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { ERROR_CODES, type OrganizationDetailsPort, type RecordMergeRecord } from '@endora-commerce/contracts';
+import { ERROR_CODES, recordMergeRecordViewSchema, type OrganizationDetailsPort, type RecordMergeRecord } from '@endora-commerce/contracts';
 import type { Command } from '@endora-commerce/platform/commands';
 import type { RecordMergeRuntime } from '@endora-commerce/platform/composition';
 import type { RecordMergeService, SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
@@ -548,8 +548,16 @@ describe('Organization merge — the organizations host', () => {
       expect((await act('resume')).statusCode).toBe(200);
       expect(await h.recordMergeRuntime.run(merge.id)).toBe('completed');
       const done = await read();
-      expect(done.state).toBe('completed');
-      expect(done.lastErrorCode ?? null).toBeNull();
+      expect(done).toMatchObject({ state: 'completed', lastErrorCode: null });
+      const answer = await h.app.inject({ method: 'GET', url: `/api/v1/admin/organization-merges/${merge.id}`, cookies });
+      // As the contract writes it: an empty field is there as `null`, on the merge and on every step.
+      expect(recordMergeRecordViewSchema.safeParse(answer.json().data).error).toBeUndefined();
+      const list = await h.app.inject({
+        method: 'GET',
+        url: `/api/v1/admin/organization-merges?organizationId=${loser.id}`,
+        cookies,
+      });
+      expect(recordMergeRecordViewSchema.safeParse(list.json().data[0]).error).toBeUndefined();
       expect(done.steps.every((step) => step.state === 'done' || step.state === 'deferred')).toBe(true);
       const [archived] = await sql<Array<{ merged_into_organization_id: string | null; name: string }>>(
         `select "merged_into_organization_id", "name" from "organizations" where "id" = ?`,
