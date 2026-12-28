@@ -80,6 +80,7 @@ describe('the quote-request draft note’s limit (issue #3700)', () => {
   });
 
   it('says the limit under the field, in Polish', async () => {
-    expect(hintOf(await mount('pl-PL'))).toMatch(/^Maksymalnie 2\s000 znaków\.$/u);
+    // Polish groups no four-digit number: 2000, not 2 000.
+    expect(hintOf(await mount('pl-PL'))).toMatch(/^Maksymalnie 2\s?000 znaków\.$/u);
   });
 });
