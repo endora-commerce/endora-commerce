@@ -62,7 +62,7 @@ const LOGGED_TAG_EXAMPLES = 5;
 const recentWarnings = new Map<string, { loggedAt: number; suppressed: number }>();
 
 /** How many tags a pause holds back to send when it ends; the rest are left to their cache time. */
-const MAX_HELD_TAGS = 500;
+const MAX_HELD_TAGS = 2_000;
 
 /** A storefront whose calls are skipped, and what is sent when that ends. */
 interface Pause {

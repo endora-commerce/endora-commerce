@@ -305,15 +305,24 @@ describe('StorefrontRevalidator', () => {
       expect(sent()).toEqual([['cms:page:1'], ['cms:page:1']]);
     });
 
-    it('holds at most 500 tags and names the rest, left to their cache time, in the closing line', async () => {
-      await timeOut(subject(), Array.from({ length: 400 }, (_, i) => `a:${i}`));
-      await subject().revalidate(Array.from({ length: 250 }, (_, i) => `b:${i}`));
+    it('sends one timed-out call of 1,000 tags again whole, the size callers already send at once', async () => {
+      const large = Array.from({ length: 1_000 }, (_, i) => `catalog:product:${i}`);
+      await timeOut(subject(), large);
+      hanging.clear();
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(sent()).toEqual([large, large]);
+      expect(lines()).toHaveLength(1);
+    });
+
+    it('holds at most 2,000 tags and names the rest, left to their cache time, in the closing line', async () => {
+      await timeOut(subject(), Array.from({ length: 1_600 }, (_, i) => `a:${i}`));
+      await subject().revalidate(Array.from({ length: 650 }, (_, i) => `b:${i}`));
       hanging.clear();
       await vi.advanceTimersByTimeAsync(30_000);
       const resent = sent()[1]!;
-      expect(resent).toHaveLength(500);
-      expect(resent.slice(0, 400)).toEqual(Array.from({ length: 400 }, (_, i) => `a:${i}`));
-      expect(lines()[1]!.obj).toMatchObject({ resentTagCount: 500, droppedTagCount: 150 });
+      expect(resent).toHaveLength(2_000);
+      expect(resent.slice(0, 1_600)).toEqual(Array.from({ length: 1_600 }, (_, i) => `a:${i}`));
+      expect(lines()[1]!.obj).toMatchObject({ resentTagCount: 2_000, droppedTagCount: 250 });
       expect(lines()[1]!.msg).toContain('cache time');
     });
 
