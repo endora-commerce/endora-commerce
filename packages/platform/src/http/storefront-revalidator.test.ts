@@ -60,6 +60,7 @@ describe('StorefrontRevalidator', () => {
     expect(String(msg)).toContain('[storefront-revalidate]');
   });
 
+  // Issue #3014: the timeout is logged once, when the pause it starts ends.
   it('gives up on a storefront that does not answer within the timeout, and logs it', async () => {
     const warn = vi.fn();
     const fetchFn = vi.fn(
@@ -75,9 +76,11 @@ describe('StorefrontRevalidator', () => {
       fetchFn: fetchFn as unknown as typeof fetch,
       logger: { warn },
       timeoutMs: 30,
+      pauseMs: 30,
     }).revalidate(['cms:page:about']);
     expect(Date.now() - started).toBeLessThan(1000);
-    expect(warn).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(warn).toHaveBeenCalledOnce());
+    expect(warn.mock.calls[0]![0]).toMatchObject({ tags: ['cms:page:about'] });
   });
 
   it('does nothing for an empty tag list', async () => {
@@ -188,6 +191,133 @@ describe('StorefrontRevalidator', () => {
       await revalidator(clock, warn, refusing(401)).revalidate(['a']);
       expect(warn).toHaveBeenCalledTimes(2);
     });
+  });
+
+  // Issue #3014 — a storefront that accepts the connection but never answers made every
+  // call wait out its own timeout, one after another. After a timeout the storefront's
+  // calls are paused instead, and the pages they would have refreshed keep their cache time.
+  describe('a timeout pauses that storefront', () => {
+    type FetchArgs = Parameters<typeof fetch>;
+    let hanging: Set<string>;
+    let fetchFn: ReturnType<typeof vi.fn<(u: FetchArgs[0], i?: FetchArgs[1]) => Promise<Response>>>;
+    let warn: ReturnType<typeof vi.fn<(obj: unknown, msg: string) => void>>;
+
+    const subject = (baseUrl = 'http://shop') =>
+      new StorefrontRevalidator({
+        baseUrl,
+        secret: 'sekret',
+        fetchFn: fetchFn as unknown as typeof fetch,
+        logger: { warn },
+        timeoutMs: 5_000,
+        pauseMs: 30_000,
+      });
+    /** Tags each call to `baseUrl` carried, in order. */
+    const sent = (baseUrl = 'http://shop') =>
+      fetchFn.mock.calls
+        .filter(([url]) => String(url).startsWith(baseUrl))
+        .map(([, init]) => (JSON.parse(init!.body as string) as { tags: string[] }).tags);
+    /** One call that waits out the timeout. */
+    const timeOut = async (revalidator: StorefrontRevalidator, tags: string[]) => {
+      const call = revalidator.revalidate(tags);
+      await vi.advanceTimersByTimeAsync(5_000);
+      await call;
+    };
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+      hanging = new Set(['http://shop']);
+      warn = vi.fn();
+      fetchFn = vi.fn((url: FetchArgs[0], init?: FetchArgs[1]) => {
+        if (![...hanging].some((base) => String(url).startsWith(base))) {
+          return Promise.resolve(new Response(null, { status: 200 }));
+        }
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(init.signal!.reason));
+        });
+      });
+    });
+    afterEach(() => {
+      resetRevalidationWarnings();
+      vi.useRealTimers();
+    });
+
+    it('skips the next calls to the same storefront during the pause, without waiting', async () => {
+      await timeOut(subject(), ['cms:page:1']);
+      const started = Date.now();
+      await subject().revalidate(['cms:page:2']);
+      await subject().revalidate(['cms:page:3']);
+      expect(Date.now() - started).toBe(0);
+      expect(sent()).toEqual([['cms:page:1']]);
+    });
+
+    it('leaves another storefront unaffected', async () => {
+      await timeOut(subject(), ['cms:page:1']);
+      await subject('http://other-shop').revalidate(['cms:page:2']);
+      expect(sent('http://other-shop')).toEqual([['cms:page:2']]);
+    });
+
+    it('logs one line per pause, with the counts and a few example tags, not one per call', async () => {
+      const many = Array.from({ length: 1_000 }, (_, i) => `seo:meta:${i}`);
+      await timeOut(subject(), many);
+      for (let i = 0; i < 50; i += 1) await subject().revalidate([`cms:page:${i}`, `cms:page:${i}:x`]);
+      expect(warn).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(warn).toHaveBeenCalledOnce();
+      const [obj, msg] = warn.mock.calls[0]! as [Record<string, unknown>, string];
+      expect(String(msg)).toContain('[storefront-revalidate]');
+      expect(obj).toMatchObject({ pausedMs: 30_000, tagCount: 1_000, skippedCalls: 50, skippedTagCount: 100 });
+      expect((obj.tags as string[]).length).toBeLessThanOrEqual(5);
+      expect((obj.skippedTags as string[]).length).toBeLessThanOrEqual(5);
+      expect(JSON.stringify(warn.mock.calls)).not.toContain('sekret');
+    });
+
+    it('leaves the skipped pages to their cache time: they are not sent again after the pause', async () => {
+      await timeOut(subject(), ['cms:page:1']);
+      await subject().revalidate(['cms:page:2']);
+      hanging.clear();
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(String(warn.mock.calls[0]![1])).toContain('cache time');
+      await subject().revalidate(['cms:page:3']);
+      expect(sent()).toEqual([['cms:page:1'], ['cms:page:3']]);
+    });
+
+    it('resumes calls once the pause is over, and a new timeout starts a new pause', async () => {
+      await timeOut(subject(), ['cms:page:1']);
+      await vi.advanceTimersByTimeAsync(29_999);
+      await subject().revalidate(['cms:page:2']);
+      expect(sent()).toEqual([['cms:page:1']]);
+      await vi.advanceTimersByTimeAsync(1);
+      await timeOut(subject(), ['cms:page:3']);
+      expect(sent()).toEqual([['cms:page:1'], ['cms:page:3']]);
+      await subject().revalidate(['cms:page:4']);
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(warn).toHaveBeenCalledTimes(2);
+      expect(warn.mock.calls[1]![0]).toMatchObject({ skippedCalls: 1 });
+    });
+
+    it('a failure that is not a timeout does not pause', async () => {
+      hanging.clear();
+      fetchFn.mockImplementationOnce(async () => {
+        throw new Error('ECONNREFUSED');
+      });
+      await subject().revalidate(['cms:page:1']);
+      await subject().revalidate(['cms:page:2']);
+      expect(sent()).toEqual([['cms:page:1'], ['cms:page:2']]);
+    });
+  });
+
+  it('a refusal logs the tag count and a few example tags, not every tag', async () => {
+    const warn = vi.fn();
+    const many = Array.from({ length: 1_000 }, (_, i) => `seo:meta:${i}`);
+    await new StorefrontRevalidator({
+      baseUrl: 'http://x',
+      secret: 's',
+      fetchFn: vi.fn(async () => new Response(null, { status: 500 })) as unknown as typeof fetch,
+      logger: { warn },
+    }).revalidate(many);
+    const [obj] = warn.mock.calls[0]! as [Record<string, unknown>];
+    expect(obj).toMatchObject({ status: 500, tagCount: 1_000 });
+    expect(obj.tags).toEqual(many.slice(0, 5));
   });
 
   // Issue #112 — two compositions build a revalidator per call with no logger, and a
