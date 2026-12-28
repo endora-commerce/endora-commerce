@@ -10,6 +10,7 @@ import {
   type AdminPatchQuoteRequest,
   type QuoteRequest as RfqDto,
   type QuoteRequestHistory,
+  type QuoteRequestSource,
   type QuoteRequestSummary,
   customFieldFilterUnavailable,
   type AdminUserReadPort,
@@ -99,6 +100,14 @@ import { deliveriesByEvent, type HistoryDeliveryInput } from './history/history-
 import { isBranchMember } from '../commands/party-commands.js';
 
 /**
+ * Who made the quote (the admin list's *Origin*): only the buyer's path stamps `submittedAt`, and an
+ * operator's quote never carries it — so the answer outlives the status `Created from admin`.
+ */
+function quoteRequestSource(rfq: Pick<QuoteRequest, 'submittedAt'>): QuoteRequestSource {
+  return rfq.submittedAt != null ? 'customer' : 'admin';
+}
+
+/**
  * Admin-facing Quote Requests service — feature 008 workflow.
  *
  * Endpoints implemented:
@@ -158,6 +167,8 @@ export interface AdminListFilter {
   payerOrganizationId?: string;
   customerAccountId?: string;
   currency?: string;
+  /** Who made the quote: an operator (`admin`) or the buyer's path (`customer`); absent = both. */
+  source?: QuoteRequestSource;
   /** Issue #317 — default `updatedAt:desc`. */
   sort?: AdminQuoteRequestListSort;
   /** Issue #317 — one-based; default 1. */
@@ -385,6 +396,8 @@ export class RfqAdminService {
     if (filter.payerOrganizationId) where['payerOrganizationId'] = filter.payerOrganizationId;
     if (filter.customerAccountId) where['customerAccountId'] = filter.customerAccountId;
     if (filter.currency) where['currency'] = filter.currency;
+    // The rule of `quoteRequestSource`, as a condition.
+    if (filter.source) where['submittedAt'] = filter.source === 'customer' ? { $ne: null } : null;
     // Feature 157 — one condition, a member of `$and`: it narrows the
     // organization and status conditions above and never replaces them.
     const customFieldCondition = await this.customFieldCondition(filter.customFieldFilters);
@@ -502,6 +515,7 @@ export class RfqAdminService {
         payerOrganizationId: rfq.payerOrganizationId ?? null,
         payerName: rfq.payerOrganizationId ? (payerNames.get(rfq.payerOrganizationId) ?? null) : null,
         contactDisplayName: customer ? customerDisplayName(customer) : null,
+        source: quoteRequestSource(rfq),
       };
     });
     return { rows, total };
