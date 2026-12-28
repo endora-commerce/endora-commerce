@@ -131,16 +131,17 @@ const BREADTH = { exact: 0, pattern: 1, prefix: 2 } as const;
  * The one rule of a loop to leave out; the others stay in force. The first of these that separates
  * the rules decides, so every compile answers the same:
  *
- * 1. a rule of the non-public part, so the public map never tells of a record it must not name;
- * 2. a rule answering at the address of a live page (`atLivePage`), so the page is shown;
+ * 1. a rule answering at the address of a live page (`atLivePage`), restricted or not, so the page
+ *    is shown to whoever may see it: of two, the public one, since a lazy rule hides no page;
+ * 2. a rule of the lazy tier before a public one;
  * 3. an automatic rule before one an operator wrote;
  * 4. the narrowest: a single address, then a pattern, then a prefix;
  * 5. the one changed last, then created last, then the id.
  */
 export function ruleToLeaveOut(members: readonly LoopMember[], atLivePage: ReadonlySet<string>): string {
   const rank = (m: LoopMember): readonly number[] => [
-    m.tier === 'lazy' ? 0 : 1,
     atLivePage.has(m.id) ? 0 : 1,
+    (m.tier === 'public') === atLivePage.has(m.id) ? 0 : 1,
     m.origin === 'automatic' ? 0 : 1,
     BREADTH[m.matchType],
     -m.updatedAt.getTime(),

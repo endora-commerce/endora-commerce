@@ -168,6 +168,10 @@ every shipped language, the English entry equal to `sampleValue`. The editor's v
 and live preview, and the server preview, show the sample in the language being edited; the
 manifest's `sampleValue` answers when the key does not resolve.
 
+`offAfterUpgrade: true` on the entry is optional. It is for an email that an installation did not
+send before: a new installation starts with it on, an upgraded one with it off, until the
+operator switches it on.
+
 The owning module sends through the `TransactionalEmailSender` port (injected by
 composition), preserving its existing idempotency `messageId`:
 
@@ -228,6 +232,12 @@ cannot be completed. The declaration lives on the owning module's registry entry
 Admin UI, and a refused flip answers `409 TRANSACTIONAL_EMAIL_NOT_DEACTIVATABLE`
 carrying that module's own reason — the same shape the module-level refusal uses.
 
+An email that is new in a release may start switched off in a shop that upgrades
+to it, so that customers get no new message until an operator decides so. Its
+manifest entry says `offAfterUpgrade: true`. In a new installation it starts
+switched on. This is read once, when the email first appears; from then on the
+switch is the operator's.
+
 ## Delivery record
 
 Every send leaves one row in `email_deliveries`, a table owned by the `email`
@@ -285,7 +295,8 @@ via event subscribers: payments (`payment_status_changed`, on payment
 received/failed) and shipments (`shipment_created`, on shipment created).
 
 Other modules register their own: carts (`cart_approval_requested`,
-`cart_approved`, `cart_rejected`), invoices (`invoice_issued`), quote requests
+`cart_approved`, `cart_rejected`), invoices (`invoice_issued`,
+`invoice_correction_issued`, `debit_note_issued`, `proforma_issued`), quote requests
 (`quote_request_pdf` and the eleven `quote_request_customer_*` /
 `quote_request_operator_*` notification emails), CRM (`crm_event_reminder`),
 projects (`projects_stage_deadline_alert`) and tasks (`tasks_task_reminder`,

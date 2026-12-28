@@ -21,11 +21,13 @@ import {
 import { HttpError } from '@endora-commerce/platform/http';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
 import { Category } from '../entities/category.entity.js';
+import { claimFormerCategorySlugs, dropFormerCategorySlugs, moveFormerCategorySlug } from './category-former-slugs.js';
 import { CategoryUpgradeSlugRename } from '../entities/category-upgrade-slug-rename.entity.js';
 import { CategoryUrlKey } from '../entities/category-url-key.entity.js';
 import { channelUrlFactsOf } from './channel-url-facts.js';
 import { uuidArrayLiteral } from './sql-id-arrays.js';
 import { resumeCategoryWriteWait } from './category-write-wait.js';
+import { lockNotAvailable } from './lock-wait.js';
 import { effectiveKeyAt, lockUrlKeys, type KeyRowLike } from './url-key.service.js';
 
 /**
@@ -90,13 +92,6 @@ interface LockTimeouts {
 const DEFAULT_TIMEOUTS: LockTimeouts = { namespace: NAMESPACE_LOCK_TIMEOUT, key: KEY_LOCK_TIMEOUT };
 
 const NAMESPACE_ISSUER = Symbol('CategoryUrlKeyNamespaceLock');
-
-/** PostgreSQL's `lock_not_available`, raised when `lock_timeout` elapses. */
-const LOCK_NOT_AVAILABLE = '55P03';
-
-/** Whether a lock statement failed because `lock_timeout` elapsed. */
-export const lockNotAvailable = (err: unknown): boolean =>
-  ((err as { code?: unknown })?.code ?? (err as { cause?: { code?: unknown } })?.cause?.code) === LOCK_NOT_AVAILABLE;
 
 /**
  * Proof that the transaction of one entity manager holds {@link CATEGORY_URL_KEY_NAMESPACE_LOCK_KEY}
@@ -586,6 +581,7 @@ export class CategoryUrlKeyService {
     }
     if (final.slug !== category.slug) category.slug = final.slug;
     await this.#flush(em, final.slug);
+    if (final.slug !== before.slug) await moveFormerCategorySlug(em, categoryId, before.slug, final.slug);
 
     const beforeState = { slug: before.slug, urlKeys: categoryKeyList(before.rows) };
     const afterState = { slug: final.slug, urlKeys: categoryKeyList(final.rows) };
@@ -653,6 +649,7 @@ export class CategoryUrlKeyService {
     const category = em.create(Category, { ...init, slug: plan.slug } as Category);
     em.persist(category);
     await this.#flush(em, plan.slug);
+    await claimFormerCategorySlugs(em, [plan.slug]);
     if (writes.length === 0) {
       return { category, effects: { after: { slug: plan.slug, urlKeys: [] }, outcomes: [] } };
     }
@@ -705,15 +702,17 @@ export class CategoryUrlKeyService {
       return category;
     });
     await this.#flush(em, keys[0]!);
+    await claimFormerCategorySlugs(em, keys);
     return created;
   }
 
-  /** The delete Command's release: every key row of the category goes; answers what was removed. */
+  /** The delete Command's release: every key row and former key of the category goes; answers the key rows removed. */
   async releaseAll(em: EntityManager, categoryId: string): Promise<CategoryKeyList> {
     // command-coverage-ignore: runs only on the caller's Command `em` (category.delete).
     // The same order as a key write: the namespace shared, the category lock, the read, the key locks.
     await lockNamespaceShared(em, this.#timeouts.namespace);
     await lockCategory(em, categoryId, this.#timeouts.key);
+    await dropFormerCategorySlugs(em, categoryId);
     const rows = await em.find(CategoryUrlKey, { categoryId }, { refresh: true });
     if (rows.length === 0) return [];
     await lockKeysUnder(em, rows.map((row) => row.key), undefined, this.#timeouts.key);

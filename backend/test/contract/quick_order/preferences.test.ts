@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   setupBackendServer,
@@ -9,7 +10,6 @@ import { ERROR_CODES } from '@endora-commerce/contracts';
 import { AuditLogEntry } from '@endora-commerce/platform/kernel';
 import {
   Address,
-  CustomerAddress,
   Organization,
   PaymentMethod,
 } from '../../helpers/package-entities.js';
@@ -62,20 +62,11 @@ describe('Quick-order default preferences', () => {
     });
     await em.persist(foreign).flush();
     foreignAddressId = foreign.id;
-    // Issue #769 — an address from the caller's **personal** book (`customers`).
-    // The preference table's address columns reference the organisation book
-    // (`addresses`) only, so this id can never be stored there.
-    const personal = em.create(CustomerAddress, {
-      customerAccountId: TEST_CUSTOMER_ID,
-      kind: 'delivery',
-      recipientName: 'Quick order personal address',
-      street: 'ul. Prywatna 769',
-      city: 'Warszawa',
-      postalCode: '00-769',
-      country: 'PL',
-    });
-    await em.persist(personal).flush();
-    personalAddressId = personal.id;
+    // Issue #769 — an address id from outside the caller's Organization book, as a
+    // former personal-book id is since `specs/173-b2c-address-book-merge/` release 2
+    // dropped that book. The preference table's address columns reference the
+    // organisation book (`addresses`) only, so this id can never be stored there.
+    personalAddressId = randomUUID();
   });
 
   afterAll(async () => {
@@ -145,7 +136,7 @@ describe('Quick-order default preferences', () => {
     expect((res.json() as { data: { shippingAddressId: string | null } }).data.shippingAddressId).toBeNull();
   });
 
-  it('refuses a personal-book address as a default with 403 ADDRESS_NOT_OWNED, not a database error (issue #769)', async () => {
+  it('refuses an id outside the Organization book as a default with 403 ADDRESS_NOT_OWNED, not a database error (issue #769)', async () => {
     for (const field of ['defaultBillingAddressId', 'defaultShippingAddressId'] as const) {
       const put = await h.app.inject({
         method: 'PUT',
@@ -167,6 +158,56 @@ describe('Quick-order default preferences', () => {
     expect((raw.json() as { data: { defaultBillingAddressId: string } }).data.defaultBillingAddressId).toBe(
       ownAddressId,
     );
+  });
+
+  it('reads a deleted address as none, for either scope, so what was read can be saved again (issue #1294)', async () => {
+    const em = h.em().fork();
+    const doomed = em.create(Address, {
+      organizationId: TEST_ORGANIZATION_ID,
+      kind: 'billing',
+      recipientName: 'Quick order doomed address',
+      street: 'ul. Krotka 1294',
+      city: 'Krakow',
+      postalCode: '30-129',
+      country: 'PL',
+    });
+    await em.persist(doomed).flush();
+    const admin = { b2b_session: 'stub-admin-session' };
+    const url = '/api/v1/admin/quick-order/preferences';
+    const targets = [
+      { scope: 'organization', scopeId: TEST_ORGANIZATION_ID },
+      { scope: 'customer', scopeId: TEST_CUSTOMER_ID },
+    ];
+    const read = async (target: { scope: string; scopeId: string }) => {
+      const res = await h.app.inject({ method: 'GET', url: `${url}?scope=${target.scope}&scopeId=${target.scopeId}`, cookies: admin });
+      expect(res.statusCode, res.body).toBe(200);
+      return (res.json() as { data: Record<string, string | null> }).data;
+    };
+    for (const target of targets) {
+      const put = await h.app.inject({
+        method: 'PUT',
+        url,
+        cookies: admin,
+        payload: { ...target, defaultBillingAddressId: doomed.id, defaultShippingAddressId: ownAddressId },
+      });
+      expect(put.statusCode, put.body).toBe(200);
+      expect((await read(target)).defaultBillingAddressId).toBe(doomed.id);
+    }
+
+    // A buyer's or an administrator's deletion alike: the address book's own delete.
+    const gone = await h.app.inject({
+      method: 'DELETE',
+      url: `/api/v1/admin/organizations/${TEST_ORGANIZATION_ID}/addresses/${doomed.id}`,
+      cookies: admin,
+    });
+    expect(gone.statusCode, gone.body).toBe(204);
+
+    for (const target of targets) {
+      const held = await read(target);
+      expect(held).toMatchObject({ defaultBillingAddressId: null, defaultShippingAddressId: ownAddressId });
+      const again = await h.app.inject({ method: 'PUT', url, cookies: admin, payload: { ...target, ...held } });
+      expect(again.statusCode, again.body).toBe(200);
+    }
   });
 
   it('writes an audit entry for each preference change', async () => {

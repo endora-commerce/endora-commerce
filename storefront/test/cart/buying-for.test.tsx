@@ -16,7 +16,7 @@ const PAYER: CheckoutPayer = {
   commercialTerms: 'payer',
   billingAddresses: [{ id: 'pa1', recipientName: 'Payer SA', street: 'ul. Płatnika 9', city: 'Kraków', postalCode: '30-001', country: 'PL', phone: null }],
   paymentMethodIds: null,
-  creditAvailable: null,
+  creditAvailable: null, creditCurrency: null,
 };
 const action = async (): Promise<void> => undefined;
 

@@ -16,12 +16,31 @@ import { LocalizedLink } from '../../lib/i18n/localized-link';
  */
 export interface FailurePanelProps {
   reason?: string | null;
+  /**
+   * Issue #3526 — the order was refused because one was already placed from the
+   * same cart. The cart is closed, and ordering again would buy the goods twice,
+   * so the buyer is sent to their orders instead of back to `/checkout`.
+   */
+  alreadyOrdered?: boolean;
   /** Active storefront locale; resolves the PL/EN copy. */
   locale: string;
 }
 
-export function FailurePanel({ reason, locale }: FailurePanelProps): ReactNode {
+export function FailurePanel({ reason, alreadyOrdered = false, locale }: FailurePanelProps): ReactNode {
   const t = tForLocale(locale);
+  if (alreadyOrdered) {
+    return (
+      <div className="b2b-auth" style={{ maxWidth: 720 }}>
+        <h1>{t('checkout.failure.alreadyOrderedTitle')}</h1>
+        <p>{reason}</p>
+        <div className="b2b-auth__actions">
+          <LocalizedLink href="/orders">
+            <button type="button">{t('checkout.failure.viewOrders')}</button>
+          </LocalizedLink>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="b2b-auth" style={{ maxWidth: 720 }}>
       <h1>{t('checkout.failure.title')}</h1>

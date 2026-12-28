@@ -205,7 +205,7 @@ beforeEach(() => {
   getSpy.mockReset().mockImplementation(async (url: string) => {
     if (url === DETAIL_URL) return { data: customer() };
     if (url === '/api/v1/admin/custom-fields/definitions?entityType=customer') return { data: [DEFINITION] };
-    if (url === `${DETAIL_URL}/addresses`) return { data: { organization: [], personal: [] } };
+    if (url === `${DETAIL_URL}/addresses`) return { data: { organization: [] } };
     // The organization and customer-group pickers' option reads.
     return { data: [], meta: { total: 0, page: 1, pageSize: 20 } };
   });

@@ -121,8 +121,12 @@ provider, which is nobody's buyer, so no organization's or customer group's cont
 reaches it. Each product is priced at quantity 1, in the feed's currency, by the price books
 (the `price_lists` module): its base price, or a catalogue price book for everyone on the channel,
 or a sale when it is lower. A product with no price in the feed's currency is skipped with
-`missing_price`. Feed items are products: a product with variants is published at the product's own
-price, not per variant.
+`missing_price`.
+
+A template that lists **one item per variant**, as the Google and Meta templates do, publishes each
+variant at its own price: the one the product page shows when the visitor picks that variant. A
+variant without a price is skipped with `missing_price`, and the product's other variants stay. A
+template with one item per product publishes the product's own price.
 
 A price is written at two places. A gross feed — the default presentation — adds the tax rate of
 the feed's tax country to the net price and rounds the exact result half-up: 29.50 at 23 % is
@@ -178,7 +182,8 @@ which permission it needs. The picker reads `GET /api/v1/admin/product-feeds/:id
 (`product_feeds:read` and `price_lists:read`): every book in the feed's currency, plus the pinned one
 whatever its currency, each with `unpublishableReason` (`null` when it would publish). A pinned feed then publishes that book's own lines — fixed prices, and percentages or
 adjustments taken off the catalogue price the channel would charge without that book — and **a
-product the book does not price is absent from the feed**. A base price book publishes its base prices. The pinned book publishes **only
+product, or a variant, the book does not price is absent from the feed**. A variant takes the book's
+row of its own, else the book's rows for its product over the variant's catalogue price. A base price book publishes its base prices. The pinned book publishes **only
 while it applies to anyone on the feed's channel at generation time**:
 
 - it is *Active* or *Scheduled*, and the run falls between its start and end dates;
@@ -197,7 +202,9 @@ not a failed run — no failed-run notification is raised, nothing is delivered 
 file is deliberately not kept serving. The withdrawn file is not deleted: it can still be downloaded
 from the run that produced it, and the usual retention removes it after the next publish. While the
 feed's last run is the withdrawal, the feed's page says the file was withdrawn. The live match count of
-*Criteria* and the price-range criterion use the same prices the next run will publish.
+*Criteria* and the price-range criterion use the same prices the next run will publish, read for the
+product itself: in a feed with one item per variant the criterion chooses products by the product's
+own price, and a chosen product lists every variant that has a price.
 
 ### Category mapping (Google and Meta)
 
@@ -290,16 +297,25 @@ saved, and the message names the field that is wrong, for example "The hour must
 - a value outside its field's range;
 - a step of 0;
 - a range whose start is above its end, such as `5-1`;
-- a day of the month that none of the chosen months has, such as `30 2` (30 February). With a day
-  of the week the day of the month is only an alternative, so `0 0 31 4,6 1` runs on the Mondays of
-  April and June. The scheduler reads a day of week that expands to eight values (`*`, `0-7`,
-  `1-7`, `*/1`) as every day, and then the day of the month decides alone; `0-6` is a restriction
-  like any other.
+- a value named twice in one field, such as `0,0`, `*/15,0`, `1-5,3` or `2,2`, which the scheduler
+  refuses. In the day of the week both 0 and 7 are Sunday, so `0,7` and `1-7,0` name it twice; a
+  range through 7 on its own, such as `0-7`, names each day once. With a single month the days it
+  does not have are left out first, so `30,30,1 2` is 1 February once;
+- a day of the month that none of the chosen months has, such as `30 2` (30 February), when the day
+  of the week is `*`. Any other day of the week is an alternative to the day of the month, so
+  `0 0 31 4,6 1` runs on the Mondays of April and June, `0 0 30 2 1` on the Mondays of February and
+  `0 0 31 4 0-7` every day of April.
 
 A feed saved before these schedules were refused may still hold one. It loads and lists as before
 and never runs on schedule. Its Settings tab shows the schedule as not valid, with the reason, and
 says that it never runs; you can save the rest of the feed without changing it. Choose a valid
-schedule to make the feed run again.
+schedule to make the feed run again. A schedule that names a value twice in one field ran until the
+platform moved to BullMQ 6 (0.118.0), which refuses it: its Settings tab names the field and says
+that the feed has stopped being generated on schedule. Save it without the repeat. The list of feeds
+shows *Schedule not valid* in the *Next run* column for every such feed, and each start of the
+platform writes the name of the feed to the log. The
+`product_feeds.taxonomy_fetch_cron` setting is read the same way: a stored value the scheduler
+refuses is replaced by the default schedule, and the log says so.
 
 - A tick that arrives while the previous run is still going is **skipped, with a reason** — never
   queued behind it. Skipped ticks appear greyed in the run list.
@@ -307,6 +323,26 @@ schedule to make the feed run again.
 - Disabling a feed stops both the schedule and the public URL.
 - Postgres is the source of truth for schedules; the queue is a derived index rebuilt at start, so a
   flushed Redis loses nothing.
+
+#### Choosing the time
+
+A feed changes only when it is generated. A product that is switched off, archived or taken off the
+channel stays in the published file until the next run, and in the channel until it fetches that
+file. So match the schedule to the channel's own fetch, which you find in the channel's settings:
+
+- **The channel fetches once a day:** generate shortly before the fetch, for example an hour. Leave
+  more time than a run takes; the run list shows the duration. A feed generated just after the
+  fetch reaches the channel almost a day late.
+- **The channel fetches every hour, or you push the file to a partner:** generate every hour. With a
+  large catalogue, first check that a run takes much less than an hour.
+
+When a product must leave the feed at once, use **Generate now**: it publishes a new file without
+waiting for the schedule. The channel still shows the product until it fetches that file.
+
+**When the last product leaves a feed**, the run ends as `empty`, nothing new is published, and the
+previous file, with that product in it, **stays available at the link**. No notification is sent.
+If the feed is to stay without products, disable it: that stops the public URL. A file already
+delivered to a partner's server stays there, so remove it on their side.
 
 ### The link, and rotating it
 
@@ -614,8 +650,8 @@ message names the field that is wrong, in the operator's language. `details` car
 `field: "schedule.cron"`, `code` and, unless the expression is not five numeric fields,
 `cronField` (`minute`, `hour`, `dayOfMonth`, `month` or `dayOfWeek`). `code` is one of
 `invalid_cron_expression`, `<field>_out_of_range`, `<field>_step_below_one`,
-`<field>_range_reversed` (where `<field>` is `minute`, `hour`, `day_of_month`, `month` or
-`weekday`) and `date_never_occurs`. A `PATCH` that sends back the schedule a feed already holds,
+`<field>_range_reversed`, `<field>_value_repeated` (where `<field>` is `minute`, `hour`,
+`day_of_month`, `month` or `weekday`) and `date_never_occurs`. A `PATCH` that sends back the schedule a feed already holds,
 unchanged, is accepted even when that schedule can never run. Until issue #3271 these refusals were
 `400 VALIDATION_FAILED` with an English `schedule: …` text that named no field.
 
@@ -695,11 +731,12 @@ fetcher that cannot fetch: no test in this repository may upload a priced catalo
 
 A run never reads another module's tables. An unpinned feed prices each batch through one
 `resolveLinePrices` call on `price_lists`' `pricingService` port, as a guest (`organization: null`,
-`customerGroupId: null`) on the feed's channel and currency, at quantity 1, without a variant. A
-pinned feed reads `namedListPrices({ priceListId, currencyCode, productIds, salesChannelId })` —
-the book's rows other than variant rows, at quantity 1, over the guest catalogue price of the
-channel resolved **without the pinned book**; a product the book does not price is absent from the
-answer (`services/named-list-price-resolver.ts`). The answer is empty while the book does not
+`customerGroupId: null`) on the feed's channel and currency, at quantity 1: one line per variant where
+the template lists variants, else one per product. A pinned feed reads
+`namedListPrices({ priceListId, currencyCode, productIds, variantIds, salesChannelId })` — the book's
+rows at quantity 1, over the guest catalogue price of the channel resolved **without the pinned
+book**, by product id and by the id of each variant in `variantIds`; a product or a variant the book
+does not price is absent from the answer (`services/named-list-price-resolver.ts`). The answer is empty while the book does not
 publish: `namedListPublishability({ priceListId, currencyCode, salesChannelId })` on the same
 `FeedPricingPort` (`plugin.ts`) says whether it does, and why not — a reason of
 `pinnedPriceBookUnpublishableReasonSchema` in `@endora-commerce/contracts` (`not_found`,

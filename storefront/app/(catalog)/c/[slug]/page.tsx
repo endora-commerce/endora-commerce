@@ -14,11 +14,11 @@ import { pageHeadMetadata } from '../../../../lib/seo/page-head';
 import {
   getCategoryPageContent,
   getCategoryTree,
-  getFilters,
   getProductCount,
   listProducts,
   resolveCategoryKey,
 } from '../../../../lib/api/catalog';
+import { getListingFilters } from '../../../../lib/catalog/listing-filters';
 import {
   categoryLogicalPath,
   LISTING_DEFAULT_PAGE_SIZE,
@@ -226,12 +226,18 @@ export default async function CategoryPage({ params, searchParams }: PageProps):
   // filters, not the whole catalogue's. Started before the tree is read: the
   // read needs the Global key, not the node. The no-op `catch` only keeps a page
   // that ends early (`notFound()`) from leaving it unhandled; it is awaited
-  // with the listing below, where a failure still fails the page.
-  const filtersRead = getFilters(ctx, {
+  // with the listing below, where a refusal still fails the page.
+  const { minPrice, maxPrice } = priceQuery;
+  const priceRange = minPrice !== undefined || maxPrice !== undefined ? { minPrice, maxPrice } : null;
+  const narrowing = {
     categorySlug: resolution.globalKey,
     ...(hasAttributeFilters ? { attributeFilters } : {}),
-  });
+    ...priceRange,
+  };
+  const filtersRead = getListingFilters(ctx, narrowing);
   filtersRead.catch(() => undefined);
+  // Issue #3437 — how many products a price range leaves in this category. Never rejects.
+  const rangeCountRead = priceRange === null ? null : getProductCount(narrowing, ctx).catch(() => null);
   // Spec 218 — the category's landing pages, for the links. Never rejects; empty with the module off.
   const landingPagesRead = getCategoryLandingPages(resolution.categoryId, ctx, modules);
 
@@ -245,7 +251,7 @@ export default async function CategoryPage({ params, searchParams }: PageProps):
   // the same introduction above every page is what pushes the grid out of
   // sight, so a request carrying a cursor, or for page 2 or more, does not read
   // it at all (spec 221 FR-014).
-  const [products, pageContent, filters, landingPages] = await Promise.all([
+  const [products, pageContent, filters, landingPages, rangeCount] = await Promise.all([
     listProducts(
       {
         categorySlug: resolution.globalKey,
@@ -265,6 +271,7 @@ export default async function CategoryPage({ params, searchParams }: PageProps):
     parsed.cursor || page >= 2 ? null : getCategoryPageContent(node.id, ctx),
     filtersRead,
     landingPagesRead,
+    rangeCountRead,
   ]);
   // Spec 221 (FR-003) — a page that holds nothing for this visitor is not found: from the page read,
   // never from the count, and here — before the count's boundary is returned — so the status is 404.
@@ -273,7 +280,7 @@ export default async function CategoryPage({ params, searchParams }: PageProps):
 
   // The categories under this one belong to its landing view, like its content: not to page 2 and
   // further, and not to a listing the visitor has narrowed.
-  const narrowed = hasAttributeFilters || priceQuery.minPrice !== undefined || priceQuery.maxPrice !== undefined;
+  const narrowed = hasAttributeFilters || priceRange !== null;
   const subcategories = parsed.cursor || page >= 2 || narrowed ? [] : node.children;
 
   // The page's own address: its effective key here, before the language prefix.
@@ -289,7 +296,8 @@ export default async function CategoryPage({ params, searchParams }: PageProps):
         salesChannelCode={ctx.salesChannelCode}
         modules={modules}
         heading={node.name}
-        productCount={node.productCount}
+        // Under a price range, the products it leaves; no number while that is not known.
+        productCount={priceRange === null ? node.productCount : rangeCount}
         // Issue #3213 — every category above this one, then this one.
         trail={[...categoryAncestorCrumbs(tree, node.id), { href: basePath, label: node.name }]}
         products={products}

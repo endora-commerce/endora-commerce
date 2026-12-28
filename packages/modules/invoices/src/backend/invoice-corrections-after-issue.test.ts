@@ -24,7 +24,7 @@ function memoryEm(): () => EntityManager {
     lines.push(line);
     return line;
   };
-  const tx = { create, persist: () => ({ flush: async () => {} }), flush: async () => {} };
+  const tx = { create, persist: () => ({ flush: async () => {} }), flush: async () => {}, nativeDelete: async () => 0 };
   const em = {
     create,
     findOne: async (entity: unknown, where: Record<string, unknown>) =>
@@ -134,6 +134,8 @@ function returnsThatThrow(error: unknown): ReturnRefundsLookup {
     returnedQuantitiesFor: async () => [],
     refundedChargesFor: async () => ({ delivery: '0.00', surcharge: '0.00' }),
     priceReductionsFor: async () => [],
+    unfinishedSettlementFor: async () => null,
+    returnsTimeZoneFor: async () => 'UTC',
     issuePendingCorrections: async () => {
       throw error;
     },
@@ -178,10 +180,12 @@ async function issueThroughRoute(returns: ReturnRefundsLookup) {
     requireAdmin: () => async () => undefined,
     invoiceService: systemScoped(invoiceService(returns)),
     documents: { render: async () => { throw new Error('not rendered in this test'); } },
+    proformaOnOrder: { missingFor: async () => [] },
     emailDispatcher: { dispatch, sendOnIssueEnabled: async () => true } as unknown as InvoiceEmailDispatcher,
     resolveAdminUserId: () => null,
-    debitNotes: { list: async () => { throw new Error('unused'); }, get: async () => { throw new Error('unused'); } },
-    debitNoteProse: { language: 'en' },
+    deferredInvoices: { find: async () => null },
+    debitNotes: { list: async () => { throw new Error('unused'); }, get: async () => { throw new Error('unused'); }, issuedLabels: async () => null },
+    debitNoteProse: {},
   };
   const app: FastifyInstance = Fastify();
   app.decorateRequest('responseLanguage', async () => 'en');

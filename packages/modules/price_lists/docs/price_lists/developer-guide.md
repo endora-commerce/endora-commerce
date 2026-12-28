@@ -58,6 +58,7 @@ list, which is why the tables keep their old names.
 | `price_profiles`, `price_profile_prices`, `price_profile_stale_products` | The price surface and its refresh marks (below). |
 | `price_display_mode_overrides` | Display modes per organization, category and product. |
 | `price_list_value_changes`, `price_list_row_value_changes` | A book's own price-change history (issue #470): one row per Command that changed values — action, actor, time, the changed header values and the line count — and one line per price row it added, changed or removed, with the row's selection, quantity window and both sides of its price. Both are `@RuleScoped` like the book and cascade from it, so deleting a book deletes its history. Every value-changing price-book Command writes them in its own transaction; the admin API reads them (*Price history*, below). |
+| `price_book_list_saved_views` | The book list's saved views (issue #408): owner, `name` (unique per owner, case-insensitively), `shared`, `filters`. An administrator's own row, `@GlobalEntity`; it holds filter values and no book. |
 | `cart_items.price_source` (`carts`), `order_items.price_source` (`orders`) | Which tier priced a line: `agreed`, `base`, `catalogue`, `buyer`, `sale`; `null` for a line priced before the release. |
 
 A product carries no price of its own: a product's price is its rows in the base book of each
@@ -191,7 +192,7 @@ rows, and the catalogue facts (categories, variants with axis values, eligible a
 | `resolveLinePrices` | many lines, each at its own quantity and variant (cart, placement check, quote reference prices, admin order preview, external order intake, feeds, external catalogue API) | `Map<key, PricingLineResult \| null>` — `amount`, `currency`, `priceListId`, `isSale`, `source`, `compareAt`, `bracketStartQuantity` (the starting quantity of the row that priced it), `displayMode` |
 | `resolveEngine`, `resolveLinePrice` | one product or line | wrappers over a batch of one; never call them in a loop |
 | `orderByUnitPrice`, `pricedProductIds`, `pageDisplayMode` | price sort and range (`ListingPriceOrderPort`) | served from the price surface |
-| `namedListPrices`, `namedListPublishability` | a feed pinned to one book | `namedListPrices`: the book's rows that are not variant rows, at quantity 1, over the channel's catalogue price **without the pinned book**; products it does not price are absent, and the map is empty while the book does not publish. `namedListPublishability`: whether it publishes now — `{ publishable: true }` or `{ publishable: false, reason }` |
+| `namedListPrices`, `namedListPublishability` | a feed pinned to one book | `namedListPrices`: the book's rows at quantity 1, over the channel's catalogue price **without the pinned book**, by product id and, for the variants named in `variantIds`, by variant id; what it does not price is absent, and the map is empty while the book does not publish. `namedListPublishability`: whether it publishes now — `{ publishable: true }` or `{ publishable: false, reason }` |
 | `listTierStarts` | a tier ladder | the starting quantities of the rows and base tiers that can apply to `(product, variant?, currency)` |
 
 **Display mode `none` withholds every amount, in this module** (issue #491). Where the viewer's
@@ -238,7 +239,7 @@ Consumers resolve the `pricingService` container entry through a published slice
 | Consumer | Entry point |
 | --- | --- |
 | `catalog` — listings, the product page, product links, home cards | `resolveListingPrices` / `resolveListingPriceDetails`; `ProductSummary.price` and `ProductSummary.resolvedPrice` carry the answer |
-| `catalog` — price sort and price range (`?sort=price`, `?sort=-price`, `minPrice`, `maxPrice`) | `orderByUnitPrice`, `pricedProductIds` |
+| `catalog` — price sort and price range (`?sort=price`, `?sort=-price`, `minPrice`, `maxPrice`) | `orderByUnitPrice`, `pricedProductIds`, `productPricedWithinCondition` |
 | `catalog` — the external catalogue API | `resolveLinePrices`; the tier ladder through `listTierStarts` |
 | `search` — hits and suggestions | `resolveListingPriceDetails` (the Meilisearch index carries no price) |
 | `comparisons` | `resolveListingPrices` |
@@ -304,6 +305,24 @@ too slow, so price sorting and price-range filtering read a precomputed **price 
 - A buyer's page is a **two-stream merge**: the buyer profile's rows, then the everyone profile's
   rows minus the products the first stream holds — two index-ordered streams whatever the number of
   books.
+- The stored prices are net. **Where the shop shows gross prices at several VAT rates**, `catalog` asks
+  `orderByUnitPrice` for `gross` with the rate of each product type, and the page is ordered by the
+  exact `net × (1 + rate)`, before rounding. Each row stores its product's type
+  (`price_profile_prices.product_type`): at one rate net order is gross order, so each type is read by
+  itself through an index and the reads are merged. A profile whose rows were built before the type
+  was stored (`price_profiles.product_types_stored` is false) answers in net order until the worker has
+  rebuilt it, and a walk keeps the order it began in. A product's type cannot be changed through the
+  product API. A module or an import that changes `products.type` in the database itself must announce
+  `product.updated.v1` for the product: until then its stored row keeps the old type, and only its place in
+  the order is wrong, never the price shown.
+- A **price range in another order**, its total and its facet counts read the same rows through
+  `productPricedWithinCondition`: a condition on one product, which `catalog` places in its own
+  statement beside its visibility conditions. Up to 1 000 matching products are named by id; more are gathered
+  once and looked up in memory, so the speed does not depend on the planner's estimate of how many
+  match. A buyer's own rows win over the everyone rows. While the viewer's own surface is not built it answers `null`, and the listing
+  is walked over live prices; the everyone surface does not stand in, because it would leave out
+  products the buyer's own price puts in the range. A product withheld by display mode `none` a moment
+  ago is left out before the worker has refreshed its row, so no total or count shows it.
 - **No request builds a surface.** A write marks what it moved, and a marked profile keeps serving
   its rows until the worker has refreshed them, in one transaction. A profile never built is
   registered and its build requested, and the request is answered at once: a restriction of up to
@@ -456,6 +475,7 @@ setting and records its value.
 | Method and path | Purpose |
 | --- | --- |
 | `GET /` | The book list: `type`, `status`, `currency`, `channelId`, `audienceKind`, `memberId`, `search`, `page`, `pageSize`; with `productId` (and `variantId`) only the books with a row naming it directly, each with its `matches`. `meta.creatableAudienceKinds` says which kinds the caller may create. |
+| `GET`, `POST /list-views`; `PATCH`, `DELETE /list-views/:id` | The list's saved views, on `price_lists:read`: your own and every shared one. A view is `{ name, shared, filters }`; `filters` holds the list's address parameters. |
 | `POST /` | Create a draft: `name`, `type`, `currencyCode`, `channelIds`, `audience { kind, memberIds }`, `priority`, `startsAt`, `endsAt`. |
 | `GET /:id` | One book: header, `channels[]` with `dormant`, members, `version`, `everActivated`, `rowCount`, `tierStarts`, `writable`. |
 | `PATCH /:id` | Name, priority, dates, channels, members — with `expectedVersion` in the body or an `If-Match` header. Not the currency or the type; the audience kind only before the first activation; nothing on a base book. |
@@ -516,6 +536,7 @@ label and value) in the admin's language; a product gone from the catalogue keep
 | `PRECEDENCE_CHANGE_UNAVAILABLE` | 409 | any write under `…/precedence` |
 | `PRICE_BOOK_BASE_PRICE_REQUIRED` | 400 | a base-price write that keeps a variant's percentage or amount adjustment but leaves the product without its own base price in that currency (`details.productId`, `currency`, and the `issues` array) |
 | `PRICE_BOOK_BASE_HAS_NO_CHANNELS` | 400 | a channel set written to a base book, which applies in every channel (`details.priceBookId`, `currency`) |
+| `PRICE_BOOK_SAVED_VIEW_NAME_TAKEN` | 409 | a saved view of the book list named as one its owner already has |
 
 A refused batch lists **every** failing row in `details.errors: [{ index?, rowId?, field, code,
 reason, message }]` — `index` the row's position in `upsert`, `rowId` a stored row. `reason` is one

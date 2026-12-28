@@ -6,7 +6,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } 
 import type { z } from 'zod';
 import type { AuditPort, RecordAuditInput } from '@endora-commerce/platform/kernel';
 import { setupTestDb, type TestDb } from '../../helpers/test-db.js';
-import { GIVES_MARKETING_CONSENT, newsletterConsentDeps } from '../../helpers/newsletter-consents.js';
+import { GIVES_MARKETING_CONSENT, newsletterConfirmationEmail, newsletterConsentDeps } from '../../helpers/newsletter-consents.js';
 import { customerAccountPortsFor } from '../../helpers/customer-account-ports.js';
 import { newsletterTestCommandBus } from '../../helpers/newsletter-command-bus.js';
 import { NewsletterTokenHelper } from '../../../../packages/modules/newsletter/dist/backend/services/token.helper.js';
@@ -51,12 +51,12 @@ describe('newsletter suppression + events (US3/US6 edge cases)', () => {
       // rather than a stub is what keeps that a fact about the file instead of
       // a fact about the stub.
       customerAccounts: customerAccountPortsFor(() => db.em()).read,
-      links: { confirm: (t) => `c?${t}`, unsubscribe: (t) => `u?${t}` },
+      confirmationEmail: newsletterConfirmationEmail(() => db.em(), optIn),
       emitEvent: (name, payload) => events.push({ name, payload }),
       commandBus: newsletterTestCommandBus(() => db.em()),
     };
     service = new NewsletterSubscriberService(deps);
-    audience = new NewsletterAudienceResolver(() => db.em());
+    audience = new NewsletterAudienceResolver(() => db.em(), async () => null);
   });
   afterEach(async () => {
     await db.rollbackTx();
@@ -88,6 +88,26 @@ describe('newsletter suppression + events (US3/US6 edge cases)', () => {
     ]);
   });
 
+  it('says once that a double opt-in subscriber confirmed (issue #1898)', async () => {
+    const email = 'waits@x.test';
+    vi.spyOn(deps.optIn, 'resolveMode').mockResolvedValue('double');
+    await service.subscribe({ email, salesChannelId: null, consents: GIVES_MARKETING_CONSENT });
+    const { id, pendingSignup } = await db.em().findOneOrFail(NewsletterSubscriber, { email });
+    // The sign-up is announced as before, and says that it waits.
+    expect(events).toEqual([{ name: 'newsletter.subscribed.v1', payload: { subscriberId: id, email, status: 'pending' } }]);
+    events.length = 0;
+
+    db.em().clear();
+    // A link of another sign-up confirms nothing, and a link opened again nothing more.
+    await service.confirm(id, '00000000-0000-4000-8000-0000000000ff');
+    expect(events).toEqual([]);
+    await service.confirm(id, pendingSignup?.id ?? null);
+    await service.confirm(id, pendingSignup?.id ?? null);
+    expect(events).toEqual([
+      { name: 'newsletter.subscriber_confirmed.v1', payload: { subscriberId: id, email, salesChannelId: null } },
+    ]);
+  });
+
   it('suppresses a complaint address: excluded from audience and deactivated', async () => {
     const em = db.em();
     const tag = em.create(NewsletterTag, { code: 'promo', name: 'P' });
@@ -97,12 +117,12 @@ describe('newsletter suppression + events (US3/US6 edge cases)', () => {
     await em.flush();
 
     // Before suppression the subscriber is in the audience.
-    expect(await audience.resolve({ type: 'tag', tagIds: [tag.id] })).toEqual([sub.id]);
+    expect(await audience.resolve({ type: 'tag', tagIds: [tag.id], salesChannelId: null })).toEqual([sub.id]);
 
     await service.suppress('b@x.test', 'complaint', 'feedback loop');
 
     // After suppression they are excluded everywhere.
-    expect(await audience.resolve({ type: 'tag', tagIds: [tag.id] })).toEqual([]);
+    expect(await audience.resolve({ type: 'tag', tagIds: [tag.id], salesChannelId: null })).toEqual([]);
     db.em().clear();
     const after = await db.em().findOneOrFail(NewsletterSubscriber, { email: 'b@x.test' });
     expect(after.status).toBe('deactivated');

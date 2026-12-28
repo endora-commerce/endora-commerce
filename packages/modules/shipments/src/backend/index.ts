@@ -18,7 +18,7 @@ import type {
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
 import { lazyPort } from '@endora-commerce/platform/kernel';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
-import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
+import type { RequireAdminFactory, SettingsReadPort } from '@endora-commerce/platform/kernel';
 import { ShipmentService } from './services/shipment-service.js';
 import { ShipmentUsageService } from './services/shipment-usage.service.js';
 import { ShipmentReadService } from './services/shipment-read.service.js';
@@ -102,6 +102,7 @@ export function registerModule(ctx: ModuleContext): void {
             ),
             getTransactionalEmailSender: () =>
               ctx.cradle<ShipmentsCradle>().shipmentEmailSender(),
+            settings: lazyPort<SettingsReadPort>(ctx, 'settingsReadPort'),
           }),
       )
       .singleton(),

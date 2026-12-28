@@ -79,7 +79,9 @@ Wymagany zakres: `catalog:read`.
 
 - `GET /api/v1/external/catalog/products` — lista stronicowana (`limit` 1–100, `cursor`), filtry
   `categorySlug`, `q` i `changedSince` (ISO 8601). Zwracana deterministycznie z PostgreSQL
-  (`x-search-backend: postgres`).
+  (`x-search-backend: postgres`). Żądanie z `q` ma w bazie danych 5 sekund. Gdy potrzebuje więcej,
+  odpowiedzią jest `503 CATALOG_LISTING_TIMED_OUT` bez `data` i `pagination`: zobacz niżej *Strona, której nie udało
+  się pobrać*.
 - `GET /api/v1/external/catalog/products/:idOrSlug` — szczegóły; dla kluczy powiązanych zawierają
   `priceTiers` (drabinę progów ilościowych organizacji: cenę przy każdej ilości, od której zaczyna
   się próg jednego z cenników, które jej dotyczą).
@@ -101,6 +103,14 @@ przyrostowej pytaj z `changedSince=<początek ostatniej udanej synchronizacji>`.
 nakładające się okna: zapisz znacznik czasu **przed** rozpoczęciem synchronizacji i przekaż go w
 następnym przebiegu, aby nie pominąć zmian dokonanych w trakcie przebiegu. Usuwaj duplikaty według
 identyfikatora produktu.
+
+### Strona, której nie udało się pobrać
+
+Lista kończy się dopiero wtedy, gdy odpowiedź `200` zawiera `pagination.cursor: null`. Odpowiedź
+`5xx` albo jej brak nic nie mówi o produktach: odczekaj tyle, ile podaje `Retry-After`, a bez niego kilka sekund, i wyślij **to samo żądanie z tym
+samym `cursor`** jeszcze raz. Kursor pozostaje ważny. Nie zaczynaj listy od początku i nie traktuj
+nieodczytanych jeszcze produktów jako usuniętych. Jeśli żądanie z `q` nadal się nie udaje, zawęź je:
+podaj dłuższe `q`, `categorySlug` albo `changedSince`.
 
 ## Ceny hurtowe
 
@@ -319,6 +329,8 @@ ponawiania opisuje [przegląd integracji](./README.md)). Dla partnerów istotne 
 | Kod | HTTP | Znaczenie |
 |---|---|---|
 | `UNAUTHORIZED` | 401 | Brak klucza albo klucz nieprawidłowy, unieważniony lub wygasły |
+| `INTERNAL` | 500 | Serwer nie mógł odpowiedzieć. Odczyt można po przerwie wysłać ponownie bez zmian |
+| `CATALOG_LISTING_TIMED_OUT` | 503 | Lista produktów z `q` trwała ponad 5 sekund. Wyślij to samo żądanie ponownie po przerwie podanej w `Retry-After` |
 | `API_KEY_OUT_OF_SCOPE` | 403 | Kluczowi brakuje wymaganego zakresu (zapisywane w audycie) |
 | `API_KEY_NOT_BOUND` | 403 | Endpoint tylko dla kluczy powiązanych wywołany kluczem niepowiązanym |
 | `API_KEY_CHANNEL_MISMATCH` | 403 | Klucz powiązany wskazał inny kanał sprzedaży |

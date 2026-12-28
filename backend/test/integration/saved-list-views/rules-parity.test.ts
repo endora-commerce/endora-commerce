@@ -13,11 +13,13 @@ import { ReturnListViewService } from '../../../../packages/modules/returns/src/
 import { TaskListViewService } from '../../../../packages/modules/tasks/src/backend/services/saved-view-service.js';
 import { OpportunityListViewService } from '../../../../packages/modules/crm/src/backend/services/opportunity-list-view-service.js';
 import { ProjectListViewService } from '../../../../packages/modules/projects/src/backend/services/project-list-view-service.js';
+import { PriceBookListViewService } from '../../../../packages/modules/price_lists/src/backend/services/price-book-list-view-service.js';
 import { savedViewActor as orderSavedViewActor } from '../../../../packages/modules/orders/src/backend/saved-view-actor.js';
 import { savedViewActor as productSavedViewActor } from '../../../../packages/modules/catalog/src/backend/saved-view-actor.js';
 import { savedViewActor as quoteRequestSavedViewActor } from '../../../../packages/modules/quote_requests/src/backend/saved-view-actor.js';
 import { savedViewActor as returnSavedViewActor } from '../../../../packages/modules/returns/src/backend/saved-view-actor.js';
 import { savedViewActor as taskSavedViewActor } from '../../../../packages/modules/tasks/src/backend/saved-view-actor.js';
+import { savedViewActor as priceBookSavedViewActor } from '../../../../packages/modules/price_lists/src/backend/saved-view-actor.js';
 import { savedViewActor as opportunitySavedViewActor } from '../../../../packages/modules/crm/src/backend/saved-view-actor.js';
 import { savedViewActor as projectSavedViewActor } from '../../../../packages/modules/projects/src/backend/saved-view-actor.js';
 import { resolveTenantContext } from '@endora-commerce/platform/composition';
@@ -94,7 +96,7 @@ interface ListAdapter {
   /**
    * The unique index S8 expects the schema to answer with; `<table>_owner_name_key_uq`
    * unless named. Tasks' migration (`specs/165-task-management/`) named it
-   * `task_list_saved_views_owner_name_unique` before it joined this table.
+   * otherwise before it joined this table, and issue #502 added the screen.
    */
   uniqueIndex?: string;
   make(emFactory: () => EntityManager, log: SpyLogger): SavedViewServiceUnderTest;
@@ -203,7 +205,7 @@ const ADAPTERS: ListAdapter[] = [
     table: 'task_list_saved_views',
     conflictCode: 'TASK_VIEW_NAME_TAKEN',
     holdsLegacyDuplicates: false,
-    uniqueIndex: 'task_list_saved_views_owner_name_unique',
+    uniqueIndex: 'task_list_saved_views_owner_screen_name_unique',
     // Same narrow cast as the others': the Tasks list's `sort` and
     // `visibleColumns` are optional, which no one input type shares exactly.
     make: (emFactory, log) => new TaskListViewService(emFactory, log) as unknown as SavedViewServiceUnderTest,
@@ -214,6 +216,28 @@ const ADAPTERS: ListAdapter[] = [
         `insert into task_list_saved_views
            (id, owner_admin_user_id, name, shared, filters, sort, visible_columns, created_at, updated_at)
          values (?, ?, ?, ?, '{}'::jsonb, null, null, now(), now())`,
+        [id, row.ownerAdminUserId, row.name, row.shared],
+      );
+      return id;
+    },
+  },
+  {
+    // Issue #502: *My Tasks*, the other screen of the same table.
+    label: 'tasks (My Tasks)',
+    table: 'task_list_saved_views',
+    conflictCode: 'TASK_VIEW_NAME_TAKEN',
+    holdsLegacyDuplicates: false,
+    uniqueIndex: 'task_list_saved_views_owner_screen_name_unique',
+    // Same narrow cast as the others': the Tasks list's `sort` and
+    // `visibleColumns` are optional, which no one input type shares exactly.
+    make: (emFactory, log) => new TaskListViewService(emFactory, log, 'mine') as unknown as SavedViewServiceUnderTest,
+    actor: taskSavedViewActor,
+    async seedRaw(em, row) {
+      const id = randomUUID();
+      await em.execute(
+        `insert into task_list_saved_views
+           (id, screen, owner_admin_user_id, name, shared, filters, sort, visible_columns, created_at, updated_at)
+         values (?, 'mine', ?, ?, ?, '{}'::jsonb, null, null, now(), now())`,
         [id, row.ownerAdminUserId, row.name, row.shared],
       );
       return id;
@@ -254,6 +278,27 @@ const ADAPTERS: ListAdapter[] = [
         `insert into project_list_saved_views
            (id, owner_admin_user_id, name, shared, filters, sort, created_at, updated_at)
          values (?, ?, ?, ?, '{}'::jsonb, null, now(), now())`,
+        [id, row.ownerAdminUserId, row.name, row.shared],
+      );
+      return id;
+    },
+  },
+  {
+    label: 'price_lists',
+    table: 'price_book_list_saved_views',
+    conflictCode: 'PRICE_BOOK_SAVED_VIEW_NAME_TAKEN',
+    holdsLegacyDuplicates: false,
+    // Same narrow cast as the product list's: the price-book list stores neither
+    // `sort` nor `visibleColumns`, so the shared `input()` carries keys it ignores.
+    make: (emFactory, log) =>
+      new PriceBookListViewService(emFactory, log) as unknown as SavedViewServiceUnderTest,
+    actor: priceBookSavedViewActor,
+    async seedRaw(em, row) {
+      const id = randomUUID();
+      await em.execute(
+        `insert into price_book_list_saved_views
+           (id, owner_admin_user_id, name, shared, filters, created_at, updated_at)
+         values (?, ?, ?, ?, '{}'::jsonb, now(), now())`,
         [id, row.ownerAdminUserId, row.name, row.shared],
       );
       return id;

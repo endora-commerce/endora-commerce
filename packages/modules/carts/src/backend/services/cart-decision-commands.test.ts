@@ -81,6 +81,8 @@ function world(cartState: { status?: string; approvalStatus?: string } = {}) {
   const history: Row[] = [];
   let transactionOpen = false;
   const em = {
+    // `lockCart` reads and sets the transaction's `lock_timeout`.
+    execute: async () => [],
     findOne: async (entity: unknown, where: Row) => {
       if (entity === Cart) return matches(cart, where) ? cart : null;
       return null;
@@ -148,6 +150,7 @@ function world(cartState: { status?: string; approvalStatus?: string } = {}) {
     {},
     {},
     commandBus,
+    () => undefined,
     email,
   ]) as InstanceType<typeof CartApprovalService>;
   const admin = Reflect.construct(CartAdminService, [

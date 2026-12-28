@@ -83,7 +83,8 @@ device you sign in from, and so are the filters you set while switching.
   available to you; one you may no longer see, or whose module is switched off,
   is named *Unavailable record*, without a link. *Sort by* orders it by when it
   was created or last changed, due date, priority, status (in workflow order),
-  number or title. It pages forward and back; *Rows per page* sets how many
+  number or title. The headers of the columns with these values sort as well:
+  press one to sort by it, and again to turn the order round. It pages forward and back; *Rows per page* sets how many
   tasks a page shows, up to 100, and is remembered for you.
 - **The board** has one column per status, in workflow order, each stating how
   many tasks it holds and showing the first of them, with *Show more*. A card
@@ -95,22 +96,32 @@ device you sign in from, and so are the filters you set while switching.
   was. Without the permission to change tasks the board can be viewed but not
   moved.
 - **Filters**, the same for the list and the board. Always shown: a search by
-  number or title, status, assignees (anyone, you, or nobody), due from and
+  number or title, status, assignees (anyone, you, nobody, or a person found by name), due from and
   until, and only overdue tasks. *More filters* opens the rest — open or
-  closed, created by (anyone or you), priority, tags (every one chosen), only
-  sub-tasks, only top-level tasks or only tasks with sub-tasks, only your
-  drafts, only private tasks, and the task custom fields marked as list
+  closed, created by (anyone, you, or a person found by name), priority, tags (every one chosen), only
+  sub-tasks, only top-level tasks or only tasks with sub-tasks, the record tasks
+  belong to (a project), a record they are linked to (its type first, then the
+  opportunity, order or quote request by number), the task they are sub-tasks of,
+  only your drafts, only private tasks, and the task custom fields marked as list
   filters — and, while it is closed, says how many of them are in use. A *Tasks* panel's *Show in the task list* opens the list of
-  one record's tasks, with *Show all tasks* to go back.
+  one record's tasks, with *Show all tasks* to go back. Only records you may see are
+  offered; one that a link or a saved view names and you may not see is shown as
+  *Unavailable record*, and can be cleared. The people offered are those who
+  created, or are assigned to, a task you may see — somebody deactivated since
+  included — by name only, never by e-mail address.
 - **Saved views** keep a set of filters under a name, for you alone or shared
   with everyone who may view tasks, and apply to the list and the board alike.
   Only the person who saved a view, or a platform administrator, may change or
-  delete it. A view that names a status, priority, tag or person that no longer
-  exists still opens, leaving that value out and saying so.
+  delete it. A view that names a status, priority or tag that no longer exists
+  still opens, leaving that value out and saying so. A person who is on no task
+  you may see is shown as *Unknown person*.
 
 **My tasks** (`/tasks/mine`) is your own open work: the published tasks
 assigned to you that are not closed, the soonest due first and those without a
-due date last, as a list or a board, with the same filters. Your drafts are not
+due date last until you sort it otherwise, as a list or a board, with the same
+filters. It keeps **saved views of its own**: one saved here is offered here
+only, and one saved on **Tasks** only there, so both may use the same name. A
+shared view of *My tasks* shows everybody their own work. Your drafts are not
 in it — find them with the *Only my drafts* filter on **Tasks**. The **Daily
 digest** button in the page header says whether your digest is on and at what
 hour; press it to open the control that turns the digest on and off and sets
@@ -124,7 +135,7 @@ tags. *Create task* publishes it; *Save as draft* keeps it to yourself.
 anyone else already chosen off, and says whom. A task created here belongs to no
 record: a task of a project is added on the project's *Tasks* tab, into one of
 its stages. Started from a record's *Tasks* panel, the task is linked to that
-record, and *Back* returns to that record; once the task is created you are back
+record, which the form names if you may see it, and *Back* returns to that record; once the task is created you are back
 on the record, whose *Tasks* panel says which task was created and lists it (a
 draft opens instead, to be finished).
 Started from a task's *Add sub-task*, it is that task's sub-task.
@@ -272,8 +283,11 @@ tasks. Two tasks can be linked as **related**: the link shows on both and can
 be removed from either; it needs the permission to change both.
 
 **Linked records.** A task can be linked to up to twenty opportunities, orders
-and quote requests — each by somebody who may read it — besides the one
-record it may belong to. Linking a record twice keeps one link. A linked record
+and quote requests — each by somebody who may read it; a quote request by somebody
+who holds `rfqs:handle`, since `rfqs:read` reads one and does not link it — besides the
+one record it may belong to. On a quote request's *Tasks* panel, *Add task* is offered
+only with `rfqs:handle` for that reason; filtering the task list by a linked quote request is
+reading it, so `rfqs:read` is enough there. Linking a record twice keeps one link. A linked record
 you may not see, one that is gone, or one whose module is switched off is shown
 as *Unavailable record*; the link is kept, and shows the record again when its
 module is back.
@@ -380,7 +394,8 @@ are unique whatever their letter case, up to 64 characters. Deleting a tag asks
 for confirmation and removes it from every task that carries it; the deletion is
 recorded once, on the tag, with how many tasks carried it.
 
-**General** (`/tasks/settings/general`). The **time zone** in which
+**General** (`/tasks/settings/general`). The **time zone**, found by any part
+of its name (*new york*, *warsaw*), in which
 Tasks counts "today": when a task with a due date alone becomes overdue, when a
 reminder before such a date fires, and the hour of the daily digest.
 Changing it moves what was counted in the old zone within a minute or two: a
@@ -482,13 +497,16 @@ does not exist.
 | `PUT`, `DELETE /:id/relations/:otherId` | `tasks:write` on both | `204`, idempotent both ways. |
 | `POST /:id/links`; `DELETE /:id/links/:linkId` | `tasks:write` | `{ kind, id }` → `201` a new link, `200` the existing one; `422` `TASK_LINK_INVALID`. |
 | `GET`, `POST /:id/reminders`; `DELETE /:id/reminders/:reminderId` | `tasks:read` to list, `tasks:write` to add | `{ remindAt }` or `{ offsetMinutes }`, and `recipientIds`; `422` `TASK_REMINDER_INVALID`. Its creator, or a holder of `tasks:write`, removes one. |
-| `GET /lookups/assignees`, `/lookups/mentionable`, `/lookups/documents`, `/lookups/records`, `/lookups/contexts` | `tasks:write` (`mentionable`: `tasks:read`) | The pickers: assignees, people to mention, the `@@` document list (groups `order`, `quote_request`, `task`, `opportunity`, `project`, each for its readers while its module is on), link targets, and projects with their stages. |
+| `GET /lookups/assignees`, `/lookups/mentionable`, `/lookups/documents`, `/lookups/records`, `/lookups/contexts` | `tasks:write` (`mentionable`, `records`: `tasks:read`) | The pickers: assignees, people to mention, the `@@` document list (groups `order`, `quote_request`, `task`, `opportunity`, `project`, each for its readers while its module is on), link targets (`?kind=` with `?q=`, or with `?id=` for one; `?purpose=link`, the default, offers what the caller may link, `?purpose=filter` what the list may be filtered by, which is what the caller may read — for a quote request `rfqs:handle` and either `rfqs:read` or `rfqs:handle` respectively; empty for a kind the caller may not use so), and projects with their stages. |
+| `GET /lookups/context-filters` | `tasks:read` | The records whose tasks the list may be narrowed to: `?q=`, or `?contextType=` with `?contextId=` for one. The answer of `/lookups/contexts`, for what the caller may see rather than change, by the list's own visibility. |
+| `GET /lookups/people` | `tasks:read` | Whom the list may be filtered by: `?q=` (part of a name) or `?id=` (at most 20, not both) → `{ data: { id, name }[] }`, at most 20 — the creators and assignees of the tasks the caller may see. Never an e-mail address: somebody without a name gets a neutral label, and an id that is not among them is left out. |
 | `GET /custom-field-filters` | `tasks:read` | The task custom fields usable as list filters. |
 | `GET /workflow`; `POST /statuses`; `PUT /statuses/order`; `PATCH`, `DELETE /statuses/:code`; `PUT /transitions` | `tasks:read` to read, `tasks:configure` to change | Every write answers the whole workflow; `422` `TASK_WORKFLOW_INVALID` (`details.rule`); removing a status in use needs `?replacement=`; `409` `TASK_STATUS_IN_USE_TOO_MANY` above 5,000 tasks. `PUT /statuses/order` takes `{ orderedCodes }`, every configured status exactly once in the new order; anything else — a code that is not configured, a status left out or named twice — answers `409` `ORDER_STALE`, and the list should be reloaded. `PUT /priorities/order` is the same for priorities. |
 | `GET`, `POST /priorities`; `PUT /priorities/order`; `PATCH`, `DELETE /priorities/:code` | `tasks:read` to read, `tasks:configure` to change | As statuses; `replacement` may be `none`. |
 | `GET`, `POST /tags`; `PATCH`, `DELETE /tags/:id` | `tasks:read` to read, `tasks:configure` to change | `409` `TASK_TAG_NAME_TAKEN`. |
 | `GET`, `PUT /board/card-fields`; `GET`, `PUT /settings/time-zone` | `tasks:read` to read, `tasks:configure` to change | Written through the Settings module's own audited write. |
-| `GET`, `POST /list-views`; `PATCH`, `DELETE /list-views/:id` | `tasks:read` | Saved views; `409` `TASK_VIEW_NAME_TAKEN`. |
+| `GET`, `POST /list-views`; `PATCH`, `DELETE /list-views/:id` | `tasks:read` | Saved views of the list and the board; `409` `TASK_VIEW_NAME_TAKEN`. |
+| `GET`, `POST /mine/list-views`; `PATCH`, `DELETE /mine/list-views/:id` | `tasks:read` | Saved views of *My tasks*, on the same rules. A view of the other screen is `404` on either address. |
 | `GET`, `PUT`, `DELETE /me/digest` | `tasks:read` | The caller's digest: `{ hour }`, or `null` when it is off. |
 
 Every write also refuses `403` `TASK_PRIVATE_READ_ONLY` to a holder of

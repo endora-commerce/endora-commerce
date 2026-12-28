@@ -71,9 +71,9 @@ existing members.
   is looked at.
 - **Saving a cart line to a list** (`POST /api/v1/cart/items/:itemId/save-to-shopping-list`)
   is a `carts` route; it needs `shopping_lists.create` too.
-- **The default list is still provisioned** for every new member of an
-  Organization, whatever their role: it is the platform's, not a write of the
-  member's.
+- **The default list is still provisioned** for every new customer account,
+  a private customer's included, whatever its role: it is the platform's, not a
+  write of the member's.
 - **Switched off**, the module takes both permissions off the role editor and
   off every member's effective permissions; the grants stay stored and apply
   again once it is switched back on.
@@ -104,6 +104,8 @@ product's status:
   - `below_minimum` (cart only) — the product's total in the cart after the
     conversion would stay below a minimum order quantity; the skip carries the
     `minimum` the line missed.
+  - `composite_product` (cart only) — a bundle or a grouped product, which is
+    added from its product page.
 
 A product the buyer may no longer see, or that the channel does not publish,
 is skipped as `product_not_found` — exactly like a deleted product, with no

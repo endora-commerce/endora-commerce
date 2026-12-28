@@ -290,6 +290,8 @@ export * from './customer-account-hooks.js';
 export * from './customer-account-form.js';
 // Issue #1844 — `promotions`' promotion and coupon writes.
 export * from './promotion-hooks.js';
+// Issue #3268 — `sales_channels`' channel update.
+export * from './sales-channel-hooks.js';
 // Issue #1906 — `quote_requests`' buyer create-and-submit.
 export * from './quote-request-hooks.js';
 // Issue #1887 — `orders`' placement, one hookable action behind three audit actions.
@@ -333,6 +335,8 @@ export * from './prompt-actions.js';
 export * from './pwa.js';
 export * from './email.js';
 export * from './transactional-emails.js';
+// Issue #3121 — the addresses a `string_list` setting names, judged when an e-mail is sent.
+export * from './email-recipients.js';
 export * from './newsletter.js';
 // Issue #1843 — `newsletter`'s hookable actions on the subscriber.
 export * from './newsletter-hooks.js';

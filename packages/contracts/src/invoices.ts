@@ -133,6 +133,13 @@ export const invoiceLineSchema = z.object({
   name: z.string().max(512),
   unit: z.string().max(32),
   /**
+   * Issue #2556 — the name and the unit in the document's `secondaryLanguage`, for its print.
+   * `null` when the document has one language or the text has none in the other. `name` and
+   * `unit` are the primary language's, and the ones an export carries.
+   */
+  secondaryName: z.string().max(512).nullable().optional(),
+  secondaryUnit: z.string().max(32).nullable().optional(),
+  /**
    * On a correction or a proforma, a line with quantity 0 and a non-zero
    * `netValue` is a price reduction of goods listed on that document or on the
    * original it corrects: their value changed, not their quantity (issue
@@ -146,7 +153,20 @@ export const invoiceLineSchema = z.object({
   quantity: z.number().finite(),
   unitNetPrice: z.number().finite(),
   taxRate: z.number().finite().describe('Fractional VAT rate, e.g. 0.23 for 23%'),
+  /**
+   * Issue #926 — the discount the line carries, net (KSeF's `P_10`): `netValue`
+   * is `quantity × unitNetPrice` less it. 0 on a line without one; absent from a
+   * producer that states its discounts otherwise.
+   */
+  discountNet: z.number().finite().nonnegative().optional(),
+  /** The line's net after its discount: what the VAT is charged on. */
   netValue: z.number().finite(),
+  /**
+   * The line's gross. Take a rate's VAT from the document's `vatSummary`, never
+   * from `netValue` × `taxRate`: a rate with only the delivery and the payment
+   * surcharge left counts its VAT from the gross (issue #3406), and there the
+   * line's VAT is `grossValue` less `netValue`.
+   */
   grossValue: z.number().finite(),
   /**
    * Issue #2663 — the order line this line was issued from, or `null` when it
@@ -154,18 +174,19 @@ export const invoiceLineSchema = z.object({
    * A `price_reduction` line names, through `orderItemId`, the goods line it
    * reduces: the goods line with the same `orderItemId`, on the same document
    * or, for a correction, on the original it corrects. A correction's price
-   * reduction (quantity 0, see `quantity`) names its goods line the same way,
-   * though its `lineKind` is `null`. Match on `orderItemId` rather than on
+   * reduction (quantity 0, see `quantity`) names its goods line the same way;
+   * its `lineKind` is `null` where it was issued before issue #904. Match on `orderItemId` rather than on
    * `name`, which a translation override can change. Optional: a producer
    * outside the `invoices` module may leave it out.
    */
   orderItemId: uuidSchema.nullable().optional(),
   /**
    * Issue #2663 — the line's stored kind ({@link invoiceLineKindSchema}).
-   * `null` for a line issued before kinds were recorded (issue #904) and for a
-   * correction's goods, price-reduction and discount lines, which are told
-   * apart as before: by `orderItemId`, `quantity` and the sign of `netValue`.
-   * A correction's credited delivery or payment surcharge carries its kind.
+   * `null` for a line issued before kinds were recorded (issue #904): on a
+   * correction the goods, price-reduction and discount lines were the last to
+   * record theirs. Such a line is told apart as before: by `orderItemId`,
+   * `quantity` and the sign of `netValue`. A delivery or a payment surcharge is
+   * one line per VAT rate it was charged at, so there may be several of a kind.
    * Optional, like `orderItemId`.
    */
   lineKind: invoiceLineKindSchema.nullable().optional(),
@@ -258,6 +279,16 @@ export const invoiceDetailSchema = invoiceSchema.extend({
   reductionAmount: z.number().finite().nonnegative().nullable().optional(),
   /** Issue #3282 — what the PDF prints; `null` keeps the print from before the wording. */
   correctionWording: correctionWordingSchema.nullable().optional(),
+  /**
+   * Issue #2556 — the languages (BCP-47 tags) the document was issued in. The seller's comes
+   * first; `secondaryLanguage` is the buyer's, printed beside it, and `null` on a document in one
+   * language. Both `null`: issued before the two languages, printed in Polish only.
+   */
+  primaryLanguage: z.string().max(16).nullable().optional(),
+  secondaryLanguage: z.string().max(16).nullable().optional(),
+  /** Issue #2556 — `paymentMethod` and `correctionReason` in `secondaryLanguage`, or `null`. */
+  secondaryPaymentMethod: z.string().nullable().optional(),
+  secondaryCorrectionReason: z.string().max(CORRECTION_REASON_MAX_LENGTH).nullable().optional(),
 });
 export type InvoiceDetail = z.infer<typeof invoiceDetailSchema>;
 
@@ -345,7 +376,15 @@ export type OrderTransferDetails = z.infer<typeof orderTransferDetailsSchema>;
  * sends the details.
  */
 export interface OrderTransferDetailsPort {
-  forOrder(order: Pick<OrderRecord, 'id' | 'businessId' | 'salesChannelId'>): Promise<OrderTransferDetails>;
+  forOrder(
+    order: Pick<OrderRecord, 'id' | 'businessId' | 'salesChannelId'>,
+    /**
+     * Issue #3448 — `placed`: the order has just been placed and has committed. Where the shop
+     * issues the proforma of such orders by itself, it is issued first and named. That it could
+     * not be issued never makes the call throw.
+     */
+    options?: { readonly placed?: boolean },
+  ): Promise<OrderTransferDetails>;
 }
 
 /** `GET /api/v1/orders/:id/transfer-details`; `null` when the order awaits no transfer of this buyer. */
@@ -356,9 +395,9 @@ export type OrderTransferDetailsResponse = z.infer<typeof orderTransferDetailsRe
  * What `invoices` hands the document render port
  * (`specs/152-compare-pdf-template/contracts/invoice-document.md` §1–§2).
  *
- * `amountLocale` is the language of the amount in words: documents print
- * Polish, the editor preview's sample prints English — both exactly as before
- * invoice templates moved onto the document-template facility.
+ * `amountLocale` is the language of the amount in words: the document's primary
+ * one, Polish for a document that stores none (issue #2556). The editor
+ * preview's sample prints English.
  */
 export const invoiceDocumentDataSchema = z.object({
   invoice: invoiceDetailSchema,
@@ -387,6 +426,13 @@ export const issueInvoiceRequestSchema = z.object({
 });
 export type IssueInvoiceRequest = z.infer<typeof issueInvoiceRequestSchema>;
 
+/**
+ * `GET /api/v1/admin/orders/:orderId/invoices/email-on-issue`: whether the order's sales channel
+ * e-mails a document to the customer when it is issued (`invoices.email.send_on_issue`).
+ */
+export const invoiceEmailOnIssueResponseSchema = z.object({ data: z.object({ enabled: z.boolean() }) });
+export type InvoiceEmailOnIssueResponse = z.infer<typeof invoiceEmailOnIssueResponseSchema>;
+
 /** Body for (re)sending the invoice email. */
 export const sendInvoiceEmailRequestSchema = z.object({
   mode: invoiceDeliveryModeSchema.optional(),
@@ -407,11 +453,11 @@ export const invoiceEmailNotSentReasonSchema = z.enum([
   'invoice_not_found',
   /** No recipient address could be resolved for the order. */
   'no_recipient',
-  /** The operator switched the `invoice_issued` e-mail off. */
+  /** The operator switched the document's e-mail (`invoice_issued`, `proforma_issued`) off. */
   'deactivated',
   /** No mailer is wired behind the sender. */
   'no_transport',
-  /** No `invoice_issued` template exists yet. */
+  /** No template of the document's e-mail exists yet. */
   'no_definition',
   /** No mail server is configured: the message was only written to the server log (issue #186). */
   'logged',
@@ -990,3 +1036,38 @@ export interface InvoiceAttachmentFetchRegistration {
 export interface InvoiceAttachmentFetchRegistryPort {
   register(registration: InvoiceAttachmentFetchRegistration): void;
 }
+
+/**
+ * `GET /api/v1/admin/orders/:orderId/deferred-invoice` — the automatic VAT
+ * invoice of the order that waits for a return to be settled (issue #2903), or
+ * `null` when none does. It is issued by itself once the return is finished.
+ */
+export const deferredInvoiceSchema = z.object({
+  /** `null` when a settlement was running at that moment, so which return it settles is not known. */
+  returnCaseId: z.uuid().nullable(),
+  returnReference: z.string().nullable(),
+  /**
+   * Why the last attempt was refused once no return was in the way: an error
+   * code, `INVOICE_SELLER_DATA_MISSING` say. `null` while it waits for a return.
+   */
+  refusalCode: z.string().nullable(),
+  /** When the invoice was first due; its sale date is this day. */
+  since: z.iso.datetime(),
+});
+export type DeferredInvoice = z.infer<typeof deferredInvoiceSchema>;
+export const deferredInvoiceResponseSchema = z.object({ data: deferredInvoiceSchema.nullable() });
+export type DeferredInvoiceResponse = z.infer<typeof deferredInvoiceResponseSchema>;
+
+/** What the seller's data lacks for a proforma the shop issues by itself (issue #3448). */
+export const proformaMissingDataSchema = z.enum(['tax_id', 'company_data', 'bank_account']);
+export type ProformaMissingData = z.infer<typeof proformaMissingDataSchema>;
+
+/**
+ * `GET /api/v1/admin/orders/:orderId/proforma-on-order` — why the shop issued no proforma for an
+ * order it issues one for by itself: the seller's data `missing` in the order's sales channel.
+ * `null` when nothing is missing, or the order is to have no such proforma.
+ */
+export const proformaOnOrderResponseSchema = z.object({
+  data: z.object({ missing: z.array(proformaMissingDataSchema).min(1) }).nullable(),
+});
+export type ProformaOnOrderResponse = z.infer<typeof proformaOnOrderResponseSchema>;

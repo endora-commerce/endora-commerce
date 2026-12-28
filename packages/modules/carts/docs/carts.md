@@ -95,6 +95,14 @@ the change and with an
 A rejected cart is closed (`status: 'rejected'`) and cannot be submitted again,
 so a `pending` cart was always submitted from `not_required`.
 
+A change and a decision about the same cart wait for each other: whether the
+change moves the approval is decided on the cart as it is when it is written. A
+cart approved a moment earlier goes back to `pending`, and an approval that waited
+for a change is refused, because the cart is no longer `pending`. Once an order has
+closed the cart, or it was rejected, a product being added goes into the buyer's
+next cart; every other change is refused with `409 VERSION_CONFLICT` and nothing is
+saved.
+
 ### Approval by role
 
 Whether a basket must be approved, who approves it and who may fill one at all
@@ -207,13 +215,13 @@ organization before the upgrade; nothing has to be run.
   notification is sent for it, and no activity brings it back. If it was waiting
   for approval, the request is withdrawn as soon as the buyer leaves.
 - **Permission.** A member whose role does not hold *Create and edit carts*
-  (`carts.create`) gets an empty basket.
+  (`carts.create`) gets an empty basket, and the cart page says why.
 - **During the checkout.** An order placed from the old basket is refused with
   `409 VERSION_CONFLICT` (`details.code`: `cart_organization_changed`), and the
   buyer is sent back to the cart.
 
 `GET /api/v1/cart` answers `previousOrganization` — `{ carriedLineCount,
-skippedLines, quoteLeftBehind }` — until the buyer changes the new basket. An
+skippedLines, quoteLeftBehind, creationNotAllowed }` — until the buyer changes the new basket. An
 organization merge moves its members' baskets itself, and they stay as they are.
 
 Placement enforces the approval: a member's basket that is not `approved` —
@@ -243,15 +251,18 @@ Each approval step sends an e-mail, after the step has been saved:
 | Cart approved (`cart_approved`) | An approver approves the basket | The member who owns the basket, naming who approved it |
 | Cart rejected (`cart_rejected`) | An approver rejects the basket | The member who owns the basket, with the reason the approver gave |
 
-- The messages are written in the default language of the store (sales channel)
-  the basket belongs to, and in English when the store has none. A customer
-  account does not record a language of its own, so the store's language is
-  the one the platform knows for its reader.
+- Each message is written in its reader's own language, the one on their
+  account, when the store (sales channel) the basket belongs to offers it, and
+  in the store's default language otherwise. Two approvers of one basket can
+  each get it in a different language.
 - The subject and body of each message ship in English and Polish and can be
   edited per language and per store, or switched off, on the e-mail templates
-  screen (group *carts*). The messages carry no link: the reader signs in to
-  their account to act — an approver under **Carts to approve**
-  (`/organization/carts`), a buyer on their cart page.
+  screen (group *carts*).
+- Each message has a button to the page where its reader acts (template variable
+  `cart.url`): an approver's opens the basket among the Organization's, a
+  buyer's opens their cart page. The page is in the store the basket belongs to,
+  in the language of the message. A text you saved yourself stays as you wrote
+  it; add the variable to give it the button.
 - A message that cannot be sent — no mail server, the template switched off,
   the recipient's mail server refusing it — never undoes or fails the approval
   step. It is written to the server log as *"the cart approval e-mail was not
@@ -264,12 +275,12 @@ Each approval step sends an e-mail, after the step has been saved:
 | Verb + Path | Purpose |
 | --- | --- |
 | `GET /api/v1/cart` | The active cart of the request's sales channel (lazy-create); the payload includes `status`, `approvalStatus`, `salesChannelId`, `grandTotal`, `discount`, `primaryCta`, `droppedLines`, `couponDroppedThisRead`, `lastActivityAt`, `previousRejection`, `vat` (see *Line prices*). Not gated by any permission |
-| `POST /api/v1/cart/items` | Add line item (200-line cap enforced) — `carts.create` for a signed-in member; a guest is not judged |
-| `PATCH /api/v1/cart/items/:itemId` | Update quantity (accepts `0` to delete) — as above |
-| `DELETE /api/v1/cart/items/:itemId` | Remove line — as above |
+| `POST /api/v1/cart/items` | Add line item (200-line cap enforced); answers the lines at their stored prices, without the discount and the VAT, which the next `GET /api/v1/cart` shows — `carts.create` for a signed-in member; a guest is not judged |
+| `PATCH /api/v1/cart/items/:itemId` | Update quantity (accepts `0` to delete); answers the basket as `GET /api/v1/cart` does, the discount and the VAT included — permission as above |
+| `DELETE /api/v1/cart/items/:itemId` | Remove line; answers the basket, as above — permission as above |
 | `POST /api/v1/cart/items/:itemId/save-to-shopping-list` | Push line to a Purchase List — `shopping_lists.create` |
 | `POST /api/v1/cart/touch` | Explicit page-open ping; bumps `last_activity_at` and reactivates an abandoned cart |
-| `GET /api/v1/cart/upsells?limit=N` | Up-sell strip from Catalog `product_links` (kind = `up_sell`); each carries `vatRate`, the VAT rate this basket is charged for the product |
+| `GET /api/v1/cart/upsells?limit=N` | Up-sell strip from Catalog `product_links` (kind = `up_sell`); each carries `unitPrice`, the net price the catalogue shows this basket's buyer (`null` for a product sold on request only, or when the prices could not be read; the lowest one, with `priceVariesByVariant`, where variants differ), and `vatRate`, the VAT rate this basket is charged for the product |
 | `POST /api/v1/cart/coupon` | Apply (or replace, or clear) the active coupon code; answers the basket as `GET /api/v1/cart` does, the discount included; 422 `CART_COUPON_REJECTED` with reason on rejection — `carts.create` for a signed-in member; a guest is not judged |
 | `DELETE /api/v1/cart/coupon` | Alias for `POST {code: null}` — as above |
 | `POST /api/v1/cart/convert-to-quote-request` | Cart → Quote Request; source cart becomes `completed` with `converted_to_quote_request_id` set — `quote_requests.create` |
@@ -339,6 +350,13 @@ price for the line's **current** quantity:
   refused with `422 CART_PRODUCT_UNPRICED` — the buyer can ask for a quote
   instead. A product sold on request only is refused with
   `400 CART_PRODUCT_QUOTE_ONLY`.
+- A **bundle** or a **grouped product** is sold as the products it contains: its
+  product page adds one line for each. The set itself is refused on every way
+  into the cart with `422 CART_PRODUCT_COMPOSITE` (`details.productId`,
+  `details.productType`), because a line of the set alone would not say what to
+  ship. Quick order reports the line, a shopping list and a reorder leave it out
+  and name it (`composite_product`). A line from an accepted quote, and one that
+  was in a cart before this rule, stay.
 - A line seeded from an accepted quote keeps the agreed price only while it
   holds the agreed quantity. At any other quantity it is priced from the price
   books, and it gets the agreed price back at the agreed quantity.
@@ -361,18 +379,21 @@ price for the line's **current** quantity:
   `taxes` module) for the product's tax class, the organization's VAT status
   and its registered country — 0 % for a VAT-exempt or reverse-charge
   organization — and the VAT is worked out **per rate, on the sum of the line
-  nets at that rate, rounded half-up once**; gross = net + VAT. The discount
-  comes off the gross. `vat` carries one row per rate (`taxRate`, `net`, `vat`,
-  `gross`), `vatTotal`, `subtotalGross` and `grandTotalGross`; each line
+  nets at that rate, rounded half-up once**; gross = net + VAT. `vat`
+  carries one row per rate (`taxRate`, `net`, `vat`, `gross`) and `vatTotal`, of
+  the goods before the discount, and `subtotalGross`, `discountNet` and
+  `grandTotalGross`; each line
   carries its `taxRate` and `lineGross`, its own rounding of its gross, which
   is informational — the line grosses can add up to a cent more or less than
   the total. The storefront shows these figures and computes no VAT of its own;
   where the read carries none (`vat: null`), it shows net amounts.
-- **`grandTotal` is a net figure**: `subtotal − discount`, never below zero.
-  The discount is a gross amount, taken off untaxed, as the order and the
-  invoice book it (one 0 % discount line). Where the discount is larger than
-  the net subtotal — a fixed amount is capped at the gross — `grandTotal` reads
-  0. What the buyer pays is `vat.grandTotalGross`.
+- **`grandTotal` is a net figure**: the goods' net after the discount,
+  `subtotal − vat.discountNet`. `discount.amount` is gross, what the coupon or
+  promotion promises; `vat.discountNet` is what it takes off the net, because
+  the discount lowers the goods' VAT as on the order. What the buyer pays is
+  `vat.grandTotalGross`, `vat.subtotalGross − discount.amount`. The cart page
+  shows the discount net to a buyer who sees net prices, with the coupon's
+  gross amount beside its code, and gross to one who sees gross prices.
 - **The cart's VAT is an estimate until checkout; placement is the authority.**
   The cart resolves its rates for the organization's **registered country**,
   because no billing address has been chosen yet. Placement resolves them for

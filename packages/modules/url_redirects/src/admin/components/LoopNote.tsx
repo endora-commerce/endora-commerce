@@ -13,7 +13,7 @@ export function LoopNote({ loopWith }: { readonly loopWith: UrlRedirectRule['loo
     <span className="text-xs text-muted-foreground">
       {t('loop.with')}{' '}
       {loopWith.map((rule, index) => (
-        <span key={`${rule.source} ${rule.languageCode ?? ''}`}>
+        <span key={rule.id}>
           <code className="break-all font-mono">{rule.source}</code>
           {rule.languageCode === null ? null : ` (${contentLanguageName(rule.languageCode, language)})`}
           {index < loopWith.length - 1 ? ', ' : null}

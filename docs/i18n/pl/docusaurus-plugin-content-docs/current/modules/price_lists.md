@@ -391,8 +391,6 @@ Wpisy zapisane przed wersją 0.115.0 zachowują to, co wtedy zapisały.
 - **Promocje działają dodatkowo na ceny promocyjne i kontraktowe.** Promocja koszyka nie wie jeszcze,
   czy pozycja jest wyceniona ceną promocyjną albo kontraktową; wykluczanie takich pozycji pojawi się w
   jednym z kolejnych wydań.
-- **Lista cenników nie ma zapisanych widoków**; jej filtry są przechowywane w adresie strony, więc
-  przefiltrowaną listę można dodać do zakładek i udostępnić (zgłoszenie #408).
 - **Tuż po dużym imporcie** stronicowanie i wyszukiwanie w siatce bardzo dużego cennika (dziesiątki
   tysięcy linii) mogą przez mniej więcej minutę trwać nieco dłużej: po zapisie zbiorczym moduł prosi
   procesy w tle o odświeżenie statystyk bazy danych dla tabel cen minutę później (zgłoszenie #409).
@@ -404,7 +402,7 @@ Wpisy zapisane przed wersją 0.115.0 zachowują to, co wtedy zapisały.
 - **Zewnętrzne API katalogu** wycenia organizację klucza API z grupą klientów tej organizacji, a nie
   z własną grupą powiązanego konta klienta, a jego zbiorcze żądanie cen wskazuje wyłącznie SKU
   produktów.
-- **Feedy produktowe wyceniają produkty, nie warianty**, dla ilości 1; feed przypina się do
+- **Feedy produktowe wyceniają dla ilości 1**, a każdy wariant w jego własnej cenie, gdy feed ma pozycje wariantów; feed przypina się do
   cennika na karcie *Ustawienia* feedu, która podpowiada tylko cenniki publikujące dla niego.
 
 ## Aktualizacja ze starych cenników (uwaga migracyjna)

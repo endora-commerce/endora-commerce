@@ -3,16 +3,19 @@ import { scopeNoticeOf, type ScopeNoticeCode } from '@endora-commerce/contracts'
 import type {
   AutomationDetail,
   AutomationSummary,
+  CampaignAudienceEstimate,
   CampaignDetail,
   CampaignGroupResponse,
   CampaignStats,
   CampaignSummary,
   CreateAutomationRequest,
   CreateCampaignRequest,
+  EstimateCampaignAudienceRequest,
   CreateNewsletterCustomFieldRequest,
   CreateNewsletterEmailBlockRequest,
   CreateNewsletterTagRequest,
   CreateNewsletterConsentDefinitionRequest,
+  CustomerNewsletterSubscriptions,
   MoveNewsletterConsentDefinitionRequest,
   NewsletterConsentDefinition,
   NewsletterConsentDefinitionListResponse,
@@ -65,6 +68,9 @@ export const newsletterClient = {
     apiClient
       .get<Wrap<SubscriberListResponse>>(`${BASE}/subscribers${qs(q as Record<string, string | number | undefined>)}`)
       .then((r) => ({ ...r.data, scopeNotice: scopeNoticeOf(r) })),
+  /** What still receives the newsletter for one customer account. */
+  accountSubscriptions: (customerAccountId: string): Promise<CustomerNewsletterSubscriptions> =>
+    unwrap(apiClient.get<Wrap<CustomerNewsletterSubscriptions>>(`${BASE}/accounts/${customerAccountId}/subscriptions`)),
   getSubscriber: (id: string): Promise<SubscriberDetail> =>
     unwrap(apiClient.get<Wrap<SubscriberDetail>>(`${BASE}/subscribers/${id}`)),
   unsubscribe: (id: string, expectedVersion: number, reason?: string): Promise<SubscriberDetail> =>
@@ -102,6 +108,8 @@ export const newsletterClient = {
     unwrap(apiClient.post<Wrap<CampaignDetail>>(`${BASE}/campaigns`, body)),
   updateCampaign: (id: string, body: UpdateCampaignRequest): Promise<CampaignDetail> =>
     unwrap(apiClient.put<Wrap<CampaignDetail>>(`${BASE}/campaigns/${id}`, body)),
+  estimateCampaignAudience: (body: EstimateCampaignAudienceRequest): Promise<CampaignAudienceEstimate> =>
+    unwrap(apiClient.post<Wrap<CampaignAudienceEstimate>>(`${BASE}/campaigns/audience-estimate`, body)),
   getCampaignGroup: (id: string): Promise<CampaignGroupResponse> =>
     unwrap(apiClient.get<Wrap<CampaignGroupResponse>>(`${BASE}/campaigns/${id}/group`)),
   setCampaignGroup: (id: string, subscriberIds: string[]): Promise<CampaignDetail> =>

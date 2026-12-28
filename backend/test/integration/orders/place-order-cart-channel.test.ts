@@ -155,6 +155,7 @@ describe('order placement — the basket of the order’s channel', () => {
     const forced: typeof realPlacement = {
       readActiveForPlacement: (em, ctx) =>
         realPlacement.readActiveForPlacement(em, { ...ctx, salesChannelId: fx.a.id }),
+      closeForOrder: (em, input) => realPlacement.closeForOrder(em, input),
       completeForOrder: (em, input) => realPlacement.completeForOrder(em, input),
       findPriceDrift: (em, input) => realPlacement.findPriceDrift(em, input),
       refreshLinePrices: (input) => realPlacement.refreshLinePrices(input),

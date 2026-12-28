@@ -191,6 +191,21 @@ describe('returns — uploads and attachments', () => {
       expect(detail.attachments).toEqual([expect.objectContaining({ id: onFirst, returnCaseItemId: first.id })]);
     });
 
+    it('answers the case sent again with its files and a changed text as it was filed (#3547)', async () => {
+      const onSecond = await uploadId(photo);
+      const submissionKey = randomUUID();
+      const send = (lines: unknown[]) =>
+        file(h, noOrderBody(reasonId, { submissionKey, lines, attachments: [{ uploadId: onSecond, line: 1 }] }), { headers: CHANNEL });
+      const first = await send(twoLines());
+      expect(first.statusCode, first.body).toBe(201);
+      const again = await send([{ ...twoLines()[0]!, modelName: 'Drill X300' }, twoLines()[1]!]);
+      expect(again.statusCode, again.body).toBe(200);
+      const detail = (again.json() as { data: Detail }).data;
+      expect(detail.id).toBe((first.json() as { data: Detail }).data.id);
+      expect(detail.items.map((item) => item.productName).sort()).toEqual(['Drill X200', 'Saw S10']);
+      expect(detail.attachments.map((a) => a.id)).toEqual([onSecond]);
+    });
+
     it('refuses a line index beyond the request’s lines as unknown_line and writes nothing', async () => {
       const pending = await uploadId(photo);
       const submissionKey = randomUUID();

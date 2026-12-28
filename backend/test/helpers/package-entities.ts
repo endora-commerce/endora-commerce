@@ -89,7 +89,6 @@ import type { CustomFieldDefinition as CustomFieldDefinitionRow } from '../../..
 import type { CustomFieldOption as CustomFieldOptionRow } from '../../../packages/modules/custom_fields/src/backend/entities/custom-field-option.entity.js';
 import type { FormLayoutOverride as FormLayoutOverrideRow } from '../../../packages/modules/custom_fields/src/backend/entities/form-layout-override.entity.js';
 import type { FormLayoutOperation as FormLayoutOperationRow } from '../../../packages/modules/custom_fields/src/backend/entities/form-layout-operation.entity.js';
-import type { CustomerAddress as CustomerAddressRow } from '../../../packages/modules/customers/src/backend/entities/customer-address.entity.js';
 import type { CustomerAccount as CustomerAccountRow } from '../../../packages/modules/customer_accounts/src/backend/entities/customer-account.entity.js';
 import type { CustomerCommunicationConsent as CustomerCommunicationConsentRow } from '../../../packages/modules/customer_accounts/src/backend/entities/customer-communication-consent.entity.js';
 import type { CustomerGroup as CustomerGroupRow } from '../../../packages/modules/customer_accounts/src/backend/entities/customer-group.entity.js';
@@ -143,6 +142,7 @@ import type { OrderAppliedPromotion as OrderAppliedPromotionRow } from '../../..
 import type { OrderPlacementIntent as OrderPlacementIntentRow } from '../../../packages/modules/orders/src/backend/entities/order-placement-intent.entity.js';
 import type { OrderTransitionEffect as OrderTransitionEffectRow } from '../../../packages/modules/orders/src/backend/entities/order-transition-effect.entity.js';
 import type { Payment as PaymentRow } from '../../../packages/modules/payments/src/backend/entities/payment.entity.js';
+import type { PaymentRefundRecord as PaymentRefundRecordRow } from '../../../packages/modules/payments/src/backend/entities/payment-refund-record.entity.js';
 import type { CrmOpportunity as CrmOpportunityRow } from '../../../packages/modules/crm/src/backend/entities/crm-opportunity.entity.js';
 import type { CrmOpportunityAttachment as CrmOpportunityAttachmentRow } from '../../../packages/modules/crm/src/backend/entities/crm-opportunity-attachment.entity.js';
 import type { CrmOpportunityComment as CrmOpportunityCommentRow } from '../../../packages/modules/crm/src/backend/entities/crm-opportunity-comment.entity.js';
@@ -339,6 +339,7 @@ export const Address = classNamed<AddressRow>(installedModuleEntities, 'addresse
 export const Order = classNamed<OrderRow>(installedModuleEntities, 'orders', 'Order');
 
 export const Payment = classNamed<PaymentRow>(installedModuleEntities, 'payments', 'Payment');
+export const PaymentRefundRecord = classNamed<PaymentRefundRecordRow>(installedModuleEntities, 'payments', 'PaymentRefundRecord');
 
 export const OrderItem = classNamed<OrderItemRow>(installedModuleEntities, 'orders', 'OrderItem');
 
@@ -825,11 +826,6 @@ export const FormLayoutOperation = classNamed<FormLayoutOperationRow>(
   installedModuleEntities,
   'custom_fields',
   'FormLayoutOperation',
-);
-export const CustomerAddress = classNamed<CustomerAddressRow>(
-  installedModuleEntities,
-  'customers',
-  'CustomerAddress',
 );
 export const CustomerAccount = classNamed<CustomerAccountRow>(
   installedModuleEntities,

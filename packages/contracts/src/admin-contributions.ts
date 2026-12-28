@@ -511,6 +511,14 @@ export const AdminZoneNameSchema = z.enum([
    */
   'customer.delete.choices',
   /**
+   * What else ends with a member's account, asked in the dialog that removes a member on the
+   * organization detail (issue #3115): `customer.delete.choices`, one screen over, and on its terms.
+   *
+   * Mounted **once**, while the dialog is open. Props: {@link CustomerDeleteChoicesZoneProps}, where
+   * `customerId` is the member's account. `organizations` names no contributor and gains no edge.
+   */
+  'organization.member.remove.choices',
+  /**
    * The **body** of the order detail's Payment tab.
    *
    * Mounted **once** per order, and named from the host's own word for the
@@ -1052,6 +1060,15 @@ export const AdminZoneNameSchema = z.enum([
    * unaffected and the zone carries no save session. Props: {@link AdminRoleZoneProps}.
    */
   'admin_users.roles.editor.aside',
+  /**
+   * Beside the role editor's permission list (`admin_users`' `AdminRolesPage`): a note about what
+   * the codes currently ticked do in another module — issue #3238.
+   *
+   * Mounted for a saved role and for one not yet created, with the codes the draft holds, and not
+   * while the role has full access. Read-only text: it writes nothing and carries no save
+   * session. Props: {@link AdminRolePermissionsZoneProps}.
+   */
+  'admin_users.roles.editor.permissions',
 ])
 
 export type AdminZoneName = z.infer<typeof AdminZoneNameSchema>;
@@ -1473,6 +1490,12 @@ export interface AdminRoleZoneProps {
   readonly roleId: string;
 }
 
+/** Props of `admin_users.roles.editor.permissions` — issue #3238. */
+export interface AdminRolePermissionsZoneProps {
+  /** The permission codes ticked in the editor, saved or not, sorted. */
+  readonly permissions: readonly string[];
+}
+
 /**
  * A zone mounted once at the end of an organization's detail screen.
  *
@@ -1491,6 +1514,11 @@ export interface OrganizationDetailZoneProps {
   readonly organizationId: string;
   /** Feature 180 — the organization screen's one Save (FR-002, FR-060). */
   readonly saveSession: EditorSaveSessionHandle;
+  /**
+   * How many times the page has changed the organization's addresses since it opened (issue #1294).
+   * A panel that lists them reads them again when it changes; absent where the host passes none.
+   */
+  readonly addressesRevision?: number;
 }
 
 /**
@@ -1537,7 +1565,7 @@ export interface CustomerDetailZoneProps {
   readonly saveSession: EditorSaveSessionHandle;
 }
 
-/** The zone in the dialog that deletes a customer, `customer.delete.choices`. */
+/** The zones in the dialogs that delete a customer and remove a member: `customer.delete.choices`, `organization.member.remove.choices`. */
 export interface CustomerDeleteChoicesZoneProps {
   readonly customerId: string;
   /** The dialog's one confirm button: the deletion first, then every staged choice. */
@@ -1821,12 +1849,14 @@ export interface AdminZonePropsMap extends Record<AdminZoneName, object> {
   'organization.detail.after': OrganizationDetailZoneProps;
   'admin_users.roles.list.columns': AdminRoleZoneProps;
   'admin_users.roles.editor.aside': AdminRoleZoneProps;
+  'admin_users.roles.editor.permissions': AdminRolePermissionsZoneProps;
   'organization.detail.overview': OrganizationDetailOverviewZoneProps;
   'organization.detail.sales': OrganizationDetailSalesZoneProps;
   'organization.detail.tabs': OrganizationDetailZoneProps;
   'customer.detail.after': CustomerDetailZoneProps;
   'customer.detail.tabs': CustomerDetailZoneProps;
   'customer.delete.choices': CustomerDeleteChoicesZoneProps;
+  'organization.member.remove.choices': CustomerDeleteChoicesZoneProps;
   'order.detail.payment': OrderDetailZoneProps;
   'order.detail.after': OrderDetailZoneProps;
   'order.detail.sidebar': OrderDetailZoneProps;

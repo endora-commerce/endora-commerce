@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
+  adminCustomerCommunicationConsentsResponseSchema,
   myCommunicationConsentsResponseSchema,
   type CommunicationConsentPort,
   type CommunicationConsentPurposeRegistryPort,
@@ -12,7 +13,14 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { runWithTenantContext } from '../../../src/tenancy/tenant-context.js';
 import { CONSENT_SENDER_SETTINGS, TEST_CONSENT_SENDER, clearConsentSender, setConsentSender } from '../../helpers/consent-sender.js';
 import { withModuleOff } from '../../helpers/off-state.js';
-import { OTHER_TEST_CUSTOMER_ID, TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
+import { AdminRole, AdminUser, OrganizationSalesRepAssignment } from '../../helpers/package-entities.js';
+import {
+  ADMIN_COOKIES,
+  OTHER_TEST_CUSTOMER_ID,
+  OTHER_TEST_ORGANIZATION_ID,
+  TEST_CUSTOMER_ID,
+  TEST_ORGANIZATION_ID,
+} from '../../helpers/test-actors.js';
 import { seedOtherTestCustomer } from '../../helpers/seed-organizations.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 
@@ -345,6 +353,100 @@ describe('the communication-consent register over HTTP', () => {
       expect((await rowsOf())[0]?.withdrawal_source).toBe('account');
       expect((await rowsOf(OTHER_TEST_CUSTOMER_ID))[0]?.withdrawal_source).toBe('email_link');
       expect(resolveText).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('an administrator reading the customer’s record (issue #2986)', () => {
+    const REP_COOKIE = `stub-consent-rep-${randomUUID()}`;
+    const OTHER_REP_ID = randomUUID();
+    const read = (customerId = TEST_CUSTOMER_ID, cookies: Record<string, string> = ADMIN) =>
+      h.app.inject({ method: 'GET', url: `/api/v1/admin/customers/${customerId}/communication-consents`, cookies });
+    const recordsOf = (res: { json(): unknown }) => adminCustomerCommunicationConsentsResponseSchema.parse(res.json()).data;
+
+    beforeAll(async () => {
+      await inScope(async () => {
+        const em = h.em().fork();
+        const role =
+          (await em.findOne(AdminRole, { code: 'sales_representative' })) ??
+          em.create(AdminRole, { code: 'sales_representative', name: 'Sales Representative', permissions: [] });
+        role.permissions = [...new Set([...role.permissions, 'customers:read'])];
+        await em.persist(role).flush();
+        const rep = em.create(AdminUser, {
+          email: `consent-rep-${randomUUID()}@example.test`,
+          passwordHash: 'x'.repeat(60),
+          adminRoleId: role.id,
+          firstName: 'Consent',
+          lastName: 'Rep',
+        });
+        await em.persist(rep).flush();
+        // An organization nobody is assigned to is in every representative's reach.
+        await em
+          .persist([
+            em.create(OrganizationSalesRepAssignment, { organizationId: TEST_ORGANIZATION_ID, adminUserId: rep.id }),
+            em.create(OrganizationSalesRepAssignment, { organizationId: OTHER_TEST_ORGANIZATION_ID, adminUserId: OTHER_REP_ID }),
+          ])
+          .flush();
+        ADMIN_COOKIES[REP_COOKIE] = { adminUserId: rep.id };
+      });
+    });
+
+    afterAll(async () => {
+      const rep = ADMIN_COOKIES[REP_COOKIE]?.adminUserId;
+      delete ADMIN_COOKIES[REP_COOKIE];
+      await sql(`delete from organization_sales_rep_assignments where admin_user_id in (?, ?)`, [rep, OTHER_REP_ID]);
+    });
+
+    it('sees every consent with all that was shown, the withdrawn one too, and nobody else’s', async () => {
+      await grant();
+      await removeActive();
+      await grant();
+      await grant(OTHER_TEST_CUSTOMER_ID);
+      const res = await read();
+      expect(res.statusCode, res.body).toBe(200);
+      expect(res.headers['cache-control']).toBe('private, no-store');
+      const records = recordsOf(res);
+      expect(records.map(({ withdrawalSource }) => withdrawalSource)).toEqual([null, 'account']);
+      for (const record of records) {
+        expect(record).toMatchObject({
+          purposeCode: PURPOSE,
+          label: 'Newsletter',
+          source: 'account',
+          salesChannelId: channelId,
+          shopName: expect.any(String) as string,
+          language: 'en-US',
+          text: TEXT,
+          notice: expect.stringContaining(TEST_CONSENT_SENDER.name) as string,
+          senderName: TEST_CONSENT_SENDER.name,
+          privacyPolicyUrl: TEST_CONSENT_SENDER.privacyPolicyUrl,
+          lastEmailAt: null,
+        });
+      }
+    });
+
+    it('sees the stored text without a label while the module that asked is off', async () => {
+      await grant();
+      await withModuleOff(CONTRIBUTOR, 'deactivated', async () => {
+        expect(recordsOf(await read())).toMatchObject([{ purposeCode: PURPOSE, label: null, text: TEXT }]);
+      });
+    });
+
+    it('limited to some organizations, sees their customers’ consents and is told no other customer exists', async () => {
+      await grant();
+      await grant(OTHER_TEST_CUSTOMER_ID);
+      const cookies = { b2b_admin_session: REP_COOKIE };
+      const own = await read(TEST_CUSTOMER_ID, cookies);
+      expect(own.statusCode, own.body).toBe(200);
+      expect(recordsOf(own)).toHaveLength(1);
+      const other = await read(OTHER_TEST_CUSTOMER_ID, cookies);
+      const none = await read(randomUUID(), cookies);
+      const codeOf = (res: { json(): unknown }) => (res.json() as { error: { code: string } }).error.code;
+      expect([other.statusCode, codeOf(other)]).toEqual([404, 'CUSTOMER_NOT_FOUND']);
+      expect([none.statusCode, codeOf(none)]).toEqual([404, 'CUSTOMER_NOT_FOUND']);
+    });
+
+    it('is refused without a session, and as the customer', async () => {
+      expect((await read(TEST_CUSTOMER_ID, {})).statusCode).toBe(401);
+      expect([401, 403]).toContain((await read(TEST_CUSTOMER_ID, CUSTOMER)).statusCode);
     });
   });
 

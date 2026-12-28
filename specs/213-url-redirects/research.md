@@ -747,13 +747,17 @@ moves without a save, and may close a loop through a capture target or an absolu
 walks what the save check walks, over the compiled targets (`loop-walk.ts`): a record is walked at its
 address, restricted or not, and has no edge without one. A repeated request is a loop; so is an
 address that still changes after the hop limit. One rule of each loop is dropped, the first of these
-deciding: (1) a rule of the lazy tier, so the public map never depends on what it must not name;
-(2) a rule answering at a live address; (3) an automatic rule before an operator's; (4) exact, then
-pattern, then prefix; (5) the latest `updatedAt`, then `createdAt`, then id. A loop that shares a
-dropped rule is looked at again on what is left. The warning names up to five other rules of the loop.
-*Accepted*: without a live address in the loop the rest leads to a page not found. *Rejected*: the
-newest rule alone — an automatic rule is often the newest, and dropping it for an older rule at the
-record's new address would hide the page.
+deciding: (1) a rule answering at a live address, restricted or not — of two, the public one, since a
+lazy rule hides no page (R-20); (2) a rule of the lazy tier before a public one; (3) an automatic rule
+before an operator's; (4) exact, then pattern, then prefix; (5) the latest `updatedAt`, then
+`createdAt`, then id. A loop that shares a dropped rule is looked at again on what is left. The warning
+names up to five other rules of the loop, by source and language, never the record they lead to.
+*Accepted*: without a live address in the loop the rest leads to a page not found. A visitor who may
+not see a restricted page gets "not found" at its address, as with the redirect in force, one step
+earlier; the public map only lacks a rule, as after a delete, and names no record. *Rejected*: the
+lazy rule first even over a live address — the public rule left would send those who may see the page
+away from it; the newest rule alone — an automatic rule is often the newest, and dropping it for an
+older rule at the record's new address would hide the page.
 
 **Ruling (issue #3280, T148, 2026-12-26).** An address an operator types may lead to a closed sales
 channel of the shop; that is a decision made on purpose, and the channel asks for sign-in itself. A

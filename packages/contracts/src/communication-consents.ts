@@ -111,6 +111,41 @@ export type MyCommunicationConsents = z.infer<typeof myCommunicationConsentsSche
 /** `GET /api/v1/me/communication-consents`. */
 export const myCommunicationConsentsResponseSchema = z.object({ data: myCommunicationConsentsSchema }).strict();
 
+/** One consent of a customer as an administrator reads it, withdrawn or not: the whole proof. */
+export const communicationConsentRecordSchema = z
+  .object({
+    id: z.uuid(),
+    purposeCode: z.string(),
+    /** The purpose's short name, or `null` while the module that declares it is not available. */
+    label: z.string().nullable(),
+    grantedAt: z.iso.datetime(),
+    source: communicationConsentSourceSchema,
+    salesChannelId: z.uuid(),
+    /** The shop the consent was given to, by its present name; `null` when that sales channel is gone. */
+    shopName: z.string().nullable(),
+    /** The language the text was shown in. */
+    language: z.string(),
+    /** The text the customer agreed to, as it was shown then. */
+    text: z.string(),
+    /** What was shown under the text. Empty in a consent from before the register kept it. */
+    notice: z.string(),
+    /** The sender's legal name then. Empty in a consent from before the register kept it. */
+    senderName: z.string(),
+    /** The address of the privacy policy linked then. Empty in a consent from before the register kept it. */
+    privacyPolicyUrl: z.string(),
+    withdrawnAt: z.iso.datetime().nullable(),
+    withdrawalSource: communicationConsentWithdrawalSourceSchema.nullable(),
+    /** When the last e-mail went out under this consent; `null` while none has. */
+    lastEmailAt: z.iso.datetime().nullable(),
+  })
+  .strict();
+export type CommunicationConsentRecord = z.infer<typeof communicationConsentRecordSchema>;
+
+/** `GET /api/v1/admin/customers/:id/communication-consents`. */
+export const adminCustomerCommunicationConsentsResponseSchema = z
+  .object({ data: z.array(communicationConsentRecordSchema) })
+  .strict();
+
 // --- ports ---------------------------------------------------------------------
 
 /** Where a consent text is shown. */
@@ -249,4 +284,10 @@ export interface CommunicationConsentPort {
    * later. Writes nothing when the consent went with its account.
    */
   emailSent(consentId: string): Promise<void>;
+  /**
+   * For an administrator: every consent the account has given, withdrawn ones included, newest first. The
+   * names are in `language`. Empty for an account the caller may not see, and for an anonymised one, whose
+   * consents went with it. Never depends on the purpose's module.
+   */
+  history(customerAccountId: string, language: string): Promise<readonly CommunicationConsentRecord[]>;
 }

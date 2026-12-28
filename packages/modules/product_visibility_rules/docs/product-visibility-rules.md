@@ -24,8 +24,8 @@ nothing to prepare before the first enable. One refusal that ships beside it is 
 and applies whether it is on or off: a customer context calling the quote request command port is
 refused (see [The customer context on the quote port](#quote-port-customer-context)).
 
-**Configure it right after you first switch it on.** From that moment, every role that handles
-quote requests (holds `rfqs:handle`), is not mapped and holds none of the
+**Configure it right after you first switch it on.** From that moment, every role that views or
+handles quote requests (holds `rfqs:handle` or the read-only `rfqs:read`), is not mapped and holds none of the
 [self-lifting permissions](#self-lifting-permissions) sees **no products** until it is mapped. The
 administrators who configure the module hold `product_visibility:manage`, so they see everything
 throughout. The configuration screen lists the roles in that state as "No category — sees no
@@ -35,7 +35,7 @@ products".
 
 The activation control is on **Platform → Modules**. Its description says what the switch does:
 
-> Switching it on applies at once: a role that handles quote requests and is not mapped sees no
+> Switching it on applies at once: a role that views or handles quote requests and is not mapped sees no
 > products until it is mapped. Switching it off lifts every product restriction: every restricted
 > role sees all products while it is off. The configuration is kept.
 
@@ -71,13 +71,17 @@ shown in the **Roles** section of the configuration screen, on the role list and
 | --- | --- | --- |
 | Category: *name* | the role is mapped to a visibility category | only the products that meet one of the category's conditions |
 | All products (mapped to unrestricted) | the role is mapped to **unrestricted** | everything, including products with no catalogue price |
-| No category — sees no products | not mapped, holds `rfqs:handle`, holds no self-lifting permission | nothing; the product list says the role has no product visibility category |
-| All products | not mapped and does not hold `rfqs:handle` | everything, as before |
+| No category — sees no products | not mapped, holds `rfqs:handle` or `rfqs:read`, holds no self-lifting permission | nothing; the product list says the role has no product visibility category |
+| All products | not mapped and holds neither `rfqs:handle` nor `rfqs:read` | everything, as before |
 | All products — unrestricted, cannot be mapped | `platform_admin`, or a role holding a self-lifting permission | everything |
 | All products — the role's permissions make it unrestricted | a mapped role that later gained a self-lifting permission | everything; the stored mapping has no effect and the screen flags it |
 
 *Restricted* on this page means a role mapped to a category, or an unmapped role that sees no
 products.
+
+The role editor says so where it matters: as soon as `rfqs:read` or `rfqs:handle` is ticked, beside
+the permissions, it shows "While product visibility rules are on, a role that is not mapped there
+sees no products." It shows this for a new role too, before it is saved.
 
 ### Self-lifting permissions {#self-lifting-permissions}
 
@@ -96,7 +100,7 @@ that lists its permissions explicitly and holds none of the four above.
 Role administration does not consult this module. A mapped role that gains one of these permissions
 is unrestricted from its users' next request, and the configuration screen flags its mapping as
 having no effect. A role that loses its last one is judged again from the next request: by its
-stored mapping, or — unmapped and holding `rfqs:handle` — it sees no products.
+stored mapping, or — unmapped and holding `rfqs:handle` or `rfqs:read` — it sees no products.
 
 ## Configuring {#configuring}
 
@@ -155,7 +159,7 @@ The platform ships no categories. Deleting a category a role is mapped to is ref
 ### Role mappings {#role-mappings}
 
 Map each role to one category, to **unrestricted**, or to nothing. Removing the mapping of a role
-that handles quote requests (holds `rfqs:handle`) asks first: "This role handles quote requests.
+that views or handles quote requests (holds `rfqs:handle` or `rfqs:read`) asks first: "This role views or handles quote requests.
 Until it is mapped again it will see no products." Removing any other role's mapping applies at
 once. A mapping applies from its users' next request; nobody has to sign in again.
 
@@ -250,6 +254,10 @@ On a governed channel the rule is the only writer of product membership:
   channel instead. Outside governed channels the "at least one channel" rule holds as before.
 - Deleting a channel whose products would fall back to a governed default channel is refused with
   `422 ENTITY_WOULD_HAVE_ZERO_CHANNELS`.
+- A product that meets the rule stays off the channel while its URL key is another product's there. The
+  rule adds the others and writes a warning to the server's log with the number left off and the first
+  few. Give the product its own key on that channel, which is possible before it is added, and the rule
+  adds it. If the other product's key is changed instead, the hourly check adds the one left off.
 
 Membership changes made by a rule are recorded in the membership audit with the source
 `website_rule:<rule id>`.
@@ -351,7 +359,8 @@ status, same error code — never as "forbidden", and nothing is written.
 | A line already on a quote | **Accepted**: kept, its quantity and price editable, removable | the user already holds the line |
 | The quick order on behalf of a customer, its import `POST /api/v1/admin/quick-order/import` | **Narrowed**: a SKU whose product or variant the user cannot see — by its own SKU or a variant SKU — answers as an unknown SKU (`product_not_found`, counted as one); attribute columns that name a hidden variant answer as a combination no variant has (`variant_not_resolved`) | it returns product and variant ids for pasted SKUs |
 | The quick order on behalf of a customer, its build `POST /api/v1/admin/quick-order/build`, to the customer's basket or a new quote request | **Refused** per line `422 PRODUCT_NOT_IN_VISIBILITY_CATEGORY`, naming the lines; a line naming a missing product is refused alike; nothing is written (see [Order and quote lines](#line-checks)) | the user would put a product they do not see in a basket or on a quote |
-| The in-process order placement port `orderCommandPort.place` | **Judged by who acts; the caller is the gate**: a customer acts as the buyer; an administrator impersonating a customer acts as that customer; an API key, a worker or the system acts with the system scope; an administrator without an impersonation is **not checked** by this module | it places the lines a basket already holds; no shipped admin route places through it, and every administrator entry that chooses a basket's lines is checked |
+| The in-process order placement port `orderCommandPort.place` | **Judged by who acts**: a customer acts as the buyer; an administrator impersonating a customer acts as that customer; an API key, a worker or the system acts with the system scope; an administrator without an impersonation is **refused** with `403 FORBIDDEN`, also with this module switched off | it places the lines a basket already holds and checks none of them; an administrator orders for a customer through `POST /api/v1/admin/orders`, which checks each line |
+| The in-process basket write port `cartWritePort` | **The caller is the gate**: a module that writes lines for an administrator without an impersonation checks them first with `adminProductVisibilityPort.assertLinesInCategory` | the port cannot tell a checked call from an unchecked one. Every administrator entry shipped with the platform that chooses a basket's lines is checked; the lines of an approved quote were checked when they were added to it |
 | A product a website rule alone leaves off the order's channel: admin order create and preview, an operator's reorder and clone-to-quote | **Accepted** for an administrator who may see the product (see [Sales-team purchase paths](#sales-team-paths)) | the sales team sells what the storefront does not list |
 | Product list rows, product detail and admin quote lines | carry `noFixedPrice: true` for a product the user sees only at price 0 (see [The "no fixed price" marker](#no-fixed-price)) | tells the user the product has no fixed price for them |
 | Product feeds: create, duplicate, token rotate, the file download (the published file and a run's file), the delivery target update | **Refused** `403` (see [Refusals for a restricted administrator](#restricted-refusals)) | a feed's file holds every product of its selection, prices included, whatever the user's category |

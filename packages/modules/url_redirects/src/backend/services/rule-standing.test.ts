@@ -109,7 +109,7 @@ describe('snapshotOf (213 T154)', () => {
     expect(ruleStanding(rule('c'), snap)).toEqual({ tier: 'none', health: 'dropped_loop', loopWith: ['a', 'b'] });
     expect(ruleStanding(rule('d'), snap)).toEqual({ tier: 'none', health: 'dropped_loop' });
     const stored = new Map([['b', { sourceDisplay: '/B', languageCode: 'de' }]]);
-    expect(loopWithOf(['a', 'b'], stored)).toEqual([{ source: '/B', languageCode: 'de' }]);
+    expect(loopWithOf(['a', 'b'], stored)).toEqual([{ id: 'b', source: '/B', languageCode: 'de' }]);
     expect(loopWithOf(['a'], stored)).toBeUndefined();
     expect(loopWithOf([], stored)).toEqual([]);
     expect(loopWithOf(null, stored)).toBeUndefined();

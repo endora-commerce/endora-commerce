@@ -36,7 +36,7 @@ const SUBSCRIBER = {
 describe('NewsletterSubscriberAdminService.exportCsv — cells a spreadsheet would read as a formula', () => {
   it('prefixes a cell starting with =, +, - or @ with an apostrophe', async () => {
     const { em } = fakeEm([SUBSCRIBER]);
-    const service = new NewsletterSubscriberAdminService(() => em, {} as CommandBus);
+    const service = new NewsletterSubscriberAdminService(() => em, {} as CommandBus, { runningOf: async () => ({ owned: [], sameAddress: null }), verifiedBy: async () => null });
     const [, line] = (await service.exportCsv({})).split('\n');
     expect(line).toContain(`"'=HYPERLINK(""http://x"",""y"")"`);
     expect(line).toContain(`,'-2+3+cmd|x,`);
@@ -47,7 +47,7 @@ describe('NewsletterSubscriberAdminService.exportCsv — cells a spreadsheet wou
 describe('NewsletterSubscriberAdminService.list — the e-mail search', () => {
   it('matches % and _ literally', async () => {
     const { em, filters } = fakeEm([]);
-    const service = new NewsletterSubscriberAdminService(() => em, {} as CommandBus);
+    const service = new NewsletterSubscriberAdminService(() => em, {} as CommandBus, { runningOf: async () => ({ owned: [], sameAddress: null }), verifiedBy: async () => null });
     await service.list({ q: '50%_off', page: 1, pageSize: 20 } as never);
     expect(filters[0]).toMatchObject({ email: { $ilike: '%50\\%\\_off%' } });
   });

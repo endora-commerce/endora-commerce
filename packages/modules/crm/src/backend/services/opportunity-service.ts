@@ -1057,7 +1057,7 @@ export class OpportunityService {
           !isDeepStrictEqual(opportunity.customFieldValues ?? {}, custom.validatedAgainst)
         ) {
           // Thrown, not answered: an answered no-op would still run the hooks
-          // and write outbox rows for an edit that never happened.
+          // for an edit that never happened.
           throw new StaleCustomFieldValues({ ...(opportunity.customFieldValues ?? {}) });
         }
         const before = auditSnapshot(opportunity);

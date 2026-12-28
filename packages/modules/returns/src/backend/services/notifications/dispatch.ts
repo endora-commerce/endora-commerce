@@ -7,10 +7,21 @@ import {
 } from '@endora-commerce/contracts';
 import { ModuleDisabledError, rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import { caseReference } from '../../domain/case-reference.js';
+import type { DebitNoteEmail } from '../debit-note-email.js';
 import type { GuestLinks } from '../guest/guest-tracking-link.js';
 import type { AdminBell, BellOutcome } from './admin-bell.js';
+import type { CaseLanguageResolver } from '../notification-context.js';
 import { customerMessageFor, trackingUrlOf, type AccountMessageCode, type GuestMessageCode } from './customer-message.js';
-import { caseLink, formatSubmittedAt, kindLabel, productList, statusNameIn, type ReturnsBundle } from './messages.js';
+import {
+  caseLink,
+  formatSubmittedAt,
+  kindLabel,
+  productList,
+  settlementVariables,
+  statusNameIn,
+  type ReturnsBundle,
+  type SettledCase,
+} from './messages.js';
 import type { RecipientList } from './recipients.js';
 
 /**
@@ -41,6 +52,10 @@ export type ReturnsNotificationJob =
   | { readonly kind: 'status_entered'; readonly returnCaseId: string; readonly statusCode: string; readonly eventId: string }
   /** `specs/181-guest-complaints/` research R-3 — the verification link, after the row committed. */
   | { readonly kind: 'guest_verification'; readonly verificationId: string }
+  /** Issue #3284 — a case was settled: what became of it. */
+  | { readonly kind: 'case_settled'; readonly returnCaseId: string }
+  /** Issue #3513 — a settled case's debit note was issued: `invoices` mails it to the buyer of the order. */
+  | { readonly kind: 'debit_note_issued'; readonly returnCaseId: string }
   /** 181 FR-046 — a replaced tracking link, after Command `return_case.tracking_link.reissue` committed. */
   | { readonly kind: 'guest_link_reissued'; readonly caseId: string; readonly trackingVersion: number };
 
@@ -60,6 +75,10 @@ export interface NotificationCase {
   readonly contact?: { readonly name: string; readonly email: string } | null;
   readonly personalDataErasedAt?: Date | null;
   readonly trackingVersion?: number | null;
+  /** How the case was settled (issue #3284); `null` or absent until it is. */
+  readonly settlement?: SettledCase | null;
+  /** A guest case's language (issue #3346); absent on older cases. */
+  readonly language?: string | null;
 }
 
 export interface NotificationComment {
@@ -81,6 +100,8 @@ export interface NotificationGuestVerification {
   readonly id: string;
   readonly salesChannelId: string;
   readonly email: string;
+  /** The language the link was asked for in. */
+  readonly language: string;
   readonly linkExpiresAt: Date;
   readonly redeemedAt: Date | null;
 }
@@ -101,12 +122,16 @@ export interface DispatchDeps {
   /** `findByEmail`: whether a guest's address belongs to an account, for one sentence (181 FR-025). */
   readonly customers: Pick<CustomerAccountReadPort, 'findById' | 'findByEmail'>;
   readonly organizations: Pick<OrganizationDetailsPort, 'findById'>;
-  /** The channel's default language — the e-mails' language (R-5). */
+  /** The channel's default language: the shop's own copy (R-5). */
   readonly language: (salesChannelId: string) => Promise<string>;
+  /** The language of what is written to the filer of a case (issue #3346). */
+  readonly filerLanguage: CaseLanguageResolver;
   /** `returns.time_zone` for the channel, for the filing date. */
   readonly timeZone: (salesChannelId: string) => Promise<string>;
   readonly newCaseRecipients: (salesChannelId: string) => Promise<RecipientList>;
   readonly bell: AdminBell;
+  /** Issue #3513 — asks `invoices` to mail the case's debit note; `false` when there is nothing to ask. */
+  readonly debitNoteEmail: DebitNoteEmail;
   /** The guest's sealed links (`specs/181-guest-complaints/` research R-5). */
   readonly guestLinks: Pick<GuestLinks, 'verificationToken' | 'trackingToken'>;
   /**
@@ -121,7 +146,7 @@ export interface DispatchDeps {
   readonly bundle?: ReturnsBundle;
   readonly now?: () => Date;
   /** The address of the case's channel, without a trailing slash; `''` when there is none. */
-  readonly storefrontOrigin: (salesChannelId: string) => Promise<string>;
+  readonly storefrontOrigin: (salesChannelId: string, language: string) => Promise<string>;
   readonly adminBaseUrl: string | null;
   readonly log: (message: string, context: Record<string, unknown>) => void;
 }
@@ -210,6 +235,10 @@ export class ReturnsNotificationDispatch {
         return this.commentNotify(job.returnCaseCommentId, attempt);
       case 'status_entered':
         return this.statusEntered(job, attempt);
+      case 'case_settled':
+        return this.caseSettled(job.returnCaseId, attempt);
+      case 'debit_note_issued':
+        return this.debitNoteIssued(job.returnCaseId);
       case 'guest_verification':
         return this.guestVerification(job.verificationId, attempt);
       case 'guest_link_reissued':
@@ -223,17 +252,18 @@ export class ReturnsNotificationDispatch {
     const rc = await this.deps.store.loadCase(returnCaseId);
     if (!rc) return { skipped: 'gone', messages: [] };
     const run = new Run(this.deps.log, { returnCaseId: rc.id }, attempt?.done ?? []);
-    const [language, timeZone, storefront] = await Promise.all([
+    const [language, filerLanguage, timeZone] = await Promise.all([
       this.deps.language(rc.salesChannelId),
+      this.deps.filerLanguage(rc),
       this.deps.timeZone(rc.salesChannelId),
-      this.deps.storefrontOrigin(rc.salesChannelId),
     ]);
-    const common = {
+    const commonIn = async (language: string) => ({
       caseReference: caseReference(rc),
       kindLabel: await kindLabel(rc.kind, language, this.deps.bundle),
       productList: productList(rc.lines),
       submittedAt: formatSubmittedAt(rc.submittedAt, language, timeZone),
-    };
+    });
+    const common = await commonIn(language);
 
     // The shop (FR-A02): every valid recipient of the case's channel.
     const { recipients, invalid } = await this.deps.newCaseRecipients(rc.salesChannelId);
@@ -272,18 +302,19 @@ export class ReturnsNotificationDispatch {
 
     // The filer (FR-A10): the account that filed the case, not the order's placer — or
     // the guest, at the verified address, with the tracking link (181 FR-036).
+    const own = await commonIn(filerLanguage);
     await this.toCustomer(
       run,
       rc,
-      language,
+      filerLanguage,
       {
         code: 'return_submitted',
         messageId: `return_submitted:${rc.id}`,
-        variables: { ...common, caseUrl: caseLink(storefront, rc.id) },
+        variables: { ...own, caseUrl: caseLink(await this.deps.storefrontOrigin(rc.salesChannelId, filerLanguage), rc.id) },
       },
       {
         messageId: `return_guest_submitted:${rc.id}`,
-        variables: { caseReference: common.caseReference, productList: common.productList, submittedAt: common.submittedAt },
+        variables: { caseReference: own.caseReference, productList: own.productList, submittedAt: own.submittedAt },
       },
     );
 
@@ -319,7 +350,7 @@ export class ReturnsNotificationDispatch {
     const rc = await this.deps.store.loadCase(comment.returnCaseId);
     if (!rc) return { skipped: 'gone', messages: [] };
     const run = new Run(this.deps.log, { returnCaseId: rc.id }, attempt?.done ?? []);
-    const language = await this.deps.language(rc.salesChannelId);
+    const language = await this.deps.filerLanguage(rc);
     await this.toCustomer(
       run,
       rc,
@@ -330,7 +361,7 @@ export class ReturnsNotificationDispatch {
         variables: {
           caseReference: caseReference(rc),
           commentBody: comment.body,
-          caseUrl: caseLink(await this.deps.storefrontOrigin(rc.salesChannelId), rc.id),
+          caseUrl: caseLink(await this.deps.storefrontOrigin(rc.salesChannelId, language), rc.id),
         },
       },
       {
@@ -349,7 +380,7 @@ export class ReturnsNotificationDispatch {
     // A status deleted since sends nothing; a renamed one sends its new name.
     if (!rc || !status) return { skipped: 'gone', messages: [] };
     const run = new Run(this.deps.log, { returnCaseId: rc.id }, attempt?.done ?? []);
-    const language = await this.deps.language(rc.salesChannelId);
+    const language = await this.deps.filerLanguage(rc);
     await this.toCustomer(
       run,
       rc,
@@ -360,7 +391,7 @@ export class ReturnsNotificationDispatch {
         variables: {
           caseReference: caseReference(rc),
           statusName: statusNameIn(status, language),
-          caseUrl: caseLink(await this.deps.storefrontOrigin(rc.salesChannelId), rc.id),
+          caseUrl: caseLink(await this.deps.storefrontOrigin(rc.salesChannelId, language), rc.id),
         },
       },
       {
@@ -369,6 +400,50 @@ export class ReturnsNotificationDispatch {
       },
     );
     return this.finish(run, attempt);
+  }
+
+  /**
+   * Issue #3284 — how the case was settled, once per case. The shop's note about
+   * a settlement outside it is never sent: the store does not even read it.
+   */
+  private async caseSettled(returnCaseId: string, attempt?: DispatchAttempt): Promise<DispatchReport> {
+    const rc = await this.deps.store.loadCase(returnCaseId);
+    if (!rc?.settlement) return { skipped: 'gone', messages: [] };
+    const run = new Run(this.deps.log, { returnCaseId: rc.id }, attempt?.done ?? []);
+    const language = await this.deps.filerLanguage(rc);
+    const settled = settlementVariables(rc.settlement, language);
+    await this.toCustomer(
+      run,
+      rc,
+      language,
+      {
+        code: 'return_settled',
+        messageId: `return_settled:${rc.id}`,
+        variables: {
+          caseReference: caseReference(rc),
+          ...settled,
+          caseUrl: caseLink(await this.deps.storefrontOrigin(rc.salesChannelId, language), rc.id),
+        },
+      },
+      {
+        messageId: `return_guest_settled:${rc.id}`,
+        // A guest's complaint moves no money.
+        variables: {
+          caseReference: caseReference(rc),
+          isReplacement: settled.isReplacement,
+          isRepair: settled.isRepair,
+          isSettledOutside: settled.isSettledOutside,
+        },
+      },
+    );
+    return this.finish(run, attempt);
+  }
+
+  /** Issue #3513 — `invoices` writes this one, and logs what becomes of it; a failure is thrown, for the retry. */
+  private async debitNoteIssued(returnCaseId: string): Promise<DispatchReport> {
+    const rc = await this.deps.store.loadCase(returnCaseId);
+    if (!rc || !(await this.deps.debitNoteEmail(rc))) return { skipped: 'gone', messages: [] };
+    return { messages: [] };
   }
 
   /**
@@ -387,12 +462,18 @@ export class ReturnsNotificationDispatch {
     }
     const run = new Run(this.deps.log, { verificationId: row.id }, attempt?.done ?? []);
     if (run.done.has(GUEST_KEY)) return this.finish(run, attempt);
-    const base = await this.deps.storefrontOrigin(row.salesChannelId);
+    const language = await this.deps.filerLanguage({
+      orderId: null,
+      customerAccountId: null,
+      salesChannelId: row.salesChannelId,
+      language: row.language,
+    });
+    const base = await this.deps.storefrontOrigin(row.salesChannelId, language);
     if (base === '') {
       run.outcome('return_guest_verification', 'guest', 'no_recipient');
       return this.finish(run, attempt);
     }
-    const [language, hasAccount] = await Promise.all([this.deps.language(row.salesChannelId), this.hasAccount(row.email)]);
+    const hasAccount = await this.hasAccount(row.email);
     const token = this.deps.guestLinks.verificationToken(row.id);
     await this.send(run, GUEST_KEY, 'guest', {
       code: 'return_guest_verification',
@@ -405,6 +486,7 @@ export class ReturnsNotificationDispatch {
         linkValidMinutes: String(GUEST_VERIFICATION_LINK_VALID_MINUTES),
         hasAccount: hasAccount ? 'yes' : '',
         signInUrl: `${base}/login`,
+        accountSignInUrl: hasAccount ? `${base}/login` : '',
       },
       meta: { verificationId: row.id, kind: 'return_guest_verification' },
     });
@@ -425,7 +507,8 @@ export class ReturnsNotificationDispatch {
     const run = new Run(this.deps.log, { returnCaseId: rc.id }, attempt?.done ?? []);
     if (run.done.has(GUEST_KEY)) return this.finish(run, attempt);
     const to = rc.personalDataErasedAt ? '' : (rc.contact?.email ?? '').trim();
-    const trackingUrl = await this.trackingUrl(rc);
+    const language = await this.deps.filerLanguage(rc);
+    const trackingUrl = await this.trackingUrl(rc, language);
     if (to === '' || trackingUrl === '') {
       run.outcome('return_guest_link_reissued', 'guest', 'no_recipient');
       return this.finish(run, attempt);
@@ -433,7 +516,7 @@ export class ReturnsNotificationDispatch {
     await this.send(run, GUEST_KEY, 'guest', {
       code: 'return_guest_link_reissued',
       salesChannelId: rc.salesChannelId,
-      language: await this.deps.language(rc.salesChannelId),
+      language,
       to,
       messageId: `return_guest_link:${rc.id}:${job.trackingVersion}`,
       variables: { caseReference: caseReference(rc), trackingUrl },
@@ -443,10 +526,10 @@ export class ReturnsNotificationDispatch {
   }
 
   /** The case's current tracking link, re-derived at send time (181 FR-044); `''` without one. */
-  private async trackingUrl(rc: NotificationCase): Promise<string> {
+  private async trackingUrl(rc: NotificationCase, language: string): Promise<string> {
     if (rc.customerAccountId != null || rc.trackingVersion == null) return '';
     return trackingUrlOf(
-      await this.deps.storefrontOrigin(rc.salesChannelId),
+      await this.deps.storefrontOrigin(rc.salesChannelId, language),
       this.deps.guestLinks.trackingToken(rc.id, rc.trackingVersion),
     );
   }
@@ -494,7 +577,7 @@ export class ReturnsNotificationDispatch {
       return;
     }
     if (message.audience === 'guest') {
-      const trackingUrl = await this.trackingUrl(rc);
+      const trackingUrl = await this.trackingUrl(rc, language);
       if (trackingUrl === '') {
         run.outcome(message.code, 'guest', 'no_recipient');
         return;

@@ -117,7 +117,7 @@ export function loopWithOf(
   if (ids === null || ids === undefined) return undefined;
   const found = ids.flatMap((id) => {
     const rule = rules.get(id);
-    return rule === undefined ? [] : [{ source: rule.sourceDisplay, languageCode: rule.languageCode ?? null }];
+    return rule === undefined ? [] : [{ id, source: rule.sourceDisplay, languageCode: rule.languageCode ?? null }];
   });
   return ids.length > 0 && found.length === 0 ? undefined : found;
 }

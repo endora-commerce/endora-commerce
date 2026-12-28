@@ -51,9 +51,13 @@ export class ReturnCase {
     | 'submissionKey'
     | 'personalDataErasedAt'
     | 'guestSessionId'
+    | 'language'
     | 'contactVerifiedAt'
     | 'trackingVersion'
     | 'resolvedAt'
+    | 'settlementDecision'
+    | 'settlementDecidedAt'
+    | 'filedBeforeDecisions'
     | 'closedAt'
     | 'consumerWithdrawal'
     | 'deliveryRefused'
@@ -107,6 +111,14 @@ export class ReturnCase {
   @Property({ type: 'uuid', nullable: true })
   @Index()
   organizationId?: string | null;
+
+  /**
+   * A guest case only (issue #3346): the language the guest asked for the link in, taken from
+   * the verification, and the one every e-mail about the case is written in. `null` on an
+   * account's case, and on a guest's case filed before the column existed.
+   */
+  @Property({ type: 'string', length: 35, nullable: true })
+  language?: string | null;
 
   @Property({ type: 'string', length: 64 })
   @Index()
@@ -180,6 +192,27 @@ export class ReturnCase {
 
   @Property({ type: 'datetime', nullable: true })
   resolvedAt?: Date | null;
+
+  /**
+   * Issue #2903 — what an unfinished settlement decided, written before its
+   * money moves and cleared when the case is resolved, so a retry finishes the
+   * same settlement instead of making another. Read only through
+   * `readSettlementDecision`, which checks its version and shape.
+   */
+  @Property({ type: 'json', columnType: 'jsonb', nullable: true })
+  settlementDecision?: unknown;
+
+  /** When the decision was made; set exactly while one is open. */
+  @Property({ type: 'datetime', nullable: true })
+  settlementDecidedAt?: Date | null;
+
+  /**
+   * Issue #2903 — unsettled when decisions began to be stored, so an earlier
+   * attempt at settling it can have left money and documents behind and no
+   * decision. Set by the migration alone.
+   */
+  @Property({ type: 'boolean', default: false })
+  filedBeforeDecisions: boolean = false;
 
   /**
    * When the case entered a terminal status (`specs/181-guest-complaints/` research

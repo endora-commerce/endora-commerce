@@ -38,8 +38,9 @@ unknown value is to be treated as closed, neither open nor orderable.
 
 Customer endpoints require a customer session, and the three that create a
 quote request or fill a basket also an organization permission of the
-member's role — see *Organization permissions*; admin endpoints are
-gated by `rfqs:handle`. PATCH-shaped endpoints accept `If-Match`
+member's role — see *Organization permissions*; admin endpoints that change
+something are gated by `rfqs:handle`, and the admin reads accept `rfqs:read` or
+`rfqs:handle` — see [Read-only access](#read-only-access). PATCH-shaped endpoints accept `If-Match`
 versions for optimistic concurrency, and customer accept/reject
 revision additionally pin `expectedRevisionNumber`.
 
@@ -93,8 +94,8 @@ They used to be registered here, and the split is not cosmetic: assigning a
 representative qualifies an organization, so it must keep working when quote
 requests is switched off, and it cannot be gated by a permission code declared
 by a module that can disappear. The one endpoint left above is the one that
-reads a quote request, and it is gated `rfqs:handle` precisely so that it
-disappears with this module.
+reads a quote request, and it is gated by this module's codes (`rfqs:read` or
+`rfqs:handle`) precisely so that it disappears with this module.
 
 ## Unshared quotes and sharing {#unshared-quotes-and-sharing}
 
@@ -962,7 +963,7 @@ base image, else its first image), the **attribute cells** chosen in
 `quote_requests.kind_attribute` attribute) — is read live from the catalogue, never stored on
 the quote. Two admin routes answer it; **no admin screen uses them yet**.
 
-- `GET /api/v1/admin/quote-requests/:id/line-catalog` (`rfqs:handle`) — the saved quote's lines.
+- `GET /api/v1/admin/quote-requests/:id/line-catalog` (`rfqs:read` or `rfqs:handle`) — the saved quote's lines.
   The quote is loaded with the same reach rule as its detail, so a quote outside the
   administrator's reach answers `404`, as an unknown one does. No catalogue permission is needed:
   every administrator who may open the quote sees what identifies its lines.
@@ -1153,6 +1154,41 @@ administrator, the organization or account and the old and new value.
 the storefront read and the enforcement are gone; the stored values are kept
 and apply again once the module is switched back on.
 
+## Read-only access {#read-only-access}
+
+Two permission codes open quote requests in the Admin UI:
+
+- **View quote requests** (`rfqs:read`) — the quote request list, a quote request's page, its
+  history, the pending-quotes tile on the dashboard and quote requests in the global search. A role
+  holding it alone sees every quote request its organization visibility allows, and every write
+  control on those pages is hidden or disabled: no **New quote request**, no saving or deleting a
+  saved view (the shared views can be chosen and applied), no Approve, Share, Prepare basket, Cancel, Modify, PDF export or send, no changing the parties, the
+  base quote or the custom-field values, and no new deadline for a lapsed quote. The role editor
+  suggests `price_lists:read` and `customers:read` beside it: the quote request page reads current
+  prices with the first and the list filters read customers with the second. Without them those
+  parts stay empty; the rest works.
+- **Handle quote requests** (`rfqs:handle`) — everything above, plus every action that changes a
+  quote request, the **New quote request** screen and the quote PDF. A role holding it needs no
+  `rfqs:read`.
+
+The command palette's **Open RFQ inbox** entry is offered to a role holding `rfqs:handle`: a
+palette entry carries one permission code. A role holding `rfqs:read` alone opens the list from the
+sidebar, and finds a quote request through the global search.
+
+`platform_admin` holds both. **Existing roles made by an operator do not get `rfqs:read`
+automatically**: a read-only role made before this code existed still cannot open quote requests,
+and opening one by a direct link says that the role lacks the permission, naming each one that
+opens the screen, **View quote requests** among them. To give such a role read access, open
+**Access → Roles**, edit the role and tick **View quote requests**.
+
+On the API, every admin `GET` route of this module accepts either code, except four that stay on
+`rfqs:handle`: `GET /api/v1/admin/quote-requests/:id/pdf`, which hands out the quote as a file and
+remembers the template it was asked for, and the three that serve only the **New quote request**
+screen — `GET /api/v1/admin/quote-requests/create-defaults`, `…/party-candidates` and
+`…/branch-search`. Every route that changes something stays on
+`rfqs:handle`. A route that also names another module's code (`catalog:read` on the line catalogue
+for unsaved lines and on accessory suggestions) still needs that code.
+
 ## Visibility model
 
 A sales representative is a platform administrator with the
@@ -1161,7 +1197,7 @@ A sales representative is a platform administrator with the
 predicate centralises the visibility rule:
 
 1. Any role other than `sales_representative` (`platform_admin`, or a custom
-   role holding `rfqs:handle`) → sees every organization (issue #957).
+   role holding `rfqs:read` or `rfqs:handle`) → sees every organization (issue #957).
 2. A `sales_representative` sees an organization iff a row in
    `organization_sales_rep_assignments` ties them together, OR the
    organization has zero rows in that table (the "unassigned-org
@@ -1319,7 +1355,7 @@ If the address names a filter that is no longer available, the list says so by t
 and offers **Remove this filter**. A saved view holding such a filter drops it on load, with a
 notice naming it. API callers send the filters as `customFieldFilters` on
 `GET /api/v1/admin/quote-requests` and read the offered fields from
-`GET /api/v1/admin/quote-requests/custom-field-filters` (`rfqs:handle`). An inverted range (`min` above `max`, `from` after `to`) or an operator that does not apply to the field's type answers `400` `VALIDATION_FAILED`.
+`GET /api/v1/admin/quote-requests/custom-field-filters` (`rfqs:read` or `rfqs:handle`). An inverted range (`min` above `max`, `from` after `to`) or an operator that does not apply to the field's type answers `400` `VALIDATION_FAILED`.
 
 ## Saved views
 
@@ -1398,8 +1434,10 @@ and **Delete view**.
 | `PATCH /api/v1/admin/quote-requests/list-views/:id` | `200` — the modified view; any of `name`, `shared`, `filters`, `sort`, `visibleColumns`. The Admin UI does not call it. A body that changes nothing — empty, or every value as stored — writes nothing, logs nothing and answers the current view |
 | `DELETE /api/v1/admin/quote-requests/list-views/:id` | `200` — `{ data: { deleted: <id> } }` |
 
-- **Gate.** All four routes are gated by `rfqs:handle` — the code that gates the
-  list — and registered behind the module's presence gate with the rest of its
+- **Gate.** The three routes that change a view are gated by `rfqs:handle`; the `GET` accepts
+  `rfqs:read` as well, like the list. A role holding `rfqs:read` alone is offered the selector, to
+  choose and apply the views the `GET` lists it — the shared ones — and neither **Save view** nor
+  **Delete view**. All four are registered behind the module's presence gate with the rest of its
   admin routes. There is no separate permission code. A request without an
   admin actor is refused with `401 UNAUTHORIZED`. The static `list-views`
   segment takes precedence over `quote-requests/:id`.
@@ -1484,8 +1522,9 @@ colleague's edit. **Manage PDF templates** in the dialog leads to the quote
 templates for a representative who may view document templates.
 
 **Language.** The dialog offers the languages the chosen template holds,
-preselected with the default language of the quote's sales channel (the system
-default channel's for a quote without one). Every printed text, number, amount
+preselected with the requester's language when the quote's sales channel offers
+it, else with that channel's default language (the system default channel for a
+quote without one). Every printed text, number, amount
 and date follows it, and so does the e-mail.
 
 **What the PDF prints.** The quote's **current** lines and prices, built for
@@ -1600,7 +1639,7 @@ recorded. A send is refused, with nothing recorded, when:
 | More than 10 sends by one administrator within a minute | `429 RATE_LIMITED` |
 | The quote is not shared with the customer yet (*Send PDF to customer* is not offered on it) | `409 RFQ_NOT_SHARED` |
 
-**API** (all behind `rfqs:handle` and the quote's visibility; `503
+**API** (all behind `rfqs:handle` — the template list accepts `rfqs:read` as well — and the quote's visibility; `503
 MODULE_DISABLED` while document templates are off):
 
 | Route | Purpose |
@@ -1626,7 +1665,7 @@ group and are configured through the existing settings module.
 | `quote_requests.show_add_to_quote_on_card` | boolean | `true` | Toggle the "Add to quote" button on storefront product cards. |
 | `quote_requests.show_add_to_quote_on_pdp` | boolean | `true` | Toggle the "Add to quote" button on product detail pages. |
 | `quote_requests.consolidate_lines_on_conversion` | boolean | `false` | *Consolidate matching lines when a quote converts to a basket*: quote lines with the same product, variant, agreed unit price and currency become one basket line with the summed quantity. Per sales channel, read for the basket's channel; applies to conversions made after the change — see [Consolidating lines of one product](#consolidating-lines). |
-| `quote_requests.line_attribute_columns` | list of attribute keys | `[]` | *Attribute columns on quote lines*: the catalogue attributes whose values the line catalogue answers as columns (`columns`, each line's `values`), in the chosen order; any attribute type may be chosen. **The line catalogue answers these values to every administrator who may open the quote (`rfqs:handle`), including administrators without catalogue access** — choose accordingly. One value for all sales channels: a per-channel write is refused. A chosen attribute that is later deleted is left out of `columns` until it is removed. **Hidden for now:** only the line catalogue routes read it and no admin screen shows it, so it is left off the Settings page and the generic settings API answers `404` for it; it can be set through the settings service only. |
+| `quote_requests.line_attribute_columns` | list of attribute keys | `[]` | *Attribute columns on quote lines*: the catalogue attributes whose values the line catalogue answers as columns (`columns`, each line's `values`), in the chosen order; any attribute type may be chosen. **The line catalogue answers these values to every administrator who may open the quote (`rfqs:read` or `rfqs:handle`), including administrators without catalogue access** — choose accordingly. One value for all sales channels: a per-channel write is refused. A chosen attribute that is later deleted is left out of `columns` until it is removed. **Hidden for now:** only the line catalogue routes read it and no admin screen shows it, so it is left off the Settings page and the generic settings API answers `404` for it; it can be set through the settings service only. |
 | `quote_requests.kind_attribute` | attribute key | `''` | *Product kind attribute for the quote summary*: one single-select attribute whose options are the line kinds the line catalogue answers (`kind`, each line's `kindValue`). Empty answers no kind. Only single-select attributes may be chosen. One value for all sales channels: a per-channel write is refused. No admin screen shows a per-kind summary yet. **Hidden for now:** only the line catalogue routes read it and no admin screen shows it, so it is left off the Settings page and the generic settings API answers `404` for it; it can be set through the settings service only. |
 
 ## Background jobs
@@ -1886,8 +1925,9 @@ role change after the change was saved adds nobody.
 ### What each channel carries
 
 - **Buyer e-mail** — one of nine e-mails in the *Quote requests* group of
-  **E-mail templates**, in the default language of the request's sales channel
-  (English for a request raised with no channel). It names the request number
+  **E-mail templates**, in the recipient's language when the request's sales
+  channel offers it, else in that channel's default language (for a request
+  raised with no channel, the language on the account, else English). It names the request number
   and links to the request on the storefront when the channel has a storefront
   address: the `sales_channels.storefront_url` setting (*Storefront URL*), or,
   when the channel leaves it empty, the `STOREFRONT_BASE_URL` environment
@@ -1898,8 +1938,8 @@ role change after the change was saved adds nobody.
   request, shown in the language the buyer is browsing in, on the request's own
   sales channel only (on every channel for a request raised with none). See the
   *Customer notifications* module's page.
-- **Push** — the same sentence, under the title *Quote request update*, written
-  in the default language of the request's sales channel (any language enabled
+- **Push** — the same sentence, under the title *Quote request update*, written in the recipient's language by the same rule as the e-mail (for a
+  request raised with no channel, by the system default one; any language enabled
   on the *Languages* screen; English when that language is not enabled),
   opening the request. It needs push switched
   on for the channel, quote pushes switched on (*Notify on quote status
@@ -1986,7 +2026,7 @@ than 24 hours, module off, switched off, no mail server configured, written to
 the log only, no address or account, turned off by the recipient, no subscribed
 device) — and the number of attempts. A failed delivery shows its last error
 behind *Show error*. A person who can no longer be read is shown as an unknown
-user. It needs `rfqs:handle`, like the rest of the History; the buyer's view of
+user. It needs `rfqs:read` or `rfqs:handle`, like the rest of the History; the buyer's view of
 the request never shows any of it.
 
 ### For developers
@@ -2588,7 +2628,7 @@ The admin's global search (the command palette, ⌘K / Ctrl+K) finds quote reque
 | Customer name or e-mail | yes |
 | Customer's note | no |
 
-A result shows the number, the organization, the date submitted and the status, and opens the quote request. A quote request made in the admin shows *Shared* or *Not shared* in place of *Created from admin*. Quote requests appear for a role holding `rfqs:handle`, with the same organization visibility as the Quote Requests list.
+A result shows the number, the organization, the date submitted and the status, and opens the quote request. A quote request made in the admin shows *Shared* or *Not shared* in place of *Created from admin*. Quote requests appear for a role holding `rfqs:read` or `rfqs:handle`, with the same organization visibility as the Quote Requests list.
 
 ## When organizations are merged {#when-organizations-are-merged}
 

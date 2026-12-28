@@ -10,22 +10,19 @@ import {
 } from 'react';
 import { PanelRightClose, PanelRightOpen } from 'lucide-react';
 import { Button, Card, CardContent, CardHeader, CardTitle } from '@endora-commerce/admin-kit/ui';
-import { cn } from '@endora-commerce/admin-kit/lib';
 import { useUnsavedChangesGuard } from '@endora-commerce/admin-kit/components';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { cn, usePageBuilderSettingsPanelPreference } from '@endora-commerce/admin-kit/lib';
+import type { AdminPanelWidthClass } from '@endora-commerce/contracts';
 
 /**
- * Where the operator's last choice about the settings panel is kept.
+ * Where the browser used to keep the operator's last choice about the settings
+ * panel, one value for everybody who used it. The choice now belongs to the
+ * signed-in administrator, on the server (issue #482). The old value does not
+ * say who made it, so it is dropped rather than carried over, and removed when
+ * an editor opens.
  *
- * **One slot for every Page Builder editor** — CMS pages, blocks and templates,
- * blog posts and blog categories. It is a preference about the editing surface
- * ("I want my fields beside the canvas" / "I want the canvas to myself"), not
- * about pages as opposed to posts, and an operator who put the panel away on a
- * page should not have to put it away again on a post.
- *
- * The value still says `cms-editor` because that is what the CMS editors wrote
- * before the shell was shared: renaming the slot would silently reset everyone
- * who had already chosen.
+ * @deprecated Nothing writes or reads this slot any more; it is only removed.
  */
 export const PAGE_BUILDER_EDITOR_SETTINGS_STORAGE_KEY = 'b2b-admin.cms-editor.settings-panel';
 
@@ -43,35 +40,19 @@ export const PAGE_BUILDER_EDITOR_SETTINGS_STORAGE_KEY = 'b2b-admin.cms-editor.se
  */
 export const PAGE_BUILDER_EDITOR_TWO_COLUMN_MIN_WIDTH = 1800;
 
-function hasRoomBesideBuilder(): boolean {
-  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return true;
-  return window.matchMedia(`(min-width: ${PAGE_BUILDER_EDITOR_TWO_COLUMN_MIN_WIDTH}px)`).matches;
+/** Which of the two remembered choices this screen has: beside the builder, or over it. */
+function currentWidthClass(): AdminPanelWidthClass {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return 'wide';
+  return window.matchMedia(`(min-width: ${PAGE_BUILDER_EDITOR_TWO_COLUMN_MIN_WIDTH}px)`).matches
+    ? 'wide'
+    : 'narrow';
 }
 
-/**
- * The operator's remembered choice, or — when they have never made one — open
- * only where the panel is a column beside the builder. Below that width an
- * open panel is a sheet over the canvas's inline end — the builder's own field
- * panel among it — so it starts put away.
- */
-function readPreference(): boolean {
-  if (typeof window === 'undefined') return true;
+function removeBrowserValue(): void {
   try {
-    const stored = window.localStorage.getItem(PAGE_BUILDER_EDITOR_SETTINGS_STORAGE_KEY);
-    if (stored === '0') return false;
-    if (stored === '1') return true;
+    window.localStorage.removeItem(PAGE_BUILDER_EDITOR_SETTINGS_STORAGE_KEY);
   } catch {
-    /* storage disabled or absent — fall through to the width default */
-  }
-  return hasRoomBesideBuilder();
-}
-
-function writePreference(open: boolean): void {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(PAGE_BUILDER_EDITOR_SETTINGS_STORAGE_KEY, open ? '1' : '0');
-  } catch {
-    /* storage full, disabled or absent — the in-memory value still holds */
+    /* storage disabled or absent — nothing to remove */
   }
 }
 
@@ -93,15 +74,31 @@ export interface PageBuilderEditorSettingsPanel {
 /**
  * State of the settings panel beside the Page Builder.
  *
- * The operator's choice is remembered. Until they make one it is open where the
- * viewport has room for it beside the builder and closed where it would sit
- * above the canvas. A new entity opens it regardless: nothing can be saved
+ * The operator's choice is remembered for them, on every device, separately for
+ * the screens where the panel stands beside the builder and those where it lies
+ * over it (issue #482): one slot per administrator for **every** Page Builder
+ * editor, because it is a preference about the editing surface, not about pages
+ * as opposed to posts. Without a session above it nothing is remembered and the
+ * panel still works. Until they make a choice it is open where there is room
+ * for it beside the builder and closed where there is not.
+ *
+ * What is remembered is read **once**, when the editor opens. Preferences that
+ * load late, a choice made on another device, or a window resized across the
+ * boundary therefore never move a panel somebody is working beside. A new entity opens it regardless: nothing can be saved
  * without a name and a scope, so hiding those fields first would only make the
  * operator go and find them.
  */
 export function usePageBuilderEditorSettingsPanel(isNew: boolean): PageBuilderEditorSettingsPanel {
-  const [open, setOpen] = useState<boolean>(() => isNew || readPreference());
+  const preference = usePageBuilderSettingsPanelPreference();
+  const [open, setOpen] = useState<boolean>(() => {
+    if (isNew) return true;
+    const widthClass = currentWidthClass();
+    const remembered = preference.read(widthClass);
+    return remembered === null ? widthClass === 'wide' : remembered === 'open';
+  });
   const [revealCount, setRevealCount] = useState(0);
+
+  useEffect(removeBrowserValue, []);
 
   // The router reuses an editor instance across `/:id` → `/new`.
   useEffect(() => {
@@ -110,9 +107,9 @@ export function usePageBuilderEditorSettingsPanel(isNew: boolean): PageBuilderEd
 
   const toggle = useCallback((): void => {
     const next = !open;
-    writePreference(next);
+    preference.save(currentWidthClass(), next ? 'open' : 'closed');
     setOpen(next);
-  }, [open]);
+  }, [open, preference]);
 
   const reveal = useCallback((): void => {
     setOpen(true);
@@ -269,7 +266,7 @@ export function PageBuilderEditorLayout({
   // listbox or a combobox in the panel that answered Escape first keeps it.
   const onPanelKeyDown = (event: ReactKeyboardEvent<HTMLElement>): void => {
     if (event.key !== 'Escape' || event.defaultPrevented || !hasPanel || !open) return;
-    if (hasRoomBesideBuilder()) return;
+    if (currentWidthClass() === 'wide') return;
     event.preventDefault();
     settingsPanel.toggle();
     toggleRef.current?.focus();

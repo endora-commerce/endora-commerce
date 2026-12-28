@@ -47,6 +47,8 @@ export const ERROR_CODES = {
   // `'price'` occurrences in `catalog-query.service.ts` are an attribute
   // *value type*, so the message would read as though an operator could switch
   // price filtering on in the attribute editor.
+  /** 503 with `Retry-After` — a product listing, or its filter counts, needed more than 5 seconds in the database. Not an empty list. */
+  CATALOG_LISTING_TIMED_OUT: 'CATALOG_LISTING_TIMED_OUT',
   PRICE_ORDERING_UNAVAILABLE: 'PRICE_ORDERING_UNAVAILABLE',
   PRICE_RANGE_INVALID: 'PRICE_RANGE_INVALID',
   PRODUCT_ARCHIVED: 'PRODUCT_ARCHIVED',
@@ -107,6 +109,8 @@ export const ERROR_CODES = {
   URL_KEY_TAKEN: 'URL_KEY_TAKEN',
   URL_KEY_REDIRECT_TAKEOVER_REQUIRED: 'URL_KEY_REDIRECT_TAKEOVER_REQUIRED',
   URL_REDIRECT_NOT_FOUND: 'URL_REDIRECT_NOT_FOUND',
+  // Issue #3268 — a sales channel's new language would give two products one address there.
+  CHANNEL_LANGUAGE_URL_KEY_CONFLICTS: 'CHANNEL_LANGUAGE_URL_KEY_CONFLICTS',
 
   // Catalog 174 — the three-level scope model and the one write encoding (owned by `catalog`)
   FIELD_NOT_AT_SCOPE: 'FIELD_NOT_AT_SCOPE',
@@ -218,6 +222,12 @@ export const ERROR_CODES = {
    * retryable. A categories file that meets it is refused as a whole. No details.
    */
   CATEGORY_URL_KEY_WRITE_CONTENDED: 'CATEGORY_URL_KEY_WRITE_CONTENDED',
+  /**
+   * 409 — a write of product URL keys, or a product joining a sales channel (a create included), waited
+   * its 5 s for a channel, a product or a key that another write holds (issue #3268). Nothing was
+   * written; retryable. No details.
+   */
+  PRODUCT_URL_KEYS_BUSY: 'PRODUCT_URL_KEYS_BUSY',
   /**
    * 404 — no live, reachable category answers the key or id (feature 214: the storefront resolve and
    * the former-spelling route).
@@ -446,12 +456,6 @@ export const ERROR_CODES = {
   REGISTRATION_REQUIRES_ORGANIZATION: 'REGISTRATION_REQUIRES_ORGANIZATION',
   ACCOUNT_BLOCKED: 'ACCOUNT_BLOCKED',
   CUSTOMER_NOT_FOUND: 'CUSTOMER_NOT_FOUND',
-  /**
-   * `specs/173-b2c-address-book-merge/` release 1 (OD-8): every former
-   * personal-address-book endpoint answers `410 Gone` with this code. The one
-   * address book is the customer's Organization's. Removed in release 2.
-   */
-  CUSTOMER_ADDRESS_BOOK_RETIRED: 'CUSTOMER_ADDRESS_BOOK_RETIRED',
   CUSTOMER_ALREADY_DELETED: 'CUSTOMER_ALREADY_DELETED',
   CUSTOMER_NOT_DELETED: 'CUSTOMER_NOT_DELETED',
   CUSTOMER_RESTORE_WINDOW_ELAPSED: 'CUSTOMER_RESTORE_WINDOW_ELAPSED',
@@ -469,6 +473,11 @@ export const ERROR_CODES = {
   CART_COUPON_REJECTED: 'CART_COUPON_REJECTED',
   /** The product's price is withheld from this buyer, so it is quoted rather than added to a cart. */
   CART_PRODUCT_QUOTE_ONLY: 'CART_PRODUCT_QUOTE_ONLY',
+  /**
+   * The product is a bundle or a grouped set (`details.productType`), named without the products it
+   * consists of. The buyer chooses them on its product page, which adds each as a line of its own.
+   */
+  CART_PRODUCT_COMPOSITE: 'CART_PRODUCT_COMPOSITE',
   /** A cart line's quantity is below the minimum a line may hold (`details.minimum`). */
   CART_QUANTITY_INVALID: 'CART_QUANTITY_INVALID',
   /** No price list and no price of the Product's own applies, so the line has no price to be ordered at. */
@@ -614,6 +623,15 @@ export const ERROR_CODES = {
   // invoiced has no sale left to document (issue #417, owner ruling of
   // 2026-10-24), so issuance refuses it.
   INVOICE_ORDER_REFUNDED: 'INVOICE_ORDER_REFUNDED',
+  // Invoices — a proforma asked for an order that has one, or that is cancelled (issue #3448).
+  /** 409 — the order's proforma is issued already (`details.number`). */
+  PROFORMA_ALREADY_ISSUED: 'PROFORMA_ALREADY_ISSUED',
+  /** 409 — a cancelled order gets no request for payment. */
+  PROFORMA_ORDER_CANCELLED: 'PROFORMA_ORDER_CANCELLED',
+  // Invoices — the first VAT invoice of an order one of whose returns is being
+  // settled waits until that settlement is finished (issue #2903): what it
+  // refunded is not known before. `details.reference` names the return.
+  INVOICE_RETURN_UNFINISHED: 'INVOICE_RETURN_UNFINISHED',
   // Invoices — business refusals of issuance and correction (issue #633, #86),
   // `VALIDATION_FAILED` with an English sentence until then.
   /** 422 — the seller's VAT number and company data are not configured (`details.setting`). */
@@ -701,6 +719,54 @@ export const ERROR_CODES = {
   /** 409 — another return of the order is being settled; retryable (`details.orderId`). */
   RETURN_SETTLEMENT_IN_PROGRESS: 'RETURN_SETTLEMENT_IN_PROGRESS',
   /**
+   * 409 — issue #2903: an earlier attempt already decided this case's
+   * settlement, and its money may have moved, so only the same settlement can
+   * finish it (`details.total`, `currency`, `resolutionType`, `lines`; the
+   * token `refund`, `credit` or `correction` picks the sentence).
+   */
+  RETURN_SETTLEMENT_DECIDED: 'RETURN_SETTLEMENT_DECIDED',
+  /**
+   * 409 — issue #2903: a settlement of the order was started and not finished,
+   * and must be finished first (`details.reference`, `returnCaseId`).
+   */
+  RETURN_SETTLEMENT_UNFINISHED: 'RETURN_SETTLEMENT_UNFINISHED',
+  /**
+   * 409 — issue #2903: the stored decision of an unfinished settlement cannot
+   * be read, so the case is not settled rather than recomputed
+   * (`details.reference`, `returnCaseId`).
+   */
+  RETURN_SETTLEMENT_DECISION_UNREADABLE: 'RETURN_SETTLEMENT_DECISION_UNREADABLE',
+  /**
+   * 409 — issue #2903: a case filed before the platform stored what a
+   * settlement decided, while a module that would know what an earlier attempt
+   * paid or issued is switched off (`details.modules`; the token names the
+   * first of them). Switch it on, or settle with `nothingDoneEarlier`.
+   */
+  RETURN_EARLIER_ATTEMPT_UNKNOWN: 'RETURN_EARLIER_ATTEMPT_UNKNOWN',
+  /**
+   * 409 — issue #2903: what the operator states about the case's refund is not
+   * taken. That it was not made: the provider reported refunds that may be it
+   * (`partly_reported`, with `amount`, `reported`, `currency`), its corrective
+   * invoice was issued (`corrected`), or `invoices` is switched off
+   * (`invoices_off`). That it was made: no refund of the case is waiting for an
+   * answer (`none_unconfirmed`), or its date is in the future (`future_date`).
+   */
+  RETURN_REFUND_STATEMENT_REFUSED: 'RETURN_REFUND_STATEMENT_REFUSED',
+  /**
+   * Issue #3412 — the settlement cannot be finished without its corrective
+   * invoice, or no document can replace the correction. `details.code`:
+   * `not_started`, `correction_possible`, `money_not_moved`, `future_date` or
+   * `not_to_issue`.
+   */
+  RETURN_CORRECTION_WAIVER_REFUSED: 'RETURN_CORRECTION_WAIVER_REFUSED',
+  /**
+   * 422 — issue #3395: the request expects a refund to pay out another amount
+   * than the customer has paid of the return's value. The rest of it lowers what
+   * is still owed for the order on a credit limit. `requested`, `payable`,
+   * `lowered`, `currency`.
+   */
+  RETURN_PAYOUT_MISMATCH: 'RETURN_PAYOUT_MISMATCH',
+  /**
    * 409 — issue #2787: the case's correction cannot be issued by the platform,
    * because the order's VAT invoice was issued before 0.117.0 without the line
    * it would correct; it needs a manual correction (`details.returnCaseId`,
@@ -767,6 +833,8 @@ export const ERROR_CODES = {
   RELATED_PAYER_REQUEST_LIMIT: 'RELATED_PAYER_REQUEST_LIMIT',
   /** 409 — the request was already decided, or decided concurrently (FR-045). */
   RELATED_PAYER_REQUEST_DECIDED: 'RELATED_PAYER_REQUEST_DECIDED',
+  /** 422 — the request or invitation names the sender's own tax ID. */
+  RELATED_PAYER_OWN_TAX_ID: 'RELATED_PAYER_OWN_TAX_ID',
   /**
    * 422 — issue #3292: a payer request or an invitation names a Polish tax ID whose last digit does
    * not match the other nine. Checked from what was sent alone, before the daily limit and the tax-ID
@@ -808,6 +876,12 @@ export const ERROR_CODES = {
   NEWSLETTER_CAMPAIGN_NOT_EDITABLE: 'NEWSLETTER_CAMPAIGN_NOT_EDITABLE',
   /** 422 — only a draft or scheduled campaign can be cancelled (`details.campaignId`, `status`). */
   NEWSLETTER_CAMPAIGN_NOT_CANCELLABLE: 'NEWSLETTER_CAMPAIGN_NOT_CANCELLABLE',
+  /** 422 — only a draft or scheduled campaign can be sent or scheduled (`details.campaignId`, `status`). */
+  NEWSLETTER_CAMPAIGN_NOT_SENDABLE: 'NEWSLETTER_CAMPAIGN_NOT_SENDABLE',
+  /** 422 — the campaign's channel filter asks for a sales channel that was deleted or is switched off (`details.campaignId`, `salesChannelId`). */
+  NEWSLETTER_CAMPAIGN_CHANNEL_UNAVAILABLE: 'NEWSLETTER_CAMPAIGN_CHANNEL_UNAVAILABLE',
+  /** 422 — no active subscriber passes the campaign's audience filters (`details.campaignId`). */
+  NEWSLETTER_CAMPAIGN_AUDIENCE_EMPTY: 'NEWSLETTER_CAMPAIGN_AUDIENCE_EMPTY',
   /** 422 — a campaign cannot be sent while no sending provider is configured. */
   NEWSLETTER_PROVIDER_NOT_CONFIGURED: 'NEWSLETTER_PROVIDER_NOT_CONFIGURED',
   /** 409 — a custom field with this key already exists (`details.key`). */
@@ -1522,6 +1596,8 @@ export const ERROR_CODES = {
   PRICE_BOOK_BASE_PRICE_REQUIRED: 'PRICE_BOOK_BASE_PRICE_REQUIRED',
   /** 400 — a base book is channel-independent and takes no channel set (`details.priceBookId`, `currency`). */
   PRICE_BOOK_BASE_HAS_NO_CHANNELS: 'PRICE_BOOK_BASE_HAS_NO_CHANNELS',
+  /** A saved view of the price-book list named as one its owner already has, case-insensitively (#408). */
+  PRICE_BOOK_SAVED_VIEW_NAME_TAKEN: 'PRICE_BOOK_SAVED_VIEW_NAME_TAKEN',
   /** Feature 160 — the precedence is read-only until the change flow ships (FR-023). */
   PRECEDENCE_CHANGE_UNAVAILABLE: 'PRECEDENCE_CHANGE_UNAVAILABLE',
 

@@ -59,6 +59,7 @@ rozwinięcie dawnego cennika, dlatego tabele zachowały stare nazwy.
 | `price_profiles`, `price_profile_prices`, `price_profile_stale_products` | Powierzchnia cen i jej znaczniki odświeżenia (niżej). |
 | `price_display_mode_overrides` | Tryby prezentacji dla organizacji, kategorii i produktu. |
 | `price_list_value_changes`, `price_list_row_value_changes` | Własna historia zmian cen cennika (zgłoszenie #470): jeden wiersz na każde polecenie, które zmieniło wartości — akcja, autor, czas, zmienione wartości nagłówka i liczba linii — i jedna linia na każdy wiersz ceny, który dodało, zmieniło lub usunęło, z wyborem wiersza, jego przedziałem ilości i obiema stronami ceny. Obie są `@RuleScoped` jak cennik i usuwane kaskadowo razem z nim, więc usunięcie cennika usuwa jego historię. Zapisuje je każde polecenie cennika, które zmienia wartości, we własnej transakcji; API administracyjne je odczytuje (*Historia cen*, niżej). |
+| `price_book_list_saved_views` | Zapisane widoki listy cenników (zgłoszenie #408): właściciel, `name` (niepowtarzalna u właściciela, bez względu na wielkość liter), `shared`, `filters`. Własny wiersz administratora, `@GlobalEntity`; zawiera wartości filtrów, a nie cenniki. |
 | `cart_items.price_source` (`carts`), `order_items.price_source` (`orders`) | Który krok wycenił pozycję: `agreed`, `base`, `catalogue`, `buyer`, `sale`; `null` dla pozycji wycenionej przed tym wydaniem. |
 
 Produkt nie ma własnej ceny: cena produktu to jego wiersze w cenniku cen bazowych każdej waluty. Pola
@@ -195,7 +196,7 @@ jednym wywołaniu i tylko wtedy, gdy potrzebuje ich któryś wiersz:
 | `resolveLinePrices` | wiele pozycji, każda przy własnej ilości i wariancie (koszyk, kontrola przy składaniu zamówienia, ceny referencyjne zapytań, podgląd zamówienia w panelu, zewnętrzne przyjmowanie zamówień, feedy, zewnętrzne API katalogu) | `Map<key, PricingLineResult \| null>` — `amount`, `currency`, `priceListId`, `isSale`, `source`, `compareAt`, `bracketStartQuantity` (ilość początkowa wiersza, który wycenił pozycję), `displayMode` |
 | `resolveEngine`, `resolveLinePrice` | jeden produkt albo pozycja | nakładki na partię jednoelementową; nigdy nie wywołuj ich w pętli |
 | `orderByUnitPrice`, `pricedProductIds`, `pageDisplayMode` | sortowanie i zakres cen (`ListingPriceOrderPort`) | obsługiwane z powierzchni cen |
-| `namedListPrices`, `namedListPublishability` | feed przypięty do jednego cennika | `namedListPrices`: wiersze cennika inne niż wiersze wariantów, przy ilości 1, liczone od ceny katalogowej kanału **bez przypiętego cennika**; produktów, których cennik nie wycenia, nie ma w odpowiedzi, a dopóki cennik nie jest publikowany, mapa jest pusta. `namedListPublishability`: czy jest publikowany teraz — `{ publishable: true }` albo `{ publishable: false, reason }` |
+| `namedListPrices`, `namedListPublishability` | feed przypięty do jednego cennika | `namedListPrices`: wiersze cennika przy ilości 1, liczone od ceny katalogowej kanału **bez przypiętego cennika**, pod identyfikatorem produktu, a dla wariantów podanych w `variantIds` pod identyfikatorem wariantu; tego, czego cennik nie wycenia, nie ma w odpowiedzi, a dopóki cennik nie jest publikowany, mapa jest pusta. `namedListPublishability`: czy jest publikowany teraz — `{ publishable: true }` albo `{ publishable: false, reason }` |
 | `listTierStarts` | drabina progów | ilości początkowe wierszy i progów bazowych, które mogą dotyczyć `(product, variant?, currency)` |
 
 **Tryb prezentacji `none` wstrzymuje każdą kwotę — w tym module** (zgłoszenie #491). Gdy tryb
@@ -244,7 +245,7 @@ odmową `MODULE_DISABLED` przy wywołaniu, a nie odpowiedzią nieaktualnej insta
 | Konsument | Punkt wejścia |
 | --- | --- |
 | `catalog` — listy, strona produktu, produkty powiązane, karty na stronie głównej | `resolveListingPrices` / `resolveListingPriceDetails`; odpowiedź niosą `ProductSummary.price` i `ProductSummary.resolvedPrice` |
-| `catalog` — sortowanie i zakres cen (`?sort=price`, `?sort=-price`, `minPrice`, `maxPrice`) | `orderByUnitPrice`, `pricedProductIds` |
+| `catalog` — sortowanie i zakres cen (`?sort=price`, `?sort=-price`, `minPrice`, `maxPrice`) | `orderByUnitPrice`, `pricedProductIds`, `productPricedWithinCondition` |
 | `catalog` — zewnętrzne API katalogu | `resolveLinePrices`; drabina progów przez `listTierStarts` |
 | `search` — wyniki i podpowiedzi | `resolveListingPriceDetails` (indeks Meilisearch nie zawiera ceny) |
 | `comparisons` | `resolveListingPrices` |
@@ -312,6 +313,26 @@ wstępnie wyliczoną **powierzchnię cen**.
 - Strona kupującego to **scalenie dwóch strumieni**: wiersze profilu kupującego, potem wiersze
   profilu dla wszystkich bez produktów, które ma pierwszy strumień — dwa strumienie w porządku
   indeksu niezależnie od liczby cenników.
+- Zapisane ceny są cenami netto. **Gdy sklep pokazuje ceny brutto przy kilku stawkach VAT**, `catalog`
+  podaje w `orderByUnitPrice` pole `gross` ze stawką każdego typu produktu, a strona jest uporządkowana
+  według dokładnego `netto × (1 + stawka)`, przed zaokrągleniem. Każdy wiersz przechowuje typ swojego
+  produktu (`price_profile_prices.product_type`): przy jednej stawce porządek netto jest porządkiem
+  brutto, więc każdy typ jest czytany osobno przez indeks, a odczyty są scalane. Profil, którego wiersze
+  powstały, zanim zapisywano typ (`price_profiles.product_types_stored` ma wartość false), odpowiada
+  w porządku netto, dopóki worker go nie przebuduje, a przejście przez listę zachowuje porządek, w którym
+  się zaczęło. Typu produktu nie można zmienić przez API produktów. Moduł lub import, który sam zmienia
+  `products.type` w bazie, musi ogłosić dla tego produktu `product.updated.v1`: do tego czasu zapisany
+  wiersz ma stary typ i błędne jest tylko miejsce produktu w porządku, nigdy pokazana cena.
+- **Zakres cen w innym porządku**, jego suma i liczniki filtrów czytają te same wiersze przez
+  `productPricedWithinCondition`: warunek dotyczący jednego produktu, który `catalog` wstawia do
+  własnego zapytania obok swoich warunków widoczności. Do 1 000 pasujących produktów jest wymienianych
+  po identyfikatorach; większa ich liczba jest zbierana raz i sprawdzana w pamięci, więc szybkość
+  zapytania nie zależy od szacunku planisty, ile produktów pasuje. Własne wiersze
+  kupującego mają pierwszeństwo przed wierszami dla wszystkich. Dopóki powierzchnia kupującego nie
+  jest zbudowana, odpowiedzią jest `null`, a lista jest przechodzona według bieżących cen;
+  powierzchnia dla wszystkich jej nie zastępuje, bo pominęłaby produkty, które do zakresu wprowadza
+  własna cena kupującego. Produkt ukryty przed chwilą trybem wyświetlania `none` jest pomijany, zanim
+  worker odświeży jego wiersz, więc nie pokazuje go żadna suma ani licznik.
 - **Żadne żądanie nie buduje powierzchni.** Zapis oznacza to, co przesunął, a oznaczony profil nadal
   podaje swoje wiersze, dopóki worker ich nie odświeży w jednej transakcji. Profil nigdy niezbudowany jest rejestrowany, jego budowa jest zlecana, a żądanie dostaje odpowiedź
   od razu: zawężenie do najwyżej 5 000 produktów (kategoria, wynik wyszukiwania) jest porządkowane na
@@ -476,6 +497,7 @@ zapisuje jego wartość.
 | Metoda i ścieżka | Do czego służy |
 | --- | --- |
 | `GET /` | Lista cenników: `type`, `status`, `currency`, `channelId`, `audienceKind`, `memberId`, `search`, `page`, `pageSize`; z `productId` (i `variantId`) tylko cenniki z wierszem wskazującym go bezpośrednio, każdy z `matches`. `meta.creatableAudienceKinds` mówi, jakiego rodzaju cenniki wywołujący może tworzyć. |
+| `GET`, `POST /list-views`; `PATCH`, `DELETE /list-views/:id` | Zapisane widoki listy, na uprawnieniu `price_lists:read`: twoje własne i każdy udostępniony. Widok to `{ name, shared, filters }`; `filters` zawiera parametry adresu listy. |
 | `POST /` | Utworzenie szkicu: `name`, `type`, `currencyCode`, `channelIds`, `audience { kind, memberIds }`, `priority`, `startsAt`, `endsAt`. |
 | `GET /:id` | Jeden cennik: nagłówek, `channels[]` z `dormant`, odbiorcy, `version`, `everActivated`, `rowCount`, `tierStarts`, `writable`. |
 | `PATCH /:id` | Nazwa, priorytet, daty, kanały, odbiorcy — z `expectedVersion` w treści albo nagłówkiem `If-Match`. Nie waluta ani typ; rodzaj odbiorców tylko przed pierwszą aktywacją; nic w cenniku cen bazowych. |
@@ -538,6 +560,7 @@ nagłówka zawierają identyfikatory. Historia zaczyna się od wydania, które p
 | `PRECEDENCE_CHANGE_UNAVAILABLE` | 409 | każdy zapis pod `…/precedence` |
 | `PRICE_BOOK_BASE_PRICE_REQUIRED` | 400 | zapis cen bazowych, który zachowuje procentową lub kwotową korektę wariantu, ale zostawia produkt bez własnej ceny bazowej w tej walucie (`details.productId`, `currency` i tablica `issues`) |
 | `PRICE_BOOK_BASE_HAS_NO_CHANNELS` | 400 | zbiór kanałów zapisywany dla cennika cen bazowych, który obowiązuje we wszystkich kanałach (`details.priceBookId`, `currency`) |
+| `PRICE_BOOK_SAVED_VIEW_NAME_TAKEN` | 409 | zapisany widok listy cenników o nazwie, którą jego właściciel już ma |
 
 Odrzucona partia wymienia **każdy** błędny wiersz w `details.errors: [{ index?, rowId?, field, code,
 reason, message }]` — `index` to pozycja wiersza w `upsert`, `rowId` — zapisany wiersz. `reason` to

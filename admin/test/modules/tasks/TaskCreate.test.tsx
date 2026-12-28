@@ -15,6 +15,7 @@ import { ME_ID, core, en, renderTasks, taskDetail } from './tasks-fixtures';
  */
 
 const postSpy = vi.fn();
+const getSpy = vi.fn();
 
 vi.mock('@endora-commerce/admin-kit/lib', async () => {
   const actual = await vi.importActual<typeof import('@endora-commerce/admin-kit/lib')>(
@@ -23,7 +24,7 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
   return {
     ...actual,
     apiClient: {
-      get: vi.fn(() => Promise.resolve({ data: [] })),
+      get: (...args: unknown[]) => getSpy(...args),
       post: (...args: unknown[]) => postSpy(...args),
       put: vi.fn(),
       patch: vi.fn(),
@@ -48,6 +49,8 @@ const { TaskCreate } = await import('../../../../packages/modules/tasks/src/admi
 beforeEach(() => {
   setMobileViewport(false);
   postSpy.mockReset();
+  getSpy.mockReset();
+  getSpy.mockResolvedValue({ data: [] });
 });
 
 function renderPage(): void {
@@ -122,6 +125,39 @@ describe('TaskCreate', () => {
     );
     expect(await screen.findByText(en(sentence))).toBeTruthy();
     expect(screen.queryByText(en('create.description'))).toBeNull();
+  });
+
+  describe('names the record it is opened from to who may see it (#512)', () => {
+    const RECORD = '0f8d6c3e-1b2a-4c5d-8e9f-0a1b2c3d4e5f';
+    const CASES = [
+      [`link=order:${RECORD}`, `/api/v1/admin/tasks/lookups/records?kind=order&id=${RECORD}`, 'create.link.order'],
+      [
+        `context=project:${RECORD}`,
+        `/api/v1/admin/tasks/lookups/context-filters?contextType=project&contextId=${RECORD}`,
+        'create.context',
+      ],
+    ] as const;
+    const open = (query: string, answer: (path: string) => Promise<unknown> | null): ReturnType<typeof renderTasks> => {
+      getSpy.mockImplementation((path: string) => answer(path) ?? Promise.resolve({ data: [] }));
+      return renderTasks(<TaskCreate />, { path: `/tasks/new?${query}`, pattern: '/tasks/new' });
+    };
+
+    it.each(CASES)('by `?%s`', async (query, path, sentence) => {
+      const named = { id: RECORD, label: 'NR-1042', contextType: 'project', contextId: RECORD, description: '', groups: [] };
+      open(query, (asked) => (asked === path ? Promise.resolve({ data: [named] }) : null));
+      expect(await screen.findByText(en(`${sentence}.named`, { record: 'NR-1042' }))).toBeTruthy();
+      expect(screen.queryByText(en(sentence))).toBeNull();
+    });
+
+    it.each(CASES)('and says no more than before of one it may not see, or that cannot be read: `?%s`', async (query, path, sentence) => {
+      for (const answer of [(): Promise<unknown> => Promise.resolve({ data: [] }), (): Promise<unknown> => Promise.reject(new Error('down'))]) {
+        const { unmount } = open(query, (asked) => (asked === path ? answer() : null));
+        await waitFor(() => expect(getSpy).toHaveBeenCalledWith(path));
+        expect(await screen.findByText(en(sentence))).toBeTruthy();
+        unmount();
+        getSpy.mockClear();
+      }
+    });
   });
 
   describe('opened from a record with a way back (`?link=` / `?context=` and `?returnTo=`)', () => {

@@ -1,5 +1,5 @@
 import { Suspense, lazy, useEffect, useMemo, useState, type ComponentType, type ReactNode } from 'react';
-import type { AdminModulePresenceResponse } from '@endora-commerce/contracts';
+import { supportedLanguageOf, type AdminModulePresenceResponse } from '@endora-commerce/contracts';
 import { Navigate, Route, Routes, useSearchParams } from 'react-router-dom';
 import { AppShell } from './components/AppShell.js';
 import { LoginPage } from './components/LoginPage.js';
@@ -20,7 +20,7 @@ import {
   useTranslationContext,
   AppLanguageContext,
 } from '@endora-commerce/admin-kit/i18n';
-import { appBootstrapCopy } from './i18n/preauth-login-copy.js';
+import { PREAUTH_LANGUAGE, appBootstrapCopy } from './i18n/preauth-login-copy.js';
 import { adminBootLabel } from './i18n/admin-boot-copy.js';
 import { AdminBootSkeleton } from './components/AdminBootSkeleton.js';
 import { AdminActionsProvider } from './lib/admin-actions/AdminActionsProvider.js';
@@ -31,7 +31,9 @@ import {
   type AdminRegistryEntry,
 } from './lib/module-registry/index.js';
 import type { Bundle, TranslationLanguage } from '@endora-commerce/admin-kit/i18n';
+import { useDocumentLanguage } from './lib/use-document-language.js';
 import { useReportNotFound } from './lib/not-found-context.js';
+import { permissionLabel } from './lib/permission-label.js';
 import { HomePage } from './modules/home/HomePage.js';
 import { ModulesPage as PlatformModulesPage } from './modules/platform/ModulesPage.js';
 import { ApiDescriptionPage } from './modules/platform/ApiDescriptionPage.js';
@@ -46,6 +48,33 @@ function NotFoundPage(): ReactNode {
   return (
     <div className="rounded-md border border-amber-500/40 bg-amber-50 p-4 text-amber-900">
       {t('app.notFound')}
+    </div>
+  );
+}
+
+/**
+ * A screen that exists and whose module is on, but which the operator's role may not open
+ * (issue #3555). It names the permission the screen's route enforces, by the label the role
+ * editor shows, so the operator knows what to ask for instead of looking for a typo in the
+ * address; where any one of several codes opens it, it names each. Telling "hidden" from
+ * "unknown" is fine for a signed-in operator: the names of screens are not secret from them.
+ *
+ * Like "not found", the screen is not shown, so the breadcrumb must not name it (issue #3214).
+ */
+function NoAccessPage({ requirement }: { requirement: PermissionRequirement }): ReactNode {
+  const t = useTranslation('core');
+  const { language, bundle, fallbackBundle } = useTranslationContext();
+  useReportNotFound();
+  const codes = typeof requirement === 'string' ? [requirement] : [...requirement];
+  const labels = codes.map((code) => permissionLabel({ code, language, bundle, fallbackBundle }));
+  return (
+    <div role="alert" className="rounded-md border border-amber-500/40 bg-amber-50 p-4 text-amber-900">
+      <p>
+        {labels.length === 1
+          ? t('app.noAccess.one', { permission: labels[0]! })
+          : t('app.noAccess.anyOf', { permissions: labels.join(', ') })}
+      </p>
+      <p className="mt-1">{t('app.noAccess.ask')}</p>
     </div>
   );
 }
@@ -75,11 +104,12 @@ function SignedInLoginRedirect(): ReactNode {
  * own screen would be a fourth answer, in a package, where nothing could see it
  * drift.
  *
- * A hidden route renders the admin's own not-found treatment rather than a
- * blank frame: an operator following a stale deep-link into a module their role
- * cannot open, or into one that is switched off, gets the same answer as any
- * other unknown path — which is what the surface is already telling them by not
- * listing it.
+ * A route of a module that is switched off or not installed renders the
+ * admin's own not-found treatment, the same answer as any other unknown path:
+ * a module that is off behaves as if never installed (principle XVII). A route
+ * whose module is on but whose permission the role lacks says so instead, and
+ * names the permission (issue #3555) — before, it read as "not found" too, and
+ * the operator looked for a typo rather than asking for the permission.
  */
 function ModuleRoute({
   module,
@@ -105,7 +135,12 @@ function ModuleRoute({
     module,
     ...(requiredPermission === undefined ? {} : { requiredPermission }),
   };
-  if (!isVisible(surface)) return <NotFoundPage />;
+  if (!isVisible(surface)) {
+    // Whether the screen would open with the permission: the module is on. Only then is the
+    // permission the reason, and only then may the answer differ from an unknown address.
+    const presentWithoutPermission = requiredPermission !== undefined && isVisible({ module });
+    return presentWithoutPermission ? <NoAccessPage requirement={requiredPermission} /> : <NotFoundPage />;
+  }
   return (
     <Suspense fallback={<ModuleScreenFallback />}>
       <Screen />
@@ -144,12 +179,17 @@ function BootGate({
   language: TranslationLanguage;
   children: ReactNode;
 }): ReactNode {
-  const { ready: translationsReady } = useTranslationContext();
+  const { ready: translationsReady, shownLanguage } = useTranslationContext();
   const { isLoading, modules, error } = useModulePresence();
   // "Still on the first request": a refresh keeps the rows it already has, so
   // an empty projection that is loading without an error can only be the boot.
   const presenceBooting = isLoading && modules.length === 0 && error === null;
-  if (!translationsReady || presenceBooting) {
+  const booting = !translationsReady || presenceBooting;
+  // The language of what is on screen: the skeleton's one line exists in the
+  // shipped languages only, and the panel's texts are those of the bundle that
+  // landed — not yet the new language while a flip is still fetching.
+  useDocumentLanguage(booting ? supportedLanguageOf(language) : (shownLanguage ?? language));
+  if (booting) {
     return <AdminBootSkeleton label={adminBootLabel(language)} />;
   }
   return children;
@@ -232,6 +272,10 @@ export function App({ contributions, modulePresence, translations }: AppProps): 
     // `language` change would clobber the user's in-session override.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionLanguage]);
+
+  // The screens before a session say their own language; the signed-in tree
+  // answers for itself in `BootGate`.
+  useDocumentLanguage(status === 'authenticated' ? null : PREAUTH_LANGUAGE);
 
   if (status === 'loading') {
     // The same frame the boot gate below holds, so the page does not change

@@ -2,14 +2,11 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type Componen
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { AlertTriangle, BookOpen, Plus, RotateCcw, Settings, X } from 'lucide-react';
 import type {
-  PriceBookAudienceKind,
   PriceBookListResponse,
-  PriceBookStatus,
   PriceBookSummary,
   PriceBookTargetCurrency,
   PriceBookTargetCustomerGroup,
   PriceBookTargetSalesChannel,
-  PriceBookType,
 } from '@endora-commerce/contracts';
 import {
   ListPage,
@@ -19,12 +16,16 @@ import {
   RowActionMenu,
   RowActionMenuItem,
   RowActionMenuSeparator,
+  SavedViewsControl,
   type ListPageLoad,
   type ResponsiveColumn,
+  type SavedViewState,
 } from '@endora-commerce/admin-kit/components';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { useAuth, usePageSizePreference, type PageSizeOption } from '@endora-commerce/admin-kit/lib';
 import {
+  Alert,
+  AlertDescription,
   Badge,
   Button,
   Combobox,
@@ -37,14 +38,23 @@ import {
 import { DeleteBookDialog } from '../components/DeleteBookDialog.js';
 import { errorMessage } from '../lib/api-errors.js';
 import { AUDIENCE_KINDS, BOOK_STATUSES, BOOK_TYPES, audienceLabel, statusLabel, typeLabel } from '../lib/book-labels.js';
+import {
+  FILTER_KEYS,
+  fromSavedFilters,
+  isAudienceKind,
+  isBookStatus,
+  isBookType,
+  toSavedFilters,
+} from '../lib/list-filters.js';
 import { useLocalizedName } from '../lib/localized-name.js';
 import { usePriceBooksApi } from '../lib/use-price-books-api.js';
 
 /**
  * The price-book list (feature 161, US1 — FR-001, FR-005, FR-032, FR-034).
  *
- * **Filters live in the URL** (OQ-2 = B; saved views are issue #408): a
- * filtered list is a link an operator can share or bookmark. Every filter is
+ * **Filters live in the URL** (OQ-2 = B): a filtered list is a link an
+ * operator can share or bookmark, and what a saved view stores (issue #408).
+ * The address alone decides what is listed: a view is applied only when chosen. Every filter is
  * written with `replace`, so the history holds the addresses an operator
  * opened rather than one per keystroke.
  *
@@ -60,10 +70,8 @@ import { usePriceBooksApi } from '../lib/use-price-books-api.js';
 /** `GET …/price-books` pages at most 200; the kit's 500 option falls back to 100. */
 const MAX_PAGE_SIZE = 200;
 
-const FILTER_KEYS = ['search', 'type', 'status', 'currency', 'channelId', 'audienceKind', 'memberId'] as const;
-
-const isOneOf = <T extends string>(values: readonly T[], value: string | null): value is T =>
-  value !== null && (values as readonly string[]).includes(value);
+/** The list's saved views (issue #408). */
+const VIEWS_ENDPOINT = '/api/v1/admin/price-books/list-views';
 
 type ListState =
   | { readonly kind: 'loading' }
@@ -102,6 +110,8 @@ export function PriceBooksPage(): ReactNode {
   const [currencies, setCurrencies] = useState<PriceBookTargetCurrency[]>([]);
   const [channels, setChannels] = useState<PriceBookTargetSalesChannel[]>([]);
   const [groups, setGroups] = useState<PriceBookTargetCustomerGroup[]>([]);
+  /** A failure to read the saved views; the control's dialogs keep their own. */
+  const [viewsError, setViewsError] = useState<string | null>(null);
 
   /** Write filters to the URL (`null` removes one) and go back to the first page. */
   const setFilter = useCallback(
@@ -134,11 +144,11 @@ export function PriceBooksPage(): ReactNode {
     setState({ kind: 'loading' });
     api
       .list({
-        ...(isOneOf(BOOK_TYPES, type) ? { type: [type as PriceBookType] } : {}),
-        ...(isOneOf(BOOK_STATUSES, status) ? { status: [status as PriceBookStatus] } : {}),
+        ...(type && isBookType(type) ? { type: [type] } : {}),
+        ...(status && isBookStatus(status) ? { status: [status] } : {}),
         ...(currency ? { currency } : {}),
         ...(channelId ? { channelId } : {}),
-        ...(isOneOf(AUDIENCE_KINDS, audienceKind) ? { audienceKind: audienceKind as PriceBookAudienceKind } : {}),
+        ...(audienceKind && isAudienceKind(audienceKind) ? { audienceKind } : {}),
         ...(memberId ? { memberId } : {}),
         ...(search ? { search } : {}),
         page,
@@ -233,6 +243,16 @@ export function PriceBooksPage(): ReactNode {
     setParams(new URLSearchParams(), { replace: true });
   };
 
+  /** What *Save view* stores: the filters in the address. */
+  const savedState = useMemo<SavedViewState>(() => ({ filters: toSavedFilters(params) }), [params]);
+
+  /** A chosen view replaces every filter, the search included; what the list no longer takes is dropped. */
+  const applyView = (view: SavedViewState): void => {
+    const next = fromSavedFilters(view.filters);
+    setSearchText(next.get('search') ?? '');
+    setParams(next, { replace: true });
+  };
+
   const total = answer?.meta.totalCount ?? 0;
 
   const listLoad: ListPageLoad =
@@ -280,6 +300,15 @@ export function PriceBooksPage(): ReactNode {
         }
         toolbar={
           <ListFilters
+            views={
+              <SavedViewsControl
+                endpoint={VIEWS_ENDPOINT}
+                current={savedState}
+                onApply={applyView}
+                onError={setViewsError}
+              />
+            }
+            viewsError={viewsError}
             search={searchText}
             onSearch={setSearchText}
             searchRef={searchRef}
@@ -400,6 +429,9 @@ function ListFilters(props: {
   readonly filtered: boolean;
   /** How many folded filters are in use. */
   readonly foldedCount: number;
+  /** The saved-views control, after the filters in view. */
+  readonly views: ReactNode;
+  readonly viewsError: string | null;
   /** The search box, so a screen can return focus to it (after *Clear filters*, WCAG 2.4.3). */
   // Typed off the kit's search box, whose React types this package does not share.
   readonly searchRef?: ComponentProps<typeof ListToolbarSearch>['ref'];
@@ -457,71 +489,78 @@ function ListFilters(props: {
   );
 
   return (
-    <ListToolbar
-      className="min-w-0 flex-1"
-      label={t('priceBooks.list.filters.label')}
-      search={
-        <ListToolbarSearch
-          ref={props.searchRef}
-          label={t('priceBooks.list.filters.search')}
-          value={props.search}
-          onValueChange={props.onSearch}
-        />
-      }
-      filters={
-        <>
-          {primary(
-            'type',
-            t('priceBooks.list.filters.type'),
-            t('priceBooks.list.filters.anyType'),
-            props.type,
-            BOOK_TYPES.map((v) => ({ value: v, label: typeLabel(t, v) })),
-          )}
-          {primary(
-            'status',
-            t('priceBooks.list.filters.status'),
-            t('priceBooks.list.filters.anyStatus'),
-            props.status,
-            BOOK_STATUSES.map((v) => ({ value: v, label: statusLabel(t, v) })),
-          )}
-          {primary(
-            'currency',
-            t('priceBooks.list.filters.currency'),
-            t('priceBooks.list.filters.anyCurrency'),
-            props.currency,
-            props.currencies.map((c) => ({ value: c.code, label: c.code })),
-          )}
-        </>
-      }
-      moreFilters={
-        <>
-          {folded('channelId', t('priceBooks.list.filters.channel'), props.channelId, props.channels.map((c) => ({ value: c.id, label: c.name })))}
-          {folded(
-            'audienceKind',
-            t('priceBooks.list.filters.audience'),
-            props.audienceKind,
-            AUDIENCE_KINDS.map((v) => ({ value: v, label: audienceLabel(t, v) })),
-            { memberId: null },
-          )}
-          {props.audienceKind === 'customer_groups'
-            ? folded(
-                'memberId',
-                t('priceBooks.list.filters.member'),
-                props.memberId,
-                props.groups.map((g) => ({ value: g.id, label: g.name })),
-              )
-            : null}
-          {props.audienceKind === 'organizations' ? (
-            <OrganizationMemberFilter memberId={props.memberId} onChange={(id): void => props.onFilter({ memberId: id })} />
-          ) : null}
-        </>
-      }
-      moreFiltersActiveCount={props.foldedCount}
-      // A shared or bookmarked address shows what narrows it.
-      defaultMoreFiltersOpen={props.foldedCount > 0}
-      filtersActive={props.filtered}
-      onClearFilters={props.onClear}
-    />
+    <div className="min-w-0 flex-1 space-y-3">
+      {props.viewsError ? (
+        <Alert variant="destructive">
+          <AlertDescription>{props.viewsError}</AlertDescription>
+        </Alert>
+      ) : null}
+      <ListToolbar
+        label={t('priceBooks.list.filters.label')}
+        search={
+          <ListToolbarSearch
+            ref={props.searchRef}
+            label={t('priceBooks.list.filters.search')}
+            value={props.search}
+            onValueChange={props.onSearch}
+          />
+        }
+        filters={
+          <>
+            {primary(
+              'type',
+              t('priceBooks.list.filters.type'),
+              t('priceBooks.list.filters.anyType'),
+              props.type,
+              BOOK_TYPES.map((v) => ({ value: v, label: typeLabel(t, v) })),
+            )}
+            {primary(
+              'status',
+              t('priceBooks.list.filters.status'),
+              t('priceBooks.list.filters.anyStatus'),
+              props.status,
+              BOOK_STATUSES.map((v) => ({ value: v, label: statusLabel(t, v) })),
+            )}
+            {primary(
+              'currency',
+              t('priceBooks.list.filters.currency'),
+              t('priceBooks.list.filters.anyCurrency'),
+              props.currency,
+              props.currencies.map((c) => ({ value: c.code, label: c.code })),
+            )}
+            {props.views}
+          </>
+        }
+        moreFilters={
+          <>
+            {folded('channelId', t('priceBooks.list.filters.channel'), props.channelId, props.channels.map((c) => ({ value: c.id, label: c.name })))}
+            {folded(
+              'audienceKind',
+              t('priceBooks.list.filters.audience'),
+              props.audienceKind,
+              AUDIENCE_KINDS.map((v) => ({ value: v, label: audienceLabel(t, v) })),
+              { memberId: null },
+            )}
+            {props.audienceKind === 'customer_groups'
+              ? folded(
+                  'memberId',
+                  t('priceBooks.list.filters.member'),
+                  props.memberId,
+                  props.groups.map((g) => ({ value: g.id, label: g.name })),
+                )
+              : null}
+            {props.audienceKind === 'organizations' ? (
+              <OrganizationMemberFilter memberId={props.memberId} onChange={(id): void => props.onFilter({ memberId: id })} />
+            ) : null}
+          </>
+        }
+        moreFiltersActiveCount={props.foldedCount}
+        // A shared or bookmarked address shows what narrows it.
+        defaultMoreFiltersOpen={props.foldedCount > 0}
+        filtersActive={props.filtered}
+        onClearFilters={props.onClear}
+      />
+    </div>
   );
 }
 

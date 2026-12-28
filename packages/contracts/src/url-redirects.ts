@@ -339,10 +339,10 @@ export const urlRedirectValidateResponseSchema = z.object({
 export type UrlRedirectValidateResponse = z.infer<typeof urlRedirectValidateResponseSchema>;
 
 /**
- * On `dropped_loop`: the other rules of the loop, by their source as written and their language, as
- * the rules are stored now (#3280). Empty for a rule that leads back to itself; absent when unknown.
+ * On `dropped_loop`: the other rules of the loop, by id, source as written and language, as the rules
+ * are stored now (#3280). Empty for a rule that leads back to itself; absent when unknown.
  */
-const loopWithSchema = z.array(z.object({ source: z.string(), languageCode: z.string().nullable() }));
+const loopWithSchema = z.array(z.object({ id: uuidSchema, source: z.string(), languageCode: z.string().nullable() }));
 
 /** A rule as the admin API answers it (`urlRedirectRuleSchema`). */
 export const urlRedirectRuleSchema = z.object({

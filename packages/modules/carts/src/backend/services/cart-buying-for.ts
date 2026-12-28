@@ -9,8 +9,9 @@ import type {
 } from '@endora-commerce/contracts';
 import { Cart } from '../entities/cart.entity.js';
 import { CartItem } from '../entities/cart-item.entity.js';
-import { agreementOf, type CartLinePricing } from './cart-line-pricing.js';
+import { agreementOf, storeLinePrices, type CartLinePricing, type StoredLinePrices } from './cart-line-pricing.js';
 import { approvedContentsFingerprint } from './cart-approval-contents.js';
+import { CartNoLongerOpen } from '../commands/cart-line.commands.js';
 import type { CartApprovalService } from './cart-approval-service.js';
 
 export interface CartBuyingForDeps {
@@ -22,10 +23,10 @@ export interface CartBuyingForDeps {
   /** Drops the cart's recompute cache, so the next read prices in the new context. */
   readonly invalidate: (cartId: string) => Promise<void>;
   /**
-   * The approval re-arm a change of payer or of line prices stages beside the change: the payer
-   * and the prices are part of what an approval covers. Absent, no approval is touched.
+   * Writes a change of payer or of line prices together with the approval re-arm it causes: the
+   * payer and the prices are part of what an approval covers. Absent, no approval is touched.
    */
-  readonly approval?: Pick<CartApprovalService, 'reArmWithin'>;
+  readonly approval?: Pick<CartApprovalService, 'writeContents'>;
 }
 
 /**
@@ -38,7 +39,7 @@ export interface CartBuyingForDeps {
  * group never reaches Y's prices. The display mode stays the buyer's (RP-14), which
  * `CartLinePricing.contextFor` carries.
  *
- * Not a Command: the choice is the buyer's ephemeral working state, as a quantity change is
+ * Not a Command, unless the cart is in approval: the choice is the buyer's ephemeral working state
  * (the `refreshLinePrices` precedent); the order records the terms it was placed on (FR-117).
  */
 export class CartBuyingForService {
@@ -50,9 +51,6 @@ export class CartBuyingForService {
     subject: PayerPolicySubject;
     payerOrganizationId: string | null;
   }): Promise<{ buyingFor: CartBuyingFor | null; repricing: CartRepricingSummary }> {
-    // command-coverage-ignore: the buyer's own ephemeral basket — whose terms price it and the
-    // derived line prices — the same class of working state as a quantity change; no order
-    // exists, and the order records the terms it was placed on (FR-117).
     let next: CartBuyingFor | null = null;
     if (input.payerOrganizationId !== null) {
       const policy = this.deps.policy();
@@ -64,16 +62,13 @@ export class CartBuyingForService {
     const em = this.deps.emFactory();
     const cart = await em.findOneOrFail(Cart, { id: input.cartId });
     const items = await em.find(CartItem, { cartId: cart.id });
-    const before = approvedContentsFingerprint(cart, items);
-    cart.buyingForOrganizationId = next?.organizationId ?? null;
-    cart.buyingForTerms = next?.terms ?? null;
-    const repricing = await this.#reprice(em, cart, items);
+    const payer: CartPayer = { buyingForOrganizationId: next?.organizationId ?? null, buyingForTerms: next?.terms ?? null };
+    const { summary: repricing, prices } = await this.#reprice(em, cart, payer, items);
     // A payer or a price that changed is a change of what an approval covers; choosing the payer
     // the cart already has, at the prices it already holds, is not.
-    if (approvedContentsFingerprint(cart, items) !== before) {
-      this.deps.approval?.reArmWithin(em, cart, { customerAccountId: input.subject.customerAccountId });
-    }
-    await em.flush();
+    const repriced = items.map((item) => ({ ...lineContents(item), ...prices.get(item.id) }));
+    const changed = approvedContentsFingerprint(payer, repriced) !== approvedContentsFingerprint(cart, items);
+    await this.#write(em, cart, items, { payer, prices }, changed ? input.subject.customerAccountId : null);
     await this.deps.invalidate(cart.id);
     // The promotions the switch adds and removes are the route's: the cart read's own answer
     // before and after (RP-19 b).
@@ -95,28 +90,38 @@ export class CartBuyingForService {
     approvalStatus: Cart['approvalStatus'];
     submittedForApprovalAt: Date | null;
   } | null> {
-    // command-coverage-ignore: drops the buyer's ephemeral basket back to its own prices on a
-    // read that found the payer unusable (FR-116) — derived working state, no domain decision.
     const em = this.deps.emFactory();
     const cart = await em.findOneOrFail(Cart, { id: input.cartId });
     const previous = cart.buyingForOrganizationId ?? null;
     if (previous === null) return null;
     const reason = await this.#unusableReason(input.subject, previous, cart.buyingForTerms ?? null);
     if (reason === null) return null;
-    cart.buyingForOrganizationId = null;
-    cart.buyingForTerms = null;
-    await this.#reprice(em, cart, await em.find(CartItem, { cartId: cart.id }));
+    const payer: CartPayer = { buyingForOrganizationId: null, buyingForTerms: null };
+    const items = await em.find(CartItem, { cartId: cart.id });
+    const { prices } = await this.#reprice(em, cart, payer, items);
     // The payer an approval covered is gone: the basket goes back to its approver, or a submitted
-    // one to its buyer, in the flush that writes the reset.
-    this.deps.approval?.reArmWithin(em, cart, { customerAccountId: input.subject.customerAccountId });
-    await em.flush();
+    // one to its buyer, in the transaction that writes the reset.
+    let written: Cart;
+    try {
+      written = await this.#write(em, cart, items, { payer, prices }, input.subject.customerAccountId);
+    } catch (err) {
+      // An order was placed from the basket meanwhile: this read has nothing left to reset.
+      if (err instanceof CartNoLongerOpen) return null;
+      throw err;
+    }
     await this.deps.invalidate(cart.id);
     return {
       reason,
       previousOrganizationId: previous,
-      approvalStatus: cart.approvalStatus,
-      submittedForApprovalAt: cart.submittedForApprovalAt ?? null,
+      approvalStatus: written.approvalStatus,
+      submittedForApprovalAt: written.submittedForApprovalAt ?? null,
     };
+  }
+
+  /** Whether the next {@link resetIfUnusable} would leave this cart's payer in place; writes nothing. */
+  async stillUsable(cart: Cart, subject: PayerPolicySubject): Promise<boolean> {
+    const payer = cart.buyingForOrganizationId ?? null;
+    return payer === null || (await this.#unusableReason(subject, payer, cart.buyingForTerms ?? null)) === null;
   }
 
   async #unusableReason(
@@ -139,14 +144,47 @@ export class CartBuyingForService {
   }
 
   /**
-   * Every stored line at the price of the cart's current context; the per-line summary
-   * (FR-113). Promotions are re-evaluated by the cart read that follows; the summary does not
+   * Stores the payer and the new line prices, with the approval re-arm they cause for
+   * `reArmFor` (`null`: the change is none an approval covers). On another manager than the one
+   * the prices were read on, the lines are read again there.
+   */
+  async #write(
+    em: EntityManager,
+    cart: Cart,
+    items: readonly CartItem[],
+    change: { payer: CartPayer; prices: StoredLinePrices },
+    reArmFor: string | null,
+  ): Promise<Cart> {
+    // command-coverage-ignore: the buyer's own ephemeral basket — whose terms price it and the
+    // derived line prices; no order exists, and the order records the terms it was placed on
+    // (FR-117). A cart in approval is written by a Command.
+    const write = async (target: EntityManager, row: Cart): Promise<void> => {
+      storeLinePrices(target === em ? items : await target.find(CartItem, { cartId: row.id }), change.prices);
+      row.buyingForOrganizationId = change.payer.buyingForOrganizationId;
+      row.buyingForTerms = change.payer.buyingForTerms;
+    };
+    if (this.deps.approval && reArmFor) return this.deps.approval.writeContents(em, cart, reArmFor, write);
+    await write(em, cart);
+    await em.flush();
+    return cart;
+  }
+
+  /**
+   * Every stored line at the price it has with `payer`, and the per-line summary (FR-113);
+   * writes nothing. Promotions are re-evaluated by the cart read that follows; the summary does not
    * name them yet (see `tasks.md`, Phase 4 notes).
    */
-  async #reprice(em: EntityManager, cart: Cart, items: readonly CartItem[]): Promise<CartRepricingSummary> {
-    const none = { lines: [], promotionsAdded: [], promotionsRemoved: [] };
-    if (items.length === 0 || !cart.salesChannelId) return none;
-    const payerTerms = cart.buyingForTerms === 'payer' ? (cart.buyingForOrganizationId ?? null) : null;
+  async #reprice(
+    em: EntityManager,
+    cart: Cart,
+    payer: CartPayer,
+    items: readonly CartItem[],
+  ): Promise<{ summary: CartRepricingSummary; prices: StoredLinePrices }> {
+    const prices = new Map<string, NonNullable<ReturnType<StoredLinePrices['get']>>>();
+    const lines: CartRepricingSummary['lines'] = [];
+    const repriced = { summary: { lines, promotionsAdded: [], promotionsRemoved: [] }, prices };
+    if (items.length === 0 || !cart.salesChannelId) return repriced;
+    const payerTerms = payer.buyingForTerms === 'payer' ? payer.buyingForOrganizationId : null;
     const ctx = await this.deps.linePricing.contextFor(em, {
       organizationId: cart.organizationId ?? null,
       signedIn: true,
@@ -166,7 +204,6 @@ export class CartBuyingForService {
           : [];
       }),
     );
-    const lines: CartRepricingSummary['lines'] = [];
     for (const item of items) {
       const before = { amount: Number(item.unitPrice), currency: item.currency };
       const answer = answers.get(item.id);
@@ -175,12 +212,26 @@ export class CartBuyingForService {
         lines.push({ lineId: item.id, before, after: null, unpriced: true });
         continue;
       }
-      // The buyer's ephemeral basket repriced in its new context.
-      item.unitPrice = answer.unitPrice;
-      item.currency = answer.currency;
-      item.priceSource = answer.priceSource ?? null;
+      prices.set(item.id, { unitPrice: answer.unitPrice, currency: answer.currency, priceSource: answer.priceSource ?? null });
       lines.push({ lineId: item.id, before, after: { amount: Number(answer.unitPrice), currency: answer.currency }, unpriced: false });
     }
-    return { lines, promotionsAdded: [], promotionsRemoved: [] };
+    return repriced;
   }
+}
+
+/** The payer a cart is bought for, as the two columns store it. */
+interface CartPayer {
+  readonly buyingForOrganizationId: string | null;
+  readonly buyingForTerms: 'buyer' | 'payer' | null;
+}
+
+/** The columns of a line an approval covers (`approvedContentsFingerprint`). */
+function lineContents(item: CartItem): Pick<CartItem, 'productId' | 'variantId' | 'quantity' | 'unitPrice' | 'currency'> {
+  return {
+    productId: item.productId,
+    variantId: item.variantId ?? null,
+    quantity: item.quantity,
+    unitPrice: item.unitPrice,
+    currency: item.currency,
+  };
 }

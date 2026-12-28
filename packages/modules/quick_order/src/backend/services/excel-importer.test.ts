@@ -44,5 +44,7 @@ describe('parseXlsxRows', () => {
     ]);
     const out = await parseXlsxRows(buffer);
     expect(out.headerOk).toBe(false);
+    // Issue #3414 — the first row is listed with the rest.
+    expect(out.rows.map((r) => [r.rowNumber, r.raw])).toEqual([[1, 'foo,bar'], [2, '1,2']]);
   });
 });

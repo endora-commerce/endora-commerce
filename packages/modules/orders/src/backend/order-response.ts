@@ -9,6 +9,7 @@ import type { Order } from './entities/order.entity.js';
 import { OrderStatus } from './entities/order-status.entity.js';
 import { OrderAppliedPromotion } from './entities/order-applied-promotion.entity.js';
 import { paymentSurchargeOf } from './payment-surcharge.js';
+import { orderAmountRows } from './services/order-money.js';
 import { loadArrangedOrderLines } from './services/order-line-order.js';
 
 /**
@@ -124,6 +125,8 @@ async function serializeShared(
       unitPrice: Number(it.unitPrice),
       taxRate: Number(it.taxRate),
       lineTotal: Number(it.lineTotal),
+      discountAmount: Number(it.discountAmount ?? 0),
+      discountNet: Number(it.discountNet ?? 0),
       groupId: it.groupId ?? null,
       position: it.position,
     })),
@@ -138,6 +141,8 @@ async function serializeShared(
     })),
     deliveryTotal: Number(order.deliveryTotal),
     paymentSurcharge: paymentSurchargeOf(order),
+    chargeLines: order.chargeLines ?? null,
+    ...orderAmountRows(order, items),
     total: Number(order.total),
     currency: order.currency,
     customerNote: order.customerNote ?? null,

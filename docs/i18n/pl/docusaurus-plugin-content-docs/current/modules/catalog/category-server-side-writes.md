@@ -124,7 +124,8 @@ w jednym zapisie. Nie sprawdza wartości: wywołaj
 `CustomFieldValuePort.validateAndMerge` wewnątrz `merge`, a błąd, który zgłosi,
 dotrze do Ciebie bez zmian i nic nie zostanie zapisane. Jest zapisywana jako
 `category.update`, tak jak edycja w panelu, więc hook polecenia na tej akcji
-widzi obie.
+widzi obie. Wpis audytu podaje nazwy pól własnych, których wartość się zmieniła
+(`changedCustomFields`), bez żadnej wartości.
 
 W `update` pole `customFieldValues` jest łatką: pominięty klucz — albo klucz z
 wartością `undefined` — zostaje bez zmian, a `null` czyści pole.

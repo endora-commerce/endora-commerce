@@ -55,7 +55,7 @@ export default async function OrganizationCartsPage({
   if (access === 'refused') {
     return (
       <>
-        <h2>{t('account.orgCarts.heading')}</h2>
+        <h1>{t('account.orgCarts.heading')}</h1>
         <p className="b2b-auth__error">{t('account.orgCarts.approverOnly')}</p>
       </>
     );
@@ -80,7 +80,7 @@ export default async function OrganizationCartsPage({
     const retryHref = onlyPending ? '/organization/carts?approval=pending' : '/organization/carts';
     return (
       <>
-        <h2>{t('account.orgCarts.heading')}</h2>
+        <h1>{t('account.orgCarts.heading')}</h1>
         <p className="b2b-auth__error" role="alert">
           {t('account.orgCarts.loadFailed')}{' '}
           <LocalizedLink href={retryHref} className="b2b-account__link">{t('account.orgCarts.retry')}</LocalizedLink>
@@ -91,7 +91,7 @@ export default async function OrganizationCartsPage({
 
   return (
     <>
-      <h2>{t('account.orgCarts.heading')}</h2>
+      <h1>{t('account.orgCarts.heading')}</h1>
       <p className="b2b-auth__hint">
         {format(t('account.orgCarts.intro'), { organization: me.organization.name })}
       </p>

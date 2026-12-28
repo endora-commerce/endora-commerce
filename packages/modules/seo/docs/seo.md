@@ -953,6 +953,13 @@ order, then its other images. With none, the page has no `og:image` and no `twit
 product's structured data names the same images, and its own address, and leaves out an empty
 description.
 
+**The offer says the availability the page shows.** In a product's structured data, the offer's
+`availability` is `InStock`, `OutOfStock`, or `BackOrder` for a product that may be ordered with no
+stock left. A product whose stock is not tracked is `InStock`. While `inventory` is switched off, or
+the stock cannot be read, the page shows no stock and the offer names no `availability`. The
+storefront adds it: the `structuredDataJsonLd` of `GET /api/v1/catalog/products/:idOrSlug` names none.
+A storefront of your own takes it from `GET /api/v1/storefront/inventory/stock/:id`.
+
 ### Categories and CMS pages
 
 A category's or CMS page's override sits at a language (`locale`) and applies in every sales
@@ -996,7 +1003,8 @@ The upgrade deletes every product override stored for a language without a sales
 is no such scope any more. Category and CMS page overrides are unchanged. Re-enter at a channel
 and language, or at Global, any product metadata that only a language override held.
 
-Title and description are truncated at 60 / 160 characters with an ellipsis.
+A derived title is cut to at most 60 characters and a derived description to at most 160, at the
+end of a word and with an ellipsis. A product's derived description follows the same rule.
 The truncation lives in one helper so changes to the SEO budget happen in
 one place.
 

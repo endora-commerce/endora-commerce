@@ -14,6 +14,7 @@ import { Order } from '../entities/order.entity.js';
 import { OrderItem } from '../entities/order-item.entity.js';
 import { OrderStatus } from '../entities/order-status.entity.js';
 import { paymentSurchargeOf } from '../payment-surcharge.js';
+import { orderAmountRows } from './order-money.js';
 import { withProductSlugs, type OrderLineLinkDeps } from './order-line-links.js';
 
 const SCOPE_REASON = 'orders: orders billed to a related payer';
@@ -138,6 +139,8 @@ export class PaidOrderReadService implements PaidOrderReadPort {
           unitPrice: Number(it.unitPrice),
           taxRate: Number(it.taxRate),
           lineTotal: Number(it.lineTotal),
+          discountAmount: Number(it.discountAmount ?? 0),
+          discountNet: Number(it.discountNet ?? 0),
           groupId: it.groupId ?? null,
           position: it.position,
         })),
@@ -146,6 +149,7 @@ export class PaidOrderReadService implements PaidOrderReadPort {
         discountTotal: Number(order.discountTotal ?? 0),
         deliveryTotal: Number(order.deliveryTotal),
         paymentSurcharge: paymentSurchargeOf(order),
+        ...orderAmountRows(order, items),
         billingAddress: order.billingAddress,
         payer: {
           organizationId: order.payerSnapshot.organizationId,
@@ -155,7 +159,7 @@ export class PaidOrderReadService implements PaidOrderReadPort {
         },
         deliveryMethodName: order.deliveryMethodSnapshot.name,
         // Issued documents only — a pending document has no number a payer can act on.
-        invoices: invoices.filter((inv) => inv.status === 'ready').map((inv) => ({ id: inv.id, number: inv.number })),
+        invoices: invoices.filter((inv) => inv.status === 'ready').map((inv) => ({ id: inv.id, number: inv.number, kind: inv.kind })),
       };
     });
   }

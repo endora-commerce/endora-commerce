@@ -136,7 +136,7 @@ export const manifest = defineModuleManifest({
   /**
    * Issue #641 (#86) — one-click buy refused by the setting or the buyer's
    * defaults, `422 VALIDATION_FAILED` with an English sentence until then. Its
-   * `details.code` token is the eligibility reason `#availability` answers;
+   * `details.code` token is the reason the settings/defaults gate answers;
    * the role's reasons are refused earlier, as `ORGANIZATION_PERMISSION_REQUIRED`.
    */
   errorCodes: [

@@ -2,6 +2,7 @@ import type { FeedArtefact } from '../entities/feed-artefact.entity.js';
 import type { FeedRun } from '../entities/feed-run.entity.js';
 import type { ProductFeed } from '../entities/product-feed.entity.js';
 import type { ProductFeedRow, ProductFeedService } from './product-feed.service.js';
+import { nextRunOf } from './queues/cron-repeat-strategy.js';
 
 /**
  * Wire mapping for the Product Feed admin surface — feature 067 / FR-055.
@@ -84,7 +85,7 @@ export function toFeedDto(
     enabled: feed.enabled,
     token: tokenView(feed, feeds, link),
     lastRun: row.lastRun ? toRunSummary(row.lastRun, counts) : null,
-    nextRunAt: feed.nextRunAt ? feed.nextRunAt.toISOString() : null,
+    nextRunAt: nextRunOf(feed)?.toISOString() ?? null,
     publishedArtefactId: feed.publishedArtefactId ?? null,
     publishedItemCount: row.publishedArtefact && !withheld ? row.publishedArtefact.itemCount : null,
     publishedAt: row.publishedArtefact ? row.publishedArtefact.producedAt.toISOString() : null,

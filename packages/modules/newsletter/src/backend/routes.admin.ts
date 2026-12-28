@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   createCampaignRequestSchema,
+  estimateCampaignAudienceRequestSchema,
   updateCampaignRequestSchema,
   setCampaignGroupRequestSchema,
   sendCampaignRequestSchema,
@@ -21,8 +22,11 @@ import {
   createNewsletterConsentDefinitionRequestSchema,
   updateNewsletterConsentDefinitionRequestSchema,
   moveNewsletterConsentDefinitionRequestSchema,
+  ERROR_CODES,
+  type CustomerAccountReadPort,
   type SalesChannelOption,
 } from '@endora-commerce/contracts';
+import { HttpError } from '@endora-commerce/platform/http';
 import { z } from 'zod';
 import type { NewsletterCampaignService } from './services/campaign.service.js';
 import type { NewsletterSubscriberService } from './services/subscriber.service.js';
@@ -40,6 +44,7 @@ export interface NewsletterAdminDeps {
   campaigns: NewsletterCampaignService;
   subscribers: NewsletterSubscriberService;
   subscriberAdmin: NewsletterSubscriberAdminService;
+  customerAccounts: Pick<CustomerAccountReadPort, 'findById'>;
   tags: NewsletterTagService;
   customFields: NewsletterCustomFieldService;
   automations: NewsletterAutomationService;
@@ -50,8 +55,15 @@ export interface NewsletterAdminDeps {
   consentDefinitions: NewsletterConsentDefinitionService;
   /** Feature 196 — every sales channel, for the consent editor's channel field. */
   salesChannelOptions: () => Promise<SalesChannelOption[]>;
+  /** Inactive ones too. */
+  channelExists: (salesChannelId: string) => Promise<boolean>;
+  languageExists: (code: string) => Promise<boolean>;
   resolveAuditContext: (req: FastifyRequest) => AdminAuditContext;
   requireAdmin: (permission?: string) => (req: FastifyRequest, reply: FastifyReply) => Promise<void>;
+}
+
+function unknownValue(path: string, issue: string): HttpError {
+  return new HttpError(422, ERROR_CODES.VALIDATION_FAILED, `The platform does not have this ${path}.`, [{ path, issue }]);
 }
 
 const READ = 'newsletter:read';
@@ -77,6 +89,9 @@ export async function registerNewsletterAdminRoutes(
   );
   app.put(`${base}/campaigns/:id`, write, async (req, reply) =>
     reply.send({ data: await deps.campaigns.update(idOf(req), updateCampaignRequestSchema.parse(req.body)) }),
+  );
+  app.post(`${base}/campaigns/audience-estimate`, read, async (req, reply) =>
+    reply.send({ data: await deps.campaigns.estimateAudience(estimateCampaignAudienceRequestSchema.parse(req.body)) }),
   );
   app.get(`${base}/campaigns/:id/group`, read, async (req, reply) =>
     reply.send({ data: await deps.campaigns.getGroup(idOf(req)) }),
@@ -115,6 +130,12 @@ export async function registerNewsletterAdminRoutes(
     reply.header('content-disposition', 'attachment; filename="newsletter-subscribers.csv"');
     return reply.send(csv);
   });
+  app.get(`${base}/accounts/:customerAccountId/subscriptions`, read, async (req, reply) => {
+    const { customerAccountId } = req.params as { customerAccountId: string };
+    const account = await deps.customerAccounts.findById(customerAccountId);
+    if (!account) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Customer not found.');
+    return reply.send({ data: await deps.subscriberAdmin.forAccount(account) });
+  });
   app.get(`${base}/subscribers/:id`, read, async (req, reply) =>
     reply.send({ data: await deps.subscriberAdmin.getDetail(idOf(req)) }),
   );
@@ -123,10 +144,15 @@ export async function registerNewsletterAdminRoutes(
     // elsewhere: the given codes are recorded, in the platform default
     // language, and the required set is not enforced.
     const body = createSubscriberRequestSchema.parse(req.body);
+    // Both are kept as facts about the subscriber and the consents, so a channel
+    // or a language the platform does not have is refused.
+    if (body.salesChannelId && !(await deps.channelExists(body.salesChannelId))) throw unknownValue('salesChannelId', 'unknown_channel');
+    if (body.language && !(await deps.languageExists(body.language))) throw unknownValue('language', 'unknown_language');
     const result = await deps.subscribers.subscribe({
       email: body.email,
       salesChannelId: body.salesChannelId ?? null,
       source: body.source ?? 'api',
+      ...(body.language ? { language: body.language } : {}),
       entry: 'operator',
       ...(body.tags ? { tags: body.tags } : {}),
       ...(body.customFields ? { customFields: body.customFields } : {}),

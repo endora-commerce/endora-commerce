@@ -18,6 +18,9 @@ so they appear on `/admin-roles` and pass the CI inventory.
    upsert is refused, and it is **not** a lifecycle edge — it puts no module in your
    `dependencies` and does not stand in the way of an operator switching that owner off. The
    role editor renders the shortfall for the codes currently ticked, with a one-click add.
+   `requires` is all-of; where any one of several codes will do, declare `requiresAnyOf`,
+   groups of which a role needs one code each, advised through a group's first offered code
+   (issue #3238: `rfqs:see_all` beside `rfqs:read` or `rfqs:handle`).
    **Do not write a fact the platform already derives.** *A module enforcing a code another
    module owns* is a different question, it is derived from the gates and the manifests
    (`backend/test/helpers/foreign-gates.ts`, D-173), and declaring it here as well would be two

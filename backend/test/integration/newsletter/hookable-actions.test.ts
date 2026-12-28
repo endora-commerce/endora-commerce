@@ -22,7 +22,7 @@ import { EventBus } from '@endora-commerce/platform/events';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { sealedCommandHookRegistry } from '@endora-commerce/test-kit/command-hooks';
 import { setupTestDb, type TestDb } from '../../helpers/test-db.js';
-import { GIVES_MARKETING_CONSENT, newsletterConsentDeps } from '../../helpers/newsletter-consents.js';
+import { GIVES_MARKETING_CONSENT, newsletterConfirmationEmail, newsletterConsentDeps } from '../../helpers/newsletter-consents.js';
 import { customerAccountPortsFor } from '../../helpers/customer-account-ports.js';
 import { InMemoryMailer } from '../../../../packages/modules/email/src/backend/services/mailer.js';
 import { manifest } from '../../../../packages/modules/newsletter/src/manifest.js';
@@ -133,13 +133,13 @@ describe('newsletter hookable actions on Postgres (issue #1843)', () => {
     });
     const orm = { em: { fork: () => db.em() } } as unknown as MikroORM;
     const bus = new CommandBus(orm, new AuditLogService(() => db.em()), new EventBus(), { hooks: registry });
+    const optIn = new NewsletterOptInService(settings as unknown as SettingsService, new NewsletterTokenHelper('test-secret'));
     const service = new NewsletterSubscriberService({
       emFactory: () => db.em(),
-      optIn: new NewsletterOptInService(settings as unknown as SettingsService, new NewsletterTokenHelper('test-secret')),
+      optIn,
       ...newsletterConsentDeps(() => db.em()),
       customerAccounts: customerAccountPortsFor(() => db.em()).read,
-      links: { confirm: (t) => `http://x/confirm?token=${t}`, unsubscribe: (t) => `http://x/unsubscribe?token=${t}` },
-      mailer,
+      confirmationEmail: newsletterConfirmationEmail(() => db.em(), optIn, mailer),
       commandBus: {
         run: (command) => withSystemScope('newsletter integration test: hookable actions', () => bus.run(command)),
       } as CommandBus,
@@ -182,9 +182,10 @@ describe('newsletter hookable actions on Postgres (issue #1843)', () => {
       status: 'pending',
     });
     const subscriber = await db.em().findOneOrFail(NewsletterSubscriber, { email: address });
-    expect(await service.confirm(subscriber.id)).toEqual({ ok: true });
+    const signupId = subscriber.pendingSignup!.id;
+    expect(await service.confirm(subscriber.id, signupId)).toEqual({ ok: true });
     // A second click on the link is answered before any Command runs: no hook.
-    expect(await service.confirm(subscriber.id)).toEqual({ ok: true });
+    expect(await service.confirm(subscriber.id, signupId)).toEqual({ ok: true });
 
     const base = {
       subscriberId: subscriber.id,
@@ -197,7 +198,7 @@ describe('newsletter hookable actions on Postgres (issue #1843)', () => {
       {
         action: 'newsletter_subscriber.subscribe',
         objectId: subscriber.id,
-        data: { ...base, status: 'pending', previousStatus: null },
+        data: { ...base, tagIds: [], status: 'pending', previousStatus: null },
         seen: 'pending',
       },
       {
@@ -218,7 +219,7 @@ describe('newsletter hookable actions on Postgres (issue #1843)', () => {
         hook_id: 'grant-on-subscribe',
         status: 'pending',
         organization_id: null,
-        data: { ...base, status: 'pending', previousStatus: null },
+        data: { ...base, tagIds: [], status: 'pending', previousStatus: null },
       }),
       expect.objectContaining({
         action: 'newsletter_subscriber.confirm',
@@ -236,7 +237,7 @@ describe('newsletter hookable actions on Postgres (issue #1843)', () => {
         action: 'newsletter_subscriber.subscribe',
         objectId: subscriber.id,
         organizationId: null,
-        data: { ...base, status: 'pending', previousStatus: null },
+        data: { ...base, tagIds: [], status: 'pending', previousStatus: null },
       },
       {
         action: 'newsletter_subscriber.confirm',
@@ -278,8 +279,9 @@ describe('newsletter hookable actions on Postgres (issue #1843)', () => {
     const address = email();
     await service.subscribe({ email: address, salesChannelId: null, consents: GIVES_MARKETING_CONSENT });
     const subscriber = await db.em().findOneOrFail(NewsletterSubscriber, { email: address });
+    const signupId = subscriber.pendingSignup!.id;
 
-    await expect(service.confirm(subscriber.id)).rejects.toMatchObject({ statusCode: 409, code: 'ACME_REWARDS_REFUSED' });
+    await expect(service.confirm(subscriber.id, signupId)).rejects.toMatchObject({ statusCode: 409, code: 'ACME_REWARDS_REFUSED' });
 
     db.em().clear();
     const after = await db.em().findOneOrFail(NewsletterSubscriber, { id: subscriber.id });
@@ -295,7 +297,8 @@ describe('newsletter hookable actions on Postgres (issue #1843)', () => {
 
     expect(await service.subscribe({ email: address, salesChannelId: null, consents: GIVES_MARKETING_CONSENT })).toEqual({ status: 'pending' });
     const subscriber = await db.em().findOneOrFail(NewsletterSubscriber, { email: address });
-    expect(await service.confirm(subscriber.id)).toEqual({ ok: true });
+    const signupId = subscriber.pendingSignup!.id;
+    expect(await service.confirm(subscriber.id, signupId)).toEqual({ ok: true });
 
     expect(calls.before).toEqual([]);
     expect(await outboxRowsFor(subscriber.id)).toEqual([]);
