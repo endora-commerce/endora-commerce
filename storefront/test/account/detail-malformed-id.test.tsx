@@ -76,6 +76,7 @@ vi.mock('../../lib/api/orders', async () => {
   };
 });
 vi.mock('../../lib/api/returns', () => ({
+  getWithdrawalAvailability: async () => ({ available: false }),
   getReturnable: async () => ({ eligible: false }),
   getMyReturn: (_s: string, id: string) => byId('getMyReturn', id),
   addReturnComment: async () => undefined,

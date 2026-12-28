@@ -5,6 +5,7 @@ import { HttpError } from '@endora-commerce/platform/http';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { ReturnCase } from '../entities/return-case.entity.js';
 import { ReturnDeliveryMethod } from '../entities/return-delivery-method.entity.js';
+import { customerOutsideOrganization } from './return-case-scope.js';
 import type { ReturnStatusGraphService } from './return-status-graph-service.js';
 
 export interface ReturnDeliveryMethodServiceDeps {
@@ -164,7 +165,7 @@ export class ReturnDeliveryMethodService {
           // bearer, never the amount (`specs/conventions/audit-state.md` §2, #470). The cost
           // is on the case, and the method's id leads to it.
           before: null,
-          after: { returnDeliveryMethodId: method.id, returnCostBearer: bearer },
+          after: { returnDeliveryMethodId: method.id, returnCostBearer: bearer, ...customerOutsideOrganization() },
         };
       },
     });

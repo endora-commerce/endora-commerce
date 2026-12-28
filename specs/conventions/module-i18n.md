@@ -72,7 +72,7 @@ key left behind with no reader is copy a translator keeps paying for. The same b
 
 **The budget is a table, and it has an instrument** (issue #1451, DS-23; DEC-01 *"the rule now,
 the check after the first text pass"*). Measured in characters of the **English** bundle:
-`*.page.description` and `*.subtitle` ≤ 80, `*.hint` ≤ 80; text over 80 moves to `help` (the
+`*.page.description` and `*.subtitle` ≤ 80, `*.hint` and a camelCase `*…Hint` ≤ 80; text over 80 moves to `help` (the
 `HelpTip` ⓘ popover), which is capped at 280 — anything longer goes to the module's docs, linked.
 `settingLabels.*.description` ≤ 120, the full explanation linked from the docs. A setting's description
 **never falls back to another language** (issue #1522): the Settings screen shows the

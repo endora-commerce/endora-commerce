@@ -141,6 +141,9 @@ export function Footer(props: {
           <div>
             <h5 className={COL_HEADING}>{t('chrome.footer.support')}</h5>
             <LocalizedAnchor className={COL_LINK} href="/kontakt">{t('chrome.footer.support.contact')}</LocalizedAnchor>
+            {props.links.consumers && props.modules.isPresent('returns') ? (
+              <LocalizedAnchor className={COL_LINK} href="/withdraw">{t('account.withdraw.here')}</LocalizedAnchor>
+            ) : null}
             {supportPages.map(({ href, label }) => (
               <LocalizedAnchor key={href} className={COL_LINK} href={href}>{label}</LocalizedAnchor>
             ))}

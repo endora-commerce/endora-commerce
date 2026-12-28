@@ -145,8 +145,8 @@ export function ItemsTableCanvas(props: Props): ReactNode {
 
   const detail = asRecord(props['detailRow']);
   const detailOn = flagOf(detail['enabled'], false);
-  const detailText = (item: DocumentItem): string =>
-    asList(detail['entries'])
+  const entriesText = (entries: unknown, separator: string, item: DocumentItem): string =>
+    asList(entries)
       .flatMap((entry) => {
         const path = text(entry['field']);
         const field = byPath.get(path);
@@ -158,7 +158,13 @@ export function ItemsTableCanvas(props: Props): ReactNode {
         const label = text(entry['label']).trim();
         return [label ? `${label}: ${formatted}` : formatted];
       })
-      .join(text(detail['separator'], ' · '));
+      .join(separator);
+  const detailText = (item: DocumentItem): string => entriesText(detail['entries'], text(detail['separator'], ' · '), item);
+  /** Issue #3418 — the entries under a column's value, in the same cell, as the PDF prints them. */
+  const underValue = (column: Entry, item: DocumentItem): ReactNode => {
+    const under = entriesText(column['under'], ' · ', item);
+    return under ? <div style={{ color: '#475569', fontSize: fontSize - 1 }}>{under}</div> : null;
+  };
 
   const totalsOf = (summary: Readonly<Record<string, DocumentValue>>) =>
     asList(props['totals']).flatMap((entry) => {
@@ -189,6 +195,7 @@ export function ItemsTableCanvas(props: Props): ReactNode {
         {columns.map((entry, c) => (
           <td key={c} style={cellStyle(entry.hidden, alignOf(entry))}>
             {cell(entry, item)}
+            {underValue(entry.column, item)}
           </td>
         ))}
       </tr>,
