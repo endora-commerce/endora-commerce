@@ -20,7 +20,6 @@ export const RETURNS_MAINTENANCE_EVERY_MS = 24 * 60 * 60_000;
 
 export const RETURNS_UPLOAD_SWEEP_SCOPE_REASON = 'returns: delete the pending uploads nobody filed';
 export const RETURNS_ERASURE_SCOPE_REASON = 'returns: erase the cases of anonymised customer accounts';
-
 export const RETURNS_REFUND_STATEMENT_ERASURE_SCOPE_REASON = 'returns: clear the reasons of refund statements of erased cases';
 
 export type ReturnsMaintenanceJobData = Record<string, never>;
@@ -52,32 +51,32 @@ export async function runReturnsPasses(
 ): Promise<void> {
   for (const pass of passes) {
     if (!deps.isPresent()) return;
-    await runPass(deps, pass, now);
+    let hasWork = true;
+    try {
+      hasWork = await pass.hasWork(now);
+    } catch (error) {
+      rethrowIfModuleDisabled(error);
+      hasWork = true;
+    }
+    if (!hasWork) continue;
+    try {
+      await enterSystemScope(pass.scopeReason, () => pass.run(now));
+    } catch (error) {
+      rethrowIfModuleDisabled(error);
+      deps.log.warn(
+        { pass: pass.scopeReason, error: error instanceof Error ? error.message : String(error) },
+        'returns: a maintenance pass failed; the next tick retries',
+      );
+    }
   }
 }
 
-async function runPass(deps: Pick<ReturnsMaintenanceJobDeps, 'log'>, pass: ReturnsMaintenancePass, now: Date): Promise<void> {
-  let hasWork = true;
-  try {
-    hasWork = await pass.hasWork(now);
-  } catch (error) {
-    rethrowIfModuleDisabled(error);
-    hasWork = true;
-  }
-  if (!hasWork) return;
-  try {
-    await enterSystemScope(pass.scopeReason, () => pass.run(now));
-  } catch (error) {
-    rethrowIfModuleDisabled(error);
-    deps.log.warn(
-      { pass: pass.scopeReason, error: error instanceof Error ? error.message : String(error) },
-      'returns: a maintenance pass failed; the next tick retries',
-    );
-  }
+function maintenancePasses(deps: ReturnsMaintenanceJobDeps): readonly ReturnsMaintenancePass[] {
+  return [deps.uploads, deps.erasure, deps.refundStatements, deps.guestRetention, deps.guestVerifications];
 }
 
 export function runReturnsMaintenanceJob(deps: ReturnsMaintenanceJobDeps, now: Date = new Date()): Promise<void> {
-  return runReturnsPasses(deps, [deps.uploads, deps.erasure, deps.refundStatements, deps.guestRetention, deps.guestVerifications], now);
+  return runReturnsPasses(deps, maintenancePasses(deps), now);
 }
 
 /** What a repeatable queue of this module is started with. */
@@ -92,14 +91,20 @@ export function startReturnsMaintenance(input: ReturnsClockInput & { readonly de
   return startReturnsClock(input, {
     queue: RETURNS_MAINTENANCE_QUEUE,
     everyMs: RETURNS_MAINTENANCE_EVERY_MS,
-    run: () => runReturnsMaintenanceJob(input.deps),
+    deps: input.deps,
+    passes: maintenancePasses(input.deps),
   });
 }
 
 /** One queue, one worker, one schedule of the queue's own name. */
 export async function startReturnsClock(
   input: ReturnsClockInput,
-  clock: { readonly queue: string; readonly everyMs: number; readonly run: () => Promise<void> },
+  clock: {
+    readonly queue: string;
+    readonly everyMs: number;
+    readonly deps: Pick<ReturnsMaintenanceJobDeps, 'isPresent' | 'log'>;
+    readonly passes: readonly ReturnsMaintenancePass[];
+  },
 ): Promise<boolean> {
   const { processRunsWorkers, moduleQueueRedis } = input;
   if (!processRunsWorkers || moduleQueueRedis === undefined) return false;
@@ -110,7 +115,12 @@ export async function startReturnsClock(
   input.onClose(async () => {
     await queue.close();
   });
-  input.attach(new Worker<ReturnsMaintenanceJobData>(clock.queue, clock.run, { connection: moduleQueueRedis, concurrency: 1 }));
+  input.attach(
+    new Worker<ReturnsMaintenanceJobData>(clock.queue, () => runReturnsPasses(clock.deps, clock.passes, new Date()), {
+      connection: moduleQueueRedis,
+      concurrency: 1,
+    }),
+  );
   await queue.upsertJobScheduler(clock.queue, { every: clock.everyMs }, { name: 'sweep', data: {} });
   return true;
 }
