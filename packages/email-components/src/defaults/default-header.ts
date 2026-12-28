@@ -1,4 +1,5 @@
 import type { PuckDataTree } from '../schema/envelope.js';
+import { DEFAULT_LOGO_ALT } from './layout-texts.js';
 
 export const DEFAULT_HEADER_BLOCK_CODE = 'default_email_header';
 
@@ -16,7 +17,7 @@ export function defaultHeaderTree(): PuckDataTree {
         props: {
           id: 'default-header-logo',
           src: '{{var branding.logoUrl}}',
-          alt: 'Logo',
+          alt: DEFAULT_LOGO_ALT,
           href: '',
           width: 160,
           align: 'center',

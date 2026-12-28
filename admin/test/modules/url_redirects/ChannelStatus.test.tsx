@@ -32,10 +32,12 @@ const CHANNELS: UrlRedirectChannelStatus[] = [
   {
     salesChannelId: CHANNEL_A,
     code: 'retail',
+    name: { en: 'Retail shop', pl: 'Sklep detaliczny' },
     active: true,
     anonymousAccess: true,
     revision: 7,
     compiledAt: '2026-12-18T09:30:00.000Z',
+    failedSince: null,
     ruleCount: 1250,
     exactCount: 1200,
     patternCount: 30,
@@ -44,7 +46,7 @@ const CHANNELS: UrlRedirectChannelStatus[] = [
     warnings: [
       { ruleId: RULE_ID, code: 'target_missing', sourceDisplay: '/old-drill.html', languageCode: 'de' },
       { ruleId: null, code: 'automatic_overflow', sourceDisplay: null, languageCode: null },
-      { ruleId: RULE_RAW, code: 'dropped_loop', sourceDisplay: '/shop/*', languageCode: null },
+      { ruleId: RULE_RAW, code: 'dropped_loop', sourceDisplay: '/shop/*', languageCode: null, loopWith: [{ id: RULE_ID, source: '/sale', languageCode: 'de' }] },
       // A rule deleted since the compile: the warning stays, the rule has no name to give.
       { ruleId: RULE_DELETED, code: 'shadows_live_page', sourceDisplay: null, languageCode: null },
     ],
@@ -54,10 +56,12 @@ const CHANNELS: UrlRedirectChannelStatus[] = [
   {
     salesChannelId: CHANNEL_B,
     code: 'wholesale',
+    name: { en: 'Wholesale', pl: 'Hurt' },
     active: false,
     anonymousAccess: false,
     revision: null,
     compiledAt: null,
+    failedSince: null,
     ruleCount: 0,
     exactCount: 0,
     patternCount: 0,
@@ -103,7 +107,8 @@ function render() {
   );
 }
 
-const channelSection = async (code: string): Promise<HTMLElement> => screen.findByRole('region', { name: code });
+/** A channel's card, named by the channel's name in the admin's language (issue #3214). */
+const channelSection = async (name: string): Promise<HTMLElement> => screen.findByRole('region', { name });
 
 describe('ChannelStatus (T066)', () => {
   beforeEach(() => {
@@ -115,13 +120,15 @@ describe('ChannelStatus (T066)', () => {
 
   it('reads GET /channels', async () => {
     render();
-    await channelSection('retail');
+    await channelSection('Retail shop');
     expect(state.calls).toContain('/api/v1/admin/url-redirects/channels');
+    // The code stays beside the name: it is what an import file names the channel by.
+    expect(within(await channelSection('Retail shop')).getByText('retail')).toBeInTheDocument();
   });
 
   it('shows the revision, the compile time and the counts against the limits', async () => {
     render();
-    const retail = await channelSection('retail');
+    const retail = await channelSection('Retail shop');
     expect(within(retail).getByText('7')).toBeInTheDocument();
     expect(within(retail).getByText(k('status.compiledAt'))).toBeInTheDocument();
     expect(within(retail).getByTestId('compiled-at').textContent).not.toBe('');
@@ -130,9 +137,25 @@ describe('ChannelStatus (T066)', () => {
     expect(within(retail).getByTestId('count-exact').textContent).toBe('1,200');
   });
 
+  it('says that the last compile failed, on that channel only, and differently where none has succeeded (T150)', async () => {
+    const at = '2026-12-26T10:00:00.000Z';
+    state.channels = [{ ...CHANNELS[0]!, failedSince: at }, CHANNELS[1]!];
+    render();
+    const retail = await channelSection('Retail shop');
+    expect(within(retail).getByRole('alert')).toHaveTextContent(k('status.failed'));
+    // What was applied before is still in force, so it stays on the card.
+    expect(within(retail).getByTestId('compiled-at').textContent).not.toBe('');
+    expect(within(await channelSection('Wholesale')).queryByRole('alert')).toBeNull();
+
+    cleanup();
+    state.channels = [{ ...CHANNELS[1]!, failedSince: at }];
+    render();
+    expect(within(await channelSection('Wholesale')).getByRole('alert')).toHaveTextContent(k('status.failedNeverApplied'));
+  });
+
   it('lists the warnings, each naming the rule it is about as a link', async () => {
     render();
-    const retail = await channelSection('retail');
+    const retail = await channelSection('Retail shop');
     const warnings = within(retail).getByRole('list', { name: k('status.warnings') });
     const items = within(warnings).getAllByRole('listitem');
     expect(within(items[0]!).getByText(k('health.target_missing'))).toBeInTheDocument();
@@ -144,7 +167,7 @@ describe('ChannelStatus (T066)', () => {
 
   it('S12: names each warning\'s rule by its source, in mono, and its language, followed by the warning', async () => {
     render();
-    const retail = await channelSection('retail');
+    const retail = await channelSection('Retail shop');
     const items = within(within(retail).getByRole('list', { name: k('status.warnings') })).getAllByRole('listitem');
     const link = within(items[0]!).getByRole('link');
     expect(link).toHaveAccessibleName(`/old-drill.html German ${k('health.target_missing')}`);
@@ -154,12 +177,14 @@ describe('ChannelStatus (T066)', () => {
     const raw = within(items[2]!).getByRole('link');
     expect(raw).toHaveAttribute('href', `/url-redirects/${RULE_RAW}`);
     expect(raw).toHaveAccessibleName(`/shop/* ${k('health.dropped_loop')}`);
+    // A loop names the redirects it runs through (#3280).
+    expect(items[2]!.textContent).toContain('/sale (German)');
     expect(screen.queryByText(k('status.openRule'))).toBeNull();
   });
 
   it('S12: gives a channel-level warning and one whose rule is gone no link', async () => {
     render();
-    const retail = await channelSection('retail');
+    const retail = await channelSection('Retail shop');
     const items = within(within(retail).getByRole('list', { name: k('status.warnings') })).getAllByRole('listitem');
     expect(within(items[1]!).queryByRole('link')).toBeNull();
     expect(within(items[3]!).getByText(k('health.shadows_live_page'))).toBeInTheDocument();
@@ -169,7 +194,7 @@ describe('ChannelStatus (T066)', () => {
 
   it('says a channel has not compiled yet, and marks it inactive and closed to anonymous visitors', async () => {
     render();
-    const wholesale = await channelSection('wholesale');
+    const wholesale = await channelSection('Wholesale');
     expect(within(wholesale).getByText(k('status.notCompiled'))).toBeInTheDocument();
     expect(within(wholesale).getByText(k('status.inactive'))).toBeInTheDocument();
     expect(within(wholesale).getByText(k('status.closed'))).toBeInTheDocument();
@@ -188,14 +213,14 @@ describe('ChannelStatus (T066)', () => {
       { ...CHANNELS[0], limits: { rules: { used: 90000, max: 100000 }, patterns: { used: 899, max: 1000 } } },
     ];
     render();
-    const retail = await channelSection('retail');
+    const retail = await channelSection('Retail shop');
     expect(within(retail).getAllByText(k('status.limitNear'))).toHaveLength(1);
     expect(within(within(retail).getByTestId('limit-rules').parentElement as HTMLElement).getByText(k('status.limitNear'))).toBeInTheDocument();
   });
 
   it('S4: links the uncounted warnings to the rules list filtered by the channel', async () => {
     render();
-    const retail = await channelSection('retail');
+    const retail = await channelSection('Retail shop');
     expect(within(retail).getByRole('link', { name: k('status.truncatedWarnings') })).toHaveAttribute(
       'href',
       `/url-redirects?channelId=${CHANNEL_A}`,

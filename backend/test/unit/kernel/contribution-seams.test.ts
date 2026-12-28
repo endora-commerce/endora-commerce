@@ -17,6 +17,7 @@ import { EmailDefaultsRegistry } from '../../../../packages/modules/transactiona
 import { registerCmsAssetReferences } from '../../../../packages/modules/cms/src/backend/services/asset-references.js';
 import { registerCatalogAssetReferences } from '../../../../packages/modules/catalog/src/backend/services/asset-references.js';
 import { registerBlogAssetReferences } from '../../../../packages/modules/blog/src/backend/services/blog-asset-references.js';
+import { registerLandingPageAssetReferences } from '../../../../packages/modules/filter_landing_pages/src/backend/services/landing-page-asset-references.js';
 import { registerMegamenuAssetReferences } from '../../../../packages/modules/megamenu/src/backend/services/asset-references.js';
 import { registerMegamenuCmsReferences } from '../../../../packages/modules/megamenu/src/backend/services/cms-references.js';
 import type { MegamenuReferenceRegistry } from '../../../../packages/modules/megamenu/src/backend/services/megamenu-reference-registry.js';
@@ -431,6 +432,7 @@ describe('AssetReferenceRegistry — owner recorded, entries honoured', () => {
     registerCmsAssetReferences(registry, noEm);
     registerBlogAssetReferences(registry, noEm);
     registerMegamenuAssetReferences(registry, noEm);
+    registerLandingPageAssetReferences(registry, noEm);
 
     expect(registry.owners()).toEqual([
       'catalog',
@@ -445,6 +447,7 @@ describe('AssetReferenceRegistry — owner recorded, entries honoured', () => {
       'blog',
       'blog',
       'megamenu',
+      'filter_landing_pages',
     ]);
   });
 

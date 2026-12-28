@@ -72,9 +72,10 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
   return {
     ...actual,
     apiClient: {
-      get: vi.fn(async (url: string) =>
-        served.book && url === `/api/v1/admin/price-books/${served.book.id}` ? { data: served.book } : { data: { items: [] } },
-      ),
+      get: vi.fn(async (url: string) => {
+        if (served.book && url === `/api/v1/admin/price-books/${served.book.id}`) return { data: served.book };
+        return url === '/api/v1/admin/price-books/list-views' ? { data: [] } : { data: { items: [] } };
+      }),
       post: vi.fn(),
       put: vi.fn(),
       patch: vi.fn(),
@@ -139,6 +140,9 @@ const sidebarHrefs = (): (string | null)[] =>
   [...document.querySelectorAll('.b2b-sidebar a')].map((a) => a.getAttribute('href'));
 
 const notFoundIsRendered = (): boolean => screen.queryAllByText(/app\.notFound/).length > 0;
+// Issue #3555: a screen of a module that is on, withheld by permission, names the permission
+// it needs instead of answering "not found".
+const noAccessIsRendered = (): boolean => screen.queryAllByText(/app\.noAccess\./).length > 0;
 
 /**
  * Matched unanchored, as the sibling surface tests match: `<App/>` mounts its
@@ -188,7 +192,7 @@ describe('price_lists — routes', () => {
       if (route.code === READ) {
         await waitFor(() => expect(headingIsRendered(route.heading), route.path).toBe(true));
       } else {
-        await waitFor(() => expect(notFoundIsRendered(), route.path).toBe(true));
+        await waitFor(() => expect(noAccessIsRendered(), route.path).toBe(true));
         expect(headingIsRendered(route.heading)).toBe(false);
       }
       rendered.unmount();
@@ -198,7 +202,7 @@ describe('price_lists — routes', () => {
   it('opens nothing to an operator without the pricing codes', async () => {
     for (const route of ROUTES) {
       const rendered = renderAt(route.path, { permissions: ['catalog:read'] });
-      await waitFor(() => expect(notFoundIsRendered(), route.path).toBe(true));
+      await waitFor(() => expect(noAccessIsRendered(), route.path).toBe(true));
       expect(headingIsRendered(route.heading)).toBe(false);
       rendered.unmount();
     }

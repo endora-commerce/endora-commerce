@@ -1,5 +1,7 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
+import { DEFAULT_TAXONOMY_FETCH_CRON } from '../../manifest.js';
 import { ProductFeed } from '../entities/product-feed.entity.js';
+import { isValidCronExpression } from './cron-expression.js';
 import type {
   FeedScheduleSpec,
   FeedScheduler,
@@ -69,6 +71,15 @@ export interface FeedScheduleReconcilerDeps {
     enabled(): Promise<boolean>;
     cron(): Promise<string>;
   };
+  logWarn?: (message: string, detail: Record<string, unknown>) => void;
+}
+
+/** How much of a refused setting value a warning quotes. */
+const LOGGED_VALUE_MAX_LENGTH = 64;
+
+function quoted(value: string): { value: string; length: number } {
+  const cut = value.length > LOGGED_VALUE_MAX_LENGTH;
+  return { value: cut ? `${value.slice(0, LOGGED_VALUE_MAX_LENGTH)}…` : value, length: value.length };
 }
 
 export class FeedScheduleReconciler {
@@ -78,7 +89,7 @@ export class FeedScheduleReconciler {
    * Asserts the taxonomy-check schedule from the setting (FR-087, FR-089).
    *
    * Never throws: Redis being unreachable must not fail a boot or a settings
-   * save, and the next reconcile repairs it. The consequence of a missed
+   * save, and the next reconcile repairs it; the failure is logged. The consequence of a missed
    * removal is a job that runs a check nobody asked for, which the refresh
    * service itself refuses when the switch is off — belt and braces, because
    * "no outbound request" is a promise made to an operator, not an aspiration.
@@ -92,20 +103,42 @@ export class FeedScheduleReconciler {
     if (!settings) return 'skipped';
     try {
       if (await settings.enabled()) {
-        await schedule.ensure(await settings.cron());
+        await schedule.ensure(this.taxonomyCron(await settings.cron()));
         return 'installed';
       }
       await schedule.remove();
       return 'removed';
-    } catch {
+    } catch (error) {
+      this.deps.logWarn?.('product_feeds: the taxonomy check schedule could not be updated', {
+        error: String(error),
+      });
       return 'skipped';
     }
+  }
+
+  /**
+   * The stored schedule, or the default where it is not a valid one: a value
+   * can predate the write validator or be written past it.
+   */
+  private taxonomyCron(stored: string): string {
+    const cron = stored.trim();
+    if (isValidCronExpression(cron)) return cron;
+    this.deps.logWarn?.(
+      'product_feeds: product_feeds.taxonomy_fetch_cron is not a valid cron expression; the default schedule is used',
+      { ...quoted(cron), used: DEFAULT_TAXONOMY_FETCH_CRON },
+    );
+    return DEFAULT_TAXONOMY_FETCH_CRON;
   }
 
   /**
    * The desired state: every feed that is enabled **and** carries a complete
    * schedule. A feed missing either half has no scheduler, which is what makes
    * "disable the feed" a complete operation on its own.
+   *
+   * A stored schedule that is not a valid one has none either (issue #3486).
+   * BullMQ refuses its upsert but leaves the scheduler an older release made,
+   * and the job of that scheduler can neither run nor leave the queue. Left out
+   * here, `reconcile` removes both.
    */
   async desiredSpecs(): Promise<FeedScheduleSpec[]> {
     const feeds = await this.deps.emFactory().find(ProductFeed, {
@@ -114,7 +147,7 @@ export class FeedScheduleReconciler {
       scheduleTimezone: { $ne: null },
     });
     return feeds
-      .filter((feed) => !!feed.scheduleCron && !!feed.scheduleTimezone)
+      .filter((feed) => !!feed.scheduleCron && !!feed.scheduleTimezone && this.canRun(feed))
       .map((feed) => ({
         productFeedId: feed.id,
         pattern: String(feed.scheduleCron),
@@ -122,12 +155,20 @@ export class FeedScheduleReconciler {
       }));
   }
 
-  /** Re-assert the whole desired state, then cache the next occurrences. */
+  /** Whether BullMQ can run the stored schedule. Says so in the log where it cannot. */
+  private canRun(feed: ProductFeed): boolean {
+    const cron = String(feed.scheduleCron);
+    if (isValidCronExpression(cron)) return true;
+    this.deps.logWarn?.(
+      'product_feeds: the stored schedule of a feed is not a valid cron expression; the feed is not generated on schedule',
+      { feedId: feed.id, feed: feed.name, ...quoted(cron) },
+    );
+    return false;
+  }
+
+  /** Re-assert the whole desired state. */
   async reconcile(): Promise<ReconcileResult> {
-    const specs = await this.desiredSpecs();
-    const result = await this.deps.scheduler.reconcile(specs);
-    await this.cacheNextRunTimes();
-    return result;
+    return this.deps.scheduler.reconcile(await this.desiredSpecs());
   }
 
   /**
@@ -140,14 +181,12 @@ export class FeedScheduleReconciler {
    */
   async syncOne(productFeedId: string): Promise<void> {
     // command-coverage-ignore: derived index. Postgres is the source of truth for
-    // a schedule; this projects an already-committed feed row into BullMQ and
-    // caches the next occurrence. The operator's write is the feed Command that
-    // emitted the event this reacts to.
+    // a schedule; this projects an already-committed feed row into BullMQ. The
+    // operator's write is the feed Command that emitted the event this reacts to.
     try {
       const feed = await this.deps.emFactory().findOne(ProductFeed, { id: productFeedId });
-      if (!feed || !feed.enabled || !feed.scheduleCron || !feed.scheduleTimezone) {
+      if (!feed || !feed.enabled || !feed.scheduleCron || !feed.scheduleTimezone || !this.canRun(feed)) {
         await this.deps.scheduler.remove(productFeedId);
-        await this.clearNextRunTime(productFeedId);
         return;
       }
       await this.deps.scheduler.upsert({
@@ -155,7 +194,6 @@ export class FeedScheduleReconciler {
         pattern: feed.scheduleCron,
         timezone: feed.scheduleTimezone,
       });
-      await this.cacheNextRunTimes();
     } catch {
       /* Redis is a derived index; the next boot repairs it. */
     }
@@ -172,38 +210,6 @@ export class FeedScheduleReconciler {
     }
   }
 
-  /**
-   * Copies BullMQ's computed next occurrence onto the feed rows for display
-   * (FR-055). Feeds with no scheduler are cleared in the same pass, so the list
-   * page cannot show a next run for a schedule that no longer exists.
-   */
-  private async cacheNextRunTimes(): Promise<void> {
-    // command-coverage-ignore: display cache (FR-055). Copies BullMQ's computed
-    // next occurrence onto `product_feeds.next_run_at`; no domain state changes.
-    const entries = await this.deps.scheduler.list();
-    const em = this.deps.emFactory();
-    const byId = new Map(entries.map((entry) => [entry.productFeedId, entry.nextRunAt]));
-    const feeds = await em.find(ProductFeed, {});
-    let dirty = false;
-    for (const feed of feeds) {
-      const next = byId.get(feed.id) ?? null;
-      const current = feed.nextRunAt ?? null;
-      if ((current?.getTime() ?? null) === (next?.getTime() ?? null)) continue;
-      feed.nextRunAt = next;
-      dirty = true;
-    }
-    if (dirty) await em.flush();
-  }
-
-  private async clearNextRunTime(productFeedId: string): Promise<void> {
-    // command-coverage-ignore: display cache — the other half of
-    // `cacheNextRunTimes`, clearing a stale next-run stamp.
-    const em = this.deps.emFactory();
-    const feed = await em.findOne(ProductFeed, { id: productFeedId });
-    if (!feed || feed.nextRunAt == null) return;
-    feed.nextRunAt = null;
-    await em.flush();
-  }
 }
 
 /**

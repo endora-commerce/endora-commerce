@@ -11,7 +11,8 @@
 // `backend/scripts/supervise.mjs`, because each image carries only its own
 // tree and a scaffolded storefront is a repository of its own. The **profile**
 // block below — the service's name, its environment prefix, the port and path
-// it is probed on and how long a stop may take — is the only part the two may
+// it is probed on, how long a stop may take and what is done before the start —
+// is the only part the two may
 // differ in; `backend/test/unit/ci/backend-supervisor.test.ts` holds everything
 // else byte-identical, so a change made to one is made to both.
 //
@@ -30,7 +31,8 @@
 // and it signals a **child** — which is never PID 1, so `SIGKILL` always lands.
 // It asks the child over HTTP whether it still answers; after a run of
 // consecutive unanswered probes it sends `SIGTERM`, then `SIGKILL`, and exits
-// non-zero. `restart: unless-stopped` turns that exit into a fresh container.
+// non-zero. `restart: unless-stopped` turns that exit into a restart of the
+// same container, with the files it had.
 //
 // ## What counts as an answer
 //
@@ -85,6 +87,9 @@ const ENV_PREFIX = 'BACKEND_SUPERVISOR_';
 const DEFAULT_PORT = 3001;
 const DEFAULT_PROBE_PATH = '/api/v1/_health';
 const DEFAULT_KILL_GRACE_SECONDS = 25;
+
+/** Nothing: the backend keeps no files between starts that a restart could make wrong. */
+const beforeStart = () => {};
 // ── end of profile ──
 
 /** What every line this process writes starts with. */
@@ -444,6 +449,7 @@ if (invokedDirectly) {
     write(`${PREFIX}${error instanceof Error ? error.message : String(error)} Refusing to start.`);
     process.exit(1);
   }
+  beforeStart(/** @type {string} */ (args[0]), (message) => write(PREFIX + message));
   supervise({
     config,
     command: process.execPath,

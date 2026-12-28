@@ -151,7 +151,7 @@ function PagerFrame<S extends number>(props: PagerFrameProps<S>): ReactNode {
         <label className="flex items-center gap-1.5">
           {t('common.pagination.rowsPerPage')}
           <Select
-            className="h-7 w-auto py-0 pl-2 pr-6 text-xs text-foreground"
+            className="h-7 w-auto py-0 pl-2 pr-7 text-xs text-foreground"
             value={pageSize}
             onChange={(e): void => {
               const next = Number.parseInt(e.target.value, 10) as S;

@@ -23,7 +23,8 @@ import type { AdminNameReader } from './admin-names.js';
 import { URL_REDIRECT_SETTING_CODES } from './host-list-validator.js';
 import { refusalError } from './issues.js';
 import { ownOriginOf, parseAllowedHosts, resolveTesterBase, type TesterOrigins } from './tester-http.js';
-import { simulateRows, type SimulateChannel } from './tester-simulate.js';
+import { readOutcome } from './test-run-store.js';
+import { simulateRows, type SimulateChannel, type FormerKeyLookup } from './tester-simulate.js';
 
 /**
  * The redirect tester (`specs/213-url-redirects/` T101, T104, T105; User Story 7;
@@ -48,11 +49,8 @@ export interface TesterChannel extends SimulateChannel {
   readonly anonymousAccess: boolean;
 }
 
-/** Per `addressClassKey(language, logical path)`, the entity type of a former key its owner keeps on the channel. */
-export type TesterFormerKeys = (
-  channelId: string,
-  items: ReadonlyArray<{ readonly languageCode: string; readonly logicalPath: string }>,
-) => Promise<ReadonlyMap<string, string>>;
+/** The former keys the owners keep on a channel, as {@link FormerKeyLookup} answers them. */
+export type TesterFormerKeys = (channel: SimulateChannel) => FormerKeyLookup;
 
 export interface TesterServiceDeps {
   readonly channels: () => Promise<readonly TesterChannel[]>;
@@ -112,7 +110,7 @@ export class TesterService {
     const rows = this.rows(input);
     const channel = await this.channel(input.channelId);
     const [publicMap, lazySet] = await Promise.all([this.deps.maps.publicMap(channel.id), this.deps.maps.lazySet(channel.id)]);
-    return simulateRows({ channel, publicMap, lazySet, rows, formerKeys: (items) => this.deps.formerKeys(channel.id, items) });
+    return simulateRows({ channel, publicMap, lazySet, rows, formerKeys: this.deps.formerKeys(channel) });
   }
 
   /** Where a run on this channel may send requests, read now: the own origin and the allowed hosts. */
@@ -190,7 +188,7 @@ export class TesterService {
       hops: row.hops,
       finalUrl: row.finalUrl ?? null,
       finalStatus: row.finalStatus ?? null,
-      outcome: row.outcome,
+      outcome: readOutcome({ outcome: row.outcome, expectedUrl: row.expectedUrl ?? null, hops: row.hops, finalStatus: row.finalStatus ?? null, errorCode: row.errorCode ?? null }),
       errorCode: row.errorCode ?? null,
       chain: row.chain,
     }));

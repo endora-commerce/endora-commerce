@@ -1,7 +1,6 @@
-import { useCallback, useState, type ReactNode } from 'react';
-import type { Data } from '@puckeditor/core';
+import type { ReactNode } from 'react';
 import type { AdminZoneProps } from '@endora-commerce/contracts';
-import { PageBuilderEditor } from '../components/PageBuilderEditor.js';
+import { ZoneContentCanvas } from '../components/ZoneContentCanvas.js';
 
 /**
  * The Page Builder canvas on `catalog`'s category content screen.
@@ -23,39 +22,13 @@ import { PageBuilderEditor } from '../components/PageBuilderEditor.js';
  */
 export type CategoryContentEditorProps = AdminZoneProps<'category.content.editor'>;
 
-/** A stored document, or the empty one the canvas opens on. */
-function toDocument(data: unknown): Data {
-  if (data && typeof data === 'object' && !Array.isArray(data)) return data as Data;
-  return { root: { props: {} }, content: [] };
-}
-
-export function CategoryContentEditor({
-  categoryId,
-  language,
-  data,
-  onChange,
-}: CategoryContentEditorProps): ReactNode {
-  const [document, setDocument] = useState<Data>(() => toDocument(data));
-  // Stable for as long as the host's callback is: the canvas keys its own
-  // change handler on this identity.
-  const handleChange = useCallback(
-    (next: Data): void => {
-      setDocument(next);
-      onChange(next);
-    },
-    [onChange],
-  );
+export function CategoryContentEditor({ categoryId, language, data, onChange }: CategoryContentEditorProps): ReactNode {
   return (
-    <PageBuilderEditor
-      data={document}
-      onChange={handleChange}
-      // Puck seeds from `data` on mount only, so the key is what re-seeds the
-      // canvas for another category or another language.
+    <ZoneContentCanvas
+      data={data}
+      onChange={onChange}
       contentKey={`category:${categoryId}:${language}`}
-      // Feature 151 — the zone knows its language, so the canvas offers the
-      // Translate action; the host owns the other languages and the save, so
-      // there is no other tab to translate from here.
-      activeLanguage={language}
+      language={language}
       resource={{ type: 'catalog_category', id: categoryId }}
     />
   );

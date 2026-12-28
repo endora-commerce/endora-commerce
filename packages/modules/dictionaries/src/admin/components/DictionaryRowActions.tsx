@@ -7,6 +7,11 @@ export interface DictionaryRowActionsProps {
   code: string;
   isDefault: boolean;
   isActive: boolean;
+  /**
+   * Issue #3238 — whether the operator holds `dictionary.write`. Without it the
+   * menu offers only *View*, which opens the entry read-only.
+   */
+  canWrite: boolean;
   onEdit: () => void;
   onSetDefault: () => void;
   onDelete: () => void;
@@ -22,16 +27,28 @@ export interface DictionaryRowActionsProps {
  * The default row cannot be deleted, and only an active, non-default row can
  * become the default; both entries stay visible, disabled, and *Delete* says
  * why, so the rule is shown rather than a missing entry.
+ *
+ * A role without `dictionary.write` (issue #3238) is offered *View* alone: the
+ * writes are not shown disabled, because no rule of the entry stands in the
+ * way — the role cannot write any of them.
  */
 export function DictionaryRowActions({
   code,
   isDefault,
   isActive,
+  canWrite,
   onEdit,
   onSetDefault,
   onDelete,
 }: DictionaryRowActionsProps): ReactNode {
   const t = useTranslation('dictionaries');
+  if (!canWrite) {
+    return (
+      <RowActionMenu label={t('action.rowMenu', { code })}>
+        <RowActionMenuItem onSelect={onEdit}>{t('action.view')}</RowActionMenuItem>
+      </RowActionMenu>
+    );
+  }
   return (
     <RowActionMenu label={t('action.rowMenu', { code })}>
       <RowActionMenuItem onSelect={onEdit}>{t('action.edit')}</RowActionMenuItem>

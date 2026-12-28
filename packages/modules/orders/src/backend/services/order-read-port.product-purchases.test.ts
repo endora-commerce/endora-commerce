@@ -101,6 +101,16 @@ describe('OrderReadService.listPurchasesOfProductForCustomer — the reads (215 
     expect(reads[0]!.where).toMatchObject({ paymentStatus: { $in: ['paid', 'deferred', 'refunded'] } });
   });
 
+  it('answers one named order by the same terms, and nothing for a name that is no id', async () => {
+    const { port, reads } = harness();
+    const customer = { customerAccountId: MEMBER, organizationId: ORG };
+    await withSystemScope('test', () => port.listPurchasesOfProductForCustomer(customer, PRODUCT, { ...options, orderId: O1 }));
+    expect(reads[0]!.where).toMatchObject({ organizationId: ORG, placedByCustomerAccountId: MEMBER, id: { $eq: O1, $in: expect.anything() } });
+    const before = reads.length;
+    expect(await withSystemScope('test', () => port.listPurchasesOfProductForCustomer(customer, PRODUCT, { ...options, orderId: 'nobody' }))).toEqual([]);
+    expect(reads).toHaveLength(before);
+  });
+
   it('pins a member without orders.view_organization to the orders they placed', async () => {
     const { port, reads } = harness();
     await withSystemScope('test', () =>

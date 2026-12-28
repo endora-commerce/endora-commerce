@@ -5,6 +5,7 @@ import {
   teardownBackendServer,
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
+import { readSitemap } from '../../helpers/sitemap.js';
 import {
   SEED_PRODUCT_101_ID,
   SEED_PRODUCT_102_ID,
@@ -93,22 +94,7 @@ describe('category activation — customer-facing reads (T019)', () => {
     return (res.json() as { data: Array<{ id: string }> }).data.map((p) => p.id);
   }
 
-  async function sitemap(): Promise<string> {
-    const regenerated = await h.app.inject({
-      method: 'POST',
-      url: `/api/v1/admin/seo/sitemap/${RETAIL}/regenerate`,
-      cookies: ADMIN,
-      headers: { 'x-sales-channel': RETAIL },
-    });
-    expect(regenerated.statusCode).toBe(200);
-    const res = await h.app.inject({
-      method: 'GET',
-      url: '/api/v1/catalog/sitemap.xml',
-      headers: { 'x-sales-channel': RETAIL },
-    });
-    expect(res.statusCode).toBe(200);
-    return res.body;
-  }
+  const sitemap = (): Promise<string> => readSitemap(h.app, RETAIL, { rebuild: true });
 
   async function setActive(isActive: boolean): Promise<void> {
     const res = await h.app.inject({

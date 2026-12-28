@@ -29,10 +29,20 @@ export function orderSummaryColumnLabels(
   return { sku: 'SKU', item: 'Item', qty: 'Qty', price: 'Price' };
 }
 
+/** An order's subtotal is net and its total gross, so their labels say so (issue #3253). */
 export interface OrderTotalsLabels {
   subtotal: string;
+  /** The subtotal's label for a buyer who sees gross prices (issue #904). */
+  subtotalGross: string;
+  /** The VAT's label; a rate is written after it. */
   tax: string;
+  /** Under a gross total, the VAT it includes; a rate is written after it (issue #904). */
+  taxIncluded: string;
+  /** Written after the delivery's and the surcharge's label, which are net or gross by the buyer (issue #904). */
+  net: string;
+  gross: string;
   delivery: string;
+  paymentSurcharge: string;
   discount: string;
   total: string;
   none: string;
@@ -52,8 +62,13 @@ export const ORDER_LABEL_KEYS = {
   },
   totals: {
     subtotal: 'emailComponents.orderTotals.subtotal',
+    subtotalGross: 'emailComponents.orderTotals.subtotalGross',
     tax: 'emailComponents.orderTotals.tax',
+    taxIncluded: 'emailComponents.orderTotals.taxIncluded',
+    net: 'emailComponents.orderTotals.net',
+    gross: 'emailComponents.orderTotals.gross',
     delivery: 'emailComponents.orderTotals.delivery',
+    paymentSurcharge: 'emailComponents.orderTotals.paymentSurcharge',
     discount: 'emailComponents.orderTotals.discount',
     total: 'emailComponents.orderTotals.total',
     none: 'emailComponents.orderTotals.none',
@@ -85,20 +100,30 @@ export function orderTotalsLabels(
 ): OrderTotalsLabels {
   const base: OrderTotalsLabels = isPolishLocale(language)
     ? {
-        subtotal: 'Suma częściowa',
+        subtotal: 'Suma częściowa netto',
+        subtotalGross: 'Suma częściowa brutto',
         tax: 'VAT',
+        taxIncluded: 'w tym VAT',
+        net: 'netto',
+        gross: 'brutto',
         delivery: 'Dostawa',
+        paymentSurcharge: 'Dopłata za płatność',
         discount: 'Rabat',
-        total: 'Razem',
+        total: 'Razem brutto',
         none: 'brak',
         taxId: 'NIP',
       }
     : {
-        subtotal: 'Subtotal',
+        subtotal: 'Subtotal net',
+        subtotalGross: 'Subtotal gross',
         tax: 'Tax',
+        taxIncluded: 'including tax',
+        net: 'net',
+        gross: 'gross',
         delivery: 'Delivery',
+        paymentSurcharge: 'Payment surcharge',
         discount: 'Discount',
-        total: 'Total',
+        total: 'Total gross',
         none: 'none',
         taxId: 'Tax ID',
       };
@@ -112,10 +137,11 @@ export function sampleOrderSummaryText(
 ): string {
   const L = orderTotalsLabels(language, labels);
   return [
-    `  ${L.subtotal}: 99.99 PLN`,
-    `  ${L.tax}: 23.00 PLN`,
-    `  ${L.delivery}: 15.00 PLN`,
-    `  ${L.total}: 137.99 PLN`,
+    `  ${L.subtotal}: 100.00 PLN`,
+    `  ${L.delivery} ${L.net}: 13.00 PLN`,
+    `  ${L.paymentSurcharge} ${L.net}: 2.03 PLN`,
+    `  ${L.tax} 23%: 26.46 PLN`,
+    `  ${L.total}: 141.49 PLN`,
   ].join('\n');
 }
 

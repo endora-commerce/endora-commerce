@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { TAX_ID_RETRY_TIMEOUT_MS } from '../registry-lookup/retry-schedule.js';
 import type {
   VatValidationResult,
   VatValidator,
@@ -50,21 +51,35 @@ export type ViesCheckResult =
   | { status: 'refused'; errorKind: string }
   | { status: 'unavailable'; errorKind: string };
 
+/** VIES's own list of which member states answer now (`check-status`). Read leniently. */
+const VIES_STATUS_SCHEMA = z.object({
+  countries: z.array(z.object({ countryCode: z.string(), availability: z.string() })),
+});
+
+/** Which member states cannot be asked now (issue #1878). */
+export interface ViesAvailability {
+  /** VIES spelling (`EL`). Empty when VIES does not say, so the number itself is asked. Never throws. */
+  unavailableCountries(): Promise<ReadonlySet<string>>;
+}
+
 export interface ViesClientOptions {
   baseUrl?: string;
+  statusUrl?: string;
   timeoutMs?: number;
   fetchImpl?: typeof globalThis.fetch;
 }
 
-export class ViesClient implements VatValidator {
+export class ViesClient implements VatValidator, ViesAvailability {
   readonly provider = 'vies' as const;
   private readonly baseUrl: string;
+  private readonly statusUrl: string;
   private readonly timeoutMs: number;
   private readonly fetchImpl: typeof globalThis.fetch;
 
   constructor(options: ViesClientOptions = {}) {
     this.baseUrl =
       options.baseUrl ?? 'https://ec.europa.eu/taxation_customs/vies/rest-api/check-vat-number';
+    this.statusUrl = options.statusUrl ?? 'https://ec.europa.eu/taxation_customs/vies/rest-api/check-status';
     this.timeoutMs = options.timeoutMs ?? 5000;
     this.fetchImpl = options.fetchImpl ?? globalThis.fetch.bind(globalThis);
   }
@@ -72,6 +87,7 @@ export class ViesClient implements VatValidator {
   async validate(input: {
     taxId: string;
     countryCode?: string | undefined;
+    timeoutMs?: number | undefined;
   }): Promise<VatValidationResult> {
     const { countryCode, number } = splitEuVatId(input.taxId, input.countryCode);
     if (!countryCode || !number) {
@@ -83,7 +99,7 @@ export class ViesClient implements VatValidator {
       };
     }
 
-    const result = await this.check(countryCode, number);
+    const result = await this.check(countryCode, number, input.timeoutMs);
     switch (result.status) {
       case 'unavailable':
         return { outcome: 'deferred', legalName: null, address: null, errorKind: result.errorKind };
@@ -102,9 +118,9 @@ export class ViesClient implements VatValidator {
   }
 
   /** Ask VIES about one number of one member state (VIES spelling: `EL`). Never throws. */
-  async check(countryCode: string, number: string): Promise<ViesCheckResult> {
+  async check(countryCode: string, number: string, timeoutMs = this.timeoutMs): Promise<ViesCheckResult> {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const res = await this.fetchImpl(this.baseUrl, {
         method: 'POST',
@@ -131,6 +147,24 @@ export class ViesClient implements VatValidator {
       return { status: 'unavailable', errorKind: 'network_error' };
     } finally {
       clearTimeout(timer);
+    }
+  }
+
+  async unavailableCountries(): Promise<ReadonlySet<string>> {
+    try {
+      const res = await this.fetchImpl(this.statusUrl, {
+        method: 'GET',
+        headers: { accept: 'application/json' },
+        signal: AbortSignal.timeout(TAX_ID_RETRY_TIMEOUT_MS),
+      });
+      if (!res.ok) return new Set();
+      const parsed = VIES_STATUS_SCHEMA.safeParse(await res.json());
+      if (!parsed.success) return new Set();
+      return new Set(
+        parsed.data.countries.filter((c) => c.availability.toLowerCase() === 'unavailable').map((c) => c.countryCode.toUpperCase()),
+      );
+    } catch {
+      return new Set();
     }
   }
 }

@@ -87,12 +87,15 @@ describe('enrolment material in cookies', () => {
     });
   });
 
-  it('writes no recovery code into the one-shot flash, and reads them back once', async () => {
+  it('writes no recovery code into the one-shot flash, and forgets them only when asked', async () => {
     await session.setMfaRecoveryFlash(CODES);
     const { value } = written('b2b_mfa_recovery_flash');
     for (const code of CODES) expect(value).not.toContain(code);
-    expect(await session.readAndClearMfaRecoveryFlash()).toEqual(CODES);
-    expect(await session.readAndClearMfaRecoveryFlash()).toBeNull();
+    // The render only reads: a page that changes a cookie while it renders fails.
+    expect(await session.readMfaRecoveryFlash()).toEqual(CODES);
+    expect(await session.readMfaRecoveryFlash()).toEqual(CODES);
+    await session.clearFlash('recovery-codes');
+    expect(await session.readMfaRecoveryFlash()).toBeNull();
   });
 
   it('refuses a sealed value that was altered', async () => {
@@ -107,7 +110,7 @@ describe('enrolment material in cookies', () => {
     jar.set('b2b_mfa_setup', JSON.stringify({ secret: TOTP_SECRET, otpauthUri: OTPAUTH }));
     jar.set('b2b_mfa_recovery_flash', JSON.stringify(CODES));
     expect(await session.getMfaSetupCookie()).toBeNull();
-    expect(await session.readAndClearMfaRecoveryFlash()).toBeNull();
+    expect(await session.readMfaRecoveryFlash()).toBeNull();
   });
 
   it('refuses a value sealed under another key', async () => {

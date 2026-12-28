@@ -6,6 +6,7 @@ import { READ_TIMEOUT_MS } from '../../lib/seo/crawler-policy';
 import {
   REDIRECT_MAP_FRESH_FOR_MS,
   REDIRECT_MAP_PATH,
+  REDIRECT_MAP_RECENT_FOR_MS,
   createRedirectMapReader,
 } from '../../lib/redirects/redirect-map';
 import { isCompiledRedirectMap, redirectMapAnswer } from '../../lib/redirects/map-answer';
@@ -82,6 +83,27 @@ const MODULE_DISABLED: Answer = {
 /** Past the freshness window and past the failure back-off. */
 const STALE = REDIRECT_MAP_FRESH_FOR_MS + 10_000;
 
+describe('readKnown', () => {
+  it('tells a channel without redirects from a map that could not be read', async () => {
+    expect(await harness(ok(MAP_A)).reader.readKnown('b2b')).toEqual({ kind: 'map', map: MAP_A });
+    expect(await harness(MODULE_DISABLED).reader.readKnown('b2b')).toEqual({ kind: 'none' });
+    expect(await harness({ status: 502 }).reader.readKnown('b2b')).toEqual({ kind: 'unknown' });
+  });
+
+  it('counts a backend without the redirects module, which has no such route, as one without redirects', async () => {
+    const h = harness({ status: 404, body: { error: { code: 'NOT_FOUND', message: 'Not found.' } } });
+    expect(await h.reader.readKnown('b2b')).toEqual({ kind: 'none' });
+    h.advance(STALE);
+    expect(await h.reader.readKnown('b2b')).toEqual({ kind: 'none' });
+    h.advance(STALE);
+    h.answerWith(ok(MAP_A));
+    expect(await h.reader.readKnown('b2b')).toEqual({ kind: 'map', map: MAP_A });
+    h.advance(STALE);
+    h.answerWith({ status: 404 });
+    expect(await h.reader.readKnown('b2b')).toEqual({ kind: 'map', map: MAP_A });
+  });
+});
+
 describe('a readable map', () => {
   it('is the map the backend answered, asked for on the request channel', async () => {
     const h = harness(ok(MAP_A));
@@ -120,6 +142,29 @@ describe('a readable map', () => {
     h.advance(REDIRECT_MAP_FRESH_FOR_MS - 1);
     await h.reader.read('b2b');
     expect(h.calls).toHaveLength(2);
+  });
+
+  it('is checked again inside the window when the caller asks for a more recent copy, and not more often than that', async () => {
+    const h = harness(ok(MAP_A));
+    await h.reader.read('b2b');
+    h.advance(REDIRECT_MAP_RECENT_FOR_MS - 1);
+    expect(await h.reader.readRecent('b2b')).toEqual(MAP_A);
+    expect(h.calls).toHaveLength(1);
+    h.advance(1);
+    h.answerWith(ok(MAP_B));
+    expect(await h.reader.readRecent('b2b')).toEqual(MAP_B);
+    expect(h.calls[1]?.headers.get('if-none-match')).toBe(`"${MAP_A.channelId}.1"`);
+    await h.reader.readRecent('b2b');
+    await h.reader.read('b2b');
+    expect(h.calls).toHaveLength(2);
+  });
+
+  it('answers the copy it has when the more recent one cannot be read', async () => {
+    const h = harness(ok(MAP_A));
+    await h.reader.read('b2b');
+    h.advance(REDIRECT_MAP_RECENT_FOR_MS);
+    h.answerWith({ throws: new Error('connection refused') });
+    expect(await h.reader.readRecent('b2b')).toEqual(MAP_A);
   });
 
   it('is replaced by a newer map', async () => {
@@ -194,7 +239,7 @@ describe('keeping the last map', () => {
   });
 });
 
-describe('the shared response check (also the sitemap reader’s)', () => {
+describe('the response check', () => {
   it('classifies every status the contract names', () => {
     expect(redirectMapAnswer(200, { data: MAP_A })).toEqual({ kind: 'map', map: MAP_A });
     expect(redirectMapAnswer(304, null)).toEqual({ kind: 'unchanged' });
@@ -227,6 +272,10 @@ describe('isCompiledRedirectMap agrees with compiledRedirectMapSchema', () => {
     vectorMap([]),
     { ...base, entityTargets: { 0: { entityType: 'product', entityId: 'x' } } },
     { ...base, extra: true },
+    { ...base, automatic: [0] },
+    { ...base, automatic: [-1] },
+    { ...base, automatic: [true] },
+    { ...base, automatic: undefined },
     { ...base, formatVersion: 2 },
     { ...base, revision: -1 },
     { ...base, revision: 1.5 },

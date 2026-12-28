@@ -24,10 +24,11 @@ export function Pagination({ basePath, page, totalPages, locale }: PaginationPro
     <nav
       aria-label={t('content.blog.pagination.label')}
       className="mt-8 flex items-center justify-center gap-2 text-sm"
+      data-own-pages-per-language=""
     >
       {page > 1 ? (
         <LocalizedLink
-          href={`${basePath}?page=${page - 1}`}
+          href={pageHref(basePath, page - 1)}
           rel="prev"
           className="rounded border border-line px-3 py-1 hover:bg-surface-alt"
         >
@@ -42,7 +43,7 @@ export function Pagination({ basePath, page, totalPages, locale }: PaginationPro
         ) : (
           <LocalizedLink
             key={p}
-            href={`${basePath}?page=${p}`}
+            href={pageHref(basePath, p)}
             className={`min-w-[2.5rem] rounded border px-2 py-1 text-center font-mono ${
               p === page
                 ? 'border-accent bg-accent text-white'
@@ -55,7 +56,7 @@ export function Pagination({ basePath, page, totalPages, locale }: PaginationPro
       )}
       {page < totalPages ? (
         <LocalizedLink
-          href={`${basePath}?page=${page + 1}`}
+          href={pageHref(basePath, page + 1)}
           rel="next"
           className="rounded border border-line px-3 py-1 hover:bg-surface-alt"
         >
@@ -64,6 +65,11 @@ export function Pagination({ basePath, page, totalPages, locale }: PaginationPro
       ) : null}
     </nav>
   );
+}
+
+/** Page 1 is the list's own address, with no parameter: the one its canonical names. */
+function pageHref(basePath: string, page: number): string {
+  return page === 1 ? basePath : `${basePath}?page=${page}`;
 }
 
 function pageWindow(page: number, totalPages: number): Array<number | '…'> {

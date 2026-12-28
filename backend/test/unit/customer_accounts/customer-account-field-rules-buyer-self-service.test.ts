@@ -96,7 +96,15 @@ class FakeEm {
   async findOne(_entity: unknown, where: Row): Promise<Row | null> {
     return this.rows.find((row) => Object.entries(where).every(([key, value]) => (row[key] ?? null) === value)) ?? null;
   }
+  /** The account's open reset links: none here. */
+  async find(): Promise<never[]> {
+    return [];
+  }
   async flush(): Promise<void> {}
+  /** The scrub deletes the account's communication consents; this fixture has none. */
+  async nativeDelete(): Promise<number> {
+    return 0;
+  }
   async transactional<T>(fn: (em: FakeEm) => Promise<T>): Promise<T> {
     return fn(this);
   }
@@ -137,7 +145,7 @@ function harness(
   const set = CUSTOMER_ACCOUNT_FIELD_SET;
 
   // The real registration, its erasure included.
-  const forms = new FormRegistry();
+  const forms = new FormRegistry({ permissionChecker: () => undefined });
   forms.registerFieldSets('customer_accounts', [customerAccountFieldSetRegistration]);
   forms.seal({
     fieldSets: [{ moduleId: 'customer_accounts', set }],

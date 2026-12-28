@@ -18,7 +18,7 @@ vi.mock('../../lib/session', () => ({
   setMfaSetupCookie: async () => undefined,
   clearMfaSetupCookie: async () => undefined,
   setMfaRecoveryFlash: async () => undefined,
-  readAndClearMfaRecoveryFlash: async () => null,
+  readMfaRecoveryFlash: async () => null,
 }));
 vi.mock('../../lib/server-context', () => ({
   getServerContext: async () => ({

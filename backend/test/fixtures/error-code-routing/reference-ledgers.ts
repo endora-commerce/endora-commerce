@@ -112,16 +112,6 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'bulk operation with nothing it can restore (a non-reversible edit), formerly a ' +
       '`VERSION_CONFLICT`. The noun is the catalog bulk operation; `catalog` raises it.',
   },
-  CUSTOMER_ADDRESS_BOOK_RETIRED: {
-    to: 'customers',
-    reason:
-      'Minted by `specs/173-b2c-address-book-merge/` release 1 (OD-8): every former ' +
-      'personal-address-book endpoint answers `410 Gone` with it, for every caller. The noun is ' +
-      'the personal address book, which `customers` owns and retires; release 2 removes the ' +
-      'code with the stub routes. It replaced `CUSTOMER_ADDRESS_NOT_FOUND`, which left the ' +
-      'enumeration — and so the frozen capture, whose key set is the enumeration\'s — when ' +
-      'nothing raised it any more.',
-  },
   ADMIN_USER_AVATAR_NOT_FOUND: {
     to: 'admin_users',
     reason:
@@ -190,6 +180,25 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'invoiced: there is no sale left to document. The noun is the invoice, which `invoices` ' +
       'owns, and `invoices` raises it; the automatic issuance skips the order and logs the code.',
   },
+  PROFORMA_ALREADY_ISSUED: {
+    to: 'invoices',
+    reason:
+      'Minted by issue #3448 for a proforma asked for an order that has one. The sentence names the ' +
+      'issued number. Before it, the request answered VERSION_CONFLICT, as a second VAT invoice does.',
+  },
+  PROFORMA_ORDER_CANCELLED: {
+    to: 'invoices',
+    reason:
+      'Minted by issue #3448 for a proforma asked for a cancelled order: there is nothing to pay. ' +
+      'Before it, such a request was answered with a document.',
+  },
+  INVOICE_RETURN_UNFINISHED: {
+    to: 'invoices',
+    reason:
+      'Minted by issue #2903 for the first VAT invoice of an order one of whose returns has a ' +
+      'settlement that was started and not finished: what it refunded is not known yet. The noun is ' +
+      'the invoice, which `invoices` owns and raises it for; automatic issuing defers on it.',
+  },
   INVOICE_SELLER_DATA_MISSING: {
     to: 'invoices',
     reason:
@@ -240,6 +249,14 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'Minted by issue #2787 (PR 3) for a debit note with no line or no amount: damages withheld ' +
       'on a return are documented by a note, and one that documents nothing is refused before ' +
       'any money moves. New with the debit notes; no earlier answer.',
+  },
+  DEBIT_NOTE_AMOUNT_CHANGED: {
+    to: 'invoices',
+    reason:
+      'Minted by issue #2903 for a debit note asked again for a return case with other amounts than ' +
+      'the note already issued for it states: a settlement retried after a failed commit with other ' +
+      'damages is refused before any document is issued or money moves, and the sentence names the ' +
+      'issued note. Before it, the issued note was answered and disagreed with the stored damages.',
   },
   AMOUNT_PRECISION_EXCEEDED: {
     to: '_i18n',
@@ -719,6 +736,34 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'throttle counts in does not answer. The attempt is refused unchecked rather than left ' +
       'waiting or let through uncounted, and the one raise site is `customer_accounts`\' throttle.',
   },
+  COMMUNICATION_CONSENT_TEXT_CHANGED: {
+    to: 'customer_accounts',
+    reason:
+      'Minted with the communication-consent register (`specs/215-product-reviews/`), which is ' +
+      '`customer_accounts`\' own: the refusal of a grant whose text is no longer the one the customer ' +
+      'was shown. The one raise site is the register\'s port, called by the module that asks for the consent.',
+  },
+  COMMUNICATION_CONSENT_PURPOSE_UNAVAILABLE: {
+    to: 'customer_accounts',
+    reason:
+      'Minted with the communication-consent register (`specs/215-product-reviews/`): no present module ' +
+      'declares the purpose, so its text cannot be read and nobody can agree to it. Raised by the ' +
+      'register\'s port.',
+  },
+  COMMUNICATION_CONSENT_ON_BEHALF_REFUSED: {
+    to: 'customer_accounts',
+    reason:
+      'Minted with the communication-consent register (`specs/215-product-reviews/`): an administrator ' +
+      'signed in as the customer cannot agree for them. Raised by the register\'s port, called by the ' +
+      'module that asks for the consent.',
+  },
+  COMMUNICATION_CONSENT_LINK_INVALID: {
+    to: 'customer_accounts',
+    reason:
+      'Minted with the communication-consent register (`specs/215-product-reviews/`): the one answer ' +
+      'for a withdrawal link that cannot be used, whatever is wrong with it. Raised by the register\'s ' +
+      'two anonymous routes.',
+  },
   CRM_OPPORTUNITY_NOT_FOUND: {
     to: 'crm',
     reason:
@@ -915,6 +960,12 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'Minted by issue #636 (#86) for a channel set written to a base book, which applies in ' +
       'every channel. It was `400 VALIDATION_FAILED` reading "The channel set was refused. A base ' +
       'book is channel-independent and has no channel set."',
+  },
+  PRICE_BOOK_SAVED_VIEW_NAME_TAKEN: {
+    to: 'price_lists',
+    reason:
+      'Minted with saved views on the price-book list (issue #408): a saved view of the list named as one ' +
+      'its owner already has, case-insensitively. One raise site, `PriceBookListViewService`.',
   },
   PRECEDENCE_CHANGE_UNAVAILABLE: {
     to: 'price_lists',
@@ -1324,6 +1375,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'contributes to the settings store; `SETTING_VALUE_SHAPE_MISMATCH` is not reused, because ' +
       'the value has the right type and the sentence has to name the limit.',
   },
+  SEO_META_IMPORT_NOT_REVERTIBLE: {
+    to: 'seo',
+    reason:
+      'Minted for the undo of an SEO metadata sheet import ' +
+      '(`specs/216-seo-metadata-import-export/`, FR-032), which did not exist when the prefix chain ' +
+      'was deleted: the import was already undone, or is no longer among the 20 most recent.',
+  },
   RFQ_PRICE_PROPOSAL_NOT_ALLOWED: {
     to: 'quote_requests',
     reason:
@@ -1385,6 +1443,22 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'Minted by issue #631 (#86) for a feed slug another feed holds, on create, update and ' +
       'duplicate. It was `VALIDATION_FAILED`: the request is well formed, and the sentence has ' +
       'to tell the operator to choose another slug.',
+  },
+  PRODUCT_FEED_TAXONOMY_SCHEDULE_INVALID: {
+    to: 'product_feeds',
+    reason:
+      'Minted for a value of `product_feeds.taxonomy_fetch_cron` that is not a five-field cron ' +
+      'expression. `VALIDATION_FAILED` is not reused, because the sentence has to say what a ' +
+      'valid value looks like.',
+  },
+  PRODUCT_FEED_SCHEDULE_INVALID: {
+    to: 'product_feeds',
+    reason:
+      'Minted by issue #3271 for a feed schedule that can never run: a field out of range, a ' +
+      'step below 1, a reversed range, a value named twice in one field (issue #2950), a day no ' +
+      'chosen month has, or not five numeric fields (`details.code`). It was `VALIDATION_FAILED` with an English literal the envelope never ' +
+      'replaces; the sentence has to name the field that is wrong, in the reader\'s language. ' +
+      'The raise sites are the module\'s admin routes and `product-feed.service.ts`.',
   },
   RETURN_SAVED_VIEW_NAME_TAKEN: {
     to: 'returns',
@@ -1452,6 +1526,53 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'Minted by issue #625 (#86) for a settlement refused because another settlement of the same ' +
       'order holds its lock; retryable. It was `409 VALIDATION_FAILED` with `details.code` ' +
       '`settlement_in_progress`.',
+  },
+  RETURN_SETTLEMENT_DECIDED: {
+    to: 'returns',
+    reason:
+      'Minted by issue #2903 for a retry of a settlement whose money may have moved, asked for ' +
+      'with other choices than the first attempt (tokens `refund`, `credit`, `correction`). New ' +
+      'with the code: such a retry was carried out, and could pay a second time.',
+  },
+  RETURN_SETTLEMENT_UNFINISHED: {
+    to: 'returns',
+    reason:
+      'Minted by issue #2903 for whatever a settlement started and not finished blocks: another ' +
+      'case of the order, a status change, the consent, the refused-parcel mark, the workflow edge ' +
+      'it needs. New with the code; no earlier answer.',
+  },
+  RETURN_SETTLEMENT_DECISION_UNREADABLE: {
+    to: 'returns',
+    reason:
+      'Minted by issue #2903 for a stored settlement decision of an unknown version or shape, ' +
+      'refused rather than recomputed. New with the code; no earlier answer.',
+  },
+  RETURN_EARLIER_ATTEMPT_UNKNOWN: {
+    to: 'returns',
+    reason:
+      'Minted by issue #2903 for settling a case filed before decisions were stored while a module ' +
+      'that would know of an earlier attempt is switched off (tokens name it). New with the code: ' +
+      'such a case was settled as if nothing had been paid or issued.',
+  },
+  RETURN_PAYOUT_MISMATCH: {
+    to: 'returns',
+    reason:
+      'Minted by issue #3395 for a refund that expects to pay out another amount than the customer has ' +
+      'paid of a return, while the rest lowers a debt on a credit limit. New with the code: the field is new.',
+  },
+  RETURN_CORRECTION_WAIVER_REFUSED: {
+    to: 'returns',
+    reason:
+      'Minted by issue #3412 for a return that cannot go without its corrective invoice: finished ' +
+      'without it, or given a document that replaces it (tokens say why not). New with the code: ' +
+      'neither existed before.',
+  },
+  RETURN_REFUND_STATEMENT_REFUSED: {
+    to: 'returns',
+    reason:
+      'Minted by issue #2903 for an operator statement about an unconfirmed gateway refund that what ' +
+      'the platform knows contradicts, or that is about no such refund (tokens say which). New with ' +
+      'the code: the statements are new.',
   },
   RETURN_CORRECTION_MANUAL_REQUIRED: {
     to: 'returns',
@@ -1630,6 +1751,14 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'The request is `related_payers`\' own row. `VERSION_CONFLICT` is not reused: re-reading does ' +
       'not help, the request is closed.',
   },
+  RELATED_PAYER_OWN_TAX_ID: {
+    to: 'related_payers',
+    reason:
+      'Minted for issue #3381: a payer request or an invitation that names the sender\'s own tax ID. ' +
+      'Raised by the request service before the tax ID is looked up; the sender knows its own number, ' +
+      'so the refusal reveals nothing about another company (FR-041). `VALIDATION_FAILED` is not ' +
+      'reused: the number is well formed, and the sentence has to say whose it is.',
+  },
   STAFF_ANNOUNCEMENT_INCOMPLETE: {
     to: 'staff_announcements',
     reason:
@@ -1776,6 +1905,14 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'its message, which the envelope leaves untouched for that code, so a client could not ' +
       'tell it from a malformed request and the buyer read an identifier. The noun is the cart ' +
       'line and the one raise site is `carts`\' `CartService.addItem`.',
+  },
+  CART_PRODUCT_COMPOSITE: {
+    to: 'carts',
+    reason:
+      'Minted by issue #3376 for a cart line that names a bundle or a grouped set without the ' +
+      'products it consists of. Such a line used to be stored at the price of the set, and the ' +
+      'order did not say what to ship. The noun is the cart line and the one raise site is ' +
+      '`carts`\' `CartService`.',
   },
   CART_QUANTITY_INVALID: {
     to: 'carts',
@@ -2598,6 +2735,42 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'whose sales channel has no storefront to check out on. The noun is the quote request\'s ' +
       'channel, and the one raise site is its conversion.',
   },
+  RFQ_BASE_QUOTE_ORGANIZATION_MISMATCH: {
+    to: 'quote_requests',
+    reason:
+      'Minted by `specs/219-quote-base-document/` (FR-009) for a quote request created on a base quote ' +
+      'of another Organization. The noun is the base-document link, `quote_requests`\' own column, and ' +
+      'the one raise site is its create Command.',
+  },
+  RFQ_BASE_QUOTE_ORGANIZATION_FIXED: {
+    to: 'quote_requests',
+    reason:
+      'Minted by `specs/219-quote-base-document/` (FR-009, Q-B) for a change of the buyer Organization ' +
+      'of a quote request with a base quote or with derived quotes. The noun is the base-document link, ' +
+      '`quote_requests`\' own column, and the one raise site is its change-parties Command.',
+  },
+  RFQ_SUPERSEDED: {
+    to: 'quote_requests',
+    reason:
+      'Minted by `specs/219-quote-base-document/` (FR-054) for an action on a quote request that a newer ' +
+      'quote replaced: accept, reject, edit, modify, share, approve, cancel, a party change, the PDF send ' +
+      'and both baskets. The noun is the quote request\'s own `Superseded` status; every raise site is ' +
+      '`quote_requests`\' one guard.',
+  },
+  RFQ_BASE_QUOTE_ACCEPTED: {
+    to: 'quote_requests',
+    reason:
+      'Minted by `specs/219-quote-base-document/` (FR-055) for the share of a derived quote that would ' +
+      'close a base quote the customer accepted after the share confirmation was shown. The noun is the ' +
+      'base-document link, `quote_requests`\' own column, and the one raise site is its share Command.',
+  },
+  RFQ_BASE_QUOTE_CHOICE_UNAVAILABLE: {
+    to: 'quote_requests',
+    reason:
+      'Minted by `specs/219-quote-base-document/` (FR-053) for a change of a derived draft\'s choice for ' +
+      'its base quote when there is nothing to choose: no base, or a closed one. The noun is the ' +
+      'base-document link, `quote_requests`\' own column, and the one raise site is its choice Command.',
+  },
   ONE_CLICK_UNAVAILABLE: {
     to: 'quick_order',
     reason:
@@ -2892,6 +3065,78 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'Minted by spec 193 WP-L1 (D-300.43) for an undo of an operator form layout operation already ' +
       'reverted — refused 409 by `custom_fields.form_layout.undo`, which records nothing, as the bulk ' +
       'edit\'s BULK_OPERATION_ALREADY_REVERTED does.',
+  },
+  FILTER_LANDING_PAGE_NOT_FOUND: {
+    to: 'filter_landing_pages',
+    reason:
+      'Minted with the `filter_landing_pages` module (`specs/218-filter-landing-pages/`), which did ' +
+      'not exist when the prefix chain was deleted: a read, update or delete of a landing page that does not exist.',
+  },
+  FILTER_LANDING_PAGE_DUPLICATE_FILTERS: {
+    to: 'filter_landing_pages',
+    reason:
+      'Minted with the `filter_landing_pages` module (`specs/218-filter-landing-pages/`), which did ' +
+      'not exist when the prefix chain was deleted: another landing page of the channel already has the same category and filter set.',
+  },
+  FILTER_LANDING_PAGE_SLUG_TAKEN: {
+    to: 'filter_landing_pages',
+    reason:
+      'Minted with the `filter_landing_pages` module (`specs/218-filter-landing-pages/`), which did ' +
+      'not exist when the prefix chain was deleted: another landing page of the category already uses the slug in that language.',
+  },
+  FILTER_LANDING_PAGE_CODE_TAKEN: {
+    to: 'filter_landing_pages',
+    reason:
+      'Minted with the `filter_landing_pages` module (`specs/218-filter-landing-pages/`), which did ' +
+      'not exist when the prefix chain was deleted: another landing page of the channel already has the code.',
+  },
+  FILTER_LANDING_PAGE_SLUG_INVALID: {
+    to: 'filter_landing_pages',
+    reason:
+      'Minted with the `filter_landing_pages` module (`specs/218-filter-landing-pages/`), which did ' +
+      'not exist when the prefix chain was deleted: a slug outside the grammar.',
+  },
+  FILTER_LANDING_PAGE_FILTER_INVALID: {
+    to: 'filter_landing_pages',
+    reason:
+      'Minted with the `filter_landing_pages` module (`specs/218-filter-landing-pages/`), which did ' +
+      'not exist when the prefix chain was deleted: a filter whose attribute or value cannot be used on a landing page.',
+  },
+  FILTER_LANDING_PAGE_LANGUAGE_NOT_OFFERED: {
+    to: 'filter_landing_pages',
+    reason:
+      'Minted with the `filter_landing_pages` module (`specs/218-filter-landing-pages/`), which did ' +
+      'not exist when the prefix chain was deleted: a version in a language the sales channel does not offer.',
+  },
+  FILTER_LANDING_PAGE_CATEGORY_UNKNOWN: {
+    to: 'filter_landing_pages',
+    reason:
+      'Minted with the `filter_landing_pages` module (`specs/218-filter-landing-pages/`), which did ' +
+      'not exist when the prefix chain was deleted: a landing page created for a category that does not exist.',
+  },
+  FILTER_LANDING_PAGE_LIMIT_REACHED: {
+    to: 'filter_landing_pages',
+    reason:
+      'Minted with the `filter_landing_pages` module (`specs/218-filter-landing-pages/`), which did ' +
+      'not exist when the prefix chain was deleted: a create over the per-channel count of landing pages.',
+  },
+  CHANNEL_LANGUAGE_URL_KEY_CONFLICTS: {
+    to: 'catalog',
+    reason:
+      'Minted with issue #3268, after the prefix chain was deleted: a sales channel\'s new language would ' +
+      'give a product a URL key another product has there. The key is a product\'s, so `catalog` owns it.',
+  },
+  FILTER_LANDING_PAGE_VERSION_CONFLICT: {
+    to: 'filter_landing_pages',
+    reason:
+      'Minted with the `filter_landing_pages` module (`specs/218-filter-landing-pages/`), which did ' +
+      'not exist when the prefix chain was deleted: an update whose `expectedVersion` is no longer the stored one.',
+  },
+  FILTER_LANDING_PAGE_REDIRECT_CONFIRMATION_REQUIRED: {
+    to: 'filter_landing_pages',
+    reason:
+      'Minted with the `filter_landing_pages` module (`specs/218-filter-landing-pages/` T072), which did ' +
+      'not exist when the prefix chain was deleted: a landing page save at an address where a URL redirects rule starts, not accepted in `acceptedRedirectWarnings`.',
   },
   URL_REDIRECT_RULE_NOT_FOUND: {
     to: 'url_redirects',
@@ -3212,6 +3457,24 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'with an English literal the envelope never replaces: ' +
       'cancelling a campaign that is no longer a draft or scheduled; the status travels in `details`.',
   },
+  NEWSLETTER_CAMPAIGN_NOT_SENDABLE: {
+    to: 'newsletter',
+    reason:
+      'Minted by issue #3545 with the check itself: sending or scheduling a campaign that is no longer ' +
+      'a draft or scheduled; the status travels in `details`.',
+  },
+  NEWSLETTER_CAMPAIGN_CHANNEL_UNAVAILABLE: {
+    to: 'newsletter',
+    reason:
+      'Minted by issue #3176 with the check itself: sending or scheduling a campaign filtered by a sales ' +
+      'channel that was deleted or is switched off.',
+  },
+  NEWSLETTER_CAMPAIGN_AUDIENCE_EMPTY: {
+    to: 'newsletter',
+    reason:
+      'Minted by issue #3176 with the check itself: sending or scheduling a campaign whose filters no ' +
+      'active subscriber passes.',
+  },
   NEWSLETTER_PROVIDER_NOT_CONFIGURED: {
     to: 'newsletter',
     reason:
@@ -3316,6 +3579,109 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'Minted by spec 206 WP-7 (FR-003) for a refresh of the storefront key catalogue that could not ' +
       'read the running storefront (502); the stored copy stays. Sits in the platform block.',
   },
+  // `specs/217-sitemap-index/` — a sitemap index per sales channel.
+  SITEMAP_NOT_BUILT: {
+    to: 'seo',
+    reason:
+      'Minted by feature 217 (`contracts/storefront-sitemap-api.md`) for a sitemap index asked for ' +
+      'before the channel’s first build. The noun is a channel’s sitemap, `seo` rows; both raise ' +
+      'sites are `seo` routes.',
+  },
+  // `specs/220-page-robots-canonical/` — per-page robots directives and canonical overrides.
+  SEO_CANONICAL_INVALID: {
+    to: 'seo',
+    reason:
+      'Minted by feature 220 (`contracts/directives-api.md` §2) for an admin write of a canonical ' +
+      'override that is refused: a cell with a problem of its own, a page naming itself, or a ' +
+      'named page that does not exist; `details.reason` says which. `VALIDATION_FAILED` is not ' +
+      'reused, because an editor shows each reason inline. The noun is a page’s canonical ' +
+      'override, a `seo_meta_overrides` column; the one raise site is `seo`’s override write.',
+  },
+  SITEMAP_NOT_ADVERTISED: {
+    to: 'seo',
+    reason:
+      'Minted by feature 217 (`contracts/admin-api.md` §3) for a rebuild asked of a channel that ' +
+      'lists no sitemap, which would build nothing. The noun is a channel’s sitemap, `seo` rows; ' +
+      'the one raise site is the `seo` rebuild route.',
+  },
+  // `specs/214-category-url-keys/` — category URL keys per channel and language.
+  CATEGORY_URL_KEY_TAKEN: {
+    to: 'catalog',
+    reason:
+      'Minted by feature 214 (`contracts/admin-api.md` §3) for a Channel or Channel × language ' +
+      'category key another live category holds on that channel, or as its Global key. The noun ' +
+      'is a category URL key, a `catalog` row; the one raise site is the category key writer.',
+  },
+  CATEGORY_URL_KEYS_IMPORT_IN_PROGRESS: {
+    to: 'catalog',
+    reason:
+      'Minted by feature 214 (review of PR #2797, follow-up) for a category key write that waited ' +
+      'its 30 s for the category key namespace, which a categories file past the lock bound holds ' +
+      'exclusively. The noun is the category URL key namespace, a `catalog` lock; the one raise ' +
+      'site is the category key writer.',
+  },
+  IMPORT_EXPORT_TOO_MANY_COLUMNS: {
+    to: 'import_export',
+    reason:
+      'Minted by spec 216 (`contracts/products-csv-seo.md` §6) for a products export whose SEO ' +
+      'columns, asked for with `?columns=all` or `?columns=seo`, would take the file past 500 ' +
+      'columns. The noun is the import/export file; the one raise site is the products adapter.',
+  },
+  CATEGORIES_IMPORT_IN_PROGRESS: {
+    to: 'catalog',
+    reason:
+      'Minted by feature 214 (coordinator ruling on PR-6) for a categories file past the lock bound ' +
+      'that waited its 30 s for the category key namespace exclusively, held by another such file ' +
+      'or by key writes in flight; the whole file is refused. A smaller file that waited out the ' +
+      'namespace shared is refused the same way (ruling after PR #2809). The noun is the category ' +
+      'URL key namespace, a `catalog` lock; the raise sites are the category key writer and the ' +
+      'categories import.',
+  },
+  CATEGORY_TREE_BUSY: {
+    to: 'catalog',
+    reason:
+      'Minted by issue #2811 for a category move that waited its 30 s for the category tree lock, ' +
+      'held by a categories file with parent categories or by another move; issue #2949 widens it to ' +
+      'any category write that waited its 30 s for a row another transaction holds. The noun is the ' +
+      'category tree, a `catalog` aggregate; the raise site is the one refusal in ' +
+      '`services/category-write-wait.ts`, which every category Command goes through.',
+  },
+  CATEGORY_URL_KEY_WRITE_CONTENDED: {
+    to: 'catalog',
+    reason:
+      'Minted by feature 214 (ruling after PR #2809) for a category key write that waited its 5 s ' +
+      'for the category row lock or one of its key locks, held by another save of the same category ' +
+      'or key. The noun is a category URL key, a `catalog` row; the one raise site is the category ' +
+      'key writer.',
+  },
+  CATALOG_LISTING_TIMED_OUT: {
+    to: 'catalog',
+    reason:
+      'Minted by issue #3576 for a product listing, or its filter counts, that reached the 5 s ' +
+      'statement time limit; it was `500 INTERNAL`. The noun is the product listing, a `catalog` ' +
+      'read; the one raise site is `CatalogQueryService`.',
+  },
+  PRODUCT_URL_KEYS_BUSY: {
+    to: 'catalog',
+    reason:
+      'Minted by issue #3268 for a product URL key write, or a product joining a sales channel, that ' +
+      'waited its 5 s for a channel, product or key lock another such write holds. The noun is a ' +
+      'product URL key, a `catalog` row; the one raise site is the product key writer.',
+  },
+  CATEGORY_NOT_FOUND: {
+    to: 'catalog',
+    reason:
+      'Minted by feature 214 (`contracts/admin-api.md` §3a) for a former-spelling route naming no ' +
+      'live category, apart from the row it addresses (`NOT_FOUND`). The noun is the category.',
+  },
+  CATEGORY_URL_KEY_SHADOWS_REDIRECT: {
+    to: 'catalog',
+    reason:
+      'Minted by feature 214 (ruling OQ-4a, research R-19) for an admin category save whose new key ' +
+      'gives the category an address where an enabled URL redirects rule starts, not confirmed in ' +
+      '`confirmRedirectShadows`. The noun is a category URL key, a `catalog` row; the one raise site ' +
+      'is the category admin service.',
+  },
   // `specs/219-erp-stock-sync/` — the full stock synchronisation an ERP pushes.
   STOCK_SYNC_NOT_FOUND: {
     to: 'inventory',
@@ -3393,6 +3759,12 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'Minted with the `product_reviews` module (`specs/215-product-reviews/`, contracts/storefront-api.md ' +
       '§3, PR B2), which did not exist when the prefix chain was deleted: a review write from a session an administrator opened on the customer\'s behalf (FR-010a).',
   },
+  PRODUCT_REVIEW_OWN_REVIEW: {
+    to: 'product_reviews',
+    reason:
+      'Minted with the `product_reviews` module (`specs/215-product-reviews/`, contracts/storefront-api.md ' +
+      '§2, PR C), which did not exist when the prefix chain was deleted: the author of a review reporting it as abusive (User Story 5).',
+  },
   PRODUCT_REVIEW_INVALID_TRANSITION: {
     to: 'product_reviews',
     reason:
@@ -3404,6 +3776,39 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
     reason:
       'Minted with the `product_reviews` module (`specs/215-product-reviews/`, contracts/admin-api.md, ' +
       'PR B3a), which did not exist when the prefix chain was deleted: a rejection for the reason `other` without an internal note (FR-021).',
+  },
+  PRODUCT_REVIEW_REQUESTS_NOT_OFFERED: {
+    to: 'product_reviews',
+    reason:
+      'Minted with the `product_reviews` module (`specs/215-product-reviews/`, contracts/storefront-api.md ' +
+      '§2, PR E), which did not exist when the prefix chain was deleted: a consent to review requests on a channel that sends none.',
+  },
+  PRODUCT_REVIEW_IMPORT_UNSCOPED_ONLY: {
+    to: 'product_reviews',
+    reason:
+      'Minted with the `product_reviews` module (`specs/215-product-reviews/`, contracts/import-csv.md, ' +
+      'PR D), which did not exist when the prefix chain was deleted: an import by an administrator limited to some organisations.',
+  },
+  ORGANIZATION_TAX_ID_INVALID: {
+    to: 'organizations',
+    reason:
+      'Minted by issue #3292 for a new or changed Polish tax ID whose last digit does not match the ' +
+      'other nine (registration, an operator\'s create, Convert to company, Change tax ID). The raise ' +
+      'site is `organizations`\' write service; the noun is the Organization\'s tax ID.',
+  },
+  ORDER_BILLING_TAX_ID_INVALID: {
+    to: 'orders',
+    reason:
+      'Minted by issue #3292 for a Polish billing tax ID typed at checkout whose last digit does not ' +
+      'match the other nine. The raise site is `orders`\' placement; the noun is the order\'s billing data.',
+  },
+  RELATED_PAYER_TAX_ID_INVALID: {
+    to: 'related_payers',
+    reason:
+      'Minted by issue #3292 for a payer request or an invitation naming a Polish tax ID whose last digit ' +
+      'does not match the other nine. Raised by `related_payers`\' request service from what was sent ' +
+      'alone, before the daily limit and the tax-ID lookup. `ORGANIZATION_TAX_ID_INVALID` is not reused: ' +
+      'no Organization is written, and that code is `organizations`\' own.',
   },
 };
 

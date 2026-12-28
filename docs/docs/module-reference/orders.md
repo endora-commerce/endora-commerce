@@ -47,6 +47,7 @@ Rendered from the module's own manifest, and from nothing written by hand. What 
 | `carts` | gating only | resolves `cartReadPort`; withheld from `dependencies` because the install order cannot carry the edge |
 | `carts` | gating only | resolves `cartWritePort`; withheld from `dependencies` because the install order cannot carry the edge |
 | `admin_search` | no | contributes-to `adminSearchProviderRegistry` |
+| `credit_limits` | no | refuses-without `creditAvailabilityReadPort` — no order can be placed against a credit limit; an order that drew one can still be cancelled or marked paid, and its reservation is released once the module is back on |
 | `credit_limits` | no | degrades-without `creditLimitReadPort` — the order repair command cannot see which orders still hold credit, and says so instead of listing them |
 | `credit_limits` | no | refuses-without `creditLimitService` — no order can be placed against a credit limit; an order that drew one can still be cancelled or marked paid, and its reservation is released once the module is back on |
 | `delivery_methods` | no | degrades-without `deliveryMethodReadPort` — the admin create-order preview quotes no delivery cost, because there is no method catalogue to quote one from |
@@ -55,8 +56,8 @@ Rendered from the module's own manifest, and from nothing written by hand. What 
 | `inventory` | no | degrades-without `inventoryReservationApplyPort` — orders are placed without reserving stock, and a cancelled order keeps what it reserved until the module is switched back on, when it is released automatically |
 | `inventory` | no | degrades-without `inventoryStockReadPort` — orders are placed without reserving stock |
 | `invoices` | no | degrades-without `invoicePdfPort` — an order’s invoice PDF is no longer offered; nothing else about an order changes |
-| `invoices` | no | degrades-without `invoicePlacementApplyPort` — an order is placed without a proforma document; nothing else about the order changes |
 | `invoices` | no | degrades-without `invoiceReadPort` — an order’s invoice PDF is no longer offered; nothing else about an order changes |
+| `invoices` | no | degrades-without `orderTransferDetailsPort` — the confirmation e-mail of an order paid by bank transfer says that the shop sends the transfer details, instead of naming the proforma or the account |
 | `payment_methods` | no | degrades-without `paymentAdapterRegistry` — checkout offers no payment method to choose from |
 | `payment_methods` | no | degrades-without `paymentMethodReadPort` — the admin create-order preview quotes no payment surcharge, because there is no method catalogue to quote one from |
 | `payment_methods` | no | degrades-without `paymentOrderStatusRegistry` — checkout offers no payment method to choose from |

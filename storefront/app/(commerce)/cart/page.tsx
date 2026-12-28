@@ -16,6 +16,7 @@ import {
   type CartItem,
   type CartSummary,
 } from '../../../lib/api/cart';
+import { withReadTimeout } from '../../../lib/api/read-timeout';
 import { listShoppingLists } from '../../../lib/api/shopping-lists';
 import { getServerContext } from '../../../lib/server-context';
 import {
@@ -28,6 +29,7 @@ import { OrganizationModerationBanner } from '../../../components/OrganizationMo
 import { CartLine, type CartLineViewModel } from '../../../components/CartLine';
 import { CartTotals } from '../../../components/CartTotals';
 import { UpsellStrip } from '../../../components/UpsellStrip';
+import { linkedPriceLabels } from '../../../lib/linked-price';
 import { CartCouponInput } from '../../../components/CartCouponInput';
 import { CartConvertButtons } from '../../../components/CartConvertButtons';
 import { CartDroppedLinesBanner } from '../../../components/CartDroppedLinesBanner';
@@ -61,6 +63,7 @@ import { shoppingListDisplayName } from '../../../lib/shopping-list-name';
 import { formatMoney } from '../../../lib/i18n/money';
 import { localeRedirect } from '../../../lib/i18n/navigation';
 import { LocalizedLink } from '../../../lib/i18n/localized-link';
+import { OrderCurrencyNotice } from '../../../components/OrderCurrencyNotice';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
@@ -124,8 +127,9 @@ export default async function CartPage({
   const jar = await readJar();
 
   // Activity bookkeeping — reactivates an abandoned cart. Never blocks
-  // the render (the backend route is a 200/no-op when no cart exists).
-  await touchCart(jar).catch(() => undefined);
+  // the render (the backend route is a 200/no-op when no cart exists). A write
+  // the buyer is told nothing about, so the page may stop waiting for it.
+  await withReadTimeout('/api/v1/cart/touch', () => touchCart(jar)).catch(() => undefined);
 
   const result = await getCart(jar);
   if (result === CART_UNAVAILABLE) {
@@ -150,7 +154,6 @@ export default async function CartPage({
       </div>
     );
   }
-  if (result.newAnonCookie) await setAnonCartCookie(result.newAnonCookie);
   const cart = result.cart;
 
   const session = await getSessionCookie();
@@ -163,7 +166,7 @@ export default async function CartPage({
   // keeps editing the guest basket (owner ruling PR-4). Whether the basket
   // must be sent for approval is not judged here at all: the backend answers
   // it in `primaryCta` from the role (issue #619, FR-031).
-  const { locale, ctx, modules } = await getServerContext();
+  const { locale, ctx, modules, currency, defaultCurrency } = await getServerContext();
   // Issue #672 (Principle XVII item 5) — the conversion into a quote request and
   // save-to-list are offered only while their modules are present, too.
   const abilities = withModulePresence(commerceAbilities(memberSession(me)), moduleActionPresence(modules));
@@ -204,6 +207,13 @@ export default async function CartPage({
 
   const strings = STRINGS(locale);
 
+  // Issue #3164 — an up-sell shows its gross in a basket that shows gross prices, at its own rate; where
+  // it shows the net in a basket that shows gross prices too, it says so.
+  const upsellLabels = linkedPriceLabels(displayMode, {
+    net: tForLocale(locale)('commerce.common.net'),
+    gross: tForLocale(locale)('commerce.common.gross'),
+  });
+
   // Issue #790 — `?listAdded=` names a list by id; the banner reads the name of the buyer's own
   // list, so a crafted link cannot put text on the page. An id that is not one shows nothing.
   const listAddedName =
@@ -236,6 +246,16 @@ export default async function CartPage({
     </>
   ) : null;
 
+  // Issue #3375 — the buyer changed organization: what came along from the cart of the old one.
+  const movedCart = cart.previousOrganization ? (
+    <>
+      <div className="mb-3 rounded-md border border-line bg-surface-alt px-[14px] py-[10px] text-[13px] text-fg-soft" role="status">
+        {strings.previousOrganization(cart.previousOrganization)}
+      </div>
+      <CartDroppedLinesBanner droppedLines={cart.previousOrganization.skippedLines} strings={strings.dropped} />
+    </>
+  ) : null;
+
   // Issue #745 — `?error=` is a code; one this page does not know reads as its generic failure.
   // Issue #791 — a minimum or credit-limit refusal names the figures beside it when they are in shape.
   const errorAlert = params.error ? (
@@ -252,6 +272,7 @@ export default async function CartPage({
         <Breadcrumbs strings={strings.breadcrumbs} />
         {errorAlert}
         {previousRejection}
+        {movedCart}
         <div className="rounded-md border border-line bg-surface px-[24px] py-[48px] text-center">
           <h1 className="m-0 mb-2 text-[22px] font-semibold text-fg">{strings.heading}</h1>
           <p className="m-0 mb-[18px] text-[14px] text-muted">{strings.empty}</p>
@@ -282,6 +303,7 @@ export default async function CartPage({
       />
 
       {previousRejection}
+      {movedCart}
 
       {/* Feature 027 — approval-state banner (US4). */}
       {cart.approvalStatus ? (
@@ -325,6 +347,8 @@ export default async function CartPage({
           {strings.readOnlyNote}
         </div>
       ) : null}
+
+      <OrderCurrencyNotice place="cart" chosen={currency} channelDefault={defaultCurrency} locale={locale} className="mb-3" />
 
       {/* A refusal beside a line is shown there, not here. */}
       {cart.items.some((it) => cartLineEditError(params, it, locale) !== null) ? null : errorAlert}
@@ -391,7 +415,7 @@ export default async function CartPage({
               </div>
             </div>
 
-            <UpsellStrip upsells={upsells} locale={locale} strings={strings.upsells} />
+            <UpsellStrip upsells={upsells} locale={locale} strings={{ ...strings.upsells, ...upsellLabels }} />
           </div>
 
           <aside className="sticky top-[96px] rounded-md border border-line bg-surface p-[20px]">
@@ -452,7 +476,8 @@ export default async function CartPage({
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
               </svg>
-              <span>{strings.taxesNote}</span>
+              {/* Issue #3291 — amounts shown with their VAT have no tax left to calculate. */}
+              <span>{displayMode !== 'net_only' && cart.vat ? strings.deliveryNote : strings.taxesNote}</span>
             </div>
           </aside>
         </div>
@@ -738,6 +763,7 @@ function STRINGS(locale: string): {
   itemCount: (n: number) => string;
   continueShopping: string;
   taxesNote: string;
+  deliveryNote: string;
   breadcrumbs: { label: string; home: string; cart: string };
   summary: { heading: string };
   line: Parameters<typeof CartLine>[0]['strings'];
@@ -748,6 +774,7 @@ function STRINGS(locale: string): {
   dropped: Parameters<typeof CartDroppedLinesBanner>[0]['strings'];
   approvalBanner: Parameters<typeof CartApprovalBanner>[0]['strings'];
   previousRejection: (reason: string | null, restored: boolean) => string;
+  previousOrganization: (moved: NonNullable<CartSummary['previousOrganization']>) => string;
   readOnlyNote: string;
   upsells: Parameters<typeof UpsellStrip>[0]['strings'];
   banner: { qrCreated: string; listAdded: (listName: string) => string };
@@ -775,6 +802,7 @@ function STRINGS(locale: string): {
     itemCount: (n: number) => t.plural('lineGroups.summary.items', n),
     continueShopping: t('commerce.common.continueShopping'),
     taxesNote: t('commerce.cart.taxesNote'),
+    deliveryNote: t('commerce.cart.deliveryNote'),
     breadcrumbs: { label: t('commerce.common.breadcrumb'), home: t('nav.home'), cart: t('nav.cart') },
     summary: { heading: t('commerce.common.summary') },
     line: {
@@ -799,8 +827,12 @@ function STRINGS(locale: string): {
     },
     totals: {
       subtotalLabel: (n: number) => t.plural('commerce.cart.totals.subtotal', n),
-      discountLabel: (code: string | null) =>
-        code ? format(t('commerce.common.discountWithCode'), { code }) : t('commerce.common.discount'),
+      discountLabel: (code: string | null, gross?: string) => {
+        if (!code) return t('commerce.common.discount');
+        return gross
+          ? format(t('commerce.common.discountWithCodeGross'), { code, amount: gross })
+          : format(t('commerce.common.discountWithCode'), { code });
+      },
       grandTotalLabel: t('commerce.common.total'),
       deliveryLabel: t('commerce.cart.totals.delivery'),
       deliveryValue: t('commerce.cart.totals.deliveryValue'),
@@ -842,6 +874,7 @@ function STRINGS(locale: string): {
       reasonNotPurchasable: t('commerce.cart.dropped.reason.notPurchasable'),
       reasonOutOfStock: t('commerce.cart.dropped.reason.outOfStock'),
       reasonNoPriceInCustomerList: t('commerce.cart.dropped.reason.noPriceInCustomerList'),
+      reasonCompositeProduct: t('commerce.cart.dropped.reason.compositeProduct'),
       reasonRemovedByConversion: t('commerce.cart.dropped.reason.removedByConversion'),
       reasonBelowMinimum: (minimum: number | undefined) => droppedBelowMinimumReason(minimum, locale),
     },
@@ -862,10 +895,20 @@ function STRINGS(locale: string): {
           : t('commerce.cart.approval.previousRejected'),
         ...(restored ? [t('commerce.cart.approval.previousRejectedRestored')] : []),
       ].join(' '),
+    previousOrganization: ({ carriedLineCount, quoteLeftBehind, creationNotAllowed }) => {
+      if (creationNotAllowed) return t('commerce.cart.previousOrganization.creationNotAllowed');
+      if (quoteLeftBehind) return t('commerce.cart.previousOrganization.quote');
+      return t(
+        carriedLineCount > 0
+          ? 'commerce.cart.previousOrganization.carried'
+          : 'commerce.cart.previousOrganization.nothingCarried',
+      );
+    },
     readOnlyNote: t('commerce.cart.readOnlyNote'),
     upsells: {
       heading: t('commerce.cart.upsells.heading'),
       noPriceLabel: t('commerce.common.priceOnRequest'),
+      fromVariantsLabel: t('product.priceFromVariants'),
     },
     banner: {
       qrCreated: t('commerce.cart.banner.qrCreated'),

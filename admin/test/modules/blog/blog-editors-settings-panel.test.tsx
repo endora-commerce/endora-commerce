@@ -6,9 +6,10 @@ import type { ReactElement } from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { apiClient } from '@endora-commerce/admin-kit/lib';
 import { renderWithI18n } from '../../helpers/render-with-i18n';
+import { adminSession, withSession } from '../../helpers/render-with-session';
+import { withPreferences } from '../../helpers/app-shell-preferences';
 import { withLocalStorage } from '../../helpers/with-local-storage';
 import { withViewportWidth } from '../../helpers/with-viewport-width';
-import { PAGE_BUILDER_EDITOR_SETTINGS_STORAGE_KEY } from '../../../../packages/page-builder-admin/src/chrome/PageBuilderEditorLayout';
 import { BlogPostEditor } from '../../../../packages/modules/blog/src/admin/pages/BlogPostEditor';
 import { BlogCategoryEditor } from '../../../../packages/modules/blog/src/admin/pages/BlogCategoryEditor';
 
@@ -35,6 +36,7 @@ const canvasEdit = { root: { props: {} }, content: [{ type: 'Heading', props: { 
 vi.mock('@endora-commerce/mod-cms/admin-ui', () => ({
   PageBuilderEditor: ({
     onChange,
+    onLoadNormalized = onChange,
     contentKey,
     languages,
     activeLanguage,
@@ -43,6 +45,7 @@ vi.mock('@endora-commerce/mod-cms/admin-ui', () => ({
     onResolveLanguageContent,
   }: {
     onChange: (data: unknown) => void;
+    onLoadNormalized?: (data: unknown) => void;
     contentKey?: string;
     languages?: string[];
     activeLanguage?: string | null;
@@ -61,6 +64,9 @@ vi.mock('@endora-commerce/mod-cms/admin-ui', () => ({
     >
       <button type="button" onClick={() => onChange(canvasEdit)}>
         edit canvas
+      </button>
+      <button type="button" onClick={() => onLoadNormalized(canvasEdit)}>
+        complete on load
       </button>
     </div>
   ),
@@ -171,13 +177,26 @@ const screens: Screen[] = [
   },
 ];
 
-function renderEditor(screenUnderTest: Screen, id: string): void {
+/** Where an administrator's own choice about the panel is saved (issue #482). */
+const PREFERENCES_URL = '/api/v1/admin/me/preferences';
+
+function renderEditor(
+  screenUnderTest: Screen,
+  id: string,
+  remembered: Record<string, string> = {},
+): void {
+  const session = withPreferences(adminSession({ permissions: ['*'] }), {
+    pageBuilderSettingsPanel: remembered,
+  });
   renderWithI18n(
-    <MemoryRouter initialEntries={[`${screenUnderTest.path}/${id}`]}>
-      <Routes>
-        <Route path={`${screenUnderTest.path}/:id`} element={screenUnderTest.element} />
-      </Routes>
-    </MemoryRouter>,
+    withSession(
+      <MemoryRouter initialEntries={[`${screenUnderTest.path}/${id}`]}>
+        <Routes>
+          <Route path={`${screenUnderTest.path}/:id`} element={screenUnderTest.element} />
+        </Routes>
+      </MemoryRouter>,
+      { session },
+    ),
     { blog: en, core },
   );
 }
@@ -334,7 +353,9 @@ describe.each(screens)('$name in the shared editor shell', (screenUnderTest) => 
 
     fireEvent.click(screen.getByRole('button', { name: shell('hideSettings') }));
 
-    expect(window.localStorage.getItem(PAGE_BUILDER_EDITOR_SETTINGS_STORAGE_KEY)).toBe('0');
+    expect(patch).toHaveBeenCalledWith(PREFERENCES_URL, {
+      pageBuilderSettingsPanel: { wide: 'closed' },
+    });
   });
 
   it('keeps unsaved edits of every language across a language switch, and saves them together', async () => {
@@ -364,6 +385,15 @@ describe.each(screens)('$name in the shared editor shell', (screenUnderTest) => 
     const [, putBody] = put.mock.calls[0] as [string, { content?: { languages: Record<string, unknown> }; description?: { languages: Record<string, unknown> } }];
     const languages = (putBody.content ?? putBody.description)!.languages;
     expect(Object.keys(languages).sort()).toEqual(['en-US', 'pl-PL']);
+  });
+
+  it('what the canvas completes while it loads is not unsaved, and an edit after it is (#2961)', async () => {
+    renderEditor(screenUnderTest, 'entity-1');
+    await loaded();
+    fireEvent.click(screen.getByRole('button', { name: 'complete on load' }));
+    expect(screen.getByTestId('unsaved-changes-hint').textContent).toBe('');
+    fireEvent.click(screen.getByRole('button', { name: 'edit canvas' }));
+    expect(screen.getByTestId('unsaved-changes-hint').textContent).not.toBe('');
   });
 
   it('saves the fields and an edited canvas with one action, in the two requests there always were', async () => {
@@ -410,8 +440,7 @@ describe.each(screens)('$name in the shared editor shell', (screenUnderTest) => 
   });
 
   it('refuses a save without a name, says why, and opens the panel the name lives in', async () => {
-    window.localStorage.setItem(PAGE_BUILDER_EDITOR_SETTINGS_STORAGE_KEY, '0');
-    renderEditor(screenUnderTest, 'entity-1');
+    renderEditor(screenUnderTest, 'entity-1', { wide: 'closed' });
     await loaded();
     expect(screen.queryByRole('complementary', { name: shell('settings') })).toBeNull();
 
@@ -430,13 +459,12 @@ describe.each(screens)('$name in the shared editor shell', (screenUnderTest) => 
     expect(nameField().getAttribute('aria-describedby')).toBe(screen.getByRole('alert').id);
     expect(screen.getByRole('alert').id).not.toBe('');
     // Opened by the screen, not chosen by the operator: the preference stands.
-    expect(window.localStorage.getItem(PAGE_BUILDER_EDITOR_SETTINGS_STORAGE_KEY)).toBe('0');
+    expect(patch).not.toHaveBeenCalledWith(PREFERENCES_URL, expect.anything());
   });
 
   it('reopens a collapsed panel when the server refuses the save', async () => {
-    window.localStorage.setItem(PAGE_BUILDER_EDITOR_SETTINGS_STORAGE_KEY, '0');
     patch.mockRejectedValue(new Error('Slug is already taken'));
-    renderEditor(screenUnderTest, 'entity-1');
+    renderEditor(screenUnderTest, 'entity-1', { wide: 'closed' });
     await loaded();
 
     fireEvent.click(saveButton());
@@ -445,13 +473,12 @@ describe.each(screens)('$name in the shared editor shell', (screenUnderTest) => 
       expect(screen.getByRole('alert').textContent).toContain('Slug is already taken');
     });
     expect(settingsPanel()).toBeTruthy();
-    expect(window.localStorage.getItem(PAGE_BUILDER_EDITOR_SETTINGS_STORAGE_KEY)).toBe('0');
+    expect(patch).not.toHaveBeenCalledWith(PREFERENCES_URL, expect.anything());
   });
 
   it('for a new entity shows the fields as the page: no canvas yet, so nothing to collapse', async () => {
-    window.localStorage.setItem(PAGE_BUILDER_EDITOR_SETTINGS_STORAGE_KEY, '0');
     withViewportWidth(1440);
-    renderEditor(screenUnderTest, 'new');
+    renderEditor(screenUnderTest, 'new', { narrow: 'closed' });
 
     expect(screen.getByRole('heading', { level: 1, name: screenUnderTest.newTitle })).toBeTruthy();
     const settings = screen.getByRole('region', { name: shell('settings') });

@@ -295,7 +295,7 @@ describe('--entities: the module owns a table (FR-055, T103)', () => {
     const root = instance();
     const steps = (await runNewModule({ ...NOTICE, entities: true, now: NOW, cwd: root }))
       .nextSteps;
-    const build = steps.findIndex((step) => step.startsWith('pnpm run build'));
+    const build = steps.findIndex((step) => step.startsWith('pnpm -C backend run build'));
     const migrate = steps.findIndex((step) => step.startsWith('pnpm run migrate'));
     const generate = steps.findIndex((step) => step.startsWith('pnpm run generate'));
     expect(build).toBeGreaterThanOrEqual(0);
@@ -515,6 +515,30 @@ describe('the next steps are the instance’s own commands', () => {
     expect(steps).toContain('/api/v1/store-notice');
     // Nothing of the platform repository's own tooling.
     expect(steps).not.toMatch(/composer:generate|manifests:check|--filter/);
+  });
+
+  it('translates, then builds, before the first command that composes the module', async () => {
+    // Every `module:*` command refuses an overlay module that was never compiled
+    // (#1848), and the build is what copies `i18n/` to where the install reads it.
+    // The backend's alone: the root build goes on to the admin, whose `endora
+    // generate` stops until `divergence.ts` explains the module's port or screen.
+    for (const flags of [{}, { entities: true }, { ports: true }]) {
+      const root = instance();
+      const steps = (
+        await runNewModule({
+          ...NOTICE,
+          ...flags,
+          permissions: ['store_notice:read=View the store notice'],
+          cwd: root,
+        })
+      ).nextSteps;
+      const at = (start: string): number => steps.findIndex((step) => step.startsWith(start));
+      expect(at('translate ')).toBeGreaterThanOrEqual(0);
+      expect(at('pnpm -C backend run build')).toBeGreaterThan(at('translate '));
+      expect(at('pnpm run module:install')).toBeGreaterThan(at('pnpm -C backend run build'));
+      expect(steps.filter((step) => step.startsWith('pnpm -C backend run build'))).toHaveLength(1);
+      expect(steps.join('\n')).not.toContain('pnpm run build');
+    }
   });
 
   it('an instance that does not declare the contracts package is told how to', async () => {

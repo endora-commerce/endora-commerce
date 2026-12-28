@@ -19,7 +19,7 @@ const context = (language: string): DocumentRenderContext => ({
   pageWidth: 760,
 });
 const interpolate = (text: string): string => text;
-const prepared: ComparisonPrepared = { images: new Map([['00000000-0000-4000-8000-00000000c010', 'data:image/png;base64,AA']]) };
+const prepared: ComparisonPrepared = { images: new Map([['00000000-0000-4000-8000-00000000c010', 'data:image/png;base64,AA']]), priceWords: { net: 'NET-WORD', gross: 'GROSS-WORD' } };
 
 function render(
   block: ComparisonBlockRenderer,
@@ -98,6 +98,20 @@ describe('ComparisonTable', () => {
     const out = flat(render(comparisonTableBlock, { hiddenNoteText: '{{hiddenCount}} hidden' }));
     expect(out).toContain('1 hidden');
     expect(flat(render(comparisonTableBlock, { showHiddenNote: false }))).not.toContain('hidden');
+  });
+
+  it('prints the word of the shown price from the prepared texts, and none on a net-only store (issue #3195)', () => {
+    const data = sampleComparisonData('en-US');
+    const inMode = (priceDisplayMode: 'net_only' | 'gross_only') =>
+      flat(
+        render(comparisonTableBlock, {}, {
+          ...data,
+          view: { ...data.view, products: data.view.products.map((p) => ({ ...p, priceDisplayMode, vatRate: 0.23 })) },
+        }),
+      );
+    expect(inMode('gross_only')).toContain('GROSS-WORD');
+    expect(inMode('gross_only')).not.toContain('NET-WORD');
+    expect(inMode('net_only')).not.toMatch(/-WORD/);
   });
 
   it('prints Polish names and Polish money in Polish (FR-022)', () => {

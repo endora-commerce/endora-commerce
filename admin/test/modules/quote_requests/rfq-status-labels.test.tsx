@@ -23,7 +23,7 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
   return {
     ...actual,
     apiClient: { get: (...a: unknown[]) => getSpy(...a), post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn() },
-    useAuth: () => ({ me: { role: { code: 'platform_admin' } } }),
+    useAuth: () => ({ me: { role: { code: 'platform_admin' } }, hasPermission: () => true }),
     usePageSizePreference: () => ({ pageSize: 20 as const, setPageSize: vi.fn() }),
   };
 });
@@ -49,6 +49,8 @@ const STATUS_KEYS: Record<string, string> = {
   Approved: 'rfq.status.approved',
   Completed: 'rfq.status.completed',
   Expired: 'rfq.status.expired',
+  // `specs/219-quote-base-document/` (FR-050).
+  Superseded: 'rfq.status.superseded',
 };
 const RAW = Object.keys(STATUS_KEYS);
 const RFQ_ID = '00000000-0000-4000-8000-0000000000f1';

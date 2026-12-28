@@ -14,6 +14,8 @@ import type {
   CartWritePort,
   CatalogProductAvailabilityPort,
   CatalogProductReadPort,
+  CatalogProductUrlKeyReadPort,
+  CreditAvailabilityReadPort,
   CreditLimitReadPort,
   CustomerAccountReadPort,
   CustomFieldCarryPort,
@@ -25,12 +27,15 @@ import type {
   InventoryStockReadPort,
   InvoicePdfPort,
   InvoiceReadPort,
+  OrderTransferDetailsPort,
   OrderCommandPort,
   OrderExternalReferencePort,
   OrderListPort,
   OrderPlacementPort,
   OrderQuoteSourcePort,
+  OrderEmailLanguagePort,
   OrderReadPort,
+  OrderRecord,
   OrderStatusAnnouncePort,
   OrganizationDetailsPort,
   OrganizationPermissionPort,
@@ -42,13 +47,14 @@ import type {
   QuoteRequestReadPort,
   PromptActionToolRegistryPort,
   AdminSearchProviderRegistryPort,
-  ResolvedTax,
+  TaxServicePort,
+  ProductDisplayModePort,
   SalesChannelAttributionRegistryPort,
   SettingWriteValidatorRegistryPort,
   ShippingEmailRendererPort,
   TransactionalEmailSender,
 } from '@endora-commerce/contracts';
-import { ERROR_CODES } from '@endora-commerce/contracts';
+import { createProductTypeRateReader, ERROR_CODES } from '@endora-commerce/contracts';
 import { createMinOrderValueValidator } from './services/min-order-value-write-validator.js';
 /**
  * Two owners' own published interfaces, each on that owner's `./ports` subpath
@@ -74,7 +80,6 @@ import { createMinOrderValueValidator } from './services/min-order-value-write-v
 import type {
   CartPlacementApplyPort,
   InventoryReservationApplyPort,
-  InvoicePlacementApplyPort,
   PaymentPlacementApplyPort,
 } from './services/order-service.js';
 import type { CreditLimitPort } from '@endora-commerce/mod-credit-limits/ports';
@@ -99,6 +104,7 @@ import { OrderCustomFieldCarryReceiver } from './services/order-custom-field-car
 import { PurchaseConversionService } from './services/purchase-conversion-service.js';
 import { emitOrderStatusAfter } from './events/order-status-events.js';
 import { OrderPaymentStatusApplyService } from './services/order-payment-status-apply-port.js';
+import { orderEmailLanguage } from './services/order-email-language.js';
 import { OrderReadService } from './services/order-read-port.js';
 import { PaidOrderReadService } from './services/paid-order-read-port.js';
 import { OrderReturnContextProvider } from './services/order-return-context.js';
@@ -226,11 +232,10 @@ export interface OrdersCradle {
   readonly promotionUsageFinalizer: NonNullable<OrdersModuleOptions['promotionUsageFinalizer']>;
   readonly rfqService: NonNullable<ReturnType<NonNullable<OrdersModuleOptions['getRfqService']>>>;
   /**
-   * `ResolvedTax` rather than `{ rate: number }` (issue #124): the narrower
-   * hand-written shape was a structural lie the moment the resolver grew an
-   * answer that carries no rate, and `tsc` had no way to say so.
+   * The published port rather than a hand-written shape (issue #124): the
+   * resolver has an answer that carries no rate, and `tsc` must be able to say so.
    */
-  readonly taxService: { taxRateFor(input: TaxRateInput): Promise<ResolvedTax> };
+  readonly taxService: TaxServicePort;
   readonly salesChannelMembershipPort: NonNullable<OrdersModuleOptions['salesChannelMembership']>;
   /**
    * The two method modules' registrations, as the container holds them. The
@@ -297,12 +302,6 @@ export interface OrdersCradle {
    */
   readonly promptActionToolRegistry: PromptActionToolRegistryPort;
 }
-
-type TaxRateInput = {
-  country: string;
-  productType: 'simple' | 'configurable' | 'grouped' | 'bundle' | 'virtual';
-  vatStatus: 'vat_payer' | 'vat_exempt' | 'reverse_charge';
-};
 
 export function registerModule(ctx: ModuleContext): void {
   const cradle = (): OrdersCradle => ctx.cradle<OrdersCradle>();
@@ -625,6 +624,7 @@ export function registerModule(ctx: ModuleContext): void {
             cartPlacementApply: lazyPort<CartPlacementApplyPort>(ctx, 'cartPlacementApplyPort'),
             cartRead: lazyPort<CartReadPort>(ctx, 'cartReadPort'),
             catalogProductRead: lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort'),
+            catalogUrlKeys: lazyPort<CatalogProductUrlKeyReadPort>(ctx, 'catalogProductUrlKeyReadPort'),
             catalogProductAvailability: lazyPort<CatalogProductAvailabilityPort>(
               ctx,
               'catalogProductAvailabilityPort',
@@ -663,15 +663,9 @@ export function registerModule(ctx: ModuleContext): void {
               effectiveState.isPresent('invoices')
                 ? lazyPort<InvoicePdfPort>(ctx, 'invoicePdfPort')
                 : null,
-            // The proforma placement opens (feature 080, T048). Presence is
-            // asked here for the same reason the two reads above ask it — the
-            // module is switchable and this one is not — and the consequence is
-            // the `degrades-without` sentence this module's manifest declares:
-            // with invoicing off no proforma is opened, and the order is placed
-            // exactly as before in every other respect.
-            invoicePlacementApply: () =>
+            orderTransferDetails: () =>
               effectiveState.isPresent('invoices')
-                ? lazyPort<InvoicePlacementApplyPort>(ctx, 'invoicePlacementApplyPort')
+                ? lazyPort<OrderTransferDetailsPort>(ctx, 'orderTransferDetailsPort')
                 : null,
             // The request a basket was seeded from, read back at placement
             // (`specs/143-crm-sales-opportunities/`, FR-100). Presence is asked
@@ -714,7 +708,9 @@ export function registerModule(ctx: ModuleContext): void {
             // Feature 157 — the admin list's custom-field filters.
             customFieldListFilter: lazyPort<CustomFieldListFilterPort>(ctx, 'customFieldListFilterPort'),
             creditLimit: lazyPort<CreditLimitPort>(ctx, 'creditLimitService'),
+            creditAvailability: lazyPort<CreditAvailabilityReadPort>(ctx, 'creditAvailabilityReadPort'),
             pricingService: lazyPort<OrdersCradle['pricingService']>(ctx, 'pricingService'),
+            displayModes: lazyPort<ProductDisplayModePort>(ctx, 'productDisplayModePort'),
             promotionService: lazyPort<OrdersCradle['promotionService']>(ctx, 'promotionService'),
             promotionUsageFinalizer: lazyPort<PromotionUsageFinalizer>(
               ctx,
@@ -833,18 +829,7 @@ export function registerModule(ctx: ModuleContext): void {
             // `taxes` being switched off — and a flat 23% invented for either is
             // a tax figure on a real order, printed on a real invoice, that no
             // rule in the deployment supports.
-            resolveTaxRate: async ({ country, productType, vatStatus }) => {
-              const resolved = await cradle().taxService.taxRateFor({
-                country: country ?? 'PL',
-                productType: productType as TaxRateInput['productType'],
-                vatStatus: vatStatus as TaxRateInput['vatStatus'],
-              });
-              // Narrowed rather than read (issue #124): the `none` arm carries
-              // no `rate`, and this closure is typed against the cradle's own
-              // structural declaration, so reading it would compile and hand
-              // `undefined` to the totals as a rate.
-              return resolved.source === 'none' ? 0 : resolved.rate;
-            },
+            resolveTaxRate: (input) => createProductTypeRateReader(cradle().taxService)(input),
 
             exposeOrderService: (service) => {
               exposed.orderService = service;
@@ -947,8 +932,29 @@ export function registerModule(ctx: ModuleContext): void {
             organizations: lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
             invoiceRead: () =>
               effectiveState.isPresent('invoices') ? lazyPort<InvoiceReadPort>(ctx, 'invoiceReadPort') : null,
+            lineLinks: {
+              availability: lazyPort<CatalogProductAvailabilityPort>(ctx, 'catalogProductAvailabilityPort'),
+              urlKeys: lazyPort<CatalogProductUrlKeyReadPort>(ctx, 'catalogProductUrlKeyReadPort'),
+            },
           }),
       )
+      .singleton(),
+  );
+
+  ctx.di.providePort<OrderEmailLanguagePort>(
+    'orderEmailLanguagePort',
+    ctx
+      .asFunction(({ emFactory }: OrdersCradle) => ({
+        languageOf: async (order: OrderRecord) =>
+          orderEmailLanguage(
+            emFactory(),
+            order,
+            order.language
+              ? null
+              : (await lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort').findById(order.placedByCustomerAccountId))
+                  ?.preferredLanguage,
+          ),
+      }))
       .singleton(),
   );
 
@@ -1024,6 +1030,8 @@ export function registerModule(ctx: ModuleContext): void {
       .asFunction((): OrderQuoteSourcePort => ({
         quoteSourceHonoursExemptions: (input) =>
           requireExposed(exposed.orderService, 'quote-source confirmation').quoteSourceHonoursExemptions(input),
+        lockForSupersession: (input) =>
+          requireExposed(exposed.orderService, 'quote supersession lock').lockForSupersession(input),
       }))
       .singleton(),
   );

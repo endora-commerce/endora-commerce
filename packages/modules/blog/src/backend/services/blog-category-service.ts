@@ -19,6 +19,7 @@ import { assertLinkableAsset, assertLinkableContentAssets, type LinkableAssetRea
 import { assertContentBlockCss } from './block-css-guard.js';
 import { assertSlugAvailable } from './blog-slug-collision.js';
 import type { BlogCacheService } from './blog-cache.js';
+import { writeAndReport, type BlogContentChanged } from './blog-content-events.js';
 
 type CategoryRow = {
   id: string;
@@ -65,6 +66,8 @@ export class BlogCategoryService {
     private readonly dictionaryValidator?: DictionaryValidator,
     /** Feature 166 (FR-006) — `assets_library`'s read port, asked before a main image is linked. */
     private readonly assets?: LinkableAssetReader,
+    /** Spec 217 — told, once a write committed, which channels' blog it changed. */
+    private readonly contentChanged?: BlogContentChanged,
   ) {}
 
   // ────────────────────────────────────────────────────────────────────
@@ -123,7 +126,7 @@ export class BlogCategoryService {
     // Feature 166 (FR-006) — a main image the caller may not see answers as a missing one.
     if (input.mainImageAssetId) await assertLinkableAsset(this.assets, input.mainImageAssetId);
 
-    const created = await em.transactional(async (tx) => {
+    const created = await this.write(em, id, async (tx) => {
       // Slug-collision guard runs first so we don't pollute the row.
       await assertSlugAvailable(tx, {
         slug: input.slug,
@@ -201,7 +204,7 @@ export class BlogCategoryService {
     input: PatchBlogCategoryRequest,
   ): Promise<BlogCategoryDetail> {
     const em = this.emFactory();
-    return em.transactional(async (tx) => {
+    return this.write(em, id, async (tx) => {
       const existing = await this.findRow(tx, id);
       if (!existing) {
         throw new HttpError(
@@ -308,7 +311,7 @@ export class BlogCategoryService {
     input: PutBlogCategoryDescriptionRequest,
   ): Promise<BlogCategoryDetail> {
     const em = this.emFactory();
-    return em.transactional(async (tx) => {
+    return this.write(em, id, async (tx) => {
       const existing = await this.findRow(tx, id);
       if (!existing) {
         throw new HttpError(
@@ -339,7 +342,8 @@ export class BlogCategoryService {
   async applyTreeMoves(moves: BlogCategoryTreeMove[]): Promise<{ tree: BlogCategoryTreeNode[] }> {
     if (moves.length === 0) return this.getTree();
     const em = this.emFactory();
-    await em.transactional(async (tx) => {
+    const ids = moves.map((m) => m.id);
+    await writeAndReport(em, { channelsOf: (tx) => this.channelIdsOfMany(tx, ids), changed: this.contentChanged }, async (tx) => {
       // Cycle prevention runs against the post-move state.
       // Load the current parent_id map so we can simulate the moves and
       // refuse the whole batch if any move introduces a cycle.
@@ -383,7 +387,7 @@ export class BlogCategoryService {
 
   async softDelete(id: string, version: number | undefined): Promise<void> {
     const em = this.emFactory();
-    await em.transactional(async (tx) => {
+    await this.write(em, id, async (tx) => {
       const existing = await this.findRow(tx, id);
       if (!existing) {
         throw new HttpError(
@@ -444,6 +448,23 @@ export class BlogCategoryService {
   // ────────────────────────────────────────────────────────────────────
   // Internals
   // ────────────────────────────────────────────────────────────────────
+
+  /** One category's write in a transaction, reported with its channels before and after it (217). */
+  private write<T>(em: EntityManager, id: string, fn: (tx: EntityManager) => Promise<T>): Promise<T> {
+    return writeAndReport(em, { channelsOf: (tx) => this.channelIdsOfMany(tx, [id]), changed: this.contentChanged }, fn);
+  }
+
+  /** The channels any of these categories is assigned to. */
+  private async channelIdsOfMany(em: EntityManager, ids: readonly string[]): Promise<string[]> {
+    const valid = ids.filter((id) => isUuidShape(id));
+    if (valid.length === 0) return [];
+    const rows = (await em.execute(
+      `select distinct sales_channel_id::text as id from blog_category_sales_channels
+        where blog_category_id::text = any(array[?]::text[]) and deleted_at is null`,
+      [valid],
+    )) as Array<{ id: string }>;
+    return rows.map((r) => r.id);
+  }
 
   private async findRow(em: EntityManager, id: string): Promise<CategoryRow | null> {
     if (!isUuidShape(id)) return null;

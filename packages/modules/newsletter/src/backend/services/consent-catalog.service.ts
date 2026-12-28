@@ -10,6 +10,7 @@ import {
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import { HttpError } from '@endora-commerce/platform/http';
 import { NewsletterConsentDefinition } from '../entities/newsletter-consent-definition.entity.js';
+import { withPrivacyPolicyLink } from './privacy-policy-link.js';
 
 /** The membership bridge's entity type for a consent definition. */
 export const NEWSLETTER_CONSENT_MEMBER_TYPE = 'newsletter-consent-definition' as const;
@@ -47,6 +48,8 @@ export interface NewsletterConsentCatalogDeps {
   readonly emFactory: () => EntityManager;
   readonly membership: Pick<SalesChannelMembershipPort, 'filterEntityIdsAvailableInChannel'>;
   readonly languages: Pick<LanguageReadPort, 'getDefault'>;
+  /** The channel's privacy policy address; `null` where it has none. */
+  readonly privacyPolicyUrl: (channelId: string) => Promise<string | null>;
 }
 
 /**
@@ -81,13 +84,16 @@ export class NewsletterConsentCatalog {
   /**
    * Each definition's text in `requestedLanguage` when it has one, else in the
    * platform default language, else in `en-US`, with the language actually used.
+   * A text nobody has reviewed yet links to the privacy policy of `channelId`.
    */
   async render(
     definitions: readonly NewsletterConsentDefinition[],
     requestedLanguage: string | undefined,
+    channelId: string,
   ): Promise<RenderedConsent[]> {
     if (definitions.length === 0) return [];
     const defaultLanguage = (await this.deps.languages.getDefault())?.code ?? null;
+    const policyUrl = definitions.some((definition) => !definition.reviewedAt) ? await this.deps.privacyPolicyUrl(channelId) : null;
     return definitions.map((definition) => {
       const language = pickLanguage(definition.texts, requestedLanguage, defaultLanguage);
       return {
@@ -95,7 +101,7 @@ export class NewsletterConsentCatalog {
         type: definition.type,
         required: definition.required,
         position: definition.position,
-        text: definition.texts[language]!,
+        text: definition.reviewedAt ? definition.texts[language]! : withPrivacyPolicyLink(definition.texts[language]!, policyUrl),
         language,
       };
     });
@@ -103,7 +109,7 @@ export class NewsletterConsentCatalog {
 
   /** `GET /api/v1/newsletter/consents` — exactly the FR-004 members. */
   async publicList(channelId: string, language: string | undefined): Promise<PublicNewsletterConsent[]> {
-    const rendered = await this.render(await this.applicable(channelId), language);
+    const rendered = await this.render(await this.applicable(channelId), language, channelId);
     return rendered.map(({ code, type, required, position, text, language: shownIn }) => ({
       code,
       type,
@@ -127,7 +133,7 @@ export class NewsletterConsentCatalog {
       ? applicable.filter((definition) => definition.required && !given.has(definition.code)).map((d) => d.code)
       : [];
     const granted = applicable.filter((definition) => given.has(definition.code));
-    const rendered = await this.render(granted, submission.language);
+    const rendered = await this.render(granted, submission.language, submission.channelId);
     return {
       missing,
       grants: rendered.map(({ code, type, text, language }) => ({ code, type, text, language })),

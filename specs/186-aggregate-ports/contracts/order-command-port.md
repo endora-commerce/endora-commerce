@@ -109,6 +109,9 @@ refused payer answers the related-payer refusal with nothing written. The return
 `workingBasketId` of `orderPlacementPort.placeOrder`. Placement becomes the `order.place` Command in
 issue #1887; `orderPlacementPort` is deprecated only when `place` lands.
 
+The caller is decided first (issue #2389): an administrator who is not impersonating a customer, a
+`withSystemScopeActingFor` job included, is refused `403 FORBIDDEN`; every other actor places.
+
 ## Transactions
 
 `applyStatus` keeps `orderTransitionPort`'s rule verbatim: call after your own commit (issue #200). The

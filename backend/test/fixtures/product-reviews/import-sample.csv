@@ -1,0 +1,9 @@
+sku,rating,title,body,author_name,created_at,language,channel,status,verified_at_source,source,external_id,reply,reply_at
+EXAMPLE-SIMPLE-001,5,Solidny produkt,"Używam od roku, bez zastrzeżeń.",Ola,2019-04-02,pl-PL,pl_retail,approved,false,magento2,1001,,
+EXAMPLE-SIMPLE-001,3.5,"Dobry, ale…","Dwa zdania.
+Drugie w nowym wierszu.",,2020-11-15T09:30:00Z,pl,pl_retail,,,magento2,1002,Dziękujemy za opinię.,2020-11-16
+NO-SUCH-SKU,4,,,Jan,2019-05-01,pl-PL,pl_retail,approved,false,magento2,1003,,
+EXAMPLE-BLUE-002,6,,Ocena spoza skali.,Ewa,2019-05-02,pl-PL,pl_retail,approved,false,magento2,1004,,
+EXAMPLE-BLUE-002,1,Nie polecam,Oczekiwałem czegoś innego.,Piotr,2021-01-08,pl-PL,pl_retail,pending,true,trustpilot,tp-77,,
+EXAMPLE-BLUE-002,4,,,kontakt@example.com,2021-01-09,pl-PL,pl_retail,approved,false,magento2,1005,,
+EXAMPLE-SIMPLE-001,5,Solidny produkt,Ta sama opinia drugi raz.,Ola,2019-04-02,pl-PL,pl_retail,approved,false,magento2,1001,,

@@ -3,6 +3,7 @@ import type {
   BlogBySlugResponse,
   BlogCategoryTile,
   BlogIndexResponse,
+  BlogKeyResolution,
   BlogPagination,
   BlogPostCard,
   BlogPostStatus,
@@ -338,6 +339,42 @@ export class BlogStorefrontResolver {
     };
   }
 
+  /**
+   * Issue #3205 — what `key` names in the request's channel and language, resolved as
+   * {@link getBySlug} resolves it, without reading the entry. A redirect is permanent unless the key
+   * is the entry's current one in another language of the channel it is in: that address without a
+   * language prefix is a live one, which only this language calls otherwise.
+   */
+  async resolveKey(
+    key: string,
+    input: { resolvedChannel: ResolvedChannel; language?: string | undefined },
+  ): Promise<BlogKeyResolution | null> {
+    const em = this.emFactory();
+    const channel = toChannelRow(input.resolvedChannel);
+    const language = resolveScopeLanguage(input.resolvedChannel, input.language ?? channel.default_language);
+    const settings = await this.settingsResolver.getResolved(channel.id);
+    if (!settings.enabled) return null;
+    const resolved = await resolveBlogKey(em, {
+      channelId: channel.id,
+      languageCode: language,
+      key,
+      redirects: this.deps.seoPresent?.() ?? false,
+      isServed: (ref) => this.isServed(em, ref, channel.id, language),
+    });
+    if (resolved === null) return null;
+    if ('found' in resolved) return { kind: 'entry' };
+    const target = resolved.redirect;
+    const slug = await this.baseSlugOf(em, target);
+    const current = await this.keyOf(em, target.kind, target.id, slug, language);
+    let permanent = true;
+    for (const other of input.resolvedChannel.languages) {
+      if (other.toLowerCase() === language.toLowerCase()) continue;
+      if ((await this.keyOf(em, target.kind, target.id, slug, other)) !== key) continue;
+      if (await this.isServed(em, target, channel.id, other)) permanent = false;
+    }
+    return { kind: 'redirect', path: this.urlsFor(input.resolvedChannel, language, prefixFor(settings, language)).entry(current), permanent };
+  }
+
   async getBySlug(
     slug: string,
     input: { resolvedChannel: ResolvedChannel; language?: string | undefined; page?: number },
@@ -362,11 +399,7 @@ export class BlogStorefrontResolver {
     if (resolved === null) return null;
     if ('redirect' in resolved) {
       const target = resolved.redirect;
-      const rows = (await em.execute(
-        `select slug from ${target.kind === 'post' ? 'blog_posts' : 'blog_categories'} where id = ?`,
-        [target.id],
-      )) as Array<{ slug: string }>;
-      const key = await this.keyOf(em, target.kind, target.id, rows[0]!.slug, language);
+      const key = await this.keyOf(em, target.kind, target.id, await this.baseSlugOf(em, target), language);
       return { kind: 'redirect', path: urls.entry(key), permanent: true };
     }
     const postRows =
@@ -901,6 +934,15 @@ export class BlogStorefrontResolver {
     language: string,
   ): Promise<string> {
     return (await effectiveKeys(em, kind, [{ id, slug }], language)).get(id) ?? slug;
+  }
+
+  /** The base slug of an entity: its key in every language without one of its own. */
+  private async baseSlugOf(em: EntityManager, ref: BlogEntityRef): Promise<string> {
+    const rows = (await em.execute(
+      `select slug from ${ref.kind === 'post' ? 'blog_posts' : 'blog_categories'} where id = ?`,
+      [ref.id],
+    )) as Array<{ slug: string }>;
+    return rows[0]!.slug;
   }
 
   /** Whether an entity is served at (channel, language): published or enabled, in both. */

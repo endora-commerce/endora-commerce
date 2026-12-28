@@ -60,10 +60,46 @@ export interface PurchaseVerificationDeps {
 }
 
 export interface VerifyOptions {
-  /** Answered before the newest one while it still counts, so a good badge does not move. */
+  /**
+   * Asked about by itself and first, so a good badge neither moves nor drops because newer orders
+   * fill the list.
+   */
   readonly prefer?: string | null;
   /** Only this order may answer. */
   readonly only?: string;
+}
+
+/** The units of each order line that came back through settled returns. */
+async function returnedUnits(
+  returns: Pick<ReturnRefundReadPort, 'listReturnedQuantities'>,
+  orderId: string,
+): Promise<Map<string, number>> {
+  const returned = new Map<string, number>();
+  for (const row of await returns.listReturnedQuantities(orderId)) {
+    returned.set(row.orderItemId, (returned.get(row.orderItemId) ?? 0) + row.quantity);
+  }
+  return returned;
+}
+
+/** The payment terms of the rule: paid, on deferred terms, or refunded as a whole. */
+export function paymentCounts(paymentStatus: string): boolean {
+  return paymentStatus === 'paid' || paymentStatus === 'deferred' || paymentStatus === 'refunded';
+}
+
+/**
+ * The lines of a paid order of which the customer kept a unit. Of one refunded as a whole, only those with
+ * complaint money; `null` when only `returns` could tell and it is absent.
+ */
+export async function keptLines<Line extends { readonly orderItemId: string; readonly quantity: number }>(
+  returns: Pick<ReturnRefundReadPort, 'listReturnedQuantities' | 'listPriceReductions'> | null,
+  order: { readonly orderId: string; readonly refunded: boolean; readonly lines: readonly Line[] },
+): Promise<readonly Line[] | null> {
+  if (returns === null) return order.refunded ? null : order.lines;
+  const returned = await returnedUnits(returns, order.orderId);
+  const kept = order.lines.filter((line) => line.quantity > (returned.get(line.orderItemId) ?? 0));
+  if (!order.refunded || kept.length === 0) return kept;
+  const compensated = new Set((await returns.listPriceReductions(order.orderId)).map((row) => row.orderItemId));
+  return kept.filter((line) => compensated.has(line.orderItemId));
 }
 
 export class PurchaseVerificationService {
@@ -80,22 +116,27 @@ export class PurchaseVerificationService {
     cutOff: Date,
     options: VerifyOptions = {},
   ): Promise<PurchaseVerification> {
-    const found = await this.deps
-      .orders()
-      .listPurchasesOfProductForCustomer(
-        { customerAccountId: author.customerAccountId, organizationId: author.organizationId },
-        productId,
-        { placedAtOrBefore: cutOff, limit: PURCHASE_CANDIDATE_LIMIT, includeRefunded: true },
-      );
-    const candidates =
-      options.only === undefined
-        ? [...found.filter((order) => order.orderId === options.prefer), ...found.filter((order) => order.orderId !== options.prefer)]
-        : found.filter((order) => order.orderId === options.only);
     const returnsChecked = this.deps.returnsPresent();
-    for (const candidate of candidates) {
-      if ((await this.#counts(candidate, returnsChecked)) === true) {
-        return { verified: true, verifiedOrderId: candidate.orderId, returnsChecked };
+    const customer = { customerAccountId: author.customerAccountId, organizationId: author.organizationId };
+    const terms = { placedAtOrBefore: cutOff, includeRefunded: true };
+    const first = async (candidates: readonly OrderProductPurchase[]): Promise<PurchaseVerification | null> => {
+      for (const candidate of candidates) {
+        if ((await this.#counts(candidate, returnsChecked)) === true) {
+          return { verified: true, verifiedOrderId: candidate.orderId, returnsChecked };
+        }
       }
+      return null;
+    };
+    const stored = options.only ?? options.prefer ?? null;
+    if (stored !== null) {
+      const named = await this.deps.orders().listPurchasesOfProductForCustomer(customer, productId, { ...terms, limit: 1, orderId: stored });
+      const answer = await first(named);
+      if (answer !== null) return answer;
+    }
+    if (options.only === undefined) {
+      const newest = await this.deps.orders().listPurchasesOfProductForCustomer(customer, productId, { ...terms, limit: PURCHASE_CANDIDATE_LIMIT });
+      const answer = await first(newest.filter((order) => order.orderId !== stored));
+      if (answer !== null) return answer;
     }
     return { verified: false, verifiedOrderId: null, returnsChecked };
   }
@@ -107,7 +148,7 @@ export class PurchaseVerificationService {
   async verifyStoredOrder(order: OrderRecord, productId: string, cutOff: Date, returnsChecked: boolean): Promise<boolean | null> {
     const refunded = order.paymentStatus === 'refunded';
     if (order.status === ORDER_STATUS_CANCELLED || order.placedAt > cutOff) return false;
-    if (order.paymentStatus !== 'paid' && order.paymentStatus !== 'deferred' && !refunded) return false;
+    if (!paymentCounts(order.paymentStatus)) return false;
     const lines = (await this.deps.orders().listItems(order.id))
       .filter((item) => item.productId === productId)
       .map((item) => ({ orderItemId: item.id, quantity: item.quantity }));
@@ -117,15 +158,7 @@ export class PurchaseVerificationService {
 
   /** Whether a unit of the product was kept; `null` when only `returns` could tell and it is absent. */
   async #counts(order: OrderProductPurchase, returnsChecked: boolean): Promise<boolean | null> {
-    if (!returnsChecked) return order.refunded ? null : true;
-    const returned = new Map<string, number>();
-    for (const row of await this.deps.returns().listReturnedQuantities(order.orderId)) {
-      returned.set(row.orderItemId, (returned.get(row.orderItemId) ?? 0) + row.quantity);
-    }
-    const kept = order.lines.filter((line) => line.quantity > (returned.get(line.orderItemId) ?? 0));
-    if (!order.refunded || kept.length === 0) return kept.length > 0;
-    const complaints = await this.deps.returns().listPriceReductions(order.orderId);
-    const compensated = new Set(complaints.map((row) => row.orderItemId));
-    return kept.some((line) => compensated.has(line.orderItemId));
+    const kept = await keptLines(returnsChecked ? this.deps.returns() : null, order);
+    return kept === null ? null : kept.length > 0;
   }
 }

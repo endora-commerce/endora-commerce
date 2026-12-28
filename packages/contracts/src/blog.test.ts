@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BLOG_CONTENT_CHANGED_EVENT,
+  blogContentChangedEventSchema,
   blogCategoryTileSchema,
   blogIndexResponseSchema,
   blogPostCardSchema,
@@ -56,5 +58,23 @@ describe('blog payload URLs', () => {
     expect(blogPostCardSchema.parse(card).url).toBeUndefined();
     expect(blogCategoryTileSchema.parse(tile).url).toBeUndefined();
     expect(blogResolvedTagRefSchema.parse(tagRef).url).toBeUndefined();
+  });
+});
+
+/** `specs/217-sitemap-index/contracts/sitemap-sources.md` §3 — internal, offered to no webhook. */
+describe('blog.content_changed.v1', () => {
+  const event = { eventId: 'e-1', occurredAt: '2026-12-22T10:00:00.000Z', salesChannelIds: [ID] };
+
+  it('is named and versioned', () => {
+    expect(BLOG_CONTENT_CHANGED_EVENT).toBe('blog.content_changed.v1');
+  });
+
+  it('carries the channels a write changed, or null for every channel, and nothing else', () => {
+    expect(blogContentChangedEventSchema.parse(event)).toEqual(event);
+    expect(blogContentChangedEventSchema.parse({ ...event, salesChannelIds: null }).salesChannelIds).toBeNull();
+    expect(blogContentChangedEventSchema.safeParse({ ...event, salesChannelIds: ['x'] }).success).toBe(false);
+    expect(blogContentChangedEventSchema.safeParse({ ...event, slug: 'a' }).success).toBe(false);
+    const { salesChannelIds: _ids, ...withoutChannels } = event;
+    expect(blogContentChangedEventSchema.safeParse(withoutChannels).success).toBe(false);
   });
 });

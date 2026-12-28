@@ -1,7 +1,7 @@
 /**
- * `orders`' admin surface — four routes, three sidebar entries and one zone
- * contribution (feature 091: P4d for the contribution, Phase 4 batch 15 for
- * the rest;
+ * `orders`' admin surface — four routes, three sidebar entries and two zone
+ * contributions (feature 091: P4d for the first, Phase 4 batch 15 for the
+ * routes and the entries; issue #3133 for the order status list of a setting;
  * `specs/091-module-owned-admin-surfaces/contracts/admin-component-contribution.md`
  * §6).
  *
@@ -172,6 +172,13 @@ export const contributions: AdminContributions = {
     zoneComponent('order.entry.tabs', () => import('./zones/OrderEntryStandardTab.js'), {
       weight: 100,
       requiredPermission: CREATE_PERMISSION,
+    }),
+    // Issue #3133 — the list of any reference setting whose source is this module's order statuses.
+    // It reads the status configuration, so it needs the code that opens it; without it the Settings
+    // row shows its own read-only fallback.
+    zoneComponent('settings.setting.input', () => import('./zones/OrderStatusReferenceInput.js'), {
+      match: { referenceSource: 'orders.status' },
+      requiredPermission: READ_PERMISSION,
     }),
   ],
 };

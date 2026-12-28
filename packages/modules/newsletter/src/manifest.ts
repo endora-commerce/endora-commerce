@@ -127,8 +127,23 @@ export const manifest = defineModuleManifest({
     'email',
     'sales_channels',
     'settings',
+    'transactional_emails',
   ],
   settings: newsletterSettingsManifest,
+  transactionalEmails: [
+    {
+      code: 'newsletter_confirmation',
+      name: 'Newsletter sign-up confirmation',
+      group: 'newsletter',
+      variables: [
+        {
+          key: 'confirmUrl',
+          label: 'Confirmation link',
+          sampleValue: 'https://shop.example/api/v1/newsletter/confirm?token=sample',
+        },
+      ],
+    },
+  ],
   activation: { settingCode: 'newsletter.enabled', default: true },
   /**
    * `ALREADY_SUBSCRIBED` — D-129's remaining sweep, MR 4
@@ -184,6 +199,9 @@ export const manifest = defineModuleManifest({
     { code: 'NEWSLETTER_AUTOMATION_ACTIVE' },
     { code: 'NEWSLETTER_CAMPAIGN_NOT_CANCELLABLE' },
     { code: 'NEWSLETTER_CAMPAIGN_NOT_EDITABLE' },
+    { code: 'NEWSLETTER_CAMPAIGN_NOT_SENDABLE' },
+    { code: 'NEWSLETTER_CAMPAIGN_CHANNEL_UNAVAILABLE' },
+    { code: 'NEWSLETTER_CAMPAIGN_AUDIENCE_EMPTY' },
     { code: 'NEWSLETTER_CUSTOM_FIELD_KEY_TAKEN' },
     { code: 'NEWSLETTER_EMAIL_BLOCK_CODE_TAKEN' },
     { code: 'NEWSLETTER_EMAIL_BLOCK_SYSTEM' },

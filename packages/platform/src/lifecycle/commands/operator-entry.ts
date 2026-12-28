@@ -49,6 +49,7 @@ import { discoverConfiguredMigrations } from '../../db/configured-migrations.js'
 import { attachEscapeHatchAuditWriter } from '../../kernel/audit/escape-hatch-audit-writer.js';
 import { enterSystemScope } from '../../kernel/scope.js';
 import { overlayModulesFor } from '../../overlay/overlay-runtime.js';
+import { exitOnRefusal } from '../../overlay/overlay-schema.js';
 import {
   discoverPackageModuleManifests,
   installedPackageModuleIdClaims,
@@ -272,7 +273,9 @@ export async function runInstanceOperatorCommand(
   const argv = options.argv ?? process.argv.slice(2);
   const code = await enterSystemScope('cli: operator command', () => options.run(argv, runtime), {
     entryPoint: 'cli',
-  });
+    // An overlay module's schema is read with the ORM configuration, which a
+    // command opens itself: a refusal there is the same sentence for the operator.
+  }).catch((error: unknown) => exitOnRefusal(error, options.err));
   await dispose();
   process.exit(code);
 }

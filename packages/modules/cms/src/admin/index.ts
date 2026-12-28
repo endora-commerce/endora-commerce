@@ -228,5 +228,13 @@ export const contributions: AdminContributions = {
       weight: 100,
       requiredPermission: READ_PERMISSION,
     }),
+    // `specs/218-filter-landing-pages/` — the same canvas on the filter landing
+    // page editor, once per slot of the language on screen, under the same read
+    // code: the documents and their save are `filter_landing_pages`', behind its
+    // own write code.
+    zoneComponent('filter_landing_page.content.editor', () => import('./zones/FilterLandingPageContentEditor.js'), {
+      weight: 100,
+      requiredPermission: READ_PERMISSION,
+    }),
   ],
 };

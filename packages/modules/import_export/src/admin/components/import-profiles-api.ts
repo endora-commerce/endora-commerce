@@ -65,12 +65,61 @@ const TRANSLATED_ERROR_CODES = new Set([
   'IMPORT_PROFILE_REQUIRED',
 ]);
 
+type Translate = (key: string, params?: Record<string, string | number>) => string;
+
+/** The header refusals, in the order their sentences are said (`contracts/seo-meta-sheet.md` §1). */
+const HEADER_ISSUES = ['unknown_column', 'missing_column', 'duplicate_column'] as const;
+
+/** The `details` entries of a refusal carrying `code`. */
+function issuesWith(details: unknown, code: string): Array<Record<string, unknown>> {
+  if (!Array.isArray(details)) return [];
+  return details.filter((entry): entry is Record<string, unknown> => typeof entry === 'object' && entry !== null && entry['code'] === code);
+}
+
+/**
+ * Spec 216 (coordinator rulings of 2026-12-23) — the issues of a `400 VALIDATION_FAILED` this module
+ * words itself, by the issue's `code`: the server's message and `issue` stay English, so the operator's
+ * sentence comes from the bundle, filled from the issues' structured fields.
+ *
+ * - `seo_switched_off` — a products file with SEO columns through a profile that allows them while
+ *   SEO is off; names the columns.
+ * - `not_utf8` — any import whose file is not UTF-8; names the first affected row and says to save
+ *   the file as "CSV UTF-8".
+ * - `unknown_column`, `missing_column`, `duplicate_column` — a refused header (`path: 'header'`, or the
+ *   column itself), one sentence naming the columns of each kind.
+ * - `empty_file`, `too_many_rows`, `verified_not_accepted` — an empty file, one over its format's
+ *   limit, and a reviews file with the `verified` column (issue #3130).
+ *
+ * `undefined` for any other refusal.
+ */
+export function issueMessage(err: unknown, t: Translate): string | undefined {
+  if (!(err instanceof ApiError) || err.envelope.error.code !== 'VALIDATION_FAILED') return undefined;
+  const details = err.envelope.error.details;
+  const columns = issuesWith(details, 'seo_switched_off').flatMap((issue) => (typeof issue['column'] === 'string' ? [issue['column']] : []));
+  if (columns.length > 0) return t('error.seoSwitchedOff', { columns: columns.join(', ') });
+  const notUtf8 = issuesWith(details, 'not_utf8').find((issue) => typeof issue['row'] === 'number');
+  if (notUtf8 !== undefined) return t('error.notUtf8', { row: notUtf8['row'] as number });
+  if (issuesWith(details, 'empty_file').length > 0) return t('error.emptyFile');
+  const tooMany = issuesWith(details, 'too_many_rows').find((issue) => typeof issue['rows'] === 'number' && typeof issue['max'] === 'number');
+  if (tooMany !== undefined) return t('error.tooManyRows', { rows: tooMany['rows'] as number, max: tooMany['max'] as number });
+  if (issuesWith(details, 'verified_not_accepted').length > 0) return t('error.verifiedNotAccepted');
+  const header = HEADER_ISSUES.flatMap((code) => {
+    const named = issuesWith(details, code).flatMap((issue) =>
+      typeof issue['column'] === 'string' && (issue['path'] === 'header' || issue['path'] === issue['column'])
+        ? // A spreadsheet can leave cells without a name at the end of the header row.
+          [issue['column'] === '' ? t('error.header.unnamed') : issue['column']]
+        : [],
+    );
+    return named.length > 0 ? [t(`error.header.${code}`, { columns: named.join(', ') })] : [];
+  });
+  if (header.length > 0) return [t('error.header.lead'), ...header].join(' ');
+  return undefined;
+}
+
 /** The message to show for a failed request: the module's translation of its own codes, else the server's. */
-export function errorMessage(
-  err: unknown,
-  t: (key: string) => string,
-  fallbackKey: string,
-): string {
+export function errorMessage(err: unknown, t: Translate, fallbackKey: string): string {
+  const worded = issueMessage(err, t);
+  if (worded !== undefined) return worded;
   if (err instanceof ApiError) {
     const code = err.envelope.error.code;
     // An untranslated code: the translated lead, with the server's sentence as detail.

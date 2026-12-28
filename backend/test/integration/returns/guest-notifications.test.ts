@@ -66,7 +66,7 @@ describe('returns — the notifications of a guest’s complaint', () => {
       expect(mails).toHaveLength(1);
       expect(mails[0]!.to).toBe(filed.email);
       expect(mails[0]!.subject).toContain(filed.reference);
-      expect(mails[0]!.text).toContain(`http://localhost:3000/returns/track/${trackingTokenOf(h, filed.caseId, 1)}`);
+      expect(mails[0]!.text).toContain(`http://localhost:3000/en/returns/track/${trackingTokenOf(h, filed.caseId, 1)}`);
       expect(mailsFor('return_submitted', filed.caseId)).toHaveLength(0);
       expect(report.messages).toContainEqual({ code: 'return_guest_submitted', recipient: 'guest', status: 'sent' });
     } finally {

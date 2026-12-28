@@ -63,7 +63,13 @@ export interface AdminReviewDeps {
   readonly availability: () => Pick<CatalogProductAvailabilityPort, 'effectiveTexts'>;
   readonly customerAccounts: () => Pick<CustomerAccountReadPort, 'findByIds'>;
   readonly orders: () => Pick<OrderReadPort, 'findByIds'>;
+  readonly permissions: () => AdminPermissionCheck;
   readonly revalidation: Pick<ProductReviewsRevalidation, 'products'>;
+}
+
+/** `admin_roles`' answer to whether an administrator holds a code. */
+export interface AdminPermissionCheck {
+  hasPermission(adminUserId: string, permission: string): Promise<boolean>;
 }
 
 /** The administrator a request is made by. */
@@ -126,7 +132,7 @@ export class AdminReviewService {
     reviews.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
     const total = counted?.total ?? 0;
     return {
-      reviews: await this.toRows(reviews),
+      reviews: await this.toRows(caller, reviews),
       page: query.page,
       pageSize: query.pageSize,
       total,
@@ -145,7 +151,7 @@ export class AdminReviewService {
         where "product_review_id" = ? order by "created_at" desc, "id" desc`,
       [review.id],
     );
-    const [row] = await this.toRows([review]);
+    const [row] = await this.toRows(caller, [review]);
     return {
       ...row!,
       reports: reports.map((report) => ({
@@ -216,12 +222,13 @@ export class AdminReviewService {
 
   async approve(caller: AdminCaller, reviewId: string, expectedVersion: number): Promise<ProductReviewAdminRow> {
     await this.reachable(caller, reviewId);
-    return this.row(await this.deps.commandBus.run(approveReviewCommand({ reviewId, expectedVersion, summaries: this.deps.summaries })));
+    return this.row(caller, await this.deps.commandBus.run(approveReviewCommand({ reviewId, expectedVersion, summaries: this.deps.summaries })));
   }
 
   async reject(caller: AdminCaller, reviewId: string, input: ProductReviewRejectInput): Promise<ProductReviewAdminRow> {
     await this.reachable(caller, reviewId);
     return this.row(
+      caller,
       await this.deps.commandBus.run(
         rejectReviewCommand({ reviewId, ...input, summaries: this.deps.summaries }),
       ),
@@ -265,6 +272,7 @@ export class AdminReviewService {
     await this.reachable(caller, reviewId);
     const { expectedVersion, reason, internalNote, ...changes } = input;
     return this.row(
+      caller,
       await this.deps.commandBus.run(
         redactReviewCommand({ reviewId, expectedVersion, reason, internalNote, changes, summaries: this.deps.summaries }),
       ),
@@ -276,19 +284,19 @@ export class AdminReviewService {
     const review = await this.deps.commandBus.run(setReplyCommand({ reviewId, body }));
     // A reply emits no event, and the storefront shows it.
     if (review.status === 'approved') await this.deps.revalidation.products([review.productId]);
-    return this.row(review);
+    return this.row(caller, review);
   }
 
   async removeReply(caller: AdminCaller, reviewId: string): Promise<ProductReviewAdminRow> {
     await this.reachable(caller, reviewId);
     const review = await this.deps.commandBus.run(removeReplyCommand({ reviewId }));
     if (review.status === 'approved') await this.deps.revalidation.products([review.productId]);
-    return this.row(review);
+    return this.row(caller, review);
   }
 
   async dismissReports(caller: AdminCaller, reviewId: string): Promise<ProductReviewAdminRow> {
     await this.reachable(caller, reviewId);
-    return this.row(await this.deps.commandBus.run(dismissReportsCommand({ reviewId })));
+    return this.row(caller, await this.deps.commandBus.run(dismissReportsCommand({ reviewId })));
   }
 
   async remove(caller: AdminCaller, reviewId: string): Promise<void> {
@@ -354,11 +362,11 @@ export class AdminReviewService {
 
   // --- rows ----------------------------------------------------------------------------------------
 
-  private async row(review: ProductReview): Promise<ProductReviewAdminRow> {
-    return (await this.toRows([review]))[0]!;
+  private async row(caller: AdminCaller, review: ProductReview): Promise<ProductReviewAdminRow> {
+    return (await this.toRows(caller, [review]))[0]!;
   }
 
-  private async toRows(reviews: readonly ProductReview[]): Promise<ProductReviewAdminRow[]> {
+  private async toRows(caller: AdminCaller, reviews: readonly ProductReview[]): Promise<ProductReviewAdminRow[]> {
     if (reviews.length === 0) return [];
     const productIds = [...new Set(reviews.map((review) => review.productId))];
     const accountIds = [...new Set(reviews.flatMap((review) => (review.customerAccountId ? [review.customerAccountId] : [])))];
@@ -366,7 +374,7 @@ export class AdminReviewService {
     const [products, names, accounts, orders] = await Promise.all([
       this.deps.products().findByIds(productIds),
       this.productNames(reviews),
-      accountIds.length ? this.deps.customerAccounts().findByIds(accountIds) : Promise.resolve([]),
+      accountIds.length && (await this.readsCustomers(caller)) ? this.deps.customerAccounts().findByIds(accountIds) : Promise.resolve([]),
       // In this request's context: an order of an organisation the operator does not reach is not answered.
       orderIds.length ? this.deps.orders().findByIds(orderIds) : Promise.resolve([]),
     ]);
@@ -388,6 +396,8 @@ export class AdminReviewService {
         verificationBasis: confirmed ? review.verificationBasis! : null,
         verifiedOrderId: confirmed && review.verifiedOrderId && reachedOrders.has(review.verifiedOrderId) ? review.verifiedOrderId : null,
         verifiedCheckedAt: iso(review.verifiedCheckedAt),
+        // A dropped mark keeps its order's id; a review that never had one, or was edited since, holds none.
+        verificationLost: !confirmed && review.verifiedOrderId != null,
         redactedAt: iso(review.redactedAt),
         redactionReason: review.redactionReason ?? null,
         externalSource: review.externalSource ?? null,
@@ -401,6 +411,11 @@ export class AdminReviewService {
         version: review.version,
       };
     });
+  }
+
+  /** A customer's account name is read under the code of the customers screen, never under this module's alone. */
+  private readsCustomers(caller: AdminCaller): Promise<boolean> {
+    return this.deps.permissions().hasPermission(caller.adminUserId, 'customers:read');
   }
 
   /** The effective name of each product at its review's channel and language. */

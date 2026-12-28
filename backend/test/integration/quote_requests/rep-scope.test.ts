@@ -327,6 +327,70 @@ describe('146 — sales representative scope [integration]', () => {
     }
   });
 
+  /**
+   * TM-274 — *My organizations* names the quotes of the Organizations an administrator is assigned
+   * to. It must also name the quotes they raised themselves: a quote for an Organization
+   * another representative looks after disappeared from its author's own list. The same holds
+   * for a quote a colleague raised there and assigned to them.
+   */
+  it('"mine" also lists a quote the administrator raised, or is assigned to, for an organization assigned to somebody else', async () => {
+    const AUTHOR_SESSION = `stub-tm274-author-${stamp}`;
+    const AUTHOR = { b2b_session: AUTHOR_SESSION };
+    await withSystemScope('TM-274: seed a custom sales role and its admin', async () => {
+      const em = h.orm.em.fork();
+      const role = em.create(AdminRole, {
+        code: `sales_tm274_${stamp}`,
+        name: 'Sales (TM-274)',
+        permissions: ['rfqs:handle'],
+      });
+      await em.persist(role).flush();
+      const admin = em.create(AdminUser, {
+        email: `tm274-author-${stamp}@scope.local`,
+        passwordHash: 'x'.repeat(60),
+        adminRoleId: role.id,
+        firstName: 'TM274',
+        lastName: 'Author',
+      });
+      await em.persist(admin).flush();
+      ADMIN_COOKIES[AUTHOR_SESSION] = { adminUserId: admin.id };
+    });
+    const mine = async () => {
+      const res = await call('GET', '/api/v1/admin/quote-requests?assignmentScope=mine', AUTHOR);
+      expect(res.statusCode, res.body).toBe(200);
+      const body = res.json() as { data: Array<{ id: string }>; pagination: { total: number } };
+      return { ids: body.data.map((r) => r.id), total: body.pagination.total };
+    };
+    try {
+      // Others' quotes for the same Organization stay out, before and after.
+      expect(await mine()).toEqual({ ids: [], total: 0 });
+      const raise = async (cookies: Record<string, string>): Promise<string> => {
+        const created = await withModulesDeactivated(['product_visibility_rules'], () =>
+          call('POST', '/api/v1/admin/quote-requests', cookies, {
+            organizationId: orgForeign,
+            customerAccountId: accountForeign,
+            items: [{ productId: SEED_PRODUCT_101_ID, quantity: 1, agreedUnitPrice: 10 }],
+          }),
+        );
+        expect(created.statusCode, created.body).toBe(201);
+        return (created.json() as { data: { id: string } }).data.id;
+      };
+      const own = await raise(AUTHOR);
+      expect(await mine()).toEqual({ ids: [own], total: 1 });
+
+      const colleagues = await raise(PLATFORM);
+      expect(await mine()).toEqual({ ids: [own], total: 1 });
+      const assigned = await call('POST', `/api/v1/admin/quote-requests/${colleagues}/assign`, PLATFORM, {
+        adminUserId: ADMIN_COOKIES[AUTHOR_SESSION]!.adminUserId,
+      });
+      expect(assigned.statusCode, assigned.body).toBe(200);
+      const after = await mine();
+      expect(after.total).toBe(2);
+      expect(new Set(after.ids)).toEqual(new Set([own, colleagues]));
+    } finally {
+      delete ADMIN_COOKIES[AUTHOR_SESSION];
+    }
+  });
+
   describe('effectiveFor and an account row that is deleted or missing', () => {
     const POLICY_SERVICE = 'quoteRequestNegotiationPolicyService';
     type Policy = {

@@ -54,9 +54,12 @@ Rendered from the module's own manifest, and from nothing written by hand. What 
 | `prompt_actions` | no | contributes-to `promptActionToolRegistry` |
 | `search` | no | degrades-without `searchQueryPort` — the storefront product listing is served from PostgreSQL instead of the search index |
 | `search` | no | degrades-without `searchReindexPort` — an attribute’s `searchable` flip, or an organization merge, rebuilds no search index |
+| `seo` | no | degrades-without `seoMetaOverrideReadPort` — the products export carries no SEO columns |
 | `seo` | no | degrades-without `seoProductMetaPort` — product pages show metadata derived from the name and description, and old URL keys answer not-found |
-| `seo` | no | refuses-without `seoProductMetaWritePort` — a product save that changes SEO fields is refused while SEO is off; saves without SEO changes, and duplicates, are unaffected |
+| `seo` | no | refuses-without `seoProductMetaWritePort` — while SEO is off, a product save changing SEO fields is refused and a products import refuses its SEO cells, the rest applying; other saves and duplicates are unaffected |
+| `seo` | no | contributes-to `seoSitemapSourceRegistry` |
 | `url_redirects` | no | contributes-to `urlAddressSourceRegistry` |
+| `url_redirects` | no | degrades-without `urlRedirectRuleReadPort` — Category URL key saves no longer warn about redirect rules at the same address; nothing else changes. |
 | `webhooks` | no | contributes-to `webhookEventRegistry` |
 
 ## Permissions

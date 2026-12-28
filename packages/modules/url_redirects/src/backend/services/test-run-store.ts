@@ -1,5 +1,6 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type { UrlRedirectTestResult, UrlRedirectTestRun } from '@endora-commerce/contracts';
+import { URL_REDIRECT_TEST_NOT_AN_ADDRESS, type UrlRedirectTestResult, type UrlRedirectTestRun } from '@endora-commerce/contracts';
+import type { StoredTestOutcome } from '../entities/url-redirect-test-result.entity.js';
 import type { TestRunRecord, TestRunStore } from '../workers/test-run.worker.js';
 
 /**
@@ -11,8 +12,32 @@ import type { TestRunRecord, TestRunStore } from '../workers/test-run.worker.js'
  * leaves a cancelled run cancelled.
  */
 
-/** The outcomes counted as `failed`; `pass` is `passed`, `error` is `errored`, a restricted row is neither. */
+/** The outcomes counted as `failed`; `pass` is `passed`, `error` and `not_an_address` are `errored`; a restricted row and one with nothing to compare are neither. */
 const FAILED_OUTCOMES = new Set(['fail', 'loop', 'too_many_hops', 'left_allowed_hosts']);
+
+/**
+ * A row's outcome as its column stores it, and back. A row with no expected address is stored as
+ * `pass`; whether it was redirected is its number of hops, and gone its final status, which the
+ * read answers (issue #3131). A line that is no address is stored as an `error` with its code.
+ */
+export function storedOutcome(outcome: UrlRedirectTestResult['outcome']): StoredTestOutcome {
+  if (outcome === 'redirected' || outcome === 'gone' || outcome === 'not_redirected') return 'pass';
+  return outcome === 'not_an_address' ? 'error' : outcome;
+}
+
+export function readOutcome(row: {
+  readonly outcome: StoredTestOutcome;
+  readonly expectedUrl: string | null;
+  readonly hops: number;
+  readonly finalStatus: number | null;
+  readonly errorCode: string | null;
+}): UrlRedirectTestResult['outcome'] {
+  if (row.outcome === 'error' && row.errorCode === URL_REDIRECT_TEST_NOT_AN_ADDRESS) return 'not_an_address';
+  if (row.outcome !== 'pass' || row.expectedUrl !== null) return row.outcome;
+  if (row.finalStatus === 410) return 'gone';
+  return row.hops > 0 ? 'redirected' : 'not_redirected';
+}
+
 /** The longest address a row column holds; a longer remote `Location` is kept cut. */
 const URL_COLUMN_MAX = 2048;
 
@@ -44,12 +69,12 @@ export function createTestRunStore(emFactory: () => EntityManager): TestRunStore
       const em = emFactory();
       const values: unknown[] = [];
       const tuples = results.map((row: UrlRedirectTestResult) => {
-        values.push(runId, row.rowNumber, clip(row.inputUrl), clip(row.expectedUrl), row.firstStatus, row.hops, clip(row.finalUrl), row.finalStatus, row.outcome, row.errorCode, JSON.stringify(row.chain));
+        values.push(runId, row.rowNumber, clip(row.inputUrl), clip(row.expectedUrl), row.firstStatus, row.hops, clip(row.finalUrl), row.finalStatus, storedOutcome(row.outcome), row.errorCode, JSON.stringify(row.chain));
         return '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb)';
       });
       const passed = results.filter((row) => row.outcome === 'pass').length;
       const failed = results.filter((row) => FAILED_OUTCOMES.has(row.outcome)).length;
-      const errored = results.filter((row) => row.outcome === 'error').length;
+      const errored = results.filter((row) => storedOutcome(row.outcome) === 'error').length;
       await em.transactional(async (tx) => {
         // command-coverage-ignore: a live tester run's rows, written by its worker; the run was
         // started by `url_redirect.test_run.create`, which has its audit entry.

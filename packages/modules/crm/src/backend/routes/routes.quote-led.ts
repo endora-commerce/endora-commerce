@@ -25,7 +25,7 @@ export interface QuoteLedRoutesDeps {
   isQuoteLedMode: () => Promise<boolean>;
   /** Whether `quote_requests` is effectively present. */
   quoteRequestsPresent: () => boolean;
-  /** Whether the caller may read Quote Requests (`rfqs:handle`, research R-14 H-14). */
+  /** Whether the caller may read Quote Requests (`rfqs:read` or `rfqs:handle`, research R-14 H-14; issue #3238). */
   mayReadQuoteRequests: () => Promise<boolean>;
   /** Whether the caller sees the quote — `quoteRequestReadPort.findById` under their scope. */
   seesQuoteRequest: (quoteRequestId: string) => Promise<boolean>;

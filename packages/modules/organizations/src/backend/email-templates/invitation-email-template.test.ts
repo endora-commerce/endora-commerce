@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildInvitationEmail } from './invitation.js';
+import { buildInvitationEmail, invitationLinkOf } from './invitation.js';
 
 /**
  * T178 — pure template builder. The renderer is keyboard-only because
@@ -14,14 +14,13 @@ import { buildInvitationEmail } from './invitation.js';
 describe('buildInvitationEmail', () => {
   const base = {
     invitationId: 'inv-123',
-    rawToken: 'tok-abc',
     inviteeEmail: 'invitee@example.com',
     inviterName: 'Jane Doe',
     organizationName: 'Acme Polska',
     roleLabel: 'Member',
     organizationRoleId: '00000000-0000-4000-8000-000000000170',
     expiresAt: new Date('2026-05-09T00:00:00.000Z'),
-    acceptBaseUrl: 'https://shop.example.com',
+    acceptUrl: 'https://shop.example.com/invitations/tok-abc/accept',
   };
 
   it('renders subject, accept link, role label and expiry date', () => {
@@ -47,9 +46,12 @@ describe('buildInvitationEmail', () => {
   });
 
   it('strips a trailing slash from the base URL when building the accept link', () => {
-    const out = buildInvitationEmail({ ...base, acceptBaseUrl: 'https://shop.example.com/' });
-    expect(out.text).toContain('https://shop.example.com/invitations/tok-abc/accept');
-    expect(out.meta?.['acceptUrl']).toBe('https://shop.example.com/invitations/tok-abc/accept');
+    expect(invitationLinkOf({ rawToken: 'tok-abc', acceptBaseUrl: 'https://shop.example.com/' })).toBe(base.acceptUrl);
+  });
+
+  it('keeps the link out of what the delivery log stores', () => {
+    const { meta, messageId, subject } = buildInvitationEmail(base);
+    expect(JSON.stringify({ meta, messageId, subject })).not.toContain('tok-abc');
   });
 
   it('uses the invitation id as the idempotent messageId', () => {

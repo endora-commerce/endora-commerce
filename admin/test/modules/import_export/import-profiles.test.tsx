@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import type { Bundle } from '@endora-commerce/admin-kit/i18n';
 import { adminSession, renderWithSession } from '../../helpers/render-with-session';
 
@@ -65,7 +66,12 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
   const actual = await vi.importActual<typeof import('@endora-commerce/admin-kit/lib')>(
     '@endora-commerce/admin-kit/lib',
   );
-  return { ...actual, apiClient: { ...actual.apiClient, ...api } };
+  return {
+    ...actual,
+    apiClient: { ...actual.apiClient, ...api },
+    // Spec 216 — the screen reads module presence; every module is present here.
+    useModulePresence: () => ({ isPresent: (): boolean => true }),
+  };
 });
 
 const { ApiError } = await import('@endora-commerce/admin-kit/lib');
@@ -106,11 +112,16 @@ function keyBundle(): Bundle {
   entries['importProfiles.editNamed'] = 'importProfiles.editNamed {name}';
   entries['importProfiles.deleteNamed'] = 'importProfiles.deleteNamed {name}';
   entries['products.step'] = 'Step {current} of {total}';
+  entries['report.warning.urlKeyShadowsRedirect'] = 'report.warning.urlKeyShadowsRedirect {row} {column} {key} {rules}';
+  entries['report.warning.genericAt'] = 'report.warning.genericAt {row} {column} {kind}';
+  entries['report.warning.genericRow'] = 'report.warning.genericRow {row} {kind}';
+  entries['report.warning.genericColumn'] = 'report.warning.genericColumn {column} {kind}';
+  entries['report.warning.generic'] = 'report.warning.generic {kind}';
   return { import_export: entries };
 }
 
 function renderPage(permissions: string[]): void {
-  renderWithSession(<ImportExportPage />, {
+  renderWithSession(<MemoryRouter><ImportExportPage /></MemoryRouter>, {
     session: adminSession({ permissions }),
     bundle: keyBundle(),
   });
@@ -222,6 +233,8 @@ describe('Import profiles section', () => {
       localeMapping: [
         { sourceLocale: 'pl_PL', sourceChannel: null, targets: [{ channelId: CHANNEL_RETAIL, languageCode: 'pl-PL' }] },
       ],
+      // Spec 216 — the dialog's *Allow SEO metadata columns*, left off.
+      allowSeoColumns: false,
     });
   });
 
@@ -398,7 +411,9 @@ describe('Products import: required profile, dry run, then Apply', () => {
     fireEvent.click(card.getByRole('button', { name: 'products.apply' }));
     await waitFor(() => expect(api.post).toHaveBeenCalledTimes(2));
     expect(api.post.mock.calls[1]?.[0]).toBe(`/api/v1/admin/import/products?profileId=${profile.id}`);
-    expect(api.post.mock.calls[1]?.[1]).toBe('sku,name\nA,Alpha\n');
+    // Spec 216: the checked file itself, as its bytes — the same File the dry run sent.
+    expect(api.post.mock.calls[1]?.[1]).toBeInstanceOf(File);
+    expect(api.post.mock.calls[1]?.[1]).toBe(api.post.mock.calls[0]?.[1]);
     expect(await card.findByText('products.applied')).toBeTruthy();
   });
 
@@ -467,7 +482,7 @@ describe('Products import: required profile, dry run, then Apply', () => {
       },
     }));
     const bundle = keyBundle();
-    renderWithSession(<ImportExportPage />, {
+    renderWithSession(<MemoryRouter><ImportExportPage /></MemoryRouter>, {
       session: adminSession({ permissions: ['catalog:write'] }),
       bundle: {
         ...bundle,
@@ -488,6 +503,37 @@ describe('Products import: required profile, dry run, then Apply', () => {
     fireEvent.click(card.getByRole('button', { name: 'products.apply' }));
     await waitFor(() => expect(api.post).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(card.queryByText('products.checkScope')).toBeNull());
+  });
+
+  // `specs/214-category-url-keys/` (D-307) — `BulkImportWarningKind` is `@extensible`: a kind the
+  // screen has no sentence for names its row and column when it has them, else a generic warning,
+  // and a field the screen does not know is ignored. A known kind gets its own sentence.
+  it('shows a warning kind it has no sentence for by its row and column, otherwise generically', async () => {
+    api.post.mockImplementation(async () => ({
+      data: {
+        imported: 1,
+        dryRun: true,
+        errors: [],
+        warnings: [
+          { kind: 'unmapped_locale', locale: 'fr_FR', sourceChannel: null, products: 7 },
+          { kind: 'url_key_shadows_redirect', index: 1, column: 'urlKey', key: 'drills', ruleIds: ['r-1'] },
+          { kind: 'future_kind', index: 4, somethingNew: true },
+          { kind: 'future_column_kind', column: 'name' },
+          { kind: 'future_bare_kind' },
+        ],
+      },
+    }));
+    renderPage(['catalog:write']);
+    const card = within(await productsCard());
+    fireEvent.change(card.getByLabelText('products.profile'), { target: { value: profile.id } });
+    fireEvent.change(card.getByLabelText('products.checkFile'), { target: { files: [csvFile()] } });
+
+    expect(await card.findByText('products.warning.unmappedLocale')).toBeTruthy();
+    // `index` is the 0-based data row; the file's row number counts the header too.
+    expect(card.getByText('report.warning.urlKeyShadowsRedirect 3 urlKey drills 1')).toBeTruthy();
+    expect(card.getByText('report.warning.genericRow 6 future_kind')).toBeTruthy();
+    expect(card.getByText('report.warning.genericColumn name future_column_kind')).toBeTruthy();
+    expect(card.getByText('report.warning.generic future_bare_kind')).toBeTruthy();
   });
 
   it('discards the dry run on Cancel without writing', async () => {
@@ -631,9 +677,9 @@ describe('One-shot import of the other entities (issue #1528 follow-up)', () => 
     const root = await stockCard();
     const card = within(root);
     fireEvent.change(card.getByLabelText('importCsv'), { target: { files: [csvFile()] } });
-    expect(await card.findByText('rolledBack')).toBeTruthy();
-    expect(root.querySelector('[data-slot="alert"][data-variant="warning"]')).not.toBeNull();
+    await waitFor(() => expect(root.querySelector('[data-slot="alert"][data-variant="warning"]')?.textContent).toBe('rolledBack'));
     expect(card.getByText('bad row')).toBeTruthy();
-    expect(card.getByTestId('entity-import-status').textContent).toBe('');
+    // Announced once, by the status region; the banner shows it without a live role.
+    expect(card.getByTestId('entity-import-status').textContent).toBe('rolledBack');
   });
 });

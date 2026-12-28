@@ -207,6 +207,9 @@ describe('search — queued index updates (spec 202, R-22) [PG]', () => {
       exclusive: (reason, work, options) =>
         queued !== undefined ? queued.exclusive(reason, work, options) : work({ isLeaseLost: () => false }),
       markSettingsDirty: async () => queued?.markSettingsDirty(),
+      // Issue #2680 — the channel's category scope, kept in the same store once it exists.
+      categoryScope: async (channelId) => queued?.categoryScope(channelId),
+      recordCategoryScope: async (channelId, restricted) => queued?.recordCategoryScope(channelId, restricted),
       close: async () => undefined,
     };
     h = await setupBackendServer({ moduleOverrides: { searchIndexSync: lateSync } });

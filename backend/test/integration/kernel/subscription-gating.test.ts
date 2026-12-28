@@ -87,6 +87,33 @@ function cradleOf(h: BackendServerHandle): Record<string, unknown> {
   return h.container.cradle as unknown as Record<string, unknown>;
 }
 
+/**
+ * Do `act`, which emits `event` once, and return when every subscriber of the
+ * event has finished.
+ *
+ * The bus awaits its handlers one by one in subscription order, so a subscriber
+ * added last is called only once each handler before it has run. That is what
+ * lets a case say a handler did **not** run: a fixed wait cannot tell a closed
+ * gate from a slow handler, and on a busy machine it reported an open one closed.
+ */
+async function untilDispatched(
+  h: BackendServerHandle,
+  event: string,
+  act: () => void | Promise<unknown>,
+): Promise<void> {
+  let reached = (): void => undefined;
+  const last = new Promise<void>((resolve) => {
+    reached = resolve;
+  });
+  const off = h.eventBus.on(event as never, () => reached());
+  try {
+    await act();
+    await last;
+  } finally {
+    off();
+  }
+}
+
 const PROBES: readonly Probe[] = [
   {
     moduleId: 'search',
@@ -208,12 +235,12 @@ describe('module subscriptions are gated by the module’s effective state [inte
 
   async function emit(probe: Probe): Promise<number> {
     const before = calls.get(probe.moduleId) ?? 0;
-    h.eventBus.emit(
-      probe.event as never,
-      probe.payload() as unknown as Parameters<typeof h.eventBus.emit>[1],
+    await untilDispatched(h, probe.event, () =>
+      h.eventBus.emit(
+        probe.event as never,
+        probe.payload() as unknown as Parameters<typeof h.eventBus.emit>[1],
+      ),
     );
-    // The bus dispatches asynchronously; give the handler a turn to run.
-    await new Promise((resolve) => setTimeout(resolve, 50));
     return (calls.get(probe.moduleId) ?? 0) - before;
   }
 
@@ -284,13 +311,14 @@ describe('inventory’s threshold mirror reads a settings value the invalidator 
 
   it('mirrors the value that was just written, not the cached one', async () => {
     const write = async (value: number): Promise<void> => {
-      await h.settings.adminService.setValueForAllChannels(
-        INVENTORY_SETTING_CODES.GLOBAL_THRESHOLD_HIGH,
-        value,
-        null,
-        { actorAdminUserId: null },
+      await untilDispatched(h, 'settings.value_changed', () =>
+        h.settings.adminService.setValueForAllChannels(
+          INVENTORY_SETTING_CODES.GLOBAL_THRESHOLD_HIGH,
+          value,
+          null,
+          { actorAdminUserId: null },
+        ),
       );
-      await new Promise((resolve) => setTimeout(resolve, 200));
     };
 
     // Twice, with different values: a single write could agree with a stale read

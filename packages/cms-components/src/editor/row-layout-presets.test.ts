@@ -101,3 +101,18 @@ describe('findRowById / wrapRowInContentSliderSlide', () => {
     expect(wrapped.zones?.[`${slideId}:content`]).toEqual([row]);
   });
 });
+
+describe('applyRowLayoutPreset and the columns a smaller layout has no place for', () => {
+  const block = (id: string) => ({ type: 'cms.Text', props: { id } });
+  const col = (id: string, content: unknown[]) => ({ type: 'cms.Column', props: { id, span: 4, content } });
+  const ids = (row: RowProps) =>
+    (row.content as unknown as Array<{ props: { content: Array<{ props: { id: string } }> } }>).map((c) =>
+      c.props.content.map((b) => b.props.id),
+    );
+  const three = { ...baseRow, content: [col('a', [block('a1')]), col('b', [block('b1')]), col('c', [block('c1'), block('c2')])] } as unknown as RowProps;
+
+  it('keeps their blocks in the last column, in order', () => {
+    expect(ids(applyRowLayoutPreset(three, '2'))).toEqual([['a1'], ['b1', 'c1', 'c2']]);
+    expect(ids(applyRowLayoutPreset(three, '1'))).toEqual([['a1', 'b1', 'c1', 'c2']]);
+  });
+});

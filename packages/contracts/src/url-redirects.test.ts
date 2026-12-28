@@ -136,6 +136,11 @@ describe('urlRedirectCsvRowSchema (contracts/csv-format.md)', () => {
     expect(urlRedirectCsvRowSchema.safeParse({ source: '/old' }).success).toBe(false);
     expect(urlRedirectCsvRowSchema.safeParse({ source: '/old', status: '410' }).success).toBe(true);
   });
+  it('takes a target without a target_type, which the import then reads from the target (issue #3129)', () => {
+    expect(urlRedirectCsvRowSchema.parse({ source: '/old', target: '/new' }).target_type).toBeUndefined();
+    const typeOnly = urlRedirectCsvRowSchema.safeParse({ source: '/old', target_type: 'path' });
+    expect(typeOnly.error?.issues.map((issue) => issue.path)).toEqual([['target']]);
+  });
   it('refuses an unknown column', () => {
     expect(urlRedirectCsvRowSchema.safeParse({ source: '/old', status: '410', colour: 'blue' }).success).toBe(false);
   });
@@ -235,7 +240,17 @@ describe('UrlAddressSource (research R-19)', () => {
     expect(narrowing.changedIds?.('cms.page.updated.v1', {})).toEqual([]);
     const whole: UrlAddressSource = { ...base, changedIds: () => '*' };
     expect(whole.changedIds?.('cms.page.updated.v1', {})).toBe('*');
+    // Issue #2966 — every entity on one channel.
+    const channel: UrlAddressSource = { ...base, changedIds: () => ({ channelId: 'c-1' }) };
+    expect(channel.changedIds?.('cms.page.updated.v1', {})).toEqual({ channelId: 'c-1' });
     expect(() => parseUrlAddressSource({ ...base, changedIds: ['a'] } as unknown as UrlAddressSource)).toThrow(/changedIds/);
+  });
+
+  it('accepts a source with or without mayChangeCompiled, and refuses one that is not a method (T144)', () => {
+    expect(parseUrlAddressSource(base).mayChangeCompiled).toBeUndefined();
+    const narrowing: UrlAddressSource = { ...base, mayChangeCompiled: () => false };
+    expect(parseUrlAddressSource(narrowing)).toBe(narrowing);
+    expect(() => parseUrlAddressSource({ ...base, mayChangeCompiled: false } as unknown as UrlAddressSource)).toThrow(/mayChangeCompiled/);
   });
 });
 

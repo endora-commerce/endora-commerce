@@ -1,5 +1,156 @@
 # @endora-commerce/cms-components
 
+## 0.117.0
+
+### Minor Changes
+
+- 09527c1: **Breaking.** Issue #2670 — the storefront serves and links every category on its effective URL key at the request's sales channel and language.
+
+  - **`@endora-commerce/mod-catalog`**: new public route `GET /api/v1/catalog/categories/resolve/<key>` (optional `?channel=` and `?language=`). It answers `{ kind: 'category', categoryId, key, globalKey, paths: { canonical, alternates, xDefault } }` for the effective key; a `308` redirect for another current key of the category at that channel and language, a case variant of one, or a spelling the upgrade respelled; a `307` redirect for the effective key of another channel language; and `404 CATEGORY_NOT_FOUND` for a key of no reachable category (inactive, under an inactive ancestor, deleted or unknown). A respelled spelling whose redirect was switched off, or whose category is no longer reachable, answers that 404 too — never a redirect to another category that holds the same key in lower case. `?channel=` naming another channel than the one the request resolved answers `400 VALIDATION_FAILED`; a `?language=` the channel does not offer answers in the channel's default language. The route is the named parameter `:key`, and a key of up to 160 characters in any script reaches it. `GET /api/v1/catalog/categories` nodes and the product detail's `categories[]` carry `urlKey`, the effective key at the request's channel and language; `slug` stays the Global key, which `filter[category]` keeps narrowing by. Neither carries a path: a consumer builds the category's link with `categoryLogicalPath(urlKey)` from `@endora-commerce/contracts`.
+  - **`@endora-commerce/contracts`**: `CategoryNode` / `categoryNodeSchema` and `productDetailSchema.categories[]` gain the required `urlKey`. `categoryLogicalPath(key)` (`/c/<encoded key>`, before the language prefix) is the way to build a category's storefront link from it; the storefront localises the result.
+  - **`@endora-commerce/mod-seo`**: the sitemap lists each member category once per channel language on its effective key there, through `catalogCategoryReadPort.effectiveUrlKeys`. A member category under an inactive or deleted ancestor is no longer listed, since its key answers 404. `category.url_keys.updated.v1` and `category.updated.v1` mark every sitemap stale.
+  - **`@endora-commerce/mod-megamenu`**: category links and category trees link each category on its effective key at the menu's channel and language. `category.created.v1`, `category.updated.v1`, `category.deleted.v1` and `category.url_keys.updated.v1` drop every cached menu and post the storefront revalidation. The `categories` member of `MegamenuCrossModulePorts` now also picks `effectiveUrlKeys`.
+  - **`@endora-commerce/cms-components`**: the category list and grid blocks link each category on `categoryLogicalPath(urlKey)`, and on its Global key when the tree has no `urlKey`. `CmsCategoryNode` and `CatalogCategoryItem` gain an optional `urlKey`; `filterCategories` and `flattenCategories` carry it, and `categoryItemPath` builds the link. Selection by stored Global keys is unchanged.
+
+  **Breaking change.** `CategoryNode` / `categoryNodeSchema` and `productDetailSchema.categories[]` in `@endora-commerce/contracts` gain the required `urlKey`. An integrator that builds these values by hand — a theme's fixtures, a mock, a proxy that assembles a tree — must add it, or the value no longer type-checks or parses. One that only reads them needs nothing, and builds a category's link with `categoryLogicalPath(urlKey)`. The upgrade notes are _Category reads carry each category's URL key_ and _Categories get URL keys per sales channel and language_ on the 0.117.0 upgrade page.
+
+- 6c2c49f: A CMS product card shows `displayPrice` (amount, currency and a label such as "gross") in place of `price` when the host sets it on the product. A host that sets nothing gets the card as before.
+
+### Patch Changes
+
+- a0e2094: The Page Builder newsletter sign-up says that signing up is not possible at the moment when the consents cannot be read (issue #3178). Before, it showed the form without them, and a required consent then refused the sign-up with no box to tick. In the page editor the block looks as before.
+- 54e30a6: Category lists, category grids and the children of a parent category keep a category whose slug the upgrade replaced: the 0.117.0 upgrade replaces a category slug outside the key grammar (`Narzedzia`, `wiertarki.html`), and saved documents keep the old one. `CmsCategoryNode` gains the optional `formerSlugs`, and `filterCategories` matches it after `slug`. A storefront has to run this version of the package for it (#3087).
+- 451f7a1: The newsletter sign-up block shows the heading over its topics in the language of the page where the block keeps the English default or none. `CmsNewsletterSignupText` gains `topicsLegend`.
+- 32a4c01: The e-mail editor no longer asks for a column layout for a row that is already in the e-mail when it is opened, when its language is switched, or at the first edit after either; a row the operator adds still opens the picker, and opening an e-mail still leaves it without unsaved changes. An action the editor refuses right after the e-mail has loaded is judged against the loaded e-mail, which stays as it was. Choosing a column layout with fewer columns than a row has, in the e-mail editor and in the page builder, keeps the blocks of the columns that go in the last remaining column, in order, instead of dropping them.
+- Updated dependencies [82bf7f5]
+- Updated dependencies [9719001]
+- Updated dependencies [efa5304]
+- Updated dependencies [3cc73e1]
+- Updated dependencies [fcdd0fc]
+- Updated dependencies [9f3494e]
+- Updated dependencies [0793f77]
+- Updated dependencies [517ddeb]
+- Updated dependencies [b1cd0d5]
+- Updated dependencies [5beb916]
+- Updated dependencies [9435d99]
+- Updated dependencies [c0c2607]
+- Updated dependencies [6c3bd36]
+- Updated dependencies [ed3136a]
+- Updated dependencies [8bc3c27]
+- Updated dependencies [5a0ebd4]
+- Updated dependencies [cdb5750]
+- Updated dependencies [c05a398]
+- Updated dependencies [544f9ef]
+- Updated dependencies [0192828]
+- Updated dependencies [8f69932]
+- Updated dependencies [ea3b990]
+- Updated dependencies [5651d98]
+- Updated dependencies [5beb916]
+- Updated dependencies [3bee2d4]
+- Updated dependencies [6da0df0]
+- Updated dependencies [d992447]
+- Updated dependencies [f4db2ce]
+- Updated dependencies [f4db2ce]
+- Updated dependencies [09e352b]
+- Updated dependencies [71cb327]
+- Updated dependencies [78b7002]
+- Updated dependencies [9192f49]
+- Updated dependencies [2d74e2e]
+- Updated dependencies [e559439]
+- Updated dependencies [1b36f88]
+- Updated dependencies [f4db2ce]
+- Updated dependencies [b76747f]
+- Updated dependencies [17115c6]
+- Updated dependencies [41b6e87]
+- Updated dependencies [6d8d995]
+- Updated dependencies [1a230ce]
+- Updated dependencies [005a6a2]
+- Updated dependencies [16f6eaa]
+- Updated dependencies [1a230ce]
+- Updated dependencies [3cac530]
+- Updated dependencies [4cab802]
+- Updated dependencies [7f4bfee]
+- Updated dependencies [15958b1]
+- Updated dependencies [3bf88ff]
+- Updated dependencies [20ae0f3]
+- Updated dependencies [a6cbea7]
+- Updated dependencies [8febbec]
+- Updated dependencies [3f045c4]
+- Updated dependencies [e2c26f5]
+- Updated dependencies [d915c7e]
+- Updated dependencies [7c5bfd7]
+- Updated dependencies [29c025c]
+- Updated dependencies [928318b]
+- Updated dependencies [127fa65]
+- Updated dependencies [f98cfe2]
+- Updated dependencies [57bd7b6]
+- Updated dependencies [6c940fc]
+- Updated dependencies [f160c0a]
+- Updated dependencies [b65fdbf]
+- Updated dependencies [e42de28]
+- Updated dependencies [32cab32]
+- Updated dependencies [058e1fd]
+- Updated dependencies [00fed78]
+- Updated dependencies [62074c4]
+- Updated dependencies [5aa6ae0]
+- Updated dependencies [e1ed942]
+- Updated dependencies [5181a5a]
+- Updated dependencies [bed8a2e]
+- Updated dependencies [342e48a]
+- Updated dependencies [77e1d33]
+- Updated dependencies [52c8a1b]
+- Updated dependencies [cd58730]
+- Updated dependencies [c23145e]
+- Updated dependencies [09527c1]
+- Updated dependencies [572b331]
+- Updated dependencies [76c7bfd]
+- Updated dependencies [4974914]
+- Updated dependencies [faf4824]
+- Updated dependencies [6f0a2f9]
+- Updated dependencies [55d9e7d]
+- Updated dependencies [738cd2a]
+- Updated dependencies [1b29a77]
+- Updated dependencies [0163748]
+- Updated dependencies [e3a5cd1]
+- Updated dependencies [c4331bf]
+- Updated dependencies [b478396]
+- Updated dependencies [bc7b1e9]
+- Updated dependencies [ca55f0e]
+- Updated dependencies [a6da94d]
+- Updated dependencies [3319453]
+- Updated dependencies [f0e033f]
+- Updated dependencies [e892dfc]
+- Updated dependencies [8976fb5]
+- Updated dependencies [28f1de2]
+- Updated dependencies [5bb4750]
+- Updated dependencies [54e30a6]
+- Updated dependencies [c50ef90]
+- Updated dependencies [1e0ebbf]
+- Updated dependencies [63fb6f3]
+- Updated dependencies [94784cb]
+- Updated dependencies [0a34c8e]
+- Updated dependencies [240920c]
+- Updated dependencies [789e861]
+- Updated dependencies [bd1a4d3]
+- Updated dependencies [ccd56b9]
+- Updated dependencies [451f7a1]
+- Updated dependencies [bd1a4d3]
+- Updated dependencies [6916ca9]
+- Updated dependencies [86bf545]
+- Updated dependencies [6dc6599]
+- Updated dependencies [923fd56]
+- Updated dependencies [032910f]
+- Updated dependencies [ffdd547]
+- Updated dependencies [6c2c49f]
+- Updated dependencies [9e4b05e]
+- Updated dependencies [bd7f4e8]
+- Updated dependencies [a1f84dc]
+- Updated dependencies [4640c93]
+- Updated dependencies [6cdd229]
+- Updated dependencies [1a96c2f]
+  - @endora-commerce/contracts@0.117.0
+  - @endora-commerce/page-builder-core@0.117.0
+
 ## 0.116.0
 
 ### Minor Changes

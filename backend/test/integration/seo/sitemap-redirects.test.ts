@@ -1,13 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
-  URL_REDIRECTS_MAP_COMPILED_EVENT,
-  URL_REDIRECTS_RULES_CHANGED_EVENT,
   channelUrlLanguages,
   isRedirectSource,
   type CompiledRedirectMap,
 } from '@endora-commerce/contracts';
 import { withModuleOff } from '../../helpers/off-state.js';
+import { readSitemap, sitemapPaths } from '../../helpers/sitemap.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 
 /**
@@ -18,8 +17,7 @@ import { setupBackendServer, teardownBackendServer, type BackendServerHandle } f
  * CMS page, and public "always" rules over some of their addresses — a language rule, a raw rule, a
  * pattern and a prefix — plus a lazy rule (its target is a product only one organisation may see)
  * over a live category address. The sitemap omits exactly the public rules' sources, per language,
- * and lists the lazy rule's source (ruling R2). The two `url_redirects` events mark every cached
- * sitemap stale; switching URL redirects off, or deleting the rules, lists every address again.
+ * and lists the lazy rule's source (ruling R2). Switching URL redirects off, or deleting the rules, lists every address again.
  *
  * **Parity with the storefront sitemap (SC-005).** The storefront filters its own sitemap through
  * the channel's public map with the same matcher (T060, T062). A backend process cannot render the
@@ -31,7 +29,6 @@ import { setupBackendServer, teardownBackendServer, type BackendServerHandle } f
 
 const ADMIN = { b2b_session: 'stub-admin-session' };
 const RULES = '/api/v1/admin/url-redirects/rules';
-const ORIGIN = 'http://test.local';
 const ORG = '00000000-0000-4000-8000-0000000000ab';
 
 describe('the backend sitemap omits redirected addresses (213 T059)', () => {
@@ -73,14 +70,8 @@ describe('the backend sitemap omits redirected addresses (213 T059)', () => {
   };
 
   /** The `<loc>` paths of the fixture channel's sitemap that belong to this file's fixture. */
-  const sitemap = async (): Promise<string[]> => {
-    const res = await h.app.inject({ method: 'GET', url: '/api/v1/catalog/sitemap.xml', headers: { 'x-sales-channel': channel.code } });
-    expect(res.statusCode, res.body).toBe(200);
-    return [...res.body.matchAll(/<loc>([^<]+)<\/loc>/gu)]
-      .map((m) => m[1]!.replace(ORIGIN, ''))
-      .filter((path) => path.includes(tag))
-      .sort();
-  };
+  const sitemap = async (): Promise<string[]> =>
+    sitemapPaths(await readSitemap(h.app, channel.code)).filter((path) => path.includes(tag)).sort();
 
   /** The public map the storefront downloads for the fixture channel. */
   const storefrontMap = async (): Promise<CompiledRedirectMap> => {
@@ -137,10 +128,10 @@ describe('the backend sitemap omits redirected addresses (213 T059)', () => {
     }
     await sql(
       `insert into cms_pages (id, path, status, name, slug, active, content, languages, version, created_at, updated_at)
-       values (?, ?, 'published', '213 about', ?, true, '{}'::jsonb, '["en-US","pl-PL"]'::jsonb, 1, now(), now())`,
+       values (?, ?, 'published', '213 about', ?, true, '{"languages":{"en-US":{"content":[],"root":{}},"pl-PL":{"content":[],"root":{}}}}'::jsonb, '["en-US","pl-PL"]'::jsonb, 1, now(), now())`,
       [pageId, slug.page, slug.page],
     );
-    await sql(`insert into sales_channel_cms_pages (sales_channel_id, cms_page_id) values (?, ?)`, [channel.id, pageId]);
+    await sql(`insert into cms_page_sales_channels (sales_channel_id, page_id, slug) values (?, ?, ?)`, [channel.id, pageId, slug.page]);
 
     await createRule({ languageCode: 'en-US', source: `/p/${slug.product}` });
     await createRule({ source: `/pl/c/${slug.tools}` });
@@ -155,8 +146,7 @@ describe('the backend sitemap omits redirected addresses (213 T059)', () => {
     if (!h) return;
     await sql(`delete from url_redirect_rules where sales_channel_id = ?`, [channel.id]);
     await sql(`delete from url_redirect_channel_states where sales_channel_id = ?`, [channel.id]);
-    await sql(`delete from sitemap_cache where key = ?`, [channel.code]);
-    await sql(`delete from sales_channel_cms_pages where sales_channel_id = ?`, [channel.id]);
+    await sql(`delete from cms_page_sales_channels where sales_channel_id = ?`, [channel.id]);
     await sql(`delete from cms_pages where id = ?`, [pageId]);
     await sql(`delete from sales_channel_categories where sales_channel_id = ?`, [channel.id]);
     await sql(`delete from categories where id in (?, ?, ?)`, Object.values(categories));
@@ -164,14 +154,6 @@ describe('the backend sitemap omits redirected addresses (213 T059)', () => {
     await sql(`delete from products where id in (?, ?)`, [productId, restrictedId]);
     await sql(`delete from sales_channels where id = ?`, [channel.id]);
     await teardownBackendServer(h);
-  });
-
-  // `backend/.env` may set it; the harness's own base URL is what these cases read.
-  beforeEach(() => {
-    vi.stubEnv('STOREFRONT_BASE_URL', '');
-  });
-  afterEach(() => {
-    vi.unstubAllEnvs();
   });
 
   it('omits the sources of public rules per language, and lists a live page that is a lazy rule\'s source (US3 scenarios 1, 4; ruling R2)', async () => {
@@ -210,30 +192,6 @@ describe('the backend sitemap omits redirected addresses (213 T059)', () => {
     expect(await sitemap()).toEqual(filteredByStorefrontMap);
     // The lazy rule never reaches the public map, so it cannot hide anything in either sitemap.
     expect(JSON.stringify(map)).not.toContain(slug.hidden);
-  });
-
-  it.each([
-    [URL_REDIRECTS_RULES_CHANGED_EVENT, () => ({ salesChannelIds: [channel.id] })],
-    [URL_REDIRECTS_MAP_COMPILED_EVENT, () => ({ salesChannelId: channel.id })],
-  ])('%s marks every cached sitemap stale (FR-039)', async (event, payload) => {
-    // Two fresh cached documents: the fixture channel's and the seeded retail channel's. Serving one
-    // may compile a channel's map first, whose own event marks them stale again — so until both stay fresh.
-    await vi.waitFor(async () => {
-      await sitemap();
-      const retail = await h.app.inject({ method: 'GET', url: '/api/v1/catalog/sitemap.xml', headers: { 'x-sales-channel': 'pl_retail' } });
-      expect(retail.statusCode).toBe(200);
-      const fresh = (await sql(`select count(*)::int as n from sitemap_cache where key in (?, 'pl_retail') and generated_at > to_timestamp(0)`, [
-        channel.code,
-      ])) as Array<{ n: number }>;
-      expect(fresh[0]!.n).toBe(2);
-    });
-
-    h.eventBus.emit(event as never, { eventId: randomUUID(), occurredAt: new Date().toISOString(), ...payload() } as never);
-
-    await vi.waitFor(async () => {
-      const rows = (await sql(`select key, generated_at from sitemap_cache`)) as Array<{ key: string; generated_at: Date }>;
-      expect(rows.filter((row) => new Date(row.generated_at).getTime() !== 0)).toEqual([]);
-    });
   });
 
   it('lists the addresses again once the rules are deleted (US3 scenario 2)', async () => {

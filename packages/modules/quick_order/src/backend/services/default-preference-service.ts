@@ -14,6 +14,7 @@ import {
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { CommandBus } from '@endora-commerce/platform/commands';
+import type { SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
 import { QuickOrderDefaultPreference } from '../entities/quick-order-default-preference.entity.js';
 import type { PreferenceAuditContext } from '@endora-commerce/contracts';
 import {
@@ -63,6 +64,8 @@ export interface DefaultPreferenceCollaborators {
   readonly addresses: AddressReadPort;
   /** `organizations` — the buyer organisation's method allow-lists. */
   readonly restriction: OrganizationRestrictionPort;
+  /** `platform` — the channel currency against which a delivery default is used. */
+  readonly salesChannels: SalesChannelResolutionPort;
 }
 
 export class DefaultPreferenceService {
@@ -72,14 +75,27 @@ export class DefaultPreferenceService {
     private readonly ports: DefaultPreferenceCollaborators,
   ) {}
 
-  /** Raw stored row for a scope (null if unset). */
-  async readRaw(
+  /**
+   * A scope's stored defaults (null if unset), a deleted address left out:
+   * the row keeps its id, because deleting an address only marks it deleted,
+   * and `upsert` refuses that id — so a form that sent back what it read could
+   * not be saved (issue #1294). The next write of the form clears it.
+   */
+  async read(
     scope: QuickOrderPreferenceScope,
     scopeId: string,
   ): Promise<QuickOrderPreference | null> {
     const em = this.emFactory();
     const row = await em.findOne(QuickOrderDefaultPreference, { scope, scopeId });
-    return row ? toPreferenceContract(row) : null;
+    if (!row) return null;
+    const preference = toPreferenceContract(row);
+    if (ADDRESS_FIELDS.every((field) => preference[field] === null)) return preference;
+    const organizationId = scope === 'organization' ? scopeId : await this.customerOrganizationId(scopeId);
+    for (const field of ADDRESS_FIELDS) {
+      const addressId = preference[field];
+      if (addressId !== null && !(await this.isAddressEligible(addressId, organizationId))) preference[field] = null;
+    }
+    return preference;
   }
 
   /**
@@ -214,10 +230,11 @@ export class DefaultPreferenceService {
     const method = await this.ports.paymentMethods.findById(id);
     if (!method || method.status !== 'active') return false;
     if (!(unrestricted(allowed) || allowed.includes(id))) return false;
-    return (
-      salesChannelId === null ||
-      (await this.ports.paymentMethods.isAvailableInChannel(id, salesChannelId))
-    );
+    if (salesChannelId === null) return true;
+    if (!(await this.ports.paymentMethods.isAvailableInChannel(id, salesChannelId))) return false;
+    if (Number(method.additionalPrice) === 0) return true;
+    const channel = await this.ports.salesChannels.getById(salesChannelId);
+    return !!channel && method.currency === channel.defaultCurrency;
   }
 
   private async isDeliveryEligible(
@@ -228,10 +245,10 @@ export class DefaultPreferenceService {
     const method = await this.ports.deliveryMethods.findById(id);
     if (!method || method.status !== 'active') return false;
     if (!(unrestricted(allowed) || allowed.includes(id))) return false;
-    return (
-      salesChannelId === null ||
-      (await this.ports.deliveryMethods.isAvailableInChannel(id, salesChannelId))
-    );
+    if (salesChannelId === null) return true;
+    const channel = await this.ports.salesChannels.getById(salesChannelId);
+    if (!channel || method.currency !== channel.defaultCurrency) return false;
+    return this.ports.deliveryMethods.isAvailableInChannel(id, salesChannelId);
   }
 
   /**

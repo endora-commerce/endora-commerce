@@ -135,7 +135,7 @@ export function overlayFreshness(roots: OverlayRoots, deployment: string): Fresh
 }
 
 export interface FreshnessOptions {
-  /** The command that rebuilds: `pnpm run build` in an instance. */
+  /** The command that rebuilds: `pnpm -C backend run build` in an instance. */
   readonly rebuild: string;
   /** Where the one "not compared" line goes. */
   readonly info?: (line: string) => void;

@@ -11,10 +11,33 @@ import {
   AdminSearchResponseSchema,
   AdminSearchStoredConfigurationSchema,
   UpdateAdminSearchConfigurationRequestSchema,
+  adminSearchNumberOf,
+  isAdminSearchTextLongEnough,
 } from './admin-search.js';
 
 // `specs/150-admin-global-search/contracts/admin-search-api.md` — the schemas
 // written first (Principle II); every route and the shell parse with them.
+
+describe('a "#" text', () => {
+  it.each([
+    ['#120', '120'],
+    [' # ZAM/2026/1 ', 'ZAM/2026/1'],
+    ['#', null],
+    ['120', null],
+    ['ACME #1', null],
+  ])('reads %j as the number %j', (text, number) => {
+    expect(adminSearchNumberOf(text)).toBe(number);
+  });
+
+  it.each([
+    ['#1', true],
+    ['12', false],
+    [' #  ', false],
+    ['120', true],
+  ])('%j reaches a minimum of 3: %s', (text, enough) => {
+    expect(isAdminSearchTextLongEnough(text, 3)).toBe(enough);
+  });
+});
 
 describe('AdminSearchEntityTypeSchema', () => {
   it.each(['orders.order', 'quote_requests.quote_request', 'catalog.product'])('accepts %s', (v) => {

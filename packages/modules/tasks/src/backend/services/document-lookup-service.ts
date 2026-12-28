@@ -38,7 +38,7 @@ const SWITCHABLE_GROUPS: ReadonlyArray<{
  * serve.
  *
  * A group is in the answer only for a caller holding its owner's read code
- * (`orders:read`, `rfqs:handle`, `crm:read`, `projects:read`; Tasks are the
+ * (`orders:read`, `rfqs:read` or `rfqs:handle`, `crm:read`, `projects:read`; Tasks are the
  * caller's own `tasks:read`) and only while its owner is present: a group
  * nobody may open is not offered empty, it is not offered. A Task belongs to
  * no Organization, so Orders are those within the caller's own reach, and a

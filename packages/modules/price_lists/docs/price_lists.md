@@ -382,8 +382,6 @@ version 0.115.0 keep what they recorded then.
   with an impact preview, is a later release.
 - **Promotions apply on top of sale and contract prices.** A cart promotion does not yet know
   whether a line is priced by a sale or a contract; excluding such lines is a later release.
-- **The book list has no saved views**; its filters live in the address, so a filtered list can be
-  bookmarked and shared (issue #408).
 - **Right after a large import**, the grid of a very large book (tens of thousands of lines) can take
   slightly longer to page and search for about a minute: after a bulk write the module asks the
   background workers to refresh the database's statistics for the price tables a minute later
@@ -394,7 +392,7 @@ version 0.115.0 keep what they recorded then.
 - **The external catalogue API** prices the API key's organization with that organization's
   customer group, not the bound customer account's own group, and its bulk pricing request names
   product SKUs only.
-- **Product feeds price products, not variants**, at quantity 1; a feed is pinned to a price
+- **Product feeds price at quantity 1**, each variant at its own price where the feed lists variants; a feed is pinned to a price
   book on the feed's *Settings* tab, which offers only the books that would publish for it.
 
 ## Upgrading from the old price lists (migration note)

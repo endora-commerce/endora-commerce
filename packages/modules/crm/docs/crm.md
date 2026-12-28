@@ -1376,9 +1376,10 @@ shows. While only some of its lines have an agreed price, the value is marked
 without any price shows `—` and adds nothing to a computed value.
 **A quote request is the Quote Requests module's to show**: linking one, and
 being offered one to link, needs `rfqs:handle` — the permission that module
-reads a request with — as well as `crm:write`, and answers `403` without it.
-Somebody who reads an opportunity without `rfqs:handle` sees that a quote
-request is linked and nothing of it; it is listed as unavailable. Unlinking
+changes a request with — as well as `crm:write`, and answers `403` without it.
+Somebody who reads an opportunity without `rfqs:read` or `rfqs:handle` sees that a
+quote request is linked and nothing of it; it is listed as unavailable. A holder of
+`rfqs:read` alone sees the linked quote request and cannot link one. Unlinking
 needs `crm:write` only.
 The "follow the opportunity's status" switch means nothing for one: a quote
 request keeps its own status.
@@ -1465,8 +1466,10 @@ configuration.
 | `PUT /api/v1/admin/crm/value-counting-statuses` | `crm:configure` | Replace the set: `{ "order": ["paid", "completed"], "quoteRequest": ["Approved"] }`. |
 
 `order` holds order status codes; `quoteRequest` holds any of `Created from
-admin`, `Pending`, `Canceled`, `Approved`, `Completed`, `Expired`. The current
-set is `valueCountingStatuses` on `GET /api/v1/admin/crm/workflow`.
+admin`, `Pending`, `Canceled`, `Approved`, `Completed`, `Expired`, `Superseded`.
+A `Superseded` quote counts only when that status is selected; a saved set is not
+changed by its arrival. The current set is `valueCountingStatuses` on
+`GET /api/v1/admin/crm/workflow`.
 
 The endpoint answers **202**: the set is saved, and every computed opportunity
 is then recalculated in the background (queue `crm-value-recalculation`). Until
@@ -1507,8 +1510,8 @@ On an opportunity's screen:
   number, its status and its net value, under *Linked orders*. A holder of `crm:write` searches the
   organization's quote requests by number and links one, or unlinks one. The
   search offers the open quote requests; a closed one is found by typing its
-  full number. Linking needs `rfqs:handle` as well; without it the section
-  says so instead of offering the search.
+  full number. Linking needs `rfqs:handle` as well (`rfqs:read` is not enough); without it
+  the section says so instead of offering the search.
 - **Value**, in the card of facts on the right, shows the figure and whether
   it is *entered by hand* or a *computed value*, and one button switches
   between the two. For a computed value it
@@ -1655,6 +1658,7 @@ triggers* tab of **CRM → Configuration** (`crm:configure`):
 | `rejected` | the customer rejects the quote | *Lost* |
 | `canceled` | an operator cancels a quote the customer has seen | *Lost* |
 | `draft_discarded` | an operator cancels a draft never shared | *Draft discarded* (closed) |
+| `superseded` | the quote is closed as *Superseded* by the share of a newer quote based on it | *Superseded* (closed) |
 | `expired` | the quote expires | *Quote expired* (lost) |
 
 Another module may add a trigger of its own. A trigger with no stage moves nothing. Each move
@@ -1667,6 +1671,19 @@ reached — by a trigger or by the order-status mapping — is final.
 every open stage that the mapping needs. A stage that already exists under the same code is used
 and not changed. Switching the mode off and on again seeds nothing, even if a seeded stage was
 deleted. A stage a trigger maps to cannot be deleted (`409 CRM_STATUS_IN_TRIGGER_MAPPING`).
+
+**`superseded` on an installation that switched the mode on before it existed: map it by hand.**
+Only a first switch-on maps `superseded` to the *Superseded* stage. Where the mode was already
+switched on once — before this trigger came — the stage exists but the trigger stays unmapped, and
+a superseded quote's opportunity does not move until an administrator maps it on the *Quote
+triggers* tab. The same holds where a stage coded `superseded` exists with a kind other than
+*closed*: the seed leaves the trigger unmapped.
+
+**A quote based on another one** (see the Quote Requests module's page) gets an opportunity of its
+own, like any new quote, and never joins its base quote's. When its share closes the base quote,
+the `superseded` trigger moves the base quote's opportunity, once; a missed one is applied later by
+the background catch-up, from the quote's status. An opportunity already closed — won included, for
+a quote the customer had accepted — is not moved.
 
 **Closed (no outcome)** is a fourth stage kind, beside open, won and lost: it closes the
 opportunity neither won nor lost (*Superseded*, *Draft discarded*). A stage of this kind can be
@@ -2016,7 +2033,7 @@ Once saved, the text shows that name as a link in its place, and
 saved text and in the field alike when it is opened for editing; what you
 cannot see is saved back unchanged. A name is shown only to somebody who could
 open the target itself: an order's number needs `orders:read`, a quote
-request's `rfqs:handle`, a task's `tasks:read`, an opportunity's `crm:read`, a
+request's `rfqs:read` or `rfqs:handle`, a task's `tasks:read`, an opportunity's `crm:read`, a
 project's `projects:read` and the project's own visibility, a product's name
 `catalog:read`.
 
@@ -2040,9 +2057,9 @@ list the Projects and Tasks modules offer too:
 - **Opportunities** any opportunity, by number or title — this module's own;
 - **Projects** any project you may see, by number or title;
 - every group but *Opportunities* only to a role that also holds the
-  permission its module reads it with — `orders:read`, `rfqs:handle`,
+  permission its module reads it with — `orders:read`, `rfqs:read` or `rfqs:handle`,
   `tasks:read`, `projects:read` — and only while that module is switched on. A
-  role holding none of the four is not offered the button, and so not the
+  role holding none of them is not offered the button, and so not the
   *Opportunities* group either.
 
 A token typed or pasted by hand is saved without any of these, and reads as
@@ -2056,7 +2073,7 @@ straight from the keyboard:
 | Type | To mention | Offered to |
 | --- | --- | --- |
 | `@` | a **person** — a user of the Admin UI who may read opportunities | anybody writing the text |
-| `@@` | a **document** — an order or a quote request of the opportunity's organization, a task, an opportunity or a project — from the grouped list above | anybody writing the text — the opportunities group is always offered; orders, quote requests, tasks and projects only to a role that also holds `orders:read`, `rfqs:handle`, `tasks:read` or `projects:read` respectively |
+| `@@` | a **document** — an order or a quote request of the opportunity's organization, a task, an opportunity or a project — from the grouped list above | anybody writing the text — the opportunities group is always offered; orders, quote requests, tasks and projects only to a role that also holds `orders:read`, `rfqs:read` or `rfqs:handle`, `tasks:read` or `projects:read` respectively |
 | `@@@` | a **product** | a role that also holds `catalog:read` |
 
 Type the `@` at the start of the text or after a space and a list opens **where
@@ -2367,8 +2384,9 @@ the tabs, so it is in view whichever tab is open.
 **A quote request's sidebar holds the same panel**, for a quote request:
 the opportunity it is linked to, or — for a holder of `crm:write` — *Link to an
 opportunity* and *Create opportunity*, which carry the quote request instead of
-an order. Whoever is on that screen holds `rfqs:handle`, which linking a quote
-request needs. With the Quote Requests module switched off there is no such
+an order. Linking a quote request needs `rfqs:handle`: a reader of the quote request
+holding `rfqs:read` alone sees the opportunity it is linked to and is offered neither
+action. With the Quote Requests module switched off there is no such
 screen and no panel; the order's panel is unaffected.
 
 For integrators: `GET /api/v1/admin/crm/documents/order/{orderId}/opportunity`
@@ -2377,7 +2395,7 @@ For integrators: `GET /api/v1/admin/crm/documents/order/{orderId}/opportunity`
 is not the caller's to see answers `404 CRM_DOCUMENT_NOT_FOUND` — the same
 answer for both, whether or not it is linked. A kind other than a document
 kind answers `422`. `…/documents/quote_request/{quoteRequestId}/opportunity`
-answers the same for a quote request and asks for `crm:read` and `rfqs:handle`;
+answers the same for a quote request and asks for `crm:read` and `rfqs:read` or `rfqs:handle`;
 while the Quote Requests module is switched off it answers `503
 MODULE_DISABLED`, whoever asks. The create form accepts `linkDocumentKind=order`
 or `quote_request` and `linkDocumentId=<the document's id>` beside
@@ -2631,8 +2649,9 @@ only, never a value, and its handler runs in the opportunity's Organization.
 - **An edit that meets a concurrent custom-field change** is validated again
   and retried. Hooks run once, for the attempt that writes.
 - **An edit that changes nothing** writes no entry and keeps the version, but
-  its `beforeCommit` hooks still run and its outbox rows are still written,
-  with empty `changedFields` and `changedCustomFields`.
+  its `beforeCommit` hooks still run, with empty `changedFields` and
+  `changedCustomFields`. An `afterCommit` handler is told only when such a hook
+  noted a write of its own.
 - **Every other CRM write is not hookable** — a transition, an assignment,
   tags, links, notes and messages, events, attachments and a deletion. A hook
   registered on one of them is refused at startup.
@@ -2680,7 +2699,8 @@ filters from what `crm:read` reads.
 opportunity opens with `crm:read` alone, and then lists a linked order or
 quote request as unavailable and names no order or product its texts mention.
 `orders:read` shows a linked or mentioned order and allows linking one;
-`rfqs:handle` does the same for a quote request; `catalog:read` names a
+`rfqs:handle` does the same for a quote request, and `rfqs:read` shows one without
+allowing a link; `catalog:read` names a
 mentioned product. A document a computed value leaves out is named under the
 same rule. The value itself is the opportunity's own figure and is shown to
 everybody who may read the opportunity.
@@ -2700,7 +2720,7 @@ the person may see, and is no more than a name to choose by.
 | `GET /api/v1/admin/crm/lookups/contacts?organizationId=…&q=…` | `crm:write` | Members of one organization the caller may see: `id`, `name`, `email`. |
 | `GET /api/v1/admin/crm/lookups/mentionable?q=…&organizationId=…` | `crm:write` | Active administrators holding `crm:read` — the people a text may mention: `id`, `name`. |
 | `GET /api/v1/admin/crm/lookups/quote-requests?organizationId=…&q=…` | `crm:write` and `rfqs:handle` | Quote requests of one organization the caller may see that can be linked: the open ones, and the one whose number is typed in full. `id`, `number`, `status`. Answers `503` while the Quote Requests module is off. |
-| `GET /api/v1/admin/crm/lookups/documents?opportunityId=…&q=…` | `crm:write` | The `@@` document list: `{ "groups": [{ "kind": "order" \| "quote_request" \| "task" \| "opportunity" \| "project", "items": [{ "id", "label", "sublabel"? }] }] }`, at most ten per group, in that order. Orders and quote requests of the opportunity's organization (`organizationId=…` instead, before the opportunity exists); tasks, opportunities and projects the caller may see, with the title as `sublabel`. The `opportunity` group is always present; any other only for a caller holding `orders:read`, `rfqs:handle`, `tasks:read` or `projects:read` respectively, and only while its module is on. An opportunity the caller cannot see answers `404`. The same shape as the Projects module's `GET /api/v1/admin/projects/lookups/documents`. |
+| `GET /api/v1/admin/crm/lookups/documents?opportunityId=…&q=…` | `crm:write` | The `@@` document list: `{ "groups": [{ "kind": "order" \| "quote_request" \| "task" \| "opportunity" \| "project", "items": [{ "id", "label", "sublabel"? }] }] }`, at most ten per group, in that order. Orders and quote requests of the opportunity's organization (`organizationId=…` instead, before the opportunity exists); tasks, opportunities and projects the caller may see, with the title as `sublabel`. The `opportunity` group is always present; any other only for a caller holding `orders:read`, `rfqs:read` or `rfqs:handle`, `tasks:read` or `projects:read` respectively, and only while its module is on. An opportunity the caller cannot see answers `404`. The same shape as the Projects module's `GET /api/v1/admin/projects/lookups/documents`. |
 
 The currencies offered when an opportunity is created are the ones the active
 sales channels sell in.

@@ -10,6 +10,7 @@ import {
   type PlacementsAnswer,
 } from './DecideJoinRequestDialog';
 import { RejectJoinRequestButton } from './RejectJoinRequestButton';
+import { TableScroll } from '../TableScroll';
 
 /**
  * `specs/191-membership-join-requests/` (`contracts/storefront-api.md` §3 – §4;
@@ -74,81 +75,85 @@ export function JoinRequestsTab({
   const date = (value: string | null): string => (value ? new Date(value).toLocaleDateString(locale) : '—');
   return (
     <section aria-labelledby="join-requests-heading">
-      <h3 id="join-requests-heading">{t('account.joinRequests.heading')}</h3>
+      <h2 id="join-requests-heading">{t('account.joinRequests.heading')}</h2>
       <p className="text-muted">{t('account.joinRequests.intro')}</p>
 
-      <h4>{t('account.joinRequests.pending.heading')}</h4>
+      <h3>{t('account.joinRequests.pending.heading')}</h3>
       {pending.length === 0 ? (
         <p>{t('account.joinRequests.pending.empty')}</p>
       ) : (
-        <table className="b2b-account__table">
-          <thead>
-            <tr>
-              <th>{t('account.joinRequests.col.person')}</th>
-              <th>{t('account.joinRequests.col.note')}</th>
-              <th>{t('account.joinRequests.col.sent')}</th>
-              <th>{t('account.joinRequests.col.actions')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {pending.map((request) => (
-              <tr key={request.id}>
-                <td>
-                  {personOf(request)}
-                  <br />
-                  <span className="text-muted">{request.registrant.email}</span>
-                </td>
-                <td>{request.note ?? t('account.joinRequests.noNote')}</td>
-                <td>{date(request.submittedAt ?? request.createdAt)}</td>
-                <td>
-                  <div className="flex flex-wrap gap-2">
-                    <DecideJoinRequestDialog
-                      request={{ id: request.id, version: request.version, registrantName: personOf(request) }}
-                      locale={locale}
-                      triggerClassName={ROW_ACTION_CLASS}
-                      loadPlacements={loadPlacements}
-                      approveAction={approveAction}
-                    />
-                    <RejectJoinRequestButton
-                      requestId={request.id}
-                      version={request.version}
-                      registrantName={personOf(request)}
-                      locale={locale}
-                      triggerClassName={`${ROW_ACTION_CLASS} border-bad text-bad`}
-                      rejectAction={rejectAction}
-                    />
-                  </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-
-      {decided.length > 0 ? (
-        <>
-          <h4>{t('account.joinRequests.decided.heading')}</h4>
+        <TableScroll label={t('account.joinRequests.pending.heading')}>
           <table className="b2b-account__table">
             <thead>
               <tr>
                 <th>{t('account.joinRequests.col.person')}</th>
-                <th>{t('account.joinRequests.col.outcome')}</th>
+                <th>{t('account.joinRequests.col.note')}</th>
                 <th>{t('account.joinRequests.col.sent')}</th>
+                <th>{t('account.joinRequests.col.actions')}</th>
               </tr>
             </thead>
             <tbody>
-              {decided.map((request) => (
+              {pending.map((request) => (
                 <tr key={request.id}>
-                  <td>{personOf(request)}</td>
                   <td>
-                    {outcomeOf(request, t)}
-                    {request.state === 'approved' && request.grantedRole ? <span className="text-muted"> · {request.grantedRole.name}</span> : null}
+                    {personOf(request)}
+                    <br />
+                    <span className="text-muted">{request.registrant.email}</span>
                   </td>
-                  <td>{date(request.decidedAt)}</td>
+                  <td>{request.note ?? t('account.joinRequests.noNote')}</td>
+                  <td>{date(request.submittedAt ?? request.createdAt)}</td>
+                  <td>
+                    <div className="flex flex-wrap gap-2">
+                      <DecideJoinRequestDialog
+                        request={{ id: request.id, version: request.version, registrantName: personOf(request) }}
+                        locale={locale}
+                        triggerClassName={ROW_ACTION_CLASS}
+                        loadPlacements={loadPlacements}
+                        approveAction={approveAction}
+                      />
+                      <RejectJoinRequestButton
+                        requestId={request.id}
+                        version={request.version}
+                        registrantName={personOf(request)}
+                        locale={locale}
+                        triggerClassName={`${ROW_ACTION_CLASS} border-bad text-bad`}
+                        rejectAction={rejectAction}
+                      />
+                    </div>
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
+        </TableScroll>
+      )}
+
+      {decided.length > 0 ? (
+        <>
+          <h3>{t('account.joinRequests.decided.heading')}</h3>
+          <TableScroll label={t('account.joinRequests.decided.heading')}>
+            <table className="b2b-account__table">
+              <thead>
+                <tr>
+                  <th>{t('account.joinRequests.col.person')}</th>
+                  <th>{t('account.joinRequests.col.outcome')}</th>
+                  <th>{t('account.joinRequests.col.sent')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {decided.map((request) => (
+                  <tr key={request.id}>
+                    <td>{personOf(request)}</td>
+                    <td>
+                      {outcomeOf(request, t)}
+                      {request.state === 'approved' && request.grantedRole ? <span className="text-muted"> · {request.grantedRole.name}</span> : null}
+                    </td>
+                    <td>{date(request.decidedAt)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </TableScroll>
         </>
       ) : null}
     </section>

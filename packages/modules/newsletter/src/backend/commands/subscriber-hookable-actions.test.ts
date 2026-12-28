@@ -57,6 +57,8 @@ function subscriberRow(overrides: Row = {}): Row {
     customerAccountId: null,
     organizationId: null,
     customFields: {},
+    pendingSignup: null,
+    confirmationSends: [],
     consentAt: new Date('2026-01-01T00:00:00Z'),
     confirmedAt: null,
     version: 1,
@@ -102,7 +104,7 @@ function harness(options: {
       return rows(entity).filter((row) => matches(row, where));
     },
     create(entity: unknown, data: Row) {
-      const row = { customFields: {}, version: 1, ...data };
+      const row = { customFields: {}, pendingSignup: null, confirmationSends: [], version: 1, ...data };
       pendingCreates.push([entity, row]);
       return row;
     },
@@ -168,10 +170,12 @@ function plan(overrides: Partial<SubscribeSubscriberPlan> = {}): SubscribeSubscr
     email: EMAIL,
     salesChannelId: CHANNEL,
     mode: 'double',
+    entry: 'public',
     owner: { kind: 'customer', customerAccountId: ACCOUNT, organizationId: ORG },
     source: 'storefront',
+    language: null,
     tags: ['s1843-offers', 's1843-news', 's1843-unknown'],
-    consents: { source: 'storefront', grantedAt: new Date('2026-12-02T10:00:00Z'), grants: [] },
+    consents: { source: 'storefront', grantedAt: new Date('2026-12-02T10:00:00Z'), grants: [], salesChannelId: null },
     ...overrides,
   };
 }
@@ -203,16 +207,16 @@ describe('newsletter declares three hookable actions (issue #1843)', () => {
   });
 
   it('subscribe and resubscribe supply hookData and list-1 outboxData', () => {
-    expectHookableCommand(makeSubscribeSubscriberCommand(plan()), NL.subscribe, { result: sample, sentinels: ['s1843-person'] });
+    expectHookableCommand(makeSubscribeSubscriberCommand(plan()), NL.subscribe, { result: { subscriber: sample, applied: true, confirmation: null }, sentinels: ['s1843-person'] });
     expectHookableCommand(makeSubscribeSubscriberCommand(plan({ subscriberId: SUB, isNew: false })), NL.resubscribe, {
-      result: sample,
+      result: { subscriber: sample, applied: true, confirmation: null },
       sentinels: ['s1843-person'],
     });
   });
 
   it('confirm supplies hookData and list-1 outboxData', () => {
     expectHookableCommand(makeConfirmSubscriberCommand({ subscriberId: SUB }), NL.confirm, {
-      result: sample,
+      result: { subscriber: sample, applied: true },
       sentinels: ['s1843-person'],
     });
   });
@@ -240,7 +244,7 @@ describe('newsletter_subscriber.subscribe runs its hooks', () => {
 
     const result = await asSystem(() => h.bus.run(makeSubscribeSubscriberCommand(plan())));
 
-    expect(result).toMatchObject({ subscriberId: NEW_ID, status: 'pending' });
+    expect(result.subscriber).toMatchObject({ subscriberId: NEW_ID, status: 'pending' });
     expect(recording.calls).toHaveLength(1);
     expect(recording.calls[0]).toMatchObject({ action: 'newsletter_subscriber.subscribe', objectId: NEW_ID });
     expect(recording.calls[0]!.data).toEqual({
@@ -250,7 +254,7 @@ describe('newsletter_subscriber.subscribe runs its hooks', () => {
       salesChannelId: CHANNEL,
       customerAccountId: ACCOUNT,
       organizationId: ORG,
-      tagIds: [TAG_A, TAG_B],
+      tagIds: [],
     });
     expect(seenOnTransaction).toMatchObject({ id: NEW_ID, status: 'pending' });
     expectNoAddress(recording.calls);
@@ -271,7 +275,7 @@ describe('newsletter_subscriber.subscribe runs its hooks', () => {
         salesChannelId: CHANNEL,
         customerAccountId: ACCOUNT,
         organizationId: ORG,
-        tagIds: [TAG_A, TAG_B],
+        tagIds: [],
       },
     });
     expectNoAddress(h.outbox);

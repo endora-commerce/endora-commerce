@@ -31,6 +31,10 @@ function asData(content: unknown): Data {
  * whole e-mail canvas — used to be drawn open above the list for a new block
  * all the time (Hick); *New block* in the header now opens it in place of the
  * list, as *Edit* does, and *Cancel* or a save comes back to the list.
+ *
+ * Issue #3238 — without `newsletter:write` the list offers *View* instead of
+ * *Edit* and *Delete*, and the same view opens the block read-only: a
+ * read-only canvas, name and active box, no save, and *Back* to the list.
  */
 export function BlocksPage(): React.ReactElement {
   const { hasPermission } = useAuth();
@@ -134,10 +138,16 @@ export function BlocksPage(): React.ReactElement {
     </Alert>
   ) : null;
 
-  if (canWrite && edit) {
+  if (edit) {
+    const readOnly = !canWrite;
     return (
       <div className="space-y-4">
-        <PageHeader title={t('emailBlocks.edit.title')} />
+        <PageHeader title={readOnly ? edit.name : t('emailBlocks.edit.title')} />
+        {readOnly ? (
+          <Alert>
+            <AlertDescription>{t('common.readOnly')}</AlertDescription>
+          </Alert>
+        ) : null}
         {errorAlert}
         <EmailVariablesProvider variables={variables}>
           <Card>
@@ -149,7 +159,12 @@ export function BlocksPage(): React.ReactElement {
                 <FormField label={t('emailBlocks.field.name')} className="w-full max-w-sm">
                   <Input
                     value={edit.name}
-                    onChange={(e) => setEdit((prev) => (prev ? { ...prev, name: e.target.value } : prev))}
+                    readOnly={readOnly}
+                    onChange={(e) => {
+                      if (readOnly) return;
+                      const name = e.target.value;
+                      setEdit((prev) => (prev ? { ...prev, name } : prev));
+                    }}
                   />
                 </FormField>
                 <FormField label={t('emailBlocks.field.language')} className="w-full max-w-[12rem]">
@@ -166,45 +181,59 @@ export function BlocksPage(): React.ReactElement {
                 onChange={(data) => setEdit((prev) => (prev ? { ...prev, content: data } : prev))}
                 builderContext="newsletter"
                 previewLanguage={language}
-                onSaveAsTemplate={async (meta: { name: string; code: string }, canvasData: Data) => {
-                  await saveCanvasAsEmailTemplate({
-                    ...meta,
-                    data: canvasData,
-                    languages: [language],
-                    activeLanguage: language,
-                  });
-                }}
+                readOnly={readOnly}
+                {...(readOnly
+                  ? {}
+                  : {
+                      onSaveAsTemplate: async (meta: { name: string; code: string }, canvasData: Data) => {
+                        await saveCanvasAsEmailTemplate({
+                          ...meta,
+                          data: canvasData,
+                          languages: [language],
+                          activeLanguage: language,
+                        });
+                      },
+                    })}
                 onListTemplatesForApply={() => listEmailTemplatesForApply(null)}
                 onResolveTemplateLayout={(templateId) => loadEmailTemplateCanvas(templateId, language)}
               />
               <label className="flex items-center gap-2 text-sm">
                 <Checkbox
                   checked={edit.active}
+                  disabled={readOnly}
                   onChange={(e) => setEdit((prev) => (prev ? { ...prev, active: e.target.checked } : prev))}
                 />
                 {t('emailBlocks.field.active')}
               </label>
-              <div className="flex gap-2">
-                <Button
-                  size="sm"
-                  onClick={() =>
-                    void run(async () => {
-                      await newsletterClient.updateBlock(edit.id, {
-                        name: edit.name,
-                        content: edit.content as Record<string, unknown>,
-                        active: edit.active,
-                        expectedVersion: edit.version,
-                      });
-                      setEdit(null);
-                    })
-                  }
-                >
-                  {t('emailBlocks.saveChanges')}
-                </Button>
-                <Button variant="outline" size="sm" onClick={() => setEdit(null)}>
-                  {tc('common.action.cancel')}
-                </Button>
-              </div>
+              {readOnly ? (
+                <div className="flex gap-2">
+                  <Button variant="outline" size="sm" onClick={() => setEdit(null)}>
+                    {tc('common.action.back')}
+                  </Button>
+                </div>
+              ) : (
+                <div className="flex gap-2">
+                  <Button
+                    size="sm"
+                    onClick={() =>
+                      void run(async () => {
+                        await newsletterClient.updateBlock(edit.id, {
+                          name: edit.name,
+                          content: edit.content as Record<string, unknown>,
+                          active: edit.active,
+                          expectedVersion: edit.version,
+                        });
+                        setEdit(null);
+                      })
+                    }
+                  >
+                    {t('emailBlocks.saveChanges')}
+                  </Button>
+                  <Button variant="outline" size="sm" onClick={() => setEdit(null)}>
+                    {tc('common.action.cancel')}
+                  </Button>
+                </div>
+              )}
             </CardContent>
           </Card>
         </EmailVariablesProvider>
@@ -320,24 +349,28 @@ export function BlocksPage(): React.ReactElement {
             { id: 'active', header: t('emailBlocks.column.active'), render: (b) => (b.active ? t('common.yes') : '—') },
             { id: 'system', header: t('emailBlocks.column.system'), render: (b) => (b.isSystem ? t('common.yes') : '—') },
           ]}
-          {...(canWrite
-            ? {
-                renderActions: (b: NewsletterEmailBlockSummary) => (
-                  <div className="flex justify-end gap-1">
-                    <Button variant="ghost" size="sm" onClick={() => startEdit(b.id)}>
-                      {tc('common.action.edit')}
-                    </Button>
-                    {!b.isSystem ? (
-                      <Button variant="ghost" size="sm" onClick={() => void confirmDelete(b)}>
-                        {tc('common.action.delete')}
-                      </Button>
-                    ) : (
-                      <span className="self-center text-xs text-muted-foreground">{t('emailBlocks.protected')}</span>
-                    )}
-                  </div>
-                ),
-              }
-            : {})}
+          renderActions={(b: NewsletterEmailBlockSummary) =>
+            canWrite ? (
+              <div className="flex justify-end gap-1">
+                <Button variant="ghost" size="sm" onClick={() => startEdit(b.id)}>
+                  {tc('common.action.edit')}
+                </Button>
+                {!b.isSystem ? (
+                  <Button variant="ghost" size="sm" onClick={() => void confirmDelete(b)}>
+                    {tc('common.action.delete')}
+                  </Button>
+                ) : (
+                  <span className="self-center text-xs text-muted-foreground">{t('emailBlocks.protected')}</span>
+                )}
+              </div>
+            ) : (
+              <div className="flex justify-end gap-1">
+                <Button variant="ghost" size="sm" onClick={() => startEdit(b.id)}>
+                  {t('emailBlocks.action.view')}
+                </Button>
+              </div>
+            )
+          }
         />
       </ListPage>
       {confirmDialog}

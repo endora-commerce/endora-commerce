@@ -59,8 +59,8 @@ export type NewsletterSubscriberOutbox = {
  *   under single opt-in, `pending` under double opt-in.
  * - `resubscribe` — an address that already has a subscriber signs up again;
  *   the same entry points.
- * - `confirm` — a `pending` subscriber follows the double opt-in link and
- *   becomes `active`.
+ * - `confirm` — the double opt-in link is followed: a `pending` subscriber
+ *   becomes `active`, or a newer sign-up of an `active` one is applied.
  */
 export const NEWSLETTER_HOOKABLE_ACTIONS = {
   subscribe: hookableAction<NewsletterSubscriberHookData, NewsletterSubscriberOutbox>(

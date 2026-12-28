@@ -13,6 +13,7 @@ import {
 } from '../fields/shared-fields.js';
 import { useBlockData } from '../hooks/use-block-data.js';
 import { categorySelectionDataRequest, type CatalogCategoryItem } from '../utils/block-data.js';
+import { categoryItemPath } from '../utils/catalog-fetch.js';
 import { estimateCategoryListSkeletonCount } from '../utils/catalog-skeleton-estimate.js';
 import { CategoryListSkeleton } from './catalog/CatalogSkeletons.js';
 import { resolveCategorySelectionFields } from '../fields/catalog-resolve-fields.js';
@@ -61,7 +62,7 @@ const CategoryListRender: PuckComponent<CategoryListProps> = (props) => {
         <ul className={listClass}>
           {items.map((cat) => (
             <li key={cat.slug} style={{ paddingLeft: layout === 'list' ? `${cat.depth * 12}px` : undefined }}>
-              <a href={localizePath(`/c/${cat.slug}`)} className="cmsc-pb-category-list__link">
+              <a href={localizePath(categoryItemPath(cat))} className="cmsc-pb-category-list__link">
                 {cat.name}
                 {showCounts ? <span className="cmsc-pb-category-list__count">({cat.productCount})</span> : null}
               </a>

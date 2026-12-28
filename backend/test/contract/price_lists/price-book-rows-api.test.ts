@@ -287,6 +287,52 @@ describe('admin price-book rows (feature 160 US7)', () => {
     }
   });
 
+  it('a deleted category’s row still prices, says so, and can only be removed (#3325)', async () => {
+    const create = await h.app.inject({
+      method: 'POST',
+      url: '/api/v1/admin/catalog/categories',
+      cookies: { b2b_session: 'stub-admin-session' },
+      payload: { slug: `gone-${Date.now()}`, name: { 'en-US': 'Gone' }, parentCategoryId: null },
+    });
+    expect(create.statusCode, create.body).toBe(201);
+    const categoryId = (create.json() as Envelope<{ id: string }>).data.id;
+    await h
+      .em()
+      .getConnection()
+      .execute(`insert into "product_categories" ("product_id", "category_id") values (?, ?)`, [f.products.P4.id, categoryId]);
+    const book = await newBook('Deleted category');
+    const selection = { categoryId };
+    const saved = await api.put<Envelope<{ version: number }>>(`/api/v1/admin/price-books/${book.id}/rows`, {
+      expectedVersion: book.version,
+      upsert: [{ selection, minQuantity: 1, price: fixed('41') }],
+    });
+    expect(saved.status, saved.raw).toBe(200);
+    expect((await api.post(`/api/v1/admin/price-books/${book.id}/activate`)).status).toBe(200);
+    expect(await f.amount({ organization: f.orgs.Acme }, f.products.P4)).toBe('41.0000');
+
+    const removed = await h.app.inject({
+      method: 'DELETE',
+      url: `/api/v1/admin/catalog/categories/${categoryId}`,
+      cookies: { b2b_session: 'stub-admin-session' },
+    });
+    expect(removed.statusCode, removed.body).toBe(204);
+
+    expect(await f.amount({ organization: f.orgs.Acme }, f.products.P4)).toBe('41.0000');
+    const [row] = await rowsOf(book.id);
+    expect(row).toMatchObject({ targetDeleted: true, inactiveReason: null });
+
+    const { version } = (await api.get<Envelope<PriceBook>>(`/api/v1/admin/price-books/${book.id}`)).body.data;
+    const changed = await api.put(`/api/v1/admin/price-books/${book.id}/rows`, {
+      expectedVersion: version,
+      upsert: [{ selection, minQuantity: 1, price: fixed('40') }],
+    });
+    expect(changed.status).toBe(400);
+    const cleared = await api.put(`/api/v1/admin/price-books/${book.id}/rows`, { expectedVersion: version, delete: [row!.id] });
+    expect(cleared.status, cleared.raw).toBe(200);
+    expect(await rowsOf(book.id)).toEqual([]);
+    expect(await f.amount({ organization: f.orgs.Acme }, f.products.P4)).not.toBe('41.0000');
+  });
+
   it('refuses a batch over 5 000 rows before reading it', async () => {
     const book = await newBook('Too many');
     const upsert = Array.from({ length: 5001 }, (_, i) => ({

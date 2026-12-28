@@ -8,6 +8,7 @@ import {
   csvCell,
   duplicateProductFeedRequestSchema,
   feedRunIssueReasonSchema,
+  feedScheduleSchema,
   listQuerySchema,
   productSelectionPreviewRequestSchema,
   updateProductFeedRequestSchema,
@@ -31,6 +32,7 @@ import {
   type ProductSelectionService,
 } from './services/product-selection.service.js';
 import { toFeedDto, toRunDto } from './services/feed-dto.js';
+import { scheduleInvalidError, scheduleProblemOfIssue } from './services/schedule-refusal.js';
 import { artefactFilename } from './services/artefact-filename.js';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import type {
@@ -148,12 +150,18 @@ function sampleProductLabel(name: string, sku: string): string {
 // browser downloads have to be the same string.
 export { extensionFor } from './services/artefact-filename.js';
 
-/** Shared by the taxonomy routes so one shape of validation error is produced. */
+/**
+ * Shared by the taxonomy routes so one shape of validation error is produced.
+ * A schedule that can never run is the one refusal with its own code (issue
+ * #3271): its sentence names the field that is wrong, in the reader's language.
+ */
 export function parseOrThrow<T>(schema: z.ZodType<T>, value: unknown): T {
   const parsed = schema.safeParse(value);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
     const path = issue?.path.join('.') || 'body';
+    const scheduleProblem = scheduleProblemOfIssue(issue);
+    if (scheduleProblem !== null) throw scheduleInvalidError(scheduleProblem, path);
     throw new HttpError(
       400,
       ERROR_CODES.VALIDATION_FAILED,
@@ -165,6 +173,32 @@ export function parseOrThrow<T>(schema: z.ZodType<T>, value: unknown): T {
 }
 
 const parse = parseOrThrow;
+
+/**
+ * The PATCH body of a feed. A schedule that can never run is refused (issue
+ * #3271) — except the one the feed already holds, sent back unchanged: a
+ * feed saved before the rule keeps it until somebody changes it, and a client
+ * that writes back what it read is not writing a schedule. Only then is the
+ * stored row read, and the body parsed again with the schedule as read.
+ */
+async function parseFeedUpdate(
+  raw: unknown,
+  stored: () => Promise<{ scheduleCron?: string | null; scheduleTimezone?: string | null }>,
+): Promise<z.infer<typeof updateProductFeedRequestSchema>> {
+  try {
+    return parse(updateProductFeedRequestSchema, raw);
+  } catch (error) {
+    if (!(error instanceof HttpError) || error.code !== ERROR_CODES.PRODUCT_FEED_SCHEDULE_INVALID) throw error;
+    const sent = (raw as { schedule?: { cron?: unknown; timezone?: unknown } | null } | null)?.schedule;
+    const feed = await stored();
+    const unchanged =
+      typeof sent?.cron === 'string' &&
+      sent.cron.trim() === feed.scheduleCron &&
+      sent.timezone === feed.scheduleTimezone;
+    if (!unchanged) throw error;
+    return parse(updateProductFeedRequestSchema.extend({ schedule: feedScheduleSchema.optional() }), raw);
+  }
+}
 
 export async function registerProductFeedsAdminRoutes(
   app: FastifyInstance,
@@ -314,7 +348,7 @@ export async function registerProductFeedsAdminRoutes(
       // Before the write: a read failure writes nothing.
       const view = await deps.viewer.feedViewFor(request);
       const { id } = parse(idParamsSchema, request.params);
-      const body = parse(updateProductFeedRequestSchema, request.body ?? {});
+      const body = await parseFeedUpdate(request.body ?? {}, () => deps.feeds.getOrFail(id));
       // D32 (maintainer ruling 2026-12-15) — the authoritative check: for a restricted
       // administrator, `update` re-compares the body with the row it locks inside the write.
       await deps.feeds.update(id, body, { selectionWrite: view.selectionWrite });

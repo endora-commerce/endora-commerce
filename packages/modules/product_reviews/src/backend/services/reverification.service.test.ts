@@ -55,7 +55,9 @@ interface World {
 function harness(world: World = {}) {
   const account = world.account === undefined ? {} : world.account;
   const orders = {
-    listPurchasesOfProductForCustomer: vi.fn(async (..._args: unknown[]) => world.purchases ?? []),
+    listPurchasesOfProductForCustomer: vi.fn(async (_customer: unknown, _product: unknown, options: { limit: number; orderId?: string }) =>
+      (world.purchases ?? []).filter((order) => options.orderId === undefined || order.orderId === options.orderId).slice(0, options.limit),
+    ),
     findById: vi.fn(async (orderId: string) =>
       world.order === undefined || world.order === null
         ? null
@@ -134,6 +136,13 @@ describe('step 2 — the author’s own orders', () => {
     expect(await service.decide(review(), 'revoke')).toEqual({ ...KEPT, verifiedOrderId: OTHER });
   });
 
+  it('keeps the stored order while it counts, though more newer orders than one read answers do not', async () => {
+    const newer = Array.from({ length: 20 }, (_, n) => purchase(id(100 + n), { refunded: true }));
+    const purchases = [...newer, purchase(EARNED)];
+    expect(await harness({ purchases }).service.decide(review(), 'daily')).toEqual(KEPT);
+    expect(await harness({ purchases }).service.decide(review({ verified: false }), 'settlement')).toEqual(KEPT);
+  });
+
   it('drops the badge when nothing of the author’s counts', async () => {
     const { service } = harness({ purchases: [purchase(EARNED)], returned: { [EARNED]: 2 }, order: {} });
     expect(await service.decide(review(), 'revoke')).toEqual(GONE);
@@ -179,6 +188,8 @@ describe('step 3 — a stored order of another organisation', () => {
     // That one order, and no search of its organisation.
     expect(orders.findById.mock.calls).toEqual([[EARNED]]);
     expect(orders.listPurchasesOfProductForCustomer.mock.calls.map(([customer]) => customer)).toEqual([
+      // The stored order by itself, then the newest ones: both only in the author's own organisation.
+      { customerAccountId: ACCOUNT, organizationId: ORG_B },
       { customerAccountId: ACCOUNT, organizationId: ORG_B },
     ]);
   });

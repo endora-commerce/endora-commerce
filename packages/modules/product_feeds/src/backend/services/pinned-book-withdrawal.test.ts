@@ -95,7 +95,7 @@ function generationFor(options: {
     } as never,
     settings: {
       getNumber: async (_code: string, fallback: number) => fallback,
-      getStringForChannel: async () => 'https://shop.example',
+      storefrontAddress: async () => 'https://shop.example',
     },
     artefactStore: {
       newLocator: () => 'product-feeds/ar/te/artefact-1234.csv',

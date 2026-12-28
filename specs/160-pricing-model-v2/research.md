@@ -407,7 +407,7 @@ transaction.
 | row batch | the products the removed, replaced and written rows select, in the profiles containing the book |
 | base prices (`setBasePrices`, `priceBookWritePort`) | the product, in every profile of the written currencies |
 | `product.created/updated/archived/deleted.v1` | the product, in every profile |
-| `category.updated.v1` | the products of the category's subtree (`catalogCategoryReadPort.listProductIdsInSubtree`), in every profile |
+| `category.updated.v1` | superseded by issue #3323: `contracts/price-surface.md` §4 |
 | `attribute.updated.v1` | the books with rows on the attribute, as a row change of those rows (category ∩ attribute rows select their category's products) |
 | `sales_channels.identity_changed`, `lifecycle_changed` | every profile of the channel, rebuilt whole; `lifecycle_changed` with `invalidateAll` (a delete that rebinds orphans) every profile |
 | organization chain, customer group, customer group override | nothing: the profile memo is keyed by the chain and the group, so a moved buyer computes its new vector, which a request registers and the worker builds (§3) |

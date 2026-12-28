@@ -261,6 +261,14 @@ const modules = [
   },
   {
     type: 'category',
+    label: 'Filter landing pages', key: 'filter_landing_pages',
+    link: { type: 'doc', id: 'modules/filter-landing-pages' },
+    items: [
+      'module-reference/filter-landing-pages',
+    ],
+  },
+  {
+    type: 'category',
     label: 'Forms', key: 'forms',
     link: { type: 'doc', id: 'modules/forms' },
     items: [
@@ -437,6 +445,7 @@ const modules = [
     label: 'Product reviews', key: 'product_reviews',
     link: { type: 'doc', id: 'modules/product-reviews/index' },
     items: [
+      'modules/product-reviews/import',
       'module-reference/product-reviews',
     ],
   },

@@ -78,6 +78,8 @@ export interface RenderShellOptions {
   readonly path?: string;
   readonly extraBundle?: Bundle;
   readonly registry?: readonly { readonly moduleId: string; readonly contributions: AdminContributions }[];
+  /** Rendered beside the location probe on every route, e.g. a screen holding unsaved changes. */
+  readonly content?: ReactElement;
 }
 
 /** The element `renderShell` renders, for a `rerender` with other options. */
@@ -103,7 +105,15 @@ export function shellElement(AppShell: ComponentType, options: RenderShellOption
           <MemoryRouter initialEntries={[options.path ?? '/']}>
             <Routes>
               <Route element={<AppShell />}>
-                <Route path="*" element={<LocationProbe />} />
+                <Route
+                  path="*"
+                  element={
+                    <>
+                      <LocationProbe />
+                      {options.content}
+                    </>
+                  }
+                />
               </Route>
             </Routes>
           </MemoryRouter>,

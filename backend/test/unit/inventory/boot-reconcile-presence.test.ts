@@ -150,7 +150,7 @@ describe('inventory boot reconcile is gated on effective presence', () => {
       registeredEmailDefaults,
       'a contribution hook was probed, so switching the module back on at runtime would ' +
         'contribute nothing until the next restart',
-    ).toEqual(['low_stock_alert', 'availability_back_in_stock']);
+    ).toEqual(['low_stock_alert', 'low_stock_digest', 'availability_back_in_stock']);
     expect(registeredPromptTools.length).toBeGreaterThan(0);
     expect(
       countryReferences.owners(),

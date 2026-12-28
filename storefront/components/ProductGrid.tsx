@@ -4,6 +4,7 @@ import { ProductCard } from './ProductCard';
 import { ProductRow } from './ProductRow';
 import { tForLocale } from '../lib/i18n/messages';
 import type { ModuleActionPresence } from '../lib/module-action-presence';
+import type { ProductRatings } from '../lib/reviews/product-reviews-read';
 
 export function ProductGrid(props: {
   products: ProductSummary[];
@@ -23,6 +24,8 @@ export function ProductGrid(props: {
   more?: boolean;
   /** Which action modules are present, handed to every card and row (issue #672). */
   presence: ModuleActionPresence;
+  /** Average ratings by product id (`readProductRatings`); a product without one shows none. */
+  ratings?: ProductRatings;
 }): ReactNode {
   const t = tForLocale(props.locale);
   if (props.products.length === 0) {
@@ -37,7 +40,7 @@ export function ProductGrid(props: {
       <ul className="m-0 flex list-none flex-col gap-2 p-0">
         {props.products.map((p) => (
           <li key={p.id}>
-            <ProductRow product={p} locale={props.locale} presence={props.presence} />
+            <ProductRow product={p} locale={props.locale} presence={props.presence} rating={props.ratings?.[p.id]} />
           </li>
         ))}
       </ul>
@@ -57,6 +60,7 @@ export function ProductGrid(props: {
             locale={props.locale}
             salesChannelCode={props.salesChannelCode}
             presence={props.presence}
+            rating={props.ratings?.[p.id]}
           />
         </li>
       ))}

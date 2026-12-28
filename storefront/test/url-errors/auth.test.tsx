@@ -17,6 +17,8 @@ import { actionsOf, form, redirectOf } from './actions';
 let locale = 'en-US';
 let failure: Error | null = null;
 let loginAnswer: unknown = { status: 'ok', sessionCookieValue: null };
+/** The sign-in cookies an action let go of. */
+let dropped: string[] = [];
 
 vi.mock('../../lib/server-context', () => ({
   getServerContext: async () => ({
@@ -40,11 +42,11 @@ vi.mock('../../lib/api/federated-sign-in', () => ({ getFederatedSignInProviders:
 vi.mock('../../lib/session', () => ({
   getSessionCookie: async () => null,
   getMfaChallengeCookie: async () => 'challenge',
-  clearMfaChallengeCookie: async () => undefined,
+  clearMfaChallengeCookie: async () => void dropped.push('challenge'),
   setMfaChallengeCookie: async () => undefined,
   getMfaSetupTicketCookie: async () => ({ setupTicket: 't', secret: 'S', otpauthUri: 'otpauth://x' }),
   setMfaSetupTicketCookie: async () => undefined,
-  clearMfaSetupTicketCookie: async () => undefined,
+  clearMfaSetupTicketCookie: async () => void dropped.push('setup-ticket'),
   setMfaRecoveryFlash: async () => undefined,
   setSessionCookie: async () => undefined,
   setCartMergeFlash: async () => undefined,
@@ -109,6 +111,7 @@ beforeEach(() => {
   locale = 'en-US';
   failure = null;
   loginAnswer = { status: 'ok', sessionCookieValue: null };
+  dropped = [];
 });
 
 describe('a crafted ?error= never reaches an auth page', () => {
@@ -253,6 +256,57 @@ describe('the actions redirect with a code, never a sentence', () => {
     const action = actionsOf(await tree('resetConfirm', { token: 'tok' })).get('confirmAction')!;
     expect(await redirectOf(() => action(form({ token: 'tok', newPassword: 'x' }) as never))).toBe(
       '/password-reset/confirm?token=tok&error=TOKEN_INVALID_OR_EXPIRED',
+    );
+  });
+});
+
+/**
+ * Issue #3221 — a store without the encryption key serves none of the two-step routes, so each
+ * answers `404 NOT_FOUND`. The step cannot be finished there: the buyer goes back to the password,
+ * and the cookie of the unfinished step is dropped.
+ */
+describe('a step the store does not offer leads back to the sign-in page', () => {
+  const NOT_SET_UP = new StorefrontApiError(404, 'NOT_FOUND', 'Route POST /api/v1/… not found.');
+  const BACK = '/login?error=MFA_NOT_SET_UP&next=%2Faccount';
+
+  it('the second factor', async () => {
+    failure = NOT_SET_UP;
+    const action = actionsOf(await tree('mfa')).get('verifyAction')!;
+    expect(await redirectOf(() => action(form({ code: '1', next: '/account' }) as never))).toBe(BACK);
+    expect(dropped).toEqual(['challenge']);
+  });
+
+  it('the forced setup', async () => {
+    failure = NOT_SET_UP;
+    const action = actionsOf(await tree('setup')).get('completeAction')!;
+    expect(await redirectOf(() => action(form({ code: '1', next: '/account' }) as never))).toBe(BACK);
+    expect(dropped).toEqual(['setup-ticket']);
+  });
+
+  it.each([
+    [new StorefrontApiError(404, 'INTERNAL', 'HTTP 404')],
+    [new StorefrontApiError(503, 'MODULE_DISABLED', 'Off.')],
+    [new Error('fetch failed')],
+  ])('any other failure stays on its step (%s)', async (other) => {
+    failure = other;
+    const verify = actionsOf(await tree('mfa')).get('verifyAction')!;
+    expect(await redirectOf(() => verify(form({ code: '1', next: '/account' }) as never))).toBe(
+      '/login/mfa?error=MFA_VERIFY_FAILED&next=%2Faccount',
+    );
+    const complete = actionsOf(await tree('setup')).get('completeAction')!;
+    expect(await redirectOf(() => complete(form({ code: '1', next: '/account' }) as never))).toBe(
+      '/login/setup?error=MFA_SETUP_FAILED&next=%2Faccount',
+    );
+    expect(dropped).toEqual([]);
+  });
+
+  it('says so in English and Polish', async () => {
+    expect(await text('login', { error: 'MFA_NOT_SET_UP' })).toContain(
+      'This store does not offer two-step verification. Sign in with your email and password.',
+    );
+    locale = 'pl-PL';
+    expect(await text('login', { error: 'MFA_NOT_SET_UP' })).toContain(
+      'Ten sklep nie oferuje weryfikacji dwuetapowej. Zaloguj się e-mailem i hasłem.',
     );
   });
 });

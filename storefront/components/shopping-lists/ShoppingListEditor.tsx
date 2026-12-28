@@ -11,6 +11,7 @@ import {
   quantityWasField,
 } from '../../lib/account/shopping-list-edits';
 import { useTranslator } from '../../lib/i18n/translation-overrides';
+import { TableScroll } from '../TableScroll';
 
 type FormAction = (formData: FormData) => void | Promise<void>;
 
@@ -175,80 +176,82 @@ export function ShoppingListEditor({
         {rows.length === 0 ? (
           empty
         ) : (
-          <table className="b2b-account__table">
-            <thead>
-              <tr>
-                {canConvert ? <th></th> : null}
-                <th>{t('account.common.product')}</th>
-                <th>{t('account.common.quantity')}</th>
-                <th>{t('account.shoppingList.col.note')}</th>
-                {canEdit ? <th></th> : null}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row) => {
-                const errorId = `sl-qty-error-${row.id}`;
-                const rowInvalid = invalid.has(row.id);
-                return (
-                  <tr key={row.id}>
-                    {canConvert ? (
+          <TableScroll label={initialName}>
+            <table className="b2b-account__table">
+              <thead>
+                <tr>
+                  {canConvert ? <th></th> : null}
+                  <th>{t('account.common.product')}</th>
+                  <th>{t('account.common.quantity')}</th>
+                  <th>{t('account.shoppingList.col.note')}</th>
+                  {canEdit ? <th></th> : null}
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row) => {
+                  const errorId = `sl-qty-error-${row.id}`;
+                  const rowInvalid = invalid.has(row.id);
+                  return (
+                    <tr key={row.id}>
+                      {canConvert ? (
+                        <td>
+                          <input type="checkbox" name="itemIds" value={row.id} />
+                        </td>
+                      ) : null}
+                      <td>{row.product}</td>
                       <td>
-                        <input type="checkbox" name="itemIds" value={row.id} />
+                        {canEdit ? (
+                          <span className="inline-flex flex-col gap-1">
+                            <input
+                              ref={(el): void => {
+                                if (el) quantityRefs.current.set(row.id, el);
+                                else quantityRefs.current.delete(row.id);
+                              }}
+                              type="number"
+                              name={quantityField(row.id)}
+                              min={1}
+                              max={LIST_QUANTITY_MAX}
+                              value={quantities[row.id] ?? ''}
+                              onChange={(event): void => {
+                                const value = event.target.value;
+                                setQuantities((current) => ({ ...current, [row.id]: value }));
+                                setInvalid((current) => {
+                                  if (!current.has(row.id)) return current;
+                                  const next = new Set(current);
+                                  next.delete(row.id);
+                                  return next;
+                                });
+                              }}
+                              aria-label={t('common.quantity')}
+                              {...(rowInvalid ? { 'aria-invalid': true, 'aria-describedby': errorId } : {})}
+                              className="rounded-md border border-line px-2 py-1 text-sm"
+                              style={{ width: '5rem' }}
+                            />
+                            <input type="hidden" name={quantityWasField(row.id)} value={String(row.quantity)} />
+                            {/* Mounted empty on every row so the polite live region exists before it
+                                carries text (WCAG 4.1.3), as on the cart line. */}
+                            <p id={errorId} role="status" className="m-0 text-[12px] font-semibold text-bad">
+                              {rowInvalid ? t('shoppingList.qty.invalid') : ''}
+                            </p>
+                          </span>
+                        ) : (
+                          row.quantity
+                        )}
                       </td>
-                    ) : null}
-                    <td>{row.product}</td>
-                    <td>
+                      <td>{row.note ?? ''}</td>
                       {canEdit ? (
-                        <span className="inline-flex flex-col gap-1">
-                          <input
-                            ref={(el): void => {
-                              if (el) quantityRefs.current.set(row.id, el);
-                              else quantityRefs.current.delete(row.id);
-                            }}
-                            type="number"
-                            name={quantityField(row.id)}
-                            min={1}
-                            max={LIST_QUANTITY_MAX}
-                            value={quantities[row.id] ?? ''}
-                            onChange={(event): void => {
-                              const value = event.target.value;
-                              setQuantities((current) => ({ ...current, [row.id]: value }));
-                              setInvalid((current) => {
-                                if (!current.has(row.id)) return current;
-                                const next = new Set(current);
-                                next.delete(row.id);
-                                return next;
-                              });
-                            }}
-                            aria-label={t('common.quantity')}
-                            {...(rowInvalid ? { 'aria-invalid': true, 'aria-describedby': errorId } : {})}
-                            className="rounded-md border border-line px-2 py-1 text-sm"
-                            style={{ width: '5rem' }}
-                          />
-                          <input type="hidden" name={quantityWasField(row.id)} value={String(row.quantity)} />
-                          {/* Mounted empty on every row so the polite live region exists before it
-                              carries text (WCAG 4.1.3), as on the cart line. */}
-                          <p id={errorId} role="status" className="m-0 text-[12px] font-semibold text-bad">
-                            {rowInvalid ? t('shoppingList.qty.invalid') : ''}
-                          </p>
-                        </span>
-                      ) : (
-                        row.quantity
-                      )}
-                    </td>
-                    <td>{row.note ?? ''}</td>
-                    {canEdit ? (
-                      <td>
-                        <button type="submit" form={`sl-remove-${row.id}`} className="btn btn--outline btn--sm">
-                          {t('account.common.remove')}
-                        </button>
-                      </td>
-                    ) : null}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                        <td>
+                          <button type="submit" form={`sl-remove-${row.id}`} className="btn btn--outline btn--sm">
+                            {t('account.common.remove')}
+                          </button>
+                        </td>
+                      ) : null}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </TableScroll>
         )}
 
         {/* The Save comes first in the form, so Enter in a field saves rather than converts. */}

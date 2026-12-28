@@ -244,6 +244,12 @@ wyliczenie jest w `@endora-commerce/contracts`:
   język, jeśli kanał go obsługuje, w przeciwnym razie język domyślny kanału; ścieżka logiczna,
   gdy kanał nie jest znany. **Każdy e-mail, przekierowanie i feed z linkiem do strony sklepu
   przechodzi przez tę funkcję albo `productPath`.**
+- `createStorefrontAddressResolver(readSetting, storefrontBaseUrl)` i
+  `storefrontAddressFor(readSetting, salesChannelId)` z `@endora-commerce/platform/kernel` — to, co
+  stoi przed tą ścieżką: adres sklepu kanału z ustawienia *Adres sklepu*, a gdy go nie ma,
+  `STOREFRONT_BASE_URL`. Pierwsza zawsze zwraca adres, druga zwraca `null`, gdy żaden nie jest
+  ustawiony. `readSetting` to odczyt `sales_channels.storefront_url` przez `settingsReadPort`
+  w Twoim module. Kanał ścieżki i kanał adresu bierz z jednego miejsca.
 - `productPath({ key, languageCode, channel })` — strona produktu. Wcześniej przyjmowała
   `channelDefaultLanguage` i dopisywała `?lang=`; teraz przyjmuje `channel` i nigdy nie
   dopisuje `?lang=`. `productDefaultPath(key)` to adres `x-default` bez prefiksu.
@@ -251,6 +257,14 @@ wyliczenie jest w `@endora-commerce/contracts`:
 `GET /api/v1/storefront/sales-channel` zwraca `prefixDefaultLanguage`, `urlLanguages` i
 `urlLanguageAliases`, więc storefront headless nigdy ich nie wylicza sam. Kształty kanału w
 panelu mają `prefixDefaultLanguage`; zapisuje je audytowana komenda tożsamości kanału.
+
+## Udział w zapisie kanału {#channel-update-hook}
+
+`SALES_CHANNEL_HOOKABLE_ACTIONS.update` (`sales_channel.update`, `beforeCommit`) działa w transakcji,
+która zapisuje tożsamość kanału. Jego dane to `channelId` oraz języki i język domyślny przed zapisem
+(`before`) i po nim (`after`). Hak odrzuca zapis, rzucając błąd. `catalog` pilnuje w ten sposób, aby
+jeden klucz URL miał jeden produkt, a przekierowania odpowiadały językom. Utworzenie kanału nie ma
+haka: kanał nie ma jeszcze żadnych rekordów.
 
 ## Testowanie kodu zależnego od kanału
 

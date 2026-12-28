@@ -33,6 +33,7 @@ import type { AdminContext } from '../services/rfq-admin-service.js';
 import type { QuoteRequestOperator } from '../commands/quote-request-admin-commands.js';
 import { submissionRecordProposals } from '../services/draft-guard.js';
 import { adminCanSeeOrganization } from '../services/admin-org-visibility.js';
+import type { QuoteVisibility } from '../services/quote-visibility.js';
 import { formatQuoteDate } from './blocks/types.js';
 import type { QuoteDocumentDataBuilder } from './data-builder.js';
 
@@ -55,6 +56,7 @@ export interface QuoteRequestDocumentServiceDeps {
   readonly emFactory: () => EntityManager;
   readonly commandBus: Pick<CommandBus, 'run'>;
   readonly salesRepScope: Pick<SalesRepAssignmentPort, 'canSeeOrganization'>;
+  readonly quoteVisibility: Pick<QuoteVisibility, 'sees'>;
   readonly renderPort: () => Pick<DocumentRenderPort, 'render' | 'listChoices'>;
   readonly builder: QuoteDocumentDataBuilder;
   readonly customerAccounts: Pick<CustomerAccountReadPort, 'findById'>;
@@ -83,10 +85,11 @@ export class QuoteRequestDocumentService {
     if (!isUuidShape(id)) throw notFound();
     const quote = await em.findOne(QuoteRequest, { id });
     if (!quote) throw notFound();
-    // Only a sales representative is narrowed (issue #957), as on the detail.
+    // The detail's two rules: a sales representative's reach (issue #957) and the visibility setting.
     if (!(await adminCanSeeOrganization(this.deps.salesRepScope, ctx.adminUserId, quote.organizationId))) {
       throw notFound();
     }
+    if (!(await this.deps.quoteVisibility.sees(quote))) throw notFound();
     return quote;
   }
 
@@ -97,6 +100,7 @@ export class QuoteRequestDocumentService {
   private commandDeps(choices?: DocumentTemplateChoices): DocumentCommandDeps {
     return {
       salesRepScope: this.deps.salesRepScope,
+      quoteVisibility: this.deps.quoteVisibility,
       listChoices: choices ? async () => choices : (salesChannelId) => this.listChoices(salesChannelId),
       sender: this.deps.sender,
       log: this.deps.log,
@@ -109,10 +113,11 @@ export class QuoteRequestDocumentService {
     const quote = await this.findVisible(em, ctx, id);
     const choices = await this.listChoices(quote.salesChannelId ?? null);
     const remembered = quote.documentTemplateId ?? null;
-    const [suggestedLanguage, requester] = await Promise.all([
-      this.deps.builder.suggestedLanguage(quote.salesChannelId),
-      this.deps.customerAccounts.findById(quote.customerAccountId),
-    ]);
+    const requester = await this.deps.customerAccounts.findById(quote.customerAccountId);
+    const suggestedLanguage = await this.deps.builder.suggestedLanguage(
+      quote.salesChannelId,
+      requester?.preferredLanguage,
+    );
     return {
       templates: choices.templates.map((template) => ({ ...template, languages: [...template.languages] })),
       rememberedTemplateId: remembered,
@@ -177,7 +182,12 @@ export class QuoteRequestDocumentService {
       loadQuoteSeparators(em, quote.id),
     ]);
     const items = arranged.lines;
-    const language = input.language ?? (await this.deps.builder.suggestedLanguage(quote.salesChannelId));
+    const language =
+      input.language ??
+      (await this.deps.builder.suggestedLanguage(
+        quote.salesChannelId,
+        (await this.deps.customerAccounts.findById(quote.customerAccountId))?.preferredLanguage,
+      ));
     const data = await this.deps.builder.build({
       quote,
       lines: items,

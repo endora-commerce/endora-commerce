@@ -4,10 +4,11 @@ import type {
   CatalogCategoryRecord,
   CatalogProductReadPort,
 } from '@endora-commerce/contracts';
+import type { ShareProductStockResponse } from '@endora-commerce/contracts';
 import { escapeLikePattern } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { CommandBus } from '@endora-commerce/platform/commands';
-import { makeAdjustStockLevelCommand } from '../commands/stock-level.commands.js';
+import { makeAdjustStockLevelCommand, makeShareProductStockCommand } from '../commands/stock-level.commands.js';
 import { isUuidShape } from '@endora-commerce/contracts';
 import type { VisibilityPredicate } from '@endora-commerce/contracts';
 import { NO_PRODUCT_PREDICATE, clauseSql, productClause } from './admin-product-visibility.js';
@@ -32,6 +33,7 @@ import {
   resolveDisplayBand,
   type DisplayBand,
 } from './display-band-resolver.js';
+import { countedRows, perVariantProducts, withStableStockMode, type ProductStockMode } from './stock-scope.js';
 
 export interface PerWarehouseStockRow {
   warehouseId: string;
@@ -52,6 +54,7 @@ export interface StockLevelRow {
   lowStockThresholdMode: 'cumulative' | 'per_warehouse';
   perWarehouse: PerWarehouseStockRow[];
   cumulativeOnHand: number;
+  stockMode: ProductStockMode;
   displayBand: DisplayBand;
   isLowStock: boolean;
   isOutOfStock: boolean;
@@ -127,13 +130,13 @@ export class StockLevelService {
       em.execute(`select count(distinct sl.product_id) as count from stock_levels sl${only.sql}`, [...only.params]) as Promise<
         Array<{ count: string }>
       >,
-      em.execute(`select sum(sl.on_hand) as sum from stock_levels sl${only.sql}`, [...only.params]) as Promise<
+      em.execute(`select sum(sl.on_hand) as sum from stock_levels sl where ${countedRows('sl')}${joined.sql}`, [...joined.params]) as Promise<
         Array<{ sum: string | null }>
       >,
       em.execute(
         `select w.id, w.code, coalesce(sum(sl.on_hand), 0) as on_hand
            from warehouses w
-           left join stock_levels sl on sl.warehouse_id = w.id${joined.sql}
+           left join stock_levels sl on sl.warehouse_id = w.id and ${countedRows('sl')}${joined.sql}
           group by w.id, w.code
           order by w.code`,
         [...joined.params],
@@ -141,7 +144,8 @@ export class StockLevelService {
     ]);
 
     const productsByOnHand = (await em.execute(
-      `select sl.product_id, sum(sl.on_hand) as on_hand from stock_levels sl${only.sql} group by sl.product_id`,
+      `select sl.product_id, sum(sl.on_hand) filter (where ${countedRows('sl')}) as on_hand
+         from stock_levels sl${only.sql} group by sl.product_id`,
       [...only.params],
     )) as Array<{ product_id: string; on_hand: string | null }>;
 
@@ -230,9 +234,9 @@ export class StockLevelService {
       params.push(needle, needle, needle);
     }
     const having = filter.outOnly
-      ? 'having "p"."manage_stock" IS NOT FALSE AND COALESCE(SUM("sl"."on_hand"), 0) <= 0'
+      ? `having "p"."manage_stock" IS NOT FALSE AND COALESCE(SUM("sl"."on_hand") FILTER (WHERE ${countedRows('"sl"')}), 0) <= 0`
       : filter.lowOnly
-        ? 'having "p"."manage_stock" IS NOT FALSE AND "p"."low_stock_threshold" IS NOT NULL AND COALESCE(SUM("sl"."on_hand"), 0) > 0 AND COALESCE(SUM("sl"."on_hand"), 0) <= "p"."low_stock_threshold"'
+        ? `having "p"."manage_stock" IS NOT FALSE AND "p"."low_stock_threshold" IS NOT NULL AND COALESCE(SUM("sl"."on_hand") FILTER (WHERE ${countedRows('"sl"')}), 0) > 0 AND COALESCE(SUM("sl"."on_hand") FILTER (WHERE ${countedRows('"sl"')}), 0) <= "p"."low_stock_threshold"`
         : '';
     const grouped = `select "p"."id" from "products" as "p"
         inner join "stock_levels" as "sl" on "sl"."product_id" = "p"."id"
@@ -264,9 +268,14 @@ export class StockLevelService {
     // the row set.
     const idPlaceholders = productIds.map(() => '?').join(', ');
     const cumulativeRows = (await em.execute(
-      `select product_id, warehouse_id, on_hand, reserved
-         from stock_levels
-        where product_id in (${idPlaceholders})`,
+      `select sl.product_id, sl.warehouse_id, sl.on_hand, sl.reserved
+         from (select product_id, warehouse_id,
+                      sum(on_hand) filter (where ${countedRows('x')}) as on_hand,
+                      sum(reserved) filter (where ${countedRows('x')} or not exists (
+                        select 1 from inventory_per_variant_products pv where pv.product_id = x.product_id)) as reserved
+                 from stock_levels x
+                where product_id in (${idPlaceholders})
+                group by product_id, warehouse_id) sl`,
       [...productIds],
     )) as Array<{ product_id: string; warehouse_id: string; on_hand: string; reserved: string }>;
 
@@ -313,6 +322,7 @@ export class StockLevelService {
       );
     }
 
+    const perVariant = await perVariantProducts(em, productIds);
     const items: StockLevelRow[] = [];
     for (const productId of productIds) {
       const product = productById.get(productId);
@@ -425,6 +435,7 @@ export class StockLevelService {
         lowStockThresholdMode: mode,
         perWarehouse: perWarehouseWithThreshold,
         cumulativeOnHand,
+        stockMode: perVariant.has(productId) ? 'per_variant' : 'shared',
         displayBand,
         isLowStock: product.manageStock && isLowStock,
         isOutOfStock: product.manageStock && cumulativeOnHand <= 0,
@@ -503,14 +514,22 @@ export class StockLevelService {
     if (!product) throw new HttpError(404, 'PRODUCT_NOT_FOUND', 'Product not found');
     if (!isUuidShape(input.warehouseId)) throw new HttpError(404, 'WAREHOUSE_NOT_FOUND', 'Warehouse not found');
 
-    const change = await this.commandBus.run(
-      makeAdjustStockLevelCommand({
-        productId: input.productId,
-        productSku: product.sku,
-        warehouseId: input.warehouseId,
-        variantId: input.variantId ?? null,
-        onHand: input.onHand,
-      }),
+    // A quantity for a variant changes how the product counts its stock (issue #3558), so the id
+    // has to be one of its variants.
+    if (input.variantId && !(await this.catalogProducts.findVariantInProduct(input.productId, input.variantId))) {
+      throw new HttpError(422, 'VALIDATION_FAILED', 'The product has no such variant.');
+    }
+
+    const change = await withStableStockMode(() =>
+      this.commandBus.run(
+        makeAdjustStockLevelCommand({
+          productId: input.productId,
+          productSku: product.sku,
+          warehouseId: input.warehouseId,
+          variantId: input.variantId ?? null,
+          onHand: input.onHand,
+        }),
+      ),
     );
     return {
       before: change.before,
@@ -519,6 +538,19 @@ export class StockLevelService {
       warehouseId: change.warehouseId,
       variantId: change.variantId,
     };
+  }
+
+  /** Returns a product to shared stock (issue #3558); answers whether that changed anything. */
+  async shareProductStock(
+    productId: string,
+    levels: ReadonlyArray<{ warehouseId: string; onHand: number }>,
+  ): Promise<ShareProductStockResponse['data']> {
+    const product = isUuidShape(productId) ? await this.catalogProducts.findById(productId) : null;
+    if (!product) throw new HttpError(404, 'PRODUCT_NOT_FOUND', 'Product not found');
+    const { changed, zeroedWarehouses } = await this.commandBus.run(
+      makeShareProductStockCommand({ productId: product.id, productSku: product.sku, levels }),
+    );
+    return { productId: product.id, stockMode: 'shared', changed, zeroedWarehouses };
   }
 
   /**
@@ -550,8 +582,8 @@ export class StockLevelService {
         : '';
     const sumRows = (await em.execute(
       `select product_id, sum(on_hand) as on_hand
-         from stock_levels
-        where product_id in (${productPlaceholders})${warehouseFilter}
+         from stock_levels sl
+        where ${countedRows('sl')} and product_id in (${productPlaceholders})${warehouseFilter}
         group by product_id`,
       [...productIds, ...(warehouseFilter === '' ? [] : (candidateWarehouseIds ?? []))],
     )) as Array<{ product_id: string; on_hand: string | null }>;
@@ -609,6 +641,42 @@ export class StockLevelService {
       });
     }
     return out;
+  }
+
+  /**
+   * Issue #3571 — `inStock` of {@link resolveAvailabilityBands} for variants, over the same
+   * warehouses. One statement reads the quantities and the stock mode, so a product that switches
+   * meanwhile is never read as half of each.
+   */
+  async resolveVariantAvailability(
+    variants: ReadonlyArray<{ productId: string; variantId: string }>,
+    candidateWarehouseIds: readonly string[],
+  ): Promise<Map<string, { inStock: boolean }>> {
+    if (variants.length === 0) return new Map();
+    const products = await this.catalogProducts.findByIds([...new Set(variants.map((v) => v.productId))]);
+    const unmanaged = new Set(products.filter((product) => !product.manageStock).map((product) => product.id));
+    const warehouses =
+      candidateWarehouseIds.length > 0
+        ? ` and sl.warehouse_id in (${candidateWarehouseIds.map(() => '?').join(', ')})`
+        : '';
+    const rows = (await this.emFactory().execute(
+      `select v.variant_id, sum(sl.on_hand) as on_hand
+         from jsonb_to_recordset(?::jsonb) as v(product_id uuid, variant_id uuid)
+         join stock_levels sl on sl.product_id = v.product_id and (sl.variant_id is null or sl.variant_id = v.variant_id)
+        where ${countedRows('sl')}${warehouses}
+        group by v.variant_id`,
+      [
+        JSON.stringify(variants.map((v) => ({ product_id: v.productId, variant_id: v.variantId }))),
+        ...candidateWarehouseIds,
+      ],
+    )) as Array<{ variant_id: string; on_hand: string | null }>;
+    const onHand = new Map(rows.map((row) => [row.variant_id, Number(row.on_hand ?? 0)]));
+    return new Map(
+      variants.map((v) => [
+        v.variantId,
+        { inStock: unmanaged.has(v.productId) || (onHand.get(v.variantId) ?? 0) > 0 },
+      ]),
+    );
   }
 
   private async loadGlobalThresholds(em: EntityManager): Promise<ThresholdLevel> {

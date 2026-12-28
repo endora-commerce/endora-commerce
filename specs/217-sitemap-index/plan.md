@@ -46,8 +46,8 @@ sets for pending and in-flight marks, a per-channel lease; BullMQ queue `seo.sit
 `storefront/test/seo/`), admin component tests
 **Target Platform**: Linux server (API + worker roles), Next.js storefront
 **Project Type**: web (backend modules + storefront + admin)
-**Performance Goals**: SC-002 full build of 500 000 products × 3 languages ≤ 10 min, ≤ 256 MB peak
-growth; SC-003 one-entity change visible ≤ 2 min p95; SC-004 index < 100 ms, 10 000-URL file < 500 ms
+**Performance Goals**: SC-002 full build of 500 000 products × 3 languages ≤ 10 min, ≤ 256 MB of live
+memory after a forced collection, ≤ 512 MB of process growth with the heap limited to 1 GB; SC-003 one-entity change visible ≤ 2 min p95; SC-004 index < 100 ms, 10 000-URL file < 500 ms
 p95 at the backend; SC-009 a reconcile over unchanged data writes nothing
 **Constraints**: never generate on a crawler request when a queue exists; atomic generation swap; no
 lost rebuild request; no file over 50 000 URLs / 52 428 800 bytes; no URL an anonymous visitor cannot

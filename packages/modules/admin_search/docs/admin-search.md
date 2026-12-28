@@ -46,6 +46,10 @@ How text is matched:
 - An exact match of a record's number, tax ID, SKU, slug or e-mail is listed
   first in its group, then values that start with the text, then the rest by
   most recent change.
+- Text that starts with `#` finds records by their number, written as the lists
+  show it: `#120` searches only the number of orders, quote requests, sales
+  opportunities, projects and tasks, and works below the minimum search length
+  (`#1`). A type whose number is unticked in the configuration is left out.
 - Organization names are matched without regard to Polish diacritics — `lodz`
   finds *Łódź*. Other fields are matched as stored.
 - Pasting a record's internal identifier (as shown in an address) finds that

@@ -3,6 +3,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import { ERROR_CODES, type PatchProductScopesRequest } from '@endora-commerce/contracts';
 import type { Command } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
+import { ModuleDisabledError } from '@endora-commerce/platform/kernel';
 import { CatalogBulkUpdateService, scopedStatusPatch, type BulkScopedStatusWriter } from './catalog-bulk-update.service.js';
 import type { CatalogAdminService } from './catalog-admin.service.js';
 import { SYSTEM_PRODUCT_SCOPE } from './admin-product-visibility.js';
@@ -391,8 +392,8 @@ describe('CatalogBulkUpdateService — never switches on a product on a governed
     archived?: Record<string, boolean>;
     governing?: boolean;
     membership?: boolean;
-    /** The governor cannot answer (`isGoverned` throws). */
-    governorFails?: boolean;
+    /** The governor cannot answer (`isGoverned` throws); `'disabled'` — its owner is switched off. */
+    governorFails?: boolean | 'disabled';
   } = {}) {
     const stored = { [P1]: 'inactive', [P2]: 'inactive', ...options.stored } as Record<string, 'active' | 'inactive'>;
     const finder = (cells: Record<string, 'active' | 'inactive' | null> | undefined) =>
@@ -449,6 +450,7 @@ describe('CatalogBulkUpdateService — never switches on a product on a governed
       ),
       isGoverned: async (_type: string, channelId: string, opts?: { em?: unknown }) => {
         governedAsked.push({ channelId, em: opts?.em });
+        if (options.governorFails === 'disabled') throw new ModuleDisabledError('sales_channels');
         if (options.governorFails) throw new Error('governor unavailable');
         return options.governing !== false && channelId === G ? { ruleLabel: RULE } : null;
       },
@@ -572,6 +574,19 @@ describe('CatalogBulkUpdateService — never switches on a product on a governed
     expect(result.summary).toEqual({ succeeded: 1, skipped: 0, failed: 1, total: 2 });
   });
 
+  it('a governor whose owner is switched off fails the run, not each product: nothing is written (N-13)', async () => {
+    const { svc, scoped, written } = rig({ cells: { [P1]: 'inactive' }, governorFails: 'disabled' });
+    // P2 first: it is on no governed channel, so a per-product failure of P1 would let it be written.
+    await expect(
+      svc.bulkUpdate(SYSTEM_PRODUCT_SCOPE, {
+        productIds: [P2, P1],
+        fields: { visibility: 'public', scopedStatus: { channelId: G, languageCode: null, value: 'active' } },
+      }),
+    ).rejects.toBeInstanceOf(ModuleDisabledError);
+    expect(written).toEqual([]);
+    expect(scoped).toEqual([]);
+  });
+
   it('the channel-status pre-check reads membership and governance once for the chunk, not per product', async () => {
     const { svc, governedAsked, membersAsked } = rig({ cells: { [P1]: 'inactive', [P2]: 'inactive' } });
     const result = await svc.bulkUpdate(SYSTEM_PRODUCT_SCOPE, {
@@ -632,6 +647,8 @@ describe('CatalogBulkUpdateService — each product is re-checked inside its wri
    * n-th ask on, 1-based). Every write fake asks its `beforeWrite` first, on the Command's em, then
    * the governed check, as the Commands do.
    */
+  const TAKEN = { code: 'joins_channel_former', key: 'bolt', language: 'pl-PL', channel: 'eu', product: 'Bolt', conflicts: [] };
+
   function rig(
     options: {
       hiddenAtWrite?: readonly string[];
@@ -640,6 +657,8 @@ describe('CatalogBulkUpdateService — each product is re-checked inside its wri
       /** Issue #2474 — the after-state of each summary Command the run hands the bus. */
       summaries?: Array<{ perProductOutcomes: unknown }>;
       /** The products already on CH (so a membership add of CH writes no pair). */
+      refusedByKey?: string[];
+      failsToJoin?: string[];
       membersOfCh?: readonly string[];
     } = {},
   ) {
@@ -658,6 +677,7 @@ describe('CatalogBulkUpdateService — each product is re-checked inside its wri
     const hiddenAsked: Array<{ scope: unknown; productId: string; em: unknown }> = [];
     const writes: string[] = [];
     const governedAsked: string[] = [];
+    let chunkReads = 0;
     const isHidden = (productId: string): boolean => {
       if (!(options.hiddenAtWrite ?? []).includes(productId)) return false;
       const asks = hiddenAsked.filter((a) => a.productId === productId).length;
@@ -670,7 +690,13 @@ describe('CatalogBulkUpdateService — each product is re-checked inside its wri
         const outcome = await command.run({} as never);
         if ('after' in outcome) options.summaries?.push(outcome.after as { perProductOutcomes: unknown });
       },
-      hiddenProductIds: async (_scope: unknown, ids: readonly string[]) => new Set(ids.filter((id) => (options.chunkHidden ?? []).includes(id))),
+      hiddenProductIds: async (scope: unknown, ids: readonly string[]) => {
+        chunkReads += 1;
+        if (chunkReads === 1) return new Set(ids.filter((id) => (options.chunkHidden ?? []).includes(id)));
+        // The check just ahead of a chunk's membership writes: one read, about each product.
+        for (const productId of ids) hiddenAsked.push({ scope, productId, em: undefined });
+        return new Set(ids.filter(isHidden));
+      },
       isProductHidden: async (scope: unknown, productId: string, txEm?: unknown) => {
         hiddenAsked.push({ scope, productId, em: txEm });
         return isHidden(productId);
@@ -703,11 +729,17 @@ describe('CatalogBulkUpdateService — each product is re-checked inside its wri
         governedAsked.push(channelId);
         return null;
       },
-      addToChannel: async (channelId: string, _type: string, id: string) => {
-        writes.push(`member:${id}:${channelId}`);
+      addManyToChannel: async (channelId: string, _type: string, ids: readonly string[]) => {
+        const changedIds = ids.filter((id) => !(options.membersOfCh ?? []).includes(id) && !(options.refusedByKey ?? []).includes(id));
+        for (const id of changedIds) writes.push(`member:${id}:${channelId}`);
+        if (ids.some((id) => (options.failsToJoin ?? []).includes(id))) throw new Error('connection lost');
+        const admissionRefusals = ids.filter((id) => (options.refusedByKey ?? []).includes(id)).map((entityId) => ({ entityId, code: 'URL_KEY_TAKEN', message: 'taken', details: TAKEN }));
+        return { changedIds, ...(admissionRefusals.length > 0 ? { admissionRefusals } : {}) };
+      },
+      removeFromChannel: async (channelId: string, _type: string, id: string) => {
+        writes.push(`left:${id}:${channelId}`);
         return { changed: true };
       },
-      removeFromChannel: async () => ({ changed: false }),
     };
     const svc = new CatalogBulkUpdateService(
       () => em as unknown as EntityManager,
@@ -725,7 +757,7 @@ describe('CatalogBulkUpdateService — each product is re-checked inside its wri
     return { svc, writes, hiddenAsked, governedAsked, commandEm };
   }
 
-  // The em the membership check reads on is the service's own (no transaction: see `applySalesChannels`).
+  // The em the membership check reads on is the service's own (no transaction: see `joinChunk`).
   const kinds = [
     ['status', { status: 'active' as const }, 'item', true],
     ['visibility', { visibility: 'public' as const }, 'item', true],
@@ -778,6 +810,32 @@ describe('CatalogBulkUpdateService — each product is re-checked inside its wri
       { productId: P2, status: 'succeeded', changedFields: [] },
     ]);
     expect(writes).toEqual([]);
+  });
+
+  it('one membership write per channel for the chunk; a product left off for its URL key is reported', async () => {
+    const { svc, writes } = rig({ refusedByKey: [P1] });
+    const result = await svc.bulkUpdate(restricted, {
+      productIds: [P1, P2],
+      fields: { visibility: 'public', salesChannels: { mode: 'replace', channelIds: [CH] } },
+    });
+    expect(result.results).toEqual([
+      {
+        productId: P1,
+        status: 'skipped',
+        reason: 'url_key_taken',
+        changedFields: ['visibility'],
+        details: { code: 'URL_KEY_TAKEN', urlKeyConflicts: [{ channelCode: 'eu', key: 'bolt', language: 'pl-PL', productName: 'Bolt', former: true }] },
+      },
+      { productId: P2, status: 'succeeded', changedFields: ['visibility', 'salesChannels'] },
+    ]);
+    expect(writes).toEqual([`item:${P1}`, `item:${P2}`, `member:${P2}:${CH}`]);
+  });
+
+  it('a membership batch that fails is repeated one by one, so only its own product fails', async () => {
+    const { svc } = rig({ failsToJoin: [P1] });
+    const result = await svc.bulkUpdate(restricted, { productIds: [P1, P2], fields: { salesChannels: { mode: 'add', channelIds: [CH] } } });
+    expect(result.results[0]).toMatchObject({ productId: P1, status: 'failed', reason: 'validation_failed' });
+    expect(result.results[1]).toMatchObject({ productId: P2, status: 'succeeded', changedFields: ['salesChannels'] });
   });
 
   it('one check per product write: an item, a membership and a scope write of one product ask three times', async () => {

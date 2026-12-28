@@ -1,5 +1,6 @@
 import { lineAmountHalfUp, moneySum, type QuoteRequestSummary } from '@endora-commerce/contracts';
 import type { QuoteRequest } from '../entities/quote-request.entity.js';
+import type { QuoteVat } from './quote-vat.js';
 import type { QuoteRequestItem } from '../entities/quote-request-item.entity.js';
 
 /** Prices × quantities summed exactly, as a two-place number (issue #417: 3 × 9.05 was 27.150000000000002). */
@@ -22,7 +23,7 @@ export function summarize(
   items: QuoteRequestItem[],
   extras: {
     requesterDisplayName?: string | null;
-    taxRate?: number;
+    vat: Pick<QuoteVat, 'taxRate' | 'status'>;
   },
 ): QuoteRequestSummary {
   const totalAtCustomerPrice =
@@ -45,7 +46,8 @@ export function summarize(
     lineCount: items.length,
     totalAtCustomerPrice,
     totalAtAgreedPrice,
-    taxRate: extras.taxRate ?? 0,
+    taxRate: extras.vat.taxRate,
+    taxRateStatus: extras.vat.status,
     currency,
     submittedAt: rfq.submittedAt?.toISOString() ?? null,
     expiresAt: rfq.expiresAt?.toISOString() ?? null,

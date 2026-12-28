@@ -43,6 +43,77 @@ export interface SurfaceBookChange {
   selections: readonly RowSelection[] | 'stored';
   /** The book is gone: the buyer profiles whose vector holds it can never be asked for again. */
   retire?: boolean;
+  /**
+   * Issue #3366 — what of this to mark, when the writer knows that less than all of it can move a
+   * price now ({@link marksOf}). The rest of the description stays whole, because the announcement
+   * (`cataloguePricesChangeOf`) is built from it and its readers care about a book not yet in force.
+   */
+  marks?: SurfaceMarks;
+}
+
+/** `none`, or only the profiles of these channels. */
+export type SurfaceMarks = 'none' | { channelIds: readonly string[] };
+
+/** What decides whether a book is in force: its status and its dates. */
+export interface BookTiming {
+  status: string;
+  startsAt: Date | null;
+  endsAt: Date | null;
+}
+
+/** Two servers' clocks, and the database's, may differ by this much. */
+const CLOCKS_MAY_DIFFER_MS = 60_000;
+
+/**
+ * Whether the stored price order holds this book's prices: `on` or `off` when that is certain, else
+ * `unsure`.
+ *
+ * Read from the **status** first. The status sweep marks a book exactly when it moves its status, so
+ * a book whose start or end has passed while its status has not moved yet may be in the order or not
+ * (the server was down, the tick is still to come), and a write that takes it out of the sweep's
+ * sight then has to mark it. Dates alone would call such a book settled.
+ */
+export function bookStanding(book: BookTiming, now: number): 'on' | 'off' | 'unsure' {
+  if (!isLiveStatus(book.status)) return 'off';
+  const start = book.startsAt?.getTime() ?? Number.NEGATIVE_INFINITY;
+  const end = book.endsAt?.getTime() ?? Number.POSITIVE_INFINITY;
+  if (book.status === 'scheduled') return start > now + CLOCKS_MAY_DIFFER_MS ? 'off' : 'unsure';
+  return start <= now - CLOCKS_MAY_DIFFER_MS && end > now + CLOCKS_MAY_DIFFER_MS ? 'on' : 'unsure';
+}
+
+/**
+ * Issue #3366 — what a change of one book has to mark; `undefined` is everything it describes.
+ *
+ * - Not in force before nor after: nothing. When the start comes, the sweep marks the book as it
+ *   then is.
+ * - In force before and after, and neither its rows, its priority nor its audience kind changed:
+ *   only the channels it joined or left. Its dates move no price while it is in force, and neither do
+ *   the members of its audience: a profile stands for a set of books, not for a buyer, and a buyer
+ *   who now gets another set asks for another profile.
+ *
+ * Anything else, and anything uncertain, is marked whole. Both states and `now`, the database's clock,
+ * are read under the book's lock. A start or an end that comes while the write is still open is then
+ * the sweep's: it waits for the same lock, and marks what the write has left.
+ */
+export function marksOf(input: {
+  before: BookTiming;
+  after: BookTiming;
+  /** The rows, the priority or the audience kind changed. */
+  pricesMoved: boolean;
+  /** The channels the book joined or left. */
+  channelIds: readonly string[];
+  now: number;
+}): SurfaceMarks | undefined {
+  const before = bookStanding(input.before, input.now);
+  const after = bookStanding(input.after, input.now);
+  if (before === 'off' && after === 'off') return 'none';
+  if (before !== 'on' || after !== 'on' || input.pricesMoved) return undefined;
+  return input.channelIds.length === 0 ? 'none' : { channelIds: input.channelIds };
+}
+
+/** The ids in one of the two sets and not in the other. */
+export function inOneOnly(a: readonly string[], b: readonly string[]): string[] {
+  return [...a.filter((id) => !b.includes(id)), ...b.filter((id) => !a.includes(id))];
 }
 
 export type SurfaceChange =
@@ -56,8 +127,14 @@ export type SurfaceChange =
   | { kind: 'books'; books: readonly SurfaceBookChange[] }
   /** Products, in every profile (of these currencies, when named): base prices, catalogue product events. */
   | { kind: 'products'; productIds: readonly string[]; currencyCodes?: readonly string[] }
-  /** The products of these categories' subtrees, in every profile. */
+  /** The products of these categories' subtrees, in every profile: a category's display-mode override. */
   | { kind: 'categories'; categoryIds: readonly string[] }
+  /**
+   * These categories changed: a name, a parent, an order, a visibility, a deletion. No amount reads
+   * any of it — a row matches the product's own assignments — but the parent and the order rank the
+   * display modes set on categories, and a product whose mode is `none` is not on the surface.
+   */
+  | { kind: 'category_tree'; categoryIds: readonly string[] }
   /** The products the rows naming these attributes select, in the profiles of those books. */
   | { kind: 'attributes'; attributeKeys: readonly string[] };
 

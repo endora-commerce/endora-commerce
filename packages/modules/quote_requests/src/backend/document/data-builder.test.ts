@@ -1,3 +1,4 @@
+import { singleRateVat } from '../services/quote-vat.js';
 import { describe, expect, it, vi } from 'vitest';
 import { registerTranslationLanguageProvider } from '@endora-commerce/platform/kernel';
 import type {
@@ -7,7 +8,7 @@ import type {
   QuoteRequestParties,
 } from '@endora-commerce/contracts';
 import { QuoteDocumentDataBuilder, type QuoteDocumentDataBuilderDeps, type QuoteDocumentLine, type QuoteDocumentQuote } from './data-builder.js';
-import { resolveCustomerStorefrontUrl } from '../services/notifications/storefront-url.js';
+import { storefrontAddressFor } from '@endora-commerce/platform/kernel';
 
 /** T036 — the quote's document data, built from the owners' ports, one call each. */
 
@@ -145,7 +146,7 @@ function deps(over: Partial<QuoteDocumentDataBuilderDeps> = {}) {
       effectiveKeys: vi.fn(async (ids: readonly string[]) => new Map(ids.filter((id) => KEYS.has(id)).map((id) => [id, KEYS.get(id)!]))),
     },
     storefrontUrl: vi.fn(async (_channelId: string): Promise<string | null> => 'https://shop.example.com/'),
-    taxRate: vi.fn(async () => 0.23),
+    quoteVat: vi.fn(async () => singleRateVat(0.23)),
     parties: vi.fn(async (): Promise<QuoteRequestParties> => ({
       branch: { organizationId: 'org-1', name: 'Acme', taxId: 'PL123', address: BRANCH_BILLING, deleted: false },
       payer: PAYER_PARTY,
@@ -266,7 +267,7 @@ describe('QuoteDocumentDataBuilder', () => {
     expect(data.salesRep).toEqual({ name: 'Rep One', email: 'rep@example.com' });
     expect(data.lines[0]).toMatchObject({ sku: 'BOLT-1', agreedUnitPrice: 2.5, referenceUnitPrice: 3, attributes: { brand: 'Acme PL', colour: 'czerwony' } });
     expect(data.lines[1]).toMatchObject({ sku: 'NUT-1-M8', agreedUnitPrice: null, proposedUnitPrice: 1.2, attributes: { size: 'M8, M10', heavy: 'Tak' } });
-    for (const fn of [d.catalogProducts.findByIds, d.catalogProducts.listVariantsByProductIds, d.attributes.listByFlag, d.customFieldDefinitions.listForEntity, d.organizations.findById, d.customerAccounts.findById, d.adminUsers.findById, d.taxRate]) {
+    for (const fn of [d.catalogProducts.findByIds, d.catalogProducts.listVariantsByProductIds, d.attributes.listByFlag, d.customFieldDefinitions.listForEntity, d.organizations.findById, d.customerAccounts.findById, d.adminUsers.findById, d.quoteVat]) {
       expect(fn).toHaveBeenCalledTimes(1);
     }
     expect(d.attributes.listByFlag).toHaveBeenCalledWith('isVisibleOnProductPage');
@@ -487,7 +488,7 @@ describe('QuoteDocumentDataBuilder', () => {
     it('falls back to STOREFRONT_BASE_URL when the channel has no storefront address', async () => {
       const d = deps({
         storefrontUrl: (channelId: string) =>
-          resolveCustomerStorefrontUrl(async () => '', channelId, { STOREFRONT_BASE_URL: 'https://env.example.com' }),
+          storefrontAddressFor(async () => '', channelId, 'https://env.example.com'),
       } as never);
       const data = await new QuoteDocumentDataBuilder(d).build({ quote: quote(), lines: [line()], language: 'pl-PL' });
       expect(data.lines[0]!.productUrl).toBe('https://env.example.com/p/sruba');
@@ -556,11 +557,13 @@ describe('QuoteDocumentDataBuilder', () => {
     });
   });
 
-  it('suggests the channel’s default language, or the system default channel’s for a quote with none', async () => {
+  it('suggests the requester’s language while the channel offers it, else the default of the channel or of the system default one', async () => {
     const builder = new QuoteDocumentDataBuilder(deps());
-    expect(await builder.suggestedLanguage('ch-a')).toBe('pl-PL');
-    expect(await builder.suggestedLanguage(null)).toBe('en-US');
-    expect(await builder.suggestedLanguage('ch-gone')).toBe('en-US');
+    expect(await builder.suggestedLanguage('ch-a', null)).toBe('pl-PL');
+    expect(await builder.suggestedLanguage('ch-a', 'en-US')).toBe('en-US');
+    expect(await builder.suggestedLanguage('ch-a', 'fr-FR')).toBe('pl-PL');
+    expect(await builder.suggestedLanguage(null, null)).toBe('en-US');
+    expect(await builder.suggestedLanguage('ch-gone', null)).toBe('en-US');
   });
 
   it('issue #2582 — a German document prints yes and no from the bundle', async () => {

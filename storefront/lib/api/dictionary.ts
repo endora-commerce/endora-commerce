@@ -1,3 +1,4 @@
+import { countriesInOrder } from '../dictionary/country-order';
 import { apiGet, type RequestContext } from './client';
 
 /**
@@ -13,11 +14,13 @@ export interface StorefrontCountry {
 
 interface RegistryResponse {
   data: {
-    countries: Array<{ code: string; label: string }>;
+    countries: Array<{ code: string; label: string; sortOrder: number }>;
   };
 }
 
 export async function listCountries(ctx: RequestContext = {}): Promise<StorefrontCountry[]> {
-  const payload = await apiGet<RegistryResponse>('/api/v1/dictionary', ctx, { revalidate: 3600 });
-  return payload.data.countries.map((c) => ({ code: c.code, label: c.label }));
+  // The endpoint takes the language of the names from the query; the header does not reach it.
+  const query = ctx.locale ? `?${new URLSearchParams({ locale: ctx.locale }).toString()}` : '';
+  const payload = await apiGet<RegistryResponse>(`/api/v1/dictionary${query}`, ctx, { revalidate: 3600 });
+  return countriesInOrder(payload.data.countries, ctx.locale).map((c) => ({ code: c.code, label: c.label }));
 }

@@ -1352,7 +1352,7 @@ export const HARDCODED_STRINGS_BASELINE: Readonly<Record<string, number>> = {
   // so the merge request that moves a file is structurally the one that
   // cannot see the entry go stale. Issue #888 lowered it from 4: the canvas
   // now draws its labels from the PDF's `pdf.*` keys.
-  'packages/modules/invoices/src/admin/templates/invoice-puck-config.tsx': 85,
+  'packages/modules/invoices/src/admin/templates/invoice-puck-config.tsx': 69,
   // `specs/134-paid-module-extraction/` T063 re-keyed two of the six strings
   // above to the KSeF block's editor preview in the module that declares the
   // block; T069 then took that module out of this repository, and the entry
@@ -1439,17 +1439,12 @@ export const HARDCODED_STRINGS_BASELINE: Readonly<Record<string, number>> = {
   // data, the same in every admin language, not copy to translate.
   'packages/admin-shell/src/components/LanguagePicker.tsx': 2,
   'packages/modules/cms/src/admin/components/BackgroundFields.tsx': 5,
-  'packages/modules/cms/src/admin/components/CarouselPreviewNav.tsx': 5,
-  'packages/modules/cms/src/admin/components/ContentSliderActionBarExtras.tsx': 2,
   'packages/modules/cms/src/admin/components/HeroFields.tsx': 14,
-  'packages/modules/cms/src/admin/components/PageBuilderActionBar.tsx': 7,
   'packages/modules/cms/src/admin/components/SectionBlockFields.tsx': 6,
   'packages/modules/orders/src/admin/pages/OrderStatusConfigPage.tsx': 2,
   'packages/modules/quick_order/src/admin/pages/QuickOrderOnBehalfPage.tsx': 1,
   'packages/modules/settings/src/admin/components/ConflictBanner.tsx': 2,
   'packages/modules/settings/src/admin/pages/SettingsPage.tsx': 6,
-  'packages/page-builder-admin/src/email/EmailBuilderActionBar.tsx': 5,
-  'packages/page-builder-admin/src/email/EmailVariableFields.tsx': 2,
   // Issue #1433 widened the admin rule again, to the fallbacks the 2026-11-17
   // UX audit found English behind: a literal under a copy-named property
   // (`confirm({ title })`, an options or Puck field table's `label`), a

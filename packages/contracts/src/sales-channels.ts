@@ -18,6 +18,7 @@
 import { z } from 'zod';
 import { isoDateTimeSchema, uuidSchema } from './common.js';
 import { channelUrlLanguageAliasSchema, channelUrlLanguageSchema } from './storefront-language-path.js';
+import { storefrontOriginOf } from './storefront-address.js';
 
 // ---------------------------------------------------------------------------
 // (1) Identity primitives
@@ -334,6 +335,21 @@ export const PublicSalesChannelSchema = z.object({
   urlLanguages: z.array(channelUrlLanguageSchema).min(1),
   /** Primary subtags shared by several channel languages, answered 307 to one of them (FR-015). */
   urlLanguageAliases: z.array(channelUrlLanguageAliasSchema),
+  /**
+   * The origin of the channel's storefront (scheme, host and port, nothing else):
+   * `sales_channels.storefront_url`, else `STOREFRONT_BASE_URL`, by
+   * `configuredStorefrontOrigin`. Null when neither is configured or the
+   * configured value is not a usable origin. It is the origin the channel's
+   * sitemap lists, and the storefront resolves canonicals, alternates and
+   * structured data against it. Absent from a backend that predates it; the
+   * storefront then uses its own build-time origin.
+   */
+  storefrontOrigin: z
+    .string()
+    .url()
+    .refine((value) => storefrontOriginOf(value) === value, { message: 'Expected an origin' })
+    .nullable()
+    .optional(),
 });
 export type PublicSalesChannel = z.infer<typeof PublicSalesChannelSchema>;
 

@@ -164,6 +164,8 @@ export const contributions: AdminContributions = {
   zones: [
     zoneComponent('order.detail.sidebar', () => import('./zones/OrderProjectPanel.js'), { weight: 650, requiredPermission: READ_PERMISSION }),
     zoneComponent('quote_request.detail.sidebar', () => import('./zones/QuoteRequestProjectPanel.js'), { weight: 650, requiredPermission: READ_PERMISSION }),
+    // A quote request created from a Project names that Project on its create screen.
+    zoneComponent('quote_request.create.origin', () => import('./zones/QuoteRequestCreateOrigin.js'), { weight: 650, requiredPermission: READ_PERMISSION }),
     zoneComponent('opportunity.detail.sidebar', () => import('./zones/OpportunityProjectPanel.js'), { weight: 650, requiredPermission: READ_PERMISSION }),
     zoneComponent('task.detail.after', () => import('./zones/TaskProjectPanel.js'), { weight: 650, requiredPermission: READ_PERMISSION }),
     // User Story 11 — the Organization's Projects on the Organization screen.

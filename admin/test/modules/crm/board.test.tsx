@@ -644,6 +644,13 @@ describe('OpportunityBoardPage — quote-led mode', () => {
     expect(within(lane('New')).getByText('Q-2026-0042')).toBeInTheDocument();
   });
 
+  it("issue #3238 — opens a quote's card for a reader holding rfqs:read, and offers no quote create without rfqs:handle", async () => {
+    await renderQuotesBoard(['crm:read', 'crm:write', 'rfqs:read']);
+    const link = within(lane('New')).getByRole('link', { name: 'Q-2026-0042' });
+    expect(link).toHaveAttribute('href', expect.stringContaining(`/quote-requests/${QUOTE_ID}`));
+    expect(screen.queryByRole('link', { name: en('quoteLed.createNotice.action') })).not.toBeInTheDocument();
+  });
+
   it("offers a quote's card the open stages only; a classic card keeps every move", async () => {
     await renderQuotesBoard();
     expect(handed?.canDrop?.(QUOTED, 'qualified', 'new')).toBe(true);

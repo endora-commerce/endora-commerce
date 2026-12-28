@@ -49,7 +49,7 @@ describe('ctx.fieldFormats (193 T023, input-controls.md §1)', () => {
   }
 
   it('registers a module format, which the sealed registry then validates', () => {
-    const registry = new FormRegistry();
+    const registry = new FormRegistry({ permissionChecker: () => undefined });
     context('acme', registry).fieldFormats([{ id: 'acme.nip', validate: (value) => /^\d{10}$/.test(value) }]);
     registry.seal({
       fieldSets: [],
@@ -68,7 +68,7 @@ describe('ctx.fieldFormats (193 T023, input-controls.md §1)', () => {
   });
 
   it('refuses a format outside the module’s namespace at the seal', () => {
-    const registry = new FormRegistry();
+    const registry = new FormRegistry({ permissionChecker: () => undefined });
     context('acme', registry).fieldFormats([{ id: 'other.nip', validate: () => true }]);
     expect(() =>
       registry.seal({
@@ -86,7 +86,7 @@ describe('ctx.fieldFormats (193 T023, input-controls.md §1)', () => {
   });
 
   it('refuses a registration after the seal, and one with no registry mounted', () => {
-    const registry = new FormRegistry();
+    const registry = new FormRegistry({ permissionChecker: () => undefined });
     registry.seal({
       fieldSets: [],
       adminForms: [],

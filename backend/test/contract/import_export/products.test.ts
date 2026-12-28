@@ -43,6 +43,10 @@ describe('Import/Export — products', () => {
     expect(res.headers['content-type']).toMatch(/text\/csv/);
     expect(res.headers['content-disposition']).toMatch(/products-\d{4}-\d{2}-\d{2}\.csv/);
     const body = res.body;
+    // Spec 216 (coordinator ruling 2026-12-23) — the default export asks for nothing new: no byte
+    // order mark and no SEO column, as before.
+    expect(body.startsWith('\uFEFF')).toBe(false);
+    expect(body).not.toContain('seo:');
     const firstLine = body.split('\n')[0];
     // Feature 174 (`import-profiles-and-csv.md` §2.1, §3) — the fixed Global columns, then one
     // `<field>@<channel code>[/<language>]` column per (field, scope) holding an own value.

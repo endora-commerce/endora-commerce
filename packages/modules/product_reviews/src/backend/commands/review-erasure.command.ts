@@ -4,6 +4,7 @@ import type { Command, CommandContext, ErasureGrant } from '@endora-commerce/pla
 import { ProductReview } from '../entities/product-review.entity.js';
 import { ProductReviewAuthorWrite } from '../entities/product-review-author-write.entity.js';
 import { ProductReviewReport } from '../entities/product-review-report.entity.js';
+import { ProductReviewRequest } from '../entities/product-review-request.entity.js';
 import { lockAuthorWrites } from './review-submission.command.js';
 
 /** The erasure's action, as the manifest's `erasureActions` lists it. */
@@ -13,12 +14,13 @@ export const PRODUCT_REVIEW_ERASE_PERSONAL_DATA_ACTION = 'product_review.erase_p
 export interface ReviewErasureResult {
   readonly reviews: number;
   readonly reports: number;
+  readonly requests: number;
   readonly productIds: readonly string[];
 }
 
 /**
  * `product_review.erase_personal_data` — an anonymised account's name leaves its reviews, and its
- * reports and rate-limit log go (`specs/215-product-reviews/` FR-070, research R-15).
+ * reports, review requests and rate-limit log go (`specs/215-product-reviews/` FR-070, research R-15).
  *
  * The rating, the text, the status and the verification marker stay: the review remains, by an
  * anonymous customer. The verifying order's id goes with the attribution, because an order names its
@@ -57,9 +59,12 @@ export function eraseReviewPersonalDataCommand(
         { fields: ['id', 'productReviewId', 'status'] },
       );
       const authorWrites = await em.nativeDelete(ProductReviewAuthorWrite, { customerAccountId });
+      // A consent is `customer_accounts`' own to delete, in the step that anonymised the account.
+      const requests = await em.nativeDelete(ProductReviewRequest, { customerAccountId });
       const result: ReviewErasureResult = {
         reviews: reviews.length,
         reports: reports.length,
+        requests,
         productIds: [...new Set(reviews.map((review) => review.productId))].sort(),
       };
       // Through the ORM's flush, where the platform sees a write of an organisation reference. One
@@ -76,8 +81,8 @@ export function eraseReviewPersonalDataCommand(
         const reported = reports.filter((report) => report.status === 'open').map((report) => report.productReviewId);
         await recountOpenReports(em, reported);
       }
-      if (reviews.length === 0 && reports.length === 0 && authorWrites === 0) return { result, skipAudit: true };
-      return { result, before: null, after: { reviews: reviews.length, reports: reports.length } };
+      if (reviews.length === 0 && reports.length === 0 && requests === 0 && authorWrites === 0) return { result, skipAudit: true };
+      return { result, before: null, after: { reviews: reviews.length, reports: reports.length, requests } };
     },
   };
 }

@@ -421,7 +421,8 @@ describe('containmentSites', () => {
     expect(
       sites.every((site) => site.verdict === 'core' || site.verdict === 'workspace-package'),
     ).toBe(true);
-  });
+    // Reads the whole backend tree, which took 19 s on a loaded runner; the default is 30 s.
+  }, 90_000);
 });
 
 describe("containmentSites over a stylesheet's own @import (feature 110, T124)", () => {

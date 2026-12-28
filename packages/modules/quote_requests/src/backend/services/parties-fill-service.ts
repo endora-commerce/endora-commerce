@@ -64,7 +64,7 @@ export class PartiesFillService {
       const quotes = await em.find(
         QuoteRequest,
         { payerOrganizationId: null },
-        { orderBy: { createdAt: 'asc', id: 'asc' }, fields: ['id', 'businessId', 'organizationId', 'salesChannelId'] },
+        { orderBy: { createdAt: 'asc', id: 'asc' }, fields: ['id', 'businessId', 'organizationId', 'salesChannelId', 'status'] },
       );
       const rows: PartiesFillRow[] = [];
       const failed: PartiesFillFailure[] = [];
@@ -75,6 +75,8 @@ export class PartiesFillService {
             const result = await this.deps.commandBus.run(makeFillQuoteRequestPartiesCommand(this.deps, { quoteRequestId: quote.id }));
             if (result.payerOrganizationId !== null) filled += 1;
             rows.push(row(quote, result.payerOrganizationId, result.skipped));
+          } else if (quote.status === 'Superseded') {
+            rows.push(row(quote, null, 'superseded'));
           } else {
             const resolved = await this.deps.partyCandidates.resolve(quote.organizationId, quote.salesChannelId ?? null);
             const preset = resolved?.preset ?? null;

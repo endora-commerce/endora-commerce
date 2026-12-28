@@ -106,7 +106,8 @@ const bundle = {
     'actions.resetToDefault',
     'actions.discard',
     'actions.saveAll',
-    'actions.saveChanges',
+    'actions.saveChanges.one',
+  'actions.saveChanges.other',
     'editor.globalPrefix',
     'editor.savedNotice',
   ]),
@@ -145,7 +146,7 @@ async function switchOnAndSave(): Promise<void> {
   const toggle = await screen.findByRole('switch', { name: 'Enforced' });
   expect(toggle.getAttribute('aria-checked')).toBe('false');
   fireEvent.click(toggle);
-  fireEvent.click(await screen.findByRole('button', { name: 'actions.saveChanges' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'actions.saveChanges.one' }));
 }
 
 // A saved write re-reads the presence payload (R-11); every case answers it, and the last

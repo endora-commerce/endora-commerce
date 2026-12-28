@@ -110,7 +110,6 @@ function stubEm(
   created: CreatedRow[],
 ): () => EntityManager {
   const rows = [...registrations];
-  const pending: CreatedRow[] = [];
   return () =>
     ({
       find: async (e: unknown): Promise<unknown[]> => {
@@ -118,13 +117,18 @@ function stubEm(
         if (e === Setting) return [];
         return [];
       },
-      create: (_e: unknown, data: unknown): unknown => {
-        created.push(data as CreatedRow);
-        pending.push(data as CreatedRow);
-        return data;
-      },
-      flush: async (): Promise<void> => {
-        rows.push(...pending.splice(0));
+      // The reconciler's one statement: its rows are one JSON parameter.
+      execute: async (sql: string, params: unknown[]): Promise<unknown[]> => {
+        const proposed = JSON.parse(params[0] as string) as Array<{ moduleId: string }>;
+        const inserted = proposed.map((row): CreatedRow => ({
+          moduleId: row.moduleId,
+          state: 'installed',
+          // Whether the statement stamps the row; the stored value is asserted on Postgres.
+          bootConvergedAt: sql.includes('"boot_converged_at"') ? new Date() : null,
+        }));
+        created.push(...inserted);
+        rows.push(...inserted);
+        return inserted.map((row) => ({ module_id: row.moduleId }));
       },
     }) as unknown as EntityManager;
 }

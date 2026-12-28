@@ -1,5 +1,7 @@
 import {
   compareDecimals,
+  discountNetsByLine,
+  discountPerLine,
   lineAmountHalfUp,
   moneyDifference,
   moneySum,
@@ -38,17 +40,6 @@ export function cartGoodsGross(
     lines.map((l) => ({ net: lineAmountHalfUp(l.unitPrice, l.quantity), rate: taxRates?.get(l.id) ?? 0 })),
     'fraction',
   ).gross;
-}
-
-/**
- * `subtotal − discount`, never below zero: the cart's net after the discount
- * (`grandTotal`, the admin detail's `total`). The discount is a gross amount
- * taken off untaxed, as the order and the invoice book it until #926; it reads
- * 0 where the discount exceeds the net subtotal (issue #1396).
- */
-export function cartTotalAfterDiscount(subtotal: string | number, discount: string | number): number {
-  const total = moneyDifference(subtotal, discount);
-  return compareDecimals(total, 0) < 0 ? 0 : Number(total);
 }
 
 /** What is missing to a minimum spend, or `null` when the subtotal meets it. */
@@ -91,9 +82,17 @@ export interface CartVatMoney {
   /** Per input line, in input order: its own gross, `round(net × (1 + rate))` — informational. */
   lines: Array<{ gross: number }>;
   vatTotal: number;
-  /** The nets' sum plus the VAT. */
+  /**
+   * What the goods come to before the discount: the nets' sum plus the VAT. It
+   * takes the grosz where no net gives a rate's gross after the discount, as the
+   * order's `subtotalGross` does, so `subtotalGross − discount = grandTotalGross`.
+   */
   subtotalGross: number;
-  /** `subtotalGross − discount`, never below zero. */
+  /** What the discount takes off the goods' net (issue #926). */
+  discountNet: number;
+  /** The goods' net after the discount. */
+  grandTotalNet: number;
+  /** What the buyer pays for the goods after the discount. */
   grandTotalGross: number;
 }
 
@@ -103,17 +102,28 @@ export interface CartVatMoney {
  * the sum of the nets at that rate, rounded half-up once; gross = net + VAT.
  * The order computes its totals with the same function at placement, so for
  * the same lines and rates the two agree to the cent
- * (`backend/test/unit/carts/cart-vat-equals-order.test.ts`). The discount
- * comes off the gross untaxed, as on the order; the checkout's delivery and
- * payment charges are not the cart's and are not here.
+ * (`backend/test/unit/carts/cart-vat-equals-order.test.ts`). The rows are the
+ * goods' before the discount. The discount, a gross amount, comes off the lines
+ * the promotion engine answered it for and lowers their VAT (issue #926), by
+ * the order's own rule (`discountPerLine`, `discountNetsByLine`); the checkout's
+ * delivery and payment charges are not the cart's and are not here.
  */
-export function cartVatMoney(lines: readonly CartVatLine[], discount: string | number): CartVatMoney {
-  const vat = vatByRate(
-    lines.map((l) => ({ net: lineAmountHalfUp(l.unitPrice, l.quantity), rate: l.taxRate })),
+export function cartVatMoney(
+  lines: readonly CartVatLine[],
+  discount: string | number,
+  lineDiscounts?: ReadonlyArray<string | number>,
+): CartVatMoney {
+  const goods = lines.map((l) => ({ net: lineAmountHalfUp(l.unitPrice, l.quantity), rate: l.taxRate }));
+  const vat = vatByRate(goods, 'fraction');
+  const discounts = discountPerLine({ lines: goods, discount, answered: lineDiscounts, unit: 'fraction' });
+  const discountNets = discountNetsByLine(
+    goods.map((g, i) => ({ ...g, discount: discounts[i]! })),
     'fraction',
   );
-  const gross = vat.gross;
-  const afterDiscount = moneyDifference(gross, discount);
+  const after = vatByRate(
+    goods.map((g, i) => ({ net: moneyDifference(g.net, discountNets[i]!), rate: g.rate })),
+    'fraction',
+  );
   return {
     rows: vat.rows.map((r) => ({
       taxRate: Number(r.rate),
@@ -123,23 +133,29 @@ export function cartVatMoney(lines: readonly CartVatLine[], discount: string | n
     })),
     lines: vat.lines.map((l) => ({ gross: Number(l.gross) })),
     vatTotal: Number(vat.vat),
-    subtotalGross: Number(gross),
-    grandTotalGross: compareDecimals(afterDiscount, 0) < 0 ? 0 : Number(afterDiscount),
+    subtotalGross: Number(moneySum([after.gross, ...discounts])),
+    discountNet: Number(moneySum(['0', ...discountNets])),
+    grandTotalNet: Number(after.net),
+    grandTotalGross: Number(after.gross),
   };
 }
 
 /**
- * The admin cart detail's `totalGross` (issue #1396): the lines' gross, VAT per
- * rate on the sum of the nets, less the discount, never below zero — the cart
- * read's `vat.grandTotalGross`. `null` when any line's rate is unresolved.
+ * The admin cart detail's totals after the discount, never below zero: `net` as
+ * the cart read's `grandTotal`, `gross` as its `vat.grandTotalGross` (issues
+ * #1396, #926). `gross` is `null` when any line's rate is unresolved, and the
+ * net is then the subtotal less the discount.
  */
-export function cartTotalGross(
+export function cartTotals(
   lines: ReadonlyArray<{ unitPrice: string | number; quantity: number; taxRate: number | undefined }>,
   discount: string | number,
-): number | null {
-  if (lines.some((l) => l.taxRate === undefined)) return null;
-  return cartVatMoney(
-    lines.map((l) => ({ unitPrice: l.unitPrice, quantity: l.quantity, taxRate: l.taxRate ?? 0 })),
+  lineDiscounts?: ReadonlyArray<string | number>,
+): { net: number; gross: number | null } {
+  const known = lines.every((l) => l.taxRate !== undefined);
+  const vat = cartVatMoney(
+    lines.map((l) => ({ unitPrice: l.unitPrice, quantity: l.quantity, taxRate: known ? l.taxRate! : 0 })),
     discount,
-  ).grandTotalGross;
+    lineDiscounts,
+  );
+  return { net: vat.grandTotalNet, gross: known ? vat.grandTotalGross : null };
 }

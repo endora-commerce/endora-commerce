@@ -134,7 +134,7 @@
   "settingLabels.pwa.icon_asset_id.name": "Ikona aplikacji",
   "settingLabels.pwa.icon_asset_id.description": "Źródłowa ikona z biblioteki zasobów. Pusta: wbudowane ikony zastępcze.",
   "settingLabels.pwa.caching_enabled.name": "Buforowanie plików statycznych włączone",
-  "settingLabels.pwa.caching_enabled.description": "Service worker buforuje pliki statyczne dla szybszych wizyt i trybu offline.",
+  "settingLabels.pwa.caching_enabled.description": "Przeglądarka przechowuje pliki statyczne, by kolejne wizyty były szybsze, oraz strony oglądane bez logowania na czas braku połączenia.",
   "settingLabels.pwa.push_enabled.name": "Powiadomienia push włączone",
   "settingLabels.pwa.push_enabled.description": "Sklep oferuje powiadomienia push i dostarcza je na subskrybowane urządzenia.",
   "settingLabels.pwa.push_order_status_enabled.name": "Push przy zmianie statusu zamówienia",

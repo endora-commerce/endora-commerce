@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react';
+import type { DisplayMode } from '@endora-commerce/contracts';
 import { formatMoney } from '../lib/i18n/money';
+import { BaseSalePriceBlock } from './pricing/BaseSalePriceBlock';
 import { LocalizedAnchor } from '../lib/i18n/localized-link';
 
 /**
@@ -38,6 +40,10 @@ export interface VariantPickerProps {
   productSlug: string;
   /** Feature 160 — the locale prices are formatted in. */
   locale?: string;
+  /** How this page shows the product's price; the selected variant's price follows it when it is gross. */
+  displayMode?: DisplayMode | undefined;
+  /** The product's VAT rate, which its variants share; `null`: no gross, and the price is labelled net. */
+  vatRate?: number | null;
   variants: Variant[];
   /** SKU of the variant currently chosen (e.g. from `?variant=...`). */
   selectedSku?: string | null;
@@ -54,6 +60,8 @@ export interface VariantPickerProps {
 export function VariantPicker({
   productSlug,
   locale = 'pl-PL',
+  displayMode,
+  vatRate = null,
   variants,
   selectedSku,
   labels,
@@ -90,7 +98,11 @@ export function VariantPicker({
                 <span className="text-[0.875rem] text-muted">
                   {labels.sku}: <code>{v.sku}</code>
                 </span>
-                {v.price ? (
+                {v.price && displayMode === 'gross_only' ? (
+                  <div data-testid={`variant-price-${v.sku}`}>
+                    <BaseSalePriceBlock basePrice={v.price} displayMode={displayMode} locale={locale} vatRate={vatRate} variant="card" />
+                  </div>
+                ) : v.price ? (
                   <span data-testid={`variant-price-${v.sku}`} className="font-mono text-[0.875rem] font-semibold">
                     {formatMoney(Number(v.price.amount), v.price.currency, locale, { unitPrice: true })}
                   </span>

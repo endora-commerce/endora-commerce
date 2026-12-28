@@ -14,6 +14,7 @@ import {
   clearProductReviews,
   insertAuthorWrite,
   insertReport,
+  insertRequest,
   insertReview,
   readRows,
   type ReviewAuthor,
@@ -130,6 +131,8 @@ describe('product_reviews — erasure and maintenance', () => {
     const otherReport = await insertReport(h, kept, { customerAccountId: randomUUID(), organizationId });
     await insertAuthorWrite(h, leaving.customerAccountId);
     const otherWrite = await insertAuthorWrite(h, staying.customerAccountId);
+    await insertRequest(h, leaving);
+    const otherRequest = await insertRequest(h, staying);
     const summaries = h.container.resolve<RatingSummaryService>('productReviewsRatingSummaryService');
     await withSystemScope('product_reviews test: count', () =>
       h.em().fork().transactional((em) => summaries.recomputeProduct(em as never, productId)),
@@ -152,12 +155,13 @@ describe('product_reviews — erasure and maintenance', () => {
     expect((await readRows(h, `select "id" from "product_review_author_writes"`)).map((row) => row['id'])).toEqual([
       otherWrite,
     ]);
+    expect((await readRows(h, `select "id" from "product_review_requests"`)).map((row) => row['id'])).toEqual([otherRequest]);
     expect(countedBefore).toHaveLength(1);
     expect(await counted()).toEqual(countedBefore);
     expect(revalidate.mock.calls).toEqual([[[PRODUCT_REVIEWS_STOREFRONT_CACHE_TAGS.product(productId)]]]);
 
     const entries = await audited(ERASE, from);
-    expect(entries.map((entry) => [entry.stateBefore ?? null, entry.stateAfter])).toEqual([[null, { reviews: 1, reports: 1 }]]);
+    expect(entries.map((entry) => [entry.stateBefore ?? null, entry.stateAfter])).toEqual([[null, { reviews: 1, reports: 1, requests: 1 }]]);
     expect(JSON.stringify(entries)).not.toContain(leaving.customerAccountId);
     expectNoAuditValues(entries as never, [
       'S470-TITLE',
@@ -205,14 +209,16 @@ describe('product_reviews — erasure and maintenance', () => {
     expect((await reviewRow(unknownReview))['display_name']).toBe('Unknown');
   });
 
-  it('reconciles an account that left only a report or only a rate-limit row', async () => {
-    const [reporter, writer] = [await account(true), await account(true)];
+  it('reconciles an account that left only a report, a rate-limit row or a review request', async () => {
+    const [reporter, writer, buyer] = [await account(true), await account(true), await account(true)];
+    await insertRequest(h, buyer);
     const reviewId = await insertReview(h, { productId: randomUUID(), author: null, overrides: { open_report_count: 1 } });
     await insertReport(h, reviewId, reporter);
     await insertAuthorWrite(h, writer.customerAccountId);
     await maintain();
     expect(await count('product_review_reports')).toBe(0);
     expect(await count('product_review_author_writes')).toBe(0);
+    expect(await count('product_review_requests')).toBe(0);
     expect((await reviewRow(reviewId))['open_report_count']).toBe(0);
   });
 
@@ -247,6 +253,14 @@ describe('product_reviews — erasure and maintenance', () => {
     await insertAuthorWrite(h, randomUUID(), ago(1.1));
     const youngWrite = await insertAuthorWrite(h, randomUUID(), ago(0.9));
 
+    const request = (overrides: Record<string, unknown>) =>
+      insertRequest(h, { customerAccountId: randomUUID(), organizationId, overrides });
+    await request({ status: 'sent', sent_at: ago(181), updated_at: ago(181) });
+    await request({ status: 'skipped', skip_reason: 'late', updated_at: ago(181) });
+    const youngRequest = await request({ status: 'cancelled', skip_reason: 'order_cancelled', updated_at: ago(179) });
+    // Closed long ago or not, one that is still scheduled is the sweep's.
+    const openRequest = await request({ created_at: ago(400), updated_at: ago(400) });
+
     await maintain(now);
 
     expect(await reviewRow(oldRejection)).toMatchObject({ internal_note: null, rejection_reason: 'spam' });
@@ -259,8 +273,9 @@ describe('product_reviews — erasure and maintenance', () => {
     const ids = async (table: string) => (await readRows(h, `select "id" from "${table}"`)).map((row) => row['id']).sort();
     expect(await ids('product_review_reports')).toEqual([youngReport, openReport].sort());
     expect(await ids('product_review_author_writes')).toEqual([youngWrite]);
+    expect(await ids('product_review_requests')).toEqual([youngRequest, openRequest].sort());
     const prune = () => audited('product_review.retention_prune', from);
-    expect((await prune()).map((entry) => entry.stateAfter)).toEqual([{ reports: 2, internalNotes: 1, authorWrites: 1 }]);
+    expect((await prune()).map((entry) => entry.stateAfter)).toEqual([{ reports: 2, internalNotes: 1, authorWrites: 1, requests: 2 }]);
     expectNoAuditValues((await prune()) as never, ['S470-NOTE']);
 
     await maintain(now);

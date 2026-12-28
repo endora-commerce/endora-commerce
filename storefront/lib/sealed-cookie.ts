@@ -1,5 +1,5 @@
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'node:crypto';
-import { weakSecretReason } from '@endora-commerce/contracts';
+import { COOKIE_SECRET_VARIABLE, assertCookieSecretUsable } from './cookie-secret';
 
 /**
  * Sealing for a cookie that has to carry a secret between two requests.
@@ -36,37 +36,23 @@ import { weakSecretReason } from '@endora-commerce/contracts';
  * whose shop does not use second-factor enrolment keeps serving while its
  * operator sets the key. The refusal reads like the backend's boot check
  * (`weakSecretReason`, the same rule) and names the variable and how to
- * generate one. Outside production a fixed development key is used when it is
+ * generate one. Since issue #3248 a server action checks the key before it asks
+ * the backend for anything, and the serving process warns at start
+ * (`cookie-secret.ts`). Outside production a fixed development key is used when it is
  * unset, so `next dev` and the test suites need nothing.
  */
 
 const VERSION = 'v1';
 const INFO = 'endora-storefront/sealed-cookie/v1';
-const KEY_VARIABLE = 'STOREFRONT_COOKIE_SECRET';
 const DEVELOPMENT_KEY_MATERIAL = 'endora-storefront-development-only-cookie-key';
 
 function keyMaterial(): string {
-  const configured = process.env[KEY_VARIABLE];
+  const configured = process.env[COOKIE_SECRET_VARIABLE];
   if (process.env['NODE_ENV'] !== 'production') {
     return configured !== undefined && configured !== '' ? configured : DEVELOPMENT_KEY_MATERIAL;
   }
-  // The sentences are the backend boot check's (`production-secrets.ts`), so
-  // an operator reads one message pattern for every weak key.
-  const reason = weakSecretReason(configured);
-  if (reason !== null) {
-    throw new Error(
-      `Refusing to start with NODE_ENV=production: ${KEY_VARIABLE} ${
-        reason === 'unset'
-          ? 'is not set.'
-          : reason === 'placeholder'
-            ? 'is still a placeholder (it starts with "change-me").'
-            : 'is shorter than 32 bytes.'
-      } ` +
-        'The storefront seals second-factor enrolment cookies with it, so no enrolment can start until it is set. ' +
-        'A placeholder or a short value is a key somebody else can have. ' +
-        `Generate one with \`openssl rand -hex 32\` and set ${KEY_VARIABLE} in the environment this storefront reads.`,
-    );
-  }
+  // The rule and its sentences live in `cookie-secret.ts`, which the start-up warning shares.
+  assertCookieSecretUsable();
   return configured as string;
 }
 

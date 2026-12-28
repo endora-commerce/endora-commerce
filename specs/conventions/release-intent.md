@@ -221,7 +221,7 @@ is what made the paragraph above wrong twice.
 **The release page and the Discord post are keyed on that tag, and on nothing earlier.**
 `.github/workflows/release.yml` runs on a pushed `vX.Y.Z` tag and does two things in one job:
 `backend/scripts/release-notes.ts` assembles the notes from the per-package `CHANGELOG.md`
-sections the previous `v*` tag did not have — deduplicated by changeset id, because one changeset
+sections the previous `v*` tag did not have — deduplicated by id and text, because one changeset
 lands in every package it names, so 73 changelogs carry some 50 changes — and
 `gh release create --verify-tag` publishes them as the GitHub Release, the summary as the
 description and the full per-package text as an asset (one release is ~470 kB of changelog

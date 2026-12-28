@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { BillingTaxIdInput } from './BillingTaxIdInput';
 import type { AddressSummary } from '../../lib/api/organization';
 import { PayerBillingSection, useCheckoutPayer } from './CheckoutPayer';
 import { useTranslator } from '../../lib/i18n/translation-overrides';
@@ -107,7 +108,7 @@ function NewAddressFields({
         name={`${prefix}_country`}
         required={required}
         defaultValue=""
-        aria-label={t('checkout.address.country')}
+        aria-label={t('account.addresses.add.country')}
         className={SELECT_CLASS}
       >
         <option value="" disabled>
@@ -122,7 +123,6 @@ function NewAddressFields({
       <input
         name={`${prefix}_phone`}
         placeholder={t('checkout.address.phone')}
-        required={required}
         inputMode="tel"
         autoComplete="tel"
         className={FIELD_CLASS}
@@ -236,8 +236,10 @@ export function AddressSection({
                 autoComplete="organization"
                 className={FIELD_CLASS}
               />
-              <input
-                name="billingTaxId"
+              <BillingTaxIdInput
+                deliveryAddresses={deliveryAddresses}
+                billingAddresses={billingAddresses}
+                message={t('checkout.address.taxIdChecksum')}
                 placeholder={t('checkout.address.taxId')}
                 aria-label={t('checkout.address.taxId')}
                 required
@@ -266,8 +268,11 @@ export function AddressSection({
             maxLength={255}
             className={FIELD_CLASS}
           />
-          <input
-            name="billingTaxId"
+          <BillingTaxIdInput
+            organizationTaxId={organizationTaxId}
+            deliveryAddresses={deliveryAddresses}
+            billingAddresses={billingAddresses}
+            message={t('checkout.address.taxIdChecksum')}
             placeholder={t('checkout.address.taxId')}
             defaultValue={organizationTaxId ?? ''}
             maxLength={32}

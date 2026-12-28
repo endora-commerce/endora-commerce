@@ -84,6 +84,7 @@ function build(): Harness {
         contributions.push(type.code);
       },
     }),
+    settingWriteValidatorRegistry: asValue({ register: (): void => {} }),
   });
 
   return { ctx, sink, reconciles: () => reconciles, contributions: () => contributions };

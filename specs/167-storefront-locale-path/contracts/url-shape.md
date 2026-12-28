@@ -56,7 +56,7 @@ Response headers:
 
 - 307 from rows 3 and 4: `Vary: Accept-Language, Cookie`, `Cache-Control: private, no-store`
   (OR-11).
-- 308: `Cache-Control: public, max-age=3600` (bounded — the setting can be flipped, research R-5).
+- 308: `Cache-Control: private, no-store` (the setting can be flipped, research R-5; issue #3050).
 - Every response keeps the channel's `X-Robots-Tag` (144) as today.
 
 A render forwards, on the **request** headers (written or deleted on every request — FR-018):

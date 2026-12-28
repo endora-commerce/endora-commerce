@@ -163,6 +163,51 @@ export const manifest = defineModuleManifest({
       reason:
         'Spec 213 — a URL redirects import is `url_redirects`\' Command and audit entry (`url_redirect.import`), with its undo on that module\'s Imports screen. With the module off the entity is not offered, so the operator never reaches the gate.',
     },
+    {
+      moduleId: 'product_reviews',
+      name: 'productReviewImportPort',
+      kind: 'degrades-without',
+      whenAbsent:
+        'The import/export centre stops offering the Product reviews entity; every other entity is unaffected.',
+      reason:
+        'Spec 215 — the reviews file is read and written by `product_reviews`: its rules, its Command `product_review.import`, its rating summaries. With the module off the entity is not offered, so the operator never reaches the gate.',
+    },
+    {
+      moduleId: 'filter_landing_pages',
+      name: 'filterLandingPageReadPort',
+      kind: 'degrades-without',
+      whenAbsent:
+        'The import/export centre stops offering the filter landing pages entity; every other entity is unaffected.',
+      reason:
+        'Spec 218 — the landing pages export pages through `filter_landing_pages`\' published read port. With the module off the entity is withdrawn from the offered list, and its slug answers the 404 of an unknown one.',
+    },
+    {
+      moduleId: 'filter_landing_pages',
+      name: 'filterLandingPageCommandPort',
+      kind: 'degrades-without',
+      whenAbsent:
+        'The import/export centre stops offering the filter landing pages entity; every other entity is unaffected.',
+      reason:
+        'Spec 218 — a landing pages import is `filter_landing_pages`\' Command and audit entry (`filter_landing_page.import`). With the module off the entity is not offered, so the operator never reaches the gate.',
+    },
+    {
+      moduleId: 'seo',
+      name: 'seoMetaOverrideReadPort',
+      kind: 'degrades-without',
+      whenAbsent:
+        'The import/export centre stops offering the SEO metadata entity; every other entity is unaffected.',
+      reason:
+        'Spec 216 — the SEO metadata export pages through `seo`\'s published read port. With the module off the entity is withdrawn from the offered list, and its slug answers the 404 of an unknown one.',
+    },
+    {
+      moduleId: 'seo',
+      name: 'seoMetaOverrideCommandPort',
+      kind: 'degrades-without',
+      whenAbsent:
+        'The centre stops offering the SEO metadata import, and refuses a products file with SEO columns when its profile allows them; every other entity is unaffected.',
+      reason:
+        'Spec 216 — an SEO metadata import is `seo`\'s Command and audit entry (`seo_meta_override.import`), with its undo among that module\'s recent imports. With the module off the entity is not offered, so the operator never reaches the gate.',
+    },
   ],
   settings: {
     moduleCode: 'import_export',
@@ -190,6 +235,9 @@ export const manifest = defineModuleManifest({
     { code: 'IMPORT_PROFILE_NAME_TAKEN' },
     { code: 'IMPORT_PROFILE_NOT_FOUND' },
     { code: 'IMPORT_PROFILE_REQUIRED' },
+    // Spec 216 — the products export's SEO columns would take it past 500 columns
+    // (`details: { columns, limit }`, which fill the sentence).
+    { code: 'IMPORT_EXPORT_TOO_MANY_COLUMNS' },
   ],
   actions: [
     {
@@ -215,7 +263,8 @@ export const manifest = defineModuleManifest({
       requiredPermission: 'catalog:write',
       entryApiRoute: '/api/v1/admin/import-export/entities',
       // Feature 174 — the Import profiles section lives on this screen (no route of its own).
-      keywords: ['import', 'export', 'center', 'profile', 'mapping'],
+      // Spec 216 (FR-051) — the SEO metadata sheet is imported and exported here.
+      keywords: ['import', 'export', 'center', 'profile', 'mapping', 'seo import', 'seo export', 'meta'],
       keywordsKey: 'actions.openCenter.keywords',
       weight: 220,
     },

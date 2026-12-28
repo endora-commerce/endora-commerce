@@ -35,6 +35,8 @@ export interface CouponActionState {
   /** The code the input shows after the action: the one entered, or none once removed. */
   code: string;
   message: string | null;
+  /** Advances only when the action changes the cart. */
+  cartRevision?: number;
 }
 
 export type CouponAction = (
@@ -48,6 +50,10 @@ interface CouponContextValue {
 }
 
 const CouponContext = createContext<CouponContextValue>({ state: null, pending: false });
+
+export function useCheckoutCoupon(): CouponContextValue {
+  return useContext(CouponContext);
+}
 
 /**
  * Holds the coupon action's state for the `CouponField` inside `children`, and renders the

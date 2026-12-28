@@ -22,8 +22,8 @@ import { withSystemScope } from '@endora-commerce/platform/tenancy';
  * cannot both announce it, and a refused entry gives the claim back.
  *
  * **What it says.** The product's name, the channel's name and the date of the oldest review in the
- * queue — never a text of the review, nor whose it is. No link: the moderation screen does not exist
- * yet (PR B4).
+ * queue — never a text of the review, nor whose it is. It links the moderation queue,
+ * `/product-reviews`, which opens on the reviews waiting.
  *
  * **Scope.** The queue is every organisation's and the entry is for every administrator, so the run
  * widens to the system scope under a named reason; the subscriber may run in the author's request.
@@ -31,6 +31,8 @@ import { withSystemScope } from '@endora-commerce/platform/tenancy';
 
 export const PRODUCT_REVIEW_NOTIFY_PENDING_ACTION = 'product_review.notify_pending';
 export const PRODUCT_REVIEWS_PENDING_NOTIFICATION_KIND = 'product_reviews.pending';
+/** The admin screen the entry opens: the moderation queue (`src/admin/index.ts`). */
+export const PRODUCT_REVIEWS_QUEUE_PATH = '/product-reviews';
 export const PRODUCT_REVIEWS_PENDING_SCOPE_REASON = 'product_reviews: tell the administrators of a review waiting for moderation';
 
 const SOURCE_MODULE_ID = 'product_reviews';
@@ -167,7 +169,8 @@ export function createPendingNotifier(deps: PendingNotifierDeps): PendingNotifie
               subjectType: 'product_review',
               subjectId: review.reviewId,
               ...pendingNotificationText({ ...names, oldest }),
-              linkPath: null,
+              // The queue, not the review: the queue is what the entry asks the operator to work.
+              linkPath: PRODUCT_REVIEWS_QUEUE_PATH,
               sourceModuleId: SOURCE_MODULE_ID,
             };
             deps.adminNotifications().recordWithin(tx, input);

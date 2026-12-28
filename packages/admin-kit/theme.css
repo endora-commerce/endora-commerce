@@ -1534,19 +1534,23 @@ body,
     to { opacity: 1; transform: scale(1); }
   }
   .b2b-palette { animation-name: b2b-pop-in-mobile; }
+  /* Issue #3232 — `minmax(0, 1fr)`, not `1fr`: a `1fr` track is never narrower
+     than its content, so one wide table stretched the column, and the form that
+     shares it, past the screen, where the page clips it. `!important` leaves a
+     screen no way to correct that itself. */
   .b2b-main .grid,
   .b2b-main [class*="grid-cols"]:not([class*="md:"]):not([class*="lg:"]) {
-    grid-template-columns: 1fr !important;
+    grid-template-columns: minmax(0, 1fr) !important;
   }
   .b2b-kpi-grid {
     display: grid !important;
-    grid-template-columns: 1fr 1fr !important;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) !important;
   }
   .b2b-home-dashboard-grid {
-    grid-template-columns: 1fr !important;
+    grid-template-columns: minmax(0, 1fr) !important;
   }
   .b2b-grid--cols-2 {
-    grid-template-columns: 1fr !important;
+    grid-template-columns: minmax(0, 1fr) !important;
   }
   .b2b-impersonation-slot {
     flex-shrink: 0;

@@ -175,6 +175,8 @@ export interface ComposeEmailBlocksInput {
   readonly declared: readonly DeclaredEmailBlock[];
   readonly renderers: EmailBlockRenderers;
   readonly owners: Readonly<Record<string, string>>;
+  /** A declared block's name in its module's bundle; `undefined` keeps the config's own label. */
+  readonly labelOf?: (entry: DeclaredEmailBlock) => string | undefined;
   /** The neutral preview's one sentence, already translated. */
   readonly previewSentence: string;
   readonly language: string;
@@ -243,6 +245,10 @@ export function composeEmailBlocks(input: ComposeEmailBlocksInput): ComposedEmai
     components[entry.name] = editorConfigFromDescriptor(entry, {
       render: neutralBlockPreview(entry.name, input.previewSentence) as never,
     });
+  }
+  for (const entry of input.declared) {
+    const label = input.labelOf?.(entry);
+    if (label !== undefined) components[entry.name] = { ...components[entry.name], label } as ComponentConfig;
   }
   return { components, blockRenderers };
 }

@@ -49,6 +49,15 @@ describe('submitContactForm', () => {
     expect(headers['x-forwarded-for']).toBe('203.0.113.7');
   });
 
+  it('sends the session it is given, and none otherwise', async () => {
+    fetchMock.mockImplementation(async () => answer(200, { data: { status: 'sent' } }));
+    const { submitContactForm } = await import('../../lib/api/contact-form');
+    await submitContactForm({ submission: SUBMISSION, channelCode: 'vip', sessionCookie: 'sess-1' });
+    await submitContactForm({ submission: SUBMISSION, channelCode: 'b2c' });
+    const cookies = (fetchMock.mock.calls as [string, RequestInit][]).map(([, init]) => (init.headers as Record<string, string>)['Cookie']);
+    expect(cookies).toEqual(['b2b_session=sess-1', undefined]);
+  });
+
   it('sends no forwarded address when the request carried none', async () => {
     fetchMock.mockResolvedValue(answer(200, { data: { status: 'sent' } }));
     const { submitContactForm } = await import('../../lib/api/contact-form');

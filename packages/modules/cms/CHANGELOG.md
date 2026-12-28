@@ -1,5 +1,263 @@
 # @endora-commerce/mod-cms
 
+## 0.117.0
+
+### Minor Changes
+
+- 15958b1: `SitemapSource` gains the optional `entitiesAtPaths(channel, items)`: which of the source's entities holds each (language, logical path) on the channel, as its current address (`live`) or as a former key its owner still redirects (`former`), keyed by `addressClassKey`. It applies no availability and no audience. A source that does not implement it is unaffected; its paths stay unverified. The built-in `products`, `categories` and `cms` sources implement it over the same lookups their URL address sources already run for `classifyPaths`.
+
+  SEO now checks a path canonical override against these sources every time it is evaluated. A path that is a page's current address on that channel and language is evaluated as that page, with every reason that can make it inactive. A path that is a former key reports that the target redirects. A path that no page holds stays active and unverified. Whether a path is the page's own address is now compared as the storefront router compares paths: letter case, trailing slash, percent-encoding and the default language's prefix are ignored. The stored path is never rewritten.
+
+  The editors' status list can name the page a path resolves to. When a product, category or CMS page changes, the storefront's cached directives of every page that names it by identity are dropped at once; a change of a product's own SEO fields also drops its own.
+
+- f98cfe2: **Breaking.** Every sales channel gets a sitemap index with files of about 10,000 addresses, built in the background and stored, in place of one document built in a request.
+
+  **Breaking for custom storefronts: `GET /api/v1/catalog/sitemap.xml` answers another document.** It answered a `<urlset>` with every page; it now answers a `<sitemapindex>` that names files at the storefront's own address, such as `https://shop.example.com/sitemap-products-1.xml`. A storefront that proxies this route must also serve those files, from `GET /api/v1/storefront/seo/sitemap/files/:name`. The index does not name the file of the storefront's fixed pages: a storefront that wants it builds its index from `GET /api/v1/storefront/seo/sitemap` and serves the file from `GET /api/v1/storefront/seo/sitemap/pages?path=/&path=/catalog`. The route answers `404` for a channel that advertises no sitemap (closed to anonymous visitors, inactive, `NOINDEX`, or without a storefront address) and `503 SITEMAP_NOT_BUILT` with `Retry-After` until the first build. It answers on a channel closed to anonymous visitors as well, with that `404`.
+
+  - **`@endora-commerce/contracts`**: `SitemapSource`, `SeoSitemapSourceRegistry`, `createSitemapChangeRelay` and the shapes they use, through which a module adds a type of page to the sitemap; an optional `SitemapSource.seoEntityType` names the SEO entity type its pages have. The schemas of the storefront and administrator sitemap reads. The storefront crawler-files response gains `sitemapUrl`, `null` when the channel advertises no sitemap. New error code `SITEMAP_NOT_BUILT`.
+  - **`@endora-commerce/mod-seo`**: the registry `seoSitemapSourceRegistry`, the three storefront routes above, and administrator reads with the state of each channel's build, its last failure and its files. `POST /api/v1/admin/seo/sitemap/:channelCode/regenerate` answers `202` when the rebuild is queued. `SeoMetaOverride` is joined by `SitemapChannelState`, `SitemapFile` and `SitemapChannelHostCheck`; `SitemapCache` is removed and its table dropped, its content being derived. `sitemapOptions` keeps `baseUrl`, at which a sitemap is no longer advertised, and `staleAfterMs`, which now applies only without a queue. `bullmq` and `ioredis` are new peer dependencies.
+  - **`@endora-commerce/mod-seo` works without `cms`.** It no longer declares `cms` among its dependencies: with `cms` off, the sitemap leaves CMS pages out and the metadata of a CMS page answers `404`.
+  - **`@endora-commerce/mod-catalog`, `@endora-commerce/mod-cms`**: contribute the `products`, `categories` and `cms` sources. A channel's sitemap lists the categories assigned to it, or every category when none is assigned.
+  - **`@endora-commerce/mod-product-feeds`**: comments only.
+
+- b65fdbf: `filter_landing_pages` has an admin surface: a list at `/filter-landing-pages` under the catalogue, filtered by channel, category, state, activity and a missing language, and an editor that picks the channel, the category and the filter values, writes one version per channel language, checks the page live (addresses, approximate product counts, warnings, refusals placed under their fields) and saves once. Two palette actions open the list and a new page. A save refusal carries its input's path in `details.field`, and a live check with no offered language reads no category subtree.
+
+  `@endora-commerce/contracts` adds the admin zone `filter_landing_page.content.editor` and its props, `FilterLandingPageContentEditorZoneProps`. `@endora-commerce/mod-cms` fills that zone with its Page Builder canvas, gated on `cms.read`, as it does for category and product content. Opening a document stored by an earlier builder no longer counts as an edit there: the defaults the canvas adds while it loads are kept from the host until something is edited.
+
+- 6f0a2f9: **Breaking.** `CmsPageReadPort` gains the required method `listBySlugs(slugs)`. An implementation or a test double of that port outside this repository no longer compiles until it has the method; a caller needs no change.
+
+  The SEO metadata sheet of categories and CMS pages, inside `seo` (`specs/216-seo-metadata-import-export/`, PR-3).
+
+  - `@endora-commerce/contracts`: a new port, `seoMetaOverrideCommandPort` (`SeoMetaOverrideCommandPort.importOverrides(rows, { dryRun, fileName?, source? })`). It writes the title, description and Open Graph overrides of categories and CMS pages in one audited Command, `seo_meta_override.import`, or with `dryRun` answers the same report without a write. A row names its page by id or key and its language; its cells are `set` or `inherit`, keyed by a column of `SEO_META_SHEET_VALUE_COLUMNS`. A refused row or cell is in the report (`SeoMetaImportReport`, rows counted from 0) and the rest applies. More than `SEO_META_SHEET_ROWS_MAX` (50 000) rows is `400 VALIDATION_FAILED`.
+  - `@endora-commerce/contracts`: `CmsPageReadPort` gains `listBySlugs(slugs)`, every existing page whose own slug is one of these.
+  - `@endora-commerce/mod-seo`: `GET /api/v1/admin/seo/meta-imports` lists the 20 most recent imports, with who imported and the counts. `POST /api/v1/admin/seo/meta-imports/:id/revert` undoes one: every override goes back to its whole state before the import, except one changed since, which stays and is listed. An import already undone, or no longer among the 20 most recent, answers `409 SEO_META_IMPORT_NOT_REVERTIBLE`. Both routes need `catalog:write`.
+  - `@endora-commerce/mod-seo`: an import and its undo emit `SEO_META_CHANGED_EVENT` for the pages they changed, as the SEO editor's save does, so the storefront drops its copies.
+  - `@endora-commerce/mod-seo`: a migration adds two tables, `seo_meta_imports` and `seo_meta_import_items`. No existing table changes.
+  - `@endora-commerce/mod-seo`: a new `degrades-without` edge on `admin_users`. While it is off, the list of imports shows no administrator name.
+
+- 6dc6599: `GET /api/v1/cms/pages/by-channel` takes an optional `slugs`, a comma-separated list of at most 20 slugs, and then answers only the published pages that have one of them on the channel or in one of their languages. Without it the answer is unchanged. `@endora-commerce/contracts` exports `cmsPageIndexQuerySchema`, `CmsPageIndexQuery` and `CMS_PAGE_INDEX_SLUGS_MAX`.
+
+  The reference storefront's footer reads its information pages this way. The module's documentation names the seven slugs it looks for (`reklamacje`, `dostawa`, `certyfikaty`, `pomoc`, `regulamin`, `polityka-prywatnosci`, `cookies`), so an operator can publish a page there on purpose.
+
+### Patch Changes
+
+- 5651d98: `catalog`, `cms` and `blog` contribute their storefront addresses to `url_redirects`' `urlAddressSourceRegistry`, so a redirect rule can name a product, a CMS page, a blog post or a blog category as its target and follow it when its address changes.
+
+  - `@endora-commerce/mod-catalog`: the `product` source. It answers a product's address per channel and language, whether anonymous visitors may see it, and, for one signed-in customer, the address when that customer may open the product page. It recompiles on `product.created.v1`, `product.updated.v1`, `product.archived.v1` and `product.deleted.v1`.
+  - `@endora-commerce/mod-cms`: the `cms_page` source, for published pages per channel and served language. It recompiles on `cms.content_changed.v1`.
+  - `@endora-commerce/mod-blog`: the `blog_post` and `blog_category` sources, under the channel's blog address prefix, with former keys from `blog_url_redirects`.
+
+  Each registration is a contribution made at boot, so a module works the same with `url_redirects` switched off.
+
+- 517ddeb: Every CMS page write now names its pages by id on `cms.content_changed.v1` (`pageIds`). Create and duplicate name the new page, and a content save names the page. A publish, archive, unarchive, update or delete names the page and its descendants. The `cms_page` address source reads them back through `changedIds`. It answers no page for a block, template, hook or assets change, the named pages for a page change, and every page for a page change without ids. So, after an edit, URL redirects re-checks only the pages it may have moved.
+- b138a49: The `cms_page` address source tracks moves: it declares `tracksMoves`, and answers `addressesOf(ids, { includeDependents })` and `listAddresses(channelId, cursor, limit)`. `addressesOf` gives a page's current address in every channel and served language, and with `includeDependents` also those of the child pages whose address includes the parent's. `listAddresses` pages through a channel's served pages in id order and always answers whole pages, so `url_redirects` can leave an automatic redirect when a page's slug or parent changes.
+- 648a6cb: Module pages (English and Polish) describe how they meet the URL redirects module.
+
+  - `mod-cms`: renaming or moving a page now leaves an automatic permanent redirect from its old address, and from each nested page that moved with it, while URL redirects is on.
+  - `mod-catalog`: a category slug change leaves no redirect, and a URL redirects rule keeps the old address working; a URL redirects rule on a product's old address answers before the product's own redirect, and the two are switched separately.
+  - `mod-seo`: the product and blog redirects follow `seo`'s switch and the URL redirects rules do not; the two switches are independent.
+  - `mod-sales-channels`: how the default-language prefix switch affects a URL redirects rule with and without a language.
+
+- c05a398: The URL redirects rule list and the single rule read name an entity target — a product, a CMS page, a blog post or a blog category — for an administrator who may see it.
+
+  - `@endora-commerce/contracts`: `UrlAddressSource` gains the optional `labels(ids, viewer, languageCode)`, answering the entities' names (never an address) for the ids the administrator may see under the owner's own admin read rule, the same rule as `visibleToAdmin`. `parseUrlAddressSource` refuses a `labels` that is not a method. Additive: a source without it keeps working, and its type has no `targetLabel`.
+  - `@endora-commerce/mod-url-redirects`: `targetLabel` on a row of `GET /api/v1/admin/url-redirects/rules` (rule rows and read-only former-key rows) and on `GET /rules/:id` is the entity's name from its owner, asked once per entity type on a page (in chunks of at most 100 ids). The language asked for is the rule's language for a single read, and the list's `languageCode` filter for a page; otherwise the default language of the channel, else of the system-default channel. It is absent when the owner is switched off, its source supplies no names, or the entity is hidden from the caller or missing. `resolvedTarget` is unchanged. In the admin, the rule list shows the name above the target's address, and the rule form shows a stored blog post or category in its search picker by that name rather than empty.
+  - `@endora-commerce/mod-catalog`: the `product` source names a product by its Global name, and answers a product visible, named or resolved from its SKU only to an administrator with `catalog:read` who sees it under the product visibility rules.
+  - `@endora-commerce/mod-cms`: the `cms_page` source names a page in the language asked for (else its own name), and answers a page visible, named or resolved from its slug only to an administrator with `cms.read`. The module now declares `admin_roles` in its dependencies, whose `permissionService` answers that; `admin_roles` cannot be switched off.
+  - `@endora-commerce/mod-blog`: the `blog_post` and `blog_category` sources name an entity in the language asked for (else a name it has, else its slug), and answer it visible, named or resolved from its slug only to an administrator with `blog.read`.
+
+  Since the three sources answer `visibleToAdmin` and `resolveKeys` by those permissions, a URL redirects import naming a product, a CMS page or a blog entity by id or business key is refused, as for an entity that does not exist, for an administrator without the owner's read permission; and the export leaves out, for that administrator, the rules and kept former keys pointing at such a target.
+
+- beae4b4: The documentation describes the sitemap index as it ships, in English and Polish.
+
+  - **`@endora-commerce/mod-seo`** — the SEO page describes the index and its files, their names and limits, what is listed per type and where each type's `lastmod` comes from, the channels without a sitemap, the cache headers, the storefront host check and the `x-sitemap-request-host` header, `robots.txt` and `llms.txt`, the custom-storefront routes, the log events behind the SEO screen's messages, and contributing a sitemap source. Its off-state section warns that switching SEO off withdraws every channel's sitemap and the `Sitemap:` line in `robots.txt`. The `llms.txt` example no longer lists the search page.
+  - **`@endora-commerce/mod-catalog`** — the product detail's `paths.xDefault`, and when it is `null`.
+  - **`@endora-commerce/mod-cms`** — switching CMS off keeps the sitemap, without CMS pages.
+  - **`@endora-commerce/mod-sales-channels`** — the _Storefront URL_ setting, and that a channel without a storefront address advertises no sitemap.
+  - **`@endora-commerce/mod-url-redirects`** — the sitemap files among the addresses a rule may not use, and one backend sitemap in place of two.
+
+- bc2c4c7: The sitemap follows changes within two minutes: only the files that hold a changed page are rendered again, and only those whose content changed are written.
+
+  - **`@endora-commerce/mod-catalog`, `@endora-commerce/mod-cms`** report the changes of their products, categories and pages to the sitemap themselves, a bulk import and a changed home page included.
+  - **`@endora-commerce/mod-seo`** follows the storefront address, languages, default robots and redirect rules of a channel, and the modules switched on or off. The whole sitemap is still refreshed every 6 hours, which repairs a change that was missed.
+
+- e42de28: The filter landing page screens need no permission beyond `filter_landing_pages:read` and `filter_landing_pages:write`. The module answers the sales channels and the categories they offer from two reads of its own, `GET /api/v1/admin/filter-landing-pages/sales-channels` and `GET /api/v1/admin/filter-landing-pages/categories`, whose answers `@endora-commerce/contracts` describes. A version that the shop serves has an "Open in shop" link beside its address, built, as in the sitemap, on the channel's own storefront address or else on the instance's `STOREFRONT_BASE_URL`; with neither configured there is no link.
+
+  `@endora-commerce/mod-cms` mounts the category and landing page canvases through one shared component; both behave as before.
+
+- 14e1d0a: Opening a page, block, template, blog entry or the page content of a category or a product no longer reports unsaved changes when nothing was edited. Content stored by an earlier version gains the defaults it lacks when the page builder opens it, and that is no longer taken for an edit (#2961).
+- 3ec0362: The page editor opens where the page builder's font host is refused by the content policy or does not answer. It imported `@puckeditor/core/puck.css`, which begins with an `@import` from a third-party host: `rsms.me` in 0.23, `cdn.puck.run` in 0.24. When the browser refused it, the whole screen was replaced by "Unable to preload CSS". The editor now imports `@puckeditor/core/no-external.css`, the same rules without that line (#3069).
+- 54e30a6: The page editor's canvas shows a category chosen by a slug that the 0.117.0 upgrade replaced (#3087).
+- 1d10034: An administrator with permission to view CMS content but not to edit it now opens a CMS page read-only. The editor says why, every field and block is locked, and neither Save nor Publish is offered. Before, every field could be edited and only Save refused, after the work was done.
+- bd1a4d3: Words of the admin that were in English, or read wrongly, in a Polish shop:
+
+  - The page, e-mail and document builders show their own words (_Bloki_, _Struktura_, the preview widths, the tabs of the block settings, the actions on a block) in the admin's language, and the blocks of an e-mail carry the names their modules give them. _Heading_, _Outline_, _Page_, `legacy-side-bar` and `transactional_emails.EmailInsertTemplate` were shown.
+  - A row offers its column layout and _Add column_ in every admin language. Only an English admin had them.
+  - _Settings_ → the save button counts in words: _Zapisz 1 zmianę_, _Zapisz 2 zmiany_, _Zapisz 5 zmian_.
+  - The command palette names the settings of the feedback sent to Endora _Ustawienia opinii dla Endory_.
+  - Every country a shop starts with has a Polish name; 27 were listed in English in the checkout. An existing shop gets the missing names when it starts, and a name an operator entered stays.
+
+- f7cd762: The page editor's meta title, description and keywords take no more characters than a page can hold (180, 400 and 400). A longer text refused the whole save with "Request failed validation." in English and named no field.
+- 7978be2: The server and the worker can be started at the same moment on the first start after an upgrade. Both register the modules the release adds, and before this the slower one could stop with a duplicate key on `module_registrations_pkey`. The slower one now leaves the row it finds as it is and reads its state. The seed of the system CMS hooks is fixed the same way.
+- e758bcc: The module pages (`docs/seo.md` and `docs/cms/index.md`, English and Polish) describe what the storefront now does: a page in one language names no `hreflang` alternates, neither itself nor `x-default`, as its sitemap entry names none; a page names an Open Graph image only when its address is an `http(s)` address, and a product then takes its next image; a product page carries `og:url`; a category page always carries its own Open Graph title and address; the product's structured data leaves out an empty description and names its address and images; and `llms.txt` links the fixed pages under the default language's prefix when it has one.
+- Updated dependencies [52ff837]
+- Updated dependencies [82bf7f5]
+- Updated dependencies [9719001]
+- Updated dependencies [efa5304]
+- Updated dependencies [3cc73e1]
+- Updated dependencies [fcdd0fc]
+- Updated dependencies [9f3494e]
+- Updated dependencies [0793f77]
+- Updated dependencies [517ddeb]
+- Updated dependencies [b1cd0d5]
+- Updated dependencies [5beb916]
+- Updated dependencies [9435d99]
+- Updated dependencies [c0c2607]
+- Updated dependencies [6c3bd36]
+- Updated dependencies [334a426]
+- Updated dependencies [ed3136a]
+- Updated dependencies [8bc3c27]
+- Updated dependencies [5a0ebd4]
+- Updated dependencies [cdb5750]
+- Updated dependencies [c05a398]
+- Updated dependencies [544f9ef]
+- Updated dependencies [0192828]
+- Updated dependencies [8f69932]
+- Updated dependencies [ea3b990]
+- Updated dependencies [5651d98]
+- Updated dependencies [5beb916]
+- Updated dependencies [3bee2d4]
+- Updated dependencies [6da0df0]
+- Updated dependencies [d992447]
+- Updated dependencies [f4db2ce]
+- Updated dependencies [f4db2ce]
+- Updated dependencies [09e352b]
+- Updated dependencies [71cb327]
+- Updated dependencies [78b7002]
+- Updated dependencies [9192f49]
+- Updated dependencies [2d74e2e]
+- Updated dependencies [e559439]
+- Updated dependencies [1b36f88]
+- Updated dependencies [f4db2ce]
+- Updated dependencies [b76747f]
+- Updated dependencies [17115c6]
+- Updated dependencies [41b6e87]
+- Updated dependencies [6d8d995]
+- Updated dependencies [1a230ce]
+- Updated dependencies [005a6a2]
+- Updated dependencies [16f6eaa]
+- Updated dependencies [1a230ce]
+- Updated dependencies [3cac530]
+- Updated dependencies [4cab802]
+- Updated dependencies [7f4bfee]
+- Updated dependencies [15958b1]
+- Updated dependencies [3bf88ff]
+- Updated dependencies [20ae0f3]
+- Updated dependencies [a6cbea7]
+- Updated dependencies [f4367cd]
+- Updated dependencies [a0e2094]
+- Updated dependencies [8febbec]
+- Updated dependencies [3f045c4]
+- Updated dependencies [e2c26f5]
+- Updated dependencies [d915c7e]
+- Updated dependencies [b1d363e]
+- Updated dependencies [7c5bfd7]
+- Updated dependencies [29c025c]
+- Updated dependencies [928318b]
+- Updated dependencies [127fa65]
+- Updated dependencies [f98cfe2]
+- Updated dependencies [57bd7b6]
+- Updated dependencies [6c940fc]
+- Updated dependencies [9fa8af2]
+- Updated dependencies [f160c0a]
+- Updated dependencies [b65fdbf]
+- Updated dependencies [e42de28]
+- Updated dependencies [32cab32]
+- Updated dependencies [058e1fd]
+- Updated dependencies [00fed78]
+- Updated dependencies [62074c4]
+- Updated dependencies [5aa6ae0]
+- Updated dependencies [e1ed942]
+- Updated dependencies [5181a5a]
+- Updated dependencies [bed8a2e]
+- Updated dependencies [342e48a]
+- Updated dependencies [77e1d33]
+- Updated dependencies [52c8a1b]
+- Updated dependencies [cd58730]
+- Updated dependencies [c23145e]
+- Updated dependencies [09527c1]
+- Updated dependencies [572b331]
+- Updated dependencies [dd80c03]
+- Updated dependencies [02f3921]
+- Updated dependencies [76c7bfd]
+- Updated dependencies [4974914]
+- Updated dependencies [faf4824]
+- Updated dependencies [6f0a2f9]
+- Updated dependencies [55d9e7d]
+- Updated dependencies [738cd2a]
+- Updated dependencies [1b29a77]
+- Updated dependencies [0163748]
+- Updated dependencies [e3a5cd1]
+- Updated dependencies [c4331bf]
+- Updated dependencies [1eb9eaf]
+- Updated dependencies [d7985b1]
+- Updated dependencies [b478396]
+- Updated dependencies [bc7b1e9]
+- Updated dependencies [ca55f0e]
+- Updated dependencies [a6da94d]
+- Updated dependencies [3319453]
+- Updated dependencies [f0e033f]
+- Updated dependencies [e892dfc]
+- Updated dependencies [8976fb5]
+- Updated dependencies [28f1de2]
+- Updated dependencies [da5fb0a]
+- Updated dependencies [d7c6070]
+- Updated dependencies [5bb4750]
+- Updated dependencies [836f7f8]
+- Updated dependencies [3ec0362]
+- Updated dependencies [54e30a6]
+- Updated dependencies [54e30a6]
+- Updated dependencies [54e30a6]
+- Updated dependencies [c50ef90]
+- Updated dependencies [1e0ebbf]
+- Updated dependencies [63fb6f3]
+- Updated dependencies [94784cb]
+- Updated dependencies [0a34c8e]
+- Updated dependencies [240920c]
+- Updated dependencies [789e861]
+- Updated dependencies [bd1a4d3]
+- Updated dependencies [560ba33]
+- Updated dependencies [ccd56b9]
+- Updated dependencies [451f7a1]
+- Updated dependencies [451f7a1]
+- Updated dependencies [bd1a4d3]
+- Updated dependencies [6916ca9]
+- Updated dependencies [9af5fc7]
+- Updated dependencies [86bf545]
+- Updated dependencies [6dc6599]
+- Updated dependencies [923fd56]
+- Updated dependencies [32a4c01]
+- Updated dependencies [032910f]
+- Updated dependencies [ffdd547]
+- Updated dependencies [6c2c49f]
+- Updated dependencies [6c2c49f]
+- Updated dependencies [394b053]
+- Updated dependencies [9e4b05e]
+- Updated dependencies [bd7f4e8]
+- Updated dependencies [ecd6d55]
+- Updated dependencies [a1f84dc]
+- Updated dependencies [4640c93]
+- Updated dependencies [6cdd229]
+- Updated dependencies [7978be2]
+- Updated dependencies [1a96c2f]
+  - @endora-commerce/admin-kit@0.117.0
+  - @endora-commerce/contracts@0.117.0
+  - @endora-commerce/platform@0.117.0
+  - @endora-commerce/cms-components@0.117.0
+  - @endora-commerce/page-builder-admin@0.117.0
+  - @endora-commerce/page-builder-core@0.117.0
+  - @endora-commerce/llm-client@0.117.0
+
 ## 0.116.0
 
 ### Patch Changes

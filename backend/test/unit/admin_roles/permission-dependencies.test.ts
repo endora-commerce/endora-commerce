@@ -12,6 +12,7 @@ import {
 } from '../../helpers/permission-dependencies.js';
 import { readSizeRefusal } from '../../../scripts/lib/read-size.js';
 import { PermissionCatalogueService } from '../../../../packages/modules/admin_roles/src/backend/services/permission-catalogue.service.js';
+import { resolvedManifestEntries } from '../../../src/lifecycle/registered-manifests.js';
 
 /**
  * D-175 / feature 080 T057 — `requires`, red-first.
@@ -71,6 +72,23 @@ describe('permission dependencies — the shapes it refuses', () => {
     expect(found[0]?.kind).toBe('unknown-requirement');
     expect(found[0]?.requirement).toBe('price_lists:raed');
     expect(found[0]?.owners).toEqual(['quote_requests']);
+  });
+
+  /** An any-of alternative is a requirement like any other: a typo in one is reported too. */
+  it('reports an any-of alternative the platform does not know', () => {
+    const found = findPermissionDependencyDefects(
+      input([
+        manifest('quote_requests', {
+          permissions: [
+            { code: 'rfqs:read', label: 'View quote requests' },
+            { code: 'rfqs:see_all', label: 'See all', requiresAnyOf: [['rfqs:read', 'rfqs:hnadle']] },
+          ],
+        }),
+      ]),
+    );
+    expect(found.map((f) => [f.kind, f.code, f.requirement])).toEqual([
+      ['unknown-requirement', 'rfqs:see_all', 'rfqs:hnadle'],
+    ]);
   });
 
   /** A code requiring itself is satisfied by holding it, so it advises nothing. */
@@ -223,6 +241,94 @@ describe('permission dependencies — what an operator is advised', () => {
       isModulePresent: (id) => id !== 'price_lists',
     }).listAssignable();
     expect(missingPermissionRequirements(['rfqs:handle'], filtered)).toEqual([]);
+  });
+});
+
+/**
+ * Issue #3238 — `requiresAnyOf`: a code that needs **one** of several others. `rfqs:see_all` lifts
+ * the visibility setting for whoever reads quote requests, which is a holder of `rfqs:read` or of
+ * `rfqs:handle`; an all-of `requires` could name only one of them and would advise the other
+ * holder to add a code it does not need.
+ */
+describe('permission dependencies — an any-of requirement', () => {
+  const declarations = [
+    manifest('quote_requests', {
+      permissions: [
+        { code: 'rfqs:handle', label: 'Handle quote requests' },
+        { code: 'rfqs:read', label: 'View quote requests' },
+        { code: 'rfqs:see_all', label: 'See all', requiresAnyOf: [['rfqs:read', 'rfqs:handle']] },
+      ],
+    }),
+  ];
+  const catalogue = new PermissionCatalogueService({ registryEntries: declarations }).listAssignable();
+
+  it('is on the catalogue row the role editor reads', () => {
+    expect(catalogue.find((row) => row.code === 'rfqs:see_all')?.requiresAnyOf).toEqual([
+      ['rfqs:read', 'rfqs:handle'],
+    ]);
+  });
+
+  it('advises nothing to a role holding the first alternative', () => {
+    expect(missingPermissionRequirements(['rfqs:read', 'rfqs:see_all'], catalogue)).toEqual([]);
+  });
+
+  it('advises nothing to a role holding another alternative', () => {
+    expect(missingPermissionRequirements(['rfqs:handle', 'rfqs:see_all'], catalogue)).toEqual([]);
+  });
+
+  it('advises the first alternative to a role holding none', () => {
+    expect(missingPermissionRequirements(['rfqs:see_all'], catalogue)).toEqual(['rfqs:read']);
+  });
+
+  it('advises the first alternative the catalogue offers', () => {
+    const narrowed = catalogue.filter((row) => row.code !== 'rfqs:read');
+    expect(missingPermissionRequirements(['rfqs:see_all'], narrowed)).toEqual(['rfqs:handle']);
+  });
+
+  it('keeps every declarer\'s group on a shared code', () => {
+    const merged = new PermissionCatalogueService({
+      registryEntries: [
+        ...declarations,
+        manifest('tasks', {
+          permissions: [
+            { code: 'tasks:read', label: 'View tasks' },
+            { code: 'rfqs:see_all', label: 'See all', requiresAnyOf: [['tasks:read']] },
+          ],
+        }),
+      ],
+    }).listAssignable();
+    expect(merged.find((row) => row.code === 'rfqs:see_all')?.requiresAnyOf).toEqual([
+      ['rfqs:read', 'rfqs:handle'],
+      ['tasks:read'],
+    ]);
+    expect(missingPermissionRequirements(['rfqs:read', 'rfqs:see_all'], merged)).toEqual(['tasks:read']);
+  });
+});
+
+/**
+ * Issue #3238 — the shipped quote request codes, over the composed manifests the role editor
+ * renders: a read-only role may hold `rfqs:see_all` beside `rfqs:read`, a handling role beside
+ * `rfqs:handle`, and only a role holding neither is advised to add one.
+ */
+const SHIPPED_CATALOGUE = new PermissionCatalogueService({
+  registryEntries: await resolvedManifestEntries(),
+}).listAssignable();
+
+describe('permission dependencies — rfqs:see_all on the shipped catalogue', () => {
+  const catalogue = SHIPPED_CATALOGUE;
+  const quoteCodesAdvised = (held: readonly string[]): string[] =>
+    missingPermissionRequirements(held, catalogue).filter((code) => code.startsWith('rfqs:'));
+
+  it('advises no quote request code to a reader holding it', () => {
+    expect(quoteCodesAdvised(['rfqs:read', 'rfqs:see_all'])).toEqual([]);
+  });
+
+  it('advises no quote request code to a handler holding it', () => {
+    expect(quoteCodesAdvised(['rfqs:handle', 'rfqs:see_all'])).toEqual([]);
+  });
+
+  it('advises the read code to a role holding it alone', () => {
+    expect(quoteCodesAdvised(['rfqs:see_all'])).toEqual(['rfqs:read']);
   });
 });
 

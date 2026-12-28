@@ -16,7 +16,8 @@
  * refused before anything is read.
  */
 import { randomUUID } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { CUSTOMER_ACCOUNT_EMAIL_VERIFIED_EVENT, CustomerAccountEmailVerifiedEventV1Schema } from '@endora-commerce/contracts';
 import { CommandBus, type Command } from '@endora-commerce/platform/commands';
 import { EventBus } from '@endora-commerce/platform/events';
 import type { RecordAuditInput } from '@endora-commerce/platform/kernel';
@@ -47,6 +48,13 @@ class FakeEm {
   /** Audit entries recorded on this transaction, kept by `transactional` only when it commits. */
   pendingAudit: RecordAuditInput[] = [];
   readonly committedAudit: RecordAuditInput[] = [];
+
+  /** Open reset links, by account. */
+  resetTokens: Array<{ customerAccountId: string; consumedAt: Date | null }> = [];
+
+  async find(_entity: unknown, where: Row): Promise<Array<{ consumedAt: Date | null }>> {
+    return this.resetTokens.filter((t) => t.customerAccountId === where['customerAccountId'] && t.consumedAt === null);
+  }
 
   async findOne(_entity: unknown, where: Row): Promise<CustomerAccount | null> {
     return (
@@ -723,6 +731,21 @@ describe('customer_account.update_profile / .email_verified', () => {
     expect(h.handAudits).toEqual([]);
   });
 
+  it('ends the open reset links of an account that gets another address, and only then', async () => {
+    const h = harness();
+    const account = seed(h.em);
+    const link = { customerAccountId: account.id, consumedAt: null as Date | null };
+    const other = { customerAccountId: randomUUID(), consumedAt: null };
+    h.em.resetTokens.push(link, other);
+
+    await asAdmin(() => h.port.updateProfile(account.id, { email: account.email, firstName: 'Grace' }));
+    expect(link.consumedAt).toBeNull();
+
+    await asAdmin(() => h.port.updateProfile(account.id, { email: 'new@example.test' }));
+    expect(link.consumedAt).toBeInstanceOf(Date);
+    expect(other.consumedAt).toBeNull();
+  });
+
   it('refuses an address another live account holds', async () => {
     const h = harness();
     seed(h.em, { email: 'held@example.test' });
@@ -740,8 +763,18 @@ describe('customer_account.update_profile / .email_verified', () => {
     const account = seed(h.em);
     const first = new Date('2026-11-01T10:00:00Z');
 
+    const announced: unknown[] = [];
+    h.events.on(CUSTOMER_ACCOUNT_EMAIL_VERIFIED_EVENT, (payload) => {
+      announced.push(CustomerAccountEmailVerifiedEventV1Schema.parse(payload));
+    });
+
     await asWorker(() => h.port.markEmailVerified(account.id, { verifiedAt: first }));
     await asWorker(() => h.port.markEmailVerified(account.id, { verifiedAt: new Date() }));
+
+    // Ids only, and only for the stamp that was set.
+    expect(announced).toEqual([
+      expect.objectContaining({ customerAccountId: account.id, organizationId: account.organizationId }),
+    ]);
 
     expect(account.emailVerifiedAt).toBe(first);
     expect(h.entries.map((e) => [e.action, e.stateBefore, e.stateAfter])).toEqual([
@@ -751,6 +784,31 @@ describe('customer_account.update_profile / .email_verified', () => {
       statusCode: 404,
       code: 'NOT_FOUND',
     });
+  });
+
+  it('stamps only the address that was proven, a verified account included (#3174)', async () => {
+    const h = harness();
+    const account = seed(h.em, { email: 'now@example.test' });
+    const stamp = (expectedEmail: string) =>
+      asWorker(() =>
+        h.commandBus.run(
+          createCustomerAccountMemberCommandPort(NO_CREATE).markEmailVerifiedCommand(account.id, {
+            verifiedAt: new Date(),
+            expectedEmail,
+          }) as unknown as Command<unknown>,
+        ),
+      );
+    const refused = { statusCode: 400, code: 'TOKEN_INVALID_OR_EXPIRED' };
+
+    expect(await refusal(stamp('before@example.test'))).toEqual(refused);
+    expect(account.emailVerifiedAt).toBeNull();
+    expect(h.entries).toEqual([]);
+
+    const read = vi.spyOn(h.em, 'findOne');
+    await stamp('now@example.test');
+    expect(read.mock.calls.at(-1)![2 as never], 'the address compared is the one in the database').toMatchObject({ refresh: true });
+    expect(account.emailVerifiedAt).toBeInstanceOf(Date);
+    expect(await refusal(stamp('before@example.test'))).toEqual(refused);
   });
 
   /**
@@ -785,9 +843,9 @@ describe('customer_account.update_profile / .email_verified', () => {
     const stamped = await asWorker(() => h.commandBus.run(parent(first)));
     const repeated = await asWorker(() => h.commandBus.run(parent(new Date())));
 
-    expect(stamped).toEqual({ customerAccountId: account.id, emailVerifiedAt: first });
+    expect(stamped).toEqual({ customerAccountId: account.id, emailVerifiedAt: first, alreadyVerified: false });
     // A repeat keeps the first stamp and records nothing of its own.
-    expect(repeated).toEqual({ customerAccountId: account.id, emailVerifiedAt: first });
+    expect(repeated).toEqual({ customerAccountId: account.id, emailVerifiedAt: first, alreadyVerified: true });
     expect(h.em.committed).toBe(2);
     expect(h.entries.map((e) => [e.action, e.objectId, e.stateBefore, e.stateAfter])).toEqual([
       ['customer_account.email_verified', account.id, { emailVerifiedAt: null }, { emailVerifiedAt: first.toISOString() }],

@@ -93,6 +93,8 @@ describe('crm quote trigger mapping — routes, refusals, the command port', () 
         'rejected',
         'canceled',
         'draft_discarded',
+        // `specs/219-quote-base-document/` (admin-api §8) — between draft_discarded and expired.
+        'superseded',
         'expired',
         SIGNED,
         COUNTERSIGNED,

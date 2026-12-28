@@ -4,6 +4,8 @@ import type {
   AdminReturnsListResponse,
   BulkTransitionResult,
   ReturnCaseCommentDto,
+  CorrectionReplacement,
+  SettlementRequest,
   ReturnCaseCorrectiveInvoice,
   ReturnCaseDetail,
   ReturnDeliveryMethodDto,
@@ -81,7 +83,7 @@ export const returnsClient = {
     id: string,
     body: {
       resolutionType: string;
-      lines: Array<{ returnCaseItemId: string; approvedRefundAmount: number }>;
+      lines: Array<{ returnCaseItemId: string; approvedRefundAmount: number; deductionKind?: 'fee' | 'damages'; deductionReason?: string }>;
       refundPaymentMethodId?: string;
       createCorrectiveInvoice?: boolean;
       /** Issue #876 — the delivery and surcharge refunds of a consumer's completing withdrawal. */
@@ -89,12 +91,21 @@ export const returnsClient = {
       surchargeRefundAmount?: number;
       /** 180 FR-B33a — how an off-platform case was settled outside the platform. */
       resolutionNote?: string;
+      /** Issue #2903 — what the operator checked themselves. */
+      nothingDoneEarlier?: true;
+      refundNotMade?: true;
+      refundMade?: { reference: string; date: string } | undefined;
+      /** Issue #3412 — finish a started settlement whose corrective invoice is refused now. */
+      withoutCorrectiveInvoice?: SettlementRequest['withoutCorrectiveInvoice'];
     },
   ): Promise<SettlementResult> =>
     unwrap(apiClient.post<Wrap<SettlementResult>>(`/api/v1/admin/returns/${id}/settlement`, body)),
   /** Issue #2754 — issue a complaint's corrective invoice that failed after the order's VAT invoice. */
   issueCorrectiveInvoice: (id: string): Promise<ReturnCaseCorrectiveInvoice> =>
     unwrap(apiClient.post<Wrap<ReturnCaseCorrectiveInvoice>>(`/api/v1/admin/returns/${id}/corrective-invoice`, {})),
+  /** Issue #3412 — the document that replaces a corrective invoice still to be issued. */
+  replaceCorrectiveInvoice: (id: string, body: CorrectionReplacement): Promise<ReturnCaseCorrectiveInvoice> =>
+    unwrap(apiClient.put<Wrap<ReturnCaseCorrectiveInvoice>>(`/api/v1/admin/returns/${id}/corrective-invoice/replacement`, body)),
   /** Issue #2787 (PR 3) — issue a debit note the settlement could not: it failed, or invoices was off. */
   issueDebitNote: (id: string): Promise<NonNullable<ReturnCaseDetail['debitNote']>> =>
     unwrap(apiClient.post<Wrap<NonNullable<ReturnCaseDetail['debitNote']>>>(`/api/v1/admin/returns/${id}/debit-note`, {})),

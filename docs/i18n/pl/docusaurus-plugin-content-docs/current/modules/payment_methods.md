@@ -33,22 +33,75 @@ uprawnienie do katalogu nie daje już dostępu do wspólnej listy.
 
 | Metoda i ścieżka | Kto | Uprawnienie | Przeznaczenie |
 | --- | --- | --- | --- |
-| `GET /api/v1/payment-methods` | anonimowy | — | Metody dostępne w checkoucie storefrontu (aktywne ∩ kanał sprzedaży ∩ lista dozwolonych dla organizacji ∩ zarejestrowany adapter ∩ `validateUseOnStorefront`) |
-| `GET /api/v1/admin/payment-methods` | administrator | `payment_methods:read` | Pełna konfiguracja (aktywne i nieaktywne), łącznie z `adapter`, `additionalPrice`, `statusOn*` i kanałami sprzedaży |
+| `GET /api/v1/payment-methods` | publiczny, uwzględnia sesję kupującego | — | Metody dostępne przy składaniu zamówienia i wyborze ustawień domyślnych |
+| `GET /api/v1/admin/payment-methods` | administrator | `payment_methods:read` | Pełna konfiguracja (aktywne i nieaktywne), łącznie z `adapter`, `additionalPrice`, `currency`, `statusOn*` i kanałami sprzedaży |
 | `GET /api/v1/admin/payment-methods/adapters` | administrator | `payment_methods:read` | Zarejestrowane klucze adapterów, do listy wyboru w panelu |
+| `GET /api/v1/admin/payment-methods/currencies` | administrator | `payment_methods:read` | Kody aktywnych walut do wyboru dla dopłaty, w formacie `{ data: [{ code }] }`; bez dodatkowego uprawnienia do walut |
 | `GET /api/v1/admin/payment-methods/sales-channels` | administrator | `payment_methods:read` | Kanały sprzedaży, do których można przypisać metodę — `{ id, code, name, active }` dla każdego kanału, także nieaktywnych |
 | `GET /api/v1/admin/order-statuses` | administrator | `payment_methods:read` **albo** `delivery_methods:read` | Statusy zamówienia do list wyboru `statusOn*`, tutaj i na ekranie metod dostawy |
-| `PUT /api/v1/admin/payment-methods/:code` | administrator | `payment_methods:write` | Utworzenie lub aktualizacja według kodu; `adapter` domyślnie przyjmuje wartość `kind`, a `statusOn*` jest sprawdzane względem rejestru statusów zamówienia |
+| `PUT /api/v1/admin/payment-methods/:code` | administrator | `payment_methods:write` | Utworzenie lub aktualizacja według kodu; dodatnie `additionalPrice` wymaga `currency` w tym samym żądaniu. `adapter` domyślnie przyjmuje wartość `kind`, a `statusOn*` jest sprawdzane względem rejestru statusów zamówienia |
 | `PATCH /api/v1/admin/payment-methods/:id/status` | administrator | `payment_methods:write` | Wyłącznie dostępność — jedyna zmiana, do której odsyłają cztery ekrany bramek płatności |
 | `DELETE /api/v1/admin/payment-methods/:id` | administrator | `payment_methods:write` | Usunięcie — zablokowane odpowiedzią `409 PAYMENT_METHOD_IN_USE` (`details`: `paymentMethodId`, `paymentMethodCode`, `paymentCount`), gdy metoda jest używana przez płatność `Payment`, oraz odpowiedzią `409 PAYMENT_METHOD_USAGE_UNKNOWN` (`details`: `paymentMethodId`, `module: "payments"`), gdy moduł `payments` jest wyłączony; zamiast tego ustaw `inactive`. Do zgłoszenia #635 obie były odpowiedzią `409 VALIDATION_FAILED` |
 
 ## Encje
 
 `PaymentMethod` — `code`, `kind`, **`adapter`** (klucz w rejestrze), `name` domyślne i dla
-poszczególnych języków, `status`, **`additionalPrice`** (stała dopłata w walucie zamówienia) oraz
+poszczególnych języków, `status`, **`additionalPrice`** (stała dopłata, kwota brutto, w której VAT zależy od
+towarów), **`currency`** (waluta dopłaty lub `null` w przypadku metody bez dopłaty) oraz
 trzy odwołania do statusów zamówienia: **`statusOnPending` / `statusOnSuccess` / `statusOnFailure`**.
 Przypisanie do kanałów sprzedaży przez `sales_channel_payment_methods`; dostępność dla organizacji
 przez `organization_payment_methods`.
+
+## Konfiguracja dopłaty {#surcharge-configuration}
+
+`additionalPrice` musi być liczbą skończoną, nieujemną i mieć najwyżej dwa miejsca po przecinku.
+Dla dodatniej kwoty podaj skonfigurowany trzyliterowy kod `currency` zapisany wielkimi literami, np.
+`"additionalPrice": 10.25, "currency": "PLN"`. Kwota jest wyrażona w tej walucie; nie jest
+przeliczana ani traktowana jako kwota w walucie zamówienia. Dla zera pomiń `currency` lub
+podaj `null`. Pominięcie obu pól przy aktualizacji zachowuje obie dotychczasowe wartości.
+Ustawienie kwoty na zero usuwa walutę dopłaty. Nadmierna liczba miejsc po przecinku skutkuje
+odpowiedzią `400 AMOUNT_PRECISION_EXCEEDED`, a nieprawidłowe połączenie kwoty i waluty —
+`400 VALIDATION_FAILED`. Nieznana waluta również jest odrzucana. Przy aktualizacji
+zmiana samej waluty jest sprawdzana względem zapisanej kwoty. Zapisana nieaktywna
+waluta nadal należy do konfiguracji i może zostać zachowana przy aktualizacji,
+choć nie ma jej na liście wyboru walut.
+
+`PaymentMethodSeedApi.ensureMethodForAdapter` przyjmuje tę samą parę przy tworzeniu metody:
+do dodatniego `additionalPrice` (w tym interfejsie kwota jest ciągiem znaków) dodaj `currency`.
+Dotychczasowe wywołania API i kodu tworzącego dane początkowe mogą nadal pomijać `currency`, jeśli
+przy tworzeniu nie podają kwoty albo podają zero. Odpowiedzi publicznego `GET`, administracyjnego
+`GET` i administracyjnego zapisu zawierają `additionalPrice` i `currency`. Dla metody bez dopłaty
+`currency` ma wartość `null`.
+
+Na ekranie `/payment-methods` wybór waluty jest wymagany tylko przy dodatniej dopłacie. Jeśli
+nie uda się wczytać listy walut, operator może ponowić próbę w edytorze. Lista metod oraz
+tworzenie i edycja metod bez dopłaty nadal działają.
+
+## Zgodność katalogu metod i koszyka {#catalogue-and-checkout-compatibility}
+
+Katalog uwzględnia status aktywności, przypisania do rozpoznanego kanału sprzedaży, listę metod
+dozwolonych dla organizacji (lub dla zweryfikowanego płatnika powiązanego), dostępność
+zarejestrowanego adaptera oraz `validateUseOnStorefront`. Zgodność waluty dodatkowo zawęża wyniki:
+
+- **Składanie zamówienia** korzysta z `GET /api/v1/payment-methods`. Przekaż sesję
+  kupującego dla ograniczeń organizacji i płatnika oraz kanał sprzedaży dla jego domyślnej waluty.
+  Metody z dopłatą muszą odpowiadać tej walucie, także przy koszyku pochodzącym z oferty lub
+  zawierającym nieaktualne ceny. Metody bez dopłaty pozostają niezależne od waluty. Podgląd
+  i złożenie zamówienia odrzucają koszyk z cenami w innej walucie.
+- **Preferencje** korzystają z tego samego katalogu `GET /api/v1/payment-methods` z sesją
+  kupującego i kanałem. Lista opiera się na domyślnej walucie rozpoznanego kanału niezależnie od
+  bieżącego koszyka. Pozostałe ograniczenia nadal działają. Zapis innych zmian nie usuwa
+  niedostępnej zapisanej metody, chyba że użytkownik wyraźnie ją wyczyści lub wybierze inną.
+  Ten katalog nie rozstrzyga, czy zapisana metoda będzie dostępna przy składaniu zamówienia.
+
+Podgląd i składanie zamówienia również sprawdzają zgodność dopłaty z domyślną walutą kanału.
+Niezgodna dopłata skutkuje odpowiedzią `409 ORDER_CURRENCY_MISMATCH`, zanim złożenie zamówienia
+wywoła skutki finansowe. W przypadku płatności odpowiedź zawiera dodatkowo
+`details.code: "payment_surcharge_currency_mismatch"` obok dotychczasowych pól `orderCurrency`,
+`lineCurrencies` (diagnostyczny stan koszyka), `paymentCurrency` i `methodType`. `orderCurrency`
+oznacza domyślną walutę kanału. Odpowiedź
+dla niezgodnej waluty dostawy pozostaje bez zmian. Przy składaniu zamówienia odśwież dostępne
+metody i wybierz zgodną metodę płatności; odmowę dotyczącą dostawy obsłuż oddzielnie.
 
 ## Mechanizm adapterów
 
@@ -75,8 +128,14 @@ adapter** — nie ma innego warunku. Wbudowane adaptery `bank_transfer`, `pickup
 ### Cykl życia
 
 1. **`storefront_order_created`** — `order-service.placeOrder` tworzy zamówienie w statusie
-   `statusOnPending` metody, dolicza `additionalPrice` do wartości zamówienia, otwiera oczekującą
-   płatność `Payment` i wywołuje `adapter.onStorefrontOrderCreated`.
+   `statusOnPending` metody, dolicza `additionalPrice` do wartości zamówienia, zamyka koszyk, otwiera
+   oczekującą płatność `Payment` i wywołuje `adapter.onStorefrontOrderCreated`. Koszyk jest
+   porównywany i blokowany przed tym wywołaniem, więc zmieniony koszyk nigdy nie dociera do adaptera,
+   a z dwóch zamówień z jednego koszyka dociera najwyżej jedno. Zamówienie **nie jest jeszcze
+   zatwierdzone** w bazie: adapter dostawy, rezerwacja kredytu, proforma, zaczep `beforeCommit` albo
+   samo zatwierdzenie mogą się jeszcze nie udać. Takie zamówienie nigdy nie istniało, a kolejna próba
+   kupującego wywoła adapter ponownie z nowym `orderId`. Na odpowiedź adaptera czeka się przy
+   zablokowanym koszyku, więc wywołanie dostawcy powinno mieć limit czasu.
 2. **`receive_payment`** — `POST /api/v1/payments/receive` odnajduje płatność `Payment` (po
    `paymentId` albo `orderId + externalReference`), zapisuje wynik i przestawia status zamówienia
    przez `statusOnSuccess` / `statusOnFailure`. Działa idempotentnie: ponowny sukces niczego nie

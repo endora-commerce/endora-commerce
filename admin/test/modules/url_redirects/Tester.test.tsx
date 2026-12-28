@@ -26,10 +26,12 @@ const CHANNELS = [
   {
     salesChannelId: CHANNEL,
     code: 'retail',
+    name: { en: 'Retail shop', pl: 'Sklep detaliczny' },
     active: true,
     anonymousAccess: true,
     revision: 1,
     compiledAt: '2026-12-18T09:30:00.000Z',
+    failedSince: null,
     ruleCount: 1,
     exactCount: 1,
     patternCount: 0,
@@ -66,9 +68,9 @@ const SIMULATED: UrlRedirectSimulateResponse['data'] = {
       hops: 0,
       finalUrl: '=cmd()',
       finalStatus: null,
-      outcome: 'pass',
+      outcome: 'not_an_address',
       chain: [],
-      formerKey: { entityType: 'product' },
+      formerKey: { entityType: 'product', redirects: false },
     },
     {
       rowNumber: 3,
@@ -84,7 +86,7 @@ const SIMULATED: UrlRedirectSimulateResponse['data'] = {
       formerKey: null,
     },
   ],
-  counts: { total: 3, passed: 2, failed: 0, restricted: 0, loops: 1 },
+  counts: { total: 3, passed: 1, failed: 0, redirected: 0, gone: 0, noRule: 0, notAddresses: 1, restricted: 0, loops: 1 },
 };
 
 function run(status: UrlRedirectTestRun['status'], passed: number): UrlRedirectTestRun {
@@ -178,6 +180,14 @@ function render(permissions: string[] = ['url_redirects:read', 'url_redirects:wr
 async function enterList(text: string): Promise<void> {
   const area = await screen.findByLabelText(k('tester.field.addresses'));
   fireEvent.change(area, { target: { value: text } });
+  await runReady();
+}
+
+/** The run waits for the channels: until they are read, its button is disabled. */
+async function runReady(): Promise<HTMLElement> {
+  const button = await screen.findByRole('button', { name: k('tester.run') });
+  await waitFor(() => expect(button).toBeEnabled());
+  return button;
 }
 
 describe('Tester (T106)', () => {
@@ -194,7 +204,7 @@ describe('Tester (T106)', () => {
 
   it('simulates a pasted list against the channel’s rules and shows the per-row report', async () => {
     render();
-    expect(await screen.findByRole('option', { name: 'retail' })).toBeInTheDocument();
+    expect(await screen.findByRole('option', { name: 'Retail shop' })).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: k('tester.mode.simulate') })).toBeChecked();
     await enterList('url,expected\n/old,/new\n');
     fireEvent.click(screen.getByRole('button', { name: k('tester.run') }));
@@ -208,9 +218,33 @@ describe('Tester (T106)', () => {
     expect(rows).toHaveLength(4);
     expect(within(rows[1]!).getByText('/old')).toBeInTheDocument();
     expect(within(rows[1]!).getByText(k('tester.outcome.pass'))).toBeInTheDocument();
-    expect(within(rows[2]!).getByText(k('tester.formerKey'))).toBeInTheDocument();
+    expect(within(rows[2]!).getByText(k('tester.formerKey.inactive'))).toBeInTheDocument();
+    expect(within(rows[2]!).getByText(k('tester.outcome.not_an_address'))).toBeInTheDocument();
     expect(within(rows[3]!).getByText(k('tester.outcome.loop'))).toBeInTheDocument();
     expect(screen.getByText(k('tester.summary'))).toBeInTheDocument();
+  });
+
+  it('says at the field that a live test needs the storefront address, and keeps the last report', async () => {
+    render();
+    expect(await screen.findByRole('option', { name: 'Retail shop' })).toBeInTheDocument();
+    await enterList('/old\n');
+    fireEvent.click(screen.getByRole('button', { name: k('tester.run') }));
+    await screen.findByRole('table', { name: k('tester.report') });
+    state.calls.length = 0;
+    fireEvent.click(screen.getByRole('radio', { name: k('tester.mode.live') }));
+    const address = screen.getByLabelText(k('tester.field.baseUrl'));
+    for (const value of ['', 'staging.example.com']) {
+      fireEvent.change(address, { target: { value } });
+      fireEvent.click(screen.getByRole('button', { name: k('tester.run') }));
+      expect(address).toHaveAccessibleDescription(new RegExp(k('tester.baseUrlInvalid')));
+    }
+    expect(state.calls).toEqual([]);
+    // Refused by the server: the report stays too.
+    fireEvent.change(address, { target: { value: 'https://staging.example.com' } });
+    state.refuse = { status: 422, code: 'URL_REDIRECT_TEST_TARGET_FORBIDDEN' };
+    fireEvent.click(screen.getByRole('button', { name: k('tester.run') }));
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(screen.getByRole('table', { name: k('tester.report') })).toBeInTheDocument();
   });
 
   it('reads the list from a file', async () => {
@@ -226,7 +260,7 @@ describe('Tester (T106)', () => {
     const lines = csv.trimEnd().split('\n');
     expect(lines[0]).toBe('row,url,expected,first_status,hops,final_url,final_status,outcome,error,chain');
     expect(lines[1]).toBe('1,/old,/new,301,1,/new,,pass,,/old 301');
-    expect(lines[2]!.startsWith("2,'=cmd(),,,0,'=cmd(),,pass,,")).toBe(true);
+    expect(lines[2]!.startsWith("2,'=cmd(),,,0,'=cmd(),,not_an_address,,")).toBe(true);
 
     const created: Blob[] = [];
     const createObjectURL = vi.fn((blob: Blob) => {
@@ -301,7 +335,7 @@ describe('Tester (T106)', () => {
 
   it('asks for at least one address before running', async () => {
     render();
-    fireEvent.click(await screen.findByRole('button', { name: k('tester.run') }));
+    fireEvent.click(await runReady());
     expect(await screen.findByText(k('tester.empty'))).toBeInTheDocument();
     expect(state.calls.filter((c) => c.method === 'POST')).toEqual([]);
   });

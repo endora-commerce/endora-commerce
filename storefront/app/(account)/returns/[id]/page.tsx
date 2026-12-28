@@ -10,13 +10,17 @@ import { localeRedirect, localizedPath } from '../../../../lib/i18n/navigation';
 import { LocalizedLink } from '../../../../lib/i18n/localized-link';
 import { getServerContext } from '../../../../lib/server-context';
 import { tForLocale } from '../../../../lib/i18n/messages';
+import { formatMoney } from '../../../../lib/i18n/money';
 import { format } from '../../../../lib/i18n/format';
 import { codeLabel, richText } from '../../../../lib/account/labels';
 import { getMe } from '../../../../lib/api/account';
 import { filedByColleague } from '../../../../lib/returns/returnForm';
 import { FilePicker } from '../../../../components/returns/FilePicker';
 import { CaseConversation, CaseFiles, CaseItems, CasePurchaseContact } from '../../../../components/returns/CaseSections';
+import { CaseSettlement } from '../../../../components/returns/CaseSettlement';
+import { settlementDocuments } from '../../../../lib/returns/settlementDocuments';
 import { caseViewOfDetail } from '../../../../lib/returns/caseView';
+import { TableScroll } from '../../../../components/TableScroll';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
@@ -48,10 +52,11 @@ export default async function ReturnDetailPage({
   // Issue #749 — an id that cannot name a case goes where an unknown one does, unasked.
   if (!isRecordId(id)) return await localeRedirect('/returns');
 
+  const { locale, ctx } = await getServerContext();
   let detail;
   let me;
   try {
-    [detail, me] = await Promise.all([getMyReturn(session, id), getMe(session).catch(() => null)]);
+    [detail, me] = await Promise.all([getMyReturn(session, id, ctx), getMe(session).catch(() => null)]);
   } catch (err) {
     if (err instanceof StorefrontApiError && err.status === 404) return await localeRedirect('/returns');
     throw err;
@@ -70,15 +75,15 @@ export default async function ReturnDetailPage({
 
   const isTerminal = ['rejected', 'closed', 'cancelled'].includes(detail.statusCode);
   const isColleaguesCase = filedByColleague(detail.customerAccountId, me?.customerAccount.id);
-  const { locale } = await getServerContext();
   const t = tForLocale(locale);
   const charges = detail.chargeRefunds;
+  const money = (amount: number): string => formatMoney(amount, detail.currency, locale);
   const offPlatform = detail.offPlatform === true;
   const attachments = detail.attachments ?? [];
   const clauses = detail.acceptedClauses ?? [];
   const mayAdd = !isTerminal && !isColleaguesCase;
   // 180 FR-B37, D-11 — the confirmation promised only while the e-mail is on; no processing time.
-  const config = query.submitted === '1' ? await getReturnFormConfig(session, {}).catch(() => null) : null;
+  const config = query.submitted === '1' ? await getReturnFormConfig(session, {}, ctx).catch(() => null) : null;
   const kindWord = t(`returns.case.kind.${detail.kind}`);
   const showAttachments = offPlatform || attachments.length > 0;
   // The route handlers behind the download links, the previews and the add form, in the shop's language path.
@@ -88,6 +93,31 @@ export default async function ReturnDetailPage({
     : detail.reference
       ? format(t(`returns.case.title.${detail.kind}`), { reference: detail.reference })
       : t('account.return.fallbackTitle');
+  // Issue #3395 — of an order on a credit limit, only what was paid for it is paid out.
+  const resolution = detail.resolutionType === 'credit' ? 'credit' : 'refund';
+  const debt = detail.resolutionType === resolution ? detail.creditDebt : undefined;
+  const debtLeaves = debt?.restOutstanding ? 'outstanding' : debt && debt.rest > 0 ? 'rest' : 'none';
+  const creditDebtSentence = !debt
+    ? null
+    : debt.lowered === 0
+      ? // No debt either: a credit for an organization without a limit is the shop's to settle.
+        format(t('returns.settlement.creditOutstanding'), { amount: money(debt.rest) })
+      : format(t(`account.return.creditDebt.${resolution}.${debtLeaves}`), {
+          lowered: money(debt.lowered),
+          rest: money(debt.rest),
+        });
+  // Issue #3284 — of a parcel that was not collected, one fixed sentence: the shop's words are not sent here.
+  const withheld = detail.items.flatMap((it) =>
+    it.deduction
+      ? [{
+          key: it.id,
+          productName: it.productName,
+          kind: it.deduction.kind,
+          amount: money(it.deduction.amount),
+          reason: detail.deliveryRefused ? t('returns.settlement.withheld.notCollected') : it.deduction.reason,
+        }]
+      : [],
+  );
   // 181 design review F-12 — the case's sections, shared with the guest's tracking page.
   const view = caseViewOfDetail(detail, caseBase, (kind) =>
     codeLabel(t, 'account.returnAuthor', isColleaguesCase && kind === 'customer' ? 'colleague' : kind),
@@ -108,6 +138,13 @@ export default async function ReturnDetailPage({
           ) : null}
         </div>
       ) : null}
+      {query.submitted === 'already' ? (
+        <div role="status" className="b2b-auth__success mb-4">
+          <p className="m-0 text-ok">
+            {format(t('returns.case.alreadyReceived'), { kind: kindWord, reference: detail.reference ?? detail.rmaNumber ?? '' })}
+          </p>
+        </div>
+      ) : null}
       <h1 className="mb-2">{title}</h1>
       <p className="b2b-stacked__meta">
         <span className="b2b-stacked__status">
@@ -126,39 +163,62 @@ export default async function ReturnDetailPage({
         // 180 R-3 — no order, no money: each line as typed, without a refund column, with its photos.
         <CaseItems view={view} t={t} locale={locale} />
       ) : (
-      <table className="b2b-account__table">
-        <thead>
-          <tr>
-            <th>{t('account.common.product')}</th>
-            <th>{t('account.common.quantity')}</th>
-            <th className="text-right">{t('account.returns.col.refund')}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {detail.items.map((it) => (
-            <tr key={it.id}>
-              <td>{it.productName}</td>
-              <td>{it.quantity}</td>
-              <td className="text-right">{it.approvedRefundAmount.toFixed(2)}</td>
-            </tr>
-          ))}
-          {/* Issue #876 — what a withdrawal from the whole order refunds beside the goods. */}
-          {charges && charges.delivery > 0 ? (
+      <TableScroll label={t('account.common.items')}>
+        <table className="b2b-account__table">
+          <thead>
             <tr>
-              <td colSpan={2}>{t('account.return.deliveryRefund')}</td>
-              <td className="text-right">{charges.delivery.toFixed(2)}</td>
+              <th>{t('account.common.product')}</th>
+              <th>{t('account.common.quantity')}</th>
+              <th className="text-right">{t('account.returns.col.refund')}</th>
             </tr>
+          </thead>
+          <tbody>
+            {detail.items.map((it) => (
+              <tr key={it.id}>
+                <td>{it.productName}</td>
+                <td>{it.quantity}</td>
+                <td className="text-right">{money(it.approvedRefundAmount)}</td>
+              </tr>
+            ))}
+            {/* Issue #876 — what a withdrawal from the whole order refunds beside the goods. */}
+            {charges && charges.delivery > 0 ? (
+              <tr>
+                <td colSpan={2}>{t('account.return.deliveryRefund')}</td>
+                <td className="text-right">{money(charges.delivery)}</td>
+              </tr>
+            ) : null}
+            {charges && charges.surcharge > 0 ? (
+              <tr>
+                <td colSpan={2}>{t('account.return.surchargeRefund')}</td>
+                <td className="text-right">{money(charges.surcharge)}</td>
+              </tr>
+            ) : null}
+          </tbody>
+          {/* Issue #3285 — the amount the list shows. Until the case is settled it is 0 while the lines
+              carry expected amounts, so there is no total to give yet. */}
+          {detail.resolutionType ? (
+            <tfoot>
+              <tr>
+                <th scope="row" colSpan={2} className="text-right"><strong>{t('account.common.total')}</strong></th>
+                <td className="text-right"><strong>{money(detail.totalRefundAmount)}</strong></td>
+              </tr>
+            </tfoot>
           ) : null}
-          {charges && charges.surcharge > 0 ? (
-            <tr>
-              <td colSpan={2}>{t('account.return.surchargeRefund')}</td>
-              <td className="text-right">{charges.surcharge.toFixed(2)}</td>
-            </tr>
-          ) : null}
-        </tbody>
-      </table>
+        </table>
+      </TableScroll>
       )}
       </section>
+
+      {detail.resolutionType ? (
+        <CaseSettlement
+          resolution={detail.resolutionType}
+          amount={money(detail.totalRefundAmount)}
+          debt={creditDebtSentence}
+          withheld={withheld}
+          documents={await settlementDocuments(session, detail, t)}
+          t={t}
+        />
+      ) : null}
 
       <CasePurchaseContact view={view} t={t} locale={locale} />
 

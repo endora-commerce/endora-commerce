@@ -29,6 +29,7 @@ const auth = vi.hoisted(() => ({
   loginCustomer: vi.fn(),
   registerOrganization: vi.fn(),
   registerStandaloneCustomer: vi.fn(),
+  requestPasswordReset: vi.fn(),
 }));
 vi.mock('../../lib/api/auth', async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -44,6 +45,7 @@ const { default: LoginPage } = await import('../../app/(auth)/login/page');
 const { default: RegisterCustomerPage } = await import('../../app/(auth)/register-customer/page');
 const { default: AcceptInvitationPage } =
   await import('../../app/(auth)/invitations/[token]/accept/page');
+const { default: PasswordResetRequestPage } = await import('../../app/(auth)/password-reset/request/page');
 const { registerFormAction } = await import('../../app/(auth)/register/actions');
 
 type Action = (data: FormData) => Promise<void>;
@@ -154,6 +156,17 @@ describe('account creation and sign-in forward the page language (#1323)', () =>
     );
     expect(auth.loginCustomer).toHaveBeenCalledWith(
       { email: 'invitee@example.test', password: 'secret' },
+      expect.objectContaining({ locale: 'pl-PL' }),
+    );
+  });
+
+  // The reset e-mail is written in the language of this request, and its link opens that language's page.
+  it('the password reset request', async () => {
+    const action = formAction(await PasswordResetRequestPage({ searchParams: Promise.resolve({}) }));
+    expect(action).not.toBeNull();
+    await settle(action!(form({ email: 'buyer@example.test' })));
+    expect(auth.requestPasswordReset).toHaveBeenCalledWith(
+      'buyer@example.test',
       expect.objectContaining({ locale: 'pl-PL' }),
     );
   });

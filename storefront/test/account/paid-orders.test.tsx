@@ -48,6 +48,7 @@ const DETAIL: PaidOrderDetail = {
   taxTotal: 9.2,
   discountTotal: 0,
   deliveryTotal: 0,
+  paymentSurcharge: 0,
   billingAddress: { recipientName: 'Payer SA', street: 'Płatnika 9', city: 'Kraków', postalCode: '30-001', country: 'PL', companyName: 'Payer SA', taxId: 'PL1234567890' },
   payer: { organizationId: '00000000-0000-4000-8000-0000000000b2', name: 'Payer SA', taxId: 'PL1234567890', terms: 'buyer' },
   deliveryMethodName: 'DPD',

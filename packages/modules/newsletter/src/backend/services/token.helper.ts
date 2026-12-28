@@ -13,6 +13,10 @@ export type NewsletterTokenPurpose = 'confirm' | 'unsubscribe' | 'open' | 'click
 export interface NewsletterTokenClaims {
   /** Subscriber id (confirm/unsubscribe) or send-record id (open/click). */
   id: string;
+  /** The sign-up a confirmation link belongs to, where the subscriber names one. */
+  signupId?: string;
+  /** The language the link opens its page in: of the page the sign-up came from (confirm), or of the e-mail (unsubscribe). */
+  language?: string;
   /** Optional link id for click tracking. */
   linkId?: string;
   /**
@@ -79,6 +83,8 @@ export class NewsletterTokenHelper {
       p: purpose,
       exp: nowSeconds + ttlSeconds,
       id: claims.id,
+      ...(claims.signupId !== undefined ? { signupId: claims.signupId } : {}),
+      ...(claims.language !== undefined ? { language: claims.language } : {}),
       ...(claims.linkId !== undefined ? { linkId: claims.linkId } : {}),
       ...(claims.urlHash !== undefined ? { urlHash: claims.urlHash } : {}),
     };
@@ -91,6 +97,10 @@ export class NewsletterTokenHelper {
    * Verify a token against the expected purpose. Returns the claims on success,
    * or `null` when the signature is invalid, the purpose mismatches, the token
    * is malformed, or it has expired.
+   *
+   * An unsubscribe token never expires: whoever presses the button of their mail
+   * program sees no answer, and has to be right that they unsubscribed. That
+   * holds for the tokens in e-mails sent before too, whose `exp` is not read.
    */
   verify(
     token: string,
@@ -121,11 +131,13 @@ export class NewsletterTokenHelper {
       return null;
     }
     if (payload.p !== purpose) return null;
-    if (typeof payload.exp !== 'number' || payload.exp < nowSeconds) return null;
+    if (purpose !== 'unsubscribe' && (typeof payload.exp !== 'number' || payload.exp < nowSeconds)) return null;
     if (typeof payload.id !== 'string' || payload.id.length === 0) return null;
 
     return {
       id: payload.id,
+      ...(typeof payload.signupId === 'string' ? { signupId: payload.signupId } : {}),
+      ...(typeof payload.language === 'string' ? { language: payload.language } : {}),
       ...(payload.linkId !== undefined ? { linkId: payload.linkId } : {}),
       ...(typeof payload.urlHash === 'string' ? { urlHash: payload.urlHash } : {}),
     };

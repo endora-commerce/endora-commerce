@@ -30,7 +30,9 @@ export type QuoteRequestStatus =
   | 'Canceled'
   | 'Approved'
   | 'Completed'
-  | 'Expired';
+  | 'Expired'
+  // `specs/219-quote-base-document/` (FR-050) — closed and final.
+  | 'Superseded';
 
 @OrgScoped()
 @Entity({ tableName: 'quote_requests' })
@@ -64,6 +66,9 @@ export class QuoteRequest {
     | 'shareValidityDays'
     | 'payerOrganizationId'
     | 'payerFixedAt'
+    | 'baseQuoteRequestId'
+    | 'baseQuoteOnShare'
+    | 'supersededAt'
     | 'version';
 
   @PrimaryKey({ type: 'uuid' })
@@ -237,6 +242,29 @@ export class QuoteRequest {
    */
   @Property({ type: 'string', length: 3, columnType: 'char(3)' })
   currency!: string;
+
+  /**
+   * `specs/219-quote-base-document/` (data-model §1) — the quote this one is based on (its base
+   * document): an operator's derivation or the customer's *Submit again*. Set at insert, never
+   * updated by application code; always of the same Organization. `on delete set null`, indexed
+   * by `quote_requests_base_idx` for the derived quotes.
+   */
+  @Property({ type: 'uuid', nullable: true })
+  baseQuoteRequestId?: string | null;
+
+  /**
+   * `specs/219-quote-base-document/` (FR-052, FR-053) — until the share, the draft's choice of what
+   * its share does to the base: `close` sets it to `Superseded`, `keep_open` leaves it. From the
+   * share on, what the share did: `close` it closed the base, `keep_open` it left an open, reachable
+   * base of the same Organization open, `null` otherwise. `null` without a base, when the base was
+   * closed at creation, and for *Submit again*.
+   */
+  @Property({ type: 'string', length: 16, nullable: true })
+  baseQuoteOnShare?: 'close' | 'keep_open' | null;
+
+  /** `specs/219-quote-base-document/` — when the quote became `Superseded`, set with the status. */
+  @Property({ type: 'datetime', nullable: true })
+  supersededAt?: Date | null;
 
   @Property({ type: 'integer' })
   version: number = 0;

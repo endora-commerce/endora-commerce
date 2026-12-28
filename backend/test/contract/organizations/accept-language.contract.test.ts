@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { InMemoryMailer } from '../../../../packages/modules/email/src/backend/services/mailer.js';
+import { uniqueNip } from '../../helpers/polish-tax-id.js';
 
 /**
  * Issue #1011 — the verification link a business registration e-mails is put under the language
@@ -49,7 +50,6 @@ describe('Registration e-mail language from Accept-Language (issue #1011)', () =
   /** Registers a fresh business on the run's channel; the path of the e-mailed verification link. */
   async function verifyPath(acceptLanguage?: string): Promise<string> {
     seq += 1;
-    const stamp = `${Date.now()}${seq}`.slice(-10);
     const email = `og1011-${run}-${seq}@example.test`;
     const res = await h.app.inject({
       method: 'POST',
@@ -61,7 +61,7 @@ describe('Registration e-mail language from Accept-Language (issue #1011)', () =
       payload: {
         organization: {
           name: `Registration Accept-Language ${run} ${seq}`,
-          taxId: `PL${stamp}`,
+          taxId: `PL${uniqueNip()}`,
           registeredAddress: { street: 'ul. Testowa 1', city: 'Warszawa', postalCode: '00-001', country: 'PL' },
         },
         firstUser: { email, password: 'a-very-strong-password-123!', firstName: 'Anna', lastName: 'Nowak' },
@@ -70,9 +70,10 @@ describe('Registration e-mail language from Accept-Language (issue #1011)', () =
     });
     expect(res.statusCode, res.body).toBe(202);
     const message = mailer.sent.find((m) => m.to === email);
-    const verifyUrl = (message?.meta as { verifyUrl?: string } | undefined)?.verifyUrl;
-    expect(verifyUrl, 'the verification e-mail carries its link').toEqual(expect.any(String));
-    return new URL(verifyUrl!).pathname;
+    expect(message, 'the verification e-mail was sent').toBeDefined();
+    const link = /https?:\/\/\S+\/verify\?token=\S+/.exec(message!.text!);
+    expect(link, 'the verification e-mail carries its link').not.toBeNull();
+    return new URL(link![0]).pathname;
   }
 
   it('honours the q-weights: `en;q=0.2, pl-PL;q=0.9` is Polish', async () => {

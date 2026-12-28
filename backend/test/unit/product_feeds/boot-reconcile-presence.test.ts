@@ -59,11 +59,13 @@ const ALL_IDS = REGISTERED_MANIFESTS.map((entry) => entry.manifest.id);
 interface Composed {
   runBootHooks: () => Promise<void>;
   registeredConfigurationTypes: string[];
+  validatedSettings: string[];
 }
 
 async function composeProductFeeds(): Promise<Composed> {
   const container = createRootContainer();
   const registeredConfigurationTypes: string[] = [];
+  const validatedSettings: string[] = [];
   // What the two hooks reach, and nothing more.
   registerValues(container, {
     emFactory: (): EntityManager => ({}) as EntityManager,
@@ -76,6 +78,10 @@ async function composeProductFeeds(): Promise<Composed> {
     configurationTypeRegistry: {
       register: (type: { code: string }) => registeredConfigurationTypes.push(type.code),
     },
+    settingWriteValidatorRegistry: {
+      register: (validator: { codes: readonly string[] }) =>
+        validatedSettings.push(...validator.codes),
+    },
   });
   const composed = composeModules(
     [{ id: 'product_feeds', version: '1.0.0', registerModule }],
@@ -85,7 +91,7 @@ async function composeProductFeeds(): Promise<Composed> {
       log: { info: () => {}, warn: () => {}, error: () => {} },
     },
   );
-  return { runBootHooks: () => composed.runBootHooks(), registeredConfigurationTypes };
+  return { runBootHooks: () => composed.runBootHooks(), registeredConfigurationTypes, validatedSettings };
 }
 
 describe('product_feeds boot reconcile is gated on effective presence', () => {
@@ -125,7 +131,8 @@ describe('product_feeds boot reconcile is gated on effective presence', () => {
   it('still contributes its credential type while off — a contribution is not work', async () => {
     registryCache.__setEnabledForTesting(ALL_IDS, { deactivated: ['product_feeds'] });
 
-    const { runBootHooks, registeredConfigurationTypes } = await composeProductFeeds();
+    const { runBootHooks, registeredConfigurationTypes, validatedSettings } =
+      await composeProductFeeds();
     await runBootHooks();
 
     expect(
@@ -133,6 +140,7 @@ describe('product_feeds boot reconcile is gated on effective presence', () => {
       'the contribution hook was probed too, so switching the module back on at ' +
         'runtime would contribute nothing until the next restart',
     ).toEqual(['product_feeds_delivery']);
+    expect(validatedSettings).toEqual(['product_feeds.taxonomy_fetch_cron']);
   });
 
   it('reconciles everything again once the module is back on', async () => {

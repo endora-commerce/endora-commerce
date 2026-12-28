@@ -561,10 +561,10 @@ odłączenie nigdy nie jest odrzucane dlatego, że operator nie może ustawić `
 ### Wartości zapisywane przez system: `systemValues` {#system-values}
 
 Deklaracja pola może wymieniać `systemValues`, stałe wartości zapisywane przez ścieżki samego
-właściciela: `vat_exempt` w `vatStatus` organizacji (organizacja osobista) i `computed` w `valueMode`
+właściciela: `vat_payer` w `vatStatus` organizacji (organizacja osobista) i `computed` w `valueMode`
 szansy (szansa tworzona automatycznie). Kompozycja odrzuca zaostrzenie, które by jedną z nich
 odrzucało, kodem `rule-excludes-system-value`, podając moduł, pole i wartość — wdrożenie nie może na
-przykład zawęzić `vatStatus` do opcji bez `vat_exempt`. Usuń tę wartość z zaostrzenia, zamiast
+przykład zawęzić `vatStatus` do opcji bez `vat_payer`. Usuń tę wartość z zaostrzenia, zamiast
 oczekiwać, że ścieżka systemowa skończy się błędem.
 
 ### Szanse sprzedaży tworzone automatycznie {#automatic-opportunities}

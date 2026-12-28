@@ -1,3 +1,4 @@
+import { LockMode } from '@mikro-orm/core';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { Cart } from '../entities/cart.entity.js';
 import { CartItem } from '../entities/cart-item.entity.js';
@@ -48,7 +49,7 @@ import { anyRowExists, type WorkRows } from './scheduled-work-probe.js';
  *
  * ## What a failure mid-sweep now costs
  *
- * Each batch commits its status flip and its audit rows in the same flush, so
+ * Each batch commits its status flip and its audit rows in one transaction, so
  * a batch is atomic: never an `abandoned` cart whose audit row is missing.
  * Before, the whole eligible set was flipped and committed **first** and the
  * audit rows followed one at a time, so a crash left every cart the sweep had
@@ -206,49 +207,19 @@ export class CartAbandonmentWorker {
 
     let abandonedCount = 0;
     let notifiedCount = 0;
-    /** Read once, on the first batch that has work — as it was per sweep. */
+    /** Read once, after the first batch that has work — as it was per sweep. */
     let recipient: string | null = null;
 
     for (;;) {
-      const batch = await em.find(
-        Cart,
-        {
-          status: 'active',
-          lastActivityAt: { $lt: cutoff },
-          abandonmentNotifiedAt: null,
-        },
-        { limit: batchSize },
+      const { batch, lineCounts } = await em.transactional((tx) =>
+        this.sweepBatch(tx, { now, cutoff, batchSize, inactivityMinutes }),
       );
       if (batch.length === 0) break;
+      abandonedCount += batch.length;
 
       if (recipient === null) recipient = await this.deps.resolveNotificationRecipient();
       const shouldNotify =
         recipient.trim().length > 0 && Boolean(this.deps.dispatchNotification);
-
-      const lineCounts = await this.countLines(
-        em,
-        batch.map((c) => c.id),
-      );
-
-      for (const cart of batch) {
-        cart.status = 'abandoned';
-        cart.abandonmentNotifiedAt = now;
-      }
-      // command-coverage-ignore: system-initiated by the abandonment sweep worker, no operator and no Command in scope (the `carts abandonment-sweep` CLI entry point, `sweep()`, shares this path); each row records one cart flipped `active` → `abandoned` by the sweep (`actorType: 'sweep'`).
-      this.deps.cartAuditService.recordWithin(
-        em,
-        batch.map((cart) => ({
-          cartId: cart.id,
-          actorType: 'sweep' as const,
-          action: 'abandonment_swept' as const,
-          fromState: 'active',
-          toState: 'abandoned',
-          metadata: { lineCount: lineCounts.get(cart.id) ?? 0, inactivityMinutes },
-        })),
-      );
-      // One flush, one transaction: the flip and the rows auditing it.
-      await em.flush();
-      abandonedCount += batch.length;
 
       // Notification fan-out happens AFTER the batch is durable so a failure
       // in the e-mail dispatch cannot leave status in a transient state.
@@ -265,6 +236,52 @@ export class CartAbandonmentWorker {
     }
 
     return { abandonedCount, notifiedCount, workingBasketsRemoved };
+  }
+
+  /**
+   * Mark the next batch of inactive carts abandoned, with the rows auditing it,
+   * in the transaction `tx` runs. A cart another request holds is in use, by an
+   * order being placed from it above all: it is left for the next sweep, so it
+   * neither delays the batch nor rolls it back.
+   */
+  private async sweepBatch(
+    tx: EntityManager,
+    input: { now: Date; cutoff: Date; batchSize: number; inactivityMinutes: number },
+  ): Promise<{ batch: Cart[]; lineCounts: Map<string, number> }> {
+    const { now, cutoff, batchSize, inactivityMinutes } = input;
+    const batch = await tx.find(
+      Cart,
+      {
+        status: 'active',
+        lastActivityAt: { $lt: cutoff },
+        abandonmentNotifiedAt: null,
+      },
+      { limit: batchSize, lockMode: LockMode.PESSIMISTIC_PARTIAL_WRITE },
+    );
+    if (batch.length === 0) return { batch, lineCounts: new Map() };
+
+    const lineCounts = await this.countLines(
+      tx,
+      batch.map((c) => c.id),
+    );
+    for (const cart of batch) {
+      cart.status = 'abandoned';
+      cart.abandonmentNotifiedAt = now;
+    }
+    // command-coverage-ignore: system-initiated by the abandonment sweep worker, no operator and no Command in scope (the `carts abandonment-sweep` CLI entry point, `sweep()`, shares this path); each row records one cart flipped `active` → `abandoned` by the sweep (`actorType: 'sweep'`).
+    this.deps.cartAuditService.recordWithin(
+      tx,
+      batch.map((cart) => ({
+        cartId: cart.id,
+        actorType: 'sweep' as const,
+        action: 'abandonment_swept' as const,
+        fromState: 'active',
+        toState: 'abandoned',
+        metadata: { lineCount: lineCounts.get(cart.id) ?? 0, inactivityMinutes },
+      })),
+    );
+    await tx.flush();
+    return { batch, lineCounts };
   }
 
   /**

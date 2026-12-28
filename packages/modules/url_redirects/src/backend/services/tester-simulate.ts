@@ -1,6 +1,7 @@
 import {
   addressClassKey,
   canonicalQueryKey,
+  isTestableAddress,
   joinSegments,
   matchRedirect,
   normalizeRequestPath,
@@ -12,7 +13,8 @@ import {
   type UrlRedirectSimulateResponse,
   type UrlRedirectTestRow,
 } from '@endora-commerce/contracts';
-import { hopLanguages, type HopLanguage } from './hop-language.js';
+import { hopLanguages } from './hop-language.js';
+import { formerKeyItem } from './former-key-lookup.js';
 import { languagesOf } from './rule.service.js';
 
 /**
@@ -26,13 +28,19 @@ import { languagesOf } from './rule.service.js';
  *   and signed-in visitors who may see the target a redirect (research R-20).
  * - An address requested twice is a loop; after {@link URL_REDIRECT_TEST_MAX_HOPS} hops a hop
  *   still answered by a rule is `too_many_hops`.
- * - An address no rule answers is asked about once, with every other such address, as a product
- *   or blog former key its owner redirects.
+ * - An address no rule answers may be a product or blog former key. Its owner's redirect is a hop
+ *   like a rule's, followed as the storefront follows it (issue #3219); one the owner does not
+ *   redirect at present ends the row there, and is named. The owners are asked once per round for
+ *   every address that waits for them.
  * - The final address is compared with the expected target by {@link sameAddress}; with no
- *   expected target a chain that ends passes.
+ *   expected target the row says what happened instead: redirected, gone, or no rule (issue #3131).
+ * - A line that is no address (`isTestableAddress`) is `not_an_address`, whatever the maps say.
  *
  * The maps are arguments, so a draft of both tiers is evaluated as the compiled ones are.
  */
+
+/** How products and blog answer a former key they redirect. */
+const FORMER_KEY_STATUS = 308;
 
 /** The channel facts the language parse needs. */
 export interface SimulateChannel {
@@ -42,10 +50,23 @@ export interface SimulateChannel {
   readonly prefixDefaultLanguage: boolean;
 }
 
-/** Per `addressClassKey(language, logical path)`, the entity type of a former key its owner keeps. */
+/** A former key its owner keeps, as the storefront answers it to an anonymous visitor now. */
+export interface FormerKey {
+  readonly entityType: string;
+  /** `false`: the owner does not redirect it — `seo` is off, or the entity has no page in this language. */
+  readonly redirects: boolean;
+  /** Only some signed-in visitors are redirected. */
+  readonly restricted: boolean;
+  /** With `redirects`: the browser path it leads to. */
+  readonly location?: string;
+  /** With `redirects`: the id its read-only row has in the rule list. */
+  readonly hopId?: string;
+}
+
+/** Per `addressClassKey(language, logical path)`, the former key at each of these pairs. */
 export type FormerKeyLookup = (
   items: ReadonlyArray<{ readonly languageCode: string; readonly logicalPath: string }>,
-) => Promise<ReadonlyMap<string, string>>;
+) => Promise<ReadonlyMap<string, FormerKey>>;
 
 export interface SimulateInput {
   readonly channel: SimulateChannel;
@@ -109,90 +130,131 @@ export function sameAddress(actual: string, expected: string, options: { readonl
 
 type Hop = UrlRedirectSimulatedRow['chain'][number];
 
+/** One row's way through the redirects; it stops where a former key's owner has to be asked, and goes on from its answer. */
 interface Walk {
-  readonly tier: UrlRedirectSimulatedRow['tier'];
+  tier: UrlRedirectSimulatedRow['tier'];
   readonly chain: Hop[];
-  readonly finalUrl: string;
-  readonly finalStatus: number | null;
-  readonly end: 'ended' | 'loop' | 'too_many_hops' | 'restricted';
-  /** The language parse of the address when no rule answered it at all. */
-  readonly unanswered: HopLanguage | null;
+  readonly seen: Set<string>;
+  current: { path: string; search: string };
+  finalUrl: string;
+  finalStatus: number | null;
+  end: 'ended' | 'loop' | 'too_many_hops' | 'restricted';
+  /** The address no rule answers, as its owner would keep it; `null` when there is nothing to ask. */
+  ask: { readonly languageCode: string; readonly logicalPath: string } | null;
+  formerKey: UrlRedirectSimulatedRow['formerKey'];
 }
 
 function statusOf(decision: RedirectDecision): number {
   return decision.kind === 'gone' ? 410 : decision.status;
 }
 
-function walk(input: SimulateInput, url: string): Walk {
+function walkFrom(url: string): Walk {
+  const current = splitAddress(url);
+  return { tier: 'none', chain: [], seen: new Set(), current, finalUrl: `${current.path}${current.search}`, finalStatus: null, end: 'ended', ask: null, formerKey: null };
+}
+
+/** Follows one hop's answer; `false` when the row ends there. */
+function goTo(w: Walk, location: string, caseSensitive: boolean): boolean {
+  if (originOf(location) !== null) {
+    w.finalUrl = location;
+    return false;
+  }
+  w.current = splitAddress(location);
+  w.finalUrl = `${w.current.path}${w.current.search}`;
+  if (!w.seen.has(seenKey(w.current, caseSensitive))) return true;
+  w.end = 'loop';
+  return false;
+}
+
+function seenKey(address: { readonly path: string; readonly search: string }, caseSensitive: boolean): string {
+  const normalized = normalizeRequestPath(address.path, { caseSensitive });
+  return `${normalized === null ? address.path : joinSegments(normalized.folded)}${address.search}`;
+}
+
+/** Follows the rules from where the walk stands, up to its end or to an address only a former key's owner may answer. */
+function followRules(input: SimulateInput, w: Walk): void {
   const channelLanguages = languagesOf(input.channel);
   const caseSensitive = input.publicMap.caseSensitive;
-  const chain: Hop[] = [];
-  const seen = new Set<string>();
-  let tier: Walk['tier'] = 'none';
-  let current = splitAddress(url);
-  let currentUrl = `${current.path}${current.search}`;
+  w.ask = null;
   for (;;) {
-    const normalized = normalizeRequestPath(current.path, { caseSensitive });
-    seen.add(`${normalized === null ? current.path : joinSegments(normalized.folded)}${current.search}`);
+    const { current } = w;
+    const currentUrl = `${current.path}${current.search}`;
+    w.seen.add(seenKey(current, caseSensitive));
     const language = hopLanguages(current.path, channelLanguages, current.search)[0] ?? null;
     const request = { rawPath: current.path, search: current.search, language };
     const hit = matchRedirect(input.publicMap, request);
     if (hit === null) {
       const lazy = matchRedirect(input.lazySet, request);
       if (lazy !== null) {
-        if (chain.length === 0) tier = 'lazy';
-        chain.push({ url: currentUrl, status: statusOf(lazy), ruleId: lazy.ruleId });
-        return { tier, chain, finalUrl: currentUrl, finalStatus: null, end: 'restricted', unanswered: null };
+        if (w.chain.length === 0) w.tier = 'lazy';
+        w.chain.push({ url: currentUrl, status: statusOf(lazy), ruleId: lazy.ruleId });
+        w.end = 'restricted';
+        return;
       }
-      return { tier, chain, finalUrl: currentUrl, finalStatus: null, end: 'ended', unanswered: chain.length === 0 ? language : null };
+      w.ask = language === null ? null : formerKeyItem(language, caseSensitive);
+      return;
     }
-    if (chain.length === URL_REDIRECT_TEST_MAX_HOPS) {
-      return { tier, chain, finalUrl: currentUrl, finalStatus: null, end: 'too_many_hops', unanswered: null };
+    if (w.chain.length === URL_REDIRECT_TEST_MAX_HOPS) {
+      w.end = 'too_many_hops';
+      return;
     }
-    if (chain.length === 0) tier = 'public';
-    chain.push({ url: currentUrl, status: statusOf(hit), ruleId: hit.ruleId });
-    if (hit.kind === 'gone') return { tier, chain, finalUrl: currentUrl, finalStatus: 410, end: 'ended', unanswered: null };
+    if (w.chain.length === 0) w.tier = 'public';
+    w.chain.push({ url: currentUrl, status: statusOf(hit), ruleId: hit.ruleId });
+    if (hit.kind === 'gone') {
+      w.finalStatus = 410;
+      return;
+    }
     // The public map answers a location; an entity rule of the public tier is compiled to its path.
-    const location = hit.kind === 'redirect' ? hit.location : currentUrl;
-    if (originOf(location) !== null) return { tier, chain, finalUrl: location, finalStatus: null, end: 'ended', unanswered: null };
-    current = splitAddress(location);
-    currentUrl = `${current.path}${current.search}`;
-    const next = normalizeRequestPath(current.path, { caseSensitive });
-    if (seen.has(`${next === null ? current.path : joinSegments(next.folded)}${current.search}`)) {
-      return { tier, chain, finalUrl: currentUrl, finalStatus: null, end: 'loop', unanswered: null };
-    }
+    if (!goTo(w, hit.kind === 'redirect' ? hit.location : currentUrl, caseSensitive)) return;
   }
+}
+
+/** Takes the owner's redirect of a former key as a hop; `true` when the walk goes on from its target. */
+function followFormerKey(w: Walk, former: FormerKey, caseSensitive: boolean): boolean {
+  w.formerKey ??= { entityType: former.entityType, redirects: former.redirects || former.restricted };
+  if (former.restricted) {
+    w.end = 'restricted';
+    return false;
+  }
+  if (!former.redirects || former.location === undefined || former.hopId === undefined) return false;
+  if (w.chain.length === URL_REDIRECT_TEST_MAX_HOPS) {
+    w.end = 'too_many_hops';
+    return false;
+  }
+  w.chain.push({ url: `${w.current.path}${w.current.search}`, status: FORMER_KEY_STATUS, ruleId: former.hopId });
+  return goTo(w, former.location, caseSensitive);
+}
+
+/** What a row says: *passed* or *not as expected* only when it names an expected address (issue #3131). */
+function outcomeOf(row: UrlRedirectTestRow, w: Walk, caseSensitive: boolean): UrlRedirectSimulatedRow['outcome'] {
+  if (!isTestableAddress(row.url)) return 'not_an_address';
+  if (w.end !== 'ended') return w.end;
+  if (row.expected !== undefined) return w.finalStatus !== 410 && sameAddress(w.finalUrl, row.expected, { caseSensitive }) ? 'pass' : 'fail';
+  if (w.chain.length === 0) return 'no_rule';
+  return w.finalStatus === 410 ? 'gone' : 'redirected';
 }
 
 /** Evaluates every row; answers the rows in order and their counts. */
 export async function simulateRows(input: SimulateInput): Promise<UrlRedirectSimulateResponse['data']> {
   const caseSensitive = input.publicMap.caseSensitive;
-  const walks = input.rows.map((row) => walk(input, row.url));
-
-  // One question to the owners for every address no rule answers.
-  const keys = walks.map((w) => {
-    if (w.unanswered === null) return null;
-    const normalized = normalizeRequestPath(w.unanswered.logicalPath, { caseSensitive });
-    if (normalized === null) return null;
-    return { languageCode: w.unanswered.code, logicalPath: joinSegments(normalized.folded) };
-  });
-  const asked = keys.filter((k): k is { languageCode: string; logicalPath: string } => k !== null);
-  const former = asked.length === 0 ? new Map<string, string>() : await input.formerKeys(asked);
+  const walks = input.rows.map((row) => walkFrom(isTestableAddress(row.url) ? row.url : ''));
+  let going = walks.filter((_, index) => isTestableAddress((input.rows[index] as UrlRedirectTestRow).url));
+  while (going.length > 0) {
+    for (const w of going) followRules(input, w);
+    // One question to the owners for every address that waits for them.
+    const waiting = going.flatMap((w) => (w.ask === null ? [] : [{ w, ask: w.ask }]));
+    if (waiting.length === 0) break;
+    const former = await input.formerKeys([...new Map(waiting.map(({ ask }) => [addressClassKey(ask.languageCode, ask.logicalPath), ask])).values()]);
+    going = waiting
+      .filter(({ w, ask }) => {
+        const key = former.get(addressClassKey(ask.languageCode, ask.logicalPath));
+        return key !== undefined && followFormerKey(w, key, caseSensitive);
+      })
+      .map(({ w }) => w);
+  }
 
   const rows: UrlRedirectSimulatedRow[] = input.rows.map((row, index) => {
     const w = walks[index] as Walk;
-    const key = keys[index];
-    const formerType = key === null || key === undefined ? undefined : former.get(addressClassKey(key.languageCode, key.logicalPath));
-    const outcome: UrlRedirectSimulatedRow['outcome'] =
-      w.end === 'loop'
-        ? 'loop'
-        : w.end === 'too_many_hops'
-          ? 'too_many_hops'
-          : w.end === 'restricted'
-            ? 'restricted'
-            : row.expected === undefined || sameAddress(w.finalUrl, row.expected, { caseSensitive })
-              ? 'pass'
-              : 'fail';
     return {
       rowNumber: index + 1,
       inputUrl: row.url,
@@ -200,17 +262,27 @@ export async function simulateRows(input: SimulateInput): Promise<UrlRedirectSim
       tier: w.tier,
       firstStatus: w.chain[0]?.status ?? null,
       hops: w.chain.length,
-      finalUrl: w.finalUrl,
+      finalUrl: isTestableAddress(row.url) ? w.finalUrl : '',
       finalStatus: w.finalStatus,
-      outcome,
+      outcome: outcomeOf(row, w, caseSensitive),
       chain: w.chain,
-      formerKey: formerType === undefined ? null : { entityType: formerType },
+      formerKey: w.formerKey,
     };
   });
   const count = (outcome: UrlRedirectSimulatedRow['outcome']) => rows.filter((r) => r.outcome === outcome).length;
   return {
     channelId: input.channel.id,
     rows,
-    counts: { total: rows.length, passed: count('pass'), failed: count('fail'), restricted: count('restricted'), loops: count('loop') },
+    counts: {
+      total: rows.length,
+      passed: count('pass'),
+      failed: count('fail'),
+      redirected: count('redirected'),
+      gone: count('gone'),
+      noRule: count('no_rule'),
+      notAddresses: count('not_an_address'),
+      restricted: count('restricted'),
+      loops: count('loop'),
+    },
   };
 }

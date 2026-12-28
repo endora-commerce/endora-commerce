@@ -105,6 +105,9 @@ function renderAt(path: string): RenderResult {
 const sidebarHrefs = (): (string | null)[] =>
   [...document.querySelectorAll('.b2b-sidebar a')].map((a) => a.getAttribute('href'));
 const notFoundIsRendered = (): boolean => screen.queryAllByText(/app\.notFound/).length > 0;
+// Issue #3555: a screen of a module that is on, withheld by permission, names the permission
+// it needs instead of answering "not found".
+const noAccessIsRendered = (): boolean => screen.queryAllByText(/app\.noAccess\./).length > 0;
 const screenIsRendered = (key: string): boolean => screen.queryAllByText(new RegExp(key.replace(/\./g, '\\.'))).length > 0;
 
 describe('document_templates owns its admin surface (spec 152)', () => {
@@ -139,7 +142,7 @@ describe('document_templates owns its admin surface (spec 152)', () => {
     expect(sidebarHrefs()).not.toContain('/document-templates');
     shell.unmount();
     renderAt('/document-templates');
-    await waitFor(() => expect(notFoundIsRendered()).toBe(true));
+    await waitFor(() => expect(noAccessIsRendered()).toBe(true));
   });
 
   it('restores the entry when the module comes back', () => {

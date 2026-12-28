@@ -121,6 +121,7 @@ export class QuoteRequestCommandService implements QuoteRequestCommandPort {
         quoteRequestId: id,
         merge,
         salesRepAssignment: admin.commandDeps.salesRepAssignment,
+        quoteVisibility: admin.commandDeps.quoteVisibility,
       }),
       { notifies: false },
     );

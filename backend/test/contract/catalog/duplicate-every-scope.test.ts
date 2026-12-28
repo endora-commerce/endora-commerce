@@ -236,4 +236,26 @@ describe('174 FR-119 — duplicate copies every scope (T151)', () => {
       await fx.sql(`delete from products where id = ?`, [dup]);
     }
   });
+
+  /**
+   * Spec 220 — the robots directive and the canonical page are not copied: a copied `noindex` would
+   * silently hide the new page from search.
+   */
+  it('does not copy the robots directive or the canonical page, at any scope', async () => {
+    const id = await fx.product({ channels: [a] });
+    await fx.save(id, {}, { seo: { title: 'SEO G', robots: 'NOINDEX, FOLLOW' } });
+    await fx.save(id, C(a), { seo: { canonical: '/pl/c/other' } });
+    const directives = `select robots, canonical_kind, canonical_path from seo_meta_overrides
+      where entity_type = 'product' and entity_id = ? and (robots is not null or canonical_kind is not null)`;
+    expect(await fx.sql(directives, [id])).toHaveLength(2);
+    const res = await h.app.inject({ method: 'POST', url: `/api/v1/admin/catalog/products/${id}/duplicate`, ...ADMIN });
+    expect(res.statusCode, res.body).toBe(201);
+    const dup = (res.json() as { data: { id: string } }).data.id;
+    try {
+      expect(await fx.sql(directives, [dup])).toEqual([]);
+      expect((await fx.read(dup, {})).seo!.title).toMatchObject({ value: 'SEO G' });
+    } finally {
+      await fx.sql(`delete from products where id = ?`, [dup]);
+    }
+  });
 });

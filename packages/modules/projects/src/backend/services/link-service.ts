@@ -64,7 +64,7 @@ export interface LinkServiceDeps {
   owners: LinkedRecordOwners;
   /** Each shown record's status by its owner's name for it (issue #455). */
   statusNames: LinkedRecordStatusNames;
-  mayRead: Pick<OwnerReadChecks, 'orders' | 'quoteRequests' | 'opportunities'>;
+  mayRead: Pick<OwnerReadChecks, 'orders' | 'quoteRequests' | 'linkQuoteRequests' | 'opportunities'>;
   /** `admin_users`' read port — who linked a record. Lazy, resolved per call. */
   adminUsers: AdminUserReadPort;
 }
@@ -282,14 +282,28 @@ export class LinkService {
   }
 
   /**
+   * The check linking a record of a kind asks: its read check, except a Quote Request's, which
+   * stays on `rfqs:handle` — `rfqs:read` reads one and does not link it (issue #3238).
+   */
+  #mayLink(kind: ProjectRecordKind): OwnerReadCheck {
+    return kind === 'quote_request' ? this.deps.mayRead.linkQuoteRequests : this.#mayRead(kind);
+  }
+
+  /**
    * The record a link request names, as the caller may see it: its owner
    * present (503), the owner's read code held (403), and the record within the
    * caller's reach (404 — missing and out of reach are one answer).
    */
   async #readable(kind: ProjectRecordKind, recordId: string): Promise<LinkedRecordView> {
     if (!this.deps.owners.isPresent(kind)) throw new ModuleDisabledError(RECORD_OWNER[kind]);
-    if (!(await this.#mayRead(kind)())) {
-      throw new HttpError(403, ERROR_CODES.FORBIDDEN, 'Linking this record needs the permission to read records of its kind.');
+    if (!(await this.#mayLink(kind)())) {
+      throw new HttpError(
+        403,
+        ERROR_CODES.FORBIDDEN,
+        kind === 'quote_request'
+          ? 'Linking a quote request needs the permission to handle quote requests.'
+          : 'Linking this record needs the permission to read records of its kind.',
+      );
     }
     const record = await this.deps.owners.find(kind, recordId);
     if (!record) throw recordNotFound();

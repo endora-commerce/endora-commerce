@@ -15,6 +15,7 @@ import { getServerContext } from '../../../../lib/server-context';
 import { CartSubmitButton } from '../../../../components/CartSubmitButton';
 import { FilePicker } from '../../../../components/returns/FilePicker';
 import { CaseConversation, CaseFiles, CaseItems, CasePurchaseContact } from '../../../../components/returns/CaseSections';
+import { CaseSettlement } from '../../../../components/returns/CaseSettlement';
 
 /** Not indexed (FR-011); `Referrer-Policy: no-referrer` and `X-Robots-Tag` come from `next.config.js` (F-5). */
 export const metadata: Metadata = { robots: { index: false, follow: false } };
@@ -88,7 +89,7 @@ export default async function TrackedComplaintPage({
         <span className="b2b-badge">{t('returns.boughtElsewhere')}</span>
       </p>
       <p role="note" className="b2b-auth__notice mb-3">
-        {t('returns.guest.track.anyone')}
+        {t(open ? 'returns.guest.track.anyone' : 'returns.guest.track.anyoneClosed')}
       </p>
       {rc.rejectionReason ? (
         <p className="b2b-auth__notice mb-3">{format(t('account.return.rejectionReason'), { reason: rc.rejectionReason })}</p>
@@ -102,6 +103,8 @@ export default async function TrackedComplaintPage({
           </LocalizedLink>
         </p>
       ) : null}
+
+      {rc.resolutionType ? <CaseSettlement resolution={rc.resolutionType} t={t} /> : null}
 
       <section className="b2b-stacked__card">
         <h2>{t('account.common.items')}</h2>

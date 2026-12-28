@@ -1,5 +1,178 @@
 # @endora-commerce/mod-inventory
 
+## 0.117.0
+
+### Minor Changes
+
+- 41b6e87: **Breaking.** A caller of `InventoryReservationApplyPort.releaseForOrderItems` must open a transaction first (below). An ERP can push the whole stock of a warehouse in numbered batches (`specs/219-erp-stock-sync/`): `POST /api/v1/external/inventory/stock-syncs` to start, `PUT …/{syncId}/batches/{n}` per batch, `POST …/{syncId}/complete` to apply, `GET …/{syncId}` for the status. It needs an unbound API key with the `inventory:write` scope. Nothing changes until the completion, which applies everything in one transaction and sets every product of the warehouse that the ERP left out to 0; a run that breaks off, expires (60 minutes) or is superseded changes nothing. With a `sourceSystem`, the completion also releases the allocations of orders the ERP already held at its snapshot, so they are not deducted twice. With `inventory` or `api_keys` off, the routes answer `503 MODULE_DISABLED`.
+
+  - The Inventory screen shows the last completed synchronisation (`GET /api/v1/admin/inventory/stock-syncs/latest`, `inventory:read`), and hides the section when there is none.
+  - A completion that changed stock writes one `stock_sync.complete` audit entry and emits `inventory.adjusted.v1` once per changed level.
+  - Migration `Migration20261222T140949InventoryStockSyncs` adds the `stock_syncs` and `stock_sync_items` tables.
+  - `InventoryReservationApplyPort.releaseForOrderItems(em, …)` now requires `em` to be inside an open transaction (`em.transactional(…)`): it reads the allocations and the stock rows it decrements `for update`, and MikroORM refuses a pessimistic lock outside a transaction. The only caller in this repository, `orders`' allocation release, already opens one; a caller of its own that passed a bare `EntityManager` must wrap the call. The allocations are locked ascending by id and the stock rows ascending by (product, variant, warehouse) — the order a synchronisation's completion and an order placement take them in — and the decrement is from the locked row, so a release, a completion and a placement neither release one allocation twice nor overwrite each other's `reserved`. Ruled under D-307.
+  - `inventory.adjusted.v1` after a completion is dispatched after the commit with at most four dispatches in flight, and the completion's answer does not wait for it.
+  - The new `./test-support` subpath declares the two tables as volatile for the test harness.
+
+- ea9bc8c: **Breaking.** A module that implements `InventoryReservationApplyPort` must add `lockStockForPlacement` (below). Order placement reads and locks its stock rows with one statement instead of one per line and candidate warehouse, twice (issue #2898). A basket of 100 stock-tracked lines over 10 candidate warehouses sent 2101 statements to `stock_levels` while it held the locks; it now sends 2, one locking read and one update.
+
+  - New `InventoryReservationApplyPort.lockStockForPlacement(em, { lines, warehouseIds })` (`@endora-commerce/mod-inventory/ports`): one `select … for update` over every line and warehouse, ascending by (product, variant with product-level rows first, warehouse) — the order a stock synchronisation's completion and `releaseForOrderItems` lock rows in. It answers one `PlacementLineStockSnapshot` (`productId`, `variantId`, `warehouseId`, `available`) per distinct line and warehouse, `0` where no row exists, from the values read under the lock. A basket above 1000 lines is read in several statements in the same order. `em` must be inside the caller's open transaction.
+  - `reserveForPlacement` on the same `em` writes to the rows `lockStockForPlacement` read without reading them again. Before, every allocation ran a `findOne` of its own: the identity map is keyed by the primary key, so a lookup by product, variant and warehouse always went to the database.
+  - `orders` plans each line against what the lines before it took, so two lines of the same product and variant still see each other's reservation. Planning, refusals (`409 STOCK_UNAVAILABLE` and its details) and answers are unchanged, and a product that does not track stock locks nothing.
+  - `InventoryReservationApplyPort.lockAvailabilityForPlacement` is deprecated: `orders` no longer calls it. Call `lockStockForPlacement(em, { lines: [{ productId, variantId }], warehouseIds })` instead. Until it is removed, it answers through the same ordered read.
+  - A module that implements `InventoryReservationApplyPort` itself, for example a test double or an overlay that binds its own `inventoryReservationApplyPort`, must add `lockStockForPlacement`, because order placement now calls it and no longer calls `lockAvailabilityForPlacement`. A module that only calls the port is not affected. Ruled under D-307.
+
+- 7f9317e: A stock synchronisation sends one low-stock e-mail for the whole run instead of one per product (#2897). The new transactional e-mail `low_stock_digest` lists the products the run took to their low-stock threshold or below it, lowest stock first, at most 50 and then how many more. It goes to the same recipient as `low_stock_alert`, which every other stock change still sends. `inventory.adjusted.v1` gains the optional `syncId`, present only on a change a stock synchronisation made.
+
+### Patch Changes
+
+- 65b4002: A stock import no longer deadlocks with an order placement or a stock synchronisation running at the same time (#2899). Both imports now lock the stock levels they change before writing any of them, in the order the other two use.
+- Updated dependencies [52ff837]
+- Updated dependencies [82bf7f5]
+- Updated dependencies [9719001]
+- Updated dependencies [efa5304]
+- Updated dependencies [3cc73e1]
+- Updated dependencies [fcdd0fc]
+- Updated dependencies [9f3494e]
+- Updated dependencies [0793f77]
+- Updated dependencies [517ddeb]
+- Updated dependencies [b1cd0d5]
+- Updated dependencies [5beb916]
+- Updated dependencies [9435d99]
+- Updated dependencies [c0c2607]
+- Updated dependencies [6c3bd36]
+- Updated dependencies [334a426]
+- Updated dependencies [ed3136a]
+- Updated dependencies [8bc3c27]
+- Updated dependencies [5a0ebd4]
+- Updated dependencies [cdb5750]
+- Updated dependencies [c05a398]
+- Updated dependencies [544f9ef]
+- Updated dependencies [0192828]
+- Updated dependencies [8f69932]
+- Updated dependencies [ea3b990]
+- Updated dependencies [5651d98]
+- Updated dependencies [5beb916]
+- Updated dependencies [3bee2d4]
+- Updated dependencies [6da0df0]
+- Updated dependencies [d992447]
+- Updated dependencies [f4db2ce]
+- Updated dependencies [f4db2ce]
+- Updated dependencies [09e352b]
+- Updated dependencies [71cb327]
+- Updated dependencies [78b7002]
+- Updated dependencies [9192f49]
+- Updated dependencies [2d74e2e]
+- Updated dependencies [e559439]
+- Updated dependencies [1b36f88]
+- Updated dependencies [f4db2ce]
+- Updated dependencies [b76747f]
+- Updated dependencies [17115c6]
+- Updated dependencies [41b6e87]
+- Updated dependencies [6d8d995]
+- Updated dependencies [1a230ce]
+- Updated dependencies [005a6a2]
+- Updated dependencies [16f6eaa]
+- Updated dependencies [1a230ce]
+- Updated dependencies [3cac530]
+- Updated dependencies [4cab802]
+- Updated dependencies [7f4bfee]
+- Updated dependencies [15958b1]
+- Updated dependencies [3bf88ff]
+- Updated dependencies [20ae0f3]
+- Updated dependencies [a6cbea7]
+- Updated dependencies [f4367cd]
+- Updated dependencies [8febbec]
+- Updated dependencies [3f045c4]
+- Updated dependencies [e2c26f5]
+- Updated dependencies [d915c7e]
+- Updated dependencies [b1d363e]
+- Updated dependencies [7c5bfd7]
+- Updated dependencies [29c025c]
+- Updated dependencies [928318b]
+- Updated dependencies [127fa65]
+- Updated dependencies [f98cfe2]
+- Updated dependencies [57bd7b6]
+- Updated dependencies [6c940fc]
+- Updated dependencies [9fa8af2]
+- Updated dependencies [f160c0a]
+- Updated dependencies [b65fdbf]
+- Updated dependencies [e42de28]
+- Updated dependencies [32cab32]
+- Updated dependencies [058e1fd]
+- Updated dependencies [00fed78]
+- Updated dependencies [62074c4]
+- Updated dependencies [5aa6ae0]
+- Updated dependencies [e1ed942]
+- Updated dependencies [5181a5a]
+- Updated dependencies [bed8a2e]
+- Updated dependencies [342e48a]
+- Updated dependencies [77e1d33]
+- Updated dependencies [52c8a1b]
+- Updated dependencies [cd58730]
+- Updated dependencies [c23145e]
+- Updated dependencies [09527c1]
+- Updated dependencies [572b331]
+- Updated dependencies [dd80c03]
+- Updated dependencies [02f3921]
+- Updated dependencies [76c7bfd]
+- Updated dependencies [4974914]
+- Updated dependencies [faf4824]
+- Updated dependencies [6f0a2f9]
+- Updated dependencies [55d9e7d]
+- Updated dependencies [738cd2a]
+- Updated dependencies [1b29a77]
+- Updated dependencies [0163748]
+- Updated dependencies [e3a5cd1]
+- Updated dependencies [c4331bf]
+- Updated dependencies [1eb9eaf]
+- Updated dependencies [d7985b1]
+- Updated dependencies [b478396]
+- Updated dependencies [bc7b1e9]
+- Updated dependencies [ca55f0e]
+- Updated dependencies [a6da94d]
+- Updated dependencies [3319453]
+- Updated dependencies [f0e033f]
+- Updated dependencies [e892dfc]
+- Updated dependencies [8976fb5]
+- Updated dependencies [28f1de2]
+- Updated dependencies [da5fb0a]
+- Updated dependencies [d7c6070]
+- Updated dependencies [5bb4750]
+- Updated dependencies [54e30a6]
+- Updated dependencies [c50ef90]
+- Updated dependencies [1e0ebbf]
+- Updated dependencies [63fb6f3]
+- Updated dependencies [94784cb]
+- Updated dependencies [0a34c8e]
+- Updated dependencies [240920c]
+- Updated dependencies [560ba33]
+- Updated dependencies [ccd56b9]
+- Updated dependencies [451f7a1]
+- Updated dependencies [bd1a4d3]
+- Updated dependencies [9af5fc7]
+- Updated dependencies [86bf545]
+- Updated dependencies [6dc6599]
+- Updated dependencies [923fd56]
+- Updated dependencies [3aa2bd8]
+- Updated dependencies [8221ec4]
+- Updated dependencies [32a4c01]
+- Updated dependencies [032910f]
+- Updated dependencies [ffdd547]
+- Updated dependencies [6c2c49f]
+- Updated dependencies [394b053]
+- Updated dependencies [9e4b05e]
+- Updated dependencies [bd7f4e8]
+- Updated dependencies [ecd6d55]
+- Updated dependencies [a1f84dc]
+- Updated dependencies [4640c93]
+- Updated dependencies [6cdd229]
+- Updated dependencies [7978be2]
+- Updated dependencies [1a96c2f]
+  - @endora-commerce/admin-kit@0.117.0
+  - @endora-commerce/contracts@0.117.0
+  - @endora-commerce/platform@0.117.0
+  - @endora-commerce/email-components@0.117.0
+
 ## 0.116.0
 
 ### Minor Changes

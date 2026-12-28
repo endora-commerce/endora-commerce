@@ -9,6 +9,7 @@ import { Product } from './package-entities.js';
 import { ProductLink } from './package-entities.js';
 import { OTHER_TEST_ORGANIZATION_ID, TEST_ORGANIZATION_ID } from './test-actors.js';
 import { bindOrganizationsToFixtureChannelsSql } from './sales-channel-access.js';
+import { assignCategoriesToRestrictedChannels } from './category-channel-assignment.js';
 
 /**
  * One product, three prices, three viewers — the fixture behind the ruling that
@@ -216,6 +217,8 @@ async function seedCardReads(em: EntityManager): Promise<void> {
   await em.flush();
 
   const conn = em.getConnection();
+  // Issue #2680 — seeded directly, so not bound to the harness's channels by the create path.
+  await assignCategoriesToRestrictedChannels(em, [PRICED_CATEGORY_A, PRICED_CATEGORY_B, SOURCE_CATEGORY].map((c) => c.id));
   await conn.execute(
     `insert into product_categories (product_id, category_id) values (?, ?), (?, ?), (?, ?)`,
     [

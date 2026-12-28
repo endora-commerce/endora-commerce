@@ -18,6 +18,7 @@ import {
   usePageBuilderPuck,
 } from '@endora-commerce/page-builder-core/editor';
 import { CarouselAddSlideMenu } from './CarouselAddSlideMenu.js';
+import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { CarouselPreviewNav } from './CarouselPreviewNav.js';
 import { QuickTooltip } from '@endora-commerce/page-builder-admin';
 import { isPuckItemType, safeGetPuckData, safeGetPuckItem } from './puck-safe.js';
@@ -36,13 +37,21 @@ function slidesPerViewFromProps(
   return Math.max(1, Math.round(resolveResponsiveNumber(value as never, tier, 1)));
 }
 
-export function ContentSliderActionBarExtras({ sliderId }: { sliderId: string }): ReactElement | null {
+export function ContentSliderActionBarExtras({
+  sliderId,
+  readOnly = false,
+}: {
+  sliderId: string;
+  /** Issue #3238 — a read-only editor: the preview pages stay, adding and removing a slide go. */
+  readOnly?: boolean;
+}): ReactElement | null {
   const dispatch = usePageBuilderPuck((s) => s.dispatch);
   const getItemById = usePageBuilderPuck((s) => s.getItemById);
   const data = usePageBuilderPuck((s) => safeGetPuckData(() => s.appState?.data));
   const selectedItem = usePageBuilderPuck((s) => s.selectedItem);
   const getSelectorForId = usePageBuilderPuck((s) => s.getSelectorForId);
   const getPuck = useGetPuck();
+  const t = useTranslation('core');
   const tier = usePreviewBreakpointTier();
 
   const zone = contentSliderSlidesZone(sliderId);
@@ -164,12 +173,16 @@ export function ContentSliderActionBarExtras({ sliderId }: { sliderId: string })
           onNavigate={goToPreviewPage}
         />
       )}
-      <CarouselAddSlideMenu onAdd={addSlide} />
-      <QuickTooltip text="Remove slide">
-        <ActionBar.Action label="Remove slide" onClick={removeSlide}>
-          <Minus size={16} />
-        </ActionBar.Action>
-      </QuickTooltip>
+      {readOnly ? null : (
+        <>
+          <CarouselAddSlideMenu onAdd={addSlide} />
+          <QuickTooltip text={t('pageBuilder.slides.remove')}>
+            <ActionBar.Action label={t('pageBuilder.slides.remove')} onClick={removeSlide}>
+              <Minus size={16} />
+            </ActionBar.Action>
+          </QuickTooltip>
+        </>
+      )}
     </>
   );
 }

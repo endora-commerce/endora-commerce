@@ -59,7 +59,7 @@ Query and fragment are preserved verbatim.
 
 | Where | API | Reads the state from |
 | --- | --- | --- |
-| Client components, and server components that render links | `<LocalizedLink href …>` (`'use client'`, wraps `next/link`, same props) | `LocalePathContext` |
+| Client components, and server components that render links | `<LocalizedLink href …>` (`'use client'`, wraps `next/link`, same props; a plain `<a>` for a path in another language, issue #3211) | `LocalePathContext` |
 | Client code | `useLocalizedPath(): (path, languageCode?) => string` | `LocalePathContext` |
 | Root layout | `<LocalePathProvider value={state}>` around the body | `getServerContext()` |
 | Server components, server actions, route handlers | `await localizedPath(path)` | `getServerContext()` (which reads `x-storefront-language` and the channel read) |
@@ -103,6 +103,9 @@ exact set of reported lines.
   the language dictionary; group label from `messages.ts` (`header.language`, en + pl);
 - after hydration, each `href` is replaced by the document's
   `link[rel="alternate"][hreflang="<code>"]` when one exists (product pages);
+- a language the page is known not to have leads to that language's home page, without the query
+  (issue #3040); a page that names no address in any language keeps the swapped prefix, as a
+  product closed to anonymous visitors does;
 - activating an option also writes `lang=<code>` (`path=/`, one year, `samesite=lax`) in a click
   handler that does not prevent the navigation (OR-11); without JavaScript the link still navigates
   and the cookie is not written;

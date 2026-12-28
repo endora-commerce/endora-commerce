@@ -68,6 +68,9 @@
  * dispatcher's own.
  */
 import { randomBytes, randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { Readable } from 'node:stream';
 import { Client } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -75,6 +78,7 @@ import {
   DEMO_BUYER_EMAIL,
   DEMO_BUYER_PASSWORD,
 } from '@endora-commerce/demo-composition';
+import type { ObjectStoragePort } from '@endora-commerce/contracts';
 import { cliFailureExitCode, dispatchCli, type CliComposition } from '@endora-commerce/platform/cli';
 import {
   DEMO_FORCE_DELETE_FINANCIAL_RECORDS_FLAG as FORCE,
@@ -83,6 +87,7 @@ import {
 } from '@endora-commerce/platform/demo';
 import { resolvedManifestEntries } from '../../../src/lifecycle/registered-manifests.js';
 import { deploymentRoot } from '../../../src/overlay/overlay-roots.js';
+import { useTemporaryAssetStore } from '../../helpers/crm-attachment-upload.js';
 import { withModulesDeactivated } from '../../helpers/modules-deactivated.js';
 import { promotionServiceFor } from '../../helpers/promotion-service.js';
 import { TEST_ADMIN_ID } from '../../helpers/test-actors.js';
@@ -135,6 +140,11 @@ const KEPT_REFERENCES: Readonly<Record<string, string>> = {
   // administrator was really shown.
   'email_deliveries.document_id': 'delivery log of messages already sent',
   'admin_notifications.subject_id': 'notification history of events that happened',
+  // What a placement left for a handler to do (issue #3448). The row holds ids only, a handler
+  // that finds no such order does nothing, and it is purged a week after it was delivered.
+  'command_outbox.object_id': 'outbox row of a delivery, purged by its own retention',
+  'command_outbox.organization_id': 'outbox row of a delivery, purged by its own retention',
+  'command_outbox.actor_customer_account_id': 'outbox row of a delivery, purged by its own retention',
   // Another organisation's Opportunity or Project whose text names the demo's
   // Order or Quote Request (issue #466): the token stays in that text, and the
   // row the reference index derives from it stays with it.
@@ -458,7 +468,7 @@ describe('demo reset on a demo that has been used (issue #143)', () => {
     unchanged?: boolean;
   }
 
-  /** The demo the cases are made on: its organisation, one order, and the two pro formas placement issued. */
+  /** The demo the cases are made on: its organisation, one order, and two pro formas issued for its orders. */
   interface FinancialSubject {
     readonly organizationId: string;
     readonly orderId: string;
@@ -473,7 +483,7 @@ describe('demo reset on a demo that has been used (issue #143)', () => {
         const id = await insert('demo', table, given);
         return async () => void (await db.query(`delete from "${table}" where id = $1`, [id]));
       };
-    /** An external life given to a pro forma that placement issued — one per order and kind, so it cannot be a new row. */
+    /** An external life given to an issued pro forma — one per order and kind, so it cannot be a new row. */
     const stamped =
       (invoiceId: string, column: string, value: string) => async (): Promise<() => Promise<void>> => {
         await db.query(`update invoices set "${column}" = $2 where id = $1`, [invoiceId, value]);
@@ -512,7 +522,7 @@ describe('demo reset on a demo that has been used (issue #143)', () => {
         ),
         counted: { [INVOICES]: 1 },
       },
-      // The row itself, and the placement's own pro forma it is about — which
+      // The row itself, and the pro forma it is about — which
       // has just acquired an external life.
       {
         name: 'an accounting-system row',
@@ -585,6 +595,18 @@ describe('demo reset on a demo that has been used (issue #143)', () => {
   /** Sign in, save two addresses, and place a one-line order on credit. */
   async function buyOnCredit(): Promise<string> {
     return await buy('credit_limit');
+  }
+
+  /** An order with the pro forma an operator issued for it. */
+  async function buyWithProforma(paymentMethodCode: 'credit_limit' | 'bank_transfer'): Promise<string> {
+    const orderId = await buy(paymentMethodCode);
+    await insert('demo', 'invoices', {
+      order_id: orderId,
+      kind: 'proforma',
+      number: `PRO ${orderId.slice(0, 8)}`,
+      status: 'ready',
+    });
+    return orderId;
   }
 
   /** The same, paying by the demo payment method with this code. */
@@ -699,7 +721,6 @@ describe('demo reset on a demo that has been used (issue #143)', () => {
     // ── the account's own belongings ───────────────────────────────────────
     for (const accountId of [customerAccountId, colleagueId]) {
       await add('sessions', { customer_account_id: accountId });
-      await add('customer_addresses', { customer_account_id: accountId, kind: 'delivery' });
     }
     await add('password_reset_tokens', { customer_account_id: customerAccountId });
     await add('email_verification_tokens', { customer_account_id: customerAccountId });
@@ -883,6 +904,7 @@ describe('demo reset on a demo that has been used (issue #143)', () => {
       return_case_item_id: returnItemId,
       organization_id: organizationId,
       customer_account_id: customerAccountId,
+      storage_backend: 'local',
       storage_locator: `returns/${organizationId}/${randomUUID()}`,
     });
     await add('return_shipments', { return_case_id: returnCaseId });
@@ -894,6 +916,7 @@ describe('demo reset on a demo that has been used (issue #143)', () => {
     await add('credit_limit_return_topups', {
       organization_id: organizationId,
       return_case_id: returnCaseId,
+      resolution: 'credit',
     });
 
     // ── the integration surface ────────────────────────────────────────────
@@ -1419,6 +1442,8 @@ let demoDefaultChannelCode: string;
   let unforced: { run: DemoRun; leftBehind: Record<string, number> };
   let demoRowsAfterUnforcedReset: number;
   let refusedOverEverything: DemoRun;
+  /** Issue #2700 — a demo upload's file in object storage: before, after a refused reset, after the reset. */
+  const uploadStored: boolean[] = [];
   let forced: { run: DemoRun; leftBehind: Record<string, number> };
   let financialRowsAfterForcedReset: number;
 
@@ -1523,7 +1548,7 @@ let demoDefaultChannelCode: string;
       refusals[parent] = { run, countsBefore, countsAfter };
     }
     // And once more with nothing in its way but what the demo's own orders
-    // wrote: every placement opens a payment and a pro-forma invoice.
+    // wrote: every placement opens a payment.
     {
       const countsBefore = await tableCounts();
       const run = await demo('reset');
@@ -1668,10 +1693,10 @@ let demoDefaultChannelCode: string;
     if (cleared.code !== 0 || again.code !== 0) return;
     // Three orders through the real placement path, two on credit and one by
     // bank transfer, with invoicing on and nothing paid: a `deferred` payment
-    // or an `awaiting_payment` one, and a pro-forma invoice, each.
-    const creditOrderId = await buy('credit_limit');
-    await buy('credit_limit');
-    await buy('bank_transfer');
+    // or an `awaiting_payment` one, each, and a pro-forma invoice issued for each.
+    const creditOrderId = await buyWithProforma('credit_limit');
+    await buyWithProforma('credit_limit');
+    await buyWithProforma('bank_transfer');
     const fresh = await demoTenantWithoutOrder();
     placedButUnpaid = await query<{ what: string; n: string }>(
       `select 'payment ' || status as what, count(*)::text as n from payments
@@ -1758,9 +1783,9 @@ let demoDefaultChannelCode: string;
 
     // ── every financial record at once: withdrawn with the flag ─────────────
     if ((await demo('seed')).code !== 0) return;
-    const lastOrderId = await buy('credit_limit');
-    await buy('credit_limit');
-    await buy('bank_transfer');
+    const lastOrderId = await buyWithProforma('credit_limit');
+    await buyWithProforma('credit_limit');
+    await buyWithProforma('bank_transfer');
     const last = await demoTenantWithoutOrder();
     const [lastProforma] = await query<{ id: string }>(
       `select id from invoices where order_id = $1 and kind = 'proforma'`,
@@ -1781,8 +1806,28 @@ let demoDefaultChannelCode: string;
     })) {
       await financial.make();
     }
-    refusedOverEverything = await demo('reset');
-    forced = await scanned(() => demo('reset', FORCE));
+    const store = await useTemporaryAssetStore(h);
+    try {
+      const locator = `returns/${last.organizationId}/${randomUUID()}`;
+      const objects = await h.container.resolve<ObjectStoragePort>('objectStoragePort').getForBackend('local');
+      const bytes = Buffer.from('an upload');
+      await objects.put({ locator, mimeType: 'image/png', visibility: 'private', stream: Readable.from([bytes]), sizeBytes: bytes.length });
+      await insert('demo', 'return_case_attachments', {
+        organization_id: last.organizationId,
+        customer_account_id: last.customerAccountId,
+        expires_at: new Date(Date.now() + 86_400_000),
+        storage_backend: 'local',
+        storage_locator: locator,
+      });
+      const stored = () => uploadStored.push(existsSync(join(store.baseDir, locator)));
+      stored();
+      refusedOverEverything = await demo('reset');
+      stored();
+      forced = await scanned(() => demo('reset', FORCE));
+      stored();
+    } finally {
+      await store.undo();
+    }
     financialRowsAfterForcedReset = Number(
       (
         await query<{ n: string }>(
@@ -1873,8 +1918,8 @@ let demoDefaultChannelCode: string;
       const { run } = refusals['financial records']!;
       expect(run.code).toBe(1);
       // Exactly the one paid payment and the one final invoice written
-      // directly. The order placed over HTTP opened a payment (`deferred`) and
-      // a pro-forma invoice of its own, and neither is counted.
+      // directly. The order placed over HTTP opened a payment (`deferred`), which
+      // is not counted.
       expect(run.err).toMatch(/^ {2}invoices and corrections[^\n]*: 1$/m);
       expect(run.err).toMatch(/^ {2}payments that were paid or refunded: 1$/m);
       expect(run.err).toMatch(/^ {2}accounting-system records: 3$/m);
@@ -1911,7 +1956,13 @@ let demoDefaultChannelCode: string;
       expect(reset.out).not.toContain('is not installed');
       // The two switched-off modules included.
       expect(reset.out).toMatch(/^ {2}Sales Opportunities opened for the demo organisation$/m);
-      expect(reset.out).toMatch(/^ {2}return cases of the demo organisation$/m);
+      expect(reset.out).toMatch(/^ {2}return cases of the demo organisation; 1 attachment file to remove from storage: /m);
+    });
+
+    it('names the files it could not remove while `returns` was off (issue #2700)', () => {
+      expect(reset.out).toMatch(
+        /^Files in storage:\n {2}returns — 0 removed, 1 left\n {6}left: local returns\/[0-9a-f-]{36}\/[0-9a-f-]{36} — 'returns' is not present in this instance$/m,
+      );
     });
 
     it('removes the demo organisation', () => {
@@ -2011,7 +2062,7 @@ let demoDefaultChannelCode: string;
   });
 
   describe('orders placed and nothing paid: two on credit and one by bank transfer, invoicing on', () => {
-    it('hold deferred and awaiting payments and a pro forma per order, as placement left them', () => {
+    it('hold deferred and awaiting payments and a pro forma per order', () => {
       expect(placedButUnpaid).toEqual([
         { what: 'invoice proforma', n: '3' },
         { what: 'payment awaiting_payment', n: '1' },
@@ -2093,6 +2144,14 @@ let demoDefaultChannelCode: string;
       for (const column of Object.keys(forced.leftBehind)) {
         expect(Object.keys(KEPT_REFERENCES), column).toContain(column);
       }
+    });
+  });
+
+  describe('the file of a demo upload (issue #2700)', () => {
+    it('stays through a refused reset and is removed by the one that commits', () => {
+      expect(uploadStored).toEqual([true, true, false]);
+      expect(refusedOverEverything.out).not.toContain('Files in storage');
+      expect(forced.run.out).toMatch(/^Files in storage:\n {2}returns — 1 removed$/m);
     });
   });
 

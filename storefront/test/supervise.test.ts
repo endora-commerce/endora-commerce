@@ -1,9 +1,9 @@
 import { spawn as spawnProcess } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -24,7 +24,7 @@ import {
  * (`scripts/supervise.mjs`) that runs the Next.js server as its child, asks it
  * over HTTP whether it still answers, and after a run of unanswered probes
  * kills it and exits non-zero — which `restart: unless-stopped` turns into a
- * fresh container. These cases pin that logic with the child process, `fetch`
+ * restart. These cases pin that logic with the child process, `fetch`
  * and the clock injected; the last block runs the real script against a real
  * child whose event loop is blocked.
  */
@@ -500,4 +500,78 @@ describe('the script, run for real against a server whose event loop is blocked'
     expect(result.code).toBe(1);
     expect(result.output).toMatch(/STOREFRONT_SUPERVISOR_FAILURES/);
   }, 20_000);
+});
+
+describe('the stored backend answers of an earlier start (issue #3081)', () => {
+  const dirs: string[] = [];
+  afterAll(() => {
+    for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
+  });
+
+  /** A storefront whose server says what it finds in the folder, and ends. */
+  function storefront(): { dir: string; folder: string } {
+    const dir = mkdtempSync(join(tmpdir(), 'supervise-cache-'));
+    dirs.push(dir);
+    writeFileSync(
+      join(dir, 'server.mjs'),
+      [
+        "import { existsSync, readdirSync } from 'node:fs';",
+        "const folder = new URL('./.next/cache/fetch-cache', import.meta.url);",
+        "console.log('server sees ' + (existsSync(folder) ? JSON.stringify(readdirSync(folder)) : 'no folder'));",
+      ].join('\n'),
+    );
+    return { dir, folder: join(dir, '.next', 'cache', 'fetch-cache') };
+  }
+
+  async function run(dir: string, cwd = dir): Promise<{ code: number | null; output: string }> {
+    const proc = spawnProcess(process.execPath, [SCRIPT, relative(cwd, join(dir, 'server.mjs'))], {
+      cwd,
+      env: { ...process.env, STOREFRONT_SUPERVISOR_PROBE: 'off' },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let output = '';
+    proc.stdout.on('data', (chunk) => (output += String(chunk)));
+    proc.stderr.on('data', (chunk) => (output += String(chunk)));
+    return await new Promise((resolve) => proc.on('close', (code) => resolve({ code, output })));
+  }
+
+  it('are gone before the server runs, and nothing else of the storefront is', async () => {
+    const { dir, folder } = storefront();
+    mkdirSync(join(folder, 'nested'), { recursive: true });
+    writeFileSync(join(folder, 'a1b2'), 'old price');
+    writeFileSync(join(folder, 'nested', 'c3'), 'old page');
+    mkdirSync(join(dir, '.next', 'cache', 'images'));
+    writeFileSync(join(dir, '.next', 'cache', 'images', 'kept'), 'picture');
+    writeFileSync(join(dir, '.next', 'BUILD_ID'), 'kept');
+
+    // As the image does it: the server's path is relative to a directory above the storefront.
+    const { code, output } = await run(dir, dirname(dir));
+
+    expect(output).toContain('server sees []');
+    expect(output).toContain('storefront-supervisor: removed 2 stored backend answers');
+    expect(code).toBe(0);
+    expect(readdirSync(join(dir, '.next')).sort()).toEqual(['BUILD_ID', 'cache']);
+    expect(existsSync(join(dir, '.next', 'cache', 'images', 'kept'))).toBe(true);
+  });
+
+  it('a missing folder is a new container: nothing is said and nothing is created', async () => {
+    const { dir } = storefront();
+    const { code, output } = await run(dir);
+    expect(output).toContain('server sees no folder');
+    expect(output).not.toContain('stored backend answers');
+    expect(output).not.toContain('could not empty');
+    expect(code).toBe(0);
+  });
+
+  it('a folder that cannot be emptied is logged and the server starts all the same', async () => {
+    const { dir, folder } = storefront();
+    mkdirSync(dirname(folder), { recursive: true });
+    // Not a directory: reading its entries fails for every user, root included.
+    writeFileSync(folder, '');
+    writeFileSync(join(dir, 'server.mjs'), "console.log('server runs');");
+    const { code, output } = await run(dir);
+    expect(output).toContain(`storefront-supervisor: could not empty ${folder}`);
+    expect(output).toContain('server runs');
+    expect(code).toBe(0);
+  });
 });

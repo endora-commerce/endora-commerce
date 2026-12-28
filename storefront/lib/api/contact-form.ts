@@ -11,6 +11,7 @@ import { StorefrontApiError } from './client';
  * (409), the rate limit (429), a failed send (5xx) or no backend at all. The shopper's own
  * forwarded address goes with the call, so the backend's per-IP limit counts the shopper and
  * not the storefront (effective only where the deployment trusts the storefront as a proxy).
+ * On a store open to signed-in customers only the buyer's session goes with it as well.
  */
 export type ContactFormOutcome = 'sent' | 'invalid' | 'unavailable';
 
@@ -20,6 +21,8 @@ export async function submitContactForm(input: {
   submission: ContactFormSubmission;
   channelCode: string;
   forwardedFor?: string | null;
+  /** The buyer's session, for a store open to signed-in customers only. */
+  sessionCookie?: string;
 }): Promise<ContactFormOutcome> {
   try {
     await apiMutate<{ status: 'sent' }>({
@@ -27,6 +30,7 @@ export async function submitContactForm(input: {
       path: CONTACT_FORM_BACKEND_PATH,
       body: input.submission,
       ctx: { salesChannelCode: input.channelCode },
+      ...(input.sessionCookie ? { sessionCookie: input.sessionCookie } : {}),
       ...(input.forwardedFor ? { headers: { 'x-forwarded-for': input.forwardedFor } } : {}),
     });
     return 'sent';

@@ -70,7 +70,8 @@ const BUNDLE = passthroughBundle('settings', [
   'actions.copyCode.copied',
   'actions.reset',
   'actions.resetToDefault',
-  'actions.saveChanges',
+  'actions.saveChanges.one',
+  'actions.saveChanges.other',
   'actions.saveAll',
   'actions.discard',
   'editor.dirty',
@@ -265,12 +266,14 @@ describe('SettingRowEditor — multi-line string settings', () => {
     expect(document.querySelector('[data-dirty="true"]')).not.toBeNull();
   });
 
-  it('read-only: the field is disabled and edits are dropped', () => {
+  it('read-only: the field is read-only, not disabled, and edits are dropped', () => {
     const { onChange } = renderRow(
       stringSetting({ multiline: true, globalValue: THREE_LINES, editable: false }),
       { readOnly: true },
     );
-    expect(textarea()!.disabled).toBe(true);
+    // Issue #3238 — a locked field stays focusable and readable.
+    expect(textarea()!.readOnly).toBe(true);
+    expect(textarea()!.disabled).toBe(false);
     expect(textarea()!.value).toBe(THREE_LINES);
     fireEvent.change(textarea()!, { target: { value: 'x' } });
     expect(onChange).not.toHaveBeenCalled();

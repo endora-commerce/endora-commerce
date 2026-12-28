@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { StickyFormActions, useConfirmDialog } from '@endora-commerce/admin-kit/components';
 import { AlertTriangle, ChevronDown, ChevronRight, Info, Plus, ShieldAlert, Trash2 } from 'lucide-react';
 import { missingPermissionRequirements } from '@endora-commerce/contracts';
@@ -71,6 +71,8 @@ interface PermissionRow {
   owners: string[];
   /** Codes a role holding this one also needs — advisory (D-175 / T057). */
   requires?: string[];
+  /** Groups of codes of which a role holding this one needs one each — advisory (issue #3238). */
+  requiresAnyOf?: string[][];
 }
 
 type Translate = (key: string, params?: Record<string, string | number>) => string;
@@ -450,6 +452,7 @@ function RoleEditor(props: RoleEditorProps): ReactNode {
     [wildcard, permissions, props.permissions],
   );
   const selectedCount = props.permissions.filter((p) => permissions.has(p.code)).length;
+  const tickedCodes = useMemo(() => [...permissions].sort(), [permissions]);
 
   // Issue #1449 — the draft against the stored role, for the bar's "Unsaved changes".
   const storedPermissions = props.role.permissions.filter((p) => p !== '*');
@@ -610,6 +613,9 @@ function RoleEditor(props: RoleEditorProps): ReactNode {
                   </Alert>
                 ) : null}
 
+                {/* Issue #3238 — what the ticked codes do in other modules, as they are ticked. */}
+                <AdminZone name="admin_users.roles.editor.permissions" props={{ permissions: tickedCodes }} />
+
                 <Input
                   ref={filterRef}
                   type="search"
@@ -642,6 +648,7 @@ function RoleEditor(props: RoleEditorProps): ReactNode {
                         labelOfCode={labelOfCode}
                         moduleLabel={moduleLabel}
                         t={t}
+                        tu={tu}
                       />
                     ))}
                   </div>
@@ -678,6 +685,7 @@ interface PermissionGroupSectionProps {
   labelOfCode: (code: string) => string;
   moduleLabel: (moduleId: string) => string;
   t: Translate;
+  tu: Translate;
 }
 
 /**
@@ -742,6 +750,7 @@ function PermissionGroupSection(props: PermissionGroupSectionProps): ReactNode {
             labelOfCode={props.labelOfCode}
             moduleLabel={props.moduleLabel}
             t={t}
+            tu={props.tu}
           />
         ))}
       </ul>
@@ -757,6 +766,7 @@ interface PermissionRowItemProps {
   labelOfCode: (code: string) => string;
   moduleLabel: (moduleId: string) => string;
   t: Translate;
+  tu: Translate;
 }
 
 /**
@@ -791,6 +801,12 @@ function PermissionRowItem(props: PermissionRowItemProps): ReactNode {
                 {t('adminRoles.requires', { permissions: row.requires.map(props.labelOfCode).join(', ') })}
               </>
             ) : null}
+            {(row.requiresAnyOf ?? []).map((group) => (
+              <Fragment key={group.join(' ')}>
+                {' · '}
+                {props.tu('roles.requiresAnyOf', { permissions: group.map(props.labelOfCode).join(', ') })}
+              </Fragment>
+            ))}
             {ownersWorthShowing(row) ? (
               <>
                 {' · '}
