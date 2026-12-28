@@ -11647,6 +11647,22 @@
         }
       }
     },
+    "/api/v1/orders/{orderId}/withdrawal": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/organization/carts": {
       "get": {
         "responses": {
