@@ -295,7 +295,9 @@ declared.
 dependencies — is handled at the next `migrate`: its ledger rows are marked orphaned (and its
 generated step is forgotten from the migration history), so `drop … --confirm` can clean up after
 it. Nothing is dropped by that `migrate`, and if the same package comes back its columns are
-re-attached. Starting the backend never changes the ledger; it only warns about orphaned
+re-attached. A `migrate` run under another `DEPLOYMENT` treats the overlay modules it does not see
+the same way, and prints a notice naming their deployment first
+([Overlay Pattern](./overlay-pattern.md#in-an-instance)). Starting the backend never changes the ledger; it only warns about orphaned
 columns. Uninstalling the host while your module is installed is refused with
 `dependents-block`.
 

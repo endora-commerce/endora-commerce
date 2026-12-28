@@ -17,8 +17,9 @@
  * channels, ordering rules, price lists and the `organization.detail.after` panels. **Tax**: the
  * tax identity, its corrections and the VAT validation. **Sales**: the sales representatives and
  * the `organization.detail.sales` panels, offered only while one of them has something to show.
+ * **History**: what was done to the organization, by whom and when (issue #1031).
  */
-export const ORGANIZATION_TAB_IDS = ['overview', 'members', 'commerce', 'tax', 'sales'] as const;
+export const ORGANIZATION_TAB_IDS = ['overview', 'members', 'commerce', 'tax', 'sales', 'history'] as const;
 
 /** One of the screen's own tabs. */
 export type OrganizationTab = (typeof ORGANIZATION_TAB_IDS)[number];
