@@ -21,6 +21,8 @@ export const RETURNS_MAINTENANCE_EVERY_MS = 24 * 60 * 60_000;
 export const RETURNS_UPLOAD_SWEEP_SCOPE_REASON = 'returns: delete the pending uploads nobody filed';
 export const RETURNS_ERASURE_SCOPE_REASON = 'returns: erase the cases of anonymised customer accounts';
 
+export const RETURNS_REFUND_STATEMENT_ERASURE_SCOPE_REASON = 'returns: clear the reasons of refund statements of erased cases';
+
 export type ReturnsMaintenanceJobData = Record<string, never>;
 
 export interface ReturnsMaintenancePass {
@@ -35,6 +37,8 @@ export interface ReturnsMaintenanceJobDeps {
   readonly erasure: ReturnsMaintenancePass;
   /** 181 — `return_case.guest_data.erase` (trigger `retention`) for every due guest case. */
   readonly guestRetention: ReturnsMaintenancePass;
+  /** Issue #3419 — the reasons of refund statements `payments` keeps for erased cases; after their erasure. */
+  readonly refundStatements: ReturnsMaintenancePass;
   /** 181 FR-026 — verification rows older than 7 days. */
   readonly guestVerifications: ReturnsMaintenancePass;
   readonly log: { warn(context: Record<string, unknown>, message: string): void };
@@ -69,7 +73,7 @@ export async function runReturnsPasses(
 }
 
 function maintenancePasses(deps: ReturnsMaintenanceJobDeps): readonly ReturnsMaintenancePass[] {
-  return [deps.uploads, deps.erasure, deps.guestRetention, deps.guestVerifications];
+  return [deps.uploads, deps.erasure, deps.refundStatements, deps.guestRetention, deps.guestVerifications];
 }
 
 export function runReturnsMaintenanceJob(deps: ReturnsMaintenanceJobDeps, now: Date = new Date()): Promise<void> {

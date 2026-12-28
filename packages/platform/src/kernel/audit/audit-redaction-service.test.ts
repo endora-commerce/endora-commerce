@@ -8,7 +8,13 @@ import {
   AUDIT_REDACTION_MAX_IDS_PER_TARGET,
   type AuditRedactionInput,
 } from '../ports/audit-redaction.js';
-import { AuditRedactionService, buildRedactionUpdate } from './audit-redaction-service.js';
+import {
+  AuditRedactionService,
+  buildNetworkDetailsUpdate,
+  buildRedactionUpdate,
+  subjectCausedNetworkDetails,
+  type NetworkDetailsRow,
+} from './audit-redaction-service.js';
 
 /**
  * Issue #844 — `AuditRedactionService`, the one non-append write on the audit
@@ -36,6 +42,8 @@ interface Row {
   ip_address: string | null;
   user_agent: string | null;
   actor_customer_account_id: string | null;
+  actor_admin_user_id: string | null;
+  impersonated_customer_account_id: string | null;
 }
 
 function row(partial: Partial<Row> & Pick<Row, 'object_type' | 'object_id'>): Row {
@@ -47,6 +55,8 @@ function row(partial: Partial<Row> & Pick<Row, 'object_type' | 'object_id'>): Ro
     ip_address: '203.0.113.7',
     user_agent: 'Mozilla/5.0',
     actor_customer_account_id: null,
+    actor_admin_user_id: null,
+    impersonated_customer_account_id: null,
     ...partial,
   };
 }
@@ -55,11 +65,32 @@ function row(partial: Partial<Row> & Pick<Row, 'object_type' | 'object_id'>): Ro
 function harness(initial: Row[]) {
   const rows = [...initial];
   const updates: unknown[][] = [];
+  const networkUpdates: unknown[][] = [];
   const recorded: RecordAuditInput[] = [];
   const hooks: { afterList?: ((calls: number) => void) | undefined; beforeUpdate?: ((n: number) => void) | undefined } = {};
   let listCalls = 0;
 
   const execute = vi.fn(async (sql: string, params: unknown[] = []): Promise<unknown[]> => {
+    // Issue #3585 — the selection beyond the targets, by equality on the subject's id.
+    if (sql.startsWith('select "id" from') && sql.includes('coalesce(')) {
+      listCalls += 1;
+      const [subject] = params as string[];
+      const out = rows
+        .filter((r) => {
+          if (r.actor_admin_user_id !== null || r.action === AUDIT_REDACTED_ACTION) return false;
+          const escapeActor = r.state_after?.['actor'] as { kind?: unknown; id?: unknown } | undefined;
+          const who =
+            r.actor_customer_account_id ??
+            r.impersonated_customer_account_id ??
+            (r.action === 'tenant.escape_hatch' && escapeActor?.kind === 'customer' ? escapeActor.id : null);
+          const open = (v: string | null) => v !== null && v !== ERASED;
+          return who === subject && (open(r.ip_address) || open(r.user_agent));
+        })
+        .map((r) => ({ id: r.id }))
+        .sort((a, b) => a.id.localeCompare(b.id));
+      hooks.afterList?.(listCalls);
+      return out;
+    }
     if (sql.startsWith('select "id" from')) {
       listCalls += 1;
       const [objectType, ...ids] = params as string[];
@@ -75,6 +106,17 @@ function harness(initial: Row[]) {
       return rows
         .filter((r) => ids.includes(r.id) && r.action !== AUDIT_REDACTED_ACTION)
         .map((r) => structuredClone(r));
+    }
+    if (sql.startsWith('update "audit_log_entries" as a set "ip_address"')) {
+      hooks.beforeUpdate?.(updates.length + networkUpdates.length + 1);
+      networkUpdates.push(params);
+      for (let i = 0; i < params.length; i += 3) {
+        const [id, ip, ua] = params.slice(i, i + 3) as [string, string | null, string | null];
+        const target = rows.find((r) => r.id === id)!;
+        target.ip_address = ip;
+        target.user_agent = ua;
+      }
+      return [];
     }
     if (sql.startsWith('update "audit_log_entries"')) {
       hooks.beforeUpdate?.(updates.length + 1);
@@ -127,7 +169,7 @@ function harness(initial: Row[]) {
   } as unknown as AuditPort;
 
   const service = new AuditRedactionService(() => em, auditLog);
-  return { rows, updates, recorded, hooks, execute, service, auditLog };
+  return { rows, updates, networkUpdates, recorded, hooks, execute, service, auditLog };
 }
 
 function input(overrides: Partial<AuditRedactionInput> = {}): AuditRedactionInput {
@@ -402,5 +444,238 @@ describe('AuditRedactionService — somebody else\'s IP', () => {
     const h = harness([row({ object_type: 'customer_account', object_id: SUBJECT, actor_customer_account_id: ANOTHER_CUSTOMER })]);
     await h.service.redact(input());
     expect(h.rows[0]).toMatchObject({ ip_address: '203.0.113.7' });
+  });
+});
+
+/**
+ * Issue #3585 — the one rule that says whose IP address and user agent a row
+ * holds, for a row about a target and a row beyond them alike. Each branch is
+ * pinned both ways: the shape that erases, and the closest shape that keeps.
+ */
+describe('subjectCausedNetworkDetails', () => {
+  const PERSONAL_ORG = ORG;
+  const COMPANY_ORG = '5f0c7c3e-8a2b-4d1e-9f00-0000000000c0';
+  const ADMIN = '5f0c7c3e-8a2b-4d1e-9f00-0000000000ff';
+  const s = { accountId: SUBJECT, personalOrganizationId: PERSONAL_ORG };
+
+  function shape(partial: Partial<NetworkDetailsRow>): NetworkDetailsRow {
+    return {
+      action: 'something.happened',
+      object_type: 'order',
+      object_id: randomUUID(),
+      actor_admin_user_id: null,
+      actor_customer_account_id: null,
+      impersonated_customer_account_id: null,
+      state_after: null,
+      ...partial,
+    };
+  }
+
+  it.each<[string, Partial<NetworkDetailsRow>, boolean]>([
+    // An operator is named: the address is the operator's, whatever the row is about.
+    ['keeps an operator\'s row on the subject\'s account', { actor_admin_user_id: ADMIN, object_type: 'customer_account', object_id: SUBJECT }, false],
+    ['keeps an operator\'s row while impersonating the subject', { actor_admin_user_id: ADMIN, impersonated_customer_account_id: SUBJECT }, false],
+    // The acting customer decides.
+    ['erases the subject\'s own Command on any object type', { actor_customer_account_id: SUBJECT, object_type: 'order' }, true],
+    ['keeps another customer\'s row on any object type', { actor_customer_account_id: ANOTHER_CUSTOMER, object_type: 'order' }, false],
+    [
+      'keeps a row another customer of the same company wrote on the subject\'s account',
+      { actor_customer_account_id: ANOTHER_CUSTOMER, object_type: 'customer_account', object_id: SUBJECT },
+      false,
+    ],
+    // No actor, a customer impersonated column (the 0.109.0 default-preference writer).
+    ['erases a row naming the subject as the impersonated customer, with no operator', { impersonated_customer_account_id: SUBJECT, object_type: 'QuickOrderDefaultPreference' }, true],
+    ['keeps a row naming another impersonated customer', { impersonated_customer_account_id: ANOTHER_CUSTOMER, object_type: 'customer_account', object_id: SUBJECT }, false],
+    // The escape-hatch writer, which names its actor in the state only.
+    [
+      'erases an escape-hatch row whose actor is the subject',
+      { action: 'tenant.escape_hatch', object_type: 'tenant_scope', object_id: 'system', state_after: { actor: { kind: 'customer', id: SUBJECT } } },
+      true,
+    ],
+    [
+      'keeps an escape-hatch row whose actor is another customer',
+      { action: 'tenant.escape_hatch', object_type: 'organization', object_id: PERSONAL_ORG, state_after: { actor: { kind: 'customer', id: ANOTHER_CUSTOMER } } },
+      false,
+    ],
+    [
+      'keeps an escape-hatch row whose actor is a system principal',
+      { action: 'tenant.escape_hatch', object_type: 'organization', object_id: PERSONAL_ORG, state_after: { actor: { kind: 'system', id: SUBJECT } } },
+      false,
+    ],
+    [
+      'keeps an escape-hatch row with no actor in its state',
+      { action: 'tenant.escape_hatch', object_type: 'customer_account', object_id: SUBJECT, state_after: null },
+      false,
+    ],
+    // Nobody named: the object decides.
+    ['erases a row naming nobody on the subject\'s account', { action: 'customer_account.authentication_throttled', object_type: 'customer_account', object_id: SUBJECT }, true],
+    ['keeps a row naming nobody on another account', { action: 'customer_account.authentication_throttled', object_type: 'customer_account', object_id: ANOTHER_CUSTOMER }, false],
+    ['erases a row naming nobody on the subject\'s personal organization', { action: 'mfa.org_enforced', object_type: 'organization', object_id: PERSONAL_ORG }, true],
+    ['keeps a row naming nobody on a company organization', { action: 'mfa.org_enforced', object_type: 'organization', object_id: COMPANY_ORG }, false],
+    ['keeps a row naming nobody on any other object', { object_type: 'order' }, false],
+  ])('%s', (_label, partial, erased) => {
+    expect(subjectCausedNetworkDetails(shape(partial), s)).toBe(erased);
+  });
+
+  it('keeps a row naming nobody on an organization when the subject has no personal organization', () => {
+    const row = shape({ action: 'mfa.org_enforced', object_type: 'organization', object_id: PERSONAL_ORG });
+    expect(subjectCausedNetworkDetails(row, { accountId: SUBJECT, personalOrganizationId: null })).toBe(false);
+  });
+});
+
+describe('AuditRedactionService — network details beyond the targets (issue #3585)', () => {
+  const COMPANY_ORG = '5f0c7c3e-8a2b-4d1e-9f00-0000000000c0';
+
+  function optedIn(overrides: Partial<AuditRedactionInput> = {}): AuditRedactionInput {
+    return input({ subjectPersonalOrganizationId: ORG, networkDetailsOutsideTargets: 'subject-caused', ...overrides });
+  }
+
+  it.each<[string, Partial<AuditRedactionInput>]>([
+    ['a personal organization that is not an organization target', { subjectPersonalOrganizationId: COMPANY_ORG }],
+    [
+      'a personal organization with no organization target',
+      { subjectPersonalOrganizationId: ORG, targets: [{ objectType: 'customer_account', objectIds: [SUBJECT] }] },
+    ],
+    ['a personal organization without the subject as the acting account', { subjectPersonalOrganizationId: ORG, subjectActorAccountId: null }],
+    ['the selection beyond the targets without the subject as the acting account', { networkDetailsOutsideTargets: 'subject-caused', subjectActorAccountId: null }],
+    ['the selection beyond the targets for another acting account', { networkDetailsOutsideTargets: 'subject-caused', subjectActorAccountId: ANOTHER_CUSTOMER }],
+    ['a selection beyond the targets it does not know', { networkDetailsOutsideTargets: 'everything' as never }],
+  ])('refuses %s, before touching the table', async (_label, overrides) => {
+    const h = harness([]);
+    await expect(h.service.redact(input(overrides))).rejects.toThrow();
+    expect(h.execute).not.toHaveBeenCalled();
+  });
+
+  it('erases only the IP and user agent of the subject\'s rows beyond the targets; their state stays byte-identical', async () => {
+    const order = row({
+      action: 'order.place',
+      object_type: 'order',
+      object_id: randomUUID(),
+      actor_customer_account_id: SUBJECT,
+      state_after: { email: 'subject@example.com', total: '1.50', lines: [{ name: 'Free text' }] },
+    });
+    const preference = row({
+      action: 'quick_order.default_preference.update',
+      object_type: 'QuickOrderDefaultPreference',
+      object_id: randomUUID(),
+      impersonated_customer_account_id: SUBJECT,
+      state_after: { scopeId: SUBJECT, note: 'Prose' },
+    });
+    const hatch = row({
+      action: 'tenant.escape_hatch',
+      object_type: 'tenant_scope',
+      object_id: 'system',
+      state_before: null,
+      state_after: { reason: 'customers: read the account', module: 'customers', actor: { kind: 'customer', id: SUBJECT } },
+    });
+    const h = harness([order, preference, hatch]);
+    const before = structuredClone([order, preference, hatch]);
+
+    const result = await h.service.redact(optedIn());
+
+    for (const was of before) {
+      const now = h.rows.find((r) => r.id === was.id)!;
+      expect(now).toEqual({ ...was, ip_address: ERASED, user_agent: ERASED });
+      expect(JSON.stringify([now.state_before, now.state_after])).toBe(JSON.stringify([was.state_before, was.state_after]));
+    }
+    // The statement for rows beyond the targets writes the network columns and nothing else.
+    const sent = h.execute.mock.calls.map(([sql]) => sql as string).filter((sql) => sql.startsWith('update'));
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).not.toMatch(/state_before|state_after/);
+    expect(result).toEqual({ rowsInScope: 0, rowsChanged: 3, markerWritten: true });
+    expect(h.recorded[0]!.stateAfter).toMatchObject({ rowsInScope: 0, rowsChanged: 3, outsideTargets: { rowsInScope: 3, rowsChanged: 3 } });
+  });
+
+  it('leaves an operator\'s row, another customer\'s row and an already erased row as they are', async () => {
+    const operator = row({ object_type: 'order', object_id: randomUUID(), actor_admin_user_id: randomUUID(), impersonated_customer_account_id: SUBJECT });
+    const other = row({ object_type: 'order', object_id: randomUUID(), actor_customer_account_id: ANOTHER_CUSTOMER });
+    const erased = row({ object_type: 'order', object_id: randomUUID(), actor_customer_account_id: SUBJECT, ip_address: ERASED, user_agent: null });
+    const h = harness([operator, other, erased]);
+    const before = structuredClone(h.rows);
+
+    const result = await h.service.redact(optedIn());
+
+    expect(h.rows.filter((r) => r.action !== AUDIT_REDACTED_ACTION)).toEqual(before);
+    expect(result).toMatchObject({ rowsChanged: 0 });
+    expect(h.networkUpdates).toHaveLength(0);
+  });
+
+  it('applies the one rule to the rows about the targets', async () => {
+    const throttled = row({ action: 'customer_account.authentication_throttled', object_type: 'customer_account', object_id: SUBJECT, user_agent: null });
+    const enforced = row({ action: 'mfa.org_enforced', object_type: 'organization', object_id: ORG, user_agent: null });
+    const preference = row({ object_type: 'customer_account', object_id: SUBJECT, impersonated_customer_account_id: SUBJECT });
+    const colleague = row({ object_type: 'customer_account', object_id: SUBJECT, actor_customer_account_id: ANOTHER_CUSTOMER });
+    const h = harness([throttled, enforced, preference, colleague]);
+
+    const result = await h.service.redact(optedIn());
+
+    expect(h.rows.find((r) => r.id === throttled.id)).toMatchObject({ ip_address: ERASED, user_agent: null });
+    expect(h.rows.find((r) => r.id === enforced.id)).toMatchObject({ ip_address: ERASED, user_agent: null });
+    expect(h.rows.find((r) => r.id === preference.id)).toMatchObject({ ip_address: ERASED, user_agent: ERASED });
+    // Another customer of the same company on the subject's account: its own address.
+    expect(h.rows.find((r) => r.id === colleague.id)).toMatchObject({ ip_address: '203.0.113.7', user_agent: 'Mozilla/5.0' });
+    expect(result).toEqual({ rowsInScope: 4, rowsChanged: 4, markerWritten: true });
+  });
+
+  it('processes a row about a target that the subject caused once, as a target', async () => {
+    const own = row({ object_type: 'customer_account', object_id: SUBJECT, actor_customer_account_id: SUBJECT });
+    const h = harness([own]);
+
+    const result = await h.service.redact(optedIn());
+
+    expect(h.rows.find((r) => r.id === own.id)).toMatchObject({ state_after: { email: ERASED }, ip_address: ERASED, user_agent: ERASED });
+    expect(h.updates).toHaveLength(1);
+    expect(h.networkUpdates).toHaveLength(0);
+    expect(result).toEqual({ rowsInScope: 1, rowsChanged: 1, markerWritten: true });
+    expect(h.recorded[0]!.stateAfter).toMatchObject({ outsideTargets: { rowsInScope: 0, rowsChanged: 0 } });
+  });
+
+  it('catches a row beyond the targets written during the run in its top-up pass', async () => {
+    const h = harness([row({ object_type: 'customer_account', object_id: SUBJECT })]);
+    const late = row({ object_type: 'order', object_id: randomUUID(), actor_customer_account_id: SUBJECT });
+    h.hooks.afterList = (calls) => {
+      // After the snapshot of both targets and the selection beyond them.
+      if (calls === 3) h.rows.push(late);
+    };
+
+    const result = await h.service.redact(optedIn());
+
+    expect(h.rows.find((r) => r.id === late.id)).toMatchObject({ ip_address: ERASED, user_agent: ERASED, state_after: late.state_after });
+    expect(result).toEqual({ rowsInScope: 1, rowsChanged: 2, markerWritten: true });
+  });
+
+  it('a re-run writes nothing and records no second marker', async () => {
+    const h = harness([row({ object_type: 'order', object_id: randomUUID(), actor_customer_account_id: SUBJECT })]);
+    await h.service.redact(optedIn());
+    expect(await h.service.redact(optedIn())).toEqual({ rowsInScope: 0, rowsChanged: 0, markerWritten: false });
+    expect(h.recorded).toHaveLength(1);
+  });
+
+  it('without the opt-in, selects nothing beyond the targets and keeps the rule of the acting account', async () => {
+    const order = row({ object_type: 'order', object_id: randomUUID(), actor_customer_account_id: SUBJECT });
+    const preference = row({ object_type: 'customer_account', object_id: SUBJECT, impersonated_customer_account_id: SUBJECT });
+    const h = harness([order, preference]);
+    const orderBefore = structuredClone(order);
+
+    await h.service.redact(input());
+
+    expect(h.rows.find((r) => r.id === order.id)).toEqual(orderBefore);
+    expect(h.rows.find((r) => r.id === preference.id)).toMatchObject({ ip_address: '203.0.113.7', user_agent: 'Mozilla/5.0' });
+    expect(h.execute.mock.calls.some(([sql]) => (sql as string).includes('coalesce('))).toBe(false);
+    expect(Object.keys(h.recorded[0]!.stateAfter ?? {})).not.toContain('outsideTargets');
+  });
+});
+
+describe('buildNetworkDetailsUpdate', () => {
+  it('is one statement for a whole chunk that writes the network columns only', () => {
+    const ids = [randomUUID(), randomUUID()];
+    const { sql, params } = buildNetworkDetailsUpdate(ids.map((id) => ({ id, ipAddress: ERASED, userAgent: null })));
+    expect(sql.match(/update /g)).toHaveLength(1);
+    expect(sql).not.toMatch(/state_before|state_after/);
+    expect(params).toEqual([ids[0], ERASED, null, ids[1], ERASED, null]);
+  });
+
+  it('refuses an empty chunk', () => {
+    expect(() => buildNetworkDetailsUpdate([])).toThrow();
   });
 });

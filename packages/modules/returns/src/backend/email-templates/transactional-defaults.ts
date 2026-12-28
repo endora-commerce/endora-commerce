@@ -183,6 +183,7 @@ export const RETURN_WITHDRAWAL_ACKNOWLEDGEMENT_DEFAULT = {
           'Name: {{var consumerName}}',
           'Order: {{var orderNumber}}',
           '{{if wholeOrder}}You withdraw from the whole order{{/if}}{{if partOfOrder}}You withdraw from part of the order{{/if}}: {{var withdrawnItems}}',
+          '{{if notIncludedItems}}Not included, because it cannot be returned: {{var notIncludedItems}}{{/if}}',
           'E-mail address for this confirmation: {{var confirmationEmail}}',
           'Case: {{var caseReference}}',
           'We refund your payment within 14 days of receiving the statement. We may wait with the refund until the goods, or proof that you sent them back, reach us.',
@@ -199,6 +200,7 @@ export const RETURN_WITHDRAWAL_ACKNOWLEDGEMENT_DEFAULT = {
           'Imię i nazwisko: {{var consumerName}}',
           'Zamówienie: {{var orderNumber}}',
           '{{if wholeOrder}}Odstępujesz od umowy w całości{{/if}}{{if partOfOrder}}Odstępujesz od umowy w części{{/if}}: {{var withdrawnItems}}',
+          '{{if notIncludedItems}}Nie obejmuje produktów, których nie można zwrócić: {{var notIncludedItems}}{{/if}}',
           'Adres e-mail do tego potwierdzenia: {{var confirmationEmail}}',
           'Sprawa: {{var caseReference}}',
           'Płatność zwrócimy w ciągu 14 dni od otrzymania oświadczenia. Możemy wstrzymać się ze zwrotem do chwili otrzymania towaru lub dowodu jego odesłania.',
@@ -252,6 +254,7 @@ export const RETURN_WITHDRAWAL_CANCELLED_DEFAULT = {
     },
   } as Record<string, unknown>,
   languages: LANGS,
+  nonDeactivatable: { reason: 'The consumer must have a record that the contract stands again.' },
 };
 
 export const RETURN_COMMENT_ADDED_DEFAULT = {

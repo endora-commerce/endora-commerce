@@ -36,6 +36,7 @@ function harness(
   opts: {
     rc?: NotificationCase | null;
     statement?: NotificationStatement | null;
+    periodEnd?: Awaited<ReturnType<DispatchDeps['withdrawalPeriodEnd']>>;
     send?: (input: TransactionalEmailSendInput) => Promise<TransactionalSendOutcome>;
     present?: boolean;
     adminBaseUrl?: string | null;
@@ -99,6 +100,7 @@ function harness(
     bundle: async (key: string, language: string) =>
       ((language === 'pl' ? pl : en) as Record<string, string>)[key] ?? `returns.${key}`,
     timeZone: async () => 'Europe/Warsaw',
+    withdrawalPeriodEnd: async () => opts.periodEnd ?? null,
     newCaseRecipients: async () => ({ recipients: ['a@shop.example', 'b@shop.example'], invalid: ['not-an-address'] }),
     bell,
     debitNoteEmail: vi.fn(opts.debitNoteEmail ?? (async () => true)),
@@ -118,8 +120,9 @@ const statement = (over: Partial<NotificationStatement> = {}): NotificationState
   orderNumber: 'ORD-1042',
   wholeOrder: true,
   lines: [{ productName: 'Widget', quantity: 2 }],
-  periodEndsAt: null,
+  notIncluded: [],
   acknowledgementSentAt: null,
+  copySentAt: null,
   ...over,
 });
 
@@ -156,20 +159,69 @@ describe('a withdrawal', () => {
     const failed = harness({ rc, statement: statement(), send: async () => ({ status: 'failed', reason: 'smtp' }) as never });
     await expect(failed.dispatch.acknowledge(CASE_ID).catch(() => false)).resolves.toBe(false);
     expect(failed.deps.store.markAcknowledged).not.toHaveBeenCalled();
-    const done = harness({ rc, statement: statement({ acknowledgementSentAt: new Date() }) });
+    const done = harness({ rc, statement: statement({ confirmationEmail: 'typo@example.test', acknowledgementSentAt: new Date() }) });
     await expect(done.dispatch.acknowledge(CASE_ID)).resolves.toBe(true);
-    expect(done.sent).toHaveLength(0);
+    expect(done.sent.map((m) => m.to), 'only the copy, which nothing recorded').toEqual(['filer@example.test']);
+  });
+
+  /** A store that keeps what was recorded, as the statement's columns do between passes. */
+  function recording(over: Partial<NotificationStatement>, fails: (to: string) => boolean) {
+    let row = statement(over);
+    const h = harness({
+      rc,
+      statement: row,
+      send: async (input) => {
+        if (fails(input.to)) throw new Error('smtp');
+        return { status: 'sent' } as const;
+      },
+    });
+    vi.mocked(h.deps.store.loadStatement).mockImplementation(async () => row);
+    vi.mocked(h.deps.store.markAcknowledged).mockImplementation(async (_id, copy, at) => {
+      row = copy ? { ...row, copySentAt: at } : { ...row, acknowledgementSentAt: at };
+    });
+    const to = () => h.sent.filter((m) => m.code === 'return_withdrawal_acknowledgement').map((m) => m.to);
+    return { ...h, to };
+  }
+
+  it('sends the copy once while the stated address keeps failing', async () => {
+    let down = true;
+    const h = recording({ confirmationEmail: 'typo@example.test' }, (to) => down && to === 'typo@example.test');
+    for (let pass = 0; pass < 3; pass += 1) await expect(h.dispatch.acknowledge(CASE_ID)).resolves.toBe(false);
+    expect(h.to()).toEqual(['filer@example.test']);
+    down = false;
+    await expect(h.dispatch.acknowledge(CASE_ID)).resolves.toBe(true);
+    await h.dispatch.dispatch({ kind: 'case_submitted', returnCaseId: CASE_ID });
+    expect(h.to(), 'a late job repeats neither').toEqual(['filer@example.test', 'typo@example.test']);
+  });
+
+  it('names what a withdrawal from the whole order did not include', async () => {
+    const part = harness({ rc, statement: statement({ wholeOrder: false, notIncluded: [{ productName: 'Gift card', quantity: 1 }] }) });
+    await part.dispatch.acknowledge(CASE_ID);
+    expect(part.sent[0]!.variables).toMatchObject({ wholeOrder: '', partOfOrder: 'yes', notIncludedItems: '1 × Gift card' });
+  });
+
+  it('without an address is confirmed as any return, and the administrators are told once', async () => {
+    const h = harness({ rc, statement: statement({ confirmationEmail: null }) });
+    await h.dispatch.dispatch({ kind: 'case_submitted', returnCaseId: CASE_ID });
+    expect(h.sent.filter((m) => m.to === 'filer@example.test').map((m) => m.code)).toEqual(['return_submitted']);
+    expect(h.bell.announceUnsentAcknowledgement).toHaveBeenCalledTimes(1);
+    const erased = harness({ rc: { ...rc, personalDataErasedAt: new Date() }, statement: statement({ confirmationEmail: null }) });
+    await erased.dispatch.dispatch({ kind: 'case_submitted', returnCaseId: CASE_ID });
+    expect(erased.bell.announceUnsentAcknowledgement).not.toHaveBeenCalled();
+    expect(erased.sent.some((m) => m.code === 'return_submitted')).toBe(false);
   });
 
   it.each([
     ['customer', 'yes', ''],
     ['shop', '', 'yes'],
   ] as const)('cancelled by the %s says so, with the day until which it can be made again', async (by, byCustomer, byShop) => {
-    const { dispatch, sent } = harness({ rc, statement: statement({ periodEndsAt: new Date(Date.now() + 86_400_000) }) });
+    // 23:30 in New York is the next day in Warsaw: the day is the one of the zone the period is counted in.
+    const endsAt = new Date('2099-05-04T03:30:00Z');
+    const { dispatch, sent } = harness({ rc, statement: statement(), periodEnd: { endsAt, timeZone: 'America/New_York' } });
     await dispatch.dispatch({ kind: 'withdrawal_cancelled', returnCaseId: CASE_ID, by });
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({ code: 'return_withdrawal_cancelled', variables: { byCustomer, byShop } });
-    expect(sent[0]!.variables['withdrawUntil']).not.toBe('');
+    expect(sent[0]!.variables['withdrawUntil']).toMatch(/^3 /);
   });
 });
 

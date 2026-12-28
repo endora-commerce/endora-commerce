@@ -41,7 +41,8 @@ export const RETURN_CASE_AUDIT_KEYS: ReadonlySet<string> = new Set([
   'withdrawalChannel',
   'withdrawalScope',
   'withinStatutoryPeriod',
-  // Who filed or wrote it when that is not the actor: `'guest'`, and the guest's session by id.
+  // Who filed or wrote it when that is not the actor: `'guest'`, and the guest's session by id;
+  // `'customer'` when they filed in a system scope (issue #905).
   'by',
   'guestSessionId',
   // `return.status_changed`: that a reason was given, never the reason.

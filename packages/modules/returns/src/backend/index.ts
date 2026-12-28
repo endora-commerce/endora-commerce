@@ -7,9 +7,11 @@ import {
   RETURN_CASE_CREATED_EVENT,
   type CustomerAccountAnonymizedEventV1,
 } from '@endora-commerce/contracts';
+import { RefundStatementErasure } from './services/refund-statement-erasure.js';
 import { RETURNS_ERASE_PERSONAL_DATA_ACTION, ReturnErasureService } from './services/return-erasure-service.js';
 import {
   RETURNS_ERASURE_SCOPE_REASON,
+  RETURNS_REFUND_STATEMENT_ERASURE_SCOPE_REASON,
   RETURNS_UPLOAD_SWEEP_SCOPE_REASON,
   startReturnsMaintenance,
   type ReturnsClockInput,
@@ -35,6 +37,7 @@ import type {
   InvoiceReadPort,
   CustomerAccountReadPort,
   EmailDefaultsRegistryPort,
+  EmailDeliveryAnonymizationPort,
   EmailMailerPort,
   OrderEmailLanguagePort,
   OrderReadPort,
@@ -68,6 +71,7 @@ import { UnfinishedSettlementReadService } from './services/unfinished-settlemen
 import { ReturnRefundReadService } from './services/return-refund-read-service.js';
 import { ReturnStoredFileService } from './services/return-stored-file-service.js';
 import { ReturnCorrectiveInvoiceService } from './services/return-corrective-invoice-service.js';
+import { withdrawalPeriod, withdrawalPeriodAnchor } from './domain/withdrawal-period.js';
 import { createReturnsTimeZoneResolver, createReturnsTimeZoneValidator } from './services/time-zone-validator.js';
 import { createAwaitingFirstInvoiceReader, createFirstInvoiceReader, createVatInvoiceIssuerReader } from './services/order-invoiced.js';
 import {
@@ -244,6 +248,7 @@ export interface ReturnsCradle {
   readonly returnsGuestAvailability: GuestAvailability;
   readonly returnsGuestVerificationService: GuestVerificationService;
   readonly returnsGuestDataErasure: GuestDataErasure;
+  readonly returnsRefundStatementErasure: RefundStatementErasure;
 }
 
 /**
@@ -358,6 +363,11 @@ export function registerModule(ctx: ModuleContext): void {
             creditTopups: lazyPort<CreditTopupReadPort>(ctx, 'creditTopupReadPort'),
             issuedCorrections: lazyPort<IssuedCorrectionReadPort>(ctx, 'issuedCorrectionReadPort'),
           }),
+          closedCaseRefund: {
+            paymentsPresent: () => effectiveState.isPresent('payments'),
+            refundRecords: lazyPort<PaymentRefundRecordReadPort>(ctx, 'paymentRefundRecordReadPort'),
+            adminUsers: lazyPort<AdminUserReadPort>(ctx, 'adminUserReadPort'),
+          },
           // Issue #2754 — whether the order still waits for its first VAT invoice,
           // through `invoices`' published reader; asked only while that owner is present.
           awaitingFirstInvoice: createAwaitingFirstInvoiceReader({
@@ -475,6 +485,14 @@ export function registerModule(ctx: ModuleContext): void {
           filerLanguage: returnsCaseLanguage,
           // The zone the storefront shows the same date in, not `returns.time_zone`.
           timeZone: createChannelTimeZoneResolver(settings),
+          // Issue #905 — what the storefront shows for the order: counted now, in `returns.time_zone`.
+          withdrawalPeriodEnd: async (orderId) => {
+            const order = await lazyPort<OrderReturnContextPort>(ctx, 'orderReturnContextPort').getReturnContext(orderId);
+            if (!order) return null;
+            const timeZone = await createReturnsTimeZoneResolver(settings)(order.salesChannelId);
+            const { endsAt } = withdrawalPeriod(withdrawalPeriodAnchor(order), { timeZone, freeReturnDays: 0 });
+            return endsAt === null ? null : { endsAt, timeZone };
+          },
           newCaseRecipients: createNewCaseRecipientResolver({ settings }),
           bell: returnsAdminBell,
           // Issue #3513 — `invoices` is asked first, never caught as a refusal (`degrades-without`).
@@ -551,6 +569,18 @@ export function registerModule(ctx: ModuleContext): void {
   // The same for the guest-data erasure (FR-070 – FR-073), closed over by `returnsGuestDataErasure`.
   const guestDataErasure = ctx.erasureGrant(RETURNS_GUEST_DATA_ERASE_ACTION);
   ctx.di.register({
+    // Issue #3419 — why an operator stated the outcome of a refund, kept by `payments`.
+    returnsRefundStatementErasure: ctx
+      .asFunction(
+        ({ emFactory }: ReturnsCradle) =>
+          new RefundStatementErasure({
+            emFactory,
+            paymentsPresent: () => effectiveState.isPresent('payments'),
+            paymentRefund: lazyPort<PaymentRefundPort>(ctx, 'paymentRefundPort'),
+            log: ctx.log,
+          }),
+      )
+      .singleton(),
     returnsErasureService: ctx
       .asFunction(
         ({ emFactory, commandBus }: ReturnsCradle) =>
@@ -560,12 +590,14 @@ export function registerModule(ctx: ModuleContext): void {
             customerAccounts: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
             storage: lazyPort<ObjectStoragePort>(ctx, 'objectStoragePort'),
             erasure,
+            refundStatements: ctx.cradle<ReturnsCradle>().returnsRefundStatementErasure,
+            emailDeliveries: lazyPort<EmailDeliveryAnonymizationPort>(ctx, 'emailDeliveryAnonymizationPort'),
           }),
       )
       .singleton(),
     returnsMaintenanceDeps: ctx
       .asFunction(
-        ({ returnsErasureService, returnsGuestDataErasure }: ReturnsCradle): ReturnsMaintenanceJobDeps => ({
+        ({ returnsErasureService, returnsGuestDataErasure, returnsRefundStatementErasure }: ReturnsCradle): ReturnsMaintenanceJobDeps => ({
           isPresent: () => effectiveState.isPresent('returns'),
           uploads: {
             scopeReason: RETURNS_UPLOAD_SWEEP_SCOPE_REASON,
@@ -582,6 +614,11 @@ export function registerModule(ctx: ModuleContext): void {
             scopeReason: RETURNS_GUEST_RETENTION_SCOPE_REASON,
             hasWork: () => returnsGuestDataErasure.hasDueCases(),
             run: (now) => returnsGuestDataErasure.sweep(now),
+          },
+          refundStatements: {
+            scopeReason: RETURNS_REFUND_STATEMENT_ERASURE_SCOPE_REASON,
+            hasWork: () => returnsRefundStatementErasure.hasWork(),
+            run: () => returnsRefundStatementErasure.reconcile(),
           },
           guestVerifications: {
             scopeReason: RETURNS_GUEST_VERIFICATION_PURGE_SCOPE_REASON,

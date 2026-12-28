@@ -1,6 +1,8 @@
+import { createHash } from 'node:crypto';
 import type {
   OrderReturnContext,
   ReturnableResponse,
+  SubmitWithdrawalRequest,
   WithdrawalScope,
   WithdrawalStatement,
   WithdrawalUnavailableReason,
@@ -60,10 +62,25 @@ export function wholeOrderLines(lines: OrderLines): Array<{ orderItemId: string;
     .map((l) => ({ orderItemId: l.orderItemId, quantity: l.remainingReturnableQty }));
 }
 
+/** What is left of the order and stays out of a withdrawal from the whole of it: it cannot be returned. */
+export function notIncludedLines(lines: OrderLines): WithdrawalStatement['notIncludedLines'] {
+  return lines
+    .filter((l) => !l.returnable && l.remainingReturnableQty > 0)
+    .map((l) => ({ orderItemId: l.orderItemId, productName: l.name, quantity: l.remainingReturnableQty }));
+}
+
+/** The confirmed content of a request, without its id: two confirmations of one content are one statement. */
+export function submissionDigest(input: SubmitWithdrawalRequest): string {
+  const lines = (input.lines ?? []).map((l) => `${l.orderItemId}:${l.quantity}`).sort();
+  const content = [input.consumerName, input.confirmationEmail, input.scope, lines, input.reasonId ?? null, input.comment ?? null];
+  return createHash('sha256').update(JSON.stringify(content)).digest('hex');
+}
+
 /** The scope of a return filed through the returns form, which never states one. */
 export function scopeOf(requested: readonly RequestedLine[], lines: OrderLines): WithdrawalScope {
   const totals = requestedTotals(requested);
-  return wholeOrderLines(lines).every((l) => totals.get(l.orderItemId) === l.quantity) ? 'whole_order' : 'lines';
+  const whole = wholeOrderLines(lines).every((l) => totals.get(l.orderItemId) === l.quantity);
+  return whole && notIncludedLines(lines).length === 0 ? 'whole_order' : 'lines';
 }
 
 /** A stored statement as an API answers it; `hideEmail` for a colleague of the consumer. */
@@ -79,6 +96,7 @@ export function withdrawalStatementOf(row: ReturnWithdrawalStatement, opts: { hi
     orderNumber: row.orderNumber,
     scope: row.scope as WithdrawalScope,
     lines: row.lines,
+    notIncludedLines: row.notIncludedLines ?? [],
     withinStatutoryPeriod: row.withinStatutoryPeriod,
     periodEndsAt: row.periodEndsAt?.toISOString() ?? null,
     acknowledgementSentAt: row.acknowledgementSentAt?.toISOString() ?? null,
