@@ -344,7 +344,7 @@ export const manifest = defineModuleManifest({
       targetRoute: '/communication-consent-proofs',
       entryApiRoute: '/api/v1/admin/communication-consent-proofs/search-options',
       requiredPermission: 'communication_consent_proofs:read',
-      keywords: ['consent', 'proof', 'gdpr', 'e-mail'],
+      keywords: ['consent', 'proof', 'e-mail'],
       keywordsKey: 'actions.openConsentProofs.keywords',
       weight: 145,
     },

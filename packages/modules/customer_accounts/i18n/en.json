@@ -57,7 +57,7 @@
   "adminRoles.permission.communication_consent_proofs:read": "Look up proofs of e-mail consents",
   "actions.openConsentProofs.label": "Proofs of e-mail consents",
   "actions.openConsentProofs.description": "Find the proof of a consent given by a customer whose account is anonymised",
-  "actions.openConsentProofs.keywords": "consent, proof, gdpr, e-mail",
+  "actions.openConsentProofs.keywords": "consent, proof, e-mail",
   "proofs.page.title": "Proofs of e-mail consents",
   "proofs.page.description": "Consents of customers whose accounts are anonymised. Every search is recorded.",
   "proofs.search.by": "Search by",

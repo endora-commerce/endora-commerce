@@ -14,6 +14,8 @@ export async function archiveConsents(
   account: { readonly id: string; readonly address: string; readonly anonymizedAt: Date },
   codec: ConsentProofAddressCodec | null,
 ): Promise<number> {
+  // command-coverage-ignore: runs inside the anonymisation Command, on its transaction, which writes the one
+  // audit entry; it has no other caller.
   const consents = await em.find(CustomerCommunicationConsent, { customerAccountId: account.id });
   for (const consent of consents) {
     const endedAt = consent.withdrawnAt ?? account.anonymizedAt;

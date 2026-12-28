@@ -11,6 +11,7 @@ import {
 } from '@endora-commerce/contracts';
 import type { CommandBus, ErasureGrant } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
+import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import { orgConstraintFor } from '@endora-commerce/platform/tenancy';
 import {
   makeExpireConsentProofCommand,
@@ -109,6 +110,7 @@ export class ConsentProofService {
           const command = makeExpireConsentProofCommand({ proofId: id, now, erasure: this.deps.expiry });
           if (await this.deps.commandBus().run(command)) deleted += 1;
         } catch (error) {
+          rethrowIfModuleDisabled(error);
           failures.push(error);
         }
         afterId = id;

@@ -156,7 +156,9 @@ export const COMMUNICATION_CONSENT_PROOF_LOOKUP_LIMIT = 100;
 
 /** The values of {@link CommunicationConsentProofEnding}. */
 export const communicationConsentProofEndingSchema = z.enum([
-  ...communicationConsentWithdrawalSourceSchema.options,
+  'email_link',
+  'account',
+  'sender_changed',
   'anonymized',
 ]);
 /**

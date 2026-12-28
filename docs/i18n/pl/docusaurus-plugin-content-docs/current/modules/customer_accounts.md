@@ -507,7 +507,7 @@ e-mail i żaden link go nie wycofuje.
 - **Adres jest zaszyfrowany** kluczem `SETTINGS_SECRET_ENCRYPTION_KEY`. Bez tego klucza dowód jest
   przechowywany bez adresu i można go znaleźć tylko po zamówieniu. Klucz, który jest ustawiony, ale nie działa,
   wstrzymuje anonimizację do czasu poprawienia. Po zmianie klucza uruchom
-  [`settings reencrypt-secrets`](../operations/encryption-keys.md): polecenie obejmuje też te adresy. Adresu,
+  `settings reencrypt-secrets`, zgodnie ze stroną *Klucze szyfrowania i ponowne szyfrowanie* w przewodniku operacyjnym: polecenie obejmuje też te adresy. Adresu,
   którego klucz przepadł, nie da się już odczytać.
 - **Dowód jest przechowywany przez sześć lat** od końca roku kalendarzowego, w którym zgoda się skończyła albo,
   jeśli to później, wysłano na jej podstawie ostatni e-mail. Potem usuwa go codzienne zadanie. Zgoda, która

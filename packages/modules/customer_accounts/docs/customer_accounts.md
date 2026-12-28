@@ -518,7 +518,7 @@ from a proof, and no link withdraws it.
 - **The address is encrypted** with `SETTINGS_SECRET_ENCRYPTION_KEY`. Without that key the proof is kept
   without the address, and is found by its order only. A key that is set but cannot be used holds the
   anonymisation back until it is corrected. When you change the key, run
-  [`settings reencrypt-secrets`](../operations/encryption-keys.md): it covers these addresses too. An address
+  `settings reencrypt-secrets`, as *Encryption keys and re-encryption* in the operations guide describes: it covers these addresses too. An address
   whose key is lost cannot be read again.
 - **A proof is kept for six years** after the end of the calendar year in which the consent ended or, if later,
   its last e-mail was sent. A daily job then deletes it. A consent that ended in the last hours of a year may be
