@@ -68,6 +68,17 @@ destination genuinely has no gate; where the screen is read-gated but the action
 promises a write, the field cannot say both, and the disagreement is recorded in that check's
 ledger rather than guessed at.
 
+`requiredPermission` is one code or a list of codes. A list offers the action to an operator
+holding **any one** of them — for a screen two codes open, either alone, such as a list that
+both a reader and a handler may open:
+
+```ts
+requiredPermission: ['rfqs:read', 'rfqs:handle'],
+```
+
+An empty list is refused. `check:action-route-permissions` requires every code in a list to
+open the route on its own, because an operator holding only that code is offered the action.
+
 The check finds that route from the URL: an API path equal to the target, then the shallowest
 one under it, then the closest one the module registers. That guess is wrong when the screen
 is served by an API its admin path does not name. The command outbox is a tab of
@@ -108,8 +119,8 @@ operator's language flip and on-mount fetch.
 1. The operator opens the Admin UI and presses `⌘K` (or `Ctrl+K` on Windows / Linux).
 2. The palette renders two groups: **Navigate** (static jump targets) and **Actions**.
 3. The Actions group shows every action whose owning module is installed AND whose
-   `requiredPermission` (if any) the operator's role grants. The wildcard `*` permission
-   held by `platform_admin` satisfies every action.
+   `requiredPermission` (if any) the operator's role grants — for a list, any one of its
+   codes. The wildcard `*` permission held by `platform_admin` satisfies every action.
 4. Typing in the search box filters across **both** groups by case-insensitive,
    diacritic-insensitive substring match against the row's label, description, and
    keywords. Polish operators can type `latwy` to match `łatwy`, English operators can

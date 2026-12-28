@@ -225,7 +225,7 @@ function actionRow(actionId: string, weight: number): Record<string, unknown> {
     label_key: `${actionId}.label`,
     icon: 'Plus',
     target_route: `/${actionId}`,
-    required_permission: null,
+    required_permissions: null,
     keywords: JSON.stringify([]),
     weight,
   };
