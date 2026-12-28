@@ -158,7 +158,7 @@ describe('DocumentTemplateEditor (spec 152)', () => {
   const alertAfterSave = async (language: 'en' | 'pl' = 'en'): Promise<string> => {
     renderEditor(['*'], language);
     await waitFor(() => expect(lastPuck).not.toBeNull());
-    fireEvent.click(await screen.findByRole('button', { name: TEXTS[language]['editor.save'] }));
+    fireEvent.click(await screen.findByRole('button', { name: TEXTS[language]['editor.save']! }));
     return (await screen.findByRole('alert')).textContent ?? '';
   };
 
@@ -169,7 +169,7 @@ describe('DocumentTemplateEditor (spec 152)', () => {
 
   it('keeps the general text for a refusal that names no reason', async () => {
     refuseSave({ path: 'content' });
-    expect(await alertAfterSave()).toContain(TEXTS.en['errors.DOCUMENT_TEMPLATE_INVALID']);
+    expect(await alertAfterSave()).toContain(TEXTS.en['errors.DOCUMENT_TEMPLATE_INVALID']!);
   });
 
   it('labels the page settings in the administrator’s language, with the values a number takes, and holds no larger one (#3240)', async () => {
