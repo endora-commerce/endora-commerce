@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ChangeBatch, type ChangeBatchTargets } from './change-batch.js';
+import { ChangeBatch, mayChangeCompiled, type ChangeBatchTargets } from './change-batch.js';
 
 /** Issue #3196 — the events of one commit ask for the compile and the reconcile once. */
 function recorder(): { log: string[]; targets: ChangeBatchTargets } {
@@ -78,5 +78,32 @@ describe('ChangeBatch', () => {
     batch.compile(['b']);
     await batch.flush(targets);
     expect(log).toEqual(['compile b']);
+  });
+});
+
+describe('mayChangeCompiled (213 T144)', () => {
+  const answering = (answer: unknown) => ({ mayChangeCompiled: () => answer as boolean });
+
+  it('skips the compile only when every source naming the event says nothing compiled changed', () => {
+    expect(mayChangeCompiled([answering(false)], 'e', {})).toBe(false);
+    expect(mayChangeCompiled([answering(false), answering(false)], 'e', {})).toBe(false);
+    expect(mayChangeCompiled([answering(false), answering(true)], 'e', {})).toBe(true);
+  });
+
+  it('compiles for a source that cannot say, one that fails, one that answers something else, and for none', () => {
+    const failing = {
+      mayChangeCompiled: (): boolean => {
+        throw new Error('no answer');
+      },
+    };
+    for (const naming of [[{}], [answering(false), {}], [failing], [answering(undefined)], []]) {
+      expect(mayChangeCompiled(naming, 'e', {})).toBe(true);
+    }
+  });
+
+  it('hands the source the event and its payload', () => {
+    const asked: unknown[] = [];
+    mayChangeCompiled([{ mayChangeCompiled: (event, payload) => (asked.push([event, payload]), false) }], 'e.v1', { a: 1 });
+    expect(asked).toEqual([['e.v1', { a: 1 }]]);
   });
 });

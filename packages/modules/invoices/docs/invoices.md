@@ -22,6 +22,7 @@ and downloading, `invoices:write` for issuing, regenerating and e-mailing.
 | `GET /api/v1/admin/invoices/:id/pdf` | admin (`invoices:read`) | Download the PDF, rendered on demand |
 | `GET /api/v1/admin/orders/:orderId/invoices/email-on-issue` | admin (`invoices:write`) | Whether issuing a document for the order e-mails it to the customer (`invoices.email.send_on_issue` of the order's sales channel): `{ data: { enabled } }` |
 | `POST /api/v1/admin/orders/:orderId/invoices` | admin (`invoices:write`) | Issue a VAT invoice or a proforma (`kind`, optional `saleDate`, `paymentDueDate`); `201` with the invoice and the e-mail outcome |
+| `GET /api/v1/admin/orders/:orderId/proforma-on-order` | admin (`invoices:read`) | What the seller's data lacks (`missing`: `tax_id`, `company_data`, `bank_account`) when the shop issues proformas by itself and issued none for the order, or `null` |
 | `GET /api/v1/admin/orders/:orderId/deferred-invoice` | admin (`invoices:read`) | The order's automatic VAT invoice that waits for a return (`returnCaseId`, `returnReference`, `since`), with why it was refused once no return is in the way (`refusalCode`), or `null` |
 | `POST /api/v1/admin/invoices/:id/regenerate-pdf` | admin (`invoices:write`) | Re-run the render to surface a template error; stores nothing |
 | `POST /api/v1/admin/invoices/:id/send-email` | admin (`invoices:write`) | (Re)send the invoice e-mail, optionally choosing `mode` (`attachment` / `link`) |
@@ -30,6 +31,7 @@ and downloading, `invoices:write` for issuing, regenerating and e-mailing.
 | `GET /api/v1/admin/debit-notes/:id/pdf` | admin (`invoices:read`) | Download the debit note's PDF, rendered on demand |
 | `GET /api/v1/orders/:id/invoices` | customer | The ready invoices of an order the customer may see |
 | `GET /api/v1/orders/:id/invoices/:invoiceId/pdf` | customer | Download one of them; `404 NOT_FOUND` until it is `ready` |
+| `GET /api/v1/orders/:id/debit-notes/:noteId/pdf` | customer | Download the debit note a return of the order was settled with; the order's own access applies, as for its invoices |
 | `GET /api/v1/orders/:id/transfer-details` | customer | How the buyer pays an order they placed with a bank transfer (see *Transfer details for the buyer*); `null` when it awaits no transfer of theirs |
 | `GET /api/v1/account/organization/invoices` | customer | The Organization's ERP-imported sale documents, with their attachments |
 | `GET /api/v1/orders/:id/invoice` | customer | Single-invoice download, registered by `orders`: the order's newest `ready` document of kind `invoice`, rendered from the invoice template. A proforma or a correction is never served here, so `404 INVOICE_NOT_READY` until an invoice is `ready`. Every other document is at `…/invoices/:invoiceId/pdf` |
@@ -44,12 +46,19 @@ idempotent and best-effort: a failed automatic attempt is logged and leaves
 manual issuance available. Issuance snapshots the order's lines into
 `invoice_lines`, draws the number and emits `invoice.issued.v1` (a correction
 emits `invoice.corrected.v1`). With `invoices.email.send_on_issue` on (off by
-default) the invoice e-mail goes out, carrying the PDF as an attachment or a
+default) the document's e-mail goes out (`invoice_issued` for an invoice,
+`proforma_issued` for a proforma, templates edited apart), carrying the PDF as an attachment or a
 link to the customer panel (`invoices.email.delivery_mode`, default
-`attachment`). The e-mail is written in the language of the order
-(`orderEmailLanguagePort` of `orders`). For an order paid by a related payer it
-also goes to the payer's members with *View orders we pay for*, when the
-`related_payers` module is on. The PDF is not stored: every download is rendered from the
+`attachment`). The same setting covers the documents of a return (issue #3284): a correction, once
+it has its number, goes out as *Corrective invoice issued* (`invoice_correction_issued`), and a
+debit note as *Debit note issued* (`debit_note_issued`). Each is sent once: a
+correction when it is issued, a debit note once its return is settled. Nothing is sent for one issued
+before the upgrade. An invoice or a correction whose number the accounting system assigns follows the
+setting too, and goes out when the number arrives. The debit note's e-mail links the return only for a buyer who can open it: for a
+guest's order, or a colleague's return the buyer may not read, it has no link and always carries the PDF. The e-mail is written in the language of the order
+(`orderEmailLanguagePort` of `orders`). For an order paid by a related payer the e-mails about an
+invoice and a corrective invoice also go to the payer's members with *View orders we pay for*, when
+the `related_payers` module is on; a debit note goes to the buyer alone. The PDF is not stored: every download is rendered from the
 document template (see *PDF templates*).
 
 ### The languages of an invoice {#the-languages-of-an-invoice}
@@ -181,7 +190,25 @@ number in `details.number`, and a cancelled order `409 PROFORMA_ORDER_CANCELLED`
 proforma always takes the shop's own number and is `ready` at once, also where a
 vendor numbers the invoices.
 
-Checkout writes no document. Until 0.118.0 it stored an empty `pending` proforma
+With *Proforma for bank transfer orders* on (`invoices.proforma.issue_on_order`, per sales
+channel, off by default) the shop issues it by itself for every order placed with a bank transfer,
+whoever places it: the buyer, an operator or an integration. Another payment method never issues
+one, also when the order is unpaid. The proforma is issued after the order is saved and before the
+confirmation e-mail is written, so that the e-mail and the page after checkout name it. If it cannot
+be issued then, the order stands, the buyer gets the seller's account, and an `afterCommit` handler
+of `order.place` tries again (`services/proforma-on-order.ts`). An order never gets two. With
+`invoices.email.send_on_issue` on, the same handler e-mails it, once: `invoices.emailed_at` holds when a document was e-mailed, and a
+repeated event or a proforma an operator has already sent sends no second one. An order paid or
+cancelled by then gets no proforma, and one already issued for it is not e-mailed. An order with a total
+of 0 gets none. Each such order uses a proforma number, also one that is never paid.
+
+The seller's VAT number, company data and bank account have to be filled in for the order's sales
+channel. While one is missing the shop issues no such proforma and does not try again: the buyer reads
+how to pay as with the setting off, the order's page says what is missing
+(`GET …/proforma-on-order`), and so does a notice beside the setting. Once the data is filled in,
+issue the proforma of an earlier order by hand.
+
+Placing an order with the setting off writes no document. Until 0.118.0 it stored an empty `pending` proforma
 with every order. Those rows stay, no invoice list shows them, and issuing the
 order's proforma fills its row in.
 
@@ -291,8 +318,10 @@ set-off against the refund.
   case, the order and the amount, and downloads each PDF; the command palette
   opens the list (*Debit notes*). A holder of `invoices:read` sees the notes of
   the orders within their reach, as for invoices. The return case links its
-  note. The note is never in the invoice list, the order's documents or the
-  storefront, and no reader of invoices, such as `invoiceReadPort`, lists it.
+  note, also on the buyer's page, where whoever may see the order downloads it
+  (`GET /api/v1/orders/:id/debit-notes/:noteId/pdf`). The note is never in the
+  invoice list or among the order's invoices, and no reader of invoices, such
+  as `invoiceReadPort`, lists it.
 - **No event.** Issuing a note emits nothing: nothing downstream of invoices,
   a ledger or e-invoicing, may take it for an invoice.
 - **Languages.** A note is in the languages of the VAT invoice it refers to, and its lines name the

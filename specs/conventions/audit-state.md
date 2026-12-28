@@ -199,6 +199,12 @@ so a removal draws the fields the record had whichever form it recorded.
   ships it. Values already in `audit_log_entries` are not scrubbed or rewritten; a history serves a
   pre-change entry as it is stored.
 
+## Owner ruling (2026-12-26, #3412)
+
+- **O-5 — the document that replaces a corrective invoice.** Where the operator enters it, the
+  entry records its number and date (`replacedByNumber`, `replacedByDate`), and nothing else of it:
+  <https://github.com/endora-commerce/endora-commerce/issues/3412#issuecomment-8093979957>.
+
 ## Open: not ruled
 
 - **An entry's `objectId` that is a tenant anchor.** `return_case.erase_personal_data` records one

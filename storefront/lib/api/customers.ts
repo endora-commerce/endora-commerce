@@ -5,8 +5,8 @@ import { apiGetAuthed, apiMutate } from './mutations';
  * All calls are session-authenticated.
  *
  * The personal address book's functions are gone with the book
- * (`specs/173-b2c-address-book-merge/` release 1): its endpoints answer
- * `410 CUSTOMER_ADDRESS_BOOK_RETIRED`. Every customer's addresses are their
+ * (`specs/173-b2c-address-book-merge/`): release 1 retired its endpoints and
+ * release 2 removed them. Every customer's addresses are their
  * Organization's — `listAddresses`, `createAddress`, `updateAddress` and
  * `deleteAddress` in `./organization`.
  */

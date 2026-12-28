@@ -14,7 +14,7 @@ import type {
  *
  * **A job carries ids and nothing else**: `case_submitted { returnCaseId }`,
  * `comment_notify { returnCaseCommentId }`, `status_entered { returnCaseId,
- * statusCode, eventId }`, `guest_verification { verificationId }` and
+ * statusCode, eventId }`, `case_settled { returnCaseId }`, `guest_verification { verificationId }` and
  * `guest_link_reissued { caseId, trackingVersion }` (`specs/181-guest-complaints/` —
  * every guest link is re-derived when the job runs). What the e-mails say is read when the job runs, so no
  * personal data enters Redis, and a row gone in between is simply not mailed. Five
@@ -53,6 +53,8 @@ function jobIdOf(job: ReturnsNotificationJob): string {
       return `comment-${job.returnCaseCommentId}`;
     case 'status_entered':
       return `status-${job.eventId}`;
+    case 'case_settled':
+      return `settled-${job.returnCaseId}`;
     case 'guest_verification':
       return `guest-verification-${job.verificationId}`;
     case 'guest_link_reissued':

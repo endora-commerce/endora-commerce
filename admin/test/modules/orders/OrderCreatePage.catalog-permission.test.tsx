@@ -76,7 +76,7 @@ beforeEach(() => {
     if (path.endsWith('/sales-channels')) {
       return Promise.resolve(orgSalesChannels([{ id: 'chan-1', code: 'CH', name: { 'en-US': 'Channel 1' }, active: true }]));
     }
-    if (path.includes('/addresses')) return Promise.resolve({ data: { personal: [], organization: [] } });
+    if (path.includes('/addresses')) return Promise.resolve({ data: { organization: [] } });
     if (path === '/api/v1/admin/customers/cust-1') {
       return Promise.resolve({ data: { id: 'cust-1', email: 'j@a.test', firstName: 'Jan', lastName: 'K', organizationName: 'Acme', organizationId: 'org-1' } });
     }

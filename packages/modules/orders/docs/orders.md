@@ -186,6 +186,25 @@ placed from a working basket — admin order
 creation, one-click buy and the external order API — which do not place the
 member's basket.
 
+## A cart changed while it is ordered
+
+Before the payment is opened, placement locks the cart and compares it with the
+one the order was allowed and priced on: its lines, coupon, payer, approval and
+quote. A changed cart is refused with `409 VERSION_CONFLICT`
+(`details.code: 'cart_changed'`). Nothing is saved, no payment is started, and the
+cart stays as changed. The storefront says so, shows the cart as it is now, and the
+buyer can order again.
+
+- **A product added meanwhile** does not stop the order. It goes into the buyer's
+  next cart, at the price it was added at; that cart is judged and priced on its own.
+- **Two orders from one cart** at the same time give one order and one payment. The
+  other is refused with `409 VERSION_CONFLICT` (`details.code: 'cart_ordered'`). The
+  storefront says that the order is already placed and links to the buyer's orders.
+- **A buyer's or an operator's change made while the payment is being started** waits for the order, at most
+  10 seconds. An added product then goes into the next cart. After 10 seconds the
+  change is refused with `409 VERSION_CONFLICT` (`details.code: 'cart_busy'`) and
+  nothing is saved. Reading the cart never waits.
+
 ## Method allow-lists at placement
 
 An Organization can be restricted to a subset of delivery and payment methods
@@ -1151,7 +1170,7 @@ payment e-mail renderer registry (`payments/services/payment-email-renderer.ts`)
 — an adapter's `renderers.email` key overrides the platform default.
 
 An order that awaits a bank transfer has the way to pay under its payment method: the ready
-proforma's number, or else the seller's account from the invoice settings of the order's sales
+proforma's number (issued just before the e-mail where the shop issues it by itself, see *Invoices*), or else the seller's account from the invoice settings of the order's sales
 channel with the order's number as the title of the transfer, or else that the shop sends the
 details. `invoices` answers which over `orderTransferDetailsPort`; with that module off the e-mail
 says that the shop sends them. It is part of `order.paymentLine`, so an edited template that holds

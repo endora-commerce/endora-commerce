@@ -16,6 +16,8 @@ export const INVOICES_SETTING_CODES = {
   AUTO_ISSUE_TRIGGER_STATUS: 'invoices.auto_issue.trigger_status',
   /** Issue #2556 — the language a document is issued in first; the buyer's is printed beside it. */
   PRIMARY_LANGUAGE: 'invoices.primary_language',
+  /** Issue #3448 — whether placing an order to be paid by transfer issues its proforma. */
+  PROFORMA_ISSUE_ON_ORDER: 'invoices.proforma.issue_on_order',
   EMAIL_SEND_ON_ISSUE: 'invoices.email.send_on_issue',
   EMAIL_DELIVERY_MODE: 'invoices.email.delivery_mode',
   NUMBERING_INVOICE_PATTERN: 'invoices.numbering.invoice.pattern',
@@ -68,6 +70,14 @@ export const invoicesSettingsManifest = defineModuleSettingsManifest({
       defaultValue: '',
     },
     {
+      code: INVOICES_SETTING_CODES.PROFORMA_ISSUE_ON_ORDER,
+      name: 'Proforma for bank transfer orders',
+      description: "Placing an order to be paid by transfer issues its proforma and uses a number. Fill in the seller's account first.",
+      groupCode: 'invoices',
+      valueType: 'boolean',
+      defaultValue: false,
+    },
+    {
       code: INVOICES_SETTING_CODES.PRIMARY_LANGUAGE,
       name: 'Primary language of invoices',
       description:
@@ -80,7 +90,8 @@ export const invoicesSettingsManifest = defineModuleSettingsManifest({
     {
       code: INVOICES_SETTING_CODES.EMAIL_SEND_ON_ISSUE,
       name: 'Email invoice on issue',
-      description: 'When enabled, the invoice is emailed to the customer automatically once issued.',
+      description:
+        'When enabled, an invoice, a correction or a debit note is emailed to the customer automatically once issued.',
       groupCode: 'invoices',
       valueType: 'boolean',
       defaultValue: false,
@@ -288,6 +299,44 @@ export const manifest = defineModuleManifest({
         { key: 'invoice.currency', label: 'Currency', sampleValue: 'PLN' },
         { key: 'order.businessId', label: 'Order number', sampleValue: 'ORD-1042' },
         { key: 'invoice.downloadUrl', label: 'Download link', sampleValue: 'https://shop.example.com/orders/…' },
+      ],
+    },
+    // Issue #3284 — sent under the same setting as the invoice.
+    {
+      code: 'invoice_correction_issued',
+      name: 'Corrective invoice issued',
+      group: 'invoices',
+      variables: [
+        { key: 'invoice.number', label: 'Corrective invoice number', sampleValue: 'FK 3/2026' },
+        { key: 'invoice.total', label: 'Corrected amount', sampleValue: '14.13' },
+        { key: 'invoice.currency', label: 'Currency', sampleValue: 'PLN' },
+        { key: 'order.businessId', label: 'Order number', sampleValue: 'ORD-1042' },
+        { key: 'invoice.downloadUrl', label: 'Download link', sampleValue: 'https://shop.example.com/orders/…' },
+      ],
+    },
+    {
+      code: 'debit_note_issued',
+      name: 'Debit note issued',
+      group: 'invoices',
+      variables: [
+        { key: 'debitNote.number', label: 'Debit note number', sampleValue: 'NK 1/2026' },
+        { key: 'debitNote.total', label: 'Debit note total', sampleValue: '2.00' },
+        { key: 'debitNote.currency', label: 'Currency', sampleValue: 'PLN' },
+        { key: 'order.businessId', label: 'Order number', sampleValue: 'ORD-1042' },
+        { key: 'debitNote.downloadUrl', label: 'Link to the return', sampleValue: 'https://shop.example.com/returns/…' },
+      ],
+    },
+    // Issue #3459 — a proforma is a request for payment and has a template of its own.
+    {
+      code: 'proforma_issued',
+      name: 'Proforma issued',
+      group: 'invoices',
+      variables: [
+        { key: 'proforma.number', label: 'Proforma number', sampleValue: 'PF 26/2026' },
+        { key: 'proforma.total', label: 'Proforma total', sampleValue: '6648.15' },
+        { key: 'proforma.currency', label: 'Currency', sampleValue: 'PLN' },
+        { key: 'order.businessId', label: 'Order number', sampleValue: 'ORD-1042' },
+        { key: 'proforma.orderUrl', label: 'Order page link', sampleValue: 'https://shop.example.com/orders/…' },
       ],
     },
   ],

@@ -1,11 +1,13 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
+  NEWSLETTER_EVENTS,
   channelUrlLanguages,
   isUuidShape,
   type ChannelUrlFacts,
   type CustomerAccountReadPort,
   type NewsletterConsentSource,
   type NewsletterSubscriberHookData,
+  type NewsletterSubscriberConfirmedEventV1,
 } from '@endora-commerce/contracts';
 import { randomUUID } from 'node:crypto';
 import type { CommandBus } from '@endora-commerce/platform/commands';
@@ -357,13 +359,18 @@ export class NewsletterSubscriberService {
     );
     if (!applied) return { ok: confirmed.status === 'active' };
     await this.#enrol({ ...confirmed, tagIdsBefore: tagIdsBefore ?? confirmed.tagIds, closedBefore });
-    // A subscriber who was pending had the event with the sign-up.
+    // A subscriber who was pending had `subscribed` with the sign-up, and is subscribed only now (issue #1898).
     if (confirmed.previousStatus === 'active') this.#emitSubscribed(confirmed, subscriber.email);
+    else this.#emitConfirmed({ subscriberId, email: subscriber.email, salesChannelId: confirmed.salesChannelId });
     return { ok: true };
   }
 
   #emitSubscribed({ subscriberId, status }: NewsletterSubscriberHookData, email: string): void {
-    this.deps.emitEvent?.('newsletter.subscribed.v1', { subscriberId, email, status });
+    this.deps.emitEvent?.(NEWSLETTER_EVENTS.SUBSCRIBED, { subscriberId, email, status });
+  }
+
+  #emitConfirmed(event: NewsletterSubscriberConfirmedEventV1): void {
+    this.deps.emitEvent?.(NEWSLETTER_EVENTS.SUBSCRIBER_CONFIRMED, { ...event });
   }
 
   /** A failure to ask is named and does not stop the sign-up, as one to enrol does not. */
@@ -420,7 +427,7 @@ export class NewsletterSubscriberService {
       makeUnsubscribeSubscriberCommand({ subscriberId, reason, ...options }),
     );
     if (outcome.unsubscribed) {
-      this.deps.emitEvent?.('newsletter.unsubscribed.v1', {
+      this.deps.emitEvent?.(NEWSLETTER_EVENTS.UNSUBSCRIBED, {
         subscriberId: outcome.unsubscribed.subscriberId,
         email: outcome.unsubscribed.email,
         reason: reason ?? null,
