@@ -16,7 +16,8 @@ import newsletterEn from '../../../../packages/modules/newsletter/i18n/en.json';
 
 vi.mock('@endora-commerce/admin-kit/lib', async () => {
   const actual = await vi.importActual<typeof import('@endora-commerce/admin-kit/lib')>('@endora-commerce/admin-kit/lib');
-  return { ...actual, useAuth: () => ({ hasPermission: () => true }) };
+  const channels = [{ id: 'channel-1', code: 'shop', name: { en: 'Shop' }, active: true, systemDefault: true }];
+  return { ...actual, useAuth: () => ({ hasPermission: () => true }), apiClient: { ...actual.apiClient, get: async () => ({ data: channels }) } };
 });
 
 vi.mock('@endora-commerce/page-builder-admin/email', () => ({

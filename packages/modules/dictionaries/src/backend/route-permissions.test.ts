@@ -73,10 +73,11 @@ describe('dictionary admin routes — the read code (issue #3238)', () => {
     ]);
   });
 
-  it('keeps both palette actions on dictionary.write: an action carries one code', () => {
-    expect((manifest.actions ?? []).map((action) => action.requiredPermission)).toEqual([
-      'dictionary.write',
-      'dictionary.write',
+  // Issue #3603 — both screens only read, so a reader finds them in the palette as in the sidebar.
+  it('offers both palette actions to dictionary.read and dictionary.write', () => {
+    expect((manifest.actions ?? []).map((action) => [action.id, action.requiredPermission])).toEqual([
+      ['open-dictionary', ['dictionary.read', 'dictionary.write']],
+      ['open-dictionary-audit', ['dictionary.read', 'dictionary.write']],
     ]);
   });
 });

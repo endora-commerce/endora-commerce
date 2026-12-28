@@ -227,7 +227,7 @@ export function RecordHistoryChangeList(props: RecordHistoryChangeListProps): Re
   const t = useTranslation('core');
   if (props.changes.length === 0) return null;
   return (
-    <dl className={cn('grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[minmax(8rem,auto)_1fr]', props.className)}>
+    <dl className={cn('grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[minmax(8rem,auto)_minmax(0,1fr)]', props.className)}>
       {props.changes.map((change) => {
         const whole = props.renderChange?.(change);
         return (
@@ -284,6 +284,7 @@ export function RecordHistory<E extends RecordHistoryEntryShape>(props: RecordHi
     );
 
   const actor = (entry: E): string => {
+    if (entry.actor.kind === 'customer') return t('history.actor.customer');
     if (entry.actor.kind !== 'admin') return t('history.actor.system');
     return entry.actor.name ?? t('history.actor.deleted');
   };

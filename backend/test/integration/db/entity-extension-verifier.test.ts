@@ -133,15 +133,27 @@ describe('migrate up refuses a broken side table and rolls the whole run back (U
   });
 
   it.each([
-    ['P1', 'acme_links_missing', 'table-missing'],
-    ['P2', 'acme_links_plain', 'foreign-key-missing'],
-    ['P3 (another host)', 'acme_links_wrong_host', 'foreign-key-missing'],
-    ['P3 (a non-PK column)', 'acme_links_non_pk', 'foreign-key-missing'],
-    ['P4', 'acme_links_restrict', 'foreign-key-not-cascade'],
-  ])('%s: %s is refused as %s, naming the module and the table', async (_rule, table, rule) => {
+    ['P1', 'acme_links_missing', 'table-missing', 'the table does not exist'],
+    ['P2', 'acme_links_plain', 'foreign-key-missing', 'no foreign key equal to its primary key references an extensible host'],
+    [
+      'P3 (another host)',
+      'acme_links_wrong_host',
+      'foreign-key-missing',
+      'its primary key references "orders" through acme_links_wrong_host_organization_id_fkey, but it is declared on "organizations"',
+    ],
+    [
+      'P3 (a non-PK column)',
+      'acme_links_non_pk',
+      'foreign-key-missing',
+      'its foreign key acme_links_non_pk_organization_id_fkey references a column of "organizations" that is not its primary key',
+    ],
+    ['P4', 'acme_links_restrict', 'foreign-key-not-cascade', 'is on delete restrict'],
+    // Three faults share `foreign-key-missing`, so the message is what tells the branches apart (#1981).
+  ])('%s: %s is refused as %s, naming the module and the table', async (_rule, table, rule, says) => {
     const error = await migrateRefusal(contextWith({ with: [extra('organizations.Organization', table)] }));
     expect(error.findings).toEqual([expect.objectContaining({ rule, moduleId: 'acme_links', table })]);
     expect(error.message).toContain(`module "acme_links" (package)`);
+    expect(error.message).toContain(says);
     await rolledBack();
   });
 

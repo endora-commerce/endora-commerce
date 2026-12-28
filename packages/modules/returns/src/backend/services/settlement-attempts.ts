@@ -103,7 +103,15 @@ export class SettlementAttempts {
       reported: Number(record.reported),
       notMade: await notMade(),
       ...(record.otherStatedMade ? { otherStatedMade: true as const } : {}),
+      ...(record.reportedOnOtherPayments ? { reportedOnOtherPayments: record.reportedOnOtherPayments } : {}),
     };
+  }
+
+  /** The case's refund when the provider reported one after it was stated that this one was not made (issue #3342). */
+  async reportedAfterStatement(returnCaseId: string): Promise<{ amount: number; reported: number } | null> {
+    if (!this.deps.isPresent('payments')) return null;
+    const record = await this.deps.refundRecords.findByIdempotencyKey(returnCaseId);
+    return record?.reportedAfterStatement ? { amount: Number(record.amount), reported: Number(record.reported) } : null;
   }
 
   /**

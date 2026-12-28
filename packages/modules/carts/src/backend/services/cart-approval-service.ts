@@ -15,7 +15,9 @@ import {
   lockedOpenCart,
   makeCartContentsReArmCommand,
   type CartContentsWrite,
+  type CartSystemChange,
 } from '../commands/cart-line.commands.js';
+import { makeCartCouponDropCommand } from '../commands/cart-coupon-drop.command.js';
 import { lockCart } from '../commands/cart-row-lock.js';
 import { Cart } from '../entities/cart.entity.js';
 import { CartItem } from '../entities/cart-item.entity.js';
@@ -33,6 +35,7 @@ import { availableRecords, basketNamesAt, basketScopeLanguage, quoteLineRecords,
 import { cartAudience } from './cart-service.js';
 import { readOrganizationCarts } from './organization-cart-reach.js';
 import { approvalSubmissionRequired } from './cart-approval-policy.js';
+import type { CartCouponCheck, DroppedCoupon } from './cart-coupon-check.js';
 
 /**
  * Approval-workflow state machine (feature 027 US4).
@@ -47,7 +50,11 @@ import { approvalSubmissionRequired } from './cart-approval-policy.js';
  *   pending       → rejected_by_org_admin (a holder of `carts.approve`
  *                                          rejects; main status also flips
  *                                          to `rejected`)
- *   approved      → pending (buyer mutates cart post-approval; re-arm)
+ *   approved      → not_required (buyer changes the cart post-approval;
+ *                                 must submit again, issue #3633)
+ *   approved      → pending (the system takes off a coupon that no longer
+ *                            counts or brings a price up to date; the approvers
+ *                            are asked again at once)
  *   pending       → not_required (buyer mutates cart while it awaits
  *                                 approval; must submit again, issue #649)
  *   pending       → not_required (the owner's role gains
@@ -150,6 +157,8 @@ export class CartApprovalService {
     /** Told of a cart the cascade could not withdraw ({@link releasePendingApprovals}). */
     private readonly log: (message: string, context: Record<string, unknown>) => void,
     private readonly emailDispatch?: CartEmailDispatch,
+    /** Whether a cart's coupon still counts when it is decided on ({@link approve}). */
+    private readonly couponCheck?: Pick<CartCouponCheck, 'dropped'>,
   ) {}
 
   /**
@@ -321,14 +330,17 @@ export class CartApprovalService {
    *
    * The approval covers the basket as the approver finds it: its lines and its
    * payer are fingerprinted beside the `approved` state, and placement orders
-   * the basket as approved only while it still answers that fingerprint.
+   * the basket as approved only while it still answers that fingerprint. A
+   * coupon that no longer counts comes off with the decision, so that dropping
+   * it later does not bring the same cart back to the approver.
    */
   async approve(cartId: string, actor: ApproveActor): Promise<Cart> {
+    const droppedCoupon = await this.#droppedCouponOf(cartId, actor);
     const cart = await this.commandBus.run(
       makeCartApprovalDecisionCommand({
         cartId,
         approver: actor,
-        decision: { kind: 'approve' },
+        decision: { kind: 'approve', ...(droppedCoupon ? { droppedCoupon } : {}) },
         load: (em) => this.#organizationCart(em, cartId, actor),
       }),
     );
@@ -336,6 +348,64 @@ export class CartApprovalService {
       this.emailDispatch!.onApproved({ cart, approver: actor }),
     );
     return cart;
+  }
+
+  /**
+   * Takes a coupon that no longer counts off an account's cart and sends a cart
+   * in approval back one step ({@link makeCartCouponDropCommand}). The approvers
+   * are asked again as on a submission: a cart that is `pending` now was
+   * `approved` before. Answers the cart as written, `null` when there was
+   * nothing to take off.
+   */
+  async dropCoupon(input: Parameters<typeof makeCartCouponDropCommand>[0]): Promise<Cart | null> {
+    const cart = await this.commandBus.run(makeCartCouponDropCommand(input));
+    if (cart) await this.#askAgain(cart, input.customerAccountId);
+    return cart;
+  }
+
+  /**
+   * {@link writeContents} for a change the system makes: an `approved` cart goes
+   * back to its approvers (`pending`), who are asked again as on a submission. A
+   * `write` that answers `false` changed nothing, so nobody is asked.
+   */
+  async writeSystemChange(
+    em: EntityManager,
+    cart: Cart,
+    customerAccountId: string | null | undefined,
+    system: CartSystemChange,
+    write: CartContentsWrite,
+  ): Promise<Cart> {
+    let changed = false;
+    const written = await this.#write(
+      em,
+      cart,
+      customerAccountId,
+      async (target, row) => {
+        const answer = await write(target, row);
+        changed = answer !== false;
+        return answer;
+      },
+      system,
+    );
+    if (changed && customerAccountId) await this.#askAgain(written, customerAccountId);
+    return written;
+  }
+
+  /** The approval request for a cart the system changed: one that is `pending` now was `approved` before. */
+  async #askAgain(cart: Cart, customerAccountId: string): Promise<void> {
+    if (cart.approvalStatus !== 'pending' || !cart.organizationId) return;
+    const submitter = { customerAccountId, organizationId: cart.organizationId };
+    await this.dispatch(() => this.emailDispatch!.onSubmittedForApproval({ cart, submitter }));
+  }
+
+  async #droppedCouponOf(cartId: string, actor: ApproveActor): Promise<DroppedCoupon | null> {
+    if (!this.couponCheck || !isUuidShape(cartId)) return null;
+    const em = this.emFactory();
+    const cart = await readOrganizationCarts(actor.organizationId, () =>
+      em.findOne(Cart, { id: cartId, organizationId: actor.organizationId, approvalStatus: 'pending' }),
+    );
+    if (!cart?.appliedPromotionCode) return null;
+    return this.couponCheck.dropped(cart, await em.find(CartItem, { cartId: cart.id }));
   }
 
   /** A holder of `carts.approve` rejects a pending cart with a reason; checked as {@link approve}. */
@@ -494,12 +564,13 @@ export class CartApprovalService {
   }
 
   /**
-   * Writes a change of what a cart holds that has no Command of its own — a
-   * coupon applied or removed, the payer chosen or reset, the lines replaced by
-   * a reorder or an accepted quote, a stored price brought up to date — and
-   * moves a cart in approval back one step with it:
+   * Writes a buyer's change of what a cart holds that has no Command of its own
+   * — a coupon applied or removed, the payer chosen or reset, the lines replaced by a
+   * reorder or an accepted quote — and takes a cart in approval out of it. What
+   * the system changes goes through {@link writeSystemChange}.
    *
-   *   approved → pending       the change needs approving again (feature 027)
+   *   approved → not_required  issue #3633: the approval no longer covers the
+   *                            cart, and the buyer sends it when it is ready
    *   pending  → not_required  issue #649 (owner ruling 2026-11-03, option b):
    *                            the administrator would otherwise approve
    *                            contents other than those submitted, so the
@@ -532,13 +603,28 @@ export class CartApprovalService {
     customerAccountId: string | null | undefined,
     write: CartContentsWrite,
   ): Promise<Cart> {
+    return this.#write(em, cart, customerAccountId, write);
+  }
+
+  async #write(
+    em: EntityManager,
+    cart: Cart,
+    customerAccountId: string | null | undefined,
+    write: CartContentsWrite,
+    system?: CartSystemChange,
+  ): Promise<Cart> {
     if (!customerAccountId) {
       await write(em, cart);
       await em.flush();
       return cart;
     }
     const written = cartIsInApproval(cart) ? null : await this.#writeOutsideApproval(cart.id, write);
-    return written ?? this.commandBus.run(makeCartContentsReArmCommand({ cartId: cart.id, customerAccountId, write }));
+    return (
+      written ??
+      this.commandBus.run(
+        makeCartContentsReArmCommand({ cartId: cart.id, customerAccountId, write, ...(system ? { system } : {}) }),
+      )
+    );
   }
 
   /** {@link writeContents} for a cart in no approval; `null`, with nothing written, when the locked cart is in one. */

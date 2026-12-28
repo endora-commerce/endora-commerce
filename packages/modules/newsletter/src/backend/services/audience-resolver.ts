@@ -2,7 +2,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import type { CampaignAudienceEstimate, CampaignTargetType } from '@endora-commerce/contracts';
 import type { NewsletterCampaign } from '../entities/newsletter-campaign.entity.js';
 
-/** What a campaign says about its audience beyond who is chosen (issue #3176). */
+/** What a campaign or an automation says about its audience beyond who is chosen (issue #3176). */
 export interface AudienceRules {
   /** The sales channel in whose name the e-mail goes out; `null` is the default one. */
   salesChannelId: string | null;
@@ -44,21 +44,26 @@ export function campaignTarget(
   return { type: c.targetType, tagIds: c.targetTagIds, campaignId: c.id, ...campaignRules(c) };
 }
 
-/**
- * Every subscriber beside what their active marketing consents say of one sales
- * channel; no `given` row is no such consent. Grouped once, not asked per
- * subscriber: the audience can be the whole list.
- */
-const SUBSCRIBERS = `newsletter_subscribers s
-  left join (select c.subscriber_id,
-                    coalesce(bool_or(c.sales_channel_id = ?::uuid), false) as here,
-                    bool_or(c.sales_channel_id is null) as somewhere
-               from newsletter_subscriber_consents c
-              where c.type = 'marketing' and c.withdrawn_at is null
-              group by c.subscriber_id) given on given.subscriber_id = s.id`;
+/** What active marketing consents say of one sales channel, a row per subscriber; no row is no such consent. */
+const given = (channel: string, only = ''): string => `(
+  select c.subscriber_id,
+         coalesce(bool_or(c.sales_channel_id = ${channel}), false) as here,
+         bool_or(c.sales_channel_id is null) as somewhere
+    from newsletter_subscriber_consents c
+   where c.type = 'marketing' and c.withdrawn_at is null ${only}
+   group by c.subscriber_id) given`;
+
+/** Every subscriber beside their consents. Grouped once, not asked per subscriber: the audience can be the whole list. */
+const SUBSCRIBERS = `newsletter_subscribers s left join ${given('?::uuid')} on given.subscriber_id = s.id`;
 
 /** A consent is given per channel, so whoever gave it only in other ones is never written to. */
-const ELSEWHERE_ONLY = `(given.subscriber_id is not null and not given.here and not given.somewhere)`;
+export const ELSEWHERE_ONLY = `(given.subscriber_id is not null and not given.here and not given.somewhere)`;
+
+/**
+ * The same for many automations in one query, joined after an automation `a` and
+ * a subscriber `s`. Its one parameter is the default channel's id.
+ */
+export const JOIN_CONSENTS_OF_AUTOMATION = `left join lateral ${given('coalesce(a.sales_channel_id, ?::uuid)', 'and c.subscriber_id = s.id')} on true`;
 
 const and = (...predicates: readonly Predicate[]): Predicate => ({
   sql: predicates.map((p) => p.sql).join(' and '),

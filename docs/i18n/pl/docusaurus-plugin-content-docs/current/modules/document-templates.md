@@ -79,7 +79,8 @@ rozmiar czcionki, opcjonalny powtarzany tekst nagłówka i stopki oraz numery st
 **Pola korespondencji** to symbole wpisywane w tekst, np. `{{date}}` albo `{{customerName}}`,
 zastępowane podczas generowania PDF. Edytor wyświetla pola korespondencji danego typu dokumentu;
 `{{page}}` i `{{pages}}` działają tylko w nagłówku, stopce i formacie numeru strony. Pole bez
-wartości drukuje się jako puste; pole z literówką drukuje się tak, jak je wpisano.
+wartości drukuje się jako puste; pole z literówką drukuje się tak, jak je wpisano. `{{date}}` to
+dzień wygenerowania PDF w strefie czasowej kanału sprzedaży dokumentu.
 
 **Języki.** Szablon zawiera jeden układ na każdy język. Porównanie produktów może zawierać każdy
 aktywny język treści: kupujący otrzymuje układ w języku, w którym wyświetlany jest sklep, a w jego
@@ -94,6 +95,14 @@ Własne słowa zapytania ofertowego — pusta etykieta bloku, status, nazwy kolu
 działają w każdym języku włączonym na ekranie Języki: obowiązuje brzmienie ustawione dla modułu
 zapytań ofertowych na ekranie Tłumaczenia, w kanale sprzedaży oferty, a to, czego nie
 przetłumaczono, uzupełnia angielski.
+
+**Angielskie teksty z wcześniejszej wersji.** Do wersji 0.117.0 edytor wpisywał
+w pola etykiet i w stopkę nowego bloku faktury teksty angielskie, a wypełnione
+pole jest drukowane bez zmian. Jeśli otwarty szablon zawiera takie teksty,
+komunikat nad obszarem roboczym podaje ich liczbę. Przycisk **Wyczyść angielskie
+teksty** opróżnia tylko te pola: tekst, który czymkolwiek różni się od dawnego,
+zostaje. Zmiana jest widoczna w obszarze roboczym, można ją cofnąć jednym
+krokiem i do chwili zapisu nic nie jest zachowywane.
 
 **Zapis** jest odrzucany, jeśli ktoś inny zapisał szablon po jego otwarciu; wczytaj go ponownie, aby
 zobaczyć zmiany. Blok, którego moduł jest wyłączony, zostaje w szablonie, jest pokazywany jako

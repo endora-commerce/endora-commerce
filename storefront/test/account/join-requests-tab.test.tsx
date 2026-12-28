@@ -43,7 +43,7 @@ const decided = (overrides: Partial<CompanyJoinRequestView>): CompanyJoinRequest
 
 const render = (pending: CompanyJoinRequestView[], recent: CompanyJoinRequestView[], locale = 'en-US') =>
   renderToString(
-    <JoinRequestsTab
+    <JoinRequestsTab timeZone="Europe/Warsaw"
       pending={pending}
       decided={recent}
       locale={locale}

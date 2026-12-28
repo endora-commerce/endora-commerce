@@ -3,6 +3,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import { z } from 'zod';
 import type {
   AdminUserReadPort,
+  CustomerAccountReadPort,
   CatalogProductAvailabilityPort,
   CorrectiveInvoicePort,
   DebitNotePort,
@@ -29,6 +30,7 @@ import { ReturnCaseScope } from './services/return-case-scope.js';
 import type { VatInvoiceIssuer } from './services/order-invoiced.js';
 import { ReturnCommentService } from './services/return-comment-service.js';
 import type { SettlementAttempts } from './services/settlement-attempts.js';
+import { ClosedCaseRefundService, type ClosedCaseRefundServiceDeps } from './services/closed-case-refund-service.js';
 import { ReturnSettlementService } from './services/return-settlement-service.js';
 import { ReturnCorrectiveInvoiceService, type FirstInvoice } from './services/return-corrective-invoice-service.js';
 import { ReturnDebitNoteService } from './services/return-debit-note-service.js';
@@ -103,6 +105,8 @@ export interface ReturnsModuleOptions {
   creditTopup: CreditTopupPort;
   /** Issue #2903 — what an unfinished settlement left behind. */
   attempts: SettlementAttempts;
+  /** Issue #3419 — how the unconfirmed refund of a case that has ended is read, and who stated its outcome. */
+  closedCaseRefund: Pick<ClosedCaseRefundServiceDeps, 'paymentsPresent' | 'refundRecords' | 'adminUsers'>;
   /**
    * Whether the order still waits for its first VAT invoice (issue #2754): a
    * complaint settled with money before it must have its correction, issued
@@ -142,6 +146,8 @@ export interface ReturnsModuleOptions {
    * (`specs/180-off-platform-complaints/` FR-A41).
    */
   adminUsers: Pick<AdminUserReadPort, 'findByIds'>;
+  /** `customer_accounts`' reader: the name and address a withdrawal statement starts with (issue #905). */
+  customers: Pick<CustomerAccountReadPort, 'findById'>;
   /** A sentence of this module's bundle in a language (the CSV export, 180 FR-A41). */
   translate: (key: string, language: string) => Promise<string>;
   /** `catalog`'s availability and texts: a no-order line's product (180 research R-17). */
@@ -276,6 +282,7 @@ export function returnsModule(
     attachments: attachmentService,
     clauses: clauseService,
     organizationDetails: options.organizationDetails,
+    customers: options.customers,
     resolveFreeReturnDays,
     isPersonalOrganization,
     resolveTimeZone,
@@ -343,6 +350,15 @@ export function returnsModule(
     debitNoteAvailable: options.debitNoteAvailable,
     emailDebitNote,
   });
+  // Issue #3419 — the unconfirmed refund of a case that has ended.
+  const closedCaseRefundService = new ClosedCaseRefundService({
+    emFactory,
+    graphService,
+    ...options.closedCaseRefund,
+    settlement: settlementService,
+    paymentRefund: options.paymentRefund,
+    resolveTimeZone,
+  });
   const consentService = new ReturnConsentService({ commandBus: options.commandBus, graphService });
   // Issue #2787 — the refused-parcel mark, a Command of its own.
   const deliveryRefusedService = new ReturnDeliveryRefusedService({
@@ -373,13 +389,14 @@ export function returnsModule(
     salesChannelId: string,
     language: string,
     kind: 'return' | 'complaint',
-    consumerWithdrawal: boolean,
+    { consumerWithdrawal, statement }: { consumerWithdrawal: boolean; statement: boolean },
   ) => {
     const [offPlatformComplaintsEnabled, proofOfPurchaseRequired, confirmationEmailEnabled, timeZone, clauses] =
       await Promise.all([
         readFlag(RETURNS_SETTING_CODES.OFF_PLATFORM_COMPLAINTS_ENABLED, salesChannelId),
         readFlag(RETURNS_SETTING_CODES.PROOF_OF_PURCHASE_REQUIRED, salesChannelId),
-        options.emailState.isActive('return_submitted'),
+        // Issue #905 — a withdrawal is acknowledged by an e-mail nobody can switch off.
+        statement ? true : options.emailState.isActive('return_submitted'),
         resolveTimeZone(salesChannelId),
         clauseService.forForm({ salesChannelId, kind, consumerWithdrawal, language }),
       ]);
@@ -421,7 +438,8 @@ export function returnsModule(
       caseService,
       commentService,
       attachmentService,
-      complaintFormConfig: (salesChannelId, language) => formConfigFor(salesChannelId, language, 'complaint', false),
+      complaintFormConfig: (salesChannelId, language) => 
+        formConfigFor(salesChannelId, language, 'complaint', { consumerWithdrawal: false, statement: false }),
       complaintReasons: () => reasonService.listActive('complaint'),
     });
   }
@@ -431,6 +449,7 @@ export function returnsModule(
     authorizationService,
     commentService,
     settlementService,
+    closedCaseRefundService,
     consentService,
     deliveryRefusedService,
     correctiveInvoiceService,

@@ -64,6 +64,7 @@ export class ConfirmationEmailNotSentError extends Error {
 export function signupWaits(subscriber: Pick<NewsletterSubscriber, 'status' | 'pendingSignup'>, signupId: string | null): boolean {
   return (
     (subscriber.status === 'pending' || (subscriber.status === 'active' && Boolean(subscriber.pendingSignup))) &&
+    subscriber.pendingSignup?.expired !== true &&
     (subscriber.pendingSignup?.id ?? null) === signupId
   );
 }
@@ -95,13 +96,16 @@ export class NewsletterConfirmationEmail {
     if (!subscriber || !signupWaits(subscriber, job.signupId)) return { status: 'not_due' };
     const refused = await em.count(NewsletterSuppression, { email: subscriber.email, reason: { $ne: 'unsubscribe' } });
     if (refused > 0) return { status: 'not_due' };
-    await this.#send(this.deps.mailer, subscriber.email, job);
+    // A queued job can outlive a cleanup or another sign-up; re-read after the suppression check.
+    const current = await this.deps.emFactory().findOne(NewsletterSubscriber, { id: job.subscriberId });
+    if (!current || !signupWaits(current, job.signupId)) return { status: 'not_due' };
+    const token = this.deps.optIn.confirmToken(job);
+    await this.#send(this.deps.mailer, subscriber.email, job, token);
     await attempt?.recordSent();
     return { status: 'sent' };
   }
 
-  async #send(mailer: EmailMailerPort, to: string, job: ConfirmationEmailJob): Promise<void> {
-    const token = this.deps.optIn.confirmToken(job);
+  async #send(mailer: EmailMailerPort, to: string, job: ConfirmationEmailJob, token: string): Promise<void> {
     const url = this.deps.links.confirm(token);
     // One message per link, named by its digest: the delivery log keeps the id.
     const messageId = `newsletter-confirm-${createHash('sha256').update(token, 'utf8').digest('hex')}`;

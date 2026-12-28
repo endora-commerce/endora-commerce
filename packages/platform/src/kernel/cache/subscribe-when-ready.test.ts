@@ -2,14 +2,14 @@
  * Issue #1096 — `SUBSCRIBE` must not reach the socket before ioredis's ready
  * check has run.
  *
- * ioredis writes a `SUBSCRIBE` issued in the `connect` state (TCP up, ready
- * check not yet sent) straight to the socket, because the command carries
- * Redis's `loading` flag. When its reply lands before the ready check's `INFO`
- * is sent, the connection is already in subscriber mode, ioredis refuses its
- * own `INFO` and re-opens the socket — and a message published during that
- * reconnect reaches no one.
+ * Up to ioredis 5 a `SUBSCRIBE` issued in the `connect` state (TCP up, ready
+ * check not yet sent) went straight to the socket. When its reply landed before
+ * the ready check's `INFO` was sent, the connection was already in subscriber
+ * mode, ioredis refused its own `INFO` and re-opened the socket — and a message
+ * published during that reconnect reached no one. ioredis 6 queues the command
+ * itself (#2662); these cases hold the outcome, whichever of the two does it.
  *
- * The race is reproduced against a real ioredis client and a minimal RESP
+ * The order is checked against a real ioredis client and a minimal RESP
  * server that holds the handshake's `CLIENT SETINFO` replies — and therefore
  * the `INFO` that follows them — until the test releases them.
  */
@@ -33,6 +33,14 @@ function encode(value: string | number): string {
 
 function encodeArray(values: readonly (string | number)[]): string {
   return `*${values.length}\r\n${values.map(encode).join('')}`;
+}
+
+/** The protocol the server speaks: 3 since Redis 6; a server that speaks only 2 refuses `HELLO 3`. */
+type Protocol = 2 | 3;
+
+/** A pub/sub frame: a push under RESP3, an array under RESP2. ioredis takes no other form for the protocol in use. */
+function encodePubSub(protocol: Protocol, values: readonly (string | number)[]): string {
+  return protocol === 3 ? encodeArray(values).replace('*', '>') : encodeArray(values);
 }
 
 /**
@@ -78,7 +86,7 @@ function parseCommands(buffer: string): { commands: string[][]; rest: string } {
  * `releaseHandshake()`; later connections (an ioredis reconnect) are answered
  * at once, so the unfixed path recovers the way it does against real Redis.
  */
-async function startFakeRedis() {
+async function startFakeRedis(protocol: Protocol) {
   const connections: FakeConnection[] = [];
   const held: Array<() => void> = [];
   let released = false;
@@ -104,9 +112,14 @@ async function startFakeRedis() {
           notifyClientCommand?.();
         } else if (name === 'INFO') {
           socket.write(encode('# Server\r\nredis_version:7.2.0\r\nloading:0\r\n'));
+        } else if (name === 'HELLO') {
+          // RESP3 answers a map (`%`); Redis before 6 does not know the command.
+          socket.write(
+            protocol === 3 ? `%1\r\n${encode('proto')}${encode(3)}` : "-ERR unknown command 'HELLO', with args beginning with: '3'\r\n",
+          );
         } else if (name === 'SUBSCRIBE') {
           args.slice(1).forEach((channel, i) => {
-            socket.write(encodeArray(['subscribe', channel, i + 1]));
+            socket.write(encodePubSub(protocol, ['subscribe', channel, i + 1]));
           });
         } else {
           socket.write('+OK\r\n');
@@ -142,14 +155,14 @@ async function startFakeRedis() {
   };
 }
 
-describe('subscribeWhenReady (issue #1096)', () => {
+describe.each<Protocol>([3, 2])('subscribeWhenReady on a server that speaks RESP%i (issue #1096)', (protocol) => {
   const cleanups: Array<() => Promise<void> | void> = [];
   afterEach(async () => {
     for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
   });
 
   it('holds SUBSCRIBE until the ready check passed, so no reconnect drops a message', async () => {
-    const fake = await startFakeRedis();
+    const fake = await startFakeRedis(protocol);
     cleanups.push(() => fake.close());
     const client = new Redis({ host: '127.0.0.1', port: fake.port, maxRetriesPerRequest: null, retryStrategy: () => 10 });
     const errors: unknown[] = [];
@@ -178,7 +191,7 @@ describe('subscribeWhenReady (issue #1096)', () => {
     expect(errors).toEqual([]);
 
     // Published right after the subscription was confirmed: it must arrive.
-    first.socket.write(encodeArray(['message', 'issue-1096', 'hello']));
+    first.socket.write(encodePubSub(protocol, ['message', 'issue-1096', 'hello']));
     const deadline = Date.now() + 2000;
     while (received.length === 0 && Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, 10));
@@ -186,8 +199,22 @@ describe('subscribeWhenReady (issue #1096)', () => {
     expect(received).toEqual(['issue-1096:hello']);
   });
 
+  it('waits out the handshake on a client without an offline queue, where ioredis would reject the command', async () => {
+    const fake = await startFakeRedis(protocol);
+    cleanups.push(() => fake.close());
+    const client = new Redis({ host: '127.0.0.1', port: fake.port, maxRetriesPerRequest: null, enableOfflineQueue: false });
+    cleanups.push(() => client.disconnect());
+    await fake.clientCommandsReceived(2);
+    expect(client.status).toBe('connect');
+
+    const subscribed = subscribeWhenReady(client, 'issue-1096');
+    fake.releaseHandshake();
+
+    await expect(subscribed).resolves.toBeUndefined();
+  });
+
   it('subscribes at once on a client that is already ready', async () => {
-    const fake = await startFakeRedis();
+    const fake = await startFakeRedis(protocol);
     cleanups.push(() => fake.close());
     fake.releaseHandshake();
     const client = new Redis({ host: '127.0.0.1', port: fake.port, maxRetriesPerRequest: null });
@@ -200,7 +227,7 @@ describe('subscribeWhenReady (issue #1096)', () => {
   });
 
   it('rejects, rather than waiting forever, when the client ends during the handshake', async () => {
-    const fake = await startFakeRedis();
+    const fake = await startFakeRedis(protocol);
     cleanups.push(() => fake.close());
     const client = new Redis({ host: '127.0.0.1', port: fake.port, maxRetriesPerRequest: null, retryStrategy: () => null });
     client.on('error', () => {});

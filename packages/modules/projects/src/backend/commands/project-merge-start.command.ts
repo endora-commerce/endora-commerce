@@ -1,6 +1,7 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
+  mergeIncompleteMessage,
   type ErrorCode,
   type ProjectMergeStartHookData,
   type ProjectMergeStartOutbox,
@@ -69,7 +70,7 @@ export function projectMergeRefusalError(refusal: {
   return new HttpError(
     status,
     refusal.code as ErrorCode,
-    'These projects cannot be merged.',
+    mergeIncompleteMessage(refusal) ?? 'These projects cannot be merged.',
     refusal.details ? { ...refusal.details } : undefined,
   );
 }

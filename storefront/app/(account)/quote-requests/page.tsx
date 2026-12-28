@@ -11,6 +11,7 @@ import { LocalizedLink } from '../../../lib/i18n/localized-link';
 import { tForLocale } from '../../../lib/i18n/messages';
 import { quoteRequestStatusLabel } from '../../../lib/account/labels';
 import { TableScroll } from '../../../components/TableScroll';
+import { formatDay } from '../../../lib/i18n/moment';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
@@ -37,7 +38,7 @@ export default async function QuoteRequestsPage(): Promise<ReactNode> {
   const session = await getSessionCookie();
   if (!session) return await localeRedirect('/login?next=/quote-requests');
   const rfqs = await listRfqs(session);
-  const { locale } = await getServerContext();
+  const { locale, timeZone } = await getServerContext();
   const t = tForLocale(locale);
   // One instant for the whole table, so two rows dated a millisecond apart
   // cannot be classified against two different "now"s.
@@ -88,7 +89,7 @@ export default async function QuoteRequestsPage(): Promise<ReactNode> {
                     <td>
                       <strong>#{r.businessId}</strong>
                     </td>
-                    <td>{new Date(r.createdAt).toLocaleDateString(locale)}</td>
+                    <td>{formatDay(r.createdAt, locale, timeZone)}</td>
                     <td>{r.lineCount}</td>
                     <td style={{ fontWeight: 600 }}>{formatTotal(r, locale)}</td>
                     <td>
@@ -101,6 +102,7 @@ export default async function QuoteRequestsPage(): Promise<ReactNode> {
                         expiresAt={r.expiresAt}
                         now={now}
                         locale={locale}
+                        timeZone={timeZone}
                         display="block"
                       />
                     </td>

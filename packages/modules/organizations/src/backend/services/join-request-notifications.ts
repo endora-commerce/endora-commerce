@@ -16,6 +16,7 @@ import {
   JOIN_REQUEST_RECEIVED_EMAIL_CODE,
   JOIN_REQUEST_REJECTED_EMAIL_CODE,
 } from '../email-templates/join-request-defaults.js';
+import { expiryDay } from '../email-templates/expiry-day.js';
 import { OrganizationJoinRequest } from '../entities/organization-join-request.entity.js';
 import { Organization } from '../entities/organization.entity.js';
 
@@ -35,6 +36,8 @@ export interface JoinRequestNotificationDeps {
   readonly channelOf: (salesChannelId: string | null) => Promise<Pick<ChannelUrlFacts, 'languages' | 'defaultLanguage'> | null>;
   /** The storefront origin of a channel, without a trailing slash. */
   readonly storefrontOrigin: (salesChannelId: string | null) => Promise<string>;
+  /** The time zone a channel writes its dates in (issue #2991). */
+  readonly timeZone: (salesChannelId: string | null) => Promise<string>;
   /** The storefront notification centre, `null` while `customer_notifications` is absent. */
   readonly centre: () => CustomerNotificationRecordPort | null;
   /** The admin bell, `null` while `admin_notifications` is absent. */
@@ -77,14 +80,15 @@ export class JoinRequestNotifications {
     if (administrators.length === 0) return;
     const registrant = await this.deps.accounts().findById(request.customerAccountId);
     const origin = await this.deps.storefrontOrigin(request.salesChannelId ?? null);
-    await this.#email(JOIN_REQUEST_RECEIVED_EMAIL_CODE, administrators, request, {
+    const timeZone = await this.deps.timeZone(request.salesChannelId ?? null);
+    await this.#email(JOIN_REQUEST_RECEIVED_EMAIL_CODE, administrators, request, (language) => ({
       requestedName: request.requestedName ?? '',
       taxId: request.requestedTaxId,
       registrantName: registrant ? `${registrant.firstName ?? ''} ${registrant.lastName ?? ''}`.trim() : '',
       registrantEmail: registrant?.email ?? '',
       reviewUrl: `${origin}${JOIN_REQUEST_REVIEW_PATH}`,
-      expiresOn: request.expiresAt.toISOString().slice(0, 10),
-    });
+      expiresOn: expiryDay(request.expiresAt, language, timeZone),
+    }));
   }
 
   async decided(requestId: string, committed: CommittedJoinRequest): Promise<void> {
@@ -145,7 +149,7 @@ export class JoinRequestNotifications {
     code: string,
     recipients: readonly CustomerAccountRecord[],
     request: OrganizationJoinRequest,
-    variables: Record<string, unknown>,
+    variables: Record<string, unknown> | ((language: string) => Record<string, unknown>),
   ): Promise<void> {
     const salesChannelId = request.salesChannelId ?? null;
     const channel = await this.deps.channelOf(salesChannelId);
@@ -153,13 +157,14 @@ export class JoinRequestNotifications {
       const sender = this.deps.sender();
       if (!sender) return this.deps.log('[organizations] a join-request e-mail was not sent', { code, reason: 'no_sender' });
       try {
+        const language = accountMessageLanguage(channel, recipient.preferredLanguage);
         const outcome = await sender.send({
           code,
           salesChannelId,
-          language: accountMessageLanguage(channel, recipient.preferredLanguage),
+          language,
           to: recipient.email,
           messageId: `${code}:${request.id}:${recipient.id}`,
-          variables,
+          variables: typeof variables === 'function' ? variables(language) : variables,
           meta: { kind: code, requestId: request.id },
         });
         if (outcome.status !== 'sent') {

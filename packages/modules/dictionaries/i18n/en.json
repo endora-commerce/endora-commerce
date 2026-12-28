@@ -69,7 +69,7 @@
   "languages.searchPlaceholder": "Search code, label or country",
   "languages.addLanguage": "Add language",
   "languages.loading": "Loading languages…",
-  "languages.catalogueHint": "Every ISO 639-1 language is listed. Only active languages are offered to sales channels, translations and storefronts — activate a language to start using it. A language is linked to the countries the Countries tab holds.",
+  "languages.catalogueHint": "Only active languages reach sales channels, translations and storefronts.",
   "languages.filter.status": "Filter by status",
   "languages.filter.all": "All languages",
   "languages.filter.active": "Active",

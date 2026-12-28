@@ -61,7 +61,7 @@ zapisane:
 | Duplikat jest w drzewie powyżej organizacji, która zostaje | Scal je w odwrotnym kierunku albo najpierw przenieś jedną z nich. |
 | Organizacje należą do różnych drzew | Najpierw przenieś jedną do drzewa drugiej, potem scal. |
 | Inne scalanie obejmuje już jeden z rekordów | Poczekaj na jego zakończenie albo wznów je, jeśli wymaga uwagi. |
-| **Scalanie nie jest jeszcze dostępne** | Zobacz niżej. |
+| **Tego scalania nie można rozpocząć** | Zobacz niżej. |
 
 ### Gdy wartość zostaje odrzucona {#when-a-value-is-refused}
 
@@ -79,10 +79,12 @@ odrzucone, nic się nie zmienia, a Ty wracasz do kroku wartości z oznaczoną wa
   gdy scalanie dodaje odbiorców, których nie możesz zmienić — poproś administratora z
   uprawnieniem, które wiersz wymienia, o rozpoczęcie scalania.
 
-**Scalanie nie jest jeszcze dostępne** wymienia obszary platformy, które nie potrafią jeszcze
-przenieść swoich rekordów do organizacji, która zostaje. Dopóki każdy obszar przechowujący
-rekordy organizacji tego nie umożliwi, podgląd działa, a rozpoczęcie scalania jest odrzucane.
-Podgląd niczego nie zmienia; rozpocznij scalanie, gdy komunikat zniknie.
+**Tego scalania nie można rozpocząć** wymienia obszary sklepu, które przechowują rekordy
+organizacji i nie określają, co scalanie z nimi robi. Te rekordy zostałyby przy zarchiwizowanej
+organizacji, dlatego podgląd działa, a rozpoczęcie scalania jest odrzucane. Nie ustawisz tego
+w panelu administracyjnym. Komunikat kończy się tekstem, który wymienia każdą tabelę do
+zadeklarowania: skopiuj go i przekaż osobie, która utrzymuje sklep. Podgląd niczego nie
+zmienia; rozpocznij scalanie, gdy komunikat zniknie.
 
 ## Śledzenie scalania {#following-a-merge}
 

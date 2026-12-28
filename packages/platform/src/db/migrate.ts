@@ -6,6 +6,7 @@ import {
   type SchemaExtensionContext,
 } from '../kernel/schema-extensions/registry.js';
 import { schemaExtensionMigrationName } from './schema-extension-migration.js';
+import { foreignDeploymentNotices } from './foreign-deployment-notice.js';
 import { GENERATED_STAMP } from './migration-order.js';
 import { verifySchemaExtensions, type SchemaExtensionExec } from './schema-extension-verifier.js';
 import { platformLogger } from '../kernel/logging.js';
@@ -55,6 +56,8 @@ export interface EntityExtensionMigrateOptions {
  *     module that still declares something is left to its generated step. Only
  *     when the context describes this ORM (its declarations name exactly the
  *     generated steps in the list) — never on a stale or unrecorded global.
+ *     Rows of an overlay module another deployment holds are announced before
+ *     the run (`./foreign-deployment-notice.ts`, #1947).
  *
  * Boot never writes the ledger: `composeApp` runs the same verifier read-only,
  * where drift is fatal (`SchemaExtensionDriftError`) and orphaned or unledgered
@@ -126,19 +129,29 @@ export async function migrateUpVerified(
     `status = 'applied'` +
     (declaringModules.length === 0 ? '' : ` and module_id not in (${declaringModules.map(() => '?').join(', ')})`);
 
+  const [state] = (await exec()(
+    `select to_regclass(?) is not null as history, to_regclass('schema_extensions') is not null as ledger`,
+    [migrationsTable],
+  )) as { history: boolean; ledger: boolean }[];
+  const vanished =
+    state?.ledger && describesThisOrm
+      ? ((await exec()(
+          `select module_id, count(*)::int as elements from schema_extensions where ${vanishedWhere} ` +
+            `group by module_id order by module_id`,
+          declaringModules,
+        )) as { module_id: string; elements: number }[])
+      : [];
+  const foreign = foreignDeploymentNotices(
+    vanished.map((row) => ({ moduleId: row.module_id, elements: row.elements })),
+    context.migrated,
+  );
+  for (const notice of foreign.notices) warn(notice);
+
   if (context.declarations.length === 0) {
     // Nothing declared: a bare `up()`, exactly as before the feature — unless
     // the database remembers a generated step or applied ledger rows of a
     // package that has since gone, which this run must clean up.
-    const [state] = (await exec()(
-      `select to_regclass(?) is not null as history, to_regclass('schema_extensions') is not null as ledger`,
-      [migrationsTable],
-    )) as { history: boolean; ledger: boolean }[];
     const stale = state?.history ? await exec()(staleSql, staleParams) : [];
-    const vanished =
-      state?.ledger && describesThisOrm
-        ? await exec()(`select 1 from schema_extensions where ${vanishedWhere} limit 1`, declaringModules)
-        : [];
     if (stale.length === 0 && vanished.length === 0 && !sideTablesCanRefuse) {
       const applied = await migrator.up();
       await verifyEntityExtensions(exec(), entityContext, warn, { policy });
@@ -170,8 +183,10 @@ export async function migrateUpVerified(
       )) as { module_id: string; physical_name: string }[];
       for (const row of orphaned) {
         info(
-          `[schema-extensions] ${row.module_id} declares nothing any more: ${row.physical_name} is orphaned ` +
-            `(drop it with module:schema-extensions drop ${row.module_id} --confirm)`,
+          foreign.modules.has(row.module_id)
+            ? `[schema-extensions] ${row.physical_name} of ${row.module_id} is orphaned`
+            : `[schema-extensions] ${row.module_id} declares nothing any more: ${row.physical_name} is orphaned ` +
+                `(drop it with module:schema-extensions drop ${row.module_id} --confirm)`,
         );
       }
     }

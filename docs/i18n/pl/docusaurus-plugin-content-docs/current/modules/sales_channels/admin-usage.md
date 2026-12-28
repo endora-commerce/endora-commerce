@@ -68,6 +68,23 @@ stanie, a kolejne Zapisz wysyła Twoje zmiany, nie cofając zmiany statusu.
 zapisu: przypisanie lub usunięcie magazynu albo ustawienie go jako domyślnego działa w chwili
 wykonania, a nagłówek sekcji ma etykietę **Działa od razu**.
 
+## Strefa czasowa kanału {#time-zone}
+
+Sekcja **Strefa czasowa** na stronie edycji ustala strefę, w której klienci tego kanału widzą daty: na
+stronach sklepu, w e-mailach oraz w plikach PDF ofert i porównań. Do wyboru są znane nazwy stref
+czasowych, na przykład `Europe/Warsaw`, która jest też wartością domyślną.
+
+- To ustawienie `sales_channels.time_zone`, więc jego odczyt wymaga uprawnienia `settings:read`,
+  a zmiana — `settings:write`. Na ekranie *Ustawienia* można ustawić jedną strefę dla wszystkich
+  kanałów; strefa ustawiona na stronie kanału dotyczy tylko tego kanału.
+- W tej strefie liczone są też terminy zwrotu i odstąpienia od umowy, chyba że `returns.time_zone`
+  wskazuje inną.
+- Faktury, faktury proforma, korekty i noty księgowe mają datę i numer według dnia w tej strefie.
+  Wystawiony już dokument zachowuje swoją datę. Zmieniaj strefę tylko wtedy, gdy danego dnia nie
+  wystawiono żadnego dokumentu, i nie na przełomie miesiąca ani roku: inaczej następny dokument może
+  mieć datę o dzień wcześniejszą niż poprzedni.
+- Nie zmienia pozostałych dat w panelu administracyjnym.
+
 ## Otwieranie i zamykanie sklepu dla niezalogowanych odwiedzających {#anonymous-access}
 
 Pole wyboru **Open to anonymous visitors** w formularzu kanału decyduje, kto może korzystać ze

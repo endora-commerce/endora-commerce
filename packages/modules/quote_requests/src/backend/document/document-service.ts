@@ -27,6 +27,7 @@ import {
 } from '../commands/document-template-commands.js';
 import { QuoteRequest } from '../entities/quote-request.entity.js';
 import { QuoteRequestEvent } from '../entities/quote-request-event.entity.js';
+import { QuoteRequestRevision } from '../entities/quote-request-revision.entity.js';
 import { loadArrangedQuoteLines, toLineGroup } from '../services/line-order.js';
 import { loadQuoteSeparators, orderSeparators, toSeparatorReply } from '../services/quote-separators.js';
 import type { AdminContext } from '../services/rfq-admin-service.js';
@@ -62,6 +63,8 @@ export interface QuoteRequestDocumentServiceDeps {
   readonly customerAccounts: Pick<CustomerAccountReadPort, 'findById'>;
   readonly sender: () => TransactionalEmailSender | undefined;
   readonly log: (message: string, context: Record<string, unknown>) => void;
+  /** The time zone a channel's dates are written in (issue #2991). */
+  readonly timeZone: (salesChannelId: string | null) => Promise<string>;
   /** Injectable for the contract suite; the product limit is `QUOTE_REQUEST_PDF_LIMITS`. */
   readonly maxAttachmentBytes?: () => number;
 }
@@ -175,11 +178,13 @@ export class QuoteRequestDocumentService {
     }
     const templateId = input.templateId ?? quote.documentTemplateId ?? undefined;
 
-    const [arranged, events, separators] = await Promise.all([
+    const [arranged, events, separators, revision] = await Promise.all([
       loadArrangedQuoteLines(em, quote.id),
       em.find(QuoteRequestEvent, { quoteRequestId: quote.id }, { orderBy: { createdAt: 'asc' } }),
       // Spec 208 (FR-023) — printed as divider rows among the lines.
       loadQuoteSeparators(em, quote.id),
+      // Issue #3423 — the revision's day is the date the quote prints.
+      em.findOne(QuoteRequestRevision, { quoteRequestId: quote.id, revisionNumber: quote.currentRevisionNumber }),
     ]);
     const items = arranged.lines;
     const language =
@@ -194,6 +199,7 @@ export class QuoteRequestDocumentService {
       groups: arranged.groups.map(toLineGroup),
       separators: orderSeparators(separators, arranged.groups).map(toSeparatorReply),
       language,
+      revisedAt: revision?.createdAt ?? null,
       proposals: await submissionRecordProposals(em, items, events),
     });
 
@@ -278,7 +284,11 @@ export class QuoteRequestDocumentService {
           variables: {
             quote: {
               number: quote.businessId,
-              validUntil: formatQuoteDate(quote.expiresAt?.toISOString() ?? null, rendered.language),
+              validUntil: formatQuoteDate(
+                quote.expiresAt?.toISOString() ?? null,
+                rendered.language,
+                await this.deps.timeZone(quote.salesChannelId ?? null),
+              ),
             },
             customer: { name: data.buyer.customerName ?? '' },
             salesRep: { name: data.salesRep?.name ?? '', email: data.salesRep?.email ?? '' },
