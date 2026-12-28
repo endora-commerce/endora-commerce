@@ -160,6 +160,7 @@ describe('carts — an approved cart whose coupon stopped counting returns to it
        values (?, ?, ?, 'percentage_off_cart', '{"percent": 10}', true, now(), now())`,
       [PROMOTION, `Dropped coupon ${RUN}`, CODE],
     );
+    await h.salesChannels.membershipService.addToChannel(channelId, 'promotion', PROMOTION);
   }, 60_000);
 
   afterAll(async () => {

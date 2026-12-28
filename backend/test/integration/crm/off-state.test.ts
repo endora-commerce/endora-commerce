@@ -97,6 +97,10 @@ describe('crm off-state (Constitution XVII)', () => {
     { method: 'GET', route: `${API}/analytics/rep-effectiveness` },
     { method: 'GET', route: `${API}/analytics/top-opportunities` },
     { method: 'GET', route: `${API}/analytics/average-value` },
+    // `specs/224-crm-stalled-opportunities/` T108 — the three stall figures.
+    { method: 'GET', route: `${API}/analytics/stalled-now` },
+    { method: 'GET', route: `${API}/analytics/stall-trend` },
+    { method: 'GET', route: `${API}/analytics/stall-outcomes` },
     { method: 'GET', route: `${API}/lookups/organizations` },
     { method: 'GET', route: `${API}/lookups/sales-channels` },
     { method: 'GET', route: `${API}/lookups/assignees` },

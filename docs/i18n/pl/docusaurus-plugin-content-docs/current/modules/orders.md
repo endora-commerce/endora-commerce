@@ -187,6 +187,43 @@ uprawnienie *Składanie zamówień bez akceptacji* (*Administrator* ma je zawsze
 składanych z koszyka roboczego — tworzenia zamówienia w panelu administracyjnym, zakupu jednym
 kliknięciem i zewnętrznego API zamówień — które nie składają koszyka członka.
 
+## Kupon, który już nie obowiązuje {#a-coupon-that-no-longer-counts}
+
+Zamówienie z własnego koszyka klienta, którego kupon już nie obowiązuje, jest odrzucane z
+`409 ORDER_COUPON_REMOVED`, zanim cokolwiek zostanie zarezerwowane lub zapisane. Kupon wygasł, został
+wycofany, został już wykorzystany, zniknął z kanału sprzedaży albo koszyk nie osiąga już jego
+minimalnej wartości. Odmowa usuwa kupon z koszyka, a `details` mówi, co się stało:
+
+| Pole | Wartość |
+| --- | --- |
+| `couponCode` | usunięty kupon |
+| `reason` | powód, nazwany tak jak w koszyku (`CouponDropReason`): `expired`, `invalid_code`, `below_min_spend`, `wrong_channel`, `usage_limit_reached` |
+| `total`, `currency` | ile zamówienie kosztuje teraz; `total` to liczba dziesiętna zapisana jako tekst |
+| `cartId` | koszyk |
+
+To samo zamówienie złożone ponownie przechodzi w tej kwocie. Odpowiedź jest taka sama, gdy ostatnie
+użycie kuponu zabierze w tej samej chwili inne zamówienie, oraz na każdej drodze, która zamawia własny
+koszyk klienta: w kasie, przez `POST /api/v1/orders` i przez `orderCommandPort.place`. Wywołujący
+odczytuje nową kwotę, a potem składa zamówienie ponownie. Koszyk zaakceptowany dostaje zamiast tego
+`409 ORDER_CART_APPROVAL_REQUIRED` i wraca do osoby akceptującej. Kupon, który obowiązuje, ale nic tu
+nie daje, bo inna promocja jest dla kupującego korzystniejsza, nie zatrzymuje zamówienia i zostaje w
+koszyku.
+
+## Kwota, która wzrosła {#a-total-that-went-up}
+
+Żądanie złożenia zamówienia może podać, jaką kwotę widział kupujący: `expectedTotal`, czyli `amount`
+(liczba dziesiętna zapisana jako tekst) i `currency`. To kwota do zapłaty z VAT, dostawą i dopłatą za
+płatność, taka, jaką zwraca `POST /api/v1/orders/preview-total`. Jeśli w chwili składania zamówienie
+kosztuje więcej albo jest w innej walucie, zostaje odrzucone z `409 ORDER_TOTAL_INCREASED`, zanim
+cokolwiek zostanie zarezerwowane lub zapisane. Skończyła się na przykład promocja albo wzrosła cena
+dostawy. `details` zawiera `expectedTotal`, `expectedCurrency`, `total`, `currency` i `cartId`. To samo
+żądanie z nową kwotą przechodzi. Zamówienie, które kosztuje mniej, także przechodzi.
+
+Kasa sklepu zawsze wysyła kwotę widoczną w podsumowaniu. Po odmowie kupujący wraca do kasy i tam
+widzi nową kwotę, a zamówienie idzie ponownie dopiero wtedy, gdy sam je złoży. Żądanie bez tego pola
+nie jest porównywane, więc integracja, która go nie wysyła, działa jak dotąd. Pole przyjmuje też
+`orderCommandPort.place`.
+
 ## Koszyk zmieniony w trakcie składania zamówienia
 
 Przed otwarciem płatności składanie zamówienia blokuje koszyk i porównuje go z tym, na podstawie
@@ -1454,6 +1491,9 @@ zawiera `nextAction` (dokąd skierować kupującego, by zapłacił) i `payer`.
   roboczy wskazany w `options.workingBasketId` zostaje usunięty.
 - **Uprawnienia nie są sprawdzane**, a kontekst klienta jest przyjmowany tak, jak go podajesz: Twój
   kod ręczy, że konto klienta należy do tej organizacji i może w jej imieniu zamawiać.
+- **Kupon, który już nie obowiązuje**, sprawia, że zamówienie z własnego koszyka klienta jest odrzucane
+  z `409 ORDER_COUPON_REMOVED` (zobacz [Kupon, który już nie obowiązuje](#a-coupon-that-no-longer-counts)).
+  Odczytaj `details.total` i wywołaj `place` ponownie, aby zamówić w tej kwocie.
 - `options` przyjmuje `language` (język, w którym odmowa nazywa produkt), `languageTag` (język
   żądania ze sklepu, zapisywany jako [język zamówienia](#order-language)) i `workingBasketId` obok
   opcji opisanych niżej.

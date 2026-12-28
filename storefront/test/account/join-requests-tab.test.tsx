@@ -69,6 +69,10 @@ describe('the Join requests tab (T063)', () => {
     expect(html).toContain('>Reject</button>');
   });
 
+  it('lets the e-mail break inside its column, so on a phone the actions are a shorter scroll away (issue #3386)', () => {
+    expect(render([PENDING], [])).toMatch(/<span class="[^"]*\[overflow-wrap:anywhere\][^"]*">anna@example\.test<\/span>/);
+  });
+
   it('says so when nothing is waiting', () => {
     expect(render([], [])).toContain('No requests are waiting for a decision.');
   });

@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import type { ProductSummary } from '@endora-commerce/contracts';
 import { ProductCard } from '../../../components/ProductCard';
 import { tForLocale } from '../../../lib/i18n/messages';
+import type { ProductRatings } from '../../../lib/reviews/product-reviews-read';
 import type { ModuleActionPresence } from '../../../lib/module-action-presence';
 
 /**
@@ -19,6 +20,7 @@ export function RelatedProductsStrip({
   locale,
   salesChannelCode,
   presence,
+  ratings = null,
 }: {
   /** In the post's order; the products this viewer may see. */
   products: ProductSummary[];
@@ -28,6 +30,8 @@ export function RelatedProductsStrip({
   salesChannelCode: string | undefined;
   /** Which action modules are present, handed to each card (issue #672). */
   presence: ModuleActionPresence;
+  /** The started read of the products' averages, `null` while there is none (`startProductRatings`). */
+  ratings?: Promise<ProductRatings> | null;
 }): ReactNode {
   if (products.length === 0) return null;
   const t = tForLocale(locale);
@@ -43,6 +47,7 @@ export function RelatedProductsStrip({
               resolved={product.resolvedPrice ?? null}
               salesChannelCode={salesChannelCode}
               presence={presence}
+              ratings={ratings}
             />
           </li>
         ))}

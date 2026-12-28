@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { getSessionCookie, getAnonCartCookie } from '../../../lib/session';
+import { getSessionCookie, getAnonCartCookie, setRemovedCouponFlash } from '../../../lib/session';
 import {
   CART_UNAVAILABLE,
   getCart,
@@ -16,12 +16,13 @@ import {
   PayerSelector,
 } from '../../../components/checkout/CheckoutPayer';
 import { CheckoutForm } from '../../../components/checkout/CheckoutForm';
-import { CheckoutReview, type CheckoutPreview, type PreviewSelection } from '../../../components/checkout/CheckoutReview';
+import { CheckoutReview, type CheckoutPreview, type PreviewSelection, type RefusedTotal } from '../../../components/checkout/CheckoutReview';
 import { ReviewRequestConsentField } from '../../../components/reviews/ReviewRequestConsentField';
 import { readCheckoutConsent, recordCheckoutConsent } from '../../../lib/reviews/checkout-consent';
 import { listCountries } from '../../../lib/api/dictionary';
 import { placeOrder, previewOrderTotal } from '../../../lib/api/orders';
 import { getProductDisplayMode, PRICING_UNAVAILABLE } from '../../../lib/api/pricing';
+import { classifyCouponRemoved, couponRemovedFailureHref, couponRemovedText } from '../../../lib/checkout/coupon-removed';
 import { classifyCurrencyMismatch, currencyMismatchFailureHref } from '../../../lib/checkout/currency-mismatch';
 import { getMyCreditLimit } from '../../../lib/api/credit-limit';
 import { CreditLimitWidget } from '../../../components/CreditLimitWidget';
@@ -55,7 +56,8 @@ import { OrganizationModerationBanner } from '../../../components/OrganizationMo
 import { StorefrontApiError } from '../../../lib/api/client';
 import { CHECKOUT_ERRORS } from '../../../lib/commerce-errors';
 import { filterPaymentMethodsForApplePaySupport } from '../../../lib/apple-pay';
-import { errorFiguresQuery } from '../../../lib/url-error-figures';
+import { errorFiguresQuery, urlErrorText } from '../../../lib/url-error-figures';
+import { readMoney } from '../../../lib/url-typed-values';
 import { getMe } from '../../../lib/api/account';
 import { BeginCheckoutTracker } from '../../../components/analytics/EcommerceTrackers';
 import {
@@ -95,11 +97,15 @@ const DRAFT_WAIT_MS = 2_000;
  * needs an authenticated session.
  */
 
-export default async function CheckoutPage(_props: {
+/** A parameter given once; a repeated one is out of shape. */
+const one = (value: string | string[] | undefined): string | undefined => (typeof value === 'string' ? value : undefined);
+
+export default async function CheckoutPage({ searchParams }: {
   /**
-   * Issue #745 — no `error`: no checkout action redirects here with one (placement refusals go
-   * to `/checkout/failure`), so whatever a link puts there is not read. Issue #1250 — nor
-   * `couponError`: the coupon action answers its refusal as state rather than a redirect.
+   * Issue #745 — of `error`, one code is read: the refusal of an order that costs more than this
+   * page showed (issue #3654), with its figures. Every other refusal goes to `/checkout/failure`,
+   * so any other code a link puts there is not read. Issue #1250 — nor is `couponError`: the
+   * coupon action answers its refusal as state rather than a redirect.
    */
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }): Promise<ReactNode> {
@@ -334,6 +340,14 @@ export default async function CheckoutPage(_props: {
     }
   }
   const keepsQuotePayer = quotePayer?.refusal === null && (quotePayerId ?? '') === selection.payerOrganizationId;
+  const { error, total, currency } = await searchParams;
+  const refusedTotal: RefusedTotal | null = error === 'ORDER_TOTAL_INCREASED'
+    ? {
+        text: urlErrorText(CHECKOUT_ERRORS, error, { total: one(total), currency: one(currency) }, locale) ?? '',
+        bare: tr('commerce.error.ORDER_TOTAL_INCREASED'),
+        now: readMoney(one(total), one(currency)),
+      }
+    : null;
   const side = amountSide(priceDisplay === null || priceDisplay === PRICING_UNAVAILABLE ? null : priceDisplay.displayMode);
 
   return (
@@ -355,6 +369,13 @@ export default async function CheckoutPage(_props: {
         message={me?.organization?.moderationMessage ?? null}
         locale={locale}
       />
+
+      {/* Issue #3638 — this read of the cart took a coupon off: the summary below is already without it. */}
+      {cart.couponDroppedThisRead ? (
+        <p role="status" className="mt-2 rounded-sm border border-[#fde68a] bg-[#fef7e7] px-[10px] py-[8px] text-[12px] text-[#b45309]">
+          {couponRemovedText(cart.couponDroppedThisRead, tr)}
+        </p>
+      ) : null}
 
       {/* Issue #1250 — the coupon form sits after the checkout form, not inside it. */}
       <CouponScope action={couponAction}>
@@ -469,6 +490,7 @@ export default async function CheckoutPage(_props: {
               ...(cart.vat?.discountNet !== undefined ? { discountNet: cart.vat.discountNet } : {}),
             }}
             locale={locale}
+            refusedTotal={refusedTotal}
             deliveryMethodCount={deliveryMethods.length}
             canTransact={canTransact}
             moderationMessage={me?.organization?.moderationMessage ?? null}
@@ -636,11 +658,16 @@ async function buildPlaceOrderPayload(
   // order fills in only what the carrier's picker left empty, for its own method only.
   ensureShippingAdapterDataOnFormData(formData);
   const { deliveryPoint, shippingAdapterData } = deliveryChoicesFromFormData(formData, selectedDeliveryMethodId);
+  const expectedTotal = field('expectedTotal');
+  const expectedTotalCurrency = field('expectedTotalCurrency');
   return {
     deliveryAddressId,
     billingAddressId,
     deliveryMethodId: selectedDeliveryMethodId,
     paymentMethodId: (formData.get('paymentMethodId') as string) ?? '',
+    ...(expectedTotal && expectedTotalCurrency
+      ? { expectedTotal: { amount: expectedTotal, currency: expectedTotalCurrency } }
+      : {}),
     ...(payerOrganizationId ? { payerOrganizationId } : {}),
     ...(promo ? { promotionCode: promo } : {}),
     ...(note ? { customerNote: note } : {}),
@@ -680,6 +707,18 @@ async function submitAction(formData: FormData): Promise<void> {
     if (err instanceof StorefrontApiError && err.code === 'ORDER_CURRENCY_MISMATCH') {
       const mismatch = classifyCurrencyMismatch(err.details);
       if (mismatch) return await localeRedirect(currencyMismatchFailureHref(mismatch));
+    }
+    if (err instanceof StorefrontApiError && err.code === 'ORDER_COUPON_REMOVED') {
+      const removed = classifyCouponRemoved(err.details);
+      if (removed) {
+        await setRemovedCouponFlash(removed.code);
+        return await localeRedirect(couponRemovedFailureHref(removed));
+      }
+    }
+    // Issue #3654 — the order costs more than the summary showed: back to the summary, which now
+    // shows the new total. The order goes again only when the buyer presses the button.
+    if (err instanceof StorefrontApiError && err.code === 'ORDER_TOTAL_INCREASED') {
+      return await localeRedirect(`/checkout?error=${CHECKOUT_ERRORS.failureCode(err, 'PLACE_FAILED')}${errorFiguresQuery(err)}`);
     }
     return await localeRedirect(
       `/checkout/failure?reason=${CHECKOUT_ERRORS.failureCode(err, 'PLACE_FAILED')}${errorFiguresQuery(err)}`,
@@ -790,6 +829,8 @@ function couponRejectionMessage(reason: string, locale: string): string {
       return t('commerce.checkout.coupon.expired');
     case 'below_min_spend':
       return t('commerce.checkout.coupon.belowMinSpend');
+    case 'usage_limit_reached':
+      return t('commerce.cart.coupon.rejected.usageLimitReached');
     case 'wrong_channel':
     case 'wrong_customer_group':
     case 'wrong_organization':

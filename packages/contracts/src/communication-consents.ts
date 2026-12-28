@@ -54,6 +54,16 @@ export const communicationConsentTextHashSchema = z.string().length(64).regex(/^
 /** No withdrawal token is longer; a longer one is refused before it is opened. */
 export const COMMUNICATION_CONSENT_LINK_TOKEN_MAX_LENGTH = 512;
 
+/**
+ * Issue #3029 — the storefront address of a consent e-mail's `List-Unsubscribe` header, with the
+ * withdrawal token in `?token=`, under the language prefix of the e-mail's other links. A POST of
+ * `List-Unsubscribe=One-Click` (RFC 8058) withdraws what the e-mail's withdrawal link withdraws, through
+ * `POST /api/v1/communication-consents/withdraw`, with nobody signed in: `200` with no body, `400` for a
+ * request that is not a one-click POST, `422` for a token that withdraws nothing, `503` while that cannot be
+ * told. A GET withdraws nothing: it leads (`303`) to the withdrawal link's page, which asks first.
+ */
+export const COMMUNICATION_CONSENT_ONE_CLICK_PATH = '/consent/withdraw/one-click';
+
 /** `POST /api/v1/communication-consents/withdraw` and `…/withdraw/check`. */
 export const communicationConsentWithdrawBodySchema = z
   .object({

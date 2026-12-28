@@ -23,7 +23,9 @@ const { QuoteRequestProjectPanel } = await import('../../../../packages/modules/
 const QUOTE = '00000000-0000-4000-8000-0000000000b0';
 const BASE = '00000000-0000-4000-8000-0000000000a0';
 const ofRecord = (id: string): string => `/api/v1/admin/projects/records/quote_request/${id}/project`;
-const notFound = (): Promise<never> => Promise.reject(new ApiError(404, { error: { code: 'NOT_FOUND', message: 'Not found.' } } as never));
+const noProject = (): Promise<unknown> => Promise.resolve({ data: null });
+const refused = (status: number) => (): Promise<never> =>
+  Promise.reject(new ApiError(status, { error: { code: 'X', message: 'Refused.' } } as never));
 
 let answers: Record<string, () => Promise<unknown>>;
 
@@ -35,7 +37,7 @@ beforeEach(() => {
 
 describe('QuoteRequestProjectPanel — a quote based on another one (spec 219, T044)', () => {
   it('the base in a Project the reader may see, the quote in none: says the link was not copied, naming that Project', async () => {
-    answers[ofRecord(QUOTE)] = notFound;
+    answers[ofRecord(QUOTE)] = noProject;
     answers[ofRecord(BASE)] = () => Promise.resolve({ data: summary({ number: 'PRJ-000042' }) });
     renderProjects(<QuoteRequestProjectPanel quoteRequestId={QUOTE} baseQuoteRequestId={BASE} />);
     expect(await screen.findByText(en('panel.baseNotLinked'))).toBeInTheDocument();
@@ -43,15 +45,15 @@ describe('QuoteRequestProjectPanel — a quote based on another one (spec 219, T
   });
 
   it('the base’s Project out of the reader’s sight: nothing at all', async () => {
-    answers[ofRecord(QUOTE)] = notFound;
-    answers[ofRecord(BASE)] = notFound;
+    answers[ofRecord(QUOTE)] = noProject;
+    answers[ofRecord(BASE)] = noProject;
     const { container } = renderProjects(<QuoteRequestProjectPanel quoteRequestId={QUOTE} baseQuoteRequestId={BASE} />);
     await waitFor(() => expect(getSpy).toHaveBeenCalledWith(ofRecord(BASE)));
     await waitFor(() => expect(container.textContent).toBe(''));
   });
 
   it('without a base id (no base, or one the reader may not read) the base is never asked about', async () => {
-    answers[ofRecord(QUOTE)] = notFound;
+    answers[ofRecord(QUOTE)] = noProject;
     const { container } = renderProjects(<QuoteRequestProjectPanel quoteRequestId={QUOTE} />);
     await waitFor(() => expect(getSpy).toHaveBeenCalledWith(ofRecord(QUOTE)));
     expect(getSpy).not.toHaveBeenCalledWith(ofRecord(BASE));
@@ -64,5 +66,16 @@ describe('QuoteRequestProjectPanel — a quote based on another one (spec 219, T
     expect(await screen.findByRole('link', { name: 'PRJ-000007' })).toBeInTheDocument();
     expect(screen.queryByText(en('panel.baseNotLinked'))).toBeNull();
     expect(getSpy).not.toHaveBeenCalledWith(ofRecord(BASE));
+  });
+
+  it.each([403, 503])('a refused read (%i) shows nothing; another failure is said', async (status) => {
+    answers[ofRecord(QUOTE)] = refused(status);
+    const { container, unmount } = renderProjects(<QuoteRequestProjectPanel quoteRequestId={QUOTE} />);
+    await waitFor(() => expect(getSpy).toHaveBeenCalledWith(ofRecord(QUOTE)));
+    expect(container.textContent).toBe('');
+    unmount();
+    answers[ofRecord(QUOTE)] = refused(500);
+    renderProjects(<QuoteRequestProjectPanel quoteRequestId={QUOTE} />);
+    expect(await screen.findByRole('alert')).toHaveTextContent(en('panel.error'));
   });
 });

@@ -29,7 +29,7 @@ import {
   savedListViewSchema,
   savedListViewSortSchema,
 } from './saved-list-views.js';
-import { twoDecimalAmount } from './money-input.js';
+import { twoDecimalAmountString, twoDecimalAmount } from './money-input.js';
 import { lineQuantitySchema, REQUEST_LINE_ITEMS_MAX } from './line-bounds.js';
 import { invoiceKindSchema, vatSummaryRowSchema } from './invoices.js';
 import { payerCommercialTermsSchema } from './related-payers.js';
@@ -599,6 +599,18 @@ export const placeOrderRequestSchema = z.object({
    * issue #3309).
    */
   payerOrganizationId: uuidSchema.optional(),
+  /**
+   * Issue #3654 — the total the buyer was shown, to pay with VAT, delivery and
+   * the payment surcharge. An order that costs more, or is in another currency,
+   * is refused with `409 ORDER_TOTAL_INCREASED` and the total it costs now; one
+   * that costs less goes through. Absent: nothing is compared.
+   */
+  expectedTotal: z
+    .object({
+      amount: twoDecimalAmountString(z.string(), { pattern: /^\d+(?:\.\d+)?$/ }),
+      currency: z.string().length(3),
+    })
+    .optional(),
 }).superRefine((val, ctx) => {
   if (val.payerOrganizationId === undefined) return;
   for (const field of ['billingCompanyName', 'billingTaxId'] as const) {

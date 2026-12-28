@@ -7,6 +7,7 @@ import { getHomepageConfig } from '../lib/api/homepage';
 import { isModuleDisabled } from '../lib/api/module-absence';
 import { getServerContext } from '../lib/server-context';
 import { ProductCard } from '../components/ProductCard';
+import { startProductRatings } from '../lib/reviews/product-reviews-read';
 import { moduleActionPresence } from '../lib/module-action-presence';
 import { CmsPageRenderer } from '../components/CmsPageRenderer';
 import { HomeMobileStrip } from '../components/mobile/HomeMobileStrip';
@@ -126,6 +127,9 @@ export default async function HomePage({
       pagination: { limit: 4, cursor: null, hasMore: false },
     })),
   ]);
+
+  // Not awaited: the page is sent at once and the averages follow (issue #3053).
+  const ratings = startProductRatings(products.data.map((product) => product.id), { ctx, modules });
 
   // The bestseller cards' settings-driven prices, so their net/gross
   // presentation matches the PDP and cart. They come with the listing itself —
@@ -375,6 +379,7 @@ export default async function HomePage({
                   resolved={p.resolvedPrice ?? null}
                   salesChannelCode={ctx.salesChannelCode}
                   presence={moduleActionPresence(modules)}
+                  ratings={ratings}
                 />
               </li>
             ))}

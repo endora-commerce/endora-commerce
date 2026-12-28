@@ -180,9 +180,9 @@ export const manifest = defineModuleManifest({
    * `routes.ts` puts `result.reason` in `details.code`, which the envelope reads
    * as the tail of `errors.CART_COUPON_REJECTED.<token>`. That value's type is
    * `CouponApplyDropped.reason` = `CouponDropReason` = `couponDropReasonSchema` in
-   * `packages/contracts/src/carts.ts`, and the seven members below are that
-   * enum's, in its order. The bundle happens to hold a sentence for each of the
-   * seven today, so reading the bundle instead would give the same answer — but
+   * `packages/contracts/src/carts.ts`, and the members below are that
+   * enum's, in its order. The bundle happens to hold a sentence for each of
+   * them today, so reading the bundle instead would give the same answer — but
    * only by coincidence: the bundle is a lower bound, and a reason added to the
    * enum before its sentence is written would be missing from it. The enum is the
    * authority because it is what the raise site can actually produce.
@@ -198,6 +198,7 @@ export const manifest = defineModuleManifest({
         'wrong_customer_group',
         'wrong_organization',
         'coupon_format_invalid',
+        'usage_limit_reached',
       ],
     },
     { code: 'CART_EMPTY' },
