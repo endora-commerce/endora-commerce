@@ -1213,6 +1213,20 @@ export const ESTATE: readonly EstateEntry[] = [
     tier: 'C',
   },
   {
+    id: 'check:route-requests',
+    script: 'backend/scripts/check-route-requests.ts',
+    scope: 'package',
+    // Issue #3432. One package's routes are exactly what it judges: each registration beside its own
+    // handler. The host waits for the reason `check:text-budget`'s does: the rule landed as a ratchet
+    // whose ledger records this repository's routes, and its analysis has not been relocated.
+    host: pending(
+      'the relocation of the analysis into `@endora-commerce/cli/rules`; a lone package is judged against an empty ledger',
+    ),
+    subjectDeclaration: ALWAYS,
+    readsArtefact: false,
+    tier: 'A',
+  },
+  {
     id: 'check:rsc-discipline',
     script: 'backend/scripts/check-rsc-discipline.ts',
     // `repository-only`, and the reason is the *subject* rather than the root:

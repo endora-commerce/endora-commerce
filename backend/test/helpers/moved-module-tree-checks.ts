@@ -56,6 +56,10 @@ export const CHECKS: readonly MovedTreeCheck[] = [
   // directories is there, and a check asking "did I read a bundle?" would judge
   // whatever the fixture keeps and print a clean line. The floor refuses first.
   { script: 'check-text-budget.ts', args: [], prefix: '[text-budget]' },
+  // Issue #3432. `check:action-route-permissions`' walk of route registrations: over a moved
+  // tree the platform's own routes are still there, so a check asking "did I read a route?"
+  // would judge a handful and print a clean line. The floor is per module and refuses first.
+  { script: 'check-route-requests.ts', args: [], prefix: '[route-requests]' },
   // `specs/110-instance-repository/` T129b (owner ruling D-219). Its render walk
   // is `layout.moduleWalkRoots` plus the non-module packages that declare
   // `./tailwind.css` plus the admin's own roots — so over a moved tree it comes
@@ -228,6 +232,9 @@ export const NEEDS_THE_WHOLE_TREE: Readonly<Record<string, string>> = {
   'check-port-shape.ts':
     'it holds the ports the contracts package publishes to the modules that register them, ' +
     'so over the made-up tree every published port is unregistered (exit 1 or 2)',
+  'check-route-requests.ts':
+    'its ledger is keyed on route files of modules this repository ships, so over the made-up ' +
+    'tree its entries read stale (exit 1)',
   'check-singleton-identity.ts':
     'its corroborating entities registry and tenant chains come from the modules this ' +
     'repository ships; over the made-up tree it refuses (exit 2)',

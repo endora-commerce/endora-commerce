@@ -576,7 +576,10 @@ export const placeOrderRequestSchema = z.object({
    * (feature 068). Shape is interpreted by the selected delivery method's
    * ShippingAdapter. InPost locker: `{ targetPoint: string }`.
    */
-  shippingAdapterData: z.record(z.string(), z.unknown()).optional(),
+  shippingAdapterData: z
+    .record(z.string(), z.unknown())
+    .describe('What the chosen delivery method asks for; for an InPost locker, `{ targetPoint }`.')
+    .optional(),
   /**
    * `specs/182-related-payers/` — the Organization that pays for and is invoiced
    * for this order (FR-060). Validated at placement against the buyer's usable

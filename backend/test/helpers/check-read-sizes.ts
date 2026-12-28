@@ -7810,6 +7810,15 @@ export const RECORDED_READ_SIZES: Readonly<Record<string, RecordedReadSize>> = {
     // that read nothing.
     sources: ['manifest-index', 'shipped-languages'],
   },
+  'backend/scripts/check-route-requests.ts': {
+    prefix: '[route-requests]',
+    run: { kind: 'tsx', path: 'scripts/check-route-requests.ts', args: [] },
+    // **New** (issue #3432). Every backend source of the application and of each module, and the
+    // route registrations read out of them.
+    files: 3771,
+    sites: 1509,
+    sources: ['manifest-index'],
+  },
   'backend/scripts/check-text-budget.ts': {
     prefix: '[text-budget]',
     run: { kind: 'tsx', path: 'scripts/check-text-budget.ts', args: [] },

@@ -365,6 +365,7 @@ export async function registerCatalogAdminRoutes(
       preValidation: [notePriceFields(PRICE_FIELDS_REFUSED_ON_PRODUCTS), noteSentBody],
       preHandler: requireAdmin('catalog:write'),
       schema: { body: updateProductRequestSchema },
+      config: { request: { query: ExtensionsQuerySchema } },
     },
     async (request) => {
       refuseNotedPriceFields(request, 'product');
@@ -882,7 +883,7 @@ export async function registerCatalogAdminRoutes(
 
     app.put<{ Params: { id: string; attributeKey: string } }>(
       '/api/v1/admin/catalog/products/:id/content/:attributeKey',
-      { preHandler: requireAdmin('catalog:write'), bodyLimit: PAGE_BUILDER_CONTENT_MAX_BYTES + 65_536 },
+      { preHandler: requireAdmin('catalog:write'), bodyLimit: PAGE_BUILDER_CONTENT_MAX_BYTES + 65_536, config: { request: { body: putProductContentRequestSchema } } },
       async (request) => {
         // Parsed here rather than by a route `schema`, so the one refinement
         // of the envelope — its size ceiling — answers with its own sentence,
@@ -922,7 +923,7 @@ export async function registerCatalogAdminRoutes(
     );
     app.patch<{ Params: { id: string } }>(
       '/api/v1/admin/catalog/products/:id/scopes',
-      { preHandler: requireAdmin('catalog:write') },
+      { preHandler: requireAdmin('catalog:write'), config: { request: { body: patchProductScopesRequestSchema } } },
       async (request) => {
         const body = patchProductScopesRequestSchema.parse(request.body);
         await requestVisibility.refuseHiddenProduct(request, request.params.id);
@@ -944,7 +945,7 @@ export async function registerCatalogAdminRoutes(
     const scopedSvc = deps.scopedValuesService;
     app.get<{ Params: { id: string } }>(
       '/api/v1/admin/catalog/products/:id/scoped-values',
-      { preHandler: requireAdmin('catalog:read') },
+      { preHandler: requireAdmin('catalog:read'), config: { request: { query: scopedValuesQuerySchema } } },
       async (request) => {
         const query = scopedValuesQuerySchema.parse(request.query ?? {});
         await requestVisibility.refuseHiddenProduct(request, request.params.id);
@@ -953,7 +954,7 @@ export async function registerCatalogAdminRoutes(
     );
     app.put<{ Params: { id: string } }>(
       '/api/v1/admin/catalog/products/:id/scoped-values',
-      { preHandler: requireAdmin('catalog:write'), bodyLimit: SCOPED_VALUES_BODY_LIMIT },
+      { preHandler: requireAdmin('catalog:write'), bodyLimit: SCOPED_VALUES_BODY_LIMIT, config: { request: { body: saveScopedValuesRequestSchema } } },
       async (request) => {
         const parsed = saveScopedValuesRequestSchema.safeParse(request.body);
         if (!parsed.success) {
@@ -972,7 +973,7 @@ export async function registerCatalogAdminRoutes(
     // Feature 174 (T115; §4, FR-086) — "Copy to other channels": one Command, one audit entry.
     app.post<{ Params: { id: string } }>(
       '/api/v1/admin/catalog/products/:id/scoped-values/copy',
-      { preHandler: requireAdmin('catalog:write'), bodyLimit: SCOPED_VALUES_COPY_BODY_LIMIT },
+      { preHandler: requireAdmin('catalog:write'), bodyLimit: SCOPED_VALUES_COPY_BODY_LIMIT, config: { request: { body: copyScopedValueRequestSchema } } },
       async (request) => {
         const body = copyScopedValueRequestSchema.parse(request.body);
         await requestVisibility.refuseHiddenProduct(request, request.params.id);
@@ -1085,7 +1086,7 @@ export async function registerCatalogAdminRoutes(
     );
     app.put<{ Params: { id: string } }>(
       '/api/v1/admin/catalog/products/:id/editor-preference',
-      { preHandler: requireAdmin('catalog:read') },
+      { preHandler: requireAdmin('catalog:read'), config: { request: { body: productEditorPreferenceRequestSchema } } },
       async (request) => {
         const body = productEditorPreferenceRequestSchema.parse(request.body);
         await requestVisibility.refuseHiddenProduct(request, request.params.id);

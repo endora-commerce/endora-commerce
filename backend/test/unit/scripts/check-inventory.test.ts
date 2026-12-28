@@ -147,6 +147,7 @@ import {
   checkTextBudget,
   type TextBudgetFindingKind,
 } from '../../../scripts/check-text-budget.js';
+import { checkRouteRequests, type RouteRequestFindingKind, type RouteRequestLedger } from '../../../scripts/check-route-requests.js';
 import {
   checkClassVocabulary,
   classAttributeSites,
@@ -767,6 +768,10 @@ function actionPinFindings(
   return checkActionPins([{ path, source }]).findings.filter((finding) => finding.kind === kind)
     .length;
 }
+
+/** `check-route-requests` over one routes file, given as its source. */
+const routeRequestFindings = (source: string, kind: RouteRequestFindingKind, ledger: RouteRequestLedger = {}): number =>
+  checkRouteRequests({ sources: new Map([['routes.ts', source]]), ledger }).findings.filter((finding) => finding.kind === kind).length;
 
 /**
  * `check-text-budget` over one module's English bundle **as source text** —
@@ -5626,6 +5631,28 @@ const CHECKS: readonly CheckEntry[] = [
       'conditional-exempts-a-module-shipping-nothing': top(() =>
         bundlePairingReadRefusals([{ id: 'catalog' }, { id: 'auth' }]),
       ),
+    },
+  },
+  {
+    // Issue #3432 — a route that reads a body or a query names the schema it reads it with, for the
+    // API description. Each proof enters as the source of a routes file.
+    script: 'backend/scripts/check-route-requests.ts',
+    npmScript: 'check:route-requests',
+    job: 'quality',
+    companionTest: 'backend/test/unit/scripts/check-route-requests.test.ts',
+    vacuousGuard: 'exit-2',
+    readSize: 'reported',
+    residueGuard: 'derived-population',
+    red: {
+      undescribed: top(() => routeRequestFindings("app.post('/x', async (request) => X.parse(request.body));", 'undescribed')),
+      unread: top(() => routeRequestFindings("app.post('/x', { preHandler: gate }, handlers.create);", 'unread')),
+      'another-schema': top(() =>
+        routeRequestFindings(
+          "app.post('/x', { config: { request: { body: Y } } }, async (request) => X.parse(request.body));",
+          'another-schema',
+        ),
+      ),
+      'ledger-stale': top(() => routeRequestFindings('', 'ledger-stale', { 'routes.ts': ['POST /x: body'] })),
     },
   },
   {
@@ -12950,6 +12977,8 @@ describe('every red proof enters at the top of the analysis', () => {
       // at 120, a help popover at 280, and a palette description outside the
       // grammar.
       'backend/scripts/check-text-budget.ts': 9,
+      // One proof for each of its four findings.
+      'backend/scripts/check-route-requests.ts': 4,
       // Seven findings, one proof each. The discriminations — the allowed
       // imports, a scoped stylesheet, a package with no layer — assert zero
       // findings and are in the companion test, as are the two refusals that

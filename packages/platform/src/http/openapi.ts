@@ -1,11 +1,12 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, RouteOptions } from 'fastify';
 import { OpenApiGeneratorV31, OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import type { OpenAPIV3_1 } from 'openapi-types';
+import { describeRequest, REQUEST_DESCRIBED } from './request-shapes.js';
 
 /**
- * Shared OpenAPI registry. Modules call `openApiRegistry.register(...)` during bootstrap
- * so the live OpenAPI document served at /api/v1/_openapi.json is always generated from
- * the same Zod schemas the Fastify routes validate against (R-05, Principle V).
+ * Shared OpenAPI registry. Every route registers its method and address here through the hook below.
+ * What the route accepts is read from the Zod schemas it validates with (R-05, Principle V) when the
+ * document is built, not at start (`request-shapes.ts`).
  */
 export const openApiRegistry = new OpenAPIRegistry();
 
@@ -22,7 +23,8 @@ const HTTP_METHODS = new Set([
 
 type HttpMethod = 'get' | 'post' | 'put' | 'delete' | 'patch' | 'head' | 'options' | 'trace';
 
-const seenRoutes = new Set<string>();
+/** The routes registered so far, by `<method> <path>`. */
+const seenRoutes = new Map<string, RouteOptions>();
 
 /**
  * The two refusals of the sales-channel access rule (feature 154,
@@ -87,7 +89,7 @@ export function attachOpenApiAutoRegistration(app: FastifyInstance): void {
 
       const key = `${method} ${path}`;
       if (seenRoutes.has(key)) continue;
-      seenRoutes.add(key);
+      seenRoutes.set(key, route);
 
       try {
         openApiRegistry.registerPath({
@@ -115,7 +117,10 @@ export interface OpenApiMetadata {
   serverUrl: string;
 }
 
-function buildDocument(meta: OpenApiMetadata): OpenAPIV3_1.Document {
+function buildDocument(
+  meta: OpenApiMetadata,
+  report: (facts: { route: string; part: string; err: unknown }) => void,
+): OpenAPIV3_1.Document {
   const generator = new OpenApiGeneratorV31(openApiRegistry.definitions);
   const doc = generator.generateDocument({
     openapi: '3.1.0',
@@ -124,11 +129,28 @@ function buildDocument(meta: OpenApiMetadata): OpenAPIV3_1.Document {
       version: meta.version,
       description:
         'B2B Platform API. Generated at runtime from the Zod schemas in @endora-commerce/contracts. ' +
-        'Source of truth: specs/001-b2b-platform-foundation/contracts/.',
+        'Source of truth: specs/001-b2b-platform-foundation/contracts/. ' +
+        `An operation marked \`${REQUEST_DESCRIBED}: false\` may accept more than it lists.`,
     },
     servers: [{ url: meta.serverUrl }],
   });
-  return doc as unknown as OpenAPIV3_1.Document;
+  const document = doc as unknown as OpenAPIV3_1.Document;
+  const schemas: Record<string, OpenAPIV3_1.SchemaObject> = {};
+  for (const [key, route] of seenRoutes) {
+    const [method, path] = key.split(' ') as [OpenAPIV3_1.HttpMethods, string];
+    const operation = document.paths?.[path]?.[method];
+    // A module that registered a fuller description of its own keeps it.
+    if (!operation || operation.parameters || operation.requestBody) continue;
+    const name = key.replace(/[^A-Za-z0-9]+/g, '_');
+    Object.assign(
+      operation,
+      describeRequest(route, schemas, name, (part, err) => report({ route: key, part, err })),
+    );
+  }
+  if (Object.keys(schemas).length > 0) {
+    document.components = { ...document.components, schemas: { ...document.components?.schemas, ...schemas } };
+  }
+  return document;
 }
 
 /**
@@ -160,7 +182,9 @@ export function provideApiDescription(app: FastifyInstance, meta: OpenApiMetadat
   let cached: OpenAPIV3_1.Document | undefined;
   app.decorate('apiDescription', (): OpenAPIV3_1.Document => {
     if (!cached) {
-      cached = buildDocument(meta);
+      cached = buildDocument(meta, (facts) =>
+        app.log.warn(facts, 'openapi: a request schema cannot be published; the route is listed without it'),
+      );
     }
     return cached;
   });

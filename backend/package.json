@@ -69,6 +69,7 @@
     "check:storefront-indexability": "tsx scripts/check-storefront-indexability.ts",
     "check:subscribe-seam": "tsx scripts/check-subscribe-seam.ts",
     "check:test-ownership": "tsx scripts/check-test-ownership.ts",
+    "check:route-requests": "tsx scripts/check-route-requests.ts",
     "check:text-budget": "tsx scripts/check-text-budget.ts",
     "check:transaction-context": "tsx scripts/check-transaction-context.ts",
     "check:trusted-proxy-entries": "tsx scripts/check-trusted-proxy-entries.ts",

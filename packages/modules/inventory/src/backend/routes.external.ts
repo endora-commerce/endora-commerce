@@ -62,7 +62,7 @@ export async function registerInventoryExternalRoutes(
 
     external.post(
       '/api/v1/external/inventory/stock-syncs',
-      { preHandler: requireApiKey(SCOPE) },
+      { preHandler: requireApiKey(SCOPE), config: { request: { body: startStockSyncRequestSchema } } },
       async (request, reply) => {
         const body = startStockSyncRequestSchema.parse(request.body ?? {});
         const data = await stockSyncService.start(body, apiKeyIdOf(request));
@@ -73,7 +73,7 @@ export async function registerInventoryExternalRoutes(
 
     external.put(
       '/api/v1/external/inventory/stock-syncs/:syncId/batches/:batchNumber',
-      { preHandler: requireApiKey(SCOPE) },
+      { preHandler: requireApiKey(SCOPE), config: { request: { body: stockSyncBatchRequestSchema } } },
       async (request) => {
         const params = batchParamsSchema.parse(request.params);
         const body = stockSyncBatchRequestSchema.parse(request.body ?? {});
@@ -84,7 +84,7 @@ export async function registerInventoryExternalRoutes(
 
     external.post(
       '/api/v1/external/inventory/stock-syncs/:syncId/complete',
-      { preHandler: requireApiKey(SCOPE) },
+      { preHandler: requireApiKey(SCOPE), config: { request: { body: completeStockSyncRequestSchema } } },
       async (request) => {
         const params = syncParamsSchema.parse(request.params);
         const body = completeStockSyncRequestSchema.parse(request.body ?? {});
