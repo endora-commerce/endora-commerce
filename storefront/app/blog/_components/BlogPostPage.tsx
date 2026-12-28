@@ -8,11 +8,12 @@ import { RelatedProductsStrip } from './RelatedProductsStrip';
 import { TagChipStrip } from './TagChipStrip';
 import { AuthorBox } from './AuthorBox';
 import type { ModuleActionPresence } from '../../../lib/module-action-presence';
+import { formatDay } from '../../../lib/i18n/moment';
 
-function formatDate(iso: string | null, locale: string): string | null {
+function formatDate(iso: string | null, locale: string, timeZone: string): string | null {
   if (!iso) return null;
   try {
-    return new Date(iso).toLocaleDateString(locale);
+    return formatDay(iso, locale, timeZone);
   } catch {
     return null;
   }
@@ -22,6 +23,7 @@ export function BlogPostPage({
   payload,
   language,
   locale,
+  timeZone,
   relatedProducts,
   salesChannelCode,
   presence,
@@ -31,6 +33,7 @@ export function BlogPostPage({
   language: string;
   /** The page language, for the date and the strips' headings (issue #85). */
   locale: string;
+  timeZone: string;
   /**
    * The post's related products as this viewer's listing cards, in the post's
    * order (`getBlogRelatedProducts`, issue #590). The payload names them by id
@@ -45,7 +48,7 @@ export function BlogPostPage({
   origin: string;
 }): ReactNode {
   const { post } = payload;
-  const date = formatDate(post.publishedAt, locale);
+  const date = formatDate(post.publishedAt, locale, timeZone);
   return (
     <article className="mx-auto max-w-4xl space-y-8">
       {/*
@@ -95,7 +98,7 @@ export function BlogPostPage({
 
       {post.author ? <AuthorBox author={post.author} locale={locale} /> : null}
       <TagChipStrip tags={post.tags} />
-      <RelatedPostsStrip posts={post.relatedPosts} locale={locale} />
+      <RelatedPostsStrip posts={post.relatedPosts} locale={locale} timeZone={timeZone} />
       <RelatedProductsStrip
         products={relatedProducts}
         locale={locale}

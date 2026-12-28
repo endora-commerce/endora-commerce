@@ -4,6 +4,7 @@ import {
   ERROR_CODES,
   ITEMS_TABLE_BLOCK_NAME,
   documentItemDividerSchema,
+  formatMoment,
   isValidSectionPartition,
   itemsTableGroupingMode,
   type DocumentItem,
@@ -64,6 +65,8 @@ export interface DocumentRendererDeps {
    * document's language (issue #2582). Absent: the built-in English/Polish table.
    */
   readonly translator?: DocumentTemplatesTranslator;
+  /** The time zone a document of a sales channel prints its moments in (issue #2991). */
+  readonly timeZone: (salesChannelId: string | null) => Promise<string>;
   readonly now?: () => Date;
   readonly log?: (message: string, context: Record<string, unknown>) => void;
 }
@@ -246,6 +249,7 @@ export class DocumentRenderer implements DocumentRenderPort {
       salesChannelId: input.salesChannelId,
       preview,
       pageWidth: usableWidth(root, orientation),
+      timeZone: await this.deps.timeZone(input.salesChannelId),
     };
 
     const prepared = registration.prepareRender
@@ -257,7 +261,7 @@ export class DocumentRenderer implements DocumentRenderPort {
       : undefined;
 
     const variables: MergeFieldValues = {
-      date: new Intl.DateTimeFormat(language, { dateStyle: 'long' }).format(this.now()),
+      date: formatMoment(this.now(), language, context.timeZone, { dateStyle: 'long' }),
       ...(registration.resolveVariables?.(input.data, context, prepared) ?? {}),
     };
     const interpolate = (text: string): string => interpolateMergeFields(text, variables);

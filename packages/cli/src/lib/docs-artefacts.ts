@@ -457,7 +457,8 @@ export interface ModuleReference {
   readonly actions: readonly {
     readonly id: string;
     readonly targetRoute: string;
-    readonly requiredPermission: string | null;
+    /** The codes the action is offered to, any one of them (issue #3451); empty when ungated. */
+    readonly requiredPermissions: readonly string[];
   }[];
   readonly settings: readonly {
     readonly code: string;
@@ -571,7 +572,13 @@ export function referenceOf(
       .map((entry) => ({
         id: stringOr(entry.id, '?'),
         targetRoute: stringOr(entry.targetRoute, '?'),
-        requiredPermission: stringOrNull(entry.requiredPermission),
+        requiredPermissions: (Array.isArray(entry.requiredPermission)
+          ? (entry.requiredPermission as unknown[])
+          : [entry.requiredPermission]
+        ).flatMap((value) => {
+          const read = stringOrNull(value);
+          return read === null ? [] : [read];
+        }),
       }))
       .sort((a, b) => a.id.localeCompare(b.id)),
     settings: arrayOf(settings?.settings)
@@ -656,6 +663,12 @@ function alsoNeedsCell(requires: readonly string[], requiresAnyOf: readonly (rea
     ...requiresAnyOf.map((group) => `one of ${quoted(group)}`),
   ];
   return parts.length === 0 ? '—' : parts.join('; ');
+}
+
+/** One code as itself, several as the any-of set they are (issue #3451). */
+function permissionsCell(codes: readonly string[]): string {
+  if (codes.length <= 1) return code(codes[0] ?? null);
+  return `one of ${codes.map((c) => `\`${c}\``).join(', ')}`;
 }
 
 function code(value: string | null): string {
@@ -751,7 +764,7 @@ export function emitModuleReference(
       reference.actions.map((entry) => [
         `\`${entry.id}\``,
         `\`${entry.targetRoute}\``,
-        code(entry.requiredPermission),
+        permissionsCell(entry.requiredPermissions),
       ]),
     ) +
     `\n## Settings\n\n` +

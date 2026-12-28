@@ -441,7 +441,11 @@ function moduleManifest(spec: ModuleScaffoldSpec): string {
       lines.push(`      descriptionKey: ${quote(action.descriptionKey ?? '')},`);
       lines.push(`      icon: ${quote(action.icon)},`);
       lines.push(`      targetRoute: ${quote(action.targetRoute)},`);
-      lines.push(`      requiredPermission: ${quote(action.requiredPermission ?? '')},`);
+      // One code, or a list any one of which suffices (issue #3451).
+      const required = action.requiredPermission ?? '';
+      lines.push(
+        `      requiredPermission: ${typeof required === 'string' ? quote(required) : `[${required.map(quote).join(', ')}]`},`,
+      );
       lines.push(`      keywords: [${action.keywords.map(quote).join(', ')}],`);
       lines.push(`      weight: ${String(action.weight)},`);
       lines.push('    },');

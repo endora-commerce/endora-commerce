@@ -1,4 +1,5 @@
 import type { EmailMailerSendInput } from '@endora-commerce/contracts';
+import { expiryDay } from './expiry-day.js';
 
 /**
  * Invitation email template (T178 / FR-043).
@@ -24,6 +25,8 @@ export interface BuildInvitationEmailInput {
   /** The role the invitation names, for the delivery metadata. */
   organizationRoleId: string;
   expiresAt: Date;
+  /** The time zone of the sales channel the invitation is sent on (issue #2991). */
+  timeZone: string;
   /** {@link invitationLinkOf}'s. */
   acceptUrl: string;
 }
@@ -47,7 +50,7 @@ export function invitationLinkOf(input: InvitationLinkInput): string {
 
 export function buildInvitationEmail(input: BuildInvitationEmailInput): EmailMailerSendInput {
   const roleLabel = input.roleLabel;
-  const expiresOn = input.expiresAt.toISOString().slice(0, 10);
+  const expiresOn = expiryDay(input.expiresAt, 'en', input.timeZone);
 
   const text = [
     `Hi,`,

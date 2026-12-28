@@ -54,6 +54,7 @@ import { NewsletterSubscriberOrganizationMergeParticipant, type NewsletterSubscr
 import { NEWSLETTER_ERASE_FOR_ACCOUNT_ACTION } from './commands/erase-subscribers-for-account.command.js';
 import { NewsletterAccountLinkService } from './services/account-link.service.js';
 import { NewsletterErasureService } from './services/erasure.service.js';
+import { NewsletterConfirmationSendCleanupService } from './services/confirmation-send-cleanup.service.js';
 import { NewsletterAccountSubscriptions } from './services/account-subscription.port.js';
 import { NewsletterOptInService } from './services/opt-in.service.js';
 import { newsletterLinkBuilder } from './services/subscriber.service.js';
@@ -129,6 +130,7 @@ export interface NewsletterCradle {
    * account: from the anonymisation event, and from the daily reconciliation.
    */
   readonly newsletterErasureService: NewsletterErasureService;
+  readonly newsletterConfirmationSendCleanupService: NewsletterConfirmationSendCleanupService;
   readonly newsletterAccountLinkService: NewsletterAccountLinkService;
   /**
    * The key confirmation and unsubscribe links are signed with. The platform's
@@ -259,6 +261,13 @@ export function registerModule(ctx: ModuleContext): void {
             customerAccounts: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
             erasure,
           }),
+      )
+      .singleton(),
+
+    newsletterConfirmationSendCleanupService: ctx
+      .asFunction(
+        ({ emFactory, commandBus }: NewsletterCradle) =>
+          new NewsletterConfirmationSendCleanupService({ emFactory, commandBus, isPresent: () => effectiveState.isPresent('newsletter') }),
       )
       .singleton(),
 
@@ -446,6 +455,7 @@ export function registerModule(ctx: ModuleContext): void {
       deps: {
         isPresent: () => effectiveState.isPresent('newsletter'),
         erasure: cradle.newsletterErasureService,
+        cleanup: cradle.newsletterConfirmationSendCleanupService,
         links: cradle.newsletterAccountLinkService,
         log: ctx.log,
       },
