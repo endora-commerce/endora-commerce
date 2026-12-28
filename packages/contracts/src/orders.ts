@@ -583,6 +583,9 @@ export const placeOrderRequestSchema = z.object({
    * payer links; `billingAddressId` must then be one of the payer's allowed
    * billing addresses (FR-063). With a cart in a payer's-terms context it must
    * equal the cart's `buyingFor`. Refused with a billing override (FR-062).
+   * An order placed from a quote that names a payer must name the same one, and
+   * none when the quote names the buyer itself (`422 QUOTE_PAYER_NOT_USABLE`,
+   * issue #3309).
    */
   payerOrganizationId: uuidSchema.optional(),
 }).superRefine((val, ctx) => {
@@ -692,6 +695,16 @@ export type OrderPreviewTotalRequest = z.infer<typeof orderPreviewTotalRequestSc
 export const quoteCommitmentRefusalSchema = z.enum(['lapsed', 'withdrawn', 'unavailable', 'superseded']);
 export type QuoteCommitmentRefusal = z.infer<typeof quoteCommitmentRefusalSchema>;
 
+/**
+ * Issue #3309 — why an order placed from a quote cannot be paid by the payer the quote names.
+ * `not_usable`: that payer can no longer be used for the buyer (its link is gone or paused, a head
+ * office was named without a link, or `related_payers` is switched off) — the seller has to help;
+ * `not_permitted`: the person may not order with a payer; `choose_in_cart`: the cart has to be
+ * bought for that payer first, or for nobody else (a link on the payer's commercial terms).
+ */
+export const quotePayerRefusalSchema = z.enum(['not_usable', 'not_permitted', 'choose_in_cart']);
+export type QuotePayerRefusal = z.infer<typeof quotePayerRefusalSchema>;
+
 export const orderPreviewTotalResponseSchema = z.object({
   subtotal: z.number(),
   taxTotal: z.number(),
@@ -724,6 +737,16 @@ export const orderPreviewTotalResponseSchema = z.object({
    * `belowMinimumLines`: placement re-checks.
    */
   quoteCommitmentRefusal: quoteCommitmentRefusalSchema.nullable().default(null),
+  /**
+   * Issue #3309 — the payer of an order placed from a quote, which the checkout keeps and does not
+   * offer another for: `payerOrganizationId` as the quote names it, `null` for the buyer itself.
+   * `refusal` says placement will stop the order (`422 QUOTE_PAYER_NOT_USABLE`). `null` when the
+   * basket is no quote's order, or the quote names no payer: the buyer chooses as on any order.
+   */
+  quotePayer: z
+    .object({ payerOrganizationId: uuidSchema.nullable(), refusal: quotePayerRefusalSchema.nullable() })
+    .nullable()
+    .default(null),
 });
 export type OrderPreviewTotalResponse = z.infer<typeof orderPreviewTotalResponseSchema>;
 
@@ -759,8 +782,10 @@ export interface PaymentStatusTransition {
  *
  * - `awaiting_payment` and `deferred` are **initial** — assigned at placement,
  *   never reached by an edge.
- * - `refunded` is **terminal** — nothing leaves it, so a refunded order is
- *   never marked paid again.
+ * - `refunded` is **terminal** — no edge leaves it, so nobody marks a refunded
+ *   order paid again. An operator's own mark, set by mistake, is withdrawn
+ *   (`DELETE /api/v1/admin/orders/:id/refund-mark`, issue #2904), which is an
+ *   act of its own and not a move of this graph.
  * - `refunded` is reached only from `paid`: nothing else was paid.
  * - `failed` is reached only by settlement: a payment fails at the gateway or
  *   it does not (feature 085, FR-024).
@@ -792,13 +817,40 @@ export function paymentStatusTargets(
  * `code` is the refusal token the error envelope picks the sentence by:
  * `payment_refunded` — the order is refunded, so nothing may follow;
  * `payment_not_paid` — `refunded` was asked for an order that was never paid.
+ * Issue #2904, for the withdrawal of a mark: `payment_not_refunded` — the order
+ * has none; `payment_refund_recorded` — a payment record says the money went
+ * back, so it is no mark of an operator's to withdraw.
  */
 export const orderPaymentStatusRefusalDetailsSchema = z.object({
-  code: z.enum(['payment_refunded', 'payment_not_paid']),
+  code: z.enum(['payment_refunded', 'payment_not_paid', 'payment_not_refunded', 'payment_refund_recorded']),
   from: paymentStatusSchema,
   to: paymentStatusSchema,
 });
 export type OrderPaymentStatusRefusalDetails = z.infer<typeof orderPaymentStatusRefusalDetailsSchema>;
+
+/**
+ * `GET /api/v1/admin/orders/:id/refund-mark` (issue #2904) — the figures an
+ * operator sees before marking an order refunded, or before withdrawing the
+ * mark. The mark says that the whole amount received was given back. Money is a
+ * two-place decimal string in `currency`.
+ */
+export const orderRefundMarkSchema = z.object({
+  currency: z.string(),
+  /** What the buyer paid: the captured payments, or the order's total when a person recorded it as paid. */
+  received: z.string(),
+  /** What the payments and the settled returns record as given back. */
+  refunded: z.string(),
+  /** What settled returns withheld: damages, outside VAT, and fees. */
+  keptDamages: z.string(),
+  keptFees: z.string(),
+  /** What the mark says was given back beyond `refunded`; never below 0. */
+  markAdds: z.string(),
+  /** Goods were sent and not all of them came back. */
+  goodsKept: z.boolean(),
+  /** The order is marked refunded and no payment record says so: an operator may take the mark back. */
+  withdrawable: z.boolean(),
+});
+export type OrderRefundMark = z.infer<typeof orderRefundMarkSchema>;
 
 export const adminOrderRefundRequestSchema = z.object({
   amount: twoDecimalAmount(z.number().finite().positive()).optional(),

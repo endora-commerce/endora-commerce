@@ -408,6 +408,16 @@ export const commerce = defineMessages({
     // `specs/219-quote-base-document/` (FR-054) — placement refused: a newer quote replaced this one.
     'commerce.error.QUOTE_VALIDITY_ENDED.superseded':
       'The quote these prices were agreed on was replaced by a newer one, so the cart cannot be ordered at them. Order from the newer quote, or remove the quoted items from your cart.',
+    'commerce.error.QUOTE_PAYER_NOT_USABLE':
+      'This order comes from a quote that names its payer, and it can only be paid by that payer. Contact your sales representative.',
+    'commerce.error.QUOTE_PAYER_NOT_USABLE.not_usable':
+      'The payer named on the quote can no longer pay for this order, so it cannot be placed. Contact your sales representative.',
+    'commerce.error.QUOTE_PAYER_NOT_USABLE.not_permitted':
+      'The quote names another company as the payer, and your role does not allow ordering with a payer. Ask a person in your organization whose role allows it.',
+    'commerce.error.QUOTE_PAYER_NOT_USABLE.choose_in_cart':
+      'The quote names a different payer than your cart. In the cart, choose who you are buying for as the quote says, then go to checkout again.',
+    'commerce.error.QUOTE_PAYER_NOT_USABLE.mismatch':
+      'This order comes from a quote and must be paid by the payer named on it. Reload the checkout and try again.',
     'commerce.error.ORGANIZATION_PERMISSION_REQUIRED':
       'Your role does not allow this. Ask an administrator of your organization for this permission.',
     'commerce.error.PROMOTION_USAGE_LIMIT_REACHED':
@@ -808,6 +818,16 @@ export const commerce = defineMessages({
       'Nie można teraz potwierdzić cen uzgodnionych w ofercie, więc nie można złożyć zamówienia z koszyka po tych cenach. Usuń z koszyka pozycje z oferty, aby zamówić po aktualnych cenach.',
     'commerce.error.QUOTE_VALIDITY_ENDED.superseded':
       'Oferta, w której uzgodniono te ceny, została zastąpiona nowszą, więc nie można złożyć zamówienia z koszyka po tych cenach. Zamów z nowszej oferty albo usuń z koszyka pozycje z oferty.',
+    'commerce.error.QUOTE_PAYER_NOT_USABLE':
+      'To zamówienie pochodzi z oferty, w której wskazano płatnika, i może je opłacić tylko ten płatnik. Skontaktuj się z opiekunem handlowym.',
+    'commerce.error.QUOTE_PAYER_NOT_USABLE.not_usable':
+      'Płatnik wskazany w ofercie nie może już zapłacić za to zamówienie, więc nie można go złożyć. Skontaktuj się z opiekunem handlowym.',
+    'commerce.error.QUOTE_PAYER_NOT_USABLE.not_permitted':
+      'W ofercie jako płatnika wskazano inną firmę, a Twoja rola nie pozwala zamawiać z płatnikiem. Poproś osobę w Twojej organizacji, której rola na to pozwala.',
+    'commerce.error.QUOTE_PAYER_NOT_USABLE.choose_in_cart':
+      'W ofercie wskazano innego płatnika niż w Twoim koszyku. W koszyku wybierz, dla kogo kupujesz, zgodnie z ofertą, i wróć do składania zamówienia.',
+    'commerce.error.QUOTE_PAYER_NOT_USABLE.mismatch':
+      'To zamówienie pochodzi z oferty i musi je opłacić płatnik wskazany w ofercie. Odśwież stronę składania zamówienia i spróbuj ponownie.',
     'commerce.error.ORGANIZATION_PERMISSION_REQUIRED':
       'Twoja rola na to nie pozwala. Poproś administratora swojej organizacji o to uprawnienie.',
     'commerce.error.PROMOTION_USAGE_LIMIT_REACHED':

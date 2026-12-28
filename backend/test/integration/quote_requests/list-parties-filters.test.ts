@@ -7,7 +7,7 @@ import { seedProbeChannelAssortment, type ChannelAssortment } from '../../helper
 import { addOrganizationChannels } from '../../helpers/sales-channel-access.js';
 import { AdminRole, AdminUser, CustomerAccount, OrganizationSalesRepAssignment } from '../../helpers/package-entities.js';
 import { ADMIN_COOKIES, TEST_ADMIN_ID } from '../../helpers/test-actors.js';
-import { makeOrganization } from '../related_payers/fixtures.js';
+import { makeAddress, makeOrganization } from '../related_payers/fixtures.js';
 
 const ADMIN = { b2b_session: 'stub-admin-session' };
 const QR = '/api/v1/admin/quote-requests';
@@ -87,7 +87,24 @@ describe('admin quote list — payer, contact and currency (199 T033)', () => {
     ids.b1Acc = await account(ids.b1, 'b1');
     ids.b2Acc = await account(ids.b2, 'b2');
 
-    // The preset of a branch without links is the root, and the root pays for itself (US1-6).
+    // The head office pays for its branches through payer links, and for itself (US1-6; issue #3309).
+    const setting = await h.app.inject({
+      method: 'PUT',
+      url: '/api/v1/admin/settings/related_payers.enabled/value',
+      cookies: ADMIN,
+      payload: { scope: 'all', value: true },
+    });
+    expect(setting.statusCode, setting.body).toBe(200);
+    await makeAddress(h.em(), ids.head, 'billing');
+    for (const branch of [ids.b1, ids.b2]) {
+      const link = await h.app.inject({
+        method: 'POST',
+        url: `/api/v1/admin/organizations/${branch}/related-payers`,
+        cookies: ADMIN,
+        payload: { payerOrganizationId: ids.head },
+      });
+      expect(link.statusCode, link.body).toBe(201);
+    }
     quotes.head = await create(ids.head, ids.headAcc);
     quotes.b1 = await create(ids.b1, ids.b1Acc);
     quotes.b2 = await create(ids.b2, ids.b2Acc);

@@ -1,0 +1,93 @@
+import { describe, expect, it } from 'vitest';
+import { refundIsRecorded, refundMarkOf, type RefundMarkInput } from './refund-mark.js';
+
+/** Issue #2904 — the figures an operator reads before marking an order refunded. */
+const base: RefundMarkInput = {
+  order: { currency: 'PLN', total: '100.00', status: 'shipment_sent', paymentStatus: 'paid', paymentKind: 'bank_transfer' },
+  lines: [
+    { id: 'parcel', quantity: 1 },
+    { id: 'other', quantity: 2 },
+  ],
+  payments: [],
+  refunds: [],
+  returned: [],
+};
+const mark = (over: Partial<Omit<RefundMarkInput, 'order'>> & { order?: Partial<RefundMarkInput['order']> }) =>
+  refundMarkOf({ ...base, ...over, order: { ...base.order, ...over.order } });
+
+describe('refundMarkOf (issue #2904)', () => {
+  it("says what the mark adds and what was kept, on the issue's order", () => {
+    expect(
+      mark({
+        refunds: [{ resolutionType: 'refund', amount: '50.00', settlementState: 'issued', damages: '10.00' }],
+        returned: [{ orderItemId: 'parcel', quantity: 1, discount: '0.00', retained: '0.00', deliveryRefused: true }],
+      }),
+    ).toEqual({
+      currency: 'PLN',
+      received: '100.00',
+      refunded: '50.00',
+      keptDamages: '10.00',
+      keptFees: '0.00',
+      markAdds: '50.00',
+      goodsKept: true,
+      withdrawable: false,
+    });
+  });
+
+  it('adds fees over the returned lines', () => {
+    const row = { orderItemId: 'other', quantity: 1, discount: '0.00' };
+    expect(mark({ returned: [{ ...row, retained: '5.10' }, { ...row, retained: '0.20', deliveryRefused: true }, row] }).keptFees).toBe('5.30');
+  });
+
+  it('counts a gateway refund once: on its payment, not on its return as well', () => {
+    const refunds = [{ resolutionType: 'refund', amount: '30.00', settlementState: 'issued' }] as const;
+    const payments = [{ status: 'partially_refunded', amount: '100.00', refundedAmount: '30.00' }] as const;
+    expect(mark({ order: { paymentKind: 'gateway' }, refunds, payments })).toMatchObject({ refunded: '30.00', markAdds: '70.00' });
+  });
+
+  it('counts no transfer still waiting for a person, and no failed one, nor what a failed one withheld', () => {
+    expect(
+      mark({
+        refunds: [
+          { resolutionType: 'refund', amount: '30.00', settlementState: 'pending_manual', damages: '1.00' },
+          { resolutionType: 'refund', amount: '20.00', settlementState: 'failed', damages: '2.00' },
+        ],
+      }),
+    ).toMatchObject({ refunded: '0.00', markAdds: '100.00', keptDamages: '1.00' });
+  });
+
+  it('counts what was captured over what the order came to, and nothing for an attempt that failed', () => {
+    const payments = [
+      { status: 'paid', amount: '99.99', refundedAmount: '0' },
+      { status: 'failed', amount: '100.00', refundedAmount: '0' },
+    ] as const;
+    expect(mark({ payments }).received).toBe('99.99');
+    expect(mark({ order: { paymentStatus: 'awaiting_payment' } }).received).toBe('0.00');
+  });
+
+  it('never adds less than nothing', () => {
+    expect(mark({ refunds: [{ resolutionType: 'credit', amount: '120.00', settlementState: 'issued' }] }).markAdds).toBe('0.00');
+  });
+
+  it.each([
+    ['processing', [], false],
+    ['shipment_sent', [], true],
+    ['completed', [], true],
+    ['completed', [['parcel', 1], ['other', 1], ['other', 1]], false],
+    ['on_hold', [['parcel', 1]], true],
+  ] as const)('%s, returned %j: goods kept %s', (status, returned, kept) => {
+    const rows = returned.map(([orderItemId, quantity]) => ({ orderItemId, quantity, discount: '0.00' }));
+    expect(mark({ order: { status }, returned: rows }).goodsKept).toBe(kept);
+  });
+
+  it('can be withdrawn only from a refunded order no payment record explains', () => {
+    const order = { paymentStatus: 'refunded' };
+    const refunded = [{ status: 'refunded', amount: '100.00', refundedAmount: '100.00' }] as const;
+    const partly = [{ status: 'partially_refunded', amount: '100.00', refundedAmount: '30.00' }] as const;
+    expect(mark({ order }).withdrawable).toBe(true);
+    expect(mark({ order, payments: partly }).withdrawable).toBe(true);
+    expect(mark({ order, payments: refunded }).withdrawable).toBe(false);
+    expect(mark({}).withdrawable).toBe(false);
+    expect(refundIsRecorded(refunded)).toBe(true);
+  });
+});

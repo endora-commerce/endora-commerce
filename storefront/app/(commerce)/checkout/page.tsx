@@ -299,19 +299,38 @@ export default async function CheckoutPage(_props: {
   // The catalogue and preview can straddle a payment-method edit. Drop only the
   // newly refused method and preview the replacement; placement still binds.
   let paymentCurrencyChanged = false;
-  while (preview.kind === 'currency-mismatch' && preview.detail?.reason === 'ORDER_CURRENCY_MISMATCH.payment'
-    && selection.paymentMethodId) {
-    const refused = selection.paymentMethodId;
-    paymentCurrencyChanged = true;
-    paymentMethods = paymentMethods.filter((method) => method.id !== refused);
-    for (const payer of payers) {
-      methodsByPayer[payer.payerOrganizationId] = (methodsByPayer[payer.payerOrganizationId] ?? [])
-        .filter((method) => method.id !== refused);
+  const withoutRefusedMethods = async (): Promise<void> => {
+    while (preview.kind === 'currency-mismatch' && preview.detail?.reason === 'ORDER_CURRENCY_MISMATCH.payment'
+      && selection.paymentMethodId) {
+      const refused = selection.paymentMethodId;
+      paymentCurrencyChanged = true;
+      paymentMethods = paymentMethods.filter((method) => method.id !== refused);
+      for (const payer of payers) {
+        methodsByPayer[payer.payerOrganizationId] = (methodsByPayer[payer.payerOrganizationId] ?? [])
+          .filter((method) => method.id !== refused);
+      }
+      initialPaymentMethods = initialPaymentMethods.filter((method) => method.id !== refused);
+      selection.paymentMethodId = preselectedId(initialPaymentMethods, null);
+      preview = await readCheckoutPreview(session, ctx, selection);
     }
-    initialPaymentMethods = initialPaymentMethods.filter((method) => method.id !== refused);
-    selection.paymentMethodId = preselectedId(initialPaymentMethods, null);
-    preview = await readCheckoutPreview(session, ctx, selection);
+  };
+  await withoutRefusedMethods();
+  // Issue #3309 — an order placed from a quote is paid by the payer the quote names: the page takes
+  // it and offers no other. One that cannot pay is said by the review, which blocks the order.
+  const quotePayer = preview.kind === 'ready' ? preview.totals.quotePayer ?? null : null;
+  const quotePayerId = quotePayer?.refusal === null ? quotePayer.payerOrganizationId : null;
+  if (quotePayerId !== null && quotePayerId !== selection.payerOrganizationId) {
+    const named = payers.find((payer) => payer.payerOrganizationId === quotePayerId);
+    if (named) {
+      initialPaymentMethods = filterPaymentMethodsForApplePaySupport(methodsByPayer[quotePayerId] ?? [], false);
+      selection.payerOrganizationId = quotePayerId;
+      selection.paymentMethodId = preselectedId(initialPaymentMethods, null);
+      selection.billingAddressId = named.billingAddresses[0]?.id ?? '';
+      preview = await readCheckoutPreview(session, ctx, selection);
+      await withoutRefusedMethods();
+    }
   }
+  const keepsQuotePayer = quotePayer?.refusal === null && (quotePayerId ?? '') === selection.payerOrganizationId;
   const side = amountSide(priceDisplay === null || priceDisplay === PRICING_UNAVAILABLE ? null : priceDisplay.displayMode);
 
   return (
@@ -337,7 +356,12 @@ export default async function CheckoutPage(_props: {
       {/* Issue #1250 — the coupon form sits after the checkout form, not inside it. */}
       <CouponScope action={couponAction}>
         <CheckoutForm action={submitAction} className="b2b-auth__form">
-          <CheckoutPayerScope payers={payers} initialPayerId={initialPayerId} fixed={fixedPayerId !== null}>
+          <CheckoutPayerScope
+            // While the quote's payer cannot pay, no other is offered: the review says what stops the order.
+            payers={quotePayer?.refusal && !fixedPayerId ? [] : payers}
+            initialPayerId={selection.payerOrganizationId || null}
+            fixedBy={fixedPayerId ? 'cart' : keepsQuotePayer ? 'quote' : null}
+          >
           {restored?.unavailable.payer ? (
             <p role="status" className="b2b-auth__hint">
               {format(tr('commerce.checkout.draft.payerGone'), { name: restored.unavailable.payer })}
