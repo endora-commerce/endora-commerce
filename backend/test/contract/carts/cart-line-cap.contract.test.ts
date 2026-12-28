@@ -1,4 +1,4 @@
-import { CartItem } from '../../helpers/package-entities.js';
+import { Cart, CartItem } from '../../helpers/package-entities.js';
 import { randomUUID } from 'crypto';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -71,5 +71,23 @@ describe('POST /api/v1/cart/items — 200-line cap', () => {
     expect(overflow.statusCode).toBe(422);
     const body = overflow.json() as { error: { code: string } };
     expect(body.error.code).toBe('CART_LINE_CAP_EXCEEDED');
+  });
+
+  it('refuses a batch of more lines than a cart holds before it reads any of them, and starts no basket', async () => {
+    const carts = async (): Promise<number> => h.em().count(Cart, {});
+    const before = await carts();
+    // No such products: a line that was looked up would answer that instead.
+    const batch = (count: number) =>
+      h.app.inject({
+        method: 'POST',
+        url: '/api/v1/cart/items/batch',
+        payload: { lines: Array.from({ length: count }, () => ({ productId: randomUUID(), quantity: 1 })) },
+      });
+    const over = await batch(201);
+    expect(over.statusCode, over.body).toBe(422);
+    expect((over.json() as { error: unknown }).error).toMatchObject({ code: 'CART_LINE_CAP_EXCEEDED', details: { maximum: 200 } });
+    expect(over.cookies).toEqual([]);
+    expect(await carts()).toBe(before);
+    expect(((await batch(200)).json() as { error: { code: string } }).error.code).not.toBe('CART_LINE_CAP_EXCEEDED');
   });
 });

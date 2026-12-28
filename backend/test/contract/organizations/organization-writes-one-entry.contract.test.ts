@@ -366,7 +366,7 @@ describe('organizations writes — one Command entry each (#2470)', () => {
       expect(entry!.objectType).toBe('organization');
       expect(entry!.actorAdminUserId).not.toBeNull();
       expect(entry!.stateBefore ?? null).toBeNull();
-      expect(entry!.stateAfter).toEqual({ provider: 'mf_pl', outcome: 'validated', appliedAutoFill: true });
+      expect(entry!.stateAfter).toEqual({ provider: 'mf_pl', outcome: 'validated', appliedAutoFill: true, changedFields: ['legalName'] });
       expectNoAuditValues(entries, [org.taxId!, 'Test Legal Co']);
     });
 

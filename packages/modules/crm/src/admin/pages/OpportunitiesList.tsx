@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
+import { StallBadge } from '../components/StallBadge.js';
+import { OverdueBadge } from '../components/OverdueBadge.js';
 import { OpportunityLink } from '../components/OpportunityLink.js';
-import { CircleDollarSign, Plus } from 'lucide-react';
+import { CircleDollarSign, Hourglass, Plus, Settings2 } from 'lucide-react';
 import {
   opportunityBoardCustomFieldRef,
   type CustomFieldFilters,
@@ -64,11 +66,13 @@ import {
   workflowStatusLabel,
 } from '../lib/labels.js';
 import {
+  OPPORTUNITIES_PATH,
   OPPORTUNITY_LIST_SORTS,
   readListFilters,
   readListSort,
   withListFilters,
   withListSort,
+  withOpportunityView,
   withoutOpportunityFilters,
   type ListFilters,
   type OpportunityListSort,
@@ -137,21 +141,41 @@ const PAGE_SIZES = pageSizesUpTo(MAX_PAGE_LIMIT);
  * shared filters over, a filtered list can be reloaded and sent on, and the
  * page restarts from its first page whenever the address changes.
  */
-export function OpportunitiesList(): ReactNode {
+export interface OpportunitiesListProps {
+  /**
+   * `specs/224-crm-stalled-opportunities/` — the stalled route: only stalled Opportunities, under
+   * the heading *Stalled opportunities*. *Stalled only* is the route, not a filter: an *All
+   * opportunities* link stands in place of the toggle, *Clear filters* leaves it, a saved view
+   * keeps it, and the empty list says either that nothing is stalled or that no open status has
+   * an alert threshold. Switching to the board leads to the Opportunities page with the toggle
+   * carried in its address.
+   */
+  stalledOnly?: boolean;
+}
+
+export function OpportunitiesList(props: OpportunitiesListProps = {}): ReactNode {
+  const { stalledOnly = false } = props;
   const t = useTranslation('crm');
+  const navigate = useNavigate();
   /** Where focus returns after *Clear filters* in the empty state (WCAG 2.4.3). */
   const searchRef = useRef<HTMLInputElement>(null);
   const tCore = useTranslation('core');
   const { language } = useAppLanguage();
   const { hasPermission } = useAuth();
   const canWrite = hasPermission('crm:write');
+  const canConfigure = hasPermission('crm:configure');
   const { pageSize, setPageSize } = usePageSizePreference('crm-opportunities');
 
   const { address, params: addressParams, update, setView } = useOpportunityAddress();
   const filters = useMemo<Filters>(() => {
     const read = readListFilters(addressParams);
-    return { ...read.shared, state: read.state, statusCode: read.statusCode };
-  }, [addressParams]);
+    return {
+      ...read.shared,
+      ...(stalledOnly ? { stalled: true } : {}),
+      state: read.state,
+      statusCode: read.statusCode,
+    };
+  }, [addressParams, stalledOnly]);
   const sort = readListSort(addressParams);
   const customFilters = useMemo<CustomFieldFilters>(
     () => readCustomFieldFilterParams(addressParams),
@@ -174,6 +198,8 @@ export function OpportunitiesList(): ReactNode {
   /** A failure to read the saved views (issue #1734); the control's dialogs keep their own. */
   const [viewsError, setViewsError] = useState<string | null>(null);
   const [statuses, setStatuses] = useState<OpportunityWorkflowStatus[]>([]);
+  /** Where the workflow's read stands: an unread one says nothing about thresholds. */
+  const [workflowRead, setWorkflowRead] = useState<'pending' | 'read' | 'failed'>('pending');
   const sequence = useRef(0);
   /** The key of a custom-field filter the server refused, until it is removed. */
   const [refusedKey, setRefusedKey] = useState<string | null>(null);
@@ -229,10 +255,14 @@ export function OpportunitiesList(): ReactNode {
     crmApi
       .getWorkflow()
       .then((workflow) => {
-        if (alive) setStatuses([...workflow.statuses].sort((a, b) => a.weight - b.weight));
+        if (!alive) return;
+        setStatuses([...workflow.statuses].sort((a, b) => a.weight - b.weight));
+        setWorkflowRead('read');
       })
       .catch(() => {
-        if (alive) setStatuses([]);
+        if (!alive) return;
+        setStatuses([]);
+        setWorkflowRead('failed');
       });
     return (): void => {
       alive = false;
@@ -301,8 +331,22 @@ export function OpportunitiesList(): ReactNode {
 
   const refusedName = refusedKey === null ? '' : customFieldDisplayName(customFields, refusedKey, language);
 
+  // On the stalled route *Stalled only* is the route, not a filter the operator set: it neither
+  // makes the list "filtered" nor is cleared by *Clear filters*.
   const filtered =
-    hasFilters(filters) || search.trim() !== '' || Object.keys(customFilters).length > 0;
+    hasFilters(stalledOnly ? { ...filters, stalled: false } : filters) ||
+    search.trim() !== '' ||
+    Object.keys(customFilters).length > 0;
+  /** No open status has an alert threshold, so nothing can stall (known only once the workflow is read). */
+  const noThreshold =
+    workflowRead === 'read' && !statuses.some((status) => status.kind === 'open' && (status.stallThresholdDays ?? null) !== null);
+  /** The whole list, every filter but the route's own kept. */
+  const allOpportunitiesHref = useMemo(() => {
+    const next = new URLSearchParams(addressParams);
+    next.delete('stalled');
+    const query = next.toString();
+    return query === '' ? OPPORTUNITIES_PATH : `${OPPORTUNITIES_PATH}?${query}`;
+  }, [addressParams]);
 
   const columns: ResponsiveColumn<OpportunitySummary>[] = [
     {
@@ -343,9 +387,13 @@ export function OpportunitiesList(): ReactNode {
       id: 'status',
       header: t('opportunity.list.col.status'),
       render: (row) => (
-        <Badge className="font-medium" style={statusBadgeStyle(row.status.color)}>
-          {row.status.name}
-        </Badge>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Badge className="font-medium" style={statusBadgeStyle(row.status.color)}>
+            {row.status.name}
+          </Badge>
+          {row.stall ? <StallBadge mark={row.stall} statusName={row.status.name} size="besideStatus" /> : null}
+          {row.overdue && row.expectedCloseDate ? <OverdueBadge expectedCloseDate={row.expectedCloseDate} /> : null}
+        </div>
       ),
     },
     {
@@ -390,6 +438,33 @@ export function OpportunitiesList(): ReactNode {
       onClearFilters={clear}
       focusAfterClear={searchRef}
     />
+  ) : stalledOnly ? (
+    // Until the workflow is read, which of the two it is is not known: say neither yet.
+    workflowRead === 'pending' ? null : noThreshold ? (
+      // Nothing can stall yet: say where a threshold is set, and lead there whoever may set one.
+      <EmptyState
+        icon={<Hourglass size={20} />}
+        title={t('opportunity.stalled.empty.noThresholdTitle')}
+        description={t('opportunity.stalled.empty.noThresholdBody')}
+        action={
+          canConfigure ? (
+            <Button variant="outline" className="min-h-11 sm:min-h-9" asChild>
+              <Link to="/crm/workflow">
+                <Settings2 aria-hidden="true" />
+                {t('opportunity.stalled.empty.noThresholdAction')}
+              </Link>
+            </Button>
+          ) : null
+        }
+      />
+    ) : (
+      // A good outcome, not a dead end: nothing to do, so no button.
+      <EmptyState
+        icon={<Hourglass size={20} />}
+        title={t('opportunity.stalled.empty.title')}
+        description={t('opportunity.stalled.empty.body')}
+      />
+    )
   ) : (
     <EmptyState
       icon={<CircleDollarSign size={20} />}
@@ -418,13 +493,24 @@ export function OpportunitiesList(): ReactNode {
 
   return (
     <ListPage
-      title={t('opportunity.list.title')}
+      title={stalledOnly ? t('opportunity.stalled.title') : t('opportunity.list.title')}
       actions={
         <>
-          <ViewModeToggle mode="list" onChange={setView} />
+          <ViewModeToggle
+            mode="list"
+            onChange={
+              stalledOnly
+                ? (view): void => {
+                    const next = withOpportunityView(addressParams, view);
+                    next.set('stalled', 'true');
+                    navigate(`${OPPORTUNITIES_PATH}?${next.toString()}`);
+                  }
+                : setView
+            }
+          />
           {/* With nothing listed the empty state carries the one action; two
               filled buttons for the same thing would compete. */}
-          {canWrite && (rows.length > 0 || filtered || !loaded) ? newOpportunity : null}
+          {canWrite && !stalledOnly && (rows.length > 0 || filtered || !loaded) ? newOpportunity : null}
         </>
       }
       toolbar={
@@ -484,6 +570,7 @@ export function OpportunitiesList(): ReactNode {
                   onChange={change}
                   only={LIST_PRIMARY_FILTERS}
                   placement="toolbar"
+                  {...(stalledOnly ? { allOpportunitiesHref } : {})}
                 />
               </>
             }
@@ -504,7 +591,11 @@ export function OpportunitiesList(): ReactNode {
                     </option>
                   ))}
                 </Select>
-                <OpportunitySavedViews onError={setViewsError} onApply={(): void => setRefusedKey(null)} />
+                <OpportunitySavedViews
+                  onError={setViewsError}
+                  onApply={(): void => setRefusedKey(null)}
+                  stalledOnly={stalledOnly}
+                />
               </>
             }
             moreFilters={

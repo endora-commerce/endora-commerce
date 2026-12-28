@@ -33,7 +33,7 @@
  * No entity class leaves by this door, type-only included (D-168).
  */
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type { CartCustomerContext, CartRecord, CartWithItems } from '@endora-commerce/contracts';
+import type { CartApprovalStatus, CartCustomerContext, CartRecord, CartWithItems } from '@endora-commerce/contracts';
 export type CartLinePriceDrift = import('@endora-commerce/contracts').CartLinePriceDrift;
 
 /**
@@ -189,8 +189,9 @@ export interface CartPlacementApplyPort {
    *
    * "Approved as it stands": the basket is `approved` **and** its lines
    * (product, variant, quantity, unit price) and its payer are those the
-   * approval covered. An `approved` basket whose contents moved is judged as
-   * one that was never approved. That needs the basket's id, which
+   * approval covered, **and** its coupon still counts. An `approved` basket
+   * whose contents moved, or whose coupon expired, is judged as one that was
+   * never approved. That needs the basket's id, which
    * `readActiveForPlacement`'s record carries; an `approved` basket named
    * without one cannot be matched to its approval and is judged the same way.
    * Pass `em` — the transaction the basket was read on — so the comparison
@@ -211,4 +212,13 @@ export interface CartPlacementApplyPort {
     },
     em?: EntityManager,
   ): Promise<boolean>;
+  /**
+   * Take a coupon that no longer counts off the basket, on this module's **own**
+   * `EntityManager`, and send a basket in approval back one step — for the
+   * caller whose placement {@link awaitsApproval} refused, after that
+   * transaction rolled back, so the approver has the basket again and the buyer
+   * is told why. Answers the approval state it left, or `null` when the basket
+   * has no such coupon.
+   */
+  dropUnusableCoupon(input: { cartId: string }): Promise<{ approvalStatus: CartApprovalStatus } | null>;
 }

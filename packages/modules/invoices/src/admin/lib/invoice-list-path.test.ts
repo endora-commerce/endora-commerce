@@ -26,8 +26,8 @@ describe('invoiceListPath (issue #1120)', () => {
     const query = new URLSearchParams(
       invoiceListPath({ ...NO_INVOICE_FILTERS, issuedFrom: '2026-11-01', issuedTo: '2026-11-13' }).split('?')[1],
     );
-    expect(query.get('filter[issuedFrom]')).toBe('2026-11-01T00:00:00.000Z');
-    expect(query.get('filter[issuedTo]')).toBe('2026-11-13T23:59:59.999Z');
+    expect(query.get('filter[issuedFrom]')).toBe('2026-11-01');
+    expect(query.get('filter[issuedTo]')).toBe('2026-11-13');
   });
 
   it('carries the organization the invoices bill (`specs/182-related-payers/` RP-17 e)', () => {

@@ -29,7 +29,7 @@ export interface RefundClaimInput {
   /** This key's record, if the key was seen before. */
   record: RefundRecordView | null;
   /** The payment's records under every other key. */
-  others: ReadonlyArray<{ amount: string; state: RefundRecordState }>;
+  others: ReadonlyArray<RefundRecordView>;
 }
 
 export type RefundClaimDecision =
@@ -40,7 +40,12 @@ export type RefundClaimDecision =
   /** A claim whose outcome is unknown: call the gateway again with the same key, uncapped. */
   | { kind: 'resume' }
   /** More than the payment can still refund; refused. */
-  | { kind: 'exceeds'; maximum: string }
+  | {
+      kind: 'exceeds';
+      maximum: string;
+      /** It would fit if the refunds nothing confirms had not been made (issue #3419). */
+      heldByUnconfirmed: boolean;
+    }
   /** Within the remainder: claim it and call the gateway. */
   | { kind: 'claim' };
 
@@ -102,25 +107,30 @@ const issuedTotal = (records: RefundEvidence['others']): string =>
   moneySum(records.filter((r) => r.state === 'issued').map((r) => r.amount));
 const notBelowZero = (amount: string): string => (compareDecimals(amount, 0) < 0 ? '0.00' : amount);
 
-/** The states that hold money against the payment: refunded, or possibly being refunded. */
-const COMMITTED: ReadonlySet<RefundRecordState> = new Set(['issued', 'pending']);
+/**
+ * Whether a refund holds money against the payment: made, or possibly made. A
+ * failure an older version stored without the gateway's word that nothing moved
+ * is the second (issue #3419): it counts until somebody confirms the outcome.
+ */
+const holdsMoney = (record: Pick<RefundRecordView, 'state' | 'result'>): boolean =>
+  record.state === 'issued' || isUnconfirmed(record);
 
 /**
- * `amount − max(refundedAmount, Σ other issued and pending records)`, never
+ * `amount − max(refundedAmount, Σ other issued and unconfirmed records)`, never
  * below zero.
  *
  * The maximum, not the sum: `refundedAmount` is the gateway's cumulative total
  * and already contains every refund it has reported — the records' included,
  * once the webhook has arrived. Before the webhook the records are the larger
  * figure; a refund made outside the platform (the gateway's dashboard) is only
- * in `refundedAmount`. A `failed` record moved no money, and a `pending_manual`
- * one is a refund the gateway did not make.
+ * in `refundedAmount`. A record confirmed as not made moved no money, and a
+ * `pending_manual` one is a refund the gateway did not make.
  */
 export function refundableRemainder(
   payment: { amount: string; refundedAmount: string },
-  others: ReadonlyArray<{ amount: string; state: RefundRecordState }>,
+  others: ReadonlyArray<RefundRecordView>,
 ): string {
-  const claimed = moneySum(others.filter((r) => COMMITTED.has(r.state)).map((r) => r.amount));
+  const claimed = moneySum(others.filter(holdsMoney).map((r) => r.amount));
   const spent = compareDecimals(claimed, payment.refundedAmount) > 0 ? claimed : payment.refundedAmount;
   const remainder = moneyDifference(payment.amount, spent);
   return notBelowZero(remainder);
@@ -139,6 +149,9 @@ export function decideRefundClaim(input: RefundClaimInput): RefundClaimDecision 
   // like a first request, at whatever amount it now asks for.
   if (!input.payment) return { kind: 'claim' };
   const maximum = refundableRemainder(input.payment, input.others);
-  if (compareDecimals(input.requested, maximum) > 0) return { kind: 'exceeds', maximum };
+  if (compareDecimals(input.requested, maximum) > 0) {
+    const confirmed = refundableRemainder(input.payment, input.others.filter((r) => !isUnconfirmed(r)));
+    return { kind: 'exceeds', maximum, heldByUnconfirmed: compareDecimals(input.requested, confirmed) <= 0 };
+  }
   return { kind: 'claim' };
 }
