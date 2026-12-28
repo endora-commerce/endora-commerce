@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderToString } from 'react-dom/server';
 import type { RfqSection, RfqSectionList, RfqSummary } from '../../lib/api/rfq';
 import { tForLocale } from '../../lib/i18n/messages';
@@ -7,7 +7,7 @@ import { tForLocale } from '../../lib/i18n/messages';
  * `specs/225-quote-decline-reasons/` (FR-038, US3 #6) — the account quote list in two sections,
  * *Current* at `/quote-requests` and *Closed* at `/quote-requests/closed`: current first, both
  * counts on the navigation, the open section marked for assistive technology, and an empty
- * sentence of each section's own.
+ * sentence of each section's own. The API module is the real one, so the request is under test too.
  */
 function summary(id: string, status: RfqSummary['status']): RfqSummary {
   return {
@@ -30,13 +30,20 @@ function summary(id: string, status: RfqSummary['status']): RfqSummary {
 }
 
 let sections: Record<RfqSection, RfqSectionList>;
+let session: string | null;
 
-vi.mock('../../lib/session', () => ({ getSessionCookie: async () => 'session-cookie' }));
-vi.mock('../../lib/server-context', () => ({ getServerContext: async () => ({ locale: 'pl' }) }));
-vi.mock('../../lib/api/rfq', async () => {
-  const actual = await vi.importActual<typeof import('../../lib/api/rfq')>('../../lib/api/rfq');
-  return { ...actual, listRfqSection: async (_session: string, section: RfqSection) => sections[section] };
-});
+vi.mock('../../lib/session', () => ({ getSessionCookie: async () => session }));
+vi.mock('../../lib/server-context', () => ({ getServerContext: async () => ({ locale: 'pl-PL' }) }));
+vi.mock('../../lib/i18n/navigation', () => ({
+  localeRedirect: async (to: string) => { throw new Error(`redirect ${to}`); },
+}));
+
+/** The API: a section answers its rows and the counts; without one, every quote and no counts. */
+function answer(url: string): RfqSectionList {
+  const section = new URL(url).searchParams.get('section');
+  if (section === 'current' || section === 'closed') return sections[section];
+  return { data: [...sections.current.data, ...sections.closed.data] };
+}
 
 async function render(section: RfqSection): Promise<string> {
   const page =
@@ -56,10 +63,12 @@ function sectionLinks(html: string): Array<{ href: string; current: boolean; tex
   }));
 }
 
-const t = tForLocale('pl');
+const t = tForLocale('pl-PL');
 
 describe('account quote-request list — Current and Closed sections (FR-038)', () => {
   beforeEach(() => {
+    session = 'session-cookie';
+    vi.stubGlobal('fetch', async (url: string) => Response.json(answer(url)));
     sections = {
       current: { data: [summary('c1', 'Pending'), summary('c2', 'Completed')], counts: { current: 2, closed: 3 } },
       closed: {
@@ -68,6 +77,7 @@ describe('account quote-request list — Current and Closed sections (FR-038)', 
       },
     };
   });
+  afterEach(() => vi.unstubAllGlobals());
 
   it('opens on the current quotes: current link first and marked, both counts shown, only current rows listed', async () => {
     const html = await render('current');
@@ -104,5 +114,18 @@ describe('account quote-request list — Current and Closed sections (FR-038)', 
     expect(html).toContain(t('account.quoteRequests.emptyClosed'));
     expect(html).not.toContain(t('account.quoteRequests.emptyCurrent'));
     expect(html).not.toContain('<table');
+  });
+
+  it('returns to the section that was asked for after signing in', async () => {
+    session = null;
+    await expect(render('closed')).rejects.toThrow('redirect /login?next=/quote-requests/closed');
+  });
+
+  it('shows one list without sections while the backend is an older one, which ignores the parameter', async () => {
+    vi.stubGlobal('fetch', async (url: string) => Response.json(answer(url.split('?')[0]!)));
+    const html = await render('current');
+    expect(html).toContain('RFQ-c1');
+    expect(html).toContain('RFQ-x1');
+    expect(sectionLinks(html)).toEqual([]);
   });
 });

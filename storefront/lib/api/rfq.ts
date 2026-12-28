@@ -226,7 +226,8 @@ export type RfqSection = CustomerQuoteRequestSection;
 
 export interface RfqSectionList {
   data: RfqSummary[];
-  counts: CustomerQuoteRequestSectionCounts;
+  /** Absent on an older backend, which ignores the section and answers every quote. */
+  counts?: CustomerQuoteRequestSectionCounts;
 }
 
 /**
@@ -239,12 +240,11 @@ export async function listRfqSection(
   section: RfqSection,
   ctx: RequestContext = {},
 ): Promise<RfqSectionList> {
-  const { data, counts } = await apiGetAuthedEnvelope<RfqSectionList>({
+  return await apiGetAuthedEnvelope<RfqSectionList>({
     path: `/api/v1/quote-requests?section=${section}`,
     sessionCookie,
     ctx,
   });
-  return { data, counts };
 }
 
 export async function getRfqById(sessionCookie: string, id: string): Promise<RfqDetail> {

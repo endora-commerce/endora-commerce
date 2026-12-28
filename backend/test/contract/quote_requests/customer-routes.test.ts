@@ -7,7 +7,7 @@ import {
 import { SEED_PRODUCT_101_ID, SEED_PRODUCT_102_ID } from '../../helpers/seed-catalog.js';
 import { seedCustomFieldAudienceCases } from '../../helpers/custom-field-audience.js';
 import { adminUserIdKeys, deepStrict, disagreements, keyPaths } from '../../helpers/strict-schema.js';
-import { quoteRequestSchema } from '@endora-commerce/contracts';
+import { customerQuoteRequestListResponseSchema, quoteRequestSchema } from '@endora-commerce/contracts';
 import { TEST_ADMIN_ID } from '../../helpers/test-actors.js';
 import { seedCartOrganization, type CartFixtureOrganization } from '../../helpers/cart-approval-roles.js';
 import { markUnsharedForTest } from '../../helpers/quote-request-share.js';
@@ -561,7 +561,7 @@ describe('Customer Quote Requests routes (US1)', () => {
       h.app.inject({ method: 'GET', url: `/api/v1/quote-requests${query}`, cookies: { b2b_session: cookie } });
 
     beforeAll(async () => {
-      org = await seedCartOrganization(h, { label: '225 sections', members: { Buyer: 'member', Colleague: 'member' }, channels: ['default'] });
+      org = await seedCartOrganization(h, { label: '225 sections', members: { Buyer: 'member', Colleague: 'member', Administrator: 'administrator' }, channels: ['default'] });
       const buyer = org.actors.Buyer!.cookie;
       for (const status of STATUSES) statusById.set(await raiseAs(buyer, status), status);
       // Would be counted as current if the counts read past the sharing rule.
@@ -582,6 +582,8 @@ describe('Customer Quote Requests routes (US1)', () => {
         const expected = all.data.filter((row) => CLOSED.has(row.status) === (section === 'closed')).map((row) => row.id);
         expect(body.data.map((row) => row.id)).toEqual(expected);
         expect(body.counts).toEqual({ current: 4, closed: 3 });
+        // The published reply schema describes what is sent.
+        customerQuoteRequestListResponseSchema.parse(body);
       }
       expect(new Map(all.data.map((row) => [row.id, row.status]))).toEqual(statusById);
     });
@@ -592,6 +594,15 @@ describe('Customer Quote Requests routes (US1)', () => {
       const body = res.json() as Listed;
       expect(body.data.map((row) => row.id)).toEqual([colleagueQuoteId]);
       expect(body.counts).toEqual({ current: 0, closed: 1 });
+    });
+
+    it("lists and counts every member's shared quotes for an administrator of the Organization", async () => {
+      const res = await list(org.actors.Administrator!.cookie, '?section=closed');
+      expect(res.statusCode, res.body).toBe(200);
+      const body = res.json() as Listed;
+      expect(body.data.map((row) => row.id)).toContain(colleagueQuoteId);
+      expect(body.data).toHaveLength(4);
+      expect(body.counts).toEqual({ current: 4, closed: 4 });
     });
 
     it('answers without a section exactly as before: every visible quote, closed ones included, and no counts', async () => {

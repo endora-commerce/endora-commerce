@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { listRfqSection, type RfqSection, type RfqStatus, type RfqSummary } from '../../lib/api/rfq';
+import { RFQ_SECTION_HREF } from '../../lib/quote-requests/sections';
 import { getSessionCookie } from '../../lib/session';
 import { getServerContext } from '../../lib/server-context';
 import { amountLabel } from '../../lib/i18n/amount-label';
@@ -13,11 +14,6 @@ import { quoteRequestStatusLabel } from '../../lib/account/labels';
 import { TableScroll } from '../TableScroll';
 import { formatDay } from '../../lib/i18n/moment';
 
-const SECTION_HREF: Record<RfqSection, string> = {
-  current: '/quote-requests',
-  closed: '/quote-requests/closed',
-};
-
 /**
  * Customer Quote Requests list (feature 008 / T033), one section of it
  * (`specs/225-quote-decline-reasons/`, FR-038): *Current* at `/quote-requests`, *Closed* — every
@@ -29,7 +25,8 @@ const SECTION_HREF: Record<RfqSection, string> = {
  * shared and opened from history, and the open one carries `aria-current="page"`. Current comes
  * first, because those are the quotes a buyer still acts on (Serial Position); each link says how
  * many quotes are behind it, so an empty section is never a surprise (Visibility of System Status).
- * No pager, as before the sections (research R-12).
+ * No pager, as before the sections (research R-12). An older backend knows no sections: it answers
+ * every quote and no counts, and the page is then the one list it was, without the navigation.
  *
  * `RfqSummary.expiresAt` has been on the wire since feature 008 and was
  * rendered by nothing; !1137 turned it into a rule the buyer is refused by. It
@@ -42,7 +39,7 @@ const SECTION_HREF: Record<RfqSection, string> = {
  */
 export async function quoteRequestListPage(section: RfqSection): Promise<ReactNode> {
   const session = await getSessionCookie();
-  if (!session) return await localeRedirect(`/login?next=${SECTION_HREF[section]}`);
+  if (!session) return await localeRedirect(`/login?next=${RFQ_SECTION_HREF[section]}`);
   const { locale, timeZone } = await getServerContext();
   const { data: rfqs, counts } = await listRfqSection(session, section, { locale });
   const t = tForLocale(locale);
@@ -52,7 +49,7 @@ export async function quoteRequestListPage(section: RfqSection): Promise<ReactNo
   const empty =
     section === 'closed'
       ? t('account.quoteRequests.emptyClosed')
-      : counts.closed > 0
+      : counts && counts.closed > 0
         ? t('account.quoteRequests.emptyCurrent')
         : t('account.quoteRequests.empty');
 
@@ -72,18 +69,20 @@ export async function quoteRequestListPage(section: RfqSection): Promise<ReactNo
         </LocalizedLink>
       </div>
 
-      <nav aria-label={t('account.quoteRequests.sections')} className="mb-4 flex flex-wrap gap-2 text-[13px]">
-        {(['current', 'closed'] as const).map((key) => (
-          <LocalizedLink
-            key={key}
-            href={SECTION_HREF[key]}
-            aria-current={key === section ? 'page' : undefined}
-            className={`btn btn--sm min-h-touch ${key === section ? 'btn--outline' : 'btn--ghost'}`}
-          >
-            {format(t(`account.quoteRequests.section.${key}`), { count: String(counts[key]) })}
-          </LocalizedLink>
-        ))}
-      </nav>
+      {counts ? (
+        <nav aria-label={t('account.quoteRequests.sections')} className="mb-4 flex flex-wrap gap-2 text-[13px]">
+          {(['current', 'closed'] as const).map((key) => (
+            <LocalizedLink
+              key={key}
+              href={RFQ_SECTION_HREF[key]}
+              aria-current={key === section ? 'page' : undefined}
+              className={`btn btn--sm min-h-touch ${key === section ? 'btn--outline border-fg font-semibold text-fg' : 'btn--ghost'}`}
+            >
+              {format(t(`account.quoteRequests.section.${key}`), { count: String(counts[key]) })}
+            </LocalizedLink>
+          ))}
+        </nav>
+      ) : null}
 
       {rfqs.length === 0 ? (
         <p className="muted">{empty}</p>

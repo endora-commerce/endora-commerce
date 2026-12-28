@@ -153,7 +153,7 @@ describe('account quote-request detail — the shop language (issue #85)', () =>
   it('renders the detail in English', async () => {
     locale = 'en-US';
     const text = await renderDetail();
-    expect(text).toContain('← All quote requests');
+    expect(text).toContain('← Quote requests');
     expect(text).toContain('Quote request #RFQ-0001');
     expect(text).toContain('Approved');
     expect(text).toContain('Notes: Deliver on Monday');
@@ -170,7 +170,7 @@ describe('account quote-request detail — the shop language (issue #85)', () =>
   it('renders the detail in Polish', async () => {
     locale = 'pl-PL';
     const text = await renderDetail();
-    expect(text).toContain('← Lista zapytań');
+    expect(text).toContain('← Zapytania ofertowe');
     expect(text).toContain('Zapytanie #RFQ-0001');
     expect(text).toContain('Zatwierdzone');
     expect(text).toContain('Uwagi: Deliver on Monday');
