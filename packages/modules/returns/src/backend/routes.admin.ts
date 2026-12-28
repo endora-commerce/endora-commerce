@@ -9,6 +9,7 @@ import {
   createReturnSavedViewRequestSchema,
   createReturnShipmentRequestSchema,
   recordAlternativeConsentRequestSchema,
+  recordRefundAccountRequestSchema,
   returnDeliveryMethodCreateSchema,
   returnDeliveryMethodUpdateSchema,
   returnReasonCreateSchema,
@@ -17,6 +18,7 @@ import {
   returnStatusUpdateSchema,
   returnTransitionsSetSchema,
   closedCaseRefundStatementRequestSchema,
+  refundPayoutRequestSchema,
   settlementRequestSchema,
   setDeliveryRefusedRequestSchema,
   updateReturnSavedViewRequestSchema,
@@ -32,7 +34,9 @@ import type { ReturnCaseService } from './services/return-case-service.js';
 import type { ReturnAuthorizationService } from './services/return-authorization-service.js';
 import type { ReturnCommentService } from './services/return-comment-service.js';
 import type { ClosedCaseRefundService } from './services/closed-case-refund-service.js';
+import type { ReturnRefundPayoutService } from './services/return-refund-payout-service.js';
 import type { ReturnSettlementService } from './services/return-settlement-service.js';
+import type { ReturnRefundAccountService } from './services/return-refund-account-service.js';
 import type { ReturnConsentService } from './services/return-consent-service.js';
 import type { ReturnDeliveryRefusedService } from './services/return-delivery-refused-service.js';
 import type { ReturnCorrectiveInvoiceService } from './services/return-corrective-invoice-service.js';
@@ -63,7 +67,9 @@ export interface ReturnsAdminRoutesDeps {
   settlementService: ReturnSettlementService;
   /** Issue #3419 — the unconfirmed refund of a case that has ended. */
   closedCaseRefundService: ClosedCaseRefundService;
+  refundPayoutService: ReturnRefundPayoutService;
   consentService: ReturnConsentService;
+  refundAccountService: ReturnRefundAccountService;
   /** Issue #2787 — the refused-parcel mark, Command `return_case.delivery_refused.set`. */
   deliveryRefusedService: ReturnDeliveryRefusedService;
   /** Issue #2754 — the operator's *Issue corrective invoice* on a complaint whose correction waits or failed. */
@@ -103,6 +109,7 @@ export async function registerReturnsAdminRoutes(
     settlementService,
     closedCaseRefundService,
     consentService,
+    refundAccountService,
     deliveryRefusedService,
     correctiveInvoiceService,
     deliveryMethodService,
@@ -439,6 +446,16 @@ export async function registerReturnsAdminRoutes(
     }),
   );
 
+  // Issue #905 — an operator confirms that they sent the refund's money, or takes
+  // that back. The Command `return_case.refund_payout.record`.
+  app.put<{ Params: { id: string } }>(
+    '/api/v1/admin/returns/:id/refund-payout',
+    { preHandler: requireAdmin('returns:write'), schema: { body: refundPayoutRequestSchema } },
+    async (request) => ({
+      data: await deps.refundPayoutService.record(request.params.id, refundPayoutRequestSchema.parse(request.body).paidOut),
+    }),
+  );
+
   // Issue #2754 — a complaint's correction that waits for the order's first
   // VAT invoice, failed after it, or was left `not_due` by 0.115.0: issued
   // through the Command `return_case.corrective_invoice.record`. An issued one
@@ -494,6 +511,36 @@ export async function registerReturnsAdminRoutes(
     { preHandler: requireAdmin('returns:write') },
     async (request) => {
       await consentService.revoke(request.params.id);
+      return { data: await caseService.getByIdForAdmin(request.params.id) };
+    },
+  );
+
+  // --- The account a consumer's refund goes to (issue #905) ------------------
+  // The case detail shows the number masked. The whole one is read here, by those who settle, and
+  // each read leaves an audit entry.
+  const REFUND_ACCOUNT = '/api/v1/admin/returns/:id/refund-account';
+  app.get<{ Params: { id: string } }>(
+    REFUND_ACCOUNT,
+    { preHandler: requireAdmin('returns:write') },
+    async (request, reply) => {
+      const data = await refundAccountService.read(request.params.id);
+      reply.header('cache-control', 'no-store');
+      return { data };
+    },
+  );
+  app.put<{ Params: { id: string } }>(
+    REFUND_ACCOUNT,
+    { preHandler: requireAdmin('returns:write'), schema: { body: recordRefundAccountRequestSchema } },
+    async (request) => {
+      await refundAccountService.record(request.params.id, recordRefundAccountRequestSchema.parse(request.body));
+      return { data: await caseService.getByIdForAdmin(request.params.id) };
+    },
+  );
+  app.delete<{ Params: { id: string } }>(
+    REFUND_ACCOUNT,
+    { preHandler: requireAdmin('returns:write') },
+    async (request) => {
+      await refundAccountService.clear(request.params.id);
       return { data: await caseService.getByIdForAdmin(request.params.id) };
     },
   );

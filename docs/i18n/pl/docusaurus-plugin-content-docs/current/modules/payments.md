@@ -209,6 +209,11 @@ czekał na ręczną wypłatę, nie miał zapisu albo nie został wykonany, liczy
 nikt nie wypłaci go drugi raz, a kwota pomniejsza to, co z płatności można jeszcze zwrócić.
 Oświadczenie nie jest przyjmowane, dopóki bramka mogła ten zwrot wykonać.
 
+`paymentRefundRouteReadPort` podaje, jak można zwrócić płatność za zamówienie, więc odstąpienie
+konsumenta prosi o numer rachunku tylko wtedy, gdy zwrot go potrzebuje: tą samą drogą (bramka, która
+obsługuje zwroty, także wyłączona, albo limit kredytowy), przelewem albo wcale tą drogą (płatność za
+pobraniem, bramka bez zwrotów).
+
 Do niczego z tego nie jest potrzebny moduł bramki. Gdy jest wyłączony lub odinstalowany, zwrot już
 wykonany nadal jest odczytywany z zapisu. Oczekujący zwrot odinstalowanej bramki pozostaje oczekujący i nie
 trafia do rozliczenia ręcznego, gdzie można by go wypłacić drugi raz.
