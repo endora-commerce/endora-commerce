@@ -21,6 +21,7 @@ import { orgCartOrderHref } from '../../../../../lib/account/org-cart-order';
 import { isRecordId } from '../../../../../lib/record-id';
 import { approveCartAction, rejectCartAction } from './actions';
 import { TableScroll } from '../../../../../components/TableScroll';
+import { formatDayAndTime } from '../../../../../lib/i18n/moment';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
@@ -57,7 +58,7 @@ export default async function OrganizationCartPage({
   const me = await getMe(session);
   const access = organizationAreaAccess(me, 'carts');
   if (access === 'absent') return await localeRedirect('/account');
-  const { locale, ctx } = await getServerContext();
+  const { locale, ctx, timeZone } = await getServerContext();
   const t = tForLocale(locale);
   const back = (
     <p className="mb-3 mt-0 text-[13px]">
@@ -105,7 +106,7 @@ export default async function OrganizationCartPage({
   const doneKey = orgCartDoneKey(query.done);
   const errorKey = orgCartErrorKey(query.error);
   const reasonInvalid = query.error === 'REASON_REQUIRED' || query.error === 'REASON_TOO_LONG';
-  const when = (iso: string | null): string => (iso ? new Date(iso).toLocaleString(locale) : '—');
+  const when = (iso: string | null): string => (iso ? formatDayAndTime(iso, locale, timeZone) : '—');
   const pending = cart.approvalStatus === 'pending';
   const ownCart = cart.ownerCustomerAccountId === me.customerAccount.id;
   const net = t('commerce.common.net');

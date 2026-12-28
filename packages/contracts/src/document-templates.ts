@@ -650,6 +650,8 @@ export interface DocumentRenderContext {
   readonly preview: boolean;
   /** Usable width in points after margins and orientation. */
   readonly pageWidth: number;
+  /** The IANA time zone a moment is printed in: the document's sales channel's (issue #2991). */
+  readonly timeZone: string;
 }
 
 /** One configurable field of a block, as the builder descriptor serves it. */

@@ -28,7 +28,7 @@ const LIMIT: CreditLimitView = {
 
 function render(paidOrdersLinked: boolean): string {
   return renderToString(
-    <CreditLimitWidget limit={LIMIT} locale="en-US" showReservations paidOrdersLinked={paidOrdersLinked} />,
+    <CreditLimitWidget timeZone="Europe/Warsaw" limit={LIMIT} locale="en-US" showReservations paidOrdersLinked={paidOrdersLinked} />,
   ).replaceAll('<!-- -->', '');
 }
 

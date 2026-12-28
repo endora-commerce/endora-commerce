@@ -12,6 +12,7 @@ import type { RequestContext } from './client';
 import { StorefrontApiError } from './client';
 import { activeChannelHeaders } from './channel-headers';
 import { apiGetAuthed, apiMutate } from './mutations';
+import { openFile } from './time-limit';
 
 /**
  * Returns / RMA API bindings (feature 046, US1). All endpoints require an
@@ -220,8 +221,11 @@ export async function openReturnAttachment(
   attachmentId: string,
   ctx?: RequestContext,
 ): Promise<Response> {
-  const headers: Record<string, string> = { Cookie: `b2b_session=${sessionCookie}`, ...(await activeChannelHeaders(ctx)) };
-  return fetch(`${backendBaseUrl()}/api/v1/returns/${id}/attachments/${attachmentId}/file`, { headers, cache: 'no-store' });
+  const path = `/api/v1/returns/${id}/attachments/${attachmentId}/file`;
+  return openFile(path, async (signal) => {
+    const headers: Record<string, string> = { Cookie: `b2b_session=${sessionCookie}`, ...(await activeChannelHeaders(ctx)) };
+    return fetch(`${backendBaseUrl()}${path}`, { headers, cache: 'no-store', signal });
+  });
 }
 
 export async function addReturnComment(
