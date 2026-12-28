@@ -21,6 +21,7 @@ import {
 import { seedOtherTestOrganization } from '../../helpers/seed-organizations.js';
 import { seedRoleScopingFixture } from '../../helpers/seed-roles.js';
 import { bindOrganizationsToFixtureChannelsSql } from '../../helpers/sales-channel-access.js';
+import { dropOrganizationRoleCache } from './organization-role-fixtures.js';
 
 /**
  * The storefront role routes (`specs/170-organization-roles/` WP-02a, T028;
@@ -235,6 +236,67 @@ describe('storefront organization roles', () => {
         expect(res.statusCode).toBe(409);
         expect((res.json() as { error: { code: string } }).error.code).toBe(ERROR_CODES.ORGANIZATION_ROLE_NAME_TAKEN);
       }
+    });
+
+    it('compares names in their canonical form: look-alikes are taken, an invisible-only name is invalid (issue #2733)', async () => {
+      const suffix = randomUUID().slice(0, 6);
+      await create(`Canon ${suffix}`);
+      const post = (name: string) =>
+        h.app.inject({ method: 'POST', url: '/api/v1/organizations/mine/roles', cookies: ADMIN, payload: { name, permissions: [] } });
+      for (const taken of [`\uFF23\uFF41\uFF4E\uFF4F\uFF4E ${suffix}`, `Canon   ${suffix}`, `Ca\u200Bnon\u3000${suffix}`, '\uFF2D\uFF45\uFF4D\uFF42\uFF45\uFF52']) {
+        const res = await post(taken);
+        expect(res.statusCode, JSON.stringify(taken)).toBe(409);
+        expect((res.json() as { error: { code: string } }).error.code).toBe(ERROR_CODES.ORGANIZATION_ROLE_NAME_TAKEN);
+      }
+      const invisible = await post('\u200B\u2060');
+      expect(invisible.statusCode).toBe(400);
+      expect((invisible.json() as { error: { code: string } }).error.code).toBe(ERROR_CODES.VALIDATION_FAILED);
+    });
+
+    it('keeps a role the upgrade found colliding: a save that keeps its name keeps it, a rename clears the flag (issue #2733)', async () => {
+      const suffix = randomUUID().slice(0, 6);
+      await create(`Kept ${suffix}`);
+      // As the upgrade leaves the later role of a colliding pair.
+      const keptId = randomUUID();
+      await h.em().getConnection().execute(
+        `insert into "organization_roles"
+           ("id","organization_id","kind","name","name_normalized","name_collision_kept","permissions","created_at","updated_at")
+         values (?, ?, 'custom', ?, ?, true, '{}', now(), now())`,
+        [keptId, TEST_ORGANIZATION_ID, `\uFF2Bept ${suffix}`, `kept ${suffix}`],
+      );
+      dropOrganizationRoleCache(h, TEST_ORGANIZATION_ID);
+      const flag = async (): Promise<boolean> =>
+        (
+          (await h.em().getConnection().execute(`select "name_collision_kept" from "organization_roles" where "id" = ?`, [keptId])) as Array<{
+            name_collision_kept: boolean;
+          }>
+        )[0]!.name_collision_kept;
+
+      const kept = await h.app.inject({
+        method: 'PATCH',
+        url: `/api/v1/organizations/mine/roles/${keptId}`,
+        cookies: ADMIN,
+        payload: { expectedVersion: 1, name: `\uFF2Bept ${suffix}`, description: 'Still kept' },
+      });
+      expect(kept.statusCode, kept.body).toBe(200);
+      expect(await flag()).toBe(true);
+
+      const onto = await h.app.inject({
+        method: 'PATCH',
+        url: `/api/v1/organizations/mine/roles/${keptId}`,
+        cookies: ADMIN,
+        payload: { expectedVersion: 2, name: `KEPT ${suffix}` },
+      });
+      expect(onto.statusCode).toBe(409);
+
+      const renamed = await h.app.inject({
+        method: 'PATCH',
+        url: `/api/v1/organizations/mine/roles/${keptId}`,
+        cookies: ADMIN,
+        payload: { expectedVersion: 2, name: `Renamed ${suffix}` },
+      });
+      expect(renamed.statusCode, renamed.body).toBe(200);
+      expect(await flag()).toBe(false);
     });
 
     it('refuses a code outside the vocabulary with 422 ORGANIZATION_PERMISSION_UNKNOWN', async () => {
