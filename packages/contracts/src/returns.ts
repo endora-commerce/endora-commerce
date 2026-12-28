@@ -456,6 +456,42 @@ export type ReturnRefundPayout = z.infer<typeof returnRefundPayoutSchema>;
 export const refundPayoutRequestSchema = z.object({ paidOut: z.boolean() }).strict();
 export type RefundPayoutRequest = z.infer<typeof refundPayoutRequestSchema>;
 
+export const withdrawalScopeSchema = z.enum(['whole_order', 'lines']);
+export type WithdrawalScope = z.infer<typeof withdrawalScopeSchema>;
+
+/** Which door a withdrawal came through. `withdrawal_function_public` is reserved: nothing writes it. */
+export const withdrawalChannelSchema = z.enum(['withdrawal_function', 'withdrawal_function_public', 'returns_form']);
+export type WithdrawalChannel = z.infer<typeof withdrawalChannelSchema>;
+
+/**
+ * A consumer's withdrawal statement as received (issue #905, design §4.1): the shop's evidence,
+ * unchanged by anything that happens to the case. `consumerName` and `confirmationEmail` are
+ * `null` once the customer's personal data is erased; the e-mail address is also `null` for a
+ * colleague who sees the Organization's cases.
+ */
+export const withdrawalStatementSchema = z.object({
+  id: uuidSchema,
+  returnCaseId: uuidSchema,
+  orderId: uuidSchema,
+  channel: withdrawalChannelSchema,
+  submittedAt: isoDateTimeSchema,
+  consumerName: z.string().nullable(),
+  confirmationEmail: z.string().nullable(),
+  orderNumber: z.string(),
+  scope: withdrawalScopeSchema,
+  lines: z.array(z.object({ orderItemId: uuidSchema, productName: z.string(), quantity: z.number().int().positive() })),
+  /** What a withdrawal from the whole order did not include, because it cannot be returned. */
+  notIncludedLines: z.array(
+    z.object({ orderItemId: uuidSchema, productName: z.string(), quantity: z.number().int().positive() }),
+  ),
+  /** `false` = sent in the days of grace after the statutory period, for the operator to judge. */
+  withinStatutoryPeriod: z.boolean(),
+  periodEndsAt: isoDateTimeSchema.nullable(),
+  /** When the acknowledgement e-mail was sent; `null` = not sent yet. */
+  acknowledgementSentAt: isoDateTimeSchema.nullable(),
+});
+export type WithdrawalStatement = z.infer<typeof withdrawalStatementSchema>;
+
 export const returnCaseDetailSchema = returnCaseSummarySchema.extend({
   salesChannelId: uuidSchema,
   /** `null` = a guest case (181). */
@@ -517,6 +553,11 @@ export const returnCaseDetailSchema = returnCaseSummarySchema.extend({
   debitNote: z
     .object({ outcome: debitNoteOutcomeSchema, id: uuidSchema.nullable(), number: z.string().nullable() })
     .optional(),
+  /**
+   * Issue #905 — the withdrawal statement the case was filed with; `null` on every other case.
+   * Optional on the wire, so an older producer still parses.
+   */
+  withdrawalStatement: withdrawalStatementSchema.nullable().optional(),
   /** The consumer's consent to a resolution other than a refund, when one is on record (design D1). */
   alternativeResolutionConsent: alternativeResolutionConsentSchema.nullable(),
   /** When the case entered `authorized`; null while it has not. */
@@ -553,6 +594,17 @@ export type ReturnCaseDetail = z.infer<typeof returnCaseDetailSchema>;
 // Customer requests (US1)
 // ---------------------------------------------------------------------------
 
+/** Why an order's withdrawal function is not available to the account that placed it (issue #905). */
+export const withdrawalUnavailableReasonSchema = z.enum([
+  /** The Organization was a company when the order was placed. */
+  'not_consumer',
+  'period_ended',
+  'order_cancelled',
+  /** Every unit that may be returned is in a live case already, or no line may be returned. */
+  'nothing_to_withdraw',
+]);
+export type WithdrawalUnavailableReason = z.infer<typeof withdrawalUnavailableReasonSchema>;
+
 export const returnableLineSchema = z.object({
   orderItemId: uuidSchema,
   productId: uuidSchema,
@@ -584,6 +636,28 @@ export const returnableResponseSchema = z.object({
 });
 export type ReturnableResponse = z.infer<typeof returnableResponseSchema>;
 
+/**
+ * `GET /api/v1/orders/:orderId/withdrawal` (issue #905, design §5.2) — whether the account that
+ * placed the order may withdraw from the contract now (Directive 2011/83 art. 11a). Anyone else
+ * is answered `404`, as for an order that does not exist.
+ */
+export const withdrawalAvailabilitySchema = z.object({
+  available: z.boolean(),
+  /** Present exactly when `available` is `false`. */
+  reason: withdrawalUnavailableReasonSchema.optional(),
+  /** The start of the period; `null` = the order has not been completed and the period has not started. */
+  periodStartsAt: isoDateTimeSchema.nullable(),
+  /** The end of the statutory 14 days; `null` while they have not started. */
+  periodEndsAt: isoDateTimeSchema.nullable(),
+  /** The last instant a withdrawal is accepted: the longer free-return window and the grace included. */
+  availableUntil: isoDateTimeSchema.nullable(),
+  /** What the form starts with, from the account and the order. */
+  prefill: z.object({ consumerName: z.string(), confirmationEmail: z.string(), orderNumber: z.string() }),
+  /** Every line of the order; one with `returnable: false` or nothing left cannot be withdrawn. */
+  lines: z.array(returnableLineSchema),
+});
+export type WithdrawalAvailability = z.infer<typeof withdrawalAvailabilitySchema>;
+
 /** The refusal of a no-order line naming both or neither a product and a model (180 FR-B12). */
 export const PRODUCT_OR_MODEL_REQUIRED = 'product_or_model_required';
 
@@ -612,7 +686,12 @@ const createReturnCaseCommon = {
 const orderReturnLineSchema = z.strictObject({
   orderItemId: uuidSchema,
   quantity: lineQuantitySchema,
-  reasonId: uuidSchema,
+  /**
+   * A consumer withdraws without giving a reason (Directive 2011/83 art. 9(1); issue #905), so it
+   * may be left out there. A complaint, and a return that is not a withdrawal, still need one:
+   * the server refuses them without it as `VALIDATION_FAILED`, `details.code: 'reason_required'`.
+   */
+  reasonId: uuidSchema.optional(),
   description: z.string().max(2000).optional(),
   serialNumber: z.string().trim().max(100).optional(),
 });
@@ -664,6 +743,44 @@ export const createReturnCaseRequestSchema = z.union([
   createOffPlatformComplaintRequestSchema,
 ]);
 export type CreateReturnCaseRequest = z.infer<typeof createReturnCaseRequestSchema>;
+
+/**
+ * `POST /api/v1/orders/:orderId/withdrawal` (issue #905, design §5.3) — the consumer's confirmed
+ * withdrawal statement. A repeated `submissionId` answers the statement already received, `200`
+ * instead of `201`: one statement, one case, one acknowledgement. The same id with other content is
+ * `422 RETURN_WITHDRAWAL_SUBMISSION_ID_USED`.
+ */
+export const submitWithdrawalRequestSchema = z
+  .strictObject({
+    submissionId: uuidSchema,
+    consumerName: z.string().trim().min(1).max(200),
+    /** Where the acknowledgement of receipt goes. */
+    confirmationEmail: z.string().trim().email().max(320),
+    scope: withdrawalScopeSchema,
+    /** What is withdrawn from, when it is not the whole order. */
+    lines: z
+      .array(z.strictObject({ orderItemId: uuidSchema, quantity: lineQuantitySchema }))
+      .min(1)
+      .max(REQUEST_LINE_ITEMS_MAX)
+      .optional(),
+    /** An optional question, never required. */
+    reasonId: uuidSchema.optional(),
+    comment: z.string().trim().max(2000).optional(),
+    /** The confirmation function's own value: a draft never files anything. */
+    confirm: z.literal(true),
+  })
+  .refine((r) => (r.scope === 'lines') === (r.lines !== undefined), {
+    path: ['lines'],
+    message: 'lines_match_scope',
+    params: { code: 'lines_match_scope' },
+  });
+export type SubmitWithdrawalRequest = z.infer<typeof submitWithdrawalRequestSchema>;
+
+export const submitWithdrawalResultSchema = z.object({
+  statement: withdrawalStatementSchema,
+  returnCase: returnCaseDetailSchema,
+});
+export type SubmitWithdrawalResult = z.infer<typeof submitWithdrawalResultSchema>;
 export type CreateOrderReturnCaseRequest = z.infer<typeof createOrderReturnCaseRequestSchema>;
 export type CreateOffPlatformComplaintRequest = z.infer<typeof createOffPlatformComplaintRequestSchema>;
 

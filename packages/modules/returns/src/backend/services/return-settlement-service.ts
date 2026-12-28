@@ -531,6 +531,7 @@ export class ReturnSettlementService {
         freeReturnEligible: rc.freeReturnEligible,
         submittedAt: rc.submittedAt,
         completingAt: withdrawalPeriodAnchor(context),
+        consumerWithdrawal: rc.consumerWithdrawal ?? null,
         timeZone: await this.deps.resolveTimeZone(context.salesChannelId),
       }),
     });
