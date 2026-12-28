@@ -303,6 +303,16 @@ describe('PartyCandidatesService.partiesOf', () => {
     expect(parties.payerChangeable).toBe('none');
   });
 
+  it('payerCountries: the country of the address partiesOf prints, each branch, channel and payer read once (#3309)', async () => {
+    const linked: LinkedPayer[] = [{ linkId: 'l1', payerOrganizationId: PAYER, billingAddressIds: ['two'], addressScope: 'one' }];
+    const { service, asked } = harness({ linked });
+    const paid = (id: string, payerOrganizationId = PAYER) => ({ id, organizationId: BRANCH, payerOrganizationId, salesChannelId: CHANNEL });
+    const countries = await service.payerCountries([paid('q1'), paid('q2'), paid('gone', '00000000-0000-4000-8000-0000000000ff')]);
+    const printed = (await service.partiesOf(quote({ payerOrganizationId: PAYER }), 'admin')).payer!.address!.country;
+    expect([...countries]).toEqual([['q1', printed], ['q2', printed]]);
+    expect(asked).toHaveLength(2);
+  });
+
   it('an empty payer is null for the admin, who may fill it', async () => {
     const parties = await harness().service.partiesOf(quote({ payerOrganizationId: null }), 'admin');
     expect(parties.payer).toBeNull();

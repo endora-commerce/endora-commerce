@@ -5,7 +5,7 @@ import { setupBackendServer, teardownBackendServer, type BackendServerHandle } f
 import { SEED_PRODUCT_101_ID } from '../../helpers/seed-catalog.js';
 import { AdminRole, AdminUser, CustomerAccount, OrganizationSalesRepAssignment } from '../../helpers/package-entities.js';
 import { ADMIN_COOKIES, CUSTOMER_COOKIES } from '../../helpers/test-actors.js';
-import { makeOrganization } from '../related_payers/fixtures.js';
+import { makeAddress, makeOrganization } from '../related_payers/fixtures.js';
 import { withModulesDeactivated } from '../../helpers/modules-deactivated.js';
 
 const QR = '/api/v1/admin/quote-requests';
@@ -168,6 +168,24 @@ describe('A representative scoped to the branch, and a head-office contact (199 
    */
   it('the History hides the name of a previous branch the representative does not reach', async () => {
     const ADMIN = { b2b_session: 'stub-admin-session' };
+    // One payer for both branches: a quote moves only to a branch its payer pays for (#3309).
+    await makeAddress(h.em(), ids.head, 'billing');
+    const enabled = await h.app.inject({
+      method: 'PUT',
+      url: '/api/v1/admin/settings/related_payers.enabled/value',
+      cookies: ADMIN,
+      payload: { scope: 'all', value: true },
+    });
+    expect(enabled.statusCode, enabled.body).toBe(200);
+    for (const branch of [ids.other, ids.branch]) {
+      const linked = await h.app.inject({
+        method: 'POST',
+        url: `/api/v1/admin/organizations/${branch}/related-payers`,
+        cookies: ADMIN,
+        payload: { payerOrganizationId: ids.head },
+      });
+      expect(linked.statusCode, linked.body).toBe(201);
+    }
     const created = await h.app.inject({
       method: 'POST',
       url: QR,
