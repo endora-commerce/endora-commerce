@@ -235,6 +235,7 @@
   "roleZone.open": "Otwórz widoczność produktów",
   "roleZone.failed": "Nie udało się wczytać widoczności produktów.",
   "roleZone.unknown": "Tej roli nie ma jeszcze w widoczności produktów. Odśwież stronę.",
+  "roleZone.permissionsNotice": "Gdy reguły widoczności produktów są włączone, rola, której tam nie przypisano, nie widzi żadnych produktów.",
   "actions.openWebsiteRules.label": "Reguły witryn",
   "actions.openWebsiteRules.description": "Dołącz reguły produktów do kanałów sprzedaży po podglądzie zmian",
   "actions.openWebsiteRules.keywords": "reguła witryny, sklep, kanał sprzedaży, reguła produktów",

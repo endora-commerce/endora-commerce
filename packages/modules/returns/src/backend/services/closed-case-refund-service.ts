@@ -1,5 +1,5 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import { ERROR_CODES, compareDecimals, isUuidShape } from '@endora-commerce/contracts';
+import { ERROR_CODES, compareDecimals, isUuidShape, roundHalfUp } from '@endora-commerce/contracts';
 import type {
   AdminUserReadPort,
   ClosedCaseRefund,
@@ -73,8 +73,13 @@ export class ClosedCaseRefundService {
       // What the provider reported after a statement cannot be stated away.
       if (record?.state !== 'pending' || record.reportedAfterStatement) throw refundStatementRefused(rc, 'none_unconfirmed');
       const stated = input.outcome === 'made' ? await this.#made(rc, record, input) : await this.#notMade(rc, record, input);
-      if (!stated) throw refundStatementRefused(rc, 'none_unconfirmed');
-      return this.#view(rc, (await this.deps.refundRecords.findByIdempotencyKey(rc.id))!) as Promise<ClosedCaseRefund>;
+      const now = await this.deps.refundRecords.findByIdempotencyKey(rc.id);
+      if (!stated) {
+        // The provider's report came between the read above and the write.
+        if (now?.state === 'pending' && input.outcome === 'not_made') this.#refuseUnseenReport(rc, now, input.reportedSeen);
+        throw refundStatementRefused(rc, 'none_unconfirmed');
+      }
+      return this.#view(rc, now!) as Promise<ClosedCaseRefund>;
     });
   }
 
@@ -106,13 +111,17 @@ export class ClosedCaseRefundService {
     record: PaymentRefundRecordView,
     input: Extract<ClosedCaseRefundStatementRequest, { outcome: 'not_made' }>,
   ): Promise<boolean> {
-    if (compareDecimals(record.reported, 0) > 0 && !input.reportedSeen) {
-      throw refundStatementRefused(rc, 'partly_reported', { amount: Number(record.amount), reported: Number(record.reported), notMade: 'partly_reported' });
-    }
+    this.#refuseUnseenReport(rc, record, input.reportedSeen);
     return this.deps.paymentRefund.stateNotMade(rc.id, {
       reason: input.reason,
-      ...(input.reportedSeen ? { despiteReported: true as const } : {}),
+      ...(input.reportedSeen === undefined ? {} : { despiteReported: roundHalfUp(input.reportedSeen) }),
     });
+  }
+
+  /** The operator said "not this refund" of the amount they saw, and of no other. */
+  #refuseUnseenReport(rc: ReturnCase, record: PaymentRefundRecordView, seen: number | undefined): void {
+    if (compareDecimals(record.reported, 0) <= 0 || compareDecimals(record.reported, seen ?? 0) === 0) return;
+    throw refundStatementRefused(rc, 'partly_reported', { amount: Number(record.amount), reported: Number(record.reported), notMade: 'partly_reported' });
   }
 
   async #case(id: string): Promise<ClosedCase> {

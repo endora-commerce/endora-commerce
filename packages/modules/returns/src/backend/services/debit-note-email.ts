@@ -5,6 +5,7 @@ export interface DebitNoteEmailDeps {
   debitNote: Pick<DebitNotePort, 'emailForReturn'>;
   /** Whether `invoices` is present: off, there is no note to send. */
   available: () => boolean;
+  log: (message: string, context: Record<string, unknown>) => void;
   orderContext: Pick<OrderReturnContextPort, 'getReturnContext'>;
   scope: Pick<ReturnCaseScope, 'reads'>;
 }
@@ -28,7 +29,11 @@ export type DebitNoteEmail = (rc: DebitNoteEmailCase) => Promise<boolean>;
  */
 export function createDebitNoteEmail(deps: DebitNoteEmailDeps): DebitNoteEmail {
   return async (rc) => {
-    if (!rc.orderId || !deps.available()) return false;
+    if (!rc.orderId) return false;
+    if (!deps.available()) {
+      deps.log("[returns] the debit note's e-mail was not sent: the invoices module is off", { returnCaseId: rc.id });
+      return false;
+    }
     const buyer = (await deps.orderContext.getReturnContext(rc.orderId))?.customerAccountId ?? null;
     await deps.debitNote.emailForReturn({
       returnCaseId: rc.id,

@@ -104,6 +104,7 @@ async function serve(options: { rows?: FormLayoutOverrideRow[]; requireAdmin?: R
   let listed = 0;
   const rows = options.rows ?? [];
   const registry = new FormRegistry({
+    permissionChecker: () => undefined,
     isPresent: (moduleId) => present.has(moduleId),
     presenceVersion: () => version,
     operatorLayer: () => ({
@@ -269,6 +270,7 @@ describe('GET /api/v1/admin/effective-forms (193 T024)', () => {
   it('serves code and core when the operator layer cannot be read (presentation only)', async () => {
     const h = await serve();
     const failing = new FormRegistry({
+      permissionChecker: () => undefined,
       isPresent: () => true,
       presenceVersion: () => 1,
       operatorLayer: () => ({

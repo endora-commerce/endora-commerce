@@ -143,6 +143,24 @@ describe('POST /returns/guest/submit', () => {
     expect(setCookies(res).find((c) => c.startsWith('returns_attempt='))).toMatch(/Path=\/returns/);
   });
 
+  it('keeps the submission key with the answers when the answer to a filed complaint was lost (#3547)', async () => {
+    fileGuestComplaint.mockRejectedValue(new TypeError('fetch failed'));
+    const upload1 = '7c3d0e22-2222-4222-8222-222222222222';
+    const res = await submit(request('/returns/guest/submit', formOf({ ...BASE, keepUpload: upload1 })));
+    expect(res.headers.get('location')).toBe('/returns/guest/new?error=refused');
+    expect(attemptOf(res)).toMatchObject({ submissionKey: KEY, form: '/returns/guest/new', uploads: [{ uploadId: upload1 }] });
+  });
+
+  it('clears the attempt once a complaint is filed, and marks one that had been filed before (#3547)', async () => {
+    const filed = await submit(request('/returns/guest/submit', formOf(BASE)));
+    expect(setCookies(filed)).toContainEqual(expect.stringMatching(/^returns_attempt=; Path=\/returns; Max-Age=0/));
+    expect(decodeGuestFiled(cookieValue(filed, 'b2b_returns_guest_filed'))).not.toHaveProperty('already');
+    fileGuestComplaint.mockResolvedValue({ reference: '#3F9A21C0', trackingToken: 'tok_abc', email: 'anna@example.test', alreadyFiled: true });
+    const again = await submit(request('/returns/guest/submit', formOf(BASE)));
+    expect(again.headers.get('location')).toBe(filed.headers.get('location'));
+    expect(decodeGuestFiled(cookieValue(again, 'b2b_returns_guest_filed'))).toMatchObject({ already: true });
+  });
+
   it.each([
     ['cases_per_session', 'guest_limit_cases_per_session'],
     ['cases_per_address', 'guest_limit_cases_per_address'],

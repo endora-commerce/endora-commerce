@@ -93,7 +93,7 @@ const NOTE = {
   currency: 'PLN',
 } as unknown as DebitNote;
 
-function dispatcher(opts: { sendOnIssue: boolean; mode?: 'attachment' | 'link'; status?: string; broken?: object; log?: InvoiceEmailDispatchDeps['log']; kind?: string; payer?: PayerNotice; enqueueIssued?: InvoiceEmailDispatchDeps['enqueueIssued']; send?: TransactionalEmailSender['send'] }) {
+function dispatcher(opts: { sendOnIssue: boolean; mode?: 'attachment' | 'link'; status?: string; broken?: object; log?: InvoiceEmailDispatchDeps['log']; kind?: string; payer?: PayerNotice; enqueueIssued?: InvoiceEmailDispatchDeps['enqueueIssued']; send?: TransactionalEmailSender['send']; recordSent?: InvoiceEmailDispatchDeps['recordSent'] }) {
   const sent: TransactionalEmailSendInput[] = [];
   const base = deps({ send: opts.send ?? (async (input) => (sent.push(input), { status: 'sent' })) }, async () => ({ bytes: Buffer.from('correction pdf') }));
   const detail = { ...DETAIL, kind: opts.kind ?? 'correction', number: 'KOR 1/2026', status: opts.status ?? 'ready' } as unknown as InvoiceDetail;
@@ -110,6 +110,7 @@ function dispatcher(opts: { sendOnIssue: boolean; mode?: 'attachment' | 'link'; 
       settingsService: { get: async (code, _channel, schema) => schema.parse(values[code]), ...opts.broken },
       ...(opts.log ? { log: opts.log } : {}),
       ...(opts.enqueueIssued ? { enqueueIssued: opts.enqueueIssued } : {}),
+      ...(opts.recordSent ? { recordSent: opts.recordSent } : {}),
       resolvePayerNotice: async () => opts.payer ?? null,
     }),
   };
@@ -228,8 +229,11 @@ describe('the queue of the e-mails about an issued document', () => {
     expect(log).toHaveBeenCalledTimes(warnings);
   });
 
-  it('asks the setting again when the job runs', async () => {
-    const { service, sent } = dispatcher({ sendOnIssue: false });
+  it.each([
+    ['the setting was switched off', { sendOnIssue: false }],
+    ['the document was cancelled', { sendOnIssue: true, status: 'cancelled' }],
+  ])('sends nothing when %s before the job runs', async (_label, now) => {
+    const { service, sent } = dispatcher(now);
     await service.sendIssued(DETAIL.id);
     expect(sent).toEqual([]);
   });
@@ -237,8 +241,10 @@ describe('the queue of the e-mails about an issued document', () => {
   it.each(['accounting@payer.example', 'buyer@example.com'])('fails when %s could not be told, and repeats nobody else', async (unreachable) => {
     let down = true;
     const told: string[] = [];
+    const recordSent = vi.fn(async () => undefined);
     const { service } = dispatcher({
       sendOnIssue: true,
+      recordSent,
       payer: PAYER,
       log: () => undefined,
       send: async ({ to }) => {
@@ -252,15 +258,28 @@ describe('the queue of the e-mails about an issued document', () => {
     await expect(service.sendIssued(DETAIL.id, attempt())).rejects.toThrow('the mail server is down');
     expect(told).toHaveLength(1);
     expect(done.join()).not.toContain('@');
+    // That the document was e-mailed is recorded with the buyer's copy.
+    expect(recordSent).toHaveBeenCalledTimes(unreachable === 'buyer@example.com' ? 0 : 1);
     down = false;
     await service.sendIssued(DETAIL.id, attempt());
     expect([...told].sort()).toEqual(['accounting@payer.example', 'buyer@example.com']);
+    expect(recordSent).toHaveBeenCalledExactlyOnceWith(DETAIL.id);
+  });
+
+  it('a document that was e-mailed, and could not be recorded as such, is not sent again', async () => {
+    const log = vi.fn();
+    const { service, sent } = dispatcher({ sendOnIssue: true, log, recordSent: async () => Promise.reject(new Error('no database')) });
+    await service.sendIssued(DETAIL.id);
+    expect(sent).toHaveLength(1);
+    expect(log).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('not recorded'), { invoiceId: DETAIL.id, error: 'no database' });
   });
 
   it('takes an answer other than "sent" as final, and logs it', async () => {
     const log = vi.fn();
-    const { service } = dispatcher({ sendOnIssue: true, log, send: async () => ({ status: 'deactivated' }) });
+    const recordSent = vi.fn(async () => undefined);
+    const { service } = dispatcher({ sendOnIssue: true, log, recordSent, send: async () => ({ status: 'deactivated' }) });
     await service.sendIssued(DETAIL.id);
+    expect(recordSent).not.toHaveBeenCalled();
     expect(log).toHaveBeenCalledWith(expect.any(String), { invoiceId: DETAIL.id, reason: 'deactivated' });
   });
 
@@ -286,6 +305,23 @@ describe('the payer of the order', () => {
   };
   const render = () => vi.fn(async () => ({ bytes: new Uint8Array([0x25]) }));
   const urlOf = (input: TransactionalEmailSendInput) => (input.variables as { invoice: { downloadUrl: string } }).invoice.downloadUrl;
+
+  it.each([
+    ['invoice', 'invoice_issued'],
+    ['proforma', 'proforma_issued'],
+  ] as const)('an %s sent again has an id of its own, named after its e-mail', async (kind, code) => {
+    const sent: TransactionalEmailSendInput[] = [];
+    const base = deps({ send: async (input) => (sent.push(input), { status: 'sent' }) }, render());
+    const dispatcher = new InvoiceEmailDispatcher({
+      ...base,
+      settingsService: settings,
+      invoiceService: { buildDetail: async () => ({ ...DETAIL, kind }) },
+    } as never);
+    await dispatcher.dispatch(DETAIL.id);
+    await dispatcher.dispatch(DETAIL.id, { resend: true });
+    expect(sent[0]!.messageId).toBe(`${code}:${DETAIL.id}`);
+    expect(sent[1]!.messageId).toMatch(new RegExp(`^${code}:${DETAIL.id}:resend:\\d+$`));
+  });
 
   it('gets the same e-mail with a link to its own page; somebody who is also the buyer gets one', async () => {
     const sent: TransactionalEmailSendInput[] = [];

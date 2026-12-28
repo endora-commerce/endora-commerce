@@ -67,6 +67,8 @@ export interface SubscribeSubscriberPlan {
   readonly source: string | null;
   readonly tags?: readonly string[] | undefined;
   readonly customFields?: Readonly<Record<string, CustomFieldValue>> | undefined;
+  /** The subscriber's language, `null` when the submission does not say it. */
+  readonly language: string | null;
   /**
    * Feature 196 — the consents this submission gave, resolved by
    * `NewsletterConsentCatalog.resolveSubmission` before the write: the given
@@ -78,6 +80,8 @@ export interface SubscribeSubscriberPlan {
     /** The submission time (D8): every record's `grantedAt`, and `consentAt` when one is written. */
     readonly grantedAt: Date;
     readonly grants: readonly ConsentGrant[];
+    /** The channel whose consents were asked; `null` when nobody named one. */
+    readonly salesChannelId: string | null;
   };
 }
 
@@ -118,7 +122,8 @@ export interface SubscribeSubscriberResult {
  * least one record is written, and each granted definition's
  * `first_granted_at` is stamped once (FR-002, research R-5). The entry adds the
  * consent source and the granted codes — never a text, a language or the
- * address (FR-011). Hook and outbox data are unchanged.
+ * address (FR-011) — and the channel they were given in, and the subscriber's
+ * language when it changed: both are codes. Hook and outbox data are unchanged.
  *
  * A form's sign-up that waits for its link records none of that yet: what it
  * asked is kept as `pendingSignup.proposal`, and the confirm Command writes it.
@@ -252,6 +257,7 @@ export function makeSubscribeSubscriberCommand(
         em.remove(suppressed);
       }
 
+      const language = applyLanguage(subscriber, plan.language);
       await mergeCustomFields(em, subscriber, plan.customFields);
       // The subscriber first: the tag bridge references it by a plain column,
       // so the unit of work has no relation to order the two inserts by.
@@ -269,6 +275,8 @@ export function makeSubscribeSubscriberCommand(
           source: plan.source,
           consentSource: plan.consents.source,
           consentCodes,
+          ...consentChannel(plan.consents),
+          ...language,
           ...(plan.byAddressHolder ? { byAddressHolder: true } : {}),
         },
       };
@@ -287,6 +295,8 @@ function waitingSignup(waiting: NewsletterPendingSignup | null, plan: SubscribeS
     grants: plan.consents.grants.map(({ code, type, text, language }) => ({ code, type, text, language })),
     tags: [...(plan.tags ?? [])],
     customFields: { ...(plan.customFields ?? {}) },
+    salesChannelId: plan.consents.salesChannelId,
+    subscriberLanguage: plan.language,
   };
   const same = waiting?.proposal && isDeepStrictEqual({ ...waiting.proposal, grantedAt: proposal.grantedAt }, proposal);
   return same ? waiting : { id: randomUUID(), proposal };
@@ -300,6 +310,25 @@ function takeConfirmationSend(subscriber: NewsletterSubscriber, at: Date): boole
   if (recent.length >= CONFIRMATION_SEND_LIMIT) return false;
   subscriber.confirmationSends = [...recent, at.toISOString()];
   return true;
+}
+
+/** Sets a language that is known and new; answers what the audit entry says of it. */
+export function applyLanguage(
+  subscriber: NewsletterSubscriber,
+  language: string | null | undefined,
+): { language?: string; previousLanguage?: string | null } {
+  const previous = subscriber.language ?? null;
+  if (!language || language === previous) return {};
+  subscriber.language = language;
+  return { language, previousLanguage: previous };
+}
+
+/** The channel of the consents a write recorded, for its audit entry. */
+export function consentChannel(consents: {
+  readonly grants: readonly unknown[];
+  readonly salesChannelId: string | null;
+}): { consentSalesChannelId?: string | null } {
+  return consents.grants.length > 0 ? { consentSalesChannelId: consents.salesChannelId } : {};
 }
 
 export async function mergeCustomFields(
@@ -342,6 +371,7 @@ export async function recordConsents(
       type: grant.type,
       text: grant.text,
       language: grant.language,
+      salesChannelId: consents.salesChannelId,
       grantedAt: consents.grantedAt,
       source: consents.source,
     });

@@ -130,6 +130,9 @@ wyłączać**, aby nie kolidował z zewnętrzną usługą e-mail marketingu (Mai
   z takim linkiem: po polsku, gdy kampania lub automatyzacja jest po polsku, w przeciwnym razie po
   angielsku. Widać go w podglądzie. Strona, którą otwiera link, jest w języku e-maila, jeśli ma go
   kanał subskrybenta.
+- **Przycisk wypisania w programie pocztowym** — każdy e-mail kampanii i automatyzacji ma nagłówki
+  `List-Unsubscribe` i `List-Unsubscribe-Post`, więc program pocztowy może pokazać własny przycisk, który
+  wypisuje jednym kliknięciem (RFC 8058). Zobacz [Wypisanie jednym kliknięciem](#one-click-unsubscribe).
 - **Zmienne** — katalog zmiennych newslettera obejmuje `subscriber.email`, `customFields.*`,
   `unsubscribeUrl`, `channel.id` oraz klucze identyfikacji wizualnej; **Insert
   variable** w panelu działa w temacie i w treści. Podwójne klamry bez `var`, na przykład
@@ -219,6 +222,26 @@ link: zgody, tagi i pola niestandardowe czekają razem z zapisem. Dopiero potwie
 rekordy z czasem, treścią i źródłem zapisu, a *Ostatnią zgodę* z tym samym czasem. Zapis, którego linku
 nikt nie otworzy, nie pozostawia rekordu zgody.
 
+### Kanał sprzedaży i język {#consent-channel-and-language}
+
+Każdy rekord zgody podaje **kanał sprzedaży**, w którym ją wyrażono: ten, o którego zgody pytano przy
+zapisie. Zgodę wyraża się osobno w każdym kanale, więc ta sama treść przyjęta w innym kanale jest
+osobnym rekordem i nie zastępuje pierwszego.
+
+Subskrybent ma **język**: język strony, na której się zapisał, jeśli kanał sprzedaży go ma. Liczy się
+ostatni zapis, który podaje język, a przy podwójnym potwierdzeniu — od chwili potwierdzenia. To nie to
+samo, co język rekordu zgody: tam jest język pokazanej treści, który może być językiem domyślnym.
+
+Żadna z tych wartości nie jest zgadywana. *Nie zapisano* i *Nieznany* na stronie subskrybenta oznaczają,
+że:
+
+- zgoda albo subskrypcja jest starsza niż wersja, która zaczęła je zapisywać;
+- operator dodał subskrybenta bez podania kanału (`salesChannelId`) albo języka (`language`);
+- języka strony nie ma w kanale sprzedaży.
+
+Uzupełni je kolejny zapis. Kanał, w którym subskrybent zapisał się po raz pierwszy, nie jest brany za
+kanał zgody.
+
 ### Podwójne potwierdzenie dla znanego adresu {#double-opt-in-known-address}
 
 Przy podwójnym potwierdzeniu publiczny formularz (w sklepie, w bloku Page Buildera, na stronie
@@ -229,7 +252,7 @@ zrobi link, zależy od adresu:
 | --- | --- | --- |
 | jest nowy albo jeszcze niepotwierdzony | ma status `pending`, bez tagów i zgód z zapisu, i nie dostaje kampanii | staje się `active`, z tagami, polami niestandardowymi i zgodami z zapisu |
 | wcześniej się wypisał | ma status `pending` i nie dostaje kampanii | tak samo, a ponadto znika z listy wykluczeń |
-| subskrybuje | nic się nie zmienia: zachowuje status, tagi i zgody | dochodzą tagi i pola niestandardowe z zapisu oraz rekord każdej zgody, której treść różni się od ostatnio wyrażonej |
+| subskrybuje | nic się nie zmienia: zachowuje status, tagi i zgody | dochodzą tagi i pola niestandardowe z zapisu oraz rekord każdej zgody, której treść różni się od ostatnio wyrażonej w tym kanale sprzedaży |
 
 Wypisanie kończy wcześniejsze potwierdzenie, dlatego adres jest pytany ponownie. Rekordy zgód
 poprzedniej subskrypcji zostają, oznaczone jako wycofane, a nowy zapis tworzy własne po potwierdzeniu. Pole
@@ -291,7 +314,9 @@ z newsletterem działa bez konta.
 Subskrybent dodany przez operatora (na ekranie administracyjnym albo przez
 `POST /api/v1/admin/newsletter/subscribers`) nie musi mieć wymaganych zgód: operator poświadcza zgodę
 uzyskaną w inny sposób. Kody przesłane w `consents` są zapisywane ze źródłem *Panel administracyjny* (gdy
-`source` to `admin`) albo *API*, w domyślnym języku platformy.
+`source` to `admin`) albo *API*, w domyślnym języku platformy i dla kanału z `salesChannelId`. `language`
+ustawia język subskrybenta, także już istniejącego. Kanał sprzedaży albo język, którego platforma nie
+ma, jest odrzucany odpowiedzią `422`.
 
 Oznaczenie zgody jako wymaganej dotyczy tylko nowych zapisów: subskrybenci, którzy jej nie wyrazili,
 pozostają zapisani i nadal dostają kampanie. Aby ich znaleźć, przefiltruj listę subskrybentów po
@@ -317,7 +342,8 @@ należy subskrybent.
 Filtr **Brak zgody** pokazuje subskrybentów bez obowiązującego rekordu wybranej zgody (nigdy
 niewyrażonej albo wycofanej). Eksport CSV stosuje ten sam filtr i po dotychczasowych ośmiu kolumnach
 dodaje kolumnę `consents`: listę JSON rekordów subskrybenta, od najnowszego, każdy z `code`, `type`,
-`language`, `grantedAt` i `withdrawnAt` — bez treści, która jest na stronie szczegółów.
+`language`, `salesChannelId`, `grantedAt` i `withdrawnAt` — bez treści, która jest na stronie
+szczegółów. Ostatnia kolumna, `language`, to język subskrybenta.
 
 Przedstawiciel handlowy widzi rekordy subskrybenta tylko przez subskrybenta organizacji, którą
 obsługuje, tak jak samego subskrybenta.
@@ -328,6 +354,10 @@ Wypisanie — przez odnośnik w e-mailu, na koncie klienta albo przez operatora 
 obowiązujący rekord subskrybenta jako wycofany, z czasem wypisania. Rekordy zostają jako historia
 tego, co wyrażono i kiedy cofnięto. Ponowne wypisanie niczego nie zmienia. Odbicie, skarga i
 dezaktywacja nie są wypisaniem i niczego nie wycofują.
+
+Jeden adres ma jedną subskrypcję, niezależnie od liczby kanałów sprzedaży. **Wypisanie kończy ją więc w
+całości:** zgody wyrażone we wszystkich kanałach są wycofane i żaden e-mail newslettera już nie wychodzi,
+także gdy link pochodził z e-maila jednego kanału. Zgody z jednego tylko kanału nie da się wycofać.
 
 Usunięcie subskrybenta usuwa razem z nim jego rekordy zgód; adres zostaje na liście blokad, więc nie
 dostanie już e-maili. Gdy konto klienta zostaje zanonimizowane, należący do niego subskrybenci są
@@ -384,6 +414,11 @@ Wysyłka działa na kolejkach Redis/BullMQ:
   do kolejki zadanie wysyłki dla każdego odbiorcy, który nadal czeka. Przerwane planowanie,
   uruchomione ponownie, dodaje też zadania dla odbiorców zarezerwowanych wcześniej; rekord ma
   najwyżej jedno takie zadanie (`send-<id rekordu>`).
+  Kampania przechowuje identyfikator swojego zadania (`dispatch_job_id`) i tylko to zadanie ją wysyła,
+  dopóki kampania jest zaplanowana albo w trakcie wysyłki. Anulowana kampania nie zostanie więc wysłana, a
+  zaplanowana ponownie wychodzi raz, w nowym czasie. Co dziesięć minut zadanie cykliczne dodaje do kolejki
+  kampanie, których zadanie przepadło. Kampania spóźniona wtedy o ponad 24 godziny nie jest wysyłana:
+  kończy ze stanem *failed*, a log ją podaje.
 - `newsletter.send` — generuje i wysyła wiadomość do jednego odbiorcy, z ograniczeniem
   przepustowości workera wysyłki (`newsletter.rate_limit_per_second`). Rekord wysyłki ma w danej
   chwili tylko jedno wykonanie (`claim_token`, `claimed_until`: 15 minut), tylko ono zapisuje
@@ -459,6 +494,13 @@ które mogło nie nastąpić.
 - `newsletter:write` — zarządzanie subskrybentami, kampaniami, automatyzacjami, blokami, zgodami i
   dostawcą wysyłki.
 
+Rola z `newsletter:read`, ale bez `newsletter:write`, otwiera kampanie, automatyzacje i bloki e-mail
+tylko do odczytu. Ekran o tym mówi, kanwa e-maila otwiera się tylko do odczytu (podgląd nadal działa),
+a pól nie da się zmienić. Zapis, wysyłka, aktywacja, wstrzymanie, wiadomość testowa dostawcy, dodawanie
+i usuwanie nie są dostępne, a wyjście nie pyta o niezapisane zmiany. Zapisana kampania nadal prowadzi
+do swoich statystyk. Lista bloków e-mail zamiast *Edytuj* i *Usuń* oferuje *Wyświetl*, które otwiera
+blok tylko do odczytu, z przyciskiem *Wstecz* do listy.
+
 ## Odmowy
 
 API administracyjne odrzuca zapis, na który nie pozwala bieżący stan, z własnym kodem błędu i
@@ -468,6 +510,7 @@ zdaniem w języku operatora. Wartości, które to zdanie wymienia, są przekazyw
 | --- | --- | --- | --- |
 | `NEWSLETTER_CAMPAIGN_NOT_EDITABLE` | 422 | Edycja kampanii, która nie jest wersją roboczą ani zaplanowaną | `campaignId`, `status` |
 | `NEWSLETTER_CAMPAIGN_NOT_CANCELLABLE` | 422 | Anulowanie kampanii, która nie jest wersją roboczą ani zaplanowaną | `campaignId`, `status` |
+| `NEWSLETTER_CAMPAIGN_NOT_SENDABLE` | 422 | Wysłanie albo zaplanowanie kampanii, która nie jest wersją roboczą ani zaplanowaną | `campaignId`, `status` |
 | `NEWSLETTER_PROVIDER_NOT_CONFIGURED` | 422 | Wysyłka kampanii na instancji produkcyjnej, gdy nie wybrano działających poświadczeń e-mail (zob. *Dostawca wysyłki*) | — |
 | `NEWSLETTER_AUTOMATION_ACTIVE` | 422 | Edycja aktywnej automatyzacji; najpierw ją wstrzymaj | `automationId`, `status` |
 | `NEWSLETTER_CUSTOM_FIELD_KEY_TAKEN` | 409 | Utworzenie pola niestandardowego o istniejącym kluczu | `key` |
@@ -504,6 +547,29 @@ kanału sprzedaży subskrybenta: pod jego **Adres sklepu**, a bez niego pod `STO
 Gdy tego subskrybenta usunięto, `POST /api/v1/newsletter/unsubscribe` odpowiada `ok: false`, a strona
 mówi, że link nie jest już ważny, i kieruje do linku z najnowszego e-maila. Odpowiedź jest taka sama
 niezależnie od tego, czy adres zapisał się ponownie.
+
+**Link do wypisania nie wygasa**, bez względu na wiek e-maila. Kończy też subskrypcję, którą ten sam
+adres wznowił już po wysłaniu e-maila. Linki są podpisane kluczem
+`NEWSLETTER_TOKEN_SECRET`: po jego zmianie linki w e-mailach wysłanych wcześniej niczego nie kończą.
+
+### Wypisanie jednym kliknięciem {#one-click-unsubscribe}
+
+Przycisk programu pocztowego wysyła `POST` pod adres linku do wypisania, z tokenem w adresie
+(`/api/v1/newsletter/unsubscribe?token=…`) i treścią formularza z RFC 8058. Nie wymaga sesji, działa też w
+kanale zamkniętym dla niezalogowanych i kończy tę samą subskrypcję co strona, do której prowadzi link.
+Odpowiedzią jest puste `200`, także po powtórnym kliknięciu i dla linku usuniętego subskrybenta. Otwarcie
+adresu metodą `GET` niczego nie zmienia: prowadzi na stronę.
+
+- **E-mail musi być podpisany.** Programy pocztowe pokazują przycisk tylko przy wiadomości z podpisem DKIM,
+  który obejmuje oba nagłówki. Podpisuje ją usługa pocztowa, przez którą wysyłasz; sprawdź w niej, czy
+  `List-Unsubscribe` i `List-Unsubscribe-Post` są wśród podpisywanych nagłówków.
+- **Adres API musi zaczynać się od `https`** (`PUBLIC_API_BASE_URL`). W przeciwnym razie e-mail ma sam
+  nagłówek `List-Unsubscribe`, czego wymaga RFC.
+- **Wiele kliknięć naraz.** Dostawca poczty wysyła kliknięcia wszystkich swoich użytkowników z kilku adresów,
+  dlatego ta trasa ma własny limit 6000 żądań na minutę z jednego adresu.
+- **Gdy moduł jest wyłączony**, adres odpowiada `503 MODULE_DISABLED` z nagłówkiem `Retry-After`, więc
+  program pocztowy nie ogłasza wypisania, którego nie było. W tym czasie nie wychodzi żaden newsletter, a po
+  włączeniu modułu link znów działa.
 
 **Zgody przy każdym zapisie.** Każdy własny formularz zapisu pokazuje zgody z
 ekranu *Zgody*, które dotyczą kanału sprzedaży strony, z treścią w języku strony
@@ -635,7 +701,9 @@ usunięcie subskrybenta to osobne wpisy w dzienniku audytu całej platformy. Ten
 `audit_log:read`, bez względu na to, co widzi, dlatego wpis nazywa subskrybenta identyfikatorem i
 nie zawiera adresu e-mail ani wolnego tekstu: status, źródło, kod powodu blokady i to, czy przy
 wypisaniu podano powód (`hasReason`). O zgodach zawiera tylko kody i liczby: zapis i ponowny zapis
-dodają źródło zgody i kody wyrażonych zgód (`consentSource`, `consentCodes`), wypisanie — liczbę
+dodają źródło zgody i kody wyrażonych zgód (`consentSource`, `consentCodes`), kanał sprzedaży, dla którego je zapisano
+(`consentSalesChannelId`), a gdy zmienił się język subskrybenta — nowy i poprzedni kod języka
+(`language`, `previousLanguage`), wypisanie — liczbę
 wycofanych rekordów (`withdrawnConsentCount`), usunięcie — liczbę rekordów usuniętych z subskrybentem
 (`consentRecordCount`); nigdy treść ani język zgody. Zapis z formularza przy
 podwójnym potwierdzeniu ma znacznik `awaitingConfirmation`: jego kody mówią, o co proszono, a kody

@@ -8,13 +8,15 @@ const RC = { id: 'case', orderId: 'order', customerAccountId: 'filer', organizat
 function harness(buyer: string | null, may = false, available = true) {
   const can = vi.fn(async () => may);
   const emailForReturn = vi.fn(async () => undefined);
+  const log = vi.fn();
   const email = createDebitNoteEmail({
+    log,
     debitNote: { emailForReturn },
     available: () => available,
     orderContext: { getReturnContext: async () => ({ customerAccountId: buyer }) as OrderReturnContext },
     scope: new ReturnCaseScope({ can } as unknown as OrganizationPermissionPort),
   });
-  return { email, emailForReturn, can };
+  return { email, emailForReturn, can, log };
 }
 
 /** Issue #3284 — the e-mail links the return only for a buyer who can open it. */
@@ -48,6 +50,8 @@ describe('createDebitNoteEmail', () => {
     const none = harness('filer');
     await expect(none.email({ ...RC, orderId: null })).resolves.toBe(false);
     expect(off.emailForReturn).not.toHaveBeenCalled();
+    expect(off.log).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('was not sent'), { returnCaseId: 'case' });
+    expect(none.log).not.toHaveBeenCalled();
     expect(none.emailForReturn).not.toHaveBeenCalled();
   });
 });

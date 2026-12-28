@@ -358,6 +358,7 @@ const NOT_A_WRITE: Readonly<Record<string, string>> = {
   'product.restore': 'clears archivedAt, which is no field of the set',
   'product.bulk_update.restore': 'the bulk edit’s Restore (spec 193 FR-113): clears archivedAt, which is no field of the set',
   'product.url_redirect.delete': 'removes a redirect row; the URL keys are untouched',
+  'sales_channel.product_url_redirects.follow_languages': 'moves redirect rows with the languages of a channel; the URL keys are untouched',
   'product.content.update': 'a Page Builder content attribute, stored in its own table; no member of attributeValues.* (D-300.35)',
   'product.bulk_update.undo': 'an undo restores an admitted state; it is not a writer (FR-113, R-22)',
   'product.bulk_update': 'a bulk edit’s summary entry (issue #2474): writes nothing; each product is written by its own Command',

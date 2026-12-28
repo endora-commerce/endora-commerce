@@ -234,6 +234,36 @@ describe('placement reads its stock rows once (issue #2898) [integration]', () =
     expect(await level(product.id, warehouse)).toEqual({ on_hand: 10, reserved: 10 });
   });
 
+  it('places one of two orders of tracked stock from the same basket and tells the other that it is ordered', async () => {
+    const [warehouse] = (await createWarehouses(1)) as [string];
+    await useWarehouses([warehouse]);
+    const [product] = (await createProducts(1)) as [MinimumProductFixture];
+    await setLevel(product.id, warehouse, 10);
+    await basket([{ productId: product.id, quantity: 4 }]);
+
+    let both: Promise<Array<Awaited<ReturnType<typeof place>>>> | undefined;
+    await h.em().fork().transactional(async (holder) => {
+      await holder.execute(`select "id" from "stock_levels" where "product_id" = ? for update`, [product.id]);
+      both = Promise.all([place(), place()]);
+      // Both have read the basket and wait for its stock.
+      await vi.waitFor(
+        async () => {
+          const [{ n } = { n: 0 }] = await sql<{ n: number }>(
+            `select count(*)::int as "n" from "pg_stat_activity"
+              where "datname" = current_database() and "wait_event_type" = 'Lock' and "query" like '%stock_levels%'`,
+          );
+          expect(n).toBe(2);
+        },
+        { timeout: 10_000, interval: 50 },
+      );
+    });
+    const [placed, refused] = (await both!).sort((a, b) => a.statusCode - b.statusCode);
+    expect(placed!.statusCode, placed!.body).toBe(201);
+    expect(refused!.statusCode, refused!.body).toBe(409);
+    expect((refused!.json() as ErrorBody).error).toMatchObject({ code: 'VERSION_CONFLICT', details: { code: 'cart_ordered' } });
+    expect(await level(product.id, warehouse)).toEqual({ on_hand: 10, reserved: 4 });
+  }, 30_000);
+
   it('splits a second line of the same product across warehouses by what the first one left', async () => {
     const warehouses = await createWarehouses(2);
     const [first, second] = warehouses as [string, string];

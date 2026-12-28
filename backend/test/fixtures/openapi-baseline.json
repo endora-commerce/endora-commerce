@@ -4566,6 +4566,15 @@
         }
       }
     },
+    "/api/v1/admin/inventory/products/{productId}/share-stock": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/inventory/stock-syncs/latest": {
       "get": {
         "responses": {
@@ -5685,6 +5694,24 @@
     },
     "/api/v1/admin/orders/{orderId}/invoices": {
       "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/orders/{orderId}/invoices/email-on-issue": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/orders/{orderId}/proforma-on-order": {
+      "get": {
         "responses": {
           "200": {
             "description": "OK"
@@ -8807,6 +8834,15 @@
         }
       }
     },
+    "/api/v1/admin/returns/{id}/corrective-invoice/replacement": {
+      "put": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/returns/{id}/debit-note": {
       "post": {
         "responses": {
@@ -8835,6 +8871,22 @@
       }
     },
     "/api/v1/admin/returns/{id}/guest/tracking-link": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/returns/{id}/refund-statement": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
       "post": {
         "responses": {
           "200": {
@@ -11528,6 +11580,15 @@
         }
       },
       "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/orders/{id}/debit-notes/{noteId}/pdf": {
+      "get": {
         "responses": {
           "200": {
             "description": "OK"

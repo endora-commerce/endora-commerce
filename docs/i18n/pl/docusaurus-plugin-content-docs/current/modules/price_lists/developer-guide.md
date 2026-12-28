@@ -313,6 +313,16 @@ wstępnie wyliczoną **powierzchnię cen**.
 - Strona kupującego to **scalenie dwóch strumieni**: wiersze profilu kupującego, potem wiersze
   profilu dla wszystkich bez produktów, które ma pierwszy strumień — dwa strumienie w porządku
   indeksu niezależnie od liczby cenników.
+- Zapisane ceny są cenami netto. **Gdy sklep pokazuje ceny brutto przy kilku stawkach VAT**, `catalog`
+  podaje w `orderByUnitPrice` pole `gross` ze stawką każdego typu produktu, a strona jest uporządkowana
+  według dokładnego `netto × (1 + stawka)`, przed zaokrągleniem. Każdy wiersz przechowuje typ swojego
+  produktu (`price_profile_prices.product_type`): przy jednej stawce porządek netto jest porządkiem
+  brutto, więc każdy typ jest czytany osobno przez indeks, a odczyty są scalane. Profil, którego wiersze
+  powstały, zanim zapisywano typ (`price_profiles.product_types_stored` ma wartość false), odpowiada
+  w porządku netto, dopóki worker go nie przebuduje, a przejście przez listę zachowuje porządek, w którym
+  się zaczęło. Typu produktu nie można zmienić przez API produktów. Moduł lub import, który sam zmienia
+  `products.type` w bazie, musi ogłosić dla tego produktu `product.updated.v1`: do tego czasu zapisany
+  wiersz ma stary typ i błędne jest tylko miejsce produktu w porządku, nigdy pokazana cena.
 - **Zakres cen w innym porządku**, jego suma i liczniki filtrów czytają te same wiersze przez
   `productPricedWithinCondition`: warunek dotyczący jednego produktu, który `catalog` wstawia do
   własnego zapytania obok swoich warunków widoczności. Do 1 000 pasujących produktów jest wymienianych

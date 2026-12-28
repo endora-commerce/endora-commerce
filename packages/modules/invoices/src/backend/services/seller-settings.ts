@@ -1,7 +1,11 @@
 import { z } from 'zod';
 import { HttpError } from '@endora-commerce/platform/http';
 import { ERROR_CODES } from '@endora-commerce/contracts';
-import { sellerCompanyDataSchema, type SellerCompanyData } from '@endora-commerce/contracts';
+import {
+  sellerCompanyDataSchema,
+  type ProformaMissingData,
+  type SellerCompanyData,
+} from '@endora-commerce/contracts';
 import { INVOICES_SETTING_CODES } from '../../manifest.js';
 
 /**
@@ -40,6 +44,26 @@ export class SellerSettingsResolver {
     const text = (key: string): string => (typeof raw[key] === 'string' ? raw[key].trim() : '');
     const bankAccount = text('bankAccount');
     return bankAccount ? { bankName: text('bankName'), bankAccount, swift: text('swift') } : null;
+  }
+
+  /**
+   * What a proforma the shop issues by itself still needs in a sales channel (issue #3448): what
+   * {@link resolve} refuses without, and the account the buyer is asked to pay to. A setting that
+   * cannot be read throws, so that it is not taken for one left empty.
+   */
+  async missingForProforma(salesChannelId: string): Promise<ProformaMissingData[]> {
+    const raw = await this.settings.get(
+      INVOICES_SETTING_CODES.SELLER_COMPANY_DATA,
+      salesChannelId,
+      z.record(z.string(), z.unknown()),
+    );
+    const taxId = await this.settings.get(INVOICES_SETTING_CODES.SELLER_TAX_ID, salesChannelId, z.string());
+    const company = sellerCompanyDataSchema.omit({ taxId: true }).safeParse(raw);
+    const missing: ProformaMissingData[] = [];
+    if (!taxId && !raw['taxId']) missing.push('tax_id');
+    if (!company.success || !company.data.legalName) missing.push('company_data');
+    if (!(await this.resolveBankAccount(salesChannelId))) missing.push('bank_account');
+    return missing;
   }
 
   async resolve(salesChannelId: string): Promise<SellerCompanyData> {
