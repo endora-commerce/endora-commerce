@@ -32,8 +32,8 @@ export function describeVariant(
   const entries = Object.entries(variant.variantAttributeValues ?? {}).filter(
     ([, value]) => value !== null && value !== undefined && value !== '',
   );
-  const place = (key: string): number => attributes.get(key)?.position ?? Number.MAX_SAFE_INTEGER;
-  entries.sort(([a], [b]) => place(a) - place(b) || a.localeCompare(b));
+  const rankOf = (key: string): number => attributes.get(key)?.position ?? Number.MAX_SAFE_INTEGER;
+  entries.sort(([a], [b]) => rankOf(a) - rankOf(b) || a.localeCompare(b));
   const labels: Record<string, string> = {};
   for (const [language, yesNo] of languages) {
     const parts = entries.map(([key, value]) => {
