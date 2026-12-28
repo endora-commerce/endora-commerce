@@ -174,7 +174,7 @@ describe('returns — a started settlement taken back (#3342)', () => {
     const partly = await started();
     await report(partly.paymentId, 40);
     expect(refusal(await state(partly.id))).toBe('RETURN_REFUND_STATEMENT_REFUSED partly_reported');
-    expect(refusal(await state(partly.id, { ...NOT_MADE, reportedSeen: true }))).toBe('RETURN_REFUND_STATEMENT_REFUSED partly_reported');
+    expect(refusal(await state(partly.id, { ...NOT_MADE, reportedSeen: 40 }))).toBe('RETURN_REFUND_STATEMENT_REFUSED partly_reported');
     expect(refusal(await state(partly.id, { outcome: 'made', reference: 're_1', date: TODAY, reason: REASON }))).toBe(
       'RETURN_REFUND_STATEMENT_REFUSED case_open',
     );
@@ -329,7 +329,7 @@ describe('returns — a started settlement taken back (#3342)', () => {
       const late = await read(id);
       expect(late).toMatchObject({ outcome: 'unconfirmed', reportedAfterStatement: true, amount: 100, reported: 100 });
       expect(late).not.toHaveProperty('open');
-      for (const body of [NOT_MADE, { ...NOT_MADE, reportedSeen: true }, { outcome: 'made', reference: 're_1', date: TODAY, reason: REASON }]) {
+      for (const body of [NOT_MADE, { ...NOT_MADE, reportedSeen: 100 }, { outcome: 'made', reference: 're_1', date: TODAY, reason: REASON }]) {
         expect((await state(id, body)).statusCode).toBe(409);
       }
       await report(paymentId, 100);

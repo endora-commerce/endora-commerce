@@ -182,10 +182,12 @@ export function StatementForm({
   const id = useId();
   const [made, setMade] = useState(NO_REFUND_MADE);
   const [reason, setReason] = useState('');
-  const [reportedSeen, setReportedSeen] = useState(false);
+  // The amount that was confirmed: another one reported meanwhile has to be confirmed anew.
+  const [seen, setSeen] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const confirmsReported = outcome === 'not_made' && refund.reported > 0;
+  const reportedSeen = seen === refund.reported;
 
   const save = async (): Promise<void> => {
     if (busy) return;
@@ -202,11 +204,13 @@ export function StatementForm({
           caseId,
           outcome === 'made'
             ? { outcome, ...complete!, reason: why }
-            : { outcome, reason: why, ...(confirmsReported ? { reportedSeen: true as const } : {}) },
+            : { outcome, reason: why, ...(confirmsReported ? { reportedSeen: refund.reported } : {}) },
         ),
       );
     } catch (err) {
-      setError(err instanceof ApiError ? err.envelope.error.message : t('returns.detail.actionFailed'));
+      const refusal = err instanceof ApiError ? err.envelope.error : null;
+      const unseen = (refusal?.details as { code?: string } | undefined)?.code === 'partly_reported';
+      setError(unseen ? tr('detail.closedRefund.reportedChanged') : (refusal?.message ?? t('returns.detail.actionFailed')));
       setBusy(false);
       await returnsClient.closedCaseRefund(caseId).then(onReread, () => undefined);
     }
@@ -229,7 +233,7 @@ export function StatementForm({
       </div>
       {confirmsReported && (
         <label className="flex items-center gap-2 text-sm" htmlFor={`${id}-reported`}>
-          <Checkbox id={`${id}-reported`} checked={reportedSeen} onChange={(e) => setReportedSeen(e.target.checked)} />
+          <Checkbox id={`${id}-reported`} checked={reportedSeen} onChange={(e) => setSeen(e.target.checked ? refund.reported : null)} />
           {tr('detail.closedRefund.reportedConfirm', {
             amount: formatMoney(refund.amount, refund.currency),
             reported: formatMoney(refund.reported, refund.currency),
