@@ -830,7 +830,7 @@ export const manifest = defineModuleManifest({
           sampleValueKey: 'emails.orderConfirmation.sample.shippingAddressText',
         },
         { key: 'order.billingAddressText', label: 'Billing address', sampleValue: '  Acme Sp. z o.o.' },
-        { key: 'order.items', label: 'Order line items (list)', sampleValue: '[{"name":"Widget A","sku":"W-A","quantity":2,"price":"120,00 PLN"},{"name":"Widget B","sku":"W-B","quantity":1,"price":"990,00 PLN"}]' },
+        { key: 'order.items', label: 'Order line items (list)', sampleValue: '[{"name":"Widget A — Colour: Red","sku":"W-A-RED","productName":"Widget A","productSku":"W-A","variantLabel":"Colour: Red","quantity":2,"price":"120,00 PLN"},{"name":"Widget B","sku":"W-B","quantity":1,"price":"990,00 PLN"}]' },
       ],
     },
     {

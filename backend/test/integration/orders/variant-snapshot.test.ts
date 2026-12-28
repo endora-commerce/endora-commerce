@@ -11,6 +11,8 @@ import {
   topUpStock,
 } from '../../helpers/seed-commerce.js';
 import { StockLevel } from '../../helpers/package-entities.js';
+import { acceptedQuoteRequest, checkOutBasket, convertQuoteRequestToCart } from '../../helpers/quote-conversion.js';
+import { clearSellerSettings, setSellerSettings } from '../invoices/helpers.js';
 import { TEST_CUSTOMER_ID } from '../../helpers/test-actors.js';
 
 /**
@@ -137,6 +139,30 @@ describe('an order line keeps its variant’s SKU and label (issue #3558)', () =
     expect(item!.variantSnapshot).toMatchObject({ sku: redSku, labels: expect.any(Object) });
     const context = await ports.orderReturnContextPort.getReturnContext(orderId);
     expect(context!.lines[0]!.name).toMatch(/ — (Color|Kolor): red$/);
+  });
+
+  it('an invoice issued from the order stores the variant in the name of its line', async () => {
+    const orderId = await place();
+    await setSellerSettings(h);
+    try {
+      const issued = await call('POST', `/api/v1/admin/orders/${orderId}/invoices`, { kind: 'invoice' });
+      expect(issued.statusCode, issued.body).toBe(201);
+      const { id } = (issued.json() as { data: { id: string } }).data;
+      // The order's product and variant change afterwards; the document does not.
+      await removeVariant();
+      const lines = await sql<{ name: string }>(`select "name" from "invoice_lines" where "invoice_id" = ? order by "ordinal"`, [id]);
+      expect(lines[0]!.name).toMatch(/ — (Color|Kolor): red$/);
+    } finally {
+      await clearSellerSettings(h);
+    }
+  });
+
+  it('an order made from a quote records the variant of the quote’s line', async () => {
+    const quote = await acceptedQuoteRequest(h, { productId: SHIRT, variantId: red, quantity: 2 });
+    await convertQuoteRequestToCart(h, quote.id);
+    const { id } = await checkOutBasket(h);
+    const line = lineOf(await call('GET', `/api/v1/orders/${id}`));
+    expect(line).toMatchObject({ variantId: red, variantSnapshot: { sku: redSku, label: expect.stringMatching(/^(Color|Kolor): red$/) } });
   });
 
   describe('an order from before', () => {

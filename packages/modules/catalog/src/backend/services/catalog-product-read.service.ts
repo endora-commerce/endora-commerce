@@ -2,7 +2,6 @@ import { QueryOrder, type EntityManager, type FilterQuery } from '@mikro-orm/pos
 import type {
   CatalogAccessoryLinkRow,
   CatalogProductPricingRef,
-  CatalogAttributeReadPort,
   CatalogAttributeValueQuery,
   CatalogAdminNamePageQuery,
   CatalogPackagingUnitRecord,
@@ -24,6 +23,7 @@ import type {
 } from '@endora-commerce/contracts';
 import { isUuidShape } from '@endora-commerce/contracts';
 import { lazyEntityExtensionReads, type EntityExtensionReads } from '@endora-commerce/platform/kernel';
+import type { CatalogAttributeReadService } from './catalog-attribute-read.service.js';
 import { AttributeSetAttribute } from '../entities/attribute-set-attribute.entity.js';
 import { Product } from '../entities/product.entity.js';
 import { ProductLink } from '../entities/product-link.entity.js';
@@ -87,7 +87,7 @@ export class CatalogProductReadService implements CatalogProductReadPort {
       visibility?: CatalogAdminProductVisibility;
       /** Issue #3558 — what a variant's label is made of; absent in a hand-built service, whose labels are the stored keys and values. */
       variantLabels?: {
-        readonly attributes: Pick<CatalogAttributeReadPort, 'listAll'>;
+        readonly attributes: Pick<CatalogAttributeReadService, 'listByKeys'>;
         readonly yesNo: (language: string) => Promise<YesNo>;
       };
     } = {},
@@ -98,7 +98,7 @@ export class CatalogProductReadService implements CatalogProductReadPort {
     this.#variantLabels = options.variantLabels;
   }
 
-  readonly #variantLabels: { attributes: Pick<CatalogAttributeReadPort, 'listAll'>; yesNo: (language: string) => Promise<YesNo> } | undefined;
+  readonly #variantLabels: { attributes: Pick<CatalogAttributeReadService, 'listByKeys'>; yesNo: (language: string) => Promise<YesNo> } | undefined;
 
   readonly #visibility: CatalogAdminProductVisibility | undefined;
 
@@ -261,7 +261,7 @@ export class CatalogProductReadService implements CatalogProductReadPort {
     const variants = await em.find(ProductVariant, { id: { $in: ids } });
     if (variants.length === 0) return [];
     const [views, products] = await Promise.all([
-      this.#variantLabels?.attributes.listAll() ?? [],
+      this.#variantLabels?.attributes.listByKeys([...new Set(variants.flatMap((v) => Object.keys(v.variantAttributeValues ?? {})))]) ?? [],
       em.find(Product, { id: { $in: [...new Set(variants.map((v) => v.parentProductId))] } }, { fields: ['id', 'attributeSetId'] }),
     ]);
     const setOf = new Map(products.map((product) => [product.id, product.attributeSetId]));

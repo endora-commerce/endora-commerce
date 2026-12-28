@@ -254,6 +254,10 @@ export function buildOrderConfirmationVariables(
       items: items.map((it) => ({
         name: lineNameWithVariant(it.productSnapshot.name, it.variantSnapshot?.label),
         sku: it.variantSnapshot?.sku ?? it.productSnapshot.sku,
+        // The same, each on its own, for a template that prints them apart (issue #3558).
+        productName: it.productSnapshot.name,
+        productSku: it.productSnapshot.sku,
+        variantLabel: it.variantSnapshot?.label ?? '',
         quantity: it.quantity,
         unitPrice: unitMoney(it.unitPrice, currency),
         lineTotal: money(it.lineTotal, currency),

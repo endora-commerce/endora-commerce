@@ -497,7 +497,9 @@ zamówienia. Późniejsza zmiana nazwy albo usunięcie wariantu jej nie zmienia.
 
 Ekrany zamówienia w sklepie i w panelu pokazują etykietę i SKU wariantu; w starszym zamówieniu
 pokazują obecne i mówią o tym. W e-mailu z potwierdzeniem zamówienia nazwa każdej pozycji kończy się
-etykietą, a jej SKU jest SKU wariantu. Faktura i zwrot nazywają pozycję tak samo. Zdarzenia
+etykietą, a jej SKU jest SKU wariantu; własny szablon może podać je osobno jako `productName`,
+`productSku` i `variantLabel` każdego elementu `order.items`. Faktura i zwrot nazywają pozycję tak
+samo. Zdarzenia
 i webhooki `order.*` nie zawierają pozycji, przesyłka także nie.
 
 ## Emitowane zdarzenia

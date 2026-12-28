@@ -525,7 +525,9 @@ renamed or deleted later does not change it.
 The order's screens in the shop and in the admin show the label and the
 variant's SKU; on an older order they show the present ones and say so. In the
 order confirmation e-mail each line's name ends with the label and its SKU is
-the variant's. An invoice and a return name the line in the same way. The
+the variant's; a template of your own can print them apart, as `productName`,
+`productSku` and `variantLabel` of each item of `order.items`. An invoice and a
+return name the line in the same way. The
 `order.*` events and webhooks carry no lines, and neither does a shipment.
 
 ## Events emitted

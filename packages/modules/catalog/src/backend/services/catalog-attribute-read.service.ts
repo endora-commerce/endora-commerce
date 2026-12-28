@@ -95,6 +95,22 @@ export class CatalogAttributeReadService {
   }
 
   /**
+   * The attributes with these keys, and no other: one definition list from the cache and one query
+   * for their rows. A key that names none is left out, and so is one whose row is not read yet.
+   */
+  async listByKeys(keys: readonly string[]): Promise<CatalogAttributeView[]> {
+    const wanted = new Set(keys);
+    if (wanted.size === 0) return [];
+    const defs = (await this.definitions.listForEntity('product')).filter(({ definition }) => wanted.has(definition.key));
+    if (defs.length === 0) return [];
+    const extensions = await this.emFactory().find(ProductAttribute, {
+      customFieldDefinitionId: { $in: defs.map(({ definition }) => definition.id) },
+    });
+    const defById = this.definitionIndex(defs);
+    return extensions.map((ext) => this.compose(ext, defById));
+  }
+
+  /**
    * One custom-field definition by id — the committed-state read the attribute
    * Commands capture their audit "before" snapshot and their change guards from
    * (feature 080, T053(b)).

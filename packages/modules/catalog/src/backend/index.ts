@@ -1052,7 +1052,7 @@ export function registerModule(ctx: ModuleContext): void {
             extensionReads: extensionReads(),
             visibility: adminProductVisibility,
             variantLabels: {
-              attributes: lazyPort<CatalogAttributeReadPort>(ctx, 'catalogAttributeReadPort'),
+              attributes: lazyPort<CatalogAttributeReadService>(ctx, 'catalogAttributeReadPort'),
               yesNo: async (language) => {
                 const i18n = lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService');
                 return {
