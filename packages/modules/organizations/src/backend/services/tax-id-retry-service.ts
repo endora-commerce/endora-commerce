@@ -3,10 +3,12 @@ import type { Command } from '@endora-commerce/platform/commands';
 import { rethrowIfModuleDisabled, type PlatformLogger } from '@endora-commerce/platform/kernel';
 import { makeRecordTaxIdValidationCommand } from '../commands/organization-tax-id-validation.command.js';
 import type { ViesAvailability } from '../integrations/vies-client.js';
+import type { RegistryPlSources } from '../registry-lookup/company-registry-port.js';
 import type { RegistryLookupStore } from '../registry-lookup/registry-lookup-store.js';
 import {
   TAX_ID_RETRY_BATCH,
   TAX_ID_RETRY_CALL_GAP_MS,
+  TAX_ID_RETRY_GIVE_UP_AFTER_MS,
   TAX_ID_RETRY_LEASE_MS,
   TAX_ID_RETRY_TIMEOUT_MS,
   TAX_ID_RETRY_UNAVAILABLE_DELAY_MS,
@@ -32,6 +34,8 @@ export interface TaxIdRetryServiceDeps {
   /** The clients "Validate now" uses, so one throttle stands before each registry. */
   readonly clients: () => { readonly vies: VatValidator & Partial<ViesAvailability>; readonly mfPl: VatValidator };
   readonly budgets: Pick<RegistryLookupStore, 'consumeRetryBudget' | 'budgetWindowEnd'>;
+  /** The setting for Polish sources; read once a run. */
+  readonly readPlSources: () => Promise<RegistryPlSources>;
   readonly events?: Pick<OrganizationEventBus, 'emit'>;
   readonly log: PlatformLogger;
   /** Tests only. */
@@ -42,7 +46,7 @@ export interface TaxIdRetryServiceDeps {
 export interface TaxIdRetryRun {
   readonly answered: number;
   readonly unanswered: number;
-  /** Put off without using an attempt: the registry said it is unavailable, or the budget is spent. */
+  /** Put off without using an attempt: the registry said it is unavailable or busy, or the budget is spent. */
   readonly postponed: number;
   /** The Organization changed while the registry was asked, or no registry covers its tax ID. */
   readonly dropped: number;
@@ -56,7 +60,9 @@ export interface TaxIdRetryRun {
  * A worker takes an Organization by moving its `taxIdRetryAt` on, so a second
  * one does not take it too, and one that dies leaves it to be taken again
  * without an attempt having been used. The same value is what the Command
- * compares before it stores the answer. Every method runs in the system scope
+ * compares before it stores the answer. Nothing is taken once the time limit
+ * has passed, which is also what ends the attempts that fail every time and
+ * those that waited while the module or the worker was off. Every method runs in the system scope
  * the worker opened.
  */
 export class TaxIdRetryService {
@@ -81,11 +87,13 @@ export class TaxIdRetryService {
     const unavailableCountries = (): Promise<ReadonlySet<string>> =>
       (unavailable ??= this.deps.clients().vies.unavailableCountries?.() ?? Promise.resolve(new Set<string>()));
     let asked = false;
+    await this.#closeExpired();
+    const plSources = await this.deps.readPlSources();
 
     for (let taken = 0; taken < TAX_ID_RETRY_BATCH; taken += 1) {
       const claim = await this.#claim();
       if (!claim) break;
-      const target = taxIdRetryTarget(claim.taxId, claim.country);
+      const target = taxIdRetryTarget(claim.taxId, claim.country, plSources);
       if (!target) {
         await this.#reschedule(claim, null, null);
         run.dropped += 1;
@@ -127,16 +135,14 @@ export class TaxIdRetryService {
       countryCode: target.country,
       timeoutMs: TAX_ID_RETRY_TIMEOUT_MS,
     });
-    // The White List's daily limit and its maintenance: it says when, or that, it is not answering.
-    if (result.outcome === 'deferred' && target.provider === 'mf_pl') {
-      if (result.errorKind === 'rate_limited') {
-        await this.#postpone(claim, this.deps.budgets.budgetWindowEnd(target.provider));
-        return 'postponed';
-      }
-      if (result.errorKind === 'provider_maintenance') {
-        await this.#postpone(claim, this.#in(TAX_ID_RETRY_UNAVAILABLE_DELAY_MS));
-        return 'postponed';
-      }
+    // The registry answered that it cannot answer now, which uses no attempt. The White List's daily limit says when.
+    if (result.outcome === 'deferred' && result.errorKind !== null && REGISTRY_BUSY.has(result.errorKind)) {
+      const until =
+        result.errorKind === 'rate_limited'
+          ? this.deps.budgets.budgetWindowEnd(target.provider)
+          : this.#in(TAX_ID_RETRY_UNAVAILABLE_DELAY_MS);
+      await this.#postpone(claim, until);
+      return 'postponed';
     }
     const written = await this.deps.commandBus.run(
       makeRecordTaxIdValidationCommand({
@@ -155,6 +161,17 @@ export class TaxIdRetryService {
     return result.outcome === 'deferred' ? 'unanswered' : 'answered';
   }
 
+  /** Ends the attempts whose time limit has passed; the panel then says that nothing more is asked. */
+  async #closeExpired(): Promise<void> {
+    // command-coverage-ignore: when the lookup is repeated, not business data, as in `#claim`.
+    await this.deps
+      .emFactory()
+      .execute(`update "organizations" set "tax_id_retry_at" = null where "tax_id_retry_at" <= ? and "tax_id_retry_since" < ?`, [
+        this.#now(),
+        this.#limit(),
+      ]);
+  }
+
   /** Takes the one that has waited longest, passing over what another worker is taking. */
   async #claim(): Promise<Claim | null> {
     const lease = this.#in(TAX_ID_RETRY_LEASE_MS);
@@ -164,11 +181,11 @@ export class TaxIdRetryService {
       Array<{ id: string; tax_id: string; country: string | null; since: Date | string }>
     >(
       `update "organizations" set "tax_id_retry_at" = ?
-        where "id" = (select "id" from "organizations" where ${DUE}
+        where "id" = (select "id" from "organizations" where ${DUE} and "tax_id_retry_since" >= ?
                        order by "tax_id_retry_at" limit 1 for update skip locked)
         returning "id", "tax_id", "registered_address"->>'country' as "country",
-                  coalesce("tax_id_retry_since", now()) as "since"`,
-      [lease, this.#now()],
+                  "tax_id_retry_since" as "since"`,
+      [lease, this.#now(), this.#limit()],
     );
     return row ? { id: row.id, taxId: row.tax_id, country: row.country, since: new Date(row.since), lease } : null;
   }
@@ -188,10 +205,25 @@ export class TaxIdRetryService {
       );
   }
 
+  /** Attempts for lookups first left unanswered before this are over. */
+  #limit(): Date {
+    return this.#in(-TAX_ID_RETRY_GIVE_UP_AFTER_MS);
+  }
+
   #in(ms: number): Date {
     return new Date(this.#now().getTime() + ms);
   }
 }
+
+/** Error kinds by which a registry says that it is unavailable or busy; a VIES `TIMEOUT` is an attempt. */
+const REGISTRY_BUSY: ReadonlySet<string> = new Set([
+  'rate_limited',
+  'provider_maintenance',
+  'vies_ms_unavailable',
+  'vies_service_unavailable',
+  'vies_ms_max_concurrent_req',
+  'vies_global_max_concurrent_req',
+]);
 
 const DUE = `"tax_id_retry_at" <= ? and "tax_id" is not null and "deleted_at" is null
          and "status" in ('pending_verification', 'active')`;

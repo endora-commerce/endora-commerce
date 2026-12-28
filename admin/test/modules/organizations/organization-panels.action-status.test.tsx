@@ -254,7 +254,7 @@ describe('VatValidationPanel — the automatic retry of an unanswered lookup (#1
   const bundle = {
     organizations: {
       'vatValidation.retry.waiting': 'next {when}, attempt {attempt} of {max}',
-      'vatValidation.retry.ended': 'no answer since {since}',
+      'vatValidation.retry.ended': 'no answer since {since}, {attempts} of {max}',
     },
   };
   const since = '2026-12-28T10:00:00.000Z';
@@ -275,8 +275,8 @@ describe('VatValidationPanel — the automatic retry of an unanswered lookup (#1
   });
 
   it('says that the attempts have ended, and nothing when there are none', () => {
-    const { unmount } = show({ nextAttemptAt: null, attempts: 4, maxAttempts: 4, since });
-    expect(screen.getByText(/^no answer since .+/)).toBeInTheDocument();
+    const { unmount } = show({ nextAttemptAt: null, attempts: 0, maxAttempts: 4, since });
+    expect(screen.getByText(/^no answer since .+, 0 of 4$/)).toBeInTheDocument();
     unmount();
     show(null);
     expect(screen.queryByText(/attempt|no answer/)).toBeNull();

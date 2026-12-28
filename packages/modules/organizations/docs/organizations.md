@@ -876,11 +876,16 @@ A lookup that ends `deferred` is repeated automatically, after 5 minutes,
 registered* is an answer and is not repeated. The VAT validation panel on the
 **Tax** tab says when the next attempt is and which one it is; its history shows
 such an attempt with the origin *Automatic*. After the last attempt, and in any
-case 72 hours after the first lookup, the panel says that the registry is no
-longer asked: use **Validate now**.
+case 72 hours after the first lookup, the panel says that the automatic checks
+have ended and how many attempts were made: use **Validate now**. Time during
+which the module or the worker was off counts towards the 72 hours.
 
+- **A Polish number is not asked about again** while the setting
+  *Registration — registries for Polish NIPs* is **GUS REGON only**: that setting excludes the White List, and GUS does not say whether a
+  company pays VAT.
 - **No attempt is used up** while VIES reports the company's country as
-  unavailable (looked at again after 30 minutes), while the White List is under
+  unavailable or answers that it is unavailable or too busy (looked at again
+  after 30 minutes), while the White List is under
   maintenance (the same) or its daily limit is reached (after midnight, Warsaw
   time), or while the platform's own budget for that registry is spent (when the
   next hour, or for the White List the next day, begins).

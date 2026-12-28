@@ -34,6 +34,15 @@ describe('organizations — the tax-ID retry migration', () => {
     return id;
   }
 
+  async function lookedUp(id: string, errorKind: string, days: number): Promise<string> {
+    await em.execute(
+      `insert into "organization_tax_id_validations" ("id","organization_id","provider","outcome","tax_id_value","error_kind","origin","created_at")
+       values (?, ?, 'vies', 'deferred', 'DE1', ?, 'admin', now() - make_interval(days => ?))`,
+      [randomUUID(), id, errorKind, days],
+    );
+    return id;
+  }
+
   beforeAll(async () => {
     db = await setupTestDb();
   });
@@ -50,7 +59,11 @@ describe('organizations — the tax-ID retry migration', () => {
   it('schedules only a recent unanswered lookup of a pending Organization, and can be undone', async () => {
     await run('down');
     const due = await organization({ days: 29 });
+    // Its last lookup is what counts.
+    await lookedUp(due, 'provider_not_wired', 2);
+    await lookedUp(due, 'network_timeout', 1);
     const left = [
+      await lookedUp(await organization(), 'provider_not_wired', 1),
       await organization({ days: 31 }),
       await organization({ status: 'active' }),
       await organization({ status: 'rejected' }),

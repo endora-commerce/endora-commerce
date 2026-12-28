@@ -139,7 +139,11 @@ export function VatValidationPanel(props: VatValidationPanelProps): ReactNode {
           attempt: retry.attempts + 1,
           max: retry.maxAttempts,
         })
-      : tm('vatValidation.retry.ended', { since: formatDateTime(retry.since, language) });
+      : tm('vatValidation.retry.ended', {
+          since: formatDateTime(retry.since, language),
+          attempts: retry.attempts,
+          max: retry.maxAttempts,
+        });
 
   const registration = newestRegistrationRow(items);
   const lastOutcome = items[0]?.outcome ?? props.summary.outcome;

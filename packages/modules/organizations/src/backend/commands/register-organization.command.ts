@@ -264,7 +264,9 @@ async function persistLookupRow(
       organization.vatValidatedAt = now;
       organization.vatValidationProvider = row.provider;
       organization.vatValidationOutcome = row.outcome;
-      if (row.outcome === 'deferred') startTaxIdRetry(organization, now);
+      if (row.outcome === 'deferred') {
+        startTaxIdRetry(organization, { errorKind: row.errorKind, plSources: row.registryDetails.plSources }, now);
+      }
       await em.flush();
     },
   );

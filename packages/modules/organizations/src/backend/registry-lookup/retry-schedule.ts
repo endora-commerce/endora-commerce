@@ -1,4 +1,5 @@
 import type { Organization } from '../entities/organization.entity.js';
+import type { RegistryPlSources } from './company-registry-port.js';
 import { normalizeTaxId } from './tax-id.js';
 
 /**
@@ -36,11 +37,20 @@ export interface TaxIdRetryTarget {
   readonly number: string;
 }
 
-/** The registry that can answer for this tax ID; `null` when none can. */
-export function taxIdRetryTarget(taxId: string | null | undefined, country: string | null | undefined): TaxIdRetryTarget | null {
+/**
+ * The registry that can answer for this tax ID; `null` when none can. A Polish
+ * number has none while the setting for Polish sources is `gus`: the operator
+ * excluded the White List, and GUS does not say whether a company pays VAT.
+ */
+export function taxIdRetryTarget(
+  taxId: string | null | undefined,
+  country: string | null | undefined,
+  plSources: RegistryPlSources | null,
+): TaxIdRetryTarget | null {
   if (!taxId) return null;
   const normalized = normalizeTaxId({ taxId, country: country ?? '' });
   if (normalized.kind !== 'ok') return null;
+  if (normalized.country === 'PL' && plSources === 'gus') return null;
   return {
     provider: normalized.country === 'PL' ? 'mf_pl' : 'vies',
     country: normalized.country,
@@ -64,13 +74,25 @@ export function withinRetryLimit(at: Date, since: Date): Date | null {
 
 type RetryState = Pick<Organization, 'taxIdRetryAt' | 'taxIdRetryAttempts' | 'taxIdRetrySince'>;
 
+/** The lookup that was not answered, as far as repeating it goes. */
+export interface UnansweredLookup {
+  readonly errorKind: string | null;
+  /** The setting for Polish sources; `null` when the caller has none to ask. */
+  readonly plSources: RegistryPlSources | null;
+}
+
 /** Schedules the first automatic attempt after a lookup that was not answered; the caller flushes. */
 export function startTaxIdRetry(
   org: RetryState & Pick<Organization, 'status' | 'taxId' | 'registeredAddress'>,
+  lookup: UnansweredLookup,
   now: Date,
 ): void {
   const live = org.status === 'pending_verification' || org.status === 'active';
-  if (!live || taxIdRetryTarget(org.taxId, org.registeredAddress?.country) === null) {
+  // `provider_not_wired`: this composition has no client for the registry, so asking again cannot help.
+  const askable =
+    lookup.errorKind !== 'provider_not_wired' &&
+    taxIdRetryTarget(org.taxId, org.registeredAddress?.country, lookup.plSources) !== null;
+  if (!live || !askable) {
     clearTaxIdRetry(org);
     return;
   }

@@ -192,7 +192,12 @@ import { personalOrganizationProvisionApi } from './services/personal-organizati
 import { ViesClient, type ViesAvailability } from './integrations/vies-client.js';
 import { MinisterstwoFinansowClient } from './integrations/ministerstwo-finansow-client.js';
 import { GusBirClient } from './integrations/gus-bir-client.js';
-import type { GusCredential, OrganizationsRegistryClients } from './registry-lookup/company-registry-port.js';
+import {
+  parsePlSources,
+  type GusCredential,
+  type OrganizationsRegistryClients,
+  type RegistryPlSources,
+} from './registry-lookup/company-registry-port.js';
 import { MfRegistryAdapter, ViesRegistryAdapter } from './registry-lookup/registry-adapters.js';
 import { RegistryLookupStore, type RegistryLookupRedis } from './registry-lookup/registry-lookup-store.js';
 import { TaxIdRetryService } from './services/tax-id-retry-service.js';
@@ -883,6 +888,12 @@ export function registerModule(ctx: ModuleContext): void {
   const readRegistryLookupEnabled = (): Promise<boolean> =>
     readSetting<boolean>(ORGANIZATIONS_SETTING_CODES.REGISTRY_LOOKUP_ENABLED, registryLookupEnabledSchema, false);
 
+  /** Which registries answer for a Polish number; `gus_mf` on any error. */
+  const readRegistryLookupPlSources = async (): Promise<RegistryPlSources> =>
+    parsePlSources(
+      await readSetting<string>(ORGANIZATIONS_SETTING_CODES.REGISTRY_LOOKUP_PL_SOURCES, registryLookupPlSourcesSchema, 'gus_mf'),
+    );
+
   ctx.di.register({
     // Production contributes nothing and reaches the real registries.
     organizationsTaxIdClients: ctx
@@ -917,6 +928,7 @@ export function registerModule(ctx: ModuleContext): void {
             commandBus,
             clients: () => cradle().organizationsTaxIdClients,
             budgets: organizationsRegistryLookupStore,
+            readPlSources: readRegistryLookupPlSources,
             events: eventBus,
             log: ctx.log,
           }),
@@ -930,12 +942,7 @@ export function registerModule(ctx: ModuleContext): void {
             // Read per lookup, so a composition's contribution is what runs.
             clients: () => cradle().organizationsRegistryClients,
             store: organizationsRegistryLookupStore,
-            readPlSources: () =>
-              readSetting<string>(
-                ORGANIZATIONS_SETTING_CODES.REGISTRY_LOOKUP_PL_SOURCES,
-                registryLookupPlSourcesSchema,
-                'gus_mf',
-              ),
+            readPlSources: readRegistryLookupPlSources,
             resolveGusCredential,
             logger: delegatingLogger,
           }),
@@ -1174,6 +1181,7 @@ export function registerModule(ctx: ModuleContext): void {
               // `specs/188-policy-points/` FR-036 — a resolved deferred lookup
               // re-evaluates the moderation policy (the subscriber below).
               events: eventBus,
+              readPlSources: readRegistryLookupPlSources,
             }),
           }),
       )

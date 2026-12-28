@@ -9,6 +9,7 @@ import {
   OrganizationTaxIdValidation,
   type ReturnedAddress,
 } from '../entities/organization-tax-id-validation.entity.js';
+import type { RegistryPlSources } from '../registry-lookup/company-registry-port.js';
 import type { VatValidator, VatValidationResult } from './vat-validator-port.js';
 import { ERROR_CODES, isUuidShape } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
@@ -67,6 +68,8 @@ export interface OrganizationTaxIdValidationServiceDeps {
    * evaluated again. Absent, nothing is emitted.
    */
   events?: Pick<OrganizationEventBus, 'emit'>;
+  /** The setting for Polish sources: under `gus` an unanswered White List lookup is not repeated (issue #1878). */
+  readPlSources?: () => Promise<RegistryPlSources>;
 }
 
 export class OrganizationTaxIdValidationService {
@@ -117,6 +120,7 @@ export class OrganizationTaxIdValidationService {
         result,
         applyAutoFill: input.applyAutoFill === true,
         actorAdminUserId: input.actorAdminUserId ?? null,
+        plSources: (await this.deps.readPlSources?.()) ?? null,
       }),
     );
     emitTaxIdValidationResolved(this.deps.events, organizationId, written, result.outcome);

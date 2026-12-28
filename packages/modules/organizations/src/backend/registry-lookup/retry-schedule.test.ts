@@ -24,19 +24,29 @@ describe('the automatic retry of a tax-ID lookup (#1878)', () => {
   });
 
   it('asks the White List for a Polish number and VIES for another, a number without its prefix included', () => {
-    expect(taxIdRetryTarget('PL5260250995', 'PL')).toEqual({ provider: 'mf_pl', country: 'PL', number: '5260250995' });
-    expect(taxIdRetryTarget('811128135', 'DE')).toEqual({ provider: 'vies', country: 'DE', number: '811128135' });
-    expect(taxIdRetryTarget('094259216', 'GR')).toEqual({ provider: 'vies', country: 'EL', number: '094259216' });
-    expect(taxIdRetryTarget('CHE123456789', 'CH')).toBeNull();
-    expect(taxIdRetryTarget(null, 'PL')).toBeNull();
+    expect(taxIdRetryTarget('PL5260250995', 'PL', 'gus_mf')).toEqual({ provider: 'mf_pl', country: 'PL', number: '5260250995' });
+    expect(taxIdRetryTarget('811128135', 'DE', 'gus')).toEqual({ provider: 'vies', country: 'DE', number: '811128135' });
+    expect(taxIdRetryTarget('094259216', 'GR', null)).toEqual({ provider: 'vies', country: 'EL', number: '094259216' });
+    expect(taxIdRetryTarget('CHE123456789', 'CH', null)).toBeNull();
+    // The operator excluded the White List.
+    expect(taxIdRetryTarget('PL5260250995', 'PL', 'gus')).toBeNull();
+    expect(taxIdRetryTarget(null, 'PL', null)).toBeNull();
   });
 
   it('schedules nothing for a rejected or blocked Organization', () => {
     for (const status of ['rejected', 'blocked'] as const) {
       const org = { status, taxId: 'DE811128135', registeredAddress: { country: 'DE' }, taxIdRetryAttempts: 2 } as unknown as Organization;
-      startTaxIdRetry(org, NOW);
+      startTaxIdRetry(org, { errorKind: 'network_timeout', plSources: null }, NOW);
       expect(org).toMatchObject({ taxIdRetryAt: null, taxIdRetrySince: null, taxIdRetryAttempts: 0 });
     }
+  });
+
+  it('schedules nothing when the composition has no client for the registry', () => {
+    const org = () => ({ status: 'active', taxId: 'DE811128135', registeredAddress: { country: 'DE' } }) as unknown as Organization;
+    const [notWired, silent] = [org(), org()];
+    startTaxIdRetry(notWired, { errorKind: 'provider_not_wired', plSources: null }, NOW);
+    startTaxIdRetry(silent, { errorKind: 'network_error', plSources: null }, NOW);
+    expect([notWired.taxIdRetryAt, silent.taxIdRetryAt]).toEqual([null, new Date(NOW.getTime() + TAX_ID_RETRY_DELAYS_MS[0])]);
   });
 
   it('takes at most a third of a registry budget, counts towards the whole, and says when the window ends', async () => {

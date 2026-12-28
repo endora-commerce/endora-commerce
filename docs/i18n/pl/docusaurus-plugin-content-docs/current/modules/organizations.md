@@ -821,11 +821,14 @@ Sprawdzenie, które kończy się jako `deferred`, jest powtarzane automatycznie 
 30 minutach, 2 godzinach i 12 godzinach, za każdym razem licząc od poprzedniej próby. *Nie
 zarejestrowano* jest odpowiedzią i nie jest powtarzane. Panel walidacji VAT na karcie **Podatki** mówi,
 kiedy będzie następna próba i która to z kolei; w historii taka próba ma pochodzenie *Automatycznie*.
-Po ostatniej próbie, a najpóźniej 72 godziny po pierwszym sprawdzeniu, panel informuje, że rejestr nie
-jest już pytany: użyj **Weryfikuj teraz**.
+Po ostatniej próbie, a najpóźniej 72 godziny po pierwszym sprawdzeniu, panel informuje, że automatyczne
+sprawdzanie się zakończyło i ile prób wykonano: użyj **Weryfikuj teraz**. Czas, gdy moduł albo proces
+roboczy był wyłączony, wlicza się do 72 godzin.
 
-- **Próba nie jest zużywana**, gdy VIES zgłasza kraj firmy jako niedostępny (kolejne sprawdzenie po
-  30 minutach), gdy trwa przerwa techniczna Białej listy (tak samo) albo wyczerpano jej dzienny limit
+- **Polski numer nie jest sprawdzany ponownie**, gdy ustawienie
+  *Rejestracja — rejestry dla polskich NIP-ów* wskazuje samo GUS REGON: to ustawienie wyklucza Białą listę, a GUS nie podaje, czy firma płaci VAT.
+- **Próba nie jest zużywana**, gdy VIES zgłasza kraj firmy jako niedostępny albo odpowiada, że jest
+  niedostępny lub przeciążony (kolejne sprawdzenie po 30 minutach), gdy trwa przerwa techniczna Białej listy (tak samo) albo wyczerpano jej dzienny limit
   (po północy czasu warszawskiego) oraz gdy wyczerpano własny budżet platformy dla tego rejestru (od
   następnej godziny, a dla Białej listy od następnego dnia).
 - **Rejestry są mało obciążone:** jedno zapytanie naraz, najwyżej 20 organizacji co 5 minut i najwyżej

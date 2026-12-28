@@ -1,8 +1,22 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { OrganizationCommandPort, VatValidationResult, VatValidator } from '@endora-commerce/contracts';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { Organization } from '../../helpers/package-entities.js';
+import { fakeNip } from '../../helpers/fake-registry-clients.js';
+import { registeredOrganizationId } from '../../helpers/approve-registered-organization.js';
+import {
+  REGISTER_URL,
+  REGISTRY_LOOKUP_SETTINGS,
+  configureGusCredential,
+  enableRegistryLookup,
+  flushRegistryLookupRedis,
+  lookup,
+  registrationBody,
+  registryFakes,
+  resetRegistryLookup,
+  setRegistrySetting,
+} from '../../helpers/registry-lookup.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { ViesClient } from '../../../../packages/modules/organizations/src/backend/integrations/vies-client.js';
 import {
@@ -48,22 +62,27 @@ describe('organizations — a tax-ID lookup without an answer is repeated (#1878
   const asSystem = <T>(fn: () => Promise<T>): Promise<T> => withSystemScope('test: tax-ID retry', fn);
 
   beforeAll(async () => {
+    process.env['SETTINGS_SECRET_ENCRYPTION_KEY'] ??= randomBytes(32).toString('base64');
     h = await setupBackendServer();
   });
   afterAll(async () => {
     await teardownBackendServer(h);
   });
-  beforeEach(() => {
+  beforeEach(async () => {
     now = new Date();
     resolved = [];
     mine.length = 0;
+    // What an earlier file left waiting, one by one: a run takes whatever is due, and here only this test's rows are.
+    const left = await h.em().getConnection().execute<Array<{ id: string }>>(`select "id" from "organizations" where "tax_id_retry_at" is not null`);
+    await stop(left.map((row) => row.id));
   });
   // What a test left waiting would be due in the next one.
-  afterEach(async () => {
-    for (const id of mine) {
+  afterEach(() => stop(mine));
+  async function stop(ids: readonly string[]): Promise<void> {
+    for (const id of ids) {
       await h.em().getConnection().execute(`update "organizations" set "tax_id_retry_at" = null where "id" = ?`, [id]);
     }
-  });
+  }
 
   const fake = (validate: VatValidator['validate'], provider: 'vies' | 'mf_pl' = 'vies') => ({ provider, validate: vi.fn(validate) });
 
@@ -73,6 +92,7 @@ describe('organizations — a tax-ID lookup without an answer is repeated (#1878
       emFactory: () => h.em(),
       commandBus: cradle().commandBus,
       clients: () => ({ vies: vies as VatValidator, mfPl: mfPl as VatValidator }),
+      readPlSources: async () => 'gus_mf',
       budgets: { consumeRetryBudget: async () => ({ ok: true }), budgetWindowEnd: () => new Date(now.getTime() + HOUR) },
       events: { emit: (name: string, payload: unknown) => void (name === RESOLVED && resolved.push(payload as never)) } as never,
       log: { info: () => undefined, warn: () => undefined, error: () => undefined, debug: () => undefined } as never,
@@ -250,6 +270,125 @@ describe('organizations — a tax-ID lookup without an answer is repeated (#1878
     expect(org.taxIdRetrySince).toBeInstanceOf(Date);
   });
 
+  it('asks nothing once the 72 hours have passed, however the Organization came to wait that long', async () => {
+    // The module or the worker was off for a week.
+    const id = await waiting({ taxIdRetrySince: new Date(now.getTime() - 7 * 24 * HOUR), taxIdRetryAttempts: 1 });
+    const vies = fake(async () => answer('validated'));
+    expect(await run(service({ vies }))).toEqual({ answered: 0, unanswered: 0, postponed: 0, dropped: 0 });
+    expect(vies.validate).not.toHaveBeenCalled();
+    expect(await read(id)).toMatchObject({ vatValidationOutcome: 'deferred', taxIdRetryAt: undefined, taxIdRetryAttempts: 1 });
+    // It stays on the record, so the panel says that the attempts have ended.
+    expect((await read(id)).taxIdRetrySince).toBeInstanceOf(Date);
+    expect(resolved).toEqual([]);
+  });
+
+  it('takes an Organization whose attempt fails again when its hold runs out, until the 72 hours have passed', async () => {
+    const id = await waiting();
+    const vies = fake(async () => {
+      throw new Error('the client broke');
+    });
+    const at = (ms: number) => run(service({ vies, now: () => new Date(now.getTime() + ms) }));
+    await at(0);
+    await at(TAX_ID_RETRY_LEASE_MS + 1000);
+    expect(vies.validate).toHaveBeenCalledTimes(2);
+    expect((await read(id)).taxIdRetryAttempts).toBe(0);
+    await at(72 * HOUR + 1000);
+    expect(vies.validate).toHaveBeenCalledTimes(2);
+    expect((await read(id)).taxIdRetryAt ?? null).toBeNull();
+  });
+
+  it.each(['vies_ms_unavailable', 'vies_service_unavailable', 'vies_ms_max_concurrent_req', 'vies_global_max_concurrent_req'])(
+    'uses no attempt when VIES answers %s for the number itself',
+    async (errorKind) => {
+      const id = await waiting();
+      expect(await run(service({ vies: fake(async () => answer('deferred', errorKind)) }))).toMatchObject({ postponed: 1 });
+      const org = await read(id);
+      expect(org.taxIdRetryAttempts).toBe(0);
+      expect(org.taxIdRetryAt?.getTime()).toBe(now.getTime() + TAX_ID_RETRY_UNAVAILABLE_DELAY_MS);
+      expect(await rows(id)).toEqual([]);
+    },
+  );
+
+  describe('the setting for Polish sources', () => {
+    const POLISH = 'PL5260599999'; // the harness's White List does not answer for it
+    afterEach(async () => {
+      await resetRegistryLookup(h);
+      await flushRegistryLookupRedis(h);
+    });
+
+    it('does not ask the White List while it is GUS only, and still asks VIES', async () => {
+      const polish = await waiting({ taxId: `PL${fakeNip(43_200_000, '4')}` });
+      const german = await waiting();
+      const mfPl = fake(async () => answer('validated'), 'mf_pl');
+      const vies = fake(async () => answer('validated'));
+      expect(await run(service({ mfPl, vies, readPlSources: async () => 'gus' }))).toMatchObject({ answered: 1, dropped: 1 });
+      expect(mfPl.validate).not.toHaveBeenCalled();
+      expect(await read(polish)).toMatchObject({ vatValidationOutcome: 'deferred', taxIdRetryAt: undefined, taxIdRetrySince: undefined });
+      expect((await read(german)).vatValidationOutcome).toBe('validated');
+    });
+
+    it.each([['gus', false], ['gus_mf', true], ['mf', true]] as const)(
+      'under `%s`, "Validate now" without an answer schedules an attempt: %s',
+      async (mode, scheduled) => {
+        await setRegistrySetting(h, REGISTRY_LOOKUP_SETTINGS.plSources, mode);
+        const id = await waiting({ taxId: POLISH, taxIdRetryAt: null, taxIdRetrySince: null });
+        const res = await h.app.inject({
+          method: 'POST', url: `/api/v1/admin/organizations/${id}/vat-validations`, cookies: { b2b_session: 'stub-admin-session' }, payload: {},
+        });
+        expect(res.json()).toMatchObject({ outcome: 'deferred', provider: 'mf_pl' });
+        expect((await read(id)).taxIdRetryAt instanceof Date).toBe(scheduled);
+        // The number is the same in every case, and unique.
+        await h.em().getConnection().execute(`delete from "organization_tax_id_validations" where "organization_id" = ?`, [id]);
+        await h.em().getConnection().execute(`delete from "organizations" where "id" = ?`, [id]);
+      },
+    );
+
+    it.each([['gus', false], ['gus_mf', true]] as const)(
+      'under `%s`, a registration whose lookup was not answered schedules an attempt: %s',
+      async (mode, scheduled) => {
+        await configureGusCredential(h);
+        await enableRegistryLookup(h, mode);
+        const fakes = registryFakes(h);
+        fakes.gusPl.force('unavailable');
+        fakes.mfPl.force('unavailable');
+        const taxId = fakeNip(43_100_000 + mode.length * 7, '6');
+        const lookupId = (await lookup(h, taxId)).json().data.lookupId as string;
+        const body = registrationBody(taxId, { registryLookupId: lookupId });
+        const res = await h.app.inject({ method: 'POST', url: REGISTER_URL, payload: body });
+        fakes.gusPl.reset();
+        fakes.mfPl.reset();
+        expect(res.statusCode, res.body).toBe(202);
+        const id = await registeredOrganizationId(h, (body['firstUser'] as { email: string }).email);
+        mine.push(id);
+        const org = await read(id);
+        expect(org.vatValidationOutcome).toBe('deferred');
+        expect(org.taxIdRetryAt instanceof Date).toBe(scheduled);
+        if (scheduled) expect(minutesFromNow(org.taxIdRetryAt)).toBe(TAX_ID_RETRY_DELAYS_MS[0] / MINUTE);
+      },
+    );
+  });
+
+  it('keeps the attempts when the moderation policy approves the Organization by itself', async () => {
+    const id = await waiting();
+    const at = (await read(id)).taxIdRetryAt;
+    const MODE = 'organizations.moderation.mode';
+    await setRegistrySetting(h, MODE, 'auto');
+    try {
+      h.eventBus.emit('organization.registered.v1' as never, { eventId: randomUUID(), occurredAt: new Date().toISOString(), organizationId: id } as never);
+      await expect.poll(async () => (await read(id)).status).toBe('active');
+    } finally {
+      await setRegistrySetting(h, MODE, 'manual');
+    }
+    expect(await read(id)).toMatchObject({ taxIdRetryAt: at, taxIdRetrySince: expect.any(Date) });
+  });
+
+  it('keeps the attempts when an integration updates the Organization', async () => {
+    const id = await waiting();
+    const at = (await read(id)).taxIdRetryAt;
+    await asSystem(() => cradle().organizationCommandPort.update(id, { name: 'Renamed GmbH' }));
+    expect(await read(id)).toMatchObject({ name: 'Renamed GmbH', taxIdRetryAt: at, taxIdRetrySince: expect.any(Date) });
+  });
+
   it('ends the schedule of the old number when an integration corrects the tax ID, and drops its answer', async () => {
     const id = await waiting();
     let release!: (value: VatValidationResult) => void;
@@ -271,6 +410,13 @@ describe('organizations — a tax-ID lookup without an answer is repeated (#1878
   describe('an operator decides while an answer is under way', () => {
     const admin = (method: 'POST' | 'PATCH', url: string, payload: object) =>
       h.app.inject({ method, url: `/api/v1/admin/organizations/${url}`, cookies: { b2b_session: 'stub-admin-session' }, payload });
+
+    it('ends the attempts when the operator blocks the Organization', async () => {
+      const id = await waiting({ status: 'active' });
+      const res = await admin('POST', `${id}/block`, { expectedVersion: (await read(id)).version, reason: 'Unpaid invoices' });
+      expect(res.statusCode, res.body).toBeLessThan(300);
+      expect(await read(id)).toMatchObject({ status: 'blocked', taxIdRetryAt: undefined, taxIdRetrySince: undefined });
+    });
 
     it.each([
       ['approves it', async (id: string, version: number) => admin('POST', `${id}/approve`, { expectedVersion: version }), 'active'],

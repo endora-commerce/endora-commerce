@@ -3,6 +3,7 @@ import type { Command } from '@endora-commerce/platform/commands';
 import { Organization, type OrganizationStatus, type VatValidationOutcome } from '../entities/organization.entity.js';
 import { OrganizationTaxIdValidation } from '../entities/organization-tax-id-validation.entity.js';
 import { clearTaxIdRetry, nextTaxIdRetryAt, startTaxIdRetry } from '../registry-lookup/retry-schedule.js';
+import type { RegistryPlSources } from '../registry-lookup/company-registry-port.js';
 import type { VatValidationResult } from '../services/vat-validator-port.js';
 
 export interface RecordTaxIdValidationInput {
@@ -20,6 +21,8 @@ export interface RecordTaxIdValidationInput {
    * that somebody else has decided meanwhile, and nothing is stored.
    */
   readonly retryClaim?: Date;
+  /** The setting for Polish sources, which decides whether a Polish number is asked about again. */
+  readonly plSources?: RegistryPlSources | null;
 }
 
 export interface RecordTaxIdValidationResult {
@@ -104,8 +107,10 @@ export function makeRecordTaxIdValidationCommand(
       org.vatValidatedAt = now;
       org.vatValidationProvider = input.provider;
       org.vatValidationOutcome = result.outcome;
-      if (result.outcome === 'deferred' && result.errorKind !== 'provider_not_wired') startTaxIdRetry(org, now);
-      else clearTaxIdRetry(org);
+      if (result.outcome === 'deferred') {
+        startTaxIdRetry(org, { errorKind: result.errorKind, plSources: input.plSources ?? null }, now);
+      }
+      if (result.outcome !== 'deferred') clearTaxIdRetry(org);
       const appliedAutoFill = input.applyAutoFill && result.outcome === 'validated' && !!result.legalName;
       if (appliedAutoFill) org.legalName = result.legalName;
       await em.flush();
