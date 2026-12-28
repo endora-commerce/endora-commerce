@@ -253,3 +253,11 @@ wskazuje pole kolekcji przechowujące jego stronę (`linkPath`), otrzymuje *Druk
 której tabela nie może użyć, jest jednorazowo logowana, a tabela drukuje się bez podziału i nigdy
 nie przerywa generowania dokumentu); typ z wyborem szablonu dla pojedynczego dokumentu pyta port
 `listChoices` o szablony, które można wybrać dla jednego dokumentu.
+
+Pola bloku mają nazwy w języku administratora, z tekstów modułu, do którego blok
+należy. Przy `labelKey` bloku `blocks.note.label` pole `align` czyta
+`blocks.note.fields.align.label`, a jego możliwe wartości
+`blocks.note.fields.align.options.<value>`. Tekst wspólny dla kilku bloków modułu ma klucz
+z `blocks.fields.` (`blocks.fields.align.label`), a dwa słowa pola tak/nie to
+`blocks.fields.yes` i `blocks.fields.no`. Pole bez tekstu zachowuje etykietę, z którą
+zostało zadeklarowane.
