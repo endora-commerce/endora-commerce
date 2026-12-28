@@ -935,5 +935,6 @@
   "opportunity.stalled.empty.body": "Żadna otwarta szansa nie przekroczyła progu alertu swojego statusu.",
   "opportunity.stalled.empty.noThresholdTitle": "Żaden status nie ma progu alertu",
   "opportunity.stalled.empty.noThresholdBody": "Ustaw go dla otwartego statusu w CRM → Konfiguracja → Statusy i przejścia.",
-  "opportunity.stalled.empty.noThresholdAction": "Ustaw progi alertów"
+  "opportunity.stalled.empty.noThresholdAction": "Ustaw progi alertów",
+  "assetReferences.opportunity": "Szansa sprzedaży {number}"
 }

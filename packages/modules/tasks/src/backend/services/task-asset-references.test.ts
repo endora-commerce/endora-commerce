@@ -60,7 +60,15 @@ describe('the Tasks asset-reference descriptor (feature 166)', () => {
 
     const hits = await descriptor.findReferences([ASSET, '00000000-0000-4000-8000-0000000000a2']);
 
-    expect(hits).toEqual([{ kind: 'task_attachment', entityId: TASK, label: 'Task T-1', assetId: ASSET }]);
+    expect(hits).toEqual([
+      {
+        kind: 'task_attachment',
+        entityId: TASK,
+        label: 'Task T-1',
+        message: { key: 'assetReferences.task', params: { number: 'T-1' } },
+        assetId: ASSET,
+      },
+    ]);
     expect(statements).toHaveLength(1);
   });
 
