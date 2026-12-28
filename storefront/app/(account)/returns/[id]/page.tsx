@@ -186,7 +186,7 @@ export default async function ReturnDetailPage({
       </section>
 
       {detail.withdrawalStatement && !isColleaguesCase ? (
-        <p>
+        <p className="mt-3">
           <LocalizedLink
             href={`${withdrawalHref(detail.withdrawalStatement.orderId)}/received?case=${detail.id}`}
             className="b2b-account__link b2b-account__link--standalone"

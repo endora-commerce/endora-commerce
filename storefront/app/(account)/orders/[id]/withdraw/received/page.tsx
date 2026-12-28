@@ -6,13 +6,17 @@ import { getMyReturn } from '../../../../../../lib/api/returns';
 import { format } from '../../../../../../lib/i18n/format';
 import { LocalizedLink } from '../../../../../../lib/i18n/localized-link';
 import { tForLocale } from '../../../../../../lib/i18n/messages';
+import { localeRedirect } from '../../../../../../lib/i18n/navigation';
 import { isRecordId } from '../../../../../../lib/record-id';
-import { withdrawalDate } from '../../../../../../lib/returns/withdrawal';
+import { withdrawalDate, withdrawalHref } from '../../../../../../lib/returns/withdrawal';
 import { withdrawalPage } from '../../../../../../lib/returns/withdrawal-page';
 import { getServerContext } from '../../../../../../lib/server-context';
 
 /** Not indexed: a signed-in, transactional surface. */
-export const metadata: Metadata = { robots: { index: false, follow: false } };
+export async function generateMetadata(): Promise<Metadata> {
+  const { locale } = await getServerContext();
+  return { title: tForLocale(locale)('account.withdraw.received.heading'), robots: { index: false, follow: false } };
+}
 
 /** The receipt: the statement as the shop has it, with the server's date and time (issue #905). */
 export default async function WithdrawReceivedPage({
@@ -32,7 +36,9 @@ export default async function WithdrawReceivedPage({
       })
     : null;
   const statement = filed?.withdrawalStatement;
-  if (!availability || !statement || statement.orderId !== id) return <WithdrawalNotYours locale={locale} />;
+  if (!availability) return <WithdrawalNotYours locale={locale} />;
+  // An address that names no statement of this order: the form says how the order stands.
+  if (!statement || statement.orderId !== id) return await localeRedirect(withdrawalHref(id));
 
   const t = tForLocale(locale);
   return (
@@ -67,7 +73,7 @@ export default async function WithdrawReceivedPage({
           ) : null}
           {filed.refundAccount?.accountNumberMasked ? (
             <>
-              <dt>{t('account.withdraw.refund.account')}</dt>
+              <dt>{t('account.withdraw.refund.number')}</dt>
               <dd>{filed.refundAccount.accountNumberMasked}</dd>
             </>
           ) : null}
@@ -76,8 +82,8 @@ export default async function WithdrawReceivedPage({
           <p role="note" className="b2b-auth__notice">{t('account.withdraw.refund.rejected')}</p>
         ) : null}
       </section>
-      <p>{t('account.withdraw.received.next')}</p>
-      <p className="flex flex-wrap gap-2">
+      <p className="mt-4">{t('account.withdraw.received.next')}</p>
+      <p className="mt-3 flex flex-wrap gap-2">
         <LocalizedLink href={`/returns/${filed.id}`} className="btn btn--primary">{t('account.withdraw.received.toCase')}</LocalizedLink>
         <LocalizedLink href={`/orders/${id}`} className="btn btn--ghost">{t('account.withdraw.backToOrder')}</LocalizedLink>
       </p>

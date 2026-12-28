@@ -9,7 +9,10 @@ import { getServerContext } from '../../../lib/server-context';
 import { getSessionCookie } from '../../../lib/session';
 
 /** Not indexed: a signed-in, transactional surface. */
-export const metadata: Metadata = { robots: { index: false, follow: false } };
+export async function generateMetadata(): Promise<Metadata> {
+  const { locale } = await getServerContext();
+  return { title: tForLocale(locale)('account.withdraw.heading'), robots: { index: false, follow: false } };
+}
 
 /**
  * The way in from the footer (issue #905): which order. The page of each order says whether it can

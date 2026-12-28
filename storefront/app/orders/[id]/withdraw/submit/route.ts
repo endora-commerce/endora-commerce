@@ -6,6 +6,7 @@ import { localizePath } from '../../../../../lib/i18n/locale-path';
 import {
   WITHDRAWAL_DRAFT_COOKIE,
   WITHDRAWAL_DRAFT_MAX_AGE,
+  WITHDRAWAL_ERRORS_ID,
   encodeWithdrawalDraft,
   withdrawalDraftOf,
   withdrawalHref,
@@ -30,6 +31,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (!isUuidShape(id) || !modules.isPresent('returns')) return new Response(null, { status: 404 });
   const at = (path: string): string => (urlState ? localizePath(path, urlState) : path);
   const form = withdrawalHref(id);
+  const refused = `${form}#${WITHDRAWAL_ERRORS_ID}`;
   const secure = new URL(request.url).protocol === 'https:' ? '; Secure' : '';
   const cookie = (value: string, maxAge: number): string =>
     `${WITHDRAWAL_DRAFT_COOKIE}=${value}; Path=${at(form)}; Max-Age=${maxAge}; HttpOnly; SameSite=Lax${secure}`;
@@ -42,7 +44,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const value = encodeWithdrawalDraft(draft);
     if (value !== null) return seeOther(path, cookie(value, WITHDRAWAL_DRAFT_MAX_AGE));
     const short = encodeWithdrawalDraft({ ...draft, lines: [], errors: ['too_many_lines'] });
-    return seeOther(form, short === null ? undefined : cookie(short, WITHDRAWAL_DRAFT_MAX_AGE));
+    return seeOther(refused, short === null ? undefined : cookie(short, WITHDRAWAL_DRAFT_MAX_AGE));
   };
 
   let data: FormData;
@@ -59,7 +61,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (!session) return keep(`/login?next=${encodeURIComponent(form)}`, draft);
 
   const read = withdrawalRequestOf(draft);
-  if ('errors' in read) return keep(form, { ...draft, errors: read.errors });
+  if ('errors' in read) return keep(refused, { ...draft, errors: read.errors });
   if (!confirming) return keep(`${form}/review`, draft);
 
   try {
@@ -72,12 +74,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     if (known?.code === 'RETURN_WITHDRAWAL_UNAVAILABLE' || known?.status === 404) return seeOther(form, cookie('', 0));
     // The key belongs to a withdrawal cancelled since: a new statement gets a new one.
     if (known?.code === 'RETURN_WITHDRAWAL_CANCELLED') {
-      return keep(form, { ...draft, submissionId: randomUUID(), errors: ['cancelled'] });
+      return keep(refused, { ...draft, submissionId: randomUUID(), errors: ['cancelled'] });
     }
     if (known && known.status >= 400 && known.status < 500 && known.status !== 429) {
-      return keep(form, { ...draft, errors: ['refused'] });
+      return keep(refused, { ...draft, errors: ['refused'] });
     }
     // Nobody knows whether it arrived: the same id is sent again, and names the same statement.
-    return keep(`${form}/review`, { ...draft, errors: ['failed'] });
+    return keep(`${form}/review#${WITHDRAWAL_ERRORS_ID}`, { ...draft, errors: ['failed'] });
   }
 }

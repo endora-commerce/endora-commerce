@@ -70,7 +70,7 @@ describe('POST /orders/:id/withdraw/submit', () => {
 
   it('goes back to the form with the fields to correct', async () => {
     const res = await post({ ...BASE, confirmationEmail: 'ewa' });
-    expect(res.headers.get('location')).toBe(FORM);
+    expect(res.headers.get('location')).toBe(`${FORM}#withdraw-errors`);
     expect(kept(res)['errors']).toEqual(['confirmationEmail']);
   });
 
@@ -78,7 +78,7 @@ describe('POST /orders/:id/withdraw/submit', () => {
     for (const error of [new TypeError('fetch failed'), new StorefrontApiError(502, 'BAD_GATEWAY', 'x')]) {
       submitWithdrawal.mockRejectedValue(error);
       const res = await post(CONFIRM);
-      expect(res.headers.get('location')).toBe(`${FORM}/review`);
+      expect(res.headers.get('location')).toBe(`${FORM}/review#withdraw-errors`);
       expect(kept(res)).toMatchObject({ submissionId: KEY, errors: ['failed'] });
     }
   });
@@ -86,7 +86,7 @@ describe('POST /orders/:id/withdraw/submit', () => {
   it('takes a new id after a withdrawal cancelled since, and asks to confirm again', async () => {
     refusal(409, 'RETURN_WITHDRAWAL_CANCELLED');
     const res = await post(CONFIRM);
-    expect(res.headers.get('location')).toBe(FORM);
+    expect(res.headers.get('location')).toBe(`${FORM}#withdraw-errors`);
     expect(kept(res)['errors']).toEqual(['cancelled']);
     expect(kept(res)['submissionId']).not.toBe(KEY);
   });

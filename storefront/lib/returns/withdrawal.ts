@@ -152,9 +152,13 @@ export function decodeWithdrawalDraft(
   }
 }
 
-/** A date, or a date and time, in the zone the shop counts the period in. */
+/** Where a page of the withdrawal says what went wrong; a refused post leads the browser there. */
+export const WITHDRAWAL_ERRORS_ID = 'withdraw-errors';
+
+/** A date, or a date and time with its zone, in the zone the shop counts the period in. */
 export function withdrawalDate(iso: string, locale: string, timeZone: string, withTime = false): string {
-  return new Date(iso).toLocaleString(locale, { dateStyle: 'long', ...(withTime ? { timeStyle: 'short' } : {}), timeZone });
+  const time = withTime ? ({ hour: '2-digit', minute: '2-digit', timeZoneName: 'short' } as const) : {};
+  return new Date(iso).toLocaleString(locale, { year: 'numeric', month: 'long', day: 'numeric', ...time, timeZone });
 }
 
 /** Sent in the days of grace after the statutory period: accepted, and left to the shop to judge. */

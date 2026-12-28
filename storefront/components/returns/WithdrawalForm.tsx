@@ -3,7 +3,7 @@ import { BANK_ACCOUNT_NUMBER_INPUT_MAX, type WithdrawalAvailability } from '@end
 import { format } from '../../lib/i18n/format';
 import { LocalizedForm, LocalizedLink } from '../../lib/i18n/localized-link';
 import { tForLocale, type MessageKey } from '../../lib/i18n/messages';
-import { isPastStatutoryPeriod, openLines, withdrawalDate, withdrawalHref, type WithdrawalDraft } from '../../lib/returns/withdrawal';
+import { WITHDRAWAL_ERRORS_ID, isPastStatutoryPeriod, openLines, withdrawalDate, withdrawalHref, type WithdrawalDraft } from '../../lib/returns/withdrawal';
 
 type T = (key: MessageKey) => string;
 
@@ -91,7 +91,7 @@ export function WithdrawalForm({
       <p>{format(t('account.withdraw.intro'), { number: availability.prefill.orderNumber })}</p>
       <p role="note" className="b2b-auth__notice">{periodSentence(availability, locale, t)}</p>
       {errors.length > 0 ? (
-        <div role="alert" className="b2b-auth__error">
+        <div id={WITHDRAWAL_ERRORS_ID} tabIndex={-1} role="alert" className="b2b-auth__error mb-4">
           <p className="font-semibold">{t('account.withdraw.error.heading')}</p>
           <ul>
             {errors.map((code) => (
@@ -103,7 +103,7 @@ export function WithdrawalForm({
         </div>
       ) : null}
       <LocalizedForm method="post" action={`${withdrawalHref(orderId)}/submit`} noValidate className="b2b-auth__form">
-        <fieldset id="lines" className="b2b-withdraw__scope">
+        <fieldset id="lines" className="b2b-withdraw__scope" aria-describedby={has('lines') ? 'lines-error' : undefined}>
           <legend>{t('account.withdraw.what')}</legend>
           {one ? (
             <p>{open[0]!.name}</p>

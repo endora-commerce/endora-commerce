@@ -5,12 +5,15 @@ import { WithdrawalNotYours } from '../../../../../../components/returns/Withdra
 import { LocalizedForm, LocalizedLink } from '../../../../../../lib/i18n/localized-link';
 import { tForLocale } from '../../../../../../lib/i18n/messages';
 import { localeRedirect } from '../../../../../../lib/i18n/navigation';
-import { chosenLines, withdrawalHref } from '../../../../../../lib/returns/withdrawal';
+import { WITHDRAWAL_ERRORS_ID, chosenLines, withdrawalHref } from '../../../../../../lib/returns/withdrawal';
 import { withdrawalPage } from '../../../../../../lib/returns/withdrawal-page';
 import { getServerContext } from '../../../../../../lib/server-context';
 
 /** Not indexed: a signed-in, transactional surface. */
-export const metadata: Metadata = { robots: { index: false, follow: false } };
+export async function generateMetadata(): Promise<Metadata> {
+  const { locale } = await getServerContext();
+  return { title: tForLocale(locale)('account.withdraw.review.heading'), robots: { index: false, follow: false } };
+}
 
 /**
  * The review: everything the statement will say, and the one button that sends it (Directive
@@ -31,7 +34,7 @@ export default async function WithdrawReviewPage({ params }: { params: Promise<{
   return (
     <div className="b2b-auth b2b-stacked max-w-[720px]">
       <h1>{t('account.withdraw.review.heading')}</h1>
-      {retrying ? <p role="alert" className="b2b-auth__error">{t('account.withdraw.error.failed')}</p> : null}
+      {retrying ? <p id={WITHDRAWAL_ERRORS_ID} tabIndex={-1} role="alert" className="b2b-auth__error">{t('account.withdraw.error.failed')}</p> : null}
       <p>{t('account.withdraw.review.statement')}</p>
       <section className="b2b-stacked__card">
         <dl className="b2b-stacked__dl">
@@ -53,7 +56,7 @@ export default async function WithdrawReviewPage({ params }: { params: Promise<{
           <dd>{draft.confirmationEmail}</dd>
           {draft.accountNumber ? (
             <>
-              <dt>{t('account.withdraw.refund.account')}</dt>
+              <dt>{t('account.withdraw.refund.number')}</dt>
               <dd>{draft.accountNumber}</dd>
             </>
           ) : null}
@@ -71,7 +74,7 @@ export default async function WithdrawReviewPage({ params }: { params: Promise<{
           </p>
         ) : null}
       </section>
-      <LocalizedForm method="post" action={`${withdrawalHref(id)}/submit`}>
+      <LocalizedForm method="post" action={`${withdrawalHref(id)}/submit`} className="mt-4">
         <input type="hidden" name="step" value="confirm" />
         <input type="hidden" name="submissionId" value={draft.submissionId} />
         <input type="hidden" name="consumerName" value={draft.consumerName} />

@@ -7,7 +7,10 @@ import { withdrawalPage } from '../../../../../lib/returns/withdrawal-page';
 import { getServerContext } from '../../../../../lib/server-context';
 
 /** Not indexed: a signed-in, transactional surface. */
-export const metadata: Metadata = { robots: { index: false, follow: false } };
+export async function generateMetadata(): Promise<Metadata> {
+  const { locale } = await getServerContext();
+  return { title: tForLocale(locale)('account.withdraw.heading'), robots: { index: false, follow: false } };
+}
 
 /** The withdrawal function of one order (issue #905): where the confirmation e-mail's link leads. */
 export default async function WithdrawPage({ params }: { params: Promise<{ id: string }> }): Promise<ReactNode> {

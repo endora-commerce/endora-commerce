@@ -88,7 +88,7 @@ describe('the form', () => {
 
   it('can be used before the period has started and in the days of grace, and says so', async () => {
     available({ periodStartsAt: null, periodEndsAt: null, availableUntil: null });
-    expect(await form()).toContain('You may withdraw already now.');
+    expect(await form()).toContain('You can withdraw now.');
     available({ periodEndsAt: '2020-01-15T22:59:59.999Z' });
     const html = await form();
     expect(html).toContain('The 14 days ended on January 15, 2020.');
@@ -124,6 +124,9 @@ describe('the form', () => {
     expect(html).toContain('href="#confirmationEmail"');
     expect(html).toMatch(/<input[^>]*id="confirmationEmail"[^>]*aria-invalid="true"/);
     expect(html).toContain('value="ewa"');
+    expect(html).toMatch(/<div id="withdraw-errors" tabindex="-1"/i);
+    drafted({ lines: [], errors: ['lines'] });
+    expect(await form()).toMatch(/<fieldset id="lines"[^>]*aria-describedby="lines-error"/);
   });
 });
 
@@ -171,13 +174,13 @@ describe('the receipt', () => {
   it('gives the server’s date and time in the shop’s zone, the statement and the way to the case', async () => {
     reads.getMyReturn.mockResolvedValue({ id: CASE, reference: 'RMA-1', withdrawalStatement: statement, refundAccount: { accountNumberMasked: null, accountNumberRejected: true, consent: null } });
     const html = await received();
-    expect(html).toMatch(/December 28, 2026 at 12:30/);
+    expect(html).toMatch(/December 28, 2026 at 12:30\s?AM GMT\+1/);
     for (const part of ['RMA-1', 'ZAM-7', 'Drill × 1', 'ewa@example.com', 'was not saved', `href="/returns/${CASE}"`]) expect(html).toContain(part);
   });
 
   it('is not shown for a case of another order', async () => {
     reads.getMyReturn.mockResolvedValue({ id: CASE, reference: 'RMA-1', withdrawalStatement: { ...statement, orderId: CASE } });
-    expect(await received()).toContain('We cannot find this order');
+    await expect(received()).rejects.toThrow(`redirect:/orders/${ORDER}/withdraw`);
   });
 });
 

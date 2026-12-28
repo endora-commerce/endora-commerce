@@ -1223,8 +1223,10 @@ button.b2b-stacked__add { border: 0; background: transparent; padding: 0; cursor
 .b2b-withdraw__lines { margin: 0; padding: 0; list-style: none; }
 .b2b-withdraw__lines li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 16px; border-top: 1px solid var(--line); padding: 6px 0; }
 .b2b-withdraw__lines .b2b-withdraw__choice { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.b2b-withdraw__lines li:has(input[type='checkbox']:not(:checked)) .b2b-withdraw__qty { display: none; }
 .b2b-withdraw__qty { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; }
 .b2b-withdraw__qty input { width: 72px; min-height: 44px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); padding: 8px 10px; font-size: 14px; color: var(--color-fg); }
+@media (max-width: 480px) { .b2b-withdraw__qty { margin-left: 28px; } }
 .b2b-withdraw__chosen { margin: 0; padding: 0; list-style: none; }
 .b2b-stacked__card { border: 1px solid var(--line); border-radius: 12px; padding: 20px; margin-top: 16px; }
 @media (max-width: 480px) { .b2b-stacked__card { padding: 16px; } }

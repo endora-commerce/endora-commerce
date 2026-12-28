@@ -219,7 +219,7 @@ export default async function NewReturnPage({
       {kind === 'return' && withdrawal?.available ? (
         <p className="b2b-auth__notice">
           {t('account.withdraw.fromReturn')}{' '}
-          <LocalizedLink href={withdrawalHref(orderId)} className="b2b-account__link">{t('account.withdraw.here')} →</LocalizedLink>
+          <LocalizedLink href={withdrawalHref(orderId)} className="b2b-account__link">{t('account.withdraw.here')} <span aria-hidden="true">→</span></LocalizedLink>
         </p>
       ) : null}
       {model.notice ? (
