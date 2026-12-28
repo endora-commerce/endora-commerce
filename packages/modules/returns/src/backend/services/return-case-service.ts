@@ -60,7 +60,7 @@ import { isWithinWithdrawalWindow } from '../domain/charge-refunds.js';
 import { caseCharges, caseDefaults, liveItems, loadOrderCases, type OrderCaseItem } from './default-refund-service.js';
 import type { ReturnStatusGraphService } from './return-status-graph-service.js';
 import type { ReturnTransitionService } from './return-transition-service.js';
-import type { ReturnCaseScope, ReturnCustomerContext } from './return-case-scope.js';
+import { WITHDRAWAL_AFTER_MOVE_SCOPE_REASON, type ReturnCaseScope, type ReturnCustomerContext } from './return-case-scope.js';
 import { trackingLinkValidUntil, type GuestCaseAccess } from './guest/guest-case-access.js';
 import { GUEST_RETENTION_DEFAULT_DAYS, guestDataErasureDueAt } from './guest/guest-erasure.js';
 import type { GuestLinks } from './guest/guest-tracking-link.js';
@@ -251,9 +251,6 @@ interface PlacedOrder {
   /** The account has moved to another Organization since: `run` is in the system scope. */
   readonly moved: boolean;
 }
-
-const WITHDRAWAL_AFTER_MOVE_SCOPE_REASON =
-  'returns: a consumer withdraws from an order placed before their account moved to another organization';
 
 /** A case against an order as filed: the returns form's request, or the withdrawal function's. */
 type OrderFiling = Omit<CreateOrderReturnCaseRequest, 'lines'> & {

@@ -25,12 +25,16 @@ export interface ReturnCustomerContext {
   readonly supportSession?: boolean;
 }
 
+export const WITHDRAWAL_AFTER_MOVE_SCOPE_REASON =
+  'returns: a consumer withdraws from an order placed before their account moved to another organization';
+
 /**
- * For the audit entry of what a buyer did in the system scope (issue #905, `ReturnCaseService.withOwnCase`):
+ * For the audit entry of what a buyer did in that scope (issue #905, `ReturnCaseService.withOwnCase`):
  * the entry's actor is that scope's, so it says that the customer did it.
  */
 export function customerOutsideOrganization(): { by?: 'customer' } {
-  return getTenantContext()?.mode === 'system' ? { by: 'customer' } : {};
+  const context = getTenantContext();
+  return context?.mode === 'system' && context.reason === WITHDRAWAL_AFTER_MOVE_SCOPE_REASON ? { by: 'customer' } : {};
 }
 
 /**
