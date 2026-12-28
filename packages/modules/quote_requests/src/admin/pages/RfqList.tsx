@@ -299,7 +299,10 @@ export function RfqList(): ReactNode {
     const fromUrl = searchParams.get('sharing');
     return isSharing(fromUrl) ? fromUrl : '';
   });
-  const [source, setSource] = useState<Source | ''>('');
+  const [source, setSource] = useState<Source | ''>(() => {
+    const fromUrl = searchParams.get('source');
+    return isSource(fromUrl) ? fromUrl : '';
+  });
   /** What the search box shows, and the search the server was last asked for once typing settled. */
   const [q, setQ] = useState('');
   const [searchedQ, setSearchedQ] = useState('');
@@ -700,7 +703,6 @@ export function RfqList(): ReactNode {
     source: {
       id: 'source',
       header: columnLabel('source'),
-      hideOnMobile: true,
       render: (r) => (r.source !== undefined ? rfqSourceLabels.label(own, r.source) : '—'),
     },
     lines: {
