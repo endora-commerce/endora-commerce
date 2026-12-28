@@ -8,6 +8,7 @@ import {
 } from 'react';
 import { cn } from '../lib/utils.js';
 import { Card } from './card.js';
+import { useSelectedTabInView } from './selected-tab-in-view.js';
 import { useTranslation } from '../i18n/useTranslation.js';
 
 /**
@@ -162,6 +163,7 @@ export function Tabs<V extends string>(props: TabsProps<V>): ReactNode {
   const t = useTranslation('core');
   const insidePanel = useContext(TabPanelContext);
   if (insidePanel) warnNestedTabs(idBase);
+  const stripRef = useSelectedTabInView();
   const tabRefs = useRef(new Map<string, HTMLButtonElement>());
 
   // A value no tab carries would leave the strip with no stop in the tab order.
@@ -178,7 +180,7 @@ export function Tabs<V extends string>(props: TabsProps<V>): ReactNode {
   };
 
   return (
-    <div className={cn('b2b-tabs-scroll', className)}>
+    <div ref={stripRef} className={cn('b2b-tabs-scroll', className)}>
       <div
         className="b2b-tabs"
         role="tablist"

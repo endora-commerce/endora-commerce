@@ -1505,6 +1505,10 @@ body,
     padding: 0 4px;
     mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
   }
+  /* Room for the fade, so the last tab is not faded when the strip is scrolled to its end. */
+  .b2b-tabs {
+    padding-right: 24px;
+  }
   .b2b-tab {
     min-height: 44px;
     padding: 10px 14px;
