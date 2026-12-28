@@ -100,9 +100,23 @@ describe('cms manifest — command palette', () => {
       'open-page-builder-translation-settings',
       // Feature 163 — the brand screen.
       'open-cms-brand',
+      // Issue #3044 — the footer's pages.
+      'open-cms-footer',
       // Feature 169 (T096, deliberately changed) — the contact form's recipients close the list.
       'open-contact-form-settings',
     ]);
+  });
+
+  it('opens the footer pages under the read code, found by English and Polish words', () => {
+    expect(actions.find((a) => a.id === 'open-cms-footer')).toMatchObject({
+      targetRoute: '/cms/footer',
+      requiredPermission: 'cms.read',
+      weight: 138,
+      labelKey: 'actions.openCmsFooter.label',
+      descriptionKey: 'actions.openCmsFooter.description',
+      keywords: expect.arrayContaining(['footer']),
+    });
+    expect(polishKeywords('open-cms-footer')).toContain('stopka');
   });
 
   it('opens the brand screen under the read code, found by English and Polish words', () => {

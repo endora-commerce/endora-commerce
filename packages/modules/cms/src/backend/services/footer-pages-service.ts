@@ -2,6 +2,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   CMS_STOREFRONT_CACHE_TAGS,
   ERROR_CODES,
+  isUuidShape,
   type CmsFooterPageChoice,
   type CmsFooterPagesAdminRead,
   type PutCmsFooterPagesRequest,
@@ -142,7 +143,9 @@ export class CmsFooterPagesService {
 
   private async assertChannelExists(em: EntityManager, salesChannelId: string): Promise<void> {
     // The kernel's own entity, the sanctioned access to its table (D-87).
-    const channel = await em.findOne(SalesChannel, { id: salesChannelId }, { fields: ['id'] });
+    const channel = isUuidShape(salesChannelId)
+      ? await em.findOne(SalesChannel, { id: salesChannelId }, { fields: ['id'] })
+      : null;
     if (!channel) throw new HttpError(404, ERROR_CODES.UNKNOWN_SALES_CHANNEL, 'Sales channel not found.');
   }
 

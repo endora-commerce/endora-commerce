@@ -37,7 +37,6 @@ const TRANSLATE_BODY_LIMIT = 5 * 1024 * 1024;
 
 /** `?salesChannelId=` on the brand-token and page-builder reads; absent means the global set. */
 const salesChannelQuerySchema = z.object({ salesChannelId: z.string().uuid().optional() });
-const salesChannelParamsSchema = z.object({ salesChannelId: z.string().uuid() });
 
 export async function registerCmsAdminRoutes(
   app: FastifyInstance,
@@ -142,12 +141,12 @@ export async function registerCmsAdminRoutes(
   // Issue #3044 — the pages a sales channel's footer links to. Saved under `cms.write`, the code
   // that already fills the footer's `footer.*` hooks.
   app.get('/api/v1/admin/cms/footer-pages/:salesChannelId', { preHandler: requireRead }, async (request) => {
-    const { salesChannelId } = salesChannelParamsSchema.parse(request.params);
+    const { salesChannelId } = request.params as { salesChannelId: string };
     return { data: await deps.footerPagesService.read(salesChannelId) };
   });
 
   app.put('/api/v1/admin/cms/footer-pages/:salesChannelId', { preHandler: requireWrite }, async (request) => {
-    const { salesChannelId } = salesChannelParamsSchema.parse(request.params);
+    const { salesChannelId } = request.params as { salesChannelId: string };
     const body = putCmsFooterPagesRequestSchema.parse(request.body);
     return { data: await deps.footerPagesService.update(salesChannelId, body) };
   });
