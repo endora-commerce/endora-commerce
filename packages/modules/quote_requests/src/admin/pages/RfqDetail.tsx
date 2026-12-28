@@ -1893,17 +1893,25 @@ function ModifyCard({
         rfq,
         lines,
         (answers: CustomerPriceAnswers) => {
+          // Issue #3700 — one filled object per line object: the draft and the baseline still
+          // share a line the operator has not touched, and keep sharing it once it is filled, so
+          // telling whether the draft differs skips it by identity.
+          const filled = new Map<ModifyLineDraft, ModifyLineDraft>();
           const fill = (prev: ModifyLineDraft[]): ModifyLineDraft[] =>
             prev.map((l) => {
               if (!answers.has(l.key) || askedProduct.get(l.key) !== l.productId) return l;
+              const known = filled.get(l);
+              if (known) return known;
               const price = answers.get(l.key) ?? null;
-              return {
+              const next = {
                 ...l,
                 currentPrice: price,
                 ...(price !== null && l.agreedUnitPrice.trim() === ''
                   ? { agreedUnitPrice: unitPriceDisplayText(price.amount) }
                   : {}),
               };
+              filled.set(l, next);
+              return next;
             });
           setLines(fill);
           if (options.onOpen) setBaselineLines(fill);
@@ -1941,12 +1949,19 @@ function ModifyCard({
   // Issue #1469 — the draft against the stored request. `currentPrice` is what
   // the screen read, not what the operator wrote, so it is not compared.
   const initialGroups = useRef(groups);
-  const comparableLines = (list: ModifyLineDraft[]): unknown =>
-    list.map((line) => ({ ...line, currentPrice: undefined }));
-  const dirty =
-    termsDirty ||
-    !isDraftEqual(groups, initialGroups.current) ||
-    !isDraftEqual(comparableLines(lines), comparableLines(baselineLines));
+  // Issue #3700 — a line object the draft still shares with the baseline is the same line; only
+  // the others are compared field by field.
+  const comparableLine = (line: ModifyLineDraft): unknown => ({ ...line, currentPrice: undefined });
+  const linesChanged = useMemo(
+    () =>
+      lines.length !== baselineLines.length ||
+      lines.some((line, index) => {
+        const base = baselineLines[index]!;
+        return line !== base && !isDraftEqual(comparableLine(line), comparableLine(base));
+      }),
+    [lines, baselineLines],
+  );
+  const dirty = termsDirty || !isDraftEqual(groups, initialGroups.current) || linesChanged;
   useEffect(() => {
     onDirtyChange?.(dirty);
     if (dirty) onEdited?.();
@@ -2122,7 +2137,7 @@ function ModifyCard({
   // Issue #943 — each draft line's position, read once per render rather than searched for by
   // every row (`indexOf` per row was a million comparisons a render at 1,000 lines).
   const positionOf = new Map(lines.map((line, index) => [line, index]));
-  const rateByProduct = new Map(rfq.items.map((it) => [it.productId, lineTaxRate(rfq, it)]));
+  const rateByProduct = useMemo(() => new Map(rfq.items.map((it) => [it.productId, lineTaxRate(rfq, it)])), [rfq]);
   const currency = rfq.currency ?? rfq.items[0]?.lineCurrency ?? 'PLN';
 
   /** The stored line a draft line still is — a split-off line, the one it came from — on the same product. */
@@ -2178,6 +2193,7 @@ function ModifyCard({
   // with the gaps and a grouped line's handle and move menu) overflowed it at
   // `md:`. Below the full row a line is two columns of labelled cells, then
   // one; every narrow track may shrink below its content (`minmax(0,1fr)`).
+  const removeLabel = t('rfq.detail.modify.remove');
   const gridCols =
     'grid-cols-[minmax(0,1fr)] @min-[30rem]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] @min-[64rem]:grid-cols-[minmax(180px,1fr)_80px_120px_160px_100px_130px_auto]';
 
@@ -2298,9 +2314,11 @@ function ModifyCard({
                     {slots.moveMenu}
                     <ModifyLineActions
                       lineKey={l.key}
-                      splitLabel={l.productId && canSplitLine(Number(l.quantity)) ? splitLabels.action({ name }) : null}
+                      name={name}
+                      canSplit={Boolean(l.productId) && canSplitLine(Number(l.quantity))}
                       busy={busy}
-                      removeLabel={t('rfq.detail.modify.remove')}
+                      splitLabels={splitLabels}
+                      removeLabel={removeLabel}
                       onSplit={setSplitting}
                       onRemove={removeLine}
                     />
@@ -2559,20 +2577,25 @@ const ModifyLineCells = memo(function ModifyLineCells({
  */
 const ModifyLineActions = memo(function ModifyLineActions({
   lineKey,
-  splitLabel,
+  name,
+  canSplit,
   busy,
+  splitLabels,
   removeLabel,
   onSplit,
   onRemove,
 }: {
   lineKey: string;
-  /** The split button's name; `null` when the line cannot be split. */
-  splitLabel: string | null;
+  /** The line's name, for the split button's. */
+  name: string;
+  canSplit: boolean;
   busy: boolean;
+  splitLabels: { action: (context: { name: string }) => string };
   removeLabel: string;
   onSplit: (key: string) => void;
   onRemove: (key: string) => void;
 }): ReactNode {
+  const splitLabel = canSplit ? splitLabels.action({ name }) : null;
   return (
     <>
       {splitLabel !== null ? (
