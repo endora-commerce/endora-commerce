@@ -377,7 +377,7 @@ partnera.
 
 Najlepszym wyborem jest harmonogram ustawiony krótko przed pobraniem pliku przez serwis: uwzględnia
 wszystkie zmiany, także cen i stanów magazynowych. Gdy produkt wycofany ze sprzedaży nie może czekać
-tak długo, włącz dodatkowo na karcie Settings opcję **Generuj też wcześniej, gdy produkt zacznie lub
+tak długo, włącz dodatkowo na karcie Ustawienia opcję **Generuj też wcześniej, gdy produkt zacznie lub
 przestanie być dostępny w sprzedaży**. Domyślnie jest wyłączona i ustawia się ją dla każdego feedu
 osobno.
 
@@ -402,8 +402,9 @@ uruchomienie wysyła cały plik**, nawet 24 razy na dobę; sprawdź, czy partner
 który sam pobiera plik, pokazuje poprzedni do następnego pobrania.
 
 Zostaw feedowi także harmonogram: zmiana nie jest zapisywana, gdy moduł jest wyłączony, a pojedyncza
-może przepaść, gdy serwer zatrzyma się dokładnie w tej chwili. Oba przypadki obejmuje uruchomienie z
-harmonogramu.
+może przepaść, gdy serwer zatrzyma się dokładnie w tej chwili. Wcześniejsze uruchomienie, które się
+nie uda, też nie jest ponawiane wcześniej. We wszystkich trzech przypadkach zmianę wprowadzi
+uruchomienie z harmonogramu albo ręczne.
 
 ### Link i jego wymiana
 

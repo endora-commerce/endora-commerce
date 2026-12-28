@@ -378,7 +378,8 @@ times a day; check that the partner accepts that. A channel that fetches the fil
 the old one until its next fetch.
 
 Keep a schedule on the feed as well: a change is not recorded while the module is switched off, and
-one can be lost when the server stops at that very moment. The scheduled run covers both.
+one can be lost when the server stops at that very moment. An early run that fails is not repeated
+early either. The scheduled run, or a run by hand, brings the change in all three cases.
 
 ### The link, and rotating it
 
