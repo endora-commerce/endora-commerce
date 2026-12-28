@@ -262,17 +262,18 @@ export default async function CheckoutPage(_props: {
   );
   // Issue #3642 — a draft kept after a refused placement of this cart takes precedence over the
   // buyer's saved defaults. What is no longer offered is not restored, and is named. A payer the
-  // page fixes wins over the kept one: the cart's *Buying for* today; a later source of a fixed
-  // payer joins `fixedPayerId`.
-  const restored = restoreCheckoutDraft(draft, {
+  // page fixes wins over the kept one, and is the one precedence point: the cart's *Buying for*
+  // here, and the payer a quote names once the preview has said so (below).
+  const restoreFor = (pagePayerId: string | null) => restoreCheckoutDraft(draft, {
     cartId: cart.id,
     deliveryMethods,
     paymentMethodsFor,
     payers,
-    fixedPayerId,
+    fixedPayerId: pagePayerId,
     deliveryAddresses: deliveryAddrs,
     billingAddresses: billingAddrs,
   });
+  let restored = restoreFor(fixedPayerId);
   const initialPayerId = fixedPayerId ?? restored?.payerOrganizationId ?? null;
   const initialPayer = payers.find((payer) => payer.payerOrganizationId === initialPayerId);
   let initialPaymentMethods = paymentMethodsFor(initialPayerId);
@@ -322,10 +323,12 @@ export default async function CheckoutPage(_props: {
   if (quotePayerId !== null && quotePayerId !== selection.payerOrganizationId) {
     const named = payers.find((payer) => payer.payerOrganizationId === quotePayerId);
     if (named) {
+      // Issue #3642 — the quote's payer joins the fixed payer: what was kept is judged again for it.
+      restored = restoreFor(fixedPayerId ?? quotePayerId);
       initialPaymentMethods = filterPaymentMethodsForApplePaySupport(methodsByPayer[quotePayerId] ?? [], false);
       selection.payerOrganizationId = quotePayerId;
-      selection.paymentMethodId = preselectedId(initialPaymentMethods, null);
-      selection.billingAddressId = named.billingAddresses[0]?.id ?? '';
+      selection.paymentMethodId = preselectedId(initialPaymentMethods, restored?.paymentMethodId ?? null);
+      selection.billingAddressId = preselectedId(named.billingAddresses, restored?.payerBillingAddressId ?? null);
       preview = await readCheckoutPreview(session, ctx, selection);
       await withoutRefusedMethods();
     }
@@ -390,7 +393,7 @@ export default async function CheckoutPage(_props: {
             initialBillingTaxId={restored?.billingTaxId ?? undefined}
             initialCompanyInvoice={restored?.companyInvoice
               ?? Boolean(restored?.billingCompanyName || restored?.billingTaxId)}
-            preferredPayerBillingAddressId={preferredPayerBillingAddressId}
+            preferredPayerBillingAddressId={restored?.payerBillingAddressId ?? null}
             organizationName={me?.organization?.legalName || me?.organization?.name || null}
             // A personal Organization's tax id is a placeholder, never a default (#757, #767).
             organizationTaxId={me?.organization ? organizationCompanyTaxId(me.organization) : null}
@@ -418,9 +421,11 @@ export default async function CheckoutPage(_props: {
             methods={paymentMethods}
             methodsByPayer={methodsByPayer}
             currency={defaultCurrency}
-            preferredId={(restored?.payerOrganizationId ? null : restored?.paymentMethodId) ?? defaults?.paymentMethodId ?? null}
-            preferredByPayer={restored?.payerOrganizationId && restored.paymentMethodId
-              ? { [restored.payerOrganizationId]: restored.paymentMethodId } : {}}
+            preferredId={(selection.payerOrganizationId ? null : restored?.paymentMethodId) ?? defaults?.paymentMethodId ?? null}
+            // Keyed by whoever pays as the page opens (fixed, quote-named or kept), so the ticked
+            // method is the one the first preview was counted for.
+            preferredByPayer={selection.payerOrganizationId && restored?.paymentMethodId
+              ? { [selection.payerOrganizationId]: restored.paymentMethodId } : {}}
             pricesNet={side === 'net'}
             locale={locale}
           />

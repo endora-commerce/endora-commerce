@@ -217,7 +217,8 @@ metodą dostawy, a nowy wybór w module wyboru przewoźnika go zastępuje.
 
 Metoda, adres albo płatnik, których już nie ma w ofercie, nie są przywracane: kasa zaznacza inne,
 podaje, czego już nie ma, i prosi kupującego o sprawdzenie wyboru. Płatnik ustalony przez koszyk
-pozostaje ustalony. To, co zachowano dla jednego koszyka, nie jest używane dla innego.
+albo wskazany w ofercie pozostaje: zachowana dla niego metoda płatności i adres rozliczeniowy wracają,
+a nic, co zachowano dla innego płatnika, nie wraca. To, co zachowano dla jednego koszyka, nie jest używane dla innego.
 
 Wybory przechowuje ten moduł, wyłącznie dla sesji i organizacji kupującego, przez godzinę od
 odrzucenia. Ponowne otwarcie kasy nie wydłuża tej godziny i nie zużywa wyborów; złożenie zamówienia

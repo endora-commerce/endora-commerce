@@ -1,4 +1,4 @@
-import type { CheckoutDraft } from '@endora-commerce/contracts';
+import { checkoutDraftSchema, type CheckoutDraft } from '@endora-commerce/contracts';
 import { methodName } from './method-name';
 import { deliveryChoicesFromFormData } from './shipping-adapter-data';
 
@@ -55,7 +55,11 @@ export function checkoutDraftFromForm(
   const delivery = deliveryMethods.find((method) => method.id === deliveryMethodId);
   const payment = paymentMethods.find((method) => method.id === paymentMethodId);
   // The point and the adapter data as placement takes them: for the selected method only.
-  const { deliveryPoint, shippingAdapterData } = deliveryChoicesFromFormData(formData, deliveryMethodId);
+  const { deliveryPoint, shippingAdapterData: adapterValues } = deliveryChoicesFromFormData(formData, deliveryMethodId);
+  // A carrier value or key over the draft's caps would make the whole draft invalid: leave out the
+  // carrier data alone, so everything else is still kept.
+  const shippingAdapterData = adapterValues && checkoutDraftSchema.shape.shippingAdapterData
+    .safeParse({ methodId: deliveryMethodId, values: adapterValues }).success ? adapterValues : undefined;
 
   const payerOrganizationId = field('payerOrganizationId');
   const payer = payers.find((p) => p.payerOrganizationId === payerOrganizationId);
@@ -127,9 +131,11 @@ export interface RestoredCheckout {
  * The draft as checkout restores it, checked against what the page offers. `null` when there is
  * no draft or it was kept for another cart.
  *
- * **Payer precedence.** A payer the page fixes (`fixedPayerId`: the cart's *Buying for* today)
- * wins over the kept one, which is then neither restored nor named. A kept payer no longer offered
- * is named; its payment method is then not, because the method was the payer's.
+ * **Payer precedence.** A payer the page fixes (`fixedPayerId`: the cart's *Buying for*, or the
+ * payer a quote names) wins over the kept one. When the kept payer is that payer, its billing
+ * address comes back; when it is another, nothing of it is restored or named. A kept payer no
+ * longer offered is named; its payment method is then not, because the method was the payer's.
+ * The kept payment method is judged against the list of whoever pays.
  */
 export function restoreCheckoutDraft(
   draft: CheckoutDraft | null,
@@ -166,7 +172,9 @@ export function restoreCheckoutDraft(
   const adapter = draft.shippingAdapterData ?? null;
   const adapterKept = adapter !== null && deliveryMethodId !== null && adapter.methodId === deliveryMethodId;
 
-  const payerBillingAddressId = restoredPayerId && effectivePayer
+  // The kept payer's billing address comes back whenever that payer pays again, fixed or chosen.
+  const keptPayerPays = keptPayer !== null && effectivePayerId === keptPayer && effectivePayer !== null;
+  const payerBillingAddressId = keptPayerPays
     ? has(effectivePayer.billingAddresses, draft.payerBillingAddressId) : null;
   const deliveryAddressId = has(deliveryAddresses, draft.deliveryAddressId);
   const billingSameAsShipping = effectivePayerId ? null : draft.billingSameAsShipping ?? null;
@@ -193,7 +201,7 @@ export function restoreCheckoutDraft(
       deliveryPoint: point && !pointKept ? point.label ?? point.pointId : null,
       payer: payerGone ? draft.labels.payer ?? null : null,
       deliveryAddress: Boolean(draft.deliveryAddressId) && deliveryAddressId === null,
-      billingAddress: restoredPayerId
+      billingAddress: keptPayerPays
         ? Boolean(draft.payerBillingAddressId) && payerBillingAddressId === null
         : ownBilling && Boolean(draft.billingAddressId) && billingAddressId === null,
     },

@@ -224,8 +224,9 @@ delivery method, and a new choice in the carrier's picker replaces it.
 
 A method, an address or a payer that is no longer offered is not restored: checkout
 selects another one, names what is gone and asks the buyer to check the choice. A
-payer fixed by the cart stays fixed. What was kept for one cart is not used for
-another.
+payer fixed by the cart or named by a quote stays: the payment method and billing
+address kept for it come back, and nothing kept for another payer does. What was kept
+for one cart is not used for another.
 
 It is kept by this module, for the buyer's session and Organization only, for one
 hour after the refusal. Opening checkout again does not extend the hour and does not
