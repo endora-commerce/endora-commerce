@@ -8,7 +8,7 @@ import { type CartApprovalStatus } from '../entities/cart.entity.js';
 import type { CartAuditActorType, CartAuditEntry } from '../entities/cart-audit-entry.entity.js';
 import { CartItem } from '../entities/cart-item.entity.js';
 import { stageCartHistory, type CartAuditRecordInput } from '../services/cart-audit-service.js';
-import { COUPON_DROPPED } from '../services/cart-approval-return.js';
+import type { COUPON_DROPPED } from '../services/cart-approval-return.js';
 import type { DroppedCoupon } from '../services/cart-coupon-check.js';
 import { lockCart } from './cart-row-lock.js';
 
