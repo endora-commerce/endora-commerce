@@ -770,10 +770,7 @@ export function registerModule(ctx: ModuleContext): void {
     ctx
       .asFunction(
         ({ emFactory }: ReturnsCradle) =>
-          new UnfinishedSettlementReadService(
-            emFactory,
-            createReturnsTimeZoneResolver(lazyPort<ReturnsModuleOptions['settingsService']>(ctx, 'settingsReadPort')),
-          ),
+          new UnfinishedSettlementReadService(emFactory),
       )
       .singleton(),
   );

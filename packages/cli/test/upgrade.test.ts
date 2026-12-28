@@ -544,6 +544,154 @@ describe('runUpgrade — a scaffold of an older release, already mixed (M8)', ()
   });
 });
 
+describe('runUpgrade — the root’s MikroORM and ioredis move with the platform (issue #2042)', () => {
+  /** What the platform declared at 0.112.0 and at 0.113.0, on npmjs — and `ioredis` moved with it (#2662). */
+  const AT_6 = { '@mikro-orm/core': '^6', '@mikro-orm/migrations': '^6', '@mikro-orm/postgresql': '^6', ioredis: '^5.10.1' };
+  const AT_7 = {
+    '@mikro-orm/core': '^7.2.11',
+    '@mikro-orm/decorators': '^7.2.11',
+    '@mikro-orm/migrations': '^7.2.11',
+    '@mikro-orm/postgresql': '^7.2.11',
+    ioredis: '^6.2.0',
+  };
+
+  /** An instance of 0.112.0: the root holds the ranges its platform declared that day, or `orm`. */
+  function shaped(orm: Record<string, string> = {}, installed = '0.112.0'): Tree {
+    const t = tree({ installed });
+    const file = join(t.instance, 'package.json');
+    const manifest = JSON.parse(read(file)) as { devDependencies: Record<string, string> };
+    Object.assign(manifest.devDependencies, {
+      '@mikro-orm/core': '^6',
+      '@mikro-orm/migrations': '^6',
+      '@mikro-orm/postgresql': '^6',
+      ioredis: '^5.10.1',
+      ...orm,
+    });
+    write(file, json(manifest));
+    write(
+      join(t.instance, 'node_modules', '@endora-commerce', 'platform', 'package.json'),
+      json({ name: `${SCOPE}platform`, version: installed, peerDependencies: installed === '0.112.0' ? AT_6 : AT_7 }),
+    );
+    return t;
+  }
+
+  function upgrade(t: Tree, over: Partial<Parameters<typeof runUpgrade>[0]> = {}) {
+    const runner = recorder();
+    const asked: string[] = [];
+    const run = runUpgrade({
+      cwd: t.instance,
+      version: '0.113.0',
+      registry: registry(['0.112.0', '0.113.0']),
+      registryRanges: async (name, version) => {
+        asked.push(`${name}@${version}`);
+        return version === '0.113.0' ? AT_7 : null;
+      },
+      releaseIndexFile: t.index,
+      run: runner.run,
+      ...over,
+    });
+    return { run, ran: runner.ran, asked };
+  }
+
+  const orm = (t: Tree): Record<string, string> =>
+    Object.fromEntries(
+      Object.entries(deps(join(t.instance, 'package.json'))).filter(([name]) => name.startsWith('@mikro-orm/')),
+    );
+
+  it('moves them before the install, says so, and touches no other line of the manifest', async () => {
+    const t = shaped();
+    const before = read(join(t.instance, 'package.json'));
+    let atInstall = '';
+    const { run, asked } = upgrade(t, {
+      run: async (step) => {
+        if (step.id === 'install') atInstall = read(join(t.instance, 'package.json'));
+        return 0;
+      },
+    });
+    const result = await run;
+    expect(result.exitCode).toBe(0);
+    expect(asked).toEqual([`${SCOPE}platform@0.113.0`]);
+    expect(atInstall).toBe(before.replaceAll('0.112.0', '0.113.0').replaceAll('"^6"', '"^7.2.11"').replace('^5.10.1', '^6.2.0'));
+    expect(result.lines).toContain(
+      `  package.json: @mikro-orm/core ^6 → ^7.2.11 — what ${SCOPE}platform 0.113.0 runs on`,
+    );
+    expect(result.lines).toContain(`  package.json: ioredis ^5.10.1 → ^6.2.0 — what ${SCOPE}platform 0.113.0 runs on`);
+  });
+
+  it('lists them in a dry run, which writes nothing', async () => {
+    const t = shaped();
+    const before = read(join(t.instance, 'package.json'));
+    const { run, ran } = upgrade(t, { dryRun: true });
+    const printed = (await run).lines.join('\n');
+    for (const name of ['core', 'migrations', 'postgresql']) expect(printed).toContain(`@mikro-orm/${name} ^6 → ^7.2.11`);
+    expect(read(join(t.instance, 'package.json'))).toBe(before);
+    expect(ran).toEqual([]);
+  });
+
+  it('keeps an exact pin exact and `~` a `~`; the same and a newer range stay, the newer one named', async () => {
+    const t = shaped({ '@mikro-orm/core': '6.4.0', '@mikro-orm/migrations': '~7.2', '@mikro-orm/postgresql': '^7.3.0', '@mikro-orm/decorators': '7.2.11' });
+    const result = await upgrade(t).run;
+    expect(orm(t)).toEqual({
+      '@mikro-orm/core': '7.2.11',
+      '@mikro-orm/decorators': '7.2.11',
+      '@mikro-orm/migrations': '~7.2.11',
+      '@mikro-orm/postgresql': '^7.3.0',
+    });
+    const printed = result.lines.join('\n');
+    expect(printed).toContain('left as written: @mikro-orm/postgresql ^7.3.0 — newer than this release needs');
+    expect(printed).not.toContain('left as written: @mikro-orm/decorators');
+  });
+
+  it('names a package the platform does not declare, and leaves it', async () => {
+    const t = shaped({ '@mikro-orm/cli': '^6' });
+    const result = await upgrade(t).run;
+    expect(orm(t)['@mikro-orm/cli']).toBe('^6');
+    expect(result.lines.join('\n')).toContain('left as written: @mikro-orm/cli ^6 — not declared by the platform');
+  });
+
+  it('refuses a range it cannot compare, naming each and what to write; written by hand, it is taken', async () => {
+    const t = shaped({ '@mikro-orm/core': '>=6', '@mikro-orm/postgresql': 'latest' });
+    const before = read(join(t.instance, 'package.json'));
+    const { run, ran } = upgrade(t);
+    await expect(run).rejects.toBeInstanceOf(UpgradeInputError);
+    await expect(run).rejects.toThrow(/core as `>=6`[\s\S]*Set it to `\^7\.2\.11`[\s\S]*postgresql as `latest`[\s\S]*Nothing was written/);
+    expect(read(join(t.instance, 'package.json'))).toBe(before);
+    expect(ran).toEqual([]);
+
+    const bound = shaped({ '@mikro-orm/core': '>=7 <9' });
+    await upgrade(bound, { registryRanges: async () => ({ ...AT_7, '@mikro-orm/core': '>=7 <9' }) }).run;
+    expect(orm(bound)['@mikro-orm/core']).toBe('>=7 <9');
+  });
+
+  it('stops before it writes when the registry does not say what the platform declares', async () => {
+    const t = shaped();
+    const before = read(join(t.instance, 'package.json'));
+    const { run, ran } = upgrade(t, { registryRanges: async () => null });
+    await expect(run).rejects.toBeInstanceOf(UpgradeHostError);
+    await expect(run).rejects.toThrow(/did not answer what @endora-commerce\/platform@0\.113\.0 declares[\s\S]*Nothing was written/);
+    expect(read(join(t.instance, 'package.json'))).toBe(before);
+    expect(ran).toEqual([]);
+  });
+
+  it('puts right an instance whose packages moved and whose MikroORM did not, from the installed platform', async () => {
+    const t = shaped({}, '0.113.0');
+    const { run, ran, asked } = upgrade(t);
+    await run;
+    expect(orm(t)['@mikro-orm/core']).toBe('^7.2.11');
+    expect(ran.map((step) => step.id)).toEqual(['install', 'setup']);
+    expect(asked).toEqual([]);
+
+    const again = await upgrade(t).run;
+    expect(again.upToDate).toBe(true);
+  });
+
+  it('asks nothing of an instance whose root declares neither', async () => {
+    const { run, asked } = upgrade(tree({ installed: '0.112.0' }));
+    await run;
+    expect(asked).toEqual([]);
+  });
+});
+
 describe('runUpgrade — validate completely, then write (FR-005)', () => {
   it('a release package the target does not publish is a refusal naming every one, and nothing is written', async () => {
     const t = tree();

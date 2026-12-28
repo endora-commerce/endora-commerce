@@ -64,6 +64,37 @@ describe('check:merge-participation over a package', () => {
     expect(result.findings).toEqual([]);
   });
 
+  // Issue #1984: a side table on Organization is a reference whatever its key is called.
+  describe('a side table on a mergeable host', () => {
+    const RATING = {
+      path: 'src/backend/entities/rating.entity.ts',
+      content: [
+        "import { Entity, PrimaryKey } from '@mikro-orm/decorators/legacy';",
+        "@Entity({ tableName: 'widgets_ratings' })",
+        'export class Rating {',
+        '  @PrimaryKey() company!: string;',
+        '}',
+      ].join('\n'),
+    };
+    const EXTENDS = "extends: [{ entity: 'organizations.Organization', table: 'widgets_ratings' }]";
+    const check = (rest: string): RuleResult =>
+      only({ moduleId: 'widgets', files: [{ path: 'src/manifest.ts', content: 'export const manifest = {};\n' }, RATING], emitted: [manifest(rest)] });
+
+    it('reports its undeclared key', () => {
+      expect(check(EXTENDS).findings.map((finding) => finding.key)).toEqual(['undeclared-reference:Rating.company']);
+    });
+
+    it('is clean when the manifest declares it', () => {
+      const merge =
+        "merge: { participates: [{ host: 'organization', key: 'ratings', references: [{ entity: 'Rating', property: 'company', disposition: 'kept' }] }] }";
+      expect(check(`${EXTENDS}, ${merge}`).findings).toEqual([]);
+    });
+
+    it('refuses an `extends` it cannot read', () => {
+      expect(check('extends: computed()').verdict).toBe('unreadable');
+    });
+  });
+
   it('has no subject in a package that persists nothing', () => {
     const result = only({
       moduleId: 'widgets',

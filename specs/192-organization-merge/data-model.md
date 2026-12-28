@@ -190,7 +190,7 @@ The full shapes are in `contracts/merge-mechanism.md` and `contracts/merge-parti
 | `RECORD_MERGE_SAME_RECORD` | 422 | survivor = loser |
 | `RECORD_MERGE_RECORD_UNAVAILABLE` | 409 | either is deleted or already merged, or the survivor is rejected |
 | `RECORD_MERGE_ALREADY_RUNNING` | 409 | a lock exists for either id |
-| `RECORD_MERGE_PARTICIPATION_INCOMPLETE` | 409 | a present module holds an undeclared reference (R-9); `details.modules` |
+| `RECORD_MERGE_PARTICIPATION_INCOMPLETE` | 409 | a present module holds an undeclared reference (R-9); `details.modules`, `details.references` |
 | `RECORD_MERGE_PARTICIPANT_CONFLICT` | 409 | a participant reports a conflict with `resolution: 'unresolvable'` (`MERGE_CONFLICT_UNRESOLVABLE`); `details.module`, `details.conflict` |
 | `RECORD_MERGE_BUSY` | 409 (retryable) | in-flight placement or payment (R-20). Added to `ERROR_CODES` with the `orders` participant that raises it (T058), not before: `check:error-translations` refuses a declared code nothing raises |
 | `RECORD_MERGE_IN_PROGRESS` | 409 | a write naming a frozen record |

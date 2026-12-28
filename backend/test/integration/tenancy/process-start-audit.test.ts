@@ -117,6 +117,13 @@ describe('a composing CLI command records its process start as one row (issue #1
   const bootRows = (): EscapeHatchRow[] =>
     rows.filter((row) => row.entry_point === 'boot' || row.reason.startsWith('boot: '));
 
+  const described = (row: EscapeHatchRow) => ({
+    reason: row.reason,
+    entryPoint: row.entry_point,
+    module: row.state_after.module,
+    breakdown: row.state_after.breakdown,
+  });
+
   it('writes exactly one boot row, and its breakdown sums to the entries it folds', () => {
     const boot = bootRows();
 
@@ -152,7 +159,10 @@ describe('a composing CLI command records its process start as one row (issue #1
     // Everything that is not the boot is the command's: the dispatcher's entry
     // and the sweep's own scope inside it, written one row per reason as before.
     const rest = rows.filter((row) => !bootRows().includes(row));
-    expect(rest.every((row) => row.entry_point === 'cli')).toBe(true);
-    expect(rest.every((row) => row.state_after.breakdown === undefined)).toBe(true);
+    // Compared as lists, so that a failure names the row that does not belong.
+    expect(rest.filter((row) => row.entry_point !== 'cli').map(described)).toEqual([]);
+    expect(rest.filter((row) => row.state_after.breakdown !== undefined).map(described)).toEqual(
+      [],
+    );
   });
 });

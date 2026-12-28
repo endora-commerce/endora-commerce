@@ -68,7 +68,8 @@ export function effectivePattern(kind: NumberSeries, stored: string | null | und
 /** The render context. `channel` is required — see {@link formatInvoiceNumber}. */
 export interface InvoiceNumberContext {
   readonly seq: number;
-  readonly date: Date;
+  /** The day the document is dated, `YYYY-MM-DD`. */
+  readonly day: string;
   /** The discriminator `{channel}` renders: the channel `code`, uppercased. */
   readonly channel: string;
 }
@@ -91,14 +92,13 @@ export interface InvoiceNumberContext {
  * Pure — the collision predicate and the boot report both call it directly.
  */
 export function formatInvoiceNumber(pattern: string, ctx: InvoiceNumberContext): string {
-  const year = ctx.date.getFullYear();
-  const month = ctx.date.getMonth() + 1;
+  const [year = '', month = ''] = ctx.day.split('-');
   return pattern.replace(
     /\{(seq(?::(\d+))?|channel|YYYY|YY|MM)\}/g,
     (_m, token: string, pad?: string) => {
-      if (token === 'YYYY') return String(year);
-      if (token === 'YY') return String(year % 100).padStart(2, '0');
-      if (token === 'MM') return String(month).padStart(2, '0');
+      if (token === 'YYYY') return year;
+      if (token === 'YY') return year.slice(-2);
+      if (token === 'MM') return month;
       if (token === 'channel') return ctx.channel;
       // seq or seq:N
       if (pad) return String(ctx.seq).padStart(Number(pad), '0');
@@ -129,12 +129,13 @@ export class InvoiceNumberGenerator {
     tx: EntityManager,
     kind: NumberSeries,
     salesChannelId: string,
-    issuedAt: Date,
+    /** `issuedOn` of the document: the year whose counter is drawn from is its year. */
+    issuedOn: string,
   ): Promise<string> {
     // command-coverage-ignore: gap-free sequence-counter increment under a row
     // lock, invoked within the audited issue()/createCorrection() transaction;
     // internal numbering bookkeeping, not a standalone audited write.
-    const periodYear = issuedAt.getFullYear();
+    const periodYear = Number(issuedOn.slice(0, 4));
     let counter = await tx.findOne(
       InvoiceNumberCounter,
       { salesChannelId, kind, periodYear },
@@ -149,7 +150,7 @@ export class InvoiceNumberGenerator {
     const pattern = await this.resolvePattern(kind, salesChannelId);
     return formatInvoiceNumber(pattern, {
       seq: counter.currentValue,
-      date: issuedAt,
+      day: issuedOn,
       channel: await this.resolveDiscriminator(tx, salesChannelId),
     });
   }
