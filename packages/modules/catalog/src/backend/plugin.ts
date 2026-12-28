@@ -466,6 +466,8 @@ export function catalogModule(options: CatalogModuleOptions) {
       options.resolveSeoProductMeta,
       // Feature 172 — the product page's content, presence-probed by the caller.
       options.isPageBuilderPresent,
+      // Issue #377 — what the basket charges for each variant of the page's product.
+      options.pricingService,
     );
     // Feature 163 (FR-060, FR-061) — the completeness gate, composed into the
     // operator's admin services only (this file); the integration ports registered in

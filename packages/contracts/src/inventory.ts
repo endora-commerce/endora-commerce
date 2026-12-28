@@ -360,6 +360,21 @@ export const storefrontProductStockSchema = z.object({
   exactOnHand: z.number().int().nullable(),
   isOutOfStock: z.boolean(),
   showNotifyButton: z.boolean(),
+  /**
+   * Issue #377 — the stock of each variant, when every variant has its own. Absent while they share
+   * the product's stock: the fields above then hold for each of them.
+   */
+  variants: z
+    .array(
+      z.object({
+        variantId: uuidSchema,
+        displayBand: stockDisplayBandSchema,
+        exactOnHand: z.number().int().nullable(),
+        isOutOfStock: z.boolean(),
+        showNotifyButton: z.boolean(),
+      }),
+    )
+    .optional(),
 });
 export type StorefrontProductStock = z.infer<typeof storefrontProductStockSchema>;
 

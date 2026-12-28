@@ -23,7 +23,7 @@ import { resolveThresholds } from './services/threshold-resolver.js';
 import { InventoryThreshold } from './entities/inventory-threshold.entity.js';
 import { INVENTORY_SETTING_CODES } from '../manifest.js';
 import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
-import { countedRows } from './services/stock-scope.js';
+import { countedRows, productStockMode } from './services/stock-scope.js';
 
 export interface InventoryRoutesDeps {
   emFactory: () => EntityManager;
@@ -245,28 +245,19 @@ export async function registerInventoryRoutes(
         }
       }
 
-      let cumulativeOnHand = 0;
-      if (candidateWarehouseIds.length > 0) {
-        // `em.execute`, not `em.getKnex()`: a knex handle takes its own pooled
-        // connection, so this sum would answer from outside any transaction a
-        // caller holds open while the `em.find` fallback below answers from
-        // inside it — one route, two views of `stock_levels` (issue #207).
-        const placeholders = candidateWarehouseIds.map(() => '?').join(', ');
-        const sumRows = (await em.execute(
-          `select sum(on_hand) as on_hand
-             from stock_levels sl
-            where ${countedRows('sl')} and product_id = ? and warehouse_id in (${placeholders})`,
-          [productId, ...candidateWarehouseIds],
-        )) as Array<{ on_hand: string | null }>;
-        cumulativeOnHand = Number(sumRows[0]?.on_hand ?? 0);
-      } else {
-        // Fallback when no channel binding is wired yet.
-        const rows = (await em.execute(
-          `select sum(on_hand) as on_hand from stock_levels sl where product_id = ? and ${countedRows('sl')}`,
-          [productId],
-        )) as Array<{ on_hand: string | null }>;
-        cumulativeOnHand = Number(rows[0]?.on_hand ?? 0);
-      }
+      // Without a warehouse bound to the channel, every warehouse counts.
+      // `em.execute`, not `em.getKnex()`: a knex handle takes its own pooled
+      // connection, so this sum would answer from outside any transaction a
+      // caller holds open (issue #207).
+      const placeholders = candidateWarehouseIds.map(() => '?').join(', ');
+      const sums = (await em.execute(
+        `select variant_id, sum(on_hand) as on_hand
+           from stock_levels sl
+          where ${countedRows('sl')} and product_id = ?${placeholders ? ` and warehouse_id in (${placeholders})` : ''}
+          group by variant_id`,
+        [productId, ...candidateWarehouseIds],
+      )) as Array<{ variant_id: string | null; on_hand: string }>;
+      const cumulativeOnHand = sums.reduce((total, row) => total + Number(row.on_hand), 0);
 
       const displayMode = await readDisplayMode(channelId, settingsService);
 
@@ -292,33 +283,38 @@ export async function registerInventoryRoutes(
         globalThresholds,
       });
 
-      const displayBand = resolveDisplayBand({
-        manageStock: product.manageStock,
-        cumulativeOnHand,
-        thresholds,
-      });
-
       // Effective backorder = per-product flag AND the global negative-stock
       // gate; this is what order placement enforces, so the storefront must
       // not advertise backorder when the global gate is off.
       const allowNegativeStock = await readAllowNegativeStock(channelId, settingsService);
       const effectiveBackorderEnabled = product.backorderEnabled && allowNegativeStock;
 
-      const isOutOfStock = product.manageStock && cumulativeOnHand <= 0;
-      const showNotifyButton =
-        product.manageStock &&
-        !effectiveBackorderEnabled &&
-        cumulativeOnHand <= 0;
+      const shownFor = (onHand: number) => {
+        const isOutOfStock = product.manageStock && onHand <= 0;
+        return {
+          displayBand: resolveDisplayBand({ manageStock: product.manageStock, cumulativeOnHand: onHand, thresholds }),
+          exactOnHand: displayMode === 'exact' ? onHand : null,
+          isOutOfStock,
+          showNotifyButton: isOutOfStock && !effectiveBackorderEnabled,
+        };
+      };
+      // Issue #377 — a variant without a row has none, so the variants are the catalogue's.
+      const ofVariant = new Map(sums.map((row) => [row.variant_id, Number(row.on_hand)]));
+      const variants =
+        (await productStockMode(em, productId)) === 'per_variant'
+          ? (await catalogProducts.listVariantsByProductIds([productId])).map(({ id }) => ({
+              variantId: id,
+              ...shownFor(ofVariant.get(id) ?? 0),
+            }))
+          : undefined;
 
       const payload: StorefrontProductStock = {
         productId,
         manageStock: product.manageStock,
         backorderEnabled: effectiveBackorderEnabled,
         displayMode,
-        displayBand,
-        exactOnHand: displayMode === 'exact' ? cumulativeOnHand : null,
-        isOutOfStock,
-        showNotifyButton,
+        ...shownFor(cumulativeOnHand),
+        ...(variants ? { variants } : {}),
       };
       return { data: payload };
     },

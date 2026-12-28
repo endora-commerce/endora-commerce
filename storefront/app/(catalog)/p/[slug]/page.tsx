@@ -18,6 +18,8 @@ import { ProductTabs, type ProductTab } from '../../../../components/ProductTabs
 import { BundleConfigurator } from '../../../../components/BundleConfigurator';
 import { GroupedSummary } from '../../../../components/GroupedSummary';
 import { VirtualCta } from '../../../../components/VirtualCta';
+import { VariantChoice } from '../../../../components/VariantChoice';
+import { VariantOptions } from '../../../../components/VariantOptions';
 import { VariantPicker } from '../../../../components/VariantPicker';
 import { PriceTag } from '../../../../components/PriceTag';
 import { PdpPriceToggle } from '../../../../components/pricing/PdpPriceToggle';
@@ -65,6 +67,7 @@ import { pageLanguagePaths } from '../../../../lib/i18n/page-languages';
 import { getServerContext } from '../../../../lib/server-context';
 import { alternateLanguages, productById, productIdForKey } from './resolution';
 import { productTabPlan } from '../../../../lib/catalog/product-tabs';
+import { holdsOptions, lowestPrice, optionParam, resolveSelection } from '../../../../lib/catalog/variant-selection';
 import { ProductDescriptionPanel } from '../../../../components/catalog/ProductDescriptionPanel';
 import { tForLocale } from '../../../../lib/i18n/messages';
 import { cartActionFailure } from '../../../../lib/cart-action-failure';
@@ -85,10 +88,11 @@ import { pageOrigin } from '../../../../lib/seo/page-origin';
 interface PageProps {
   params: Promise<{ slug: string }>;
   /**
-   * `variant` — a preselected variant SKU. The page language is the path's
+   * `variant` — a preselected variant SKU; `opt.<axis>` — a choice in progress (issue #377).
+   * The page language is the path's
    * (feature 167, OR-4); 163's interim `?lang=` is no longer read.
    */
-  searchParams?: Promise<{ variant?: string | string[]; reviewsPage?: string | string[] }>;
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
 }
 
 /**
@@ -155,7 +159,13 @@ export async function generateMetadata({
       // is available to anonymous visitors. Spec 220 — `resolvePageHead` over them: the product's
       // `noindex` drops both, an active canonical override replaces the canonical and drops the
       // alternates, and an excluded language version leaves them (`page-head-resolution.md` §3b).
-      ...(pageHead.robots !== undefined ? { robots: pageHead.robots } : {}),
+      // Issue #377 — a choice in progress is not a page: a crawler that followed it would find one per
+      // combination of options.
+      ...(holdsOptions(search)
+        ? { robots: { index: false, follow: true } }
+        : pageHead.robots !== undefined
+          ? { robots: pageHead.robots }
+          : {}),
       alternates: {
         canonical: pageHead.alternates.canonical,
         ...(pageHead.alternates.languages ? { languages: pageHead.alternates.languages } : {}),
@@ -190,6 +200,16 @@ export default async function ProductPage({
   const productId = await productIdForKey(slug, ctx);
   const product = await productById(productId, ctx);
 
+  // Issue #377 — what the address chooses. A complete choice has one address, the variant's own.
+  const selection = product.type === 'configurable' ? resolveSelection(product, search) : null;
+  if (selection?.variant && holdsOptions(search) && selection.variant.sku !== selectedVariantSku) {
+    await localeRedirect(`${product.paths.canonical}?variant=${encodeURIComponent(selection.variant.sku)}`);
+  }
+  const selectedVariant = selection
+    ? selection.variant
+    : (product.variants.find((variant) => variant.sku === selectedVariantSku) ?? null);
+  const selectedVariantId = selectedVariant?.id ?? null;
+
   // Started here and never awaited: the page is sent without waiting for its reviews.
   const reviews = startProductReviews(product.id, search.reviewsPage, { ctx, modules });
 
@@ -204,7 +224,10 @@ export default async function ProductPage({
     : [];
   const origin = await pageOrigin();
   const rfqSettings = await getStorefrontQuoteRequestSettings(ctx);
-  const stock = await getStorefrontProductStock(product.id, ctx);
+  const productStock = await getStorefrontProductStock(product.id, ctx);
+  // Issue #377 — the chosen variant's own stock, where the variants do not share the product's.
+  const variantStock = productStock?.variants?.find(({ variantId }) => variantId === selectedVariantId);
+  const stock = productStock && variantStock ? { ...productStock, ...variantStock } : productStock;
   const member = await readMember();
   const customerEmail = member?.customerAccount.email ?? null;
   // `specs/170-organization-roles/` (FR-030, FR-040, FR-047, FR-057; research
@@ -233,12 +256,6 @@ export default async function ProductPage({
   let price = product.price;
   const vatRate = product.vatRate ?? null;
   const isQuoteOnly = resolved?.displayMode === 'none';
-  // Resolve the optional variant the buyer selected via `?variant=<sku>`
-  // to the UUID the purchase will use.
-  const selectedVariantId =
-    selectedVariantSku
-      ? product.variants.find((v) => v.sku === selectedVariantSku)?.id ?? null
-      : null;
   // Feature 039 (US5) — one-click buy is offered only to a logged-in buyer who
   // is eligible (setting enabled for the channel + all four valid defaults).
   // One-click buying is `quick_order`'s: while it is off it is not asked (issue #672).
@@ -272,6 +289,13 @@ export default async function ProductPage({
       selectedVariantPrice = charged;
       price = charged ? { amount: Number(charged.amount), currency: charged.currency } : null;
     }
+  }
+  // Issue #377 — until then the lowest price among the variants the choice leaves. The product's own
+  // resolution stands where it is that price: it may carry the price before the sale.
+  const lowest = selection && !selectedVariantId ? lowestPrice(selection.fitting) : null;
+  if (lowest && resolved && Number(lowest.price.amount) !== price?.amount) {
+    resolved = { basePrice: lowest.price, salePrice: null, displayMode: resolved.displayMode };
+    price = { amount: Number(lowest.price.amount), currency: lowest.price.currency };
   }
 
   // Issue #3164 — a linked product or a set line shows the gross on a store that shows gross prices, at
@@ -344,6 +368,13 @@ export default async function ProductPage({
     });
   }
 
+  const stockBadge =
+    variantToChoose && productStock?.variants?.some(({ isOutOfStock }) => !isOutOfStock) ? (
+      <span className="text-[12px] text-muted">{t('product.variants.stockDepends')}</span>
+    ) : (
+      <StockBadge product={product} stock={stock} locale={locale} quoteRequests={presence.quoteRequests} />
+    );
+
   // Feature 167 — `<html lang>` is the path language, which is this page's, so
   // T155 (B3)'s own `lang` mark on this element is gone.
   return (
@@ -396,7 +427,7 @@ export default async function ProductPage({
           </h1>
           <div className="mb-[16px] flex flex-wrap items-center gap-x-[18px] gap-y-[6px] border-y border-line py-[10px] font-mono text-[12px] text-muted">
             <span className="inline-flex gap-[6px]">
-              {t('commerce.pdp.sku')} <strong className="font-medium text-fg">{product.sku}</strong>
+              {t('commerce.pdp.sku')} <strong className="font-medium text-fg">{selectedVariant?.sku ?? product.sku}</strong>
             </span>
             <ProductReviewsSummaryLink reviews={reviews} locale={locale} />
           </div>
@@ -408,6 +439,9 @@ export default async function ProductPage({
               for this buyer (`vatRate`; a variant shares its product's tax
               class). Without one the toggle has nothing to switch to, so the
               plain price shows the net, labelled net. */}
+          {lowest?.varies && !isQuoteOnly ? (
+            <p className="mt-7 -mb-6 text-[12px] text-muted">{t('product.priceFromVariants')}</p>
+          ) : null}
           {resolved && resolved.displayMode === 'both' && vatRate !== null ? (
             <div className="my-7">
               <PdpPriceToggle
@@ -420,7 +454,7 @@ export default async function ProductPage({
                 vatRate={vatRate}
               />
               <div className="mt-3">
-                <StockBadge product={product} stock={stock} locale={locale} quoteRequests={presence.quoteRequests} />
+                {stockBadge}
               </div>
             </div>
           ) : (
@@ -433,7 +467,7 @@ export default async function ProductPage({
                 variant="pdp"
                 quoteRequests={presence.quoteRequests}
               />
-              <StockBadge product={product} stock={stock} locale={locale} quoteRequests={presence.quoteRequests} />
+              {stockBadge}
             </div>
           )}
 
@@ -451,6 +485,31 @@ export default async function ProductPage({
             />
           ) : null}
 
+          {product.type === 'configurable' && !notForSale && selection === null ? (
+            <VariantPicker
+              productSlug={product.slug}
+              locale={locale}
+              displayMode={resolved?.displayMode}
+              vatRate={vatRate}
+              variants={product.variants.map((v) => ({
+                ...v,
+                price: v.id === selectedVariantId ? selectedVariantPrice : null,
+              }))}
+              selectedSku={selectedVariantSku}
+              labels={{
+                heading: t('product.variants.heading'),
+                sku: t('product.variants.sku'),
+                selectThisVariant: t('product.variants.selectThisVariant'),
+              }}
+            />
+          ) : null}
+
+          <VariantChoice
+            productPath={product.paths.canonical}
+            options={selection ? <VariantOptions selection={selection} stock={productStock} locale={locale} /> : null}
+            chosen={Object.fromEntries((selection?.axes ?? []).map((axis) => [optionParam(axis.key), axis.chosen?.value ?? '']))}
+            submitLabel={t('product.variants.show')}
+          >
           <div className="mt-4 flex flex-col items-stretch gap-3">
             {/* Feature 002 US5 — type switch for the action zone:
               * - simple/configurable keep the legacy Add-to-cart + RFQ
@@ -460,23 +519,16 @@ export default async function ProductPage({
               */}
             {notForSale ? (
               <p className="m-0 text-[14px] text-fg-soft">{t('product.variants.noneForSale')}</p>
-            ) : variantToChoose && (abilities.editCart || abilities.requestQuote || abilities.editShoppingLists) ? (
-              <div className="flex flex-col items-start gap-3">
-                {abilities.editCart || abilities.requestQuote ? (
-                  <p className="m-0 text-[14px] text-fg-soft">{t('product.variants.chooseFirst')}</p>
-                ) : null}
-                <a href="#variants" className="btn btn--dark btn--lg">
-                  {t('card.chooseVariant')}
-                </a>
-              </div>
+            ) : variantToChoose ? (
+              abilities.editCart || abilities.requestQuote ? (
+                <p className="m-0 text-[14px] text-fg-soft">{t('product.variants.chooseFirst')}</p>
+              ) : null
             ) : product.type === 'simple' || product.type === 'configurable' ? (
               isQuoteOnly ? (
                 abilities.requestQuote ? (
                   <QuoteRequestCta
                     productId={product.id}
-                    {...(selectedVariantId && selectedVariantSku
-                      ? { variantId: selectedVariantId, variantSku: selectedVariantSku }
-                      : {})}
+                    {...(selectedVariant ? { variantId: selectedVariant.id, variantSku: selectedVariant.sku } : {})}
                     productSlug={product.slug}
                     productName={product.name}
                     unitPrice={price ?? null}
@@ -489,7 +541,9 @@ export default async function ProductPage({
                 <>
                   {stock?.showNotifyButton ? (
                     <NotifyWhenAvailableDialog
+                      key={variantStock?.variantId ?? product.id}
                       productId={product.id}
+                      variantId={variantStock?.variantId ?? null}
                       defaultEmail={customerEmail}
                       salesChannelCode={ctx.salesChannelCode}
                       labels={{
@@ -512,7 +566,7 @@ export default async function ProductPage({
                       productName={product.name}
                       unitPrice={price ?? null}
                       {...(selectedVariantId ? { variantId: selectedVariantId } : {})}
-                      {...(selectedVariantId && selectedVariantSku ? { variantSku: selectedVariantSku } : {})}
+                      {...(selectedVariant ? { variantSku: selectedVariant.sku } : {})}
                       showCart={buyShowCart}
                       showQuote={buyShowQuote}
                       packagingUnits={product.packagingUnits}
@@ -592,6 +646,7 @@ export default async function ProductPage({
               />
             ) : null}
           </div>
+          </VariantChoice>
           {!buyActionsRendered && presence.comparisons ? (
             <div className="mt-3">
               <CompareToggle
@@ -603,25 +658,6 @@ export default async function ProductPage({
             </div>
           ) : null}
           <Hook code="product.buttons.after" />
-
-          {product.type === 'configurable' && product.variants.length > 0 ? (
-            <VariantPicker
-              productSlug={product.slug}
-              locale={locale}
-              displayMode={resolved?.displayMode}
-              vatRate={vatRate}
-              variants={product.variants.map((v) => ({
-                ...v,
-                price: v.id === selectedVariantId ? selectedVariantPrice : null,
-              }))}
-              selectedSku={selectedVariantSku}
-              labels={{
-                heading: t('product.variants.heading'),
-                sku: t('product.variants.sku'),
-                selectThisVariant: t('product.variants.selectThisVariant'),
-              }}
-            />
-          ) : null}
 
           {product.type === 'grouped' && product.groupedItems && abilities.editCart ? (
             <GroupedSummary
@@ -675,7 +711,7 @@ export default async function ProductPage({
         product={productStructuredData(product.structuredDataJsonLd, {
           url: new URL(product.paths.canonical, origin).toString(),
           images: productShareImages(product).map((image) => new URL(image, origin).toString()),
-          stock,
+          stock: productStock,
         })}
         reviews={reviews}
       />

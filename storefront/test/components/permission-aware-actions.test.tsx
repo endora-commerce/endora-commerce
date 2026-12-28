@@ -61,6 +61,7 @@ vi.mock('../../lib/server-context', () => ({
   getServerContext: async () => ({ locale: 'en-US', ctx: { salesChannelCode: 'web' }, modules: { isPresent: () => true, presentIds: [], absentIds: [] } }),
 }));
 vi.mock('next/navigation', () => ({
+  useRouter: () => ({ replace: () => undefined }),
   redirect: (to: string) => {
     throw new Error(`redirect ${to}`);
   },

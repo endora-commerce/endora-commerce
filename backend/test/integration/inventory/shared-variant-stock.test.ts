@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EntityManager } from '@mikro-orm/postgresql';
-import { ERROR_CODES, productVariantLevelsResponseSchema, splitProductStockResponseSchema, stockSyncSummarySchema, type StockSyncSummary } from '@endora-commerce/contracts';
+import { ERROR_CODES, productVariantLevelsResponseSchema, splitProductStockResponseSchema, stockSyncSummarySchema, storefrontProductStockSchema, type StockSyncSummary } from '@endora-commerce/contracts';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import {
   SEED_ADDRESS_BILLING_ID,
@@ -422,6 +422,24 @@ describe('stock shared by the variants of a product (issue #3558) [integration]'
       expect(await soldOut()).toBe(false);
       await setStock(shirt, warehouse.id, shirt.red, 0);
       expect(await soldOut()).toBe(true);
+    });
+
+    it('tells the shop the stock of each variant, and nothing of them while they share it (#377)', async () => {
+      const shop = async (shirt: { id: string }) => {
+        const response = await h.app.inject({ method: 'GET', url: `/api/v1/storefront/inventory/stock/${shirt.id}`, cookies: CUSTOMER });
+        expect(response.statusCode, response.body).toBe(200);
+        return storefrontProductStockSchema.parse((response.json() as { data: unknown }).data);
+      };
+      const { warehouse, shirt } = await shelf(5);
+      expect(await shop(shirt)).toMatchObject({ isOutOfStock: false });
+      expect((await shop(shirt)).variants).toBeUndefined();
+      await setStock(shirt, warehouse.id, shirt.red, 3);
+      const stock = await shop(shirt);
+      expect(stock.isOutOfStock).toBe(false);
+      // Blue has no row of its own: it is sold out, not unknown.
+      expect(new Map(stock.variants!.map((one) => [one.variantId, [one.isOutOfStock, one.showNotifyButton]]))).toEqual(
+        new Map([[shirt.red, [false, false]], [shirt.blue, [true, true]]]),
+      );
     });
 
     it('holds over all warehouses, not only the one that was written', async () => {

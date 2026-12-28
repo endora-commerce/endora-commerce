@@ -372,8 +372,29 @@ export const productVariantSchema = z.object({
    * product's variant attributes, or the same values as another. It can still be ordered by its SKU.
    */
   offered: z.boolean(),
+  /** Issue #377 — its value on each axis of `variantAxes` it has one on, as the `value` of an option there. */
+  values: z.record(z.string(), z.string()).optional(),
+  /**
+   * Issue #377 — what this viewer pays for one piece, net: the price of the basket. `null` when
+   * nothing prices it or the viewer is shown no prices. On the product page's own read only.
+   */
+  price: z.object({ amount: z.string(), currency: z.string().length(3) }).nullable().optional(),
 });
 export type ProductVariant = z.infer<typeof productVariantSchema>;
+
+/**
+ * Issue #377 — one attribute a buyer chooses a variant by, in the order of the product's attribute
+ * set. `options` holds the values the offered variants have. `label` is in the request's language;
+ * it is `null` for a value that is no option of a list (a number, a date, yes or no, a text), which
+ * the reader formats by `valueType`.
+ */
+export const productVariantAxisSchema = z.object({
+  key: z.string(),
+  label: z.string(),
+  valueType: z.string(),
+  options: z.array(z.object({ value: z.string(), label: z.string().nullable() })),
+});
+export type ProductVariantAxis = z.infer<typeof productVariantAxisSchema>;
 
 // --- Product detail (PDP response) ------------------------------------------
 
@@ -465,6 +486,8 @@ export const productDetailSchema = productSummarySchema.extend({
   attributeValues: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])),
   assets: z.array(productAssetSchema),
   variants: z.array(productVariantSchema),
+  /** Issue #377 — what a variant is chosen by; empty for a product not sold in variants. */
+  variantAxes: z.array(productVariantAxisSchema).optional(),
   categories: z.array(
     z.object({
       id: uuidSchema,

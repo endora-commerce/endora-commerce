@@ -45,7 +45,7 @@ export async function variantAxesBySet(
   );
 }
 
-const isMissing = (value: unknown): boolean =>
+export const isMissing = (value: unknown): boolean =>
   value === undefined || value === null || value === '' || (Array.isArray(value) && value.length === 0);
 
 function isAllowed(axis: VariantAxis, value: unknown): boolean {
@@ -58,7 +58,8 @@ function isAllowed(axis: VariantAxis, value: unknown): boolean {
   return typeof value === 'string';
 }
 
-const textOf = (value: unknown): string =>
+/** A value as one text: what the shop's address and form name it by. */
+export const textOf = (value: unknown): string =>
   Array.isArray(value) ? value.map(String).sort().join(', ') : typeof value === 'object' ? JSON.stringify(value) : String(value);
 
 /** The values as one text, equal for two variants a buyer cannot tell apart; `null` for an incomplete variant. */

@@ -47,7 +47,7 @@ export function describeVariant(
 }
 
 /** The text for the language, else for another region of it, else the default one. */
-function textIn(label: Readonly<Record<string, string>> | undefined, fallback: string, language: string): string {
+export function textIn(label: Readonly<Record<string, string>> | undefined, fallback: string, language: string): string {
   const exact = resolveLabel(label, '', language);
   if (exact) return exact;
   const base = messageLanguageOf(language);

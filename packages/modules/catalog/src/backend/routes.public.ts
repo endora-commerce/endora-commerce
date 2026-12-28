@@ -421,7 +421,7 @@ export async function registerCatalogPublicRoutes(
         request.params.idOrSlug,
         { ...ctx, vatRates },
         // Issue #3088 — a slug a document stored may be one the product had before.
-        { formerSlug: query.formerSlug === 'accept' },
+        { formerSlug: query.formerSlug === 'accept', variantPrices: true },
       );
       const product = (await withVatRates([found], vatRates))[0] ?? found;
       // Issue #3160 — with the rate known, the offer states the price the page shows.
