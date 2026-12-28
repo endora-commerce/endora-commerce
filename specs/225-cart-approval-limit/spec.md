@@ -1,6 +1,6 @@
 # Feature Specification: Automatic approval of a cart up to an amount
 
-**Feature Branch**: `feat/3611-cart-approval-limit`
+**Feature Branch**: `feat/automatic-cart-approval`
 **Created**: 2026-12-28
 **Status**: Accepted (issue #3611)
 **Input**: An organization that approves its members' carts does not want a person to approve

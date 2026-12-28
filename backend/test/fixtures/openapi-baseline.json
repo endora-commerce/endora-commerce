@@ -5943,6 +5943,22 @@
         }
       }
     },
+    "/api/v1/admin/organizations/{id}/cart-approval-limit": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "put": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/organizations/{id}/change-tax-id": {
       "post": {
         "responses": {
@@ -10193,6 +10209,15 @@
         }
       }
     },
+    "/api/v1/admin/url-redirects/rules/bulk/validate": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/url-redirects/rules/check-url": {
       "post": {
         "responses": {
@@ -11606,6 +11631,22 @@
     },
     "/api/v1/orders/{orderId}/returnable": {
       "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/organization/cart-approval-limit": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "put": {
         "responses": {
           "200": {
             "description": "OK"

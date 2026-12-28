@@ -3,6 +3,7 @@ import type { EntityManager, FilterQuery } from '@mikro-orm/postgresql';
 import { ERROR_CODES, isUuidShape } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
+import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import {
   makeCartApprovalDecisionCommand,
   makeCartApprovalSubmitCommand,
@@ -37,7 +38,7 @@ import { availableRecords, basketNamesAt, basketScopeLanguage, quoteLineRecords,
 import { cartAudience } from './cart-service.js';
 import { readOrganizationCarts } from './organization-cart-reach.js';
 import { basketAwaitsApproval } from './cart-approval-policy.js';
-import type { CartApprovalLimitService } from './cart-approval-limit-service.js';
+import type { AutomaticCartApproval, CartApprovalLimitService } from './cart-approval-limit-service.js';
 import type { CartCouponCheck, DroppedCoupon } from './cart-coupon-check.js';
 
 /**
@@ -159,7 +160,7 @@ export class CartApprovalService {
     >,
     /** Runs the submission and the two decisions as Commands (issue #2474). */
     private readonly commandBus: Pick<CommandBus, 'run'>,
-    /** Told of a cart the cascade could not withdraw ({@link releasePendingApprovals}). */
+    /** Told of a cart the cascade could not withdraw, and of one the approval limit could not value. */
     private readonly log: (message: string, context: Record<string, unknown>) => void,
     private readonly emailDispatch?: CartEmailDispatch,
     /** Whether a cart's coupon still counts when it is decided on ({@link approve}). */
@@ -204,12 +205,13 @@ export class CartApprovalService {
         organizationRoleId: buyer.organizationRoleId ?? null,
         approvedContentsCurrent: false,
         withinLimit: async () => {
-          if (!this.approvalLimit) return false;
-          ({ limit } = await this.approvalLimit.view(buyer.organizationId));
+          const limits = this.approvalLimit;
+          if (!limits) return false;
+          ({ limit } = await limits.view(buyer.organizationId));
           if (!limit) return false;
           const em = this.emFactory();
           const cart = await em.findOne(Cart, { id: cartId });
-          return cart !== null && (await this.approvalLimit.approvalWithin(em, cart)) !== null;
+          return cart !== null && (await this.#withinLimit(limits, em, cart)) !== null;
         },
       },
     );
@@ -219,7 +221,25 @@ export class CartApprovalService {
   /** The limit check a system change hands its Command, where there is a limit service. */
   get #approvalWithin(): { approvalWithin?: CartApprovalLimitCheck } {
     const limits = this.approvalLimit;
-    return limits ? { approvalWithin: (em, cart) => limits.approvalWithin(em, cart) } : {};
+    return limits ? { approvalWithin: (em, cart) => this.#withinLimit(limits, em, cart) } : {};
+  }
+
+  /**
+   * A cart that cannot be valued (its VAT or promotions do not answer) is not within
+   * the limit: it is read, and asks for approval. Placement does not come here; it fails.
+   */
+  async #withinLimit(
+    limits: Pick<CartApprovalLimitService, 'approvalWithin'>,
+    em: EntityManager,
+    cart: Cart,
+  ): Promise<AutomaticCartApproval | null> {
+    try {
+      return await limits.approvalWithin(em, cart);
+    } catch (err) {
+      rethrowIfModuleDisabled(err);
+      this.log('cart not valued for the approval limit; it needs approval', { err, cartId: cart.id });
+      return null;
+    }
   }
 
   /**
