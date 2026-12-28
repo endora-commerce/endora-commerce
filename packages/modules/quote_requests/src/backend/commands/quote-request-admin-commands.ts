@@ -35,6 +35,7 @@ import {
   quoteLineVariantCodes,
 } from '../services/quote-line-variants.js';
 import { AUTOMATIC_ADMIN_CREATION_NOTE } from '../services/history/constants.js';
+import { variantLabelDirectory } from '../services/history/history-projection.js';
 import { assertLineCurrencies, channelCurrency } from '../services/line-currency.js';
 import type { PartyCandidatesService } from '../services/party-candidates-service.js';
 import { createPayer, payerFreezeRefusal, payerFreezes } from '../services/party-rules.js';
@@ -544,7 +545,8 @@ export function makeCompleteLineVariantCommand(
       });
       const before = auditState();
       line.variantId = input.variantId;
-      line.variantLabel = null;
+      const variants = await deps.catalogProducts.listVariantsByProductIds([line.productId]);
+      line.variantLabel = variantLabelDirectory(variants).get(input.variantId.toLowerCase())?.slice(0, 255) ?? null;
       if (input.expiresInDays !== undefined) {
         const next = new Date(now + input.expiresInDays * 86_400_000);
         if (!rfq.expiresAt || next.getTime() <= rfq.expiresAt.getTime()) {

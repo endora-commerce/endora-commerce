@@ -1150,7 +1150,8 @@ export type ApiInlineAddress = z.infer<typeof apiInlineAddressSchema>;
 
 /**
  * `POST /api/v1/external/orders` body (bound API keys only). Line items are
- * addressed by SKU + quantity; the response reuses the existing serialized
+ * addressed by SKU + quantity — the SKU of a product, or of the variant for a
+ * product sold in variants (issue #3558); the response reuses the existing serialized
  * order envelope — no bespoke partner DTO.
  */
 export const apiPlaceOrderRequestSchema = z

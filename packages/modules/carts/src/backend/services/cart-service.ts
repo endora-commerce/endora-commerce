@@ -772,7 +772,9 @@ export class CartService {
    *    `details.lines` by its `index` — before anything is written (D1).
    * 3. **Add the accepted lines** through `addItem`'s own write (line cap,
    *    quote-only and pricing refusals unchanged). With `'throw'` a refusal here
-   *    is thrown as `addItem` throws it, the earlier lines staying added; with
+   *    is thrown as `addItem` throws it, the earlier lines staying added — so
+   *    with `onBelowMinimum: 'throw'` too, where the batch is refused as a whole,
+   *    these refusals are asked before the first line is written; with
    *    `'report'` it is the line's `failed` outcome. When the cart is closed
    *    before a line is written — an order was placed from it — that line and
    *    the ones after it take steps 2 and 3 again with the buyer's next cart;
@@ -889,13 +891,21 @@ export class CartService {
             : await this.getOrCreateForAnon(em, actor.anonymousToken!, this.#basketChannelOf(actor)),
         );
         // Step 2 — the minimums with the cart, over the vetted records only.
-        rejections = await this.#judgeBatch(
-          cart,
-          (await em.find(CartItem, { cartId: cart.id })).map(toCartMinimumItem),
-          remaining,
-          cart.salesChannelId,
-        );
+        const stored = await em.find(CartItem, { cartId: cart.id });
+        rejections = await this.#judgeBatch(cart, stored.map(toCartMinimumItem), remaining, cart.salesChannelId);
         if (written === 0) await this.#throwIfBelowMinimum(actor, rejections, remaining, options);
+        if (written === 0 && options.onLineError === 'throw' && options.onBelowMinimum === 'throw') {
+          const lineKey = (line: { variantId?: string | null; packagingUnitId?: string | null }, productId: string): string =>
+            `${productId}|${line.variantId ?? ''}|${line.packagingUnitId ?? ''}`;
+          const keys = new Set([
+            ...stored.map((line) => lineKey(line, line.productId)),
+            ...remaining.map(({ input, resolved }) => lineKey(input, resolved.product.id)),
+          ]);
+          if (keys.size > CART_MAX_LINES) {
+            throw new HttpError(422, ERROR_CODES.CART_LINE_CAP_EXCEEDED, 'cart_line_cap_exceeded', { maximum: CART_MAX_LINES });
+          }
+          await this.#assertBatchOrderable(em, actor, remaining, rejections, false, payerTermsOf(cart));
+        }
       }
 
       // Step 3 — the accepted lines, in input order.
@@ -968,7 +978,8 @@ export class CartService {
 
   /**
    * The write step's pricing refusals, asked before a `workingBasket` batch
-   * creates its basket (`'throw'` mode): every line to be written is priced at
+   * creates its basket, and before a batch refused as a whole writes its first
+   * line (`'throw'` mode): every line to be written is priced at
    * the quantity its write will price it at — the running total of its
    * `(product, variant, unit)` key, as `#planLine` merges a repeated line into
    * the first. The basket being written is a fresh one, so there is no agreed
@@ -984,12 +995,15 @@ export class CartService {
     resolvedLines: ReadonlyArray<{ index: number; input: CartBatchLineInput; resolved: ResolvedCartLine }>,
     rejections: ReadonlyMap<number, CartBatchRejection>,
     keepRepeated: boolean,
+    /** `payerTermsOf` the basket written to; a working basket has none. */
+    pricingOrganizationId: ReturnType<typeof payerTermsOf> = null,
   ): Promise<void> {
     const pricingCtx = await this.#linePricing.contextFor(em, {
       organizationId: actor.customer?.organizationId ?? null,
       signedIn: actor.customer !== undefined,
       salesChannelId: this.#basketChannelOf(actor),
       customerAccountId: actor.customer?.customerAccountId ?? null,
+      pricingOrganizationId,
     });
     const quantities = new Map<string, number>();
     const lines: Array<Parameters<CartLinePricing['orderablePrices']>[1][number]> = [];

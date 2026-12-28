@@ -30,6 +30,32 @@ export async function lineVariantCodes(
   return new Map(problems.map((problem) => [judged[problem.index]!.id, problem.code]));
 }
 
+/** Why a basket line of {@link lineVariantCodes} cannot be ordered, as the buyer reads it. */
+export type LineVariantReason = 'variant_required' | 'variant_unavailable' | 'no_variants';
+
+/** {@link lineVariantCodes} as reasons: `no_variants` where the product has none left to choose. */
+export async function lineVariantReasons(
+  reads: VariantReads,
+  items: ReadonlyArray<{ id: string; productId: string; variantId?: string | null }>,
+  products: readonly CatalogProductRecord[],
+): Promise<Map<string, LineVariantReason>> {
+  const { judged, problems } = await judge(reads, items, products);
+  if (problems.length === 0) return new Map();
+  const variants = await reads.listVariantsByProductIds([...new Set(problems.map((problem) => problem.productId))]);
+  const choosable = new Set(variants.map((variant) => variant.parentProductId));
+  const configurable = new Set(products.flatMap((product) => (product.type === 'configurable' ? [product.id] : [])));
+  return new Map(
+    problems.map((problem): [string, LineVariantReason] => [
+      judged[problem.index]!.id,
+      configurable.has(problem.productId) && !choosable.has(problem.productId)
+        ? 'no_variants'
+        : problem.code === 'PRODUCT_VARIANT_REQUIRED'
+          ? 'variant_required'
+          : 'variant_unavailable',
+    ]),
+  );
+}
+
 /**
  * The refusal of a whole basket, as placement refuses it: a basket that cannot be ordered cannot be
  * sent for approval. A line of a quote answers `409 QUOTE_AWAITING_SELLER`, as placement does.

@@ -36,6 +36,7 @@ describe('a line names the variant it orders (issue #3558)', () => {
   let channelId: string;
   let typeBefore: string;
   const red = randomUUID();
+  const blue = randomUUID();
   const ofAnother = randomUUID();
 
   const sql = async <T>(statement: string, params: unknown[] = []): Promise<T[]> =>
@@ -85,14 +86,14 @@ describe('a line names the variant it orders (issue #3558)', () => {
 
   beforeEach(async () => {
     await sql(`update "carts" set "status" = 'completed' where "customer_account_id" = ? and "status" = 'active'`, [TEST_CUSTOMER_ID]);
-    await sql(`delete from "product_variants" where "id" in (?, ?)`, [red, ofAnother]);
+    await sql(`delete from "product_variants" where "id" in (?, ?, ?)`, [red, blue, ofAnother]);
     await setType('configurable');
     await addVariant(red, SHIRT);
     await addVariant(ofAnother, SIMPLE);
   });
 
   afterAll(async () => {
-    await sql(`delete from "product_variants" where "id" in (?, ?)`, [red, ofAnother]);
+    await sql(`delete from "product_variants" where "id" in (?, ?, ?)`, [red, blue, ofAnother]);
     await setType(typeBefore);
     await teardownBackendServer(h);
   });
@@ -166,25 +167,86 @@ describe('a line names the variant it orders (issue #3558)', () => {
     expect(await ordersCount()).toBe(before);
   });
 
-  it('an order sent through the API names a variant by its SKU, not the product', async () => {
-    const key = await call('POST', '/api/v1/admin/api-keys', {
-      name: 'Variant intake',
-      scopes: ['orders:read', 'orders:write'],
-      binding: { organizationId: TEST_ORGANIZATION_ID, salesChannelId: channelId, customerAccountId: TEST_CUSTOMER_ID },
+  describe('an integration names a line by its SKU', () => {
+    let token: string;
+    const skuOf = (variantId: string) => `V-${variantId.slice(0, 8)}`;
+    const productSku = async () => (await sql<{ sku: string }>(`select "sku" from "products" where "id" = ?`, [SHIRT]))[0]!.sku;
+    const send = (url: string, payload: Record<string, unknown>) =>
+      h.app.inject({
+        method: 'POST',
+        url: `/api/v1/external${url}`,
+        headers: { authorization: `Bearer ${token}`, 'idempotency-key': randomUUID() },
+        payload,
+      });
+    const order = (...lines: Array<{ sku: string; quantity: number }>) => send('/orders', { lines, ...checkout });
+    type Placed = { data: { items: Array<{ productId: string; variantId: string | null; quantity: number; unitPrice: number }> } };
+
+    beforeAll(async () => {
+      const key = await call('POST', '/api/v1/admin/api-keys', {
+        name: 'Variant intake',
+        scopes: ['orders:read', 'orders:write', 'catalog:read'],
+        binding: { organizationId: TEST_ORGANIZATION_ID, salesChannelId: channelId, customerAccountId: TEST_CUSTOMER_ID },
+      });
+      expect(key.statusCode, key.body).toBe(201);
+      token = (key.json() as { data: { bearerToken: string } }).data.bearerToken;
     });
-    expect(key.statusCode, key.body).toBe(201);
-    const token = (key.json() as { data: { bearerToken: string } }).data.bearerToken;
-    const [product] = await sql<{ sku: string }>(`select "sku" from "products" where "id" = ?`, [SHIRT]);
-    const before = await ordersCount();
+
+    it('a variant’s SKU orders that variant, at the price the prices endpoint answered for it', async () => {
+      await addVariant(blue, SHIRT);
+      const prices = await send('/catalog/prices', { lines: [{ sku: skuOf(blue), quantity: 2 }] });
+      expect(prices.statusCode, prices.body).toBe(200);
+      const [quoted] = (prices.json() as { data: Array<{ price: { amount: string } | null }> }).data;
+      const res = await order({ sku: skuOf(blue), quantity: 2 }, { sku: (await sql<{ sku: string }>(`select "sku" from "products" where "id" = ?`, [SIMPLE]))[0]!.sku, quantity: 1 });
+      expect(res.statusCode, res.body).toBe(201);
+      const { items } = (res.json() as Placed).data;
+      expect(items.find((item) => item.productId === SHIRT)).toMatchObject({ variantId: blue, quantity: 2, unitPrice: Number(quoted!.price!.amount) });
+      expect(items.find((item) => item.productId === SIMPLE)).toMatchObject({ variantId: null, quantity: 1 });
+    });
+
+    it('the product’s SKU is refused with several variants, and names the only one', async () => {
+      const sku = await productSku();
+      await addVariant(blue, SHIRT);
+      const before = await ordersCount();
+      const several = await order({ sku, quantity: 1 });
+      expect(several.statusCode, several.body).toBe(422);
+      expect(errorOf(several).code).toBe('PRODUCT_VARIANT_REQUIRED');
+      expect(await ordersCount()).toBe(before);
+      await removeVariant(blue);
+      const only = await order({ sku, quantity: 1 });
+      expect(only.statusCode, only.body).toBe(201);
+      expect((only.json() as Placed).data.items).toMatchObject([{ productId: SHIRT, variantId: red }]);
+    });
+
+    it('a deleted variant’s SKU is an unknown one, for the order and for the price', async () => {
+      await removeVariant(red);
+      const res = await order({ sku: skuOf(red), quantity: 1 });
+      expect(res.statusCode, res.body).toBe(422);
+      expect(errorOf(res)).toMatchObject({ code: 'ORDER_INTAKE_LINES_REFUSED', details: [{ issue: 'SKU_NOT_IN_ASSORTMENT', sku: skuOf(red) }] });
+      const prices = await send('/catalog/prices', { lines: [{ sku: skuOf(red), quantity: 1 }] });
+      expect((prices.json() as { data: unknown[] }).data).toMatchObject([{ price: null, reason: 'sku_not_in_assortment' }]);
+    });
+  });
+
+  it('the members of a set go into the basket together or not at all', async () => {
+    const add = (...lines: unknown[]) => call('POST', '/api/v1/cart/items/batch', { lines });
+    const half = await add({ productId: SIMPLE, quantity: 1 }, { productId: SHIRT, variantId: blue, quantity: 1 });
+    expect(half.statusCode, half.body).toBe(422);
+    expect(errorOf(half).code).toBe('PRODUCT_VARIANT_NOT_FOUND');
+    expect(await basket()).toEqual([]);
+    const whole = await add({ productId: SIMPLE, quantity: 1 }, { productId: SHIRT, variantId: red, quantity: 2 });
+    expect(whole.statusCode, whole.body).toBe(200);
+    expect((await basket()).map((line) => line.variantId).sort()).toEqual([red, null].sort());
+  });
+
+  it('a visitor’s first set starts one basket and gives them its cookie', async () => {
     const res = await h.app.inject({
       method: 'POST',
-      url: '/api/v1/external/orders',
-      headers: { authorization: `Bearer ${token}`, 'idempotency-key': randomUUID() },
-      payload: { lines: [{ sku: product!.sku, quantity: 1 }], ...checkout },
+      url: '/api/v1/cart/items/batch',
+      payload: { lines: [{ productId: SIMPLE, quantity: 1 }, { productId: SHIRT, variantId: red, quantity: 1 }] },
     });
-    expect(res.statusCode, res.body).toBe(422);
-    expect(errorOf(res).code).toBe('PRODUCT_VARIANT_REQUIRED');
-    expect(await ordersCount()).toBe(before);
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.cookies.map((cookie) => cookie.name)).toContain('b2b_cart_anon');
+    expect((res.json() as { data: { itemCount: number } }).data.itemCount).toBe(2);
   });
 
   it('a shopping list adds the other lines and says why it left this one out', async () => {
@@ -214,6 +276,8 @@ describe('a line names the variant it orders (issue #3558)', () => {
 
     it('is shown with the reason, unchanged, and placement refuses it without writing an order', async () => {
       expect(await basket()).toMatchObject([{ productId: SHIRT, variantId: null, unavailableReason: 'variant_required' }]);
+      await removeVariant(red);
+      expect(await basket()).toMatchObject([{ variantId: null, unavailableReason: 'no_variants' }]);
       const before = await ordersCount();
       const placed = await call('POST', '/api/v1/orders', checkout);
       expect(placed.statusCode, placed.body).toBe(422);
@@ -235,6 +299,7 @@ describe('a line names the variant it orders (issue #3558)', () => {
 
   it('a variant deleted while it lies in a basket is named as gone, and placement refuses it', async () => {
     expect((await call('POST', '/api/v1/cart/items', { productId: SHIRT, variantId: red, quantity: 1 })).statusCode).toBe(200);
+    await addVariant(blue, SHIRT);
     await removeVariant(red);
     expect(await basket()).toMatchObject([{ variantId: red, unavailableReason: 'variant_unavailable' }]);
     const placed = await call('POST', '/api/v1/orders', checkout);

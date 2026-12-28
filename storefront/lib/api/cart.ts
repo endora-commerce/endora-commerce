@@ -55,6 +55,7 @@ export interface CartItem {
     | 'no_price_in_customer_list'
     | 'variant_required'
     | 'variant_unavailable'
+    | 'no_variants'
     | 'awaiting_seller'
     | null;
   /** Feature 027 — display-ready name resolved against Accept-Language. */
@@ -307,6 +308,22 @@ export async function addCartItem(
     method: 'POST',
     path: '/api/v1/cart/items',
     body: payload,
+    rawCookieHeader: combineCookies(jar) || null,
+    ...(ctx ? { ctx } : {}),
+  });
+  return { cart: result.data!, newAnonCookie: extractAnonCookieFromHeaders(result.setCookie) };
+}
+
+/** Adds the lines together: one the basket refuses refuses them all. */
+export async function addCartItems(
+  jar: CartCookieJar,
+  lines: ReadonlyArray<{ productId: string; variantId?: string; quantity: number }>,
+  ctx?: RequestContext,
+): Promise<CartResult> {
+  const result = await apiMutate<CartSummary>({
+    method: 'POST',
+    path: '/api/v1/cart/items/batch',
+    body: { lines },
     rawCookieHeader: combineCookies(jar) || null,
     ...(ctx ? { ctx } : {}),
   });

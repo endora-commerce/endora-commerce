@@ -49,7 +49,7 @@ import { getMe, type MeResult } from '../../../../lib/api/account';
 import { commerceAbilities, memberSession } from '../../../../lib/commerce-permissions';
 import { moduleActionPresence, withModulePresence } from '../../../../lib/module-action-presence';
 import { linkedPriceLabels } from '../../../../lib/linked-price';
-import { addCartItem, type CartCookieJar } from '../../../../lib/api/cart';
+import { addCartItem, addCartItems, type CartCookieJar } from '../../../../lib/api/cart';
 import {
   getAnonCartCookie,
   getSessionCookie,
@@ -802,18 +802,12 @@ async function addBundleToCartAction(formData: FormData): Promise<void> {
 
 async function addSetToCart(lines: SetMemberLine[]): Promise<void> {
   if (lines.length === 0) return await localeRedirect('/cart?error=MISSING_PRODUCT');
-  const jar = await readCartJar();
-  let anon: string | null = jar.anon ?? null;
   // `ctx` carries the storefront's language and channel, so a refusal reads in the page's language.
   const { ctx } = await getServerContext();
   try {
-    for (const line of lines) {
-      const result = await addCartItem({ ...jar, anon }, line, ctx);
-      // Reuse the freshly-minted anon cart for the remaining lines so every
-      // line lands in the same cart.
-      if (result.newAnonCookie) anon = result.newAnonCookie;
-    }
-    if (anon && anon !== (jar.anon ?? null)) await setAnonCartCookie(anon);
+    // One request, refused as a whole: a member that cannot be ordered leaves no half of the set behind.
+    const result = await addCartItems(await readCartJar(), lines, ctx);
+    if (result.newAnonCookie) await setAnonCartCookie(result.newAnonCookie);
   } catch (err) {
     return await localeRedirect(`/cart?error=${CART_ERRORS.failureCode(err, 'ADD_TO_CART_FAILED')}${errorFiguresQuery(err)}`);
   }
