@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { Migration } from '@mikro-orm/migrations';
-import type { AdminReturnRow, ReturnCaseDetail } from '@endora-commerce/contracts';
+import type { AdminReturnRow, ReturnCaseDetail, SubmitWithdrawalResult } from '@endora-commerce/contracts';
 import { AuditLogEntry } from '@endora-commerce/platform/kernel';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import {
@@ -17,6 +17,7 @@ import { setupBackendServer, teardownBackendServer, type BackendServerHandle } f
 import { bindOrganizationsToFixtureChannelsSql } from '../../helpers/sales-channel-access.js';
 import { ADMIN_COOKIE, resetReturnGraph } from './helpers.js';
 import {
+  asMember,
   errorOf,
   fileCase,
   makeMember,
@@ -121,6 +122,23 @@ describe('returns — the deadline to reimburse a consumer withdrawal (#905)', (
     expect(await deadline(await file(business))).toBeUndefined();
     const buyer = await h.app.inject({ method: 'GET', url: `/api/v1/returns/${id}`, cookies: { b2b_session: consumer.cookie } });
     expect(buyer.body).not.toContain('reimbursement');
+  });
+
+  it('counts the deadline of a case the withdrawal function files', async () => {
+    const { orderId } = await orderPlacedBy(h.em(), consumer);
+    const res = await asMember(h, consumer, 'POST', `/api/v1/orders/${orderId}/withdrawal`, {
+      submissionId: randomUUID(),
+      consumerName: 'Ewa Nowak',
+      confirmationEmail: consumer.email,
+      scope: 'whole_order',
+      confirm: true,
+    });
+    expect(res.statusCode, res.body).toBe(201);
+    const { returnCase } = (res.json() as { data: SubmitWithdrawalResult }).data;
+    expect(res.body).not.toContain('reimbursement');
+    const shown = (await deadline(returnCase.id))!;
+    expect(shown).toMatchObject({ state: 'awaiting_goods', pastDue: false });
+    expect(Date.parse(shown.dueAt) - Date.parse(shown.receivedAt)).toBeGreaterThanOrEqual(14 * DAY);
   });
 
   it('stops waiting for the goods once they are received, or once their sending is proven', async () => {
@@ -295,7 +313,7 @@ describe('returns — the deadline to reimburse a consumer withdrawal (#905)', (
     for (const id of [onTrack, atHome, paid, excluded]) expect(await rung(id)).toEqual([]);
     expect(await rung(late, outsider.adminUserId)).toEqual([]);
     // What the question asks for is what the pass told: nothing is asked about again.
-    expect(await hasWork()).toEqual([false, false]);
+    expect(await hasWork()).toEqual([false, false, false]);
 
     await dueIn(soon, -1000);
     await tick();
@@ -328,7 +346,7 @@ describe('returns — the deadline to reimburse a consumer withdrawal (#905)', (
     expect(await audited(unclassified, 'return_case.consumer_withdrawal.classify')).toEqual([[{ consumerWithdrawal: null }, { consumerWithdrawal: true }]]);
     expect(await audited(uncounted, 'return_case.consumer_withdrawal.classify')).toEqual([[{ consumerWithdrawal: true }, { consumerWithdrawal: true }]]);
     expect(await audited(company, 'return_case.consumer_withdrawal.classify')).toEqual([[{ consumerWithdrawal: null }, { consumerWithdrawal: false }]]);
-    expect(await hasWork()).toEqual([false, false]);
+    expect(await hasWork()).toEqual([false, false, false]);
   });
 
   async function run(em: EntityManager, direction: 'up' | 'down'): Promise<void> {
