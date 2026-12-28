@@ -144,11 +144,12 @@ export const manifest = defineModuleManifest({
    *
    * **Both declare `dictionary.write`.** Every write under
    * `/api/v1/admin/dictionary/*` enforces it, and every `GET` accepts it beside
-   * `dictionary.read` (issue #3238), so the palette never advertises a 403. An
-   * action carries one code (`ModuleActionSchema.requiredPermission` is a single
-   * string, issue #3451): naming `dictionary.read` here would hide both entries
-   * from every role that holds only `dictionary.write`. A reader opens the
-   * registry from the sidebar, whose entries accept either code.
+   * `dictionary.read` (issue #3238), so the palette never advertises a 403.
+   * Naming `dictionary.read` alone here would hide both entries from every role
+   * that holds only `dictionary.write`. Since issue #3451 an action may list
+   * both codes, any one of which offers it; these two still name the write code
+   * alone, so a reader opens the registry from the sidebar, whose entries accept
+   * either code.
    */
   actions: [
     {

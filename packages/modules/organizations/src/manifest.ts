@@ -691,8 +691,9 @@ export const manifest = defineModuleManifest({
    * (`appShell.nav.organizations`, `appShell.palette.sub.customerAccounts`),
    * moved into this module's own bundle.
    *
-   * **`customers:read` and not the row's any-of pair.**
-   * `ModuleActionSchema.requiredPermission` is a single string, and either code
+   * **`customers:read` and not the row's any-of pair.** When this was written
+   * `ModuleActionSchema.requiredPermission` was a single string (it takes a list
+   * since issue #3451, not adopted here yet), and either code
    * alone opens `/organizations` — the gate is
    * `requireAdminAny(['customers:read', 'customers:manage'])`, which is the
    * sufficiency `check:action-route-permissions` reads. The narrowing is real
