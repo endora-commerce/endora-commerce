@@ -2936,6 +2936,7 @@ export class CatalogAdminService {
     req: UpdateVariantRequest,
     caller?: CallerOptions,
   ): Promise<ProductVariant> {
+    let changed = false;
     return this.#runCommand<ProductVariant>({
       action: 'product_variant.update',
       objectType: 'product_variant',
@@ -2964,13 +2965,12 @@ export class CatalogAdminService {
         if (req.stockLevel !== undefined) {
           v.stockLevel = req.stockLevel;
         }
-        return {
-          result: v,
-          before,
-          after: state(),
-        };
+        const after = state();
+        changed = !sameValue(before, after);
+        // As on a product: a write that changed nothing records no entry and announces nothing.
+        return changed ? { result: v, before, after } : { result: v, skipAudit: true };
       },
-      event: () => variantsChanged(parentProductId),
+      event: () => (changed ? variantsChanged(parentProductId) : undefined),
     }, caller);
   }
 
