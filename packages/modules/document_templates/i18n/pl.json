@@ -148,7 +148,7 @@
   "itemsTable.columns.emptyText": "Tekst, gdy pozycja nie ma wartości",
   "itemsTable.columns.link": "Drukuj jako link do pola {field}",
   "itemsTable.columns.under": "Pod wartością",
-  "itemsTable.columns.underHint": "Drukowane w tej samej komórce, mniejszą czcionką. Zostawia więcej miejsca pozostałym kolumnom.",
+  "itemsTable.columns.underHint": "Drukowane w tej samej komórce, mniejszą czcionką, aby zostawić miejsce innym kolumnom.",
   "itemsTable.columns.underLimit": "Kolumna może mieć pod wartością najwyżej {max} wpisów.",
   "itemsTable.visibility": "Pokazuj",
   "itemsTable.visibility.always": "Zawsze",
