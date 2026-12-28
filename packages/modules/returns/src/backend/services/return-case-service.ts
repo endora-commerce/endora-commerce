@@ -63,7 +63,7 @@ import { isWithinWithdrawalWindow } from '../domain/charge-refunds.js';
 import { caseCharges, caseDefaults, liveItems, loadOrderCases, type OrderCaseItem } from './default-refund-service.js';
 import type { ReturnStatusGraphService } from './return-status-graph-service.js';
 import type { ReturnTransitionService } from './return-transition-service.js';
-import type { ReturnCaseScope, ReturnCustomerContext } from './return-case-scope.js';
+import { WITHDRAWAL_AFTER_MOVE_SCOPE_REASON, type ReturnCaseScope, type ReturnCustomerContext } from './return-case-scope.js';
 import { trackingLinkValidUntil, type GuestCaseAccess } from './guest/guest-case-access.js';
 import { GUEST_RETENTION_DEFAULT_DAYS, guestDataErasureDueAt } from './guest/guest-erasure.js';
 import type { GuestLinks } from './guest/guest-tracking-link.js';
@@ -254,9 +254,6 @@ interface PlacedOrder {
   readonly moved: boolean;
 }
 
-const WITHDRAWAL_AFTER_MOVE_SCOPE_REASON =
-  'returns: a consumer withdraws from an order placed before their account moved to another organization';
-
 /** A case against an order as filed: the returns form's request, or the withdrawal function's. */
 type OrderFiling = Omit<CreateOrderReturnCaseRequest, 'lines'> & {
   readonly lines: ReadonlyArray<CreateOrderReturnCaseRequest['lines'][number]>;
@@ -378,6 +375,7 @@ export class ReturnCaseService {
       periodStartsAt: facts.period.startsAt?.toISOString() ?? null,
       periodEndsAt: facts.period.endsAt?.toISOString() ?? null,
       availableUntil: facts.period.availableUntil?.toISOString() ?? null,
+      timeZone: await this.deps.resolveTimeZone(ctx.salesChannelId),
       prefill: {
         consumerName: account ? fullNameOf(account) : '',
         confirmationEmail: account?.email ?? '',
@@ -1228,6 +1226,29 @@ export class ReturnCaseService {
     const graph = await this.deps.graphService.loadGraph();
     const lines = await caseLinesOf(em, cases.map((rc) => rc.id));
     return cases.map((rc) => this.toSummary(rc, labelOf(graph, rc.statusCode, language), lines.get(rc.id)));
+  }
+
+  /**
+   * Runs what a buyer does with one case. An account that moved to another Organization still
+   * reaches the withdrawal it sent before or after the move (issue #905): the e-mail leads there, and
+   * the right is the consumer's. The case belongs to the former Organization, so `run` is then in the
+   * system scope and gets that Organization; it looks the case up by its filer as always.
+   */
+  async withOwnCase<T>(
+    id: string,
+    customer: ReturnCustomerContext,
+    run: (customer: ReturnCustomerContext) => Promise<T>,
+  ): Promise<T> {
+    if (!isUuidShape(id) || (await this.deps.emFactory().count(ReturnCase, { id })) > 0) return run(customer);
+    return withSystemScope(WITHDRAWAL_AFTER_MOVE_SCOPE_REASON, async () => {
+      const statement = await this.deps.emFactory().findOne(ReturnWithdrawalStatement, {
+        returnCaseId: id,
+        customerAccountId: customer.customerAccountId,
+      });
+      if (!statement) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Return case not found.');
+      const { organizationRoleId: _role, ...own } = customer;
+      return run({ ...own, organizationId: statement.organizationId });
+    });
   }
 
   /** One case, within the same scope as {@link listForCustomer}; out of it is `404`. */

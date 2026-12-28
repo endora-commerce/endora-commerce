@@ -183,6 +183,7 @@ export const PROTECTED_STOREFRONT_SEGMENTS: readonly string[] = [
   'register-customer',
   'session-expired',
   'verify',
+  'withdraw',
 ];
 
 /**

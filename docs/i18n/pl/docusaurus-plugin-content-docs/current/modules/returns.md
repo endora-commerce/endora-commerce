@@ -1118,8 +1118,8 @@ modułu Shipments, więc jego wyłączenie nie zmienia żadnego z terminów.
 
 We wcześniejszych wydaniach okres bezpłatnego zwrotu kończył się dokładnie `free_return_days × 24 h` po
 ostatniej edycji zamówienia. Teraz kończy się do jednego dnia później (do trzech przy weekendzie),
-nigdy wcześniej. Termin ustawowy i okres karencji wylicza `domain/withdrawal-period.ts`; korzysta
-z nich też *Funkcja odstąpienia od umowy* poniżej.
+nigdy wcześniej. Termin ustawowy i okres karencji wylicza `domain/withdrawal-period.ts`,
+z których korzysta opisana niżej funkcja odstąpienia od umowy.
 
 ## Odstąpienie konsumenta od umowy
 
@@ -1180,16 +1180,27 @@ odróżnia taką sprawę od każdego innego zwrotu i rozlicza ją zgodnie z tym.
 ### Funkcja odstąpienia od umowy {#the-withdrawal-function}
 
 Konsument może odstąpić od umowy samodzielnie, bez udziału operatora (dyrektywa 2011/83 art. 11a,
-dodany dyrektywą (UE) 2023/2673). API już działa; strona sklepu, która z niego korzysta, pojawi się w
-kolejnym wydaniu.
+dodany dyrektywą (UE) 2023/2673).
 
 - **Kto.** Tylko konto, które złożyło zamówienie, i tylko dla zamówienia złożonego, gdy organizacja
   była osobista. Prawo zostaje przy nim także po przekształceniu organizacji w firmę i po
   przeniesieniu konta do innej organizacji, i nie wymaga żadnego uprawnienia w organizacji. Nie zależy
-  od kanału sprzedaży, z którego przychodzi żądanie. Każdy inny dostaje `404`, jak dla zamówienia, które nie istnieje.
+  od kanału sprzedaży, z którego przychodzi żądanie. Po takim przeniesieniu konto nadal otwiera wysłane
+  odstąpienie, odpowiada w nim i może je anulować, choć jego lista zwrotów go nie pokazuje. Każdy inny
+  dostaje `404`, jak dla zamówienia, które nie istnieje.
 - **Nie w sesji wsparcia.** Administrator zalogowany jako klient widzi stronę, ale nie może wysłać
   oświadczenia ani go anulować: `403 RETURN_WITHDRAWAL_CUSTOMER_ONLY`. Zwrot, który zgłosi za klienta
   zwykłym formularzem, jest zwykłym zwrotem, bez oświadczenia.
+- **Gdzie w sklepie.** Strona zamówienia ma przycisk *Odstąp od umowy tutaj*, taki sam jest w
+  e-mailu z potwierdzeniem zamówienia, a stopka prowadzi do `/withdraw`, gdzie klient wybiera
+  zamówienie. Kto nie jest zalogowany, najpierw się loguje i wraca do formularza. Link w stopce widzą
+  klienci z kontem osobistym oraz odwiedzający, dopóki sklep pozwala na rejestrację bez firmy. Strona
+  CMS o adresie `/withdraw` przestaje być widoczna: nadaj jej inny adres.
+- **Trzy kroki, bez JavaScriptu.** Formularz (całe zamówienie albo wybrane produkty, imię i nazwisko,
+  adres e-mail i, gdy jest potrzebny, rachunek do zwrotu), podsumowanie z przyciskiem *Potwierdź
+  odstąpienie od umowy* oraz potwierdzenie z datą i godziną serwera. Przed potwierdzeniem nic nie jest
+  wysyłane. Napisy są tekstami sklepu (`storefront/lib/i18n/messages/withdraw.ts`); napisy obu
+  przycisków wskazuje prawo, więc zmieniaj je tylko na słowa, które mówią to samo.
 - **Kiedy.** Od chwili złożenia zamówienia do końca opisanego wyżej terminu, także zanim zamówienie
   zostanie zakończone. `GET` podaje `available`, a gdy jest `false`, także `reason`, oraz daty,
   pozostałe pozycje i imię, nazwisko i adres e-mail, od których zaczyna formularz.

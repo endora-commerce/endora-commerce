@@ -1,0 +1,167 @@
+import {
+  BANK_ACCOUNT_NUMBER_INPUT_MAX,
+  isUuidShape,
+  submitWithdrawalRequestSchema,
+  type SubmitWithdrawalRequest,
+  type WithdrawalAvailability,
+} from '@endora-commerce/contracts';
+
+/**
+ * The consumer's withdrawal from a contract (issue #905, Directive 2011/83 art. 11a): the form, the
+ * review and the receipt of one order. The review posts everything it shows, so what is confirmed is
+ * what was read; the cookie only brings the answers back to the form.
+ */
+export const WITHDRAWAL_DRAFT_COOKIE = 'withdrawal_draft';
+/** Seconds: long enough to read the review, not to keep personal data. */
+export const WITHDRAWAL_DRAFT_MAX_AGE = 1800;
+/** Under every browser's 4 KiB per-cookie limit, with room for the name and the attributes. */
+const WITHDRAWAL_DRAFT_BUDGET = 3700;
+
+export type WithdrawalLine = WithdrawalAvailability['lines'][number];
+
+export interface WithdrawalDraft {
+  readonly submissionId: string;
+  readonly consumerName: string;
+  readonly confirmationEmail: string;
+  readonly scope: 'whole_order' | 'lines';
+  readonly lines: ReadonlyArray<{ orderItemId: string; quantity: number }>;
+  readonly accountNumber: string;
+  readonly transferConsent: boolean;
+  readonly errors: readonly string[];
+}
+
+export function withdrawalHref(orderId: string): string {
+  return `/orders/${encodeURIComponent(orderId)}/withdraw`;
+}
+
+/**
+ * Where a visitor without a session comes back to after signing in, from a page of the withdrawal:
+ * the form of the order the link of the confirmation e-mail names, never the list of orders.
+ */
+export function withdrawalEntry(pathname: string | null | undefined): string | null {
+  if (pathname === '/withdraw') return pathname;
+  const id = /^\/orders\/([^/]+)\/withdraw(?:\/|$)/.exec(pathname ?? '')?.[1];
+  return id && isUuidShape(id) ? withdrawalHref(id) : null;
+}
+
+const text = (form: FormData, name: string): string => {
+  const value = form.get(name);
+  return typeof value === 'string' ? value.trim() : '';
+};
+
+/** The answers of a post. A line counts when it is ticked; its quantity is a whole number from 1 up. */
+export function withdrawalDraftOf(form: FormData, submissionId: string): WithdrawalDraft {
+  const lines: Array<{ orderItemId: string; quantity: number }> = [];
+  for (const name of new Set(form.keys())) {
+    const orderItemId = name.startsWith('include_') ? name.slice('include_'.length) : '';
+    if (!isUuidShape(orderItemId)) continue;
+    const quantity = Math.trunc(Number(text(form, `qty_${orderItemId}`)));
+    lines.push({ orderItemId, quantity: Number.isFinite(quantity) && quantity >= 1 ? quantity : 1 });
+  }
+  const scope = text(form, 'scope') === 'lines' ? 'lines' : 'whole_order';
+  return {
+    submissionId,
+    consumerName: text(form, 'consumerName'),
+    confirmationEmail: text(form, 'confirmationEmail'),
+    scope,
+    lines: scope === 'lines' ? lines : [],
+    // Never a reason to refuse: what is too long to be a number is cut, and reported as a wrong one.
+    accountNumber: text(form, 'accountNumber').slice(0, BANK_ACCOUNT_NUMBER_INPUT_MAX),
+    transferConsent: form.get('transferConsent') !== null,
+    errors: [],
+  };
+}
+
+/** The request of a draft, or the fields that hold it back. */
+export function withdrawalRequestOf(draft: WithdrawalDraft): { body: SubmitWithdrawalRequest } | { errors: string[] } {
+  if (draft.scope === 'lines' && draft.lines.length === 0) return { errors: ['lines'] };
+  const refund = {
+    ...(draft.accountNumber ? { accountNumber: draft.accountNumber } : {}),
+    ...(draft.transferConsent ? { transferConsent: true } : {}),
+  };
+  const parsed = submitWithdrawalRequestSchema.safeParse({
+    submissionId: draft.submissionId,
+    consumerName: draft.consumerName,
+    confirmationEmail: draft.confirmationEmail,
+    scope: draft.scope,
+    ...(draft.scope === 'lines' ? { lines: draft.lines } : {}),
+    ...(Object.keys(refund).length > 0 ? { refund } : {}),
+    confirm: true,
+  });
+  if (parsed.success) return { body: parsed.data };
+  return { errors: [...new Set(parsed.error.issues.map((issue) => String(issue.path[0] ?? 'failed')))] };
+}
+
+export interface ChosenLine {
+  readonly line: WithdrawalLine;
+  readonly quantity: number;
+}
+
+/** The lines a withdrawal may name: returnable, with units left. */
+export function openLines(availability: Pick<WithdrawalAvailability, 'lines'>): WithdrawalLine[] {
+  return availability.lines.filter((line) => line.returnable && line.remainingReturnableQty > 0);
+}
+
+/** What the draft withdraws from, with no more units than are left: what the review shows and posts. */
+export function chosenLines(draft: WithdrawalDraft, availability: Pick<WithdrawalAvailability, 'lines'>): ChosenLine[] {
+  const open = openLines(availability);
+  if (draft.scope === 'whole_order') return open.map((line) => ({ line, quantity: line.remainingReturnableQty }));
+  return open.flatMap((line) => {
+    const chosen = draft.lines.find((l) => l.orderItemId === line.orderItemId);
+    return chosen ? [{ line, quantity: Math.min(chosen.quantity, line.remainingReturnableQty) }] : [];
+  });
+}
+
+/** The first characters of a line's id: enough to tell the lines of one order apart. */
+const LINE_KEY = 12;
+
+/** `null` when the chosen lines do not fit in a cookie: an order of some hundreds of lines. */
+export function encodeWithdrawalDraft(draft: WithdrawalDraft): string | null {
+  const { lines, ...rest } = draft;
+  const picked = lines.map((l) => `${l.orderItemId.replaceAll('-', '').slice(0, LINE_KEY)}:${l.quantity}`).join('_');
+  const value = `${Buffer.from(JSON.stringify(rest), 'utf8').toString('base64url')}.${picked}`;
+  return value.length <= WITHDRAWAL_DRAFT_BUDGET ? value : null;
+}
+
+export function decodeWithdrawalDraft(
+  raw: string | undefined,
+  availability: Pick<WithdrawalAvailability, 'lines'>,
+): WithdrawalDraft | null {
+  if (!raw) return null;
+  const [head = '', picked = ''] = raw.split('.');
+  try {
+    const d = JSON.parse(Buffer.from(head, 'base64url').toString('utf8')) as Record<string, unknown>;
+    const str = (key: string): string => (typeof d[key] === 'string' ? d[key] : '');
+    if (!isUuidShape(str('submissionId'))) return null;
+    const quantities = new Map(picked.split('_').map((p) => p.split(':') as [string, string]));
+    return {
+      submissionId: str('submissionId'),
+      consumerName: str('consumerName'),
+      confirmationEmail: str('confirmationEmail'),
+      scope: d['scope'] === 'lines' ? 'lines' : 'whole_order',
+      lines: availability.lines.flatMap(({ orderItemId }) => {
+        const quantity = Number(quantities.get(orderItemId.replaceAll('-', '').slice(0, LINE_KEY)));
+        return Number.isInteger(quantity) && quantity >= 1 ? [{ orderItemId, quantity }] : [];
+      }),
+      accountNumber: str('accountNumber'),
+      transferConsent: d['transferConsent'] === true,
+      errors: Array.isArray(d['errors']) ? d['errors'].filter((e): e is string => typeof e === 'string') : [],
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Where a page of the withdrawal says what went wrong; a refused post leads the browser there. */
+export const WITHDRAWAL_ERRORS_ID = 'withdraw-errors';
+
+/** A date, or a date and time with its zone, in the zone the shop counts the period in. */
+export function withdrawalDate(iso: string, locale: string, timeZone: string, withTime = false): string {
+  const time = withTime ? ({ hour: '2-digit', minute: '2-digit', timeZoneName: 'short' } as const) : {};
+  return new Date(iso).toLocaleString(locale, { year: 'numeric', month: 'long', day: 'numeric', ...time, timeZone });
+}
+
+/** Sent in the days of grace after the statutory period: accepted, and left to the shop to judge. */
+export function isPastStatutoryPeriod(availability: Pick<WithdrawalAvailability, 'periodEndsAt'>, now = new Date()): boolean {
+  return availability.periodEndsAt !== null && now.getTime() > Date.parse(availability.periodEndsAt);
+}

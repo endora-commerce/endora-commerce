@@ -72,7 +72,7 @@ vi.mock('../../lib/api/orders', async () => {
     cloneOrderToQuote: refuse,
   };
 });
-vi.mock('../../lib/api/returns', () => ({ getReturnable: async () => ({ eligible: false, lines: [] }) }));
+vi.mock('../../lib/api/returns', () => ({ getWithdrawalAvailability: async () => ({ available: false }), getReturnable: async () => ({ eligible: false, lines: [] }) }));
 vi.mock('../../lib/api/invoices', () => ({
   listMyOrderInvoices: async () => [],
   invoiceDownloadUrl: () => '#',

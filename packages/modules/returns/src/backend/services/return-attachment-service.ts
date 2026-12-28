@@ -16,7 +16,7 @@ import { HttpError } from '@endora-commerce/platform/http';
 import { ReturnCase } from '../entities/return-case.entity.js';
 import { ReturnCaseAttachment } from '../entities/return-case-attachment.entity.js';
 import { sniffAttachmentType } from './attachment-sniff.js';
-import type { ReturnCaseScope, ReturnCustomerContext } from './return-case-scope.js';
+import { customerOutsideOrganization, type ReturnCaseScope, type ReturnCustomerContext } from './return-case-scope.js';
 import { ReturnCaseItem } from '../entities/return-case-item.entity.js';
 import type { CaseAttachmentClaims, ClaimedUpload } from './return-case-service.js';
 import type { ReturnStatusGraphService } from './return-status-graph-service.js';
@@ -157,7 +157,11 @@ export class ReturnAttachmentService implements CaseAttachmentClaims {
           em.persist(row);
           await em.flush();
           // Names only: never the file name the customer chose (D-288).
-          return { result: attachmentDtoOf(row), before: null, after: { attachmentId: id, type: file.type } };
+          return {
+            result: attachmentDtoOf(row),
+            before: null,
+            after: { attachmentId: id, type: file.type, ...customerOutsideOrganization() },
+          };
         },
       });
     } catch (error) {
