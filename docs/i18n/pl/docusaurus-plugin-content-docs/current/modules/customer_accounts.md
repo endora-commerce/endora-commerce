@@ -196,7 +196,12 @@ to, które organizacje widzi, dlatego wpisy konta zawierają nazwy i strukturę,
 nigdy jego wartości:
 
 - zmiana profilu (`customer_account.update_profile`) wymienia zmienione pola
-  jako `changedFields`, bez adresu e-mail i bez imienia i nazwiska;
+  jako `changedFields`, bez adresu e-mail i bez imienia i nazwiska. Od wersji 0.118.0 imię, nazwisko
+  i pola niestandardowe przed zmianą i po niej są wierszem tabeli `customer_account_value_changes`,
+  zapisanym w tej samej transakcji, a wpis wskazuje go przez `valueChangeId`. Wiersze czyta tylko
+  historia klienta, przez `customerAccountValueChangeReadPort`. Są przechowywane tak długo jak konto;
+  `customer_account.anonymized` je usuwa, a wiersz znaleziony przy koncie zanonimizowanym wcześniej
+  przywraca je na listę zadania anonimizacji;
 - utworzenie konta (`customer_account.create`, `.register_standalone`,
   `.register_social`) wymienia pola, z którymi konto powstało, jego rolę przez
   identyfikator i to, czy adres został potwierdzony. Od wersji 0.115.0
@@ -548,7 +553,8 @@ wcześniej się nie zmieniają. `resolveText` dostaje też
 ## Encje
 
 `CustomerAccount` (e-mail, passwordHash, organizationRoleId, preferredLanguage), `PasswordResetToken`,
-`CustomerCommunicationConsent` (jedna zgoda na określone e-maile; zob. *Zgody na e-maile*).
+`CustomerCommunicationConsent` (jedna zgoda na określone e-maile; zob. *Zgody na e-maile*),
+`CustomerAccountValueChange` (wartości zastąpione jedną zmianą; zob. *Co zawiera dziennik audytu*).
 `organizationRoleId` wskazuje rolę konta w organizacji. Starsze, dwuwartościowe
 pole `role` (`organization_admin | regular_user`) jest nadal utrzymywane zgodnie
 z nią, dopóki platforma z niego nie zrezygnuje, i zostanie usunięte.

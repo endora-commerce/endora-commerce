@@ -98,6 +98,11 @@ class FakeEm {
 
   async flush(): Promise<void> {}
 
+  /** Issue #3627 — the value store writes in SQL. */
+  async execute(): Promise<Row[]> {
+    return [];
+  }
+
   /** A transaction that throws takes its rows with it, as a rollback does. */
   async transactional<T>(fn: (em: FakeEm) => Promise<T>): Promise<T> {
     const snapshot = new Map<string, Row[]>([...this.tables].map(([name, rows]) => [name, [...rows]]));

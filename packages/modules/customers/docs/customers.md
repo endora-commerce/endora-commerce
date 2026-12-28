@@ -132,13 +132,13 @@ own any more. Save reads "Save 2 changes" once there is something to save.
   unsaved changes asks first.
 
 Save is shown to an operator with `customers:manage`, or one who may change one of the panels.
-**Two tabs.** The screen is one card with two tabs. **Profile** holds the account information
+**Three tabs.** The screen is one card with three tabs. **Profile** holds the account information
 with the **Organization** and **Customer group** fields, the addresses (read-only here, with a link
 to the organization, where they are edited), the panels other modules
 add, and the custom fields; **Activity** holds the orders, quote requests, carts and e-mail
-consents. A link can
-open Activity directly (`/customers/:id?tab=activity`). While something on Profile is unsaved, its
-tab says so, and switching to Activity keeps the change.
+consents; **History** holds what was changed on the account (see *The change history* below). A link can
+open a tab directly (`/customers/:id?tab=activity`, `?tab=history`). While something on Profile is unsaved, its
+tab says so, and switching to another tab keeps the change.
 
 **E-mail consents**, on *Activity*, lists every consent the customer has given to e-mails, withdrawn ones
 included, because they are the proof: when it was given, at checkout or in the account, for which shop
@@ -152,6 +152,39 @@ For module authors: other modules may add tabs to this screen, between **Profile
 **Activity**, through the record-tab zone `customer.detail.tabs`, which hands a contribution
 `{ customerId, saveSession }`: a contributed tab either saves its own data at once or joins the
 screen's one Save. This module names no contributor. The *Admin record tabs* guide, in the Architecture section of this documentation, explains how.
+
+### The change history {#change-history}
+
+The **History** tab lists what was done to the account, newest first: the action, who did it and
+when. A history reaches back 499 entries; when earlier ones exist, the tab says so.
+
+For the **first name**, the **last name** and the **custom fields** it shows the value before and the
+value after, whoever made the change: an operator, an integration or the customer. Other changes are
+named without values:
+
+- the e-mail address: the history says that it changed, and the old one is not stored in the history;
+- the organization, the role and the e-mail language; the history does not name the other organization;
+- a block says whether the shop or the customer's organization made it and whether a reason was given,
+  not the reason itself;
+- a password change, two-step verification and a support session (impersonation) without any detail,
+  so without the reason given for the session;
+- a custom field of the *page builder* type;
+- a change recorded before 0.118.0 names the fields that changed.
+
+A text longer than 500 characters is stored shortened, a list up to 50 items, and the tab says
+*(shortened)*. Creating an account shows no values: they are on the page until something changes them.
+
+The tab needs what the page needs: `customers:read`, and the customer in the reader's reach. Custom
+fields need `custom_fields:read` too; without it the history shows neither their values nor their
+names. When a customer moves to another organization, an operator who does not reach every
+organization (a sales representative) sees the changes made before the last move without values: the
+field, the date and the author only. An operator without that limit sees the values.
+
+**What is stored, and for how long.** The values are personal data: names and custom fields. They are
+rows of `customer_account_value_changes`, owned by the *Customer accounts* module, which only this
+history reads; they are never in the platform audit log, its export or the webhooks. They have no time
+limit of their own: they are kept as long as the account and are **deleted when the account is
+anonymised**, in the same transaction. Add this to your record of processing activities.
 
 The account actions — block, password reset, two-factor reset, impersonate and delete — are in the
 header's **More** menu, with Delete last and set apart. A blocked customer shows **Unblock** beside
@@ -329,6 +362,7 @@ Admin routes are gated by `customers:read` (reads), `customers:manage`
 | `POST /api/v1/admin/customers/:id/vat-validate` | admin | Validate a NIP/VAT number |
 | `GET /api/v1/admin/customers/:id/orders` · `/quote-requests` · `/carts` | admin | Read-only history panels |
 | `GET /api/v1/admin/customers/:id/communication-consents` | admin | Read-only: the customer's consents to e-mails, withdrawn ones included (`customers:read`) |
+| `GET /api/v1/admin/customers/:id/history` | admin (`customers:read`) | The customer's change history, newest first (`?limit&cursor`), with values (see *The change history*). `404` outside a sales representative's reach, as for a customer that does not exist |
 | `GET /api/v1/admin/customers/online` | admin | Currently-online customers |
 
 ## Settings

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { LockMode } from '@mikro-orm/core';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   CUSTOMER_ACCOUNT_BLOCKED_EVENT,
@@ -17,6 +18,7 @@ import type { Command, CommandEvent } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { CustomerAccount } from '../entities/customer-account.entity.js';
 import { blockAuditState, changedKeys } from '../services/customer-account-audit-state.js';
+import { accountValues, recordAccountValueChange } from '../services/customer-account-value-store.js';
 import {
   entityManagerAccountRoleStore,
   lockForDepletionGuard,
@@ -283,7 +285,8 @@ export function makeSetCustomerGroupCommand(input: {
 /**
  * `customer.custom_fields.update` (feature 055) — the caller's merge, run
  * between this Command's load and its write so a concurrent patch is not lost.
- * The entry names the keys whose value changed, never the values (D-288).
+ * The entry names the keys whose value changed, never the values (D-288), which
+ * this module's value store keeps (issue #3627).
  *
  * Hookable, both phases (`specs/193-admin-form-extensions/` FR-110): a hook is
  * handed the after-state through `toRecord`, which the caller builds with what
@@ -313,13 +316,20 @@ export function makeSetCustomerCustomFieldValuesCommand(input: {
     }),
     run: async ({ em }) => {
       const account = isUuidShape(input.customerAccountId)
-        ? await em.findOne(CustomerAccount, { id: input.customerAccountId })
+        ? await em.findOne(
+            CustomerAccount,
+            { id: input.customerAccountId },
+            // The merge and the stored history are both of the row nobody else is writing.
+            { lockMode: LockMode.PESSIMISTIC_WRITE },
+          )
         : null;
       if (!account) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Customer not found.');
       const current = { ...(account.customFieldValues ?? {}) };
+      const valuesBefore = accountValues(account);
       account.customFieldValues = await input.merge(current);
       changedCustomFields = changedKeys(current, account.customFieldValues ?? {});
-      return { result: account, before: null, after: { changedCustomFields } };
+      const kept = await recordAccountValueChange(em, account.id, valuesBefore, accountValues(account));
+      return { result: account, before: null, after: { changedCustomFields, ...kept } };
     },
   };
 }

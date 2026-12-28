@@ -16,6 +16,7 @@ import { HttpError } from '@endora-commerce/platform/http';
 import { retireResetTokens } from '../services/credential-withdrawal.js';
 import { CustomerAccount } from '../entities/customer-account.entity.js';
 import { changedKeys } from '../services/customer-account-audit-state.js';
+import { accountValues, recordAccountValueChange } from '../services/customer-account-value-store.js';
 
 /**
  * `customer_account.update_profile` and `customer_account.email_verified`
@@ -36,7 +37,8 @@ function accountNotFound(): HttpError {
  * clears `emailVerifiedAt`: the new address is unconfirmed, and keeping the
  * old confirmation would let an operator verify an address by editing it.
  * `409 EMAIL_ALREADY_REGISTERED` when another live account holds the address.
- * The entry names the fields that changed, never the values (D-288), and is
+ * The entry names the fields that changed, never the values (D-288): the names'
+ * are in this module's value store (issue #3627). It is
  * written even for a patch that changed nothing, as it always was.
  *
  * Hookable, both phases (`specs/193-admin-form-extensions/` FR-110): a hook is
@@ -83,6 +85,7 @@ export function makeUpdateCustomerAccountProfileCommand(input: {
         emailVerifiedAt: account.emailVerifiedAt ?? null,
       });
       const before = snapshot();
+      const valuesBefore = accountValues(account);
       const { patch } = input;
       if (patch.email !== undefined) {
         const nextEmail = normalizeEmailAddress(patch.email);
@@ -101,7 +104,8 @@ export function makeUpdateCustomerAccountProfileCommand(input: {
       if (patch.lastName !== undefined) account.lastName = patch.lastName;
       await em.flush();
       changedFields = changedKeys(before, snapshot());
-      return { result: account, before: null, after: { changedFields } };
+      const kept = await recordAccountValueChange(em, account.id, valuesBefore, accountValues(account));
+      return { result: account, before: null, after: { changedFields, ...kept } };
     },
   };
 }

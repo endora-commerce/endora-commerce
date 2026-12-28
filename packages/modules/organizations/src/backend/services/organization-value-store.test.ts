@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { Organization } from '../entities/organization.entity.js';
+import { RECORD_VALUE_LIST_MAX, RECORD_VALUE_TEXT_MAX } from '@endora-commerce/platform/kernel';
 import {
-  HISTORY_LIST_MAX,
-  HISTORY_TEXT_MAX,
   organizationValues,
   recordOrganizationValueChange,
 } from './organization-value-store.js';
@@ -85,25 +84,25 @@ describe("the Organization's value store", () => {
 
   it('shortens a long text and a long list, and says so', async () => {
     const { rows } = await record((org) => {
-      org.customFieldValues = { tier: 'x'.repeat(HISTORY_TEXT_MAX + 1), region: 'north' };
-      org.fulfilmentStrategyWarehouseOrder = Array.from({ length: HISTORY_LIST_MAX + 1 }, (_, i) => `W${i}`);
+      org.customFieldValues = { tier: 'x'.repeat(RECORD_VALUE_TEXT_MAX + 1), region: 'north' };
+      org.fulfilmentStrategyWarehouseOrder = Array.from({ length: RECORD_VALUE_LIST_MAX + 1 }, (_, i) => `W${i}`);
     });
     const after = rows[0]!['after'] as Record<string, Record<string, unknown>>;
-    expect(after['customFieldValues']!['tier']).toEqual({ shortened: true, value: 'x'.repeat(HISTORY_TEXT_MAX) });
+    expect(after['customFieldValues']!['tier']).toEqual({ shortened: true, value: 'x'.repeat(RECORD_VALUE_TEXT_MAX) });
     expect(after['fulfilmentStrategyWarehouseOrder']).toMatchObject({ shortened: true });
-    expect(after['fulfilmentStrategyWarehouseOrder']!['value']).toHaveLength(HISTORY_LIST_MAX);
+    expect(after['fulfilmentStrategyWarehouseOrder']!['value']).toHaveLength(RECORD_VALUE_LIST_MAX);
   });
 
   it('never cuts a character in half, which the database would refuse', async () => {
     const { rows } = await record((org) => {
-      org.customFieldValues = { tier: `${'x'.repeat(HISTORY_TEXT_MAX - 1)}🙂 and more`, region: 'north' };
+      org.customFieldValues = { tier: `${'x'.repeat(RECORD_VALUE_TEXT_MAX - 1)}🙂 and more`, region: 'north' };
     });
     const after = rows[0]!['after'] as { customFieldValues: { tier: { value: string } } };
-    expect(after.customFieldValues.tier.value).toBe('x'.repeat(HISTORY_TEXT_MAX - 1));
+    expect(after.customFieldValues.tier.value).toBe('x'.repeat(RECORD_VALUE_TEXT_MAX - 1));
   });
 
   it('keeps no pair it could not tell apart: a change past the cut stays a name', async () => {
-    const long = 'x'.repeat(HISTORY_TEXT_MAX);
+    const long = 'x'.repeat(RECORD_VALUE_TEXT_MAX);
     const { rows, answer } = await record((org) => void (org.customFieldValues = { tier: `${long} new` }), {
       customFieldValues: { tier: `${long} old` },
     });

@@ -283,6 +283,8 @@ export type {
   RecordHistoryProps,
   RecordHistoryState,
 } from './record-history/RecordHistory.js';
+export { isNamesOnlyHistoryField, useRecordValueHistory } from './record-history/useRecordValueHistory.js';
+export type { RecordValueHistory, RecordValueHistoryInput } from './record-history/useRecordValueHistory.js';
 export { CursorPagination } from './record-history/CursorPagination.js';
 export type { CursorPaginationProps } from './record-history/CursorPagination.js';
 export { ScopedField, ScopedFieldGrid } from './scoped-field/ScopedField.js';

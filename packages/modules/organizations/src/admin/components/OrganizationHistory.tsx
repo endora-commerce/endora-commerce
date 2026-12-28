@@ -1,27 +1,14 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import {
-  isShortenedHistoryValue,
-  type CustomFieldDefinitionDto,
-  type RecordHistoryEntry,
-} from '@endora-commerce/contracts';
-import {
-  RecordHistory,
-  recordHistoryChanges,
-  useRecordHistory,
-  type RecordHistoryChange,
-} from '@endora-commerce/admin-kit/components';
-import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
-import { apiClient, useAuth } from '@endora-commerce/admin-kit/lib';
+import { isShortenedHistoryValue } from '@endora-commerce/contracts';
+import { RecordHistory, isNamesOnlyHistoryField, useRecordValueHistory } from '@endora-commerce/admin-kit/components';
+import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { apiClient } from '@endora-commerce/admin-kit/lib';
 import type { EditorSectionChrome } from '@endora-commerce/admin-kit/ui';
 import { readOrganizationHistoryPage } from '../api/history.js';
 import { historyActionKey, historyFieldKey } from '../lib/organization-history-labels.js';
 import { vatStatusLabelKey } from '../lib/vat-status-label.js';
 
 const NO_VALUE = '—';
-const CUSTOM_FIELD_PREFIX = 'customField:';
-const DEFINITIONS_URL = '/api/v1/admin/custom-fields/definitions?entityType=organization';
-/** The rows that name fields whose values the history does not hold: one statement, not a before and an after. */
-const NAMES_ONLY: ReadonlySet<string> = new Set(['changedFields', 'changedCustomFields']);
 
 /** The warehouses the reader's own list names, and what it says of one that is not in it. */
 interface KnownWarehouses {
@@ -30,29 +17,8 @@ interface KnownWarehouses {
 }
 const LOADING_WAREHOUSES: KnownWarehouses = { names: new Map(), missing: 'loading' };
 
-function isState(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-
-/** An audited state with a row per custom field in place of the one `customFieldValues` object. */
-function spreadCustomFields(state: unknown): unknown {
-  if (!isState(state) || !isState(state['customFieldValues'])) return state;
-  const { customFieldValues, ...rest } = state;
-  return {
-    ...rest,
-    ...Object.fromEntries(
-      Object.entries(customFieldValues as Record<string, unknown>).map(([key, value]) => [`${CUSTOM_FIELD_PREFIX}${key}`, value]),
-    ),
-  };
-}
-
-function rowsOf(entry: RecordHistoryEntry): RecordHistoryChange[] {
-  return recordHistoryChanges({ before: spreadCustomFields(entry.before), after: spreadCustomFields(entry.after) }).filter(
-    ({ field, after }) =>
-      (field.startsWith(CUSTOM_FIELD_PREFIX) || historyFieldKey(field) !== null) &&
-      !(NAMES_ONLY.has(field) && (!Array.isArray(after) || after.length === 0)),
-  );
-}
+/** A field this module's bundle has words for. */
+const shows = (field: string): boolean => historyFieldKey(field) !== null;
 
 export interface OrganizationHistoryProps {
   readonly organizationId: string;
@@ -72,31 +38,13 @@ export interface OrganizationHistoryProps {
 export function OrganizationHistory({ organizationId, isPersonal, reloadKey, chrome }: OrganizationHistoryProps): ReactNode {
   const own = useTranslation('organizations');
   const t = useTranslation('core');
-  const { language } = useTranslationContext();
-  const mayReadCustomFields = useAuth().hasPermission('custom_fields:read');
   const loadPage = useCallback((cursor: string | null) => readOrganizationHistoryPage(organizationId, cursor), [organizationId]);
-  const history = useRecordHistory<RecordHistoryEntry>(loadPage, reloadKey);
-
-  const rows = (history.entries ?? []).flatMap(rowsOf);
-  const wantsDefinitions =
-    mayReadCustomFields && rows.some(({ field }) => field.startsWith(CUSTOM_FIELD_PREFIX) || field === 'changedCustomFields');
-  const [definitions, setDefinitions] = useState<readonly CustomFieldDefinitionDto[]>([]);
-  useEffect(() => {
-    if (!wantsDefinitions) return undefined;
-    let live = true;
-    apiClient
-      .get<{ data: CustomFieldDefinitionDto[] }>(DEFINITIONS_URL)
-      .then((response) => {
-        if (live) setDefinitions(response.data);
-      })
-      .catch(() => {
-        // Without the definitions a field reads by its key.
-        if (live) setDefinitions([]);
-      });
-    return (): void => {
-      live = false;
-    };
-  }, [wantsDefinitions]);
+  const { history, rows, rowsOf, customFieldLabel, customFieldRowLabel, customFieldValue } = useRecordValueHistory({
+    loadPage,
+    ...(reloadKey === undefined ? {} : { reloadKey }),
+    entityType: 'organization',
+    shows,
+  });
 
   // Inactive warehouses too: an older order may name one.
   const wantsWarehouses = rows.some(({ field }) => field === 'fulfilmentStrategyWarehouseOrder');
@@ -121,25 +69,9 @@ export function OrganizationHistory({ organizationId, isPersonal, reloadKey, chr
     };
   }, [wantsWarehouses]);
 
-  const definitionOf = (field: string): CustomFieldDefinitionDto | undefined =>
-    definitions.find((definition) => `${CUSTOM_FIELD_PREFIX}${definition.key}` === field);
-
   const fieldLabel = (field: string): string => {
-    if (field.startsWith(CUSTOM_FIELD_PREFIX)) {
-      const definition = definitionOf(field);
-      return definition ? (definition.label[language] ?? definition.labelDefault) : field.slice(CUSTOM_FIELD_PREFIX.length);
-    }
     const key = historyFieldKey(field);
-    return key === null ? own('history.field.other') : own(key);
-  };
-
-  const customFieldValue = (field: string, raw: unknown): string => {
-    const definition = definitionOf(field);
-    const word = (value: unknown): string => {
-      const option = definition?.options.find((candidate) => candidate.value === value);
-      return option ? (option.label[language] ?? option.labelDefault) : String(value);
-    };
-    return Array.isArray(raw) ? raw.map(word).join(', ') : word(raw);
+    return customFieldRowLabel(field) ?? own(key ?? 'history.field.other');
   };
 
   const missingWarehouse = (): string => {
@@ -154,7 +86,7 @@ export function OrganizationHistory({ organizationId, isPersonal, reloadKey, chr
     }
     if (field === 'isPersonal') return own(raw === true ? 'history.value.person' : 'history.value.company');
     if (typeof raw === 'boolean') return t(raw ? 'customFields.value.yes' : 'customFields.value.no');
-    if (field.startsWith(CUSTOM_FIELD_PREFIX)) return customFieldValue(field, raw);
+    if (customFieldRowLabel(field) !== null) return customFieldValue(field, raw);
     switch (field) {
       case 'vatStatus':
         return own(vatStatusLabelKey(raw as Parameters<typeof vatStatusLabelKey>[0], isPersonal));
@@ -169,7 +101,7 @@ export function OrganizationHistory({ organizationId, isPersonal, reloadKey, chr
       case 'changedFields':
         return [...new Set((raw as unknown[]).map((name) => fieldLabel(String(name))))].join(', ');
       case 'changedCustomFields':
-        return (raw as unknown[]).map((key) => fieldLabel(`${CUSTOM_FIELD_PREFIX}${String(key)}`)).join(', ');
+        return (raw as unknown[]).map((key) => customFieldLabel(String(key))).join(', ');
       default:
         return Array.isArray(raw) ? raw.join(', ') : String(raw);
     }
@@ -183,7 +115,7 @@ export function OrganizationHistory({ organizationId, isPersonal, reloadKey, chr
       changes={rowsOf}
       fieldLabel={fieldLabel}
       renderValue={renderValue}
-      renderChange={(change) => (NAMES_ONLY.has(change.field) ? renderValue(change.field, change.after) : undefined)}
+      renderChange={(change) => (isNamesOnlyHistoryField(change.field) ? renderValue(change.field, change.after) : undefined)}
       {...(chrome === undefined ? {} : { chrome })}
     />
   );
