@@ -11,6 +11,7 @@ import type { QuickOrderImportPipeline } from './services/import-pipeline.js';
 import type { QuickOrderBuildService } from './services/quick-order-build-service.js';
 import type { QuickOrderProductVisibility } from './services/admin-product-visibility.js';
 import { parseImportRequest } from './services/import-from-request.js';
+import { withBuildReportMessages } from './services/build-report-messages.js';
 import { getResolvedChannel, type RequireAdminFactory } from '@endora-commerce/platform/kernel';
 
 /**
@@ -164,7 +165,7 @@ export async function registerQuickOrderAdminRoutes(
           language: await request.responseLanguage(),
         },
       );
-      return { data: result };
+      return { data: await withBuildReportMessages(request, result) };
     },
   );
 }

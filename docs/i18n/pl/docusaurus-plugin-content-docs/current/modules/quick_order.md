@@ -116,6 +116,10 @@ innym, dla obu celów, tak samo dla kupującego i operatora.
     którego nie ma), `CART_LINE_CAP_EXCEEDED` albo
     `LINE_QUANTITY_EXCEEDED`.
 
+  Każdy wpis może też mieć `message`: powód jako zdanie w języku odpowiedzi. Pozycję `refused`
+  opisuje moduł, do którego należy jej kod, więc klient API może pokazać odmowę, której kodu nie zna.
+  Kod bez zdania przychodzi bez `message`.
+
   Odpowiedź zawiera też `addedCount`, liczbę dodanych pozycji, więc `addedCount + rejected.length`
   to liczba wysłanych pozycji. Budowanie, które niczego nie dodaje, również odpowiada `200`, z
   `addedCount: 0` i wszystkimi pozycjami zgłoszonymi; jeśli klient nie miał koszyka w kanale, powstaje

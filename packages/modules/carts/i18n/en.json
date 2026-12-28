@@ -218,5 +218,14 @@
   "approvalLimit.amountInvalid": "Enter an amount above zero with at most two decimal places.",
   "approvalLimit.currencyRequired": "Choose a currency.",
   "approvalLimit.loadError": "The approval limit could not be loaded.",
-  "approvalLimit.retry": "Try again"
+  "approvalLimit.retry": "Try again",
+
+  "droppedLine.not_purchasable": "This product cannot be bought here",
+  "droppedLine.out_of_stock": "Out of stock",
+  "droppedLine.no_price_in_customer_list": "No price available for you",
+  "droppedLine.removed_by_conversion": "Could not be moved to the cart",
+  "droppedLine.below_minimum": "Below the minimum order quantity (minimum {minimum})",
+  "droppedLine.composite_product": "This product is a set — add it from its product page",
+  "droppedLine.variant_required": "This product is sold in variants — choose one on its product page",
+  "droppedLine.variant_unavailable": "The chosen variant is no longer available"
 }

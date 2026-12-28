@@ -7,6 +7,7 @@ import { OrgWriteOutOfScopeError } from '../tenancy/tenant-context.js';
 import { carriesNul } from './refused-character.js';
 import { localizableMessageRef } from './localizable-detail.js';
 import { installResponseLanguage } from './response-language.js';
+import { installResponseMessages, type ResponseMessageRef } from './response-messages.js';
 
 /**
  * Fastify plugin that converts every error — Zod validation failures, MikroORM unique-constraint
@@ -153,6 +154,7 @@ export function registerErrorEnvelope(app: FastifyInstance, options: ErrorEnvelo
   // Feature 155 (D3/D4) — `request.responseLanguage()`, the one answer a
   // handler names a product in and this envelope translates the sentence into.
   const responseLanguage = installResponseLanguage(app, options.resolvePreferredLanguage);
+  installResponseMessages(app, (request, ref) => bundleSentence(options, ref, request));
   app.addHook('preSerialization', async (request, reply, payload) => {
     if (!options.translateErrorMessage || !isErrorEnvelope(payload)) return payload;
     const target = options.errorTranslationTargets?.[payload.error.code];
@@ -485,6 +487,29 @@ export function registerErrorEnvelope(app: FastifyInstance, options: ErrorEnvelo
     };
     reply.status(404).send(envelope);
   });
+}
+
+/**
+ * `request.responseMessage()`'s lookup (issue #2143): the bundle's sentence, or
+ * `null` where the envelope would keep the thrower's English. The empty string is
+ * no sentence of a bundle, so it stands for "nothing found".
+ */
+async function bundleSentence(
+  options: ErrorEnvelopeOptions,
+  ref: ResponseMessageRef,
+  request: FastifyRequest,
+): Promise<string | null> {
+  const target = 'code' in ref ? options.errorTranslationTargets?.[ref.code] : ref;
+  if (!options.translateErrorMessage || !target) return null;
+  const sentence = await options.translateErrorMessage({
+    moduleId: target.moduleId,
+    key: target.key,
+    language: await request.responseLanguage(),
+    originalMessage: '',
+    ...('params' in ref && ref.params ? { params: { ...ref.params } } : {}),
+    request,
+  });
+  return sentence === '' || hasUnfilledPlaceholder(sentence) ? null : sentence;
 }
 
 /**
