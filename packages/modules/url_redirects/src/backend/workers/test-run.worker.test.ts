@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { URL_REDIRECT_TEST_MAX_HOPS, URL_REDIRECT_TEST_REQUESTS_MAX, URL_REDIRECT_TEST_RUN_RETENTION_DAYS, type UrlRedirectTestResult } from '@endora-commerce/contracts';
+import { parseCsv, rowsToRecords, URL_REDIRECT_TEST_MAX_HOPS, URL_REDIRECT_TEST_REQUESTS_MAX, URL_REDIRECT_TEST_RUN_RETENTION_DAYS, type UrlRedirectTestResult } from '@endora-commerce/contracts';
 import type { FollowInput, FollowResult } from '../services/tester-http.js';
 import { TEST_RUN_STALE_AFTER_MS } from '../commands/test-run.commands.js';
 import { MAINTENANCE_DAILY_TASKS, runTestRunExpiry, TEST_RUN_EXPIRY_BATCH, UrlRedirectMaintenanceService } from './maintenance.worker.js';
@@ -342,8 +342,11 @@ describe('testResultsCsv', () => {
         ],
       },
     ]);
+    // One UTF-8 byte order mark, at the start (issue #3046); the first column keeps its name.
+    expect(csv.lastIndexOf('\uFEFF')).toBe(0);
+    expect(rowsToRecords(parseCsv(csv))[0]).toMatchObject({ row: '1', url: '/old' });
     const [header, line] = csv.trimEnd().split('\n');
-    expect(header).toBe('row,url,expected,first_status,hops,final_url,final_status,outcome,error,chain');
+    expect(header).toBe('\uFEFFrow,url,expected,first_status,hops,final_url,final_status,outcome,error,chain');
     expect(line).toContain(`"'=HYPERLINK(""x"")"`);
     expect(line).not.toMatch(/,=HYPERLINK/);
     expect(line).toContain(`${OWN}/old 301 > '=HYPERLINK`);

@@ -284,7 +284,7 @@ describe('run issues — narrowed for a restricted administrator (spec 202 T152)
       const admin = await exportOf(ADMIN);
       const own = await exportOf(role().cookies);
       expect(own.header, who).toBe(admin.header);
-      expect(own.header, who).toBe('severity,reason,sku,productId,variantId,outputName,detail');
+      expect(own.header, who).toBe('\uFEFFseverity,reason,sku,productId,variantId,outputName,detail');
       expect(own.res.headers['content-disposition'], who).toBe(`attachment; filename="${feedSlug}-run-issues.csv"`);
       expect(String(own.res.headers['content-type']), who).toContain('text/csv');
 

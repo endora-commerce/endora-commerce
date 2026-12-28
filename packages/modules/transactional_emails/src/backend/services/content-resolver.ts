@@ -56,6 +56,15 @@ function defaultContent(email: TransactionalEmail, language: string): PuckDataTr
 }
 
 export class ContentResolver {
+  /** The languages the e-mail has a body in at this scope: the shipped ones first, then the stored ones. */
+  async storedLanguages(em: EntityManager, email: TransactionalEmail, salesChannelId: string | null): Promise<string[]> {
+    const rows = await em.find(TransactionalEmailContent, {
+      emailId: email.id,
+      salesChannelId: salesChannelId === null ? null : { $in: [salesChannelId, null] },
+    });
+    return [...new Set([...defaultLanguages(email), ...rows.map((row) => row.language)])];
+  }
+
   async resolve(
     em: EntityManager,
     email: TransactionalEmail,

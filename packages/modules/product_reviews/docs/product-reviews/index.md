@@ -313,14 +313,16 @@ how the shop checks reviews ([Verification statement](#verification-statement)) 
 with links to the others. A product without reviews has the section too, with the statement. Lists of
 products — the catalogue, search results, category pages and filter landing pages — show the average and
 the count of each product that has reviews, unless **Average on product lists** is off; they lead to the
-product's reviews as well.
+product's reviews as well. So do the product tiles of the built-in home page and the related products of
+a blog article.
 
 A review in another language than the page says which. A signed-in customer can **Report** a review that
 is not their own ([Abuse reports](#abuse-reports)).
 
 Reviews never delay a product page. The page is sent at once and its reviews follow in the same
 answer; if they cannot be read within three seconds, the page is shown without them. A product list
-waits for its averages for at most half a second. While **Average on product lists** is off, or the
+waits for its averages for at most half a second. The home page and a blog article do not wait: they are
+sent at once and the averages follow, or are left out after half a second. While **Average on product lists** is off, or the
 channel offers no reviews, the storefront does not ask for the averages at all, and a change of either
 setting reaches it at once. In a browser without JavaScript the reviews are in
 the page's source but are not displayed.
@@ -412,6 +414,11 @@ Customer accounts documentation describes both, and what happens when the name c
 - **In My reviews** (`/account/reviews`) the customer agrees or withdraws at any time.
 - **Every e-mail has a link** that withdraws the consent without signing in, and the customer's
   **E-mail consents** page lists it. Both keep working while this module is off.
+- **The mail program's own unsubscribe button** works too. Every e-mail carries the headers
+  `List-Unsubscribe` and, when the storefront address is `https`, `List-Unsubscribe-Post`
+  (RFC 8058). The button withdraws the same consent as the link, at once and without signing in;
+  the storefront address `/consent/withdraw/one-click` does it on the mail program's POST only.
+  Opening that address withdraws nothing: it leads to the link's page with its button.
 
 The text beside the box names the sender and the shop. Change it under **Settings → Translations**
 (`requestConsent.text`) and keep `{company}` in it: without the sender's name no consent is asked for in
@@ -477,7 +484,7 @@ review requests, which apply everywhere.
 | Reviews shown from | this channel only | *Every sharing channel* shows the reviews of every channel set to share. A channel that keeps its own never shows another's. |
 | Review languages shown | every language, page language first | *Page language only* shows and counts only reviews in the page's language. |
 | Reviews per page | 10 | From 1 to 50. |
-| Average on product lists | on | Off: product lists show no average. |
+| Average on product lists | on | Off: product lists, the home page and blog articles show no average. |
 | Review verification statement | none | The shop's own [verification statement](#verification-statement) per language. A language without one shows the built-in statement. |
 | Words that hold a review | none | See [Publishing](#publishing). |
 | Notify about reviews to moderate | on | Applies to the whole platform. Off: no notification about reviews to moderate. |

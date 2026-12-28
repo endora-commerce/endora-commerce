@@ -72,6 +72,11 @@ skoroszytu: **Dane → Z pliku tekstowego/CSV**, wybierz plik, **Pochodzenie pli
 w oknie, które pojawia się przy otwieraniu pliku. W obu programach ustaw kolumny z kodami, na przykład
 SKU, jako tekst, inaczej arkusz może usunąć zera z początku.
 
+Pozostałe pliki CSV pobierane w panelu też zaczynają się tym znacznikiem i rozdzielają komórki
+przecinkami: zamówienia, zwroty, kody kuponów, subskrybenci newslettera, wpisy formularzy, problemy
+z przebiegu feedu produktowego i raport z testu przekierowań. Plik feedu produktowego nie ma
+znacznika, bo czyta go kanał sprzedaży.
+
 Plik zapisany z takiego Excela ze średnikami też da się zaimportować: zobacz *Kolumny*
 w sekcji *Import produktów*.
 

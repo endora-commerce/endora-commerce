@@ -2,6 +2,7 @@ import { Queue, Worker } from 'bullmq';
 import type { Redis } from 'ioredis';
 import {
   csvCell,
+  csvDownload,
   isTestableAddress,
   neutraliseSpreadsheetCell,
   URL_REDIRECT_TEST_ADDRESSES_MAX,
@@ -262,7 +263,7 @@ export function testResultsCsv(rows: readonly UrlRedirectTestResult[]): string {
     ];
     lines.push(cells.map((cell) => csvCell(cell)).join(','));
   }
-  return `${lines.join('\n')}\n`;
+  return csvDownload(`${lines.join('\n')}\n`);
 }
 
 /** The queue as the service uses it: BullMQ's `Queue`, or a test's stand-in. */
