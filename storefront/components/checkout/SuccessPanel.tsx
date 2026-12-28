@@ -15,6 +15,8 @@ export interface SuccessPanelProps {
   /** Internal order id — used only to link to the full order view. */
   orderId: string;
   paymentKind: 'bank_transfer' | 'pickup' | 'credit_limit' | 'gateway' | string;
+  /** `paid` leaves the payment hints out: nothing is left to pay (issue #3575). */
+  paymentStatus?: string;
   /** Active storefront locale; resolves the PL/EN copy. */
   locale: string;
   /** How to pay by bank transfer (`TransferDetails`), for an order that awaits one. */
@@ -30,11 +32,13 @@ export function SuccessPanel({
   businessId,
   orderId,
   paymentKind,
+  paymentStatus,
   locale,
   transfer = null,
   payerName = null,
 }: SuccessPanelProps): ReactNode {
   const t = tForLocale(locale);
+  const owes = paymentStatus !== 'paid';
   return (
     <div className="b2b-auth max-w-[720px]">
       <h1>{t('checkout.success.title')}</h1>
@@ -44,8 +48,8 @@ export function SuccessPanel({
       </p>
 
       {transfer}
-      {paymentKind === 'pickup' ? <p>{t('checkout.success.pickupHint')}</p> : null}
-      {paymentKind === 'credit_limit' ? (
+      {owes && paymentKind === 'pickup' ? <p>{t('checkout.success.pickupHint')}</p> : null}
+      {owes && paymentKind === 'credit_limit' ? (
         <p>
           {payerName
             ? format(t('checkout.success.payerCreditLimitHint'), { payer: payerName })

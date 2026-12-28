@@ -1,3 +1,5 @@
+import { compareDecimals } from '@endora-commerce/contracts';
+
 /**
  * When a buyer may cancel an order they placed (feature 085 Phase F, FR-013 to
  * FR-015; derived in `specs/085-payment-failure-recovery/research.md` R13, and
@@ -12,6 +14,8 @@
  *    a negation of `paid`: a credit-limit order is `deferred`, which is
  *    literally unpaid and would pass a negation, but its credit was drawn
  *    inside the placement transaction — the shop is already acting on it.
+ *    An order whose total is 0 counts as well while it is `paid` (issue #3575): it is
+ *    paid at placement, nobody gave money for it and none has to go back.
  * 2. **Nobody has begun to fulfil the order**: the order is at the graph's
  *    initial status, or it is at the status the payment method fails into
  *    **and the settlement ingress is what put it there**.
@@ -96,11 +100,13 @@ export interface ShopHasNotStartedInputs {
 export interface BuyerCancellableInputs extends ShopHasNotStartedInputs {
   /** The order's money axis. */
   paymentStatus: string;
+  /** The order's total, a decimal: an order of 0 has nothing to give back (issue #3575). */
+  total: string;
 }
 
-/** Term 1 — the money axis, as an allow-list of two (R13). */
-export function stillOwedByTheBuyer(paymentStatus: string): boolean {
-  return BUYER_STILL_OWES.has(paymentStatus);
+/** Term 1 — the money axis, as an allow-list of two (R13), and an order that was paid with 0. */
+export function stillOwedByTheBuyer(paymentStatus: string, total: string): boolean {
+  return BUYER_STILL_OWES.has(paymentStatus) || (paymentStatus === 'paid' && compareDecimals(total, 0) === 0);
 }
 
 /**
@@ -124,5 +130,5 @@ export function shopHasNotStarted(inputs: ShopHasNotStartedInputs): boolean {
 
 /** Both terms. The server decides this; the buyer's surface is told the answer. */
 export function isBuyerCancellable(inputs: BuyerCancellableInputs): boolean {
-  return stillOwedByTheBuyer(inputs.paymentStatus) && shopHasNotStarted(inputs);
+  return stillOwedByTheBuyer(inputs.paymentStatus, inputs.total) && shopHasNotStarted(inputs);
 }

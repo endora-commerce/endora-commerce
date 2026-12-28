@@ -1,3 +1,5 @@
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -94,40 +96,33 @@ const SPAWN_TIMEOUT_MS = 900_000;
  * Peak resident cost of one spawned check, and the divisor the pool is sized
  * with.
  *
- * Measured per process tree, sampled every 100 ms, summing PSS so pages shared
- * between the children are not counted twice — and measured one check at a
- * time, because several agents run on this machine and any whole-machine
- * sampling would have been somebody else's memory.
+ * **This number is held to a measurement taken by every run of this file**, so
+ * it cannot go stale in silence the way it did twice before: each `tsx` check
+ * records the summed peak resident size of its process tree (see
+ * {@link PEAK_ROOT}), its case `peaked within the memory the pool is sized for`
+ * fails when that figure exceeds this one, and the `[read-size peaks]` line
+ * prints the three heaviest on every run, green or red. The shell scans are
+ * `grep` and `perl` rather than a TypeScript program and are not measured.
  *
- * `files=` is not a proxy for this and the numbers say so plainly:
- * `check-nul-bytes` opens 5470 files for 318 MB, `check-port-shape` opens 2049
- * for 825. What costs memory is the TypeScript program, not the walk.
+ * `files=` is not a proxy for it: on 2026-08-24 `check-nul-bytes` opened 5470
+ * files for 318 MB and `check-port-shape` 2049 for 825. What costs memory is the
+ * TypeScript program, not the walk.
  *
- * **Re-measured 2026-09-11, over every recorded check, and it had gone stale in
- * the direction that matters.** The 41 `tsx` checks now peak between 232 MB and
- * **836 MB**, median 593 MB; the 3 shell scans are still under 10 MB, being
- * `grep` and `perl` rather than a TypeScript program. The two heaviest are the
- * same two the runner killed:
+ * Measured 2026-12-27 on a two-CPU slice of a developer box, pool of two, over
+ * every recorded check: `check-port-shape` 1828 MB, `check-env-inputs` 1269 MB,
+ * `check-port-catches` 1224 MB, 53 measured. The figure is a sum of each
+ * process's own peak — `pnpm`, the `tsx` launcher and the process holding the
+ * program — so it overstates what the tree held at once, which is the side a
+ * divisor may err on. The previous value, 900 MB, was a 2026-09-11 measurement
+ * of per-tree PSS that the heaviest check had since outgrown by two thirds while
+ * nothing said so.
  *
- *   * `check-port-shape` 825 / 836 / 835 MB over three runs — it was **627** on
- *     2026-08-24, so it has grown by a third;
- *   * `check-port-catches` 812 / 815 / 828 MB, against 746;
- *   * third is `check-singleton-identity` at 693 MB, and nothing else reaches
- *     700.
- *
- * So this divisor was an **under**-estimate of the heaviest child by 36 MB,
- * which sizes the pool one notch more generously than the measurement supports:
- * that is not what killed `check-port-shape` in scheduled pipeline 13573 — the
- * container is 4096 MB and four sibling vitest forks are in it — but it is the
- * one input of the derivation that was no longer true, and a pool sized from a
- * stale number is the failure `test/helpers/spawn-pool.ts` exists to have ended.
- *
- * 900 MB is the worst observed rounded up. Re-measure it when the tree grows;
- * it is a measurement, not a budget, and the growth above is the argument for
- * doing so rather than for widening it again next time — 836 MB in one process
- * is worth a merge request of its own.
+ * 2048 MB is the heaviest rounded up to a power of two, about 12 % over it.
+ * When the assertion above fails, re-measure from that line and raise this in
+ * the merge request that grew the check; it is a measurement, not a budget, so
+ * it is never raised to make room ahead of one.
  */
-const PEAK_BYTES_PER_CHECK = 900 * 1024 * 1024;
+const PEAK_BYTES_PER_CHECK = 2048 * 1024 * 1024;
 
 /**
  * How many checks run at once — derived, never chosen.
@@ -147,18 +142,80 @@ const POOL_NOTE = explainPool(POOL_INPUTS, CONCURRENCY);
 
 interface Observed extends SpawnedCheck {
   readonly read: ParsedReadSize | null;
+  /**
+   * The summed peak resident size of every Node process in the check's tree, in
+   * bytes; `null` when none recorded one (a shell scan, or a tree killed before
+   * its exit handlers ran).
+   */
+  readonly peakBytes: number | null;
 }
 
 const observed = new Map<string, Observed>();
+
+/**
+ * Where each spawned tree's Node processes record their peak, read back by
+ * {@link observe} — the measurement {@link PEAK_BYTES_PER_CHECK} is held to.
+ *
+ * A preload, passed through `NODE_OPTIONS` so that it reaches every Node process
+ * of the tree — `pnpm`, the `tsx` launcher, and the process holding the
+ * TypeScript program — without changing the command a check is spawned with.
+ * Each writes `process.resourceUsage().maxRSS` (kilobytes) as it exits, and the
+ * tree's figure is their **sum**: peaks that did not coincide, and pages the
+ * processes share, are both counted in full, so the figure can only overstate
+ * what the tree held at once — the safe direction for a divisor. A process
+ * killed by a signal runs no exit handler and records nothing, which the
+ * verdict assertion already reports in its own words.
+ */
+const PEAK_ROOT = mkdtempSync(join(tmpdir(), 'read-size-peaks-'));
+const PEAK_PRELOAD = join(PEAK_ROOT, 'record-peak.cjs');
+writeFileSync(
+  PEAK_PRELOAD,
+  [
+    "'use strict';",
+    'const directory = process.env.ENDORA_READ_SIZE_PEAK_DIR;',
+    'if (directory) {',
+    "  process.on('exit', () => {",
+    '    try {',
+    "      require('node:fs').writeFileSync(",
+    "        require('node:path').join(directory, String(process.pid)),",
+    '        String(process.resourceUsage().maxRSS * 1024),',
+    '      );',
+    '    } catch {',
+    '      // A peak that cannot be written is a missing figure, reported as one.',
+    '    }',
+    '  });',
+    '}',
+    '',
+  ].join('\n'),
+  'utf8',
+);
+
+function peakEnvironment(directory: string): NodeJS.ProcessEnv {
+  const inherited = process.env.NODE_OPTIONS ?? '';
+  return {
+    ...process.env,
+    ENDORA_READ_SIZE_PEAK_DIR: directory,
+    NODE_OPTIONS: `${inherited} --require "${PEAK_PRELOAD}"`.trim(),
+  };
+}
+
+function summedPeak(directory: string): number | null {
+  const figures = readdirSync(directory).map((name) => Number(readFileSync(join(directory, name), 'utf8')));
+  return figures.length === 0 ? null : figures.reduce((sum, bytes) => sum + bytes, 0);
+}
 
 async function observe(script: string, recorded: RecordedReadSize): Promise<void> {
   const { kind, path, args } = recorded.run;
   const command = kind === 'tsx' ? 'pnpm' : 'bash';
   const argv = kind === 'tsx' ? ['exec', 'tsx', path, ...args] : [path, ...args];
   const cwd = kind === 'tsx' ? BACKEND_ROOT : REPO_ROOT;
-  const seen = await spawnCheck(command, argv, { cwd });
-  observed.set(script, { ...seen, read: parseReadSize(seen.output) });
+  const peaks = join(PEAK_ROOT, script.replace(/[^A-Za-z0-9.-]/g, '_'));
+  mkdirSync(peaks);
+  const seen = await spawnCheck(command, argv, { cwd, env: peakEnvironment(peaks) });
+  observed.set(script, { ...seen, read: parseReadSize(seen.output), peakBytes: summedPeak(peaks) });
 }
+
+const MB = 1024 * 1024;
 
 beforeAll(async () => {
   // Printed on every run, not only on a failing one, in the idiom this whole
@@ -226,6 +283,20 @@ afterAll(() => {
     ]),
   );
   for (const line of formatDriftReport(RECORDED_READ_SIZES, drift)) console.warn(line);
+  // The figure PEAK_BYTES_PER_CHECK is re-measured from, printed on every run
+  // for the same reason as the two lines above.
+  const peaks = [...observed]
+    .filter(([, seen]) => seen.peakBytes !== null)
+    .sort(([, a], [, b]) => b.peakBytes! - a.peakBytes!);
+  const heaviest = peaks
+    .slice(0, 3)
+    .map(([script, seen]) => `${script} ${Math.round(seen.peakBytes! / MB)} MB`)
+    .join(', ');
+  console.warn(
+    `[read-size peaks] heaviest: ${heaviest} (${peaks.length} measured, divisor ` +
+      `${Math.round(PEAK_BYTES_PER_CHECK / MB)} MB)`,
+  );
+  rmSync(PEAK_ROOT, { recursive: true, force: true });
 });
 
 describe('every static check discloses the size of what it read', () => {
@@ -243,6 +314,27 @@ describe('every static check discloses the size of what it read', () => {
           `${terminationReport(script, seen)}\n\n${POOL_NOTE}`,
         ).toBe(true);
       });
+
+      if (recorded.run.kind === 'tsx') {
+        it('peaked within the memory the pool is sized for', () => {
+          const seen = observed.get(script);
+          if (!reachedItsOwnVerdict(seen)) return; // reported by the test above
+          expect(
+            seen?.peakBytes,
+            `${script} recorded no peak, so the pool's divisor is not measured for it`,
+          ).not.toBeNull();
+          expect(seen!.peakBytes!, `${script} recorded a peak of zero bytes`).toBeGreaterThan(0);
+          expect(
+            seen!.peakBytes!,
+            `${script} peaked at ${Math.round(seen!.peakBytes! / MB)} MB, above the ` +
+              `${Math.round(PEAK_BYTES_PER_CHECK / MB)} MB the pool divides by. Re-measure ` +
+              'PEAK_BYTES_PER_CHECK from the `[read-size peaks]` line and raise it in the merge ' +
+              'request that grew the check — a divisor below the heaviest child sizes a pool the ' +
+              'container cannot hold.\n\n' +
+              POOL_NOTE,
+          ).toBeLessThanOrEqual(PEAK_BYTES_PER_CHECK);
+        });
+      }
 
       it('prints a read line', () => {
         const seen = observed.get(script);
