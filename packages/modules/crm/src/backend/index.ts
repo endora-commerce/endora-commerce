@@ -1362,7 +1362,8 @@ export function registerModule(ctx: ModuleContext): void {
   // --- end of Attachment upload -------------------------------------------------
 
   // --- Analytics (User Story 13) -----------------------------------------------
-  // Five figures over a range of days, each one grouped statement constrained
+  // Five figures over a range of days — and the three stall figures of
+  // `specs/224-crm-stalled-opportunities/` — each one grouped statement constrained
   // to the Organizations the caller reaches. The most valuable Opportunities
   // are rendered by the list's own renderer, handed in as a function, so a row
   // there is the card the list shows. One service, one `ctx.routes` under the
@@ -1378,6 +1379,10 @@ export function registerModule(ctx: ModuleContext): void {
             summarize: (rows) => crmOpportunityService.summarize(rows),
             // `analytics`' reporting time zone, or UTC while it is off (`degrades-without`, #474).
             reportingTimeZone: crmReportingTimeZone,
+            // `specs/224-crm-stalled-opportunities/` FR-050 – FR-052 — the organization breakdown's
+            // names, and the moment the one definition of stalled and overdue is evaluated at.
+            organizations: lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
+            stallMoment: () => crmStallMarks.moment(),
           }),
       )
       .singleton(),

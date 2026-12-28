@@ -552,7 +552,7 @@ export const manifest = defineModuleManifest({
       icon: 'LineChart',
       targetRoute: '/crm/analytics',
       requiredPermission: 'crm:analytics',
-      keywords: ['crm', 'analytics', 'report', 'statistics', 'sales rep'],
+      keywords: ['crm', 'analytics', 'report', 'statistics', 'sales rep', 'stalled', 'stuck', 'stale', 'idle'],
       keywordsKey: 'actions.openCrmAnalytics.keywords',
       weight: 323,
     },

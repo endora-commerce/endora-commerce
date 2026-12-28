@@ -8,6 +8,7 @@ import {
   opportunityEventReminderChannelSchema,
   opportunityEventReminderStateSchema,
   opportunityEventRuleSchema,
+  stallGroupBySchema,
 } from '@endora-commerce/contracts';
 import { manifest } from '../manifest.js';
 import { contributions } from './index.js';
@@ -157,6 +158,17 @@ describe('crm admin contributions', () => {
     });
   });
 
+  it('finds the analytics by stall words, in English and Polish (`specs/224-crm-stalled-opportunities/` FR-034, OQ-9)', () => {
+    // In quote-led mode the stalled list is withdrawn; the analytics action is how ⌘K reaches stalls.
+    const action = (manifest.actions ?? []).find((entry) => entry.id === 'open-crm-analytics');
+    expect(action?.keywords).toEqual(expect.arrayContaining(['stalled', 'stuck', 'stale', 'idle']));
+    expect(action?.keywordsKey).toBe('actions.openCrmAnalytics.keywords');
+    const words = (language: 'en' | 'pl') =>
+      (bundle(language)['actions.openCrmAnalytics.keywords'] ?? '').split(',').map((word) => word.trim());
+    expect(words('en')).toEqual(expect.arrayContaining(['stalled', 'stuck', 'stale', 'idle']));
+    expect(words('pl')).toEqual(expect.arrayContaining(['utknięte', 'zastój']));
+  });
+
   it('points every sidebar row and every palette action at a route it declares', () => {
     const paths = new Set((contributions.routes ?? []).map((route) => route.path));
     const permissionOf = new Map(
@@ -300,6 +312,10 @@ describe('crm admin copy', () => {
       'events.reminder.': [...opportunityEventReminderStateSchema.options],
       'events.channel.': [...opportunityEventReminderChannelSchema.options],
       'events.saved.': ['created', 'updated', 'deleted'],
+      // `specs/224-crm-stalled-opportunities/` — the stall figures' breakdowns, from the
+      // contract's own vocabulary, and what became of a stalled Opportunity.
+      'analytics.stall.groupBy.': [...stallGroupBySchema.options],
+      'analytics.stall.outcome.': ['won', 'lost', 'closed', 'movedOn', 'stillStalled'],
     };
     const composed = sources.flatMap(({ text }) =>
       [...text.matchAll(/\bt\(\s*`([^`$]+)\$\{/g)].map((match) => match[1] as string),
