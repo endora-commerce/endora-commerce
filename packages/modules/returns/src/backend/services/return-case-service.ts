@@ -1225,7 +1225,6 @@ export class ReturnCaseService {
     return cases.map((rc) => this.toSummary(rc, labelOf(graph, rc.statusCode, language), lines.get(rc.id)));
   }
 
-  /** One case, within the same scope as {@link listForCustomer}; out of it is `404`. */
   /**
    * Runs what a buyer does with one case. An account that moved to another Organization still
    * reaches the withdrawal it sent before or after the move (issue #905): the e-mail leads there, and
@@ -1249,6 +1248,7 @@ export class ReturnCaseService {
     });
   }
 
+  /** One case, within the same scope as {@link listForCustomer}; out of it is `404`. */
   async getForCustomer(id: string, customer: ReturnCustomerContext, language?: string): Promise<ReturnCaseDetail> {
     // A malformed id names no case; PostgreSQL would answer it with a 500 (issue #753).
     if (!isUuidShape(id)) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Return case not found.');

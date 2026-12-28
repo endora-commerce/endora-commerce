@@ -17,6 +17,7 @@ const FORM_ERRORS: Readonly<Record<string, MessageKey>> = {
   too_many_lines: 'account.withdraw.error.tooManyLines',
   changed: 'account.withdraw.error.changed',
   customer_only: 'account.withdraw.error.customerOnly',
+  refused: 'account.withdraw.error.refused',
 };
 
 /** Why the function is not offered, and where to go instead: never a bare refusal (issue #905). */
@@ -80,7 +81,8 @@ export function WithdrawalForm({
   const t = tForLocale(locale);
   const open = openLines(availability);
   const closed = availability.lines.filter((line) => !open.includes(line));
-  const errors = draft?.errors ?? [];
+  // The draft also keeps what only the review says (`rate_limited:N`): nothing to correct here.
+  const errors = (draft?.errors ?? []).filter((code) => code in FIELD_ERRORS || code in FORM_ERRORS);
   const has = (field: string): boolean => errors.includes(field);
   const one = open.length === 1 && open[0]!.remainingReturnableQty === 1;
   const errorOf = (field: string): ReactNode =>
@@ -92,13 +94,16 @@ export function WithdrawalForm({
     <>
       <p>{format(t('account.withdraw.intro'), { number: availability.prefill.orderNumber })}</p>
       <p role="note" className="b2b-auth__notice">{periodSentence(availability, locale, t)}</p>
+      {draft?.errors.includes('failed') ? (
+        <p role="alert" className="b2b-auth__error mb-4">{t('account.withdraw.error.maybeSent')}</p>
+      ) : null}
       {errors.length > 0 ? (
         <div id={WITHDRAWAL_ERRORS_ID} tabIndex={-1} role="alert" className="b2b-auth__error mb-4">
           <p className="font-semibold">{t('account.withdraw.error.heading')}</p>
           <ul>
             {errors.map((code) => (
               <li key={code}>
-                {FIELD_ERRORS[code] ? <a href={`#${code}`}>{t(FIELD_ERRORS[code])}</a> : t(FORM_ERRORS[code] ?? 'account.withdraw.error.refused')}
+                {FIELD_ERRORS[code] ? <a href={`#${code}`}>{t(FIELD_ERRORS[code])}</a> : t(FORM_ERRORS[code]!)}
               </li>
             ))}
           </ul>

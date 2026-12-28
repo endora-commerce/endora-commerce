@@ -97,7 +97,7 @@ describe('the form', () => {
 
   it.each([
     ['not_consumer', 'placed by a company account', '/returns/new?orderId='],
-    ['period_ended', 'ended on January 22, 2999', '/returns/new?orderId='],
+    ['period_ended', 'We accepted withdrawals from this order until January 22, 2999.', '/returns/new?orderId='],
     ['order_cancelled', 'This order is cancelled', `/orders/${ORDER}`],
     ['nothing_to_withdraw', 'nothing left to withdraw from', 'href="/returns"'],
   ] as const)('says why it is not offered (%s) and where to go', async (reason, sentence, href) => {
@@ -134,6 +134,20 @@ describe('what the backend refused', () => {
   it.each([['changed', 'You sent something else before'], ['customer_only', 'Only the customer can send this statement.']])('says so on the form: %s', async (code, sentence) => {
     drafted({ errors: [code] });
     expect(await form()).toContain(sentence);
+  });
+
+  it('does not say on the form that nothing was sent when an answer was lost', async () => {
+    drafted({ errors: ['failed'] });
+    const html = await form();
+    expect(html).toContain('We do not know whether your last confirmation arrived.');
+    expect(html).not.toContain('Nothing was sent');
+  });
+
+  it('has nothing to correct on the form after too many confirmations', async () => {
+    drafted({ errors: ['rate_limited:5'] });
+    const html = await form();
+    expect(html).not.toContain('role="alert"');
+    expect(html).not.toContain('Nothing was sent');
   });
 });
 
