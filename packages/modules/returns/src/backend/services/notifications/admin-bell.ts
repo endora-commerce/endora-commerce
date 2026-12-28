@@ -36,6 +36,7 @@ import {
 
 export const RETURNS_READ_PERMISSION = 'returns:read';
 export const NEW_CASE_BELL_KIND = 'returns.case_submitted';
+export const UNSENT_ACKNOWLEDGEMENT_BELL_KIND = 'returns.withdrawal_acknowledgement_unsent';
 
 export interface BellCase {
   readonly id: string;
@@ -55,6 +56,8 @@ export interface BellAttempt {
 
 export interface AdminBell {
   announceNewCase(rc: BellCase, attempt: BellAttempt): Promise<BellOutcome>;
+  /** Issue #905 — a withdrawal's acknowledgement was tried and could not be sent: somebody has to. */
+  announceUnsentAcknowledgement(rc: Pick<BellCase, 'id' | 'reference'>): Promise<BellOutcome>;
 }
 
 export interface AdminBellDeps {
@@ -111,6 +114,29 @@ export function newCaseBellEntry(rc: BellCase, adminUserId: string): RecordAdmin
   };
 }
 
+/** The entry about an acknowledgement that could not be sent: the case, never the consumer. */
+export function unsentAcknowledgementBellEntry(
+  rc: Pick<BellCase, 'id' | 'reference'>,
+  adminUserId: string,
+): RecordAdminNotificationInput {
+  return {
+    audience: 'admin_user',
+    targetAdminUserId: adminUserId,
+    kind: UNSENT_ACKNOWLEDGEMENT_BELL_KIND,
+    subjectType: 'return_case',
+    subjectId: rc.id,
+    title: `Withdrawal ${rc.reference}: acknowledgement not sent`,
+    body: 'The e-mail that confirms the withdrawal could not be sent. Send the customer the confirmation yourself.',
+    linkPath: `/returns/${rc.id}`,
+    titleMessage: {
+      scope: 'returns',
+      key: 'notifications.unsentAcknowledgement.title',
+      params: { reference: rc.reference },
+    },
+    bodyMessage: { scope: 'returns', key: 'notifications.unsentAcknowledgement.body' },
+  };
+}
+
 export function createAdminBell(deps: AdminBellDeps): AdminBell {
   return {
     async announceNewCase(rc, attempt) {
@@ -125,6 +151,14 @@ export function createAdminBell(deps: AdminBellDeps): AdminBell {
         told.push(adminUserId);
       }
       return { status: 'recorded', adminUserIds: told };
+    },
+    async announceUnsentAcknowledgement(rc) {
+      if (!deps.isPresent()) return { status: 'not_present' };
+      const recipients = await bellRecipients(deps);
+      for (const adminUserId of recipients) {
+        await deps.notifications.record(unsentAcknowledgementBellEntry(rc, adminUserId));
+      }
+      return { status: 'recorded', adminUserIds: recipients };
     },
   };
 }

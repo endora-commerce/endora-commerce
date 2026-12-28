@@ -6,6 +6,7 @@ import { ReturnCaseComment } from '../../entities/return-case-comment.entity.js'
 import { ReturnCaseItem } from '../../entities/return-case-item.entity.js';
 import { ReturnGuestVerification } from '../../entities/return-guest-verification.entity.js';
 import { ReturnStatus } from '../../entities/return-status.entity.js';
+import { ReturnWithdrawalStatement } from '../../entities/return-withdrawal-statement.entity.js';
 import type { NotificationStore } from './dispatch.js';
 
 /**
@@ -48,6 +49,33 @@ export function createNotificationStore(emFactory: () => EntityManager): Notific
           : null,
         language: rc.language ?? null,
       };
+    },
+    async loadStatement(returnCaseId) {
+      const row = await emFactory().findOne(ReturnWithdrawalStatement, { returnCaseId });
+      if (!row) return null;
+      return {
+        id: row.id,
+        submittedAt: row.submittedAt,
+        consumerName: row.consumerName ?? null,
+        confirmationEmail: row.confirmationEmail ?? null,
+        orderNumber: row.orderNumber,
+        wholeOrder: row.scope === 'whole_order',
+        lines: row.lines,
+        notIncluded: row.notIncludedLines ?? [],
+        acknowledgementSentAt: row.acknowledgementSentAt ?? null,
+        copySentAt: row.acknowledgementCopySentAt ?? null,
+      };
+    },
+    async markAcknowledged(statementId, copy, at) {
+      const em = emFactory();
+      if (copy) {
+        // command-coverage-ignore: the copy's own delivery record, as below.
+        await em.nativeUpdate(ReturnWithdrawalStatement, { id: statementId, acknowledgementCopySentAt: null }, { acknowledgementCopySentAt: at });
+        return;
+      }
+      // command-coverage-ignore: when the statement's own e-mail went out is a delivery record
+      // written by the worker, not a change anybody made.
+      await em.nativeUpdate(ReturnWithdrawalStatement, { id: statementId, acknowledgementSentAt: null }, { acknowledgementSentAt: at });
     },
     async loadGuestVerification(verificationId) {
       const row = await emFactory().findOne(ReturnGuestVerification, { id: verificationId });
