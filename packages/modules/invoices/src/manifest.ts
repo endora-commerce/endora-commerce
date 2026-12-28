@@ -80,7 +80,8 @@ export const invoicesSettingsManifest = defineModuleSettingsManifest({
     {
       code: INVOICES_SETTING_CODES.EMAIL_SEND_ON_ISSUE,
       name: 'Email invoice on issue',
-      description: 'When enabled, the invoice is emailed to the customer automatically once issued.',
+      description:
+        'When enabled, an invoice, a correction or a debit note is emailed to the customer automatically once issued.',
       groupCode: 'invoices',
       valueType: 'boolean',
       defaultValue: false,
@@ -288,6 +289,31 @@ export const manifest = defineModuleManifest({
         { key: 'invoice.currency', label: 'Currency', sampleValue: 'PLN' },
         { key: 'order.businessId', label: 'Order number', sampleValue: 'ORD-1042' },
         { key: 'invoice.downloadUrl', label: 'Download link', sampleValue: 'https://shop.example.com/orders/…' },
+      ],
+    },
+    // Issue #3284 — sent under the same setting as the invoice.
+    {
+      code: 'invoice_correction_issued',
+      name: 'Corrective invoice issued',
+      group: 'invoices',
+      variables: [
+        { key: 'invoice.number', label: 'Corrective invoice number', sampleValue: 'FK 3/2026' },
+        { key: 'invoice.total', label: 'Corrected amount', sampleValue: '14.13' },
+        { key: 'invoice.currency', label: 'Currency', sampleValue: 'PLN' },
+        { key: 'order.businessId', label: 'Order number', sampleValue: 'ORD-1042' },
+        { key: 'invoice.downloadUrl', label: 'Download link', sampleValue: 'https://shop.example.com/orders/…' },
+      ],
+    },
+    {
+      code: 'debit_note_issued',
+      name: 'Debit note issued',
+      group: 'invoices',
+      variables: [
+        { key: 'debitNote.number', label: 'Debit note number', sampleValue: 'NK 1/2026' },
+        { key: 'debitNote.total', label: 'Debit note total', sampleValue: '2.00' },
+        { key: 'debitNote.currency', label: 'Currency', sampleValue: 'PLN' },
+        { key: 'order.businessId', label: 'Order number', sampleValue: 'ORD-1042' },
+        { key: 'debitNote.downloadUrl', label: 'Link to the return', sampleValue: 'https://shop.example.com/returns/…' },
       ],
     },
     // Issue #3459 — a proforma is a request for payment and has a template of its own.

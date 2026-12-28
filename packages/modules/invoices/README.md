@@ -18,7 +18,7 @@ Generates, numbers, renders, corrects, and emails invoices for orders.
 - **Corrections** — the returns `CorrectiveInvoicePort` draws correction-sequence
   numbers (when an original invoice exists), references the original, snapshots
   corrected lines, and caps the credited total at the original gross.
-- **Email** — `invoice_issued` transactional-email definition (admin-editable via
+- **Email** — `invoice_issued`, `invoice_correction_issued` and `debit_note_issued` transactional-email definitions (admin-editable via
   the `transactional_emails` module); sent on issue (per channel) or on demand,
   with the PDF attached (`attachment` mode) or a storefront download link
   (`link` mode). Idempotent, best-effort.

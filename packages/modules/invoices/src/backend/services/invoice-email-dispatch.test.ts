@@ -1,13 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { z } from 'zod';
 import type {
+  DebitNote,
   DocumentRenderInput,
   InvoiceDetail,
   TransactionalEmailSendInput,
   TransactionalEmailSender,
 } from '@endora-commerce/contracts';
 import { ModuleDisabledError } from '@endora-commerce/platform/kernel';
-import { InvoiceEmailDispatcher, type InvoiceEmailDispatchDeps } from './invoice-email-dispatch.js';
+import { InvoiceEmailDispatcher, type InvoiceEmailDispatchDeps, type PayerNotice } from './invoice-email-dispatch.js';
 import { invoiceRenderInput } from '../document/render-invoice.js';
 import { INVOICES_SETTING_CODES } from '../../manifest.js';
 
@@ -34,6 +35,7 @@ function deps(sender: TransactionalEmailSender, render: (input: DocumentRenderIn
     orderReadPort: { findById: async () => ({ id: DETAIL.orderId, businessId: 'ORD-1' }) } as unknown as InvoiceEmailDispatchDeps['orderReadPort'],
     invoiceService: { buildDetail: async () => DETAIL } as unknown as InvoiceEmailDispatchDeps['invoiceService'],
     documents: { render: render as unknown as InvoiceEmailDispatchDeps['documents']['render'] },
+    renderDebitNote: async () => Buffer.from('note pdf'),
     settingsService: {
       async get<T>(code: string, _channel: string | null, schema: z.ZodType<T>): Promise<T> {
         return schema.parse(code === INVOICES_SETTING_CODES.EMAIL_DELIVERY_MODE ? 'attachment' : '');
@@ -78,6 +80,101 @@ describe('invoice e-mail attachment (FR-093)', () => {
         deps({ send: async () => ({ status: 'sent' }) }, async () => Promise.reject(new ModuleDisabledError('document_templates'))),
       ).dispatch(DETAIL.id),
     ).rejects.toBeInstanceOf(ModuleDisabledError);
+  });
+});
+
+/** Issue #3284 — `invoices.email.send_on_issue` covers the documents of a return too. */
+describe('the e-mails about a correction and a debit note', () => {
+  const NOTE = {
+    id: 'ffffffff-0000-4000-8000-000000000003',
+    orderId: DETAIL.orderId,
+    returnCaseId: 'ffffffff-0000-4000-8000-000000000004',
+    salesChannelId: DETAIL.salesChannelId,
+    number: 'NK 1/2026',
+    total: 9.6,
+    currency: 'PLN',
+  } as unknown as DebitNote;
+
+  function dispatcher(opts: { sendOnIssue: boolean; mode?: 'attachment' | 'link'; status?: string; payer?: PayerNotice }) {
+    const sent: TransactionalEmailSendInput[] = [];
+    const base = deps({ send: async (input) => (sent.push(input), { status: 'sent' }) }, async () => ({ bytes: Buffer.from('correction pdf') }));
+    const detail = { ...DETAIL, kind: 'correction', number: 'KOR 1/2026', status: opts.status ?? 'ready' } as unknown as InvoiceDetail;
+    const values: Record<string, unknown> = {
+      [INVOICES_SETTING_CODES.EMAIL_DELIVERY_MODE]: opts.mode ?? 'attachment',
+      [INVOICES_SETTING_CODES.EMAIL_SEND_ON_ISSUE]: opts.sendOnIssue,
+      [INVOICES_SETTING_CODES.STOREFRONT_BASE_URL]: 'https://shop.example',
+    };
+    return {
+      sent,
+      service: new InvoiceEmailDispatcher({
+        ...base,
+        invoiceService: { buildDetail: async () => detail } as unknown as InvoiceEmailDispatchDeps['invoiceService'],
+        settingsService: { get: async (code, _channel, schema) => schema.parse(values[code]) },
+        resolvePayerNotice: async () => opts.payer ?? null,
+      }),
+    };
+  }
+
+  it('names a correction as a correction', async () => {
+    const { service, sent } = dispatcher({ sendOnIssue: true });
+    await service.correctionIssued(DETAIL.id);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({
+      code: 'invoice_correction_issued',
+      messageId: `invoice_correction_issued:${DETAIL.id}`,
+      document: { type: 'invoice', id: DETAIL.id },
+      variables: { invoice: { number: 'KOR 1/2026', downloadUrl: `https://shop.example/orders/${DETAIL.orderId}` } },
+    });
+    expect(sent[0]!.attachments![0]!.filename).toBe('correction-KOR_1_2026.pdf');
+  });
+
+  it("tells the payer's people of a correction too, and of a debit note only the buyer", async () => {
+    const { service, sent } = dispatcher({
+      sendOnIssue: true,
+      payer: { recipients: [{ customerAccountId: 'p1', email: 'accounting@payer.example' }], orderPagePath: '/paid-orders/ORDER' },
+    });
+    await service.correctionIssued(DETAIL.id);
+    expect(sent.map((m) => [m.to, m.code, m.messageId])).toEqual([
+      ['accounting@payer.example', 'invoice_correction_issued', `invoice_correction_issued:${DETAIL.id}:payer:p1`],
+      ['buyer@example.com', 'invoice_correction_issued', `invoice_correction_issued:${DETAIL.id}`],
+    ]);
+    expect(sent[0]).toMatchObject({ variables: { invoice: { downloadUrl: 'https://shop.example/paid-orders/ORDER' } } });
+    sent.length = 0;
+    await service.debitNoteIssued(NOTE, { buyerReadsReturn: true });
+    expect(sent.map((m) => m.to)).toEqual(['buyer@example.com']);
+  });
+
+  it('waits for the number a vendor assigns', async () => {
+    const { service, sent } = dispatcher({ sendOnIssue: true, status: 'pending' });
+    await service.correctionIssued(DETAIL.id);
+    expect(sent).toEqual([]);
+  });
+
+  it('sends the debit note, with the link to its return', async () => {
+    const { service, sent } = dispatcher({ sendOnIssue: true });
+    await service.debitNoteIssued(NOTE, { buyerReadsReturn: true });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({
+      code: 'debit_note_issued',
+      messageId: `debit_note_issued:${NOTE.id}`,
+      document: { type: 'debit_note', id: NOTE.id },
+      variables: { debitNote: { number: 'NK 1/2026', total: '9.60', downloadUrl: `https://shop.example/returns/${NOTE.returnCaseId}` } },
+    });
+    expect(sent[0]!.attachments).toEqual([{ filename: 'debit-note-NK_1_2026.pdf', content: Buffer.from('note pdf'), contentType: 'application/pdf' }]);
+  });
+
+  it('sends the debit note itself, without a link, to a buyer who cannot open the return', async () => {
+    const { service, sent } = dispatcher({ sendOnIssue: true, mode: 'link' });
+    await service.debitNoteIssued(NOTE, { buyerReadsReturn: false });
+    expect(sent[0]).toMatchObject({ variables: { debitNote: { number: 'NK 1/2026', downloadUrl: '' } } });
+    expect(sent[0]!.attachments).toHaveLength(1);
+  });
+
+  it('sends neither while the setting is off', async () => {
+    const { service, sent } = dispatcher({ sendOnIssue: false });
+    await service.correctionIssued(DETAIL.id);
+    await service.debitNoteIssued(NOTE, { buyerReadsReturn: true });
+    expect(sent).toEqual([]);
   });
 });
 

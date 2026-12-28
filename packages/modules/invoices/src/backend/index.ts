@@ -76,6 +76,7 @@ import {
   createReturnRefundsLookup,
 } from './services/cross-module-context.js';
 import { INVOICE_ISSUED_DEFAULT } from './email-templates/invoice-issued.default.js';
+import { DEBIT_NOTE_ISSUED_DEFAULT, INVOICE_CORRECTION_ISSUED_DEFAULT } from './email-templates/return-documents.default.js';
 import { PROFORMA_ISSUED_DEFAULT } from './email-templates/proforma-issued.default.js';
 import { InvoiceExternalAttachment } from './entities/invoice-external-attachment.entity.js';
 import { InvoiceLine } from './entities/invoice-line.entity.js';
@@ -535,6 +536,15 @@ export function registerModule(ctx: ModuleContext): void {
     if (orderId) await ctx.cradle<InvoicesCradle>().invoices.handle.autoIssueReactor.resume(orderId);
   });
 
+  /**
+   * Issue #3284 — a correction just issued is e-mailed to the buyer, as an
+   * invoice is, when `invoices.email.send_on_issue` is on.
+   */
+  ctx.subscribe('invoice.corrected.v1', async (payload) => {
+    const { invoiceId } = payload as unknown as { invoiceId: string };
+    await ctx.cradle<InvoicesCradle>().invoices.handle.emailDispatcher.correctionIssued(invoiceId);
+  });
+
   // The clock of the waiting invoices (issue #2903): a Job Scheduler and its
   // consumer, attached in a routes body as every worker in the tree is —
   // see `workers/deferred-invoice-sweep-worker.ts`.
@@ -583,6 +593,8 @@ export function registerModule(ctx: ModuleContext): void {
     // that fails closed.
     const defaults = lazyPort<EmailDefaultsRegistryPort>(ctx, 'emailDefaultsPort');
     defaults.register('invoice_issued', INVOICE_ISSUED_DEFAULT, 'invoices');
+    defaults.register('invoice_correction_issued', INVOICE_CORRECTION_ISSUED_DEFAULT, 'invoices');
+    defaults.register('debit_note_issued', DEBIT_NOTE_ISSUED_DEFAULT, 'invoices');
     defaults.register('proforma_issued', PROFORMA_ISSUED_DEFAULT, 'invoices');
   });
 
