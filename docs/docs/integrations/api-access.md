@@ -136,8 +136,8 @@ The response preserves line order. Each line resolves to either a priced entry
 `price_unavailable`. `priceListId` is the price book that priced the line and
 `bracketStartQuantity` the starting quantity of its quantity tier — the field
 names predate price books and are kept for compatibility. A line names a
-product SKU; a variant SKU is not looked up and answers
-`sku_not_in_assortment`. Per-line misses are data, not errors — a basket always
+SKU as an order line does (see *Idempotent ordering*): a product's, or that of
+the variant for a product sold in variants. Per-line misses are data, not errors — a basket always
 gets a total answer. More than 200 lines is a `422 VALIDATION_FAILED`.
 
 Guarantee: for any `(sku, quantity)` the returned amount equals what the cart
@@ -169,6 +169,12 @@ Idempotency-Key: acme-order-1001
 - Reusing a key with a **different** payload ⇒ `409 IDEMPOTENCY_KEY_REUSED`.
 - Addresses: pass existing organization address ids, or inline
   `deliveryAddress` / `billingAddress` objects.
+- A line's `sku` is a product's SKU. For a product sold in variants send **the
+  variant's SKU**: the assortment and the availability are the product's, the
+  price is the variant's. The SKU of such a product itself is accepted when it
+  has exactly one variant, and orders that variant; with several, or none, the
+  order is refused with `422 PRODUCT_VARIANT_REQUIRED`. The SKU of a deleted
+  variant is an unknown one.
 - Per-line refusals are a whole-order `422 ORDER_INTAKE_LINES_REFUSED` whose
   `details` is the array of per-line issues (`{ path, issue, sku }`, `issue`
   `SKU_NOT_IN_ASSORTMENT` or `PRICE_UNAVAILABLE`); nothing is persisted. Until

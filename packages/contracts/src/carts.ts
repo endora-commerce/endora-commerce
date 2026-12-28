@@ -72,6 +72,13 @@ export const addCartItemRequestSchema = z.object({
 });
 export type AddCartItemRequest = z.infer<typeof addCartItemRequestSchema>;
 
+/**
+ * Issue #3558 — `POST /api/v1/cart/items/batch`: the members of a set, added together or not at all.
+ * More lines than a cart holds answer `CART_LINE_CAP_EXCEEDED`.
+ */
+export const addCartItemsRequestSchema = z.object({ lines: z.array(addCartItemRequestSchema).min(1) });
+export type AddCartItemsRequest = z.infer<typeof addCartItemsRequestSchema>;
+
 // Foundation `updateCartItemRequestSchema` previously required positive
 // quantity; feature 027 widens it to allow `0` (which deletes the line)
 // per the storefront-cart contract. The old export `updateCartItemRequest`
@@ -156,6 +163,8 @@ export const cartLineUnavailableReasonSchema = z.enum([
   'variant_required',
   /** Issue #3558 — the chosen variant was deleted. */
   'variant_unavailable',
+  /** Issue #3558 — the product is sold in variants and has none left: there is nothing to choose. */
+  'no_variants',
   /** Issue #3558 — the same on a line priced by a quote: the seller sets the variant on the quote. */
   'awaiting_seller',
 ]);

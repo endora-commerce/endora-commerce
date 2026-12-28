@@ -823,6 +823,7 @@ function STRINGS(locale: string): {
         no_price_in_customer_list: t('commerce.cart.line.unavailable.noPriceInCustomerList'),
         variant_required: t('commerce.cart.line.unavailable.variantRequired'),
         variant_unavailable: t('commerce.cart.line.unavailable.variantUnavailable'),
+        no_variants: t('commerce.cart.line.unavailable.noVariants'),
         awaiting_seller: t('commerce.cart.line.unavailable.awaitingSeller'),
       },
     },
