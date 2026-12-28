@@ -88,7 +88,7 @@ permission repairs each found in a module page.
 | Verb + Path | Audience | Purpose |
 | --- | --- | --- |
 | `GET /api/v1/storefront/inventory/display-mode` | anonymous | Which display mode the request's sales channel uses |
-| `GET /api/v1/storefront/inventory/stock/:id` | anonymous | Per-product stock with cumulative on-hand summed only over the caller's channel-bound warehouses (narrowed further by the caller's Organization warehouse allow-list when one is set); `404` for a product the caller may not see, judged at the request's channel and language (the `Accept-Language` tags heaviest `q` first, each matched against the channel's languages, else its default) |
+| `GET /api/v1/storefront/inventory/stock/:id` | anonymous | Per-product stock with cumulative on-hand summed only over the caller's channel-bound warehouses (narrowed further by the caller's Organization warehouse allow-list when one is set), and in `variants` the stock of each variant when every variant has its own; `404` for a product the caller may not see, judged at the request's channel and language (the `Accept-Language` tags heaviest `q` first, each matched against the channel's languages, else its default) |
 | `POST /api/v1/storefront/inventory/notify-when-available` | anonymous or signed-in | Subscribe an e-mail address (in the body) to a back-in-stock signal |
 | `POST /api/v1/catalog/products/:id/notify-when-available` | signed-in customer | Subscribe the customer's own e-mail address to a back-in-stock signal |
 

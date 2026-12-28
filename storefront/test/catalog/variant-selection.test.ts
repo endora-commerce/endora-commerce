@@ -87,6 +87,14 @@ describe('resolveSelection (#377)', () => {
     expect(resolveSelection({ variants: shirt.variants }, {})).toBeNull();
     expect(resolveSelection({ variantAxes: shirt.variantAxes, variants: [shirt.variants[3]!] }, {})).toBeNull();
   });
+
+  it('leaves the choice to the list when the shop offers variants that are incomplete or the same', () => {
+    const variantAxes = [axis('colour', 'red')];
+    const same = [variant({ colour: 'red' }), variant({ colour: 'red' }, { id: 'b', sku: 'b' })];
+    expect(resolveSelection({ variantAxes, variants: same }, {})).toBeNull();
+    expect(resolveSelection({ variantAxes, variants: [variant({}, { id: 'c', sku: 'c' })] }, {})).toBeNull();
+    expect(resolveSelection({ variantAxes, variants: [variant({ colour: 'red' }, { values: undefined })] }, {})).toBeNull();
+  });
 });
 
 describe('holdsOptions', () => {

@@ -45,14 +45,22 @@ export interface VariantSelection {
 const has = (variant: ProductVariant, choice: ReadonlyMap<string, string>): boolean =>
   [...choice].every(([key, value]) => variant.values?.[key] === value);
 
-/** `null` when the product has no axes to choose by: the page lists its variants instead. */
+/**
+ * `null` when the options do not lead to every variant the shop offers: the page lists them instead.
+ * A product is without axes then, or none of its variants is complete and its own, so all are offered.
+ */
 export function resolveSelection(
   product: { variants: readonly ProductVariant[]; variantAxes?: readonly ProductVariantAxis[] | undefined },
   query: SearchQuery,
 ): VariantSelection | null {
   const axes = product.variantAxes ?? [];
   const offered = product.variants.filter((variant) => variant.offered);
-  if (axes.length === 0 || offered.length === 0) return null;
+  const reached = new Set(
+    offered.flatMap(({ values }) =>
+      axes.every(({ key }) => values?.[key] !== undefined) ? [JSON.stringify(axes.map(({ key }) => values?.[key]))] : [],
+    ),
+  );
+  if (axes.length === 0 || offered.length === 0 || reached.size < offered.length) return null;
 
   const sku = typeof query.variant === 'string' ? query.variant : null;
   const named = sku === null ? null : (product.variants.find((variant) => variant.sku === sku) ?? null);
