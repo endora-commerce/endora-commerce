@@ -19,7 +19,7 @@ import {
 } from './line-groups.js';
 import { customFieldCarrySkipSchema, customFieldValuesSchema } from './custom-fields.js';
 import { fourDecimalUnitPrice } from './money-input.js';
-import { lineQuantitySchema, REQUEST_LINE_ITEMS_MAX } from './line-bounds.js';
+import { lineQuantitySchema, QUOTE_REQUEST_LINE_ITEMS_MAX } from './line-bounds.js';
 import type { AggregateCommandOptions, CustomFieldMerge } from './aggregate-ports.js';
 import type { EntityExtensionReadOptions, WithEntityExtensions } from './entity-extensions.js';
 
@@ -1133,14 +1133,23 @@ export type AdminQuoteRequestListResponse = z.infer<typeof adminQuoteRequestList
 // Customer-facing request schemas
 // ---------------------------------------------------------------------------
 
+/**
+ * The longest note a quote request write carries — its header note and each
+ * line's note. Counted in UTF-16 units, as every `z.string().max()` is.
+ */
+export const QUOTE_REQUEST_NOTE_MAX = 2000;
+
+/** Feature 043 — the longest packaging unit name a customer's quote line snapshots. */
+export const QUOTE_PACKAGING_UNIT_NAME_MAX = 160;
+
 export const createQuoteRequestLineSchema = z.object({
   productId: uuidSchema,
   variantId: uuidSchema.optional(),
   quantity: lineQuantitySchema,
   desiredUnitPrice: fourDecimalUnitPrice(z.number().finite().nonnegative()).optional(),
-  lineNote: z.string().max(2000).optional(),
+  lineNote: z.string().max(QUOTE_REQUEST_NOTE_MAX).optional(),
   /** Feature 043 — snapshot when the line was added as a packaging unit. */
-  packagingUnitName: z.string().max(160).optional(),
+  packagingUnitName: z.string().max(QUOTE_PACKAGING_UNIT_NAME_MAX).optional(),
   packagingUnitBaseQuantity: z.number().int().positive().optional(),
   /** Feature 155 (FR-026) — the catalogue unit the line is ordered in. Wins over name/base quantity. */
   packagingUnitId: uuidSchema.optional(),
@@ -1153,15 +1162,16 @@ export type CreateQuoteRequestLine = z.infer<typeof createQuoteRequestLineSchema
  * refused, and never reaches the service.
  */
 export const createQuoteRequestSchema = z.object({
-  headerNote: z.string().max(2000).optional(),
-  items: z.array(createQuoteRequestLineSchema).min(1).max(REQUEST_LINE_ITEMS_MAX),
+  headerNote: z.string().max(QUOTE_REQUEST_NOTE_MAX).optional(),
+  /** Issue #943 — up to {@link QUOTE_REQUEST_LINE_ITEMS_MAX} lines. */
+  items: z.array(createQuoteRequestLineSchema).min(1).max(QUOTE_REQUEST_LINE_ITEMS_MAX),
 });
 export type CreateQuoteRequest = z.infer<typeof createQuoteRequestSchema>;
 
 export const patchQuoteRequestSchema = z
   .object({
-    headerNote: z.string().max(2000).nullable().optional(),
-    items: z.array(createQuoteRequestLineSchema).min(1).max(REQUEST_LINE_ITEMS_MAX).optional(),
+    headerNote: z.string().max(QUOTE_REQUEST_NOTE_MAX).nullable().optional(),
+    items: z.array(createQuoteRequestLineSchema).min(1).max(QUOTE_REQUEST_LINE_ITEMS_MAX).optional(),
   })
   .strict();
 export type PatchQuoteRequest = z.infer<typeof patchQuoteRequestSchema>;
@@ -1206,7 +1216,7 @@ export const adminCreateQuoteRequestLineSchema = z.object({
    * it is refused while any line has no price.
    */
   agreedUnitPrice: fourDecimalUnitPrice(z.number().finite().nonnegative()).nullable().optional(),
-  lineNote: z.string().max(2000).optional(),
+  lineNote: z.string().max(QUOTE_REQUEST_NOTE_MAX).optional(),
   /** Spec 208 (FR-001) — the representative's description; trimmed by the service, `''` = none. */
   lineDescription: z.string().trim().max(QUOTE_LINE_DESCRIPTION_MAX).nullable().optional(),
   /** Feature 159 — the `groups[].key` this line belongs to; absent or `null` = ungrouped. */
@@ -1247,11 +1257,11 @@ export const adminCreateQuoteRequestSchema = z
      * payer, else the branch); with several payer links there is none, and the route refuses `422 RFQ_PAYER_REQUIRED`.
      */
     payerOrganizationId: uuidSchema.optional(),
-    headerNote: z.string().max(2000).optional(),
+    headerNote: z.string().max(QUOTE_REQUEST_NOTE_MAX).optional(),
     /** Feature 159 — the new quote's groups in display order; lines name them by `groupKey`. */
     groups: z.array(newLineGroupInputSchema).optional(),
-    /** In display order: each group's lines, then the ungrouped lines. */
-    items: z.array(adminCreateQuoteRequestLineSchema).min(1).max(REQUEST_LINE_ITEMS_MAX),
+    /** In display order: each group's lines, then the ungrouped lines. Issue #943 — up to 1,000. */
+    items: z.array(adminCreateQuoteRequestLineSchema).min(1).max(QUOTE_REQUEST_LINE_ITEMS_MAX),
     /**
      * Spec 208 (FR-020) — the new quote's separators; `groupKey` names one of
      * this body's `groups`. Never counted as a line.
@@ -1538,7 +1548,7 @@ export const adminPatchQuoteRequestLineSchema = z.object({
   variantId: canonicalUuidSchema.optional(),
   quantity: lineQuantitySchema,
   agreedUnitPrice: fourDecimalUnitPrice(z.number().finite().nonnegative()).nullable().optional(),
-  lineNote: z.string().max(2000).nullable().optional(),
+  lineNote: z.string().max(QUOTE_REQUEST_NOTE_MAX).nullable().optional(),
   /**
    * Spec 208 (FR-001) — the representative's description: absent keeps the
    * stored one (a split line takes its source's), `null` or `''` clears it.
@@ -1559,15 +1569,15 @@ export type AdminPatchQuoteRequestLine = z.infer<typeof adminPatchQuoteRequestLi
 
 export const adminPatchQuoteRequestSchema = z
   .object({
-    headerNote: z.string().max(2000).nullable().optional(),
+    headerNote: z.string().max(QUOTE_REQUEST_NOTE_MAX).nullable().optional(),
     /**
      * Feature 159 — the whole grouping in display order; requires `items`.
      * Absent with `items` present: every paired line keeps its group, new
      * lines are ungrouped, no group is deleted (research R-14).
      */
     groups: z.array(lineGroupInputSchema).optional(),
-    /** In display order: each group's lines, then the ungrouped lines. */
-    items: z.array(adminPatchQuoteRequestLineSchema).min(1).max(REQUEST_LINE_ITEMS_MAX).optional(),
+    /** In display order: each group's lines, then the ungrouped lines. Issue #943 — up to 1,000. */
+    items: z.array(adminPatchQuoteRequestLineSchema).min(1).max(QUOTE_REQUEST_LINE_ITEMS_MAX).optional(),
     /**
      * Spec 208 (FR-020, research R-3) — requires `items`. Present: replaces the
      * quote's separators (an `id` keeps one, a stored one left out is deleted).

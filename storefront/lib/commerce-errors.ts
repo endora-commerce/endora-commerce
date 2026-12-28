@@ -90,6 +90,8 @@ const COMMERCE_API_ERROR_KEYS = {
   'ONE_CLICK_UNAVAILABLE.setting_disabled': 'commerce.error.ONE_CLICK_UNAVAILABLE.setting_disabled',
   'ONE_CLICK_UNAVAILABLE.missing_defaults': 'commerce.error.ONE_CLICK_UNAVAILABLE.missing_defaults',
   'VALIDATION_FAILED.too_many_items': 'commerce.error.VALIDATION_FAILED.too_many_items',
+  // Issue #943 — a quote request past its size limit: shorten the notes or split the quote.
+  QUOTE_REQUEST_TOO_LARGE: 'commerce.error.QUOTE_REQUEST_TOO_LARGE',
   // A quick-order import refused before the file is read; the token names the limit it is over.
   QUICK_ORDER_IMPORT_TOO_LARGE: 'commerce.error.QUICK_ORDER_IMPORT_TOO_LARGE',
   'QUICK_ORDER_IMPORT_TOO_LARGE.file_bytes': 'commerce.error.QUICK_ORDER_IMPORT_TOO_LARGE.file_bytes',

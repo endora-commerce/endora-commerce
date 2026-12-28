@@ -349,6 +349,12 @@ export const ERROR_CODES = {
   QUICK_ORDER_IMPORT_TOO_LARGE: 'QUICK_ORDER_IMPORT_TOO_LARGE',
   QUOTE_INCOMPLETE: 'QUOTE_INCOMPLETE',
   /**
+   * 413 — issue #943: a quote request write that carries lines is past its body limit (4 MiB the
+   * customer's, 8 MiB the operator's). The sentence tells the user to shorten the notes or split
+   * the quote.
+   */
+  QUOTE_REQUEST_TOO_LARGE: 'QUOTE_REQUEST_TOO_LARGE',
+  /**
    * Issue #3558 — a line of the quote names no variant of a product sold in variants, or one that
    * was deleted. The operator's refusal (share, approve, prepare the
    * customer's basket); `details.lines` names the lines.
