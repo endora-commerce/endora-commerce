@@ -180,7 +180,7 @@ All routes are under `/api/v1/admin/product-visibility`, and exist only while th
 
 | Method and path | What it does |
 | --- | --- |
-| `GET /overview` | currencies with their designation and its status, categories, every role's effect, whether it handles quote requests (`handlesQuoteRequests`) and its warnings, product rules and their channels |
+| `GET /overview` | currencies with their designation and its status, categories, every role's effect, whether it handles quote requests (`handlesQuoteRequests`) and its warnings, product rules and their channels, each with the number of products left off and the time of the check (`leftOff`, `null` until checked) |
 | `POST /categories`, `PATCH /categories/:id`, `DELETE /categories/:id` | categories (`If-Match` on the version) |
 | `PUT /role-mappings/:roleId` | `{ "target": { "kind": "category", "categoryId": "…" } }`, `{ "target": { "kind": "unrestricted" } }` or `{ "target": null }` |
 | `PUT /designations/:currencyCode`, `DELETE /designations/:currencyCode` | designate `{ "priceListId", "salesChannelId" }`, or go back to the base book |
@@ -189,6 +189,7 @@ All routes are under `/api/v1/admin/product-visibility`, and exist only while th
 | `POST /product-rules`, `GET /product-rules/:id`, `PATCH /product-rules/:id`, `DELETE /product-rules/:id` | product rules; `GET` answers the version as `ETag`, `PATCH` takes `If-Match` |
 | `POST /website-rules/previews`, `GET /website-rules/previews/:id`, `POST /website-rules/previews/:id/confirm` | preview, poll and confirm an attach or a change |
 | `DELETE /website-rules/attachments/:salesChannelId` | detach a rule from a channel |
+| `GET /website-rules/attachments/:salesChannelId/left-off` | the products the rule could not add to the channel, a page at a time (`page`, `pageSize`) |
 
 ## Website rules {#website-rules}
 
@@ -255,8 +256,14 @@ On a governed channel the rule is the only writer of product membership:
 - Deleting a channel whose products would fall back to a governed default channel is refused with
   `422 ENTITY_WOULD_HAVE_ZERO_CHANNELS`.
 - A product that meets the rule stays off the channel while its URL key is another product's there. The
-  rule adds the others and writes a warning to the server's log with the number left off and the first
-  few. Give the product its own key on that channel, which is possible before it is added, and the rule
+  rule adds the others. The channel on the *Website rules* page then says how many products were left
+  off, and opens a list of them with the key, the other product and a link to where the key is changed (a former
+  address is deleted under *Redirects* of the product it belonged to). A product an overlay module's
+  own check keeps off the channel is counted too, and the list says that it is not about the key;
+  a product you are not allowed to see is counted but not named. It also says when all products were
+  last checked, or "not checked yet" until the first check after an upgrade, a new or changed rule, or
+  the module being switched on again. The server's log gets a warning with
+  the number and the first few. Give the product its own key on that channel, which is possible before it is added, and the rule
   adds it. If the other product's key is changed instead, the hourly check adds the one left off.
 
 Membership changes made by a rule are recorded in the membership audit with the source

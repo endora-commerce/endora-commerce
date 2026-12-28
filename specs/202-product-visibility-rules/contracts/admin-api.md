@@ -33,6 +33,7 @@ mapped or fail-closed role holding `audit_log:read` (FR-086).
 | GET | `/website-rules/previews/:id` | `{ status, counts: { [channelId]: { join, leave } }, expiresAt }` |
 | POST | `/website-rules/previews/:id/confirm` | applies (attach / change Command); 409 `WEBSITE_RULE_PREVIEW_STALE` (expired, rule version moved, or a channel got another rule); 409 `CHANNEL_ALREADY_GOVERNED` (FR-051) |
 | DELETE | `/website-rules/attachments/:salesChannelId` | detach (FR-058) |
+| GET | `/website-rules/attachments/:salesChannelId/left-off` | products the rule could not add to the channel (issue #3495); `product_visibility:read` |
 
 ## 2. Catalog admin changes (`catalog`, Phases 5a – 5c)
 

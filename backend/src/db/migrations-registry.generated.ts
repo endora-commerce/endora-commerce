@@ -479,6 +479,7 @@ import { Migration20261125T131915ProductVisibilityRulesVisibilityConfiguration }
 import { Migration20261125T131918ProductVisibilityRulesCataloguePriceFlagsAndWebsiteRule } from '@endora-commerce/mod-product-visibility-rules/migrations';
 import { Migration20261130T111117ProductVisibilityRulesAdmittedChannelStatus } from '@endora-commerce/mod-product-visibility-rules/migrations';
 import { Migration20261211T133311ProductVisibilityRulesWebsiteRulePassEpochs } from '@endora-commerce/mod-product-visibility-rules/migrations';
+import { Migration20261228T081119ProductVisibilityRulesWebsiteRuleLeftOffs } from '@endora-commerce/mod-product-visibility-rules/migrations';
 
 // ── projects ────────────────────────────────────────────────────────────────
 import { Migration20261026T144350ProjectsInit } from '@endora-commerce/mod-projects/migrations';
@@ -1059,6 +1060,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('product_visibility_rules', Migration20261125T131918ProductVisibilityRulesCataloguePriceFlagsAndWebsiteRule),
   migration('product_visibility_rules', Migration20261130T111117ProductVisibilityRulesAdmittedChannelStatus),
   migration('product_visibility_rules', Migration20261211T133311ProductVisibilityRulesWebsiteRulePassEpochs),
+  migration('product_visibility_rules', Migration20261228T081119ProductVisibilityRulesWebsiteRuleLeftOffs),
 
   // ── projects ────────────────────────────────────────────────────────────────
   migration('projects', Migration20261026T144350ProjectsInit),
