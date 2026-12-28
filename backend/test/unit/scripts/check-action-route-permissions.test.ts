@@ -183,6 +183,47 @@ describe('check-action-route-permissions — what "agrees" means', () => {
     expect(result.findings[0]?.enforced).toBe('any of [customers:read, customers:manage]');
   });
 
+  // Issue #3451 — an action offered to any one of several codes is offered to
+  // an operator holding only one of them, so each code must open the route alone.
+  it('accepts a list of codes when every one of them alone passes the gate', () => {
+    const result = analyse({
+      sources: sources(
+        "app.get('/api/v1/admin/quote-requests', { preHandler: requireAdminAny(['rfqs:read', 'rfqs:handle', 'rfqs:manage']) }, handler);",
+        'modules/quote_requests/routes.admin.ts',
+      ),
+      actions: [
+        action({
+          moduleId: 'quote_requests',
+          actionId: 'open-rfq-inbox',
+          targetRoute: '/quote-requests',
+          requiredPermission: ['rfqs:read', 'rfqs:handle'],
+        }),
+      ],
+    }, {});
+    expect(result.findings).toEqual([]);
+  });
+
+  it('refuses a list of codes when one of them alone does not pass the gate', () => {
+    const result = analyse({
+      sources: sources(
+        "app.get('/api/v1/admin/quote-requests', { preHandler: requireAdminAny(['rfqs:read', 'rfqs:handle']) }, handler);",
+        'modules/quote_requests/routes.admin.ts',
+      ),
+      actions: [
+        action({
+          moduleId: 'quote_requests',
+          actionId: 'open-rfq-inbox',
+          targetRoute: '/quote-requests',
+          requiredPermission: ['rfqs:read', 'catalog:read'],
+        }),
+      ],
+    }, {});
+    expect(result.findings).toHaveLength(1);
+    expect(result.findings[0]?.kind).toBe('mismatched');
+    expect(result.findings[0]?.declared).toBe('rfqs:read, catalog:read');
+    expect(result.findings[0]?.enforced).toBe('any of [rfqs:read, rfqs:handle]');
+  });
+
   it('treats two guards on one route as a conjunction no single code satisfies', () => {
     expect(isSufficient('product_feeds:read', [['product_feeds:read'], ['catalog:read']])).toBe(false);
     expect(isSufficient('product_feeds:read', [['product_feeds:read']])).toBe(true);
