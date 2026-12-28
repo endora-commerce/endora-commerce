@@ -57,7 +57,7 @@ import type {
   ShippingEmailRendererPort,
   TransactionalEmailSender,
 } from '@endora-commerce/contracts';
-import { createProductTypeRateReader, ERROR_CODES } from '@endora-commerce/contracts';
+import { createProductTypeRateReader, ERROR_CODES, storefrontPagePathFor } from '@endora-commerce/contracts';
 import { createMinOrderValueValidator } from './services/min-order-value-write-validator.js';
 /**
  * Two owners' own published interfaces, each on that owner's `./ports` subpath
@@ -96,11 +96,12 @@ import {
   lazyEntityExtensionReads,
   lazyPort,
   type EntityExtensionReads,
+  createStorefrontAddressResolver,
   deferRequireAdmin,
 } from '@endora-commerce/platform/kernel';
 import type { OrganizationReadPort } from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
-import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
+import type { SalesChannelResolutionPort, SettingsReadPort } from '@endora-commerce/platform/kernel';
 import type { OrderPaymentStatusApplyPort } from '../ports/index.js';
 import { commerceModule, type OrdersModuleOptions } from './plugin.js';
 import { OrderCustomFieldCarryReceiver } from './services/order-custom-field-carry-receiver.js';
@@ -207,6 +208,7 @@ export interface OrdersCradle {
   readonly commandBus: CommandBus;
   readonly auditLogService: AuditPort;
   readonly settingsReadPort: SettingsReadPort;
+  readonly storefrontBaseUrl: string;
   /**
    * The platform Redis connection, **not** `moduleQueueRedis`.
    *
@@ -429,6 +431,27 @@ export function registerModule(ctx: ModuleContext): void {
         }
       : null;
 
+  /** The order's page in the shop it was placed in; `null` when the address cannot be read. */
+  const orderPageUrl = async (orderId: string, channelId: string | null, language: string): Promise<string | null> => {
+    try {
+      const [base, channel] = await Promise.all([
+        createStorefrontAddressResolver(
+          (id) => cradle().settingsReadPort.get('sales_channels.storefront_url', id, z.string()),
+          cradle().storefrontBaseUrl,
+        )(channelId),
+        channelId
+          ? lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort').getById(channelId)
+          : null,
+      ]);
+      const path = `/orders/${encodeURIComponent(orderId)}`;
+      return `${base.replace(/\/$/, '')}${storefrontPagePathFor({ path, channel, requestedLanguage: language })}`;
+    } catch (error) {
+      // The e-mail goes out without the link rather than not at all.
+      ctx.log.warn({ err: error, orderId }, 'the address of the order page could not be read');
+      return null;
+    }
+  };
+
   const confirmationRenderers = (): OrderConfirmationRenderers => ({
     payment: effectiveState.isPresent('payments')
       ? lazyPort<PaymentEmailRendererPort>(ctx, 'paymentEmailRendererPort')
@@ -637,6 +660,18 @@ export function registerModule(ctx: ModuleContext): void {
                 params,
                 options,
               ),
+            // Issue #3670 — under the first lines of a long order: how many more there are, and the
+            // order's page in its own shop.
+            translatePlural: (key, count, language, params, options) =>
+              lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translatePlural(
+                'orders',
+                key,
+                count,
+                language,
+                params,
+                options,
+              ),
+            orderPageUrl,
             // Ports, every one of them read lazily: this registration is a
             // singleton and a gate may not be frozen inside one.
             cartWritePort: lazyPort<CartWritePort>(ctx, 'cartWritePort'),

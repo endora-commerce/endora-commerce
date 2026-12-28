@@ -28,6 +28,8 @@ const CASE_VALUE_FIELDS = [
   'returnAddress',
   'resolutionNote',
   'alternativeConsentNote',
+  'withdrawalReceivedNote',
+  'reimbursementExcludedReason',
   'note',
   'reason',
   'body',

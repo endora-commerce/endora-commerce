@@ -10,6 +10,20 @@ import { ReturnCaseItem } from '../entities/return-case-item.entity.js';
 import { ReturnWithdrawalStatement } from '../entities/return-withdrawal-statement.entity.js';
 import type { RefundStatementErasure } from './refund-statement-erasure.js';
 
+/** What the erasure of an account clears on its cases, as its audit entry names it. */
+export const ERASED_FIELDS = [
+  'contact',
+  'returnAddress',
+  'deductionReason',
+  'consumerName',
+  'confirmationEmail',
+  'refundAccountNumber',
+  'refundMethodConsentNote',
+  'withdrawalReceivedNote',
+  'reimbursementExcludedReason',
+  'alternativeConsentNote',
+] as const;
+
 /**
  * Erasing a customer's personal data from their return cases
  * (`specs/180-off-platform-complaints/` FR-B43, D-8, research R-15).
@@ -223,10 +237,13 @@ export function eraseReturnPersonalDataCommand(
           {
             contact: null,
             returnAddress: null,
-            // Issue #905 — when and how the consumer consented stays; the account and the operator's words go.
+            personalDataErasedAt: at,
+            // Issue #905 — the account, and what an operator wrote freely; the dates, who and what was agreed stay.
             refundAccountNumber: null,
             refundMethodConsentNote: null,
-            personalDataErasedAt: at,
+            withdrawalReceivedNote: null,
+            reimbursementExcludedReason: null,
+            alternativeConsentNote: null,
           },
         );
         await em.nativeUpdate(ReturnCaseItem, { returnCaseId: { $in: caseIds }, deductionReason: { $ne: null } }, { deductionReason: null });
@@ -243,7 +260,7 @@ export function eraseReturnPersonalDataCommand(
       return {
         result: caseIds.length,
         before: null,
-        after: { caseCount: caseIds.length, attachmentCount: fileIds.length, fields: ['contact', 'returnAddress', 'deductionReason', 'consumerName', 'confirmationEmail', 'refundAccountNumber', 'refundMethodConsentNote'] },
+        after: { caseCount: caseIds.length, attachmentCount: fileIds.length, fields: [...ERASED_FIELDS] },
       };
     },
   };

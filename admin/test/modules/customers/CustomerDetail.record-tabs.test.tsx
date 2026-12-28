@@ -276,7 +276,7 @@ describe('CustomerDetail — the customer.detail.tabs zone (spec 197 WP-6)', () 
     renderDetail();
     await strip();
     await waitFor(() => expect(screen.getByRole('tab', { name: 'Credit, open invoices: 3' })).toBeInTheDocument());
-    expect(tabNames()).toEqual([T('detail.tabs.profile'), 'Loyalty', 'Credit 3', T('detail.tabs.activity')]);
+    expect(tabNames()).toEqual([T('detail.tabs.profile'), 'Loyalty', 'Credit 3', T('detail.tabs.activity'), T('detail.tabs.history')]);
     expect(counter).toHaveBeenCalledWith(
       { customerId: CUSTOMER_ID, saveSession: { sessionId: expect.any(String) } },
       expect.any(AbortSignal),
@@ -375,7 +375,7 @@ describe('CustomerDetail — the customer.detail.tabs zone (spec 197 WP-6)', () 
     renderDetail({ query: 'tab=test_probe.loyalty', ...hidden });
     await strip();
     expect(selected().textContent).toBe(T('detail.tabs.profile'));
-    expect(tabNames()).toEqual([T('detail.tabs.profile'), T('detail.tabs.activity')]);
+    expect(tabNames()).toEqual([T('detail.tabs.profile'), T('detail.tabs.activity'), T('detail.tabs.history')]);
     expect(search().get('tab')).toBe('test_probe.loyalty');
     expect(countModule).not.toHaveBeenCalled();
     expect(counter).not.toHaveBeenCalled();
@@ -385,7 +385,7 @@ describe('CustomerDetail — the customer.detail.tabs zone (spec 197 WP-6)', () 
   it('draws the host’s own strip unchanged when nobody contributes', async () => {
     renderDetail({ registry: [] });
     await strip();
-    expect(tabNames()).toEqual([T('detail.tabs.profile'), T('detail.tabs.activity')]);
+    expect(tabNames()).toEqual([T('detail.tabs.profile'), T('detail.tabs.activity'), T('detail.tabs.history')]);
     expect(selected().textContent).toBe(T('detail.tabs.profile'));
   });
 

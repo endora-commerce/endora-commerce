@@ -218,12 +218,6 @@ export interface ImportExportAdapter {
     header: string[];
     rows: string[][];
     omittedNotVisible?: number;
-    /**
-     * Spec 216 (coordinator ruling 2026-12-23) — this file starts with a UTF-8 byte order mark: the
-     * products export asks for one only when SEO columns were asked for, so a caller that asks for
-     * nothing new gets today's bytes.
-     */
-    byteOrderMark?: true;
   }>;
   /**
    * The adapter writes its cells with a spreadsheet guard of its own grammar, which its import
@@ -231,13 +225,6 @@ export interface ImportExportAdapter {
    * every other adapter's cells take the shared `csvCell` guard.
    */
   guardsOwnCells?: true;
-  /**
-   * Spec 216 (research R-10) — every export file of this adapter starts with a UTF-8 byte order
-   * mark, so a spreadsheet opens it as UTF-8 (`parseCsv` strips one on import). For an entity with
-   * no existing callers (the SEO sheet); the products export asks per file (`exportTable`'s
-   * `byteOrderMark`).
-   */
-  exportByteOrderMark?: true;
   /**
    * Feature 174 (FR-048) — an import of this entity needs an import profile
    * (`422 IMPORT_PROFILE_REQUIRED` without one).

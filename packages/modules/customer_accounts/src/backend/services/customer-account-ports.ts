@@ -394,7 +394,8 @@ function dueForAnonymization(cutoff: Date): WorkRows {
     from:
       'from "customer_accounts" where ("deleted_at" is not null and "deleted_at" < ? and "anonymized_at" is null)' +
       ` or ("anonymized_at" is not null and ("block_reason" is not null or "custom_field_values" <> '{}'::jsonb` +
-      ` or "preferred_language" is not null))`,
+      ` or "preferred_language" is not null` +
+      ` or exists (select 1 from "customer_account_value_changes" v where v."customer_account_id" = "customer_accounts"."id")))`,
     params: [cutoff],
   };
 }
