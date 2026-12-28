@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { Organization } from '../entities/organization.entity.js';
-import { RECORD_VALUE_LIST_MAX, RECORD_VALUE_TEXT_MAX } from '@endora-commerce/platform/kernel';
 import {
   organizationValues,
   recordOrganizationValueChange,
 } from './organization-value-store.js';
+
+/** The platform's limits of a kept value (`changedRecordValues`). */
+const RECORD_VALUE_TEXT_MAX = 500;
+const RECORD_VALUE_LIST_MAX = 50;
 
 /** Issue #1031 — what a row of the Organization's value store keeps of one write. */
 
