@@ -1309,3 +1309,116 @@ describe('209 — admin shapes of quote-led mode (admin-api.md §2–§3, data-m
     });
   });
 });
+
+describe('224 — stalled opportunities (PR 1)', () => {
+  const status = { code: 'offer_sent', defaultName: 'Offer sent', kind: 'open' as const };
+
+  it('status create/update: accepts an idle threshold of 1 … 365 days or null; refuses 0, 366, 1.5 and a string', () => {
+    for (const days of [1, 365, null]) {
+      accepts(crm.CreateOpportunityStatusRequestSchema, { ...status, stallThresholdDays: days });
+      accepts(crm.UpdateOpportunityStatusRequestSchema, { stallThresholdDays: days });
+    }
+    for (const days of [0, 366, 1.5, '7']) {
+      rejects(crm.CreateOpportunityStatusRequestSchema, { ...status, stallThresholdDays: days });
+      rejects(crm.UpdateOpportunityStatusRequestSchema, { stallThresholdDays: days });
+    }
+  });
+
+  it('status create/update: accepts a win probability of 0 … 100 or null; refuses -1, 101 and 50.5', () => {
+    for (const probability of [0, 100, null]) {
+      accepts(crm.CreateOpportunityStatusRequestSchema, { ...status, winProbability: probability });
+      accepts(crm.UpdateOpportunityStatusRequestSchema, { winProbability: probability });
+    }
+    for (const probability of [-1, 101, 50.5]) {
+      rejects(crm.CreateOpportunityStatusRequestSchema, { ...status, winProbability: probability });
+      rejects(crm.UpdateOpportunityStatusRequestSchema, { winProbability: probability });
+    }
+  });
+
+  it('workflow status: parses with and without the threshold, its moment and the probability', () => {
+    const base = { ...status, name: {}, isInitial: false, weight: 100, color: '#64748b', inUseCount: 0 };
+    accepts(crm.OpportunityWorkflowStatusSchema, base);
+    const parsed = crm.OpportunityWorkflowStatusSchema.parse({
+      ...base,
+      stallThresholdDays: 7,
+      stallThresholdSetAt: '2026-12-27T10:00:00.000Z',
+      winProbability: 40,
+    });
+    expect(parsed.stallThresholdDays).toBe(7);
+    expect(parsed.winProbability).toBe(40);
+    accepts(crm.OpportunityWorkflowStatusSchema, {
+      ...base,
+      stallThresholdDays: null,
+      stallThresholdSetAt: null,
+      winProbability: null,
+    });
+  });
+
+  const summary = {
+    id: UUID_A,
+    number: 'OPP-1',
+    title: 'Acme',
+    organization: { id: UUID_B, name: 'Acme' },
+    status: { code: 'offer_sent', name: 'Offer sent', color: '#64748b', kind: 'open' },
+    assignee: null,
+    value: null,
+    valueMode: 'manual',
+    currency: 'PLN',
+    salesChannelId: null,
+    expectedCloseDate: null,
+    tags: [],
+    closedAt: null,
+    closedKind: null,
+    createdAt: '2026-12-01T10:00:00.000Z',
+    updatedAt: '2026-12-01T10:00:00.000Z',
+  };
+
+  it('summary: parses with and without the stall and overdue marks', () => {
+    accepts(crm.OpportunitySummarySchema, summary);
+    const parsed = crm.OpportunitySummarySchema.parse({
+      ...summary,
+      stall: {
+        enteredAt: '2026-12-01T10:00:00.000Z',
+        thresholdDays: 7,
+        stalledSince: '2026-12-08T10:00:00.000Z',
+      },
+      overdue: true,
+    });
+    expect(parsed.stall?.thresholdDays).toBe(7);
+    expect(parsed.overdue).toBe(true);
+    rejects(crm.OpportunitySummarySchema, { ...summary, overdue: false });
+    rejects(crm.OpportunitySummarySchema, {
+      ...summary,
+      stall: { enteredAt: summary.createdAt, thresholdDays: 0, stalledSince: summary.createdAt },
+    });
+  });
+
+  it('list and board queries: stalled / overdue parse to booleans; anything else is refused', () => {
+    for (const schema of [crm.OpportunityListQuerySchema, crm.OpportunityBoardQuerySchema]) {
+      const on = schema.parse({ stalled: 'true', overdue: 'true' });
+      expect(on.stalled).toBe(true);
+      expect(on.overdue).toBe(true);
+      const off = schema.parse({ stalled: 'false', overdue: 'false' });
+      expect(off.stalled).toBe(false);
+      expect(off.overdue).toBe(false);
+      const absent = schema.parse({});
+      expect(absent.stalled).toBeUndefined();
+      expect(absent.overdue).toBeUndefined();
+      rejects(schema, { stalled: 'yes' });
+      rejects(schema, { overdue: '1' });
+    }
+  });
+
+  it('board column: parses with and without stalledCount; refuses a negative one', () => {
+    const column = {
+      status: summary.status,
+      count: 1,
+      valueTotals: [],
+      items: [summary],
+      hasMore: false,
+    };
+    accepts(crm.OpportunityBoardColumnSchema, column);
+    expect(crm.OpportunityBoardColumnSchema.parse({ ...column, stalledCount: 3 }).stalledCount).toBe(3);
+    rejects(crm.OpportunityBoardColumnSchema, { ...column, stalledCount: -1 });
+  });
+});

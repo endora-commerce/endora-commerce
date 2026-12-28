@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react';
-import { randomUUID } from 'node:crypto';
 import { cookies } from 'next/headers';
 import type { ReturnFormConfig } from '@endora-commerce/contracts';
 import { listMyOrders } from '../../../../lib/api/orders';
@@ -10,7 +9,7 @@ import { listAddresses, type AddressSummary } from '../../../../lib/api/organiza
 import { RETURN_FORM_LIMITS } from '../../../../lib/returns/attachments';
 import {
   RETURNS_ATTEMPT_COOKIE,
-  decodeReturnsAttempt,
+  attemptFor,
   keptOf,
   type ReturnsAttempt,
 } from '../../../../lib/returns/returnForm';
@@ -29,6 +28,7 @@ import {
   parseReturnKind,
   returnFormHref,
   returnFormModel,
+  submissionKeyFor,
   type ReturnKind,
 } from '../../../../lib/returns/returnForm';
 import { withdrawalHref } from '../../../../lib/returns/withdrawal';
@@ -36,6 +36,7 @@ import { ReturnFormLines } from '../../../../components/returns/ReturnFormLines'
 import type { Metadata } from 'next';
 import { localeRedirect } from '../../../../lib/i18n/navigation';
 import { LocalizedForm, LocalizedLink } from '../../../../lib/i18n/localized-link';
+import { formatDay } from '../../../../lib/i18n/moment';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
@@ -60,7 +61,7 @@ export default async function NewReturnPage({
 }: {
   searchParams: Promise<{ orderId?: string; kind?: string; origin?: string; error?: string }>;
 }): Promise<ReactNode> {
-  const [params, { locale, ctx }] = await Promise.all([searchParams, getServerContext()]);
+  const [params, { locale, ctx, timeZone }] = await Promise.all([searchParams, getServerContext()]);
   const { orderId, kind: kindParam } = params;
   const session = await getSessionCookie();
   // D-14 — back to the very page asked for, query included (a CMS link to the no-order form).
@@ -90,7 +91,13 @@ export default async function NewReturnPage({
 
   // 180 §C1 — the toggles, the clauses, the limits. Unreadable: the form as before.
   const config = await formConfig(session, orderId ? { kind: parseReturnKind(kindParam), orderId } : {}, ctx);
-  const attempt = await readAttempt();
+  const formAddress =
+    params.origin === 'elsewhere' && !orderId
+      ? '/returns/new?origin=elsewhere'
+      : orderId
+        ? returnFormHref(orderId, parseReturnKind(kindParam))
+        : '/returns/new';
+  const attempt = await readAttempt(formAddress, params.error !== undefined);
   // The codes travel in the attempt cookie; the address says only that there was a refusal
   // (`refused`, read as the generic failure without the cookie) or `too_large` (D-9).
   const errors = attempt && attempt.errors.length > 0 ? attempt.errors : params.error ? [params.error] : [];
@@ -153,7 +160,7 @@ export default async function NewReturnPage({
             {orders.map((o) => (
               <li key={o.id}>
                 <LocalizedLink href={`/returns/new?orderId=${encodeURIComponent(o.id)}`} className="b2b-account__link b2b-account__link--standalone">
-                  {o.businessId} — {new Date(o.placedAt).toLocaleDateString(locale)}
+                  {o.businessId} — {formatDay(o.placedAt, locale, timeZone)}
                 </LocalizedLink>
               </li>
             ))}
@@ -239,7 +246,7 @@ export default async function NewReturnPage({
       <LocalizedForm method="post" action="/returns/submit" encType="multipart/form-data" noValidate className="b2b-auth__form">
         <input type="hidden" name="orderId" value={orderId} />
         <input type="hidden" name="kind" value={kind} />
-        <input type="hidden" name="submissionKey" value={randomUUID()} />
+        <input type="hidden" name="submissionKey" value={submissionKeyFor(attempt)} />
         <ReturnFormLines lines={model.lines} reasons={reasons} locale={locale} />
 
         <div className="b2b-auth__field">
@@ -307,9 +314,9 @@ async function formConfig(
   }
 }
 
-async function readAttempt(): Promise<ReturnsAttempt | null> {
+async function readAttempt(form: string, returned: boolean): Promise<ReturnsAttempt | null> {
   try {
-    return decodeReturnsAttempt((await cookies()).get(RETURNS_ATTEMPT_COOKIE)?.value);
+    return attemptFor((await cookies()).get(RETURNS_ATTEMPT_COOKIE)?.value, form, returned);
   } catch {
     return null;
   }

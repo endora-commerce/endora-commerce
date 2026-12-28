@@ -52,14 +52,9 @@ import type { CustomerAdminQueryService } from './services/customer-admin-query-
 import type { CustomerOrgAssignmentService } from './services/customer-org-assignment-service.js';
 import type { CustomerDeletionService } from './services/customer-deletion-service.js';
 import type { CustomerPresenceService } from './services/customer-presence-service.js';
-import type { AddressBookRetirementService } from './services/address-book-retirement-service.js';
 import type { ChannelUrlFacts, CustomerPasswordResetPort } from '@endora-commerce/contracts';
 import { accountMessageLanguage, storefrontPagePathFor } from '@endora-commerce/contracts';
-import {
-  serializeCustomerAddress,
-  serializeOrganizationAddress,
-} from './serializers.js';
-import { addressBookRetired } from './address-book-retired.js';
+import { serializeOrganizationAddress } from './serializers.js';
 import { sendAdminPasswordResetEmail } from './services/admin-password-reset-email.js';
 
 const ADMIN_SHADOW_COOKIE = 'admin_shadow_session';
@@ -189,8 +184,6 @@ export interface CustomersAdminDeps {
    * customer's one book (`specs/173-b2c-address-book-merge/` OD-1).
    */
   organizationAddresses: Pick<AddressReadPort, 'listForOrganization'>;
-  /** The personal-book rows the release-1 retirement job refused (OD-6). */
-  addressBookRetirement: Pick<AddressBookRetirementService, 'listRefused'>;
   cartQueryService: CartQueryPort;
   /**
    * `orders`' published list (feature 075), where this surface used to hold
@@ -253,8 +246,7 @@ export async function registerCustomersAdminRoutes(
   const customFieldValues = deps.customFieldValues;
 
   /**
-   * The guard chain of every `/api/v1/admin/customers/:id…` route but the
-   * retired address write, which answers `410` whatever the id (below): the
+   * The guard chain of every `/api/v1/admin/customers/:id…` route: the
    * permission first, so an anonymous caller still gets 401 and a caller
    * without the code still gets 403 whether or not the customer exists, then
    * the shape of the id. An id that is not a UUID names no customer and answers
@@ -602,12 +594,11 @@ export async function registerCustomersAdminRoutes(
 
   // ── Addresses (US5) ─────────────────────────────────────────────────────
   //
-  // `specs/173-b2c-address-book-merge/` release 1 (OD-6): the card is
-  // read-only. It lists the customer's Organization book — the one book they
-  // order from — and, under `personal`, only the personal-book rows the
-  // retirement job refused, each with its reason. Adding a personal address is
-  // retired (OD-5, OD-8). Admin editing of Organization addresses is a separate
-  // follow-up.
+  // `specs/173-b2c-address-book-merge/` (OD-6): the card is read-only. It lists
+  // the customer's Organization book — the one book they order from. Release 2
+  // removed the personal address book, and with it the `personal` list and the
+  // retired `POST`, which now answers the platform's ordinary `404`. Admin
+  // editing of Organization addresses is on the Organization's own page.
 
   app.get<{ Params: { id: string } }>(
     '/api/v1/admin/customers/:id/addresses',
@@ -622,29 +613,8 @@ export async function registerCustomersAdminRoutes(
       if (customer === null) {
         throw new HttpError(404, ERROR_CODES.CUSTOMER_NOT_FOUND, 'Customer not found.');
       }
-      const [organization, refused] = await Promise.all([
-        deps.organizationAddresses.listForOrganization(customer.organizationId),
-        deps.addressBookRetirement.listRefused(customer.id),
-      ]);
-      return {
-        data: {
-          personal: refused.map(serializeCustomerAddress),
-          organization: organization.map(serializeOrganizationAddress),
-        },
-      };
-    },
-  );
-
-  app.post<{ Params: { id: string } }>(
-    '/api/v1/admin/customers/:id/addresses',
-    // Retired (`specs/173-b2c-address-book-merge/` FR-005): `410
-    // CUSTOMER_ADDRESS_BOOK_RETIRED` to every caller holding the permission,
-    // whatever the id — an existing customer, an unknown one or a malformed
-    // id alike — so neither the id-shape guard nor the existence check runs.
-    { preHandler: requireAdmin('customers:manage') },
-    async (request) => {
-      await resolveModerationActor(request);
-      return addressBookRetired();
+      const organization = await deps.organizationAddresses.listForOrganization(customer.organizationId);
+      return { data: { organization: organization.map(serializeOrganizationAddress) } };
     },
   );
 

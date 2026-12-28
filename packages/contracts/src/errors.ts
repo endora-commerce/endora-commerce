@@ -47,6 +47,8 @@ export const ERROR_CODES = {
   // `'price'` occurrences in `catalog-query.service.ts` are an attribute
   // *value type*, so the message would read as though an operator could switch
   // price filtering on in the attribute editor.
+  /** 503 with `Retry-After` — a product listing, or its filter counts, needed more than 5 seconds in the database. Not an empty list. */
+  CATALOG_LISTING_TIMED_OUT: 'CATALOG_LISTING_TIMED_OUT',
   PRICE_ORDERING_UNAVAILABLE: 'PRICE_ORDERING_UNAVAILABLE',
   PRICE_RANGE_INVALID: 'PRICE_RANGE_INVALID',
   PRODUCT_ARCHIVED: 'PRODUCT_ARCHIVED',
@@ -454,12 +456,6 @@ export const ERROR_CODES = {
   REGISTRATION_REQUIRES_ORGANIZATION: 'REGISTRATION_REQUIRES_ORGANIZATION',
   ACCOUNT_BLOCKED: 'ACCOUNT_BLOCKED',
   CUSTOMER_NOT_FOUND: 'CUSTOMER_NOT_FOUND',
-  /**
-   * `specs/173-b2c-address-book-merge/` release 1 (OD-8): every former
-   * personal-address-book endpoint answers `410 Gone` with this code. The one
-   * address book is the customer's Organization's. Removed in release 2.
-   */
-  CUSTOMER_ADDRESS_BOOK_RETIRED: 'CUSTOMER_ADDRESS_BOOK_RETIRED',
   CUSTOMER_ALREADY_DELETED: 'CUSTOMER_ALREADY_DELETED',
   CUSTOMER_NOT_DELETED: 'CUSTOMER_NOT_DELETED',
   CUSTOMER_RESTORE_WINDOW_ELAPSED: 'CUSTOMER_RESTORE_WINDOW_ELAPSED',
@@ -627,6 +623,11 @@ export const ERROR_CODES = {
   // invoiced has no sale left to document (issue #417, owner ruling of
   // 2026-10-24), so issuance refuses it.
   INVOICE_ORDER_REFUNDED: 'INVOICE_ORDER_REFUNDED',
+  // Invoices — a proforma asked for an order that has one, or that is cancelled (issue #3448).
+  /** 409 — the order's proforma is issued already (`details.number`). */
+  PROFORMA_ALREADY_ISSUED: 'PROFORMA_ALREADY_ISSUED',
+  /** 409 — a cancelled order gets no request for payment. */
+  PROFORMA_ORDER_CANCELLED: 'PROFORMA_ORDER_CANCELLED',
   // Invoices — the first VAT invoice of an order one of whose returns is being
   // settled waits until that settlement is finished (issue #2903): what it
   // refunded is not known before. `details.reference` names the return.
@@ -692,6 +693,21 @@ export const ERROR_CODES = {
    * new withdrawal needs a new key. `details.returnCaseId` is the cancelled one.
    */
   RETURN_WITHDRAWAL_CANCELLED: 'RETURN_WITHDRAWAL_CANCELLED',
+  /**
+   * `422` (issue #905) — the submission id was used already, for other content, another order or
+   * another case. The confirmation needs an id of its own.
+   */
+  RETURN_WITHDRAWAL_SUBMISSION_ID_USED: 'RETURN_WITHDRAWAL_SUBMISSION_ID_USED',
+  /**
+   * `403` (issue #905) — a consumer's withdrawal statement, or its cancellation, sent from a
+   * support session: only the consumer makes either.
+   */
+  RETURN_WITHDRAWAL_CUSTOMER_ONLY: 'RETURN_WITHDRAWAL_CUSTOMER_ONLY',
+  /**
+   * `429` (issue #905) — the account confirmed too many withdrawals within the hour.
+   * `details.minutes`, and the `Retry-After` header in seconds, say when to try again.
+   */
+  RETURN_WITHDRAWAL_RATE_LIMITED: 'RETURN_WITHDRAWAL_RATE_LIMITED',
   // Saved list views (#312, the rules of `specs/147-saved-views/` FR-022) — an
   // admin already holds a view on the return list whose name differs only by
   // case or surrounding spaces.
@@ -759,8 +775,18 @@ export const ERROR_CODES = {
    * invoice was issued (`corrected`), or `invoices` is switched off
    * (`invoices_off`). That it was made: no refund of the case is waiting for an
    * answer (`none_unconfirmed`), or its date is in the future (`future_date`).
+   * On a case that has ended (issue #3419) also: it has not (`case_open`), the
+   * date is before the refund was asked for (`before_request`), or it was stated
+   * already (`already_stated`, with `statedBy` and `statedOn`).
    */
   RETURN_REFUND_STATEMENT_REFUSED: 'RETURN_REFUND_STATEMENT_REFUSED',
+  /**
+   * Issue #3412 — the settlement cannot be finished without its corrective
+   * invoice, or no document can replace the correction. `details.code`:
+   * `not_started`, `correction_possible`, `money_not_moved`, `future_date` or
+   * `not_to_issue`.
+   */
+  RETURN_CORRECTION_WAIVER_REFUSED: 'RETURN_CORRECTION_WAIVER_REFUSED',
   /**
    * 422 — issue #3395: the request expects a refund to pay out another amount
    * than the customer has paid of the return's value. The rest of it lowers what
@@ -878,6 +904,12 @@ export const ERROR_CODES = {
   NEWSLETTER_CAMPAIGN_NOT_EDITABLE: 'NEWSLETTER_CAMPAIGN_NOT_EDITABLE',
   /** 422 — only a draft or scheduled campaign can be cancelled (`details.campaignId`, `status`). */
   NEWSLETTER_CAMPAIGN_NOT_CANCELLABLE: 'NEWSLETTER_CAMPAIGN_NOT_CANCELLABLE',
+  /** 422 — only a draft or scheduled campaign can be sent or scheduled (`details.campaignId`, `status`). */
+  NEWSLETTER_CAMPAIGN_NOT_SENDABLE: 'NEWSLETTER_CAMPAIGN_NOT_SENDABLE',
+  /** 422 — the campaign's channel filter asks for a sales channel that was deleted or is switched off (`details.campaignId`, `salesChannelId`). */
+  NEWSLETTER_CAMPAIGN_CHANNEL_UNAVAILABLE: 'NEWSLETTER_CAMPAIGN_CHANNEL_UNAVAILABLE',
+  /** 422 — no active subscriber passes the campaign's audience filters (`details.campaignId`). */
+  NEWSLETTER_CAMPAIGN_AUDIENCE_EMPTY: 'NEWSLETTER_CAMPAIGN_AUDIENCE_EMPTY',
   /** 422 — a campaign cannot be sent while no sending provider is configured. */
   NEWSLETTER_PROVIDER_NOT_CONFIGURED: 'NEWSLETTER_PROVIDER_NOT_CONFIGURED',
   /** 409 — a custom field with this key already exists (`details.key`). */

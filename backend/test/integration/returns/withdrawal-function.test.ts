@@ -4,18 +4,22 @@ import { ERROR_CODES, type SubmitWithdrawalResult, type WithdrawalAvailability }
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { InMemoryMailer } from '../../../../packages/modules/email/src/backend/services/mailer.js';
 import {
+  CustomerAccount,
+  EmailDelivery,
   Order,
   Organization,
   ReturnCase,
   ReturnWithdrawalStatement,
 } from '../../helpers/package-entities.js';
 import { AuditLogEntry } from '@endora-commerce/platform/kernel';
+import { predefinedRoleIdOf } from '../../helpers/seed-organization-roles.js';
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
 import type { ReturnErasureService } from '../../../../packages/modules/returns/src/backend/services/return-erasure-service.js';
 import {
   runReturnsHousekeepingJob,
   type ReturnsHousekeepingJobDeps,
 } from '../../../../packages/modules/returns/src/backend/workers/returns-housekeeping-worker.js';
+import { CUSTOMER_COOKIES, TEST_ADMIN_ID } from '../../helpers/test-actors.js';
 import { ADMIN_COOKIE, anyReasonId, resetReturnGraph, seedReturnableOrder, type SeededOrder } from './helpers.js';
 import { asMember, makeMember, makeOrganization, releaseMembers, type ReturnsFixtureMember } from './organization-fixtures.js';
 import { captureReturnsNotificationJobs, processReturnsNotification, type CapturedReturnsJob } from './notification-jobs.js';
@@ -64,7 +68,13 @@ describe('905 — the withdrawal function', () => {
 
   /** An order of `placer`'s, completed `completedDaysAgo` days ago, or not completed when `null`. */
   async function order(
-    opts: { placer?: ReturnsFixtureMember; completedDaysAgo?: number | null; status?: string } = {},
+    opts: {
+      placer?: ReturnsFixtureMember;
+      completedDaysAgo?: number | null;
+      status?: string;
+      lines?: ReadonlyArray<{ quantity: number; name: string; returnableAtPurchase: boolean }>;
+      salesChannelId?: string;
+    } = {},
   ): Promise<SeededOrder> {
     const placer = opts.placer ?? consumer;
     const open = opts.completedDaysAgo === null || opts.status !== undefined;
@@ -72,6 +82,8 @@ describe('905 — the withdrawal function', () => {
       organizationId: placer.organizationId,
       placedByCustomerAccountId: placer.id,
       ...(open ? { status: opts.status ?? 'new' } : {}),
+      ...(opts.lines ? { lines: opts.lines } : {}),
+      ...(opts.salesChannelId ? { salesChannelId: opts.salesChannelId } : {}),
     });
     if (!open) {
       const at = new Date(Date.now() - (opts.completedDaysAgo ?? 1) * DAY_MS);
@@ -170,6 +182,113 @@ describe('905 — the withdrawal function', () => {
     });
   });
 
+  describe('the account moved to another Organization after the order', () => {
+    async function moved(from: string) {
+      const placer = await makeMember(h.em().fork(), from, 'member', { label: 'Moved' });
+      const { orderId } = await order({ placer });
+      const company = await makeOrganization(h.em().fork(), '905 New employer');
+      const organizationRoleId = await predefinedRoleIdOf(h.em().fork(), company, 'member');
+      await h.em().fork().nativeUpdate(CustomerAccount, { id: placer.id }, { organizationId: company, organizationRoleId }, { filters: false });
+      CUSTOMER_COOKIES[placer.cookie] = { customerAccountId: placer.id, organizationId: company };
+      return { placer, orderId };
+    }
+
+    it('a consumer keeps the right: the form, the statement and its repetition', async () => {
+      const from = await personalOrganization('905 Before the move');
+      const { placer, orderId } = await moved(from);
+      const available = await read(orderId, placer);
+      expect(available.statusCode, available.body).toBe(200);
+      expect(dataOf<WithdrawalAvailability>(available)).toMatchObject({ available: true });
+      const payload = body({ confirmationEmail: placer.email });
+      const res = await withdraw(orderId, payload, placer);
+      expect(res.statusCode, res.body).toBe(201);
+      expect((await withdraw(orderId, payload, placer)).statusCode).toBe(200);
+      const { id } = dataOf<SubmitWithdrawalResult>(res).returnCase;
+      const rc = await h.em().fork().findOneOrFail(ReturnCase, { id }, { filters: false });
+      expect([rc.organizationId, rc.customerAccountId]).toEqual([from, placer.id]);
+      const [entry] = await h.em().fork().find(AuditLogEntry, { objectId: id, action: 'return_case.create' });
+      expect(entry!.stateAfter).toMatchObject({ by: 'customer' });
+      await processReturnsNotification(h, jobsOf(id)[0]!);
+      expect(mails('return_withdrawal_acknowledgement', id)).toHaveLength(1);
+
+      // The e-mail leads to the case: the consumer opens it, answers in it and takes it back.
+      const opened = await asMember(h, placer, 'GET', `/api/v1/returns/${id}`);
+      expect(opened.statusCode, opened.body).toBe(200);
+      expect(dataOf<{ withdrawalStatement: { confirmationEmail: string } }>(opened).withdrawalStatement.confirmationEmail).toBe(placer.email);
+      expect((await asMember(h, placer, 'POST', `/api/v1/returns/${id}/comments`, { body: 'When do you collect it?' })).statusCode).toBe(201);
+      const employer = CUSTOMER_COOKIES[placer.cookie]!.organizationId;
+      const newColleague = await makeMember(h.em().fork(), employer, 'administrator', { label: 'NewColleague' });
+      expect((await asMember(h, newColleague, 'GET', `/api/v1/returns/${id}`)).statusCode).toBe(404);
+      const cancelled = await asMember(h, placer, 'POST', `/api/v1/returns/${id}/cancel`, {});
+      expect(cancelled.statusCode, cancelled.body).toBe(200);
+      const [change] = await h.em().fork().find(AuditLogEntry, { objectId: id, action: 'return.status_changed' });
+      expect(change!.stateAfter).toMatchObject({ statusCode: 'cancelled', by: 'customer' });
+    });
+
+    it('does not reach the orders placed for a company left behind', async () => {
+      const { placer, orderId } = await moved(await makeOrganization(h.em().fork(), '905 Former employer'));
+      expect((await read(orderId, placer)).statusCode).toBe(404);
+      expect((await withdraw(orderId, body(), placer)).statusCode).toBe(404);
+    });
+  });
+
+  it('withdraws from an order of another channel than the one the request comes from', async () => {
+    const [other] = (await h.em().getConnection().execute(
+      `select "id" from "sales_channels" where "code" <> 'default' limit 1`,
+    )) as Array<{ id: string }>;
+    const { orderId } = await order({ salesChannelId: other!.id });
+    const headers = { 'x-sales-channel': 'default', 'content-type': 'application/json' };
+    const url = `/api/v1/orders/${orderId}/withdrawal`;
+    const cookies = { b2b_session: consumer.cookie };
+    expect((await h.app.inject({ method: 'GET', url, cookies, headers: { 'x-sales-channel': 'default' } })).statusCode).toBe(200);
+    const res = await h.app.inject({ method: 'POST', url, cookies, headers, payload: body() });
+    expect(res.statusCode, res.body).toBe(201);
+    expect(dataOf<SubmitWithdrawalResult>(res).returnCase.salesChannelId).toBe(other!.id);
+  });
+
+  describe('in a support session', () => {
+    async function asSupport(member: ReturnsFixtureMember): Promise<ReturnsFixtureMember> {
+      const session = await h.sessionService.createSession({
+        kind: 'impersonation',
+        customerAccountId: member.id,
+        impersonatorAdminUserId: TEST_ADMIN_ID,
+      });
+      return { ...member, cookie: session.cookieValue };
+    }
+
+    it('reads the page, and can neither make the statement nor take it back', async () => {
+      const { orderId } = await order();
+      const support = await asSupport(consumer);
+      expect((await read(orderId, support)).statusCode).toBe(200);
+      const refused = await withdraw(orderId, body(), support);
+      expect(refused.statusCode, refused.body).toBe(403);
+      expect(errorOf(refused)).toMatchObject({
+        code: ERROR_CODES.RETURN_WITHDRAWAL_CUSTOMER_ONLY,
+        message: expect.stringContaining('admin panel'),
+      });
+      expect(await casesOf(orderId)).toBe(0);
+
+      const { id } = dataOf<SubmitWithdrawalResult>(await withdraw(orderId)).returnCase;
+      const cancel = await asMember(h, support, 'POST', `/api/v1/returns/${id}/cancel`, {});
+      expect(cancel.statusCode, cancel.body).toBe(403);
+      expect(errorOf(cancel).code).toBe(ERROR_CODES.RETURN_WITHDRAWAL_CUSTOMER_ONLY);
+      expect((await asMember(h, consumer, 'POST', `/api/v1/returns/${id}/cancel`, {})).statusCode).toBe(200);
+    });
+
+    it('a return through the form is an ordinary one: no statement, and it can be cancelled there', async () => {
+      const org = await personalOrganization('905 Support');
+      const placer = await makeMember(h.em().fork(), org, 'administrator', { label: 'Support' });
+      const { orderId, itemIds } = await order({ placer });
+      const support = await asSupport(placer);
+      const line = { orderItemId: itemIds[0], quantity: 1, reasonId: await anyReasonId(h.em()) };
+      const res = await asMember(h, support, 'POST', '/api/v1/returns', { orderId, kind: 'return', lines: [line] });
+      expect(res.statusCode, res.body).toBe(201);
+      const { id } = dataOf<{ id: string }>(res);
+      expect(await statementsOf(orderId)).toHaveLength(0);
+      expect((await asMember(h, support, 'POST', `/api/v1/returns/${id}/cancel`, {})).statusCode).toBe(200);
+    });
+  });
+
   describe('the statement', () => {
     it('withdraws from the whole of an order that is not completed: one case, one statement, one job', async () => {
       const { orderId, itemIds } = await order({ completedDaysAgo: null });
@@ -230,12 +349,50 @@ describe('905 — the withdrawal function', () => {
       expect(await casesOf(orderId)).toBe(1);
     });
 
+    it.each([
+      ['another address', { confirmationEmail: 'other@example.com' }],
+      ['another name', { consumerName: 'Anna Nowak' }],
+      ['another scope', 'lines'],
+      ['a comment', { comment: 'Please hurry' }],
+    ])('refuses the same id with %s, the first statement unchanged', async (_what, over) => {
+      const { orderId, itemIds } = await order();
+      const payload = body();
+      const first = dataOf<SubmitWithdrawalResult>(await withdraw(orderId, payload)).statement;
+      const change = over === 'lines' ? { scope: 'lines', lines: [{ orderItemId: itemIds[0], quantity: 1 }] } : (over as object);
+      const res = await withdraw(orderId, { ...payload, ...change });
+      expect(res.statusCode, res.body).toBe(422);
+      expect(errorOf(res).code).toBe(ERROR_CODES.RETURN_WITHDRAWAL_SUBMISSION_ID_USED);
+      expect((await statementsOf(orderId)).map((s) => s.id)).toEqual([first.id]);
+      expect((await withdraw(orderId, payload)).statusCode).toBe(200);
+    });
+
+    it('from the whole order of which something cannot be returned is the lines, and says what is left out', async () => {
+      const { orderId, itemIds } = await order({
+        lines: [
+          { quantity: 2, name: 'Chair', returnableAtPurchase: true },
+          { quantity: 1, name: 'Gift card', returnableAtPurchase: false },
+        ],
+      });
+      const payload = body();
+      const res = await withdraw(orderId, payload);
+      expect(res.statusCode, res.body).toBe(201);
+      expect(dataOf<SubmitWithdrawalResult>(res).statement).toMatchObject({
+        scope: 'lines',
+        lines: [{ orderItemId: itemIds[0], productName: 'Chair', quantity: 2 }],
+        notIncludedLines: [{ orderItemId: itemIds[1], productName: 'Gift card', quantity: 1 }],
+      });
+      expect((await withdraw(orderId, payload)).statusCode).toBe(200);
+      const id = dataOf<SubmitWithdrawalResult>(res).returnCase.id;
+      await processReturnsNotification(h, jobsOf(id)[0]!);
+      expect(mails('return_withdrawal_acknowledgement', id)[0]!.text).toMatch(/part of the order: 2 × Chair[\s\S]*cannot be returned: 1 × Gift card/);
+    });
+
     it('refuses a submission id another order’s case has', async () => {
       const payload = body();
       expect((await withdraw((await order()).orderId, payload)).statusCode).toBe(201);
       const res = await withdraw((await order()).orderId, payload);
       expect(res.statusCode).toBe(422);
-      expect(errorOf(res).details).toMatchObject({ code: 'submission_id_used' });
+      expect(errorOf(res).code).toBe(ERROR_CODES.RETURN_WITHDRAWAL_SUBMISSION_ID_USED);
     });
 
     it.each([
@@ -385,5 +542,32 @@ describe('905 — the withdrawal function', () => {
     expect(statement!.scope).toBe('whole_order');
     expect(statement!.submittedAt).toBeInstanceOf(Date);
     expect(statement!.lines).toHaveLength(2);
+    expect(statement!.submissionDigest ?? null).toBeNull();
+  });
+
+  it('erasure forgets the stated address in the e-mail log too, unless it is another account’s', async () => {
+    const org = await personalOrganization('905 Mail log');
+    const placer = await makeMember(h.em().fork(), org, 'member', { label: 'Maillog' });
+    const stated = `partner-${placer.id.slice(0, 8)}@example.com`;
+    const first = await order({ placer });
+    const second = await order({ placer });
+    expect((await withdraw(first.orderId, body({ confirmationEmail: stated.toUpperCase() }), placer)).statusCode).toBe(201);
+    expect((await withdraw(second.orderId, body({ confirmationEmail: colleague.email }), placer)).statusCode).toBe(201);
+    const em = h.em().fork();
+    for (const recipient of [stated, colleague.email]) {
+      em.create(EmailDelivery, {
+        messageId: `905:${randomUUID()}`,
+        recipient,
+        kind: 'return_withdrawal_acknowledgement',
+        status: 'sent',
+        subject: 'Order ORD-1',
+      } as never);
+    }
+    await em.flush();
+    const sentTo = (recipient: string) => h.em().fork().count(EmailDelivery, { recipient }, { filters: false });
+    expect(await sentTo(stated)).toBe(1);
+    await (h.container.resolve('returnsErasureService') as ReturnErasureService).eraseForAccount(placer.id);
+    expect(await sentTo(stated)).toBe(0);
+    expect(await sentTo(colleague.email)).toBe(1);
   });
 });

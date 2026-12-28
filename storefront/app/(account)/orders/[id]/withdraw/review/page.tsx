@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import { normalizeBankAccountNumber } from '@endora-commerce/contracts';
 import { WithdrawalNotYours } from '../../../../../../components/returns/WithdrawalNotYours';
+import { format } from '../../../../../../lib/i18n/format';
 import { LocalizedForm, LocalizedLink } from '../../../../../../lib/i18n/localized-link';
 import { tForLocale } from '../../../../../../lib/i18n/messages';
 import { localeRedirect } from '../../../../../../lib/i18n/navigation';
@@ -26,7 +27,8 @@ export default async function WithdrawReviewPage({ params }: { params: Promise<{
   if (!availability) return <WithdrawalNotYours locale={locale} />;
   const chosen = draft ? chosenLines(draft, availability) : [];
   // A lost answer may have been a success: the same id, sent again, names the statement received.
-  const retrying = draft?.errors.includes('failed') === true;
+  const waitMinutes = draft?.errors.find((code) => code.startsWith('rate_limited:'))?.split(':')[1];
+  const retrying = waitMinutes !== undefined || draft?.errors.includes('failed') === true;
   if (!draft || (!retrying && (!availability.available || chosen.length === 0))) return await localeRedirect(withdrawalHref(id));
 
   const t = tForLocale(locale);
@@ -34,7 +36,7 @@ export default async function WithdrawReviewPage({ params }: { params: Promise<{
   return (
     <div className="b2b-auth b2b-stacked max-w-[720px]">
       <h1>{t('account.withdraw.review.heading')}</h1>
-      {retrying ? <p id={WITHDRAWAL_ERRORS_ID} tabIndex={-1} role="alert" className="b2b-auth__error">{t('account.withdraw.error.failed')}</p> : null}
+      {retrying ? <p id={WITHDRAWAL_ERRORS_ID} tabIndex={-1} role="alert" className="b2b-auth__error">{waitMinutes === undefined ? t('account.withdraw.error.failed') : format(t('account.withdraw.error.rateLimited'), { minutes: waitMinutes })}</p> : null}
       <p>{t('account.withdraw.review.statement')}</p>
       <section className="b2b-stacked__card">
         <dl className="b2b-stacked__dl">

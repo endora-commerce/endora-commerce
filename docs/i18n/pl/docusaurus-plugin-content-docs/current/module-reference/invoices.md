@@ -74,6 +74,7 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 | `invoices.numbering.invoice.pattern` | Invoice numbering pattern | `string` |
 | `invoices.numbering.proforma.pattern` | Proforma numbering pattern | `string` |
 | `invoices.primary_language` | Primary language of invoices | `string` |
+| `invoices.proforma.issue_on_order` | Proforma for bank transfer orders | `boolean` |
 | `invoices.seller.company_data` | Seller company data | `json` |
 | `invoices.seller.tax_id` | Seller VAT / NIP | `string` |
 | `invoices.storefront_base_url` | Storefront base URL (for invoice email links) | `string` |

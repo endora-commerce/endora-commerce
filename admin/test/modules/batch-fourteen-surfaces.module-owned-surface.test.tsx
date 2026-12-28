@@ -94,10 +94,10 @@ function codeOf(relativePath: string): string {
  * nav declarations carry the pair rather than the read code alone — naming only
  * the read code hid the screen from a role holding just `customers:manage`
  * until 2026-08-29. `AdminNavDeclaration.requiredPermission` takes the whole
- * `PermissionRequirement` for exactly this. The manifest **action** cannot:
- * `ModuleActionSchema.requiredPermission` is a single string, so
- * `open-organizations` names `customers:read` and the narrowing is recorded
- * where the palette row used to stand.
+ * `PermissionRequirement` for exactly this. The manifest **action** names
+ * `customers:read` alone — `ModuleActionSchema.requiredPermission` was a single
+ * string when this batch landed, and takes a list since issue #3451 — and the
+ * narrowing is recorded where the palette row used to stand.
  *
  * ## One route tightens, and it is recorded rather than glossed
  *
@@ -413,6 +413,9 @@ function sidebarHrefs(): (string | null)[] {
 
 /** The admin's own unknown-path answer, rendered by `ModuleRoute`'s gate. */
 const notFoundIsRendered = (): boolean => screen.queryAllByText(/app\.notFound/).length > 0;
+// Issue #3555: a screen of a module that is on, withheld by permission, names the permission
+// it needs instead of answering "not found".
+const noAccessIsRendered = (): boolean => screen.queryAllByText(/app\.noAccess\./).length > 0;
 
 /**
  * A concrete URL for a declared route pattern.
@@ -486,7 +489,7 @@ describe.each(SUBJECTS)('$module owns its admin surface', (subject) => {
       // The screen's own content is behind a `React.lazy` boundary and a
       // pending fetch, so what is asserted is the gate's answer: `ModuleRoute`
       // let the route through, which is the opposite of the two cases below.
-      await waitFor(() => expect(notFoundIsRendered(), pattern).toBe(false));
+      await waitFor(() => expect(notFoundIsRendered() || noAccessIsRendered(), pattern).toBe(false));
       rendered.unmount();
     }
   });
@@ -530,7 +533,7 @@ describe.each(SUBJECTS)('$module owns its admin surface', (subject) => {
     shell.unmount();
 
     const deepLink = renderAt(subject.route);
-    await waitFor(() => expect(notFoundIsRendered()).toBe(true));
+    await waitFor(() => expect(noAccessIsRendered()).toBe(true));
     deepLink.unmount();
   });
 
@@ -553,7 +556,7 @@ describe.each(SUBJECTS)('$module owns its admin surface', (subject) => {
       back.unmount();
 
       const screenBack = renderAt(subject.route);
-      await waitFor(() => expect(notFoundIsRendered(), code).toBe(false));
+      await waitFor(() => expect(notFoundIsRendered() || noAccessIsRendered(), code).toBe(false));
       screenBack.unmount();
     }
   });

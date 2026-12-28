@@ -190,6 +190,9 @@ function sidebarHrefs(): (string | null)[] {
 
 /** The admin's own unknown-path answer, rendered by `ModuleRoute`'s gate. */
 const notFoundIsRendered = (): boolean => screen.queryAllByText(/app\.notFound/).length > 0;
+// Issue #3555: a screen of a module that is on, withheld by permission, names the permission
+// it needs instead of answering "not found".
+const noAccessIsRendered = (): boolean => screen.queryAllByText(/app\.noAccess\./).length > 0;
 
 const screenIsRendered = (key: string): boolean =>
   screen.queryAllByText(new RegExp(key.replace(/\./g, '\\.'))).length > 0;
@@ -261,7 +264,7 @@ describe('promotions owns its admin surface', () => {
 
     for (const route of ROUTES) {
       const rendered = renderAt(route.path);
-      await waitFor(() => expect(notFoundIsRendered()).toBe(true));
+      await waitFor(() => expect(noAccessIsRendered()).toBe(true));
       rendered.unmount();
     }
   });
@@ -277,7 +280,7 @@ describe('promotions owns its admin surface', () => {
     shell.unmount();
 
     const rendered = renderAt('/promotions');
-    await waitFor(() => expect(notFoundIsRendered()).toBe(true));
+    await waitFor(() => expect(noAccessIsRendered()).toBe(true));
     rendered.unmount();
   });
 

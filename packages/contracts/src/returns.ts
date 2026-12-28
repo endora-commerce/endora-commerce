@@ -231,6 +231,8 @@ export const returnCaseItemSchema = z.object({
    * was a fee or damages, how much, and why. Absent when nothing was withheld,
    * on an open case, and on a line settled before 0.117.0, whose withheld
    * amount is a fee. Optional on the wire, so an older producer still parses.
+   * The buyer reads it too (issue #3284), without the reason of a refused
+   * parcel: the buyer's page says one fixed sentence for it.
    */
   deduction: returnCaseItemDeductionSchema.optional(),
 });
@@ -414,9 +416,21 @@ export type ReturnCaseAuthorizer = z.infer<typeof returnCaseAuthorizerSchema>;
  * a return's `not_due` is final.
  *
  * `issued` is exactly the case where the settlement holds an invoice id.
+ *
+ * Issue #3412 — `replaced`: another document stands in for the correction, and
+ * the operator entered its number and date. Final: no correction follows it.
  */
-export const correctiveInvoiceOutcomeSchema = z.enum(['issued', 'not_due', 'not_requested', 'awaiting_invoice', 'failed']);
+export const correctiveInvoiceOutcomeSchema = z.enum(['issued', 'not_due', 'not_requested', 'awaiting_invoice', 'failed', 'replaced']);
 export type CorrectiveInvoiceOutcome = z.infer<typeof correctiveInvoiceOutcomeSchema>;
+
+/**
+ * Issue #3412 — the document that replaces a case's corrective invoice, issued
+ * outside this case: its number, and the day it was issued.
+ */
+export const correctionReplacementSchema = z
+  .object({ number: z.string().trim().min(1).max(128), date: calendarDateSchema })
+  .strict();
+export type CorrectionReplacement = z.infer<typeof correctionReplacementSchema>;
 
 /**
  * The persisted corrective-invoice answer, as the case detail reports it.
@@ -432,6 +446,8 @@ export const returnCaseCorrectiveInvoiceSchema = z.object({
   outcome: correctiveInvoiceOutcomeSchema,
   /** The correction, when one was issued. Null in the other outcomes. */
   invoiceId: uuidSchema.nullable(),
+  /** Issue #3412 — the document that stands in for the correction, when `replaced`. The operator's view only. */
+  replacedBy: correctionReplacementSchema.optional(),
 });
 export type ReturnCaseCorrectiveInvoice = z.infer<typeof returnCaseCorrectiveInvoiceSchema>;
 
@@ -473,6 +489,10 @@ export const withdrawalStatementSchema = z.object({
   orderNumber: z.string(),
   scope: withdrawalScopeSchema,
   lines: z.array(z.object({ orderItemId: uuidSchema, productName: z.string(), quantity: z.number().int().positive() })),
+  /** What a withdrawal from the whole order did not include, because it cannot be returned. */
+  notIncludedLines: z.array(
+    z.object({ orderItemId: uuidSchema, productName: z.string(), quantity: z.number().int().positive() }),
+  ),
   /** `false` = sent in the days of grace after the statutory period, for the operator to judge. */
   withinStatutoryPeriod: z.boolean(),
   periodEndsAt: isoDateTimeSchema.nullable(),
@@ -500,7 +520,10 @@ export const returnCaseDetailSchema = returnCaseSummarySchema.extend({
    * "not requested" (D-92).
    */
   correctiveInvoice: returnCaseCorrectiveInvoiceSchema.nullable(),
-  /** Issue #3395 — on a case settled with money, when it lowered a debt on a credit limit. */
+  /**
+   * Issue #3395 — on a case settled with money, when it lowered a debt on a credit limit, or when a
+   * credit raised no limit because the organization has none (`restOutstanding`, `lowered` may be 0).
+   */
   creditDebt: returnCreditDebtSchema.optional(),
   /**
    * Issue #876 — the order's delivery cost and payment surcharge this case
@@ -523,7 +546,8 @@ export const returnCaseDetailSchema = returnCaseSummarySchema.extend({
    * the case is settled. Before the order's first VAT invoice those goods stay
    * off it and no correction follows; once an invoice covers them, the
    * correction says the parcel was refused. Optional on the wire, so an older
-   * producer still parses; absent reads as `false`.
+   * producer still parses; absent reads as `false`. The buyer's view carries it
+   * only when something was withheld for it (issue #3284).
    */
   deliveryRefused: z.boolean().optional(),
   /**
@@ -531,6 +555,7 @@ export const returnCaseDetailSchema = returnCaseSummarySchema.extend({
    * (with its id and number), failed, or not issued because `invoices` was off
    * (`unavailable`). Absent on a case that withheld no damages. The number is
    * the one the case recorded, so the screen answers while `invoices` is off.
+   * The buyer's view has an issued one only (issue #3284).
    */
   debitNote: z
     .object({ outcome: debitNoteOutcomeSchema, id: uuidSchema.nullable(), number: z.string().nullable() })
@@ -752,7 +777,8 @@ export type CreateReturnCaseRequest = z.infer<typeof createReturnCaseRequestSche
 /**
  * `POST /api/v1/orders/:orderId/withdrawal` (issue #905, design §5.3) — the consumer's confirmed
  * withdrawal statement. A repeated `submissionId` answers the statement already received, `200`
- * instead of `201`: one statement, one case, one acknowledgement.
+ * instead of `201`: one statement, one case, one acknowledgement. The same id with other content is
+ * `422 RETURN_WITHDRAWAL_SUBMISSION_ID_USED`.
  */
 export const submitWithdrawalRequestSchema = z
   .strictObject({
@@ -1028,6 +1054,11 @@ export const guestCaseViewSchema = z.object({
    * text, not a staff note (owner ruling O-1, 2026-11-16; FR-041). `null` when there is none.
    */
   rejectionReason: z.string().nullable(),
+  /**
+   * Issue #3284 — how the case was settled, `null` until it is; the operator's note of it is
+   * never here. Optional on the wire, so an older producer still parses.
+   */
+  resolutionType: resolutionTypeSchema.nullable().optional(),
 });
 export type GuestCaseView = z.infer<typeof guestCaseViewSchema>;
 
@@ -1143,6 +1174,8 @@ export const adminReturnRowSchema = returnCaseSummarySchema.extend({
    * ({@link adminReturnsSortSchema} is unchanged).
    */
   authorizedBy: returnCaseAuthorizerSchema.nullable(),
+  /** Issue #3412 — settled with money, and its corrective invoice was refused and is still to be issued or replaced. */
+  correctionToIssue: z.literal(true).optional(),
 });
 export type AdminReturnRow = z.infer<typeof adminReturnRowSchema>;
 
@@ -1206,8 +1239,25 @@ export const settlementDecisionViewSchema = z.object({
   moneyState: settlementMoneyStateSchema,
   /** Issue #3395 — on an order still owed on a credit limit when it was decided. */
   creditDebt: returnCreditDebtSchema.optional(),
+  /**
+   * Issue #3412 — the corrective invoice it decided is refused now, so the
+   * settlement cannot be finished with it. It may be finished without
+   * ({@link settlementRequestSchema}'s `withoutCorrectiveInvoice`) once the money
+   * is known to have moved, or the operator states that they paid it by hand.
+   */
+  correctionRefused: z.literal(true).optional(),
 });
 export type SettlementDecisionView = z.infer<typeof settlementDecisionViewSchema>;
+
+/**
+ * Issue #3419 — what the provider has reported as refunded on the order's other
+ * paid payments that no confirmed refund of the platform explains. An unconfirmed one
+ * of another return may still explain it. A hint for the operator:
+ * it is never taken for the refund in question.
+ */
+export const reportedOnOtherPaymentsSchema = z.array(
+  z.object({ amount: z.number().finite().positive(), currency: z.string().length(3) }),
+);
 
 /**
  * Issue #2903 — a refund asked of a payment gateway whose outcome nothing
@@ -1231,8 +1281,69 @@ export const refundUnconfirmedSchema = z.object({
    * provider reported says nothing about this one: the page warns of it.
    */
   otherStatedMade: z.literal(true).optional(),
+  /** Issue #3419 — see {@link reportedOnOtherPaymentsSchema}. Absent: nothing. */
+  reportedOnOtherPayments: reportedOnOtherPaymentsSchema.optional(),
 });
 export type RefundUnconfirmed = z.infer<typeof refundUnconfirmedSchema>;
+
+/**
+ * Issue #3419 — `GET` and `POST /api/v1/admin/returns/:id/refund-statement`: the
+ * refund a gateway was asked for on a case that has ended since (settled another
+ * way, rejected, cancelled). `unconfirmed`: nothing confirms it, it holds money
+ * against its payment, and the operator may state once what became of it. `made`:
+ * the customer was paid beyond what the case was settled with. The read answers
+ * `null` when there is nothing to say. For the administrator only.
+ */
+export const closedCaseRefundSchema = z.object({
+  outcome: z.enum(['unconfirmed', 'made', 'not_made']),
+  amount: z.number().finite().nonnegative(),
+  currency: z.string().length(3),
+  /** When the gateway was first asked. */
+  askedAt: isoDateTimeSchema.nullable(),
+  /** What the provider reported on the payment that no other refund explains. */
+  reported: z.number().finite().nonnegative(),
+  otherStatedMade: z.literal(true).optional(),
+  reportedOnOtherPayments: reportedOnOtherPaymentsSchema.optional(),
+  /** What the operator stated; `null` while nobody did. */
+  statement: z
+    .object({
+      /** The administrator's name; `null` when it is not known any more. */
+      by: z.string().nullable(),
+      at: isoDateTimeSchema,
+      /** `null` once the customer's data was erased. */
+      reason: z.string().nullable(),
+      /** Of a refund that was made: the provider's reference and its day. */
+      reference: z.string().nullable(),
+      date: calendarDateSchema.nullable(),
+    })
+    .nullable(),
+});
+export type ClosedCaseRefund = z.infer<typeof closedCaseRefundSchema>;
+
+const statementReasonSchema = z.string().trim().min(1).max(500);
+export const closedCaseRefundStatementRequestSchema = z.discriminatedUnion('outcome', [
+  z
+    .object({
+      outcome: z.literal('made'),
+      reference: z.string().trim().min(1).max(128),
+      date: calendarDateSchema,
+      reason: statementReasonSchema,
+    })
+    .strict(),
+  z
+    .object({
+      outcome: z.literal('not_made'),
+      reason: statementReasonSchema,
+      /**
+       * The amount the operator saw the provider report that nothing explains (`reported`),
+       * and stated not to be this refund. Refused as `partly_reported` when more or less is
+       * reported by the time the statement is written.
+       */
+      reportedSeen: z.number().finite().positive().optional(),
+    })
+    .strict(),
+]);
+export type ClosedCaseRefundStatementRequest = z.infer<typeof closedCaseRefundStatementRequestSchema>;
 
 export const settlementPrefillSchema = z.object({
   /**
@@ -1426,6 +1537,22 @@ export const settlementRequestSchema = z.object({
     .strict()
     .optional(),
   /**
+   * Issue #3412 — finishes a started settlement without its corrective invoice,
+   * which is refused now. No money is asked for. With `document`, the one that
+   * replaces the correction, the correction is `replaced`; without it, it stays
+   * to be issued (`failed`) and the case is listed until it is. Refused `409
+   * RETURN_CORRECTION_WAIVER_REFUSED`, `details.code`: `not_started`,
+   * `correction_possible`, `money_not_moved` or `future_date`.
+   */
+  withoutCorrectiveInvoice: z
+    .object({
+      /** The operator paid the refund by hand, which nothing on the platform records. */
+      refundPaidByHand: z.literal(true).optional(),
+      document: correctionReplacementSchema.optional(),
+    })
+    .strict()
+    .optional(),
+  /**
    * Whether a refund or a credit issues its corrective invoice; `true` when
    * omitted. Issue #2819 — `false` is refused `422 VALIDATION_FAILED`,
    * `details.code` `corrective_invoice_required`, before any money moves, when
@@ -1507,7 +1634,11 @@ export const settlementCorrectiveInvoiceSchema = z.discriminatedUnion('issued', 
   z.object({
     issued: z.literal(false),
     /** `order_not_invoiced` — the order carries no VAT invoice to correct. */
-    reason: z.enum(['order_not_invoiced']),
+    /**
+     * Issue #3412 — `refused`: finished without it, and it is still to be issued;
+     * `replaced`: the operator entered the document that stands in for it.
+     */
+    reason: z.enum(['order_not_invoiced', 'refused', 'replaced']),
   }),
 ]);
 export type SettlementCorrectiveInvoice = z.infer<typeof settlementCorrectiveInvoiceSchema>;
@@ -1605,6 +1736,8 @@ export const adminReturnsListQuerySchema = z.object({
    * customer; `guest` = filed by a guest without an account.
    */
   origin: z.enum(['platform', 'off_platform', 'off_platform_customer', 'guest']).optional(),
+  /** Issue #3412 — `to_issue`: the cases whose corrective invoice was refused and is still to be issued or replaced. */
+  correction: z.enum(['to_issue']).optional(),
   q: z.string().optional(),
   sort: adminReturnsSortSchema.optional(),
   page: z.coerce.number().int().positive().optional(),
@@ -1712,15 +1845,38 @@ export interface PaymentRefundPort {
    * Issue #2903 — the operator checked with the provider that the unconfirmed
    * refund under this key was not made. It then counts as failed. `false`, with
    * nothing changed, when no refund is recorded or the gateway has answered.
+   *
+   * `statement` (issue #3419) — for a refund nothing is paid under any more: why,
+   * kept with who and when. It is taken once, so a second one answers `false`.
+   * `despiteReported`: the amount the operator saw the provider report that nothing
+   * explains, a two-place decimal string. A report of any other amount, or of any
+   * without it, refuses the statement: `false`, and nothing is changed.
    */
-  stateNotMade(idempotencyKey: string): Promise<boolean>;
+  stateNotMade(idempotencyKey: string, statement?: { reason: string; despiteReported?: string }): Promise<boolean>;
   /**
    * Issues #2903, #3342 — the operator checked with the provider that the
    * unconfirmed refund under this key was made. It then counts as issued, with
    * this reference, and `refund` answers it without asking the gateway. `false`,
    * with nothing changed, when none is recorded or it is already answered.
+   *
+   * With `reason` (issue #3419) the statement is kept with who and when, and is
+   * taken once.
    */
-  stateMade(idempotencyKey: string, made: { externalReference: string; refundedOn: string }): Promise<boolean>;
+  stateMade(idempotencyKey: string, made: { externalReference: string; refundedOn: string; reason?: string }): Promise<boolean>;
+  /**
+   * Issue #3419 — clear the reasons stated under these keys, because the data of
+   * the customers they are about was erased. The outcome, who stated it, when,
+   * and the provider's reference stay. Answers how many were cleared; a repeat
+   * clears none.
+   */
+  eraseStatementReasons(idempotencyKeys: readonly string[]): Promise<number>;
+  /**
+   * Issue #3412 — the operator paid this refund by hand, so nobody pays it again:
+   * one waiting to be paid by hand counts as issued, and so does one that was
+   * never recorded or was not made. Asks no gateway. `false`, with nothing
+   * changed, when a gateway was asked and nothing confirms its answer.
+   */
+  statePaidByHand(input: PaymentRefundInput): Promise<boolean>;
 }
 
 /**
@@ -1749,6 +1905,15 @@ export interface PaymentRefundRecordView {
    * says nothing about this one.
    */
   otherStatedMade: boolean;
+  /** Issue #3419 — when the gateway was first asked, ISO-8601. Absent from an older implementation. */
+  askedAt?: string;
+  /** Issue #3419 — on a `pending` refund: see {@link reportedOnOtherPaymentsSchema}. Absent: nothing. */
+  reportedOnOtherPayments?: Array<{ amount: number; currency: string }>;
+  /**
+   * Issue #3419 — what an operator stated with a reason, once the case had ended.
+   * For administrators only. `reason` is `null` once it was erased.
+   */
+  statement?: { by: string | null; at: string; reason: string | null; externalReference?: string; refundedOn?: string };
 }
 
 /**

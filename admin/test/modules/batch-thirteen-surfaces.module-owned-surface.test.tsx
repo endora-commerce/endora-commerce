@@ -419,6 +419,9 @@ function sidebarHrefs(): (string | null)[] {
 
 /** The admin's own unknown-path answer, rendered by `ModuleRoute`'s gate. */
 const notFoundIsRendered = (): boolean => screen.queryAllByText(/app\.notFound/).length > 0;
+// Issue #3555: a screen of a module that is on, withheld by permission, names the permission
+// it needs instead of answering "not found".
+const noAccessIsRendered = (): boolean => screen.queryAllByText(/app\.noAccess\./).length > 0;
 
 /**
  * A concrete URL for a declared route pattern.
@@ -496,7 +499,7 @@ describe.each(SUBJECTS)('$module owns its admin surface', (subject) => {
       // The screen's own content is behind a `React.lazy` boundary and a
       // pending fetch, so what is asserted is the gate's answer: `ModuleRoute`
       // let the route through, which is the opposite of the two cases below.
-      await waitFor(() => expect(notFoundIsRendered(), pattern).toBe(false));
+      await waitFor(() => expect(notFoundIsRendered() || noAccessIsRendered(), pattern).toBe(false));
       rendered.unmount();
     }
   });
@@ -536,7 +539,7 @@ describe.each(SUBJECTS)('$module owns its admin surface', (subject) => {
     shell.unmount();
 
     const deepLink = renderAt(subject.route);
-    await waitFor(() => expect(notFoundIsRendered()).toBe(true));
+    await waitFor(() => expect(noAccessIsRendered()).toBe(true));
     deepLink.unmount();
   });
 
@@ -557,7 +560,7 @@ describe.each(SUBJECTS)('$module owns its admin surface', (subject) => {
     back.unmount();
 
     const screenBack = renderAt(subject.route);
-    await waitFor(() => expect(notFoundIsRendered()).toBe(false));
+    await waitFor(() => expect(notFoundIsRendered() || noAccessIsRendered()).toBe(false));
     screenBack.unmount();
   });
 });

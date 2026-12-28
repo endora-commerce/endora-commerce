@@ -1,4 +1,5 @@
 import type { OrganizationPermissionPort } from '@endora-commerce/contracts';
+import { getTenantContext } from '@endora-commerce/platform/tenancy';
 
 /**
  * The organization permission that widens a buyer's case scope from the cases
@@ -20,6 +21,16 @@ export interface ReturnCustomerContext {
   readonly customerAccountId: string;
   readonly organizationId: string | null;
   readonly organizationRoleId?: string | null;
+  /** An administrator signed in as this customer: some statements are the customer's alone (issue #905). */
+  readonly supportSession?: boolean;
+}
+
+/**
+ * For the audit entry of what a buyer did in the system scope (issue #905, `ReturnCaseService.withOwnCase`):
+ * the entry's actor is that scope's, so it says that the customer did it.
+ */
+export function customerOutsideOrganization(): { by?: 'customer' } {
+  return getTenantContext()?.mode === 'system' ? { by: 'customer' } : {};
 }
 
 /**
@@ -58,6 +69,15 @@ export class ReturnCaseScope {
   ): Promise<Record<string, unknown>> {
     if (await this.viewsOrganization(customer)) return { ...extra };
     return { ...extra, customerAccountId: customer.customerAccountId };
+  }
+
+  /** Whether an account can open a case in the storefront: as {@link where}, for somebody who is not asking. */
+  async reads(
+    rc: { readonly customerAccountId?: string | null; readonly organizationId?: string | null },
+    customerAccountId: string,
+  ): Promise<boolean> {
+    if (rc.customerAccountId === customerAccountId) return true;
+    return this.viewsOrganization({ customerAccountId, organizationId: rc.organizationId ?? null });
   }
 
   private async viewsOrganization(customer: ReturnCustomerContext): Promise<boolean> {

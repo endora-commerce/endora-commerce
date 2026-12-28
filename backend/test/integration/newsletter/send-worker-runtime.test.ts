@@ -70,7 +70,7 @@ describe('newsletter send worker runtime (Principle X)', () => {
     const optIn = new NewsletterOptInService({} as unknown as SettingsService, new NewsletterTokenHelper('s'));
     const dispatch = new NewsletterCampaignDispatchService({
       emFactory: () => orm.em.fork() as EntityManager,
-      audience: new NewsletterAudienceResolver(() => orm.em.fork() as EntityManager),
+      audience: new NewsletterAudienceResolver(() => orm.em.fork() as EntityManager, async () => null),
       content: new NewsletterContentService(),
       optIn,
       links: { confirm: (t) => `c?${t}`, unsubscribe: (t) => `u?${t}` },

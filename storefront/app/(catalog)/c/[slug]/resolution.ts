@@ -1,4 +1,5 @@
 import { permanentRedirect, redirect } from 'next/navigation';
+import { isCategoryPagePath } from '../../../../lib/redirects/category-key-hop';
 import { notFoundOrRedirect } from '../../../../lib/redirects/lazy-resolve';
 import type { CategoryKeyResolution, CategoryPagePaths } from '@endora-commerce/contracts';
 import { resolveCategoryKey } from '../../../../lib/api/catalog';
@@ -81,14 +82,6 @@ function withQuery(path: string, search: CategorySearchParams): string {
 function withQueryString(path: string, extra: string): string {
   if (!extra) return path;
   return `${path}${path.includes('?') ? '&' : '?'}${extra}`;
-}
-
-/**
- * `/c/<one segment>` under an optional lower-case language prefix (feature 167), optionally with a
- * query — never `//…`, a scheme or a backslash.
- */
-function isCategoryPagePath(path: string): boolean {
-  return /^(\/[a-z]{2,3}(-[a-z0-9]{1,8})*)?\/c\/[^/\\?#]+(\?[^\\#]*)?$/.test(path);
 }
 
 /**

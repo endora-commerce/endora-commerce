@@ -15,6 +15,8 @@ const FIELD_ERRORS: Readonly<Record<string, MessageKey>> = {
 const FORM_ERRORS: Readonly<Record<string, MessageKey>> = {
   cancelled: 'account.withdraw.error.cancelled',
   too_many_lines: 'account.withdraw.error.tooManyLines',
+  changed: 'account.withdraw.error.changed',
+  customer_only: 'account.withdraw.error.customerOnly',
 };
 
 /** Why the function is not offered, and where to go instead: never a bare refusal (issue #905). */

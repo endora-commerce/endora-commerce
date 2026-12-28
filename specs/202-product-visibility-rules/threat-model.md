@@ -406,6 +406,10 @@ item 5, answered A by the owner as **D18**).*
 
   The 9b allowance (`admitRuleExcluded`) is unreachable through this port: it is never a field of
   `OrderPlaceOptions` and never derived from the placement origin (tasks.md T093, checkpoint 3c).
+- *Closed 2026-12-27 by issue #2389*: `orderCommandPort.place` refuses an administrator without an
+  impersonation with `403 FORBIDDEN`, whatever the state of `product_visibility_rules`.
+  `cartWritePort` declares that its caller owes the line check, and
+  `backend/test/unit/orders/placement-port-callers.test.ts` lists every caller in the repository.
 - Rejected mitigation: a `beforeCommit` hook on `order.place`. It runs after every other write and
   refusal, and its data carries no lines.
 

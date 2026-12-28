@@ -571,7 +571,7 @@ describe('worked examples — §10.17 and §10.18 every document an order produc
       const preview = await service.previewTotal(ctx, methods);
       expect([preview.subtotal, preview.taxTotal, preview.total].map(two)).toEqual([v.net, v.tax, v.total]);
 
-      // The placed order, the payment it opened and its proforma.
+      // The placed order, the payment it opened and a proforma issued for it.
       const placed = await service.placeOrder(ctx, {
         ...methods,
         deliveryAddressId: '00000000-0000-4000-8000-0000000000d1',
@@ -595,6 +595,13 @@ describe('worked examples — §10.17 and §10.18 every document an order produc
         expect([unitPriceHalfUp(item.unitPrice), two(item.lineTotal)]).toEqual([v.expectedLines[i]![0], v.expectedLines[i]![2]]);
       });
       const payment = await h.em().fork().findOneOrFail(Payment, { orderId });
+      const requested = await h.app.inject({
+        method: 'POST',
+        url: `/api/v1/admin/orders/${orderId}/invoices`,
+        cookies: ADMIN_COOKIE,
+        payload: { kind: 'proforma' },
+      });
+      expect(requested.statusCode, requested.body).toBe(201);
       const proforma = await h.em().fork().findOneOrFail(Invoice, { orderId, kind: 'proforma' });
       expect([two(payment.amount), two(proforma.total)]).toEqual([v.total, v.total]);
 

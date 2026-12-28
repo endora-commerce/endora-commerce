@@ -201,6 +201,22 @@ export const RecordHistoryEntrySchema = z.object({
 export type RecordHistoryEntry = z.infer<typeof RecordHistoryEntrySchema>;
 
 /**
+ * A value in a history entry's state that its owner's store kept only the
+ * start of, because the whole was too long to keep: a text cut short, or the
+ * first entries of a list (issue #1031). A reader says that it is shortened.
+ */
+export interface ShortenedHistoryValue {
+  readonly shortened: true;
+  readonly value: string | ReadonlyArray<string | number | boolean>;
+}
+
+export function isShortenedHistoryValue(raw: unknown): raw is ShortenedHistoryValue {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return false;
+  const { shortened, value } = raw as { shortened?: unknown; value?: unknown };
+  return shortened === true && (typeof value === 'string' || Array.isArray(value));
+}
+
+/**
  * `truncated` is beside `pagination` and not part of it: it is `true` on the
  * last page a history can serve when the record has earlier entries beyond the
  * cap it reaches back to (CRM's `OpportunityHistoryResponse`, the same shape).

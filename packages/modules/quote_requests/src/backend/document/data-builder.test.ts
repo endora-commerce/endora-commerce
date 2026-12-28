@@ -163,6 +163,7 @@ function deps(over: Partial<QuoteDocumentDataBuilderDeps> = {}) {
 describe('QuoteDocumentDataBuilder — 199 parties and currency (T035)', () => {
   it('prints the payer with its FR-006 address, and the quote’s stored currency, not the first line’s', async () => {
     const data = await new QuoteDocumentDataBuilder(deps()).build({
+      revisedAt: null,
       quote: quote({ currency: 'EUR' }),
       lines: [line({ lineCurrency: 'PLN' })],
       language: 'en-US',
@@ -180,13 +181,13 @@ describe('QuoteDocumentDataBuilder — 199 parties and currency (T035)', () => {
     const d = deps();
     const parties = vi.mocked(d.parties);
     parties.mockResolvedValueOnce({ ...(await parties({} as never)), payer: { ...PAYER_PARTY, organizationId: 'org-1', address: null, kind: 'self' } });
-    const data = await new QuoteDocumentDataBuilder(d).build({ quote: quote({ payerOrganizationId: 'org-1' }), lines: [], language: 'en-US' });
+    const data = await new QuoteDocumentDataBuilder(d).build({ revisedAt: null, quote: quote({ payerOrganizationId: 'org-1' }), lines: [], language: 'en-US' });
     expect(data.payer).toMatchObject({ sameAsBuyer: true, address: null });
   });
 
   it('a shared request before its first response carries no payer; an operator draft and a fixed payer do (FR-006, I-5)', async () => {
     const build = (over: Partial<QuoteDocumentQuote>) =>
-      new QuoteDocumentDataBuilder(deps()).build({ quote: quote(over), lines: [], language: 'en-US' });
+      new QuoteDocumentDataBuilder(deps()).build({ revisedAt: null, quote: quote(over), lines: [], language: 'en-US' });
     expect((await build({ sharedWithCustomer: true, payerFixedAt: null })).payer).toBeNull();
     expect((await build({ sharedWithCustomer: false, payerFixedAt: null })).payer).not.toBeNull();
     expect((await build({ sharedWithCustomer: true, payerFixedAt: new Date('2026-10-02T00:00:00.000Z') })).payer).not.toBeNull();
@@ -202,7 +203,7 @@ describe('QuoteDocumentDataBuilder — 199 parties and currency (T035)', () => {
       d.organizations.findById = vi.fn(async () => {
         throw new Error('organizations down');
       });
-      await expect(new QuoteDocumentDataBuilder(d).build({ quote: quote(), lines: [], language: 'en-US' })).rejects.toThrow(
+      await expect(new QuoteDocumentDataBuilder(d).build({ revisedAt: null, quote: quote(), lines: [], language: 'en-US' })).rejects.toThrow(
         'organizations down',
       );
       await new Promise((resolve) => setTimeout(resolve, 30));
@@ -216,39 +217,48 @@ describe('QuoteDocumentDataBuilder — 199 parties and currency (T035)', () => {
     const d = deps();
     const parties = vi.mocked(d.parties);
     parties.mockResolvedValueOnce({ ...(await parties({} as never)), payer: { ...PAYER_PARTY, organizationId: 'org-1', name: 'Acme', taxId: 'PL123', address: BRANCH_BILLING, kind: 'self' } });
-    const data = await new QuoteDocumentDataBuilder(d).build({ quote: quote({ payerOrganizationId: 'org-1' }), lines: [], language: 'en-US' });
+    const data = await new QuoteDocumentDataBuilder(d).build({ revisedAt: null, quote: quote({ payerOrganizationId: 'org-1' }), lines: [], language: 'en-US' });
     expect(data.payer).toMatchObject({ sameAsBuyer: true });
     expect(data.buyer.address).toEqual(BUYER_PRINTED_ADDRESS);
   });
 
   it('the buyer block prints the buyer’s default billing address when another Organization pays, as the card does (A-1)', async () => {
-    const data = await new QuoteDocumentDataBuilder(deps()).build({ quote: quote(), lines: [], language: 'en-US' });
+    const data = await new QuoteDocumentDataBuilder(deps()).build({ revisedAt: null, quote: quote(), lines: [], language: 'en-US' });
     expect(data.payer).toMatchObject({ sameAsBuyer: false, address: { line1: 'Pay 2' } });
     expect(data.buyer.address).toEqual(BUYER_PRINTED_ADDRESS);
   });
 
   it('the buyer block prints the billing address also when no payer is printed; a buyer without one prints none (A-1, R3-R7)', async () => {
-    const shared = await new QuoteDocumentDataBuilder(deps()).build({ quote: quote({ sharedWithCustomer: true, payerFixedAt: null }), lines: [], language: 'en-US' });
+    const shared = await new QuoteDocumentDataBuilder(deps()).build({ revisedAt: null, quote: quote({ sharedWithCustomer: true, payerFixedAt: null }), lines: [], language: 'en-US' });
     expect(shared.payer).toBeNull();
     expect(shared.buyer.address).toEqual(BUYER_PRINTED_ADDRESS);
     const d = deps();
     const parties = vi.mocked(d.parties);
     parties.mockResolvedValueOnce({ ...(await parties({} as never)), branch: { organizationId: 'org-1', name: 'Acme', taxId: 'PL123', address: null, deleted: false } });
-    expect((await new QuoteDocumentDataBuilder(d).build({ quote: quote(), lines: [], language: 'en-US' })).buyer.address).toBeNull();
+    expect((await new QuoteDocumentDataBuilder(d).build({ revisedAt: null, quote: quote(), lines: [], language: 'en-US' })).buyer.address).toBeNull();
   });
 
   it('an empty payer prints none', async () => {
     const d = deps();
     const parties = vi.mocked(d.parties);
     parties.mockResolvedValueOnce({ ...(await parties({} as never)), payer: null });
-    expect((await new QuoteDocumentDataBuilder(d).build({ quote: quote({ payerOrganizationId: null }), lines: [], language: 'en-US' })).payer).toBeNull();
+    expect((await new QuoteDocumentDataBuilder(d).build({ revisedAt: null, quote: quote({ payerOrganizationId: null }), lines: [], language: 'en-US' })).payer).toBeNull();
   });
 });
 
 describe('QuoteDocumentDataBuilder', () => {
+  it('dates the quote by its current revision, else its submission, else its creation (issue #3423)', async () => {
+    const issuedAt = async (revisedAt: Date | null, over: Partial<QuoteDocumentQuote> = {}): Promise<string> =>
+      (await new QuoteDocumentDataBuilder(deps()).build({ revisedAt, quote: quote(over), lines: [], language: 'en-US' })).quote.issuedAt;
+    expect(await issuedAt(new Date('2026-10-05T08:00:00.000Z'))).toBe('2026-10-05T08:00:00.000Z');
+    expect(await issuedAt(null)).toBe('2026-10-01T10:05:00.000Z');
+    expect(await issuedAt(null, { submittedAt: null })).toBe('2026-10-01T10:00:00.000Z');
+  });
+
   it('builds the quote, buyer, representative, channel and lines in the language, one call per port', async () => {
     const d = deps();
     const data = await new QuoteDocumentDataBuilder(d).build({
+      revisedAt: null,
       quote: quote(),
       lines: [line(), line({ id: 'l2', productId: 'p2', variantId: 'v1', productName: 'Nut', agreedUnitPrice: null, desiredUnitPrice: '1.20' })],
       language: 'pl-PL',
@@ -274,7 +284,7 @@ describe('QuoteDocumentDataBuilder', () => {
   });
 
   it('prints only the custom fields customers may see, with a value, in their order, labelled in the language', async () => {
-    const data = await new QuoteDocumentDataBuilder(deps()).build({ quote: quote(), lines: [], language: 'pl-PL' });
+    const data = await new QuoteDocumentDataBuilder(deps()).build({ revisedAt: null, quote: quote(), lines: [], language: 'pl-PL' });
     expect(data.details).toEqual([
       { label: 'PL po', value: 'PO-1' },
       { label: 'PL site', value: 'Północ' },
@@ -283,13 +293,14 @@ describe('QuoteDocumentDataBuilder', () => {
 
   it('a deleted product keeps its stored name; SKU and attributes are empty', async () => {
     const d = deps({ catalogProducts: { findByIds: vi.fn(async () => []), listVariantsByProductIds: vi.fn(async () => []) } as never });
-    const data = await new QuoteDocumentDataBuilder(d).build({ quote: quote(), lines: [line()], language: 'en-US' });
+    const data = await new QuoteDocumentDataBuilder(d).build({ revisedAt: null, quote: quote(), lines: [line()], language: 'en-US' });
     expect(data.lines[0]).toMatchObject({ productName: 'Bolt', sku: null, attributes: {} });
   });
 
   it('no representative assigned: none; a submission-record proposal fills a line that lost it', async () => {
     const d = deps();
     const data = await new QuoteDocumentDataBuilder(d).build({
+      revisedAt: null,
       quote: quote({ assignedAdminUserId: null }),
       lines: [line()],
       language: 'en-US',
@@ -307,6 +318,7 @@ describe('QuoteDocumentDataBuilder', () => {
       { id: 'g-empty', name: 'Empty', position: 2 },
     ];
     const data = await new QuoteDocumentDataBuilder(deps()).build({
+      revisedAt: null,
       quote: quote(),
       groups,
       lines: [
@@ -332,6 +344,7 @@ describe('QuoteDocumentDataBuilder', () => {
 
   it('spec 208 — each line carries its description (blank as none) and the data its printable separators', async () => {
     const data = await new QuoteDocumentDataBuilder(deps()).build({
+      revisedAt: null,
       quote: quote(),
       groups: [
         { id: 'g-first', name: 'First', position: 0 },
@@ -360,6 +373,7 @@ describe('QuoteDocumentDataBuilder', () => {
 
   it('feature 159 — an ungrouped quote keeps the order it was handed and carries no group', async () => {
     const data = await new QuoteDocumentDataBuilder(deps()).build({
+      revisedAt: null,
       quote: quote(),
       lines: [line({ id: 'b' }), line({ id: 'a' })],
       language: 'en-US',
@@ -373,7 +387,7 @@ describe('QuoteDocumentDataBuilder', () => {
     // `specs/199-quote-request-parties/` A-1 (owner 2026-12-03): the address is the default billing
     // address, as on the quote card, no longer the registered one.
     it('prints a company Organization with its legal name, tax id and default billing address', async () => {
-      const data = await new QuoteDocumentDataBuilder(deps()).build({ quote: quote(), lines: [line()], language: 'en-US' });
+      const data = await new QuoteDocumentDataBuilder(deps()).build({ revisedAt: null, quote: quote(), lines: [line()], language: 'en-US' });
       expect(data.buyer).toMatchObject({
         organizationName: 'Acme',
         legalName: 'Acme Sp. z o.o.',
@@ -393,7 +407,7 @@ describe('QuoteDocumentDataBuilder', () => {
           })),
         } as never,
       });
-      const data = await new QuoteDocumentDataBuilder(d).build({ quote: quote(), lines: [line()], language: 'en-US' });
+      const data = await new QuoteDocumentDataBuilder(d).build({ revisedAt: null, quote: quote(), lines: [line()], language: 'en-US' });
       expect(data.buyer).toEqual({
         organizationName: 'Ola Buyer',
         legalName: null,
@@ -414,7 +428,7 @@ describe('QuoteDocumentDataBuilder', () => {
           })),
         } as never,
       });
-      const data = await new QuoteDocumentDataBuilder(d).build({ quote: quote(), lines: [line()], language: 'en-US' });
+      const data = await new QuoteDocumentDataBuilder(d).build({ revisedAt: null, quote: quote(), lines: [line()], language: 'en-US' });
       expect(data.buyer?.taxId).toBeNull();
     });
   });
@@ -424,27 +438,27 @@ describe('QuoteDocumentDataBuilder', () => {
 
     it('an English layout prints the catalogue’s English names, read once at the channel and language', async () => {
       const d = deps();
-      const data = await new QuoteDocumentDataBuilder(d).build({ quote: quote(), lines: lines(), language: 'en-US' });
+      const data = await new QuoteDocumentDataBuilder(d).build({ revisedAt: null, quote: quote(), lines: lines(), language: 'en-US' });
       expect(data.lines.map((l) => l.productName)).toEqual(['Catalogue bolt', 'Nut']);
       expect(d.catalogTexts.effectiveTexts).toHaveBeenCalledTimes(1);
       expect(d.catalogTexts.effectiveTexts).toHaveBeenCalledWith(['p1', 'p2'], { channelId: 'ch-a', languageCode: 'en-US' });
     });
 
     it('a Polish layout prints the Polish names, a language tag matched by its base language', async () => {
-      const data = await new QuoteDocumentDataBuilder(deps()).build({ quote: quote(), lines: lines(), language: 'pl' });
+      const data = await new QuoteDocumentDataBuilder(deps()).build({ revisedAt: null, quote: quote(), lines: lines(), language: 'pl' });
       expect(data.lines.map((l) => l.productName)).toEqual(['Śruba katalogowa', 'Nakrętka']);
     });
 
     it('keeps the stored name where the catalogue has none for the product', async () => {
       const d = deps();
       vi.mocked(d.catalogTexts.effectiveTexts).mockResolvedValueOnce(new Map([['p1', { name: '', description: null }]]));
-      const data = await new QuoteDocumentDataBuilder(d).build({ quote: quote(), lines: lines(), language: 'en-US' });
+      const data = await new QuoteDocumentDataBuilder(d).build({ revisedAt: null, quote: quote(), lines: lines(), language: 'en-US' });
       expect(data.lines.map((l) => l.productName)).toEqual(['Bolt', 'Nakrętka zapisana']);
     });
 
     it('keeps the stored names where the channel does not offer the layout’s language', async () => {
       const d = deps();
-      const data = await new QuoteDocumentDataBuilder(d).build({ quote: quote(), lines: lines(), language: 'de-DE' });
+      const data = await new QuoteDocumentDataBuilder(d).build({ revisedAt: null, quote: quote(), lines: lines(), language: 'de-DE' });
       expect(data.lines.map((l) => l.productName)).toEqual(['Bolt', 'Nakrętka zapisana']);
       expect(d.catalogTexts.effectiveTexts).not.toHaveBeenCalled();
     });
@@ -454,7 +468,7 @@ describe('QuoteDocumentDataBuilder', () => {
       vi.mocked(d.catalogProducts.findByIds).mockResolvedValueOnce([
         { id: 'p1', sku: 'BOLT-1', slug: 'bolt-global', deletedAt: new Date('2026-10-10T00:00:00.000Z'), attributeValues: {} },
       ] as never);
-      const data = await new QuoteDocumentDataBuilder(d).build({ quote: quote(), lines: lines(), language: 'en-US' });
+      const data = await new QuoteDocumentDataBuilder(d).build({ revisedAt: null, quote: quote(), lines: lines(), language: 'en-US' });
       expect(data.lines.map((l) => [l.productName, l.productUrl])).toEqual([
         ['Bolt', null],
         ['Nakrętka zapisana', null],
@@ -465,7 +479,7 @@ describe('QuoteDocumentDataBuilder', () => {
 
     it('links each line to its page on the quote channel’s storefront, in the layout’s language', async () => {
       const d = deps();
-      const en = await new QuoteDocumentDataBuilder(d).build({ quote: quote(), lines: lines(), language: 'en-US' });
+      const en = await new QuoteDocumentDataBuilder(d).build({ revisedAt: null, quote: quote(), lines: lines(), language: 'en-US' });
       // `en-US` is prefixed; `p2` has no English key and falls back to its Global key.
       expect(en.lines.map((l) => l.productUrl)).toEqual([
         'https://shop.example.com/en/p/bolt',
@@ -473,7 +487,7 @@ describe('QuoteDocumentDataBuilder', () => {
       ]);
       expect(d.storefrontUrl).toHaveBeenCalledWith('ch-a');
       expect(d.catalogUrlKeys.effectiveKeys).toHaveBeenCalledWith(['p1', 'p2'], 'ch-a');
-      const pl = await new QuoteDocumentDataBuilder(deps()).build({ quote: quote(), lines: lines(), language: 'pl-PL' });
+      const pl = await new QuoteDocumentDataBuilder(deps()).build({ revisedAt: null, quote: quote(), lines: lines(), language: 'pl-PL' });
       // The channel's default language is not prefixed.
       expect(pl.lines.map((l) => l.productUrl)).toEqual(['https://shop.example.com/p/sruba', 'https://shop.example.com/p/nakretka']);
     });
@@ -481,7 +495,7 @@ describe('QuoteDocumentDataBuilder', () => {
     it('no page for a product the channel does not carry (no URL key there)', async () => {
       const d = deps();
       vi.mocked(d.catalogUrlKeys.effectiveKeys).mockResolvedValueOnce(new Map([['p1', KEYS.get('p1')!]]));
-      const data = await new QuoteDocumentDataBuilder(d).build({ quote: quote(), lines: lines(), language: 'pl-PL' });
+      const data = await new QuoteDocumentDataBuilder(d).build({ revisedAt: null, quote: quote(), lines: lines(), language: 'pl-PL' });
       expect(data.lines.map((l) => l.productUrl)).toEqual(['https://shop.example.com/p/sruba', null]);
     });
 
@@ -490,13 +504,13 @@ describe('QuoteDocumentDataBuilder', () => {
         storefrontUrl: (channelId: string) =>
           storefrontAddressFor(async () => '', channelId, 'https://env.example.com'),
       } as never);
-      const data = await new QuoteDocumentDataBuilder(d).build({ quote: quote(), lines: [line()], language: 'pl-PL' });
+      const data = await new QuoteDocumentDataBuilder(d).build({ revisedAt: null, quote: quote(), lines: [line()], language: 'pl-PL' });
       expect(data.lines[0]!.productUrl).toBe('https://env.example.com/p/sruba');
     });
 
     it('no storefront address anywhere: no page, and the URL keys are not read', async () => {
       const d = deps({ storefrontUrl: vi.fn(async () => null) } as never);
-      const data = await new QuoteDocumentDataBuilder(d).build({ quote: quote(), lines: [line()], language: 'pl-PL' });
+      const data = await new QuoteDocumentDataBuilder(d).build({ revisedAt: null, quote: quote(), lines: [line()], language: 'pl-PL' });
       expect(data.lines[0]!.productUrl).toBeNull();
       expect(d.catalogUrlKeys.effectiveKeys).not.toHaveBeenCalled();
     });
@@ -506,7 +520,7 @@ describe('QuoteDocumentDataBuilder', () => {
         vi.mocked((d.catalogTexts as unknown as Pick<CatalogProductAvailabilityPort, 'filterAvailable'>).filterAvailable);
       it('asks availability at the channel, the scope language and the quote Organization’s audience', async () => {
         const d = deps();
-        await new QuoteDocumentDataBuilder(d).build({ quote: quote(), lines: lines(), language: 'en-US' });
+        await new QuoteDocumentDataBuilder(d).build({ revisedAt: null, quote: quote(), lines: lines(), language: 'en-US' });
         expect(availability(d)).toHaveBeenCalledTimes(1);
         expect(availability(d)).toHaveBeenCalledWith(['p1', 'p2'], {
           channelId: 'ch-a',
@@ -517,14 +531,14 @@ describe('QuoteDocumentDataBuilder', () => {
 
       it('asks in the language the channel resolves the layout’s to', async () => {
         const d = deps();
-        await new QuoteDocumentDataBuilder(d).build({ quote: quote(), lines: lines(), language: 'pl' });
+        await new QuoteDocumentDataBuilder(d).build({ revisedAt: null, quote: quote(), lines: lines(), language: 'pl' });
         expect(availability(d)).toHaveBeenCalledWith(['p1', 'p2'], expect.objectContaining({ languageCode: 'pl-PL' }));
       });
 
       it('a product it does not answer keeps its name, SKU and attributes and prints no page', async () => {
         const d = deps();
         availability(d).mockResolvedValueOnce(new Set(['p1']));
-        const data = await new QuoteDocumentDataBuilder(d).build({ quote: quote(), lines: lines(), language: 'en-US' });
+        const data = await new QuoteDocumentDataBuilder(d).build({ revisedAt: null, quote: quote(), lines: lines(), language: 'en-US' });
         expect(data.lines[0]).toMatchObject({ productName: 'Catalogue bolt', sku: 'BOLT-1', productUrl: 'https://shop.example.com/en/p/bolt' });
         expect(data.lines[1]).toMatchObject({ productName: 'Nut', sku: 'NUT-1-M8', attributes: { size: 'M8, M10', heavy: 'Yes' }, productUrl: null });
         expect(d.catalogUrlKeys.effectiveKeys).toHaveBeenCalledWith(['p1'], 'ch-a');
@@ -533,7 +547,7 @@ describe('QuoteDocumentDataBuilder', () => {
       it('nothing available: no page, and the URL keys are not read', async () => {
         const d = deps();
         availability(d).mockResolvedValueOnce(new Set());
-        const data = await new QuoteDocumentDataBuilder(d).build({ quote: quote(), lines: lines(), language: 'en-US' });
+        const data = await new QuoteDocumentDataBuilder(d).build({ revisedAt: null, quote: quote(), lines: lines(), language: 'en-US' });
         expect(data.lines.map((l) => [l.productName, l.productUrl])).toEqual([
           ['Catalogue bolt', null],
           ['Nut', null],
@@ -543,14 +557,14 @@ describe('QuoteDocumentDataBuilder', () => {
 
       it('no storefront address: availability is not asked', async () => {
         const d = deps({ storefrontUrl: vi.fn(async () => null) } as never);
-        await new QuoteDocumentDataBuilder(d).build({ quote: quote(), lines: lines(), language: 'en-US' });
+        await new QuoteDocumentDataBuilder(d).build({ revisedAt: null, quote: quote(), lines: lines(), language: 'en-US' });
         expect(availability(d)).not.toHaveBeenCalled();
       });
     });
 
     it('a quote with no channel reads names and pages at the system default channel', async () => {
       const d = deps();
-      const data = await new QuoteDocumentDataBuilder(d).build({ quote: quote({ salesChannelId: null }), lines: [line()], language: 'en-US' });
+      const data = await new QuoteDocumentDataBuilder(d).build({ revisedAt: null, quote: quote({ salesChannelId: null }), lines: [line()], language: 'en-US' });
       expect(d.catalogTexts.effectiveTexts).toHaveBeenCalledWith(expect.arrayContaining(['p1']), { channelId: 'ch-default', languageCode: 'en-US' });
       expect(d.storefrontUrl).toHaveBeenCalledWith('ch-default');
       expect(data.lines[0]).toMatchObject({ productName: 'Catalogue bolt', productUrl: 'https://shop.example.com/p/bolt' });
@@ -574,6 +588,7 @@ describe('QuoteDocumentDataBuilder', () => {
         language === 'de' && german[key] ? german[key] : `quote_requests.${key}`,
       );
       const data = await new QuoteDocumentDataBuilder(deps({ translate })).build({
+        revisedAt: null,
         quote: quote(),
         lines: [line({ id: 'l2', productId: 'p2', variantId: 'v1', productName: 'Nut' })],
         language: 'de-DE',

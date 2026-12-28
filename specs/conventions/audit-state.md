@@ -84,8 +84,15 @@ the audit row. The store:
   by that record's id. `@TransitivelyScoped` attaches no query filter, so this bullet, not the
   classification, is what keeps another tenant's history out of the reply.
 
-The audit entry names the fields and carries the store row's id as `valueChangeId`. Precedent:
-`project_value_changes` (`specs/163-projects-and-tasks/`, T145).
+The audit entry names the fields and carries the store row's id as `valueChangeId`. Precedents:
+`project_value_changes` (`specs/163-projects-and-tasks/`, T145) and `organization_value_changes`
+(#1031), which reads through the platform's `readRecordHistory`
+(`packages/platform/src/kernel/audit/record-history.ts`).
+
+A value read as "before" is read under the record's row lock, so two edits at once make one chain.
+Where a value may be a long text, the store keeps a bounded part of it and says that it is
+shortened. **An erasure of the record deletes its store rows in the same Command**: the store holds
+what the audit entry may not, so whatever erases or anonymises the record must reach it.
 
 ### 4. Undo is not affected
 
@@ -191,13 +198,21 @@ so a removal draws the fields the record had whichever form it recorded.
   number or id.
 - **O-2 — the Organization record is covered.** `Organization` is `@GlobalEntity` because it *is*
   the tenant, but its `name`, `taxId`, `blockedReason` and `rejectedReason` are that tenant's values
-  and follow this rule: `changedFields: ['taxId']`, never the tax id.
+  and follow this rule: `changedFields: ['taxId']`, never the tax id. The organization page shows them
+  from the module's value store (§3, #1031).
 - **O-3 — price books follow the rule.** Price-book rows are `@RuleScoped`, so their amounts,
   multipliers and per-currency rows leave the audit state; `price_lists` keeps a price-change
   history of its own, read under the book's rule scope. Delivered in this release, staged.
 - **O-4 — historical rows stay as they are (option a).** The rule applies from the release that
   ships it. Values already in `audit_log_entries` are not scrubbed or rewritten; a history serves a
-  pre-change entry as it is stored.
+  pre-change entry as it is stored — except an Organization's (#1031), which serves the names of what
+  differs: a private person's Organization can become a company's, and the old entry stays.
+
+## Owner ruling (2026-12-26, #3412)
+
+- **O-5 — the document that replaces a corrective invoice.** Where the operator enters it, the
+  entry records its number and date (`replacedByNumber`, `replacedByDate`), and nothing else of it:
+  <https://github.com/endora-commerce/endora-commerce/issues/3412#issuecomment-8093979957>.
 
 ## Open: not ruled
 

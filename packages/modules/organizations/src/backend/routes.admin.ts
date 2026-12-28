@@ -103,6 +103,7 @@ import {
 } from './services/organization-refusals.js';
 import type { OrganizationEffectivePriceListsService } from './services/organization-effective-pricelists-service.js';
 import type { OrganizationTaxIdValidationService } from './services/organization-tax-id-validation-service.js';
+import { TAX_ID_RETRY_MAX_ATTEMPTS } from './registry-lookup/retry-schedule.js';
 import { serializeTaxIdValidation } from './registry-lookup/validation-record.js';
 import {
   approveOrganizationSchema,
@@ -1600,6 +1601,14 @@ function serializeOrg(o: Organization): AdminOrganization {
       outcome: o.vatValidationOutcome ?? null,
       provider: o.vatValidationProvider ?? null,
       validatedAt: o.vatValidatedAt?.toISOString() ?? null,
+      retry: o.taxIdRetrySince
+        ? {
+            nextAttemptAt: o.taxIdRetryAt?.toISOString() ?? null,
+            attempts: o.taxIdRetryAttempts,
+            maxAttempts: TAX_ID_RETRY_MAX_ATTEMPTS,
+            since: o.taxIdRetrySince.toISOString(),
+          }
+        : null,
     },
     customFieldValues: o.customFieldValues ?? {},
     // `specs/192-organization-merge/` FR-051, FR-052 — set on an archived loser.

@@ -114,6 +114,9 @@ const sidebarHrefs = (): (string | null)[] =>
   [...document.querySelectorAll('.b2b-sidebar a')].map((a) => a.getAttribute('href'));
 
 const notFoundIsRendered = (): boolean => screen.queryAllByText(/app\.notFound/).length > 0;
+// Issue #3555: a screen of a module that is on, withheld by permission, names the permission
+// it needs instead of answering "not found".
+const noAccessIsRendered = (): boolean => screen.queryAllByText(/app\.noAccess\./).length > 0;
 
 const concreteUrl = (pattern: string): string => pattern.replace(/:[A-Za-z]+/g, '00000000-0000-4000-8000-000000021201');
 
@@ -135,7 +138,7 @@ describe('staff_announcements admin surface', () => {
     shell.unmount();
     for (const route of routes) {
       const rendered = renderAt(concreteUrl(route.path));
-      await waitFor(() => expect(notFoundIsRendered(), route.path).toBe(false));
+      await waitFor(() => expect(notFoundIsRendered() || noAccessIsRendered(), route.path).toBe(false));
       rendered.unmount();
     }
   });
@@ -149,11 +152,11 @@ describe('staff_announcements admin surface', () => {
     shell.unmount();
     for (const path of MANAGEMENT_PATHS) {
       const refused = renderAt(concreteUrl(path));
-      await waitFor(() => expect(notFoundIsRendered(), path).toBe(true));
+      await waitFor(() => expect(noAccessIsRendered(), path).toBe(true));
       refused.unmount();
     }
     const mine = renderAt('/my-announcements');
-    await waitFor(() => expect(notFoundIsRendered()).toBe(false));
+    await waitFor(() => expect(notFoundIsRendered() || noAccessIsRendered()).toBe(false));
     mine.unmount();
   });
 

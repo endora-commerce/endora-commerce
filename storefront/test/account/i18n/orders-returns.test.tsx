@@ -103,9 +103,13 @@ vi.mock('../../../lib/api/returns', () => ({
   getMyReturn: async () => returnCase,
   addReturnComment: async () => undefined,
 }));
-vi.mock('../../../lib/api/invoices', () => ({
+vi.mock('../../../lib/api/invoices', async (original) => ({
+  ...(await original<typeof import('../../../lib/api/invoices')>()),
   getOrderTransferDetails: async () => ({ kind: 'account', bankName: '', bankAccount: '00 1111 2222', swift: '', title: 'ORD-2001-2026' }),
-  listMyOrderInvoices: async () => [{ id: 'inv1', number: 'FV/1/2026' }],
+  listMyOrderInvoices: async () => [
+    { id: 'inv1', kind: 'invoice', number: 'FV/1/2026' },
+    { id: 'cor1', kind: 'correction', number: 'KOR/1/2026' },
+  ],
   invoiceDownloadUrl: () => '#',
 }));
 vi.mock('../../../lib/api/payments', () => ({ retryOrderPayment: async () => ({ opened: false }) }));
@@ -178,6 +182,8 @@ describe('account orders — the shop language (issue #85)', () => {
     expect(text).toContain('Please pay by bank transfer to this account:');
     expect(text).toContain('Order again → cart');
     expect(text).toContain('Download invoice FV/1/2026');
+    // Issue #3284 — a correction is named as one.
+    expect(text).toContain('Download corrective invoice KOR/1/2026');
     expect(text).toContain('Order status');
     expect(text).toContain('Payment status Awaiting payment');
     expect(text).toContain('Product Qty Unit price net Line total gross');
@@ -197,6 +203,7 @@ describe('account orders — the shop language (issue #85)', () => {
     expect(text).not.toContain('Dziękujemy');
     expect(text).toContain('Zamów ponownie → koszyk');
     expect(text).toContain('Pobierz fakturę FV/1/2026');
+    expect(text).toContain('Pobierz fakturę korygującą KOR/1/2026');
     expect(text).toContain('Status płatności Oczekuje na płatność');
     expect(text).toContain('Produkt Ilość Cena jednostkowa netto Wartość brutto');
     expect(text).toContain('Produkty netto 100,00 zł');

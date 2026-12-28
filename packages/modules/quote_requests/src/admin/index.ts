@@ -34,10 +34,7 @@ const ROUTE_PATH = '/quote-requests';
 
 /**
  * The code every write of this module's admin API enforces, and the one the
- * create screen asks for: that screen's only purpose is a write. It is the code
- * `open-rfq-inbox` declares — `ModuleActionSchema.requiredPermission` is a single
- * string, and naming `rfqs:read` there would hide the palette entry from every
- * role that holds only `rfqs:handle`.
+ * create screen asks for: that screen's only purpose is a write.
  */
 const HANDLE_PERMISSION = 'rfqs:handle';
 

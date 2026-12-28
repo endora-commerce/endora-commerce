@@ -131,8 +131,9 @@ problem is decided page by page:
 
 A page waits 10 seconds for one read and 20 seconds for all its reads together. Neither is
 configurable. Writes, such as placing an order, have no limit: a write that was given up on might
-still succeed. A few pages read the backend in their own way and have no limit yet: the cart,
-product comparisons, returns made without an account and the files attached to a return.
+still succeed. For a file attached to a return the limit covers the wait for the download to
+begin, not the download. The PDF of a product comparison is made on request and may take 30
+seconds to begin.
 
 The page with the retry is drawn by JavaScript. Without JavaScript the `500` document is empty.
 

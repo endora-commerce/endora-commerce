@@ -1,7 +1,11 @@
 import { z } from 'zod';
 import { HttpError } from '@endora-commerce/platform/http';
 import { ERROR_CODES } from '@endora-commerce/contracts';
-import { sellerCompanyDataSchema, type SellerCompanyData } from '@endora-commerce/contracts';
+import {
+  sellerCompanyDataSchema,
+  type ProformaMissingData,
+  type SellerCompanyData,
+} from '@endora-commerce/contracts';
 import { INVOICES_SETTING_CODES } from '../../manifest.js';
 
 /**
@@ -42,6 +46,23 @@ export class SellerSettingsResolver {
     return bankAccount ? { bankName: text('bankName'), bankAccount, swift: text('swift') } : null;
   }
 
+  /**
+   * What a proforma the shop issues by itself still needs in a sales channel (issue #3448): what
+   * {@link resolve} refuses without, and the account the buyer is asked to pay to. A setting that
+   * cannot be read throws, so that it is not taken for one left empty.
+   */
+  async missingForProforma(salesChannelId: string): Promise<ProformaMissingData[]> {
+    const raw = await this.settings.get(
+      INVOICES_SETTING_CODES.SELLER_COMPANY_DATA,
+      salesChannelId,
+      z.record(z.string(), z.unknown()),
+    );
+    const taxId = await this.settings.get(INVOICES_SETTING_CODES.SELLER_TAX_ID, salesChannelId, z.string());
+    const missing: ProformaMissingData[] = [...readSeller(raw, taxId).missing];
+    if (!(await this.resolveBankAccount(salesChannelId))) missing.push('bank_account');
+    return missing;
+  }
+
   async resolve(salesChannelId: string): Promise<SellerCompanyData> {
     let taxId = '';
     let raw: unknown = {};
@@ -60,8 +81,8 @@ export class SellerSettingsResolver {
       raw = {};
     }
 
-    const parsed = sellerCompanyDataSchema.safeParse({ ...(raw as object), taxId: taxId || (raw as { taxId?: string }).taxId });
-    if (!parsed.success || !parsed.data.legalName || !parsed.data.taxId) {
+    const { seller } = readSeller(raw as Record<string, unknown>, taxId);
+    if (!seller) {
       throw new HttpError(
         422,
         ERROR_CODES.INVOICE_SELLER_DATA_MISSING,
@@ -69,6 +90,20 @@ export class SellerSettingsResolver {
         { setting: 'invoices.seller.company_data' },
       );
     }
-    return parsed.data;
+    return seller;
   }
+}
+
+/** The one rule for whether the seller may issue a document: the data, or what stands in the way. */
+function readSeller(
+  raw: Record<string, unknown>,
+  taxIdSetting: string,
+): { seller: SellerCompanyData | null; missing: ReadonlyArray<'tax_id' | 'company_data'> } {
+  const taxId = taxIdSetting || raw['taxId'];
+  const parsed = sellerCompanyDataSchema.safeParse({ ...raw, taxId });
+  const refused = parsed.success ? [] : parsed.error.issues.map((issue) => issue.path[0]);
+  const missing: Array<'tax_id' | 'company_data'> = [];
+  if (!taxId || refused.includes('taxId')) missing.push('tax_id');
+  if (!raw['legalName'] || refused.some((field) => field !== 'taxId')) missing.push('company_data');
+  return { seller: parsed.success && missing.length === 0 ? parsed.data : null, missing };
 }

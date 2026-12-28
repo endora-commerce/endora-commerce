@@ -130,6 +130,13 @@ describe('the form', () => {
   });
 });
 
+describe('what the backend refused', () => {
+  it.each([['changed', 'You sent something else before'], ['customer_only', 'Only the customer can send this statement.']])('says so on the form: %s', async (code, sentence) => {
+    drafted({ errors: [code] });
+    expect(await form()).toContain(sentence);
+  });
+});
+
 describe('the review', () => {
   it('shows the statement and posts exactly what it shows', async () => {
     drafted();
@@ -159,6 +166,13 @@ describe('the review', () => {
     expect(html).toContain(`name="include_${ITEM}"`);
   });
 
+  it('says when to try again after too many confirmations', async () => {
+    drafted({ errors: ['rate_limited:12'] });
+    const html = await review();
+    expect(html).toContain('Try again in 12 min.');
+    expect(html).not.toContain('it will be counted only once');
+  });
+
   it('goes back to the form with nothing to review', async () => {
     await expect(review()).rejects.toThrow(`redirect:/orders/${ORDER}/withdraw`);
   });
@@ -168,14 +182,15 @@ describe('the receipt', () => {
   const statement = {
     id: KEY, returnCaseId: CASE, orderId: ORDER, channel: 'withdrawal_function', submittedAt: '2026-12-27T23:30:00.000Z',
     consumerName: 'Ewa Nowak', confirmationEmail: 'ewa@example.com', orderNumber: 'ZAM-7', scope: 'lines',
-    lines: [{ orderItemId: ITEM, productName: 'Drill', quantity: 1 }], withinStatutoryPeriod: true, periodEndsAt: null, acknowledgementSentAt: null,
+    lines: [{ orderItemId: ITEM, productName: 'Drill', quantity: 1 }],
+    notIncludedLines: [{ orderItemId: OTHER, productName: 'Gift card', quantity: 1 }], withinStatutoryPeriod: true, periodEndsAt: null, acknowledgementSentAt: null,
   };
 
   it('gives the server’s date and time in the shop’s zone, the statement and the way to the case', async () => {
     reads.getMyReturn.mockResolvedValue({ id: CASE, reference: 'RMA-1', withdrawalStatement: statement, refundAccount: { accountNumberMasked: null, accountNumberRejected: true, consent: null } });
     const html = await received();
     expect(html).toMatch(/December 28, 2026 at 12:30\s?AM GMT\+1/);
-    for (const part of ['RMA-1', 'ZAM-7', 'Drill × 1', 'ewa@example.com', 'was not saved', `href="/returns/${CASE}"`]) expect(html).toContain(part);
+    for (const part of ['RMA-1', 'ZAM-7', 'Drill × 1', 'Gift card × 1', 'ewa@example.com', 'was not saved', `href="/returns/${CASE}"`]) expect(html).toContain(part);
   });
 
   it('is not shown for a case of another order', async () => {

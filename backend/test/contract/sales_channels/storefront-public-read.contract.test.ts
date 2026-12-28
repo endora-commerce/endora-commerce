@@ -108,6 +108,28 @@ describe('storefront public sales-channel read', () => {
     );
   });
 
+  it('carries the time zone of the channel; an unknown zone is refused (issue #2991)', async () => {
+    await createChannel('zone-a-channel', null);
+    await createChannel('zone-b-channel', null);
+    const put = (value: unknown) =>
+      h.app.inject({
+        method: 'PUT',
+        url: '/api/v1/admin/settings/sales_channels.time_zone/value',
+        cookies: { b2b_session: 'stub-admin-session' },
+        payload: { scope: 'subset', salesChannelCodes: ['zone-a-channel'], value },
+      });
+    const zoneOf = async (code: string): Promise<string | undefined> => {
+      const r = await h.app.inject({ method: 'GET', url: '/api/v1/storefront/sales-channel', headers: { 'x-sales-channel': code } });
+      return PublicSalesChannelResponseSchema.parse(r.json()).data.timeZone;
+    };
+    const stored = await put('America/New_York');
+    expect(stored.statusCode, stored.body).toBe(200);
+    for (const unknown of ['Mars/Base', '']) expect((await put(unknown)).statusCode, unknown).toBe(422);
+    expect((await put(5)).statusCode, 'not a text').toBe(400);
+    expect(await zoneOf('zone-a-channel')).toBe('America/New_York');
+    expect(await zoneOf('zone-b-channel')).toBe('Europe/Warsaw');
+  });
+
   it('reports null rather than an empty string for a channel with no theme', async () => {
     await createChannel('untheme-channel', null);
     const r = await h.app.inject({

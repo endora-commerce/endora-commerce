@@ -2,10 +2,13 @@ import { apiClient } from '@endora-commerce/admin-kit/lib';
 import type {
   UrlRedirectBulkBody,
   UrlRedirectBulkResponse,
+  UrlRedirectBulkValidateBody,
+  UrlRedirectBulkValidateResponse,
   UrlRedirectChannelStatus,
   UrlRedirectCreateBody,
   UrlRedirectImportRevertResult,
   UrlRedirectImportSummary,
+  UrlRedirectIssue,
   UrlRedirectNotFoundEntry,
   UrlRedirectNotFoundListResponse,
   UrlRedirectOperationListResponse,
@@ -75,6 +78,19 @@ export async function deleteRule(id: string): Promise<void> {
 /** A delete answers the bulk deletion its undo runs on (`operationId`); enable and disable answer `null`. */
 export async function bulkRules(body: UrlRedirectBulkBody): Promise<UrlRedirectBulkResponse> {
   return (await apiClient.post<{ data: UrlRedirectBulkResponse }>(`${BASE}/rules/bulk`, body)).data;
+}
+
+/** How long a confirmation waits for {@link removalWarnings}: the check only warns, so it never keeps the question away. */
+const REMOVAL_CHECK_MS = 5000;
+
+/** What switching off or deleting these rules would leave behind; `null` when the check gave no answer in time. */
+export async function removalWarnings(body: UrlRedirectBulkValidateBody): Promise<UrlRedirectIssue[] | null> {
+  try {
+    const init = { signal: AbortSignal.timeout(REMOVAL_CHECK_MS) };
+    return (await apiClient.post<{ data: UrlRedirectBulkValidateResponse }>(`${BASE}/rules/bulk/validate`, body, init)).data.warnings;
+  } catch {
+    return null;
+  }
 }
 
 export async function validateRule(body: UrlRedirectValidateBody, signal?: AbortSignal): Promise<UrlRedirectValidateResponse> {

@@ -36,11 +36,13 @@ function harness(
   opts: {
     rc?: NotificationCase | null;
     statement?: NotificationStatement | null;
+    periodEnd?: Awaited<ReturnType<DispatchDeps['withdrawalPeriodEnd']>>;
     send?: (input: TransactionalEmailSendInput) => Promise<TransactionalSendOutcome>;
     present?: boolean;
     adminBaseUrl?: string | null;
     filerLanguage?: DispatchDeps['filerLanguage'];
     customerEmail?: string | null;
+    debitNoteEmail?: DispatchDeps['debitNoteEmail'];
     guestVerification?: Awaited<ReturnType<DispatchDeps['store']['loadGuestVerification']>>;
     comment?: { id: string; returnCaseId: string; body: string; isCustomerVisible: boolean; notifyCustomer: boolean } | null;
   } = {},
@@ -98,8 +100,10 @@ function harness(
     bundle: async (key: string, language: string) =>
       ((language === 'pl' ? pl : en) as Record<string, string>)[key] ?? `returns.${key}`,
     timeZone: async () => 'Europe/Warsaw',
+    withdrawalPeriodEnd: async () => opts.periodEnd ?? null,
     newCaseRecipients: async () => ({ recipients: ['a@shop.example', 'b@shop.example'], invalid: ['not-an-address'] }),
     bell,
+    debitNoteEmail: vi.fn(opts.debitNoteEmail ?? (async () => true)),
     guestLinks: { verificationToken: (id: string) => `sealed-${id}`, trackingToken: (id: string, v: number) => `track-${id}-${v}` },
     storefrontOrigin: async (salesChannelId) => (salesChannelId === 'ch-2' ? 'https://second.example' : 'https://shop.example'),
     shopContact: async () => 'help@shop.example',
@@ -117,9 +121,10 @@ const statement = (over: Partial<NotificationStatement> = {}): NotificationState
   orderNumber: 'ORD-1042',
   wholeOrder: true,
   lines: [{ productName: 'Widget', quantity: 2 }],
-  periodEndsAt: null,
+  notIncluded: [],
   refundAccountRejected: false,
   acknowledgementSentAt: null,
+  copySentAt: null,
   ...over,
 });
 
@@ -156,20 +161,69 @@ describe('a withdrawal', () => {
     const failed = harness({ rc, statement: statement(), send: async () => ({ status: 'failed', reason: 'smtp' }) as never });
     await expect(failed.dispatch.acknowledge(CASE_ID).catch(() => false)).resolves.toBe(false);
     expect(failed.deps.store.markAcknowledged).not.toHaveBeenCalled();
-    const done = harness({ rc, statement: statement({ acknowledgementSentAt: new Date() }) });
+    const done = harness({ rc, statement: statement({ confirmationEmail: 'typo@example.test', acknowledgementSentAt: new Date() }) });
     await expect(done.dispatch.acknowledge(CASE_ID)).resolves.toBe(true);
-    expect(done.sent).toHaveLength(0);
+    expect(done.sent.map((m) => m.to), 'only the copy, which nothing recorded').toEqual(['filer@example.test']);
+  });
+
+  /** A store that keeps what was recorded, as the statement's columns do between passes. */
+  function recording(over: Partial<NotificationStatement>, fails: (to: string) => boolean) {
+    let row = statement(over);
+    const h = harness({
+      rc,
+      statement: row,
+      send: async (input) => {
+        if (fails(input.to)) throw new Error('smtp');
+        return { status: 'sent' } as const;
+      },
+    });
+    vi.mocked(h.deps.store.loadStatement).mockImplementation(async () => row);
+    vi.mocked(h.deps.store.markAcknowledged).mockImplementation(async (_id, copy, at) => {
+      row = copy ? { ...row, copySentAt: at } : { ...row, acknowledgementSentAt: at };
+    });
+    const to = () => h.sent.filter((m) => m.code === 'return_withdrawal_acknowledgement').map((m) => m.to);
+    return { ...h, to };
+  }
+
+  it('sends the copy once while the stated address keeps failing', async () => {
+    let down = true;
+    const h = recording({ confirmationEmail: 'typo@example.test' }, (to) => down && to === 'typo@example.test');
+    for (let pass = 0; pass < 3; pass += 1) await expect(h.dispatch.acknowledge(CASE_ID)).resolves.toBe(false);
+    expect(h.to()).toEqual(['filer@example.test']);
+    down = false;
+    await expect(h.dispatch.acknowledge(CASE_ID)).resolves.toBe(true);
+    await h.dispatch.dispatch({ kind: 'case_submitted', returnCaseId: CASE_ID });
+    expect(h.to(), 'a late job repeats neither').toEqual(['filer@example.test', 'typo@example.test']);
+  });
+
+  it('names what a withdrawal from the whole order did not include', async () => {
+    const part = harness({ rc, statement: statement({ wholeOrder: false, notIncluded: [{ productName: 'Gift card', quantity: 1 }] }) });
+    await part.dispatch.acknowledge(CASE_ID);
+    expect(part.sent[0]!.variables).toMatchObject({ wholeOrder: '', partOfOrder: 'yes', notIncludedItems: '1 × Gift card' });
+  });
+
+  it('without an address is confirmed as any return, and the administrators are told once', async () => {
+    const h = harness({ rc, statement: statement({ confirmationEmail: null }) });
+    await h.dispatch.dispatch({ kind: 'case_submitted', returnCaseId: CASE_ID });
+    expect(h.sent.filter((m) => m.to === 'filer@example.test').map((m) => m.code)).toEqual(['return_submitted']);
+    expect(h.bell.announceUnsentAcknowledgement).toHaveBeenCalledTimes(1);
+    const erased = harness({ rc: { ...rc, personalDataErasedAt: new Date() }, statement: statement({ confirmationEmail: null }) });
+    await erased.dispatch.dispatch({ kind: 'case_submitted', returnCaseId: CASE_ID });
+    expect(erased.bell.announceUnsentAcknowledgement).not.toHaveBeenCalled();
+    expect(erased.sent.some((m) => m.code === 'return_submitted')).toBe(false);
   });
 
   it.each([
     ['customer', 'yes', ''],
     ['shop', '', 'yes'],
   ] as const)('cancelled by the %s says so, with the day until which it can be made again', async (by, byCustomer, byShop) => {
-    const { dispatch, sent } = harness({ rc, statement: statement({ periodEndsAt: new Date(Date.now() + 86_400_000) }) });
+    // 23:30 in New York is the next day in Warsaw: the day is the one of the zone the period is counted in.
+    const endsAt = new Date('2099-05-04T03:30:00Z');
+    const { dispatch, sent } = harness({ rc, statement: statement(), periodEnd: { endsAt, timeZone: 'America/New_York' } });
     await dispatch.dispatch({ kind: 'withdrawal_cancelled', returnCaseId: CASE_ID, by });
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({ code: 'return_withdrawal_cancelled', variables: { byCustomer, byShop } });
-    expect(sent[0]!.variables['withdrawUntil']).not.toBe('');
+    expect(sent[0]!.variables['withdrawUntil']).toMatch(/^3 /);
   });
 });
 
@@ -360,6 +414,130 @@ describe('status_entered', () => {
     const { dispatch, send } = harness();
     const report = await dispatch.dispatch({ kind: 'status_entered', returnCaseId: CASE_ID, statusCode: 'gone', eventId: EVENT_ID });
     expect(report.skipped).toBe('gone');
+    expect(send).not.toHaveBeenCalled();
+  });
+});
+
+/** Issue #3513 — `invoices` writes the debit note's e-mail; the job is what tries it again. */
+describe('debit_note_issued', () => {
+  const JOB = { kind: 'debit_note_issued', returnCaseId: CASE_ID } as const;
+
+  it('asks for the e-mail of the case as it is now', async () => {
+    const { dispatch, deps, send } = harness();
+    await expect(dispatch.dispatch(JOB)).resolves.toEqual({ messages: [] });
+    expect(deps.debitNoteEmail).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: CASE_ID, customerAccountId: CUSTOMER_ID, organizationId: ORGANIZATION_ID }));
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('fails when it could not be sent, so the job is tried again', async () => {
+    const { dispatch } = harness({ debitNoteEmail: async () => Promise.reject(new Error('the mail server is down')) });
+    await expect(dispatch.dispatch(JOB)).rejects.toThrow('the mail server is down');
+  });
+
+  it('skips a case that is gone, and one there is nothing to ask about', async () => {
+    await expect(harness({ rc: null }).dispatch.dispatch(JOB)).resolves.toEqual({ skipped: 'gone', messages: [] });
+    await expect(harness({ debitNoteEmail: async () => false }).dispatch.dispatch(JOB)).resolves.toEqual({ skipped: 'gone', messages: [] });
+  });
+});
+
+/** Issue #3284 — one e-mail says how the case was settled; the shop's own note is not even in the case it reads. */
+describe('case_settled', () => {
+  const JOB = { kind: 'case_settled', returnCaseId: CASE_ID } as const;
+  const settled = (over: Partial<NonNullable<NotificationCase['settlement']>> = {}): NonNullable<NotificationCase['settlement']> => ({
+    resolutionType: 'refund',
+    currency: 'PLN',
+    total: '15.00',
+    creditDebt: null,
+    withheld: [],
+    ...over,
+  });
+  const NOTHING = {
+    refundAmount: '',
+    creditAmount: '',
+    debtLowered: '',
+    payoutAmount: '',
+    remainingCredit: '',
+    outstandingCredit: '',
+    withheldAmount: '',
+    isReplacement: '',
+    isRepair: '',
+    isSettledOutside: '',
+  };
+  const plain = (vars: Record<string, unknown>) =>
+    Object.fromEntries(Object.entries(vars).map(([k, v]) => [k, String(v).replace(/\s/g, ' ')]));
+
+  it.each([
+    ['a refund and what was withheld', settled({ withheld: ['9.60', '0.40'] }), { refundAmount: '15,00 zł', withheldAmount: '10,00 zł' }],
+    ['a credit', settled({ resolutionType: 'credit' }), { creditAmount: '15,00 zł' }],
+    [
+      'a refund that lowered a debt, and the part to pay out',
+      settled({ creditDebt: { lowered: '10.00', rest: '5.00', outstanding: false } }),
+      { debtLowered: '10,00 zł', payoutAmount: '5,00 zł' },
+    ],
+    ['a refund that only lowered a debt', settled({ creditDebt: { lowered: '15.00', rest: '0.00', outstanding: false } }), { debtLowered: '15,00 zł' }],
+    [
+      'a credit that lowered a debt',
+      settled({ resolutionType: 'credit', creditDebt: { lowered: '10.00', rest: '5.00', outstanding: false } }),
+      { debtLowered: '10,00 zł', remainingCredit: '5,00 zł' },
+    ],
+    [
+      'a credit without a limit, after a debt',
+      settled({ resolutionType: 'credit', creditDebt: { lowered: '10.00', rest: '5.00', outstanding: true } }),
+      { debtLowered: '10,00 zł', outstandingCredit: '5,00 zł' },
+    ],
+    [
+      'a credit without a limit',
+      settled({ resolutionType: 'credit', creditDebt: { lowered: '0.00', rest: '15.00', outstanding: true } }),
+      { outstandingCredit: '15,00 zł' },
+    ],
+    ['a replacement', settled({ resolutionType: 'replacement', total: '0.00' }), { isReplacement: 'yes' }],
+    ['a repair', settled({ resolutionType: 'repair', total: '0.00' }), { isRepair: 'yes' }],
+    ['a settlement outside the shop', settled({ resolutionType: 'settled_outside', total: '0.00' }), { isSettledOutside: 'yes' }],
+  ])('says %s, and nothing else', async (_name, settlement, said) => {
+    const { dispatch, sent } = harness({ rc: baseCase({ settlement }) });
+    await dispatch.dispatch(JOB);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ code: 'return_settled', to: 'filer@example.test', messageId: `return_settled:${CASE_ID}` });
+    expect(plain(sent[0]!.variables)).toEqual({
+      ...NOTHING,
+      ...said,
+      caseReference: '#3F9A21C0',
+      caseUrl: `https://shop.example/returns/${CASE_ID}`,
+    });
+  });
+
+  it('writes it in the language of who filed the case', async () => {
+    const settlement = settled({ resolutionType: 'refund', total: '9.60' });
+    const { dispatch, sent } = harness({ rc: baseCase({ settlement }), filerLanguage: async () => 'en-US' });
+    await dispatch.dispatch(JOB);
+    expect(sent[0]).toMatchObject({ language: 'en-US', variables: { refundAmount: expect.stringContaining('9.60') } });
+  });
+
+  it('sends a guest the twin, with the tracking link and no amount', async () => {
+    const { dispatch, sent } = harness({
+      rc: baseCase({
+        customerAccountId: null,
+        organizationId: null,
+        orderId: null,
+        trackingVersion: 2,
+        contact: { name: 'Ola', email: 'guest@example.test' },
+        settlement: settled({ resolutionType: 'repair', total: '0.00' }),
+      } as Partial<NotificationCase>),
+    });
+    await dispatch.dispatch(JOB);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({
+      code: 'return_guest_settled',
+      to: 'guest@example.test',
+      messageId: `return_guest_settled:${CASE_ID}`,
+      variables: { isRepair: 'yes', isReplacement: '', isSettledOutside: '', trackingUrl: expect.stringContaining('/returns/track/') },
+    });
+    expect(sent[0]!.variables).not.toHaveProperty('refundAmount');
+  });
+
+  it('sends nothing for a case that is not settled', async () => {
+    const { dispatch, send } = harness();
+    expect((await dispatch.dispatch(JOB)).skipped).toBe('gone');
     expect(send).not.toHaveBeenCalled();
   });
 });

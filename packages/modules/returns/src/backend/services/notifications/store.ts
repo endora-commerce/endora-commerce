@@ -1,4 +1,6 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
+import { creditDebtOf } from '../../domain/credit-debt.js';
+import { Refund } from '../../entities/refund.entity.js';
 import { ReturnCase } from '../../entities/return-case.entity.js';
 import { ReturnCaseComment } from '../../entities/return-case-comment.entity.js';
 import { ReturnCaseItem } from '../../entities/return-case-item.entity.js';
@@ -21,6 +23,7 @@ export function createNotificationStore(emFactory: () => EntityManager): Notific
       const rc = await em.findOne(ReturnCase, { id: returnCaseId });
       if (!rc) return null;
       const items = await em.find(ReturnCaseItem, { returnCaseId }, { orderBy: { id: 'asc' } });
+      const refund = rc.resolutionType ? await em.findOne(Refund, { returnCaseId }) : null;
       return {
         id: rc.id,
         rmaNumber: rc.rmaNumber ?? null,
@@ -35,6 +38,15 @@ export function createNotificationStore(emFactory: () => EntityManager): Notific
         contact: rc.contact ? { name: rc.contact.name, email: rc.contact.email } : null,
         personalDataErasedAt: rc.personalDataErasedAt ?? null,
         trackingVersion: rc.trackingVersion ?? null,
+        settlement: rc.resolutionType
+          ? {
+              resolutionType: rc.resolutionType,
+              currency: rc.currency,
+              total: rc.totalRefundAmount,
+              creditDebt: creditDebtOf(refund),
+              withheld: items.flatMap((it) => (it.deductionAmount != null ? [it.deductionAmount] : [])),
+            }
+          : null,
         language: rc.language ?? null,
       };
     },
@@ -51,19 +63,22 @@ export function createNotificationStore(emFactory: () => EntityManager): Notific
         orderNumber: row.orderNumber,
         wholeOrder: row.scope === 'whole_order',
         lines: row.lines,
+        notIncluded: row.notIncludedLines ?? [],
         refundAccountRejected: rc?.refundAccountRejected === true,
-        periodEndsAt: row.periodEndsAt ?? null,
         acknowledgementSentAt: row.acknowledgementSentAt ?? null,
+        copySentAt: row.acknowledgementCopySentAt ?? null,
       };
     },
-    async markAcknowledged(statementId, at) {
+    async markAcknowledged(statementId, copy, at) {
+      const em = emFactory();
+      if (copy) {
+        // command-coverage-ignore: the copy's own delivery record, as below.
+        await em.nativeUpdate(ReturnWithdrawalStatement, { id: statementId, acknowledgementCopySentAt: null }, { acknowledgementCopySentAt: at });
+        return;
+      }
       // command-coverage-ignore: when the statement's own e-mail went out is a delivery record
       // written by the worker, not a change anybody made.
-      await emFactory().nativeUpdate(
-        ReturnWithdrawalStatement,
-        { id: statementId, acknowledgementSentAt: null },
-        { acknowledgementSentAt: at },
-      );
+      await em.nativeUpdate(ReturnWithdrawalStatement, { id: statementId, acknowledgementSentAt: null }, { acknowledgementSentAt: at });
     },
     async loadGuestVerification(verificationId) {
       const row = await emFactory().findOne(ReturnGuestVerification, { id: verificationId });

@@ -91,6 +91,27 @@ describe('POST /orders/:id/withdraw/submit', () => {
     expect(kept(res)['submissionId']).not.toBe(KEY);
   });
 
+  it('takes a new id for what was changed since, and asks to confirm again', async () => {
+    refusal(422, 'RETURN_WITHDRAWAL_SUBMISSION_ID_USED');
+    const draft = kept(await post(CONFIRM));
+    expect(draft['errors']).toEqual(['changed']);
+    expect(draft['submissionId']).not.toBe(KEY);
+  });
+
+  it('says when to try again after too many confirmations, with the same statement kept', async () => {
+    submitWithdrawal.mockRejectedValue(new StorefrontApiError(429, 'RETURN_WITHDRAWAL_RATE_LIMITED', 'x', undefined, { minutes: 12 }));
+    const res = await post(CONFIRM);
+    expect(res.headers.get('location')).toBe(`${FORM}/review#withdraw-errors`);
+    expect(kept(res)).toMatchObject({ submissionId: KEY, errors: ['rate_limited:12'] });
+  });
+
+  it('tells an administrator in a support session that only the customer can send it', async () => {
+    refusal(403, 'RETURN_WITHDRAWAL_CUSTOMER_ONLY');
+    const res = await post(CONFIRM);
+    expect(res.headers.get('location')).toBe(`${FORM}#withdraw-errors`);
+    expect(kept(res)['errors']).toEqual(['customer_only']);
+  });
+
   it.each([[409, 'RETURN_WITHDRAWAL_UNAVAILABLE'], [404, 'NOT_FOUND']])(
     'leaves the reason to the form on %s %s',
     async (status, code) => {

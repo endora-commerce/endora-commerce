@@ -152,11 +152,28 @@ export function payoutMismatch(currency: string, requested: number, split: { low
   );
 }
 
+/** Why a case is not closed without its correction, or keeps the one it waits for (issue #3412). */
+export type CorrectionWaiverRefusal = 'not_started' | 'correction_possible' | 'money_not_moved' | 'future_date' | 'not_to_issue';
+
+export function correctionWaiverRefused(rc: DecidedCase, code: CorrectionWaiverRefusal): HttpError {
+  return new HttpError(409, ERROR_CODES.RETURN_CORRECTION_WAIVER_REFUSED, 'This return cannot go without its corrective invoice now.', {
+    code,
+    returnCaseId: rc.id,
+  });
+}
+
 /** The refusal of what the operator states about the case's refund (issue #2903). */
 export function refundStatementRefused(
   rc: DecidedCase & { readonly currency: string },
-  code: Exclude<RefundUnconfirmed['notMade'], 'allowed'> | 'none_unconfirmed' | 'future_date',
+  code:
+    | Exclude<RefundUnconfirmed['notMade'], 'allowed'>
+    | 'none_unconfirmed'
+    | 'future_date'
+    | 'case_open'
+    | 'before_request'
+    | 'already_stated',
   refund: RefundUnconfirmed | null = null,
+  more: Record<string, string> = {},
 ): HttpError {
   return new HttpError(409, ERROR_CODES.RETURN_REFUND_STATEMENT_REFUSED, 'What is known about the refund of this return does not allow that statement.', {
     code,
@@ -164,6 +181,7 @@ export function refundStatementRefused(
     ...(code === 'partly_reported' && refund
       ? { amount: roundHalfUp(refund.amount), reported: roundHalfUp(refund.reported), currency: rc.currency }
       : {}),
+    ...more,
   });
 }
 

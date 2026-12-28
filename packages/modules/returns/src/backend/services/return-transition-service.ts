@@ -15,6 +15,7 @@ import {
   type ReturnStatusGraph,
 } from '../domain/return-status-graph.js';
 import { hasUnfinishedSettlement, settlementUnfinished } from '../domain/settlement-decision.js';
+import { customerOutsideOrganization } from './return-case-scope.js';
 import type { ReturnStatusGraphService } from './return-status-graph-service.js';
 import type { RmaNumberGenerator } from './rma-number-generator.js';
 import type { ReturnEmailResult } from './return-email-notifier.js';
@@ -239,7 +240,7 @@ export class ReturnTransitionService {
           before: { statusCode: from },
           // That there was a reason, never its text (#470, D-288): free text is the
           // Organization's, and the audit log is read without its reach.
-          after: { statusCode: to, hasReason: Boolean(reason) },
+          after: { statusCode: to, hasReason: Boolean(reason), ...(actor.kind === 'customer' ? customerOutsideOrganization() : {}) },
         };
       },
     };
@@ -272,6 +273,9 @@ export class ReturnTransitionService {
         returnCaseId: rc.id,
         by: actor.kind === 'customer' ? 'customer' : 'shop',
       });
+    } else if (actor.source === 'settlement') {
+      // Issue #3284 — how the case was settled, instead of the status it entered.
+      await this.entryEffects.enqueueNotification?.({ kind: 'case_settled', returnCaseId: rc.id });
     } else if (graph.get(to)?.notifyCustomerOnEntry && actor.kind !== 'customer') {
       // FR-A31 — the status e-mail, for an entry an operator or the platform made;
       // never for the customer's own transition (D-13). Filing creates a case in the

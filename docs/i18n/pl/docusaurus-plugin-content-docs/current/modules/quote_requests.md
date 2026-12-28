@@ -1117,13 +1117,14 @@ Zapytania ofertowe w panelu otwierają dwa kody uprawnień:
   zapytanie ofertowe, ekran **Nowe zapytanie ofertowe** i PDF oferty. Rola z tym kodem nie potrzebuje
   `rfqs:read`.
 
-Pozycja **Otwórz skrzynkę zapytań** w palecie poleceń jest dostępna dla roli z `rfqs:handle`: pozycja
-palety ma jeden kod uprawnienia. Rola z samym `rfqs:read` otwiera listę z menu bocznego,
-a zapytanie ofertowe znajduje w wyszukiwaniu globalnym.
+Pozycja **Otwórz skrzynkę zapytań** w palecie poleceń jest dostępna dla roli z `rfqs:read` albo
+`rfqs:handle`, tak jak pozycja w menu bocznym i wyszukiwanie globalne.
 
 `platform_admin` ma oba. **Istniejące role utworzone przez operatora nie dostają `rfqs:read`
 automatycznie**: rola tylko do odczytu utworzona, zanim ten kod powstał, nadal nie otworzy zapytań
-ofertowych, a otwarcie zapytania z bezpośredniego linku pokazuje *Nie znaleziono strony*. Aby dać
+ofertowych, a otwarcie zapytania z bezpośredniego linku pokazuje komunikat, że rola nie ma
+uprawnienia, z nazwą każdego uprawnienia, które otwiera ten ekran, w tym **Podgląd zapytań
+ofertowych**. Aby dać
 takiej roli dostęp do odczytu, otwórz **Dostęp → Role**, edytuj rolę i zaznacz
 **Podgląd zapytań ofertowych**.
 
@@ -1447,6 +1448,10 @@ handlowiec może przeglądać szablony dokumentów.
 zapytanie, o ile kanał sprzedaży oferty go oferuje, a w przeciwnym razie z domyślnym językiem tego
 kanału (dla oferty bez kanału — domyślnego kanału systemowego). Według niego
 drukowane są wszystkie teksty, liczby, kwoty i daty; w nim powstaje też e-mail.
+
+**Data oferty.** PDF podaje dzień utworzenia bieżącej wersji oferty; dla oferty bez wersji — dzień
+złożenia, a w jego braku dzień utworzenia. Ponowne pobranie PDF innego dnia jej nie zmienia. Data
+oferty i *Ważna do* to dni w strefie czasowej kanału sprzedaży oferty.
 
 **Co drukuje PDF.** **Bieżące** pozycje i ceny oferty, przygotowane dla handlowca, który o PDF prosi:
 nagłówek (numer, data, data ważności, wersja), organizację nabywcy z NIP i adresem (dla

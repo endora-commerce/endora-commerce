@@ -11,6 +11,7 @@ import { newsletterTestCommandBus } from '../../helpers/newsletter-command-bus.j
 import { NewsletterTokenHelper } from '../../../../packages/modules/newsletter/dist/backend/services/token.helper.js';
 import { NewsletterOptInService } from '../../../../packages/modules/newsletter/dist/backend/services/opt-in.service.js';
 import { NewsletterContentService } from '../../../../packages/modules/newsletter/dist/backend/services/content.service.js';
+import { NewsletterAudienceResolver } from '../../../../packages/modules/newsletter/dist/backend/services/audience-resolver.js';
 import { NewsletterAutomationService } from '../../../../packages/modules/newsletter/dist/backend/services/automation.service.js';
 import { InMemoryNewsletterProvider } from '../../../../packages/modules/newsletter/dist/backend/services/provider/console-provider.js';
 import type { SettingsService } from '../../../src/kernel/settings/settings.service.js';
@@ -72,6 +73,7 @@ describe('newsletter automations (US4)', () => {
     const optIn = new NewsletterOptInService({} as unknown as SettingsService, new NewsletterTokenHelper('s'));
     const blocks = new NewsletterEmailBlockService(() => db.em(), newsletterTestCommandBus(() => db.em()));
     svc = new NewsletterAutomationService({
+      audience: new NewsletterAudienceResolver(() => db.em(), async () => null),
       resolveEmbeds: (language) => blocks.resolveEmbeds(language),
       emFactory: () => db.em(),
       commandBus: newsletterTestCommandBus(() => db.em()),
@@ -279,6 +281,7 @@ describe('newsletter automations (US4)', () => {
     const branding = deploymentBranding(db);
     const optIn = new NewsletterOptInService({} as unknown as SettingsService, new NewsletterTokenHelper('s'));
     const brandedSvc = new NewsletterAutomationService({
+      audience: new NewsletterAudienceResolver(() => db.em(), async () => null),
       emFactory: () => db.em(),
       commandBus: newsletterTestCommandBus(() => db.em()),
       content: new NewsletterContentService(),
@@ -408,6 +411,7 @@ describe('newsletter automations (US4)', () => {
         previousStatus: 'unsubscribed' as const,
         status: 'active' as const,
         tagIdsBefore: [],
+        closedBefore: [],
         tagIdsAfter: [],
       };
       // Other active automations may match `all` too; only this one is read.

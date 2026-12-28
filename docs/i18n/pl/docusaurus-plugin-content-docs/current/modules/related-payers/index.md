@@ -164,10 +164,11 @@ Treść, którą zapisano samodzielnie, pozostaje bez zmian.
 | `related_payer_invitation_to_register` | E-mail kontaktowy | Prośba wskazuje NIP bez konta, w trybie `invite` albo gdy operator wybierze *Wyślij zaproszenie*. |
 | `related_payer_link_revoked` | Druga strona (obie, gdy odwołał operator albo integracja) | Odwołano powiązanie. |
 
-E-mail `invoice_issued` modułu *Faktury*, z fakturą albo fakturą korygującą do zamówienia opłacanego
-przez płatnika, dostają kupujący oraz członkowie płatnika z *Podglądem zamówień, za które płacimy*,
-każdy raz. Nie zależy to od e-maili do płatnika ustawionych w powiązaniu, tylko od tego, czy sklep
-wysyła faktury e-mailem.
+E-maile modułu *Faktury* o fakturze (`invoice_issued`) i o fakturze korygującej
+(`invoice_correction_issued`) do zamówienia opłacanego przez płatnika dostają kupujący i członkowie
+płatnika z *Podglądem zamówień, za które płacimy*, każdy raz. E-mail o nocie księgowej
+(`debit_note_issued`) dostaje tylko kupujący. Żaden z nich nie zależy od e-maili do płatnika
+ustawionych w powiązaniu, a tylko od tego, czy sklep wysyła faktury e-mailem.
 
 Gdy prośba trafia do kolejki, operatorzy dostają wpis w dzwonku.
 

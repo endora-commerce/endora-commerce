@@ -65,6 +65,18 @@ export default async function WithdrawReceivedPage({
               ))}
             </ul>
           </dd>
+          {statement.notIncludedLines.length > 0 ? (
+            <>
+              <dt>{t('account.withdraw.received.notIncluded')}</dt>
+              <dd>
+                <ul className="b2b-withdraw__chosen">
+                  {statement.notIncludedLines.map((line) => (
+                    <li key={line.orderItemId}>{line.productName} × {line.quantity.toLocaleString(locale)}</li>
+                  ))}
+                </ul>
+              </dd>
+            </>
+          ) : null}
           {statement.consumerName ? (
             <>
               <dt>{t('account.withdraw.name')}</dt>

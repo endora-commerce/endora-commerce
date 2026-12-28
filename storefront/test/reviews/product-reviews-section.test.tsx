@@ -15,7 +15,7 @@ function render(
   viewer: { signedIn?: boolean; eligibility?: ProductReviewEligibility | null; locale?: string; variant?: string } = {},
 ): string {
   return renderToString(
-    <ProductReviewsView
+    <ProductReviewsView timeZone="Europe/Warsaw"
       data={{ page: reviewsPage(page), signedIn: viewer.signedIn ?? false, eligibility: viewer.eligibility ?? null }}
       productPath="/p/bolt"
       variant={viewer.variant ?? null}

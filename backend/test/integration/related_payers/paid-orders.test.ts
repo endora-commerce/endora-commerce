@@ -51,7 +51,7 @@ describe('related payers — orders we pay for (US3)', () => {
     expect(res.statusCode, res.body).toBe(200);
     const detail = res.json().data;
     expect(detail).toMatchObject({ id: paid.orderId, payer: { organizationId: paid.payerId } });
-    expect(detail.invoices).toContainEqual({ id: invoice.id, number: invoice.number });
+    expect(detail.invoices).toContainEqual({ id: invoice.id, number: invoice.number, kind: 'invoice' });
     expect(detail).not.toHaveProperty('deliveryAddress');
     expect(detail).not.toHaveProperty('customerNote');
     expect(detail).not.toHaveProperty('comments');

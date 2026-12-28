@@ -18,12 +18,12 @@ import type { StockLevelService } from './services/stock-level-service.js';
 import type { SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
 import { getResolvedChannel } from '@endora-commerce/platform/kernel';
 import { productAudienceOf } from '@endora-commerce/platform/http';
-import { StockLevel } from './entities/stock-level.entity.js';
 import { resolveDisplayBand } from './services/display-band-resolver.js';
 import { resolveThresholds } from './services/threshold-resolver.js';
 import { InventoryThreshold } from './entities/inventory-threshold.entity.js';
 import { INVENTORY_SETTING_CODES } from '../manifest.js';
 import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
+import { countedRows } from './services/stock-scope.js';
 
 export interface InventoryRoutesDeps {
   emFactory: () => EntityManager;
@@ -254,15 +254,18 @@ export async function registerInventoryRoutes(
         const placeholders = candidateWarehouseIds.map(() => '?').join(', ');
         const sumRows = (await em.execute(
           `select sum(on_hand) as on_hand
-             from stock_levels
-            where product_id = ? and warehouse_id in (${placeholders})`,
+             from stock_levels sl
+            where ${countedRows('sl')} and product_id = ? and warehouse_id in (${placeholders})`,
           [productId, ...candidateWarehouseIds],
         )) as Array<{ on_hand: string | null }>;
         cumulativeOnHand = Number(sumRows[0]?.on_hand ?? 0);
       } else {
         // Fallback when no channel binding is wired yet.
-        const rows = await em.find(StockLevel, { productId });
-        cumulativeOnHand = rows.reduce((s, r) => s + r.onHand, 0);
+        const rows = (await em.execute(
+          `select sum(on_hand) as on_hand from stock_levels sl where product_id = ? and ${countedRows('sl')}`,
+          [productId],
+        )) as Array<{ on_hand: string | null }>;
+        cumulativeOnHand = Number(rows[0]?.on_hand ?? 0);
       }
 
       const displayMode = await readDisplayMode(channelId, settingsService);

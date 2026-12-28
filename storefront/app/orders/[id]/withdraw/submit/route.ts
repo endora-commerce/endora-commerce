@@ -76,6 +76,15 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     if (known?.code === 'RETURN_WITHDRAWAL_CANCELLED') {
       return keep(refused, { ...draft, submissionId: randomUUID(), errors: ['cancelled'] });
     }
+    // The key belongs to a statement with other content: what was changed since is a new one.
+    if (known?.code === 'RETURN_WITHDRAWAL_SUBMISSION_ID_USED') {
+      return keep(refused, { ...draft, submissionId: randomUUID(), errors: ['changed'] });
+    }
+    if (known?.code === 'RETURN_WITHDRAWAL_CUSTOMER_ONLY') return keep(refused, { ...draft, errors: ['customer_only'] });
+    if (known?.code === 'RETURN_WITHDRAWAL_RATE_LIMITED') {
+      const minutes = Number((known.details as { minutes?: unknown } | undefined)?.minutes);
+      return keep(`${form}/review#${WITHDRAWAL_ERRORS_ID}`, { ...draft, errors: [`rate_limited:${Number.isInteger(minutes) ? minutes : 60}`] });
+    }
     if (known && known.status >= 400 && known.status < 500 && known.status !== 429) {
       return keep(refused, { ...draft, errors: ['refused'] });
     }

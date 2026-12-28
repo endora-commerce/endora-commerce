@@ -954,7 +954,9 @@ export const manifest = defineModuleManifest({
       descriptionKey: 'actions.openInbox.description',
       icon: 'Inbox',
       targetRoute: '/quote-requests',
-      requiredPermission: 'rfqs:handle',
+      // Issue #3451 — offered to a reader as well as a handler, the two codes
+      // the list's `GET` accepts (`requireAdminAny`) and its sidebar entry names.
+      requiredPermission: ['rfqs:read', 'rfqs:handle'],
       keywords: ['rfq', 'quote', 'inbox'],
       keywordsKey: 'actions.openInbox.keywords',
       weight: 310,

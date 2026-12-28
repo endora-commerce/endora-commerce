@@ -8,8 +8,10 @@ import {
   QUOTE_REQUEST_PDF_LIMITS,
   QUOTE_REQUEST_WEBHOOK_EVENT_TYPES,
   QUOTE_VALIDITY_DAYS_MAX,
+  SALES_CHANNEL_TIME_ZONE_SETTING,
   createProductTaxRateResolver,
   isUuidShape,
+  salesChannelTimeZoneFor,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import type {
@@ -715,6 +717,12 @@ export function registerModule(ctx: ModuleContext): void {
                     .settingsReadPort.get('sales_channels.storefront_url', id, z.string()),
                 salesChannelId,
               ),
+            timeZone: (salesChannelId) =>
+              salesChannelTimeZoneFor(
+                (id) =>
+                  ctx.cradle<QuoteRequestsCradle>().settingsReadPort.get(SALES_CHANNEL_TIME_ZONE_SETTING, id, z.string()),
+                salesChannelId,
+              ),
             isPresent: (moduleId) => effectiveState.isPresent(moduleId),
           },
         });
@@ -950,6 +958,12 @@ export function registerModule(ctx: ModuleContext): void {
             // so it is read off the cradle per send (the `crm` precedent).
             sender: () => ctx.cradle<QuoteRequestsCradle>().transactionalEmailSenderAccessor(),
             log: (message, context) => ctx.log.warn(context, message),
+            timeZone: (salesChannelId) =>
+              salesChannelTimeZoneFor(
+                (id) =>
+                  ctx.cradle<QuoteRequestsCradle>().settingsReadPort.get(SALES_CHANNEL_TIME_ZONE_SETTING, id, z.string()),
+                salesChannelId,
+              ),
             maxAttachmentBytes: () => ctx.cradle<QuoteRequestsCradle>().quoteRequestPdfMaxAttachmentBytes,
           }),
       )

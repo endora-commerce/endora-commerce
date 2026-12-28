@@ -5,7 +5,6 @@ import {
   ORDER_STATUS_CANCELLED,
   RETURN_CASE_CREATED_EVENT,
   isUuidShape,
-  moneyDifference,
   returnCaseOrderLockKey,
 } from '@endora-commerce/contracts';
 import type {
@@ -38,6 +37,8 @@ import type {
   WithdrawalUnavailableReason,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
+import { withSystemScope } from '@endora-commerce/platform/tenancy';
+import { replacementOf } from '../commands/return-case-corrective-invoice-record.command.js';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { ReturnCase } from '../entities/return-case.entity.js';
 import { ReturnCaseItem } from '../entities/return-case-item.entity.js';
@@ -47,6 +48,7 @@ import { ReturnWithdrawalStatement } from '../entities/return-withdrawal-stateme
 import { caseLinesOf, dayIn } from './case-lines.js';
 import { ReturnReason } from '../entities/return-reason.entity.js';
 import { Refund } from '../entities/refund.entity.js';
+import { creditDebtOf } from '../domain/credit-debt.js';
 import { RETURN_STATUS_CANCELLED, resolveReturnStatusName, type ReturnStatusGraph } from '../domain/return-status-graph.js';
 import { isWithinFreeWindow } from '../domain/free-return-window.js';
 import { caseReference } from '../domain/case-reference.js';
@@ -72,8 +74,10 @@ import {
 import { placedByConsumer } from '../domain/consumer-order.js';
 import { refundAccountFields, refundAccountOf } from './return-refund-account-service.js';
 import {
+  notIncludedLines,
   returnableLines,
   scopeOf,
+  submissionDigest,
   wholeOrderLines,
   withdrawalRefusal,
   withdrawalStatementOf,
@@ -90,7 +94,7 @@ export interface ReturnCaseServiceDeps {
    * FR-054, Q-R1 = A): whether the buyer may start a return from an order is
    * whether they may read it, decided by `orders` itself.
    */
-  orderRead: Pick<OrderReadPort, 'findByIdForCustomer'>;
+  orderRead: Pick<OrderReadPort, 'findByIdForCustomer' | 'findById'>;
   /** The buyer's case scope — own cases, or the Organization's (FR-053). */
   scope: ReturnCaseScope;
   /**
@@ -236,7 +240,20 @@ interface WithdrawalFiling {
   readonly confirmationEmail: string;
   readonly scope: WithdrawalScope;
   readonly refund: SubmitWithdrawalRequest['refund'];
+  /** `submissionDigest` of the request. */
+  readonly digest: string;
 }
+
+/** An order with its return facts, for the account that placed it. */
+interface PlacedOrder {
+  readonly order: OrderRecord;
+  readonly ctx: OrderReturnContext;
+  /** The account has moved to another Organization since: `run` is in the system scope. */
+  readonly moved: boolean;
+}
+
+const WITHDRAWAL_AFTER_MOVE_SCOPE_REASON =
+  'returns: a consumer withdraws from an order placed before their account moved to another organization';
 
 /** A case against an order as filed: the returns form's request, or the withdrawal function's. */
 type OrderFiling = Omit<CreateOrderReturnCaseRequest, 'lines'> & {
@@ -282,18 +299,38 @@ export class ReturnCaseService {
    * The order a consumer withdraws from (issue #905, owner ruling of 2026-11-07): only the account
    * that placed it may. A colleague who may read the order is answered as anybody else is, exactly
    * as for an order that does not exist.
+   *
+   * The right stays with the person when their account has moved to another Organization since,
+   * whose tenant scope hides the order. Such an order is read, and `run` executed, in the system
+   * scope — only for its own placer, and only when it was a consumer's: a former employee does not
+   * reach the orders they placed for a company.
    */
-  private async assertOrderPlacedBy(
+  private async asPlacer<T>(
     orderId: string,
     customer: ReturnCustomerContext,
-  ): Promise<{ order: OrderRecord; ctx: OrderReturnContext }> {
+    run: (placed: PlacedOrder) => Promise<T>,
+  ): Promise<T> {
     const notFound = () => new HttpError(404, ERROR_CODES.NOT_FOUND, 'Order not found.');
     if (!isUuidShape(orderId)) throw notFound();
-    const order = await this.assertOrderReadable(orderId, customer);
-    if (order.placedByCustomerAccountId !== customer.customerAccountId) throw notFound();
-    const ctx = await this.deps.orderContext.getReturnContext(orderId);
-    if (!ctx) throw notFound();
-    return { order, ctx };
+    const own = customer.organizationId
+      ? await this.deps.orderRead.findByIdForCustomer(orderId, {
+          customerAccountId: customer.customerAccountId,
+          organizationId: customer.organizationId,
+        })
+      : null;
+    if (own) {
+      if (own.placedByCustomerAccountId !== customer.customerAccountId) throw notFound();
+      const ctx = await this.deps.orderContext.getReturnContext(orderId);
+      if (!ctx) throw notFound();
+      return run({ order: own, ctx, moved: false });
+    }
+    return withSystemScope(WITHDRAWAL_AFTER_MOVE_SCOPE_REASON, async () => {
+      const order = await this.deps.orderRead.findById(orderId);
+      if (order?.placedByCustomerAccountId !== customer.customerAccountId) throw notFound();
+      const ctx = await this.deps.orderContext.getReturnContext(orderId);
+      if (!ctx || !(await this.withdrawalFacts(order, ctx)).wasConsumer) throw notFound();
+      return run({ order, ctx, moved: true });
+    });
   }
 
   /**
@@ -315,17 +352,20 @@ export class ReturnCaseService {
     const now = this.now();
     return {
       consumerWithdrawal: isConsumerWithdrawal(kind, facts, now),
-      statement: makesStatement(kind, order, facts, customer.customerAccountId, now),
+      statement: makesStatement(kind, order, facts, customer, now),
     };
   }
 
   /** `GET /api/v1/orders/:orderId/withdrawal` (issue #905, design §5.2). */
   async withdrawalAvailability(orderId: string, customer: ReturnCustomerContext): Promise<WithdrawalAvailability> {
-    const { order, ctx } = await this.assertOrderPlacedBy(orderId, customer);
+    return this.asPlacer(orderId, customer, (placed) => this.availabilityOf(placed, customer));
+  }
+
+  private async availabilityOf({ order, ctx }: PlacedOrder, customer: ReturnCustomerContext): Promise<WithdrawalAvailability> {
     const [facts, consumed, refundDetails, account] = await Promise.all([
       this.withdrawalFacts(order, ctx),
-      this.consumedQuantities(orderId),
-      this.deps.refundDetails(orderId),
+      this.consumedQuantities(order.id),
+      this.deps.refundDetails(order.id),
       this.deps.customers.findById(customer.customerAccountId),
     ]);
     const lines = returnableLines(ctx, consumed);
@@ -351,7 +391,8 @@ export class ReturnCaseService {
    * `POST /api/v1/orders/:orderId/withdrawal` (issue #905, design §5.3) — the consumer's confirmed
    * statement and the case it opens, in one Command. It asks for no organization permission: the
    * right is the consumer's, also when the account has become a member of a company since. A
-   * repeated `submissionId` answers the statement already received, also after the period ended.
+   * repeated `submissionId` answers the statement already received, also after the period ended;
+   * with other content it is refused. An administrator in a support session cannot make it.
    */
   async submitWithdrawal(
     orderId: string,
@@ -359,9 +400,24 @@ export class ReturnCaseService {
     customer: ReturnCustomerContext,
     filing: FilingContext,
   ): Promise<FiledWithdrawal> {
-    const { order, ctx } = await this.assertOrderPlacedBy(orderId, customer);
+    if (customer.supportSession) {
+      throw withdrawalCustomerOnly();
+    }
+    return this.asPlacer(orderId, customer, (placed) => this.fileWithdrawal(placed, input, customer, filing));
+  }
+
+  private async fileWithdrawal(
+    placed: PlacedOrder,
+    input: SubmitWithdrawalRequest,
+    customer: ReturnCustomerContext,
+    filing: FilingContext,
+  ): Promise<FiledWithdrawal> {
+    const { order, ctx } = placed;
+    const orderId = order.id;
     const { customerAccountId } = customer;
-    const repeated = await this.withdrawalFiledWith(orderId, input.submissionId, customerAccountId, filing.language);
+    const digest = submissionDigest(input);
+    const filedAlready = () => this.withdrawalFiledWith(orderId, input.submissionId, digest, customerAccountId, filing.language);
+    const repeated = await filedAlready();
     if (repeated) return { result: repeated, created: false };
     const refusal = withdrawalRefusal(await this.withdrawalFacts(order, ctx), this.now());
     if (refusal) throw withdrawalUnavailable(refusal);
@@ -380,17 +436,19 @@ export class ReturnCaseService {
             consumerName: input.consumerName,
             confirmationEmail: input.confirmationEmail,
             scope: input.scope,
+            digest,
             refund: input.refund,
           },
         },
         customer,
         filing,
         reasonId,
+        placed,
       );
       return { result: await this.withdrawalResult(caseId, filing.language), created: true };
     } catch (error) {
       // Two posts with one key raced: the second waited for the order's lock and found nothing left.
-      const raced = await this.withdrawalFiledWith(orderId, input.submissionId, customerAccountId, filing.language);
+      const raced = await filedAlready();
       if (raced) return { result: raced, created: false };
       throw error;
     }
@@ -399,28 +457,23 @@ export class ReturnCaseService {
   private async withdrawalFiledWith(
     orderId: string,
     submissionId: string,
+    digest: string,
     customerAccountId: string,
     language: string,
   ): Promise<SubmitWithdrawalResult | null> {
-    const rc = await this.deps.emFactory().findOne(ReturnCase, { customerAccountId, submissionKey: submissionId });
+    const em = this.deps.emFactory();
+    const rc = await em.findOne(ReturnCase, { customerAccountId, submissionKey: submissionId });
     if (!rc) return null;
-    const filed = rc.orderId === orderId ? await this.withdrawalResult(rc.id, language) : null;
-    if (!filed) {
-      throw new HttpError(422, ERROR_CODES.VALIDATION_FAILED, 'This submission id belongs to another case.', {
-        code: 'submission_id_used',
-      });
-    }
+    const statement = rc.orderId === orderId ? await em.findOne(ReturnWithdrawalStatement, { returnCaseId: rc.id }) : null;
+    if (!statement) throw submissionIdUsed();
     refuseCancelledWithdrawal(rc);
-    return filed;
+    if (statement.submissionDigest !== digest) throw submissionIdUsed();
+    return this.withdrawalResult(rc.id, language);
   }
 
   private async withdrawalResult(caseId: string, language: string): Promise<SubmitWithdrawalResult> {
     const returnCase = await this.mapDetail(this.deps.emFactory(), caseId, { customerView: true, language });
-    if (!returnCase.withdrawalStatement) {
-      throw new HttpError(422, ERROR_CODES.VALIDATION_FAILED, 'This submission id belongs to another case.', {
-        code: 'submission_id_used',
-      });
-    }
+    if (!returnCase.withdrawalStatement) throw submissionIdUsed();
     return { statement: returnCase.withdrawalStatement, returnCase };
   }
 
@@ -522,16 +575,17 @@ export class ReturnCaseService {
     customer: ReturnCustomerContext,
     filing: FilingContext,
     withdrawalReasonId?: string,
+    placed?: PlacedOrder,
   ): Promise<string> {
     let input = filed;
     const customerAccountId = customer.customerAccountId;
-    const order = await this.assertOrderReadable(input.orderId, customer);
-    const ctx = await this.deps.orderContext.getReturnContext(input.orderId);
+    const order = placed?.order ?? (await this.assertOrderReadable(input.orderId, customer));
+    const ctx = placed?.ctx ?? (await this.deps.orderContext.getReturnContext(input.orderId));
     if (!ctx) {
       throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Order not found.');
     }
     const facts = await this.withdrawalFacts(order, ctx);
-    const statedBy = await this.statementAuthor(input, order, facts, customerAccountId);
+    const statedBy = await this.statementAuthor(input, order, facts, customer);
     if (ctx.completingStatusEnteredAt === null && !statedBy) {
       // One code, one reason: `details.code` would add nothing (issue #625).
       throw new HttpError(422, ERROR_CODES.RETURN_ORDER_NOT_ELIGIBLE, 'This order is not yet eligible for returns.', {
@@ -559,11 +613,13 @@ export class ReturnCaseService {
         // Issue #905 (design §2) — fixed now, when the law fixes it.
         const consumerWithdrawal = isConsumerWithdrawal(input.kind, facts, now);
         const stated = consumerWithdrawal ? statedBy : null;
+        let notIncluded: ReturnType<typeof notIncludedLines> = [];
         if (input.withdrawal) {
           const left = wholeOrderLines(lines);
           const refusal = withdrawalRefusal(facts, now) ?? (left.length === 0 ? 'nothing_to_withdraw' : null);
           if (refusal) throw withdrawalUnavailable(refusal);
           if (input.withdrawal.scope === 'whole_order') {
+            notIncluded = notIncludedLines(lines);
             input = {
               ...input,
               lines: left.map((l) => ({ ...l, ...(withdrawalReasonId ? { reasonId: withdrawalReasonId } : {}) })),
@@ -760,12 +816,15 @@ export class ReturnCaseService {
                 consumerName: stated.consumerName,
                 confirmationEmail: stated.confirmationEmail,
                 orderNumber: order.businessId,
-                scope: input.withdrawal?.scope ?? scopeOf(input.lines, lines),
+                // A whole order of which something cannot be returned is the lines that can.
+                scope: (notIncluded.length > 0 ? 'lines' : input.withdrawal?.scope) ?? scopeOf(input.lines, lines),
                 lines: input.lines.map((line) => ({
                   orderItemId: line.orderItemId,
                   productName: byOrderItem.get(line.orderItemId)!.name,
                   quantity: line.quantity,
                 })),
+                notIncludedLines: notIncluded.length > 0 ? notIncluded : null,
+                submissionDigest: input.withdrawal?.digest ?? null,
                 withinStatutoryPeriod: isWithinStatutoryPeriod(facts.period, now),
                 periodEndsAt: facts.period.endsAt,
               })
@@ -782,6 +841,8 @@ export class ReturnCaseService {
                 withdrawalChannel: statement.channel,
                 withdrawalScope: statement.scope,
                 withinStatutoryPeriod: statement.withinStatutoryPeriod,
+                // The entry's actor is the system scope's then; the statement names the account.
+                ...(placed?.moved ? { by: 'customer' } : {}),
               }
             : audit,
         };
@@ -1167,6 +1228,29 @@ export class ReturnCaseService {
   }
 
   /** One case, within the same scope as {@link listForCustomer}; out of it is `404`. */
+  /**
+   * Runs what a buyer does with one case. An account that moved to another Organization still
+   * reaches the withdrawal it sent before or after the move (issue #905): the e-mail leads there, and
+   * the right is the consumer's. The case belongs to the former Organization, so `run` is then in the
+   * system scope and gets that Organization; it looks the case up by its filer as always.
+   */
+  async withOwnCase<T>(
+    id: string,
+    customer: ReturnCustomerContext,
+    run: (customer: ReturnCustomerContext) => Promise<T>,
+  ): Promise<T> {
+    if (!isUuidShape(id) || (await this.deps.emFactory().count(ReturnCase, { id })) > 0) return run(customer);
+    return withSystemScope(WITHDRAWAL_AFTER_MOVE_SCOPE_REASON, async () => {
+      const statement = await this.deps.emFactory().findOne(ReturnWithdrawalStatement, {
+        returnCaseId: id,
+        customerAccountId: customer.customerAccountId,
+      });
+      if (!statement) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Return case not found.');
+      const { organizationRoleId: _role, ...own } = customer;
+      return run({ ...own, organizationId: statement.organizationId });
+    });
+  }
+
   async getForCustomer(id: string, customer: ReturnCustomerContext, language?: string): Promise<ReturnCaseDetail> {
     // A malformed id names no case; PostgreSQL would answer it with a 500 (issue #753).
     if (!isUuidShape(id)) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Return case not found.');
@@ -1186,11 +1270,20 @@ export class ReturnCaseService {
    * The filer's only, whatever the caller's permissions: seeing a colleague's
    * case does not open its actions (`specs/170-organization-roles/` Q-R2 = A).
    */
-  async cancelByCustomer(id: string, customerAccountId: string, language?: string): Promise<ReturnCaseDetail> {
+  async cancelByCustomer(
+    id: string,
+    customerAccountId: string,
+    language?: string,
+    supportSession = false,
+  ): Promise<ReturnCaseDetail> {
     const em = this.deps.emFactory();
     if (!isUuidShape(id)) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Return case not found.');
     const rc = await em.findOne(ReturnCase, { id, customerAccountId });
     if (!rc) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Return case not found.');
+    // Issue #905 — the consumer's own statement is theirs alone to take back.
+    if (supportSession && (await em.count(ReturnWithdrawalStatement, { returnCaseId: id })) > 0) {
+      throw withdrawalCustomerOnly();
+    }
     await this.deps.transitions.apply(id, RETURN_STATUS_CANCELLED, { kind: 'customer', customerAccountId });
     return this.mapDetail(this.deps.emFactory(), id, { customerView: true, ...(language ? { language } : {}) });
   }
@@ -1250,14 +1343,14 @@ export class ReturnCaseService {
     input: OrderFiling,
     order: OrderRecord,
     facts: WithdrawalFacts,
-    customerAccountId: string,
+    customer: ReturnCustomerContext,
   ): Promise<{ channel: WithdrawalChannel; consumerName: string | null; confirmationEmail: string | null } | null> {
-    if (!makesStatement(input.kind, order, facts, customerAccountId, this.now())) return null;
+    if (!makesStatement(input.kind, order, facts, customer, this.now())) return null;
     if (input.withdrawal) {
       const { consumerName, confirmationEmail } = input.withdrawal;
       return { channel: 'withdrawal_function', consumerName, confirmationEmail };
     }
-    const account = await this.deps.customers.findById(customerAccountId);
+    const account = await this.deps.customers.findById(customer.customerAccountId);
     return {
       channel: 'returns_form',
       consumerName: account ? fullNameOf(account) : null,
@@ -1318,6 +1411,7 @@ export class ReturnCaseService {
       // reads it here.
       em.findOne(Refund, { returnCaseId: id }),
     ]);
+    const creditDebt = creditDebtOf(refund);
     const visibleComments = comments.filter((c) => !opts.customerView || c.isCustomerVisible);
     // 180 FR-A41 — who authorized it, for the operator. The buyer's view names no
     // operator: it carries the time and leaves the authorizer out.
@@ -1369,9 +1463,16 @@ export class ReturnCaseService {
         returnableAtPurchase: it.orderItemId ? (returnableAtPurchase.get(it.orderItemId) ?? null) : null,
         serialNumber: it.serialNumber ?? null,
         // Issue #2787 (PR 3) — what the settlement withheld on the line, and
-        // why: the operator's, never the buyer's view.
-        ...(!opts.customerView && it.deductionKind && it.deductionAmount != null
-          ? { deduction: { kind: it.deductionKind, amount: Number(it.deductionAmount), reason: it.deductionReason ?? null } }
+        // why. The buyer reads both (issue #3284), except the operator's words
+        // about a refused parcel: its document never prints them either.
+        ...(it.deductionKind && it.deductionAmount != null
+          ? {
+              deduction: {
+                kind: it.deductionKind,
+                amount: Number(it.deductionAmount),
+                reason: opts.customerView && rc.deliveryRefused === true ? null : (it.deductionReason ?? null),
+              },
+            }
           : {}),
       })),
       comments: visibleComments.map((c) => ({
@@ -1393,15 +1494,16 @@ export class ReturnCaseService {
         ? {
             outcome: await this.correctiveOutcomeShown(rc, refund),
             invoiceId: refund.correctiveInvoiceId ?? null,
+            // Issue #3412 — the operator's record; the buyer has the document itself.
+            ...(!opts.customerView && replacementOf(refund) ? { replacedBy: replacementOf(refund)! } : {}),
           }
         : null,
-      ...(refund?.creditDebtLowered != null
+      ...(creditDebt
         ? {
             creditDebt: {
-              lowered: Number(refund.creditDebtLowered),
-              rest: Number(moneyDifference(refund.amount, refund.creditDebtLowered)),
-              // The settlement found no limit to raise.
-              ...(refund.resolutionType === 'credit' && !refund.creditLimitTopupApplied ? { restOutstanding: true as const } : {}),
+              lowered: Number(creditDebt.lowered),
+              rest: Number(creditDebt.rest),
+              ...(creditDebt.outstanding ? { restOutstanding: true as const } : {}),
             },
           }
         : {}),
@@ -1411,11 +1513,15 @@ export class ReturnCaseService {
         surcharge: Number(rc.approvedSurchargeRefund),
       },
       consumerWithdrawal: rc.consumerWithdrawal ?? null,
-      // Issue #2787 — the refused-parcel mark, on the operator's view only.
-      ...(opts.customerView ? {} : { deliveryRefused: rc.deliveryRefused === true }),
+      // Issue #2787 — the refused-parcel mark. The buyer's view has it as the
+      // reason something was withheld (issue #3284), and not otherwise.
+      ...(opts.customerView && !(rc.deliveryRefused === true && items.some((it) => it.deductionKind))
+        ? {}
+        : { deliveryRefused: rc.deliveryRefused === true }),
       // Issue #2787 (PR 3) — the debit note the case's damages are documented
-      // by, as the case recorded it: readable while `invoices` is off.
-      ...(!opts.customerView && rc.debitNoteOutcome
+      // by, as the case recorded it: readable while `invoices` is off. One that
+      // was not issued is the operator's to know (issue #3284).
+      ...(rc.debitNoteOutcome && (!opts.customerView || rc.debitNoteOutcome === 'issued')
         ? { debitNote: { outcome: rc.debitNoteOutcome, id: rc.debitNoteId ?? null, number: rc.debitNoteNumber ?? null } }
         : {}),
       withdrawalStatement: statement ? withdrawalStatementOf(statement, { hideEmail: opts.hideStatementEmail === true }) : null,
@@ -1489,16 +1595,22 @@ function isConsumerWithdrawal(kind: CreateReturnCaseRequest['kind'], facts: With
   });
 }
 
-/** Whether a filing is the withdrawal statement of the consumer who placed the order. */
+/**
+ * Whether a filing is the withdrawal statement of the consumer who placed the order. What an
+ * administrator files for them in a support session is an ordinary return.
+ */
 function makesStatement(
   kind: CreateReturnCaseRequest['kind'],
   order: Pick<OrderRecord, 'placedByCustomerAccountId'>,
   facts: WithdrawalFacts,
-  customerAccountId: string,
+  customer: ReturnCustomerContext,
   at: Date,
 ): boolean {
   return (
-    kind === 'return' && order.placedByCustomerAccountId === customerAccountId && withdrawalRefusal(facts, at) === null
+    kind === 'return' &&
+    !customer.supportSession &&
+    order.placedByCustomerAccountId === customer.customerAccountId &&
+    withdrawalRefusal(facts, at) === null
   );
 }
 
@@ -1512,6 +1624,22 @@ function refuseCancelledWithdrawal(rc: ReturnCase): void {
   throw new HttpError(409, ERROR_CODES.RETURN_WITHDRAWAL_CANCELLED, 'This withdrawal was cancelled. Confirm it again.', {
     returnCaseId: rc.id,
   });
+}
+
+function submissionIdUsed(): HttpError {
+  return new HttpError(
+    422,
+    ERROR_CODES.RETURN_WITHDRAWAL_SUBMISSION_ID_USED,
+    'This submission id was used for something else. Confirm again with a new one.',
+  );
+}
+
+function withdrawalCustomerOnly(): HttpError {
+  return new HttpError(
+    403,
+    ERROR_CODES.RETURN_WITHDRAWAL_CUSTOMER_ONLY,
+    'Only the customer can send or cancel this statement. File an ordinary return for them, or open the return in the admin panel.',
+  );
 }
 
 function withdrawalUnavailable(reason: WithdrawalUnavailableReason): HttpError {

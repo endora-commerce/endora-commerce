@@ -790,12 +790,20 @@ Price sort and range (feature 086's fixture: Acme sees ALPHA 10, DELTA 55, BETA 
 | W8 | as W7 | Acme, `sort=-price` | DELTA, ALPHA, then the tail — BETA does not lead |
 | W9 | as W7 | Acme, `minPrice=80&maxPrice=100` | nothing — a range never brackets a withheld price |
 
+Price sort where the shop shows gross prices, X at 23 % and Y at 5 % (issue #3438):
+
+| Vector | Configuration | Request | Answer |
+| --- | --- | --- | --- |
+| W10 | X net 100.00 (card 123.00), Y net 110.00 (card 115.50) | `sort=price&priceBasis=displayed` | Y, X |
+| W11 | as W10 | `sort=price` without `priceBasis`, or a page that shows both prices | X, Y |
+
 **Today** (before #491) W1, W3 and W4 sent every figure and the storefront hid them; W7–W9 ranked
 BETA at 90.00 (spec 086, clarification 2).
 
 Tests: `backend/test/integration/price_lists/worked-examples/display-mode-withheld.test.ts` (W0–W6),
 `backend/test/integration/search/display-mode-withheld-in-search.test.ts` (W1–W3 on search),
 `backend/test/integration/catalog/price-sort-withheld.test.ts` (W7–W9),
+`backend/test/integration/catalog/price-sort-displayed.test.ts` (W10, W11),
 `backend/test/integration/price_lists/price-surface-targeted-refresh.test.ts` (a product or category
 override marks its products, and `none` takes them off the surface),
 `packages/modules/price_lists/src/backend/services/book-pricing.withheld.test.ts` (the mapping and

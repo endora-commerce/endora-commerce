@@ -4,7 +4,8 @@ import { productOfferJsonLd, withProductOfferJsonLd } from './product-structured
 /**
  * Issue #3160 — the price in a product's structured data is the main price the page shows: gross in
  * `gross_only` and `both`, net in `net_only`, and it says which one it is. Without a VAT rate it is
- * the net, marked as net; where the page shows no price there is no offer.
+ * the net, marked as net; where the page shows no price there is no offer. It states no availability
+ * (issue #3572): the catalogue does not know the stock, and used to say `InStock` for everything.
  */
 describe('productOfferJsonLd (issue #3160)', () => {
   const net = { amount: 14.49, currency: 'PLN' };
@@ -14,51 +15,43 @@ describe('productOfferJsonLd (issue #3160)', () => {
     ['both', 17.82, true],
     ['net_only', 14.49, false],
   ] as const)('%s at 23 %%: price %s, VAT included %s', (displayMode, price, included) => {
-    expect(productOfferJsonLd({ price: net, displayMode, vatRate: 0.23, stockIndicator: 'available' })).toEqual({
+    expect(productOfferJsonLd({ price: net, displayMode, vatRate: 0.23 })).toEqual({
       '@type': 'Offer',
       price,
       priceCurrency: 'PLN',
       priceSpecification: { '@type': 'UnitPriceSpecification', price, priceCurrency: 'PLN', valueAddedTaxIncluded: included },
-      availability: 'https://schema.org/InStock',
     });
   });
 
   it('rounds the gross as the page does: half-up on the exact product', () => {
     // 16.50 × 1.23 = 20.295; on doubles it is 20.29499…, which `toFixed` makes 20.29.
-    const offer = productOfferJsonLd({ price: { amount: 16.5, currency: 'PLN' }, displayMode: 'gross_only', vatRate: 0.23, stockIndicator: null });
+    const offer = productOfferJsonLd({ price: { amount: 16.5, currency: 'PLN' }, displayMode: 'gross_only', vatRate: 0.23 });
     expect(offer?.price).toBe(20.3);
     // A sub-cent net keeps four places, as the page shows it.
-    const unit = productOfferJsonLd({ price: { amount: 0.0125, currency: 'PLN' }, displayMode: 'gross_only', vatRate: 0.23, stockIndicator: null });
+    const unit = productOfferJsonLd({ price: { amount: 0.0125, currency: 'PLN' }, displayMode: 'gross_only', vatRate: 0.23 });
     expect(unit?.price).toBe(0.0154);
   });
 
   it.each([null, undefined])('without a VAT rate (%s) states the net, marked as net, never a guessed gross', (vatRate) => {
-    const offer = productOfferJsonLd({ price: net, displayMode: 'gross_only', vatRate, stockIndicator: 'available' });
+    const offer = productOfferJsonLd({ price: net, displayMode: 'gross_only', vatRate });
     expect(offer?.price).toBe(14.49);
     expect(offer?.priceSpecification).toMatchObject({ price: 14.49, valueAddedTaxIncluded: false });
   });
 
   it('a zero rate is a known rate: the gross equals the net and is marked as gross', () => {
-    const offer = productOfferJsonLd({ price: net, displayMode: 'gross_only', vatRate: 0, stockIndicator: null });
+    const offer = productOfferJsonLd({ price: net, displayMode: 'gross_only', vatRate: 0 });
     expect(offer?.priceSpecification).toMatchObject({ price: 14.49, valueAddedTaxIncluded: true });
   });
 
   it('no offer where the page shows no price', () => {
-    expect(productOfferJsonLd({ price: null, displayMode: 'gross_only', vatRate: 0.23, stockIndicator: null })).toBeNull();
-    expect(productOfferJsonLd({ price: net, displayMode: 'none', vatRate: 0.23, stockIndicator: null })).toBeNull();
-  });
-
-  it('out of stock is said as before', () => {
-    expect(productOfferJsonLd({ price: net, displayMode: 'net_only', vatRate: 0.23, stockIndicator: 'out_of_stock' })?.availability).toBe(
-      'https://schema.org/OutOfStock',
-    );
+    expect(productOfferJsonLd({ price: null, displayMode: 'gross_only', vatRate: 0.23 })).toBeNull();
+    expect(productOfferJsonLd({ price: net, displayMode: 'none', vatRate: 0.23 })).toBeNull();
   });
 });
 
 describe('withProductOfferJsonLd (issue #3160)', () => {
   const base = {
     price: { amount: 14.49, currency: 'PLN' },
-    stockIndicator: 'available' as const,
     resolvedPrice: { basePrice: { amount: '14.49', currency: 'PLN' }, salePrice: null, displayMode: 'gross_only' as const },
     structuredDataJsonLd: { '@context': 'https://schema.org/', '@type': 'Product', name: 'Drill', sku: 'D-1', description: '' },
   };
@@ -82,7 +75,7 @@ describe('withProductOfferJsonLd (issue #3160)', () => {
   });
 
   it('a product read that resolved no display mode states the net, marked as net', () => {
-    const out = withProductOfferJsonLd({ price: base.price, stockIndicator: base.stockIndicator, structuredDataJsonLd: base.structuredDataJsonLd, vatRate: 0.23 });
+    const out = withProductOfferJsonLd({ price: base.price, structuredDataJsonLd: base.structuredDataJsonLd, vatRate: 0.23 });
     expect(out.offers).toMatchObject({ price: 14.49, priceSpecification: { valueAddedTaxIncluded: false } });
   });
 });

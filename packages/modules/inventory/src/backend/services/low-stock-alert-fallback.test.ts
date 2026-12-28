@@ -68,7 +68,10 @@ function harness(options: {
   translate?: Translate;
   template?: 'absent' | 'declines';
 }) {
-  const em = { execute: async () => [{ on_hand: '3' }] };
+  // No product counts stock per variant (issue #3558).
+  const em = {
+    execute: async (sql: string) => (sql.includes('on_hand') ? [{ on_hand: '3' }] : []),
+  };
   const mails: EmailMailerSendInput[] = [];
   const templateSends: TemplateEmailSendInput[] = [];
   const mailer: EmailMailerPort = {
