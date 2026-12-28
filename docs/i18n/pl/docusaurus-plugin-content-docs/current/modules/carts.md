@@ -276,8 +276,10 @@ akceptacji. Bez limitu nic się nie zmienia.
   `approval_auto_granted` z limitem, kwotą i walutą. Każda zmiana limitu trafia do dziennika audytu
   jako `cart.approval_limit_set`; wpis podaje zmienione pola, nie kwotę.
 
-Limit ustawia członek z uprawnieniem *Akceptowanie i odrzucanie koszyków współpracowników* — w
-sklepie, na stronie koszyków organizacji — albo operator z uprawnieniem `carts:approval_limit:write`,
+Limit ustawia członek, który ma oba uprawnienia: *Akceptowanie i odrzucanie koszyków
+współpracowników* oraz *Składanie zamówień bez akceptacji* — w sklepie, na stronie koszyków organizacji. Członek, który
+akceptuje koszyki, ale którego własne koszyki wymagają akceptacji, widzi tam limit i nie może go
+zmienić. Limit ustawia też operator z uprawnieniem `carts:approval_limit:write`,
 na karcie **Handel** organizacji w panelu administracyjnym. Wartość jest jedna i obowiązuje ostatnia
 zmiana.
 
@@ -342,7 +344,7 @@ w `details.permission` i jego przetłumaczoną nazwą w `details.permissionLabel
 | `POST /api/v1/organization/carts/:id/approve` | Akceptacja oczekującego koszyka; koszyk, który nie oczekuje na akceptację, daje `422 CART_APPROVAL_NOT_PENDING`, własny oczekujący koszyk — `422 CART_APPROVAL_SELF_APPROVE` |
 | `POST /api/v1/organization/carts/:id/reject` | Odrzucenie oczekującego koszyka z wymaganym powodem; odmowy jak przy akceptacji |
 | `GET /api/v1/organization/cart-approval-limit` | Limit akceptacji organizacji (`limit`, `null`, gdy go nie ma) i czas ostatniej zmiany |
-| `PUT /api/v1/organization/cart-approval-limit` | Ustawienie limitu albo jego usunięcie przez `limit: null` |
+| `PUT /api/v1/organization/cart-approval-limit` | Ustawienie limitu albo jego usunięcie przez `limit: null`. Wymaga też `carts.order_without_approval` |
 
 Dostęp do każdej trasy `organization/*` wymaga uprawnienia organizacji `carts.approve`. Koszyki innej
 organizacji zwracają 404 (tak samo jak nieistniejące, by nie ujawniać ich istnienia). Przełącznik

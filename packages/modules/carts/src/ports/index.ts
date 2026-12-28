@@ -229,6 +229,7 @@ export interface CartPlacementApplyPort {
     input: Parameters<CartPlacementApplyPort['awaitsApproval']>[0],
     em: EntityManager,
   ): Promise<CartApprovalJudgement>;
+  /**
    * The basket's coupon when it no longer counts — it expired, its usage limit
    * is used up, its minimum spend is not reached, or the basket's sales channel
    * does not offer it — else `null`. A coupon that counts and gives nothing

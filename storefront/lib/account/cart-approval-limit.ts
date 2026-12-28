@@ -16,7 +16,7 @@ export const IDLE_CART_APPROVAL_LIMIT: CartApprovalLimitFormState = { error: nul
 
 const ERROR_KEYS = {
   AMOUNT_INVALID: 'account.orgCarts.limit.error.AMOUNT_INVALID',
-  ORGANIZATION_PERMISSION_REQUIRED: 'account.orgCart.error.ORGANIZATION_PERMISSION_REQUIRED',
+  ORGANIZATION_PERMISSION_REQUIRED: 'account.orgCarts.limit.error.ORGANIZATION_PERMISSION_REQUIRED',
   FAILED: 'account.orgCarts.limit.error.FAILED',
 } as const satisfies Record<string, MessageKey>;
 

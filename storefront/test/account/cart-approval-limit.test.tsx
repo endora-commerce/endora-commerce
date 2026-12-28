@@ -14,6 +14,7 @@ let limit: CartApprovalLimit | null = null;
 let readFailure: Error | null = null;
 let saveFailure: Error | null = null;
 const saved: Array<CartApprovalLimit | null> = [];
+let permissions: string[] = [];
 
 vi.mock('../../lib/session', () => ({
   getSessionCookie: async () => 'session',
@@ -34,7 +35,7 @@ vi.mock('../../lib/i18n/navigation', () => ({
 }));
 vi.mock('../../lib/api/account', () => ({
   getMe: async () => ({
-    customerAccount: { id: 'buyer-1', organizationRole: { id: 'r', kind: 'custom', name: 'Purchasing' }, permissions: ['carts.approve'] },
+    customerAccount: { id: 'buyer-1', organizationRole: { id: 'r', kind: 'custom', name: 'Purchasing' }, permissions },
     organization: { id: 'org-1', name: 'Acme', isPersonal: false },
   }),
 }));
@@ -73,6 +74,7 @@ beforeEach(() => {
   readFailure = null;
   saveFailure = null;
   saved.length = 0;
+  permissions = ['carts.approve', 'carts.order_without_approval'];
 });
 
 describe('the approval limit on /organization/carts', () => {
@@ -91,6 +93,21 @@ describe('the approval limit on /organization/carts', () => {
     const html = await render();
     expect(html).toMatch(/name="amount"[^>]*value=""/);
     expect(html).toMatch(/<option value="PLN" selected=""/);
+  });
+
+  it.each([
+    ['en-US', 'Up to PLN 250.00 net.', 'No limit is set.', 'you cannot change the limit'],
+    ['pl-PL', 'Do 250,00 zł netto.', 'Limit nie jest ustawiony.', 'nie możesz zmienić limitu'],
+  ])('is only read by an approver whose own carts need approval (%s)', async (l, current, none, why) => {
+    locale = l;
+    permissions = ['carts.approve'];
+    limit = { amount: 250, currency: 'PLN' };
+    const html = (await render()).replace(/\u00a0/g, ' ');
+    expect(html).toContain(current);
+    expect(html).toContain(why);
+    expect(html).not.toContain('name="amount"');
+    limit = null;
+    expect(await render()).toContain(none);
   });
 
   it('confirms a save', async () => {

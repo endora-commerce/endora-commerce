@@ -21,8 +21,10 @@ every small one. It sets one amount; a cart worth no more than that is ordered w
 
 - **FR-001** An organization has at most one approval limit: an amount greater than zero, with at
   most two decimal places, and its currency. With none, nothing changes for its carts.
-- **FR-002** A member whose role holds `carts.approve` sets, changes and removes it in the store, on
-  the page of the organization's carts. An operator holding `carts:approval_limit:write` does the
+- **FR-002** A member whose role holds both `carts.approve` and `carts.order_without_approval` sets,
+  changes and removes it in the store, on the page of the organization's carts. A member who holds
+  only `carts.approve` reads it there: nobody approves their own cart, so nobody whose carts need
+  approval may free them with the limit either. An operator holding `carts:approval_limit:write` does the
   same on the organization's screen in the admin panel, which the command palette reaches.
 - **FR-003** The last change wins. Each change is one Command (`cart.approval_limit_set`) and one
   audit entry that names the changed fields and never the amount.
@@ -71,7 +73,8 @@ also answers the automatic approval, which `closeForOrder` writes to the cart's 
 
 | Route | Gate |
 | --- | --- |
-| `GET`, `PUT /api/v1/organization/cart-approval-limit` | `carts.approve` |
+| `GET /api/v1/organization/cart-approval-limit` | `carts.approve` |
+| `PUT /api/v1/organization/cart-approval-limit` | `carts.approve` and `carts.order_without_approval` |
 | `GET`, `PUT /api/v1/admin/organizations/:id/cart-approval-limit` | `carts:approval_limit:write` |
 
 `GET /api/v1/cart` gains `approvalLimit`.

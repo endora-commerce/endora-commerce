@@ -281,8 +281,10 @@ members' carts need no approval. Without a limit nothing changes.
   of the limit is in the audit log as `cart.approval_limit_set`, which names the
   changed fields, not the amount.
 
-The limit is set by a member who holds *Approve and reject colleagues' carts*, on
-the page of the organization's carts in the store, or by an operator who holds
+The limit is set by a member who holds both *Approve and reject colleagues' carts*
+and *Place orders without approval*, on the page of the organization's carts in the
+store. A member who approves carts but whose own carts need approval reads the limit
+there and cannot change it. It is also set by an operator who holds
 `carts:approval_limit:write`, on the **Commerce** tab of the organization in the
 admin panel. There is one value, and the last change wins.
 
@@ -352,7 +354,7 @@ naming the permission in `details.permission` and its translated name in
 | `POST /api/v1/organization/carts/:id/approve` | Approve a pending cart; a cart not awaiting approval is `422 CART_APPROVAL_NOT_PENDING`, one's own pending cart `422 CART_APPROVAL_SELF_APPROVE` |
 | `POST /api/v1/organization/carts/:id/reject` | Reject a pending cart with a required reason; refused as approve is |
 | `GET /api/v1/organization/cart-approval-limit` | The organization's approval limit (`limit`, `null` when there is none) and when it was last changed |
-| `PUT /api/v1/organization/cart-approval-limit` | Set the limit, or remove it with `limit: null` |
+| `PUT /api/v1/organization/cart-approval-limit` | Set the limit, or remove it with `limit: null`. Needs `carts.order_without_approval` too |
 
 Gate: the organization permission `carts.approve` on every `organization/*`
 route. Foreign-organization carts return 404 (anti-enumeration symmetry). The
