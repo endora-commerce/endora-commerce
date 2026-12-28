@@ -474,9 +474,9 @@ export const returnCaseDetailSchema = returnCaseSummarySchema.extend({
    * replacement or repair, which corrects no document and is not an outcome of
    * "not requested" (D-92).
    */
+  correctiveInvoice: returnCaseCorrectiveInvoiceSchema.nullable(),
   /** Issue #905 — set when a person sends the case's money. The operator's view only. */
   refundPayout: returnRefundPayoutSchema.optional(),
-  correctiveInvoice: returnCaseCorrectiveInvoiceSchema.nullable(),
   /**
    * Issue #3395 — on a case settled with money, when it lowered a debt on a credit limit, or when a
    * credit raised no limit because the organization has none (`restOutstanding`, `lowered` may be 0).
