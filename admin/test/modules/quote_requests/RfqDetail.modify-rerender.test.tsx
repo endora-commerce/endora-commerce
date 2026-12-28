@@ -139,7 +139,8 @@ describe.each([
     const user = userEvent.setup();
     const agreed = within(row(12)).getByRole('spinbutton', { name: 'rfq.detail.modify.agreedUnitPrice' });
     await user.type(agreed, '5');
-    expect(agreed).toHaveValue(9.55);
+    // The field opens with the stored 9.5 as `9.50` (four places at most, at least two).
+    expect(agreed).toHaveValue(9.505);
     expect(otherRowsRendered(12)).toEqual([]);
   });
 
