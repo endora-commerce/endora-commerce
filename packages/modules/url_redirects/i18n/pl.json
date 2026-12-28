@@ -116,6 +116,8 @@
   "health.channel_inactive": "Kanał nieaktywny",
   "health.dropped_loop": "Pominięte: pętla",
   "health.unsafe_target": "Cel niedozwolony",
+  "health.source_protected": "Nigdy nie przekierowuje",
+  "health.source_protected.hint": "Tego adresu potrzebuje sklep. Podaj inny stary adres albo usuń przekierowanie.",
   "health.disabled": "Wyłączone",
   "health.not_compiled": "Jeszcze niezastosowane",
   "health.kept_by_owner": "Utrzymywane przez właściciela",
