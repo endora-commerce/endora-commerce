@@ -29,6 +29,7 @@ import { ReturnStatusGraphService } from './services/return-status-graph-service
 import { ReturnTransitionService } from './services/return-transition-service.js';
 import { placedByConsumer } from './domain/consumer-order.js';
 import { ReturnCaseService } from './services/return-case-service.js';
+import { createFreeReturnDaysResolver } from './services/withdrawal-classifier.js';
 import { ReturnCaseScope } from './services/return-case-scope.js';
 import type { VatInvoiceIssuer } from './services/order-invoiced.js';
 import { ReturnCommentService } from './services/return-comment-service.js';
@@ -39,6 +40,7 @@ import { ReturnCorrectiveInvoiceService, type FirstInvoice } from './services/re
 import { ReturnDebitNoteService } from './services/return-debit-note-service.js';
 import { ReturnRefundAccountService } from './services/return-refund-account-service.js';
 import { ReturnRefundPayoutService } from './services/return-refund-payout-service.js';
+import { ReturnReimbursementService } from './services/return-reimbursement-service.js';
 import { ReturnConsentService } from './services/return-consent-service.js';
 import { ReturnDeliveryRefusedService } from './services/return-delivery-refused-service.js';
 import { ReturnDeliveryMethodService } from './services/return-delivery-method-service.js';
@@ -66,9 +68,6 @@ import type { GuestAvailability } from './services/guest/guest-availability.js';
 import { reissueTrackingLink, type GuestLinks } from './services/guest/guest-tracking-link.js';
 import type { GuestVerificationService } from './services/guest/guest-verification-service.js';
 import { createGuestRetentionReader, type GuestDataErasure } from './services/guest/guest-erasure.js';
-
-/** Default free-return window when the setting cannot be resolved (manifest default). */
-const DEFAULT_FREE_RETURN_DAYS = 14;
 
 export interface ReturnsModuleOptions {
   emFactory: () => EntityManager;
@@ -214,17 +213,7 @@ export function returnsModule(
     ...(options.enqueueNotification ? { enqueueNotification: options.enqueueNotification } : {}),
   });
 
-  const resolveFreeReturnDays = async (salesChannelId: string): Promise<number> => {
-    try {
-      return await settingsService.get(
-        RETURNS_SETTING_CODES.FREE_RETURN_DAYS,
-        salesChannelId,
-        z.number(),
-      );
-    } catch {
-      return DEFAULT_FREE_RETURN_DAYS;
-    }
-  };
+  const resolveFreeReturnDays = createFreeReturnDaysResolver(settingsService);
 
   // Issue #905 — the zone the windows count calendar days in. A value the
   // runtime does not know (written around the validator, straight into the
@@ -369,6 +358,8 @@ export function returnsModule(
     paymentRefund: options.paymentRefund,
     adminUsers: options.adminUsers,
   });
+  // Issue #905 — the deadline to reimburse a consumer's withdrawal.
+  const reimbursementService = new ReturnReimbursementService({ commandBus: options.commandBus, resolveTimeZone });
   const consentService = new ReturnConsentService({ commandBus: options.commandBus, graphService });
   const refundAccountService = new ReturnRefundAccountService({ emFactory, commandBus: options.commandBus, graphService });
   // Issue #2787 — the refused-parcel mark, a Command of its own.
@@ -462,6 +453,7 @@ export function returnsModule(
     settlementService,
     closedCaseRefundService,
     refundPayoutService,
+    reimbursementService,
     consentService,
     refundAccountService,
     deliveryRefusedService,

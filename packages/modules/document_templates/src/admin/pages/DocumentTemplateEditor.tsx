@@ -115,7 +115,14 @@ function puckField(field: DocumentFieldDescriptor): Field {
         ? ({ type: field.type, label, options: [...(field.options ?? [])] } as Field)
         : { type: 'text', label };
     case 'number':
-      return { type: 'number', label };
+      // The editor's field drops a value above `max` as it is typed. A `min` above zero is not given
+      // to it: the first digit of a two-digit number would be dropped too.
+      return {
+        type: 'number',
+        label,
+        ...(field.min !== undefined && field.min <= 0 ? { min: field.min } : {}),
+        ...(field.max !== undefined ? { max: field.max } : {}),
+      };
     case 'textarea':
     case 'richtext':
       return { type: 'textarea', label };
@@ -191,6 +198,15 @@ export function DocumentTemplateEditor(): ReactNode {
   /** The language left for one the template does not hold yet, with its canvas — what "Start from" copies. */
   const [copyFrom, setCopyFrom] = useState<{ language: string; tree: Data } | null>(null);
 
+  /** A page setting's name in the administrator's language; the descriptor's own for one with no text. */
+  const pageSettingText = useCallback(
+    (key: string, fallback: string): string => {
+      const text = t(`editor.pageSettings.${key}`);
+      return text === `document_templates.editor.pageSettings.${key}` ? fallback : text;
+    },
+    [t],
+  );
+
   const errorText = useCallback(
     (err: unknown, fallbackKey: string): string => {
       if (err instanceof ApiError) {
@@ -201,6 +217,24 @@ export function DocumentTemplateEditor(): ReactNode {
       return t(fallbackKey);
     },
     [t],
+  );
+
+  /** Why a save was refused: what is wrong with which field, where the answer says it (issue #3240). */
+  const saveErrorText = useCallback(
+    (err: unknown): string => {
+      const details = err instanceof ApiError ? err.envelope.error.details : undefined;
+      const facts = (details !== undefined && !Array.isArray(details) ? details : {}) as Readonly<Record<string, unknown>>;
+      if (facts['code'] === 'image_not_from_library') return t('errors.DOCUMENT_TEMPLATE_INVALID.image_not_from_library');
+      if (facts['code'] !== 'value_out_of_range') return errorText(err, 'editor.saveError');
+      const field = String(facts['field']);
+      const block = descriptor?.components.find((component) => component.name === facts['blockName']);
+      return t('errors.DOCUMENT_TEMPLATE_INVALID.value_out_of_range', {
+        field: block === undefined ? pageSettingText(field, field) : (block.fields[field]?.label ?? field),
+        min: Number(facts['min']),
+        max: Number(facts['max']),
+      });
+    },
+    [t, errorText, descriptor, pageSettingText],
   );
 
   // The template, its type (with the sample) and the type's palette.
@@ -335,13 +369,24 @@ export function DocumentTemplateEditor(): ReactNode {
     const uncategorised = descriptor.components.filter((c) => !c.category).map((c) => c.name);
     if (uncategorised.length > 0) categories['blocks'] = { title: t('editor.otherBlocks'), components: uncategorised };
     categories['other'] = { ...(categories['other'] ?? {}), visible: false };
-    const rootFields = Object.fromEntries(Object.entries(descriptor.rootFields).map(([key, field]) => [key, puckField(field)]));
+    /** A page setting named in the administrator's language, a number with the values it takes (issue #3240). */
+    const pageField = (key: string, field: DocumentFieldDescriptor): DocumentFieldDescriptor => {
+      const name = pageSettingText(key, field.label ?? key);
+      return {
+        ...field,
+        label: field.min === undefined || field.max === undefined ? name : t('editor.fieldWithRange', { label: name, min: field.min, max: field.max }),
+        ...(field.options === undefined
+          ? {}
+          : { options: field.options.map((option) => ({ ...option, label: pageSettingText(`${key}.${option.value}`, option.label) })) }),
+      };
+    };
+    const rootFields = Object.fromEntries(Object.entries(descriptor.rootFields).map(([key, field]) => [key, puckField(pageField(key, field))]));
     return {
       components,
       categories,
       root: { fields: rootFields, defaultProps: { ...(type?.pageDefaults ?? {}) } },
     } as Config;
-  }, [descriptor, editors, storedNamesKey, labelOf, translateIn, t, type?.pageDefaults]);
+  }, [descriptor, editors, storedNamesKey, labelOf, pageSettingText, translateIn, t, type?.pageDefaults]);
 
   const save = useCallback(async (): Promise<boolean> => {
     if (!template || !canWrite) return false;
@@ -360,12 +405,12 @@ export function DocumentTemplateEditor(): ReactNode {
       return true;
     } catch (err) {
       if (err instanceof ApiError && err.envelope.error.code === 'VERSION_CONFLICT') setConflict(true);
-      else setError(errorText(err, 'editor.saveError'));
+      else setError(saveErrorText(err));
       return false;
     } finally {
       setBusy(null);
     }
-  }, [template, canWrite, language, draft, t, errorText, status]);
+  }, [template, canWrite, language, draft, t, saveErrorText, status]);
 
   const listPath = template ? `/document-templates?type=${encodeURIComponent(template.documentType)}` : '/document-templates';
   const saveAndExit = useCallback(async (): Promise<void> => {

@@ -58,6 +58,27 @@ English label for the predefined *Administrator* and *Member* roles, a custom ro
 `organization_role_kind` is `administrator`, `member` or `custom`. They replace the `role` column
 (`organization_admin` / `regular_user`) of earlier releases.
 
+## Opening an exported file in a spreadsheet {#open-in-a-spreadsheet}
+
+Every export file is UTF-8, starts with a UTF-8 byte order mark and separates its cells with commas.
+The mark tells a spreadsheet to read the letters as UTF-8, so `ą` and `ż` stay as they are. The
+import accepts a file with or without it. A script that reads an export itself has to skip the mark
+(U+FEFF) before the first column name.
+
+Excel set to Polish, or to another language that writes a decimal comma, expects semicolons. A
+double click may then show every row in one column. Open the file from an empty workbook instead:
+**Data → From Text/CSV**, choose the file, **File origin: 65001: Unicode (UTF-8)** and **Delimiter:
+Comma**. In LibreOffice Calc, choose **Unicode (UTF-8)** and the comma in the window that appears when
+the file is opened. Both ways, set columns with codes, such as SKU, to text, or the spreadsheet may
+drop leading zeros.
+
+The other CSV files the admin downloads start with the same mark and separate their cells with commas:
+orders, returns, coupon codes, newsletter subscribers, form entries, the issues of a product feed run
+and the report of a redirect test. A product feed file has no mark, because a sales channel reads it.
+
+A file saved from such an Excel with semicolons imports as well: see *Columns* under
+*The products import*.
+
 ## Import semantics (every entity except products, URL redirects, product reviews, filter landing pages and the SEO metadata sheet)
 
 The import runs inside one transaction. If any single row fails validation, the entire batch
@@ -276,8 +297,7 @@ the `id`, which was used). At most 1 000 refused rows and 1 000 refused cells ar
 An applied file is one audited change, and `?fileName=` names it in the list of recent imports, where
 it can be undone: see *Undoing an import* on the SEO module's page.
 
-The export writes one row per override, by page type, key and language, starts with a UTF-8 byte order
-mark, and holds no override of a deleted page. An exported file imports back unchanged.
+The export writes one row per override, by page type, key and language, and holds no override of a deleted page. An exported file imports back unchanged.
 
 #### SEO metadata of categories and CMS pages from Magento 2 {#seo-sheet-from-magento}
 
@@ -686,8 +706,7 @@ two files with SEO columns are named `products-catalog-seo-<date>.csv` and `prod
 with the date of the computer that downloads them; the catalog file keeps the server's name. While
 the SEO module is switched off there is no choice: **Export CSV** downloads the catalog file.
 
-With `all` or `seo` the file starts with a UTF-8 byte order mark, so a spreadsheet opens it as UTF-8;
-the default `catalog` file has none, as before. The import accepts a file with or without one. A file larger than the 10 MiB import limit is re-imported in slices of rows, each keeping the
+A file larger than the 10 MiB import limit is re-imported in slices of rows, each keeping the
 header row.
 
 ```http

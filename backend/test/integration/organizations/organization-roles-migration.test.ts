@@ -4,6 +4,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   Migration20261103T173304OrganizationsOrganizationRoles,
   Migration20261104T094535OrganizationsDropLegacyRoleColumns,
+  Migration20261228T165759OrganizationsRoleNameCanonical,
 } from '@endora-commerce/mod-organizations/migrations';
 import {
   Migration20261103T190132CustomerAccountsOrganizationRoleAssignment,
@@ -186,6 +187,12 @@ describe('M2 — organization_roles', () => {
 
   beforeEach(async () => {
     em = await db.beginTx();
+    // Issue #2733 — the later migration that reshaped `organization_roles` (the canonical name
+    // form, `name_collision_kept`, the partial index) is taken back first, so the state M2 is
+    // compared with is the one it left.
+    const canonicalNames = new Migration20261228T165759OrganizationsRoleNameCanonical(em.getDriver(), em.config);
+    canonicalNames.setTransactionContext(em.getTransactionContext()!);
+    await canonicalNames.down();
     for (const m of [
       new Migration20261104T094540CustomerAccountsDropLegacyRoleColumn(em.getDriver(), em.config),
       new Migration20261104T094535OrganizationsDropLegacyRoleColumns(em.getDriver(), em.config),

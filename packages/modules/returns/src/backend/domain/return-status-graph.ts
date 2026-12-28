@@ -134,6 +134,10 @@ export class ReturnStatusGraph {
     return this.byCode.get(code);
   }
 
+  terminalCodes(): string[] {
+    return this.statuses.filter((s) => s.isTerminal).map((s) => s.code);
+  }
+
   isTerminal(code: string): boolean {
     return this.byCode.get(code)?.isTerminal ?? false;
   }

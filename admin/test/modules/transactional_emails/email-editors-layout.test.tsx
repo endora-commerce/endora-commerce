@@ -139,7 +139,7 @@ function precedes(a: Element, b: Element): boolean {
   return Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
 }
 
-function renderAt(path: string, routePath: string, element: ReactElement): void {
+function renderAt(path: string, routePath: string, element: ReactElement, language: 'en' | 'pl' = 'en'): void {
   renderWithI18n(
     <MemoryRouter initialEntries={[path]}>
       <Routes>
@@ -147,6 +147,7 @@ function renderAt(path: string, routePath: string, element: ReactElement): void 
       </Routes>
     </MemoryRouter>,
     { transactional_emails: en, core },
+    { language },
   );
 }
 
@@ -426,6 +427,25 @@ describe('EmailEditor — unsaved changes', () => {
     fireEvent.click(screen.getByRole('button', { name: ux('save') }));
     await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
     expect((put.mock.calls[0] as [string, Record<string, unknown>])[1]).toMatchObject({ subject: 'Thanks' });
+  });
+});
+
+describe('EmailFragmentEditor — the language it opens in (#3241)', () => {
+  async function openedLanguage(kind: 'block' | 'template', written: string[]): Promise<string> {
+    vi.spyOn(apiClient, 'get').mockResolvedValue({
+      data: { ...fragment, content: Object.fromEntries(written.map((code) => [code, content])) },
+    } as never);
+    renderAt(`/transactional-emails/${kind}s/fragment-1`, `/transactional-emails/${kind}s/:id`, <EmailFragmentEditor kind={kind} />, 'pl');
+    await screen.findByRole('heading', { level: 1, name: 'Shop footer' });
+    return (screen.getByLabelText(copy('editor.language')) as HTMLSelectElement).value;
+  }
+
+  it.each(['block', 'template'] as const)('is the operator’s own where the %s has content in it', async (kind) => {
+    expect(await openedLanguage(kind, ['en-US', 'pl-PL'])).toBe('pl-PL');
+  });
+
+  it('is the first language where the operator’s own has no content', async () => {
+    expect(await openedLanguage('block', ['en-US'])).toBe('en-US');
   });
 });
 

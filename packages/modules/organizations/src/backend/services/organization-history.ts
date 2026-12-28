@@ -1,4 +1,3 @@
-import { isDeepStrictEqual } from 'node:util';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ADMIN_PERMISSION_WILDCARD,
@@ -9,6 +8,7 @@ import {
 } from '@endora-commerce/contracts';
 import {
   readRecordHistory,
+  recordedNamesOnly,
   withoutCustomFields,
   type AuditPort,
   type RecordHistoryStates,
@@ -39,20 +39,6 @@ const NAMED_FIELDS = [
   'orderConfirmationEmails',
 ] as const;
 
-type State = Readonly<Record<string, unknown>>;
-
-function asState(value: unknown): State | null {
-  return value === null || typeof value !== 'object' || Array.isArray(value) ? null : (value as State);
-}
-
-function names(value: unknown): string[] {
-  return Array.isArray(value) ? value.filter((name): name is string => typeof name === 'string') : [];
-}
-
-function differing(before: State, after: State, keys: Iterable<string>): string[] {
-  return [...keys].filter((key) => !isDeepStrictEqual(before[key] ?? null, after[key] ?? null));
-}
-
 /**
  * What the history serves of an entry itself: that it happened, a few codes, and
  * the **names** of what changed — never a value, whatever the entry holds.
@@ -66,32 +52,7 @@ function differing(before: State, after: State, keys: Iterable<string>): string[
  * are compared here and only the names of what differs go on; values come from
  * this module's store alone, whose rows a conversion deletes.
  */
-export function recordedNames(entry: RecordHistoryStates): RecordHistoryStates {
-  const before = asState(entry.before);
-  const after = asState(entry.after);
-  const fields = new Set(names(after?.['changedFields']));
-  const customFields = new Set(names(after?.['changedCustomFields']));
-  if (before !== null && after !== null) {
-    for (const name of differing(before, after, NAMED_FIELDS)) fields.add(name);
-    const was = asState(before['customFieldValues']) ?? {};
-    const is = asState(after['customFieldValues']) ?? {};
-    for (const key of differing(was, is, new Set([...Object.keys(was), ...Object.keys(is)]))) customFields.add(key);
-  }
-  const served = (state: State | null): State | null =>
-    state === null ? null : Object.fromEntries(Object.entries(state).filter(([key]) => SERVED_KEYS.has(key)));
-  const shown = served(after);
-  return {
-    before: served(before),
-    after:
-      shown === null
-        ? null
-        : {
-            ...shown,
-            ...(fields.size > 0 ? { changedFields: [...fields].sort() } : {}),
-            ...(customFields.size > 0 ? { changedCustomFields: [...customFields].sort() } : {}),
-          },
-  };
-}
+export const recordedNames = recordedNamesOnly({ servedKeys: SERVED_KEYS, namedFields: NAMED_FIELDS });
 
 /**
  * Whether an administrator may read custom fields. A function rather than a

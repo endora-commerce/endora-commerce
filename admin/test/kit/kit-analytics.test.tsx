@@ -29,7 +29,15 @@ function figureOf<T>(patch: Partial<Figure<T>>): Figure<T> {
   return { data: null, loading: false, error: null, reload: (): void => undefined, ...patch };
 }
 
-function renderCard(figure: Figure<number[]>, extra: { action?: ReactElement; footer?: (data: number[]) => ReactElement } = {}): void {
+function renderCard(
+  figure: Figure<number[]>,
+  extra: {
+    action?: ReactElement;
+    footer?: (data: number[]) => ReactElement;
+    emptyAction?: ReactElement;
+    headingLevel?: 2 | 3;
+  } = {},
+): void {
   render(
     <TranslationProvider language="en" initialBundle={{ core: CORE }}>
       <FigureCard
@@ -91,6 +99,29 @@ describe('FigureCard', () => {
     expect(screen.getByText('Counted 0')).toBeInTheDocument();
   });
 
+  it('is headed at level 2 unless told 3, for a figure under a section heading of its own', () => {
+    renderCard(figureOf({ data: [1] }));
+    expect(screen.getByRole('heading', { level: 2, name: 'Won deals' })).toBeInTheDocument();
+  });
+
+  it('heads the figure at level 3 when asked, still naming its region', () => {
+    renderCard(figureOf({ data: [1] }), { headingLevel: 3 });
+    expect(screen.getByRole('heading', { level: 3, name: 'Won deals' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 2 })).not.toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Won deals' })).toBeInTheDocument();
+  });
+
+  it('draws the empty action under the empty message, and only there', () => {
+    renderCard(figureOf({ data: [] }), { emptyAction: <a href="/setup">Set it up</a> });
+    expect(screen.getByText('Nothing in this range.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Set it up' })).toBeInTheDocument();
+  });
+
+  it('draws no empty action beside a figure that holds something', () => {
+    renderCard(figureOf({ data: [1] }), { emptyAction: <a href="/setup">Set it up</a> });
+    expect(screen.queryByRole('link', { name: 'Set it up' })).not.toBeInTheDocument();
+  });
+
   it('draws no footer while loading or after a failure', () => {
     renderCard(figureOf({ error: new Error('x') }), { footer: (): ReactElement => <p>Counted</p> });
     expect(screen.queryByText('Counted')).not.toBeInTheDocument();
@@ -142,7 +173,7 @@ describe('useChartColors', () => {
     root.style.setProperty('--primary', '243 75% 59%');
     try {
       const { result } = renderHook(() => useChartColors());
-      expect(result.current).toEqual({
+      expect(result.current).toMatchObject({
         text: 'hsl(220, 7%, 11%)',
         muted: 'hsl(220, 9%, 40%)',
         line: 'hsl(220, 6%, 90%)',
@@ -159,7 +190,41 @@ describe('useChartColors', () => {
 
   it('falls back to fixed colours when a token is not a triplet', () => {
     const { result } = renderHook(() => useChartColors());
-    expect(result.current).toEqual({ text: '#1a1c1f', muted: '#5c6370', line: '#e4e5e7', bar: '#4f46e5' });
+    expect(result.current).toEqual({
+      text: '#1a1c1f',
+      muted: '#5c6370',
+      line: '#e4e5e7',
+      bar: '#4f46e5',
+      surface: '#ffffff',
+      success: '#008060',
+      danger: '#d72c0d',
+      warn: '#b54708',
+      info: '#1f6feb',
+    });
+  });
+
+  it('reads the status tokens, which are plain colours, and the card surface, which is a triplet', () => {
+    const root = document.documentElement;
+    const tokens: Record<string, string> = {
+      '--card': '0 0% 100%',
+      '--success': '#00a37a',
+      '--danger': '#e5484d',
+      '--warn': 'rgb(181, 71, 8)',
+      '--info': '#3b82f6',
+    };
+    for (const [name, value] of Object.entries(tokens)) root.style.setProperty(name, value);
+    try {
+      const { result } = renderHook(() => useChartColors());
+      expect(result.current).toMatchObject({
+        surface: 'hsl(0, 0%, 100%)',
+        success: '#00a37a',
+        danger: '#e5484d',
+        warn: 'rgb(181, 71, 8)',
+        info: '#3b82f6',
+      });
+    } finally {
+      for (const name of Object.keys(tokens)) root.style.removeProperty(name);
+    }
   });
 
   it('reads the reduced-motion preference', () => {
