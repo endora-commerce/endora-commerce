@@ -4,6 +4,7 @@ import {
   ERROR_CODES,
   OpportunityCommentListResponseSchema,
   OpportunityCommentResponseSchema,
+  type CustomFieldValuePort,
   type OpportunityCommandPort,
   type OpportunityReadPort,
 } from '@endora-commerce/contracts';
@@ -18,7 +19,14 @@ import {
 } from '../../helpers/test-server.js';
 import { withModuleOff } from '../../helpers/off-state.js';
 import { TEST_ADMIN_ID } from '../../helpers/test-actors.js';
-import { CRM_ADMIN, CRM_API, createCrmOpportunity, restoreDefaultCrmWorkflow } from '../../helpers/seed-crm.js';
+import {
+  CRM_ADMIN,
+  CRM_API,
+  createCrmOpportunity,
+  restoreDefaultCrmWorkflow,
+  seedCrmOrganization,
+  seedCrmSalesRep,
+} from '../../helpers/seed-crm.js';
 
 /**
  * Issue #2005 — a note on an Opportunity is a custom-field host,
@@ -39,8 +47,12 @@ describe('crm — custom fields on notes (issue #2005)', () => {
   const REMARK = `note_remark_${suffix}`;
   const definitions: string[] = [];
 
-  const call = (method: 'GET' | 'POST' | 'PATCH', path: string, payload?: Record<string, unknown>) =>
-    h.app.inject({ method, url: `${CRM_API}${path}`, cookies: CRM_ADMIN, ...(payload ? { payload } : {}) });
+  const call = (
+    method: 'GET' | 'POST' | 'PATCH',
+    path: string,
+    payload?: Record<string, unknown>,
+    cookies: Record<string, string> = CRM_ADMIN,
+  ) => h.app.inject({ method, url: `${CRM_API}${path}`, cookies, ...(payload ? { payload } : {}) });
 
   async function define(payload: Record<string, unknown>): Promise<void> {
     const response = await h.app.inject({
@@ -200,5 +212,168 @@ describe('crm — custom fields on notes (issue #2005)', () => {
       () => read.listNotes({ authorAdminUserId: TEST_ADMIN_ID, createdFrom: since, limit: 100 }),
     );
     expect(page.items.find((item) => item.id === written.id)?.customFieldValues).toEqual({ [TYPE]: 'meeting' });
+  });
+
+  describe('who may write a note’s values, and what is enforced (issue #2019)', () => {
+    let organizationId: string;
+    let colleague: { cookies: { b2b_session: string }; undo: () => void };
+    let outsider: { cookies: { b2b_session: string }; undo: () => void };
+
+    beforeAll(async () => {
+      organizationId = await seedCrmOrganization(h.em(), `Note fields ${suffix}`);
+      const elsewhere = await seedCrmOrganization(h.em(), `Note fields, other ${suffix}`);
+      const permissions = ['crm:read', 'crm:write'];
+      colleague = await seedCrmSalesRep(h.em(), [organizationId], permissions);
+      outsider = await seedCrmSalesRep(h.em(), [elsewhere], permissions);
+    });
+
+    afterAll(() => {
+      colleague.undo();
+      outsider.undo();
+    });
+
+    /** A note by the platform administrator on a record of `organizationId`. */
+    async function aNote(): Promise<{ opportunityId: string; noteId: string }> {
+      const opportunityId = (await createCrmOpportunity(h, { organizationId, assignedAdminUserId: null })).id;
+      const response = await call('POST', `/opportunities/${opportunityId}/comments`, {
+        kind: 'note',
+        body: 'S2019 the text.',
+        customFieldValues: { [TYPE]: 'call', [REMARK]: 'S2019-VALUE' },
+      });
+      expect(response.statusCode, response.body).toBe(201);
+      return { opportunityId, noteId: (response.json() as { data: { id: string } }).data.id };
+    }
+
+    const stored = async (noteId: string) =>
+      (await h
+        .em()
+        .getConnection()
+        .execute(`select "body", "custom_field_values" as "values", "edited_at" as "editedAt" from "crm_opportunity_comments" where "id" = ?`, [
+          noteId,
+        ])) as Array<{ body: string; values: Record<string, unknown>; editedAt: unknown }>;
+    const UNTOUCHED = [{ body: 'S2019 the text.', values: { [TYPE]: 'call', [REMARK]: 'S2019-VALUE' }, editedAt: null }];
+
+    it('refuses a new note that leaves a required field out, and writes nothing', async () => {
+      const opportunityId = (await createCrmOpportunity(h, { organizationId, assignedAdminUserId: null })).id;
+      const required = `note_required_${suffix}`;
+      await define({ key: required, labelDefault: 'Outcome', valueType: 'text', required: true });
+      try {
+        for (const customFieldValues of [undefined, {}, { [TYPE]: 'call' }]) {
+          const refused = await call('POST', `/opportunities/${opportunityId}/comments`, {
+            kind: 'note',
+            body: 'Never stored.',
+            ...(customFieldValues ? { customFieldValues } : {}),
+          });
+          expect(refused.statusCode, refused.body).toBe(422);
+          expect(refused.json().error.code).toBe(ERROR_CODES.CUSTOM_FIELD_VALUE_INVALID);
+          expect(refused.json().error.details).toEqual([expect.objectContaining({ path: required })]);
+        }
+        expect((await call('GET', `/opportunities/${opportunityId}/comments?kind=note`)).json().data).toEqual([]);
+        expect(await audit(opportunityId, 'crm.opportunity.note_add')).toHaveLength(0);
+
+        // Control: the same note with the field is taken, and a message needs none.
+        const taken = await call('POST', `/opportunities/${opportunityId}/comments`, {
+          kind: 'note',
+          body: 'Stored.',
+          customFieldValues: { [required]: 'agreed' },
+        });
+        expect(taken.statusCode, taken.body).toBe(201);
+        const message = await call('POST', `/opportunities/${opportunityId}/comments`, { kind: 'message', body: 'No fields here.' });
+        expect(message.statusCode, message.body).toBe(201);
+      } finally {
+        await h.app.inject({ method: 'DELETE', url: `${DEFINITIONS}/${definitions.pop()!}`, cookies: CRM_ADMIN });
+      }
+    });
+
+    it('refuses an edit by anybody but the author, and writes neither text nor value', async () => {
+      const { opportunityId, noteId } = await aNote();
+      // The colleague reads the note — they are refused for not being its author.
+      const read = await call('GET', `/opportunities/${opportunityId}/comments?kind=note`, undefined, colleague.cookies);
+      expect(read.statusCode, read.body).toBe(200);
+      expect(read.body).toContain('S2019-VALUE');
+
+      const refused = await call(
+        'PATCH',
+        `/opportunities/${opportunityId}/comments/${noteId}`,
+        { body: 'Changed by a colleague.', customFieldValues: { [TYPE]: 'meeting' } },
+        colleague.cookies,
+      );
+      expect(refused.statusCode, refused.body).toBe(403);
+      expect(refused.json().error.code).toBe(ERROR_CODES.FORBIDDEN);
+      expect(await stored(noteId)).toEqual(UNTOUCHED);
+      expect(await audit(opportunityId, 'crm.opportunity.note_update')).toHaveLength(0);
+    });
+
+    it('keeps a note’s values from an administrator who cannot reach its organization', async () => {
+      const { opportunityId, noteId } = await aNote();
+      const read = await call('GET', `/opportunities/${opportunityId}/comments?kind=note`, undefined, outsider.cookies);
+      expect(read.statusCode, read.body).toBe(404);
+      expect(read.body).not.toContain('S2019');
+      const refused = await call(
+        'PATCH',
+        `/opportunities/${opportunityId}/comments/${noteId}`,
+        { body: 'Changed from outside.', customFieldValues: { [TYPE]: 'meeting' } },
+        outsider.cookies,
+      );
+      expect(refused.statusCode, refused.body).toBe(404);
+      expect(refused.body).not.toContain('S2019');
+      expect(await stored(noteId)).toEqual(UNTOUCHED);
+      expect(await audit(opportunityId, 'crm.opportunity.note_update')).toHaveLength(0);
+    });
+
+    /**
+     * Another edit of the note between the validation of this one's values and its Command, `times`
+     * times — made by the validation itself, so nothing here depends on timing.
+     */
+    async function edited(times: number, noteId: string, edit: () => ReturnType<typeof call>) {
+      const values = h.container.resolve<CustomFieldValuePort>('customFieldValueService');
+      const original = values.validateAndMerge;
+      let calls = 0;
+      values.validateAndMerge = async (...args) => {
+        const merged = await original.apply(values, args);
+        calls += 1;
+        if (calls <= times) {
+          await h
+            .em()
+            .getConnection()
+            .execute(`update "crm_opportunity_comments" set "custom_field_values" = "custom_field_values" || ?::jsonb where "id" = ?`, [
+              JSON.stringify({ [REMARK]: `S2019-CONCURRENT-${String(calls)}` }),
+              noteId,
+            ]);
+        }
+        return merged;
+      };
+      try {
+        return { response: await edit(), calls };
+      } finally {
+        values.validateAndMerge = original;
+      }
+    }
+
+    it('merges again over the values a concurrent edit left, and gives up with 409 when they keep changing', async () => {
+      const { opportunityId, noteId } = await aNote();
+      const patch = () =>
+        call('PATCH', `/opportunities/${opportunityId}/comments/${noteId}`, { body: 'S2019 edited.', customFieldValues: { [TYPE]: 'meeting' } });
+
+      const refused = await edited(Infinity, noteId, patch);
+      expect(refused.response.statusCode, refused.response.body).toBe(409);
+      expect(refused.response.json().error.code).toBe(ERROR_CODES.VERSION_CONFLICT);
+      expect(refused.calls).toBe(3);
+      // The other edit's value stands; nothing of the refused one is there.
+      expect(await stored(noteId)).toEqual([
+        { body: 'S2019 the text.', values: { [TYPE]: 'call', [REMARK]: 'S2019-CONCURRENT-3' }, editedAt: null },
+      ]);
+      expect(await audit(opportunityId, 'crm.opportunity.note_update')).toHaveLength(0);
+
+      const taken = await edited(1, noteId, patch);
+      expect(taken.response.statusCode, taken.response.body).toBe(200);
+      expect(taken.calls).toBe(2);
+      expect(await stored(noteId)).toEqual([
+        expect.objectContaining({ body: 'S2019 edited.', values: { [TYPE]: 'meeting', [REMARK]: 'S2019-CONCURRENT-1' } }),
+      ]);
+      const [entry, ...rest] = await audit(opportunityId, 'crm.opportunity.note_update');
+      expect(rest).toEqual([]);
+      expect(entry?.stateAfter).toMatchObject({ commentId: noteId, changedCustomFields: [TYPE] });
+    });
   });
 });

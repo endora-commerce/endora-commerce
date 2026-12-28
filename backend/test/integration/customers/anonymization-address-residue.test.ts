@@ -150,6 +150,7 @@ describe('Anonymization sweep — address rows the customer deleted (issue #927)
       {
         redaction: { redact: async () => ({ rowsInScope: 0, rowsChanged: 0, markerWritten: false }) },
         addressReads: { listIdsForOrganization: async () => [] },
+        organizations: { findById: async () => null },
       },
     );
   });

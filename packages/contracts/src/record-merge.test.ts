@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   MERGE_DISPOSITIONS,
+  MERGE_UNATTRIBUTED_MODULE,
   ORGANIZATION_MERGE_PHASES,
   PROJECT_MERGE_PHASES,
   RECORD_MERGE_HOST_PHASES,
@@ -14,6 +15,7 @@ import {
   recordMergeRecordSchema,
   recordMergeScopeReason,
   mergeIdOfScopeReason,
+  mergeIncompleteMessage,
   type MergeParticipantPreview,
   type MergeStepInput,
 } from './record-merge.js';
@@ -313,5 +315,70 @@ describe('analyseMergeCoverage — one analysis, two hosts (R-9)', () => {
       'stale-pending:ImpersonationReason.organizationId',
     ]);
     expect(result.uncoveredModules).toEqual(['orders']);
+  });
+
+  // Issue #1984: a side table's key is a reference whatever it is called.
+  describe('a declared side table on a merge host', () => {
+    const rating = { moduleId: 'acme_rating', entity: 'AcmeRating', properties: ['company', 'score'], table: 'acme_ratings', primaryKeys: ['company'] };
+    const sideTables = [{ moduleId: 'acme_rating', entity: 'organizations.Organization', table: 'acme_ratings' }];
+
+    it('counts its primary key, under its own name', () => {
+      const result = analyseMergeCoverage({ population: [rating], declarations: [], sideTables });
+      expect(result.findings).toMatchObject([
+        { kind: 'undeclared-reference', moduleId: 'acme_rating', entity: 'AcmeRating', property: 'company', host: 'organization' },
+      ]);
+      expect(result.uncoveredModules).toEqual(['acme_rating']);
+    });
+
+    it('is covered by a declaration naming that property', () => {
+      const result = analyseMergeCoverage({
+        population: [rating],
+        sideTables,
+        declarations: [
+          {
+            moduleId: 'acme_rating',
+            host: 'organization',
+            key: 'rating',
+            references: [{ entity: 'AcmeRating', property: 'company', disposition: 'kept' }],
+          },
+        ],
+      });
+      expect(result.findings).toEqual([]);
+    });
+
+    it('counts a Project side table for the Project merge, and leaves any other host alone', () => {
+      const of = (entity: string) =>
+        analyseMergeCoverage({ population: [rating], declarations: [], sideTables: [{ ...sideTables[0]!, entity }] }).findings.map((f) => f.host);
+      expect(of('projects.Project')).toEqual(['project']);
+      expect(of('customer_accounts.CustomerAccount')).toEqual([]);
+    });
+
+    it('reports a side table whose entity was not read, rather than passing over it', () => {
+      const result = analyseMergeCoverage({ population: [], declarations: [], sideTables });
+      expect(result.findings).toMatchObject([{ kind: 'unmapped-side-table', moduleId: 'acme_rating', entity: 'acme_ratings' }]);
+    });
+  });
+
+  it('takes a declaration for an entity nobody could attribute at the declaring module’s word', () => {
+    const orphan = { moduleId: MERGE_UNATTRIBUTED_MODULE, entity: 'Orphan', properties: ['organizationId'] };
+    expect(analyseMergeCoverage({ population: [orphan], declarations: [] }).uncoveredModules).toEqual([MERGE_UNATTRIBUTED_MODULE]);
+    const declared = analyseMergeCoverage({
+      population: [orphan],
+      declarations: [
+        { moduleId: 'acme', host: 'organization', key: 'a', references: [{ entity: 'Orphan', property: 'organizationId', disposition: 'kept' }] },
+      ],
+    });
+    expect(declared.findings).toEqual([]);
+  });
+});
+
+describe('the text of a refused start (issue #1984)', () => {
+  it('names the module, the entity and the property, and what to declare', () => {
+    const details = { modules: ['acme'], references: [{ module: 'acme', entity: 'AcmeRating', property: 'company' }] };
+    expect(mergeIncompleteMessage({ details })).toBe(
+      "This merge cannot start: nothing says what a merge does with acme: AcmeRating.company. Whoever maintains the shop has to declare it, with a disposition, in `merge.participates` of that module's manifest.",
+    );
+    expect(mergeIncompleteMessage({ details: { module: 'orders' } })).toBeNull();
+    expect(mergeIncompleteMessage({})).toBeNull();
   });
 });

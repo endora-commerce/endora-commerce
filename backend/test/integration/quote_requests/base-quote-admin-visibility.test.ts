@@ -473,6 +473,52 @@ describe('base quote chain — an administrator out of reach learns only that a 
       expect(await body(`${QR}/${a.id}`, LEAD)).toContain(b.businessId);
     });
 
+    it('the share of a quote the administrator may not see answers 404 before it takes any lock', async () => {
+      // Maintainer's follow-up: the first, plain read judged only the reach, so the hidden quote's 404
+      // came after the orders lock on its base and both row locks. Another transaction holds A's
+      // orders lock and B's row: a share that took either first would wait, and `pg_locks` says so.
+      const a = await raised();
+      const b = await derivedFrom(a); // choice *close*, not assigned to the seller: hidden from them
+      let release!: () => void;
+      let ready!: () => void;
+      const holding = new Promise<void>((done) => (ready = done));
+      const held = h.orm.em.fork().transactional(async (tx) => {
+        await tx.execute('select pg_advisory_xact_lock(hashtextextended(?, 0))', [`orders.source_quote_request_id:${a.id}`]);
+        await tx.execute('select "id" from "quote_requests" where "id" = ? for share', [b.id]);
+        ready();
+        await new Promise<void>((done) => (release = done));
+      });
+      await holding;
+      /** Whether `request` waits on a lock before it answers: `pg_locks` polled until it does either. */
+      const waitsOnALock = async (request: Promise<unknown>): Promise<boolean> => {
+        let answered = false;
+        void request.finally(() => (answered = true)).catch(() => undefined);
+        while (!answered) {
+          const [row] = await sql<Array<{ n: number }>>(
+            `select count(*)::int as "n" from pg_locks l join pg_stat_activity a on a."pid" = l."pid"
+              where not l."granted" and a."datname" = current_database() and a."pid" <> pg_backend_pid()`,
+          );
+          if (row!.n > 0) return true;
+          await new Promise((resolve) => setTimeout(resolve, 25));
+        }
+        return false;
+      };
+      try {
+        const hidden = h.app.inject({ method: 'POST', url: `${QR}/${b.id}/share`, cookies: SELLER, payload: {} });
+        expect(await waitsOnALock(hidden), 'the share of a hidden quote waited on a lock').toBe(false);
+        const res = await hidden;
+        expect(res.statusCode, res.body).toBe(404);
+        // Positive control: the platform administrator, who sees B, does wait on those locks.
+        const visible = h.app.inject({ method: 'POST', url: `${QR}/${b.id}/share`, cookies: PLATFORM, payload: {} });
+        expect(await waitsOnALock(visible)).toBe(true);
+        release();
+        expect((await visible).statusCode).toBe(200);
+      } finally {
+        release?.();
+        await held;
+      }
+    });
+
     it('the share of a quote whose base is hidden neither closes the base nor tells its status', async () => {
       const { a, b } = await hiddenBase();
       // Accepted meanwhile: a share that may act on it would be refused, naming the status.

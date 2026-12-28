@@ -42,8 +42,8 @@ export function invoiceListPath(filters: InvoiceListFilters, cursor?: string | n
   if (filters.status) params.set('filter[status]', filters.status);
   if (filters.kind) params.set('filter[kind]', filters.kind);
   if (filters.orderNumber.trim()) params.set('filter[orderNumber]', filters.orderNumber.trim());
-  if (filters.issuedFrom) params.set('filter[issuedFrom]', `${filters.issuedFrom}T00:00:00.000Z`);
-  if (filters.issuedTo) params.set('filter[issuedTo]', `${filters.issuedTo}T23:59:59.999Z`);
+  if (filters.issuedFrom) params.set('filter[issuedFrom]', filters.issuedFrom);
+  if (filters.issuedTo) params.set('filter[issuedTo]', filters.issuedTo);
   if (filters.totalMin.trim()) params.set('filter[totalMin]', filters.totalMin.trim());
   if (filters.totalMax.trim()) params.set('filter[totalMax]', filters.totalMax.trim());
   if (filters.organizationId) params.set('filter[organizationId]', filters.organizationId);

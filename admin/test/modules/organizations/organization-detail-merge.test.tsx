@@ -153,6 +153,9 @@ describe('the Organization screen and the merge', () => {
     expect(await screen.findByText(EN['merge.banner.title']!)).toBeInTheDocument();
     expect((await screen.findByRole('link', { name: 'Acme Holding' })).getAttribute('href')).toBe(`/organizations/${SURVIVOR}`);
     expect(screen.getByText(EN['merge.banner.archivedBadge']!)).toBeInTheDocument();
+    // Issue #1031 — its own history stays readable.
+    expect(await screen.findByRole('heading', { name: CORE['history.title']! })).toBeInTheDocument();
+    expect(getSpy.mock.calls.map(([url]) => String(url))).toContain(`/api/v1/admin/organizations/${ORG_ID}/history?limit=20`);
     // Read-only: no Save, no tabs, no "More".
     expect(screen.queryByRole('tablist')).toBeNull();
     expect(screen.queryByRole('button', { name: CORE['common.action.more']! })).toBeNull();

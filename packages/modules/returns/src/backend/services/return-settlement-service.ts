@@ -7,7 +7,6 @@ import {
   compareDecimals,
   isUuidShape,
   moneyDifference,
-  returnCaseOrderLockKey,
   roundHalfUp,
 } from '@endora-commerce/contracts';
 import type {
@@ -60,6 +59,7 @@ import {
 import type { PreparedReturnTransition, ReturnTransitionService } from './return-transition-service.js';
 import { lockReturnWorkflow, type ReturnStatusGraphService } from './return-status-graph-service.js';
 import type { VatInvoiceIssuer } from './order-invoiced.js';
+import { withOrderSettlementLock } from './order-settlement-lock.js';
 import type { SettlementAttempts } from './settlement-attempts.js';
 import {
   correctedCharge,
@@ -83,10 +83,6 @@ import {
   type SettlementPlan,
 } from '../domain/settlement-decision.js';
 
-/** How long a settlement waits for another settlement of the same order. */
-const SETTLEMENT_LOCK_TIMEOUT = '15s';
-/** PostgreSQL's `lock_not_available`, raised when `lock_timeout` elapses. */
-const LOCK_NOT_AVAILABLE = '55P03';
 /** `payments`' refusal of a refund above what is left of the payment, before the gateway is asked. */
 const REFUND_EXCEEDS_REMAINING = 'PAYMENT_REFUND_EXCEEDS_REMAINING';
 
@@ -593,12 +589,8 @@ export class ReturnSettlementService {
    * One settlement of an order at a time (issue #417, review of PR #423): a
    * correction reads the earlier corrections of the invoice — the cap and the
    * cumulative nets — so two cases of one order settled at once would both read
-   * the same ones. The lock is the one case creation takes, keyed by the order,
-   * held on a connection of its own for the whole settlement: the ports keep
-   * their own units of work, so the ordering law below is unchanged. A
-   * settlement that waits longer than {@link SETTLEMENT_LOCK_TIMEOUT} for it is
-   * refused as retryable, with nothing written, rather than holding a
-   * connection the one it waits for may need.
+   * the same ones (`withOrderSettlementLock`). The ports keep their own units of
+   * work, so the ordering law below is unchanged.
    */
   async settle(id: string, adminUserId: string, input: SettlementRequest): Promise<SettlementResult> {
     const em = this.deps.emFactory();
@@ -609,27 +601,7 @@ export class ReturnSettlementService {
     // reaches no money port; `settled_outside` is that case's alone.
     if (rc.orderId == null) return this.#settleOffPlatform(rc, adminUserId, input);
     if (input.resolutionType === 'settled_outside') throw unavailableOffPlatform('settled_outside');
-    const connection = em.getConnection();
-    return connection.transactional(async (lock) => {
-      await connection.execute(`select set_config('lock_timeout', ?, true)`, [SETTLEMENT_LOCK_TIMEOUT], 'all', lock);
-      try {
-        await connection.execute(
-          'select pg_advisory_xact_lock(hashtext(?))',
-          [returnCaseOrderLockKey(orderIdOf(rc))],
-          'all',
-          lock,
-        );
-      } catch (err) {
-        if ((err as { code?: string }).code !== LOCK_NOT_AVAILABLE) throw err;
-        throw new HttpError(
-          409,
-          ERROR_CODES.RETURN_SETTLEMENT_IN_PROGRESS,
-          'Another return of this order is being settled. Try again in a moment.',
-          { orderId: rc.orderId },
-        );
-      }
-      return this.#settle(id, adminUserId, input);
-    });
+    return withOrderSettlementLock(em, orderIdOf(rc), () => this.#settle(id, adminUserId, input));
   }
 
   async #settle(id: string, adminUserId: string, input: SettlementRequest, refundStatedNotMade = false): Promise<SettlementResult> {
@@ -683,6 +655,12 @@ export class ReturnSettlementService {
         if (hasUnfinishedSettlement(rc)) await this.#takeBackDecision(rc, readSettlementDecision(rc), 'refund_stated_not_made');
         return this.#settle(id, adminUserId, input, true);
       }
+    }
+    // Issue #3342 — the provider's report goes before the statement that no refund was made, so paying
+    // out is not repeated until the operator states what it is.
+    if (input.resolutionType === 'refund' && !input.refundMade) {
+      const late = await this.deps.attempts.reportedAfterStatement(rc.id);
+      if (late) throw refundStatementRefused(rc, 'reported_after_statement', late);
     }
     const items = await em.find(ReturnCaseItem, { returnCaseId: id });
     // Issue #2903 — a settlement decided earlier is carried out again as it was
@@ -1300,17 +1278,60 @@ export class ReturnSettlementService {
     });
   }
 
+  /**
+   * Issue #3342 — takes a started settlement back because the operator states
+   * that its refund was not made, and leaves the case open. The statement, the
+   * debt given back and the decision that goes are one transaction: a failure in
+   * any of them leaves the settlement as it was. The caller holds the order's
+   * settlement lock and has read `rc` under it.
+   */
+  async takeBackUnfinishedRefund(rc: ReturnCase, statement: { reason: string }): Promise<void> {
+    const decision = readSettlementDecision(rc);
+    const unconfirmed = await this.#refundUnconfirmed(rc);
+    if (!unconfirmed) throw refundStatementRefused(rc, 'none_unconfirmed');
+    if (unconfirmed.notMade !== 'allowed') throw refundStatementRefused(rc, unconfirmed.notMade, unconfirmed);
+    // One already known not to have been made is stated too: its record is read again under its lock, and says who took this back.
+    const notMade = await this.deps.paymentRefund.stateNotMadeCommand(rc.id, statement);
+    let refused = false;
+    const debt = decision?.lowersDebt ? await this.#owedAgain(rc) : null;
+    const restored = debt ? this.deps.creditTopup.restoreDebtFromReturnCommand(debt) : null;
+    const takeBack = this.deps.commandBus.run<void>({
+      action: 'return.settlement_decision_dropped',
+      objectType: 'return_case',
+      objectId: rc.id,
+      run: async (ctx) => {
+        if (!ctx.run) throw new Error('[returns] a settlement is taken back with child Commands, and this context runs none');
+        const target = await ctx.em.findOne(ReturnCase, { id: rc.id }, { lockMode: LockMode.PESSIMISTIC_WRITE });
+        if (!target || !hasUnfinishedSettlement(target)) throw refundStatementRefused(rc, 'none_unconfirmed');
+        // The provider's report can come at this moment, under no lock of the order: it goes first.
+        refused = !(notMade && (await ctx.run(notMade)));
+        if (refused) throw refundStatementRefused(rc, 'none_unconfirmed');
+        if (restored) await ctx.run(restored);
+        target.settlementDecision = null;
+        target.settlementDecidedAt = null;
+        await ctx.em.flush();
+        return { result: undefined, before: null, after: { cause: 'refund_stated_not_made' } };
+      },
+    });
+    await takeBack.catch(async (error: unknown) => {
+      const now = refused ? await this.#refundUnconfirmed(rc) : null;
+      throw now && now.notMade !== 'allowed' ? refundStatementRefused(rc, now.notMade, now) : error;
+    });
+  }
+
   /** Issue #3395 — the debt a refund lowered is owed again, as the refund is not made after all. */
   async #restoreDebt(rc: ReturnCase): Promise<void> {
+    const debt = await this.#owedAgain(rc);
+    if (debt) await this.deps.creditTopup.restoreDebtFromReturn(debt);
+  }
+
+  /** What `credit_limits` is asked to give back; `null` when the order has no Organization to give it to. */
+  async #owedAgain(rc: ReturnCase): Promise<Parameters<CreditTopupPort['restoreDebtFromReturn']>[0] | null> {
     // Read again: the order may have been paid for while a gateway was asked.
     const context = await this.deps.orderContext.getReturnContext(orderIdOf(rc));
     const organizationId = context && creditTopupOrganizationId(rc.organizationId ?? null, context);
-    if (!context || !organizationId) return;
-    await this.deps.creditTopup.restoreDebtFromReturn({
-      organizationId,
-      returnCaseId: rc.id,
-      owedOrderId: context.owedOnCreditLimit ? orderIdOf(rc) : null,
-    });
+    if (!context || !organizationId) return null;
+    return { organizationId, returnCaseId: rc.id, owedOrderId: context.owedOnCreditLimit ? orderIdOf(rc) : null };
   }
 
   /** Steps 2 to 5 — a plan carried out, the first time or again. */

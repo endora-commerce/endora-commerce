@@ -1,3 +1,4 @@
+import { documentDayOf } from '@endora-commerce/contracts';
 import { useCallback, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { FileDown, Mail, RefreshCw } from 'lucide-react';
@@ -5,7 +6,7 @@ import type {
   InvoiceDetail as InvoiceDetailData,
   SendInvoiceEmailResult,
 } from '@endora-commerce/contracts';
-import { apiBaseUrl, apiClient, ApiError, cn, formatDateTime, formatMoney, sendInvoiceEmailMessage, useAuth, useDetailResource } from '@endora-commerce/admin-kit/lib';
+import { apiBaseUrl, apiClient, ApiError, cn, formatDate, formatMoney, sendInvoiceEmailMessage, useAuth, useDetailResource } from '@endora-commerce/admin-kit/lib';
 import { Alert, AlertDescription, Badge, Button, Card, CardContent, DetailSkeleton, PageHeader, Section, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, useInlineStatus } from '@endora-commerce/admin-kit/ui';
 import { DetailHeaderActions, RowActionMenuItem } from '@endora-commerce/admin-kit/components';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
@@ -218,7 +219,7 @@ export function InvoiceDetail(): ReactNode {
                       }
                     />
                   ) : null}
-                  <Row label={t('invoiceDetail.field.issuedAt')} value={formatDateTime(invoice.issuedAt, language)} />
+                  <Row label={t('invoiceDetail.field.issuedAt')} value={formatDate(documentDayOf(invoice), language)} />
                   <Row label={t('invoiceDetail.field.saleDate')} value={invoice.saleDate ?? '—'} />
                   <Row label={t('invoiceDetail.field.paymentDueDate')} value={invoice.paymentDueDate ?? '—'} />
                   <Row label={t('invoiceDetail.field.paymentMethod')} value={invoice.paymentMethod ?? '—'} />

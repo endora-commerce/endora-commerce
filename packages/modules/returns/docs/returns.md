@@ -479,9 +479,13 @@ moves the case to *Resolved* from any open status.
 ## Erasing personal data
 
 When a customer account is anonymised, its cases keep their lines, purchase data
-and comments, and lose the contact details, the return address, every file, and
-the reason an operator gave for an amount withheld on a line. A debit note already
-issued keeps its own copy of that reason: it is an accounting document. A
+and comments, and lose the contact details, the return address, every file, the
+reason an operator gave for an amount withheld on a line, and the reason given when
+stating what became of an unconfirmed refund. That last one is kept by `payments`: if it
+is switched off at that moment, the daily `returns-maintenance` pass clears the reason
+once it is back on, and does the same for one stated after the erasure. The audit log
+records it as `payment.erase_refund_statement_reason`. A debit note already
+issued keeps its own copy of the reason for a withheld amount: it is an accounting document. A
 case shows when this happened. If `returns` was switched off at that moment, the
 daily `returns-maintenance` pass catches up once it is back on. Guest cases carrying
 the same e-mail address are not the account's and are not touched; see *Erasing a
@@ -955,6 +959,16 @@ issued, and the day. Closing the case clears it.
     corrective invoice was issued (`corrected`), or `invoices` is switched off and
     may know of one (`invoices_off`). Switch it on then; a settlement that issues
     no corrective invoice does not need it.
+  - **No refund was made, and the return is not to be settled now** (issue #3342).
+    *No refund was made: take the settlement back* takes the statement with a reason,
+    and is refused in the same cases. The started settlement is gone and the return
+    stays open: settle it later, reject it, or cancel it where your workflow has that step
+    (the default one does not, for a received return). No money is sent. What the
+    settlement took off a debt on a credit limit is owed again, and all of it happens
+    together or not at all. If the money did go out after all, it is paid a second time
+    when somebody settles the return again. The audit log records
+    `payment.refund_stated_not_made` and `return.settlement_decision_dropped`. The API is
+    `POST /api/v1/admin/returns/:id/refund-statement`, as for a return that has ended.
 
   A refund the provider has reported in full since counts as made when it is the
   payment's only one and nothing was reported before it: *Finish the settlement*
@@ -963,6 +977,59 @@ issued, and the day. Closing the case clears it.
   on its case. The page also warns when another refund of the payment was stated
   as made by hand (`otherStatedMade`): the reported amounts then say nothing about
   this one.
+- **When the return has ended and its refund is still unconfirmed** (issue #3419).
+  An earlier version could let a return be settled another way, or rejected, while
+  nothing confirmed its refund. The amount holds the payment (see *Gateway
+  refunds* in *Payments*), and a card on the return page asks what happened. An
+  operator with `returns:write` states it, always with a reason:
+  - **No refund was made**: the amount is free for other refunds again. While the
+    provider reports a refund nothing explains, the form shows both amounts and
+    asks to confirm that it is another one. The confirmation holds for the amount
+    shown: when the provider reports another one meanwhile, nothing is saved and
+    the form asks again (`partly_reported`).
+  - **The refund was made**, with the provider's reference and date, not before
+    the refund was asked for: it keeps counting. The page then warns for good that
+    the customer was paid beyond the outcome of the return. Nothing is reversed:
+    recover the money outside the platform.
+
+  Neither changes the return, issues a document or sends an e-mail. An outcome is
+  stated **once**: a second statement is refused with who stated it and when, and a
+  wrong one cannot be corrected in the platform. The reason and the reference are
+  for administrators only; the audit log records who, as
+  `payment.refund_stated_not_made` or `payment.refund_stated_made`. The reason
+  is erased with the customer's data (see *Erasing personal data*); the outcome, who
+  stated it, when and the reference stay. The card stays on the return and shows what was stated; it is not shown while
+  `payments` is off. A refund the gateway definitely refused holds nothing and shows no
+  card. The API is
+  `GET` and `POST /api/v1/admin/returns/:id/refund-statement`.
+- **When the provider reports a refund after it was stated that none was made**
+  (issue #3342), its word goes first. The refund is unconfirmed again
+  (`reportedAfterStatement`), never made by itself, because the report does not name the
+  refund it is about. Only what no confirmed refund of the payment explains, and what was not
+  reported yet when the statement was made, counts. The statement stays in the audit log.
+  While another return of the order has a refund nobody confirmed, the report may be of that
+  one: first state what happened to it. If that one was made and explains the report, the
+  warning goes.
+  - **On an open return** the page warns, and the settlement asks about the refund as
+    before the statement. A settlement as a refund that states nothing is refused, through the
+    API too (`RETURN_REFUND_STATEMENT_REFUSED`, `reported_after_statement`), and no money is
+    sent. If the money did go out, settle the return as a refund and state that it was made:
+    no money is sent then either.
+  - **On a return that has ended** the page warns for good, with the amount reported. Ask
+    the provider, and settle it with the customer outside the system. No other statement is
+    taken.
+  - A return settled again as a refund before the report came has been paid twice, as the
+    form said it would be. The page then warns that the provider reports more refunded on
+    the payment than the refunds known on the platform explain, with both amounts and a link
+    to the order. What was reported before the return's refund was asked for is not counted,
+    so an older refund made in the provider's panel raises no warning; a later one does.
+- **Before you uninstall `payments`, `invoices` or `credit_limits`**, finish every started
+  settlement. After a normal uninstall, install the module again and finish it. Never
+  uninstall one of them with `--hard` while a settlement is started: the record of what was
+  paid is deleted and cannot be restored.
+- **A refund reported on another payment.** When the order has another paid
+  payment on which the provider reported a refund no confirmed refund explains, the page
+  names its amount (`reportedOnOtherPayments`). It is never counted as this one.
 - **When the corrective invoice can no longer be issued** (issue #3412), because the
   invoice was corrected by another document meanwhile, say, *Finish the settlement*
   is refused each time for that reason. The page then also offers *Finish without the
@@ -1051,7 +1118,7 @@ unchanged. The status code travels as `details.statusCode`, because
 | `RETURN_EARLIER_ATTEMPT_UNKNOWN` | `409` | the settlement route — a case filed before the upgrade may hold an earlier attempt, and a module that would know is switched off; send `nothingDoneEarlier: true` to state that nothing was done | `code` (`payments`, `credit_limits` or `invoices`, the first of them), `modules`, `reference`, `returnCaseId` |
 | `RETURN_CORRECTION_WAIVER_REFUSED` | `409` | the settlement route with `withoutCorrectiveInvoice`, and the replacement route — the case cannot go without its corrective invoice | `code` (`not_started`, `correction_possible`, `money_not_moved`, `future_date`, `not_to_issue`), `returnCaseId` |
 | `RETURN_PAYOUT_MISMATCH` | `422` | the settlement route — `payoutAmount`, what the request expects a refund to pay out, is not what is to be paid out; the rest lowers a debt on a credit limit | `requested`, `payable`, `lowered`, `currency` |
-| `RETURN_REFUND_STATEMENT_REFUSED` | `409` | the settlement route — what the request states about the case's refund (`refundMade`, `refundNotMade`) does not agree with what is known | `code` (`partly_reported`, `corrected`, `invoices_off`, `none_unconfirmed` or `future_date`), `returnCaseId`, and with `partly_reported` `amount`, `reported`, `currency` |
+| `RETURN_REFUND_STATEMENT_REFUSED` | `409` | the settlement route (`refundMade`, `refundNotMade`) and `POST …/refund-statement` — what the request states about the case's refund does not agree with what is known | `code` (`partly_reported`, `corrected`, `invoices_off`, `none_unconfirmed`, `future_date`, `case_open`, `before_request`, `already_stated` or `reported_after_statement`), `returnCaseId`, with `partly_reported` and `reported_after_statement` `amount`, `reported`, `currency`, and with `already_stated` `statedBy`, `statedOn` |
 | `RETURN_REFUND_EXCEEDS_PAID` | `422` | the same route — a refund above what may be refunded, for a line or, with `code` `delivery` / `surcharge`, a charge | `returnCaseItemId` (a line), `requested`, `maximum`, `currency` |
 | `RETURN_REFUND_GATEWAY_FAILED` | `502` | the same route — the payment gateway refused the refund; nothing is settled. With `code` `unconfirmed`, nothing confirms that no money moved, and the settlement stays open | `code`, `settlementState`, `failureReason` (the gateway's words), `providerDetails` |
 | `RETURN_STATUS_CODE_TAKEN` | `409` | `POST /api/v1/admin/returns/statuses` — another status has the code | `statusCode` |

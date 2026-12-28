@@ -21,6 +21,10 @@ Rendered by `packages/cli/src/lib/admin-artefacts.ts` (`emitDeploymentAdminRegis
 both trees). This repository: rendered by `composer:generate` for **every** deployment on disk and
 committed; `overlay:check` byte-compares each. Instance: rendered by `endora generate`, not committed.
 
+A registry whose deployment is no longer on disk is an **orphan** (#1959): both generators remove it,
+`composer:check` refuses it. Only a file that opens with the generator's marker and names the
+deployment of its own file name is one; any other file in that directory is left alone.
+
 ## §3 Build selection (wiring)
 
 - `admin/vite.config.ts`: alias `@endora-commerce-deployment/admin` →
