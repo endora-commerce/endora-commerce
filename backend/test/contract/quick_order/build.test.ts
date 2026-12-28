@@ -315,7 +315,7 @@ describe('Quick-order Excel import + build', () => {
           reason: 'below_minimum',
           kind: 'pieces',
           minimum: 10,
-          message: 'Below the minimum (10 pcs)',
+          message: 'Poniżej minimum (10 szt.)',
         },
       ]);
       // The wire shape is the contract's: parsing strips nothing. `packagingUnitName`
