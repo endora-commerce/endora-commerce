@@ -1078,17 +1078,29 @@ describe('crm migration — stalled opportunities (feature 224), up and down', (
     });
   });
 
-  it('down removes the table and the three columns; up restores them', async () => {
+  it('reads the current stay from one index, in the definition\'s own order, without visiting the table', async () => {
+    await inTransaction(async ({ run }) => {
+      const [index] = await run<{ indexdef: string }>(
+        `select indexdef from pg_indexes where schemaname = current_schema() and indexname = 'crm_opportunity_status_history_current_stay_index'`,
+      );
+      expect(index?.indexdef.replace(/\s+/g, ' ')).toMatch(
+        /ON \S*crm_opportunity_status_history USING btree \(opportunity_id, changed_at DESC, id DESC\) INCLUDE \(to_status_code\)$/,
+      );
+    });
+  });
+
+  it('down removes the table, the three columns and the current-stay index; up restores them', async () => {
     await inTransaction(async ({ run, migrate }) => {
       const present = async () => ({
         table: (await run<{ n: number }>(`select count(*)::int as n from information_schema.tables where table_schema = current_schema() and table_name = 'crm_opportunity_stalls'`))[0]!.n,
         columns: (await run<{ n: number }>(`select count(*)::int as n from information_schema.columns where table_schema = current_schema() and table_name = 'crm_opportunity_statuses' and column_name in ('stall_threshold_days', 'stall_threshold_set_at', 'win_probability')`))[0]!.n,
+        index: (await run<{ n: number }>(`select count(*)::int as n from pg_indexes where schemaname = current_schema() and indexname = 'crm_opportunity_status_history_current_stay_index'`))[0]!.n,
       });
-      expect(await present()).toEqual({ table: 1, columns: 3 });
+      expect(await present()).toEqual({ table: 1, columns: 3, index: 1 });
       await migrate('down');
-      expect(await present()).toEqual({ table: 0, columns: 0 });
+      expect(await present()).toEqual({ table: 0, columns: 0, index: 0 });
       await migrate('up');
-      expect(await present()).toEqual({ table: 1, columns: 3 });
+      expect(await present()).toEqual({ table: 1, columns: 3, index: 1 });
     });
   });
 });

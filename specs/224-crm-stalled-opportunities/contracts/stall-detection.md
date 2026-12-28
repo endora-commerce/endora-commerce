@@ -16,8 +16,10 @@ Normative for `CRM/backend/domain/opportunity-stall.ts`, `CRM/backend/services/o
 | `stallOrigin({ crossedAt, thresholdSetAt, foundAt }): 'crossed' \| 'baseline' \| 'late'` | pure | detect |
 | `STALL_LATE_LIMIT_MS = 24 h` | constant | `stallOrigin` |
 | `currentStayLateralSql(alias)` | SQL | every SQL consumer |
-| `stalledPredicateSql(alias, { now, quoteLedOn })` | SQL + params | detect, probe, filters, board count, `stalled-now` |
-| `overdueSql(alias, { today })` | SQL + params | marks, filters, `stalled-now` |
+| `stalledPredicateSql(alias, { now, quoteLedOn })` | SQL + params | detect, probe, marks, `held`, `stalled-now` |
+| `stalledOpportunitySql(o, { now, quoteLedOn })` | SQL + params | the list and board `stalled` filters — an `exists` correlated with the row `o`, so a read costs the rows its reader reaches, never the platform's |
+| `stalledOpportunityJoinSql(o, { now, quoteLedOn })` | SQL + params | the board's per-column count — the same condition as the sub-select of a `left join lateral … on true`, correlated with `o` |
+| `overduePredicateSql(alias, { today })` / `overdueOpportunitySql(o, { today })` | SQL + params | marks, filters (the latter correlated as above), `stalled-now` |
 | `exceedsThresholdSql(durationExpr, thresholdDaysExpr)` | SQL | `timeInStatus` threshold column |
 | `QUOTE_LED_TERMINAL_TRIGGERS` | constant | the exclusion |
 

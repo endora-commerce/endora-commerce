@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { RawQueryFragment } from '@mikro-orm/core';
 import { OpportunityStallMarks } from './opportunity-stall-marks.js';
 
 /**
@@ -78,13 +79,31 @@ describe('OpportunityStallMarks.marks', () => {
 });
 
 describe('OpportunityStallMarks.conditions', () => {
-  it('turns stalled / overdue into id sub-selects: in for true, not in for false, nothing when absent', async () => {
+  /** The SQL of each raw condition, its outer alias the ORM's placeholder. */
+  const rendered = (conditions: unknown[]) =>
+    conditions.flatMap((condition) =>
+      Object.getOwnPropertySymbols(condition).map((key) => RawQueryFragment.getKnownFragment(key)?.sql ?? ''),
+    );
+
+  it('turns stalled / overdue into conditions on the row: exists for true, not exists for false, nothing when absent', async () => {
     const { marks } = harness({ timeZone: 'Europe/Warsaw', now: '2026-12-26T23:30:00.000Z' });
     expect(await marks.conditions({})).toEqual([]);
-    const both = await marks.conditions({ stalled: true, overdue: false });
-    expect(both).toHaveLength(2);
-    const text = JSON.stringify(both);
-    expect(text).toContain('$in');
-    expect(text).toContain('$nin');
+    const [stalled, overdue] = rendered(await marks.conditions({ stalled: true, overdue: false }));
+    expect(stalled).toMatch(/^exists \(/);
+    expect(overdue).toMatch(/^not exists \(/);
+    for (const sql of [stalled, overdue]) {
+      // Correlated with the row being read; never a set over every tenant's opportunities.
+      expect(sql).toContain('[::alias::]."status_code"');
+      expect(sql).not.toContain('"crm_opportunities"');
+    }
+  });
+
+  it('states the stalled count of a grouped read on the same row', async () => {
+    const { marks } = harness();
+    const moment = await marks.moment();
+    const count = marks.stalledJoinSql('o', moment);
+    expect(count.sql).toMatch(/^\(select true as "stalled" from "crm_opportunity_statuses" /);
+    expect(count.sql).toContain('o."id"');
+    expect(count.sql).not.toContain('"crm_opportunities"');
   });
 });

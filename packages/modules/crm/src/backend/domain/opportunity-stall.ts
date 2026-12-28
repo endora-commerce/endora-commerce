@@ -132,8 +132,9 @@ function alias(name: string): string {
 /**
  * The latest status history row of `crm_opportunities <o>`, as a lateral subquery aliased `cur`
  * (`id`, `changed_at`, `to_status_code`). Write it after `cross join` or `left join … on true`.
- * The index on `(opportunity_id, changed_at)` answers it, so its cost follows the Opportunities
- * read, never the length of their history.
+ * The index `crm_opportunity_status_history_current_stay_index` — `(opportunity_id, changed_at
+ * desc, id desc) include (to_status_code)` — answers it from the index alone, so its cost follows
+ * the Opportunities read, never the length of their history.
  */
 export function currentStayLateralSql(o: string, cur: string): string {
   return `lateral (
@@ -182,13 +183,37 @@ export function stallCrossingSql(aliases: { s: string; cur: string }): string {
 }
 
 /**
- * The ids of every stalled Opportunity, as a self-contained sub-select — for an
- * `id in (…)` condition on a read that is already tenant-scoped, which is what narrows it.
+ * "`<o>` is stalled", as one condition over the row `crm_opportunities <o>` alone — for a read
+ * that does not join the status and the current stay itself (the list's and the board's
+ * `stalled` filter, the board's per-column count).
+ *
+ * **Correlated, on purpose.** It reads the one status and the one latest history row of `<o>`,
+ * through the primary key and the `(opportunity_id, changed_at)` index, so its cost follows the
+ * rows the outer read reaches — the tenant's — and never the platform's. An `id in (select …
+ * from crm_opportunities …)` set would be evaluated over every Organization's Opportunities on
+ * each read. `<o>` may be the ORM's alias placeholder.
  */
-export function stalledOpportunitiesSql(input: StallSqlInput): SqlFragment {
-  const predicate = stalledPredicateSql({ o: 'o', s: 's', cur: 'cur' }, input);
+export function stalledOpportunitySql(o: string, input: StallSqlInput): SqlFragment {
+  const outer = alias(o);
+  const predicate = stalledPredicateSql({ o: outer, s: 'stall_s', cur: 'stall_cur' }, input);
   return {
-    sql: `select o."id" from "crm_opportunities" o join "crm_opportunity_statuses" s on s."code" = o."status_code" cross join ${currentStayLateralSql('o', 'cur')} where ${predicate.sql}`,
+    sql: `exists (select 1 from "crm_opportunity_statuses" stall_s cross join ${currentStayLateralSql(outer, 'stall_cur')} where stall_s."code" = ${outer}."status_code" and ${predicate.sql})`,
+    params: predicate.params,
+  };
+}
+
+/**
+ * The same condition as a sub-select for a `left join lateral (…) <alias> on true`, answering one
+ * row `stalled = true` for a stalled `<o>` and none otherwise — for a grouped read that counts
+ * the stalled among the rows it counts (`count(*) filter (where <alias>."stalled")`). A join is
+ * planned per row as a nested loop rather than as a sub-plan in the aggregate, which Postgres
+ * prices high enough at tens of thousands of rows to compile the statement first.
+ */
+export function stalledOpportunityJoinSql(o: string, input: StallSqlInput): SqlFragment {
+  const outer = alias(o);
+  const predicate = stalledPredicateSql({ o: outer, s: 'stall_s', cur: 'stall_cur' }, input);
+  return {
+    sql: `(select true as "stalled" from "crm_opportunity_statuses" stall_s cross join ${currentStayLateralSql(outer, 'stall_cur')} where stall_s."code" = ${outer}."status_code" and ${predicate.sql})`,
     params: predicate.params,
   };
 }
@@ -200,11 +225,12 @@ export function overduePredicateSql(aliases: { o: string; s: string }, input: { 
   return { sql: `(${s}."kind" = 'open' and ${o}."expected_close_date" < ?::date)`, params: [input.today] };
 }
 
-/** The ids of every overdue Opportunity, as a self-contained sub-select (see {@link stalledOpportunitiesSql}). */
-export function overdueOpportunitiesSql(input: { today: string }): SqlFragment {
-  const predicate = overduePredicateSql({ o: 'o', s: 's' }, input);
+/** "`<o>` is overdue", as one condition over the row `crm_opportunities <o>` (see {@link stalledOpportunitySql}). */
+export function overdueOpportunitySql(o: string, input: { today: string }): SqlFragment {
+  const outer = alias(o);
+  const predicate = overduePredicateSql({ o: outer, s: 'overdue_s' }, input);
   return {
-    sql: `select o."id" from "crm_opportunities" o join "crm_opportunity_statuses" s on s."code" = o."status_code" where ${predicate.sql}`,
+    sql: `exists (select 1 from "crm_opportunity_statuses" overdue_s where overdue_s."code" = ${outer}."status_code" and ${predicate.sql})`,
     params: predicate.params,
   };
 }

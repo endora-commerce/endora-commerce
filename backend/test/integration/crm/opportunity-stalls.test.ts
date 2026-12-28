@@ -170,6 +170,9 @@ describe('crm — stalled opportunities (feature 224)', () => {
 
       const filtered = await board({ stalled: 'true' });
       expect(filtered.columns.flatMap((column) => column.items.map((item) => item.id))).toEqual([stalled.id]);
+      expect(filtered.columns.find((column) => column.status.code === 'proposal')).toMatchObject({ count: 1, stalledCount: 1 });
+      const others = await board({ stalled: 'false' });
+      expect(others.columns.find((column) => column.status.code === 'proposal')).toMatchObject({ count: 2, stalledCount: 0 });
       const whole = await board({});
       const proposal = whole.columns.find((column) => column.status.code === 'proposal');
       expect(proposal?.stalledCount).toBe(1);

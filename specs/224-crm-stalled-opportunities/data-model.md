@@ -142,8 +142,15 @@ exists (
 
 Overdue: `s."kind" = 'open' and o."expected_close_date" < :todayInReportingZone`.
 
-Indexes used: `crm_opportunities (status_code)`, `crm_opportunity_status_history (opportunity_id, changed_at)`,
-`crm_opportunity_stalls_stay_unique`, the outcomes' `(opportunity_id, occurred_at)` index.
+Indexes used: `crm_opportunities (status_code)`, `crm_opportunity_status_history_current_stay_index`
+(`(opportunity_id, changed_at desc, id desc) include (to_status_code)`, added by this feature's migration so the
+current stay is read from the index alone, in the definition's order), `crm_opportunity_stalls_stay_unique`, the
+outcomes' `(opportunity_id, occurred_at)` index.
+
+The list's and the board's `stalled` / `overdue` filters are `exists` conditions correlated with the row of the
+tenant-scoped read (`stalledOpportunitySql(o, …)`, `overdueOpportunitySql(o, …)`), and the board's per-column count a
+lateral join on the same definition (`stalledOpportunityJoinSql(o, …)`), so they cost the Opportunities the reader
+reaches; never an `id in (…)` set over every Organization's Opportunities.
 
 ## 5. Contracts (`packages/contracts/src/crm.ts`) — additive only
 

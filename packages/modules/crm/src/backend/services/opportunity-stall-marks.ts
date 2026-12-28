@@ -4,11 +4,13 @@ import type { OpportunityStallMark } from '@endora-commerce/contracts';
 import {
   calendarDateIn,
   currentStayLateralSql,
-  overdueOpportunitiesSql,
+  overdueOpportunitySql,
   overduePredicateSql,
   stallCrossingAt,
-  stalledOpportunitiesSql,
+  stalledOpportunityJoinSql,
+  stalledOpportunitySql,
   stalledPredicateSql,
+  type SqlFragment,
   type StallSqlInput,
 } from '../domain/opportunity-stall.js';
 import type { CrmOpportunity } from '../entities/crm-opportunity.entity.js';
@@ -52,7 +54,8 @@ interface MarkRow {
  *
  * **Tenant scope is the caller's.** {@link marks} reads only the ids it is handed, which the
  * caller has read through the scoped EntityManager; {@link conditions} narrows a read that is
- * already scoped, and the sub-selects it adds only ever narrow it.
+ * already scoped. Every condition is about the row it is asked of — an `exists` correlated with
+ * it — so a read costs what the caller reaches, never what the platform holds.
  */
 export class OpportunityStallMarks {
   constructor(private readonly deps: OpportunityStallMarksDeps) {}
@@ -108,19 +111,21 @@ export class OpportunityStallMarks {
     if (filter.stalled === undefined && filter.overdue === undefined) return [];
     const at = moment ?? (await this.moment());
     const conditions: FilterQuery<CrmOpportunity>[] = [];
-    if (filter.stalled !== undefined) {
-      const ids = stalledOpportunitiesSql(at);
-      conditions.push({ id: { [filter.stalled ? '$in' : '$nin']: raw(`(${ids.sql})`, ids.params) } });
-    }
-    if (filter.overdue !== undefined) {
-      const ids = overdueOpportunitiesSql(at);
-      conditions.push({ id: { [filter.overdue ? '$in' : '$nin']: raw(`(${ids.sql})`, ids.params) } });
-    }
+    const onTheRow = (fragment: (o: string) => SqlFragment, wanted: boolean): FilterQuery<CrmOpportunity> => {
+      // The ORM hands the callback the read's own alias, so the condition is correlated with it.
+      const params = fragment('o').params;
+      return { [raw((o: string) => `${wanted ? '' : 'not '}${fragment(o).sql}`, params)]: [] } as FilterQuery<CrmOpportunity>;
+    };
+    if (filter.stalled !== undefined) conditions.push(onTheRow((o) => stalledOpportunitySql(o, at), filter.stalled));
+    if (filter.overdue !== undefined) conditions.push(onTheRow((o) => overdueOpportunitySql(o, at), filter.overdue));
     return conditions;
   }
 
-  /** The stalled sub-select at `moment`, for a grouped count (the board's `stalledCount`). */
-  stalledIdsSql(moment: StallMoment): { sql: string; params: unknown[] } {
-    return stalledOpportunitiesSql(moment);
+  /**
+   * "Stalled" over the row `crm_opportunities <o>` at `moment`, as the sub-select of a lateral
+   * join, for a grouped count (the board's `stalledCount`).
+   */
+  stalledJoinSql(o: string, moment: StallMoment): SqlFragment {
+    return stalledOpportunityJoinSql(o, moment);
   }
 }

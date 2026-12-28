@@ -16,9 +16,17 @@ import { Migration } from '@mikro-orm/migrations';
  *    identity. No writer of this module can produce such an Opportunity — the history table was
  *    born with the opportunities table and every writer records a first row — so the expected
  *    count is zero; `where not exists` keeps a re-run from inserting anything.
+ * 4. The current stay's index on `crm_opportunity_status_history`: `(opportunity_id, changed_at
+ *    desc, id desc) include (to_status_code)` — the latest row of one Opportunity in the
+ *    definition's own order (`domain/opportunity-stall.ts`, `currentStayLateralSql`), read from
+ *    the index alone. Every stalled condition reads it once per Opportunity row its read reaches;
+ *    with only `(opportunity_id, changed_at)` each read sorted the rows on `id` and visited the
+ *    table, which at 50 000 opportunities made the planner price a stalled list or board high
+ *    enough to compile it first. Built inside the migration's transaction, as every index of the
+ *    module is.
  *
- * `down()` drops the table — its facts are lost — and the three columns. The backfilled history
- * rows stay: they are true statements of where the Opportunity began.
+ * `down()` drops the index, the table — its facts are lost — and the three columns. The
+ * backfilled history rows stay: they are true statements of where the Opportunity began.
  */
 export class Migration20261227T170946CrmOpportunityStalls extends Migration {
   override async up(): Promise<void> {
@@ -92,11 +100,17 @@ export class Migration20261227T170946CrmOpportunityStalls extends Migration {
        where not exists (select 1 from "crm_opportunity_status_history" h where h."opportunity_id" = o."id");
     `);
 
+    // --- 4. The current stay, from one index --------------------------------
+    this.addSql(
+      `create index "crm_opportunity_status_history_current_stay_index" on "crm_opportunity_status_history" ("opportunity_id", "changed_at" desc, "id" desc) include ("to_status_code");`,
+    );
+
     this.addSql(`set local lock_timeout to default;`);
   }
 
   override async down(): Promise<void> {
     this.addSql(`set local lock_timeout = '3s';`);
+    this.addSql(`drop index if exists "crm_opportunity_status_history_current_stay_index";`);
     this.addSql(`drop table if exists "crm_opportunity_stalls";`);
     this.addSql(`
       alter table "crm_opportunity_statuses"

@@ -11,13 +11,14 @@ import {
   exceedsThresholdSql,
   isOverdue,
   isStalled,
-  overdueOpportunitiesSql,
+  overdueOpportunitySql,
   overduePredicateSql,
   stallCrossingAt,
   stallOrigin,
   stallCrossingSql,
   stallOriginSql,
-  stalledOpportunitiesSql,
+  stalledOpportunityJoinSql,
+  stalledOpportunitySql,
   stalledPredicateSql,
 } from './opportunity-stall.js';
 
@@ -147,16 +148,35 @@ describe('the SQL fragments', () => {
     );
   });
 
-  it('the stalled and overdue id sub-selects are self-contained over crm_opportunities', () => {
-    const stalled = stalledOpportunitiesSql({ now, quoteLedOn: false });
-    expect(stalled.sql).toMatch(/^select o\."id" from "crm_opportunities" o join "crm_opportunity_statuses" s/);
+  it('the stalled and overdue conditions are tied to the outer row, never a set over every opportunity', () => {
+    // An uncorrelated `id in (select … from crm_opportunities …)` is evaluated over the whole
+    // platform, whichever tenant reads: the condition must be about the one row it is asked of.
+    const stalled = stalledOpportunitySql('x', { now, quoteLedOn: true });
+    const stalledText = stalled.sql.replace(/\s+/g, ' ');
+    expect(stalledText).toMatch(/^exists \(select 1 from "crm_opportunity_statuses" /);
+    expect(stalledText).toContain('= x."status_code"');
+    expect(stalledText).toContain('h."opportunity_id" = x."id"');
+    expect(stalledText).toContain('t."opportunity_id" = x."id"');
+    expect(stalledText).not.toContain('"crm_opportunities"');
     expect(stalled.params).toEqual([now]);
-    const overdue = overdueOpportunitiesSql({ today: '2026-12-27' });
-    expect(overdue.sql).toMatch(/^select o\."id" from "crm_opportunities" o join "crm_opportunity_statuses" s/);
+
+    const overdue = overdueOpportunitySql('x', { today: '2026-12-27' });
+    expect(overdue.sql).toMatch(/^exists \(select 1 from "crm_opportunity_statuses" /);
+    expect(overdue.sql).toContain('= x."status_code"');
+    expect(overdue.sql).toContain('x."expected_close_date" < ?::date');
+    expect(overdue.sql).not.toContain('"crm_opportunities"');
     expect(overdue.params).toEqual(['2026-12-27']);
     expect(overduePredicateSql({ o: 'o', s: 's' }, { today: '2026-12-27' }).sql).toBe(
       `(s."kind" = 'open' and o."expected_close_date" < ?::date)`,
     );
+    // The grouped count's form: one `stalled = true` row for the outer row, through a lateral join.
+    const joined = stalledOpportunityJoinSql('x', { now, quoteLedOn: false }).sql.replace(/\s+/g, ' ');
+    expect(joined).toMatch(/^\(select true as "stalled" from "crm_opportunity_statuses" /);
+    expect(joined).toContain('= x."status_code"');
+    expect(joined).toContain('h."opportunity_id" = x."id"');
+    expect(joined).not.toContain('"crm_opportunities"');
+    // The ORM's alias placeholder is an alias too.
+    expect(stalledOpportunitySql('[::alias::]', { now, quoteLedOn: false }).sql).toContain('[::alias::]."id"');
   });
 
   it('compares a duration in seconds with a threshold in 24-hour periods', () => {
@@ -169,6 +189,8 @@ describe('the SQL fragments', () => {
     expect(() => currentStayLateralSql('o"; drop table x; --', 'cur')).toThrow();
     expect(() => stalledPredicateSql({ o: 'o', s: 's s', cur: 'cur' }, { now, quoteLedOn: false })).toThrow();
     expect(() => overduePredicateSql({ o: '', s: 's' }, { today: '2026-12-27' })).toThrow();
+    expect(() => stalledOpportunitySql('o o', { now, quoteLedOn: false })).toThrow();
+    expect(() => overdueOpportunitySql("o'", { today: '2026-12-27' })).toThrow();
   });
 });
 

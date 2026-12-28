@@ -51,10 +51,10 @@ export interface BoardServiceDeps {
   adminUsers: AdminUserReadPort;
   /**
    * `specs/224-crm-stalled-opportunities/` — the `stalled` / `overdue` filters, the stalled
-   * sub-select each column counts, and the reporting time zone the date filters count days in.
+   * condition each column counts by, and the reporting time zone the date filters count days in.
    * The same instance the list uses, evaluated at one moment for both statements.
    */
-  stallMarks: Pick<OpportunityStallMarks, 'conditions' | 'moment' | 'stalledIdsSql'>;
+  stallMarks: Pick<OpportunityStallMarks, 'conditions' | 'moment' | 'stalledJoinSql'>;
 }
 
 const FALLBACK_LANGUAGE = 'en';
@@ -117,7 +117,7 @@ export class BoardService {
     // `null`: a filter no Opportunity can satisfy. The columns are still
     // answered — the list says "none" for each on its own.
     const figures =
-      conditions === null ? new Map<string, ColumnFigure>() : await this.figures(em, conditions, moment);
+      conditions === null ? new Map<string, ColumnFigure>() : await this.figures(em, conditions, moment, query.stalled);
 
     const columns: OpportunityBoardColumn[] = [];
     // One status after another: a board is a handful of columns, and asking for
@@ -198,15 +198,17 @@ export class BoardService {
 
   /**
    * Per status: how many Opportunities match, what they are worth per currency, and how many of
-   * them are stalled (FR-033) — the last from the definition's own sub-select, at the moment the
-   * filters were evaluated.
+   * them are stalled (FR-033) — the last from the definition's own condition on each counted row,
+   * at the moment the filters were evaluated, so it costs what the reader reaches. Under the
+   * `stalled` filter the answer is already known — every counted row, or none — and the
+   * condition is not evaluated a second time.
    */
   private async figures(
     em: EntityManager,
     conditions: FilterQuery<CrmOpportunity>[],
     moment: StallMoment,
+    stalledFilter: boolean | undefined,
   ): Promise<Map<string, ColumnFigure>> {
-    const stalled = this.deps.stallMarks.stalledIdsSql(moment);
     const qb = em
       .createQueryBuilder(CrmOpportunity, 'o')
       .select([
@@ -214,13 +216,23 @@ export class BoardService {
         'o.currency',
         raw('count(*)::int as "count"'),
         raw(`coalesce(sum(${effectiveOpportunityValueSql('o')}), 0)::numeric(16,2)::text as "total"`),
-        raw(`(count(*) filter (where o."id" in (${stalled.sql})))::int as "stalled"`, stalled.params),
+        raw(
+          stalledFilter === undefined
+            ? 'count(*) filter (where "stall"."stalled")::int as "stalled"'
+            : stalledFilter
+              ? 'count(*)::int as "stalled"'
+              : '0 as "stalled"',
+        ),
       ])
       // MikroORM 7's QueryBuilder overloads do not infer a conditional `$and`; the
       // condition is the entity's own filter query either way.
       .where((conditions.length > 0 ? { $and: conditions } : {}) as QBFilterQuery<CrmOpportunity, 'o'>)
       .groupBy(['o.statusCode', 'o.currency'])
       .orderBy({ statusCode: 'asc', currency: 'asc' });
+    if (stalledFilter === undefined) {
+      const stalled = this.deps.stallMarks.stalledJoinSql('o', moment);
+      qb.leftJoinLateral(raw(stalled.sql, stalled.params), 'stall', { [raw('true')]: [] });
+    }
     // The tenant predicate. A QueryBuilder does not take the entity filters on
     // its own; without this line the figures would be platform-wide.
     await qb.applyFilters();

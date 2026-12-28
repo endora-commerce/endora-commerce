@@ -47,12 +47,15 @@ Computed per page in `OpportunityService.#summaries` with one statement over the
 - `stalled=true` — only stalled opportunities; `stalled=false` — only the others; absent — no filter.
 - `overdue=true|false` — likewise.
 
-Both become an `id in (<sub-select from opportunity-stall.ts>)` condition on the scoped read; the board's grouped figures
-statement takes the same condition (the board states its filters twice by design, `board-service.ts:85-89`; the contract
+Both become an `exists (…)` condition from `opportunity-stall.ts` (`stalledOpportunitySql` / `overdueOpportunitySql`),
+correlated with the row of the scoped read — never an `id in (<set over every opportunity>)`, which would be evaluated
+over every organization on each read; `false` is its `not exists`. The board's grouped figures statement takes the same
+condition (the board states its filters twice by design, `board-service.ts:85-89`; the contract
 test holds the two to the same answers).
 
 Each board column gains `stalledCount?` — how many of the column's opportunities that match the filters are stalled,
-present when the status has a threshold — from the same grouped statement (`count(*) filter (where <stalled>)`).
+present when the status has a threshold — from the same grouped statement (`count(*) filter (where stall."stalled")` over a `left join lateral` on the definition,
+correlated with the row; under `stalled=true` it is the column's count, under `stalled=false` zero).
 
 ## §4 Analytics (PR 2)
 

@@ -48,7 +48,7 @@ marks add one statement per list page
 | **VIII. English (NN)** | Artefacts, code, comments English; Polish only in `pl.json` and the Polish docs page. |
 | **IX. UI reuse** | Admin kit `Badge`, toggles, `FigureCard`, `<EChart>`, `Table`; patterns of the existing analytics cards. Two small badge components are the only new UI. |
 | **X. Queue consumers** | The reminder's Job Scheduler pattern exactly: data-less tick, table is the schedule, `skip locked` claims, probe before scope, `ctx.worker`. |
-| **XI. Tenancy (NN)** | Facts `@TransitivelyScoped('CrmOpportunity', 'opportunityId')`; every aggregate joins `crm_opportunities o` and applies `analyticsScopePredicate`; list/board filters are sub-selects inside the scoped read; the job runs in a named system scope behind a one-bit probe; recipients must reach the organization. No no-organization path. |
+| **XI. Tenancy (NN)** | Facts `@TransitivelyScoped('CrmOpportunity', 'opportunityId')`; every aggregate joins `crm_opportunities o` and applies `analyticsScopePredicate`; list/board filters and the board's stalled count are `exists` conditions correlated with the row of the scoped read, so their cost follows the reader's reach; the job runs in a named system scope behind a one-bit probe; recipients must reach the organization. No no-organization path. |
 | **XII. Channel scoping (NN)** | Not channel-scoped content; `sales_channel_id` remains a filter only, as today. |
 | **XIII. Command Bus (NN)** | Threshold/probability writes are status Commands with before/after state. Job writes are Commands with `skipAudit` (bookkeeping), the `crm.event_reminder.*` precedent. |
 | **XIV. Extensibility** | Not a "add a field" requirement for operators; a workflow attribute with constraints. |

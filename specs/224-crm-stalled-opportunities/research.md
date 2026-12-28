@@ -210,8 +210,10 @@ manual one the creator is often an assistant who entered it.
 ## R-9. Cost
 
 **Decision.** Detection starts from the open opportunities in statuses that have a threshold and reads each one's
-latest history row through a `lateral … order by changed_at desc, id desc limit 1`, which the existing index
-`crm_opportunity_status_history_opportunity_changed_at_index` (`20261005T132439_crm_init.ts:218-220`) answers; the
+latest history row through a `lateral … order by changed_at desc, id desc limit 1`, which the index
+`crm_opportunity_status_history_current_stay_index` (`(opportunity_id, changed_at desc, id desc) include
+(to_status_code)`, this feature's migration) answers from the index alone — the init migration's
+`(opportunity_id, changed_at)` index left a sort on `id` and a table visit per Opportunity (review of PR 1); the
 `not exists` against facts uses the unique index. The summary mark reads the same lateral for one page of ids. The
 perf suite gets one case (SC-004).
 
