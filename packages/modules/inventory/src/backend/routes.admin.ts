@@ -188,7 +188,7 @@ export async function registerInventoryAdminRoutes(
       data: await stockLevelService.listVariantLevels(
         request.params.productId,
         await request.responseLanguage(),
-        await visibleOf(request, '"p"."id"'),
+        await visibleOf(request, '"x"."product_id"'),
       ),
     }),
   );

@@ -541,7 +541,7 @@ export class StockLevelService {
     };
   }
 
-  /** The variants of a product with the stock each has (issue #3558). `visible` is the caller's product predicate over `"p"."id"`. */
+  /** The variants of a product with the stock each has (issue #3558). `visible` is the caller's product predicate over `"x"."product_id"`. */
   async listVariantLevels(
     productId: string,
     language: string,
@@ -552,7 +552,7 @@ export class StockLevelService {
     const only = clauseSql(visible, 'and');
     const seen =
       product !== null &&
-      ((await em.execute(`select 1 from products p where p.id = ?${only.sql}`, [product.id, ...only.params])) as unknown[]).length > 0;
+      ((await em.execute(`select 1 from (select ?::uuid as product_id) x where true${only.sql}`, [product.id, ...only.params])) as unknown[]).length > 0;
     if (!seen) throw new HttpError(404, 'PRODUCT_NOT_FOUND', 'Product not found');
 
     const variants = await this.catalogProducts.listVariantsByProductIds([product.id]);
