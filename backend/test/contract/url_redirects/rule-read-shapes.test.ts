@@ -219,6 +219,22 @@ describe('url_redirects rule read shapes (213 PR-5a)', () => {
       expect(await list(`channelId=${channelX}&q=-${tag}&health=dropped_loop`)).toEqual([]);
     });
 
+    it('marks a rule stored before its address was protected, without a compile or a save (#3689)', async () => {
+      const { id } = await create(`/before-${tag}`, path);
+      await compile(channelX);
+      const protectedPath = `/cart/before-${tag}`;
+      await sql(
+        `update url_redirect_rules set source_path = ?, source_path_folded = ?, source_display = ?,
+           natural_key_hash = encode(sha256(convert_to(concat_ws(chr(10), sales_channel_id, language_code, match_type, ?::text, source_query_key), 'UTF8')), 'hex')
+         where id = ?`,
+        [protectedPath, protectedPath, protectedPath, protectedPath, id],
+      );
+      for (const filter of ['', '&health=source_protected']) {
+        const rows = await list(`channelId=${channelX}&q=/before-${tag}${filter}`);
+        expect(rows, filter).toMatchObject([{ id, enabled: true, tier: 'none', health: 'source_protected' }]);
+      }
+    });
+
     it('answers not_compiled for a rule changed since the last compile, until the next compile', async () => {
       const res = await h.app.inject({
         method: 'PATCH',

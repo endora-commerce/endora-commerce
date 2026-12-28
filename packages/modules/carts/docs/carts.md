@@ -547,7 +547,10 @@ concurrent passes are harmless: a pass takes only carts that are still due.
   `droppedLines[]` with typed reasons; a line below a product's minimum is
   dropped with `below_minimum` and its `minimum` (it used to be reported as
   `no_price_in_customer_list`), and a product the buyer may no longer see with
-  `not_purchasable`.
+  `not_purchasable`. Each entry also has an optional `message`, the reason as
+  a sentence in the language of the response, for a client that has no wording
+  of its own for the reason. The same goes for `skippedLines[]` of
+  `previousRejection` and `previousOrganization` in the cart.
 - **Accepted Quote Request → Cart** (`POST
   /api/v1/quote-requests/:id/convert-to-order`, owned by the Quote Requests
   module): the cart is cleared and seeded with the quote's lines at the

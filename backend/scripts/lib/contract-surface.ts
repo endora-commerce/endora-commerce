@@ -196,6 +196,14 @@ export const OWNED_KIND_POPULATIONS: readonly ContractEntryKind[] = [
  *   lists the owner actions a module may claim as a buyer's own write through the
  *   owner's port; the composer seals it before the first module registers and
  *   refuses an entry that no composed manifest's `buyerSelfServiceActions` lists.
+ *
+ * Four more are the form declarations of `specs/193-admin-form-extensions/` (issue
+ * #2305), which any module writes in its own manifest and the form seal reads
+ * (`packages/platform/src/kernel/forms/inputs.ts`):
+ * - `fieldSets` declares the field set of an entity the module owns, `adminForms` the
+ *   forms its screens render;
+ * - `formOverrides` changes fields of another module's set, `inputControls` offers a
+ *   control the module's admin layer supplies.
  */
 export const OWNED_MANIFEST_FIELDS: readonly string[] = [
   'hookableActions',
@@ -207,6 +215,10 @@ export const OWNED_MANIFEST_FIELDS: readonly string[] = [
   // Issue #2574 — the audit object types whose entries keep their network
   // details in a request that identifies nobody; a module lists its own.
   'keepNetworkDetailsObjectTypes',
+  'fieldSets',
+  'adminForms',
+  'formOverrides',
+  'inputControls',
 ];
 
 export type ContractSurfaceFindingKind =

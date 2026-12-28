@@ -64,6 +64,7 @@ export async function clearWebsiteRules(h: BackendServerHandle): Promise<void> {
     'website_rule_preview_changes',
     'website_rule_previews',
     'website_rule_admissions',
+    'website_rule_left_offs',
     'website_rule_stale_products',
     'website_rule_attachments',
     'product_rules',

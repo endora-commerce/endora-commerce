@@ -168,6 +168,11 @@ export const conversionSkipSchema = z.object({
   ]),
   /** Feature 155 — on `below_minimum`: the minimum the line missed. */
   minimum: z.number().int().positive().optional(),
+  /**
+   * Issue #2143 — why the item was skipped, in the language of the response, for a client that has no wording of
+   * its own for the reason. Absent when the module has no sentence for it.
+   */
+  message: z.string().optional(),
 });
 export type ConversionSkip = z.infer<typeof conversionSkipSchema>;
 

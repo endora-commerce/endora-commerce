@@ -214,7 +214,16 @@ export interface OrderTotalPreview {
    * replaced it, `specs/219-quote-base-document/` FR-054). Absent from an older backend; read as none.
    */
   quoteCommitmentRefusal?: QuoteCommitmentRefusal | null;
+  /**
+   * Issue #3309 — the payer the quote names for this order, which checkout keeps: an Organization, or
+   * `null` inside for the buyer itself. `refusal` says placement will stop the order. `null` or absent
+   * (also from an older backend): the buyer chooses who pays.
+   */
+  quotePayer?: { payerOrganizationId: string | null; refusal: QuotePayerRefusal | null } | null;
 }
+
+/** `quotePayerRefusalSchema` in `@endora-commerce/contracts`. */
+export type QuotePayerRefusal = 'not_usable' | 'not_permitted' | 'choose_in_cart';
 
 /** `quoteCommitmentRefusalSchema` in `@endora-commerce/contracts`. */
 export type QuoteCommitmentRefusal = 'lapsed' | 'withdrawn' | 'unavailable' | 'superseded';

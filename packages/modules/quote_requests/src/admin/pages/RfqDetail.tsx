@@ -839,6 +839,11 @@ export function RfqDetail(): ReactNode {
   // `head_office_contact_basket`. As on the storefront, the step is not offered;
   // the parties card is where the contact is handed over to a branch account.
   // An older reply without parties keeps the step.
+  // Issue #3309 — whose VAT the totals show: `payerShown` of the backend's `quote-vat.ts`.
+  const vatIsPayers =
+    rfq.parties?.payer != null &&
+    rfq.parties.payer.organizationId !== rfq.parties.branch.organizationId &&
+    (unshared || rfq.parties.payerFixedAt !== null);
   const contactTakesBasket = rfq.parties === undefined || rfq.parties.contact.role === 'branch';
   if (canHandle && rfq.status === 'Approved' && contactTakesBasket) {
     primaryAction = (
@@ -1431,6 +1436,10 @@ export function RfqDetail(): ReactNode {
                       </tfoot>
                     ) : null}
                   </Table>
+                  {/* Issue #3309 — the order's own VAT once it is one; until then that of the payer the quote shows, else the buyer's. */}
+                  {vatRows.length > 0 && rfq.status !== 'Completed' ? (
+                    <p className="mt-2 text-sm text-muted-foreground">{tPdf(vatIsPayers ? 'detail.vatOfPayer' : 'detail.vatMayChange')}</p>
+                  ) : null}
                 </Section>
                 {/* Feature 055 — operator-defined custom fields for this quote request. */}
                 {!isTerminal ? (

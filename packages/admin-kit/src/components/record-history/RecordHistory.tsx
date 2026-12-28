@@ -24,6 +24,8 @@ export interface RecordHistoryEntryShape {
   actedAt: string;
   action: string;
   actor: { kind: string; id: string | null; name: string | null };
+  /** The code of the caller that asked for the write, when it named itself (issue #2720). */
+  callerSource?: string | null | undefined;
   before: unknown;
   after: unknown;
 }
@@ -333,6 +335,12 @@ export function RecordHistory<E extends RecordHistoryEntryShape>(props: RecordHi
                   <h3 className="text-sm font-medium">{props.heading(entry)}</h3>
                   <p className="text-xs text-muted-foreground">
                     <span>{actor(entry)}</span>
+                    {entry.callerSource ? (
+                      <>
+                        {' · '}
+                        <span>{t('history.actor.source', { code: entry.callerSource })}</span>
+                      </>
+                    ) : null}
                     {' · '}
                     <time dateTime={entry.actedAt}>{props.formatTime ? props.formatTime(entry.actedAt) : formatDateTime(entry.actedAt, language)}</time>
                   </p>

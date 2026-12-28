@@ -8,6 +8,11 @@ import type { CatalogProductReadPort, OrderReadPort, ProductTaxRateResolver, Pro
  * become one, it shows the rate stored on that order's lines: a later change of
  * the Organization's VAT status or of a tax rule changes neither the order nor
  * what its quote says about it.
+ *
+ * "An order placed now" is one its payer pays for (issue #3309): the rate is that of
+ * the payer the quote shows ({@link payerShown}), at the country of the address the quote prints
+ * for it. While the payer is not shown the rate is the buyer's, so a changed rate does not tell a
+ * customer about a payer they are not told of.
  */
 export interface QuoteVat {
   readonly status: QuoteTaxRateStatus;
@@ -21,6 +26,29 @@ export interface QuoteVatSource {
   readonly id: string;
   readonly organizationId: string;
   readonly convertedOrderId?: string | null | undefined;
+  readonly payerOrganizationId?: string | null | undefined;
+  readonly payerFixedAt?: Date | null | undefined;
+  readonly sharedWithCustomer: boolean;
+  readonly salesChannelId?: string | null | undefined;
+}
+
+/**
+ * `specs/199-quote-request-parties/` FR-006, I-5 — whether the quote shows its payer: once it is
+ * fixed, and on a draft the customer has not been given. A shared request before its first response
+ * shows none, whoever reads it.
+ */
+export function payerShown(
+  quote: Pick<QuoteVatSource, 'payerOrganizationId' | 'payerFixedAt' | 'sharedWithCustomer'>,
+): boolean {
+  return quote.payerOrganizationId != null && !(quote.sharedWithCustomer && quote.payerFixedAt == null);
+}
+
+/** A quote another Organization pays for, as {@link QuoteVatDeps.payerCountries} is asked about it. */
+export interface QuotePaidByAnother {
+  readonly id: string;
+  readonly organizationId: string;
+  readonly payerOrganizationId: string;
+  readonly salesChannelId: string | null;
 }
 
 export interface QuoteVatDeps {
@@ -29,6 +57,12 @@ export interface QuoteVatDeps {
   readonly products: Pick<CatalogProductReadPort, 'findByIds'>;
   /** The Organization's present rate of each product class. */
   readonly productTaxRates: ProductTaxRateResolver;
+  /**
+   * By quote id, the country of the address the quote prints for its payer, `null` when it prints
+   * none; no entry for a payer that no longer exists. Asked only about quotes that show another
+   * Organization as payer.
+   */
+  readonly payerCountries: (quotes: readonly QuotePaidByAnother[]) => Promise<ReadonlyMap<string, string | null>>;
 }
 
 export const singleRateVat = (taxRate: number): QuoteVat => ({ status: 'single', taxRate, rateOf: () => taxRate });
@@ -74,8 +108,8 @@ function vatOfRates(rateByProduct: ReadonlyMap<string, number>): QuoteVat {
 
 /**
  * The VAT of each quote, by its id: one read of the order lines and one of the
- * products for all of them, and the present rates once per Organization that
- * still needs them. A product `catalog` no longer has takes the `simple` class,
+ * products for all of them, and the present rates once per paying Organization
+ * and country that still need them. A product `catalog` no longer has takes the `simple` class,
  * as placement does; so does a quote with no line, which has one rate to show.
  */
 export async function readQuoteVat(
@@ -97,16 +131,40 @@ export async function readQuoteVat(
   const products = openProductIds.length > 0 ? await deps.products.findByIds(openProductIds) : [];
   const typeById = new Map(products.map((product) => [product.id, product.type]));
   const typeOf = (productId: string): ProductType => typeById.get(productId) ?? 'simple';
-  const typesByOrganization = new Map<string, Set<ProductType>>();
+
+  const paidByAnother = open.flatMap(({ id, organizationId, payerOrganizationId, salesChannelId, ...shown }) =>
+    payerOrganizationId != null && payerOrganizationId !== organizationId && payerShown({ payerOrganizationId, ...shown })
+      ? [{ id, organizationId, payerOrganizationId, salesChannelId: salesChannelId ?? null }]
+      : [],
+  );
+  const payerCountries = paidByAnother.length > 0 ? await deps.payerCountries(paidByAnother) : new Map<string, string | null>();
+  const payerById = new Map(paidByAnother.map((quote) => [quote.id, quote.payerOrganizationId]));
+  interface Payer {
+    readonly organizationId: string;
+    readonly country: string | null;
+    readonly types: Set<ProductType>;
+  }
+  const payers = new Map<string, Payer>();
+  const payerKeyOf = new Map<string, string>();
   for (const quote of open) {
-    const types = typesByOrganization.get(quote.organizationId) ?? new Set<ProductType>();
+    const country = payerCountries.get(quote.id);
+    const party =
+      country === undefined
+        ? { organizationId: quote.organizationId, country: null }
+        : { organizationId: payerById.get(quote.id)!, country };
+    const key = `${party.organizationId} ${party.country ?? ''}`;
+    const payer = payers.get(key) ?? { ...party, types: new Set<ProductType>() };
     const productIds = productIdsOf(quote.id);
-    for (const type of productIds.length > 0 ? productIds.map(typeOf) : (['simple'] as const)) types.add(type);
-    typesByOrganization.set(quote.organizationId, types);
+    for (const type of productIds.length > 0 ? productIds.map(typeOf) : (['simple'] as const)) payer.types.add(type);
+    payers.set(key, payer);
+    payerKeyOf.set(quote.id, key);
   }
   const currentRates = new Map<string, Map<ProductType, number>>();
-  for (const [organizationId, types] of typesByOrganization) {
-    currentRates.set(organizationId, await deps.productTaxRates({ organizationId, productTypes: [...types] }));
+  for (const [key, { organizationId, country, types }] of payers) {
+    currentRates.set(
+      key,
+      await deps.productTaxRates({ organizationId, ...(country === null ? {} : { country }), productTypes: [...types] }),
+    );
   }
 
   const result = new Map<string, QuoteVat>();
@@ -115,7 +173,7 @@ export async function readQuoteVat(
       result.set(quote.id, vatOfOrderedQuote(productIdsOf(quote.id), linesByOrder.get(quote.convertedOrderId) ?? []));
       continue;
     }
-    const rateOf = (type: ProductType): number => currentRates.get(quote.organizationId)!.get(type) ?? 0;
+    const rateOf = (type: ProductType): number => currentRates.get(payerKeyOf.get(quote.id)!)!.get(type) ?? 0;
     const productIds = productIdsOf(quote.id);
     result.set(
       quote.id,

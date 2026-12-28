@@ -7822,9 +7822,13 @@ export const RECORDED_READ_SIZES: Readonly<Record<string, RecordedReadSize>> = {
     // detached worktree of the branch commit after `setup-worktree.sh` and
     // `build:packages`, 2026-11-21; the extra file is a module `master` gained since
     // the first record, not this branch. Not computed from a delta.
+    // **Issue #3583 (`feat/3583-hint-budget-check`): sites 448 -> 637.** The branch
+    // means to move the population: camelCase `…Hint` keys join the `hint` family.
+    // The tree read 462 before the change and 637 after it, on the same commit
+    // after `build:packages`; files agree at 75. Not computed from a delta.
     files: 75,
     // Budgeted keys judged — the five families' keys across those bundles.
-    sites: 448,
+    sites: 637,
     sources: ['manifest-index', 'en-bundles'],
   },
   'backend/scripts/check-module-docs.ts': {

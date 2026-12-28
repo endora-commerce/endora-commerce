@@ -133,17 +133,17 @@ describe('PartyCandidatesService.resolve (research R-02)', () => {
     expect(resolved?.rootId).toBe(ROOT);
     expect(resolved?.candidates.map((c) => [c.organizationId, c.kind])).toEqual([
       [PAYER, 'linked'],
-      [ROOT, 'root'],
       [BRANCH, 'self'],
     ]);
     expect(resolved?.preset).toBe(PAYER);
     expect(asked).toEqual([{ buyer: BRANCH, salesChannelId: CHANNEL }]);
   });
 
-  it('related_payers absent (no linked payers) → root and self (FR-014)', async () => {
+  // Issue #3309 — a head office pays for its branch only through a payer link.
+  it('related_payers absent (no linked payers) → the branch itself (FR-014)', async () => {
     const resolved = await harness().service.resolve(BRANCH, null);
-    expect(resolved?.candidates.map((c) => c.kind)).toEqual(['root', 'self']);
-    expect(resolved?.preset).toBe(ROOT);
+    expect(resolved?.candidates.map((c) => c.kind)).toEqual(['self']);
+    expect(resolved?.preset).toBe(BRANCH);
   });
 
   it('an unknown or deleted branch resolves to null', async () => {
@@ -165,20 +165,6 @@ describe('PartyCandidatesService.describe (contracts/admin-api.md §2)', () => {
         taxId: 'PL00000000b1',
         kind: 'linked',
         address: { recipientName: 'Billing two', street: 'Street 1', city: 'City', postalCode: '00-001', country: 'PL', phone: null },
-      },
-      {
-        organizationId: ROOT,
-        name: 'Head office',
-        taxId: 'PL00000000a0',
-        kind: 'root',
-        address: {
-          recipientName: 'Billing default-a0',
-          street: 'Street 1',
-          city: 'City',
-          postalCode: '00-001',
-          country: 'PL',
-          phone: null,
-        },
       },
       { organizationId: BRANCH, name: 'Branch', taxId: null, kind: 'self', address: null },
     ]);
@@ -260,7 +246,9 @@ describe('PartyCandidatesService.describe (contracts/admin-api.md §2)', () => {
 
   it('reports whether the stored payer is still a candidate', async () => {
     const { service } = harness();
-    expect((await service.describe({ organizationId: BRANCH, storedPayerId: ROOT }))?.storedPayerIsCandidate).toBe(true);
+    expect((await service.describe({ organizationId: BRANCH, storedPayerId: BRANCH }))?.storedPayerIsCandidate).toBe(true);
+    // A head office named before issue #3309, without a link.
+    expect((await service.describe({ organizationId: BRANCH, storedPayerId: ROOT }))?.storedPayerIsCandidate).toBe(false);
     expect((await service.describe({ organizationId: BRANCH, storedPayerId: PAYER }))?.storedPayerIsCandidate).toBe(false);
     expect((await service.describe({ organizationId: BRANCH, storedPayerId: null }))?.storedPayerIsCandidate).toBe(false);
   });
@@ -293,7 +281,7 @@ describe('PartyCandidatesService.partiesOf', () => {
     const { service, scopes } = harness();
     expect(await service.partiesOf(quote(), 'admin')).toEqual({
       branch: { organizationId: BRANCH, name: 'Branch', taxId: null, address: null, deleted: false },
-      payer: { organizationId: ROOT, name: 'Head office', taxId: 'PL00000000a0', address: headOfficeAddress, kind: 'root', deleted: false },
+      payer: { organizationId: ROOT, name: 'Head office', taxId: 'PL00000000a0', address: headOfficeAddress, kind: 'stored', deleted: false },
       contact: { customerAccountId: C1, name: 'Ann c1', email: 'c1@example.test', organizationId: BRANCH, role: 'branch', status: 'active' },
       payerFixedAt: null,
       payerChangeable: 'open',
@@ -315,6 +303,16 @@ describe('PartyCandidatesService.partiesOf', () => {
     expect(parties.payerChangeable).toBe('none');
   });
 
+  it('payerCountries: the country of the address partiesOf prints, each branch, channel and payer read once (#3309)', async () => {
+    const linked: LinkedPayer[] = [{ linkId: 'l1', payerOrganizationId: PAYER, billingAddressIds: ['two'], addressScope: 'one' }];
+    const { service, asked } = harness({ linked });
+    const paid = (id: string, payerOrganizationId = PAYER) => ({ id, organizationId: BRANCH, payerOrganizationId, salesChannelId: CHANNEL });
+    const countries = await service.payerCountries([paid('q1'), paid('q2'), paid('gone', '00000000-0000-4000-8000-0000000000ff')]);
+    const printed = (await service.partiesOf(quote({ payerOrganizationId: PAYER }), 'admin')).payer!.address!.country;
+    expect([...countries]).toEqual([['q1', printed], ['q2', printed]]);
+    expect(asked).toHaveLength(2);
+  });
+
   it('an empty payer is null for the admin, who may fill it', async () => {
     const parties = await harness().service.partiesOf(quote({ payerOrganizationId: null }), 'admin');
     expect(parties.payer).toBeNull();
@@ -327,7 +325,7 @@ describe('PartyCandidatesService.partiesOf', () => {
     expect(open).not.toHaveProperty('payer');
     expect(open).not.toHaveProperty('payerChangeable');
     const fixed = await service.partiesOf(quote({ status: 'Pending', payerFixedAt: new Date('2026-11-30T10:00:00.000Z') }), 'customer');
-    expect(fixed.payer).toMatchObject({ organizationId: ROOT, kind: 'root' });
+    expect(fixed.payer).toMatchObject({ organizationId: ROOT, kind: 'stored' });
     expect(fixed).not.toHaveProperty('payerChangeable');
   });
 

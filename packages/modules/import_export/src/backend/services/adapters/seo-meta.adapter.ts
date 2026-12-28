@@ -87,7 +87,6 @@ export function seoMetaAdapter(
     exportPermission: 'catalog:write',
     importPermission: 'catalog:write',
     exportHeader: header,
-    exportByteOrderMark: true,
     guardsOwnCells: true,
     exportRows,
     importHeader: REQUIRED_COLUMNS,

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
-import { showsReminder, TaskHistoryService, withStoredValues } from './task-history-service.js';
+import { showsReminder, TaskHistoryService } from './task-history-service.js';
 
 /**
  * Issue #470 (D-288) — a Task's audit entry names what changed and points at
@@ -20,7 +20,7 @@ interface StoredRow {
 }
 
 function build(
-  entries: Array<{ before: unknown; after: unknown; action?: string }>,
+  entries: Array<{ before: unknown; after: unknown; action?: string; callerSource?: string; customerId?: string }>,
   stored: StoredRow[] = [],
   canSeeContext = true,
   mayReadCustomFields = true,
@@ -40,8 +40,10 @@ function build(
           actedAt: new Date(Date.UTC(2026, 10, 10, 12) - index * 1000),
           action: entry.action ?? 'tasks.task.update',
           actorAdminUserId: null,
+          actorCustomerAccountId: entry.customerId ?? null,
           stateBefore: entry.before,
           stateAfter: entry.after,
+          callerSource: entry.callerSource ?? null,
         })) as never,
     },
     adminUsers: { findByIds: async () => [] } as never,
@@ -86,6 +88,18 @@ describe('TaskHistoryService — values from the Task’s own store (#470)', () 
     expect(page.data[0]?.after).toEqual({ contextType: null, contextId: null, contextNote: null });
   });
 
+  // Issue #3628 — told apart from the system, and never named: the reader's reach may not show the person.
+  it('says that a customer wrote an entry, without a name', async () => {
+    const { list } = build([
+      { before: null, after: { title: 'A' }, customerId: '00000000-0000-4000-8000-0000000004c1' },
+      { before: null, after: { title: 'B' } },
+    ]);
+    expect((await list()).data.map((item) => item.actor)).toEqual([
+      { kind: 'customer', id: null, name: null },
+      { kind: 'system', id: null, name: null },
+    ]);
+  });
+
   it('serves an entry written before #470 as it is stored, and reads no store for it', async () => {
     const { list, execute } = build([{ before: { title: 'Old' }, after: { title: 'Older' } }]);
     const page = await list();
@@ -93,11 +107,15 @@ describe('TaskHistoryService — values from the Task’s own store (#470)', () 
     expect(execute).not.toHaveBeenCalled();
   });
 
-  it('withStoredValues keeps the names when no row is found, and drops only the pointer', () => {
-    expect(withStoredValues({ before: null, after: { changedFields: ['title'], valueChangeId: V1 } }, null)).toEqual({
-      before: null,
-      after: { changedFields: ['title'] },
-    });
+  it('serves the code the caller named itself with, of a new entry and of one recorded before 0.116.0 (#2720)', async () => {
+    const { list } = build([
+      { before: { status: 'open' }, after: { status: 'done' }, callerSource: 'erp.sync' },
+      { before: { status: 'open' }, after: { status: 'done', source: 'erp.sync' } },
+      { before: { status: 'open' }, after: { status: 'done' } },
+    ]);
+    const { data } = await list();
+    expect(data.map((row) => row.callerSource)).toEqual(['erp.sync', 'erp.sync', null]);
+    for (const row of data) expect(row.after).toEqual({ status: 'done' });
   });
 });
 

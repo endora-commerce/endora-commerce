@@ -1,3 +1,4 @@
+import { parseCsv, rowsToRecords } from '@endora-commerce/contracts';
 import { describe, expect, it } from 'vitest';
 import { OrderExportService } from './order-export-service.js';
 import type { OrderListService } from './order-list-service.js';
@@ -19,6 +20,15 @@ const ROW = {
   currency: 'PLN',
   placedAt: '2026-12-01T10:00:00.000Z',
 };
+
+describe('OrderExportService — the byte order mark (issue #3046)', () => {
+  it('writes one at the start of the file, and the first column keeps its name when the file is read back', async () => {
+    const { csv } = await serviceWith([{ ...ROW, customerName: 'Żółta' }]).exportCsv({});
+    expect(csv.startsWith('\uFEFFbusinessId,')).toBe(true);
+    expect(csv.lastIndexOf('\uFEFF')).toBe(0);
+    expect(rowsToRecords(parseCsv(csv))[0]).toMatchObject({ businessId: 'ORD-1', customer: 'Żółta' });
+  });
+});
 
 describe('OrderExportService — cells a spreadsheet would read as a formula', () => {
   it('prefixes a name starting with =, +, - or @ with an apostrophe', async () => {

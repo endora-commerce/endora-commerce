@@ -62,6 +62,7 @@
   "settingLabels.inventory.allow_negative_stock.description": "Lets products with backorder switched on be ordered below available stock.",
   "transactionalEmails.low_stock_alert.name": "Low stock alert",
   "transactionalEmails.low_stock_digest.name": "Low stock after a stock update",
+  "transactionalEmails.stock_sync_variants.name": "Stock of variants after a stock synchronisation",
   "transactionalEmails.availability_back_in_stock.name": "Back in stock notification",
   "module.description": "Multi-warehouse stock levels, fulfilment strategy, and storefront display modes.",
   "lowStockAlert.email.subject": "Low stock: {name}",

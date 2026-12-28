@@ -29,6 +29,7 @@ afterEach(async () => {
 async function buildApp(language: string): Promise<{ asked: string[] }> {
   const asked: string[] = [];
   const caseService = {
+    withOwnCase: (_id: string, customer: unknown, run: (customer: unknown) => unknown) => run(customer),
     listForCustomer: async (_customer: unknown, lang?: string) => {
       asked.push(`list:${String(lang)}`);
       return [];

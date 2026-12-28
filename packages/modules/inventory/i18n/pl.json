@@ -62,6 +62,7 @@
   "settingLabels.inventory.allow_negative_stock.description": "Pozwala zamawiać poniżej dostępnego stanu produkty z włączonym zamawianiem na brak.",
   "transactionalEmails.low_stock_alert.name": "Alert o niskim stanie magazynowym",
   "transactionalEmails.low_stock_digest.name": "Niskie stany po aktualizacji stanów",
+  "transactionalEmails.stock_sync_variants.name": "Stany wariantów po synchronizacji stanów",
   "transactionalEmails.availability_back_in_stock.name": "Powiadomienie o ponownej dostępności",
   "module.description": "Stany w wielu magazynach, strategia realizacji i sposoby pokazywania dostępności w sklepie.",
   "lowStockAlert.email.subject": "Niski stan magazynowy: {name}",

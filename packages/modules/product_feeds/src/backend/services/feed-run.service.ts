@@ -16,7 +16,7 @@ import { FeedRunIssue } from '../entities/feed-run-issue.entity.js';
  * BullMQ worker concurrency:
  *
  * ```sql
- * UPDATE product_feeds SET current_run_id = :runId
+ * UPDATE product_feeds SET current_run_id = :runId, change_waiting_since = NULL
  *  WHERE id = :feedId AND current_run_id IS NULL AND enabled = true;
  * ```
  *
@@ -119,13 +119,17 @@ export class FeedRunService {
    * The atomic claim (data-model §5). One row updated ⇒ acquired; zero rows ⇒
    * the feed is busy or disabled, and which one is distinguishable by a second
    * read that happens only on the failure path.
+   *
+   * It also clears the feed's waiting change (issue #439), whatever started the
+   * run: a change recorded after this statement leads to another run.
    */
   async claim(feedId: string, runId: string): Promise<ClaimResult> {
     const em = this.emFactory();
     const conn = em.getConnection();
     const updated = (await conn.execute(
       `update "product_feeds"
-          set "current_run_id" = ?, "updated_at" = now()
+          set "current_run_id" = ?, "updated_at" = now(),
+              "change_waiting_since" = null, "change_last_at" = null
         where "id" = ? and "current_run_id" is null and "enabled" = true
         returning "id"`,
       [runId, feedId],
