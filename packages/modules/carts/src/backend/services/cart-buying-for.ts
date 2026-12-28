@@ -26,7 +26,7 @@ export interface CartBuyingForDeps {
    * Writes a change of payer or of line prices together with the approval re-arm it causes: the
    * payer and the prices are part of what an approval covers. Absent, no approval is touched.
    */
-  readonly approval?: Pick<CartApprovalService, 'writeContents'>;
+  readonly approval?: Pick<CartApprovalService, 'writeContents' | 'writeSystemChange'>;
 }
 
 /**
@@ -99,11 +99,11 @@ export class CartBuyingForService {
     const payer: CartPayer = { buyingForOrganizationId: null, buyingForTerms: null };
     const items = await em.find(CartItem, { cartId: cart.id });
     const { prices } = await this.#reprice(em, cart, payer, items);
-    // The payer an approval covered is gone: the basket goes back to its approver, or a submitted
-    // one to its buyer, in the transaction that writes the reset.
+    // The payer an approval covered is gone: the basket goes back to its approver, who is asked
+    // again, or a submitted one to its buyer, in the transaction that writes the reset.
     let written: Cart;
     try {
-      written = await this.#write(em, cart, items, { payer, prices }, input.subject.customerAccountId);
+      written = await this.#write(em, cart, items, { payer, prices }, input.subject.customerAccountId, true);
     } catch (err) {
       // An order was placed from the basket meanwhile: this read has nothing left to reset.
       if (err instanceof CartNoLongerOpen) return null;
@@ -145,7 +145,8 @@ export class CartBuyingForService {
 
   /**
    * Stores the payer and the new line prices, with the approval re-arm they cause for
-   * `reArmFor` (`null`: the change is none an approval covers). On another manager than the one
+   * `reArmFor` (`null`: the change is none an approval covers); `reset` when the system made it.
+   * On another manager than the one
    * the prices were read on, the lines are read again there.
    */
   async #write(
@@ -154,16 +155,29 @@ export class CartBuyingForService {
     items: readonly CartItem[],
     change: { payer: CartPayer; prices: StoredLinePrices },
     reArmFor: string | null,
+    reset = false,
   ): Promise<Cart> {
     // command-coverage-ignore: the buyer's own ephemeral basket — whose terms price it and the
     // derived line prices; no order exists, and the order records the terms it was placed on
     // (FR-117). A cart in approval is written by a Command.
-    const write = async (target: EntityManager, row: Cart): Promise<void> => {
-      storeLinePrices(target === em ? items : await target.find(CartItem, { cartId: row.id }), change.prices);
-      row.buyingForOrganizationId = change.payer.buyingForOrganizationId;
-      row.buyingForTerms = change.payer.buyingForTerms;
+    const write = async (target: EntityManager, row: Cart): Promise<void | false> => {
+      const { buyingForOrganizationId, buyingForTerms } = change.payer;
+      const repriced = storeLinePrices(
+        target === em ? items : await target.find(CartItem, { cartId: row.id }),
+        change.prices,
+      );
+      const samePayer =
+        (row.buyingForOrganizationId ?? null) === buyingForOrganizationId &&
+        (row.buyingForTerms ?? null) === buyingForTerms;
+      row.buyingForOrganizationId = buyingForOrganizationId;
+      row.buyingForTerms = buyingForTerms;
+      return repriced || !samePayer ? undefined : false;
     };
-    if (this.deps.approval && reArmFor) return this.deps.approval.writeContents(em, cart, reArmFor, write);
+    if (this.deps.approval && reArmFor) {
+      return reset
+        ? this.deps.approval.writeSystemChange(em, cart, reArmFor, { cause: 'payer_reset' }, write)
+        : this.deps.approval.writeContents(em, cart, reArmFor, write);
+    }
     await write(em, cart);
     await em.flush();
     return cart;

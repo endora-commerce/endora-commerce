@@ -85,7 +85,8 @@ describe('CartPlacementApplyService.refreshLinePrices and approval', () => {
     expect(recorded).toEqual([
       expect.objectContaining({
         cartId: 'cart-1',
-        actorId: 'buyer-1',
+        actorType: 'system',
+        metadata: { cause: 'prices_changed' },
         action: 'approval_resubmission_required',
         fromState: 'approved',
         toState: 'pending',

@@ -30,6 +30,13 @@ import { formatDayAndTime } from '../../../../../lib/i18n/moment';
  */
 export const metadata: Metadata = { robots: { index: false, follow: false } };
 
+/** Why the cart was approved and is not any more; the coupon's sentence names its code. */
+const APPROVAL_RETURN_KEYS = {
+  prices_changed: 'account.orgCart.pricesChanged',
+  payer_reset: 'account.orgCart.payerReset',
+  cart_changed: 'account.orgCart.changed',
+} as const;
+
 /**
  * One cart of the Organization, for a member who may approve carts (issue #650;
  * feature 170, FR-032, FR-033): who owns it, what is in it, what it totals and
@@ -218,7 +225,9 @@ export default async function OrganizationCartPage({
       <h2>{t('account.orgCart.decision')}</h2>
       {cart.approvalReturn ? (
         <p className="text-[13px]" role="status">
-          {format(t('account.orgCart.couponDropped'), { code: cart.approvalReturn.code })}
+          {cart.approvalReturn.cause === 'coupon_dropped'
+            ? format(t('account.orgCart.couponDropped'), { code: cart.approvalReturn.code })
+            : t(APPROVAL_RETURN_KEYS[cart.approvalReturn.cause])}
         </p>
       ) : null}
       {pending && ownCart ? (

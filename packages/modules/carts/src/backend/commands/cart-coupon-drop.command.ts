@@ -2,13 +2,13 @@ import { LockMode } from '@mikro-orm/postgresql';
 import type { Command } from '@endora-commerce/platform/commands';
 import { Cart } from '../entities/cart.entity.js';
 import type { DroppedCoupon } from '../services/cart-coupon-check.js';
+import { COUPON_DROPPED } from '../services/cart-approval-return.js';
 import { cartIsClosed, makeCartApprovalReArmCommand } from './cart-line.commands.js';
 import { lockCart } from './cart-row-lock.js';
 
 /**
  * The system takes a coupon that no longer counts off a cart. The amount to pay
- * rises, so a cart in approval moves back one step with it, as after any change
- * of what an approval covers: `approved` → `pending`, `pending` → `not_required`.
+ * rises, so a cart in approval moves back one step with it: `approved` → `pending`, `pending` → `not_required`.
  * The coupon and its reason stay on the history row, which is where the buyer
  * and the approver are told from (`cart-approval-return.ts`).
  *
@@ -41,7 +41,7 @@ export function makeCartCouponDropCommand(input: {
       const { result: row, ...entry } = await makeCartApprovalReArmCommand({
         cart,
         customerAccountId: input.customerAccountId,
-        droppedCoupon: coupon,
+        system: { cause: COUPON_DROPPED, ...coupon },
       }).run(ctx);
       return row ? { ...entry, result: cart } : { result: cart, skipAudit: true };
     },

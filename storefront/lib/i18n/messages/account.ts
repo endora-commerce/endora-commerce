@@ -501,6 +501,11 @@ export const account = defineMessages({
     'account.orgCart.rejecting': 'Rejecting…',
     'account.orgCart.couponDropped':
       'The coupon {code} on this cart stopped applying after the approval, so the amount to pay no longer includes its discount. The cart needs a new decision.',
+    'account.orgCart.pricesChanged': 'Prices in this cart changed after the approval. The cart needs a new decision.',
+    'account.orgCart.payerReset':
+      'The payer chosen for this cart can no longer be used, so the cart changed after the approval. It needs a new decision.',
+    'account.orgCart.changed':
+      'The owner changed this cart after it was approved, so the approval was withdrawn. You will be asked again when they send it.',
     'account.orgCart.notPending': 'This cart is not awaiting approval, so there is nothing to decide.',
     'account.orgCart.ownCart': 'This is your own cart: another member allowed to approve carts answers it.',
     'account.orgCart.done.approved': 'The cart was approved. Its owner can now place the order.',
@@ -1543,6 +1548,11 @@ export const account = defineMessages({
     'account.orgCart.rejecting': 'Odrzucanie…',
     'account.orgCart.couponDropped':
       'Kupon {code} w tym koszyku przestał obowiązywać po akceptacji, więc kwota do zapłaty nie uwzględnia już jego rabatu. Koszyk wymaga nowej decyzji.',
+    'account.orgCart.pricesChanged': 'Ceny w tym koszyku zmieniły się po akceptacji. Koszyk wymaga nowej decyzji.',
+    'account.orgCart.payerReset':
+      'Płatnika wybranego dla tego koszyka nie można już użyć, więc koszyk zmienił się po akceptacji. Wymaga nowej decyzji.',
+    'account.orgCart.changed':
+      'Właściciel zmienił ten koszyk po akceptacji, więc akceptacja została wycofana. Dostaniesz nową prośbę, gdy wyśle go ponownie.',
     'account.orgCart.notPending': 'Ten koszyk nie oczekuje na akceptację, więc nie ma tu nic do zdecydowania.',
     'account.orgCart.ownCart': 'To Twój własny koszyk: odpowie na niego inny członek, który może akceptować koszyki.',
     'account.orgCart.done.approved': 'Koszyk został zaakceptowany. Jego właściciel może teraz złożyć zamówienie.',

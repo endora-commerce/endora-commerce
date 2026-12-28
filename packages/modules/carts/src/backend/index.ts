@@ -732,7 +732,10 @@ function buyingForRoutes(
     ),
     catalogProducts: lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort'),
     invalidate: (cartId) => cache.invalidate(cartId),
-    approval: { writeContents: (...args) => ctx.cradle<CartsCradle>().cartApprovalService.writeContents(...args) },
+    approval: {
+      writeContents: (...args) => ctx.cradle<CartsCradle>().cartApprovalService.writeContents(...args),
+      writeSystemChange: (...args) => ctx.cradle<CartsCradle>().cartApprovalService.writeSystemChange(...args),
+    },
   });
   return {
     set: service.set.bind(service),

@@ -44,6 +44,7 @@ import { LocalizedLink, LocalizedAnchor } from '../../../lib/i18n/localized-link
 import { TableScroll } from '../../../components/TableScroll';
 import { formatCount } from '../../../lib/orderMinimum';
 import { CartSubmitButton } from '../../../components/CartSubmitButton';
+import { cartApprovalWithdrawnNotice } from '../../../components/CartApprovalWithdrawnNotice';
 import { FocusOnMount } from '../../../components/account/FocusOnMount';
 
 /**
@@ -200,6 +201,8 @@ export default async function QuickOrderPage({
   // Issue #1253 — a build has used what the buyer typed: the kept paste and quantities go.
   const buildDone = sp.built === 'cart' || sp.built === 'quote' || stepDone;
   const step = preview ? cartStepOf(preview, abilities) : [];
+  const approvalNotice =
+    sentCount > notAddedCount + cartFullCount ? await cartApprovalWithdrawnNotice(session, locale) : null;
   const searchResults = searchQuery
     ? await searchProducts(session, searchQuery, ctx).catch(() => [])
     : [];
@@ -268,6 +271,7 @@ export default async function QuickOrderPage({
           {sentCount > notAddedCount ? <LocalizedLink href="/cart" className="b2b-account__link b2b-account__link--standalone">{t('quickOrder.build.openCart')}</LocalizedLink> : null}
         </section>
       ) : null}
+      {approvalNotice}
       {sp.built === 'quote' ? (
         <p className="b2b-auth__success">
           {t('quickOrder.built.quote')}

@@ -58,11 +58,11 @@ export class CartPlacementApplyService implements CartPlacementApplyPort {
     /** Issue #648 — the reads the cart-approval policy is judged from. */
     private readonly approvalPolicy: CartApprovalPolicyReads,
     /**
-     * Writes a stored price brought up to date together with the approval
-     * re-arm it causes ({@link refreshLinePrices}): the price is part of what an approval
+     * Writes a stored price brought up to date together with the return to the
+     * approver it causes ({@link refreshLinePrices}): the price is part of what an approval
      * covers.
      */
-    private readonly approval?: Pick<CartApprovalService, 'writeContents' | 'dropCoupon'>,
+    private readonly approval?: Pick<CartApprovalService, 'writeSystemChange' | 'dropCoupon'>,
     /** Whether an approved basket's coupon still counts; without it the amount approved is another. */
     private readonly couponCheck?: Pick<CartCouponCheck, 'dropped'>,
   ) {}
@@ -254,20 +254,23 @@ export class CartPlacementApplyService implements CartPlacementApplyPort {
       ),
     );
     if (prices.size === 0) return;
-    const write = async (target: EntityManager): Promise<void> =>
+    // `false` where another request stored these prices meanwhile: its approver is asked once.
+    const write = async (target: EntityManager): Promise<void | false> =>
       storeLinePrices(
         target === em ? lines.map(({ item }) => item) : await target.find(CartItem, { cartId: input.cartId }),
         prices,
-      );
+      )
+        ? undefined
+        : false;
     // The approval covered the old prices: an approved basket goes back to its
-    // approver, a submitted one to its buyer, in the transaction that writes
+    // approver, who is asked again, a submitted one to its buyer, in the transaction that writes
     // the new prices. The basket is read whole here — `#currentPrices` loads a few
     // columns only — so the approval columns are written from a full row.
     if (this.approval) {
       const cart = await em.findOne(Cart, { id: input.cartId }, { refresh: true });
       if (cart) {
         try {
-          await this.approval.writeContents(em, cart, cart.customerAccountId, write);
+          await this.approval.writeSystemChange(em, cart, cart.customerAccountId, { cause: 'prices_changed' }, write);
         } catch (err) {
           // An order was placed from the basket meanwhile: it holds no price to bring up to date.
           if (!(err instanceof CartNoLongerOpen)) throw err;
