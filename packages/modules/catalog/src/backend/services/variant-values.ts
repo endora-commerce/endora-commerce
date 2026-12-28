@@ -45,7 +45,8 @@ export async function variantAxesBySet(
   );
 }
 
-const isMissing = (value: unknown): boolean =>
+/** No value: also what a cleared field and an empty choice of several leave behind. */
+export const isMissing = (value: unknown): boolean =>
   value === undefined || value === null || value === '' || (Array.isArray(value) && value.length === 0);
 
 function isAllowed(axis: VariantAxis, value: unknown): boolean {
@@ -58,6 +59,19 @@ function isAllowed(axis: VariantAxis, value: unknown): boolean {
   return typeof value === 'string';
 }
 
+/**
+ * A number an import sends as text, or the other way round, in the form the axis stores: `"42"` on a
+ * number axis is 42, and 42 on a text axis is `"42"`. Only a text that is exactly one plain number
+ * counts, and only while no digit of it is lost.
+ */
+function inFormOf(axis: VariantAxis | undefined, value: unknown): unknown {
+  if ((axis?.valueType === 'number' || axis?.valueType === 'price') && typeof value === 'string') {
+    const plain = /^-?(0|[1-9]\d*)(\.\d+)?$/.test(value) && value.replace(/\D/g, '').length <= 15;
+    return plain ? Number(value) : value;
+  }
+  return axis?.valueType === 'string' && typeof value === 'number' && Number.isFinite(value) ? String(value) : value;
+}
+
 const textOf = (value: unknown): string =>
   Array.isArray(value) ? value.map(String).sort().join(', ') : typeof value === 'object' ? JSON.stringify(value) : String(value);
 
@@ -67,10 +81,17 @@ function identityOf(axes: readonly VariantAxis[], values: Values): string | null
   return JSON.stringify(axes.map((axis) => textOf(values[axis.key])));
 }
 
-/** Refuses a value whose key is no axis, or that the axis does not have. One already stored may be sent again. */
-export function assertVariantValues(axes: readonly VariantAxis[], sent: Values, stored: Values = {}): void {
-  const changed = Object.entries(sent).filter(([key, value]) => !(key in stored) || JSON.stringify(stored[key]) !== JSON.stringify(value));
+/**
+ * The values as they are to be stored ({@link inFormOf}). Refuses a value whose key is no axis, or
+ * that the axis does not have. One already stored may be sent again, and stays as it is.
+ */
+export function checkedVariantValues(axes: readonly VariantAxis[], sent: Values, stored: Values = {}): Record<string, unknown> {
   const byKey = new Map(axes.map((axis) => [axis.key, axis]));
+  const isStored = (key: string, value: unknown): boolean => key in stored && JSON.stringify(stored[key]) === JSON.stringify(value);
+  const values = Object.fromEntries(
+    Object.entries(sent).map(([key, value]) => [key, isStored(key, value) ? value : inFormOf(byKey.get(key), value)]),
+  );
+  const changed = Object.entries(values).filter(([key, value]) => !isStored(key, value));
   const unknown = changed.map(([key]) => key).filter((key) => !byKey.has(key));
   if (unknown.length > 0) {
     const attributeKeys = unknown.join(', ');
@@ -88,9 +109,10 @@ export function assertVariantValues(axes: readonly VariantAxis[], sent: Values, 
       value,
     });
   }
+  return values;
 }
 
-/** Whether {@link assertVariantValues} refused a key or an option, which a definition changed a moment ago may have by now. */
+/** Whether {@link checkedVariantValues} refused a key or an option, which a definition changed a moment ago may have by now. */
 export function namesUnknownKeyOrOption(axes: readonly VariantAxis[], refusal: unknown): boolean {
   if (!(refusal instanceof HttpError)) return false;
   const { code, attributeKey } = refusal.details as { code: string; attributeKey?: string };

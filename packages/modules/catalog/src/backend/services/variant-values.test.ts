@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assertVariantValues, assertVariantValuesFree, variantAxesBySet, variantProblems, variantsToOffer, type VariantAxis } from './variant-values.js';
+import { checkedVariantValues, assertVariantValuesFree, variantAxesBySet, variantProblems, variantsToOffer, type VariantAxis } from './variant-values.js';
 
 /** Issue #3579 — which values a variant may have. */
 const axis = (key: string, valueType: string, options: string[] = []): VariantAxis =>
@@ -24,11 +24,11 @@ describe('a value that is sent', () => {
       { tags: ['b', 'a'] },
       { colour: '', tags: [], lined: null },
       {},
-    ]) expect(refusal(() => assertVariantValues(AXES, values))).toBeNull();
+    ]) expect(refusal(() => checkedVariantValues(AXES, values))).toBeNull();
   });
 
   it('is refused when its key is no axis of the product, naming every such key', () => {
-    expect(refusal(() => assertVariantValues(AXES, { colour: 'red', size: 'M', Colour: 'red' }))).toEqual({
+    expect(refusal(() => checkedVariantValues(AXES, { colour: 'red', size: 'M', Colour: 'red' }))).toEqual({
       statusCode: 400,
       code: 'ATTRIBUTE_VALUE_REJECTED',
       details: { code: 'not_variant_axis', attributeKeys: 'size, Colour' },
@@ -40,21 +40,36 @@ describe('a value that is sent', () => {
     ['colour', ['red'], 'red'],
     ['tags', ['a', 'c'], 'a, c'],
     ['lined', 'yes', 'yes'],
-    ['width', '12', '12'],
+    ['width', '12 cm', '12 cm'],
+    ['width', '1,5', '1,5'],
+    ['width', '007', '007'],
+    ['width', ' 12', ' 12'],
+    ['width', '1e3', '1e3'],
+    ['width', '1234567890123456', '1234567890123456'],
+    ['lined', 1, '1'],
     ['cut', { a: 1 }, '{"a":1}'],
   ])('is refused when the axis %s does not have it: %j', (attributeKey, sent, value) => {
-    expect(refusal(() => assertVariantValues(AXES, { [attributeKey]: sent }))).toEqual({
+    expect(refusal(() => checkedVariantValues(AXES, { [attributeKey]: sent }))).toEqual({
       statusCode: 400,
       code: 'ATTRIBUTE_VALUE_REJECTED',
       details: { code: 'variant_value_not_allowed', attributeKey, value },
     });
   });
 
+  it('is stored in the form of its axis: a text that is one number as the number, a number as its text', () => {
+    expect(checkedVariantValues(AXES, { width: '12', cut: 42 })).toEqual({ width: 12, cut: '42' });
+    expect(checkedVariantValues(AXES, { width: '-0.50' })).toEqual({ width: -0.5 });
+    expect(checkedVariantValues(AXES, { width: '' })).toEqual({ width: '' });
+    // One stored as text before stays as it is until it is sent as another value.
+    expect(checkedVariantValues(AXES, { width: '12' }, { width: '12' })).toEqual({ width: '12' });
+    expect(checkedVariantValues(AXES, { width: '12' }, { width: 12 })).toEqual({ width: 12 });
+  });
+
   it('may be sent again as it is stored, wrong or not, but not changed to another wrong one', () => {
     const stored = { colour: 'gone', size: 'M' };
-    expect(refusal(() => assertVariantValues(AXES, { ...stored, cut: 'slim' }, stored))).toBeNull();
-    expect(refusal(() => assertVariantValues(AXES, { colour: 'gone too' }, stored))).toMatchObject({ code: 'ATTRIBUTE_VALUE_REJECTED' });
-    expect(refusal(() => assertVariantValues(AXES, { size: 'L' }, stored))).toMatchObject({ code: 'ATTRIBUTE_VALUE_REJECTED' });
+    expect(refusal(() => checkedVariantValues(AXES, { ...stored, cut: 'slim' }, stored))).toBeNull();
+    expect(refusal(() => checkedVariantValues(AXES, { colour: 'gone too' }, stored))).toMatchObject({ code: 'ATTRIBUTE_VALUE_REJECTED' });
+    expect(refusal(() => checkedVariantValues(AXES, { size: 'L' }, stored))).toMatchObject({ code: 'ATTRIBUTE_VALUE_REJECTED' });
   });
 });
 
