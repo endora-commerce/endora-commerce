@@ -67,10 +67,11 @@ export const manifest = defineModuleManifest({
     { code: 'DOCUMENT_TEMPLATE_NOT_FOUND' },
     { code: 'DOCUMENT_TYPE_NOT_AVAILABLE' },
     // Raised through two `invalid(message, details)` helpers, whose callers
-    // pass the offending `path`, `limit`, `language` or id. One refusal names
-    // a token: an image given as a web address rather than picked from the
-    // assets library (`check:error-translations`, issue #83).
-    { code: 'DOCUMENT_TEMPLATE_INVALID', tokens: ['image_not_from_library'] },
+    // pass the offending `path`, `limit`, `language` or id. Two refusals name
+    // a token (`check:error-translations`, issue #83): an image given as a web
+    // address rather than picked from the assets library, and a number outside
+    // the values its field takes (issue #3240).
+    { code: 'DOCUMENT_TEMPLATE_INVALID', tokens: ['image_not_from_library', 'value_out_of_range'] },
     { code: 'DOCUMENT_TEMPLATE_IS_DEFAULT' },
     { code: 'DOCUMENT_TEMPLATE_NOT_SELECTABLE' },
     { code: 'DOCUMENT_RENDER_FAILED' },

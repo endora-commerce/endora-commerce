@@ -91,7 +91,16 @@ export type DocumentCoreBlocks = 'all' | 'none' | readonly CoreBlockName[];
 // Content — the per-language Page Builder envelope (data-model.md §3)
 // ---------------------------------------------------------------------------
 
-const pageMarginSchema = z.number().min(0).max(144);
+/** The lowest and highest value each numeric page setting takes. */
+export const DOCUMENT_PAGE_NUMBER_RANGES = {
+  marginTop: { min: 0, max: 144 },
+  marginRight: { min: 0, max: 144 },
+  marginBottom: { min: 0, max: 144 },
+  marginLeft: { min: 0, max: 144 },
+  baseFontSize: { min: 6, max: 18 },
+} as const;
+
+const inRange = (range: { readonly min: number; readonly max: number }) => z.number().min(range.min).max(range.max);
 
 /**
  * Root props of one language's tree. Every key optional: the type's
@@ -102,11 +111,11 @@ export const documentRootPropsSchema = z
   .object({
     pageSize: z.enum(['A4', 'LETTER']).optional(),
     orientation: z.enum(['auto', 'portrait', 'landscape']).optional(),
-    marginTop: pageMarginSchema.optional(),
-    marginRight: pageMarginSchema.optional(),
-    marginBottom: pageMarginSchema.optional(),
-    marginLeft: pageMarginSchema.optional(),
-    baseFontSize: z.number().min(6).max(18).optional(),
+    marginTop: inRange(DOCUMENT_PAGE_NUMBER_RANGES.marginTop).optional(),
+    marginRight: inRange(DOCUMENT_PAGE_NUMBER_RANGES.marginRight).optional(),
+    marginBottom: inRange(DOCUMENT_PAGE_NUMBER_RANGES.marginBottom).optional(),
+    marginLeft: inRange(DOCUMENT_PAGE_NUMBER_RANGES.marginLeft).optional(),
+    baseFontSize: inRange(DOCUMENT_PAGE_NUMBER_RANGES.baseFontSize).optional(),
     headerText: z.string().max(500).optional(),
     footerText: z.string().max(500).optional(),
     showPageNumbers: z.boolean().optional(),
@@ -599,6 +608,12 @@ export function itemsTableGroupingMode(raw: unknown): ItemsTableGroupingMode {
   return 'sections';
 }
 
+/** The lowest and highest value of the Line items table's own numeric settings. */
+export const ITEMS_TABLE_NUMBER_RANGES = {
+  fontSize: { min: 6, max: 14 },
+  marginBottom: { min: 0, max: 144 },
+} as const;
+
 /**
  * The stored props of one `document_templates.ItemsTable` node
  * (`specs/153-quote-request-pdf-template/data-model.md` §2), validated when a
@@ -616,10 +631,10 @@ export const itemsTablePropsSchema = z
     emptyText: z.string().max(ITEMS_TABLE_LIMITS.maxTableEmptyTextLength).optional(),
     headerBackground: hexColor.optional(),
     borderColor: hexColor.optional(),
-    fontSize: numberLike(6, 14).optional(),
+    fontSize: numberLike(ITEMS_TABLE_NUMBER_RANGES.fontSize.min, ITEMS_TABLE_NUMBER_RANGES.fontSize.max).optional(),
     stripedRows: booleanLike.optional(),
     stripeColor: hexColor.optional(),
-    marginBottom: numberLike(0, 144).optional(),
+    marginBottom: numberLike(ITEMS_TABLE_NUMBER_RANGES.marginBottom.min, ITEMS_TABLE_NUMBER_RANGES.marginBottom.max).optional(),
   })
   .passthrough()
   .superRefine((props, ctx) => {
@@ -675,6 +690,9 @@ export const documentFieldDescriptorSchema = z.object({
     .array(z.object({ label: z.string(), value: z.union([z.string(), z.number(), z.boolean()]) }))
     .optional(),
   refKind: z.string().optional(),
+  /** The lowest and highest value a `number` field takes. */
+  min: z.number().optional(),
+  max: z.number().optional(),
 });
 export type DocumentFieldDescriptor = z.infer<typeof documentFieldDescriptorSchema>;
 

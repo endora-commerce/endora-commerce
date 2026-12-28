@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { StrictMode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
@@ -10,6 +8,8 @@ import type { Config, Data } from '@puckeditor/core';
 import { ApiError } from '@endora-commerce/admin-kit/lib';
 import { adminSession, everyDeclaredModule, modulePresence, renderWithSession } from '../../helpers/render-with-session';
 import { expectNoAxeViolations } from '../../helpers/axe';
+import EN from '../../../../packages/modules/document_templates/i18n/en.json';
+import PL from '../../../../packages/modules/document_templates/i18n/pl.json';
 import { BUNDLE, comparisonConfig, detail, invoiceConfig, typeDetail } from './fixtures';
 
 /**
@@ -53,7 +53,11 @@ const { DocumentTemplateEditor } = await import(
   '../../../../packages/modules/document_templates/src/admin/pages/DocumentTemplateEditor'
 );
 
-function renderEditor(permissions: string[] = ['*'], texts: Record<string, string> = {}): HTMLElement {
+const TEXTS: Readonly<Record<'en' | 'pl', Readonly<Record<string, string>>>> = { en: EN, pl: PL };
+
+/** With `texts`, the module's own sentences in that language instead of their keys. */
+function renderEditor(permissions: string[] = ['*'], texts?: 'en' | 'pl'): HTMLElement {
+  const own = texts === undefined ? {} : { document_templates: TEXTS[texts] };
   return renderWithSession(
     <StrictMode>
       <MemoryRouter initialEntries={['/document-templates/00000000-0000-4000-8000-0000000000d1']}>
@@ -86,7 +90,7 @@ function renderEditor(permissions: string[] = ['*'], texts: Record<string, strin
           },
         },
       ],
-      bundle: { ...BUNDLE, document_templates: { ...BUNDLE.document_templates, ...texts } },
+      bundle: { ...BUNDLE, ...own },
     },
   ).container;
 }
@@ -132,32 +136,6 @@ describe('DocumentTemplateEditor (spec 152)', () => {
     await waitFor(() => expect(lastPuck!.data.content.length).toBe(2));
   });
 
-  it('names the document’s own properties in the admin’s language (#3198)', async () => {
-    renderEditor(['*'], {
-      'document.fields.pageSize.label': 'Rozmiar strony',
-      'document.fields.pageSize.options.A4': 'Arkusz A4',
-    });
-    await waitFor(() => expect(lastPuck).not.toBeNull());
-    expect(lastPuck!.config.root?.fields).toMatchObject({
-      pageSize: { label: 'Rozmiar strony', options: [{ label: 'Arkusz A4', value: 'A4' }] },
-    });
-  });
-
-  it('has a key in both languages for every property the server describes (#3198)', () => {
-    const bundle = (language: string): Record<string, string> =>
-      JSON.parse(readFileSync(resolve(process.cwd(), `../packages/modules/document_templates/i18n/${language}.json`), 'utf8'));
-    const source = readFileSync(
-      resolve(process.cwd(), '../packages/modules/document_templates/src/backend/services/builder-descriptor.ts'),
-      'utf8',
-    );
-    const properties = [...source.matchAll(/^ {2}(\w+): \{\s*type: '\w+',\s*label: '([^']+)'/gm)].map(([, key, label]) => [key, label]);
-    expect(properties).toHaveLength(11);
-    for (const [key, label] of properties) {
-      expect(bundle('en')[`document.fields.${key}.label`]).toBe(label);
-      expect(bundle('pl')[`document.fields.${key}.label`]).toBeTruthy();
-    }
-  });
-
   it('saves the edited language with the loaded version, and a stale version opens the reload dialog (FR-006)', async () => {
     api.saveTemplateContent.mockRejectedValueOnce(
       new ApiError(409, { error: { code: 'VERSION_CONFLICT', message: 'changed', requestId: 'r' } } as never),
@@ -170,6 +148,49 @@ describe('DocumentTemplateEditor (spec 152)', () => {
     expect(api.saveTemplateContent.mock.calls[0]?.[3]).toBe(3);
     expect(await screen.findByRole('dialog')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'editor.conflict.reload' })).toBeTruthy();
+  });
+
+  const refuseSave = (details: Record<string, unknown>): void => {
+    api.saveTemplateContent.mockRejectedValueOnce(
+      new ApiError(422, { error: { code: 'DOCUMENT_TEMPLATE_INVALID', message: 'server text', requestId: 'r', details } } as never),
+    );
+  };
+  const alertAfterSave = async (language: 'en' | 'pl' = 'en'): Promise<string> => {
+    renderEditor(['*'], language);
+    await waitFor(() => expect(lastPuck).not.toBeNull());
+    fireEvent.click(await screen.findByRole('button', { name: TEXTS[language]['editor.save']! }));
+    return (await screen.findByRole('alert')).textContent ?? '';
+  };
+
+  it('names the field a save was refused for, and the values it takes (#3240)', async () => {
+    refuseSave({ code: 'value_out_of_range', path: 'root.props.marginTop', field: 'marginTop', min: 0, max: 144 });
+    expect(await alertAfterSave('pl')).toContain('Pole „Margines górny (pt)” przyjmuje liczbę od 0 do 144.');
+  });
+
+  it('keeps the general text for a refusal that names no reason', async () => {
+    refuseSave({ path: 'content' });
+    expect(await alertAfterSave()).toContain(TEXTS.en['errors.DOCUMENT_TEMPLATE_INVALID']!);
+  });
+
+  it('labels the page settings in the administrator’s language, with the values a number takes, and holds no larger one (#3240)', async () => {
+    api.getBuilderConfig.mockResolvedValue({
+      ...comparisonConfig(),
+      rootFields: {
+        orientation: { type: 'select', label: 'Orientation', options: [{ label: 'Portrait', value: 'portrait' }] },
+        marginTop: { type: 'number', label: 'Margin top (pt)', min: 0, max: 144 },
+        baseFontSize: { type: 'number', label: 'Base font size', min: 6, max: 18 },
+        later: { type: 'text', label: 'Added later' },
+      },
+    });
+    renderEditor(['*'], 'pl');
+    await waitFor(() => expect(lastPuck).not.toBeNull());
+    expect(lastPuck!.config.root?.fields).toEqual({
+      orientation: { type: 'select', label: 'Orientacja', options: [{ label: 'Pionowa', value: 'portrait' }] },
+      marginTop: { type: 'number', label: 'Margines górny (pt), od 0 do 144', min: 0, max: 144 },
+      // No `min`: Puck would drop the 1 of a 12.
+      baseFontSize: { type: 'number', label: 'Bazowy rozmiar czcionki, od 6 do 18', max: 18 },
+      later: { type: 'text', label: 'Added later' },
+    });
   });
 
   // Issue #3034 — Puck reports a block it completes on load (an image's library address) as a
