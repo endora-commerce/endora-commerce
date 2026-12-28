@@ -41,6 +41,7 @@ import {
   type AnonymousPriceResolver,
   type NamedListPriceResolver,
   type PublicImageUrlResolver,
+  type VariantAvailabilityResolver,
 } from './services/feed-generation.service.js';
 import { FeedRunService } from './services/feed-run.service.js';
 import {
@@ -394,6 +395,8 @@ export interface ProductFeedsModuleOptions {
   /** Feed validation refuses a price list that no longer exists (FR-021). */
   priceLists: PriceListReadPort;
   resolveAvailability: FeedAvailabilityResolver;
+  /** Issue #3571 — the same for variants, by variant id. */
+  resolveVariantAvailability: VariantAvailabilityResolver;
   /** Category-subtree expansion for the criteria compiler (FR-025). */
   expandCategoryProductIds: FeedCategoryExpander;
   /**
@@ -793,6 +796,7 @@ export function productFeedsModule(
       return resolved.source === 'none' ? null : resolved.rate;
     },
     resolveAvailability: options.resolveAvailability,
+    resolveVariantAvailability: options.resolveVariantAvailability,
     resolvePublicImageUrls: options.resolvePublicImageUrls,
     loadTaxonomyResolution: (providerCode) => taxonomies.resolutionContext(providerCode),
     listActiveLanguages: async () => {

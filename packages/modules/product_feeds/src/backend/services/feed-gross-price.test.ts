@@ -28,6 +28,7 @@ function generation(): FeedGenerationService {
     catalogUrlKeys: { effectiveKeys: async () => new Map() },
     resolvePublicImageUrls: async () => new Map(),
     resolveAvailability: async () => new Map(),
+    resolveVariantAvailability: async () => new Map(),
     resolveAnonymousPrice: async () =>
       new Map(Object.entries(PRODUCTS).map(([id, p]) => [id, { amount: p.net, isSale: false }])),
     resolveTaxRate: async ({ productType }: { productType: string }) => PRODUCTS[productType]!.rate,

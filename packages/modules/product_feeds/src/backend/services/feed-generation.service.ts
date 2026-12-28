@@ -139,6 +139,12 @@ export type AvailabilityResolver = (
   salesChannelId: string,
 ) => Promise<Map<string, { inStock: boolean }>>;
 
+/** Issue #3571 — the same for variants, by variant id. */
+export type VariantAvailabilityResolver = (
+  variants: ReadonlyArray<{ productId: string; variantId: string }>,
+  salesChannelId: string,
+) => Promise<Map<string, { inStock: boolean }>>;
+
 /**
  * Maps asset ids to **stable, publicly reachable** URLs (FR-043). An asset that
  * is not public, or whose URL could only be produced as an expiring signed one,
@@ -242,6 +248,7 @@ export interface FeedGenerationDeps {
   resolveAnonymousPrice: AnonymousPriceResolver;
   resolveTaxRate: TaxRateResolver;
   resolveAvailability: AvailabilityResolver;
+  resolveVariantAvailability: VariantAvailabilityResolver;
   resolvePublicImageUrls: PublicImageUrlResolver;
   listActiveLanguages: () => Promise<
     Array<{ code: string; fallbackCode: string | null; isDefault: boolean }>
@@ -851,6 +858,11 @@ export class FeedGenerationService {
       variantsByProduct.set(variant.parentProductId, list);
     }
 
+    const variantAvailability = await this.deps.resolveVariantAvailability(
+      variants.map((variant) => ({ productId: variant.parentProductId, variantId: variant.id })),
+      salesChannelId,
+    );
+
     // Feature 160 — the batch's prices in one resolution, not one per product or variant.
     const netById = await this.netPrices(products, variants, prepared);
 
@@ -911,6 +923,8 @@ export class FeedGenerationService {
             groupingId: product.id,
             // Issue #3571 — the variant's own price, the one its product page shows.
             price: this.priceOf(netById.get(variant.id) ?? null, taxRate, prepared),
+            // The variant's own once each has its own stock, else what they share.
+            inStock: variantAvailability.get(variant.id)?.inStock ?? null,
           });
         }
         continue;
