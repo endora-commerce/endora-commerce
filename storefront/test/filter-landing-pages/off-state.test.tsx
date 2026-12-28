@@ -13,6 +13,11 @@ vi.mock('../../lib/session', () => ({ getSessionCookie: async () => undefined })
 vi.mock('../../components/Hook', () => ({ Hook: () => null }));
 vi.mock('../../lib/api/seo-meta', () => ({ getSeoMetaOverrides: async () => null }));
 vi.mock('../../lib/api/seo-directives', () => ({ getPageDirectives: async () => null }));
+// The listing's review averages are another module's read (#2973): not what this test counts.
+vi.mock('../../lib/api/product-reviews', async (original) => ({
+  ...(await original<object>()),
+  getProductReviewsListing: async () => false,
+}));
 vi.mock('../../lib/redirects/lazy-resolve', () => ({
   notFoundOrRedirect: async () => {
     throw new Error('404');
