@@ -12,6 +12,7 @@ import type { Command } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { assertMergeWritable } from '@endora-commerce/platform/tenancy';
 import { Organization } from '../entities/organization.entity.js';
+import { deleteOrganizationValueChanges } from '../services/organization-value-store.js';
 import { toOrganizationRecord } from '../services/organization-details-port.js';
 import { predefinedRoleIdOn } from '../services/organization-role-store.js';
 import { taxIdConflictOf } from '../services/tax-id-conflict.js';
@@ -160,6 +161,10 @@ export function makeConvertToCompanyCommand(
         taxId: org.taxId ?? null,
         vatStatus: org.vatStatus,
       };
+      // Issue #1031 — the earlier rows are a private person's values, and the
+      // record is a company's from here on: they go, and this write keeps none.
+      // The history says that it was converted, when, and what changed.
+      await deleteOrganizationValueChanges(em, org.id);
       const now = new Date();
       approvalStamped = !org.approvedAt;
       org.isPersonal = false;

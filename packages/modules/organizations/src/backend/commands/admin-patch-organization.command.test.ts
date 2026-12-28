@@ -109,6 +109,10 @@ function harness() {
     async findOne(_entity: unknown, where: { id: string }) {
       return where.id === ORG ? org : null;
     },
+    // Issue #1031 — the value store: the row's lock, and the row of the changed values.
+    execute: async () => [],
+    create: (_entity: unknown, data: Record<string, unknown>) => ({ id: '00000000-0000-4000-8000-000000001031', ...data }),
+    persist: () => {},
     async flush() {},
     async transactional<T>(cb: (em: EntityManager) => Promise<T>): Promise<T> {
       return cb(em as unknown as EntityManager);

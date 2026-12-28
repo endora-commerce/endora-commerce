@@ -157,6 +157,8 @@ describe('PATCH /api/v1/admin/organizations/:id — custom-field values through 
       fulfilmentStrategy: null,
       changedFields: ['name', 'vatStatus'],
       changedCustomFields: [note],
+      // Where the values are: a row of the module's own store (#1031), not a value.
+      valueChangeId: expect.any(String),
     });
   });
 
