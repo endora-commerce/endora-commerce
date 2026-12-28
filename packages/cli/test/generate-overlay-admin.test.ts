@@ -8,7 +8,7 @@
  * enumeration; and judges palette coverage per deployment — writing everything
  * first and exiting 1 after, as the divergence report does.
  */
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
@@ -19,6 +19,7 @@ import {
   GenerateInputError,
   runGenerate,
 } from '../src/generate/index.js';
+import { paletteRefusal, paletteReport, type DeploymentPaletteCoverage } from '../src/generate/overlay-admin.js';
 import { cleanInstances, instance, installModule, write, SCOPE } from './support/overlay-instance.js';
 
 afterEach(() => {
@@ -80,6 +81,25 @@ describe('endora generate — deployment admin registries', () => {
     );
   });
 
+  it('removes the registry of a deployment that is gone, and says so; a dry run only says so', async () => {
+    const root = withAdmin();
+    await runGenerate({ cwd: root });
+    const deployments = join(root, 'admin', 'src', 'deployments');
+    write(join(deployments, 'mine.generated.ts'), 'export const mine = 1;\n');
+    rmSync(join(root, 'apps', 'beta'), { recursive: true });
+
+    const line = 'admin/src/deployments/beta.generated.ts — the admin registry of a deployment that is no longer under apps/';
+    expect(generateReport(await runGenerate({ cwd: root, dryRun: true }))).toContain(`would remove ${line}`);
+    expect(existsSync(join(deployments, 'beta.generated.ts'))).toBe(true);
+
+    expect(generateReport(await runGenerate({ cwd: root }))).toContain(`removed ${line}`);
+    expect(existsSync(join(deployments, 'beta.generated.ts'))).toBe(false);
+    for (const kept of ['acme', 'none', 'mine']) {
+      expect(existsSync(join(deployments, `${kept}.generated.ts`)), kept).toBe(true);
+    }
+    expect(generateReport(await runGenerate({ cwd: root })).join('\n')).not.toContain('removed ');
+  });
+
   it('refuses an admin layer under the wrong file name, writing nothing', async () => {
     const root = withAdmin();
     write(join(root, 'apps', 'beta', 'modules', 'beta_board', 'admin', 'index.ts'), 'export {};\n');
@@ -115,5 +135,42 @@ describe('endora generate — palette coverage per deployment (FR-085)', () => {
     const refusal = generatePaletteRefusal(await runGenerate({ cwd: root }));
     expect(refusal).not.toContain('landing route');
     expect(refusal).toContain('declares no palette action of its own');
+  });
+
+  // #1960: a manifest it cannot read is the business of a deployment with a page to judge.
+  it('refuses an unreadable manifest only for a deployment that ships an admin layer', () => {
+    const UNREADABLE = 'x/mod-catalog: its manifest could not be imported (torn)';
+    const of = (deployment: string, surfaces: number): DeploymentPaletteCoverage => ({
+      deployment,
+      surfaces,
+      findings: [],
+      unreadable: [UNREADABLE],
+    });
+
+    const refusal = paletteRefusal([of('acme', 1), of('beta', 0)]);
+    expect(refusal).toContain('palette coverage is not clean for acme. ');
+    expect(refusal).toContain(UNREADABLE);
+    expect(paletteReport([of('acme', 1), of('beta', 0)])).toEqual([
+      'palette coverage of acme: 1 overlay admin layer(s), 1 finding(s)',
+      `  [palette-unreadable] ${UNREADABLE}`,
+    ]);
+
+    expect(paletteRefusal([of('beta', 0), of('gamma', 0)])).toBeNull();
+    expect(paletteReport([of('beta', 0), of('gamma', 0)])).toEqual([
+      `warning: ${UNREADABLE}. No overlay admin layer depends on it, so this run goes on`,
+    ]);
+  });
+
+  it('warns of an overlay manifest it cannot read in a deployment with no admin layer, and refuses none', async () => {
+    const root = withAdmin();
+    write(
+      join(root, 'apps', 'beta', 'modules', 'beta_plain', 'manifest.ts'),
+      "const actions = [];\nexport const manifest = { id: 'beta_plain', actions: [...actions] };\n",
+    );
+    const result = await runGenerate({ cwd: root });
+    expect(generatePaletteRefusal(result)).toBeNull();
+    const [warning, ...rest] = generateReport(result).filter((line) => line.includes('beta_plain/manifest.ts'));
+    expect(rest).toEqual([]);
+    expect(warning).toMatch(/^warning: apps\/beta\/modules\/beta_plain\/manifest\.ts/);
   });
 });

@@ -75,9 +75,12 @@ the only change ever made to an existing row.
 
 **Scope.** Rows about the customer account, its personal Organization, that
 Organization's addresses (including the ones the customer deleted earlier), and
-its legacy customer addresses. Rows about anything else keep their own
-snapshots, as the objects themselves do: an order the customer placed keeps its
-history, even though the customer wrote it.
+its legacy customer addresses. Rows about anything else keep their state,
+action, object and time, as the objects themselves do: an order the customer
+placed keeps its history, even though the customer wrote it. On them only the
+customer's IP address and user agent are erased (see below). The redaction
+writes the audit table and nothing else: consents and withdrawal statements
+stay in their own stores, under their own retention.
 
 **What is kept.** Every row, its action, its actors, its time, its object, its
 request id and its `callerSource`. Inside `stateBefore` and `stateAfter` every key is kept, so the
@@ -95,13 +98,34 @@ of these:
 Every other value becomes the marker `"[erased]"`. That covers names, e-mails,
 addresses and phone numbers, any free text, and **every custom-field value**,
 whatever its type. A tax id or an external id is erased too, because it is not
-a UUID. On the rows the customer wrote for themselves, the IP address and the
-user agent are erased as well. On a row an administrator wrote, those are the
-administrator's and stay.
+a UUID.
+
+**IP address and user agent.** They are erased on every row the customer caused,
+on whatever record the row sits, and on nothing else of a row about another
+record. One rule decides, in this order:
+
+1. A row that names an administrator as its actor keeps them: they are the
+   administrator's, also while impersonating the customer.
+2. A row that names an acting customer erases them when that customer is the
+   anonymised one, and keeps them otherwise, also for a colleague of the same
+   company on the customer's account.
+3. A row that names the customer only as the impersonated customer, with no
+   administrator, erases them.
+4. A `tenant.escape_hatch` row erases them when its recorded actor is the
+   customer.
+5. A row that names nobody erases them when it is about the customer account or
+   its personal Organization, and keeps them on any other record. On these rows,
+   which writers before 0.110.0 left without an actor, the address is erased even
+   where it may belong to an integration or an operator.
+
+Rows about another record are found by the customer's id alone, in the shapes of
+rules 2 to 4, and only while they still hold an IP address or a user agent.
 
 **The record of it.** Each anonymised customer gets one `audit.redacted` row,
 written by the system, about the customer account. It holds counts and ids
-only: how many rows were in scope and how many changed, per object type.
+only: how many rows were in scope and how many changed, per object type, and,
+under `outsideTargets`, how many rows about other records were found and
+changed.
 
 **Idempotent and irreversible.** A row that is already erased is not written
 again, so a second run changes nothing and writes no second `audit.redacted`
