@@ -1,10 +1,6 @@
 import { overrideTextSql, type EffectiveValueScope } from './effective-value.sql.js';
-import {
-  AVAILABILITY_PRODUCT_COLUMNS,
-  type AvailabilityCondition,
-  type ListingCondition,
-  type ListingFragment,
-} from './product-availability.sql.js';
+import { gatheredProductsSql } from './gathered-products.sql.js';
+import type { AvailabilityCondition, ListingCondition, ListingFragment } from './product-availability.sql.js';
 
 /** One row of a page in the name order: the product, and the name it was ordered by. */
 export interface NameOrderedRow {
@@ -42,21 +38,12 @@ export interface NameOrderedPageInput {
 export function nameOrderedPageSql(input: NameOrderedPageInput): ListingFragment {
   const { joins, where } = input.availability.joined('p');
   const { channelId, languageCode } = input.scope;
-  const conditions = [...input.narrowing, ...input.filters];
-  const narrowed = conditions.map((c) => c.sql('p'));
-  const narrowedParams = conditions.flatMap((c) => c.params);
+  const narrowed = input.narrowing.map((c) => c.sql('p'));
+  const narrowedParams = input.narrowing.flatMap((c) => c.params);
 
-  // Issue #3480 — a filter's high cost hides the difference between a good and a bad join order
-  // after it, so the filtered products are gathered first, in a statement part of their own.
+  // The products a filter matches are gathered first.
   const gathered = input.filters.length > 0;
-  const head: ListingFragment = gathered
-    ? {
-        sql:
-          `with narrowed as materialized (select ${[...AVAILABILITY_PRODUCT_COLUMNS, 'name'].map((c) => `p.${c}`).join(', ')} ` +
-          `from products p where p.deleted_at is null and p.archived_at is null and ${narrowed.join(' and ')}) `,
-        params: narrowedParams,
-      }
-    : { sql: '', params: [] };
+  const head: ListingFragment = gathered ? gatheredProductsSql({ ...input, columns: ['name'] }) : { sql: '', params: [] };
 
   const names: string[] = [];
   const nameJoins: string[] = [];

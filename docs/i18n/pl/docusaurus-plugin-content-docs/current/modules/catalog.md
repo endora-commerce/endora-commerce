@@ -189,7 +189,7 @@ Odpowiedź jest odpowiedzią listy z dodanym `pageInfo`:
 
 Strona jest odczytywana z PostgreSQL niezależnie od `CATALOG_SEARCH_BACKEND`, więc odpowiedź ma
 `x-search-backend: postgres`. Jej zapytanie ma limit czasu 5 sekund. Strona, która go osiągnie,
-kończy się zwykłym błędem serwera, jak każdy nieudany odczyt listy. Gdy
+jest odrzucana z [`503 CATALOG_LISTING_TIMED_OUT`](#listing-timed-out). Gdy
 [liczba produktów](#product-count) dla wywołującego jest w pamięci podręcznej, a strona N zaczyna się
 co najmniej jedną pełną stronę za nią, odpowiedzią jest pusta odpowiedź „za ostatnią stroną”,
 udzielona bez odczytu produktów. Strona, która zaczyna się bliżej, jest odczytywana, więc lista,
@@ -221,6 +221,39 @@ się na limicie, warunek dostępności jest użyty w postaci filtra sprawdzanego
 Trasa sprawdza kombinacje przez `productListPageRefusals` z `@endora-commerce/contracts`, używając
 `limit`, o który prosiło żądanie, przed obcięciem do 200. Zapamiętaną liczbę czyta przez
 `ProductCountCache.knownTotalItems`, która nigdy jej nie liczy.
+
+### Wyszukiwanie tekstu w PostgreSQL {#text-search-in-postgresql}
+
+Na `GET /api/v1/catalog/products` z `q` odpowiada indeks wyszukiwania. PostgreSQL odpowiada, gdy indeks
+jest niedostępny, gdy moduł Search jest wyłączony, przy `CATALOG_SEARCH_BACKEND=postgres` oraz na
+żądanie, którego indeks nie obsługuje (`changedSince`, zakres cen albo sortowanie po cenie).
+`GET /api/v1/external/catalog/products` zawsze czyta z PostgreSQL.
+
+W kolejności domyślnej i po nazwie lista z `q` ma ten sam limit czasu zapytania 5 sekund co numerowana
+strona. Lista, która go osiągnie, jest odrzucana z
+[`503 CATALOG_LISTING_TIMED_OUT`](#listing-timed-out).
+
+**Dla inżynierów.** W kategorii `gatheredProductsSql`
+(`src/backend/services/gathered-products.sql.ts`) znajduje produkty kategorii, potem te, które pasują
+do filtrów, i dopiero wtedy dołącza kanał. PostgreSQL nie potrafi oszacować, ile produktów pasuje do
+tekstu, i w jednym zapytaniu porównywał każdy pasujący produkt z każdym produktem kanału.
+[Liczby przy filtrach](#facet-counts) dla wyszukiwania tekstu i lista po nazwie są odczytywane tak
+samo, a bez kategorii: z produktów kanału. Lista w kolejności domyślnej bez kategorii czyta zamiast
+tego produkty od najnowszych i kończy, gdy strona jest pełna.
+
+### Lista, która trwa zbyt długo {#listing-timed-out}
+
+Numerowana strona, lista z `q` w kolejności domyślnej albo po nazwie oraz
+[liczby przy filtrach](#facet-counts) mają w bazie danych po 5 sekund.
+Gdy potrzebują więcej, odpowiedzią jest `503 CATALOG_LISTING_TIMED_OUT` z `Retry-After: 10` i
+`Cache-Control: private, no-store`, bez `data` i bez `pagination`: lista się nie skończyła, a to samo
+żądanie z tym samym `cursor` można po przerwie wysłać ponownie.
+
+Referencyjny storefront sam nie ponawia żądania. Gdy zabraknie produktów, pokazuje „Nie udało się
+wczytać tej strony” z przyciskiem „Spróbuj ponownie”, a nie pustą listę. Gdy zabraknie liczb, pokazuje
+produkty, a w panelu filtrów „Nie udało się wczytać filtrów. Spróbuj ponownie za chwilę.”; wybrane już
+filtry nadal obowiązują i można je wyczyścić. Tak samo postępuje, gdy odczyt liczb kończy się innym
+błędem serwera albo trwa ponad 10 sekund.
 
 ### Liczba produktów {#product-count}
 

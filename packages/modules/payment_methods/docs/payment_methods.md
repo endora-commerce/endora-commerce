@@ -134,8 +134,14 @@ condition. The bundled `bank_transfer`, `pickup`, `credit_limit`, and
 
 1. **`storefront_order_created`** — `order-service.placeOrder` creates the
    Order at the method's `statusOnPending`, adds `additionalPrice` to the
-   total, opens a pending `Payment`, and invokes
-   `adapter.onStorefrontOrderCreated`.
+   total, closes the cart, opens a pending `Payment`, and invokes
+   `adapter.onStorefrontOrderCreated`. The cart is compared and locked before the
+   call, so a changed cart never reaches the adapter and two orders of one cart
+   never both do. The order is **not committed yet**: the shipping adapter, the
+   credit reservation, the proforma, a `beforeCommit` hook or the commit itself can
+   still fail. The order then never existed, and the buyer's next attempt calls the
+   adapter again with a new `orderId`. The adapter's answer is waited for while the
+   cart is locked, so give the call to the provider a time limit.
 2. **`receive_payment`** — `POST /api/v1/payments/receive` resolves the
    `Payment` (by `paymentId` or `orderId + externalReference`), applies the
    outcome, and maps the Order status through `statusOnSuccess` /

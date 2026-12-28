@@ -186,8 +186,9 @@ function rig(
     flush: async () => {
       writes.flushes += 1;
     },
-    // The one raw statement the service runs: opening a basket (issue #3097).
+    // Opening a basket (issue #3097), and `lockCart`'s `lock_timeout`.
     execute: async (statement: string, params: unknown[]) => {
+      if (statement.includes('lock_timeout')) return [];
       if (!statement.includes('insert into "carts"')) throw new Error(`unexpected statement: ${statement}`);
       const [id, customerAccountId, organizationId, anonymousCartToken, salesChannelId] = params;
       writes.created += 1;
