@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react';
-import { randomUUID } from 'node:crypto';
 import type { ReturnFormConfig } from '@endora-commerce/contracts';
 import type { ReturnReason } from '../../lib/api/returns';
 import type { AddressSummary } from '../../lib/api/organization';
@@ -9,7 +8,7 @@ import { format } from '../../lib/i18n/format';
 import type { MessageKey } from '../../lib/i18n/messages';
 import { LocalizedForm, LocalizedLink } from '../../lib/i18n/localized-link';
 import { RETURN_FORM_LIMITS, tooLargeSentence } from '../../lib/returns/attachments';
-import { keptByLine, keptOf, type ReturnsAttempt } from '../../lib/returns/returnForm';
+import { keptByLine, keptOf, submissionKeyFor, type ReturnsAttempt } from '../../lib/returns/returnForm';
 import { AddressFields } from '../account/AddressFields';
 import { CartSubmitButton } from '../CartSubmitButton';
 import { AttachmentField } from './AttachmentField';
@@ -165,7 +164,7 @@ export function OffPlatformForm({
       <ErrorSummary t={t} locale={locale} errors={errors} />
       <LocalizedForm method="post" action={action} encType="multipart/form-data" noValidate className="b2b-auth__form">
         <input type="hidden" name="origin" value="elsewhere" />
-        <input type="hidden" name="submissionKey" value={randomUUID()} />
+        <input type="hidden" name="submissionKey" value={submissionKeyFor(attempt)} />
         {isGuest ? (
           // The honeypot (research R-8): off-screen, out of the tab order, never `display:none`.
           <div aria-hidden="true" className="absolute left-[-10000px] top-auto h-px w-px overflow-hidden">

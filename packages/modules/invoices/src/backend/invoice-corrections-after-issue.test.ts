@@ -180,6 +180,7 @@ async function issueThroughRoute(returns: ReturnRefundsLookup) {
     requireAdmin: () => async () => undefined,
     invoiceService: systemScoped(invoiceService(returns)),
     documents: { render: async () => { throw new Error('not rendered in this test'); } },
+    proformaOnOrder: { missingFor: async () => [] },
     emailDispatcher: { dispatch, sendOnIssueEnabled: async () => true } as unknown as InvoiceEmailDispatcher,
     resolveAdminUserId: () => null,
     deferredInvoices: { find: async () => null },

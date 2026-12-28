@@ -21,6 +21,7 @@ import type { SettingsService } from '../../../src/kernel/settings/settings.serv
 import { SettingsService as KernelSettingsService } from '../../../src/kernel/settings/settings.service.js';
 import { BrandingService } from '../../../../packages/modules/transactional_emails/src/backend/services/branding.service.js';
 import {
+  NewsletterCampaign,
   NewsletterSendRecord,
   NewsletterSubscriber,
   NewsletterSubscriberTag,
@@ -88,7 +89,7 @@ describe('newsletter campaign service (US2)', () => {
       dispatch,
       content,
       isProviderConfigured: async () => providerConfigured,
-      // no enqueuePlan → inline dispatch
+      // no plans → inline dispatch
     });
   });
   afterEach(async () => {
@@ -171,6 +172,7 @@ describe('newsletter campaign service (US2)', () => {
       resolveProvider: async () => new UnconfiguredNewsletterProvider(),
       resolveSender: async () => ({ fromEmail: 'n@s.test', fromName: '' }),
     });
+    await db.em().nativeUpdate(NewsletterCampaign, { id: c.id }, { status: 'scheduled' });
     const result = await dispatch.dispatchCampaign(c.id);
 
     expect(result).toEqual({ claimed: 1, sent: 0, failed: 1 });

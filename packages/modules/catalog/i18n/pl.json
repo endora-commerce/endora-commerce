@@ -638,6 +638,7 @@
   "productEditor.bundle.field.max": "Maks",
   "productEditor.bundle.field.optionPlaceholder": "UUID produktu niekompozytowego",
   "errors.FILTER_NOT_ALLOWED": "Nie można filtrować według tego atrybutu.",
+  "errors.CATALOG_LISTING_TIMED_OUT": "Lista produktów wczytywała się zbyt długo. Spróbuj ponownie za chwilę.",
   "errors.PRICE_ORDERING_UNAVAILABLE": "Ta strona nie prezentuje cen, więc nie można jej sortować ani filtrować po cenie.",
   "errors.PRICE_RANGE_INVALID": "Cena minimalna nie może być wyższa niż maksymalna.",
   "errors.PRODUCT_NOT_FOUND": "Nie znaleziono produktu.",

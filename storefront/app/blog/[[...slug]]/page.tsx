@@ -2,8 +2,8 @@ import type { Metadata } from 'next';
 import { routeSegment } from '../../../lib/route-segment';
 import { withoutRedirectedAlternates } from '../../../lib/seo/hreflang-redirects';
 import type { ReactNode } from 'react';
-import { permanentRedirect } from 'next/navigation';
-import type { BlogAlternates } from '@endora-commerce/contracts';
+import { permanentRedirect, redirect } from 'next/navigation';
+import { readListingPageParam, type BlogAlternates, type ListingPageParam } from '@endora-commerce/contracts';
 import { BlogIndexPage } from '../_components/BlogIndexPage';
 import { BlogCategoryPage } from '../_components/BlogCategoryPage';
 import { BlogPostPage } from '../_components/BlogPostPage';
@@ -20,18 +20,20 @@ import { getServerContext } from '../../../lib/server-context';
 import { notFoundOrRedirect } from '../../../lib/redirects/lazy-resolve';
 import { moduleActionPresence } from '../../../lib/module-action-presence';
 import { blogViewAlternates } from '../../../lib/blog/blog-alternates';
-import { listingPageHeadFields } from '../../../lib/catalog/listing-page';
+import { listingPageHeadFields, listingSearchParams, withListingQuery } from '../../../lib/catalog/listing-page';
 import { canonicalPath } from '../../../lib/seo/route-seo';
 import { seo } from './seo';
-import { localizedAlternates } from '../../../lib/i18n/navigation';
+import { localizedAlternates, localizedPath } from '../../../lib/i18n/navigation';
 import { stripLocalePrefix } from '../../../lib/i18n/locale-path';
 import { format } from '../../../lib/i18n/format';
 import { tForLocale } from '../../../lib/i18n/messages';
 import { pageOrigin } from '../../../lib/seo/page-origin';
 
+type PageSearchParams = Record<string, string | string[] | undefined>;
+
 interface PageProps {
   params: Promise<{ slug?: string[] }>;
-  searchParams: Promise<Record<string, string | string[] | undefined>>;
+  searchParams: Promise<PageSearchParams>;
 }
 
 /**
@@ -42,12 +44,30 @@ function pastLastPage(pagination: { page: number; totalPages: number } | undefin
   return pagination !== undefined && pagination.page > 1 && pagination.page > pagination.totalPages;
 }
 
-function readPage(searchParams: Record<string, string | string[] | undefined>): number | undefined {
-  const raw = searchParams['page'];
-  const value = Array.isArray(raw) ? raw[0] : raw;
-  if (!value) return undefined;
-  const parsed = Number.parseInt(value, 10);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
+/**
+ * Issue #3067 — a list's `page`, by the rules of the category pages (`specs/221-numbered-pagination/`
+ * `contracts/listing-pages.md` §2). A blog list has one order and no filters: it is always numbered.
+ */
+function readPageParam(searchParams: PageSearchParams): ListingPageParam {
+  return readListingPageParam(listingSearchParams(searchParams), { numbered: true });
+}
+
+/** The page to read: `undefined` for page 1 and for a `page` no list is served at. */
+function pageOf(param: ListingPageParam): number | undefined {
+  return param.kind === 'page' ? param.page : undefined;
+}
+
+/**
+ * The list's answer to a `page` it is not served at: one redirect to its address for another spelling
+ * of a page, not found for a value that is no page. Asked once the list is known to exist, so an
+ * address of nothing answers not found at once; never for a post, which has no pages. Both throw.
+ */
+async function answerUnservedPage(param: ListingPageParam, url: string | undefined, slug: string[] | undefined): Promise<void> {
+  if (param.kind === 'absent' || param.kind === 'page') return;
+  if (param.kind !== 'redirect') return await notFoundOrRedirect({ onlyPageNumber: true });
+  const target = withListingQuery(url ?? (await localizedPath(await logicalPathOf(url, slug, undefined))), param.query);
+  if (param.permanent) permanentRedirect(target);
+  redirect(target);
 }
 
 /**
@@ -123,45 +143,49 @@ function listHead(title: string, description: string | null | undefined, page: n
 
 export async function generateMetadata({ params, searchParams }: PageProps): Promise<Metadata> {
   const slug = (await params).slug?.map(routeSegment);
-  const sp = await searchParams;
+  const pageParam = readPageParam(await searchParams);
+  const page = pageOf(pageParam);
   const { ctx, locale } = await getServerContext();
   const t = tForLocale(locale);
+  // The page answers these not found; a respelt page answers a redirect and has page 1's head.
+  const malformed = pageParam.kind === 'not-found';
 
   // Indexable (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010/FR-012).
   // One route file serves four views, so the canonical is composed from the
   // resolved segments rather than declared once; a view that does not resolve
   // is `noindex`, because `page.tsx` answers it with `notFound()`.
   if (!slug || slug.length === 0) {
-    const payload = await getBlogIndex(ctx, readPage(sp));
-    if (!payload) return { title: t('content.notFound.title'), robots: { index: false, follow: false } };
-    const alternates = await viewAlternates(payload.url, undefined, readPage(sp));
-    return { ...listHead(t('content.blog.title'), undefined, readPage(sp), t), alternates: { ...alternates, canonical: alternates.canonical } };
+    const payload = await getBlogIndex(ctx, page);
+    if (!payload || malformed) return { title: t('content.notFound.title'), robots: { index: false, follow: false } };
+    const alternates = await viewAlternates(payload.url, undefined, page);
+    return { ...listHead(t('content.blog.title'), undefined, page, t), alternates: { ...alternates, canonical: alternates.canonical } };
   }
 
   if (slug[0] === 'tag' && slug.length === 2) {
-    const payload = await getBlogTagByCode(slug[1] as string, ctx, readPage(sp));
-    if (!payload) return { title: t('content.notFound.title'), robots: { index: false, follow: false } };
-    const alternates = await viewAlternates(payload.tag.url, slug, readPage(sp));
+    const payload = await getBlogTagByCode(slug[1] as string, ctx, page);
+    if (!payload || malformed) return { title: t('content.notFound.title'), robots: { index: false, follow: false } };
+    const alternates = await viewAlternates(payload.tag.url, slug, page);
 
     return {
-      ...listHead(format(t('content.blog.tagTitle'), { tag: payload.tag.name }), undefined, readPage(sp), t),
+      ...listHead(format(t('content.blog.tagTitle'), { tag: payload.tag.name }), undefined, page, t),
       alternates: { ...alternates, canonical: alternates.canonical },
     };
   }
 
   if (slug.length === 1) {
-    const payload = await getBlogBySlug(slug[0] as string, ctx, readPage(sp));
+    const payload = await getBlogBySlug(slug[0] as string, ctx, page);
     if (!payload) return { title: t('content.notFound.title'), robots: { index: false, follow: false } };
     // A former key: the page answers a redirect, and is no page of its own.
     if (payload.kind === 'redirect') return { robots: { index: false, follow: false } };
     if (payload.kind === 'category') {
-      const alternates = await entryAlternates(payload.category.url, payload.category.alternates, slug, readPage(sp));
+      if (malformed) return { title: t('content.notFound.title'), robots: { index: false, follow: false } };
+      const alternates = await entryAlternates(payload.category.url, payload.category.alternates, slug, page);
 
       return {
         ...listHead(
           payload.category.metaTitle ?? format(t('content.blog.categoryTitle'), { category: payload.category.name }),
           payload.category.metaDescription ?? null,
-          readPage(sp),
+          page,
           t,
         ),
         keywords: payload.category.metaKeywords ?? undefined,
@@ -187,33 +211,37 @@ export default async function BlogCatchAllPage({
   searchParams,
 }: PageProps): Promise<ReactNode> {
   const slug = (await params).slug?.map(routeSegment);
-  const sp = await searchParams;
+  const pageParam = readPageParam(await searchParams);
+  const page = pageOf(pageParam);
   const { ctx, locale, modules } = await getServerContext();
   const language = ctx.locale ?? locale ?? 'en-US';
 
   // /blog → index
   if (!slug || slug.length === 0) {
-    const payload = await getBlogIndex(ctx, readPage(sp));
+    const payload = await getBlogIndex(ctx, page);
     if (!payload) return notFoundOrRedirect();
+    await answerUnservedPage(pageParam, payload.url, undefined);
     if (pastLastPage(payload.posts?.pagination)) return notFoundOrRedirect({ onlyPageNumber: true });
     return <BlogIndexPage payload={payload} locale={locale} />;
   }
 
   // /blog/tag/<code> → tag view
   if (slug[0] === 'tag' && slug.length === 2) {
-    const payload = await getBlogTagByCode(slug[1] as string, ctx, readPage(sp));
+    const payload = await getBlogTagByCode(slug[1] as string, ctx, page);
     if (!payload) return notFoundOrRedirect();
+    await answerUnservedPage(pageParam, payload.tag.url, slug);
     if (pastLastPage(payload.posts.pagination)) return notFoundOrRedirect({ onlyPageNumber: true });
     return <BlogTagPage payload={payload} locale={locale} origin={(await pageOrigin()).toString()} />;
   }
 
   // /blog/<slug> → category | post (one slug only at v1)
   if (slug.length === 1) {
-    const payload = await getBlogBySlug(slug[0] as string, ctx, readPage(sp));
+    const payload = await getBlogBySlug(slug[0] as string, ctx, page);
     if (!payload) return notFoundOrRedirect();
     // Feature 171 — a former key, or a base slug of a language with its own key.
     if (payload.kind === 'redirect') permanentRedirect(payload.path);
     if (payload.kind === 'category') {
+      await answerUnservedPage(pageParam, payload.category.url, slug);
       if (pastLastPage(payload.posts.pagination)) return notFoundOrRedirect({ onlyPageNumber: true });
       return (
         <>

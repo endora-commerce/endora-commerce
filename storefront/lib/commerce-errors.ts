@@ -27,6 +27,10 @@ const COMMERCE_API_ERROR_KEYS = {
   CART_QUANTITY_INVALID: 'commerce.error.CART_QUANTITY_INVALID',
   LINE_QUANTITY_EXCEEDED: 'commerce.error.LINE_QUANTITY_EXCEEDED',
   CART_PRICE_CHANGED: 'commerce.error.CART_PRICE_CHANGED',
+  // Issue #3526 — the cart changed while it was ordered from, was ordered from already, or is held by an order being placed.
+  'VERSION_CONFLICT.cart_changed': 'commerce.error.VERSION_CONFLICT.cart_changed',
+  'VERSION_CONFLICT.cart_ordered': 'commerce.error.VERSION_CONFLICT.cart_ordered',
+  'VERSION_CONFLICT.cart_busy': 'commerce.error.VERSION_CONFLICT.cart_busy',
   // Issue #3375 — the buyer was moved to another organization while the checkout was open.
   'VERSION_CONFLICT.cart_organization_changed': 'commerce.error.VERSION_CONFLICT.cart_organization_changed',
   CART_APPROVAL_NOT_REQUIRED: 'commerce.error.CART_APPROVAL_NOT_REQUIRED',

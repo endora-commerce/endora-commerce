@@ -301,6 +301,16 @@ export interface PaymentAdapter {
   validateUseOnAdmin(ctx: PaymentEligibilityContext): Promise<boolean>;
   validateUseInApi(ctx: PaymentEligibilityContext): Promise<boolean>;
 
+  /**
+   * Starts the payment of an order being placed. The cart was compared and closed
+   * before the call and stays locked until the placement ends, so one cart never
+   * reaches this twice at once, and a changed one never does (issue #3526).
+   *
+   * The order is not committed yet: what placement does afterwards can still roll
+   * it back, and the buyer's next attempt then calls this again with a new
+   * `orderId`. A retry of a failed payment calls it for the same order. Bound the
+   * call to the provider in time: the cart stays locked while it runs.
+   */
   onStorefrontOrderCreated(ctx: {
     orderId: string;
     paymentId: string;

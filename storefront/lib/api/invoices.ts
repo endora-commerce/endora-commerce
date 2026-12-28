@@ -17,6 +17,16 @@ export function invoiceDownloadUrl(orderId: string, invoiceId: string): string {
   return `${apiBaseUrl}/api/v1/orders/${orderId}/invoices/${invoiceId}/pdf`;
 }
 
+/** Absolute URL to the PDF of the debit note a return of the order was settled with (issue #3284). */
+export function debitNoteDownloadUrl(orderId: string, noteId: string): string {
+  return `${apiBaseUrl}/api/v1/orders/${orderId}/debit-notes/${noteId}/pdf`;
+}
+
+/** What the download of an order's document is called: a correction is not an invoice (issue #3284). */
+export function downloadLabelKey(kind: OrderInvoiceListItem['kind'] | undefined): 'account.order.downloadCorrection' | 'account.order.downloadInvoice' {
+  return kind === 'correction' ? 'account.order.downloadCorrection' : 'account.order.downloadInvoice';
+}
+
 export async function listMyOrderInvoices(
   sessionCookie: string,
   orderId: string,

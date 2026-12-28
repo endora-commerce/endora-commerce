@@ -17,6 +17,7 @@ import {
   returnFormHref,
   type ReturnsAttemptUpload,
 } from '../../../lib/returns/returnForm';
+import { clearCookie, setCookie } from '../../../lib/returns/guest';
 import { getSessionCookie } from '../../../lib/session';
 import { getServerContext } from '../../../lib/server-context';
 
@@ -30,21 +31,19 @@ export const dynamic = 'force-dynamic';
  * with the customer's session, files the case with the upload ids, the clauses and the
  * submission key, and answers `303` to the case page. A refusal answers `303` back to the
  * form with the typed answers — never the files — in a short-lived attempt cookie scoped
- * to `/returns`, and the uploads already accepted are kept by id for the retry. A post
+ * to `/returns` in the shop's language path, and the uploads already accepted are kept by id for the
+ * retry. The submission key is kept with them, so a retry after a lost answer is given the case filed
+ * the first time (issue #3547); once a case is filed the cookie is cleared, so the next form starts anew. A post
  * with no line is a refusal on both paths (D-15). A body over 30 MB is refused before it
  * is read, with no cookie, because nothing of it was read (D-9). The channel and the
  * organization are the request's: nothing of them is taken from the form.
  */
 
-function seeOther(location: string, setCookie?: string): Response {
+function seeOther(location: string, cookie?: string): Response {
   return new Response(null, {
     status: 303,
-    headers: { Location: location, 'Cache-Control': 'no-store', ...(setCookie ? { 'Set-Cookie': setCookie } : {}) },
+    headers: { Location: location, 'Cache-Control': 'no-store', ...(cookie ? { 'Set-Cookie': cookie } : {}) },
   });
-}
-
-function attemptCookie(value: string, secure: boolean): string {
-  return `${RETURNS_ATTEMPT_COOKIE}=${value}; Path=/returns; Max-Age=${RETURNS_ATTEMPT_MAX_AGE}; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`;
 }
 
 /** The refusal code a form shows for an API error: a detail code first, else the error code. */
@@ -111,6 +110,7 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   const { body, errors, slots = [] } = elsewhere ? offPlatformBodyOf(form) : { ...orderBodyOf(form), slots: undefined };
+  const submissionKey = String(form.get('submissionKey') ?? '');
   // Issue #745/#790 — the address carries one fixed token; the refusal codes travel in the
   // path-scoped, HTTP-only attempt cookie beside the typed answers, never in the URL.
   const refuse = (codes: string[]): Response => {
@@ -125,8 +125,14 @@ export async function POST(request: Request): Promise<Response> {
         answers[`lines.${line[1]}.productRefused`] = '1';
       }
     }
-    const attempt = encodeReturnsAttempt({ answers, errors: codes, uploads });
-    return seeOther(at(`${backTo}${backTo.includes('?') ? '&' : '?'}error=refused`), attemptCookie(attempt, secure));
+    const attempt = encodeReturnsAttempt({
+      answers,
+      errors: codes,
+      uploads,
+      form: backTo,
+      ...(isUuidShape(submissionKey) ? { submissionKey } : {}),
+    });
+    return seeOther(at(`${backTo}${backTo.includes('?') ? '&' : '?'}error=refused`), setCookie(RETURNS_ATTEMPT_COOKIE, attempt, { path: at('/returns'), maxAge: RETURNS_ATTEMPT_MAX_AGE, secure }));
   };
   if (errors.length > 0) return refuse(errors);
 
@@ -148,7 +154,6 @@ export async function POST(request: Request): Promise<Response> {
     return refuse([refusalOf(error)]);
   }
 
-  const submissionKey = String(form.get('submissionKey') ?? '');
   try {
     const created = await createReturnCase(
       session,
@@ -160,7 +165,10 @@ export async function POST(request: Request): Promise<Response> {
       } as never,
       ctx,
     );
-    return seeOther(at(`/returns/${created.id}?submitted=1`));
+    return seeOther(
+      at(`/returns/${created.id}?submitted=${created.alreadyFiled ? 'already' : '1'}`),
+      clearCookie(RETURNS_ATTEMPT_COOKIE, at('/returns'), secure),
+    );
   } catch (error) {
     return refuse([refusalOf(error)]);
   }

@@ -55,7 +55,6 @@ Rendered from the module's own manifest, and from nothing written by hand. What 
 | `inventory` | no | degrades-without `inventoryReservationApplyPort` — orders are placed without reserving stock, and a cancelled order keeps what it reserved until the module is switched back on, when it is released automatically |
 | `inventory` | no | degrades-without `inventoryStockReadPort` — orders are placed without reserving stock |
 | `invoices` | no | degrades-without `invoicePdfPort` — an order’s invoice PDF is no longer offered; nothing else about an order changes |
-| `invoices` | no | degrades-without `invoicePlacementApplyPort` — an order is placed without a proforma document; nothing else about the order changes |
 | `invoices` | no | degrades-without `invoiceReadPort` — an order’s invoice PDF is no longer offered; nothing else about an order changes |
 | `invoices` | no | degrades-without `orderTransferDetailsPort` — the confirmation e-mail of an order paid by bank transfer says that the shop sends the transfer details, instead of naming the proforma or the account |
 | `payment_methods` | no | degrades-without `paymentAdapterRegistry` — checkout offers no payment method to choose from |

@@ -186,6 +186,25 @@ placed from a working basket — admin order
 creation, one-click buy and the external order API — which do not place the
 member's basket.
 
+## A cart changed while it is ordered
+
+Before the payment is opened, placement locks the cart and compares it with the
+one the order was allowed and priced on: its lines, coupon, payer, approval and
+quote. A changed cart is refused with `409 VERSION_CONFLICT`
+(`details.code: 'cart_changed'`). Nothing is saved, no payment is started, and the
+cart stays as changed. The storefront says so, shows the cart as it is now, and the
+buyer can order again.
+
+- **A product added meanwhile** does not stop the order. It goes into the buyer's
+  next cart, at the price it was added at; that cart is judged and priced on its own.
+- **Two orders from one cart** at the same time give one order and one payment. The
+  other is refused with `409 VERSION_CONFLICT` (`details.code: 'cart_ordered'`). The
+  storefront says that the order is already placed and links to the buyer's orders.
+- **A buyer's or an operator's change made while the payment is being started** waits for the order, at most
+  10 seconds. An added product then goes into the next cart. After 10 seconds the
+  change is refused with `409 VERSION_CONFLICT` (`details.code: 'cart_busy'`) and
+  nothing is saved. Reading the cart never waits.
+
 ## Method allow-lists at placement
 
 An Organization can be restricted to a subset of delivery and payment methods
@@ -1179,7 +1198,7 @@ payment e-mail renderer registry (`payments/services/payment-email-renderer.ts`)
 — an adapter's `renderers.email` key overrides the platform default.
 
 An order that awaits a bank transfer has the way to pay under its payment method: the ready
-proforma's number, or else the seller's account from the invoice settings of the order's sales
+proforma's number (issued just before the e-mail where the shop issues it by itself, see *Invoices*), or else the seller's account from the invoice settings of the order's sales
 channel with the order's number as the title of the transfer, or else that the shop sends the
 details. `invoices` answers which over `orderTransferDetailsPort`; with that module off the e-mail
 says that the shop sends them. It is part of `order.paymentLine`, so an edited template that holds
@@ -1359,7 +1378,7 @@ for a malformed value.
 places an order from that customer's basket — their active basket of the
 order's channel, or the working basket `options.workingBasketId` names — exactly
 as the buyer's checkout does: one transaction with the same stock allocation,
-credit reservation, promotion usage, payment row and proforma, the same
+credit reservation, promotion usage and payment row, the same
 `order.place` command hooks, then `order.created.v1` and the confirmation
 e-mail. `request` is the checkout's body. `request.salesChannelId` is the
 channel you have already established for the customer; without it the order is
@@ -1511,7 +1530,7 @@ ruling D-302).
 
 **`beforeCommit` runs inside the placement's transaction, last.** By then the
 order and its lines, the stock allocation, the credit reservation, the
-promotion usage rows, the payment row, the proforma and the cart's completion
+promotion usage rows, the payment row and the cart's completion
 are all written. A hook that throws a `CommandHookRefusal` (any `HttpError`)
 refuses the placement: all of it rolls back, usage rows included, the buyer
 gets the hook's status, code and details, and the basket is left as it was (a
