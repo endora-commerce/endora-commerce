@@ -105,6 +105,7 @@ function harness() {
   ]);
   const state = { inTransaction: false, committed: 0, rolledBack: 0 };
   const flushes: boolean[] = [];
+  const stored: Array<Record<string, unknown>> = [];
   const audits: Array<Record<string, unknown>> = [];
 
   const em = {
@@ -113,6 +114,16 @@ function harness() {
       if (!row) return null;
       if ('deletedAt' in where && where.deletedAt === null && row.deletedAt !== null) return null;
       return row;
+    },
+    // Issue #1031 — the row's lock, and the row of the changed values.
+    async execute() {
+      return [];
+    },
+    create(_entity: unknown, data: Record<string, unknown>) {
+      return { id: '00000000-0000-4000-8000-000000001031', ...data };
+    },
+    persist(row: Record<string, unknown>) {
+      stored.push(row);
     },
     async flush() {
       flushes.push(state.inTransaction);
@@ -140,7 +151,7 @@ function harness() {
   } as unknown as AuditPort;
   const bus = new CommandBus(orm, audit, new EventBus<Record<string, EventBase>>());
   const port = new OrganizationCommandService({ commandBus: bus, accounts: { listByOrganization: async () => [] } });
-  return { port, rows, state, flushes, audits };
+  return { port, rows, state, flushes, audits, stored };
 }
 
 /** The system context a subscriber or worker runs in. */
@@ -196,7 +207,15 @@ describe('OrganizationCommandService.setCustomFieldValues', () => {
       stateBefore: null,
       stateAfter: { changedCustomFields: ['acquisition_source', 'legacy', 'tier'] },
     });
-    expect(Object.keys((h.audits[0]?.['stateAfter'] ?? {}) as object)).toEqual(['changedCustomFields']);
+    expect(Object.keys((h.audits[0]?.['stateAfter'] ?? {}) as object)).toEqual(['changedCustomFields', 'valueChangeId']);
+    // Issue #1031 — the values are the module's own row: only the keys that changed.
+    expect(h.stored).toEqual([
+      expect.objectContaining({
+        organizationId: ORG,
+        before: { customFieldValues: { acquisition_source: null, legacy: 'S470-CF-GONE', tier: 'S470-CF-OLD' } },
+        after: { customFieldValues: { acquisition_source: 'S470-CF-NEW', legacy: null, tier: 'S470-CF' } },
+      }),
+    ]);
   });
 
   it('keeps the before-state honest when the merge mutates the bag it was given', async () => {

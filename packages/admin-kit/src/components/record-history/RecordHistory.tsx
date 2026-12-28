@@ -284,6 +284,7 @@ export function RecordHistory<E extends RecordHistoryEntryShape>(props: RecordHi
     );
 
   const actor = (entry: E): string => {
+    if (entry.actor.kind === 'customer') return t('history.actor.customer');
     if (entry.actor.kind !== 'admin') return t('history.actor.system');
     return entry.actor.name ?? t('history.actor.deleted');
   };

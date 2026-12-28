@@ -11,6 +11,7 @@ import {
 import type { Command } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { Organization } from '../entities/organization.entity.js';
+import { organizationValues, recordOrganizationValueChange } from '../services/organization-value-store.js';
 import { taxIdConflictOf } from '../services/tax-id-conflict.js';
 import { TaxIdScopeService } from '../services/tax-id-scope-service.js';
 import { assertTaxIdAcceptable, taxIdExistsRefusal } from '../services/organization-write.js';
@@ -67,7 +68,8 @@ export interface ChangeTaxIdResult {
  *
  * The audit carries names only (`audit-state.md`, ruling O-2): which field
  * changed, that the VAT validation was reset, the scope — never the old or new
- * tax ID. Historic documents are not rewritten: an order's billing tax ID, an
+ * tax ID — those are a row of the module's own store (issue #1031), which the
+ * entry points at. Historic documents are not rewritten: an order's billing tax ID, an
  * invoice and a quote document keep what they were issued with (FR-007).
  * No VAT validation runs here; a network call does not belong inside the
  * transaction (D-290 / OD-2).
@@ -122,10 +124,12 @@ export function makeChangeTaxIdCommand(params: {
       const rootId = org.path.split('/').filter(Boolean)[0] ?? org.id;
       if (!(await taxIdAvailableFor(em, taxId, rootId))) throw taxIdExistsRefusal();
 
+      const valuesBefore = organizationValues(org);
       org.taxId = taxId;
       org.vatValidatedAt = null;
       org.vatValidationProvider = null;
       org.vatValidationOutcome = null;
+      const stored = recordOrganizationValueChange(em, org.id, valuesBefore, organizationValues(org));
       try {
         await em.flush();
       } catch (err) {
@@ -141,6 +145,7 @@ export function makeChangeTaxIdCommand(params: {
           changedFields: ['taxId'],
           vatStatusReset: true,
           taxIdScope: await new TaxIdScopeService(() => em).scope(em),
+          ...stored,
         },
       };
     },

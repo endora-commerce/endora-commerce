@@ -1322,6 +1322,9 @@ export const manifest = defineModuleManifest({
           { entity: 'OrganizationTaxIdValidation', property: 'organizationId', disposition: 'kept' },
           // `specs/188-policy-points/` — why the loser was approved or held stays its own history.
           { entity: 'OrganizationModerationEvaluation', property: 'organizationId', disposition: 'kept' },
+          // Issue #1031 — the loser's past values stay its own history; what the survivor took
+          // over is a row of the survivor, which the finalize writes.
+          { entity: 'OrganizationValueChange', property: 'organizationId', disposition: 'kept' },
           // The archived loser's own pointer to its survivor (FR-051).
           { entity: 'Organization', property: 'mergedIntoOrganizationId', disposition: 'kept' },
           // `specs/191-membership-join-requests/` — an approval keeps where it placed the person.

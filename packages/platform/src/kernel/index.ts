@@ -175,6 +175,23 @@ export {
 export { AuditLogEntry } from './audit/audit-log-entry.entity.js';
 
 /**
+ * A record's own history read out of the audit log (issue #1031): the page, its
+ * cursor, the reach, who acted, and the owner's stored values put in the place
+ * of the names an entry carries. The owner authorises the record first and
+ * decides what its entries show.
+ */
+export {
+  RECORD_HISTORY_REACH,
+  readRecordHistory,
+  withoutCustomFields,
+  type RecordHistoryDeps,
+  type RecordHistoryInput,
+  type RecordHistoryStates,
+  type RecordValueChange,
+  type ServedRecordHistoryEntry,
+} from './audit/record-history.js';
+
+/**
  * Erasing an anonymised subject's audit history in place (issue #844) — the
  * one exception to the audit log being append-only. A separate port beside
  * {@link AuditPort}, registered as the platform-owned `auditRedactionService`;

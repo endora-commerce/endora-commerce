@@ -15,6 +15,7 @@ import type { RecordMergeService } from '@endora-commerce/platform/kernel';
 import { Organization } from '../entities/organization.entity.js';
 import { toOrganizationRecord } from '../services/organization-details-port.js';
 import { mergedSurvivorFields, resolvedCustomFieldValues } from '../merge/organization-merge-rules.js';
+import { organizationValues, recordOrganizationValueChange } from '../services/organization-value-store.js';
 import { changedKeys } from '../services/organization-audit-state.js';
 import { taxIdConflictOf } from '../services/tax-id-conflict.js';
 import { taxIdExistsRefusal } from '../services/organization-write.js';
@@ -128,6 +129,7 @@ export function makeMergeFinalizeCommand(deps: MergeFinalizeDeps, input: MergeSt
         fulfilmentStrategyWarehouseOrder: survivor.fulfilmentStrategyWarehouseOrder ?? null,
         orderConfirmationEmails: [...(survivor.orderConfirmationEmails ?? [])],
       };
+      const valuesBefore = organizationValues(survivor);
       const beforeCustom = { ...(survivor.customFieldValues ?? {}) };
 
       // `specs/193-admin-form-extensions/` D-300.28 — the outcome start held,
@@ -158,6 +160,7 @@ export function makeMergeFinalizeCommand(deps: MergeFinalizeDeps, input: MergeSt
       loser.mergedAt = mergedAt;
       loser.mergeId = input.mergeId;
       if (taxIdTaken) loser.taxId = null;
+      let stored: { valueChangeId?: string } = {};
       try {
         await em.flush();
         if (takenTaxId !== null) {
@@ -166,6 +169,9 @@ export function makeMergeFinalizeCommand(deps: MergeFinalizeDeps, input: MergeSt
           survivor.vatValidationProvider = loser.vatValidationProvider ?? null;
           survivor.vatValidationOutcome = loser.vatValidationOutcome ?? null;
         }
+        // Issue #1031 — what the survivor took over is a row of the survivor; the
+        // loser's own rows stay with it.
+        stored = recordOrganizationValueChange(em, survivor.id, valuesBefore, organizationValues(survivor));
         await em.flush();
       } catch (error) {
         if (taxIdConflictOf(error) !== null) throw taxIdExistsRefusal();
@@ -201,6 +207,7 @@ export function makeMergeFinalizeCommand(deps: MergeFinalizeDeps, input: MergeSt
           changedFields,
           changedCustomFields: changedKeys(beforeCustom, survivor.customFieldValues ?? {}),
           taxIdTaken,
+          ...stored,
           ...(repointed.length > 0 ? { repointedMergedIds: repointed.map((row) => row.id).sort() } : {}),
         },
       };

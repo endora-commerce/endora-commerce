@@ -2,6 +2,7 @@ import { ERROR_CODES } from '@endora-commerce/contracts';
 import type { Command, ErasureGrant } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { Organization } from '../entities/organization.entity.js';
+import { deleteOrganizationValueChanges } from '../services/organization-value-store.js';
 import {
   ANONYMIZED_ADDRESS_FIELD,
   ANONYMIZED_ORGANIZATION_NAME,
@@ -41,6 +42,7 @@ export const ORGANIZATION_ANONYMIZED_ACTION = 'organization.anonymized';
  * - What it clears: the name, the legal name, the order-confirmation
  *   recipients, every custom field value (#802), the block and rejection
  *   reasons (#843) and the registered address's lines, keeping the country.
+ *   Every row of the value store (#1031) goes with them.
  *   `deletedAt` is stamped unless an operator's soft delete already set it.
  * - The entry records what was erased without repeating it: whether a legal
  *   name and each reason existed, how many recipients there were and which
@@ -91,6 +93,9 @@ export function makeAnonymizePersonalOrganizationCommand(input: {
       };
       row.deletedAt ??= now;
       await em.flush();
+      // Issue #1031 — and the past values its history kept, once the flush holds
+      // the row's lock: an edit still under way has committed its row by then.
+      await deleteOrganizationValueChanges(em, row.id);
       return {
         result: row,
         before,

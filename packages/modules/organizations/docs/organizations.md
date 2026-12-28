@@ -58,6 +58,7 @@ writes need `customers:manage`, unless a row names another code.
 | `GET /api/v1/admin/organizations/:id` | admin | Org + member roster (`updatedAt`, members include `lastLoginAt` and `organizationRole`; `predefinedRoles` names the Administrator and Member roles) |
 | `PATCH /api/v1/admin/organizations/:id` | admin | Update name / `vatStatus` / `orderConfirmationEmails` / `fulfilmentStrategy` (with `fulfilmentStrategyWarehouseOrder`) and merge custom-field values (`customFieldValues`); optional `expectedUpdatedAt` → `409 VERSION_CONFLICT` when stale. **`status` is refused** with `400 VALIDATION_ERROR` at `status`, and nothing in the request is written: the status changes only through `POST …/approve`, `…/reject`, `…/block` and `…/unblock`. One audit entry, `organization.admin_patch`, written with the change: the status (as context; the PATCH never changes it), VAT and fulfilment-strategy codes before and after, and the names of the changed fields (`changedFields`) and custom fields (`changedCustomFields`) — never the name, the order-confirmation e-mails or a custom-field value |
 | `DELETE /api/v1/admin/organizations/:id` | admin (`customers:manage`) | Soft-delete (`204`); refused `409 ORGANIZATION_HAS_CHILDREN` while it has a sub-organization (see *Organization hierarchy*) |
+| `GET /api/v1/admin/organizations/:id/history` | admin (`customers:read` or `customers:manage`) | The Organization's change history, newest first (`?limit&cursor`), with values (see *The change history* below). `404 NOT_FOUND` outside a sales representative's reach, as for an Organization that does not exist; answered for a merged one |
 | `GET /api/v1/admin/organizations/:id/addresses` | admin | The Organization's address book |
 | `POST /api/v1/admin/organizations/:id/addresses` · `PATCH/DELETE .../:addressId` | admin (`customers:manage`) | Add, change or remove an address (see *Editing addresses in the admin panel* in the Addresses documentation) |
 | `POST /api/v1/admin/organizations/:id/members/invite` | admin | Invite by email (`{ email, roleId? }`, Member by default; platform-scope) |
@@ -93,9 +94,11 @@ Configure **`SMTP_URL`** in the backend environment so outbound mail uses SMTP i
 
 `Organization`, `OrganizationInvitation`, `EmailVerificationToken`, the
 single-row `OrganizationTaxIdPolicy` (table `organization_tax_id_policy`) that
-holds the installation's tax-ID scope, and `OrganizationModerationEvaluation`
+holds the installation's tax-ID scope, `OrganizationModerationEvaluation`
 (table `organization_moderation_evaluations`): one row per applied evaluation
-of the moderation policy, codes and ids only (see *Moderation policy* below). A company Organization always has a tax
+of the moderation policy, codes and ids only (see *Moderation policy* below), and
+`OrganizationValueChange` (table `organization_value_changes`): the values before and after a
+change, for the Organization's own history (see *The change history* below). A company Organization always has a tax
 ID and a personal one never does; where a tax ID may repeat is decided by the
 tax-ID scope and enforced by the database (see *Tax IDs* below).
 
@@ -1457,6 +1460,9 @@ so it is a migration of `name_search`, not an edit.
 - `20261224T230137_organizations_registered_sales_channel.ts` — adds
   `organizations.registered_sales_channel_id`, the channel a company registered on. Existing
   companies keep `null`.
+- `20261228T055245_organizations_value_changes.ts` — creates `organization_value_changes`, the
+  values before and after a change (see *The change history*). No data is migrated: earlier
+  changes keep their names only.
 
 ### Personal organizations (B2C)
 
@@ -2072,7 +2078,7 @@ runs, before the steps, and a basket it merged is not merged again.
 ## The organization screen
 
 The organization screen (`/organizations/:id`) is one card of tabs. The address bar keeps the
-open tab (`?tab=members`, `commerce`, `tax`, `sales`), so a link can open one directly.
+open tab (`?tab=members`, `commerce`, `tax`, `sales`, `history`), so a link can open one directly.
 
 | Tab | What it holds |
 | --- | --- |
@@ -2081,6 +2087,7 @@ open tab (`?tab=members`, `commerce`, `tax`, `sales`), so a link can open one di
 | **Commerce** | Sales channels, order-confirmation e-mails, restrictions, fulfilment strategy, the price books that apply, and the panels other modules add (price display mode, ordering defaults, payers, price negotiation) |
 | **Tax** | The tax ID and VAT status with **Change tax ID…**, **Change VAT status…** or, for a personal organization, **Convert to company…**; then VAT validation |
 | **Sales** | The sales representatives (with `organizations:assign-sales-rep`), then the panels other modules add about selling to the organization (CRM opportunities, projects). Shown only while one of them is there |
+| **History** | What was changed, by whom and when, with the values before and after (see *The change history* below) |
 
 For module authors: the Commerce tab's panels are the admin zone `organization.detail.after`, and
 the Sales tab's are `organization.detail.sales`, which hands a contribution `{ organizationId }`
@@ -2094,7 +2101,7 @@ the organization's current status, so a panel can show itself only while the org
 edits something joins the screen's one Save through `saveSession`, and its unsaved changes mark
 the Overview tab. Without a contribution the tab looks as it does without the zone.
 
-Other modules may also add whole tabs to this screen, after **Sales**, through the record-tab
+Other modules may also add whole tabs to this screen, after **History**, through the record-tab
 zone `organization.detail.tabs`, which hands a contribution `{ organizationId, saveSession }`: a
 contributed tab either saves its own data at once or joins the screen's one Save. This module
 names no contributor. The *Admin record tabs* guide, in the Architecture section of this documentation, explains how.
@@ -2106,6 +2113,34 @@ screen reader hears "unsaved changes" with the tab's name.
 organization pending verification, **Block** for an active one, **Unblock** for a blocked one, and
 none for a rejected one. A pending organization whose registry data differs from what was
 submitted shows a notice; **Open VAT validation** opens the Tax tab at the VAT validation.
+
+### The change history {#change-history}
+
+The **History** tab lists what was done to the organization, newest first: the action, who did it
+and when. A history reaches back 499 entries; when earlier ones exist, the tab says so.
+
+For these fields it shows the value before and the value after: the name, the tax ID, the VAT
+status, the order-confirmation recipients, the fulfilment strategy with its warehouse order, and
+the custom fields. This holds for every write, one made by an integration or by the buyer included.
+Other changes are named without values:
+
+- the legal name, the registered address and the customer group are named only;
+- a custom field of the *page builder* type is named only;
+- a change recorded before 0.119.0 names the fields that changed, because their values were not kept;
+- creating an organization shows no values: they are on the page until something changes them.
+
+A text longer than 500 characters is stored shortened, a list up to 50 items, and the tab says
+*(shortened)*. If two values differ only after that point, the field is named without values.
+
+Custom fields need `custom_fields:read`. Without it the history shows neither their values nor
+their names. The values are never in the platform audit log, its export or the webhooks: they are
+rows of `organization_value_changes`, which only this history reads.
+
+The rows are kept as long as the organization's audit entries, which the platform does not delete.
+**Anonymising a private customer's organization deletes its rows**, in the same transaction. So
+does converting it to a company: the history then says that it was converted and when, and holds
+nothing of the private person. In a merge, what the remaining organization takes over is a row of
+its own; the merged one keeps its rows, and its archived page shows its history, read only.
 
 ## One Save on the organization screen
 
@@ -2335,6 +2370,8 @@ never a custom role's name or description.
 - **`organization.admin_patch`**, **`organization.set_custom_field_values`**,
   **`organization.convert_to_company`** — the codes before and after and the
   names of what changed.
+- An entry whose values the history keeps carries `valueChangeId`, the id of their row. It says
+  nothing without that row (see *The change history*).
 - **`organization.update`** (`organizationCommandPort.update`) — the VAT status
   before and after and the names of the fields that changed.
 - **`organization.delete`** — the status, VAT status, whether it is personal,

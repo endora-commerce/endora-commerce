@@ -33,6 +33,7 @@ type Row = Record<string, unknown> & { id: string };
 class MemoryEm {
   readonly tables = new Map<string, Row[]>([
     ['Organization', []],
+    ['OrganizationValueChange', []],
     ['SalesChannel', [{ id: CHANNEL_A }, { id: CHANNEL_B }]],
   ]);
   flushes = 0;
@@ -60,6 +61,8 @@ class MemoryEm {
   async find(entity: { name: string }, where: Record<string, unknown>): Promise<Row[]> {
     return this.#rows(entity).filter((row) => this.#matches(row, where));
   }
+
+  persist(): void {}
 
   create(entity: { name: string }, data: Record<string, unknown>): Row {
     const row: Row = {
@@ -321,6 +324,7 @@ describe('organizationCommandPort — update', () => {
     expect(ran[0]!.outcome.after).toEqual({
       vatStatus: 'vat_exempt',
       changedFields: ['legalName', 'name', 'orderConfirmationEmails', 'registeredAddress', 'vatStatus'],
+      valueChangeId: expect.any(String),
     });
   });
 

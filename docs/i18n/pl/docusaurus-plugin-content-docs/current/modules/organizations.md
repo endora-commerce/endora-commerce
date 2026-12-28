@@ -57,6 +57,7 @@ wymagają `customers:manage`, chyba że wiersz podaje inny kod.
 | `GET /api/v1/admin/organizations/:id` | administrator | Organizacja z listą członków (`updatedAt`, członkowie z `lastLoginAt` i `organizationRole`; `predefinedRoles` podaje role Administrator i Członek) |
 | `PATCH /api/v1/admin/organizations/:id` | administrator | Zmiana nazwy, `vatStatus`, `orderConfirmationEmails` lub `fulfilmentStrategy` (z `fulfilmentStrategyWarehouseOrder`) i scalenie wartości pól niestandardowych (`customFieldValues`); opcjonalne `expectedUpdatedAt` → `409 VERSION_CONFLICT`, gdy dane są nieaktualne. **`status` jest odrzucany** odpowiedzią `400 VALIDATION_ERROR` przy `status` i nic z żądania nie zostaje zapisane: status zmienia się wyłącznie przez `POST …/approve`, `…/reject`, `…/block` i `…/unblock`. Jeden wpis audytu, `organization.admin_patch`, zapisywany razem ze zmianą: kody statusu (jako kontekst; PATCH nigdy go nie zmienia), statusu VAT i strategii realizacji przed zmianą i po niej oraz nazwy zmienionych pól (`changedFields`) i pól niestandardowych (`changedCustomFields`) — nigdy nazwa, adresy e-mail do potwierdzeń zamówień ani wartość pola niestandardowego |
 | `DELETE /api/v1/admin/organizations/:id` | administrator (`customers:manage`) | Usunięcie miękkie (`204`); odrzucane z `409 ORGANIZATION_HAS_CHILDREN`, dopóki organizacja ma organizację podrzędną (zob. *Hierarchia organizacji*) |
+| `GET /api/v1/admin/organizations/:id/history` | administrator (`customers:read` lub `customers:manage`) | Historia zmian organizacji, od najnowszych (`?limit&cursor`), z wartościami (zob. *Historia zmian* niżej). `404 NOT_FOUND` poza zasięgiem przedstawiciela handlowego, tak jak dla organizacji, która nie istnieje; dla scalonej odpowiada |
 | `GET /api/v1/admin/organizations/:id/addresses` | administrator | Książka adresowa organizacji |
 | `POST /api/v1/admin/organizations/:id/addresses` · `PATCH/DELETE .../:addressId` | administrator (`customers:manage`) | Dodanie, zmiana lub usunięcie adresu (zobacz *Edycja adresów w panelu administracyjnym* w dokumentacji adresów) |
 | `POST /api/v1/admin/organizations/:id/members/invite` | administrator | Zaproszenie e-mailem (`{ email, roleId? }`, domyślnie rola Członek; z poziomu platformy) |
@@ -93,9 +94,11 @@ konsoli.
 
 `Organization`, `OrganizationInvitation`, `EmailVerificationToken`, jednowierszowa
 `OrganizationTaxIdPolicy` (tabela `organization_tax_id_policy`), w której zapisany jest zakres
-unikalności NIP instalacji, oraz `OrganizationModerationEvaluation` (tabela
+unikalności NIP instalacji, `OrganizationModerationEvaluation` (tabela
 `organization_moderation_evaluations`): jeden wiersz na każdą zastosowaną ocenę polityki moderacji,
-same kody i identyfikatory (zob. *Polityka moderacji* niżej). Organizacja firmowa zawsze ma NIP, a osobista nigdy; to, gdzie ten sam
+same kody i identyfikatory (zob. *Polityka moderacji* niżej), oraz `OrganizationValueChange` (tabela
+`organization_value_changes`): wartości przed zmianą i po niej, dla własnej historii organizacji
+(zob. *Historia zmian* niżej). Organizacja firmowa zawsze ma NIP, a osobista nigdy; to, gdzie ten sam
 NIP może się powtórzyć, rozstrzyga zakres unikalności NIP, a egzekwuje baza danych (zob. *Numery
 podatkowe* niżej).
 
@@ -1386,6 +1389,9 @@ edycji.
 - `20261224T230137_organizations_registered_sales_channel.ts` — dodaje kolumnę
   `organizations.registered_sales_channel_id`: kanał, na którym firma się zarejestrowała. Istniejące
   firmy mają w niej `null`.
+- `20261228T055245_organizations_value_changes.ts` — tworzy `organization_value_changes`: wartości
+  przed zmianą i po niej (zob. *Historia zmian*). Żadne dane nie są migrowane: wcześniejsze zmiany
+  mają nadal tylko nazwy pól.
 
 ### Organizacje osobiste (B2C)
 
@@ -1971,7 +1977,7 @@ Nadal jest wykonywany, przed krokami, a połączony przez niego koszyk nie jest
 ## Ekran organizacji
 
 Ekran organizacji (`/organizations/:id`) to jedna karta z zakładkami. Pasek adresu zapamiętuje
-otwartą zakładkę (`?tab=members`, `commerce`, `tax`, `sales`), więc link może otworzyć ją od razu.
+otwartą zakładkę (`?tab=members`, `commerce`, `tax`, `sales`, `history`), więc link może otworzyć ją od razu.
 
 | Zakładka | Co zawiera |
 | --- | --- |
@@ -1980,6 +1986,7 @@ otwartą zakładkę (`?tab=members`, `commerce`, `tax`, `sales`), więc link mo�
 | **Handel** | Kanały sprzedaży, e-maile z potwierdzeniem zamówienia, ograniczenia, strategię realizacji, obowiązujące cenniki oraz panele dodawane przez inne moduły (tryb wyświetlania cen, domyślne ustawienia zamówień, płatników, negocjację cen) |
 | **Podatki** | Numer podatkowy i status VAT z **Zmień numer podatkowy**, **Zmień status VAT…** albo, dla organizacji osobistej, **Zamień na firmę**; dalej weryfikację VAT |
 | **Sprzedaż** | Opiekunów handlowych (z `organizations:assign-sales-rep`), a po nich panele dodawane przez inne moduły o sprzedaży tej organizacji (szanse sprzedaży CRM, projekty). Widoczna tylko wtedy, gdy jest w niej któraś z tych części |
+| **Historia** | Co zmieniono, kto i kiedy, z wartościami przed zmianą i po niej (zob. *Historia zmian* niżej) |
 
 Dla autorów modułów: panele zakładki Handel to strefa panelu administracyjnego
 `organization.detail.after`, a zakładki Sprzedaż — `organization.detail.sales`, która przekazuje
@@ -1993,7 +2000,7 @@ status organizacji, więc panel może pokazywać się tylko wtedy, gdy organizac
 dołącza przez `saveSession` do jednego przycisku Zapisz ekranu, a jego niezapisane zmiany oznaczają
 zakładkę Przegląd. Bez żadnego wkładu zakładka wygląda tak samo jak bez tej strefy.
 
-Inne moduły mogą też dodawać do tego ekranu całe karty, po **Sprzedaży**, przez strefę zakładek
+Inne moduły mogą też dodawać do tego ekranu całe karty, po **Historii**, przez strefę zakładek
 rekordu `organization.detail.tabs`, która przekazuje wkładowi `{ organizationId, saveSession }`:
 dodana karta albo od razu zapisuje własne dane, albo dołącza do jednego przycisku Zapisz ekranu.
 Ten moduł nie wymienia żadnego wkładu. Jak to zrobić, wyjaśnia przewodnik *Zakładki rekordów w panelu* w części Architektura tej dokumentacji.
@@ -2005,6 +2012,34 @@ kropkę, a czytnik ekranu słyszy przy jej nazwie „niezapisane zmiany”.
 organizacji oczekującej na weryfikację, **Zablokuj** dla aktywnej, **Odblokuj** dla zablokowanej i
 żadnego dla odrzuconej. Oczekująca organizacja, której dane w rejestrze różnią się od podanych,
 pokazuje komunikat; **Otwórz weryfikację VAT** otwiera zakładkę Podatki przy weryfikacji VAT.
+
+### Historia zmian {#change-history}
+
+Zakładka **Historia** pokazuje, co zrobiono z organizacją, od najnowszych: działanie, kto je
+wykonał i kiedy. Historia sięga 499 wpisów wstecz; jeśli są wcześniejsze, zakładka o tym mówi.
+
+Wartość przed zmianą i po niej pokazuje dla tych pól: nazwa, numer podatkowy, status VAT, odbiorcy
+potwierdzeń zamówień, strategia realizacji z kolejnością magazynów oraz pola własne. Dotyczy to
+każdego zapisu, także wykonanego przez integrację albo przez kupującego. Inne zmiany są tylko nazwane:
+
+- nazwa prawna, adres rejestrowy i grupa klientów — tylko nazwa pola;
+- pole własne typu *page builder* — tylko nazwa pola;
+- zmiana zapisana przed wersją 0.119.0 podaje nazwy zmienionych pól, bo ich wartości nie zachowano;
+- utworzenie organizacji nie pokazuje wartości: są na stronie, dopóki ktoś ich nie zmieni.
+
+Tekst dłuższy niż 500 znaków jest zapisywany w skróconej postaci, a lista do 50 pozycji; zakładka
+podaje wtedy *(skrócone)*. Jeśli dwie wartości różnią się dopiero dalej, pole jest tylko nazwane.
+
+Pola własne wymagają `custom_fields:read`. Bez tego uprawnienia historia nie pokazuje ani ich
+wartości, ani nazw. Wartości nigdy nie trafiają do dziennika audytu platformy, jego eksportu ani do
+webhooków: są wierszami `organization_value_changes`, które czyta tylko ta historia.
+
+Wiersze są przechowywane tak długo jak wpisy audytu organizacji, których platforma nie usuwa.
+**Anonimizacja organizacji klienta prywatnego usuwa jej wiersze** w tej samej transakcji. Tak samo
+działa zamiana na firmę: historia podaje wtedy, że organizację zamieniono i kiedy, i nie zawiera
+niczego o osobie prywatnej. Przy scaleniu to, co przejmuje pozostająca organizacja, jest jej
+własnym wierszem; scalona zachowuje swoje wiersze, a jej zarchiwizowana strona pokazuje historię
+tylko do odczytu.
 
 ## Jeden przycisk Zapisz na ekranie organizacji
 
@@ -2242,6 +2277,8 @@ zaproszonej osoby; nigdy nazwy ani opisu roli niestandardowej.
 - **`organization.admin_patch`**, **`organization.set_custom_field_values`**,
   **`organization.convert_to_company`** — kody przed zmianą i po niej oraz
   nazwy tego, co się zmieniło.
+- Wpis, którego wartości przechowuje historia, zawiera `valueChangeId`: identyfikator ich wiersza.
+  Bez tego wiersza nic nie mówi (zob. *Historia zmian*).
 - **`organization.update`** (`organizationCommandPort.update`) — status VAT przed
   zmianą i po niej oraz nazwy pól, które się zmieniły.
 - **`organization.delete`** — status, status VAT, informacja, czy to

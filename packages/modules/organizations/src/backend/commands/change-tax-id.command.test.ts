@@ -45,9 +45,12 @@ function company(over: Partial<FakeOrg> = {}): FakeOrg {
   };
 }
 
+const VALUE_CHANGE = '00000000-0000-4000-8000-000000001031';
+
 function context(org: FakeOrg | null, options: { held?: boolean; flushError?: unknown } = {}) {
   const statements: string[] = [];
   let flushed = 0;
+  const stored: Array<Record<string, unknown>> = [];
   const em = {
     execute: async (sql: string) => {
       statements.push(sql);
@@ -57,6 +60,9 @@ function context(org: FakeOrg | null, options: { held?: boolean; flushError?: un
       return [];
     },
     findOne: async () => org,
+    // Issue #1031 — the row of the changed values.
+    create: (_entity: unknown, data: Record<string, unknown>) => ({ id: VALUE_CHANGE, ...data }),
+    persist: (row: Record<string, unknown>) => void stored.push(row),
     flush: async () => {
       flushed += 1;
       if (options.flushError) throw options.flushError;
@@ -66,7 +72,7 @@ function context(org: FakeOrg | null, options: { held?: boolean; flushError?: un
     em,
     actor: { actorAdminUserId: 'admin-1', impersonatedCustomerAccountId: null, kind: 'admin' },
   } as unknown as CommandContext;
-  return { ctx, statements, flushed: () => flushed };
+  return { ctx, statements, stored, flushed: () => flushed };
 }
 
 describe('organization.tax_id.change', () => {
@@ -77,7 +83,7 @@ describe('organization.tax_id.change', () => {
 
   it('changes the tax ID in place, resets the VAT validation and audits names only', async () => {
     const org = company();
-    const { ctx, statements, flushed } = context(org);
+    const { ctx, statements, stored, flushed } = context(org);
     const command = makeChangeTaxIdCommand({ organizationId: ORG_ID, input: { taxId: 'pl 526-000-00-05' } });
 
     const outcome = await command.run(ctx);
@@ -91,7 +97,11 @@ describe('organization.tax_id.change', () => {
     expect(outcome.skipAudit).toBeUndefined();
     expect(outcome.result).toEqual({ organization: org, changed: true });
     expect(outcome.before).toBeNull();
-    expect(outcome.after).toEqual({ changedFields: ['taxId'], vatStatusReset: true, taxIdScope: 'global' });
+    expect(outcome.after).toEqual({ changedFields: ['taxId'], vatStatusReset: true, taxIdScope: 'global', valueChangeId: VALUE_CHANGE });
+    // Issue #1031 — the values are the module's own row, which the entry points at.
+    expect(stored).toEqual([
+      { id: VALUE_CHANGE, organizationId: ORG_ID, before: { taxId: 'PL5260250995' }, after: { taxId: 'PL5260000005' } },
+    ]);
     expect(JSON.stringify([outcome.before, outcome.after])).not.toMatch(/PL5260250995|PL5260000005|5260000005/);
     // `audit-state.md` §6 — the recorded keys are the module's allowlist.
     for (const key of Object.keys(outcome.after ?? {})) expect(ORGANIZATION_AUDIT_KEYS.has(key), key).toBe(true);

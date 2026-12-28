@@ -2,7 +2,6 @@ import { isDeepStrictEqual } from 'node:util';
 import { OptimisticLockError } from '@mikro-orm/core';
 import {
   ERROR_CODES,
-  isUuidShape,
   type DictionaryWriteMode,
   type OrganizationUpdateHookData,
   type OrganizationWriteUpdatePatch,
@@ -11,6 +10,8 @@ import type { Command } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { Organization } from '../entities/organization.entity.js';
 import { changedKeys } from '../services/organization-audit-state.js';
+import { organizationValues, recordOrganizationValueChange } from '../services/organization-value-store.js';
+import { lockLiveOrganization } from './set-custom-field-values.command.js';
 import { toOrganizationRecord } from '../services/organization-details-port.js';
 
 /** The fields `organization.update` may change, compared to name what changed — never recorded themselves. */
@@ -106,13 +107,7 @@ export function makeUpdateOrganizationCommand(
       changedCustomFields: [],
     }),
     run: async ({ em }) => {
-      if (!isUuidShape(input.organizationId)) {
-        throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Organization not found.');
-      }
-      const org = await em.findOne(Organization, { id: input.organizationId, deletedAt: null });
-      if (!org) {
-        throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Organization not found.');
-      }
+      const org = await lockLiveOrganization(em, input.organizationId);
       if (input.expectedVersion !== undefined && org.version !== input.expectedVersion) {
         throw versionConflict(org.version);
       }
@@ -127,6 +122,7 @@ export function makeUpdateOrganizationCommand(
       }
 
       const before = identityOf(org);
+      const valuesBefore = organizationValues(org);
       const after: OrganizationIdentityState = {
         name: patch.name ?? before.name,
         legalName: patch.legalName !== undefined ? patch.legalName : before.legalName,
@@ -160,6 +156,7 @@ export function makeUpdateOrganizationCommand(
       if (!isDeepStrictEqual(after.orderConfirmationEmails, before.orderConfirmationEmails)) {
         org.orderConfirmationEmails = after.orderConfirmationEmails;
       }
+      const stored = recordOrganizationValueChange(em, org.id, valuesBefore, organizationValues(org));
       try {
         await em.flush();
       } catch (err) {
@@ -170,7 +167,7 @@ export function makeUpdateOrganizationCommand(
       return {
         result: org,
         before: { vatStatus: before.vatStatus },
-        after: { vatStatus: org.vatStatus, changedFields },
+        after: { vatStatus: org.vatStatus, changedFields, ...stored },
       };
     },
   };

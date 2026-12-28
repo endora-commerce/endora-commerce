@@ -120,6 +120,7 @@ import { OrganizationMergeHost } from './merge/organization-merge-host.js';
 import { OrganizationMergeService } from './merge/organization-merge-service.js';
 import { createOrganizationMergeNotifier } from './merge/organization-merge-notifier.js';
 import { adminDisplayNames, organizationNames } from './merge/organization-merge-names.js';
+import { registerOrganizationHistoryRoutes } from './routes.history.js';
 import { registerOrganizationMergeRoutes } from './routes.merge.js';
 import { probeTaxIdScope } from './services/tax-id-scope-probe.js';
 import { OrganizationInheritanceService } from './services/organization-inheritance-service.js';
@@ -242,6 +243,7 @@ import { OrganizationTaxIdValidation } from './entities/organization-tax-id-vali
 import { OrganizationJoinRequest } from './entities/organization-join-request.entity.js';
 import { joinRequestRoutingReads, registerJoinRequests, type JoinRequestsComposition } from './join-requests.js';
 import { OrganizationModerationEvaluation } from './entities/organization-moderation-evaluation.entity.js';
+import { OrganizationValueChange } from './entities/organization-value-change.entity.js';
 import { OrganizationTaxIdPolicy } from './entities/organization-tax-id-policy.entity.js';
 import { OrganizationWarehouseLink } from './entities/organization-warehouse-link.entity.js';
 
@@ -1305,6 +1307,18 @@ export function registerModule(ctx: ModuleContext): void {
       },
     });
   });
+  // Issue #1031 — the Organization's own change history: the platform's audit
+  // log for what happened, this module's value store for the values.
+  ctx.routes(async (app) => {
+    await registerOrganizationHistoryRoutes(app, {
+      emFactory: cradle().emFactory,
+      requireAdminAny: deferRequireAdminAny(() => cradle().requireAdminAny),
+      salesRepScope: lazyPort<SalesRepAssignmentPort>(ctx, 'organizationSalesRepScopePort'),
+      auditLog: cradle().auditLogService,
+      adminUsers: lazyPort<AdminUserReadPort>(ctx, 'adminUserReadPort'),
+      permissions: lazyPort<PermissionReadPort>(ctx, 'permissionService'),
+    });
+  });
   /**
    * `organization.merged.v1` offered for outbound webhook delivery — the first
    * Organization webhook type (`contracts/events-and-webhooks.md` §2). A push
@@ -1989,6 +2003,8 @@ export const entities = [
   OrganizationJoinRequest,
   // `specs/188-policy-points/` WP-B — one row per applied moderation evaluation.
   OrganizationModerationEvaluation,
+  // Issue #1031 — the values one write changed, for the Organization's own history.
+  OrganizationValueChange,
 ];
 
 /**

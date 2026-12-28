@@ -50,12 +50,17 @@ function personalOrganization(over: Partial<Organization> = {}): Organization {
 function harness(org: Organization | null, options: { failAudit?: boolean } = {}) {
   const audits: Array<Record<string, unknown>> = [];
   let flushes = 0;
+  const statements: Array<{ sql: string; params: unknown[]; flushes: number }> = [];
   const em = {
     async findOne(_entity: unknown, where: { id: string }) {
       return org !== null && where.id === org.id ? org : null;
     },
     async flush() {
       flushes += 1;
+    },
+    async execute(sql: string, params: unknown[]) {
+      statements.push({ sql, params, flushes });
+      return [];
     },
     async transactional<T>(cb: (em: EntityManager) => Promise<T>): Promise<T> {
       return cb(em as unknown as EntityManager);
@@ -70,13 +75,21 @@ function harness(org: Organization | null, options: { failAudit?: boolean } = {}
     },
   } as unknown as AuditPort;
   const bus = new CommandBus(orm, audit, new EventBus<Record<string, EventBase>>(), { erasureGrants: GRANTS.registry });
-  return { audits, bus, flushes: () => flushes };
+  return { audits, bus, statements, flushes: () => flushes };
 }
 
 const asSweep = <T>(fn: () => Promise<T>): Promise<T> =>
   withSystemScope('organizations unit test: the retention sweep’s organisation scrub', fn);
 
 describe('organization.anonymized, the personal-organisation erasure (#2039, T134)', () => {
+  it('deletes the past values the history kept, once the flush holds the row (#1031)', async () => {
+    const { bus, statements } = harness(personalOrganization());
+    await asSweep(() => bus.run(scrub()));
+    expect(statements).toEqual([
+      { sql: 'delete from "organization_value_changes" where "organization_id" = ?', params: [ORG], flushes: 1 },
+    ]);
+  });
+
   it('is the scrub’s own action and record, as the hand-written entry was', () => {
     const command = makeAnonymizePersonalOrganizationCommand({ organizationId: ORG });
     expect(command.action).toBe('organization.anonymized');
