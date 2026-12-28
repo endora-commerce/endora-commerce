@@ -5136,6 +5136,15 @@
         }
       }
     },
+    "/api/v1/admin/newsletter/campaigns/audience-estimate": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/newsletter/campaigns/{id}": {
       "get": {
         "responses": {

@@ -315,13 +315,42 @@ export const campaignStatsSchema = z.object({
 });
 export type CampaignStats = z.infer<typeof campaignStatsSchema>;
 
+/** Subscribers in the chosen audience who do not get the campaign; each is counted once, under the first reason that applies. */
+export const campaignAudienceLeftOutSchema = z.object({
+  /** Marketing consents given only in other sales channels than the campaign's (the default one when it has none); counted with the filter off too. */
+  otherChannel: z.number().int(),
+  /** A marketing consent, but no record of the sales channel it was given in; `0` while the channel filter is off. */
+  channelUnknown: z.number().int(),
+  /** No active marketing consent is recorded; `0` while the channel filter is off. */
+  consentMissing: z.number().int(),
+  /** No language; `0` while the language filter is off. */
+  languageUnknown: z.number().int(),
+});
+export type CampaignAudienceLeftOut = z.infer<typeof campaignAudienceLeftOutSchema>;
+
+/**
+ * Why a campaign was not sent, or not to everybody, apart from failures of
+ * single e-mails: its sales channel was deleted or switched off by the time it
+ * was due, or it could not be queued within a day of it. A campaign that found
+ * nobody in its audience by then ends `sent`, and carries `audience_empty`.
+ */
+export const campaignFailureReasonSchema = z.enum(['channel_unavailable', 'too_late', 'audience_empty']);
+export type CampaignFailureReason = z.infer<typeof campaignFailureReasonSchema>;
+
 export const campaignDetailSchema = campaignSummarySchema.extend({
   content: puckDataTreeSchema,
   salesChannelId: z.string().uuid().nullable(),
   language: z.string(),
   targetTagIds: z.array(z.string().uuid()),
+  /** Only subscribers with an active marketing consent given in `salesChannelId`. */
+  audienceByChannel: z.boolean(),
+  /** Only subscribers whose own language is `language`. */
+  audienceByLanguage: z.boolean(),
   trackingEnabled: z.boolean(),
   audienceEstimate: z.number().int().nullable(),
+  /** `null` when `audienceEstimate` is. */
+  audienceLeftOut: campaignAudienceLeftOutSchema.nullable(),
+  failureReason: campaignFailureReasonSchema.nullable(),
   stats: campaignStatsSchema.nullable(),
   version: z.number().int(),
   updatedAt: z.string().datetime(),
@@ -336,14 +365,39 @@ export const createCampaignRequestSchema = z.object({
   content: puckDataTreeSchema,
   targetType: campaignTargetTypeSchema,
   targetTagIds: z.array(z.string().uuid()).optional(),
+  /** Needs `salesChannelId`. */
+  audienceByChannel: z.boolean().optional(),
+  audienceByLanguage: z.boolean().optional(),
   trackingEnabled: z.boolean().optional(),
 });
 export type CreateCampaignRequest = z.infer<typeof createCampaignRequestSchema>;
 
 export const updateCampaignRequestSchema = createCampaignRequestSchema.partial().extend({
+  /** `null` takes the sales channel off the campaign. */
+  salesChannelId: z.string().uuid().nullable().optional(),
   expectedVersion: z.number().int(),
 });
 export type UpdateCampaignRequest = z.infer<typeof updateCampaignRequestSchema>;
+
+/** The audience of a campaign as the editor holds it, saved or not. */
+export const estimateCampaignAudienceRequestSchema = z.object({
+  targetType: campaignTargetTypeSchema,
+  targetTagIds: z.array(z.string().uuid()).optional(),
+  /** The members of the manual group, for `targetType: 'group'`. */
+  subscriberIds: z.array(z.string().uuid()).optional(),
+  salesChannelId: z.string().uuid().nullable().optional(),
+  language: z.string().min(2).max(12),
+  audienceByChannel: z.boolean().optional(),
+  audienceByLanguage: z.boolean().optional(),
+});
+export type EstimateCampaignAudienceRequest = z.infer<typeof estimateCampaignAudienceRequestSchema>;
+
+/** Who a send would reach now. */
+export const campaignAudienceEstimateSchema = z.object({
+  count: z.number().int(),
+  leftOut: campaignAudienceLeftOutSchema,
+});
+export type CampaignAudienceEstimate = z.infer<typeof campaignAudienceEstimateSchema>;
 
 export const setCampaignGroupRequestSchema = z.object({
   subscriberIds: z.array(z.string().uuid()),
