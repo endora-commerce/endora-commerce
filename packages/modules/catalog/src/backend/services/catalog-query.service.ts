@@ -44,7 +44,9 @@ import {
   type EffectiveValueScope,
   type SqlExpression,
 } from './effective-value.sql.js';
+import { gatheredProductsCondition } from './gathered-products.sql.js';
 import { nameOrderedPageSql, type NameOrderedRow } from './name-ordered-page.sql.js';
+import { textSearchPageCondition } from './text-search-page.sql.js';
 import {
   availableAmong,
   globalScopeFields,
@@ -635,15 +637,24 @@ export type ResolveSeoProductMeta = (input: {
 }) => Promise<SeoProductMetaValues | null>;
 
 /**
- * `specs/221-numbered-pagination/` FR-050 — the statement time limit of a numbered page read and of
- * the product count. A page read that reaches it fails as any failed listing read does; a count
- * answers `null`.
+ * `specs/221-numbered-pagination/` FR-050 — the statement time limit of a numbered page read, of a
+ * listing with a text search (issue #3552), of the filter counts and of the product count. A page read or the filter
+ * counts that reach it are refused, `503 CATALOG_LISTING_TIMED_OUT`; a product count answers `null`.
  */
 export const LISTING_STATEMENT_TIME_LIMIT = '5s';
+
+/** `Retry-After` of a listing that reached its time limit: long enough that callers do not pile up on a slow database. */
+const LISTING_RETRY_AFTER_SECONDS = 10;
 
 /** PostgreSQL's `query_canceled`, which a reached `statement_timeout` raises; MikroORM copies `code` onto its exception. */
 const isStatementTimeout = (error: unknown): boolean =>
   typeof error === 'object' && error !== null && (error as { code?: unknown }).code === '57014';
+
+/** `changedSince` for a statement that finds its products by itself; the listing's `where` states it too. */
+const changedSinceCondition = ({ changedSince }: ListProductsParams): ListingCondition[] =>
+  changedSince
+    ? [{ sql: (alias) => `${alias}.updated_at > ?::timestamptz`, params: [new Date(changedSince).toISOString()] }]
+    : [];
 
 export interface ListResult<T> {
   data: T[];
@@ -1287,6 +1298,39 @@ export class CatalogQueryService {
         ? await this.#nameOrderedPage(em, params, ctx, narrowing, filters, decodedCursor)
         : null;
 
+    // A text search inside a category, in the default order, finds its page's products first (issue
+    // #3552). Over a whole channel it does not: the statement below walks the products newest first
+    // and stops once the page is full, where finding every match first reads the names of the whole
+    // catalogue. Of 300 000 products, 43 ms against 1 009 ms for the text "a".
+    const [availability, ...narrowed] = narrowing;
+    const searched = Boolean(params.q) && !keyset.byName && pageInfo === undefined;
+    const found =
+      searched && categoryIds !== null
+        ? textSearchPageCondition({
+            availability,
+            narrowing: [...narrowed, ...changedSinceCondition(params)],
+            filters: filters.conditions,
+            ...(decodedCursor !== null && 'createdAt' in decodedCursor
+              ? { after: { createdAt: new Date(decodedCursor.createdAt).toISOString(), id: decodedCursor.id } }
+              : {}),
+            limit: params.limit + 1,
+          })
+        : null;
+
+    /** The listing's own walk, which stops at the page's last row. */
+    const walked = (tx: EntityManager) =>
+      tx.find(
+        Product,
+        {
+          $and: [
+            where,
+            ...(decodedCursor ? [keyset.after(decodedCursor)] : []),
+            ...[...narrowing, ...filters.conditions].map((c) => ({ [raw(c.sql, c.params)]: [] })),
+          ],
+        },
+        { limit: params.limit + 1, orderBy: keyset.orderBy() },
+      );
+
     // Over-fetch by one to detect hasMore — one more **matching** row, which is
     // what makes `hasMore` a statement about the listing rather than about the
     // table.
@@ -1300,25 +1344,26 @@ export class CatalogQueryService {
     // early return, nothing that can throw.
     //
     // A numbered page (`specs/221-numbered-pagination/`) is the same statement with an offset, under
-    // the listing's statement time limit (FR-050): one that reaches it fails the request as any
-    // failed listing read does. The availability condition stays in its row-by-row form — the
-    // statement stops at `limit + 1` rows, which is what that form is for (issue #2845).
+    // the listing's statement time limit (FR-050): one that reaches it is refused with `503
+    // CATALOG_LISTING_TIMED_OUT`. The availability condition stays in its row-by-row form — the
+    // statement stops at `limit + 1` rows, which is what that form is for (issue #2845). A text
+    // search is under the same limit: it reads every product it may match, and it is asked of the
+    // database by every visitor at once when the search index is down (issue #3552).
     const products =
       named !== null
         ? named.products
-        : pageInfo === undefined
-        ? await em.find(
-            Product,
-            {
-              $and: [
-                where,
-                ...(decodedCursor ? [keyset.after(decodedCursor)] : []),
-                ...[...narrowing, ...filters.conditions].map((c) => ({ [raw(c.sql, c.params)]: [] })),
-              ],
-            },
-            { limit: params.limit + 1, orderBy: keyset.orderBy() },
+        : found !== null
+        ? await this.#listingRead(em, (tx) =>
+            tx.find(
+              Product,
+              { $and: [where, { [raw(found.sql, found.params)]: [] }] },
+              { limit: params.limit + 1, orderBy: keyset.orderBy() },
+            ),
+            { compile: false },
           )
-        : await this.#underListingTimeLimit(em, (tx) =>
+        : pageInfo === undefined
+        ? await (searched ? this.#listingRead(em, walked, { compile: false }) : walked(em))
+        : await this.#listingRead(em, (tx) =>
             tx.find(
               Product,
               { $and: [where, ...[...narrowing, ...filters.conditions].map((c) => ({ [raw(c.sql, c.params)]: [] }))] },
@@ -3160,6 +3205,7 @@ export class CatalogQueryService {
     this.#assertFilterable(Object.keys(selected), attrs);
     const effective = this.#overrideContext(channel, ctx.preferredLanguage);
     const matched: ListingCondition[] = [];
+    let searched = false;
     if (narrowing.ids !== undefined) {
       const ids = [...narrowing.ids];
       matched.push(
@@ -3170,6 +3216,7 @@ export class CatalogQueryService {
     }
     if (narrowing.q !== undefined && narrowing.q.trim().length > 0) {
       matched.push(await this.#textSearchCondition(narrowing.q, ctx, effective));
+      searched = true;
     }
     if (narrowing.minPrice !== undefined || narrowing.maxPrice !== undefined) {
       ctx = await this.#refusePriceControlsWherePricesHidden(ctx);
@@ -3201,10 +3248,21 @@ export class CatalogQueryService {
     // counted products is omitted (an option facet with no hit, a range with no
     // min/max), unless something in it is selected (issue #1380). No product facet
     // at all when the category names nothing.
+    // The products of a text search are found first (issue #3552): every one is counted, so unlike a
+    // page of the listing there is no last row to stop at.
+    const narrowed: ListingCondition[] = listing === null ? [] : listing.slice(1);
+    if (searched && narrowed.length === 0) narrowed.push(this.#channelProducts(ctx));
     const counted =
       listing === null
         ? new Map<string, FacetResult>()
-        : await this.#countFacets(em, attrs, selected, effective, listing[0], [...listing.slice(1), ...matched]);
+        : await this.#countFacets(
+            em,
+            attrs,
+            selected,
+            effective,
+            listing[0],
+            searched ? [gatheredProductsCondition({ narrowing: narrowed, filters: matched })] : [...narrowed, ...matched],
+          );
     const nonEmpty: FilterDefinition[] = [];
     for (const a of attrs) {
       const facet = counted.get(a.key);
@@ -3270,7 +3328,8 @@ export class CatalogQueryService {
       matches: (value, wanted) => this.#attributeCondition(value, wanted),
     });
     if (statement === null) return new Map();
-    const rows = await em.execute<FacetCountsRow[]>(statement.sql, statement.params);
+    const read = (tx: EntityManager) => tx.execute<FacetCountsRow[]>(statement.sql, statement.params);
+    const rows = await this.#listingRead(em, read, { compile: false });
     return facetResults(attributes, statement.tally(rows), selected);
   }
 
@@ -3373,20 +3432,49 @@ export class CatalogQueryService {
   }
 
   /**
+   * {@link #underListingTimeLimit} for a read the caller waits for: reaching the limit is the
+   * caller's `503 CATALOG_LISTING_TIMED_OUT`, with `Retry-After` and never kept by a cache.
+   */
+  async #listingRead<T>(em: EntityManager, run: (tx: EntityManager) => Promise<T>, options?: { compile?: boolean }): Promise<T> {
+    try {
+      return await this.#underListingTimeLimit(em, run, options);
+    } catch (error) {
+      if (!isStatementTimeout(error)) throw error;
+      const refusal = new HttpError(503, ERROR_CODES.CATALOG_LISTING_TIMED_OUT, 'The product list took too long to load. Try again in a moment.', undefined, {
+        'Retry-After': String(LISTING_RETRY_AFTER_SECONDS),
+        'Cache-Control': 'private, no-store',
+      });
+      // The error handler logs a 5xx; the cancelled statement goes into that log line with it.
+      throw Object.assign(refusal, { cause: error });
+    }
+  }
+
+  /**
    * `specs/221-numbered-pagination/` FR-050 — `run` inside a transaction of its own (a savepoint
    * inside a caller's) whose statements are bounded by {@link LISTING_STATEMENT_TIME_LIMIT}: the
    * precedent of spec 208's bound in `catalog-admin.service.ts`. `set_config(…, true)` is local to
    * the transaction; the previous value is put back after a success, and a failure rolls the
    * setting back with the transaction.
+   *
+   * `compile: false` keeps Postgres from compiling the statement (JIT). A text search is estimated
+   * far above what it costs once channels have names of their own, and compiling it took 0.6 s of
+   * the 1.1 s a search of 50 000 products needed (issue #3552).
    */
-  async #underListingTimeLimit<T>(em: EntityManager, run: (tx: EntityManager) => Promise<T>): Promise<T> {
+  async #underListingTimeLimit<T>(
+    em: EntityManager,
+    run: (tx: EntityManager) => Promise<T>,
+    { compile = true }: { compile?: boolean } = {},
+  ): Promise<T> {
     return em.transactional(async (tx) => {
-      const [current] = await tx.execute<Array<{ previous: string }>>(
-        `select current_setting('statement_timeout') as "previous"`,
+      const [current] = await tx.execute<Array<{ previous: string; jit: string }>>(
+        `select current_setting('statement_timeout') as "previous", current_setting('jit') as "jit"`,
       );
-      await tx.execute(`select set_config('statement_timeout', ?, true)`, [LISTING_STATEMENT_TIME_LIMIT]);
+      const set = (limit: string, jit: string) =>
+        tx.execute(`select set_config('statement_timeout', ?, true), set_config('jit', ?, true)`, [limit, jit]);
+      const previous = [current?.previous ?? '0', current?.jit ?? 'on'] as const;
+      await set(LISTING_STATEMENT_TIME_LIMIT, compile ? previous[1] : 'off');
       const result = await run(tx);
-      await tx.execute(`select set_config('statement_timeout', ?, true)`, [current?.previous ?? '0']);
+      await set(...previous);
       return result;
     });
   }
@@ -3671,6 +3759,15 @@ export class CatalogQueryService {
   }
 
   /**
+   * The channel's products, for a statement without a category that reads every product its filters
+   * match: they are then asked of these alone, and a small channel does not pay for the catalogue.
+   */
+  #channelProducts(ctx: CatalogQueryContext): ListingCondition {
+    const inChannel = this.#requireChannelMembership().entityIdsInChannelSubquery(ctx.resolvedChannel.id, 'product');
+    return { sql: (alias) => `${alias}.id in (${inChannel.sql})`, params: inChannel.params };
+  }
+
+  /**
    * Issue #2851 — one page in the order of the effective name: `nameOrderedPageSql` names its rows
    * and the products are read by id. `cursor` is what `#keysetFor`'s `of` answers for the last row.
    *
@@ -3685,19 +3782,21 @@ export class CatalogQueryService {
     filters: ListingFilters,
     after: ListingKeysetCursor | null,
   ): Promise<{ products: Product[]; hasMore: boolean; cursor: NameOrderedRow | null }> {
-    if (params.changedSince) {
-      narrowing.push({ sql: (alias) => `${alias}.updated_at > ?::timestamptz`, params: [new Date(params.changedSince).toISOString()] });
-    }
     const statement = nameOrderedPageSql({
       availability,
-      narrowing,
+      narrowing: [
+        ...narrowing,
+        ...(filters.conditions.length > 0 && !params.categorySlug ? [this.#channelProducts(ctx)] : []),
+        ...changedSinceCondition(params),
+      ],
       filters: filters.conditions,
       scope: this.#overrideContext(ctx.resolvedChannel, ctx.preferredLanguage),
       direction: params.sort === '-name' ? 'desc' : 'asc',
       ...(after !== null && 'name' in after ? { after } : {}),
       limit: params.limit + 1,
     });
-    const rows = await em.execute<NameOrderedRow[]>(statement.sql, statement.params);
+    const read = (tx: EntityManager) => tx.execute<NameOrderedRow[]>(statement.sql, statement.params);
+    const rows = params.q ? await this.#listingRead(em, read, { compile: false }) : await read(em);
     const page = rows.slice(0, params.limit);
     const byId =
       page.length === 0

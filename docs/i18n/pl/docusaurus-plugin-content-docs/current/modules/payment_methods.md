@@ -128,8 +128,14 @@ adapter** — nie ma innego warunku. Wbudowane adaptery `bank_transfer`, `pickup
 ### Cykl życia
 
 1. **`storefront_order_created`** — `order-service.placeOrder` tworzy zamówienie w statusie
-   `statusOnPending` metody, dolicza `additionalPrice` do wartości zamówienia, otwiera oczekującą
-   płatność `Payment` i wywołuje `adapter.onStorefrontOrderCreated`.
+   `statusOnPending` metody, dolicza `additionalPrice` do wartości zamówienia, zamyka koszyk, otwiera
+   oczekującą płatność `Payment` i wywołuje `adapter.onStorefrontOrderCreated`. Koszyk jest
+   porównywany i blokowany przed tym wywołaniem, więc zmieniony koszyk nigdy nie dociera do adaptera,
+   a z dwóch zamówień z jednego koszyka dociera najwyżej jedno. Zamówienie **nie jest jeszcze
+   zatwierdzone** w bazie: adapter dostawy, rezerwacja kredytu, proforma, zaczep `beforeCommit` albo
+   samo zatwierdzenie mogą się jeszcze nie udać. Takie zamówienie nigdy nie istniało, a kolejna próba
+   kupującego wywoła adapter ponownie z nowym `orderId`. Na odpowiedź adaptera czeka się przy
+   zablokowanym koszyku, więc wywołanie dostawcy powinno mieć limit czasu.
 2. **`receive_payment`** — `POST /api/v1/payments/receive` odnajduje płatność `Payment` (po
    `paymentId` albo `orderId + externalReference`), zapisuje wynik i przestawia status zamówienia
    przez `statusOnSuccess` / `statusOnFailure`. Działa idempotentnie: ponowny sukces niczego nie

@@ -1,8 +1,7 @@
-import { LockMode } from '@mikro-orm/core';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { Command, CommandContext } from '@endora-commerce/platform/commands';
 import { assertMergeWritable } from '@endora-commerce/platform/tenancy';
-import { Cart } from '../entities/cart.entity.js';
+import { lockCart } from './cart-row-lock.js';
 import { stageCartHistory } from '../services/cart-audit-service.js';
 import type { CARRIED_FROM_ORGANIZATION } from '../services/cart-organization-change.js';
 import type { LINES_RESTORED_FROM_REJECTION } from '../services/cart-previous-rejection.js';
@@ -127,7 +126,7 @@ function makeCartClosedOnOrganizationChangeCommand(input: {
     objectType: 'cart',
     objectId: input.cartId,
     async run({ em }) {
-      const cart = await em.findOne(Cart, { id: input.cartId }, { lockMode: LockMode.PESSIMISTIC_WRITE });
+      const cart = await lockCart(em, { id: input.cartId });
       if (!cart || cart.status !== 'active' || (cart.organizationId ?? null) !== input.organizationId) {
         throw new StaleCartLinePlan();
       }

@@ -985,6 +985,14 @@ export interface UrlAddressSource {
    * channel. Without it, every change event reconciles the whole type.
    */
   changedIds?(event: string, payload: unknown): ChangedAddresses;
+  /**
+   * Optional (T144): whether one of {@link UrlAddressSource.changeEvents} may have changed what
+   * {@link UrlAddressSource.compileAddresses} answers, an address or who may see it. `false` only for
+   * a change the owner knows to be harmless; a change it does not know answers `true`. The rules are
+   * not compiled for an event every source naming it answers `false` for. Without it, every change
+   * event compiles.
+   */
+  mayChangeCompiled?(event: string, payload: unknown): boolean;
   /** `true` ⇒ `url_redirects` records automatic redirects for this type (research R-8). */
   readonly tracksMoves: boolean;
   /** Per id, its addresses and visibility on the channel; an id not on the channel is absent. */
@@ -1056,6 +1064,7 @@ export function parseUrlAddressSource<T extends UrlAddressSource>(source: T): T 
   }
   if (source.labels !== undefined && !isFunction(source.labels)) problems.push('labels (a method when present)');
   if (source.changedIds !== undefined && !isFunction(source.changedIds)) problems.push('changedIds (a method when present)');
+  if (source.mayChangeCompiled !== undefined && !isFunction(source.mayChangeCompiled)) problems.push('mayChangeCompiled (a method when present)');
   if (source.redirectsFormerKeys !== undefined && !isFunction(source.redirectsFormerKeys)) problems.push('redirectsFormerKeys (a method when present)');
   if (source.formerKeyTargets !== undefined && !isFunction(source.formerKeyTargets)) problems.push('formerKeyTargets (a method when present)');
   if (source.tracksMoves) {
