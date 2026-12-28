@@ -54,6 +54,8 @@ const PROBES = [
   // `specs/224-crm-stalled-opportunities/` — the stall job's tick.
   { module: 'crm', file: 'services/opportunity-stall-service.ts', method: 'hasStallWork' },
   { module: 'product_feeds', file: 'services/feed-run-reaper.service.ts', method: 'hasClaimedRuns' },
+  // Issue #439 — and the early runs the same tick starts.
+  { module: 'product_feeds', file: 'services/early-run.service.ts', method: 'hasDueFeeds' },
   { module: 'price_lists', file: 'services/price-list-status-worker.ts', method: 'hasDueTransitions' },
   { module: 'quote_requests', file: 'services/rfq-expiry-worker.ts', method: 'hasExpirable' },
   // `specs/179-rfq-and-customer-notifications/` R-8 — the notification delivery worker's tick.
