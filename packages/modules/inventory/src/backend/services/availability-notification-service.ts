@@ -22,6 +22,7 @@ import type { InventoryTemplateEmailPort } from './low-stock-alert-service.js';
 import { restockDisposition } from './restock-product-state.js';
 import { backInStockNames } from './back-in-stock-names.js';
 import { sendBackInStockEmail } from './back-in-stock-email.js';
+import { countedRows, productStockMode } from './stock-scope.js';
 
 /** The (channel, scope language) a subscription is asked and stamped in (issue #696). */
 interface SubscriptionScope {
@@ -290,14 +291,19 @@ export class AvailabilityNotificationService {
     }
 
     // Cumulative on-hand across every warehouse — the subscribe is gated
-    // platform-wide, not per channel.
+    // platform-wide, not per channel. A variant with its own stock is asked
+    // about alone: another variant in stock does not make this one available
+    // (issue #3558).
     // `em.execute`, not `em.getKnex()`: a knex handle carries no transaction
     // context, so this in-stock gate would answer from outside a transaction the
     // caller holds open while the `em.findOne` below answers from inside it
     // (issue #207).
+    const ownVariantId =
+      input.variantId && (await productStockMode(em, input.productId)) === 'per_variant' ? input.variantId : null;
     const sumRows = (await em.execute(
-      `select sum(on_hand) as on_hand from stock_levels where product_id = ?`,
-      [input.productId],
+      `select sum(on_hand) as on_hand from stock_levels sl
+        where product_id = ? and ${countedRows('sl')}${ownVariantId ? ' and variant_id = ?' : ''}`,
+      [input.productId, ...(ownVariantId ? [ownVariantId] : [])],
     )) as Array<{ on_hand: string | null }>;
     const cumulative = Number(sumRows[0]?.on_hand ?? 0);
     if (cumulative > 0) {

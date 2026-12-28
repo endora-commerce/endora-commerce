@@ -65,6 +65,9 @@ export function warningLabel(
   ) {
     return t('report.warning.urlKeyShadowsRedirect', { row, column, key: warning.key, rules: warning.ruleIds.length });
   }
+  if (warning.kind === 'stock_counted_per_variant' && typeof warning.sku === 'string') {
+    return t('report.warning.stockCountedPerVariant', { sku: warning.sku });
+  }
   // Spec 216 — the products file's own SEO warnings, which no owner port answers (their fields are
   // the centre report's, `importExportImportReportSchema`).
   const fields = warning as unknown as Record<string, unknown>;
@@ -162,7 +165,7 @@ export function rowErrorReason(error: { reason: string; code?: string | undefine
 }
 
 /** What a one-step import's report comes to, for the sentence beside its trigger. */
-export type ImportOutcome = 'imported' | 'partial' | 'empty' | 'rolledBack';
+export type ImportOutcome = 'imported' | 'partial' | 'rowsRefused' | 'empty' | 'rolledBack';
 
 export interface ImportReportCounts {
   imported: number;
@@ -173,12 +176,12 @@ export interface ImportReportCounts {
 
 /**
  * A refused row rolls the whole file back (`BulkImportReport`: `imported` is 0 whenever `errors`
- * is not empty); a refused cell does not — the rest of its row applied, so the import went through
+ * is not empty), except in the stock file, which stores its other rows; a refused cell does not — the rest of its row applied, so the import went through
  * in part. A file that refused nothing and imported nothing held no data row. Warnings refuse
  * nothing, so they do not change the outcome.
  */
 export function importOutcome(report: ImportReportCounts): ImportOutcome {
-  if (report.errors.length > 0) return 'rolledBack';
+  if (report.errors.length > 0) return report.imported > 0 ? 'rowsRefused' : 'rolledBack';
   if ((report.fieldErrors?.length ?? 0) > 0) return 'partial';
   if (report.imported === 0) return 'empty';
   return 'imported';

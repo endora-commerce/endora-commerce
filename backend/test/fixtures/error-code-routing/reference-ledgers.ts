@@ -3652,6 +3652,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'or key. The noun is a category URL key, a `catalog` row; the one raise site is the category ' +
       'key writer.',
   },
+  CATALOG_LISTING_TIMED_OUT: {
+    to: 'catalog',
+    reason:
+      'Minted by issue #3576 for a product listing, or its filter counts, that reached the 5 s ' +
+      'statement time limit; it was `500 INTERNAL`. The noun is the product listing, a `catalog` ' +
+      'read; the one raise site is `CatalogQueryService`.',
+  },
   PRODUCT_URL_KEYS_BUSY: {
     to: 'catalog',
     reason:

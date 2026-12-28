@@ -34,7 +34,7 @@ code they hold.
 | --- | --- | --- | --- | --- | --- |
 | `products` | ✓ | ✓ | `catalog:read` | `catalog:write` | Global, Channel and Channel × language columns; the import needs a profile and applies one product at a time; product `type` is immutable post-create |
 | `categories` | ✓ | ✓ | `catalog:read` | `catalog:write` | Rows matched by `id`, else by `slug`; URL keys per sales channel and language; parents resolved by `parent_slug`; rows must list parents before children |
-| `stock` | ✓ | ✓ | `inventory:read` | `inventory:write` | Operators only edit `on_hand`; reservations are read-only |
+| `stock` | ✓ | ✓ | `inventory:read` | `inventory:write` | Operators only edit `on_hand`; reservations are read-only. A `variant_id` gives that variant its own stock, and the product then counts stock per variant (see *Stock of a product with variants* in the inventory module's documentation); the report names each product this happened to. Every row that can be stored is; a row with an unknown SKU, a wrong `variant_id` or an unreadable quantity is reported and the others stay stored. The export holds the quantities that count: the product's own while its variants share the stock, the variants' once each has its own. The other quantities are left out, not lost |
 | `customers` | ✓ | — | `customers:read` | — | Import is intentionally unsupported — bulk account provisioning needs a password story that doesn't fit a CSV upload |
 | `orders` | ✓ | — | `orders:read` | — | Orders are produced by the checkout flow; importing historical orders would bypass stock, payment, and credit-limit lifecycles |
 | `url-redirects` | ✓ | ✓ | `url_redirects:read` | `url_redirects:write` | Offered while `url_redirects` is on; checked first, and a refused row does not stop the others (below) |
@@ -64,8 +64,11 @@ The import runs inside one transaction. If any single row fails validation, the 
 rolls back and the response lists the errors by row number, the header line being row 1, which
 matches what spreadsheet apps display. This makes re-uploads after a fix deterministic.
 
+The `stock` file is the exception: every row that can be stored is stored, a large file in parts, and the
+response lists the others by row number, so one bad line does not hold up a stock update.
+
 After an import the screen says which of these happened: the file was imported, it was imported
-with warnings, it was imported but some cells were refused, it had no data rows, or it was rolled
+with warnings, it was imported but some rows or cells were refused, it had no data rows, or it was rolled
 back. Below that it lists the refused rows, the refused cells (`fieldErrors`) and the warnings, each
 with the same row number. A refused cell, such as a category URL key another category holds, leaves
 the rest of its row imported. A warning, such as a URL key that is also the old address of a URL
