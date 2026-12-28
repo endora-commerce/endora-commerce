@@ -732,6 +732,7 @@ export class ReturnCaseService {
           consumerWithdrawal,
           // The trader received the statement when the case was filed (design D2).
           withdrawalReceivedAt: consumerWithdrawal ? now : null,
+          withdrawnBeforeCompletion: consumerWithdrawal && ctx.completingStatusEnteredAt === null,
           reimbursementDueAt: consumerWithdrawal ? reimbursementDueAt(now, await this.deps.resolveTimeZone(ctx.salesChannelId)) : null,
           acceptedClauses: shownClauses,
           clausesAcceptedAt: shownClauses.length > 0 ? now : null,

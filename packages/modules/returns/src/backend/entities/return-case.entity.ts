@@ -66,6 +66,7 @@ export class ReturnCase {
     | 'debitNoteNumber'
     | 'withdrawalReceivedAt'
     | 'withdrawalReceivedNote'
+    | 'withdrawnBeforeCompletion'
     | 'reimbursementDueAt'
     | 'reimbursementNotifiedState'
     | 'goodsReceivedAt'
@@ -297,6 +298,14 @@ export class ReturnCase {
   /** When the first inbound shipment with a tracking reference was recorded: the proof that the goods were sent back. */
   @Property({ type: 'datetime', nullable: true })
   returnProofAt?: Date | null;
+
+  /**
+   * A consumer withdrawal filed before the order entered its completing status
+   * (issue #905). The goods may never have left the shop, so the deadline to
+   * reimburse does not wait for them. Fixed at filing.
+   */
+  @Property({ type: 'boolean', default: false })
+  withdrawnBeforeCompletion: boolean = false;
 
   /** An operator took the case out of the deadline; the three are set and cleared together. */
   @Property({ type: 'datetime', nullable: true })

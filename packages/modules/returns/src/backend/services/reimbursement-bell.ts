@@ -48,7 +48,7 @@ export class ReimbursementBell {
   #rows(now: Date): WorkRows {
     const waits =
       `c."resolution_type" is null and c."settlement_decided_at" is null and ${OPEN_CASE}` +
-      ` and (c."goods_received_at" is not null or c."return_proof_at" is not null)`;
+      ` and (c."goods_received_at" is not null or c."return_proof_at" is not null or c."withdrawn_before_completion")`;
     const unfinished = `c."resolution_type" is null and c."settlement_decided_at" is not null`;
     const payout =
       `c."resolution_type" is not null and exists (select 1 from "refunds" r` +

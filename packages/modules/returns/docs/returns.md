@@ -484,7 +484,9 @@ moves the case to *Resolved* from any open status.
 
 When a customer account is anonymised, its cases keep their lines, purchase data
 and comments, and lose the contact details, the return address, every file, the
-reason an operator gave for an amount withheld on a line, and the reason given when
+reason an operator gave for an amount withheld on a line, the notes an operator wrote
+about a withdrawal (how it was received, why it was taken out of the refund deadline, and the
+evidence of the consumer's consent; the dates, who and what was agreed stay), and the reason given when
 stating what became of an unconfirmed refund. That last one is kept by `payments`: if it
 is switched off at that moment, the daily `returns-maintenance` pass clears the reason
 once it is back on, and does the same for one stated after the erasure. The audit log
@@ -1134,8 +1136,8 @@ that they were sent back, arrive (art. 13(3)).
 
   | State | Meaning |
   | --- | --- |
-  | `awaiting_goods` | neither the goods nor the proof of sending arrived |
-  | `on_track`, `due_soon`, `overdue` | one of them arrived; `due_soon` starts three days before the date |
+  | `awaiting_goods` | neither the goods nor the proof of sending arrived, on an order completed before the withdrawal |
+  | `on_track`, `due_soon`, `overdue` | one of them arrived, or the consumer withdrew before the order was completed; `due_soon` starts three days before the date |
   | `payout_pending` | settled, and a person has not confirmed the payout yet (see *A refund that a person pays out*) |
   | `settlement_unfinished` | a settlement was started and not finished, for example because a gateway did not confirm the refund. The money may have moved: finish the settlement before sending any |
   | `reimbursed` | a gateway sent the refund, its payout is confirmed, or the case was settled another way. The list shows nothing |
@@ -1144,6 +1146,10 @@ that they were sent back, arrive (art. 13(3)).
 - **The goods arrived** when the case first enters `received`, or an inbound shipment is marked
   received. In a workflow without `received`, mark the shipment. **The proof of sending** is
   the first inbound shipment recorded with a tracking reference.
+- **Withdrawn before the order was completed**: the goods may never have left the shop, and then
+  nothing comes back. Such a case does not wait: it is on the list and rings the bell as if the
+  goods had arrived, and the case says why. If the goods were already sent, the shop may still
+  withhold the refund until they or the proof of sending arrive.
 - **Received before the case was filed**, for example by e-mail: *Set an earlier date received*
   asks for the date and how the withdrawal was received, and counts the deadline again. The date
   is never later than the filing (`422`, `details.code: 'received_after_submission'`).

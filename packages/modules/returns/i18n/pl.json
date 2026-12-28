@@ -632,6 +632,7 @@
   "reimbursement.due": "Pieniądze trzeba zwrócić konsumentowi do {due}.",
   "reimbursement.wasDue": "Termin zwrotu pieniędzy konsumentowi minął {due}.",
   "reimbursement.note.awaiting_goods": "Możesz wstrzymać się ze zwrotem, dopóki nie dostaniesz towaru lub dowodu jego odesłania.",
+  "reimbursement.note.goodsNotExpected": "Konsument odstąpił od umowy, zanim zamówienie zostało zrealizowane. Jeśli towar został już wysłany, możesz wstrzymać zwrot pieniędzy, dopóki towar nie wróci albo nie dotrze dowód jego odesłania.",
   "reimbursement.note.payout_pending": "Sprawa jest rozliczona: wyślij pieniądze i oznacz zwrot jako wypłacony.",
   "reimbursement.note.settlement_unfinished": "Rozliczenie zaczęto i nie dokończono, a pieniądze mogły już zostać wysłane. Dokończ je, zanim cokolwiek wyślesz.",
   "reimbursement.received": "Odstąpienie otrzymano {at}.",

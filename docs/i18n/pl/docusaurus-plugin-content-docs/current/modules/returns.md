@@ -444,7 +444,9 @@ widocznej tylko dla zespołu. Zwrot pieniędzy, kredyt kupiecki i faktura korygu
 
 Gdy konto klienta zostaje zanonimizowane, jego sprawy zachowują pozycje, dane zakupu i komentarze,
 a tracą dane kontaktowe, adres zwrotny, wszystkie pliki, powód, który operator wpisał przy kwocie
-potrąconej na pozycji, i powód podany w oświadczeniu o niepotwierdzonym zwrocie pieniędzy. Ten ostatni
+potrąconej na pozycji, notatki operatora o odstąpieniu (jak je otrzymano, dlaczego wyłączono je z
+terminu zwrotu i treść dowodu zgody konsumenta; daty, osoba i to, na co się zgodzono, zostają), i
+powód podany w oświadczeniu o niepotwierdzonym zwrocie pieniędzy. Ten ostatni
 przechowuje moduł `payments`: jeśli jest wtedy wyłączony, powód usuwa codzienny przebieg
 `returns-maintenance` po jego ponownym włączeniu; tak samo usuwa powód podany już po usunięciu danych.
 Dziennik audytu zapisuje to jako `payment.erase_refund_statement_reason`. Wystawiona już nota księgowa zachowuje własną kopię powodu potrącenia: jest
@@ -1006,8 +1008,8 @@ nie dotrze towar albo dowód jego odesłania (art. 13 ust. 3).
 
   | Stan | Znaczenie |
   | --- | --- |
-  | `awaiting_goods` | nie dotarł ani towar, ani dowód jego odesłania |
-  | `on_track`, `due_soon`, `overdue` | jedno z nich dotarło; `due_soon` zaczyna się trzy dni przed terminem |
+  | `awaiting_goods` | nie dotarł ani towar, ani dowód jego odesłania, a zamówienie zrealizowano przed odstąpieniem |
+  | `on_track`, `due_soon`, `overdue` | jedno z nich dotarło albo konsument odstąpił przed zrealizowaniem zamówienia; `due_soon` zaczyna się trzy dni przed terminem |
   | `payout_pending` | sprawa rozliczona, a człowiek nie potwierdził jeszcze wypłaty (zob. *Zwrot wypłacany przez człowieka*) |
   | `settlement_unfinished` | rozliczenie zaczęto i nie dokończono, np. dlatego, że bramka nie potwierdziła zwrotu. Pieniądze mogły już wyjść: dokończ rozliczenie, zanim cokolwiek wyślesz |
   | `reimbursed` | zwrot wysłała bramka, wypłatę potwierdzono albo sprawę rozliczono inaczej. Lista nic wtedy nie pokazuje |
@@ -1016,6 +1018,10 @@ nie dotrze towar albo dowód jego odesłania (art. 13 ust. 3).
 - **Towar dotarł**, gdy sprawa po raz pierwszy przechodzi do `received` albo gdy przesyłkę zwrotną
   oznaczono jako odebraną. W procesie bez statusu `received` oznacz przesyłkę. **Dowód odesłania** to
   pierwsza przesyłka zwrotna zapisana z numerem śledzenia.
+- **Odstąpienie przed zrealizowaniem zamówienia**: towar mógł nigdy nie opuścić sklepu, a wtedy nic nie
+  wróci. Taka sprawa nie czeka: jest na liście i uruchamia dzwonek tak, jakby towar dotarł, a sama
+  sprawa mówi dlaczego. Jeśli towar został już wysłany, sklep nadal może wstrzymać się ze zwrotem,
+  dopóki nie dotrze towar albo dowód jego odesłania.
 - **Odstąpienie otrzymane przed zgłoszeniem sprawy**, np. e-mailem: *Ustaw wcześniejszą datę
   otrzymania* pyta o datę i o to, jak je otrzymano, i liczy termin od nowa. Data nigdy nie jest
   późniejsza niż zgłoszenie (`422`, `details.code: 'received_after_submission'`).

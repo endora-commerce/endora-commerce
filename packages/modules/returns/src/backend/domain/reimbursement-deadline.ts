@@ -6,7 +6,8 @@ import { periodEndAfter } from './withdrawal-period.js';
  * (issue #905, design D2). They run from the day the withdrawal was received
  * (Directive 2011/83 art. 13(1)), counted as every period of `returns` is. The
  * trader may withhold the refund until the goods, or the proof that they were
- * sent back, arrive (art. 13(3)). A refund that a person sends counts as made
+ * sent back, arrive (art. 13(3)); a case withdrawn before its order was completed
+ * waits for neither, because nothing may ever come back. A refund that a person sends counts as made
  * once an operator confirms the payout (owner ruling on #905).
  */
 export const REIMBURSEMENT_DAYS = 14;
@@ -32,6 +33,8 @@ export interface ReimbursementFacts {
   readonly reimbursementExcludedAt?: Date | null;
   readonly goodsReceivedAt?: Date | null;
   readonly returnProofAt?: Date | null;
+  /** The consumer withdrew before the order was completed: the goods may never have left the shop. */
+  readonly withdrawnBeforeCompletion?: boolean;
   readonly resolutionType?: string | null;
   /** A settlement that moves money was started and not finished. */
   readonly settlementDecidedAt?: Date | null;
@@ -50,7 +53,7 @@ export function reimbursementState(facts: ReimbursementFacts, now: Date): Reimbu
   if (facts.settlementDecidedAt) return 'settlement_unfinished';
   // Rejected or cancelled: whoever closed it dealt with it.
   if (facts.closed) return null;
-  if (!facts.goodsReceivedAt && !facts.returnProofAt) return 'awaiting_goods';
+  if (!facts.goodsReceivedAt && !facts.returnProofAt && !facts.withdrawnBeforeCompletion) return 'awaiting_goods';
   if (facts.reimbursementDueAt.getTime() < now.getTime()) return 'overdue';
   return facts.reimbursementDueAt.getTime() <= dueSoonUntil(now).getTime() ? 'due_soon' : 'on_track';
 }

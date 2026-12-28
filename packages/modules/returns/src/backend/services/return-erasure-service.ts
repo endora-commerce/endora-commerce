@@ -10,6 +10,18 @@ import { ReturnCaseItem } from '../entities/return-case-item.entity.js';
 import { ReturnWithdrawalStatement } from '../entities/return-withdrawal-statement.entity.js';
 import type { RefundStatementErasure } from './refund-statement-erasure.js';
 
+/** What the erasure of an account clears on its cases, as its audit entry names it. */
+export const ERASED_FIELDS = [
+  'contact',
+  'returnAddress',
+  'deductionReason',
+  'consumerName',
+  'confirmationEmail',
+  'withdrawalReceivedNote',
+  'reimbursementExcludedReason',
+  'alternativeConsentNote',
+] as const;
+
 /**
  * Erasing a customer's personal data from their return cases
  * (`specs/180-off-platform-complaints/` FR-B43, D-8, research R-15).
@@ -220,7 +232,15 @@ export function eraseReturnPersonalDataCommand(
         await em.nativeUpdate(
           ReturnCase,
           { id: { $in: caseIds } },
-          { contact: null, returnAddress: null, personalDataErasedAt: at },
+          {
+            contact: null,
+            returnAddress: null,
+            personalDataErasedAt: at,
+            // Issue #905 — what an operator wrote freely; the dates, who and the facts stay.
+            withdrawalReceivedNote: null,
+            reimbursementExcludedReason: null,
+            alternativeConsentNote: null,
+          },
         );
         await em.nativeUpdate(ReturnCaseItem, { returnCaseId: { $in: caseIds }, deductionReason: { $ne: null } }, { deductionReason: null });
         await eraseDecisionReasons(em, caseIds);
@@ -236,7 +256,7 @@ export function eraseReturnPersonalDataCommand(
       return {
         result: caseIds.length,
         before: null,
-        after: { caseCount: caseIds.length, attachmentCount: fileIds.length, fields: ['contact', 'returnAddress', 'deductionReason', 'consumerName', 'confirmationEmail'] },
+        after: { caseCount: caseIds.length, attachmentCount: fileIds.length, fields: [...ERASED_FIELDS] },
       };
     },
   };

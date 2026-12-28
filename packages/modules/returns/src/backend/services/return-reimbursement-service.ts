@@ -63,7 +63,8 @@ export class ReturnReimbursementService {
   async setExclusion(id: string, reason: string | null): Promise<void> {
     await this.#onWithdrawal(id, 'return_case.reimbursement_exclusion.set', async (rc, adminUserId) => {
       const before = { excluded: rc.reimbursementExcludedAt != null };
-      if (reason === (rc.reimbursementExcludedReason ?? null)) return null;
+      // The reason is cleared with the customer's personal data, so the date says whether the case is excluded.
+      if (reason === null ? !rc.reimbursementExcludedAt : reason === rc.reimbursementExcludedReason) return null;
       rc.reimbursementExcludedAt = reason === null ? null : this.deps.now ? this.deps.now() : new Date();
       rc.reimbursementExcludedReason = reason;
       rc.reimbursementExcludedByAdminUserId = reason === null ? null : adminUserId;
@@ -131,6 +132,7 @@ export async function reimbursementDetailOf(
     pastDue: open?.pastDue ?? false,
     receivedAt: (rc.withdrawalReceivedAt ?? rc.submittedAt).toISOString(),
     receivedNote: rc.withdrawalReceivedNote ?? null,
+    goodsNotExpected: rc.withdrawnBeforeCompletion && !rc.goodsReceivedAt && !rc.returnProofAt,
     excluded: rc.reimbursementExcludedAt
       ? {
           at: rc.reimbursementExcludedAt.toISOString(),
@@ -147,6 +149,7 @@ const caseFacts = (rc: ReturnCase) => ({
   reimbursementExcludedAt: rc.reimbursementExcludedAt ?? null,
   goodsReceivedAt: rc.goodsReceivedAt ?? null,
   returnProofAt: rc.returnProofAt ?? null,
+  withdrawnBeforeCompletion: rc.withdrawnBeforeCompletion,
   resolutionType: rc.resolutionType ?? null,
   settlementDecidedAt: rc.settlementDecidedAt ?? null,
 });
@@ -171,10 +174,10 @@ export async function reimbursementWhere(
   at: { terminalCodes: string[]; now: Date },
 ): Promise<FilterQuery<ReturnCase>> {
   const unsettled = { resolutionType: null, settlementDecidedAt: null, statusCode: { $nin: at.terminalCodes } };
-  const goodsIn = { $or: [{ goodsReceivedAt: { $ne: null } }, { returnProofAt: { $ne: null } }] };
+  const goodsIn = { $or: [{ goodsReceivedAt: { $ne: null } }, { returnProofAt: { $ne: null } }, { withdrawnBeforeCompletion: true }] };
   const soon = dueSoonUntil(at.now);
   const conditions: Record<ReimbursementFilter, () => FilterQuery<ReturnCase> | Promise<FilterQuery<ReturnCase>>> = {
-    awaiting_goods: () => ({ ...unsettled, goodsReceivedAt: null, returnProofAt: null }),
+    awaiting_goods: () => ({ ...unsettled, goodsReceivedAt: null, returnProofAt: null, withdrawnBeforeCompletion: false }),
     on_track: () => ({ $and: [unsettled, goodsIn, { reimbursementDueAt: { $gt: soon } }] }),
     due_soon: () => ({ $and: [unsettled, goodsIn, { reimbursementDueAt: { $gte: at.now, $lte: soon } }] }),
     overdue: () => ({ $and: [unsettled, goodsIn, { reimbursementDueAt: { $lt: at.now } }] }),

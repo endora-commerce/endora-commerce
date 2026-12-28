@@ -494,7 +494,13 @@ export const returnReimbursementDetailSchema = returnReimbursementSchema.extend(
   /** When the shop received the withdrawal; `receivedNote` says how that is known, when an operator set it. */
   receivedAt: isoDateTimeSchema,
   receivedNote: z.string().nullable(),
+  /**
+   * The consumer withdrew before the order was completed and nothing came back:
+   * the goods may never have been sent, so the deadline does not wait for them.
+   */
+  goodsNotExpected: z.boolean(),
   /** An operator took the case out of the deadline. `by` is `null` for an administrator who no longer exists. */
+  // `reason` is empty once the customer's personal data was erased.
   excluded: z.object({ at: isoDateTimeSchema, reason: z.string(), by: z.string().nullable() }).nullable(),
 });
 export type ReturnReimbursementDetail = z.infer<typeof returnReimbursementDetailSchema>;

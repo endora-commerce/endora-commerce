@@ -30,6 +30,9 @@ export function reimbursementTone({ state, pastDue }: Pick<ReturnReimbursement, 
 /** What the state asks for beyond the date. */
 const NOTED: ReadonlySet<string> = new Set(['awaiting_goods', 'payout_pending', 'settlement_unfinished']);
 
+/** The states in which the refund is still to be made. */
+const UNPAID: ReadonlySet<string> = new Set(['on_track', 'due_soon', 'overdue']);
+
 /**
  * The deadline to reimburse a consumer's withdrawal (issue #905, design D2), at
  * the top of the case until it is met: the date, what it waits for, and what an
@@ -44,7 +47,7 @@ export function ReimbursementCard(props: {
   onChanged: () => Promise<void>;
 }): ReactNode {
   const { caseId, submittedAt, reimbursement, canWrite, onChanged } = props;
-  const { state, dueAt, pastDue, receivedAt, receivedNote, excluded } = reimbursement;
+  const { state, dueAt, pastDue, receivedAt, receivedNote, goodsNotExpected, excluded } = reimbursement;
   const tr = useTranslation('returns');
   const tc = useTranslation('core');
   const { language } = useTranslationContext();
@@ -86,7 +89,7 @@ export function ReimbursementCard(props: {
                 by: excluded.by ?? '',
               })}
             </p>
-            <p className="whitespace-pre-line break-words text-muted-foreground">{excluded.reason}</p>
+            {excluded.reason && <p className="whitespace-pre-line break-words text-muted-foreground">{excluded.reason}</p>}
           </>
         ) : (
           state && (
@@ -97,6 +100,7 @@ export function ReimbursementCard(props: {
                   {NOTED.has(state) ? ` ${tr(`reimbursement.note.${state}`)}` : ''}
                 </AlertDescription>
               </Alert>
+              {goodsNotExpected && UNPAID.has(state) && <p>{tr('reimbursement.note.goodsNotExpected')}</p>}
               <p className="text-muted-foreground">{tr('reimbursement.received', { at: formatDateTime(receivedAt, language) })}</p>
               {receivedNote && <p className="whitespace-pre-line break-words text-muted-foreground">{receivedNote}</p>}
             </>

@@ -632,6 +632,7 @@
   "reimbursement.due": "The consumer has to be refunded by {due}.",
   "reimbursement.wasDue": "The consumer had to be refunded by {due}.",
   "reimbursement.note.awaiting_goods": "You may withhold the refund until the goods arrive, or the proof that they were sent back.",
+  "reimbursement.note.goodsNotExpected": "The consumer withdrew before the order was completed. If the goods were already sent, you may withhold the refund until they arrive, or the proof that they were sent back.",
   "reimbursement.note.payout_pending": "The case is settled: send the money and mark the refund as paid out.",
   "reimbursement.note.settlement_unfinished": "The settlement was started and not finished, and the money may have been sent. Finish it before you send any.",
   "reimbursement.received": "The withdrawal was received on {at}.",

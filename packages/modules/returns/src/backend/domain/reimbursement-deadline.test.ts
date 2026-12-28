@@ -36,6 +36,13 @@ describe('the deadline to reimburse a withdrawal (#905)', () => {
     expect(stateOf({ goodsReceivedAt: null, returnProofAt: NOW })).toBe('on_track');
   });
 
+  it('waits for nothing when the consumer withdrew before the order was completed', () => {
+    const early = { goodsReceivedAt: null, withdrawnBeforeCompletion: true };
+    expect(stateOf(early)).toBe('on_track');
+    expect(stateOf({ ...early, reimbursementDueAt: inDays(2) })).toBe('due_soon');
+    expect(stateOf({ ...early, reimbursementDueAt: inDays(-1) })).toBe('overdue');
+  });
+
   it('warns three days before the due date, and says when it passed', () => {
     expect(stateOf({ reimbursementDueAt: new Date(inDays(3).getTime() + 1) })).toBe('on_track');
     expect(stateOf({ reimbursementDueAt: inDays(3) })).toBe('due_soon');

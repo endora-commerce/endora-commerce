@@ -15,7 +15,7 @@ import { AdminNotification, Organization } from '../../helpers/package-entities.
 import { seedCrmAdmin } from '../../helpers/seed-crm.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { bindOrganizationsToFixtureChannelsSql } from '../../helpers/sales-channel-access.js';
-import { ADMIN_COOKIE, resetReturnGraph } from './helpers.js';
+import { ADMIN_COOKIE, resetReturnGraph, seedReturnableOrder } from './helpers.js';
 import {
   asMember,
   errorOf,
@@ -124,8 +124,13 @@ describe('returns — the deadline to reimburse a consumer withdrawal (#905)', (
     expect(buyer.body).not.toContain('reimbursement');
   });
 
-  it('counts the deadline of a case the withdrawal function files', async () => {
-    const { orderId } = await orderPlacedBy(h.em(), consumer);
+  /** A case the withdrawal function files, on an order in `status`. */
+  const withdraw = async (status = 'completed') => {
+    const { orderId } = await seedReturnableOrder(h.em(), {
+      organizationId: consumer.organizationId,
+      placedByCustomerAccountId: consumer.id,
+      status,
+    });
     const res = await asMember(h, consumer, 'POST', `/api/v1/orders/${orderId}/withdrawal`, {
       submissionId: randomUUID(),
       consumerName: 'Ewa Nowak',
@@ -134,11 +139,39 @@ describe('returns — the deadline to reimburse a consumer withdrawal (#905)', (
       confirm: true,
     });
     expect(res.statusCode, res.body).toBe(201);
-    const { returnCase } = (res.json() as { data: SubmitWithdrawalResult }).data;
     expect(res.body).not.toContain('reimbursement');
-    const shown = (await deadline(returnCase.id))!;
-    expect(shown).toMatchObject({ state: 'awaiting_goods', pastDue: false });
+    return (res.json() as { data: SubmitWithdrawalResult }).data.returnCase.id;
+  };
+
+  it('counts the deadline of a case the withdrawal function files', async () => {
+    const shown = (await deadline(await withdraw()))!;
+    expect(shown).toMatchObject({ state: 'awaiting_goods', pastDue: false, goodsNotExpected: false });
     expect(Date.parse(shown.dueAt) - Date.parse(shown.receivedAt)).toBeGreaterThanOrEqual(14 * DAY);
+  });
+
+  it('does not wait for goods when the consumer withdrew before the order was completed', async () => {
+    const [early, waiting] = [await withdraw('new'), await withdraw()];
+    const shownIn = async (filter: string) =>
+      (await list(`reimbursement=${filter}`)).filter((r) => [early, waiting].includes(r.id)).map((r) => [r.id, r.reimbursement?.state]);
+    expect(await deadline(early)).toMatchObject({ state: 'on_track', goodsNotExpected: true });
+    expect(await shownIn('on_track')).toEqual([[early, 'on_track']]);
+    expect(await shownIn('awaiting_goods')).toEqual([[waiting, 'awaiting_goods']]);
+
+    // What *Refunds due to consumers* in the command palette opens.
+    const attention = 'overdue,due_soon,payout_pending,settlement_unfinished';
+    for (const [ms, state] of [[2 * DAY, 'due_soon'], [-DAY, 'overdue']] as const) {
+      for (const id of [early, waiting]) await dueIn(id, ms);
+      expect(await shownIn(attention)).toEqual([[early, state]]);
+      await tick();
+      expect((await rung(early)).at(-1)).toBe(state);
+    }
+    expect(await rung(early)).toEqual(['due_soon', 'overdue']);
+    expect(await rung(waiting)).toEqual([]);
+    expect(await hasWork()).toEqual([false, false, false]);
+
+    // The goods had been sent after all, and came back.
+    expect((await admin('POST', at(early, '/shipments'), { direction: 'inbound', externalReference: 'TRACK-EARLY' })).statusCode).toBeLessThan(300);
+    expect(await deadline(early)).toMatchObject({ state: 'overdue', goodsNotExpected: false });
   });
 
   it('stops waiting for the goods once they are received, or once their sending is proven', async () => {
@@ -244,6 +277,15 @@ describe('returns — the deadline to reimburse a consumer withdrawal (#905)', (
       [{ excluded: false }, { excluded: true }],
       [{ excluded: true }, { excluded: false }],
     ]);
+  });
+
+  it('puts a case back whose reason was erased with the personal data', async () => {
+    const id = await file();
+    expect((await admin('PUT', at(id, '/reimbursement-exclusion'), { reason: 'Bought for the company' })).statusCode).toBe(200);
+    await h.em().getConnection().execute('update "return_cases" set "reimbursement_excluded_reason" = null where "id" = ?', [id]);
+    expect(await deadline(id)).toMatchObject({ state: null, excluded: { reason: '', by: expect.any(String) as string } });
+    expect((await admin('PUT', at(id, '/reimbursement-exclusion'), { reason: null })).statusCode).toBe(200);
+    expect(await deadline(id)).toMatchObject({ state: 'awaiting_goods', excluded: null });
   });
 
   it('reads the goods and the proof of the returns open at the upgrade from their shipments', async () => {

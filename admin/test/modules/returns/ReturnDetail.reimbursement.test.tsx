@@ -28,6 +28,7 @@ const DEADLINE: ReturnReimbursementDetail = {
   pastDue: false,
   receivedAt: '2026-12-01T10:00:00.000Z',
   receivedNote: null,
+  goodsNotExpected: false,
   excluded: null,
 };
 
@@ -100,6 +101,24 @@ describe('ReturnDetail — the refund deadline of a consumer withdrawal (#905)',
     cleanup();
     await render({ state: 'payout_pending', pastDue: true });
     expect(screen.getByText(/The consumer had to be refunded by .*mark the refund as paid out/)).toBeTruthy();
+  });
+
+  it('says that the goods may never have been sent, while the refund is to be made', async () => {
+    for (const state of ['on_track', 'due_soon', 'overdue'] as const) {
+      await render({ state, goodsNotExpected: true });
+      expect(screen.getByText(text('reimbursement.note.goodsNotExpected'))).toBeTruthy();
+      cleanup();
+    }
+    await render({ state: 'payout_pending', goodsNotExpected: true });
+    expect(screen.queryByText(text('reimbursement.note.goodsNotExpected'))).toBeNull();
+  });
+
+  it('reads well without the reason, once it was erased', async () => {
+    await render({ state: null, excluded: { at: '2026-12-02T10:00:00.000Z', reason: '', by: 'Ada Nowak' } });
+    const line = screen.getByText(/Ada Nowak took the case out/);
+    // No empty paragraph where the reason stood.
+    expect(line.parentElement!.querySelector('p.whitespace-pre-line')).toBeNull();
+    expect(screen.getByRole('button', { name: text('reimbursement.putBack') })).toBeTruthy();
   });
 
   it('is gone once the consumer is reimbursed, and on a case without one', async () => {
