@@ -312,6 +312,8 @@ export function registerModule(ctx: ModuleContext): void {
             // worse than a run that stops and records why.
             resolveAvailability: (productIds, salesChannelId) =>
               availability.resolveAvailabilityBands(productIds, salesChannelId),
+            resolveVariantAvailability: (variants, salesChannelId) =>
+              availability.resolveVariantAvailability(variants, salesChannelId),
             // T118c — `catalog`'s category read model. The batched, live-narrowed,
             // cycle-tolerant walk, and not N calls to `listProductIdsInSubtree`:
             // that one is structural by contract and has no cycle guard.

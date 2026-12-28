@@ -128,6 +128,11 @@ variant at its own price: the one the product page shows when the visitor picks 
 variant without a price is skipped with `missing_price`, and the product's other variants stay. A
 template with one item per product publishes the product's own price.
 
+The availability is the variant's too: that of the product's stock while its variants share it, and
+of the variant's own stock once the product counts stock per variant, so a sold-out variant is
+`out_of_stock` while another is `in_stock`. It counts the warehouses that serve the feed's channel.
+A template with one item per product says `in_stock` when any variant is.
+
 A price is written at two places. A gross feed — the default presentation — adds the tax rate of
 the feed's tax country to the net price and rounds the exact result half-up: 29.50 at 23 % is
 published as 36.29, the gross the storefront shows beside the same net price. A price with more
@@ -204,7 +209,9 @@ from the run that produced it, and the usual retention removes it after the next
 feed's last run is the withdrawal, the feed's page says the file was withdrawn. The live match count of
 *Criteria* and the price-range criterion use the same prices the next run will publish, read for the
 product itself: in a feed with one item per variant the criterion chooses products by the product's
-own price, and a chosen product lists every variant that has a price.
+own price, and a chosen product lists every variant that has a price. The *Stock* criterion works the
+same way: a product with one variant in stock is in stock, and its sold-out variants are listed as
+`out_of_stock`.
 
 ### Category mapping (Google and Meta)
 
@@ -726,6 +733,12 @@ exact secrets in play and removes those strings, rather than guessing what a pas
 
 The test harness injects adapters that refuse every send, for the same reason it injects a taxonomy
 fetcher that cannot fetch: no test in this repository may upload a priced catalogue anywhere.
+
+### Availability
+
+`inventoryAvailabilityPort` answers it, once per batch: `resolveAvailabilityBands` for the products
+and, where the template lists variants, `resolveVariantAvailability` for the variants. `inventory`
+decides whose stock a variant uses.
 
 ### Pricing
 

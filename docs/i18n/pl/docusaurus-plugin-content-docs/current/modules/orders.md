@@ -314,6 +314,9 @@ emituje zdarzenia według szablonu (niżej). Zdarzenia płatności i wysyłki wy
 przejścia przez `OrderStatusRegistry` (kolumny `statusOn*` odwołują się do tych kodów statusów);
 `payment_status` pozostaje polem pochodnym, drugorzędnym.
 
+Zamówienie z sumą 0 jest składane od razu ze statusem sukcesu swojej metody płatności, więc o ten
+pierwszy krok żadne zabezpieczenie wstępne nie jest pytane (zgłoszenie #3575).
+
 ## Przejścia statusu płatności
 
 Status płatności to finansowa oś zamówienia, odrębna od konfigurowalnego cyklu życia opisanego

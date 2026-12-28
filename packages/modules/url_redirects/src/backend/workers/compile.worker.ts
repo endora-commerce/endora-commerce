@@ -18,8 +18,10 @@ export interface CompileJobData {
 export function startCompileWorker(input: {
   readonly connection: Redis;
   readonly run: (channelId: string) => Promise<unknown>;
+  /** Keeps a failure no retry follows (T150); answers since when the channel fails. */
+  readonly failed: (channelId: string, at: Date) => Promise<Date>;
   readonly attach: (worker: Worker<CompileJobData>) => void;
-  readonly log: { error(obj: object, msg: string): void };
+  readonly log: { warn(obj: object, msg: string): void; error(obj: object, msg: string): void };
   /** BullMQ's key prefix; a test's own, so a shared Redis keeps runs apart. */
   readonly prefix?: string;
 }): void {
@@ -30,7 +32,30 @@ export function startCompileWorker(input: {
     ...(input.prefix === undefined ? {} : { prefix: input.prefix }),
   });
   worker.on('failed', (job, err) => {
-    input.log.error({ err, channelId: job?.data.channelId }, 'url_redirects: a channel compile failed; the previous map keeps serving');
+    const channelId = job?.data.channelId;
+    // BullMQ stamps `finishedOn` on the last failure only: one a retry follows is not kept.
+    if (job !== undefined && job.finishedOn === undefined) {
+      input.log.warn({ error: err.message, channelId }, 'url_redirects: a channel compile failed and is retried');
+      return;
+    }
+    if (channelId === undefined) {
+      input.log.error({ err }, 'url_redirects: a channel compile failed; the previous map keeps serving');
+      return;
+    }
+    const at = new Date(job?.finishedOn ?? Date.now());
+    enterSystemScope(COMPILE_SCOPE_REASON, () => input.failed(channelId, at)).then(
+      (since) => {
+        // The periodic pass tries a failed channel every 15 minutes: the whole error is logged once.
+        if (since.getTime() < at.getTime()) {
+          input.log.warn({ error: err.message, channelId, since: since.toISOString() }, 'url_redirects: a channel compile still fails; the previous map keeps serving');
+        } else {
+          input.log.error({ err, channelId }, 'url_redirects: a channel compile failed; the previous map keeps serving');
+        }
+      },
+      (recordError: unknown) => {
+        input.log.error({ err, recordError, channelId }, 'url_redirects: a channel compile failed, and that could not be recorded for the channel status');
+      },
+    );
   });
   input.attach(worker);
 }

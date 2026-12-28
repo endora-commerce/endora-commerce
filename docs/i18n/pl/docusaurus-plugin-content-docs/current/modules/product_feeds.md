@@ -134,6 +134,11 @@ wariant w jego własnej cenie: tej, którą pokazuje strona produktu po wybraniu
 bez ceny jest pomijany z powodem `missing_price`, a pozostałe warianty produktu zostają. Szablon z jedną
 pozycją na produkt publikuje cenę samego produktu.
 
+Dostępność też jest dostępnością wariantu: wynika ze stanu produktu, dopóki warianty go dzielą, a ze
+stanu samego wariantu, gdy produkt liczy stan osobno dla każdego wariantu. Wyprzedany wariant ma więc
+`out_of_stock`, choć inny ma `in_stock`. Liczą się magazyny, które obsługują kanał feedu. Szablon z jedną
+pozycją na produkt podaje `in_stock`, gdy dostępny jest którykolwiek wariant.
+
 Cena jest zapisywana z dwoma miejscami po przecinku. Feed brutto — domyślna prezentacja — dolicza
 do ceny netto stawkę podatku kraju podatkowego feedu i zaokrągla dokładny wynik połówkowo w górę:
 29,50 przy 23 % trafia do pliku jako 36.29, ta sama cena brutto, którą storefront pokazuje obok tej
@@ -215,7 +220,9 @@ które go utworzyło, a zwykła retencja usuwa go po następnej publikacji. Dop�
 generowaniem feedu jest wycofanie, strona feedu informuje, że plik został wycofany. Liczba
 dopasowań w *Criteria* i kryterium zakresu cen korzystają z tych samych cen, które opublikuje
 następne generowanie, odczytanych dla samego produktu: w feedzie z jedną pozycją na wariant kryterium
-wybiera produkty według ceny produktu, a wybrany produkt ma w feedzie każdy wariant z ceną.
+wybiera produkty według ceny produktu, a wybrany produkt ma w feedzie każdy wariant z ceną. Kryterium
+*Stock* działa tak samo: produkt z jednym dostępnym wariantem jest dostępny, a jego wyprzedane
+warianty mają w feedzie `out_of_stock`.
 
 ### Mapowanie kategorii (Google i Meta)
 
@@ -767,6 +774,12 @@ których dotyczy operacja, i usuwa te ciągi znaków, zamiast zgadywać, jak wyg
 Środowisko testowe wstrzykuje adaptery, które odmawiają każdej wysyłki, z tego samego powodu, dla
 którego wstrzykuje moduł pobierania taksonomii niezdolny do pobierania: żaden test w tym
 repozytorium nie może nigdzie wysłać katalogu z cenami.
+
+### Dostępność
+
+Odpowiada na nią `inventoryAvailabilityPort`, raz na partię: `resolveAvailabilityBands` dla produktów
+i `resolveVariantAvailability` dla wariantów, gdy szablon ma pozycje wariantów. O tym, z którego stanu
+korzysta wariant, decyduje `inventory`.
 
 ### Wycena
 

@@ -266,6 +266,11 @@ export interface PaymentPlacementApplyPort {
       paymentMethodId: string;
       amount: string;
       currency: string;
+      /**
+       * The order's total is 0, so nothing is owed: the row is opened paid (issue #3575).
+       * `payments` announces it as `payment.received.v1` once the order is committed.
+       */
+      settled?: boolean;
     },
   ): Promise<PaymentOpened>;
 

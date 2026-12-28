@@ -2,6 +2,7 @@ import { randomUUID } from 'crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
+  ORDER_STATUS_INITIAL,
   ORDER_PAYMENT_STATUS_CHANGED_EVENT,
   accountMessageLanguage,
   compareDecimals,
@@ -36,6 +37,7 @@ import {
   pickMethodName,
   taxRatesByProductType,
   type CartRecord,
+  type CreditAvailabilityReadPort,
 } from '@endora-commerce/contracts';
 import type { EventBase, EventBus } from '@endora-commerce/platform/events';
 import { HttpError } from '@endora-commerce/platform/http';
@@ -62,6 +64,8 @@ import { Order } from '../entities/order.entity.js';
 import { OrderItem } from '../entities/order-item.entity.js';
 import { OrderItemGroup } from '../entities/order-item-group.entity.js';
 import { OrderAppliedPromotion } from '../entities/order-applied-promotion.entity.js';
+import { emitOrderStatusAfter } from '../events/order-status-events.js';
+import { ORDER_STATUS_COMPLETED, type OrderStatusGraph } from '../domain/order-status-graph.js';
 import { buildCarrySkipNote } from '../order-carry-note.js';
 /**
  * The two em-carrying interfaces their owners write (D-94.5).
@@ -288,6 +292,22 @@ export class MissingTaxAuthorityError extends Error {
     );
     this.name = 'MissingTaxAuthorityError';
   }
+}
+
+function creditNotGranted(): HttpError {
+  return new HttpError(
+    409,
+    ERROR_CODES.CREDIT_LIMIT_NOT_GRANTED,
+    'Organization has no credit limit; pick a different payment method.',
+  );
+}
+
+function creditCurrencyMismatch(): HttpError {
+  return new HttpError(
+    422,
+    ERROR_CODES.CURRENCY_MISMATCH,
+    'Order currency does not match the credit limit currency.',
+  );
 }
 
 export interface CustomerContext {
@@ -655,6 +675,8 @@ export class OrderService {
   private readonly paymentAdaptersAccessor:
     | (() => PaymentAdapterRegistryPort | null)
     | undefined;
+  private readonly statusGraph: (() => Promise<Pick<OrderStatusGraph, 'canTransition'>>) | undefined;
+  private readonly creditAvailability: CreditAvailabilityReadPort | undefined;
   private readonly orderStatusRegistryAccessor: (() => OrderStatusRegistry | null) | undefined;
   private readonly shippingAdaptersAccessor:
     | (() => ShippingAdapterRegistryPort | null)
@@ -797,6 +819,10 @@ export class OrderService {
        * itself refuses to run without it.
        */
       commandBus?: Pick<CommandBus, 'run'>;
+      /** The lifecycle, for the status of an order placed with nothing to pay (issue #3575). */
+      statusGraph?: () => Promise<Pick<OrderStatusGraph, 'canTransition'>>;
+      /** Whether an organization has credit at all, for the same order. */
+      creditAvailability?: CreditAvailabilityReadPort;
       log?: PlatformLogger;
       /**
        * This module's bundle (`_i18n`'s `adminI18nService`), from which the
@@ -849,6 +875,8 @@ export class OrderService {
     this.getTransactionalEmailSender = paymentDeps?.getTransactionalEmailSender;
     this.transitionEffects = paymentDeps?.transitionEffects;
     this.commandBus = paymentDeps?.commandBus;
+    this.statusGraph = paymentDeps?.statusGraph;
+    this.creditAvailability = paymentDeps?.creditAvailability;
     this.translate = paymentDeps?.translate;
     this.translateCore = paymentDeps?.translateCore;
     this.displayModes = paymentDeps?.displayModes;
@@ -1194,6 +1222,39 @@ export class OrderService {
     if (!ref) return undefined;
     if (this.orderStatusRegistry && !this.orderStatusRegistry.has(ref)) return undefined;
     return ref as Order['status'];
+  }
+
+  /**
+   * Issue #3575 — where an order with nothing to pay stands when it is placed: the method's
+   * success status, if the lifecycle leads there from the pending one, as for a payment.
+   */
+  private async settledStatus(pending: Order['status'], success: string): Promise<Order['status']> {
+    if (success === pending || !this.statusGraph) return pending;
+    if ((await this.statusGraph()).canTransition(pending, success)) return success;
+    this.log?.warn(
+      { from: pending, to: success },
+      'orders: an order with nothing to pay keeps its pending status; the lifecycle has no way to the success status',
+    );
+    return pending;
+  }
+
+  /** The refusals of `CreditLimitPort.reserve` that say who may pay on credit, without a reservation. */
+  private async assertCreditGranted(
+    payerOrganizationId: string | null,
+    organizationId: string,
+    currency: string,
+  ): Promise<void> {
+    if (!this.creditAvailability) {
+      throw new HttpError(500, ERROR_CODES.INTERNAL, 'The credit-limit read is not wired into the order service.');
+    }
+    const { creditAvailability } = this;
+    const credit = payerOrganizationId
+      ? await withSystemScope('orders: credit of the related payer', () =>
+          creditAvailability.availableFor(payerOrganizationId),
+        )
+      : await creditAvailability.availableFor(organizationId);
+    if (!credit) throw creditNotGranted();
+    if (credit.currency !== currency) throw creditCurrencyMismatch();
   }
 
   /**
@@ -2911,6 +2972,13 @@ export class OrderService {
           customerGroupId,
         });
         const total = Number(money.total);
+        // Issue #3575 — an order with nothing to pay is settled here: no adapter is asked, no
+        // credit is drawn, and it stands where a payment would have moved it.
+        const nothingToPay = compareDecimals(money.total, 0) === 0;
+        const pendingStatus = this.resolvePendingStatus(paymentMethod.statusOnPending) ?? ORDER_STATUS_INITIAL;
+        const placedStatus = nothingToPay
+          ? await this.settledStatus(pendingStatus, paymentMethod.statusOnSuccess)
+          : pendingStatus;
 
         // Sales channel — resolved once above (request channel preferred, the
         // system default otherwise) so the stamped channel matches the one used
@@ -3034,9 +3102,9 @@ export class OrderService {
           // Feature 034 — the method's statusOnPending drives the initial order
           // status (validated against the OrderStatusRegistry when wired; falls
           // back to the entity default 'new' otherwise).
-          ...(this.resolvePendingStatus(paymentMethod.statusOnPending)
-            ? { status: this.resolvePendingStatus(paymentMethod.statusOnPending)! }
-            : {}),
+          status: placedStatus,
+          ...(nothingToPay ? { paymentStatus: 'paid' as const } : {}),
+          ...(placedStatus === ORDER_STATUS_COMPLETED ? { completedAt: new Date() } : {}),
           subtotal: money.subtotal,
           taxTotal: money.taxTotal,
           deliveryTotal: money.deliveryTotal,
@@ -3305,6 +3373,7 @@ export class OrderService {
           paymentMethodId: paymentMethod.id,
           amount: money.total,
           currency,
+          settled: nothingToPay,
         });
 
         // Feature 034 — invoke the adapter's storefront_order_created handler
@@ -3322,7 +3391,7 @@ export class OrderService {
           placer?.email ||
           null;
         const adapter = this.paymentAdapters?.get(paymentMethod.adapter);
-        const startResult = adapter
+        const startResult = adapter && !nothingToPay
           ? await adapter.onStorefrontOrderCreated({
               orderId: order.id,
               paymentId: payment.id,
@@ -3360,7 +3429,11 @@ export class OrderService {
         // Reservation runs INSIDE the order-placement transaction so a failure
         // (LIMIT_INSUFFICIENT, CURRENCY_MISMATCH, …) rolls back the Order row
         // and no dangling state remains (SC-011).
-        if (paymentMethod.kind === 'credit_limit') {
+        if (paymentMethod.kind === 'credit_limit' && nothingToPay) {
+          // Issue #3575 — nothing is drawn, so an exhausted limit refuses nothing; who may
+          // choose the method stays as it is.
+          await this.assertCreditGranted(payer?.usable.payerOrganizationId ?? null, ctx.organizationId, currency);
+        } else if (paymentMethod.kind === 'credit_limit') {
           if (!this.creditLimit) {
             throw new HttpError(
               500,
@@ -3400,20 +3473,8 @@ export class OrderService {
                 },
               );
             }
-            if (result.code === 'CREDIT_LIMIT_NOT_GRANTED') {
-              throw new HttpError(
-                409,
-                ERROR_CODES.CREDIT_LIMIT_NOT_GRANTED,
-                'Organization has no credit limit; pick a different payment method.',
-              );
-            }
-            if (result.code === 'CURRENCY_MISMATCH') {
-              throw new HttpError(
-                422,
-                ERROR_CODES.CURRENCY_MISMATCH,
-                'Order currency does not match the credit limit currency.',
-              );
-            }
+            if (result.code === 'CREDIT_LIMIT_NOT_GRANTED') throw creditNotGranted();
+            if (result.code === 'CURRENCY_MISMATCH') throw creditCurrencyMismatch();
           }
           // Credit-limit-paid orders: the payment status is `deferred` until the
           // invoice is paid out-of-band; admin marks it paid via
@@ -3440,6 +3501,18 @@ export class OrderService {
             orderId: order.id,
             organizationId: ctx.organizationId,
             ...(options?.origin ? { origin: options.origin } : {}),
+          }),
+        );
+        // Announced as a payment would have announced it: invoicing, webhooks and push follow it.
+        announce.push(() =>
+          emitOrderStatusAfter(this.events, {
+            orderId: order.id,
+            organizationId: order.organizationId,
+            salesChannelId: order.salesChannelId,
+            from: pendingStatus,
+            to: placedStatus,
+            actor: { kind: 'system', source: 'payment' },
+            businessId: order.businessId,
           }),
         );
 
