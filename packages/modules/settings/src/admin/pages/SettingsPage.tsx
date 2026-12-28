@@ -598,7 +598,7 @@ export function SettingsPage(): ReactNode {
                       </span>
                       {dirtyCount > 0 && (
                         <span className="rounded bg-amber-100 px-2 py-0.5 text-xs text-amber-900">
-                          {tPlural('settings', 'actions.saveChanges', dirtyCount)}
+                          {tPlural('settings', 'groups.unsavedChanges', dirtyCount)}
                         </span>
                       )}
                     </CardTitle>
@@ -684,13 +684,13 @@ export function SettingsPage(): ReactNode {
       {totalDirtyCount > 0 && (
         <div
           role="region"
-          aria-label={tPlural('settings', 'actions.saveChanges', totalDirtyCount)}
+          aria-label={tPlural('settings', 'groups.unsavedChanges', totalDirtyCount)}
           className="fixed inset-x-0 bottom-0 z-40 flex items-center justify-end gap-3 border-t bg-background/95 px-4 py-3 shadow-lg backdrop-blur sm:px-6 lg:px-8"
         >
           <span className="mr-auto text-sm text-muted-foreground">
             {channelContext !== null
-              ? `${t('context.channelOverride', { code: channelContext })} · ${tPlural('settings', 'actions.saveChanges', totalDirtyCount)}`
-              : tPlural('settings', 'actions.saveChanges', totalDirtyCount)}
+              ? `${t('context.channelOverride', { code: channelContext })} · ${tPlural('settings', 'groups.unsavedChanges', totalDirtyCount)}`
+              : tPlural('settings', 'groups.unsavedChanges', totalDirtyCount)}
           </span>
           <Button
             variant="outline"
