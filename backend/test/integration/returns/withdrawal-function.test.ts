@@ -109,6 +109,8 @@ describe('905 — the withdrawal function', () => {
         available: true,
         periodStartsAt: null,
         periodEndsAt: null,
+        // The zone the period and the acknowledgement count in, for the store's pages.
+        timeZone: 'Europe/Warsaw',
         prefill: { consumerName: 'WP14 Consumer', confirmationEmail: consumer.email },
       });
 
