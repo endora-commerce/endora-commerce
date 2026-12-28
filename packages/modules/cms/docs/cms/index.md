@@ -1560,9 +1560,11 @@ all.
   while they are published. Pages you add stand before them. Add one of the three to set its place and to show
   it under its own name.
 
-A group holds up to 10 pages, and a page has one place. A chosen page is linked under its own name in
+A group holds up to 10 pages, and a page stands on one list. A page of the legal list has no default
+support link; one of the three legal pages chosen for support is linked in both groups. A chosen page is linked under its own name in
 the visitor's language. A page that is not published on the channel is marked *Not in the footer*, and
-a page without a version in a language has no link in that language. A page on either list cannot be
+a page without a version in a language has no link in that language, without a mark, even if it has a version
+in no language of the channel. A page on either list cannot be
 deleted (`409 CMS_REFERENCED`): remove it from the list first.
 
 The contact link and the withdrawal link of a shop that sells to consumers are the shop's own and are not

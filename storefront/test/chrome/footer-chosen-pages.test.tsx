@@ -85,6 +85,11 @@ describe('the footer pages an operator chose', () => {
     expect(pagesIn(html)).toEqual(['/pl/dane-firmy Dane firmy', '/pl/regulamin Regulamin sklepu', ...LEGAL.slice(1)]);
   });
 
+  it('leaves a default support link out when the page is chosen for the legal row', async () => {
+    const html = await footer({ support: null, legal: [chosen('pomoc', 'Pomoc dla kupujących')] });
+    expect(pagesIn(html)).toEqual(['/pl/dostawa Dostawa i płatności', '/pl/pomoc Pomoc dla kupujących', ...LEGAL]);
+  });
+
   it('keeps the contact and the withdrawal link whatever is chosen', async () => {
     const html = await footer({ support: [], legal: [] });
     expect(html).toMatch(/href="[^"]*\/kontakt"/);

@@ -231,11 +231,7 @@ export const cmsClient = {
     return out.data;
   },
 
-  /**
-   * Feature 163 — the brand tokens (`contracts/storefront-and-admin-api.md`
-   * §1). With a sales channel, the read carries that channel's stored
-   * override beside the global set; `effective` is what the storefront uses.
-   */
+  /** The pages one sales channel's footer links to (issue #3044). */
   async getFooterPages(salesChannelId: string): Promise<CmsFooterPagesAdminRead> {
     const out = await apiClient.get<{ data: CmsFooterPagesAdminRead }>(
       `/api/v1/admin/cms/footer-pages/${encodeURIComponent(salesChannelId)}`,
@@ -251,6 +247,11 @@ export const cmsClient = {
     return out.data;
   },
 
+  /**
+   * Feature 163 — the brand tokens (`contracts/storefront-and-admin-api.md`
+   * §1). With a sales channel, the read carries that channel's stored
+   * override beside the global set; `effective` is what the storefront uses.
+   */
   async getBrandTokens(salesChannelId?: string | null): Promise<CmsBrandTokensAdminRead> {
     const query = salesChannelId ? `?salesChannelId=${encodeURIComponent(salesChannelId)}` : '';
     const out = await apiClient.get<{ data: CmsBrandTokensAdminRead }>(`/api/v1/admin/cms/brand-tokens${query}`);

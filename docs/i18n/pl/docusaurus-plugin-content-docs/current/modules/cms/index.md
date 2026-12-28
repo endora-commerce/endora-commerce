@@ -1634,9 +1634,10 @@ się z uprawnieniem `cms.read`, a zapis wymaga `cms.write`.
   gdy są opublikowane. Dodane strony stoją przed nimi. Dodaj jedną z tych trzech, aby ustalić jej miejsce i pokazać
   ją pod jej własną nazwą.
 
-Grupa mieści do 10 stron, a strona ma jedno miejsce. Link do wybranej strony ma jej własną nazwę w języku
+Grupa mieści do 10 stron, a strona stoi na jednej liście. Strona z listy informacji prawnych nie ma domyślnego
+linku wsparcia, a jedna z trzech stron prawnych wybrana do wsparcia ma link w obu grupach. Link do wybranej strony ma jej własną nazwę w języku
 odwiedzającego. Strona nieopublikowana w kanale jest oznaczona *Nie ma w stopce*, a strona bez wersji w danym
-języku nie ma w nim linku. Strony z którejkolwiek listy nie można usunąć (`409 CMS_REFERENCED`): najpierw usuń ją
+języku nie ma w nim linku i nie jest oznaczona, nawet gdy nie ma wersji w żadnym języku kanału. Strony z którejkolwiek listy nie można usunąć (`409 CMS_REFERENCED`): najpierw usuń ją
 z listy.
 
 Link do kontaktu oraz link do odstąpienia od umowy w sklepie dla konsumentów należą do sklepu i nie ma ich na
