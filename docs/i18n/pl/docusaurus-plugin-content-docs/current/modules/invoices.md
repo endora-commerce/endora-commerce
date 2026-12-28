@@ -68,6 +68,34 @@ każdym razem od nowa. Od razu, bez kolejki, wychodzą dwa: e-mail o fakturze wy
 wysłany ponownie, bo ekran mówi, co się z nim stało. Plik PDF nie jest przechowywany: każde
 pobranie jest renderowane z szablonu dokumentu (zobacz *Szablony PDF*).
 
+### Data wystawienia {#the-issue-date}
+
+Faktura, faktura proforma, korekta i nota księgowa mają datę dnia, który w chwili wystawienia trwa
+w **strefie czasowej kanału sprzedaży zamówienia** (`sales_channels.time_zone`), niezależnie od
+strefy serwera. Drukowana data wystawienia, data sprzedaży, jeśli jej nie podano, rok i miesiąc
+w numerze oraz rok, z którego licznika pochodzi numer, to jeden i ten sam dzień. Jest zapisywany
+z dokumentem (`issued_on`), więc późniejsza zmiana strefy go nie zmienia.
+
+**Zmieniaj strefę tylko wtedy, gdy danego dnia nie wystawiono żadnego dokumentu, i nie na przełomie
+miesiąca ani roku.** W nowej strefie może trwać jeszcze poprzedni dzień: następny dokument ma wtedy
+datę o dzień wcześniejszą niż już wystawiony, a na przełomie roku bierze numer z roku, który właśnie
+się zamknął. Nic tego nie blokuje.
+
+- Każdy kanał sprzedaży ma własny licznik. Około północy 31 grudnia dwa kanały w różnych strefach są
+  przez kilka godzin w różnych latach i każdy dokument bierze rok swojego kanału.
+- API podaje ten dzień jako `issuedOn` (`RRRR-MM-DD`) obok chwili `issuedAt`, tak samo
+  `invoiceReadPort`. Czytaj `issuedOn` albo użyj `documentDayOf(document)`
+  z `@endora-commerce/contracts`: sama data z `issuedAt` to dzień w UTC, który może być inny.
+- Dokument wystawiony przed wersją 0.118.0 zachowuje datę, którą ma na wydruku, czyli dzień w UTC.
+  Tak samo dokument zaimportowany.
+- Numer, który nadaje system księgowy, zależy od zegara tego systemu, więc może wskazywać inny dzień
+  albo miesiąc niż data dokumentu tutaj.
+- Dokument nie powstaje, gdy nie da się odczytać strefy: błędna data i numer zostałyby na nim na
+  stałe. Nieustawiona strefa to `Europe/Warsaw`.
+- `filter[issuedFrom]` i `filter[issuedTo]` listy faktur porównują ten dzień, gdy są podane jako
+  `RRRR-MM-DD`, z oboma dniami włącznie, a chwilę wystawienia, gdy są podane jako chwila. Każda inna
+  wartość daje odpowiedź `400`.
+
 ### Języki faktury {#the-languages-of-an-invoice}
 
 Faktura, faktura proforma i korekta to jeden dokument w najwyżej dwóch językach:
@@ -246,8 +274,8 @@ e-mailem sama, niezależnie od tego, co wtedy mówi `invoices.auto_issue.trigger
 piętnaście minut (`invoices.deferred.sweep`), od najdłużej czekającej, obejmuje usuniętą decyzję i
 nieudaną próbę. Faktura odrzucona z innego powodu czeka dalej: strona zamówienia pokazuje powód, a
 dziennik zdarzeń podaje go raz. Kiedykolwiek zostanie wystawiona, sama czy przez operatora, jej **datą
-sprzedaży jest dzień, w którym miała powstać**, w strefie czasowej kanału sprzedaży
-zamówienia albo w `returns.time_zone`, jeśli podano ją tam, więc czekanie przez koniec miesiąca nie przenosi sprzedaży na następny; datą
+sprzedaży jest dzień, w którym miała powstać**, w tej samej strefie czasowej
+co każdy dzień na fakturze, więc czekanie przez koniec miesiąca nie przenosi sprzedaży na następny; datą
 wystawienia jest dzień wystawienia. Operator,
 który wystawi fakturę wcześniej, kończy czekanie; kończy je też zamówienie, za które zwrócono całość.
 Gdy moduł `returns` jest wyłączony, nic nie czeka.
@@ -560,8 +588,8 @@ zachowują swój dotychczasowy kształt.
 | `{seq}` | pobrany kolejny numer |
 | `{seq:N}` | to samo, uzupełnione zerami do szerokości `N` |
 | `{channel}` | `code` kanału sprzedaży, wielkimi literami |
-| `{YYYY}` / `{YY}` | rok wystawienia, 4 lub 2 cyfry |
-| `{MM}` | miesiąc wystawienia |
+| `{YYYY}` / `{YY}` | rok daty wystawienia, 4 lub 2 cyfry |
+| `{MM}` | miesiąc daty wystawienia |
 
 Reszta to stały tekst. `code` kanału jest niezmienny i unikalny, więc numeru już wygenerowanego z
 `{channel}` nie unieważni zmiana nazwy kanału; po obu stronach znacznika zostaw separator, bo

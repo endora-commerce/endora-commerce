@@ -30,6 +30,7 @@ import { shoppingListDisplayName } from '../../../../lib/shopping-list-name';
 import { richText } from '../../../../lib/account/labels';
 import { readShoppingListEdits, shoppingListEditorKey } from '../../../../lib/account/shopping-list-edits';
 import { ShoppingListEditor } from '../../../../components/shopping-lists/ShoppingListEditor';
+import { cartApprovalWithdrawnNotice } from '../../../../components/CartApprovalWithdrawnNotice';
 import type { Metadata } from 'next';
 import { localeRedirect } from '../../../../lib/i18n/navigation';
 import { SHOPPING_LIST_ERRORS } from '../../../../lib/account/shopping-list-errors';
@@ -119,6 +120,8 @@ export default async function ShoppingListDetailPage({
     (id) => getProductBySlug(id, ctx),
   );
 
+  const approvalNotice = Number(sp.cartAdded) > 0 ? await cartApprovalWithdrawnNotice(session, locale, ctx) : null;
+
   return (
     <>
       <h1>{shoppingListDisplayName(list, t)}</h1>
@@ -135,6 +138,7 @@ export default async function ShoppingListDetailPage({
             : ''}
         </p>
       ) : null}
+      {approvalNotice}
       <ConversionSkipReport
         id="list-cart-skips"
         heading={t('shoppingList.skip.heading')}

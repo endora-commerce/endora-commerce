@@ -9,10 +9,11 @@ import type { Command } from '@endora-commerce/platform/commands';
 import { clearTaxIdRetry } from '../registry-lookup/retry-schedule.js';
 import type { Organization } from '../entities/organization.entity.js';
 import { organizationPatchAuditState, organizationPatchBaseline } from '../services/organization-audit-state.js';
+import { organizationValues, recordOrganizationValueChange } from '../services/organization-value-store.js';
 import { toOrganizationRecord } from '../services/organization-details-port.js';
 import {
   applyCustomFieldMerge,
-  loadLiveOrganization,
+  lockLiveOrganization,
   type OrganizationCustomFieldMerge,
 } from './set-custom-field-values.command.js';
 
@@ -41,6 +42,8 @@ export type AdminOrganizationPatch = Omit<
  * never changes it, so `changedFields` cannot name it), and the sorted names of the columns (`changedFields`) and
  * custom fields (`changedCustomFields`) whose value differs — never the name,
  * the order e-mails or a custom-field value ({@link organizationPatchAuditState}).
+ * The values are a row of the module's own store, which the entry points at
+ * (issue #1031), read before the write under the row's lock.
  *
  * **The custom-field step is the port's.** It runs through
  * {@link applyCustomFieldMerge}, the step `organization.set_custom_field_values`
@@ -110,9 +113,10 @@ export function makeAdminPatchOrganizationCommand(input: {
       },
     },
     run: async ({ em }) => {
-      const org = await loadLiveOrganization(em, input.organizationId);
+      const org = await lockLiveOrganization(em, input.organizationId);
       input.assertCurrent(org);
       const baseline = organizationPatchBaseline(org);
+      const valuesBefore = organizationValues(org);
       const patch = changes as AdminOrganizationPatch;
       if (patch.name !== undefined) org.name = patch.name;
       if (patch.vatStatus !== undefined) org.vatStatus = patch.vatStatus;
@@ -122,6 +126,7 @@ export function makeAdminPatchOrganizationCommand(input: {
         org.fulfilmentStrategyWarehouseOrder = patch.fulfilmentStrategyWarehouseOrder;
       }
       if (input.mergeCustomFieldValues) await applyCustomFieldMerge(org, input.mergeCustomFieldValues);
+      const stored = await recordOrganizationValueChange(em, org.id, valuesBefore, organizationValues(org));
       const state = organizationPatchAuditState(baseline, org);
       changed = {
         changedFields: state.after['changedFields'] as string[],
@@ -130,7 +135,7 @@ export function makeAdminPatchOrganizationCommand(input: {
       // Issue #1878 — an operator took the Organization over: no late registry answer follows.
       if (changed.changedFields.length + changed.changedCustomFields.length > 0) clearTaxIdRetry(org);
       await em.flush();
-      return { result: org, ...state };
+      return { result: org, before: state.before, after: { ...state.after, ...stored } };
     },
   };
 }

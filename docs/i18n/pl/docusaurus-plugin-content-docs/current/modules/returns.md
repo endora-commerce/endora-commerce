@@ -439,8 +439,11 @@ widocznej tylko dla zespołu. Zwrot pieniędzy, kredyt kupiecki i faktura korygu
 ## Usuwanie danych osobowych
 
 Gdy konto klienta zostaje zanonimizowane, jego sprawy zachowują pozycje, dane zakupu i komentarze,
-a tracą dane kontaktowe, adres zwrotny, wszystkie pliki i powód, który operator wpisał przy kwocie
-potrąconej na pozycji. Wystawiona już nota księgowa zachowuje własną kopię tego powodu: jest
+a tracą dane kontaktowe, adres zwrotny, wszystkie pliki, powód, który operator wpisał przy kwocie
+potrąconej na pozycji, i powód podany w oświadczeniu o niepotwierdzonym zwrocie pieniędzy. Ten ostatni
+przechowuje moduł `payments`: jeśli jest wtedy wyłączony, powód usuwa codzienny przebieg
+`returns-maintenance` po jego ponownym włączeniu; tak samo usuwa powód podany już po usunięciu danych.
+Dziennik audytu zapisuje to jako `payment.erase_refund_statement_reason`. Wystawiona już nota księgowa zachowuje własną kopię powodu potrącenia: jest
 dokumentem księgowym. Sprawa pokazuje, kiedy to nastąpiło. Jeśli
 moduł `returns` był wtedy wyłączony, codzienny przebieg `returns-maintenance` nadrabia to po jego
 ponownym włączeniu. Sprawy gości z tym samym adresem e-mail nie należą do konta i nie są
@@ -852,6 +855,29 @@ czy wystawiana jest faktura korygująca, oraz dzień. Zamknięcie sprawy usuwa t
   sprawę bez pytania bramki. Zwrot na tę samą kwotę wykonany w tym czasie w panelu operatora wygląda tak
   samo, więc zwroty wykonane tam odnotowuj w ich sprawach. Strona ostrzega też, gdy inny zwrot tej
   płatności odnotowano jako wykonany ręcznie (`otherStatedMade`): zgłoszone kwoty nic wtedy nie mówią o tym.
+- **Gdy sprawa się zakończyła, a jej zwrot nadal jest niepotwierdzony** (zgłoszenie #3419).
+  Wcześniejsza wersja pozwalała rozliczyć sprawę inaczej albo ją odrzucić, choć nic nie potwierdzało jej
+  zwrotu. Ta kwota zajmuje płatność (zob. *Zwroty przez bramkę płatności* w *Płatnościach*), a karta na
+  stronie sprawy pyta, co się stało. Operator z uprawnieniem `returns:write` oświadcza to, zawsze z powodem:
+  - **Zwrotu nie wykonano**: kwota jest znów dostępna dla innych zwrotów. Gdy operator płatności zgłasza
+    zwrot, którego nic nie tłumaczy, formularz pokazuje obie kwoty i prosi o potwierdzenie, że to inny
+    zwrot. Potwierdzenie dotyczy pokazanej kwoty: gdy operator płatności zgłosi w międzyczasie inną, nic nie
+    zostaje zapisane, a formularz pyta ponownie (`partly_reported`).
+  - **Zwrot wykonano**, z numerem u operatora płatności i datą nie wcześniejszą niż prośba o zwrot: zwrot
+    nadal się liczy. Strona już na stałe ostrzega, że klient dostał pieniądze ponad to, jak zakończyła się
+    sprawa. Nic nie jest cofane: pieniądze odzyskaj poza platformą.
+
+  Żadne z nich nie zmienia sprawy, nie wystawia dokumentu ani nie wysyła e-maila. Oświadczenie składa się
+  **raz**: drugie jest odrzucane z informacją, kto i kiedy złożył pierwsze, a błędnego nie da się poprawić w
+  platformie. Powód i numer widzą tylko administratorzy; dziennik audytu zapisuje, kto to zrobił, jako
+  `payment.refund_stated_not_made` albo `payment.refund_stated_made`. Powód
+  jest usuwany razem z danymi klienta (zob. *Usuwanie danych osobowych*); wynik, osoba, data i numer zostają. Karta
+  zostaje w sprawie i pokazuje złożone oświadczenie; nie widać jej, gdy moduł `payments` jest wyłączony.
+  Zwrot, którego bramka na pewno odmówiła, niczego nie zajmuje i nie pokazuje karty. API to
+  `GET` i `POST /api/v1/admin/returns/:id/refund-statement`.
+- **Zwrot zgłoszony przy innej płatności.** Gdy zamówienie ma inną opłaconą płatność, przy której operator
+  płatności zgłosił zwrot, którego nie tłumaczy żaden potwierdzony zwrot, strona podaje jego kwotę
+  (`reportedOnOtherPayments`). Nigdy nie jest liczony jako ten.
 - **Gdy faktury korygującej nie da się już wystawić** (zgłoszenie #3412), na przykład dlatego, że
   fakturę skorygował w międzyczasie inny dokument, *Dokończ rozliczenie* jest za każdym razem
   odrzucane z tego powodu. Strona oferuje wtedy także *Dokończ bez faktury korygującej*
@@ -930,7 +956,7 @@ zmienił. Kod statusu trafia do `details.statusCode`, bo `details.code` jest mie
 | `RETURN_EARLIER_ATTEMPT_UNKNOWN` | `409` | trasa rozliczenia — sprawa zgłoszona przed aktualizacją może kryć wcześniejszą próbę, a moduł, który by to wiedział, jest wyłączony; wyślij `nothingDoneEarlier: true`, aby oświadczyć, że niczego nie zrobiono | `code` (`payments`, `credit_limits` albo `invoices`, pierwszy z nich), `modules`, `reference`, `returnCaseId` |
 | `RETURN_CORRECTION_WAIVER_REFUSED` | `409` | trasa rozliczenia z `withoutCorrectiveInvoice` oraz trasa dokumentu zastępczego — sprawy nie można zostawić bez faktury korygującej | `code` (`not_started`, `correction_possible`, `money_not_moved`, `future_date`, `not_to_issue`), `returnCaseId` |
 | `RETURN_PAYOUT_MISMATCH` | `422` | trasa rozliczenia — `payoutAmount`, czyli kwota, jakiej wypłaty żądanie oczekuje, nie jest kwotą do wypłaty; reszta obniża dług na limicie kredytowym | `requested`, `payable`, `lowered`, `currency` |
-| `RETURN_REFUND_STATEMENT_REFUSED` | `409` | trasa rozliczenia — oświadczenie o zwrocie pieniędzy w tej sprawie (`refundMade`, `refundNotMade`) nie zgadza się z tym, co wiadomo | `code` (`partly_reported`, `corrected`, `invoices_off`, `none_unconfirmed` albo `future_date`), `returnCaseId`, a przy `partly_reported` także `amount`, `reported`, `currency` |
+| `RETURN_REFUND_STATEMENT_REFUSED` | `409` | trasa rozliczenia (`refundMade`, `refundNotMade`) i `POST …/refund-statement` — oświadczenie o zwrocie pieniędzy w tej sprawie nie zgadza się z tym, co wiadomo | `code` (`partly_reported`, `corrected`, `invoices_off`, `none_unconfirmed`, `future_date`, `case_open`, `before_request` albo `already_stated`), `returnCaseId`, przy `partly_reported` także `amount`, `reported`, `currency`, a przy `already_stated` `statedBy` i `statedOn` |
 | `RETURN_REFUND_EXCEEDS_PAID` | `422` | ta sama trasa — zwrot wyższy niż dopuszczalny, dla pozycji albo, z `code` `delivery` / `surcharge`, dla opłaty | `returnCaseItemId` (pozycja), `requested`, `maximum`, `currency` |
 | `RETURN_REFUND_GATEWAY_FAILED` | `502` | ta sama trasa — bramka płatności odrzuciła zwrot; nic nie zostaje rozliczone. Z `code` `unconfirmed` nic nie potwierdza, że pieniądze nie ruszyły, i rozliczenie pozostaje otwarte | `code`, `settlementState`, `failureReason` (słowa bramki), `providerDetails` |
 | `RETURN_STATUS_CODE_TAKEN` | `409` | `POST /api/v1/admin/returns/statuses` — inny status ma już ten kod | `statusCode` |

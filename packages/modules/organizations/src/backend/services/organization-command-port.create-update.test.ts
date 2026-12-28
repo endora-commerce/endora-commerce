@@ -61,6 +61,8 @@ class MemoryEm {
     return this.#rows(entity).filter((row) => this.#matches(row, where));
   }
 
+  persist(): void {}
+
   create(entity: { name: string }, data: Record<string, unknown>): Row {
     const row: Row = {
       id: randomUUID(),
@@ -321,6 +323,7 @@ describe('organizationCommandPort — update', () => {
     expect(ran[0]!.outcome.after).toEqual({
       vatStatus: 'vat_exempt',
       changedFields: ['legalName', 'name', 'orderConfirmationEmails', 'registeredAddress', 'vatStatus'],
+      valueChangeId: expect.any(String),
     });
   });
 

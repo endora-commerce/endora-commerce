@@ -8,7 +8,9 @@ import { useTranslation, useTranslationContext } from '@endora-commerce/admin-ki
 import { returnsClient, type RefundPaymentMethodOption, type ReturnShipmentRow } from '../api/returns-client.js';
 import { returnStatusName } from '../labels.js';
 import { ResolutionRadioGroup } from '../components/ResolutionRadioGroup.js';
-import { NO_REFUND_MADE, NotMadeRefused, OtherStatedMadeWarning, RefundMadeFields, completeRefundMade, type RefundMade } from '../components/RefundStatements.js';
+import { NO_REFUND_MADE, NotMadeRefused, OtherPaymentsReported, OtherStatedMadeWarning, RefundMadeFields, completeRefundMade, type RefundMade } from '../components/RefundStatements.js';
+import { ClosedCaseRefundCard } from '../components/ClosedCaseRefundCard.js';
+import { HeldByUnconfirmedRefunds, heldByReturns } from '../components/HeldByUnconfirmedRefunds.js';
 import { UnfinishedSettlementCard } from '../components/UnfinishedSettlementCard.js';
 import { ReplaceCorrectionForm } from '../components/CorrectionReplacement.js';
 import { RejectReturnDialog } from '../components/RejectReturnDialog.js';
@@ -154,6 +156,8 @@ export function ReturnDetail(): ReactNode {
   const [orderNumber, setOrderNumber] = useState<string | null | undefined>(undefined);
   const [prefill, setPrefill] = useState<SettlementPrefill | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** The returns whose unconfirmed refunds left no room for this one (issue #3419). */
+  const [heldBy, setHeldBy] = useState<string[]>([]);
   // The case could not be loaded and the API said nothing: the message is the screen's own,
   // translated at render so `refresh` does not depend on the bundle.
   const [loadFailed, setLoadFailed] = useState(false);
@@ -224,6 +228,7 @@ export function ReturnDetail(): ReactNode {
 
   const refresh = useCallback(async (): Promise<void> => {
     setError(null);
+    setHeldBy([]);
     setLoadFailed(false);
     try {
       const [detail, graph, ship] = await Promise.all([
@@ -555,6 +560,7 @@ export function ReturnDetail(): ReactNode {
           <AlertDescription>{error ?? tr('detail.loadFailed')}</AlertDescription>
         </Alert>
       )}
+      <HeldByUnconfirmedRefunds caseIds={heldBy} />
       {/* Actions — none of them for an operator who may only read the case (#3338). */}
       {(canWrite || hasGuestActions) && (
       <Card data-actions-card="" ref={actionsCardRef} tabIndex={-1} className="focus:outline-none">
@@ -719,6 +725,20 @@ export function ReturnDetail(): ReactNode {
       <AttachmentsCard rc={rc} />
       {(rc.acceptedClauses ?? []).length > 0 && <AcceptedClausesCard rc={rc} />}
 
+      {rc.orderId && (statusIsTerminal || rc.resolutionType != null || rc.statusCode === 'resolved') && (
+        <ClosedCaseRefundCard
+          caseId={id}
+          canWrite={canWrite}
+          settledAs={
+            rc.resolutionType === 'settled_outside'
+              ? tr('settlement.settledOutside')
+              : rc.resolutionType
+                ? t(`returns.detail.resolution.${rc.resolutionType}`)
+                : returnStatusName(statuses.find((s) => s.code === rc.statusCode) ?? { code: rc.statusCode, name: {} }, language)
+          }
+        />
+      )}
+
       {/* Settlement (when received); one that was started is only finished (issue #2903). */}
       {prefill?.decision && !settlingAnew && (
         <UnfinishedSettlementCard
@@ -742,13 +762,14 @@ export function ReturnDetail(): ReactNode {
             actionsStatus.show(t('returns.detail.settlement.done'));
           }}
           onRefundNotMade={() => setSettlingAnew(true)}
-          onFailed={async (message) => {
+          onFailed={async (message, err) => {
             // Taken back: the case is settled anew, and the refusal says why.
             const reread = await returnsClient.settlementPrefill(id).catch(() => null);
             if (reread?.decision) setPrefill(reread);
             if (!reread || reread.decision) return;
             await refresh();
             setError(message);
+            setHeldBy(heldByReturns(err));
           }}
         />
       )}
@@ -1034,6 +1055,7 @@ export function ReturnDetail(): ReactNode {
                 <Alert variant="warning">
                   <AlertDescription>{tr('detail.refundUnconfirmed.warning')}</AlertDescription>
                 </Alert>
+                <OtherPaymentsReported payments={prefill.refundUnconfirmed.reportedOnOtherPayments} />
                 {!settlingAnew && resolution === 'refund' && (
                   <>
                     <label className="flex items-center gap-2 text-sm" htmlFor="refundMade">
@@ -1164,6 +1186,7 @@ export function ReturnDetail(): ReactNode {
                     // Issue #2819 — the platform issued the order's VAT invoice
                     // after the form was opened: the option is re-read, and fixed on.
                     const correctionRefused = correctiveInvoiceRequiredRefusal(err, tr);
+                    setHeldBy(heldByReturns(err));
                     if (correctionRefused) void rereadCorrectionRule();
                     setError(
                       correctionRefused ??

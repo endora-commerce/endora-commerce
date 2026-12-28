@@ -32,8 +32,8 @@ import { randomUUID } from 'crypto';
  * (`specs/170-organization-roles/`, OR-3 — it replaced the Organization's
  * `requires_cart_approval` policy and the administrator exemption). Every
  * cart is born `not_required`; placement judges the owner's permission, not
- * this column alone (research R-25). Post-approval mutation re-arms
- * `approved → pending` (see CartApprovalService).
+ * this column alone (research R-25). What moves an `approved` cart is
+ * CartApprovalService's.
  *
  * `version` is the optimistic-lock token used by the approval / mutation
  * race (buyer-vs-approver) — aligned with the convention shared by

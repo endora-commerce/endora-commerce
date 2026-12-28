@@ -200,9 +200,13 @@ zachowuje akcję, wykonawców, czas i obiekt, a każde zapisane pole zachowuje s
 nazwiska, adresy e-mail, adresy, dowolny tekst i każda wartość pola niestandardowego zmieniają się
 w `[erased]`, co przeglądarka audytu pokazuje jako *Usunięto*. We wpisach, które klient zapisał
 sam, usuwane są też adres IP i identyfikator przeglądarki (user agent). Wpisy o innych rekordach,
-na przykład o zamówieniach klienta, zachowują własną historię. Każdy zanonimizowany klient
+na przykład o zamówieniach klienta, zachowują stan, akcję, obiekt i czas, ale adres IP i
+przeglądarka klienta są usuwane niezależnie od tego, jakiego rekordu dotyczy wpis. Obejmuje to
+wpisy zapisane przed wersją 0.110.0, które nie wskazują klienta jako wykonawcy. Wpis zapisany
+przez operatora zachowuje adres operatora. Każdy zanonimizowany klient
 otrzymuje jeden wpis `audit.redacted`, zapisany przez system, zawierający wyłącznie liczby i
-identyfikatory. Samą regułę opisuje
+identyfikatory. Usuwanie zmienia wyłącznie wpisy audytu: zgody i oświadczenia o ich wycofaniu
+pozostają we własnych magazynach. Samą regułę opisuje
 dokumentacja modułu dziennika audytu, w sekcji *Usuwanie danych przy anonimizacji*. Historia jest usuwana przed
 samym kontem, więc konto uznaje się za zanonimizowane dopiero wtedy, gdy jego historia też została
 usunięta.

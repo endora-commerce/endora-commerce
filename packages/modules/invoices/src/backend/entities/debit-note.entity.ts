@@ -62,6 +62,14 @@ export class DebitNote {
   @Property({ type: 'datetime' })
   issuedAt!: Date;
 
+  /**
+   * Issue #3424 — the day the document is dated: `issuedAt` in the sales channel's time zone when it
+   * was issued. `null` on a document issued before the column and on an imported one, whose day is
+   * the UTC one it has printed. Read it through `documentDayOf`.
+   */
+  @Property({ type: 'date', nullable: true })
+  issuedOn?: string | null = null;
+
   /** The day the case was settled: the day of the set-off against the refund. */
   @Property({ type: 'date' })
   settledOn!: string;
