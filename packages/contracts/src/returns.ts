@@ -1073,6 +1073,16 @@ export const settlementDecisionViewSchema = z.object({
 export type SettlementDecisionView = z.infer<typeof settlementDecisionViewSchema>;
 
 /**
+ * Issue #3419 — what the provider has reported as refunded on the order's other
+ * paid payments that no confirmed refund of the platform explains. An unconfirmed one
+ * of another return may still explain it. A hint for the operator:
+ * it is never taken for the refund in question.
+ */
+export const reportedOnOtherPaymentsSchema = z.array(
+  z.object({ amount: z.number().finite().positive(), currency: z.string().length(3) }),
+);
+
+/**
  * Issue #2903 — a refund asked of a payment gateway whose outcome nothing
  * confirms, and whether the operator may state that it was not made:
  * - `allowed`;
@@ -1094,8 +1104,69 @@ export const refundUnconfirmedSchema = z.object({
    * provider reported says nothing about this one: the page warns of it.
    */
   otherStatedMade: z.literal(true).optional(),
+  /** Issue #3419 — see {@link reportedOnOtherPaymentsSchema}. Absent: nothing. */
+  reportedOnOtherPayments: reportedOnOtherPaymentsSchema.optional(),
 });
 export type RefundUnconfirmed = z.infer<typeof refundUnconfirmedSchema>;
+
+/**
+ * Issue #3419 — `GET` and `POST /api/v1/admin/returns/:id/refund-statement`: the
+ * refund a gateway was asked for on a case that has ended since (settled another
+ * way, rejected, cancelled). `unconfirmed`: nothing confirms it, it holds money
+ * against its payment, and the operator may state once what became of it. `made`:
+ * the customer was paid beyond what the case was settled with. The read answers
+ * `null` when there is nothing to say. For the administrator only.
+ */
+export const closedCaseRefundSchema = z.object({
+  outcome: z.enum(['unconfirmed', 'made', 'not_made']),
+  amount: z.number().finite().nonnegative(),
+  currency: z.string().length(3),
+  /** When the gateway was first asked. */
+  askedAt: isoDateTimeSchema.nullable(),
+  /** What the provider reported on the payment that no other refund explains. */
+  reported: z.number().finite().nonnegative(),
+  otherStatedMade: z.literal(true).optional(),
+  reportedOnOtherPayments: reportedOnOtherPaymentsSchema.optional(),
+  /** What the operator stated; `null` while nobody did. */
+  statement: z
+    .object({
+      /** The administrator's name; `null` when it is not known any more. */
+      by: z.string().nullable(),
+      at: isoDateTimeSchema,
+      /** `null` once the customer's data was erased. */
+      reason: z.string().nullable(),
+      /** Of a refund that was made: the provider's reference and its day. */
+      reference: z.string().nullable(),
+      date: calendarDateSchema.nullable(),
+    })
+    .nullable(),
+});
+export type ClosedCaseRefund = z.infer<typeof closedCaseRefundSchema>;
+
+const statementReasonSchema = z.string().trim().min(1).max(500);
+export const closedCaseRefundStatementRequestSchema = z.discriminatedUnion('outcome', [
+  z
+    .object({
+      outcome: z.literal('made'),
+      reference: z.string().trim().min(1).max(128),
+      date: calendarDateSchema,
+      reason: statementReasonSchema,
+    })
+    .strict(),
+  z
+    .object({
+      outcome: z.literal('not_made'),
+      reason: statementReasonSchema,
+      /**
+       * The amount the operator saw the provider report that nothing explains (`reported`),
+       * and stated not to be this refund. Refused as `partly_reported` when more or less is
+       * reported by the time the statement is written.
+       */
+      reportedSeen: z.number().finite().positive().optional(),
+    })
+    .strict(),
+]);
+export type ClosedCaseRefundStatementRequest = z.infer<typeof closedCaseRefundStatementRequestSchema>;
 
 export const settlementPrefillSchema = z.object({
   /**
@@ -1586,15 +1657,31 @@ export interface PaymentRefundPort {
    * Issue #2903 — the operator checked with the provider that the unconfirmed
    * refund under this key was not made. It then counts as failed. `false`, with
    * nothing changed, when no refund is recorded or the gateway has answered.
+   *
+   * `statement` (issue #3419) — for a refund nothing is paid under any more: why,
+   * kept with who and when. It is taken once, so a second one answers `false`.
+   * `despiteReported`: the amount the operator saw the provider report that nothing
+   * explains, a two-place decimal string. A report of any other amount, or of any
+   * without it, refuses the statement: `false`, and nothing is changed.
    */
-  stateNotMade(idempotencyKey: string): Promise<boolean>;
+  stateNotMade(idempotencyKey: string, statement?: { reason: string; despiteReported?: string }): Promise<boolean>;
   /**
    * Issues #2903, #3342 — the operator checked with the provider that the
    * unconfirmed refund under this key was made. It then counts as issued, with
    * this reference, and `refund` answers it without asking the gateway. `false`,
    * with nothing changed, when none is recorded or it is already answered.
+   *
+   * With `reason` (issue #3419) the statement is kept with who and when, and is
+   * taken once.
    */
-  stateMade(idempotencyKey: string, made: { externalReference: string; refundedOn: string }): Promise<boolean>;
+  stateMade(idempotencyKey: string, made: { externalReference: string; refundedOn: string; reason?: string }): Promise<boolean>;
+  /**
+   * Issue #3419 — clear the reasons stated under these keys, because the data of
+   * the customers they are about was erased. The outcome, who stated it, when,
+   * and the provider's reference stay. Answers how many were cleared; a repeat
+   * clears none.
+   */
+  eraseStatementReasons(idempotencyKeys: readonly string[]): Promise<number>;
   /**
    * Issue #3412 — the operator paid this refund by hand, so nobody pays it again:
    * one waiting to be paid by hand counts as issued, and so does one that was
@@ -1630,6 +1717,15 @@ export interface PaymentRefundRecordView {
    * says nothing about this one.
    */
   otherStatedMade: boolean;
+  /** Issue #3419 — when the gateway was first asked, ISO-8601. Absent from an older implementation. */
+  askedAt?: string;
+  /** Issue #3419 — on a `pending` refund: see {@link reportedOnOtherPaymentsSchema}. Absent: nothing. */
+  reportedOnOtherPayments?: Array<{ amount: number; currency: string }>;
+  /**
+   * Issue #3419 — what an operator stated with a reason, once the case had ended.
+   * For administrators only. `reason` is `null` once it was erased.
+   */
+  statement?: { by: string | null; at: string; reason: string | null; externalReference?: string; refundedOn?: string };
 }
 
 /**
@@ -1997,12 +2093,6 @@ export interface UnfinishedSettlement {
  */
 export interface UnfinishedSettlementReadPort {
   findForOrder(orderId: string): Promise<UnfinishedSettlement | null>;
-  /**
-   * The IANA time zone returns of the channel count calendar days in. The day
-   * an invoice that waited for a return was due is read in it, as the days on
-   * that return's documents are.
-   */
-  timeZoneFor(salesChannelId: string): Promise<string>;
 }
 
 /** What a return case's settlement did to the credit of the Organization (issue #2903). */

@@ -78,6 +78,7 @@ describe('returns — the erasure grant (189 D-296.13, T102)', () => {
       customerAccounts: { findByIds: async () => [] },
       storage: { getForBackend: async () => ({}) as never },
       erasure: grant,
+      refundStatements: { clear: async () => undefined },
     });
     await expect(service.eraseForAccount(ACCOUNT_ID)).resolves.toBe(1);
     expect(ran.map((command) => [command.action, command.objectId, command.erasure])).toEqual([[ERASURE.action, ACCOUNT_ID, grant]]);

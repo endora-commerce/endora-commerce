@@ -19,7 +19,7 @@ import { useTranslation, useTranslationContext } from '@endora-commerce/admin-ki
 import type { SettlementDecisionView, SettlementPrefill, SettlementResult, SettlementRequest } from '@endora-commerce/contracts';
 import { returnsClient } from '../api/returns-client.js';
 import { FinishWithoutCorrection } from './CorrectionReplacement.js';
-import { NO_REFUND_MADE, NotMadeRefused, OtherStatedMadeWarning, RefundMadeFields, completeRefundMade, type RefundMade } from './RefundStatements.js';
+import { NO_REFUND_MADE, NotMadeRefused, OtherPaymentsReported, OtherStatedMadeWarning, RefundMadeFields, completeRefundMade, type RefundMade } from './RefundStatements.js';
 
 /**
  * A settlement that was started and not finished (issue #2903). What it
@@ -43,7 +43,7 @@ export function UnfinishedSettlementCard({
   methodLabel: (id: string) => string;
   onFinished: (settled: SettlementResult) => Promise<void>;
   /** The attempt was refused, which can have taken the started settlement back. */
-  onFailed: (message: string) => Promise<void>;
+  onFailed: (message: string, err: unknown) => Promise<void>;
   /** The operator states that the unconfirmed refund was not made: the case is settled anew. */
   onRefundNotMade: () => void;
 }): ReactNode {
@@ -79,7 +79,7 @@ export function UnfinishedSettlementCard({
     } catch (err) {
       const message = err instanceof ApiError ? err.envelope.error.message : t('returns.detail.actionFailed');
       setError(message);
-      await onFailed(message);
+      await onFailed(message, err);
     } finally {
       setBusy(false);
     }
@@ -184,6 +184,7 @@ export function UnfinishedSettlementCard({
         />
         {prefill.refundUnconfirmed && (
           <div className="space-y-4 border-t pt-3">
+            <OtherPaymentsReported payments={prefill.refundUnconfirmed.reportedOnOtherPayments} />
             <div className="space-y-2">
               <p id="refundMadeHint" className="text-sm">{tr('detail.refundMade.check')}</p>
               {made ? (

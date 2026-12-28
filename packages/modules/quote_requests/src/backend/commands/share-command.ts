@@ -132,12 +132,21 @@ export function makeShareQuoteRequestCommand(
         [input.quoteRequestId],
       );
       if (!plain) throw notFound();
-      // Reach is judged on the plain read first, so a caller who may not see B is answered the `404`
-      // of an unknown id before any lock is taken, the orders lock included; it is judged again on
-      // the locked row below.
+      // Reach and `quote_requests.visibility` are judged on the plain read first, so a caller who may
+      // not see B is answered the `404` of an unknown id before any lock is taken, the orders lock
+      // included; both are judged again on the locked row below.
       const canSee = (organizationId: string) =>
         adminCanSeeOrganization(deps.salesRepScope, actor.actorAdminUserId, organizationId, deps.isPlatformAdmin ?? isPlatformWideScope);
-      if (!(await canSee(plain.organization_id))) throw notFound();
+      if (
+        !(await canSee(plain.organization_id)) ||
+        !(await deps.quoteVisibility.sees({
+          organizationId: plain.organization_id,
+          createdByAdminUserId: plain.created_by_admin_user_id,
+          assignedAdminUserId: plain.assigned_admin_user_id,
+        }))
+      ) {
+        throw notFound();
+      }
       const baseId = plain.base_quote_request_id;
       const closingAtStart = baseId !== null && plain.base_quote_on_share === 'close';
       let orderExists = false;
