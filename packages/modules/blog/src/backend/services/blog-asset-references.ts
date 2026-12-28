@@ -56,12 +56,14 @@ function blogMainImageReferenceDescriptor(
               kind: 'blog_post_main_image',
               entityId: r.id,
               label: `Blog post "${r.slug}"`,
+              message: { key: 'assetReferences.post', params: { name: r.slug } },
             }
           : {
               assetId: r.asset_id,
               kind: 'blog_category_main_image',
               entityId: r.id,
               label: `Blog category "${r.slug}"`,
+              message: { key: 'assetReferences.category', params: { name: r.slug } },
             },
       );
     },
@@ -122,6 +124,10 @@ function blogContentTreeReferenceDescriptor(
         kind: r.kind === 'blog_post' ? 'blog_post_content' : 'blog_category_description',
         entityId: r.id,
         label: r.kind === 'blog_post' ? `Blog post "${r.slug}"` : `Blog category description "${r.slug}"`,
+        message: {
+          key: r.kind === 'blog_post' ? 'assetReferences.post' : 'assetReferences.categoryDescription',
+          params: { name: r.slug },
+        },
       }));
     },
   };

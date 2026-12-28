@@ -5,6 +5,7 @@ import {
   type AssetChangedEvent,
 } from '@endora-commerce/contracts';
 import type {
+  AdminI18nTranslatePort,
   AdminUserReadPort,
   AssetReadPort,
   AssetsLibraryPort,
@@ -134,6 +135,8 @@ export function registerModule(ctx: ModuleContext): void {
           // manifest declares the edge, and `admin_roles` cannot be switched off.
           isModulePresent: (moduleId) => effectiveState.isPresent(moduleId),
           permissions: () => lazyPort<PermissionReadPort>(ctx, 'permissionService'),
+          // Issue #2730 — words a reference in the reader's language, from its owner's bundle.
+          translate: lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService'),
         }),
       )
       .singleton(),
@@ -178,12 +181,16 @@ export function registerModule(ctx: ModuleContext): void {
       async findReferences(assetIds: string[]) {
         if (assetIds.length === 0) return [];
         const admins = await lazyPort<AdminUserReadPort>(ctx, 'adminUserReadPort').findByAvatarAssetIds(assetIds);
-        return admins.map((admin) => ({
-          assetId: admin.avatarAssetId!,
-          kind: 'admin_user_avatar',
-          entityId: admin.id,
-          label: `Administrator "${`${admin.firstName} ${admin.lastName}`.trim() || admin.email}"`,
-        }));
+        return admins.map((admin) => {
+          const name = `${admin.firstName} ${admin.lastName}`.trim() || admin.email;
+          return {
+            assetId: admin.avatarAssetId!,
+            kind: 'admin_user_avatar',
+            entityId: admin.id,
+            label: `Administrator "${name}"`,
+            message: { key: 'assetReferences.administrator', params: { name } },
+          };
+        });
       },
     });
   });

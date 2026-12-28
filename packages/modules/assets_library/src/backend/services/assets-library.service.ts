@@ -14,6 +14,7 @@ import {
   type AssetReplaceInput,
   type AssetPreviousVersion,
   type AssetSummary,
+  type TranslationLanguage,
   isUuidShape,
 } from '@endora-commerce/contracts';
 import { escapeLikePattern } from '@endora-commerce/contracts';
@@ -93,6 +94,8 @@ export interface AssetsLibraryServiceDeps {
    * dropped it. Optional: a composition that caches no embed needs none.
    */
   announceAssetsChanged?: (assetIds: readonly string[]) => Promise<void>;
+  /** The language the records using an asset are named in; {@link AssetsLibraryService.inLanguage} sets it. */
+  language?: TranslationLanguage;
 }
 
 export interface ListAssetsQuery {
@@ -114,6 +117,15 @@ export class AssetsLibraryService {
       loadPolicy: deps.loadUploadPolicy,
       commandBus: deps.commandBus,
     });
+  }
+
+  /**
+   * This service answering one reader: every detail and every refusal names the records using an
+   * asset in `language` (issue #2730). A module calling through the port has no reader and reads
+   * the English names.
+   */
+  inLanguage(language: TranslationLanguage): AssetsLibraryService {
+    return new AssetsLibraryService({ ...this.deps, language });
   }
 
   /**
@@ -498,6 +510,7 @@ export class AssetsLibraryService {
         { referenceRegistry: this.deps.referenceRegistry, visibility: this.deps.visibility },
         assetId,
         retentionDays,
+        this.deps.language,
       ),
     );
     if (out.deleted) await this.#announce(assetId);
@@ -581,7 +594,7 @@ export class AssetsLibraryService {
     // the library (`specs/166-asset-reference-visibility/` FR-007, R-8). Every
     // route that answers a detail — read, edit, move, replace, restore,
     // permalink — answers through here.
-    const references = await this.deps.visibility.visibleReferences(a.id);
+    const references = await this.deps.visibility.visibleReferences(a.id, this.deps.language);
     // Read once: it dates the previous version and is named by the replace
     // confirmation. Whole days, at least one, as the contract declares.
     const retentionDays = this.deps.loadRetentionDays ? await this.deps.loadRetentionDays() : 30;

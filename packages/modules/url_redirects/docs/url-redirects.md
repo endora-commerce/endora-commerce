@@ -93,7 +93,8 @@ A source may not be a technical storefront address or anything below one: `/api`
 `/sitemap-products-3.xml` or `/sitemap-pages.xml`. Neither may it be in a storefront area
 a buyer cannot do without, by its first segment: `account`, `api`, `auth`, `cart`, `checkout`,
 `consent`, `invitations`, `login`, `newsletter`, `organization`, `paid-orders`, `password-reset`,
-`quote-request`, `quote-requests`, `register`, `register-customer`, `session-expired` and `verify`.
+`quote-request`, `quote-requests`, `register`, `register-customer`, `session-expired`, `verify` and
+`withdraw`.
 
 The setting *Reserved page-slug segments* (`cms.reserved_slug_segments`), empty on a fresh
 installation, adds the deployment's own areas to that list, except the product and category segments

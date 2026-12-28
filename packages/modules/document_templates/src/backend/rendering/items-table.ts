@@ -94,13 +94,18 @@ interface Column {
   readonly visibleWhen: unknown;
   /** Issue #1904 — the raw option; `documentCellLink` reads it. */
   readonly link: unknown;
+  /** Issue #3418 — the entries printed below the value, in the same cell. */
+  readonly under: readonly Record<string, unknown>[];
 }
 
 /** A linked cell's colour — the comparison share link's (`comparisons.ComparisonShareLink`). */
 const LINK_COLOR = '#1d4ed8';
 
+/** Small print: the detail row and the entries under a column's value. */
+const SMALL_PRINT_COLOR = '#475569';
+
 interface Cell {
-  text: string;
+  text: string | readonly Record<string, unknown>[];
   [key: string]: unknown;
 }
 
@@ -159,6 +164,14 @@ function widthOf(raw: unknown): Column['width'] {
   return Number.isFinite(value) ? Math.min(400, Math.max(10, value)) : 'auto';
 }
 
+function readEntries(raw: unknown): Record<string, unknown>[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .slice(0, ITEMS_TABLE_LIMITS.maxDetailEntries)
+    .map(record)
+    .filter((entry): entry is Record<string, unknown> => entry !== null);
+}
+
 function readColumns(raw: unknown): Column[] {
   if (!Array.isArray(raw)) return [];
   const out: Column[] = [];
@@ -175,6 +188,7 @@ function readColumns(raw: unknown): Column[] {
       emptyText: typeof c['emptyText'] === 'string' ? c['emptyText'] : '',
       visibleWhen: c['visibleWhen'],
       link: c['link'],
+      under: readEntries(c['under']),
     });
   }
   return out;
@@ -330,16 +344,14 @@ function buildTable(t: TableInput): Record<string, unknown> {
 
   const detail = record(t.props['detailRow']);
   const detailEnabled = detail ? bool(detail, 'enabled', false) : false;
-  const detailEntries = detailEnabled && Array.isArray(detail?.['entries'])
-    ? (detail!['entries'] as unknown[]).slice(0, ITEMS_TABLE_LIMITS.maxDetailEntries).map(record).filter((e): e is Record<string, unknown> => e !== null)
-    : [];
+  const detailEntries = detailEnabled ? readEntries(detail?.['entries']) : [];
   const detailSeparator = detail ? str(detail, 'separator', ' · ') : ' · ';
   const detailItalics = detail ? bool(detail, 'italics', true) : true;
   const detailFontSize = detail ? num(detail, 'fontSize', 8, 6, 14) : 8;
 
-  const detailRow = (item: DocumentItem): Cell[] | null => {
+  const entriesText = (entries: readonly Record<string, unknown>[], separator: string, item: DocumentItem): string => {
     const parts: string[] = [];
-    for (const entry of detailEntries) {
+    for (const entry of entries) {
       const path = fieldOf(entry['field']);
       const field = path ? t.byPath.get(path) : undefined;
       if (!field) continue;
@@ -350,9 +362,13 @@ function buildTable(t: TableInput): Record<string, unknown> {
       const label = typeof entry['label'] === 'string' ? t.interpolate(entry['label']) : '';
       parts.push(label.trim() !== '' ? `${label}: ${formatted}` : formatted);
     }
-    if (parts.length === 0) return null;
+    return parts.join(separator);
+  };
+  const detailRow = (item: DocumentItem): Cell[] | null => {
+    const text = entriesText(detailEntries, detailSeparator, item);
+    if (text === '') return null;
     return [
-      { text: parts.join(detailSeparator), colSpan: n, italics: detailItalics, fontSize: detailFontSize, color: '#475569' },
+      { text, colSpan: n, italics: detailItalics, fontSize: detailFontSize, color: SMALL_PRINT_COLOR },
       ...spanned(n - 1),
     ];
   };
@@ -368,7 +384,12 @@ function buildTable(t: TableInput): Record<string, unknown> {
         const url = documentValueHasValue(item.values[column.field])
           ? documentCellLink(column.link, t.byPath.get(column.field), item)
           : null;
-        return url ? { ...cell, link: url, color: LINK_COLOR } : cell;
+        const linked = url ? { link: url, color: LINK_COLOR } : {};
+        // Issue #3418 — in the cell and not in a row of its own, so a page break cannot part them.
+        const under = entriesText(column.under, ' · ', item);
+        if (under === '') return { ...cell, ...linked };
+        const small = { text: `\n${under}`, fontSize: Math.max(6, t.fontSize - 1), color: SMALL_PRINT_COLOR };
+        return { ...cell, text: [{ text: cell.text, ...linked }, small] };
       }),
     ];
     const extra = detailRow(item);

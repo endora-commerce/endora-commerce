@@ -65,7 +65,13 @@ describe('the Projects asset-reference descriptor (feature 166)', () => {
     const descriptor = projectAttachmentReferenceDescriptor(emFactory, restrictionDeps().deps);
 
     expect(await descriptor.findReferences([ASSET])).toEqual([
-      { kind: 'project_attachment', entityId: PROJECT, label: 'Project P-1', assetId: ASSET },
+      {
+        kind: 'project_attachment',
+        entityId: PROJECT,
+        label: 'Project P-1',
+        message: { key: 'assetReferences.project', params: { number: 'P-1' } },
+        assetId: ASSET,
+      },
     ]);
     expect(statements).toHaveLength(1);
   });

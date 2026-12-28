@@ -15,6 +15,7 @@ import {
   type ReturnStatusGraph,
 } from '../domain/return-status-graph.js';
 import { hasUnfinishedSettlement, settlementUnfinished } from '../domain/settlement-decision.js';
+import { customerOutsideOrganization } from './return-case-scope.js';
 import type { ReturnStatusGraphService } from './return-status-graph-service.js';
 import type { RmaNumberGenerator } from './rma-number-generator.js';
 import type { ReturnEmailResult } from './return-email-notifier.js';
@@ -239,7 +240,7 @@ export class ReturnTransitionService {
           before: { statusCode: from },
           // That there was a reason, never its text (#470, D-288): free text is the
           // Organization's, and the audit log is read without its reach.
-          after: { statusCode: to, hasReason: Boolean(reason) },
+          after: { statusCode: to, hasReason: Boolean(reason), ...(actor.kind === 'customer' ? customerOutsideOrganization() : {}) },
         };
       },
     };

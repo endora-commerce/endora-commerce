@@ -121,6 +121,8 @@ describe('905 — the withdrawal function', () => {
         available: true,
         periodStartsAt: null,
         periodEndsAt: null,
+        // The zone the period and the acknowledgement count in, for the store's pages.
+        timeZone: 'Europe/Warsaw',
         prefill: { consumerName: 'WP14 Consumer', confirmationEmail: consumer.email },
       });
 
@@ -208,6 +210,19 @@ describe('905 — the withdrawal function', () => {
       expect(entry!.stateAfter).toMatchObject({ by: 'customer' });
       await processReturnsNotification(h, jobsOf(id)[0]!);
       expect(mails('return_withdrawal_acknowledgement', id)).toHaveLength(1);
+
+      // The e-mail leads to the case: the consumer opens it, answers in it and takes it back.
+      const opened = await asMember(h, placer, 'GET', `/api/v1/returns/${id}`);
+      expect(opened.statusCode, opened.body).toBe(200);
+      expect(dataOf<{ withdrawalStatement: { confirmationEmail: string } }>(opened).withdrawalStatement.confirmationEmail).toBe(placer.email);
+      expect((await asMember(h, placer, 'POST', `/api/v1/returns/${id}/comments`, { body: 'When do you collect it?' })).statusCode).toBe(201);
+      const employer = CUSTOMER_COOKIES[placer.cookie]!.organizationId;
+      const newColleague = await makeMember(h.em().fork(), employer, 'administrator', { label: 'NewColleague' });
+      expect((await asMember(h, newColleague, 'GET', `/api/v1/returns/${id}`)).statusCode).toBe(404);
+      const cancelled = await asMember(h, placer, 'POST', `/api/v1/returns/${id}/cancel`, {});
+      expect(cancelled.statusCode, cancelled.body).toBe(200);
+      const [change] = await h.em().fork().find(AuditLogEntry, { objectId: id, action: 'return.status_changed' });
+      expect(change!.stateAfter).toMatchObject({ statusCode: 'cancelled', by: 'customer' });
     });
 
     it('does not reach the orders placed for a company left behind', async () => {

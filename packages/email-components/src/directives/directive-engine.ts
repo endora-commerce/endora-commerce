@@ -1,8 +1,9 @@
 // Magento-2-style directive engine (feature 047, research R3).
 //
-// Supports exactly three directives over a rendered string:
+// Supports exactly these directives over a rendered string:
 //   {{var path}}                         -> substitute a (nested) context value
 //   {{if path}} ... {{/if}}              -> include block when value is truthy
+//   {{if path}} ... {{else}} ... {{/if}} -> the second block when it is not (issue #3670)
 //   {{for alias in path}} ... {{/for}}   -> repeat block per list item
 //
 // Runs AFTER component rendering, so a {{for}} body may span multiple rendered
@@ -22,10 +23,10 @@ export interface RenderDirectivesOptions {
 type Node =
   | { kind: 'text'; value: string }
   | { kind: 'var'; path: string }
-  | { kind: 'if'; path: string; body: Node[] }
+  | { kind: 'if'; path: string; body: Node[]; otherwise: Node[] }
   | { kind: 'for'; alias: string; path: string; body: Node[] };
 
-const TOKEN = /\{\{\s*(\/?)(var|if|for)\b([^}]*?)\s*\}\}/g;
+const TOKEN = /\{\{\s*(\/?)(var|if|for|else)\b([^}]*?)\s*\}\}/g;
 
 /** What is written in double braces but is none of the directives, and so is sent as it stands. */
 function strayIn(input: string): string[] {
@@ -59,7 +60,7 @@ interface Token {
   index: number;
   length: number;
   closing: boolean;
-  keyword: 'var' | 'if' | 'for';
+  keyword: 'var' | 'if' | 'for' | 'else';
   rest: string;
 }
 
@@ -84,7 +85,11 @@ function parse(input: string): Node[] {
   let cursor = 0; // position in input consumed so far
   let ti = 0; // token index
 
-  function parseUntil(closer: 'if' | 'for' | null): Node[] {
+  /** Whether the `{{if}}` body just parsed ended at an `{{else}}` rather than at its closer. */
+  let endedAtElse = false;
+
+  function parseUntil(closer: 'if' | 'for' | null, allowElse = false): Node[] {
+    endedAtElse = false;
     const nodes: Node[] = [];
     while (ti < tokens.length) {
       const tok = tokens[ti];
@@ -97,16 +102,27 @@ function parse(input: string): Node[] {
       ti += 1;
 
       if (tok.closing) {
-        if (closer && tok.keyword === closer) return nodes;
+        if (closer && tok.keyword === closer) {
+          endedAtElse = false;
+          return nodes;
+        }
         // Unbalanced closer for the current scope: ignore (treat as nothing).
         continue;
       }
 
-      if (tok.keyword === 'var') {
+      if (tok.keyword === 'else') {
+        if (allowElse) {
+          endedAtElse = true;
+          return nodes;
+        }
+        // Outside an `{{if}}` it is the text it was before there was an else.
+        nodes.push({ kind: 'text', value: input.slice(tok.index, tok.index + tok.length) });
+      } else if (tok.keyword === 'var') {
         nodes.push({ kind: 'var', path: tok.rest });
       } else if (tok.keyword === 'if') {
-        const body = parseUntil('if');
-        nodes.push({ kind: 'if', path: tok.rest, body });
+        const body = parseUntil('if', true);
+        const otherwise = endedAtElse ? parseUntil('if') : [];
+        nodes.push({ kind: 'if', path: tok.rest, body, otherwise });
       } else if (tok.keyword === 'for') {
         const parsed = parseForHeader(tok.rest);
         const body = parseUntil('for');
@@ -171,9 +187,8 @@ function renderNodes(
         break;
       }
       case 'if': {
-        if (isTruthy(resolvePath(ctx, node.path))) {
-          out += renderNodes(node.body, ctx, escape);
-        }
+        const branch = isTruthy(resolvePath(ctx, node.path)) ? node.body : node.otherwise;
+        out += renderNodes(branch, ctx, escape);
         break;
       }
       case 'for': {
