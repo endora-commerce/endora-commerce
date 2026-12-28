@@ -242,7 +242,14 @@ export class NewsletterAutomationService {
   async requeueLostSteps(now: Date = new Date()): Promise<number> {
     const dueBefore = new Date(now.getTime() - LOST_STEP_AFTER_MS);
     const heldSince = new Date(now.getTime() - EXPIRED_STEP_AFTER_MS);
-    const [several, defaultChannelId] = [await this.severalChannels(), await this.defaultChannelId()];
+    const several = await this.severalChannels();
+    // Without the default channel only the automations that name one can be judged; they are repaired all the same.
+    const standard = await this.defaultChannelId().then((id) => ({ id, known: true }), (err: unknown) => {
+      console.error('[newsletter] the default sales channel was not read; the steps of automations without one are not repaired', {
+        err: err instanceof Error ? err.message : String(err),
+      });
+      return { id: null, known: false };
+    });
     let found = 0;
     let after: string | null = null;
     for (;;) {
@@ -255,11 +262,12 @@ export class NewsletterAutomationService {
            join newsletter_subscribers s on s.id = r.subscriber_id
            ${JOIN_CONSENTS_OF_AUTOMATION}
           where a.status = 'active' and coalesce(r.next_step_at, r.created_at) < ?
+            and (?::boolean or a.sales_channel_id is not null)
             and not (?::boolean and a.sales_channel_id is null and ${ELSEWHERE_ONLY}
                      and a.steps -> r.current_step ->> 'type' = 'send' and coalesce(r.next_step_at, r.created_at) >= ?)
             ${after === null ? '' : 'and r.id > ?'}
           order by r.id limit ${RESUME_PAGE}`,
-        [defaultChannelId, dueBefore, several, heldSince, ...(after === null ? [] : [after])],
+        [standard.id, dueBefore, standard.known, several, heldSince, ...(after === null ? [] : [after])],
         'all',
         em.getTransactionContext(),
       )) as Array<{ id: string; current_step: number }>;

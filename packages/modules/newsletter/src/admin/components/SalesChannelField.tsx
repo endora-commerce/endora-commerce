@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 import type { MethodSalesChannelOptions } from '@endora-commerce/admin-kit/components';
 import type { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { FormField, Select } from '@endora-commerce/admin-kit/ui';
@@ -22,21 +22,25 @@ export interface SalesChannelFieldProps {
   t: ReturnType<typeof useTranslation>;
 }
 
+/** Whether the shop has more than one channel switched on. */
+export const severalChannels = (options: MethodSalesChannelOptions): boolean =>
+  options.channels.filter((channel) => channel.active).length > 1;
+
 /**
  * What an automation without a sales channel does in a shop with several: it
  * writes for the default one, and holds the others until a channel is chosen.
  */
 export function channelMissingNotice(options: MethodSalesChannelOptions, value: string | null, t: ReturnType<typeof useTranslation>): string | null {
   const standard = options.channels.find((channel) => channel.systemDefault);
-  if (value || !standard || options.channels.filter((channel) => channel.active).length < 2) return null;
+  if (value || !standard || !severalChannels(options)) return null;
   return t('automation.salesChannel.missing', { channel: standard.label });
 }
 
-/** The sales channel in whose name a campaign or an automation writes. A shop with one channel has nothing to choose. */
+/** The sales channel in whose name a campaign or an automation writes. */
 export function SalesChannelField({ options, value, onChange, empty, note, disabled = false, t }: SalesChannelFieldProps): ReactNode {
-  if (options.channels.length < 2 && options.channels.every((channel) => !value || channel.id === value)) return null;
+  const noteId = useId();
   const field = (
-    <FormField label={t('campaign.field.salesChannel')} hint={t('campaign.field.salesChannel.hint')} className="max-w-md">
+    <FormField label={t('campaign.field.salesChannel')} hint={t('campaign.field.salesChannel.hint')} {...(note ? { describedBy: noteId } : {})} className="max-w-md">
       <Select value={value ?? ''} onChange={(e) => onChange(e.target.value || null)} disabled={disabled}>
         {empty === null ? null : <option value="">{empty}</option>}
         {options.channels.map((channel) => (
@@ -54,7 +58,7 @@ export function SalesChannelField({ options, value, onChange, empty, note, disab
   return (
     <div className="space-y-1">
       {field}
-      <p className="max-w-md text-xs text-muted-foreground">{note}</p>
+      <p id={noteId} className="max-w-md text-xs text-muted-foreground">{note}</p>
     </div>
   );
 }

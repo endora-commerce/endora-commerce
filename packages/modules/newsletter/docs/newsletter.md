@@ -60,8 +60,9 @@ it never collides with an external ESP (MailerLite, GetResponse, …).
   whatever the audience and the filters say. What counts is the campaign's sales
   channel, or the default one when it has none. A subscriber with no marketing
   consent recorded, or with one whose sales channel is not known, gets the campaign
-  unless the channel filter is on. A deleted sales channel counts as another one:
-  whoever gave their consent only there gets no campaign until they sign up again.
+  unless the channel filter is on. For a campaign limited to the consents of its
+  sales channel, a deleted channel counts as another one: whoever gave their consent
+  only there does not get it until they sign up again.
 - **Audience filters** — two switches in the campaign editor narrow any audience,
   a manual group too. Both are off unless you switch them on.
   - **By sales channel** — only subscribers with an active marketing consent given

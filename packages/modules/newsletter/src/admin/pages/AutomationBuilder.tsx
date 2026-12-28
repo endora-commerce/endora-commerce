@@ -37,7 +37,7 @@ import { newsletterVariables } from '../email-variables.js';
 import { newsletterClient } from '../api/newsletter-client.js';
 import { automationReentryHintKeys, automationReentryLabels, automationTriggerLabels } from '../lib/labels.js';
 import { StrayVariables } from '../components/StrayVariables.js';
-import { SalesChannelField, channelMissingNotice } from '../components/SalesChannelField.js';
+import { SalesChannelField, channelMissingNotice, severalChannels } from '../components/SalesChannelField.js';
 import { TagChoice } from '../components/TagChoice.js';
 
 const emptyData: Data = { root: { props: {} }, content: [] };
@@ -95,12 +95,13 @@ const blankDraft: AutomationDraft = {
   steps: [newSendStep()],
 };
 
-function draftOf(detail: AutomationDetail | null, defaultChannelId: string | null): AutomationDraft {
-  if (!detail) return { ...blankDraft, salesChannelId: defaultChannelId };
+/** `assumedChannelId` stands for a channel that is not stored: filling it in is no change of the operator's. */
+function draftOf(detail: AutomationDetail | null, assumedChannelId: string | null): AutomationDraft {
+  if (!detail) return { ...blankDraft, salesChannelId: assumedChannelId };
   return {
     name: detail.name,
     language: detail.language,
-    salesChannelId: detail.salesChannelId,
+    salesChannelId: detail.salesChannelId ?? assumedChannelId,
     triggerType: detail.triggerType,
     triggerTagIds: detail.triggerTagIds,
     reentryPolicy: detail.reentryPolicy,
@@ -125,9 +126,13 @@ export function AutomationBuilder(): React.ReactElement {
   const [language, setLanguage] = useState('en-US');
   const [chosenChannelId, setSalesChannelId] = useState<string | null>(null);
   const channels = useSalesChannelOptions('/api/v1/admin/newsletter/sales-channels', hasPermission('newsletter:read'));
-  // A new automation starts with the default channel, named; one stored without a channel keeps none until somebody chooses.
+  // A new automation starts with the default channel, named, and one stored without a channel gets it when it is saved
+  // in a shop with one. In a shop with several it keeps none until somebody chooses.
   const defaultChannelId = channels.channels.find((channel) => channel.systemDefault)?.id ?? null;
-  const salesChannelId = chosenChannelId ?? (isNew ? defaultChannelId : null);
+  const assumedChannelId = isNew || !severalChannels(channels) ? defaultChannelId : null;
+  const salesChannelId = chosenChannelId ?? assumedChannelId;
+  // Saved before the channels are known, an automation that names none would be stored without one.
+  const savable = Boolean(chosenChannelId) || channels.status === 'ready';
   const { languages } = useChannelLanguages(language);
   const [triggerType, setTriggerType] = useState<AutomationTriggerType>('all');
   const [triggerTagIds, setTriggerTagIds] = useState<string[]>([]);
@@ -210,7 +215,7 @@ export function AutomationBuilder(): React.ReactElement {
   // Issue #1461 (CONTENT-02) — the fields and every step against the last saved automation.
   const dirty =
     (isNew || detail !== null) &&
-    !isDraftEqual({ name, language, salesChannelId, triggerType, triggerTagIds, reentryPolicy, steps }, draftOf(detail, defaultChannelId));
+    !isDraftEqual({ name, language, salesChannelId, triggerType, triggerTagIds, reentryPolicy, steps }, draftOf(detail, assumedChannelId));
   // A "Saved" that outlives the next edit would contradict the unsaved hint beside it.
   const { clear: clearStatus } = status;
   useEffect(() => {
@@ -218,9 +223,9 @@ export function AutomationBuilder(): React.ReactElement {
   }, [dirty, clearStatus]);
   const unsavedGuard = useUnsavedChangesGuard({
     dirty,
-    onSave: canWrite ? async () => (await save()) !== null : undefined,
+    onSave: canWrite && savable ? async () => (await save()) !== null : undefined,
     onDiscard: () => {
-      const saved = draftOf(detail, defaultChannelId);
+      const saved = draftOf(detail, assumedChannelId);
       setName(saved.name);
       setLanguage(saved.language);
       setSalesChannelId(saved.salesChannelId);
@@ -252,7 +257,7 @@ export function AutomationBuilder(): React.ReactElement {
             <>
               <InlineStatus {...status.props} />
               <UnsavedChangesHint dirty={dirty} />
-              <Button variant="outline" onClick={() => void save()}>
+              <Button variant="outline" disabled={!savable} onClick={() => void save()}>
                 {tc('common.action.save')}
               </Button>
               {sendsOnActivation > 0 ? (
@@ -260,7 +265,7 @@ export function AutomationBuilder(): React.ReactElement {
                   {t('automations.sendsOnActivation', { count: new Intl.NumberFormat(uiLanguage).format(sendsOnActivation) })}
                 </span>
               ) : null}
-              <Button aria-describedby={sendsOnActivation > 0 ? 'automation-due' : undefined} onClick={() => void activate()}>
+              <Button disabled={!savable} aria-describedby={sendsOnActivation > 0 ? 'automation-due' : undefined} onClick={() => void activate()}>
                 {t('automations.action.activate')}
               </Button>
             </>
@@ -277,6 +282,16 @@ export function AutomationBuilder(): React.ReactElement {
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       ) : null}
+      {canWrite && !savable && channels.status === 'error' ? (
+        <Alert variant="destructive">
+          <AlertDescription className="space-y-2">
+            <p>{tc('methodSalesChannels.loadError')}</p>
+            <Button type="button" variant="outline" size="sm" onClick={channels.retry}>
+              {tc('methodSalesChannels.retry')}
+            </Button>
+          </AlertDescription>
+        </Alert>
+      ) : null}
       {canWrite ? <StrayVariables content={steps.map((step) => (step.type === 'send' ? [step.subject, step.content] : null))} /> : null}
 
       <EditorSection chrome="card" title={t('automation.trigger.title')} contentClassName="space-y-4">
@@ -288,15 +303,17 @@ export function AutomationBuilder(): React.ReactElement {
             {languages.map((code) => <option key={code} value={code}>{code}</option>)}
           </Select>
         </FormField>
-        <SalesChannelField
-          options={channels}
-          value={salesChannelId}
-          onChange={setSalesChannelId}
-          empty={salesChannelId ? null : t('automation.field.salesChannel.choose')}
-          note={channelMissingNotice(channels, salesChannelId, t) ?? t('automation.field.salesChannel.note')}
-          disabled={!canWrite}
-          t={t}
-        />
+        {channels.channels.length > 1 || (chosenChannelId && chosenChannelId !== defaultChannelId && channels.status !== 'loading') ? (
+          <SalesChannelField
+            options={channels}
+            value={salesChannelId}
+            onChange={setSalesChannelId}
+            empty={salesChannelId ? null : t('automation.field.salesChannel.choose')}
+            note={channelMissingNotice(channels, salesChannelId, t) ?? t('automation.field.salesChannel.note')}
+            disabled={!canWrite}
+            t={t}
+          />
+        ) : null}
         <FormField label={t('automation.field.trigger')} className="max-w-xs">
           <Select
             value={triggerType}

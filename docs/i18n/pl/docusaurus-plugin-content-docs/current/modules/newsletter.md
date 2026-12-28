@@ -55,7 +55,8 @@ wyłączać**, aby nie kolidował z zewnętrzną usługą e-mail marketingu (Mai
   nigdy nie trafia do subskrybenta, który dał ją tylko w innych, niezależnie od wybranych odbiorców
   i filtrów. Liczy się kanał sprzedaży kampanii, a gdy go nie ma — kanał domyślny. Subskrybent bez
   zapisanej zgody marketingowej albo ze zgodą, której kanał nie jest znany, dostaje kampanię, chyba że
-  filtr kanału jest włączony.
+  filtr kanału jest włączony. W kampanii ograniczonej do zgód z jej kanału usunięty kanał sprzedaży
+  liczy się jak inny: kto dał zgodę tylko w nim, nie dostanie jej, dopóki nie zapisze się ponownie.
 - **Filtry odbiorców** — dwa przełączniki w edytorze kampanii zawężają każdą grupę odbiorców, także
   wybraną ręcznie. Oba są wyłączone, dopóki ich nie włączysz.
   - **Według kanału sprzedaży** — tylko subskrybenci z aktywną zgodą marketingową daną w kanale

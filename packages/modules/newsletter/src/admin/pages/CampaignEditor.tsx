@@ -494,17 +494,20 @@ export function CampaignEditor(): React.ReactElement {
             </Select>
           </FormField>
         </div>
-        <SalesChannelField
-          options={channels}
-          value={salesChannelId}
-          empty={t('campaign.field.salesChannel.none')}
-          onChange={(next) => {
-            setSalesChannelId(next);
-            if (!next) setAudienceByChannel(false);
-          }}
-          disabled={!canWrite}
-          t={t}
-        />
+        {/* A shop with one channel has nothing to choose. */}
+        {manyChannels || salesChannelId ? (
+          <SalesChannelField
+            options={channels}
+            value={salesChannelId}
+            empty={t('campaign.field.salesChannel.none')}
+            onChange={(next) => {
+              setSalesChannelId(next);
+              if (!next) setAudienceByChannel(false);
+            }}
+            disabled={!canWrite}
+            t={t}
+          />
+        ) : null}
         <EmailVariablesProvider variables={variables}>
           <FormField label={t('campaign.field.subject')}>
             {(control) => (

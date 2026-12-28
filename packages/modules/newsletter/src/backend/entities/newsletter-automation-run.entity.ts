@@ -13,6 +13,7 @@ import { randomUUID } from 'crypto';
 @GlobalEntity()
 @Entity({ tableName: 'newsletter_automation_runs' })
 @Index({ properties: ['automationId'] })
+@Index({ name: 'nar_subscriber_automation_idx', properties: ['subscriberId', 'automationId'] })
 export class NewsletterAutomationRun {
   [OptionalProps]?:
     | 'currentStep'

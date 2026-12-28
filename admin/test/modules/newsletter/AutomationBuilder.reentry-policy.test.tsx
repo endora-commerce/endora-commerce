@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import type { ReactNode } from 'react';
@@ -84,6 +84,8 @@ const BUNDLE = {
   ...passthroughBundle('newsletter', Object.keys(newsletterEn)),
   ...passthroughBundle('core', [
     'common.action.save',
+    'methodSalesChannels.loadError',
+    'methodSalesChannels.retry',
     'form.unsavedChanges.hint',
     'form.unsavedChanges.title',
     'form.unsavedChanges.body',
@@ -99,6 +101,7 @@ beforeEach(() => {
   client.getAutomation.mockReset().mockResolvedValue(STORED);
   client.createAutomation.mockReset().mockResolvedValue({ ...STORED, id: NEW_ID, reentryPolicy: 'once' });
   client.updateAutomation.mockReset().mockResolvedValue({ ...STORED, reentryPolicy: 'once', version: 2 });
+  vi.spyOn(apiClient, 'get').mockResolvedValue({ data: [{ id: NEW_ID, code: 'main', name: { en: 'Main' }, active: true, systemDefault: true }] });
 });
 
 function renderBuilder(path: string): void {
@@ -233,7 +236,10 @@ describe('AutomationBuilder — the sales channel (#3590)', () => {
   const OTHER = { id: B2B, code: 'b2b', name: { en: 'B2B' }, active: true, systemDefault: false };
   const picker = () => screen.findByRole('combobox', { name: 'campaign.field.salesChannel' });
   const labels = async () => within(await picker()).getAllByRole('option').map((option) => option.textContent);
-  const save = () => userEvent.click(screen.getByRole('button', { name: 'common.action.save' }));
+  const save = async () => {
+    await waitFor(() => expect(screen.getByRole('button', { name: 'common.action.save' })).toBeEnabled());
+    await userEvent.click(screen.getByRole('button', { name: 'common.action.save' }));
+  };
 
   function channels(...data: object[]): void {
     vi.spyOn(apiClient, 'get').mockResolvedValue({ data });
@@ -277,12 +283,36 @@ describe('AutomationBuilder — the sales channel (#3590)', () => {
     cleanup();
     renderBuilder('/newsletter/automations/new');
     await screen.findByRole('radio', { name: 'automation.reentry.once' });
-    // The list of channels has arrived, and with it the default one.
-    await waitFor(() => expect(apiClient.get).toHaveResolved());
-    await act(async () => undefined);
     await save();
     await waitFor(() => expect(client.createAutomation).toHaveBeenCalledWith(expect.objectContaining({ salesChannelId: NEW_ID })));
     expect(screen.queryByRole('combobox', { name: 'campaign.field.salesChannel' })).toBeNull();
+  });
+
+  it('stores the only channel of a shop when an automation without one is saved', async () => {
+    channels(MAIN);
+    await renderStored();
+    expect(screen.queryByText('form.unsavedChanges.hint')).toBeNull();
+    await save();
+    await waitFor(() => expect(client.updateAutomation).toHaveBeenCalledWith(ID, expect.objectContaining({ salesChannelId: NEW_ID })));
+  });
+
+  it.each(['/newsletter/automations/new', `/newsletter/automations/${ID}`])('saves nothing without a channel until the channels are there: %s', async (path) => {
+    const get = vi.spyOn(apiClient, 'get').mockRejectedValue(new Error('down'));
+    renderBuilder(path);
+    expect(await screen.findByText('methodSalesChannels.loadError')).toBeInTheDocument();
+    const button = () => screen.getByRole('button', { name: 'common.action.save' });
+    expect(button()).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'automations.action.activate' })).toBeDisabled();
+    get.mockResolvedValue({ data: [MAIN, OTHER] });
+    await userEvent.click(screen.getByRole('button', { name: 'methodSalesChannels.retry' }));
+    await waitFor(() => expect(button()).toBeEnabled());
+    expect(screen.queryByText('methodSalesChannels.loadError')).toBeNull();
+  });
+
+  it('describes the field by the sentence below it', async () => {
+    channels(MAIN, OTHER);
+    await renderStored();
+    expect(await picker()).toHaveAccessibleDescription(expect.stringContaining('automation.salesChannel.missing'));
   });
 
   it('names a channel that was deleted', async () => {
