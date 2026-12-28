@@ -294,6 +294,8 @@ import * as hostCustomFieldWrites from '../../../scripts/check-custom-field-writ
 import * as ruleCustomFieldWrites from '@endora-commerce/cli/rules/custom-field-writes.js';
 import * as hostTenantClassification from '../../../scripts/check-entity-tenant-classification.js';
 import * as ruleTenantClassification from '@endora-commerce/cli/rules/entity-tenant-classification.js';
+import * as hostEntityNull from '../../../scripts/check-entity-null-comparisons.js';
+import * as ruleEntityNull from '@endora-commerce/cli/rules/entity-null-comparisons.js';
 import * as hostEntryPresence from '../../../scripts/check-entry-presence.js';
 import * as ruleEntryPresence from '@endora-commerce/cli/rules/entry-presence.js';
 import * as hostPortCatches from '../../../scripts/check-port-catches.js';
@@ -414,6 +416,7 @@ import {
   type ProofEntry,
   type ProvenCheck,
 } from '../../helpers/check-proof-entry.js';
+import { entityNullOver } from '../../helpers/entity-null-comparisons-check-fixture.js';
 import { reportsClaimInAPublishedContract } from '../../helpers/lock-claims-check-fixture.js';
 import { reportsOnlyTheSourceFile } from '../../helpers/nul-bytes-check-fixture.js';
 import { createShellCheckFixture } from '../../helpers/shell-check-fixture.js';
@@ -6068,6 +6071,28 @@ const CHECKS: readonly CheckEntry[] = [
       // is matched, not the exact string.
       require: top(
         () => containerAnalyze("const a = require('awilix/lib/awilix.js');\n", MODULE_FILE).length,
+      ),
+    },
+  },
+  {
+    // Each proof hands source text to the whole analysis, the compiler's
+    // program included, so a declaration it stops finding turns the proof green.
+    script: 'backend/scripts/check-entity-null-comparisons.ts',
+    npmScript: 'check:entity-null-comparisons',
+    job: 'quality',
+    companionTest: 'backend/test/unit/scripts/check-entity-null-comparisons.test.ts',
+    vacuousGuard: 'exit-2',
+    readSize: 'reported',
+    residueGuard: 'derived-population',
+    red: {
+      'equals-null': top(() => entityNullOver('use(row.groupId === null);').violations.length),
+      'differs-from-null': top(() => entityNullOver('use(row.groupId !== null);').violations.length),
+      'through-a-mapped-type': top(
+        () =>
+          entityNullOver("export const f = (r: Pick<Row, 'groupId'>) => r.groupId === null;").violations.length,
+      ),
+      'undefined-tested-on-another-property': top(
+        () => entityNullOver('use(row.groupId === null || row.title === undefined);').violations.length,
       ),
     },
   },
@@ -12980,6 +13005,9 @@ describe('every red proof enters at the top of the analysis', () => {
       'backend/scripts/check-command-coverage.ts': 14,
       'backend/scripts/check-container-imports.ts': 5,
       'backend/scripts/check-entity-decorators.ts': 5,
+      // The two operators, the declaration found through a mapped type, and
+      // `undefined` tested on another property, which must not excuse this one.
+      'backend/scripts/check-entity-null-comparisons.ts': 4,
       // Two decomposing forms, four spellings of the strip, the strip standing
       // alone, five exclusions proven as discriminations, the ledger's stale
       // direction, and the guard that is the exemption itself. The population
@@ -14122,6 +14150,7 @@ describe('a relocated analysis has one implementation and two hosts', () => {
       ['check:block-renderers', hostBlockRenderers as unknown as Record<string, unknown>, ruleBlockRenderers as unknown as Record<string, unknown>],
       ['check:container-imports', hostContainerImports as unknown as Record<string, unknown>, ruleContainerImports as unknown as Record<string, unknown>],
       ['check:entity-decorators', hostEntityDecorators as unknown as Record<string, unknown>, ruleEntityDecorators as unknown as Record<string, unknown>],
+      ['check:entity-null-comparisons', hostEntityNull as unknown as Record<string, unknown>, ruleEntityNull as unknown as Record<string, unknown>],
       ['check:queue-names', hostQueueNames as unknown as Record<string, unknown>, ruleQueueNames as unknown as Record<string, unknown>],
       ['check:extensible-tables', hostExtensibleTables as unknown as Record<string, unknown>, ruleExtensibleTables as unknown as Record<string, unknown>],
       ['check:merge-participation', hostMergeParticipation as unknown as Record<string, unknown>, ruleMergeParticipation as unknown as Record<string, unknown>],

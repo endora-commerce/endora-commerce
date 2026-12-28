@@ -1378,6 +1378,18 @@ export const ESTATE: readonly EstateEntry[] = [
     tier: 'A',
   },
   {
+    id: 'check:entity-null-comparisons',
+    script: 'backend/scripts/check-entity-null-comparisons.ts',
+    scope: 'package',
+    host: 'built',
+    subjectDeclaration: {
+      kind: 'exports-subpath',
+      declaration: '`exports` subpath publishing backend sources',
+    },
+    readsArtefact: false,
+    tier: 'A',
+  },
+  {
     id: 'check:transaction-context',
     script: 'backend/scripts/check-transaction-context.ts',
     scope: 'package',

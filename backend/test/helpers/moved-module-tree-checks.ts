@@ -122,6 +122,7 @@ export const CHECKS: readonly MovedTreeCheck[] = [
   // The fixture keeps `blog`'s bundle precisely so the pre-existing guard ("the
   // walk read no errors.* key") is green and the floor is what refuses.
   { script: 'check-error-translations.ts', args: [], prefix: '[error-translations]' },
+  { script: 'check-entity-null-comparisons.ts', args: [], prefix: '[entity-null-comparisons]' },
   { script: 'check-entry-scope.ts', args: [], prefix: '[entry-scope]' },
   { script: 'check-kernel-boundary.ts', args: [], prefix: '[kernel-boundary]' },
   // `specs/192-organization-merge/` FR-045. Its population is every

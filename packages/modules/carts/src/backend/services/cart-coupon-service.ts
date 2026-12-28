@@ -293,7 +293,7 @@ export class CartCouponService {
   }
 
   async clear(cart: Cart): Promise<void> {
-    if (cart.appliedPromotionCode === null) return;
+    if (cart.appliedPromotionCode == null) return;
     const em = this.emFactory();
     const managedCart = await em.findOne(Cart, { id: cart.id });
     if (!managedCart) return;

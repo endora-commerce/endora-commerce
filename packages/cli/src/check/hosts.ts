@@ -18,7 +18,7 @@
  *   3. otherwise `ran`, with the estate's own `read:` line.
  */
 
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 
 import ts from 'typescript';
@@ -67,6 +67,14 @@ import {
   collectSourceFiles as collectEntityDecoratorFiles,
   findingMessage as entityDecoratorsMessage,
 } from '../rules/entity-decorators.js';
+import {
+  PREFIX as ENTITY_NULL_PREFIX,
+  checkEntityNullComparisons,
+  collectEntityNullSources,
+  describeEntityNullComparison,
+  keyOf as entityNullKeyOf,
+  readCompilerOptions,
+} from '../rules/entity-null-comparisons.js';
 import {
   checkNulBytes,
   isScannablePath,
@@ -1108,6 +1116,63 @@ const portShape: PackageRuleHost = (layout) => {
   );
 };
 
+/* ------------------------------------------------- entity-null-comparisons */
+
+/**
+ * Issue #3257 — a nullable column of a loaded entity compared with `null` alone.
+ *
+ * The package's own `tsconfig.json` says how its imports resolve. An import that
+ * resolves to nothing is `unreadable` when a compared property has no type for
+ * it: that is a package whose dependencies are not installed, not a clean one.
+ */
+const entityNullComparisons: PackageRuleHost = (layout) => {
+  const id = 'check:entity-null-comparisons';
+  const entry = entryOf(id);
+  const files = collectEntityNullSources(layout.sourceRoot);
+  const coverage = coverageOf(layout, files, opensTypeScript);
+  if (isRefusal(coverage)) return unreadable(id, coverage.refusal, null);
+  if (coverage === null) return notApplicable(id, absentDeclaration(entry));
+
+  const configPath = join(layout.packageRoot, 'tsconfig.json');
+  const result = checkEntityNullComparisons({
+    sources: new Map(files.map((file) => [file, readFileSync(file, 'utf8')])),
+    options: existsSync(configPath)
+      ? readCompilerOptions(configPath)
+      : {
+          target: ts.ScriptTarget.ES2022,
+          module: ts.ModuleKind.ESNext,
+          moduleResolution: ts.ModuleResolutionKind.Bundler,
+        },
+  });
+  if (result.unresolvedImports.length > 0) {
+    return unreadable(
+      id,
+      `a property compared with \`null\` has no type, and these imports resolve to nothing: ` +
+        `${result.unresolvedImports.join(', ')}. Install the package's dependencies and run it again.`,
+      null,
+    );
+  }
+  const readSize: ReadSizeInput = {
+    prefix: ENTITY_NULL_PREFIX,
+    files: files.length,
+    sites: result.sites,
+    coverage: [coverage],
+  };
+  const short = readSizeOrShortWalk(id, readSize);
+  if (!short.ok) return short.result;
+
+  return ran(
+    id,
+    readSize,
+    result.violations.map((found) => ({
+      rule: id,
+      key: entityNullKeyOf({ ...found, file: layout.keyOf(found.file) }),
+      location: `${layout.displayOf(found.file)}:${found.line}`,
+      message: describeEntityNullComparison(found),
+    })),
+  );
+};
+
 /* ------------------------------------------------------ transaction-context */
 
 /**
@@ -1992,5 +2057,6 @@ export const PACKAGE_HOSTS: ReadonlyMap<string, PackageRuleHost> = new Map<
   ['check:port-shape', portShape],
   ['check:queue-names', queueNames],
   ['check:subscribe-seam', subscribeSeam],
+  ['check:entity-null-comparisons', entityNullComparisons],
   ['check:transaction-context', transactionContext],
 ]);
