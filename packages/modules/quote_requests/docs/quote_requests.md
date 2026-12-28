@@ -116,8 +116,15 @@ operator's create and edit refuse a longer list with `400 VALIDATION_FAILED`. Th
 take a request body of up to **4 MiB** (the customer's) and **8 MiB** (the operator's); an
 ordinary 1,000-line request with 200-character notes is about 0.31 MiB. A larger body is refused
 with `413 QUOTE_REQUEST_TOO_LARGE`, whose message tells the user to shorten the notes or split the
-quote into several; the storefront's quote form and the admin's create and modify forms show it
-and keep what the user typed. Every other route keeps the server's default of 1 MiB.
+quote into several; the admin's create and modify forms show it and keep what the user typed.
+Every other route keeps the server's default of 1 MiB.
+
+The customer's 4 MiB is the limit for the shop's own programs — integrations that call the API
+directly. The reference storefront's quote form sends a draft of up to **900 KiB** (about 0.9 MB):
+it submits through a Next.js server action, and Next refuses an action body over 1 MB before the
+API is called. A larger draft is not sent; the form shows the same sentence as
+`QUOTE_REQUEST_TOO_LARGE` and keeps the lines and the note. An ordinary 1,000-line draft with a
+2,000-character note is about 93 KB.
 
 The three endpoints that assign a sales representative *to* an organization —
 `GET`, `POST` and `DELETE` under

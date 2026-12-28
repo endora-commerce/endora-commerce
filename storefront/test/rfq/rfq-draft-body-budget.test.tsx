@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -127,7 +128,7 @@ describe('serverActionBodyBytes — what the draft measures (PR #3716 review)', 
   it('keeps a reserve under Next’s 1 MB default, which next.config.js does not change', () => {
     expect(SERVER_ACTION_BODY_BUDGET_BYTES).toBe(900 * 1024);
     expect(SERVER_ACTION_BODY_BUDGET_BYTES).toBeLessThan(1024 * 1024);
-    expect(readFileSync(new URL('../../next.config.js', import.meta.url), 'utf8')).not.toMatch(/bodySizeLimit/);
+    expect(readFileSync(resolve(import.meta.dirname, '../../next.config.js'), 'utf8')).not.toMatch(/bodySizeLimit/);
   });
 });
 
