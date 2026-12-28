@@ -71,6 +71,7 @@ describe('#665 — OrderCloneToQuoteService resolves the order through the read 
       em,
       () => ({ createForCustomer }) as unknown as RfqCustomerPort,
       port,
+      { findByIds: async () => [], listVariantsByProductIds: async () => [] },
     );
     return { service, createForCustomer, wheres, asked };
   }

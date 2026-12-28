@@ -6009,6 +6009,15 @@
         }
       }
     },
+    "/api/v1/admin/organizations/{id}/history": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/organizations/{id}/impersonate": {
       "post": {
         "responses": {
@@ -8453,6 +8462,24 @@
         }
       }
     },
+    "/api/v1/admin/quote-requests/{id}/items/{itemId}/variant": {
+      "put": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/quote-requests/{id}/items/{itemId}/variants": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/quote-requests/{id}/line-catalog": {
       "get": {
         "responses": {
@@ -10749,6 +10776,15 @@
         }
       }
     },
+    "/api/v1/cart/items/batch": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/cart/items/{itemId}": {
       "delete": {
         "responses": {
@@ -11957,6 +11993,15 @@
     },
     "/api/v1/product-reviews": {
       "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/product-reviews/listing": {
+      "get": {
         "responses": {
           "200": {
             "description": "OK"

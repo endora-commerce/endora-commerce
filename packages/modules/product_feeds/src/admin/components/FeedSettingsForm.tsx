@@ -61,6 +61,7 @@ export function FeedSettingsForm(props: FeedSettingsFormProps): ReactNode {
   const [selectionRule, setSelectionRule] = useState<ProductSelectionRule>(
     feed.selectionRule ?? { kind: 'all' },
   );
+  const [earlyRun, setEarlyRun] = useState(feed.earlyRunOnChange);
   const [schedule, setSchedule] = useState<FeedScheduleValue | null>(feed.schedule);
   const [error, setError] = useState<string | null>(null);
   const [scheduleError, setScheduleError] = useState<string | null>(null);
@@ -92,6 +93,7 @@ export function FeedSettingsForm(props: FeedSettingsFormProps): ReactNode {
         ...(priceListId !== feed.priceListId ? { priceListId } : {}),
         ...(ruleChanged ? { selectionRule } : {}),
         ...(scheduleChanged ? { schedule } : {}),
+        ...(earlyRun !== feed.earlyRunOnChange ? { earlyRunOnChange: earlyRun } : {}),
       });
       onSaved(result.data);
       setSavedMessage(t('feeds.settings.saved'));
@@ -208,7 +210,7 @@ export function FeedSettingsForm(props: FeedSettingsFormProps): ReactNode {
             />
           </EditorSection>
 
-          <EditorSection title={t('feeds.settings.schedule')}>
+          <EditorSection title={t('feeds.settings.schedule')} contentClassName="flex flex-col gap-4">
             <SchedulePresetField
               value={schedule}
               onChange={(next): void => {
@@ -221,6 +223,21 @@ export function FeedSettingsForm(props: FeedSettingsFormProps): ReactNode {
               disabled={!canWrite}
               disabledTitle={writeTitle}
             />
+            <div className="flex flex-col gap-1.5">
+              <label className="flex min-h-11 items-center gap-2 text-sm sm:min-h-0">
+                <Checkbox
+                  checked={earlyRun}
+                  onChange={(e) => setEarlyRun(e.target.checked)}
+                  disabled={!canWrite}
+                  title={writeTitle}
+                  aria-describedby="feed-early-run-hint"
+                />
+                {t('feeds.settings.earlyRun')}
+              </label>
+              <p id="feed-early-run-hint" className="max-w-prose text-xs text-muted-foreground">
+                {t('feeds.settings.earlyRun.hint')}
+              </p>
+            </div>
           </EditorSection>
         </CardContent>
       </Card>

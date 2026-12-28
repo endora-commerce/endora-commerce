@@ -49,7 +49,7 @@ import { getMe, type MeResult } from '../../../../lib/api/account';
 import { commerceAbilities, memberSession } from '../../../../lib/commerce-permissions';
 import { moduleActionPresence, withModulePresence } from '../../../../lib/module-action-presence';
 import { linkedPriceLabels } from '../../../../lib/linked-price';
-import { addCartItem, approvalWithdrawn, type CartCookieJar } from '../../../../lib/api/cart';
+import { addCartItem, addCartItems, approvalWithdrawn, type CartCookieJar } from '../../../../lib/api/cart';
 import {
   getAnonCartCookie,
   getSessionCookie,
@@ -70,6 +70,7 @@ import { tForLocale } from '../../../../lib/i18n/messages';
 import { cartActionFailure } from '../../../../lib/cart-action-failure';
 import { CART_ERRORS } from '../../../../lib/commerce-errors';
 import { errorFiguresQuery } from '../../../../lib/url-error-figures';
+import { bundleSetLines, groupedSetLines, type SetMemberLine } from '../../../../lib/set-members';
 import { withoutViewer } from '../../../../lib/api/client';
 import { getPageDirectives } from '../../../../lib/api/seo-directives';
 import { pageHeadMetadata } from '../../../../lib/seo/page-head';
@@ -282,12 +283,18 @@ export default async function ProductPage({
 
   // The "Add to compare" toggle rides in the ProductBuyActions second row when
   // that row renders; otherwise it's shown on its own below the action zone.
-  const buyShowCart = !!price && !stock?.showNotifyButton && abilities.editCart;
+  // Issue #3558 — a configurable product is ordered, listed and quoted as one of its variants, so
+  // until one is chosen the page asks for it; with no variant left there is nothing to sell.
+  const notForSale = product.type === 'configurable' && product.variants.length === 0;
+  const variantToChoose = product.type === 'configurable' && !notForSale && selectedVariantId === null;
+  const buyShowCart = !!price && !stock?.showNotifyButton && abilities.editCart && !notForSale && !variantToChoose;
   const buyShowQuote = rfqSettings.showAddToQuoteOnPdp && abilities.requestQuote;
   const buyRowOffered = (!!price && abilities.editCart) || buyShowQuote;
   const buyActionsRendered =
     (product.type === 'simple' || product.type === 'configurable') &&
     !isQuoteOnly &&
+    !notForSale &&
+    !variantToChoose &&
     buyRowOffered &&
     (buyShowCart || buyShowQuote);
 
@@ -451,11 +458,25 @@ export default async function ProductPage({
               * - bundle → BundleConfigurator
               * - virtual → VirtualCta
               */}
-            {product.type === 'simple' || product.type === 'configurable' ? (
+            {notForSale ? (
+              <p className="m-0 text-[14px] text-fg-soft">{t('product.variants.noneForSale')}</p>
+            ) : variantToChoose && (abilities.editCart || abilities.requestQuote || abilities.editShoppingLists) ? (
+              <div className="flex flex-col items-start gap-3">
+                {abilities.editCart || abilities.requestQuote ? (
+                  <p className="m-0 text-[14px] text-fg-soft">{t('product.variants.chooseFirst')}</p>
+                ) : null}
+                <a href="#variants" className="btn btn--dark btn--lg">
+                  {t('card.chooseVariant')}
+                </a>
+              </div>
+            ) : product.type === 'simple' || product.type === 'configurable' ? (
               isQuoteOnly ? (
                 abilities.requestQuote ? (
                   <QuoteRequestCta
                     productId={product.id}
+                    {...(selectedVariantId && selectedVariantSku
+                      ? { variantId: selectedVariantId, variantSku: selectedVariantSku }
+                      : {})}
                     productSlug={product.slug}
                     productName={product.name}
                     unitPrice={price ?? null}
@@ -491,6 +512,7 @@ export default async function ProductPage({
                       productName={product.name}
                       unitPrice={price ?? null}
                       {...(selectedVariantId ? { variantId: selectedVariantId } : {})}
+                      {...(selectedVariantId && selectedVariantSku ? { variantSku: selectedVariantSku } : {})}
                       showCart={buyShowCart}
                       showQuote={buyShowQuote}
                       packagingUnits={product.packagingUnits}
@@ -596,8 +618,6 @@ export default async function ProductPage({
               labels={{
                 heading: t('product.variants.heading'),
                 sku: t('product.variants.sku'),
-                stockLevel: t('product.variants.stockLevel'),
-                outOfStock: t('product.variants.outOfStock'),
                 selectThisVariant: t('product.variants.selectThisVariant'),
               }}
             />
@@ -766,72 +786,28 @@ async function oneClickAction(
 
 async function addGroupedToCartAction(formData: FormData): Promise<void> {
   'use server';
-  // Each child of the grouped product is submitted as `item=productId:quantity`.
   // A grouped product is a fixed set, so we add one cart line per child rather
   // than the (price-less) container product itself.
-  const entries = (formData.getAll('item') as string[])
-    .map((e) => e.trim())
-    .filter(Boolean);
-  if (entries.length === 0) return await localeRedirect('/cart?error=MISSING_PRODUCT');
-  const jar = await readCartJar();
-  let anon: string | null = jar.anon ?? null;
-  // `ctx` carries the storefront's language and channel, so a refusal reads in the page's language.
-  const { ctx } = await getServerContext();
-  try {
-    for (const entry of entries) {
-      const [productId, qtyRaw] = entry.split(':');
-      if (!productId) continue;
-      const quantity = Number(qtyRaw ?? '1');
-      const qty = Number.isFinite(quantity) && quantity >= 1 ? Math.floor(quantity) : 1;
-      const result = await addCartItem(
-        { ...jar, anon },
-        { productId, quantity: qty },
-        ctx,
-      );
-      // Reuse the freshly-minted anon cart for the remaining children so every
-      // line lands in the same cart.
-      if (result.newAnonCookie) anon = result.newAnonCookie;
-    }
-    if (anon && anon !== (jar.anon ?? null)) await setAnonCartCookie(anon);
-  } catch (err) {
-    return await localeRedirect(`/cart?error=${CART_ERRORS.failureCode(err, 'ADD_TO_CART_FAILED')}${errorFiguresQuery(err)}`);
-  }
-  return await localeRedirect('/cart');
+  const lines = groupedSetLines(formData);
+  if (lines === null) return await localeRedirect('/cart?error=PRODUCT_VARIANT_REQUIRED');
+  return await addSetToCart(lines);
 }
 
 async function addBundleToCartAction(formData: FormData): Promise<void> {
   'use server';
-  // A bundle PDP submits, per slot, the selected option's PRODUCT id
-  // (`slot_<slotId>_product`) and a quantity (`slot_<slotId>_qty`). The cart
-  // API has no native bundle line, so — like grouped products — we add one
-  // cart line per selected slot option. Unselected optional slots are skipped.
-  const selections: { productId: string; quantity: number }[] = [];
-  for (const [key, value] of formData.entries()) {
-    const match = /^slot_(.+)_product$/.exec(key);
-    if (!match) continue;
-    const productId = String(value).trim();
-    if (!productId) continue;
-    const quantityRaw = formData.get(`slot_${match[1]}_qty`);
-    const quantity = Number(quantityRaw ?? '1');
-    const qty = Number.isFinite(quantity) && quantity >= 1 ? Math.floor(quantity) : 1;
-    selections.push({ productId, quantity: qty });
-  }
-  if (selections.length === 0) return await localeRedirect('/cart?error=MISSING_PRODUCT');
-  const jar = await readCartJar();
-  let anon: string | null = jar.anon ?? null;
+  // The cart API has no native bundle line, so — like grouped products — we add
+  // one cart line per selected slot option.
+  return await addSetToCart(bundleSetLines(formData));
+}
+
+async function addSetToCart(lines: SetMemberLine[]): Promise<void> {
+  if (lines.length === 0) return await localeRedirect('/cart?error=MISSING_PRODUCT');
+  // `ctx` carries the storefront's language and channel, so a refusal reads in the page's language.
   const { ctx } = await getServerContext();
   try {
-    for (const sel of selections) {
-      const result = await addCartItem(
-        { ...jar, anon },
-        { productId: sel.productId, quantity: sel.quantity },
-        ctx,
-      );
-      // Reuse the freshly-minted anon cart for the remaining slots so every
-      // line lands in the same cart.
-      if (result.newAnonCookie) anon = result.newAnonCookie;
-    }
-    if (anon && anon !== (jar.anon ?? null)) await setAnonCartCookie(anon);
+    // One request, refused as a whole: a member that cannot be ordered leaves no half of the set behind.
+    const result = await addCartItems(await readCartJar(), lines, ctx);
+    if (result.newAnonCookie) await setAnonCartCookie(result.newAnonCookie);
   } catch (err) {
     return await localeRedirect(`/cart?error=${CART_ERRORS.failureCode(err, 'ADD_TO_CART_FAILED')}${errorFiguresQuery(err)}`);
   }

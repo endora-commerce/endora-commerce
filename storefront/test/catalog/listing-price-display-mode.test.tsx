@@ -256,7 +256,7 @@ describe('the other prices of a product page that shows gross prices', () => {
           displayMode="gross_only"
           vatRate={0.23}
           variants={[{ id: 'v', sku: 'V-1', variantAttributeValues: {}, price: PLN('100.0000') }]}
-          labels={{ heading: 'h', sku: 'sku', stockLevel: 's', outOfStock: 'o', selectThisVariant: 'x' }}
+          labels={{ heading: 'h', sku: 'sku', selectThisVariant: 'x' }}
         />,
       ),
     );

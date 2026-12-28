@@ -326,7 +326,9 @@ Przy opinii w innym języku niż język strony jest podany jej język. Zalogowan
 
 Opinie nigdy nie opóźniają strony produktu. Strona jest wysyłana od razu, a opinie dochodzą w tej samej
 odpowiedzi; jeśli nie uda się ich odczytać w trzy sekundy, strona jest pokazywana bez nich. Lista
-produktów czeka na średnie najwyżej pół sekundy. W przeglądarce bez JavaScriptu opinie są w źródle
+produktów czeka na średnie najwyżej pół sekundy. Gdy ustawienie **Średnia na listach produktów** jest
+wyłączone albo kanał nie oferuje opinii, sklep w ogóle nie pyta o średnie, a zmiana któregokolwiek
+z tych ustawień dociera do niego od razu. W przeglądarce bez JavaScriptu opinie są w źródle
 strony, ale się nie wyświetlają.
 
 Sklep pokazuje **zatwierdzone** opinie o produkcie, od najnowszych, z liczbą opinii, średnią oceną
@@ -496,6 +498,7 @@ zamówienia i liczbą dni dla próśb o opinię, które obowiązują wszędzie.
 | --- | --- | --- |
 | `GET /api/v1/product-reviews/products/:productId?page=` | każdy | Zatwierdzone opinie i ich liczby |
 | `GET /api/v1/product-reviews/summaries?productIds=` | każdy | Liczba opinii i średnia dla maksymalnie 60 produktów, na listy produktów |
+| `GET /api/v1/product-reviews/listing` | każdy | Czy listy produktów w kanale pokazują średnie: `{ "listingStars": true }` tylko wtedy, gdy kanał oferuje opinie, a ustawienie **Średnia na listach produktów** jest włączone |
 | `GET /api/v1/product-reviews/products/:productId/eligibility` | zalogowany klient | Czy klient może ocenić produkt, a jeśli nie, to dlaczego |
 | `POST /api/v1/product-reviews` | zalogowany klient | Zapisuje opinię |
 | `GET /api/v1/me/product-reviews?page=` | zalogowany klient | Własne opinie klienta ze wszystkich kanałów, ze statusem |

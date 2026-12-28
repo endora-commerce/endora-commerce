@@ -100,7 +100,10 @@ product's status:
   reported in `skipped[]` with one of:
   - `product_archived`
   - `product_not_found`
-  - `variant_unavailable`
+  - `variant_unavailable` — the variant was deleted.
+  - `variant_required` — the row was saved without a variant of a product sold in
+    variants: the buyer chooses one on the product page. A new row without one is
+    refused with `422 PRODUCT_VARIANT_REQUIRED`.
   - `below_minimum` (cart only) — the product's total in the cart after the
     conversion would stay below a minimum order quantity; the skip carries the
     `minimum` the line missed.

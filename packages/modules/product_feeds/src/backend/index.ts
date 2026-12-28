@@ -53,6 +53,7 @@ import { FeedTaxonomyNode } from './entities/feed-taxonomy-node.entity.js';
 import { FeedTemplate } from './entities/feed-template.entity.js';
 import { FeedTemplateField } from './entities/feed-template-field.entity.js';
 import { ProductFeed } from './entities/product-feed.entity.js';
+import { FEED_CHANGE_EVENTS, feedChangeOf } from './services/feed-change-events.js';
 
 /**
  * `product_feeds` — three seams only a test composition has (feature 072, wave
@@ -205,6 +206,7 @@ export function registerModule(ctx: ModuleContext): void {
             commandBus,
             eventBus,
             runWorkers: processRunsWorkers,
+            isPresent: () => effectiveState.isPresent('product_feeds'),
             ...(moduleQueueRedis === undefined ? {} : { redis: moduleQueueRedis }),
             publicBaseUrl: productFeedsPublicBaseUrl,
             ...(productFeedsTokenEncryptionKey === undefined
@@ -349,6 +351,15 @@ export function registerModule(ctx: ModuleContext): void {
     });
   }
 
+  // Issue #439 — a product that started or stopped being sellable. Each process hears only the
+  // changes it made itself, so this runs in every one of them and the mark is on the feed's row.
+  for (const event of FEED_CHANGE_EVENTS) {
+    ctx.subscribe(event, async (payload) => {
+      const change = feedChangeOf(event, payload);
+      if (change) await handle().changeMarker.mark(change);
+    });
+  }
+
   // Postgres commits first, Redis is touched after (research §R5.4): the event
   // is emitted by the Command Bus on commit, so the row is durable before the
   // scheduler is touched and a Redis failure can never roll back a saved feed.
@@ -380,6 +391,8 @@ export function registerModule(ctx: ModuleContext): void {
       ctx.worker(worker, { logger: app.log });
     }
     await ctx.cradle<ProductFeedsCradle>().productFeeds.plugin(app);
+    // Changes gathered in the last seconds are written before the process stops.
+    app.addHook('onClose', () => handle().changeMarker.close());
   });
 
   // Three boot reconciles, all log-and-continue: an unbootable API is worse

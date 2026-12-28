@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { SetNotForSale, cannotBeOrdered, setMemberVariantName, type SetMemberVariant } from './set-member-variants';
 
 /**
  * Feature 002 US5 — bundle configurator on the PDP. SSR-renders a per-slot
@@ -7,6 +8,9 @@ import type { ReactNode } from 'react';
  * `aria-disabled` when any slot is required (minQuantity > 0) so SSR
  * users see it's blocked until they pick a configuration; client-side
  * enhancement will toggle it after live `/bundle-configuration/validate`.
+ *
+ * An option sold in variants is offered as each of them (issue #3558). A required slot with nothing
+ * to choose leaves the bundle not for sale; an optional one is left out.
  */
 
 export interface BundleConfiguratorSlot {
@@ -26,6 +30,8 @@ export interface BundleConfiguratorSlot {
       name: string;
       primaryAssetUrl: string | null;
       price: { amount: number; currency: string } | null;
+      /** On a product sold in variants: the ones to choose from. */
+      variants?: SetMemberVariant[] | undefined;
     };
   }>;
 }
@@ -48,18 +54,25 @@ export function BundleConfigurator(props: {
    * Server action that resolves the selected slot options and adds them to
    * the cart. The bundle is "exploded" into one cart line per selected slot
    * (mirrors grouped products) because the cart API has no native bundle
-   * line. Each slot submits `slot_<slotId>_product` (the option's product id)
+   * line. Each slot submits `slot_<slotId>_product` (the option's product id,
+   * or `productId:variantId`)
    * and `slot_<slotId>_qty`.
    */
   addToCartAction: (formData: FormData) => void | Promise<void>;
 }): ReactNode {
   if (props.slots.length === 0) return null;
 
-  const hasRequiredSlot = props.slots.some((s) => s.minQuantity > 0);
+  const slots = props.slots.map((slot) => ({ ...slot, options: slot.options.filter((option) => !cannotBeOrdered(option.product)) }));
+  const empty = slots.find((slot) => slot.minQuantity > 0 && slot.options.length === 0);
+  if (empty) return <SetNotForSale part={localize(empty.name, props.locale)} locale={props.locale} />;
+  const offered = slots.filter((slot) => slot.options.length > 0);
+  if (offered.length === 0) return null;
+
+  const hasRequiredSlot = offered.some((s) => s.minQuantity > 0);
 
   return (
     <form className="flex flex-col gap-4" action={props.addToCartAction}>
-      {props.slots.map((slot) => {
+      {offered.map((slot) => {
         const slotName = localize(slot.name, props.locale);
         const required = slot.minQuantity > 0;
         return (
@@ -82,11 +95,21 @@ export function BundleConfigurator(props: {
                 {...(required ? { required: true } : {})}
               >
                 <option value="">—</option>
-                {slot.options.map((opt) => (
-                  <option key={opt.id} value={opt.product.id}>
-                    {opt.product.name}
-                  </option>
-                ))}
+                {slot.options.map((opt) =>
+                  opt.product.variants ? (
+                    <optgroup key={opt.id} label={opt.product.name}>
+                      {opt.product.variants.map((variant) => (
+                        <option key={variant.id} value={`${opt.product.id}:${variant.id}`}>
+                          {`${opt.product.name} — ${setMemberVariantName(variant)}`}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ) : (
+                    <option key={opt.id} value={opt.product.id}>
+                      {opt.product.name}
+                    </option>
+                  ),
+                )}
               </select>
             </label>
             <label htmlFor={`slot-${slot.id}-quantity`} className="mt-2 block">

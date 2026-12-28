@@ -247,6 +247,18 @@ export function ProductFeedDetailPage(): ReactNode {
         </Alert>
       )}
 
+      {feed.waitingChange && !feed.isRunning && (
+        // Issue #439 — a product started or stopped being sellable and no run has picked it up yet.
+        <Alert className="mb-4" role="status">
+          <AlertDescription>
+            {t(`feeds.waitingChange.${feed.waitingChange.by}`, {
+              since: formatDateTime(feed.waitingChange.since, language),
+              when: formatDateTime(feed.waitingChange.runsAt, language),
+            })}
+          </AlertDescription>
+        </Alert>
+      )}
+
       {/* The kit's strip (issue #1491): named, one tab stop, ←/→ and Home/End,
           and the selected section in the one panel its tab labels. */}
       <Tabs

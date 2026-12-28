@@ -7,9 +7,10 @@
 // the declarations and emits nothing: registering the plugin stays the host's
 // job, exactly as before.
 import type {} from '@fastify/cookie';
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   addCartItemRequestSchema,
+  addCartItemsRequestSchema,
   updateCartItemRequestSchema,
   saveCartItemToListSchema,
   cartUpsellsQuerySchema,
@@ -43,10 +44,11 @@ import {
   effectiveKeysAt,
   withBasketOrderRules,
 } from './services/cart-availability.js';
-import { cartAudience, type CartActor, type CartService } from './services/cart-service.js';
+import { cartAudience, refuseMoreLinesThanACartHolds, type CartActor, type CartService } from './services/cart-service.js';
 import type { CartUpsellService, UpsellPrice } from './services/cart-upsell-service.js';
 import type { CartCouponService } from './services/cart-coupon-service.js';
 import type { CartConversionService } from './services/cart-conversion-service.js';
+import { lineVariantReasons, type LineVariantReason } from './services/cart-line-variants.js';
 import type { CartPricingRecompute, RecomputeRefusal } from './services/cart-pricing-recompute.js';
 import type { CartBuyingForService } from './services/cart-buying-for.js';
 
@@ -598,6 +600,10 @@ export async function registerCartRoutes(app: FastifyInstance, deps: CartsDeps):
       await withBasketOrderRules(deps.catalogAvailability, [...products, ...quoteLineProducts], actor.salesChannelId),
     );
 
+    // Issue #3558 — a line stored before a variant was asked for, or whose variant was deleted,
+    // stays and says so; placement refuses it.
+    const variantReasons = await lineVariantReasons(deps.catalogProducts, items, records);
+
     // Feature 027 §R5 — re-pricing on read (FR-008), through the chain
     // placement charges by (issue #168): the agreed price, the price list, the
     // Product's own price, and a refusal for a line placement would refuse.
@@ -715,36 +721,68 @@ export async function registerCartRoutes(app: FastifyInstance, deps: CartsDeps):
             }
           : null,
         buyingForReset,
+        variantReasons,
       ),
     );
   }
+
+  /**
+   * Who adds a line. If neither side identified, mint an anonymous token and echo it back —
+   * and the same for a token whose basket is another channel's: the token is
+   * unique across baskets, so it can start none here, and the first write on
+   * this channel starts a basket under a new one (contract §1).
+   */
+  const addingActor = async (request: FastifyRequest, reply: FastifyReply): Promise<ReturnType<typeof resolveCartActor>> => {
+    let actor = resolveCartActor(request);
+    const mintAnonymousToken =
+      !actor.customer &&
+      (!actor.anonymousToken ||
+        !(await cartService.anonymousTokenUsableOn(actor.anonymousToken, actor.salesChannelId)));
+    if (mintAnonymousToken) {
+      const token = `anon-${crypto.randomUUID()}`;
+      reply.setCookie(ANON_COOKIE, token, { path: '/', sameSite: 'lax', httpOnly: true });
+      // Issue #1011 — the new actor keeps the request's language: dropping it
+      // judged a visitor's first add in the channel's default language.
+      actor = {
+        anonymousToken: token,
+        anonymousSalesChannelId: actor.salesChannelId,
+        ...(actor.languageTag !== undefined ? { languageTag: actor.languageTag } : {}),
+        salesChannelId: actor.salesChannelId,
+      };
+    }
+    await guardOrganizationTransact(actor);
+    return actor;
+  };
+
+  // Issue #3558 — the members of a set: one that cannot be ordered refuses all of them, so a variant
+  // deleted meanwhile leaves no half of a set in the basket.
+  app.post(
+    '/api/v1/cart/items/batch',
+    { preHandler: createsCartsOrGuest, schema: { body: addCartItemsRequestSchema } },
+    async (request, reply) => {
+      const { lines } = addCartItemsRequestSchema.parse(request.body);
+      // Guests may call this: a request too large for any basket reads nothing and starts none.
+      refuseMoreLinesThanACartHolds(lines.length);
+      const actor = await addingActor(request, reply);
+      const result = await cartService.addItems(
+        actor,
+        lines.map((line) => ({
+          productId: line.productId,
+          ...(line.variantId ? { variantId: line.variantId } : {}),
+          quantity: line.quantity,
+          ...(line.packagingUnitId ? { packagingUnitId: line.packagingUnitId } : {}),
+        })),
+        { onLineError: 'throw', onBelowMinimum: 'throw', language: await request.responseLanguage() },
+      );
+      return answer(actor, serializeCart(result.cart, result.items));
+    },
+  );
 
   app.post(
     '/api/v1/cart/items',
     { preHandler: createsCartsOrGuest, schema: { body: addCartItemRequestSchema } },
     async (request, reply) => {
-      let actor = resolveCartActor(request);
-      // If neither side identified, mint an anonymous token and echo it back —
-      // and the same for a token whose basket is another channel's: the token is
-      // unique across baskets, so it can start none here, and the first write on
-      // this channel starts a basket under a new one (contract §1).
-      const mintAnonymousToken =
-        !actor.customer &&
-        (!actor.anonymousToken ||
-          !(await cartService.anonymousTokenUsableOn(actor.anonymousToken, actor.salesChannelId)));
-      if (mintAnonymousToken) {
-        const token = `anon-${crypto.randomUUID()}`;
-        reply.setCookie(ANON_COOKIE, token, { path: '/', sameSite: 'lax', httpOnly: true });
-        // Issue #1011 — the new actor keeps the request's language: dropping it
-        // judged a visitor's first add in the channel's default language.
-        actor = {
-          anonymousToken: token,
-          anonymousSalesChannelId: actor.salesChannelId,
-          ...(actor.languageTag !== undefined ? { languageTag: actor.languageTag } : {}),
-          salesChannelId: actor.salesChannelId,
-        };
-      }
-      await guardOrganizationTransact(actor);
+      const actor = await addingActor(request, reply);
       const body = addCartItemRequestSchema.parse(request.body);
       const language = await request.responseLanguage();
       const result = await cartService.addItem(
@@ -1160,6 +1198,8 @@ function serializeCart(
   buyingFor: CartFullPayload['buyingFor'] = null,
   /** FR-116 — set on the one read that dropped the context. */
   buyingForReset: CartFullPayload['buyingForReset'] = null,
+  /** Issue #3558 — the lines that name no variant, or one that is gone. */
+  variantReasons: ReadonlyMap<string, LineVariantReason> = new Map(),
 ): CartFullPayload {
   let currency = items[0]?.currency ?? 'PLN';
   // Each line at the price it is shown at, for the subtotal (issue #417: exact).
@@ -1188,6 +1228,7 @@ function serializeCart(
     const meta = productMeta.get(it.productId) ?? null;
     const minimum = minimumViews?.get(it.id) ?? null;
     const refusal = pricingRefusals?.get(it.id);
+    const variantReason = variantReasons.get(it.id);
     // Feature 043 — append the packaging-unit name to the display name when the
     // line was added as a packaging unit (e.g. "<name> (Paleta)").
     const packagingUnitName = it.packagingUnitName ?? null;
@@ -1203,7 +1244,7 @@ function serializeCart(
       quantity: it.quantity,
       unitPrice: { amount: unitPriceAmount, currency: lineCurrency },
       lineTotal: { amount: cartLineAmount(recomputed ? recomputed.amount : it.unitPrice, it.quantity), currency: lineCurrency },
-      unavailable: (minimum?.unavailable ?? false) || refusal !== undefined,
+      unavailable: (minimum?.unavailable ?? false) || refusal !== undefined || variantReason !== undefined,
       // FR-037 — a line whose product record is gone, in the vocabulary the
       // storefront already renders. Issue #168 — a line placement would refuse
       // reads the same way: sold on request only is `not_purchasable`, no
@@ -1211,9 +1252,13 @@ function serializeCart(
       unavailableReason:
         minimum?.unavailable || refusal === 'quote_only' || refusal === 'product_missing'
           ? ('not_purchasable' as const)
-          : refusal === 'unpriced'
-            ? ('no_price_in_customer_list' as const)
-            : null,
+          : variantReason !== undefined
+            ? it.quoteRequestId != null
+              ? ('awaiting_seller' as const)
+              : variantReason
+            : refusal === 'unpriced'
+              ? ('no_price_in_customer_list' as const)
+              : null,
       ...(minimum
         ? { minOrderQuantity: minimum.minOrderQuantity, belowMinimum: minimum.belowMinimum }
         : {}),
