@@ -105,7 +105,7 @@ describe('downloading a code', () => {
     await user.click(await screen.findByRole('button', { name: en('detail.qr.download.svg') }));
     await waitFor(() => expect(saved).toEqual(['qr-2345abcdefgh.svg']));
     await user.click(screen.getByRole('button', { name: en('detail.qr.download.png') }));
-    await waitFor(() => expect(saved).toHaveLength(2));
+    await waitFor(() => expect(saved).toEqual(['qr-2345abcdefgh.svg', 'qr-2345abcdefgh.png']));
     expect(client.current!.checkQrCode.mock.calls).toEqual([[ASSET_ID, CHANNEL_ID]]);
     expect(client.current!.getQrCodeImage).toHaveBeenLastCalledWith(ASSET_ID, CHANNEL_ID, 'png');
     for (const key of ['not_available', 'not_served', 'unreachable']) {

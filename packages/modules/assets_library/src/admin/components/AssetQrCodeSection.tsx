@@ -15,13 +15,13 @@ import type { AssetQrCodeRead } from '../lib/use-asset-qr-code.js';
 export interface AssetQrCodeSectionProps {
   assetId: string;
   qr: AssetQrCodeRead;
-  isPublic: boolean;
+  fileIsPublic: boolean;
   canWrite: boolean;
   /** The sentence to show for a refused request. */
   sentenceOf: (error: unknown) => string;
 }
 
-export function AssetQrCodeSection({ assetId, qr, isPublic, canWrite, sentenceOf }: AssetQrCodeSectionProps): ReactNode {
+export function AssetQrCodeSection({ assetId, qr, fileIsPublic, canWrite, sentenceOf }: AssetQrCodeSectionProps): ReactNode {
   const t = useTranslation('assets_library');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -47,8 +47,8 @@ export function AssetQrCodeSection({ assetId, qr, isPublic, canWrite, sentenceOf
   } else if (printable.length === 0) {
     body = <Note>{t('detail.qr.noShopAddress')}</Note>;
   } else if (qr.state.code !== null) {
-    body = <PrintedCode assetId={assetId} addresses={printable} isPublic={isPublic} sentenceOf={sentenceOf} />;
-  } else if (!isPublic) {
+    body = <PrintedCode assetId={assetId} code={qr.state.code} addresses={printable} fileIsPublic={fileIsPublic} sentenceOf={sentenceOf} />;
+  } else if (!fileIsPublic) {
     body = <Note>{t('detail.qr.needsPublic')}</Note>;
   } else if (!canWrite) {
     body = <Note>{t('detail.qr.none')}</Note>;
@@ -91,13 +91,15 @@ function saveBlob(blob: Blob, name: string): void {
 
 function PrintedCode({
   assetId,
+  code,
   addresses,
-  isPublic,
+  fileIsPublic,
   sentenceOf,
 }: {
   assetId: string;
+  code: string;
   addresses: readonly AssetQrCodeAddress[];
-  isPublic: boolean;
+  fileIsPublic: boolean;
   sentenceOf: (error: unknown) => string;
 }): ReactNode {
   const t = useTranslation('assets_library');
@@ -119,7 +121,7 @@ function PrintedCode({
     setImage(null);
     assetsLibraryClient
       .getQrCodeImage(assetId, address.channelId, 'svg')
-      .then(({ blob }) => {
+      .then((blob) => {
         if (!active) return;
         url = URL.createObjectURL(blob);
         setImage(url);
@@ -144,8 +146,8 @@ function PrintedCode({
           .catch((): AssetQrCodeCheckResult => 'unreachable');
         setChecks((held) => ({ ...held, [address.channelId]: result }));
       }
-      const { blob, name } = await assetsLibraryClient.getQrCodeImage(assetId, address.channelId, format);
-      saveBlob(blob, name);
+      // Named here: a panel on another origin than the API cannot read the name the answer carries.
+      saveBlob(await assetsLibraryClient.getQrCodeImage(assetId, address.channelId, format), `qr-${code}.${format}`);
     } catch (e) {
       setError(sentenceOf(e));
     } finally {
@@ -155,11 +157,11 @@ function PrintedCode({
 
   const check = checks[address.channelId];
   // A private file is not opened by its code, which the note above the downloads says already.
-  const warning = check === undefined || check === 'opens' || !isPublic ? null : check;
+  const warning = check === undefined || check === 'opens' || !fileIsPublic ? null : check;
 
   return (
     <div className="space-y-2">
-      {isPublic ? null : <Note>{t('detail.qr.notPublicNow')}</Note>}
+      {fileIsPublic ? null : <Note>{t('detail.qr.notPublicNow')}</Note>}
       {addresses.length > 1 ? (
         <div className="space-y-1">
           <Label htmlFor={selectId}>{t('detail.qr.channel')}</Label>
@@ -230,7 +232,7 @@ export function AssetOpeningsSection({ qr }: { qr: AssetQrCodeRead }): ReactNode
 
   return (
     <EditorSection as="h3" title={t('detail.section.openings')}>
-      <table className="w-full text-xs">
+      <table className="w-full table-fixed text-xs">
         <thead>
           <tr className="text-muted-foreground">
             <td />
@@ -254,7 +256,7 @@ export function AssetOpeningsSection({ qr }: { qr: AssetQrCodeRead }): ReactNode
       {opened.length > 0 ? (
         <details className="text-xs">
           <summary className="cursor-pointer">{t('detail.openings.byDay')}</summary>
-          <table className="mt-1 w-full">
+          <table className="mt-1 w-full table-fixed">
             <thead className="sr-only">
               <tr>
                 <th scope="col">{t('detail.openings.day')}</th>

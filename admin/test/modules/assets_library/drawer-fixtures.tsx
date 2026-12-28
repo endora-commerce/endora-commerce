@@ -113,7 +113,7 @@ export function mockClient(): MockClient {
     removePermalink: vi.fn(),
     getQrCode: vi.fn().mockResolvedValue(qrState()),
     createQrCode: vi.fn(),
-    getQrCodeImage: vi.fn().mockResolvedValue({ blob: new Blob(['<svg/>']), name: 'qr-2345abcdefgh.svg' }),
+    getQrCodeImage: vi.fn().mockResolvedValue(new Blob(['<svg/>'])),
     checkQrCode: vi.fn().mockResolvedValue('opens'),
     getAccessCounts: vi.fn().mockResolvedValue(accessCounts()),
   };

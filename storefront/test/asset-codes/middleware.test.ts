@@ -93,7 +93,6 @@ describe('a scanned QR code', () => {
       const got = await open(path);
       expect(got.status, path).toBe(404);
       expect(got.rewrite, path).toBe('/q');
-      expect(got.forwarded?.['x-endora-asset-code-unavailable'], path).toBe('1');
       expect(got.headers, path).toMatchObject({
         'cache-control': 'no-store',
         'x-robots-tag': 'noindex, nofollow',
@@ -119,9 +118,10 @@ describe('a scanned QR code', () => {
     expect(got.headers[ASSET_CODE_HEADER]).toBe('none');
   });
 
-  it('leaves other addresses alone, and removes the internal header a visitor sent', async () => {
-    const got = await open('/pl/quick-order', { 'x-endora-asset-code-unavailable': '1' });
-    expect(got.forwarded?.['x-endora-asset-code-unavailable']).toBeUndefined();
+  it('leaves other addresses alone', async () => {
+    for (const path of ['/pl/quick-order', '/pl/quote-request', '/pl/qa/2345abcdefgh']) {
+      expect((await open(path)).headers[ASSET_CODE_HEADER], path).toBeUndefined();
+    }
     expect(backend).not.toHaveBeenCalled();
   });
 });

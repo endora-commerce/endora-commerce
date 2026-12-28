@@ -163,12 +163,10 @@ export const assetsLibraryClient = {
       .data;
   },
 
-  /** The image of the code with one channel's domain, and the name to save it under. */
-  async getQrCodeImage(id: string, channelId: string, format: AssetQrCodeFormat): Promise<{ blob: Blob; name: string }> {
+  /** The image of the code with one channel's domain. */
+  async getQrCodeImage(id: string, channelId: string, format: AssetQrCodeFormat): Promise<Blob> {
     const query = new URLSearchParams({ channelId, format });
-    const { blob, response } = await getBlob(`/api/v1/admin/assets/${encodeURIComponent(id)}/qr-code/image?${query.toString()}`);
-    const named = /filename="([^"]+)"/.exec(response.headers.get('content-disposition') ?? '')?.[1];
-    return { blob, name: named ?? `qr-code.${format}` };
+    return (await getBlob(`/api/v1/admin/assets/${encodeURIComponent(id)}/qr-code/image?${query.toString()}`)).blob;
   },
 
   /** Has the server open the code's address once and say what the shop answered. */

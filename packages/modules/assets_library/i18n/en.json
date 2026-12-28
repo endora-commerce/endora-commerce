@@ -190,7 +190,7 @@
   "detail.qr.check.unreachable": "The shop did not answer, so it is not known whether the code works. Scan it before you print.",
   "detail.qr.warning.stops": "A QR code leads to this file and has opened it this many times: {count}. A printed code will say that the document is not available, and will work again when the file is public again.",
   "detail.qr.warning.unknown": "It could not be checked whether a QR code leads to this file. If one was printed, it will stop opening it.",
-  "detail.delete.qrTitle": "Delete this asset?",
+  "detail.delete.qrTitle": "Soft-delete this asset?",
   "detail.openings.qr": "QR code",
   "detail.openings.direct": "Direct link",
   "detail.openings.total": "Total",

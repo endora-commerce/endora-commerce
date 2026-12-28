@@ -49,7 +49,6 @@ import { blogKeyHop } from './lib/redirects/blog-key-hop';
 import { categoryKeyHop } from './lib/redirects/category-key-hop';
 import type { KeyHopAnswer } from './lib/redirects/key-hop';
 import { productKeyHop } from './lib/redirects/product-key-hop';
-import { ASSET_CODE_UNAVAILABLE_REQUEST_HEADER } from './lib/asset-codes/headers';
 import { ASSET_CODE_HEADER, ASSET_CODE_SEGMENT, assetCodeOf, isAssetCodePath, resolveAssetCode } from './lib/asset-codes/resolve';
 import {
   GONE_REQUEST_HEADER,
@@ -171,7 +170,6 @@ export async function middleware(request: NextRequest, event?: NextFetchEvent): 
   const requestHeaders = new Headers(request.headers);
   // Spec 213 §4.2 — the internal headers are this function's to stamp, never a client's.
   stripRedirectRequestHeaders(requestHeaders);
-  requestHeaders.delete(ASSET_CODE_UNAVAILABLE_REQUEST_HEADER);
   // Spec 213 §4.0 — what Next answered for a trailing slash before the middleware ran; the path
   // is parsed and matched without the slash, and this is sent only if no rule answers.
   const slash = trailingSlashRedirect(pathname, search);
@@ -389,7 +387,6 @@ async function assetCodeAnswer(request: NextRequest, requestHeaders: Headers, pa
     response.headers.set('X-Content-Type-Options', 'nosniff');
     response.headers.set('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox");
   } else if (answer.kind === 'unavailable') {
-    requestHeaders.set(ASSET_CODE_UNAVAILABLE_REQUEST_HEADER, '1');
     response = NextResponse.rewrite(new URL(ASSET_CODE_SEGMENT, request.url), {
       status: 404,
       request: { headers: requestHeaders },

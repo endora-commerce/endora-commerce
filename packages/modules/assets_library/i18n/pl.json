@@ -190,7 +190,7 @@
   "detail.qr.check.unreachable": "Sklep nie odpowiedział, więc nie wiadomo, czy kod działa. Zeskanuj go przed wydrukiem.",
   "detail.qr.warning.stops": "Do tego pliku prowadzi kod QR, który otworzył go tyle razy: {count}. Wydrukowany kod będzie informował, że dokument jest niedostępny, i zadziała ponownie, gdy plik znów będzie publiczny.",
   "detail.qr.warning.unknown": "Nie udało się sprawdzić, czy do tego pliku prowadzi kod QR. Jeśli został wydrukowany, przestanie otwierać plik.",
-  "detail.delete.qrTitle": "Usunąć ten zasób?",
+  "detail.delete.qrTitle": "Przenieść ten zasób do kosza?",
   "detail.openings.qr": "Kod QR",
   "detail.openings.direct": "Link bezpośredni",
   "detail.openings.total": "Razem",

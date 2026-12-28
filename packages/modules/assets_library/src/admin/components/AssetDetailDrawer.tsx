@@ -549,7 +549,7 @@ function AssetDetailDrawerBody({
         <AssetQrCodeSection
           assetId={assetId}
           qr={qr}
-          isPublic={detail.visibility === 'public'}
+          fileIsPublic={detail.visibility === 'public'}
           canWrite={canWrite}
           sentenceOf={(e): string => sentenceOf(refusalOf(e))}
         />
