@@ -1,12 +1,13 @@
 import type { CheckoutDraft } from '@endora-commerce/contracts';
 import { methodName } from './method-name';
+import { deliveryChoicesFromFormData } from './shipping-adapter-data';
 
 /**
  * Issue #3642 — the two halves of the checkout draft: what the checkout action keeps from the
  * submitted form when placement refuses the order, and what the page restores from it.
  *
- * The labels are resolved here, from the method lists the server reads, never from a form field:
- * they are the names checkout shows the buyer when a kept method is no longer offered.
+ * The labels are resolved here, from the method and payer lists the server reads, never from a
+ * form field: they are the names checkout shows the buyer when a kept choice is no longer offered.
  */
 
 interface NamedMethod {
@@ -14,14 +15,32 @@ interface NamedMethod {
   name: Readonly<Record<string, string>>;
 }
 
+interface PayerChoice {
+  payerOrganizationId: string;
+  name: string;
+  billingAddresses: readonly { id: string }[];
+}
+
+/**
+ * What placement had resolved before it was refused, filled in as it goes: a newly typed address
+ * is in the address book once created, so the retry selects it instead of creating it again.
+ */
+export interface ResolvedCheckoutAddresses {
+  deliveryAddressId?: string;
+  billingAddressId?: string;
+}
+
 /** The draft the checkout form describes, for the cart it was submitted against. */
 export function checkoutDraftFromForm(
   formData: FormData,
-  { cartId, deliveryMethods, paymentMethods, locale }: {
+  { cartId, deliveryMethods, paymentMethods, payers = [], locale, resolved = {} }: {
     cartId: string;
     deliveryMethods: readonly NamedMethod[];
+    /** The payment methods of whoever pays: the chosen payer's, else the buyer's. */
     paymentMethods: readonly NamedMethod[];
+    payers?: readonly PayerChoice[];
     locale: string;
+    resolved?: ResolvedCheckoutAddresses;
   },
 ): CheckoutDraft {
   const field = (name: string): string => {
@@ -35,32 +54,37 @@ export function checkoutDraftFromForm(
   const paymentMethodId = field('paymentMethodId');
   const delivery = deliveryMethods.find((method) => method.id === deliveryMethodId);
   const payment = paymentMethods.find((method) => method.id === paymentMethodId);
-  const provider = field('deliveryPointProvider');
-  const pointId = field('deliveryPointId');
-  const pointMethodId = field('deliveryPointMethodId');
-  const pointLabel = field('deliveryPointLabel');
-  const pointAddress = field('deliveryPointAddress');
-  // A point is kept only with the delivery method it was chosen for, as placement sends it.
-  const keepsPoint = Boolean(provider && pointId && pointMethodId && pointMethodId === deliveryMethodId);
+  // The point and the adapter data as placement takes them: for the selected method only.
+  const { deliveryPoint, shippingAdapterData } = deliveryChoicesFromFormData(formData, deliveryMethodId);
+
+  const payerOrganizationId = field('payerOrganizationId');
+  const payer = payers.find((p) => p.payerOrganizationId === payerOrganizationId);
+  const payerBillingAddressId = payerOrganizationId ? field('payerBillingAddressId') : '';
+  const deliveryAddressId = resolved.deliveryAddressId ?? field('deliveryAddressId');
+  // With a payer, billing is the payer's: no own billing address and no invoice override (FR-061).
+  const billingSameAsShipping = payerOrganizationId ? undefined : formData.get('billingSameAsShipping') != null;
+  const billingAddressId = payerOrganizationId ? '' : resolved.billingAddressId ?? field('billingAddressId');
+  const billingCompanyName = payerOrganizationId ? '' : field('billingCompanyName');
+  const billingTaxId = payerOrganizationId ? '' : field('billingTaxId');
+
   return {
     cartId,
     ...(customerNote ? { customerNote } : {}),
     ...(deliveryMethodId ? { deliveryMethodId } : {}),
     ...(paymentMethodId ? { paymentMethodId } : {}),
-    ...(keepsPoint
-      ? {
-          deliveryPoint: {
-            methodId: pointMethodId,
-            provider,
-            pointId,
-            ...(pointLabel ? { label: pointLabel } : {}),
-            ...(pointAddress ? { address: pointAddress } : {}),
-          },
-        }
-      : {}),
+    ...(deliveryPoint ? { deliveryPoint: { methodId: deliveryMethodId, ...deliveryPoint } } : {}),
+    ...(shippingAdapterData ? { shippingAdapterData: { methodId: deliveryMethodId, values: shippingAdapterData } } : {}),
+    ...(deliveryAddressId ? { deliveryAddressId } : {}),
+    ...(billingAddressId ? { billingAddressId } : {}),
+    ...(billingSameAsShipping !== undefined ? { billingSameAsShipping } : {}),
+    ...(billingCompanyName ? { billingCompanyName } : {}),
+    ...(billingTaxId ? { billingTaxId } : {}),
+    ...(payerOrganizationId ? { payerOrganizationId } : {}),
+    ...(payerBillingAddressId ? { payerBillingAddressId } : {}),
     labels: {
       ...(delivery ? { deliveryMethod: methodName(delivery.name, locale) } : {}),
       ...(payment ? { paymentMethod: methodName(payment.name, locale) } : {}),
+      ...(payer ? { payer: payer.name } : {}),
     },
   };
 }
@@ -72,45 +96,100 @@ export interface RestoredCheckout {
   deliveryMethodId: string | null;
   paymentMethodId: string | null;
   deliveryPoint: NonNullable<CheckoutDraft['deliveryPoint']> | null;
-  /** The names of what was kept but is no longer available. */
+  /** A carrier's adapter data, kept for the restored delivery method. */
+  shippingAdapterData: Readonly<Record<string, string>> | null;
+  /** The kept payer, still offered; never set while the cart fixes the payer. */
+  payerOrganizationId: string | null;
+  payerBillingAddressId: string | null;
+  deliveryAddressId: string | null;
+  billingAddressId: string | null;
+  /** `null` when the draft did not say (a payer's billing, or an older draft). */
+  billingSameAsShipping: boolean | null;
+  billingCompanyName: string | null;
+  billingTaxId: string | null;
+  /** The names of what was kept but is no longer available, or whether it was, for addresses. */
   unavailable: {
     deliveryMethod: string | null;
     paymentMethod: string | null;
     deliveryPoint: string | null;
+    payer: string | null;
+    deliveryAddress: boolean;
+    billingAddress: boolean;
   };
 }
 
 /**
- * The draft as checkout restores it, checked against the methods the page lists. `null` when
- * there is no draft or it was kept for another cart.
+ * The draft as checkout restores it, checked against what the page offers. `null` when there is
+ * no draft or it was kept for another cart.
+ *
+ * **Payer precedence.** A payer the page fixes (`fixedPayerId`: the cart's *Buying for* today)
+ * wins over the kept one, which is then neither restored nor named. A kept payer no longer offered
+ * is named; its payment method is then not, because the method was the payer's.
  */
 export function restoreCheckoutDraft(
   draft: CheckoutDraft | null,
-  { cartId, deliveryMethods, paymentMethods }: {
+  {
+    cartId, deliveryMethods, paymentMethodsFor, payers = [], fixedPayerId = null,
+    deliveryAddresses = [], billingAddresses = [],
+  }: {
     /** The current cart; `null` when the buyer has none yet. */
     cartId: string | null;
     deliveryMethods: readonly { id: string }[];
-    paymentMethods: readonly { id: string }[];
+    /** The payment methods offered when `payerOrganizationId` pays (`null`: the buyer). */
+    paymentMethodsFor: (payerOrganizationId: string | null) => readonly { id: string }[];
+    payers?: readonly Pick<PayerChoice, 'payerOrganizationId' | 'billingAddresses'>[];
+    fixedPayerId?: string | null;
+    deliveryAddresses?: readonly { id: string }[];
+    billingAddresses?: readonly { id: string }[];
   },
 ): RestoredCheckout | null {
   if (!draft || cartId === null || draft.cartId !== cartId) return null;
-  const offered = (methods: readonly { id: string }[], id: string | undefined): string | null =>
-    id && methods.some((method) => method.id === id) ? id : null;
-  const deliveryMethodId = offered(deliveryMethods, draft.deliveryMethodId);
-  const paymentMethodId = offered(paymentMethods, draft.paymentMethodId);
+  const has = (items: readonly { id: string }[], id: string | undefined): string | null =>
+    id && items.some((item) => item.id === id) ? id : null;
+
+  const keptPayer = draft.payerOrganizationId ?? null;
+  const offeredPayer = keptPayer ? payers.find((p) => p.payerOrganizationId === keptPayer) ?? null : null;
+  const payerGone = fixedPayerId === null && keptPayer !== null && offeredPayer === null;
+  const restoredPayerId = fixedPayerId === null && offeredPayer ? keptPayer : null;
+  const effectivePayerId = fixedPayerId ?? restoredPayerId;
+  const effectivePayer = payers.find((p) => p.payerOrganizationId === effectivePayerId) ?? null;
+
+  const deliveryMethodId = has(deliveryMethods, draft.deliveryMethodId);
+  const paymentMethodId = has(paymentMethodsFor(effectivePayerId), draft.paymentMethodId);
   const point = draft.deliveryPoint ?? null;
   const pointKept = point !== null && deliveryMethodId !== null && point.methodId === deliveryMethodId;
+  const adapter = draft.shippingAdapterData ?? null;
+  const adapterKept = adapter !== null && deliveryMethodId !== null && adapter.methodId === deliveryMethodId;
+
+  const payerBillingAddressId = restoredPayerId && effectivePayer
+    ? has(effectivePayer.billingAddresses, draft.payerBillingAddressId) : null;
+  const deliveryAddressId = has(deliveryAddresses, draft.deliveryAddressId);
+  const billingSameAsShipping = effectivePayerId ? null : draft.billingSameAsShipping ?? null;
+  const ownBilling = effectivePayerId === null && billingSameAsShipping !== true;
+  const billingAddressId = ownBilling ? has(billingAddresses, draft.billingAddressId) : null;
+
   return {
     customerNote: draft.customerNote ?? '',
     deliveryMethodId,
     paymentMethodId,
     deliveryPoint: pointKept ? point : null,
+    shippingAdapterData: adapterKept ? adapter.values : null,
+    payerOrganizationId: restoredPayerId,
+    payerBillingAddressId,
+    deliveryAddressId,
+    billingAddressId,
+    billingSameAsShipping,
+    billingCompanyName: effectivePayerId ? null : draft.billingCompanyName ?? null,
+    billingTaxId: effectivePayerId ? null : draft.billingTaxId ?? null,
     unavailable: {
-      deliveryMethod: draft.deliveryMethodId && !deliveryMethodId
-        ? draft.labels.deliveryMethod ?? null : null,
-      paymentMethod: draft.paymentMethodId && !paymentMethodId
-        ? draft.labels.paymentMethod ?? null : null,
+      deliveryMethod: draft.deliveryMethodId && !deliveryMethodId ? draft.labels.deliveryMethod ?? null : null,
+      paymentMethod: !payerGone && draft.paymentMethodId && !paymentMethodId ? draft.labels.paymentMethod ?? null : null,
       deliveryPoint: point && !pointKept ? point.label ?? point.pointId : null,
+      payer: payerGone ? draft.labels.payer ?? null : null,
+      deliveryAddress: Boolean(draft.deliveryAddressId) && deliveryAddressId === null,
+      billingAddress: restoredPayerId
+        ? Boolean(draft.payerBillingAddressId) && payerBillingAddressId === null
+        : ownBilling && Boolean(draft.billingAddressId) && billingAddressId === null,
     },
   };
 }

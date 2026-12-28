@@ -20,7 +20,7 @@ Trasy administracyjne są chronione przez `orders:read` (odczyt) i `orders:write
 | `GET /api/v1/orders/:id` | klient | Szczegóły zamówienia. Każda pozycja ma `productSlug`, czyli obecny klucz URL produktu w kanale sprzedaży i języku żądania: `/p/<klucz>` otwiera produkt. Wartość `null` oznacza, że produktu nie da się tam otworzyć (usunięty, wyłączony, spoza kanału albo niedostępny dla tego klienta): pokaż nazwę bez odnośnika |
 | `GET /api/v1/orders/:id/invoice` | klient | Pobieranie faktury: najnowsza gotowa faktura zamówienia (rodzaj `invoice`, nigdy proforma ani korekta), renderowana z szablonu faktury przez moduł `invoices` (`404 INVOICE_NOT_READY`, dopóki żadna nie jest gotowa). Wszystkie dokumenty zamówienia są wymienione pod `…/invoices` |
 | `GET /api/v1/checkout/draft` | klient | To, co sesja kupującego zachowała w kasie po odrzuconym zamówieniu, albo `null` (zob. *Co kasa zachowuje po odrzuconym zamówieniu*) |
-| `PUT /api/v1/checkout/draft` | klient | Zachowanie wyborów (najwyżej 32 KiB, uwaga najwyżej 4000 znaków); rozpoczyna ich godzinę |
+| `PUT /api/v1/checkout/draft` | klient | Zachowanie wyborów (najwyżej 32 KiB, uwaga najwyżej 4000 znaków, nazwa firmy do faktury najwyżej 255, NIP najwyżej 32); rozpoczyna ich godzinę |
 | `DELETE /api/v1/checkout/draft` | klient | Usunięcie zachowanych wyborów |
 | `GET /api/v1/admin/orders` | administrator | Lista wszystkich zamówień (we wszystkich organizacjach) |
 | `GET /api/v1/admin/orders/:id` | administrator | Szczegóły zamówienia (bez ograniczenia do klienta) |
@@ -205,10 +205,16 @@ pokazuje aktualny koszyk, a kupujący może złożyć zamówienie ponownie.
 ## Co kasa zachowuje po odrzuconym zamówieniu
 
 Gdy złożenie zamówienia zostaje odrzucone, z jakiegokolwiek powodu, sklep zachowuje to, co kupujący
-wybrał w kasie: uwagę, metodę dostawy i płatności oraz punkt odbioru. *Spróbuj ponownie* otwiera
-wtedy kasę tak, jak kupujący ją zostawił. Metoda albo punkt odbioru, których już nie ma w ofercie,
-nie są przywracane: kasa podaje ich nazwę i prosi o ponowny wybór. To, co zachowano dla jednego
-koszyka, nie jest używane dla innego.
+wybrał w kasie: uwagę, metodę dostawy i płatności, punkt odbioru i dane dostawy przewoźnika, adres
+dostawy i adres rozliczeniowy, wybór „taki sam jak adres dostawy”, nazwę firmy i NIP do faktury oraz
+płatnika z jego adresem rozliczeniowym. *Spróbuj ponownie* otwiera wtedy kasę tak, jak kupujący ją
+zostawił. Adres wpisany przez kupującego jest już wtedy w książce adresowej, więc zostaje ponownie
+zaznaczony, a nie utworzony drugi raz. Punkt odbioru przewoźnika jest wysyłany ponownie tylko z jego
+metodą dostawy, a nowy wybór w module wyboru przewoźnika go zastępuje.
+
+Metoda, adres albo płatnik, których już nie ma w ofercie, nie są przywracane: kasa zaznacza inne,
+podaje, czego już nie ma, i prosi kupującego o sprawdzenie wyboru. Płatnik ustalony przez koszyk
+pozostaje ustalony. To, co zachowano dla jednego koszyka, nie jest używane dla innego.
 
 Wybory przechowuje ten moduł, wyłącznie dla sesji i organizacji kupującego, przez godzinę od
 odrzucenia. Ponowne otwarcie kasy nie wydłuża tej godziny i nie zużywa wyborów; złożenie zamówienia

@@ -20,7 +20,7 @@ Admin routes are gated by `orders:read` (read) / `orders:write` (mutations).
 | `GET /api/v1/orders/:id` | customer | Order detail. Each line carries `productSlug`, the product's URL key now, on the sales channel and in the language of the request: `/p/<key>` opens the product. It is `null` when the product cannot be opened there (deleted, switched off, not in the channel or not for this customer): show the name without a link |
 | `GET /api/v1/orders/:id/invoice` | customer | Invoice download: the order's newest ready invoice (kind `invoice`, never a proforma or correction), rendered from the invoice template by the `invoices` module (`404 INVOICE_NOT_READY` until one is ready). Every document of the order is listed at `…/invoices` |
 | `GET /api/v1/checkout/draft` | customer | What the buyer's session kept at checkout after a refused order, or `null` (see *What checkout keeps after a refused order*) |
-| `PUT /api/v1/checkout/draft` | customer | Keep it (at most 32 KiB, note at most 4000 characters); starts its one hour |
+| `PUT /api/v1/checkout/draft` | customer | Keep it (at most 32 KiB, note at most 4000 characters, invoice company name at most 255 and tax ID at most 32); starts its one hour |
 | `DELETE /api/v1/checkout/draft` | customer | Drop it |
 | `GET /api/v1/admin/orders` | admin | List every order (cross-organization) |
 | `GET /api/v1/admin/orders/:id` | admin | Order detail (bypasses customer scope) |
@@ -211,10 +211,18 @@ buyer can order again.
 ## What checkout keeps after a refused order
 
 When placement refuses an order, whatever the reason, the storefront keeps what the
-buyer chose at checkout: the note, the delivery and payment methods and the pickup
-point. *Try again* then opens checkout as the buyer left it. A method or a pickup
-point that is no longer offered is not restored: checkout names it and asks the
-buyer to choose again. What was kept for one cart is not used for another.
+buyer chose at checkout: the note, the delivery and payment methods, the pickup point
+and a carrier's own delivery details, the delivery and billing addresses, whether
+billing is the same as delivery, the invoice company name and tax ID, and the payer
+with its billing address. *Try again* then opens checkout as the buyer left it. An
+address the buyer typed is in the address book by then, so it is selected again and
+not created a second time. A carrier's pickup point is sent again only with its own
+delivery method, and a new choice in the carrier's picker replaces it.
+
+A method, an address or a payer that is no longer offered is not restored: checkout
+selects another one, names what is gone and asks the buyer to check the choice. A
+payer fixed by the cart stays fixed. What was kept for one cart is not used for
+another.
 
 It is kept by this module, for the buyer's session and Organization only, for one
 hour after the refusal. Opening checkout again does not extend the hour and does not

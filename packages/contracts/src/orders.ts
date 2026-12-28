@@ -607,8 +607,8 @@ export type PlaceOrderRequest = z.infer<typeof placeOrderRequestSchema>;
  * {@link CHECKOUT_DRAFT_TTL_SECONDS} after it was written. It never travels in a URL.
  *
  * `cartId` names the cart it was written for: checkout ignores a draft for another cart. The
- * labels are the chosen methods' names in the page language at write time, so checkout can name
- * a method that is no longer offered.
+ * labels are the chosen methods' and payer's names in the page language at write time, so
+ * checkout can name one that is no longer offered.
  */
 export const checkoutDraftSchema = z.object({
   cartId: uuidSchema,
@@ -626,9 +626,29 @@ export const checkoutDraftSchema = z.object({
       address: z.string().max(500).optional(),
     })
     .optional(),
+  /**
+   * A carrier's `shippingAdapterData` and the delivery method it was given for; checkout sends it
+   * again only while that method is the selected one.
+   */
+  shippingAdapterData: z
+    .object({
+      methodId: uuidSchema,
+      values: z.record(z.string().min(1).max(100), z.string().max(1000)),
+    })
+    .optional(),
+  /** The addresses as placement resolved them: a newly typed one is in the address book by then. */
+  deliveryAddressId: uuidSchema.optional(),
+  billingAddressId: uuidSchema.optional(),
+  billingSameAsShipping: z.boolean().optional(),
+  /** The same caps as {@link placeOrderRequestSchema}'s billing overrides. */
+  billingCompanyName: z.string().max(255).optional(),
+  billingTaxId: z.string().max(32).optional(),
+  payerOrganizationId: uuidSchema.optional(),
+  payerBillingAddressId: uuidSchema.optional(),
   labels: z.object({
     deliveryMethod: z.string().max(255).optional(),
     paymentMethod: z.string().max(255).optional(),
+    payer: z.string().max(255).optional(),
   }),
 });
 export type CheckoutDraft = z.infer<typeof checkoutDraftSchema>;
