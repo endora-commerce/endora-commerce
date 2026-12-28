@@ -195,6 +195,14 @@ oświadczenie raz, z powodem. Powód, osoba i data zostają przy zapisie zwrotu,
 dziennika audytu (zob. *Zwroty*). Moduł `returns` każe usunąć powód razem z danymi klienta
 (`eraseStatementReasons`, w dzienniku audytu `payment.erase_refund_statement_reason`).
 
+To, co operator płatności zgłosi po oświadczeniu, że zwrotu nie wykonano, ma pierwszeństwo przed
+oświadczeniem (zgłoszenie #3342). Zwrot znów oczekuje (`reportedAfterStatement`), a nigdy sam z siebie
+nie liczy się jako wykonany, bo zgłoszenie nie podaje, którego zwrotu dotyczy; ponowiona prośba nie
+pyta bramki, dopóki operator nie oświadczy, że zwrot wykonano, a kwota zajmuje płatność. Zgłoszenie,
+które tłumaczy potwierdzony zwrot tej płatności albo które było już w chwili oświadczenia, niczego nie zmienia. `returns` wykonuje oświadczenie
+wewnątrz własnego Commandu (`stateNotMadeCommand`), gdy wycofuje rozpoczęte rozliczenie, więc dzieje się
+jedno i drugie albo nic.
+
 Operator, który kończy zwrot bez faktury korygującej, może oświadczyć, że wypłacił pieniądze ręcznie
 (`paymentRefundPort.statePaidByHand`, `payment.refund_stated_paid_by_hand`). Zwrot przez bramkę, który
 czekał na ręczną wypłatę, nie miał zapisu albo nie został wykonany, liczy się wtedy jako wykonany:
@@ -212,6 +220,14 @@ Zlecenie i jego wynik trafiają do dziennika audytu jako `payment.refund_claim` 
 Zamówienie opłacone przez bramkę bez opłaconego wiersza płatności nie ma czego ograniczać: jego zwrot
 trafia do bramki bez ograniczenia. Mimo to jest zapisywany, więc ponowienie z tym samym kluczem zostaje
 rozpoznane, a gdy zamówienie ma już opłaconą płatność, zwrot się do niej wlicza.
+
+## Zanim go odinstalujesz {#before-you-uninstall}
+
+Najpierw dokończ każde rozpoczęte rozliczenie zwrotu (zob. *Rozliczenie
+rozpoczęte i niedokończone* w *Zwrotach*). Zwykłe
+`module:uninstall` zachowuje zapis o zwrotach pieniędzy: zainstaluj wtedy moduł ponownie i dokończ
+rozliczenie. Nigdy nie odinstalowuj go z `--hard`, gdy jakieś rozliczenie jest
+rozpoczęte: zapis o tym, co zwrócono, zostaje usunięty i nie da się go przywrócić.
 
 ## Emitowane zdarzenia
 
