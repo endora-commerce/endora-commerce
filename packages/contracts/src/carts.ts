@@ -336,6 +336,25 @@ const couponDroppedThisReadSchema = z
   .nullable();
 
 /**
+ * Why an approved cart is approved no longer. What the system changed sends the
+ * cart back to its approver (`pending`): its coupon no longer counts, its prices
+ * were brought up to date, or the payer it was bought for can no longer be used.
+ * `cart_changed`: the buyer changed the cart, which withdraws the approval
+ * (`not_required`) until they send it again. `null` for any other cart.
+ */
+export const cartApprovalReturnSchema = z.discriminatedUnion('cause', [
+  z.object({
+    cause: z.literal('coupon_dropped'),
+    code: z.string(),
+    reason: couponDropReasonSchema,
+    returnedAt: isoDateTimeSchema,
+  }),
+  z.object({ cause: z.literal('prices_updated'), returnedAt: isoDateTimeSchema }),
+  z.object({ cause: z.literal('cart_changed'), returnedAt: isoDateTimeSchema }),
+]);
+export type CartApprovalReturn = z.infer<typeof cartApprovalReturnSchema>;
+
+/**
  * Issue #650 — the rejection of the buyer's previous basket on this channel.
  *
  * A rejection closes the basket it rejects (`status = 'rejected'`), so the
@@ -449,6 +468,8 @@ export const cartFullPayloadSchema = z.object({
    * without the key parses as `null`.
    */
   previousOrganization: cartPreviousOrganizationSchema.nullable().default(null),
+  /** See {@link cartApprovalReturnSchema}. Additive: a reply without the key parses as `null`. */
+  approvalReturn: cartApprovalReturnSchema.nullable().default(null),
   /**
    * Issue #436 — see {@link cartVatSchema}. Answered by `GET /api/v1/cart`;
    * `null` on the empty basket, on the line-mutation replies and when the read
@@ -746,6 +767,8 @@ export const orgCartDetailViewSchema = orgCartSummarySchema.extend({
   approvedAt: isoDateTimeSchema.nullable(),
   rejectedAt: isoDateTimeSchema.nullable(),
   rejectedReason: z.string().nullable(),
+  /** See {@link cartApprovalReturnSchema}. Additive: a reply without the key parses as `null`. */
+  approvalReturn: cartApprovalReturnSchema.nullable().default(null),
   items: z.array(orgCartDetailLineSchema),
 });
 export type OrgCartDetailView = z.infer<typeof orgCartDetailViewSchema>;

@@ -68,6 +68,7 @@ import { InvoiceCopyHostService } from './services/invoice-copy-host.service.js'
 import { IssuedCorrectionReadService } from './services/issued-correction-read-port.js';
 import { InvoiceReadService, createInvoicePdfPort } from './services/invoice-read-port.js';
 import type { InvoiceNumberGenerator } from './services/invoice-number-generator.js';
+import { createDocumentTimeZoneResolver } from './services/document-day.js';
 import { NumberingConfigurationService } from './services/numbering-configuration.js';
 import { createNumberingPatternValidator } from './services/numbering-write-validator.js';
 import { createProformaOnOrderNotice } from './services/proforma-on-order.js';
@@ -517,6 +518,8 @@ export function registerModule(ctx: ModuleContext): void {
             // A line is named in the languages of the invoice it corrects (issues #885, #2556).
             { translate },
             lazyPort<OrderReadPort>(ctx, 'orderReadPort'),
+            // A document is dated in its channel's zone (issue #3424).
+            createDocumentTimeZoneResolver(lazyPort<InvoicesModuleOptions['settingsService']>(ctx, 'settingsReadPort')),
           ),
       )
       .singleton(),

@@ -11,6 +11,7 @@ import type {
   PromotionCodePort,
 } from '@endora-commerce/contracts';
 import type { CartApprovalService } from './cart-approval-service.js';
+import type { CartCouponCheck, DroppedCoupon } from './cart-coupon-check.js';
 import { resolveCartCustomerGroupId } from './customer-group-resolver.js';
 import { cartGoodsGross, cartShortfall } from './cart-money.js';
 
@@ -51,14 +52,14 @@ export type CouponApplyResult = CouponApplyOk | CouponApplyDropped;
 
 export interface CouponReevaluateResult {
   /** When non-null, the read path should populate `couponDroppedThisRead`. */
-  dropped: { code: string; reason: CouponDropReason } | null;
+  dropped: DroppedCoupon | null;
 }
 
 export class CartCouponService {
   /**
    * `approvalService` is optional — when wired, applying or clearing a
-   * coupon re-arms approval: an `approved` cart goes back to `pending`, a
-   * `pending` one to `not_required` (issue #649). Legacy compositions
+   * coupon withdraws an approval or a submission: the cart goes back to
+   * `not_required` (issues #649 and #3633). Legacy compositions
    * without the approval surface omit it (re-arm is a no-op when absent).
    */
   constructor(
@@ -80,6 +81,8 @@ export class CartCouponService {
      */
     private readonly customerAccounts: CustomerAccountReadPort,
     private readonly organizations: OrganizationDetailsPort,
+    /** Whether the stored code still counts; placement asks the same. */
+    private readonly couponCheck: Pick<CartCouponCheck, 'dropped'>,
     private readonly approvalService?: CartApprovalService,
   ) {}
 
@@ -91,9 +94,12 @@ export class CartCouponService {
     // command-coverage-ignore: transient cart coupon state — the durable applied
     // promotion is captured on the order at checkout (audited there); the cart is
     // ephemeral pre-order working state. A cart in approval is written by a Command.
-    const write = (_em: EntityManager, cart: Cart): void => {
+    const write = (_em: EntityManager, cart: Cart): void | false => {
+      const same = (cart.appliedPromotionCode ?? null) === code;
       cart.appliedPromotionCode = code;
       cart.lastActivityAt = new Date();
+      // The code the cart already has changes nothing to approve.
+      return same ? false : undefined;
     };
     if (this.approvalService) {
       return this.approvalService.writeContents(em, managedCart, managedCart.customerAccountId, write);
@@ -298,8 +304,9 @@ export class CartCouponService {
   /**
    * Called from the GET-cart read path. If a previously-applied code is
    * no longer eligible (e.g. the cart fell below `min_cart_subtotal`),
-   * silently drops it on the cart record and returns a typed result the
-   * caller can surface as `couponDroppedThisRead` in the response.
+   * drops it on the cart record, sends an approved cart back to its approver
+   * and returns a typed result the caller can surface as
+   * `couponDroppedThisRead` in the response.
    *
    * `taxRates` as in {@link apply}: the minimum spend compares the gross
    * (issue #1396).
@@ -309,48 +316,43 @@ export class CartCouponService {
     items: CartItem[],
     taxRates?: ReadonlyMap<string, number> | null,
   ): Promise<CouponReevaluateResult> {
-    if (!cart.appliedPromotionCode) return { dropped: null };
-    const code = cart.appliedPromotionCode;
-    const promotion = await this.promotionCodes.resolveByCode(code);
-    if (!promotion) return this.#drop(cart, code, 'invalid_code');
-
-    const now = new Date();
-    if (
-      (promotion.validFrom && now < promotion.validFrom) ||
-      (promotion.validUntil && now > promotion.validUntil)
-    ) {
-      return this.#drop(cart, code, 'expired');
-    }
-
-    if (promotion.minCartSubtotal != null) {
-      if (cartShortfall(cartGoodsGross(items, taxRates), promotion.minCartSubtotal) !== null) {
-        return this.#drop(cart, code, 'below_min_spend');
-      }
-    }
-
-    return { dropped: null };
+    const coupon = await this.couponCheck.dropped(cart, items, taxRates);
+    return { dropped: coupon && (await this.#drop(cart, coupon)) };
   }
 
   /**
-   * Stores the drop of `code`, on the cart read again and locked: the read that
-   * found the code unusable may meet an order being placed from the cart, or a
-   * new code being applied. A cart that is closed or gone, or that holds another
-   * code by then, is left as it is, and nothing is reported as dropped. So is a
-   * cart another request holds: a read does not wait for an order. The drop
-   * is mirrored onto the caller's copy, which the read then shows.
+   * Stores the drop, on the cart read again and locked: the read that found the
+   * code unusable may meet an order being placed from the cart, or a new code
+   * being applied. A cart that is closed or gone, or that holds another code by
+   * then, is left as it is, and nothing is reported as dropped. So is a cart
+   * another request holds: a read does not wait for an order. An account's cart
+   * in approval goes back one step with it (`makeCartCouponDropCommand`). The
+   * drop is mirrored onto the caller's copy, which the read then shows.
    */
-  async #drop(cart: Cart, code: string, reason: CouponDropReason): Promise<CouponReevaluateResult> {
+  async #drop(cart: Cart, coupon: DroppedCoupon): Promise<DroppedCoupon | null> {
+    if (this.approvalService && cart.customerAccountId) {
+      const written = await this.approvalService.dropCoupon({
+        cartId: cart.id,
+        customerAccountId: cart.customerAccountId,
+        coupon,
+        wait: false,
+      });
+      if (!written) return null;
+      cart.appliedPromotionCode = null;
+      mirrorApproval(cart, written);
+      return coupon;
+    }
     // command-coverage-ignore: transient cart coupon state (see #storeCode()).
     const dropped = await this.emFactory().transactional(async (tx) => {
       const row = await tx.findOne(Cart, { id: cart.id }, { lockMode: LockMode.PESSIMISTIC_PARTIAL_WRITE });
-      if (!row || cartIsClosed(row) || row.appliedPromotionCode !== code) return false;
+      if (!row || cartIsClosed(row) || row.appliedPromotionCode !== coupon.code) return false;
       row.appliedPromotionCode = null;
       await tx.flush();
       return true;
     });
-    if (!dropped) return { dropped: null };
+    if (!dropped) return null;
     cart.appliedPromotionCode = null;
-    return { dropped: { code, reason } };
+    return coupon;
   }
 }
 

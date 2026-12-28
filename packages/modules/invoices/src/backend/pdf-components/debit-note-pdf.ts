@@ -1,3 +1,4 @@
+import { documentDayOf } from '@endora-commerce/contracts';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import type { Content, TableCell, TDocumentDefinitions, TFontDictionary } from 'pdfmake/interfaces.js';
@@ -100,7 +101,7 @@ export async function debitNoteDefinition(note: DebitNote, prose: DebitNoteProse
 
   const content: Content[] = [
     { text: besideNumbered(...(await say('debitNote.heading')), note.number), style: 'title' },
-    { text: `${await label('pdf.label.issuedAt')}: ${note.issuedAt.slice(0, 10)}`, margin: [0, 0, 0, 12] },
+    { text: `${await label('pdf.label.issuedAt')}: ${documentDayOf(note)}`, margin: [0, 0, 0, 12] },
     {
       columns: [
         await party('pdf.label.seller', { name: note.seller.legalName, taxId: note.seller.taxId, lines: address(note.seller) }),

@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import type { ComponentConfig, Config, Data, Field, Plugin } from '@puckeditor/core';
+import type { ComponentConfig, Config, Data, Field, Plugin, PuckAction } from '@puckeditor/core';
 // Not `puck.css`: that one imports a font from a foreign host, which the content policy refuses (#3069).
 import '@puckeditor/core/no-external.css';
 import type {
@@ -46,6 +46,7 @@ import {
   Puck,
   PUCK_LEGACY_DND,
   PUCK_LEGACY_VIEWPORTS,
+  usePageBuilderPuck,
   withPuckLegacySideBar,
 } from '@endora-commerce/page-builder-core/editor';
 import {
@@ -60,9 +61,11 @@ import {
 } from '../api.js';
 import { coreBlockCanvas } from '../blocks/core-block-editors.js';
 import { DocumentCollectionsProvider } from '../blocks/items-table/index.js';
+import { FormerEnglishTextsNotice } from '../components/FormerEnglishTextsNotice.js';
 import { LanguageSwitcher } from '../components/LanguageSwitcher.js';
 import { MergeFieldsPanel } from '../components/MergeFieldsPanel.js';
 import { PdfPreviewDialog, usePdfPreview } from '../components/PdfPreviewDialog.js';
+import { clearFormerEnglishTexts, countFormerEnglishTexts } from '../former-english-texts.js';
 
 /**
  * The document-template editor (`specs/152-compare-pdf-template/contracts/admin-ui.md` §3).
@@ -140,6 +143,20 @@ function hydrate(tree: Data, defaults: ReadonlyMap<string, Readonly<Record<strin
 
 function isEditorConfig(value: unknown): value is DocumentBlockEditorConfig {
   return typeof value === 'object' && value !== null && typeof (value as { render?: unknown }).render === 'function';
+}
+
+type PuckDispatch = (action: PuckAction) => void;
+
+/** Hands the canvas's dispatch to the screen around it, whose notice changes the canvas as one undoable step. */
+function PuckDispatchBridge({ dispatchRef }: { dispatchRef: MutableRefObject<PuckDispatch | null> }): null {
+  const dispatch = usePageBuilderPuck((puck) => puck.dispatch);
+  useEffect(() => {
+    dispatchRef.current = dispatch;
+    return () => {
+      dispatchRef.current = null;
+    };
+  }, [dispatch, dispatchRef]);
+  return null;
 }
 
 export function DocumentTemplateEditor(): ReactNode {
@@ -384,6 +401,29 @@ export function DocumentTemplateEditor(): ReactNode {
     },
   });
 
+  /**
+   * Issue #3443 — the English texts an earlier editor filled in, as the owning
+   * modules declare them. Clearing them is an edit of the canvas like any
+   * other: one step to undo, and nothing is stored before the operator saves.
+   */
+  const dispatchRef = useRef<PuckDispatch | null>(null);
+  const [clearedTexts, setClearedTexts] = useState<number | null>(null);
+  const formerEnglish = useMemo(
+    () => Object.fromEntries(Object.entries(editors ?? {}).map(([name, editor]) => [name, editor.formerEnglishDefaults])),
+    [editors],
+  );
+  const formerEnglishCount = draftOf === language ? countFormerEnglishTexts(draft, formerEnglish) : 0;
+  useEffect(() => setClearedTexts(null), [canvasKey]);
+  const clearFormerEnglish = (): void => {
+    if (!dispatchRef.current) return;
+    setClearedTexts(formerEnglishCount);
+    dispatchRef.current({
+      type: 'setData',
+      data: (previous) => clearFormerEnglishTexts(previous as Data, formerEnglish),
+      recordHistory: true,
+    });
+  };
+
   const toggleDefault = useCallback(async (): Promise<void> => {
     if (!template || !canWrite) return;
     setBusy('default');
@@ -481,16 +521,19 @@ export function DocumentTemplateEditor(): ReactNode {
                   dnd={PUCK_LEGACY_DND}
                   overrides={{
                     headerActions: () => (
-                      <PageBuilderHeaderActions
-                        fullscreen={fullscreen}
-                        onToggleFullscreen={(): void => setFullscreen((value) => !value)}
-                        currentData={draft}
-                        onClearCanvas={(): void => {
-                          setDraft(EMPTY);
-                          setEpoch((n) => n + 1);
-                        }}
-                        t={tCore}
-                      />
+                      <>
+                        <PuckDispatchBridge dispatchRef={dispatchRef} />
+                        <PageBuilderHeaderActions
+                          fullscreen={fullscreen}
+                          onToggleFullscreen={(): void => setFullscreen((value) => !value)}
+                          currentData={draft}
+                          onClearCanvas={(): void => {
+                            setDraft(EMPTY);
+                            setEpoch((n) => n + 1);
+                          }}
+                          t={tCore}
+                        />
+                      </>
                     ),
                     componentOverlay: ({ children, hover, isSelected, componentId, componentType }) => (
                       <PageBuilderOverlayBridge hover={hover} isSelected={isSelected} componentId={componentId} componentType={componentType}>
@@ -577,16 +620,25 @@ export function DocumentTemplateEditor(): ReactNode {
         }
         canvasBar={
           template && type ? (
-            <div className="flex flex-wrap items-end gap-x-6 gap-y-3">
-              <LanguageSwitcher
-                languages={languages}
-                current={language}
-                stored={Object.keys(template.content.languages)}
-                copyFrom={copyFrom?.language ?? null}
-                onSelect={(target) => unsavedGuard.confirm(() => selectLanguage(target))}
-                onStart={startLanguage}
-              />
-              <MergeFieldsPanel variables={type.variables} />
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-end gap-x-6 gap-y-3">
+                <LanguageSwitcher
+                  languages={languages}
+                  current={language}
+                  stored={Object.keys(template.content.languages)}
+                  copyFrom={copyFrom?.language ?? null}
+                  onSelect={(target) => unsavedGuard.confirm(() => selectLanguage(target))}
+                  onStart={startLanguage}
+                />
+                <MergeFieldsPanel variables={type.variables} />
+              </div>
+              {canWrite ? (
+                <FormerEnglishTextsNotice
+                  count={formerEnglishCount}
+                  cleared={dirty ? clearedTexts : null}
+                  onClear={clearFormerEnglish}
+                />
+              ) : null}
             </div>
           ) : undefined
         }

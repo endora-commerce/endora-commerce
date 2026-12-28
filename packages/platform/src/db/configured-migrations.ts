@@ -8,6 +8,8 @@ import {
   discoverOverlaySchema,
   type OverlaySchemaContribution,
 } from '../overlay/overlay-schema.js';
+import { selectedDeployment } from '../overlay/deployment-roots.js';
+import type { MigratedDeployment } from '../kernel/schema-extensions/registry.js';
 import type { ColumnExtension } from '../kernel/schema-extensions/types.js';
 import { BASELINE_MIGRATIONS, FIRST_PARTY_FOREIGN_WRITE_EXEMPTIONS } from '../migrations/index.js';
 import type { DiscoveredManifestEntry } from '../lifecycle/manifest-registry.js';
@@ -132,6 +134,12 @@ export interface ConfiguredMigrations {
    * declares none.
    */
   readonly entityExtensions?: readonly ResolvedEntityExtension[];
+  /**
+   * The deployment this order was computed for, so `migrate` can name another one
+   * whose extension columns it is about to orphan (issue #1947). Absent with no
+   * deployment root.
+   */
+  readonly migrated?: MigratedDeployment;
 }
 
 /**
@@ -570,7 +578,7 @@ export async function discoverConfiguredMigrations(
       composedDependencies.set(contribution.id, contribution.dependencies);
     }
   }
-  return configuredMigrationsFrom({
+  const order = configuredMigrationsFrom({
     // The platform's own migrations are merged in here rather than asked of the
     // host (`specs/110-instance-repository/` T141). They are this package's
     // schema, a client receives them by installing it, and an instance supplies
@@ -597,4 +605,7 @@ export async function discoverConfiguredMigrations(
       extends: entry.manifest.extends,
     })),
   });
+  return deploymentRoot === undefined
+    ? order
+    : { ...order, migrated: { deploymentRoot, deployment: selectedDeployment(env) } };
 }

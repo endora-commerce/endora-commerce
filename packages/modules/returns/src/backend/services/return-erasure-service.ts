@@ -7,6 +7,7 @@ import { withoutDeductionReasons } from '../domain/settlement-decision.js';
 import { ReturnCase } from '../entities/return-case.entity.js';
 import { ReturnCaseAttachment } from '../entities/return-case-attachment.entity.js';
 import { ReturnCaseItem } from '../entities/return-case-item.entity.js';
+import type { RefundStatementErasure } from './refund-statement-erasure.js';
 
 /**
  * Erasing a customer's personal data from their return cases
@@ -47,6 +48,8 @@ export interface ReturnErasureServiceDeps {
    * triggers' Command carries it; without it the composed bus refuses it `COMMAND_ERASURE_UNBOUND`.
    */
   readonly erasure: ErasureGrant;
+  /** Issue #3419 — the reasons `payments` keeps. The daily pass clears what {@link ReturnErasureService.reconcile} erases. */
+  readonly refundStatements: Pick<RefundStatementErasure, 'clear'>;
 }
 
 export class ReturnErasureService {
@@ -54,7 +57,11 @@ export class ReturnErasureService {
 
   /** The event's body: erase in the system scope — there is no request behind it. */
   eraseForAccount(customerAccountId: string): Promise<number> {
-    return withSystemScope(RETURNS_ERASE_FOR_ACCOUNT_REASON, () => this.erase(customerAccountId));
+    return withSystemScope(RETURNS_ERASE_FOR_ACCOUNT_REASON, async () => {
+      const erased = await this.erase(customerAccountId);
+      await this.deps.refundStatements.clear(customerAccountId);
+      return erased;
+    });
   }
 
   /** Erase one account's data; answers the number of cases stamped. Runs inside a system scope. */

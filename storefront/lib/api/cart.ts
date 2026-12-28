@@ -143,6 +143,8 @@ export interface CartSummary {
    * again or ordered since.
    */
   previousRejection?: CartPreviousRejection | null;
+  /** Set while the cart awaits approval again because its coupon stopped applying after the approval. */
+  approvalReturn?: CartApprovalReturn | null;
   /**
    * Issue #3375 — this basket replaced the one of an organization the buyer has left; `null` once
    * the buyer changes it.
@@ -161,6 +163,16 @@ export interface CartSummary {
    * never derives a gross for the cart itself; `null` when the read had none.
    */
   vat?: CartVat | null;
+}
+
+/** `cartApprovalReturnSchema` in the contracts. */
+export type CartApprovalReturn =
+  | { cause: 'coupon_dropped'; code: string; reason: string; returnedAt: string }
+  | { cause: 'prices_updated' | 'cart_changed'; returnedAt: string };
+
+/** Whether the buyer's change withdrew the cart's approval, so that they must send it again (issue #3633). */
+export function approvalWithdrawn(cart: Pick<CartSummary, 'primaryCta' | 'approvalReturn'>): boolean {
+  return cart.primaryCta === 'submit_for_approval' && cart.approvalReturn?.cause === 'cart_changed';
 }
 
 /** Issue #650 — `CartSummary.previousRejection`. */
@@ -635,6 +647,8 @@ export interface OrgCartDetail extends Omit<OrgCartSummary, 'ownerCustomerAccoun
   approvedAt: string | null;
   rejectedAt: string | null;
   rejectedReason: string | null;
+  /** As {@link CartSummary.approvalReturn}. */
+  approvalReturn?: CartApprovalReturn | null;
   items: OrgCartDetailLine[];
 }
 
