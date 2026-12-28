@@ -44,7 +44,7 @@ import {
   effectiveKeysAt,
   withBasketOrderRules,
 } from './services/cart-availability.js';
-import { cartAudience, type CartActor, type CartService } from './services/cart-service.js';
+import { cartAudience, refuseMoreLinesThanACartHolds, type CartActor, type CartService } from './services/cart-service.js';
 import type { CartUpsellService, UpsellPrice } from './services/cart-upsell-service.js';
 import type { CartCouponService } from './services/cart-coupon-service.js';
 import type { CartConversionService } from './services/cart-conversion-service.js';
@@ -760,8 +760,10 @@ export async function registerCartRoutes(app: FastifyInstance, deps: CartsDeps):
     '/api/v1/cart/items/batch',
     { preHandler: createsCartsOrGuest, schema: { body: addCartItemsRequestSchema } },
     async (request, reply) => {
-      const actor = await addingActor(request, reply);
       const { lines } = addCartItemsRequestSchema.parse(request.body);
+      // Guests may call this: a request too large for any basket reads nothing and starts none.
+      refuseMoreLinesThanACartHolds(lines.length);
+      const actor = await addingActor(request, reply);
       const result = await cartService.addItems(
         actor,
         lines.map((line) => ({

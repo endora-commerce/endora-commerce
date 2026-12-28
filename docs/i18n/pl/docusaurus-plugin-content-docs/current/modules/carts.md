@@ -278,7 +278,7 @@ Każdy krok akceptacji wysyła e-mail, gdy krok zostanie już zapisany:
 | --- | --- |
 | `GET /api/v1/cart` | Aktywny koszyk kanału sprzedaży żądania (tworzony przy pierwszym odczycie); odpowiedź zawiera `status`, `approvalStatus`, `salesChannelId`, `grandTotal`, `discount`, `primaryCta`, `droppedLines`, `couponDroppedThisRead`, `lastActivityAt`, `previousRejection`, `approvalReturn`, `vat` (zobacz *Ceny pozycji*). Nie wymaga żadnego uprawnienia |
 | `POST /api/v1/cart/items` | Dodanie pozycji (limit 200 pozycji); odpowiada pozycjami w zapisanych cenach, bez rabatu i VAT, które pokazuje dopiero następne `GET /api/v1/cart` — `carts.create` dla zalogowanego członka; gość nie jest sprawdzany |
-| `POST /api/v1/cart/items/batch` | Dodanie kilku pozycji razem (`lines`, każda jak wyżej) — składników produktu grupowanego albo zestawu. Pozycja, której nie można zamówić, odrzuca wszystkie i nic nie zostaje dodane; odpowiedź i uprawnienie jak wyżej |
+| `POST /api/v1/cart/items/batch` | Dodanie kilku pozycji razem (`lines`, każda jak wyżej) — składników produktu grupowanego albo zestawu. Pozycja, której nie można zamówić, odrzuca wszystkie i nic nie zostaje dodane; na więcej niż 200 pozycji odpowiedzią jest `422 CART_LINE_CAP_EXCEEDED`, zanim którakolwiek zostanie sprawdzona; odpowiedź i uprawnienie jak wyżej |
 | `PATCH /api/v1/cart/items/:itemId` | Zmiana ilości (`0` usuwa pozycję); odpowiada koszykiem tak jak `GET /api/v1/cart`, razem z rabatem i VAT — uprawnienie jak wyżej |
 | `DELETE /api/v1/cart/items/:itemId` | Usunięcie pozycji; odpowiada koszykiem jak wyżej — uprawnienie jak wyżej |
 | `POST /api/v1/cart/items/:itemId/save-to-shopping-list` | Przeniesienie pozycji na listę zakupów — `shopping_lists.create` |

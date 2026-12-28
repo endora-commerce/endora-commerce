@@ -286,7 +286,7 @@ Each approval step sends an e-mail, after the step has been saved:
 | --- | --- |
 | `GET /api/v1/cart` | The active cart of the request's sales channel (lazy-create); the payload includes `status`, `approvalStatus`, `salesChannelId`, `grandTotal`, `discount`, `primaryCta`, `droppedLines`, `couponDroppedThisRead`, `lastActivityAt`, `previousRejection`, `approvalReturn`, `vat` (see *Line prices*). Not gated by any permission |
 | `POST /api/v1/cart/items` | Add line item (200-line cap enforced); answers the lines at their stored prices, without the discount and the VAT, which the next `GET /api/v1/cart` shows — `carts.create` for a signed-in member; a guest is not judged |
-| `POST /api/v1/cart/items/batch` | Add several lines (`lines`, each as above) together — the members of a grouped product or a bundle. A line that cannot be ordered refuses all of them and nothing is added; answers and permission as above |
+| `POST /api/v1/cart/items/batch` | Add several lines (`lines`, each as above) together — the members of a grouped product or a bundle. A line that cannot be ordered refuses all of them and nothing is added; more than 200 lines answer `422 CART_LINE_CAP_EXCEEDED` before any of them is looked up; answers and permission as above |
 | `PATCH /api/v1/cart/items/:itemId` | Update quantity (accepts `0` to delete); answers the basket as `GET /api/v1/cart` does, the discount and the VAT included — permission as above |
 | `DELETE /api/v1/cart/items/:itemId` | Remove line; answers the basket, as above — permission as above |
 | `POST /api/v1/cart/items/:itemId/save-to-shopping-list` | Push line to a Purchase List — `shopping_lists.create` |

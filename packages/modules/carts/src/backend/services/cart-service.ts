@@ -130,6 +130,13 @@ export interface CartActor {
  */
 export const CART_MAX_LINES = 200;
 
+/** Refuses a batch no basket can hold, whatever its lines are; asked before anything is read for it. */
+export function refuseMoreLinesThanACartHolds(count: number): void {
+  if (count > CART_MAX_LINES) {
+    throw new HttpError(422, ERROR_CODES.CART_LINE_CAP_EXCEEDED, 'cart_line_cap_exceeded', { maximum: CART_MAX_LINES });
+  }
+}
+
 /**
  * Issue #351 (architect ruling R3 on PR #1009) — a line a request would take
  * past `LINE_QUANTITY_MAX` (an add onto an existing line, a packaging unit's
@@ -833,11 +840,7 @@ export class CartService {
       // would be placed from part of the request.
       throw new Error("[carts] addItems: workingBasket needs onLineError 'throw' — a reported failure would leave a partly written working basket.");
     }
-    if (lines.length > CART_MAX_LINES) {
-      throw new HttpError(422, ERROR_CODES.CART_LINE_CAP_EXCEEDED, 'cart_line_cap_exceeded', {
-        maximum: CART_MAX_LINES,
-      });
-    }
+    refuseMoreLinesThanACartHolds(lines.length);
     assertCartActor(actor);
     const outcomes = new Map<number, CartBatchLineOutcome>();
 
@@ -901,9 +904,7 @@ export class CartService {
             ...stored.map((line) => lineKey(line, line.productId)),
             ...remaining.map(({ input, resolved }) => lineKey(input, resolved.product.id)),
           ]);
-          if (keys.size > CART_MAX_LINES) {
-            throw new HttpError(422, ERROR_CODES.CART_LINE_CAP_EXCEEDED, 'cart_line_cap_exceeded', { maximum: CART_MAX_LINES });
-          }
+          refuseMoreLinesThanACartHolds(keys.size);
           await this.#assertBatchOrderable(em, actor, remaining, rejections, false, payerTermsOf(cart));
         }
       }
