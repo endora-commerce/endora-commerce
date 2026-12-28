@@ -667,12 +667,13 @@ describe('check-action-route-permissions — the artefact it read (issue #113)',
     // manifests included. Same package, same refusal, same exit code, in a
     // directory no other test can see.
     //
-    // Its control is not written twice. `moved-module-tree.test.ts` spawns this
-    // same check over this same fixture untouched and requires exit 0, so the
+    // Its control is not written twice. `moved-module-tree-whole.test.ts` spawns
+    // this same check over this same tree, with the made-up modules added in both
+    // roots and no artefact touched, and requires exit 0, so the
     // pair "clean split tree passes / one artefact backdated refuses" is
     // complete across the two files. No mtime is restored, because the tree it
     // belongs to is deleted.
-    const fixture = createSplitModuleTreeFixture({ packaged: [] });
+    const fixture = createSplitModuleTreeFixture();
     try {
       const subject = emittingPackages(fixture.root).find(
         (pkg) => pkg.name === '@endora-commerce/mod-payment-methods',

@@ -168,6 +168,9 @@ export function makeMergeFinalizeCommand(deps: MergeFinalizeDeps, input: MergeSt
           survivor.vatValidatedAt = loser.vatValidatedAt ?? null;
           survivor.vatValidationProvider = loser.vatValidationProvider ?? null;
           survivor.vatValidationOutcome = loser.vatValidationOutcome ?? null;
+          survivor.taxIdRetryAt = loser.taxIdRetryAt ?? null;
+          survivor.taxIdRetryAttempts = loser.taxIdRetryAttempts;
+          survivor.taxIdRetrySince = loser.taxIdRetrySince ?? null;
         }
         // Issue #1031 — what the survivor took over is a row of the survivor; the
         // loser's own rows stay with it.

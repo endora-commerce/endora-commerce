@@ -6,6 +6,7 @@ import {
   type OrganizationUpdateOutbox,
 } from '@endora-commerce/contracts';
 import type { Command } from '@endora-commerce/platform/commands';
+import { clearTaxIdRetry } from '../registry-lookup/retry-schedule.js';
 import type { Organization } from '../entities/organization.entity.js';
 import { organizationPatchAuditState, organizationPatchBaseline } from '../services/organization-audit-state.js';
 import { organizationValues, recordOrganizationValueChange } from '../services/organization-value-store.js';
@@ -126,12 +127,14 @@ export function makeAdminPatchOrganizationCommand(input: {
       }
       if (input.mergeCustomFieldValues) await applyCustomFieldMerge(org, input.mergeCustomFieldValues);
       const stored = recordOrganizationValueChange(em, org.id, valuesBefore, organizationValues(org));
-      await em.flush();
       const state = organizationPatchAuditState(baseline, org);
       changed = {
         changedFields: state.after['changedFields'] as string[],
         changedCustomFields: state.after['changedCustomFields'] as string[],
       };
+      // Issue #1878 — an operator took the Organization over: no late registry answer follows.
+      if (changed.changedFields.length + changed.changedCustomFields.length > 0) clearTaxIdRetry(org);
+      await em.flush();
       return { result: org, before: state.before, after: { ...state.after, ...stored } };
     },
   };

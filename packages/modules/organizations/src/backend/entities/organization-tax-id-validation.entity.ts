@@ -61,7 +61,8 @@ export class OrganizationTaxIdValidation {
 
   /**
    * Feature 173 — `admin` for an administrator's "Validate now", `registration`
-   * for the registry lookup a self-registration carried (data-model §1).
+   * for the registry lookup a self-registration carried (data-model §1), `retry`
+   * for an automatic attempt after an unanswered one (issue #1878).
    */
   @Property({ type: 'string', length: 16, default: 'admin' })
   origin: TaxIdValidationOrigin = 'admin';
@@ -75,7 +76,7 @@ export class OrganizationTaxIdValidation {
   submittedValues?: SubmittedCompanyValues | null;
 }
 
-export type TaxIdValidationOrigin = 'admin' | 'registration';
+export type TaxIdValidationOrigin = 'admin' | 'registration' | 'retry';
 
 export interface ReturnedAddress {
   line1?: string | null;

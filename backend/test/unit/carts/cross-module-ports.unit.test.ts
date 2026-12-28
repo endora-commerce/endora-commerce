@@ -41,7 +41,7 @@ function ownTablesOnly(rows: {
       )}`,
     );
   };
-  const em = {
+  const em: EntityManager = {
     find: async (entity: unknown) => {
       if (!CARTS_OWN_ENTITIES.has(entity)) refuse(entity);
       return entity === Cart ? (rows.carts ?? []) : (rows.items ?? []);
@@ -56,7 +56,9 @@ function ownTablesOnly(rows: {
       return [found, found.length];
     },
     getConnection: () => refuse('connection'),
-    execute: async () => refuse('raw sql'),
+    // The bound on the wait for a cart's row (`lockCart`) reads no table.
+    execute: async (sql: string) => (/lock_timeout/.test(sql) ? [{ value: '0' }] : refuse('raw sql')),
+    transactional: async (work: (tx: EntityManager) => Promise<unknown>) => work(em),
     nativeDelete: async () => 0,
     flush: async () => {},
   } as unknown as EntityManager;

@@ -232,6 +232,7 @@ export class CustomerOrderCancellationService {
     for (const order of own) {
       const permitted = isBuyerCancellable({
         paymentStatus: order.paymentStatus,
+        total: order.total,
         status: order.status,
         initialStatusCode,
         statusOnFailure: failureStatusOf(order),

@@ -1068,6 +1068,7 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
                   outcome: org.vatValidation?.outcome ?? null,
                   provider: org.vatValidation?.provider ?? null,
                   validatedAt: org.vatValidation?.validatedAt ?? null,
+                  retry: org.vatValidation?.retry ?? null,
                 }}
                 headingId={VAT_VALIDATION_HEADING_ID}
                 onHistoryLoaded={(items) =>

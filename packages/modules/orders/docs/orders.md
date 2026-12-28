@@ -329,6 +329,9 @@ templated events (below). Payment/shipping events drive automatic transitions
 through the `OrderStatusRegistry` (the method `statusOn*` columns reference
 these status codes); `payment_status` is retained as a derived/secondary field.
 
+An order whose total is 0 is placed with the success status of its payment method already written, so
+no before-guard is asked about that first step (issue #3575).
+
 ## Payment status transitions
 
 The payment status is the order's money axis, separate from the configurable

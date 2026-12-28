@@ -68,8 +68,13 @@ const SUBJECTS: readonly Subject[] = [
   { module: 'credit_limits', actions: ['open-credit-limits'], axis: 'deactivated' },
   { module: 'delivery_methods', actions: ['open-delivery-methods'], axis: 'deactivated' },
   { module: 'megamenu', actions: ['edit-megamenu'], axis: 'deactivated' },
-  // `specs/180-off-platform-complaints/` adds `return-clauses` (contracts/settings-emails-events.md §8).
-  { module: 'returns', actions: ['open-returns', 'return-clauses', 'return-statuses'], axis: 'deactivated' },
+  // `specs/180-off-platform-complaints/` adds `return-clauses` (contracts/settings-emails-events.md §8),
+  // issue #3412 `corrections-to-issue`.
+  {
+    module: 'returns',
+    actions: ['corrections-to-issue', 'open-returns', 'return-clauses', 'return-statuses'],
+    axis: 'deactivated',
+  },
 ];
 
 describe('batch 8 contributes no palette action while off (Constitution XVII item 5)', () => {

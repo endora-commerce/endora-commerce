@@ -578,7 +578,7 @@ Whether a new Organization is approved automatically is a **policy point**,
 `organizations.moderation` (`specs/188-policy-points/`; the mechanism is
 described in *Policy points* in the kernel guide). It is evaluated after a
 self-registration commits, and again when a pending Organization's `deferred`
-registry lookup resolves after an administrator's retry — that second
+registry lookup resolves, automatically or with **Validate now** — that second
 evaluation is recorded and applied only when at least one contributed rule
 takes part, so with none a resolved lookup changes nothing, as before.
 Otherwise the setting alone would approve an Organization registered under
@@ -872,6 +872,43 @@ All adapters degrade safely on provider outage:
 `outcome: 'deferred'`. The org save never fails because of a
 third-party hiccup.
 
+#### When the registry does not answer {#tax-id-retry}
+
+A lookup that ends `deferred` is repeated automatically, after 5 minutes,
+30 minutes, 2 hours and 12 hours, each counted from the attempt before. *Not
+registered* is an answer and is not repeated. The VAT validation panel on the
+**Tax** tab says when the next attempt is and which one it is; its history shows
+such an attempt with the origin *Automatic*. After the last attempt, and in any
+case 72 hours after the first lookup, the panel says that the automatic checks
+have ended and how many attempts were made: use **Validate now**. Time during
+which the module or the worker was off counts towards the 72 hours.
+
+- **A Polish number is not asked about again** while the setting
+  *Registration — registries for Polish NIPs* is **GUS REGON only**: that setting excludes the White List, and GUS does not say whether a
+  company pays VAT.
+- **No attempt is used up** while VIES reports the company's country as
+  unavailable or answers that it is unavailable or too busy (looked at again
+  after 30 minutes), while the White List is under
+  maintenance (the same) or its daily limit is reached (after midnight, Warsaw
+  time), or while the platform's own budget for that registry is spent (when the
+  next hour, or for the White List the next day, begins).
+- **The registries get little of it:** one call at a time, at most 20
+  Organizations every 5 minutes, and at most a third of the registration
+  lookup's budget (*Limits and caching*, below), which includes it. An
+  automatic attempt waits 10 seconds for an answer.
+- **An operator goes first.** Approving, rejecting, blocking or editing the
+  Organization, or correcting its tax ID, ends the automatic attempts, and an
+  answer that arrives afterwards is not stored. **Validate now** ends them too
+  when the registry answers, and starts them again when it does not. An
+  automatic approval does not end them: the tax ID is still unverified.
+- **Nothing is filled in.** An automatic attempt stores the outcome, never the
+  company name. For an Organization that is still pending, an answer has the
+  moderation policy evaluated again, as above.
+
+The times and limits are constants (`registry-lookup/retry-schedule.ts`), not
+settings. The admin API answers the state as `vatValidation.retry` of the
+Organization.
+
 | Verb + Path | Purpose |
 | --- | --- |
 | `POST /api/v1/admin/organizations/:id/vat-validations` | Trigger one validation attempt (`providerHint`, `applyAutoFill`) |
@@ -1008,7 +1045,8 @@ bundle) must make sure it still trusts them.
   proxy (`TRUSTED_PROXY_HOPS` / `TRUSTED_PROXY_ADDRESSES`); without that,
   every buyer of a server-rendered storefront shares one bucket.
 - **Per registry, platform-wide:** GUS and VIES 300 calls per UTC hour; the
-  White List 60 per Europe/Warsaw day, which leaves the rest of its daily
+  White List 60 per Europe/Warsaw day (the automatic repeats of an unanswered
+  lookup included), which leaves the rest of its daily
   per-IP limit (100 `search` requests) to "Validate now". Over budget, that
   registry is treated as unavailable; a registry the Polish sources exclude
   spends none of its budget.
