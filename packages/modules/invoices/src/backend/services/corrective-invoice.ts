@@ -17,6 +17,7 @@ import {
 import { HttpError } from '@endora-commerce/platform/http';
 import { Invoice } from '../entities/invoice.entity.js';
 import { InvoiceLine } from '../entities/invoice-line.entity.js';
+import { momentOfIssue, type DocumentTimeZoneResolver } from './document-day.js';
 import type { InvoiceNumberGenerator } from './invoice-number-generator.js';
 import type { InvoiceCommandRunner, InvoiceDomainEventEmitter } from './invoice-service.js';
 import { chargeRefundByPart } from './charges-left.js';
@@ -742,6 +743,8 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
      * the net, which can be a grosz off the price the buyer paid.
      */
     private readonly orders?: Pick<OrderReadPort, 'findById'>,
+    /** Issue #3424 — the zone the document's day is read in. Without it, the shipped default. */
+    private readonly timeZone?: DocumentTimeZoneResolver,
   ) {}
 
   /**
@@ -1171,7 +1174,7 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
     const { original, salesChannelId, amounts, snapshots, discountLine, chargeSnapshots, correctionReason, secondaryCorrectionReason, correctionCause } = plan;
     const { credited: creditedTotal, netTotal, taxTotal } = amounts;
 
-    const issuedAt = new Date();
+    const { issuedAt, issuedOn } = await momentOfIssue(this.timeZone, salesChannelId);
     const holdForVendor = await shouldHoldForVendorNumber(this.ledgerRouting, salesChannelId);
     // Issue #2556 — its own labels, in the languages of the invoice, as they read today.
     const prose = proseLanguages(storedLanguages(original));
@@ -1187,7 +1190,7 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
       // whenever a generator and a channel are known.
       let number: string;
       if (this.numbers && salesChannelId) {
-        number = await this.numbers().next(tx, 'correction', salesChannelId, issuedAt);
+        number = await this.numbers().next(tx, 'correction', salesChannelId, issuedOn);
       } else {
         number = `KOR-${randomUUID().slice(0, 8).toUpperCase()}`;
       }
@@ -1199,12 +1202,13 @@ export class CorrectiveInvoiceProvider implements CorrectiveInvoicePort {
         kind: 'correction',
         number,
         issuedAt,
+        issuedOn,
         // The sale date is a fact about the sale, not about the correction
         // (product ruling 2026-08-17, #136.4): a credit note reports the date
         // the goods were delivered or the service performed, which is the
         // original's sale date. `issuedAt` above is the correction's own issue
         // date and keeps its meaning — do not collapse the two back together.
-        saleDate: original.saleDate ?? issuedAt.toISOString().slice(0, 10),
+        saleDate: original.saleDate ?? issuedOn,
         currency: input.currency,
         netTotal,
         taxTotal,

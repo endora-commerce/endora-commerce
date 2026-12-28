@@ -319,10 +319,10 @@ const couponDroppedThisReadSchema = z
 
 /**
  * Why an approved cart is approved no longer. What the system changed sends the
- * cart back to its approver (`pending`): its coupon no longer counts, its prices
- * were brought up to date, or the payer it was bought for can no longer be used.
- * `cart_changed`: the buyer changed the cart, which withdraws the approval
- * (`not_required`) until they send it again. `null` for any other cart.
+ * cart back to its approver (`pending`): its coupon no longer counts, or its prices
+ * were brought up to date. `cart_changed`: the buyer changed the cart, or the payer
+ * it was bought for can no longer be used, which withdraws the approval
+ * (`not_required`) until the buyer sends it again. `null` for any other cart.
  */
 export const cartApprovalReturnSchema = z.discriminatedUnion('cause', [
   z.object({

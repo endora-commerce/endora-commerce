@@ -135,6 +135,8 @@ export const debitNoteSchema = z.object({
   returnReference: z.string().nullable(),
   salesChannelId: uuidSchema.nullable(),
   issuedAt: isoDateTimeSchema,
+  /** Issue #3424 — the day the note is dated, in its sales channel's time zone. Always sent. */
+  issuedOn: calendarDateSchema.optional(),
   /** The day of the set-off against the refund: the day the case was settled. */
   settledOn: calendarDateSchema,
   /**
@@ -165,6 +167,8 @@ export const adminDebitNoteListItemSchema = z.object({
   returnCaseId: uuidSchema,
   returnReference: z.string().nullable(),
   issuedAt: isoDateTimeSchema,
+  /** Issue #3424 — the day the note is dated, in its sales channel's time zone. Always sent. */
+  issuedOn: calendarDateSchema.optional(),
   currency: z.string().length(3),
   total: z.number().finite(),
 });

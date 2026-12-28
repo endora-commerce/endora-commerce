@@ -1,6 +1,6 @@
 import type { OrderRecord } from './orders.js';
 import { z } from 'zod';
-import { isoDateTimeSchema, uuidSchema } from './common.js';
+import { calendarDateSchema, isoDateTimeSchema, uuidSchema } from './common.js';
 import { twoDecimalAmountString } from './money-input.js';
 import { paginationSchema } from './pagination.js';
 
@@ -211,6 +211,12 @@ export const invoiceSchema = z.object({
   status: invoiceStatusSchema,
   currency: z.string().length(3),
   issuedAt: isoDateTimeSchema,
+  /**
+   * Issue #3424 — the day the document is dated, in its sales channel's time zone. Always sent.
+   * Read this, not the date part of `issuedAt`. A document imported from an ERP, and one issued
+   * before the day was stored, has the UTC day of `issuedAt`.
+   */
+  issuedOn: calendarDateSchema.optional(),
   saleDate: z.string().nullable(),
   paymentDueDate: z.string().nullable(),
   paymentMethod: z.string().nullable(),
@@ -240,6 +246,12 @@ export const correctedInvoiceRefSchema = z.object({
   id: uuidSchema,
   number: z.string(),
   issuedAt: isoDateTimeSchema,
+  /**
+   * Issue #3424 — the day the document is dated, in its sales channel's time zone. Always sent.
+   * Read this, not the date part of `issuedAt`. A document imported from an ERP, and one issued
+   * before the day was stored, has the UTC day of `issuedAt`.
+   */
+  issuedOn: calendarDateSchema.optional(),
   /** Its own KSeF number, `null` until one is recorded. */
   ksefReferenceNumber: z.string().nullable(),
 });
@@ -306,6 +318,12 @@ export const adminInvoiceListItemSchema = z.object({
   kind: invoiceKindSchema,
   number: z.string(),
   issuedAt: isoDateTimeSchema,
+  /**
+   * Issue #3424 — the day the document is dated, in its sales channel's time zone. Always sent.
+   * Read this, not the date part of `issuedAt`. A document imported from an ERP, and one issued
+   * before the day was stored, has the UTC day of `issuedAt`.
+   */
+  issuedOn: calendarDateSchema.optional(),
   currency: z.string().length(3),
   /** The gross total. */
   total: z.number().finite(),
@@ -332,6 +350,12 @@ export const orderInvoiceListItemSchema = z.object({
   kind: invoiceKindSchema,
   number: z.string(),
   issuedAt: isoDateTimeSchema,
+  /**
+   * Issue #3424 — the day the document is dated, in its sales channel's time zone. Always sent.
+   * Read this, not the date part of `issuedAt`. A document imported from an ERP, and one issued
+   * before the day was stored, has the UTC day of `issuedAt`.
+   */
+  issuedOn: calendarDateSchema.optional(),
   currency: z.string().length(3),
   /** The gross total. */
   total: z.number().finite(),
@@ -552,6 +576,8 @@ export interface InvoiceRecord {
   origin: InvoiceOrigin;
   number: string;
   issuedAt: Date;
+  /** Issue #3424 — the day the document is dated (`YYYY-MM-DD`), as `documentDayOf` reads it. Always given; read this, not the date part of `issuedAt`. */
+  issuedOn?: string;
   /** ISO date (no time) — the tax point, which is not the issue timestamp. */
   saleDate: string | null;
   paymentDueDate: string | null;
@@ -938,6 +964,11 @@ export const erpSaleDocumentListItemSchema = z.object({
   number: z.string(),
   documentKind: erpSaleDocumentKindSchema,
   issuedAt: isoDateTimeSchema,
+  /**
+   * Issue #3424 — the day the document is dated: the UTC day of `issuedAt`, because an imported
+   * document stores no day of its own. Always sent.
+   */
+  issuedOn: calendarDateSchema.optional(),
   currency: z.string(),
   total: z.number().finite(),
   orderId: uuidSchema.nullable(),
@@ -1035,6 +1066,15 @@ export interface InvoiceAttachmentFetchRegistration {
  */
 export interface InvoiceAttachmentFetchRegistryPort {
   register(registration: InvoiceAttachmentFetchRegistration): void;
+}
+
+/**
+ * Issue #3424 — the day a document is dated: the stored one, else, for a document issued before it
+ * was stored, the day in UTC, which is what that document has printed.
+ */
+export function documentDayOf(document: { issuedOn?: string | null | undefined; issuedAt: string | Date }): string {
+  const { issuedAt } = document;
+  return document.issuedOn ?? (typeof issuedAt === 'string' ? issuedAt : issuedAt.toISOString()).slice(0, 10);
 }
 
 /**
