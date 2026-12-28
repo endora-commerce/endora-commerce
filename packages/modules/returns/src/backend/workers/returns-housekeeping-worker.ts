@@ -26,6 +26,7 @@ export function startReturnsHousekeeping(input: ReturnsClockInput & { readonly d
   return startReturnsClock(input, {
     queue: RETURNS_HOUSEKEEPING_QUEUE,
     everyMs: RETURNS_HOUSEKEEPING_EVERY_MS,
-    run: () => runReturnsHousekeepingJob(input.deps),
+    deps: input.deps,
+    passes: input.deps.passes,
   });
 }
