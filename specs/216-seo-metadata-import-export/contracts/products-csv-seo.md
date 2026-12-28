@@ -137,6 +137,8 @@ reads "every changed field is `seo` or `seo:<field>`"; spec 220's directive hand
 
 `GET /api/v1/admin/export/products.csv?columns=all|catalog|seo` (default `catalog`).
 
+*(The byte order mark: since #3046 every export has one, the default products export included.)*
+
 *(Coordinator ruling 2026-12-23, option A — supersedes "default `all`" and the unconditional byte order
 mark below)*: the default, `catalog`, is byte for byte the export before 216 with `seo` on or off — no
 byte order mark, no SEO column. `all` and `seo` add the SEO columns and start with a UTF-8 byte order
