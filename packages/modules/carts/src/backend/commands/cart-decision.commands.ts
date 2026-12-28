@@ -1,10 +1,11 @@
-import { LockMode } from '@mikro-orm/core';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { ERROR_CODES, unitPriceHalfUp } from '@endora-commerce/contracts';
 import type { Command } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
-import { Cart } from '../entities/cart.entity.js';
+import { lockCart } from './cart-row-lock.js';
+import type { Cart } from '../entities/cart.entity.js';
 import { CartItem } from '../entities/cart-item.entity.js';
+import type { DroppedCoupon } from '../services/cart-coupon-check.js';
 import { approvedContentsFingerprint } from '../services/cart-approval-contents.js';
 import { stageCartHistory } from '../services/cart-audit-service.js';
 import { CartNoLongerOpen, StaleCartLinePlan, cartIsClosed } from './cart-line.commands.js';
@@ -81,7 +82,7 @@ export function makeCartApprovalSubmitCommand(input: {
     objectType: 'cart',
     objectId: input.cartId,
     run: async ({ em }) => {
-      const cart = await em.findOne(Cart, { id: input.cartId }, { lockMode: LockMode.PESSIMISTIC_WRITE });
+      const cart = await lockCart(em, { id: input.cartId });
       if (!cart) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'cart_not_found');
       // Issue #86 — its own code. Asked again here: a second submission that
       // passed the caller's check meanwhile is refused on the transaction.
@@ -128,7 +129,9 @@ export function makeCartApprovalSubmitCommand(input: {
 export function makeCartApprovalDecisionCommand(input: {
   readonly cartId: string;
   readonly approver: CartDeciderInput;
-  readonly decision: { readonly kind: 'approve' } | { readonly kind: 'reject'; readonly reason: string };
+  readonly decision:
+    | { readonly kind: 'approve'; readonly droppedCoupon?: DroppedCoupon }
+    | { readonly kind: 'reject'; readonly reason: string };
   readonly load: (em: EntityManager) => Promise<Cart>;
 }): Command<Cart> {
   const approving = input.decision.kind === 'approve';
@@ -148,6 +151,16 @@ export function makeCartApprovalDecisionCommand(input: {
         cart.approvedAt = new Date();
         cart.approvedByCustomerAccountId = input.approver.customerAccountId;
         cart.approvedContentsFingerprint = approvedContentsFingerprint(cart, items);
+        const dropped = input.decision.droppedCoupon;
+        if (dropped && cart.appliedPromotionCode === dropped.code) {
+          cart.appliedPromotionCode = null;
+          stageCartHistory(em, {
+            cartId: cart.id,
+            actorType: 'system',
+            action: 'coupon_dropped',
+            metadata: { ...dropped },
+          });
+        }
       } else {
         cart.approvalStatus = 'rejected_by_org_admin';
         cart.status = 'rejected';

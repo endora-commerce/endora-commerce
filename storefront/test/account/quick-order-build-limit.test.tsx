@@ -12,9 +12,14 @@ import { actionsOf, form, redirectOf } from '../url-errors/actions';
  * (rejected rows are not built, so they do not count) the review step says so above its actions,
  * *Add all to cart* and *Send as quote request* are disabled and described by that notice, and no
  * build request is sent. The backend's `422 too_many_items` stays the guard.
+ *
+ * Issue #943 — a member who may build a cart is offered *Add the next 200 to cart* instead
+ * (`quick-order-build-steps.test.tsx`); the notice and the disabled actions below are what a member
+ * who may only request quotes sees, and what a post of either action past 200 lines meets.
  */
 
 let locale = 'en-US';
+let permissions = ['carts.create', 'quote_requests.create'];
 const builds: unknown[] = [];
 let stored: unknown = null;
 
@@ -22,7 +27,7 @@ vi.mock('../../lib/api/account', () => ({
   getMe: async () => ({
     customerAccount: {
       organizationRole: { id: 'role-admin', kind: 'administrator', name: 'Administrator' },
-      permissions: ['carts.create', 'quote_requests.create'],
+      permissions,
     },
     organization: null,
     impersonation: null,
@@ -107,12 +112,14 @@ const PL = 'Ta lista zawiera pozycje do dodania: 201. Do koszyka lub do zapytani
 
 beforeEach(() => {
   locale = 'en-US';
+  permissions = ['carts.create', 'quote_requests.create'];
   builds.length = 0;
   stored = null;
 });
 
 describe('quick order — the 200-item build limit is said up front (PR #942, Q2)', () => {
-  it('201 recognised lines: the notice shows, both actions are disabled and described by it', async () => {
+  it('201 recognised lines: the notice shows, the quote request is disabled and described by it', async () => {
+    permissions = ['quote_requests.create'];
     stored = previewOf(201, 7);
     const host = dom(await html());
     const notice = [...host.querySelectorAll('[id]')].find((node) => node.textContent === EN);
@@ -121,29 +128,24 @@ describe('quick order — the 200-item build limit is said up front (PR #942, Q2
     const buttons = [...host.querySelectorAll('button')].filter((button) =>
       ['Add all to cart', 'Send as quote request'].includes(button.textContent ?? ''),
     );
-    expect(buttons.map((button) => button.textContent)).toEqual(['Add all to cart', 'Send as quote request']);
+    expect(buttons.map((button) => button.textContent)).toEqual(['Send as quote request']);
     for (const button of buttons) {
       expect(button.disabled).toBe(true);
       expect(button.getAttribute('aria-describedby')?.split(' ')).toContain(id);
     }
-    // The mobile bar's add-all is the same action.
-    const bar = host.querySelector('.m-actionbar button') as HTMLButtonElement | null;
-    if (bar) {
-      expect(bar.disabled).toBe(true);
-      expect(bar.getAttribute('aria-describedby')?.split(' ')).toContain(id);
-    }
   });
 
   it('reads in Polish', async () => {
+    permissions = ['quote_requests.create'];
     stored = previewOf(201);
     locale = 'pl-PL';
     expect(await html()).toContain(PL);
   });
 
-  it('sends no build request past 200 lines', async () => {
+  it.each(['cart', 'quote_request'])('sends no build request for every line past 200 lines (%s)', async (target) => {
     stored = previewOf(201);
     const confirm = (await actions()).get('confirmAction')!;
-    expect(await redirectOf(() => confirm(form({ target: 'cart' }) as never))).toBe(
+    expect(await redirectOf(() => confirm(form({ target }) as never))).toBe(
       '/quick-order?problem=VALIDATION_FAILED.too_many_items',
     );
     expect(builds).toEqual([]);

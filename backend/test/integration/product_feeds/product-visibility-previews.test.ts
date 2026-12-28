@@ -119,8 +119,8 @@ describe('product feed previews — narrowed for a restricted administrator (spe
     await sql(`insert into "sales_channel_products" ("sales_channel_id", "product_id") values (?, ?) on conflict do nothing`, [ch3, fx.hidden.id]);
     // EUR only: the PLN category keeps it hidden, a EUR feed can still price it.
     await fx.f.setBase({ id: fx.hidden.id }, { product: [{ minQuantity: 1, maxQuantity: null, amount: '20' }], variants: {} }, 'EUR');
-    // P1 and P5 in EUR too, so the EUR feed run is not failed by the skip-share threshold: a feed
-    // prices each line at its product's price, so an unpriced product's lines are all skipped, and
+    // P1 and P5 in EUR too, so the EUR feed run is not failed by the skip-share threshold: a
+    // variant with no price of its own takes its product's, so an unpriced product's lines are all skipped, and
     // without these three of the four would be. EUR leaves the PLN category's visibility alone.
     for (const product of [fx.f.products.P1, fx.f.products.P5]) {
       await fx.f.setBase(product, { product: [{ minQuantity: 1, maxQuantity: null, amount: '25' }], variants: {} }, 'EUR');

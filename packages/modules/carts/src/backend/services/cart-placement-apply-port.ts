@@ -1,6 +1,7 @@
 import { unitPriceHalfUp, isUuidShape } from '@endora-commerce/contracts';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type {
+  CartApprovalStatus,
   CartCustomerContext,
   CartReadPort,
   CartRecord,
@@ -8,14 +9,17 @@ import type {
   CatalogProductReadPort,
 } from '@endora-commerce/contracts';
 import { CartNoLongerOpen } from '../commands/cart-line.commands.js';
+import { lockCart } from '../commands/cart-row-lock.js';
 import { Cart } from '../entities/cart.entity.js';
 import { CartItem } from '../entities/cart-item.entity.js';
 import type { CartLinePriceDrift, CartPlacementApplyPort } from '../../ports/index.js';
 import { toCartItemRecord, toCartRecord } from './cart-read-port.js';
 import { agreementOf, storedPriceDiffers, storeLinePrices, type CartLineAgreement, type CartLinePricing } from './cart-line-pricing.js';
+import { CartAlreadyOrdered, CartChangedWhileOrdering, changedCart, changedLine, moveToNextCart } from './cart-placement-changes.js';
 import { discardWorkingBasketOn } from './working-basket.js';
 import { basketAwaitsApproval, type CartApprovalPolicyReads } from './cart-approval-policy.js';
 import { approvedContentsFingerprint } from './cart-approval-contents.js';
+import type { CartCouponCheck } from './cart-coupon-check.js';
 import type { CartApprovalService } from './cart-approval-service.js';
 
 /**
@@ -58,7 +62,9 @@ export class CartPlacementApplyService implements CartPlacementApplyPort {
      * re-arm it causes ({@link refreshLinePrices}): the price is part of what an approval
      * covers.
      */
-    private readonly approval?: Pick<CartApprovalService, 'writeContents'>,
+    private readonly approval?: Pick<CartApprovalService, 'writeContents' | 'dropCoupon'>,
+    /** Whether an approved basket's coupon still counts; without it the amount approved is another. */
+    private readonly couponCheck?: Pick<CartCouponCheck, 'dropped'>,
   ) {}
 
   async awaitsApproval(
@@ -81,8 +87,9 @@ export class CartPlacementApplyService implements CartPlacementApplyPort {
   }
 
   /**
-   * Whether the basket is `approved` and still answers the fingerprint its
-   * approval stored. A basket with no fingerprint — approved before the
+   * Whether the basket is `approved`, still answers the fingerprint its
+   * approval stored, and its coupon still counts: without it the buyer would
+   * pay more than was approved. A basket with no fingerprint — approved before the
    * fingerprint was recorded — answers `false`, as does an id that names no
    * basket: neither can be matched to what was approved.
    */
@@ -91,7 +98,23 @@ export class CartPlacementApplyService implements CartPlacementApplyPort {
     const cart = await em.findOne(Cart, { id: cartId });
     if (!cart || cart.approvalStatus !== 'approved' || !cart.approvedContentsFingerprint) return false;
     const items = await em.find(CartItem, { cartId: cart.id });
-    return approvedContentsFingerprint(cart, items) === cart.approvedContentsFingerprint;
+    if (approvedContentsFingerprint(cart, items) !== cart.approvedContentsFingerprint) return false;
+    return !(await this.couponCheck?.dropped(cart, items));
+  }
+
+  async dropUnusableCoupon(input: { cartId: string }): Promise<{ approvalStatus: CartApprovalStatus } | null> {
+    const em = this.emFactory();
+    const cart = await em.findOne(Cart, { id: input.cartId });
+    if (!cart?.customerAccountId || !this.approval || !this.couponCheck) return null;
+    const coupon = await this.couponCheck.dropped(cart, await em.find(CartItem, { cartId: cart.id }));
+    if (!coupon) return null;
+    const written = await this.approval.dropCoupon({
+      cartId: cart.id,
+      customerAccountId: cart.customerAccountId,
+      coupon,
+      wait: true,
+    });
+    return written && { approvalStatus: written.approvalStatus };
   }
 
   async readActiveForPlacement(
@@ -145,33 +168,48 @@ export class CartPlacementApplyService implements CartPlacementApplyPort {
     await discardWorkingBasketOn(this.emFactory(), input);
   }
 
+  async closeForOrder(
+    em: EntityManager,
+    input: { judged: CartWithItems; orderId: string },
+  ): Promise<void> {
+    const { cart: judged, items: judgedItems } = input.judged;
+    // Read again: the manager still holds the rows placement read at its start.
+    const cart = await lockCart(em, { id: judged.id }, { refresh: true });
+    // A cart is `completed` by a quote request too, and that is no order.
+    if (cart?.completedOrderId) throw new CartAlreadyOrdered(cart.id);
+    if (!cart || changedCart(judged, toCartRecord(cart))) throw new CartChangedWhileOrdering(judged.id);
+    const items = await em.find(
+      CartItem,
+      { cartId: cart.id },
+      { orderBy: { createdAt: 'asc', id: 'asc' }, refresh: true },
+    );
+    const held = new Map(items.map((item) => [item.id, item]));
+    for (const line of judgedItems) {
+      const now = held.get(line.id);
+      if (!now || changedLine(line, toCartItemRecord(now))) throw new CartChangedWhileOrdering(cart.id);
+      held.delete(line.id);
+    }
+    const added = [...held.values()];
+    // A working basket holds one order's lines and is followed by no next cart.
+    if (added.length > 0 && cart.status !== 'active') throw new CartChangedWhileOrdering(cart.id);
+
+    // command-coverage-ignore: `orders` audits the placement as one operation (see `completeCart`).
+    await em.nativeDelete(CartItem, { id: { $in: judgedItems.map((line) => line.id) } });
+    await completeCart(em, cart, input.orderId);
+    // After the flush: a customer holds one active cart per channel.
+    if (added.length > 0) await moveToNextCart(em, cart, added);
+  }
+
   async completeForOrder(
     em: EntityManager,
     input: { cartId: string; orderId: string },
   ): Promise<void> {
-    // command-coverage-ignore: the basket half of an order placement, inside
-    // the caller's transaction. `orders` audits the placement as one operation
-    // through its own Command; a second audit entry for the basket the order
-    // came from would record the same decision twice, and the cart is not an
-    // auditable domain object in its own right — the same reasoning
-    // `cartWritePort.replaceItemsForCustomer` carries.
     if (!isUuidShape(input.cartId)) return;
     const cart = await em.findOne(Cart, { id: input.cartId });
     if (!cart) return;
+    // command-coverage-ignore: `orders` audits the placement as one operation (see `completeCart`).
     await em.nativeDelete(CartItem, { cartId: cart.id });
-    // Feature 027's renamed status vocabulary: the cart produced an order, so
-    // its lifecycle terminates in `completed`.
-    cart.status = 'completed';
-    // Which order emptied this cart (D-94.1), held by `carts_completed_order_fk`.
-    cart.completedOrderId = input.orderId;
-    // `specs/182-related-payers/` T060 — the order now carries the payer and its terms.
-    cart.buyingForOrganizationId = null;
-    cart.buyingForTerms = null;
-    // Always null on an authenticated checkout today, but cleared for the edge
-    // case where a customer checks out from an anon-derived cart that still
-    // carries the token.
-    cart.anonymousCartToken = null;
-    await em.flush();
+    await completeCart(em, cart, input.orderId);
   }
 
   async findPriceDrift(
@@ -326,4 +364,27 @@ export class CartPlacementApplyService implements CartPlacementApplyPort {
     }
     return out;
   }
+}
+
+/** Ends the life of a cart an order was placed from, and flushes. */
+async function completeCart(em: EntityManager, cart: Cart, orderId: string): Promise<void> {
+  // command-coverage-ignore: the basket half of an order placement, inside
+  // the caller's transaction. `orders` audits the placement as one operation
+  // through its own Command; a second audit entry for the basket the order
+  // came from would record the same decision twice, and the cart is not an
+  // auditable domain object in its own right — the same reasoning
+  // `cartWritePort.replaceItemsForCustomer` carries.
+  // Feature 027's renamed status vocabulary: the cart produced an order, so
+  // its lifecycle terminates in `completed`.
+  cart.status = 'completed';
+  // Which order emptied this cart (D-94.1), held by `carts_completed_order_fk`.
+  cart.completedOrderId = orderId;
+  // `specs/182-related-payers/` T060 — the order now carries the payer and its terms.
+  cart.buyingForOrganizationId = null;
+  cart.buyingForTerms = null;
+  // Always null on an authenticated checkout today, but cleared for the edge
+  // case where a customer checks out from an anon-derived cart that still
+  // carries the token.
+  cart.anonymousCartToken = null;
+  await em.flush();
 }

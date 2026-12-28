@@ -290,6 +290,8 @@ export * from './customer-account-hooks.js';
 export * from './customer-account-form.js';
 // Issue #1844 — `promotions`' promotion and coupon writes.
 export * from './promotion-hooks.js';
+// Issue #3268 — `sales_channels`' channel update.
+export * from './sales-channel-hooks.js';
 // Issue #1906 — `quote_requests`' buyer create-and-submit.
 export * from './quote-request-hooks.js';
 // Issue #1887 — `orders`' placement, one hookable action behind three audit actions.
@@ -327,6 +329,7 @@ export * from './pim-locale-mapping.js';
 // Feature 167 — the storefront language path prefix (`specs/167-storefront-locale-path/`).
 export * from './storefront-language-path.js';
 // Feature 213 — the storefront address rungs and origin, shared by `seo` and the redirect tester.
+export * from './sales-channel-time-zone.js';
 export * from './storefront-address.js';
 export * from './mfa.js';
 export * from './prompt-actions.js';

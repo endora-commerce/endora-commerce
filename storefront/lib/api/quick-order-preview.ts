@@ -37,6 +37,11 @@ export interface QuickOrderPreview {
     /** The limit those rows were past; the backend stamps it. */
     rowLimit?: number;
   };
+  /**
+   * Issue #943 — the file lines the last step of a cart build gave a verdict, so its report names
+   * those lines and no others. Written with the preview after a step; any other write drops it.
+   */
+  stepVerdictLines?: number[];
 }
 
 const PATH = '/api/v1/quick-order/preview';

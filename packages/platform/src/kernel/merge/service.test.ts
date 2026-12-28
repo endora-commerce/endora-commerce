@@ -122,7 +122,7 @@ describe('PlatformRecordMergeService.preview', () => {
     expect(preview.participants.map((p) => p.moduleId)).toEqual(['organizations', 'carts', 'crm', 'orders']);
     expect(preview.refusals).toEqual([
       { code: 'RECORD_MERGE_PARTICIPANT_CONFLICT', details: { module: 'orders', conflict: 'external-reference-clash' } },
-      { code: 'RECORD_MERGE_PARTICIPATION_INCOMPLETE', details: { modules: ['invoices'] } },
+      { code: 'RECORD_MERGE_PARTICIPATION_INCOMPLETE', details: { modules: ['invoices'], references: [{ module: 'invoices', entity: 'Invoice', property: 'organizationId' }] } },
     ]);
     expect(preview.incomplete).toEqual(['invoices']);
   });

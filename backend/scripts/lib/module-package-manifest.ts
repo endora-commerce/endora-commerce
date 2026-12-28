@@ -1090,8 +1090,9 @@ export function emittedDeclarationSpecifiers(
  * `declare global` block. Measured over the packages this repository installs:
  * `@types/react` ships 2 global-scope files of 13, `@types/react-dom` 2
  * `declare global` blocks of 14 and `@types/node` 62 global files of 70, while
- * `@types/pdfmake`, `@types/nodemailer`, `@types/web-push`,
- * `@types/ssh2-sftp-client` and `@types/leaflet` ship none.
+ * `@types/pdfmake`, `@types/nodemailer`, `@types/web-push` and
+ * `@types/leaflet` ship none. (`ssh2-sftp-client` was in that list until its
+ * 13.0 bundled its own declarations, leaving no companion to judge.)
  *
  * `null` when the package could not be found or holds no declaration at all: a
  * types package this cannot read must never become an answer in either

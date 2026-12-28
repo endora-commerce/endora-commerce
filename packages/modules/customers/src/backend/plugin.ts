@@ -1,8 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type { AuditPort, AuditRedactionPort, SchemaExtensionReads } from '@endora-commerce/platform/kernel';
+import type { AuditRedactionPort, SchemaExtensionReads } from '@endora-commerce/platform/kernel';
 import { CustomerRegistrationService } from './services/customer-registration-service.js';
-import { AddressBookRetirementService } from './services/address-book-retirement-service.js';
 import { CustomerDefaultsService } from './services/customer-defaults-service.js';
 import {
   CustomerAuthorityService,
@@ -169,9 +168,9 @@ export interface CustomersModuleOptions {
    */
   addressReadPort: AddressReadPort;
   /**
-   * `addresses`' published write (`specs/173-b2c-address-book-merge/`): the
-   * retirement job moves B2C personal-book rows through it, and the retention
-   * sweep anonymizes a scrubbed personal Organization's addresses with it.
+   * `addresses`' published write (`specs/173-b2c-address-book-merge/` OD-7):
+   * the retention sweep anonymizes a scrubbed personal Organization's
+   * addresses with it.
    */
   addressServicePort: AddressServicePort;
   /**
@@ -210,7 +209,6 @@ export interface CustomersModuleOptions {
   rfqService: RfqCustomerPort;
   /** `customer_accounts`' consent register, for the customer's record (issue #2986). */
   communicationConsentPort: Pick<CommunicationConsentPort, 'history'>;
-  auditLogService: AuditPort;
   /**
    * The platform-owned audit redaction (issue #844): the retention sweep
    * erases the anonymised subject's audit history through it.
@@ -289,8 +287,6 @@ export interface CustomersModuleOptions {
 export interface CustomersModuleHandle {
   registrationService: CustomerRegistrationService;
   anonymizationSweepWorker: AnonymizationSweepWorker;
-  /** The release-1 personal-address-book retirement (`specs/173-b2c-address-book-merge/`). */
-  addressBookRetirement: AddressBookRetirementService;
   /**
    * Exposed so the sales-rep scope this module *uses* can be asserted (issue
    * #108). The defect it closes was invisible to `tsc` and to every route test,
@@ -310,13 +306,6 @@ export function customersModule(options: CustomersModuleOptions): {
     resolveAllowRegistrationWithoutOrganization:
       options.resolveAllowRegistrationWithoutOrganization,
     buyerSelfService: options.registrationBuyerSelfService,
-  });
-  const addressBookRetirement = new AddressBookRetirementService({
-    emFactory: options.emFactory,
-    accounts: options.customerAccountReadPort,
-    organizations: options.organizationDetailsPort,
-    addresses: options.addressServicePort,
-    auditLog: options.auditLogService,
   });
   const customerDefaultsService = new CustomerDefaultsService(
     options.defaultPreferencePort,
@@ -353,13 +342,13 @@ export function customersModule(options: CustomersModuleOptions): {
     authorityService,
     options.addressServicePort,
     options.resolveDeletionRetentionDays,
-    addressBookRetirement,
     options.cartAnonymizationPort,
     options.emailDeliveryAnonymizationPort,
     {
       redaction: options.auditRedactionService,
       addressReads: options.addressReadPort,
-      retiredAddressBook: addressBookRetirement,
+      // Issue #3585 — the personal organization of an account anonymized under older rules.
+      organizations: options.organizationDetailsPort,
     },
   );
   const presenceService = new CustomerPresenceService(
@@ -405,7 +394,6 @@ export function customersModule(options: CustomersModuleOptions): {
       queryService,
       orgAssignmentService,
       organizationAddresses: options.addressReadPort,
-      addressBookRetirement,
       cartQueryService: options.cartQueryPort,
       orderList: options.orderList,
       rfqService: options.rfqService,
@@ -428,6 +416,6 @@ export function customersModule(options: CustomersModuleOptions): {
 
   return {
     plugin,
-    handle: () => ({ registrationService, anonymizationSweepWorker, addressBookRetirement, authorityService }),
+    handle: () => ({ registrationService, anonymizationSweepWorker, authorityService }),
   };
 }

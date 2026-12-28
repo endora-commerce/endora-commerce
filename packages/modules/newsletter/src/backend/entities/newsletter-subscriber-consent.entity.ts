@@ -17,7 +17,7 @@ import { randomUUID } from 'crypto';
 @TransitivelyScoped('NewsletterSubscriber', 'subscriberId')
 @Entity({ tableName: 'newsletter_subscriber_consents' })
 export class NewsletterSubscriberConsent {
-  [OptionalProps]?: 'withdrawnAt' | 'createdAt';
+  [OptionalProps]?: 'salesChannelId' | 'withdrawnAt' | 'createdAt';
 
   @PrimaryKey({ type: 'uuid' })
   id: string = randomUUID();
@@ -38,6 +38,14 @@ export class NewsletterSubscriberConsent {
 
   @Property({ type: 'string', length: 16 })
   language!: string;
+
+  /**
+   * The channel whose consents were asked. `null` is unknown: a record older than
+   * this column, or an operator's entry that named no channel. The id stays when
+   * the channel is deleted, as the text does.
+   */
+  @Property({ type: 'uuid', fieldName: 'sales_channel_id', nullable: true })
+  salesChannelId: string | null = null;
 
   @Property({ type: 'datetime', fieldName: 'granted_at' })
   grantedAt!: Date;

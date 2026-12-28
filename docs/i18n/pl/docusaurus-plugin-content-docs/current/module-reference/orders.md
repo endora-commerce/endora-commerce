@@ -47,6 +47,7 @@ Strona wygenerowana z manifestu modułu, bez żadnych ręcznych zmian. Co moduł
 | `carts` | tylko bramkowanie | rozwiązuje `cartReadPort`; pominięty w `dependencies`, bo kolejność instalacji nie może nieść tej krawędzi |
 | `carts` | tylko bramkowanie | rozwiązuje `cartWritePort`; pominięty w `dependencies`, bo kolejność instalacji nie może nieść tej krawędzi |
 | `admin_search` | nie | contributes-to `adminSearchProviderRegistry` |
+| `credit_limits` | nie | refuses-without `creditAvailabilityReadPort` — nie można złożyć zamówienia w ramach limitu kredytowego; zamówienie, które z niego skorzystało, nadal można anulować albo oznaczyć jako opłacone, a jego rezerwacja zostanie zwolniona po ponownym włączeniu modułu |
 | `credit_limits` | nie | degrades-without `creditLimitReadPort` — polecenie naprawy zamówień nie widzi, które zamówienia nadal trzymają limit, i informuje o tym, zamiast je wypisać |
 | `credit_limits` | nie | refuses-without `creditLimitService` — nie można złożyć zamówienia w ramach limitu kredytowego; zamówienie, które z niego skorzystało, nadal można anulować albo oznaczyć jako opłacone, a jego rezerwacja zostanie zwolniona po ponownym włączeniu modułu |
 | `delivery_methods` | nie | degrades-without `deliveryMethodReadPort` — podgląd tworzenia zamówienia w panelu administracyjnym nie wycenia dostawy, bo nie ma katalogu metod, z którego można by pobrać cenę |
@@ -55,7 +56,6 @@ Strona wygenerowana z manifestu modułu, bez żadnych ręcznych zmian. Co moduł
 | `inventory` | nie | degrades-without `inventoryReservationApplyPort` — zamówienia są składane bez rezerwacji stanu magazynowego, a anulowane zamówienie zachowuje to, co zarezerwowało, do ponownego włączenia modułu, kiedy rezerwacja zostaje zwolniona automatycznie |
 | `inventory` | nie | degrades-without `inventoryStockReadPort` — zamówienia są składane bez rezerwacji stanu magazynowego |
 | `invoices` | nie | degrades-without `invoicePdfPort` — PDF faktury do zamówienia nie jest już udostępniany; reszta obsługi zamówienia się nie zmienia |
-| `invoices` | nie | degrades-without `invoicePlacementApplyPort` — zamówienie jest składane bez faktury proforma; reszta obsługi zamówienia się nie zmienia |
 | `invoices` | nie | degrades-without `invoiceReadPort` — PDF faktury do zamówienia nie jest już udostępniany; reszta obsługi zamówienia się nie zmienia |
 | `invoices` | nie | degrades-without `orderTransferDetailsPort` — e-mail z potwierdzeniem zamówienia opłacanego przelewem mówi, że dane do przelewu prześle sklep, zamiast podać proformę albo konto |
 | `payment_methods` | nie | degrades-without `paymentAdapterRegistry` — checkout nie oferuje żadnej metody płatności do wyboru |

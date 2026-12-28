@@ -1,8 +1,12 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { createRequire } from 'node:module';
+import Fastify from 'fastify';
+import { serializerCompiler, validatorCompiler } from '@fastify/type-provider-zod';
+import { describe, expect, it, vi } from 'vitest';
 import type { DebitNote } from '@endora-commerce/contracts';
 import { fillPlaceholders, type InvoicesTranslate } from '../invoices-prose.js';
 import { labelsAtIssue } from '../document/issued-labels.js';
+import { registerInvoicesAdminRoutes, type InvoicesAdminDeps } from '../routes.admin.js';
 import { DEBIT_NOTE_LABEL_KEYS, debitNoteDefinition, renderDebitNotePdf } from './debit-note-pdf.js';
 
 /**
@@ -71,6 +75,12 @@ function texts(node: unknown, out: string[] = []): string[] {
 }
 
 describe('the debit note PDF (#2787, PR 3)', () => {
+  it('prints the day it is dated, and the UTC one for a note without it (#3424)', async () => {
+    const late = { ...NOTE, issuedAt: '2026-12-31T23:30:00.000Z' };
+    expect(texts(await debitNoteDefinition({ ...late, issuedOn: '2027-01-01' }, { translate })).join('\n')).toContain('2027-01-01');
+    expect(texts(await debitNoteDefinition(late, { translate })).join('\n')).toContain('2026-12-31');
+  });
+
   it('says it is not a VAT invoice, in the accountant’s words, in Polish', async () => {
     const drawn = texts(await debitNoteDefinition(NOTE, { translate }));
     expect(drawn).toContain(
@@ -190,5 +200,31 @@ describe('the debit note PDF (#2787, PR 3)', () => {
   it('renders PDF bytes', async () => {
     const bytes = await renderDebitNotePdf({ ...NOTE, secondaryLanguage: 'en-US' }, { translate });
     expect(Buffer.from(bytes.subarray(0, 5)).toString('latin1')).toBe('%PDF-');
+  });
+});
+
+describe('the download in the panel (#3389)', () => {
+  it('prints the labels the note was issued with, not those of today', async () => {
+    const pdfmake = createRequire(import.meta.url)('pdfmake') as { createPdf(definition: unknown): unknown };
+    const createPdf = vi.spyOn(pdfmake, 'createPdf');
+    const app = Fastify();
+    app.setValidatorCompiler(validatorCompiler);
+    app.setSerializerCompiler(serializerCompiler);
+    await registerInvoicesAdminRoutes(app, {
+      requireAdmin: () => async () => undefined,
+      debitNotes: {
+        get: async () => NOTE,
+        issuedLabels: async () => ({ primary: { 'debitNote.heading': 'Nota sprzed zmiany {number}' }, secondary: null }),
+      },
+      debitNoteProse: { translate },
+    } as unknown as InvoicesAdminDeps);
+    try {
+      const res = await app.inject({ method: 'GET', url: `/api/v1/admin/debit-notes/${NOTE.id}/pdf` });
+      expect(res.statusCode, res.body.slice(0, 200)).toBe(200);
+      expect(texts(createPdf.mock.calls[0]![0])).toContain('Nota sprzed zmiany NK 1/DEFAULT/2026');
+    } finally {
+      createPdf.mockRestore();
+      await app.close();
+    }
   });
 });

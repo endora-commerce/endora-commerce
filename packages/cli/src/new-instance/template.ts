@@ -1107,6 +1107,8 @@ export function planInstance(input: PlanInput): InstancePlan {
     path: 'tsconfig.json',
     kind: 'client',
     member: 'root',
+    // `experimentalDecorators` is here for a test runner (#1943): Vite takes it from the
+    // nearest `tsconfig.json`, and for an overlay entity under `apps/` that is this file.
     content: json({
       compilerOptions: {
         target: 'ES2023',
@@ -1116,6 +1118,7 @@ export function planInstance(input: PlanInput): InstancePlan {
         strict: true,
         skipLibCheck: true,
         esModuleInterop: true,
+        experimentalDecorators: true,
         forceConsistentCasingInFileNames: true,
       },
     }),

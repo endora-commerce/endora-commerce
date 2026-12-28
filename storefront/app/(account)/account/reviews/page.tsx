@@ -21,6 +21,7 @@ import { REQUEST_CONSENT_ERRORS, REVIEW_ERRORS } from '../../../../lib/reviews/r
 import { getServerContext } from '../../../../lib/server-context';
 import { getSessionCookie } from '../../../../lib/session';
 import { readCount } from '../../../../lib/url-typed-values';
+import { formatDay } from '../../../../lib/i18n/moment';
 
 /** Not indexed: one customer's own record. */
 export const metadata: Metadata = { robots: { index: false, follow: false } };
@@ -46,7 +47,7 @@ export default async function MyReviewsPage({
 }: {
   searchParams: Promise<{ page?: string; edit?: string; deleted?: string; status?: string; error?: string; requestsError?: string }>;
 }): Promise<ReactNode> {
-  const { locale, ctx } = await getServerContext();
+  const { locale, ctx, timeZone } = await getServerContext();
   const session = await getSessionCookie();
   if (!session) return await localeRedirect(`/login?next=${PATH}`);
   const sp = await searchParams;
@@ -113,6 +114,7 @@ export default async function MyReviewsPage({
                   listHref={hrefOf(page)}
                   editHref={`${PATH}?${new URLSearchParams({ ...(page > 1 ? { page: String(page) } : {}), edit: review.id }).toString()}`}
                   locale={locale}
+                  timeZone={timeZone}
                   t={t}
                 />
               </li>
@@ -217,6 +219,7 @@ function OwnReview({
   listHref,
   editHref,
   locale,
+  timeZone,
   t,
 }: {
   review: ProductReviewOwn;
@@ -225,6 +228,7 @@ function OwnReview({
   listHref: string;
   editHref: string;
   locale: string;
+  timeZone: string;
   t: Translator;
 }): ReactNode {
   const product = review.productName ?? t('reviews.account.productGone');
@@ -283,7 +287,7 @@ function OwnReview({
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted">
             <RatingStars rating={review.rating} locale={locale} t={t} />
             <span>{review.displayName ?? t('reviews.anonymous')}</span>
-            <time dateTime={review.createdAt}>{new Date(review.createdAt).toLocaleDateString(locale)}</time>
+            <time dateTime={review.createdAt}>{formatDay(review.createdAt, locale, timeZone)}</time>
             {review.editedByShop ? <span>{t('reviews.editedByShop')}</span> : null}
           </div>
           {review.title ? (

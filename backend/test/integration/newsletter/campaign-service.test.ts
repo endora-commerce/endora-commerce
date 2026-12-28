@@ -21,6 +21,7 @@ import type { SettingsService } from '../../../src/kernel/settings/settings.serv
 import { SettingsService as KernelSettingsService } from '../../../src/kernel/settings/settings.service.js';
 import { BrandingService } from '../../../../packages/modules/transactional_emails/src/backend/services/branding.service.js';
 import {
+  NewsletterCampaign,
   NewsletterSendRecord,
   NewsletterSubscriber,
   NewsletterSubscriberTag,
@@ -74,7 +75,7 @@ describe('newsletter campaign service (US2)', () => {
     const content = new NewsletterContentService();
     const dispatch = new NewsletterCampaignDispatchService({
       emFactory: () => db.em(),
-      audience: new NewsletterAudienceResolver(() => db.em()),
+      audience: new NewsletterAudienceResolver(() => db.em(), async () => null),
       content,
       optIn,
       links: { confirm: (t) => `c?${t}`, unsubscribe: (t) => `u?${t}` },
@@ -84,11 +85,11 @@ describe('newsletter campaign service (US2)', () => {
     service = new NewsletterCampaignService({
       emFactory: () => db.em(),
       commandBus: newsletterTestCommandBus(() => db.em()),
-      audience: new NewsletterAudienceResolver(() => db.em()),
+      audience: new NewsletterAudienceResolver(() => db.em(), async () => null),
       dispatch,
       content,
       isProviderConfigured: async () => providerConfigured,
-      // no enqueuePlan → inline dispatch
+      // no plans → inline dispatch
     });
   });
   afterEach(async () => {
@@ -164,13 +165,14 @@ describe('newsletter campaign service (US2)', () => {
 
     const dispatch = new NewsletterCampaignDispatchService({
       emFactory: () => db.em(),
-      audience: new NewsletterAudienceResolver(() => db.em()),
+      audience: new NewsletterAudienceResolver(() => db.em(), async () => null),
       content: new NewsletterContentService(),
       optIn: new NewsletterOptInService({} as unknown as SettingsService, new NewsletterTokenHelper('s')),
       links: { confirm: (t) => `c?${t}`, unsubscribe: (t) => `u?${t}` },
       resolveProvider: async () => new UnconfiguredNewsletterProvider(),
       resolveSender: async () => ({ fromEmail: 'n@s.test', fromName: '' }),
     });
+    await db.em().nativeUpdate(NewsletterCampaign, { id: c.id }, { status: 'scheduled' });
     const result = await dispatch.dispatchCampaign(c.id);
 
     expect(result).toEqual({ claimed: 1, sent: 0, failed: 1 });
@@ -257,7 +259,7 @@ describe('newsletter campaign service (US2)', () => {
       const optIn = new NewsletterOptInService({} as unknown as SettingsService, new NewsletterTokenHelper('s'));
       const dispatch = new NewsletterCampaignDispatchService({
         emFactory: () => db.em(),
-        audience: new NewsletterAudienceResolver(() => db.em()),
+        audience: new NewsletterAudienceResolver(() => db.em(), async () => null),
         content,
         optIn,
         links: { confirm: (t) => `c?${t}`, unsubscribe: (t) => `u?${t}` },
@@ -269,7 +271,7 @@ describe('newsletter campaign service (US2)', () => {
       branded = new NewsletterCampaignService({
         emFactory: () => db.em(),
         commandBus: newsletterTestCommandBus(() => db.em()),
-        audience: new NewsletterAudienceResolver(() => db.em()),
+        audience: new NewsletterAudienceResolver(() => db.em(), async () => null),
         dispatch,
         content,
         isProviderConfigured: async () => true,

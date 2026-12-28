@@ -2471,7 +2471,7 @@ From the admin browser walk-through (configuration screen, role editor, `/platfo
   `orderCommandPort.place` and `cartWritePort` on the pattern of FR-095: who may call them, and which
   callers are checked against an administrator's visibility category. Not built in this spec; this
   spec only documents the port's treatment in the FR-088 table (T093b). Tracked here, not as a task
-  of this feature.
+  of this feature. **Done** 2026-12-27, issue #2389.
 - *(pre-existing, outside this feature's scope; moved here at the final acceptance 2026-12-07; formerly WT-5)* An admin quote write still answers
   an error after its Command committed when `serializeFull` itself throws (or, on the share, the
   read-back `findVisibleForAdmin`): the change is saved, the answer says it failed, and a retried

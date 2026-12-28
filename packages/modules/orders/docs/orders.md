@@ -178,13 +178,33 @@ with `409 ORDER_CART_APPROVAL_REQUIRED`;
 | --- | --- | --- |
 | `cart_approval_not_submitted` | never sent for approval | *"Your role requires approval of this cart before it can be ordered. Send it for approval first."* |
 | `cart_approval_pending` | awaiting an approver | *"This cart is awaiting approval by an approver in your organization. You can place the order once it is approved."* |
+| `cart_approval_coupon_dropped` | approved, but its coupon no longer counts; the refusal took the coupon off and sent the basket back to its approver | *"A coupon on this cart no longer applies, so the amount to pay no longer includes its discount. The cart is back with your organization's approver; you can place the order once it is approved again."* |
 | `cart_approval_rejected` | rejected | *"This cart was rejected by an approver in your organization, so it cannot be ordered."* |
 
-The basket is kept as it was. Unaffected: the basket of every member whose role
+The basket is kept as it was, apart from a coupon that no longer counts. Unaffected: the basket of every member whose role
 holds *Place orders without approval* (*Administrator* always does), and orders
 placed from a working basket — admin order
 creation, one-click buy and the external order API — which do not place the
 member's basket.
+
+## A cart changed while it is ordered
+
+Before the payment is opened, placement locks the cart and compares it with the
+one the order was allowed and priced on: its lines, coupon, payer, approval and
+quote. A changed cart is refused with `409 VERSION_CONFLICT`
+(`details.code: 'cart_changed'`). Nothing is saved, no payment is started, and the
+cart stays as changed. The storefront says so, shows the cart as it is now, and the
+buyer can order again.
+
+- **A product added meanwhile** does not stop the order. It goes into the buyer's
+  next cart, at the price it was added at; that cart is judged and priced on its own.
+- **Two orders from one cart** at the same time give one order and one payment. The
+  other is refused with `409 VERSION_CONFLICT` (`details.code: 'cart_ordered'`). The
+  storefront says that the order is already placed and links to the buyer's orders.
+- **A buyer's or an operator's change made while the payment is being started** waits for the order, at most
+  10 seconds. An added product then goes into the next cart. After 10 seconds the
+  change is refused with `409 VERSION_CONFLICT` (`details.code: 'cart_busy'`) and
+  nothing is saved. Reading the cart never waits.
 
 ## Method allow-lists at placement
 
@@ -309,6 +329,9 @@ runs veto-capable **before-guards** (`onOrderTransitionGuard`), then emits the
 templated events (below). Payment/shipping events drive automatic transitions
 through the `OrderStatusRegistry` (the method `statusOn*` columns reference
 these status codes); `payment_status` is retained as a derived/secondary field.
+
+An order whose total is 0 is placed with the success status of its payment method already written, so
+no before-guard is asked about that first step (issue #3575).
 
 ## Payment status transitions
 
@@ -1151,7 +1174,7 @@ payment e-mail renderer registry (`payments/services/payment-email-renderer.ts`)
 — an adapter's `renderers.email` key overrides the platform default.
 
 An order that awaits a bank transfer has the way to pay under its payment method: the ready
-proforma's number, or else the seller's account from the invoice settings of the order's sales
+proforma's number (issued just before the e-mail where the shop issues it by itself, see *Invoices*), or else the seller's account from the invoice settings of the order's sales
 channel with the order's number as the title of the transfer, or else that the shop sends the
 details. `invoices` answers which over `orderTransferDetailsPort`; with that module off the e-mail
 says that the shop sends them. It is part of `order.paymentLine`, so an edited template that holds
@@ -1331,7 +1354,7 @@ for a malformed value.
 places an order from that customer's basket — their active basket of the
 order's channel, or the working basket `options.workingBasketId` names — exactly
 as the buyer's checkout does: one transaction with the same stock allocation,
-credit reservation, promotion usage, payment row and proforma, the same
+credit reservation, promotion usage and payment row, the same
 `order.place` command hooks, then `order.created.v1` and the confirmation
 e-mail. `request` is the checkout's body. `request.salesChannelId` is the
 channel you have already established for the customer; without it the order is
@@ -1353,11 +1376,18 @@ placed on the system default channel. The record it answers carries
   `impersonatorAdminUserId`, the order is stamped with them and the entry is
   `order.place_on_behalf` (origin `on_behalf`). Otherwise the entry is
   `order.place`: origin `storefront` when you call under the buyer's own
-  `customer` actor, and `integration` under any other — a worker's `system`
-  actor (`withSystemScope`), or an administrator's queued job
-  (`withSystemScopeActingFor`) that names no impersonator.
-- **A refusal leaves no working basket behind.** Whatever refuses the call — a
-  malformed `source` or a request outside the checkout's schema
+  `customer` actor, and `integration` under any other, such as a worker's
+  `system` actor (`withSystemScope`).
+- **An administrator acting as themselves is refused** with `403 FORBIDDEN`, and
+  so is a job that acts for one (`withSystemScopeActingFor`). The method places
+  whatever the basket holds and checks no line against the administrator's
+  product visibility (`product_visibility_rules`), so an administrator
+  orders for a customer through `POST /api/v1/admin/orders`, which does, or
+  impersonates the customer. The rule holds with `product_visibility_rules`
+  switched off too, and `impersonatorAdminUserId` in the customer context does
+  not lift it.
+- **A refusal leaves no working basket behind.** Whatever refuses the call —
+  its caller, a malformed `source` or a request outside the checkout's schema
   (`422 VALIDATION_FAILED`), or the placement itself — the working basket
   `options.workingBasketId` named is removed.
 - **No permission is checked**, and the customer context is taken as you state
@@ -1457,10 +1487,10 @@ administrator, then the actor of the request or job:
 | An integration with an API key — `POST /api/v1/external/orders` | `api_key` | `order.place_via_api_key` |
 | An administrator for a customer — the admin create, or a buyer session the administrator impersonates | `on_behalf` | `order.place_on_behalf` |
 | The buyer, as themself — checkout, one-click, reorder | `storefront` | `order.place` |
-| Anyone else — a `system` actor (a worker, another module's call through `orderCommandPort`), or a job finishing work an administrator queued, with no impersonation | `integration` | `order.place` |
+| Anyone else — a `system` actor: a worker, another module's call through `orderCommandPort` | `integration` | `order.place` |
 
-An `integration` entry is told from a buyer's by its actor: the system, or the
-administrator the job runs for, never a customer.
+An `integration` entry is told from a buyer's by its actor: the system, never a
+customer.
 
 An order placed through `orderCommandPort.place` (see *Server-side writes*)
 comes in as `on_behalf` / `order.place_on_behalf` when its customer context
@@ -1476,7 +1506,7 @@ ruling D-302).
 
 **`beforeCommit` runs inside the placement's transaction, last.** By then the
 order and its lines, the stock allocation, the credit reservation, the
-promotion usage rows, the payment row, the proforma and the cart's completion
+promotion usage rows, the payment row and the cart's completion
 are all written. A hook that throws a `CommandHookRefusal` (any `HttpError`)
 refuses the placement: all of it rolls back, usage rows included, the buyer
 gets the hook's status, code and details, and the basket is left as it was (a

@@ -58,6 +58,7 @@ writes need `customers:manage`, unless a row names another code.
 | `GET /api/v1/admin/organizations/:id` | admin | Org + member roster (`updatedAt`, members include `lastLoginAt` and `organizationRole`; `predefinedRoles` names the Administrator and Member roles) |
 | `PATCH /api/v1/admin/organizations/:id` | admin | Update name / `vatStatus` / `orderConfirmationEmails` / `fulfilmentStrategy` (with `fulfilmentStrategyWarehouseOrder`) and merge custom-field values (`customFieldValues`); optional `expectedUpdatedAt` → `409 VERSION_CONFLICT` when stale. **`status` is refused** with `400 VALIDATION_ERROR` at `status`, and nothing in the request is written: the status changes only through `POST …/approve`, `…/reject`, `…/block` and `…/unblock`. One audit entry, `organization.admin_patch`, written with the change: the status (as context; the PATCH never changes it), VAT and fulfilment-strategy codes before and after, and the names of the changed fields (`changedFields`) and custom fields (`changedCustomFields`) — never the name, the order-confirmation e-mails or a custom-field value |
 | `DELETE /api/v1/admin/organizations/:id` | admin (`customers:manage`) | Soft-delete (`204`); refused `409 ORGANIZATION_HAS_CHILDREN` while it has a sub-organization (see *Organization hierarchy*) |
+| `GET /api/v1/admin/organizations/:id/history` | admin (`customers:read` or `customers:manage`) | The Organization's change history, newest first (`?limit&cursor`), with values (see *The change history* below). `404 NOT_FOUND` outside a sales representative's reach, as for an Organization that does not exist; answered for a merged one |
 | `GET /api/v1/admin/organizations/:id/addresses` | admin | The Organization's address book |
 | `POST /api/v1/admin/organizations/:id/addresses` · `PATCH/DELETE .../:addressId` | admin (`customers:manage`) | Add, change or remove an address (see *Editing addresses in the admin panel* in the Addresses documentation) |
 | `POST /api/v1/admin/organizations/:id/members/invite` | admin | Invite by email (`{ email, roleId? }`, Member by default; platform-scope) |
@@ -93,9 +94,11 @@ Configure **`SMTP_URL`** in the backend environment so outbound mail uses SMTP i
 
 `Organization`, `OrganizationInvitation`, `EmailVerificationToken`, the
 single-row `OrganizationTaxIdPolicy` (table `organization_tax_id_policy`) that
-holds the installation's tax-ID scope, and `OrganizationModerationEvaluation`
+holds the installation's tax-ID scope, `OrganizationModerationEvaluation`
 (table `organization_moderation_evaluations`): one row per applied evaluation
-of the moderation policy, codes and ids only (see *Moderation policy* below). A company Organization always has a tax
+of the moderation policy, codes and ids only (see *Moderation policy* below), and
+`OrganizationValueChange` (table `organization_value_changes`): the values before and after a
+change, for the Organization's own history (see *The change history* below). A company Organization always has a tax
 ID and a personal one never does; where a tax ID may repeat is decided by the
 tax-ID scope and enforced by the database (see *Tax IDs* below).
 
@@ -318,8 +321,8 @@ and the address now reach its `beforeCommit` hooks, as they already reach
 `admin_patch`'s; its outbox data stays ids, codes and field names. The tax-ID
 correction's hooks are handed ids, codes and field names only — never the tax ID. A
 tax-ID correction to the same value changes nothing, and its hooks still run
-with an empty `changedFields`: no audit entry is recorded unless a hook noted a
-write, and then the one entry names only the hook's fields. Extension input
+with an empty `changedFields`: no audit entry is recorded and no `afterCommit`
+handler is told unless a hook noted a write, and then the one entry names only the hook's fields. Extension input
 (`extensions`) can be passed by server-side callers only, in the last argument
 of every `organizationCommandPort` method — and no HTTP body carries it yet.
 Moving an Organization in the hierarchy, moderation, restrictions and
@@ -575,7 +578,7 @@ Whether a new Organization is approved automatically is a **policy point**,
 `organizations.moderation` (`specs/188-policy-points/`; the mechanism is
 described in *Policy points* in the kernel guide). It is evaluated after a
 self-registration commits, and again when a pending Organization's `deferred`
-registry lookup resolves after an administrator's retry — that second
+registry lookup resolves, automatically or with **Validate now** — that second
 evaluation is recorded and applied only when at least one contributed rule
 takes part, so with none a resolved lookup changes nothing, as before.
 Otherwise the setting alone would approve an Organization registered under
@@ -869,6 +872,43 @@ All adapters degrade safely on provider outage:
 `outcome: 'deferred'`. The org save never fails because of a
 third-party hiccup.
 
+#### When the registry does not answer {#tax-id-retry}
+
+A lookup that ends `deferred` is repeated automatically, after 5 minutes,
+30 minutes, 2 hours and 12 hours, each counted from the attempt before. *Not
+registered* is an answer and is not repeated. The VAT validation panel on the
+**Tax** tab says when the next attempt is and which one it is; its history shows
+such an attempt with the origin *Automatic*. After the last attempt, and in any
+case 72 hours after the first lookup, the panel says that the automatic checks
+have ended and how many attempts were made: use **Validate now**. Time during
+which the module or the worker was off counts towards the 72 hours.
+
+- **A Polish number is not asked about again** while the setting
+  *Registration — registries for Polish NIPs* is **GUS REGON only**: that setting excludes the White List, and GUS does not say whether a
+  company pays VAT.
+- **No attempt is used up** while VIES reports the company's country as
+  unavailable or answers that it is unavailable or too busy (looked at again
+  after 30 minutes), while the White List is under
+  maintenance (the same) or its daily limit is reached (after midnight, Warsaw
+  time), or while the platform's own budget for that registry is spent (when the
+  next hour, or for the White List the next day, begins).
+- **The registries get little of it:** one call at a time, at most 20
+  Organizations every 5 minutes, and at most a third of the registration
+  lookup's budget (*Limits and caching*, below), which includes it. An
+  automatic attempt waits 10 seconds for an answer.
+- **An operator goes first.** Approving, rejecting, blocking or editing the
+  Organization, or correcting its tax ID, ends the automatic attempts, and an
+  answer that arrives afterwards is not stored. **Validate now** ends them too
+  when the registry answers, and starts them again when it does not. An
+  automatic approval does not end them: the tax ID is still unverified.
+- **Nothing is filled in.** An automatic attempt stores the outcome, never the
+  company name. For an Organization that is still pending, an answer has the
+  moderation policy evaluated again, as above.
+
+The times and limits are constants (`registry-lookup/retry-schedule.ts`), not
+settings. The admin API answers the state as `vatValidation.retry` of the
+Organization.
+
 | Verb + Path | Purpose |
 | --- | --- |
 | `POST /api/v1/admin/organizations/:id/vat-validations` | Trigger one validation attempt (`providerHint`, `applyAutoFill`) |
@@ -1005,7 +1045,8 @@ bundle) must make sure it still trusts them.
   proxy (`TRUSTED_PROXY_HOPS` / `TRUSTED_PROXY_ADDRESSES`); without that,
   every buyer of a server-rendered storefront shares one bucket.
 - **Per registry, platform-wide:** GUS and VIES 300 calls per UTC hour; the
-  White List 60 per Europe/Warsaw day, which leaves the rest of its daily
+  White List 60 per Europe/Warsaw day (the automatic repeats of an unanswered
+  lookup included), which leaves the rest of its daily
   per-IP limit (100 `search` requests) to "Validate now". Over budget, that
   registry is treated as unavailable; a registry the Polish sources exclude
   spends none of its budget.
@@ -1032,6 +1073,13 @@ legal-form spelling (`sp. z o.o.`, `S.A.` …) do not count. A pending
 Organization whose submission differs shows a notice in its moderation actions.
 The Organization's own fields hold what the customer submitted — the registry's
 legal name is applied only through "Validate + apply legal name".
+
+**What the buyer typed stays.** An answer fills only the fields the buyer has not
+changed since asking, and is dropped, without a message, when the tax ID or the
+country has changed meanwhile. Changing either one after a successful fetch clears
+the name and address that only the registry filled in, so one company's address
+never stands beside another's number. The same number written differently (spaces,
+hyphens, dots, the `PL` prefix) is not a change.
 
 **Without JavaScript.** The *Fetch company data* button submits the form to the
 server, and the page comes back with the company fields filled and everything
@@ -1450,6 +1498,9 @@ so it is a migration of `name_search`, not an edit.
 - `20261224T230137_organizations_registered_sales_channel.ts` — adds
   `organizations.registered_sales_channel_id`, the channel a company registered on. Existing
   companies keep `null`.
+- `20261228T055245_organizations_value_changes.ts` — creates `organization_value_changes`, the
+  values before and after a change (see *The change history*). No data is migrated: earlier
+  changes keep their names only.
 
 ### Personal organizations (B2C)
 
@@ -2065,7 +2116,7 @@ runs, before the steps, and a basket it merged is not merged again.
 ## The organization screen
 
 The organization screen (`/organizations/:id`) is one card of tabs. The address bar keeps the
-open tab (`?tab=members`, `commerce`, `tax`, `sales`), so a link can open one directly.
+open tab (`?tab=members`, `commerce`, `tax`, `sales`, `history`), so a link can open one directly.
 
 | Tab | What it holds |
 | --- | --- |
@@ -2074,6 +2125,7 @@ open tab (`?tab=members`, `commerce`, `tax`, `sales`), so a link can open one di
 | **Commerce** | Sales channels, order-confirmation e-mails, restrictions, fulfilment strategy, the price books that apply, and the panels other modules add (price display mode, ordering defaults, payers, price negotiation) |
 | **Tax** | The tax ID and VAT status with **Change tax ID…**, **Change VAT status…** or, for a personal organization, **Convert to company…**; then VAT validation |
 | **Sales** | The sales representatives (with `organizations:assign-sales-rep`), then the panels other modules add about selling to the organization (CRM opportunities, projects). Shown only while one of them is there |
+| **History** | What was changed, by whom and when, with the values before and after (see *The change history* below) |
 
 For module authors: the Commerce tab's panels are the admin zone `organization.detail.after`, and
 the Sales tab's are `organization.detail.sales`, which hands a contribution `{ organizationId }`
@@ -2087,7 +2139,7 @@ the organization's current status, so a panel can show itself only while the org
 edits something joins the screen's one Save through `saveSession`, and its unsaved changes mark
 the Overview tab. Without a contribution the tab looks as it does without the zone.
 
-Other modules may also add whole tabs to this screen, after **Sales**, through the record-tab
+Other modules may also add whole tabs to this screen, after **History**, through the record-tab
 zone `organization.detail.tabs`, which hands a contribution `{ organizationId, saveSession }`: a
 contributed tab either saves its own data at once or joins the screen's one Save. This module
 names no contributor. The *Admin record tabs* guide, in the Architecture section of this documentation, explains how.
@@ -2099,6 +2151,36 @@ screen reader hears "unsaved changes" with the tab's name.
 organization pending verification, **Block** for an active one, **Unblock** for a blocked one, and
 none for a rejected one. A pending organization whose registry data differs from what was
 submitted shows a notice; **Open VAT validation** opens the Tax tab at the VAT validation.
+
+### The change history {#change-history}
+
+The **History** tab lists what was done to the organization, newest first: the action, who did it
+and when. A history reaches back 499 entries; when earlier ones exist, the tab says so.
+
+For these fields it shows the value before and the value after: the name, the tax ID, the VAT
+status, the fulfilment strategy with its warehouse order, and the custom fields. This holds for every write, one made by an integration or by the buyer included.
+Other changes are named without values:
+
+- the legal name, the registered address, the customer group and the order-confirmation recipients
+  are named only: the recipients' addresses are not stored in the history at all;
+- a custom field of the *page builder* type is named only;
+- a change recorded before 0.118.0 names the fields that changed, without their values;
+- creating an organization shows no values: they are on the page until something changes them.
+
+A text longer than 500 characters is stored shortened, a list up to 50 items, and the tab says
+*(shortened)*. If two values differ only after that point, the field is named without values.
+
+Custom fields need `custom_fields:read`. Without it the history shows neither their values nor
+their names. The values are never in the platform audit log, its export or the webhooks: they are
+rows of `organization_value_changes`, which only this history reads.
+
+A company's history keeps the values of its custom fields, so do not put personal data in them.
+
+The rows are kept as long as the organization's audit entries, which the platform does not delete.
+**Anonymising a private customer's organization deletes its rows**, in the same transaction. So
+does converting it to a company: the history then says that it was converted and when, and holds
+nothing of the private person. In a merge, what the remaining organization takes over is a row of
+its own; the merged one keeps its rows, and its archived page shows its history, read only.
 
 ## One Save on the organization screen
 
@@ -2181,7 +2263,10 @@ The mechanism belongs to the platform; this module is the host of the `organizat
 type in it. Every other module moves its own rows that reference the loser, in its own step and
 its own audited Commands. Until every module that holds such a reference has declared how its
 rows follow, the preview works and a start is refused with
-`409 RECORD_MERGE_PARTICIPATION_INCOMPLETE`, naming the modules in `details.modules`.
+`409 RECORD_MERGE_PARTICIPATION_INCOMPLETE`, naming the modules in `details.modules` and each
+undeclared reference in `details.references` (`module`, `entity`, `property`). This holds for
+the tables of an instance's own overlay modules too, and for the key of every side table on an
+organization.
 
 How an operator merges, follows and resumes a merge in the Admin UI is the
 [merge guide](./organization-merge.md).
@@ -2328,6 +2413,8 @@ never a custom role's name or description.
 - **`organization.admin_patch`**, **`organization.set_custom_field_values`**,
   **`organization.convert_to_company`** — the codes before and after and the
   names of what changed.
+- An entry whose values the history keeps carries `valueChangeId`, the id of their row. It says
+  nothing without that row (see *The change history*).
 - **`organization.update`** (`organizationCommandPort.update`) — the VAT status
   before and after and the names of the fields that changed.
 - **`organization.delete`** — the status, VAT status, whether it is personal,

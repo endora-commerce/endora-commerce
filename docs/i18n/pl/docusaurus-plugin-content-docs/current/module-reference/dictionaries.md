@@ -44,8 +44,8 @@ Strona wygenerowana z manifestu modułu, bez żadnych ręcznych zmian. Co moduł
 
 | Akcja | Otwiera | Uprawnienie |
 | --- | --- | --- |
-| `open-dictionary` | `/dictionary` | `dictionary.write` |
-| `open-dictionary-audit` | `/admin/dictionaries/audit` | `dictionary.write` |
+| `open-dictionary` | `/dictionary` | jeden z: `dictionary.read`, `dictionary.write` |
+| `open-dictionary-audit` | `/admin/dictionaries/audit` | jeden z: `dictionary.read`, `dictionary.write` |
 
 ## Ustawienia
 

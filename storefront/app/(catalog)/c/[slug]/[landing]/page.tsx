@@ -6,7 +6,8 @@ import { categoryLogicalPath, LISTING_DEFAULT_PAGE_SIZE } from '@endora-commerce
 import { CategoryContent } from '../../../../../components/CategoryContent';
 import { CategoryListing } from '../../../../../components/CategoryListing';
 import { LandingPageLinks } from '../../../../../components/LandingPageLinks';
-import { getCategoryTree, getFilters, getProductCount, listProducts } from '../../../../../lib/api/catalog';
+import { getCategoryTree, getProductCount, listProducts } from '../../../../../lib/api/catalog';
+import { getListingFilters } from '../../../../../lib/catalog/listing-filters';
 import type { RequestContext } from '../../../../../lib/api/client';
 import { getCategoryLandingPages } from '../../../../../lib/api/filter-landing-pages';
 import { routeSegment } from '../../../../../lib/route-segment';
@@ -153,7 +154,7 @@ export default async function FilterLandingPage({ params, searchParams }: PagePr
   const [tree, products, filters, siblings] = await Promise.all([
     getCategoryTree(ctx),
     landingProducts(category, landing, chrome, pageRequest, ctx),
-    getFilters(ctx, { categorySlug: category.globalKey, attributeFilters: selected }),
+    getListingFilters(ctx, { categorySlug: category.globalKey, attributeFilters: selected }),
     getCategoryLandingPages(category.categoryId, ctx, modules),
   ]);
   const node = categoryNodeById(tree, category.categoryId);

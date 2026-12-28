@@ -74,9 +74,9 @@ const AUDIT_LEGACY_ROUTE_PATH = '/dictionaries/audit';
  * under `/api/v1/admin/dictionary/*` answers `dictionary.read` or
  * `dictionary.write`, so a read-only role reads the registry and the audit
  * report, and each screen hides its writes from a role without
- * `dictionary.write`. The palette actions stay on `dictionary.write` in the
- * manifest — an action carries one code — so a reader opens the registry from
- * the sidebar.
+ * `dictionary.write`. The palette actions stay on `dictionary.write` alone in
+ * the manifest (an action may list both since issue #3451; not adopted here), so
+ * a reader opens the registry from the sidebar.
  */
 const READ_PERMISSION: readonly [string, string] = ['dictionary.read', 'dictionary.write'];
 

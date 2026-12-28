@@ -16,6 +16,8 @@ import {
   makeCartContentsReArmCommand,
   type CartContentsWrite,
 } from '../commands/cart-line.commands.js';
+import { makeCartCouponDropCommand } from '../commands/cart-coupon-drop.command.js';
+import { lockCart } from '../commands/cart-row-lock.js';
 import { Cart } from '../entities/cart.entity.js';
 import { CartItem } from '../entities/cart-item.entity.js';
 import type {
@@ -32,6 +34,7 @@ import { availableRecords, basketNamesAt, basketScopeLanguage, quoteLineRecords,
 import { cartAudience } from './cart-service.js';
 import { readOrganizationCarts } from './organization-cart-reach.js';
 import { approvalSubmissionRequired } from './cart-approval-policy.js';
+import type { CartCouponCheck, DroppedCoupon } from './cart-coupon-check.js';
 
 /**
  * Approval-workflow state machine (feature 027 US4).
@@ -46,7 +49,8 @@ import { approvalSubmissionRequired } from './cart-approval-policy.js';
  *   pending       → rejected_by_org_admin (a holder of `carts.approve`
  *                                          rejects; main status also flips
  *                                          to `rejected`)
- *   approved      → pending (buyer mutates cart post-approval; re-arm)
+ *   approved      → pending (buyer mutates cart post-approval, or the system
+ *                            takes off a coupon that no longer counts; re-arm)
  *   pending       → not_required (buyer mutates cart while it awaits
  *                                 approval; must submit again, issue #649)
  *   pending       → not_required (the owner's role gains
@@ -149,6 +153,8 @@ export class CartApprovalService {
     /** Told of a cart the cascade could not withdraw ({@link releasePendingApprovals}). */
     private readonly log: (message: string, context: Record<string, unknown>) => void,
     private readonly emailDispatch?: CartEmailDispatch,
+    /** Whether a cart's coupon still counts when it is decided on ({@link approve}). */
+    private readonly couponCheck?: Pick<CartCouponCheck, 'dropped'>,
   ) {}
 
   /**
@@ -320,14 +326,17 @@ export class CartApprovalService {
    *
    * The approval covers the basket as the approver finds it: its lines and its
    * payer are fingerprinted beside the `approved` state, and placement orders
-   * the basket as approved only while it still answers that fingerprint.
+   * the basket as approved only while it still answers that fingerprint. A
+   * coupon that no longer counts comes off with the decision, so that dropping
+   * it later does not bring the same cart back to the approver.
    */
   async approve(cartId: string, actor: ApproveActor): Promise<Cart> {
+    const droppedCoupon = await this.#droppedCouponOf(cartId, actor);
     const cart = await this.commandBus.run(
       makeCartApprovalDecisionCommand({
         cartId,
         approver: actor,
-        decision: { kind: 'approve' },
+        decision: { kind: 'approve', ...(droppedCoupon ? { droppedCoupon } : {}) },
         load: (em) => this.#organizationCart(em, cartId, actor),
       }),
     );
@@ -335,6 +344,32 @@ export class CartApprovalService {
       this.emailDispatch!.onApproved({ cart, approver: actor }),
     );
     return cart;
+  }
+
+  /**
+   * Takes a coupon that no longer counts off an account's cart and sends a cart
+   * in approval back one step ({@link makeCartCouponDropCommand}). The approvers
+   * are asked again as on a submission: a cart that is `pending` now was
+   * `approved` before. Answers the cart as written, `null` when there was
+   * nothing to take off.
+   */
+  async dropCoupon(input: Parameters<typeof makeCartCouponDropCommand>[0]): Promise<Cart | null> {
+    const cart = await this.commandBus.run(makeCartCouponDropCommand(input));
+    if (cart?.approvalStatus === 'pending' && cart.organizationId) {
+      const submitter = { customerAccountId: input.customerAccountId, organizationId: cart.organizationId };
+      await this.dispatch(() => this.emailDispatch!.onSubmittedForApproval({ cart, submitter }));
+    }
+    return cart;
+  }
+
+  async #droppedCouponOf(cartId: string, actor: ApproveActor): Promise<DroppedCoupon | null> {
+    if (!this.couponCheck || !isUuidShape(cartId)) return null;
+    const em = this.emFactory();
+    const cart = await readOrganizationCarts(actor.organizationId, () =>
+      em.findOne(Cart, { id: cartId, organizationId: actor.organizationId, approvalStatus: 'pending' }),
+    );
+    if (!cart?.appliedPromotionCode) return null;
+    return this.couponCheck.dropped(cart, await em.find(CartItem, { cartId: cart.id }));
   }
 
   /** A holder of `carts.approve` rejects a pending cart with a reason; checked as {@link approve}. */
@@ -362,11 +397,7 @@ export class CartApprovalService {
   async #organizationCart(em: EntityManager, cartId: string, actor: ApproveActor): Promise<Cart> {
     if (!isUuidShape(cartId)) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'cart_not_found');
     const cart = await readOrganizationCarts(actor.organizationId, () =>
-      em.findOne(
-        Cart,
-        { id: cartId, organizationId: actor.organizationId, status: { $ne: 'working' } },
-        { lockMode: LockMode.PESSIMISTIC_WRITE },
-      ),
+      lockCart(em, { id: cartId, organizationId: actor.organizationId, status: { $ne: 'working' } }),
     );
     if (!cart) {
       throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'cart_not_found');

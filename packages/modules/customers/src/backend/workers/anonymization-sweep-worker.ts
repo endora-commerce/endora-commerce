@@ -13,8 +13,9 @@ import { AnonymizationSweepError, type CustomerDeletionService } from '../servic
  * soft-deleted customer accounts once their retention window has elapsed
  * (feature 040, US7 / FR-040). Mirrors the carts abandonment-sweep pattern:
  * a thin class exposing `sweep()`, driven by the Job Scheduler below. Returns
- * the number of subjects processed: accounts anonymized, and earlier scrubs
- * finished (issue #923).
+ * the number of subjects processed: accounts anonymized, earlier scrubs
+ * finished (issue #923), and accounts anonymized under older redaction rules
+ * whose history was redacted again, one bounded batch a tick (issue #3585).
  */
 export class AnonymizationSweepWorker {
   constructor(

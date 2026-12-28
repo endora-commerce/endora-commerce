@@ -95,6 +95,16 @@ the change and with an
 A rejected cart is closed (`status: 'rejected'`) and cannot be submitted again,
 so a `pending` cart was always submitted from `not_required`.
 
+The same happens when the system takes the coupon off, because it expired, was
+withdrawn or no longer reaches its minimum spend: the amount to pay is
+higher than when the cart was approved. The history row's actor is `system`, and
+the basket (`GET /api/v1/cart`) and the approver's view of it
+(`GET /api/v1/organization/carts/:id`) answer `approvalReturn` — `cause`, the
+coupon's `code`, the `reason` and `returnedAt` — while the cart waits for the new
+decision, so both pages say why. A coupon that no longer counts when the approver
+approves comes off with the approval, and the cart stays `approved`. Every coupon the
+system takes off counts, also one that gave no discount on this cart.
+
 A change and a decision about the same cart wait for each other: whether the
 change moves the approval is decided on the cart as it is when it is written. A
 cart approved a moment earlier goes back to `pending`, and an approval that waited
@@ -237,7 +247,9 @@ An approval covers the basket as it was approved: its lines — product, variant
 quantity and unit price — and its payer. The approval records them, and
 placement orders an `approved` basket only while it still holds exactly those;
 one whose lines or payer differ is refused in the same way, with
-`409 ORDER_CART_APPROVAL_REQUIRED`. A basket approved before release 0.115.0
+`409 ORDER_CART_APPROVAL_REQUIRED`. So is one whose coupon no longer counts:
+the refusal takes the coupon off and sends the basket back to its approver.
+A basket approved before release 0.115.0
 recorded none of this, so the upgrade sent every such basket that could still be
 ordered back to `pending`, for its approver to approve again.
 
@@ -247,7 +259,7 @@ Each approval step sends an e-mail, after the step has been saved:
 
 | E-mail (template code) | Sent when | To |
 | --- | --- | --- |
-| Cart sent for approval (`cart_approval_requested`) | A member sends a basket for approval | Every member of the Organization whose role holds *Approve and reject colleagues' carts* (administrators included) — one message each, never the sender. A blocked, deleted or anonymised member is not told. |
+| Cart sent for approval (`cart_approval_requested`) | A member sends a basket for approval, or the system sends an approved one back because it took the coupon off | Every member of the Organization whose role holds *Approve and reject colleagues' carts* (administrators included) — one message each, never the sender. A blocked, deleted or anonymised member is not told. |
 | Cart approved (`cart_approved`) | An approver approves the basket | The member who owns the basket, naming who approved it |
 | Cart rejected (`cart_rejected`) | An approver rejects the basket | The member who owns the basket, with the reason the approver gave |
 
@@ -274,7 +286,7 @@ Each approval step sends an e-mail, after the step has been saved:
 
 | Verb + Path | Purpose |
 | --- | --- |
-| `GET /api/v1/cart` | The active cart of the request's sales channel (lazy-create); the payload includes `status`, `approvalStatus`, `salesChannelId`, `grandTotal`, `discount`, `primaryCta`, `droppedLines`, `couponDroppedThisRead`, `lastActivityAt`, `previousRejection`, `vat` (see *Line prices*). Not gated by any permission |
+| `GET /api/v1/cart` | The active cart of the request's sales channel (lazy-create); the payload includes `status`, `approvalStatus`, `salesChannelId`, `grandTotal`, `discount`, `primaryCta`, `droppedLines`, `couponDroppedThisRead`, `lastActivityAt`, `previousRejection`, `approvalReturn`, `vat` (see *Line prices*). Not gated by any permission |
 | `POST /api/v1/cart/items` | Add line item (200-line cap enforced); answers the lines at their stored prices, without the discount and the VAT, which the next `GET /api/v1/cart` shows — `carts.create` for a signed-in member; a guest is not judged |
 | `PATCH /api/v1/cart/items/:itemId` | Update quantity (accepts `0` to delete); answers the basket as `GET /api/v1/cart` does, the discount and the VAT included — permission as above |
 | `DELETE /api/v1/cart/items/:itemId` | Remove line; answers the basket, as above — permission as above |
@@ -505,6 +517,14 @@ concurrent passes are harmless: a pass takes only carts that are still due.
   `converted_to_quote_request_id` set. A line in a packaging unit is sent with
   its `packagingUnitId`; a line whose unit has since been deleted is sent as
   plain pieces, with its piece quantity unchanged.
+  A cart gives one order or one quote request, never both: one an order was
+  placed from meanwhile answers `409 VERSION_CONFLICT` (`details.code:
+  'cart_ordered'`), and no quote request is made. The same cart converted twice
+  at once gives one quote request, and both requests answer with it. When the quote request fails,
+  the cart stays open with its lines. A conversion waits at most 10 seconds for
+  the cart, and for a place: one process converts at most two carts at a time.
+  Then it answers `409 VERSION_CONFLICT` (`details.code: 'cart_busy'`) with
+  nothing changed.
 - **Quote Request → Cart**: adds the QR's items as one batch
   (`CartService.addItems`, see *Order minimums* below), priced from the price
   books like any other line. The QR's `desired_unit_price` is intentionally dropped — the
@@ -639,10 +659,11 @@ code through `PromotionService.applyToCart(snapshot)`. The
 5. On any failure: returns `{outcome: 'dropped', reason, shortfall?}` and
    does not change the cart.
 
-`reevaluateOnRead(cart, items)` is intended to be called from the GET-cart
-read path so a previously-applied code that no longer fits (e.g. cart fell
-below min spend after a line removal) is silently dropped and the response
-surfaces `couponDroppedThisRead`. Wiring into the read path is a follow-up.
+`GET /api/v1/cart` calls `reevaluateOnRead(cart, items)`: a code that no longer
+counts (it expired, or the cart fell below its minimum spend after a line was
+removed) is dropped, the response surfaces `couponDroppedThisRead`, and a cart in
+approval goes back one step (see *Approval sub-states*). `CartCouponCheck` holds
+the rule; the approver's decision and placement ask it too.
 
 ## Extension points
 

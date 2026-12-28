@@ -85,6 +85,7 @@ describe('product_feeds — category assignments come from the catalog port', ()
       catalogUrlKeys: { effectiveKeys: async () => new Map() },
       resolvePublicImageUrls: async () => new Map<string, string>(),
       resolveAvailability: async () => new Map(),
+      resolveVariantAvailability: async () => new Map(),
       resolveAnonymousPrice: async () => new Map(),
     } as unknown as FeedGenerationDeps;
 

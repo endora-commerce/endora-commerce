@@ -36,8 +36,8 @@ export interface CatalogEvents extends Record<string, EventBase> {
   'product.updated.v1': EventBase & { productId: string; changedFields: string[] };
   'product.archived.v1': EventBase & { productId: string };
   /**
-   * `formerUrlKeys` (feature 163, T155 CACHE-1) — the redirect keys and former Global keys the deletion
-   * removed, so a subscriber dropping the product's cached pages can still name them.
+   * `formerUrlKeys` (feature 163, T155 CACHE-1) — the redirect keys, former Global keys and channel keys
+   * (issue #3532) the deletion removed, so a subscriber dropping the product's cached pages can still name them.
    */
   'product.deleted.v1': EventBase & { productId: string; formerUrlKeys?: string[] };
   'attribute.updated.v1': EventBase & {
@@ -175,6 +175,7 @@ import { HttpError } from '@endora-commerce/platform/http';
 import { assertMergeWritable } from '@endora-commerce/platform/tenancy';
 import { Category } from '../entities/category.entity.js';
 import { Product } from '../entities/product.entity.js';
+import { ProductUrlKey } from '../entities/product-url-key.entity.js';
 import { ProductUrlRedirect } from '../entities/product-url-redirect.entity.js';
 import { allocateFreeSlug } from './url-key.service.js';
 import { currentCategorySlug } from './category-former-slugs.js';
@@ -246,6 +247,7 @@ import {
   missingCategoryIds,
   missingRequiredAttributeKeys,
   PRODUCT_SKU_MAX,
+  productCategoryIds,
   reconcileProductCategories,
 } from './product-global-field-rules.js';
 import { assertNoContentAttributeValues } from './content-attribute-rules.js';
@@ -938,24 +940,7 @@ export class CatalogAdminService {
     // editor's version, and a `version` the caller sends is compared first (stale → 409).
     const version = await bumpScopeVersion(em, id, req.version);
     gate?.onVersion?.(version);
-    const stateBefore: Record<string, unknown> = {
-      sku: product.sku,
-      name: product.name,
-      description: product.description,
-      stockMode: product.stockMode,
-      visibility: product.visibility,
-      status: product.status,
-      archivedAt: product.archivedAt ?? null,
-      attributeValues: { ...product.attributeValues },
-      allowedOrganizationIds: [...product.allowedOrganizationIds],
-      // Feature 155 (FR-005) — always present, so a row records the value
-      // whether or not this write touched it.
-      minOrderQuantity: product.minOrderQuantity ?? null,
-      returnable: product.returnable,
-      // Feature 163 (FR-023) — the global publication window.
-      publishFrom: product.publishFrom?.toISOString() ?? null,
-      publishUntil: product.publishUntil?.toISOString() ?? null,
-    };
+    const stateBefore = await this.#updatableState(em, product, req);
     const changedFields: string[] = [];
     // Feature 012 / FR-016 — SKU is mutable. Refused with 400 sku_in_use
     // when the new SKU collides with another product. The internal UUID
@@ -1178,24 +1163,44 @@ export class CatalogAdminService {
         changedFields.push('publicationWindow');
       }
     }
-    const stateAfter: Record<string, unknown> = {
-      name: product.name,
-      description: product.description,
-      stockMode: product.stockMode,
-      visibility: product.visibility,
-      status: product.status,
-      archivedAt: product.archivedAt ?? null,
-      attributeValues: { ...product.attributeValues },
-      allowedOrganizationIds: [...product.allowedOrganizationIds],
-      minOrderQuantity: product.minOrderQuantity ?? null,
-      returnable: product.returnable,
-      publishFrom: product.publishFrom?.toISOString() ?? null,
-      publishUntil: product.publishUntil?.toISOString() ?? null,
-    };
+    const stateAfter = await this.#updatableState(em, product, req);
     const changedAttributeKeys = changedFields.includes('attributeValues')
       ? changedAttributeKeysOf(stateBefore['attributeValues'] as Record<string, unknown>, product.attributeValues ?? {})
       : [];
     return { product, stateBefore, stateAfter, changedFields, changedAttributeKeys };
+  }
+
+  /**
+   * Every field `product.update` can write, for its entry's two states: one function, so a field
+   * cannot be recorded on one side only, or be written and left out. The categories are rows of
+   * their own, so they are read, and recorded, only for a write that names them.
+   */
+  async #updatableState(em: EntityManager, product: Product, req: UpdateProductRequest): Promise<Record<string, unknown>> {
+    return {
+      sku: product.sku,
+      name: product.name,
+      description: product.description,
+      stockMode: product.stockMode ?? null,
+      visibility: product.visibility,
+      status: product.status,
+      archivedAt: product.archivedAt ?? null,
+      attributeSetId: product.attributeSetId ?? null,
+      attributeValues: { ...product.attributeValues },
+      allowedOrganizationIds: [...product.allowedOrganizationIds],
+      manageStock: product.manageStock,
+      backorderEnabled: product.backorderEnabled,
+      lowStockThreshold: product.lowStockThreshold ?? null,
+      lowStockThresholdMode: product.lowStockThresholdMode,
+      fulfilmentStrategy: product.fulfilmentStrategy ?? null,
+      fulfilmentStrategyWarehouseOrder: product.fulfilmentStrategyWarehouseOrder ?? null,
+      // Feature 155 (FR-005) — always present, whether or not this write touched it.
+      minOrderQuantity: product.minOrderQuantity ?? null,
+      returnable: product.returnable,
+      // Feature 163 (FR-023) — the global publication window.
+      publishFrom: product.publishFrom?.toISOString() ?? null,
+      publishUntil: product.publishUntil?.toISOString() ?? null,
+      ...(req.categoryIds !== undefined ? { categoryIds: await productCategoryIds(em, product.id) } : {}),
+    };
   }
 
   /**
@@ -1956,22 +1961,30 @@ export class CatalogAdminService {
           name: product.name,
           deletedAt: product.deletedAt ?? null,
         };
-        // Feature 163 (FR-072) — a deleted product's old URL keys stop redirecting.
-        const urlRedirects = (await em.find(ProductUrlRedirect, { productId: id })).map((row) => ({
-          id: row.id,
-          languageCode: row.languageCode ?? null,
-          key: row.key,
-        }));
-        if (urlRedirects.length > 0) await em.nativeDelete(ProductUrlRedirect, { productId: id });
         const formerSlugs = await dropFormerProductSlugs(em, id);
         product.deletedAt = new Date();
         // Issue #693 — the variants are deleted with their product, at the same instant, so
         // their SKUs are freed with the product's: uniqueness holds among live rows only.
         await em.nativeUpdate(ProductVariant, { parentProductId: id, deletedAt: null }, { deletedAt: product.deletedAt });
         await em.flush();
+        // Feature 163 (FR-072) — a deleted product's old URL keys stop redirecting. Issue #3532 — its
+        // keys on sales channels are free for another product; the Global key stays taken. After the
+        // flush: a key write that holds the product's row has committed what it wrote by then.
+        const urlRedirects = (await em.find(ProductUrlRedirect, { productId: id })).map((row) => ({
+          id: row.id,
+          languageCode: row.languageCode ?? null,
+          key: row.key,
+        }));
+        if (urlRedirects.length > 0) await em.nativeDelete(ProductUrlRedirect, { productId: id });
+        const urlKeys = (await em.find(ProductUrlKey, { productId: id })).map((row) => ({
+          channelId: row.salesChannelId,
+          languageCode: row.languageCode ?? null,
+          key: row.key,
+        }));
+        if (urlKeys.length > 0) await em.nativeDelete(ProductUrlKey, { productId: id });
         return {
-          result: { id: product.id, formerUrlKeys: [...new Set([...urlRedirects.map((row) => row.key), ...formerSlugs])] },
-          before: { ...stateBefore, urlRedirects },
+          result: { id: product.id, formerUrlKeys: [...new Set([...urlRedirects, ...urlKeys].map((row) => row.key).concat(formerSlugs))] },
+          before: { ...stateBefore, urlRedirects, urlKeys },
           after: {
             ...stateBefore,
             deletedAt: product.deletedAt?.toISOString() ?? null,
@@ -2923,6 +2936,7 @@ export class CatalogAdminService {
     req: UpdateVariantRequest,
     caller?: CallerOptions,
   ): Promise<ProductVariant> {
+    let changed = false;
     return this.#runCommand<ProductVariant>({
       action: 'product_variant.update',
       objectType: 'product_variant',
@@ -2943,24 +2957,20 @@ export class CatalogAdminService {
             `Variant ${variantId} not found under Product ${parentProductId}.`,
           );
         }
-        const before = {
-          sku: v.sku,
-          variantAttributeValues: { ...v.variantAttributeValues },
-          stockLevel: v.stockLevel,
-        };
+        const state = () => ({ sku: v.sku, variantAttributeValues: { ...v.variantAttributeValues }, stockLevel: v.stockLevel });
+        const before = state();
         if (req.variantAttributeValues !== undefined) {
           v.variantAttributeValues = req.variantAttributeValues;
         }
         if (req.stockLevel !== undefined) {
           v.stockLevel = req.stockLevel;
         }
-        return {
-          result: v,
-          before,
-          after: { sku: v.sku, stockLevel: v.stockLevel },
-        };
+        const after = state();
+        changed = !sameValue(before, after);
+        // As on a product: a write that changed nothing records no entry and announces nothing.
+        return changed ? { result: v, before, after } : { result: v, skipAudit: true };
       },
-      event: () => variantsChanged(parentProductId),
+      event: () => (changed ? variantsChanged(parentProductId) : undefined),
     }, caller);
   }
 

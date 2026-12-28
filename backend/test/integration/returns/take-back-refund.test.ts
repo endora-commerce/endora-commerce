@@ -4,6 +4,7 @@ import type {
   ClosedCaseRefund,
   CreditTopupPort,
   PaymentRefundInput,
+  PaymentRefundPort,
   PaymentRefundResult,
   ReceivePaymentPort,
   SettlementPrefill,
@@ -174,7 +175,7 @@ describe('returns — a started settlement taken back (#3342)', () => {
     const partly = await started();
     await report(partly.paymentId, 40);
     expect(refusal(await state(partly.id))).toBe('RETURN_REFUND_STATEMENT_REFUSED partly_reported');
-    expect(refusal(await state(partly.id, { ...NOT_MADE, reportedSeen: true }))).toBe('RETURN_REFUND_STATEMENT_REFUSED partly_reported');
+    expect(refusal(await state(partly.id, { ...NOT_MADE, reportedSeen: 40 }))).toBe('RETURN_REFUND_STATEMENT_REFUSED partly_reported');
     expect(refusal(await state(partly.id, { outcome: 'made', reference: 're_1', date: TODAY, reason: REASON }))).toBe(
       'RETURN_REFUND_STATEMENT_REFUSED case_open',
     );
@@ -195,6 +196,41 @@ describe('returns — a started settlement taken back (#3342)', () => {
     const res = await state(id);
     expect(res.statusCode, res.body).toBe(200);
     expect(await caseRow(id)).toMatchObject({ started: false });
+    expect(await read(id)).toMatchObject({ outcome: 'not_made', open: true, statement: { by: expect.any(String), reason: REASON } });
+    expect(await audited(id)).toEqual(['payment.refund_stated_not_made', 'return.settlement_decision_dropped']);
+  });
+
+  it('is refused when the provider reports the refund between the check and the write, one stated before included', async () => {
+    const port = h.container.resolve<PaymentRefundPort>('paymentRefundPort');
+    for (const stated of [false, true]) {
+      const { id, paymentId } = await started();
+      if (stated) expect(await system(() => port.stateNotMade(id))).toBe(true);
+      const before = [await recordOf(id), await audited(id)];
+      const command = port.stateNotMadeCommand.bind(port);
+      vi.spyOn(port, 'stateNotMadeCommand').mockImplementationOnce(async (...args) => {
+        const made = await command(...args);
+        await report(paymentId, 40);
+        return made;
+      });
+      expect(refusal(await state(id))).toBe('RETURN_REFUND_STATEMENT_REFUSED partly_reported');
+      expect(await caseRow(id)).toMatchObject({ started: true });
+      expect([await recordOf(id), await audited(id)]).toEqual(before);
+    }
+  });
+
+  it('is refused while payments is off, and changes nothing', async () => {
+    const { id } = await started();
+    for (const axis of ['deactivated', 'platform-unavailable'] as const) {
+      await withModuleOff('payments', axis, async () => {
+        const res = await state(id);
+        expect(res.statusCode, res.body).toBe(503);
+        expect((res.json() as { error: { details: unknown } }).error.details).toEqual({ module: 'payments' });
+      });
+    }
+    expect(await caseRow(id)).toMatchObject({ started: true });
+    expect(await recordOf(id)).toMatchObject({ state: 'pending', result: null });
+    expect(await audited(id)).toEqual([]);
+    expect((await state(id)).statusCode).toBe(200);
   });
 
   describe('of an order owed on a credit limit', () => {
@@ -307,6 +343,15 @@ describe('returns — a started settlement taken back (#3342)', () => {
       expect(await read(id)).toMatchObject(late);
       expect([await recordOf(id), await audited(id)]).toEqual(before);
 
+      const plain = await asRefund();
+      expect(plain.statusCode, plain.body).toBe(409);
+      expect((plain.json() as { error: unknown }).error).toMatchObject({
+        code: 'RETURN_REFUND_STATEMENT_REFUSED',
+        details: { code: 'reported_after_statement', amount: '100.00', reported: '100.00', currency: 'PLN' },
+      });
+      expect(await caseRow(id)).toMatchObject({ status: 'received', started: false });
+      expect([await recordOf(id), await audited(id)]).toEqual(before);
+      expect(calls).toHaveLength(0);
       expect(refusal(await asRefund({ refundNotMade: true }))).toBe('RETURN_REFUND_STATEMENT_REFUSED partly_reported');
       const made = await asRefund({ refundMade: { reference: 're_late', date: TODAY } });
       expect(made.statusCode, made.body).toBe(200);
@@ -314,6 +359,82 @@ describe('returns — a started settlement taken back (#3342)', () => {
       expect(await recordOf(id)).toMatchObject({ state: 'issued', result: { externalReference: 're_late' } });
       expect(await audited(id)).toContain('payment.refund_stated_not_made');
       expect(await audited(id)).toContain('payment.refund_stated_made');
+    });
+
+    it('refuses another resolution too, and one started again before the report', async () => {
+      const { id, itemId, paymentId } = await started();
+      expect((await state(id)).statusCode).toBe(200);
+      await report(paymentId, 100);
+      const other = await admin('POST', `${id}/settlement`, {
+        resolutionType: 'replacement',
+        lines: [{ returnCaseItemId: itemId, approvedRefundAmount: 0 }],
+      });
+      expect(other.statusCode, other.body).toBe(409);
+      expect(await caseRow(id)).toMatchObject({ status: 'received', started: false });
+
+      const again = await started();
+      await system(() => h.container.resolve<PaymentRefundPort>('paymentRefundPort').stateNotMade(again.id));
+      await report(again.paymentId, 100);
+      expect(refusal(await again.asRefund())).toBe('RETURN_REFUND_STATEMENT_REFUSED reported_after_statement');
+      expect((await again.asRefund({ refundMade: { reference: 're_late', date: TODAY } })).statusCode).toBe(200);
+      expect(calls).toHaveLength(0);
+    });
+
+    it('asks no gateway either when the report comes after the settlement looked', async () => {
+      const { id, paymentId } = await started();
+      expect((await state(id)).statusCode).toBe(200);
+      await report(paymentId, 100);
+      const { order_id: orderId } = (await sql('select order_id from payment_refund_records where idempotency_key = ?', [id]))[0]!;
+      const answered = await system(() =>
+        h.container.resolve<PaymentRefundPort>('paymentRefundPort').refund({ orderId: orderId as string, amount: 100, currency: 'PLN', idempotencyKey: id }),
+      );
+      expect(answered).toMatchObject({ state: 'failed' });
+      expect(answered).not.toHaveProperty('nothingMoved');
+      expect(calls).toHaveLength(0);
+      expect(await read(id)).toMatchObject({ outcome: 'unconfirmed', reportedAfterStatement: true });
+    });
+
+    it('belongs to the other unconfirmed refund of the payment once somebody states that one', async () => {
+      const { id, paymentId } = await started();
+      expect((await state(id)).statusCode).toBe(200);
+      const other = randomUUID();
+      await sql(
+        `insert into payment_refund_records (id, payment_id, order_id, idempotency_key, amount, currency, state, result, reported_elsewhere, created_at, updated_at)
+         select gen_random_uuid(), payment_id, order_id, ?, '50.00', currency, 'pending', null, '0.00', now(), now() from payment_refund_records where idempotency_key = ?`,
+        [other, id],
+      );
+      await report(paymentId, 50);
+      expect(await read(id)).toMatchObject({ outcome: 'unconfirmed', reportedAfterStatement: true, reported: 50 });
+      await system(() => h.container.resolve<PaymentRefundPort>('paymentRefundPort').stateMade(other, { externalReference: 're_b', refundedOn: TODAY }));
+      expect(await read(id)).toMatchObject({ outcome: 'not_made', reported: 0 });
+    });
+
+    it('is judged with as many reads for 20 refunds of the payment as for one', async () => {
+      const { id, paymentId } = await started();
+      expect((await state(id)).statusCode).toBe(200);
+      const { order_id: orderId } = (await sql('select order_id from payment_refund_records where idempotency_key = ?', [id]))[0]!;
+      const statements = async (): Promise<number> => {
+        const execute = vi.spyOn(Object.getPrototypeOf(h.em().getConnection()) as { execute: () => Promise<unknown> }, 'execute');
+        await expect(
+          system(() =>
+            h.container
+              .resolve<PaymentRefundPort>('paymentRefundPort')
+              .refund({ orderId: orderId as string, amount: 500, currency: 'PLN', idempotencyKey: randomUUID() }),
+          ),
+        ).rejects.toMatchObject({ code: 'PAYMENT_REFUND_EXCEEDS_REMAINING' });
+        const count = execute.mock.calls.length;
+        execute.mockRestore();
+        return count;
+      };
+      const one = await statements();
+      expect(one).toBeGreaterThan(0);
+      await sql(
+        `insert into payment_refund_records (id, payment_id, order_id, idempotency_key, amount, currency, state, result, reported_elsewhere, created_at, updated_at)
+         select gen_random_uuid(), ?, ?, gen_random_uuid(), '1.00', 'PLN', 'failed',
+                '{"state":"failed","nothingMoved":true,"providerDetails":{"reportedWhenStated":"0.00"}}', '0.00', now(), now() from generate_series(1, 19)`,
+        [paymentId, orderId],
+      );
+      expect(await statements()).toBe(one);
     });
 
     it('warns for good on a case settled another way at once, and no statement clears it', async () => {
@@ -329,7 +450,7 @@ describe('returns — a started settlement taken back (#3342)', () => {
       const late = await read(id);
       expect(late).toMatchObject({ outcome: 'unconfirmed', reportedAfterStatement: true, amount: 100, reported: 100 });
       expect(late).not.toHaveProperty('open');
-      for (const body of [NOT_MADE, { ...NOT_MADE, reportedSeen: true }, { outcome: 'made', reference: 're_1', date: TODAY, reason: REASON }]) {
+      for (const body of [NOT_MADE, { ...NOT_MADE, reportedSeen: 100 }, { outcome: 'made', reference: 're_1', date: TODAY, reason: REASON }]) {
         expect((await state(id, body)).statusCode).toBe(409);
       }
       await report(paymentId, 100);

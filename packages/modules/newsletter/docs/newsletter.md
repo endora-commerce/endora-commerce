@@ -25,9 +25,9 @@ it never collides with an external ESP (MailerLite, GetResponse, …).
   (unsubscribe / bounce / complaint), keyed by email, survives deletion and
   overrides all targeting.
 - **Opt-in** — per Sales Channel via Settings `newsletter.opt_in_mode`
-  (`single` | `double`). Double opt-in issues a signed, TTL-bounded confirmation
-  link; unconfirmed `pending` subscribers expire after
-  `newsletter.confirm_ttl_hours`.
+  (`single` | `double`). Double opt-in issues a signed confirmation link that
+  expires after `newsletter.confirm_ttl_hours`; the subscriber remains pending
+  when the link expires.
 - **Tags & custom fields** — operator-defined; tags drive campaign targeting and
   automation triggers, custom fields enrich subscribers (set via API, Admin UI,
   or signup) and feed automation criteria. A custom-field value is stored only
@@ -55,6 +55,37 @@ it never collides with an external ESP (MailerLite, GetResponse, …).
   checks the recipient again: one who left the newsletter in the meantime, or whose
   address was suppressed, is sent nothing and counts as **Skipped**, which is no
   failure.
+- **Consent and the sales channel** — a marketing consent is given in one sales
+  channel, so a campaign never goes to a subscriber who gave it only in others,
+  whatever the audience and the filters say. What counts is the campaign's sales
+  channel, or the default one when it has none. A subscriber with no marketing
+  consent recorded, or with one whose sales channel is not known, gets the campaign
+  unless the channel filter is on. For a campaign limited to the consents of its
+  sales channel, a deleted channel counts as another one: whoever gave their consent
+  only there does not get it until they sign up again.
+- **Audience filters** — two switches in the campaign editor narrow any audience,
+  a manual group too. Both are off unless you switch them on.
+  - **By sales channel** — only subscribers with an active marketing consent given
+    in the campaign's sales channel. It goes by what was recorded with the
+    consent: unbinding or switching the consent off later changes nothing, and a
+    subscriber an operator entered counts only when the operator named the
+    channel and a marketing consent.
+  - **By language** — only subscribers whose own language is the campaign's.
+
+  A subscriber without that record is left out. The sales channel of a consent and
+  the language are recorded since 0.118.0, and older subscribers do not have them;
+  an imported one, or one from before consents were kept, may have no marketing
+  consent at all. The editor shows, as you choose, how many subscribers the
+  campaign reaches and how many are left out, each counted once: with a consent
+  only in another sales channel (with the filters off too), with one whose channel
+  is not known, with no marketing consent recorded, and with no known language.
+  A campaign whose filters nobody passes cannot be sent or scheduled, and one that is
+  scheduled cannot be changed so that nobody would. The same holds for
+  one filtered by a channel that was deleted or is switched off; when that happens
+  after it was scheduled, nothing is sent, the campaign ends **Failed**, and its
+  page says why. When nobody passes any more at its time, it ends **Sent** without an
+  e-mail, and its page says so. Right before each e-mail the consent and the filters are asked
+  again.
 - **Automation** — a linear `send` / `wait N days` sequence triggered by
   all/tag/tag-list. Send steps use the same email Page Builder. The step model
   is designed to extend to conditional branching later without rework. An
@@ -66,6 +97,32 @@ it never collides with an external ESP (MailerLite, GetResponse, …).
   - `tag` / `tag_list` — when an active subscriber carries one of the
     trigger's tags (any of them): on becoming active with the tag already
     set, or when a later sign-up adds the tag.
+
+  The **sales channel** in the *Trigger* card is the one the automation writes for:
+  its e-mails carry that channel's branding, and a subscriber whose active
+  marketing consents were all given in other sales channels neither enters it nor
+  gets another e-mail from it. A new automation starts with the default channel; a
+  shop with one channel has nothing to choose. The consent is asked for again right
+  before each e-mail, and when it no longer allows it, the subscriber's run ends. A
+  subscriber with no marketing consent recorded, or with one whose sales channel
+  is not known, is written to. The filters of a campaign do not exist here: the
+  language of a subscriber is not asked for.
+
+  An automation made before 0.118.0, or through the API, can have no sales channel.
+  In a shop with more than one active channel the list and the builder then ask you
+  to choose one. Until you do, it writes only to the subscribers of the default
+  channel, and holds the next e-mail to those who consented in other ones. To choose, pause
+  the automation, save it with its sales channel and activate it: the subscribers
+  whose consent fits go on, and the run of the others ends. An e-mail held for seven
+  days is not sent any more, as any other that late, and the run counts as
+  *Ended, step too late*.
+
+  An active subscriber who signs up in the automation's sales channel later, having
+  consented only in others so far, newly matches it then: `all` enrols them, and
+  `tag` / `tag_list` when they carry one of the tags. So a shop with a welcome
+  automation per channel welcomes them in each. Nobody who was in the automation
+  before enters it again this way, whatever its re-entry policy, and a consent an
+  operator enters starts nothing by itself.
 
   Activating an automation does **not** enrol subscribers who already match
   it; only matches from then on are enrolled. Re-submitting the sign-up form
@@ -109,7 +166,7 @@ it never collides with an external ESP (MailerLite, GetResponse, …).
   subscriber, and under **Once per subscriber** they do not enter again. The time
   of a pause does not count. *Subscribers in this automation* on the automation's
   page counts the runs that wait, were completed, ended because the subscriber
-  left the newsletter, or ended this way. Beside *Activate* of a paused automation
+  may not be written to any more, or ended this way. Beside *Activate* of a paused automation
   stands the number of subscribers who get their next message at once.
 
   Every step has an `id`, so the steps of a paused automation can be changed
@@ -138,6 +195,10 @@ it never collides with an external ESP (MailerLite, GetResponse, …).
   line with one at its end, in Polish when the campaign or automation is in
   Polish, otherwise in English. The preview shows it. The page the link opens
   is in the language of the email, when the subscriber's channel has it.
+- **Unsubscribe button of the mail program** — every campaign and automation email
+  carries `List-Unsubscribe` and `List-Unsubscribe-Post`, so a mail program can offer
+  its own button that unsubscribes with one click (RFC 8058). See
+  [One-click unsubscribe](#one-click-unsubscribe).
 - **Variables** — newsletter catalogue includes `subscriber.email`,
   `customFields.*`, `unsubscribeUrl`, `channel.id`, plus branding
   keys; the admin **Insert variable** picker works on subject and content.
@@ -241,6 +302,31 @@ confirmation then writes them, the records with the time, the text and the sourc
 of the signup, and *Latest consent* with that same time. A signup whose link
 nobody follows leaves no consent record.
 
+### The sales channel and the language {#consent-channel-and-language}
+
+Each consent record names the **sales channel** it was given in: the one whose
+consents the signup was asked for. A consent is given per channel, so the same
+text given in another channel is a record of its own and does not replace the
+first.
+
+The subscriber has a **language**: that of the page they signed up on, when the
+sales channel has it. A public form sets it when none is known. It changes a
+known one only once the link in the confirmation e-mail is followed, so under
+single opt-in, which has no such link, it never does. A signed-in
+customer's own signup changes it, under double opt-in from the confirmation. It is not the language on a consent
+record, which is that of the text shown and can be the default one.
+
+Neither is guessed. *Not recorded* and *Not known* on the subscriber's page mean:
+
+- the consent or the subscription is older than the version that began to keep
+  them;
+- an operator added the subscriber without naming the channel (`salesChannelId`)
+  or the language (`language`);
+- the page's language is not one of the sales channel's.
+
+A later signup fills them in. The channel a subscriber first signed up through is
+not taken for the channel of a consent.
+
 ### Double opt-in for an address already known {#double-opt-in-known-address}
 
 Under double opt-in a public form (the storefront's, the Page Builder block, the
@@ -251,7 +337,7 @@ goes out after the answer. What the link then does depends on the address:
 | --- | --- | --- |
 | is new, or has not confirmed yet | it is `pending`, without tags and consents of the signup, and gets no campaign | it becomes `active`, with the tags, custom fields and consents of the signup |
 | unsubscribed before | it is `pending` and gets no campaign | the same, and it is taken off the suppression list |
-| is subscribed | nothing changes: it keeps its status, tags and consents | the tags and custom fields of the signup are added, and each consent whose text differs from the one last given is recorded |
+| is subscribed | nothing changes: it keeps its status, tags and consents | the tags and custom fields of the signup are added, and each consent whose text differs from the one last given in that sales channel is recorded |
 
 An unsubscribe ends the earlier confirmation, so the address is asked again. The
 consent records of the earlier subscription stay, marked as withdrawn, and the
@@ -277,6 +363,13 @@ limit. An e-mail the server refuses for good (an SMTP status of 5xx) is not trie
 again. It sends nothing for a signup that was confirmed, ended or replaced in the
 meantime. A buyer who still does not get the e-mail signs up again. Without Redis
 the e-mail is tried once, by the API.
+
+The daily maintenance pass removes confirmation-send timestamps aged 24 hours
+or more. The exact link expiry is recorded when the confirmation is queued, even
+if its e-mail is never delivered. Maintenance clears a signup proposal only
+after that expiry. A pending subscriber stays pending and keeps the same signup
+ID, marked expired so an old link cannot activate it; a new signup gets a new
+ID. Proposals without a stored expiry are left untouched.
 
 An address an operator adds through `POST /api/v1/admin/newsletter/subscribers`
 needs no second confirmation when it was confirmed once.
@@ -321,7 +414,10 @@ A subscriber an operator adds (the admin screen or
 `POST /api/v1/admin/newsletter/subscribers`) is not held to the required
 consents: the operator vouches for a consent obtained elsewhere. The codes sent
 in `consents` are recorded with source *Admin* (when `source` is `admin`) or
-*API*, in the platform's default language.
+*API*, in the platform's default language and for the channel in
+`salesChannelId`. `language` sets the subscriber's language, also of a subscriber
+who exists already. A sales channel or a language the platform does not have is
+refused with `422`.
 
 Making a consent required applies to new signups only: subscribers who never
 gave it stay subscribed and keep receiving campaigns. To find them, filter the
@@ -351,8 +447,9 @@ The **Missing consent** filter lists the subscribers with no record of the
 chosen consent that is still in force (never given, or withdrawn). The CSV
 export applies the same filter and, after its eight columns of before, adds a
 `consents` column: a JSON list of the subscriber's records, newest first, each
-with `code`, `type`, `language`, `grantedAt` and `withdrawnAt` — without the
-text, which is on the detail page.
+with `code`, `type`, `language`, `salesChannelId`, `grantedAt` and `withdrawnAt` —
+without the text, which is on the detail page. The last column, `language`, is the
+subscriber's.
 
 A sales representative sees a subscriber's records only through a subscriber
 of an Organization they serve, like the subscriber itself.
@@ -365,6 +462,11 @@ withdrawn, at the time of the unsubscribe. The records stay, as the history of
 what was given and when it was taken back. Unsubscribing again changes nothing.
 A bounce, a complaint and a deactivation are not unsubscribes and withdraw
 nothing.
+
+There is one subscription for an address, whatever the number of sales channels.
+**An unsubscribe therefore ends all of it:** the consents given in every channel
+are withdrawn and no newsletter e-mail is sent any more, also when the link was
+in an e-mail of one channel. A consent of one channel alone cannot be withdrawn.
 
 Deleting a subscriber deletes its consent records with it; the address stays on
 the suppression list, so it is not e-mailed again. When a customer account is
@@ -430,6 +532,14 @@ Dispatch is queue-backed on Redis/BullMQ:
   NOTHING`), then enqueues a send job for each recipient who still waits. A
   plan that was interrupted and runs again also queues those it had claimed
   before; a record has at most one such job (`send-<record id>`).
+  A campaign keeps the id of its job (`dispatch_job_id`), and only that job sends it, while
+  the campaign is scheduled or being sent. So a cancelled campaign is not sent, and one
+  scheduled again goes out once, at the new time. Every ten minutes a repeatable job
+  queues the campaigns again whose job was lost, or failed for the last time before every
+  recipient was queued, and those with recipients who still wait while no send job stands
+  for them. Nobody gets a second e-mail. One that is more than 24 hours late by then is not sent any more:
+  who still waits is marked failed, the campaign ends as *failed* or *partially_failed*,
+  and the log names it.
 - `newsletter.send` — renders + dispatches one recipient, throttled by the
   send-worker rate limiter (`newsletter.rate_limit_per_second`). One run at a
   time has a send record (`claim_token`, `claimed_until`: 15 minutes), only that
@@ -511,6 +621,14 @@ an open that may not be one.
 - `newsletter:write` — manage subscribers, campaigns, automations, blocks,
   consents and the sending provider.
 
+A role with `newsletter:read` and not `newsletter:write` opens campaigns,
+automations and e-mail blocks read-only. The screen says so, the e-mail canvas
+opens read-only (its preview still works) and the fields cannot be changed.
+Save, Send, Activate, Pause, the provider's test message, New and Delete are not
+offered, and leaving asks nothing about unsaved changes. A saved campaign still
+links to its statistics. The e-mail blocks list offers *View* in place of
+*Edit* and *Delete*; it opens the block read-only, with *Back* to the list.
+
 ## Refusals
 
 The admin API refuses a write the current state does not allow with an error
@@ -521,6 +639,9 @@ sentence names travel in `details`:
 | --- | --- | --- | --- |
 | `NEWSLETTER_CAMPAIGN_NOT_EDITABLE` | 422 | Editing a campaign that is not a draft or scheduled | `campaignId`, `status` |
 | `NEWSLETTER_CAMPAIGN_NOT_CANCELLABLE` | 422 | Cancelling a campaign that is not a draft or scheduled | `campaignId`, `status` |
+| `NEWSLETTER_CAMPAIGN_NOT_SENDABLE` | 422 | Sending or scheduling a campaign that is not a draft or scheduled | `campaignId`, `status` |
+| `NEWSLETTER_CAMPAIGN_CHANNEL_UNAVAILABLE` | 422 | Sending or scheduling a campaign filtered by a sales channel that was deleted or is switched off | `campaignId`, `salesChannelId` |
+| `NEWSLETTER_CAMPAIGN_AUDIENCE_EMPTY` | 422 | Sending or scheduling a campaign whose filters no active subscriber passes | `campaignId` |
 | `NEWSLETTER_PROVIDER_NOT_CONFIGURED` | 422 | Sending a campaign on a production instance while no usable e-mail credential is chosen (see *Provider*) | — |
 | `NEWSLETTER_AUTOMATION_ACTIVE` | 422 | Editing an active automation; pause it first | `automationId`, `status` |
 | `NEWSLETTER_CUSTOM_FIELD_KEY_TAKEN` | 409 | Creating a custom field whose key exists | `key` |
@@ -560,6 +681,33 @@ the page in the shop of the subscriber's sales channel: its **Storefront URL**, 
 that subscriber has been deleted, `POST /api/v1/newsletter/unsubscribe` answers
 `ok: false`, and the page says that the link is no longer valid and points to the one in
 the latest e-mail. The answer is the same whether or not the address signed up again.
+
+**An unsubscribe link does not expire**, however old the e-mail is. It also ends a
+subscription that the same address took up again after the e-mail was sent. The links are signed
+with `NEWSLETTER_TOKEN_SECRET`: after that key is changed, the links in e-mails sent before
+end nothing.
+
+### One-click unsubscribe
+
+The button of a mail program sends a `POST` to the address of the unsubscribe link, with
+the token in the query string (`/api/v1/newsletter/unsubscribe?token=…`) and the form body
+of RFC 8058. It needs no session, works on a channel closed to visitors too, and ends the
+same subscription as the page behind the link. The answer is an empty `200`, also for a
+repeated click and for any link that ends nothing: one that is not known, or whose
+subscriber was deleted. Opening the address with `GET`
+changes nothing: it leads to the page.
+
+- **The e-mail has to be signed.** Mail programs show the button only for a message with a
+  DKIM signature that covers both headers. The mail service you send through signs it;
+  check there that `List-Unsubscribe` and `List-Unsubscribe-Post` are among the signed
+  headers.
+- **The API address has to start with `https`** (`PUBLIC_API_BASE_URL`). Otherwise the
+  e-mail carries `List-Unsubscribe` alone, as the RFC asks.
+- **Many clicks at once.** A mail provider sends the clicks of all its users from a few
+  addresses, so this route has its own limit of 6000 requests a minute for one address.
+- **While the module is off** the address answers `503 MODULE_DISABLED` with `Retry-After`,
+  so the mail program does not report an unsubscribe that did not happen. No newsletter is
+  sent in that time, and the link works again once the module is on.
 
 **Consents on every signup.** Every first-party signup shows the consents of
 the *Consents* screen that apply to the page's sales channel, with their text in
@@ -694,9 +842,11 @@ may see, so an entry names the subscriber by id and holds no e-mail address and
 no free text: the status, the source, a suppression's reason code, and whether an
 unsubscribe gave a reason (`hasReason`). For consents it holds codes and counts
 only: a subscribe or resubscribe adds the consent source and the granted codes
-(`consentSource`, `consentCodes`), an unsubscribe the number of records it
+(`consentSource`, `consentCodes`), the sales channel they were recorded for
+(`consentSalesChannelId`) and, when the subscriber's language changed, the new and
+the earlier language code (`language`, `previousLanguage`), an unsubscribe the number of records it
 withdrew (`withdrawnConsentCount`), a delete the number of records deleted with
-the subscriber (`consentRecordCount`) — never a consent's text or language.
+the subscriber (`consentRecordCount`) — never a consent's text or its language.
 A form's signup under double opt-in is marked `awaitingConfirmation`: its codes
 are what was asked, and its confirmation names the codes that were recorded.
 Linking a subscriber to a customer account is `newsletter_subscriber.link_account`;
@@ -746,7 +896,7 @@ e-mail content.
 | Tag | `newsletter_tag.create`, `.update`, `.delete` | the code |
 | Custom field | `newsletter_custom_field.create`, `.update`, `.delete` | the key and the type |
 | E-mail block | `newsletter_email_block.create`, `.update`, `.delete` | the code, the active and system flags, the version |
-| Campaign | `newsletter_campaign.create`, `.update`, `.send`, `.cancel` | the status, the target type and tag ids, the sales channel id, the language, whether tracking is on, the scheduled time, the version |
+| Campaign | `newsletter_campaign.create`, `.update`, `.send`, `.cancel` | the status, the target type and tag ids, the sales channel id, the language, whether each audience filter is on, whether tracking is on, the scheduled time, the version |
 | Campaign group | `newsletter_campaign.set_group` | the number of members before and after |
 | Automation | `newsletter_automation.create`, `.update`, `.activate`, `.pause` | the status, the trigger type and tag ids, the sales channel id, the language, the re-entry policy, the number of steps, the version |
 
@@ -754,7 +904,7 @@ e-mail content.
 queue, to go now or at its scheduled time. Entries recorded before this change
 keep what they were written with, which may include a name or a label.
 
-## Hookable actions
+## Hookable actions {#hookable-actions}
 
 Another module, such as a deployment's overlay module or an installed package,
 can take part in a subscription through a command hook. A typical use is giving
@@ -799,6 +949,26 @@ practice:
 
 No caller passes extension input (`extensions`) to these writes yet. Unsubscribing,
 bounce and complaint suppression, deactivation and deletion are not hookable.
+
+## Events {#events}
+
+After a write has committed, the module emits an event on the platform's event
+bus. The names are in `NEWSLETTER_EVENTS` from `@endora-commerce/contracts`:
+
+| Event | Emitted when | Payload |
+| --- | --- | --- |
+| `newsletter.subscribed.v1` | An address signs up, for the first time or again. Under double opt-in a new address is announced here with the status `pending`; a signup by an address that is subscribed already is announced when its link is followed | `subscriberId`, `email`, `status` |
+| `newsletter.subscriber_confirmed.v1` | A `pending` subscriber follows the double opt-in link and becomes `active`. A link opened again, or one of a signup that no longer waits, emits nothing | `subscriberId`, `email`, `salesChannelId` (`null` when the subscriber has none) |
+| `newsletter.unsubscribed.v1` | A subscriber unsubscribes | `subscriberId`, `email`, `reason` (or `null`) |
+
+To react to everybody who is now subscribed, listen for `subscribed` with the
+`status` `active` **and** for `subscriber_confirmed`. An active subscriber who
+signs up again is announced by `subscribed` again, so the handler must accept
+the same subscriber more than once.
+
+The events are delivered within the process and are not kept: one is lost when
+the process stops at that moment. For work that must not be lost, use the
+`afterCommit` phase of a [hookable action](#hookable-actions).
 
 ## Schema
 

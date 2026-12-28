@@ -210,6 +210,12 @@ Zmiana dowolnego ustawienia `blog.*` czyści wspólną pamięć podręczną usta
 potem emituje zdarzenie `EventBus`, które czyści pamięć podręczną storefrontu (zobacz *Strategia
 pamięci podręcznej* niżej).
 
+Sklep odczytuje numer strony na stronie głównej bloga, w kategorii i w tagu tak samo, jak w kategorii
+produktów. Strona 1 to własny adres listy: `?page=1`, puste `page` i `?page=007` dają jedno
+przekierowanie `308` na adres bez numeru albo ze zwykłym numerem, z zachowaniem reszty zapytania.
+Wartość `page`, która nie jest liczbą, jest zerem albo jest podana dwa razy, daje `404`, tak jak strona
+poza ostatnią.
+
 ### Adres bloga
 
 Zapis `blog.url_prefix` ocenia sam blog, przez walidatory zapisu modułu ustawień — tak samo na

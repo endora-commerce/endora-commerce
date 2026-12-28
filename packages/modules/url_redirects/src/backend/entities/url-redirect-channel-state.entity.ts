@@ -2,6 +2,9 @@ import { OptionalProps } from '@mikro-orm/core';
 import { Entity, PrimaryKey, Property } from '@mikro-orm/decorators/legacy';
 import { GlobalEntity } from '@endora-commerce/platform/tenancy';
 
+/** The hashes of a channel that has a state row and has never compiled. */
+export const NEVER_COMPILED_HASH = '0'.repeat(64);
+
 /**
  * One sales channel's last compile (`specs/213-url-redirects/data-model.md` §2): the public map's
  * revision and hash, the lazy set's hash, counts and warnings. A derived artefact, rebuilt from the
@@ -27,6 +30,10 @@ export class UrlRedirectChannelState {
 
   @Property({ type: 'datetime' })
   compiledAt!: Date;
+
+  /** Since when the compile fails for good (T150); `null` once one succeeds. */
+  @Property({ type: 'datetime', nullable: true })
+  failedSince?: Date | null;
 
   @Property({ type: 'integer' })
   ruleCount: number = 0;

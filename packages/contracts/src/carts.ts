@@ -317,6 +317,19 @@ const couponDroppedThisReadSchema = z
   .nullable();
 
 /**
+ * Why a cart that awaits approval is back with its approver: the system took
+ * its coupon off after the approval, because it no longer counts, and the
+ * amount to pay rose. `null` for a cart the buyer sent or changed.
+ */
+export const cartApprovalReturnSchema = z.object({
+  cause: z.literal('coupon_dropped'),
+  code: z.string(),
+  reason: couponDropReasonSchema,
+  returnedAt: isoDateTimeSchema,
+});
+export type CartApprovalReturn = z.infer<typeof cartApprovalReturnSchema>;
+
+/**
  * Issue #650 — the rejection of the buyer's previous basket on this channel.
  *
  * A rejection closes the basket it rejects (`status = 'rejected'`), so the
@@ -430,6 +443,8 @@ export const cartFullPayloadSchema = z.object({
    * without the key parses as `null`.
    */
   previousOrganization: cartPreviousOrganizationSchema.nullable().default(null),
+  /** See {@link cartApprovalReturnSchema}. Additive: a reply without the key parses as `null`. */
+  approvalReturn: cartApprovalReturnSchema.nullable().default(null),
   /**
    * Issue #436 — see {@link cartVatSchema}. Answered by `GET /api/v1/cart`;
    * `null` on the empty basket, on the line-mutation replies and when the read
@@ -727,6 +742,8 @@ export const orgCartDetailViewSchema = orgCartSummarySchema.extend({
   approvedAt: isoDateTimeSchema.nullable(),
   rejectedAt: isoDateTimeSchema.nullable(),
   rejectedReason: z.string().nullable(),
+  /** See {@link cartApprovalReturnSchema}. Additive: a reply without the key parses as `null`. */
+  approvalReturn: cartApprovalReturnSchema.nullable().default(null),
   items: z.array(orgCartDetailLineSchema),
 });
 export type OrgCartDetailView = z.infer<typeof orgCartDetailViewSchema>;
@@ -1182,6 +1199,21 @@ export type CartBatchLineOutcome =
  * (`addItems` with `workingBasket`) and leaves the active one alone; one that
  * means to re-seed the active basket calls `replaceItemsForCustomer`, which
  * keeps it active.
+ *
+ * **Who may call it** (issue #2389). The port refuses no caller: it cannot
+ * tell whether an administrator's lines were checked, so the caller is the gate.
+ *
+ * | The caller acts for | What it owes before it writes lines |
+ * | --- | --- |
+ * | a customer, or an administrator impersonating one | nothing: a buyer's lines are not narrowed by an administrator's category |
+ * | an API key, a worker or another system context | nothing: the system scope |
+ * | an administrator without an impersonation | the line check, `AdminProductVisibilityPort.assertLinesInCategory`, with that administrator's scope |
+ *
+ * One exception: the lines of an approved quote (`sourceQuoteRequestId`) were
+ * checked when they were added to the quote and are not checked again. The
+ * callers in this repository, and who checks each, are listed in
+ * `backend/test/unit/orders/placement-port-callers.test.ts`, which fails on a
+ * caller it does not know.
  */
 export interface CartWritePort {
   getOrCreateForCustomer(ctx: CartCustomerContext): Promise<CartRecord>;

@@ -75,7 +75,7 @@ export type OrderPlaceWrite = (em: EntityManager) => Promise<{
  * The placement as one Command (issue #1887; `specs/186-aggregate-ports/`
  * T099): `OrderService.placeOrder` runs it through the Command Bus for every
  * origin, so the order, its lines, the stock allocation, the credit
- * reservation, the promotion usage rows, the payment row, the proforma, the
+ * reservation, the promotion usage rows, the payment row, the
  * cart's completion, the audit entry and the outbox rows commit in **one**
  * transaction — the bus's — or not at all.
  *

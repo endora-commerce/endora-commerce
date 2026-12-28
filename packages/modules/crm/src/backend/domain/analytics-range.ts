@@ -82,3 +82,20 @@ export function analyticsRange(range: { from: string; to: string }, timeZone: st
     end: startOfDay({ year: after.getUTCFullYear(), month: after.getUTCMonth() + 1, day: after.getUTCDate() }, timeZone),
   };
 }
+
+/**
+ * An open-ended range of calendar days in `timeZone`, either bound optional: `start` is the first
+ * instant of `from`, `end` the first instant of the day after `to` (so `to` is included whole).
+ * The list's and the board's `createdFrom` / `createdTo` (`specs/224-crm-stalled-opportunities/`
+ * FR-035): in the reporting time zone, as overdue is, so the two agree around midnight; in `UTC`
+ * exactly what they counted before.
+ */
+export function calendarBounds(range: { from?: string | undefined; to?: string | undefined }, timeZone: string): {
+  start?: Date;
+  end?: Date;
+} {
+  return {
+    ...(range.from !== undefined ? { start: analyticsRange({ from: range.from, to: range.from }, timeZone).start } : {}),
+    ...(range.to !== undefined ? { end: analyticsRange({ from: range.to, to: range.to }, timeZone).end } : {}),
+  };
+}

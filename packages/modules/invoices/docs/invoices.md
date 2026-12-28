@@ -20,7 +20,9 @@ and downloading, `invoices:write` for issuing, regenerating and e-mailing.
 | `GET /api/v1/admin/invoices` | admin (`invoices:read`) | List with `filter[status]`, `filter[kind]`, `filter[orderId]`, `filter[orderNumber]`, `filter[salesChannelId]`, `filter[issuedFrom]` / `filter[issuedTo]`, `filter[totalMin]` / `filter[totalMax]`; default limit 50, capped at 200; newest first, paged by the opaque `pagination.cursor` passed back as `?cursor=` |
 | `GET /api/v1/admin/invoices/:id` | admin (`invoices:read`) | Invoice detail |
 | `GET /api/v1/admin/invoices/:id/pdf` | admin (`invoices:read`) | Download the PDF, rendered on demand |
+| `GET /api/v1/admin/orders/:orderId/invoices/email-on-issue` | admin (`invoices:write`) | Whether issuing a document for the order e-mails it to the customer (`invoices.email.send_on_issue` of the order's sales channel): `{ data: { enabled } }` |
 | `POST /api/v1/admin/orders/:orderId/invoices` | admin (`invoices:write`) | Issue a VAT invoice or a proforma (`kind`, optional `saleDate`, `paymentDueDate`); `201` with the invoice and the e-mail outcome |
+| `GET /api/v1/admin/orders/:orderId/proforma-on-order` | admin (`invoices:read`) | What the seller's data lacks (`missing`: `tax_id`, `company_data`, `bank_account`) when the shop issues proformas by itself and issued none for the order, or `null` |
 | `GET /api/v1/admin/orders/:orderId/deferred-invoice` | admin (`invoices:read`) | The order's automatic VAT invoice that waits for a return (`returnCaseId`, `returnReference`, `since`), with why it was refused once no return is in the way (`refusalCode`), or `null` |
 | `POST /api/v1/admin/invoices/:id/regenerate-pdf` | admin (`invoices:write`) | Re-run the render to surface a template error; stores nothing |
 | `POST /api/v1/admin/invoices/:id/send-email` | admin (`invoices:write`) | (Re)send the invoice e-mail, optionally choosing `mode` (`attachment` / `link`) |
@@ -44,7 +46,8 @@ idempotent and best-effort: a failed automatic attempt is logged and leaves
 manual issuance available. Issuance snapshots the order's lines into
 `invoice_lines`, draws the number and emits `invoice.issued.v1` (a correction
 emits `invoice.corrected.v1`). With `invoices.email.send_on_issue` on (off by
-default) the invoice e-mail goes out, carrying the PDF as an attachment or a
+default) the document's e-mail goes out (`invoice_issued` for an invoice,
+`proforma_issued` for a proforma, templates edited apart), carrying the PDF as an attachment or a
 link to the customer panel (`invoices.email.delivery_mode`, default
 `attachment`). The same setting covers the documents of a return (issue #3284): a correction, once
 it has its number, goes out as *Corrective invoice issued* (`invoice_correction_issued`), and a
@@ -55,8 +58,44 @@ setting too, and goes out when the number arrives. The debit note's e-mail links
 guest's order, or a colleague's return the buyer may not read, it has no link and always carries the PDF. The e-mail is written in the language of the order
 (`orderEmailLanguagePort` of `orders`). For an order paid by a related payer the e-mails about an
 invoice and a corrective invoice also go to the payer's members with *View orders we pay for*, when
-the `related_payers` module is on; a debit note goes to the buyer alone. The PDF is not stored: every download is rendered from the
+the `related_payers` module is on; a debit note goes to the buyer alone. The e-mails that follow this setting leave from a
+queue (issue #3513): `invoices.issued.email` for an invoice and a correction, `returns-notifications` of
+`returns` for a debit note. When the mail server does not answer, the sending is tried again, five times in
+about two and a half minutes, and a restart loses none that is queued. A process that stops between storing
+the document and queuing its e-mail sends none; for a number from the accounting system, the system's next
+report of it makes up for that within seven days of the document's creation. A repeated attempt leaves out
+whoever was already told; only a process that stops right after the mail server took a message sends that one
+twice. The setting is read anew each time. Two are sent at once, without a queue: the e-mail of an
+invoice you issue by hand and one you resend, because the screen says what became of it. The PDF is not stored: every download is rendered from the
 document template (see *PDF templates*).
+
+### The issue date {#the-issue-date}
+
+An invoice, a proforma, a correction and a debit note are dated the day it is in the
+**time zone of the order's sales channel** when they are issued (`sales_channels.time_zone`),
+whatever zone the server runs in. The printed issue date, the sale date when none was given, the
+year and month in the number and the year whose counter gives the number are all that one day. It is
+stored with the document (`issued_on`), so a zone changed later does not change it.
+
+**Change the zone only when no document was issued that day, and not around the turn of a month or a
+year.** The day in the new zone can be the one before: the next document is then dated a day before one
+already issued, and around the new year it takes its number from the year that has just closed. Nothing
+stops this.
+
+- Every sales channel has its own counter. Around midnight on 31 December two channels in different
+  zones are in different years for some hours, and each document takes the year of its own channel.
+- The API answers the day as `issuedOn` (`YYYY-MM-DD`) beside the moment `issuedAt`, and so does
+  `invoiceReadPort`. Read `issuedOn`, or `documentDayOf(document)` from `@endora-commerce/contracts`:
+  the date part of `issuedAt` is the day in UTC, which may be another one.
+- A document issued before 0.118.0 keeps the date it has printed, which is the day in UTC. So does an
+  imported one.
+- A number the accounting system gives follows that system's own clock, so it can name another day or
+  month than the date the document has here.
+- A document is not issued while the zone cannot be read: it would keep a wrong date and number for
+  good. An unset zone is `Europe/Warsaw`.
+- `filter[issuedFrom]` and `filter[issuedTo]` of the invoice list compare this day when they are given
+  as `YYYY-MM-DD`, both days included, and the moment of issue when they are given as a moment.
+  Anything else answers `400`.
 
 ### The languages of an invoice {#the-languages-of-an-invoice}
 
@@ -176,10 +215,42 @@ only what the buyer kept: each order line at its ordered quantity less what the
 order's settled returns took back, a line returned in full left off, the
 delivery and the surcharge less what a consumer's withdrawal refunded of them,
 and the kept goods' share of the discount. It is not refused for an order
-refunded in full. An order has one proforma. The one opened when the order is
-placed lists all its lines, as the invoice does: the goods with their part of the
-discount, and the delivery and the surcharge at each rate. One opened before #904 states the
-total alone and stays as it is.
+refunded in full.
+
+An operator issues it with *Issue proforma* in the order's *More* menu, or over the
+API with `kind: "proforma"`. The panel offers it while the order has neither a VAT
+invoice nor a proforma and is not cancelled, and says before it issues whether the
+customer gets an e-mail (`GET …/invoices/email-on-issue`). An order has one
+proforma: another request answers `409 PROFORMA_ALREADY_ISSUED` with the issued
+number in `details.number`, and a cancelled order `409 PROFORMA_ORDER_CANCELLED`. A
+proforma always takes the shop's own number and is `ready` at once, also where a
+vendor numbers the invoices.
+
+With *Proforma for bank transfer orders* on (`invoices.proforma.issue_on_order`, per sales
+channel, off by default) the shop issues it by itself for every order placed with a bank transfer,
+whoever places it: the buyer, an operator or an integration. Another payment method never issues
+one, also when the order is unpaid. The proforma is issued after the order is saved and before the
+confirmation e-mail is written, so that the e-mail and the page after checkout name it. If it cannot
+be issued then, the order stands, the buyer gets the seller's account, and an `afterCommit` handler
+of `order.place` tries again (`services/proforma-on-order.ts`). An order never gets two. With
+`invoices.email.send_on_issue` on, the same handler e-mails it, once: `invoices.emailed_at` holds when a document was e-mailed, and a
+repeated event or a proforma an operator has already sent sends no second one. An order paid or
+cancelled by then gets no proforma, and one already issued for it is not e-mailed. An order with a total
+of 0 gets none. Each such order uses a proforma number, also one that is never paid.
+
+The seller's VAT number, company data and bank account have to be filled in for the order's sales
+channel. While one is missing the shop issues no such proforma and does not try again: the buyer reads
+how to pay as with the setting off, the order's page says what is missing
+(`GET …/proforma-on-order`), and so does a notice beside the
+setting, which names the first active sales channel concerned. Once the data is filled in,
+issue the proforma of an earlier order by hand.
+
+Placing an order with the setting off writes no document. Until 0.118.0 it stored an empty `pending` proforma
+with every order. Those rows stay, no invoice list shows them, and issuing the
+order's proforma fills its row in.
+
+The order's *More* menu names each PDF for what it is: *Invoice PDF* is the VAT
+invoice, *Proforma PDF* the proforma.
 
 **The delivery and the payment surcharge carry the VAT of the goods** they go
 with (issue #904). The order stores how each splits over the goods' VAT rates
@@ -195,9 +266,7 @@ that rate's VAT is counted from the gross: 5.27 at 23 % is
 paid. The other rates on the document count from the net, and so does this one
 as soon as a paid product or an amount withheld on a return stands at it. **An
 integration takes the VAT from `vatSummary`** (`vatAmount` of the rate) and does
-not compute it from the lines' nets. The proforma opened when the order is placed
-keeps the net and VAT the order stored: at some rates, such as 20 %, they can
-differ by 0.01 from those of a later invoice with the same gross.
+not compute it from the lines' nets.
 
 **The discount is on the goods lines** (issue #926). A line shows its unit net
 price before the discount, the discount net (`discountNet`, the *Net discount*
@@ -207,12 +276,6 @@ the VAT per rate add up to the invoice's total with no correcting line. A
 correction credits a returned unit's part of the discounted net. An order placed
 before this rule took its discount off the gross: every document issued for it
 keeps one discount line at 0 %, and only such orders have one.
-
-**An order placed in the shop cannot get a proforma yet**
-([#3448](https://github.com/endora-commerce/endora-commerce/issues/3448)). Checkout
-stores a `pending` one with it, with its lines in the languages of the order's documents.
-Buyers never see it, nothing completes it, and it makes issuing a proforma for that order answer
-`409 VERSION_CONFLICT`.
 
 **An order's first VAT invoice waits for a return being settled** (issue #2903).
 While a return of the order has a settlement started and not finished, what it
@@ -226,7 +289,7 @@ and the invoice is issued and e-mailed by itself once the return is finished, wh
 dropped and an attempt that failed. An invoice refused for another reason keeps
 waiting: the order page shows the reason, and the log names it once. Whenever it is
 issued, by itself or by an operator, its **sale date is the day it was due**, in the
-time zone of the order's returns (`returns.time_zone`), so a wait past the end of a
+time zone every day on the invoice is read in, so a wait past the end of a
 month does not move the sale into the next; its issue date is the day it is issued. An operator who issues the invoice first ends the wait, and so does an order
 that turns out refunded in full. With `returns` off nothing waits.
 
@@ -372,7 +435,7 @@ only way its value changes. `invoiceReadPort` records carry `origin`, so a modul
 them can tell the two apart.
 
 **A return** credits the goods that came back. Its line names the return and
-the day it was settled in the shop's time zone (`returns.time_zone`), never the
+the day it was settled in the sales channel's time zone, or in `returns.time_zone` when one is named there, never the
 day the goods were received: *Zwrot towaru (zwrot RMA-… z dnia 2026-12-11):
 product*, and, when something was withheld, the fee and its basis, gross (see
 above). When a line came back in full before the first invoice after a
@@ -385,7 +448,7 @@ zeroes its goods the same way, and its line names the refusal, never a receipt
 of the goods: *Delivery refused (return RMA-… of 2026-12-12): product* on an
 English invoice, and its Polish equivalent, which states a refusal to accept
 the parcel, on a Polish one (`lines.deliveryRefused`), the date again the day
-the case was settled in `returns.time_zone`. On an invoice issued under the
+the case was settled in that time zone. On an invoice issued under the
 per-rate VAT method, the correction is worked out from what the invoice keeps:
 
 - When the case refunds its default amount, the invoice keeps, at each rate,
@@ -498,6 +561,13 @@ and, once recorded, its KSeF number. The admin screen links it and shows the
 reduction in place of *Paid* and *Amount due*. The stored amounts keep their
 values and signs.
 
+When the accounting system reports a document as paid, the platform records its
+gross as paid (`paidTotal`). A correction that lowers the amount is not recorded as
+paid (issue #3306): it is money to give back, and the refund is recorded on the
+payment and the return. The message stays visible as an entry on the document in
+the audit log, `invoice.vendor_paid_not_applied`. An imported correction that raises
+the amount is recorded as paid, like an invoice.
+
 The PDF of such a correction prints, in the document's language, *Dotyczy faktury:
 … z dnia …* under the title, *Numer KSeF faktury korygowanej* once that number is
 recorded, and *Kwota zmniejszenia (na korzyść nabywcy)* in place of the paid,
@@ -585,8 +655,8 @@ invoices keep their historical shape.
 | `{seq}` | the drawn sequence number |
 | `{seq:N}` | the same, zero-padded to width `N` |
 | `{channel}` | the sales channel's `code`, uppercased |
-| `{YYYY}` / `{YY}` | the issue year, 4 or 2 digits |
-| `{MM}` | the issue month |
+| `{YYYY}` / `{YY}` | the year of the issue date, 4 or 2 digits |
+| `{MM}` | the month of the issue date |
 
 Everything else is literal text. The channel `code` is immutable and unique, so
 a number already rendered through `{channel}` can never be invalidated by a

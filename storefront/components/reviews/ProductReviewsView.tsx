@@ -22,6 +22,7 @@ export function ProductReviewsView({
   productPath,
   variant,
   locale,
+  timeZone,
 }: {
   data: ProductReviewsData;
   /** The page's own address, which its links and the way back from sign-in keep. */
@@ -29,6 +30,7 @@ export function ProductReviewsView({
   /** The chosen variant's SKU, kept while paging. */
   variant: string | null;
   locale: string;
+  timeZone: string;
 }): ReactNode {
   const t = tForLocale(locale);
   const { page, eligibility } = data;
@@ -62,7 +64,7 @@ export function ProductReviewsView({
             <ul className="m-0 grid list-none gap-5 p-0">
               {page.reviews.map((review) => (
                 <li key={review.id} className="min-w-0 border-t border-line pt-5">
-                  <ReviewItem review={review} locale={locale} t={t}>
+                  <ReviewItem review={review} locale={locale} timeZone={timeZone} t={t}>
                     {eligibility?.canReport && eligibility.existingReviewId !== review.id ? (
                       <ReportReviewButton
                         reviewId={review.id}

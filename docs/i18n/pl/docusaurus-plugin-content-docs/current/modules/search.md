@@ -423,8 +423,10 @@ formularz:
 Strona `/search` (`storefront/app/(catalog)/search/page.tsx`) ponownie eksportuje `CatalogPage` —
 lista, filtry, sortowanie, stronicowanie i stan pusty są identyczne jak w `/catalog`. Jedynym
 zachowaniem specyficznym dla wyszukiwania jest zapis frazy na potrzeby analityki bez czekania na
-wynik: gdy jest obecne `?q=`, strona czeka na `listProducts` (żeby `resultCount` miało sens), a
-następnie wywołuje `void recordPhrase(...)`, ZANIM przekaże sterowanie do `CatalogPage`.
+wynik: gdy jest obecne `?q=`, strona zapisuje frazę z liczbą produktów, które zwrócił jej własny
+odczyt listy, czyli najwyżej jedną stroną wyników. Nie zapisuje listy, której nie udało się wczytać, ani
+kolejnej strony wyników, ani wyników pod filtrem lub zakresem cen: pokazują tylko część tego, co
+znalazła fraza.
 
 ## Ponowne indeksowanie z wiersza poleceń
 

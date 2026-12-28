@@ -283,7 +283,12 @@ dla kanału sprzedaży. Domyślnie ustawienie jest wyłączone.
   gdzie indziej* i pozwala filtrować po **Pochodzeniu**; szczegóły pokazują zakup, kontakt i adres
   zwrotny tak, jak podał je klient.
 - **Ponowne wysłanie** — formularz niesie klucz zgłoszenia, więc ponowne wysłanie (podwójne
-  kliknięcie, przycisk *Wstecz* przeglądarki) zwraca już złożoną sprawę.
+  kliknięcie, przycisk *Wstecz* przeglądarki) zwraca już złożoną sprawę. Klucz zostaje razem
+  z odpowiedziami, gdy formularz wraca po błędzie. Klient, który wysyła go ponownie, bo
+  odpowiedź nie dotarła, też dostaje tamtą sprawę, razem z jej plikami. Strona mówi, że sprawa
+  była już złożona, i pokazuje ją tak, jak przyszła za pierwszym razem; późniejsza zmiana
+  w formularzu nie jest do niej dopisywana. Formularz otwarty od nowa to nowa sprawa. Tak samo
+  działa reklamacja gościa oraz zwrot lub reklamacja do zamówienia.
 
 ## Reklamacje od gości
 
@@ -528,7 +533,7 @@ których nie wskazuje już żaden wiersz `return_case_attachments`.
   korekta jest obowiązkowa: rozliczenie pokazuje *Wystaw fakturę korygującą* jako zaznaczone i
   wyłączone, z podpowiedzią wyjaśniającą dlaczego. Rozliczenie po niej opisuje sekcja *Faktura
   korygująca po fakturze VAT* niżej. Pozycja korekty podaje zwrot i dzień kalendarzowy
-  jego rozliczenia w strefie czasowej sklepu (`returns.time_zone`). To, co zatrzymano — efektywna
+  jego rozliczenia w strefie czasowej sklepu. To, co zatrzymano — efektywna
   kwota domyślna pomniejszona o kwotę zatwierdzoną — jest opłatą albo odszkodowaniem, zależnie od
   tego, jak operator określi je na pozycji (zob. *Opłata albo odszkodowanie potrącone na pozycji
   zwrotu*). Gdy pozycja wróciła w całości przed
@@ -548,7 +553,7 @@ których nie wskazuje już żaden wiersz `return_case_attachments`.
   uznaje zatwierdzoną kwotę według stawki VAT pozycji jako obniżkę ceny: ilość 0, bez części rabatu
   zamówienia i bez wpływu na ilość, od której liczony jest późniejszy zwrot tej pozycji. Reklamacja
   rozwiązana wymianą albo naprawą nie powoduje korekty. Pozycja korekty wskazuje sprawę i dzień
-  kalendarzowy rozliczenia reklamacji w strefie czasowej sklepu (`returns.time_zone`). Reklamacja rozliczona zwrotem pieniędzy albo środkami na koncie przed
+  kalendarzowy rozliczenia reklamacji w strefie czasowej sklepu. Reklamacja rozliczona zwrotem pieniędzy albo środkami na koncie przed
   wystawieniem faktury, niezależnie od tego, czy pieniądze zostały już wypłacone, dostaje taką samą
   korektę, wystawianą zaraz po pierwszej fakturze VAT zamówienia, która nalicza towary w pełnej
   wartości; do tego czasu sprawa pokazuje, że faktura korygująca czeka na fakturę. Dla takiej
@@ -689,7 +694,7 @@ dokumentować sprzedaży, do której nie doszło. Od 0.117.0 (zgłoszenie #2787)
   dlaczego, i odrzuca prośbę o jej wyłączenie, jak każde rozliczenie po fakturze VAT wystawionej
   przez platformę (zob. *Faktura korygująca po fakturze VAT*). Pozycja korekty
   wskazuje odmowę: *Odmowa przyjęcia przesyłki (zwrot RMA-… z dnia 2026-12-12): produkt*, gdzie datą
-  jest dzień rozliczenia sprawy w `returns.time_zone`.
+  jest dzień rozliczenia sprawy w strefie czasowej sklepu.
 
 ## Opłata albo odszkodowanie potrącone na pozycji zwrotu {#fee-or-damages}
 
@@ -865,7 +870,8 @@ czy wystawiana jest faktura korygująca, oraz dzień. Zamknięcie sprawy usuwa t
   stronie sprawy pyta, co się stało. Operator z uprawnieniem `returns:write` oświadcza to, zawsze z powodem:
   - **Zwrotu nie wykonano**: kwota jest znów dostępna dla innych zwrotów. Gdy operator płatności zgłasza
     zwrot, którego nic nie tłumaczy, formularz pokazuje obie kwoty i prosi o potwierdzenie, że to inny
-    zwrot.
+    zwrot. Potwierdzenie dotyczy pokazanej kwoty: gdy operator płatności zgłosi w międzyczasie inną, nic nie
+    zostaje zapisane, a formularz pyta ponownie (`partly_reported`).
   - **Zwrot wykonano**, z numerem u operatora płatności i datą nie wcześniejszą niż prośba o zwrot: zwrot
     nadal się liczy. Strona już na stałe ostrzega, że klient dostał pieniądze ponad to, jak zakończyła się
     sprawa. Nic nie jest cofane: pieniądze odzyskaj poza platformą.
@@ -881,11 +887,14 @@ czy wystawiana jest faktura korygująca, oraz dzień. Zamknięcie sprawy usuwa t
 - **Gdy operator płatności zgłosi zwrot po oświadczeniu, że go nie wykonano** (zgłoszenie #3342),
   pierwszeństwo ma jego zgłoszenie. Zwrot jest znów niepotwierdzony (`reportedAfterStatement`), a nigdy
   sam z siebie wykonany, bo zgłoszenie nie podaje, którego zwrotu dotyczy. Liczy się tylko to, czego nie
-  tłumaczy żaden inny zwrot tej płatności i czego nie zgłoszono jeszcze w chwili oświadczenia.
-  Oświadczenie zostaje w dzienniku audytu.
-  - **W sprawie otwartej** strona ostrzega, a rozliczenie pyta o zwrot tak jak przed oświadczeniem. Jeśli
-    pieniądze wyszły, rozlicz sprawę jako zwrot pieniędzy i oświadcz, że go wykonano: nic nie jest wtedy
-    wysyłane.
+  tłumaczy żaden potwierdzony zwrot tej płatności i czego nie zgłoszono jeszcze w chwili oświadczenia.
+  Oświadczenie zostaje w dzienniku audytu. Dopóki inna sprawa tego zamówienia ma niepotwierdzony zwrot,
+  zgłoszenie może dotyczyć jego: najpierw oświadcz, co się z nim stało. Jeśli tamten zwrot wykonano i to on
+  tłumaczy zgłoszenie, ostrzeżenie znika.
+  - **W sprawie otwartej** strona ostrzega, a rozliczenie pyta o zwrot tak jak przed oświadczeniem.
+    Rozliczenie jako zwrot pieniędzy bez żadnego oświadczenia jest odrzucane, także przez API
+    (`RETURN_REFUND_STATEMENT_REFUSED`, `reported_after_statement`), i nic nie jest wysyłane. Jeśli pieniądze
+    wyszły, rozlicz sprawę jako zwrot pieniędzy i oświadcz, że go wykonano: wtedy też nic nie jest wysyłane.
   - **W sprawie zakończonej** strona ostrzega już na stałe i podaje zgłoszoną kwotę. Zapytaj operatora i
     rozlicz to z klientem poza systemem. Kolejne oświadczenie nie jest przyjmowane.
   - Sprawa rozliczona ponownie jako zwrot pieniędzy, zanim przyszło zgłoszenie, została wypłacona dwa
@@ -898,7 +907,7 @@ czy wystawiana jest faktura korygująca, oraz dzień. Zamknięcie sprawy usuwa t
   żadnego z nich z `--hard`, gdy jakieś rozliczenie jest rozpoczęte: zapis o tym, co wypłacono, zostaje
   usunięty i nie da się go przywrócić.
 - **Zwrot zgłoszony przy innej płatności.** Gdy zamówienie ma inną opłaconą płatność, przy której operator
-  płatności zgłosił zwrot, którego nie tłumaczy żadna sprawa, strona podaje jego kwotę
+  płatności zgłosił zwrot, którego nie tłumaczy żaden potwierdzony zwrot, strona podaje jego kwotę
   (`reportedOnOtherPayments`). Nigdy nie jest liczony jako ten.
 - **Gdy faktury korygującej nie da się już wystawić** (zgłoszenie #3412), na przykład dlatego, że
   fakturę skorygował w międzyczasie inny dokument, *Dokończ rozliczenie* jest za każdym razem
@@ -978,7 +987,7 @@ zmienił. Kod statusu trafia do `details.statusCode`, bo `details.code` jest mie
 | `RETURN_EARLIER_ATTEMPT_UNKNOWN` | `409` | trasa rozliczenia — sprawa zgłoszona przed aktualizacją może kryć wcześniejszą próbę, a moduł, który by to wiedział, jest wyłączony; wyślij `nothingDoneEarlier: true`, aby oświadczyć, że niczego nie zrobiono | `code` (`payments`, `credit_limits` albo `invoices`, pierwszy z nich), `modules`, `reference`, `returnCaseId` |
 | `RETURN_CORRECTION_WAIVER_REFUSED` | `409` | trasa rozliczenia z `withoutCorrectiveInvoice` oraz trasa dokumentu zastępczego — sprawy nie można zostawić bez faktury korygującej | `code` (`not_started`, `correction_possible`, `money_not_moved`, `future_date`, `not_to_issue`), `returnCaseId` |
 | `RETURN_PAYOUT_MISMATCH` | `422` | trasa rozliczenia — `payoutAmount`, czyli kwota, jakiej wypłaty żądanie oczekuje, nie jest kwotą do wypłaty; reszta obniża dług na limicie kredytowym | `requested`, `payable`, `lowered`, `currency` |
-| `RETURN_REFUND_STATEMENT_REFUSED` | `409` | trasa rozliczenia (`refundMade`, `refundNotMade`) i `POST …/refund-statement` — oświadczenie o zwrocie pieniędzy w tej sprawie nie zgadza się z tym, co wiadomo | `code` (`partly_reported`, `corrected`, `invoices_off`, `none_unconfirmed`, `future_date`, `case_open`, `before_request` albo `already_stated`), `returnCaseId`, przy `partly_reported` także `amount`, `reported`, `currency`, a przy `already_stated` `statedBy` i `statedOn` |
+| `RETURN_REFUND_STATEMENT_REFUSED` | `409` | trasa rozliczenia (`refundMade`, `refundNotMade`) i `POST …/refund-statement` — oświadczenie o zwrocie pieniędzy w tej sprawie nie zgadza się z tym, co wiadomo | `code` (`partly_reported`, `corrected`, `invoices_off`, `none_unconfirmed`, `future_date`, `case_open`, `before_request`, `already_stated` albo `reported_after_statement`), `returnCaseId`, przy `partly_reported` i `reported_after_statement` także `amount`, `reported`, `currency`, a przy `already_stated` `statedBy` i `statedOn` |
 | `RETURN_REFUND_EXCEEDS_PAID` | `422` | ta sama trasa — zwrot wyższy niż dopuszczalny, dla pozycji albo, z `code` `delivery` / `surcharge`, dla opłaty | `returnCaseItemId` (pozycja), `requested`, `maximum`, `currency` |
 | `RETURN_REFUND_GATEWAY_FAILED` | `502` | ta sama trasa — bramka płatności odrzuciła zwrot; nic nie zostaje rozliczone. Z `code` `unconfirmed` nic nie potwierdza, że pieniądze nie ruszyły, i rozliczenie pozostaje otwarte | `code`, `settlementState`, `failureReason` (słowa bramki), `providerDetails` |
 | `RETURN_STATUS_CODE_TAKEN` | `409` | `POST /api/v1/admin/returns/statuses` — inny status ma już ten kod | `statusCode` |
@@ -1011,10 +1020,11 @@ zrealizowanie zamówienia przez operatora jest najbliższym dostępnym faktem; s
 operatorów, by realizowali zamówienie, gdy towar został doręczony. Moduł nie odczytuje do tego
 modułu Shipments, więc jego wyłączenie nie zmienia żadnego z terminów.
 
-- **Dni kalendarzowe w `returns.time_zone`.** Termin *n* dni kończy się z końcem *n*-tego dnia
-  kalendarzowego po dniu realizacji, w strefie wskazanej przez ustawienie (nazwa IANA, domyślnie
-  `Europe/Warsaw`, ustawiana także dla kanału sprzedaży; strefa nieznana środowisku jest
-  odrzucana). Samego dnia realizacji się nie wlicza.
+- **Dni kalendarzowe w strefie czasowej kanału sprzedaży.** Termin *n* dni kończy się z końcem
+  *n*-tego dnia kalendarzowego po dniu realizacji, w strefie ustawionej na stronie kanału
+  (`sales_channels.time_zone`, domyślnie `Europe/Warsaw`). Ustawienie `returns.time_zone` jest
+  domyślnie puste; wpisana w nim strefa (nazwa IANA, ustawiana także dla kanału sprzedaży; strefa
+  nieznana środowisku jest odrzucana) ma pierwszeństwo. Samego dnia realizacji się nie wlicza.
 - **Weekendy.** Ostatni dzień przypadający w sobotę lub niedzielę przesuwa się na najbliższy
   poniedziałek. Święta nie są uwzględniane: nie ma kalendarza świąt.
 - **Termin ustawowy** wynosi 14 dni bez względu na `returns.free_return_days` — kanał ustawiony na

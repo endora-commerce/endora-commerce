@@ -260,7 +260,8 @@ contributor whose module is off is skipped by both.
   validator refuses a value before it is stored, by throwing an `HttpError`.
 - `settingNoticeRegistry` (`SettingNoticeRegistryPort`): a provider says that
   the stored platform-wide value is not what is in force, by answering
-  `{ code, message }`, or `null` when there is nothing to say. Every admin
+  `{ code, message, params? }`, or `null` when there is nothing to say; it is
+  told the reader's `language`, for a name it puts in `params`. Every admin
   settings response then carries it as `notice`; the key is absent otherwise.
   The Settings screen shows it under the description, translated from your
   bundle at `settingLabels.<setting code>.notice.<code>`, else `message`. A
@@ -326,6 +327,17 @@ Setting groups are managed on the **Groups** tab.
 The `general` group is system-protected; the platform refuses to delete it.
 Deleting any other group reassigns its settings to `general` and preserves
 their per-channel values.
+
+### Without `settings:write`
+
+A role with `settings:read` but not `settings:write` can read the settings and
+change none of them, even where it holds the owning module's
+`writePermission`. The **Settings** tab says so once, at the top, and every row
+is locked: a text field can still be focused, read and copied from, a choice or
+a switch cannot be changed, an image or asset setting offers no upload, picker
+or remove, and *Reset* is not offered. Nothing is staged, so no save bar
+appears and leaving the screen asks nothing. The **Groups** tab lists the
+groups without *New group*, rename or delete.
 
 Every value change and group mutation lands an `audit_log_entries` row with
 the actor, action, target, and new value. A value write or reset also records

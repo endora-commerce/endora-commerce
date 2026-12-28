@@ -8,7 +8,7 @@ import type {
   TransactionalEmailSender,
 } from '@endora-commerce/contracts';
 import { ModuleDisabledError } from '@endora-commerce/platform/kernel';
-import { InvoiceEmailDispatcher, type InvoiceEmailDispatchDeps, type PayerNotice } from './invoice-email-dispatch.js';
+import { InvoiceEmailDispatcher, type InvoiceEmailAttempt, type InvoiceEmailDispatchDeps, type PayerNotice } from './invoice-email-dispatch.js';
 import { invoiceRenderInput } from '../document/render-invoice.js';
 import { INVOICES_SETTING_CODES } from '../../manifest.js';
 
@@ -83,39 +83,41 @@ describe('invoice e-mail attachment (FR-093)', () => {
   });
 });
 
+const NOTE = {
+  id: 'ffffffff-0000-4000-8000-000000000003',
+  orderId: DETAIL.orderId,
+  returnCaseId: 'ffffffff-0000-4000-8000-000000000004',
+  salesChannelId: DETAIL.salesChannelId,
+  number: 'NK 1/2026',
+  total: 9.6,
+  currency: 'PLN',
+} as unknown as DebitNote;
+
+function dispatcher(opts: { sendOnIssue: boolean; mode?: 'attachment' | 'link'; status?: string; broken?: object; log?: InvoiceEmailDispatchDeps['log']; kind?: string; payer?: PayerNotice; enqueueIssued?: InvoiceEmailDispatchDeps['enqueueIssued']; send?: TransactionalEmailSender['send']; recordSent?: InvoiceEmailDispatchDeps['recordSent'] }) {
+  const sent: TransactionalEmailSendInput[] = [];
+  const base = deps({ send: opts.send ?? (async (input) => (sent.push(input), { status: 'sent' })) }, async () => ({ bytes: Buffer.from('correction pdf') }));
+  const detail = { ...DETAIL, kind: opts.kind ?? 'correction', number: 'KOR 1/2026', status: opts.status ?? 'ready' } as unknown as InvoiceDetail;
+  const values: Record<string, unknown> = {
+    [INVOICES_SETTING_CODES.EMAIL_DELIVERY_MODE]: opts.mode ?? 'attachment',
+    [INVOICES_SETTING_CODES.EMAIL_SEND_ON_ISSUE]: opts.sendOnIssue,
+    [INVOICES_SETTING_CODES.STOREFRONT_BASE_URL]: 'https://shop.example',
+  };
+  return {
+    sent,
+    service: new InvoiceEmailDispatcher({
+      ...base,
+      invoiceService: { buildDetail: async () => detail, ...opts.broken } as unknown as InvoiceEmailDispatchDeps['invoiceService'],
+      settingsService: { get: async (code, _channel, schema) => schema.parse(values[code]), ...opts.broken },
+      ...(opts.log ? { log: opts.log } : {}),
+      ...(opts.enqueueIssued ? { enqueueIssued: opts.enqueueIssued } : {}),
+      ...(opts.recordSent ? { recordSent: opts.recordSent } : {}),
+      resolvePayerNotice: async () => opts.payer ?? null,
+    }),
+  };
+}
+
 /** Issue #3284 — `invoices.email.send_on_issue` covers the documents of a return too. */
 describe('the e-mails about a correction and a debit note', () => {
-  const NOTE = {
-    id: 'ffffffff-0000-4000-8000-000000000003',
-    orderId: DETAIL.orderId,
-    returnCaseId: 'ffffffff-0000-4000-8000-000000000004',
-    salesChannelId: DETAIL.salesChannelId,
-    number: 'NK 1/2026',
-    total: 9.6,
-    currency: 'PLN',
-  } as unknown as DebitNote;
-
-  function dispatcher(opts: { sendOnIssue: boolean; mode?: 'attachment' | 'link'; status?: string; broken?: object; log?: InvoiceEmailDispatchDeps['log']; kind?: string; payer?: PayerNotice }) {
-    const sent: TransactionalEmailSendInput[] = [];
-    const base = deps({ send: async (input) => (sent.push(input), { status: 'sent' }) }, async () => ({ bytes: Buffer.from('correction pdf') }));
-    const detail = { ...DETAIL, kind: opts.kind ?? 'correction', number: 'KOR 1/2026', status: opts.status ?? 'ready' } as unknown as InvoiceDetail;
-    const values: Record<string, unknown> = {
-      [INVOICES_SETTING_CODES.EMAIL_DELIVERY_MODE]: opts.mode ?? 'attachment',
-      [INVOICES_SETTING_CODES.EMAIL_SEND_ON_ISSUE]: opts.sendOnIssue,
-      [INVOICES_SETTING_CODES.STOREFRONT_BASE_URL]: 'https://shop.example',
-    };
-    return {
-      sent,
-      service: new InvoiceEmailDispatcher({
-        ...base,
-        invoiceService: { buildDetail: async () => detail, ...opts.broken } as unknown as InvoiceEmailDispatchDeps['invoiceService'],
-        settingsService: { get: async (code, _channel, schema) => schema.parse(values[code]), ...opts.broken },
-        ...(opts.log ? { log: opts.log } : {}),
-        resolvePayerNotice: async () => opts.payer ?? null,
-      }),
-    };
-  }
-
   it('names a correction as a correction', async () => {
     const { service, sent } = dispatcher({ sendOnIssue: true });
     await service.issued(DETAIL.id);
@@ -200,6 +202,93 @@ describe('the e-mails about a correction and a debit note', () => {
   });
 });
 
+/** Issue #3513 — what is mailed on issue goes through a queue, and its job tries again what failed. */
+describe('the queue of the e-mails about an issued document', () => {
+  const PAYER = { recipients: [{ customerAccountId: 'p1', email: 'accounting@payer.example' }], orderPagePath: '/paid-orders/ORDER' };
+
+  it('is handed the document instead of sending it, once it is issued and wanted', async () => {
+    const enqueueIssued = vi.fn(async () => true);
+    const { service, sent } = dispatcher({ sendOnIssue: true, enqueueIssued });
+    await expect(service.issued(DETAIL.id)).resolves.toBeNull();
+    expect(enqueueIssued).toHaveBeenCalledExactlyOnceWith(DETAIL.id);
+    expect(sent).toEqual([]);
+    // A document that waits for its number is queued when it has it: a job of now would take that job's place.
+    await dispatcher({ sendOnIssue: true, enqueueIssued, status: 'pending' }).service.issued(DETAIL.id);
+    await dispatcher({ sendOnIssue: false, enqueueIssued }).service.issued(DETAIL.id);
+    expect(enqueueIssued).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['there is none', async (): Promise<boolean> => false, 0],
+    ['it does not take the job', async (): Promise<boolean> => Promise.reject(new Error('no redis')), 1],
+  ] as const)('is not waited for when %s: the e-mail is sent at once', async (_label, enqueueIssued, warnings) => {
+    const log = vi.fn();
+    const { service, sent } = dispatcher({ sendOnIssue: true, enqueueIssued, log });
+    await expect(service.issued(DETAIL.id)).resolves.toEqual({ sent: true });
+    expect(sent).toHaveLength(1);
+    expect(log).toHaveBeenCalledTimes(warnings);
+  });
+
+  it.each([
+    ['the setting was switched off', { sendOnIssue: false }],
+    ['the document was cancelled', { sendOnIssue: true, status: 'cancelled' }],
+  ])('sends nothing when %s before the job runs', async (_label, now) => {
+    const { service, sent } = dispatcher(now);
+    await service.sendIssued(DETAIL.id);
+    expect(sent).toEqual([]);
+  });
+
+  it.each(['accounting@payer.example', 'buyer@example.com'])('fails when %s could not be told, and repeats nobody else', async (unreachable) => {
+    let down = true;
+    const told: string[] = [];
+    const recordSent = vi.fn(async () => undefined);
+    const { service } = dispatcher({
+      sendOnIssue: true,
+      recordSent,
+      payer: PAYER,
+      log: () => undefined,
+      send: async ({ to }) => {
+        if (down && to === unreachable) throw new Error('the mail server is down');
+        told.push(to);
+        return { status: 'sent' };
+      },
+    });
+    let done: readonly string[] = [];
+    const attempt = (): InvoiceEmailAttempt => ({ done, record: async (now: readonly string[]) => void (done = now) });
+    await expect(service.sendIssued(DETAIL.id, attempt())).rejects.toThrow('the mail server is down');
+    expect(told).toHaveLength(1);
+    expect(done.join()).not.toContain('@');
+    // That the document was e-mailed is recorded with the buyer's copy.
+    expect(recordSent).toHaveBeenCalledTimes(unreachable === 'buyer@example.com' ? 0 : 1);
+    down = false;
+    await service.sendIssued(DETAIL.id, attempt());
+    expect([...told].sort()).toEqual(['accounting@payer.example', 'buyer@example.com']);
+    expect(recordSent).toHaveBeenCalledExactlyOnceWith(DETAIL.id);
+  });
+
+  it('a document that was e-mailed, and could not be recorded as such, is not sent again', async () => {
+    const log = vi.fn();
+    const { service, sent } = dispatcher({ sendOnIssue: true, log, recordSent: async () => Promise.reject(new Error('no database')) });
+    await service.sendIssued(DETAIL.id);
+    expect(sent).toHaveLength(1);
+    expect(log).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('not recorded'), { invoiceId: DETAIL.id, error: 'no database' });
+  });
+
+  it('takes an answer other than "sent" as final, and logs it', async () => {
+    const log = vi.fn();
+    const recordSent = vi.fn(async () => undefined);
+    const { service } = dispatcher({ sendOnIssue: true, log, recordSent, send: async () => ({ status: 'deactivated' }) });
+    await service.sendIssued(DETAIL.id);
+    expect(recordSent).not.toHaveBeenCalled();
+    expect(log).toHaveBeenCalledWith(expect.any(String), { invoiceId: DETAIL.id, reason: 'deactivated' });
+  });
+
+  it('a debit note that could not be sent fails the job of returns that asked', async () => {
+    const { service } = dispatcher({ sendOnIssue: true, send: async () => Promise.reject(new Error('the mail server is down')) });
+    await expect(service.debitNoteIssued(NOTE, { buyerReadsReturn: true })).rejects.toThrow('the mail server is down');
+  });
+});
+
 /** Issue #3387 — the invoice of an order another Organization pays for reaches its people as well. */
 describe('the payer of the order', () => {
   const PAYER = {
@@ -216,6 +305,23 @@ describe('the payer of the order', () => {
   };
   const render = () => vi.fn(async () => ({ bytes: new Uint8Array([0x25]) }));
   const urlOf = (input: TransactionalEmailSendInput) => (input.variables as { invoice: { downloadUrl: string } }).invoice.downloadUrl;
+
+  it.each([
+    ['invoice', 'invoice_issued'],
+    ['proforma', 'proforma_issued'],
+  ] as const)('an %s sent again has an id of its own, named after its e-mail', async (kind, code) => {
+    const sent: TransactionalEmailSendInput[] = [];
+    const base = deps({ send: async (input) => (sent.push(input), { status: 'sent' }) }, render());
+    const dispatcher = new InvoiceEmailDispatcher({
+      ...base,
+      settingsService: settings,
+      invoiceService: { buildDetail: async () => ({ ...DETAIL, kind }) },
+    } as never);
+    await dispatcher.dispatch(DETAIL.id);
+    await dispatcher.dispatch(DETAIL.id, { resend: true });
+    expect(sent[0]!.messageId).toBe(`${code}:${DETAIL.id}`);
+    expect(sent[1]!.messageId).toMatch(new RegExp(`^${code}:${DETAIL.id}:resend:\\d+$`));
+  });
 
   it('gets the same e-mail with a link to its own page; somebody who is also the buyer gets one', async () => {
     const sent: TransactionalEmailSendInput[] = [];

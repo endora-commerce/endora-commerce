@@ -49,9 +49,6 @@ export const RETURNS_SETTING_CODES = {
   GUEST_DATA_RETENTION_DAYS: 'returns.guest_data_retention_days',
 } as const;
 
-/** `returns.time_zone`'s default, and what a value the runtime does not know falls back to. */
-export const RETURNS_DEFAULT_TIME_ZONE = 'Europe/Warsaw';
-
 const settings = defineModuleSettingsManifest({
   moduleCode: 'returns',
   groups: [{ code: 'returns', name: 'Returns' }],
@@ -102,15 +99,19 @@ const settings = defineModuleSettingsManifest({
       enumOptions: ['customer', 'shop'],
     },
     {
-      // Issue #905 (design D3.4). A module setting of its own, as
-      // `tasks.time_zone` is: there is no platform-wide shop time zone.
+      // Issue #905 (design D3.4); issue #2991 — an override. Empty, the
+      // periods count in the sales channel's zone, `sales_channels.time_zone`.
       code: RETURNS_SETTING_CODES.TIME_ZONE,
       name: 'Time zone of the return windows',
       description:
-        'The IANA time zone (e.g. Europe/Warsaw) in which return and withdrawal periods count calendar days.',
+        "The IANA time zone in which return periods count days. Empty: the sales channel's time zone.",
       groupCode: 'returns',
       valueType: 'string',
-      defaultValue: RETURNS_DEFAULT_TIME_ZONE,
+      defaultValue: '',
+      // A shop installed before #2991 has the former default stored; naming it lets the
+      // reconciler move that row instead of refusing to boot. `sales_channels.time_zone`
+      // has the same default, so the periods count as before.
+      previousDefaultValues: ['Europe/Warsaw'],
     },
     {
       // `specs/180-off-platform-complaints/` FR-A01, research R-4. The shape of
@@ -724,6 +725,7 @@ export const manifest = defineModuleManifest({
         'case_open',
         'before_request',
         'already_stated',
+        'reported_after_statement',
       ],
     },
     {

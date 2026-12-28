@@ -135,7 +135,6 @@ function returnsThatThrow(error: unknown): ReturnRefundsLookup {
     refundedChargesFor: async () => ({ delivery: '0.00', surcharge: '0.00' }),
     priceReductionsFor: async () => [],
     unfinishedSettlementFor: async () => null,
-    returnsTimeZoneFor: async () => 'UTC',
     issuePendingCorrections: async () => {
       throw error;
     },
@@ -180,6 +179,7 @@ async function issueThroughRoute(returns: ReturnRefundsLookup) {
     requireAdmin: () => async () => undefined,
     invoiceService: systemScoped(invoiceService(returns)),
     documents: { render: async () => { throw new Error('not rendered in this test'); } },
+    proformaOnOrder: { missingFor: async () => [] },
     emailDispatcher: { dispatch, sendOnIssueEnabled: async () => true } as unknown as InvoiceEmailDispatcher,
     resolveAdminUserId: () => null,
     deferredInvoices: { find: async () => null },

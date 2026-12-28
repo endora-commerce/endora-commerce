@@ -127,8 +127,6 @@ describe('Anonymization sweep — reasons written about the subject’s carts (i
       new CustomerAuthorityService({ canSeeOrganization: async () => true }),
       addresses,
       async () => 365,
-      // Issue #927 — the retired personal book; this file seeds no row of it.
-      { anonymizeForAccount: async () => 0 },
       carts,
       // Issue #928 — `email`'s step; this file seeds no delivery record.
       { anonymizeForRecipient: async () => 0 },
@@ -136,7 +134,7 @@ describe('Anonymization sweep — reasons written about the subject’s carts (i
       {
         redaction: { redact: async () => ({ rowsInScope: 0, rowsChanged: 0, markerWritten: false }) },
         addressReads: { listIdsForOrganization: async () => [] },
-        retiredAddressBook: { listIdsForAccount: async () => [] },
+        organizations: { findById: async () => null },
       },
     );
   }

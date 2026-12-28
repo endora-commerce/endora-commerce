@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { FileDown, FileText, Mail } from 'lucide-react';
-import { apiBaseUrl, apiClient, ApiError, formatDateTime, formatMoney, sendInvoiceEmailMessage } from '@endora-commerce/admin-kit/lib';
+import { apiBaseUrl, apiClient, ApiError, formatDate, formatMoney, sendInvoiceEmailMessage } from '@endora-commerce/admin-kit/lib';
 import { Alert, AlertDescription, Badge, DateInput, EmptyState, Input, Label, Select } from '@endora-commerce/admin-kit/ui';
 import {
   ListPage,
@@ -24,6 +24,7 @@ import {
   type AdminInvoiceListItem,
   type AdminInvoiceListResponse,
   type SendInvoiceEmailResult,
+  documentDayOf,
 } from '@endora-commerce/contracts';
 import { INVOICE_LIST_MAX_LIMIT, invoiceListPath, type InvoiceListFilters } from '../lib/invoice-list-path.js';
 
@@ -228,14 +229,14 @@ export function InvoicesList(): ReactNode {
           {i.number}
         </Link>
       ),
-      meta: (i) => formatDateTime(i.issuedAt, language),
+      meta: (i) => formatDate(documentDayOf(i), language),
     },
     { id: 'kind', header: t('invoices.columns.kind'), render: (i) => t(`invoices.kind.${i.kind}`) },
     {
       id: 'issued',
       header: t('invoices.columns.issued'),
       hideOnMobile: true,
-      render: (i) => formatDateTime(i.issuedAt, language),
+      render: (i) => formatDate(documentDayOf(i), language),
     },
     {
       id: 'order',

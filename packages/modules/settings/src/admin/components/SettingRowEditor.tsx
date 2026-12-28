@@ -65,9 +65,11 @@ interface Props {
   resetting: boolean;
   /**
    * Feature 073 / FR-033 — the module that owns this setting is not effectively
-   * present. The stored value is still shown (off is not uninstall), but every
-   * input is disabled and the server refuses the write anyway, so a stale tab
-   * cannot save through this row either.
+   * present. The stored value is still shown (off is not uninstall), but no
+   * input takes an edit — a text field is read-only, every other control
+   * disabled — and the server refuses the write anyway, so a stale tab cannot
+   * save through this row either. Issue #3238: the page also locks every row
+   * for a caller without `settings:write`.
    */
   readOnly?: boolean;
   /**
@@ -76,6 +78,12 @@ interface Props {
    * copy of the sentence of its own.
    */
   readOnlyReasonId?: string;
+  /**
+   * The row belongs to a switched-off module and is faded. A row locked only
+   * for want of a permission is not: it stays at full contrast, so its hints
+   * and default values remain readable.
+   */
+  dimmed?: boolean;
   onChange: (patch: Partial<SettingDraft>) => void;
   onCopyCode: () => void;
   onReset: () => void;
@@ -94,6 +102,7 @@ export function SettingRowEditor({
   resetting,
   readOnly = false,
   readOnlyReasonId,
+  dimmed = false,
   onChange,
   onCopyCode,
   onReset,
@@ -148,6 +157,13 @@ export function SettingRowEditor({
   // through the kit's `FormField`. A composite editor (an address block, an
   // asset or image picker) has no one element a `<label>` can point at, so it
   // is a group named by the setting instead.
+  // The branch below that renders the image URL editor, and only that one.
+  const rendersImageInput =
+    !hasEnum &&
+    !isReference &&
+    setting.code !== SELLER_COMPANY_DATA_CODE &&
+    !isAssetIdSetting(setting) &&
+    isImageUrlSetting(setting);
   const isComposite =
     isReference ||
     setting.code === SELLER_COMPANY_DATA_CODE ||
@@ -158,6 +174,16 @@ export function SettingRowEditor({
   // single-line control. A text area, a JSON value and a composite editor need
   // the row's width, so they keep the stacked field.
   const isWide = isComposite || isMultiline || setting.valueType === 'json';
+  // Issue #3238 — a locked text field stays focusable and readable: it is
+  // `readOnly`, not disabled. A choice, a switch and a composite editor have
+  // no read-only state of their own, so the fieldset still disables them. An
+  // image URL editor locks itself (no upload, no remove, a read-only URL field),
+  // so its show-URL toggle stays usable and a long address can be read whole.
+  const isTextLike =
+    !hasEnum &&
+    (!isComposite || rendersImageInput) &&
+    setting.valueType !== 'boolean' &&
+    setting.valueType !== 'credential_ref';
   const facts = settingFacts({
     setting,
     channelContext,
@@ -199,7 +225,7 @@ export function SettingRowEditor({
         // Issue #1437 (DS-03): a row of the group card, divided from the next by the list's rule,
         // not a bordered box of its own.
         'relative space-y-2 py-3',
-        readOnly && 'opacity-70',
+        dimmed && 'opacity-70',
       )}
     >
       {/* Issue #1518 (SHELL-09) — a changed row is marked by a bar at its edge:
@@ -287,7 +313,7 @@ export function SettingRowEditor({
         {...(facts !== null && !isReference ? { hint: facts } : {})}
       >
         {(control) => (
-          <fieldset disabled={readOnly} className="contents">
+          <fieldset disabled={readOnly && !isTextLike} className="contents">
             <div className={cn(isWide && 'w-full', !isWide && !(isBoolean && !hasEnum) && 'w-72 max-w-full')}>
               {setting.enumOptions && setting.enumOptions.length > 0 ? (
                 <select
@@ -315,9 +341,9 @@ export function SettingRowEditor({
               ) : setting.code === SELLER_COMPANY_DATA_CODE ? (
                 <SellerCompanyDataInput value={draft.text} onChange={setText} />
               ) : isAssetIdSetting(setting) ? (
-                <AssetIdSettingInput value={draft.text} onChange={setText} />
+                <AssetIdSettingInput value={draft.text} onChange={setText} readOnly={readOnly} />
               ) : isImageUrlSetting(setting) ? (
-                <ImageSettingInput value={draft.text} onChange={setText} />
+                <ImageSettingInput value={draft.text} onChange={setText} readOnly={readOnly} />
               ) : setting.valueType === 'credential_ref' ? (
                 <ConfigurationReferenceInput
                   control={control}
@@ -332,7 +358,7 @@ export function SettingRowEditor({
                   autoComplete="new-password"
                   value={draft.text}
                   onChange={(e) => setText(e.target.value)}
-                  disabled={readOnly}
+                  readOnly={readOnly}
                   placeholder={
                     hasGlobalOverride || setting.valuesByChannel.some((v) => v.isSet)
                       ? t('editor.placeholder.secretSet')
@@ -485,7 +511,7 @@ function renderInput(
         className="min-h-[96px] w-full rounded-md border bg-background px-3 py-2 font-mono text-sm"
         value={value}
         onChange={(e: ChangeEvent<HTMLTextAreaElement>) => setValue(e.target.value)}
-        disabled={readOnly}
+        readOnly={readOnly}
         placeholder={t('editor.placeholder.json')}
       />
     );
@@ -500,7 +526,7 @@ function renderInput(
         className="min-h-[160px] w-full resize-y rounded-md border bg-background px-3 py-2 font-mono text-sm"
         value={value}
         onChange={(e: ChangeEvent<HTMLTextAreaElement>) => setValue(e.target.value)}
-        disabled={readOnly}
+        readOnly={readOnly}
         spellCheck={false}
       />
     );
@@ -511,7 +537,7 @@ function renderInput(
         {...control}
         value={value}
         onChange={(e) => setValue(e.target.value)}
-        disabled={readOnly}
+        readOnly={readOnly}
         placeholder={t('editor.placeholder.stringList')}
       />
     );
@@ -522,7 +548,7 @@ function renderInput(
       type={valueType === 'number' ? 'number' : 'text'}
       value={value}
       onChange={(e) => setValue(e.target.value)}
-      disabled={readOnly}
+      readOnly={readOnly}
     />
   );
 }

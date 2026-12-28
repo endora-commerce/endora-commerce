@@ -736,9 +736,11 @@ export const manifest = defineModuleManifest({
     {
       // `specs/222-quote-request-visibility/` — lifts the module setting `quote_requests.visibility`,
       // never the Organization reach. No route asks for it: `services/quote-visibility.ts` reads it.
+      // Issue #3238 — it widens what either code reads, so a read-only role holds it beside
+      // `rfqs:read` and a handling role beside `rfqs:handle`; the read code is advised first.
       code: 'rfqs:see_all',
       label: 'See every quote request regardless of the visibility setting',
-      requires: ['rfqs:handle'],
+      requiresAnyOf: [['rfqs:read', 'rfqs:handle']],
     },
   ],
   /**
@@ -952,7 +954,9 @@ export const manifest = defineModuleManifest({
       descriptionKey: 'actions.openInbox.description',
       icon: 'Inbox',
       targetRoute: '/quote-requests',
-      requiredPermission: 'rfqs:handle',
+      // Issue #3451 — offered to a reader as well as a handler, the two codes
+      // the list's `GET` accepts (`requireAdminAny`) and its sidebar entry names.
+      requiredPermission: ['rfqs:read', 'rfqs:handle'],
       keywords: ['rfq', 'quote', 'inbox'],
       keywordsKey: 'actions.openInbox.keywords',
       weight: 310,

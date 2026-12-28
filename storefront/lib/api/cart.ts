@@ -136,6 +136,8 @@ export interface CartSummary {
    * again or ordered since.
    */
   previousRejection?: CartPreviousRejection | null;
+  /** Set while the cart awaits approval again because its coupon stopped applying after the approval. */
+  approvalReturn?: CartApprovalReturn | null;
   /**
    * Issue #3375 — this basket replaced the one of an organization the buyer has left; `null` once
    * the buyer changes it.
@@ -154,6 +156,14 @@ export interface CartSummary {
    * never derives a gross for the cart itself; `null` when the read had none.
    */
   vat?: CartVat | null;
+}
+
+/** `cartApprovalReturnSchema` in the contracts. */
+export interface CartApprovalReturn {
+  cause: 'coupon_dropped';
+  code: string;
+  reason: string;
+  returnedAt: string;
 }
 
 /** Issue #650 — `CartSummary.previousRejection`. */
@@ -226,7 +236,7 @@ export async function getCart(
 ): Promise<CartResult | CartUnavailable> {
   // A switched-off module answers with the absence; everything else still
   // throws, which is the asymmetry `withModuleAbsence` exists to hold.
-  return withModuleAbsence(() => fetchCart(jar, ctx), CART_UNAVAILABLE);
+  return withModuleAbsence(() => withReadTimeout('/api/v1/cart', () => fetchCart(jar, ctx)), CART_UNAVAILABLE);
 }
 
 async function fetchCart(jar: CartCookieJar, ctx?: RequestContext): Promise<CartResult> {
@@ -494,21 +504,24 @@ export async function getCartUpsells(
   jar: CartCookieJar,
   ctx?: RequestContext,
 ): Promise<CartUpsellLine[]> {
-  const headers: Record<string, string> = {
-    Accept: 'application/json',
-    ...(await activeChannelHeaders(ctx)),
-  };
-  if (ctx?.locale) headers['Accept-Language'] = ctx.locale;
-  const cookie = combineCookies(jar);
-  if (cookie) headers['Cookie'] = cookie;
-  const res = await fetch(`${backendBaseUrl()}/api/v1/cart/upsells`, {
-    method: 'GET',
-    headers,
-    cache: 'no-store',
+  const path = '/api/v1/cart/upsells';
+  return withReadTimeout(path, async () => {
+    const headers: Record<string, string> = {
+      Accept: 'application/json',
+      ...(await activeChannelHeaders(ctx)),
+    };
+    if (ctx?.locale) headers['Accept-Language'] = ctx.locale;
+    const cookie = combineCookies(jar);
+    if (cookie) headers['Cookie'] = cookie;
+    const res = await fetch(`${backendBaseUrl()}${path}`, {
+      method: 'GET',
+      headers,
+      cache: 'no-store',
+    });
+    if (!res.ok) return [];
+    const payload = (await res.json()) as { data: CartUpsellLine[] };
+    return payload.data ?? [];
   });
-  if (!res.ok) return [];
-  const payload = (await res.json()) as { data: CartUpsellLine[] };
-  return payload.data ?? [];
 }
 
 /**
@@ -575,20 +588,20 @@ export async function listOrganizationCarts(
   if (filter?.approvalStatus?.length) params.set('approvalStatus', filter.approvalStatus.join(','));
   if (filter?.page) params.set('page', String(filter.page));
   const qs = params.toString();
-  const headers: Record<string, string> = {
-    Accept: 'application/json',
-    ...(await activeChannelHeaders(ctx)),
-  };
-  const cookie = combineCookies(jar);
-  if (cookie) headers['Cookie'] = cookie;
-  const res = await fetch(
-    `${backendBaseUrl()}/api/v1/organization/carts${qs ? `?${qs}` : ''}`,
-    { headers, credentials: 'include' as RequestCredentials },
-  );
-  if (!res.ok) {
-    throw new Error(`organization/carts list failed with HTTP ${res.status}`);
-  }
-  return (await res.json()) as OrgCartsListResponse;
+  const path = `/api/v1/organization/carts${qs ? `?${qs}` : ''}`;
+  return withReadTimeout(path, async () => {
+    const headers: Record<string, string> = {
+      Accept: 'application/json',
+      ...(await activeChannelHeaders(ctx)),
+    };
+    const cookie = combineCookies(jar);
+    if (cookie) headers['Cookie'] = cookie;
+    const res = await fetch(`${backendBaseUrl()}${path}`, { headers, credentials: 'include' as RequestCredentials });
+    if (!res.ok) {
+      throw new Error(`organization/carts list failed with HTTP ${res.status}`);
+    }
+    return (await res.json()) as OrgCartsListResponse;
+  });
 }
 
 /** Issue #650 — one line of {@link OrgCartDetail}, at the price stored on it. */
@@ -609,6 +622,8 @@ export interface OrgCartDetail extends Omit<OrgCartSummary, 'ownerCustomerAccoun
   approvedAt: string | null;
   rejectedAt: string | null;
   rejectedReason: string | null;
+  /** As {@link CartSummary.approvalReturn}. */
+  approvalReturn?: CartApprovalReturn | null;
   items: OrgCartDetailLine[];
 }
 

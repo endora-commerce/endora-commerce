@@ -14,6 +14,7 @@ import {
   isUuidShape,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
+import { SalesChannel } from '@endora-commerce/platform/kernel';
 import { cleanEmailBuilderContent } from '@endora-commerce/email-components/tree/clean-stored-html';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import {
@@ -34,6 +35,8 @@ import type {
   DefaultChannelIdResolver,
 } from './content.service.js';
 import { withEmailBranding } from './content.service.js';
+import { ELSEWHERE_ONLY, JOIN_CONSENTS_OF_AUTOMATION, type NewsletterAudienceResolver } from './audience-resolver.js';
+import { assertChannelExists } from './campaign-channel.js';
 import { stepIdOf } from './automation-steps.js';
 import type { NewsletterOptInService } from './opt-in.service.js';
 import {
@@ -47,6 +50,7 @@ import {
   type TakenSendRecord,
 } from './send-record-claim.js';
 import type { NewsletterLinkBuilder } from './subscriber.service.js';
+import { unsubscribeHeaders } from './unsubscribe-headers.js';
 
 const DAY_MS = 86_400_000;
 
@@ -96,10 +100,14 @@ export interface SubscriberEnrolmentTransition {
   status: SubscriberStatus;
   tagIdsBefore: readonly string[];
   tagIdsAfter: readonly string[];
+  /** The automations the write could open to the subscriber ({@link NewsletterAutomationService.closedTo}). */
+  closedBefore: readonly string[];
 }
 
 export interface AutomationServiceDeps {
   emFactory: () => EntityManager;
+  /** Whether a subscriber's consents allow an e-mail in the automation's sales channel (issue #3590). */
+  audience: Pick<NewsletterAudienceResolver, 'passes'>;
   content: NewsletterContentService;
   optIn: NewsletterOptInService;
   links: NewsletterLinkBuilder;
@@ -120,7 +128,7 @@ export interface AutomationServiceDeps {
   resolveEmailBranding?: EmailBrandingResolver;
   /** The active e-mail blocks a composition can embed, by code. */
   resolveEmbeds?: EmailEmbedsResolver;
-  /** Whose branding a campaign or automation with no Sales Channel carries (issue #121). */
+  /** Whose branding an automation with no Sales Channel carries (issue #121), and whose consents it goes by. */
   resolveDefaultChannelId?: DefaultChannelIdResolver;
 }
 
@@ -138,6 +146,7 @@ export class NewsletterAutomationService {
   }
 
   async create(input: CreateAutomationRequest): Promise<AutomationDetail> {
+    if (input.salesChannelId) await assertChannelExists(this.deps.emFactory(), input.salesChannelId);
     const automation = await this.deps.commandBus.run(
       makeCreateAutomationCommand({
         ...input,
@@ -150,6 +159,11 @@ export class NewsletterAutomationService {
   }
 
   async update(id: string, input: UpdateAutomationRequest): Promise<AutomationDetail> {
+    if (input.salesChannelId) {
+      const em = this.deps.emFactory();
+      // An automation whose channel was deleted since can still be saved with it: only a new choice is checked.
+      if ((await this.load(em, id)).salesChannelId !== input.salesChannelId) await assertChannelExists(em, input.salesChannelId);
+    }
     const a = await this.deps.commandBus.run(
       makeUpdateAutomationCommand({
         id,
@@ -222,10 +236,20 @@ export class NewsletterAutomationService {
   /**
    * Queues the steps that have been due for {@link LOST_STEP_AFTER_MS} in active
    * automations and are still not done: their job was lost, or never queued
-   * (issue #3185). Answers how many it found.
+   * (issue #3185). A step held for a sales channel is left alone until it is too
+   * late to send. Answers how many it found.
    */
   async requeueLostSteps(now: Date = new Date()): Promise<number> {
     const dueBefore = new Date(now.getTime() - LOST_STEP_AFTER_MS);
+    const heldSince = new Date(now.getTime() - EXPIRED_STEP_AFTER_MS);
+    const several = await this.severalChannels();
+    // Without the default channel only the automations that name one can be judged; they are repaired all the same.
+    const standard = await this.defaultChannelId().then((id) => ({ id, known: true }), (err: unknown) => {
+      console.error('[newsletter] the default sales channel was not read; the steps of automations without one are not repaired', {
+        err: err instanceof Error ? err.message : String(err),
+      });
+      return { id: null, known: false };
+    });
     let found = 0;
     let after: string | null = null;
     for (;;) {
@@ -235,10 +259,15 @@ export class NewsletterAutomationService {
         `select r.id, r.current_step
            from newsletter_automations a
            join newsletter_automation_runs r on r.automation_id = a.id and r.status = 'active'
+           join newsletter_subscribers s on s.id = r.subscriber_id
+           ${JOIN_CONSENTS_OF_AUTOMATION}
           where a.status = 'active' and coalesce(r.next_step_at, r.created_at) < ?
+            and (?::boolean or a.sales_channel_id is not null)
+            and not (?::boolean and a.sales_channel_id is null and ${ELSEWHERE_ONLY}
+                     and a.steps -> r.current_step ->> 'type' = 'send' and coalesce(r.next_step_at, r.created_at) >= ?)
             ${after === null ? '' : 'and r.id > ?'}
           order by r.id limit ${RESUME_PAGE}`,
-        after === null ? [dueBefore] : [dueBefore, after],
+        [standard.id, dueBefore, standard.known, several, heldSince, ...(after === null ? [] : [after])],
         'all',
         em.getTransactionContext(),
       )) as Array<{ id: string; current_step: number }>;
@@ -256,8 +285,9 @@ export class NewsletterAutomationService {
 
   /**
    * Enrol a subscriber into an active automation: create the run and enqueue
-   * step 0. Returns the run id, or null when not active or refused by the
-   * automation's re-entry policy (issue #1897):
+   * step 0. Returns the run id, or null when not active, when the subscriber
+   * gave their marketing consent only in other sales channels (issue #3590) and
+   * the automation does not hold them ({@link holds}), or when refused by the automation's re-entry policy (issue #1897):
    *
    * - under either policy, a subscriber with an **open** run (`active`) is not
    *   enrolled again — the partial unique index `nar_open_unique` refuses it,
@@ -272,6 +302,7 @@ export class NewsletterAutomationService {
     if (!isUuidShape(automationId)) return null;
     const a = await em.findOne(NewsletterAutomation, { id: automationId });
     if (!a || a.status !== 'active') return null;
+    if (!(await this.mayWriteTo(a, subscriberId)) && !(await this.holds(a))) return null;
     const id = randomUUID();
     // One statement: the `once` check and the insert see the same rows.
     const onceOnly =
@@ -298,6 +329,50 @@ export class NewsletterAutomationService {
     return id;
   }
 
+  /** A subscriber who gave their marketing consent only in other sales channels gets nothing: the rule of the campaigns. */
+  private mayWriteTo(automation: NewsletterAutomation, subscriberId: string): Promise<boolean> {
+    return this.deps.audience.passes({ salesChannelId: automation.salesChannelId ?? null }, subscriberId);
+  }
+
+  /**
+   * Whether an automation keeps the subscribers it may not write to: while no
+   * sales channel was chosen for it in a shop that has several, one of theirs may
+   * still be. Their step stays due, and ends as any other seven days late does.
+   */
+  private async holds(automation: NewsletterAutomation): Promise<boolean> {
+    return !automation.salesChannelId && (await this.severalChannels());
+  }
+
+  private async severalChannels(): Promise<boolean> {
+    return (await this.deps.emFactory().count(SalesChannel, { active: true })) > 1;
+  }
+
+  /**
+   * The active automations an active subscriber was never in and may not enter,
+   * their consents being for other sales channels alone (issue #3590). Read before
+   * a sign-up: one that gives the consent there is a new match. Somebody who was in
+   * the automation before is not named, so giving a consent again restarts nothing.
+   */
+  async closedTo(subscriberId: string): Promise<string[]> {
+    const em = this.deps.emFactory();
+    const rows = (await em.getConnection().execute(
+      `select a.id
+         from newsletter_automations a
+         join newsletter_subscribers s on s.id = ? and s.status = 'active'
+         ${JOIN_CONSENTS_OF_AUTOMATION}
+        where a.status = 'active' and ${ELSEWHERE_ONLY}
+          and not exists (select 1 from newsletter_automation_runs r where r.automation_id = a.id and r.subscriber_id = s.id)`,
+      [subscriberId, await this.defaultChannelId()],
+      'all',
+      em.getTransactionContext(),
+    )) as Array<{ id: string }>;
+    return rows.map((row) => row.id);
+  }
+
+  private async defaultChannelId(): Promise<string | null> {
+    return (await this.deps.resolveDefaultChannelId?.()) ?? null;
+  }
+
   /**
    * Enrol a subscriber into every active automation its committed transition
    * newly matches (issue #1833). Called by the subscriber flow after the write
@@ -310,6 +385,9 @@ export class NewsletterAutomationService {
    *   targeting reads them) match an active subscriber that has just become
    *   active carrying one of the tags, or an already active one that has just
    *   been given one.
+   * - An active subscriber who gives their consent in the sales channel of an
+   *   automation that was closed to them matches it as one that has just become
+   *   active does (issue #3590).
    *
    * Only **transitions** match: a subscriber already active that re-submits
    * the form with nothing new is not enrolled, and activating an automation
@@ -322,16 +400,21 @@ export class NewsletterAutomationService {
     if (transition.status !== 'active') return [];
     const becameActive = transition.previousStatus !== 'active';
     const before = new Set(transition.tagIdsBefore);
-    const candidateTagIds = new Set(
-      becameActive ? transition.tagIdsAfter : transition.tagIdsAfter.filter((id) => !before.has(id)),
-    );
-    if (!becameActive && candidateTagIds.size === 0) return [];
+    const candidateTagIds = new Set(transition.tagIdsAfter.filter((id) => !before.has(id)));
+    const opened = new Set(transition.closedBefore);
+    if (!becameActive && candidateTagIds.size === 0 && opened.size === 0) return [];
 
     const em = this.deps.emFactory();
     const active = await em.find(NewsletterAutomation, { status: 'active' }, { orderBy: { createdAt: 'asc' } });
-    const matching = active.filter((a) =>
-      a.triggerType === 'all' ? becameActive : a.triggerTagIds.some((id) => candidateTagIds.has(id)),
-    );
+    const open = new Set<string>();
+    for (const a of active) {
+      if (opened.has(a.id) && (await this.mayWriteTo(a, transition.subscriberId))) open.add(a.id);
+    }
+    const matching = active.filter((a) => {
+      const entersNow = becameActive || open.has(a.id);
+      if (a.triggerType === 'all') return entersNow;
+      return a.triggerTagIds.some((id) => (entersNow ? transition.tagIdsAfter.includes(id) : candidateTagIds.has(id)));
+    });
     if (matching.length === 0) return [];
 
     const subscriber = await em.findOne(NewsletterSubscriber, { id: transition.subscriberId });
@@ -354,7 +437,9 @@ export class NewsletterAutomationService {
    * While the automation is paused nothing happens: the run stays at its step,
    * and `resumeRuns` queues it again after the activation. A job that comes before its step is due —
    * one queued before the list was edited — waits for the rest of the time.
-   * One that comes more than {@link EXPIRED_STEP_AFTER_MS} late ends the run.
+   * One that comes more than {@link EXPIRED_STEP_AFTER_MS} late ends the run, and so
+   * does an e-mail the subscriber's consents no longer allow in this sales channel;
+   * while the automation {@link holds} them, the run waits instead.
    */
   async processStep(runId: string, stepIndex: number): Promise<void> {
     // command-coverage-ignore: automation run execution — advances a run to its
@@ -393,6 +478,11 @@ export class NewsletterAutomationService {
       return;
     }
     if (step?.type === 'send') {
+      if (!(await this.mayWriteTo(automation, run.subscriberId))) {
+        if (await this.holds(automation)) return;
+        await this.advance(em, automation, run, { currentStep: stepIndex, status: 'cancelled', nextStepAt: null });
+        return;
+      }
       const stepId = stepIdOf(automation.id, step, stepIndex);
       const record = await this.claimStep(em, automation, runId, stepId, stepIndex, run.subscriberId);
       if (record) await this.sendStep(em, automation, step, record);
@@ -590,7 +680,7 @@ export class NewsletterAutomationService {
         html: rendered.html,
         text: rendered.text,
         messageId: recordId,
-        headers: { 'List-Unsubscribe': `<${unsubscribeUrl}>` },
+        headers: unsubscribeHeaders(unsubscribeUrl),
       },
     };
   }
@@ -612,12 +702,14 @@ export class NewsletterAutomationService {
          from newsletter_automations a
          join newsletter_automation_runs r on r.automation_id = a.id and r.status = 'active'
          join newsletter_subscribers s on s.id = r.subscriber_id and s.status = 'active'
-        where a.id in (${paused.map(() => '?').join(', ')})
+         ${JOIN_CONSENTS_OF_AUTOMATION}
+        where not ${ELSEWHERE_ONLY}
+          and a.id in (${paused.map(() => '?').join(', ')})
           and coalesce(r.next_step_at, r.created_at) <= ?
           and a.steps -> r.current_step ->> 'type' = 'send'
           and not exists (select 1 from newsletter_suppressions x where x.email = s.email)
         group by a.id`,
-      [...paused, new Date()],
+      [await this.defaultChannelId(), ...paused, new Date()],
       'all',
       em.getTransactionContext(),
     )) as Array<{ id: string; n: number }>;
@@ -630,6 +722,7 @@ export class NewsletterAutomationService {
       name: a.name,
       status: a.status,
       triggerType: a.triggerType,
+      salesChannelId: a.salesChannelId ?? null,
       stepCount: (a.steps as unknown[]).length,
       sendsOnActivation,
       createdAt: a.createdAt.toISOString(),
@@ -651,7 +744,6 @@ export class NewsletterAutomationService {
     return {
       ...this.toSummary(a, (await this.sendsOnActivation([a])).get(a.id) ?? 0),
       triggerTagIds: a.triggerTagIds,
-      salesChannelId: a.salesChannelId ?? null,
       language: a.language,
       reentryPolicy: a.reentryPolicy,
       steps: a.steps as unknown as AutomationStep[],

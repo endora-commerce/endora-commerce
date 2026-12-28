@@ -19,7 +19,17 @@ export type CrmOpportunityStatusKind = OpportunityStageKind;
 @GlobalEntity()
 @Entity({ tableName: 'crm_opportunity_statuses' })
 export class CrmOpportunityStatus {
-  [OptionalProps]?: 'id' | 'name' | 'isInitial' | 'weight' | 'color' | 'createdAt' | 'updatedAt';
+  [OptionalProps]?:
+    | 'id'
+    | 'name'
+    | 'isInitial'
+    | 'weight'
+    | 'color'
+    | 'stallThresholdDays'
+    | 'stallThresholdSetAt'
+    | 'winProbability'
+    | 'createdAt'
+    | 'updatedAt';
 
   @PrimaryKey({ type: 'uuid' })
   id: string = randomUUID();
@@ -49,6 +59,25 @@ export class CrmOpportunityStatus {
   /** Badge colour as a `#rrggbb` hex value. */
   @Property({ type: 'string', length: 16 })
   color: string = '#64748b';
+
+  /**
+   * `specs/224-crm-stalled-opportunities/` FR-010 — how many 24-hour periods an Opportunity may
+   * stay in this status before it is stalled; `null`, never. Only an open status carries one
+   * (a check constraint).
+   */
+  @Property({ type: 'integer', nullable: true })
+  stallThresholdDays?: number | null;
+
+  /**
+   * FR-012 — when `stallThresholdDays` took its current value; `null` exactly when it is
+   * `null` (a check constraint). A stay that crossed before it is recorded silently.
+   */
+  @Property({ type: 'datetime', nullable: true })
+  stallThresholdSetAt?: Date | null;
+
+  /** FR-014 — the win probability of an open status, in per cent; `null`, none. No default. */
+  @Property({ type: 'smallint', nullable: true })
+  winProbability?: number | null;
 
   @Property({ type: 'datetime', onCreate: () => new Date() })
   createdAt: Date = new Date();

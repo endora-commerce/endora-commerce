@@ -103,6 +103,8 @@ export const commerce = defineMessages({
     // `specs/170-organization-roles/` — approval follows the member's role, and an approver is
     // anyone holding `carts.approve`, not only the administrator (FR-031, FR-032).
     'commerce.cart.approval.pending': 'Your cart is awaiting approval in your organization.',
+    'commerce.cart.approval.couponDropped':
+      'The coupon {code} no longer applies, so the amount to pay no longer includes its discount. Your cart is back with the approver in your organization.',
     'commerce.cart.approval.approved': 'Your cart has been approved and is ready for checkout.',
     'commerce.cart.approval.rejected': 'Your cart was rejected by an approver in your organization.',
     'commerce.cart.approval.rejectedWithReason':
@@ -247,6 +249,7 @@ export const commerce = defineMessages({
     'commerce.listing.activeFilters': 'Active ({count})',
     'commerce.listing.removeFilterNamed': 'Remove filter: {filter}',
     'commerce.listing.removeFilter': 'Remove filter',
+    'commerce.listing.filtersUnavailable': 'The filters could not be loaded. Try again in a moment.',
     'commerce.listing.showing': 'Showing',
     'commerce.listing.noResults': '0 results',
     'commerce.listing.results.one': 'result',
@@ -322,6 +325,12 @@ export const commerce = defineMessages({
     'commerce.error.CART_QUANTITY_INVALID': 'This quantity cannot be ordered. Change it and try again.',
     'commerce.error.LINE_QUANTITY_EXCEEDED': 'A line can hold at most 1,000,000 pieces. Lower the quantity and try again.',
     'commerce.error.CART_PRICE_CHANGED': 'The prices in your cart have changed. Review your cart and place the order again.',
+    'commerce.error.VERSION_CONFLICT.cart_busy':
+      'This cart is being ordered or sent as a quote request right now. Try again in a moment.',
+    'commerce.error.VERSION_CONFLICT.cart_changed':
+      'Your cart changed while you were ordering. Review your cart and place the order again.',
+    'commerce.error.VERSION_CONFLICT.cart_ordered':
+      'The order from this cart has already been placed. You will find it in your orders.',
     'commerce.error.VERSION_CONFLICT.cart_organization_changed':
       'Your organization changed while you were ordering. Review your cart and place the order again.',
     'commerce.error.ORDER_CURRENCY_MISMATCH': 'The basket prices and delivery method must use one currency. Review the basket; if its prices match, choose a delivery method in that currency.',
@@ -338,6 +347,8 @@ export const commerce = defineMessages({
       'A product is not available in the quantity ordered. Reduce the quantity or remove the product from the order.',
     'commerce.error.ORDER_CART_APPROVAL_REQUIRED':
       'This cart must be approved in your organization before the order can be placed.',
+    'commerce.error.ORDER_CART_APPROVAL_REQUIRED.cart_approval_coupon_dropped':
+      "A coupon on this cart no longer applies, so the amount to pay no longer includes its discount. The cart is back with your organization's approver; you can place the order once it is approved again.",
     'commerce.error.ORDER_CART_APPROVAL_REQUIRED.cart_approval_not_submitted':
       'Your role requires approval of this cart before it can be ordered. Send it for approval first.',
     'commerce.error.ORDER_CART_APPROVAL_REQUIRED.cart_approval_pending':
@@ -496,6 +507,8 @@ export const commerce = defineMessages({
     'commerce.cart.dropped.reason.compositeProduct': 'to zestaw, dodaj go ze strony produktu',
     'commerce.cart.dropped.reason.removedByConversion': 'pominięto podczas konwersji',
     'commerce.cart.approval.pending': 'Twój koszyk oczekuje na akceptację w Twojej organizacji.',
+    'commerce.cart.approval.couponDropped':
+      'Kupon {code} już nie obowiązuje, więc kwota do zapłaty nie uwzględnia już jego rabatu. Koszyk wrócił do osoby zatwierdzającej w Twojej organizacji.',
     'commerce.cart.approval.approved': 'Twój koszyk został zaakceptowany i jest gotowy do realizacji.',
     'commerce.cart.approval.rejected': 'Twój koszyk został odrzucony przez osobę zatwierdzającą w Twojej organizacji.',
     'commerce.cart.approval.rejectedWithReason':
@@ -637,6 +650,7 @@ export const commerce = defineMessages({
     'commerce.listing.activeFilters': 'Aktywne ({count})',
     'commerce.listing.removeFilterNamed': 'Usuń filtr: {filter}',
     'commerce.listing.removeFilter': 'Usuń filtr',
+    'commerce.listing.filtersUnavailable': 'Nie udało się wczytać filtrów. Spróbuj ponownie za chwilę.',
     'commerce.listing.showing': 'Wyświetlono',
     'commerce.listing.noResults': '0 wyników',
     'commerce.listing.results.one': 'wynik',
@@ -709,6 +723,12 @@ export const commerce = defineMessages({
     'commerce.error.CART_QUANTITY_INVALID': 'Tej ilości nie można zamówić. Zmień ją i spróbuj ponownie.',
     'commerce.error.LINE_QUANTITY_EXCEEDED': 'Pozycja może mieć najwyżej 1 000 000 sztuk. Zmniejsz ilość i spróbuj ponownie.',
     'commerce.error.CART_PRICE_CHANGED': 'Ceny w Twoim koszyku uległy zmianie. Sprawdź koszyk i złóż zamówienie ponownie.',
+    'commerce.error.VERSION_CONFLICT.cart_busy':
+      'Ten koszyk jest właśnie zamawiany albo wysyłany jako zapytanie ofertowe. Spróbuj ponownie za chwilę.',
+    'commerce.error.VERSION_CONFLICT.cart_changed':
+      'Twój koszyk zmienił się w trakcie składania zamówienia. Sprawdź koszyk i złóż zamówienie ponownie.',
+    'commerce.error.VERSION_CONFLICT.cart_ordered':
+      'Zamówienie z tego koszyka zostało już złożone. Znajdziesz je na liście swoich zamówień.',
     'commerce.error.VERSION_CONFLICT.cart_organization_changed':
       'Twoja organizacja zmieniła się w trakcie składania zamówienia. Sprawdź koszyk i złóż zamówienie ponownie.',
     'commerce.error.ORDER_CURRENCY_MISMATCH': 'Ceny w koszyku i metoda dostawy muszą być w jednej walucie. Sprawdź koszyk; jeśli ceny są w jednej walucie, wybierz metodę dostawy w tej walucie.',
@@ -725,6 +745,8 @@ export const commerce = defineMessages({
       'Produkt nie jest dostępny w zamówionej ilości. Zmniejsz ilość albo usuń produkt z zamówienia.',
     'commerce.error.ORDER_CART_APPROVAL_REQUIRED':
       'Ten koszyk musi zostać zaakceptowany w Twojej organizacji, zanim złożysz zamówienie.',
+    'commerce.error.ORDER_CART_APPROVAL_REQUIRED.cart_approval_coupon_dropped':
+      'Kupon w tym koszyku już nie obowiązuje, więc kwota do zapłaty nie uwzględnia już jego rabatu. Koszyk wrócił do osoby zatwierdzającej w Twojej organizacji; zamówienie złożysz, gdy zostanie ponownie zaakceptowany.',
     'commerce.error.ORDER_CART_APPROVAL_REQUIRED.cart_approval_not_submitted':
       'Twoja rola wymaga akceptacji tego koszyka przed zamówieniem. Najpierw wyślij go do akceptacji.',
     'commerce.error.ORDER_CART_APPROVAL_REQUIRED.cart_approval_pending':

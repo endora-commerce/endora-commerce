@@ -172,6 +172,7 @@ export function ReturnDetail(): ReactNode {
   const [rejecting, setRejecting] = useState(false);
   const rejectButtonRef = useRef<HTMLButtonElement>(null);
   const actionsCardRef = useRef<HTMLDivElement>(null);
+  const errorRef = useRef<HTMLDivElement>(null);
   // A rejected case is not rejected again: once its button has gone, the card takes the focus.
   const focusCardOnceRejected = useRef(false);
   useEffect(() => {
@@ -556,9 +557,11 @@ export function ReturnDetail(): ReactNode {
       />
 
       {(error || loadFailed) && (
-        <Alert variant="destructive">
-          <AlertDescription>{error ?? tr('detail.loadFailed')}</AlertDescription>
-        </Alert>
+        <div ref={errorRef} tabIndex={-1} className="focus:outline-none">
+          <Alert variant="destructive">
+            <AlertDescription>{error ?? tr('detail.loadFailed')}</AlertDescription>
+          </Alert>
+        </div>
       )}
       <HeldByUnconfirmedRefunds caseIds={heldBy} />
       {/* Actions — none of them for an operator who may only read the case (#3338). */}
@@ -771,9 +774,17 @@ export function ReturnDetail(): ReactNode {
             // The form that was sent is gone, so focus goes to what can be done now.
             requestAnimationFrame(() => actionsCardRef.current?.focus());
           }}
-          onReread={async () => {
+          onReread={async (message) => {
             const reread = await returnsClient.settlementPrefill(id).catch(() => null);
-            if (reread) setPrefill(reread);
+            // The form stays, and says why it was refused.
+            if (!reread || (reread.decision && reread.refundUnconfirmed?.notMade === 'allowed')) {
+              if (reread) setPrefill(reread);
+              return;
+            }
+            // Finished or reported meanwhile: the form goes, so the page says why.
+            await refresh();
+            setError(message);
+            requestAnimationFrame(() => errorRef.current?.focus());
           }}
           onFailed={async (message, err) => {
             // Taken back: the case is settled anew, and the refusal says why.

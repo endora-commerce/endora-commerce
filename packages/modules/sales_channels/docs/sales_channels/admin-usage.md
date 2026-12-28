@@ -39,6 +39,15 @@ The edit page has **one Save**. It writes the channel's own fields and, when ano
 
 **Warehouses for this channel**, the section the Inventory module adds below the form, is not part of the Save: assigning or removing a warehouse, or making one the default, applies the moment you do it, and the section's heading carries an **Applies immediately** badge.
 
+## Time zone of the channel {#time-zone}
+
+The **Time zone** section of the edit page sets the zone in which customers of this channel see dates: on the store's pages, in e-mails, and in the PDFs of quotes and comparisons. The choice is one of the known time zone names, such as `Europe/Warsaw`, which is also the default.
+
+- It is the setting `sales_channels.time_zone`, so reading it needs `settings:read` and changing it needs `settings:write`. The *Settings* screen can set one zone for every channel; a zone set on a channel's page applies to that channel only.
+- Return and withdrawal periods are counted in this zone too, unless `returns.time_zone` names another one.
+- Invoices, proformas, corrections and debit notes are dated and numbered by the day in this zone. A document already issued keeps its date. Change the zone only when no document was issued that day, and not around the turn of a month or a year: the next document could otherwise be dated a day before the last one.
+- It does not change the other dates in the admin panel.
+
 ## Opening and closing a store to anonymous visitors {#anonymous-access}
 
 The **Open to anonymous visitors** checkbox on the channel form decides who may use the channel's storefront:
@@ -94,6 +103,10 @@ if you put the value back.
 - **Changing the channel's languages changes addresses too**: a new language gets a prefix,
   and adding a second variant of a language (`en-GB` beside `en-US`) switches both to full
   prefixes (`/en-us`, `/en-gb`) while `/en` keeps redirecting.
+- **A new language can be refused** (`409 CHANNEL_LANGUAGE_URL_KEY_CONFLICTS`): a product with a URL key
+  of its own in each language of the channel would use its Global key in the new one, and another
+  product may have that key there. A key stored for that language earlier counts too. The message gives the number of such products and names the first
+  five; the API answer lists up to 50. Give each its own key for the whole channel, then save the languages again.
 - The redirects between the old and the new addresses are not kept by browsers. Each storefront
   server learns of the change within about a minute, so where several serve the shop, they can
   redirect to different addresses for that minute.

@@ -3,10 +3,14 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import { ERROR_CODES } from '@endora-commerce/contracts';
 import type { Command, CommandContext } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
-import { Cart, type CartApprovalStatus } from '../entities/cart.entity.js';
+import type { Cart} from '../entities/cart.entity.js';
+import { type CartApprovalStatus } from '../entities/cart.entity.js';
 import type { CartAuditActorType, CartAuditEntry } from '../entities/cart-audit-entry.entity.js';
 import { CartItem } from '../entities/cart-item.entity.js';
 import { stageCartHistory, type CartAuditRecordInput } from '../services/cart-audit-service.js';
+import { COUPON_DROPPED } from '../services/cart-approval-return.js';
+import type { DroppedCoupon } from '../services/cart-coupon-check.js';
+import { lockCart } from './cart-row-lock.js';
 
 /**
  * The writes to a cart's lines, as Commands (issue #2474): a line added, a
@@ -116,6 +120,8 @@ function applyApprovalReArm(cart: Cart): { from: CartApprovalStatus; to: CartApp
 export function makeCartApprovalReArmCommand(input: {
   readonly cart: Cart;
   readonly customerAccountId: string;
+  /** Set when the system made the change by taking this coupon off: the history row is its own then, and says why. */
+  readonly droppedCoupon?: DroppedCoupon;
 }): Command<CartAuditEntry | null> {
   return {
     action: 'cart.approval_resubmission_required',
@@ -126,8 +132,9 @@ export function makeCartApprovalReArmCommand(input: {
       if (!moved) return { result: null, skipAudit: true };
       const row = stageCartHistory(em, {
         cartId: input.cart.id,
-        actorType: 'customer',
-        actorId: input.customerAccountId,
+        ...(input.droppedCoupon
+          ? { actorType: 'system', metadata: { cause: COUPON_DROPPED, ...input.droppedCoupon } }
+          : { actorType: 'customer', actorId: input.customerAccountId }),
         action: 'approval_resubmission_required',
         fromState: moved.from,
         toState: moved.to,
@@ -207,7 +214,7 @@ function stageHistoryAfter(em: EntityManager, input: CartAuditRecordInput, reArm
  * a cart that is closed ({@link CartNoLongerOpen}).
  */
 export async function lockedOpenCart(em: EntityManager, cartId: string): Promise<Cart> {
-  const cart = await em.findOne(Cart, { id: cartId }, { lockMode: LockMode.PESSIMISTIC_WRITE });
+  const cart = await lockCart(em, { id: cartId });
   if (!cart) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Cart not found.');
   if (cartIsClosed(cart)) throw new CartNoLongerOpen();
   return cart;
@@ -500,7 +507,7 @@ export function makeCartMergedFromAnonCommand(input: {
     objectId: input.destinationCartId,
     async run(ctx) {
       const { em } = ctx;
-      const anon = await em.findOne(Cart, { id: input.anonCartId }, { lockMode: LockMode.PESSIMISTIC_WRITE });
+      const anon = await lockCart(em, { id: input.anonCartId });
       if (!anon || anon.status !== 'active' || anon.anonymousCartToken !== input.anonToken) {
         throw new StaleCartLinePlan();
       }

@@ -197,9 +197,9 @@ dziennika audytu (zob. *Zwroty*). Moduł `returns` każe usunąć powód razem z
 
 To, co operator płatności zgłosi po oświadczeniu, że zwrotu nie wykonano, ma pierwszeństwo przed
 oświadczeniem (zgłoszenie #3342). Zwrot znów oczekuje (`reportedAfterStatement`), a nigdy sam z siebie
-nie liczy się jako wykonany, bo zgłoszenie nie podaje, którego zwrotu dotyczy; ponowiona prośba pyta
-bramkę z tym samym kluczem, a kwota zajmuje płatność. Zgłoszenie, które tłumaczy inny zwrot tej
-płatności albo które było już w chwili oświadczenia, niczego nie zmienia. `returns` wykonuje oświadczenie
+nie liczy się jako wykonany, bo zgłoszenie nie podaje, którego zwrotu dotyczy; ponowiona prośba nie
+pyta bramki, dopóki operator nie oświadczy, że zwrot wykonano, a kwota zajmuje płatność. Zgłoszenie,
+które tłumaczy potwierdzony zwrot tej płatności albo które było już w chwili oświadczenia, niczego nie zmienia. `returns` wykonuje oświadczenie
 wewnątrz własnego Commandu (`stateNotMadeCommand`), gdy wycofuje rozpoczęte rozliczenie, więc dzieje się
 jedno i drugie albo nic.
 
@@ -233,6 +233,22 @@ rozpoczęte: zapis o tym, co zwrócono, zostaje usunięty i nie da się go przyw
 
 `payment.received.v1`, `payment.failed.v1`, `payment.refunded.v1`. Są to zdarzenia działającej w
 procesie szyny zdarzeń; żadne z nich nie jest dostarczane do webhooków wychodzących.
+
+## Zamówienia bez kwoty do zapłaty {#nothing-to-pay}
+
+Zamówienie z sumą 0, na przykład po rabacie na cały koszyk, jest opłacone w chwili złożenia, przy
+każdej metodzie płatności:
+
+- jego płatność jest zapisana z kwotą 0 i statusem `paid`;
+- zamówienie ma status `statusOnSuccess` metody, jeśli cykl życia zamówienia prowadzi do niego ze
+  `statusOnPending`, a w przeciwnym razie `statusOnPending`;
+- adapter płatności nie jest wywoływany, limit kredytowy nie jest obciążany, a kupujący nie dostaje
+  danych do przelewu. Metoda z limitem kredytowym nadal wymaga limitu w walucie zamówienia;
+- `payment.received.v1` jest emitowane po zapisaniu zamówienia, więc przesyłka, która czeka na
+  płatność, zostaje utworzona. E-mail o płatności nie jest wysyłany;
+- kupujący może je anulować tylko wtedy, gdy ma ono początkowy status zamówienia. Metoda przenosi
+  opłacone zamówienie do statusu **paid**, chyba że ustawisz inny `statusOnSuccess`, a stamtąd może je
+  anulować tylko sklep.
 
 ## Punkty rozszerzenia
 

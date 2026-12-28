@@ -34,6 +34,7 @@ describe.skipIf(!shouldRun)('quote request PDF — production cost (SC-003)', ()
     registry.register(createQuoteRequestDocumentType({ attributes: async () => [] }));
     const manifests = [quoteRequestsManifest, documentTemplatesManifest].map((manifest) => ({ manifest: manifest as ModuleManifest }));
     const renderer = new DocumentRenderer({
+      timeZone: async () => 'Europe/Warsaw',
       registry,
       resolver: new TemplateResolver({ findDefaults: async () => [], findById: async () => null, findApplicable: async () => [] }),
       declarations: new BlockDeclarations(() => manifests),

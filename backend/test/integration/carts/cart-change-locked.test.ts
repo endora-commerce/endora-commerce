@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { CustomerAccountOrganizationChangedEvent } from '@endora-commerce/contracts';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
+import { CartCouponService } from '../../../../packages/modules/carts/dist/backend/services/cart-coupon-service.js';
 import type { CartApprovalService } from '../../../../packages/modules/carts/src/backend/services/cart-approval-service.js';
 import type { CartService } from '../../../../packages/modules/carts/src/backend/services/cart-service.js';
 import type { CartPlacementApplyPort } from '../../../../packages/modules/carts/src/ports/index.js';
@@ -11,7 +12,7 @@ import {
   teardownBackendServer,
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
-import { CustomerAccount, Organization } from '../../helpers/package-entities.js';
+import { Cart, CartItem, CustomerAccount, Organization } from '../../helpers/package-entities.js';
 import { CUSTOMER_COOKIES } from '../../helpers/test-actors.js';
 import { addOrganizationChannels } from '../../helpers/sales-channel-access.js';
 import { requireCartApprovalForMembers } from '../../helpers/cart-approval-roles.js';
@@ -217,7 +218,7 @@ describe('carts — a change and an approval that meet', () => {
   const setApproval = (status: 'pending' | 'approved') => ({
     sql: `update "carts" set "approval_status" = '${status}', "submitted_for_approval_at" = now(), "version" = "version" + 1 where "id" = ?`,
   });
-  /** An order closes the cart: it empties it and gives up a guest's token (`completeForOrder`). */
+  /** An order closes the cart: it empties it and gives up a guest's token (`closeForOrder`). */
   const complete = {
     sql: `with "closed" as (
             update "carts" set "status" = 'completed', "anonymous_cart_token" = null, "version" = "version" + 1
@@ -296,6 +297,8 @@ describe('carts — a change and an approval that meet', () => {
       const cartId = await basket(coupon);
       await submit();
       expect((await approve(cartId)).statusCode).toBe(200);
+      // `CODE` names no promotion, so the approval took it off.
+      if (coupon !== null) await sql(`update "carts" set "applied_promotion_code" = ? where "id" = ?`, [CODE, cartId]);
       // Raised when the transaction commits: everything the change writes has been written by then.
       const name = `cart_locked_${RUN}`;
       await sql(
@@ -402,35 +405,47 @@ describe('carts — a change and an approval that meet', () => {
   });
 
   describe('a coupon a cart read drops', () => {
-    /**
-     * `CODE` names no promotion, so the read drops it and stands there. What is committed meanwhile
-     * leaves `version` alone: the read must judge the locked row, not only notice that it moved.
-     */
-    async function read(cartId: string, meanwhile: string): Promise<unknown> {
-      const outcome = await meeting(cartId, { sql: meanwhile }, () => call(MEMBER, 'GET', '/api/v1/cart'));
-      if (outcome.status === 'rejected') throw outcome.reason;
-      expect(outcome.value.statusCode, outcome.value.body).toBe(200);
-      return (outcome.value.json() as { data: { couponDroppedThisRead: unknown } }).data.couponDroppedThisRead;
+    /** `CODE` names no promotion, so the read drops it from an open cart. */
+    const read = async (): Promise<unknown> => {
+      const res = await call(MEMBER, 'GET', '/api/v1/cart');
+      expect(res.statusCode, res.body).toBe(200);
+      return (res.json() as { data: { couponDroppedThisRead: unknown } }).data.couponDroppedThisRead;
+    };
+    /** The drop, by a read that saw the cart before `change` was committed. */
+    async function dropAfter(cartId: string, change: string): Promise<unknown> {
+      const em = h.em().fork();
+      const coupons = new CartCouponService(h.em, {} as never, {} as never, {} as never, {} as never, {
+        dropped: async () => ({ code: CODE, reason: 'invalid_code' }),
+      });
+      const [cart, items] = [await em.findOneOrFail(Cart, { id: cartId }), await em.find(CartItem, { cartId })];
+      await sql(change, [cartId]);
+      return (await coupons.reevaluateOnRead(cart, items)).dropped;
     }
 
     it('is dropped from an open cart', async () => {
       const cartId = await basket();
-      expect(await read(cartId, `update "carts" set "last_activity_at" = now() where "id" = ?`)).toEqual({
-        code: CODE,
-        reason: 'invalid_code',
-      });
+      expect(await read()).toEqual({ code: CODE, reason: 'invalid_code' });
       expect(await stored(cartId)).toMatchObject({ applied_promotion_code: null });
+    });
+
+    it('stays while an order is placed from the cart, and the read does not wait for it', async () => {
+      const cartId = await basket();
+      await h.em().fork().transactional(async (order) => {
+        await order.execute(`select "id" from "carts" where "id" = ? for update`, [cartId]);
+        expect(await read()).toBeNull();
+      });
+      expect(await stored(cartId)).toMatchObject({ applied_promotion_code: CODE });
     });
 
     it('stays on a cart an order was placed from', async () => {
       const cartId = await basket();
-      expect(await read(cartId, `update "carts" set "status" = 'completed' where "id" = ?`)).toBeNull();
+      expect(await dropAfter(cartId, `update "carts" set "status" = 'completed' where "id" = ?`)).toBeNull();
       expect(await stored(cartId)).toMatchObject({ status: 'completed', applied_promotion_code: CODE });
     });
 
     it('does not take another code with it', async () => {
       const cartId = await basket();
-      expect(await read(cartId, `update "carts" set "applied_promotion_code" = 'OTHER' where "id" = ?`)).toBeNull();
+      expect(await dropAfter(cartId, `update "carts" set "applied_promotion_code" = 'OTHER' where "id" = ?`)).toBeNull();
       expect(await stored(cartId)).toMatchObject({ applied_promotion_code: 'OTHER' });
     });
   });

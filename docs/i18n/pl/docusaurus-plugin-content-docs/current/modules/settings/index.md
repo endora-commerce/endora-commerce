@@ -253,8 +253,8 @@ wyłączony.
   walidator odrzuca wartość przed jej zapisaniem, zgłaszając `HttpError`.
 - `settingNoticeRegistry` (`SettingNoticeRegistryPort`): dostawca informuje,
   że zapisana wartość dla całej platformy nie jest tą, która obowiązuje,
-  odpowiadając `{ code, message }`, albo `null`, gdy nie ma nic do
-  powiedzenia. Każda odpowiedź API ustawień w panelu zawiera wtedy pole
+  odpowiadając `{ code, message, params? }`, albo `null`, gdy nie ma nic do
+  powiedzenia; dostaje `language` czytającego, na nazwę podawaną w `params`. Każda odpowiedź API ustawień w panelu zawiera wtedy pole
   `notice`; w przeciwnym razie tego klucza nie ma. Ekran Ustawienia pokazuje
   komunikat pod opisem, przetłumaczony z Twojego pakietu tłumaczeń pod kluczem
   `settingLabels.<kod ustawienia>.notice.<code>`, a w jego braku `message`.
@@ -316,6 +316,16 @@ poleceń (⌘K / CTRL+K): *Otwórz ustawienia platformy*, *Grupy ustawień* i *W
 Grupami ustawień zarządzasz na karcie **Grupy**. Grupa `general` jest chroniona
 przez system i platforma odmawia jej usunięcia. Usunięcie dowolnej innej grupy przenosi jej
 ustawienia do `general` i zachowuje wartości ustawione dla kanałów.
+
+### Bez `settings:write`
+
+Rola z `settings:read`, ale bez `settings:write`, może przeglądać ustawienia i nie może zmienić
+żadnego z nich, nawet jeśli ma `writePermission` modułu, do którego ustawienie należy. Karta
+**Ustawienia** mówi o tym raz, u góry, a każdy wiersz jest zablokowany: pole tekstowe nadal można
+zaznaczyć, przeczytać i skopiować z niego tekst, listy wyboru ani przełącznika nie da się zmienić,
+ustawienie obrazu lub zasobu nie oferuje wgrywania, wyboru ani usuwania, a *Resetuj* nie jest
+dostępne. Nic nie trafia do zmian do zapisania, więc nie pojawia się pasek zapisu, a wyjście z ekranu
+o nic nie pyta. Karta **Grupy** pokazuje listę grup bez *Nowa grupa*, zmiany nazwy i usuwania.
 
 Każda zmiana wartości i każda zmiana grupy trafia do wiersza `audit_log_entries` z wykonawcą,
 akcją, obiektem i nową wartością. Zapis lub przywrócenie wartości zapisuje też przechowywaną

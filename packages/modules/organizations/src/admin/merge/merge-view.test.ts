@@ -19,6 +19,7 @@ import {
   participantCounts,
   shownInPreview,
   totalMoving,
+  undeclaredReferencesText,
   type Translate,
 } from './merge-view.js';
 
@@ -97,6 +98,16 @@ describe('the preview', () => {
     expect(canStart(incomplete)).toBe(false);
     expect(incompleteModules(incomplete)).toEqual(['crm']);
     expect(incompleteModules(preview({ incomplete: ['orders'] }))).toEqual(['orders']);
+  });
+
+  it('names each undeclared reference in a text the operator can pass on (#1984)', () => {
+    const references = [
+      { module: 'acme', entity: 'AcmeRating', property: 'company' },
+      { module: 'acme', entity: 'AcmeKey', property: 'organizationId' },
+    ];
+    const refused = preview({ refusals: [{ code: 'RECORD_MERGE_PARTICIPATION_INCOMPLETE', details: { modules: ['acme'], references } }] });
+    expect(undeclaredReferencesText(refused)).toBe('acme: AcmeRating.company, acme: AcmeKey.organizationId');
+    expect(undeclaredReferencesText(preview())).toBe('');
   });
 
   it('sums what would follow the survivor over every participant', () => {

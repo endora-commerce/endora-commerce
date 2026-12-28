@@ -75,8 +75,16 @@ import { mergeOpportunityCustomFields } from './opportunity-custom-fields.js';
 import { auditSnapshot, opportunityValues, recordValueChange } from './opportunity-audit-state.js';
 import { opportunityHookData, opportunityOutboxData } from './opportunity-hook-data.js';
 import type { WorkflowReadService } from './workflow-read-service.js';
+import type { OpportunityMarks, OpportunityStallMarks } from './opportunity-stall-marks.js';
+import { calendarBounds } from '../domain/analytics-range.js';
 
 export interface OpportunityServiceDeps {
+  /**
+   * `specs/224-crm-stalled-opportunities/` — the stalled and overdue marks of a page, the
+   * `stalled` / `overdue` filters and the reporting time zone the date filters count days in.
+   * Absent only in a unit test's stand-in: then no mark, no such filter, and `UTC` days.
+   */
+  stallMarks?: Pick<OpportunityStallMarks, 'marks' | 'conditions' | 'moment'>;
   /** `specs/209-quote-led-crm/` research R-10 — the operator acts quote-led mode refuses. */
   quoteLed?: Pick<QuoteLedGuard, 'refuseInMode' | 'refuseForQuote' | 'modeOn' | 'isQuoteOpportunity'>;
   /** The quote an Opportunity is shown with, as the reader may see it. */
@@ -762,7 +770,11 @@ export class OpportunityService {
     card?: readonly OpportunityBoardCardField[],
   ): Promise<{ data: OpportunitySummary[]; pagination: Pagination }> {
     const em = this.deps.emFactory();
-    const graph = await this.deps.workflowRead.loadGraph(em);
+    const [graph, moment] = await Promise.all([
+      this.deps.workflowRead.loadGraph(em),
+      this.deps.stallMarks?.moment() ?? Promise.resolve(null),
+    ]);
+    const timeZone = moment?.timeZone ?? 'UTC';
     const conditions: FilterQuery<CrmOpportunity>[] = [];
     const cardFields =
       card ?? (query.cardValues || query.fieldFilters ? await this.deps.cardFields() : undefined);
@@ -803,14 +815,12 @@ export class OpportunityService {
       conditions.push({ assignedAdminUserId: query.assignedAdminUserId });
     }
     if (query.salesChannelId) conditions.push({ salesChannelId: query.salesChannelId });
-    if (query.createdFrom) {
-      conditions.push({ createdAt: { $gte: new Date(`${query.createdFrom}T00:00:00.000Z`) } });
-    }
-    if (query.createdTo) {
-      // Inclusive of the whole day named.
-      const end = new Date(`${query.createdTo}T00:00:00.000Z`);
-      end.setUTCDate(end.getUTCDate() + 1);
-      conditions.push({ createdAt: { $lt: end } });
+    // Days of the reporting time zone, the calendar overdue counts in (FR-035); the whole `to` day included.
+    const created = calendarBounds({ from: query.createdFrom, to: query.createdTo }, timeZone);
+    if (created.start) conditions.push({ createdAt: { $gte: created.start } });
+    if (created.end) conditions.push({ createdAt: { $lt: created.end } });
+    if (moment && this.deps.stallMarks) {
+      conditions.push(...(await this.deps.stallMarks.conditions({ stalled: query.stalled, overdue: query.overdue }, moment)));
     }
     // `cardValues` (or a card handed in by the board) is a **mode switch, never
     // a security boundary**: both modes narrow the same tenant-scoped,
@@ -818,13 +828,13 @@ export class OpportunityService {
     // chooses its narrower set of filters, never a wider result.
     if (card !== undefined || query.cardValues) {
       // The board, and a board lane continued in the list: the card rule.
-      if (cardFields) conditions.push(...boardFieldFilterConditions(cardFields, query.fieldFilters));
+      if (cardFields) conditions.push(...boardFieldFilterConditions(cardFields, query.fieldFilters, timeZone));
     } else if (query.fieldFilters) {
       // The list (FR-011a): built-in references keep the card rule; a `custom:`
       // reference follows the definition's list-filter option, all of them as
       // one record through the port — refused when a field is not offered.
       const builtin = (cardFields ?? []).filter((field) => field.source === 'builtin');
-      conditions.push(...boardFieldFilterConditions(builtin, query.fieldFilters));
+      conditions.push(...boardFieldFilterConditions(builtin, query.fieldFilters, timeZone));
       const custom = Object.create(null) as CustomFieldFilters;
       for (const [ref, filter] of Object.entries(query.fieldFilters)) {
         if (ref.startsWith('custom:')) custom[ref.slice('custom:'.length)] = filter;
@@ -1057,7 +1067,7 @@ export class OpportunityService {
           !isDeepStrictEqual(opportunity.customFieldValues ?? {}, custom.validatedAgainst)
         ) {
           // Thrown, not answered: an answered no-op would still run the hooks
-          // and write outbox rows for an edit that never happened.
+          // for an edit that never happened.
           throw new StaleCustomFieldValues({ ...(opportunity.customFieldValues ?? {}) });
         }
         const before = auditSnapshot(opportunity);
@@ -1320,7 +1330,7 @@ export class OpportunityService {
     ];
     // Asked once: the status names and a card's Sales Channel are both said in it.
     const viewerLanguage = Promise.resolve(language ?? this.#viewerLanguage());
-    const [organizations, assignees, resolvedLanguage, tags, cardValues, quotes] = await Promise.all([
+    const [organizations, assignees, resolvedLanguage, tags, cardValues, quotes, marks] = await Promise.all([
       this.deps.organizations.findByIds(organizationIds),
       assigneeIds.length > 0 ? this.deps.adminUsers.findByIds(assigneeIds) : Promise.resolve([]),
       viewerLanguage,
@@ -1336,6 +1346,13 @@ export class OpportunityService {
             rows.map((row) => row.id),
           )
         : Promise.resolve(new Map<string, { id?: string; businessId: string }>()),
+      // `specs/224-crm-stalled-opportunities/` FR-030 — one statement for the page, never one per row.
+      this.deps.stallMarks
+        ? this.deps.stallMarks.marks(
+            this.deps.emFactory(),
+            rows.map((row) => row.id),
+          )
+        : Promise.resolve(new Map<string, OpportunityMarks>()),
     ]);
     const organizationNames = new Map(organizations.map((organization) => [organization.id, organization.name]));
     const assigneeById = new Map(assignees.map((admin) => [admin.id, admin]));
@@ -1372,6 +1389,7 @@ export class OpportunityService {
           : {}),
         ...(quote ? { quoteRequest: quote, quoteLed: true as const } : {}),
         ...(cardValues ? { cardValues: cardValues.get(row.id) ?? {} } : {}),
+        ...marks.get(row.id),
       };
     });
   }

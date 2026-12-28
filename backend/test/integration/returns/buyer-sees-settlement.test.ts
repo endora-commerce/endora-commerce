@@ -1,7 +1,7 @@
 import { randomUUID } from 'crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { InMemoryMailer } from '../../../../packages/modules/email/src/backend/services/mailer.js';
-import { Order, Refund } from '../../helpers/package-entities.js';
+import { Order, Refund, ReturnCase } from '../../helpers/package-entities.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { ensureSalesChannelId } from '../../helpers/sales-channel-fixtures.js';
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
@@ -88,6 +88,9 @@ describe('returns — the buyer sees how the case was settled', () => {
     return { orderId, caseId };
   }
 
+  const debitNoteJobs = (caseId: string) =>
+    jobs.filter((j) => j.kind === 'debit_note_issued' && j.returnCaseId === caseId);
+
   async function caseAsBuyer(caseId: string) {
     const res = await h.app.inject({ method: 'GET', url: `/api/v1/returns/${caseId}`, cookies: CUSTOMER_COOKIE });
     expect(res.statusCode, res.body).toBe(200);
@@ -116,10 +119,13 @@ describe('returns — the buyer sees how the case was settled', () => {
     expect(data.debitNote).toMatchObject({ id: expect.any(String), number: expect.stringMatching(/^NKBSS/) });
     expect(data.correctiveInvoice?.invoiceId).toEqual(expect.any(String));
 
+    // The debit note's e-mail is a job (issue #3513); a second run of it would send the e-mail again, under the same message id.
+    expect(debitNoteJobs(caseId)).toHaveLength(1);
+    await processReturnsNotification(h, debitNoteJobs(caseId)[0]!);
     await vi.waitFor(() => {
       expect(mailsOf('invoice_correction_issued', orderId)).toHaveLength(1);
-      expect(mailsOf('debit_note_issued', orderId)).toHaveLength(1);
     }, 10_000);
+    expect(mailsOf('debit_note_issued', orderId)).toHaveLength(1);
     expect(mailsOf('debit_note_issued', orderId)[0]!.text).toContain(data.debitNote!.number!);
 
     const own = jobs.filter((j) => 'returnCaseId' in j && j.returnCaseId === caseId && j.kind === 'case_settled');
@@ -130,6 +136,17 @@ describe('returns — the buyer sees how the case was settled', () => {
     // The amount is in the e-mail; the reason is on the page.
     expect(settled[0]!.text).toContain(`/returns/${caseId}`);
     expect(settled[0]!.text).not.toContain('Scratched housing');
+  });
+
+  it('queues the e-mail also of a debit note an operator issues later (#3513)', async () => {
+    const { caseId } = await settledReturn();
+    await withSystemScope('test: the debit note failed at settlement', () =>
+      h.em().fork().nativeUpdate(ReturnCase, { id: caseId }, { debitNoteOutcome: 'failed', debitNoteId: null, debitNoteNumber: null }),
+    );
+    const before = debitNoteJobs(caseId).length;
+    const res = await admin('POST', `/api/v1/admin/returns/${caseId}/debit-note`);
+    expect(res.statusCode, res.body).toBeLessThan(300);
+    expect(debitNoteJobs(caseId)).toHaveLength(before + 1);
   });
 
   it('calls a credit settled on 0.117.0 outstanding only when none was given', async () => {
@@ -157,8 +174,9 @@ describe('returns — the buyer sees how the case was settled', () => {
 
   it('mails neither document while the setting is off', async () => {
     await sendOnIssue(false);
-    const { orderId } = await settledReturn();
-    // The e-mails are not awaited by the settlement: give a wrong one the time to appear.
+    const { orderId, caseId } = await settledReturn();
+    await processReturnsNotification(h, debitNoteJobs(caseId)[0]!);
+    // The correction's e-mail is not awaited by the settlement: give a wrong one the time to appear.
     await new Promise((resolve) => setTimeout(resolve, 500));
     expect(mailsOf('invoice_correction_issued', orderId)).toHaveLength(0);
     expect(mailsOf('debit_note_issued', orderId)).toHaveLength(0);

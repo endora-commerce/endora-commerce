@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
@@ -321,6 +322,25 @@ export function makeCreateCategoryCommand(
   });
 }
 
+/** The sorted custom-field keys whose value differs between two bags; `null` and absent are one. */
+function changedCustomFieldKeys(before: Readonly<Record<string, unknown>>, after: Readonly<Record<string, unknown>>): string[] {
+  const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
+  return [...keys].filter((key) => !isDeepStrictEqual(before[key] ?? null, after[key] ?? null)).sort();
+}
+
+/**
+ * Every column `category.update` can write, for its entry's two states: one function, so a column
+ * cannot be recorded on one side only, or be written and left out.
+ */
+const updatableColumns = (cat: Category) => ({
+  name: cat.name,
+  slug: cat.slug,
+  parentCategoryId: cat.parentCategoryId ?? null,
+  sortOrder: cat.sortOrder,
+  isActive: cat.isActive,
+  mainImageAssetId: cat.mainImageAssetId ?? null,
+});
+
 /** {@link makeUpdateCategoryCommand}'s input. */
 export interface UpdateCategoryCommandInput {
   readonly categoryId: string;
@@ -369,13 +389,7 @@ export function makeUpdateCategoryCommand(
       // move committed it.
       if (patch.parentCategoryId) await lockCategoryTree(em);
       const cat = await loadLiveCategory(em, id);
-      const before = {
-        name: cat.name,
-        slug: cat.slug,
-        parentCategoryId: cat.parentCategoryId ?? null,
-        sortOrder: cat.sortOrder,
-        isActive: cat.isActive,
-      };
+      const before = updatableColumns(cat);
       // Feature 214 — the keys first, through the one writer: it locks the category row, then
       // re-reads it and its key rows, then locks the key texts (nothing else of this patch is
       // pending yet, so the re-read loses nothing): the Global key and the scoped keys.
@@ -419,19 +433,20 @@ export function makeUpdateCategoryCommand(
         }
         cat.mainImageAssetId = patch.mainImageAssetId;
       }
+      let changedCustomFields: string[] = [];
       if (input.customFields !== undefined) {
-        // A copy, so a merge that mutates its argument cannot rewrite the stored bag in place.
+        // Copies, so a merge that mutates its argument can rewrite neither the stored bag in place
+        // nor, at any depth, the values its answer is compared with.
+        const stored = structuredClone(cat.customFieldValues ?? {});
         cat.customFieldValues = await input.customFields({ ...(cat.customFieldValues ?? {}) });
+        changedCustomFields = changedCustomFieldKeys(stored, cat.customFieldValues ?? {});
       }
       await em.flush();
-      const after = {
-        name: cat.name,
-        slug: cat.slug,
-        parentCategoryId: cat.parentCategoryId ?? null,
-        sortOrder: cat.sortOrder,
-        isActive: cat.isActive,
-      };
-      if (!effects) return { result: cat, before, after };
+      const after = updatableColumns(cat);
+      // Issue #1972 — a write of custom-field values alone leaves the columns equal, so the entry
+      // names the fields that changed (`specs/conventions/audit-state.md`: names, never values).
+      const named = changedCustomFields.length > 0 ? { changedCustomFields } : {};
+      if (!effects) return { result: cat, before, after: { ...after, ...named } };
       // Feature 214 (data-model §6) — a key write records the key lists and names what changed.
       const changedFields = (Object.keys(after) as Array<keyof typeof after>).filter(
         (field) => JSON.stringify(before[field]) !== JSON.stringify(after[field]),
@@ -440,7 +455,7 @@ export function makeUpdateCategoryCommand(
       return {
         result: cat,
         before: { ...before, urlKeys: effects.before.urlKeys },
-        after: { ...after, urlKeys: effects.after.urlKeys, changedFields: changedFields.sort(), ...confirmedShadowsOf(options) },
+        after: { ...after, urlKeys: effects.after.urlKeys, changedFields: changedFields.sort(), ...named, ...confirmedShadowsOf(options) },
       };
     },
     // Feature 068 — the subtree's products carry this category's slug and

@@ -11,7 +11,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from 'react';
-import { JOIN_REQUEST_NOTE_MAX } from '@endora-commerce/contracts';
+import { JOIN_REQUEST_NOTE_MAX, sameTaxId } from '@endora-commerce/contracts';
 import { CountryPicker } from '../../lib/dictionary/pickers/CountryPicker';
 import type { Translator } from '../../lib/i18n/messages';
 import { useTranslator } from '../../lib/i18n/translation-overrides';
@@ -90,6 +90,19 @@ function filledOf(state: RegisterFormState): ReadonlySet<RegisterCompanyField> {
   return new Set(COMPANY_FIELDS.filter((field) => state.values[field] !== ''));
 }
 
+/** What the lookups made on this page wrote, and which company they wrote it about. */
+interface RegistryFill {
+  readonly taxId: string;
+  readonly country: string;
+  /** A field the buyer has edited since is no longer here. */
+  readonly values: Partial<Record<RegisterCompanyField, string>>;
+}
+
+type CompanyIdentity = Pick<CompanyValues, 'taxId' | 'country'>;
+
+/** Whether both name one company: separators, case and a `PL` prefix do not count (`sameTaxId`). */
+const sameCompany = (a: CompanyIdentity, b: CompanyIdentity): boolean => a.country === b.country && sameTaxId(a.taxId, b.taxId);
+
 export type RegisterLookupAction = (input: {
   taxId: string;
   country: string;
@@ -126,8 +139,15 @@ export function RegisterForm({
   const [lookup, setLookup] = useState<RegisterLookupState | null>(initialState.lookup);
   const [filled, setFilled] = useState<ReadonlySet<RegisterCompanyField>>(() => filledOf(initialState));
   const [lookupPending, startLookup] = useTransition();
+  /** The fields as they are now, for an answer that arrives after the buyer has typed on. */
+  const latest = useRef(company);
+  const registryFill = useRef<RegistryFill | null>(null);
   const errorRef = useRef<HTMLDivElement>(null);
   const seen = useRef(state);
+
+  useEffect(() => {
+    latest.current = company;
+  }, [company]);
 
   // Every state after the first is an answer of the action: a lookup posted as
   // a form, or a refused registration. It re-seeds the company fields.
@@ -136,20 +156,28 @@ export function RegisterForm({
     seen.current = state;
     setCompany(companyOf(state.values));
     setLookup(state.lookup);
-    setFilled(filledOf(state));
+    // A refusal returns the values as posted and cannot tell a typed one from a fetched one; this page can.
+    if (!state.error) setFilled(filledOf(state));
     if (state.error) errorRef.current?.focus();
   }, [state]);
 
   const runLookup = (): void => {
     if (lookupPending) return;
-    const request = { taxId: company.taxId, country: company.country };
+    const asked = company;
     startLookup(async () => {
-      const answer = await lookupAction(request);
+      const answer = await lookupAction({ taxId: asked.taxId, country: asked.country });
+      const now = latest.current;
+      // The buyer has moved on to another company: this answer is about the old one.
+      if (now.country !== asked.country || (now.taxId !== asked.taxId && !sameTaxId(asked.taxId, now.taxId))) return;
       setLookup(answer.lookup);
       if (answer.company) {
-        const values = answer.company;
-        setCompany((current) => ({ ...current, ...values }));
-        setFilled(new Set(COMPANY_FIELDS.filter((field) => values[field] !== undefined)));
+        const { country = asked.country, ...found } = answer.company;
+        // A field typed in while the answer was on its way keeps what was typed.
+        const fills = COMPANY_FIELDS.filter((field) => found[field] !== undefined && now[field] === asked[field]);
+        const values = Object.fromEntries(fills.map((field) => [field, found[field]])) as RegistryFill['values'];
+        registryFill.current = { taxId: now.taxId, country, values: { ...registryFill.current?.values, ...values } };
+        setCompany((current) => ({ ...current, ...values, country }));
+        setFilled(new Set(fills));
       }
     });
   };
@@ -175,13 +203,24 @@ export function RegisterForm({
   };
 
   /** A change of the number or the country makes the reference stale (the backend would ignore it anyway). */
-  const setIdentity = (patch: Partial<Pick<CompanyValues, 'taxId' | 'country'>>): void => {
+  const setIdentity = (patch: Partial<CompanyIdentity>): void => {
     setCompany((current) => ({ ...current, ...patch }));
     setLookup(null);
+    // Another company: what only the registry wrote about the old one goes, what the buyer typed stays.
+    const fill = registryFill.current;
+    if (!fill || sameCompany(fill, { ...company, ...patch })) return;
+    registryFill.current = null;
+    const written = COMPANY_FIELDS.filter((field) => fill.values[field] !== undefined);
+    setCompany((current) => ({ ...current, ...Object.fromEntries(written.map((field) => [field, ''])) }));
+    setFilled((current) => new Set([...current].filter((field) => !written.includes(field))));
   };
 
   const setField = (field: RegisterCompanyField, value: string): void => {
     setCompany((current) => ({ ...current, [field]: value }));
+    if (registryFill.current) {
+      const { [field]: _typedOver, ...values } = registryFill.current.values;
+      registryFill.current = { ...registryFill.current, values };
+    }
     if (filled.has(field)) setFilled((current) => new Set([...current].filter((f) => f !== field)));
   };
 

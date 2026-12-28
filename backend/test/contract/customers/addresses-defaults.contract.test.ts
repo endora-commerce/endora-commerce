@@ -13,18 +13,16 @@ import { ManifestReconciler } from '../../../src/kernel/settings/manifest-reconc
 import { manifest as customersManifest } from '../../../../packages/modules/customers/src/manifest.js';
 
 /**
- * `specs/173-b2c-address-book-merge/` release 1 — the personal address book is
- * retired for everyone (OD-3), and a B2C customer's one book is their personal
- * Organization's (OD-1).
+ * `specs/173-b2c-address-book-merge/` — the personal address book is retired
+ * for everyone (OD-3), and a B2C customer's one book is their personal
+ * Organization's (OD-1). Release 2 removed what release 1 left of the book.
  *
- *  - **T-C1** every former personal-book endpoint answers
- *    `410 CUSTOMER_ADDRESS_BOOK_RETIRED`, with the sentence in the request's
- *    language (OD-5, OD-8, FR-005);
+ *  - **T-C5** every former personal-book route answers the platform's ordinary
+ *    `404`, and a `PUT /me/customer/defaults` naming an address field is a
+ *    validation error that changes nothing (OD-8, release-2 judgement);
  *  - **T-C2** `GET /me/customer/defaults` reports the Organization book's
- *    defaults; a `PUT` carrying an address field answers as T-C1, and one
- *    carrying only method fields still works (FR-010);
- *  - **T-C3** the admin card reads `{ organization, personal }`, where
- *    `personal` holds only the rows the retirement job refused (OD-6, FR-012);
+ *    defaults, and a `PUT` carrying only method fields still works (FR-010);
+ *  - **T-C3** the admin card reads `{ organization }` (OD-6);
  *  - **T-C4** a personal Organization's member creates, updates and deletes on
  *    `/organizations/mine/addresses` with no new permission (OD-4, FR-011).
  *
@@ -85,8 +83,6 @@ describe('personal address book retired; the Organization book is the one book (
   });
 
   afterAll(async () => {
-    // Leave the seeded admin on the platform default for the next file.
-    await setAdminLanguage(null);
     await teardownBackendServer(h);
   });
 
@@ -96,36 +92,18 @@ describe('personal address book retired; the Organization book is the one book (
     payload?: Record<string, unknown>;
     admin?: boolean;
   };
+  /** Every route release 1 answered `410 CUSTOMER_ADDRESS_BOOK_RETIRED` on. */
   const FORMER: Probe[] = [
     { method: 'GET', url: '/api/v1/me/customer/addresses' },
     { method: 'POST', url: '/api/v1/me/customer/addresses', payload: ADDRESS },
     { method: 'PATCH', url: `/api/v1/me/customer/addresses/${SOME_ID}`, payload: { city: 'Sopot' } },
     { method: 'DELETE', url: `/api/v1/me/customer/addresses/${SOME_ID}` },
     { method: 'PUT', url: `/api/v1/me/customer/addresses/${SOME_ID}/default` },
-    // An id that is not a UUID is no exception: the book is gone, whatever the id.
-    { method: 'DELETE', url: '/api/v1/me/customer/addresses/not-a-uuid' },
-    { method: 'PUT', url: '/api/v1/me/customer/defaults', payload: { billingAddressId: SOME_ID } },
-    { method: 'PUT', url: '/api/v1/me/customer/defaults', payload: { shippingAddressId: null } },
     { method: 'POST', url: 'ADMIN', payload: ADDRESS, admin: true },
   ];
 
-  /**
-   * An admin reads errors in their own preferred language, not the request's
-   * `Accept-Language` (`_i18n/error-envelope-translation.contract.test.ts`).
-   */
-  async function setAdminLanguage(language: 'en' | 'pl' | null): Promise<void> {
-    const res = await h.app.inject({
-      method: 'PATCH',
-      url: '/api/v1/admin/me/preferred-language',
-      cookies: { b2b_session: 'stub-admin-session' },
-      payload: { preferredLanguage: language },
-    });
-    expect(res.statusCode, res.body).toBe(200);
-  }
-
   async function send(probe: Probe, language: 'en' | 'pl') {
     const url = probe.url === 'ADMIN' ? `/api/v1/admin/customers/${customerId}/addresses` : probe.url;
-    if (probe.admin) await setAdminLanguage(language);
     return h.app.inject({
       method: probe.method,
       url,
@@ -135,23 +113,40 @@ describe('personal address book retired; the Organization book is the one book (
     });
   }
 
-  describe('T-C1 — every former personal-book endpoint answers 410 CUSTOMER_ADDRESS_BOOK_RETIRED', () => {
-    it.each(FORMER.map((p) => [`${p.method} ${p.url} ${JSON.stringify(p.payload ?? {})}`, p] as const))(
-      '%s',
-      async (_name, probe) => {
-        const sentences: Record<string, string> = {};
-        for (const language of ['en', 'pl'] as const) {
-          const res = await send(probe, language);
-          expect(res.statusCode, res.body).toBe(410);
-          const body = res.json() as { error: { code: string; message: string } };
-          expect(body.error.code).toBe('CUSTOMER_ADDRESS_BOOK_RETIRED');
-          sentences[language] = body.error.message;
-        }
-        expect(sentences['en']).toMatch(/organization/i);
-        expect(sentences['pl']).toMatch(/organizacji/i);
-        expect(sentences['pl']).not.toBe(sentences['en']);
-      },
-    );
+  describe('T-C5 — the former personal-book routes are gone (release 2)', () => {
+    it.each(FORMER.map((p) => [`${p.method} ${p.url}`, p] as const))('%s answers 404', async (_name, probe) => {
+      for (const language of ['en', 'pl'] as const) {
+        const res = await send(probe, language);
+        expect(res.statusCode, res.body).toBe(404);
+        expect(res.body).not.toContain('CUSTOMER_ADDRESS_BOOK_RETIRED');
+      }
+    });
+
+    it.each([
+      ['billingAddressId', { billingAddressId: SOME_ID }],
+      ['shippingAddressId', { shippingAddressId: null }],
+      ['an address field beside a method field', { paymentMethodId: null, shippingAddressId: SOME_ID }],
+    ] as const)('PUT /me/customer/defaults with %s is a validation error, and changes nothing', async (_name, payload) => {
+      const before = await h.app.inject({
+        method: 'GET',
+        url: '/api/v1/me/customer/defaults',
+        cookies: { b2b_session: cookie },
+      });
+      const put = await h.app.inject({
+        method: 'PUT',
+        url: '/api/v1/me/customer/defaults',
+        cookies: { b2b_session: cookie },
+        payload,
+      });
+      expect(put.statusCode, put.body).toBe(400);
+      expect((put.json() as { error: { code: string } }).error.code).toBe('VALIDATION_FAILED');
+      const after = await h.app.inject({
+        method: 'GET',
+        url: '/api/v1/me/customer/defaults',
+        cookies: { b2b_session: cookie },
+      });
+      expect(after.json()).toEqual(before.json());
+    });
   });
 
   describe('T-C4 — a personal Organization member writes the Organization book', () => {
@@ -220,39 +215,20 @@ describe('personal address book retired; the Organization book is the one book (
     });
   });
 
-  describe('T-C3 — the admin card lists the Organization book and the refused rows', () => {
-    it('answers { organization, personal } with only the refused rows under personal', async () => {
-      const connection = h.em().fork().getConnection();
-      const insert = (recipient: string, mergeRefusal: string | null, deleted: boolean) =>
-        connection.execute(
-          `insert into "customer_addresses"
-             ("id", "customer_account_id", "kind", "recipient_name", "street", "city", "postal_code",
-              "country", "phone", "is_default", "created_at", "updated_at", "deleted_at", "merge_refusal")
-           values (gen_random_uuid(), ?, 'delivery', ?, 'ul. Stara 1', 'Gdańsk', '80-001', 'YU', null,
-                   false, now(), now(), ?, ?)`,
-          [customerId, recipient, deleted ? new Date() : null, mergeRefusal],
-        );
-      await insert('Refused Row', 'DICTIONARY_ENTRY_INACTIVE', false);
-      await insert('Moved Row', null, true);
-      await insert('Waiting Row', null, false);
-
+  describe('T-C3 — the admin card lists the Organization book, and only it (release 2)', () => {
+    it('answers { organization } with no personal list', async () => {
       const res = await h.app.inject({
         method: 'GET',
         url: `/api/v1/admin/customers/${customerId}/addresses`,
         cookies: { b2b_session: 'stub-admin-session' },
       });
       expect(res.statusCode, res.body).toBe(200);
-      const data = (res.json() as { data: unknown }).data;
+      const data = (res.json() as { data: Record<string, unknown> }).data;
       expect(disagreements(deepStrict(customerAddressBookSchema), data)).toEqual([]);
-      const book = data as {
-        organization: Array<{ organizationId: string }>;
-        personal: Array<{ recipientName: string; mergeRefusal?: string | null }>;
-      };
+      expect(Object.keys(data)).toEqual(['organization']);
+      const book = data as { organization: Array<{ organizationId: string }> };
       expect(book.organization.length).toBeGreaterThan(0);
       expect(book.organization.every((a) => a.organizationId === organizationId)).toBe(true);
-      expect(book.personal.map((p) => [p.recipientName, p.mergeRefusal])).toEqual([
-        ['Refused Row', 'DICTIONARY_ENTRY_INACTIVE'],
-      ]);
     });
   });
 });

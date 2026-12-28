@@ -253,7 +253,7 @@ closes the opportunity and stamps the moment; leaving one reopens it.
 
 | Verb + Path | Permission | Purpose |
 | --- | --- | --- |
-| `GET /api/v1/admin/crm/opportunities` | `crm:read` | List, with search (title, number, organization name), filters by status, by state (`open` / `won` / `lost`), organization, assignee, tags, sales channel and creation date, sorting and paging. |
+| `GET /api/v1/admin/crm/opportunities` | `crm:read` | List, with search (title, number, organization name), filters by status, by state (`open` / `won` / `lost`), organization, assignee, tags, sales channel and creation date, `stalled` and `overdue` (`true` / `false`), sorting and paging. Each summary carries `stall` while the opportunity is stalled and `overdue: true` while it is overdue. |
 | `POST /api/v1/admin/crm/opportunities` | `crm:write` | Create an opportunity. |
 | `GET /api/v1/admin/crm/opportunities/:id` | `crm:read` | One opportunity, with the statuses it may move to, its linked orders and any order change that was refused. |
 | `PATCH /api/v1/admin/crm/opportunities/:id` | `crm:write` | Edit it. Send the version you read in `If-Match`; a stale one is refused with `409`, and a header that is not the version — quoted as the `ETag` gives it, or bare — with `400`. An edit that changes nothing — every field it sends equal to the one stored, or no field at all — is answered with the opportunity as it is: the version stays, so does the `ETag`, and the change history gets no entry. |
@@ -938,6 +938,100 @@ not in the media library — or that is attached to an opportunity the person
 asking may not see — is refused as one that does not exist. If a file has gone
 missing from the media library, its attachment is still listed, under the name
 it had, with no link.
+
+## Stalled opportunities
+
+An opportunity is **stalled** when it has stayed in one open status longer than
+that status's **alert threshold**. A status has no threshold until somebody
+gives it one, and then only its opportunities can stall: an opportunity in a
+status without a threshold, or in a won, lost or closed status, is never
+stalled.
+
+**A day is a 24-hour period** counted from the moment the opportunity entered
+the status — not a calendar day and not a working day. A threshold of 7 is
+passed exactly 7 × 24 hours after the opportunity entered the status, whatever
+the time of day or a change of clocks in between. Leaving the status and
+coming back starts the count again; nothing else does — editing the
+opportunity, a note, an event or a reassignment leaves it running.
+
+An opportunity is **overdue** when it is open and its expected close date has
+passed in the reporting time zone (see [Analytics](#analytics)). Overdue is
+told apart from stalled: an opportunity can be either, both or neither.
+
+### Setting a threshold
+
+On **CRM → Configuration → Statuses & moves**, edit an open status and fill in
+**Alert threshold (days)** — a whole number from 1 to 365; empty means no alert.
+The same dialog takes the status's **Win probability (%)**, from 0 to 100,
+recorded with each opportunity when it becomes stalled; empty means
+none, and no figure is ever guessed for it. Neither field is offered for a
+won, lost or closed status, and changing a status to one of those clears both.
+The statuses table shows each threshold under **Alert threshold**.
+
+Setting or changing a threshold does not alert anybody about the
+opportunities already over it: they are marked as stalled at once, and
+recorded quietly.
+
+### Where you see it
+
+- The **list** and the **board** show a *Stalled* mark — an hourglass and the
+  words "Stalled · 12 days (limit 7 days)" beside the status on the list,
+  "Stalled · 12 days" on a card — and an *Overdue since* mark. The ⓘ beside
+  **Stalled only** says what a day is.
+- **Stalled only** and **Overdue only** narrow the list and the board; both
+  are kept in the address and in saved views.
+- A board column whose status has a threshold says how many of its
+  opportunities are stalled, counting what the filters let through.
+- The **opportunity's screen** shows both marks beside its title and status,
+  with the same ⓘ.
+- The **Stalled opportunities** page (`/crm/opportunities/stalled`, opened
+  from the command palette) is the list showing only stalled opportunities; in
+  place of the *Stalled only* toggle it has an **All opportunities** link to the
+  whole list, the other filters kept. A view saved there keeps *Stalled only*.
+  With nothing stalled it says so — or, while no open status has a threshold
+  yet, that none has one, with a link to the workflow for whoever may change
+  it. In quote-led mode the list is withdrawn: use the board's *Stalled only*
+  toggle instead.
+
+In quote-led mode, an opportunity whose quote reached an end — rejected,
+cancelled, discarded, expired, superseded by a newer quote or turned into an
+order — without the opportunity being moved is not stalled: it waits for the
+quote, not for a person.
+
+### Who is told
+
+Every 15 minutes the module checks for opportunities that became stalled,
+records each one once for that stay, and puts one entry in a person's
+**notification bell** — there is no e-mail:
+
+- the person the opportunity is assigned to, if they are active, hold
+  `crm:read` and can still see the opportunity's organization;
+- otherwise the organization's default representative — the person the
+  default-assignee rule would choose for it today — under the same three
+  conditions; their entry says that nobody usable is assigned;
+- otherwise nobody, and that is recorded.
+
+An opportunity is announced once per stay. Reassigning it while it is
+stalled tells nobody again; the new assignee sees the mark. When more than
+five opportunities stall for one person in one check, they get one summary
+entry, which opens the stalled opportunities they may see — the *Stalled
+opportunities* page, which in quote-led mode leads to the board with *Stalled
+only* on.
+
+Nobody is told about a stall that crossed before its threshold was set, or
+one found more than 24 hours after it crossed — after CRM, or the job, was
+away for a while; both are recorded quietly. An entry that still could not be
+written 24 hours after the crossing — the bell kept failing — is recorded
+quietly too, and never sent later. While the notification bell is
+switched off, stalls are still recorded but nobody is told, then or later.
+While CRM is switched off, nothing is checked; when it is back, the next
+check catches up on the same terms.
+
+### Date filters on the list and the board
+
+The **Created from** and **Created to** filters of the list and the board
+count days in the reporting time zone, as the analytics screen does: a date
+covers that whole day, midnight to midnight, in that zone.
 
 ## Events and reminders
 
@@ -2649,8 +2743,9 @@ only, never a value, and its handler runs in the opportunity's Organization.
 - **An edit that meets a concurrent custom-field change** is validated again
   and retried. Hooks run once, for the attempt that writes.
 - **An edit that changes nothing** writes no entry and keeps the version, but
-  its `beforeCommit` hooks still run and its outbox rows are still written,
-  with empty `changedFields` and `changedCustomFields`.
+  its `beforeCommit` hooks still run, with empty `changedFields` and
+  `changedCustomFields`. An `afterCommit` handler is told only when such a hook
+  noted a write of its own.
 - **Every other CRM write is not hookable** — a transition, an assignment,
   tags, links, notes and messages, events, attachments and a deletion. A hook
   registered on one of them is refused at startup.

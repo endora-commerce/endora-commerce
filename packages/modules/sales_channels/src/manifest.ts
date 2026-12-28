@@ -1,6 +1,10 @@
 import {
+  DEFAULT_SALES_CHANNEL_TIME_ZONE,
+  SALES_CHANNEL_TIME_ZONE_SETTING,
   defineModuleManifest,
   defineModuleSettingsManifest,
+  SALES_CHANNEL_HOOKABLE_ACTIONS,
+  toHookableActionDeclaration,
 } from '@endora-commerce/contracts';
 
 /**
@@ -26,6 +30,17 @@ const settings = defineModuleSettingsManifest({
       groupCode: 'sales_channels',
       valueType: 'string',
       defaultValue: '',
+    },
+    {
+      // Issue #2991 — one zone per channel for the pages, the e-mails and the quote and
+      // comparison PDFs. Edited on the channel's own page; `returns.time_zone` overrides
+      // it for counting return days.
+      code: SALES_CHANNEL_TIME_ZONE_SETTING,
+      name: 'Time zone',
+      description: 'IANA time zone of the dates customers see and of invoice dates. Do not change it on a day documents were issued.',
+      groupCode: 'sales_channels',
+      valueType: 'string',
+      defaultValue: DEFAULT_SALES_CHANNEL_TIME_ZONE,
     },
   ],
 });
@@ -64,6 +79,8 @@ export const manifest = defineModuleManifest({
   // answers that the administrator may see the file. The edge adds no order —
   // `settings` already declares `assets_library` — and closes no cycle.
   dependencies: ['assets_library', 'dictionaries', 'settings'],
+  // Issue #3268 — `catalog` keeps the products' URL keys in line with the languages a channel offers.
+  hookableActions: Object.values(SALES_CHANNEL_HOOKABLE_ACTIONS).map(toHookableActionDeclaration),
   settings,
   // Feature 074 (Constitution XVII), test C2 — functional base, and named by
   // ruling 1. Channel scoping is structural: Principle XII is non-negotiable,

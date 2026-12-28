@@ -953,6 +953,13 @@ order, then its other images. With none, the page has no `og:image` and no `twit
 product's structured data names the same images, and its own address, and leaves out an empty
 description.
 
+**The offer says the availability the page shows.** In a product's structured data, the offer's
+`availability` is `InStock`, `OutOfStock`, or `BackOrder` for a product that may be ordered with no
+stock left. A product whose stock is not tracked is `InStock`. While `inventory` is switched off, or
+the stock cannot be read, the page shows no stock and the offer names no `availability`. The
+storefront adds it: the `structuredDataJsonLd` of `GET /api/v1/catalog/products/:idOrSlug` names none.
+A storefront of your own takes it from `GET /api/v1/storefront/inventory/stock/:id`.
+
 ### Categories and CMS pages
 
 A category's or CMS page's override sits at a language (`locale`) and applies in every sales

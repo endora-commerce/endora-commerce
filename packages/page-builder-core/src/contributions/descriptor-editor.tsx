@@ -5,7 +5,7 @@ import type { ComponentConfig, Field } from '@puckeditor/core';
 import type { ReactNode } from 'react';
 
 import { fieldsFromDescriptor, type DescriptorFieldSource } from './fields-from-descriptor.js';
-import type { PageBuilderBlockEditorConfig } from './types.js';
+import type { DocumentBlockEditorConfig, PageBuilderBlockEditorConfig } from './types.js';
 
 /** The part of a served descriptor entry an editor config is built from. */
 export interface DescriptorBlockSource extends DescriptorFieldSource {
@@ -30,7 +30,7 @@ export interface DescriptorBlockSource extends DescriptorFieldSource {
  */
 export function editorConfigFromDescriptor(
   entry: DescriptorBlockSource,
-  editor: PageBuilderBlockEditorConfig,
+  editor: PageBuilderBlockEditorConfig | DocumentBlockEditorConfig,
 ): ComponentConfig {
   const derived = fieldsFromDescriptor(entry) as Record<string, Field>;
   const overrides = (editor.fields ?? {}) as Record<string, Field>;
@@ -41,6 +41,7 @@ export function editorConfigFromDescriptor(
   const { fields: _ignoredFields, ...rest } = editor as Record<string, unknown>;
   delete rest['label'];
   delete rest['defaultProps'];
+  delete rest['formerEnglishDefaults'];
   return {
     ...rest,
     fields,

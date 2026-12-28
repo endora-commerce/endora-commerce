@@ -309,7 +309,12 @@ on **Settings → Returns**, globally or per sales channel. It is off by default
   list marks it *Bought elsewhere* and can filter by **Origin**; the detail shows the
   purchase, the contact and the return address as the customer gave them.
 - **Submitting twice** — the form carries a submission key, so submitting it again
-  (a double click, the browser's back button) returns the case already filed.
+  (a double click, the browser's back button) returns the case already filed. The key
+  stays with the answers while the form comes back after an error, so a customer who sends
+  it again because the answer was lost gets that case too, with its files. The page says
+  that the case had been filed before and shows it as it was sent the first time; a
+  change made in the form since is not added to it. A form opened afresh is a new case.
+  The same holds for a guest's complaint and for a return or complaint about an order.
 
 ## Complaints from guests
 
@@ -578,7 +583,7 @@ from it only the files that no row of `return_case_attachments` still names.
   *Create corrective invoice* ticked and disabled, with a hint saying why. See
   *The corrective invoice after a VAT invoice* below for a settlement after it. The
   correction's line names the return and the calendar day it was settled in the
-  shop's `returns.time_zone`. What was withheld — the effective default less the
+  shop's time zone. What was withheld — the effective default less the
   approved amount — is a fee or damages, as the operator declares it on the
   line (see *Fee or damages withheld on a return line*). When
   a line came back in full before the invoice after a complaint on it, the
@@ -601,7 +606,7 @@ from it only the files that no row of `return_case_attachments` still names.
   quantity a later return of the line is credited from. A complaint resolved by
   replacement or repair issues no correction. The correction's line names the
   case and the calendar day the complaint was settled in the shop's
-  `returns.time_zone`. A complaint settled with a refund
+  time zone. A complaint settled with a refund
   or a credit before the order was invoiced, whether or not the money has been
   paid out yet, gets the same correction, issued straight after the order's
   first VAT invoice, which charges the goods at full value; until then the case
@@ -771,7 +776,7 @@ the order's invoice must not document a sale that did not happen. Since 0.117.0
   does (see *The corrective invoice after a VAT invoice*). The correction's line
   names it: *Delivery refused (return RMA-… of 2026-12-12): product* on an
   English invoice, and the Polish equivalent on a Polish one, the date being
-  the day the case was settled in `returns.time_zone`.
+  the day the case was settled in the shop's time zone.
 
 ## Fee or damages withheld on a return line {#fee-or-damages}
 
@@ -980,7 +985,9 @@ issued, and the day. Closing the case clears it.
   operator with `returns:write` states it, always with a reason:
   - **No refund was made**: the amount is free for other refunds again. While the
     provider reports a refund nothing explains, the form shows both amounts and
-    asks to confirm that it is another one.
+    asks to confirm that it is another one. The confirmation holds for the amount
+    shown: when the provider reports another one meanwhile, nothing is saved and
+    the form asks again (`partly_reported`).
   - **The refund was made**, with the provider's reference and date, not before
     the refund was asked for: it keeps counting. The page then warns for good that
     the customer was paid beyond the outcome of the return. Nothing is reversed:
@@ -999,11 +1006,16 @@ issued, and the day. Closing the case clears it.
 - **When the provider reports a refund after it was stated that none was made**
   (issue #3342), its word goes first. The refund is unconfirmed again
   (`reportedAfterStatement`), never made by itself, because the report does not name the
-  refund it is about. Only what no other refund of the payment explains, and what was not
+  refund it is about. Only what no confirmed refund of the payment explains, and what was not
   reported yet when the statement was made, counts. The statement stays in the audit log.
+  While another return of the order has a refund nobody confirmed, the report may be of that
+  one: first state what happened to it. If that one was made and explains the report, the
+  warning goes.
   - **On an open return** the page warns, and the settlement asks about the refund as
-    before the statement. If the money did go out, settle the return as a refund and state
-    that it was made: no money is sent then.
+    before the statement. A settlement as a refund that states nothing is refused, through the
+    API too (`RETURN_REFUND_STATEMENT_REFUSED`, `reported_after_statement`), and no money is
+    sent. If the money did go out, settle the return as a refund and state that it was made:
+    no money is sent then either.
   - **On a return that has ended** the page warns for good, with the amount reported. Ask
     the provider, and settle it with the customer outside the system. No other statement is
     taken.
@@ -1017,7 +1029,7 @@ issued, and the day. Closing the case clears it.
   uninstall one of them with `--hard` while a settlement is started: the record of what was
   paid is deleted and cannot be restored.
 - **A refund reported on another payment.** When the order has another paid
-  payment on which the provider reported a refund no return explains, the page
+  payment on which the provider reported a refund no confirmed refund explains, the page
   names its amount (`reportedOnOtherPayments`). It is never counted as this one.
 - **When the corrective invoice can no longer be issued** (issue #3412), because the
   invoice was corrected by another document meanwhile, say, *Finish the settlement*
@@ -1107,7 +1119,7 @@ unchanged. The status code travels as `details.statusCode`, because
 | `RETURN_EARLIER_ATTEMPT_UNKNOWN` | `409` | the settlement route — a case filed before the upgrade may hold an earlier attempt, and a module that would know is switched off; send `nothingDoneEarlier: true` to state that nothing was done | `code` (`payments`, `credit_limits` or `invoices`, the first of them), `modules`, `reference`, `returnCaseId` |
 | `RETURN_CORRECTION_WAIVER_REFUSED` | `409` | the settlement route with `withoutCorrectiveInvoice`, and the replacement route — the case cannot go without its corrective invoice | `code` (`not_started`, `correction_possible`, `money_not_moved`, `future_date`, `not_to_issue`), `returnCaseId` |
 | `RETURN_PAYOUT_MISMATCH` | `422` | the settlement route — `payoutAmount`, what the request expects a refund to pay out, is not what is to be paid out; the rest lowers a debt on a credit limit | `requested`, `payable`, `lowered`, `currency` |
-| `RETURN_REFUND_STATEMENT_REFUSED` | `409` | the settlement route (`refundMade`, `refundNotMade`) and `POST …/refund-statement` — what the request states about the case's refund does not agree with what is known | `code` (`partly_reported`, `corrected`, `invoices_off`, `none_unconfirmed`, `future_date`, `case_open`, `before_request` or `already_stated`), `returnCaseId`, with `partly_reported` `amount`, `reported`, `currency`, and with `already_stated` `statedBy`, `statedOn` |
+| `RETURN_REFUND_STATEMENT_REFUSED` | `409` | the settlement route (`refundMade`, `refundNotMade`) and `POST …/refund-statement` — what the request states about the case's refund does not agree with what is known | `code` (`partly_reported`, `corrected`, `invoices_off`, `none_unconfirmed`, `future_date`, `case_open`, `before_request`, `already_stated` or `reported_after_statement`), `returnCaseId`, with `partly_reported` and `reported_after_statement` `amount`, `reported`, `currency`, and with `already_stated` `statedBy`, `statedOn` |
 | `RETURN_REFUND_EXCEEDS_PAID` | `422` | the same route — a refund above what may be refunded, for a line or, with `code` `delivery` / `surcharge`, a charge | `returnCaseItemId` (a line), `requested`, `maximum`, `currency` |
 | `RETURN_REFUND_GATEWAY_FAILED` | `502` | the same route — the payment gateway refused the refund; nothing is settled. With `code` `unconfirmed`, nothing confirms that no money moved, and the settlement stays open | `code`, `settlementState`, `failureReason` (the gateway's words), `providerDetails` |
 | `RETURN_STATUS_CODE_TAKEN` | `409` | `POST /api/v1/admin/returns/statuses` — another status has the code | `statusCode` |
@@ -1143,11 +1155,12 @@ is; the Orders page asks operators to complete an order when the goods have
 been delivered. This module does not read Shipments for it, so switching
 Shipments off changes nothing about either window.
 
-- **Calendar days in `returns.time_zone`.** A period of *n* days ends at the end
-  of the *n*-th calendar day after the day of completion, in the zone the
-  setting names (an IANA name, default `Europe/Warsaw`, settable per sales
-  channel; a zone the runtime does not know is refused). The day of completion
-  itself is not counted.
+- **Calendar days in the time zone of the sales channel.** A period of *n* days
+  ends at the end of the *n*-th calendar day after the day of completion, in the
+  zone set on the channel's page (`sales_channels.time_zone`, default
+  `Europe/Warsaw`). `returns.time_zone` is empty by default; a zone named there
+  (an IANA name, settable per sales channel; one the runtime does not know is
+  refused) is used instead. The day of completion itself is not counted.
 - **Weekends.** A last day on a Saturday or Sunday moves to the following
   Monday. Public holidays are not modelled: there is no holiday calendar.
 - **The statutory period** is 14 days, whatever `returns.free_return_days` says

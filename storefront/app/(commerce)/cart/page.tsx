@@ -16,6 +16,7 @@ import {
   type CartItem,
   type CartSummary,
 } from '../../../lib/api/cart';
+import { withReadTimeout } from '../../../lib/api/read-timeout';
 import { listShoppingLists } from '../../../lib/api/shopping-lists';
 import { getServerContext } from '../../../lib/server-context';
 import {
@@ -126,8 +127,9 @@ export default async function CartPage({
   const jar = await readJar();
 
   // Activity bookkeeping — reactivates an abandoned cart. Never blocks
-  // the render (the backend route is a 200/no-op when no cart exists).
-  await touchCart(jar).catch(() => undefined);
+  // the render (the backend route is a 200/no-op when no cart exists). A write
+  // the buyer is told nothing about, so the page may stop waiting for it.
+  await withReadTimeout('/api/v1/cart/touch', () => touchCart(jar)).catch(() => undefined);
 
   const result = await getCart(jar);
   if (result === CART_UNAVAILABLE) {
@@ -311,7 +313,11 @@ export default async function CartPage({
           rejectedReason={null}
           submitForApprovalAction={submitForApprovalAction}
           linesBlockedNote={cartBlocksCheckout(cart) ? tForLocale(locale)('cart.approvalBlocked') : null}
-          strings={strings.approvalBanner}
+          strings={{
+            ...strings.approvalBanner,
+            // The system took the coupon off after the approval: the buyer is told why the cart is waiting again.
+            ...(cart.approvalReturn ? { pending: strings.approvalReturned(cart.approvalReturn.code) } : {}),
+          }}
         />
       ) : null}
 
@@ -771,6 +777,7 @@ function STRINGS(locale: string): {
   convertButtons: Parameters<typeof CartConvertButtons>[0]['strings'];
   dropped: Parameters<typeof CartDroppedLinesBanner>[0]['strings'];
   approvalBanner: Parameters<typeof CartApprovalBanner>[0]['strings'];
+  approvalReturned: (code: string) => string;
   previousRejection: (reason: string | null, restored: boolean) => string;
   previousOrganization: (moved: NonNullable<CartSummary['previousOrganization']>) => string;
   readOnlyNote: string;
@@ -886,6 +893,7 @@ function STRINGS(locale: string): {
       submissionRequired: t('commerce.cart.approval.submissionRequired'),
       submitButton: t('commerce.common.submitForApproval'),
     },
+    approvalReturned: (code: string) => format(t('commerce.cart.approval.couponDropped'), { code }),
     previousRejection: (reason: string | null, restored: boolean) =>
       [
         reason

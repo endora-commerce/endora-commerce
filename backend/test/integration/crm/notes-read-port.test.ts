@@ -14,6 +14,7 @@ import {
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
 import { withModuleOff } from '../../helpers/off-state.js';
+import { statementsDuring } from '../../helpers/statement-tap.js';
 import {
   CRM_ADMIN,
   CRM_API,
@@ -226,6 +227,28 @@ describe('crm — opportunityReadPort.listNotes (issue #1905)', () => {
     const seen = unfiltered.flatMap((page) => page.items);
     expect(seen.map((note) => note.id)).toEqual(expect.arrayContaining([notes.a1First, notes.a2Colleague, notes.a1Second]));
     expect(seen.every((note) => note.organizationId === organizationA)).toBe(true);
+  });
+
+  /** Issue #1931 — without the index every page scans and sorts all comments. */
+  it('reads a page of the whole walk from the index, without a sort', async () => {
+    const sql = (text: string, params: unknown[] = []) => h.em().getConnection().execute(text, params);
+    try {
+      await sql(
+        `insert into "crm_opportunity_comments" ("id", "opportunity_id", "kind", "author_admin_user_id", "body", "custom_field_values", "created_at")
+         select gen_random_uuid(), ?::uuid, case when g % 4 = 0 then 'message' else 'note' end, ?::uuid, 'T1931', '{}', timestamptz '2025-01-01' + make_interval(mins => g)
+           from generate_series(1, 5000) g`,
+        [opportunityA1, TEST_ADMIN_ID],
+      );
+      await sql('analyze "crm_opportunity_comments"');
+      const { result: first } = await statementsDuring(h.em(), () => asPlatform(() => port().listNotes({ limit: 50 })));
+      const { statements } = await statementsDuring(h.em(), () => asPlatform(() => port().listNotes({ limit: 50, cursor: first.nextCursor })));
+      const walk = statements.find((s) => s.text.includes('"cursor_at"'))!;
+      const plan = JSON.stringify(await sql(`explain ${walk.text}`));
+      expect(plan).toContain('crm_opportunity_comments_kind_created_at_id_index');
+      expect(plan).not.toContain('Sort');
+    } finally {
+      await sql(`delete from "crm_opportunity_comments" where "body" = 'T1931'`);
+    }
   });
 
   it('fails closed while crm is off, and answers again afterwards', async () => {

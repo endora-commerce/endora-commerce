@@ -84,7 +84,25 @@ describe('the unconfirmed refund of a closed return', () => {
     api.post.mockResolvedValue({ data: { ...UNCONFIRMED, outcome: 'not_made', statement: STATED } });
     await userEvent.click(screen.getByRole('checkbox'));
     await userEvent.click(button('detail.closedRefund.stateNotMade'));
-    expect(api.post).toHaveBeenCalledWith(URL, { outcome: 'not_made', reason: 'x', reportedSeen: true });
+    expect(api.post).toHaveBeenCalledWith(URL, { outcome: 'not_made', reason: 'x', reportedSeen: 40 });
+  });
+
+  it('asks again when the provider reported another amount meanwhile', async () => {
+    await show({ ...UNCONFIRMED, reported: 40 });
+    await userEvent.click(button('detail.closedRefund.stateNotMade'));
+    await userEvent.type(screen.getByLabelText(text('detail.closedRefund.reason')), 'x');
+    await userEvent.click(screen.getByRole('checkbox'));
+    api.post.mockRejectedValueOnce(
+      new ApiError(409, { error: { code: 'RETURN_REFUND_STATEMENT_REFUSED', message: 'refused', details: { code: 'partly_reported' } } } as never),
+    );
+    api.get.mockResolvedValue({ data: { ...UNCONFIRMED, reported: 140 } });
+    await userEvent.click(button('detail.closedRefund.stateNotMade'));
+    expect(await screen.findByText(text('detail.closedRefund.reportedChanged'))).toBeTruthy();
+    await waitFor(() => expect((screen.getByRole('checkbox') as HTMLInputElement).checked).toBe(false));
+    api.post.mockResolvedValue({ data: { ...UNCONFIRMED, outcome: 'not_made', statement: STATED } });
+    await userEvent.click(screen.getByRole('checkbox'));
+    await userEvent.click(button('detail.closedRefund.stateNotMade'));
+    expect(api.post).toHaveBeenLastCalledWith(URL, { outcome: 'not_made', reason: 'x', reportedSeen: 140 });
   });
 
   it('warns for good of a refund that was made, with its reference and how the return ended', async () => {
@@ -110,7 +128,7 @@ describe('the unconfirmed refund of a closed return', () => {
 
   // Issue #3342 — the provider's word after the statement.
   it.each([
-    [{}, /but the payment provider has since reported.*Ask the provider, and settle it with the customer outside the system/],
+    [{}, /but the payment provider has since reported.*ask the provider, and settle it with the customer outside the system/],
     [{ open: true }, /but the payment provider has since reported.*Ask the provider before you settle this return/],
   ])('warns of a refund reported after the statement, beside it, and offers nothing to state (%o)', async (more, says) => {
     await show({ ...UNCONFIRMED, reported: 100, reportedAfterStatement: true, statement: STATED, ...more });

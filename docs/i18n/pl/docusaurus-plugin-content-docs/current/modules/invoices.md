@@ -19,7 +19,9 @@ Trasy administracyjne są chronione własnymi kodami modułu: `invoices:read` do
 | `GET /api/v1/admin/invoices` | administrator (`invoices:read`) | Lista z `filter[status]`, `filter[kind]`, `filter[orderId]`, `filter[orderNumber]`, `filter[salesChannelId]`, `filter[issuedFrom]` / `filter[issuedTo]`, `filter[totalMin]` / `filter[totalMax]`; domyślnie 50, najwyżej 200; od najnowszych, stronicowana nieprzezroczystym `pagination.cursor` przekazywanym z powrotem jako `?cursor=` |
 | `GET /api/v1/admin/invoices/:id` | administrator (`invoices:read`) | Szczegóły faktury |
 | `GET /api/v1/admin/invoices/:id/pdf` | administrator (`invoices:read`) | Pobranie pliku PDF renderowanego na żądanie |
+| `GET /api/v1/admin/orders/:orderId/invoices/email-on-issue` | administrator (`invoices:write`) | Czy wystawienie dokumentu do zamówienia wysyła go klientowi e-mailem (`invoices.email.send_on_issue` kanału sprzedaży zamówienia): `{ data: { enabled } }` |
 | `POST /api/v1/admin/orders/:orderId/invoices` | administrator (`invoices:write`) | Wystawienie faktury VAT albo proformy (`kind`, opcjonalnie `saleDate`, `paymentDueDate`); `201` z fakturą i wynikiem wysyłki e-maila |
+| `GET /api/v1/admin/orders/:orderId/proforma-on-order` | administrator (`invoices:read`) | Czego brakuje w danych sprzedawcy (`missing`: `tax_id`, `company_data`, `bank_account`), gdy sklep sam wystawia proformy, a do tego zamówienia jej nie wystawił, albo `null` |
 | `GET /api/v1/admin/orders/:orderId/deferred-invoice` | administrator (`invoices:read`) | Automatyczna faktura VAT zamówienia, która czeka na zwrot (`returnCaseId`, `returnReference`, `since`), z powodem odmowy, gdy żaden zwrot już nie przeszkadza (`refusalCode`), albo `null` |
 | `POST /api/v1/admin/invoices/:id/regenerate-pdf` | administrator (`invoices:write`) | Ponowne renderowanie, które ujawnia błąd szablonu; niczego nie zapisuje |
 | `POST /api/v1/admin/invoices/:id/send-email` | administrator (`invoices:write`) | (Ponowna) wysyłka e-maila z fakturą, opcjonalnie z wyborem `mode` (`attachment` / `link`) |
@@ -42,7 +44,7 @@ zamówienie. Działa idempotentnie i bez gwarancji: nieudana próba automatyczna
 i pozostawia możliwość wystawienia ręcznego. Wystawienie zapisuje kopię pozycji zamówienia w
 `invoice_lines`, pobiera numer i emituje `invoice.issued.v1` (korekta emituje
 `invoice.corrected.v1`). Przy włączonym `invoices.email.send_on_issue` (domyślnie wyłączone) wysyłany
-jest e-mail z fakturą, z plikiem PDF w załączniku albo z linkiem do panelu klienta
+jest e-mail z dokumentem (`invoice_issued` dla faktury, `proforma_issued` dla faktury proforma; to osobno edytowane szablony), z plikiem PDF w załączniku albo z linkiem do panelu klienta
 (`invoices.email.delivery_mode`, domyślnie `attachment`). To samo ustawienie obejmuje dokumenty zwrotu (zgłoszenie #3284):
 korekta, gdy ma już numer, wychodzi jako *Wystawienie faktury korygującej*
 (`invoice_correction_issued`), a nota księgowa jako *Wystawienie noty księgowej*
@@ -55,8 +57,44 @@ nie ma, a plik PDF jest zawsze dołączony. E-mail jest pisany w języku zamówi
 (`orderEmailLanguagePort` modułu `orders`). Przy zamówieniu opłacanym przez powiązanego płatnika
 e-mail o fakturze i o fakturze korygującej dostają też członkowie płatnika z *Podglądem zamówień,
 za które płacimy*, gdy moduł `related_payers` jest włączony; nota księgowa trafia tylko do
-kupującego. Plik PDF nie jest przechowywany: każde
+kupującego. E-maile wysyłane według tego ustawienia wychodzą z kolejki (zgłoszenie #3513): faktura i
+korekta z `invoices.issued.email`, nota księgowa z `returns-notifications` modułu `returns`. Gdy serwer
+poczty nie odpowiada, wysyłka jest ponawiana, pięć razy w ciągu około dwóch i pół minuty, a restart nie gubi
+żadnej wiadomości z kolejki. Proces zatrzymany między zapisaniem dokumentu a dodaniem e-maila do kolejki
+nie wysyła go wcale; przy numerze z systemu księgowego nadrabia to ponowne zgłoszenie numeru przez ten
+system, do siedmiu dni od utworzenia dokumentu. Ponowna próba pomija osoby już powiadomione; tylko
+proces zatrzymany tuż po przyjęciu wiadomości przez serwer poczty wysyła ją dwa razy. Ustawienie jest czytane za
+każdym razem od nowa. Od razu, bez kolejki, wychodzą dwa: e-mail o fakturze wystawionej ręcznie i
+wysłany ponownie, bo ekran mówi, co się z nim stało. Plik PDF nie jest przechowywany: każde
 pobranie jest renderowane z szablonu dokumentu (zobacz *Szablony PDF*).
+
+### Data wystawienia {#the-issue-date}
+
+Faktura, faktura proforma, korekta i nota księgowa mają datę dnia, który w chwili wystawienia trwa
+w **strefie czasowej kanału sprzedaży zamówienia** (`sales_channels.time_zone`), niezależnie od
+strefy serwera. Drukowana data wystawienia, data sprzedaży, jeśli jej nie podano, rok i miesiąc
+w numerze oraz rok, z którego licznika pochodzi numer, to jeden i ten sam dzień. Jest zapisywany
+z dokumentem (`issued_on`), więc późniejsza zmiana strefy go nie zmienia.
+
+**Zmieniaj strefę tylko wtedy, gdy danego dnia nie wystawiono żadnego dokumentu, i nie na przełomie
+miesiąca ani roku.** W nowej strefie może trwać jeszcze poprzedni dzień: następny dokument ma wtedy
+datę o dzień wcześniejszą niż już wystawiony, a na przełomie roku bierze numer z roku, który właśnie
+się zamknął. Nic tego nie blokuje.
+
+- Każdy kanał sprzedaży ma własny licznik. Około północy 31 grudnia dwa kanały w różnych strefach są
+  przez kilka godzin w różnych latach i każdy dokument bierze rok swojego kanału.
+- API podaje ten dzień jako `issuedOn` (`RRRR-MM-DD`) obok chwili `issuedAt`, tak samo
+  `invoiceReadPort`. Czytaj `issuedOn` albo użyj `documentDayOf(document)`
+  z `@endora-commerce/contracts`: sama data z `issuedAt` to dzień w UTC, który może być inny.
+- Dokument wystawiony przed wersją 0.118.0 zachowuje datę, którą ma na wydruku, czyli dzień w UTC.
+  Tak samo dokument zaimportowany.
+- Numer, który nadaje system księgowy, zależy od zegara tego systemu, więc może wskazywać inny dzień
+  albo miesiąc niż data dokumentu tutaj.
+- Dokument nie powstaje, gdy nie da się odczytać strefy: błędna data i numer zostałyby na nim na
+  stałe. Nieustawiona strefa to `Europe/Warsaw`.
+- `filter[issuedFrom]` i `filter[issuedTo]` listy faktur porównują ten dzień, gdy są podane jako
+  `RRRR-MM-DD`, z oboma dniami włącznie, a chwilę wystawienia, gdy są podane jako chwila. Każda inna
+  wartość daje odpowiedź `400`.
 
 ### Języki faktury {#the-languages-of-an-invoice}
 
@@ -167,9 +205,42 @@ każdy zwrot, z nazwą wskazującą odmowę (*Faktury korygujące*, poniżej).
 kupujący zatrzymał: każdą pozycję zamówienia w zamówionej ilości pomniejszonej o to, co zabrały
 rozliczone zwroty zamówienia, bez pozycji zwróconej w całości, dostawę i dopłatę pomniejszone o to,
 co z nich zwróciło odstąpienie konsumenta, oraz część rabatu przypadającą na zatrzymane towary. Nie
-jest odrzucana dla zamówienia zwróconego w całości. Zamówienie ma jedną fakturę proforma. Ta, która
-powstaje przy złożeniu zamówienia, ma wszystkie pozycje, tak jak faktura: towary z ich częścią rabatu
-oraz dostawę i dopłatę w każdej stawce. Proforma otwarta przed zgłoszeniem #904 podaje tylko sumę i taka zostaje.
+jest odrzucana dla zamówienia zwróconego w całości.
+
+Operator wystawia ją przyciskiem *Wystaw proformę* w menu *Więcej* zamówienia albo przez API z
+`kind: "proforma"`. Panel pokazuje przycisk, dopóki zamówienie nie ma faktury VAT ani proformy i nie
+jest anulowane, a przed wystawieniem mówi, czy klient dostanie e-mail
+(`GET …/invoices/email-on-issue`). Zamówienie ma jedną proformę: kolejne żądanie kończy się
+odpowiedzią `409 PROFORMA_ALREADY_ISSUED` z numerem wystawionej w `details.number`, a dla zamówienia
+anulowanego `409 PROFORMA_ORDER_CANCELLED`. Proforma zawsze dostaje własny numer sklepu i od razu
+jest `ready`, także tam, gdzie faktury numeruje dostawca.
+
+Gdy ustawienie *Proforma do zamówień płatnych przelewem* jest włączone
+(`invoices.proforma.issue_on_order`, osobno dla kanału sprzedaży, domyślnie wyłączone), sklep sam
+wystawia ją do każdego zamówienia złożonego z płatnością przelewem, niezależnie od tego, kto je
+składa: kupujący, operator czy integracja. Inna metoda płatności nigdy jej nie wystawia, także gdy
+zamówienie jest nieopłacone. Proforma powstaje po zapisaniu zamówienia, a przed napisaniem e-maila
+z potwierdzeniem, więc podają ją i ten e-mail, i strona po złożeniu zamówienia. Jeśli nie da się jej
+wtedy wystawić, zamówienie zostaje, kupujący dostaje konto sprzedawcy, a handler `afterCommit` akcji
+`order.place` próbuje ponownie (`services/proforma-on-order.ts`). Zamówienie nigdy nie dostaje
+dwóch. Przy włączonym `invoices.email.send_on_issue` ten sam handler wysyła ją e-mailem, raz: `invoices.emailed_at` przechowuje, kiedy dokument wysłano,
+więc powtórzone zdarzenie ani proforma wysłana już przez operatora nie powodują drugiego. Zamówienie opłacone lub anulowane do tego czasu nie
+dostaje proformy, a już wystawiona nie jest wysyłana. Zamówienie na kwotę 0 też jej nie dostaje.
+Każde takie zamówienie zużywa numer proformy, także takie, które nie zostanie opłacone.
+
+W kanale sprzedaży zamówienia muszą być uzupełnione: NIP, dane firmy i konto bankowe sprzedawcy.
+Dopóki czegoś brakuje, sklep nie wystawia takiej proformy i nie próbuje ponownie: kupujący czyta, jak
+zapłacić, tak samo jak przy wyłączonym ustawieniu, a strona zamówienia mówi, czego brakuje
+(`GET …/proforma-on-order`), podobnie jak uwaga przy ustawieniu, która
+nazywa pierwszy aktywny kanał, którego to dotyczy. Po uzupełnieniu danych wystaw
+proformę do wcześniejszego zamówienia ręcznie.
+
+Przy wyłączonym ustawieniu złożenie zamówienia nie zapisuje żadnego dokumentu. Do wersji 0.118.0 z każdym zamówieniem
+zapisywana była pusta proforma w stanie `pending`. Te wiersze zostają, żadna lista faktur ich nie
+pokazuje, a wystawienie proformy do zamówienia uzupełnia jego wiersz.
+
+Menu *Więcej* zamówienia nazywa każdy plik PDF tym, czym jest: *PDF faktury* to faktura VAT,
+*PDF proformy* to proforma.
 
 **Dostawa i dopłata za płatność mają VAT towarów**, z którymi idą (zgłoszenie #904). Zamówienie
 zapisuje, jak każda z nich dzieli się między stawki VAT towarów (zob. *VAT od dostawy i dopłaty za
@@ -182,10 +253,7 @@ Gdy po zwrocie przy danej stawce VAT zostaje tylko dostawa lub dopłata, VAT tej
 od kwoty brutto: 5,27 przy 23 % to 4,28 netto i 0,99 VAT. Netto × 23 % dałoby 0,98 i sumę różną
 o 0,01 od zapłaconej. Pozostałe stawki na dokumencie są liczone od netto, i ta też, gdy tylko stoi
 przy niej płatny produkt albo kwota potrącona przy zwrocie. **Integracja bierze VAT z `vatSummary`**
-(`vatAmount` danej stawki) i nie wylicza go z wartości netto pozycji. Proforma
-otwarta przy złożeniu zamówienia zachowuje netto i VAT zapisane w zamówieniu: przy niektórych
-stawkach, np. 20 %, mogą się one różnić o 0,01 od netto i VAT późniejszej faktury o tej samej
-kwocie brutto.
+(`vatAmount` danej stawki) i nie wylicza go z wartości netto pozycji.
 
 **Rabat jest w pozycjach towarów** (zgłoszenie #926). Pozycja pokazuje cenę jednostkową netto przed
 rabatem, rabat netto (`discountNet`, kolumna *Rabat netto* w PDF-ie i na fakturze w panelu, widoczna
@@ -194,12 +262,6 @@ Wartości netto i VAT według stawek dają sumę faktury bez pozycji wyrównują
 przypadającą na zwróconą sztukę część wartości netto po rabacie. Zamówienie złożone przed tą zmianą
 miało rabat odjęty od kwoty brutto: każdy dokument do niego ma dalej jedną pozycję rabatu ze stawką
 0 % i tylko takie zamówienia ją mają.
-
-**Do zamówienia złożonego w sklepie nie można jeszcze wystawić faktury proforma**
-([#3448](https://github.com/endora-commerce/endora-commerce/issues/3448)). Razem z zamówieniem
-zapisywana jest proforma w stanie `pending`, z pozycjami w językach dokumentów zamówienia. Kupujący
-nigdy jej nie widzi, nic jej nie uzupełnia, a próba wystawienia proformy do tego zamówienia kończy się odpowiedzią
-`409 VERSION_CONFLICT`.
 
 **Pierwsza faktura VAT zamówienia czeka na rozliczany zwrot** (zgłoszenie #2903). Gdy rozliczenie
 zwrotu do zamówienia rozpoczęto i nie dokończono, nie jest pewne, ile zwrócono, więc
@@ -211,8 +273,8 @@ e-mailem sama, niezależnie od tego, co wtedy mówi `invoices.auto_issue.trigger
 piętnaście minut (`invoices.deferred.sweep`), od najdłużej czekającej, obejmuje usuniętą decyzję i
 nieudaną próbę. Faktura odrzucona z innego powodu czeka dalej: strona zamówienia pokazuje powód, a
 dziennik zdarzeń podaje go raz. Kiedykolwiek zostanie wystawiona, sama czy przez operatora, jej **datą
-sprzedaży jest dzień, w którym miała powstać**, w strefie czasowej zwrotów zamówienia
-(`returns.time_zone`), więc czekanie przez koniec miesiąca nie przenosi sprzedaży na następny; datą
+sprzedaży jest dzień, w którym miała powstać**, w tej samej strefie czasowej
+co każdy dzień na fakturze, więc czekanie przez koniec miesiąca nie przenosi sprzedaży na następny; datą
 wystawienia jest dzień wystawienia. Operator,
 który wystawi fakturę wcześniej, kończy czekanie; kończy je też zamówienie, za które zwrócono całość.
 Gdy moduł `returns` jest wyłączony, nic nie czeka.
@@ -341,7 +403,7 @@ pozycji, kwot ani numeru, gdy ma stan `ready`, a korekta jest jedynym sposobem z
 Rekordy `invoiceReadPort` zawierają `origin`, więc moduł, który je czyta, odróżnia oba przypadki.
 
 **Zwrot** uznaje towary, które wróciły. Jego pozycja podaje zwrot i dzień jego rozliczenia w strefie
-czasowej sklepu (`returns.time_zone`), nigdy dzień przyjęcia towaru: *Zwrot towaru (zwrot RMA-… z dnia
+czasowej kanału sprzedaży albo w `returns.time_zone`, jeśli podano ją tam, nigdy dzień przyjęcia towaru: *Zwrot towaru (zwrot RMA-… z dnia
 2026-12-11): produkt*, a gdy coś zatrzymano — opłatę i jej podstawę, brutto (zob. wyżej). Gdy pozycja
 wróciła w całości przed pierwszą fakturą po reklamacji na nią, sprawa zwrotu, która ją dopełnia,
 wystawia jedną korektę, uznającą razem jej zwrot pieniędzy i pieniądze z reklamacji, o nazwie *Zwrot
@@ -350,7 +412,7 @@ produkt*; ta reklamacja nie dostaje własnej korekty dla tej pozycji. **Przesył
 odmówiono i która nie została doręczona**, rozliczona po fakturze, zeruje swój towar tak samo, a jej
 pozycja wskazuje odmowę, nigdy przyjęcie towaru: *Odmowa przyjęcia przesyłki (zwrot RMA-… z dnia
 2026-12-12): produkt*, a na fakturze po angielsku *Delivery refused (return RMA-… of 2026-12-12):
-product*; datą jest znów dzień rozliczenia sprawy w `returns.time_zone`. Na fakturze wystawionej przy metodzie VAT liczonego dla każdej
+product*; datą jest znów dzień rozliczenia sprawy w tej strefie. Na fakturze wystawionej przy metodzie VAT liczonego dla każdej
 stawki korekta wynika z tego, co faktura zatrzymuje:
 
 - Gdy sprawa zwraca kwotę domyślną, faktura zatrzymuje w każdej stawce dokładnie VAT od sumy wartości
@@ -446,6 +508,13 @@ numer, datę wystawienia i, gdy jest zapisany, numer KSeF. Ekran panelu podaje o
 i pokazuje zmniejszenie zamiast wierszy *Zapłacono* i *Do zapłaty*. Zapisane kwoty zachowują wartości
 i znaki.
 
+Gdy system księgowy zgłosi, że dokument jest zapłacony, platforma zapisuje jego kwotę brutto jako
+zapłaconą (`paidTotal`). Korekta, która zmniejsza kwotę, nie jest zapisywana jako zapłacona
+(zgłoszenie #3306): to pieniądze do oddania, a ich zwrot zapisuje się przy płatności i przy zwrocie
+towaru. Komunikat pozostaje widoczny jako wpis o dokumencie w dzienniku audytu,
+`invoice.vendor_paid_not_applied`. Zaimportowana korekta, która zwiększa kwotę, jest zapisywana jako
+zapłacona, tak jak faktura.
+
 PDF takiej korekty drukuje, w języku dokumentu, *Dotyczy faktury: … z dnia …* pod tytułem, *Numer KSeF
 faktury korygowanej*, gdy ten numer jest zapisany, oraz *Kwota zmniejszenia (na korzyść nabywcy)*
 zamiast wierszy zapłacono, do zapłaty, nadpłata i razem. Przełączniki i etykiety tych wierszy w bloku
@@ -525,8 +594,8 @@ zachowują swój dotychczasowy kształt.
 | `{seq}` | pobrany kolejny numer |
 | `{seq:N}` | to samo, uzupełnione zerami do szerokości `N` |
 | `{channel}` | `code` kanału sprzedaży, wielkimi literami |
-| `{YYYY}` / `{YY}` | rok wystawienia, 4 lub 2 cyfry |
-| `{MM}` | miesiąc wystawienia |
+| `{YYYY}` / `{YY}` | rok daty wystawienia, 4 lub 2 cyfry |
+| `{MM}` | miesiąc daty wystawienia |
 
 Reszta to stały tekst. `code` kanału jest niezmienny i unikalny, więc numeru już wygenerowanego z
 `{channel}` nie unieważni zmiana nazwy kanału; po obu stronach znacznika zostaw separator, bo
@@ -584,6 +653,10 @@ Automatyczna faktura, która zaczyna czekać na zwrot, to `invoice.auto_issue_de
 identyfikatorami zamówienia i zwrotu albo z kodem tego, co ją odrzuca, gdy żaden zwrot już nie
 przeszkadza; czekanie zakończone bez faktury to
 `invoice.auto_issue_withdrawn` z kodem przyczyny.
+
+Komunikat z systemu księgowego, że korekta zmniejszająca kwotę jest zapłacona, to jeden wpis,
+`invoice.vendor_paid_not_applied`, z numerem korekty, rodzajem, zamówieniem i fakturą pierwotną. Nie
+ma operatora i niczego nie zmienia w dokumencie.
 
 Wystawienie noty księgowej to jeden wpis, `debit_note.issued`, z numerem noty, zamówieniem, sprawą
 zwrotu, kanałem sprzedaży i liczbą pozycji, nigdy z kwotą ani powodem.

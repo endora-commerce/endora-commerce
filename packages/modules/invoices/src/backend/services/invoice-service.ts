@@ -1,4 +1,5 @@
 import { randomUUID } from 'crypto';
+import { LockMode } from '@mikro-orm/core';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { Command, CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
@@ -21,13 +22,16 @@ import {
   type SupportedLanguage,
   type TranslationLanguage,
   isUuidShape,
+  documentDayOf,
 } from '@endora-commerce/contracts';
 import { Invoice } from '../entities/invoice.entity.js';
 import { InvoiceDeferredIssue } from '../entities/invoice-deferred-issue.entity.js';
 import { InvoiceLine } from '../entities/invoice-line.entity.js';
 import { orgInScope } from '@endora-commerce/platform/tenancy';
 import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
+import { documentDayAt, momentOfIssue, type DocumentTimeZoneResolver } from './document-day.js';
 import { refuseDuplicateInvoiceNumber } from './duplicate-number-refusal.js';
+import { isProformaPlaceholder, proformaAlreadyIssued } from './proforma.js';
 import type { InvoiceNumberGenerator } from './invoice-number-generator.js';
 import type { SellerSettingsResolver } from './seller-settings.js';
 import { buildInvoiceLines, readModelVatSummary, type RawOrderLine } from './invoice-line-builder.js';
@@ -58,6 +62,7 @@ import {
   type LedgerNumberingLookup,
 } from './vendor-number-hold.js';
 import { makeIssueInvoiceCommand } from '../commands/invoice-issue.commands.js';
+import { makeVendorPaidNotAppliedCommand } from '../commands/vendor-paid-not-applied.command.js';
 
 /** The greater of two decimals, as the first one's text when they are equal. */
 function maxDecimal(a: string, b: string): string {
@@ -115,8 +120,6 @@ export interface ReturnRefundsLookup {
    * finished; `null` when there is none, or when `returns` is absent.
    */
   unfinishedSettlementFor(orderId: string): Promise<UnfinishedSettlement | null>;
-  /** The zone the channel's returns count calendar days in; `UTC` when `returns` is absent. */
-  returnsTimeZoneFor(salesChannelId: string): Promise<string>;
 }
 
 /** An issued invoice, and the corrections issued straight after it (issue #2754). */
@@ -136,6 +139,11 @@ export interface IssuedInvoiceOutcome {
  */
 export type InvoiceCommandRunner = Pick<CommandBus, 'run'>;
 
+/** Where a vendor message that changes nothing is reported (issue #3306). */
+export interface InvoiceServiceLog {
+  warn(context: Record<string, unknown>, message: string): void;
+}
+
 /**
  * Domain-event seam (feature 059, contracts/invoices-integration.md §1).
  * Emissions are inert without a subscriber — the KSeF module (or any other
@@ -144,6 +152,9 @@ export type InvoiceCommandRunner = Pick<CommandBus, 'run'>;
 export interface InvoiceDomainEventEmitter {
   emit(eventName: string, payload: { eventId: string; occurredAt: string } & Record<string, unknown>): void;
 }
+
+/** How long after it was created a document's lost e-mail is still sent, when the vendor reports its number again. */
+const LOST_EMAIL_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
  * Core invoice issuance + read service (feature 047, US1). Issues invoices /
@@ -197,6 +208,9 @@ export class InvoiceService {
      * always supplies it; without it (a unit test) the document is in Polish.
      */
     private readonly languages?: InvoiceLanguagesResolver,
+    /** Issue #3424 — the zone the document's day is read in. Without it, the shipped default. */
+    private readonly timeZone?: DocumentTimeZoneResolver,
+    private readonly log?: InvoiceServiceLog,
   ) {}
 
   /** Issue an invoice/proforma for an order. Idempotent per (order, kind). */
@@ -262,7 +276,16 @@ export class InvoiceService {
     }
 
     const existing = await em.findOne(Invoice, { orderId, kind });
-    if (existing) {
+    if (kind === 'proforma') {
+      if (order.status === 'cancelled') {
+        throw new HttpError(
+          409,
+          ERROR_CODES.PROFORMA_ORDER_CANCELLED,
+          'The order is cancelled, so no proforma can be issued for it. Nothing was issued.',
+        );
+      }
+      if (existing && existing.status !== 'pending') throw proformaAlreadyIssued(existing.number);
+    } else if (existing) {
       throw new HttpError(409, ERROR_CODES.VERSION_CONFLICT, `An ${kind} already exists for this order.`);
     }
 
@@ -404,7 +427,7 @@ export class InvoiceService {
     if (!discountOnLines(items)) raw.push(...discountDocumentLines(discountTotal, texts));
     const built = buildInvoiceLines(raw);
 
-    const issuedAt = new Date();
+    const { issuedAt, issuedOn } = await momentOfIssue(this.timeZone, order.salesChannelId);
     // What was actually paid for the order — never the invoice gross (issue
     // #417, review of PR #423). An order placed before 0.108.0 charged its own
     // total (40.80), and its invoice, issued now under the per-rate method, may
@@ -459,7 +482,7 @@ export class InvoiceService {
     const saleDate =
       opts.saleDate ??
       (kind === 'invoice' ? await this.#dayDue(em, orderId, order.salesChannelId) : null) ??
-      issuedAt.toISOString().slice(0, 10);
+      issuedOn;
     const buyer = {
       name: order.billingAddress.companyName ?? order.billingAddress.recipientName,
       taxId: order.billingAddress.taxId ?? '',
@@ -473,22 +496,30 @@ export class InvoiceService {
     // Captured out of the transaction on purpose: the callback's result is lost
     // when the transaction aborts, and the duplicate-number refusal exists to
     // name the number that was drawn.
-    const holdForVendor = await shouldHoldForVendorNumber(
-      this.ledgerRouting,
-      order.salesChannelId,
-    );
+    //
+    // Issue #3448 — a proforma never waits for a vendor's number: a ledger is not sent one.
+    const holdForVendor =
+      kind === 'invoice' && (await shouldHoldForVendorNumber(this.ledgerRouting, order.salesChannelId));
     let drawnNumber: string | null = null;
-    const invoiceId = randomUUID();
+    const invoiceId = existing?.id ?? randomUUID();
     const write = async (tx: EntityManager): Promise<Invoice> => {
-      const number = await this.numbers.next(tx, kind, order.salesChannelId, issuedAt);
+      // Issue #3448 — a `pending` proforma of the order is taken over: the empty one checkout stored
+      // until 0.118.0, or one that waited for a vendor's number, which keeps the number it drew.
+      const open = existing
+        ? await tx.findOne(Invoice, { id: existing.id }, { lockMode: LockMode.PESSIMISTIC_WRITE, refresh: true })
+        : null;
+      if (open && open.status !== 'pending') throw proformaAlreadyIssued(open.number);
+      const number =
+        open && !isProformaPlaceholder(open)
+          ? open.number
+          : await this.numbers.next(tx, kind, order.salesChannelId, issuedOn);
       drawnNumber = number;
-      const inv = tx.create(Invoice, {
-        id: invoiceId,
-        orderId,
+      if (open) await tx.nativeDelete(InvoiceLine, { invoiceId: open.id });
+      const document = {
         salesChannelId: order.salesChannelId,
-        kind,
         number,
         issuedAt,
+        issuedOn,
         saleDate,
         paymentDueDate: opts.paymentDueDate ?? null,
         paymentMethod: paymentMethod?.primary.slice(0, 64) ?? null,
@@ -505,8 +536,9 @@ export class InvoiceService {
         buyerSnapshot: buyer,
         vatSummary: built.storedVatSummary,
         issuedBy: opts.issuedBy ?? 'system',
-        status: holdForVendor ? 'pending' : 'ready',
-      });
+        status: holdForVendor ? ('pending' as const) : ('ready' as const),
+      };
+      const inv = open ? tx.assign(open, document) : tx.create(Invoice, { id: invoiceId, orderId, kind, ...document });
       await tx.persist(inv).flush();
       createDocumentLines(tx, inv.id, built);
       await tx.flush();
@@ -519,7 +551,10 @@ export class InvoiceService {
     // names the operator in scope — the one who issued it, or the one whose
     // order status change auto-issued it — or nobody under a system scope.
     const invoice = await this.runIssuance(
-      makeIssueInvoiceCommand({ invoiceId, orderId, salesChannelId: order.salesChannelId }, write),
+      makeIssueInvoiceCommand(
+        { invoiceId, orderId, salesChannelId: order.salesChannelId, takenOverNumber: existing?.number },
+        write,
+      ),
       () => drawnNumber,
       order.salesChannelId,
       opts.language,
@@ -545,10 +580,7 @@ export class InvoiceService {
    */
   async #dayDue(em: EntityManager, orderId: string, salesChannelId: string | null): Promise<string | null> {
     const waiting = await em.findOne(InvoiceDeferredIssue, { orderId });
-    if (!waiting) return null;
-    const timeZone = salesChannelId ? ((await this.returnRefunds?.returnsTimeZoneFor(salesChannelId)) ?? 'UTC') : 'UTC';
-    // `en-CA` writes a date as `YYYY-MM-DD`.
-    return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(waiting.createdAt);
+    return waiting && documentDayAt(this.timeZone, salesChannelId, waiting.createdAt);
   }
 
   /**
@@ -613,7 +645,11 @@ export class InvoiceService {
 
   /**
    * Mode B: overwrite the Endora-drawn number with the vendor's, then ready.
-   * No-op when the invoice already carries that number and is ready.
+   * Changes nothing when the invoice already carries that number and is ready. Its
+   * e-mail is then asked for again if none is recorded (issue #3513): a process that
+   * stopped between storing the number and queuing the e-mail left nothing else to
+   * ask. Only for a young document, since one e-mailed before `emailed_at` existed
+   * has no record either.
    */
   async applyVendorAssignedNumber(invoiceId: string, number: string): Promise<void> {
     const em = this.emFactory().fork();
@@ -623,7 +659,11 @@ export class InvoiceService {
     if (inv.status === 'cancelled') {
       throw new HttpError(409, ERROR_CODES.VERSION_CONFLICT, 'The invoice is cancelled.');
     }
-    if (inv.number === number && inv.status === 'ready') return;
+    if (inv.number === number && inv.status === 'ready') {
+      const young = Date.now() - inv.createdAt.getTime() < LOST_EMAIL_WINDOW_MS;
+      if (young && !inv.emailedAt) await this.emailOnReady?.(invoiceId);
+      return;
+    }
     if (inv.status !== 'pending' && inv.number !== number) {
       throw new HttpError(
         409,
@@ -649,12 +689,23 @@ export class InvoiceService {
 
   /**
    * Infakt `invoice_paid` → stamp paidTotal to the invoice gross. Never Payments.
+   *
+   * Issue #3306 — a correction that lowers the amount is money to give back, so
+   * the message is logged and recorded on the document, and `paidTotal` stays.
    */
   async recordPaidFromLedger(invoiceId: string): Promise<void> {
     const em = this.emFactory().fork();
     if (!isUuidShape(invoiceId)) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Invoice not found.');
     const inv = await em.findOne(Invoice, { id: invoiceId });
     if (!inv) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Invoice not found.');
+    if (reductionAmountOf(inv) !== null) {
+      this.log?.warn(
+        { module: 'invoices', invoiceId: inv.id, number: inv.number },
+        'invoices: the accounting vendor reported a correction that lowers the amount as paid; nothing was recorded as paid',
+      );
+      await this.commandBus.run(makeVendorPaidNotAppliedCommand(inv));
+      return;
+    }
     if (compareDecimals(inv.paidTotal, inv.total) >= 0) return;
     // command-coverage-ignore: idempotent paidTotal projection of Infakt
     // `invoice_paid` — the webhook receipt is the claim; this is the sole-writer stamp.
@@ -726,6 +777,7 @@ export class InvoiceService {
       status: inv.status,
       currency: inv.currency,
       issuedAt: inv.issuedAt.toISOString(),
+      issuedOn: documentDayOf(inv),
       saleDate: inv.saleDate ?? null,
       paymentDueDate: inv.paymentDueDate ?? null,
       paymentMethod: inv.paymentMethod ?? null,
@@ -753,6 +805,7 @@ export class InvoiceService {
             id: corrected.id,
             number: corrected.number,
             issuedAt: corrected.issuedAt.toISOString(),
+            issuedOn: documentDayOf(corrected),
             ksefReferenceNumber: corrected.ksefReferenceNumber ?? null,
           }
         : null,

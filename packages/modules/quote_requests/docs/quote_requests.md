@@ -1171,13 +1171,13 @@ Two permission codes open quote requests in the Admin UI:
   quote request, the **New quote request** screen and the quote PDF. A role holding it needs no
   `rfqs:read`.
 
-The command palette's **Open RFQ inbox** entry is offered to a role holding `rfqs:handle`: a
-palette entry carries one permission code. A role holding `rfqs:read` alone opens the list from the
-sidebar, and finds a quote request through the global search.
+The command palette's **Open RFQ inbox** entry is offered to a role holding `rfqs:read` or
+`rfqs:handle`, as the sidebar entry and the global search are.
 
 `platform_admin` holds both. **Existing roles made by an operator do not get `rfqs:read`
 automatically**: a read-only role made before this code existed still cannot open quote requests,
-and opening one by a direct link shows *Page not found*. To give such a role read access, open
+and opening one by a direct link says that the role lacks the permission, naming each one that
+opens the screen, **View quote requests** among them. To give such a role read access, open
 **Access → Roles**, edit the role and tick **View quote requests**.
 
 On the API, every admin `GET` route of this module accepts either code, except four that stay on
@@ -1525,6 +1525,11 @@ preselected with the requester's language when the quote's sales channel offers
 it, else with that channel's default language (the system default channel for a
 quote without one). Every printed text, number, amount
 and date follows it, and so does the e-mail.
+
+**Date of the quote.** The PDF prints the day the current revision was made; for a
+quote without a revision, the day it was submitted, else the day it was created.
+Downloading the PDF again on another day does not change it. The date and *Valid
+until* are days in the time zone of the quote's sales channel.
 
 **What the PDF prints.** The quote's **current** lines and prices, built for
 the requesting representative: the header (number, date, validity date,

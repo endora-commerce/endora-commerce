@@ -172,7 +172,8 @@ export interface Command<TResult = unknown> {
    * `audit-state.md` list 1 only — ids, codes, booleans, counts, dates, field
    * names. Required when `action` is declared hookable with `afterCommit` and a
    * present handler is registered (`500 COMMAND_HOOK_DATA_MISSING` otherwise);
-   * called after `run`, once per Command, and refused with a 500 that names the
+   * called after `run`, once per Command — not at all when it answered
+   * `skipAudit` and no hook noted a write — and refused with a 500 that names the
    * offending keys when a value is nested, longer than a code or has
    * whitespace in it. `organizationId`, when present, is also the row's routing:
    * the handler runs in a scope pinned to that Organization.

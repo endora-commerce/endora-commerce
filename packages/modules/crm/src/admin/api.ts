@@ -83,6 +83,9 @@ export interface OpportunityFilterParams {
   salesChannelId?: string;
   createdFrom?: string;
   createdTo?: string;
+  /** `specs/224-crm-stalled-opportunities/` FR-032 — only the stalled / only the overdue ones. */
+  stalled?: boolean;
+  overdue?: boolean;
   /** §12c — filters on the fields the board card shows, by field reference. */
   fieldFilters?: OpportunityFieldFilters;
 }
@@ -141,6 +144,8 @@ function appendSharedFilters(qs: URLSearchParams, params: OpportunityFilterParam
   if (params.salesChannelId) qs.set('salesChannelId', params.salesChannelId);
   if (params.createdFrom) qs.set('createdFrom', params.createdFrom);
   if (params.createdTo) qs.set('createdTo', params.createdTo);
+  if (params.stalled) qs.set('stalled', 'true');
+  if (params.overdue) qs.set('overdue', 'true');
   if (params.fieldFilters && Object.keys(params.fieldFilters).length > 0) {
     qs.set('fieldFilters', JSON.stringify(params.fieldFilters));
   }

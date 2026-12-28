@@ -25,10 +25,13 @@
  *    the full map's server less the empty map's is the budgeted figure. Beside it: the heap of the
  *    parsed map alone in this process (`JSON.parse` of the route's body), and the resident-memory
  *    growth, which moves with collection timing and is reported, not judged.
+ *  - A process holds a second copy since issue #3041: the render runtime's, read for a page's
+ *    `hreflang` alternates. The heap is read again after both servers rendered `BENCH_PAGE`, so
+ *    the figure with both copies is measured too, and it is the one judged (T146).
  *
  * Knobs (env): BENCH_EXACT (50000), BENCH_PATTERN (500), BENCH_PREFIX (500), BENCH_REQUESTS
  * (2000), BENCH_CHANNEL (`pl_retail`), BENCH_BACKEND, BENCH_PORT (3040; the full map's server
- * listens on the next port).
+ * listens on the next port), BENCH_PAGE (`/pl/blog`: a page that lists language alternates).
  */
 import { spawn, type ChildProcess } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -50,6 +53,7 @@ const REQUESTS = Number(process.env['BENCH_REQUESTS'] ?? '2000');
 const CHANNEL = process.env['BENCH_CHANNEL'] ?? 'pl_retail';
 const BACKEND = process.env['BENCH_BACKEND'] ?? 'http://127.0.0.1:3001';
 const PORT = Number(process.env['BENCH_PORT'] ?? '3040');
+const PAGE = process.env['BENCH_PAGE'] ?? '/pl/blog';
 const MAP_PATH = '/api/v1/storefront/url-redirects/map';
 const BUDGET_P95_MS = 1;
 const BUDGET_HEAP_MB = 40;
@@ -326,7 +330,13 @@ try {
   const fullRss = residentMb(fullServer.child.pid);
   const emptyHeap = await heapAfterGcMb(emptyServer.port);
   const fullHeap = await heapAfterGcMb(fullServer.port);
-  const serverHeapGrowth = fullHeap - emptyHeap;
+  const middlewareHeapGrowth = fullHeap - emptyHeap;
+  // A render waits 150 ms at most for the map, and the read goes on behind it: ask, wait, ask again.
+  for (let i = 0; i < 3; i++) {
+    for (const server of [emptyServer, fullServer]) await timed(server.port, PAGE, 200);
+    await new Promise((done) => setTimeout(done, 2_000));
+  }
+  const serverHeapGrowth = (await heapAfterGcMb(fullServer.port)) - (await heapAfterGcMb(emptyServer.port));
   const emptySeries = summary(emptyMiss);
   const fullSeries = summary(fullMiss);
   const addedP95 = fullSeries.p95 - emptySeries.p95;
@@ -348,6 +358,7 @@ try {
         },
         addedP95Ms: round(addedP95),
         matcherPerMissMs: matcherCost(full),
+        middlewareHeapGrowthMb: round(middlewareHeapGrowth),
         serverHeapGrowthMb: round(serverHeapGrowth),
         parsedMapHeapMb: round(heapMb),
         residentGrowthMb: round(fullRss - emptyRss),
