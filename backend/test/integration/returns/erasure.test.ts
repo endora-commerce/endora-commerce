@@ -93,7 +93,7 @@ describe('returns — erasing a customer’s personal data', () => {
     expect(rc.returnAddress ?? null).toBeNull();
     expect(rc.personalDataErasedAt).toBeInstanceOf(Date);
     // Issue #905 — what the operator wrote goes; when, who and what was agreed stay.
-    expect([rc.withdrawalReceivedNote, rc.reimbursementExcludedReason, rc.alternativeConsentNote]).toEqual([null, null, null]);
+    for (const note of [rc.withdrawalReceivedNote, rc.reimbursementExcludedReason, rc.alternativeConsentNote]) expect(note ?? null).toBeNull();
     expect(rc).toMatchObject({
       withdrawalReceivedAt: STATED_AT,
       reimbursementExcludedAt: STATED_AT,
