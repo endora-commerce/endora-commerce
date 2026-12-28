@@ -43,6 +43,7 @@ import { Migration20261210T083701I18nTranslationCatalogueSnapshots } from '@endo
 import { Migration20260507T142354AdminActionsInit } from '@endora-commerce/mod-admin-actions/migrations';
 import { Migration20261030T145645AdminActionsKeywordsKey } from '@endora-commerce/mod-admin-actions/migrations';
 import { Migration20261209T120000AdminActionsWhenSetting } from '@endora-commerce/mod-admin-actions/migrations';
+import { Migration20261228T050319AdminActionsRequiredPermissions } from '@endora-commerce/mod-admin-actions/migrations';
 
 // ── admin_notifications ─────────────────────────────────────────────────────
 import { Migration20260611T140350AdminNotificationsInit } from '@endora-commerce/mod-admin-notifications/migrations';
@@ -188,6 +189,7 @@ import { Migration20261112T124348CoreCommandOutbox } from '@endora-commerce/plat
 import { Migration20261125T082017CoreRecordMerges } from '@endora-commerce/platform/migrations';
 import { Migration20261210T155304CoreSettingsReferenceSource } from '@endora-commerce/platform/migrations';
 import { Migration20261217T194428CoreAuditCallerSource } from '@endora-commerce/platform/migrations';
+import { Migration20261228T065950CoreAuditCustomerNetworkIndex } from '@endora-commerce/platform/migrations';
 
 // ── credentials ─────────────────────────────────────────────────────────────
 import { Migration20260721T011509CredentialsInit } from '@endora-commerce/mod-credentials/migrations';
@@ -212,6 +214,7 @@ import { Migration20261122T074243CrmOpportunityListSavedViews } from '@endora-co
 import { Migration20261127T091624CrmOpportunityCommentCustomFieldValues } from '@endora-commerce/mod-crm/migrations';
 import { Migration20261208T130308CrmQuoteLedMode } from '@endora-commerce/mod-crm/migrations';
 import { Migration20261227T120509CrmCommentsNotesWalkIndex } from '@endora-commerce/mod-crm/migrations';
+import { Migration20261227T170946CrmOpportunityStalls } from '@endora-commerce/mod-crm/migrations';
 
 // ── currencies ──────────────────────────────────────────────────────────────
 import { Migration20261117T065542CurrenciesTable } from '@endora-commerce/mod-currencies/migrations';
@@ -352,6 +355,7 @@ import { Migration20261224T221500NewsletterAutomationStepIds } from '@endora-com
 import { Migration20261227T012515NewsletterCampaignSendClaim } from '@endora-commerce/mod-newsletter/migrations';
 import { Migration20261227T150000NewsletterConsentChannelAndLanguage } from '@endora-commerce/mod-newsletter/migrations';
 import { Migration20261227T210000NewsletterCampaignAudienceFilters } from '@endora-commerce/mod-newsletter/migrations';
+import { Migration20261228T051417NewsletterAutomationRunSubscriberIdx } from '@endora-commerce/mod-newsletter/migrations';
 
 // ── orders ──────────────────────────────────────────────────────────────────
 import { Migration20260611T140355OrdersBusinessId } from '@endora-commerce/mod-orders/migrations';
@@ -615,6 +619,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('admin_actions', Migration20260507T142354AdminActionsInit),
   migration('admin_actions', Migration20261030T145645AdminActionsKeywordsKey),
   migration('admin_actions', Migration20261209T120000AdminActionsWhenSetting),
+  migration('admin_actions', Migration20261228T050319AdminActionsRequiredPermissions),
 
   // ── admin_notifications ─────────────────────────────────────────────────────
   migration('admin_notifications', Migration20260611T140350AdminNotificationsInit),
@@ -760,6 +765,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('core', Migration20261125T082017CoreRecordMerges),
   migration('core', Migration20261210T155304CoreSettingsReferenceSource),
   migration('core', Migration20261217T194428CoreAuditCallerSource),
+  migration('core', Migration20261228T065950CoreAuditCustomerNetworkIndex),
 
   // ── credentials ─────────────────────────────────────────────────────────────
   migration('credentials', Migration20260721T011509CredentialsInit),
@@ -784,6 +790,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('crm', Migration20261127T091624CrmOpportunityCommentCustomFieldValues),
   migration('crm', Migration20261208T130308CrmQuoteLedMode),
   migration('crm', Migration20261227T120509CrmCommentsNotesWalkIndex),
+  migration('crm', Migration20261227T170946CrmOpportunityStalls),
 
   // ── currencies ──────────────────────────────────────────────────────────────
   migration('currencies', Migration20261117T065542CurrenciesTable),
@@ -924,6 +931,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('newsletter', Migration20261227T012515NewsletterCampaignSendClaim),
   migration('newsletter', Migration20261227T150000NewsletterConsentChannelAndLanguage),
   migration('newsletter', Migration20261227T210000NewsletterCampaignAudienceFilters),
+  migration('newsletter', Migration20261228T051417NewsletterAutomationRunSubscriberIdx),
 
   // ── orders ──────────────────────────────────────────────────────────────────
   migration('orders', Migration20260611T140355OrdersBusinessId),

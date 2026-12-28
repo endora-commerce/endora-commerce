@@ -52,6 +52,7 @@ Strona wygenerowana z manifestu modułu, bez żadnych ręcznych zmian. Co moduł
 | Kod | Nazwa | Typ |
 | --- | --- | --- |
 | `sales_channels.storefront_url` | Storefront URL | `string` |
+| `sales_channels.time_zone` | Time zone | `string` |
 
 ## Tłumaczenia
 

@@ -15,6 +15,7 @@ one Command (research R-15). Base path: `/api/v1/admin/url-redirects`.
 | `PATCH /rules/:id` | `url_redirects:write` | `url_redirect.update` | `expectedVersion` required; same options |
 | `DELETE /rules/:id` | `url_redirects:write` | `url_redirect.delete` | not operator-undoable (amended 2026-12-17, research R-15); bulk delete gets an operator undo per owner ruling OD-1, specified in a separate amendment; refused `URL_REDIRECT_LOOP` when removing the rule would expose a loop (research R-12 amendment N1) |
 | `POST /rules/bulk` | `url_redirects:write` | `url_redirect.bulk_update` | `{ ids: uuid[≤1000], action: 'enable' \| 'disable' \| 'delete' }`; `enable` meets a save's graph check, `disable` and `delete` the exposure walk of research R-12 amendment N1 — the whole batch refused, naming the cycle |
+| `POST /rules/bulk/validate` | `url_redirects:read` | — | what a removal would leave behind, for its confirmation (T140): `{ ids: uuid[≤1000], action: 'disable' \| 'delete' }`; answers `{ warnings: Issue[] }`, today only `KEEP_REMAINDER_CHAIN_LEFT`; an unknown or switched-off rule leaves nothing; never refuses — a loop is refused by the write; writes nothing |
 | `POST /rules/validate` | `url_redirects:read` | — | the form's live check: body as `POST /rules` (+ `id` when editing); answers `{ refusals: Issue[], warnings: Issue[], normalizedSource, resolvedTarget }`; writes nothing |
 | `POST /rules/check-url` | `url_redirects:read` | — | `{ channelId, url }` → which rule (if any) matches, the redirect it gives, product/blog former-key matches, and whether the address is live |
 | `GET /target-entity-types` | `url_redirects:read` | — | the entity types a rule's entity target may name (PR-5a, T157): `urlRedirectTargetEntityTypeListResponseSchema`, `{ data: [{ entityType }] }`, ordered by `entityType` — every type registered in the address-source registry whose contributing module is effectively present, so a type whose owner is switched off is not offered, and one a later module registers (spec 214's categories, landing pages) is, with no change here. The form reads it rather than listing types itself. Off ⇒ `503 MODULE_DISABLED` |
@@ -327,7 +328,8 @@ Warnings (in `validate` and dry runs, never refusals): `OVERRIDES_ENTITY_REDIREC
 `SHADOWED_BY_LIVE_PAGE` (if_not_found, inactive while the page lives), `TARGET_UNAVAILABLE`,
 `PATTERN_TARGET_MAY_CHAIN`, `KEEP_REMAINDER_CHAIN_LEFT` (moving, switching off or deleting a rule
 leaves a keep-the-rest prefix whose bare source reaches a non-prefix rule — the chain research R-12
-amendment N2 refuses on a save, only reported for a removal; `details.ruleId`, `details.chain`),
+amendment N2 refuses on a save, only reported for a removal; `details.ruleId`, `details.chain` and
+`details.source`, the old address left; in a dry run on the row that removes or moves the rule, T140),
 `LAZY_RULE_OVER_LIVE_PAGE` (the target is not public, so the rule is
 consulted only on a would-be 404 and cannot hide the live page, research R-20 §6), `TARGET_MOVED`
 (a path target equal to an automatic rule's source: served in one hop, better pointed at the entity,

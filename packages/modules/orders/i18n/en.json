@@ -249,7 +249,7 @@
   "deferredInvoice.openReturn": "Open return {reference}",
   "deferredInvoice.refused.INVOICE_SELLER_DATA_MISSING": "The VAT invoice was not issued by itself: the seller's data is not complete. Fill it in the invoice settings, and the invoice is issued within 15 minutes, or issue it by hand.",
   "deferredInvoice.refused.other": "The VAT invoice was not issued by itself ({code}). It is tried again every 15 minutes. Issue it by hand to see what stops it.",
-  "proformaOnOrder.missing": "The shop issued no proforma for this order, because it lacks: {missing}. Fill it in under the invoice settings, then issue the proforma by hand.",
+  "proformaOnOrder.missing": "A proforma cannot be issued for this order until this is filled in under the invoice settings: {missing}.",
   "proformaOnOrder.missing.tax_id": "the seller's VAT number",
   "proformaOnOrder.missing.company_data": "the seller's company data",
   "proformaOnOrder.missing.bank_account": "the seller's bank account"

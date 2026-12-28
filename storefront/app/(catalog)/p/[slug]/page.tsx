@@ -181,7 +181,7 @@ export default async function ProductPage({
   const slug = routeSegment((await params).slug);
   const search = searchParams ? await searchParams : {};
   const selectedVariantSku = typeof search.variant === 'string' ? search.variant : null;
-  const { ctx, locale, modules, currency, defaultCurrency } = await getServerContext();
+  const { ctx, locale, modules, currency, defaultCurrency, timeZone } = await getServerContext();
   const t = tForLocale(locale);
 
   // Feature 163 — which product the key names here, or the permanent redirect to
@@ -632,7 +632,7 @@ export default async function ProductPage({
 
       {productTabs.length > 0 ? <ProductTabs tabs={productTabs} /> : null}
 
-      <ProductReviewsSection reviews={reviews} productPath={product.paths.canonical} variant={selectedVariantSku} locale={locale} />
+      <ProductReviewsSection reviews={reviews} productPath={product.paths.canonical} variant={selectedVariantSku} locale={locale} timeZone={timeZone} />
 
       {product.links ? (
         <ProductLinksSections

@@ -90,7 +90,12 @@ interface ModuleActionRow {
   description_key: string | null;
   icon: string;
   target_route: string;
-  required_permission: string | null;
+  /**
+   * Issue #3451 — the codes, any one of which offers the action; `null` when
+   * ungated. Typed `unknown` beside that because it is read closed on doubt
+   * ({@link offeredTo}), not trusted.
+   */
+  required_permissions: unknown;
   keywords: string[];
   keywords_key: string | null;
   weight: number;
@@ -323,9 +328,10 @@ export class AdminActionsService {
    * List the actions an operator may see in the command palette.
    *
    * Permissions are loaded via the admin_roles `PermissionService`. The
-   * action filter is the same as the existing `hasPermission()` check:
-   * `*` in the operator's role grants everything; otherwise the action's
-   * `requiredPermission` (if any) must be present in the role's array.
+   * action filter is the admin's `hasAnyPermission()` over the action's codes:
+   * `*` in the operator's role grants everything; otherwise at least one of the
+   * action's `requiredPermission` codes (if any) must be in the role's array, and
+   * a stored gate that cannot be read hides the action (issue #3451).
    */
   async listVisibleForOperator(args: {
     language: TranslationLanguage;
@@ -359,7 +365,7 @@ export class AdminActionsService {
     // against the probe, for both axes at once.
     const rows = await this.em().execute<ModuleActionRow[]>(
       `select "a"."module_id", "a"."action_id", "a"."label_key", "a"."description_key", "a"."icon",
-              "a"."target_route", "a"."required_permission", "a"."keywords", "a"."keywords_key",
+              "a"."target_route", "a"."required_permissions", "a"."keywords", "a"."keywords_key",
               "a"."weight", "a"."version", "a"."when_setting"
          from "module_actions" as "a"`,
     );
@@ -374,13 +380,7 @@ export class AdminActionsService {
       // same defect wearing the other sign.
       if (!this.presence.isPlatformAvailable(row.module_id)) continue;
       if (!this.presence.isActivated(row.module_id)) continue;
-      if (
-        row.required_permission == null ||
-        permissions.includes('*') ||
-        permissions.includes(row.required_permission)
-      ) {
-        visible.push(row);
-      }
+      if (offeredTo(row.required_permissions, permissions)) visible.push(row);
     }
 
     let registryVersion = 0;
@@ -489,6 +489,30 @@ export class AdminActionsService {
     if (value === `${row.module_id}.${row.keywords_key}`) return declared;
     return [...new Set([...declared, ...parseBundleKeywords(value)])];
   }
+}
+
+/**
+ * Issue #3451 — whether an action whose stored gate is `stored` is offered to an
+ * operator holding `permissions`: SQL `null` is ungated (and only it — a row
+ * whose field is absent is not), and a non-empty list of
+ * codes offers it to a holder of `'*'` or of any one listed code. Anything else —
+ * an empty list, a non-list, a list holding something other than a non-empty
+ * string, text that is not such a list — is read **closed**, for every
+ * operator: a gate this service cannot read is never no gate.
+ */
+function offeredTo(stored: unknown, permissions: readonly string[]): boolean {
+  if (stored === null) return true;
+  let value: unknown = stored;
+  if (typeof value === 'string') {
+    try {
+      value = JSON.parse(value);
+    } catch {
+      return false;
+    }
+  }
+  if (!Array.isArray(value) || value.length === 0) return false;
+  if (!value.every((code): code is string => typeof code === 'string' && code.length > 0)) return false;
+  return permissions.includes('*') || value.some((code) => permissions.includes(code));
 }
 
 /**

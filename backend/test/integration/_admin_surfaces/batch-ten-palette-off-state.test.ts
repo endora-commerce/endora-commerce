@@ -201,7 +201,7 @@ describe('batch 10 contributes no palette action while off (Constitution XVII it
     // The one manifest addition of the batch, held to the thing that makes it a
     // move rather than a product change: the labels and descriptions are the
     // shipped strings of the `PALETTE_ITEMS` rows this batch deletes, and the
-    // code is the write one (an action carries one code; `dictionary.read`,
+    // code is the write one (the actions name it alone; `dictionary.read`,
     // issue #3238, opens the same screens from the sidebar). A palette entry that changed its wording
     // in a file-move batch would pass every other case here.
     const manifest = REGISTERED_MANIFESTS.find(

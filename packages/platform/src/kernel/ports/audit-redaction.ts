@@ -22,10 +22,20 @@
  * one caller — the customers retention sweep — so it is easy to find and to
  * audit.
  *
- * **What it touches is named, never searched for.** A target is an object type
- * and an explicit list of ids; there is no predicate. The caller derives the
- * ids from one subject's own records, which is what keeps a system-scope write
- * on a global table inside one subject (Principle XI).
+ * **Targets are named; beyond them, only what the subject caused.** A target is
+ * an object type and an explicit list of ids, which the caller derives from one
+ * subject's own records. Beyond the targets, and only when the caller opts in
+ * ({@link AuditRedactionInput.networkDetailsOutsideTargets}), the kernel finds
+ * rows by equality on the subject's own id in a closed set of row shapes — the
+ * subject as the acting customer, as the impersonated customer with no operator
+ * named, or as the customer actor of a `tenant.escape_hatch` row — and only
+ * rows whose IP address and user agent the subject caused. On those rows it
+ * rewrites those two columns and nothing else. That is what keeps a
+ * system-scope write on a global table inside one subject (Principle XI).
+ *
+ * **It writes `audit_log_entries` and no other table.** Records other modules
+ * keep in their own stores — consents and withdrawal statements among them —
+ * are theirs, with their own retention, and this port does not touch them.
  */
 export interface AuditRedactionPort {
   /**
@@ -47,7 +57,11 @@ export interface AuditRedactionPort {
    * Refuses — it throws, never silently narrows — on no target, a target with
    * no id, an id that is not UUID-shaped, more than
    * {@link AUDIT_REDACTION_MAX_IDS_PER_TARGET} ids in one target, a reason it
-   * does not know, or a subject that is not a UUID-shaped customer account.
+   * does not know, or a subject that is not a UUID-shaped customer account. It
+   * also refuses a {@link AuditRedactionInput.subjectPersonalOrganizationId}
+   * that is not one of the `organization` target's ids, a
+   * {@link AuditRedactionInput.networkDetailsOutsideTargets} it does not know,
+   * and either of the two unless `subjectActorAccountId` is the subject's id.
    */
   redact(input: AuditRedactionInput): Promise<AuditRedactionResult>;
 }
@@ -90,14 +104,43 @@ export interface AuditRedactionInput {
    * the subject's own data and are erased too (owner ruling on #844). On a row
    * an operator or anybody else wrote, they are that actor's and stay. `null`
    * or absent leaves every IP and user agent alone.
+   *
+   * With either input below, one rule replaces this one, on every row it
+   * reads: the IP address and the user agent are erased when no operator is
+   * named as the actor and the row names the subject as the acting customer,
+   * else as the impersonated customer, else as the customer actor of a
+   * `tenant.escape_hatch` row, else — naming nobody — when it is about the
+   * subject's account or its personal organization (issue #3585).
    */
   readonly subjectActorAccountId?: string | null;
+  /**
+   * The subject's personal (B2C) organization, when it has one: a row naming
+   * nobody about it holds the subject's IP address. It must be one of the
+   * `organization` target's ids. A company organization is never passed: its
+   * rows naming nobody may hold any member's address.
+   */
+  readonly subjectPersonalOrganizationId?: string | null;
+  /**
+   * `'subject-caused'` also selects rows beyond the targets whose IP address or
+   * user agent the subject caused, by equality on the subject's id (the closed
+   * set of shapes in the port's description), and erases those two columns on
+   * them; their state, action, object and time stay byte-identical. An enum of
+   * one, so a wider selection is a reviewed change.
+   */
+  readonly networkDetailsOutsideTargets?: 'subject-caused';
 }
 
 export interface AuditRedactionResult {
-  /** Rows about the targets, the `audit.redacted` rows excepted. */
+  /**
+   * Rows about the targets, the `audit.redacted` rows excepted. Rows beyond
+   * the targets are counted in the marker row's `outsideTargets` only.
+   */
   readonly rowsInScope: number;
-  /** Rows this run rewrote; `0` on a run that found everything already erased. */
+  /**
+   * Rows this run rewrote — about the targets and, with
+   * {@link AuditRedactionInput.networkDetailsOutsideTargets}, beyond them; `0`
+   * on a run that found everything already erased.
+   */
   readonly rowsChanged: number;
   /** Whether this run wrote an `audit.redacted` row. */
   readonly markerWritten: boolean;

@@ -1,22 +1,23 @@
 import type { ReactNode } from 'react';
 import type { BlogPostCard } from '@endora-commerce/contracts';
 import { LocalizedLink } from '../../../lib/i18n/localized-link';
+import { formatDay } from '../../../lib/i18n/moment';
 
 // Feature 171 — the backend composes every blog URL (`blogPath`); the `/blog` fallback only
 // serves a payload cached before it did.
 
-function formatDate(iso: string | null, locale: string): string | null {
+function formatDate(iso: string | null, locale: string, timeZone: string): string | null {
   if (!iso) return null;
   try {
-    return new Date(iso).toLocaleDateString(locale);
+    return formatDay(iso, locale, timeZone);
   } catch {
     return null;
   }
 }
 
 /** `locale` is the page language: the date is written the way its readers write one. */
-export function PostCard({ post, locale }: { post: BlogPostCard; locale: string }): ReactNode {
-  const date = formatDate(post.publishedAt, locale);
+export function PostCard({ post, locale, timeZone }: { post: BlogPostCard; locale: string; timeZone: string }): ReactNode {
+  const date = formatDate(post.publishedAt, locale, timeZone);
   return (
     <article
       data-test="post-card"

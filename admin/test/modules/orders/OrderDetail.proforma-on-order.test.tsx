@@ -32,7 +32,7 @@ describe('OrderDetail — the shop issued no proforma by itself (#3448)', () => 
   it('names what is missing', async () => {
     renderNotice();
     expect(
-      await screen.findByText(/because it lacks: the seller's VAT number, the seller's bank account\. Fill it in/),
+      await screen.findByText(/under the invoice settings: the seller's VAT number, the seller's bank account\./),
     ).toBeInTheDocument();
     expect(getSpy).toHaveBeenCalledWith('/api/v1/admin/orders/o1/proforma-on-order');
   });

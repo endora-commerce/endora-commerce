@@ -11,6 +11,7 @@ import {
 } from './DecideJoinRequestDialog';
 import { RejectJoinRequestButton } from './RejectJoinRequestButton';
 import { TableScroll } from '../TableScroll';
+import { formatDay } from '../../lib/i18n/moment';
 
 /**
  * `specs/191-membership-join-requests/` (`contracts/storefront-api.md` §3 – §4;
@@ -60,6 +61,7 @@ export function JoinRequestsTab({
   pending,
   decided,
   locale,
+  timeZone,
   loadPlacements,
   approveAction,
   rejectAction,
@@ -67,12 +69,13 @@ export function JoinRequestsTab({
   pending: readonly CompanyJoinRequestView[];
   decided: readonly CompanyJoinRequestView[];
   locale: string;
+  timeZone: string;
   loadPlacements: (requestId: string, q?: string) => Promise<PlacementsAnswer>;
   approveAction: (input: ApproveJoinRequestInput) => Promise<{ refusal: ApproveJoinRequestRefusal } | void>;
   rejectAction: (formData: FormData) => void | Promise<void>;
 }): ReactNode {
   const t = tForLocale(locale);
-  const date = (value: string | null): string => (value ? new Date(value).toLocaleDateString(locale) : '—');
+  const date = (value: string | null): string => (value ? formatDay(value, locale, timeZone) : '—');
   return (
     <section aria-labelledby="join-requests-heading">
       <h2 id="join-requests-heading">{t('account.joinRequests.heading')}</h2>

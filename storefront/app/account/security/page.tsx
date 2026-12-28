@@ -60,7 +60,7 @@ export default async function SecurityPage({
   // "Turn on two-step verification" for a capability that was switched off, and every server
   // action below answered 503 on the click. Absence is projected rather than
   // inferred from that 503: the page is not rendered at all.
-  const { modules, locale, ctx } = await getServerContext();
+  const { modules, locale, ctx, timeZone } = await getServerContext();
   if (!modules.isPresent('mfa')) notFound();
   const t = tForLocale(locale);
 
@@ -114,6 +114,7 @@ export default async function SecurityPage({
       <SocialLinksPanel
         links={status.socialLinks}
         locale={locale}
+        timeZone={timeZone}
         unlinkAction={unlinkSocialAction}
       />
 

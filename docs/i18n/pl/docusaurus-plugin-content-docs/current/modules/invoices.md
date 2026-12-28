@@ -203,7 +203,8 @@ Każde takie zamówienie zużywa numer proformy, także takie, które nie zostan
 W kanale sprzedaży zamówienia muszą być uzupełnione: NIP, dane firmy i konto bankowe sprzedawcy.
 Dopóki czegoś brakuje, sklep nie wystawia takiej proformy i nie próbuje ponownie: kupujący czyta, jak
 zapłacić, tak samo jak przy wyłączonym ustawieniu, a strona zamówienia mówi, czego brakuje
-(`GET …/proforma-on-order`), podobnie jak uwaga przy ustawieniu. Po uzupełnieniu danych wystaw
+(`GET …/proforma-on-order`), podobnie jak uwaga przy ustawieniu, która
+nazywa pierwszy aktywny kanał, którego to dotyczy. Po uzupełnieniu danych wystaw
 proformę do wcześniejszego zamówienia ręcznie.
 
 Przy wyłączonym ustawieniu złożenie zamówienia nie zapisuje żadnego dokumentu. Do wersji 0.118.0 z każdym zamówieniem
@@ -244,8 +245,8 @@ e-mailem sama, niezależnie od tego, co wtedy mówi `invoices.auto_issue.trigger
 piętnaście minut (`invoices.deferred.sweep`), od najdłużej czekającej, obejmuje usuniętą decyzję i
 nieudaną próbę. Faktura odrzucona z innego powodu czeka dalej: strona zamówienia pokazuje powód, a
 dziennik zdarzeń podaje go raz. Kiedykolwiek zostanie wystawiona, sama czy przez operatora, jej **datą
-sprzedaży jest dzień, w którym miała powstać**, w strefie czasowej zwrotów zamówienia
-(`returns.time_zone`), więc czekanie przez koniec miesiąca nie przenosi sprzedaży na następny; datą
+sprzedaży jest dzień, w którym miała powstać**, w strefie czasowej kanału sprzedaży
+zamówienia albo w `returns.time_zone`, jeśli podano ją tam, więc czekanie przez koniec miesiąca nie przenosi sprzedaży na następny; datą
 wystawienia jest dzień wystawienia. Operator,
 który wystawi fakturę wcześniej, kończy czekanie; kończy je też zamówienie, za które zwrócono całość.
 Gdy moduł `returns` jest wyłączony, nic nie czeka.
@@ -374,7 +375,7 @@ pozycji, kwot ani numeru, gdy ma stan `ready`, a korekta jest jedynym sposobem z
 Rekordy `invoiceReadPort` zawierają `origin`, więc moduł, który je czyta, odróżnia oba przypadki.
 
 **Zwrot** uznaje towary, które wróciły. Jego pozycja podaje zwrot i dzień jego rozliczenia w strefie
-czasowej sklepu (`returns.time_zone`), nigdy dzień przyjęcia towaru: *Zwrot towaru (zwrot RMA-… z dnia
+czasowej kanału sprzedaży albo w `returns.time_zone`, jeśli podano ją tam, nigdy dzień przyjęcia towaru: *Zwrot towaru (zwrot RMA-… z dnia
 2026-12-11): produkt*, a gdy coś zatrzymano — opłatę i jej podstawę, brutto (zob. wyżej). Gdy pozycja
 wróciła w całości przed pierwszą fakturą po reklamacji na nią, sprawa zwrotu, która ją dopełnia,
 wystawia jedną korektę, uznającą razem jej zwrot pieniędzy i pieniądze z reklamacji, o nazwie *Zwrot
@@ -383,7 +384,7 @@ produkt*; ta reklamacja nie dostaje własnej korekty dla tej pozycji. **Przesył
 odmówiono i która nie została doręczona**, rozliczona po fakturze, zeruje swój towar tak samo, a jej
 pozycja wskazuje odmowę, nigdy przyjęcie towaru: *Odmowa przyjęcia przesyłki (zwrot RMA-… z dnia
 2026-12-12): produkt*, a na fakturze po angielsku *Delivery refused (return RMA-… of 2026-12-12):
-product*; datą jest znów dzień rozliczenia sprawy w `returns.time_zone`. Na fakturze wystawionej przy metodzie VAT liczonego dla każdej
+product*; datą jest znów dzień rozliczenia sprawy w tej strefie. Na fakturze wystawionej przy metodzie VAT liczonego dla każdej
 stawki korekta wynika z tego, co faktura zatrzymuje:
 
 - Gdy sprawa zwraca kwotę domyślną, faktura zatrzymuje w każdej stawce dokładnie VAT od sumy wartości
