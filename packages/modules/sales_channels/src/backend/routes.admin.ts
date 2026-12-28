@@ -387,8 +387,8 @@ export async function registerSalesChannelsAdminRoutes(
         channel.id,
         entityType,
         request.params.entityId,
-        // A manual write: on a governed channel it is refused, never skipped.
-        { actorAdminUserId: ctx.actorAdminUserId, onGoverned: 'refuse' },
+        // A manual write: refused, never skipped, on a governed channel or by an admission check.
+        { actorAdminUserId: ctx.actorAdminUserId, onGoverned: 'refuse', onAdmissionRefused: 'refuse' },
       );
       reply.code(result.changed ? 201 : 200);
       return {

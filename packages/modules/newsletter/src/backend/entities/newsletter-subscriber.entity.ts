@@ -8,9 +8,9 @@ import { randomUUID } from 'crypto';
 export interface NewsletterPendingSignup {
   readonly id: string;
   /**
-   * What the form asked for an address that is subscribed already, applied when
-   * the link is followed. Absent on a sign-up begun after an unsubscribe: that
-   * one is `pending`, and its consents and tags are recorded as for a new address.
+   * What the sign-up asked, applied when its own link is followed: until then
+   * the address has said nothing. Absent on an operator's entry, whose consents
+   * and tags are recorded at once, and on a sign-up older than this field.
    */
   readonly proposal?: {
     readonly source: NewsletterConsentSource;
@@ -24,6 +24,10 @@ export interface NewsletterPendingSignup {
     }>;
     readonly tags: readonly string[];
     readonly customFields: Readonly<Record<string, string | number | boolean | null>>;
+    /** The channel whose consents were asked; absent on a sign-up older than this field, and then unknown. */
+    readonly salesChannelId?: string | null;
+    /** The language of the page, one of the channel's; absent as above. */
+    readonly subscriberLanguage?: string | null;
   };
 }
 
@@ -39,6 +43,7 @@ export class NewsletterSubscriber {
     | 'status'
     | 'source'
     | 'salesChannelId'
+    | 'language'
     | 'customerAccountId'
     | 'organizationId'
     | 'customFields'
@@ -71,6 +76,15 @@ export class NewsletterSubscriber {
   @Index()
   salesChannelId: string | null = null;
 
+  /**
+   * The language the subscriber signed up in, by its whole tag: the page's, when
+   * the channel has it, or the one an operator named. The latest sign-up wins.
+   * `null` is unknown, never a guess: a consent's own language can be that of a
+   * text shown because the page's language had none.
+   */
+  @Property({ type: 'string', length: 16, nullable: true })
+  language: string | null = null;
+
   @Property({ type: 'uuid', fieldName: 'customer_account_id', nullable: true })
   customerAccountId: string | null = null;
 
@@ -96,10 +110,10 @@ export class NewsletterSubscriber {
    * answer.
    *
    * It is written together with {@link customerAccountId} at both of this
-   * module's two write sites, and there is no third: `subscriber.service.ts`
-   * creates the row with an owner or without one, and adopts an ownerless row
-   * into an account when a subscriber who signed up anonymously later signs
-   * in. Nothing here ever clears the account, so unlike `pwa` there is no
+   * module's two write sites, and there is no third: a sign-up
+   * creates the row with an owner or without one, and gives a row to the account
+   * that has verified its address; `newsletter_subscriber.link_account` does the
+   * latter without a sign-up. Nothing here ever clears the account, so unlike `pwa` there is no
    * de-association direction, and unlike `pwa` the shape the implication
    * leaves open — an ownerless row still carrying an organisation — is not
    * reachable.

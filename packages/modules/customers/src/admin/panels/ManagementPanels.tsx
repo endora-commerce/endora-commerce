@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 import { ApiError, apiClient } from '@endora-commerce/admin-kit/lib';
 import { Alert, AlertDescription, Button, EditorSection, Label } from '@endora-commerce/admin-kit/ui';
 import { OrganizationPicker, CustomerGroupPicker, useConfirmDialog } from '@endora-commerce/admin-kit/components';
@@ -238,7 +239,13 @@ interface AdminCustomerAddressBook {
   personal: Array<AdminAddressLine & { mergeRefusal?: string | null }>;
 }
 
-export function AddressesPanel({ customerId }: CommonProps): ReactNode {
+export function AddressesPanel({
+  customerId,
+  organizationId = null,
+}: CommonProps & {
+  /** The customer's Organization, whose page edits the book listed here (issue #1294). */
+  organizationId?: string | null;
+}): ReactNode {
   const t = useTranslation('customers');
   const [book, setBook] = useState<AdminCustomerAddressBook | null>(null);
   const [failed, setFailed] = useState(false);
@@ -246,8 +253,8 @@ export function AddressesPanel({ customerId }: CommonProps): ReactNode {
   // `specs/173-b2c-address-book-merge/` (OD-6) — read-only. The card lists the
   // book the customer orders from, their Organization's, and then any
   // personal-book row the release-1 retirement job refused, with its reason.
-  // There is no form: the personal book is retired, and admin editing of
-  // Organization addresses is a separate follow-up.
+  // There is no form: the personal book is retired, and the Organization's book
+  // is edited on its own page (issue #1294), which the card links to.
   const load = useCallback(async (): Promise<void> => {
     try {
       const res = await apiClient.get<{ data: AdminCustomerAddressBook }>(
@@ -296,6 +303,11 @@ export function AddressesPanel({ customerId }: CommonProps): ReactNode {
                   ))}
                 </ul>
               )}
+              {organizationId ? (
+                <Button asChild variant="link" className="h-auto min-h-6 p-0">
+                  <Link to={`/organizations/${organizationId}`}>{t('detail.addresses.editOnOrganization')}</Link>
+                </Button>
+              ) : null}
             </section>
             {book.personal.length > 0 ? (
               <section aria-labelledby="customer-addresses-refused" className="space-y-1">

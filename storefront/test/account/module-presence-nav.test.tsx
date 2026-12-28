@@ -182,6 +182,8 @@ afterEach(() => {
 });
 
 const ACCOUNT_LINKS = [
+  // Issue #3177 — the customer's newsletter page.
+  { moduleId: 'newsletter', href: '/newsletter' },
   { moduleId: 'returns', href: '/returns' },
   // `specs/215-product-reviews/` — the customer's own reviews.
   { moduleId: 'product_reviews', href: '/account/reviews' },

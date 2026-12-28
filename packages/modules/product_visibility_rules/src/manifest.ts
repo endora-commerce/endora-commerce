@@ -47,7 +47,7 @@ export const manifest = defineModuleManifest({
   // says what switching it on and off does (pinned by
   // `backend/test/unit/product_visibility_rules/activation-texts.test.ts`).
   description:
-    'Limits which products an administrator role sees by the products’ catalogue prices, and lets a sales channel’s products follow a configurable rule. Switching it on applies at once: a role that handles quote requests and is not mapped sees no products until it is mapped. Switching it off lifts every product restriction: every restricted role sees all products while it is off. The configuration is kept.',
+    'Limits which products an administrator role sees by the products’ catalogue prices, and lets a sales channel’s products follow a configurable rule. Switching it on applies at once: a role that views or handles quote requests and is not mapped sees no products until it is mapped. Switching it off lifts every product restriction: every restricted role sees all products while it is off. The configuration is kept.',
   version: '1.0.0',
   // Research R-1 — the owners of what this module reads: products and variants
   // (`catalog`), catalogue prices (`price_lists`), roles and their permissions

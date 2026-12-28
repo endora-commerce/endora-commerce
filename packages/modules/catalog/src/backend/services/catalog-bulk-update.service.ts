@@ -7,12 +7,15 @@ import {
   type ScopeCompletenessGateMode,
   type ScopeWarning,
   isUuidShape,
+  urlKeyTakenDetailsSchema,
+  type BulkUpdateProductResult,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
-import type { Command } from '@endora-commerce/platform/commands';
-import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
+import { actorFromContext, type Command } from '@endora-commerce/platform/commands';
+import { getTenantContext } from '@endora-commerce/platform/tenancy';
+import type { MembershipAdmissionRefusal, SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import type { CatalogAdminService} from './catalog-admin.service.js';
 import { Product } from '../entities/product.entity.js';
 import { ProductChannelScope } from '../entities/product-channel-scope.entity.js';
@@ -57,8 +60,14 @@ export interface BulkUpdateOutcome {
     | 'product_not_found'
     | 'scope_invalid'
     | 'completeness_gate'
-    | 'governed_reactivation';
-  details?: { code?: string; message?: string; attribute?: string };
+    | 'governed_reactivation'
+    | 'url_key_taken';
+  details?: {
+    code?: string;
+    message?: string;
+    attribute?: string;
+    urlKeyConflicts?: NonNullable<NonNullable<BulkUpdateProductResult['details']>['urlKeyConflicts']>;
+  };
   changedFields?: string[];
 }
 
@@ -140,6 +149,23 @@ interface ChunkPreChecks {
   readonly governedScoped: ReadonlyMap<string, { readonly governed: { channelId: string; rule: string } } | { readonly error: unknown }>;
 }
 
+/** A product whose own fields are written, with the rest of the edit still to come. */
+interface ProductInProgress {
+  readonly inProgress: true;
+  readonly productId: string;
+  readonly changedFields: string[];
+  readonly warnings: ScopeWarning[];
+  readonly attributeSkipReason: { attribute: string } | null;
+}
+
+/** What adding a chunk to the edit's sales channels did with one product. */
+interface ChunkJoin {
+  changed: boolean;
+  readonly refusals: MembershipAdmissionRefusal[];
+  /** Why the product's joins stopped. */
+  error?: unknown;
+}
+
 export interface BulkUpdateProgress {
   processed: number;
   total: number;
@@ -197,6 +223,8 @@ export class CatalogBulkUpdateService {
    *                                          attribute keys is not in
    *                                          the product's attribute set
    *                                          AND no other field changed
+   *   - skipped, url_key_taken             → left off a channel where another
+   *                                          product has its URL key (issue #3268)
    *   - failed,  validation_failed         → any other write rejection
    */
   async bulkUpdate(
@@ -254,8 +282,22 @@ export class CatalogBulkUpdateService {
     for (let from = 0; from < total; from += PRE_CHECK_CHUNK) {
       const chunk = req.productIds.slice(from, from + PRE_CHECK_CHUNK);
       const checks = await this.preCheckChunk(scope, chunk, req.fields);
-      for (const productId of chunk) {
-        const outcome = await this.applyToOneProduct(scope, productId, req, completeness, checks);
+      const channels = this.salesChannelMembership ? req.fields.salesChannels : undefined;
+      // With a sales-channel edit the chunk goes in steps: every product's own fields, the
+      // memberships of the whole chunk in one write per channel, then the rest of each product.
+      const written = new Map<number, BulkUpdateOutcome | ProductInProgress>();
+      let joined: ReadonlyMap<string, ChunkJoin> = new Map();
+      if (channels) {
+        for (const [index, productId] of chunk.entries()) {
+          written.set(index, await this.writeProductFields(scope, productId, req, completeness, checks));
+        }
+        const joining = [...written.values()].flatMap((entry) => ('inProgress' in entry ? [entry.productId] : []));
+        joined = await this.joinChunk(scope, joining, channels.channelIds);
+      }
+      for (const [index, productId] of chunk.entries()) {
+        const step = written.get(index) ?? (await this.writeProductFields(scope, productId, req, completeness, checks));
+        const outcome =
+          'inProgress' in step ? await this.finishProduct(scope, step, req, completeness, joined.get(productId.toLowerCase())) : step;
         results.push(outcome);
         processed += 1;
         if (outcome.status === 'succeeded') succeeded += 1;
@@ -370,13 +412,14 @@ export class CatalogBulkUpdateService {
     return answers;
   }
 
-  private async applyToOneProduct(
+  /** One product's own fields. Answers its outcome, or how far it got when more of the edit follows. */
+  private async writeProductFields(
     scope: AdminProductReadScope,
     productId: string,
     req: BulkUpdateProductsRequest,
     completeness: ScopeCompletenessGateMode | undefined,
     checks: ChunkPreChecks,
-  ): Promise<BulkUpdateOutcome> {
+  ): Promise<BulkUpdateOutcome | ProductInProgress> {
     const em = this.emFactory();
     if (!isUuidShape(productId)) {
       return { productId, status: 'skipped', reason: 'product_not_found' };
@@ -541,19 +584,34 @@ export class CatalogBulkUpdateService {
         return this.classifyPerProductError(productId, err);
       }
     }
+    return { inProgress: true, productId, changedFields, warnings, attributeSkipReason };
+  }
+
+  /** The rest of a product {@link writeProductFields} left in progress: channels, then the status at a scope. */
+  private async finishProduct(
+    scope: AdminProductReadScope,
+    { productId, changedFields: written, warnings, attributeSkipReason }: ProductInProgress,
+    req: BulkUpdateProductsRequest,
+    completeness: ScopeCompletenessGateMode | undefined,
+    join: ChunkJoin | undefined,
+  ): Promise<BulkUpdateOutcome> {
+    const { fields } = req;
+    let changedFields = written;
+    const beforeWrite = (txEm?: EntityManager): Promise<void> => this.#refuseHidden(scope, productId, txEm);
 
     // Sales channels run AFTER the product update because they live on a
     // different bridge table and use a dedicated service.
-    if (fields.salesChannels && this.salesChannelMembership) {
+    if (fields.salesChannels && join) {
+      const { refusals } = join;
+      if (join.changed) changedFields = Array.from(new Set([...changedFields, 'salesChannels']));
       try {
-        const changed = await this.applySalesChannels(
-          productId,
-          fields.salesChannels.mode,
-          fields.salesChannels.channelIds,
-          () => beforeWrite(),
-        );
-        if (changed) {
-          changedFields = Array.from(new Set([...changedFields, 'salesChannels']));
+        if ('error' in join) throw join.error;
+        if (refusals.length === 0 && fields.salesChannels.mode === 'replace') {
+          const left = await this.leaveOtherChannels(productId, fields.salesChannels.channelIds, () => beforeWrite());
+          if (left) changedFields = Array.from(new Set([...changedFields, 'salesChannels']));
+        }
+        if (refusals.length > 0) {
+          return this.#keepCommitted(urlKeyTakenOutcome(productId, refusals.map((refusal) => refusal.details)), changedFields);
         }
       } catch (err) {
         return this.#keepCommitted(this.classifyPerProductError(productId, err), changedFields);
@@ -662,12 +720,12 @@ export class CatalogBulkUpdateService {
    * Spec 202 R9-N1 — a bulk edit of several kinds of field runs separate writes (the item Command,
    * then the membership, then the scope Command), each committed on its own. A product a later
    * write refuses as not found (hidden since, or deleted since) is `skipped`, `product_not_found`,
-   * and its earlier writes stay: its `changedFields` names them, so neither the result nor the
+   * and its earlier writes stay (so do those of a product left off a channel, `url_key_taken`): its `changedFields` names them, so neither the result nor the
    * run's summary audit entry reports a committed write as unwritten. Any other refusal is
    * reported as before.
    */
   #keepCommitted(outcome: BulkUpdateOutcome, committed: readonly string[]): BulkUpdateOutcome {
-    if (outcome.status !== 'skipped' || outcome.reason !== 'product_not_found' || committed.length === 0) return outcome;
+    if (outcome.status !== 'skipped' || !(outcome.reason === 'product_not_found' || outcome.reason === 'url_key_taken') || committed.length === 0) return outcome;
     return { ...outcome, changedFields: [...committed] };
   }
 
@@ -686,6 +744,8 @@ export class CatalogBulkUpdateService {
       if (err.code === ERROR_CODES.PRODUCT_NOT_FOUND) {
         return { productId, status: 'skipped', reason: 'product_not_found' };
       }
+      // Issue #3268 — a fallback the default channel refuses: the removal did not happen.
+      if (err.code === ERROR_CODES.URL_KEY_TAKEN) return urlKeyTakenOutcome(productId, [err.details]);
       // Feature 163 (FR-061, US6 #4) — `refuse` mode: the product is skipped and
       // reported, the others still change.
       if (err.code === ERROR_CODES.SCOPE_INCOMPLETE) {
@@ -834,42 +894,117 @@ export class CatalogBulkUpdateService {
   }
 
   /**
-   * The product's memberships, through `salesChannelMembershipPort`: one statement per pair, each
-   * committed on its own — no catalog transaction holds them. Spec 202 (FR-033, R9-N2): the
-   * visibility check (`beforeWrite`) is therefore a fresh read made **immediately before** the pair
-   * writes, once per product, not a check inside a transaction with them; a product hidden between
-   * that read and its pair writes is not caught here. Enlisting the pair writes in one catalog
-   * transaction would change their per-pair commit and cache-drop semantics (plan.md, *Review round
-   * 1, addendum 2*, FR-033, rejected (b)). Asked even when no pair changes, so a hidden product that
-   * is already where the edit puts it is not found rather than a no-op (as the archive's check).
+   * The chunk's products added to each target channel, through `salesChannelMembershipPort`: one
+   * batch per channel, each committed on its own — no catalog transaction holds them. Spec 202
+   * (FR-033, R9-N2): the visibility check is therefore a fresh read made **immediately before** the
+   * writes, not a check inside a transaction with them; a product hidden between that read and the
+   * writes is not caught here (plan.md, *Review round 1, addendum 2*, FR-033, rejected (b)). Asked
+   * even when no pair changes, so a hidden product that is already where the edit puts it is not
+   * found rather than a no-op (as the archive's check).
+   *
+   * Issue #3268 — a product whose URL key another product has on the channel is left off it and
+   * answered in `refusals`; the check is one read for the batch. A batch that fails is repeated one
+   * product at a time, so the failure is only the product's it belongs to.
    */
-  private async applySalesChannels(
+  private async joinChunk(
+    scope: AdminProductReadScope,
+    productIds: readonly string[],
+    channelIds: readonly string[],
+  ): Promise<ReadonlyMap<string, ChunkJoin>> {
+    const out = new Map<string, ChunkJoin>();
+    const ids = [...new Set(productIds.map((id) => id.toLowerCase()))];
+    if (ids.length === 0) return out;
+    const svc = this.salesChannelMembership!;
+    // The requester, whom the queued worker acts for: a product hidden from them is not named.
+    const options = { onGoverned: 'refuse' as const, ...actingAdminId() };
+    const hidden = await this.catalogAdmin.hiddenProductIds(scope, ids);
+    for (const id of ids) {
+      out.set(id, {
+        changed: false,
+        refusals: [],
+        ...(hidden.has(id) ? { error: new HttpError(404, ERROR_CODES.PRODUCT_NOT_FOUND, 'Product not found.') } : {}),
+      });
+    }
+    const add = async (channelId: string, batch: readonly string[]): Promise<void> => {
+      const { changedIds, admissionRefusals = [] } = await svc.addManyToChannel(channelId, 'product', batch, options);
+      for (const id of changedIds) out.get(id)!.changed = true;
+      for (const refusal of admissionRefusals) out.get(refusal.entityId)!.refusals.push(refusal);
+    };
+    for (const channelId of new Set(channelIds)) {
+      const batch = ids.filter((id) => !('error' in out.get(id)!));
+      if (batch.length === 0) break;
+      try {
+        await add(channelId, batch);
+      } catch (err) {
+        rethrowIfModuleDisabled(err);
+        for (const id of batch) {
+          try {
+            await add(channelId, [id]);
+          } catch (error) {
+            rethrowIfModuleDisabled(error);
+            out.get(id)!.error = error;
+          }
+        }
+      }
+    }
+    return out;
+  }
+
+  /**
+   * `replace`: the product leaves the channels the edit does not name. Not called for a product a
+   * channel refused, so it never ends with fewer channels than it had because of a refusal.
+   */
+  private async leaveOtherChannels(
     productId: string,
-    mode: 'add' | 'replace',
-    targetChannelIds: string[],
+    targetChannelIds: readonly string[],
     beforeWrite: () => Promise<void>,
   ): Promise<boolean> {
     const svc = this.salesChannelMembership!;
+    const targets = new Set(targetChannelIds);
+    const leaving = (await svc.listChannelsForEntity('product', productId)).filter(({ id }) => !targets.has(id));
+    if (leaving.length === 0) return false;
     await beforeWrite();
-    const current = await svc.listChannelsForEntity('product', productId);
-    const currentIds = new Set(current.map((c) => c.id));
-    const targetSet = new Set(targetChannelIds);
-    const toAdd = targetChannelIds.filter((id) => !currentIds.has(id));
-    const toRemove = mode === 'replace' ? [...currentIds].filter((id) => !targetSet.has(id)) : [];
     let changed = false;
-    for (const id of toAdd) {
-      const r = await svc.addToChannel(id, 'product', productId, { onGoverned: 'refuse' });
-      if (r.changed) changed = true;
-    }
-    for (const id of toRemove) {
+    for (const { id } of leaving) {
       const r = await svc.removeFromChannel(id, 'product', productId, {
         fallbackToDefault: true,
         onGoverned: 'refuse',
+        ...actingAdminId(),
       });
       if (r.changed) changed = true;
     }
     return changed;
   }
+}
+
+/** The ambient administrator as a membership option; nothing outside a tenant context. */
+function actingAdminId(): { actorAdminUserId?: string } {
+  const context = getTenantContext();
+  const id = context ? actorFromContext(context).actorAdminUserId : null;
+  return id === null ? {} : { actorAdminUserId: id };
+}
+
+/** Issue #3268 — a product left off one or more channels because of its URL key. */
+function urlKeyTakenOutcome(productId: string, details: readonly unknown[]): BulkUpdateOutcome {
+  const parsed = details.flatMap((entry) => {
+    const result = urlKeyTakenDetailsSchema.safeParse(entry);
+    return result.success ? [result.data] : [];
+  });
+  return {
+    productId,
+    status: 'skipped',
+    reason: 'url_key_taken',
+    details: {
+      code: ERROR_CODES.URL_KEY_TAKEN,
+      urlKeyConflicts: parsed.map(({ code, key, language, channel, product }) => ({
+        channelCode: channel ?? '',
+        key: key ?? '',
+        language: language ?? '',
+        ...(product === undefined ? {} : { productName: product }),
+        ...(code?.endsWith('_former') ? { former: true } : {}),
+      })),
+    },
+  };
 }
 
 /**

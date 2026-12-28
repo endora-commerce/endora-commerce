@@ -54,6 +54,7 @@ describe('OrgRegistrationNotifier — a German system channel', () => {
         },
       } as never,
       resolveRecipients: async () => ['ops@example.com'],
+      adminBaseUrl: () => null,
       templateEmail: {
         trySend: async (input) => {
           statusLabels.push(input.variables['statusLabel']);

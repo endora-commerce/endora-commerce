@@ -407,6 +407,14 @@ export class PricingService implements PricingServiceContract {
     );
   }
 
+  /** Whether a product is priced in a range for this viewer, as a condition over the stored prices (issue #3437). */
+  async productPricedWithinCondition(input: {
+    context: ListingPriceViewerContext;
+    amountRange: { min?: string; max?: string; grossAtRate?: number };
+  }): Promise<{ sql: (productId: string) => string; params: string[] } | null> {
+    return this.priceSurface.pricedWithinCondition(input.amountRange, this.#engineViewer(await this.#viewer(input.context)));
+  }
+
   /**
    * Which of `productIds` the viewer's books price at quantity 1 — a set
    * membership answer, not a price: `catalog` composes the unpriced tail out of

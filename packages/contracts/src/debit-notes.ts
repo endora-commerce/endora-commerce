@@ -99,8 +99,10 @@ export const debitNoteLineSchema = z.object({
   ordinal: z.number().int().positive(),
   /** The order line the damages were withheld on; `null` when it is no longer known. */
   orderItemId: uuidSchema.nullable(),
-  /** The line's text, written in the document's language at issue. */
+  /** The line's text, written in the note's primary language at issue. */
   name: z.string(),
+  /** The line's text in the note's second language; `null` or absent when it has none or it is the same. */
+  secondaryName: z.string().nullable().optional(),
   /** Gross, above 0. */
   amount: z.number().finite().positive(),
 });
@@ -120,6 +122,12 @@ export const debitNoteSchema = z.object({
   issuedAt: isoDateTimeSchema,
   /** The day of the set-off against the refund: the day the case was settled. */
   settledOn: calendarDateSchema,
+  /**
+   * Issue #3389 — the languages the note was issued in: those of the VAT invoice it refers to, else
+   * those the order's invoice would have. `null` on a note issued before, printed in Polish only.
+   */
+  primaryLanguage: z.string().nullable().optional(),
+  secondaryLanguage: z.string().nullable().optional(),
   currency: z.string().length(3),
   total: z.number().finite().positive(),
   /** The order's VAT invoice and the case's correction, when they existed at issue. */

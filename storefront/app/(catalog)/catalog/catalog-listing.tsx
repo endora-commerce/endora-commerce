@@ -8,13 +8,15 @@ import { NumberedListingPagination } from '../../../components/NumberedListingPa
 import { Breadcrumbs } from '../../../components/Breadcrumbs';
 import { CatalogToolbar } from '../../../components/CatalogToolbar';
 import { MobileFilterSheet } from '../../../components/mobile/MobileFilterSheet';
-import { listProducts, getFilters, getProductCount } from '../../../lib/api/catalog';
+import { listProducts, getProductCount, type ListProductsResponse } from '../../../lib/api/catalog';
+import { getListingFilters } from '../../../lib/catalog/listing-filters';
 import type { ListingPageRequest, ListingSearchParams } from '../../../lib/catalog/listing-page';
 import {
   parseCatalogPriceQuery,
   parsePriceBounds,
   parseSortParam,
   priceControlsActive,
+  priceFieldBasis,
 } from '../../../lib/catalog-price-query';
 import { tForLocale } from '../../../lib/i18n/messages';
 import { moduleActionPresence } from '../../../lib/module-action-presence';
@@ -30,10 +32,13 @@ import { pageOrigin } from '../../../lib/seo/page-origin';
  *
  * `pageRequest` is what the route read from `page`; `null` is a route with no page numbers
  * (`/search`), whose listing always keeps "Next" by cursor and ignores `page`.
+ *
+ * `onProducts` is handed the page's own product read, so that a caller which needs it reads nothing twice.
  */
 export async function catalogListing(
   params: ListingSearchParams,
   pageRequest: ListingPageRequest | null,
+  onProducts?: (products: ListProductsResponse) => void,
 ): Promise<ReactNode> {
   const { ctx, locale, modules } = await getServerContext();
   const t = tForLocale(locale);
@@ -49,18 +54,27 @@ export async function catalogListing(
   const pageSize = query.list.limit ?? LISTING_DEFAULT_PAGE_SIZE;
   // Spec 221 (FR-033) — the count, beside the page and never before it; it never rejects.
   const countRead = numbered ? getProductCount({}, ctx).catch(() => null) : null;
+  const { minPrice, maxPrice } = priceQuery;
+  const priceRange = minPrice !== undefined || maxPrice !== undefined ? { minPrice, maxPrice } : null;
+  const { attributeFilters } = query.list;
 
-  const [products, filters] = await Promise.all([
+  const [products, filters, rangeCount] = await Promise.all([
     // Always at the page size the toolbar shows, never the API's own default (FR-005). A numbered
     // page is read by position, page 1 included, so its "next" is page 2's address, not a cursor.
     listProducts({ ...query.list, limit: pageSize, ...(numbered ? { page } : {}) }, ctx),
     // Issue #1326 — the counts of the listed result set, not the catalogue's;
     // issue #1380 — under the selected filters too, as the listing is.
-    getFilters(ctx, {
+    getListingFilters(ctx, {
       ...(query.list.q !== undefined ? { q: query.list.q } : {}),
-      ...(query.list.attributeFilters !== undefined ? { attributeFilters: query.list.attributeFilters } : {}),
+      ...(attributeFilters !== undefined ? { attributeFilters } : {}),
+      ...priceRange,
     }),
+    // Issue #3437 — how many products a price range leaves. No count takes a text query.
+    priceRange !== null && !query.list.q?.trim()
+      ? getProductCount({ ...(attributeFilters !== undefined ? { attributeFilters } : {}), ...priceRange }, ctx).catch(() => null)
+      : null,
   ]);
+  onProducts?.(products);
   // Spec 221 (FR-003) — a page that holds nothing for this visitor is not found: from the page read,
   // never from the count, and before the count's boundary is returned, so the status is 404.
   if (page >= 2 && products.data.length === 0) return await notFoundOrRedirect({ onlyPageNumber: true });
@@ -68,7 +82,7 @@ export async function catalogListing(
   const pageInfo = numbered ? products.pageInfo : undefined;
   // FR-023 — the server's answer, never the storefront's guess.
   const priceOrdering = products.capabilities?.priceOrdering === true;
-  const netPrice = products.capabilities?.priceDisplayMode === 'gross_only';
+  const priceBasis = priceFieldBasis(products.capabilities);
   const ratings = await readProductRatings(products.data.map((product) => product.id), { ctx, modules });
 
   const heading = query.list.q
@@ -103,16 +117,17 @@ export async function catalogListing(
             basePath="/catalog"
             locale={locale}
             priceRange={priceOrdering}
-            netPrice={netPrice}
+            priceBasis={priceBasis}
             selectedPriceRange={{ min: priceQuery.minPrice, max: priceQuery.maxPrice }}
           />
         </div>
         <div>
-          <div className="industria-catalog__title mb-4">
+          <div className={`industria-catalog__title${rangeCount === null ? ' mb-4' : ''}`}>
             <div>
               <ListingHeading listing={listingPageHref('/catalog', query.baseQuery, 1)} page={pageInfo?.page}>
                 {heading}
               </ListingHeading>
+              {rangeCount === null ? null : <p>{t.plural('commerce.listing.productCount', rangeCount)}</p>}
             </div>
           </div>
           <CatalogToolbar
@@ -141,7 +156,7 @@ export async function catalogListing(
                   basePath="/catalog"
                   locale={locale}
                   priceRange={priceOrdering}
-                  netPrice={netPrice}
+                  priceBasis={priceBasis}
                   selectedPriceRange={{ min: priceQuery.minPrice, max: priceQuery.maxPrice }}
                   variant="sheet"
                 />

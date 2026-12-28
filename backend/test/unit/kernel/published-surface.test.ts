@@ -121,6 +121,8 @@ const PUBLISHED_KERNEL_SURFACE: Readonly<Record<string, readonly string[]>> = {
   ],
   /** Issue #3206 — where links to a channel's shop start; eight modules build such links. */
   'storefront-address.js': ['createStorefrontAddressResolver', 'storefrontAddressFor'],
+  /** Issue #3121 — the shop's office copies of an e-mail to a customer; two modules send them. */
+  'office-email-copies.js': ['OfficeEmailCopies', 'sendOfficeEmailCopies'],
   /**
    * Issue #185 — the Admin UI's base address, the platform's input every module
    * that mails an administrator links into the admin through. The boot-time
@@ -185,8 +187,10 @@ const PUBLISHED_KERNEL_SURFACE: Readonly<Record<string, readonly string[]>> = {
    * and `registerRequestScopeHook`, from the same file, is not: opening the
    * scope is the host's, saying who was accepted is the gate's. It takes no
    * context, so it widens nothing a module could not already reach.
+   * `runAsAnonymous` (#3397) is the gate that accepts nobody, declared by a
+   * route whose token or password names the account.
    */
-  'request-scope-hook.js': ['scopeRequestToActor'],
+  'request-scope-hook.js': ['scopeRequestToActor', 'runAsAnonymous'],
   /**
    * D-160.10 — the port replaces the class. `RecordAuditInput` and
    * `AuditLogFilter` are the argument shapes of its own methods;
@@ -288,6 +292,13 @@ const PUBLISHED_KERNEL_SURFACE: Readonly<Record<string, readonly string[]>> = {
     'ChannelMembershipGovernor',
     'ChannelMembershipGovernorRegistryPort',
     'GovernorWriteToken',
+  ],
+  /** Issue #3268 — the admission-check contribution, types only. */
+  'sales-channels/membership-admission.js': [
+    'ChannelMembershipAdmissionCheck',
+    'ChannelMembershipAdmissionRegistryPort',
+    'MembershipAdmissionRefusal',
+    'MembershipAdmissionRequest',
   ],
   /** Row 14. */
   'sales-channels/sales-channel-resolver.middleware.js': [

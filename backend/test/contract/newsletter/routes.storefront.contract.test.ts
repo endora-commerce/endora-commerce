@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   newsletterConsentDefinitionListResponseSchema,
@@ -13,6 +14,7 @@ import {
   teardownBackendServer,
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
+import { followConfirmationLink } from '../../helpers/newsletter-consents.js';
 import { channelUrlLanguages } from '@endora-commerce/contracts';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
 import { NewsletterTokenHelper, clickDestinationHash } from '../../../../packages/modules/newsletter/src/backend/services/token.helper.js';
@@ -102,6 +104,196 @@ describe('Newsletter storefront routes (feature 048)', () => {
     expect(res.headers.location).toBe(destination);
   });
 
+  describe('in the browser of a signed-in customer who does not own the subscriber', () => {
+    const cookies = { b2b_session: 'stub-customer-session' };
+    const mint = (purpose: 'unsubscribe' | 'click', claims: { id: string }) =>
+      new NewsletterTokenHelper(HARNESS_NEWSLETTER_TOKEN_SECRET).mint(purpose, claims, 3600);
+    const signedUp = async (name: string): Promise<string> => {
+      const email = `${name}-${Date.now()}@example.test`;
+      const res = await h.app.inject({
+        method: 'POST',
+        url: '/api/v1/newsletter/subscribe',
+        payload: { email, channelCode: 'default', consents: MARKETING },
+      });
+      expect(res.statusCode, res.body).toBe(200);
+      return email;
+    };
+    const row = async (email: string) => {
+      const rows = (await h
+        .em()
+        .getConnection()
+        .execute('select id, status, customer_account_id from newsletter_subscribers where email = ?', [email])) as Array<{
+        id: string;
+        status: string;
+        customer_account_id: string | null;
+      }>;
+      expect(rows).toHaveLength(1);
+      return rows[0]!;
+    };
+
+    it('the confirmation link confirms', async () => {
+      const email = await signedUp('signed-in-confirm');
+      await followConfirmationLink(h, email, cookies);
+      expect(await row(email)).toMatchObject({ status: 'active', customer_account_id: null });
+    });
+
+    it('the unsubscribe link ends the subscription', async () => {
+      const email = await signedUp('signed-in-unsubscribe');
+      await followConfirmationLink(h, email);
+      const { id, status } = await row(email);
+      expect(status).toBe('active');
+      const res = await h.app.inject({
+        method: 'POST',
+        url: '/api/v1/newsletter/unsubscribe',
+        cookies,
+        payload: { token: mint('unsubscribe', { id }) },
+      });
+      expect(res.statusCode, res.body).toBe(200);
+      expect(res.json()).toEqual({ data: { ok: true } });
+      expect((await row(email)).status).toBe('unsubscribed');
+    });
+
+    it('an unsubscribe link of a subscriber that was deleted says so, whether or not the address signed up again', async () => {
+      const email = await signedUp('deleted-unsubscribe');
+      const token = mint('unsubscribe', { id: (await row(email)).id });
+      const follow = async (value = token) => {
+        const res = await h.app.inject({ method: 'POST', url: '/api/v1/newsletter/unsubscribe', payload: { token: value } });
+        expect(res.statusCode, res.body).toBe(200);
+        return res.json();
+      };
+      await h.em().getConnection().execute('delete from newsletter_subscribers where email = ?', [email]);
+      const gone = await follow();
+      expect(gone).toEqual({ data: { ok: false } });
+      expect((await h.app.inject({ method: 'POST', url: '/api/v1/newsletter/subscribe', payload: { email, channelCode: 'default', consents: MARKETING } })).statusCode).toBeLessThan(300);
+      expect(await follow()).toEqual(gone);
+      expect(await follow('not-a-token')).toEqual(gone);
+      expect((await row(email)).status).toBe('pending');
+    });
+
+    describe('a link in an e-mail sent long ago', () => {
+      const tokens = new NewsletterTokenHelper(HARNESS_NEWSLETTER_TOKEN_SECRET);
+      /** A token of a purpose, a year past the end of its own year. */
+      const old = (purpose: 'confirm' | 'unsubscribe' | 'open' | 'click', id: string) =>
+        encodeURIComponent(tokens.mint(purpose, { id }, -365 * 24 * 3600));
+      const subscribed = async (name: string) => {
+        const email = await signedUp(name);
+        await followConfirmationLink(h, email);
+        return { email, id: (await row(email)).id };
+      };
+      const press = (token: string) =>
+        h.app.inject({
+          method: 'POST',
+          url: `/api/v1/newsletter/unsubscribe?token=${token}`,
+          headers: { 'content-type': 'application/x-www-form-urlencoded' },
+          payload: 'List-Unsubscribe=One-Click',
+        });
+      const send = async (token: string) =>
+        (await h.app.inject({ method: 'POST', url: '/api/v1/newsletter/unsubscribe', payload: { token: decodeURIComponent(token) } })).json();
+
+      it('ends the subscription through the button of the mail program', async () => {
+        const { email, id } = await subscribed('old-button');
+        expect((await press(old('unsubscribe', id))).statusCode).toBe(200);
+        expect((await row(email)).status).toBe('unsubscribed');
+      });
+
+      it('opens the page as a valid link, and ends the subscription from it', async () => {
+        const { email, id } = await subscribed('old-page');
+        const opened = await h.app.inject({ method: 'GET', url: `/api/v1/newsletter/unsubscribe?token=${old('unsubscribe', id)}` });
+        const page = new URL(opened.headers.location as string).searchParams;
+        expect(page.get('valid')).toBe('true');
+        expect(await send(encodeURIComponent(page.get('token')!))).toEqual({ data: { ok: true } });
+        expect((await row(email)).status).toBe('unsubscribed');
+      });
+
+      it('does not confirm a sign-up, count an open or follow a click any more', async () => {
+        const email = await signedUp('old-confirm');
+        const { id } = await row(email);
+        await h.app.inject({ method: 'GET', url: `/api/v1/newsletter/confirm?token=${old('confirm', id)}` });
+        expect((await row(email)).status).toBe('pending');
+        const click = await h.app.inject({ method: 'GET', url: `/api/v1/newsletter/click?token=${old('click', id)}` });
+        expect(click.statusCode).toBe(410);
+        expect(tokens.verify(decodeURIComponent(old('open', id)), 'open')).toBeNull();
+      });
+
+      it.each(['confirm', 'open', 'click'] as const)('is not ended by a token for another purpose (%s)', async (purpose) => {
+        const { email, id } = await subscribed(`old-other-${purpose}`);
+        for (const token of [old(purpose, id), encodeURIComponent(tokens.mint(purpose, { id }, 3600))]) {
+          await press(token);
+          expect(await send(token)).toEqual({ data: { ok: false } });
+        }
+        expect((await row(email)).status).toBe('active');
+      });
+    });
+
+    describe('the one-click unsubscribe of a mail program (issue #3175)', () => {
+      const FORM = 'application/x-www-form-urlencoded';
+      const MULTIPART =
+        '--b\r\nContent-Disposition: form-data; name="List-Unsubscribe"\r\n\r\nOne-Click\r\n--b--\r\n';
+      const address = (token: string) => `/api/v1/newsletter/unsubscribe?token=${encodeURIComponent(token)}`;
+      const press = (token: string, contentType = FORM, payload = 'List-Unsubscribe=One-Click') =>
+        h.app.inject({ method: 'POST', url: address(token), headers: { 'content-type': contentType }, payload });
+      const active = async (name: string) => {
+        const email = await signedUp(name);
+        await followConfirmationLink(h, email);
+        return { email, token: mint('unsubscribe', { id: (await row(email)).id }) };
+      };
+
+      it.each([
+        ['a form', FORM, 'List-Unsubscribe=One-Click'],
+        ['a multipart form', 'multipart/form-data; boundary=b', MULTIPART],
+      ])('ends the subscription for %s, and answers a repeat the same', async (_name, contentType, payload) => {
+        const { email, token } = await active(`one-click-${contentType.length}`);
+        const first = await press(token, contentType, payload);
+        expect(first.statusCode, first.body).toBe(200);
+        expect((await row(email)).status).toBe('unsubscribed');
+        const again = await press(token, contentType, payload);
+        expect([again.statusCode, again.body]).toEqual([200, first.body]);
+      });
+
+      it('answers an unknown link, and one of a deleted subscriber, as a valid one', async () => {
+        const { email, token } = await active('one-click-neutral');
+        const refused = [await press('not-a-token'), await press(mint('unsubscribe', { id: randomUUID() }))];
+        expect((await row(email)).status).toBe('active');
+        const valid = await press(token);
+        for (const answer of refused) expect([answer.statusCode, answer.body]).toEqual([valid.statusCode, valid.body]);
+      });
+
+      it('changes nothing when the same address is only opened', async () => {
+        const { email, token } = await active('one-click-get');
+        expect((await h.app.inject({ method: 'GET', url: address(token) })).statusCode).toBe(302);
+        expect((await row(email)).status).toBe('active');
+      });
+
+      it('writes neither the token nor the address of the person into the audit log', async () => {
+        const { email, token } = await active('one-click-audit');
+        const { id } = await row(email);
+        await press(token);
+        const rows = (await h.em().getConnection().execute('select * from audit_log_entries where object_id = ?', [id])) as Array<{
+          action: string;
+        }>;
+        expect(rows.map((entry) => entry.action)).toContain('newsletter_subscriber.unsubscribe');
+        expect(JSON.stringify(rows)).not.toContain(token);
+        expect(JSON.stringify(rows)).not.toContain(email);
+      });
+    });
+
+    it('a click is counted', async () => {
+      const email = await signedUp('signed-in-click');
+      const { id } = await row(email);
+      const connection = h.em().getConnection();
+      const sendId = randomUUID();
+      await connection.execute(
+        `insert into newsletter_send_records (id, subscriber_id, status, created_at) values (?, ?, 'sent', now())`,
+        [sendId, id],
+      );
+      await h.app.inject({ method: 'GET', url: `/api/v1/newsletter/click?token=${encodeURIComponent(mint('click', { id: sendId }))}`, cookies });
+      const [record] = (await connection.execute('select click_count from newsletter_send_records where id = ?', [sendId])) as Array<{
+        click_count: number;
+      }>;
+      expect(record?.click_count).toBe(1);
+    });
+  });
+
   // Issue #470 (D-288) — a subscriber is `@CustomerScoped`; the platform audit
   // log is read without that reach, so its entries name, never the address nor a
   // reason typed in free text.
@@ -113,6 +305,7 @@ describe('Newsletter storefront routes (feature 048)', () => {
       payload: { email, channelCode: 'default', consents: MARKETING },
     });
     expect(subscribed.statusCode, subscribed.body).toBeLessThan(300);
+    await followConfirmationLink(h, email);
     const [subscriber] = (await h.em().getConnection().execute(
       `select id, version from newsletter_subscribers where email = ?`,
       [email],
@@ -220,6 +413,7 @@ describe('Newsletter storefront routes (feature 048)', () => {
       },
     });
     expect(res.statusCode).toBe(200);
+    await followConfirmationLink(h, email);
     const [row] = (await connection.execute(
       `select custom_fields from newsletter_subscribers where email = ?`,
       [email],
@@ -424,6 +618,7 @@ describe('Newsletter public subscribe — consents (feature 196)', () => {
       given: true,
     });
     expect(res.statusCode, res.body).toBe(200);
+    await followConfirmationLink(h, email);
     const records = (await h.em().getConnection().execute(
       `select c.code, c.type, c.text, c.language, c.source, c.granted_at, c.withdrawn_at, s.consent_at
          from newsletter_subscriber_consents c join newsletter_subscribers s on s.id = c.subscriber_id
@@ -469,6 +664,7 @@ describe('Newsletter public subscribe — consents (feature 196)', () => {
       source: 'cms-contact-form',
     });
     expect(res.statusCode, res.body).toBe(200);
+    await followConfirmationLink(h, email);
     const rows = (await h.em().getConnection().execute(
       `select distinct s.source as subscriber_source, c.source as consent_source from newsletter_subscriber_consents c
          join newsletter_subscribers s on s.id = c.subscriber_id where s.email = ?`,
@@ -483,6 +679,7 @@ describe('Newsletter public subscribe — consents (feature 196)', () => {
       source: 'partner-widget',
     });
     expect(res.statusCode, res.body).toBe(200);
+    await followConfirmationLink(h, email);
     const rows = (await h.em().getConnection().execute(
       `select distinct c.source, c.language from newsletter_subscriber_consents c
          join newsletter_subscribers s on s.id = c.subscriber_id where s.email = ?`,

@@ -44,6 +44,8 @@ const SUB_RESOURCES: readonly SubResource[] = [
   { method: 'GET', suffix: 'orders' },
   { method: 'GET', suffix: 'quote-requests' },
   { method: 'GET', suffix: 'carts' },
+  // Issue #2986.
+  { method: 'GET', suffix: 'communication-consents' },
 ];
 
 describe('admin sub-resources of an unknown customer (issue #794)', () => {
@@ -128,7 +130,7 @@ describe('admin sub-resources of an unknown customer (issue #794)', () => {
     });
   });
 
-  it.each(['orders', 'quote-requests', 'carts'])('still lists %s of a customer that exists', async (suffix) => {
+  it.each(['orders', 'quote-requests', 'carts', 'communication-consents'])('still lists %s of a customer that exists', async (suffix) => {
     const res = await call({ method: 'GET', suffix }, TEST_CUSTOMER_ID, ADMIN);
     expect(res.statusCode).toBe(200);
   });

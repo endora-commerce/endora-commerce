@@ -28,6 +28,7 @@ import { OrganizationModerationBanner } from '../../../components/OrganizationMo
 import { CartLine, type CartLineViewModel } from '../../../components/CartLine';
 import { CartTotals } from '../../../components/CartTotals';
 import { UpsellStrip } from '../../../components/UpsellStrip';
+import { linkedPriceLabels } from '../../../lib/linked-price';
 import { CartCouponInput } from '../../../components/CartCouponInput';
 import { CartConvertButtons } from '../../../components/CartConvertButtons';
 import { CartDroppedLinesBanner } from '../../../components/CartDroppedLinesBanner';
@@ -206,10 +207,10 @@ export default async function CartPage({
 
   // Issue #3164 — an up-sell shows its gross in a basket that shows gross prices, at its own rate; where
   // it shows the net in a basket that shows gross prices too, it says so.
-  const upsellLabels = {
-    netLabel: displayMode === 'gross_only' || displayMode === 'both' ? tForLocale(locale)('commerce.common.net') : undefined,
-    grossLabel: displayMode === 'gross_only' ? tForLocale(locale)('commerce.common.gross') : undefined,
-  };
+  const upsellLabels = linkedPriceLabels(displayMode, {
+    net: tForLocale(locale)('commerce.common.net'),
+    gross: tForLocale(locale)('commerce.common.gross'),
+  });
 
   // Issue #790 — `?listAdded=` names a list by id; the banner reads the name of the buyer's own
   // list, so a crafted link cannot put text on the page. An id that is not one shows nothing.
@@ -824,8 +825,12 @@ function STRINGS(locale: string): {
     },
     totals: {
       subtotalLabel: (n: number) => t.plural('commerce.cart.totals.subtotal', n),
-      discountLabel: (code: string | null) =>
-        code ? format(t('commerce.common.discountWithCode'), { code }) : t('commerce.common.discount'),
+      discountLabel: (code: string | null, gross?: string) => {
+        if (!code) return t('commerce.common.discount');
+        return gross
+          ? format(t('commerce.common.discountWithCodeGross'), { code, amount: gross })
+          : format(t('commerce.common.discountWithCode'), { code });
+      },
       grandTotalLabel: t('commerce.common.total'),
       deliveryLabel: t('commerce.cart.totals.delivery'),
       deliveryValue: t('commerce.cart.totals.deliveryValue'),
@@ -867,6 +872,7 @@ function STRINGS(locale: string): {
       reasonNotPurchasable: t('commerce.cart.dropped.reason.notPurchasable'),
       reasonOutOfStock: t('commerce.cart.dropped.reason.outOfStock'),
       reasonNoPriceInCustomerList: t('commerce.cart.dropped.reason.noPriceInCustomerList'),
+      reasonCompositeProduct: t('commerce.cart.dropped.reason.compositeProduct'),
       reasonRemovedByConversion: t('commerce.cart.dropped.reason.removedByConversion'),
       reasonBelowMinimum: (minimum: number | undefined) => droppedBelowMinimumReason(minimum, locale),
     },
@@ -887,7 +893,8 @@ function STRINGS(locale: string): {
           : t('commerce.cart.approval.previousRejected'),
         ...(restored ? [t('commerce.cart.approval.previousRejectedRestored')] : []),
       ].join(' '),
-    previousOrganization: ({ carriedLineCount, quoteLeftBehind }) => {
+    previousOrganization: ({ carriedLineCount, quoteLeftBehind, creationNotAllowed }) => {
+      if (creationNotAllowed) return t('commerce.cart.previousOrganization.creationNotAllowed');
       if (quoteLeftBehind) return t('commerce.cart.previousOrganization.quote');
       return t(
         carriedLineCount > 0
@@ -899,6 +906,7 @@ function STRINGS(locale: string): {
     upsells: {
       heading: t('commerce.cart.upsells.heading'),
       noPriceLabel: t('commerce.common.priceOnRequest'),
+      fromVariantsLabel: t('product.priceFromVariants'),
     },
     banner: {
       qrCreated: t('commerce.cart.banner.qrCreated'),

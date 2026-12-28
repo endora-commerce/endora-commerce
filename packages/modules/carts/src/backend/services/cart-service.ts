@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { LockMode } from '@mikro-orm/core';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ANONYMOUS_PRODUCT_AUDIENCE,
@@ -16,6 +17,8 @@ import {
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import {
+  CartChangedMeanwhile,
+  CartNoLongerOpen,
   StaleCartLinePlan,
   makeCartLineAddedCommand,
   makeCartLineQuantityCommand,
@@ -41,6 +44,7 @@ import type {
 import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import type { SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
 import { assertMergeWritable } from '@endora-commerce/platform/tenancy';
+import { droppedReasonOf, isCompositeProduct, refuseCompositeProduct } from './cart-composite-products.js';
 import { basketNamesAt, basketScopeLanguage, withBasketOrderRules } from './cart-availability.js';
 import type { CartRecomputeCache } from './cart-recompute-cache.js';
 import { discardWorkingBasketOn } from './working-basket.js';
@@ -145,17 +149,10 @@ function refuseLineQuantityPastBound(quantity: number): void {
 /**
  * Issue #2474 — how many times a line write is planned when the line keeps
  * changing between its price and its write. Then the write is refused with
- * `409 VERSION_CONFLICT`, and nothing is written.
+ * `409 VERSION_CONFLICT`, and nothing is written. Also how many carts an add is
+ * planned into when each is closed before the line is written.
  */
 const LINE_WRITE_ATTEMPTS = 3;
-
-function lineWriteConflict(): HttpError {
-  return new HttpError(
-    409,
-    ERROR_CODES.VERSION_CONFLICT,
-    'The cart was changed by another request while this change was being made. Try again.',
-  );
-}
 
 /**
  * The smallest quantity a cart line may hold. Carried in the refusal's
@@ -385,10 +382,9 @@ export class CartService {
       }));
     if (!source) return null;
     const fromQuote = held !== null && Boolean(held.sourceQuoteRequestId);
-    const lines = fromQuote
-      ? []
-      : await em.find(CartItem, { cartId: source.id }, { orderBy: { createdAt: 'asc', id: 'asc' } });
-    const carries = lines.length > 0 && (await this.#mayCreateCarts(ctx));
+    const lines = await em.find(CartItem, { cartId: source.id }, { orderBy: { createdAt: 'asc', id: 'asc' } });
+    const startsWithLines = lines.length > 0 && !fromQuote;
+    const carries = startsWithLines && (await this.#mayCreateCarts(ctx));
     if (!held && !carries) return null;
 
     const plan = carries ? await this.#planOpeningLines(cartId, ctx, lines) : { lines: [], added: 0, skippedLines: [] };
@@ -398,7 +394,8 @@ export class CartService {
         fromCartId: held.id,
         carriedLineCount: plan.added,
         skippedLines: plan.skippedLines,
-        quoteLeftBehind: fromQuote,
+        quoteLeftBehind: fromQuote && lines.length > 0,
+        creationNotAllowed: startsWithLines && !carries,
       };
       record = { action: CARRIED_FROM_ORGANIZATION, metadata: { ...metadata } };
     } else {
@@ -451,7 +448,7 @@ export class CartService {
       if (!(err instanceof HttpError)) throw err;
       skipped.set(index, {
         productName: source[index]!.productId,
-        reason: err.statusCode === 404 ? 'not_purchasable' : 'no_price_in_customer_list',
+        reason: droppedReasonOf({ status: err.statusCode, code: err.code }),
       });
     };
 
@@ -689,11 +686,30 @@ export class CartService {
     return em.find(CartItem, { cartId });
   }
 
+  /**
+   * Adds one line to the caller's open cart. A cart an order is placed from, or
+   * that is rejected, before the line is written takes no line: the add is
+   * planned again — minimums and price included — into the next cart.
+   */
   async addItem(
     actor: CartActor,
     input: CartLineInput,
     /** The request's language, which a minimum refusal names the product in (feature 155). */
     options: { language?: string } = {},
+  ): Promise<{ cart: Cart; items: CartItem[] }> {
+    for (let turn = 1; ; turn += 1) {
+      try {
+        return await this.#addItemToOpenCart(actor, input, options);
+      } catch (err) {
+        if (!(err instanceof CartNoLongerOpen) || turn >= LINE_WRITE_ATTEMPTS) throw err;
+      }
+    }
+  }
+
+  async #addItemToOpenCart(
+    actor: CartActor,
+    input: CartLineInput,
+    options: { language?: string },
   ): Promise<{ cart: Cart; items: CartItem[] }> {
     const em = this.emFactory();
     assertCartActor(actor);
@@ -755,7 +771,12 @@ export class CartService {
    * 3. **Add the accepted lines** through `addItem`'s own write (line cap,
    *    quote-only and pricing refusals unchanged). With `'throw'` a refusal here
    *    is thrown as `addItem` throws it, the earlier lines staying added; with
-   *    `'report'` it is the line's `failed` outcome.
+   *    `'report'` it is the line's `failed` outcome. When the cart is closed
+   *    before a line is written — an order was placed from it — that line and
+   *    the ones after it take steps 2 and 3 again with the buyer's next cart;
+   *    the lines already written stay where they are. Once a line is written, a
+   *    line below a minimum there is reported, with `'throw'` too: a refusal
+   *    would say that nothing was.
    *
    * `workingBasket` (a customer only, with `onLineError: 'throw'`) writes the
    * batch into a **fresh working basket** — a cart of the customer's on the
@@ -833,81 +854,98 @@ export class CartService {
       }
     }
 
-    const em = this.emFactory();
-    let cart: Cart;
-    let rejections: Map<number, CartBatchRejection>;
-    if (options.workingBasket) {
-      // Step 2 — the request alone: the customer's active basket counts toward
-      // nothing, and is not touched (issue #169).
-      rejections = await this.#judgeBatch({ sourceQuoteRequestId: null }, [], resolvedLines, this.#basketChannelOf(actor));
-      await this.#throwIfBelowMinimum(actor, rejections, resolvedLines, options);
-      // Round B (item 3) — the write step's own refusals (no price, quote-only)
-      // are judged here too, before the working basket is created, so a request
-      // refused for them writes nothing.
-      await this.#assertBatchOrderable(em, actor, resolvedLines, rejections, options.keepRepeatedLines === true);
-      // Only now, with nothing left to refuse the request for, is the working
-      // basket created.
-      cart = await this.#createWorkingBasketOn(em, actor.customer!);
-    } else {
-      cart = this.#requireBasket(
-        actor.customer
-          ? await this.#getOrCreateForCustomerOn(em, actor.customer)
-          : await this.getOrCreateForAnon(em, actor.anonymousToken!, this.#basketChannelOf(actor)),
-      );
-      // Step 2 — the minimums with the cart, over the vetted records only.
-      rejections = await this.#judgeBatch(
-        cart,
-        (await em.find(CartItem, { cartId: cart.id })).map(toCartMinimumItem),
-        resolvedLines,
-        cart.salesChannelId,
-      );
-      await this.#throwIfBelowMinimum(actor, rejections, resolvedLines, options);
-    }
-
-    // Step 3 — the accepted lines, in input order. Kept apart, each line is
-    // created a millisecond after the one before it: the basket is read back by
-    // creation time, and lines written within one millisecond would otherwise
-    // fall back to their random ids.
+    // Kept apart, each line is created a millisecond after the one before it: the
+    // basket is read back by creation time, and lines written within one
+    // millisecond would otherwise fall back to their random ids.
     const kept = options.keepRepeatedLines === true;
     const seedBase = Date.now();
-    // Feature 163 (FR-017 d) — a below-minimum outcome names the product as the
-    // storefront shows it in this basket's (channel, language).
-    const outcomeNames =
-      rejections.size > 0 ? await this.#lineNamesAt(actor, resolvedLines) : new Map<string, string>();
-    let added = 0;
+    let cart: Cart;
     let failure: unknown = null;
-    for (const { index, input, resolved } of resolvedLines) {
-      const rejection = rejections.get(index);
-      if (rejection) {
-        outcomes.set(
-          index,
-          belowMinimumOutcome(
-            index,
-            rejection,
-            outcomeNames.get(resolved.product.id) ?? resolved.product.name,
-          ),
+    // The lines still to be judged and written: all of them, and again the rest
+    // of them each time the cart is closed before a line is written.
+    let remaining = resolvedLines;
+    let written = 0;
+    for (let turn = 1; ; turn += 1) {
+      const em = this.emFactory();
+      let rejections: Map<number, CartBatchRejection>;
+      if (options.workingBasket) {
+        // Step 2 — the request alone: the customer's active basket counts toward
+        // nothing, and is not touched (issue #169).
+        rejections = await this.#judgeBatch({ sourceQuoteRequestId: null }, [], remaining, this.#basketChannelOf(actor));
+        await this.#throwIfBelowMinimum(actor, rejections, remaining, options);
+        // Round B (item 3) — the write step's own refusals (no price, quote-only)
+        // are judged here too, before the working basket is created, so a request
+        // refused for them writes nothing.
+        await this.#assertBatchOrderable(em, actor, remaining, rejections, options.keepRepeatedLines === true);
+        // Only now, with nothing left to refuse the request for, is the working
+        // basket created.
+        cart = await this.#createWorkingBasketOn(em, actor.customer!);
+      } else {
+        cart = this.#requireBasket(
+          actor.customer
+            ? await this.#getOrCreateForCustomerOn(em, actor.customer)
+            : await this.getOrCreateForAnon(em, actor.anonymousToken!, this.#basketChannelOf(actor)),
         );
-        continue;
+        // Step 2 — the minimums with the cart, over the vetted records only.
+        rejections = await this.#judgeBatch(
+          cart,
+          (await em.find(CartItem, { cartId: cart.id })).map(toCartMinimumItem),
+          remaining,
+          cart.salesChannelId,
+        );
+        if (written === 0) await this.#throwIfBelowMinimum(actor, rejections, remaining, options);
       }
-      try {
-        await this.#addLine(cart, actor, input, resolved, kept ? { createdAt: new Date(seedBase + index) } : undefined);
-      } catch (err) {
-        // A working basket is removed whatever refused its line, a presence
-        // answer included — which still travels, below.
-        if (options.workingBasket) {
-          failure = err;
-          break;
+
+      // Step 3 — the accepted lines, in input order.
+      // Feature 163 (FR-017 d) — a below-minimum outcome names the product as the
+      // storefront shows it in this basket's (channel, language).
+      const outcomeNames =
+        rejections.size > 0 ? await this.#lineNamesAt(actor, remaining) : new Map<string, string>();
+      let added = 0;
+      let rest: typeof remaining = [];
+      for (const [at, { index, input, resolved }] of remaining.entries()) {
+        const rejection = rejections.get(index);
+        if (rejection) {
+          outcomes.set(
+            index,
+            belowMinimumOutcome(
+              index,
+              rejection,
+              outcomeNames.get(resolved.product.id) ?? resolved.product.name,
+            ),
+          );
+          continue;
         }
-        rethrowIfModuleDisabled(err);
-        if (options.onLineError === 'throw' || !(err instanceof HttpError)) {
-          failure = err;
-          break;
+        try {
+          await this.#addLine(cart, actor, input, resolved, kept ? { createdAt: new Date(seedBase + index) } : undefined);
+        } catch (err) {
+          if (err instanceof CartNoLongerOpen && !options.workingBasket && turn < LINE_WRITE_ATTEMPTS) {
+            rest = remaining.slice(at);
+            break;
+          }
+          // A working basket is removed whatever refused its line, a presence
+          // answer included — which still travels, below.
+          if (options.workingBasket) {
+            failure = err;
+            break;
+          }
+          rethrowIfModuleDisabled(err);
+          if (options.onLineError === 'throw' || !(err instanceof HttpError)) {
+            failure = err;
+            break;
+          }
+          outcomes.set(index, failedOutcome(index, err));
+          continue;
         }
-        outcomes.set(index, failedOutcome(index, err));
-        continue;
+        added += 1;
+        outcomes.set(index, { index, status: 'added' });
       }
-      added += 1;
-      outcomes.set(index, { index, status: 'added' });
+      // The lines already written stay written, so the basket's bookkeeping
+      // follows them even when a later line is about to be thrown.
+      if (added > 0) await this.#invalidateRecomputeCache(cart.id);
+      written += added;
+      if (rest.length === 0) break;
+      remaining = rest;
     }
 
     // A working basket the write step refused a line of is the request's own
@@ -917,11 +955,6 @@ export class CartService {
     if (failure !== null && options.workingBasket) {
       await discardWorkingBasketOn(this.emFactory(), { cartId: cart.id });
       throw failure;
-    }
-    // The lines already written stay written, so the basket's bookkeeping
-    // follows them even when a later line is about to be thrown.
-    if (added > 0) {
-      await this.#invalidateRecomputeCache(cart.id);
     }
     if (failure !== null) throw failure;
 
@@ -1098,7 +1131,7 @@ export class CartService {
         if (!(err instanceof StaleCartLinePlan)) throw err;
       }
     }
-    throw lineWriteConflict();
+    throw new CartChangedMeanwhile();
   }
 
   /**
@@ -1254,6 +1287,8 @@ export class CartService {
       ...(judge.admitRuleExcluded ? { admitRuleExcluded: true as const } : {}),
     });
     if (!available.has(product.id)) throw notFound();
+    // Issue #3376 — asked after the visibility: a set this shopper may not see is not found.
+    refuseCompositeProduct(product);
 
     // Feature 043 — ordering by a packaging unit (e.g. a pallet): the line is
     // measured in base pieces (`baseQuantity × units`) and snapshots the unit
@@ -1405,7 +1440,7 @@ export class CartService {
       await this.#invalidateRecomputeCache(plan.cart.id);
       return this.#readBack(plan.cart.id);
     }
-    throw lineWriteConflict();
+    throw new CartChangedMeanwhile();
   }
 
   /**
@@ -1497,24 +1532,35 @@ export class CartService {
     // command-coverage-ignore: bumps the ephemeral cart's lastActivityAt for the
     // abandonment sweep — transient bookkeeping, not an audited domain mutation.
     const em = this.emFactory();
-    let cart: Cart | null = null;
+    let held: Cart | null = null;
     if (actor.customer) {
-      cart = await this.#touchedBasketOf(em, actor.customer);
+      held = await this.#touchedBasketOf(em, actor.customer);
     } else if (actor.anonymousToken) {
-      cart = await em.findOne(Cart, {
+      held = await em.findOne(Cart, {
         anonymousCartToken: actor.anonymousToken,
         salesChannelId: this.#basketChannelOf(actor),
         status: { $in: ['active', 'abandoned'] },
       });
     }
-    if (!cart) return null;
-    cart.lastActivityAt = new Date();
-    if (cart.status === 'abandoned') {
-      cart.status = 'active';
-      cart.abandonmentNotifiedAt = null;
-    }
-    await em.flush();
-    return cart;
+    if (!held) return null;
+    const { id } = held;
+    return this.emFactory().transactional(async (tx) => {
+      // A cart another request holds is in use, by an order placed from it above
+      // all: opening the cart page does not wait for it.
+      const cart = await tx.findOne(
+        Cart,
+        { id, status: { $in: ['active', 'abandoned'] } },
+        { lockMode: LockMode.PESSIMISTIC_PARTIAL_WRITE },
+      );
+      if (!cart) return null;
+      cart.lastActivityAt = new Date();
+      if (cart.status === 'abandoned') {
+        cart.status = 'active';
+        cart.abandonmentNotifiedAt = null;
+      }
+      await tx.flush();
+      return cart;
+    });
   }
 
   /**
@@ -1595,7 +1641,7 @@ export class CartService {
       }
       return planned.outcome;
     }
-    throw lineWriteConflict();
+    throw new CartChangedMeanwhile();
   }
 
   /**
@@ -1765,8 +1811,8 @@ export class CartService {
     em: EntityManager,
     customer: CustomerContext,
     items: CartItem[],
-  ): Promise<Map<string, 'unpriced' | 'quote_only'>> {
-    const refused = new Map<string, 'unpriced' | 'quote_only'>();
+  ): Promise<Map<string, 'unpriced' | 'quote_only' | 'composite'>> {
+    const refused = new Map<string, 'unpriced' | 'quote_only' | 'composite'>();
     if (items.length === 0) return refused;
     // `specs/182-related-payers/` FR-111 — the lines take the price of the basket they now sit
     // in: a basket bought for a payer on its terms prices them for the payer (the sign-in merge
@@ -1808,10 +1854,11 @@ export class CartService {
     for (const item of items) {
       const answer = answers.get(item.id);
       if (!answer) continue;
-      if (!answer.ok) {
-        refused.set(item.id, answer.reason);
-        continue;
-      }
+      if (!answer.ok) refused.set(item.id, answer.reason);
+      // Issue #3376 — a set without its products: a reorder leaves it out, whatever it costs.
+      const product = productById.get(item.productId);
+      if (product && isCompositeProduct(product)) refused.set(item.id, 'composite');
+      if (!answer.ok) continue;
       item.unitPrice = answer.unitPrice;
       item.currency = answer.currency;
       item.priceSource = answer.priceSource;

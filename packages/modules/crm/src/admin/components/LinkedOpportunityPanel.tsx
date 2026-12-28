@@ -48,6 +48,11 @@ export function LinkedOpportunityPanel(props: LinkedOpportunityPanelProps): Reac
   const t = useTranslation('crm');
   const { hasPermission } = useAuth();
   const canWrite = hasPermission('crm:write');
+  /**
+   * Issue #3238 — linking a Quote Request, and creating an Opportunity linked to one, also ask
+   * for `rfqs:handle`; a reader of the quote holding `rfqs:read` alone is offered neither.
+   */
+  const canLink = canWrite && (documentKind !== 'quote_request' || hasPermission('rfqs:handle'));
   const [state, setState] = useState<State>({ phase: 'loading' });
   const [organizationId, setOrganizationId] = useState<string | null>(null);
 
@@ -68,7 +73,7 @@ export function LinkedOpportunityPanel(props: LinkedOpportunityPanelProps): Reac
   // know whose document it is.
   const unlinked = state.phase === 'ready' && state.opportunity === null;
   useEffect(() => {
-    if (!unlinked || !canWrite) return undefined;
+    if (!unlinked || !canLink) return undefined;
     let alive = true;
     loadOrganizationId(documentId)
       .then((id) => {
@@ -80,7 +85,7 @@ export function LinkedOpportunityPanel(props: LinkedOpportunityPanelProps): Reac
     return (): void => {
       alive = false;
     };
-  }, [unlinked, canWrite, documentId, loadOrganizationId]);
+  }, [unlinked, canLink, documentId, loadOrganizationId]);
 
   const opportunity = state.phase === 'ready' ? state.opportunity : null;
 
@@ -135,7 +140,7 @@ export function LinkedOpportunityPanel(props: LinkedOpportunityPanelProps): Reac
           <p className="text-sm text-muted-foreground">
             {documentKind === 'order' ? t('orderPanel.none') : t('orderPanel.noneQuoteRequest')}
           </p>
-          {canWrite && organizationId ? (
+          {canLink && organizationId ? (
             <LinkActions
               documentKind={documentKind}
               documentId={documentId}

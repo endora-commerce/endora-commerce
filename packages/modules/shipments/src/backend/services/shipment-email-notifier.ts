@@ -7,9 +7,17 @@ import type {
   OrderEmailLanguagePort,
   OrderReadPort,
   ShipmentStatus,
+  TransactionalEmailSendInput,
   TransactionalEmailSender,
 } from '@endora-commerce/contracts';
-import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
+import {
+  rethrowIfModuleDisabled,
+  sendOfficeEmailCopies,
+  type SettingsReadPort,
+} from '@endora-commerce/platform/kernel';
+
+/** The addresses that get a copy of the shipment e-mail (issue #3121). */
+export const SHIPMENT_CREATED_EMAIL_RECIPIENTS_SETTING = 'shipments.created_email_recipients';
 
 /**
  * Why the shipment-created e-mail did — or did not — go out (issue #78).
@@ -45,6 +53,9 @@ export type ShipmentEmailNotSentReason =
   /** The send raised, and the shipment stays created. */
   | 'failed';
 
+/** Answers about the e-mail itself, which hold for a copy of it too. */
+const NOBODY_GETS_IT: ReadonlySet<ShipmentEmailNotSentReason> = new Set(['deactivated', 'no_transport', 'no_definition']);
+
 export type ShipmentEmailResult =
   | { sent: true }
   | { sent: false; reason: ShipmentEmailNotSentReason };
@@ -69,6 +80,8 @@ export interface ShipmentEmailNotifierDeps {
   emailLanguage: OrderEmailLanguagePort;
   customerAccountRead: CustomerAccountReadPort;
   getTransactionalEmailSender: () => TransactionalEmailSender | undefined;
+  /** Reads who gets a copy of the e-mail (issue #3121). */
+  settings: Pick<SettingsReadPort, 'get'>;
   log?: ShipmentEmailLog;
 }
 
@@ -109,18 +122,30 @@ export class ShipmentEmailNotifier {
       const customer = await this.deps.customerAccountRead.findById(
         order.placedByCustomerAccountId,
       );
-      if (!customer?.email) return this.notSent(orderId, shipmentId, 'no_recipient');
-      const outcome = await sender.send({
+      const message = {
         code: 'shipment_created',
         salesChannelId: order.salesChannelId,
         language: await this.deps.emailLanguage.languageOf(order),
-        to: customer.email,
         messageId: `shipment_created:${shipmentId}`,
         variables: { order: { businessId: order.businessId } },
         meta: { orderId: order.id, shipmentId, kind: 'shipment_created' },
-      });
-      if (outcome.status !== 'sent') return this.notSent(orderId, shipmentId, outcome.status);
-      return { sent: true };
+      };
+      const customerEmail = customer?.email || null;
+      const result = await this.toCustomer(sender, orderId, shipmentId, message, customerEmail);
+      // The office gets its copies also when the customer has no address, or their message failed;
+      // nobody gets one of an e-mail that is switched off (issue #3121).
+      if (result.sent || !NOBODY_GETS_IT.has(result.reason)) {
+        await sendOfficeEmailCopies({
+          sender,
+          settings: this.deps.settings,
+          settingCode: SHIPMENT_CREATED_EMAIL_RECIPIENTS_SETTING,
+          message,
+          customerEmail,
+          notSent: (reason, error) =>
+            this.logNotSent('a copy of the shipment-created e-mail was not sent', orderId, shipmentId, reason, error),
+        });
+      }
+      return result;
     } catch (error) {
       // A switched-off module is a presence answer about the whole operation,
       // not a message that failed to render; absorbing it would report "sent
@@ -132,18 +157,39 @@ export class ShipmentEmailNotifier {
     }
   }
 
+  private async toCustomer(
+    sender: TransactionalEmailSender,
+    orderId: string,
+    shipmentId: string,
+    message: Omit<TransactionalEmailSendInput, 'to'>,
+    to: string | null,
+  ): Promise<ShipmentEmailResult> {
+    if (to === null) return this.notSent(orderId, shipmentId, 'no_recipient');
+    try {
+      const outcome = await sender.send({ ...message, to });
+      return outcome.status === 'sent' ? { sent: true } : this.notSent(orderId, shipmentId, outcome.status);
+    } catch (error) {
+      rethrowIfModuleDisabled(error);
+      return this.notSent(orderId, shipmentId, 'failed', error);
+    }
+  }
+
   private notSent(
     orderId: string,
     shipmentId: string,
     reason: ShipmentEmailNotSentReason,
     error?: unknown,
   ): ShipmentEmailResult {
-    this.log('[shipments] the shipment-created e-mail was not sent', {
+    this.logNotSent('the shipment-created e-mail was not sent', orderId, shipmentId, reason, error);
+    return { sent: false, reason };
+  }
+
+  private logNotSent(what: string, orderId: string, shipmentId: string, reason: string, error?: unknown): void {
+    this.log(`[shipments] ${what}`, {
       orderId,
       shipmentId,
       reason,
       ...(error === undefined ? {} : { error: error instanceof Error ? error.message : error }),
     });
-    return { sent: false, reason };
   }
 }

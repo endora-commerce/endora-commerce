@@ -28,7 +28,12 @@ const EMAIL_IMG_STYLE = 'display:block;border:0;outline:none;max-width:100%;heig
 function attrValue(attrs: string, name: string): string {
   const re = new RegExp(`\\b${name}\\s*=\\s*("([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i');
   const match = re.exec(attrs);
-  return match?.[2] ?? match?.[3] ?? match?.[4] ?? '';
+  // As a value: the editor stores `&` as `&amp;`, and `escapeAttr` writes it that way again.
+  return (match?.[2] ?? match?.[3] ?? match?.[4] ?? '')
+    .replace(/&quot;/g, '"')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&');
 }
 
 /** A tag at the current position: `<name ...>` or `</name ...>`. Sticky, so it never skips ahead. */
@@ -155,4 +160,22 @@ export function emailHtmlToPlainText(html: string): string {
     .replace(/&quot;/g, '"')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
+}
+
+/** A sanitized anchor; the sanitizer writes `href` first and double-quoted. */
+const SANITIZED_ANCHOR = /<a href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/gi;
+
+/**
+ * Sanitized HTML with every link written as words, "label: address", or as the
+ * address alone when that is its label, for the plain-text part of an e-mail.
+ * An address that is one variable is left out while the variable is empty.
+ */
+export function linksAsWords(html: string): string {
+  return html.replace(SANITIZED_ANCHOR, (_, href: string, inner: string) => {
+    const label = emailHtmlToPlainText(inner);
+    const address = emailHtmlToPlainText(href);
+    if (label === '' || label === address || `mailto:${label}` === address) return inner === '' ? href : inner;
+    const path = /^\{\{\s*var\s+([^\s}]+)\s*\}\}$/.exec(address)?.[1];
+    return path === undefined ? `${inner}: ${href}` : `${inner}{{if ${path}}}: ${href}{{/if}}`;
+  });
 }

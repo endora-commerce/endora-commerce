@@ -291,6 +291,7 @@ export function toOrderRecord(order: Order): OrderRecord {
     discountTotal: order.discountTotal,
     deliveryTotal: order.deliveryTotal,
     chargeLines: order.chargeLines ?? null,
+    vatMethod: order.vatMethod ?? null,
     total: order.total,
     currency: order.currency,
     promotionCode: order.promotionCode ?? null,
@@ -319,6 +320,7 @@ export function toOrderItemRecord(item: OrderItem): OrderItemRecord {
     orderId: item.orderId,
     productId: item.productId,
     productSnapshot: item.productSnapshot,
+    productNames: item.productNames ?? null,
     variantId: item.variantId ?? null,
     variantSnapshot: item.variantSnapshot ?? null,
     packagingUnitSnapshot: item.packagingUnitSnapshot ?? null,
@@ -326,6 +328,8 @@ export function toOrderItemRecord(item: OrderItem): OrderItemRecord {
     unitPrice: item.unitPrice,
     taxRate: item.taxRate,
     lineTotal: item.lineTotal,
+    discountAmount: item.discountAmount,
+    discountNet: item.discountNet,
     createdAt: item.createdAt,
   };
 }

@@ -46,7 +46,7 @@ const CHANNELS: UrlRedirectChannelStatus[] = [
     warnings: [
       { ruleId: RULE_ID, code: 'target_missing', sourceDisplay: '/old-drill.html', languageCode: 'de' },
       { ruleId: null, code: 'automatic_overflow', sourceDisplay: null, languageCode: null },
-      { ruleId: RULE_RAW, code: 'dropped_loop', sourceDisplay: '/shop/*', languageCode: null, loopWith: [{ source: '/sale', languageCode: 'de' }] },
+      { ruleId: RULE_RAW, code: 'dropped_loop', sourceDisplay: '/shop/*', languageCode: null, loopWith: [{ id: RULE_ID, source: '/sale', languageCode: 'de' }] },
       // A rule deleted since the compile: the warning stays, the rule has no name to give.
       { ruleId: RULE_DELETED, code: 'shadows_live_page', sourceDisplay: null, languageCode: null },
     ],

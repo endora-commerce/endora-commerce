@@ -122,9 +122,12 @@ export async function mountPageBuilderEditor(
     language = 'en',
     activeLanguage,
     wrap,
+    readOnly,
   }: {
     language?: 'en' | 'pl';
     activeLanguage?: string;
+    /** Mounts the editor read-only, as a host does for an operator who may not write. */
+    readOnly?: boolean;
     /** Wraps the editor, e.g. in a router for a field that navigates (feature 196). */
     wrap?: (editor: ReactElement) => ReactElement;
   } = {},
@@ -143,6 +146,7 @@ export async function mountPageBuilderEditor(
               data={data}
               contentKey="pb163-harness"
               {...(activeLanguage === undefined ? {} : { activeLanguage })}
+              {...(readOnly === undefined ? {} : { readOnly })}
               onChange={(next): void => {
                 latest = next;
               }}

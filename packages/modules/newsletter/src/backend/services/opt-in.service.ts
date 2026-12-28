@@ -46,12 +46,18 @@ export class NewsletterOptInService {
     }
   }
 
-  async mintConfirmToken(
-    subscriberId: string,
-    salesChannelId: string | null,
-    signupId: string | null = null,
-    language: string | null = null,
-  ): Promise<string> {
+  /**
+   * The token of a confirmation link. It takes the time the link expires, not a
+   * lifetime, so the same sign-up always gives the same token.
+   */
+  confirmToken(input: {
+    readonly subscriberId: string;
+    readonly signupId: string | null;
+    readonly language: string | null;
+    /** Seconds since 1970. */
+    readonly expiresAt: number;
+  }): string {
+    const { subscriberId, signupId, language, expiresAt } = input;
     return this.tokens.mint(
       'confirm',
       {
@@ -59,13 +65,14 @@ export class NewsletterOptInService {
         ...(signupId === null ? {} : { signupId }),
         ...(language === null ? {} : { language }),
       },
-      await this.confirmTtlSeconds(salesChannelId),
+      expiresAt,
+      0,
     );
   }
 
   /**
-   * Unsubscribe tokens are long-lived (1 year) so links in old mail keep
-   * working. `language` is the e-mail's: the link opens its page in it.
+   * The link of an unsubscribe keeps working for good: `verify` does not read the
+   * expiry of its token. `language` is the e-mail's: the link opens its page in it.
    */
   mintUnsubscribeToken(subscriberId: string, language: string): string {
     return this.tokens.mint('unsubscribe', { id: subscriberId, language }, 365 * 24 * 3600);

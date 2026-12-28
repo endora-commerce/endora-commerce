@@ -111,6 +111,13 @@ export default async function ReturnDetailPage({
           ) : null}
         </div>
       ) : null}
+      {query.submitted === 'already' ? (
+        <div role="status" className="b2b-auth__success mb-4">
+          <p className="m-0 text-ok">
+            {format(t('returns.case.alreadyReceived'), { kind: kindWord, reference: detail.reference ?? detail.rmaNumber ?? '' })}
+          </p>
+        </div>
+      ) : null}
       <h1 className="mb-2">{title}</h1>
       <p className="b2b-stacked__meta">
         <span className="b2b-stacked__status">
@@ -173,6 +180,15 @@ export default async function ReturnDetailPage({
         </table>
       </TableScroll>
       )}
+      {/* Issue #3395 — of an order on a credit limit, only what was paid for it is paid out. */}
+      {detail.creditDebt && (detail.resolutionType === 'refund' || detail.resolutionType === 'credit') ? (
+        <p>
+          {format(t(`account.return.creditDebt.${detail.resolutionType}.${detail.creditDebt.restOutstanding ? 'outstanding' : detail.creditDebt.rest > 0 ? 'rest' : 'none'}`), {
+            lowered: money(detail.creditDebt.lowered),
+            rest: money(detail.creditDebt.rest),
+          })}
+        </p>
+      ) : null}
       </section>
 
       <CasePurchaseContact view={view} t={t} locale={locale} />

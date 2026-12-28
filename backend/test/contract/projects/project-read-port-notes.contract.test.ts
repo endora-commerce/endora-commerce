@@ -14,6 +14,7 @@ import {
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
 import { withModuleOff } from '../../helpers/off-state.js';
+import { statementsDuring } from '../../helpers/statement-tap.js';
 import { seedCrmAdmin, seedCrmOrganization } from '../../helpers/seed-crm.js';
 import { TEST_ADMIN_ID } from '../../helpers/test-actors.js';
 import {
@@ -233,6 +234,32 @@ describe('projects (contract) — projectReadPort.listNotes (issue #1905)', () =
   it('reads nothing for a caller who may not read Projects', async () => {
     const page = await as(outsider.adminUserId, () => port().listNotes({ organizationId: organizationA, limit: 10 }));
     expect(page).toEqual({ items: [], nextCursor: null });
+  });
+
+  /** Issue #1931 — without the index every page scans and sorts all comments. */
+  it('reads a page of the whole walk from the index, without a sort', async () => {
+    const sql = (text: string, params: unknown[] = []) => h.em().getConnection().execute(text, params);
+    try {
+      await sql(
+        `insert into "project_comments" ("id", "project_id", "kind", "author_admin_user_id", "body", "custom_field_values", "created_at")
+         select gen_random_uuid(), ?::uuid, case when g % 4 = 0 then 'message' else 'note' end, ?::uuid, 'T1931', '{}', timestamptz '2025-01-01' + make_interval(mins => g)
+           from generate_series(1, 5000) g`,
+        [projects.a!, TEST_ADMIN_ID],
+      );
+      // The visibility condition is estimated from these tables' statistics.
+      for (const name of ['project_comments', 'projects', 'project_members', 'project_viewers']) {
+        await sql(`analyze "${name}"`);
+      }
+      const { result: first } = await statementsDuring(h.em(), () => as(member.adminUserId, () => port().listNotes({ limit: 50 })));
+      const { statements } = await statementsDuring(h.em(), () => as(member.adminUserId, () => port().listNotes({ limit: 50, cursor: first.nextCursor })));
+      const walk = statements.find((s) => s.text.includes('"cursor_at"'))!;
+      const plan = JSON.stringify(await sql(`explain ${walk.text}`));
+      expect(plan).toContain('project_comments_kind_created_at_id_index');
+      // The remaining sort orders one Project's Organizations, not the walk.
+      expect(plan).not.toContain('Sort Key: c.created_at');
+    } finally {
+      await sql(`delete from "project_comments" where "body" = 'T1931'`);
+    }
   });
 
   it('fails closed while projects is off', async () => {

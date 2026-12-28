@@ -21,7 +21,7 @@ export { FileDropzone } from './FileDropzone.js';
 export { PaginationFooter } from './PaginationFooter.js';
 export type { CursorPaginationFooterProps, PaginationFooterProps } from './PaginationFooter.js';
 export { ResponsiveTable } from './ResponsiveTable.js';
-export type { ResponsiveColumn, ResponsiveTableProps } from './ResponsiveTable.js';
+export type { ResponsiveColumn, ResponsiveTableProps, TableSort } from './ResponsiveTable.js';
 export { RowActionMenu, RowActionMenuItem, RowActionMenuSeparator } from './RowActionMenu.js';
 export type {
   RowActionMenuActionItemProps,
@@ -148,6 +148,11 @@ export type {
   UseConfirmDialog,
   UseConfirmDialogOptions,
 } from './confirm-dialog/ConfirmDialog.js';
+export { ConfirmWithChoicesDialog } from './confirm-with-choices-dialog/ConfirmWithChoicesDialog.js';
+export type {
+  ConfirmWithChoicesDialogProps,
+  ConfirmWithChoicesTexts,
+} from './confirm-with-choices-dialog/ConfirmWithChoicesDialog.js';
 // Issue #1446 (DS-13) — the one unsaved-changes guard: Save / Discard / Stay before a navigation drops edits.
 export { UnsavedChangesDialog, UnsavedChangesHint, useUnsavedChangesGuard } from './unsaved-changes/UnsavedChangesGuard.js';
 export type {

@@ -3,6 +3,7 @@ import { format } from '../i18n/format';
 import { readCurrency, writeCurrency } from '../url-typed-values';
 
 const MESSAGES = {
+  'ORDER_CURRENCY_MISMATCH.payment': 'commerce.error.ORDER_CURRENCY_MISMATCH.payment_surcharge_currency_mismatch',
   'ORDER_CURRENCY_MISMATCH.delivery': 'commerce.checkout.currencyDelivery',
   'ORDER_CURRENCY_MISMATCH.mixed_prices': 'commerce.checkout.currencyMixed',
   'ORDER_CURRENCY_MISMATCH.off_default_prices': 'commerce.checkout.currencyOffDefault',
@@ -19,6 +20,9 @@ export function classifyCurrencyMismatch(raw: unknown): CheckoutCurrencyMismatch
   const details = raw as Record<string, unknown>;
   const currency = writeCurrency(details.orderCurrency);
   if (currency === null) return null;
+  if (details.code === 'payment_surcharge_currency_mismatch' && details.methodType === 'payment') {
+    return { reason: 'ORDER_CURRENCY_MISMATCH.payment', currency };
+  }
   if ('deliveryMethodCurrency' in details) {
     const delivery = writeCurrency(details.deliveryMethodCurrency);
     return delivery !== null && delivery !== currency ? { reason: 'ORDER_CURRENCY_MISMATCH.delivery', currency } : null;

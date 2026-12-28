@@ -114,6 +114,13 @@ describe('the case page of a complaint without an order (R-3)', () => {
     expect(visibleText(await render({ submitted: '1' }))).not.toContain('A confirmation is on its way');
   });
 
+  it('says that a complaint sent again had been filed before, not that it was received now (#3547)', async () => {
+    const text = visibleText(await render({ submitted: 'already' }));
+    expect(text).toContain('We already had your complaint #3F9A21C0, so we didn’t file it a second time.');
+    expect(text).not.toContain('We’ve received your complaint');
+    expect(text).not.toContain('A confirmation is on its way');
+  });
+
   it('renders the over-30 MB refusal in English and Polish (D-9)', async () => {
     const { tooLargeSentence } = await import('../../lib/returns/attachments');
     expect(tooLargeSentence('en-US')).toBe(
@@ -122,5 +129,37 @@ describe('the case page of a complaint without an order (R-3)', () => {
     expect(tooLargeSentence('pl-PL')).toBe(
       'Załączone pliki miały razem ponad 30 MB, więc nic nie zostało wysłane. Wypełnij formularz ponownie i dołącz mniej lub mniejsze pliki — kolejne pliki dodasz na stronie zgłoszenia po jego wysłaniu.',
     );
+  });
+});
+
+/** Issue #3395 — an order bought on a credit limit: the buyer is promised only the money that is paid out. */
+describe('the case page of a return that lowered a debt on a credit limit', () => {
+  const settled = (resolutionType: 'refund' | 'credit', rest: number) => ({
+    ...OFF,
+    kind: 'return',
+    offPlatform: false,
+    orderId: 'o1',
+    resolutionType,
+    totalRefundAmount: 70 + rest,
+    creditDebt: { lowered: 70, rest },
+  });
+
+  it.each([
+    ['refund', 0, 'PLN 70.00 lowered what you owe for this order on your credit limit. There is no payout'],
+    ['refund', 30, 'The remaining PLN 30.00 is paid out to you.'],
+    ['credit', 30, 'The remaining PLN 30.00 is your credit for future orders.'],
+  ] as const)('%s with %s left', async (resolution, rest, sentence) => {
+    detail = settled(resolution, rest);
+    const text = visibleText(await render()).replace(/\u00a0/g, ' ');
+    expect(text).toContain(sentence);
+    if (rest === 0) expect(text).not.toContain('paid out to you');
+  });
+
+  it('promises no credit to an organization without a limit', async () => {
+    const credited = settled('credit', 30);
+    detail = { ...credited, creditDebt: { ...credited.creditDebt!, restOutstanding: true } };
+    const text = visibleText(await render()).replace(/\u00a0/g, ' ');
+    expect(text).toContain('The shop will settle the remaining PLN 30.00 with you.');
+    expect(text).not.toContain('credit for future orders');
   });
 });

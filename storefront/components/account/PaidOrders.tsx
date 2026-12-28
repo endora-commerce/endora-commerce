@@ -76,7 +76,12 @@ export function PaidOrdersTable({ orders, locale }: { orders: readonly PaidOrder
 }
 
 /** FR-071 — read-only: what the payer pays and is invoiced for, and no buyer action. */
-export function PaidOrderDetailView({ order, locale }: { order: PaidOrderDetail; locale: string }): ReactNode {
+export function PaidOrderDetailView({ order, locale, side = 'net' }: {
+  order: PaidOrderDetail;
+  locale: string;
+  /** The side the shop shows this buyer prices on. */
+  side?: 'net' | 'gross';
+}): ReactNode {
   const t = tForLocale(locale);
   const billing = order.billingAddress;
   return (
@@ -139,7 +144,7 @@ export function PaidOrderDetailView({ order, locale }: { order: PaidOrderDetail;
       </address>
 
       <h2 className="mt-10">{t('account.common.items')}</h2>
-      <OrderItemsTable order={{ ...order, itemGroups: [] }} locale={locale} />
+      <OrderItemsTable order={{ ...order, itemGroups: [] }} locale={locale} side={side} />
     </>
   );
 }

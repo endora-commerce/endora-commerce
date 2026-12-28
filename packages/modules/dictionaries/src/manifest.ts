@@ -1,10 +1,12 @@
 // Dictionary module manifest — feature 017 / R10 / T012.
 //
-// Single contribution: the `dictionary.write` permission code, used by
-// every admin endpoint under `/api/v1/admin/dictionary/**`. The bootstrap
-// "Platform Administrator" role holds the wildcard `*` permission and
-// therefore auto-inherits this code; operators who need a narrower role
-// can add `dictionary.write` to a custom role via the existing
+// Two permission codes for the admin endpoints under
+// `/api/v1/admin/dictionary/**`: `dictionary.write` gates every write (and the
+// cache invalidation), and every `GET` answers either `dictionary.read` or
+// `dictionary.write` (issue #3238), so a read-only role can open the registry.
+// The bootstrap "Platform Administrator" role holds the wildcard `*`
+// permission and therefore auto-inherits both; operators who need a narrower
+// role add either code to a custom role via the existing
 // `/api/v1/admin/admin-roles` surface (feature 003).
 //
 // Reads of the Dictionary registry — both storefront (`/api/v1/dictionary`)
@@ -15,6 +17,8 @@ import { defineModuleManifest } from '@endora-commerce/contracts';
 
 export const DICTIONARY_PERMISSIONS = {
   WRITE: 'dictionary.write',
+  /** Issue #3238 — opens every admin `GET`; every write stays on {@link DICTIONARY_PERMISSIONS.WRITE}. */
+  READ: 'dictionary.read',
 } as const;
 
 export type DictionaryPermission =
@@ -41,7 +45,10 @@ export const manifest = defineModuleManifest({
   dependencies: ['currencies', 'languages', 'auth'],
   i18n: { bundlesDir: 'i18n' },
   docs: { dir: 'docs' },
-  permissions: [{ code: DICTIONARY_PERMISSIONS.WRITE, label: 'Manage dictionary registry' }],
+  permissions: [
+    { code: DICTIONARY_PERMISSIONS.WRITE, label: 'Manage dictionary registry' },
+    { code: DICTIONARY_PERMISSIONS.READ, label: 'View dictionary registry' },
+  ],
 
   /**
    * Feature 090 Phase 3 — the eight error codes the incumbent prefix chain
@@ -135,11 +142,13 @@ export const manifest = defineModuleManifest({
    * operator can see changes and the advertisement is now gated the way every
    * other one is.
    *
-   * **Both declare `dictionary.write`, which is the only code this module has.**
-   * All 23 registrations under `/api/v1/admin/dictionary/*` enforce it, reads
-   * included — the registry screen is an editing surface and this module never
-   * split read from write — so the action, the route and the API are one code
-   * and the palette never advertises a 403.
+   * **Both declare `dictionary.write`.** Every write under
+   * `/api/v1/admin/dictionary/*` enforces it, and every `GET` accepts it beside
+   * `dictionary.read` (issue #3238), so the palette never advertises a 403. An
+   * action carries one code (`ModuleActionSchema.requiredPermission` is a single
+   * string, issue #3451): naming `dictionary.read` here would hide both entries
+   * from every role that holds only `dictionary.write`. A reader opens the
+   * registry from the sidebar, whose entries accept either code.
    */
   actions: [
     {

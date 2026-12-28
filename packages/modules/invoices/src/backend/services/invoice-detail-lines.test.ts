@@ -43,6 +43,7 @@ function lineRow(over: Partial<InvoiceLine>): InvoiceLine {
     quantity: '1.000',
     unitNetPrice: '0.0000',
     taxRate: '0.2300',
+    discountNet: '0.00',
     netValue: '0.00',
     grossValue: '0.00',
     orderItemId: null,

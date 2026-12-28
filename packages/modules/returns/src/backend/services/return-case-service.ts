@@ -1,6 +1,6 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { randomUUID } from 'crypto';
-import { ERROR_CODES, RETURN_CASE_CREATED_EVENT, isUuidShape, returnCaseOrderLockKey } from '@endora-commerce/contracts';
+import { ERROR_CODES, RETURN_CASE_CREATED_EVENT, isUuidShape, moneyDifference, returnCaseOrderLockKey } from '@endora-commerce/contracts';
 import type {
   AdminUserReadPort,
   CatalogProductAvailabilityPort,
@@ -22,6 +22,7 @@ import type {
   ReturnCaseSummary,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
+import { replacementOf } from '../commands/return-case-corrective-invoice-record.command.js';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { ReturnCase } from '../entities/return-case.entity.js';
 import { ReturnCaseItem } from '../entities/return-case-item.entity.js';
@@ -146,6 +147,8 @@ export interface GuestFilingSession {
   readonly id: string;
   /** The verified address: the case's contact e-mail (FR-031). */
   readonly email: string;
+  /** The language the link was asked for in: the case's (issue #3346). */
+  readonly language: string;
   readonly verifiedAt: Date;
 }
 
@@ -673,6 +676,7 @@ export class ReturnCaseService {
           submissionKey: input.submissionKey ?? null,
           // 181 data-model §1 — set on a guest's case only.
           guestSessionId: guest?.id ?? null,
+          language: guest?.language ?? null,
           contactVerifiedAt: guest?.verifiedAt ?? null,
           trackingVersion: guest ? 1 : null,
         });
@@ -1128,8 +1132,20 @@ export class ReturnCaseService {
         ? {
             outcome: await this.correctiveOutcomeShown(rc, refund),
             invoiceId: refund.correctiveInvoiceId ?? null,
+            // Issue #3412 — the operator's record; the buyer has the document itself.
+            ...(!opts.customerView && replacementOf(refund) ? { replacedBy: replacementOf(refund)! } : {}),
           }
         : null,
+      ...(refund?.creditDebtLowered != null
+        ? {
+            creditDebt: {
+              lowered: Number(refund.creditDebtLowered),
+              rest: Number(moneyDifference(refund.amount, refund.creditDebtLowered)),
+              // The settlement found no limit to raise.
+              ...(refund.resolutionType === 'credit' && !refund.creditLimitTopupApplied ? { restOutstanding: true as const } : {}),
+            },
+          }
+        : {}),
       // Issue #876 — what the case refunds of the order's delivery and surcharge.
       chargeRefunds: {
         delivery: Number(rc.approvedDeliveryRefund),

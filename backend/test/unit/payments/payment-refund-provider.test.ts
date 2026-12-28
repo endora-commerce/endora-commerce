@@ -93,14 +93,18 @@ const ledgerAnswering = (answer: () => Promise<RefundLedgerClaim>): FakeLedger =
       claims.push(input.idempotencyKey);
       return answer();
     },
-    record: async (recordId, result) => {
+    record: async (recordId, _input, result) => {
       recorded.push({ recordId, state: result.state });
     },
+    known: async () => null,
+    stateNotMade: async () => true,
+    stateMade: async () => true,
+    statePaidByHand: async () => true,
   };
 };
 
 const dispatchingLedger = (): FakeLedger =>
-  ledgerAnswering(async () => ({ kind: 'dispatch', recordId: 'record-1' }));
+  ledgerAnswering(async () => ({ kind: 'dispatch', recordId: 'record-1', mayHaveMoved: false }));
 
 const providerFor = (adapter: string | null, ledger: RefundLedger = dispatchingLedger()): PaymentRefundProvider =>
   new PaymentRefundProvider(orderReadFor(adapter), refusingPaymentMethodRead, ledger);
@@ -176,7 +180,7 @@ describe('PaymentRefundProvider — the per-key refund ledger (#1630)', () => {
   });
 
   /** A handler that counts its calls and answers `result`, or throws `error`. */
-  function registerHandler(answer: () => Promise<{ state: 'issued' | 'failed' | 'pending_manual'; externalReference?: string }>): {
+  function registerHandler(answer: () => Promise<{ state: 'issued' | 'failed' | 'pending_manual'; externalReference?: string; nothingMoved?: true }>): {
     calls: () => number;
   } {
     let calls = 0;
@@ -223,8 +227,8 @@ describe('PaymentRefundProvider — the per-key refund ledger (#1630)', () => {
     }
   });
 
-  it('records a failed outcome, so the next attempt is capped again', async () => {
-    registerHandler(async () => ({ state: 'failed' }));
+  it('records a refund confirmed as not made, so the next attempt is capped again', async () => {
+    registerHandler(async () => ({ state: 'failed', nothingMoved: true }));
     const ledger = dispatchingLedger();
     try {
       const result = await providerFor(ADAPTER, ledger).refund(input);
@@ -262,20 +266,17 @@ describe('PaymentRefundProvider — the per-key refund ledger (#1630)', () => {
     }
   });
 
-  it('dispatches uncapped and records nothing when the order has no paid payment', async () => {
-    const handler = registerHandler(async () => ({ state: 'issued', externalReference: 're_3' }));
-    const ledger = ledgerAnswering(async () => ({ kind: 'uncapped' }));
-    try {
-      const result = await providerFor(ADAPTER, ledger).refund(input);
-      expect(result).toEqual({ state: 'issued', externalReference: 're_3' });
-      expect(handler.calls()).toBe(1);
-      expect(ledger.recorded).toEqual([]);
-    } finally {
-      gatewayRefundRegistry.unregister(ADAPTER);
-    }
+  it.each([
+    ['answers a refund already made', { state: 'issued', externalReference: 're_1' } as const, { state: 'issued', externalReference: 're_1' }],
+    ['keeps an unconfirmed one unconfirmed', 'unconfirmed' as const, { state: 'failed', failureReason: expect.any(String) }],
+    ['books a new one for a person to pay', null, { state: 'pending_manual', failureReason: expect.any(String) }],
+  ])('%s when the gateway is not installed (issue #3342)', async (_name, known, answered) => {
+    const ledger = { ...dispatchingLedger(), known: async () => known };
+    expect(await providerFor('uninstalled', ledger).refund(input)).toEqual(answered);
+    expect(ledger.recorded).toEqual([]);
   });
 
-  it('does not consult the ledger while the gateway module is switched off', async () => {
+  it('claims nothing while the gateway module is switched off', async () => {
     gatewayRefundRegistry.register({ adapterKey: FIXTURE_ADAPTER_KEY, refund: async () => ({ state: 'issued' }) }, FIXTURE_MODULE_ID);
     registryCache.__setEnabledForTesting(ALL_IDS, { deactivated: [FIXTURE_MODULE_ID] });
     const ledger = dispatchingLedger();

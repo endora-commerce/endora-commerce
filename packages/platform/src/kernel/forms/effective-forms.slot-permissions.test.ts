@@ -49,7 +49,7 @@ const DECLARATIONS: FormDeclarationsInput = {
 };
 
 function registry(options: { present?: (moduleId: string) => boolean; slots?: boolean } = {}): FormRegistry {
-  const forms = new FormRegistry({ ...(options.present === undefined ? {} : { isPresent: options.present }) });
+  const forms = new FormRegistry({ permissionChecker: () => undefined, ...(options.present === undefined ? {} : { isPresent: options.present }) });
   const writer = (on: typeof UPDATE) => ({ on, mode: 'update' as const, writes: ['name'], project: () => ({ after: {}, changed: [] }) });
   forms.registerFieldSets('widgets', [
     { set: SET, writers: [writer(UPDATE)] },

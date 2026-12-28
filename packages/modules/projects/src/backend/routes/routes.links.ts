@@ -16,7 +16,8 @@ export interface LinkRoutesDeps {
  *
  * Reading a Project's links is `projects:read`; linking and unlinking
  * `projects:write`. The owner's read code of a kind — `orders:read`,
- * `rfqs:handle`, `crm:read`, `tasks:read` — is asked **by the services**, after
+ * `rfqs:read` or `rfqs:handle` (linking a Quote Request: `rfqs:handle`), `crm:read`,
+ * `tasks:read` — is asked **by the services**, after
  * the owner's presence is decided, never as a route gate: `crm`,
  * `quote_requests` and `tasks` can be switched off, and a gate naming their
  * code would answer 403 where the contract says 503 (D-173). Removing a link

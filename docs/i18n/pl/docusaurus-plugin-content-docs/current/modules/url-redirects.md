@@ -156,8 +156,8 @@ pytanie o usunięcie mówi o tym, a usunięcie nadal można potwierdzić.
 
 Pętla może też powstać bez zapisu, na przykład gdy produkt przejdzie pod inny adres. Następna
 kompilacja pomija wtedy jedną regułę pętli, a pozostałe działają dalej. Wybiera ją w tej kolejności:
-reguła dotycząca tylko zalogowanych kupujących; reguła pod adresem działającej strony, żeby strona się
-pokazała; reguła automatyczna przed regułą zapisaną przez operatora; pojedynczy adres przed wzorcem, a
+reguła pod adresem działającej strony, żeby strona pokazała się każdemu, kto może ją zobaczyć; reguła
+dotycząca tylko zalogowanych kupujących; reguła automatyczna przed regułą zapisaną przez operatora; pojedynczy adres przed wzorcem, a
 wzorzec przed prefiksem; reguła zmieniona najpóźniej. Lista reguł oznacza ją jako *Pominięte: pętla* i
 wymienia do pięciu przekierowań, z którymi tworzy pętlę; tak samo zakładka **Stan w kanałach**. Zmień
 lub usuń jedno z nich. Gdy w pętli nie ma działającej strony, pozostałe przekierowania kończą się

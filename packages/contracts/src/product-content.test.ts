@@ -140,6 +140,22 @@ describe('admin product content shapes', () => {
     });
   });
 
+  it('adminProductContentAttributeSchema may carry the admin access level (#1336)', () => {
+    const attribute = {
+      attributeId: OTHER_UUID,
+      key: 'buying_guide',
+      label: { 'en-US': 'Buying guide' },
+      labelDefault: 'Buying guide',
+      position: 0,
+      languages: [],
+    };
+    accepts(catalog.adminProductContentAttributeSchema, attribute);
+    for (const adminAccess of ['edit', 'read', 'hidden']) {
+      expect(catalog.adminProductContentAttributeSchema.parse({ ...attribute, adminAccess })).toMatchObject({ adminAccess });
+    }
+    rejects(catalog.adminProductContentAttributeSchema, { ...attribute, adminAccess: 'secret' });
+  });
+
   it('adminAttributeUsageSchema carries three non-negative counts', () => {
     accepts(catalog.adminAttributeUsageSchema, { attributeSetCount: 0, productValueCount: 2, productContentCount: 12 });
     rejects(catalog.adminAttributeUsageSchema, { attributeSetCount: -1, productValueCount: 0, productContentCount: 0 });
@@ -162,6 +178,8 @@ describe('storefront product content shapes', () => {
     accepts(catalog.productDetailQuerySchema, {});
     accepts(catalog.productDetailQuerySchema, { include: 'content' });
     rejects(catalog.productDetailQuerySchema, { include: 'other' });
+    accepts(catalog.productDetailQuerySchema, { formerSlug: 'accept' });
+    rejects(catalog.productDetailQuerySchema, { formerSlug: 'true' });
   });
 
   it('productDetailSchema.contentAttributes is optional', () => {

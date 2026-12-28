@@ -1198,6 +1198,8 @@ export async function composeApp(options: ComposeAppOptions): Promise<ComposeApp
     // The membership-governor contribution point (R-10): a register-only facade, so no module can
     // reach `seal`, `tokenModule` or `governing` through the cradle (TM-10); sealed after boot.
     salesChannelMembershipGovernors: salesChannels.membershipGovernors.registrationPort(),
+    // The admission checks (issue #3268), contributed and sealed the same way.
+    salesChannelMembershipAdmissionChecks: salesChannels.membershipAdmission.registrationPort(),
     // The kernel-reserved membership port. `payment_methods` and
     // `delivery_methods` resolve it to auto-bind a new method to the system
     // default channel; both read it when their routes register.
@@ -1699,6 +1701,7 @@ export async function composeApp(options: ComposeAppOptions): Promise<ComposeApp
   await composedModules.runBootHooks();
   // Membership governors register from boot hooks only.
   salesChannels.membershipGovernors.seal();
+  salesChannels.membershipAdmission.seal();
   // The bracket opened beside the writer closes here: what a plugin body,
   // a worker or a request widens from now on is not the process start.
   escapeHatchAudit.endBoot();

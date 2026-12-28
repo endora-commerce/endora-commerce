@@ -113,7 +113,7 @@ function updateWidget(action = 'widget.update', overrides: { readonly [K in keyo
 
 /** A field-rule check source answering `check` for `actions` and nothing else. */
 function checkFor(actions: readonly string[], check: FieldRuleCheck) {
-  return { fieldRuleCheck: (action: string) => (actions.includes(action) ? check : undefined) };
+  return { permissionChecker: () => undefined, fieldRuleCheck: (action: string) => (actions.includes(action) ? check : undefined) };
 }
 
 describe('CommandBus — the field-rule check (193 T021)', () => {

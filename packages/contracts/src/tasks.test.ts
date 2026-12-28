@@ -352,9 +352,48 @@ describe('§3 lookups', () => {
     rejects(tasks.TaskMentionableLookupQuerySchema, { taskId: 'TSK-1' });
   });
 
+  it('people are looked up by name or by id, at most 20 ids and never both', () => {
+    accepts(tasks.TaskPersonLookupQuerySchema, {});
+    accepts(tasks.TaskPersonLookupQuerySchema, { q: 'anna' });
+    expect(tasks.TaskPersonLookupQuerySchema.parse({ id: UUID_A })).toEqual({ id: [UUID_A] });
+    accepts(tasks.TaskPersonLookupQuerySchema, { id: uuids(20) });
+    rejects(tasks.TaskPersonLookupQuerySchema, { id: uuids(21) });
+    rejects(tasks.TaskPersonLookupQuerySchema, { id: 'anna' });
+    rejects(tasks.TaskPersonLookupQuerySchema, { q: 'anna', id: UUID_A });
+  });
+
   it('records are looked up per link kind', () => {
     accepts(tasks.TaskRecordLookupQuerySchema, { kind: 'opportunity', q: 'OPP' });
     rejects(tasks.TaskRecordLookupQuerySchema, { kind: 'product', q: 'x' });
+    // Issue #3238 — the link picker and the list's filter ask apart; a link is the default.
+    expect(tasks.TaskRecordLookupQuerySchema.parse({ kind: 'quote_request' }).purpose).toBe('link');
+    accepts(tasks.TaskRecordLookupQuerySchema, { kind: 'quote_request', q: 'RFQ', purpose: 'filter' });
+    rejects(tasks.TaskRecordLookupQuerySchema, { kind: 'quote_request', purpose: 'read' });
+  });
+
+  it('a record is looked up by a search or by its id, never both (#502)', () => {
+    accepts(tasks.TaskRecordLookupQuerySchema, { kind: 'order' });
+    accepts(tasks.TaskRecordLookupQuerySchema, { kind: 'order', id: UUID_A });
+    rejects(tasks.TaskRecordLookupQuerySchema, { kind: 'order', id: 'ORD-1' });
+    rejects(tasks.TaskRecordLookupQuerySchema, { id: UUID_A });
+    const both = tasks.TaskRecordLookupQuerySchema.safeParse({ kind: 'order', q: 'x', id: UUID_A });
+    expect(both.error?.issues.map((issue) => issue.path)).toEqual([['id']]);
+  });
+
+  it('a context to filter by is looked up by a search, or by its type and id together (#502)', () => {
+    accepts(tasks.TaskContextFilterLookupQuerySchema, {});
+    accepts(tasks.TaskContextFilterLookupQuerySchema, { q: 'PRJ' });
+    accepts(tasks.TaskContextFilterLookupQuerySchema, { contextType: 'project', contextId: UUID_A });
+    rejects(tasks.TaskContextFilterLookupQuerySchema, { q: 'x'.repeat(201) });
+    rejects(tasks.TaskContextFilterLookupQuerySchema, { contextType: 'project', contextId: 'PRJ-1' });
+    for (const query of [
+      { contextType: 'project' },
+      { contextId: UUID_A },
+      { q: 'PRJ', contextType: 'project', contextId: UUID_A },
+    ]) {
+      const refused = tasks.TaskContextFilterLookupQuerySchema.safeParse(query);
+      expect(refused.error?.issues.map((issue) => issue.path), JSON.stringify(query)).toEqual([['contextId']]);
+    }
   });
 });
 

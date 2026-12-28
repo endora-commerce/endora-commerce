@@ -90,10 +90,17 @@ async function scopedGroup(): Promise<HTMLElement> {
   return screen.findByRole('group', { name: /status in one channel/i });
 }
 
+/** The channel's select, once the channels are read. */
+async function channelSelect(group: HTMLElement): Promise<HTMLElement> {
+  const select = within(group).getByRole('combobox', { name: /sales channel/i });
+  await waitFor(() => expect(select.querySelector(`option[value="${B2C}"]`)).not.toBeNull());
+  return select;
+}
+
 async function chooseScope(user: ReturnType<typeof userEvent.setup>, value: string, language = 'de'): Promise<void> {
   await user.click(screen.getByRole('checkbox', { name: /status in one channel/i }));
   const group = await scopedGroup();
-  await user.selectOptions(within(group).getByRole('combobox', { name: /sales channel/i }), B2C);
+  await user.selectOptions(await channelSelect(group), B2C);
   const languageSelect = within(group).getByRole('combobox', { name: /language/i });
   await waitFor(() => expect(within(languageSelect).getByRole('option', { name: 'de' })).toBeTruthy());
   await user.selectOptions(languageSelect, language);
@@ -159,7 +166,7 @@ describe('bulk status in one channel (US5)', () => {
     renderDialog();
     await user.click(await screen.findByRole('checkbox', { name: /status in one channel/i }));
     const group = await scopedGroup();
-    await user.selectOptions(within(group).getByRole('combobox', { name: /sales channel/i }), B2C);
+    await user.selectOptions(await channelSelect(group), B2C);
     await user.click(screen.getByRole('button', { name: /^apply$/i }));
     const value = within(group).getByRole('combobox', { name: /^status$/i });
     expect(value.getAttribute('aria-invalid')).toBe('true');
@@ -284,7 +291,7 @@ describe('bulk status in one channel (US5)', () => {
     renderDialog();
     await user.click(await screen.findByRole('checkbox', { name: /status in one channel/i }));
     const group = await scopedGroup();
-    await user.selectOptions(within(group).getByRole('combobox', { name: /sales channel/i }), B2C);
+    await user.selectOptions(await channelSelect(group), B2C);
     const languageSelect = within(group).getByRole('combobox', { name: /language/i });
     await waitFor(() => expect(within(languageSelect).getByRole('option', { name: 'de' })).toBeTruthy());
     await user.selectOptions(languageSelect, 'de');
@@ -320,7 +327,7 @@ describe('bulk status in one channel (US5)', () => {
     renderDialog();
     await user.click(await screen.findByRole('checkbox', { name: /status in one channel/i }));
     const group = await scopedGroup();
-    await user.selectOptions(within(group).getByRole('combobox', { name: /sales channel/i }), B2C);
+    await user.selectOptions(await channelSelect(group), B2C);
     expect(await within(group).findByText(/languages could not be loaded/i)).toBeTruthy();
     await user.selectOptions(within(group).getByRole('combobox', { name: /^status$/i }), 'inactive');
     await user.click(screen.getByRole('button', { name: /^apply$/i }));

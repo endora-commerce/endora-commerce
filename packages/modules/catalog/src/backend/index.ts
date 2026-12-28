@@ -8,8 +8,9 @@ import {
   CATALOG_WEBHOOK_EVENT_TYPES,
   ERROR_CODES,
   SEARCH_INDEX_PRODUCTS_SYNCED_EVENT,
-  createProductTaxRateResolver,
+  createBuyerTaxRateReader,
   type ListingPriceOrderPort,
+  type ListingPriceRangePort,
   type ListingPricePort,
   type ListingPriceDetailPort,
   type WebhookEventRegistryPort,
@@ -17,8 +18,8 @@ import {
 import type { AuditReferenceRegistryPort } from '@endora-commerce/contracts';
 import type { AdminProductVisibilityPort, PermissionReadPort, ProductRuleGovernancePort, SeoSitemapSourceRegistry, UrlAddressSourceRegistryPort, UrlRedirectRuleReadPort } from '@endora-commerce/contracts';
 import type { RedirectShadowSource } from './services/category-redirect-shadows.js';
-import { createCatalogAdminProductVisibility, NO_PRODUCT_HIDDEN } from './services/admin-product-visibility.js';
-import { toScopeChannel } from '@endora-commerce/contracts';
+import { createCatalogAdminProductVisibility, hiddenProductIds, NO_PRODUCT_HIDDEN } from './services/admin-product-visibility.js';
+import { SALES_CHANNEL_HOOKABLE_ACTIONS, toScopeChannel } from '@endora-commerce/contracts';
 import type { GovernedChannelsSource } from './services/governed-pending.js';
 import type {
   AdminI18nTranslatePort,
@@ -80,7 +81,7 @@ import {
 import { effectiveState } from '@endora-commerce/platform/kernel';
 import { CATALOG_MERGE_PARTICIPATION_KEY, CatalogMergeParticipant } from './merge/organization-merge-participant.js';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
-import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
+import type { ChannelMembershipAdmissionRegistryPort, SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import type { SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
 import type { SchemaExtensionReads, SettingsReadPort } from '@endora-commerce/platform/kernel';
 import { createCategoryAdminSearchProvider, createProductAdminSearchProvider } from './admin-search-provider.js';
@@ -109,6 +110,8 @@ import { ProductChannelScope } from './entities/product-channel-scope.entity.js'
 import { ProductContentValue } from './entities/product-content-value.entity.js';
 import { ProductUrlKey } from './entities/product-url-key.entity.js';
 import { CategoryUrlKey } from './entities/category-url-key.entity.js';
+import { CategoryFormerSlug } from './entities/category-former-slug.entity.js';
+import { ProductFormerSlug } from './entities/product-former-slug.entity.js';
 import { CategoryUpgradeSlugRename } from './entities/category-upgrade-slug-rename.entity.js';
 import { ProductUrlRedirect } from './entities/product-url-redirect.entity.js';
 import { ProductEditorPreference } from './entities/product-editor-preference.entity.js';
@@ -134,6 +137,7 @@ import {
   indexSyncedHandler,
   productPageChangeHandler,
 } from './services/product-page-revalidation.js';
+import { productPageKeys } from './services/product-page-keys.js';
 import { UrlKeyService } from './services/url-key.service.js';
 import {
   PublicationWindowSweep,
@@ -806,16 +810,7 @@ export function registerModule(ctx: ModuleContext): void {
         ({ emFactory, catalogCategoryRevalidator }: Pick<CatalogCradle, 'emFactory' | 'catalogCategoryRevalidator'>) =>
           new ProductPageRevalidation({
             revalidator: catalogCategoryRevalidator,
-            keysOf: async (productIds) => {
-              const em = emFactory();
-              const ids = [...productIds];
-              const [products, keys, redirects] = await Promise.all([
-                em.find(Product, { id: { $in: ids } }, { fields: ['slug'] }),
-                em.find(ProductUrlKey, { productId: { $in: ids } }, { fields: ['key'] }),
-                em.find(ProductUrlRedirect, { productId: { $in: ids } }, { fields: ['key'] }),
-              ]);
-              return [...products.map((p) => p.slug), ...keys.map((k) => k.key), ...redirects.map((r) => r.key)];
-            },
+            keysOf: (productIds) => productPageKeys(emFactory(), productIds),
             // Spec 202 (FR-059, FR-061) — a membership change on a governed channel also drops the
             // listing and search reads; with `product_visibility_rules` off nothing is governed (FR-073).
             governedChannelIds: governedChannelIdsSource({
@@ -964,7 +959,7 @@ export function registerModule(ctx: ModuleContext): void {
             // Issue #852 — the buyer's VAT rate per product, by the rule the
             // cart uses: `organizations`' tax profile and `taxes`' rules, both
             // owners non-deactivatable.
-            productTaxRates: createProductTaxRateResolver({
+            productTaxRates: createBuyerTaxRateReader({
               taxProfiles: lazyPort<OrganizationTaxProfilePort>(ctx, 'organizationTaxProfilePort'),
               taxes: lazyPort<TaxServicePort>(ctx, 'taxService'),
             }),
@@ -1361,7 +1356,7 @@ export function registerModule(ctx: ModuleContext): void {
             // same declared edge. Two `lazyPort` calls rather than one widened
             // type, because a captured gate keeps answering after its owner is
             // switched off and both of these are handed to a singleton.
-            lazyPort<ListingPriceOrderPort>(ctx, 'pricingService'),
+            lazyPort<ListingPriceOrderPort & ListingPriceRangePort>(ctx, 'pricingService'),
             ctx.log,
             cursorSeal,
           ),
@@ -1666,6 +1661,38 @@ export function registerModule(ctx: ModuleContext): void {
       }),
     );
     registry.register(createCategoryAdminSearchProvider({ search: (query) => service.searchCategories(query) }));
+  });
+
+  // Issue #3268 — a sales channel has one product per URL key, whoever joins it and whatever it offers.
+  const channelUrlKeys = () =>
+    new UrlKeyService(() => cradle().emFactory(), lazyPort<SalesChannelMembershipPort>(ctx, 'salesChannelMembershipPort'));
+  /**
+   * The products hidden from the acting administrator, left unnamed in a refusal; none for the system.
+   * Asked ahead of the locks: under them nothing may need a second connection.
+   */
+  const hiddenFrom = async (em: EntityManager, adminUserId: string | null) => {
+    const scope = adminUserId === null ? null : await adminProductVisibility.scopeFor(adminUserId);
+    return async (ids: readonly string[]) => (scope === null ? new Set<string>() : hiddenProductIds(em, adminProductVisibility, scope, ids));
+  };
+  ctx.commandHooks([
+    {
+      id: 'url-keys-follow-channel-languages',
+      on: SALES_CHANNEL_HOOKABLE_ACTIONS.update,
+      phase: 'beforeCommit',
+      handler: async ({ em, data, actor, run }) => channelUrlKeys().followChannelLanguages(em, run, data, await hiddenFrom(em, actor.actorAdminUserId)),
+    },
+  ]);
+  ctx.onBoot(() => {
+    // The kernel's membership mutator asks before it adds a product to a channel. A contribution
+    // hook: presence is asked per mutation.
+    const urlKeys = channelUrlKeys();
+    lazyPort<ChannelMembershipAdmissionRegistryPort>(ctx, 'salesChannelMembershipAdmissionChecks').register({
+      moduleId: 'catalog',
+      entityTypes: ['product'],
+      prepare: (em, { channelIds, entityIds }) => urlKeys.lockJoins(em, channelIds, entityIds),
+      refusals: async (em, { channelId, entityIds, actorAdminUserId, movedToDefault }) =>
+        urlKeys.joinRefusals(em, { channelId, productIds: entityIds, movedToDefault }, await hiddenFrom(em, actorAdminUserId)),
+    });
   });
 
   /**
@@ -2023,6 +2050,7 @@ export const entities = [
   BundleSlotOption,
   BundleSlot,
   Category,
+  CategoryFormerSlug,
   CategoryUpgradeSlugRename,
   CategoryUrlKey,
   GalleryItemLabel,
@@ -2037,6 +2065,7 @@ export const entities = [
   ProductChannelScope,
   ProductContentValue,
   ProductEditorPreference,
+  ProductFormerSlug,
   ProductLink,
   ProductListSavedView,
   ProductPackagingUnit,

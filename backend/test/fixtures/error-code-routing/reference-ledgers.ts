@@ -190,6 +190,25 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'invoiced: there is no sale left to document. The noun is the invoice, which `invoices` ' +
       'owns, and `invoices` raises it; the automatic issuance skips the order and logs the code.',
   },
+  PROFORMA_ALREADY_ISSUED: {
+    to: 'invoices',
+    reason:
+      'Minted by issue #3448 for a proforma asked for an order that has one. The sentence names the ' +
+      'issued number. Before it, the request answered VERSION_CONFLICT, as a second VAT invoice does.',
+  },
+  PROFORMA_ORDER_CANCELLED: {
+    to: 'invoices',
+    reason:
+      'Minted by issue #3448 for a proforma asked for a cancelled order: there is nothing to pay. ' +
+      'Before it, such a request was answered with a document.',
+  },
+  INVOICE_RETURN_UNFINISHED: {
+    to: 'invoices',
+    reason:
+      'Minted by issue #2903 for the first VAT invoice of an order one of whose returns has a ' +
+      'settlement that was started and not finished: what it refunded is not known yet. The noun is ' +
+      'the invoice, which `invoices` owns and raises it for; automatic issuing defers on it.',
+  },
   INVOICE_SELLER_DATA_MISSING: {
     to: 'invoices',
     reason:
@@ -952,6 +971,12 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'every channel. It was `400 VALIDATION_FAILED` reading "The channel set was refused. A base ' +
       'book is channel-independent and has no channel set."',
   },
+  PRICE_BOOK_SAVED_VIEW_NAME_TAKEN: {
+    to: 'price_lists',
+    reason:
+      'Minted with saved views on the price-book list (issue #408): a saved view of the list named as one ' +
+      'its owner already has, case-insensitively. One raise site, `PriceBookListViewService`.',
+  },
   PRECEDENCE_CHANGE_UNAVAILABLE: {
     to: 'price_lists',
     reason:
@@ -1440,8 +1465,8 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
     to: 'product_feeds',
     reason:
       'Minted by issue #3271 for a feed schedule that can never run: a field out of range, a ' +
-      'step below 1, a reversed range, a day no chosen month has, or not five numeric fields ' +
-      '(`details.code`). It was `VALIDATION_FAILED` with an English literal the envelope never ' +
+      'step below 1, a reversed range, a value named twice in one field (issue #2950), a day no ' +
+      'chosen month has, or not five numeric fields (`details.code`). It was `VALIDATION_FAILED` with an English literal the envelope never ' +
       'replaces; the sentence has to name the field that is wrong, in the reader\'s language. ' +
       'The raise sites are the module\'s admin routes and `product-feed.service.ts`.',
   },
@@ -1511,6 +1536,53 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'Minted by issue #625 (#86) for a settlement refused because another settlement of the same ' +
       'order holds its lock; retryable. It was `409 VALIDATION_FAILED` with `details.code` ' +
       '`settlement_in_progress`.',
+  },
+  RETURN_SETTLEMENT_DECIDED: {
+    to: 'returns',
+    reason:
+      'Minted by issue #2903 for a retry of a settlement whose money may have moved, asked for ' +
+      'with other choices than the first attempt (tokens `refund`, `credit`, `correction`). New ' +
+      'with the code: such a retry was carried out, and could pay a second time.',
+  },
+  RETURN_SETTLEMENT_UNFINISHED: {
+    to: 'returns',
+    reason:
+      'Minted by issue #2903 for whatever a settlement started and not finished blocks: another ' +
+      'case of the order, a status change, the consent, the refused-parcel mark, the workflow edge ' +
+      'it needs. New with the code; no earlier answer.',
+  },
+  RETURN_SETTLEMENT_DECISION_UNREADABLE: {
+    to: 'returns',
+    reason:
+      'Minted by issue #2903 for a stored settlement decision of an unknown version or shape, ' +
+      'refused rather than recomputed. New with the code; no earlier answer.',
+  },
+  RETURN_EARLIER_ATTEMPT_UNKNOWN: {
+    to: 'returns',
+    reason:
+      'Minted by issue #2903 for settling a case filed before decisions were stored while a module ' +
+      'that would know of an earlier attempt is switched off (tokens name it). New with the code: ' +
+      'such a case was settled as if nothing had been paid or issued.',
+  },
+  RETURN_PAYOUT_MISMATCH: {
+    to: 'returns',
+    reason:
+      'Minted by issue #3395 for a refund that expects to pay out another amount than the customer has ' +
+      'paid of a return, while the rest lowers a debt on a credit limit. New with the code: the field is new.',
+  },
+  RETURN_CORRECTION_WAIVER_REFUSED: {
+    to: 'returns',
+    reason:
+      'Minted by issue #3412 for a return that cannot go without its corrective invoice: finished ' +
+      'without it, or given a document that replaces it (tokens say why not). New with the code: ' +
+      'neither existed before.',
+  },
+  RETURN_REFUND_STATEMENT_REFUSED: {
+    to: 'returns',
+    reason:
+      'Minted by issue #2903 for an operator statement about an unconfirmed gateway refund that what ' +
+      'the platform knows contradicts, or that is about no such refund (tokens say which). New with ' +
+      'the code: the statements are new.',
   },
   RETURN_CORRECTION_MANUAL_REQUIRED: {
     to: 'returns',
@@ -1689,6 +1761,14 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'The request is `related_payers`\' own row. `VERSION_CONFLICT` is not reused: re-reading does ' +
       'not help, the request is closed.',
   },
+  RELATED_PAYER_OWN_TAX_ID: {
+    to: 'related_payers',
+    reason:
+      'Minted for issue #3381: a payer request or an invitation that names the sender\'s own tax ID. ' +
+      'Raised by the request service before the tax ID is looked up; the sender knows its own number, ' +
+      'so the refusal reveals nothing about another company (FR-041). `VALIDATION_FAILED` is not ' +
+      'reused: the number is well formed, and the sentence has to say whose it is.',
+  },
   STAFF_ANNOUNCEMENT_INCOMPLETE: {
     to: 'staff_announcements',
     reason:
@@ -1835,6 +1915,14 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'its message, which the envelope leaves untouched for that code, so a client could not ' +
       'tell it from a malformed request and the buyer read an identifier. The noun is the cart ' +
       'line and the one raise site is `carts`\' `CartService.addItem`.',
+  },
+  CART_PRODUCT_COMPOSITE: {
+    to: 'carts',
+    reason:
+      'Minted by issue #3376 for a cart line that names a bundle or a grouped set without the ' +
+      'products it consists of. Such a line used to be stored at the price of the set, and the ' +
+      'order did not say what to ship. The noun is the cart line and the one raise site is ' +
+      '`carts`\' `CartService`.',
   },
   CART_QUANTITY_INVALID: {
     to: 'carts',
@@ -3042,6 +3130,12 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'Minted with the `filter_landing_pages` module (`specs/218-filter-landing-pages/`), which did ' +
       'not exist when the prefix chain was deleted: a create over the per-channel count of landing pages.',
   },
+  CHANNEL_LANGUAGE_URL_KEY_CONFLICTS: {
+    to: 'catalog',
+    reason:
+      'Minted with issue #3268, after the prefix chain was deleted: a sales channel\'s new language would ' +
+      'give a product a URL key another product has there. The key is a product\'s, so `catalog` owns it.',
+  },
   FILTER_LANDING_PAGE_VERSION_CONFLICT: {
     to: 'filter_landing_pages',
     reason:
@@ -3373,6 +3467,12 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'with an English literal the envelope never replaces: ' +
       'cancelling a campaign that is no longer a draft or scheduled; the status travels in `details`.',
   },
+  NEWSLETTER_CAMPAIGN_NOT_SENDABLE: {
+    to: 'newsletter',
+    reason:
+      'Minted by issue #3545 with the check itself: sending or scheduling a campaign that is no longer ' +
+      'a draft or scheduled; the status travels in `details`.',
+  },
   NEWSLETTER_PROVIDER_NOT_CONFIGURED: {
     to: 'newsletter',
     reason:
@@ -3551,6 +3651,20 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'for the category row lock or one of its key locks, held by another save of the same category ' +
       'or key. The noun is a category URL key, a `catalog` row; the one raise site is the category ' +
       'key writer.',
+  },
+  CATALOG_LISTING_TIMED_OUT: {
+    to: 'catalog',
+    reason:
+      'Minted by issue #3576 for a product listing, or its filter counts, that reached the 5 s ' +
+      'statement time limit; it was `500 INTERNAL`. The noun is the product listing, a `catalog` ' +
+      'read; the one raise site is `CatalogQueryService`.',
+  },
+  PRODUCT_URL_KEYS_BUSY: {
+    to: 'catalog',
+    reason:
+      'Minted by issue #3268 for a product URL key write, or a product joining a sales channel, that ' +
+      'waited its 5 s for a channel, product or key lock another such write holds. The noun is a ' +
+      'product URL key, a `catalog` row; the one raise site is the product key writer.',
   },
   CATEGORY_NOT_FOUND: {
     to: 'catalog',
