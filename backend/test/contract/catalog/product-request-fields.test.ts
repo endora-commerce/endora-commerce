@@ -213,6 +213,38 @@ describe('a product request field is written or refused (#3600)', () => {
     expect((await row(id))['description']).toBeNull();
   });
 
+  it('an upsert without a description keeps the text of a known product and creates a new one without', async () => {
+    const existing = body();
+    const id = await created(existing);
+    const { description: _left, ...without } = existing;
+    const known = await put(existing.sku, { ...without, name: 'After' });
+    expect(known.statusCode, known.body).toBe(200);
+    expect(await row(id)).toMatchObject({ name: 'After', description: 'Old text' });
+
+    const fresh = { ...without, sku: `F3600-${randomUUID().slice(0, 12)}` };
+    const first = await put(fresh.sku, fresh);
+    expect(first.statusCode, first.body).toBe(201);
+    expect((await row(first.json<{ data: { id: string } }>().data.id))['description']).toBeNull();
+    // The admin create still asks for the field.
+    expect((await post({ ...fresh, sku: `${fresh.sku}-A` })).statusCode).toBe(400);
+  });
+
+  it('a create and an update refuse the same bad fulfilment values', async () => {
+    const existing = body();
+    const id = await created(existing);
+    for (const bad of [
+      { fulfilmentStrategy: 'nearest' },
+      { fulfilmentStrategyWarehouseOrder: ['not-a-uuid'] },
+      { fulfilmentStrategyWarehouseOrder: WAREHOUSE },
+    ]) {
+      const fresh = body('simple', bad);
+      const codes = [await post(fresh), await patch(id, bad), await put(fresh.sku, fresh), await put(existing.sku, { ...existing, ...bad })].map(
+        (res) => [res.statusCode, errorOf(res).code],
+      );
+      expect(codes).toEqual(Array.from({ length: 4 }, () => [400, 'VALIDATION_FAILED']));
+    }
+  });
+
   it('refuses an address on a simple product, none on a virtual one, and a file that is not there', async () => {
     const simple = await created(body());
     const virtual = await created(body('virtual'));

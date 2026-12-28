@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { createProductRequestSchema } from '@endora-commerce/contracts';
+import { upsertProductRequestSchema } from '@endora-commerce/contracts';
 import type { CatalogQueryService } from './services/catalog-query.service.js';
 import type { CatalogAdminService } from './services/catalog-admin.service.js';
 import type { AttributeSetService } from './services/attribute-set.service.js';
@@ -53,7 +53,7 @@ export async function registerCatalogApiKeyRoutes(
     {
       preValidation: noteSentBody,
       preHandler: requireApiKey('catalog:write'),
-      schema: { body: createProductRequestSchema },
+      schema: { body: upsertProductRequestSchema },
     },
     async (request, reply) => {
       refuseNotedFieldsWrittenElsewhere(request);
@@ -61,7 +61,7 @@ export async function registerCatalogApiKeyRoutes(
       // `extensions` (`specs/193-admin-form-extensions/` FR-127) is the admin form's slot
       // values; this integration upsert is no admin form, so it hands no module a slice — the
       // member is dropped, as it was stripped before the body schema had it.
-      const { extensions: _formSlots, ...body } = createProductRequestSchema.parse(request.body);
+      const { extensions: _formSlots, ...body } = upsertProductRequestSchema.parse(request.body);
       // The path SKU wins over body SKU (path is the resource identifier).
       const payload = { ...body, sku };
 
@@ -83,7 +83,7 @@ export async function registerCatalogApiKeyRoutes(
         reply.status(200);
         return { data: updated };
       }
-      const created = await deps.adminService.createProduct(payload);
+      const created = await deps.adminService.createProduct({ ...payload, description: payload.description || null });
       reply.status(201);
       return { data: created };
     },

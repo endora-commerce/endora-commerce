@@ -923,7 +923,7 @@ metody `create` i `update` powyżej zapisują każde pole, które przyjmują, al
 | `downloadAssetId`, `downloadUrl` | Zapisywane. Sprawdzany jest produkt w stanie po zapisie: produkt `virtual` ma dokładnie jedno z tych dwóch pól, każdy inny typ żadnego. W przeciwnym razie `422 VALIDATION_FAILED` z `details.field` (przy tworzeniu `400`). Plik, który nie istnieje albo którego wywołujący nie może zobaczyć, daje `404 ASSET_NOT_FOUND`. W `PATCH` wyślij `null` dla pola, które zastępujesz; w `PUT` pominięte pole oznacza `null`. Aktualizacja, która nie wysyła żadnego z nich, niczego tu nie sprawdza. |
 | `assetIds` | `422 VALIDATION_FAILED`: użyj `POST /api/v1/admin/catalog/products/:productId/gallery`. Pusta lista albo `null` są przyjmowane i nic nie robią. |
 | `initialStock` | `422 VALIDATION_FAILED`: użyj `PUT /api/v1/admin/inventory/levels`, dla wariantu z `variantId`. `null` jest przyjmowane i nic nie robi; `0` jest odrzucane, bo prosi o konkretną ilość. |
-| `description` | `null` albo pusty tekst w aktualizacji usuwa opis. W `PATCH` i w porcie żądanie bez tego pola zostawia opis; `PUT` zawsze go wymaga. |
+| `description` | `null` albo pusty tekst w aktualizacji usuwa opis. W `PATCH`, w porcie oraz w `PUT` dla istniejącego SKU żądanie bez tego pola zostawia opis. `PUT`, które tworzy produkt, też może je pominąć; produkt nie ma wtedy opisu. |
 | `type` | Ustawiany przy tworzeniu. Aktualizacja może ponownie wysłać zapisany typ; inny daje `409 FIELD_IMMUTABLE`. |
 
 Dwie odmowy, które wskazują inny endpoint, podają go w `details.endpoint`.

@@ -870,20 +870,33 @@ const baseProductRequestObject = z.object({
   extensions: EntityExtensionsInputSchema.optional(),
 });
 
-export const createProductRequestSchema = baseProductRequestObject.refine(
-  (v) => {
-    const hasAsset = v.downloadAssetId != null;
-    const hasUrl = v.downloadUrl != null;
-    if (v.type === 'virtual') return hasAsset !== hasUrl; // exactly one of
-    return !hasAsset && !hasUrl; // non-virtual must have neither
-  },
-  {
-    message:
-      'virtual products require exactly one of `downloadAssetId` or `downloadUrl`; non-virtual products MUST have neither.',
-    path: ['downloadUrl'],
-  },
-);
+const downloadMatchesType = (v: {
+  type: ProductType;
+  downloadAssetId?: string | null | undefined;
+  downloadUrl?: string | null | undefined;
+}): boolean => {
+  const hasAsset = v.downloadAssetId != null;
+  const hasUrl = v.downloadUrl != null;
+  if (v.type === 'virtual') return hasAsset !== hasUrl; // exactly one of
+  return !hasAsset && !hasUrl; // non-virtual must have neither
+};
+const DOWNLOAD_MATCHES_TYPE = {
+  message:
+    'virtual products require exactly one of `downloadAssetId` or `downloadUrl`; non-virtual products MUST have neither.',
+  path: ['downloadUrl'],
+};
+
+export const createProductRequestSchema = baseProductRequestObject.refine(downloadMatchesType, DOWNLOAD_MATCHES_TYPE);
 export type CreateProductRequest = z.infer<typeof createProductRequestSchema>;
+
+/**
+ * Issue #3601 — the body of `PUT /api/v1/catalog/products/by-sku/:sku`: a create request whose
+ * `description` may be left out. A known product then keeps its description; a new one has none.
+ */
+export const upsertProductRequestSchema = baseProductRequestObject
+  .partial({ description: true })
+  .refine(downloadMatchesType, DOWNLOAD_MATCHES_TYPE);
+export type UpsertProductRequest = z.infer<typeof upsertProductRequestSchema>;
 
 // `type` is immutable after creation: the stored type may be sent again, another
 // one is refused with 409 FIELD_IMMUTABLE.
