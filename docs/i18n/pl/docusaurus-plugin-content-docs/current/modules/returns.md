@@ -283,7 +283,12 @@ dla kanału sprzedaży. Domyślnie ustawienie jest wyłączone.
   gdzie indziej* i pozwala filtrować po **Pochodzeniu**; szczegóły pokazują zakup, kontakt i adres
   zwrotny tak, jak podał je klient.
 - **Ponowne wysłanie** — formularz niesie klucz zgłoszenia, więc ponowne wysłanie (podwójne
-  kliknięcie, przycisk *Wstecz* przeglądarki) zwraca już złożoną sprawę.
+  kliknięcie, przycisk *Wstecz* przeglądarki) zwraca już złożoną sprawę. Klucz zostaje razem
+  z odpowiedziami, gdy formularz wraca po błędzie. Klient, który wysyła go ponownie, bo
+  odpowiedź nie dotarła, też dostaje tamtą sprawę, razem z jej plikami. Strona mówi, że sprawa
+  była już złożona, i pokazuje ją tak, jak przyszła za pierwszym razem; późniejsza zmiana
+  w formularzu nie jest do niej dopisywana. Formularz otwarty od nowa to nowa sprawa. Tak samo
+  działa reklamacja gościa oraz zwrot lub reklamacja do zamówienia.
 
 ## Reklamacje od gości
 

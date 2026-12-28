@@ -140,16 +140,11 @@ describe('orders — a discount lowers the VAT (#926) [integration]', () => {
   }
 
   async function expectDocumentsAgree(order: Amounts): Promise<Document[]> {
-    // The proforma the placement opened, then one issued from the panel in its place, then the invoice.
-    const opened = await sql<{ id: string }>(`select "id" from "invoices" where "order_id" = ? and "kind" = 'proforma'`, [order.id]);
-    expect(opened).toHaveLength(1);
-    const placed = await call<Document>('GET', `/api/v1/admin/invoices/${opened[0]!.id}`, ADMIN_COOKIE);
-    await sql(`delete from "invoices" where "id" = ?`, [opened[0]!.id]);
-    const documents: Document[] = [placed];
+    const documents: Document[] = [];
     for (const kind of ['proforma', 'invoice']) {
       documents.push(await call<Document>('POST', `/api/v1/admin/orders/${order.id}/invoices`, ADMIN_COOKIE, { kind }, 201));
     }
-    expect(placed.lines).toEqual(documents[1]!.lines);
+    expect(documents[1]!.lines).toEqual(documents[0]!.lines);
     for (const document of documents) {
       expect([document.grossTotal, document.taxTotal]).toEqual([order.total, order.taxTotal]);
       expect(document.lines.every((line) => line.lineKind !== null)).toBe(true);
@@ -260,8 +255,6 @@ describe('orders — a discount lowers the VAT (#926) [integration]', () => {
       const before = await call<Amounts>('GET', `/api/v1/orders/${order.id}`, STUB);
       expect(before).toMatchObject({ subtotalGross: 175.5, discountTotal: 17.55, discountNet: 17.55, taxTotal: 25.5, total: 157.95 });
       expectRowsAddUp(before);
-      // The proforma this version opened has the discount on its lines, so it goes.
-      await sql(`delete from "invoices" where "order_id" = ?`, [order.id]);
       const invoice = await call<Document>('POST', `/api/v1/admin/orders/${order.id}/invoices`, ADMIN_COOKIE, { kind: 'invoice' }, 201);
       expect([invoice.grossTotal, invoice.taxTotal]).toEqual([157.95, 25.5]);
       expect(invoice.lines.map((l) => [l.lineKind, l.taxRate, l.netValue])).toEqual([

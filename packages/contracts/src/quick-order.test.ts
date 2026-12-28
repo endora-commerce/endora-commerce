@@ -149,3 +149,28 @@ describe('quickOrderPreviewSchema — the kept-line verdict (data-model §2, FR-
     expect(quickOrderPreviewSchema.safeParse(preview({ reason: 'product_not_found' })).success).toBe(false);
   });
 });
+
+describe('quickOrderPreviewSchema — the lines the last step of a cart build gave a verdict (issue #943)', () => {
+  const preview = (stepVerdictLines: unknown) => ({
+    recognized: [{ line: 2, sku: 'SKU-1', productId: PRODUCT, variantId: null, quantity: 5 }],
+    rejected: [],
+    summary: { recognizedCount: 1, rejectedCount: 0, mergedCount: 0, truncated: false },
+    stepVerdictLines,
+  });
+
+  it('keeps the file lines, so the step report names those lines and no others', () => {
+    expect(quickOrderPreviewSchema.parse(preview([2, 7])).stepVerdictLines).toEqual([2, 7]);
+  });
+
+  it('is optional', () => {
+    const { stepVerdictLines: _omitted, ...withoutLines } = preview(undefined);
+    expect(quickOrderPreviewSchema.parse(withoutLines).stepVerdictLines).toBeUndefined();
+  });
+
+  it('holds at most one step of lines, each a positive whole number', () => {
+    expect(quickOrderPreviewSchema.safeParse(preview(Array.from({ length: 200 }, (_, i) => i + 1))).success).toBe(true);
+    expect(quickOrderPreviewSchema.safeParse(preview(Array.from({ length: 201 }, (_, i) => i + 1))).success).toBe(false);
+    expect(quickOrderPreviewSchema.safeParse(preview([0])).success).toBe(false);
+    expect(quickOrderPreviewSchema.safeParse(preview([1.5])).success).toBe(false);
+  });
+});

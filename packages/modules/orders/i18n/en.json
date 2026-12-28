@@ -205,6 +205,15 @@
   "list.rowMenu.changeStatus": "Change status…",
   "list.rowMenu.printInvoice": "Print invoice",
   "list.rowMenu.organization": "Open organization",
+  "detail.proformaPdf": "Proforma PDF",
+  "detail.issueProforma.action": "Issue proforma",
+  "detail.issueProforma.title": "Issue a proforma?",
+  "detail.issueProforma.confirmEmail": "The proforma is issued under a number from the proforma sequence, and this cannot be undone. The customer gets an e-mail about it.",
+  "detail.issueProforma.confirmNoEmail": "The proforma is issued under a number from the proforma sequence, and this cannot be undone. The customer gets no e-mail, because sending invoices by e-mail is switched off for this sales channel. They can download it on the order’s page.",
+  "detail.issueProforma.done": "Proforma issued.",
+  "detail.issueProforma.doneEmailSent": "Proforma issued and e-mailed to the customer.",
+  "detail.issueProforma.doneEmailNotSent": "Proforma issued, but no e-mail was sent: {reason}.",
+  "detail.issueProforma.error": "Could not issue a proforma for this order.",
   "detail.tabs.label": "Order sections",
   "detail.sidebar.label": "Related work",
   "detail.sections.parties": "Customer and addresses",
@@ -239,5 +248,9 @@
   "deferredInvoice.waitsUnnamed": "The VAT invoice waits: a return of this order was being settled when it was due. It is issued by itself once that is finished.",
   "deferredInvoice.openReturn": "Open return {reference}",
   "deferredInvoice.refused.INVOICE_SELLER_DATA_MISSING": "The VAT invoice was not issued by itself: the seller's data is not complete. Fill it in the invoice settings, and the invoice is issued within 15 minutes, or issue it by hand.",
-  "deferredInvoice.refused.other": "The VAT invoice was not issued by itself ({code}). It is tried again every 15 minutes. Issue it by hand to see what stops it."
+  "deferredInvoice.refused.other": "The VAT invoice was not issued by itself ({code}). It is tried again every 15 minutes. Issue it by hand to see what stops it.",
+  "proformaOnOrder.missing": "The shop issued no proforma for this order, because it lacks: {missing}. Fill it in under the invoice settings, then issue the proforma by hand.",
+  "proformaOnOrder.missing.tax_id": "the seller's VAT number",
+  "proformaOnOrder.missing.company_data": "the seller's company data",
+  "proformaOnOrder.missing.bank_account": "the seller's bank account"
 }

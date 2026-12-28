@@ -16,6 +16,8 @@ export const INVOICES_SETTING_CODES = {
   AUTO_ISSUE_TRIGGER_STATUS: 'invoices.auto_issue.trigger_status',
   /** Issue #2556 — the language a document is issued in first; the buyer's is printed beside it. */
   PRIMARY_LANGUAGE: 'invoices.primary_language',
+  /** Issue #3448 — whether placing an order to be paid by transfer issues its proforma. */
+  PROFORMA_ISSUE_ON_ORDER: 'invoices.proforma.issue_on_order',
   EMAIL_SEND_ON_ISSUE: 'invoices.email.send_on_issue',
   EMAIL_DELIVERY_MODE: 'invoices.email.delivery_mode',
   NUMBERING_INVOICE_PATTERN: 'invoices.numbering.invoice.pattern',
@@ -66,6 +68,14 @@ export const invoicesSettingsManifest = defineModuleSettingsManifest({
       groupCode: 'invoices',
       valueType: 'string',
       defaultValue: '',
+    },
+    {
+      code: INVOICES_SETTING_CODES.PROFORMA_ISSUE_ON_ORDER,
+      name: 'Proforma for bank transfer orders',
+      description: "Placing an order to be paid by transfer issues its proforma and uses a number. Fill in the seller's account first.",
+      groupCode: 'invoices',
+      valueType: 'boolean',
+      defaultValue: false,
     },
     {
       code: INVOICES_SETTING_CODES.PRIMARY_LANGUAGE,
@@ -316,6 +326,19 @@ export const manifest = defineModuleManifest({
         { key: 'debitNote.downloadUrl', label: 'Link to the return', sampleValue: 'https://shop.example.com/returns/…' },
       ],
     },
+    // Issue #3459 — a proforma is a request for payment and has a template of its own.
+    {
+      code: 'proforma_issued',
+      name: 'Proforma issued',
+      group: 'invoices',
+      variables: [
+        { key: 'proforma.number', label: 'Proforma number', sampleValue: 'PF 26/2026' },
+        { key: 'proforma.total', label: 'Proforma total', sampleValue: '6648.15' },
+        { key: 'proforma.currency', label: 'Currency', sampleValue: 'PLN' },
+        { key: 'order.businessId', label: 'Order number', sampleValue: 'ORD-1042' },
+        { key: 'proforma.orderUrl', label: 'Order page link', sampleValue: 'https://shop.example.com/orders/…' },
+      ],
+    },
   ],
   permissions: [
     // Issue #177 (advisory, D-175) — the list filters by organization with the
@@ -427,6 +450,10 @@ export const manifest = defineModuleManifest({
     // Issue #2903 — the same service refuses a note asked again for a case
     // with other amounts than the note issued for it states. No token.
     { code: 'DEBIT_NOTE_AMOUNT_CHANGED' },
+    // Issue #3448 — `invoice-service.ts` refuses a second proforma, naming the
+    // issued one's number, and a proforma for a cancelled order. No token.
+    { code: 'PROFORMA_ALREADY_ISSUED' },
+    { code: 'PROFORMA_ORDER_CANCELLED' },
   ],
   actions: [
     {

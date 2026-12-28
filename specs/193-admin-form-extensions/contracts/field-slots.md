@@ -213,8 +213,9 @@ saves on its own. `useDeclaredFormSubmission()` then never carries slot values.
     loader's registration, beside `adminReads: true`. Without the opt-in it is refused
     (`read-permission-without-admin-reads`). The read asks the request's actor, after presence and
     once per module per response, as `fieldSlotHook` asks a `writePermission`: an administrator
-    through `admin_roles`' checker (the composed container's, which a request's platform scope
-    cannot resolve), the system actor exempt, and a bound API key or no ambient context refused.
+    through `admin_roles`' checker (the composed container's, a required input of the form
+    registry and of the extension reads; a composition without it is refused, issue #2202), the
+    system actor exempt, and a bound API key or no ambient context refused.
     An actor who lacks it gets no key for the module, and the request is not refused. At seal the
     code must be declared by the module or by a module in its dependency closure, or the
     composition is refused with `undeclared-read-permission`.

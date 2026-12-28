@@ -42,7 +42,6 @@ import { ReturnStatusTransition } from '../entities/return-status-transition.ent
 import { approvedAmount, returnedLineDiscount, settlementApproved, sumApproved } from '../domain/refund-math.js';
 import { replacementAudit } from '../commands/return-case-corrective-invoice-record.command.js';
 import { buildCorrectionInput, isoDay } from './correction-input.js';
-import type { DebitNoteEmail } from './debit-note-email.js';
 import { debitNoteInputOf } from './return-debit-note-service.js';
 import { allowedDeductionKinds, withheldAmount } from '../domain/deduction-split.js';
 import { withheldOnRefusedParcel } from './return-delivery-refused-service.js';
@@ -157,8 +156,8 @@ export interface ReturnSettlementServiceDeps {
    * only while {@link debitNoteAvailable} says `invoices` is present.
    */
   debitNote?: DebitNotePort;
-  /** Issue #3284 — mails the note to the buyer, once the case is settled. Absent: no mail. */
-  emailDebitNote?: DebitNoteEmail;
+  /** Issue #3284 — has the note mailed to the buyer, once the case is settled. Absent: no mail. */
+  emailDebitNote?: (rc: ReturnCase) => void;
 }
 
 /** The order's two charges as recomputed for this case (issue #876). */

@@ -318,8 +318,8 @@ and the address now reach its `beforeCommit` hooks, as they already reach
 `admin_patch`'s; its outbox data stays ids, codes and field names. The tax-ID
 correction's hooks are handed ids, codes and field names only — never the tax ID. A
 tax-ID correction to the same value changes nothing, and its hooks still run
-with an empty `changedFields`: no audit entry is recorded unless a hook noted a
-write, and then the one entry names only the hook's fields. Extension input
+with an empty `changedFields`: no audit entry is recorded and no `afterCommit`
+handler is told unless a hook noted a write, and then the one entry names only the hook's fields. Extension input
 (`extensions`) can be passed by server-side callers only, in the last argument
 of every `organizationCommandPort` method — and no HTTP body carries it yet.
 Moving an Organization in the hierarchy, moderation, restrictions and
@@ -1032,6 +1032,13 @@ legal-form spelling (`sp. z o.o.`, `S.A.` …) do not count. A pending
 Organization whose submission differs shows a notice in its moderation actions.
 The Organization's own fields hold what the customer submitted — the registry's
 legal name is applied only through "Validate + apply legal name".
+
+**What the buyer typed stays.** An answer fills only the fields the buyer has not
+changed since asking, and is dropped, without a message, when the tax ID or the
+country has changed meanwhile. Changing either one after a successful fetch clears
+the name and address that only the registry filled in, so one company's address
+never stands beside another's number. The same number written differently (spaces,
+hyphens, dots, the `PL` prefix) is not a change.
 
 **Without JavaScript.** The *Fetch company data* button submits the form to the
 server, and the page comes back with the company fields filled and everything

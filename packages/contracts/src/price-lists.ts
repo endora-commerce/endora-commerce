@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { ProductResolvedPrice } from './catalog.js';
+import type { ProductResolvedPrice, ProductType } from './catalog.js';
 import { isoDateTimeSchema, uuidSchema } from './common.js';
 import { priceSourceSchema, type PriceSource } from './price-books.js';
 
@@ -624,11 +624,29 @@ export interface ListingPriceOrderQuery {
   restrictToProductIds?: readonly string[] | undefined;
   /** Inclusive bounds on the resolved amount, as decimal strings. */
   amountRange?: { min?: string; max?: string } | undefined;
+  /**
+   * Issue #3438 — order by the gross price, `amount × (1 + rate)` before rounding, for a page whose
+   * cards show gross prices at more than one VAT rate. Rows then carry {@link ListingPriceOrderRow.gross}.
+   *
+   * The provider answers in net order, with no `gross` on the rows, while it does not know the type of
+   * every product, and for a walk that began that way (`after` without a `gross`).
+   */
+  gross?: ListingPriceGrossOrder | undefined;
+}
+
+/** What {@link ListingPriceOrderQuery.gross} orders by. */
+export interface ListingPriceGrossOrder {
+  /** The rate of each product type as a fraction; a type left out is charged none. */
+  rates: Readonly<Partial<Record<ProductType, number>>>;
+  /** Inclusive bounds on the gross as a card shows it. They replace `amountRange` in gross order only. */
+  range?: { min?: string; max?: string } | undefined;
 }
 
 export interface ListingPriceOrderCursor {
   amount: string;
   productId: string;
+  /** The row's {@link ListingPriceOrderRow.gross}: the walk is in gross order. */
+  gross?: string | undefined;
 }
 
 export interface ListingPriceOrderRow {
@@ -638,6 +656,8 @@ export interface ListingPriceOrderRow {
   currency: string;
   priceListId: string;
   isSale: boolean;
+  /** The exact gross the row was ordered by, unrounded; absent in net order. */
+  gross?: string | undefined;
 }
 
 export interface ListingPriceOrderChunk {

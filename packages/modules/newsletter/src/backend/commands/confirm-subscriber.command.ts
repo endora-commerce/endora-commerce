@@ -6,7 +6,7 @@ import type { Command } from '@endora-commerce/platform/commands';
 import { NewsletterSubscriberConsent } from '../entities/newsletter-subscriber-consent.entity.js';
 import { NewsletterSubscriber, type NewsletterPendingSignup } from '../entities/newsletter-subscriber.entity.js';
 import { NewsletterSuppression } from '../entities/newsletter-suppression.entity.js';
-import { mergeCustomFields, mergeTags, recordConsents } from './subscribe-subscriber.command.js';
+import { applyLanguage, consentChannel, mergeCustomFields, mergeTags, recordConsents } from './subscribe-subscriber.command.js';
 import { subscriberHookData, subscriberOutboxData } from './subscriber-hook-data.js';
 import { subscriberPlanConflict } from './subscriber-plan.js';
 
@@ -24,7 +24,8 @@ export interface ConfirmSubscriberResult {
  * Activates a double opt-in subscriber from a verified confirmation token, and
  * records what the sign-up the link belongs to asked: its tags and custom
  * fields, and the consents. An address that was subscribed already gives again
- * only a consent whose text differs from the one it last gave; any other one
+ * only a consent whose text differs from the one it last gave in that sales
+ * channel; any other one
  * gives them all, whatever was recorded before. The caller runs it only for a sign-up it found waiting
  * (`NewsletterSubscriberService.confirm`), so an unknown, malformed or already
  * confirmed link is answered there and runs nothing. Inside the transaction the
@@ -72,10 +73,10 @@ export function makeConfirmSubscriberCommand(input: {
       }
       subscriber.pendingSignup = null;
       if (previousStatus === 'active') {
-        const consentCodes = await applyProposal(em, subscriber, proposal!, await changedGrants(em, subscriber.id, proposal!.grants));
+        const recorded = await applyProposal(em, subscriber, proposal!, await changedGrants(em, subscriber.id, proposal!));
         return {
           result: { subscriber: await subscriberHookData(em, subscriber, previousStatus), applied: true },
-          after: { status: 'active', consentSource: proposal!.source, consentCodes },
+          after: { status: 'active', ...recorded },
         };
       }
       subscriber.status = 'active';
@@ -88,9 +89,7 @@ export function makeConfirmSubscriberCommand(input: {
       // Feature 196 (FR-013) — `confirmedAt` is the click and `consentAt` stays
       // the time of the sign-up, which the proposal carries. A sign-up without
       // one had its consents recorded when it was entered.
-      const recorded = proposal
-        ? { consentSource: proposal.source, consentCodes: await applyProposal(em, subscriber, proposal, proposal.grants) }
-        : {};
+      const recorded = proposal ? await applyProposal(em, subscriber, proposal, proposal.grants) : {};
       return {
         result: { subscriber: await subscriberHookData(em, subscriber, previousStatus), applied: true },
         after: { status: 'active', ...recorded },
@@ -101,29 +100,41 @@ export function makeConfirmSubscriberCommand(input: {
 
 type Proposal = NonNullable<NewsletterPendingSignup['proposal']>;
 
-/** The grants whose text differs from the one in force for a subscribed address. */
-async function changedGrants(em: EntityManager, subscriberId: string, grants: Proposal['grants']): Promise<Proposal['grants']> {
-  const given = await em.find(NewsletterSubscriberConsent, { subscriberId, withdrawnAt: null });
+/**
+ * The grants whose text differs from the one in force for a subscribed address
+ * in the same sales channel. A consent is given per channel, so the same text on
+ * another one is a consent of its own.
+ */
+async function changedGrants(em: EntityManager, subscriberId: string, proposal: Proposal): Promise<Proposal['grants']> {
+  const salesChannelId = proposal.salesChannelId ?? null;
+  const given = await em.find(NewsletterSubscriberConsent, { subscriberId, salesChannelId, withdrawnAt: null });
   const latest = new Map<string, NewsletterSubscriberConsent>();
   for (const record of given) {
     const known = latest.get(record.code);
     if (!known || known.grantedAt < record.grantedAt) latest.set(record.code, record);
   }
-  return grants.filter((grant) => !isDeepStrictEqual(latest.get(grant.code)?.text, grant.text));
+  return proposal.grants.filter((grant) => !isDeepStrictEqual(latest.get(grant.code)?.text, grant.text));
 }
 
-/** Applies a confirmed proposal, recording `grants`; answers their codes. */
+/** Applies a confirmed proposal, recording `grants`; answers what the audit entry says of it. */
 async function applyProposal(
   em: EntityManager,
   subscriber: NewsletterSubscriber,
   proposal: Proposal,
   grants: Proposal['grants'],
-): Promise<string[]> {
+): Promise<Record<string, unknown>> {
   const grantedAt = new Date(proposal.grantedAt);
   if (grants.length > 0) subscriber.consentAt = grantedAt;
+  const language = applyLanguage(subscriber, proposal.subscriberLanguage);
   await mergeCustomFields(em, subscriber, proposal.customFields);
   await em.flush();
   await mergeTags(em, subscriber.id, proposal.tags);
-  await recordConsents(em, subscriber.id, { source: proposal.source, grantedAt, grants });
-  return grants.map((grant) => grant.code).sort();
+  const consents = { source: proposal.source, grantedAt, grants, salesChannelId: proposal.salesChannelId ?? null };
+  await recordConsents(em, subscriber.id, consents);
+  return {
+    consentSource: proposal.source,
+    consentCodes: grants.map((grant) => grant.code).sort(),
+    ...consentChannel(consents),
+    ...language,
+  };
 }
