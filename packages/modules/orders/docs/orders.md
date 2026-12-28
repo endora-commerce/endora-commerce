@@ -1247,7 +1247,9 @@ the *Payment method* block or that variable shows it too. Every copy of the e-ma
 A consumer's order has a button that opens the form to withdraw from the contract for that order,
 after signing in. Its address is the variable `order.withdrawalUrl`, which is empty for a company's
 order, and then the button is left out. `returns` answers it over `withdrawalFunctionReadPort`; with
-that module off the variable is empty.
+that module off the variable is empty. The button stands once: at the end of the e-mail, and on an
+order of more than 100 lines above the products. A consumer's e-mail lists every line, so on such an
+order a mail program can stop before the end, and the button would be missing.
 
 **A long order.** Some mail programs stop showing a message at about 102 KB, and then the totals and
 the addresses under the lines are missing. So the e-mail of an order placed on a company account shows
@@ -1281,6 +1283,12 @@ function to be easy to find for as long as the period runs, so add it: a *Button
 ```text
 {{var order.withdrawalUrl}}
 ```
+
+That address is filled on every consumer's order, so the button stands where you put it. Put it above
+the products, or use two buttons to have it where the shop's own text has it: one above the products
+with `{{var order.withdrawalUrlAboveItems}}`, one at the end with
+`{{var order.withdrawalUrlBelowItems}}`. Only one of the two is filled, the first on an order of more
+than 100 lines, and a button with an empty address is left out.
 
 ## The language of an order {#order-language}
 

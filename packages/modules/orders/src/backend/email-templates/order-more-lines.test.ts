@@ -31,6 +31,11 @@ import {
 const renderers = { payment: noGatewayPaymentLineRenderer, shipping: noCarrierShippingLineRenderer };
 const URL_OF_ORDER = 'https://shop.example/en/orders/0f8fad5b-d9cb-469f-a165-70867728950e';
 
+const LONG_NAME =
+  'Śruba z łbem sześciokątnym ocynkowana galwanicznie M12 × 120 mm, klasa 8.8, DIN 931, opakowanie zbiorcze 50 sztuk, Widget';
+/** Gmail stops showing a message at about 102 KB. */
+const GMAIL_LIMIT = 102 * 1024;
+
 const bundle = (language: string): Record<string, string> =>
   JSON.parse(readFileSync(new URL(`../../../i18n/${language}.json`, import.meta.url), 'utf8')) as Record<string, string>;
 
@@ -198,13 +203,45 @@ describe('a long order in the confirmation e-mail (#3670)', () => {
     }
   });
 
-  /** Gmail stops showing a message at about 102 KB. */
+  describe('the button to withdraw from a consumer’s order', () => {
+    const WITHDRAW = `${URL_OF_ORDER}/withdraw`;
+    const consumer = (lines: number): BuildOrderConfirmationEmailInput => {
+      const mail = input(lines, null, LONG_NAME);
+      return { ...mail, order: { ...mail.order, withdrawalUrl: WITHDRAW } };
+    };
+    const places = (body: string): number[] => [...body.matchAll(new RegExp(WITHDRAW, 'g'))].map((match) => match.index);
+
+    it('stands once, at the end, up to 100 lines', () => {
+      const { html, text } = rendered(consumer(100));
+      for (const body of [html, text]) {
+        expect(places(body)).toHaveLength(1);
+        expect(places(body)[0]).toBeGreaterThan(body.lastIndexOf('ul. Przykładowa 100/200'));
+      }
+    });
+
+    it('stands once, above the lines, on a longer order, where every mail program shows it', () => {
+      expect(rendered(consumer(101)).html.indexOf(WITHDRAW)).toBeLessThan(rendered(consumer(101)).html.indexOf('Widget 1.'));
+      const { html, text } = rendered(consumer(300));
+      expect(rowsOf(html)).toBe(300);
+      for (const body of [html, text]) {
+        expect(places(body)).toHaveLength(1);
+        expect(places(body)[0]).toBeLessThan(body.indexOf('Widget 1.'));
+        expect(Buffer.byteLength(body.slice(0, places(body)[0]), 'utf8')).toBeLessThan(GMAIL_LIMIT);
+      }
+    });
+
+    it('gives a text that places it itself the address on every order', () => {
+      for (const lines of [100, 300]) {
+        expect(buildOrderConfirmationVariables(consumer(lines), renderers)).toMatchObject({ order: { withdrawalUrl: WITHDRAW } });
+      }
+    });
+  });
+
   it('stays under 102 KB with 300 lines of long names, the header and the footer', async () => {
-    const name = 'Śruba z łbem sześciokątnym ocynkowana galwanicznie M12 × 120 mm, klasa 8.8, DIN 931, opakowanie zbiorcze 50 sztuk, Widget';
-    const { html } = rendered(input(300, await moreFor(300, false), name));
+    const { html } = rendered(input(300, await moreFor(300, false), LONG_NAME));
     expect(rowsOf(html)).toBe(100);
     const size = Buffer.byteLength(html, 'utf8');
-    expect(size, `${size} bytes`).toBeLessThan(102 * 1024);
+    expect(size, `${size} bytes`).toBeLessThan(GMAIL_LIMIT);
     // Room for a shop's own header, footer and more columns.
     expect(size, `${size} bytes`).toBeLessThan(75 * 1024);
   });

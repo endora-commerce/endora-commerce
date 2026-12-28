@@ -244,6 +244,8 @@ export function buildOrderConfirmationVariables(
   });
 
   const { moreLines } = input;
+  const withdrawalUrl = order.withdrawalUrl ?? '';
+  const manyLines = items.length > ORDER_EMAIL_LINES_SHOWN;
   const lines = items.map((it) => ({
     name: it.productSnapshot.name,
     sku: it.productSnapshot.sku,
@@ -259,7 +261,12 @@ export function buildOrderConfirmationVariables(
   return {
     order: {
       businessId: order.businessId,
-      withdrawalUrl: order.withdrawalUrl ?? '',
+      // Always the address, for a text that places the button itself.
+      withdrawalUrl,
+      // Where the shipped text has it: above the lines when they are too many for a mail program to
+      // show what stands below them (issue #3670), else at the end. Never both.
+      withdrawalUrlAboveItems: manyLines ? withdrawalUrl : '',
+      withdrawalUrlBelowItems: manyLines ? '' : withdrawalUrl,
       currency,
       shippingLine,
       paymentLine,

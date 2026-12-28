@@ -866,6 +866,16 @@ export const manifest = defineModuleManifest({
           label: 'Link to withdraw from the contract (a consumer’s order only, empty otherwise)',
           sampleValue: 'https://shop.example.com/orders/…/withdraw',
         },
+        {
+          key: 'order.withdrawalUrlBelowItems',
+          label: 'The same link, for a button at the end (empty on an order of more than 100 lines)',
+          sampleValue: 'https://shop.example.com/orders/…/withdraw',
+        },
+        {
+          key: 'order.withdrawalUrlAboveItems',
+          label: 'The same link, for a button above the products (only on an order of more than 100 lines)',
+          sampleValue: ' ',
+        },
         { key: 'order.shippingLine', label: 'Delivery method line', sampleValue: 'Courier — 15.00 PLN' },
         { key: 'order.paymentLine', label: 'Payment method line', sampleValue: 'Card (+5.00 PLN)' },
         { key: 'order.discountsText', label: 'Applied discounts', sampleValue: '  none' },

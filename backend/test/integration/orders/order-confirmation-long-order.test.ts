@@ -93,8 +93,12 @@ describe('order confirmation of a long order (#3670)', () => {
 
   it('shows every line of an order placed on a personal account', async () => {
     await personal(true);
-    const { mail } = await place(101);
+    const { id, mail } = await place(101);
     expect(htmlRows(mail)).toBe(101);
+    // The button to withdraw stands once, above the lines.
+    const parts = mail.html!.split(`/orders/${id}/withdraw"`);
+    expect(parts).toHaveLength(2);
+    expect(htmlRows({ ...mail, html: parts[0]! })).toBe(0);
     expect(`${mail.html} ${mail.text}`).not.toMatch(/more line|whole order/);
   });
 });

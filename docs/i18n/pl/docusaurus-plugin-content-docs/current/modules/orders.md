@@ -1168,7 +1168,9 @@ który ma blok metody płatności albo tę zmienną. Jest w każdej kopii e-mail
 Zamówienie konsumenta ma przycisk, który po zalogowaniu otwiera formularz odstąpienia od umowy
 dotyczącej tego zamówienia. Jego adres to zmienna `order.withdrawalUrl`; dla zamówienia firmy jest
 pusta i wtedy przycisku nie ma. Podaje go moduł `returns` przez `withdrawalFunctionReadPort`; gdy jest
-wyłączony, zmienna jest pusta.
+wyłączony, zmienna jest pusta. Przycisk jest jeden: na końcu e-maila, a w zamówieniu, które ma więcej
+niż 100 pozycji, nad produktami. E-mail do konsumenta wymienia wszystkie pozycje, więc przy takim
+zamówieniu program pocztowy może przestać pokazywać wiadomość przed końcem i przycisku by zabrakło.
 
 **Długie zamówienie.** Niektóre programy pocztowe przestają pokazywać wiadomość przy około 102 KB i
 wtedy brakuje sum i adresów, które są pod pozycjami. Dlatego e-mail o zamówieniu złożonym na koncie
@@ -1202,6 +1204,12 @@ umowy tutaj* i adresem
 ```text
 {{var order.withdrawalUrl}}
 ```
+
+Ten adres jest wypełniony w każdym zamówieniu konsumenta, więc przycisk stoi tam, gdzie go wstawisz.
+Wstaw go nad produktami albo użyj dwóch przycisków, żeby stał tam, gdzie w treści wbudowanej: jeden nad
+produktami z adresem `{{var order.withdrawalUrlAboveItems}}`, drugi na końcu z adresem
+`{{var order.withdrawalUrlBelowItems}}`. Wypełniony jest tylko jeden z nich, pierwszy w zamówieniu, które
+ma więcej niż 100 pozycji, a przycisk z pustym adresem jest pomijany.
 
 ## Język zamówienia {#order-language}
 
