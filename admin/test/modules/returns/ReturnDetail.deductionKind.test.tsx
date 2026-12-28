@@ -254,6 +254,24 @@ describe('ReturnDetail — fee or damages at settlement (#2787, PR 3)', () => {
     );
   });
 
+  it('focuses what a line lacks when the page is drawn later than the next frame', async () => {
+    stub(RECEIVED);
+    render();
+    await reduceTo('10');
+    // A frame that comes at once, so before React has given the line's field its ref.
+    const frame = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+      callback(0);
+      return 0;
+    });
+    try {
+      await userEvent.click(settleButton());
+      const kinds = (await screen.findByText(KIND_REQUIRED)).closest('td')!;
+      await waitFor(() => expect(within(kinds).getAllByRole('radio')).toContain(document.activeElement));
+    } finally {
+      frame.mockRestore();
+    }
+  });
+
   it('names the product and the amount withheld in the question', async () => {
     stub(RECEIVED);
     const bundle = { ...BUNDLE, returns: { ...BUNDLE['returns'], [LEGEND]: 'Withheld {amount} on {product}' } };

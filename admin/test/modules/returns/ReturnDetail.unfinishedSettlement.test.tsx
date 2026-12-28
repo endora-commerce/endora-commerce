@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { cleanup, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { ApiError } from '@endora-commerce/admin-kit/lib';
@@ -310,6 +310,21 @@ describe('ReturnDetail — a settlement started and not finished (#2903)', () =>
     await refuseTakeBack({ ...PREFILL, decision: DECISION, refundUnconfirmed: UNCONFIRMED });
     expect(screen.getByLabelText('detail.closedRefund.reason')).toHaveValue('Seen in the panel');
     expect(screen.getByRole('button', { name: 'detail.takeBack.submit' })).toBeEnabled();
+  });
+
+  it('focuses the message, of the page and of the form, when the page is drawn later than the next frame', async () => {
+    // A frame that comes at once, so before React has drawn the message.
+    const frame = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+      callback(0);
+      return 0;
+    });
+    try {
+      await refuseTakeBack(PREFILL);
+      cleanup();
+      await refuseTakeBack({ ...PREFILL, decision: DECISION, refundUnconfirmed: UNCONFIRMED });
+    } finally {
+      frame.mockRestore();
+    }
   });
 
   it('offers it only where that can be stated', async () => {

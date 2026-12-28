@@ -75,6 +75,8 @@ import {
   type FeedScheduler,
   type ReconcileResult,
 } from './services/queues/feed-scheduler.js';
+import { EarlyRunService } from './services/early-run.service.js';
+import { FeedChangeMarker } from './services/feed-change-marker.js';
 import {
   DEFAULT_STALE_CLAIM_TIMEOUT_MINUTES,
   FeedRunReaperService,
@@ -432,6 +434,8 @@ export interface ProductFeedsModuleOptions {
   redis?: Redis;
   /** Start this module's BullMQ consumer here (`BACKEND_ROLE !== 'api'`). */
   runWorkers?: boolean;
+  /** Whether an operator has the module on now (issue #439). Absent: always. */
+  isPresent?: () => boolean;
   /** Override the scheduler (tests, overlay). Defaults to the no-op. */
   scheduler?: FeedScheduler;
   /** Override the artefact store (tests, overlay). */
@@ -474,6 +478,10 @@ export interface ProductFeedsModuleHandle {
   runs: FeedRunService;
   /** Releases claims held by a worker that died (FR-036). */
   reaper: FeedRunReaperService;
+  /** Records on the feeds that a product started or stopped being sellable (issue #439). */
+  changeMarker: FeedChangeMarker;
+  /** Starts the early runs that are due; the worker's five-minute tick calls it. */
+  earlyRuns: EarlyRunService;
   /** Bounded artefact history — object first, then row (FR-052). */
   retention: ArtefactRetentionService;
   /** Postgres → Redis schedule reconciliation (FR-031). */
@@ -968,6 +976,22 @@ export function productFeedsModule(
       : {}),
   });
 
+  // Issue #439 — an early run for products that started or stopped being sellable. The marker runs
+  // in every process that changes products; the start belongs to the worker's five-minute tick.
+  const changeMarker = new FeedChangeMarker({
+    emFactory: options.emFactory,
+    isPresent: options.isPresent ?? (() => true),
+    logWarn: warn,
+  });
+  const earlyRuns = new EarlyRunService({
+    emFactory: options.emFactory,
+    enqueueRun: async (job) => {
+      if (!queue) throw new Error('no generation queue in this process');
+      await queue.add('generate', job);
+    },
+    logWarn: warn,
+  });
+
   // "Exists iff the setting is on" — turning the switch off REMOVES the job
   // rather than leaving one that wakes weekly and returns early (FR-087).
   const taxonomyRefreshSchedule: TaxonomyRefreshSchedulePort | undefined = taxonomyRefreshQueue
@@ -1026,6 +1050,7 @@ export function productFeedsModule(
     reaperWorker = buildFeedRunReaperWorker({
       redis: options.redis,
       reaper,
+      earlyRuns,
       logWarn: warn,
     });
     taxonomyRefreshWorker = buildTaxonomyRefreshWorker({
@@ -1061,6 +1086,8 @@ export function productFeedsModule(
     generation,
     runs,
     reaper,
+    changeMarker,
+    earlyRuns,
     retention,
     schedules,
     selection,
@@ -1172,6 +1199,7 @@ export function productFeedsModule(
       (w): w is NonNullable<typeof w> => w !== undefined,
     ),
     close: async () => {
+      await changeMarker.close();
       await worker?.close().catch(() => undefined);
       await reaperWorker?.close().catch(() => undefined);
       await taxonomyRefreshWorker?.close().catch(() => undefined);
