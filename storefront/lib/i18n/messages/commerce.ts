@@ -379,6 +379,7 @@ export const commerce = defineMessages({
       'An item of this quote had no variant when it went into the cart. When the seller has set it, place the order from the quote again.',
     'commerce.error.CART_QUANTITY_INVALID': 'This quantity cannot be ordered. Change it and try again.',
     'commerce.error.LINE_QUANTITY_EXCEEDED': 'A line can hold at most 1,000,000 pieces. Lower the quantity and try again.',
+    'commerce.error.DATABASE_BUSY': 'The shop is very busy right now. Try again in a moment.',
     'commerce.error.CART_PRICE_CHANGED': 'The prices in your cart have changed. Review your cart and place the order again.',
     'commerce.error.VERSION_CONFLICT.cart_busy':
       'This cart is being ordered or sent as a quote request right now. Try again in a moment.',
@@ -856,6 +857,7 @@ export const commerce = defineMessages({
       'Jedna z pozycji tej oferty trafiła do koszyka bez wariantu. Gdy sprzedawca go uzupełni, złóż zamówienie z oferty ponownie.',
     'commerce.error.CART_QUANTITY_INVALID': 'Tej ilości nie można zamówić. Zmień ją i spróbuj ponownie.',
     'commerce.error.LINE_QUANTITY_EXCEEDED': 'Pozycja może mieć najwyżej 1 000 000 sztuk. Zmniejsz ilość i spróbuj ponownie.',
+    'commerce.error.DATABASE_BUSY': 'Sklep jest teraz bardzo obciążony. Spróbuj ponownie za chwilę.',
     'commerce.error.CART_PRICE_CHANGED': 'Ceny w Twoim koszyku uległy zmianie. Sprawdź koszyk i złóż zamówienie ponownie.',
     'commerce.error.VERSION_CONFLICT.cart_busy':
       'Ten koszyk jest właśnie zamawiany albo wysyłany jako zapytanie ofertowe. Spróbuj ponownie za chwilę.',

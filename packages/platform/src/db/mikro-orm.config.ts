@@ -18,6 +18,7 @@ import type { ResolvedEntityExtension } from '../kernel/entity-extensions/declar
 import type { EntityExtensionOrigin } from '../kernel/entity-extensions/errors.js';
 import { recordActiveEntityExtensions } from '../kernel/entity-extensions/context.js';
 import { assertEntityExtensionMetadata } from './entity-extension-metadata.js';
+import { DATABASE_CONNECTION_WAIT_MS } from './connection-wait.js';
 import { CORE_MODULE_ID, PLATFORM_ENTITIES } from './platform-schema.js';
 
 /**
@@ -201,6 +202,7 @@ export function mikroOrmConfigFrom(inputs: OrmConfigurationInputs): Options {
 
   return defineConfig({
     clientUrl: databaseUrl(),
+    driverOptions: { connectionTimeoutMillis: DATABASE_CONNECTION_WAIT_MS },
     namingStrategy: PluralizingNamingStrategy,
     // Explicit class list, not a glob — glob discovery requires runtime
     // dynamic `import()` of .ts files, which Node's ESM loader cannot

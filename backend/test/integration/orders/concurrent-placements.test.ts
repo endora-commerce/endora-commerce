@@ -161,4 +161,37 @@ describe('orders — more placements at once than the pool has connections', () 
     await Promise.all(holding);
     expect(await statusesOf([order(one)])).toEqual([201]);
   }, 60_000);
+
+  // What stands behind the turns, and behind every request that takes none: `DATABASE_CONNECTION_WAIT_MS`.
+  it.each([
+    ['orders with no turns', (one: Buyer) => order(one)],
+    [
+      'product reviews',
+      (one: Buyer) => post('/api/v1/product-reviews', one, { productId: SEED_PRODUCT_101_ID, rating: 5, title: 'Good', body: 'It does its job.' }),
+    ],
+  ] as const)('answers every request when the connections run out, and the next one: %s', async (_what, send) => {
+    const all = await buyers(atOnce);
+    const { used } = await connectionPool(h.em());
+    const pool = (await h.em().getConnection().getNativeClient()) as unknown as { options: { connectionTimeoutMillis: number } };
+    const wait = pool.options.connectionTimeoutMillis;
+    const applyPort = h.container.cradle['cartPlacementApplyService'] as CartPlacementApplyPort;
+    applyPort.inTurn = (place) => place();
+    pool.options.connectionTimeoutMillis = 2_000;
+    try {
+      const answers = await Promise.all(all.map((one) => send(one)));
+      const statuses = answers.map((answer) => answer.statusCode);
+      expect(statuses.filter((status) => status !== 201 && status !== 503)).toEqual([]);
+      for (const answer of answers) {
+        if (answer.statusCode === 503) {
+          expect((answer.json() as { error: { code: string } }).error.code).toBe('DATABASE_BUSY');
+          expect(answer.headers['retry-after']).toBe('10');
+        }
+      }
+    } finally {
+      pool.options.connectionTimeoutMillis = wait;
+      delete (applyPort as Partial<CartPlacementApplyPort>).inTurn;
+    }
+    expect(used()).toBe(0);
+    expect((await readCart(all[0]!)).statusCode).toBe(200);
+  }, 30_000);
 });
