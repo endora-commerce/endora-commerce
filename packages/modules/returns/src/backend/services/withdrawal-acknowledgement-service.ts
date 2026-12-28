@@ -6,10 +6,12 @@ import { ReturnWithdrawalStatement } from '../entities/return-withdrawal-stateme
 import type { AdminBell } from './notifications/admin-bell.js';
 import { anyRowExists, type WorkRows } from './scheduled-work-probe.js';
 
+export const RETURNS_ACKNOWLEDGEMENT_SCOPE_REASON = 'returns: send again the acknowledgements of withdrawals that did not go out';
+
 /**
  * Sends again the acknowledgement of a withdrawal that did not go out (issue #905, design D4.4):
  * "without undue delay" has to survive a mail server's outage and a job lost between the commit
- * and the queue. One pass of the hourly `returns-withdrawals` clock.
+ * and the queue. One pass of the hourly `returns-housekeeping` clock.
  *
  * A statement is due once it is older than the notification job's own attempts and while it has an
  * address: an erased one has none. After {@link ACKNOWLEDGEMENT_MAX_ATTEMPTS} failed passes the

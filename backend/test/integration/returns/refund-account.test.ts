@@ -10,9 +10,9 @@ import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
 import { InMemoryMailer } from '../../../../packages/modules/email/src/backend/services/mailer.js';
 import type { ReturnErasureService } from '../../../../packages/modules/returns/src/backend/services/return-erasure-service.js';
 import {
-  runReturnsWithdrawalsJob,
-  type ReturnsWithdrawalsJobDeps,
-} from '../../../../packages/modules/returns/src/backend/workers/returns-withdrawals-worker.js';
+  runReturnsHousekeepingJob,
+  type ReturnsHousekeepingJobDeps,
+} from '../../../../packages/modules/returns/src/backend/workers/returns-housekeeping-worker.js';
 import { ADMIN_COOKIE, resetReturnGraph, seedReturnableOrder } from './helpers.js';
 import { asMember, makeMember, makeOrganization, releaseMembers, type ReturnsFixtureMember } from './organization-fixtures.js';
 import { captureReturnsNotificationJobs, processReturnsNotification, type CapturedReturnsJob } from './notification-jobs.js';
@@ -263,7 +263,7 @@ describe('905 — the account of a consumer’s refund', () => {
       await closed(60, [{ state: 'pending_manual', daysAgo: 60 }]),
       (await withdraw({ accountNumber: TYPED })).id,
     ];
-    await runReturnsWithdrawalsJob(h.container.resolve('returnsWithdrawalsDeps') as ReturnsWithdrawalsJobDeps, new Date());
+    await runReturnsHousekeepingJob(h.container.resolve('returnsHousekeepingDeps') as ReturnsHousekeepingJobDeps, new Date());
     for (const id of due) {
       const rc = await stored(id);
       expect([rc.refundAccountNumber ?? null, rc.refundMethodConsentAt instanceof Date]).toEqual([null, true]);
