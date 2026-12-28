@@ -289,6 +289,29 @@ describe('ReturnDetail — a settlement started and not finished (#2903)', () =>
     expect(screen.queryByRole('button', { name: FINISH })).toBeNull();
   });
 
+  const refuseTakeBack = async (...rereads: Array<Record<string, unknown>>): Promise<void> => {
+    stub(RECEIVED, { ...PREFILL, decision: DECISION, refundUnconfirmed: UNCONFIRMED }, ...rereads);
+    api.post.mockRejectedValue(new ApiError(409, { error: { code: 'X', message: 'No refund is waiting.', requestId: 'r' } } as never));
+    render();
+    await userEvent.click(await screen.findByRole('button', { name: 'detail.takeBack.open' }));
+    await userEvent.type(screen.getByLabelText('detail.closedRefund.reason'), 'Seen in the panel');
+    await userEvent.click(screen.getByRole('button', { name: 'detail.takeBack.submit' }));
+    await waitFor(() => expect(screen.getByText('No refund is waiting.').closest('[tabindex="-1"]')).toHaveFocus());
+  };
+
+  it('keeps the message and the focus when a settlement at the same moment refused it and the card has gone', async () => {
+    await refuseTakeBack(PREFILL);
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'detail.takeBack.submit' })).toBeNull());
+    await waitFor(() => expect(screen.getByText('No refund is waiting.').closest('[tabindex="-1"]')).toHaveFocus());
+    expect(screen.queryByText('detail.takeBack.done')).toBeNull();
+  });
+
+  it('keeps the form, with the reason and the message, while it can be sent again', async () => {
+    await refuseTakeBack({ ...PREFILL, decision: DECISION, refundUnconfirmed: UNCONFIRMED });
+    expect(screen.getByLabelText('detail.closedRefund.reason')).toHaveValue('Seen in the panel');
+    expect(screen.getByRole('button', { name: 'detail.takeBack.submit' })).toBeEnabled();
+  });
+
   it('offers it only where that can be stated', async () => {
     stub(RECEIVED, { ...PREFILL, decision: DECISION, refundUnconfirmed: { ...UNCONFIRMED, notMade: 'partly_reported' } });
     render();

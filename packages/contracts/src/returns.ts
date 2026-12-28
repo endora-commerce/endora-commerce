@@ -1691,6 +1691,11 @@ export interface PaymentRefundPort {
    * Issue #3342 — {@link stateNotMade} as a Command, for `returns` to run as a
    * child of its own, so that the statement and the settlement it takes back
    * commit together. `null` when no refund is recorded under the key.
+   *
+   * It also takes a refund already known not to have been made, and answers `true`:
+   * the settlement may have been started again since, so the statement is kept in
+   * place of an earlier one. `false` once the provider has reported a refund
+   * nothing explains.
    */
   stateNotMadeCommand(idempotencyKey: string, statement?: { reason: string; despiteReported?: string }): Promise<SettlementChildCommand<boolean> | null>;
   /**
