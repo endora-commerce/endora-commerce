@@ -248,6 +248,38 @@ describe('product_reviews — review requests', () => {
     },
   );
 
+  it('a repeated one-click POST answers as the first; once the consent is given again, its old token answers as any dead link', async () => {
+    await switchOn();
+    const who = await customer();
+    await agree(who);
+    await due(who, await purchase(who));
+    await sweep();
+    const token = new URL(mailer.sent[0]!.listUnsubscribe!.url).searchParams.get('token')!;
+    const post = (url: string, sent: string) => h.app.inject({ method: 'POST', url, payload: { token: sent } });
+    const isActive = async () => (await inSystem(() => consents().activeAmong([who.customerAccountId], PURPOSE, channelId))).size === 1;
+
+    expect((await post('/api/v1/communication-consents/withdraw', token)).statusCode).toBe(204);
+    expect((await post('/api/v1/communication-consents/withdraw', token)).statusCode).toBe(204);
+    expect(await isActive()).toBe(false);
+
+    await agree(who);
+    const altered = `${token.slice(0, -2)}${token.endsWith('AA') ? 'BB' : 'AA'}`;
+    const answers = await Promise.all([
+      post('/api/v1/communication-consents/withdraw', token),
+      post('/api/v1/communication-consents/withdraw/check', token),
+      post('/api/v1/communication-consents/withdraw', altered),
+    ]);
+    // The withdrawal, the body link's check and a token that was never valid say the same, and no more;
+    // only the request's own id differs.
+    const said = answers.map((res) => {
+      const { requestId: _own, ...error } = (res.json() as { error: Record<string, unknown> }).error;
+      return [res.statusCode, error];
+    });
+    expect(said).toEqual(Array(3).fill(said[0]));
+    expect(answers[0]!.statusCode).toBe(422);
+    expect(await isActive()).toBe(true);
+  });
+
   it('another language gets that language’s e-mail', async () => {
     await switchOn();
     const who = await customer('en-GB');

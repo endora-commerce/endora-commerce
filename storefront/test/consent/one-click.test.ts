@@ -73,6 +73,13 @@ describe('POST /consent/withdraw/one-click', () => {
     expect(await res.text()).toBe('');
   });
 
+  it('answers a repeated POST of the same address as the first', async () => {
+    fetchMock.mockImplementation(async () => answer(204));
+    const [first, second] = [await oneClick(), await oneClick()];
+    expect([first.status, second.status]).toEqual([200, 200]);
+    expect(await second.text()).toBe('');
+  });
+
   it('takes the one-click body sent as multipart/form-data too', async () => {
     fetchMock.mockResolvedValue(answer(204));
     const form = new FormData();
@@ -101,10 +108,13 @@ describe('POST /consent/withdraw/one-click', () => {
     },
   );
 
-  it.each([400, 404, 422])('answers a token the backend refuses (%i) with a refusal', async (status) => {
-    fetchMock.mockResolvedValue(answer(status));
+  it.each([400, 404, 422])('answers a token the backend refuses (%i) with a refusal that says nothing more', async (status) => {
+    fetchMock.mockResolvedValue(
+      new Response(JSON.stringify({ error: { code: 'COMMUNICATION_CONSENT_LINK_INVALID', message: 'This link no longer works.' } }), { status }),
+    );
     const res = await oneClick();
     expect(res.status).toBe(422);
+    expect(await res.text()).toBe('');
     expect(fetchMock).toHaveBeenCalledOnce();
   });
 

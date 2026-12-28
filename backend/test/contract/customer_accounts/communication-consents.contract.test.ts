@@ -567,8 +567,8 @@ describe('the communication-consent register over HTTP', () => {
   });
 });
 
-describe('the withdrawal link’s limit', () => {
-  it('counts each visitor behind the storefront on their own, over both routes together', async () => {
+describe('the withdrawal link’s limits', () => {
+  it('counts each visitor behind the storefront on their own; the check and the withdrawal each have their own bucket', async () => {
     const previous = process.env['TRUSTED_PROXY_ADDRESSES'];
     process.env['TRUSTED_PROXY_ADDRESSES'] = STOREFRONT_PEER;
     let h: BackendServerHandle;
@@ -583,12 +583,15 @@ describe('the withdrawal link’s limit', () => {
       const from = (visitor: string, url: string) =>
         h.app.inject({ method: 'POST', url, payload: { token }, remoteAddress: STOREFRONT_PEER, headers: { 'x-forwarded-for': visitor } });
       for (let i = 0; i < 60; i += 1) {
-        expect((await from('198.51.100.7', i % 2 === 0 ? CHECK : WITHDRAW)).statusCode, String(i)).toBe(204);
+        expect((await from('198.51.100.7', CHECK)).statusCode, String(i)).toBe(204);
       }
       expect((await from('198.51.100.7', CHECK)).statusCode).toBe(429);
-      expect((await from('198.51.100.7', WITHDRAW)).statusCode).toBe(429);
       expect((await from('198.51.100.8', CHECK)).statusCode).toBe(204);
-      expect((await from('198.51.100.8', WITHDRAW)).statusCode).toBe(204);
+      // Issue #3029 — a mail program's one-click POSTs reach the withdrawal from its provider's few servers,
+      // so the same visitor is far from its limit there after the check's is spent.
+      for (let i = 0; i < 120; i += 1) {
+        expect((await from('198.51.100.7', WITHDRAW)).statusCode, String(i)).toBe(204);
+      }
     } finally {
       await teardownBackendServer(h);
     }
