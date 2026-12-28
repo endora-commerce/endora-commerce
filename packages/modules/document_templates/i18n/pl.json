@@ -103,7 +103,7 @@
   "editor.formerEnglish.found.few": "{count} teksty w tym szablonie drukują się zawsze po angielsku. Wpisała je wcześniejsza wersja edytora.",
   "editor.formerEnglish.found.many": "{count} tekstów w tym szablonie drukuje się zawsze po angielsku. Wpisała je wcześniejsza wersja edytora.",
   "editor.formerEnglish.found.other": "{count} tekstu w tym szablonie drukuje się zawsze po angielsku. Wpisała je wcześniejsza wersja edytora.",
-  "editor.formerEnglish.hint": "Po wyczyszczeniu dokument drukuje własne etykiety i stopkę w swoich językach. Teksty zmienione przez Ciebie zostają bez zmian.",
+  "editor.formerEnglish.hint": "Dokument będzie drukował własne teksty. Zmienione przez Ciebie zostaną.",
   "editor.formerEnglish.clear": "Wyczyść angielskie teksty",
   "editor.formerEnglish.cleared.one": "Wyczyszczono {count} tekst. Zapisz szablon, aby zachować zmianę, albo cofnij ją nad obszarem roboczym.",
   "editor.formerEnglish.cleared.few": "Wyczyszczono {count} teksty. Zapisz szablon, aby zachować zmianę, albo cofnij ją nad obszarem roboczym.",
