@@ -189,7 +189,8 @@ it never collides with an external ESP (MailerLite, GetResponse, …).
   `400 VALIDATION_FAILED`.
 - **Email blocks** — reusable email-safe fragments edited with the same Puck
   editor. The block **Insert block** puts one into a campaign or an automation
-  step by its code; an inactive one is left out. The module comes with
+  step: it lists the active ones, which are those an email embeds when it is sent,
+  and is not offered when there are none. The module comes with
   `newsletter_default_header` and `newsletter_default_footer`.
 - **Unsubscribe link** — an email whose content holds no unsubscribe link gets a
   line with one at its end, in Polish when the campaign or automation is in

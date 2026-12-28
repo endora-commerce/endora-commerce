@@ -188,7 +188,12 @@ describe('the blocks’ own fields, and *Insert template* (#3198)', () => {
   const INSERT_TEMPLATE = 'transactional_emails.EmailInsertTemplate';
   type Fields = Record<string, { label?: string; options?: Array<{ label: string; value: unknown }> }>;
 
-  async function configOf(templateOptions?: Array<{ label: string; value: string }>): Promise<Config> {
+  type EmbedOptions = Array<{ label: string; value: string }>;
+
+  async function configOf(
+    templateOptions?: EmbedOptions,
+    blockOptions?: EmbedOptions,
+  ): Promise<Config> {
     answerCategories();
     renderWithI18n(
       withSession(
@@ -198,6 +203,7 @@ describe('the blocks’ own fields, and *Insert template* (#3198)', () => {
           editorKey="pb3198"
           previewLanguage="en-US"
           {...(templateOptions ? { templateOptions } : {})}
+          {...(blockOptions ? { blockOptions } : {})}
         />,
         {
           session: adminSession({ permissions: ['*'], preferredLanguage: 'pl' }),
@@ -230,5 +236,17 @@ describe('the blocks’ own fields, and *Insert template* (#3198)', () => {
     const config = await configOf();
     expect(config.components[INSERT_TEMPLATE]).toBeUndefined();
     expect(Object.values(config.categories ?? {}).flatMap((category) => category?.components ?? [])).not.toContain(INSERT_TEMPLATE);
+  });
+
+  it('offers *Insert block* to a host that names its blocks, and to no other (#3711)', async () => {
+    const INSERT_BLOCK = 'transactional_emails.EmailInsertBlock';
+    const { code } = (await configOf(undefined, [{ label: 'Footer (footer)', value: 'footer' }])).components[INSERT_BLOCK]
+      ?.fields as unknown as Fields;
+    expect(code?.options).toEqual([
+      { label: '—', value: '' },
+      { label: 'Footer (footer)', value: 'footer' },
+    ]);
+    cleanup();
+    expect((await configOf()).components[INSERT_BLOCK]).toBeUndefined();
   });
 });

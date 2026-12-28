@@ -29,6 +29,8 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
 
 // The e-mail canvas is Puck; the dialog is what is under test, not the editor.
 vi.mock('@endora-commerce/page-builder-admin/email', () => ({
+  emailEmbedsIn: () => ({ blocks: {}, templates: {} }),
+  previewNode: () => null,
   EmailEditorPane: (): ReactNode => <div data-testid="email-canvas" />,
   EmailSubjectWithVariables: ({ value }: { value: string }): ReactNode => <input aria-label="subject" value={value} readOnly />,
   EmailVariablesProvider: ({ children }: { children: ReactNode }): ReactNode => <>{children}</>,

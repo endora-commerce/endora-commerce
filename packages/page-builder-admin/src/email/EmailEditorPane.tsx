@@ -148,8 +148,9 @@ export interface EmailEditorPaneProps {
   onLoadNormalized?: (data: Data) => void;
   editorKey: string;
   builderContext?: PageBuilderContext;
+  /** The blocks *Insert block* offers. A host that embeds none leaves it out, and the block is not offered. */
   blockOptions?: EmailEmbedCodeOption[];
-  /** The templates *Insert template* offers. A host that embeds none leaves it out, and the block is not offered. */
+  /** The templates *Insert template* offers, in the same way. */
   templateOptions?: EmailEmbedCodeOption[];
   embeds?: EmailEmbeds;
   /** Block/template trees for expanding EmailInsert* in HTML preview. */
@@ -710,17 +711,18 @@ function withEditorFields(base: Config, language: string): Config {
   return { ...base, components };
 }
 
+const INSERT_BLOCK = 'transactional_emails.EmailInsertBlock';
 const INSERT_TEMPLATE = 'transactional_emails.EmailInsertTemplate';
 
 function mergeEmbedSelects(
   base: Config,
-  blockOptions: EmailEmbedCodeOption[],
+  blockOptions: EmailEmbedCodeOption[] | undefined,
   templateOptions: EmailEmbedCodeOption[] | undefined,
 ): Config {
   const components: Record<string, ComponentConfig> = { ...(base.components ?? {}) };
-  const insertBlock = components['transactional_emails.EmailInsertBlock'];
-  if (insertBlock) {
-    components['transactional_emails.EmailInsertBlock'] = {
+  const insertBlock = components[INSERT_BLOCK];
+  if (insertBlock && blockOptions) {
+    components[INSERT_BLOCK] = {
       ...insertBlock,
       fields: {
         ...insertBlock.fields,
@@ -866,7 +868,7 @@ export function EmailEditorPane({
   onLoadNormalized,
   editorKey,
   builderContext = 'email',
-  blockOptions = [],
+  blockOptions,
   templateOptions,
   embeds: embedsProp,
   embedTrees: embedTreesProp,
@@ -1158,6 +1160,7 @@ export function EmailEditorPane({
       language: previewLanguage || 'en-US',
       report: reportBlockContribution,
     });
+    if (!blockOptions) delete blocks.components[INSERT_BLOCK];
     if (!templateOptions) delete blocks.components[INSERT_TEMPLATE];
     // Issue #3198 — a block's field labels in the admin's language.
     const components = withEmailFieldLabels(blocks.components, declared, translateInScope);
