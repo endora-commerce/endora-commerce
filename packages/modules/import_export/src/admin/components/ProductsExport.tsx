@@ -10,13 +10,12 @@ import { errorMessage } from './import-profiles-api.js';
  * ruling 2026-12-23, option A; `contracts/products-csv-seo.md` §6). The page renders it only while
  * `seo` is present; with `seo` off there is nothing to choose and the page keeps its plain link.
  *
- * - *Catalog only* is the default and preselected. It sends no `columns`, so it is today's file, byte
- *   for byte, and it is started as a plain download, as before: the browser streams it, however
+ * - *Catalog only* is the default and preselected. It sends no `columns`, and it is started as a plain download, as before: the browser streams it, however
  *   large the catalog, under the server's file name.
  * - *Catalog and SEO* (`columns=all`) and *SEO only* (`columns=seo`) are read through the kit's
  *   `getBlob`, so an expired session reaches the sign-in listeners and a
  *   `422 IMPORT_EXPORT_TOO_MANY_COLUMNS` is worded on the screen with the partial exports as buttons,
- *   instead of being saved as a file. They carry the SEO columns and a byte order mark, and are
+ *   instead of being saved as a file. They carry the SEO columns, and are
  *   named here (`Content-Disposition` is not readable across origins): `products-catalog-seo-<date>.csv`
  *   and `products-seo-<date>.csv`, with the operator's local date.
  *

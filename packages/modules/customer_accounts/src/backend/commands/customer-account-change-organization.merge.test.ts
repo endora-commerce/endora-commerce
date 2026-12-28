@@ -53,6 +53,7 @@ function world(
   } as unknown as CustomerAccount;
   let flushed = 0;
   let locked = 0;
+  let marked = 0;
   const organizationReads: Array<[string, 'for_share' | 'none']> = [];
   /** Issue #2234 — the Organization reads and the account read, in order. */
   const steps: string[] = [];
@@ -66,7 +67,12 @@ function world(
     },
     // Issue #2211 — the one account lock of a move; the only administrator
     // of the loser is the account itself. The mode merge takes none.
-    execute: async (_sql: string, params: string[]) => {
+    execute: async (sql: string, params: string[]) => {
+      // Issue #3627 — the stored history values are marked as from before the move.
+      if (sql.includes('customer_account_value_changes')) {
+        marked += 1;
+        return [];
+      }
       locked += 1;
       return [{ id: ACCOUNT, organization_id: params[1] ?? account.organizationId, organization_role_id: params[2] ?? account.organizationRoleId, deleted_at: null, blocked_at: null }];
     },
@@ -117,7 +123,7 @@ function world(
     toRecord: async (row) => ({ id: row.id, organizationId: row.organizationId }) as unknown as CustomerAccountRecord,
   };
   const ctx = { em, actor: { kind: 'system', actorAdminUserId: null, impersonatedCustomerAccountId: null } } as unknown as CommandContext;
-  return { account, deps, ctx, flushed: () => flushed, locked: () => locked, organizationReads, steps };
+  return { account, deps, ctx, flushed: () => flushed, locked: () => locked, marked: () => marked, organizationReads, steps };
 }
 
 const mergeInput = (overrides: Partial<MembershipChangeInput> = {}): MembershipChangeInput => ({
@@ -146,6 +152,8 @@ describe('customer_account.organization.change — the mode merge', () => {
     const outcome = await inMerge(() => command.run(w.ctx));
     expect(w.account).toMatchObject({ organizationId: SURVIVOR, organizationRoleId: SURVIVOR_ADMIN });
     expect(w.locked()).toBe(0);
+    // Issue #3627 — a merge changes the account's Organization as well.
+    expect(w.marked()).toBe(1);
     // Issue #1966 — a merge reads the archived loser unlocked. Issue #2234 —
     // it holds the survivor, whose role it writes, `for share` before it locks
     // the account: it runs as its own Command, outside its merge's transaction.

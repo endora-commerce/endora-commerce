@@ -10,7 +10,7 @@ import { FoldersService } from './services/folders.service.js';
 import { AssetReferenceRegistry } from './services/reference-registry.js';
 import { HmacSigner } from './services/hmac.js';
 import type { CommandBus } from '@endora-commerce/platform/commands';
-import type { AdminUserReadPort, PermissionReadPort } from '@endora-commerce/contracts';
+import type { AdminI18nTranslatePort, AdminUserReadPort, PermissionReadPort } from '@endora-commerce/contracts';
 import { getTenantContext } from '@endora-commerce/platform/tenancy';
 import { AssetVisibility } from './services/asset-visibility.js';
 import type { PlatformLogger } from '@endora-commerce/platform/kernel';
@@ -82,6 +82,8 @@ export interface AssetsLibraryModuleOptions {
    * the records that use them (research R-3).
    */
   permissions: () => Pick<PermissionReadPort, 'listPermissions'>;
+  /** Issue #2730 — `adminI18nService`; without it a reference is named in English. */
+  translate?: Pick<AdminI18nTranslatePort, 'translate'>;
 }
 
 export interface AssetsLibraryModuleHandle {
@@ -118,6 +120,7 @@ export function assetsLibraryModule(options: AssetsLibraryModuleOptions): {
     isPresent: options.isModulePresent,
     permissions: options.permissions,
     tenantContext: getTenantContext,
+    ...(options.translate ? { translate: options.translate } : {}),
   });
   const service = new AssetsLibraryService({
     emFactory: options.emFactory,

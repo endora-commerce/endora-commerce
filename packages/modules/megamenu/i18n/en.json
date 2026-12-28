@@ -164,5 +164,6 @@
   "listActions.deleteFailed": "Couldn't delete it. Check your connection and try again.",
   "settingLabels.megamenu.enabled.name": "Megamenu enabled",
   "module.name": "Megamenu",
-  "module.description": "Multi-column dropdown navigation builder."
+  "module.description": "Multi-column dropdown navigation builder.",
+  "assetReferences.menu": "Megamenu \"{name}\""
 }

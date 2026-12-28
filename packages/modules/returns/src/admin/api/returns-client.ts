@@ -14,6 +14,7 @@ import type {
   ReturnDeliveryMethodDto,
   ReturnReasonDto,
   RecordAlternativeConsentRequest,
+  WithdrawalReceivedAtRequest,
   RecordRefundAccountRequest,
   RefundAccount,
   ReturnNotificationHealth,
@@ -137,6 +138,12 @@ export const returnsClient = {
   revokeAlternativeConsent: (id: string): Promise<ReturnCaseDetail> =>
     unwrap(apiClient.delete<Wrap<ReturnCaseDetail>>(`/api/v1/admin/returns/${id}/alternative-consent`)),
 
+  // The deadline to reimburse a consumer's withdrawal (issue #905)
+  setWithdrawalReceivedAt: (id: string, body: WithdrawalReceivedAtRequest): Promise<ReturnCaseDetail> =>
+    unwrap(apiClient.put<Wrap<ReturnCaseDetail>>(`/api/v1/admin/returns/${id}/withdrawal-received-at`, body)),
+  /** `null` puts the case back into the deadline. */
+  setReimbursementExclusion: (id: string, reason: string | null): Promise<ReturnCaseDetail> =>
+    unwrap(apiClient.put<Wrap<ReturnCaseDetail>>(`/api/v1/admin/returns/${id}/reimbursement-exclusion`, { reason })),
   // The account a consumer's refund goes to (issue #905). Reading the whole number is recorded.
   refundAccount: (id: string): Promise<RefundAccount> =>
     unwrap(apiClient.get<Wrap<RefundAccount>>(`/api/v1/admin/returns/${id}/refund-account`)),

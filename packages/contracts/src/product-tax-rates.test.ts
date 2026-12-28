@@ -39,6 +39,12 @@ describe('product tax rates', () => {
     expect(p.taxRateFor).toHaveBeenCalledWith({ country: 'DE', productType: 'virtual', vatStatus: 'vat_payer' });
   });
 
+  it('takes the country the purchase is billed to before the registered one (issue #3309)', async () => {
+    const p = ports({ vatStatus: 'vat_payer', country: 'DE' });
+    await createProductTaxRateResolver(p)({ organizationId: ORG, country: 'FR', productTypes: ['simple'] });
+    expect(p.taxRateFor).toHaveBeenCalledExactlyOnceWith({ country: 'FR', productType: 'simple', vatStatus: 'vat_payer' });
+  });
+
   it('answers 0 for a VAT-exempt or reverse-charge Organization, without asking the rules', async () => {
     for (const vatStatus of ['vat_exempt', 'reverse_charge'] as const) {
       const p = ports({ vatStatus, country: 'PL' });

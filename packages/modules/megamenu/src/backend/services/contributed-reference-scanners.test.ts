@@ -84,8 +84,20 @@ describe('megamenu attributes a two-asset batch', () => {
     expect(statements).toHaveLength(1);
     expect(statements[0]).toMatch(/as asset_id/);
     expect(hits).toEqual([
-      { kind: 'megamenu_item_target', entityId: 'item-1', label: 'Megamenu "Main menu"', assetId: ASSET_ITEM },
-      { kind: 'megamenu_item_target', entityId: 'item-2', label: 'Megamenu "Footer"', assetId: ASSET_ICON },
+      {
+        kind: 'megamenu_item_target',
+        entityId: 'item-1',
+        label: 'Megamenu "Main menu"',
+        message: { key: 'assetReferences.menu', params: { name: 'Main menu' } },
+        assetId: ASSET_ITEM,
+      },
+      {
+        kind: 'megamenu_item_target',
+        entityId: 'item-2',
+        label: 'Megamenu "Footer"',
+        message: { key: 'assetReferences.menu', params: { name: 'Footer' } },
+        assetId: ASSET_ICON,
+      },
     ]);
   });
 });

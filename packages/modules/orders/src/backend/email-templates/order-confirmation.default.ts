@@ -16,6 +16,15 @@ type Labels = {
   withdraw: string;
 };
 
+/**
+ * Issue #905 — the button is dropped while its variable is empty: only a consumer's order has the
+ * address. Issue #3670 — one of the two variables is filled, so the button is there once.
+ */
+const withdrawButton = (id: string, label: string, variable: string) => ({
+  type: 'transactional_emails.EmailButton',
+  props: { id, label, href: `{{var ${variable}}}`, align: 'left', backgroundColor: '#f3f4f6', textColor: '#1f2937' },
+});
+
 function bodyTree(labels: Labels) {
   return {
     root: { props: {} },
@@ -24,6 +33,7 @@ function bodyTree(labels: Labels) {
       { type: 'transactional_emails.EmailSpacer', props: { id: 'oc-spacer-top', height: 16 } },
       { type: 'transactional_emails.EmailHeading', props: { id: 'oc-heading', level: 'h2', text: labels.thanks, align: 'left' } },
       { type: 'orders.EmailOrderId', props: { id: 'oc-order-id', title: labels.orderId } },
+      withdrawButton('oc-withdraw-above', labels.withdraw, 'order.withdrawalUrlAboveItems'),
       {
         type: 'orders.EmailOrderSummary',
         props: {
@@ -42,18 +52,7 @@ function bodyTree(labels: Labels) {
       { type: 'orders.EmailOrderTotals', props: { id: 'oc-summary', title: labels.summary } },
       { type: 'orders.EmailShippingAddress', props: { id: 'oc-shipping', title: labels.shipping } },
       { type: 'orders.EmailBillingAddress', props: { id: 'oc-billing', title: labels.billing } },
-      // Issue #905 — dropped while the variable is empty: only a consumer's order has the address.
-      {
-        type: 'transactional_emails.EmailButton',
-        props: {
-          id: 'oc-withdraw',
-          label: labels.withdraw,
-          href: '{{var order.withdrawalUrl}}',
-          align: 'left',
-          backgroundColor: '#f3f4f6',
-          textColor: '#1f2937',
-        },
-      },
+      withdrawButton('oc-withdraw', labels.withdraw, 'order.withdrawalUrlBelowItems'),
       { type: 'transactional_emails.EmailSpacer', props: { id: 'oc-spacer-bottom', height: 16 } },
       { type: 'transactional_emails.EmailInsertBlock', props: { id: 'oc-footer', code: 'default_email_footer' } },
     ],

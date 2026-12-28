@@ -3,7 +3,7 @@ import { BANK_ACCOUNT_NUMBER_INPUT_MAX } from './bank-account-number.js';
 import { calendarDateSchema, isoDateTimeSchema, uuidSchema } from './common.js';
 import { moneySum } from './money-decimal.js';
 import { twoDecimalAmount } from './money-input.js';
-import { lineQuantitySchema, REQUEST_LINE_ITEMS_MAX } from './line-bounds.js';
+import { lineQuantitySchema, ORDER_LINE_ITEMS_MAX, REQUEST_LINE_ITEMS_MAX } from './line-bounds.js';
 import type { AggregateCommandOptions } from './aggregate-ports.js';
 import type { OrderChargeLine } from './orders.js';
 
@@ -483,6 +483,70 @@ export type ReturnRefundPayout = z.infer<typeof returnRefundPayoutSchema>;
 export const refundPayoutRequestSchema = z.object({ paidOut: z.boolean() }).strict();
 export type RefundPayoutRequest = z.infer<typeof refundPayoutRequestSchema>;
 
+/**
+ * Issue #905 — where a consumer's withdrawal stands against the 14 days to
+ * reimburse it (Directive 2011/83 art. 13):
+ *
+ * - `awaiting_goods`: neither the goods nor the proof of sending arrived, so the
+ *   refund may be withheld;
+ * - `on_track`, `due_soon` (three days or fewer are left), `overdue`;
+ * - `payout_pending`: settled, and a person has not confirmed sending the money;
+ * - `settlement_unfinished`: a settlement was started and not finished, so the
+ *   money may have moved;
+ * - `reimbursed`.
+ */
+export const reimbursementStateSchema = z.enum([
+  'awaiting_goods',
+  'on_track',
+  'due_soon',
+  'overdue',
+  'payout_pending',
+  'settlement_unfinished',
+  'reimbursed',
+]);
+export type ReimbursementState = z.infer<typeof reimbursementStateSchema>;
+
+/** The deadline as the list shows it. */
+export const returnReimbursementSchema = z.object({
+  state: reimbursementStateSchema,
+  dueAt: isoDateTimeSchema,
+  /** The due date passed before the case was reimbursed. */
+  pastDue: z.boolean(),
+});
+export type ReturnReimbursement = z.infer<typeof returnReimbursementSchema>;
+
+/** The deadline as the case shows it. `state` is `null` when the case ended without a refund or is outside the deadline. */
+export const returnReimbursementDetailSchema = returnReimbursementSchema.extend({
+  state: reimbursementStateSchema.nullable(),
+  /** When the shop received the withdrawal; `receivedNote` says how that is known, when an operator set it. */
+  receivedAt: isoDateTimeSchema,
+  receivedNote: z.string().nullable(),
+  /**
+   * The consumer withdrew before the order was completed and nothing came back:
+   * the goods may never have been sent, so the deadline does not wait for them.
+   */
+  goodsNotExpected: z.boolean(),
+  /** An operator took the case out of the deadline. `by` is `null` for an administrator who no longer exists. */
+  // `reason` is empty once the customer's personal data was erased.
+  excluded: z.object({ at: isoDateTimeSchema, reason: z.string(), by: z.string().nullable() }).nullable(),
+});
+export type ReturnReimbursementDetail = z.infer<typeof returnReimbursementDetailSchema>;
+
+/**
+ * `PUT /admin/returns/:id/withdrawal-received-at`: the shop received the
+ * withdrawal before the case was filed. Never later than the filing.
+ */
+export const withdrawalReceivedAtRequestSchema = z
+  .object({ receivedAt: isoDateTimeSchema, note: z.string().trim().min(1).max(2000) })
+  .strict();
+export type WithdrawalReceivedAtRequest = z.infer<typeof withdrawalReceivedAtRequestSchema>;
+
+/** `PUT /admin/returns/:id/reimbursement-exclusion`: a reason takes the case out of the deadline, `null` puts it back. */
+export const reimbursementExclusionRequestSchema = z
+  .object({ reason: z.string().trim().min(1).max(2000).nullable() })
+  .strict();
+export type ReimbursementExclusionRequest = z.infer<typeof reimbursementExclusionRequestSchema>;
+
 export const withdrawalScopeSchema = z.enum(['whole_order', 'lines']);
 export type WithdrawalScope = z.infer<typeof withdrawalScopeSchema>;
 
@@ -540,6 +604,8 @@ export const returnCaseDetailSchema = returnCaseSummarySchema.extend({
   correctiveInvoice: returnCaseCorrectiveInvoiceSchema.nullable(),
   /** Issue #905 — set when a person sends the case's money. The operator's view only. */
   refundPayout: returnRefundPayoutSchema.optional(),
+  /** Issue #905 — the deadline to reimburse a consumer's withdrawal. The operator's view only. */
+  reimbursement: returnReimbursementDetailSchema.optional(),
   /**
    * Issue #3395 — on a case settled with money, when it lowered a debt on a credit limit, or when a
    * credit raised no limit because the organization has none (`restOutstanding`, `lowered` may be 0).
@@ -713,17 +779,21 @@ export const PRODUCT_OR_MODEL_REQUIRED = 'product_or_model_required';
 
 const clauseReferenceSchema = z.object({ id: uuidSchema, revision: z.number().int().positive() });
 
+/**
+ * Pending uploads of the caller, claimed in the case's transaction (research R-12).
+ * `line` ties a file to one line of this request — its index in `lines` — so a photo
+ * shows the defect of that product; without it the file belongs to the whole case. The
+ * index stays below the request's own line bound (issue #943).
+ */
+const caseAttachmentsSchema = (linesMax: number) =>
+  z
+    .array(z.object({ uploadId: uuidSchema, line: z.number().int().min(0).max(linesMax - 1).optional() }))
+    .max(RETURN_ATTACHMENT_LIMITS.maxFilesPerCase)
+    .optional();
+
 /** What both branches of the create request may carry (180 §C3). */
 const createReturnCaseCommon = {
-  /**
-   * Pending uploads of the caller, claimed in the case's transaction (research R-12).
-   * `line` ties a file to one line of this request — its index in `lines` — so a photo
-   * shows the defect of that product; without it the file belongs to the whole case.
-   */
-  attachments: z
-    .array(z.object({ uploadId: uuidSchema, line: z.number().int().min(0).max(REQUEST_LINE_ITEMS_MAX - 1).optional() }))
-    .max(RETURN_ATTACHMENT_LIMITS.maxFilesPerCase)
-    .optional(),
+  attachments: caseAttachmentsSchema(REQUEST_LINE_ITEMS_MAX),
   /** Every clause the form rendered (research R-14). */
   shownClauses: z.array(clauseReferenceSchema).optional(),
   /** The `must_accept` clauses ticked. */
@@ -764,8 +834,10 @@ const offPlatformReturnLineSchema = z
 export const createOrderReturnCaseRequestSchema = z.strictObject({
   orderId: uuidSchema,
   kind: returnKindSchema,
-  lines: z.array(orderReturnLineSchema).min(1).max(REQUEST_LINE_ITEMS_MAX),
+  /** As many as the order can hold (issue #943). */
+  lines: z.array(orderReturnLineSchema).min(1).max(ORDER_LINE_ITEMS_MAX),
   ...createReturnCaseCommon,
+  attachments: caseAttachmentsSchema(ORDER_LINE_ITEMS_MAX),
 });
 
 /** A complaint without a platform order (180 FR-B10 – FR-B16). */
@@ -807,11 +879,11 @@ export const submitWithdrawalRequestSchema = z
     /** Where the acknowledgement of receipt goes. */
     confirmationEmail: z.string().trim().email().max(320),
     scope: withdrawalScopeSchema,
-    /** What is withdrawn from, when it is not the whole order. */
+    /** What is withdrawn from, when it is not the whole order: as many lines as it can hold (issue #943). */
     lines: z
       .array(z.strictObject({ orderItemId: uuidSchema, quantity: lineQuantitySchema }))
       .min(1)
-      .max(REQUEST_LINE_ITEMS_MAX)
+      .max(ORDER_LINE_ITEMS_MAX)
       .optional(),
     /** An optional question, never required. */
     reasonId: uuidSchema.optional(),
@@ -1196,6 +1268,8 @@ export const adminReturnRowSchema = returnCaseSummarySchema.extend({
   authorizedBy: returnCaseAuthorizerSchema.nullable(),
   /** Issue #3412 — settled with money, and its corrective invoice was refused and is still to be issued or replaced. */
   correctionToIssue: z.literal(true).optional(),
+  /** Issue #905 — the deadline to reimburse a consumer's withdrawal; absent once reimbursed, and on any other case. */
+  reimbursement: returnReimbursementSchema.optional(),
 });
 export type AdminReturnRow = z.infer<typeof adminReturnRowSchema>;
 
@@ -1436,6 +1510,15 @@ export const settlementPrefillSchema = z.object({
       quantity: z.number().int().positive(),
       defaultRefundAmount: z.number().finite(),
       approvedRefundAmount: z.number().finite(),
+      /**
+       * Issue #921 — on an open return: the complaints of the same order line that
+       * were settled with money, at what each was approved for on it. The platform
+       * cannot tell whether the unit coming back is the one they compensated, so
+       * the operator decides whether to lower the amount. Absent when there is none.
+       */
+      earlierComplaints: z
+        .array(z.object({ returnCaseId: uuidSchema, reference: z.string(), amount: z.number().finite() }))
+        .optional(),
       /**
        * Issue #2787 — on an open return line, the kinds an amount withheld on it
        * may be declared as: `['fee', 'damages']`, or `['damages']` on a refused
@@ -1752,7 +1835,13 @@ export const adminReturnsSortSchema = z.enum([
   'submittedAt:desc',
   'rmaNumber:asc',
   'rmaNumber:desc',
+  'reimbursementDueAt:asc',
+  'reimbursementDueAt:desc',
 ]);
+
+/** The states the returns list filters by, comma-separated in the query. */
+export const reimbursementFilterSchema = reimbursementStateSchema.exclude(['reimbursed']);
+export type ReimbursementFilter = z.infer<typeof reimbursementFilterSchema>;
 
 export const adminReturnsListQuerySchema = z.object({
   /** Comma-separated status codes. */
@@ -1768,6 +1857,11 @@ export const adminReturnsListQuerySchema = z.object({
   origin: z.enum(['platform', 'off_platform', 'off_platform_customer', 'guest']).optional(),
   /** Issue #3412 — `to_issue`: the cases whose corrective invoice was refused and is still to be issued or replaced. */
   correction: z.enum(['to_issue']).optional(),
+  /** Issue #905 — where a consumer's withdrawal stands against its deadline: comma-separated {@link reimbursementFilterSchema} values. */
+  reimbursement: z
+    .string()
+    .optional()
+    .refine((v) => !v || v.split(',').every((s) => reimbursementFilterSchema.safeParse(s).success), 'Unknown reimbursement state.'),
   q: z.string().optional(),
   sort: adminReturnsSortSchema.optional(),
   page: z.coerce.number().int().positive().optional(),

@@ -155,6 +155,9 @@ const BUNDLE = {
     'detail.debitNote.invoicesOffDownload',
     'detail.debitNote.invoicesOffIssue',
     'settlement.approvedFor',
+    'detail.settlement.earlierComplaint',
+    'detail.settlement.earlierComplaintLower',
+    'detail.settlement.opensInNewTab',
   ]),
 };
 
@@ -199,6 +202,27 @@ const settleButton = (): HTMLElement => screen.getByRole('button', { name: 'retu
 
 beforeEach(() => {
   for (const fn of Object.values(api)) fn.mockReset();
+});
+
+describe('ReturnDetail — an earlier complaint on the same line (#921)', () => {
+  it('names it beside the amount, with the way to it', async () => {
+    const items = [{ ...PREFILL.items[0], earlierComplaints: [{ returnCaseId: 'c9', reference: 'RMA-9', amount: 6.15 }] }];
+    stub(RECEIVED, { ...PREFILL, items });
+    render();
+    const amount = await screen.findByRole('spinbutton', { name: 'settlement.approvedFor' });
+    expect(amount).toHaveAccessibleDescription(/earlierComplaint.*earlierComplaintLower/);
+    const link = screen.getByRole('link', { name: /detail\.settlement\.earlierComplaint.*opensInNewTab/ });
+    expect(link).toHaveAttribute('href', '/returns/c9');
+    // The form keeps what was typed into it.
+    expect(link).toHaveAttribute('target', '_blank');
+    await expectNoAxeViolations(document.body);
+  });
+
+  it('says nothing when there is none', async () => {
+    stub(RECEIVED);
+    render();
+    expect(await screen.findByRole('spinbutton', { name: 'settlement.approvedFor' })).not.toHaveAttribute('aria-describedby');
+  });
 });
 
 describe('ReturnDetail — fee or damages at settlement (#2787, PR 3)', () => {
