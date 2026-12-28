@@ -41,7 +41,17 @@ const draft = {
     label: 'Locker WAW01A',
     address: 'Main St 1, Warsaw',
   },
-  labels: { deliveryMethod: 'Parcel locker', paymentMethod: 'Bank transfer' },
+  // Review of PR #3669 — the addresses as placement resolved them, the invoice data, the payer
+  // and a carrier's adapter data are kept too.
+  deliveryAddressId: '00000000-0000-4000-8000-00000000a3a1',
+  billingAddressId: '00000000-0000-4000-8000-00000000a3a2',
+  billingSameAsShipping: false,
+  billingCompanyName: 'Kept Company sp. z o.o.',
+  billingTaxId: 'PL7740001454',
+  payerOrganizationId: '00000000-0000-4000-8000-00000000f3f1',
+  payerBillingAddressId: '00000000-0000-4000-8000-00000000f3f2',
+  shippingAdapterData: { methodId: '00000000-0000-4000-8000-00000000d3d1', values: { targetPoint: 'WAW01A' } },
+  labels: { deliveryMethod: 'Parcel locker', paymentMethod: 'Bank transfer', payer: 'Acme Payer' },
 };
 
 describe('checkout draft (issue #3642)', () => {

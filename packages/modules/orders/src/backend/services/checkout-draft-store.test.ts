@@ -151,6 +151,24 @@ describe('checkoutDraftSchema (issue #3642)', () => {
     expect(checkoutDraftSchema.safeParse({ ...draft, customerNote: 'x'.repeat(4001) }).success).toBe(false);
   });
 
+  it('keeps addresses, invoice data, the payer and adapter data (review of PR #3669)', () => {
+    const full = {
+      ...draft,
+      deliveryAddressId: '00000000-0000-4000-8000-00000000a001',
+      billingAddressId: '00000000-0000-4000-8000-00000000a002',
+      billingSameAsShipping: false,
+      billingCompanyName: 'Kept Company sp. z o.o.',
+      billingTaxId: 'PL7740001454',
+      payerOrganizationId: '00000000-0000-4000-8000-00000000f001',
+      payerBillingAddressId: '00000000-0000-4000-8000-00000000f002',
+      shippingAdapterData: { methodId: '00000000-0000-4000-8000-00000000d001', values: { targetPoint: 'WAW01A' } },
+      labels: { ...draft.labels, payer: 'Acme Payer' },
+    };
+    expect(checkoutDraftSchema.parse(full)).toEqual(full);
+    expect(checkoutDraftSchema.safeParse({ ...full, billingCompanyName: 'x'.repeat(256) }).success).toBe(false);
+    expect(checkoutDraftSchema.safeParse({ ...full, billingTaxId: 'x'.repeat(33) }).success).toBe(false);
+  });
+
   it('needs the cart, and nothing else but the labels object', () => {
     expect(checkoutDraftSchema.safeParse({ cartId: draft.cartId, labels: {} }).success).toBe(true);
     expect(checkoutDraftSchema.safeParse({ labels: {} }).success).toBe(false);

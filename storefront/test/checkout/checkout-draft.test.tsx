@@ -292,9 +292,9 @@ describe('checkout reopens with the kept choices (issue #3642)', () => {
     expect(checked(host, 'deliveryMethodId')).toBe(PARCEL);
     expect(checked(host, 'paymentMethodId')).toBe(TRANSFER);
     // The kept pickup point is in the form, and the buyer can see it.
-    expect(host.querySelector<HTMLInputElement>('input[name="deliveryPointId"]')?.value).toBe(POINT_ID);
-    expect(host.querySelector<HTMLInputElement>('input[name="deliveryPointMethodId"]')?.value).toBe(PARCEL);
-    expect(host.querySelector<HTMLInputElement>('input[name="deliveryPointProvider"]')?.value).toBe('lockers');
+    expect(host.querySelector<HTMLInputElement>('input[name="kept.deliveryPointId"]')?.value).toBe(POINT_ID);
+    expect(host.querySelector<HTMLInputElement>('input[name="kept.deliveryMethodId"]')?.value).toBe(PARCEL);
+    expect(host.querySelector<HTMLInputElement>('input[name="kept.deliveryPointProvider"]')?.value).toBe('lockers');
     expect(visibleText(host.innerHTML)).toContain(POINT_LABEL);
   });
 
@@ -311,9 +311,9 @@ describe('checkout reopens with the kept choices (issue #3642)', () => {
     deliveryMethods = [delivery(COURIER, 'Courier')];
     const host = await checkoutHost();
     const notices = statusText(host);
-    expect(notices).toContain('The delivery method Parcel locker is no longer available. Choose another.');
+    expect(notices).toContain('The delivery method Parcel locker is no longer available. Another one is selected, please check it.');
     expect(notices).toContain(POINT_LABEL);
-    expect(host.querySelector('input[name="deliveryPointId"]')).toBeNull();
+    expect(host.querySelector('input[name="kept.deliveryPointId"]')).toBeNull();
     // The rest is still restored.
     expect(noteOf(host)).toBe(NOTE);
     expect(checked(host, 'paymentMethodId')).toBe(TRANSFER);
@@ -323,7 +323,7 @@ describe('checkout reopens with the kept choices (issue #3642)', () => {
     storedDraft = draftWith();
     paymentMethods = [payment(CARD, 'Card')];
     const host = await checkoutHost();
-    expect(statusText(host)).toContain('The payment method Bank transfer is no longer available. Choose another.');
+    expect(statusText(host)).toContain('The payment method Bank transfer is no longer available. Another one is selected, please check it.');
     expect(checked(host, 'deliveryMethodId')).toBe(PARCEL);
   });
 
@@ -333,8 +333,8 @@ describe('checkout reopens with the kept choices (issue #3642)', () => {
     deliveryMethods = [delivery(COURIER, 'Courier')];
     paymentMethods = [payment(CARD, 'Card')];
     const notices = statusText(await checkoutHost());
-    expect(notices).toContain('Metoda dostawy Parcel locker nie jest już dostępna. Wybierz inną.');
-    expect(notices).toContain('Metoda płatności Bank transfer nie jest już dostępna. Wybierz inną.');
+    expect(notices).toContain('Metoda dostawy Parcel locker nie jest już dostępna. Zaznaczono inną, sprawdź ją.');
+    expect(notices).toContain('Metoda płatności Bank transfer nie jest już dostępna. Zaznaczono inną, sprawdź ją.');
   });
 
   it('ignores a draft kept for another cart', async () => {
@@ -344,7 +344,7 @@ describe('checkout reopens with the kept choices (issue #3642)', () => {
     expect(checked(host, 'deliveryMethodId')).toBe(COURIER);
     expect(checked(host, 'paymentMethodId')).toBe(CARD);
     expect(statusText(host)).not.toContain('no longer available');
-    expect(host.querySelector('input[name="deliveryPointId"]')).toBeNull();
+    expect(host.querySelector('input[name="kept.deliveryPointId"]')).toBeNull();
   });
 
   it('renders checkout as usual when the draft cannot be read', async () => {
