@@ -618,9 +618,10 @@ describe('AuditRedactionService — network details the subject caused (issue #3
     expect(sent.length).toBeGreaterThan(0);
 
     // No `enable_seqscan = off`: the planner chooses the index on its own.
-    const [{ 'QUERY PLAN': plan }] = await db.orm.em
+    const [explained] = await db.orm.em
       .fork()
       .execute<Array<{ 'QUERY PLAN': unknown }>>(`explain (format json) ${sent[0]!.sql}`, sent[0]!.params);
+    const plan = explained!['QUERY PLAN'];
     const nodes: Array<Record<string, unknown>> = [];
     const walk = (node: Record<string, unknown>) => {
       nodes.push(node);
