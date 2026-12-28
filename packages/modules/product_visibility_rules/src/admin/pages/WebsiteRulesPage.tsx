@@ -196,9 +196,6 @@ export function WebsiteRulesPage({ pollIntervalMs = 2000, slowAfterMs = PREVIEW_
                         <span className="text-muted-foreground">{t('rules.channels.governedBy')} </span>
                         <span className="break-words">{ruleName(attachment.productRuleId)}</span>
                       </p>
-                      <p className="text-xs text-muted-foreground">
-                        {t('rules.channels.since')} {formatDateTime(attachment.attachedAt, language)}
-                      </p>
                       {attachment.leftOff !== null && attachment.leftOff.count > 0 ? (
                         <Button
                           type="button"
@@ -218,6 +215,9 @@ export function WebsiteRulesPage({ pollIntervalMs = 2000, slowAfterMs = PREVIEW_
                           : t(attachment.leftOff.count === 0 ? 'rules.channels.leftOffNone' : 'rules.channels.checked', {
                               time: formatDateTime(attachment.leftOff.checkedAt, language),
                             })}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {t('rules.channels.since')} {formatDateTime(attachment.attachedAt, language)}
                       </p>
                     </div>
                     {writable ? (
