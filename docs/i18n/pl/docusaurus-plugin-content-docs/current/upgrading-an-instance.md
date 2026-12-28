@@ -67,20 +67,41 @@ i kończy się kodem `0`:
    w tej wersji. Każdy problem trafia do jednej odmowy i nic nie zostaje zapisane.
 2. W każdym `package.json` instancji — w katalogu głównym, w `backend/`, `admin/` i `docs/` —
    oraz w storefroncie obok niej przesuwa każdy pakiet wydania na nową wersję. Dokładne
-   przypięcie pozostaje dokładne, a `^` pozostaje `^`. Żadna inna linia się nie zmienia.
-3. W każdym `pnpm-lock.yaml` usuwa wpisy, które wskazują pakiet wydania w innej wersji, żeby pnpm
+   przypięcie pozostaje dokładne, a `^` pozostaje `^`. Żadna inna linia się nie zmienia, poza zakresami
+   z kroku 3.
+3. W głównym `package.json` instancji podnosi każdy zakres `@mikro-orm/*` oraz zakres
+   `ioredis`, jeśli jest niższy niż zadeklarowany przez nową platformę. Zobacz
+   [MikroORM i ioredis](#mikro-orm-and-ioredis).
+4. W każdym `pnpm-lock.yaml` usuwa wpisy, które wskazują pakiet wydania w innej wersji, żeby pnpm
    rozwiązał je ponownie — także peery, które zainstalował sam.
-4. Uruchamia `pnpm install` i `pnpm run setup` w instancji, a potem `pnpm install` w repozytorium
+5. Uruchamia `pnpm install` i `pnpm run setup` w instancji, a potem `pnpm install` w repozytorium
    storefrontu. Każde polecenie jest wypisywane, zanim się wykona.
 
 Jeśli instancja jest już w żądanej wersji, polecenie to mówi i niczego nie zmienia.
+
+### MikroORM i ioredis {#mikro-orm-and-ioredis}
+
+Instancja deklaruje `@mikro-orm/*` i `ioredis` w głównym `package.json`, a pakiety wydania używają
+wersji zainstalowanych właśnie dla niej. Od wydania `0.118.0` polecenie pilnuje, żeby jedno i drugie do
+siebie pasowało. Robi to CLI wydania, z którego **wychodzisz**, więc przy aktualizacji ze starszego
+wydania te zakresy nadal zmieniasz ręcznie.
+
+- Polecenie odczytuje z rejestru, co deklaruje nowa platforma, i podnosi niższy zakres: `^6` staje
+  się `^7.2.11`, a dokładne przypięcie pozostaje dokładne. Każda zmiana jest w wyniku i w podglądzie
+  `--dry-run`.
+- Zakres, który jest już taki sam albo nowszy, zostaje bez zmian. Nowszy jest wymieniony w wyniku.
+- Pakiet spośród nich, którego platforma nie deklaruje, zostaje wymieniony i bez zmian.
+- Zakres, którego polecenie nie umie porównać — `>=6`, tag, `file:` — zatrzymuje aktualizację, zanim
+  cokolwiek zostanie zapisane. Komunikat mówi, jaki zakres wpisać zamiast niego.
+- Jeśli rejestr nie odpowiada, aktualizacja też zatrzymuje się, zanim cokolwiek zapisze.
 
 ### Czego nie rusza
 
 - **Pakietów, które nie należą do wydania.** O tym, które należą, decyduje samo wydanie, a nie
   zakres `@endora-commerce/`, więc moduł wersjonowany osobno, poza wydaniem, i każdy pakiet
   zewnętrzny zachowują zakres, który wpisałeś. Każdy pominięty pakiet z tego zakresu jest
-  wymieniony w wyniku.
+  wymieniony w wyniku. Wyjątkiem są MikroORM i `ioredis`: zobacz
+  [wyżej](#mikro-orm-and-ioredis).
 - **Zależności, która nie jest zakresem wersji** — `file:`, `link:`, `workspace:`, tag. Zostaje
   wymieniona i zachowana.
 - **Własnych plików storefrontu.** Storefront to Twoje repozytorium; przesuwają się tylko jego

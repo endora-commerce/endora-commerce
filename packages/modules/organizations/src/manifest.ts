@@ -691,16 +691,12 @@ export const manifest = defineModuleManifest({
    * (`appShell.nav.organizations`, `appShell.palette.sub.customerAccounts`),
    * moved into this module's own bundle.
    *
-   * **`customers:read` and not the row's any-of pair.** When this was written
-   * `ModuleActionSchema.requiredPermission` was a single string (it takes a list
-   * since issue #3451, not adopted here yet), and either code
-   * alone opens `/organizations` — the gate is
+   * **Both codes, as the row carried them** (issue #3603). Either code alone
+   * opens `/organizations` — the gate is
    * `requireAdminAny(['customers:read', 'customers:manage'])`, which is the
-   * sufficiency `check:action-route-permissions` reads. The narrowing is real
-   * for a role holding only `customers:manage` and is recorded where the row
-   * used to stand; the sidebar entry keeps the pair, because
-   * `AdminNavDeclaration.requiredPermission` takes the whole
-   * `PermissionRequirement`.
+   * sufficiency `check:action-route-permissions` reads — and since issue #3451
+   * an action may list several codes, any one of which offers it. A role
+   * holding only `customers:manage` finds the entry, as it finds the sidebar's.
    */
   actions: [
     {
@@ -709,7 +705,7 @@ export const manifest = defineModuleManifest({
       descriptionKey: 'actions.openOrganizations.description',
       icon: 'Building2',
       targetRoute: '/organizations',
-      requiredPermission: 'customers:read',
+      requiredPermission: ['customers:read', 'customers:manage'],
       keywords: ['org', 'orgs', 'customer', 'organization'],
       keywordsKey: 'actions.openOrganizations.keywords',
       weight: 220,
@@ -723,7 +719,8 @@ export const manifest = defineModuleManifest({
       descriptionKey: 'actions.openModerationQueue.description',
       icon: 'Building2',
       targetRoute: '/organizations/moderation',
-      requiredPermission: 'customers:read',
+      // Issue #3603 — the list's own pair, as `open-organizations`.
+      requiredPermission: ['customers:read', 'customers:manage'],
       keywords: ['moderation', 'pending', 'verification', 'approve', 'queue'],
       keywordsKey: 'actions.openModerationQueue.keywords',
       weight: 215,

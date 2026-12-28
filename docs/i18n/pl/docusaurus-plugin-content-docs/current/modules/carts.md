@@ -48,31 +48,20 @@ go w sklepie, do którego jego organizacja nie jest przypisana.
 ## Cykl życia
 
 ```text
-                ┌──────────────────────────────────────────────────────┐
-                │                                                      │
-[ active / not_required ] ──(qty/add/remove/coupon)──┐                 │
-        │                                            ▼                 │
-        │                                  [ active / pending ]        │
-        │                                            │                 │
-        │                                            ├──(approver      │
-        │                                            │   approve)──▶   │
-        │                                            │  [ active /     │
-        │                                            │   approved ]    │
-        │                                            │     │           │
-        │                                            ▼     ▼           │
-        │  (approver reject)                   [ rejected / rejected_by_org_admin ]
-        │
-        ▼
-[ abandoned ] ◀──(sweep: last_activity_at < threshold)── [ active / * ]
-        │                                                      ▲
-        │                                                      │
-        └────────────────(any buyer activity)──────────────────┘
+[ active / not_required ] ──(submit)──▶ [ active / pending ] ──(approver approves)──▶ [ active / approved ]
+[ active / pending ]      ──(approver rejects)──▶ [ rejected / rejected_by_org_admin ]
+[ active / pending ]      ──(any change)────────▶ [ active / not_required ]
+[ active / approved ]     ──(buyer's change)────▶ [ active / not_required ]
+[ active / approved ]     ──(system's change)───▶ [ active / pending ]
+
+[ active / * ]    ──(sweep: last_activity_at < threshold)──▶ [ abandoned ]
+[ abandoned ]     ──(any buyer activity)──────────────────▶ [ active / * ]
 
 [ active / approved ]    ──(checkout success)──▶ [ completed / approved ]
 [ active / * ]           ──(Cart→QR conversion)─▶ [ completed / *; converted_to_quote_request_id set ]
 
 [ working ]              ──(order placed)───────▶ [ completed; completed_order_id set ]
-is deleted when the placement is refused. It never appears in a cart list, in
+[ working ]              ──(placement refused)──▶ (deleted)
 [ working ]              ──(sweep: created_at older than 1 hour)──▶ (deleted)
 ```
 
@@ -88,25 +77,44 @@ między jego zapisaniem a złożeniem zamówienia; wyszukiwanie porzuconych kosz
 roboczy utworzony ponad godzinę wcześniej, razem z jego pozycjami, i nie dotyka żadnego innego
 koszyka. Robi to także wtedy, gdy próg porzucenia wynosi `0`.
 
-Ponowne wymaganie akceptacji: każda zmiana zawartości koszyka (dodanie lub usunięcie pozycji,
-zmiana ilości, dodanie lub usunięcie kuponu, zastąpienie pozycji przez ponowne zamówienie lub
-przyjętą ofertę, dołączenie pozycji koszyka gościa przy logowaniu, wybór lub wyzerowanie płatnika,
-aktualizacja ceny pozycji po odrzuceniu zamówienia) w koszyku objętym akceptacją cofa
-go o jeden krok — w tej samej transakcji co zmiana i z wpisem audytu
-`approval_resubmission_required`:
+Koszyk objęty akceptacją opuszcza swój stan, gdy zmienia się jego zawartość — w tej samej
+transakcji co zmiana i z wpisem audytu `approval_resubmission_required`. Dokąd trafia, zależy od
+tego, kto dokonał zmiany:
 
-- koszyk `approved` wraca do `pending`, więc zmieniony koszyk musi zostać ponownie zaakceptowany,
-  zanim zostanie z niego złożone zamówienie;
-- koszyk `pending` wraca do `not_required` — stanu, z którego został przekazany do akceptacji —
-  więc akceptujący nigdy nie akceptuje innej zawartości niż przekazana. Koszyk znika z listy
-  oczekujących, jego akceptacja lub odrzucenie zwraca `CART_APPROVAL_NOT_PENDING`,
-  a kupujący ponownie widzi **Zgłoś do akceptacji** (`primaryCta: 'submit_for_approval'`).
+| Koszyk | Zmiana | Trafia do | Kto dostaje informację |
+| --- | --- | --- | --- |
+| `approved` | Kupującego: dodanie pozycji (na stronie produktu, przez szybkie zamówienie, z listy zakupowej) lub jej usunięcie, zmiana ilości, dodanie lub usunięcie kuponu, zastąpienie pozycji przez ponowne zamówienie lub przyjętą ofertę, dołączenie pozycji koszyka gościa przy logowaniu, wybór lub usunięcie płatnika. Tak samo działa płatnik, którego nie można już użyć i którego usuwa następny odczyt koszyka | `not_required` | Kupujący, na stronie, na której dokonał zmiany, i na stronie koszyka. Wysyła koszyk ponownie, gdy jest gotowy; akceptujący dostaje e-mail dopiero wtedy |
+| `approved` | Systemu: aktualizacja ceny pozycji po odrzuceniu zamówienia, usunięcie kuponu, który już nie obowiązuje | `pending` | Akceptujący, od razu e-mailem — jednym na zmianę, niezależnie od liczby pozycji — oraz kupujący na stronie koszyka |
+| `pending` | Każda z powyższych | `not_required` | Kupujący, który ponownie widzi **Zgłoś do akceptacji** |
+
+To, co zostawia koszyk bez zmian, niczego nie przesuwa: zapisanie tej samej ilości, kupon lub
+płatnik, który koszyk już ma, ceny, które okazują się aktualne. Koszyk, który wrócił do
+`not_required`, znika z listy oczekujących, a jego akceptacja lub odrzucenie zwraca
+`CART_APPROVAL_NOT_PENDING`, więc akceptujący nigdy nie akceptuje innej zawartości niż przekazana.
+Zamówienie złożone z takiego koszyka, na przykład z innej karty przeglądarki, jest odrzucane z kodem
+`409 ORDER_CART_APPROVAL_REQUIRED` (`details.code`: `cart_approval_not_submitted`). Przy
+zaakceptowanym koszyku strona koszyka uprzedza, że zmiana wycofuje akceptację.
 
 Odrzucony koszyk jest zamknięty (`status: 'rejected'`) i nie można go ponownie przekazać, więc
 koszyk `pending` zawsze został przekazany ze stanu `not_required`.
 
+Koszyk (`GET /api/v1/cart`) i jego widok dla akceptującego
+(`GET /api/v1/organization/carts/:id`) zwracają `approvalReturn` — dlaczego zaakceptowany koszyk nie
+jest już zaakceptowany i od kiedy (`returnedAt`) — dopóki nie zostanie zaakceptowany, odrzucony
+albo wysłany ponownie:
+
+| `cause` | Znaczenie |
+| --- | --- |
+| `cart_changed` | Kupujący zmienił koszyk albo jego płatnika nie można już użyć (informuje o tym wtedy `buyingForReset`) |
+| `prices_updated` | System zaktualizował jego ceny |
+| `coupon_dropped` | System usunął kupon, bo kupon wygasł, został wycofany albo koszyk nie osiąga już jego minimalnej wartości. Odpowiedź podaje jego `code` i powód (`reason`) |
+
+Wykonawcą wpisu w historii o zmianie dokonanej przez system jest `system`. Kupon, który nie
+obowiązuje już w chwili akceptacji, jest usuwany razem z nią, a koszyk pozostaje `approved`. Liczy
+się każdy kupon usunięty przez system, także taki, który nie dawał rabatu w tym koszyku.
+
 Zmiana i decyzja dotyczące tego samego koszyka czekają na siebie: o tym, czy zmiana cofa akceptację,
-decyduje stan koszyka w chwili zapisu. Koszyk zaakceptowany chwilę wcześniej wraca do `pending`,
+decyduje stan koszyka w chwili zapisu. Koszyk zaakceptowany chwilę wcześniej traci akceptację,
 a akceptacja, która czekała na zmianę, jest odrzucana, bo koszyk nie jest już `pending`. Gdy
 zamówienie zamknęło już koszyk albo koszyk został odrzucony, dodawany produkt trafia do następnego
 koszyka kupującego, a każda inna zmiana jest odrzucana z `409 VERSION_CONFLICT`
@@ -234,7 +242,8 @@ Akceptacja obejmuje koszyk w takiej postaci, w jakiej został zaakceptowany: jeg
 wariant, ilość i cenę jednostkową — oraz płatnika. Akceptacja je zapisuje, a składanie zamówienia
 przyjmuje koszyk `approved` tylko wtedy, gdy nadal zawiera dokładnie to samo; koszyk o innych
 pozycjach lub innym płatniku zostaje odrzucony w ten sam sposób, z kodem
-`409 ORDER_CART_APPROVAL_REQUIRED`. Koszyk zaakceptowany przed wydaniem 0.115.0 nie ma tego zapisu,
+`409 ORDER_CART_APPROVAL_REQUIRED`. Tak samo koszyk, którego kupon już nie obowiązuje: odmowa usuwa
+kupon i odsyła koszyk do akceptującego. Koszyk zaakceptowany przed wydaniem 0.115.0 nie ma tego zapisu,
 więc aktualizacja przeniosła każdy taki koszyk, z którego można jeszcze złożyć zamówienie, z powrotem
 do `pending`, aby akceptujący zaakceptował go ponownie.
 
@@ -244,7 +253,7 @@ Każdy krok akceptacji wysyła e-mail, gdy krok zostanie już zapisany:
 
 | E-mail (kod szablonu) | Kiedy | Do kogo |
 | --- | --- | --- |
-| Koszyk przekazany do akceptacji (`cart_approval_requested`) | Członek przekazuje koszyk do akceptacji | Każdy członek organizacji, którego rola ma uprawnienie *Akceptowanie i odrzucanie koszyków współpracowników* (także administratorzy) — osobna wiadomość dla każdego, nigdy dla nadawcy. Członek zablokowany, usunięty lub zanonimizowany nie dostaje wiadomości. |
+| Koszyk przekazany do akceptacji (`cart_approval_requested`) | Członek przekazuje koszyk do akceptacji albo system odsyła zaakceptowany koszyk, bo zmienił jego ceny lub usunął kupon | Każdy członek organizacji, którego rola ma uprawnienie *Akceptowanie i odrzucanie koszyków współpracowników* (także administratorzy) — osobna wiadomość dla każdego, nigdy dla nadawcy. Członek zablokowany, usunięty lub zanonimizowany nie dostaje wiadomości. |
 | Koszyk zaakceptowany (`cart_approved`) | Akceptujący akceptuje koszyk | Członek, do którego koszyk należy, z informacją, kto go zaakceptował |
 | Koszyk odrzucony (`cart_rejected`) | Akceptujący odrzuca koszyk | Członek, do którego koszyk należy, z powodem podanym przez akceptującego |
 
@@ -267,7 +276,7 @@ Każdy krok akceptacji wysyła e-mail, gdy krok zostanie już zapisany:
 
 | Metoda i ścieżka | Przeznaczenie |
 | --- | --- |
-| `GET /api/v1/cart` | Aktywny koszyk kanału sprzedaży żądania (tworzony przy pierwszym odczycie); odpowiedź zawiera `status`, `approvalStatus`, `salesChannelId`, `grandTotal`, `discount`, `primaryCta`, `droppedLines`, `couponDroppedThisRead`, `lastActivityAt`, `previousRejection`, `vat` (zobacz *Ceny pozycji*). Nie wymaga żadnego uprawnienia |
+| `GET /api/v1/cart` | Aktywny koszyk kanału sprzedaży żądania (tworzony przy pierwszym odczycie); odpowiedź zawiera `status`, `approvalStatus`, `salesChannelId`, `grandTotal`, `discount`, `primaryCta`, `droppedLines`, `couponDroppedThisRead`, `lastActivityAt`, `previousRejection`, `approvalReturn`, `vat` (zobacz *Ceny pozycji*). Nie wymaga żadnego uprawnienia |
 | `POST /api/v1/cart/items` | Dodanie pozycji (limit 200 pozycji); odpowiada pozycjami w zapisanych cenach, bez rabatu i VAT, które pokazuje dopiero następne `GET /api/v1/cart` — `carts.create` dla zalogowanego członka; gość nie jest sprawdzany |
 | `PATCH /api/v1/cart/items/:itemId` | Zmiana ilości (`0` usuwa pozycję); odpowiada koszykiem tak jak `GET /api/v1/cart`, razem z rabatem i VAT — uprawnienie jak wyżej |
 | `DELETE /api/v1/cart/items/:itemId` | Usunięcie pozycji; odpowiada koszykiem jak wyżej — uprawnienie jak wyżej |
@@ -605,14 +614,15 @@ Moduł koszyków nigdy nie zawiera logiki promocji — przekazuje kod kuponu kup
 3. Gdy sprawdzenia przejdą, wywołuje `applyToCart` i weryfikuje, że wskazana promocja jest w zwróconym
    `appliedPromotions[]`.
 4. Po powodzeniu: zapisuje `cart.applied_promotion_code = code`, zapisuje w audycie
-   `coupon_applied` i w razie potrzeby ponownie wymaga akceptacji.
+   `coupon_applied` i wycofuje akceptację lub prośbę o nią, jeśli koszyk nie miał jeszcze tego kodu.
 5. Przy każdym niepowodzeniu: zwraca `{outcome: 'dropped', reason, shortfall?}` i nie zmienia
    koszyka.
 
-`reevaluateOnRead(cart, items)` ma być wywoływane przy odczycie koszyka (GET), aby wcześniej
-zastosowany kod, który przestał pasować (np. wartość koszyka spadła poniżej minimum po usunięciu
-pozycji), był po cichu usuwany, a odpowiedź zawierała `couponDroppedThisRead`. Podłączenie tego do
-odczytu to zmiana na później.
+`GET /api/v1/cart` wywołuje `reevaluateOnRead(cart, items)`: kod, który już nie obowiązuje (wygasł
+albo po usunięciu pozycji koszyk spadł poniżej jego minimalnej wartości), jest usuwany, odpowiedź
+zawiera `couponDroppedThisRead`, a zaakceptowany koszyk wraca do akceptującego (zobacz
+*Cykl życia*). Regułę zawiera `CartCouponCheck`; pytają o nią także decyzja
+akceptującego i składanie zamówienia.
 
 ## Punkty rozszerzenia
 

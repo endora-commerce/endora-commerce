@@ -1,5 +1,6 @@
 import {
   ERROR_CODES,
+  mergeIncompleteMessage,
   type ErrorCode,
   type OrganizationMergeStartHookData,
   type OrganizationMergeStartOutbox,
@@ -55,7 +56,7 @@ export function mergeRefusalError(refusal: {
   return new HttpError(
     status,
     refusal.code as ErrorCode,
-    'These organizations cannot be merged.',
+    mergeIncompleteMessage(refusal) ?? 'These organizations cannot be merged.',
     refusal.details ? { ...refusal.details } : undefined,
   );
 }

@@ -76,9 +76,9 @@ To give a role read-only access, open **Access → Roles**, edit the role, tick
 existed do not receive it on their own. The Platform administrator role holds
 every code already.
 
-The command palette entries for the Dictionary and the dictionary audit stay on
-`dictionary.write`. A read-only role opens both screens from the sidebar, under
-**Channels**.
+A read-only role opens both screens from the sidebar, under **Channels**, and
+finds both in the command palette (⌘K / Ctrl+K): each entry is offered to a
+role holding either code.
 
 ## The Language Catalogue
 
