@@ -9,6 +9,7 @@ import {
   updateCartItemRequestSchema,
   updatePackagingUnitRequestSchema,
   LINE_QUANTITY_MAX,
+  ORDER_LINE_ITEMS_MAX,
   ORDER_MINIMUM_MAX,
   QUICK_ORDER_BUILD_MAX_ITEMS,
   REQUEST_LINE_ITEMS_MAX,
@@ -22,8 +23,11 @@ import {
   cartSnapshotSchema,
   catalogBulkPriceRequestSchema,
   createQuoteRequestSchema,
+  createGuestComplaintRequestSchema,
   createReturnCaseRequestSchema,
+  guestTrackingAttachmentFieldsSchema,
   lineQuantitySchema,
+  submitWithdrawalRequestSchema,
   patchQuoteRequestSchema,
   quickOrderBuildRequestSchema,
   quickOrderOneClickRequestSchema,
@@ -189,7 +193,18 @@ describe.each(Object.entries(bodies))('%s — line quantity bound (issue #351)',
 describe('line arrays bounded at REQUEST_LINE_ITEMS_MAX (issue #351)', () => {
   const quoteLine = { productId: ID, quantity: 1 };
   const adminQuoteLine = { productId: ID, quantity: 1, agreedUnitPrice: 1 };
-  const returnLine = { orderItemId: ID2, quantity: 1, reasonId: ID };
+  const offPlatformLine = { modelName: 'Drill X200', quantity: 1, reasonId: ID, description: 'Battery swells' };
+  const purchase = { date: '2026-10-01' };
+  const returnAddress = { name: 'Ewa Nowak', street: 'Prosta 1', postalCode: '00-001', city: 'Warszawa', countryCode: 'PL' };
+  const offPlatform = {
+    orderId: null,
+    kind: 'complaint',
+    lines: [offPlatformLine],
+    purchase,
+    contact: { name: 'Ewa Nowak', email: 'ewa@example.test' },
+    returnAddress,
+  };
+  const guest = { kind: 'complaint', lines: [offPlatformLine], purchase, contact: { name: 'Ewa Nowak' }, returnAddress };
   const lines = <T>(line: T, n: number): T[] => Array.from({ length: n }, () => line);
   const cases: Array<[string, (n: number) => unknown, { safeParse(v: unknown): { success: boolean } }]> = [
     ['quote request create', (n) => ({ items: lines(quoteLine, n) }), createQuoteRequestSchema],
@@ -200,16 +215,69 @@ describe('line arrays bounded at REQUEST_LINE_ITEMS_MAX (issue #351)', () => {
       adminCreateQuoteRequestSchema,
     ],
     ['admin quote request edit', (n) => ({ items: lines(quoteLine, n) }), adminPatchQuoteRequestSchema],
-    [
-      'return create',
-      (n) => ({ orderId: ID, kind: 'return', lines: lines(returnLine, n) }),
-      createReturnCaseRequestSchema,
-    ],
+    // Issue #943 — a complaint without a platform order names no order's lines: it keeps 200.
+    ['off-platform complaint', (n) => ({ ...offPlatform, lines: lines(offPlatformLine, n) }), createReturnCaseRequestSchema],
+    ['guest complaint', (n) => ({ ...guest, lines: lines(offPlatformLine, n) }), createGuestComplaintRequestSchema],
   ];
 
   it.each(cases)('%s accepts the cap and refuses one more', (_name, body, schema) => {
     expect(schema.safeParse(body(REQUEST_LINE_ITEMS_MAX))).toMatchObject({ success: true });
     expect(schema.safeParse(body(REQUEST_LINE_ITEMS_MAX + 1)).success).toBe(false);
+  });
+
+  it("a complaint without a platform order ties a photo to one of its 200 lines at most", () => {
+    const photo = (line: number) => ({ ...offPlatform, attachments: [{ uploadId: ID, line }] });
+    expect(createReturnCaseRequestSchema.safeParse(photo(REQUEST_LINE_ITEMS_MAX - 1)).success).toBe(true);
+    expect(createReturnCaseRequestSchema.safeParse(photo(REQUEST_LINE_ITEMS_MAX)).success).toBe(false);
+    expect(createGuestComplaintRequestSchema.safeParse({ ...guest, attachments: [{ uploadId: ID, line: REQUEST_LINE_ITEMS_MAX }] }).success).toBe(false);
+    expect(guestTrackingAttachmentFieldsSchema.safeParse({ type: 'photo', lineIndex: REQUEST_LINE_ITEMS_MAX - 1 }).success).toBe(true);
+    expect(guestTrackingAttachmentFieldsSchema.safeParse({ type: 'photo', lineIndex: REQUEST_LINE_ITEMS_MAX }).success).toBe(false);
+  });
+});
+
+/**
+ * Issue #943 — a request that names lines of one platform order takes as many as the order can
+ * hold: a return or complaint against it, a consumer's withdrawal from part of it, and the line a
+ * photo belongs to. A quote of up to 1,000 lines becomes one order, so a customer who picks 201
+ * or more of its lines must not be refused.
+ */
+describe('ORDER_LINE_ITEMS_MAX (issue #943)', () => {
+  const returnLine = { orderItemId: ID2, quantity: 1, reasonId: ID };
+  const withdrawalLine = { orderItemId: ID2, quantity: 1 };
+  const lines = <T>(line: T, n: number): T[] => Array.from({ length: n }, () => line);
+  const withdrawal = (n: number) => ({
+    submissionId: ID,
+    consumerName: 'Ewa Nowak',
+    confirmationEmail: 'ewa@example.test',
+    scope: 'lines',
+    lines: lines(withdrawalLine, n),
+    confirm: true,
+  });
+
+  it('is what an order can hold: 1,000 lines, more than any other request carries', () => {
+    expect(ORDER_LINE_ITEMS_MAX).toBe(1000);
+    expect(ORDER_LINE_ITEMS_MAX).toBeGreaterThanOrEqual(REQUEST_LINE_ITEMS_MAX);
+  });
+
+  it.each<[string, (n: number) => unknown, { safeParse(v: unknown): { success: boolean } }]>([
+    ['return create', (n) => ({ orderId: ID, kind: 'return', lines: lines(returnLine, n) }), createReturnCaseRequestSchema],
+    ['complaint about an order', (n) => ({ orderId: ID, kind: 'complaint', lines: lines(returnLine, n) }), createReturnCaseRequestSchema],
+    ['withdrawal from some lines', withdrawal, submitWithdrawalRequestSchema],
+  ])('%s accepts the bound and refuses one more', (_name, body, schema) => {
+    expect(schema.safeParse(body(REQUEST_LINE_ITEMS_MAX + 1))).toMatchObject({ success: true });
+    expect(schema.safeParse(body(ORDER_LINE_ITEMS_MAX))).toMatchObject({ success: true });
+    expect(schema.safeParse(body(ORDER_LINE_ITEMS_MAX + 1)).success).toBe(false);
+  });
+
+  it("ties a photo to any line of an order's return, up to the bound", () => {
+    const photo = (line: number) => ({
+      orderId: ID,
+      kind: 'complaint',
+      lines: lines(returnLine, ORDER_LINE_ITEMS_MAX),
+      attachments: [{ uploadId: ID, line }],
+    });
+    expect(createReturnCaseRequestSchema.safeParse(photo(ORDER_LINE_ITEMS_MAX - 1)).success).toBe(true);
+    expect(createReturnCaseRequestSchema.safeParse(photo(ORDER_LINE_ITEMS_MAX)).success).toBe(false);
   });
 });
 
