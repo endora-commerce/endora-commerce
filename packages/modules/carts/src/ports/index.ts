@@ -218,7 +218,7 @@ export interface CartPlacementApplyPort {
    * caller whose placement {@link awaitsApproval} refused, after that
    * transaction rolled back, so the approver has the basket again and the buyer
    * is told why. Answers the approval state it left, or `null` when the basket
-   * has no such coupon. Optional: without it the buyer's next cart read does it.
+   * has no such coupon.
    */
-  dropUnusableCoupon?(input: { cartId: string }): Promise<{ approvalStatus: CartApprovalStatus } | null>;
+  dropUnusableCoupon(input: { cartId: string }): Promise<{ approvalStatus: CartApprovalStatus } | null>;
 }

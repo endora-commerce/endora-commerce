@@ -698,7 +698,6 @@ export const entities = [
   Cart,
 ];
 
-/** The policy port while `related_payers` is present, else `null` (`degrades-without`). */
 /** Whether a cart's coupon still counts: one rule for the cart read, the approver's decision and placement. */
 function couponCheckOf(ctx: ModuleContext): CartCouponCheck {
   return new CartCouponCheck(
@@ -711,6 +710,7 @@ function couponCheckOf(ctx: ModuleContext): CartCouponCheck {
   );
 }
 
+/** The policy port while `related_payers` is present, else `null` (`degrades-without`). */
 function relatedPayerPolicy(ctx: ModuleContext): RelatedPayerPolicyPort | null {
   return effectiveState.isPresent('related_payers')
     ? lazyPort<RelatedPayerPolicyPort>(ctx, 'relatedPayerPolicyPort')

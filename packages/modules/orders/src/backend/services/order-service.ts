@@ -3586,7 +3586,7 @@ export class OrderService {
       if (couponCartId !== null) {
         // The refusal travels whatever happens here: the buyer's next cart read does the same.
         const cartId: string = couponCartId;
-        const left = await this.neighbours.cartPlacementApply.dropUnusableCoupon?.({ cartId }).catch((dropError: unknown) => {
+        const left = await this.neighbours.cartPlacementApply.dropUnusableCoupon({ cartId }).catch((dropError: unknown) => {
           this.log?.warn({ err: dropError, cartId }, '[orders] could not take the unusable coupon off the refused cart');
           return null;
         });
