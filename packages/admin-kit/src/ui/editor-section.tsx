@@ -261,7 +261,8 @@ export function EditorSection({
       data-slot="editor-section"
       data-divider={divider ? '' : undefined}
       className={cn(
-        'space-y-3',
+        // A folded section is its header alone: no gap under it for the hidden body.
+        expanded && 'space-y-3',
         divider && [
           '[[data-slot=editor-section][data-divider]+&]:border-t',
           '[[data-slot=editor-section][data-divider]+&]:pt-(--section-gap)',
