@@ -1,4 +1,4 @@
-import { csvCell } from '@endora-commerce/contracts';
+import { csvCell, csvDownload } from '@endora-commerce/contracts';
 import type { OrderListQuery, OrderListScope, OrderListService } from './order-list-service.js';
 
 /** Hard cap on CSV export rows; the route surfaces truncation in a header. */
@@ -31,7 +31,7 @@ interface ExportRow {
  *
  * Streams the current list view's rows to CSV, assembled natively (no library,
  * per Constitution IV), each cell through the shared `csvCell` so a spreadsheet
- * never reads one as a formula. Reflects the same filters/sort as the list; bounded at
+ * never reads one as a formula, after a UTF-8 byte order mark (`csvDownload`). Reflects the same filters/sort as the list; bounded at
  * {@link ORDER_EXPORT_MAX_ROWS} with the truncation flag surfaced to the caller.
  */
 export class OrderExportService {
@@ -50,7 +50,7 @@ export class OrderExportService {
       COLUMNS.map((c) => csvCell(c.header)).join(','),
       ...rows.map((r) => COLUMNS.map((c) => csvCell(c.value(r), { numeric: c.numeric === true })).join(',')),
     ];
-    return { csv: lines.join('\r\n'), rowCount: rows.length, truncated };
+    return { csv: csvDownload(lines.join('\r\n')), rowCount: rows.length, truncated };
   }
 }
 
