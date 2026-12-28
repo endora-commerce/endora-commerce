@@ -257,6 +257,8 @@ każdej części i ile wierszy ma każdy arkusz.
 oznaczonych jako **`quick_searchable`** (osobna flaga logiczna w `product_attributes`, przełączana w
 zarządzaniu atrybutami w panelu). Wartości atrybutów bez tej flagi nigdy nie są dopasowywane.
 Wymaga sesji; ograniczone do kanału sprzedaży.
+Produkt sprzedawany w wariantach ma w wyniku `variantRequired: true`: zamiast go dodać, strona
+prowadzi na stronę produktu, na której wybiera się wariant.
 Dostępność i nazwy wyników zależą od języka żądania: `Accept-Language` jest czytany jako lista z
 wagami `q` dopasowywana do języków kanału sprzedaży, a w braku dopasowania obowiązuje język domyślny
 kanału. W tym samym języku oceniane są produkty przy budowaniu i przy zakupie jednym kliknięciem.
