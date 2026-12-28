@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {
   BANK_ACCOUNT_NUMBER_INPUT_MAX,
   isUuidShape,
@@ -115,12 +116,58 @@ export function chosenLines(draft: WithdrawalDraft, availability: Pick<Withdrawa
 /** The first characters of a line's id: enough to tell the lines of one order apart. */
 const LINE_KEY = 12;
 
-/** `null` when the chosen lines do not fit in a cookie: an order of some hundreds of lines. */
-export function encodeWithdrawalDraft(draft: WithdrawalDraft): string | null {
+/** Marks the lines kept by their place in the order rather than by their ids (issue #943). */
+const BY_PLACE = '~';
+
+/** Which lines, in which order: a draft kept by place is read only against the same ones. */
+function linesPrint(availability: Pick<WithdrawalAvailability, 'lines'>): string {
+  const ids = availability.lines.map((l) => l.orderItemId).join(',');
+  return createHash('sha256').update(ids).digest('base64url').slice(0, 8);
+}
+
+/**
+ * The chosen lines by their place among the order's lines (issue #943): a character a line — `-` not
+ * chosen, `*` all that is left of it, `1`–`9` that many — and a larger quantity in base 36 between
+ * brackets. An order of 1,000 lines fits where 1,000 ids could not.
+ */
+function linesByPlace(lines: WithdrawalDraft['lines'], availability: Pick<WithdrawalAvailability, 'lines'>): string {
+  const chosen = new Map(lines.map((l) => [l.orderItemId, l.quantity]));
+  const marks = availability.lines.map(({ orderItemId, remainingReturnableQty }) => {
+    const quantity = chosen.get(orderItemId);
+    if (quantity === undefined) return '-';
+    if (quantity === remainingReturnableQty) return '*';
+    return quantity >= 1 && quantity <= 9 ? String(quantity) : `(${quantity.toString(36)})`;
+  });
+  return `${BY_PLACE}${linesPrint(availability)}${BY_PLACE}${marks.join('').replace(/-+$/, '')}`;
+}
+
+function linesOfPlaces(picked: string, availability: Pick<WithdrawalAvailability, 'lines'>): WithdrawalDraft['lines'] {
+  const [, print = '', marks = ''] = picked.split(BY_PLACE);
+  if (print !== linesPrint(availability)) return [];
+  const tokens = marks.match(/\([0-9a-z]+\)|./g) ?? [];
+  return availability.lines.flatMap(({ orderItemId, remainingReturnableQty }, place) => {
+    const token = tokens[place] ?? '-';
+    const quantity = token === '*' ? remainingReturnableQty : token.startsWith('(') ? parseInt(token.slice(1, -1), 36) : Number(token);
+    return Number.isInteger(quantity) && quantity >= 1 ? [{ orderItemId, quantity }] : [];
+  });
+}
+
+/**
+ * The draft as a cookie value, or `null` when it does not fit. The chosen lines go by their ids; given
+ * the order's lines, a draft too large for that goes by their places instead, so an order of 1,000
+ * lines fits (issue #943).
+ */
+export function encodeWithdrawalDraft(
+  draft: WithdrawalDraft,
+  availability?: Pick<WithdrawalAvailability, 'lines'>,
+): string | null {
   const { lines, ...rest } = draft;
-  const picked = lines.map((l) => `${l.orderItemId.replaceAll('-', '').slice(0, LINE_KEY)}:${l.quantity}`).join('_');
-  const value = `${Buffer.from(JSON.stringify(rest), 'utf8').toString('base64url')}.${picked}`;
-  return value.length <= WITHDRAWAL_DRAFT_BUDGET ? value : null;
+  const head = Buffer.from(JSON.stringify(rest), 'utf8').toString('base64url');
+  const byId = `${head}.${lines.map((l) => `${l.orderItemId.replaceAll('-', '').slice(0, LINE_KEY)}:${l.quantity}`).join('_')}`;
+  if (byId.length <= WITHDRAWAL_DRAFT_BUDGET) return byId;
+  if (!availability) return null;
+  const byPlace = `${head}.${linesByPlace(lines, availability)}`;
+  return byPlace.length <= WITHDRAWAL_DRAFT_BUDGET ? byPlace : null;
 }
 
 export function decodeWithdrawalDraft(
@@ -139,10 +186,12 @@ export function decodeWithdrawalDraft(
       consumerName: str('consumerName'),
       confirmationEmail: str('confirmationEmail'),
       scope: d['scope'] === 'lines' ? 'lines' : 'whole_order',
-      lines: availability.lines.flatMap(({ orderItemId }) => {
-        const quantity = Number(quantities.get(orderItemId.replaceAll('-', '').slice(0, LINE_KEY)));
-        return Number.isInteger(quantity) && quantity >= 1 ? [{ orderItemId, quantity }] : [];
-      }),
+      lines: picked.startsWith(BY_PLACE)
+        ? linesOfPlaces(picked, availability)
+        : availability.lines.flatMap(({ orderItemId }) => {
+            const quantity = Number(quantities.get(orderItemId.replaceAll('-', '').slice(0, LINE_KEY)));
+            return Number.isInteger(quantity) && quantity >= 1 ? [{ orderItemId, quantity }] : [];
+          }),
       accountNumber: str('accountNumber'),
       transferConsent: d['transferConsent'] === true,
       errors: Array.isArray(d['errors']) ? d['errors'].filter((e): e is string => typeof e === 'string') : [],
