@@ -133,7 +133,8 @@ contributes them the way an installed package does, and the same rules hold it:
 - **Merge participation** — a table that names an Organization (or another
   mergeable host) says what a merge does with the loser's rows, in the manifest's
   `merge.participates` and through `ctx.merge.participate`, as a package's does.
-  Undeclared, the coverage check refuses the tree.
+  Undeclared, `endora generate` warns, and such a merge is refused while the module
+  is on. In the platform repository the coverage check refuses the tree.
 - **Promotion keeps the id** — a module later moved from the overlay into a
   package keeps its module id, so the migrations a database has already recorded
   still match.

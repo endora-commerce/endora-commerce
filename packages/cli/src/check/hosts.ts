@@ -46,9 +46,11 @@ import { checkExtensibleTables, publishedBindings } from '../rules/extensible-ta
 import {
   ENTITY_HINT,
   checkMergeParticipation,
+  mergeDeclarationsFromManifest,
   persistedEntitiesFromSource,
   polymorphicCandidatesFromSource,
   polymorphicReferenceAdvisories,
+  type ManifestMergeDeclarations,
   type PolymorphicCandidate,
 } from '../rules/merge-participation.js';
 import {
@@ -1874,26 +1876,16 @@ const extensibleTables: PackageRuleHost = (layout) => {
 
 /* ------------------------------------------------------- merge-participation */
 
-/** One `merge.participates` entry, as the emitted manifest declares it in literals. */
-interface EmittedMergeParticipation {
-  readonly host: 'organization' | 'project';
-  readonly key: string;
-  readonly phase?: string;
-  readonly references: readonly {
-    readonly entity: string;
-    readonly property: string;
-    readonly polymorphic?: { readonly discriminator: string; readonly value: string };
-    readonly disposition: 're_point' | 'union' | 'survivor_wins' | 'survivor_wins_fill_gaps' | 'sum' | 'stricter' | 'kept';
-  }[];
-}
-
 /**
- * The manifest's `merge.participates`, read as literal AST nodes from the
- * emitted manifest — the file the platform composes — under the same currency
- * rule as {@link readEmittedManifest}. `null` when the artefact is stale or a
- * declaration is not written in literals: fail closed, never a guess.
+ * The manifest's `merge.participates` and `extends`, read as literal AST nodes
+ * from the emitted manifest — the file the platform composes — under the same
+ * currency rule as {@link readEmittedManifest}. `null` when the artefact is
+ * stale or a declaration is not written in literals: fail closed, never a guess.
  */
-function readEmittedMergeParticipations(layout: PackageLayout): EmittedMergeParticipation[] | null {
+function readEmittedMergeDeclarations(layout: PackageLayout): {
+  readonly participations: NonNullable<ManifestMergeDeclarations['participations']>;
+  readonly sideTables: NonNullable<ManifestMergeDeclarations['sideTables']>;
+} | null {
   const root = layout.layers.find((layer) => layer.subpath === '.');
   if (root === undefined) return null;
   const artefact = join(layout.packageRoot, ...root.target.replace(/^\.\//, '').split('/'));
@@ -1902,83 +1894,8 @@ function readEmittedMergeParticipations(layout: PackageLayout): EmittedMergePart
   } catch {
     return null;
   }
-  const sf = ts.createSourceFile(artefact, readFileSync(artefact, 'utf8'), ts.ScriptTarget.Latest, true);
-  const property = (object: ts.ObjectLiteralExpression, name: string): ts.Expression | undefined =>
-    object.properties.find(
-      (member): member is ts.PropertyAssignment =>
-        ts.isPropertyAssignment(member) &&
-        (ts.isIdentifier(member.name) || ts.isStringLiteral(member.name)) &&
-        member.name.text === name,
-    )?.initializer;
-  const literal = (node: ts.Node | undefined): string | null =>
-    node !== undefined && ts.isStringLiteralLike(node) ? node.text : null;
-  let unreadableDeclaration = false;
-  const out: EmittedMergeParticipation[] = [];
-  const visit = (node: ts.Node): void => {
-    if (ts.isObjectLiteralExpression(node)) {
-      const merge = property(node, 'merge');
-      if (merge !== undefined && ts.isObjectLiteralExpression(merge)) {
-        const participates = property(merge, 'participates');
-        if (participates !== undefined) {
-          if (!ts.isArrayLiteralExpression(participates)) {
-            unreadableDeclaration = true;
-            return;
-          }
-          for (const element of participates.elements) {
-            const references = ts.isObjectLiteralExpression(element) ? property(element, 'references') : undefined;
-            const host = ts.isObjectLiteralExpression(element) ? literal(property(element, 'host')) : null;
-            const key = ts.isObjectLiteralExpression(element) ? literal(property(element, 'key')) : null;
-            if (host === null || key === null || references === undefined || !ts.isArrayLiteralExpression(references)) {
-              unreadableDeclaration = true;
-              continue;
-            }
-            const phase = literal(property(element as ts.ObjectLiteralExpression, 'phase'));
-            const refs: EmittedMergeParticipation['references'][number][] = [];
-            for (const reference of references.elements) {
-              if (!ts.isObjectLiteralExpression(reference)) {
-                unreadableDeclaration = true;
-                continue;
-              }
-              const entity = literal(property(reference, 'entity'));
-              const prop = literal(property(reference, 'property'));
-              const disposition = literal(property(reference, 'disposition'));
-              const polymorphic = property(reference, 'polymorphic');
-              if (entity === null || prop === null || disposition === null) {
-                unreadableDeclaration = true;
-                continue;
-              }
-              let poly: { discriminator: string; value: string } | undefined;
-              if (polymorphic !== undefined) {
-                const discriminator = ts.isObjectLiteralExpression(polymorphic) ? literal(property(polymorphic, 'discriminator')) : null;
-                const value = ts.isObjectLiteralExpression(polymorphic) ? literal(property(polymorphic, 'value')) : null;
-                if (discriminator === null || value === null) {
-                  unreadableDeclaration = true;
-                  continue;
-                }
-                poly = { discriminator, value };
-              }
-              refs.push({
-                entity,
-                property: prop,
-                disposition: disposition as EmittedMergeParticipation['references'][number]['disposition'],
-                ...(poly ? { polymorphic: poly } : {}),
-              });
-            }
-            out.push({
-              host: host as EmittedMergeParticipation['host'],
-              key,
-              ...(phase !== null ? { phase } : {}),
-              references: refs,
-            });
-          }
-          return;
-        }
-      }
-    }
-    node.forEachChild(visit);
-  };
-  sf.forEachChild(visit);
-  return unreadableDeclaration ? null : out;
+  const { participations, sideTables } = mergeDeclarationsFromManifest(readFileSync(artefact, 'utf8'), artefact);
+  return participations === null || sideTables === null ? null : { participations, sideTables };
 }
 
 /**
@@ -2005,17 +1922,18 @@ const mergeParticipation: PackageRuleHost = (layout) => {
   if (population.length === 0) {
     return notApplicable(id, 'the package declares no persisted entity, so no row of it can reference a mergeable record');
   }
-  const declared = readEmittedMergeParticipations(layout);
+  const declared = readEmittedMergeDeclarations(layout);
   if (declared === null) {
     return unreadable(
       id,
-      "the module manifest's `merge.participates` could not be read as literals at the package's root `exports` " +
+      "the module manifest's `merge.participates` or `extends` could not be read as literals at the package's root `exports` " +
         'target. Build the package, and write the declaration as literal objects.',
       null,
     );
   }
-  const declarations = declared.map((participation) => ({ moduleId: layout.moduleId, ...participation }));
-  const result = checkMergeParticipation({ population, declarations });
+  const declarations = declared.participations.map((participation) => ({ moduleId: layout.moduleId, ...participation }));
+  const sideTables = declared.sideTables.map((side) => ({ moduleId: layout.moduleId, ...side }));
+  const result = checkMergeParticipation({ population, declarations, sideTables });
   const readSize: ReadSizeInput = {
     prefix: '[merge-participation]',
     files: files.length,
