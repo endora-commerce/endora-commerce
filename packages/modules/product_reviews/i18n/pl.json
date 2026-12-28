@@ -98,6 +98,8 @@
   "list.toolbar.label": "Filtruj opinie",
   "list.search.label": "Szukaj opinii",
   "list.search.placeholder": "Tytuł, treść lub nazwa",
+  "list.filter.product": "Produkt",
+  "list.filter.productAny": "Dowolny produkt",
   "list.filter.channel": "Kanał sprzedaży",
   "list.filter.channelAny": "Wszystkie kanały sprzedaży",
   "list.filter.language": "Język",
