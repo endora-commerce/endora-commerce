@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { MergeHostImplementation, MergeParticipant, MergeStepInput, ModuleManifest } from '@endora-commerce/contracts';
-import { RecordMergeRegistry, mergeDeclarationsFrom } from '@endora-commerce/platform/composition';
 import { setupTestDb, type TestDb } from '../../helpers/test-db.js';
+import { mergeDeclarationsFrom } from '../../../../packages/platform/src/kernel/merge/declarations.js';
+import { RecordMergeRegistry } from '../../../../packages/platform/src/kernel/merge/registry.js';
 import { runRecordMerge, type RecordMergeRunnerDeps } from '../../../../packages/platform/src/kernel/merge/runner.js';
 import {
   PostgresRecordMergeStore,
