@@ -197,6 +197,31 @@ first** (record the failing run in the commit message or PR description). Each P
   contracts); `pnpm --filter backend run check:release-intent -- --since origin/master`; the read-size band per
   `specs/conventions/check-estate.md` (re-record only what the band refuses). Designer review of the four PR-1 screens.
 
+### Review findings (PR 1, 2026-12-28)
+
+- [x] T060 The `stalled` / `overdue` conditions are tied to the outer row: `stalledOpportunitySql(o, …)` /
+  `overdueOpportunitySql(o, …)` (an `exists` correlated with `o`) for the list's and the board's filters, and
+  `stalledOpportunityJoinSql(o, …)` (a `left join lateral`) for the board's per-column count, which under the `stalled`
+  filter is the column's count (or zero) without evaluating the definition twice. The uncorrelated `id in (select … from
+  crm_opportunities …)` sets are gone. The current stay is read from a covering index,
+  `crm_opportunity_status_history_current_stay_index`, added to this feature's migration. Failing first:
+  `opportunity-stall.test.ts`, `opportunity-stall-marks.test.ts`, `migration.test.ts`.
+- [x] T061 T051's benchmark extended: the list (`limit=50`) and the board, unfiltered and `stalled=true`, read by an
+  administrator who reaches every organization and by a representative confined to one of ten; the tables are vacuumed
+  after seeding, as autovacuum keeps them. Measured 2026-12-28 locally (Postgres 16 alpine in Docker, tmpfs, 50 000
+  opportunities, 20 runs each), JIT off — p50 before → after: list stalled (one organization) 300 → 60 ms, board (one
+  organization) 283 → 123 ms, board stalled (one organization) 1 310 → 154 ms, board stalled (every organization)
+  1 331 → 537 ms; the rest unchanged within noise. With the server's default JIT on, a correlated condition over
+  50 000 rows is priced around `jit_above_cost`, and a run either plans without compiling (list stalled, one
+  organization, 78 ms) or compiles first (340 ms, against 280 ms before).
+- [x] T062 The summary entry links to `/crm/opportunities/stalled` in both modes (FR-026 amended); in quote-led mode
+  that address opens the Quotes board with *Stalled only* on. `crm-notifier.test.ts`, `opportunity-stalls.test.ts`.
+- [x] T063 An alert still pending more than 24 hours after its crossing is settled `late` (silent) by the claim step
+  (`lapseOverdue`), so nothing that old is sent and no later pass finds it (FR-024 amended, `contracts/stall-detection.md`
+  §2). Failing first: `opportunity-stalls.test.ts`.
+- [x] T064 `contracts/stall-detection.md` §4: the entry's `status` is the status's name in the sentence and in the
+  params. The module documentation (EN, PL) names all six quote end states of the quote-led exclusion.
+
 ---
 
 ## PR 2 — Analytics (#382)

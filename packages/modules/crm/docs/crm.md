@@ -994,8 +994,9 @@ recorded quietly.
   toggle instead.
 
 In quote-led mode, an opportunity whose quote reached an end — rejected,
-cancelled, discarded or expired — without the opportunity being moved is not
-stalled: it waits for the quote, not for a person.
+cancelled, discarded, expired, superseded by a newer quote or turned into an
+order — without the opportunity being moved is not stalled: it waits for the
+quote, not for a person.
 
 ### Who is told
 
@@ -1013,11 +1014,15 @@ records each one once for that stay, and puts one entry in a person's
 An opportunity is announced once per stay. Reassigning it while it is
 stalled tells nobody again; the new assignee sees the mark. When more than
 five opportunities stall for one person in one check, they get one summary
-entry, which leads to the stalled list (to the board in quote-led mode).
+entry, which opens the stalled opportunities they may see — the *Stalled
+opportunities* page, which in quote-led mode leads to the board with *Stalled
+only* on.
 
 Nobody is told about a stall that crossed before its threshold was set, or
 one found more than 24 hours after it crossed — after CRM, or the job, was
-away for a while; both are recorded quietly. While the notification bell is
+away for a while; both are recorded quietly. An entry that still could not be
+written 24 hours after the crossing — the bell kept failing — is recorded
+quietly too, and never sent later. While the notification bell is
 switched off, stalls are still recorded but nobody is told, then or later.
 While CRM is switched off, nothing is checked; when it is back, the next
 check catches up on the same terms.

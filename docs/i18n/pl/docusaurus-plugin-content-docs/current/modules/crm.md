@@ -1033,8 +1033,9 @@ przekroczyły: od razu są oznaczone jako utknięte i zapisane po cichu.
   ofertą listy nie ma: użyj przełącznika *Tylko utknięte* na tablicy.
 
 W trybie prowadzonym ofertą szansa, której oferta zakończyła się — odrzucona,
-anulowana, porzucona albo wygasła — bez przesunięcia szansy, nie jest
-utknięta: czeka na ofertę, a nie na człowieka.
+anulowana, porzucona, wygasła, zastąpiona nowszą ofertą albo zamieniona na
+zamówienie — bez przesunięcia szansy, nie jest utknięta: czeka na ofertę, a nie
+na człowieka.
 
 ### Kto dostaje powiadomienie
 
@@ -1053,12 +1054,15 @@ e-maila nie ma:
 Szansa jest ogłaszana raz na pobyt w statusie. Zmiana handlowca w czasie, gdy
 szansa jest utknięta, nikogo ponownie nie powiadamia; nowy handlowiec widzi
 oznaczenie. Gdy w jednym sprawdzeniu utknie więcej niż pięć szans jednej osoby,
-dostaje ona jeden wpis zbiorczy, który prowadzi do listy utkniętych (w trybie
-prowadzonym ofertą — do tablicy).
+dostaje ona jeden wpis zbiorczy, który otwiera utknięte szanse, jakie ta osoba
+może zobaczyć — stronę *Utknięte szanse sprzedażowe*, która w trybie
+prowadzonym ofertą prowadzi do tablicy z włączonym *Tylko utknięte*.
 
 Nikt nie jest powiadamiany o utknięciu, które nastąpiło przed ustawieniem
 progu, ani o takim, które wykryto ponad 24 godziny po fakcie — gdy CRM albo
-zadanie przez jakiś czas nie działało; oba są zapisywane po cichu. Gdy dzwonek
+zadanie przez jakiś czas nie działało; oba są zapisywane po cichu. Wpis,
+którego nadal nie udało się dodać 24 godziny po utknięciu — bo dzwonek wciąż
+zawodził — też jest zapisywany po cichu i nigdy nie zostaje wysłany później. Gdy dzwonek
 powiadomień jest wyłączony, utknięcia są zapisywane, ale nikt nie jest o nich
 powiadamiany, ani wtedy, ani później. Gdy CRM jest wyłączony, nic nie jest
 sprawdzane; po ponownym włączeniu najbliższe sprawdzenie nadrabia zaległości na
