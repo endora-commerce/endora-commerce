@@ -13,7 +13,7 @@ import { readCount } from '../url-typed-values';
 /**
  * What pages of the catalogue read about reviews (`specs/215-product-reviews/`). Reviews are an
  * optional part of such a page: nothing is asked while the module is off, and a read that fails or
- * takes too long leaves its own part out. Neither function ever rejects.
+ * takes too long leaves its own part out. No read here ever rejects.
  */
 
 /** The product page streams its reviews, so this only bounds how long their place stays open. */
@@ -74,6 +74,15 @@ export async function readProductRatings(productIds: readonly string[], { ctx, m
   if (productIds.length === 0 || !modules.isPresent('product_reviews')) return {};
   // One limit for the setting and the averages together: the setting adds no time to the list.
   return await settledWithin(LISTING_WAIT_MS, readListedRatings(productIds, ctx), {});
+}
+
+/**
+ * Starts reading the averages of a page's tiles, for a page that is sent without waiting for them
+ * (issue #3053); `null` while the module is off, or with no product.
+ */
+export function startProductRatings(productIds: readonly string[], scope: Scope): Promise<ProductRatings> | null {
+  if (productIds.length === 0 || !scope.modules.isPresent('product_reviews')) return null;
+  return readProductRatings(productIds, scope);
 }
 
 async function readListedRatings(productIds: readonly string[], ctx: RequestContext): Promise<ProductRatings> {

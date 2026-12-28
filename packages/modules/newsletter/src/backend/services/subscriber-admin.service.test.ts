@@ -1,5 +1,6 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { CommandBus } from '@endora-commerce/platform/commands';
+import { parseCsv, rowsToRecords } from '@endora-commerce/contracts';
 import { describe, expect, it } from 'vitest';
 import { NewsletterSubscriber } from '../entities/newsletter-subscriber.entity.js';
 import { NewsletterSubscriberAdminService } from './subscriber-admin.service.js';
@@ -41,6 +42,17 @@ describe('NewsletterSubscriberAdminService.exportCsv — cells a spreadsheet wou
     expect(line).toContain(`"'=HYPERLINK(""http://x"",""y"")"`);
     expect(line).toContain(`,'-2+3+cmd|x,`);
     expect(line!.startsWith('ann@example.com,active,,')).toBe(true);
+  });
+});
+
+describe('NewsletterSubscriberAdminService.exportCsv — the byte order mark (issue #3046)', () => {
+  it('writes one at the start of the file, and the first column keeps its name when the file is read back', async () => {
+    const { em } = fakeEm([SUBSCRIBER]);
+    const service = new NewsletterSubscriberAdminService(() => em, {} as CommandBus, { runningOf: async () => ({ owned: [], sameAddress: null }), verifiedBy: async () => null });
+    const csv = await service.exportCsv({});
+    expect(csv.startsWith('\uFEFFemail,')).toBe(true);
+    expect(csv.lastIndexOf('\uFEFF')).toBe(0);
+    expect(rowsToRecords(parseCsv(csv))[0]).toMatchObject({ email: 'ann@example.com', status: 'active' });
   });
 });
 

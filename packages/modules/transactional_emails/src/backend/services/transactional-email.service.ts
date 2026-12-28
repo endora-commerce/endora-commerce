@@ -50,7 +50,7 @@ import { TransactionalEmail } from '../entities/transactional-email.entity.js';
 import { TransactionalEmailContent } from '../entities/transactional-email-content.entity.js';
 import type { ContentResolver} from './content-resolver.js';
 import { type ResolvedContent } from './content-resolver.js';
-import { editableContentLanguages, type ChannelContentLanguages } from './content-language.js';
+import { editableContentLanguages, openingContentLanguage, type ChannelContentLanguages } from './content-language.js';
 import type { EmailAssetVisibility } from './linkable-assets.js';
 import type { BrandingService} from './branding.service.js';
 import { type ResolvedBranding } from './branding.service.js';
@@ -270,6 +270,8 @@ export class TransactionalEmailService implements TransactionalEmailSender {
       salesChannelId: input.salesChannelId,
       ...(input.document ? { document: input.document } : {}),
       ...(input.attachments ? { attachments: input.attachments } : {}),
+      // Issue #3029 — the address of the mail program's unsubscribe button, as the sender gave it.
+      ...(input.listUnsubscribe ? { listUnsubscribe: input.listUnsubscribe } : {}),
       ...(input.meta ? { meta: input.meta } : {}),
     });
     return transportOutcome.status === 'logged' ? { status: 'logged' } : { status: 'sent' };
@@ -511,7 +513,8 @@ export class TransactionalEmailService implements TransactionalEmailSender {
 
   /**
    * `language` is the content language being edited; `reader` is the language
-   * the admin reads the screen in (issue #1809), which names the e-mail.
+   * the admin reads the screen in (issue #1809), which names the e-mail and,
+   * where no `language` is named, chooses the body it opens with (issue #3241).
    */
   async getDetail(
     code: string,
@@ -521,7 +524,19 @@ export class TransactionalEmailService implements TransactionalEmailSender {
   ): Promise<TransactionalEmailDetail> {
     const em = this.emFactory();
     const email = await this.loadEmailOrThrow(em, code);
-    const lang = language ?? email.languages[0] ?? 'en-US';
+    const channels = this.salesChannels ? await this.salesChannels() : [];
+    const editableLanguages = editableContentLanguages(email.languages, channels);
+    const lang =
+      language ??
+      openingContentLanguage(
+        await this.contentResolver.storedLanguages(em, email, salesChannelId),
+        editableLanguages,
+        reader,
+        channels.find((channel) => (salesChannelId === null ? channel.systemDefault : channel.id === salesChannelId))
+          ?.defaultLanguage,
+      ) ??
+      email.languages[0] ??
+      'en-US';
     const fallbackLanguage = email.languages[0];
     const resolved = await this.contentResolver.resolve(em, email, {
       salesChannelId,
@@ -549,7 +564,7 @@ export class TransactionalEmailService implements TransactionalEmailSender {
       description: declared.description,
       active: email.active,
       languages: email.languages,
-      editableLanguages: await this.editableLanguagesOf(email),
+      editableLanguages,
       variables: await this.localizedVariables(email, lang),
       scope: { salesChannelId, language: lang },
       effective,

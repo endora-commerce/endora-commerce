@@ -334,7 +334,7 @@ describe('returns — admin list, bulk, saved views (US8)', () => {
     expect(res.headers['content-type']).toContain('text/csv');
     expect(res.body.split('\r\n')[0]).toBe(
       // 181 (admin-api.md A1) appends `guest`.
-      'rmaNumber,reference,kind,orderId,statusCode,totalRefundAmount,currency,submittedAt,authorizedBy,offPlatform,guest',
+      '\uFEFFrmaNumber,reference,kind,orderId,statusCode,totalRefundAmount,currency,submittedAt,authorizedBy,offPlatform,guest',
     );
     expect(Number(res.headers['x-export-row-count'])).toBeGreaterThanOrEqual(1);
   });
