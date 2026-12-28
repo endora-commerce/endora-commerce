@@ -941,10 +941,11 @@ export type QuoteRequestAmount = z.infer<typeof quoteRequestAmountSchema>;
 
 /**
  * Who made a quote request — the admin list's *Origin* column and its `source` filter. `admin`:
- * an operator created it in the Admin UI (it starts as `Created from admin`). `customer`: it was
- * raised through the buyer's path — the customer's own request, *Submit again*, a basket, an
- * order's *Clone to quote*, an operator's quick-order build — and submitted (`submittedAt` is set
- * by that path only). Not the create body's `origin`, which names the record a quote was opened
+ * an operator created it on the Admin UI's create screen (it starts as `Created from admin`).
+ * `customer`: it was raised through the buyer's path and submitted (`submittedAt` is set by that
+ * path only) — the customer's own request, *Submit again*, a basket, a shopping list converted to
+ * a quote, and also an operator's *Clone to quote* on an order and an operator's quick-order
+ * build, which take the buyer's path and so read `customer` today. Not the create body's `origin`, which names the record a quote was opened
  * from (`OriginReference`).
  */
 export const QUOTE_REQUEST_SOURCES = ['admin', 'customer'] as const;

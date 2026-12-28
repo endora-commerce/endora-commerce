@@ -48,9 +48,11 @@ open quote by its state instead:
 A closed quote shows its status. The quote's own screen keeps showing the stored status, and the
 list's status filter still offers the stored statuses, *Created from admin* included.
 
-**Origin** is *Admin* for a quote an operator created in the Admin UI, and *Customer* for one
-raised the buyer's way: the customer's own request, *Submit again*, a basket, an order's *Clone to
-quote*, and an operator's quick-order build, which takes the buyer's path too. It does not change
+**Origin** is *Admin* for a quote an operator created on the *Create quote request* screen, and
+*Customer* for one raised the buyer's way: the customer's own request, *Submit again*, a basket and
+a shopping list converted to a quote. **An operator's *Clone to quote* on an order and an operator's
+quick-order build read *Customer* today too**: both take the buyer's path, which records the customer
+as the quote's creator. It does not change
 as the quote moves on, so an approved or expired operator's quote is still *Admin*. The origin
 filter beside the status filter narrows the list to either; on the API it is `source=admin` or
 `source=customer`, and each row answers `source`. The **Sharing** filter is under *More filters*.

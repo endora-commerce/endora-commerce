@@ -49,10 +49,12 @@ etapie, więc otwartą ofertę lista nazywa jej stanem:
 Zamknięta oferta pokazuje swój status. Ekran oferty nadal pokazuje zapisany status, a filtr
 statusu na liście nadal oferuje zapisane statusy, w tym *Utworzone przez admina*.
 
-**Pochodzenie** to *Administrator* dla oferty utworzonej przez operatora w panelu
-administracyjnym i *Klient* dla oferty złożonej ścieżką kupującego: własnego zapytania klienta,
-*Złóż ponownie*, koszyka, *Skopiuj do zapytania* z zamówienia, a także szybkiego zamówienia
-budowanego przez operatora, które też przechodzi ścieżką kupującego. Pochodzenie nie zmienia się
+**Pochodzenie** to *Administrator* dla oferty utworzonej przez operatora na ekranie *Utwórz
+zapytanie ofertowe* i *Klient* dla oferty złożonej ścieżką kupującego: własnego zapytania klienta,
+*Złóż ponownie*, koszyka oraz listy zakupowej zamienionej w zapytanie. **Obecnie *Klient* widnieje
+też przy *Skopiuj do zapytania* wykonanym przez operatora na zamówieniu i przy szybkim zamówieniu
+budowanym przez operatora**: oba przechodzą ścieżką kupującego, która zapisuje klienta jako twórcę
+oferty. Pochodzenie nie zmienia się
 w dalszym toku, więc zatwierdzona albo wygasła oferta operatora nadal ma pochodzenie
 *Administrator*. Filtr pochodzenia obok filtra statusu zawęża listę do jednych albo drugich; w API
 to `source=admin` lub `source=customer`, a każdy wiersz podaje `source`. Filtr **Udostępnienie**
