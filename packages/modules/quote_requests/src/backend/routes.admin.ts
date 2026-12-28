@@ -30,6 +30,7 @@ import {
   type TranslationLanguage,
 } from '@endora-commerce/contracts';
 import { savedViewActor } from './saved-view-actor.js';
+import { QUOTE_REQUEST_ADMIN_BODY_LIMIT } from './request-body-limits.js';
 import { RfqAdminService, type AdminContext } from './services/rfq-admin-service.js';
 import type { LineCatalog } from './services/line-catalog.js';
 import type { AccessorySuggestions } from './services/accessory-suggestions.js';
@@ -277,7 +278,8 @@ export async function registerQuoteRequestsAdminRoutes(
 
   app.post(
     '/api/v1/admin/quote-requests',
-    { preHandler: guard, schema: { body: adminCreateQuoteRequestSchema } },
+    // Issue #943 — up to 1,000 lines; the largest valid body (`request-body-limits.ts`).
+    { preHandler: guard, schema: { body: adminCreateQuoteRequestSchema }, bodyLimit: QUOTE_REQUEST_ADMIN_BODY_LIMIT },
     async (request, reply) => {
       const ctx = await resolveAdminContext(request);
       const body = adminCreateQuoteRequestSchema.parse(request.body);
@@ -293,7 +295,7 @@ export async function registerQuoteRequestsAdminRoutes(
 
   app.patch<{ Params: { id: string } }>(
     '/api/v1/admin/quote-requests/:id',
-    { preHandler: guard, schema: { body: adminPatchQuoteRequestSchema } },
+    { preHandler: guard, schema: { body: adminPatchQuoteRequestSchema }, bodyLimit: QUOTE_REQUEST_ADMIN_BODY_LIMIT },
     async (request, reply) => {
       const ctx = await resolveAdminContext(request);
       const body = adminPatchQuoteRequestSchema.parse(request.body);

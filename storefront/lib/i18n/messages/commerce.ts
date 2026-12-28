@@ -316,7 +316,9 @@ export const commerce = defineMessages({
     // (`lib/commerce-errors.ts`). The API's sentences carry figures and names;
     // a code cannot, so these say what went wrong without them.
     'commerce.error.CART_EMPTY': 'Your cart is empty.',
-    'commerce.error.CART_LINE_CAP_EXCEEDED': 'You have reached the maximum number of lines on this cart.',
+    // Issue #943 — what the buyer can still do: a basket seeded from a large quote refuses every new product.
+    'commerce.error.CART_LINE_CAP_EXCEEDED':
+      'This cart already holds as many different products as it can, so no new product can be added. Place the order first, then add the product to your next cart. You can still change the quantities already in it.',
     'commerce.error.CART_PRODUCT_QUOTE_ONLY':
       'This product is sold on request only, so it cannot be added to the cart. Ask for a quote instead.',
     'commerce.error.CART_PRODUCT_UNPRICED': 'This product has no price, so it cannot be added to the cart.',
@@ -714,7 +716,8 @@ export const commerce = defineMessages({
     'commerce.checkoutHeader.tagline': 'B2B · Komponenty przemysłowe',
     // ── issue #745
     'commerce.error.CART_EMPTY': 'Twój koszyk jest pusty.',
-    'commerce.error.CART_LINE_CAP_EXCEEDED': 'Osiągnięto maksymalną liczbę pozycji w koszyku.',
+    'commerce.error.CART_LINE_CAP_EXCEEDED':
+      'Ten koszyk zawiera już tyle różnych produktów, ile może pomieścić, więc nie można dodać nowego produktu. Najpierw złóż zamówienie, a potem dodaj produkt do następnego koszyka. Ilości produktów, które już są w koszyku, nadal można zmieniać.',
     'commerce.error.CART_PRODUCT_QUOTE_ONLY':
       'Ten produkt jest sprzedawany wyłącznie na zapytanie, dlatego nie można dodać go do koszyka. Wyślij zapytanie ofertowe.',
     'commerce.error.CART_PRODUCT_UNPRICED': 'Ten produkt nie ma ceny, dlatego nie można dodać go do koszyka.',

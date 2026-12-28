@@ -2016,6 +2016,9 @@ function ModifyCard({
   // customer's proposal from the line it is, not from whichever line happens
   // to share its product.
   const originalById = new Map(rfq.items.map((it) => [it.id, it]));
+  // Issue #943 — each draft line's position, read once per render rather than searched for by
+  // every row (`indexOf` per row was a million comparisons a render at 1,000 lines).
+  const positionOf = new Map(lines.map((line, index) => [line, index]));
   const rateByProduct = new Map(rfq.items.map((it) => [it.productId, lineTaxRate(rfq, it)]));
   const currency = rfq.currency ?? rfq.items[0]?.lineCurrency ?? 'PLN';
 
@@ -2024,7 +2027,7 @@ function ModifyCard({
     const storedId = l.id ?? l.splitFromId;
     const stored = storedId ? originalById.get(storedId) : undefined;
     return (stored && stored.productId === l.productId ? stored.productName : undefined) ??
-      t('rfq.detail.modify.lineGroup', { number: lines.indexOf(l) + 1 });
+      t('rfq.detail.modify.lineGroup', { number: (positionOf.get(l) ?? -1) + 1 });
   };
 
   // Feature 159 (research N-33) — the open split, and where its new line may go.
@@ -2233,7 +2236,7 @@ function ModifyCard({
               ) : null
             }
             renderLine={(l, slots): ReactNode => {
-              const i = lines.indexOf(l);
+              const i = positionOf.get(l) ?? -1;
               const { orig, desired, reference, qtyNum, typedAgreed, lineTotal } = modifyLineView(l);
               // `specs/202-product-visibility-rules/` — a kept or split line is marked as its
               // stored line is (same product only), a picked one as the picker's row was (FR-043);

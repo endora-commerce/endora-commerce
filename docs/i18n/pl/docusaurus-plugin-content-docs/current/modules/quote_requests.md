@@ -84,8 +84,11 @@ które odpowiedziało błędem, tworzy jedno zapytanie ofertowe, nie dwa.
 | `GET` / `PUT /api/v1/admin/organizations/:id/quote-price-negotiation` | administrator | Odczyt i ustawienie wartości negocjacji cen organizacji. Odczyt wymaga `customers:read`, zapis `customers:manage`. |
 | `GET` / `PUT /api/v1/admin/customers/:id/quote-price-negotiation` | administrator | Odczyt i ustawienie nadpisania na koncie klienta, z wynikową obowiązującą wartością. Odczyt wymaga `customers:read`, zapis `customers:manage`. |
 
-Treść żądania utworzenia i edycji szkicu przez klienta przyjmuje najwyżej **200 pozycji**; dłuższa
-lista jest odrzucana z `400 VALIDATION_FAILED`.
+Zapytanie ofertowe zawiera najwyżej **1000 pozycji**. Utworzenie i edycja szkicu przez klienta oraz
+utworzenie i edycja przez opiekuna handlowego odrzucają dłuższą listę z `400 VALIDATION_FAILED`.
+Te cztery zapisy przyjmują treść żądania do rozmiaru największej poprawnej, około 12,7 MiB po
+stronie klienta i 24,4 MiB po stronie opiekuna; większa treść jest odrzucana z `413`. Pozostałe
+ścieżki zachowują domyślny limit serwera, 1 MiB.
 
 Trzy endpointy przypisujące opiekuna handlowego *do* organizacji — `GET`, `POST` i `DELETE` pod
 `/api/v1/admin/organizations/:id/sales-reps` — należą do modułu **organizations** i są chronione
@@ -949,7 +952,7 @@ włączony, a jego reguł nie da się odczytać, obie ścieżki odpowiadają `5x
 bez filtra.
 
 **Liczba pozycji.** `POST` przyjmuje najwyżej 200 pozycji. `GET` odpowiada dla każdej pozycji
-oferty — przez żadną ścieżkę zapisu nie może ich być więcej niż 200 — i czyta katalog raz na
+oferty — przez żadną ścieżkę zapisu nie może ich być więcej niż 1000 — i czyta katalog raz na
 żądanie, niezależnie od liczby pozycji.
 
 ## Podpowiedzi akcesoriów {#accessory-suggestions}

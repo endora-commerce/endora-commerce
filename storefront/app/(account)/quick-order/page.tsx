@@ -36,7 +36,12 @@ import {
   type QuickOrderPreview as PreviewState,
 } from '../../../lib/api/quick-order-preview';
 import type { Metadata } from 'next';
-import { LINE_QUANTITY_MAX, QUICK_ORDER_BUILD_MAX_ITEMS, QUICK_ORDER_PREVIEW_TTL_SECONDS } from '@endora-commerce/contracts';
+import {
+  LINE_QUANTITY_MAX,
+  QUICK_ORDER_BUILD_MAX_ITEMS,
+  QUICK_ORDER_PREVIEW_TTL_SECONDS,
+  QUICK_ORDER_QUOTE_REQUEST_BUILD_MAX_ITEMS,
+} from '@endora-commerce/contracts';
 import { localeRedirect } from '../../../lib/i18n/navigation';
 import { QUICK_ORDER_ERRORS } from '../../../lib/commerce-errors';
 import { errorFiguresQuery, urlErrorText } from '../../../lib/url-error-figures';
@@ -73,12 +78,20 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const BUILD_LIMIT_NOTICE_ID = 'quick-order-build-limit';
 
 /**
- * Whether the preview has more lines a build would take than a build accepts
+ * Whether the preview has more lines a build would take than a cart build accepts
  * (`QUICK_ORDER_BUILD_MAX_ITEMS`, PO ruling of 2026-11-08 on PR #942, Q2). Rejected rows are
  * not built, so only recognised lines count.
  */
 function overBuildLimit(preview: PreviewState): boolean {
   return preview.recognized.length > QUICK_ORDER_BUILD_MAX_ITEMS;
+}
+
+/**
+ * Issue #943 — whether the preview has more lines than one quote request takes
+ * (`QUICK_ORDER_QUOTE_REQUEST_BUILD_MAX_ITEMS`). Up to that, *Send as quote request* sends them all.
+ */
+function overQuoteLimit(preview: PreviewState): boolean {
+  return preview.recognized.length > QUICK_ORDER_QUOTE_REQUEST_BUILD_MAX_ITEMS;
 }
 
 /** The id of the status a step of a cart build reports in; the focus moves to it (issue #943). */
@@ -512,20 +525,30 @@ function PreviewPanel({
 }): ReactNode {
   const totals = summarizeQuickOrderPreview(preview);
   const t = tForLocale(locale);
-  const blocked = overBuildLimit(preview);
-  const blockedProps = blocked ? { disabled: true, 'aria-describedby': BUILD_LIMIT_NOTICE_ID } : {};
+  // Issue #943 — the cart takes 200 lines a build, a quote request 1,000: each action is held back,
+  // and described by the notice, past its own bound.
+  const cartBlocked = overBuildLimit(preview);
+  const quoteBlocked = overQuoteLimit(preview);
+  const held = (isHeld: boolean) => (isHeld ? { disabled: true, 'aria-describedby': BUILD_LIMIT_NOTICE_ID } : {});
   const step = cartStepOf(preview, abilities);
   const fill = (text: string): string =>
-    text.replace('{count}', () => String(preview.recognized.length)).replace(/\{max\}/g, () => String(QUICK_ORDER_BUILD_MAX_ITEMS));
-  // Issue #943 — with a step on offer the notice says how to go on: in steps to the cart, and what a
-  // quote request still needs. Otherwise it is PR #942's.
+    text
+      .replace('{count}', () => String(preview.recognized.length))
+      .replace(/\{max\}/g, () => String(QUICK_ORDER_BUILD_MAX_ITEMS))
+      .replace(/\{quoteMax\}/g, () => String(QUICK_ORDER_QUOTE_REQUEST_BUILD_MAX_ITEMS));
+  // The notice is said when an action the member has is held back. With a step on offer it says how
+  // to go on: in steps to the cart, and, past 1,000 lines, what a quote request still needs.
+  // Otherwise it is PR #942's, or for a member who may only request quotes, the quote request's.
+  const noticeShown = (abilities.editCart && cartBlocked) || (abilities.requestQuote && quoteBlocked);
   const notice =
     step.length > 0
       ? [
           fill(t('quickOrder.preview.overBuildLimitSteps')),
-          ...(abilities.requestQuote ? [fill(t('quickOrder.preview.overBuildLimitQuote'))] : []),
+          ...(abilities.requestQuote && quoteBlocked ? [fill(t('quickOrder.preview.overBuildLimitQuote'))] : []),
         ].join(' ')
-      : fill(t('quickOrder.preview.overBuildLimit'));
+      : abilities.editCart
+        ? fill(t('quickOrder.preview.overBuildLimit'))
+        : fill(t('quickOrder.preview.overQuoteLimit'));
   return (
     <>
       <h2>{t('quickOrder.preview.heading')}</h2>
@@ -605,7 +628,7 @@ function PreviewPanel({
               </tbody>
             </table>
           </TableScroll>
-          {blocked ? (
+          {noticeShown ? (
             // PO ruling of 2026-11-08 on PR #942, Q2 — said before the buyer tries, not after.
             <p id={BUILD_LIMIT_NOTICE_ID} className="b2b-auth__error" role="note">
               {notice}
@@ -623,7 +646,7 @@ function PreviewPanel({
               </form>
               {abilities.requestQuote ? (
                 <form action={confirmAction}>
-                  <button type="submit" name="target" value="quote_request" {...blockedProps}>
+                  <button type="submit" name="target" value="quote_request" {...held(quoteBlocked)}>
                     {t('quickOrder.preview.sendAsQuote')}
                   </button>
                 </form>
@@ -633,12 +656,12 @@ function PreviewPanel({
             <form action={confirmAction}>
               <div className="b2b-auth__actions">
                 {abilities.editCart ? (
-                  <button type="submit" name="target" value="cart" {...blockedProps}>
+                  <button type="submit" name="target" value="cart" {...held(cartBlocked)}>
                     {t('quickOrder.preview.addAll')}
                   </button>
                 ) : null}
                 {abilities.requestQuote ? (
-                  <button type="submit" name="target" value="quote_request" {...blockedProps}>
+                  <button type="submit" name="target" value="quote_request" {...held(quoteBlocked)}>
                     {t('quickOrder.preview.sendAsQuote')}
                   </button>
                 ) : null}
@@ -846,9 +869,12 @@ async function confirmAction(formData: FormData): Promise<void> {
   const preview = await loadPreview(session);
   if (!preview) return await localeRedirect('/quick-order?problem=preview_expired');
   if (preview.recognized.length === 0) return await localeRedirect('/quick-order?problem=nothing_to_build');
-  // Q2 of the PO ruling on PR #942 — the page disables both actions past the limit; a post that
-  // arrives anyway sends no build request and reads as the backend's own refusal would.
-  if (overBuildLimit(preview)) return await localeRedirect('/quick-order?problem=VALIDATION_FAILED.too_many_items');
+  // Q2 of the PO ruling on PR #942 — the page disables each action past its limit (issue #943: 200
+  // lines for the cart, 1,000 for a quote request); a post that arrives anyway sends no build
+  // request and reads as the backend's own refusal would.
+  if (target === 'quote_request' ? overQuoteLimit(preview) : overBuildLimit(preview)) {
+    return await localeRedirect('/quick-order?problem=VALIDATION_FAILED.too_many_items');
+  }
   return await buildWhole(session, target, preview!);
 }
 
@@ -908,7 +934,7 @@ async function buildFailed(err: unknown, target: 'cart' | 'quote_request'): Prom
   return await localeRedirect(`/quick-order?problem=${QUICK_ORDER_ERRORS.failureCode(err, 'build_failed')}${errorFiguresQuery(err)}`);
 }
 
-/** Builds every recognised line of the preview into `target` and reports it (200 lines or fewer). */
+/** Builds every recognised line of the preview into `target` and reports it (within the target's bound). */
 async function buildWhole(session: string, target: 'cart' | 'quote_request', preview: PreviewState): Promise<void> {
   let rfqId: string | undefined;
   let rejected: unknown[] = [];

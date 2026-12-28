@@ -83,8 +83,11 @@ answered an error makes one quote request, not two.
 | `GET` / `PUT /api/v1/admin/organizations/:id/quote-price-negotiation` | admin | Read / set an organization's price-negotiation value. Read needs `customers:read`, write `customers:manage`. |
 | `GET` / `PUT /api/v1/admin/customers/:id/quote-price-negotiation` | admin | Read / set a customer account's override, with the resulting effective value. Read needs `customers:read`, write `customers:manage`. |
 
-The customer create and draft-edit bodies accept at most **200 lines**; a longer
-list is refused with `400 VALIDATION_FAILED`.
+A quote request holds at most **1,000 lines**. The customer's create and draft edit and the
+operator's create and edit refuse a longer list with `400 VALIDATION_FAILED`. Those four writes
+take a request body up to the largest valid one, about 12.7 MiB for the customer's and 24.4 MiB
+for the operator's; a larger body is refused with `413`. Every other route keeps the server's
+default of 1 MiB.
 
 The three endpoints that assign a sales representative *to* an organization —
 `GET`, `POST` and `DELETE` under
@@ -993,7 +996,7 @@ unknown, deleted or archived product does, so the reply never tells them apart. 
 cannot be read, both routes answer `5xx` rather than an unfiltered reply.
 
 **How many lines.** The `POST` takes at most 200 lines. The `GET` answers every line the quote
-holds — at most 200 through any write route — and reads the catalogue once per request whatever
+holds — at most 1,000 through any write route — and reads the catalogue once per request whatever
 the number of lines.
 
 ## Accessory suggestions {#accessory-suggestions}

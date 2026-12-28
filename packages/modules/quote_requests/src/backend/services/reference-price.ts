@@ -1,4 +1,4 @@
-import { ERROR_CODES, unitPriceHalfUp, type BuyerLinePricePort } from '@endora-commerce/contracts';
+import { ERROR_CODES, QUOTE_REQUEST_LINE_ITEMS_MAX, unitPriceHalfUp, type BuyerLinePricePort } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 
@@ -49,12 +49,15 @@ export interface ReferencePriceRequest {
 }
 
 /**
- * How many lines one port call carries (threat model T11). An in-process
- * caller — cart conversion, quick order, a shopping list — is not bound by the
- * HTTP schema's 200-line cap, so a large request becomes several bounded
- * queries rather than one unbounded `IN` list.
+ * How many lines one port call carries (threat model T11): as many as one quote
+ * request holds (issue #943). The port resolves the buyer's pricing context once
+ * per call and reads the products in bounded chunks of its own, so a quote is one
+ * call — it was one call per 100 lines, each resolving the context again. An
+ * in-process caller — cart conversion, quick order, a shopping list — is not
+ * bound by the HTTP schema's cap, so a larger request still becomes several
+ * bounded calls.
  */
-export const REFERENCE_PRICE_CHUNK_SIZE = 100;
+export const REFERENCE_PRICE_CHUNK_SIZE = QUOTE_REQUEST_LINE_ITEMS_MAX;
 
 /**
  * One reference per line, index-aligned with `request.lines`; `null` = no

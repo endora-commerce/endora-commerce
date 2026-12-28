@@ -4,6 +4,7 @@ import {
   type BuyerLinePricePort,
   type BuyerLinePriceQuery,
   type CatalogProductReadPort,
+  type CatalogProductRecord,
   type CustomerAccountReadPort,
   type OrganizationDetailsPort,
   isUuidShape,
@@ -16,9 +17,11 @@ import type { BookExplanation } from './book-resolver.js';
 import { effectiveCustomerGroupId } from './customer-group-rule.js';
 
 /**
- * How many lines one chunk resolves. Each chunk is one product read (an `IN`
+ * How many products one read asks for. Each chunk is one product read (an `IN`
  * list of at most this many ids), so a 200-line cart conversion is a few
- * bounded queries rather than one unbounded list (threat model T11).
+ * bounded queries rather than one unbounded list (threat model T11). The lines
+ * are then priced in one batched call for the whole query (issue #943), so the
+ * pricing context is resolved once, not once per chunk.
  */
 export const BUYER_LINE_PRICE_CHUNK_SIZE = 100;
 
@@ -131,63 +134,63 @@ export class BuyerLinePriceService implements BuyerLinePricePort {
     const customerGroupId = effectiveCustomerGroupId({ customer, organization });
     const currencyCode = query.currencyCode?.toUpperCase() ?? salesChannel.defaultCurrency;
 
-    const answers: BuyerLinePriceDetailedAnswer[] = [];
+    // Threat model T11 — the products are read in bounded chunks, each one `IN` list.
+    const byId = new Map<string, CatalogProductRecord>();
     for (let start = 0; start < query.lines.length; start += BUYER_LINE_PRICE_CHUNK_SIZE) {
       const chunk = query.lines.slice(start, start + BUYER_LINE_PRICE_CHUNK_SIZE);
-      const products = await this.deps.catalogProductRead.findByIds([
-        ...new Set(chunk.map((line) => line.productId)),
-      ]);
-      const byId = new Map(products.map((product) => [product.id, product]));
-      // D-287 P0 — one batched resolution per chunk. It was one sequential
-      // `resolveLinePrice` per line (about seven statements each); a chunk is
-      // still the bound on how much one call may ask of the database at once.
-      // Keys are positional so two lines that share a caller key cannot
-      // overwrite each other's answer.
-      const priced = await this.deps.pricingService.resolveLinePrices({
-        lines: chunk.flatMap((line, index) => {
-          const product = byId.get(line.productId);
-          return product
-            ? [
-                {
-                  key: String(index),
-                  product,
-                  variantId: line.variantId ?? null,
-                  quantity: Math.max(1, line.quantity || 1),
-                },
-              ]
-            : [];
-        }),
-        context: {
-          organization: organization ?? null,
-          customerGroupId,
-          salesChannel,
-          currencyCode,
-        },
-        ...(options.explain ? { explain: true } : {}),
-      });
-      for (const [index, line] of chunk.entries()) {
-        if (!byId.has(line.productId)) {
-          answers.push({ key: line.key, price: null, productFound: false, matrixEntryId: null });
-          continue;
-        }
-        const resolved = priced.get(String(index)) ?? null;
-        answers.push({
-          key: line.key,
-          price: resolved
-            ? {
-                amount: resolved.amount,
-                currency: resolved.currency,
-                isSale: resolved.isSale,
-                priceListId: resolved.priceListId,
-              }
-            : null,
-          productFound: true,
-          matrixEntryId: resolved?.matrixEntryId ?? null,
-          ...(resolved?.source !== undefined ? { source: resolved.source } : {}),
-          ...(resolved?.compareAt !== undefined ? { compareAt: resolved.compareAt } : {}),
-          ...(resolved?.explanation !== undefined ? { explanation: resolved.explanation } : {}),
-        });
+      const products = await this.deps.catalogProductRead.findByIds([...new Set(chunk.map((line) => line.productId))]);
+      for (const product of products) byId.set(product.id, product);
+    }
+    // D-287 P0 — one batched resolution, not one `resolveLinePrice` per line (about seven
+    // statements each). Issue #943 — and one for the whole query, not one per chunk: each call
+    // resolves the pricing context again (the channel's offer, the precedence, the buyer's books,
+    // the display mode), about a dozen statements, which a 1,000-line quote paid ten times. Keys
+    // are positional so two lines that share a caller key cannot overwrite each other's answer.
+    const priced = await this.deps.pricingService.resolveLinePrices({
+      lines: query.lines.flatMap((line, index) => {
+        const product = byId.get(line.productId);
+        return product
+          ? [
+              {
+                key: String(index),
+                product,
+                variantId: line.variantId ?? null,
+                quantity: Math.max(1, line.quantity || 1),
+              },
+            ]
+          : [];
+      }),
+      context: {
+        organization: organization ?? null,
+        customerGroupId,
+        salesChannel,
+        currencyCode,
+      },
+      ...(options.explain ? { explain: true } : {}),
+    });
+    const answers: BuyerLinePriceDetailedAnswer[] = [];
+    for (const [index, line] of query.lines.entries()) {
+      if (!byId.has(line.productId)) {
+        answers.push({ key: line.key, price: null, productFound: false, matrixEntryId: null });
+        continue;
       }
+      const resolved = priced.get(String(index)) ?? null;
+      answers.push({
+        key: line.key,
+        price: resolved
+          ? {
+              amount: resolved.amount,
+              currency: resolved.currency,
+              isSale: resolved.isSale,
+              priceListId: resolved.priceListId,
+            }
+          : null,
+        productFound: true,
+        matrixEntryId: resolved?.matrixEntryId ?? null,
+        ...(resolved?.source !== undefined ? { source: resolved.source } : {}),
+        ...(resolved?.compareAt !== undefined ? { compareAt: resolved.compareAt } : {}),
+        ...(resolved?.explanation !== undefined ? { explanation: resolved.explanation } : {}),
+      });
     }
     return answers;
   }
