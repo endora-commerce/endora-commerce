@@ -67,15 +67,15 @@ export function createNotificationStore(emFactory: () => EntityManager): Notific
       };
     },
     async markAcknowledged(statementId, copy, at) {
+      const em = emFactory();
+      if (copy) {
+        // command-coverage-ignore: the copy's own delivery record, as below.
+        await em.nativeUpdate(ReturnWithdrawalStatement, { id: statementId, acknowledgementCopySentAt: null }, { acknowledgementCopySentAt: at });
+        return;
+      }
       // command-coverage-ignore: when the statement's own e-mail went out is a delivery record
       // written by the worker, not a change anybody made.
-      await emFactory().nativeUpdate(
-        ReturnWithdrawalStatement,
-        copy
-          ? { id: statementId, acknowledgementCopySentAt: null }
-          : { id: statementId, acknowledgementSentAt: null },
-        copy ? { acknowledgementCopySentAt: at } : { acknowledgementSentAt: at },
-      );
+      await em.nativeUpdate(ReturnWithdrawalStatement, { id: statementId, acknowledgementSentAt: null }, { acknowledgementSentAt: at });
     },
     async loadGuestVerification(verificationId) {
       const row = await emFactory().findOne(ReturnGuestVerification, { id: verificationId });
