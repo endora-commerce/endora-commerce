@@ -637,6 +637,7 @@
   "productEditor.bundle.field.max": "Max",
   "productEditor.bundle.field.optionPlaceholder": "UUID of a non-composite product",
   "errors.FILTER_NOT_ALLOWED": "You cannot filter by this attribute.",
+  "errors.CATALOG_LISTING_TIMED_OUT": "The product list took too long to load. Try again in a moment.",
   "errors.PRICE_ORDERING_UNAVAILABLE": "This page does not display prices, so it cannot be sorted or filtered by price.",
   "errors.PRICE_RANGE_INVALID": "The minimum price must not exceed the maximum price.",
   "errors.PRODUCT_NOT_FOUND": "Product not found.",

@@ -47,6 +47,8 @@ export const ERROR_CODES = {
   // `'price'` occurrences in `catalog-query.service.ts` are an attribute
   // *value type*, so the message would read as though an operator could switch
   // price filtering on in the attribute editor.
+  /** 503 with `Retry-After` — a product listing, or its filter counts, needed more than 5 seconds in the database. Not an empty list. */
+  CATALOG_LISTING_TIMED_OUT: 'CATALOG_LISTING_TIMED_OUT',
   PRICE_ORDERING_UNAVAILABLE: 'PRICE_ORDERING_UNAVAILABLE',
   PRICE_RANGE_INVALID: 'PRICE_RANGE_INVALID',
   PRODUCT_ARCHIVED: 'PRODUCT_ARCHIVED',
@@ -756,6 +758,13 @@ export const ERROR_CODES = {
    * answer (`none_unconfirmed`), or its date is in the future (`future_date`).
    */
   RETURN_REFUND_STATEMENT_REFUSED: 'RETURN_REFUND_STATEMENT_REFUSED',
+  /**
+   * Issue #3412 — the settlement cannot be finished without its corrective
+   * invoice, or no document can replace the correction. `details.code`:
+   * `not_started`, `correction_possible`, `money_not_moved`, `future_date` or
+   * `not_to_issue`.
+   */
+  RETURN_CORRECTION_WAIVER_REFUSED: 'RETURN_CORRECTION_WAIVER_REFUSED',
   /**
    * 422 — issue #3395: the request expects a refund to pay out another amount
    * than the customer has paid of the return's value. The rest of it lowers what

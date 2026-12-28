@@ -1570,6 +1570,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'Minted by issue #3395 for a refund that expects to pay out another amount than the customer has ' +
       'paid of a return, while the rest lowers a debt on a credit limit. New with the code: the field is new.',
   },
+  RETURN_CORRECTION_WAIVER_REFUSED: {
+    to: 'returns',
+    reason:
+      'Minted by issue #3412 for a return that cannot go without its corrective invoice: finished ' +
+      'without it, or given a document that replaces it (tokens say why not). New with the code: ' +
+      'neither existed before.',
+  },
   RETURN_REFUND_STATEMENT_REFUSED: {
     to: 'returns',
     reason:
@@ -3644,6 +3651,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'for the category row lock or one of its key locks, held by another save of the same category ' +
       'or key. The noun is a category URL key, a `catalog` row; the one raise site is the category ' +
       'key writer.',
+  },
+  CATALOG_LISTING_TIMED_OUT: {
+    to: 'catalog',
+    reason:
+      'Minted by issue #3576 for a product listing, or its filter counts, that reached the 5 s ' +
+      'statement time limit; it was `500 INTERNAL`. The noun is the product listing, a `catalog` ' +
+      'read; the one raise site is `CatalogQueryService`.',
   },
   PRODUCT_URL_KEYS_BUSY: {
     to: 'catalog',

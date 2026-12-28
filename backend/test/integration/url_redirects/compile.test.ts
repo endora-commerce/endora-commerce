@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BLOG_CONTENT_CHANGED_EVENT, CMS_CONTENT_CHANGED_EVENT, matchRedirect, type CompiledRedirectMap } from '@endora-commerce/contracts';
+import { PublicationWindowSweep } from '../../../../packages/modules/catalog/dist/backend/services/publication-window-sweep.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 
 /**
@@ -225,6 +226,60 @@ describe('url_redirects compile triggers and entity targets (213 T036)', () => {
     } as never);
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(jobs).toEqual([]);
+  });
+
+  it('compiles nothing after a product change that moves no address, and every channel after one that may (T144)', async () => {
+    const announce = (changedFields: string[]) =>
+      h.eventBus.emit('product.updated.v1' as never, {
+        eventId: randomUUID(),
+        occurredAt: new Date().toISOString(),
+        productId,
+        changedFields,
+      } as never);
+    announce(['name', 'description', 'media']);
+    // Events are dispatched in order: a compile the first one had asked for would be every channel's.
+    h.eventBus.emit('sales_channels.membership_changed' as never, {
+      eventId: randomUUID(),
+      occurredAt: new Date().toISOString(),
+      entityType: 'product',
+      entityId: productId,
+      channelId: channelX,
+      op: 'add',
+    } as never);
+    await vi.waitFor(() => expect(queued()).toEqual(dedupIds([channelX])));
+    jobs.length = 0;
+    announce(['urlKeys']);
+    await vi.waitFor(() => expect(queued()).toEqual(dedupIds(allChannels)));
+  });
+
+  it('takes a product whose publication window closes out of the public map, through the catalog sweep (T145)', async () => {
+    const ruleId = await createRule({
+      salesChannelId: channelX,
+      languageCode: null,
+      matchType: 'exact',
+      source: `/window-${tag}`,
+      target: { kind: 'entity', entityType: 'product', entityId: productId },
+    });
+    await service().compile(channelX);
+    const request = { rawPath: `/window-${tag}`, search: '', language: null };
+    expect(matchRedirect(await service().publicMap(channelX), request)).toMatchObject({ ruleId });
+    jobs.length = 0;
+
+    const now = Date.now();
+    await sql(`update products set publish_until = ? where id = ?`, [new Date(now - 60_000), productId]);
+    try {
+      const sweep = new PublicationWindowSweep(
+        () => h.em() as never,
+        { get: async () => String(now - 120_000), set: async () => 'OK' } as never,
+        (event) => h.eventBus.emit('product.updated.v1' as never, event as never),
+      );
+      expect((await sweep.sweep(new Date(now))).productIds).toContain(productId);
+      await vi.waitFor(() => expect(queued()).toEqual(dedupIds(allChannels)));
+      await service().compile(channelX);
+      expect(matchRedirect(await service().publicMap(channelX), request)).toBeNull();
+    } finally {
+      await sql(`update products set publish_until = null where id = ?`, [productId]);
+    }
   });
 
   it('follows a product key change and drops a product taken out of the channel from the public map', async () => {

@@ -48,6 +48,7 @@ rozliczenia zamyka jej rozliczenie: żadne z nich nie ma przycisku *Przenieś do
 | `POST /api/v1/admin/returns/:id/transition` | administrator | Kontrolowana zmiana statusu |
 | `GET\|POST /api/v1/admin/returns/:id/settlement` | administrator | Wstępne wypełnienie / wykonanie rozliczenia |
 | `PUT /api/v1/admin/returns/:id/delivery-refused` | administrator | Oznaczenie, że przyjęcia przesyłki zwrotu odmówiono i towar nie został doręczony, albo usunięcie oznaczenia, przed rozliczeniem (zob. *Odmowa przyjęcia przesyłki*) |
+| `PUT /api/v1/admin/returns/:id/corrective-invoice/replacement` | administrator (`returns:write`) | Wpisanie albo poprawienie numeru i daty dokumentu, który zastępuje fakturę korygującą czekającą na wystawienie (zob. *Rozliczenie rozpoczęte i niedokończone*) |
 | `POST /api/v1/admin/returns/:id/debit-note` | administrator (`returns:write`) | Wystawienie noty księgowej odszkodowania rozliczonej sprawy, której wystawienie się nie udało albo która czekała na moduł `invoices` (zob. *Opłata albo odszkodowanie potrącone na pozycji zwrotu*) |
 | `POST\|DELETE /api/v1/admin/returns/:id/alternative-consent` | administrator | Zapisanie / wycofanie zgody konsumenta na inne rozliczenie niż zwrot pieniędzy (zob. *Odstąpienie konsumenta od umowy*) |
 | `GET\|POST /api/v1/admin/returns/:id/comments` | administrator | Lista / dodanie komentarza (widoczność i powiadomienie; zob. *Powiadomienia*) |
@@ -836,6 +837,32 @@ czy wystawiana jest faktura korygująca, oraz dzień. Zamknięcie sprawy usuwa t
   sprawę bez pytania bramki. Zwrot na tę samą kwotę wykonany w tym czasie w panelu operatora wygląda tak
   samo, więc zwroty wykonane tam odnotowuj w ich sprawach. Strona ostrzega też, gdy inny zwrot tej
   płatności odnotowano jako wykonany ręcznie (`otherStatedMade`): zgłoszone kwoty nic wtedy nie mówią o tym.
+- **Gdy faktury korygującej nie da się już wystawić** (zgłoszenie #3412), na przykład dlatego, że
+  fakturę skorygował w międzyczasie inny dokument, *Dokończ rozliczenie* jest za każdym razem
+  odrzucane z tego powodu. Strona oferuje wtedy także *Dokończ bez faktury korygującej*
+  (`withoutCorrectiveInvoice`; odczyt rozliczenia podaje `correctionRefused`). Akcja powtarza decyzję,
+  nie wysyła pieniędzy, wystawia notę z tej decyzji i zamyka sprawę, która nie wstrzymuje już ani
+  innych zwrotów zamówienia, ani jego pierwszej faktury VAT.
+  - Pieniądze muszą być już wypłacone: według zapisu platformy, według oświadczenia operatora, że
+    niepotwierdzony zwrot przez bramkę wykonano (`refundMade`), albo, gdy platforma nie ma zapisu, że
+    zwrot wypłacono, według oświadczenia, że wypłacono go ręcznie (`refundPaidByHand`). Moduł
+    `payments` zapisuje go wtedy jako wykonany, więc zwrot czekający na ręczną wypłatę nie zostanie
+    wypłacony drugi raz. Odrzucone żądanie niczego nie oświadcza.
+  - Operator może podać numer i datę **dokumentu, który zastępuje korektę**. Strona sprawy go pokazuje,
+    dziennik audytu go odnotowuje, a dla sprawy nic więcej nie jest wystawiane (`replaced`). Kupujący
+    go nie widzi.
+  - Bez takiego dokumentu korekta pozostaje do wystawienia (`failed`). Strona sprawy to mówi i oferuje
+    *Wystaw fakturę korygującą* oraz *Wpisz dokument zastępczy*, oba z uprawnieniem potrzebnym do
+    rozliczenia. Do tego czasu sprawa ma na liście zwrotów oznaczenie *Korekta do wystawienia*. Filtr
+    listy **Faktura korygująca** (`correction=to_issue`) oraz *Faktury korygujące do wystawienia* w
+    palecie poleceń pokazują wszystkie takie sprawy, od najstarszej, także te, których korekty odmówiono
+    po pierwszej fakturze VAT zamówienia, oraz te rozliczone, zanim powstała ta lista.
+  - Wpis w dzienniku audytu podaje kod, z jakim odmówiono korekty (`correctionRefusedWith`).
+  - Sprawa pozostawiona przez wcześniejszą wersję nie ma decyzji, więc początkowo tej akcji tam nie ma.
+    Rozlicz ją ponownie w formularzu: jeśli platforma ma zapis o jej zwrocie pieniędzy lub kredycie,
+    decyzja zostanie zapisana mimo odmowy korekty, pieniądze nie zostaną wysłane, a akcja się pojawi.
+    Zwrot wypłacony ręcznie, o którym platforma nie ma zapisu, liczy się jako nierozpoczęty: taką sprawę
+    rozlicza się jak nową.
 - **Kiedy decyzja jest usuwana.** Jeśli pieniądze na pewno nie zostały wysłane — bramka na pewno odrzuciła zwrot
   albo moduł `payments` odrzucił go przed zapytaniem bramki — decyzja jest usuwana i sprawę rozlicza
   się od nowa. Dotyczy to także ponowionej próby, gdy moduł `payments` albo `credit_limits`
@@ -886,6 +913,7 @@ zmienił. Kod statusu trafia do `details.statusCode`, bo `details.code` jest mie
 | `RETURN_SETTLEMENT_UNFINISHED` | `409` | rozliczenie innej sprawy zamówienia albo zmiana sprawy lub przepływu, którego potrzebuje, gdy rozliczenie jest otwarte | `reference`, `returnCaseId` |
 | `RETURN_SETTLEMENT_DECISION_UNREADABLE` | `409` | trasa rozliczenia — zapisanej decyzji nie da się odczytać | `reference`, `returnCaseId` |
 | `RETURN_EARLIER_ATTEMPT_UNKNOWN` | `409` | trasa rozliczenia — sprawa zgłoszona przed aktualizacją może kryć wcześniejszą próbę, a moduł, który by to wiedział, jest wyłączony; wyślij `nothingDoneEarlier: true`, aby oświadczyć, że niczego nie zrobiono | `code` (`payments`, `credit_limits` albo `invoices`, pierwszy z nich), `modules`, `reference`, `returnCaseId` |
+| `RETURN_CORRECTION_WAIVER_REFUSED` | `409` | trasa rozliczenia z `withoutCorrectiveInvoice` oraz trasa dokumentu zastępczego — sprawy nie można zostawić bez faktury korygującej | `code` (`not_started`, `correction_possible`, `money_not_moved`, `future_date`, `not_to_issue`), `returnCaseId` |
 | `RETURN_PAYOUT_MISMATCH` | `422` | trasa rozliczenia — `payoutAmount`, czyli kwota, jakiej wypłaty żądanie oczekuje, nie jest kwotą do wypłaty; reszta obniża dług na limicie kredytowym | `requested`, `payable`, `lowered`, `currency` |
 | `RETURN_REFUND_STATEMENT_REFUSED` | `409` | trasa rozliczenia — oświadczenie o zwrocie pieniędzy w tej sprawie (`refundMade`, `refundNotMade`) nie zgadza się z tym, co wiadomo | `code` (`partly_reported`, `corrected`, `invoices_off`, `none_unconfirmed` albo `future_date`), `returnCaseId`, a przy `partly_reported` także `amount`, `reported`, `currency` |
 | `RETURN_REFUND_EXCEEDS_PAID` | `422` | ta sama trasa — zwrot wyższy niż dopuszczalny, dla pozycji albo, z `code` `delivery` / `surcharge`, dla opłaty | `returnCaseItemId` (pozycja), `requested`, `maximum`, `currency` |
@@ -1230,6 +1258,11 @@ Migracja `20261226T082347_returns_settlement_decision.ts` dodaje `return_cases.s
 `settlement_decided_at`, `null` dla każdej istniejącej sprawy, oraz `filed_before_decisions`, `true`
 dla spraw do zamówień otwartych w chwili aktualizacji (zob. *Rozliczenie rozpoczęte i niedokończone*).
 Jej wycofanie usuwa trzy kolumny: najpierw dokończ otwarte rozliczenia.
+
+Migracja `20261226T165000_returns_refund_correction_replaced.ts` dodaje
+`refunds.correction_replaced_by_number` i `correction_replaced_by_date`, `null` dla każdego istniejącego
+zwrotu pieniędzy, oraz wynik `replaced`. Jej wycofanie usuwa obie kolumny i zapisuje `not_requested`
+przy zwrotach, których korektę zastąpił dokument.
 
 ## Po scaleniu organizacji {#when-organizations-are-merged}
 
