@@ -353,6 +353,9 @@ function singleKind(event: HistoryEventInput): QuoteRequestHistoryEntryKind {
     // `specs/219-quote-base-document/` (FR-058) — closed by the share of a derived quote.
     case 'superseded':
       return 'superseded';
+    // Issue #3558 — its line is named in `note`.
+    case 'variant-completed':
+      return 'variant_completed';
   }
 }
 
@@ -370,10 +373,15 @@ function toEntry(
     occurredAt: first.createdAt.toISOString(),
     actor: actorOf(first, ctx.directory),
     revisionNumber: revisionNumberOf(group, ctx),
-    note: kind === 'approved' || kind === 'note_added' ? noteOf(group) : null,
+    note:
+      kind === 'approved' || kind === 'note_added'
+        ? noteOf(group)
+        : kind === 'variant_completed'
+          ? firstString(group, 'productName')
+          : null,
     reason:
       kind === 'canceled' || kind === 'rejected_by_customer' ? firstString(group, 'reason') : null,
-    changes: kind === 'modified' ? changesOf(first, ctx) : null,
+    changes: kind === 'modified' ? changesOf(first, ctx) : kind === 'variant_completed' ? movedValidity(first) : null,
     // `specs/219-quote-base-document/` (admin-api.md §6) — the source's id only when readable.
     relatedQuoteRequestId:
       kind === 'resubmitted' || kind === 'created' || kind === 'submitted'
@@ -564,12 +572,7 @@ function changesOf(event: HistoryEventInput, ctx: ProjectionContext): QuoteReque
       );
     }
   }
-  const validity = event.payload['validity'];
-  if (validity !== null && typeof validity === 'object') {
-    const { before, after } = validity as Record<string, unknown>;
-    const parsed = quoteRequestHistoryChangeSchema.safeParse({ kind: 'validity', before, after });
-    if (parsed.success) changes.push(parsed.data);
-  }
+  changes.push(...validityChange(event));
   // `specs/192-quote-request-draft-share/` (R-10) — the days an unshared quote
   // will carry once shared; read field by field, as the validity above.
   const validityDays = event.payload['validityDays'];
@@ -579,6 +582,21 @@ function changesOf(event: HistoryEventInput, ctx: ProjectionContext): QuoteReque
     if (parsed.success) changes.push(parsed.data);
   }
   return changes;
+}
+
+/** The deadline the event moved, from its payload; empty when it moved none. */
+function validityChange(event: HistoryEventInput): QuoteRequestHistoryChange[] {
+  const validity = event.payload['validity'];
+  if (validity === null || typeof validity !== 'object') return [];
+  const { before, after } = validity as Record<string, unknown>;
+  const parsed = quoteRequestHistoryChangeSchema.safeParse({ kind: 'validity', before, after });
+  return parsed.success ? [parsed.data] : [];
+}
+
+/** Issue #3558 — a completed line lists a change only when it moved the deadline; an empty list would say "no changes". */
+function movedValidity(event: HistoryEventInput): QuoteRequestHistoryChange[] | null {
+  const change = validityChange(event);
+  return change.length > 0 ? change : null;
 }
 
 function sameActor(a: HistoryEventInput, b: HistoryEventInput): boolean {

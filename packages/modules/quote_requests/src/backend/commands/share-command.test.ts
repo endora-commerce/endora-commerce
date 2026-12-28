@@ -46,7 +46,7 @@ function rig(
           status: 'Created from admin',
           sharedWithCustomer: false,
           shareValidityDays: 14,
-          // `specs/199-quote-request-parties/` — the branch's root pays, as the preset made it.
+          // `specs/199-quote-request-parties/` — the branch's head office pays, through a payer link.
           payerOrganizationId: ROOT,
           payerFixedAt: null,
           currentRevisionNumber: 1,
@@ -105,7 +105,7 @@ function rig(
         branch: { id: ORG } as never,
         rootId: ROOT,
         candidates: [
-          { organizationId: ROOT, kind: 'root' as const },
+          { organizationId: ROOT, kind: 'linked' as const },
           { organizationId: ORG, kind: 'self' as const },
         ],
         preset: ROOT,
@@ -120,6 +120,7 @@ function rig(
         return { eligibility, relation: eligibility === 'not_member' ? 'none' : account!.organizationId === ORG ? 'branch' : 'head_office' };
       }),
     },
+    catalogProducts: { findByIds: vi.fn(async () => []), listVariantsByProductIds: vi.fn(async () => []) },
     now: () => NOW,
     orderQuoteSource: { lockForSupersession: vi.fn(async () => ({ orderExists: false })) },
     log: { warn: vi.fn() },

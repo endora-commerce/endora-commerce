@@ -25,6 +25,7 @@ import {
   getSessionCookie,
   setAnonCartCookie,
 } from '../../../lib/session';
+import { couponRemovedText } from '../../../lib/checkout/coupon-removed';
 import { StorefrontApiError } from '../../../lib/api/client';
 import { OrganizationModerationBanner } from '../../../components/OrganizationModerationBanner';
 import { CartLine, type CartLineViewModel } from '../../../components/CartLine';
@@ -100,6 +101,7 @@ export default async function CartPage({
     typed?: string;
     /** Issue #745 — the minimum a refused edit of that line was below (a whole number). */
     min?: string;
+    sku?: string;
     couponError?: string;
     /** Issue #791 — a decimal amount and an ISO 4217 code, read through `lib/url-typed-values.ts`. */
     couponShortfall?: string;
@@ -459,7 +461,8 @@ export default async function CartPage({
                           | 'wrong_channel'
                           | 'wrong_customer_group'
                           | 'wrong_organization'
-                          | 'coupon_format_invalid',
+                          | 'coupon_format_invalid'
+                          | 'usage_limit_reached',
                         // Issue #791 — read only when both are in shape; otherwise the bare refusal.
                         ...(couponShortfall ? { shortfall: couponShortfall } : {}),
                       }
@@ -840,6 +843,10 @@ function STRINGS(locale: string): {
         out_of_stock: t('commerce.cart.line.unavailable.outOfStock'),
         not_purchasable: t('commerce.cart.line.unavailable.notPurchasable'),
         no_price_in_customer_list: t('commerce.cart.line.unavailable.noPriceInCustomerList'),
+        variant_required: t('commerce.cart.line.unavailable.variantRequired'),
+        variant_unavailable: t('commerce.cart.line.unavailable.variantUnavailable'),
+        no_variants: t('commerce.cart.line.unavailable.noVariants'),
+        awaiting_seller: t('commerce.cart.line.unavailable.awaitingSeller'),
       },
     },
     autosave: {
@@ -867,7 +874,7 @@ function STRINGS(locale: string): {
       applyButton: t('checkout.coupon.apply'),
       clearButton: t('commerce.common.remove'),
       activeCode: () => t('commerce.cart.coupon.active'),
-      autoDropped: (code: string) => format(t('commerce.cart.coupon.autoDropped'), { code }),
+      autoDropped: (code: string, reason: string) => couponRemovedText({ code, reason }, t),
       rejectedReason: (reason: string, shortfall?: { amount: number; currency: string }) => {
         const labels: Record<string, string> = {
           invalid_code: t('commerce.cart.coupon.rejected.invalidCode'),
@@ -881,6 +888,7 @@ function STRINGS(locale: string): {
           wrong_customer_group: t('commerce.cart.coupon.rejected.wrongCustomerGroup'),
           wrong_organization: t('commerce.cart.coupon.rejected.wrongOrganization'),
           coupon_format_invalid: t('commerce.cart.coupon.rejected.formatInvalid'),
+          usage_limit_reached: t('commerce.cart.coupon.rejected.usageLimitReached'),
         };
         // `?couponError=` is the buyer's to edit: only a reason this page names is read (issue #745).
         return Object.hasOwn(labels, reason) ? labels[reason]! : t('commerce.cart.coupon.rejected.generic');
@@ -897,6 +905,8 @@ function STRINGS(locale: string): {
       reasonOutOfStock: t('commerce.cart.dropped.reason.outOfStock'),
       reasonNoPriceInCustomerList: t('commerce.cart.dropped.reason.noPriceInCustomerList'),
       reasonCompositeProduct: t('commerce.cart.dropped.reason.compositeProduct'),
+      reasonVariantRequired: t('commerce.cart.dropped.reason.variantRequired'),
+      reasonVariantUnavailable: t('commerce.cart.dropped.reason.variantUnavailable'),
       reasonRemovedByConversion: t('commerce.cart.dropped.reason.removedByConversion'),
       reasonBelowMinimum: (minimum: number | undefined) => droppedBelowMinimumReason(minimum, locale),
     },

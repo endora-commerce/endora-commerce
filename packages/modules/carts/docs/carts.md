@@ -326,6 +326,7 @@ Each approval step sends an e-mail, after the step has been saved:
 | --- | --- |
 | `GET /api/v1/cart` | The active cart of the request's sales channel (lazy-create); the payload includes `status`, `approvalStatus`, `salesChannelId`, `grandTotal`, `discount`, `primaryCta`, `droppedLines`, `couponDroppedThisRead`, `lastActivityAt`, `previousRejection`, `approvalReturn`, `approvalLimit`, `vat` (see *Line prices*). Not gated by any permission |
 | `POST /api/v1/cart/items` | Add line item (200-line cap enforced); answers the lines at their stored prices, without the discount and the VAT, which the next `GET /api/v1/cart` shows — `carts.create` for a signed-in member; a guest is not judged |
+| `POST /api/v1/cart/items/batch` | Add several lines (`lines`, each as above) together — the members of a grouped product or a bundle. A line that cannot be ordered refuses all of them and nothing is added; more than 200 lines answer `422 CART_LINE_CAP_EXCEEDED` before any of them is looked up; answers and permission as above |
 | `PATCH /api/v1/cart/items/:itemId` | Update quantity (accepts `0` to delete); answers the basket as `GET /api/v1/cart` does, the discount and the VAT included — permission as above |
 | `DELETE /api/v1/cart/items/:itemId` | Remove line; answers the basket, as above — permission as above |
 | `POST /api/v1/cart/items/:itemId/save-to-shopping-list` | Push line to a Purchase List — `shopping_lists.create` |
@@ -411,6 +412,18 @@ price for the line's **current** quantity:
   ship. Quick order reports the line, a shopping list and a reorder leave it out
   and name it (`composite_product`). A line from an accepted quote, and one that
   was in a cart before this rule, stay.
+- A product **sold in variants** (`configurable`) is ordered as one of its
+  variants. A line that names none is refused on every way into the cart with
+  `422 PRODUCT_VARIANT_REQUIRED`, and one whose variant was deleted or belongs to
+  another product with `422 PRODUCT_VARIANT_NOT_FOUND` (`details.lines`). A
+  product with no variants left is not for sale. A line that was in a cart
+  before this rule, or whose variant is deleted later, stays there and is marked
+  (`unavailableReason` `variant_required` or `variant_unavailable`): the buyer
+  chooses a variant on the product page and removes the old line. When the product
+  has no variant left the reason is `no_variants`, and the line can only be
+  removed. The cart never
+  picks a variant by itself. On a line priced by a quote the reason is
+  `awaiting_seller`: the seller sets the variant on the quote.
 - A line seeded from an accepted quote keeps the agreed price only while it
   holds the agreed quantity. At any other quantity it is priced from the price
   books, and it gets the agreed price back at the agreed quantity.
@@ -692,8 +705,10 @@ code through `PromotionService.applyToCart(snapshot)`. The
 `CartCouponService.apply(cart, code)` method:
 
 1. Looks up the named `Promotion` row.
-2. Runs the local pre-checks (existence, validity window, org match, min
-   cart subtotal) and emits a typed `CouponDropReason` on the first failure.
+2. Runs the pre-checks (existence, validity window, org match, sales channel,
+   usage limits, min cart subtotal) and emits a typed `CouponDropReason` on the
+   first failure: `wrong_channel` for a coupon the basket's channel does not
+   offer, `usage_limit_reached` for one that is used up.
 3. If pre-checks pass, calls `applyToCart` and verifies the named promotion
    is in the returned `appliedPromotions[]`.
 4. On success: writes `cart.applied_promotion_code = code`, audits
@@ -703,10 +718,16 @@ code through `PromotionService.applyToCart(snapshot)`. The
    does not change the cart.
 
 `GET /api/v1/cart` calls `reevaluateOnRead(cart, items)`: a code that no longer
-counts (it expired, or the cart fell below its minimum spend after a line was
+counts (it expired, its usage limit is used up, the channel no longer offers it,
+or the cart fell below its minimum spend after a line was
 removed) is dropped, the response surfaces `couponDroppedThisRead`, and an approved
 cart returns to its approver (see *Lifecycle*). `CartCouponCheck` holds
-the rule; the approver's decision and placement ask it too.
+the rule; the approver's decision and placement ask it too. A coupon that counts
+and gives nothing, because another promotion is better for the buyer, stays on
+the cart. Placement refuses any cart whose coupon no longer counts and takes the
+coupon off (`409 ORDER_COUPON_REMOVED`, or `409 ORDER_CART_APPROVAL_REQUIRED` for
+an approved cart), so a buyer never pays more than the cart showed without being
+told.
 
 ## Extension points
 

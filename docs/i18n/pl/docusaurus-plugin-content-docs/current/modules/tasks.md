@@ -378,7 +378,7 @@ zadania wymaga tylko uprawnienia do zmieniania zadań.
 **Historia.** Każda zmiana zadania — jego pól, osób przypisanych, statusu,
 priorytetu, etykiet, zadania nadrzędnego, powiązań, załączników, przypomnień,
 edytowanych lub usuniętych komentarzy, publikacji i prywatności — jest
-zapisywana z informacją, kto i kiedy jej dokonał, a historia zadania wymienia
+zapisywana z informacją, kto i kiedy jej dokonał (*Klient*, bez imienia, przy zmianie zrobionej przez klienta), a historia zadania wymienia
 je od najnowszej. Historia zapisuje długość opisu, nigdy jego treść. Projekt,
 który zadanie opuściło, a którego nie możesz zobaczyć, nie jest w niej
 wymieniony.

@@ -111,6 +111,14 @@ const SAFE: Record<string, { kind: Kind; why: string }> = {
     kind: 'structured',
     why: 'the quote-request conversion’s skips, in the `cartSkips` shape and through the same reader (`lib/batchReport.ts`; #1161)',
   },
+  leftOut: {
+    kind: 'structured',
+    why: 'the lines ordering again left out — product/variant ids and reason codes, no names — matched against the order’s own lines on read (`lib/orders/left-out.ts`; #3558)',
+  },
+  sku: {
+    kind: 'id',
+    why: 'a product’s SKU beside a refused variant, written and read only as `^[\\p{L}\\p{N}][\\p{L}\\p{N}._/+-]{0,63}$` (`lib/url-typed-values.ts`; #3558)',
+  },
   // Numbers.
   page: { kind: 'number', why: 'a page number' },
   reviewsPage: { kind: 'number', why: 'a page number of a product’s reviews' },
@@ -163,6 +171,8 @@ const SAFE: Record<string, { kind: Kind; why: string }> = {
     kind: 'code',
     why: 'the ISO 4217 code for the figures or a checkout currency refusal, written and read only as `^[A-Z]{3}$` (`lib/url-typed-values.ts`)',
   },
+  // Issue #3638 — an order whose coupon came off the cart.
+  why: { kind: 'code', why: 'why the coupon no longer counts: one of the fixed reasons of `lib/checkout/coupon-removed.ts`, or `other`; the coupon’s own code travels in a cookie' },
   // A path and a query.
   next: { kind: 'path', why: 'an in-site return path; the login flow refuses anything else' },
   from: {
@@ -277,6 +287,8 @@ const CODE_CALL =
 const CODE_IN_TEMPLATE = new Map<string, string>([
   ['lib/checkout/currency-mismatch.ts:reason=detail.reason', 'a CheckoutCurrencyMismatch reason, classified against the three fixed diagnoses'],
   ['lib/checkout/currency-mismatch.ts:currency=detail.currency', 'a CheckoutCurrencyMismatch currency validated by writeCurrency before the redirect'],
+  ['lib/checkout/coupon-removed.ts:why=removed.reason', 'an OrderCouponRemoved reason, one of the five fixed reasons or `other`; the code of the coupon travels in a cookie'],
+  ['lib/checkout/coupon-removed.ts:currency=removed.currency', 'an OrderCouponRemoved currency validated by writeCurrency before the redirect'],
   ['app/(auth)/login/mfa/page.tsx:error=errorCode', '`signInErrorParam(err, …)`, held to compare against `CHANNEL_NOT_PERMITTED_ERROR`'],
   ['app/account/organization-security/actions.ts:error=code', "`'FORBIDDEN' | 'FAILED'`"],
   ['app/(auth)/invitations/[token]/accept/page.tsx:error=code', 'an `InvitationAcceptCode`, the closed return of `INVITATION_ACCEPT_ERRORS.failureCode` (#808)'],

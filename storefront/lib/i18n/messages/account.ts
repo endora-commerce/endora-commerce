@@ -630,6 +630,10 @@ export const account = defineMessages({
     'account.order.comments.failed': 'Could not add the comment.',
     'account.order.reorderFailed': 'Could not order again.',
     'account.order.reorderToQuoteFailed': 'Could not create the quote request.',
+    'account.order.error.variantsToChoose': 'The products of this order are sold in variants. Choose a variant on each product page.',
+    'account.order.leftOut.toCheckout': 'Go to checkout with the rest',
+    'account.order.leftOut.toQuote': 'Open the quote request',
+    'account.order.leftOut.nothingAdded': 'Nothing of this order was added to the cart.',
 
     // Returns (`/returns`, `/returns/[id]`).
     'account.returns.heading': 'Returns & complaints',
@@ -916,6 +920,8 @@ export const account = defineMessages({
     'account.quote.lineDescriptionLabel': "Seller's note:",
     'account.quoteRequest.totals.net': 'Net total',
     'account.quoteRequest.totals.vat': 'VAT ({rate}%)',
+    'account.quoteRequest.totals.vatMayChange':
+      'VAT is shown for your organization. On the order it may change with the billing address or the payer.',
     'account.quoteRequest.totals.gross': 'Gross total',
     'account.quoteRequest.history': 'Change history',
     'account.quoteRequest.event.created': 'Request created',
@@ -939,6 +945,8 @@ export const account = defineMessages({
     // `specs/219-quote-base-document/` (contracts/ui.md §6) — the chain of quotes on the customer's page.
     'account.quoteRequest.event.derivedQuoteCreated': 'A newer quote was made from this one',
     'account.quoteRequest.event.superseded': 'Replaced by a newer quote',
+    'account.quoteRequest.event.variantCompleted': 'The seller set the variant of an item',
+    'account.quoteRequest.line.needsVariant': 'The seller has to set the variant',
     'account.quoteRequest.event.createdBasedOn': 'Based on an earlier quote',
     'account.quoteRequest.basedOn': 'Based on quote',
     'account.quoteRequest.newerQuote': 'Newer quote',
@@ -1039,6 +1047,8 @@ export const account = defineMessages({
     'account.quoteRequest.error.RFQ_NOT_QUOTED': 'This action is not available for the quote request in its current state.',
     // `specs/219-quote-base-document/` (FR-054) — also the note every Superseded quote shows.
     'account.quoteRequest.error.RFQ_SUPERSEDED': 'This quote was replaced by a newer one.',
+    'account.quoteRequest.error.QUOTE_AWAITING_SELLER':
+      'The seller has to complete this quote before you can order from it: an item has no variant. The agreed prices stay.',
     'account.quoteRequest.error.QUOTE_INCOMPLETE':
       'This quote request has a line with no agreed price. The seller must price every line before the request can be accepted or ordered.',
     'account.quoteRequest.error.VERSION_CONFLICT':
@@ -1676,6 +1686,10 @@ export const account = defineMessages({
     'account.order.comments.failed': 'Nie udało się dodać komentarza.',
     'account.order.reorderFailed': 'Nie udało się ponownie zamówić.',
     'account.order.reorderToQuoteFailed': 'Nie udało się utworzyć zapytania ofertowego.',
+    'account.order.error.variantsToChoose': 'Produkty z tego zamówienia mają warianty. Wybierz wariant na stronie każdego z nich.',
+    'account.order.leftOut.toCheckout': 'Zamów pozostałe',
+    'account.order.leftOut.toQuote': 'Otwórz zapytanie ofertowe',
+    'account.order.leftOut.nothingAdded': 'Nic z tego zamówienia nie trafiło do koszyka.',
 
     'account.returns.heading': 'Zwroty i reklamacje',
     'account.returns.startNew': 'Zgłoś zwrot lub reklamację',
@@ -1960,6 +1974,8 @@ export const account = defineMessages({
     'account.quote.lineDescriptionLabel': 'Opis od sprzedawcy:',
     'account.quoteRequest.totals.net': 'Suma netto',
     'account.quoteRequest.totals.vat': 'VAT ({rate}%)',
+    'account.quoteRequest.totals.vatMayChange':
+      'VAT podano dla Twojej organizacji. W zamówieniu może się zmienić w zależności od adresu rozliczeniowego lub płatnika.',
     'account.quoteRequest.totals.gross': 'Suma brutto',
     'account.quoteRequest.history': 'Historia zmian',
     'account.quoteRequest.event.created': 'Utworzono zapytanie',
@@ -1982,6 +1998,8 @@ export const account = defineMessages({
     'account.quoteRequest.event.partiesChanged': 'Zmieniono osobę kontaktową',
     'account.quoteRequest.event.derivedQuoteCreated': 'Na podstawie tej oferty powstała nowsza',
     'account.quoteRequest.event.superseded': 'Zastąpiona nowszą ofertą',
+    'account.quoteRequest.event.variantCompleted': 'Sprzedawca ustalił wariant pozycji',
+    'account.quoteRequest.line.needsVariant': 'Sprzedawca musi ustalić wariant',
     'account.quoteRequest.event.createdBasedOn': 'Na podstawie wcześniejszej oferty',
     'account.quoteRequest.basedOn': 'Na podstawie oferty',
     'account.quoteRequest.newerQuote': 'Nowsza oferta',
@@ -2077,6 +2095,8 @@ export const account = defineMessages({
       'Ta oferta straciła ważność — termin jej ważności upłynął. Poproś opiekuna handlowego o nową ofertę lub złóż zapytanie ponownie.',
     'account.quoteRequest.error.RFQ_NOT_QUOTED': 'Ta czynność nie jest dostępna dla zapytania ofertowego w jego obecnym stanie.',
     'account.quoteRequest.error.RFQ_SUPERSEDED': 'Ta oferta została zastąpiona nowszą.',
+    'account.quoteRequest.error.QUOTE_AWAITING_SELLER':
+      'Sprzedawca musi uzupełnić tę ofertę, zanim złożysz z niej zamówienie: w jednej z pozycji brakuje wariantu. Uzgodnione ceny się nie zmienią.',
     'account.quoteRequest.error.QUOTE_INCOMPLETE':
       'To zapytanie ofertowe zawiera pozycję bez uzgodnionej ceny. Sprzedawca musi wycenić każdą pozycję, zanim zapytanie będzie można zaakceptować lub zamówić.',
     'account.quoteRequest.error.VERSION_CONFLICT':

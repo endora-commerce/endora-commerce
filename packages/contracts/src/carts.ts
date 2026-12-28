@@ -73,6 +73,13 @@ export const addCartItemRequestSchema = z.object({
 });
 export type AddCartItemRequest = z.infer<typeof addCartItemRequestSchema>;
 
+/**
+ * Issue #3558 — `POST /api/v1/cart/items/batch`: the members of a set, added together or not at all.
+ * More lines than a cart holds answer `CART_LINE_CAP_EXCEEDED`.
+ */
+export const addCartItemsRequestSchema = z.object({ lines: z.array(addCartItemRequestSchema).min(1) });
+export type AddCartItemsRequest = z.infer<typeof addCartItemsRequestSchema>;
+
 // Foundation `updateCartItemRequestSchema` previously required positive
 // quantity; feature 027 widens it to allow `0` (which deletes the line)
 // per the storefront-cart contract. The old export `updateCartItemRequest`
@@ -130,6 +137,7 @@ export const couponDropReasonSchema = z.enum([
   'wrong_customer_group',
   'wrong_organization',
   'coupon_format_invalid',
+  'usage_limit_reached',
 ]);
 export type CouponDropReason = z.infer<typeof couponDropReasonSchema>;
 
@@ -142,6 +150,10 @@ export const cartDroppedLineReasonSchema = z.enum([
   'below_minimum',
   /** Issue #3376 — a bundle or a grouped set, which is added from its product page. */
   'composite_product',
+  /** Issue #3558 — the product is sold in variants and the line names none. */
+  'variant_required',
+  /** Issue #3558 — the line's variant was deleted, or is not the product's. */
+  'variant_unavailable',
 ]);
 export type CartDroppedLineReason = z.infer<typeof cartDroppedLineReasonSchema>;
 
@@ -149,6 +161,14 @@ export const cartLineUnavailableReasonSchema = z.enum([
   'out_of_stock',
   'not_purchasable',
   'no_price_in_customer_list',
+  /** Issue #3558 — no variant is chosen: the buyer chooses one on the product page. */
+  'variant_required',
+  /** Issue #3558 — the chosen variant was deleted. */
+  'variant_unavailable',
+  /** Issue #3558 — the product is sold in variants and has none left: there is nothing to choose. */
+  'no_variants',
+  /** Issue #3558 — the same on a line priced by a quote: the seller sets the variant on the quote. */
+  'awaiting_seller',
 ]);
 export type CartLineUnavailableReason = z.infer<typeof cartLineUnavailableReasonSchema>;
 
@@ -1097,9 +1117,10 @@ export interface CartSeedUnorderableLine {
   variantId: string | null;
   /**
    * `unpriced`: nothing prices it for this customer; `quote_only`: sold on request only;
-   * `composite`: a bundle or a grouped set without the products it consists of.
+   * `composite`: a bundle or a grouped set without the products it consists of; `variant_required`: sold in
+   * variants, and none is named; `variant_unavailable`: the variant is gone.
    */
-  reason: 'unpriced' | 'quote_only' | 'composite';
+  reason: 'unpriced' | 'quote_only' | 'composite' | 'variant_required' | 'variant_unavailable';
 }
 
 /**

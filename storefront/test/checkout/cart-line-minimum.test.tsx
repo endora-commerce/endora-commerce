@@ -30,6 +30,10 @@ const STRINGS = {
     out_of_stock: 'Out of stock.',
     not_purchasable: 'No longer available.',
     no_price_in_customer_list: 'Pricing unavailable for your account.',
+    variant_required: 'Choose a variant.',
+    variant_unavailable: 'The variant is gone.',
+    no_variants: 'No variants',
+    awaiting_seller: 'The seller has to complete the quote.',
   },
 };
 

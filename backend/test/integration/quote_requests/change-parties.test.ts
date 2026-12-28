@@ -135,6 +135,17 @@ describe('Change parties (199 T029)', () => {
     ids.headOther = await account(ids.head, 'head-other', { subtreeRollupEnabled: true });
     ids.headPlain = await account(ids.head, 'head-plain');
     await setRelatedPayers(true);
+    // The head office pays for both branches, through a payer link each (issue #3309).
+    await makeAddress(h.em(), ids.head, 'billing');
+    for (const branch of [ids.a, ids.b]) {
+      const link = await h.app.inject({
+        method: 'POST',
+        url: `/api/v1/admin/organizations/${branch}/related-payers`,
+        cookies: ADMIN,
+        payload: { payerOrganizationId: ids.head },
+      });
+      expect(link.statusCode, link.body).toBe(201);
+    }
   }, 180_000);
 
   afterAll(async () => {

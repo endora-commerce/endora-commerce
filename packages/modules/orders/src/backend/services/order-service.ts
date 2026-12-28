@@ -3,7 +3,6 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
   ORDER_STATUS_INITIAL,
-  ORDER_PAYMENT_STATUS_CHANGED_EVENT,
   accountMessageLanguage,
   compareDecimals,
   lineAmountHalfUp,
@@ -42,6 +41,7 @@ import {
 import type { EventBase, EventBus } from '@endora-commerce/platform/events';
 import { HttpError } from '@endora-commerce/platform/http';
 import {
+  effectiveState,
   ModuleDisabledError,
   rethrowIfModuleDisabled,
 } from '@endora-commerce/platform/kernel';
@@ -56,6 +56,7 @@ import { orderEmailLanguage } from './order-email-language.js';
 import type { AuditPort, PlatformLogger } from '@endora-commerce/platform/kernel';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { withCallerOptions, type CallerOptions } from '../commands/caller-options.js';
+import { announcePaymentStatusChange } from './payment-status-announcement.js';
 import { makeOrderPaymentStatusTransitionCommand } from '../commands/order-payment-status-transition.command.js';
 import { getTenantContext, withSystemScope } from '@endora-commerce/platform/tenancy';
 import { NoSystemDefaultChannel } from '@endora-commerce/platform/kernel';
@@ -136,7 +137,7 @@ import { buildCarrySkipNote } from '../order-carry-note.js';
  * `PlacementStockSnapshot`, published records rather than the managed rows this
  * module could have moved any column of.
  */
-import type { CartLinePriceDrift, CartPlacementApplyPort } from '@endora-commerce/mod-carts/ports';
+import type { CartLinePriceDrift, CartPlacementApplyPort, CartUnusableCoupon } from '@endora-commerce/mod-carts/ports';
 import type { InventoryReservationApplyPort } from '@endora-commerce/mod-inventory/ports';
 import { releaseOrderAllocations } from './order-allocation-release.js';
 import type { OrderTransitionEffectService } from './order-transition-effect-service.js';
@@ -147,6 +148,7 @@ import {
   carryQuoteGrouping,
   type OrderLineGroupingInput,
 } from '../domain/quote-line-groups.js';
+import { namesQuotePayer, quotePayerOf, quotePayerRefusalFor, type QuotePayer } from '../domain/quote-payer.js';
 import { quoteSourceHonoursExemptions } from '../domain/quote-source-exemption.js';
 import {
   judgeQuoteCommitments,
@@ -162,6 +164,7 @@ import {
   availableOnly,
   quoteBoundProductIds,
 } from './placement-minimums.js';
+import { refuseLinesWithoutVariant } from './placement-variants.js';
 import { returnableAtPurchase } from './returnable-at-purchase.js';
 import { discountedDelivery, orderAmountRows, orderSummaryNumbers, orderTotalsMoney } from './order-money.js';
 import { apiKeyPlacementAuditState, placeAuditState, placeOnBehalfAuditState } from './order-audit-state.js';
@@ -204,6 +207,7 @@ import type {
   PaymentMethodRecord,
   OrderPreviewTotalResponse,
   QuoteCommitmentRefusal,
+  QuotePayerRefusal,
   QuoteRequestLineRecord,
   ProductDisplayModePort,
   QuoteRequestReadPort,
@@ -549,6 +553,35 @@ function cartApprovalRequired(
     ERROR_CODES.ORDER_CART_APPROVAL_REQUIRED,
     'This basket must be approved by your organization before the order can be placed.',
     { code: token, cartId: cart.id, approvalStatus: cart.approvalStatus },
+  );
+}
+
+/** Issue #3638 — the coupon on the buyer's basket no longer counts. It is off the basket when this is answered. */
+function couponRemoved(
+  cartId: string,
+  coupon: CartUnusableCoupon,
+  now: { total: string; currency: string },
+): HttpError {
+  return new HttpError(
+    409,
+    ERROR_CODES.ORDER_COUPON_REMOVED,
+    `The coupon ${coupon.code} no longer applies and was removed, so the order was not placed. It now costs ${now.total} ${now.currency}.`,
+    { couponCode: coupon.code, reason: coupon.reason, ...now, cartId },
+  );
+}
+
+/** Issue #3654 — nobody is charged more than they were shown. Without `shown` nothing is compared. */
+function assertTotalAsShown(
+  shown: PlaceOrderRequest['expectedTotal'],
+  now: { total: string; currency: string },
+  cartId: string,
+): void {
+  if (!shown || (shown.currency === now.currency && compareDecimals(now.total, shown.amount) <= 0)) return;
+  throw new HttpError(
+    409,
+    ERROR_CODES.ORDER_TOTAL_INCREASED,
+    `The order now costs ${now.total} ${now.currency}, more than the ${shown.amount} ${shown.currency} shown, so it was not placed.`,
+    { expectedTotal: shown.amount, expectedCurrency: shown.currency, ...now, cartId },
   );
 }
 
@@ -1650,6 +1683,32 @@ export class OrderService {
     return { organizationId: ctx.organizationId, customerGroupId: await this.resolveCustomerGroupId(ctx.customerAccountId, org) };
   }
 
+  /**
+   * Issue #3309 — why the payer a quote names cannot pay for its order now, or `null`. Judged by
+   * the rule of any order's payer ({@link #vouchPayer}); without `related_payers` nothing can
+   * vouch for one, so the order is stopped rather than placed on the buyer.
+   */
+  async #quotePayerRefusal(
+    ctx: CustomerContext,
+    quotePayer: QuotePayer,
+    salesChannelId: string,
+    cart: Pick<CartRecord, 'buyingForOrganizationId' | 'buyingForTerms'> | null,
+    tx?: EntityManager,
+  ): Promise<QuotePayerRefusal | null> {
+    if (quotePayer.payerOrganizationId !== null && !effectiveState.isPresent('related_payers')) return 'not_usable';
+    try {
+      if (quotePayer.payerOrganizationId !== null) {
+        await this.#vouchPayer(ctx, quotePayer.payerOrganizationId, undefined, salesChannelId, cart, tx);
+      }
+      assertCartContextNamed(cart, quotePayer.payerOrganizationId);
+      return null;
+    } catch (error) {
+      rethrowIfModuleDisabled(error);
+      if (!(error instanceof HttpError) || error.code !== ERROR_CODES.RELATED_PAYER_NOT_USABLE) throw error;
+      return quotePayerRefusalFor((error.details as { reason?: unknown } | undefined)?.reason);
+    }
+  }
+
   async #vouchPayer(
     ctx: CustomerContext,
     payerOrganizationId: string,
@@ -1766,6 +1825,8 @@ export class OrderService {
     currency: string;
     belowMinimumLines: OrderPreviewTotalResponse['belowMinimumLines'];
     quoteCommitmentRefusal: QuoteCommitmentRefusal | null;
+    /** Issue #3309 — the payer the quote names, and why placement stops the order for it; `null`: no rule. */
+    quotePayer: (QuotePayer & { refusal: QuotePayerRefusal | null }) | null;
   }> {
     // `cartReadPort` reads and prices the preview snapshot (D-169). Only
     // placement passes its transaction to `cartPlacementApply`.
@@ -1870,6 +1931,11 @@ export class OrderService {
       items,
       quoteSource.quoteRequest,
     );
+    // Issue #3309 — the payer the quote names, and whether placement will stop the order for it.
+    const quotePayer = quotePayerOf(quoteSource);
+    const quotePayerRefusal = quotePayer
+      ? await this.#quotePayerRefusal(ctx, quotePayer, basketChannelId, cart)
+      : null;
     // Placement owns the drift refusal and refresh. Preview uses the same
     // pricing answer without writing: only confirmed snapshots can cause a
     // line-currency refusal, but its details still describe the stored basket.
@@ -1965,6 +2031,7 @@ export class OrderService {
       currency: totals.currency,
       belowMinimumLines,
       quoteCommitmentRefusal,
+      quotePayer: quotePayer && { payerOrganizationId: quotePayer.payerOrganizationId, refusal: quotePayerRefusal },
     };
   }
 
@@ -2605,9 +2672,24 @@ export class OrderService {
         );
         if (quoteCommitment !== null) throw quoteCommitmentEnded(quoteCommitment);
 
+        // Issue #3558 — the last word on a line's variant, for every way in and for lines stored
+        // before the ways in asked. A line sold at a quote's price is the seller's to complete.
+        await refuseLinesWithoutVariant(this.neighbours.catalogProductRead, items, productById);
+
         // `specs/182-related-payers/` — a named payer is vouched for inside this
         // transaction (FR-068: nothing is reserved or written before), and its billing
         // address comes from the payer, through the policy port (FR-063).
+        //
+        // Issue #3309 — an order placed from a quote is paid by the payer the quote names. A
+        // payer it names that cannot pay now stops the order, and is said before a mismatch:
+        // reloading the checkout would not help that buyer.
+        const quotePayer = quotePayerOf(quoteSource);
+        if (quotePayer) {
+          const refusal = await this.#quotePayerRefusal(ctx, quotePayer, orderChannel.id, cart, tx);
+          if (refusal !== null || !namesQuotePayer(quotePayer, req.payerOrganizationId)) {
+            throw quotePayerNotUsable(refusal ?? 'mismatch');
+          }
+        }
         const payer = req.payerOrganizationId
           ? await this.#vouchPayer(ctx, req.payerOrganizationId, req.billingAddressId, orderChannel.id, cart, tx)
           : null;
@@ -2975,6 +3057,17 @@ export class OrderService {
         };
         const { money, currency, appliedPromotionCode, appliedPromotions } =
           await this.computeMonetaryTotals(totalsInput);
+        // Issue #3638 — the buyer's own basket is never ordered at a total its page did not show. A
+        // coupon that took part counts; one that did not is judged by the basket's owner.
+        const couponCode = workingBasketId ? null : (cart.appliedPromotionCode ?? null);
+        if (couponCode !== null && !appliedPromotions.some((ap) => ap.couponId)) {
+          const unusable = await this.neighbours.cartPlacementApply.unusableCoupon(tx, { cartId: cart.id });
+          if (unusable) {
+            couponCartId = cart.id;
+            throw couponRemoved(cart.id, unusable, { total: money.total, currency });
+          }
+        }
+        assertTotalAsShown(req.expectedTotal, { total: money.total, currency }, cart.id);
         const total = Number(money.total);
         // Issue #3575 — an order with nothing to pay is settled here: no adapter is asked, no
         // credit is drawn, and it stands where a payment would have moved it.
@@ -3195,8 +3288,19 @@ export class OrderService {
             // Another order took the last use. The buyer reads what the order costs without the promotion.
             if (!(error instanceof HttpError) || error.code !== ERROR_CODES.PROMOTION_USAGE_LIMIT_REACHED) throw error;
             const details = error.details as Record<string, unknown> | undefined;
-            if (details?.['couponCode'] !== undefined) throw error;
-            const now = await this.computeMonetaryTotals(totalsInput);
+            const lostCoupon = couponCode !== null && details?.['couponCode'] === couponCode;
+            const now = await this.computeMonetaryTotals({
+              ...totalsInput,
+              ...(lostCoupon ? { appliedPromotionCode: null } : {}),
+            });
+            if (lostCoupon) {
+              couponCartId = cart.id;
+              throw couponRemoved(
+                cart.id,
+                { code: couponCode, reason: 'usage_limit_reached' },
+                { total: now.money.total, currency: now.currency },
+              );
+            }
             throw new HttpError(error.statusCode, error.code, error.message, {
               ...details,
               total: now.money.total,
@@ -3609,7 +3713,9 @@ export class OrderService {
           this.log?.warn({ err: dropError, cartId }, '[orders] could not take the unusable coupon off the refused cart');
           return null;
         });
-        if (left) throw cartApprovalRequired({ id: cartId, approvalStatus: left.approvalStatus }, true);
+        if (left && left.approvalStatus !== 'not_required') {
+          throw cartApprovalRequired({ id: cartId, approvalStatus: left.approvalStatus }, true);
+        }
       }
       throw error;
     });
@@ -3758,24 +3864,7 @@ export class OrderService {
       ),
     );
 
-    // `specs/215-product-reviews/` §1d (review S3) — announced here, once
-    // `run` has returned: a Command has no after-commit step of its own, so a
-    // refused or rolled-back change, which makes `run` throw, announces
-    // nothing. A request for the status the order already has moved nothing
-    // and announces nothing either. Ids, both statuses and the kind of the
-    // ambient actor — never the actor's id.
-    if (from !== order.paymentStatus) {
-      this.events.emit(ORDER_PAYMENT_STATUS_CHANGED_EVENT, {
-        eventId: randomUUID(),
-        occurredAt: new Date().toISOString(),
-        orderId: order.id,
-        organizationId: order.organizationId,
-        salesChannelId: order.salesChannelId,
-        from,
-        to: order.paymentStatus,
-        actor: getTenantContext()?.actor.kind === 'admin' ? 'admin' : 'system',
-      });
-    }
+    announcePaymentStatusChange(this.events, order, from);
 
     if (owes && this.transitionEffects) {
       try {
@@ -3919,6 +4008,13 @@ function paymentMethodNotActive(paymentMethodId: string): HttpError {
     'Payment method is not active.',
     { paymentMethodId },
   );
+}
+
+/** Issue #3309 — an order placed from a quote names another payer than the quote, or that payer cannot pay now. */
+function quotePayerNotUsable(token: QuotePayerRefusal | 'mismatch'): HttpError {
+  return new HttpError(422, ERROR_CODES.QUOTE_PAYER_NOT_USABLE, 'The payer named on the quote cannot pay for this order.', {
+    code: token,
+  });
 }
 
 /**

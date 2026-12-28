@@ -6,6 +6,7 @@ import {
   teardownBackendServer,
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
+import { SalesChannel } from '@endora-commerce/platform/kernel';
 import { CustomerAccount, Organization } from '../../helpers/package-entities.js';
 import { CUSTOMER_COOKIES } from '../../helpers/test-actors.js';
 import { addOrganizationChannels } from '../../helpers/sales-channel-access.js';
@@ -106,6 +107,12 @@ describe('an edit to a pending cart returns it to its pre-submission state (issu
       payload: { name: `Issue 649 coupon ${RUN}`, code: COUPON, kind: 'percentage_off', value: 5 },
     });
     expect(promotion.statusCode, promotion.body).toBe(201);
+    const channel = await em.findOneOrFail(SalesChannel, { code: 'pl_retail' });
+    await h.salesChannels.membershipService.addToChannel(
+      channel.id,
+      'promotion',
+      (promotion.json() as { data: { id: string } }).data.id,
+    );
   }, 60_000);
 
   afterAll(async () => {

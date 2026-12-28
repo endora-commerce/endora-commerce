@@ -102,6 +102,8 @@ które odpowiedziało błędem, tworzy jedno zapytanie ofertowe, nie dwa.
 | `PUT /api/v1/admin/quote-requests/:id/base-quote-choice` | administrator | `{ onShare }` (`close` albo `keep_open`): co udostępnienie tego szkicu zrobi z jego ofertą bazową. Opcjonalny `If-Match`. |
 | `POST /api/v1/admin/quote-requests/:id/share` | administrator | Udostępnienie nieudostępnionej oferty jej klientowi — zob. *Oferty nieudostępnione i udostępnianie*. Opcjonalny `If-Match`; dla oferty na podstawie innej opcjonalne pole treści `confirmedBaseQuoteStatus`. |
 | `PATCH /api/v1/admin/quote-requests/:id` | administrator | Zmiana zapytania w statusie Pending lub Created from admin → wymaga ponownej akceptacji klienta (przy ofercie nieudostępnionej nikt nie dostaje powiadomienia). |
+| `GET /api/v1/admin/quote-requests/:id/items/:itemId/variants` | administrator | Warianty, które operator może ustawić w pozycji — zob. *Wariant pozycji*. |
+| `PUT /api/v1/admin/quote-requests/:id/items/:itemId/variant` | administrator | `{ variantId, expiresInDays? }`: ustawienie wariantu pozycji, która go nie ma, i opcjonalnie późniejszego terminu ważności. Opcjonalny `If-Match`. |
 | `POST /api/v1/admin/quote-requests/:id/approve` | administrator | Zatwierdzenie zapytania w statusie Pending, którego każda pozycja ma uzgodnioną cenę jednostkową. |
 | `POST /api/v1/admin/quote-requests/:id/prepare-customer-basket` | administrator | Wypełnienie koszyka klienta, do którego należy zatwierdzone zapytanie, pozycjami po uzgodnionych cenach jednostkowych — z zastąpieniem jego dotychczasowej zawartości — aby klient sfinalizował zakup w checkoucie. Koszyk należy do kanału, w którym złożono zapytanie. Te same zasady co przy konwersji wykonywanej przez klienta; zapisywane w audycie jako `quote_request.prepare_customer_basket`. |
 | `POST /api/v1/admin/quote-requests/:id/cancel` | administrator | Anulowanie z opcjonalnym powodem. |
@@ -189,6 +191,7 @@ Udostępnienie jest odrzucane — nic nie jest zapisywane i nikt nie dostaje pow
 | Oferta ma status `Superseded` | `409 RFQ_SUPERSEDED` |
 | `If-Match` wskazuje starszą wersję | `409 VERSION_CONFLICT` |
 | Pozycja nie ma uzgodnionej ceny jednostkowej | `409 QUOTE_INCOMPLETE`; `details.code` to `share`, a `details.lines` wymienia każdą taką pozycję (`id`, `position`, `productName`, `variantLabel`, `groupName`) w kolejności wyświetlania |
+| Pozycja produktu sprzedawanego w wariantach nie wskazuje żadnego albo wskazuje usunięty | `409 QUOTE_LINE_VARIANT_MISSING`; `details.lines` wymienia każdą taką pozycję w ten sam sposób |
 | Konto klienta nie należy już do organizacji oferty, zostało usunięte lub zanonimizowane albo jest zablokowane | `409 RFQ_SHARE_CUSTOMER_UNAVAILABLE`; `details.code` to `not_member`, `inactive` lub `blocked` |
 | Odmawia hook innego modułu | status, kod i `details` tego hooka — zob. [Akcja dostępna dla hooków](#hookable-action) |
 | Udostępnienie zamknęłoby ofertę bazową, którą klient zaakceptował, gdy potwierdzenie pokazywało jeszcze inny status | `409 RFQ_BASE_QUOTE_ACCEPTED`; `details.status` to status oferty bazowej — zob. [Oferty na podstawie innej](#based-on-another-share) |
@@ -436,11 +439,11 @@ czy obie oferty są mu udostępnione.
 
 **Kandydaci na płatnika i ustawienie domyślne.** Płatnik jest jednym z kandydatów oddziału, w tej
 kolejności: jego powiązania płatników z `related_payers`, których można teraz użyć w kanale oferty,
-centrala (gdy oddział nie jest korzeniem) i sam oddział. Jedno takie powiązanie ustawia płatnika na
-nie; kilka zostawia płatnika pustego do wyboru przez operatora (oferta tworzona przez operatora musi
-wtedy go wskazać, `422 RFQ_PAYER_REQUIRED`); brak powiązań ustawia centralę (dla korzenia — sam
-oddział). Organizacje między oddziałem a korzeniem nigdy nie są kandydatami. Gdy `related_payers`
-jest wyłączony, powiązań nie ma. `GET /api/v1/admin/quote-requests/party-candidates` zwraca
+i sam oddział. Jedno takie powiązanie ustawia płatnika na nie; kilka zostawia płatnika pustego do
+wyboru przez operatora (oferta tworzona przez operatora musi wtedy go wskazać,
+`422 RFQ_PAYER_REQUIRED`); brak powiązań ustawia oddział. Centrala płaci za oddział tylko przez
+powiązanie płatnika, jak w każdym zamówieniu: bez niego nie jest kandydatem (zgłoszenie #3309). Gdy
+`related_payers` jest wyłączony, powiązań nie ma. `GET /api/v1/admin/quote-requests/party-candidates` zwraca
 kandydatów, osoby kontaktowe i ustawienie domyślne dla ekranów tworzenia i zmiany, a
 `GET /api/v1/admin/quote-requests/branch-search` znajduje oddział po nazwie lub NIP w drzewach, do
 których handlowiec ma dostęp. Oba wymagają `rfqs:handle`.
@@ -451,11 +454,28 @@ zmiana lub akceptacja zapytania klienta — i potem nie zmienia się, chyba że 
 Organizacji. Płatnik, który przestał być kandydatem, jest w tym momencie odrzucany
 (`422 RFQ_PAYER_NOT_CANDIDATE`, token `stale`), dopóki operator nie wybierze aktualnego.
 
+**Kto płaci za zamówienie.** Zamówienie złożone z oferty opłaca płatnik, którego wskazuje oferta.
+Składanie zamówienia zachowuje tego płatnika i nie proponuje innego, a zamówienie wskazujące innego
+płatnika albo żadnego jest odrzucane (`422 QUOTE_PAYER_NOT_USABLE`, token `mismatch`). Gdy wskazany
+płatnik nie może teraz zapłacić, zamówienie jest zatrzymane, a strona mówi, co zrobić:
+
+| Token | Kiedy | Co widzi kupujący |
+| --- | --- | --- |
+| `not_usable` | Płatnik nie ma już użytecznego powiązania z kupującym, jest centralą wskazaną bez powiązania albo `related_payers` jest wyłączony. | Prośbę o kontakt ze sprzedawcą. |
+| `not_permitted` | Rola kupującego nie pozwala zamawiać z płatnikiem. | Prośbę o zwrócenie się do osoby, której rola na to pozwala. |
+| `choose_in_cart` | Koszyk jest kupowany dla innego płatnika niż w ofercie albo powiązanie jest na warunkach płatnika, a koszyk nie jest dla niego kupowany. | Prośbę o wybór w koszyku, dla kogo kupuje. |
+
+`POST /api/v1/orders/preview-total` podaje to samo wcześniej jako `quotePayer`. Oferta bez płatnika
+— sprzed wprowadzenia płatnika w ofertach albo z kilkoma powiązaniami i bez wyboru — zostawia wybór
+kupującemu, jak w każdym zamówieniu. Ustalonego płatnika nie można zmienić, więc przy zatrzymanym
+zamówieniu dodaj powiązanie płatnika albo utwórz z tej oferty nową, z właściwym płatnikiem.
+
 **Zmiana stron.** `PATCH /api/v1/admin/quote-requests/:id/parties` (`rfqs:handle`, `If-Match`)
 przyjmuje `customerAccountId`, `organizationId` i `payerOrganizationId`, co najmniej jedno z nich.
 Uruchamia polecenie z hookami `quote_request.change_parties` i zwraca szczegóły oferty panelu.
 Oddział zmienia się tylko w nieudostępnionej ofercie i tylko na oddział przypisany do kanału
-oferty; płatnik — tylko dopóki nie jest ustalony, albo gdy wypełnia pustego; osoba kontaktowa —
+oferty, za który płatnik oferty też może płacić — szkicu, w którym oddział płaci sam za siebie, nie
+można więc przenieść na oddział siostrzany, ten potrzebuje nowej oferty; płatnik — tylko dopóki nie jest ustalony, albo gdy wypełnia pustego; osoba kontaktowa —
 dopóki oferta jest otwarta, a w ofercie `Approved` tylko z osoby, która nie jest członkiem
 oddziału (konto centrali, konto, które opuściło oddział, lub konto usunięte), na uprawnionego
 członka oddziału (aby oddział mógł zamówić). Zmiana osoby kontaktowej w udostępnionej ofercie powiadamia tylko nową
@@ -558,6 +578,43 @@ W praktyce oznacza to, że:
 - Zapytania, które otrzymało status `Approved` z niewycenioną pozycją, zanim te reguły zaczęły
   obowiązywać, nie da się zamienić na zamówienie. Jego pozycji nie można już edytować, więc
   rozwiązaniem jest `resubmit`, które tworzy nowe zapytanie do wyceny przez sprzedawcę.
+
+## Wariant pozycji {#line-variant}
+
+Produkt sprzedawany w wariantach wycenia się jako jeden z nich, aby zamówienie utworzone z oferty
+mówiło, co wysłać.
+
+- **Zapytanie klienta** wskazuje wariant w każdej takiej pozycji. Pozycja bez wariantu jest odrzucana
+  z kodem `422 PRODUCT_VARIANT_REQUIRED`, a pozycja z wariantem usuniętym albo należącym do innego
+  produktu z kodem `422 PRODUCT_VARIANT_NOT_FOUND`.
+- **Pozycję operatora** można zapisać bez wariantu, tak jak można ją zapisać bez ceny. Udostępnienie
+  oferty, jej zatwierdzenie i przygotowanie koszyka klienta są wtedy odrzucane z kodem
+  `409 QUOTE_LINE_VARIANT_MISSING`, który wymienia te pozycje.
+- **Ekran szczegółów oznacza taką pozycję** jako *Brak wariantu* i proponuje **Ustal wariant**.
+  Działa to w ofercie o statusie `Pending`, `Created from admin` albo `Approved`, także
+  udostępnionej: zmienia się tylko wariant. Uzgodniona cena, ilość, status i rewizja pozostają,
+  a klient nie musi akceptować oferty ponownie. Zmiana jest zapisywana w audycie jako
+  `quote_request.complete_line_variant` i widać ją w Historii, także u klienta. Pozycja, której
+  wariant nadal można zamówić, odpowiada `409 QUOTE_LINE_HAS_VARIANT`: inny wariant to zmiana oferty
+  i przechodzi przez *Modyfikację*.
+- **Klient** z ofertą, w której jest taka pozycja — udostępnioną lub zaakceptowaną przed
+  wprowadzeniem tej reguły albo z wariantem usuniętym później — czyta, że sprzedawca musi uzupełnić
+  ofertę, i do tego czasu nie może jej zamówić (`409 QUOTE_AWAITING_SELLER`). Gdy ustalono ostatni
+  brakujący wariant, dostaje jedną wiadomość: e-mailem (`quote_request_customer_variant_completed`),
+  w centrum powiadomień i jako push. Koszyk wypełniony wcześniej z tej oferty zachowuje pozycję bez wariantu; klient
+  składa zamówienie z oferty jeszcze raz.
+- **Razem z wariantem można przesunąć termin ważności**, bo klient czekał na sprzedawcę. Okno
+  pokazuje termin i proponuje nowy, gdy obecny minął albo zostało do niego mniej niż tydzień:
+  domyślną ważność sklepu, a bez niej 14 dni od dziś. Operator potwierdza go, zmienia albo usuwa.
+  W API jest to opcjonalne `expiresInDays` (od 1 do 3650, liczone od teraz). Termin można przesunąć
+  tylko na późniejszy (inaczej `400 VALIDATION_FAILED`), oferta bez terminu go nie dostaje, a klient
+  nie akceptuje jej ponownie. Zmiana jest w audycie, w Historii i w wiadomości. Oferty, której termin
+  minął i nie został przesunięty, nadal nie można zamówić, więc nikt nie dostaje wtedy wiadomości.
+  Oferta o statusie `Expired` odpowiada `410 RFQ_EXPIRED`: klient składa zapytanie ponownie. Wysłany
+  wcześniej PDF zachowuje stary termin; wyślij go jeszcze raz, jeśli klient go potrzebuje.
+
+Obie odpowiedzi ze szczegółami zawierają `awaitingSeller` przy ofercie i `needsVariant` przy każdej
+pozycji.
 
 ## Termin ważności
 
@@ -846,7 +903,9 @@ stawkę, oferta pokazuje ją także przy produkcie, którego w zamówieniu już 
 da się odczytać — zamówienie nie ma już pozycji, produktu z oferty nie ma w zamówieniu z kilkoma
 stawkami albo moduł zamówień jest wyłączony — oferta pokazuje kwoty netto bez VAT. W API mówi o tym pole `taxRateStatus`: `single`
 (`taxRate` dotyczy każdej pozycji), `mixed` (`taxRate` wynosi `0`, a stawkę ma każda pozycja) albo
-`unknown` (wszystkie stawki wynoszą `0` i żadna nie jest prawdziwą stawką).
+`unknown` (wszystkie stawki wynoszą `0` i żadna nie jest prawdziwą stawką). VAT zamówienia zależy od
+jego płatnika i adresu rozliczeniowego, o czym strona klienta, szczegóły w panelu i wbudowany układ
+PDF informują pod sumami.
 
 **Zapis.** Grupowanie zapisuje ten sam przycisk, który zapisuje pozycje — **Zapisz rewizję** albo
 przycisk tworzenia — w tym samym zapisie, z tym samym sprawdzeniem współbieżności, i jest ono
@@ -1827,6 +1886,7 @@ Są dwie strony.
 | Operator zapisuje nową ofertę (rewizję) | e-mail, wpis w centrum, push | — |
 | Operator zatwierdza zapytanie | e-mail, wpis w centrum, push | — |
 | Operator anuluje zapytanie | e-mail, wpis w centrum, push | — |
+| Operator ustala ostatni brakujący wariant w ofercie, na którą klient czeka | e-mail, wpis w centrum, push | — |
 | Zamówienie kończy zapytanie | nic — wystarcza potwierdzenie zamówienia | — |
 
 Kupujący, którego własne działanie wywołało zmianę, dostaje **e-mail** jako
@@ -1845,7 +1905,7 @@ nie dodaje.
 
 ### Co niesie każdy kanał
 
-- **E-mail do kupującego** — jeden z dziewięciu e-maili w grupie *Zapytania
+- **E-mail do kupującego** — jeden z dziesięciu e-maili w grupie *Zapytania
   ofertowe* w **Szablonach e-maili**, w języku odbiorcy, o ile kanał sprzedaży zapytania
   go oferuje, a w przeciwnym razie w domyślnym języku tego kanału (dla zapytania
   złożonego bez kanału w języku zapisanym na koncie, a bez niego po angielsku). Podaje numer
@@ -1887,7 +1947,7 @@ więcej.
 
 ### E-maile
 
-Wszystkie jedenaście jest domyślnie włączonych. Ich temat i treść edytuje się —
+Wszystkie dwanaście jest domyślnie włączonych. Ich temat i treść edytuje się —
 dla każdego języka i kanału sprzedaży — albo wyłącza każdy z nich w **Szablonach
 e-maili**; każdy ma domyślną treść po angielsku i po polsku.
 
@@ -1902,6 +1962,7 @@ e-maili**; każdy ma domyślną treść po angielsku i po polsku.
 | `quote_request_customer_revised` | strona kupującego | operator zapisuje ofertę czekającą na kupującego |
 | `quote_request_customer_approved` | strona kupującego | operator zatwierdza zapytanie |
 | `quote_request_customer_canceled` | strona kupującego | operator anuluje zapytanie |
+| `quote_request_customer_variant_completed` | strona kupującego | operator ustala ostatni brakujący wariant w ofercie, na którą klient czekał |
 | `quote_request_operator_submitted` | strona operatora | kupujący składa zapytanie |
 | `quote_request_operator_resubmitted` | strona operatora | kupujący składa zapytanie ponownie |
 

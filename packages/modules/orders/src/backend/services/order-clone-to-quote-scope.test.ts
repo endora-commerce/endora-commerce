@@ -28,6 +28,8 @@ function rig(productVisibility?: { assertLinesInCategory: (...args: unknown[]) =
     // permission port; a member without `orders.view_organization` is pinned to
     // the orders they placed, which is all this file needs.
     { can: async () => false } as never,
+    // Issue #3558 — `prod-1` is not sold in variants.
+    { findByIds: async () => [{ id: 'prod-1', type: 'simple' }], listVariantsByProductIds: async () => [] } as never,
     productVisibility as never,
   );
   return { service, createForCustomer };
@@ -48,7 +50,7 @@ describe('163 — order clone to a quote request', () => {
     const assertLinesInCategory = vi.fn(async () => {});
     const { service, createForCustomer } = rig({ assertLinesInCategory });
     await service.clone('00000000-0000-4000-8000-781000000012', CTX, { actor: 'operator', lineCheck: ADMIN });
-    expect(createForCustomer.mock.calls[0]?.[2]).toEqual({ minimums: 'warn', admitRuleExcluded: true });
+    expect(createForCustomer.mock.calls[0]?.[2]).toEqual({ minimums: 'warn', admitRuleExcluded: true, variantsLater: true });
     expect(assertLinesInCategory).toHaveBeenCalledWith(ADMIN, [{ productId: 'prod-1', variantId: null, path: 'items.0' }]);
   });
 });

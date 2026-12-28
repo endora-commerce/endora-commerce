@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import type { ProductDetail } from '@endora-commerce/contracts';
+import { createMinimumVariant } from '../../helpers/order-minimum-fixture.js';
 import {
   setupBackendServer,
   teardownBackendServer,
@@ -33,7 +35,7 @@ describe('productDetail composite eager-load (T132)', () => {
 
   async function createProduct(
     suffix: string,
-    type: 'simple' | 'grouped' | 'bundle' | 'virtual' = 'simple',
+    type: 'simple' | 'configurable' | 'grouped' | 'bundle' | 'virtual' = 'simple',
     extra: Record<string, unknown> = {},
   ): Promise<{ id: string; slug: string }> {
     const res = await h.app.inject({
@@ -107,6 +109,36 @@ describe('productDetail composite eager-load (T132)', () => {
     expect(sortedQuantities).toEqual([2, 5]);
     expect(body.data.bundleSlots).toBeUndefined();
     expect(body.data.virtual).toBeUndefined();
+  });
+
+  it('names the variants of a member sold in variants, in a grouped product and in a bundle (#3558)', async () => {
+    const shirt = await createProduct('SET-SHIRT', 'configurable');
+    const empty = await createProduct('SET-EMPTY', 'configurable');
+    const mug = await createProduct('SET-MUG');
+    const variants = [await createMinimumVariant(h.em(), shirt.id, 'SET-SHIRT-B'), await createMinimumVariant(h.em(), shirt.id, 'SET-SHIRT-A')];
+    const post = async (url: string, payload: Record<string, unknown>): Promise<string> => {
+      const res = await h.app.inject({ method: 'POST', url: `/api/v1/admin/catalog/products/${url}`, payload, cookies: adminCookie });
+      expect(res.statusCode, res.body).toBe(201);
+      return (res.json() as { data: { id: string } }).data.id;
+    };
+    const grouped = await createProduct('SET-G', 'grouped');
+    const bundle = await createProduct('SET-B', 'bundle');
+    const slotId = await post(`${bundle.id}/bundle-slots`, { name: { 'en-US': 'Pick' }, minQuantity: 1, maxQuantity: 1 });
+    for (const child of [shirt, empty, mug]) {
+      await post(`${grouped.id}/grouped-items`, { childProductId: child.id, quantity: 1 });
+      await post(`${bundle.id}/bundle-slots/${slotId}/options`, { optionProductId: child.id });
+    }
+    const detail = async (slug: string) =>
+      ((await h.app.inject({ method: 'GET', url: `/api/v1/catalog/products/${slug}` })).json() as { data: ProductDetail }).data;
+    const expected = [
+      { id: shirt.id, variants: [[variants[1], 'SET-SHIRT-A'], [variants[0], 'SET-SHIRT-B']] },
+      { id: empty.id, variants: [] },
+      { id: mug.id, variants: undefined },
+    ];
+    const members = (products: ReadonlyArray<{ id: string; variants?: Array<{ id: string; sku: string }> | undefined }>) =>
+      products.map(({ id, variants }) => ({ id, variants: variants?.map((variant) => [variant.id, variant.sku]) }));
+    expect(members((await detail(grouped.slug)).groupedItems!.map((item) => item.product))).toEqual(expected);
+    expect(members((await detail(bundle.slug)).bundleSlots![0]!.options.map((option) => option.product))).toEqual(expected);
   });
 
   it('bundle: productDetail.bundleSlots includes options nested with product summary', async () => {

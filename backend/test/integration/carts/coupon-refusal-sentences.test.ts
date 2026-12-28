@@ -46,6 +46,7 @@ describe('a refused coupon carries the sentence written for its reason (issue #2
     wrong_customer_group: 'This coupon is not available for your customer group.',
     wrong_organization: 'This coupon is not available for your organization.',
     coupon_format_invalid: "Coupon codes use only uppercase letters, digits, '-' and '_'.",
+    usage_limit_reached: 'This coupon has been used the maximum number of times.',
   };
 
   const PL: Record<CouponDropReason, string> = {
@@ -56,6 +57,7 @@ describe('a refused coupon carries the sentence written for its reason (issue #2
     wrong_customer_group: 'Ten kupon nie jest dostępny dla Twojej grupy klientów.',
     wrong_organization: 'Ten kupon nie jest dostępny dla Twojej organizacji.',
     coupon_format_invalid: "Kody kuponów mogą zawierać tylko duże litery, cyfry, '-' i '_'.",
+    usage_limit_reached: 'Ten kupon został już wykorzystany maksymalną liczbę razy.',
   };
 
   beforeAll(async () => {

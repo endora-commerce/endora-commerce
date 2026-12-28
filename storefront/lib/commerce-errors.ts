@@ -20,6 +20,10 @@ const COMMERCE_API_ERROR_KEYS = {
   CART_PRODUCT_QUOTE_ONLY: 'commerce.error.CART_PRODUCT_QUOTE_ONLY',
   CART_PRODUCT_UNPRICED: 'commerce.error.CART_PRODUCT_UNPRICED',
   CART_PRODUCT_COMPOSITE: 'commerce.error.CART_PRODUCT_COMPOSITE',
+  // Issue #3558 — a configurable product without a variant, and a variant that is gone.
+  PRODUCT_VARIANT_REQUIRED: 'commerce.error.PRODUCT_VARIANT_REQUIRED',
+  PRODUCT_VARIANT_NOT_FOUND: 'commerce.error.PRODUCT_VARIANT_NOT_FOUND',
+  QUOTE_AWAITING_SELLER: 'commerce.error.QUOTE_AWAITING_SELLER',
   CART_QUANTITY_INVALID: 'commerce.error.CART_QUANTITY_INVALID',
   LINE_QUANTITY_EXCEEDED: 'commerce.error.LINE_QUANTITY_EXCEEDED',
   CART_PRICE_CHANGED: 'commerce.error.CART_PRICE_CHANGED',
@@ -71,10 +75,20 @@ const COMMERCE_API_ERROR_KEYS = {
   'QUOTE_VALIDITY_ENDED.unavailable': 'commerce.error.QUOTE_VALIDITY_ENDED.unavailable',
   // `specs/219-quote-base-document/` (FR-054) — a newer quote replaced the one the basket is priced at.
   'QUOTE_VALIDITY_ENDED.superseded': 'commerce.error.QUOTE_VALIDITY_ENDED.superseded',
+  // Issue #3309 — an order from a quote is paid by the payer the quote names.
+  QUOTE_PAYER_NOT_USABLE: 'commerce.error.QUOTE_PAYER_NOT_USABLE',
+  'QUOTE_PAYER_NOT_USABLE.not_usable': 'commerce.error.QUOTE_PAYER_NOT_USABLE.not_usable',
+  'QUOTE_PAYER_NOT_USABLE.not_permitted': 'commerce.error.QUOTE_PAYER_NOT_USABLE.not_permitted',
+  'QUOTE_PAYER_NOT_USABLE.choose_in_cart': 'commerce.error.QUOTE_PAYER_NOT_USABLE.choose_in_cart',
+  'QUOTE_PAYER_NOT_USABLE.mismatch': 'commerce.error.QUOTE_PAYER_NOT_USABLE.mismatch',
   ORGANIZATION_PERMISSION_REQUIRED: 'commerce.error.ORGANIZATION_PERMISSION_REQUIRED',
   // Issue #628 — a promotion's last use went between the cart and placement. One sentence with
   // or without a coupon: the backend's `with_coupon` names the code, which a URL never carries.
   PROMOTION_USAGE_LIMIT_REACHED: 'commerce.error.PROMOTION_USAGE_LIMIT_REACHED',
+  // Issue #3638 — the coupon came off the cart; the failure page adds its code, the reason and the new total.
+  ORDER_COUPON_REMOVED: 'commerce.error.ORDER_COUPON_REMOVED',
+  // Issue #3654 — worded on the checkout itself, with the new total.
+  ORDER_TOTAL_INCREASED: 'commerce.error.ORDER_TOTAL_INCREASED',
   // Issue #641 — one-click buy refused by the setting or the buyer's defaults; the token is the reason.
   ONE_CLICK_UNAVAILABLE: 'commerce.error.ONE_CLICK_UNAVAILABLE',
   'ONE_CLICK_UNAVAILABLE.setting_disabled': 'commerce.error.ONE_CLICK_UNAVAILABLE.setting_disabled',

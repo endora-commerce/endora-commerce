@@ -23,5 +23,8 @@ export function refuseCompositeProduct(product: Pick<CatalogProductRecord, 'id' 
 /** Why a line `addItems` refused is left out, as a conversion into a cart reports it. */
 export function droppedReasonOf(error: { status: number; code: string }): CartDroppedLineReason {
   if (error.code === ERROR_CODES.CART_PRODUCT_COMPOSITE) return 'composite_product';
+  // Issue #3558
+  if (error.code === ERROR_CODES.PRODUCT_VARIANT_REQUIRED) return 'variant_required';
+  if (error.code === ERROR_CODES.PRODUCT_VARIANT_NOT_FOUND) return 'variant_unavailable';
   return error.status === 404 ? 'not_purchasable' : 'no_price_in_customer_list';
 }

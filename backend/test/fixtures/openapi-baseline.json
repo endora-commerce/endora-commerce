@@ -5651,6 +5651,22 @@
         }
       }
     },
+    "/api/v1/admin/orders/{id}/refund-mark": {
+      "delete": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/orders/{id}/reorder": {
       "post": {
         "responses": {
@@ -8462,6 +8478,24 @@
         }
       }
     },
+    "/api/v1/admin/quote-requests/{id}/items/{itemId}/variant": {
+      "put": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/quote-requests/{id}/items/{itemId}/variants": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/quote-requests/{id}/line-catalog": {
       "get": {
         "responses": {
@@ -10758,6 +10792,15 @@
         }
       }
     },
+    "/api/v1/cart/items/batch": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/cart/items/{itemId}": {
       "delete": {
         "responses": {
@@ -10938,6 +10981,29 @@
     },
     "/api/v1/catalog/sitemap.xml": {
       "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/checkout/draft": {
+      "delete": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "put": {
         "responses": {
           "200": {
             "description": "OK"
