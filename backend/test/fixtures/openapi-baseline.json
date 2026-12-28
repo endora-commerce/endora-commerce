@@ -3207,6 +3207,15 @@
         }
       }
     },
+    "/api/v1/admin/customers/{id}/history": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/customers/{id}/impersonate": {
       "post": {
         "responses": {

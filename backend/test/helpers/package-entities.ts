@@ -93,6 +93,7 @@ import type { FormLayoutOperation as FormLayoutOperationRow } from '../../../pac
 import type { CustomerAccount as CustomerAccountRow } from '../../../packages/modules/customer_accounts/src/backend/entities/customer-account.entity.js';
 import type { CustomerCommunicationConsent as CustomerCommunicationConsentRow } from '../../../packages/modules/customer_accounts/src/backend/entities/customer-communication-consent.entity.js';
 import type { CustomerCommunicationConsentProof as CustomerCommunicationConsentProofRow } from '../../../packages/modules/customer_accounts/src/backend/entities/customer-communication-consent-proof.entity.js';
+import type { CustomerAccountValueChange as CustomerAccountValueChangeRow } from '../../../packages/modules/customer_accounts/src/backend/entities/customer-account-value-change.entity.js';
 import type { CustomerGroup as CustomerGroupRow } from '../../../packages/modules/customer_accounts/src/backend/entities/customer-group.entity.js';
 import type { PasswordResetToken as PasswordResetTokenRow } from '../../../packages/modules/customer_accounts/src/backend/entities/password-reset-token.entity.js';
 import type { AvailabilityNotification as AvailabilityNotificationRow } from '../../../packages/modules/inventory/src/backend/entities/availability-notification.entity.js';
@@ -849,6 +850,11 @@ export const CustomerCommunicationConsentProof = classNamed<CustomerCommunicatio
   installedModuleEntities,
   'customer_accounts',
   'CustomerCommunicationConsentProof',
+);
+export const CustomerAccountValueChange = classNamed<CustomerAccountValueChangeRow>(
+  installedModuleEntities,
+  'customer_accounts',
+  'CustomerAccountValueChange',
 );
 export const CustomerGroup = classNamed<CustomerGroupRow>(
   installedModuleEntities,

@@ -18,6 +18,7 @@ import type {
   CustomerAccountPreferencePort,
   CustomerAuthPort,
   CustomerAuthenticationThrottlePort,
+  CustomerAccountValueChangeReadPort,
   CustomerGroupReadPort,
   CustomerPasswordResetPort,
   CustomerPasswordStatePort,
@@ -56,6 +57,8 @@ import type { PersonalOrganizationProvisionApi } from '@endora-commerce/mod-orga
 import { CustomerAccount } from './entities/customer-account.entity.js';
 import { CustomerCommunicationConsent } from './entities/customer-communication-consent.entity.js';
 import { CustomerCommunicationConsentProof } from './entities/customer-communication-consent-proof.entity.js';
+import { CustomerAccountValueChange } from './entities/customer-account-value-change.entity.js';
+import { CustomerAccountValueChangeReadService } from './services/customer-account-value-store.js';
 import { CustomerGroup } from './entities/customer-group.entity.js';
 import { PasswordResetToken } from './entities/password-reset-token.entity.js';
 import { prepareCustomerAccountCreate } from './commands/customer-account-create.command.js';
@@ -915,6 +918,14 @@ export function registerModule(ctx: ModuleContext): void {
       .singleton(),
   );
 
+  // Issue #3627 — the values the history on the customer page shows.
+  ctx.di.providePort<CustomerAccountValueChangeReadPort>(
+    'customerAccountValueChangeReadPort',
+    ctx
+      .asFunction(({ emFactory }: CustomerAccountsCradle) => new CustomerAccountValueChangeReadService(emFactory))
+      .singleton(),
+  );
+
   // The customer-group admin surface. Customer login, registration and self-service stay with
   // `organizations` and `customers`, which own those screens.
   ctx.routes(async (app) => {
@@ -1118,7 +1129,14 @@ export function registerModule(ctx: ModuleContext): void {
  * module became a package, so the registered set is the same list in the same
  * sequence.
  */
-export const entities = [CustomerAccount, CustomerGroup, PasswordResetToken, CustomerCommunicationConsent, CustomerCommunicationConsentProof];
+export const entities = [
+  CustomerAccount,
+  CustomerGroup,
+  PasswordResetToken,
+  CustomerCommunicationConsent,
+  CustomerCommunicationConsentProof,
+  CustomerAccountValueChange,
+];
 
 /**
  * The sales-channel membership bridge this module owns (feature 120, FR-015).

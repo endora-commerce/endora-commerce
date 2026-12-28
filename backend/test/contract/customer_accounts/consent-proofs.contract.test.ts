@@ -85,6 +85,11 @@ describe('the proofs of an anonymised customer’s consents', () => {
     });
   const linkOf = async (customerAccountId: string) =>
     (await inScope(() => consents.withdrawalToken(keyOf(customerAccountId))))?.token ?? null;
+  /** An earlier name in the account's history (issue #3627), which the anonymisation deletes. */
+  const rememberName = (id: string) =>
+    sql(`insert into customer_account_value_changes (customer_account_id, before, after) values (?, '{"firstName":"Augusta"}', '{"firstName":"Ada"}')`, [id]);
+  const rememberedNames = (id: string) =>
+    sql(`select before->>'firstName' as name from customer_account_value_changes where customer_account_id = ?`, [id]);
   /** As the retention sweep does it, long after the customer was deleted. */
   const anonymize = async (id: string) => {
     await sql(`update customer_accounts set deleted_at = now() where id = ?`, [id]);
@@ -155,7 +160,11 @@ describe('the proofs of an anonymised customer’s consents', () => {
       await grant(id);
       const register = await sql(`select * from customer_communication_consents where customer_account_id = ? order by created_at`, [id]);
       const activeLink = (await linkOf(id))!;
+      await rememberName(id);
       await anonymize(id);
+
+      // The values of the account's history go in the same write that archives the consents.
+      expect(await rememberedNames(id)).toEqual([]);
 
       expect(await sql(`select 1 from customer_communication_consents where customer_account_id = ?`, [id])).toEqual([]);
       const [{ anonymized_at: anonymizedAt }] = (await sql(`select anonymized_at from customer_accounts where id = ?`, [id])) as [Row];
@@ -191,9 +200,10 @@ describe('the proofs of an anonymised customer’s consents', () => {
       expect(await proofs()).toEqual(kept);
     });
 
-    it('rolls back whole: a proof that cannot be stored leaves the account and its consent as they were', async () => {
+    it('rolls back whole: a proof that cannot be stored leaves the account, its history and its consent as they were', async () => {
       const id = await customer('rollback@example.test');
       await grant(id);
+      await rememberName(id);
       // The proof's id is taken, so storing it fails after the scrub.
       await sql(
         `insert into customer_communication_consent_proofs
@@ -207,6 +217,7 @@ describe('the proofs of an anonymised customer’s consents', () => {
         { email: 'rollback@example.test', anonymized_at: null },
       ]);
       expect(await sql(`select withdrawn_at from customer_communication_consents where customer_account_id = ?`, [id])).toEqual([{ withdrawn_at: null }]);
+      expect(await rememberedNames(id)).toEqual([{ name: 'Augusta' }]);
     });
   });
 

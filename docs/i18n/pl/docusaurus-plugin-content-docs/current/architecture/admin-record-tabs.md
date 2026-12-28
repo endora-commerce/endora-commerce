@@ -187,7 +187,7 @@ dodaną zakładkę z jej modułem.
 
 Karty dodane przez moduły pojawiają się razem, w jednym ciągu, w miejscu wybranym przez
 gospodarza (tabela w części *Które ekrany przyjmują zakładki*): domyślnie po kartach z treścią
-gospodarza i przed jego kartą historii (*Historia*, *Aktywność*), która zostaje ostatnia. W
+gospodarza i przed jego kartą historii (*Historia*, *Aktywność*), która zostaje ostatnia (na stronie klienta obie: *Aktywność*, potem *Historia*). W
 ciągu kolejność wyznacza `weight`, a potem id modułu. Pasek z wieloma kartami się przewija;
 żaden gospodarz nie ogranicza ich liczby.
 

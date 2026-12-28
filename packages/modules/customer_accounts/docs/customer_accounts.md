@@ -195,7 +195,12 @@ organizations they may see, so an account's entries carry names and structure,
 never its values:
 
 - a profile change (`customer_account.update_profile`) names the fields that
-  changed as `changedFields`, without the e-mail or the names;
+  changed as `changedFields`, without the e-mail or the names. Since 0.118.0 the first name, the
+  last name and the custom fields before and after are a row of `customer_account_value_changes`,
+  written in the same transaction, and the entry points at it with `valueChangeId`. Only the
+  customer's own history reads the rows, through `customerAccountValueChangeReadPort`. They are kept
+  as long as the account; `customer_account.anonymized` deletes them, and a row found on an account
+  anonymised earlier puts it back on the retention sweep's list;
 - an account's creation (`customer_account.create`, `.register_standalone`,
   `.register_social`) names the fields it was created with, its role by id and
   whether its address was confirmed. Since 0.115.0 `customer_account.create`
@@ -224,7 +229,8 @@ never its values:
 - a block (`customer_account.blocked`, `.unblocked`) records when, its source
   and `hasBlockReason`, never the reason;
 - a custom-field change (`customer.custom_fields.update`) names the changed keys
-  as `changedCustomFields`;
+  as `changedCustomFields`. Since 0.118.0 a profile or custom-field save that changes no value
+  records no entry;
 - a role change records the role by id and kind, never a custom role's name;
 - a preferred-language change (`customer_account.set_preferred_language`)
   records `changedFields: ['preferredLanguage']` and where it came from as
@@ -594,7 +600,8 @@ Then use `communicationConsentPort` (`CommunicationConsentPort` in `@endora-comm
 ## Entities
 
 `CustomerAccount` (email, passwordHash, organizationRoleId, preferredLanguage), `PasswordResetToken`,
-`CustomerCommunicationConsent` (one consent to a kind of e-mail; see *Consents to e-mails*).
+`CustomerCommunicationConsent` (one consent to a kind of e-mail; see *Consents to e-mails*),
+`CustomerAccountValueChange` (the values one change replaced; see *What the audit log holds*).
 `organizationRoleId` names the account's organization role. The older two-value
 `role` (`organization_admin | regular_user`) is still kept in step with it while
 the platform moves off it, and will be removed.
