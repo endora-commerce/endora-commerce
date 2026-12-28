@@ -214,6 +214,12 @@ describe('assets library — linking a hidden file from a module without reader 
       send: (assetId) => createProduct({ type: 'virtual', downloadAssetId: assetId }, R.cookies),
     },
     {
+      name: 'PATCH /catalog/products/:id (downloadAssetId)',
+      kind: 'pdf',
+      send: (assetId) =>
+        inject('PATCH', `/api/v1/admin/catalog/products/${virtualProductId}`, R.cookies, { downloadAssetId: assetId, downloadUrl: null }),
+    },
+    {
       name: 'PATCH /catalog/categories/:id (mainImageAssetId)',
       kind: 'image',
       send: (assetId) => inject('PATCH', `/api/v1/admin/catalog/categories/${categoryId}`, R.cookies, { mainImageAssetId: assetId }),
@@ -258,15 +264,6 @@ describe('assets library — linking a hidden file from a module without reader 
     expect(normalised(forHidden, hidden)).toEqual(normalised(forMissing, missing));
     expect(await referencesTo(hidden)).toBe(0);
     expect((await inject('GET', `/api/v1/admin/assets/${hidden}`, R.cookies)).statusCode).toBe(404);
-  });
-
-  it('PATCH /catalog/products/:id is not a linking path: a downloadAssetId it is sent is not stored', async () => {
-    const response = await inject('PATCH', `/api/v1/admin/catalog/products/${virtualProductId}`, R.cookies, {
-      downloadAssetId: hiddenPdf,
-      downloadUrl: null,
-    });
-    expect(response.statusCode, response.body).toBe(200);
-    expect(await referencesTo(hiddenPdf)).toBe(0);
   });
 
     it('a file R may see is linked as before (the gallery, a blog post)', async () => {
