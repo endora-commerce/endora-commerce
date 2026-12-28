@@ -129,10 +129,12 @@ describe('footer pages (issue #3044)', () => {
     expect((await index('?slugs=none&footer=1')).footer).toEqual({ support: [], legal: [] });
   });
 
-  it('goes back to the default and stores nothing', async () => {
+  it('goes back to the default, and still refuses a save made from before it', async () => {
     await save([about], []);
-    expect(await save(null, [], 1)).toMatchObject({ support: null, legal: [], version: 0 });
-    expect(await h.em().execute('select 1 from cms_footer_pages where sales_channel_id = ?', [channel.id])).toEqual([]);
+    expect(await save(null, [], 1)).toMatchObject({ support: null, legal: [], version: 2 });
+    expect((await index('?slugs=none&footer=1')).footer).toEqual({ support: null, legal: [] });
+    await save([terms], [], 2);
+    expect((await put({ support: [], legal: [], expectedVersion: 1 })).statusCode).toBe(409);
   });
 
   it('writes one audit entry per change, and none for no change', async () => {
@@ -141,9 +143,15 @@ describe('footer pages (issue #3044)', () => {
     expect((await audits()).length).toBe(before);
     await save([about], [terms]);
     await save(null, [], 1);
-    const [created, removed] = (await audits()).slice(before);
-    expect(created).toMatchObject({ stateBefore: null, stateAfter: { supportPageIds: [about], legalPageIds: [terms], version: 1 } });
-    expect(removed).toMatchObject({ stateBefore: { supportPageIds: [about], version: 1 }, stateAfter: null });
+    await save(null, [], 2);
+    const entries = (await audits()).slice(before);
+    expect(entries).toHaveLength(2);
+    expect(entries[0]).toMatchObject({ stateAfter: { supportPageIds: [about], legalPageIds: [terms], version: 1 } });
+    expect(entries[0]!.stateBefore ?? null).toBeNull();
+    expect(entries[1]).toMatchObject({
+      stateBefore: { supportPageIds: [about], version: 1 },
+      stateAfter: { supportPageIds: null, legalPageIds: [], version: 2 },
+    });
   });
 
   it('refuses a stale version', async () => {

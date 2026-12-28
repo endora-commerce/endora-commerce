@@ -121,6 +121,9 @@ describe('FooterPagesPage', () => {
     await add('support', 'Our stores');
     await add('legal', 'Imprint');
     expect(rows('support')).toEqual(['Delivery', 'Our stores']);
+    expect(
+      screen.getByRole('button', { name: copy('footerPages.reorder.handle', { name: 'Our stores', index: 2, total: 2 }) }),
+    ).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: copy('footerPages.moveUp', { name: 'Our stores', position: 2, total: 2 }) }));
     expect(rows('support')).toEqual(['Our stores', 'Delivery']);
     await save();
@@ -150,6 +153,28 @@ describe('FooterPagesPage', () => {
     fireEvent.click(mode('default'));
     await save();
     expect(lastPut()).toMatchObject({ support: null, expectedVersion: 2 });
+  });
+
+  it('adds a page once, even while the picker still offers it', async () => {
+    await mount();
+    await add('legal', 'Imprint');
+    fireEvent.click(screen.getByRole('combobox', { name: copy('footerPages.addTo', { group: copy('footerPages.legal') }) }));
+    const stale = screen.queryByRole('option', { name: /Imprint/ });
+    expect(stale, 'the picker offers its last result until it has searched again').not.toBeNull();
+    fireEvent.click(stale!);
+    expect(rows('legal')).toEqual(['Imprint']);
+  });
+
+  it('keeps the sales channel while a save is under way', async () => {
+    await mount();
+    await add('legal', 'Imprint');
+    let answer: (value: unknown) => void = () => {};
+    put.mockReturnValueOnce(new Promise((done) => { answer = done; }));
+    await save();
+    const channel = screen.getByRole('combobox', { name: copy('footerPages.channel') }) as HTMLButtonElement;
+    expect(channel.disabled).toBe(true);
+    answer({ data: { ...stored, legal: [IMPRINT], version: 1 } });
+    await waitFor(() => expect(channel.disabled).toBe(false));
   });
 
   it('marks a chosen page the footer cannot link', async () => {

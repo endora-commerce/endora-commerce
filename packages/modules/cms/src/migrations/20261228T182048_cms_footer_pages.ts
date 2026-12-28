@@ -2,7 +2,7 @@ import { Migration } from '@mikro-orm/migrations';
 
 /**
  * The CMS pages each sales channel's footer links to (issue #3044): at most one row per channel, and
- * none while the operator chose nothing. `support_page_ids` null keeps the storefront's default links;
+ * none until the operator saves a choice. `support_page_ids` null keeps the storefront's default links;
  * an empty array links no page.
  *
  * `sales_channel_id` is no foreign key, as in `cms_brand_tokens`: channels are the kernel's, and the

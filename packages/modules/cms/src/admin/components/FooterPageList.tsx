@@ -159,7 +159,8 @@ export function FooterPageList(props: {
           ariaLabel={t('footerPages.addTo', { group })}
           placeholder={t('footerPages.addTo', { group })}
           onChange={(_id, page): void => {
-            if (!page) return;
+            // The picker may still offer what it found before the last choice.
+            if (!page || props.excludeIds.includes(page.id)) return;
             const { id, name, status, active } = page;
             setNotice(t('footerPages.added', { name }));
             onChange([...pages, { id, name, status, linked: status === 'published' && active }]);

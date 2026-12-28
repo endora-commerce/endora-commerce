@@ -93,13 +93,11 @@ export class CmsFooterPagesService {
         if (expectedVersion !== (row?.version ?? 0)) throw versionConflict();
         const before = row ? auditState({ support: row.support_page_ids, legal: row.legal_page_ids }, row.version) : null;
 
-        // Back to the default: nothing is stored.
-        if (support === null && legal.length === 0) {
-          if (!row) return { result: false, skipAudit: true };
-          await tx.execute('delete from cms_footer_pages where sales_channel_id = ?', [salesChannelId]);
-          return { result: true, before, after: null };
-        }
+        // Saving the default over the default changes nothing.
+        const wasDefault = !row || (row.support_page_ids === null && row.legal_page_ids.length === 0);
+        if (support === null && legal.length === 0 && wasDefault) return { result: false, skipAudit: true };
 
+        // Going back to the default keeps the row: its version still refuses a stale save.
         const version = (row?.version ?? 0) + 1;
         const values = [support && JSON.stringify(support), JSON.stringify(legal), version];
         if (row) {

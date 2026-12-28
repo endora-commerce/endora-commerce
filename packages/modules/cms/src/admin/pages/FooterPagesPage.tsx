@@ -185,6 +185,8 @@ export default function FooterPagesPage(): ReactNode {
             <SalesChannelPicker
               id="footer-pages-channel"
               value={channelId}
+              // A save answers for the channel it was sent for.
+              disabled={saving}
               onChange={(next): void => {
                 guard.confirm(() => {
                   setSaveError(null);

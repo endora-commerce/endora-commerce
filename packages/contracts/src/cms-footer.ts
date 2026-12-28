@@ -22,7 +22,7 @@ export const putCmsFooterPagesRequestSchema = z
   .object({
     support: pageIdsSchema.nullable(),
     legal: pageIdsSchema,
-    /** The `version` last read; 0 when nothing is stored. */
+    /** The `version` last read; 0 when nothing was ever saved. */
     expectedVersion: z.number().int().min(0),
   })
   .superRefine(({ support, legal }, ctx) => {
