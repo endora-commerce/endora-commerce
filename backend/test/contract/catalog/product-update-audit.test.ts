@@ -118,4 +118,13 @@ describe('the audit entry of a product or variant update shows the field it wrot
       await expectShown('product_variant.update', id, one);
     },
   );
+
+  it('an update that changes nothing shows nothing as changed', async () => {
+    const id = await product('AUDIT-SAME', 'configurable');
+    const variant = await send('POST', `/${id}/variants`, { sku: 'AUDIT-SAME-1', variantAttributeValues: { color: 'red' }, stockLevel: 2 });
+    await send('PATCH', `/${id}`, { name: 'Before', visibility: 'public', categoryIds: [] });
+    await send('PATCH', `/${id}/variants/${variant}`, { variantAttributeValues: { color: 'red' }, stockLevel: 2 });
+    const entries = await h.em().find(AuditLogEntry, { action: { $in: ['product.update', 'product_variant.update'] }, objectId: { $in: [id, variant] } });
+    expect(entries.map((e) => ({ action: e.action, before: e.stateBefore, after: e.stateAfter }))).toEqual([]);
+  });
 });
