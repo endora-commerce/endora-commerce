@@ -101,7 +101,7 @@ beforeEach(() => {
   session = null;
   getSpy.mockReset().mockImplementation(async (url: string) => {
     if (url.startsWith('/api/v1/admin/quick-order/preferences')) return { data: null };
-    if (url.includes('/addresses')) return url.includes('/customers/') ? { data: { personal: [], organization: [] } } : { data: [] };
+    if (url.includes('/addresses')) return url.includes('/customers/') ? { data: { organization: [] } } : { data: [] };
     if (url.startsWith('/api/v1/admin/payment-methods')) return { data: [{ id: PM, code: 'card', name: { en: 'Card' } }] };
     if (url.startsWith('/api/v1/admin/delivery-methods')) return { data: [{ id: DM, code: 'courier', name: { en: 'Courier' } }] };
     throw new Error(`unexpected url ${url}`);

@@ -647,7 +647,7 @@ wartościami reguły przed i po.
 | `POST /rules/validate` | `url_redirects:read` | Każda odmowa i każde ostrzeżenie, które napotkałby zapis, oraz znormalizowane źródło; niczego nie zapisuje |
 | `POST /rules/check-url` | `url_redirects:read` | Która reguła odpowiada na adres w kanale, co robi i czy adres jest działającą stroną |
 | `GET /target-entity-types` | `url_redirects:read` | Typy encji, które może wskazywać cel reguły: zarejestrowane przez włączone moduły |
-| `GET /channels` | `url_redirects:read` | Ostatnia kompilacja każdego kanału: rewizja, czas, liczby, wykorzystanie limitów i ostrzeżenia, z których każde wskazuje regułę jej źródłem i językiem |
+| `GET /channels` | `url_redirects:read` | Ostatnia kompilacja każdego kanału: rewizja, czas, liczby, wykorzystanie limitów, od kiedy kompilacja się nie udaje (`failedSince`, `null`, gdy kolejna się powiedzie) i ostrzeżenia, z których każde wskazuje regułę jej źródłem i językiem |
 | `GET /imports` | `url_redirects:read` | Zastosowane importy, od najnowszego: nazwa pliku, czas, liczby i to, czy każdy można jeszcze cofnąć |
 | `POST /imports/:id/revert` | `url_redirects:write` | Cofnięcie importu: `{ reverted, conflicts: [{ ruleId, sourceDisplay, reason }] }` |
 | `GET /operations` | `url_redirects:read` | Zbiorcze usunięcia, które można jeszcze cofnąć, od najnowszego: czas, administrator (`requestedByAdminUserId` i `requestedByName`), liczba, `undoStatus`, konflikty ostatniego cofnięcia i `expiresAt`; 50 na stronę, najwyżej 200, z `cursor` |
@@ -763,7 +763,10 @@ przekierowań*.
   względem limitów kanału, oznaczoną *Blisko limitu* od 90 %, oraz ostrzeżenia, każde z
   odnośnikiem do swojej reguły, opisanym jej starym adresem i językiem. Ostrzeżenie dotyczące całego
   kanału albo reguły usuniętej od tamtej pory nie ma odnośnika. Ostrzeżenia ponad wymienione
-  prowadzą do listy reguł tego kanału.
+  prowadzą do listy reguł tego kanału. Kanał, którego kompilacja się nie udaje, podaje, od
+  kiedy. Przekierowania zastosowane wcześniej działają dalej, a próba jest powtarzana co
+  15 minut i po każdej zmianie. Komunikat, który nie znika przez godzinę, przekaż osobie, która
+  zajmuje się platformą; przyczyna jest w logu backendu.
 - **Tester** sprawdza listę starych adresów względem reguł albo względem sklepu i pokazuje, gdzie
   kończy się każdy z nich — zob. *Tester przekierowań*.
 - **Importy** wymieniają zastosowane pliki, od najnowszego, z ich liczbami, i cofają wybrany po

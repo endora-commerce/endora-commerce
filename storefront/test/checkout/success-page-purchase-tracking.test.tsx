@@ -99,6 +99,12 @@ describe('checkout success page — how to pay by transfer (issue #3291)', () =>
     expect(await renderSuccessPage()).not.toContain('bank transfer');
   });
 
+  it('says nothing of a transfer for an order with nothing to pay, whatever the API would answer (#3575)', async () => {
+    currentOrder = { ...order, total: 0, status: 'paid', paymentStatus: 'paid' };
+    expect(await renderSuccessPage()).not.toContain('bank transfer');
+    expect(getOrderTransferDetails).not.toHaveBeenCalled();
+  });
+
   it('asks for nothing when the order is paid another way', async () => {
     currentOrder = { ...order, paymentMethod: { id: 'p2', code: 'cod', name: {}, kind: 'pickup' } };
     await renderSuccessPage();
