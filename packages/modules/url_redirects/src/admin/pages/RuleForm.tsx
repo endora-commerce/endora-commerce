@@ -216,7 +216,7 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
   const navigate = useNavigate();
   const { confirm, confirmDialog } = useConfirmDialog();
   // From the press of Delete to its question, while what the delete would leave behind is read (T140).
-  const askingRemoval = useRef(false);
+  const [askingRemoval, setAskingRemoval] = useState(false);
   const editing = id !== undefined;
   const notFoundEntryId = editing ? null : searchParams.get('notFoundEntryId');
   // Back to the list as the operator left it; only a path of this application is followed.
@@ -500,10 +500,15 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
   };
 
   const remove = async (): Promise<void> => {
-    if (!editing || askingRemoval.current) return;
-    askingRemoval.current = true;
+    if (!editing || askingRemoval) return;
+    // The menu has handed the focus back to "More", which cannot keep it while it is busy.
+    const trigger = document.activeElement;
+    setAskingRemoval(true);
     const left = await removalWarnings({ ids: [id], action: 'delete' });
-    askingRemoval.current = false;
+    setAskingRemoval(false);
+    // Once "More" is rendered free again: the question gives the focus back to what had it.
+    await new Promise((rendered) => setTimeout(rendered));
+    if (document.activeElement === document.body && trigger instanceof HTMLElement) trigger.focus();
     const ok = await confirm({
       title: t('form.delete.title'),
       message: <RemovalMessage question={t('form.delete.confirm')} warnings={left} />,
@@ -569,7 +574,7 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
         title={title}
         actions={
           editing && canWrite ? (
-            <DetailHeaderActions moreDisabled={saving}>
+            <DetailHeaderActions moreDisabled={saving} moreBusy={askingRemoval}>
               <RowActionMenuItem destructive onSelect={() => void remove()}>
                 {t('form.delete.action')}
               </RowActionMenuItem>
