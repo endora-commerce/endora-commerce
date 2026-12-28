@@ -1978,5 +1978,11 @@
   "bulkOperations.notification.email.footer": "View the bulk actions page in the admin panel for details.",
   "bulkOperations.notification.unknownError": "unknown error",
   "variantLabel.yes": "Yes",
-  "variantLabel.no": "No"
+  "variantLabel.no": "No",
+  "assetReferences.productGallery": "Product \"{name}\" — gallery position {position}",
+  "assetReferences.productAttachment": "Product \"{name}\" — attachment \"{attachment}\"",
+  "assetReferences.productDownload": "Product \"{name}\" — virtual download",
+  "assetReferences.productContent": "Product \"{name}\" — content \"{attribute}\"",
+  "assetReferences.categoryMainImage": "Category \"{name}\" — main image",
+  "assetReferences.categoryContent": "Category \"{name}\" — page content"
 }

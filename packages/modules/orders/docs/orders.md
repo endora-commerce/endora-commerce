@@ -1284,7 +1284,36 @@ the *Payment method* block or that variable shows it too. Every copy of the e-ma
 A consumer's order has a button that opens the form to withdraw from the contract for that order,
 after signing in. Its address is the variable `order.withdrawalUrl`, which is empty for a company's
 order, and then the button is left out. `returns` answers it over `withdrawalFunctionReadPort`; with
-that module off the variable is empty.
+that module off the variable is empty. The button stands once: at the end of the e-mail, and on an
+order of more than 100 lines above the products. A consumer's e-mail lists every line, so on such an
+order a mail program can stop before the end, and the button would be missing.
+
+**A long order.** Some mail programs stop showing a message at about 102 KB, and then the totals and
+the addresses under the lines are missing. So the e-mail of an order placed on a company account shows
+the first 100 lines, then how many more there are and a link to the order's page in the shop (which
+opens after signing in), then the totals and the addresses as usual. The number is fixed. An order of
+up to 100 lines, and any order placed on a personal account, shows every line. An order placed before
+the shop recorded the kind of account shows every line too. With more than about 200 lines, such an
+e-mail can still be cut in Gmail before the totals and the addresses; the buyer then opens the whole
+message there.
+
+The *Order summary* block does this by itself, also in a text you changed. A text with its own loop
+over `order.items` still gets every line. To shorten it in the same way, loop over `order.firstItems`
+while it is not empty:
+
+```text
+{{if order.firstItems}}{{for item in order.firstItems}}…{{/for}}{{else}}{{for item in order.items}}…{{/for}}{{/if}}
+{{if order.moreItemsText}}{{var order.moreItemsText}} {{var order.moreItemsLinkText}}: {{var order.moreItemsUrl}}{{/if}}
+```
+
+| Variable | On a long order of a company | On any other |
+| --- | --- | --- |
+| `order.items` | every line | every line |
+| `order.firstItems` | the first 100 lines | empty |
+| `order.moreItemsCount` | how many lines are not shown | `0` |
+| `order.moreItemsText` | the sentence, such as *There are 200 more lines.* | empty |
+| `order.moreItemsLinkText` | the link's text | empty |
+| `order.moreItemsUrl` | the address of the order's page, empty when it is not known | empty |
 
 **If you changed the text of this e-mail,** the button is not in it. The law asks for the withdrawal
 function to be easy to find for as long as the period runs, so add it: a *Button* block labelled
@@ -1293,6 +1322,12 @@ function to be easy to find for as long as the period runs, so add it: a *Button
 ```text
 {{var order.withdrawalUrl}}
 ```
+
+That address is filled on every consumer's order, so the button stands where you put it. Put it above
+the products, or use two buttons to have it where the shop's own text has it: one above the products
+with `{{var order.withdrawalUrlAboveItems}}`, one at the end with
+`{{var order.withdrawalUrlBelowItems}}`. Only one of the two is filled, the first on an order of more
+than 100 lines, and a button with an empty address is left out.
 
 ## The language of an order {#order-language}
 

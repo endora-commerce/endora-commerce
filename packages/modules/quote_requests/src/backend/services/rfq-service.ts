@@ -268,7 +268,7 @@ export interface RfqServiceDeps {
    * `specs/199-quote-request-parties/` T022 — the payer a customer's new request takes (the
    * preset of its branch on its channel, or none with several payer links).
    */
-  partyCandidates: Pick<PartyCandidatesService, 'resolve' | 'rootOf' | 'partiesOf'>;
+  partyCandidates: Pick<PartyCandidatesService, 'resolve' | 'rootOf' | 'partiesOf' | 'payerCountries'>;
   /**
    * `specs/199-quote-request-parties/` T037 (FR-024, research R-09) and checkpoint A, decision D1 —
    * a conversion seeds the basket of the channel the quote was raised on. When that is not the
@@ -542,7 +542,12 @@ export class RfqService {
     productIdsOf: (quoteId: string) => readonly string[],
   ): Promise<Map<string, QuoteVat>> {
     return readQuoteVat(
-      { orders: this.deps.orders, products: this.deps.catalogProducts, productTaxRates: this.deps.productTaxRates },
+      {
+        orders: this.deps.orders,
+        products: this.deps.catalogProducts,
+        productTaxRates: this.deps.productTaxRates,
+        payerCountries: (paidByAnother) => this.deps.partyCandidates.payerCountries(paidByAnother),
+      },
       quotes,
       productIdsOf,
     );

@@ -698,6 +698,8 @@ export const withdrawalAvailabilitySchema = z.object({
   periodEndsAt: isoDateTimeSchema.nullable(),
   /** The last instant a withdrawal is accepted: the longer free-return window and the grace included. */
   availableUntil: isoDateTimeSchema.nullable(),
+  /** The IANA zone the period is counted in: the dates above, and the receipt, are shown in it. */
+  timeZone: z.string(),
   /** What the form starts with, from the account and the order. */
   prefill: z.object({ consumerName: z.string(), confirmationEmail: z.string(), orderNumber: z.string() }),
   refundDetails: refundDetailsAskedSchema,
@@ -1434,6 +1436,15 @@ export const settlementPrefillSchema = z.object({
       quantity: z.number().int().positive(),
       defaultRefundAmount: z.number().finite(),
       approvedRefundAmount: z.number().finite(),
+      /**
+       * Issue #921 — on an open return: the complaints of the same order line that
+       * were settled with money, at what each was approved for on it. The platform
+       * cannot tell whether the unit coming back is the one they compensated, so
+       * the operator decides whether to lower the amount. Absent when there is none.
+       */
+      earlierComplaints: z
+        .array(z.object({ returnCaseId: uuidSchema, reference: z.string(), amount: z.number().finite() }))
+        .optional(),
       /**
        * Issue #2787 — on an open return line, the kinds an amount withheld on it
        * may be declared as: `['fee', 'damages']`, or `['damages']` on a refused

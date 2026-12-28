@@ -191,6 +191,24 @@ describe('Columns field', () => {
     expect(written[0]).toMatchObject({ link: false });
   });
 
+  it('issue #3418 — a column prints further fields under its value: an entry from the picker', () => {
+    let written: Record<string, unknown>[] = [];
+    renderIn(
+      <Harness
+        initial={[column('c1', 'productName')] as Record<string, unknown>[]}
+        onValue={(v) => (written = v)}
+        render={(value, onChange) => <ColumnsField value={value} onChange={onChange} />}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Edit column Product' }));
+    const under = screen.getByRole('group', { name: 'Under the value' });
+    fireEvent.click(within(under).getByRole('button', { name: 'Add entry' }));
+    fireEvent.click(within(under).getByRole('button', { name: /Brand/ }));
+    expect(written[0]!['under']).toEqual([{ field: 'attributes.brand', label: '', visibleWhen: { op: 'has_value' } }]);
+    fireEvent.click(within(under).getByRole('button', { name: 'Remove entry Brand' }));
+    expect(written[0]!['under']).toEqual([]);
+  });
+
   it('refuses a 17th column with the reason as text, and keeps the last column', () => {
     renderIn(<ColumnsField value={Array.from({ length: 16 }, (_, i) => column(`c${i}`, 'productName'))} onChange={() => undefined} />);
     expect((screen.getByRole('button', { name: 'Add column' }) as HTMLButtonElement).disabled).toBe(true);
@@ -321,6 +339,19 @@ describe('the Grouping field — Document’s groups, By field, No grouping (159
 });
 
 describe('the canvas — as the PDF prints it', () => {
+  it('issue #3418 — draws the entries under a value in its own cell, only for a line that has them', () => {
+    renderIn(
+      <ItemsTableCanvas
+        columns={[
+          column('c1', 'row.number'),
+          column('c2', 'productName', { under: [{ field: 'lineNote', label: 'Note', visibleWhen: { op: 'has_value' } }] }),
+        ]}
+      />,
+    );
+    const cells = screen.getAllByRole('cell').map((cell) => cell.textContent);
+    expect(cells).toEqual(['1', 'BoltNote: Urgent', '2', 'Nut']);
+  });
+
   it('formats with the shared formatter and fades a column its rule hides on the sample', () => {
     renderIn(
       <ItemsTableCanvas

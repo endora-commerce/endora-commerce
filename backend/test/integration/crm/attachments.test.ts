@@ -205,6 +205,7 @@ describe('crm attachments', () => {
           // The number, not the title: whoever is deleting a file in the
           // library need not be somebody who may read the Opportunity.
           label: `Sales opportunity ${opportunity.number}`,
+          message: { key: 'assetReferences.opportunity', params: { number: opportunity.number } },
           // The asset the reference points at (feature 166, research R-6).
           assetId: file.id,
         },

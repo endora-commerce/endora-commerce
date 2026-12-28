@@ -914,6 +914,8 @@ export const account = defineMessages({
     'account.quoteRequest.totals.vat': 'VAT ({rate}%)',
     'account.quoteRequest.totals.vatMayChange':
       'VAT is shown for your organization. On the order it may change with the billing address or the payer.',
+    'account.quoteRequest.totals.vatOfPayer':
+      'VAT is shown for the payer. On the order it may change with the billing address.',
     'account.quoteRequest.totals.gross': 'Gross total',
     'account.quoteRequest.history': 'Change history',
     'account.quoteRequest.event.created': 'Request created',
@@ -1959,6 +1961,8 @@ export const account = defineMessages({
     'account.quoteRequest.totals.vat': 'VAT ({rate}%)',
     'account.quoteRequest.totals.vatMayChange':
       'VAT podano dla Twojej organizacji. W zamówieniu może się zmienić w zależności od adresu rozliczeniowego lub płatnika.',
+    'account.quoteRequest.totals.vatOfPayer':
+      'VAT podano dla płatnika. W zamówieniu może się zmienić w zależności od adresu rozliczeniowego.',
     'account.quoteRequest.totals.gross': 'Suma brutto',
     'account.quoteRequest.history': 'Historia zmian',
     'account.quoteRequest.event.created': 'Utworzono zapytanie',

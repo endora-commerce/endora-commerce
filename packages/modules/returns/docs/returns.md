@@ -661,9 +661,10 @@ from it only the files that no row of `return_case_attachments` still names.
   the complaint included, reach what the line was paid; from then on the
   case shows, and the settlement form offers, at most what is left of it, and
   the audit entry names the line the bound held (`ceilingBoundItemIds`). The platform cannot tell which unit came
-  back. Before settling a return, check the order's other cases for an earlier
-  complaint on the same line: if the defective unit the complaint compensated
-  is the one coming back, lower the amount by hand.
+  back, so the settlement form of a return names, under the product, each earlier
+  complaint that paid money back on the same line, with the amount and a link: if the
+  defective unit the complaint compensated is the one coming back, lower the
+  amount by hand.
 - **A consumer's withdrawal refunds the delivery and the payment surcharge**
   (Directive 2011/83/EU art. 13(1), Polish Consumer Rights Act art. 32 ust. 1).
   The case that brings back the last returned unit of a B2C order (the order's
@@ -1204,8 +1205,7 @@ Shipments off changes nothing about either window.
 In earlier releases the free-return window ended exactly `free_return_days × 24 h`
 after the order's last edit. It now ends up to a day later (up to three over a
 weekend), never earlier. The statutory period and the grace are computed by
-`domain/withdrawal-period.ts`; the withdrawal function that uses them arrives in
-a later release.
+`domain/withdrawal-period.ts`; *The withdrawal function* below uses them.
 
 ## Consumer withdrawal
 
@@ -1278,18 +1278,32 @@ settles it accordingly.
 ### The withdrawal function
 
 A consumer can withdraw from the contract on their own, without an operator
-(Directive 2011/83 art. 11a, inserted by Directive (EU) 2023/2673). The API is in
-place; the storefront page that uses it arrives in a later release.
+(Directive 2011/83 art. 11a, inserted by Directive (EU) 2023/2673).
 
 - **Who.** Only the account that placed the order, and only for an order placed
   while its Organization was personal. It stays theirs after the Organization has
   become a company or the account has moved to another Organization, and it needs
   no organization permission. It does not depend on the sales channel the request
-  comes from. Anybody else is answered `404`, as for an order that does not exist.
+  comes from. After such a move the account still opens, answers and cancels the
+  withdrawal it sent, although its list of returns does not name it. Anybody else
+  is answered `404`, as for an order that does not exist.
 - **Not in a support session.** An administrator signed in as the customer sees
   the page but can neither send the statement nor cancel it: `403
   RETURN_WITHDRAWAL_CUSTOMER_ONLY`. A return they file for the customer with the
   ordinary form is an ordinary return, without a statement.
+- **Where in the store.** The page of the order has a button *Withdraw from contract
+  here*, the order confirmation e-mail has the same one, and the footer leads to
+  `/withdraw`, where the customer chooses the order. A visitor who is not signed in
+  signs in first and comes back to the form. The footer's link is shown to customers
+  with a personal account, and to visitors while the shop lets people register
+  without a company. A CMS page with the address `/withdraw` is no longer shown:
+  give it another one.
+- **Three steps, without JavaScript.** The form (the whole order or some products,
+  the name, the e-mail address, and the account of the refund where it is needed),
+  a summary with the button *Confirm withdrawal*, and a receipt with the date and
+  time of the server. Nothing is sent before the confirmation. The labels are texts
+  of the storefront (`storefront/lib/i18n/messages/withdraw.ts`); the law names the
+  two of the buttons, so change them only to words that say the same.
 - **When.** From the moment the order is placed until the end of the period
   described above, also before the order is completed. `GET` answers `available`
   and, when it is `false`, a `reason`, with the dates, the lines that are left and

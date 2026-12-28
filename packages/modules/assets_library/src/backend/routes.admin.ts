@@ -148,6 +148,8 @@ export async function registerAssetsLibraryAdminRoutes(
 ): Promise<void> {
   const { service, folders, adapters, emFactory, requireAdmin, loadUploadPolicy } = deps;
   const requireVisibleAsset = createRequireVisibleAsset(deps.visibility);
+  /** The service answering this administrator: the records using an asset are named in their language. */
+  const serviceFor = async (req: FastifyRequest) => service.inLanguage(await req.responseLanguage());
 
   // — POST /assets (multipart upload) -----------------------------------------
   app.post(
@@ -237,6 +239,7 @@ export async function registerAssetsLibraryAdminRoutes(
       }
       let expectedContentVersion: string | undefined;
       let detail: Awaited<ReturnType<typeof service.replaceFromRoute>> | null = null;
+      const answering = await serviceFor(req);
       const parts = req.parts(await multipartOptionsNow(loadUploadPolicy))[Symbol.asyncIterator]();
       // The parts after the file, read once its bytes are staged and before the
       // swap commits: a guard field there arrived too late to guard anything and
@@ -269,7 +272,7 @@ export async function registerAssetsLibraryAdminRoutes(
         const part = next.value;
         if (part.type === 'file') {
           try {
-            detail = await service.replaceFromRoute({
+            detail = await answering.replaceFromRoute({
               assetId: req.params.id,
               filename: part.filename ?? 'unknown',
               declaredMime: part.mimetype ?? 'application/octet-stream',
@@ -308,7 +311,7 @@ export async function registerAssetsLibraryAdminRoutes(
     { preHandler: [requireAdmin('assets.write'), requireVisibleAsset] },
     async (req) => {
       const body = restorePreviousAssetVersionRequestSchema.parse(req.body);
-      const detail = await service.restorePreviousVersion({
+      const detail = await (await serviceFor(req)).restorePreviousVersion({
         assetId: req.params.id,
         expectedContentVersion: body.expectedContentVersion,
         expectedPreviousContentVersion: body.expectedPreviousContentVersion,
@@ -325,7 +328,7 @@ export async function registerAssetsLibraryAdminRoutes(
     { preHandler: [requireAdmin('assets.write'), requireVisibleAsset] },
     async (req) => {
       const body = setAssetPermalinkRequestSchema.parse(req.body);
-      const detail = await service.setPermalink(req.params.id, {
+      const detail = await (await serviceFor(req)).setPermalink(req.params.id, {
         permalink: body.permalink,
         ...(body.confirmReuse !== undefined ? { confirmReuse: body.confirmReuse } : {}),
       });
@@ -337,7 +340,7 @@ export async function registerAssetsLibraryAdminRoutes(
     '/api/v1/admin/assets/:id/permalink',
     { preHandler: [requireAdmin('assets.write'), requireVisibleAsset] },
     async (req) => {
-      const detail = await service.removePermalink(req.params.id);
+      const detail = await (await serviceFor(req)).removePermalink(req.params.id);
       return { data: detail };
     },
   );
@@ -368,7 +371,7 @@ export async function registerAssetsLibraryAdminRoutes(
     '/api/v1/admin/assets/:id',
     { preHandler: [requireAdmin('assets.read'), requireVisibleAsset] },
     async (req) => {
-      const detail = await service.getAsset(req.params.id);
+      const detail = await (await serviceFor(req)).getAsset(req.params.id);
       return { data: detail };
     },
   );
@@ -393,7 +396,7 @@ export async function registerAssetsLibraryAdminRoutes(
     '/api/v1/admin/assets/:id',
     { preHandler: [requireAdmin('assets.write'), requireVisibleAsset] },
     async (req) => {
-      const out = await service.softDelete(req.params.id);
+      const out = await (await serviceFor(req)).softDelete(req.params.id);
       return {
         data: {
           deletedAt: out.deletedAt.toISOString(),
@@ -408,7 +411,7 @@ export async function registerAssetsLibraryAdminRoutes(
     '/api/v1/admin/assets/:id/restore',
     { preHandler: [requireAdmin('assets.write'), requireVisibleAsset] },
     async (req) => {
-      const detail = await service.restore(req.params.id);
+      const detail = await (await serviceFor(req)).restore(req.params.id);
       return { data: detail };
     },
   );
@@ -419,7 +422,7 @@ export async function registerAssetsLibraryAdminRoutes(
     { preHandler: [requireAdmin('assets.write'), requireVisibleAsset] },
     async (req) => {
       const body = moveAssetRequestSchema.parse(req.body);
-      const detail = await service.move(req.params.id, body.folderId ?? null);
+      const detail = await (await serviceFor(req)).move(req.params.id, body.folderId ?? null);
       return { data: detail };
     },
   );
@@ -533,7 +536,7 @@ export async function registerAssetsLibraryAdminRoutes(
     { preHandler: [requireAdmin('assets.write'), requireVisibleAsset] },
     async (req) => {
       const patch = patchAssetRequestSchema.parse(req.body);
-      const detail = await service.patchAsset(req.params.id, {
+      const detail = await (await serviceFor(req)).patchAsset(req.params.id, {
         ...(patch.filename !== undefined ? { filename: patch.filename } : {}),
         ...(patch.label !== undefined ? { label: patch.label } : {}),
         ...(patch.mimeType !== undefined ? { mimeType: patch.mimeType } : {}),

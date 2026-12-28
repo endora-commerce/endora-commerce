@@ -866,6 +866,16 @@ export const manifest = defineModuleManifest({
           label: 'Link to withdraw from the contract (a consumer’s order only, empty otherwise)',
           sampleValue: 'https://shop.example.com/orders/…/withdraw',
         },
+        {
+          key: 'order.withdrawalUrlBelowItems',
+          label: 'The same link, for a button at the end (empty on an order of more than 100 lines)',
+          sampleValue: 'https://shop.example.com/orders/…/withdraw',
+        },
+        {
+          key: 'order.withdrawalUrlAboveItems',
+          label: 'The same link, for a button above the products (only on an order of more than 100 lines)',
+          sampleValue: ' ',
+        },
         { key: 'order.shippingLine', label: 'Delivery method line', sampleValue: 'Courier — 15.00 PLN' },
         { key: 'order.paymentLine', label: 'Payment method line', sampleValue: 'Card (+5.00 PLN)' },
         { key: 'order.discountsText', label: 'Applied discounts', sampleValue: '  none' },
@@ -883,6 +893,13 @@ export const manifest = defineModuleManifest({
         },
         { key: 'order.billingAddressText', label: 'Billing address', sampleValue: '  Acme Sp. z o.o.' },
         { key: 'order.items', label: 'Order line items (list)', sampleValue: '[{"name":"Widget A — Colour: Red","sku":"W-A-RED","productName":"Widget A","productSku":"W-A","variantLabel":"Colour: Red","quantity":2,"price":"120,00 PLN"},{"name":"Widget B","sku":"W-B","quantity":1,"price":"990,00 PLN"}]' },
+        // Issue #3670 — set only on a long order, which the two sample lines are not, so the samples
+        // read as empty; an absent sample would show as `{order.moreItemsText}`.
+        { key: 'order.firstItems', label: 'The lines a long order shows (list, empty for a shorter one)', sampleValue: '[]' },
+        { key: 'order.moreItemsCount', label: 'How many more lines a long order has', sampleValue: '0' },
+        { key: 'order.moreItemsText', label: 'Sentence that says how many more lines there are', sampleValue: ' ' },
+        { key: 'order.moreItemsLinkText', label: 'Text of the link to a long order', sampleValue: ' ' },
+        { key: 'order.moreItemsUrl', label: 'Link to a long order', sampleValue: ' ' },
       ],
     },
     {

@@ -1978,5 +1978,11 @@
   "bulkOperations.notification.email.footer": "Szczegóły znajdziesz na stronie Akcje masowe w panelu administracyjnym.",
   "bulkOperations.notification.unknownError": "nieznany błąd",
   "variantLabel.yes": "Tak",
-  "variantLabel.no": "Nie"
+  "variantLabel.no": "Nie",
+  "assetReferences.productGallery": "Produkt „{name}” — pozycja {position} w galerii",
+  "assetReferences.productAttachment": "Produkt „{name}” — załącznik „{attachment}”",
+  "assetReferences.productDownload": "Produkt „{name}” — plik do pobrania",
+  "assetReferences.productContent": "Produkt „{name}” — treść „{attribute}”",
+  "assetReferences.categoryMainImage": "Kategoria „{name}” — obraz główny",
+  "assetReferences.categoryContent": "Kategoria „{name}” — treść strony"
 }

@@ -69,6 +69,7 @@ export function opportunityAttachmentReferenceDescriptor(
         kind: 'crm_opportunity_attachment',
         entityId: row.id,
         label: `Sales opportunity ${row.number}`,
+        message: { key: 'assetReferences.opportunity', params: { number: row.number } },
       }));
     },
     readerRestriction: opportunityAttachmentReaderRestriction(emFactory, restriction),

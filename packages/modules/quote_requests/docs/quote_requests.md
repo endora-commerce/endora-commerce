@@ -940,12 +940,15 @@ item count and the net.
 
 **Which VAT rate.** A quote stores net prices and no VAT rate. Until it becomes
 an order, each line shows the rate an order placed now would be charged for its
-product, from the organization's VAT status and registered country and the tax
-rules, which can differ between product types. A line added while editing has a
+product by the tax rules, which can differ between product types. The VAT status and the country are
+those of the payer the quote shows: its VAT status, and the country of the address the quote prints
+for it, else its registered country. Where the buyer pays, or the quote shows no payer, they are the
+buyer's VAT status and registered country. A customer's request shows no payer before the first
+response, so until then its VAT is the buyer's, for the administrator too. A line added while editing has a
 rate once the change is saved; until then its section shows the net only. Once it became an order, it shows
 the rates stored on that order's lines, also when the VAT status or a tax rule
 changes later: in the buyer's and the administrator's detail and list replies
-and in the PDF. The order's own VAT follows its payer and billing address,
+and in the PDF. The order's own VAT follows the billing address chosen at the checkout, and its payer,
 which the customer page, the admin detail and the built-in PDF layout say under
 the totals. Where the lines have several rates, the detail prints a VAT
 row per rate. When the whole order has one rate, that rate is also shown for a
@@ -1687,10 +1690,11 @@ total gross.
   Print it as a column, or tick *Print as a link* on the product name column
   to make each name a link to its page (off by default).
 
-The built-in layout prints position, product, SKU, quantity, packaging unit,
-list price and discount % (both only when a line is discounted), price after
-discount, VAT rate, net and gross, the line note under its line, and the
-totals, in English and Polish.
+The built-in layout prints position, product, quantity, list price and
+discount % (both only when a line is discounted), price after discount, VAT
+rate, net and gross, the line note under its line, and the totals, in English
+and Polish. The variant, the SKU and the packaging unit stand under the
+product's name, each when the line has it, so a long name keeps its room.
 
 **Groups on the PDF.** A grouped quote prints each group that holds a line as
 a heading row — its name and item count — then its lines, then a subtotal row
