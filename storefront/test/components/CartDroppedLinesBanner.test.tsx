@@ -17,6 +17,8 @@ const STRINGS = {
   reasonOutOfStock: 'out of stock',
   reasonNoPriceInCustomerList: 'no price available',
   reasonCompositeProduct: 'it is a set',
+  reasonVariantRequired: 'choose a variant',
+  reasonVariantUnavailable: 'the variant is gone',
   reasonRemovedByConversion: 'skipped during conversion',
   reasonBelowMinimum: (minimum: number | undefined) => `below the minimum (${String(minimum)})`,
 };

@@ -46,6 +46,8 @@
   "dropped.out_of_stock": "Pominięto — produkt jest niedostępny w magazynie.",
   "dropped.no_price_in_customer_list": "Pominięto — brak ceny dla Twojego konta.",
   "dropped.composite_product": "Pominięto — to zestaw. Dodaj go ze strony produktu.",
+  "dropped.variant_required": "Pominięto, bo nie wybrano wariantu. Wybierz go na stronie produktu.",
+  "dropped.variant_unavailable": "Pominięto, bo ten wariant nie jest już dostępny. Wybierz inny na stronie produktu.",
   "dropped.removed_by_conversion": "Pominięto podczas konwersji.",
   "dropped.banner.heading": "Niektóre pozycje zostały pominięte",
   "dropped.banner.intro": "Następujące produkty nie zostały dodane, ponieważ:",

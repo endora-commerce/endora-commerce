@@ -98,6 +98,13 @@ export const ERROR_CODES = {
   PACKAGING_UNIT_BELOW_MINIMUM_QUANTITY: 'PACKAGING_UNIT_BELOW_MINIMUM_QUANTITY',
   PACKAGING_UNIT_MISMATCH: 'PACKAGING_UNIT_MISMATCH',
 
+  // Issue #3558 — the variant a line names (owned by `catalog`, raised by the modules that accept
+  // lines: carts, orders, shopping_lists, quote_requests). `details.sku` is the product's.
+  /** The product is sold in variants and the line names none. */
+  PRODUCT_VARIANT_REQUIRED: 'PRODUCT_VARIANT_REQUIRED',
+  /** The variant was deleted, or belongs to another product. */
+  PRODUCT_VARIANT_NOT_FOUND: 'PRODUCT_VARIANT_NOT_FOUND',
+
   // Catalog 160 — a product or variant write names an old price field; prices
   // are set in price books (owned by `catalog`, raised by its admin writes and
   // by the products import of `import_export`)
@@ -341,6 +348,16 @@ export const ERROR_CODES = {
    */
   QUICK_ORDER_IMPORT_TOO_LARGE: 'QUICK_ORDER_IMPORT_TOO_LARGE',
   QUOTE_INCOMPLETE: 'QUOTE_INCOMPLETE',
+  /**
+   * Issue #3558 — a line of the quote names no variant of a product sold in variants, or one that
+   * was deleted. The operator's refusal (share, approve, prepare the
+   * customer's basket); `details.lines` names the lines.
+   */
+  QUOTE_LINE_VARIANT_MISSING: 'QUOTE_LINE_VARIANT_MISSING',
+  /** The line names a variant its product has; another one is a new negotiation (`modify`). */
+  QUOTE_LINE_HAS_VARIANT: 'QUOTE_LINE_HAS_VARIANT',
+  /** The buyer's side of `QUOTE_LINE_VARIANT_MISSING`: the seller completes the quote, then it can be ordered. */
+  QUOTE_AWAITING_SELLER: 'QUOTE_AWAITING_SELLER',
   QUOTE_VALIDITY_ENDED: 'QUOTE_VALIDITY_ENDED',
   /**
    * 422 — an order placed from a quote is paid by the payer the quote names

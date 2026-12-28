@@ -284,6 +284,37 @@ describe('carts — an approved cart is approved no longer when its contents cha
     expect((await stored(cartId)).status).toBe('active');
   }
 
+  it.each([
+    ['one product', '/api/v1/cart/items', { productId: SEED_PRODUCT_102_ID, quantity: 2 }],
+    [
+      'a set',
+      '/api/v1/cart/items/batch',
+      { lines: [{ productId: SEED_PRODUCT_102_ID, quantity: 2 }, { productId: SEED_PRODUCT_101_ID, quantity: 1 }] },
+    ],
+  ])('an approved cart must be sent for approval again when %s is added, once, and the answer says why', async (_, url, payload) => {
+    const cartId = await approvedBasket();
+    const add = await call(MEMBER, 'POST', url, payload);
+    expect(add.statusCode, add.body).toBe(200);
+    expect((add.json() as { data: unknown }).data).toMatchObject({
+      approvalStatus: 'not_required',
+      primaryCta: 'submit_for_approval',
+      approvalReturn: { cause: 'cart_changed' },
+    });
+    expect(await stored(cartId)).toMatchObject({ status: 'active', approval_status: 'not_required', lines: 2 });
+    expect(await resubmissions(cartId)).toEqual([{ from_state: 'approved', to_state: 'not_required' }]);
+    await expectRefusedAsNotApproved(cartId);
+  });
+
+  it('a set that is refused leaves the approval as it is', async () => {
+    const cartId = await approvedBasket();
+    const add = await call(MEMBER, 'POST', '/api/v1/cart/items/batch', {
+      lines: [{ productId: SEED_PRODUCT_102_ID, quantity: 2 }, { productId: randomUUID(), quantity: 1 }],
+    });
+    expect(add.statusCode, add.body).toBe(404);
+    expect(await stored(cartId)).toMatchObject({ approval_status: 'approved', lines: 1 });
+    expect(await resubmissions(cartId)).toEqual([]);
+  });
+
   it('an approved cart must be sent for approval again when a reorder replaces its lines', async () => {
     const cartId = await approvedBasket();
     await cartWritePortOf(h).replaceItemsForCustomer(basketCtx(), [

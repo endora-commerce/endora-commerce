@@ -2778,6 +2778,39 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'its base quote when there is nothing to choose: no base, or a closed one. The noun is the ' +
       'base-document link, `quote_requests`\' own column, and the one raise site is its choice Command.',
   },
+  QUOTE_LINE_VARIANT_MISSING: {
+    to: 'quote_requests',
+    reason:
+      'Minted by issue #3558 for an operator who shares, approves or prepares the order of a quote with ' +
+      'a line that names no variant of a product sold in variants. The noun is the quote line, and the ' +
+      'raise sites are this module\'s own.',
+  },
+  QUOTE_LINE_HAS_VARIANT: {
+    to: 'quote_requests',
+    reason:
+      'Minted by issue #3558 for the Command that completes a quote line without a variant, asked about ' +
+      'a line that has one. The noun is the quote line.',
+  },
+  QUOTE_AWAITING_SELLER: {
+    to: 'quote_requests',
+    reason:
+      'Minted by issue #3558 for the buyer\'s side of `QUOTE_LINE_VARIANT_MISSING`: only the seller can ' +
+      'complete the quote. `orders` raises it too, on a placement of a line the quote priced; the noun ' +
+      'is the quote.',
+  },
+  PRODUCT_VARIANT_REQUIRED: {
+    to: 'catalog',
+    reason:
+      'Minted by issue #3558 for a line that orders a product sold in variants without naming one. The ' +
+      'noun is the product; carts, orders, quotes, quick order and shopping lists raise it through the ' +
+      'one rule in `line-variants.ts` of the contracts.',
+  },
+  PRODUCT_VARIANT_NOT_FOUND: {
+    to: 'catalog',
+    reason:
+      'Minted by issue #3558 for a line that names a variant its product does not have, or one that was ' +
+      'deleted. The noun is the variant; raised through the same rule as `PRODUCT_VARIANT_REQUIRED`.',
+  },
   ONE_CLICK_UNAVAILABLE: {
     to: 'quick_order',
     reason:

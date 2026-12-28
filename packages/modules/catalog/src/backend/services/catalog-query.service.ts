@@ -467,6 +467,9 @@ export const PRICE_RANGE_WALK_CURSOR_PURPOSE = 'catalog.listing.price-range-walk
  * the seal (issue #497): a link held across the upgrade shows its first page
  * again, once, rather than an error.
  */
+/** Issue #3558 — a set's member that is sold in variants names them (`productDetailSchema`). */
+type SetMemberVariants = Pick<NonNullable<ProductDetail['groupedItems']>[number]['product'], 'variants' | 'priceVariesByVariant'>;
+
 type PriceListingCursor =
   | { stream: 'priced'; amount: string; productId: string; gross?: string | undefined }
   | { stream: 'tail'; createdAt: string; id: string }
@@ -2915,7 +2918,7 @@ export class CatalogQueryService {
         primaryAssetUrl: string | null;
         price: { amount: number; currency: string } | null;
         vatRate?: number | null;
-      }
+      } & SetMemberVariants
     >
   > {
     const result = new Map<string, {
@@ -2926,7 +2929,7 @@ export class CatalogQueryService {
       primaryAssetUrl: string | null;
       price: { amount: number; currency: string } | null;
       vatRate?: number | null;
-    }>();
+    } & SetMemberVariants>();
     if (ids.length === 0) return result;
     // Feature 163 — a child or option off at (C, L), outside its window or
     // outside the audience is not offered through its parent (edge case
@@ -2953,6 +2956,12 @@ export class CatalogQueryService {
     // Feature 163 (R28) — a child's link is its effective key at (C, L).
     const effectiveKeys = await this.#effectiveKeysAt(em, products, ctx);
     const vatRateOf = await vatRateFieldFor(ctx.vatRates, products);
+    // Issue #3558 — a member sold in variants is bought as one of them, chosen on the set's page.
+    const configurable = products.filter((p) => p.type === 'configurable').map((p) => p.id);
+    const variants =
+      configurable.length > 0
+        ? await em.find(ProductVariant, { parentProductId: { $in: configurable }, deletedAt: null }, { orderBy: { sku: 'asc' } })
+        : [];
     for (const p of products) {
       const price = this.#summaryPrice(resolvedPrices, p.id);
       result.set(p.id, {
@@ -2968,6 +2977,14 @@ export class CatalogQueryService {
         primaryAssetUrl: assetUrlByProduct.get(p.id) ?? null,
         price,
         ...vatRateOf(p),
+        ...(p.type === 'configurable'
+          ? {
+              variants: variants
+                .filter((variant) => variant.parentProductId === p.id)
+                .map(({ id, sku, variantAttributeValues }) => ({ id, sku, variantAttributeValues })),
+              ...(this.#summaryPriceBookFields(resolvedPrices, p.id).priceVariesByVariant ? { priceVariesByVariant: true } : {}),
+            }
+          : {}),
       });
     }
     return result;
