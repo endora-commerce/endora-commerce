@@ -13,9 +13,9 @@ import type { CustomerAccount } from '../entities/customer-account.entity.js';
  * A move between Organizations is recorded as `changedFields:
  * ['organizationId', …]`.
  *
- * No history reads an account's values back out of the audit log — the
- * recent-activity feed takes no label from a customer-account entry — so the
- * values are kept nowhere else: the account row holds the current ones.
+ * The values of a name and a custom field are in this module's value store
+ * (`customer-account-value-store.ts`, issue #3627), which the entry points at by
+ * `valueChangeId`; the history on the customer page reads them from there.
  */
 
 /**
@@ -31,6 +31,8 @@ export const CUSTOMER_ACCOUNT_AUDIT_KEYS: ReadonlySet<string> = new Set([
   // What changed, by name.
   'changedFields',
   'changedCustomFields',
+  // The row of this module's value store with the values of that change (issue #3627).
+  'valueChangeId',
   // The account's organization role, by id; whether the address was confirmed.
   'organizationRoleId',
   'emailVerified',

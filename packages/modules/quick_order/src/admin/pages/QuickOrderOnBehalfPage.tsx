@@ -30,6 +30,8 @@ const LABELLED_REFUSALS: ReadonlySet<string> = new Set([
   'CART_PRODUCT_QUOTE_ONLY',
   'CART_PRODUCT_UNPRICED',
   'CART_PRODUCT_COMPOSITE',
+  'PRODUCT_VARIANT_REQUIRED',
+  'PRODUCT_VARIANT_NOT_FOUND',
   'CART_LINE_CAP_EXCEEDED',
   'LINE_QUANTITY_EXCEEDED',
 ]);
@@ -53,9 +55,10 @@ export function buildRejectionLabel(line: QuickOrderBuildReportLine, t: Translat
     return t('onBehalf.build.rejectedLine', {
       sku,
       quantity: line.quantity,
+      // Issue #2143 — a code this page has no words for is worded by the build.
       reason: LABELLED_REFUSALS.has(line.code)
         ? t(`onBehalf.build.refused.${line.code}`)
-        : t('onBehalf.build.refusedGeneric'),
+        : (line.message ?? t('onBehalf.build.refusedGeneric')),
     });
   }
   const key =

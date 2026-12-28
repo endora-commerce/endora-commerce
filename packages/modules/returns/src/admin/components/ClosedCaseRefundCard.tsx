@@ -17,6 +17,7 @@ import { useTranslation, useTranslationContext } from '@endora-commerce/admin-ki
 import type { ClosedCaseRefund } from '@endora-commerce/contracts';
 import { returnsClient } from '../api/returns-client.js';
 import { NO_REFUND_MADE, OtherPaymentsReported, RefundMadeFields, completeRefundMade } from './RefundStatements.js';
+import { useFocusOnceRendered } from './useFocusOnceRendered.js';
 
 /**
  * On a case that has ended: a refund a gateway was asked for and nothing
@@ -191,6 +192,7 @@ export function StatementForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const errorRef = useRef<HTMLDivElement>(null);
+  const focusOnceRendered = useFocusOnceRendered();
   const confirmsReported = outcome === 'not_made' && refund.reported > 0;
   const reportedSeen = seen === refund.reported;
 
@@ -216,10 +218,10 @@ export function StatementForm({
       const refusal = err instanceof ApiError ? err.envelope.error : null;
       const unseen = (refusal?.details as { code?: string } | undefined)?.code === 'partly_reported';
       const message = refusal?.message ?? t('returns.detail.actionFailed');
+      // The button that was pressed lost the focus while it was busy.
+      focusOnceRendered(() => errorRef.current);
       setError(unseen ? tr('detail.closedRefund.reportedChanged') : message);
       setBusy(false);
-      // The button that was pressed lost the focus while it was busy.
-      requestAnimationFrame(() => errorRef.current?.focus());
       await returnsClient.closedCaseRefund(caseId).then((next) => onReread(next, message), () => undefined);
     }
   };

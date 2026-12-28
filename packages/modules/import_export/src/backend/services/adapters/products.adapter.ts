@@ -242,8 +242,8 @@ export function productsAdapter(ports: ImportExportPorts, adapterOptions: Produc
     // it, so importing the file unchanged changes nothing (FR-114, FR-118).
     //
     // Spec 216 (`contracts/products-csv-seo.md` §6; coordinator ruling 2026-12-23) — the SEO columns
-    // are asked for: `?columns=catalog` (the default) is today's file, byte for byte; `all` adds the
-    // SEO columns, `seo` is `sku` and them only, and both start with a UTF-8 byte order mark. The
+    // are asked for: `?columns=catalog` (the default) has none; `all` adds them, `seo` is `sku` and
+    // them only. The
     // Global SEO columns come after the fixed columns (an empty cell where the product holds no
     // Global value: Global has nothing to inherit and the import refuses `INHERIT` there), the scoped
     // ones after `catalog`'s. A file the SEO columns take past 500 columns is refused with the
@@ -285,7 +285,6 @@ export function productsAdapter(ports: ImportExportPorts, adapterOptions: Produc
         );
       }
       return {
-        ...(want === 'catalog' ? {} : { byteOrderMark: true as const }),
         header: [...fixed, ...globalSeo, ...catalogColumns.map((c) => c.key), ...scopedSeo],
         rows: products.map((p) => {
           const values = scoped.values[p.id] ?? {};

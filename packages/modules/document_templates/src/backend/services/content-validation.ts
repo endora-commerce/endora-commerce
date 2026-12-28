@@ -1,8 +1,10 @@
 import {
+  DOCUMENT_PAGE_NUMBER_RANGES,
   DOCUMENT_TEMPLATE_LIMITS,
   ERROR_CODES,
   ITEMS_TABLE_BLOCK_NAME,
   ITEMS_TABLE_LIMITS,
+  ITEMS_TABLE_NUMBER_RANGES,
   UUID_SHAPE_PATTERN,
   itemsTablePropsSchema,
   documentContentByteSize,
@@ -35,9 +37,24 @@ export interface PaletteFacts {
 /** Which named limit a too-long list of the Line items table broke. */
 const ITEMS_TABLE_LIST_LIMITS: Readonly<Record<string, { limit: string; max: number }>> = {
   columns: { limit: 'maxColumns', max: ITEMS_TABLE_LIMITS.maxColumns },
+  'columns.under': { limit: 'maxDetailEntries', max: ITEMS_TABLE_LIMITS.maxDetailEntries },
   'detailRow.entries': { limit: 'maxDetailEntries', max: ITEMS_TABLE_LIMITS.maxDetailEntries },
   totals: { limit: 'maxTotals', max: ITEMS_TABLE_LIMITS.maxTotals },
 };
+
+/**
+ * Issue #3240 — the field and the values it takes, when a number was outside them, so the refusal can
+ * say both. `path` is the setting's own name; empty for any other refusal.
+ */
+function outOfRange(
+  issue: { readonly code?: string | undefined } | undefined,
+  path: string,
+  ranges: Readonly<Record<string, { readonly min: number; readonly max: number }>>,
+): Record<string, unknown> {
+  if (issue?.code !== 'too_big' && issue?.code !== 'too_small') return {};
+  const range = Object.hasOwn(ranges, path) ? ranges[path] : undefined;
+  return range === undefined ? {} : { code: 'value_out_of_range', field: path, ...range };
+}
 
 /**
  * Feature 153 (FR-043) — a Line items table's settings, refused with the path
@@ -50,11 +67,12 @@ function validateItemsTable(index: number, props: Readonly<Record<string, unknow
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
     const path = issue?.path.join('.') ?? '';
-    const limit = issue?.code === 'too_big' ? ITEMS_TABLE_LIST_LIMITS[path] : undefined;
+    const limit = issue?.code === 'too_big' ? ITEMS_TABLE_LIST_LIMITS[path.replace(/^columns\.\d+\./, 'columns.')] : undefined;
     throw invalid(issue?.message ?? 'The table settings are not valid.', {
       path: `content.${index}.props${path ? `.${path}` : ''}`,
       blockName: ITEMS_TABLE_BLOCK_NAME,
       ...(limit ?? {}),
+      ...outOfRange(issue, path, ITEMS_TABLE_NUMBER_RANGES),
     });
   }
   const declared = facts.collections ?? [];
@@ -119,8 +137,10 @@ export function validateTree(tree: unknown, facts: PaletteFacts): DocumentTempla
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
     const params = (issue as { params?: { limit?: string } } | undefined)?.params;
+    const path = issue?.path.join('.') ?? '';
     throw invalid(issue?.message ?? 'The layout is not valid.', {
-      path: issue?.path.join('.') ?? '',
+      path,
+      ...outOfRange(issue, path.replace(/^root\.props\./, ''), path.startsWith('root.props.') ? DOCUMENT_PAGE_NUMBER_RANGES : {}),
       ...(params?.limit ? { limit: params.limit } : {}),
       ...(issue?.code === 'too_big' && issue.path.join('.') === 'content'
         ? { limit: 'maxNodesPerLanguage', max: DOCUMENT_TEMPLATE_LIMITS.maxNodesPerLanguage }

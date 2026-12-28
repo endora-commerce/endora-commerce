@@ -210,6 +210,7 @@ const FULL: QuoteRequestHistory = {
     entry('parties_filled', REP),
     // `specs/219-quote-base-document/` T012 — the projected derivation and the closure.
     entry('derived_quote_created', REP),
+    entry('variant_completed', REP, { note: 'Shirt' }),
     entry('superseded', REP),
     // Feature 153 (owner answer Q4) — the quote PDF e-mailed.
     entry('pdf_sent', REP, {

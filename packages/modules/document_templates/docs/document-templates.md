@@ -79,8 +79,10 @@ shows it in the browser's own viewer.
 
 **Page settings** (the root of the tree) set the page size (A4 or Letter),
 orientation (automatic — landscape from three compared products — portrait or
-landscape), margins, base font size, an optional repeating header and footer
-text, and page numbers.
+landscape), margins (0 to 144 pt each), base font size (6 to 18), an optional
+repeating header and footer text, and page numbers. The editor shows the values a
+number may take beside its name; a save with any other value is refused and the
+message names the field and those values.
 
 **Merge fields** are placeholders typed into a text, such as `{{date}}` or
 `{{customerName}}`, replaced when the PDF is produced. The editor lists the
@@ -138,6 +140,12 @@ that declares lines — the quote request in this release.
   (for a quote: the product name and the product page URL). Ticked, each
   line's value is printed as a link to that line's page; a line without one
   prints plain text. Off by default, so existing templates print unchanged.
+- **Under the value** — up to 8 further fields printed in the same cell, below
+  the column's value and in smaller type, as "label: value" on one line. Use it
+  for short facts about the line (for a quote: the variant, the SKU, the
+  packaging unit) instead of a column each, so a long name keeps its room. An
+  entry is printed *Only if it has a value* by default. It never parts from the
+  value at a page break, as a detail row can. Empty by default.
 - Fields marked **Internal** — for a quote: list price and the discounts —
   are values customers do not otherwise see. They may be printed; the badge is
   the warning.

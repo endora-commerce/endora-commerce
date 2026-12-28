@@ -107,6 +107,7 @@ import { activeRfqTab } from '../lib/rfq-detail-tabs.js';
 import { QuoteRequestPdfDialog, type QuoteRequestPdfMode } from '../components/QuoteRequestPdfDialog.js';
 import { baseQuoteShareSentence, shareConfirmMessage, shareCustomerName } from '../share-confirm.js';
 import { BaseQuotePanel, type BaseQuoteChainFields } from '../components/BaseQuotePanel.js';
+import { LineVariantDialog } from '../components/LineVariantDialog.js';
 
 /**
  * Admin Quote Request detail (feature 008 / T043). Restructured to mirror the
@@ -141,6 +142,8 @@ interface AdminRfqItem {
   productSlug: string | null;
   variantId?: string | null;
   variantLabel: string | null;
+  /** Issue #3558 — the line names no variant that can be ordered; `false` on a closed quote. */
+  needsVariant?: boolean;
   quantity: number;
   desiredUnitPrice: number | null;
   agreedUnitPrice: number | null;
@@ -334,6 +337,8 @@ export function RfqDetail(): ReactNode {
   const [error, setError] = useState<string | null>(null);
   /** Bumped to move the focus to the page alert once it shows (`specs/219-quote-base-document/`). */
   const [focusAlert, setFocusAlert] = useState(0);
+  /** Issue #3558 — the line whose variant is being set. */
+  const [variantLine, setVariantLine] = useState<{ id: string; productName: string } | null>(null);
   const pageAlertRef = useRef<HTMLDivElement | null>(null);
   const titleRef = useRef<HTMLSpanElement | null>(null);
   useEffect(() => {
@@ -798,6 +803,7 @@ export function RfqDetail(): ReactNode {
   //
   // While the Modify draft is unsaved, Approve, Convert and the PDF would act on
   // the stored revision, not on what the operator sees: they wait, and say why.
+  const variantsMissing = rfq.items.filter((line) => line.needsVariant === true).length;
   const draftBlocked = draftOpen
     ? { 'aria-describedby': DRAFT_NOTE_ID, title: t('rfq.detail.modify.unsaved.blocked') }
     : {};
@@ -833,6 +839,11 @@ export function RfqDetail(): ReactNode {
   // `head_office_contact_basket`. As on the storefront, the step is not offered;
   // the parties card is where the contact is handed over to a branch account.
   // An older reply without parties keeps the step.
+  // Issue #3309 — whose VAT the totals show: `payerShown` of the backend's `quote-vat.ts`.
+  const vatIsPayers =
+    rfq.parties?.payer != null &&
+    rfq.parties.payer.organizationId !== rfq.parties.branch.organizationId &&
+    (unshared || rfq.parties.payerFixedAt !== null);
   const contactTakesBasket = rfq.parties === undefined || rfq.parties.contact.role === 'branch';
   if (canHandle && rfq.status === 'Approved' && contactTakesBasket) {
     primaryAction = (
@@ -1042,7 +1053,8 @@ export function RfqDetail(): ReactNode {
               })}
             </p>
             {/* The editable remedy is a step under Modify, which a read-only role does not have. */}
-            {validityReDatable && !canHandle ? null : (
+            {/* Issue #3558 — a missing variant offers a date of its own: the notice below says so. */}
+            {(validityReDatable && !canHandle) || (!validityReDatable && variantsMissing > 0) ? null : (
               <p className="mt-1">
                 {validityReDatable
                   ? t('rfq.detail.validity.lapsed.remedyEditable')
@@ -1079,6 +1091,23 @@ export function RfqDetail(): ReactNode {
             <Button variant="outline" size="sm" className="mt-3 bg-card" onClick={(): void => setTab('modify')}>
               {t('rfq.detail.modify.unsaved.open')}
             </Button>
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
+      {/* Issue #3558 — what the quote waits for, in every tab; the control stands beside each line. */}
+      {variantsMissing > 0 ? (
+        <Alert variant="warning" className="mb-4">
+          <AlertTriangle className="size-4" aria-hidden="true" />
+          <AlertDescription>
+            <p>{tPdf('lineVariant.notice', { count: variantsMissing })}</p>
+            {validity.kind === 'none' ? null : (
+              <p className="mt-1">
+                {tPdf(validity.kind === 'lapsed' ? 'lineVariant.validityEnded' : 'lineVariant.validUntil', {
+                  date: formatDateTime(validity.expiresAt, language),
+                })}
+              </p>
+            )}
           </AlertDescription>
         </Alert>
       ) : null}
@@ -1288,6 +1317,25 @@ export function RfqDetail(): ReactNode {
                             <TableCell>
                               <strong>{it.productName}</strong>
                               {it.variantLabel ? <small> ({it.variantLabel})</small> : null}
+                              {it.needsVariant ? (
+                                <div className="mt-1 flex flex-wrap items-center gap-2">
+                                  <Badge variant="warning">
+                                    <AlertTriangle className="size-3" aria-hidden="true" /> {tPdf('lineVariant.missing')}
+                                  </Badge>
+                                  {canHandle ? (
+                                    <Button
+                                      variant="outline"
+                                      size="sm"
+                                      disabled={busy || draftOpen}
+                                      aria-label={tPdf('lineVariant.setFor', { product: it.productName })}
+                                      aria-describedby={draftOpen ? DRAFT_NOTE_ID : undefined}
+                                      onClick={(): void => setVariantLine({ id: it.id, productName: it.productName })}
+                                    >
+                                      {tPdf('lineVariant.set')}
+                                    </Button>
+                                  ) : null}
+                                </div>
+                              ) : null}
                               {showsNoFixedPrice(it.noFixedPrice === true, it.agreedUnitPrice) ? (
                                 <div className="mt-1">
                                   <NoFixedPriceMarker />
@@ -1388,9 +1436,9 @@ export function RfqDetail(): ReactNode {
                       </tfoot>
                     ) : null}
                   </Table>
-                  {/* Issue #3309 — the order's own VAT once it is one; until then it follows who pays and where. */}
+                  {/* Issue #3309 — the order's own VAT once it is one; until then that of the payer the quote shows, else the buyer's. */}
                   {vatRows.length > 0 && rfq.status !== 'Completed' ? (
-                    <p className="mt-2 text-sm text-muted-foreground">{tPdf('detail.vatMayChange')}</p>
+                    <p className="mt-2 text-sm text-muted-foreground">{tPdf(vatIsPayers ? 'detail.vatOfPayer' : 'detail.vatMayChange')}</p>
                   ) : null}
                 </Section>
                 {/* Feature 055 — operator-defined custom fields for this quote request. */}
@@ -1467,6 +1515,21 @@ export function RfqDetail(): ReactNode {
           busy={busy}
           error={error}
           unshared={unshared}
+        />
+      ) : null}
+      {variantLine !== null ? (
+        <LineVariantDialog
+          quoteRequestId={rfq.id}
+          version={rfq.version}
+          expiresAt={rfq.expiresAt ?? null}
+          line={variantLine}
+          onClose={(): void => setVariantLine(null)}
+          onSaved={(): void => {
+            setVariantLine(null);
+            actionStatus.show(tPdf('lineVariant.success'));
+            setHistoryNonce((n) => n + 1);
+            void refresh();
+          }}
         />
       ) : null}
       {confirmDialog}

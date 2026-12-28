@@ -14,6 +14,7 @@ import type {
   FeedRunStatus,
   FeedRunTrigger,
   FeedPricePresentation,
+  ProductFeedWaitingChange,
   ProductSelectionRule,
   SalesChannelDetail,
   SalesChannelListResponse,
@@ -146,6 +147,9 @@ export interface ProductFeedDto {
   selectionRule: ProductSelectionRule;
   schedule: { cron: string; timezone: string } | null;
   enabled: boolean;
+  /** Issue #439 — generate before the schedule when a product starts or stops being sellable. */
+  earlyRunOnChange: boolean;
+  waitingChange: ProductFeedWaitingChange | null;
   token: FeedTokenView;
   lastRun: FeedRunSummary | null;
   nextRunAt: string | null;
@@ -270,6 +274,7 @@ export interface CreateFeedBody {
 export interface UpdateFeedBody {
   name?: string;
   enabled?: boolean;
+  earlyRunOnChange?: boolean;
   pricePresentation?: FeedPricePresentation;
   taxCountry?: string | null;
   priceListId?: string | null;

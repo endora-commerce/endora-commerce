@@ -165,6 +165,7 @@ import {
   availableOnly,
   quoteBoundProductIds,
 } from './placement-minimums.js';
+import { refuseLinesWithoutVariant } from './placement-variants.js';
 import { returnableAtPurchase } from './returnable-at-purchase.js';
 import { discountedDelivery, orderAmountRows, orderSummaryNumbers, orderTotalsMoney } from './order-money.js';
 import { apiKeyPlacementAuditState, placeAuditState, placeOnBehalfAuditState } from './order-audit-state.js';
@@ -232,7 +233,12 @@ import {
   type OrganizationMethodChoice,
 } from './organization-method-allow-list-gate.js';
 import { loadArrangedOrderLines } from './order-line-order.js';
-import type { OrdersTranslate } from '../orders-prose.js';
+import type { OrdersTranslate, OrdersTranslatePlural } from '../orders-prose.js';
+import {
+  orderLinesLeftOut,
+  resolveOrderMoreLines,
+  type OrderMoreLines,
+} from '../email-templates/order-more-lines.js';
 
 
 export interface OrderEvents extends Record<string, EventBase> {
@@ -767,6 +773,10 @@ export class OrderService {
   private readonly translate: OrdersTranslate | undefined;
   /** The `core` bundle, for the order e-mail's totals and address labels (issue #2457). */
   private readonly translateCore: OrdersTranslate | undefined;
+  private readonly translatePlural: OrdersTranslatePlural | undefined;
+  private readonly orderPageUrl:
+    | ((orderId: string, channelId: string | null, language: string) => Promise<string | null>)
+    | undefined;
   private readonly displayModes: ProductDisplayModePort | undefined;
 
   constructor(
@@ -842,6 +852,10 @@ export class OrderService {
        * (issue #2457). Absent, `email-components`' English or Polish.
        */
       translateCore?: OrdersTranslate;
+      /** This module's bundle by count, for the sentence under the first lines of a long order (issue #3670). */
+      translatePlural?: OrdersTranslatePlural;
+      /** The order's page in the shop it was placed in. Absent, the e-mail has no link to it (issue #3670). */
+      orderPageUrl?: (orderId: string, channelId: string | null, language: string) => Promise<string | null>;
       /**
        * `price_lists`' display mode, by which the order e-mail shows net or gross
        * rows (issue #904). Absent, net.
@@ -885,6 +899,8 @@ export class OrderService {
     this.creditAvailability = paymentDeps?.creditAvailability;
     this.translate = paymentDeps?.translate;
     this.translateCore = paymentDeps?.translateCore;
+    this.translatePlural = paymentDeps?.translatePlural;
+    this.orderPageUrl = paymentDeps?.orderPageUrl;
     this.displayModes = paymentDeps?.displayModes;
     this.log = paymentDeps?.log;
     this.resolveMinOrderValue = paymentDeps?.resolveMinOrderValue;
@@ -1028,6 +1044,16 @@ export class OrderService {
     }
   }
 
+  /** What stands under the first lines of a long order, `null` when the e-mail shows them all (issue #3670). */
+  private async confirmationMoreLines(order: Order, lineCount: number, language: string): Promise<OrderMoreLines | null> {
+    const leftOut = orderLinesLeftOut(lineCount, order.placedByPersonalAccount);
+    if (leftOut === 0) return null;
+    const channelId = order.salesChannelId ?? null;
+    const url = (await this.orderPageUrl?.(order.id, channelId, language)) ?? null;
+    const { translate, translatePlural } = this;
+    return resolveOrderMoreLines(leftOut, language, { translate, translatePlural }, channelId, url);
+  }
+
   private async sendOrderConfirmation(order: Order): Promise<OrderEmailResult> {
     const emailContext = { orderId: order.id, code: 'order_confirmation' };
     if (!this.mailer) return orderEmailNotSent(undefined, emailContext, 'no_transport');
@@ -1084,6 +1110,7 @@ export class OrderService {
             deliveryAddress: order.deliveryAddress,
             billingAddress: order.billingAddress,
           },
+          moreLines: await this.confirmationMoreLines(order, items.length, language),
           items: items.map((it) => ({
             productSnapshot: { sku: it.productSnapshot.sku, name: it.productSnapshot.name },
             quantity: it.quantity,
@@ -1175,6 +1202,7 @@ export class OrderService {
           deliveryAddress: order.deliveryAddress,
           billingAddress: order.billingAddress,
         },
+        moreLines: await this.confirmationMoreLines(order, items.length, language),
         items: items.map((it) => ({
           productSnapshot: { sku: it.productSnapshot.sku, name: it.productSnapshot.name },
           quantity: it.quantity,
@@ -2659,6 +2687,10 @@ export class OrderService {
           quoteSource.quoteRequest,
         );
         if (quoteCommitment !== null) throw quoteCommitmentEnded(quoteCommitment);
+
+        // Issue #3558 — the last word on a line's variant, for every way in and for lines stored
+        // before the ways in asked. A line sold at a quote's price is the seller's to complete.
+        await refuseLinesWithoutVariant(this.neighbours.catalogProductRead, items, productById);
 
         // `specs/182-related-payers/` — a named payer is vouched for inside this
         // transaction (FR-068: nothing is reserved or written before), and its billing

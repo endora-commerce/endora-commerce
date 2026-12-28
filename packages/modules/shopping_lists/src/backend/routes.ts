@@ -7,6 +7,7 @@ import {
   updateShoppingListRequestSchema,
   organizationPermissionPreHandler,
   requestScopeLanguage,
+  type ConversionSkip,
   type ConvertToCartResponse,
   type ConvertToRfqResponse,
   type DefaultShoppingListSummary,
@@ -244,7 +245,7 @@ export async function registerShoppingListRoutes(
         getResolvedChannel(request).id,
         languageTagOf(request),
       );
-      return { data: result };
+      return { data: { ...result, skipped: await withSkipMessages(request, result.skipped) } };
     },
   );
 
@@ -261,8 +262,22 @@ export async function registerShoppingListRoutes(
         ...languageTagOf(request),
         salesChannelId: getResolvedChannel(request).id,
       });
-      return { data: result };
+      return { data: { ...result, skipped: await withSkipMessages(request, result.skipped) } };
     },
+  );
+}
+
+/** Issue #2143 — each skipped item with its reason worded for the reader, from this module's bundle. */
+async function withSkipMessages(request: FastifyRequest, skipped: readonly ConversionSkip[]): Promise<ConversionSkip[]> {
+  return Promise.all(
+    skipped.map(async (skip) => {
+      const message = await request.responseMessage({
+        moduleId: 'shopping_lists',
+        key: `conversionSkip.${skip.reason}`,
+        ...(skip.minimum !== undefined ? { params: { minimum: skip.minimum } } : {}),
+      });
+      return message === null ? skip : { ...skip, message };
+    }),
   );
 }
 

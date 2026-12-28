@@ -43,6 +43,8 @@ export interface ProductBuyActionsProps {
   /** Optional catalogue unit-price snapshot stored on the RFQ draft line. */
   unitPrice?: { amount: number; currency: string } | null;
   variantId?: string | undefined;
+  /** The chosen variant's SKU, kept on the quote-request draft line. */
+  variantSku?: string | undefined;
   /** Show the "Add to cart" button (product is purchasable / in stock). */
   showCart: boolean;
   /** Show the "Add to quote" button (RFQ enabled for this storefront). */
@@ -87,6 +89,7 @@ export function ProductBuyActions({
   productName,
   unitPrice,
   variantId,
+  variantSku,
   showCart,
   showQuote,
   packagingUnits,
@@ -165,6 +168,7 @@ export function ProductBuyActions({
     addRfqDraftItem(
       {
         productId,
+        ...(variantId ? { variantId, variantSku: variantSku ?? null } : {}),
         slug: productSlug,
         name: productName,
         unitPrice: unitPrice ?? null,

@@ -7,7 +7,7 @@ import {
 import { seedBaseTiersSql } from '../../helpers/price-book-sql.js';
 import { SEED_PRODUCT_101_ID, SEED_PRODUCT_102_ID, SEED_PRODUCT_103_ID } from '../../helpers/seed-catalog.js';
 import { QuoteRequestItem } from '../../helpers/package-entities.js';
-import { createMinimumPackagingUnit, minimumFixtureRun } from '../../helpers/order-minimum-fixture.js';
+import { createMinimumPackagingUnit, createMinimumVariant, minimumFixtureRun } from '../../helpers/order-minimum-fixture.js';
 
 /**
  * Feature 146, Phase 6 (T035, T036) — a rewrite keeps what nobody changed
@@ -25,8 +25,9 @@ describe('146 — line data carried across rewrites [integration]', () => {
   let h: BackendServerHandle;
   const customer = { b2b_session: 'stub-customer-session' };
   const admin = { b2b_session: 'stub-admin-session' };
-  const VARIANT_V = '00000000-0000-4000-8000-0000001460a1';
-  const VARIANT_W = '00000000-0000-4000-8000-0000001460a2';
+  // Real variants of the products the lines name: any other id is refused (issue #3558).
+  let VARIANT_V = '';
+  let VARIANT_W = '';
   // Feature 155 (FR-026) — a buyer's line may only name a unit the product
   // has, so the units these lines name are real catalogue units, per run.
   const RUN = minimumFixtureRun();
@@ -86,6 +87,8 @@ describe('146 — line data carried across rewrites [integration]', () => {
     // base-price tiers, and wipes nothing (`check-shared-table-wipes`).
     await setPrices('130.0000', '110.0000');
     const em = h.em();
+    VARIANT_V = await createMinimumVariant(em, SEED_PRODUCT_101_ID, `CARRY-V-${RUN}`);
+    VARIANT_W = await createMinimumVariant(em, SEED_PRODUCT_102_ID, `CARRY-W-${RUN}`);
     await createMinimumPackagingUnit(em, { productId: SEED_PRODUCT_101_ID, name: PALETA, baseQuantity: 2 });
     await createMinimumPackagingUnit(em, { productId: SEED_PRODUCT_101_ID, name: KARTON, baseQuantity: 6 });
     await createMinimumPackagingUnit(em, { productId: SEED_PRODUCT_101_ID, name: PALETA_10, baseQuantity: 10 });

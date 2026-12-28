@@ -360,3 +360,27 @@ describe('RfqDetail — the VAT of a quote that became an order', () => {
     expect(text).not.toContain('Gross');
   });
 });
+
+/** Issue #3309 — the note under the totals names whose VAT they show. */
+describe('RfqDetail — whose VAT an open quote shows', () => {
+  const org = (organizationId: string) => ({ organizationId, name: organizationId, taxId: null, address: null, deleted: false });
+  const contact = { customerAccountId: 'acc', name: 'Anna', email: 'anna@example.test', organizationId: 'buyer', role: 'branch', status: 'active' };
+  const fixedAt = '2026-12-01T10:00:00.000Z';
+
+  it.each([
+    ['a fixed payer', 'payer', fixedAt, true, 'payer'],
+    ['the payer of a draft the customer has not been given', 'payer', null, false, 'payer'],
+    ['a payer the customer is not shown yet', 'payer', null, true, 'buyer'],
+    ['the buyer as payer', 'buyer', fixedAt, true, 'buyer'],
+  ] as const)('%s', async (_what, payer, payerFixedAt, sharedWithCustomer, whose) => {
+    const base = groupedPayload('Pending');
+    answer({
+      ...base,
+      taxRate: 0.23,
+      sharedWithCustomer,
+      parties: { branch: org('buyer'), payer: { ...org(payer), kind: 'linked' }, contact, payerFixedAt, payerChangeable: 'none' },
+    });
+    renderRfqDetail(RfqDetail, 'en', BUNDLE_WITH_GROUPS);
+    expect(await screen.findByText(new RegExp(`^VAT is shown for the ${whose}\\.`))).toBeInTheDocument();
+  });
+});

@@ -100,6 +100,7 @@ export default async function CartPage({
     typed?: string;
     /** Issue #745 — the minimum a refused edit of that line was below (a whole number). */
     min?: string;
+    sku?: string;
     couponError?: string;
     /** Issue #791 — a decimal amount and an ISO 4217 code, read through `lib/url-typed-values.ts`. */
     couponShortfall?: string;
@@ -344,6 +345,7 @@ export default async function CartPage({
             productName: d.productName,
             reason: d.reason,
             minimum: d.minimum,
+            message: d.message,
           }))}
           strings={strings.dropped}
         />
@@ -835,6 +837,10 @@ function STRINGS(locale: string): {
         out_of_stock: t('commerce.cart.line.unavailable.outOfStock'),
         not_purchasable: t('commerce.cart.line.unavailable.notPurchasable'),
         no_price_in_customer_list: t('commerce.cart.line.unavailable.noPriceInCustomerList'),
+        variant_required: t('commerce.cart.line.unavailable.variantRequired'),
+        variant_unavailable: t('commerce.cart.line.unavailable.variantUnavailable'),
+        no_variants: t('commerce.cart.line.unavailable.noVariants'),
+        awaiting_seller: t('commerce.cart.line.unavailable.awaitingSeller'),
       },
     },
     autosave: {
@@ -892,6 +898,8 @@ function STRINGS(locale: string): {
       reasonOutOfStock: t('commerce.cart.dropped.reason.outOfStock'),
       reasonNoPriceInCustomerList: t('commerce.cart.dropped.reason.noPriceInCustomerList'),
       reasonCompositeProduct: t('commerce.cart.dropped.reason.compositeProduct'),
+      reasonVariantRequired: t('commerce.cart.dropped.reason.variantRequired'),
+      reasonVariantUnavailable: t('commerce.cart.dropped.reason.variantUnavailable'),
       reasonRemovedByConversion: t('commerce.cart.dropped.reason.removedByConversion'),
       reasonBelowMinimum: (minimum: number | undefined) => droppedBelowMinimumReason(minimum, locale),
     },

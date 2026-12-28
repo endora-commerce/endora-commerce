@@ -5,6 +5,7 @@ import {
   isUuidShape,
   productRuleCreateBodySchema,
   productRuleUpdateBodySchema,
+  websiteRuleLeftOffQuerySchema,
   websiteRulePreviewCreateBodySchema,
   type AdminProductVisibilityScope,
   type ProductRuleView,
@@ -26,8 +27,10 @@ export interface WebsiteRuleRouteDeps {
   readonly callerScopeKind: (adminUserId: string) => Promise<AdminProductVisibilityScope['kind']>;
   readonly websiteRules: Pick<
     WebsiteRuleService,
-    'listAttributes' | 'getRule' | 'createRule' | 'updateRule' | 'deleteRule' | 'createPreview' | 'getPreview' | 'confirmPreview' | 'detach'
+    'listAttributes' | 'getRule' | 'createRule' | 'updateRule' | 'deleteRule' | 'createPreview' | 'getPreview' | 'confirmPreview' | 'detach' | 'listLeftOff'
   >;
+  /** Which of `productIds` the caller may see: `catalog:read` and their own visibility (FR-080). */
+  readonly visibleProductIds: (adminUserId: string, productIds: readonly string[]) => Promise<ReadonlySet<string>>;
 }
 
 const BASE = '/api/v1/admin/product-visibility';
@@ -118,6 +121,16 @@ export async function registerWebsiteRuleAdminRoutes(app: FastifyInstance, deps:
       const confirmed = await websiteRules.confirmPreview(deps.resolveAdminUserId(request), request.params.id);
       reply.status(202);
       return { data: { ...confirmed, status: 'applied' as const } };
+    },
+  );
+
+  app.get<{ Params: { salesChannelId: string } }>(
+    `${BASE}/website-rules/attachments/:salesChannelId/left-off`,
+    { preHandler: READ, schema: { querystring: websiteRuleLeftOffQuerySchema } },
+    async (request) => {
+      const adminUserId = deps.resolveAdminUserId(request);
+      const query = websiteRuleLeftOffQuerySchema.parse(request.query);
+      return { data: await websiteRules.listLeftOff(request.params.salesChannelId, query, (ids) => deps.visibleProductIds(adminUserId, ids)) };
     },
   );
 

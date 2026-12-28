@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { FileText, Mail, ShieldOff, Store, UserRound } from 'lucide-react';
+import { AlertTriangle, ExternalLink, FileText, Mail, ShieldOff, Store, UserRound } from 'lucide-react';
 import { ApiError, apiBaseUrl, formatDate, formatDateTime, formatMoney, useAuth, useModulePresence } from '@endora-commerce/admin-kit/lib';
 import { ConfirmDialog, RowActionMenu, RowActionMenuItem, RowActionMenuSeparator } from '@endora-commerce/admin-kit/components';
 import { Alert, AlertDescription, Badge, Button, Card, CardContent, CardHeader, CardTitle, Checkbox, InlineStatus, Input, Label, Select, PageHeader, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Textarea, useInlineStatus, type InlineStatusState } from '@endora-commerce/admin-kit/ui';
@@ -14,6 +14,7 @@ import { RefundPayoutCard } from '../components/RefundPayoutCard.js';
 import { HeldByUnconfirmedRefunds, heldByReturns } from '../components/HeldByUnconfirmedRefunds.js';
 import { ReimbursementCard } from '../components/ReimbursementCard.js';
 import { UnfinishedSettlementCard } from '../components/UnfinishedSettlementCard.js';
+import { useFocusOnceRendered } from '../components/useFocusOnceRendered.js';
 import { ReplaceCorrectionForm } from '../components/CorrectionReplacement.js';
 import { RejectReturnDialog } from '../components/RejectReturnDialog.js';
 import { DeliveryRefusedField, withheldOnRefusedParcel } from '../components/DeliveryRefusedField.js';
@@ -175,6 +176,7 @@ export function ReturnDetail(): ReactNode {
   const rejectButtonRef = useRef<HTMLButtonElement>(null);
   const actionsCardRef = useRef<HTMLDivElement>(null);
   const errorRef = useRef<HTMLDivElement>(null);
+  const focusOnceRendered = useFocusOnceRendered();
   // A rejected case is not rejected again: once its button has gone, the card takes the focus.
   const focusCardOnceRejected = useRef(false);
   useEffect(() => {
@@ -794,8 +796,8 @@ export function ReturnDetail(): ReactNode {
             }
             // Finished or reported meanwhile: the form goes, so the page says why.
             await refresh();
+            focusOnceRendered(() => errorRef.current);
             setError(message);
-            requestAnimationFrame(() => errorRef.current?.focus());
           }}
           onFailed={async (message, err) => {
             // Taken back: the case is settled anew, and the refusal says why.
@@ -954,6 +956,30 @@ export function ReturnDetail(): ReactNode {
                     <TableCell>
                       {it.productName}
                       {notReturnableItemIds.has(it.returnCaseItemId) ? notReturnableBadge : null}
+                      {it.earlierComplaints && (
+                        <div
+                          id={`earlier-complaints-${it.returnCaseItemId}`}
+                          className="mt-1 flex gap-1.5 text-xs text-[var(--warn-soft-fg)]"
+                        >
+                          <AlertTriangle aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+                          <div className="space-y-1">
+                            {it.earlierComplaints.map((c) => (
+                              <p key={c.returnCaseId} className="font-medium">
+                                {/* A new tab: this form keeps what was typed into it. */}
+                                <Link to={`/returns/${c.returnCaseId}`} target="_blank" rel="noopener" className="underline underline-offset-2">
+                                  {tr('detail.settlement.earlierComplaint', {
+                                    reference: c.reference,
+                                    amount: formatMoney(c.amount, rc.currency),
+                                  })}
+                                  <ExternalLink aria-hidden="true" className="ml-1 inline size-3 align-[-1px]" />
+                                  <span className="sr-only"> {tr('detail.settlement.opensInNewTab')}</span>
+                                </Link>
+                              </p>
+                            ))}
+                            <p>{tr('detail.settlement.earlierComplaintLower')}</p>
+                          </div>
+                        </div>
+                      )}
                     </TableCell>
                     <TableCell className="tabular-nums">{formatMoney(it.defaultRefundAmount, rc.currency)}</TableCell>
                     <TableCell>
@@ -962,6 +988,7 @@ export function ReturnDetail(): ReactNode {
                         step="0.01"
                         min="0"
                         aria-label={tr('settlement.approvedFor', { product: it.productName })}
+                        aria-describedby={it.earlierComplaints ? `earlier-complaints-${it.returnCaseItemId}` : undefined}
                         className="h-8 w-28 px-2"
                         value={approved[it.returnCaseItemId] ?? 0}
                         onChange={(e) =>
@@ -1165,8 +1192,8 @@ export function ReturnDetail(): ReactNode {
                     const said = declaredOf(it);
                     const part = !said.kind ? 'kind' : !said.reason?.trim() ? 'reason' : null;
                     if (part) {
+                      focusOnceRendered(() => (part === 'kind' ? deductionKindRef : deductionReasonRef).current);
                       setDeductionMissing({ itemId: it.returnCaseItemId, part });
-                      requestAnimationFrame(() => (part === 'kind' ? deductionKindRef : deductionReasonRef).current?.focus());
                       return;
                     }
                   }

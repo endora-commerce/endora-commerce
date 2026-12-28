@@ -18,6 +18,7 @@ interface StubEntry {
   after?: unknown;
   admin?: string;
   customer?: string;
+  callerSource?: string;
 }
 
 function build(entries: StubEntry[], mayReadCustomFields = true) {
@@ -44,6 +45,7 @@ function build(entries: StubEntry[], mayReadCustomFields = true) {
           action: 'projects.project.update',
           actorAdminUserId: entry.admin ?? null,
           actorCustomerAccountId: entry.customer ?? null,
+          callerSource: entry.callerSource ?? null,
           stateBefore: entry.before,
           stateAfter: entry.after,
         })) as never,
@@ -96,6 +98,16 @@ describe('ProjectHistoryService.list', () => {
       { kind: 'customer', id: null, name: null },
       { kind: 'system', id: null, name: null },
     ]);
+  });
+
+  it('serves the code the caller named itself with, of a new entry and of one recorded before 0.116.0 (#2720)', async () => {
+    const page = await build([
+      { before: { state: 'active' }, after: { state: 'closed' }, callerSource: 'erp.sync' },
+      { before: { state: 'active' }, after: { state: 'closed', source: 'erp.sync' } },
+      { before: { state: 'active' }, after: { state: 'closed' } },
+    ]).list();
+    expect(page.data.map((entry) => entry.callerSource)).toEqual(['erp.sync', 'erp.sync', null]);
+    for (const entry of page.data) expect(entry.after).toEqual({ state: 'closed' });
   });
 
   it('pages, and says on its last page only that earlier entries exist', async () => {

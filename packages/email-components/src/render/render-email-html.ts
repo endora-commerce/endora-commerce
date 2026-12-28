@@ -450,6 +450,15 @@ function renderOrderSummaryLegacy(title: string, body: string): string {
   );
 }
 
+/**
+ * `body` once per line the order summary shows, as `item`: `order.firstItems` when the e-mail
+ * shortens a long order, else every line of `order.items` (issue #3670). Shared with the text part.
+ */
+export function orderLinesLoop(body: string): string {
+  const loop = (list: string): string => `{{for item in ${list}}}${body}{{/for}}`;
+  return `{{if order.firstItems}}${loop('order.firstItems')}{{else}}${loop('order.items')}{{/if}}`;
+}
+
 function renderOrderSummary(
   p: EmailOrderSummaryProps,
   language: string,
@@ -507,8 +516,10 @@ function renderOrderSummary(
     );
   }
 
-  const loop =
-    cells.length > 0 ? `{{for item in order.items}}<tr>${cells.join('')}</tr>{{/for}}` : '';
+  const loop = cells.length > 0 ? orderLinesLoop(`<tr>${cells.join('')}</tr>`) : '';
+  const more =
+    `{{if order.moreItemsText}}<div style="margin-top:12px;font-size:14px;line-height:1.5;color:#1f2937;">{{var order.moreItemsText}}` +
+    `{{if order.moreItemsUrl}} <a href="{{var order.moreItemsUrl}}" target="_blank" rel="noreferrer" style="color:#1f2937;">{{var order.moreItemsLinkText}}</a>{{/if}}</div>{{/if}}`;
 
   const totals =
     showTotals
@@ -521,6 +532,7 @@ function renderOrderSummary(
       headerRow +
       loop +
       `</table>` +
+      more +
       totals,
     orderBlockPadding(p.marginTop, p.marginBottom),
   );

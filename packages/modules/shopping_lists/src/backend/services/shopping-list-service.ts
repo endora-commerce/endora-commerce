@@ -2,8 +2,10 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
   SHOPPING_LIST_AUTO_DEFAULT_NAME,
+  findLineVariantProblems,
   isProductVisibleTo,
   isUuidShape,
+  lineVariantRefusal,
   scopeLanguageOf,
 } from '@endora-commerce/contracts';
 import type {
@@ -45,7 +47,13 @@ export interface CustomerContext {
 export interface ConversionSkip {
   itemId: string;
   productId: string;
-  reason: 'product_archived' | 'variant_unavailable' | 'product_not_found' | 'below_minimum' | 'composite_product';
+  reason:
+    | 'product_archived'
+    | 'variant_unavailable'
+    | 'product_not_found'
+    | 'below_minimum'
+    | 'composite_product'
+    | 'variant_required';
   /** Feature 155 — on `below_minimum`: the minimum the line missed. */
   minimum?: number;
 }
@@ -303,6 +311,11 @@ export class ShoppingListService {
       });
       if (!available.has(product.id)) throw notFound();
     }
+    // Issue #3558 — a product sold in variants is saved as one of them.
+    const refusal = lineVariantRefusal(
+      await findLineVariantProblems(this.catalogProducts, [{ product, variantId: input.variantId }]),
+    );
+    if (refusal) throw new HttpError(refusal.status, refusal.code, refusal.message, refusal.details);
     const item = em.create(ShoppingListItem, {
       shoppingListId: list.id,
       productId: product.id,
@@ -570,6 +583,21 @@ export class ShoppingListService {
       }
       kept.push(item);
     }
-    return { kept, skipped };
+    // Issue #3558 — an item saved before a variant was asked for, or whose variant was deleted, is
+    // left out and named: the buyer chooses, nobody chooses for them.
+    const problems = await findLineVariantProblems(
+      this.catalogProducts,
+      kept.map((item) => ({ product: byId.get(item.productId)!, variantId: item.variantId })),
+    );
+    const unnamed = new Set(problems.map((problem) => problem.index));
+    for (const problem of problems) {
+      const item = kept[problem.index]!;
+      skipped.push({
+        itemId: item.id,
+        productId: item.productId,
+        reason: problem.code === 'PRODUCT_VARIANT_REQUIRED' ? 'variant_required' : 'variant_unavailable',
+      });
+    }
+    return { kept: kept.filter((_, index) => !unnamed.has(index)), skipped };
   }
 }

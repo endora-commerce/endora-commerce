@@ -22,6 +22,9 @@ import { useTranslator } from '../../lib/i18n/translation-overrides';
  */
 export function AddToRfqButton(props: {
   productId: string;
+  /** Issue #3558 — the chosen variant of a configurable product, and its SKU for the draft line. */
+  variantId?: string | undefined;
+  variantSku?: string | undefined;
   productSlug: string;
   productName: string;
   unitPrice?: { amount: number; currency: string } | null;
@@ -51,6 +54,7 @@ export function AddToRfqButton(props: {
   const onAdd = (): void => {
     addRfqDraftItem({
       productId: props.productId,
+      ...(props.variantId ? { variantId: props.variantId, variantSku: props.variantSku ?? null } : {}),
       slug: props.productSlug,
       name: props.productName,
       unitPrice: props.unitPrice ?? null,
