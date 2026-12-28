@@ -972,6 +972,7 @@
   "customFields.save": "Save custom fields",
   "customFields.title": "Custom fields",
   "customFields.loadFailed": "Failed to load custom fields.",
+  "customFields.loading": "Loading custom fields…",
   "customFields.saveFailed": "Save failed.",
   "customFields.value.no": "No",
   "customFields.value.yes": "Yes",
