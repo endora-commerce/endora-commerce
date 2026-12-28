@@ -582,8 +582,8 @@ describe('Customer Quote Requests routes (US1)', () => {
         const expected = all.data.filter((row) => CLOSED.has(row.status) === (section === 'closed')).map((row) => row.id);
         expect(body.data.map((row) => row.id)).toEqual(expected);
         expect(body.counts).toEqual({ current: 4, closed: 3 });
-        // The published reply schema describes what is sent.
-        customerQuoteRequestListResponseSchema.parse(body);
+        // The published reply schema describes all that is sent.
+        expect(disagreements(deepStrict(customerQuoteRequestListResponseSchema), body)).toEqual([]);
       }
       expect(new Map(all.data.map((row) => [row.id, row.status]))).toEqual(statusById);
     });
