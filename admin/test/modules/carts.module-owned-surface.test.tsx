@@ -167,6 +167,9 @@ function sidebarHrefs(): (string | null)[] {
 
 /** The admin's own unknown-path answer, rendered by `ModuleRoute`'s gate. */
 const notFoundIsRendered = (): boolean => screen.queryAllByText(/app\.notFound/).length > 0;
+// Issue #3555: a screen of a module that is on, withheld by permission, names the permission
+// it needs instead of answering "not found".
+const noAccessIsRendered = (): boolean => screen.queryAllByText(/app\.noAccess\./).length > 0;
 
 describe('carts owns its admin surface, and its proof is the route', () => {
   it('renders the list at /carts while the module is present', async () => {
@@ -198,7 +201,7 @@ describe('carts owns its admin surface, and its proof is the route', () => {
     presentModules = new Set(['carts']);
     permissions = new Set(['carts:reject']);
     renderAt('/carts');
-    await waitFor(() => expect(notFoundIsRendered()).toBe(true));
+    await waitFor(() => expect(noAccessIsRendered()).toBe(true));
     expect(screenIsRendered()).toBe(false);
   });
 

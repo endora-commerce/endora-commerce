@@ -58,7 +58,15 @@ setting too, and goes out when the number arrives. The debit note's e-mail links
 guest's order, or a colleague's return the buyer may not read, it has no link and always carries the PDF. The e-mail is written in the language of the order
 (`orderEmailLanguagePort` of `orders`). For an order paid by a related payer the e-mails about an
 invoice and a corrective invoice also go to the payer's members with *View orders we pay for*, when
-the `related_payers` module is on; a debit note goes to the buyer alone. The PDF is not stored: every download is rendered from the
+the `related_payers` module is on; a debit note goes to the buyer alone. The e-mails that follow this setting leave from a
+queue (issue #3513): `invoices.issued.email` for an invoice and a correction, `returns-notifications` of
+`returns` for a debit note. When the mail server does not answer, the sending is tried again, five times in
+about two and a half minutes, and a restart loses none that is queued. A process that stops between storing
+the document and queuing its e-mail sends none; for a number from the accounting system, the system's next
+report of it makes up for that within seven days of the document's creation. A repeated attempt leaves out
+whoever was already told; only a process that stops right after the mail server took a message sends that one
+twice. The setting is read anew each time. Two are sent at once, without a queue: the e-mail of an
+invoice you issue by hand and one you resend, because the screen says what became of it. The PDF is not stored: every download is rendered from the
 document template (see *PDF templates*).
 
 ### The issue date {#the-issue-date}
@@ -69,6 +77,11 @@ whatever zone the server runs in. The printed issue date, the sale date when non
 year and month in the number and the year whose counter gives the number are all that one day. It is
 stored with the document (`issued_on`), so a zone changed later does not change it.
 
+**Change the zone only when no document was issued that day, and not around the turn of a month or a
+year.** The day in the new zone can be the one before: the next document is then dated a day before one
+already issued, and around the new year it takes its number from the year that has just closed. Nothing
+stops this.
+
 - Every sales channel has its own counter. Around midnight on 31 December two channels in different
   zones are in different years for some hours, and each document takes the year of its own channel.
 - The API answers the day as `issuedOn` (`YYYY-MM-DD`) beside the moment `issuedAt`, and so does
@@ -76,8 +89,13 @@ stored with the document (`issued_on`), so a zone changed later does not change 
   the date part of `issuedAt` is the day in UTC, which may be another one.
 - A document issued before 0.118.0 keeps the date it has printed, which is the day in UTC. So does an
   imported one.
+- A number the accounting system gives follows that system's own clock, so it can name another day or
+  month than the date the document has here.
+- A document is not issued while the zone cannot be read: it would keep a wrong date and number for
+  good. An unset zone is `Europe/Warsaw`.
 - `filter[issuedFrom]` and `filter[issuedTo]` of the invoice list compare this day when they are given
-  as `YYYY-MM-DD`, and the moment of issue when they are given as a moment.
+  as `YYYY-MM-DD`, both days included, and the moment of issue when they are given as a moment.
+  Anything else answers `400`.
 
 ### The languages of an invoice {#the-languages-of-an-invoice}
 

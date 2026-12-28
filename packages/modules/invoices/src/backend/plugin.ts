@@ -114,6 +114,8 @@ export interface InvoicesModuleOptions {
   resolveLanguage: (order: OrderRecord) => Promise<string>;
   /** Feature 167 (OR-14) — a channel's URL-language facts, for the e-mail's order-page link. */
   channelUrlFactsFor?: (salesChannelId: string | null) => Promise<ChannelUrlFacts | null>;
+  /** Issue #3513 — queues the e-mail about an issued document; `false`, or absent, when there is no queue. */
+  enqueueIssuedEmail?: (invoiceId: string) => Promise<boolean>;
   /** Feature 059 — emits `invoice.issued.v1` / `invoice.corrected.v1`. */
   eventBus?: InvoicesEventBus;
   /**
@@ -214,7 +216,7 @@ export function invoicesModule(options: InvoicesModuleOptions): {
   // at all and every issued invoice answered `not_sent` / `no_sender` — a
   // plausible-looking outcome rather than a visible failure. The module
   // resolves all three itself now and there is nothing left to be absent.
-  const emailDispatcher = new InvoiceEmailDispatcher({
+  const emailDispatcher: InvoiceEmailDispatcher = new InvoiceEmailDispatcher({
     recordSent: (invoiceId) => markInvoiceEmailed(options.emFactory, invoiceId),
     orderReadPort: options.orderReadPort,
     invoiceService,
@@ -227,8 +229,11 @@ export function invoicesModule(options: InvoicesModuleOptions): {
     ...(options.resolvePayerNotice ? { resolvePayerNotice: options.resolvePayerNotice } : {}),
     resolveLanguage: options.resolveLanguage,
     ...(options.channelUrlFactsFor ? { channelUrlFactsFor: options.channelUrlFactsFor } : {}),
+    ...(options.enqueueIssuedEmail ? { enqueueIssued: options.enqueueIssuedEmail } : {}),
   });
-  emailOnReadyHolder.dispatch = (invoiceId) => emailDispatcher.issued(invoiceId);
+  emailOnReadyHolder.dispatch = async (invoiceId) => {
+    await emailDispatcher.issued(invoiceId);
+  };
 
   // FR-002 — the auto-issue reactor. `backend.ts` registers it through
   // `ctx.subscribe`, so a switched-off module issues nothing.
@@ -253,15 +258,7 @@ export function invoicesModule(options: InvoicesModuleOptions): {
     lineProse: { translate: options.translate },
     languages: documentLanguages,
     timeZone: documentTimeZone,
-    // Issue #3284 — not awaited: a settlement does not wait for a mail server.
-    email: (note, to) => {
-      emailDispatcher.debitNoteIssued(note, to).catch((error: unknown) => {
-        console.warn('[invoices] the debit note e-mail was not sent', {
-          debitNoteId: note.id,
-          error: error instanceof Error ? error.message : error,
-        });
-      });
-    },
+    email: (note, to) => emailDispatcher.debitNoteIssued(note, to),
   });
 
   const proformaOnOrder = new ProformaOnOrder({

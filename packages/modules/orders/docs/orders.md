@@ -186,6 +186,25 @@ placed from a working basket — admin order
 creation, one-click buy and the external order API — which do not place the
 member's basket.
 
+## A cart changed while it is ordered
+
+Before the payment is opened, placement locks the cart and compares it with the
+one the order was allowed and priced on: its lines, coupon, payer, approval and
+quote. A changed cart is refused with `409 VERSION_CONFLICT`
+(`details.code: 'cart_changed'`). Nothing is saved, no payment is started, and the
+cart stays as changed. The storefront says so, shows the cart as it is now, and the
+buyer can order again.
+
+- **A product added meanwhile** does not stop the order. It goes into the buyer's
+  next cart, at the price it was added at; that cart is judged and priced on its own.
+- **Two orders from one cart** at the same time give one order and one payment. The
+  other is refused with `409 VERSION_CONFLICT` (`details.code: 'cart_ordered'`). The
+  storefront says that the order is already placed and links to the buyer's orders.
+- **A buyer's or an operator's change made while the payment is being started** waits for the order, at most
+  10 seconds. An added product then goes into the next cart. After 10 seconds the
+  change is refused with `409 VERSION_CONFLICT` (`details.code: 'cart_busy'`) and
+  nothing is saved. Reading the cart never waits.
+
 ## Method allow-lists at placement
 
 An Organization can be restricted to a subset of delivery and payment methods
@@ -309,6 +328,9 @@ runs veto-capable **before-guards** (`onOrderTransitionGuard`), then emits the
 templated events (below). Payment/shipping events drive automatic transitions
 through the `OrderStatusRegistry` (the method `statusOn*` columns reference
 these status codes); `payment_status` is retained as a derived/secondary field.
+
+An order whose total is 0 is placed with the success status of its payment method already written, so
+no before-guard is asked about that first step (issue #3575).
 
 ## Payment status transitions
 

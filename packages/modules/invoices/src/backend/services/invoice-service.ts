@@ -153,6 +153,9 @@ export interface InvoiceDomainEventEmitter {
   emit(eventName: string, payload: { eventId: string; occurredAt: string } & Record<string, unknown>): void;
 }
 
+/** How long after it was created a document's lost e-mail is still sent, when the vendor reports its number again. */
+const LOST_EMAIL_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+
 /**
  * Core invoice issuance + read service (feature 047, US1). Issues invoices /
  * proformas (and is reused by the corrective-invoice provider for credit
@@ -642,7 +645,11 @@ export class InvoiceService {
 
   /**
    * Mode B: overwrite the Endora-drawn number with the vendor's, then ready.
-   * No-op when the invoice already carries that number and is ready.
+   * Changes nothing when the invoice already carries that number and is ready. Its
+   * e-mail is then asked for again if none is recorded (issue #3513): a process that
+   * stopped between storing the number and queuing the e-mail left nothing else to
+   * ask. Only for a young document, since one e-mailed before `emailed_at` existed
+   * has no record either.
    */
   async applyVendorAssignedNumber(invoiceId: string, number: string): Promise<void> {
     const em = this.emFactory().fork();
@@ -652,7 +659,11 @@ export class InvoiceService {
     if (inv.status === 'cancelled') {
       throw new HttpError(409, ERROR_CODES.VERSION_CONFLICT, 'The invoice is cancelled.');
     }
-    if (inv.number === number && inv.status === 'ready') return;
+    if (inv.number === number && inv.status === 'ready') {
+      const young = Date.now() - inv.createdAt.getTime() < LOST_EMAIL_WINDOW_MS;
+      if (young && !inv.emailedAt) await this.emailOnReady?.(invoiceId);
+      return;
+    }
     if (inv.status !== 'pending' && inv.number !== number) {
       throw new HttpError(
         409,

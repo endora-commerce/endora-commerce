@@ -2,7 +2,9 @@
 // (`NewsletterSubscriberConsent` names it), and the platform resolves a tenant chain by class
 // name, so a second copy of the class loaded from source is refused at ORM init. The services
 // below are the module instance the composed platform already holds (`check:singleton-identity`).
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { SalesChannel } from '@endora-commerce/platform/kernel';
 import {
   setupBackendServer,
   teardownBackendServer,
@@ -100,6 +102,14 @@ const SENTENCES = {
     pl: (code: string) =>
       `Tag „${code}” jest używany przez kampanię lub automatyzację, więc nie można go usunąć. Najpierw usuń go z nich.`,
   },
+  campaignChannelUnavailable: {
+    en: "The sales channel of this campaign was deleted or is switched off, so the campaign cannot be sent to its subscribers. Choose another channel or switch the channel filter off.",
+    pl: "Kanał sprzedaży tej kampanii został usunięty lub jest wyłączony, więc nie można jej wysłać do jego subskrybentów. Wybierz inny kanał albo wyłącz filtr kanału.",
+  },
+  campaignAudienceEmpty: {
+    en: "No active subscriber passes this campaign's filters, so there is nobody to send it to. Change the audience or the filters.",
+    pl: "Żaden aktywny subskrybent nie spełnia filtrów tej kampanii, więc nie ma do kogo jej wysłać. Zmień odbiorców lub filtry.",
+  },
 } as const;
 
 const ALL_CODES = [
@@ -107,6 +117,8 @@ const ALL_CODES = [
   'NEWSLETTER_CAMPAIGN_NOT_EDITABLE',
   'NEWSLETTER_CAMPAIGN_NOT_CANCELLABLE',
   'NEWSLETTER_CAMPAIGN_NOT_SENDABLE',
+  'NEWSLETTER_CAMPAIGN_CHANNEL_UNAVAILABLE',
+  'NEWSLETTER_CAMPAIGN_AUDIENCE_EMPTY',
   'NEWSLETTER_PROVIDER_NOT_CONFIGURED',
   'NEWSLETTER_CUSTOM_FIELD_KEY_TAKEN',
   'NEWSLETTER_EMAIL_BLOCK_CODE_TAKEN',
@@ -243,6 +255,50 @@ describe('newsletter refusals carry their own code and sentence (issue #626)', (
         en: SENTENCES.campaignNotSendable.en('sent'),
         pl: SENTENCES.campaignNotSendable.pl('sent'),
       });
+    });
+
+    it.each(LANGUAGES)('refuses to send a campaign whose filter nobody passes, or whose channel is off (%s)', async (language) => {
+      await setAdminLanguage(language);
+      const nobody = await createCampaign({ language: 'xx-XX', audienceByLanguage: true });
+      const empty = refusal(
+        await admin('POST', `/campaigns/${nobody.id}/send`, { expectedVersion: nobody.version }),
+        422,
+        'NEWSLETTER_CAMPAIGN_AUDIENCE_EMPTY',
+      );
+      expect(empty.details).toEqual({ campaignId: nobody.id });
+      expectSentence(empty, language, SENTENCES.campaignAudienceEmpty);
+
+      const { id: salesChannelId } = await h.em().findOneOrFail(SalesChannel, { code: 'default' });
+      const filtered = await createCampaign({ salesChannelId, audienceByChannel: true });
+      // The channel is deleted since: the campaign keeps its id.
+      const gone = randomUUID();
+      await h.em().nativeUpdate(NewsletterCampaign, { id: filtered.id }, { salesChannelId: gone });
+      const unavailable = refusal(
+        await admin('POST', `/campaigns/${filtered.id}/send`, { expectedVersion: filtered.version }),
+        422,
+        'NEWSLETTER_CAMPAIGN_CHANNEL_UNAVAILABLE',
+      );
+      expect(unavailable.details).toEqual({ campaignId: filtered.id, salesChannelId: gone });
+      expectSentence(unavailable, language, SENTENCES.campaignChannelUnavailable);
+    });
+
+    it('refuses a sales channel the platform does not have, and the channel filter without one', async () => {
+      const refused = (issue: string) => [{ path: 'salesChannelId', issue }];
+      const campaign = await createCampaign();
+      const save = (more: Record<string, unknown>) => admin('PUT', `/campaigns/${campaign.id}`, { expectedVersion: campaign.version, ...more });
+      const create = (more: Record<string, unknown>) =>
+        admin('POST', '/campaigns', { name: 'C', language: 'en-US', subject: 'S', targetType: 'all', content: { root: { props: {} }, content: [], zones: {} }, ...more });
+      for (const write of [create, save]) {
+        expect(refusal(await write({ salesChannelId: randomUUID() }), 422, 'VALIDATION_FAILED').details).toEqual(refused('unknown_channel'));
+        expect(refusal(await write({ audienceByChannel: true }), 422, 'VALIDATION_FAILED').details).toEqual(refused('required'));
+      }
+    });
+
+    it('counts an audience that is not saved, and refuses one it does not know', async () => {
+      const res = await admin('POST', '/campaigns/audience-estimate', { targetType: 'group', subscriberIds: [], language: 'en-US' });
+      expect(res.statusCode, res.body).toBe(200);
+      expect(res.json()).toEqual({ data: { count: 0, leftOut: { otherChannel: 0, channelUnknown: 0, consentMissing: 0, languageUnknown: 0 } } });
+      expect((await admin('POST', '/campaigns/audience-estimate', { targetType: 'everybody', language: 'en-US' })).statusCode).toBe(400);
     });
 
     it.each(LANGUAGES)('refuses to cancel a sent campaign (%s)', async (language) => {

@@ -39,7 +39,9 @@ function harness(stored: Stored[], options: { template?: boolean; language?: 'en
   const templates: TemplateEmailSendInput[] = [];
   const reads: string[][] = [];
   const em = {
-    execute: async (_sql: string, [ids]: [string]) => {
+    execute: async (sql: string, [ids]: [string]) => {
+      // No product counts stock per variant (issue #3558).
+      if (!sql.includes('on_hand')) return [];
       const asked = JSON.parse(ids) as string[];
       return products.filter((p) => asked.includes(p.id)).map((p) => ({ product_id: p.id, on_hand: String(p.onHand) }));
     },
@@ -167,7 +169,7 @@ describe('the low-stock digest of a stock synchronisation (issue #2897)', () => 
   it('leaves the event of a synchronised level to the digest, and still alerts on a manual change', async () => {
     const h = harness([product(1, 3)]);
     vi.spyOn(h.service as unknown as { emFactory: () => unknown }, 'emFactory').mockReturnValue({
-      execute: async () => [{ on_hand: '3' }],
+      execute: async (sql: string) => (sql.includes('on_hand') ? [{ on_hand: '3' }] : []),
     });
     const payload = { ...change(1, 10, 3), warehouseId: 'w', variantId: null };
 

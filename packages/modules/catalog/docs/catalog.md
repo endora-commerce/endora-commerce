@@ -106,6 +106,8 @@ shows when that option is the attribute's only selected value.
   with `400 PRICE_ORDERING_UNAVAILABLE`, as the listing does.
 - A `filter[attr.<key>]` naming an attribute that is not filterable is refused with
   `400 FILTER_NOT_ALLOWED`, as the listing refuses it.
+- Counts that need more than 5 seconds in the database are refused with
+  [`503 CATALOG_LISTING_TIMED_OUT`](#listing-timed-out).
 - With none of these parameters, the counts cover every product the caller may see in the channel,
   as before.
 
@@ -183,7 +185,7 @@ answer is the listing's own, plus `pageInfo`:
 
 A page is read from PostgreSQL whatever `CATALOG_SEARCH_BACKEND` says, so the answer carries
 `x-search-backend: postgres`. Its statement runs under a 5-second time limit. A page that reaches it
-fails with the ordinary server error, as any failed listing read does. When the
+is refused with [`503 CATALOG_LISTING_TIMED_OUT`](#listing-timed-out). When the
 [product count](#product-count) for the caller is cached and page N starts at least one full page
 beyond it, the answer is the empty past-the-end answer, given without reading products. A page that
 starts nearer is read, so a listing that has just grown answers its new last page. When no count is
@@ -212,6 +214,38 @@ a limit, the availability condition is used in its row-by-row form. The route ch
 combinations with `productListPageRefusals` from `@endora-commerce/contracts`, using the `limit`
 the request asked for before the cap of 200. It reads the cached count with
 `ProductCountCache.knownTotalItems`, which never computes one.
+
+### Text search in PostgreSQL {#text-search-in-postgresql}
+
+`GET /api/v1/catalog/products` with a `q` is answered by the search index. PostgreSQL answers it when
+the index cannot be reached, when the Search module is off, with `CATALOG_SEARCH_BACKEND=postgres`,
+and for a request the index cannot answer (`changedSince`, a price range or a price ordering).
+`GET /api/v1/external/catalog/products` always reads PostgreSQL.
+
+In the default ordering and by name, a listing with a `q` runs under the same 5-second statement time
+limit as a numbered page. One that reaches it is refused with
+[`503 CATALOG_LISTING_TIMED_OUT`](#listing-timed-out).
+
+**For engineers.** Inside a category, `gatheredProductsSql`
+(`src/backend/services/gathered-products.sql.ts`) finds the category's products, then the ones the
+filters match, and only then is the channel joined. PostgreSQL cannot estimate how many products a
+text matches, and in one statement it chose to compare every match with every product of the channel.
+The [facet counts](#facet-counts) of a text search and a listing by name are read the same way, without
+a category over the channel's products. A listing in the default order without a category reads the
+products newest first instead, and stops when the page is full.
+
+### A listing that takes too long {#listing-timed-out}
+
+A numbered page, a listing with a `q` in the default ordering or by name, and the
+[facet counts](#facet-counts) each have 5 seconds in the database. One that needs longer answers `503 CATALOG_LISTING_TIMED_OUT` with `Retry-After: 10` and
+`Cache-Control: private, no-store`, and with no `data` and no `pagination`: the list has not ended,
+and the same request with the same `cursor` may be sent again after the pause.
+
+The reference storefront does not send the request again by itself. For the products it shows "We
+could not load this page" with a "Try again" button, not an empty listing. Without the counts it shows
+the products and, in the filter panel, "The filters could not be loaded. Try again in a moment."; the
+filters already chosen stay in force and can be cleared. It does the same when the counts fail for
+another server error or take longer than 10 seconds.
 
 ### Product count {#product-count}
 

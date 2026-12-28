@@ -16,6 +16,7 @@ import {
   makeCartContentsReArmCommand,
   type CartContentsWrite,
 } from '../commands/cart-line.commands.js';
+import { lockCart } from '../commands/cart-row-lock.js';
 import { Cart } from '../entities/cart.entity.js';
 import { CartItem } from '../entities/cart-item.entity.js';
 import type {
@@ -362,11 +363,7 @@ export class CartApprovalService {
   async #organizationCart(em: EntityManager, cartId: string, actor: ApproveActor): Promise<Cart> {
     if (!isUuidShape(cartId)) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'cart_not_found');
     const cart = await readOrganizationCarts(actor.organizationId, () =>
-      em.findOne(
-        Cart,
-        { id: cartId, organizationId: actor.organizationId, status: { $ne: 'working' } },
-        { lockMode: LockMode.PESSIMISTIC_WRITE },
-      ),
+      lockCart(em, { id: cartId, organizationId: actor.organizationId, status: { $ne: 'working' } }),
     );
     if (!cart) {
       throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'cart_not_found');

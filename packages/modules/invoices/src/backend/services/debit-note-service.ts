@@ -69,8 +69,8 @@ export interface DebitNoteServiceDeps {
   languages?: InvoiceLanguagesResolver;
   /** Issue #3424 — the zone the note's day is read in. Without it, the shipped default. */
   timeZone?: DocumentTimeZoneResolver;
-  /** Issue #3284 — sends the buyer's e-mail, without waiting for the mail server. */
-  email?: (note: DebitNoteRecord, to: { buyerReadsReturn: boolean }) => void;
+  /** Issue #3284 — sends the buyer's e-mail; fails when it is worth another attempt (issue #3513). */
+  email?: (note: DebitNoteRecord, to: { buyerReadsReturn: boolean }) => Promise<void>;
 }
 
 /**
@@ -192,7 +192,7 @@ export class DebitNoteService implements DebitNotePort {
   async emailForReturn({ returnCaseId, buyerReadsReturn }: Parameters<DebitNotePort['emailForReturn']>[0]): Promise<void> {
     if (!this.deps.email) return;
     const note = await this.deps.emFactory().findOne(DebitNote, { returnCaseId });
-    if (note) this.deps.email(await this.#record(note), { buyerReadsReturn });
+    if (note) await this.deps.email(await this.#record(note), { buyerReadsReturn });
   }
 
   /**
@@ -387,7 +387,7 @@ export class DebitNoteService implements DebitNotePort {
       returnReference: note.returnReference ?? null,
       salesChannelId: note.salesChannelId ?? null,
       issuedAt: note.issuedAt.toISOString(),
-    issuedOn: documentDayOf(note),
+      issuedOn: documentDayOf(note),
       settledOn: note.settledOn,
       primaryLanguage: note.primaryLanguage ?? null,
       secondaryLanguage: note.secondaryLanguage ?? null,

@@ -57,7 +57,15 @@ nie ma, a plik PDF jest zawsze dołączony. E-mail jest pisany w języku zamówi
 (`orderEmailLanguagePort` modułu `orders`). Przy zamówieniu opłacanym przez powiązanego płatnika
 e-mail o fakturze i o fakturze korygującej dostają też członkowie płatnika z *Podglądem zamówień,
 za które płacimy*, gdy moduł `related_payers` jest włączony; nota księgowa trafia tylko do
-kupującego. Plik PDF nie jest przechowywany: każde
+kupującego. E-maile wysyłane według tego ustawienia wychodzą z kolejki (zgłoszenie #3513): faktura i
+korekta z `invoices.issued.email`, nota księgowa z `returns-notifications` modułu `returns`. Gdy serwer
+poczty nie odpowiada, wysyłka jest ponawiana, pięć razy w ciągu około dwóch i pół minuty, a restart nie gubi
+żadnej wiadomości z kolejki. Proces zatrzymany między zapisaniem dokumentu a dodaniem e-maila do kolejki
+nie wysyła go wcale; przy numerze z systemu księgowego nadrabia to ponowne zgłoszenie numeru przez ten
+system, do siedmiu dni od utworzenia dokumentu. Ponowna próba pomija osoby już powiadomione; tylko
+proces zatrzymany tuż po przyjęciu wiadomości przez serwer poczty wysyła ją dwa razy. Ustawienie jest czytane za
+każdym razem od nowa. Od razu, bez kolejki, wychodzą dwa: e-mail o fakturze wystawionej ręcznie i
+wysłany ponownie, bo ekran mówi, co się z nim stało. Plik PDF nie jest przechowywany: każde
 pobranie jest renderowane z szablonu dokumentu (zobacz *Szablony PDF*).
 
 ### Data wystawienia {#the-issue-date}
@@ -68,6 +76,11 @@ strefy serwera. Drukowana data wystawienia, data sprzedaży, jeśli jej nie poda
 w numerze oraz rok, z którego licznika pochodzi numer, to jeden i ten sam dzień. Jest zapisywany
 z dokumentem (`issued_on`), więc późniejsza zmiana strefy go nie zmienia.
 
+**Zmieniaj strefę tylko wtedy, gdy danego dnia nie wystawiono żadnego dokumentu, i nie na przełomie
+miesiąca ani roku.** W nowej strefie może trwać jeszcze poprzedni dzień: następny dokument ma wtedy
+datę o dzień wcześniejszą niż już wystawiony, a na przełomie roku bierze numer z roku, który właśnie
+się zamknął. Nic tego nie blokuje.
+
 - Każdy kanał sprzedaży ma własny licznik. Około północy 31 grudnia dwa kanały w różnych strefach są
   przez kilka godzin w różnych latach i każdy dokument bierze rok swojego kanału.
 - API podaje ten dzień jako `issuedOn` (`RRRR-MM-DD`) obok chwili `issuedAt`, tak samo
@@ -75,8 +88,13 @@ z dokumentem (`issued_on`), więc późniejsza zmiana strefy go nie zmienia.
   z `@endora-commerce/contracts`: sama data z `issuedAt` to dzień w UTC, który może być inny.
 - Dokument wystawiony przed wersją 0.118.0 zachowuje datę, którą ma na wydruku, czyli dzień w UTC.
   Tak samo dokument zaimportowany.
+- Numer, który nadaje system księgowy, zależy od zegara tego systemu, więc może wskazywać inny dzień
+  albo miesiąc niż data dokumentu tutaj.
+- Dokument nie powstaje, gdy nie da się odczytać strefy: błędna data i numer zostałyby na nim na
+  stałe. Nieustawiona strefa to `Europe/Warsaw`.
 - `filter[issuedFrom]` i `filter[issuedTo]` listy faktur porównują ten dzień, gdy są podane jako
-  `RRRR-MM-DD`, a chwilę wystawienia, gdy są podane jako chwila.
+  `RRRR-MM-DD`, z oboma dniami włącznie, a chwilę wystawienia, gdy są podane jako chwila. Każda inna
+  wartość daje odpowiedź `400`.
 
 ### Języki faktury {#the-languages-of-an-invoice}
 

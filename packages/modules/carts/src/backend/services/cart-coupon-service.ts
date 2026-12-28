@@ -332,13 +332,14 @@ export class CartCouponService {
    * Stores the drop of `code`, on the cart read again and locked: the read that
    * found the code unusable may meet an order being placed from the cart, or a
    * new code being applied. A cart that is closed or gone, or that holds another
-   * code by then, is left as it is, and nothing is reported as dropped. The drop
+   * code by then, is left as it is, and nothing is reported as dropped. So is a
+   * cart another request holds: a read does not wait for an order. The drop
    * is mirrored onto the caller's copy, which the read then shows.
    */
   async #drop(cart: Cart, code: string, reason: CouponDropReason): Promise<CouponReevaluateResult> {
     // command-coverage-ignore: transient cart coupon state (see #storeCode()).
     const dropped = await this.emFactory().transactional(async (tx) => {
-      const row = await tx.findOne(Cart, { id: cart.id }, { lockMode: LockMode.PESSIMISTIC_WRITE });
+      const row = await tx.findOne(Cart, { id: cart.id }, { lockMode: LockMode.PESSIMISTIC_PARTIAL_WRITE });
       if (!row || cartIsClosed(row) || row.appliedPromotionCode !== code) return false;
       row.appliedPromotionCode = null;
       await tx.flush();

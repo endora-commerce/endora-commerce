@@ -4,7 +4,7 @@ import type { ChannelUrlLanguage } from '@endora-commerce/contracts';
 import type { RobotsPolicyRead } from '../../lib/seo/crawler-policy';
 import type { ReachabilityVerdict } from '../../lib/api/backend-reachability';
 import type { ChannelIdentity, ChannelIdentityRead } from '../../lib/channel/channel-identity';
-import { ANONYMOUS_PAGE_HEADER } from '../../lib/pwa/anonymous-page';
+import { ANONYMOUS_PAGE_HEADER, ANONYMOUS_PAGE_PREFIX_HEADER } from '../../lib/pwa/anonymous-page';
 
 /**
  * Feature 167 — the middleware's language handling, run through the exported
@@ -257,6 +257,17 @@ describe('the mark of a page the service worker may keep for offline use', () =>
     for (const path of ['/catalog', '/login', '/offline']) expect(await mark(path), path).toBeNull();
     state.identity = { kind: 'unknown' };
     expect(await mark('/catalog')).toBeNull();
+  });
+
+  it('comes with the language prefix of the address, where it has one, never one from the request', async () => {
+    const prefix = async (path: string, headers: Record<string, string> = {}) =>
+      (await middleware(request(path, headers))).headers.get(ANONYMOUS_PAGE_PREFIX_HEADER);
+    expect(await prefix('/pl')).toBe('pl');
+    expect(await prefix('/pl/catalog')).toBe('pl');
+    expect(await prefix('/pl/catalog', { cookie: 'b2b_session=s1' })).toBeNull();
+    state.identity = channel(false);
+    expect(await prefix('/en/p/drill')).toBe('en');
+    expect(await prefix('/catalog', { [ANONYMOUS_PAGE_PREFIX_HEADER]: 'en' })).toBeNull();
   });
 
   it('is on no redirect, file or outage notice', async () => {

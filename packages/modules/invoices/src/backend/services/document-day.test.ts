@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { documentDayOf } from '@endora-commerce/contracts';
-import { documentDay, momentOfIssue } from './document-day.js';
+import { SettingNotRegistered, SettingOutOfScopeForChannel } from '@endora-commerce/platform/kernel';
+import { createDocumentTimeZoneResolver, documentDay, momentOfIssue } from './document-day.js';
 
 /** Issue #3424 — the day of a document, whatever zone the server runs in. */
 describe('documentDay', () => {
@@ -51,5 +52,22 @@ describe('documentDayOf', () => {
     expect(documentDayOf({ issuedOn: '2027-01-01', issuedAt: '2026-12-31T23:30:00.000Z' })).toBe('2027-01-01');
     expect(documentDayOf({ issuedOn: null, issuedAt: '2026-12-31T23:30:00.000Z' })).toBe('2026-12-31');
     expect(documentDayOf({ issuedAt: new Date('2026-12-31T23:30:00.000Z') })).toBe('2026-12-31');
+  });
+});
+
+describe('createDocumentTimeZoneResolver', () => {
+  const failing = (error: Error) => createDocumentTimeZoneResolver({ get: () => Promise.reject(error) });
+
+  it('is the stored zone, and the shipped one for a value that is not set or names no zone', async () => {
+    const stored = (value: unknown) => createDocumentTimeZoneResolver({ get: async () => value as never });
+    expect(await stored('America/New_York')('us')).toBe('America/New_York');
+    for (const value of ['Mars/Base', '', null, 42]) expect(await stored(value)('us'), String(value)).toBe('Europe/Warsaw');
+    for (const error of [new SettingNotRegistered('test'), new SettingOutOfScopeForChannel('test', 'us')]) {
+      expect(await failing(error)('us'), error.name).toBe('Europe/Warsaw');
+    }
+  });
+
+  it('dates no document when the read fails', async () => {
+    await expect(momentOfIssue(failing(new Error('test')), 'us')).rejects.toThrow('test');
   });
 });

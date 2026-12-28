@@ -504,6 +504,22 @@ const BACKEND_ROOT = join(REPO_ROOT, 'backend');
 const read = (repoRelative: string): string => readFileSync(join(REPO_ROOT, repoRelative), 'utf8');
 
 /**
+ * Where issue #215's moved-tree proof lives: one file per fixture tree, so the
+ * suite's workers spawn them side by side, and the check list they share. The
+ * inventory reads them as one text — a check named in any of them is named —
+ * and holds that each spawning file still takes its list from the shared one, so
+ * the list read here is the list spawned.
+ */
+const MOVED_TREE_CHECK_LIST = 'backend/test/helpers/moved-module-tree-checks.ts';
+const MOVED_TREE_PROOF_FILES: readonly string[] = [
+  MOVED_TREE_CHECK_LIST,
+  'backend/test/unit/scripts/moved-module-tree.test.ts',
+  'backend/test/unit/scripts/moved-module-tree-split.test.ts',
+  'backend/test/unit/scripts/moved-module-tree-whole.test.ts',
+];
+const movedTreeProof = (): string => MOVED_TREE_PROOF_FILES.map(read).join('\n');
+
+/**
  * A check's estate id where it has no npm script: the script's own stem.
  *
  * One derivation, used by both sides of the reconciliation below, so the two
@@ -535,9 +551,11 @@ interface RedProof {
  * `derived-population` means it compares its walk against the module ids the
  * generated manifest index registers, and refuses when a registered module
  * contributed no source. Those checks are the ones
- * `test/unit/scripts/moved-module-tree.test.ts` spawns over a moved tree, and
- * the link below is two-way: a check marked here and missing from that file
- * fails, and so does one proven there and unmarked.
+ * `test/unit/scripts/moved-module-tree.test.ts` spawns over a moved tree — the
+ * list is `test/helpers/moved-module-tree-checks.ts`', shared with the split
+ * and whole-tree files beside it, see `MOVED_TREE_PROOF_FILES` — and the link
+ * below is two-way: a check marked here and missing from those files fails, and
+ * so does one proven there and unmarked.
  *
  * **`deferred-shared-proof` is the third value, and it exists because two
  * states were being recorded under one word** (feature 111, FR-010;
@@ -13546,8 +13564,8 @@ const DEFERRED_SHARED_PROOFS: Readonly<
 };
 
 describe('a floor the shared fixture cannot exercise is a debt, not an exemption (FR-010)', () => {
-  const PROOF_FILE = 'backend/test/unit/scripts/moved-module-tree.test.ts';
-  const proof = read(PROOF_FILE);
+  const PROOF_FILE = MOVED_TREE_PROOF_FILES.join(', ');
+  const proof = movedTreeProof();
 
   it('has a reason and a retiring condition for every deferred floor', () => {
     const undeclared = CHECKS.filter((check) => check.residueGuard === 'deferred-shared-proof')
@@ -13602,9 +13620,20 @@ describe('a check whose population is the module tree proves it read the tree', 
   // The third value is the escape's other side and is reconciled just above: a
   // `deferred-shared-proof` entry the proof file *does* spawn is stale, so a
   // check cannot sit in the ledger and in the proof at once.
-  const PROOF_FILE = 'backend/test/unit/scripts/moved-module-tree.test.ts';
-  const proof = read(PROOF_FILE);
+  const PROOF_FILE = MOVED_TREE_PROOF_FILES.join(', ');
+  const proof = movedTreeProof();
   const basenameOf = (script: string): string => script.slice(script.lastIndexOf('/') + 1);
+
+  it('spawns the shared check list from every file the proof is split into', () => {
+    // The split keeps the guarantee only while each spawning file takes `CHECKS`
+    // from the list read above: a file that grew a list of its own would be
+    // read here and spawn something else.
+    const detached = MOVED_TREE_PROOF_FILES.filter((file) => file !== MOVED_TREE_CHECK_LIST).filter(
+      (file) => !/import \{[^}]*\bCHECKS\b[^}]*\} from '\.\.\/\.\.\/helpers\/moved-module-tree-checks\.js'/.test(read(file)),
+    );
+    expect(detached, `these do not take CHECKS from ${MOVED_TREE_CHECK_LIST}`).toEqual([]);
+    expect(read(MOVED_TREE_CHECK_LIST)).toMatch(/export const CHECKS: readonly MovedTreeCheck\[\] = \[/);
+  });
 
   it('has a moved-tree proof for every check whose population is the module tree', () => {
     const unproven = CHECKS.filter((c) => c.residueGuard === 'derived-population')

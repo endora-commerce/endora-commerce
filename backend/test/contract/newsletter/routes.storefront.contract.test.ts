@@ -608,6 +608,30 @@ describe('Newsletter public subscribe — consents (feature 196)', () => {
     await nothingWrittenFor(email, before);
   });
 
+  it('records the consents in the channel of the request, never the one in `channelCode` (issue #3176)', async () => {
+    const consentChannels = async (email: string) => {
+      await followConfirmationLink(h, email);
+      const rows = (await h.em().getConnection().execute(
+        `select distinct c.sales_channel_id from newsletter_subscriber_consents c
+           join newsletter_subscribers s on s.id = c.subscriber_id where s.email = ?`,
+        [email],
+      )) as Array<{ sales_channel_id: string | null }>;
+      return rows.map((row) => row.sales_channel_id);
+    };
+    const { id: defaultId } = await h.em().findOneOrFail(SalesChannel, { code: 'default' });
+
+    const onDefault = await subscribe({ consents: ['newsletter_marketing'] }, { requestChannel: 'default' });
+    expect(onDefault.res.statusCode, onDefault.res.body).toBe(200);
+    expect(await consentChannels(onDefault.email)).toEqual([defaultId]);
+
+    const onThis = await subscribe({
+      channelCode: 'default',
+      consents: ['newsletter_marketing', codes.marketing, codes.privacy],
+    });
+    expect(onThis.res.statusCode, onThis.res.body).toBe(200);
+    expect(await consentChannels(onThis.email)).toEqual([channelId]);
+  });
+
   it('records one consent per given applicable code, in the request language, with the server\u2019s text (US1-3, US1-4, US1-5)', async () => {
     const { email, res } = await subscribe({
       consents: ['newsletter_marketing', codes.marketing, codes.privacy, codes.privacy, codes.inactive, codes.elsewhere, 'no_such_code', 'Not A Code'],
