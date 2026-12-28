@@ -63,6 +63,7 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 
 | Akcja | Otwiera | Uprawnienie |
 | --- | --- | --- |
+| `corrections-to-issue` | `/returns/corrections-to-issue` | `returns:read` |
 | `open-returns` | `/returns` | `returns:read` |
 | `return-clauses` | `/returns/clauses` | `returns:read` |
 | `return-statuses` | `/returns/statuses` | `returns:read` |

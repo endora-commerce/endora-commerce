@@ -96,10 +96,12 @@ describe('Header', () => {
 });
 
 const LINKS = {
+  consumers: false,
   categories: [{ path: '/c/laczniki', name: 'Łączniki' }],
   pages: { reklamacje: '/pl/reklamacje', regulamin: '/pl/dokumenty/regulamin', 'polityka-prywatnosci': '/pl/polityka-prywatnosci' },
 };
 const ENGLISH_LINKS = {
+  consumers: false,
   categories: [{ path: '/c/fasteners', name: 'Fasteners' }],
   pages: { reklamacje: '/en/returns', regulamin: '/en/terms' },
 };
@@ -148,10 +150,20 @@ describe('Footer', () => {
   });
 
   it('with no category and no page links only the shop\'s own routes, and leaves the legal row out', () => {
-    const html = renderToString(<Footer links={{ categories: [], pages: {} }} locale="pl-PL" modules={ALL_PRESENT} />);
+    const html = renderToString(<Footer links={{ categories: [], pages: {}, consumers: false }} locale="pl-PL" modules={ALL_PRESENT} />);
     const paths = [...html.matchAll(/href="(\/[^"]*)"/g)].map((m) => m[1]);
     expect(paths).toEqual(['/catalog', '/quick-order', '/account', '/orders', '/quote-requests', '/shopping-lists', '/kontakt']);
     expect(html).not.toContain('inline-flex gap-4');
+  });
+
+  it('gives consumers the way to withdraw from a contract while the returns are on (#905)', () => {
+    const footer = (consumers: boolean, returns: boolean) =>
+      renderToString(
+        <Footer links={{ ...LINKS, consumers }} locale="pl-PL" modules={{ ...ALL_PRESENT, isPresent: (id: string) => id !== 'returns' || returns }} />,
+      );
+    expect(footer(true, true)).toMatch(/href="[^"]*\/withdraw"[^>]*>Odstąp od umowy tutaj</);
+    expect(footer(false, true)).not.toContain('/withdraw');
+    expect(footer(true, false)).not.toContain('/withdraw');
   });
 });
 
