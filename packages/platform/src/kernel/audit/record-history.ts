@@ -1,4 +1,5 @@
 import {
+  aggregateCommandSourceSchema,
   ERROR_CODES,
   type AdminUserReadPort,
   type RecordHistoryPage,
@@ -147,6 +148,33 @@ export function withoutCustomFields(state: unknown): unknown {
   return rest;
 }
 
+/**
+ * The actions whose own state has a field called `source`: an Opportunity's creation (its origin)
+ * and the steps of a merge (what started it). Their `source` is never read as a caller's code.
+ */
+const OWN_SOURCE_ACTION = /^crm\.opportunity\.create$|\.merge(?:[._]|$)/;
+
+/**
+ * Which caller asked for the write of an entry (issue #2720), and the state after without the code
+ * where it was read from there. The code is the entry's `callerSource`; an entry recorded before
+ * 0.116.0 carries it as `stateAfter.source` instead, beside the record's fields
+ * (`specs/conventions/audit-state.md`), and there it is no field of the record.
+ */
+export function readCallerSource(entry: {
+  readonly action: string;
+  readonly callerSource?: string | null;
+  readonly stateAfter?: unknown;
+}): { readonly callerSource: string | null; readonly after: unknown } {
+  const after = entry.stateAfter ?? null;
+  const own = entry.callerSource?.trim();
+  if (own) return { callerSource: own, after };
+  const state = asRecord(after);
+  if (state === null || OWN_SOURCE_ACTION.test(entry.action)) return { callerSource: null, after };
+  const { source, ...rest } = state;
+  const code = aggregateCommandSourceSchema.safeParse(source);
+  return code.success ? { callerSource: code.data, after: rest } : { callerSource: null, after };
+}
+
 export interface RecordHistoryDeps {
   /** The kernel's audit port. */
   readonly auditLog: Pick<AuditPort, 'query'>;
@@ -208,7 +236,8 @@ export async function readRecordHistory(deps: RecordHistoryDeps, input: RecordHi
   const actors = actorIds.length > 0 ? await deps.adminUsers.findByIds(actorIds) : [];
   const names = new Map(actors.map((admin) => [admin.id, `${admin.firstName} ${admin.lastName}`.trim() || admin.email]));
 
-  const stored = page.map((entry) => ({ before: entry.stateBefore ?? null, after: entry.stateAfter ?? null }));
+  const callers = page.map(readCallerSource);
+  const stored = page.map((entry, index) => ({ before: entry.stateBefore ?? null, after: callers[index]?.after ?? null }));
   const pointers = stored.map(valueChangeIdOf);
   const recorded = input.recorded === undefined ? stored : stored.map(input.recorded);
   const ids = [...new Set(pointers.filter((id): id is string => id !== null))];
@@ -227,6 +256,7 @@ export async function readRecordHistory(deps: RecordHistoryDeps, input: RecordHi
         actedAt: entry.actedAt.toISOString(),
         action: entry.action,
         actor: actorOf(entry, names),
+        callerSource: callers[index]?.callerSource ?? null,
         before: shown?.before ?? null,
         after: shown?.after ?? null,
         references: [...(shown?.references ?? [])],

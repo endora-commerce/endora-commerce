@@ -170,7 +170,11 @@ refuses a value that does not match the schema with `422 VALIDATION_FAILED` befo
 runs, and the audit port's `record` / `recordWithin` refuse it the same way for a writer that
 records directly; a child Command does not inherit it. `withCallerOptions` from
 `@endora-commerce/platform/commands` sets it from a port's options. Entries recorded before
-0.116.0 carry the code as `stateAfter.source` and stay as they are.
+0.116.0 carry the code as `stateAfter.source` and stay as they are. A record history serves the
+code as an entry's `callerSource`, read by the platform's `readCallerSource`: the field, else
+`stateAfter.source` of such an entry, except on the actions whose state has a `source` of its own
+(an Opportunity's creation, the steps of a merge). A new action that keeps a field named `source`
+in its states, on a record with a history, is added there.
 
 ### 8. A removal's state (issue #1989)
 

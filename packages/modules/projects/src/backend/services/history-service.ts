@@ -7,7 +7,7 @@ import {
 } from '@endora-commerce/contracts';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { HttpError } from '@endora-commerce/platform/http';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
+import { readCallerSource, type AuditPort } from '@endora-commerce/platform/kernel';
 import { reaches, type OrgReach } from '../domain/visibility-rule.js';
 import { ambientReach, isUuid, uuidArray, type ProjectAccess } from './project-access.js';
 import type { ProjectReferenceService } from './reference-service.js';
@@ -248,8 +248,9 @@ export class ProjectHistoryService {
       data: page.map((entry, index) => {
         const actorId = entry.actorAdminUserId ?? null;
         const changeId = pointerOf(entry);
+        const caller = readCallerSource(entry);
         const stored = withValueChange(
-          { before: entry.stateBefore ?? null, after: entry.stateAfter ?? null },
+          { before: entry.stateBefore ?? null, after: caller.after },
           changeId === null ? null : (changes.get(changeId) ?? null),
         );
         const before = withTaskTitles(stored.before);
@@ -262,6 +263,7 @@ export class ProjectHistoryService {
             actorId === null
               ? { kind: 'system', id: null, name: null }
               : { kind: 'admin', id: actorId, name: names.get(actorId) ?? null },
+          callerSource: caller.callerSource,
           before: served(before),
           after: served(after),
           references: referencesOf(index),

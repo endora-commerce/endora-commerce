@@ -2779,6 +2779,7 @@
   "history.actor.system": "System",
   "history.actor.customer": "Customer",
   "history.actor.deleted": "A former administrator",
+  "history.actor.source": "Source: {code}",
   "history.status.from": "from",
   "history.status.to": "to",
   "cursorPagination.label": "Pages of the list",

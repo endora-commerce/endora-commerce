@@ -1177,6 +1177,12 @@ export const OpportunityHistoryEntrySchema = z.object({
     id: z.string().nullable(),
     name: z.string().nullable(),
   }),
+  /**
+   * Issue #2720 — the code the caller named itself with (an integration, `import_export`, a hook
+   * module), shown beside the actor as the audit log shows it. `null` when no caller named one.
+   * Optional so an answer of a server that predates it still parses.
+   */
+  callerSource: z.string().nullable().optional(),
   before: z.unknown().nullable(),
   after: z.unknown().nullable(),
   /**

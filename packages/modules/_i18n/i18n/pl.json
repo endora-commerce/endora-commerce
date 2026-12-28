@@ -2781,6 +2781,7 @@
   "history.actor.system": "System",
   "history.actor.customer": "Klient",
   "history.actor.deleted": "Były administrator",
+  "history.actor.source": "Źródło: {code}",
   "history.status.from": "z",
   "history.status.to": "na",
   "cursorPagination.label": "Strony listy",

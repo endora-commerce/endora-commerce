@@ -7,7 +7,7 @@ import {
   type OpportunityReference,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
+import { readCallerSource, type AuditPort } from '@endora-commerce/platform/kernel';
 import { CrmOpportunityValueChange } from '../entities/crm-opportunity-value-change.entity.js';
 import { isUuid, loadOpportunity } from './opportunity-access.js';
 import type { ReferenceService } from './reference-service.js';
@@ -224,8 +224,9 @@ export class OpportunityHistoryService {
     const changes = new Map<string, StoredValueChange>(
       stored.map((row) => [row.id, { before: row.before ?? null, after: row.after ?? null }]),
     );
-    const states = page.map((entry) => {
-      const raw = { before: entry.stateBefore ?? null, after: entry.stateAfter ?? null };
+    const callers = page.map(readCallerSource);
+    const states = page.map((entry, index) => {
+      const raw = { before: entry.stateBefore ?? null, after: callers[index]?.after ?? null };
       const pointer = valueChangeIdOf(raw);
       return withStoredValues(raw, pointer === null ? null : (changes.get(pointer) ?? null));
     });
@@ -249,6 +250,7 @@ export class OpportunityHistoryService {
             actorId === null
               ? { kind: 'system', id: null, name: null }
               : { kind: 'admin', id: actorId, name: actorNames.get(actorId) ?? null },
+          callerSource: callers[index]?.callerSource ?? null,
           before: visibleState(states[index]?.before ?? null, mayReadCustomFields),
           after: visibleState(states[index]?.after ?? null, mayReadCustomFields),
           references: referencesOf(index),

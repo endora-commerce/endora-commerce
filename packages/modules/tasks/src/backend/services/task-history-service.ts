@@ -7,7 +7,7 @@ import {
 } from '@endora-commerce/contracts';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { HttpError } from '@endora-commerce/platform/http';
-import type { AuditPort } from '@endora-commerce/platform/kernel';
+import { readCallerSource, type AuditPort } from '@endora-commerce/platform/kernel';
 import { personNamer } from './person-name.js';
 import { actingAdminUserId, type TaskAccess } from './task-access.js';
 import { taskNotFound } from './task-errors.js';
@@ -283,8 +283,9 @@ export class TaskHistoryService {
       .map((entry) => valueChangeIdOf({ before: entry.stateBefore ?? null, after: entry.stateAfter ?? null }))
       .filter((id): id is string => id !== null);
     const changes = await this.#valueChanges(task.id, pointers);
-    const states = page.map((entry) => {
-      const raw = { before: entry.stateBefore ?? null, after: entry.stateAfter ?? null };
+    const callers = page.map(readCallerSource);
+    const states = page.map((entry, index) => {
+      const raw = { before: entry.stateBefore ?? null, after: callers[index]?.after ?? null };
       const pointer = valueChangeIdOf(raw);
       return withStoredValues(raw, pointer === null ? null : (changes.get(pointer) ?? null));
     });
@@ -338,6 +339,7 @@ export class TaskHistoryService {
             actorId === null
               ? { kind: 'system', id: null, name: null }
               : { kind: 'admin', id: actorId, name: names.get(actorId) ?? null },
+          callerSource: callers[index]?.callerSource ?? null,
           before: served(states[index]?.before ?? null),
           after: served(states[index]?.after ?? null),
           references: [],
