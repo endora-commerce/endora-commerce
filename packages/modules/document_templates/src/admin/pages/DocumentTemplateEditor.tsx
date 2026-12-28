@@ -33,7 +33,7 @@ import {
   useLoadCompletionFilter,
   usePuckChrome,
 } from '@endora-commerce/page-builder-admin';
-import { countComponentNames, createColorField } from '@endora-commerce/page-builder-core';
+import { countComponentNames, createColorField, withTranslatedFields } from '@endora-commerce/page-builder-core';
 import {
   BlockRenderEnvironmentProvider,
   DocumentSampleProvider,
@@ -336,10 +336,20 @@ export function DocumentTemplateEditor(): ReactNode {
     if (uncategorised.length > 0) categories['blocks'] = { title: t('editor.otherBlocks'), components: uncategorised };
     categories['other'] = { ...(categories['other'] ?? {}), visible: false };
     const rootFields = Object.fromEntries(Object.entries(descriptor.rootFields).map(([key, field]) => [key, puckField(field)]));
+    // Issue #3198 — the document's own properties, in the admin's language.
+    const { fields: pageFields } = withTranslatedFields(
+      'page',
+      { fields: rootFields } as unknown as ComponentConfig,
+      (_name, key) => {
+        const text = t(`document.${key}`);
+        return text === `document_templates.document.${key}` ? undefined : text;
+      },
+      () => undefined,
+    );
     return {
       components,
       categories,
-      root: { fields: rootFields, defaultProps: { ...(type?.pageDefaults ?? {}) } },
+      root: { fields: pageFields, defaultProps: { ...(type?.pageDefaults ?? {}) } },
     } as Config;
   }, [descriptor, editors, storedNamesKey, labelOf, translateIn, t, type?.pageDefaults]);
 

@@ -3,6 +3,7 @@
 import { isValidElement, type CSSProperties } from 'react';
 import { type ComponentConfig, type Fields, type PuckComponent } from '@puckeditor/core';
 import {
+  PAGE_BUILDER_CONTENT_DEFAULTS,
   buildResponsiveCSSValueVars,
   normalizeResponsive,
   PB_RESPONSIVE_METADATA,
@@ -451,7 +452,8 @@ const headingConfig: ComponentConfig<{ props: HeadingProps }> = {
     level: 'h2',
     size: 'h2',
     font: 'heading',
-    text: plainTextToInlineRichText('Section heading'),
+    // The English; an editor seeds it in the edited content language (`CMS_CONTENT_DEFAULT_PROPS`).
+    text: plainTextToInlineRichText(PAGE_BUILDER_CONTENT_DEFAULTS.en['heading.text']),
     align: 'start',
     ...DEFAULT_BOX_PROPS,
   },

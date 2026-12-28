@@ -24,6 +24,7 @@ import type {
   EmailHeadingProps,
   EmailImageProps,
   EmailInsertBlockProps,
+  EmailInsertTemplateProps,
   EmailLogoProps,
   EmailOrderLabeledVarProps,
   EmailOrderSummaryProps,
@@ -276,6 +277,14 @@ export const EmailSpacer: ComponentConfig<EmailSpacerProps> = {
   render: ({ height }) => <div style={{ height }} />,
 };
 
+/** What a row of the table is called in its list: its cells' texts. */
+function emailTableRowText(row: EmailTableRow): string {
+  return (row.cells ?? [])
+    .map((cell) => cell.value?.trim())
+    .filter(Boolean)
+    .join(' | ');
+}
+
 function padEmailTableRow(row: EmailTableRow, colCount: number): EmailTableRow {
   const cells = [...(row.cells ?? [])];
   while (cells.length < colCount) cells.push({ value: '' });
@@ -290,6 +299,7 @@ export const EmailTable = {
       label: 'Columns',
       getItemSummary: (item: EmailTableHeader, index?: number) =>
         item.label?.trim() || `Column ${(index ?? 0) + 1}`,
+      metadata: { pageBuilder: { itemText: (item: EmailTableHeader) => item.label?.trim() } },
       arrayFields: {
         label: { type: 'text', label: 'Header' },
       },
@@ -300,13 +310,8 @@ export const EmailTable = {
     tableRows: {
       type: 'array',
       label: 'Rows',
-      getItemSummary: (item: EmailTableRow, index?: number) => {
-        const preview = (item.cells ?? [])
-          .map((c) => c.value?.trim())
-          .filter(Boolean)
-          .join(' | ');
-        return preview || `Row ${(index ?? 0) + 1}`;
-      },
+      getItemSummary: (item: EmailTableRow, index?: number) => emailTableRowText(item) || `Row ${(index ?? 0) + 1}`,
+      metadata: { pageBuilder: { itemText: emailTableRowText } },
       arrayFields: {
         cells: {
           type: 'array',
@@ -316,6 +321,7 @@ export const EmailTable = {
           },
           getItemSummary: (item: { value?: string }, i?: number) =>
             item.value?.trim() || `Cell ${(i ?? 0) + 1}`,
+          metadata: { pageBuilder: { itemText: (item: { value?: string }) => item.value?.trim() } },
         },
       },
       defaultItemProps: { cells: [{ value: '' }, { value: '' }] },
@@ -1180,6 +1186,25 @@ export const EmailInsertBlock: ComponentConfig<EmailInsertBlockProps> = {
   },
 };
 
+/** Embeds a whole e-mail template by its code (#3198); the editor offers the templates to choose from. */
+export const EmailInsertTemplate: ComponentConfig<EmailInsertTemplateProps> = {
+  label: 'Insert template',
+  fields: { code: { type: 'text', label: 'Template code' } },
+  defaultProps: { code: '' },
+  render: ({ code }) => {
+    // Puck mounts `render` as a component — see `EmailLogo` above.
+    // eslint-disable-next-line react-hooks/rules-of-hooks
+    const { templates } = useEmailEmbeds();
+    const preview = code ? templates[code] : null;
+    if (preview) return <>{preview}</>;
+    return (
+      <div style={{ padding: 8, border: '1px dashed #cbd5e1', color: '#64748b' }}>
+        {code ? `Template "${code}"` : 'Choose a template'}
+      </div>
+    );
+  },
+};
+
 /**
  * Every entry in this map declares `['email']` and nothing else (feature 096,
  * D-10).
@@ -1284,5 +1309,6 @@ export const defaultEmailBuilderConfig: Config = {
     'transactional_emails.EmailSpacer': emailComponent(EmailSpacer),
     'transactional_emails.EmailTable': emailComponent(EmailTable),
     'transactional_emails.EmailInsertBlock': emailComponent(EmailInsertBlock),
+    'transactional_emails.EmailInsertTemplate': emailComponent(EmailInsertTemplate),
   },
 };

@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { StrictMode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
@@ -51,7 +53,7 @@ const { DocumentTemplateEditor } = await import(
   '../../../../packages/modules/document_templates/src/admin/pages/DocumentTemplateEditor'
 );
 
-function renderEditor(permissions: string[] = ['*']): HTMLElement {
+function renderEditor(permissions: string[] = ['*'], texts: Record<string, string> = {}): HTMLElement {
   return renderWithSession(
     <StrictMode>
       <MemoryRouter initialEntries={['/document-templates/00000000-0000-4000-8000-0000000000d1']}>
@@ -84,7 +86,7 @@ function renderEditor(permissions: string[] = ['*']): HTMLElement {
           },
         },
       ],
-      bundle: BUNDLE,
+      bundle: { ...BUNDLE, document_templates: { ...BUNDLE.document_templates, ...texts } },
     },
   ).container;
 }
@@ -128,6 +130,32 @@ describe('DocumentTemplateEditor (spec 152)', () => {
     fireEvent.change(screen.getByLabelText('editor.language'), { target: { value: 'de-DE' } });
     fireEvent.click(await screen.findByRole('button', { name: 'editor.startFrom' }));
     await waitFor(() => expect(lastPuck!.data.content.length).toBe(2));
+  });
+
+  it('names the document’s own properties in the admin’s language (#3198)', async () => {
+    renderEditor(['*'], {
+      'document.fields.pageSize.label': 'Rozmiar strony',
+      'document.fields.pageSize.options.A4': 'Arkusz A4',
+    });
+    await waitFor(() => expect(lastPuck).not.toBeNull());
+    expect(lastPuck!.config.root?.fields).toMatchObject({
+      pageSize: { label: 'Rozmiar strony', options: [{ label: 'Arkusz A4', value: 'A4' }] },
+    });
+  });
+
+  it('has a key in both languages for every property the server describes (#3198)', () => {
+    const bundle = (language: string): Record<string, string> =>
+      JSON.parse(readFileSync(resolve(process.cwd(), `../packages/modules/document_templates/i18n/${language}.json`), 'utf8'));
+    const source = readFileSync(
+      resolve(process.cwd(), '../packages/modules/document_templates/src/backend/services/builder-descriptor.ts'),
+      'utf8',
+    );
+    const properties = [...source.matchAll(/^ {2}(\w+): \{\s*type: '\w+',\s*label: '([^']+)'/gm)].map(([, key, label]) => [key, label]);
+    expect(properties).toHaveLength(11);
+    for (const [key, label] of properties) {
+      expect(bundle('en')[`document.fields.${key}.label`]).toBe(label);
+      expect(bundle('pl')[`document.fields.${key}.label`]).toBeTruthy();
+    }
   });
 
   it('saves the edited language with the loaded version, and a stale version opens the reload dialog (FR-006)', async () => {
