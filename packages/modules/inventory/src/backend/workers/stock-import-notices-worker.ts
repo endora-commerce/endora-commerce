@@ -4,8 +4,9 @@ import { enterSystemScope, type PlatformLogger } from '@endora-commerce/platform
 import type { StockImportNotices, StockImportNoticesQueue } from '../services/stock-import-notices.js';
 
 /**
- * The messages of a stock import, sent from a queue (issue #3589, Constitution X): one job per file,
- * with the ids of the products it concerns and no customer data. Attached with `ctx.worker`, so it
+ * The messages of a stock import, sent from a queue (issue #3589, Constitution X): one job for the
+ * low-stock message of a file and one for the customers who wait, so that a customer's message that is
+ * tried again does not send the operator's again. A job holds product ids and no customer data. Attached with `ctx.worker`, so it
  * stops with the module, and built only where the host says that this process consumes queues.
  */
 export const STOCK_IMPORT_NOTICES_QUEUE = 'inventory.stock-import-notices';
@@ -26,7 +27,12 @@ export function createStockImportNoticesQueue(redis: Redis | undefined): StockIm
           backoff: { type: 'exponential', delay: 10_000 },
         },
       });
-      await queue.add(JOB, notices, { jobId: `import-${notices.importId}` });
+      const { importId, lowered, restocked } = notices;
+      const jobs = [
+        { part: 'low-stock', data: { importId, lowered, restocked: [] } },
+        { part: 'restocked', data: { importId, lowered: [], restocked } },
+      ].filter(({ data }) => data.lowered.length + data.restocked.length > 0);
+      await queue.addBulk(jobs.map(({ part, data }) => ({ name: JOB, data, opts: { jobId: `import-${importId}-${part}` } })));
       return true;
     },
     async close() {

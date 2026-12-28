@@ -353,10 +353,12 @@ subskrybentów: zapisy zostają zużyte i nic nie jest wysyłane — także żad
 
 **Po pliku ze stanami.** Plik ze stanami, ten z *Import / Eksport* i ten jednego magazynu, powiadamia
 czekających klientów według tych samych reguł, każdego raz. Import nie czeka na wiadomości: wstawia
-jedno zadanie do kolejki `inventory.stock-import-notices`, a ono wysyła e-mail o niskich stanach z
-tego pliku, a potem e-maile do klientów. Produkt, który w chwili wykonania zadania znów jest
+najwyżej dwa zadania do kolejki `inventory.stock-import-notices`, jedno z e-mailem o niskich stanach z
+tego pliku i jedno z e-mailami do klientów. Produkt, który w chwili wykonania tego drugiego znów jest
 wyprzedany, zostaje pominięty, a jego klienci czekają dalej. Zadanie, które się nie powiodło, jest
-ponawiane, najwyżej pięć razy w sumie; kto dostał wiadomość, nie dostaje jej drugi raz. Bez kolejki
+ponawiane, najwyżej pięć razy w sumie. Klient jest oznaczany jako powiadomiony zaraz po swojej
+wiadomości, więc kolejna próba pisze tylko do pozostałych i nie wysyła ponownie e-maila o niskich
+stanach. Tylko proces zatrzymany między wiadomością a jej oznaczeniem może wysłać tę jedną drugi raz. Bez kolejki
 wiadomości wysyła proces, który wykonał import, po udzieleniu odpowiedzi. Import przerwany w trakcie
 powiadamia o tym, co zapisał.
 
@@ -379,7 +381,8 @@ zamiast tego jeden e-mail na cały przebieg: e-mail transakcyjny **Niskie stany 
 stanów** (`low_stock_digest`), do tego samego odbiorcy. Wymienia produkty, których stan spadł w tym
 przebiegu do progu lub poniżej, od najniższego stanu, ze stanem i progiem:
 najwyżej 50, a potem liczbę pozostałych. Przebieg, w którym żaden produkt nie spadł do progu,
-nie wysyła nic. To osobny e-mail transakcyjny, więc operator edytuje go oraz włącza i wyłącza
+nie wysyła nic. Konektor, który wywołuje port importu partiami, powoduje jeden e-mail na partię, bo każde
+wywołanie to osobny przebieg. To osobny e-mail transakcyjny, więc operator edytuje go oraz włącza i wyłącza
 niezależnie od pojedynczego alertu (`low_stock_alert`), który nadal wysyła każda inna zmiana stanu.
 
 Oba są pisane w domyślnym języku domyślnego kanału systemu. Tego samego języka używa ich

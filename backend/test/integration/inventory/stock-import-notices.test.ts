@@ -256,6 +256,22 @@ describe('the queue of the messages (real Redis and BullMQ)', () => {
     expect(deliver).toHaveBeenCalledOnce();
   });
 
+  it('sends the low-stock message of a file once when a message to a customer fails', async () => {
+    const told: StockImportNotices = { ...notices(), lowered: [{ productId: randomUUID(), before: 9, after: 1 }] };
+    const lowered: string[] = [];
+    let customers = 0;
+    start(async (part) => {
+      lowered.push(...part.lowered.map((product) => product.productId));
+      customers += part.restocked.length;
+      return part.restocked.length > 0 ? [new Error('mail server')] : [];
+    });
+    await producer.add(told);
+    await vi.waitFor(async () => expect(await queue.getJobCounts('delayed')).toEqual({ delayed: 1 }), { timeout: 10_000 });
+    await (await queue.getDelayed())[0]!.promote();
+    await vi.waitFor(() => expect(customers).toBe(2), { timeout: 10_000 });
+    expect(lowered).toEqual(told.lowered.map((product) => product.productId));
+  });
+
   it('takes nothing when the host offers no queue', async () => {
     expect(await createStockImportNoticesQueue(undefined).add(notices())).toBe(false);
   });

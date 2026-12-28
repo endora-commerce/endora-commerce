@@ -43,7 +43,7 @@ export interface RestockedStock {
 }
 
 export interface StockImportNotices {
-  /** The file. Its low-stock message carries the id, so a repeated job sends it once. */
+  /** The file. Its low-stock message carries the id. */
   importId: string;
   lowered: Array<{ productId: string; before: number; after: number; ofVariants?: true }>;
   restocked: RestockedStock[];
@@ -201,9 +201,12 @@ export class StockImportNotifier {
 }
 
 /**
- * Sends the messages of one file. Safe to repeat: the low-stock message carries the file's id, and a
- * customer who was told is not waiting any more. One product that fails does not hold back the others:
- * the failures are answered at the end, and the queue tries again when there are any.
+ * Sends the messages in `notices`. One that fails does not hold back the others: the failures are
+ * answered at the end, and the queue tries again when there are any. A customer who was told is not
+ * waiting any more, so another try tells only the others.
+ *
+ * Both kinds read the stock again here, outside the import's locks: a quantity that was corrected
+ * meanwhile alarms nobody, and nobody is told of a product that is sold out again.
  */
 export async function deliverStockImportNotices(
   services: {

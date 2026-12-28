@@ -8,5 +8,7 @@ A stock file tells what it changed.
 - The customers who wait for a product that a file brings back are told, once each. Until now the file of *Import / Export* told nobody. The messages are sent from the queue `inventory.stock-import-notices`, so the import does not wait for them; a deployment without a worker for module queues sends none until one runs.
 - The transactional e-mail *Low stock after a stock synchronisation* (`low_stock_digest`) is now called *Low stock after a stock update*, and its default text names a stock file as well. An edited template keeps its text.
 - `inventory.adjusted.v1` of a warehouse's file carries `importId`. A subscriber that sends messages per event should leave out events with an `importId`, as with `syncId`.
+- New peer dependencies: `bullmq` `^6` and `ioredis` `^5`, the ranges the other modules with a queue have.
+- A back-in-stock message that cannot be sent no longer keeps the other customers of that product from theirs, and each customer is marked as told right after their message.
 
 Issue #3589.

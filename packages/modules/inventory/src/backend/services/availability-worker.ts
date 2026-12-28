@@ -137,6 +137,8 @@ export class AvailabilityWorker {
     // subscribed in; a subscription with none (written before #696) keeps the Global name.
     const productNames = await backInStockNames(subscriptions, product, this.catalogTexts);
 
+    const failures: unknown[] = [];
+    let notified = 0;
     for (const sub of subscriptions) {
       const productName = productNames.get(sub.id) ?? (product.name || product.sku);
       // Feature 010: subscriptions can carry an `email` directly
@@ -149,29 +151,38 @@ export class AvailabilityWorker {
         sub.notifiedAt = now;
         continue;
       }
-      await sendBackInStockEmail(
-        { templateEmail: this.templateEmail, mailer: this.mailer },
-        {
-          notificationId: sub.id,
-          to,
-          productName,
-          salesChannelId: sub.salesChannelId ?? null,
-          languageCode: sub.languageCode ?? null,
-          meta: {
-            productId: input.productId,
-            variantId: sub.variantId ?? null,
+      try {
+        await sendBackInStockEmail(
+          { templateEmail: this.templateEmail, mailer: this.mailer },
+          {
             notificationId: sub.id,
+            to,
+            productName,
+            salesChannelId: sub.salesChannelId ?? null,
+            languageCode: sub.languageCode ?? null,
+            meta: {
+              productId: input.productId,
+              variantId: sub.variantId ?? null,
+              notificationId: sub.id,
+            },
           },
-        },
-      );
+        );
+      } catch (err) {
+        failures.push(err);
+        continue;
+      }
       // Issue #1291 — consumed is `notified`, whether a mail left or the operator switched the
       // e-mail off (`sendBackInStockEmail` returns either way); `notifiedAt` alone left the row
       // reading `queued` in the admin list and its status filter.
       sub.status = 'notified';
       sub.notifiedAt = now;
+      notified += 1;
+      // Issue #3589 — stored at once: whoever comes later may fail, and another try tells only them.
+      await em.flush();
     }
     await em.flush();
-    return { notified: subscriptions.length };
+    if (failures.length > 0) throw failures[0];
+    return { notified };
     });
   }
 
