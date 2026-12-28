@@ -698,8 +698,10 @@ export interface PaymentStatusTransition {
  *
  * - `awaiting_payment` and `deferred` are **initial** — assigned at placement,
  *   never reached by an edge.
- * - `refunded` is **terminal** — nothing leaves it, so a refunded order is
- *   never marked paid again.
+ * - `refunded` is **terminal** — no edge leaves it, so nobody marks a refunded
+ *   order paid again. An operator's own mark, set by mistake, is withdrawn
+ *   (`DELETE /api/v1/admin/orders/:id/refund-mark`, issue #2904), which is an
+ *   act of its own and not a move of this graph.
  * - `refunded` is reached only from `paid`: nothing else was paid.
  * - `failed` is reached only by settlement: a payment fails at the gateway or
  *   it does not (feature 085, FR-024).
@@ -731,13 +733,40 @@ export function paymentStatusTargets(
  * `code` is the refusal token the error envelope picks the sentence by:
  * `payment_refunded` — the order is refunded, so nothing may follow;
  * `payment_not_paid` — `refunded` was asked for an order that was never paid.
+ * Issue #2904, for the withdrawal of a mark: `payment_not_refunded` — the order
+ * has none; `payment_refund_recorded` — a payment record says the money went
+ * back, so it is no mark of an operator's to withdraw.
  */
 export const orderPaymentStatusRefusalDetailsSchema = z.object({
-  code: z.enum(['payment_refunded', 'payment_not_paid']),
+  code: z.enum(['payment_refunded', 'payment_not_paid', 'payment_not_refunded', 'payment_refund_recorded']),
   from: paymentStatusSchema,
   to: paymentStatusSchema,
 });
 export type OrderPaymentStatusRefusalDetails = z.infer<typeof orderPaymentStatusRefusalDetailsSchema>;
+
+/**
+ * `GET /api/v1/admin/orders/:id/refund-mark` (issue #2904) — the figures an
+ * operator sees before marking an order refunded, or before withdrawing the
+ * mark. The mark says that the whole amount received was given back. Money is a
+ * two-place decimal string in `currency`.
+ */
+export const orderRefundMarkSchema = z.object({
+  currency: z.string(),
+  /** What the buyer paid: the captured payments, or the order's total when a person recorded it as paid. */
+  received: z.string(),
+  /** What the payments and the settled returns record as given back. */
+  refunded: z.string(),
+  /** What settled returns withheld: damages, outside VAT, and fees. */
+  keptDamages: z.string(),
+  keptFees: z.string(),
+  /** What the mark says was given back beyond `refunded`; never below 0. */
+  markAdds: z.string(),
+  /** Goods were sent and not all of them came back. */
+  goodsKept: z.boolean(),
+  /** The order is marked refunded and no payment record says so: an operator may take the mark back. */
+  withdrawable: z.boolean(),
+});
+export type OrderRefundMark = z.infer<typeof orderRefundMarkSchema>;
 
 export const adminOrderRefundRequestSchema = z.object({
   amount: twoDecimalAmount(z.number().finite().positive()).optional(),
