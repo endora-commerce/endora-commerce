@@ -7,6 +7,7 @@ import { RelatedPostsStrip } from './RelatedPostsStrip';
 import { RelatedProductsStrip } from './RelatedProductsStrip';
 import { TagChipStrip } from './TagChipStrip';
 import { AuthorBox } from './AuthorBox';
+import type { ProductRatings } from '../../../lib/reviews/product-reviews-read';
 import type { ModuleActionPresence } from '../../../lib/module-action-presence';
 import { formatDay } from '../../../lib/i18n/moment';
 
@@ -27,6 +28,7 @@ export function BlogPostPage({
   relatedProducts,
   salesChannelCode,
   presence,
+  ratings = null,
   origin,
 }: {
   payload: BlogBySlugPostResponse;
@@ -44,6 +46,8 @@ export function BlogPostPage({
   salesChannelCode: string | undefined;
   /** Which action modules are present, for the product cards (issue #672). */
   presence: ModuleActionPresence;
+  /** The started read of the related products' averages, `null` while there is none (`startProductRatings`). */
+  ratings?: Promise<ProductRatings> | null;
   /** The page's origin (`pageOrigin()`), for the post's and the trail's structured data. */
   origin: string;
 }): ReactNode {
@@ -104,6 +108,7 @@ export function BlogPostPage({
         locale={locale}
         salesChannelCode={salesChannelCode}
         presence={presence}
+        ratings={ratings}
       />
     </article>
   );
