@@ -13,9 +13,9 @@ import { AuditLogEntry } from '@endora-commerce/platform/kernel';
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
 import type { ReturnErasureService } from '../../../../packages/modules/returns/src/backend/services/return-erasure-service.js';
 import {
-  runReturnsWithdrawalsJob,
-  type ReturnsWithdrawalsJobDeps,
-} from '../../../../packages/modules/returns/src/backend/workers/returns-withdrawals-worker.js';
+  runReturnsHousekeepingJob,
+  type ReturnsHousekeepingJobDeps,
+} from '../../../../packages/modules/returns/src/backend/workers/returns-housekeeping-worker.js';
 import { ADMIN_COOKIE, anyReasonId, resetReturnGraph, seedReturnableOrder, type SeededOrder } from './helpers.js';
 import { asMember, makeMember, makeOrganization, releaseMembers, type ReturnsFixtureMember } from './organization-fixtures.js';
 import { captureReturnsNotificationJobs, processReturnsNotification, type CapturedReturnsJob } from './notification-jobs.js';
@@ -317,12 +317,12 @@ describe('905 — the withdrawal function', () => {
 
     it('the hourly pass sends one that did not go out, and never a second', async () => {
       const { id, orderId } = await filed();
-      const deps = h.container.resolve('returnsWithdrawalsDeps') as ReturnsWithdrawalsJobDeps;
-      await runReturnsWithdrawalsJob(deps, new Date());
+      const deps = h.container.resolve('returnsHousekeepingDeps') as ReturnsHousekeepingJobDeps;
+      await runReturnsHousekeepingJob(deps, new Date());
       expect(mails('return_withdrawal_acknowledgement', id), 'within the grace of the job itself').toHaveLength(0);
       const later = new Date(Date.now() + 10 * 60_000);
-      await runReturnsWithdrawalsJob(deps, later);
-      await runReturnsWithdrawalsJob(deps, later);
+      await runReturnsHousekeepingJob(deps, later);
+      await runReturnsHousekeepingJob(deps, later);
       expect(mails('return_withdrawal_acknowledgement', id)).toHaveLength(1);
       expect((await statementsOf(orderId))[0]!.acknowledgementSentAt).toBeInstanceOf(Date);
     });
