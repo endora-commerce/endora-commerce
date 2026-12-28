@@ -29,6 +29,7 @@ import type {
 import { withEmailBranding } from './content.service.js';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import {
+  assertChannelNamed,
   assertSendable,
   makeCancelCampaignCommand,
   makeCreateCampaignCommand,
@@ -252,6 +253,7 @@ export class NewsletterCampaignService {
    * `subscriberIds` is a manual group that is not saved yet.
    */
   async #assertFiltersReachSomebody(em: EntityManager, campaign: CampaignAudience, subscriberIds?: string[]): Promise<void> {
+    assertChannelNamed(campaign);
     if (await channelUnavailable(em, campaign)) {
       throw new HttpError(
         422,
