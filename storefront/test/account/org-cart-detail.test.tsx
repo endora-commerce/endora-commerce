@@ -329,6 +329,9 @@ describe('organization cart detail — the discount and the amount to pay', () =
     detail = pendingCart(AMOUNTS);
     const shown = await text();
     for (const part of parts) expect(shown).toContain(part);
+    // The gross is what is paid, so it comes first; the discount is a deduction in both columns.
+    expect(shown.indexOf(parts[3]!)).toBeLessThan(shown.indexOf(parts[4]!));
+    expect(shown.match(/−/g)).toHaveLength(2);
   });
 
   it('names no discount where there is none, and still the amount to pay', async () => {
