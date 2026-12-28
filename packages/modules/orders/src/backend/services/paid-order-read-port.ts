@@ -94,8 +94,8 @@ export class PaidOrderReadService implements PaidOrderReadPort {
     const detail = await this.#detail(payerOrganizationId, orderId);
     if (!detail || !reader) return detail;
     // Outside the system scope: which products the payer may open is the payer's own question.
-    const linked = await withProductSlugs(this.deps.lineLinks, detail.items, reader);
-    return { ...detail, items: await withCurrentVariants(this.deps.variants, linked, reader.languageCode) };
+    const linked = { ...detail, items: await withProductSlugs(this.deps.lineLinks, detail.items, reader) };
+    return withCurrentVariants(this.deps.variants, linked, reader.languageCode);
   }
 
   /**

@@ -462,7 +462,7 @@ export async function registerOrderRoutes(
       // On the channel the page is read on, not the order's: that is where a link is opened.
       const channel = getResolvedChannel(request);
       const languageCode = requestScopeLanguage(channel, request.headers['accept-language']);
-      const linked = await withProductSlugs(
+      const items = await withProductSlugs(
         { availability: deps.catalogProductAvailability, urlKeys: deps.catalogUrlKeys },
         detail.items,
         {
@@ -471,8 +471,7 @@ export async function registerOrderRoutes(
           audience: productAudienceOf(request),
         },
       );
-      const items = await withCurrentVariants(deps.catalogProductRead, linked, languageCode);
-      return { data: { ...detail, items } };
+      return { data: await withCurrentVariants(deps.catalogProductRead, { ...detail, items }, languageCode) };
     },
   );
 
@@ -1265,10 +1264,12 @@ export async function registerOrderRoutes(
         deps.organizationDetails.findById(order.organizationId),
         deps.customerAccountRead.findById(order.placedByCustomerAccountId),
       ]);
-      const detail = await serializeAdminOrder(em, order);
       const data: AdminOrderDetail = {
-        ...detail,
-        items: await withCurrentVariants(deps.catalogProductRead, detail.items, await request.responseLanguage()),
+        ...(await withCurrentVariants(
+          deps.catalogProductRead,
+          await serializeAdminOrder(em, order),
+          await request.responseLanguage(),
+        )),
         organization: organization
           ? {
               id: organization.id,

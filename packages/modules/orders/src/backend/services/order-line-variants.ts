@@ -32,24 +32,25 @@ export async function variantSnapshots(
   );
 }
 
+type VariantLine = { variantId: string | null; variantSnapshot: { sku: string; label: string } | null };
+
 /**
- * The lines with `variantCurrent` where a line names a variant and recorded none (an order placed
- * before issue #3558): the variant as it is now, `null` when it was deleted. Such an order is not
- * rewritten, because nobody knows what the variant was called then.
+ * An order's reply with `variantCurrent` on each line that names a variant and recorded none (an
+ * order placed before issue #3558): the variant as it is now, `null` when it was deleted. Such an
+ * order is not rewritten, because nobody knows what the variant was called then.
  */
-export async function withCurrentVariants<
-  T extends { variantId: string | null; variantSnapshot: { sku: string; label: string } | null },
->(
+export async function withCurrentVariants<L extends VariantLine, D extends { items: readonly L[] }>(
   reads: VariantDescriptionReads,
-  lines: readonly T[],
+  detail: D & { items: readonly L[] },
   language: string,
-): Promise<Array<T & { variantCurrent?: { sku: string; label: string } | null }>> {
-  const unnamed = lines.flatMap((line) => (line.variantId && !line.variantSnapshot ? [line.variantId] : []));
-  if (unnamed.length === 0) return [...lines];
-  const now = new Map((await reads.describeVariants(unnamed, [language])).map((variant) => [variant.variantId, variant]));
-  return lines.map((line) => {
+): Promise<D & { items: Array<L & { variantCurrent?: { sku: string; label: string } | null }> }> {
+  const unnamed = detail.items.flatMap((line) => (line.variantId && !line.variantSnapshot ? [line.variantId] : []));
+  const described = unnamed.length === 0 ? [] : await reads.describeVariants(unnamed, [language]);
+  const now = new Map(described.map((variant) => [variant.variantId, variant]));
+  const items = detail.items.map((line) => {
     if (!line.variantId || line.variantSnapshot) return line;
     const variant = now.get(line.variantId);
     return { ...line, variantCurrent: variant ? { sku: variant.sku, label: variant.labels[language] ?? variant.sku } : null };
   });
+  return { ...detail, items };
 }
