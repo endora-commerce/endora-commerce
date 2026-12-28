@@ -2,6 +2,7 @@ import { Entity, PrimaryKey, Property } from '@mikro-orm/decorators/legacy';
 import { MikroORM, defineConfig, type MetadataStorage } from '@mikro-orm/postgresql';
 import { describe, expect, it } from 'vitest';
 import {
+  CustomerScoped,
   GlobalEntity,
   OrgScoped,
   RuleScoped,
@@ -77,6 +78,27 @@ class Project {
 class Company {
   @PrimaryKey({ type: 'uuid' })
   id!: string;
+}
+
+// Two hosts of a scope no real host has yet; `host-scope-not-offered` is what they get.
+@CustomerScoped()
+@Entity({ tableName: 'acme_wishlists' })
+class AcmeWishlist {
+  @PrimaryKey({ type: 'uuid' })
+  id!: string;
+
+  @Property({ type: 'uuid' })
+  customerAccountId!: string;
+}
+
+@TransitivelyScoped('Order', 'orderId')
+@Entity({ tableName: 'acme_order_comments' })
+class AcmeOrderComment {
+  @PrimaryKey({ type: 'uuid' })
+  id!: string;
+
+  @Property({ type: 'uuid' })
+  orderId!: string;
 }
 
 // --- side entities ---------------------------------------------------------
@@ -403,6 +425,28 @@ describe('M5 — the side entity follows its host’s tenancy (verification-rule
     expect(error.rule).toBe('tenancy-mismatch');
     expect(error.message).toContain(admitted);
     expect(error.message).toContain(tableOf(cls));
+  });
+
+  it.each([
+    ['customer', AcmeWishlist, 'acme_wishlists', '@CustomerScoped()'],
+    ['transitive', AcmeOrderComment, 'acme_order_comments', "@TransitivelyScoped('Order', 'orderId')"],
+  ] as const)('offers no side table on a %s-scoped host, whatever the side entity says', async (_scope, hostClass, table, scope) => {
+    const host = { ownerModuleId: 'other_mod', entityClassName: hostClass.name, table };
+    const error = await refusal({
+      side: [AcmeLinksOrganizationRef],
+      otherModule: [hostClass],
+      extensions: [
+        {
+          moduleId: 'acme_links',
+          origin: 'package',
+          declaration: { entity: `other_mod.${hostClass.name}`, table: 'acme_links_organization_refs' },
+          host: host as unknown as ResolvedEntityExtension['host'],
+        },
+      ],
+    });
+    expect(error.rule).toBe('host-scope-not-offered');
+    expect(error.message).toContain('module "acme_links"');
+    expect(error.message).toContain(`${table} is ${scope}; no side-table classification is offered`);
   });
 
   it('explains why a copied tenant key is refused on an org-scoped host', async () => {

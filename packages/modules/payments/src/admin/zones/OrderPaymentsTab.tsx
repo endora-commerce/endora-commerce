@@ -1,7 +1,8 @@
+import { documentDayOf } from '@endora-commerce/contracts';
 import { useEffect, useState, type ReactNode } from 'react';
 import { FileDown } from 'lucide-react';
 import type { AdminZoneProps } from '@endora-commerce/contracts';
-import { apiBaseUrl, apiClient, formatDateTime, formatMoney } from '@endora-commerce/admin-kit/lib';
+import { apiBaseUrl, apiClient, formatDate, formatDateTime, formatMoney } from '@endora-commerce/admin-kit/lib';
 import {
   Badge,
   type BadgeProps,
@@ -108,6 +109,7 @@ interface InvoiceRow {
   kind: 'proforma' | 'invoice' | 'correction';
   number: string;
   issuedAt: string;
+  issuedOn?: string;
   currency: string;
   total: number;
   status: 'pending' | 'ready' | 'cancelled';
@@ -305,7 +307,7 @@ export function OrderPaymentsTab(props: OrderPaymentsTabProps): ReactNode {
                 <TableRow key={inv.id}>
                   <TableCell className="font-medium">{inv.number}</TableCell>
                   <TableCell>{t(`orderDetail.invoices.kind.${inv.kind}`)}</TableCell>
-                  <TableCell>{formatDateTime(inv.issuedAt, language)}</TableCell>
+                  <TableCell>{formatDate(documentDayOf(inv), language)}</TableCell>
                   <TableCell className="tabular-nums">{money(inv.total, inv.currency)}</TableCell>
                   <TableCell>
                     <Badge variant={INVOICE_STATUS_VARIANT[inv.status]}>

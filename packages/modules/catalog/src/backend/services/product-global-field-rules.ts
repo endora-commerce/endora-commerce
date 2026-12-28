@@ -80,13 +80,7 @@ export async function reconcileProductCategories(
   // `product.scoped_values.save`) on that Command's `em`.
   const conn = em.getConnection();
   const txCtx = em.getTransactionContext();
-  const currentRows = (await conn.execute<Array<{ category_id: string }>>(
-    `select category_id from product_categories where product_id = ?`,
-    [productId],
-    'all',
-    txCtx,
-  )) as Array<{ category_id: string }>;
-  const current = new Set(currentRows.map((r) => r.category_id));
+  const current = new Set(await productCategoryIds(em, productId));
   const target = new Set(categoryIds);
   const toAdd = [...target].filter((id) => !current.has(id));
   const toRemove = [...current].filter((id) => !target.has(id));
@@ -113,4 +107,15 @@ export async function reconcileProductCategories(
     );
   }
   return toAdd.length > 0 || toRemove.length > 0;
+}
+
+/** The categories a product is in, as this transaction sees them. */
+export async function productCategoryIds(em: EntityManager, productId: string): Promise<string[]> {
+  const rows = await em.getConnection().execute<Array<{ category_id: string }>>(
+    `select category_id from product_categories where product_id = ? order by category_id`,
+    [productId],
+    'all',
+    em.getTransactionContext(),
+  );
+  return rows.map((row) => row.category_id);
 }

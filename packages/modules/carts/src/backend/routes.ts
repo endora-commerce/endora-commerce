@@ -61,6 +61,7 @@ import { agreementOf, type CartLinePricing } from './services/cart-line-pricing.
 import { productMetaOf, type ProductMeta } from './services/cart-line-meta.js';
 import { derivePrimaryCta } from './services/cart-state-machine.js';
 import { previousOrganizationOf } from './services/cart-organization-change.js';
+import { approvalReturnOf } from './services/cart-approval-return.js';
 import { previousRejectionOf } from './services/cart-previous-rejection.js';
 import {
   evaluateCartViewMinimums,
@@ -356,7 +357,8 @@ export async function registerCartRoutes(app: FastifyInstance, deps: CartsDeps):
       ? await previousRejectionOf(emFactory(), payload)
       : null;
     const previousOrganization = customer ? await previousOrganizationOf(emFactory(), payload.id) : null;
-    const answered: CartFullPayload = { ...payload, previousRejection, previousOrganization };
+    const approvalReturn = customer ? await approvalReturnOf(emFactory(), payload) : null;
+    const answered: CartFullPayload = { ...payload, previousRejection, previousOrganization, approvalReturn };
     if (answered.primaryCta !== 'checkout' || answered.approvalStatus !== 'not_required') return { data: answered };
     if (!customer?.organizationId) return { data: answered };
     const requiresApproval = await deps.cartApprovalPolicy({
@@ -1077,6 +1079,7 @@ function emptyCart(): CartFullPayload {
     lastActivityAt: null,
     previousRejection: null,
     previousOrganization: null,
+    approvalReturn: null,
     vat: null,
     buyingFor: null,
     buyingForReset: null,
@@ -1270,6 +1273,7 @@ function serializeCart(
     // Issue #650 — a read of other baskets, made by `answer()`.
     previousRejection: null,
     previousOrganization: null,
+    approvalReturn: null,
     vat: vat
       ? {
           currency,
