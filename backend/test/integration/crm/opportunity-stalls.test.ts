@@ -479,6 +479,42 @@ describe('crm — stalled opportunities (feature 224)', () => {
       });
     });
 
+    it('an alert still waiting a day after its crossing is settled as late and never sent (FR-024)', async () => {
+      const waiting = await inProposal(new Date(Date.now() - THRESHOLD * DAY - HOUR));
+      expect(await enterSystemScope('test: crm stall detect', () => composed().detect(new Date(), false))).toBeGreaterThan(0);
+      expect(await factsOf(waiting.id)).toMatchObject([{ origin: 'crossed', alert_state: 'pending' }]);
+      // The bell kept failing: the alert has waited since a crossing more than a day ago.
+      await sql(
+        `update "crm_opportunity_stalls" set "crossed_at" = "crossed_at" - interval '25 hours', "entered_at" = "entered_at" - interval '25 hours' where "opportunity_id" = ?`,
+        [waiting.id],
+      );
+      await enteredAt(waiting.id, new Date(Date.now() - THRESHOLD * DAY - 26 * HOUR));
+      const summary = await sweep();
+      expect(await factsOf(waiting.id)).toMatchObject([{ origin: 'late', alert_state: 'silent', alert_admin_user_id: null }]);
+      expect((await bellFor({ subjectId: waiting.id })).filter((entry) => entry.kind.startsWith('crm.opportunity.stalled'))).toEqual([]);
+      expect(summary.lapsed).toBeGreaterThanOrEqual(1);
+      // Nothing is left for a later pass to find.
+      await sweep();
+      expect(await factsOf(waiting.id)).toMatchObject([{ origin: 'late', alert_state: 'silent' }]);
+    });
+
+    it('more than five for one person in one pass are one summary leading to the stalled list in quote-led mode too (FR-026)', async () => {
+      const busy = await seedCrmSalesRep(h.em(), [organization], ['crm:read', 'crm:write']);
+      undo.push(busy.undo);
+      for (let index = 0; index < 6; index += 1) {
+        await inProposal(new Date(Date.now() - THRESHOLD * DAY - HOUR), { assignee: busy.adminUserId });
+      }
+      await setCrmSetting(h, CRM_SETTING_CODES.QUOTE_LED_MODE, true);
+      try {
+        await sweep();
+      } finally {
+        await setCrmSetting(h, CRM_SETTING_CODES.QUOTE_LED_MODE, false);
+      }
+      const digest = await bellFor({ subjectId: busy.adminUserId, kind: 'crm.opportunity.stalled_digest' });
+      expect(digest).toHaveLength(1);
+      expect(digest[0]).toMatchObject({ linkPath: '/crm/opportunities/stalled', title: '6 opportunities have stalled' });
+    });
+
     it('a stay that ended before the pass is never recorded (US2-5)', async () => {
       const moved = await inProposal(new Date(Date.now() - THRESHOLD * DAY - HOUR));
       expect((await transitionCrmOpportunity(h, moved.id, 'negotiation')).statusCode).toBe(200);

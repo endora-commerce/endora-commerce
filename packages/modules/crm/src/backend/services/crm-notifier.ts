@@ -177,12 +177,12 @@ export interface CrmDocumentNotification extends CrmNotificationText {
 /**
  * `specs/224-crm-stalled-opportunities/` FR-026 — one summary of many stalled Opportunities for
  * one recipient. It names no Opportunity: it is about its recipient, and leads to the stalled
- * list — to the board in quote-led mode, where the list is withdrawn.
+ * opportunities its reader may see, in either mode — `/crm/opportunities/stalled`, which in
+ * quote-led mode opens the Quotes board with *Stalled only* on.
  */
 export interface CrmStallDigestNotification extends CrmNotificationText {
   kind: 'crm.opportunity.stalled_digest';
   targetAdminUserId: string;
-  quoteLedOn: boolean;
   opportunityId?: never;
 }
 
@@ -292,7 +292,7 @@ export function createCrmNotifier(
           subjectType: 'crm_opportunity_stall',
           subjectId: notification.targetAdminUserId,
           ...text,
-          linkPath: notification.quoteLedOn ? '/crm/board' : '/crm/opportunities/stalled',
+          linkPath: '/crm/opportunities/stalled',
         });
         return 'recorded';
       }

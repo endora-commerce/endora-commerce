@@ -61,7 +61,9 @@ no other file under `CRM/` contains `stall_threshold_days` beside `interval` or 
    test holds the SQL and the pure function to the same table of cases.
 
 2. **Claim** — Command `crm.opportunity_stall.claim`, `skipAudit`: mark `interrupted` every `sending` claim older than
-   ten minutes; then `select … from crm_opportunity_stalls f join crm_opportunities o … where f.alert_state = 'pending'
+   ten minutes; settle as `origin = 'late'`, `alert_state = 'silent'` every `pending` fact whose `crossed_at` is more than
+   `STALL_LATE_LIMIT_MS` (24 h) before `:now` — an alert that kept being given back (the bell write threw) is never
+   sent that late and no later pass finds it (FR-024); then `select … from crm_opportunity_stalls f join crm_opportunities o … where f.alert_state = 'pending'
    order by f.crossed_at, f.id limit 100 for update of f skip locked`, set `sending` and `alert_handled_at = :now`,
    commit. Reads with each claim: the opportunity's number, organization, assignee, status code, and the fact's
    `status_history_id`.
@@ -118,13 +120,14 @@ Added to `crmNotificationText` (`crm-notifier.ts:66-109`) and `CrmNotificationKi
 `stalled_unassigned` is the entry to the default representative (§3 step 2, OQ-3 ruled): it says that nobody usable is
 assigned. A digest counts how many of its stays reached the recipient that way.
 
-- `status` is the status's `defaultName` in the stored sentence and its code in the params, so the Admin UI words it in the
-  reader's language from the workflow it already holds (the `titleMessage` rule of `specs/conventions/module-i18n.md`);
-  `days` the threshold.
+- `status` is the status's `defaultName` — its name, never its code — both in the stored sentence and in the
+  `titleMessage` params, read when the fact is claimed (the code only when the status no longer exists); `days` the
+  threshold.
 - No title, organization or amount: the bell is read outside the tenant scope (the module's rule, `crm-notifier.ts:44-55`).
 - Link: `stalled` → `opportunityLinkPath(opportunityId, {}, await linkTarget(opportunityId, recipient))` (quote page for a
   quote's opportunity when the recipient may open quotes, none when not). `stalled_digest` → `/crm/opportunities/stalled`
-  with the classic mode, `/crm/board` in quote-led mode; `subjectType: 'crm_opportunity_stall'`, `subjectId: <recipient id>`
+  in either mode — the stalled opportunities the reader may see; in quote-led mode the Admin UI opens the Quotes board
+  with *Stalled only* on from that address; `subjectType: 'crm_opportunity_stall'`, `subjectId: <recipient id>`
   (a digest has no single opportunity). The notifier gains a third branch for it.
 
 ## 5. Module off and on

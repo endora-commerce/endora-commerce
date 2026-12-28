@@ -313,21 +313,24 @@ describe('a stalled opportunity in the bell (`specs/224-crm-stalled-opportunitie
     }
   });
 
-  it('a digest is about its recipient and links to the stalled list — to the board in quote-led mode', async () => {
-    for (const [quoteLedOn, linkPath] of [[false, '/crm/opportunities/stalled'], [true, '/crm/board']] as const) {
-      const { notifier, recorded } = recorder();
-      expect(
-        await notifier.notify({
-          kind: 'crm.opportunity.stalled_digest',
-          targetAdminUserId: 'rep-7',
-          quoteLedOn,
-          ...crmNotificationText.stalledDigest({ count: 7, unassigned: 0 }),
-        }),
-      ).toBe('recorded');
-      expect(recorded).toEqual([
-        expect.objectContaining({ kind: 'crm.opportunity.stalled_digest', subjectType: 'crm_opportunity_stall', subjectId: 'rep-7', linkPath }),
-      ]);
-    }
+  it('a digest is about its recipient and links to the stalled opportunities in either mode', async () => {
+    // The one address serves both modes: in quote-led mode the Admin UI opens the Quotes board from it.
+    const { notifier, recorded } = recorder();
+    expect(
+      await notifier.notify({
+        kind: 'crm.opportunity.stalled_digest',
+        targetAdminUserId: 'rep-7',
+        ...crmNotificationText.stalledDigest({ count: 7, unassigned: 0 }),
+      }),
+    ).toBe('recorded');
+    expect(recorded).toEqual([
+      expect.objectContaining({
+        kind: 'crm.opportunity.stalled_digest',
+        subjectType: 'crm_opportunity_stall',
+        subjectId: 'rep-7',
+        linkPath: '/crm/opportunities/stalled',
+      }),
+    ]);
   });
 
   it('records nothing while the bell is off', async () => {
@@ -336,7 +339,6 @@ describe('a stalled opportunity in the bell (`specs/224-crm-stalled-opportunitie
       await notifier.notify({
         kind: 'crm.opportunity.stalled_digest',
         targetAdminUserId: 'rep-7',
-        quoteLedOn: false,
         ...crmNotificationText.stalledDigest({ count: 7, unassigned: 0 }),
       }),
     ).toBe('not-present');

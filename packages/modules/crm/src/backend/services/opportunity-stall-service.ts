@@ -4,6 +4,7 @@ import type { CommandBus } from '@endora-commerce/platform/commands';
 import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import { effectiveOpportunityValueSql } from '../domain/effective-value.js';
 import {
+  STALL_LATE_LIMIT_MS,
   currentStayLateralSql,
   stallCrossingSql,
   stallOriginSql,
@@ -48,7 +49,7 @@ export interface OpportunityStallServiceDeps {
    */
   defaultRepresentative: (organizationId: string) => Promise<string | null>;
   notifier: CrmNotifier;
-  /** Whether quote-led mode is on: the definition's exclusion, and where a summary leads. */
+  /** Whether quote-led mode is on: the definition's exclusion applies only then. */
   quoteLedOn: () => Promise<boolean>;
   /** Where a delivery that had to be given back is reported. */
   log: (message: string, context: Record<string, unknown>) => void;
@@ -71,6 +72,8 @@ export interface OpportunityStallSweepSummary {
   recorded: number;
   /** Claims found unsettled after ten minutes, and marked `interrupted`. */
   interrupted: number;
+  /** Alerts still waiting more than 24 hours after their crossing, settled as `late` and never sent. */
+  lapsed: number;
   claimed: number;
   /** Claims given back for the next tick: it is known nothing was written for them. */
   released: number;
@@ -134,8 +137,11 @@ function staleClaims(now: Date): WorkRows {
  *    conflict do nothing` on the stay's unique key, with its origin decided by the definition's
  *    `stallOrigin` in SQL: `baseline` (crossed before the threshold took its value) and `late`
  *    (found more than 24 hours after crossing) are recorded `silent` and told to nobody;
- * 2. **claim** — one Command marking `interrupted` the claims unsettled for ten minutes, then
- *    taking up to {@link STALL_CLAIM_BATCH} pending facts `for update skip locked` and committing;
+ * 2. **claim** — one Command marking `interrupted` the claims unsettled for ten minutes, one
+ *    settling as `late` (silent) every alert still pending more than 24 hours after its crossing
+ *    — the limit a fact is recorded `late` by, so nothing that old is sent and no pass finds it
+ *    again — then taking up to {@link STALL_CLAIM_BATCH} pending facts `for update skip locked`
+ *    and committing;
  * 3. **deliver** — outside any transaction: a claim whose stay is over or no longer stalled is
  *    `ended`; otherwise the recipient (assignee, else the default representative) is told, one
  *    entry each, or one summary above {@link STALL_DIGEST_ABOVE};
@@ -165,6 +171,7 @@ export class OpportunityStallService {
     const summary: OpportunityStallSweepSummary = {
       recorded: 0,
       interrupted: 0,
+      lapsed: 0,
       claimed: 0,
       released: 0,
       withdrawn: 0,
@@ -173,6 +180,7 @@ export class OpportunityStallService {
     const quoteLedOn = await this.deps.quoteLedOn();
     summary.recorded = await this.detect(now, quoteLedOn);
     summary.interrupted = await this.interruptStale(now);
+    summary.lapsed = await this.lapseOverdue(now);
     const claims = await this.claimDue(now);
     summary.claimed = claims.length;
     if (claims.length === 0) return summary;
@@ -237,7 +245,6 @@ export class OpportunityStallService {
               this.deps.notifier.notify({
                 kind: 'crm.opportunity.stalled_digest',
                 targetAdminUserId: admin.id,
-                quoteLedOn,
                 ...crmNotificationText.stalledDigest({
                   count: told.length,
                   unassigned: told.filter((claim) => claim.via === 'default').length,
@@ -370,7 +377,29 @@ export class OpportunityStallService {
   }
 
   /**
-   * Step 2b: claim what is pending, and commit before anything is delivered. The lock is on the
+   * Step 2b: an alert still pending more than 24 hours after its crossing — the bell kept failing,
+   * or the job was away — is settled as `late` and silent, as a crossing first found that late is
+   * recorded (FR-024): nothing that old is sent, and no later pass finds it again.
+   */
+  async lapseOverdue(now: Date): Promise<number> {
+    return this.deps.commandBus.run({
+      action: 'crm.opportunity_stall.claim',
+      objectType: 'crm_opportunity_stall',
+      objectId: 'sweep',
+      run: async ({ em }) => {
+        const rows = (await em.execute(
+          `update "crm_opportunity_stalls" set "origin" = 'late', "alert_state" = 'silent'
+            where "alert_state" = 'pending' and "crossed_at" < ?::timestamptz
+            returning "id"`,
+          [new Date(now.getTime() - STALL_LATE_LIMIT_MS)],
+        )) as unknown[];
+        return { result: rows.length, skipAudit: true };
+      },
+    });
+  }
+
+  /**
+   * Step 2c: claim what is pending, and commit before anything is delivered. The lock is on the
    * fact rows alone, and `skip locked` makes two passes split the rows instead of waiting.
    */
   async claimDue(now: Date): Promise<StallClaim[]> {

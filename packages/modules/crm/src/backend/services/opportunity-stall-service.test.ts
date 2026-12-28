@@ -66,16 +66,18 @@ function harness(options: {
     quoteLedOn: async () => false,
     log: vi.fn(),
   });
-  // The four SQL steps, stood in for.
+  // The SQL steps, stood in for.
   const internals = service as unknown as {
     detect: (now: Date) => Promise<number>;
     interruptStale: (now: Date) => Promise<number>;
+    lapseOverdue: (now: Date) => Promise<number>;
     claimDue: (now: Date) => Promise<StallClaim[]>;
     held: (claims: StallClaim[], now: Date, quoteLedOn: boolean) => Promise<Map<string, boolean>>;
     settle: (ids: string[], outcome: string | null, recipient: string | null, now: Date) => Promise<void>;
   };
   internals.detect = vi.fn(async () => 0);
   internals.interruptStale = vi.fn(async () => 0);
+  internals.lapseOverdue = vi.fn(async () => 0);
   internals.claimDue = vi.fn(async () => options.claims);
   internals.held = vi.fn(async (claims: StallClaim[]) => new Map(claims.map((c) => [c.id, options.current ? options.current(c) : true])));
   internals.settle = vi.fn(async (ids: string[], outcome: string | null, recipient: string | null) => {
@@ -140,7 +142,6 @@ describe('OpportunityStallService.sweep — the summary (FR-026)', () => {
       expect.objectContaining({
         kind: 'crm.opportunity.stalled_digest',
         targetAdminUserId: 'anna',
-        quoteLedOn: false,
         title: '7 opportunities have stalled; nobody usable is assigned to 1 of them',
       }),
     ]);

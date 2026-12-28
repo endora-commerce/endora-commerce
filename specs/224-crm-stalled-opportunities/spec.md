@@ -220,12 +220,16 @@ is stalled.
   `no_recipient`. A reassignment during a stay does not alert again (OQ-11).
 - **FR-023** A fact whose crossing instant is earlier than the moment the threshold took its current value
   MUST be recorded silently (`baseline`).
-- **FR-024** A fact found more than 24 hours after its crossing instant MUST be recorded silently (`late`).
+- **FR-024** A fact found more than 24 hours after its crossing instant MUST be recorded silently (`late`). A
+  fact whose alert is still waiting to be sent more than 24 hours after its crossing (the bell write kept
+  failing, so the claim was given back each pass) MUST be settled the same way — `late`, silent — so nothing
+  that old is sent and no later pass finds it again.
 - **FR-025** At most one bell entry per stay. Delivery is at most once: a fact is claimed and committed
   before anything is written to the bell. A claim not settled within ten minutes is `interrupted` and never
   retried.
 - **FR-026** When one pass would write more than five entries for one recipient, it MUST write one summary
-  entry for that recipient instead, naming the count and linking to that recipient's stalled opportunities.
+  entry for that recipient instead, naming the count and opening the stalled opportunities the reader may see
+  (`/crm/opportunities/stalled`, in either mode).
 - **FR-027** A bell entry names the opportunity by its number and the status by its name, and nothing else
   (no title, no organization, no amount). Its text is stored in English with a translatable message key. An
   entry to the default representative (FR-022 step 2) says that nobody usable is assigned; so does a summary
