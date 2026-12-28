@@ -6,7 +6,8 @@
  *     (fetched from same-origin `/pwa/config` on activate + periodic message).
  *     When disabled, all `b2b-*` caches are purged and every request goes to the
  *     network (FR-016).
- *   - HTML navigations to /catalog, /c/<slug>, /p/<slug>, /search and `/`:
+ *   - HTML navigations to /catalog, /c/<slug>, /p/<slug>, /search and `/`, also
+ *     behind a language prefix (`/pl/catalog`), which the middleware names:
  *     network-first. A copy is kept for being offline only (FR-013), and only of
  *     a page the storefront marks as rendered without a session on a store open
  *     to anonymous visitors (`ANONYMOUS_PAGE_HEADER`, set by `middleware.ts`).
@@ -40,8 +41,10 @@ const ASSET_CACHE = `b2b-assets-${VERSION}`;
 const OFFLINE_URL = '/offline';
 const CONFIG_URL = '/pwa/config';
 const ANONYMOUS_PAGE_HEADER = 'x-storefront-anonymous-page';
+const ANONYMOUS_PAGE_PREFIX_HEADER = 'x-storefront-anonymous-page-prefix';
 
-const NAVIGATION_PREFIXES = ['/catalog', '/c/', '/p/', '/search'];
+// The pages worth keeping, beside the home page; the addresses are without a language prefix.
+const KEPT_PAGES = ['/catalog', '/c/', '/p/', '/search'];
 
 // In-memory caching gate; refreshed on activate and on a 'pwa:refresh-config'
 // message, and read again by the first page worth keeping after the browser restarted
@@ -119,12 +122,10 @@ self.addEventListener('fetch', (event) => {
   // screen is not the shop's to cache or to replace with its offline page.
   if (url.pathname === '/admin' || url.pathname.startsWith('/admin/')) return;
 
-  // Navigations to the catalog surface — network-first, the kept copy when offline. Ahead of
-  // the gate, which a restarted worker has not read yet; `networkFirstPage` asks it before a
-  // write, and a disabled gate leaves no copy to answer with.
-  const isNavigation = request.mode === 'navigate';
-  const isCatalogPath = NAVIGATION_PREFIXES.some((p) => url.pathname.startsWith(p));
-  if (isNavigation && (isCatalogPath || url.pathname === '/')) {
+  // Navigations — network-first, the kept copy when offline. Ahead of the gate, which a
+  // restarted worker has not read yet; `networkFirstPage` asks it before a write, and a
+  // disabled gate leaves no copy to answer with.
+  if (request.mode === 'navigate') {
     event.respondWith(networkFirstPage(event));
     return;
   }
@@ -200,10 +201,19 @@ async function networkFirstPage(event) {
     const cache = await caches.open(PAGE_CACHE);
     return (await cache.match(request)) || fallbackToOffline(request);
   }
-  if (response.ok && response.headers.get(ANONYMOUS_PAGE_HEADER) === '1') {
+  if (response.ok && response.headers.get(ANONYMOUS_PAGE_HEADER) === '1' && isKeptPage(request, response)) {
     event.waitUntil(keepForOffline(request, response.clone()));
   }
   return response;
+}
+
+/** Whether the address, without the language prefix the shop names for it, is one of the kept pages. */
+function isKeptPage(request, response) {
+  const { pathname } = new URL(request.url);
+  const prefix = response.headers.get(ANONYMOUS_PAGE_PREFIX_HEADER);
+  const inLanguage = prefix && (pathname === `/${prefix}` || pathname.startsWith(`/${prefix}/`));
+  const path = inLanguage ? pathname.slice(prefix.length + 1) || '/' : pathname;
+  return path === '/' || KEPT_PAGES.some((page) => path.startsWith(page));
 }
 
 async function keepForOffline(request, copy) {

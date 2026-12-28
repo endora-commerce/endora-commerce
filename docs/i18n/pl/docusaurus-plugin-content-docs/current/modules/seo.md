@@ -986,6 +986,13 @@ który jest: kolejne obrazy galerii w ich kolejności, a potem pozostałe obrazy
 strona nie ma `og:image` ani `twitter:image`. Dane strukturalne produktu wskazują te same obrazy
 oraz jego własny adres i pomijają pusty opis.
 
+**Oferta podaje dostępność, którą pokazuje strona.** W danych strukturalnych produktu
+`availability` oferty to `InStock`, `OutOfStock` albo `BackOrder`, gdy produkt można zamówić mimo braku
+na stanie. Produkt, którego stan nie jest śledzony, ma `InStock`. Gdy moduł `inventory` jest wyłączony
+albo stanu nie da się odczytać, strona nie pokazuje stanu, a oferta nie podaje `availability`. Dodaje ją
+storefront: `structuredDataJsonLd` z `GET /api/v1/catalog/products/:idOrSlug` jej nie zawiera. Własny
+storefront bierze ją z `GET /api/v1/storefront/inventory/stock/:id`.
+
 ### Kategorie i strony CMS
 
 Nadpisanie kategorii lub strony CMS należy do języka (`locale`) i obowiązuje we wszystkich

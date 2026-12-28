@@ -183,3 +183,12 @@ describe('MinisterstwoFinansowClient.search (feature 173)', () => {
     });
   });
 });
+
+describe('MinisterstwoFinansowClient — the caller’s time limit (#1878)', () => {
+  it('waits as long as the call asks for, not as long as the client was built with', async () => {
+    const slow = () => new Promise<Response>((resolve) => setTimeout(() => resolve(json(200, { result: { subject: SUBJECT } })), 60));
+    const client = clientAnswering(slow, 10);
+    expect(await client.validate({ taxId: 'PL5260250995' })).toMatchObject({ outcome: 'deferred' });
+    expect(await client.validate({ taxId: 'PL5260250995', timeoutMs: 5000 })).toMatchObject({ outcome: 'validated' });
+  });
+});

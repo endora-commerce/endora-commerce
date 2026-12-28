@@ -1187,4 +1187,13 @@ export interface InventoryAvailabilityPort {
     productIds: string[],
     salesChannelId: string,
   ): Promise<Map<string, { band: StockDisplayBand; inStock: boolean }>>;
+  /**
+   * The same `inStock`, for a variant (issue #3571): the product's stock while its variants share
+   * it, the variant's own once the product counts stock per variant. By variant id, with an entry
+   * for every variant asked for.
+   */
+  resolveVariantAvailability(
+    variants: ReadonlyArray<{ productId: string; variantId: string }>,
+    salesChannelId: string,
+  ): Promise<Map<string, { inStock: boolean }>>;
 }

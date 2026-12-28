@@ -156,6 +156,9 @@ function sidebarHrefs(): (string | null)[] {
 
 /** The admin's own unknown-path answer, rendered by `ModuleRoute`'s gate. */
 const notFoundIsRendered = (): boolean => screen.queryAllByText(/app\.notFound/).length > 0;
+// Issue #3555: a screen of a module that is on, withheld by permission, names the permission
+// it needs instead of answering "not found".
+const noAccessIsRendered = (): boolean => screen.queryAllByText(/app\.noAccess\./).length > 0;
 
 const screenIsRendered = (key: string): boolean =>
   screen.queryAllByText(new RegExp(key.replace(/\./g, '\\.'))).length > 0;
@@ -229,7 +232,7 @@ describe('api_keys and webhooks own their admin surfaces', () => {
     shell.unmount();
 
     const deepLink = renderAt('/webhooks');
-    await waitFor(() => expect(notFoundIsRendered()).toBe(true));
+    await waitFor(() => expect(noAccessIsRendered()).toBe(true));
     deepLink.unmount();
   });
 

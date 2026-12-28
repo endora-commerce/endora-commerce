@@ -3142,13 +3142,6 @@
             "description": "OK"
           }
         }
-      },
-      "post": {
-        "responses": {
-          "200": {
-            "description": "OK"
-          }
-        }
       }
     },
     "/api/v1/admin/customers/{id}/block": {
@@ -5146,6 +5139,15 @@
           }
         }
       },
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/newsletter/campaigns/audience-estimate": {
       "post": {
         "responses": {
           "200": {
@@ -11249,47 +11251,6 @@
     },
     "/api/v1/me/customer": {
       "get": {
-        "responses": {
-          "200": {
-            "description": "OK"
-          }
-        }
-      }
-    },
-    "/api/v1/me/customer/addresses": {
-      "get": {
-        "responses": {
-          "200": {
-            "description": "OK"
-          }
-        }
-      },
-      "post": {
-        "responses": {
-          "200": {
-            "description": "OK"
-          }
-        }
-      }
-    },
-    "/api/v1/me/customer/addresses/{addressId}": {
-      "delete": {
-        "responses": {
-          "200": {
-            "description": "OK"
-          }
-        }
-      },
-      "patch": {
-        "responses": {
-          "200": {
-            "description": "OK"
-          }
-        }
-      }
-    },
-    "/api/v1/me/customer/addresses/{addressId}/default": {
-      "put": {
         "responses": {
           "200": {
             "description": "OK"

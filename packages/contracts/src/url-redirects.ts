@@ -858,6 +858,8 @@ export const urlRedirectChannelStatusSchema = z
     /** `null` until the channel first compiles. */
     revision: z.number().int().min(0).nullable(),
     compiledAt: z.string().nullable(),
+    /** Since when the channel's compile fails; `null` once one succeeds (T150). The rules of `compiledAt` stay in force, and the compile is tried again every 15 minutes. */
+    failedSince: z.string().nullable(),
     ruleCount: z.number().int().min(0),
     exactCount: z.number().int().min(0),
     patternCount: z.number().int().min(0),

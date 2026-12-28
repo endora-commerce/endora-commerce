@@ -14,7 +14,6 @@ import { ReturnCase } from '../entities/return-case.entity.js';
 import { ReturnCaseItem } from '../entities/return-case-item.entity.js';
 import { makeRecordDebitNoteCommand } from '../commands/return-case-debit-note-record.command.js';
 import { isoDay } from './correction-input.js';
-import type { DebitNoteEmail } from './debit-note-email.js';
 
 /** How long the operator's action waits for a settlement of the same order. */
 const LOCK_TIMEOUT = '15s';
@@ -26,8 +25,8 @@ export interface ReturnDebitNoteServiceDeps {
   commandBus: Pick<CommandBus, 'run'>;
   /** `invoices`' debit notes, resolved per call (`degrades-without` in the manifest). */
   debitNote: DebitNotePort;
-  /** Issue #3284 — mails the note to the buyer, once it is on the case. Absent: no mail. */
-  emailDebitNote?: DebitNoteEmail;
+  /** Issue #3284 — has the note mailed to the buyer, once it is on the case. Absent: no mail. */
+  emailDebitNote?: (rc: ReturnCase) => void;
   /** Whether `invoices` is present: off, the note cannot be issued, and nothing asks. */
   available: () => boolean;
   /** `returns.time_zone` for a sales channel: the settlement's day is a calendar day in it. */

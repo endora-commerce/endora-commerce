@@ -3,12 +3,14 @@ import { scopeNoticeOf, type ScopeNoticeCode } from '@endora-commerce/contracts'
 import type {
   AutomationDetail,
   AutomationSummary,
+  CampaignAudienceEstimate,
   CampaignDetail,
   CampaignGroupResponse,
   CampaignStats,
   CampaignSummary,
   CreateAutomationRequest,
   CreateCampaignRequest,
+  EstimateCampaignAudienceRequest,
   CreateNewsletterCustomFieldRequest,
   CreateNewsletterEmailBlockRequest,
   CreateNewsletterTagRequest,
@@ -106,6 +108,8 @@ export const newsletterClient = {
     unwrap(apiClient.post<Wrap<CampaignDetail>>(`${BASE}/campaigns`, body)),
   updateCampaign: (id: string, body: UpdateCampaignRequest): Promise<CampaignDetail> =>
     unwrap(apiClient.put<Wrap<CampaignDetail>>(`${BASE}/campaigns/${id}`, body)),
+  estimateCampaignAudience: (body: EstimateCampaignAudienceRequest): Promise<CampaignAudienceEstimate> =>
+    unwrap(apiClient.post<Wrap<CampaignAudienceEstimate>>(`${BASE}/campaigns/audience-estimate`, body)),
   getCampaignGroup: (id: string): Promise<CampaignGroupResponse> =>
     unwrap(apiClient.get<Wrap<CampaignGroupResponse>>(`${BASE}/campaigns/${id}/group`)),
   setCampaignGroup: (id: string, subscriberIds: string[]): Promise<CampaignDetail> =>

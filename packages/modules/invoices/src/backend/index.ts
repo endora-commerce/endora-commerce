@@ -58,6 +58,7 @@ import type { FastifyRequest } from 'fastify';
 import type { InvoicePlacementApplyPort } from '../ports/index.js';
 import { invoicesModule, type InvoicesModuleOptions, type InvoicesModuleHandle } from './plugin.js';
 import { startDeferredInvoiceSweep } from './workers/deferred-invoice-sweep-worker.js';
+import { createInvoiceEmailProducer, startInvoiceEmails, type InvoiceEmailProducer } from './workers/invoice-email-worker.js';
 import { CorrectiveInvoiceProvider } from './services/corrective-invoice.js';
 import { ErpSaleDocumentWritePortService } from './services/erp-sale-document-write-port.js';
 import { InvoicePdfBlockRegistry } from './services/invoice-pdf-block-registry.js';
@@ -150,6 +151,8 @@ export interface InvoicesCradle {
   /** Whether this process consumes queues, and the connection to build a consumer on (issue #2903). */
   readonly processRunsWorkers: boolean;
   readonly moduleQueueRedis: Redis | undefined;
+  /** Issue #3513 — the producing side of the e-mails about an issued document. */
+  readonly invoiceEmailProducer: InvoiceEmailProducer;
   readonly commandBus: CommandBus;
   readonly emFactory: () => EntityManager;
   readonly eventBus: EventBus;
@@ -239,6 +242,10 @@ export function registerModule(ctx: ModuleContext): void {
       })
       .singleton(),
 
+    invoiceEmailProducer: ctx
+      .asFunction(({ moduleQueueRedis }: InvoicesCradle) => createInvoiceEmailProducer(moduleQueueRedis))
+      .singleton(),
+
     invoices: ctx
       .asFunction(({ emFactory, eventBus, auditLogService, commandBus }: InvoicesCradle) => {
         const cradle = (): InvoicesCradle => ctx.cradle<InvoicesCradle>();
@@ -264,6 +271,7 @@ export function registerModule(ctx: ModuleContext): void {
           // `null` for a provider that is absent, off or unknown.
           saleDocumentAttachments: cradle().invoiceAttachmentFetchRegistry,
           eventBus,
+          enqueueIssuedEmail: (invoiceId) => cradle().invoiceEmailProducer.enqueue(invoiceId),
           commandBus,
           auditLog: auditLogService,
           settingsService: lazyPort<InvoicesModuleOptions['settingsService']>(
@@ -577,6 +585,18 @@ export function registerModule(ctx: ModuleContext): void {
       onClose: (close) => {
         app.addHook('onClose', close);
       },
+    });
+  });
+
+  // The e-mails about an issued document (issue #3513): `workers/invoice-email-worker.ts`.
+  ctx.routes(async (app) => {
+    const cradle = ctx.cradle<InvoicesCradle>();
+    app.addHook('onClose', () => cradle.invoiceEmailProducer.close());
+    startInvoiceEmails({
+      dispatcher: cradle.invoices.handle.emailDispatcher,
+      processRunsWorkers: cradle.processRunsWorkers,
+      moduleQueueRedis: cradle.moduleQueueRedis,
+      attach: (worker) => ctx.worker(worker, { logger: app.log }),
     });
   });
 

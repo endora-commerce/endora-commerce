@@ -27,8 +27,10 @@ abstraction.
   shop while there is a connection, so prices, stock and cart are live. When the
   network drops, the home page, listings, product pages and search results seen
   before without signing in are shown as they were then, public prices included;
-  any other page is replaced by a clear offline page. This covers addresses
-  without a language prefix; a page under `/en/…` is not kept yet. A page seen by a signed-in
+  any other page is replaced by a page that says it cannot be shown without a
+  connection. This holds in every language of the channel. That one page is stored
+  once, in the language the visitor had then; it stays in it after they choose
+  another. A page seen by a signed-in
   customer is never kept on the device, and neither is any page of a channel
   closed to anonymous visitors.
 - **Push notifications** — when enabled, buyers can opt in to notifications.
@@ -172,7 +174,8 @@ A new worker deletes everything an earlier one kept when it is activated.
 uses a kept copy only when the request fails. It keeps a page only when the
 response carries `x-storefront-anonymous-page`, which `storefront/middleware.ts`
 sets on a page requested without a session cookie on a channel open to anonymous
-visitors. The two files belong together: a storefront that takes over the worker
+visitors. Where the address has a language prefix, `x-storefront-anonymous-page-prefix`
+names it, and the worker compares the address without it. The two files belong together: a storefront that takes over the worker
 without the middleware keeps no page for offline use.
 
 ## App-store wrapping checklist

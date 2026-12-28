@@ -110,6 +110,9 @@ const sidebarHrefs = (): (string | null)[] =>
   [...document.querySelectorAll('.b2b-sidebar a')].map((a) => a.getAttribute('href'));
 
 const notFoundIsRendered = (): boolean => screen.queryAllByText(/app\.notFound/).length > 0;
+// Issue #3555: a screen of a module that is on, withheld by permission, names the permission
+// it needs instead of answering "not found".
+const noAccessIsRendered = (): boolean => screen.queryAllByText(/app\.noAccess\./).length > 0;
 
 const concreteUrl = (pattern: string): string => pattern.replace(/:[A-Za-z]+/g, '00000000-0000-4000-8000-0000000000f1');
 
@@ -150,7 +153,7 @@ describe('projects admin surface', () => {
     shell.unmount();
     for (const route of routes) {
       const rendered = renderAt(concreteUrl(route.path));
-      await waitFor(() => expect(notFoundIsRendered(), route.path).toBe(false));
+      await waitFor(() => expect(notFoundIsRendered() || noAccessIsRendered(), route.path).toBe(false));
       rendered.unmount();
     }
   });
@@ -159,7 +162,7 @@ describe('projects admin surface', () => {
     presentModules = new Set(['projects']);
     permissions = new Set(READ_AND_WRITE);
     renderAt('/projects/settings/roles');
-    await waitFor(() => expect(notFoundIsRendered()).toBe(false));
+    await waitFor(() => expect(notFoundIsRendered() || noAccessIsRendered()).toBe(false));
     const row = document.querySelector('.b2b-sidebar a[href="/projects/settings"]');
     expect(row?.classList.contains('is-active')).toBe(true);
   });
@@ -183,7 +186,7 @@ describe('projects admin surface', () => {
     presentModules = new Set(['projects']);
     permissions = new Set(['projects:read']);
     const reader = renderAt('/projects/new');
-    await waitFor(() => expect(notFoundIsRendered()).toBe(true));
+    await waitFor(() => expect(noAccessIsRendered()).toBe(true));
     reader.unmount();
 
     // Templates are configuration: projects:write is not enough.
@@ -204,7 +207,7 @@ describe('projects admin surface', () => {
       '/projects/analytics',
     ]) {
       const screen = renderAt(path);
-      await waitFor(() => expect(notFoundIsRendered(), path).toBe(true));
+      await waitFor(() => expect(noAccessIsRendered(), path).toBe(true));
       screen.unmount();
     }
 
@@ -213,7 +216,7 @@ describe('projects admin surface', () => {
     expect(sidebarHrefs()).not.toContain('/projects');
     shell.unmount();
     const list = renderAt('/projects');
-    await waitFor(() => expect(notFoundIsRendered()).toBe(true));
+    await waitFor(() => expect(noAccessIsRendered()).toBe(true));
     list.unmount();
   });
 
@@ -224,7 +227,7 @@ describe('projects admin surface', () => {
     expect(sidebarHrefs()).toContain('/projects');
     shell.unmount();
     const list = renderAt('/projects');
-    await waitFor(() => expect(notFoundIsRendered()).toBe(false));
+    await waitFor(() => expect(notFoundIsRendered() || noAccessIsRendered()).toBe(false));
     list.unmount();
   });
 });

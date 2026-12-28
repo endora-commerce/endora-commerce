@@ -42,7 +42,8 @@ import { ADMIN_COOKIES } from '../../helpers/test-actors.js';
  *    book (`specs/173-b2c-address-book-merge/` OD-1) through the customer's
  *    `@OrgScoped` account, so a customer outside the scope reads as absent and
  *    discloses no book. The personal book this used to seed through
- *    `CustomerAddress` is retired, and its admin write with it (#798).
+ *    `CustomerAddress` was retired (#798) and, in release 2, dropped with its
+ *    admin write.
  *
  * Every assertion runs in both directions: a guard that refuses everybody
  * passes the out-of-scope half on its own. The writes assert the **stored
@@ -320,7 +321,7 @@ describe('@CustomerScoped surfaces honour the sales-rep assignment scope', () =>
     expect(organizationRecipients(served.body)).toContain(`Recipient own ${stamp}`);
   });
 
-  it('writes nothing through the retired address write, inside the scope or outside it', async () => {
+  it('writes nothing through the removed address write, inside the scope or outside it', async () => {
     const before = {
       own: await addressCount(assignedOrgId),
       foreign: await addressCount(foreignOrgId),
@@ -349,8 +350,8 @@ describe('@CustomerScoped surfaces honour the sales-rep assignment scope', () =>
       payload,
       cookies: { b2b_session: repCookie },
     });
-    expect(own.statusCode).toBe(410);
-    expect((own.json() as { error: { code: string } }).error.code).toBe('CUSTOMER_ADDRESS_BOOK_RETIRED');
+    // `specs/173-b2c-address-book-merge/` release 2 — no route any more.
+    expect(own.statusCode).toBe(404);
 
     expect({
       own: await addressCount(assignedOrgId),
