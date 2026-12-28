@@ -1,7 +1,7 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { PaymentRefundRecordView } from '@endora-commerce/contracts';
 import { compareDecimals } from '@endora-commerce/contracts';
-import { refundStanding, reportedElsewhere, type RefundRecordState } from '../domain/refund-claim.js';
+import { isUnconfirmed, refundStanding, reportedElsewhere, type RefundRecordState } from '../domain/refund-claim.js';
 import { Payment } from '../entities/payment.entity.js';
 import { PaymentRefundRecord } from '../entities/payment-refund-record.entity.js';
 
@@ -45,7 +45,10 @@ export function statementOf(record: Pick<PaymentRefundRecord, 'result'>): Paymen
   };
 }
 
-/** What the provider reported on the order's other paid payments that none of their own refunds explains (issue #3419). */
+/**
+ * What the provider reported on the order's other paid payments that none of their own refunds
+ * explains (issue #3419). An unconfirmed one explains it when the report can be no other's.
+ */
 export async function readReportedOnOtherPayments(
   em: EntityManager,
   record: PaymentRefundRecord,
@@ -54,12 +57,20 @@ export async function readReportedOnOtherPayments(
   // As the standing reads it: a refund of no paid payment is measured against the latest one.
   const own = paid.find((p) => p.id === record.paymentId) ?? paid[0];
   const rows = await em.find(PaymentRefundRecord, { orderId: record.orderId });
+  const views = await Promise.all(
+    rows.map(async (r) => ({
+      paymentId: r.paymentId,
+      amount: r.amount,
+      state: isUnconfirmed({ state: r.state, result: r.result ?? null }) ? (await readRefundStanding(em, r)).state : r.state,
+      result: r.result ?? null,
+    })),
+  );
   return paid
     .filter((p) => p !== own)
     .map((p) => ({
       amount: reportedElsewhere(
         p.refundedAmount,
-        rows.filter((r) => r.paymentId === p.id).map((r) => ({ amount: r.amount, state: r.state, result: r.result ?? null })),
+        views.filter((r) => r.paymentId === p.id),
       ),
       currency: p.currency,
     }))

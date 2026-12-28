@@ -974,7 +974,9 @@ issued, and the day. Closing the case clears it.
   operator with `returns:write` states it, always with a reason:
   - **No refund was made**: the amount is free for other refunds again. While the
     provider reports a refund nothing explains, the form shows both amounts and
-    asks to confirm that it is another one.
+    asks to confirm that it is another one. The confirmation holds for the amount
+    shown: when the provider reports another one meanwhile, nothing is saved and
+    the form asks again (`partly_reported`).
   - **The refund was made**, with the provider's reference and date, not before
     the refund was asked for: it keeps counting. The page then warns for good that
     the customer was paid beyond the outcome of the return. Nothing is reversed:
@@ -991,7 +993,7 @@ issued, and the day. Closing the case clears it.
   card. The API is
   `GET` and `POST /api/v1/admin/returns/:id/refund-statement`.
 - **A refund reported on another payment.** When the order has another paid
-  payment on which the provider reported a refund no return explains, the page
+  payment on which the provider reported a refund no confirmed refund explains, the page
   names its amount (`reportedOnOtherPayments`). It is never counted as this one.
 - **When the corrective invoice can no longer be issued** (issue #3412), because the
   invoice was corrected by another document meanwhile, say, *Finish the settlement*

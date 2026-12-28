@@ -861,7 +861,8 @@ czy wystawiana jest faktura korygująca, oraz dzień. Zamknięcie sprawy usuwa t
   stronie sprawy pyta, co się stało. Operator z uprawnieniem `returns:write` oświadcza to, zawsze z powodem:
   - **Zwrotu nie wykonano**: kwota jest znów dostępna dla innych zwrotów. Gdy operator płatności zgłasza
     zwrot, którego nic nie tłumaczy, formularz pokazuje obie kwoty i prosi o potwierdzenie, że to inny
-    zwrot.
+    zwrot. Potwierdzenie dotyczy pokazanej kwoty: gdy operator płatności zgłosi w międzyczasie inną, nic nie
+    zostaje zapisane, a formularz pyta ponownie (`partly_reported`).
   - **Zwrot wykonano**, z numerem u operatora płatności i datą nie wcześniejszą niż prośba o zwrot: zwrot
     nadal się liczy. Strona już na stałe ostrzega, że klient dostał pieniądze ponad to, jak zakończyła się
     sprawa. Nic nie jest cofane: pieniądze odzyskaj poza platformą.
@@ -875,7 +876,7 @@ czy wystawiana jest faktura korygująca, oraz dzień. Zamknięcie sprawy usuwa t
   Zwrot, którego bramka na pewno odmówiła, niczego nie zajmuje i nie pokazuje karty. API to
   `GET` i `POST /api/v1/admin/returns/:id/refund-statement`.
 - **Zwrot zgłoszony przy innej płatności.** Gdy zamówienie ma inną opłaconą płatność, przy której operator
-  płatności zgłosił zwrot, którego nie tłumaczy żadna sprawa, strona podaje jego kwotę
+  płatności zgłosił zwrot, którego nie tłumaczy żaden potwierdzony zwrot, strona podaje jego kwotę
   (`reportedOnOtherPayments`). Nigdy nie jest liczony jako ten.
 - **Gdy faktury korygującej nie da się już wystawić** (zgłoszenie #3412), na przykład dlatego, że
   fakturę skorygował w międzyczasie inny dokument, *Dokończ rozliczenie* jest za każdym razem
