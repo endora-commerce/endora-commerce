@@ -69,7 +69,7 @@ const TAG: BlogTagByCodeResponse = {
 
 describe('blog index', () => {
   it('reads English', () => {
-    const html = renderToString(<BlogIndexPage payload={INDEX} locale="en-US" />);
+    const html = renderToString(<BlogIndexPage timeZone="Europe/Warsaw" payload={INDEX} locale="en-US" />);
     expect(html).toContain('>Blog</h1>');
     expect(html).toContain('>Latest posts</h2>');
     expect(html).toContain('>Categories</h2>');
@@ -78,17 +78,17 @@ describe('blog index', () => {
   });
 
   it('reads Polish, with the date written the Polish way', () => {
-    const html = renderToString(<BlogIndexPage payload={INDEX} locale="pl-PL" />);
+    const html = renderToString(<BlogIndexPage timeZone="Europe/Warsaw" payload={INDEX} locale="pl-PL" />);
     expect(html).toContain('>Najnowsze wpisy</h2>');
     expect(html).toContain('>Kategorie</h2>');
     expect(html).toContain('5.03.2026');
   });
 
   it('says there are no posts yet in both languages', () => {
-    expect(renderToString(<BlogIndexPage payload={INDEX_EMPTY} locale="en-US" />)).toContain(
+    expect(renderToString(<BlogIndexPage timeZone="Europe/Warsaw" payload={INDEX_EMPTY} locale="en-US" />)).toContain(
       'No posts yet — check back soon.',
     );
-    expect(renderToString(<BlogIndexPage payload={INDEX_EMPTY} locale="pl-PL" />)).toContain(
+    expect(renderToString(<BlogIndexPage timeZone="Europe/Warsaw" payload={INDEX_EMPTY} locale="pl-PL" />)).toContain(
       'Nie ma jeszcze wpisów — zajrzyj tu wkrótce.',
     );
   });
@@ -96,7 +96,7 @@ describe('blog index', () => {
 
 describe('blog category', () => {
   it('reads English: empty state, subcategories and pagination', () => {
-    const html = renderToString(<BlogCategoryPage origin="https://shop.example.com/" payload={CATEGORY} locale="en-US" />);
+    const html = renderToString(<BlogCategoryPage timeZone="Europe/Warsaw" origin="https://shop.example.com/" payload={CATEGORY} locale="en-US" />);
     expect(html).toContain('No posts in this category yet.');
     expect(html).toContain('aria-label="Subcategories"');
     expect(html).toContain('aria-label="Pagination"');
@@ -106,7 +106,7 @@ describe('blog category', () => {
   });
 
   it('reads Polish', () => {
-    const html = renderToString(<BlogCategoryPage origin="https://shop.example.com/" payload={CATEGORY} locale="pl-PL" />);
+    const html = renderToString(<BlogCategoryPage timeZone="Europe/Warsaw" origin="https://shop.example.com/" payload={CATEGORY} locale="pl-PL" />);
     expect(html).toContain('W tej kategorii nie ma jeszcze wpisów.');
     expect(html).toContain('aria-label="Podkategorie"');
     expect(html).toContain('aria-label="Paginacja"');
@@ -117,15 +117,15 @@ describe('blog category', () => {
 
 describe('blog tag', () => {
   it('says no post carries the tag, in both languages', () => {
-    expect(renderToString(<BlogTagPage origin="https://shop.example.com/" payload={TAG} locale="en-US" />)).toContain('No posts carry this tag yet.');
-    expect(renderToString(<BlogTagPage origin="https://shop.example.com/" payload={TAG} locale="pl-PL" />)).toContain('Żaden wpis nie ma jeszcze tego tagu.');
+    expect(renderToString(<BlogTagPage timeZone="Europe/Warsaw" origin="https://shop.example.com/" payload={TAG} locale="en-US" />)).toContain('No posts carry this tag yet.');
+    expect(renderToString(<BlogTagPage timeZone="Europe/Warsaw" origin="https://shop.example.com/" payload={TAG} locale="pl-PL" />)).toContain('Żaden wpis nie ma jeszcze tego tagu.');
   });
 });
 
 describe('related strips', () => {
   it('head the related posts and products in the page language', () => {
-    expect(renderToString(<RelatedPostsStrip posts={[POST]} locale="en-US" />)).toContain('>Related posts</h2>');
-    expect(renderToString(<RelatedPostsStrip posts={[POST]} locale="pl-PL" />)).toContain('>Powiązane wpisy</h2>');
+    expect(renderToString(<RelatedPostsStrip timeZone="Europe/Warsaw" posts={[POST]} locale="en-US" />)).toContain('>Related posts</h2>');
+    expect(renderToString(<RelatedPostsStrip timeZone="Europe/Warsaw" posts={[POST]} locale="pl-PL" />)).toContain('>Powiązane wpisy</h2>');
     const product: ProductSummary = {
       id: POST.id,
       sku: 'SCREW',

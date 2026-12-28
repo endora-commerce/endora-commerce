@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderToString } from 'react-dom/server';
 import type { CheckoutPayer } from '@endora-commerce/contracts';
 import type { CartSummary } from '../../lib/api/cart';
+import { READ_TIMEOUT_MS } from '../../lib/api/time-limit';
 
 /**
  * `specs/182-related-payers/` FR-110, US9-1 — the cart **page** offers the *Paid by* choice
@@ -16,6 +17,7 @@ let cart: CartSummary;
 let payers: CheckoutPayer[] = [];
 let permissions: string[] = [];
 let currency: string | undefined;
+let touch: () => Promise<void> = async () => undefined;
 
 vi.mock('../../lib/session', () => ({
   getSessionCookie: async () => 'session',
@@ -29,7 +31,7 @@ vi.mock('../../lib/api/cart', () => ({
   CART_UNAVAILABLE: 'cart-unavailable',
   getCart: async () => ({ cart }),
   getCartUpsells: async () => [],
-  touchCart: async () => undefined,
+  touchCart: () => touch(),
   removeCartItem: async () => ({}),
   updateCartItem: async () => ({}),
   applyCartCoupon: async () => ({}),
@@ -102,6 +104,7 @@ async function render(searchParams: Record<string, string> = {}): Promise<string
 beforeEach(() => {
   locale = 'en-US';
   currency = undefined;
+  touch = async () => undefined;
   cart = summary(1);
   payers = [BETA];
   permissions = ['carts.create', 'related_payers.order_with_payer'];
@@ -164,5 +167,20 @@ describe('cart page — the currency of the order (#3348)', () => {
     currency = 'EUR';
     cart = summary(0);
     expect(await render()).not.toContain('order-currency-notice');
+  });
+});
+
+// Issue #2942 — the bookkeeping before the cart is read must not hold the page.
+describe('cart page — the backend does not answer the activity call', () => {
+  it('shows the cart once the limit of one read has passed', async () => {
+    vi.useFakeTimers();
+    try {
+      touch = () => new Promise(() => {});
+      const page = render();
+      await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS);
+      expect(await page).toContain('Bolt 0');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

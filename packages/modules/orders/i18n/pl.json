@@ -258,8 +258,8 @@
   "admin.create.variant.error": "Nie udało się wczytać wariantów.",
   "admin.create.variant.retry": "Spróbuj ponownie",
   "admin.create.variant.option": "{label} ({sku})",
-  "proformaOnOrder.missing": "Sklep nie wystawił proformy do tego zamówienia, bo brakuje: {missing}. Uzupełnij to w ustawieniach faktur, a potem wystaw proformę ręcznie.",
-  "proformaOnOrder.missing.tax_id": "NIP-u sprzedawcy",
-  "proformaOnOrder.missing.company_data": "danych firmy sprzedawcy",
-  "proformaOnOrder.missing.bank_account": "konta bankowego sprzedawcy"
+  "proformaOnOrder.missing": "Do tego zamówienia nie można wystawić proformy, dopóki w ustawieniach faktur nie uzupełnisz: {missing}.",
+  "proformaOnOrder.missing.tax_id": "NIP sprzedawcy",
+  "proformaOnOrder.missing.company_data": "dane firmy sprzedawcy",
+  "proformaOnOrder.missing.bank_account": "konto bankowe sprzedawcy"
 }

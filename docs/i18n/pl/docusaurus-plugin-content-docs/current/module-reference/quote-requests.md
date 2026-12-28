@@ -68,7 +68,7 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 
 | Akcja | Otwiera | Uprawnienie |
 | --- | --- | --- |
-| `open-rfq-inbox` | `/quote-requests` | `rfqs:handle` |
+| `open-rfq-inbox` | `/quote-requests` | jeden z: `rfqs:read`, `rfqs:handle` |
 
 ## Ustawienia
 

@@ -59,6 +59,8 @@ export interface SubscribeSubscriberPlan {
   readonly email: string;
   readonly salesChannelId: string | null;
   readonly mode: 'single' | 'double';
+  /** Exact expiry epoch second handed to the confirmation job, when double opt-in is due. */
+  readonly confirmationExpiresAt?: number | undefined;
   readonly entry: SubscribeEntry;
   /** The account that has verified the address, whoever enters it; `anonymous` when none has. */
   readonly owner: ResolvedSubscriberOwner;
@@ -94,7 +96,7 @@ export interface SubscribeSubscriberResult {
    */
   readonly applied: boolean;
   /** The confirmation e-mail to send, `null` when none is due, may be sent, or is left of the address's share. */
-  readonly confirmation: { readonly signupId: string | null } | null;
+  readonly confirmation: { readonly signupId: string | null; readonly expiresAt: number } | null;
 }
 
 /**
@@ -207,8 +209,17 @@ export function makeSubscribeSubscriberCommand(
           if (subscriber.status !== 'pending') subscriber.pendingSignup = { id: randomUUID() };
           subscriber.status = 'pending';
         }
-        if (sends) subscriber.pendingSignup = waitingSignup(subscriber.pendingSignup, plan);
-        const confirmation = sends ? { signupId: subscriber.pendingSignup!.id } : null;
+        if (sends) {
+          const waiting = waitingSignup(subscriber.pendingSignup, plan);
+          subscriber.pendingSignup = {
+            ...waiting,
+            proposal: {
+              ...waiting.proposal!,
+              expiresAt: Math.max(waiting.proposal?.expiresAt ?? 0, confirmationExpiry(plan)),
+            },
+          };
+        }
+        const confirmation = sends ? { signupId: subscriber.pendingSignup!.id, expiresAt: confirmationExpiry(plan) } : null;
         await em.flush();
         return {
           result: {
@@ -241,13 +252,15 @@ export function makeSubscribeSubscriberCommand(
         // An operator's entry, recorded below at once. A first one needs no id, and
         // one still waiting keeps the id its links carry — but not one a form
         // began: this link must not confirm what the form asked.
-        if (subscriber.status !== 'pending' || subscriber.pendingSignup?.proposal) {
+        if (subscriber.status !== 'pending' || subscriber.pendingSignup?.proposal || subscriber.pendingSignup?.expired) {
           subscriber.pendingSignup = { id: randomUUID() };
         }
         subscriber.status = 'pending';
       }
       const confirmation =
-        subscriber.status === 'pending' && mayConfirm ? { signupId: subscriber.pendingSignup?.id ?? null } : null;
+        subscriber.status === 'pending' && mayConfirm
+          ? { signupId: subscriber.pendingSignup?.id ?? null, expiresAt: confirmationExpiry(plan) }
+          : null;
       // FR-012 — the grant time of the latest submission that recorded a
       // consent; a submission that records none leaves it as it was.
       if (grants.length > 0) subscriber.consentAt = plan.consents.grantedAt;
@@ -301,8 +314,18 @@ function waitingSignup(waiting: NewsletterPendingSignup | null, plan: SubscribeS
     salesChannelId: plan.consents.salesChannelId,
     subscriberLanguage: plan.language,
   };
-  const same = waiting?.proposal && isDeepStrictEqual({ ...waiting.proposal, grantedAt: proposal.grantedAt }, proposal);
-  return same ? waiting : { id: randomUUID(), proposal };
+  // Delivery metadata does not change what the address asked or invalidate its signup ID.
+  const previous = waiting?.proposal && { ...waiting.proposal };
+  if (previous) {
+    delete previous.expiresAt;
+  }
+  const same = previous && isDeepStrictEqual({ ...previous, grantedAt: proposal.grantedAt }, proposal);
+  return same && !waiting?.expired ? waiting! : { id: randomUUID(), proposal };
+}
+
+function confirmationExpiry(plan: SubscribeSubscriberPlan): number {
+  if (plan.confirmationExpiresAt === undefined) throw new Error('newsletter confirmation expiry was not resolved before the write');
+  return plan.confirmationExpiresAt;
 }
 
 /** Counts one confirmation e-mail against the address's limit; `false` when it had its share. */

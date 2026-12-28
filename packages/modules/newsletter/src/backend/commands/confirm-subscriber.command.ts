@@ -65,7 +65,7 @@ export function makeConfirmSubscriberCommand(input: {
       const waiting = subscriber.pendingSignup;
       const proposal = waiting?.proposal;
       const waits = subscriber.status === 'pending' || (subscriber.status === 'active' && proposal !== undefined);
-      if (!waits || (waiting?.id ?? null) !== (input.signupId ?? null)) {
+      if (!waits || waiting?.expired === true || (waiting?.id ?? null) !== (input.signupId ?? null)) {
         return {
           result: { subscriber: await subscriberHookData(em, subscriber, previousStatus), applied: false },
           skipAudit: true,

@@ -39,7 +39,7 @@ async function SummaryLink({ reviews, locale }: { reviews: ProductReviewsRead; l
   return <RatingSummaryInline summary={data.page.summary} href="#reviews" locale={locale} t={tForLocale(locale)} />;
 }
 
-export function ProductReviewsSection({ reviews, ...page }: Props & { productPath: string; variant: string | null }): ReactNode {
+export function ProductReviewsSection({ reviews, ...page }: Props & { productPath: string; variant: string | null; timeZone: string }): ReactNode {
   if (reviews === null) return null;
   return (
     <Suspense fallback={null}>
@@ -56,6 +56,7 @@ async function Section({
   productPath: string;
   variant: string | null;
   locale: string;
+  timeZone: string;
 }): Promise<ReactNode> {
   const data = await reviews;
   return data === null ? null : <ProductReviewsView data={data} {...page} />;

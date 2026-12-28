@@ -42,6 +42,7 @@ import {
 } from '../../../../lib/account/labels';
 import { FOLDED_WHEN_NARROW, FoldingTable, SHOWN_WHEN_FOLDED } from '../../../../components/account/FoldingTable';
 import { TableScroll } from '../../../../components/TableScroll';
+import { formatDayAndTime } from '../../../../lib/i18n/moment';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
@@ -87,7 +88,7 @@ export default async function QuoteRequestDetailPage({
   const { id } = await params;
   if (!session) return await localeRedirect(`/login?next=/quote-requests/${id}`);
 
-  const { locale } = await getServerContext();
+  const { locale, timeZone } = await getServerContext();
   const t = tForLocale(locale);
 
   const notFound = (
@@ -162,9 +163,9 @@ export default async function QuoteRequestDetailPage({
         />
       </div>
       <p className="muted" style={{ fontSize: 13, marginBottom: 18 }}>
-        {format(t('account.quoteRequest.created'), { date: new Date(rfq.createdAt).toLocaleString(locale) })}
+        {format(t('account.quoteRequest.created'), { date: formatDayAndTime(rfq.createdAt, locale, timeZone) })}
         {rfq.submittedAt
-          ? ` · ${format(t('account.quoteRequest.submitted'), { date: new Date(rfq.submittedAt).toLocaleString(locale) })}`
+          ? ` · ${format(t('account.quoteRequest.submitted'), { date: formatDayAndTime(rfq.submittedAt, locale, timeZone) })}`
           : null}
         {/*
           The deadline reads as a third instant of the same kind, beside the two
@@ -176,7 +177,7 @@ export default async function QuoteRequestDetailPage({
           this buyer, and a blank where a date goes cannot be told apart from a
           date that failed to load.
         */}
-        <RfqValidityMeta expiresAt={rfq.expiresAt} now={now} locale={locale} />
+        <RfqValidityMeta expiresAt={rfq.expiresAt} now={now} locale={locale} timeZone={timeZone} />
         {` · ${format(t('account.quoteRequest.currency'), { currency })}`}
       </p>
 
@@ -415,7 +416,7 @@ export default async function QuoteRequestDetailPage({
                 style={{ padding: '10px 0 10px 16px', borderBottom: '1px dashed var(--line)' }}
               >
                 <div style={{ fontSize: 12, color: 'var(--ink-500)' }}>
-                  {new Date(e.createdAt).toLocaleString(locale)}
+                  {formatDayAndTime(e.createdAt, locale, timeZone)}
                   {e.actorRoleLabel ? ` · ${quoteRequestActorRoleLabel(t, e.actorRoleLabel)}` : null}
                 </div>
                 <div style={{ fontSize: 13, fontWeight: 500 }}>{quoteRequestEventLabel(t, e.eventType)}</div>

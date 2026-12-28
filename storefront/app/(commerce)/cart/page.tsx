@@ -16,6 +16,7 @@ import {
   type CartItem,
   type CartSummary,
 } from '../../../lib/api/cart';
+import { withReadTimeout } from '../../../lib/api/read-timeout';
 import { listShoppingLists } from '../../../lib/api/shopping-lists';
 import { getServerContext } from '../../../lib/server-context';
 import {
@@ -127,8 +128,9 @@ export default async function CartPage({
   const jar = await readJar();
 
   // Activity bookkeeping — reactivates an abandoned cart. Never blocks
-  // the render (the backend route is a 200/no-op when no cart exists).
-  await touchCart(jar).catch(() => undefined);
+  // the render (the backend route is a 200/no-op when no cart exists). A write
+  // the buyer is told nothing about, so the page may stop waiting for it.
+  await withReadTimeout('/api/v1/cart/touch', () => touchCart(jar)).catch(() => undefined);
 
   const result = await getCart(jar);
   if (result === CART_UNAVAILABLE) {
