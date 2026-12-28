@@ -229,6 +229,32 @@ describe('a product request field is written or refused (#3600)', () => {
     expect((await post({ ...fresh, sku: `${fresh.sku}-A` })).statusCode).toBe(400);
   });
 
+  it('an upsert that names no download keeps the stored one; null for it, or a new virtual product without one, is refused', async () => {
+    const existing = body('virtual');
+    const id = await created(existing);
+    const { downloadUrl: _left, ...without } = existing as typeof existing & { downloadUrl: string };
+    const known = await put(existing.sku, { ...without, name: 'After' });
+    expect(known.statusCode, known.body).toBe(200);
+    expect(await row(id)).toMatchObject({ name: 'After', download_url: OLD_URL });
+
+    const fresh = { ...without, sku: `F3600-${randomUUID().slice(0, 12)}` };
+    const refused = [
+      await put(fresh.sku, fresh),
+      await put(existing.sku, { ...without, downloadUrl: null, downloadAssetId: null }),
+      await put(existing.sku, { ...without, downloadUrl: null }),
+      await post(fresh),
+    ];
+    // The same answer everywhere, the admin create's included.
+    const answers = refused.map((res) => {
+      const { code, message, details } = errorOf(res);
+      return { status: res.statusCode, code, message, details };
+    });
+    expect(answers[0]).toMatchObject({ status: 400, code: 'VALIDATION_FAILED' });
+    for (const answer of answers) expect(answer).toEqual(answers[0]);
+    expect((await row(id))['download_url']).toBe(OLD_URL);
+    expect(await sql('select 1 from products where sku = ?', [fresh.sku])).toEqual([]);
+  });
+
   it('a create and an update refuse the same bad fulfilment values', async () => {
     const existing = body();
     const id = await created(existing);

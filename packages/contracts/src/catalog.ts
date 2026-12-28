@@ -890,12 +890,17 @@ export const createProductRequestSchema = baseProductRequestObject.refine(downlo
 export type CreateProductRequest = z.infer<typeof createProductRequestSchema>;
 
 /**
- * Issue #3601 — the body of `PUT /api/v1/catalog/products/by-sku/:sku`: a create request whose
- * `description` may be left out. A known product then keeps its description; a new one has none.
+ * Issues #3600, #3601 — the body of `PUT /api/v1/catalog/products/by-sku/:sku`: a create request
+ * that may leave out what a known product then keeps — its `description`, and both download fields
+ * of a virtual product. A new product without a description has none; a new virtual product still
+ * needs exactly one download field, which the route checks with {@link createProductRequestSchema}.
  */
 export const upsertProductRequestSchema = baseProductRequestObject
   .partial({ description: true })
-  .refine(downloadMatchesType, DOWNLOAD_MATCHES_TYPE);
+  .refine(
+    (v) => (v.downloadAssetId === undefined && v.downloadUrl === undefined) || downloadMatchesType(v),
+    DOWNLOAD_MATCHES_TYPE,
+  );
 export type UpsertProductRequest = z.infer<typeof upsertProductRequestSchema>;
 
 // `type` is immutable after creation: the stored type may be sent again, another

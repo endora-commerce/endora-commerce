@@ -917,7 +917,7 @@ this module's tables itself. Resolve each per use with
 
 | Field | What happens |
 | --- | --- |
-| `downloadAssetId`, `downloadUrl` | Written. The product is checked as the write leaves it: a `virtual` product has exactly one of the two, any other type neither. Otherwise `422 VALIDATION_FAILED` with `details.field` (`400` on create). A file that does not exist or that the caller may not see answers `404 ASSET_NOT_FOUND`. In the `PATCH`, send `null` for the one you replace; the `PUT` takes the one you leave out as `null`. An update that sends neither does not check them. |
+| `downloadAssetId`, `downloadUrl` | Written. The product is checked as the write leaves it: a `virtual` product has exactly one of the two, any other type neither. Otherwise `422 VALIDATION_FAILED` with `details.field` (`400` on create). A file that does not exist or that the caller may not see answers `404 ASSET_NOT_FOUND`. In the `PATCH`, send `null` for the one you replace; in the `PUT`, naming one clears the other, and a `PUT` for a SKU that exists may leave out both, which keeps what is stored. An update that sends neither does not check them. |
 | `assetIds` | `422 VALIDATION_FAILED`: use `POST /api/v1/admin/catalog/products/:productId/gallery`. An empty list or `null` is accepted and does nothing. |
 | `initialStock` | `422 VALIDATION_FAILED`: use `PUT /api/v1/admin/inventory/levels`, with a `variantId` for a variant. `null` is accepted and does nothing; `0` is refused, as it asks for a quantity. |
 | `description` | `null` or an empty text in an update removes the description. In the `PATCH` and the port, as in the `PUT` for a SKU that exists, a request without the field keeps it. A `PUT` that creates a product may leave it out too; the product then has none. |

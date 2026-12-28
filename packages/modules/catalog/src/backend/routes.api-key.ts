@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { upsertProductRequestSchema } from '@endora-commerce/contracts';
+import { createProductRequestSchema, upsertProductRequestSchema } from '@endora-commerce/contracts';
 import type { CatalogQueryService } from './services/catalog-query.service.js';
 import type { CatalogAdminService } from './services/catalog-admin.service.js';
 import type { AttributeSetService } from './services/attribute-set.service.js';
@@ -71,10 +71,11 @@ export async function registerCatalogApiKeyRoutes(
       if (existing) {
         // Feature 163 (S-W3, Constitution XIII) — the audited Command, naming the key
         // in its entry. No completeness mode is passed: an integration is never gated (A-6).
-        // Issue #3600 — the body is whole, and a virtual product's names exactly one of file and
-        // address: the one it leaves out is none, so a switch from one to the other is one call.
+        // Issue #3600 — a virtual product's body names exactly one of file and address, or neither:
+        // with one, the other is none, so a switch is one call; with neither, what is stored stays.
+        const namesDownload = payload.downloadAssetId !== undefined || payload.downloadUrl !== undefined;
         const update =
-          payload.type === 'virtual'
+          payload.type === 'virtual' && namesDownload
             ? { ...payload, downloadAssetId: payload.downloadAssetId ?? null, downloadUrl: payload.downloadUrl ?? null }
             : payload;
         const updated = await deps.adminService.updateProductAudited(existing.id, update, {
@@ -83,7 +84,9 @@ export async function registerCatalogApiKeyRoutes(
         reply.status(200);
         return { data: updated };
       }
-      const created = await deps.adminService.createProduct({ ...payload, description: payload.description || null });
+      const created = await deps.adminService.createProduct(
+        createProductRequestSchema.parse({ ...payload, description: payload.description || null }),
+      );
       reply.status(201);
       return { data: created };
     },
