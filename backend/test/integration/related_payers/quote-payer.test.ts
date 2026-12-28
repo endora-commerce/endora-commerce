@@ -58,12 +58,12 @@ describe('an order from a quote is paid by the quote\'s payer (issue #3309)', ()
       },
     });
 
-  async function previewedPayer(): Promise<unknown> {
+  async function previewedPayer(named?: string): Promise<unknown> {
     const res = await h.app.inject({
       method: 'POST',
       url: '/api/v1/orders/preview-total',
       cookies: CUSTOMER,
-      payload: { deliveryMethodId: SEED_DELIVERY_METHOD_ID, paymentMethodId: SEED_PAYMENT_METHOD_ID },
+      payload: { deliveryMethodId: SEED_DELIVERY_METHOD_ID, paymentMethodId: SEED_PAYMENT_METHOD_ID, ...(named === undefined ? {} : { payerOrganizationId: named }) },
     });
     expect(res.statusCode, res.body).toBe(200);
     return res.json().data.quotePayer;
@@ -147,8 +147,8 @@ describe('an order from a quote is paid by the quote\'s payer (issue #3309)', ()
     const lines = async () => {
       const cart = await h.app.inject({ method: 'GET', url: '/api/v1/cart', cookies: CUSTOMER });
       expect(cart.statusCode, cart.body).toBe(200);
-      return (cart.json().data.items as Array<{ productId: string; quantity: number; unitPrice: number }>).map(
-        ({ productId, quantity, unitPrice }) => ({ productId, quantity, unitPrice }),
+      return (cart.json().data.items as Array<{ productId: string; quantity: number; unitPrice: { amount: number } }>).map(
+        ({ productId, quantity, unitPrice }) => ({ productId, quantity, unitPrice: unitPrice.amount }),
       );
     };
     await quoteInBasket(payers.ownTerms);
@@ -164,7 +164,8 @@ describe('an order from a quote is paid by the quote\'s payer (issue #3309)', ()
       payload: { payerOrganizationId: payers.ownTerms },
     });
     expect(buyingFor.statusCode, buyingFor.body).toBe(200);
-    expect(await previewedPayer()).toEqual({ payerOrganizationId: payers.ownTerms, refusal: null });
+    // A cart bought for a payer names that payer, in the preview too (spec 182 FR-117).
+    expect(await previewedPayer(payers.ownTerms)).toEqual({ payerOrganizationId: payers.ownTerms, refusal: null });
     expect(await lines()).toEqual(quoted);
     const placed = await place(payers.ownTerms);
     expect(placed.statusCode, placed.body).toBe(201);
