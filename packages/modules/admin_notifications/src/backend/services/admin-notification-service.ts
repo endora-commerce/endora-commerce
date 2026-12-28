@@ -6,6 +6,7 @@ import {
 } from '../entities/admin-notification.entity.js';
 import { AdminNotificationRead } from '../entities/admin-notification-read.entity.js';
 import {
+  ADMIN_PERMISSION_WILDCARD,
   isUuidShape,
   type MarkAdminNotificationsReadBySubjectInput,
   type RemoveAdminNotificationsBySubjectInput,
@@ -29,6 +30,8 @@ export interface RecordNotificationInput {
    * shown, counted and bulk-marked only while that module is present.
    */
   sourceModuleId?: string | null;
+  /** With `all_admins`: the permission a reader must hold — see the contracts (issue #2909). */
+  requiredPermission?: string | null;
 }
 
 export interface NotificationMessageInput {
@@ -38,40 +41,56 @@ export interface NotificationMessageInput {
 }
 
 /**
- * Whether the reader may see the `all_admins` broadcast audience (issue #518).
+ * What the reader's role holds now, which decides the `all_admins` entries they
+ * see (issues #518, #2909).
  *
  * The bell is a signed-in-admin surface: an administrator always reads and
- * acknowledges their own `admin_user` rows. Broadcasts are gated on
- * `admin:read`, which the route resolves and passes here — the service holds
- * no permission check of its own. Required, not defaulted: a caller that
- * forgot to ask must not be answered with the broadcasts.
+ * acknowledges their own `admin_user` rows. An `all_admins` entry needs the
+ * permission it names, or `admin:read` when it names none. The route reads the
+ * codes per request and passes them here. Required, not defaulted: a caller
+ * that forgot to ask must not be answered with entries it may not see.
  */
-export interface BroadcastAccess {
-  includeBroadcasts: boolean;
+export interface PermissionAccess {
+  heldPermissions: readonly string[];
 }
+
+/** The permission an `all_admins` entry that names none needs (issue #518). */
+export const BROADCAST_READ_PERMISSION = 'admin:read';
 
 /**
  * Which modules are effectively present for this request
  * (`specs/212-staff-announcements/` R-7, Principle XVII). An entry whose
  * `sourceModuleId` is not among them is hidden: not listed, not counted, not
  * acknowledgeable, and left alone by mark-all-read, so it comes back unread
- * when its module does. Required, like {@link BroadcastAccess}: a caller that
+ * when its module does. Required, like {@link PermissionAccess}: a caller that
  * forgot to ask must not be answered with hidden rows.
  */
-export interface FeedAccess extends BroadcastAccess {
+export interface FeedAccess extends PermissionAccess {
   presentModuleIds: readonly string[];
 }
 
 /**
  * The SQL fragment {@link FeedAccess} adds to every statement over the feed,
- * bound to {@link presentModulesLiteral}: `em.execute` spreads a JavaScript
+ * bound to {@link textArrayLiteral}: `em.execute` spreads a JavaScript
  * array into a list of values, so the set travels as one array literal.
  */
 const SOURCE_MODULE_PRESENT = `(n."source_module_id" is null or n."source_module_id" = any(?::text[]))`;
 
-/** A Postgres text-array literal of module ids, every element quoted and escaped. */
-function presentModulesLiteral(ids: readonly string[]): string {
-  return `{${ids.map((id) => `"${id.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`).join(',')}}`;
+/**
+ * The `all_admins` entries the reader may see, bound to
+ * {@link sharedVisibleParams}. One rule for the list, the count and
+ * mark-all-read.
+ */
+const SHARED_VISIBLE = `(n."audience" = 'all_admins'
+  and (?::boolean or coalesce(n."required_permission", '${BROADCAST_READ_PERMISSION}') = any(?::text[])))`;
+
+function sharedVisibleParams({ heldPermissions }: PermissionAccess): [boolean, string] {
+  return [heldPermissions.includes(ADMIN_PERMISSION_WILDCARD), textArrayLiteral(heldPermissions)];
+}
+
+/** A Postgres text-array literal, every element quoted and escaped. */
+function textArrayLiteral(values: readonly string[]): string {
+  return `{${values.map((id) => `"${id.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`).join(',')}}`;
 }
 
 export interface ListNotificationsInput extends FeedAccess {
@@ -121,6 +140,8 @@ export interface ListNotificationsResult {
  * without a separate job. Entries of a module that is not present are left out
  * of that count and are not archived (212 review): nobody can see them, so they
  * must not use up the cap, and they come back as they were when the module does.
+ * The entries of each `requiredPermission` have a cap of their own, so that many
+ * of them do not push out what every administrator reads (issue #2909).
  */
 export class AdminNotificationService {
   private readonly maxUnreadPerAudience: number;
@@ -148,7 +169,7 @@ export class AdminNotificationService {
     const em = this.emFactory();
     const entry = this.#create(em, input);
     await em.persist(entry).flush();
-    await this.pruneStale(input.audience, input.targetAdminUserId ?? null);
+    await this.pruneStale(entry);
     return entry;
   }
 
@@ -186,6 +207,12 @@ export class AdminNotificationService {
     const titleMessage = normalizeMessage('titleMessage', input.titleMessage);
     const bodyMessage = normalizeMessage('bodyMessage', input.bodyMessage);
     const sourceModuleId = normalizeSourceModuleId(input.sourceModuleId);
+    const requiredPermission = normalizeRequiredPermission(input.requiredPermission);
+    if (requiredPermission !== null && (input.audience !== 'all_admins' || sourceModuleId === null)) {
+      throw new Error(
+        'AdminNotificationService.record: requiredPermission needs audience="all_admins" and a sourceModuleId.',
+      );
+    }
     if (bodyMessage && !input.body) {
       throw new Error(
         'AdminNotificationService.record: bodyMessage requires a body — the finished sentence shown when the message cannot be resolved.',
@@ -203,6 +230,7 @@ export class AdminNotificationService {
       titleMessage,
       bodyMessage,
       sourceModuleId,
+      requiredPermission,
     });
   }
 
@@ -217,20 +245,18 @@ export class AdminNotificationService {
     // the final params array is assembled below.
     const whereParams: (string | number | boolean | null)[] = [];
 
-    const { includeBroadcasts, presentModuleIds } = input;
+    const { heldPermissions, presentModuleIds } = input;
 
-    // Visible to this admin: their personal rows, and broadcasts when they may
-    // read them.
+    // Visible to this admin: their personal rows, and the shared ones their
+    // role lets them read.
     whereParts.push(
-      includeBroadcasts
-        ? `(n."audience" = 'all_admins' or (n."audience" = 'admin_user' and n."target_admin_user_id" = ?))`
-        : `(n."audience" = 'admin_user' and n."target_admin_user_id" = ?)`,
+      `(${SHARED_VISIBLE} or (n."audience" = 'admin_user' and n."target_admin_user_id" = ?))`,
     );
-    whereParams.push(input.adminUserId);
+    whereParams.push(...sharedVisibleParams(input), input.adminUserId);
 
     whereParts.push(`n."archived_at" is null`);
     whereParts.push(SOURCE_MODULE_PRESENT);
-    whereParams.push(presentModulesLiteral(presentModuleIds));
+    whereParams.push(textArrayLiteral(presentModuleIds));
 
     if (input.unread === true) {
       whereParts.push(
@@ -308,7 +334,7 @@ export class AdminNotificationService {
       : null;
 
     const unreadCount = await this.countUnreadForAdmin(input.adminUserId, {
-      includeBroadcasts,
+      heldPermissions,
       presentModuleIds,
     });
 
@@ -330,7 +356,7 @@ export class AdminNotificationService {
     if (!entry) {
       throw new NotificationNotFoundError(notificationId);
     }
-    if (!this.isVisibleToAdmin(entry, adminUserId, access.includeBroadcasts)) {
+    if (!this.isVisibleToAdmin(entry, adminUserId, access)) {
       throw new NotificationNotFoundError(notificationId);
     }
     // An entry of an absent module answers exactly like an invisible one.
@@ -372,19 +398,17 @@ export class AdminNotificationService {
         and ${SOURCE_MODULE_PRESENT}
       returning n."id";
     `,
-      [adminUserId, presentModulesLiteral(access.presentModuleIds)],
+      [adminUserId, textArrayLiteral(access.presentModuleIds)],
     );
     count += personalUpdate.length;
 
-    if (!access.includeBroadcasts) return count;
-
-    // Broadcasts — insert per-admin read cursors for every visible unread broadcast.
+    // Shared entries — insert per-admin read cursors for every visible unread one.
     const broadcastInsert = await em.execute<Array<{ notification_id: string }>>(
       `
       insert into "admin_notification_reads" ("notification_id", "admin_user_id", "read_at")
       select n."id", ?, now()
         from "admin_notifications" n
-        where n."audience" = 'all_admins'
+        where ${SHARED_VISIBLE}
           and n."archived_at" is null
           and ${SOURCE_MODULE_PRESENT}
           and not exists (
@@ -394,7 +418,7 @@ export class AdminNotificationService {
       on conflict do nothing
       returning "notification_id";
     `,
-      [adminUserId, presentModulesLiteral(access.presentModuleIds), adminUserId],
+      [adminUserId, ...sharedVisibleParams(access), textArrayLiteral(access.presentModuleIds), adminUserId],
     );
     count += broadcastInsert.length;
 
@@ -403,22 +427,7 @@ export class AdminNotificationService {
 
   async countUnreadForAdmin(adminUserId: string, access: FeedAccess): Promise<number> {
     const em = this.emFactory();
-    const present = presentModulesLiteral(access.presentModuleIds);
-    if (!access.includeBroadcasts) {
-      const personal = await em.execute<Array<{ count: number }>>(
-        `
-        select count(*)::int as "count"
-          from "admin_notifications" n
-         where n."archived_at" is null
-           and ${SOURCE_MODULE_PRESENT}
-           and n."audience" = 'admin_user'
-           and n."target_admin_user_id" = ?
-           and n."read_at" is null;
-      `,
-        [present, adminUserId],
-      );
-      return personal[0]?.count ?? 0;
-    }
+    const present = textArrayLiteral(access.presentModuleIds);
     const sql = `
       select count(*)::int as "count"
         from "admin_notifications" n
@@ -428,14 +437,19 @@ export class AdminNotificationService {
            (n."audience" = 'admin_user'
              and n."target_admin_user_id" = ?
              and n."read_at" is null)
-           or (n."audience" = 'all_admins'
+           or (${SHARED_VISIBLE}
              and not exists (
                select 1 from "admin_notification_reads" r
                where r."notification_id" = n."id" and r."admin_user_id" = ?
              ))
          );
     `;
-    const result = await em.execute<Array<{ count: number }>>(sql, [present, adminUserId, adminUserId]);
+    const result = await em.execute<Array<{ count: number }>>(sql, [
+      present,
+      adminUserId,
+      ...sharedVisibleParams(access),
+      adminUserId,
+    ]);
     return result[0]?.count ?? 0;
   }
 
@@ -521,13 +535,14 @@ export class AdminNotificationService {
    * Keeps the most-recent N alive; older ones get `archived_at = now()`. Only
    * entries a reader could see now are ranked; see the class comment.
    */
-  private async pruneStale(
-    audience: AdminNotificationAudience,
-    targetAdminUserId: string | null,
-  ): Promise<void> {
+  private async pruneStale({
+    audience,
+    targetAdminUserId,
+    requiredPermission,
+  }: AdminNotification): Promise<void> {
     const em = this.emFactory();
     const present = `and ${SOURCE_MODULE_PRESENT}`;
-    const presentParams = [presentModulesLiteral(this.presentModuleIds())];
+    const presentParams = [textArrayLiteral(this.presentModuleIds())];
     if (audience === 'all_admins') {
       await em.execute(
         `
@@ -536,6 +551,7 @@ export class AdminNotificationService {
                  row_number() over (order by "created_at" desc, "id" desc) as "rn"
             from "admin_notifications" n
            where "audience" = 'all_admins'
+             and "required_permission" is not distinct from ?::text
              and "archived_at" is null
              ${present}
         )
@@ -545,7 +561,7 @@ export class AdminNotificationService {
          where n."id" = ranked."id"
            and ranked."rn" > ?;
       `,
-        [...presentParams, this.maxUnreadPerAudience],
+        [requiredPermission ?? null, ...presentParams, this.maxUnreadPerAudience],
       );
     } else if (targetAdminUserId) {
       await em.execute(
@@ -573,9 +589,14 @@ export class AdminNotificationService {
   private isVisibleToAdmin(
     entry: AdminNotification,
     adminUserId: string,
-    includeBroadcasts: boolean,
+    { heldPermissions }: PermissionAccess,
   ): boolean {
-    if (entry.audience === 'all_admins') return includeBroadcasts;
+    if (entry.audience === 'all_admins') {
+      return (
+        heldPermissions.includes(ADMIN_PERMISSION_WILDCARD) ||
+        heldPermissions.includes(entry.requiredPermission ?? BROADCAST_READ_PERMISSION)
+      );
+    }
     return entry.targetAdminUserId === adminUserId;
   }
 
@@ -611,6 +632,18 @@ function normalizeSourceModuleId(value: string | null | undefined): string | nul
   if (value === null || value === undefined) return null;
   if (typeof value !== 'string' || value.length > MESSAGE_SCOPE_MAX_LENGTH || !MESSAGE_SCOPE_RE.test(value)) {
     throw new Error('AdminNotificationService.record: sourceModuleId must be a module id.');
+  }
+  return value;
+}
+
+/**
+ * An entry's required permission, or a refusal. The wildcard is no code to
+ * require: a role holds it, an entry does not ask for it.
+ */
+function normalizeRequiredPermission(value: string | null | undefined): string | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value !== 'string' || value.length > 128 || !/^[a-z0-9_][a-z0-9_:.-]*$/.test(value)) {
+    throw new Error('AdminNotificationService.record: requiredPermission must be a permission code.');
   }
   return value;
 }
