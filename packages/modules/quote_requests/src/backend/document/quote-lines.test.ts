@@ -48,6 +48,7 @@ const data = (lines: Line[], taxRate = 0.23): QuoteRequestDocumentData => ({
     status: 'Approved',
     revisionNumber: 2,
     createdAt: '2026-10-01T10:00:00.000Z',
+    issuedAt: '2026-10-01T10:00:00.000Z',
     submittedAt: null,
     approvedAt: null,
     expiresAt: null,

@@ -534,7 +534,7 @@ których nie wskazuje już żaden wiersz `return_case_attachments`.
   korekta jest obowiązkowa: rozliczenie pokazuje *Wystaw fakturę korygującą* jako zaznaczone i
   wyłączone, z podpowiedzią wyjaśniającą dlaczego. Rozliczenie po niej opisuje sekcja *Faktura
   korygująca po fakturze VAT* niżej. Pozycja korekty podaje zwrot i dzień kalendarzowy
-  jego rozliczenia w strefie czasowej sklepu (`returns.time_zone`). To, co zatrzymano — efektywna
+  jego rozliczenia w strefie czasowej sklepu. To, co zatrzymano — efektywna
   kwota domyślna pomniejszona o kwotę zatwierdzoną — jest opłatą albo odszkodowaniem, zależnie od
   tego, jak operator określi je na pozycji (zob. *Opłata albo odszkodowanie potrącone na pozycji
   zwrotu*). Gdy pozycja wróciła w całości przed
@@ -554,7 +554,7 @@ których nie wskazuje już żaden wiersz `return_case_attachments`.
   uznaje zatwierdzoną kwotę według stawki VAT pozycji jako obniżkę ceny: ilość 0, bez części rabatu
   zamówienia i bez wpływu na ilość, od której liczony jest późniejszy zwrot tej pozycji. Reklamacja
   rozwiązana wymianą albo naprawą nie powoduje korekty. Pozycja korekty wskazuje sprawę i dzień
-  kalendarzowy rozliczenia reklamacji w strefie czasowej sklepu (`returns.time_zone`). Reklamacja rozliczona zwrotem pieniędzy albo środkami na koncie przed
+  kalendarzowy rozliczenia reklamacji w strefie czasowej sklepu. Reklamacja rozliczona zwrotem pieniędzy albo środkami na koncie przed
   wystawieniem faktury, niezależnie od tego, czy pieniądze zostały już wypłacone, dostaje taką samą
   korektę, wystawianą zaraz po pierwszej fakturze VAT zamówienia, która nalicza towary w pełnej
   wartości; do tego czasu sprawa pokazuje, że faktura korygująca czeka na fakturę. Dla takiej
@@ -695,7 +695,7 @@ dokumentować sprzedaży, do której nie doszło. Od 0.117.0 (zgłoszenie #2787)
   dlaczego, i odrzuca prośbę o jej wyłączenie, jak każde rozliczenie po fakturze VAT wystawionej
   przez platformę (zob. *Faktura korygująca po fakturze VAT*). Pozycja korekty
   wskazuje odmowę: *Odmowa przyjęcia przesyłki (zwrot RMA-… z dnia 2026-12-12): produkt*, gdzie datą
-  jest dzień rozliczenia sprawy w `returns.time_zone`.
+  jest dzień rozliczenia sprawy w strefie czasowej sklepu.
 
 ## Opłata albo odszkodowanie potrącone na pozycji zwrotu {#fee-or-damages}
 
@@ -1040,10 +1040,11 @@ zrealizowanie zamówienia przez operatora jest najbliższym dostępnym faktem; s
 operatorów, by realizowali zamówienie, gdy towar został doręczony. Moduł nie odczytuje do tego
 modułu Shipments, więc jego wyłączenie nie zmienia żadnego z terminów.
 
-- **Dni kalendarzowe w `returns.time_zone`.** Termin *n* dni kończy się z końcem *n*-tego dnia
-  kalendarzowego po dniu realizacji, w strefie wskazanej przez ustawienie (nazwa IANA, domyślnie
-  `Europe/Warsaw`, ustawiana także dla kanału sprzedaży; strefa nieznana środowisku jest
-  odrzucana). Samego dnia realizacji się nie wlicza.
+- **Dni kalendarzowe w strefie czasowej kanału sprzedaży.** Termin *n* dni kończy się z końcem
+  *n*-tego dnia kalendarzowego po dniu realizacji, w strefie ustawionej na stronie kanału
+  (`sales_channels.time_zone`, domyślnie `Europe/Warsaw`). Ustawienie `returns.time_zone` jest
+  domyślnie puste; wpisana w nim strefa (nazwa IANA, ustawiana także dla kanału sprzedaży; strefa
+  nieznana środowisku jest odrzucana) ma pierwszeństwo. Samego dnia realizacji się nie wlicza.
 - **Weekendy.** Ostatni dzień przypadający w sobotę lub niedzielę przesuwa się na najbliższy
   poniedziałek. Święta nie są uwzględniane: nie ma kalendarza świąt.
 - **Termin ustawowy** wynosi 14 dni bez względu na `returns.free_return_days` — kanał ustawiony na

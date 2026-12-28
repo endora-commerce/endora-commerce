@@ -61,6 +61,7 @@ describe('crm workflow configuration (contract)', () => {
     it.each([
       ['POST', '/statuses', { code: 'gated', defaultName: 'Gated', kind: 'open' }],
       ['PATCH', '/statuses/qualified', { defaultName: 'Renamed' }],
+      ['PATCH', '/statuses/qualified', { stallThresholdDays: 7 }],
       ['DELETE', '/statuses/qualified', undefined],
       ['PUT', '/transitions', { add: [{ fromStatusCode: 'new', toStatusCode: 'proposal' }] }],
       ['PUT', '/order-status-mappings', { mappings: [] }],
@@ -80,6 +81,7 @@ describe('crm workflow configuration (contract)', () => {
       const current = await workflow();
       expect(current.statuses.map((status) => status.code)).not.toContain('gated');
       expect(current.statuses.find((status) => status.code === 'qualified')?.defaultName).toBe('Qualified');
+      expect(current.statuses.find((status) => status.code === 'qualified')?.stallThresholdDays).toBeNull();
       expect(current.transitions).not.toContainEqual({ fromStatusCode: 'new', toStatusCode: 'proposal' });
       expect(current.valueCountingStatuses).toEqual({ order: [], quoteRequest: [] });
       expect(current.statuses.map((status) => status.code).slice(0, 2)).toEqual(['new', 'qualified']);
@@ -200,6 +202,10 @@ describe('crm workflow configuration (contract)', () => {
         isInitial: false,
         weight: 50,
         color: '#0ea5e9',
+        // `specs/224-crm-stalled-opportunities/` §1 — none set.
+        stallThresholdDays: null,
+        stallThresholdSetAt: null,
+        winProbability: null,
         inUseCount: 0,
       });
     });
@@ -304,6 +310,86 @@ describe('crm workflow configuration (contract)', () => {
         details: { rule: 'closed_kind_not_offered' },
       });
       expect((await workflow()).statuses.find((status) => status.code === 'in_delivery')?.kind).toBe('open');
+    });
+  });
+
+  // `specs/224-crm-stalled-opportunities/` §1 — the idle threshold and the win probability.
+  describe('the idle threshold and the win probability of a status (feature 224)', () => {
+    afterAll(async () => {
+      await call('PATCH', '/statuses/proposal', { stallThresholdDays: null, winProbability: null });
+    });
+
+    it('sets a threshold alone as crm.status.set_stall_threshold, audited with the old and the new value', async () => {
+      const response = await call('PATCH', '/statuses/proposal', { stallThresholdDays: 7 });
+      expect(response.statusCode, response.body).toBe(200);
+      const status = OpportunityWorkflowResponseSchema.parse(response.json()).data.statuses.find(
+        (entry) => entry.code === 'proposal',
+      );
+      expect(status).toMatchObject({ stallThresholdDays: 7, winProbability: null });
+      expect(Date.parse(status!.stallThresholdSetAt ?? '')).not.toBeNaN();
+
+      const entries = await h.auditLogService.query({ action: 'crm.status.set_stall_threshold', objectId: 'proposal' });
+      expect(entries).toHaveLength(1);
+      expect(entries[0]!.objectType).toBe('crm_opportunity_status');
+      expect(entries[0]!.stateBefore).toMatchObject({ code: 'proposal', stallThresholdDays: null });
+      expect(entries[0]!.stateAfter).toMatchObject({ code: 'proposal', stallThresholdDays: 7 });
+      // The state holds the snapshot's keys and nothing else — the moment is not one of them.
+      expect(Object.keys(entries[0]!.stateAfter ?? {}).sort()).toEqual(
+        ['code', 'color', 'defaultName', 'isInitial', 'kind', 'name', 'stallThresholdDays', 'weight', 'winProbability'],
+      );
+    });
+
+    it('sets the probability with crm.status.update, and clears both with null', async () => {
+      const set = await call('PATCH', '/statuses/proposal', { winProbability: 40, stallThresholdDays: 10 });
+      expect(set.statusCode, set.body).toBe(200);
+      expect((await workflow()).statuses.find((entry) => entry.code === 'proposal')).toMatchObject({
+        stallThresholdDays: 10,
+        winProbability: 40,
+      });
+      const cleared = await call('PATCH', '/statuses/proposal', { winProbability: null, stallThresholdDays: null });
+      expect(cleared.statusCode, cleared.body).toBe(200);
+      expect((await workflow()).statuses.find((entry) => entry.code === 'proposal')).toMatchObject({
+        stallThresholdDays: null,
+        stallThresholdSetAt: null,
+        winProbability: null,
+      });
+    });
+
+    it('creates an open status with both', async () => {
+      const response = await call('POST', '/statuses', {
+        code: 'stall_demo',
+        defaultName: 'Stall demo',
+        kind: 'open',
+        stallThresholdDays: 365,
+        winProbability: 0,
+      });
+      expect(response.statusCode, response.body).toBe(201);
+      expect((await workflow()).statuses.find((entry) => entry.code === 'stall_demo')).toMatchObject({
+        stallThresholdDays: 365,
+        winProbability: 0,
+      });
+      expect((await call('DELETE', '/statuses/stall_demo')).statusCode).toBe(204);
+    });
+
+    it.each([
+      ['POST', '/statuses', { code: 'done_too', defaultName: 'Done', kind: 'won', stallThresholdDays: 3 }],
+      ['PATCH', '/statuses/won', { stallThresholdDays: 3 }],
+      ['PATCH', '/statuses/lost', { winProbability: 0 }],
+    ] as const)('%s %s refuses a threshold or a probability on a status that is not open — 422', async (method, path, payload) => {
+      const response = await call(method, path, payload);
+      expect(response.statusCode, response.body).toBe(422);
+      expect(response.json().error).toMatchObject({
+        code: 'CRM_WORKFLOW_INVALID',
+        details: { rule: 'stall_threshold_not_open', code: 'stall_threshold_not_open' },
+      });
+      const current = await workflow();
+      expect(current.statuses.map((entry) => entry.code)).not.toContain('done_too');
+      expect(current.statuses.find((entry) => entry.code === 'won')?.stallThresholdDays).toBeNull();
+    });
+
+    it.each([0, 366, 1.5])('refuses a threshold of %s — the schema', async (days) => {
+      const response = await call('PATCH', '/statuses/proposal', { stallThresholdDays: days });
+      expect(response.statusCode, response.body).toBe(400);
     });
   });
 

@@ -197,7 +197,7 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
   const tokens = new NewsletterTokenHelper(options.tokenSecret);
   const optIn = new NewsletterOptInService(options.settings, tokens);
   const content = new NewsletterContentService(options.blockRendering ?? {});
-  const audience = new NewsletterAudienceResolver(options.emFactory);
+  const audience = new NewsletterAudienceResolver(options.emFactory, options.resolveDefaultChannelId);
   const providers = new NewsletterProviderRegistry(
     options.settings,
     options.credentials,
@@ -247,6 +247,7 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
 
   const automations = new NewsletterAutomationService({
     emFactory: options.emFactory,
+    audience,
     content,
     optIn,
     links,
@@ -303,6 +304,7 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
     // through this module's own routes, which the lifecycle gates, so a
     // switched-off newsletter enrols nobody.
     enrolAutomations: (transition) => automations.enrolMatching(transition),
+    automationsClosedTo: (subscriberId) => automations.closedTo(subscriberId),
     consentCatalog,
   });
 
@@ -334,7 +336,7 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
       ? { resolveEmailBranding: options.resolveEmailBranding }
       : {}),
     resolveDefaultChannelId: options.resolveDefaultChannelId,
-    ...(planQueue ? { plans: campaignPlanJobs(planQueue) } : {}),
+    ...(planQueue && sendQueue ? { plans: campaignPlanJobs(planQueue, sendQueue) } : {}),
   });
 
   return async (app) => {
@@ -428,6 +430,7 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
             code: channel.code,
             name: channel.name,
             active: channel.active,
+            systemDefault: channel.systemDefault,
           })),
         channelExists,
         languageExists: async (code) => (await options.consents.languages.findByCode(code)) !== null,

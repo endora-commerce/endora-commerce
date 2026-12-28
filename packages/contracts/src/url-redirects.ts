@@ -311,6 +311,19 @@ export const urlRedirectIssueSchema = z.object({
 });
 export type UrlRedirectIssue = z.infer<typeof urlRedirectIssueSchema>;
 
+/** `POST /rules/bulk/validate` (213 T140): the rules a disable or a delete would take out. */
+export const urlRedirectBulkValidateBodySchema = z
+  .object({
+    ids: z.array(uuidSchema).min(1).max(1000),
+    action: z.enum(['disable', 'delete']),
+  })
+  .strict();
+export type UrlRedirectBulkValidateBody = z.infer<typeof urlRedirectBulkValidateBodySchema>;
+
+/** What that change would leave behind. Warnings only: the change itself refuses what it must. */
+export const urlRedirectBulkValidateResponseSchema = z.object({ warnings: z.array(urlRedirectIssueSchema) });
+export type UrlRedirectBulkValidateResponse = z.infer<typeof urlRedirectBulkValidateResponseSchema>;
+
 /** The target a rule resolves to, per language, from the last compile (or the validator). */
 export const urlRedirectResolvedTargetSchema = z.object({
   languageCode: z.string().nullable(),
@@ -858,6 +871,8 @@ export const urlRedirectChannelStatusSchema = z
     /** `null` until the channel first compiles. */
     revision: z.number().int().min(0).nullable(),
     compiledAt: z.string().nullable(),
+    /** Since when the channel's compile fails; `null` once one succeeds (T150). The rules of `compiledAt` stay in force, and the compile is tried again every 15 minutes. */
+    failedSince: z.string().nullable(),
     ruleCount: z.number().int().min(0),
     exactCount: z.number().int().min(0),
     patternCount: z.number().int().min(0),

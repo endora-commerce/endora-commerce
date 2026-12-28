@@ -1,9 +1,12 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type {
-  AdminI18nTranslatePort,
-  AssetReadPort,
-  DocumentRenderPort,
-  ModuleManifest,
+import { z } from 'zod';
+import {
+  SALES_CHANNEL_TIME_ZONE_SETTING,
+  salesChannelTimeZoneFor,
+  type AdminI18nTranslatePort,
+  type AssetReadPort,
+  type DocumentRenderPort,
+  type ModuleManifest,
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import {
@@ -12,6 +15,7 @@ import {
   type ModuleContext,
   type RequireAdminFactory,
   type SalesChannelResolutionPort,
+  type SettingsReadPort,
 } from '@endora-commerce/platform/kernel';
 import { DocumentTemplate } from './entities/document-template.entity.js';
 import { DocumentTypeRegistry } from './registry/document-type-registry.js';
@@ -102,6 +106,13 @@ export function registerModule(ctx: ModuleContext): void {
             // `assets_library` is non-deactivatable; read per call, never captured.
             assets: lazyPort<AssetReadPort>(ctx, 'assetReadPort'),
             translator,
+            // Kernel registration: no module edge.
+            timeZone: (salesChannelId) =>
+              salesChannelTimeZoneFor(
+                (id) =>
+                  lazyPort<SettingsReadPort>(ctx, 'settingsReadPort').get(SALES_CHANNEL_TIME_ZONE_SETTING, id, z.string()),
+                salesChannelId,
+              ),
           }),
       )
       .singleton(),

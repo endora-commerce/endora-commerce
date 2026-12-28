@@ -183,6 +183,47 @@ describe('check-action-route-permissions — what "agrees" means', () => {
     expect(result.findings[0]?.enforced).toBe('any of [customers:read, customers:manage]');
   });
 
+  // Issue #3451 — an action offered to any one of several codes is offered to
+  // an operator holding only one of them, so each code must open the route alone.
+  it('accepts a list of codes when every one of them alone passes the gate', () => {
+    const result = analyse({
+      sources: sources(
+        "app.get('/api/v1/admin/quote-requests', { preHandler: requireAdminAny(['rfqs:read', 'rfqs:handle', 'rfqs:manage']) }, handler);",
+        'modules/quote_requests/routes.admin.ts',
+      ),
+      actions: [
+        action({
+          moduleId: 'quote_requests',
+          actionId: 'open-rfq-inbox',
+          targetRoute: '/quote-requests',
+          requiredPermission: ['rfqs:read', 'rfqs:handle'],
+        }),
+      ],
+    }, {});
+    expect(result.findings).toEqual([]);
+  });
+
+  it('refuses a list of codes when one of them alone does not pass the gate', () => {
+    const result = analyse({
+      sources: sources(
+        "app.get('/api/v1/admin/quote-requests', { preHandler: requireAdminAny(['rfqs:read', 'rfqs:handle']) }, handler);",
+        'modules/quote_requests/routes.admin.ts',
+      ),
+      actions: [
+        action({
+          moduleId: 'quote_requests',
+          actionId: 'open-rfq-inbox',
+          targetRoute: '/quote-requests',
+          requiredPermission: ['rfqs:read', 'catalog:read'],
+        }),
+      ],
+    }, {});
+    expect(result.findings).toHaveLength(1);
+    expect(result.findings[0]?.kind).toBe('mismatched');
+    expect(result.findings[0]?.declared).toBe('rfqs:read, catalog:read');
+    expect(result.findings[0]?.enforced).toBe('any of [rfqs:read, rfqs:handle]');
+  });
+
   it('treats two guards on one route as a conjunction no single code satisfies', () => {
     expect(isSufficient('product_feeds:read', [['product_feeds:read'], ['catalog:read']])).toBe(false);
     expect(isSufficient('product_feeds:read', [['product_feeds:read']])).toBe(true);
@@ -667,12 +708,13 @@ describe('check-action-route-permissions — the artefact it read (issue #113)',
     // manifests included. Same package, same refusal, same exit code, in a
     // directory no other test can see.
     //
-    // Its control is not written twice. `moved-module-tree.test.ts` spawns this
-    // same check over this same fixture untouched and requires exit 0, so the
+    // Its control is not written twice. `moved-module-tree-whole.test.ts` spawns
+    // this same check over this same tree, with the made-up modules added in both
+    // roots and no artefact touched, and requires exit 0, so the
     // pair "clean split tree passes / one artefact backdated refuses" is
     // complete across the two files. No mtime is restored, because the tree it
     // belongs to is deleted.
-    const fixture = createSplitModuleTreeFixture({ packaged: [] });
+    const fixture = createSplitModuleTreeFixture();
     try {
       const subject = emittingPackages(fixture.root).find(
         (pkg) => pkg.name === '@endora-commerce/mod-payment-methods',

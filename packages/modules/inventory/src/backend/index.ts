@@ -413,6 +413,15 @@ export function registerModule(ctx: ModuleContext): void {
               candidateWarehouseIds.length > 0 ? candidateWarehouseIds : undefined,
             );
           },
+          async resolveVariantAvailability(
+            variants: ReadonlyArray<{ productId: string; variantId: string }>,
+            salesChannelId: string,
+          ) {
+            return stockLevels.resolveVariantAvailability(
+              variants,
+              await warehouseChannels.resolveCandidateWarehouseIds(salesChannelId),
+            );
+          },
         };
       })
       .singleton(),

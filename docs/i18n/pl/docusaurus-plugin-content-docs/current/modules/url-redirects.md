@@ -146,6 +146,14 @@ Reguła ze wzorcem, której cel prowadzi z powrotem do niej samej — `/shop/*` 
 każda inna reguła, do której może prowadzić jej cel, daje ostrzeżenie `PATTERN_TARGET_MAY_CHAIN`,
 bo rzeczywiste adresy są znane dopiero przy odwiedzinach.
 
+Usunięcie reguły, jej wyłączenie albo przeniesienie na inny adres może pozostawić przekierowanie w
+dwóch krokach: regułę prefiksową zachowującą resztę adresu, za której własny stary adres odpowiadała
+usunięta reguła. Nic tego nie blokuje. Formularz, pytanie o potwierdzenie na liście reguł i raport
+importu ostrzegają kodem `KEEP_REMAINDER_CHAIN_LEFT` i podają ten stary adres. Dodaj dokładną regułę z
+tego adresu na stronę docelową albo ustaw w następnym przekierowaniu zachowanie reszty adresu. Lista
+reguł pyta przed wyłączeniem tylko wtedy, gdy jest takie ostrzeżenie. Gdy sprawdzenie się nie uda,
+pytanie o usunięcie mówi o tym, a usunięcie nadal można potwierdzić.
+
 Pętla może też powstać bez zapisu, na przykład gdy produkt przejdzie pod inny adres. Następna
 kompilacja pomija wtedy jedną regułę pętli, a pozostałe działają dalej. Wybiera ją w tej kolejności:
 reguła pod adresem działającej strony, żeby strona pokazała się każdemu, kto może ją zobaczyć; reguła
@@ -644,10 +652,11 @@ wartościami reguły przed i po.
 | `PATCH /rules/:id` | `url_redirects:write` | Zmiana reguły; `expectedVersion` jest wymagane |
 | `DELETE /rules/:id` | `url_redirects:write` | Usunięcie reguły |
 | `POST /rules/bulk` | `url_redirects:write` | Włączenie, wyłączenie albo usunięcie do 1 000 reguł według identyfikatorów: `{ affected, operationId }`, gdzie `operationId` to zbiorcze usunięcie zapisane przez usuwanie na potrzeby cofnięcia, a w pozostałych przypadkach `null` |
+| `POST /rules/bulk/validate` | `url_redirects:read` | Co pozostawiłoby po sobie wyłączenie albo usunięcie do 1 000 reguł według identyfikatorów: `{ warnings }`; niczego nie zapisuje |
 | `POST /rules/validate` | `url_redirects:read` | Każda odmowa i każde ostrzeżenie, które napotkałby zapis, oraz znormalizowane źródło; niczego nie zapisuje |
 | `POST /rules/check-url` | `url_redirects:read` | Która reguła odpowiada na adres w kanale, co robi i czy adres jest działającą stroną |
 | `GET /target-entity-types` | `url_redirects:read` | Typy encji, które może wskazywać cel reguły: zarejestrowane przez włączone moduły |
-| `GET /channels` | `url_redirects:read` | Ostatnia kompilacja każdego kanału: rewizja, czas, liczby, wykorzystanie limitów i ostrzeżenia, z których każde wskazuje regułę jej źródłem i językiem |
+| `GET /channels` | `url_redirects:read` | Ostatnia kompilacja każdego kanału: rewizja, czas, liczby, wykorzystanie limitów, od kiedy kompilacja się nie udaje (`failedSince`, `null`, gdy kolejna się powiedzie) i ostrzeżenia, z których każde wskazuje regułę jej źródłem i językiem |
 | `GET /imports` | `url_redirects:read` | Zastosowane importy, od najnowszego: nazwa pliku, czas, liczby i to, czy każdy można jeszcze cofnąć |
 | `POST /imports/:id/revert` | `url_redirects:write` | Cofnięcie importu: `{ reverted, conflicts: [{ ruleId, sourceDisplay, reason }] }` |
 | `GET /operations` | `url_redirects:read` | Zbiorcze usunięcia, które można jeszcze cofnąć, od najnowszego: czas, administrator (`requestedByAdminUserId` i `requestedByName`), liczba, `undoStatus`, konflikty ostatniego cofnięcia i `expiresAt`; 50 na stronę, najwyżej 200, z `cursor` |
@@ -763,7 +772,10 @@ przekierowań*.
   względem limitów kanału, oznaczoną *Blisko limitu* od 90 %, oraz ostrzeżenia, każde z
   odnośnikiem do swojej reguły, opisanym jej starym adresem i językiem. Ostrzeżenie dotyczące całego
   kanału albo reguły usuniętej od tamtej pory nie ma odnośnika. Ostrzeżenia ponad wymienione
-  prowadzą do listy reguł tego kanału.
+  prowadzą do listy reguł tego kanału. Kanał, którego kompilacja się nie udaje, podaje, od
+  kiedy. Przekierowania zastosowane wcześniej działają dalej, a próba jest powtarzana co
+  15 minut i po każdej zmianie. Komunikat, który nie znika przez godzinę, przekaż osobie, która
+  zajmuje się platformą; przyczyna jest w logu backendu.
 - **Tester** sprawdza listę starych adresów względem reguł albo względem sklepu i pokazuje, gdzie
   kończy się każdy z nich — zob. *Tester przekierowań*.
 - **Importy** wymieniają zastosowane pliki, od najnowszego, z ich liczbami, i cofają wybrany po

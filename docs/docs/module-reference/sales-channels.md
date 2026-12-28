@@ -52,6 +52,7 @@ Rendered from the module's own manifest, and from nothing written by hand. What 
 | Code | Name | Type |
 | --- | --- | --- |
 | `sales_channels.storefront_url` | Storefront URL | `string` |
+| `sales_channels.time_zone` | Time zone | `string` |
 
 ## Translations
 

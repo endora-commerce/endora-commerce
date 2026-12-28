@@ -122,7 +122,10 @@ is not enough.
    requiredPermission, keywords, keywordsKey, weight }]` for the module's landing surface plus its few
    highest-value operator actions. Curate — this is a discovery surface, not a route dump.
 2. **`requiredPermission`** — the code gating the target surface, so the palette never
-   advertises a 403. Where the screen's API is not the one its SPA path names (a tab served
+   advertises a 403. A screen that either of several codes opens alone takes a list, any one
+   code of which offers the action (issue #3451) — one action, never one per code, which would
+   show a role holding both the entry twice; every code in it must open the target on its
+   own, and an empty list is refused. Where the screen's API is not the one its SPA path names (a tab served
    by another endpoint), add the optional **`entryApiRoute`** — the `/api/v1/admin/…` route
    the screen opens on — so `check:action-route-permissions` compares against it instead of a
    guess (issue #1088). Do not ledger a disagreement that a declaration would answer.

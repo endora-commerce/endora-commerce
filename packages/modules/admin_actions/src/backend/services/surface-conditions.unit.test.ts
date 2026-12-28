@@ -19,7 +19,7 @@ function row(actionId: string, whenSetting: unknown = null): Record<string, unkn
     description_key: null,
     icon: 'Package',
     target_route: `/crm/${actionId}`,
-    required_permission: null,
+    required_permissions: null,
     keywords: [],
     keywords_key: null,
     weight: 100,

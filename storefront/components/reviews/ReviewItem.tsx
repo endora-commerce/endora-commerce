@@ -3,6 +3,7 @@ import type { ProductReviewPublic } from '@endora-commerce/contracts';
 import { format } from '../../lib/i18n/format';
 import type { MessageKey, Translator } from '../../lib/i18n/messages';
 import { RatingStars } from './RatingStars';
+import { formatDay } from '../../lib/i18n/moment';
 
 /** The one verification marker every review carries (`specs/215-product-reviews/` FR-092). */
 function markerOf({ verification, imported }: ProductReviewPublic): 'order' | 'source' | 'imported' | 'none' {
@@ -19,11 +20,13 @@ const MARKER: Record<ReturnType<typeof markerOf>, MessageKey> = {
 export function ReviewItem({
   review,
   locale,
+  timeZone,
   t,
   children,
 }: {
   review: ProductReviewPublic;
   locale: string;
+  timeZone: string;
   t: Translator;
   /** What the viewer may do with it. */
   children?: ReactNode;
@@ -36,7 +39,7 @@ export function ReviewItem({
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted">
         <RatingStars rating={review.rating} locale={locale} t={t} />
         <span className="font-medium text-fg-soft [overflow-wrap:anywhere]">{review.displayName ?? t('reviews.anonymous')}</span>
-        <time dateTime={review.createdAt}>{new Date(review.createdAt).toLocaleDateString(locale)}</time>
+        <time dateTime={review.createdAt}>{formatDay(review.createdAt, locale, timeZone)}</time>
         <span data-review-marker={marker} className={`b2b-badge ${verified ? 'text-ok' : ''}`}>
           {verified ? <Tick /> : null}
           {t(MARKER[marker])}
