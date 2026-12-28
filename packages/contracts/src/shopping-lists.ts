@@ -184,7 +184,7 @@ export interface ShoppingListDroppedLine {
  * Feature 155 (FR-011, US4 #3) — a list conversion's skipped items as the carts
  * bridge's `droppedLines`, the uniform shape of the three conversions into a
  * cart. A line below a minimum says so, with the minimum it missed, and a set says
- * that it is one; every other skip is `not_purchasable`. Pure.
+ * that it is one. A line whose variant is missing or gone says which; every other skip is `not_purchasable`. Pure.
  */
 export function toCartDroppedLines(
   skipped: ReadonlyArray<Pick<ConversionSkip, 'productId' | 'minimum'> & { reason: string }>,
