@@ -33,8 +33,9 @@ sprawdzane względem katalogu:
 - Odpowiedź dzieli wiersze na `recognized` i `rejected` (każdy odrzucony z powodem: `sku_missing`,
   `quantity_invalid`, `product_not_found`, `product_archived`, `malformed_row`,
   `variant_not_resolved`, `variant_ambiguous`, `row_limit_exceeded`, `below_minimum`) i zawiera
-  `summary`. Wiersz z samym SKU produktu sprzedawanego w wariantach dostaje `variant_not_resolved`:
-  podaj SKU wariantu albo dodaj kolumny jego atrybutów. `product_archived` oznacza, że produkt jest zarchiwizowany (akcją Archiwizuj
+  `summary`. Wiersz z samym SKU produktu sprzedawanego w wariantach bierze jego wariant, gdy produkt ma
+  dokładnie jeden, a dostaje `variant_ambiguous`, gdy ma ich kilka: podaj SKU wariantu albo dodaj
+  kolumny jego atrybutów. `product_archived` oznacza, że produkt jest zarchiwizowany (akcją Archiwizuj
   katalogu), niezależnie od statusu; produkt jedynie wyłączony w kanale kupującego dostaje
   `product_not_found`, jak każdy produkt, którego kupujący nie może tam zamówić.
 - SKU jest najpierw dopasowywane w dokładnym brzmieniu. SKU, które w takim brzmieniu niczego nie

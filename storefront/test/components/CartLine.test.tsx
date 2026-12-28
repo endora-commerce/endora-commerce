@@ -28,6 +28,7 @@ const STRINGS = {
     no_price_in_customer_list: 'Pricing unavailable.',
     variant_required: 'Choose a variant.',
     variant_unavailable: 'The variant is gone.',
+    no_variants: 'No variant for sale.',
     awaiting_seller: 'The seller has to complete the quote.',
   },
 };
@@ -186,7 +187,7 @@ describe('CartLine — SSR rendering', () => {
   });
 
   it('a line without a variant leads to the product page to choose one; a quoted one waits for the seller (#3558)', () => {
-    const html = (reason: 'variant_required' | 'variant_unavailable' | 'awaiting_seller'): string =>
+    const html = (reason: 'variant_required' | 'variant_unavailable' | 'no_variants' | 'awaiting_seller'): string =>
       renderToString(
         <CartLine
           line={{ ...LINE, productSlug: 'widget', unavailable: true, unavailableReason: reason }}
@@ -202,7 +203,10 @@ describe('CartLine — SSR rendering', () => {
       expect(html(reason)).toContain('/p/widget#variants');
       expect(html(reason)).toContain('Remove');
     }
-    expect(html('awaiting_seller')).toContain(STRINGS.unavailable.awaiting_seller);
-    expect(html('awaiting_seller')).not.toContain('#variants');
+    for (const reason of ['no_variants', 'awaiting_seller'] as const) {
+      expect(html(reason)).toContain(STRINGS.unavailable[reason]);
+      expect(html(reason)).not.toContain('#variants');
+      expect(html(reason)).toContain('Remove');
+    }
   });
 });
