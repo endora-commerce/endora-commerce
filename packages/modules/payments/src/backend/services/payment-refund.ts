@@ -8,7 +8,7 @@ import type {
 } from '@endora-commerce/contracts';
 import { ModuleDisabledError } from '@endora-commerce/platform/kernel';
 import { gatewayRefundRegistry } from './registry-singleton.js';
-import type { RefundLedger, RefundMade } from './payment-refund-ledger.js';
+import type { NotMadeStatement, RefundLedger, RefundMade } from './payment-refund-ledger.js';
 
 /**
  * Payments-side implementation of the returns module's `PaymentRefundPort`
@@ -59,7 +59,7 @@ import type { RefundLedger, RefundMade } from './payment-refund-ledger.js';
  *    of the gateway again with the same key, uncapped, unless the provider has
  *    reported it on the payment since: it then counts as issued;
  *  - a **new or failed** key is capped at `amount − max(refundedAmount, the
- *    payment's other issued and pending refunds)` and refused above it,
+ *    payment's other issued and unconfirmed refunds)` and refused above it,
  *    `422 PAYMENT_REFUND_EXCEEDS_REMAINING`, or recorded `pending`.
  *
  * The handler is called after that transaction has committed, never under the
@@ -91,6 +91,9 @@ export class PaymentRefundProvider implements PaymentRefundPort {
       if (handler) {
         const claim = await this.ledger.claim(input);
         if (claim.kind === 'replay') return claim.result;
+        if (claim.kind === 'reported_after_statement') {
+          return { state: 'failed', failureReason: 'The payment provider reported a refund after it was stated that this one was not made.' };
+        }
         const result = await handler.refund(input);
         // A throw above leaves the record `pending`: the next attempt asks the
         // gateway again with the same key rather than capping it. So does a
@@ -131,12 +134,20 @@ export class PaymentRefundProvider implements PaymentRefundPort {
     return { state: 'issued', externalReference: input.idempotencyKey };
   }
 
-  stateNotMade(idempotencyKey: string): Promise<boolean> {
-    return this.ledger.stateNotMade(idempotencyKey);
+  stateNotMade(idempotencyKey: string, statement?: NotMadeStatement): Promise<boolean> {
+    return this.ledger.stateNotMade(idempotencyKey, statement);
+  }
+
+  stateNotMadeCommand(idempotencyKey: string, statement?: NotMadeStatement): ReturnType<RefundLedger['stateNotMadeCommand']> {
+    return this.ledger.stateNotMadeCommand(idempotencyKey, statement);
   }
 
   stateMade(idempotencyKey: string, made: RefundMade): Promise<boolean> {
     return this.ledger.stateMade(idempotencyKey, made);
+  }
+
+  eraseStatementReasons(idempotencyKeys: readonly string[]): Promise<number> {
+    return this.ledger.eraseStatementReasons(idempotencyKeys);
   }
 
   /** Only a gateway refund is recorded ({@link refund}), so only of one is there anything to state. */

@@ -44,7 +44,7 @@ import {
   effectiveKeysAt,
   withBasketOrderRules,
 } from './services/cart-availability.js';
-import { cartAudience, type CartActor, type CartService } from './services/cart-service.js';
+import { cartAudience, refuseMoreLinesThanACartHolds, type CartActor, type CartService } from './services/cart-service.js';
 import type { CartUpsellService, UpsellPrice } from './services/cart-upsell-service.js';
 import type { CartCouponService } from './services/cart-coupon-service.js';
 import type { CartConversionService } from './services/cart-conversion-service.js';
@@ -63,6 +63,7 @@ import { agreementOf, type CartLinePricing } from './services/cart-line-pricing.
 import { productMetaOf, type ProductMeta } from './services/cart-line-meta.js';
 import { derivePrimaryCta } from './services/cart-state-machine.js';
 import { previousOrganizationOf } from './services/cart-organization-change.js';
+import { approvalReturnOf } from './services/cart-approval-return.js';
 import { previousRejectionOf } from './services/cart-previous-rejection.js';
 import {
   evaluateCartViewMinimums,
@@ -340,7 +341,8 @@ export async function registerCartRoutes(app: FastifyInstance, deps: CartsDeps):
    *
    * Issue #650 — and, for a signed-in buyer, with the rejection of their
    * previous basket on the channel (`previousRejectionOf`), which no state of
-   * this basket can carry. Issue #3375 — and with what was carried over from
+   * this basket can carry. A basket whose own approval was withdrawn or returned
+   * says that instead (`approvalReturnOf`). Issue #3375 — and with what was carried over from
    * the basket of an Organization they have left.
    */
   const answer = async (
@@ -354,28 +356,25 @@ export async function registerCartRoutes(app: FastifyInstance, deps: CartsDeps):
     payload: CartFullPayload,
   ): Promise<{ data: CartFullPayload }> => {
     const customer = actor.customer;
-    const previousRejection = customer
-      ? await previousRejectionOf(emFactory(), payload)
-      : null;
+    let primaryCta = payload.primaryCta;
+    if (primaryCta === 'checkout' && payload.approvalStatus === 'not_required' && customer?.organizationId) {
+      const requiresApproval = await deps.cartApprovalPolicy({
+        customerAccountId: customer.customerAccountId,
+        organizationId: customer.organizationId,
+        organizationRoleId: customer.organizationRoleId ?? null,
+      });
+      primaryCta = derivePrimaryCta({
+        status: payload.status,
+        approvalStatus: payload.approvalStatus,
+        requiresApproval,
+      });
+    }
+    const inApproval = payload.approvalStatus === 'pending' || primaryCta === 'submit_for_approval';
+    const approvalReturn = customer && inApproval ? await approvalReturnOf(emFactory(), payload) : null;
+    // A basket that was approved answers for itself, not for the one rejected before it.
+    const previousRejection = customer && !approvalReturn ? await previousRejectionOf(emFactory(), payload) : null;
     const previousOrganization = customer ? await previousOrganizationOf(emFactory(), payload.id) : null;
-    const answered: CartFullPayload = { ...payload, previousRejection, previousOrganization };
-    if (answered.primaryCta !== 'checkout' || answered.approvalStatus !== 'not_required') return { data: answered };
-    if (!customer?.organizationId) return { data: answered };
-    const requiresApproval = await deps.cartApprovalPolicy({
-      customerAccountId: customer.customerAccountId,
-      organizationId: customer.organizationId,
-      organizationRoleId: customer.organizationRoleId ?? null,
-    });
-    return {
-      data: {
-        ...answered,
-        primaryCta: derivePrimaryCta({
-          status: answered.status,
-          approvalStatus: answered.approvalStatus,
-          requiresApproval,
-        }),
-      },
-    };
+    return { data: { ...payload, primaryCta, previousRejection, previousOrganization, approvalReturn } };
   };
 
   const basketFor = async (actor: ReturnType<typeof resolveCartActor>): Promise<Cart | null> => {
@@ -767,8 +766,10 @@ export async function registerCartRoutes(app: FastifyInstance, deps: CartsDeps):
     '/api/v1/cart/items/batch',
     { preHandler: createsCartsOrGuest, schema: { body: addCartItemsRequestSchema } },
     async (request, reply) => {
-      const actor = await addingActor(request, reply);
       const { lines } = addCartItemsRequestSchema.parse(request.body);
+      // Guests may call this: a request too large for any basket reads nothing and starts none.
+      refuseMoreLinesThanACartHolds(lines.length);
+      const actor = await addingActor(request, reply);
       const result = await cartService.addItems(
         actor,
         lines.map((line) => ({
@@ -1119,6 +1120,7 @@ function emptyCart(): CartFullPayload {
     lastActivityAt: null,
     previousRejection: null,
     previousOrganization: null,
+    approvalReturn: null,
     vat: null,
     buyingFor: null,
     buyingForReset: null,
@@ -1322,6 +1324,7 @@ function serializeCart(
     // Issue #650 — a read of other baskets, made by `answer()`.
     previousRejection: null,
     previousOrganization: null,
+    approvalReturn: null,
     vat: vat
       ? {
           currency,

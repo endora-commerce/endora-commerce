@@ -7,7 +7,7 @@ import { readAmount, readCount, readCurrency, readSku, writeAmount, writeCount, 
 
 /**
  * Issue #791 — the figures the backend's sentences carried, brought back beside a URL-borne
- * error code as typed values (`specs/conventions/module-i18n.md`). Two refusals carry them:
+ * error code as typed values (`specs/conventions/module-i18n.md`). These refusals carry them:
  *
  * - `LIMIT_INSUFFICIENT` — `available`, `total` and `currency`: the credit limit still
  *   available and the refused order's total, both the placing organization's own figures
@@ -18,6 +18,8 @@ import { readAmount, readCount, readCurrency, readSku, writeAmount, writeCount, 
  *   minimum order value and the basket's subtotal, as the backend rounds them;
  * - `PRODUCT_VARIANT_REQUIRED` / `PRODUCT_VARIANT_NOT_FOUND` — `sku`, the product's (#3558): a code
  *   in a fixed shape, never its name.
+ * - `PROMOTION_USAGE_LIMIT_REACHED` — `total` and `currency`: what the refused order costs
+ *   without the promotion whose last use went to another order.
  *
  * Every amount is a display figure rounded to two places: the page formats it and never does
  * arithmetic with it.
@@ -91,6 +93,13 @@ export function errorFiguresQuery(err: unknown): string {
   } else if (VARIANT_CODES.has(found.code)) {
     const sku = writeSku(found.details['sku']);
     if (sku !== null) qs.set('sku', sku);
+  } else if (found.code === 'PROMOTION_USAGE_LIMIT_REACHED') {
+    const total = writeAmount(found.details['total']);
+    const currency = writeCurrency(found.details['currency']);
+    if (total !== null && currency !== null) {
+      qs.set('total', total);
+      qs.set('currency', currency);
+    }
   }
   const tail = qs.toString();
   return tail === '' ? '' : `&${tail}`;
@@ -129,6 +138,14 @@ export function urlErrorText(
       return format(t('commerce.errorFigures.ORDER_BELOW_MINIMUM_VALUE'), {
         minimum: formatMoney(minimum, currency, locale),
         subtotal: formatMoney(subtotal, currency, locale),
+      });
+    }
+  } else if (key === 'commerce.error.PROMOTION_USAGE_LIMIT_REACHED') {
+    const total = readAmount(figures.total);
+    const currency = readCurrency(figures.currency);
+    if (total !== null && currency !== null) {
+      return format(t('commerce.errorFigures.PROMOTION_USAGE_LIMIT_REACHED'), {
+        total: formatMoney(total, currency, locale),
       });
     }
   } else if (key === 'commerce.error.PRODUCT_BELOW_MINIMUM_QUANTITY' || key === 'commerce.error.PACKAGING_UNIT_BELOW_MINIMUM_QUANTITY') {

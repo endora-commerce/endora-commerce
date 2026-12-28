@@ -24,7 +24,7 @@
 import { readFileSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import type { MergeDeclarationWithModule, MergePopulationEntity, ModuleManifest } from '@endora-commerce/contracts';
+import type { MergeDeclarationWithModule, MergePopulationEntity, MergeSideTable, ModuleManifest } from '@endora-commerce/contracts';
 import { KERNEL_MERGE_PARTICIPATIONS } from '@endora-commerce/platform/composition';
 import {
   ENTITY_HINT,
@@ -67,6 +67,11 @@ export function declarationsFrom(manifests: readonly ModuleManifest[]): MergeDec
     ),
     ...KERNEL_MERGE_PARTICIPATIONS,
   ];
+}
+
+/** Every composed module's `extends`, with its id. */
+export function sideTablesFrom(manifests: readonly ModuleManifest[]): MergeSideTable[] {
+  return manifests.flatMap((manifest) => (manifest.extends ?? []).map((side) => ({ moduleId: manifest.id, ...side })));
 }
 
 /**
@@ -129,17 +134,19 @@ async function main(): Promise<void> {
   // population, and the manifest index — bare core by construction — never
   // carries the declaration that covers them.
   const overlays = await overlayManifestEntries();
-  const declarations = declarationsFrom([...index.DISCOVERED_MANIFESTS, ...overlays].map((entry) => entry.manifest));
+  const manifests = [...index.DISCOVERED_MANIFESTS, ...overlays].map((entry) => entry.manifest);
+  const declarations = declarationsFrom(manifests);
+  const sideTables = sideTablesFrom(manifests);
 
   if (process.argv.includes('--undeclared')) {
-    const bare = checkMergeParticipation({ population, declarations });
+    const bare = checkMergeParticipation({ population, declarations, sideTables });
     for (const finding of bare.findings.filter((f) => f.kind === 'undeclared-reference')) {
       console.log(`  { moduleId: '${finding.moduleId}', entity: '${finding.entity}', property: '${finding.property}' },`);
     }
     process.exit(0);
   }
 
-  const result = checkMergeParticipation({ population, declarations, pending: MERGE_PARTICIPATION_PENDING });
+  const result = checkMergeParticipation({ population, declarations, sideTables, pending: MERGE_PARTICIPATION_PENDING });
   // FR-047: a reference set outside an ORM flush is guarded where it is set.
   const writes = referenceWriteFindings({ tables, declarations, files: sources });
   // Issue #2070: a reference behind a discriminator is advised, never refused.

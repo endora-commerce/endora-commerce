@@ -12,7 +12,7 @@ import { useTranslation, useTranslationContext } from '@endora-commerce/admin-ki
 import { projectMergesApi } from './merge-api.js';
 import { projectsApi } from '../api.js';
 import { ProjectLookup } from '../components/LookupPickers.js';
-import { canStart, fieldValueText, moduleName, noticeMessage, isHostStep, participantCounts, participantLabel, refusalMessage, shownInPreview, totalMoving, type Translate } from './merge-view.js';
+import { canStart, fieldValueText, moduleName, noticeMessage, isHostStep, participantCounts, participantLabel, refusalMessage, shownInPreview, totalMoving, undeclaredReferencesText, type Translate } from './merge-view.js';
 
 /** The modules the start waits for (`RECORD_MERGE_PARTICIPATION_INCOMPLETE`), from the preview. */
 function incompleteModules(preview: ProjectMergePreview): readonly string[] {
@@ -294,6 +294,7 @@ function PreviewReview(props: PreviewReviewProps): ReactNode {
   const own = useTranslation('projects');
   const { preview, translate } = props;
   const incomplete = incompleteModules(preview);
+  const undeclared = undeclaredReferencesText(preview);
   const otherRefusals = preview.refusals.filter((r) => r.code !== 'RECORD_MERGE_PARTICIPATION_INCOMPLETE');
   const participants = useMemo(
     () =>
@@ -326,6 +327,12 @@ function PreviewReview(props: PreviewReviewProps): ReactNode {
             <p>
               {own('merge.flow.incomplete.body', { modules: incomplete.map((id) => moduleName(translate, id)).join(', ') })}
             </p>
+            {undeclared !== '' ? (
+              <>
+                <p>{own('merge.flow.incomplete.passOn')}</p>
+                <p className="break-words font-mono text-xs">{own('merge.flow.incomplete.instruction', { references: undeclared })}</p>
+              </>
+            ) : null}
           </AlertDescription>
         </Alert>
       ) : null}

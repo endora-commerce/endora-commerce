@@ -1,3 +1,7 @@
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { Migration } from '@mikro-orm/migrations';
 import type { MikroORM } from '@mikro-orm/postgresql';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -196,6 +200,87 @@ describe('T069 — the ledger of a vanished package (R-A5)', () => {
   });
 });
 
+describe("the notice for another deployment's rows (#1947)", () => {
+  let root: string;
+  const info: string[] = [];
+  const dropHints = (): string[] => info.filter((line) => line.includes('schema-extensions drop'));
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), 'x1947-'));
+  });
+  afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+  const overlay = (deployment: string, moduleId: string): void =>
+    void mkdirSync(join(root, 'apps', deployment, 'modules', moduleId), { recursive: true });
+
+  /** The notices of one run as `deployment`. */
+  async function migrateAs(
+    deployment: string | null,
+    declarations: readonly ColumnExtension[],
+  ): Promise<string[]> {
+    const orm = await openFixtureOrm(db.url, declarations, { platform: true });
+    opened.push(orm);
+    const said: string[] = [];
+    info.length = 0;
+    const context = { ...activeSchemaExtensionContext(), migrated: { deploymentRoot: root, deployment } };
+    await migrateUpVerified(orm, context, (line) => void said.push(line), (line) => void info.push(line));
+    return said.filter((line) => line.includes('extension columns of the deployment'));
+  }
+
+  it('names the deployment and its module once, and a run under it takes the rows back', async () => {
+    overlay('acme', DECLARING_MODULE);
+    overlay('beta', 'beta_board');
+    expect(await migrateAs('acme', [declaration])).toEqual([]);
+    const elements = Object.keys(await ledger()).length;
+
+    const [notice, ...rest] = await migrateAs(null, []);
+    expect(rest).toEqual([]);
+    expect(notice).toContain("of the deployment 'acme'");
+    expect(notice).toContain('with no DEPLOYMENT set');
+    expect(notice).toContain(`${DECLARING_MODULE} (${String(elements)} columns and indexes)`);
+    expect(Object.values(await ledger()).every((status) => status === 'orphaned')).toBe(true);
+    // The columns are in use elsewhere, so the run does not suggest dropping them.
+    expect(info.some((line) => line.includes('is orphaned'))).toBe(true);
+    expect(dropHints()).toEqual([]);
+    // Orphaned already: nothing is about to change, so nothing is said.
+    expect(await migrateAs(null, [])).toEqual([]);
+
+    expect(await migrateAs('acme', [declaration])).toEqual([]);
+    expect(Object.values(await ledger()).every((status) => status === 'applied')).toBe(true);
+    expect(await migrateAs('beta', [])).toEqual([expect.stringContaining('with DEPLOYMENT=beta')]);
+  });
+
+  it('says it before the run, so a run that fails has said it', async () => {
+    overlay('acme', DECLARING_MODULE);
+    await migrateAs('acme', [declaration]);
+    class Migration20261110T000009FixtureHostFails extends Migration {
+      override async up(): Promise<void> {
+        this.addSql('select * from "no_such_table_x1947"');
+      }
+    }
+    const orm = await openFixtureOrm(db.url, [], {
+      platform: true,
+      hostMigrations: [Migration20261110T000009FixtureHostFails],
+    });
+    opened.push(orm);
+    const said: string[] = [];
+    const context = { ...activeSchemaExtensionContext(), migrated: { deploymentRoot: root, deployment: null } };
+    await expect(migrateUpVerified(orm, context, (line) => void said.push(line), () => {})).rejects.toThrow();
+    expect(said).toEqual([expect.stringContaining("of the deployment 'acme'")]);
+    expect(Object.values(await ledger()).every((status) => status === 'applied')).toBe(true);
+  });
+
+  it('says nothing of a removed package, nor of a module this deployment holds itself', async () => {
+    overlay('beta', 'beta_board');
+    await migrateAs(null, [declaration]);
+    expect(await migrateAs(null, [])).toEqual([]);
+    expect(dropHints()).not.toEqual([]);
+
+    overlay('acme', DECLARING_MODULE);
+    overlay('beta', DECLARING_MODULE);
+    await migrateAs('acme', [declaration]);
+    expect(await migrateAs('acme', [])).toEqual([]);
+  });
+});
 
 /** Review cleanups — what the boot verifier says. */
 describe('the boot verifier names the cause', () => {

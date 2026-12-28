@@ -119,7 +119,8 @@ value). Today the hosts that publish one are:
   administrator's rules, `required` included) and refuse a non-empty bag on a message. Editing a
   note is its author's own act and is offered by neither port.
 
-All have the same shape, and a host that adds one copies it: **the merge is the caller's**, a
+Every `setCustomFieldValues` above has the same shape — the notes, which have none and validate
+their own values, are the exception — and a host that adds one copies it: **the merge is the caller's**, a
 callback over the current bag that the owner runs between its own load and its own write, as one
 Command with one audit row; **the owner does not validate**, so the caller calls
 `CustomFieldValuePort.validateAndMerge` inside `merge` (the administrator's rules: an `internal`

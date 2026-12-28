@@ -69,6 +69,34 @@ twice. The setting is read anew each time. Two are sent at once, without a queue
 invoice you issue by hand and one you resend, because the screen says what became of it. The PDF is not stored: every download is rendered from the
 document template (see *PDF templates*).
 
+### The issue date {#the-issue-date}
+
+An invoice, a proforma, a correction and a debit note are dated the day it is in the
+**time zone of the order's sales channel** when they are issued (`sales_channels.time_zone`),
+whatever zone the server runs in. The printed issue date, the sale date when none was given, the
+year and month in the number and the year whose counter gives the number are all that one day. It is
+stored with the document (`issued_on`), so a zone changed later does not change it.
+
+**Change the zone only when no document was issued that day, and not around the turn of a month or a
+year.** The day in the new zone can be the one before: the next document is then dated a day before one
+already issued, and around the new year it takes its number from the year that has just closed. Nothing
+stops this.
+
+- Every sales channel has its own counter. Around midnight on 31 December two channels in different
+  zones are in different years for some hours, and each document takes the year of its own channel.
+- The API answers the day as `issuedOn` (`YYYY-MM-DD`) beside the moment `issuedAt`, and so does
+  `invoiceReadPort`. Read `issuedOn`, or `documentDayOf(document)` from `@endora-commerce/contracts`:
+  the date part of `issuedAt` is the day in UTC, which may be another one.
+- A document issued before 0.118.0 keeps the date it has printed, which is the day in UTC. So does an
+  imported one.
+- A number the accounting system gives follows that system's own clock, so it can name another day or
+  month than the date the document has here.
+- A document is not issued while the zone cannot be read: it would keep a wrong date and number for
+  good. An unset zone is `Europe/Warsaw`.
+- `filter[issuedFrom]` and `filter[issuedTo]` of the invoice list compare this day when they are given
+  as `YYYY-MM-DD`, both days included, and the moment of issue when they are given as a moment.
+  Anything else answers `400`.
+
 ### The languages of an invoice {#the-languages-of-an-invoice}
 
 An invoice, a proforma and a correction are one document in up to two languages:
@@ -262,7 +290,7 @@ and the invoice is issued and e-mailed by itself once the return is finished, wh
 dropped and an attempt that failed. An invoice refused for another reason keeps
 waiting: the order page shows the reason, and the log names it once. Whenever it is
 issued, by itself or by an operator, its **sale date is the day it was due**, in the
-time zone of the order's sales channel, or in `returns.time_zone` when one is named there, so a wait past the end of a
+time zone every day on the invoice is read in, so a wait past the end of a
 month does not move the sale into the next; its issue date is the day it is issued. An operator who issues the invoice first ends the wait, and so does an order
 that turns out refunded in full. With `returns` off nothing waits.
 
@@ -534,6 +562,13 @@ and, once recorded, its KSeF number. The admin screen links it and shows the
 reduction in place of *Paid* and *Amount due*. The stored amounts keep their
 values and signs.
 
+When the accounting system reports a document as paid, the platform records its
+gross as paid (`paidTotal`). A correction that lowers the amount is not recorded as
+paid (issue #3306): it is money to give back, and the refund is recorded on the
+payment and the return. The message stays visible as an entry on the document in
+the audit log, `invoice.vendor_paid_not_applied`. An imported correction that raises
+the amount is recorded as paid, like an invoice.
+
 The PDF of such a correction prints, in the document's language, *Dotyczy faktury:
 … z dnia …* under the title, *Numer KSeF faktury korygowanej* once that number is
 recorded, and *Kwota zmniejszenia (na korzyść nabywcy)* in place of the paid,
@@ -621,8 +656,8 @@ invoices keep their historical shape.
 | `{seq}` | the drawn sequence number |
 | `{seq:N}` | the same, zero-padded to width `N` |
 | `{channel}` | the sales channel's `code`, uppercased |
-| `{YYYY}` / `{YY}` | the issue year, 4 or 2 digits |
-| `{MM}` | the issue month |
+| `{YYYY}` / `{YY}` | the year of the issue date, 4 or 2 digits |
+| `{MM}` | the month of the issue date |
 
 Everything else is literal text. The channel `code` is immutable and unique, so
 a number already rendered through `{channel}` can never be invalidated by a
@@ -652,6 +687,13 @@ stand between that and a customer's document:
 A deployment that is already configured into a collision is reported at boot,
 once per colliding pair, and is **not** blocked: a fixable invoicing
 misconfiguration must not become a storefront outage.
+
+## Before you uninstall it {#before-you-uninstall}
+
+Finish every started settlement of a return first (see *A settlement
+started and not finished* in *Returns*). A normal `module:uninstall` keeps which corrective invoice belongs to which return: install the module
+again and finish the settlement then. Never uninstall it with `--hard` while a
+settlement is started: the record of what was issued for a return is deleted and cannot be restored.
 
 ## In the audit log
 

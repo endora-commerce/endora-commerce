@@ -78,17 +78,17 @@ describe('invoices — numbering engine (US2)', () => {
     await teardownBackendServer(h);
   });
 
-  async function draw(kind: 'invoice' | 'correction', channel: string, date: Date): Promise<string> {
-    return h.em().transactional((tx) => gen.next(tx, kind, channel, date));
+  async function draw(kind: 'invoice' | 'correction', channel: string, day: string): Promise<string> {
+    return h.em().transactional((tx) => gen.next(tx, kind, channel, day));
   }
 
   it('increments within a (channel, kind, year) and resets at the year boundary', async () => {
-    const y2026 = new Date('2026-03-01T00:00:00.000Z');
+    const y2026 = '2026-03-01';
     const a1 = await draw('invoice', CH_A, y2026);
     const a2 = await draw('invoice', CH_A, y2026);
     expect(a1).toBe('FV 1/NUM-A/2026');
     expect(a2).toBe('FV 2/NUM-A/2026');
-    const y2027 = new Date('2027-01-02T00:00:00.000Z');
+    const y2027 = '2027-01-02';
     const a3 = await draw('invoice', CH_A, y2027);
     expect(a3).toBe('FV 1/NUM-A/2027'); // reset for the new year
   });
@@ -103,22 +103,22 @@ describe('invoices — numbering engine (US2)', () => {
    * per-channel sequence 1s are two different numbers.
    */
   it('keeps separate sequences per sales channel, rendered into distinct numbers', async () => {
-    const date = new Date('2026-06-01T00:00:00.000Z');
-    const b1 = await draw('invoice', CH_B, date);
+    const day = '2026-06-01';
+    const b1 = await draw('invoice', CH_B, day);
     expect(b1).toBe('FV 1/NUM-B/2026');
-    expect(b1).not.toBe(await draw('invoice', CH_A, date));
+    expect(b1).not.toBe(await draw('invoice', CH_A, day));
   });
 
   it('keeps separate sequences per document kind', async () => {
-    const date = new Date('2026-06-01T00:00:00.000Z');
-    const c1 = await draw('correction', CH_B, date);
+    const day = '2026-06-01';
+    const c1 = await draw('correction', CH_B, day);
     expect(c1).toBe('KOR 1/NUM-B/2026'); // correction sequence independent of invoice
   });
 
   it('produces gap-free, unique numbers across repeated draws (row-locked counter)', async () => {
-    const date = new Date('2026-09-01T00:00:00.000Z');
+    const day = '2026-09-01';
     const results: string[] = [];
-    for (let i = 0; i < 10; i++) results.push(await draw('invoice', CH_C, date));
+    for (let i = 0; i < 10; i++) results.push(await draw('invoice', CH_C, day));
     const seqs = results.map((n) => Number(n.match(/FV (\d+)\//)?.[1]));
     expect(new Set(results).size).toBe(10);
     expect(seqs).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]); // gap-free
@@ -131,7 +131,7 @@ describe('invoices — numbering engine (US2)', () => {
    */
   it('refuses to number for a sales channel id with no row behind it', async () => {
     await expect(
-      draw('invoice', randomUUID(), new Date('2026-06-01T00:00:00.000Z')),
+      draw('invoice', randomUUID(), '2026-06-01'),
     ).rejects.toThrow(/has no row/);
   });
 });

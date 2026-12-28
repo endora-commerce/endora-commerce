@@ -139,6 +139,8 @@ export function readBoardFilters(params: URLSearchParams): BoardFilters {
     salesChannelId: uuid('salesChannelId'),
     createdFrom: date('createdFrom'),
     createdTo: date('createdTo'),
+    stalled: params.get('stalled') === 'true',
+    overdue: params.get('overdue') === 'true',
   };
 
   const fields: Record<string, OpportunityFieldFilter> = {};
@@ -177,6 +179,8 @@ export function writeBoardFilters(filters: BoardFilters): URLSearchParams {
   if (shared.salesChannelId) params.set('salesChannelId', shared.salesChannelId);
   if (shared.createdFrom) params.set('createdFrom', shared.createdFrom);
   if (shared.createdTo) params.set('createdTo', shared.createdTo);
+  if (shared.stalled) params.set('stalled', 'true');
+  if (shared.overdue) params.set('overdue', 'true');
   for (const [ref, filter] of Object.entries(filters.fields)) {
     for (const [operator, value] of Object.entries(filter)) {
       if (value === undefined || value === '') continue;

@@ -1,7 +1,8 @@
+import { documentDayOf } from '@endora-commerce/contracts';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { FileDown, FileText } from 'lucide-react';
-import { apiBaseUrl, apiClient, ApiError, formatDateTime, formatMoney } from '@endora-commerce/admin-kit/lib';
+import { apiBaseUrl, apiClient, ApiError, formatDate, formatMoney } from '@endora-commerce/admin-kit/lib';
 import { EmptyState } from '@endora-commerce/admin-kit/ui';
 import {
   ListPage,
@@ -68,13 +69,13 @@ export function DebitNotesList(): ReactNode {
       header: ti('debitNotes.columns.number'),
       primary: true,
       render: (n) => <span className="font-medium">{n.number}</span>,
-      meta: (n) => formatDateTime(n.issuedAt, language),
+      meta: (n) => formatDate(documentDayOf(n), language),
     },
     {
       id: 'issued',
       header: ti('debitNotes.columns.issued'),
       hideOnMobile: true,
-      render: (n) => formatDateTime(n.issuedAt, language),
+      render: (n) => formatDate(documentDayOf(n), language),
     },
     {
       id: 'order',

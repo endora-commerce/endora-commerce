@@ -66,7 +66,7 @@ kupującego). Do zgłoszenia #630 były to odpowiedzi `409 VALIDATION_FAILED`; s
 | `PAYMENT_ALREADY_PAID` | `409` | ponowienie płatności opłaconego zamówienia (`code` `retry`) albo `POST /api/v1/payments/receive` z `outcome: "failure"` dla opłaconej płatności (`code` `mark_failed`; status nie jest obniżany) | `orderId`, `paymentId`, `status` |
 | `PAYMENT_REFUNDED` | `409` | ponowienie płatności zwróconej w całości lub w części | `orderId`, `paymentId`, `status` |
 | `PAYMENT_SETTLED_OUT_OF_BAND` | `409` | ponowienie płatności zamówienia rozliczanego poza bramką (`deferred`) | `orderId`, `paymentId` |
-| `PAYMENT_REFUND_EXCEEDS_REMAINING` | `422` | zwrot przez bramkę większy niż kwota, którą można jeszcze zwrócić z płatności (zob. *Zwroty przez bramkę płatności*) | `requested`, `maximum`, `currency` |
+| `PAYMENT_REFUND_EXCEEDS_REMAINING` | `422` | zwrot przez bramkę większy niż kwota, którą można jeszcze zwrócić z płatności (zob. *Zwroty przez bramkę płatności*) | `requested`, `maximum`, `currency`, a gdy zmieściłby się bez zwrotów, których nic nie potwierdza, także `unconfirmedKeys` |
 | `PAYMENT_REFUND_AMOUNT_CHANGED` | `422` | zwrot przez bramkę z kluczem idempotencji użytym już dla innej kwoty | `requested`, `recorded`, `currency` |
 
 Ponowienie przez kupującego najpierw odpowiada z własnych sprawdzeń kodem `PAYMENT_NOT_DUE`,
@@ -175,6 +175,11 @@ klucz jest wyszukiwany w zapisach zwrotów (`payment_refund_records`, jeden wier
   sprawdzeniu u operatora płatności.
 - **Klucz, którego zwrotu na pewno nie wykonano**, jest ograniczany ponownie jak nowy.
 
+Zwrot, którego nic nie potwierdza, zajmuje całą swoją kwotę w płatności, dopóki ktoś nie potwierdzi, co się
+z nim stało. Dotyczy to też zwrotu, który wcześniejsza wersja zapisała jako nieudany. Gdy inny zwrot
+zmieściłby się bez takich zwrotów, odmowa podaje ich klucze w `unconfirmedKeys`; kluczem zwrotu ze sprawy
+jest identyfikator tej sprawy, a strona sprawy pokazuje do nich linki.
+
 Moduł bramki odpowiada `failed` tylko wtedy, gdy bramka na pewno odmówiła zwrotu, zanim ruszyły
 pieniądze, i ustawia wtedy `nothingMoved: true`. Gdy czegoś nie wie — przekroczony czas, zerwane
 połączenie, błąd po przyjęciu zwrotu przez bramkę — rzuca wyjątek. Odpowiedź `failed` bez `nothingMoved`
@@ -185,7 +190,18 @@ bramka, gdy zgłosi go operator płatności albo gdy pracownik sklepu, po sprawd
 oświadczy przy zwrocie towaru, co się z nim stało: że go wykonano, z numerem u operatora i datą
 (`paymentRefundPort.stateMade`, w dzienniku audytu `payment.refund_stated_made`), albo że go nie wykonano
 (`stateNotMade`, `payment.refund_stated_not_made`). To drugie nie jest przyjmowane, dopóki operator
-płatności zgłasza zwrot, który może być właśnie tym.
+płatności zgłasza zwrot, który może być właśnie tym. W sprawie, która się zakończyła, pracownik składa
+oświadczenie raz, z powodem. Powód, osoba i data zostają przy zapisie zwrotu, a powód nigdy nie trafia do
+dziennika audytu (zob. *Zwroty*). Moduł `returns` każe usunąć powód razem z danymi klienta
+(`eraseStatementReasons`, w dzienniku audytu `payment.erase_refund_statement_reason`).
+
+To, co operator płatności zgłosi po oświadczeniu, że zwrotu nie wykonano, ma pierwszeństwo przed
+oświadczeniem (zgłoszenie #3342). Zwrot znów oczekuje (`reportedAfterStatement`), a nigdy sam z siebie
+nie liczy się jako wykonany, bo zgłoszenie nie podaje, którego zwrotu dotyczy; ponowiona prośba nie
+pyta bramki, dopóki operator nie oświadczy, że zwrot wykonano, a kwota zajmuje płatność. Zgłoszenie,
+które tłumaczy potwierdzony zwrot tej płatności albo które było już w chwili oświadczenia, niczego nie zmienia. `returns` wykonuje oświadczenie
+wewnątrz własnego Commandu (`stateNotMadeCommand`), gdy wycofuje rozpoczęte rozliczenie, więc dzieje się
+jedno i drugie albo nic.
 
 Operator, który kończy zwrot bez faktury korygującej, może oświadczyć, że wypłacił pieniądze ręcznie
 (`paymentRefundPort.statePaidByHand`, `payment.refund_stated_paid_by_hand`). Zwrot przez bramkę, który
@@ -204,6 +220,14 @@ Zlecenie i jego wynik trafiają do dziennika audytu jako `payment.refund_claim` 
 Zamówienie opłacone przez bramkę bez opłaconego wiersza płatności nie ma czego ograniczać: jego zwrot
 trafia do bramki bez ograniczenia. Mimo to jest zapisywany, więc ponowienie z tym samym kluczem zostaje
 rozpoznane, a gdy zamówienie ma już opłaconą płatność, zwrot się do niej wlicza.
+
+## Zanim go odinstalujesz {#before-you-uninstall}
+
+Najpierw dokończ każde rozpoczęte rozliczenie zwrotu (zob. *Rozliczenie
+rozpoczęte i niedokończone* w *Zwrotach*). Zwykłe
+`module:uninstall` zachowuje zapis o zwrotach pieniędzy: zainstaluj wtedy moduł ponownie i dokończ
+rozliczenie. Nigdy nie odinstalowuj go z `--hard`, gdy jakieś rozliczenie jest
+rozpoczęte: zapis o tym, co zwrócono, zostaje usunięty i nie da się go przywrócić.
 
 ## Emitowane zdarzenia
 

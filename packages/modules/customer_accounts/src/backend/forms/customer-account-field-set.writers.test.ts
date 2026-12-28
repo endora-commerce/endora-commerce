@@ -89,6 +89,8 @@ const NOT_A_FIELD_SET_WRITE: Readonly<Record<string, string>> = {
   'customer_account.group_assigned': 'writes customerGroupId',
   'customer_account.email_verified': 'writes emailVerifiedAt',
   'customer_account.set_preferred_language': 'writes preferredLanguage',
+  'customer_account.history_redaction_recorded':
+    'writes historyRedactionVersion, the redaction rules version; an erasure of the manifest’s `erasureActions` (issue #3585)',
   'customer_account.set_subtree_rollup': 'writes subtreeRollupEnabled',
   'customer_account.change_role': 'writes organizationRoleId',
   'customer_account.promote_organization_admin': 'writes organizationRoleId',
