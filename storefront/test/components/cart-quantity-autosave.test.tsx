@@ -49,6 +49,7 @@ const STRINGS = {
     no_price_in_customer_list: 'Pricing unavailable.',
     variant_required: 'Choose a variant.',
     variant_unavailable: 'The variant is gone.',
+    no_variants: 'No variants',
     awaiting_seller: 'The seller has to complete the quote.',
   },
 };

@@ -43,7 +43,7 @@ function rig() {
       assertMethodsOfferedInChannel: async () => undefined,
     } as unknown as OrderService,
     addressService: {} as never,
-    catalogProductRead: { findBySkus: async () => [ON, OFF] } as never,
+    catalogProductRead: { findBySkus: async () => [ON, OFF], findVariantsBySkus: async () => [] } as never,
     organizationDetails: { findById: async () => null } as never,
     salesChannelMembership: { listChannelsForEntity: async () => [{ id: CHANNEL_ID, active: true }] } as never,
     catalogAvailability: { filterAvailable },

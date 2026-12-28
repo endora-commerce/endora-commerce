@@ -10726,6 +10726,15 @@
         }
       }
     },
+    "/api/v1/cart/items/batch": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/cart/items/{itemId}": {
       "delete": {
         "responses": {

@@ -21,8 +21,7 @@ describe('CatalogOrgPriceDecorator — display mode `none` withholds the amount 
 
   function decorator() {
     const em = {
-      find: async (_entity: unknown, where: { id?: { $in: string[] }; sku?: { $in: string[] } }) =>
-        products.filter((p) => where.id?.$in.includes(p.id) || where.sku?.$in.includes(p.sku)),
+      find: async (_entity: unknown, where: { id: { $in: string[] } }) => products.filter((p) => where.id.$in.includes(p.id)),
       findOne: async (_entity: unknown, where: { id: string }) => products.find((p) => p.id === where.id) ?? null,
     } as unknown as EntityManager;
     const line = (productId: string): LinePriceResult => ({
@@ -35,6 +34,9 @@ describe('CatalogOrgPriceDecorator — display mode `none` withholds the amount 
     });
     return new CatalogOrgPriceDecorator({
       emFactory: () => em,
+      catalogProducts: {
+        findBySkus: async (skus: readonly string[]) => products.filter((p) => skus.includes(p.sku)),
+      } as never,
       pricingService: {
         resolveLinePrice: async () => null,
         listTierStarts: async () => [10],
