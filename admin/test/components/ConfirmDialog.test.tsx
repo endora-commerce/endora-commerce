@@ -325,7 +325,7 @@ describe('useConfirmDialog — focus after a confirmed answer (returnFocusTo)', 
     await userEvent.click(within(dialog).getByRole('button', { name: 'Remove' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(resolver).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole('button', { name: 'Next row' })).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Next row' })).toHaveFocus());
   });
 
   it('returns focus to the opener on Cancel, without resolving the target', async () => {
