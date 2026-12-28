@@ -191,6 +191,28 @@ describe('a product request field is written or refused (#3600)', () => {
     expect((await patch(id, { downloadAssetId: assetId, downloadUrl: null })).statusCode).toBe(200);
   });
 
+  it.each([null, ''])('description %j clears the description (#3601); clearing again, or leaving it out, changes nothing', async (empty) => {
+    const existing = body();
+    const id = await created(existing);
+    const entries = () =>
+      sql(`select state_before, state_after from audit_log_entries where action = 'product.update' and object_id = ?`, [id]);
+    expect((await patch(id, { visibility: 'public' })).statusCode).toBe(200);
+    expect((await row(id))['description']).toBe('Old text');
+    expect((await patch(id, { description: empty })).statusCode).toBe(200);
+    expect((await row(id))['description']).toBeNull();
+    expect((await patch(id, { description: empty })).statusCode).toBe(200);
+    expect((await put(existing.sku, { ...existing, description: empty })).statusCode).toBe(200);
+    expect(await entries()).toEqual([
+      {
+        state_before: expect.objectContaining({ description: 'Old text' }),
+        state_after: expect.objectContaining({ description: null, changedFields: ['description'] }),
+      },
+    ]);
+    await port.update(id, { description: 'New text' });
+    await port.update(id, { description: empty });
+    expect((await row(id))['description']).toBeNull();
+  });
+
   it('refuses an address on a simple product, none on a virtual one, and a file that is not there', async () => {
     const simple = await created(body());
     const virtual = await created(body('virtual'));

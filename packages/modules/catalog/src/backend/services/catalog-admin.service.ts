@@ -1010,8 +1010,9 @@ export class CatalogAdminService {
     // Issue #241 — a field is changed only when its value moves: a write that
     // restates what is stored records no audit entry and announces nothing.
     if (req.name && req.name !== product.name) { product.name = req.name; changedFields.push('name'); }
-    if (req.description && req.description !== product.description) {
-      product.description = req.description;
+    // Issue #3601 — `null` and an empty text both clear the description, stored as `null`.
+    if (req.description !== undefined && (req.description || null) !== (product.description || null)) {
+      product.description = req.description || null;
       changedFields.push('description');
     }
     if (req.stockMode !== undefined && req.stockMode !== (product.stockMode ?? null)) {
