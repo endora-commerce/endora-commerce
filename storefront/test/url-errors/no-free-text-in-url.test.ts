@@ -111,6 +111,14 @@ const SAFE: Record<string, { kind: Kind; why: string }> = {
     kind: 'structured',
     why: 'the quote-request conversion’s skips, in the `cartSkips` shape and through the same reader (`lib/batchReport.ts`; #1161)',
   },
+  leftOut: {
+    kind: 'structured',
+    why: 'the lines ordering again left out — product/variant ids and reason codes, no names — matched against the order’s own lines on read (`lib/orders/left-out.ts`; #3558)',
+  },
+  sku: {
+    kind: 'id',
+    why: 'a product’s SKU beside a refused variant, written and read only as `^[\\p{L}\\p{N}][\\p{L}\\p{N}._/+-]{0,63}$` (`lib/url-typed-values.ts`; #3558)',
+  },
   // Numbers.
   page: { kind: 'number', why: 'a page number' },
   reviewsPage: { kind: 'number', why: 'a page number of a product’s reviews' },

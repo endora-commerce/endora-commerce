@@ -29,6 +29,10 @@ export const RFQ_DRAFT_NOTE_STORAGE_KEY = 'b2b:rfq-draft:note';
 
 export interface RfqDraftItem {
   productId: string;
+  /** Issue #3558 — the chosen variant of a configurable product; two variants are two lines. */
+  variantId?: string | null;
+  /** The variant's SKU, shown on the line and carried in its link back to the product page. */
+  variantSku?: string | null;
   slug: string;
   name: string;
   /** Optional catalogue unit-price snapshot, shown for reference only. */
@@ -62,6 +66,9 @@ export function readRfqDraft(): RfqDraftItem[] {
       )
       .map((x) => ({
         productId: x.productId,
+        ...(typeof x.variantId === 'string' && x.variantId !== ''
+          ? { variantId: x.variantId, variantSku: typeof x.variantSku === 'string' ? x.variantSku : null }
+          : {}),
         slug: typeof x.slug === 'string' ? x.slug : '',
         name: typeof x.name === 'string' ? x.name : x.productId,
         unitPrice: x.unitPrice ?? null,
@@ -84,6 +91,11 @@ function writeRfqDraft(items: RfqDraftItem[]): void {
     // Quota / privacy-mode failures are non-fatal — the draft just won't persist.
   }
   window.dispatchEvent(new CustomEvent(RFQ_DRAFT_CHANGED_EVENT));
+}
+
+/** One draft line is one product, or one variant of it. */
+function isDraftLine(line: RfqDraftItem, productId: string, variantId: string | null | undefined): boolean {
+  return line.productId === productId && (line.variantId ?? null) === (variantId ?? null);
 }
 
 /** The fields an "add to quote request" passes; `quantity` defaults to 1. */
@@ -149,10 +161,10 @@ export function addToRfqDraft(
   minimum?: number | null,
 ): RfqDraftItem[] {
   const qty = Math.max(1, Math.floor(item.quantity ?? 1));
-  const existing = items.find((i) => i.productId === item.productId);
+  const existing = items.find((i) => isDraftLine(i, item.productId, item.variantId));
   if (existing) {
     return items.map((i) =>
-      i.productId === item.productId
+      isDraftLine(i, item.productId, item.variantId)
         ? {
             ...i,
             quantity: clampDraftQuantity(i.quantity + qty, minimum),
@@ -165,6 +177,7 @@ export function addToRfqDraft(
     ...items,
     {
       productId: item.productId,
+      ...(item.variantId ? { variantId: item.variantId, variantSku: item.variantSku ?? null } : {}),
       slug: item.slug,
       name: item.name,
       unitPrice: item.unitPrice ?? null,
@@ -192,10 +205,11 @@ export function setRfqDraftQuantity(
   productId: string,
   quantity: number,
   minimum?: number | null,
+  variantId?: string | null,
 ): RfqDraftItem[] {
   const qty = clampDraftQuantity(quantity, minimum);
   const items = readRfqDraft().map((i) =>
-    i.productId === productId ? { ...i, quantity: qty } : i,
+    isDraftLine(i, productId, variantId) ? { ...i, quantity: qty } : i,
   );
   writeRfqDraft(items);
   return items;
@@ -208,18 +222,19 @@ export function setRfqDraftQuantity(
 export function setRfqDraftProposedPrice(
   productId: string,
   price: number | null,
+  variantId?: string | null,
 ): RfqDraftItem[] {
   const normalized =
     price !== null && Number.isFinite(price) && price >= 0 ? price : null;
   const items = readRfqDraft().map((i) =>
-    i.productId === productId ? { ...i, proposedUnitPrice: normalized } : i,
+    isDraftLine(i, productId, variantId) ? { ...i, proposedUnitPrice: normalized } : i,
   );
   writeRfqDraft(items);
   return items;
 }
 
-export function removeRfqDraftItem(productId: string): RfqDraftItem[] {
-  const items = readRfqDraft().filter((i) => i.productId !== productId);
+export function removeRfqDraftItem(productId: string, variantId?: string | null): RfqDraftItem[] {
+  const items = readRfqDraft().filter((i) => !isDraftLine(i, productId, variantId));
   writeRfqDraft(items);
   return items;
 }

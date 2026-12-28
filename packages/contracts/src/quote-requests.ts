@@ -104,6 +104,12 @@ export const quoteRequestItemSchema = z.object({
   productSlug: z.string().nullable(),
   variantId: uuidSchema.nullable(),
   variantLabel: z.string().nullable(),
+  /**
+   * Issue #3558 — the product is sold in variants and the line names none, or one that is gone. The
+   * seller sets it (`PUT /api/v1/admin/quote-requests/:id/items/:itemId/variant`) before the quote
+   * can be ordered. Admin and customer replies; always `false` on a closed quote.
+   */
+  needsVariant: z.boolean().optional(),
   quantity: z.number().int().positive(),
   desiredUnitPrice: z.number().finite().nullable(),
   agreedUnitPrice: z.number().finite().nullable(),
@@ -237,6 +243,10 @@ export const rfqEventTypeSchema = z.enum([
   // `specs/219-quote-base-document/` (customer-api.md §2) — customer replies only: a quote was
   // created based on this one. Projected at read time, never stored; its id is the derived quote's.
   'derived-quote-created',
+  // Issue #3558 — an operator set the variant of a line stored without one; payload
+  // `{ productName, validity? }`, `validity` when the same write moved the deadline. Admin and
+  // customer replies.
+  'variant-completed',
 ]);
 export type RfqEventType = z.infer<typeof rfqEventTypeSchema>;
 
@@ -446,6 +456,8 @@ export const quoteRequestHistoryEntryKindSchema = z.enum([
   // closed by the share of one derived from it.
   'derived_quote_created',
   'superseded',
+  // Issue #3558 — the variant of a line was set; `note` names the line's product.
+  'variant_completed',
 ]);
 export type QuoteRequestHistoryEntryKind = z.infer<typeof quoteRequestHistoryEntryKindSchema>;
 
@@ -785,6 +797,8 @@ export const quoteRequestSchema = z.object({
   assignedAdminUserId: uuidSchema.nullable().optional(),
   status: rfqStatusSchema,
   awaitingCustomerRevisionAcceptance: z.boolean(),
+  /** Issue #3558 — a line has `needsVariant`: the quote cannot be ordered until the seller sets it. */
+  awaitingSeller: z.boolean().optional(),
   currentRevisionNumber: z.number().int().nonnegative(),
   lastCustomerSeenRevisionNumber: z.number().int().nonnegative(),
   headerNote: z.string().nullable(),
@@ -1574,6 +1588,30 @@ export const adminPatchQuoteRequestSchema = z
   .superRefine((body, ctx) => refineLineGrouping(ctx, body));
 export type AdminPatchQuoteRequest = z.infer<typeof adminPatchQuoteRequestSchema>;
 
+/**
+ * `PUT /api/v1/admin/quote-requests/:id/items/:itemId/variant` (issue #3558) — the variant of a line
+ * that has none, or whose variant is gone. The agreed price, the quantity and the revision stay.
+ * `If-Match` carries the version, as on `PATCH /:id`.
+ *
+ * `expiresInDays` moves the validity date of a quote that has one, counted from now and only to a
+ * later date: a quote that ran out while it waited for the seller stays usable, with no new
+ * acceptance. An earlier date, or a quote without one, answers `400 VALIDATION_FAILED`.
+ */
+export const adminCompleteQuoteLineVariantSchema = z
+  .object({
+    variantId: canonicalUuidSchema,
+    expiresInDays: z.number().int().min(1).max(QUOTE_VALIDITY_DAYS_MAX).optional(),
+  })
+  .strict();
+
+/** One entry of `GET /api/v1/admin/quote-requests/:id/items/:itemId/variants`; `label` is the variant's attribute values, else its SKU. */
+export interface QuoteLineVariantOption {
+  readonly id: string;
+  readonly sku: string;
+  readonly label: string;
+}
+export type AdminCompleteQuoteLineVariant = z.infer<typeof adminCompleteQuoteLineVariantSchema>;
+
 export const adminApproveQuoteRequestSchema = z
   .object({ note: z.string().max(2000).optional() })
   .strict();
@@ -2204,6 +2242,12 @@ export interface CreateForCustomerOptions {
    * In-process only: no HTTP body can carry it.
    */
   admitRuleExcluded?: true;
+  /**
+   * Issue #3558 — the operator's copy of an order: its lines are taken with the variants they have,
+   * also none or one that was deleted since, as an operator's own quote takes a line without one.
+   * The quote cannot be shared or approved until each is set. In-process only.
+   */
+  variantsLater?: true;
 }
 
 export interface RfqCustomerPort {

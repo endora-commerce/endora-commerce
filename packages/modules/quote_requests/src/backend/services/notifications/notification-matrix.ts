@@ -21,6 +21,7 @@ export const NOTIFICATION_CHANGES = [
   'revised',
   'approved',
   'canceled',
+  'variant_completed',
 ] as const;
 
 export type QuoteRequestNotificationChange = (typeof NOTIFICATION_CHANGES)[number];
@@ -99,6 +100,8 @@ export const NOTIFICATION_MATRIX: Readonly<Record<QuoteRequestNotificationChange
   revised: row('modified', null, [C, C, C, null, null]),
   approved: row('approved', { approvedBy: 'admin' }, [C, C, C, null, null]),
   canceled: row('canceled', { canceledBy: 'admin' }, [C, C, C, null, null]),
+  // Issue #3558 — the seller set the last missing variant of a quote the customer was told to wait for.
+  variant_completed: row('variant-completed', null, [C, C, C, null, null]),
 };
 
 /**
