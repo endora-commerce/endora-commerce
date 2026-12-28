@@ -40,6 +40,7 @@ import { LocalizedLink } from '../../../../lib/i18n/localized-link';
 import { format } from '../../../../lib/i18n/format';
 import { codeLabel, richText } from '../../../../lib/account/labels';
 import { TableScroll } from '../../../../components/TableScroll';
+import { formatDayAndTime } from '../../../../lib/i18n/moment';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
@@ -91,7 +92,7 @@ export default async function OrderConfirmationPage({
     return await localeRedirect(`/login?next=${placed === '1' ? encodeURIComponent(justPlacedOrderHref(id)) : `/orders/${id}`}`);
   }
 
-  const { locale, ctx, modules } = await getServerContext();
+  const { locale, ctx, modules, timeZone } = await getServerContext();
   const t = tForLocale(locale);
   const actionErrorKey = ORDER_ERRORS.errorKey(actionError?.trim());
 
@@ -326,7 +327,7 @@ export default async function OrderConfirmationPage({
             </tr>
             <tr>
               <th scope="row">{t('account.order.status.placed')}</th>
-              <td>{new Date(order.placedAt).toLocaleString(locale)}</td>
+              <td>{formatDayAndTime(order.placedAt, locale, timeZone)}</td>
             </tr>
           </tbody>
         </table>
@@ -353,7 +354,7 @@ export default async function OrderConfirmationPage({
         <ul className="b2b-account__comments">
           {comments.map((c) => (
             <li key={c.id}>
-              <small>{new Date(c.createdAt).toLocaleString(locale)}</small>
+              <small>{formatDayAndTime(c.createdAt, locale, timeZone)}</small>
               <p>{c.body}</p>
             </li>
           ))}

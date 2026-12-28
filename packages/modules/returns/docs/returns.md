@@ -579,7 +579,7 @@ from it only the files that no row of `return_case_attachments` still names.
   *Create corrective invoice* ticked and disabled, with a hint saying why. See
   *The corrective invoice after a VAT invoice* below for a settlement after it. The
   correction's line names the return and the calendar day it was settled in the
-  shop's `returns.time_zone`. What was withheld — the effective default less the
+  shop's time zone. What was withheld — the effective default less the
   approved amount — is a fee or damages, as the operator declares it on the
   line (see *Fee or damages withheld on a return line*). When
   a line came back in full before the invoice after a complaint on it, the
@@ -602,7 +602,7 @@ from it only the files that no row of `return_case_attachments` still names.
   quantity a later return of the line is credited from. A complaint resolved by
   replacement or repair issues no correction. The correction's line names the
   case and the calendar day the complaint was settled in the shop's
-  `returns.time_zone`. A complaint settled with a refund
+  time zone. A complaint settled with a refund
   or a credit before the order was invoiced, whether or not the money has been
   paid out yet, gets the same correction, issued straight after the order's
   first VAT invoice, which charges the goods at full value; until then the case
@@ -771,7 +771,7 @@ the order's invoice must not document a sale that did not happen. Since 0.117.0
   does (see *The corrective invoice after a VAT invoice*). The correction's line
   names it: *Delivery refused (return RMA-… of 2026-12-12): product* on an
   English invoice, and the Polish equivalent on a Polish one, the date being
-  the day the case was settled in `returns.time_zone`.
+  the day the case was settled in the shop's time zone.
 
 ## Fee or damages withheld on a return line {#fee-or-damages}
 
@@ -1087,11 +1087,12 @@ is; the Orders page asks operators to complete an order when the goods have
 been delivered. This module does not read Shipments for it, so switching
 Shipments off changes nothing about either window.
 
-- **Calendar days in `returns.time_zone`.** A period of *n* days ends at the end
-  of the *n*-th calendar day after the day of completion, in the zone the
-  setting names (an IANA name, default `Europe/Warsaw`, settable per sales
-  channel; a zone the runtime does not know is refused). The day of completion
-  itself is not counted.
+- **Calendar days in the time zone of the sales channel.** A period of *n* days
+  ends at the end of the *n*-th calendar day after the day of completion, in the
+  zone set on the channel's page (`sales_channels.time_zone`, default
+  `Europe/Warsaw`). `returns.time_zone` is empty by default; a zone named there
+  (an IANA name, settable per sales channel; one the runtime does not know is
+  refused) is used instead. The day of completion itself is not counted.
 - **Weekends.** A last day on a Saturday or Sunday moves to the following
   Monday. Public holidays are not modelled: there is no holiday calendar.
 - **The statutory period** is 14 days, whatever `returns.free_return_days` says

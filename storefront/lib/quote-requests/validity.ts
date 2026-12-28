@@ -1,5 +1,6 @@
 import type { MessageKey } from '../i18n/messages';
 import type { RfqStatus } from '../api/rfq';
+import { formatDayAndTime } from '../i18n/moment';
 
 /**
  * The per-request validity deadline (`expiresAt`) an operator sets through
@@ -132,16 +133,16 @@ export function rfqValidityGate(input: {
  * time of day and rarely falls on midnight. A date alone would tell a buyer
  * their offer is good "until 12.09.2026" while it lapses at 09:14 that morning,
  * which is the same class of defect as not rendering it at all. The rest of
- * this screen already prints its instants with `toLocaleString`.
+ * this screen prints its instants with an hour too.
  *
- * Rendered in the *server's* zone, which is the zone the deadline was computed
- * in; there is no client boundary here to re-render it in the buyer's.
+ * In the store's time zone (issue #2991), so it is the deadline the quote's
+ * e-mail and PDF name.
  */
-export function formatValidityInstant(expiresAt: string, locale: string): string {
+export function formatValidityInstant(expiresAt: string, locale: string, timeZone: string): string {
   const at = new Date(expiresAt);
   if (Number.isNaN(at.getTime())) return expiresAt;
   try {
-    return at.toLocaleString(locale);
+    return formatDayAndTime(expiresAt, locale, timeZone);
   } catch {
     return at.toISOString();
   }

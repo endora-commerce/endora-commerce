@@ -465,6 +465,8 @@ export const SettingValueByChannelSchema = z.object({
 export const SettingNoticeSchema = z.object({
   code: z.string().min(1),
   message: z.string().min(1),
+  /** What the translated sentence interpolates, a sales channel's name say. */
+  params: z.record(z.string(), z.union([z.string(), z.number()])).optional(),
 });
 export type SettingNotice = z.infer<typeof SettingNoticeSchema>;
 
@@ -973,6 +975,8 @@ export interface SettingNoticeInput {
    * whose value never leaves `settings`.
    */
   readonly value: unknown;
+  /** The reader's language, for a name the notice carries in `params`. */
+  readonly language?: string;
 }
 
 export interface SettingNoticeProvider {

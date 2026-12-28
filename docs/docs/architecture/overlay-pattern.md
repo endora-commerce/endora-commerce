@@ -77,6 +77,12 @@ own:
   gone stops them, naming both files. `pnpm run typecheck` checks the overlay code with
   `erasableSyntaxOnly` set, so keep to plain TypeScript: no `enum`, no `namespace`, no
   constructor parameter property.
+- **Tests** — an instance is written without a test runner; add vitest and it needs no
+  configuration for this. `pnpm run generate` writes `backend/test/entities.generated.ts`, which
+  holds the entity classes of every installed module and of the active deployment's overlay
+  modules, so a test takes the same class the platform registered. The overlay classes come from
+  source, and `"experimentalDecorators": true` in the instance's root `tsconfig.json` is what makes
+  vitest read their decorators: keep it there.
 - **The divergence report** — `pnpm run generate` renders
   `apps/<deployment>/divergence.generated.md`, and exits 1 — after writing the report — while a
   derived divergence has no sentence in `divergence.ts`, or a sentence describes one that is gone.

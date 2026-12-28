@@ -46,8 +46,9 @@ import { servedPaletteKeywords } from '../../helpers/palette-keywords.js';
  *
  * The `/organizations` row carried an **any-of pair** —
  * `['customers:read', 'customers:manage']` — because the route is
- * `requireAdminAny` of the two. `ModuleActionSchema.requiredPermission` is a
- * single string, so `open-organizations` names `customers:read` and a role
+ * `requireAdminAny` of the two. `ModuleActionSchema.requiredPermission` was a
+ * single string when this batch landed (a list since issue #3451), so
+ * `open-organizations` names `customers:read` and a role
  * holding only `customers:manage` loses the palette entry while keeping the
  * sidebar one, whose declaration takes the whole `PermissionRequirement`. The
  * pairing case below therefore reads **sufficiency** and not equality, which is
@@ -84,10 +85,13 @@ import { servedPaletteKeywords } from '../../helpers/palette-keywords.js';
  * the precedent for a backend test reading a frontend shape through its
  * contract type.
  */
-function opensWith(requirement: PermissionRequirement | undefined, code: string): boolean {
-  if (requirement === undefined) return true;
-  if (typeof requirement === 'string') return requirement === code;
-  return requirement.length === 0 || requirement.includes(code);
+/** Every code an action is offered to (one, or an any-of list — issue #3451) must open the route alone. */
+function opensWith(requirement: PermissionRequirement | undefined, declared: string | readonly string[]): boolean {
+  return [declared].flat().every((code) => {
+    if (requirement === undefined) return true;
+    if (typeof requirement === 'string') return requirement === code;
+    return requirement.length === 0 || requirement.includes(code);
+  });
 }
 
 interface Subject {
@@ -239,8 +243,8 @@ describe('batch 14 contributes no palette action while off (Constitution XVII it
       // **Sufficiency and not equality**, which is
       // `check:action-route-permissions`' own reading and which this batch is
       // the first to need on this side of the seam: `/organizations` declares
-      // an any-of pair and `ModuleActionSchema.requiredPermission` is a single
-      // string, so `open-organizations` can only ever name one member of it.
+      // an any-of pair and `open-organizations` names one member of it (an
+      // action may list several since issue #3451; each must open the target).
       // The honest question is the operator's — does holding the advertised
       // code alone open the advertised screen — and `satisfiesPermission` is
       // the predicate the sidebar, the palette and the route gate already

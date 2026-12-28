@@ -79,7 +79,8 @@ rozmiar czcionki, opcjonalny powtarzany tekst nagłówka i stopki oraz numery st
 **Pola korespondencji** to symbole wpisywane w tekst, np. `{{date}}` albo `{{customerName}}`,
 zastępowane podczas generowania PDF. Edytor wyświetla pola korespondencji danego typu dokumentu;
 `{{page}}` i `{{pages}}` działają tylko w nagłówku, stopce i formacie numeru strony. Pole bez
-wartości drukuje się jako puste; pole z literówką drukuje się tak, jak je wpisano.
+wartości drukuje się jako puste; pole z literówką drukuje się tak, jak je wpisano. `{{date}}` to
+dzień wygenerowania PDF w strefie czasowej kanału sprzedaży dokumentu.
 
 **Języki.** Szablon zawiera jeden układ na każdy język. Porównanie produktów może zawierać każdy
 aktywny język treści: kupujący otrzymuje układ w języku, w którym wyświetlany jest sklep, a w jego

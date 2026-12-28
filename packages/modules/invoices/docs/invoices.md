@@ -214,7 +214,8 @@ of 0 gets none. Each such order uses a proforma number, also one that is never p
 The seller's VAT number, company data and bank account have to be filled in for the order's sales
 channel. While one is missing the shop issues no such proforma and does not try again: the buyer reads
 how to pay as with the setting off, the order's page says what is missing
-(`GET …/proforma-on-order`), and so does a notice beside the setting. Once the data is filled in,
+(`GET …/proforma-on-order`), and so does a notice beside the
+setting, which names the first active sales channel concerned. Once the data is filled in,
 issue the proforma of an earlier order by hand.
 
 Placing an order with the setting off writes no document. Until 0.118.0 it stored an empty `pending` proforma
@@ -261,7 +262,7 @@ and the invoice is issued and e-mailed by itself once the return is finished, wh
 dropped and an attempt that failed. An invoice refused for another reason keeps
 waiting: the order page shows the reason, and the log names it once. Whenever it is
 issued, by itself or by an operator, its **sale date is the day it was due**, in the
-time zone of the order's returns (`returns.time_zone`), so a wait past the end of a
+time zone of the order's sales channel, or in `returns.time_zone` when one is named there, so a wait past the end of a
 month does not move the sale into the next; its issue date is the day it is issued. An operator who issues the invoice first ends the wait, and so does an order
 that turns out refunded in full. With `returns` off nothing waits.
 
@@ -407,7 +408,7 @@ only way its value changes. `invoiceReadPort` records carry `origin`, so a modul
 them can tell the two apart.
 
 **A return** credits the goods that came back. Its line names the return and
-the day it was settled in the shop's time zone (`returns.time_zone`), never the
+the day it was settled in the sales channel's time zone, or in `returns.time_zone` when one is named there, never the
 day the goods were received: *Zwrot towaru (zwrot RMA-… z dnia 2026-12-11):
 product*, and, when something was withheld, the fee and its basis, gross (see
 above). When a line came back in full before the first invoice after a
@@ -420,7 +421,7 @@ zeroes its goods the same way, and its line names the refusal, never a receipt
 of the goods: *Delivery refused (return RMA-… of 2026-12-12): product* on an
 English invoice, and its Polish equivalent, which states a refusal to accept
 the parcel, on a Polish one (`lines.deliveryRefused`), the date again the day
-the case was settled in `returns.time_zone`. On an invoice issued under the
+the case was settled in that time zone. On an invoice issued under the
 per-rate VAT method, the correction is worked out from what the invoice keeps:
 
 - When the case refunds its default amount, the invoice keeps, at each rate,

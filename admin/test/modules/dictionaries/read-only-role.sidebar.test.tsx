@@ -10,7 +10,7 @@ import { MODULE_ADMIN_CONTRIBUTIONS } from '../../../src/modules.generated.js';
 /**
  * Issue #3238 — a role holding `dictionary.read` alone reaches the registry from
  * the sidebar: both entries are there and both screens open. The palette actions
- * stay on `dictionary.write` (an action carries one code), so the sidebar is how
+ * stay on `dictionary.write` alone, so the sidebar is how
  * a reader gets there. The shell and the screens' fetches are stubbed the way
  * `batch-ten-surfaces.module-owned-surface.test.tsx` stubs them.
  */

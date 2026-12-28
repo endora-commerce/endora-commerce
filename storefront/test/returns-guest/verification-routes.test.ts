@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderToString } from 'react-dom/server';
 import { createElement, type ReactElement } from 'react';
 import { StorefrontApiError } from '../../lib/api/client';
+import { BackendReadTimeoutError } from '../../lib/api/time-limit';
 import { tForLocale } from '../../lib/i18n/messages';
 import { visibleText } from '../account/i18n/text';
 
@@ -274,5 +275,14 @@ describe('POST /returns/guest/leave', () => {
     api.leaveGuestSession.mockRejectedValue(new Error('down'));
     const res = await leave(post('/returns/guest/leave', {}, 'b2b_returns_guest=live'));
     expect(cookieNamed(res, 'b2b_returns_guest')).toMatch(/Max-Age=0/);
+  });
+});
+
+// Issue #2942 — a slow backend says nothing about the link.
+describe('GET /returns/guest/verify while the backend does not answer', () => {
+  it('fails the page, which offers a retry, instead of calling the link invalid', async () => {
+    guestSession = 'live';
+    api.getGuestFormConfig.mockRejectedValue(new BackendReadTimeoutError('/x'));
+    await expect(renderPage(VerifyPage, { state: 'invalid' })).rejects.toBeInstanceOf(BackendReadTimeoutError);
   });
 });

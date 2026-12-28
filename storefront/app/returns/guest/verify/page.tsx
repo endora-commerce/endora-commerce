@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import type { Metadata } from 'next';
 import { cookies } from 'next/headers';
 import { getGuestAvailability, getGuestFormConfig } from '../../../../lib/api/returns-guest';
+import { BackendReadTimeoutError } from '../../../../lib/api/time-limit';
 import type { RequestContext } from '../../../../lib/api/client';
 import { format } from '../../../../lib/i18n/format';
 import { tForLocale } from '../../../../lib/i18n/messages';
@@ -86,7 +87,9 @@ async function liveSession(session: string, ctx: RequestContext): Promise<boolea
   try {
     await getGuestFormConfig(session, { ctx });
     return true;
-  } catch {
+  } catch (error) {
+    // No answer in time says nothing about the session, nor about the link.
+    if (error instanceof BackendReadTimeoutError) throw error;
     return false;
   }
 }

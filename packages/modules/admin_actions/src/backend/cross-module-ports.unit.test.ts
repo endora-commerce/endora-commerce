@@ -37,7 +37,7 @@ interface ActionRow {
   description_key: string | null;
   icon: string;
   target_route: string;
-  required_permission: string | null;
+  required_permissions: string[] | null;
   keywords: string[];
   weight: number;
   version: number;
@@ -66,7 +66,7 @@ function actionRow(over: Partial<ActionRow> = {}): ActionRow {
     description_key: null,
     icon: 'Package',
     target_route: '/products',
-    required_permission: 'catalog:read',
+    required_permissions: ['catalog:read'],
     keywords: [],
     weight: 100,
     version: 7,
@@ -110,14 +110,14 @@ describe('admin_actions — the cross-module demand is two ports and a registry 
           action_id: 'write',
           label_key: 'actions.write.label',
           description_key: 'actions.open.description',
-          required_permission: null,
+          required_permissions: null,
           weight: 10,
           version: 9,
         }),
         actionRow({
           module_id: 'invoices',
           action_id: 'issue',
-          required_permission: 'invoices:write',
+          required_permissions: ['invoices:write'],
           version: 12,
         }),
       ]),
