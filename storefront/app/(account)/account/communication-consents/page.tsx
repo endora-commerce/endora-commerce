@@ -38,9 +38,9 @@ export default async function CommunicationConsentsPage({
   return (
     <>
       {/* The margin keeps the heading clear of the sticky header when it takes the focus. */}
-      <h2 id={CONSENTS_HEADING_ID} tabIndex={-1} className="scroll-mt-32 focus:outline-none">
+      <h1 id={CONSENTS_HEADING_ID} tabIndex={-1} className="scroll-mt-32 focus:outline-none">
         {t('communicationConsents.list.heading')}
-      </h2>
+      </h1>
       <FocusOnFragment targetId={CONSENTS_HEADING_ID} />
       <div role="status" className="text-fg-soft [&:not(:empty)]:mt-3">
         {/* Keyed by what was withdrawn, so the next withdrawal in a row is announced and focused too. */}
@@ -90,7 +90,7 @@ function ConsentRow({
   const date = new Date(consent.grantedAt).toLocaleDateString(locale);
   return (
     <li className="grid justify-items-start gap-2 rounded-sm border border-line px-[14px] py-[12px]">
-      {consent.label ? <h3 className="m-0 text-[15px] font-semibold">{consent.label}</h3> : null}
+      {consent.label ? <h2 className="m-0 text-[15px] font-semibold">{consent.label}</h2> : null}
       {consent.shopName ? <p className="m-0 text-[13px] text-fg-soft">{format(t('communicationConsents.list.shop'), { shop: consent.shopName })}</p> : null}
       <p id={textId} className="m-0 whitespace-pre-line break-words">
         {consent.text}

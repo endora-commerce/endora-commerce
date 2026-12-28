@@ -5,14 +5,15 @@ import type { z } from 'zod';
 import { setupTestDb, type TestDb } from '../../helpers/test-db.js';
 import { customerAccountPortsFor } from '../../helpers/customer-account-ports.js';
 import { newsletterTestCommandBus } from '../../helpers/newsletter-command-bus.js';
-import { GIVES_MARKETING_CONSENT, newsletterConsentDeps } from '../../helpers/newsletter-consents.js';
+import { GIVES_MARKETING_CONSENT, newsletterConfirmationEmail, newsletterConsentDeps } from '../../helpers/newsletter-consents.js';
 import { NewsletterTokenHelper } from '../../../../packages/modules/newsletter/dist/backend/services/token.helper.js';
 import { NewsletterOptInService } from '../../../../packages/modules/newsletter/dist/backend/services/opt-in.service.js';
 import { NewsletterSubscriberService } from '../../../../packages/modules/newsletter/dist/backend/services/subscriber.service.js';
 import { NewsletterSubscriberAdminService } from '../../../../packages/modules/newsletter/dist/backend/services/subscriber-admin.service.js';
+import { NewsletterAccountLinkService } from '../../../../packages/modules/newsletter/dist/backend/services/account-link.service.js';
 import { NewsletterSelfService } from '../../../../packages/modules/newsletter/dist/backend/services/self.service.js';
 import type { SettingsService } from '../../../src/kernel/settings/settings.service.js';
-import { NewsletterSubscriber, NewsletterSuppression } from '../../helpers/package-entities.js';
+import { CustomerAccount, NewsletterSubscriber, NewsletterSuppression, Organization } from '../../helpers/package-entities.js';
 
 /**
  * `specs/196-newsletter-consents/` T087 (US5-1 – US5-3, FR-027, FR-028) —
@@ -48,16 +49,19 @@ describe('newsletter consent withdrawal and erasure (T087)', () => {
   beforeEach(async () => {
     await db.beginTx();
     const commandBus = newsletterTestCommandBus(() => db.em());
+    const optIn = new NewsletterOptInService(new FakeSettings() as unknown as SettingsService, new NewsletterTokenHelper('s'));
     service = new NewsletterSubscriberService({
       emFactory: () => db.em(),
-      optIn: new NewsletterOptInService(new FakeSettings() as unknown as SettingsService, new NewsletterTokenHelper('s')),
+      optIn,
       customerAccounts: customerAccountPortsFor(() => db.em()).read,
-      links: { confirm: (t) => `c?${t}`, unsubscribe: (t) => `u?${t}` },
+      confirmationEmail: newsletterConfirmationEmail(() => db.em(), optIn),
       commandBus,
       ...newsletterConsentDeps(() => db.em()),
     });
-    admin = new NewsletterSubscriberAdminService(() => db.em(), commandBus);
-    self = new NewsletterSelfService(() => db.em(), service);
+    admin = new NewsletterSubscriberAdminService(() => db.em(), commandBus, { runningOf: async () => ({ owned: [], sameAddress: null }), verifiedBy: async () => null });
+    const customerAccounts = customerAccountPortsFor(() => db.em()).read;
+    const links = new NewsletterAccountLinkService({ emFactory: () => db.em(), commandBus, customerAccounts });
+    self = new NewsletterSelfService(() => db.em(), service, links, customerAccounts);
     // A second definition, so a subscriber holds two open records.
     await db.em().execute(
       `insert into newsletter_consent_definitions (id, code, type, texts, required, active, position, version, created_at, updated_at)
@@ -103,8 +107,30 @@ describe('newsletter consent withdrawal and erasure (T087)', () => {
   });
 
   it('the account path withdraws too', async () => {
+    const organization = db.em().create(Organization, {
+      name: 'S196 withdrawal',
+      taxId: `PLNLWDR${String(Date.now()).slice(-7)}`,
+      status: 'active',
+      vatStatus: 'vat_payer',
+      registeredAddress: {
+        street: 'ul. Subskrypcji 1',
+        city: 'Warszawa',
+        postalCode: '00-100',
+        country: 'PL',
+      },
+    });
+    await db.em().persist(organization).flush();
+    const account = db.em().create(CustomerAccount, {
+      organizationId: organization.id,
+      email: 'w2@s196.test',
+      passwordHash: 'x'.repeat(60),
+      firstName: 'With',
+      lastName: 'Draws',
+      emailVerifiedAt: new Date(),
+    });
+    await db.em().persist(account).flush();
     const subscriber = await subscribed('w2@s196.test');
-    await self.unsubscribe('w2@s196.test');
+    await self.unsubscribe(account.id);
     const at = await unsubscribedAt('w2@s196.test');
     expect((await records(subscriber.id)).map((row) => new Date(row.withdrawn_at!).getTime())).toEqual([at, at]);
   });
@@ -115,7 +141,6 @@ describe('newsletter consent withdrawal and erasure (T087)', () => {
     const first = await records(subscriber.id);
     await new Promise((resolve) => setTimeout(resolve, 5));
     await service.unsubscribe(subscriber.id);
-    await self.unsubscribe('w3@s196.test');
     expect(await records(subscriber.id)).toEqual(first);
   });
 

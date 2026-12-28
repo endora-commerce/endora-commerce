@@ -239,6 +239,7 @@ const COMPOSERS: Readonly<
     compose('catalog', registerCatalog, ownerNames, withOwner, {
       assetReferenceRegistry: { register: () => {} },
       salesChannelMembershipPort: {},
+      salesChannelMembershipAdmissionChecks: { register: () => {} },
       salesChannelBridgeRegistry: { register: () => {} },
       auditReferenceRegistry: { register: () => {} },
     }),

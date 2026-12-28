@@ -11,7 +11,7 @@ import type {
 } from '@endora-commerce/contracts';
 import { cn, isDraftEqual, randomUUID, useAuth } from '@endora-commerce/admin-kit/lib';
 import { UnsavedChangesHint, useChannelLanguages, useUnsavedChangesGuard } from '@endora-commerce/admin-kit/components';
-import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import {
   Alert,
   AlertDescription,
@@ -36,6 +36,7 @@ import { ignoreLoadCompletion } from '@endora-commerce/page-builder-admin';
 import { newsletterVariables } from '../email-variables.js';
 import { newsletterClient } from '../api/newsletter-client.js';
 import { automationReentryHintKeys, automationReentryLabels, automationTriggerLabels } from '../lib/labels.js';
+import { StrayVariables } from '../components/StrayVariables.js';
 import { TagChoice } from '../components/TagChoice.js';
 
 const emptyData: Data = { root: { props: {} }, content: [] };
@@ -44,6 +45,9 @@ const emptyData: Data = { root: { props: {} }, content: [] };
 type LocalStep =
   | { id: string; type: 'send'; subject: string; content: Data }
   | { id: string; type: 'wait'; days: number };
+
+/** The report of an automation, in the order it is read. */
+const RUN_COUNTS = ['active', 'completed', 'cancelled', 'expired'] as const;
 
 const newSendStep = (): LocalStep => ({ id: randomUUID(), type: 'send', subject: '', content: emptyData });
 
@@ -107,6 +111,7 @@ export function AutomationBuilder(): React.ReactElement {
   const { hasPermission } = useAuth();
   const t = useTranslation('newsletter');
   const tc = useTranslation('core');
+  const { language: uiLanguage } = useTranslationContext();
   const canWrite = hasPermission('newsletter:write');
 
   const [detail, setDetail] = useState<AutomationDetail | null>(null);
@@ -222,6 +227,7 @@ export function AutomationBuilder(): React.ReactElement {
     );
   }
 
+  const sendsOnActivation = detail?.sendsOnActivation ?? 0;
   const variables = newsletterVariables(customFields.map((f) => ({ key: f.key, label: f.label })));
 
   return (
@@ -237,16 +243,29 @@ export function AutomationBuilder(): React.ReactElement {
               <Button variant="outline" onClick={() => void save()}>
                 {tc('common.action.save')}
               </Button>
-              <Button onClick={() => void activate()}>{t('automations.action.activate')}</Button>
+              {sendsOnActivation > 0 ? (
+                <span id="automation-due" className="text-sm text-muted-foreground">
+                  {t('automations.sendsOnActivation', { count: new Intl.NumberFormat(uiLanguage).format(sendsOnActivation) })}
+                </span>
+              ) : null}
+              <Button aria-describedby={sendsOnActivation > 0 ? 'automation-due' : undefined} onClick={() => void activate()}>
+                {t('automations.action.activate')}
+              </Button>
             </>
           ) : null
         }
       />
+      {canWrite ? null : (
+        <Alert>
+          <AlertDescription>{t('common.readOnly')}</AlertDescription>
+        </Alert>
+      )}
       {error ? (
         <Alert variant="destructive">
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       ) : null}
+      {canWrite ? <StrayVariables content={steps.map((step) => (step.type === 'send' ? [step.subject, step.content] : null))} /> : null}
 
       <EditorSection chrome="card" title={t('automation.trigger.title')} contentClassName="space-y-4">
         <FormField label={t('automation.field.name')} className="max-w-md">
@@ -333,6 +352,20 @@ export function AutomationBuilder(): React.ReactElement {
         </FormField>
       </EditorSection>
 
+      {detail ? (
+        <EditorSection chrome="card" title={t('automation.runs.title')}>
+          <dl className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm sm:grid-cols-4">
+            {RUN_COUNTS.map((count) => (
+              <div key={count}>
+                <dt className="text-muted-foreground">{t(`automation.runs.${count}`)}</dt>
+                <dd className="tabular-nums">{new Intl.NumberFormat(uiLanguage).format(detail.runs[count])}</dd>
+              </div>
+            ))}
+          </dl>
+          {detail.runs.expired > 0 ? <p className="text-sm text-muted-foreground">{t('automation.runs.expiredHint')}</p> : null}
+        </EditorSection>
+      ) : null}
+
       <EmailVariablesProvider variables={variables}>
         <EditorSection chrome="card" title={t('automation.steps.title')} contentClassName="space-y-4">
           {/*
@@ -407,6 +440,8 @@ export function AutomationBuilder(): React.ReactElement {
                         }
                         builderContext="newsletter"
                         previewLanguage={language}
+                        // Issue #3238 — a reader's canvas reports nothing, so the automation is never changed.
+                        readOnly={!canWrite}
                         {...(canWrite
                           ? {
                               onSaveAsTemplate: async (

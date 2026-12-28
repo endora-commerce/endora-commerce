@@ -48,6 +48,7 @@ import { getStorefrontProductStock } from '../../../../lib/api/inventory';
 import { getMe, type MeResult } from '../../../../lib/api/account';
 import { commerceAbilities, memberSession } from '../../../../lib/commerce-permissions';
 import { moduleActionPresence, withModulePresence } from '../../../../lib/module-action-presence';
+import { linkedPriceLabels } from '../../../../lib/linked-price';
 import { addCartItem, type CartCookieJar } from '../../../../lib/api/cart';
 import {
   getAnonCartCookie,
@@ -231,12 +232,18 @@ export default async function ProductPage({
   let price = product.price;
   const vatRate = product.vatRate ?? null;
   const isQuoteOnly = resolved?.displayMode === 'none';
+  // Resolve the optional variant the buyer selected via `?variant=<sku>`
+  // to the UUID the purchase will use.
+  const selectedVariantId =
+    selectedVariantSku
+      ? product.variants.find((v) => v.sku === selectedVariantSku)?.id ?? null
+      : null;
   // Feature 039 (US5) — one-click buy is offered only to a logged-in buyer who
   // is eligible (setting enabled for the channel + all four valid defaults).
   // One-click buying is `quick_order`'s: while it is off it is not asked (issue #672).
   const oneClickSession = modules.isPresent('quick_order') ? await getSessionCookie() : null;
   const oneClick = oneClickSession
-    ? await getOneClickEligibility(oneClickSession, product.id, ctx).catch(() => null)
+    ? await getOneClickEligibility(oneClickSession, product.id, ctx, selectedVariantId).catch(() => null)
     : null;
   const oneClickEnabled = oneClick?.enabled === true;
   // Issue #359 — on for the channel and open to this member, but the defaults
@@ -245,12 +252,6 @@ export default async function ProductPage({
   const oneClickNeedsDefaults =
     oneClick?.enabled === false &&
     (oneClick.reason === 'missing_defaults' || oneClick.reason === 'ineligible_default');
-  // Resolve the optional variant the buyer selected via `?variant=<sku>`
-  // to its UUID so the Add-to-cart form posts the right variantId.
-  const selectedVariantId =
-    selectedVariantSku
-      ? product.variants.find((v) => v.sku === selectedVariantSku)?.id ?? null
-      : null;
   // Feature 160 (FR-031) — a selected variant is priced as itself: the price
   // the cart will charge for it, resolved by the price books. One resolution,
   // and only when a variant is selected; the listing's "from" price stands
@@ -274,9 +275,10 @@ export default async function ProductPage({
 
   // Issue #3164 — a linked product or a set line shows the gross on a store that shows gross prices, at
   // its own rate. Where it shows the net on a store that shows gross prices too, it says so.
-  const showsGross = resolved?.displayMode === 'gross_only' || resolved?.displayMode === 'both';
-  const netLabel = showsGross ? t('commerce.common.net') : undefined;
-  const grossLabel = resolved?.displayMode === 'gross_only' ? t('commerce.common.gross') : undefined;
+  const { netLabel, grossLabel } = linkedPriceLabels(resolved?.displayMode, {
+    net: t('commerce.common.net'),
+    gross: t('commerce.common.gross'),
+  });
 
   // The "Add to compare" toggle rides in the ProductBuyActions second row when
   // that row renders; otherwise it's shown on its own below the action zone.

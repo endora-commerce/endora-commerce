@@ -45,7 +45,7 @@ import {
   orderSummaryColumnLabels,
   type EmailOrderLabelOverrides,
 } from './order-labels.js';
-import { emailHtmlToPlainText, sanitizeEmailHtml } from './sanitize-email-html.js';
+import { emailHtmlToPlainText, linksAsWords, sanitizeEmailHtml } from './sanitize-email-html.js';
 import {
   EMAIL_SOCIAL_BRAND_COLORS,
   EMAIL_SOCIAL_LABELS,
@@ -667,20 +667,13 @@ function guardUnsubscribeLink(html: string): string {
   return html.replace(UNSUBSCRIBE_ANCHOR, (anchor) => `{{if unsubscribeUrl}}${anchor}{{/if}}`);
 }
 
-/** A sanitized anchor; the sanitizer writes `href` first and double-quoted. */
-const SANITIZED_ANCHOR = /<a href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/gi;
-
 /**
  * The plain-text form of an `EmailFooterLegal` text: no tag survives, and an
  * anchor is written as "label: url" (or the URL alone when it is its own
  * label), keeping the unsubscribe guard of the HTML part (issue #520).
  */
 export function footerLegalPlainText(text: string): string {
-  const html = prepareFooterLegalHtml(text).replace(SANITIZED_ANCHOR, (_, href: string, inner: string) => {
-    const label = emailHtmlToPlainText(inner);
-    return label === '' || label === href ? href : `${label}: ${href}`;
-  });
-  return emailHtmlToPlainText(html);
+  return emailHtmlToPlainText(linksAsWords(prepareFooterLegalHtml(text)));
 }
 
 function renderCallout(p: EmailCalloutProps): string {

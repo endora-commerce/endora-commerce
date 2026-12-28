@@ -136,6 +136,10 @@ przez liczbę klientów.
   sprzedaży — jednym zbiorczym wywołaniem `resolveListingPriceDetails` na stronę lub okno
   podpowiedzi, tą samą wyceną co lista produktów w katalogu, więc wynik wyszukiwania, karta w
   katalogu i koszyk pokazują tę samą cenę. Podpowiedzi są wyceniane w walucie żądania.
+- **Podpowiedź zawiera `vatRate`** — stawkę VAT, którą oglądający płaci za ten produkt, według tej samej
+  reguły co lista w katalogu. W sklepie pokazującym tylko ceny brutto ceny pod polem wyszukiwania są
+  cenami brutto. Gdy stawki nie udało się odczytać (`null`), pozostają cenami netto z oznaczeniem „netto”.
+  Gdy żadna podpowiedź w odpowiedzi nie pokazuje ceny brutto, stawka nie jest odczytywana, a pola nie ma.
 - Produkt z wariantami pokazuje najniższą cenę wariantu jako cenę **„od”**, a naliczona cena
   promocyjna niesie własną cenę kupującego jako cenę przekreśloną.
 - Przy włączonym ustawieniu cenników `pricing.show_list_price` wynik niesie `listPrice` obok niższej
@@ -419,8 +423,10 @@ formularz:
 Strona `/search` (`storefront/app/(catalog)/search/page.tsx`) ponownie eksportuje `CatalogPage` —
 lista, filtry, sortowanie, stronicowanie i stan pusty są identyczne jak w `/catalog`. Jedynym
 zachowaniem specyficznym dla wyszukiwania jest zapis frazy na potrzeby analityki bez czekania na
-wynik: gdy jest obecne `?q=`, strona czeka na `listProducts` (żeby `resultCount` miało sens), a
-następnie wywołuje `void recordPhrase(...)`, ZANIM przekaże sterowanie do `CatalogPage`.
+wynik: gdy jest obecne `?q=`, strona zapisuje frazę z liczbą produktów, które zwrócił jej własny
+odczyt listy, czyli najwyżej jedną stroną wyników. Nie zapisuje listy, której nie udało się wczytać, ani
+kolejnej strony wyników, ani wyników pod filtrem lub zakresem cen: pokazują tylko część tego, co
+znalazła fraza.
 
 ## Ponowne indeksowanie z wiersza poleceń
 

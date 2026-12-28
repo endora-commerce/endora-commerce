@@ -18,6 +18,8 @@ export interface CarriedFromOrganization {
   skippedLines: CartDroppedLine[];
   /** The closed basket was made from a quote, so none of its lines came along. */
   quoteLeftBehind: boolean;
+  /** The buyer's role in the new Organization does not hold `carts.create`, so none came along. */
+  creationNotAllowed: boolean;
 }
 
 /**
@@ -32,9 +34,9 @@ export async function previousOrganizationOf(
   if (!cartId) return null;
   const entry = await em.findOne(CartAuditEntry, { cartId, action: CARRIED_FROM_ORGANIZATION });
   if (!entry) return null;
-  const { carriedLineCount = 0, skippedLines = [], quoteLeftBehind = false } =
+  const { carriedLineCount = 0, skippedLines = [], quoteLeftBehind = false, creationNotAllowed = false } =
     entry.metadata as Partial<CarriedFromOrganization>;
-  if (carriedLineCount === 0 && skippedLines.length === 0 && !quoteLeftBehind) return null;
+  if (carriedLineCount === 0 && skippedLines.length === 0 && !quoteLeftBehind && !creationNotAllowed) return null;
   if ((await em.count(CartAuditEntry, { cartId, occurredAt: { $gt: entry.occurredAt } })) > 0) return null;
-  return { carriedLineCount, skippedLines, quoteLeftBehind };
+  return { carriedLineCount, skippedLines, quoteLeftBehind, creationNotAllowed };
 }

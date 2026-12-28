@@ -34,6 +34,15 @@ const item = (id: string, unitPrice: string, quantity: number, taxRate: string, 
   }) as never;
 
 describe('returnContextFrom', () => {
+  it.each([
+    ['credit_limit', 'deferred', true],
+    ['credit_limit', 'paid', false],
+    ['bank_transfer', 'pending', false],
+  ])('says whether an order bought by %s and %s is owed on a credit limit (issue #3377)', (kind, paymentStatus, owed) => {
+    const bought = { ...(order('per_rate', '1.00', '0.00') as object), paymentMethodSnapshot: { kind }, paymentStatus } as never;
+    expect(returnContextFrom(bought, []).owedOnCreditLimit).toBe(owed);
+  });
+
   it('reports a legacy order’s stored line totals and products total, not today’s method', () => {
     // Placed before 0.108.0: 29.50 at 23 % stored 36.28 (binary `toFixed`), 0.70 at 5 % stored 0.73,
     // and the tax was the sum of exact taxes rounded once, 6.82 — products paid 37.02.
@@ -71,6 +80,27 @@ describe('returnContextFrom', () => {
       [item('a', '50.00', 2, '0.2300', '123.00')],
     );
     expect([ctx.deliveryTotal, ctx.paymentSurcharge]).toEqual(['15.99', '2.50']);
+  });
+
+  it('leaves the VAT of the delivery and the surcharge out of what the products were charged (issue #904)', () => {
+    // 100.00 net and a 12.30 delivery at 23 %, 10.00 off: 125.30 charged, 113.00 of it for the products.
+    const base = order('per_rate', '100.00', '25.30', '10.00') as unknown as Record<string, unknown>;
+    const chargeLines = [{ kind: 'delivery', rate: '0.23', gross: '12.30', net: '10.00' }];
+    const ctx = returnContextFrom(
+      { ...base, vatMethod: 'per_rate_charges', deliveryTotal: '12.30', chargeLines } as never,
+      [item('a', '100.00', 1, '0.2300', '123.00')],
+    );
+    expect(ctx).toMatchObject({ vatMethod: 'per_rate', chargeLines, productsPaidTotal: '113.00', deliveryTotal: '12.30' });
+  });
+
+  it('reports what the discount took off each line, and 0.00 where the order did not record it (issue #3406)', () => {
+    const discounted = (id: string, discountAmount: string) => ({ ...(item(id, '10.00', 1, '0.2300', '12.30') as object), discountAmount }) as never;
+    const ctx = returnContextFrom(order('per_rate', '30.00', '4.60', '12.30'), [
+      discounted('free', '12.3000'),
+      discounted('paid', '0.0000'),
+      item('before', '10.00', 1, '0.2300', '12.30'),
+    ]);
+    expect(ctx.lines.map((l) => l.discountAmount)).toEqual(['12.30', '0.00', '0.00']);
   });
 
   it('reports 0.00 for an order with neither', () => {

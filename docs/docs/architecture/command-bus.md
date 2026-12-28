@@ -236,7 +236,9 @@ ctx.commandHooks([
 Bus writes one row into the platform's `command_outbox` table on the Command's own `em`,
 after the audit entry: `capture → run → hooks → audit entry → event → outbox rows → commit`.
 The rows commit with the write or not at all — a rolled-back Command leaves none — and a
-handler whose module is switched off gets no row. This is the difference from an event
+handler whose module is switched off gets no row. A Command that wrote nothing leaves none
+either: when the owner answered `skipAudit` and no hook noted a write, the `beforeCommit` hooks
+have run, but there is nothing to announce. This is the difference from an event
 subscriber, which runs best-effort in the request's process after the commit and is lost if
 that process dies first.
 

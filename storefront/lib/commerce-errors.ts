@@ -19,9 +19,14 @@ const COMMERCE_API_ERROR_KEYS = {
   CART_LINE_CAP_EXCEEDED: 'commerce.error.CART_LINE_CAP_EXCEEDED',
   CART_PRODUCT_QUOTE_ONLY: 'commerce.error.CART_PRODUCT_QUOTE_ONLY',
   CART_PRODUCT_UNPRICED: 'commerce.error.CART_PRODUCT_UNPRICED',
+  CART_PRODUCT_COMPOSITE: 'commerce.error.CART_PRODUCT_COMPOSITE',
   CART_QUANTITY_INVALID: 'commerce.error.CART_QUANTITY_INVALID',
   LINE_QUANTITY_EXCEEDED: 'commerce.error.LINE_QUANTITY_EXCEEDED',
   CART_PRICE_CHANGED: 'commerce.error.CART_PRICE_CHANGED',
+  // Issue #3526 — the cart changed while it was ordered from, was ordered from already, or is held by an order being placed.
+  'VERSION_CONFLICT.cart_changed': 'commerce.error.VERSION_CONFLICT.cart_changed',
+  'VERSION_CONFLICT.cart_ordered': 'commerce.error.VERSION_CONFLICT.cart_ordered',
+  'VERSION_CONFLICT.cart_busy': 'commerce.error.VERSION_CONFLICT.cart_busy',
   // Issue #3375 — the buyer was moved to another organization while the checkout was open.
   'VERSION_CONFLICT.cart_organization_changed': 'commerce.error.VERSION_CONFLICT.cart_organization_changed',
   CART_APPROVAL_NOT_REQUIRED: 'commerce.error.CART_APPROVAL_NOT_REQUIRED',
@@ -37,6 +42,8 @@ const COMMERCE_API_ERROR_KEYS = {
   'ORDER_CART_APPROVAL_REQUIRED.cart_approval_rejected': 'commerce.error.ORDER_CART_APPROVAL_REQUIRED.cart_approval_rejected',
   ORDER_DELIVERY_METHOD_UNAVAILABLE: 'commerce.error.ORDER_DELIVERY_METHOD_UNAVAILABLE',
   ORDER_CURRENCY_MISMATCH: 'commerce.error.ORDER_CURRENCY_MISMATCH',
+  'ORDER_CURRENCY_MISMATCH.payment_surcharge_currency_mismatch':
+    'commerce.error.ORDER_CURRENCY_MISMATCH.payment_surcharge_currency_mismatch',
   'ORDER_DELIVERY_METHOD_UNAVAILABLE.delivery_method_not_allowed_for_organization':
     'commerce.error.ORDER_DELIVERY_METHOD_UNAVAILABLE.delivery_method_not_allowed_for_organization',
   'ORDER_DELIVERY_METHOD_UNAVAILABLE.delivery_method_not_in_sales_channel':
@@ -137,6 +144,8 @@ export const QUICK_ORDER_ERRORS = defineUrlErrors({
     preview_unavailable: 'quickOrder.problem.preview_unavailable',
     import_failed: 'quickOrder.problem.import_failed',
     build_failed: 'quickOrder.problem.build_failed',
+    // Issue #943 — a cart build whose answer did not come back: the lines may already be in the cart.
+    build_unknown: 'quickOrder.problem.build_unknown',
   },
   // The page shows nothing for a code it does not know (`isCode`), so this is never read there.
   generic: 'build_failed',

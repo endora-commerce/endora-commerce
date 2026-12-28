@@ -17,14 +17,12 @@ import type {
   OrganizationPermissionPort,
   OrganizationRoleReadPort,
 } from '@endora-commerce/contracts';
-import type { EventBus } from '@endora-commerce/platform/events';
 import type { OrganizationModerationService } from './services/organization-moderation-service.js';
 import type { OrganizationRestrictionService } from './services/organization-restriction-service.js';
 import type { OrganizationEffectivePriceListsService } from './services/organization-effective-pricelists-service.js';
 import type { OrganizationTaxIdValidationService } from './services/organization-tax-id-validation-service.js';
 import {
   RegistrationService,
-  type OrganizationEventBus,
   type RegistrationJoinRequests,
   type RegistrationRegistryLookup,
 } from './services/registration-service.js';
@@ -60,6 +58,7 @@ import type { PasswordResetRequestProducer } from './workers/password-reset-requ
 import type { PasswordResetThrottleNotices } from './services/password-reset-throttle-notices.js';
 import type { EmailVerificationResendLimit } from './services/email-verification-resend-limit.js';
 import type { InvitationCreateLimit } from './services/invitation-create-limit.js';
+import type { MemberRemovedProducer } from './workers/member-removed-worker.js';
 
 /**
  * Composition root for the organizations + customer_accounts + addresses
@@ -122,7 +121,6 @@ export interface OrganizationsModuleOptions {
   /** The channel an operator's invitation is sent for: the company's own (issue #3206). */
   companyChannel: NonNullable<InvitationServiceDeps['companyChannel']>;
   emFactory: () => EntityManager;
-  eventBus: EventBus;
   requireCustomer: (req: FastifyRequest, reply: unknown) => Promise<void>;
   resolveCustomerContext: (req: FastifyRequest) => {
     customerAccountId: string;
@@ -182,6 +180,8 @@ export interface OrganizationsModuleOptions {
   invitationCreateLimit: Pick<InvitationCreateLimit, 'take'>;
   /** Issue #3174 — the request for a verification e-mail, and *Send again*'s budgets. */
   emailVerification: CustomerEmailVerificationPort;
+  /** Queues the e-mail to a removed member (issue #3115). */
+  memberRemoved: Pick<MemberRemovedProducer, 'enqueue'>;
   emailVerificationResendLimit: Pick<EmailVerificationResendLimit, 'admits'>;
   /** Required when `requireAdmin` is set — audit trail for admin org mutations. */
   auditLogService?: AuditPort;
@@ -304,7 +304,6 @@ export function organizationsModule(options: OrganizationsModuleOptions) {
     const registrationService = new RegistrationService({
       emFactory: options.emFactory,
       commandBus: options.commandBus,
-      events: options.eventBus as OrganizationEventBus,
       accounts: { read: options.customerAccountRead, commands: options.customerAccountCommands },
       buyerSelfServiceGrants: options.buyerSelfServiceGrants,
       ...(options.dictionaryValidator ? { dictionaryValidator: options.dictionaryValidator } : {}),
@@ -329,7 +328,6 @@ export function organizationsModule(options: OrganizationsModuleOptions) {
       commandBus: options.commandBus,
       mailer,
       acceptBaseUrlFor: storefrontOriginFor,
-      events: options.eventBus as OrganizationEventBus,
       templateEmail: orgTemplateEmail,
       ...(options.translate ? { translate: options.translate } : {}),
       companyChannel: options.companyChannel,
@@ -389,6 +387,7 @@ export function organizationsModule(options: OrganizationsModuleOptions) {
     await registerMembersRoutes(app, {
       invitationService,
       roleService,
+      memberRemoved: options.memberRemoved,
       customerAccountRead: options.customerAccountRead,
       organizationPermissions: options.organizationPermissions,
       organizationRoles: options.organizationRoles,
@@ -440,8 +439,8 @@ export function organizationsModule(options: OrganizationsModuleOptions) {
         commandBus: options.commandBus,
         auditLogService: options.auditLogService,
         emailVerification: options.emailVerification,
+        memberRemoved: options.memberRemoved,
         salesRepScope: options.salesRepScope,
-        eventBus: options.eventBus as OrganizationEventBus,
         addressService,
         ...(options.moderationService ? { moderationService: options.moderationService } : {}),
         ...(options.restrictionService ? { restrictionService: options.restrictionService } : {}),

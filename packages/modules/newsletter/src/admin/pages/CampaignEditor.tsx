@@ -38,6 +38,7 @@ import { ignoreLoadCompletion } from '@endora-commerce/page-builder-admin';
 import { newsletterVariables } from '../email-variables.js';
 import { newsletterClient } from '../api/newsletter-client.js';
 import { campaignTargetLabels } from '../lib/labels.js';
+import { StrayVariables } from '../components/StrayVariables.js';
 import { TagChoice } from '../components/TagChoice.js';
 
 const emptyData: Data = { root: { props: {} }, content: [] };
@@ -346,25 +347,37 @@ export function CampaignEditor(): React.ReactElement {
         title={isNew ? t('campaigns.new') : name || t('campaign.titleFallback')}
         back={{ label: t('campaign.back'), to: '/newsletter/campaigns' }}
         actions={
-          canWrite ? (
-            <>
-              <InlineStatus {...status.props} />
-              <UnsavedChangesHint dirty={dirty} />
-              {!isNew ? (
-                <Button asChild variant="outline">
-                  <Link to={`/newsletter/campaigns/${id}/stats`}>{t('campaign.action.stats')}</Link>
+          <>
+            {canWrite ? (
+              <>
+                <InlineStatus {...status.props} />
+                <UnsavedChangesHint dirty={dirty} />
+              </>
+            ) : null}
+            {/* Statistics are a read (`newsletter:read`), offered to a reader too (issue #3238). */}
+            {!isNew ? (
+              <Button asChild variant="outline">
+                <Link to={`/newsletter/campaigns/${id}/stats`}>{t('campaign.action.stats')}</Link>
+              </Button>
+            ) : null}
+            {canWrite ? (
+              <>
+                <Button variant="outline" onClick={() => void save()}>
+                  {tc('common.action.save')}
                 </Button>
-              ) : null}
-              <Button variant="outline" onClick={() => void save()}>
-                {tc('common.action.save')}
-              </Button>
-              <Button onClick={() => void requestSend()} disabled={sending}>
-                {t('campaign.action.send')}
-              </Button>
-            </>
-          ) : null
+                <Button onClick={() => void requestSend()} disabled={sending}>
+                  {t('campaign.action.send')}
+                </Button>
+              </>
+            ) : null}
+          </>
         }
       />
+      {canWrite ? null : (
+        <Alert>
+          <AlertDescription>{t('common.readOnly')}</AlertDescription>
+        </Alert>
+      )}
       {error ? (
         <Alert variant="destructive">
           <AlertDescription>{error}</AlertDescription>
@@ -381,6 +394,7 @@ export function CampaignEditor(): React.ReactElement {
           </AlertDescription>
         </Alert>
       ) : null}
+      {canWrite && (campaign === null || SENDABLE.has(campaign.status)) ? <StrayVariables content={[subject, content]} /> : null}
       {/*
         Settings first, then the content (#1462, #1533 — Serial Position): what
         the campaign is, in which language, under which subject and to whom are
@@ -489,6 +503,8 @@ export function CampaignEditor(): React.ReactElement {
             onChange={setContent}
             builderContext="newsletter"
             previewLanguage={language}
+            // Issue #3238 — a reader's canvas reports nothing, so the campaign is never changed.
+            readOnly={!canWrite}
             {...(canWrite
               ? {
                   onSaveAsTemplate: async (meta: { name: string; code: string }, canvasData: Data) => {

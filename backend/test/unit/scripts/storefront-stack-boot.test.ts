@@ -34,4 +34,9 @@ describe('storefront stack boot', () => {
     expect(stack).toHaveLength(1);
     expect(stack[0]).toBe(image);
   });
+
+  it('gives the backend the address of the storefront it starts, so that the channel advertises a sitemap (issue #3429)', () => {
+    const boot = /^storefront_stack_boot_backend\(\) \{$([\s\S]*?)^\}$/m.exec(read('scripts/lib/storefront-stack.sh'));
+    expect(boot?.[1]).toContain("STOREFRONT_BASE_URL='$STOREFRONT_URL'");
+  });
 });

@@ -8,7 +8,7 @@ import type {
   SalesRepAssignmentPort,
   SettingsAdminPort,
 } from '@endora-commerce/contracts';
-import { SalesChannel } from '@endora-commerce/platform/kernel';
+import { SalesChannel, type PlatformLogger } from '@endora-commerce/platform/kernel';
 import { PriceListService } from './services/price-list-service.js';
 import { PricingService } from './services/pricing-service.js';
 import type { CachedBookLine, ChannelBridgeSubquery, ViewerModeKey } from './services/book-pricing.js';
@@ -18,6 +18,8 @@ import { PriceBookService } from './services/price-book-service.js';
 import { PriceBookReads } from './services/price-book-reads.js';
 import { PriceBookHistory } from './services/price-book-history.js';
 import { readShowListPrice, registerPriceBookRoutes } from './routes.price-books.js';
+import { registerPriceBookListViewRoutes } from './routes.list-views.js';
+import { PriceBookListViewService } from './services/price-book-list-view-service.js';
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import type { PriceListTargetReads } from './services/price-list-service.js';
 import type { PricingServiceContract } from './services/pricing-service.interface.js';
@@ -96,6 +98,8 @@ export interface PriceListsAuditContext {
 export interface PriceListsModuleOptions {
   emFactory: () => EntityManager;
   requireAdmin: RequireAdminFactory;
+  /** Issue #408 — records a change to another administrator's saved view of the price-book list. */
+  log?: Pick<PlatformLogger, 'info'>;
   /**
    * Set to `false` to skip the in-process status sweeper (tests drive
    * the worker directly via `internal/sweep`; production keeps it on).
@@ -373,6 +377,10 @@ export function priceListsModule(options: PriceListsModuleOptions): {
         ...(options.settingsAdmin ? { settingsAdmin: options.settingsAdmin } : {}),
         ...(options.commandBus ? { commandBus: options.commandBus } : {}),
         ...(options.resolveAdminAuditContext ? { resolveAdminAuditContext: options.resolveAdminAuditContext } : {}),
+      });
+      await registerPriceBookListViewRoutes(app, {
+        listViewService: new PriceBookListViewService(options.emFactory, options.log),
+        requireAdmin: options.requireAdmin,
       });
       await registerStorefrontPricingRoutes(app, {
         priceListService,

@@ -186,8 +186,9 @@ function rig(
     flush: async () => {
       writes.flushes += 1;
     },
-    // The one raw statement the service runs: opening a basket (issue #3097).
+    // Opening a basket (issue #3097), and `lockCart`'s `lock_timeout`.
     execute: async (statement: string, params: unknown[]) => {
+      if (statement.includes('lock_timeout')) return [];
       if (!statement.includes('insert into "carts"')) throw new Error(`unexpected statement: ${statement}`);
       const [id, customerAccountId, organizationId, anonymousCartToken, salesChannelId] = params;
       writes.created += 1;
@@ -494,6 +495,77 @@ describe('addItems — resolution first (F1, FR-035)', () => {
         },
       },
     ]);
+  });
+});
+
+// ── a cart closed while the batch is written ────────────────────────────────
+
+describe('addItems — a cart closed before a line is written', () => {
+  /** The order of the cart closes it, which empties it, while the first line of `closesAt` is priced. */
+  function closingRig(closesAt: string): Rig {
+    let closed = false;
+    const r: Rig = rig({
+      carts: [existingCart()],
+      items: [{ id: 'held', cartId: 'cart-1', productId: C, variantId: null, packagingUnitId: null, quantity: 5 }],
+      resolveLinePrice: async ({ product: p }) => {
+        if (p.id === closesAt && !closed) {
+          closed = true;
+          r.carts[0]!['status'] = 'completed';
+          r.items.splice(0, r.items.length, ...r.items.filter((i) => i['cartId'] !== 'cart-1'));
+        }
+        return { amount: '10.00', currency: 'PLN', priceListId: 'pl-1', isSale: false, bracketStartQuantity: 1, displayMode: 'gross_only' };
+      },
+    });
+    return r;
+  }
+
+  it('the rest of the batch goes into the next cart', async () => {
+    const r = closingRig(A);
+    const result = await r.service.addItems(
+      ACTOR,
+      [
+        { productId: B, quantity: 1 },
+        { productId: A, variantId: RED, quantity: 10 },
+      ],
+      { onLineError: 'throw' },
+    );
+    expect(result.outcomes.map((o) => o.status)).toEqual(['added', 'added']);
+    expect(r.carts).toHaveLength(2);
+    const next = r.carts[1]!.id;
+    expect(result.cart.id).toBe(next);
+    expect(r.items.map((i) => [i['cartId'], i['productId']])).toEqual([[next, A]]);
+  });
+
+  it('the rest is judged against the minimums with the next cart', async () => {
+    const r = closingRig(C);
+    // 5 held + 5 reach the minimum of 10 in the first cart; 5 alone do not in the next.
+    const result = await r.service.addItems(ACTOR, [{ productId: C, quantity: 5 }], { onLineError: 'report' });
+    expect(result.outcomes).toMatchObject([{ index: 0, status: 'below_minimum', minimum: 10 }]);
+    expect(r.items).toHaveLength(0);
+  });
+
+  it("'throw' reports a line below a minimum there once a line was written", async () => {
+    const r = closingRig(C);
+    const result = await r.service.addItems(
+      ACTOR,
+      [
+        { productId: B, quantity: 1 },
+        { productId: C, quantity: 5 },
+      ],
+      { onLineError: 'throw', onBelowMinimum: 'throw' },
+    );
+    expect(result.outcomes).toMatchObject([
+      { index: 0, status: 'added' },
+      { index: 1, status: 'below_minimum', minimum: 10 },
+    ]);
+  });
+
+  it("'throw' still refuses the batch there while nothing was written", async () => {
+    const r = closingRig(C);
+    await expect(
+      r.service.addItems(ACTOR, [{ productId: C, quantity: 5 }], { onLineError: 'throw', onBelowMinimum: 'throw' }),
+    ).rejects.toMatchObject({ statusCode: 422, code: ERROR_CODES.PRODUCT_BELOW_MINIMUM_QUANTITY });
+    expect(r.items).toHaveLength(0);
   });
 });
 

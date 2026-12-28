@@ -104,6 +104,7 @@ const BUNDLE = {
     ]).newsletter,
     'campaign.send.message.other': '{subject} → {count} ({audience})',
     'campaign.send.confirm.other': 'Send to {count} subscribers',
+    'email.strayVariables': 'as they stand: {list}',
   },
   ...passthroughBundle('core', ['common.action.cancel', 'common.confirm.title']),
 };
@@ -182,5 +183,21 @@ describe('CampaignEditor — a send whose messages failed (#1394)', () => {
     const t = (key: string): string => `t:${key}`;
     expect(campaignStatusLabels.label(t, 'failed')).toBe('t:campaign.status.failed');
     expect(campaignStatusLabels.label(t, 'partially_failed')).toBe('t:campaign.status.partially_failed');
+  });
+});
+
+describe('CampaignEditor — a variable written without var (#3179)', () => {
+  const content = { root: { props: {} }, content: [{ type: 'transactional_emails.EmailText', props: { id: 't', text: 'Hi {{subscriber.email}}' } }] };
+
+  it('names it before the campaign is sent', async () => {
+    getCampaign.mockResolvedValue(detail({ subject: 'Winter prices', content: { ...content, root: { props: { title: '{{channel.id}}' } } } }));
+    await renderEditor();
+    expect(await screen.findByText('as they stand: {{channel.id}}, {{subscriber.email}}')).toBeTruthy();
+  });
+
+  it('says nothing of a campaign that is sent', async () => {
+    getCampaign.mockResolvedValue(detail({ status: 'sent', content }));
+    await renderEditor();
+    expect(screen.queryByText(/as they stand/)).toBeNull();
   });
 });

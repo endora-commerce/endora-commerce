@@ -86,16 +86,17 @@ zamiast być wyłączane jako przypadek szczególny.
   transakcyjny `customer_password_reset_by_admin`, który sklep edytuje w ekranie **Maile
   transakcyjne** jak każdy inny; powstaje dla kanału sprzedaży, w którym zarejestrowała się
   organizacja klienta, jeśli nadal jest z nim połączona, w przeciwnym razie dla jedynego
-  aktywnego kanału, z którym jest połączona, a gdy nie ma żadnego lub ma kilka, dla domyślnego. Jest wysyłana w domyślnym języku tego kanału, a link
-  otwiera stronę resetu w sklepie tego kanału (ustawienie **Adres sklepu**, a bez niego
+  aktywnego kanału, z którym jest połączona, a gdy nie ma żadnego lub ma kilka, dla domyślnego. Jest
+  wysyłana w języku wiadomości e-mail klienta, o ile ten kanał go oferuje, a w przeciwnym razie w
+  domyślnym języku kanału, a link otwiera stronę resetu w tym samym języku w sklepie tego kanału (ustawienie **Adres sklepu**, a bez niego
   `STOREFRONT_BASE_URL`). Nie można jej wyłączyć, bo to dzięki niej klient
   odzyskuje dostęp do konta.
 - Walidacja NIP/VAT (VIES, port Białej listy).
 - Przypisanie do organizacji i odłączenie od organizacji, które przenosi klienta do jego własnej
   organizacji osobistej, zamiast zostawiać go bez organizacji. Bezpośrednie przypisanie grupy
   klientów (zastępuje grupę organizacji przy wyznaczaniu cen i promocji).
-- Zamówienia, zapytania ofertowe i koszyki (bieżące i porzucone), tylko do odczytu, na karcie
-  **Aktywność** ekranu klienta.
+- Zamówienia, zapytania ofertowe, koszyki (bieżące i porzucone) i zgody na e-maile, tylko do odczytu,
+  na karcie **Aktywność** ekranu klienta.
 - Widok „klienci online” oparty na ostatniej aktywności sesji.
 
 **Jeden przycisk Zapisz na ekranie klienta.** Ekran klienta (`/customers/:id`) ma jeden przycisk
@@ -120,10 +121,20 @@ zmiany”.
 Zapisz widzi operator z `customers:manage` albo taki, który może zmienić któryś z paneli.
 
 **Dwie zakładki.** Ekran to jedna karta z dwiema zakładkami. **Profil** zawiera informacje o koncie z
-polami **Organizacja** i **Grupa klientów**, adresy, panele dodawane przez inne moduły i pola
-niestandardowe; **Aktywność** zawiera zamówienia, zapytania ofertowe i koszyki. Link może otworzyć
+polami **Organizacja** i **Grupa klientów**, adresy (tutaj tylko do odczytu, z linkiem do
+organizacji, w której się je edytuje), panele dodawane przez inne moduły i pola
+niestandardowe; **Aktywność** zawiera zamówienia, zapytania ofertowe, koszyki i zgody
+na e-maile. Link może otworzyć
 od razu Aktywność (`/customers/:id?tab=activity`). Gdy coś na Profilu czeka na zapis, zakładka to
 pokazuje, a przejście do Aktywności zachowuje zmianę.
+
+**Zgody na e-maile**, w *Aktywności*, to lista wszystkich zgód klienta na e-maile, także wycofanych, bo są
+dowodem: kiedy zgoda została udzielona, przy składaniu zamówienia czy na koncie, dla którego sklepu
+i w jakim języku, nadawca, dokładna treść, kiedy i jak została wycofana oraz kiedy wyszedł ostatni e-mail na jej
+podstawie. Lista jest tylko do odczytu. Aby wycofać zgodę za klienta, zaloguj się jako klient i otwórz
+*Zgody na e-maile* na jego koncie; nikt nie może udzielić zgody za niego. Zgoda, o którą prosi wyłączony moduł,
+ma w nagłówku swój kod. *Niewycofana* nie znaczy, że e-maile teraz wychodzą: ustają, gdy pełna nazwa nadawcy
+jest inna niż pokazana. Zgody na newsletter są w module *Newsletter*.
 
 Dla autorów modułów: inne moduły mogą dodawać karty do tego ekranu, między **Profilem** a
 **Aktywnością**, przez strefę zakładek rekordu `customer.detail.tabs`, która przekazuje wkładowi
@@ -291,6 +302,7 @@ Trasy administracyjne są chronione przez `customers:read` (odczyt), `customers:
 | `POST /api/v1/admin/customers/:id/addresses` | administrator | Wycofane: `410 CUSTOMER_ADDRESS_BOOK_RETIRED` |
 | `POST /api/v1/admin/customers/:id/vat-validate` | administrator | Walidacja numeru NIP/VAT |
 | `GET /api/v1/admin/customers/:id/orders` · `/quote-requests` · `/carts` | administrator | Panele historii tylko do odczytu |
+| `GET /api/v1/admin/customers/:id/communication-consents` | administrator | Tylko do odczytu: zgody klienta na e-maile, także wycofane (`customers:read`) |
 | `GET /api/v1/admin/customers/online` | administrator | Klienci obecnie online |
 
 ## Ustawienia

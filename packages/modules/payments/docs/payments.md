@@ -106,6 +106,21 @@ It is switched off on **Transactional emails** in the admin, in the row
 **Payment status changed**. A deployment that contributes its own
 `paymentEmailSender` sends the e-mail itself; the platform then does not.
 
+**Copies for the shop.** The setting **Payment e-mail recipients** (`payments.status_email_recipients`,
+for all sales channels or for one) lists up to 10 addresses that get a copy of every payment e-mail;
+a channel's own list replaces the general one. It is empty until you fill it.
+
+- Each address gets its own message, in the language of the customer's. An entry that is not an
+  address is skipped and logged, and a copy that fails stops no other.
+- The copies go out also when the customer has no e-mail address. Nobody gets one while the e-mail is
+  switched off or when the order's payment status differs.
+- These people see the customer's data that the e-mail holds. Keep links that work without signing in
+  out of its template: the copy has the same content. The template that comes with the platform holds
+  none. A `paymentEmailSender` of your own is called for the copies too, with `meta.copy` set to
+  `true`; leave such links out of them.
+- The addresses for order confirmations — `orders.confirmation_recipients` and an organization's
+  own list — get confirmations only, never this e-mail.
+
 ## When the settled amount differs from what was owed
 
 A settlement is applied only when its amount and currency match what the payment
@@ -167,9 +182,40 @@ order's paid payment is locked and the key is looked up in the refund records
   refund.
 - **A key already used for another amount** is refused with
   `422 PAYMENT_REFUND_AMOUNT_CHANGED`; `recorded` is the amount asked for first.
-- **A key still pending** — the gateway call ended without an answer — is sent
-  to the gateway again with the same key, so a gateway module recognises it.
-- **A key whose refund failed** is capped again like a new one.
+- **A key still pending** — the gateway call ended without an answer, or with a
+  failure nothing confirms — is sent to the gateway again with the same key, so
+  a gateway module recognises it. Unless the provider has reported the refund
+  since: its webhook raises the payment's refunded amount. When that holds the
+  whole refund, nothing was reported before it and the payment has no other
+  recorded refund, the key counts as refunded and the gateway is not asked. In
+  every other case the amount may be another refund's, whose report came late or
+  twice, and an operator who checked with the provider states what became of it.
+- **A key whose refund is confirmed as not made** is capped again like a new one.
+
+A gateway module answers `failed` only when the gateway definitely refused the
+refund before any money moved, and then sets `nothingMoved: true`. For anything
+it does not know — a timeout, a lost connection, an error after the gateway
+accepted the refund — it throws. A `failed` without `nothingMoved` is kept
+pending, because it may hide a refund that was made. So is any `failed` answer
+to a repeated request: the gateway may refuse it exactly because the first one
+went through. A failure stored by an earlier version is read as pending too.
+Such a refund ends when the gateway confirms it, when the provider reports it,
+or when an operator who checked with the provider states on the return what
+became of it: that it was made, with the provider's reference and the date
+(`paymentRefundPort.stateMade`, audited as `payment.refund_stated_made`), or that
+it was not (`stateNotMade`, `payment.refund_stated_not_made`). The second is not
+taken while the provider has reported a refund that may be this one.
+
+An operator who finishes a return without its corrective invoice can state that they paid
+the refund by hand (`paymentRefundPort.statePaidByHand`, `payment.refund_stated_paid_by_hand`).
+A gateway refund that was waiting to be paid by hand, was never recorded or was not made then
+counts as issued: nobody pays it again, and it lowers what the payment can still refund. It is
+not taken while a gateway may have made the refund.
+
+None of this needs the gateway's module. While it is switched off or uninstalled,
+a refund already made is still answered from its record. A pending one of an
+uninstalled gateway stays pending, and is not put on the platform's books, where
+it could be paid by hand a second time.
 
 The gateway is called after the payment is released, and its answer is stored
 on the key's record. The record's claim and its outcome are written in the
@@ -177,7 +223,9 @@ audit log as `payment.refund_claim` and `payment.refund_record`, with the
 record's id, the key and the state, and no amount.
 
 A gateway order with no paid payment row has nothing to cap against: its
-refund is sent to the gateway as before, and nothing is recorded.
+refund is sent to the gateway without the cap. It is recorded all the same, so
+a retry with the same key is recognised, and it counts against the payment once
+the order has a paid one.
 
 ## Events emitted
 

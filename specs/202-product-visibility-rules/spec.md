@@ -586,6 +586,8 @@ owner answered them on 2026-12-04.
   checked when they were added (FR-041, FR-042). The FR-088 documentation carries this row; the threat model
   records it (TM-20). Caller rules for `orderCommandPort.place` and `cartWritePort`, on the pattern
   of FR-095, are a follow-up outside this spec. → FR-088, *Edge Cases*, *Out of Scope*.
+  *Superseded in part 2026-12-27 (issue #2389)*: `place` now refuses an administrator without an
+  impersonation with `403 FORBIDDEN`; `cartWritePort` declares its caller's duty and refuses nobody.
 - **D19** (item 6) — The admin quick order on behalf (the "Quick order on behalf" screen,
   `POST /api/v1/admin/quick-order/import` and `/build`) is an administrator entry that FR-037,
   FR-039 and FR-041 did not name. Must it apply the same line checks? → **A: yes, in this spec, as
@@ -1588,8 +1590,9 @@ repeat as an unrestricted user and with the feature off.
 - **Quick order on behalf with a hidden line** (D19): a build with any line outside the user's
   category is refused as a whole, before anything is written; the user rebuilds without the refused
   lines. An import never tells a hidden SKU from an unknown one (FR-104).
-- **In-process order placement** (D18, accepted): `orderCommandPort.place` is judged by who acts,
-  and its caller is the gate. It places only what a basket holds, and every administrator entry that chooses a basket's lines
+- **In-process order placement** (D18, amended by issue #2389): `orderCommandPort.place` is judged by
+  who acts, and refuses an administrator without an impersonation. It places only what a basket
+  holds, and every administrator entry that chooses a basket's lines
   is checked (FR-037, FR-039, FR-104). Documented under FR-088.
 - **Feature off**: see FR-073.
 
@@ -2039,8 +2042,8 @@ repeat as an unrestricted user and with the feature off.
   (`orderCommandPort.place`) as **judged by who acts; the caller is the gate**: a customer acts as
   the buyer, an administrator impersonating a customer as that customer (FR-097), an API key, a
   worker or the system with the system scope (FR-096), and an administrator without an impersonation
-  is not checked by this feature, accepted because no shipped admin route places through the port
-  and every administrator entry that chooses a basket's lines is checked (D18). It MUST also list
+  is refused by the port itself (D18 as amended by issue #2389); and the basket write port
+  (`cartWritePort`), whose caller owes an administrator's line check. It MUST also list
   (2026-12-09, D27; extended 2026-12-11, owner): product feed create, token rotate, file download,
   duplicate and delivery target update as **refused** for a restricted user, in the surface table
   and in the table of refusals for a restricted administrator with their routes, codes and messages
@@ -2589,6 +2592,7 @@ Nothing here is a refusal: no `403` is added, and no route's permission changes.
   separately (D6). This spec only refuses the start of an impersonation to restricted users
   (FR-099).
 - Caller rules for the in-process order placement port (`orderCommandPort.place`) and the basket
-  write port (`cartWritePort`) on the pattern of FR-095: a follow-up outside this spec (D18). This
+  write port (`cartWritePort`) on the pattern of FR-095: a follow-up outside this spec (D18), built
+  by issue #2389. This
   spec documents the port's treatment (FR-088) and checks every administrator entry that chooses a
   basket's lines (FR-037, FR-039, FR-104).

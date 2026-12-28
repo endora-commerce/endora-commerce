@@ -15,7 +15,6 @@ import {
   type CartPlacementApplyPort,
   type CreditLimitPort,
   type InventoryReservationApplyPort,
-  type InvoicePlacementApplyPort,
   type PaymentPlacementApplyPort,
   type PromotionUsageFinalizer,
 } from './services/order-service.js';
@@ -65,6 +64,7 @@ import type {
   RelatedPayerPolicyPort,
   PaymentAdapterRegistryPort,
   PaymentMethodReadPort,
+  ProductDisplayModePort,
   QuoteRequestReadPort,
   PromotionApplyPort,
   RfqCustomerPort,
@@ -205,6 +205,7 @@ export interface OrdersModuleOptions {
   catalogProductAvailability: Pick<
     CatalogProductAvailabilityPort,
     'filterAvailable' | 'effectiveOrderRules' | 'effectiveTexts'
+    | 'effectivePackagingUnitNames'
   >;
   customerAccountRead: CustomerAccountReadPort;
   /**
@@ -243,12 +244,6 @@ export interface OrdersModuleOptions {
    */
   invoiceRead: () => InvoiceReadPort | null;
   invoicePdf: () => InvoicePdfPort | null;
-  /**
-   * The proforma placement opens (feature 080, T048). An accessor for the same
-   * reason the two above are: the module is switchable, this one is not, and
-   * with invoicing off placement opens no document and changes nothing else.
-   */
-  invoicePlacementApply: () => InvoicePlacementApplyPort | null;
   /** `invoices`' transfer details for the confirmation e-mail; `null` while that module is off. */
   orderTransferDetails: () => OrderTransferDetailsPort | null;
   /**
@@ -399,6 +394,8 @@ export interface OrdersModuleOptions {
    * built-in English or Polish.
    */
   translateCore?: OrdersTranslate;
+  /** `price_lists`' display mode, by which the order e-mail shows net or gross rows (issue #904). Absent, net. */
+  displayModes?: ProductDisplayModePort;
   /**
    * Feature 027 §R5 — Redis client used by the cart-pricing-recompute
    * cache. When provided alongside `pricingService`, every full-cart
@@ -553,6 +550,7 @@ export function commerceModule(options: OrdersModuleOptions) {
         ...(options.log ? { log: options.log } : {}),
         ...(options.translate ? { translate: options.translate } : {}),
         ...(options.translateCore ? { translateCore: options.translateCore } : {}),
+        ...(options.displayModes ? { displayModes: options.displayModes } : {}),
         neighbours: {
           organizationDetails: options.organizationDetails,
           organizationRestriction: options.organizationRestriction,
@@ -566,7 +564,6 @@ export function commerceModule(options: OrdersModuleOptions) {
           inventory: options.inventory,
           cartPlacementApply: options.cartPlacementApply,
           cartRead: options.cartRead,
-          invoicePlacementApply: options.invoicePlacementApply,
           orderTransferDetails: options.orderTransferDetails,
           quoteRequestRead: options.quoteRequestRead,
           customFieldCarry: options.customFieldCarry,

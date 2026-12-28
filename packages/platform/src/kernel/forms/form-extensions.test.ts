@@ -184,12 +184,12 @@ describe('computeFormExtensions (193 T070, form-extensions-screen.md §2)', () =
 
 describe('FormRegistry.formExtensions (193 T070, form-extensions-screen.md §1)', () => {
   it('answers { forms: [] } before the seal', () => {
-    expect(new FormRegistry().formExtensions()).toEqual({ forms: [] });
+    expect(new FormRegistry({ permissionChecker: () => undefined }).formExtensions()).toEqual({ forms: [] });
   });
 
   it('reads presence live: flipping it between two calls changes moduleEnabled with no rebuild', () => {
     const present = new Set(Object.keys(ORIGINS));
-    const registry = new FormRegistry({ isPresent: (id) => present.has(id) });
+    const registry = new FormRegistry({ permissionChecker: () => undefined, isPresent: (id) => present.has(id) });
     registry.registerFieldSets('widgets', [{ set: WIDGET, writers: [WRITER] }]);
     const { writers: _writers, formats: _formats, ...declarations } = input();
     registry.seal(declarations);

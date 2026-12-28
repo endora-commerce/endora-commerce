@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { Migration20261124T131435QuoteRequestsQuoteRequestSharing } from '@endora-commerce/mod-quote-requests/migrations';
+import { deleteEventsOlderCheckRefuses } from '../../helpers/quote-request-event-types.js';
 import { setupTestDb, type TestDb } from '../../helpers/test-db.js';
 
 /**
@@ -21,6 +22,7 @@ describe('quote request sharing columns (migration)', () => {
   });
   beforeEach(async () => {
     em = await db.beginTx();
+    await deleteEventsOlderCheckRefuses(em, new Migration20261124T131435QuoteRequestsQuoteRequestSharing(em.getDriver(), em.config));
   });
   afterEach(async () => db.rollbackTx());
   afterAll(async () => db.close());
@@ -43,11 +45,6 @@ describe('quote request sharing columns (migration)', () => {
   }
 
   it('a row written before the migration reads shared, with no share facts', async () => {
-    // `specs/199-quote-request-parties/` — this `down()` restores the event-type check of
-    // before 192, which knows no `parties-*` type. Another file of the run may have written one
-    // (`change-parties.test.ts`); the later migration that allows them is not reverted here, so
-    // its rows go first, inside this rolled-back transaction.
-    await em.execute(`delete from "quote_request_events" where "event_type" in ('parties-changed', 'parties-filled')`);
     await run('down');
     const legacyOperatorQuote = await insertQuote('Created from admin');
     const customerQuote = await insertQuote('Pending');

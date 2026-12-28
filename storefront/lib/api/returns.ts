@@ -69,6 +69,8 @@ export interface ReturnCaseDetail extends ReturnCaseSummary {
   freeReturnEligible: boolean;
   items: ReturnCaseItem[];
   comments: ReturnCaseComment[];
+  /** Issue #3395 — on a settled case that lowered a debt on a credit limit; the rest was paid out or credited. */
+  creditDebt?: { lowered: number; rest: number; restOutstanding?: true };
   /**
    * Issue #876 — what the case refunds of the order's delivery and payment surcharge: a
    * consumer's withdrawal from the whole order refunds both. Absent from an older backend.
@@ -132,7 +134,7 @@ export async function createReturnCase(
   sessionCookie: string,
   input: CreateReturnCaseInput,
   ctx?: RequestContext,
-): Promise<ReturnCaseDetail> {
+): Promise<ReturnCaseDetail & { alreadyFiled: boolean }> {
   const result = await apiMutate<ReturnCaseDetail>({
     method: 'POST',
     path: '/api/v1/returns',
@@ -140,7 +142,8 @@ export async function createReturnCase(
     sessionCookie,
     ...(ctx ? { ctx } : {}),
   });
-  return result.data!;
+  // `200`, not `201`: the submission key names a case filed before (issue #3547).
+  return { ...result.data!, alreadyFiled: result.status === 200 };
 }
 
 /** `GET /api/v1/returns/form-config` — what the form needs for the request's channel (180 §C1). */

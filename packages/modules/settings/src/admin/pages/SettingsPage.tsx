@@ -14,7 +14,7 @@ import type {
   SettingDto,
   SettingGroupDto,
 } from '@endora-commerce/contracts';
-import { apiClient, ApiError, cn, normalize, useAdminName, useModulePresenceRefresh } from '@endora-commerce/admin-kit/lib';
+import { apiClient, ApiError, cn, normalize, useAdminName, useAuth, useModulePresenceRefresh } from '@endora-commerce/admin-kit/lib';
 import { Alert, AlertDescription, Button, Card, CardContent, CardHeader, CardTitle, Input, Label, PageHeader, Select } from '@endora-commerce/admin-kit/ui';
 import { settingsClient } from '../api/settings-client.js';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
@@ -67,6 +67,11 @@ export function SettingsPage(): ReactNode {
   const adminName = useAdminName();
   const { confirm, confirmDialog } = useConfirmDialog();
   const labels = useSettingLabels();
+  // Issue #3238 — saving and resetting take `settings:write` (and, where a
+  // setting declares one, the owning module's code). Without it every row is
+  // locked and the screen says so once, so nothing is staged and nothing is
+  // offered that the server would refuse.
+  const canWrite = useAuth().hasPermission('settings:write');
   const [groups, setGroups] = useState<SettingGroupDto[]>([]);
   const [allChannels, setAllChannels] = useState<SalesChannelSummary[]>([]);
   const [loading, setLoading] = useState(true);
@@ -475,6 +480,11 @@ export function SettingsPage(): ReactNode {
     <>
       <PageHeader title={t('page.title')} />
       <SettingsSectionTabs className="mb-4" />
+      {canWrite ? null : (
+        <Alert id={READ_ONLY_NOTICE_ID} className="mb-4">
+          <AlertDescription>{t('page.readOnly')}</AlertDescription>
+        </Alert>
+      )}
       {error && (
         <Alert variant="destructive" className="mb-4">
           <AlertDescription>{error}</AlertDescription>
@@ -611,6 +621,17 @@ export function SettingsPage(): ReactNode {
                         {group.settings.map((s) => {
                           const draft = drafts[s.code] ?? baselineDraft(s, channelContext);
                           const conflict = conflicts[s.code];
+                          // A switched-off module's row is described by the
+                          // group's sentence; a row locked for want of
+                          // `settings:write` by the page's notice.
+                          const rowReasonId =
+                            readOnlyReasonId !== undefined &&
+                            s.editable === false &&
+                            s.missingWritePermission === undefined
+                              ? readOnlyReasonId
+                              : canWrite
+                                ? undefined
+                                : READ_ONLY_NOTICE_ID;
                           return (
                             <div key={s.code} className="space-y-2">
                               {conflict && (
@@ -639,10 +660,10 @@ export function SettingsPage(): ReactNode {
                                   channelContext={channelContext}
                                   isCopied={copiedCode === s.code}
                                   resetting={resettingCode === s.code}
-                                  readOnly={s.editable === false}
-                                  {...(readOnlyReasonId !== undefined && s.missingWritePermission === undefined
-                                    ? { readOnlyReasonId }
-                                    : {})}
+                                  readOnly={s.editable === false || !canWrite}
+                                  // Only a switched-off module's row is faded.
+                                  dimmed={s.editable === false && s.missingWritePermission === undefined}
+                                  {...(rowReasonId !== undefined ? { readOnlyReasonId: rowReasonId } : {})}
                                   onChange={(patch) => patchDraft(s.code, patch)}
                                   onCopyCode={() => void onCopyCode(s.code)}
                                   onReset={() => void resetSetting(s.code)}
@@ -695,6 +716,9 @@ export function SettingsPage(): ReactNode {
     </>
   );
 }
+
+/** The page's read-only notice, which describes every row it locks (issue #3238). */
+const READ_ONLY_NOTICE_ID = 'settings-read-only-notice';
 
 /**
  * Feature 073 — can the generic batch save touch this row?

@@ -23,8 +23,8 @@
  * BullMQ already owns that code path.
  *
  * So the split is: **the contract validates the grammar and renders the
- * sentence**; **BullMQ computes when it fires**, and `nextRunAt` is read back
- * from `queue.getJobSchedulers()` (research §R5, §R5.5).
+ * sentence**; **BullMQ computes when it fires**, for the queue and for the next
+ * run an operator sees (`queues/cron-repeat-strategy.ts`).
  */
 
 export {

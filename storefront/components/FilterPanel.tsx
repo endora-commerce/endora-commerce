@@ -6,7 +6,8 @@ import { formatCount } from '../lib/orderMinimum';
 import { LocalizedLink } from '../lib/i18n/localized-link';
 
 export interface FilterPanelProps {
-  filters: FilterDefinition[];
+  /** `null`: the backend could not count them in time. The panel says so and keeps the selection. */
+  filters: FilterDefinition[] | null;
   selected: Record<string, string[]>;
   baseQuery: Record<string, string>;
   basePath: string;
@@ -24,11 +25,8 @@ export interface FilterPanelProps {
    * which it cannot see.
    */
   priceRange?: boolean;
-  /**
-   * The cards show gross prices while the bounds compare net ones: the heading says so. The server's
-   * answer (`capabilities.priceDisplayMode`), which a page with no products carries too.
-   */
-  netPrice?: boolean;
+  /** Which prices the bounds compare, for the heading to say ({@link priceFieldBasis}); plain "Price" without one. */
+  priceBasis?: 'net' | 'gross' | undefined;
   /** The bounds currently applied, so the inputs round-trip through the URL. */
   selectedPriceRange?: { min?: number | undefined; max?: number | undefined };
   /**
@@ -40,6 +38,12 @@ export interface FilterPanelProps {
   /** Where the form submits to; the page itself when absent. */
   formAction?: string;
 }
+
+const PRICE_HEADINGS = {
+  net: 'catalog.price.headingNet',
+  gross: 'catalog.price.headingGross',
+  unnamed: 'catalog.price.heading',
+} as const;
 
 /**
  * Industria-themed filter panel. Submits as a plain HTML form so it
@@ -56,10 +60,13 @@ export interface FilterPanelProps {
 export function FilterPanel(props: FilterPanelProps): ReactNode {
   const t = tForLocale(props.locale);
   const showPriceRange = props.priceRange === true;
-  if (props.filters.length === 0 && !showPriceRange) return null;
+  if (props.filters?.length === 0 && !showPriceRange) return null;
 
   const inSheet = props.variant === 'sheet';
-  const activeChips = collectActiveChips(props.filters, props.selected);
+  const activeChips = collectActiveChips(props.filters ?? [], props.selected);
+  // Without their definitions the selected values have no labels, so they are counted, not named.
+  const selectedCount = Object.values(props.selected).reduce((n, values) => n + values.length, 0);
+  const activeCount = props.filters === null ? selectedCount : activeChips.length;
   const clearAllHref = buildHref(props.basePath, props.baseQuery);
   const hasPriceBound = props.baseQuery['minPrice'] !== undefined || props.baseQuery['maxPrice'] !== undefined;
   const stateHref = (selected: Record<string, string[]>): string => {
@@ -77,7 +84,7 @@ export function FilterPanel(props: FilterPanelProps): ReactNode {
     >
       <div className="mb-[14px] flex items-center justify-between">
         <h3 className="text-[14px]">{t('catalog.filters')}</h3>
-        {activeChips.length > 0 ? (
+        {activeCount > 0 ? (
           <LocalizedLink className="text-[12px] text-accent-text hover:text-accent-text-hover" href={clearAllHref}>
             {t('commerce.listing.clearFilters')}
           </LocalizedLink>
@@ -97,10 +104,16 @@ export function FilterPanel(props: FilterPanelProps): ReactNode {
             <input key={k} type="hidden" name={k} value={v} />
           ))}
 
-        {activeChips.length > 0 ? (
+        {props.filters === null
+          ? Object.entries(props.selected).flatMap(([key, values]) =>
+              values.map((value) => <input key={`${key}:${value}`} type="hidden" name={`filter[attr.${key}]`} value={value} />),
+            )
+          : null}
+
+        {activeCount > 0 ? (
           <div className="pt-0">
             <h4 className="mb-[10px] text-[12px] font-medium uppercase tracking-[0.06em] text-muted">
-              {format(t('commerce.listing.activeFilters'), { count: formatCount(activeChips.length, props.locale) })}
+              {format(t('commerce.listing.activeFilters'), { count: formatCount(activeCount, props.locale) })}
             </h4>
             <div className="flex flex-wrap gap-[5px]">
               {activeChips.map((chip) => (
@@ -124,42 +137,49 @@ export function FilterPanel(props: FilterPanelProps): ReactNode {
         ) : null}
 
         {showPriceRange ? (
+          // A group named by its heading, so that "From" and "To" are announced with the prices they compare.
           <div className="border-t border-line py-[14px]">
-            <h4 className="mb-[10px] text-[12px] font-medium uppercase tracking-[0.06em] text-muted">
-              {t(props.netPrice ? 'catalog.price.headingNet' : 'catalog.price.heading')}
-            </h4>
-            <div className="flex items-center gap-2">
-              <label className="flex flex-1 items-center gap-1 text-[12px] text-fg-soft">
-                <span className="w-[26px] shrink-0">{t('catalog.price.min')}</span>
-                <input
-                  type="number"
-                  inputMode="decimal"
-                  min={0}
-                  step="0.01"
-                  name="minPrice"
-                  aria-label={t('catalog.price.min')}
-                  defaultValue={props.selectedPriceRange?.min ?? ''}
-                  className="w-full rounded-sm border border-line bg-surface px-[8px] py-[5px] font-mono text-[12px] text-fg"
-                />
-              </label>
-              <label className="flex flex-1 items-center gap-1 text-[12px] text-fg-soft">
-                <span className="w-[26px] shrink-0">{t('catalog.price.max')}</span>
-                <input
-                  type="number"
-                  inputMode="decimal"
-                  min={0}
-                  step="0.01"
-                  name="maxPrice"
-                  aria-label={t('catalog.price.max')}
-                  defaultValue={props.selectedPriceRange?.max ?? ''}
-                  className="w-full rounded-sm border border-line bg-surface px-[8px] py-[5px] font-mono text-[12px] text-fg"
-                />
-              </label>
-            </div>
+            <fieldset className="min-w-0">
+              <legend>
+                <h4 className="mb-[10px] text-[12px] font-medium uppercase tracking-[0.06em] text-muted">
+                  {t(PRICE_HEADINGS[props.priceBasis ?? 'unnamed'])}
+                </h4>
+              </legend>
+              <div className="flex items-center gap-2">
+                <label className="flex flex-1 items-center gap-1 text-[12px] text-fg-soft">
+                  <span className="w-[26px] shrink-0">{t('catalog.price.min')}</span>
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    min={0}
+                    step="0.01"
+                    name="minPrice"
+                    aria-label={t('catalog.price.min')}
+                    defaultValue={props.selectedPriceRange?.min ?? ''}
+                    className="w-full rounded-sm border border-line bg-surface px-[8px] py-[5px] font-mono text-[12px] text-fg"
+                  />
+                </label>
+                <label className="flex flex-1 items-center gap-1 text-[12px] text-fg-soft">
+                  <span className="w-[26px] shrink-0">{t('catalog.price.max')}</span>
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    min={0}
+                    step="0.01"
+                    name="maxPrice"
+                    aria-label={t('catalog.price.max')}
+                    defaultValue={props.selectedPriceRange?.max ?? ''}
+                    className="w-full rounded-sm border border-line bg-surface px-[8px] py-[5px] font-mono text-[12px] text-fg"
+                  />
+                </label>
+              </div>
+            </fieldset>
           </div>
         ) : null}
 
-        {props.filters.map((filter) => (
+        {props.filters === null ? <p className="border-t border-line py-[14px] text-[13px] text-fg-soft">{t('commerce.listing.filtersUnavailable')}</p> : null}
+
+        {(props.filters ?? []).map((filter) => (
           <div key={filter.attributeKey} className="border-t border-line py-[14px]">
             <h4 className="mb-[10px] flex items-center justify-between text-[12px] font-medium uppercase tracking-[0.06em] text-muted">
               {filter.label}
@@ -195,7 +215,7 @@ export function FilterPanel(props: FilterPanelProps): ReactNode {
           </div>
         ))}
 
-        {inSheet ? null : (
+        {inSheet || (props.filters === null && !showPriceRange) ? null : (
           <button type="submit" className="btn btn--dark btn--block mt-[14px]">
             {t('common.searchAction')}
           </button>

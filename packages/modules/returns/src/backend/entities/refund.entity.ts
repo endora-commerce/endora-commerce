@@ -31,6 +31,7 @@ export class Refund {
     | 'correctiveInvoiceId'
     | 'correctiveInvoiceOutcome'
     | 'creditLimitTopupApplied'
+    | 'creditDebtLowered'
     | 'attemptNo'
     | 'createdAt'
     | 'updatedAt';
@@ -88,10 +89,29 @@ export class Refund {
    * `awaiting_invoice`.
    */
   @Property({ type: 'string', length: 16 })
-  correctiveInvoiceOutcome: 'issued' | 'not_due' | 'not_requested' | 'awaiting_invoice' | 'failed' = 'not_requested';
+  correctiveInvoiceOutcome: 'issued' | 'not_due' | 'not_requested' | 'awaiting_invoice' | 'failed' | 'replaced' = 'not_requested';
+
+  /**
+   * Issue #3412 — the document that stands in for the correction, as the
+   * operator entered it. Both are set exactly when the outcome is `replaced`.
+   */
+  @Property({ type: 'string', length: 128, nullable: true })
+  correctionReplacedByNumber?: string | null = null;
+
+  /** Its calendar day, `YYYY-MM-DD`. */
+  @Property({ type: 'date', nullable: true })
+  correctionReplacedByDate?: string | null = null;
 
   @Property({ type: 'boolean' })
   creditLimitTopupApplied: boolean = false;
+
+  /**
+   * Issue #3395 — the part of `amount` that lowered what was owed for the order
+   * on a credit limit; the rest was paid out, or raised the limit. `null`: none
+   * did, or the case was settled before this was recorded.
+   */
+  @Property({ type: 'decimal', precision: 14, scale: 2, nullable: true })
+  creditDebtLowered?: string | null = null;
 
   @Property({ type: 'integer' })
   attemptNo: number = 1;

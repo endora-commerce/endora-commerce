@@ -92,16 +92,16 @@ describe('placeOrder — the T048 apply ports, against a live transaction', () =
    * The atomicity proof, and the reason it fails *late*: the two existing
    * failure tests throw before any of these ports is reached, so they say
    * nothing about whether a port's own statements are inside the caller's
-   * transaction. Here the real `invoices` port has already written a row and
+   * transaction. Here the real `payments` port has already written a row and
    * the real `carts` port has already emptied the basket when the placement
    * throws — and both must be gone afterwards, along with the order.
    *
    * A port that had taken its own `EntityManager` — the natural shape, and the
-   * one D-169 forbids for exactly this seam — would leave the proforma
+   * one D-169 forbids for exactly this seam — would leave the payment
    * committed against an order that never existed, and the buyer's basket
    * emptied for a placement that failed.
    */
-  it('rolls the proforma and the basket completion back with the placement that failed', async () => {
+  it('rolls the order and the basket completion back with the placement that failed', async () => {
     const before = await h.em().findOne(Cart, {
       customerAccountId: TEST_CUSTOMER_ID,
       status: 'active',
@@ -109,25 +109,20 @@ describe('placeOrder — the T048 apply ports, against a live transaction', () =
     expect(before).not.toBeNull();
     const linesBefore = await h.em().find(CartItem, { cartId: before!.id });
     expect(linesBefore.length).toBeGreaterThan(0);
-    const invoicesBefore = await h.em().count(Invoice, {});
 
     const real = orderServiceNeighbours(h.em);
     let completionRan = false;
     const service = buildService({
-      cartPlacementApply: {
-        readActiveForPlacement: (em, ctx) => real.cartPlacementApply.readActiveForPlacement(em, ctx),
-        findPriceDrift: (em, input) => real.cartPlacementApply.findPriceDrift(em, input),
-        refreshLinePrices: (input) => real.cartPlacementApply.refreshLinePrices(input),
-        readWorkingForPlacement: (em, ctx) => real.cartPlacementApply.readWorkingForPlacement(em, ctx),
-        discardWorkingBasket: (input) => real.cartPlacementApply.discardWorkingBasket(input),
-        awaitsApproval: (input) => real.cartPlacementApply.awaitsApproval(input),
-        completeForOrder: async (em, input) => {
-          // Let the real completion write first: the point is that a *committed*
-          // statement would survive, so the failure has to land after one.
-          await real.cartPlacementApply.completeForOrder(em, input);
+      paymentPlacementApply: {
+        openForOrder: async (em, input) => {
+          // Let the real write land first: the point is that a *committed*
+          // statement would survive, so the failure has to land after one. The
+          // cart is closed before the payment, so it is written by now too.
+          await real.paymentPlacementApply.openForOrder(em, input);
           completionRan = true;
           throw new Error('T048: placement fails after every apply port has written');
         },
+        markDeferred: (em, input) => real.paymentPlacementApply.markDeferred(em, input),
       },
     });
 
@@ -144,36 +139,17 @@ describe('placeOrder — the T048 apply ports, against a live transaction', () =
     expect(await h.em().find(CartItem, { cartId: after!.id })).toHaveLength(linesBefore.length);
     expect(after!.completedOrderId ?? null).toBeNull();
 
-    // And the proforma the `invoices` port wrote on that same transaction is
-    // gone with it — which is the assertion no double can make.
-    expect(await h.em().count(Invoice, {})).toBe(invoicesBefore);
+    // And the order is gone with it — which is the assertion no double can make.
     expect(await h.em().find(Order, { organizationId: TEST_ORGANIZATION_ID })).toHaveLength(0);
   });
 
-  /**
-   * The `degrades-without` sentence `orders`' manifest declares for
-   * `invoices:invoicePlacementApplyPort`, made real: *"an order is placed
-   * without a proforma document; nothing else about the order changes"*.
-   *
-   * `null` from the accessor is what the composed module hands `placeOrder`
-   * when `effectiveState.isPresent('invoices')` says no, so this is the
-   * off-state behaviour and not an approximation of it. **It is also the
-   * repair**: before T048 this module wrote the row into `invoices`' own table
-   * itself, so an operator who had switched invoicing off went on having a
-   * document opened by every placement — while the setting's own description
-   * told them issuance was off.
-   */
-  it('places the order and opens no proforma when invoices is not present', async () => {
-    const invoicesBefore = await h.em().count(Invoice, {});
-
-    const order = await place(buildService({ invoicePlacementApply: () => null }));
+  /** Issue #3448 — an order's proforma is issued later, by an operator: placement writes no document. */
+  it('places the order and writes no proforma', async () => {
+    const order = await place(buildService());
 
     expect(order.id).toBeTruthy();
     h.em().clear();
     expect(await h.em().count(Invoice, { orderId: order.id })).toBe(0);
-    expect(await h.em().count(Invoice, {})).toBe(invoicesBefore);
-    // Nothing else about the order changed: the basket was still completed
-    // against it, and the order carries its payment next-action as usual.
     const cart = await h.em().findOne(Cart, { completedOrderId: order.id });
     expect(cart?.status).toBe('completed');
     expect(order.nextAction?.kind).toBe('awaiting_transfer');
@@ -209,6 +185,9 @@ describe('placeOrder — the T048 apply ports, against a live transaction', () =
           throw new Error('unreachable: no working basket is named');
         },
         awaitsApproval: async () => {
+          throw new Error('unreachable: the read refuses first');
+        },
+        closeForOrder: async () => {
           throw new Error('unreachable: the read refuses first');
         },
         completeForOrder: async () => {

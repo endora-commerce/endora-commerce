@@ -24,6 +24,11 @@ export interface SavedViewsControlProps {
   onApply: (state: SavedViewState) => void;
   /** Page-level sink for a failure to load the views; dialog failures stay in the dialog. */
   onError: (message: string) => void;
+  /**
+   * The caller may read the list's views and not write them (issue #3238): the views the
+   * server lists are offered and applied, and neither *Save view* nor *Delete view* is drawn.
+   */
+  applyOnly?: boolean;
 }
 
 type OpenDialog = { kind: 'save' } | { kind: 'delete'; view: SavedListView } | null;
@@ -40,7 +45,7 @@ type OpenDialog = { kind: 'save' } | { kind: 'delete'; view: SavedListView } | n
  * not a rule re-derived here (R-8).
  */
 export function SavedViewsControl(props: SavedViewsControlProps): ReactNode {
-  const { endpoint, current, onApply, onError } = props;
+  const { endpoint, current, onApply, onError, applyOnly = false } = props;
   const t = useTranslation('core');
   const [views, setViews] = useState<SavedListView[]>([]);
   const [selectedId, setSelectedId] = useState('');
@@ -111,34 +116,38 @@ export function SavedViewsControl(props: SavedViewsControlProps): ReactNode {
           </option>
         ))}
       </Select>
-      <Button
-        ref={saveButtonRef}
-        type="button"
-        variant="outline"
-        size="icon"
-        aria-label={t('savedViews.save')}
-        title={t('savedViews.save')}
-        onClick={(): void => setDialog({ kind: 'save' })}
-      >
-        <Save aria-hidden="true" />
-      </Button>
-      <Button
-        ref={deleteButtonRef}
-        type="button"
-        variant="ghost"
-        size="icon"
-        aria-label={t('savedViews.delete')}
-        title={t('savedViews.delete')}
-        disabled={!canDelete}
-        onClick={(): void => {
-          if (!selected) return;
-          deleteReturnFocusRef.current = deleteButtonRef.current;
-          setDialog({ kind: 'delete', view: selected });
-        }}
-      >
-        <Trash2 aria-hidden="true" />
-      </Button>
-      {dialog?.kind === 'save' ? (
+      {applyOnly ? null : (
+        <>
+          <Button
+            ref={saveButtonRef}
+            type="button"
+            variant="outline"
+            size="icon"
+            aria-label={t('savedViews.save')}
+            title={t('savedViews.save')}
+            onClick={(): void => setDialog({ kind: 'save' })}
+          >
+            <Save aria-hidden="true" />
+          </Button>
+          <Button
+            ref={deleteButtonRef}
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label={t('savedViews.delete')}
+            title={t('savedViews.delete')}
+            disabled={!canDelete}
+            onClick={(): void => {
+              if (!selected) return;
+              deleteReturnFocusRef.current = deleteButtonRef.current;
+              setDialog({ kind: 'delete', view: selected });
+            }}
+          >
+            <Trash2 aria-hidden="true" />
+          </Button>
+        </>
+      )}
+      {dialog?.kind === 'save' && !applyOnly ? (
         <SaveViewDialog
           endpoint={endpoint}
           current={current}
@@ -151,7 +160,7 @@ export function SavedViewsControl(props: SavedViewsControlProps): ReactNode {
           }}
         />
       ) : null}
-      {dialog?.kind === 'delete' ? (
+      {dialog?.kind === 'delete' && !applyOnly ? (
         <DeleteViewDialog
           endpoint={endpoint}
           view={dialog.view}

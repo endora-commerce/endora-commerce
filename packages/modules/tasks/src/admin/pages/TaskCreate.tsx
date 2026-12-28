@@ -65,7 +65,8 @@ function contextFromParam(value: string | null): TaskContext | null {
  * `?link=<kind>:<id>` — *Add task* on an Opportunity's, an Order's or a Quote
  * Request's *Tasks* panel — creates the Task linked to that record, and
  * `?context=<type>:<id>[:<group>]` creates it in that record and group
- * (User Story 6). The form says so; the server validates both.
+ * (User Story 6). The form says so, naming the record to who may see it
+ * (issue #512); the server validates both.
  *
  * *Save as draft* creates the Task as its caller's draft — nobody else sees
  * it or is told until it is published on its screen — and the **Private**
@@ -117,6 +118,32 @@ export function TaskCreate(): ReactNode {
       live = false;
     };
   }, [parentTaskId]);
+
+  // The record the note names. One the reader may not see is not answered, and is not named.
+  const [recordLabel, setRecordLabel] = useState<string | null>(null);
+  const linkKind = link?.kind;
+  const linkId = link?.id;
+  const contextType = context?.contextType;
+  const contextId = context?.contextId;
+  useEffect(() => {
+    setRecordLabel(null);
+    const read =
+      linkKind && linkId
+        ? tasksApi.lookupRecord(linkKind, linkId)
+        : contextType && contextId
+          ? tasksApi.lookupContextFilters({ contextType, contextId }).then((found) => found[0] ?? null)
+          : null;
+    if (!read) return undefined;
+    let live = true;
+    read
+      .then((record) => {
+        if (live) setRecordLabel(record?.label ?? null);
+      })
+      .catch(() => undefined);
+    return (): void => {
+      live = false;
+    };
+  }, [linkKind, linkId, contextType, contextId]);
 
   const submit = async (event: Pick<FormEvent, 'preventDefault'>, asDraft = false): Promise<void> => {
     event.preventDefault();
@@ -183,10 +210,16 @@ export function TaskCreate(): ReactNode {
             {link ? (
               <p className="flex items-center gap-2 text-sm">
                 <Link2 aria-hidden="true" className="size-4 text-muted-foreground" />
-                {t(`create.link.${link.kind}`)}
+                {recordLabel
+                  ? t(`create.link.${link.kind}.named`, { record: recordLabel })
+                  : t(`create.link.${link.kind}`)}
               </p>
             ) : null}
-            {context ? <p className="text-sm">{t('create.context')}</p> : null}
+            {context ? (
+              <p className="text-sm">
+                {recordLabel && !link ? t('create.context.named', { record: recordLabel }) : t('create.context')}
+              </p>
+            ) : null}
             {/* Issue #1564 (WORK-16): required is the kit FormField's asterisk and aria-required, not a prose note. */}
             <FormField label={t('field.title')} error={missingTitle ? t('create.error.title') : undefined} required>
               <Input

@@ -49,11 +49,32 @@ describe('contentAttributeMembers', () => {
       label: { 'en-US': 'EN banner' },
       labelDefault: 'EN banner',
       position: 1,
+      adminAccess: 'edit',
     });
   });
 
   it('answers nothing for an empty set', () => {
     expect(contentAttributeMembers([], VIEWS)).toEqual([]);
+  });
+
+  it("carries each member's admin access level, `edit` when the view has none (#1336)", () => {
+    const members = contentAttributeMembers(
+      [
+        { custom_field_definition_id: 'def-guide', position: 0 },
+        { custom_field_definition_id: 'def-banner', position: 1 },
+        { custom_field_definition_id: 'def-tie_a', position: 2 },
+      ],
+      [
+        { ...view('guide', 'page_builder'), adminAccess: 'read' } as CatalogAttributeView,
+        { ...view('banner', 'page_builder'), adminAccess: 'hidden' } as CatalogAttributeView,
+        view('tie_a', 'page_builder'),
+      ],
+    );
+    expect(members.map((member) => [member.key, member.adminAccess])).toEqual([
+      ['guide', 'read'],
+      ['banner', 'hidden'],
+      ['tie_a', 'edit'],
+    ]);
   });
 });
 

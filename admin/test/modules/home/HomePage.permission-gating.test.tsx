@@ -111,6 +111,16 @@ describe('HomePage — permission gates the quick actions and the KPI tiles (iss
     ).toBe(false);
   });
 
+  it('shows the pending-quotes tile to a read-only quote role, without the convert action (issue #3238)', async () => {
+    // The list answers `rfqs:read` or `rfqs:handle`; converting a quote needs `rfqs:handle`.
+    renderHome(['rfqs:read']);
+    expect(screen.queryByText('home.kpi.pendingQuotes')).not.toBeNull();
+    expect(screen.queryByText('home.quickActions.convertQuote')).toBeNull();
+    await waitFor(() => {
+      expect(getSpy.mock.calls.some(([path]) => path.startsWith('/api/v1/admin/quote-requests'))).toBe(true);
+    });
+  });
+
   it('renders every tile and action for a wildcard role', () => {
     renderHome(['*']);
     expect(screen.queryByText('home.kpi.openOrders')).not.toBeNull();

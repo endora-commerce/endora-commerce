@@ -66,6 +66,17 @@ describe('related payers — orders we pay for (US3)', () => {
     expect(other.statusCode).toBe(404);
   });
 
+  it('a member of the payer without the permission opens neither the order nor its invoice (issue #3387: a forwarded e-mail)', async () => {
+    const member = await makeMember(h.em(), paid.payerId, { permissions: [] }, { label: 'RP-Plain' });
+    for (const url of [
+      `/api/v1/account/paid-orders/${paid.orderId}`,
+      `/api/v1/account/paid-orders/${paid.orderId}/invoices/${invoice.id}/pdf`,
+    ]) {
+      const res = await h.app.inject({ method: 'GET', url, cookies: { b2b_session: member.cookie } });
+      expect(res.statusCode, res.body.slice(0, 200)).toBe(404);
+    }
+  });
+
   it('FR-071: the buyer-side actions on that order answer exactly as for a missing order', async () => {
     const missing = '00000000-0000-4000-8000-00000000fff2';
     const shape = (res: { statusCode: number; json(): { error?: { code?: string; message?: string } } }) => ({

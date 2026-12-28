@@ -4,7 +4,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import { ERROR_CODES, savedListViewNameKey, type SavedListView, isUuidShape } from '@endora-commerce/contracts';
 import type { PlatformLogger } from '@endora-commerce/platform/kernel';
 import { HttpError } from '@endora-commerce/platform/http';
-import { TaskListSavedView } from '../entities/task-list-saved-view.entity.js';
+import { TaskListSavedView, type TaskViewScreen } from '../entities/task-list-saved-view.entity.js';
 
 export interface TaskSavedViewSort {
   field: string;
@@ -47,13 +47,17 @@ const TABLE = 'task_list_saved_views';
  * only by its owner or a platform admin (403 otherwise). A view stores filter
  * values and a sort, never results: applying it re-runs the list or the board
  * for whoever applies it, under their own visibility — which is why one view
- * serves both screens and a saved filter can never reveal a Task.
+ * serves the list and the board, and a saved filter can never reveal a Task.
  *
- * Names are stored trimmed, and one owner holds no two views whose names share
- * a key. `create` and a key-changing `update` take a transaction-scoped
+ * **One service per screen** (issue #502): the Tasks screen's, and *My Tasks*'.
+ * Each reads, changes and deletes its own screen's views only; one of the other
+ * screen is absent here (404), to its owner and to a platform admin as well.
+ *
+ * Names are stored trimmed, and one owner holds no two views of one screen
+ * whose names share a key. `create` and a key-changing `update` take a transaction-scoped
  * advisory lock keyed on the **view owner** and probe for the key inside the
  * same transaction; the table's unique index on `(owner_admin_user_id,
- * lower(name))` is the schema's own guarantee, and a violation of it answers
+ * screen, lower(name))` is the schema's own guarantee, and a violation of it answers
  * the same 409 `TASK_VIEW_NAME_TAKEN`.
  *
  * Saved views are personal UI configuration, not domain mutations: they do not
@@ -65,14 +69,15 @@ export class TaskListViewService {
   constructor(
     private readonly emFactory: () => EntityManager,
     private readonly log?: Pick<PlatformLogger, 'info'>,
+    private readonly screen: TaskViewScreen = 'tasks',
   ) {}
 
-  /** The caller's own views plus every shared view, ordered by name. */
+  /** The caller's own views of this screen plus every shared one, ordered by name. */
   async listFor(actor: TaskSavedViewActor): Promise<SavedListView[]> {
     const em = this.emFactory();
     const views = await em.find(
       TaskListSavedView,
-      { $or: [{ ownerAdminUserId: actor.adminUserId }, { shared: true }] },
+      { screen: this.screen, $or: [{ ownerAdminUserId: actor.adminUserId }, { shared: true }] },
       { orderBy: { name: 'asc' } },
     );
     return views.map((v) => toDto(v, actor));
@@ -82,11 +87,12 @@ export class TaskListViewService {
     const name = input.name.trim();
     const view = await refuseDuplicateKey(() =>
       this.emFactory().transactional(async (tx) => {
-        await assertNameAvailable(tx, actor.adminUserId, name);
+        await assertNameAvailable(tx, this.screen, actor.adminUserId, name);
         // command-coverage-ignore: per-admin saved list preset — personal UI
         // configuration, not a domain mutation.
         const created = tx.create(TaskListSavedView, {
           ownerAdminUserId: actor.adminUserId,
+          screen: this.screen,
           name,
           shared: input.shared,
           filters: input.filters,
@@ -105,7 +111,7 @@ export class TaskListViewService {
   async update(id: string, actor: TaskSavedViewActor, patch: TaskSavedViewPatch): Promise<SavedListView> {
     const { view, changed } = await refuseDuplicateKey(() =>
       this.emFactory().transactional(async (tx) => {
-        const found = await loadModifiable(tx, id, actor);
+        const found = await loadModifiable(tx, this.screen, id, actor);
         // A PATCH that changes nothing is answered as a read: no write and no
         // trail line (security review SV-4). The gate above still applies.
         let changed = false;
@@ -115,7 +121,7 @@ export class TaskListViewService {
           // only cannot.
           if (savedListViewNameKey(name) !== savedListViewNameKey(found.name)) {
             // The rule binds the view's owner, never the caller (S-04).
-            await assertNameAvailable(tx, found.ownerAdminUserId, name, found.id);
+            await assertNameAvailable(tx, this.screen, found.ownerAdminUserId, name, found.id);
           }
           found.name = name;
           changed = true;
@@ -149,7 +155,7 @@ export class TaskListViewService {
 
   async remove(id: string, actor: TaskSavedViewActor): Promise<void> {
     const view = await this.emFactory().transactional(async (tx) => {
-      const found = await loadModifiable(tx, id, actor);
+      const found = await loadModifiable(tx, this.screen, id, actor);
       // command-coverage-ignore: per-admin saved list preset — personal UI
       // configuration, not a domain mutation.
       await tx.remove(found).flush();
@@ -182,7 +188,7 @@ function nameTaken(): HttpError {
   return new HttpError(
     409,
     ERROR_CODES.TASK_VIEW_NAME_TAKEN,
-    'You already have a saved view with this name on the task list. Choose a different name.',
+    'You already have a saved view with this name on this screen. Choose a different name.',
   );
 }
 
@@ -200,19 +206,20 @@ async function refuseDuplicateKey<T>(write: () => Promise<T>): Promise<T> {
 }
 
 /**
- * Serialise this owner's saves on the Tasks list and refuse a name whose key
- * the owner already uses. Must run inside the caller's transaction: the lock
+ * Serialise this owner's saves on both screens and refuse a name whose key
+ * the owner already uses on `screen`. Must run inside the caller's transaction: the lock
  * is released when it ends, and both statements go through it.
  */
 async function assertNameAvailable(
   tx: EntityManager,
+  screen: TaskViewScreen,
   ownerAdminUserId: string,
   name: string,
   excludeId?: string,
 ): Promise<void> {
   await tx.execute('select pg_advisory_xact_lock(hashtextextended(?, 0))', [`${TABLE}:${ownerAdminUserId}`]);
-  const params: unknown[] = [ownerAdminUserId, name];
-  let sql = `select 1 from ${TABLE} where owner_admin_user_id = ? and lower(btrim(name)) = lower(btrim(?))`;
+  const params: unknown[] = [ownerAdminUserId, screen, name];
+  let sql = `select 1 from ${TABLE} where owner_admin_user_id = ? and screen = ? and lower(btrim(name)) = lower(btrim(?))`;
   if (excludeId) {
     sql += ' and id <> ?';
     params.push(excludeId);
@@ -228,13 +235,14 @@ async function assertNameAvailable(
  */
 async function loadModifiable(
   tx: EntityManager,
+  screen: TaskViewScreen,
   id: string,
   actor: TaskSavedViewActor,
 ): Promise<TaskListSavedView> {
   if (!isUuidShape(id)) {
     throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Saved view not found.');
   }
-  const view = await tx.findOne(TaskListSavedView, { id });
+  const view = await tx.findOne(TaskListSavedView, { id, screen });
   if (!view) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Saved view not found.');
   const owns = view.ownerAdminUserId === actor.adminUserId;
   if (!view.shared && !owns) {

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { EntityManager, MikroORM } from '@mikro-orm/postgresql';
 import type { AutomationStep, CampaignDetail } from '@endora-commerce/contracts';
 import { CommandBus, type Command } from '@endora-commerce/platform/commands';
@@ -15,7 +15,7 @@ import { NewsletterEmailBlock } from '../entities/newsletter-email-block.entity.
 import { NewsletterTag } from '../entities/newsletter-tag.entity.js';
 import { NewsletterAutomationService, type AutomationServiceDeps } from '../services/automation.service.js';
 import type { NewsletterCampaignDispatchService } from '../services/campaign-dispatch.service.js';
-import { NewsletterCampaignService } from '../services/campaign.service.js';
+import { NewsletterCampaignService, type CampaignPlanJobs } from '../services/campaign.service.js';
 import { NewsletterContentService } from '../services/content.service.js';
 import { NewsletterCustomFieldService } from '../services/custom-field.service.js';
 import { NewsletterEmailBlockService } from '../services/email-block.service.js';
@@ -258,7 +258,7 @@ function automationRow(overrides: Partial<NewsletterAutomation> = {}): Newslette
   });
 }
 
-function campaignService(h: ReturnType<typeof harness>, extra: { enqueuePlan?: (id: string, delayMs?: number) => Promise<string | undefined>; configured?: boolean } = {}) {
+function campaignService(h: ReturnType<typeof harness>, extra: { plans?: Partial<CampaignPlanJobs>; configured?: boolean } = {}) {
   return new NewsletterCampaignService({
     emFactory: h.emFactory,
     commandBus: h.commandBus,
@@ -266,7 +266,7 @@ function campaignService(h: ReturnType<typeof harness>, extra: { enqueuePlan?: (
     dispatch: { dispatchCampaign: async () => undefined } as unknown as NewsletterCampaignDispatchService,
     content: new NewsletterContentService(),
     isProviderConfigured: async () => extra.configured ?? true,
-    enqueuePlan: extra.enqueuePlan ?? (async () => 'plan-job-1395'),
+    plans: { enqueue: async () => undefined, remove: async () => undefined, isPending: async () => true, ...extra.plans },
   });
 }
 
@@ -276,6 +276,7 @@ function automationService(h: ReturnType<typeof harness>) {
     commandBus: h.commandBus,
     content: new NewsletterContentService(),
     enqueueStep: async () => undefined,
+    enqueueResume: async () => undefined,
   } as unknown as AutomationServiceDeps);
 }
 
@@ -547,20 +548,22 @@ describe('newsletter_campaign.* run as Commands (issue #1395)', () => {
     expectNamesOnly(h.audits);
   });
 
-  it('a queued send records the status it moved to and the plan job, after enqueuing', async () => {
-    const enqueued: Array<{ id: string; delayMs: number | undefined }> = [];
+  it('a queued send records the status it moved to, and names its plan job before it queues it', async () => {
+    const enqueued: unknown[] = [];
     const h = harness({ campaigns: [campaignRow()] });
     const service = campaignService(h, {
-      enqueuePlan: async (id, delayMs) => {
-        enqueued.push({ id, delayMs });
-        return 'plan-job-1395';
+      plans: {
+        enqueue: async (id, jobId, delayMs) => {
+          enqueued.push({ id, jobId, delayMs, stored: h.table(NewsletterCampaign)[0]!.dispatchJobId });
+        },
       },
     });
     const sent = await asSystem(() => service.send(CAMPAIGN_ID, 4));
 
     expect(sent.status).toBe('sending');
-    expect(enqueued).toEqual([{ id: CAMPAIGN_ID, delayMs: undefined }]);
-    expect(h.table(NewsletterCampaign)[0]!.dispatchJobId).toBe('plan-job-1395');
+    const jobId = h.table(NewsletterCampaign)[0]!.dispatchJobId;
+    expect(jobId).toMatch(/^plan-/);
+    expect(enqueued).toEqual([{ id: CAMPAIGN_ID, jobId, delayMs: undefined, stored: jobId }]);
     expect(h.audits).toHaveLength(1);
     expect(h.audits[0]).toMatchObject({
       action: 'newsletter_campaign.send',
@@ -579,6 +582,41 @@ describe('newsletter_campaign.* run as Commands (issue #1395)', () => {
       action: 'newsletter_campaign.send',
       stateAfter: { status: 'scheduled', scheduledAt: at.toISOString(), version: 5 },
     });
+  });
+
+  it('a new schedule and a cancel take the earlier job out of the queue; a queue that fails is no error (issue #3545)', async () => {
+    const at = new Date(Date.now() + 86_400_000);
+    const removed: string[] = [];
+    const h = harness({ campaigns: [campaignRow({ status: 'scheduled', scheduledAt: at, dispatchJobId: '17' })] });
+    const service = campaignService(h, { plans: { remove: async (jobId) => removed.push(jobId) } });
+    await asSystem(() => service.send(CAMPAIGN_ID, 4, at));
+    const second = h.table(NewsletterCampaign)[0]!.dispatchJobId!;
+    await asSystem(() => service.cancel(CAMPAIGN_ID, 5));
+    expect(removed).toEqual(['17', second]);
+
+    const down = async () => {
+      throw new Error('redis is down');
+    };
+    const quiet = [vi.spyOn(console, 'error'), vi.spyOn(console, 'warn')].map((spy) => spy.mockImplementation(() => undefined));
+    try {
+      const other = harness({ campaigns: [campaignRow({ dispatchJobId: '17' })] });
+      const failing = campaignService(other, { plans: { enqueue: down, remove: down } });
+      expect((await asSystem(() => failing.send(CAMPAIGN_ID, 4, at))).status).toBe('scheduled');
+      expect((await asSystem(() => failing.cancel(CAMPAIGN_ID, 5))).status).toBe('cancelled');
+    } finally {
+      for (const spy of quiet) spy.mockRestore();
+    }
+  });
+
+  it.each(['sending', 'sent', 'partially_failed', 'failed', 'cancelled'] as const)('refuses to send a campaign that is %s, and queues nothing', async (status) => {
+    const enqueue = vi.fn(async () => undefined);
+    const h = harness({ campaigns: [campaignRow({ status })] });
+    await expect(asSystem(() => campaignService(h, { plans: { enqueue } }).send(CAMPAIGN_ID, 4))).rejects.toMatchObject({
+      statusCode: 422,
+      code: 'NEWSLETTER_CAMPAIGN_NOT_SENDABLE',
+    });
+    expect(enqueue).not.toHaveBeenCalled();
+    expect(h.audits).toHaveLength(0);
   });
 
   it('a send refused before the write — stale version, no provider — records nothing', async () => {

@@ -2,8 +2,11 @@ import { UniqueConstraintViolationException } from '@mikro-orm/core';
 import {
   ERROR_CODES,
   SALES_CHANNEL_AUDIT_ACTIONS,
+  SALES_CHANNEL_HOOKABLE_ACTIONS,
   type SalesChannelCreateRequest,
+  type SalesChannelLanguages,
   type SalesChannelUpdateBody,
+  type SalesChannelUpdateHookData,
 } from '@endora-commerce/contracts';
 import type { Command } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
@@ -125,8 +128,16 @@ export function makeUpdateSalesChannelCommand(
   body: SalesChannelUpdateBody,
   expectedVersion: number,
 ): Command<SalesChannel> {
+  let languagesBefore: SalesChannelLanguages;
   return {
     action: SALES_CHANNEL_AUDIT_ACTIONS.IDENTITY_CHANGED,
+    // Issue #3268 — the update alone is hookable; it shares its audit action with the create.
+    hookAction: SALES_CHANNEL_HOOKABLE_ACTIONS.update.action,
+    hookData: (channel): SalesChannelUpdateHookData => ({
+      channelId,
+      before: languagesBefore,
+      after: { languages: channel.languages, defaultLanguage: channel.defaultLanguage },
+    }),
     objectType: 'sales_channel',
     objectId: channelId,
     run: async ({ em }) => {
@@ -145,6 +156,7 @@ export function makeUpdateSalesChannelCommand(
       }
 
       const before = snapshotSalesChannel(channel);
+      languagesBefore = { languages: channel.languages, defaultLanguage: channel.defaultLanguage };
 
       if (body.name !== undefined) channel.name = body.name;
       if (body.logoAssetId !== undefined) channel.logoAssetId = body.logoAssetId;

@@ -186,6 +186,25 @@ placed from a working basket — admin order
 creation, one-click buy and the external order API — which do not place the
 member's basket.
 
+## A cart changed while it is ordered
+
+Before the payment is opened, placement locks the cart and compares it with the
+one the order was allowed and priced on: its lines, coupon, payer, approval and
+quote. A changed cart is refused with `409 VERSION_CONFLICT`
+(`details.code: 'cart_changed'`). Nothing is saved, no payment is started, and the
+cart stays as changed. The storefront says so, shows the cart as it is now, and the
+buyer can order again.
+
+- **A product added meanwhile** does not stop the order. It goes into the buyer's
+  next cart, at the price it was added at; that cart is judged and priced on its own.
+- **Two orders from one cart** at the same time give one order and one payment. The
+  other is refused with `409 VERSION_CONFLICT` (`details.code: 'cart_ordered'`). The
+  storefront says that the order is already placed and links to the buyer's orders.
+- **A buyer's or an operator's change made while the payment is being started** waits for the order, at most
+  10 seconds. An added product then goes into the next cart. After 10 seconds the
+  change is refused with `409 VERSION_CONFLICT` (`details.code: 'cart_busy'`) and
+  nothing is saved. Reading the cart never waits.
+
 ## Method allow-lists at placement
 
 An Organization can be restricted to a subset of delivery and payment methods
@@ -957,10 +976,68 @@ carries `itemGroups` (`{ id, name, position }`) and, per line, `groupId` and
 `position`, lines in display order; an integration that ignores them keeps
 working.
 
-**Net and gross on the buyer's order.** The unit price and the subtotal are net, the
-line total and the total are gross, and each says so, whichever of the two the shop
-shows its prices in. An order the buyer's Organization pays for reads the same, and so
-does an order without VAT. The order confirmation e-mail names them the same way.
+**Net and gross on an order.** A line's unit price is net and its line total gross, and each
+says so. The totals under the lines follow the side the shop shows the buyer prices on:
+
+- a buyer who sees net prices reads the products, the discount, the delivery and the payment
+  surcharge net, the VAT at each rate and the gross total;
+- a buyer who sees gross prices only reads the same rows gross and, under the gross total, the
+  VAT it includes at each rate.
+
+Either way the rows add up to the total. The checkout, the buyer's order, the order paid for by
+another Organization and the confirmation e-mail all follow this rule. The administration panel
+shows the net rows. The delivery and payment choices at checkout keep the price as it was entered,
+which is gross, and say so to a buyer who sees net prices.
+
+**VAT on the delivery and the payment surcharge.** Both take the VAT rate of the goods in the
+order, and their price stays what the buyer was shown: it is gross, and the VAT is taken out of
+it. When the goods have several rates, the price is split over them in proportion to the net value
+of the goods at each rate. For example, with goods of 100.00 net at 23 % and 50.00 net at 5 %, a
+delivery of 15.99 is 10.66 at 23 % (8.67 net) and 5.33 at 5 % (5.08 net). A buyer whose goods
+carry no VAT, such as a company in another EU country, pays none on them either. A promotion that
+makes the delivery free, or cheaper, lowers the delivery itself, so there is no VAT on what was
+not charged; the order's discount is then only what was taken off the goods.
+
+VAT is rounded once per rate, on the whole of it. Now and then no net amount gives the exact gross
+of a rate. The total is then away from the sum of the displayed prices by a grosz for each such
+rate, more or less: 0.02 at most with two taxed rates. The difference is in the products row, not in
+the delivery or the payment surcharge. The basket and the checkout before a delivery is chosen show
+the products alone, so their amount there can differ from the products row of the summary by as much;
+the rows of a summary always add up to its total. When three or more lines at one rate are made
+free by separate promotions, with other goods beside them, the difference at that rate can be 0.02
+or more, because each of those discounts is rounded on its own.
+
+The products row never goes below 0.00. When the products are free, or cost too little to take the
+difference, the payment surcharge is lowered instead, or the delivery when there is no surcharge.
+For example, free products with a surcharge of 5.27 at 23 % are charged 5.26, because no net amount
+gives 5.27. The checkout shows the lowered amount before the order is placed, and the order stores
+it. A charge is never raised.
+
+An order placed before this rule charged both without VAT. It is never recomputed: its pages,
+invoices, corrections and returns keep them so.
+
+**The discount on an order.** A coupon or a promotion is a gross amount, VAT included, and it lowers
+the VAT of the goods it applies to. Each line takes its part of the discount (the promotions
+documentation says which part), and the VAT is worked out on what is left. For example, 10 % off
+goods of 100.00 net at 23 % and 50.00 net at 5 % (175.50 gross) is a discount of 17.55: the goods are
+then 90.00 and 45.00 net, the VAT 20.70 and 2.25, and the total 157.95, which is 10 % less. A coupon
+for the whole value of the goods makes them 0.00. A buyer who sees net prices reads the discount
+net, with the coupon's own, gross amount beside its code: a coupon of 10.00 on goods at 23 % is a
+row of 8.13 net. The delivery and the payment surcharge are never discounted this way, and they are
+split over the rates by the goods' net after the discount.
+
+The order keeps the discount on its lines (`discountAmount` gross, `discountNet` net), and the
+invoice shows it there. An order placed before this rule took the discount off the gross total,
+without VAT. It is never recomputed, and its documents keep it so.
+
+**In the API**, every order reply and both total previews carry both sides of each row, so a client
+computes neither: `subtotal` and `subtotalGross`, `discountNet` and `discountTotal`, `deliveryNet` and `deliveryTotal`,
+`paymentSurchargeNet` and `paymentSurcharge`, and `vatRows`, the VAT per rate. `taxTotal` is the
+whole VAT of the order, after the discount, the delivery and the surcharge included. The net rows
+less `discountNet` plus `taxTotal` make `total`, and so do the gross rows less `discountTotal`. `chargeLines` is the
+split of the two charges over the rates, `null` on an order that charged them without VAT.
+`vatMethod` in the database says which rule an order was placed under: `per_rate_discount` for this
+one, `per_rate_charges` where only the delivery and the surcharge carry VAT, not the discount. `vatRows` is `null` on an order placed before 0.108.0, whose lines do not reproduce its VAT.
 
 **The payment surcharge.** When the payment method had an *Additional price*, the buyer's
 order, the order paid for by another Organization, the admin's order and the confirmation
@@ -1118,6 +1195,15 @@ e-mails and the push notifications.
   a message is sent, with the account and the channel as they are at that moment. The names stored
   on it stay as they were.
 
+Beside the one name an order line shows, it keeps the product's name in every language of the
+order's sales channel (`order_items.product_names`, `OrderItemRecord.productNames`), as it stood when
+the order was placed. A later rename or removal of the product does not change it. A language with no
+translation holds the name the shop showed in its place, and a line placed before this holds `null`.
+The same goes for the packaging unit (`packagingUnitSnapshot.names`), which `product_names` leaves
+out, and for the payment method (`paymentMethodSnapshot.names`). The delivery method keeps its name
+in the order's language only. A language the channel does not offer has no name here: an order from an
+English-only shop of a Polish seller holds no Polish names.
+
 A module that writes to the buyer about an order asks `orderEmailLanguagePort.languageOf(order)`,
 which applies all of this. For a message that is not about an order, use `accountMessageLanguage(channel,
 preferredLanguage)` of `@endora-commerce/contracts`.
@@ -1264,7 +1350,7 @@ for a malformed value.
 places an order from that customer's basket — their active basket of the
 order's channel, or the working basket `options.workingBasketId` names — exactly
 as the buyer's checkout does: one transaction with the same stock allocation,
-credit reservation, promotion usage, payment row and proforma, the same
+credit reservation, promotion usage and payment row, the same
 `order.place` command hooks, then `order.created.v1` and the confirmation
 e-mail. `request` is the checkout's body. `request.salesChannelId` is the
 channel you have already established for the customer; without it the order is
@@ -1286,11 +1372,18 @@ placed on the system default channel. The record it answers carries
   `impersonatorAdminUserId`, the order is stamped with them and the entry is
   `order.place_on_behalf` (origin `on_behalf`). Otherwise the entry is
   `order.place`: origin `storefront` when you call under the buyer's own
-  `customer` actor, and `integration` under any other — a worker's `system`
-  actor (`withSystemScope`), or an administrator's queued job
-  (`withSystemScopeActingFor`) that names no impersonator.
-- **A refusal leaves no working basket behind.** Whatever refuses the call — a
-  malformed `source` or a request outside the checkout's schema
+  `customer` actor, and `integration` under any other, such as a worker's
+  `system` actor (`withSystemScope`).
+- **An administrator acting as themselves is refused** with `403 FORBIDDEN`, and
+  so is a job that acts for one (`withSystemScopeActingFor`). The method places
+  whatever the basket holds and checks no line against the administrator's
+  product visibility (`product_visibility_rules`), so an administrator
+  orders for a customer through `POST /api/v1/admin/orders`, which does, or
+  impersonates the customer. The rule holds with `product_visibility_rules`
+  switched off too, and `impersonatorAdminUserId` in the customer context does
+  not lift it.
+- **A refusal leaves no working basket behind.** Whatever refuses the call —
+  its caller, a malformed `source` or a request outside the checkout's schema
   (`422 VALIDATION_FAILED`), or the placement itself — the working basket
   `options.workingBasketId` named is removed.
 - **No permission is checked**, and the customer context is taken as you state
@@ -1390,10 +1483,10 @@ administrator, then the actor of the request or job:
 | An integration with an API key — `POST /api/v1/external/orders` | `api_key` | `order.place_via_api_key` |
 | An administrator for a customer — the admin create, or a buyer session the administrator impersonates | `on_behalf` | `order.place_on_behalf` |
 | The buyer, as themself — checkout, one-click, reorder | `storefront` | `order.place` |
-| Anyone else — a `system` actor (a worker, another module's call through `orderCommandPort`), or a job finishing work an administrator queued, with no impersonation | `integration` | `order.place` |
+| Anyone else — a `system` actor: a worker, another module's call through `orderCommandPort` | `integration` | `order.place` |
 
-An `integration` entry is told from a buyer's by its actor: the system, or the
-administrator the job runs for, never a customer.
+An `integration` entry is told from a buyer's by its actor: the system, never a
+customer.
 
 An order placed through `orderCommandPort.place` (see *Server-side writes*)
 comes in as `on_behalf` / `order.place_on_behalf` when its customer context
@@ -1409,7 +1502,7 @@ ruling D-302).
 
 **`beforeCommit` runs inside the placement's transaction, last.** By then the
 order and its lines, the stock allocation, the credit reservation, the
-promotion usage rows, the payment row, the proforma and the cart's completion
+promotion usage rows, the payment row and the cart's completion
 are all written. A hook that throws a `CommandHookRefusal` (any `HttpError`)
 refuses the placement: all of it rolls back, usage rows included, the buyer
 gets the hook's status, code and details, and the basket is left as it was (a
