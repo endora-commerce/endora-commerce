@@ -939,6 +939,18 @@ export const quoteRequestAmountSchema = z.object({
 });
 export type QuoteRequestAmount = z.infer<typeof quoteRequestAmountSchema>;
 
+/**
+ * Who made a quote request — the admin list's *Origin* column and its `source` filter. `admin`:
+ * an operator created it in the Admin UI (it starts as `Created from admin`). `customer`: it was
+ * raised through the buyer's path — the customer's own request, *Submit again*, a basket, an
+ * order's *Clone to quote*, an operator's quick-order build — and submitted (`submittedAt` is set
+ * by that path only). Not the create body's `origin`, which names the record a quote was opened
+ * from (`OriginReference`).
+ */
+export const QUOTE_REQUEST_SOURCES = ['admin', 'customer'] as const;
+export const quoteRequestSourceSchema = z.enum(QUOTE_REQUEST_SOURCES);
+export type QuoteRequestSource = z.infer<typeof quoteRequestSourceSchema>;
+
 export const quoteRequestSummarySchema = z.object({
   id: uuidSchema,
   businessId: z.string(),
@@ -996,6 +1008,11 @@ export const quoteRequestSummarySchema = z.object({
   payerOrganizationId: uuidSchema.nullable().optional(),
   payerName: z.string().nullable().optional(),
   contactDisplayName: z.string().nullable().optional(),
+  /**
+   * Who made the quote ({@link quoteRequestSourceSchema}), which outlives the status
+   * `Created from admin`. **Admin list only.**
+   */
+  source: quoteRequestSourceSchema.optional(),
 });
 export type QuoteRequestSummary = z.infer<typeof quoteRequestSummarySchema>;
 
@@ -1066,6 +1083,8 @@ export const adminQuoteRequestListQuerySchema = z.object({
   payerOrganizationId: uuidSchema.optional(),
   customerAccountId: uuidSchema.optional(),
   currency: z.string().regex(/^[A-Z]{3}$/).optional(),
+  /** Only the quotes an operator created (`admin`), or only those raised the buyer's way (`customer`); absent = both. */
+  source: quoteRequestSourceSchema.optional(),
   sort: z.enum(ADMIN_QUOTE_REQUEST_LIST_SORTS).default('updatedAt:desc'),
   page: z.coerce.number().int().positive().default(1),
   pageSize: z.coerce.number().int().positive().max(ADMIN_QUOTE_REQUEST_LIST_PAGE_SIZE_MAX).default(25),

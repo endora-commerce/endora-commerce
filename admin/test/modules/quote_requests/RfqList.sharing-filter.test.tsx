@@ -123,8 +123,13 @@ async function renderList(path = '/quote-requests'): Promise<ReturnType<typeof u
   return user;
 }
 
-function sharingSelect(): HTMLSelectElement {
-  return screen.getByRole('combobox', { name: OWN['list.sharing.label']! }) as HTMLSelectElement;
+/** The sharing filter, behind *More filters* since the Status column names an unshared quote. */
+async function sharingSelect(user: ReturnType<typeof userEvent.setup>): Promise<HTMLSelectElement> {
+  const name = OWN['list.sharing.label']!;
+  const shown = screen.queryByRole('combobox', { name });
+  if (shown !== null) return shown as HTMLSelectElement;
+  await user.click(screen.getByRole('button', { name: /^More filters/ }));
+  return screen.getByRole('combobox', { name }) as HTMLSelectElement;
 }
 
 function lastListRequest(): URLSearchParams {
@@ -155,8 +160,8 @@ describe('RfqList — draft or shared (specs/192-quote-request-draft-share/, FR-
   });
 
   it('offers both, shared and not shared, and asks for both by default', async () => {
-    await renderList();
-    expect(within(sharingSelect()).getAllByRole('option').map((o) => o.textContent)).toEqual([
+    const user = await renderList();
+    expect(within(await sharingSelect(user)).getAllByRole('option').map((o) => o.textContent)).toEqual([
       OWN['list.sharing.all'],
       OWN['list.sharing.unshared'],
       OWN['list.sharing.shared'],
@@ -166,42 +171,42 @@ describe('RfqList — draft or shared (specs/192-quote-request-draft-share/, FR-
 
   it('sends the chosen value from the first page and shows it as a removable filter', async () => {
     const user = await renderList();
-    await user.selectOptions(sharingSelect(), 'unshared');
+    await user.selectOptions(await sharingSelect(user), 'unshared');
 
     await waitFor(() => expect(lastListRequest().get('sharing')).toBe('unshared'));
     expect(lastListRequest().get('page')).toBe('1');
     const chip = `${OWN['list.sharing.label']}: ${OWN['list.sharing.unshared']}`;
     expect(screen.getByText(chip)).toBeInTheDocument();
 
-    await user.selectOptions(sharingSelect(), 'shared');
+    await user.selectOptions(await sharingSelect(user), 'shared');
     await waitFor(() => expect(lastListRequest().get('sharing')).toBe('shared'));
   });
 
   it('reads the filter from the address', async () => {
-    await renderList('/quote-requests?sharing=unshared');
-    expect(sharingSelect().value).toBe('unshared');
+    const user = await renderList('/quote-requests?sharing=unshared');
+    expect((await sharingSelect(user)).value).toBe('unshared');
     expect(lastListRequest().get('sharing')).toBe('unshared');
   });
 
   it('ignores a value the list does not know in the address', async () => {
-    await renderList('/quote-requests?sharing=everything');
-    expect(sharingSelect().value).toBe('');
+    const user = await renderList('/quote-requests?sharing=everything');
+    expect((await sharingSelect(user)).value).toBe('');
     expect(lastListRequest().has('sharing')).toBe(false);
   });
 
   it('Clear filters empties it', async () => {
     const user = await renderList();
-    await user.selectOptions(sharingSelect(), 'unshared');
+    await user.selectOptions(await sharingSelect(user), 'unshared');
     await waitFor(() => expect(lastListRequest().get('sharing')).toBe('unshared'));
 
     await user.click(screen.getAllByRole('button', { name: CORE['common.listToolbar.clearAll']! })[0]!);
     await waitFor(() => expect(lastListRequest().has('sharing')).toBe(false));
-    expect(sharingSelect().value).toBe('');
+    expect((await sharingSelect(user)).value).toBe('');
   });
 
   it('is stored in a saved view', async () => {
     const user = await renderList();
-    await user.selectOptions(sharingSelect(), 'unshared');
+    await user.selectOptions(await sharingSelect(user), 'unshared');
 
     await user.click(screen.getByRole('button', { name: 'Save view' }));
     const dialog = await screen.findByRole('dialog', { name: 'Save view' });
@@ -217,11 +222,11 @@ describe('RfqList — draft or shared (specs/192-quote-request-draft-share/, FR-
 
     await user.selectOptions(views, UNSHARED_VIEW.id);
     await waitFor(() => expect(lastListRequest().get('sharing')).toBe('unshared'));
-    expect(sharingSelect().value).toBe('unshared');
+    expect((await sharingSelect(user)).value).toBe('unshared');
 
     await user.selectOptions(views, PLAIN_VIEW.id);
     await waitFor(() => expect(lastListRequest().has('sharing')).toBe(false));
-    expect(sharingSelect().value).toBe('');
+    expect((await sharingSelect(user)).value).toBe('');
 
     await user.selectOptions(views, UNSHARED_VIEW.id);
     await waitFor(() => expect(lastListRequest().get('sharing')).toBe('unshared'));
