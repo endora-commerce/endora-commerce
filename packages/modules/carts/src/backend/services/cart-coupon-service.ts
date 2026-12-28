@@ -12,7 +12,7 @@ import type {
 } from '@endora-commerce/contracts';
 import type { CartApprovalService } from './cart-approval-service.js';
 import { couponBuyerOf, type CartCouponCheck, type DroppedCoupon } from './cart-coupon-check.js';
-import { resolveCartCustomerGroupId } from './customer-group-resolver.js';
+import { resolvePromotionGroupId } from './customer-group-resolver.js';
 import { cartGoodsGross, cartShortfall } from './cart-money.js';
 
 /**
@@ -115,22 +115,13 @@ export class CartCouponService {
    * otherwise the buyer and its effective group.
    */
   private async promotionBuyerOf(cart: Cart): Promise<{ organizationId: string | null; customerGroupId: string | null }> {
-    if (cart.buyingForTerms === 'payer' && cart.buyingForOrganizationId) {
-      const payer = await this.organizations.findById(cart.buyingForOrganizationId);
-      return { organizationId: cart.buyingForOrganizationId, customerGroupId: payer?.customerGroupId ?? null };
-    }
-    return { organizationId: cart.organizationId ?? null, customerGroupId: await this.customerGroupIdFor(cart) };
-  }
-
-  /** The buyer's effective group: their own, else their Organization's. */
-  private customerGroupIdFor(cart: Cart): Promise<string | null> {
-    return resolveCartCustomerGroupId(
-      { customerAccounts: this.customerAccounts, organizations: this.organizations },
-      {
-        customerAccountId: cart.customerAccountId ?? null,
-        organizationId: cart.organizationId ?? null,
-      },
-    );
+    return {
+      organizationId: couponBuyerOf(cart).organizationId,
+      customerGroupId: await resolvePromotionGroupId(
+        { customerAccounts: this.customerAccounts, organizations: this.organizations },
+        cart,
+      ),
+    };
   }
 
   /**
@@ -185,6 +176,9 @@ export class CartCouponService {
     const buyer = await this.promotionBuyerOf(managedCart);
     if (promotion.organizationId && promotion.organizationId !== buyer.organizationId) {
       return { outcome: 'dropped', reason: 'wrong_organization' };
+    }
+    if (promotion.customerGroupId && promotion.customerGroupId !== buyer.customerGroupId) {
+      return { outcome: 'dropped', reason: 'wrong_customer_group' };
     }
     if (promotion.refusal) return { outcome: 'dropped', reason: promotion.refusal };
 

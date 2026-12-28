@@ -707,6 +707,10 @@ function couponCheckOf(ctx: ModuleContext): CartCouponCheck {
       taxes: lazyPort<TaxServicePort>(ctx, 'taxService'),
     }),
     lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort'),
+    {
+      customerAccounts: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
+      organizations: lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
+    },
   );
 }
 

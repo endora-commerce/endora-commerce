@@ -132,7 +132,8 @@ the cart.
 
 `promotionCodePort.resolveByCode(code, buyer)` answers `refusal` for the buyer it is
 given: `wrong_channel`, `usage_limit_reached` or `null`. Without a buyer the answer
-carries no `refusal`.
+carries no `refusal`. `organizationId` and `customerGroupId` say whom the promotion is
+meant for, `null` for everybody; the caller compares them with its buyer.
 
 ## Public surface (admin, gated by `promotions:read|write|delete`)
 

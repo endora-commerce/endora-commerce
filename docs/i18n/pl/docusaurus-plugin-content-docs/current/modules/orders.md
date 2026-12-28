@@ -191,13 +191,14 @@ kliknięciem i zewnętrznego API zamówień — które nie składają koszyka cz
 
 Zamówienie z własnego koszyka klienta, którego kupon już nie obowiązuje, jest odrzucane z
 `409 ORDER_COUPON_REMOVED`, zanim cokolwiek zostanie zarezerwowane lub zapisane. Kupon wygasł, został
-wycofany, został już wykorzystany, zniknął z kanału sprzedaży albo koszyk nie osiąga już jego
+wycofany, został już wykorzystany, zniknął z kanału sprzedaży, jest przeznaczony dla
+innej organizacji lub grupy klientów albo koszyk nie osiąga już jego
 minimalnej wartości. Odmowa usuwa kupon z koszyka, a `details` mówi, co się stało:
 
 | Pole | Wartość |
 | --- | --- |
 | `couponCode` | usunięty kupon |
-| `reason` | powód, nazwany tak jak w koszyku (`CouponDropReason`): `expired`, `invalid_code`, `below_min_spend`, `wrong_channel`, `usage_limit_reached` |
+| `reason` | powód, nazwany tak jak w koszyku (`CouponDropReason`): `expired`, `invalid_code`, `below_min_spend`, `wrong_channel`, `wrong_organization`, `wrong_customer_group`, `usage_limit_reached` |
 | `total`, `currency` | ile zamówienie kosztuje teraz; `total` to liczba dziesiętna zapisana jako tekst |
 | `cartId` | koszyk |
 
