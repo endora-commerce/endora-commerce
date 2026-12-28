@@ -13,7 +13,8 @@ import {
 } from '../../helpers/test-server.js';
 import { followConfirmationLink } from '../../helpers/newsletter-consents.js';
 import { CustomerAccount } from '../../helpers/package-entities.js';
-import { TEST_CUSTOMER_ID } from '../../helpers/test-actors.js';
+import { assignOrganizationChannels } from '../../helpers/sales-channel-access.js';
+import { TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 
 const CUSTOMER = { b2b_session: 'stub-customer-session' };
 const ADMIN = { b2b_session: 'stub-admin-session' };
@@ -178,6 +179,28 @@ describe('Newsletter self-service routes (feature 048)', () => {
         [here],
       )) as Array<{ n: number }>;
       expect(withdrawn[0]!.n).toBe(1);
+    });
+
+    it('records the consents in the channel of the request, whatever the body names (issue #3176)', async () => {
+      await assignOrganizationChannels(h, TEST_ORGANIZATION_ID, ['default', channelCode]);
+      const res = await h.app.inject({
+        method: 'POST',
+        url: '/api/v1/me/newsletter/subscribe',
+        cookies: CUSTOMER,
+        headers: { 'x-sales-channel': channelCode },
+        payload: { channelCode: 'default', consents: ['newsletter_marketing', elsewhere] },
+      });
+      expect(res.statusCode, res.body).toBe(200);
+      const { email } = await h.em().findOneOrFail(CustomerAccount, { id: TEST_CUSTOMER_ID });
+      await followConfirmationLink(h, email);
+      const rows = (await h.em().getConnection().execute(
+        `select distinct sales_channel_id from newsletter_subscriber_consents
+          where withdrawn_at is null and subscriber_id = (select id from newsletter_subscribers where email = ?)`,
+        [email],
+      )) as Array<{ sales_channel_id: string | null }>;
+      expect(rows).toEqual([{ sales_channel_id: otherChannelId }]);
+      await unsubscribe();
+      await assignOrganizationChannels(h, TEST_ORGANIZATION_ID, ['default']);
     });
   });
 });

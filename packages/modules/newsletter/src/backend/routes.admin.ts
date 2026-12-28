@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   createCampaignRequestSchema,
+  estimateCampaignAudienceRequestSchema,
   updateCampaignRequestSchema,
   setCampaignGroupRequestSchema,
   sendCampaignRequestSchema,
@@ -88,6 +89,9 @@ export async function registerNewsletterAdminRoutes(
   );
   app.put(`${base}/campaigns/:id`, write, async (req, reply) =>
     reply.send({ data: await deps.campaigns.update(idOf(req), updateCampaignRequestSchema.parse(req.body)) }),
+  );
+  app.post(`${base}/campaigns/audience-estimate`, read, async (req, reply) =>
+    reply.send({ data: await deps.campaigns.estimateAudience(estimateCampaignAudienceRequestSchema.parse(req.body)) }),
   );
   app.get(`${base}/campaigns/:id/group`, read, async (req, reply) =>
     reply.send({ data: await deps.campaigns.getGroup(idOf(req)) }),

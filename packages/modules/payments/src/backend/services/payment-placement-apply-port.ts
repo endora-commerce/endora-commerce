@@ -31,6 +31,7 @@ export class PaymentPlacementApplyService implements PaymentPlacementApplyPort {
       paymentMethodId: string;
       amount: string;
       currency: string;
+      settled?: boolean;
     },
   ): Promise<PaymentOpened> {
     // command-coverage-ignore: the payment row an audited order placement opens,
@@ -42,6 +43,7 @@ export class PaymentPlacementApplyService implements PaymentPlacementApplyPort {
       paymentMethodId: input.paymentMethodId,
       amount: input.amount,
       currency: input.currency,
+      ...(input.settled ? { status: 'paid' as const, paidAt: new Date() } : {}),
     });
     await em.persist(payment).flush();
     return recordOf(payment);

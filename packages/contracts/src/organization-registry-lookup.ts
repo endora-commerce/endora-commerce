@@ -234,8 +234,11 @@ export const organizationTaxIdValidationRecordSchema = z.object({
   errorKind: z.string().nullable(),
   requestedByAdminUserId: z.string().nullable(),
   createdAt: isoDateTimeSchema,
-  /** `admin` — an administrator's "Validate now"; `registration` — the lookup a self-registration carried. */
-  origin: z.enum(['admin', 'registration']),
+  /**
+   * `admin` — an administrator's "Validate now"; `registration` — the lookup a self-registration carried;
+   * `retry` — an automatic attempt after a lookup the registry did not answer (issue #1878).
+   */
+  origin: z.enum(['admin', 'registration', 'retry']),
   registryDetails: registryDetailsSchema.nullable(),
   submittedValues: submittedCompanyValuesSchema.nullable(),
   /** Computed on read; `null` for an admin row, `[]` for a registration row that matches. */

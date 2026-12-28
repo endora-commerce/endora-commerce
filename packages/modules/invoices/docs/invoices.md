@@ -58,7 +58,15 @@ setting too, and goes out when the number arrives. The debit note's e-mail links
 guest's order, or a colleague's return the buyer may not read, it has no link and always carries the PDF. The e-mail is written in the language of the order
 (`orderEmailLanguagePort` of `orders`). For an order paid by a related payer the e-mails about an
 invoice and a corrective invoice also go to the payer's members with *View orders we pay for*, when
-the `related_payers` module is on; a debit note goes to the buyer alone. The PDF is not stored: every download is rendered from the
+the `related_payers` module is on; a debit note goes to the buyer alone. The e-mails that follow this setting leave from a
+queue (issue #3513): `invoices.issued.email` for an invoice and a correction, `returns-notifications` of
+`returns` for a debit note. When the mail server does not answer, the sending is tried again, five times in
+about two and a half minutes, and a restart loses none that is queued. A process that stops between storing
+the document and queuing its e-mail sends none; for a number from the accounting system, the system's next
+report of it makes up for that within seven days of the document's creation. A repeated attempt leaves out
+whoever was already told; only a process that stops right after the mail server took a message sends that one
+twice. The setting is read anew each time. Two are sent at once, without a queue: the e-mail of an
+invoice you issue by hand and one you resend, because the screen says what became of it. The PDF is not stored: every download is rendered from the
 document template (see *PDF templates*).
 
 ### The languages of an invoice {#the-languages-of-an-invoice}

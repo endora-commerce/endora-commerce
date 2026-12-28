@@ -63,6 +63,14 @@ export const MIGRATOR_DRIVING_TESTS: readonly MigratorDrivingTest[] = [
       'and transactional refusal without changing migration policy.',
   },
   {
+    path: 'test/integration/customers/drop-customer-addresses-migration.test.ts',
+    reason:
+      'Spec 173 release 2 T-M1: reverts the customers drop of customer_addresses, seeds live, ' +
+      'refused and soft-deleted rows, and drives the registered migrator through the refusal ' +
+      '(schema, rows and pending state unchanged) and through the drop. The migration is the ' +
+      'thing under test.',
+  },
+  {
     path: 'test/integration/catalog/attributes-migration-parity.test.ts',
     reason:
       'Feature 061 SC-001 parity: reverts the attributes-on-custom-fields migration, seeds ' +

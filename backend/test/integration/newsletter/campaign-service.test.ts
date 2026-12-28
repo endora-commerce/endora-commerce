@@ -75,7 +75,7 @@ describe('newsletter campaign service (US2)', () => {
     const content = new NewsletterContentService();
     const dispatch = new NewsletterCampaignDispatchService({
       emFactory: () => db.em(),
-      audience: new NewsletterAudienceResolver(() => db.em()),
+      audience: new NewsletterAudienceResolver(() => db.em(), async () => null),
       content,
       optIn,
       links: { confirm: (t) => `c?${t}`, unsubscribe: (t) => `u?${t}` },
@@ -85,7 +85,7 @@ describe('newsletter campaign service (US2)', () => {
     service = new NewsletterCampaignService({
       emFactory: () => db.em(),
       commandBus: newsletterTestCommandBus(() => db.em()),
-      audience: new NewsletterAudienceResolver(() => db.em()),
+      audience: new NewsletterAudienceResolver(() => db.em(), async () => null),
       dispatch,
       content,
       isProviderConfigured: async () => providerConfigured,
@@ -165,7 +165,7 @@ describe('newsletter campaign service (US2)', () => {
 
     const dispatch = new NewsletterCampaignDispatchService({
       emFactory: () => db.em(),
-      audience: new NewsletterAudienceResolver(() => db.em()),
+      audience: new NewsletterAudienceResolver(() => db.em(), async () => null),
       content: new NewsletterContentService(),
       optIn: new NewsletterOptInService({} as unknown as SettingsService, new NewsletterTokenHelper('s')),
       links: { confirm: (t) => `c?${t}`, unsubscribe: (t) => `u?${t}` },
@@ -259,7 +259,7 @@ describe('newsletter campaign service (US2)', () => {
       const optIn = new NewsletterOptInService({} as unknown as SettingsService, new NewsletterTokenHelper('s'));
       const dispatch = new NewsletterCampaignDispatchService({
         emFactory: () => db.em(),
-        audience: new NewsletterAudienceResolver(() => db.em()),
+        audience: new NewsletterAudienceResolver(() => db.em(), async () => null),
         content,
         optIn,
         links: { confirm: (t) => `c?${t}`, unsubscribe: (t) => `u?${t}` },
@@ -271,7 +271,7 @@ describe('newsletter campaign service (US2)', () => {
       branded = new NewsletterCampaignService({
         emFactory: () => db.em(),
         commandBus: newsletterTestCommandBus(() => db.em()),
-        audience: new NewsletterAudienceResolver(() => db.em()),
+        audience: new NewsletterAudienceResolver(() => db.em(), async () => null),
         dispatch,
         content,
         isProviderConfigured: async () => true,

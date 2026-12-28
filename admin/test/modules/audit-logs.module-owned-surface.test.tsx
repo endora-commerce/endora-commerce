@@ -165,6 +165,9 @@ const screenIsRendered = (): boolean => screen.queryAllByText(/auditLog\.page\.t
 
 /** The admin's own unknown-path answer, rendered by `ModuleRoute`'s gate. */
 const notFoundIsRendered = (): boolean => screen.queryAllByText(/app\.notFound/).length > 0;
+// Issue #3555: a screen of a module that is on, withheld by permission, names the permission
+// it needs instead of answering "not found".
+const noAccessIsRendered = (): boolean => screen.queryAllByText(/app\.noAccess\./).length > 0;
 
 describe('audit_logs owns its admin surface', () => {
   it('contributes its sidebar entry from the registry, labelled in its own namespace', () => {
@@ -206,7 +209,7 @@ describe('audit_logs owns its admin surface', () => {
     expect(sidebarHrefs()).not.toContain('/audit-log');
 
     const deepLink = renderAt('/audit-log');
-    await waitFor(() => expect(notFoundIsRendered()).toBe(true));
+    await waitFor(() => expect(noAccessIsRendered()).toBe(true));
     deepLink.unmount();
   });
 

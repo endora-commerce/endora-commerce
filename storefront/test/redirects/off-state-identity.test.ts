@@ -27,7 +27,7 @@ import { ORIGIN, channel, mapOf, nextTrailingSlashAnswer, request, wire, type Wi
  * longer kept by a cache (`private, no-store`), whatever this module's state; and the language `308`s
  * likewise, since a kept one looped once the default language's prefix was switched on (issue #3050).
  * A page rendered without a session on an open channel carries `x-storefront-anonymous-page`, which
- * tells the service worker that it may be kept for offline use.
+ * tells the service worker that it may be kept for offline use, and names its language prefix.
  *
  * `/gone` itself is not on the list: `gone` became a reserved, language-neutral segment with this
  * feature (`contracts/storefront-map.md` §6), whatever the module's state, so a CMS page slugged
