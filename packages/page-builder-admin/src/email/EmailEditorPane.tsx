@@ -734,7 +734,7 @@ function mergeEmbedSelects(
       ...insertTemplate,
       fields: {
         ...insertTemplate.fields,
-        code: { type: 'select', label: 'Template', options: [{ label: '—', value: '' }, ...templateOptions] },
+        code: { ...insertTemplate.fields?.code, type: 'select', options: [{ label: '—', value: '' }, ...templateOptions] },
       },
     } as ComponentConfig;
   }

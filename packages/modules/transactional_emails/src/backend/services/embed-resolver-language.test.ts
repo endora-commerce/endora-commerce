@@ -137,8 +137,8 @@ describe('EmbedResolver — what an embed holds itself (#3198)', () => {
     const layout = {
       root: { props: {} },
       content: [
-        ...embedding('EmailInsertBlock', 'footer').content,
-        ...embedding('EmailInsertTemplate', 'layout').content,
+        ...(embedding('EmailInsertBlock', 'footer').content ?? []),
+        ...(embedding('EmailInsertTemplate', 'layout').content ?? []),
       ],
     } as unknown as PuckDataTree;
     const em = fakeEm(

@@ -62,11 +62,10 @@ describe('the field labels of the e-mail blocks', () => {
       const labels = labelsOf(inEnglish[name]);
       for (const [path, label] of labelsOf(config)) if (labels.get(path) !== label) own.push([`${name} ${path}`, labels.get(path) ?? '']);
     }
-    // The three whose field the editor draws itself, under a name of its own.
+    // The two whose field the editor draws itself, under a name of its own.
     expect(own).toEqual([
       ['transactional_emails.EmailRichText content', 'Content'],
       ['transactional_emails.EmailInsertBlock code', 'Block'],
-      ['transactional_emails.EmailInsertTemplate code', 'Template'],
     ]);
   });
 

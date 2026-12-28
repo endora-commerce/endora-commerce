@@ -1189,7 +1189,7 @@ export const EmailInsertBlock: ComponentConfig<EmailInsertBlockProps> = {
 /** Embeds a whole e-mail template by its code (#3198); the editor offers the templates to choose from. */
 export const EmailInsertTemplate: ComponentConfig<EmailInsertTemplateProps> = {
   label: 'Insert template',
-  fields: { code: { type: 'text', label: 'Template code' } },
+  fields: { code: { type: 'text', label: 'Template' } },
   defaultProps: { code: '' },
   render: ({ code }) => {
     // Puck mounts `render` as a component — see `EmailLogo` above.
