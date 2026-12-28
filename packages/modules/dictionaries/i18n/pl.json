@@ -69,7 +69,7 @@
   "languages.searchPlaceholder": "Szukaj kodu, nazwy lub kraju",
   "languages.addLanguage": "Dodaj język",
   "languages.loading": "Ładowanie języków…",
-  "languages.catalogueHint": "Lista zawiera wszystkie języki ISO 639-1. Tylko aktywne języki są dostępne w kanałach sprzedaży, tłumaczeniach i sklepach — aktywuj język, aby zacząć go używać. Język jest powiązany z krajami obecnymi w zakładce Kraje.",
+  "languages.catalogueHint": "Tylko aktywne języki trafiają do kanałów sprzedaży, tłumaczeń i sklepów.",
   "languages.filter.status": "Filtruj według statusu",
   "languages.filter.all": "Wszystkie języki",
   "languages.filter.active": "Aktywne",
