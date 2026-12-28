@@ -1078,7 +1078,9 @@ describe('stock shared by the variants of a product (issue #3558) [integration]'
       const blue = { ...red, variantId: shirt.blue };
       const missing = await split(shirt, [red]);
       expect(missing.statusCode).toBe(422);
-      expect(missing.body).toContain(`${shirt.sku}-B`);
+      // The administrator may not be allowed to see the product: the refusal names none of its variants.
+      expect(missing.body).toContain('some are missing');
+      expect(missing.body).not.toContain(shirt.sku);
       expect((await split(shirt, [red, blue, { ...red, variantId: randomUUID() }])).statusCode).toBe(422);
       expect((await split(shirt, [red, { ...blue, warehouseId: randomUUID() }])).statusCode).toBe(404);
       expect((await split(shirt, [red, red, blue])).statusCode).toBe(400);
