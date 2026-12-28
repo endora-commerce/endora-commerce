@@ -3142,13 +3142,6 @@
             "description": "OK"
           }
         }
-      },
-      "post": {
-        "responses": {
-          "200": {
-            "description": "OK"
-          }
-        }
       }
     },
     "/api/v1/admin/customers/{id}/block": {
@@ -11222,47 +11215,6 @@
     },
     "/api/v1/me/customer": {
       "get": {
-        "responses": {
-          "200": {
-            "description": "OK"
-          }
-        }
-      }
-    },
-    "/api/v1/me/customer/addresses": {
-      "get": {
-        "responses": {
-          "200": {
-            "description": "OK"
-          }
-        }
-      },
-      "post": {
-        "responses": {
-          "200": {
-            "description": "OK"
-          }
-        }
-      }
-    },
-    "/api/v1/me/customer/addresses/{addressId}": {
-      "delete": {
-        "responses": {
-          "200": {
-            "description": "OK"
-          }
-        }
-      },
-      "patch": {
-        "responses": {
-          "200": {
-            "description": "OK"
-          }
-        }
-      }
-    },
-    "/api/v1/me/customer/addresses/{addressId}/default": {
-      "put": {
         "responses": {
           "200": {
             "description": "OK"
