@@ -893,8 +893,11 @@ tworzenia nie pokazuje VAT, więc jego sekcje pokazują liczbę pozycji i warto�
 
 **Która stawka VAT.** Oferta przechowuje ceny netto, a nie stawkę VAT. Dopóki nie stanie się
 zamówieniem, każda pozycja pokazuje stawkę, którą zamówienie złożone teraz naliczyłoby za jej
-produkt: według statusu VAT i kraju rejestracji organizacji oraz reguł podatkowych, które mogą się
-różnić między typami produktów. Pozycja dodana podczas edycji ma stawkę dopiero po zapisaniu zmiany;
+produkt według reguł podatkowych, które mogą się różnić między typami produktów. Status VAT i kraj są
+tymi płatnika, którego oferta pokazuje: jego status VAT i kraj adresu, który oferta dla niego
+drukuje, a bez adresu kraj jego rejestracji. Gdy płaci kupujący albo oferta nie pokazuje płatnika, są
+to status VAT i kraj rejestracji kupującego. Zapytanie klienta nie pokazuje płatnika przed pierwszą
+odpowiedzią, więc do tego czasu jego VAT jest VAT-em kupującego, także w panelu. Pozycja dodana podczas edycji ma stawkę dopiero po zapisaniu zmiany;
 do tego czasu jej sekcja pokazuje tylko wartość netto. Gdy stała się zamówieniem, pokazuje stawki zapisane w pozycjach
 tego zamówienia, także wtedy, gdy status VAT albo reguła podatkowa zmieni się później: w widoku
 szczegółów i na liście, u kupującego i u administratora, oraz w pliku PDF. Jeżeli pozycje mają
@@ -904,7 +907,7 @@ da się odczytać — zamówienie nie ma już pozycji, produktu z oferty nie ma 
 stawkami albo moduł zamówień jest wyłączony — oferta pokazuje kwoty netto bez VAT. W API mówi o tym pole `taxRateStatus`: `single`
 (`taxRate` dotyczy każdej pozycji), `mixed` (`taxRate` wynosi `0`, a stawkę ma każda pozycja) albo
 `unknown` (wszystkie stawki wynoszą `0` i żadna nie jest prawdziwą stawką). VAT zamówienia zależy od
-jego płatnika i adresu rozliczeniowego, o czym strona klienta, szczegóły w panelu i wbudowany układ
+adresu rozliczeniowego wybranego przy składaniu zamówienia i od płatnika, o czym strona klienta, szczegóły w panelu i wbudowany układ
 PDF informują pod sumami.
 
 **Zapis.** Grupowanie zapisuje ten sam przycisk, który zapisuje pozycje — **Zapisz rewizję** albo

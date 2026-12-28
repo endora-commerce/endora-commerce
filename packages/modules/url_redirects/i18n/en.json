@@ -116,6 +116,8 @@
   "health.channel_inactive": "Channel inactive",
   "health.dropped_loop": "Dropped: loop",
   "health.unsafe_target": "Target not allowed",
+  "health.source_protected": "Never redirects",
+  "health.source_protected.hint": "The shop needs this address. Enter another old address or delete the redirect.",
   "health.disabled": "Off",
   "health.not_compiled": "Not applied yet",
   "health.kept_by_owner": "Kept by its owner",
