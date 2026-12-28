@@ -15,6 +15,18 @@ describe('FailurePanel', () => {
     expect(html).toContain('cart is unchanged');
   });
 
+  it.each([['en-US', 'Your order is already placed', 'View your orders'], ['pl-PL', 'Twoje zamówienie jest już złożone', 'Zobacz swoje zamówienia']])(
+    'leads to the orders, not back to checkout, when the cart was already ordered (%s)',
+    (locale, title, link) => {
+      const html = renderToString(<FailurePanel alreadyOrdered reason="Already placed." locale={locale} />);
+      expect(html).toContain(title);
+      expect(html).toContain('Already placed.');
+      expect(html).toContain(link);
+      expect(html).toMatch(/href="[^"]*\/orders"/);
+      expect(html).not.toMatch(/href="[^"]*\/(checkout|cart)"/);
+    },
+  );
+
   it('falls back to a generic message when no reason is given', () => {
     const html = renderToString(<FailurePanel reason={null} locale="en-US" />);
     expect(html).toContain('Something went wrong');

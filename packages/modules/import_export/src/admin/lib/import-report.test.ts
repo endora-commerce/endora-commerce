@@ -44,6 +44,12 @@ describe('a warning sentence', () => {
     );
   });
 
+  it('names the product whose stock counts per variant from now on (issue #3558)', () => {
+    expect(warningLabel({ kind: 'stock_counted_per_variant', sku: 'SHIRT-1' }, t)).toBe(
+      `report.warning.stockCountedPerVariant ${JSON.stringify({ sku: 'SHIRT-1' })}`,
+    );
+  });
+
   it('falls back to the generic sentence when a known kind lacks a field its sentence needs', () => {
     expect(warningLabel({ kind: 'url_key_shadows_redirect', index: 1, column: 'urlKey' }, t)).toBe(
       `report.warning.genericAt ${JSON.stringify({ row: 3, column: 'urlKey', kind: 'url_key_shadows_redirect' })}`,
@@ -95,6 +101,10 @@ describe('the outcome of a one-step import', () => {
     expect(importOutcome({ imported: 3, errors: [], fieldErrors: [{ rowNumber: 2, column: 'slug', code: 'CATEGORY_SLUG_TAKEN' }] })).toBe(
       'partial',
     );
+  });
+
+  it('names the refused rows when the others were stored, as the stock file does (issue #3558)', () => {
+    expect(importOutcome({ imported: 2, errors: [{ index: 1, reason: 'unknown variant_id' }] })).toBe('rowsRefused');
   });
 
   it('is empty when the file held no data row', () => {

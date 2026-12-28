@@ -254,6 +254,9 @@ function EntityCard({
             showStatus(message, 'warning');
             break;
           }
+          case 'rowsRefused':
+            showStatus(t('importedRowsRefused', { count: data.imported, refused: data.errors.length }), 'warning');
+            break;
           case 'partial':
             showStatus(t('importedPartial', { count: data.imported, refused: data.fieldErrors?.length ?? 0 }), 'warning');
             break;
@@ -337,6 +340,11 @@ function EntityCard({
           {/* Mounted before it has text, so the result is announced (WCAG 2.2 SC 4.1.3). */}
           <InlineStatus {...status.props} visuallyHidden={importMessage !== null} data-testid="entity-import-status" />
         </div>
+
+        {/* Issue #3558 — else an operator who compares the file with the variants takes the rest for lost. */}
+        {entity.name === 'stock' && entity.canExport ? (
+          <p className="text-xs text-muted-foreground">{t('stock.exportNote')}</p>
+        ) : null}
 
         {/* Feature 174 — products import through a required profile and a dry run first. */}
         {entity.name === 'products' && entity.importHeader && entity.canImport ? (

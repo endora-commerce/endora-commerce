@@ -5,6 +5,7 @@ import type {
   DocumentRenderPort,
   InvoiceDetail,
   InvoiceEmailNotSentReason,
+  InvoiceKind,
   OrderReadPort,
   OrderRecord,
   TransactionalEmailSender,
@@ -80,6 +81,8 @@ export interface InvoiceEmailDispatchDeps {
    * the logical path.
    */
   channelUrlFactsFor?: (salesChannelId: string | null) => Promise<ChannelUrlFacts | null>;
+  /** Issue #3448 — records that the document was e-mailed; its failure is logged, the message has left. */
+  recordSent?: (invoiceId: string) => Promise<void>;
   log?: InvoiceEmailLog;
   /**
    * Issue #3513 — hands the e-mail about an issued document to the queue; `false`
@@ -118,7 +121,7 @@ const BUYER_KEY = 'buyer';
 
 /** What the e-mails about an invoice, a correction and a debit note differ in. */
 interface DocumentEmail {
-  readonly code: 'invoice_issued' | 'invoice_correction_issued' | 'debit_note_issued';
+  readonly code: 'invoice_issued' | 'proforma_issued' | 'invoice_correction_issued' | 'debit_note_issued';
   readonly orderId: string;
   readonly salesChannelId: string | null;
   readonly messageId: string;
@@ -130,6 +133,8 @@ interface DocumentEmail {
   readonly render: () => Promise<Buffer>;
   /** Whether it also goes to the people of an Organization that pays for the order (issue #3387). */
   readonly payerToo?: true;
+  /** Called when the buyer's own message has left, not again when a job repeats the others. */
+  readonly buyerTold?: () => Promise<void>;
   readonly document: { readonly type: 'invoice' | 'debit_note'; readonly id: string };
   readonly meta: Record<string, unknown>;
 }
@@ -137,12 +142,19 @@ interface DocumentEmail {
 const NO_PAYER: PayerNotice = { recipients: [], orderPagePath: '' };
 const PAYER_NOT_SENT = "[invoices] the payer's invoice e-mail was not sent";
 
+/** The template of a kind that has its own, and what its file is called; any other is sent as an invoice. */
+const EMAIL_OF: Partial<Record<InvoiceKind, { code: DocumentEmail['code']; file: string }>> = {
+  proforma: { code: 'proforma_issued', file: 'proforma' },
+  correction: { code: 'invoice_correction_issued', file: 'correction' },
+};
+
 /**
  * Dispatches the `invoice_issued` transactional email (feature 047, US5), and
- * since issue #3284 the ones about a correction and a debit note.
+ * since issue #3284 the ones about a correction and a debit note. A proforma,
+ * which is no invoice, has `proforma_issued` (issue #3459).
  * Builds template variables, optionally attaches the rendered PDF (attachment
  * mode) or supplies a storefront download link (link mode), and sends through
- * the transactional_emails sender. Idempotent on `messageId`.
+ * the transactional_emails sender. Idempotent on the message's id.
  *
  * **Best-effort, and now audible.** A failure still never throws to the caller
  * — issuance must not be undone (FR-029) — but the tolerance is narrow: a
@@ -172,7 +184,7 @@ export class InvoiceEmailDispatcher {
 
   async dispatch(
     invoiceId: string,
-    opts: { mode?: 'attachment' | 'link'; messageId?: string } = {},
+    opts: { mode?: 'attachment' | 'link'; /** Sent again on purpose, so under an id of its own. */ resend?: boolean } = {},
   ): Promise<InvoiceEmailDispatchResult> {
     return this.contained({ invoiceId }, async (sender) =>
       this.deliverInvoice(sender, await this.deps.invoiceService.buildDetail(invoiceId), opts, new Sending()),
@@ -182,44 +194,56 @@ export class InvoiceEmailDispatcher {
   private async deliverInvoice(
     sender: TransactionalEmailSender,
     detail: InvoiceDetail,
-    opts: { mode?: 'attachment' | 'link'; messageId?: string },
+    opts: { mode?: 'attachment' | 'link'; resend?: boolean },
     sending: Sending,
   ): Promise<InvoiceEmailNotSentReason | null> {
     if (!detail.orderId) return 'invoice_not_found';
-    // Issue #3284 — a correction says that it is one, by a template of its own.
-    const code = detail.kind === 'correction' ? 'invoice_correction_issued' : 'invoice_issued';
+    // Issues #3284 and #3459 — a correction and a proforma say what they are, each by a template of its own.
+    const { code, file } = EMAIL_OF[detail.kind] ?? { code: 'invoice_issued', file: 'invoice' };
+    const document = { number: detail.number, total: detail.grossTotal.toFixed(2), currency: detail.currency };
     return this.deliver(
       sender,
       {
         code,
         orderId: detail.orderId,
         salesChannelId: detail.salesChannelId,
-        messageId: opts.messageId ?? `${code}:${detail.id}`,
+        messageId: `${code}:${detail.id}${opts.resend ? `:resend:${Date.now()}` : ''}`,
         ...(opts.mode ? { mode: opts.mode } : {}),
         // Owner ruling OR-14 (feature 167) — the storefront order page, which lists
         // the order's invoices with their PDF download, in the e-mail's language. The
         // former `/orders/:id/invoices/:id/pdf` storefront address was served by nothing.
         path: `/orders/${encodeURIComponent(detail.orderId)}`,
         variables: (downloadUrl, order) => ({
-          invoice: {
-            number: detail.number,
-            total: detail.grossTotal.toFixed(2),
-            currency: detail.currency,
-            downloadUrl,
-          },
+          ...(detail.kind === 'proforma'
+            ? { proforma: { ...document, orderUrl: downloadUrl } }
+            : { invoice: { ...document, downloadUrl } }),
           order: { businessId: order.businessId },
         }),
-        filename: `${detail.kind === 'correction' ? 'correction' : 'invoice'}-${detail.number.replace(/\W+/g, '_')}.pdf`,
+        filename: `${file}-${detail.number.replace(/\W+/g, '_')}.pdf`,
         render: () => renderInvoicePdf(this.deps.documents, detail),
         // D-59 — the delivery record has to be findable by the document, not
         // only by the recipient: "was invoice FV 1/2026 delivered" is the
         // support question this whole record exists to answer.
         document: { type: 'invoice', id: detail.id },
         payerToo: true,
+        buyerTold: () => this.recordSent(detail.id),
         meta: { kind: code, invoiceId: detail.id, orderId: detail.orderId },
       },
       sending,
     );
+  }
+
+  /** Issue #3448 — the message has left by now, so a record that fails is logged and fails nothing. */
+  private async recordSent(invoiceId: string): Promise<void> {
+    try {
+      await this.deps.recordSent?.(invoiceId);
+    } catch (error) {
+      rethrowIfModuleDisabled(error);
+      this.log('[invoices] that the document was e-mailed was not recorded', {
+        invoiceId,
+        error: error instanceof Error ? error.message : error,
+      });
+    }
   }
 
   /**
@@ -380,7 +404,9 @@ export class InvoiceEmailDispatcher {
     if (sending.has(BUYER_KEY)) return null;
     const outcome = await send(to, doc.messageId, doc.path);
     await sending.answered(BUYER_KEY);
-    return outcome.status === 'sent' ? null : outcome.status;
+    if (outcome.status !== 'sent') return outcome.status;
+    await doc.buyerTold?.();
+    return null;
   }
 
   private async contained(

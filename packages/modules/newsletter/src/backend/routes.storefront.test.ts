@@ -197,3 +197,19 @@ describe('publicConsentSource', () => {
     expect(publicConsentSource('admin')).toBe('storefront');
   });
 });
+
+describe('POST /api/v1/newsletter/unsubscribe (issue #3175)', () => {
+  it('has a limit of its own, and keeps the form bodies it reads to itself', async () => {
+    const instance = Fastify();
+    const limits: unknown[] = [];
+    instance.addHook('onRoute', ({ method, url, config }) => {
+      if (method === 'POST' && url === '/api/v1/newsletter/unsubscribe') limits.push((config as { rateLimit?: unknown }).rateLimit);
+    });
+    await registerNewsletterStorefrontRoutes(instance, { tokens } as unknown as NewsletterStorefrontDeps);
+    app = instance;
+    expect(limits).toEqual([{ max: 6000, timeWindow: '1 minute' }]);
+    const form = { method: 'POST' as const, headers: { 'content-type': 'application/x-www-form-urlencoded' }, payload: 'List-Unsubscribe=One-Click' };
+    expect((await instance.inject({ ...form, url: '/api/v1/newsletter/unsubscribe?token=none' })).statusCode).toBe(200);
+    expect((await instance.inject({ ...form, url: '/api/v1/newsletter/subscribe' })).statusCode).toBe(415);
+  });
+});

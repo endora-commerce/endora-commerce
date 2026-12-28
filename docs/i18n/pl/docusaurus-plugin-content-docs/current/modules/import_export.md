@@ -34,7 +34,7 @@ do których ma uprawnienie.
 | --- | --- | --- | --- | --- | --- |
 | `products` | ✓ | ✓ | `catalog:read` | `catalog:write` | Kolumny globalne, kanału oraz kanału i języka; import wymaga profilu i zapisuje produkty pojedynczo; `type` produktu nie można zmienić po utworzeniu |
 | `categories` | ✓ | ✓ | `catalog:read` | `catalog:write` | Wiersze dopasowywane po `id`, a bez niego po `slug`; klucze URL dla każdego kanału sprzedaży i języka; kategorie nadrzędne są wskazywane przez `parent_slug`; wiersze kategorii nadrzędnych muszą występować przed podrzędnymi |
-| `stock` | ✓ | ✓ | `inventory:read` | `inventory:write` | Operatorzy zmieniają tylko `on_hand`; rezerwacje są tylko do odczytu |
+| `stock` | ✓ | ✓ | `inventory:read` | `inventory:write` | Operatorzy zmieniają tylko `on_hand`; rezerwacje są tylko do odczytu. `variant_id` nadaje wariantowi własny stan, a produkt liczy odtąd stan osobno dla każdego wariantu (zobacz *Stan produktu z wariantami* w dokumentacji modułu magazynu); raport wymienia każdy taki produkt. Każdy wiersz, który da się zapisać, jest zapisywany; wiersz z nieznanym SKU, błędnym `variant_id` albo nieczytelną ilością trafia do raportu, a pozostałe zostają zapisane. Eksport zawiera ilości, które się liczą: ilość produktu, dopóki warianty dzielą jego stan, a ilości wariantów, gdy każdy ma własny. Pozostałe ilości są pominięte, a nie utracone |
 | `customers` | ✓ | — | `customers:read` | — | Import celowo nieobsługiwany — masowe tworzenie kont wymaga historii haseł, której nie da się przekazać w pliku CSV |
 | `orders` | ✓ | — | `orders:read` | — | Zamówienia powstają w procesie checkoutu; import historycznych zamówień ominąłby stany magazynowe, płatności i limity kredytowe |
 | `url-redirects` | ✓ | ✓ | `url_redirects:read` | `url_redirects:write` | Dostępna, gdy `url_redirects` jest włączony; najpierw sprawdzenie, a odrzucony wiersz nie zatrzymuje pozostałych (niżej) |
@@ -65,8 +65,11 @@ jest wycofywana, a odpowiedź podaje błędy według numerów wierszy (wiersz na
 tak jak pokazują je arkusze kalkulacyjne. Dzięki temu ponowne wgranie poprawionego pliku daje
 przewidywalny wynik.
 
+Wyjątkiem jest plik `stock`: każdy wiersz, który da się zapisać, jest zapisywany, duży plik częściami, a
+odpowiedź wymienia pozostałe po numerach wierszy, więc jeden błędny wiersz nie wstrzymuje aktualizacji stanów.
+
 Po imporcie ekran mówi, co się stało: plik zaimportowano, zaimportowano go z ostrzeżeniami,
-zaimportowano go, ale część komórek odrzucono, plik nie miał wierszy z danymi albo import wycofano.
+zaimportowano go, ale część wierszy lub komórek odrzucono, plik nie miał wierszy z danymi albo import wycofano.
 Pod spodem wymienia odrzucone wiersze, odrzucone komórki (`fieldErrors`) i ostrzeżenia, każde z tym
 samym numerem wiersza. Odrzucona komórka, na przykład klucz URL kategorii używany przez inną
 kategorię, nie zatrzymuje reszty wiersza. Ostrzeżenie, na przykład klucz URL, który jest też starym
@@ -445,6 +448,10 @@ tym obok wyniku sprawdzenia.
 Każdy wiersz produktu jest zapisywany we własnej transakcji. Odrzucony wiersz nie cofa pozostałych
 wierszy, a odrzucona komórka nie cofa reszty swojego wiersza. Ponowne uruchomienie tego samego pliku
 jest bezpieczne: zapisuje te same wartości jeszcze raz.
+
+Wiersz odrzucony z kodem `PRODUCT_URL_KEYS_BUSY` czekał 5 sekund na inny zapis tego samego produktu lub
+klucza URL albo na dodanie wielu produktów do kanału sprzedaży. Nic z tego wiersza nie zapisano i nie
+ma w pliku błędu: zaimportuj plik albo ten wiersz jeszcze raz.
 
 Import, który coś zapisał (nie próbny), prosi `catalog` przez `catalogBulkImportPort` o odświeżenie
 w tle statystyk bazy danych dla tabel produktów mniej więcej minutę później (kolejka

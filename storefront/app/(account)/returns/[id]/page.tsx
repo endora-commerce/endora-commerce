@@ -138,6 +138,13 @@ export default async function ReturnDetailPage({
           ) : null}
         </div>
       ) : null}
+      {query.submitted === 'already' ? (
+        <div role="status" className="b2b-auth__success mb-4">
+          <p className="m-0 text-ok">
+            {format(t('returns.case.alreadyReceived'), { kind: kindWord, reference: detail.reference ?? detail.rmaNumber ?? '' })}
+          </p>
+        </div>
+      ) : null}
       <h1 className="mb-2">{title}</h1>
       <p className="b2b-stacked__meta">
         <span className="b2b-stacked__status">

@@ -1155,7 +1155,8 @@ export type SettlementDecisionView = z.infer<typeof settlementDecisionViewSchema
 
 /**
  * Issue #3419 — what the provider has reported as refunded on the order's other
- * paid payments that no refund of the platform explains. A hint for the operator:
+ * paid payments that no confirmed refund of the platform explains. An unconfirmed one
+ * of another return may still explain it. A hint for the operator:
  * it is never taken for the refund in question.
  */
 export const reportedOnOtherPaymentsSchema = z.array(
@@ -1247,8 +1248,12 @@ export const closedCaseRefundStatementRequestSchema = z.discriminatedUnion('outc
     .object({
       outcome: z.literal('not_made'),
       reason: statementReasonSchema,
-      /** The operator saw that the provider reports a refund nothing explains, and that it is not this one. */
-      reportedSeen: z.literal(true).optional(),
+      /**
+       * The amount the operator saw the provider report that nothing explains (`reported`),
+       * and stated not to be this refund. Refused as `partly_reported` when more or less is
+       * reported by the time the statement is written.
+       */
+      reportedSeen: z.number().finite().positive().optional(),
     })
     .strict(),
 ]);
@@ -1776,16 +1781,17 @@ export interface PaymentRefundPort {
    *
    * `statement` (issue #3419) — for a refund nothing is paid under any more: why,
    * kept with who and when. It is taken once, so a second one answers `false`.
-   * `despiteReported`: the operator saw that the provider reports a refund nothing
-   * explains; without it, such a report refuses the statement.
+   * `despiteReported`: the amount the operator saw the provider report that nothing
+   * explains, a two-place decimal string. A report of any other amount, or of any
+   * without it, refuses the statement: `false`, and nothing is changed.
    */
-  stateNotMade(idempotencyKey: string, statement?: { reason: string; despiteReported?: true }): Promise<boolean>;
+  stateNotMade(idempotencyKey: string, statement?: { reason: string; despiteReported?: string }): Promise<boolean>;
   /**
    * Issue #3342 — {@link stateNotMade} as a Command, for `returns` to run as a
    * child of its own, so that the statement and the settlement it takes back
    * commit together. `null` when no refund is recorded under the key.
    */
-  stateNotMadeCommand(idempotencyKey: string, statement?: { reason: string; despiteReported?: true }): Promise<SettlementChildCommand<boolean> | null>;
+  stateNotMadeCommand(idempotencyKey: string, statement?: { reason: string; despiteReported?: string }): Promise<SettlementChildCommand<boolean> | null>;
   /**
    * Issues #2903, #3342 — the operator checked with the provider that the
    * unconfirmed refund under this key was made. It then counts as issued, with

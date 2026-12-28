@@ -1060,6 +1060,15 @@ export const AdminZoneNameSchema = z.enum([
    * unaffected and the zone carries no save session. Props: {@link AdminRoleZoneProps}.
    */
   'admin_users.roles.editor.aside',
+  /**
+   * Beside the role editor's permission list (`admin_users`' `AdminRolesPage`): a note about what
+   * the codes currently ticked do in another module — issue #3238.
+   *
+   * Mounted for a saved role and for one not yet created, with the codes the draft holds, and not
+   * while the role has full access. Read-only text: it writes nothing and carries no save
+   * session. Props: {@link AdminRolePermissionsZoneProps}.
+   */
+  'admin_users.roles.editor.permissions',
 ])
 
 export type AdminZoneName = z.infer<typeof AdminZoneNameSchema>;
@@ -1481,6 +1490,12 @@ export interface AdminRoleZoneProps {
   readonly roleId: string;
 }
 
+/** Props of `admin_users.roles.editor.permissions` — issue #3238. */
+export interface AdminRolePermissionsZoneProps {
+  /** The permission codes ticked in the editor, saved or not, sorted. */
+  readonly permissions: readonly string[];
+}
+
 /**
  * A zone mounted once at the end of an organization's detail screen.
  *
@@ -1834,6 +1849,7 @@ export interface AdminZonePropsMap extends Record<AdminZoneName, object> {
   'organization.detail.after': OrganizationDetailZoneProps;
   'admin_users.roles.list.columns': AdminRoleZoneProps;
   'admin_users.roles.editor.aside': AdminRoleZoneProps;
+  'admin_users.roles.editor.permissions': AdminRolePermissionsZoneProps;
   'organization.detail.overview': OrganizationDetailOverviewZoneProps;
   'organization.detail.sales': OrganizationDetailSalesZoneProps;
   'organization.detail.tabs': OrganizationDetailZoneProps;

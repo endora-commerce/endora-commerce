@@ -1,6 +1,8 @@
 import {
   defineModuleManifest,
   defineModuleSettingsManifest,
+  SALES_CHANNEL_HOOKABLE_ACTIONS,
+  toHookableActionDeclaration,
 } from '@endora-commerce/contracts';
 
 /**
@@ -64,6 +66,8 @@ export const manifest = defineModuleManifest({
   // answers that the administrator may see the file. The edge adds no order —
   // `settings` already declares `assets_library` — and closes no cycle.
   dependencies: ['assets_library', 'dictionaries', 'settings'],
+  // Issue #3268 — `catalog` keeps the products' URL keys in line with the languages a channel offers.
+  hookableActions: Object.values(SALES_CHANNEL_HOOKABLE_ACTIONS).map(toHookableActionDeclaration),
   settings,
   // Feature 074 (Constitution XVII), test C2 — functional base, and named by
   // ruling 1. Channel scoping is structural: Principle XII is non-negotiable,

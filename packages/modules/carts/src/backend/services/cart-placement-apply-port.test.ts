@@ -38,6 +38,8 @@ function harness(opts: { approvalStatus: CartApprovalStatus; currentUnitPrice: s
   let flushed = 0;
   const em = {
     find: async () => items,
+    // `lockCart` reads and sets the transaction's `lock_timeout`.
+    execute: async () => [],
     findOne: async () => cart,
     findOneOrFail: async () => cart,
     flush: async () => {
@@ -47,6 +49,8 @@ function harness(opts: { approvalStatus: CartApprovalStatus; currentUnitPrice: s
   };
   const recorded: Array<Record<string, unknown>> = [];
   const tx = {
+    // `lockCart` reads and sets the transaction's `lock_timeout`.
+    execute: async () => [],
     findOne: async () => cart,
     find: async () => items,
     create: (_entity: unknown, data: Record<string, unknown>) => data,

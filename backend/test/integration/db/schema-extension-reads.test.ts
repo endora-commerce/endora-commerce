@@ -31,6 +31,7 @@ let orm: MikroORM;
 const queries: string[] = [];
 let presentModules = new Set(['acme_erp']);
 const reads = createSchemaExtensionReads({
+  permissionChecker: () => undefined,
   declarations: () => [exposed, unexposed],
   state: { isPresent: (moduleId) => presentModules.has(moduleId) },
 });

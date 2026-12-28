@@ -736,6 +736,8 @@ export const manifest = defineModuleManifest({
     { code: 'BULK_TOO_LARGE' },
     { code: 'BUNDLE_SLOT_NOT_FOUND' },
     { code: 'BUNDLE_SLOT_OPTION_NOT_FOUND' },
+    // A product listing or its filter counts that reached the 5 s statement time limit (issue #3576).
+    { code: 'CATALOG_LISTING_TIMED_OUT' },
     // Issue #624 (#86) — the category refusals, which were `VALIDATION_FAILED`.
     { code: 'CATEGORY_HAS_CHILDREN' },
     { code: 'CATEGORY_MOVE_CYCLE' },
@@ -835,6 +837,7 @@ export const manifest = defineModuleManifest({
     { code: 'UNKNOWN_OPTION' },
     { code: 'URL_KEY_REDIRECT_TAKEOVER_REQUIRED' },
     // Issue #3268 — a product that cannot join a sales channel; without a token, a key write.
+    { code: 'CHANNEL_LANGUAGE_URL_KEY_CONFLICTS' },
     { code: 'URL_KEY_TAKEN', tokens: ['joins_channel', 'joins_channel_former', 'joins_channel_hidden', 'moves_to_default', 'moves_to_default_former', 'moves_to_default_hidden'] },
     { code: 'URL_REDIRECT_NOT_FOUND' },
     { code: 'VARIANT_AXIS_MISSING' },

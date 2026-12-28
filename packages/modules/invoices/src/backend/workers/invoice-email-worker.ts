@@ -6,12 +6,15 @@ import type { InvoiceEmailAttempt, InvoiceEmailDispatcher } from '../services/in
 /**
  * The e-mails about a document that was just issued, sent from a queue (issue
  * #3513, Constitution X), shaped as `returns`' notifications are: a mail server
- * that does not answer is tried again, and a restart loses nothing queued.
+ * that does not answer is tried again, and a restart loses nothing queued. A
+ * process that stops between storing the document and queuing sends nothing; a
+ * vendor that reports the number again is then what asks once more.
  *
  * **A job carries the document's id and nothing else.** Whether it is mailed, to
  * whom and what it says is read when the job runs. What an attempt sent is kept
  * on the job's progress — account ids, never an address — so the next one
- * repeats none of it.
+ * repeats none of it. One the mail server took just before the process stopped is
+ * not on it, and is sent a second time.
  */
 export const INVOICE_EMAIL_QUEUE = 'invoices.issued.email';
 export const INVOICE_EMAIL_SCOPE_REASON = 'invoices: send the e-mail about an issued document';

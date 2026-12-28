@@ -66,7 +66,7 @@ export function createBlogKeyHop(deps: KeyHopDeps): (request: BlogKeyHopRequest)
   const hop = createKeyHop(deps, { resolvePath: BLOG_RESOLVE_PATH, isPagePath: isBlogEntryPath });
   return async ({ logicalPath, routing, ...visitor }) => {
     const key = blogKeyOf(logicalPath, routing, visitor.languageCode);
-    return key !== null && canBeBlogKey(key) ? hop(key, visitor) : null;
+    return key !== null && canBeBlogKey(key) ? ((await hop(key, visitor))?.path ?? null) : null;
   };
 }
 

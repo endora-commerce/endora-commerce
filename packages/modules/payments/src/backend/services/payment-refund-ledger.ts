@@ -144,7 +144,8 @@ export class PaymentRefundLedger implements RefundLedger {
       }
       // The provider reported a refund that may be this one: its word goes first.
       if (standing.state !== 'pending') return 'refused';
-      if (compareDecimals(standing.reported, 0) > 0 && !statement?.despiteReported) return 'refused';
+      // Compared under the lock: a report that came after the operator looked was never confirmed.
+      if (compareDecimals(standing.reported, 0) > 0 && compareDecimals(standing.reported, statement?.despiteReported ?? 0) !== 0) return 'refused';
       return {
         ...(row.result ?? {}),
         state: 'failed',

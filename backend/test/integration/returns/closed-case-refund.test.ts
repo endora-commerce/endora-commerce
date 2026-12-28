@@ -54,7 +54,7 @@ describe('returns — the unconfirmed refund of a case that has ended (#3419)', 
     system(() => port.refund({ orderId, amount, currency: 'PLN', idempotencyKey: randomUUID() }));
 
   /** An order paid 150.00, with a case whose refund of 100.00 nothing confirms, settled as a credit since. */
-  async function closedCase(opts: { result?: object; reported?: string; open?: boolean } = {}) {
+  async function closedCase(opts: { result?: object; reported?: string; open?: boolean; pending?: boolean; rejected?: boolean } = {}) {
     const { orderId, itemIds } = await seedReturnableOrder(h.em());
     const paymentId = await system(async () => {
       const em = h.em().fork();
@@ -73,11 +73,12 @@ describe('returns — the unconfirmed refund of a case that has ended (#3419)', 
     const { id } = (created.json() as { data: { id: string } }).data;
     await sql(
       `insert into payment_refund_records (id, payment_id, order_id, idempotency_key, amount, currency, state, result, reported_elsewhere, created_at, updated_at)
-       values (?, ?, ?, ?, '100.00', 'PLN', 'failed', ?::jsonb, null, now(), now())`,
-      [randomUUID(), paymentId, orderId, id, JSON.stringify(opts.result ?? { state: 'failed' })],
+       values (?, ?, ?, ?, '100.00', 'PLN', ?, ?::jsonb, null, now(), now())`,
+      [randomUUID(), paymentId, orderId, id, opts.pending ? 'pending' : 'failed', opts.pending ? null : JSON.stringify(opts.result ?? { state: 'failed' })],
     );
     if (opts.reported) await sql('update payments set refunded_amount = ? where id = ?', [opts.reported, paymentId]);
-    if (!opts.open) await sql(`update return_cases set status_code = 'resolved', resolution_type = 'credit' where id = ?`, [id]);
+    if (opts.rejected) await sql(`update return_cases set status_code = 'rejected' where id = ?`, [id]);
+    else if (!opts.open) await sql(`update return_cases set status_code = 'resolved', resolution_type = 'credit' where id = ?`, [id]);
     return { id, orderId, paymentId };
   }
 
@@ -187,7 +188,57 @@ describe('returns — the unconfirmed refund of a case that has ended (#3419)', 
     expect(await read(id)).toMatchObject({ outcome: 'unconfirmed', reported: 40 });
     const refused = await state(id, { outcome: 'not_made', reason: REASON });
     expect(errorOf(refused)).toMatchObject({ details: { code: 'partly_reported', amount: '100.00', reported: '40.00', currency: 'PLN' } });
-    expect((await state(id, { outcome: 'not_made', reason: REASON, reportedSeen: true })).statusCode).toBe(200);
+    expect((await state(id, { outcome: 'not_made', reason: REASON, reportedSeen: 40 })).statusCode).toBe(200);
+  });
+
+  it('refuses a confirmation of another amount than the provider reports now', async () => {
+    const { id, paymentId } = await closedCase({ reported: '60.00' });
+    await sql(`update payments set refunded_amount = '140.00' where id = ?`, [paymentId]);
+    const refused = await state(id, { outcome: 'not_made', reason: REASON, reportedSeen: 60 });
+    expect(refused.statusCode).toBe(409);
+    expect(errorOf(refused).details).toMatchObject({ code: 'partly_reported', reported: '140.00' });
+    expect(await read(id)).toMatchObject({ outcome: 'unconfirmed', reported: 140, statement: null });
+    expect((await state(id, { outcome: 'not_made', reason: REASON, reportedSeen: 140 })).statusCode).toBe(200);
+  });
+
+  it.each([
+    ['nothing', undefined, undefined],
+    ['another amount', '60.00', 60],
+  ])('refuses it also when the report comes between the read of %s and the write', async (_name, reported, reportedSeen) => {
+    const { id, paymentId } = await closedCase(reported ? { reported } : {});
+    const connection = h.em().getConnection();
+    let stating: ReturnType<typeof state> | undefined;
+    // The provider's notification holds the payment while the statement, having read it, waits for it.
+    await connection.transactional(async (tx) => {
+      await connection.execute(`update payments set refunded_amount = '140.00' where id = ?`, [paymentId], 'all', tx);
+      stating = state(id, { outcome: 'not_made', reason: REASON, ...(reportedSeen ? { reportedSeen } : {}) });
+      void stating.then(() => undefined);
+      const waiting = `select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock' and query ilike '%payments%for update%'`;
+      await expect.poll(async () => (await sql(waiting, [])).length, { timeout: 10_000 }).toBeGreaterThan(0);
+    });
+    const refused = await stating!;
+    expect(refused.statusCode, refused.body).toBe(409);
+    expect(errorOf(refused).details).toMatchObject({ code: 'partly_reported', reported: '140.00' });
+    expect(await read(id)).toMatchObject({ outcome: 'unconfirmed', statement: null });
+  });
+
+  it.each([
+    ['a case rejected without a resolution', { rejected: true }],
+    ['a refund the gateway never answered', { pending: true }],
+  ])('takes the statement on %s', async (_name, opts) => {
+    const { id, orderId } = await closedCase(opts);
+    expect(await read(id)).toMatchObject({ outcome: 'unconfirmed', amount: 100 });
+    await expect(refund(orderId, 100)).rejects.toMatchObject({ details: { unconfirmedKeys: [id] } });
+    expect((await state(id, { outcome: 'not_made', reason: REASON })).statusCode).toBe(200);
+    expect((await refund(orderId, 100)).state).toBe('issued');
+  });
+
+  it('names an open return too, whose refund is stated in its settlement', async () => {
+    const { id, orderId } = await closedCase({ open: true });
+    await expect(refund(orderId, 100)).rejects.toMatchObject({ code: 'PAYMENT_REFUND_EXCEEDS_REMAINING', details: { unconfirmedKeys: [id] } });
+    expect(await read(id)).toBeNull();
+    const prefill = (await admin('GET', `${id}/settlement`)).json() as { data: { refundUnconfirmed?: object } };
+    expect(prefill.data.refundUnconfirmed).toMatchObject({ amount: 100, notMade: 'allowed' });
   });
 
   it('names what the provider reported on another payment of the order', async () => {
@@ -199,6 +250,13 @@ describe('returns — the unconfirmed refund of a case that has ended (#3419)', 
       await em.flush();
     });
     expect(await read(id)).toMatchObject({ outcome: 'unconfirmed', reported: 0, reportedOnOtherPayments: [{ amount: 30, currency: 'PLN' }] });
+    // Another return's unconfirmed refund of the same amount on that payment explains it.
+    await sql(
+      `insert into payment_refund_records (id, payment_id, order_id, idempotency_key, amount, currency, state, result, reported_elsewhere, created_at, updated_at)
+       select gen_random_uuid(), id, order_id, ?, '30.00', 'PLN', 'pending', null, '0.00', now(), now() from payments where order_id = ? and attempt_no = 2`,
+      [randomUUID(), orderId],
+    );
+    expect(await read(id)).not.toHaveProperty('reportedOnOtherPayments');
   });
 
   it('refuses a date before the refund was asked for or in the future, and a statement without its parts', async () => {

@@ -106,7 +106,9 @@ describe('SettingsPage — a setting the caller may read but not change', () => 
   it('renders the row read-only and names the permission it needs', async () => {
     renderPage('en');
     const field = await screen.findByRole('textbox', { name: 'Board fields' });
-    expect(field).toBeDisabled();
+    // Issue #3238 — locked, yet focusable and readable: read-only, not disabled.
+    expect(field).toHaveAttribute('readonly');
+    expect(field).not.toBeDisabled();
     expect(field).toHaveAccessibleDescription(expect.stringContaining('demo:configure'));
   });
 

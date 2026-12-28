@@ -12,7 +12,7 @@ import { CommandBus } from '@endora-commerce/platform/commands';
 import { resolveTenantContext } from '@endora-commerce/platform/composition';
 import { EventBus } from '@endora-commerce/platform/events';
 import { AuditLogEntry } from '@endora-commerce/platform/kernel';
-import { withSystemScope } from '@endora-commerce/platform/tenancy';
+import { withSystemScope, withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
 import { sealedCommandHookRegistry } from '@endora-commerce/test-kit/command-hooks';
 import type { PromotionUsageFinalizer } from '@endora-commerce/mod-promotions/ports';
 import { runWithTenantContext } from '../../../src/tenancy/tenant-context.js';
@@ -67,6 +67,9 @@ import { ADMIN, makeAddress, makeOrganization, setSetting } from '../related_pay
  *   administrator — the `system` actor and a `source` — is `integration`, a
  *   call under the buyer's own customer actor is `storefront`; measured on the
  *   hook data of a probe `order.place` hook;
+ * - an administrator without an impersonation is refused `403 FORBIDDEN` with
+ *   nothing written (issue #2389); one impersonating the buyer places, and the
+ *   admin order route is unaffected;
  * - the deprecated `orderPlacementPort.placeOrder` runs the same Command;
  * - the owner off answers 503 `MODULE_DISABLED`.
  */
@@ -372,6 +375,69 @@ describe('orderCommandPort.place — the checkout’s order.place Command (186 U
         await refusal(asWorker(() => port.place(BUYER, body(), { source: 'Not A Code', workingBasketId }))),
       ).toMatchObject({ statusCode: 422, code: 'VALIDATION_FAILED' });
       expect(await cartExists(workingBasketId)).toBe(false);
+    });
+  });
+
+  describe('an administrator orders through the admin route, not the port (issue #2389)', () => {
+    const plain = () =>
+      body({ payerOrganizationId: undefined, billingAddressId: SEED_ADDRESS_BILLING_ID, paymentMethodId: SEED_PAYMENT_METHOD_ID });
+    const adminContext = resolveTenantContext({ kind: 'admin', adminUserId: TEST_ADMIN_ID });
+    const asAdmin = <T>(fn: () => Promise<T>): Promise<T> => runWithTenantContext(adminContext, fn);
+    const orders = () => count(`select count(*)::text as n from orders`);
+    const FORBIDDEN = { statusCode: 403, code: 'FORBIDDEN' };
+
+    it('refuses an administrator, a job acting for one and one who only names themselves in ctx, writing nothing', async () => {
+      await seedCartForStubCustomer(h.em());
+      const before = await orders();
+      const named = { ...BUYER, impersonatorAdminUserId: TEST_ADMIN_ID };
+      expect(await refusal(asAdmin(() => port.place(BUYER, plain())))).toMatchObject(FORBIDDEN);
+      expect(await refusal(asAdmin(() => port.place(named, plain())))).toMatchObject(FORBIDDEN);
+      expect(
+        await refusal(withSystemScopeActingFor(TEST_ADMIN_ID, 'test: a queued job', () => port.place(BUYER, plain()))),
+      ).toMatchObject(FORBIDDEN);
+      const legacy = h.container.resolve<OrderPlacementPort>('orderPlacementPort');
+      expect(await refusal(asAdmin(() => legacy.placeOrder(BUYER, plain())))).toMatchObject(FORBIDDEN);
+      expect(await orders()).toBe(before);
+    });
+
+    it('refuses with product_visibility_rules off too', async () => {
+      await withModuleOff('product_visibility_rules', 'deactivated', async () => {
+        expect(await refusal(asAdmin(() => port.place(BUYER, plain())))).toMatchObject(FORBIDDEN);
+      });
+    });
+
+    it('places for an administrator who impersonates the buyer', async () => {
+      await seedCartForStubCustomer(h.em());
+      const impersonating = resolveTenantContext({
+        kind: 'customer',
+        customerAccountId: TEST_CUSTOMER_ID,
+        organizationId: X,
+        impersonatorAdminUserId: TEST_ADMIN_ID,
+      });
+      const record = await runWithTenantContext(impersonating, () =>
+        port.place({ ...BUYER, impersonatorAdminUserId: TEST_ADMIN_ID }, plain()),
+      );
+      expect((await entriesOf(record.id)).map((e) => e.action)).toEqual(['order.place_on_behalf']);
+    });
+
+    it('leaves POST /api/v1/admin/orders as it was', async () => {
+      const res = await h.app.inject({
+        method: 'POST',
+        url: '/api/v1/admin/orders',
+        cookies: ADMIN,
+        payload: {
+          customerAccountId: TEST_CUSTOMER_ID,
+          salesChannelId: await systemDefaultSalesChannelId(h.em()),
+          items: [{ productId: SEED_PRODUCT_101_ID, quantity: 1 }],
+          deliveryMethodId: SEED_DELIVERY_METHOD_ID,
+          paymentMethodId: SEED_PAYMENT_METHOD_ID,
+          deliveryAddressId: SEED_ADDRESS_DELIVERY_ID,
+          billingAddressId: SEED_ADDRESS_BILLING_ID,
+        },
+      });
+      expect(res.statusCode, res.body).toBe(201);
+      const { id } = (res.json() as { data: { id: string } }).data;
+      expect((await entriesOf(id)).map((e) => e.action)).toContain('order.place_on_behalf');
     });
   });
 
