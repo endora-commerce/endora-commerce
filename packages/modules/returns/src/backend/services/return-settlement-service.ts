@@ -160,6 +160,8 @@ export interface ReturnSettlementServiceDeps {
    * only while {@link debitNoteAvailable} says `invoices` is present.
    */
   debitNote?: DebitNotePort;
+  /** Issue #3284 — has the note mailed to the buyer, once the case is settled. Absent: no mail. */
+  emailDebitNote?: (rc: ReturnCase) => void;
 }
 
 /** The order's two charges as recomputed for this case (issue #876). */
@@ -1601,6 +1603,7 @@ export class ReturnSettlementService {
 
     // Step 5 — after commit.
     this.emitSettled(rc, refund, total, plan.resolutionType === 'refund' ? paidPart : undefined);
+    if (debitNoteOutcome?.outcome === 'issued') this.deps.emailDebitNote?.(rc);
     return result;
   }
 

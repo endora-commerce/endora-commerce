@@ -311,7 +311,7 @@ describe('placeOrder — the stock reservation apply port, against a live transa
       expect(snapshot.length).toBe(warehouses.length);
       for (const row of snapshot) {
         expect(row).not.toBeInstanceOf(StockLevel);
-        expect(Object.keys(row).sort()).toEqual(['available', 'productId', 'variantId', 'warehouseId']);
+        expect(Object.keys(row).sort()).toEqual(['available', 'productId', 'stockVariantId', 'variantId', 'warehouseId']);
       }
       const managed = await tx.find(StockLevel, { productId: SEED_PRODUCT_101_ID });
       for (const row of snapshot) {

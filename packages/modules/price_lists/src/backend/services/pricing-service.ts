@@ -452,6 +452,8 @@ export class PricingService implements PricingServiceContract {
     priceListId: string;
     currencyCode: string;
     productIds: readonly string[];
+    /** Issue #3571 — variants of those products to price as well, each under its own id. */
+    variantIds?: readonly string[];
     /** The feed's channel, whose catalogue price the book's rows are taken off. */
     salesChannelId?: string;
   }): Promise<Map<string, string>> {
@@ -465,6 +467,7 @@ export class PricingService implements PricingServiceContract {
       salesChannelId: input.salesChannelId,
       currencyCode: input.currencyCode,
       products,
+      variantIds: input.variantIds ?? [],
     });
   }
 

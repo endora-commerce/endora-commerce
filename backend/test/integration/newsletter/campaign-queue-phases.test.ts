@@ -42,7 +42,7 @@ describe('newsletter campaign queue phases (US2 / Principle X)', () => {
     );
     dispatch = new NewsletterCampaignDispatchService({
       emFactory: () => db.em(),
-      audience: new NewsletterAudienceResolver(() => db.em()),
+      audience: new NewsletterAudienceResolver(() => db.em(), async () => null),
       content: new NewsletterContentService(),
       optIn,
       links: { confirm: (t) => `c?${t}`, unsubscribe: (t) => `u?${t}` },
@@ -120,7 +120,7 @@ describe('newsletter campaign queue phases (US2 / Principle X)', () => {
     function refusingEverything(): void {
       dispatch = new NewsletterCampaignDispatchService({
         emFactory: () => db.em(),
-        audience: new NewsletterAudienceResolver(() => db.em()),
+        audience: new NewsletterAudienceResolver(() => db.em(), async () => null),
         content: new NewsletterContentService(),
         optIn: new NewsletterOptInService({} as unknown as SettingsService, new NewsletterTokenHelper('s')),
         links: { confirm: (t) => `c?${t}`, unsubscribe: (t) => `u?${t}` },

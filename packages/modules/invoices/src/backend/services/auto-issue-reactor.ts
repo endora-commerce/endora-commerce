@@ -180,13 +180,13 @@ export function createAutoIssueReactor(deps: AutoIssueReactorDeps): {
       return;
     }
     if (detail.status === 'pending') return;
-    if (!(await dispatcher.sendOnIssueEnabled(detail.salesChannelId))) return;
 
-    // Nothing catches here: `dispatch` contains its own failures and names
+    // Nothing catches here: `issued` contains its own failures and names
     // them in the result (FR-029), and the one thing it re-throws is a
-    // presence answer that must reach the bus.
-    const result = await dispatcher.dispatch(detail.id);
-    if (result.sent) return;
+    // presence answer that must reach the bus. `null`: the setting is off, or
+    // the queue has it (issue #3513), and its job logs what becomes of it.
+    const result = await dispatcher.issued(detail.id);
+    if (result === null || result.sent) return;
     log(NOT_EMAILED, {
       invoiceId: detail.id,
       orderId,

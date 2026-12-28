@@ -1176,7 +1176,8 @@ The command palette's **Open RFQ inbox** entry is offered to a role holding `rfq
 
 `platform_admin` holds both. **Existing roles made by an operator do not get `rfqs:read`
 automatically**: a read-only role made before this code existed still cannot open quote requests,
-and opening one by a direct link shows *Page not found*. To give such a role read access, open
+and opening one by a direct link says that the role lacks the permission, naming each one that
+opens the screen, **View quote requests** among them. To give such a role read access, open
 **Access → Roles**, edit the role and tick **View quote requests**.
 
 On the API, every admin `GET` route of this module accepts either code, except four that stay on

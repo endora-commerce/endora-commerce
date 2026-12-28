@@ -5,6 +5,7 @@ import { HttpError } from '@endora-commerce/platform/http';
 import { StockLevel } from '../entities/stock-level.entity.js';
 import { Warehouse } from '../entities/warehouse.entity.js';
 import { lockStockLevels } from '../services/stock-level-locks.js';
+import { countedOnHand, lockProductsForSwitch, perVariantProducts, switchToPerVariant } from '../services/stock-scope.js';
 
 /**
  * The stock level Commands (issue #2474, Constitution XIII):
@@ -35,6 +36,11 @@ export interface StockLevelChange {
   variantId: string | null;
   before: number;
   after: number;
+  /**
+   * What counted for the whole product before, only on the write that made it count per variant
+   * (issue #3558): the total then changes by more than this row.
+   */
+  cumulativeBefore?: number;
 }
 
 /**
@@ -89,6 +95,11 @@ export interface StockLevelAdjustValues {
  * records no entry and dispatches no event ("no write ⇒ no audit row"). A
  * change dispatches `inventory.adjusted.v1` once, on the commit, for the
  * restock fan-out (US6) and the low-stock crossing alert (US4).
+ *
+ * The first quantity written for a variant, 0 included, makes the product count
+ * stock per variant (issue #3558). That is a change of its own: it is recorded
+ * even when the count stays 0, with the reservations it moved, and announced, because the product's
+ * total changes with it. Run it inside `withStableStockMode`.
  */
 export function makeAdjustStockLevelCommand(values: StockLevelAdjustValues): Command<StockLevelChange> {
   return {
@@ -98,6 +109,7 @@ export function makeAdjustStockLevelCommand(values: StockLevelAdjustValues): Com
     run: async ({ em }) => {
       const warehouse = await em.findOne(Warehouse, { id: values.warehouseId });
       if (!warehouse) throw new HttpError(404, 'WAREHOUSE_NOT_FOUND', 'Warehouse not found');
+      const [switched] = values.variantId ? await switchToPerVariant(em, [values.productId]) : [];
       const before = await writeOnHand(em, values, values.onHand);
       const result: StockLevelChange = {
         productId: values.productId,
@@ -105,11 +117,12 @@ export function makeAdjustStockLevelCommand(values: StockLevelAdjustValues): Com
         variantId: values.variantId,
         before,
         after: values.onHand,
+        ...(switched ? { cumulativeBefore: switched.countedBefore } : {}),
       };
-      if (before === values.onHand) return { result, skipAudit: true };
+      if (before === values.onHand && !switched) return { result, skipAudit: true };
       return {
         result,
-        before: { onHand: before },
+        before: { onHand: before, ...(switched ? { countedPerVariant: false } : {}) },
         // The SKU and the warehouse code keep the entry readable after either is renamed.
         after: {
           productId: values.productId,
@@ -118,13 +131,99 @@ export function makeAdjustStockLevelCommand(values: StockLevelAdjustValues): Com
           warehouseCode: warehouse.code,
           onHand: values.onHand,
           delta: values.onHand - before,
+          ...(values.variantId ? { variantId: values.variantId } : {}),
+          ...(switched ? { countedPerVariant: true, movedAllocationIds: switched.movedAllocationIds } : {}),
         },
       };
     },
     event: (result) =>
-      result.before === result.after
+      result.before === result.after && result.cumulativeBefore === undefined
         ? undefined
         : { eventName: INVENTORY_ADJUSTED_EVENT, payload: adjustedEvent(result) },
+  };
+}
+
+export const STOCK_LEVEL_SHARE_ACTION = 'stock_level.share_product_stock';
+export const PRODUCT_STOCK_SHARED_EVENT = 'inventory.product_stock_shared.v1';
+
+export interface ShareProductStockResult {
+  /** False when the variants shared the product's stock already; nothing was changed. */
+  changed: boolean;
+  productId: string;
+  /** Warehouses that held stock rows of the product and were left out of `levels`, so they now count 0. */
+  zeroedWarehouses: Array<{ id: string; code: string; name: string }>;
+  /** What the variants had together, for the low-stock check. */
+  cumulativeBefore: number;
+}
+
+/**
+ * `stock_level.share_product_stock` — an operator returns a product to shared stock: its own
+ * quantity serves every variant again (issue #3558).
+ *
+ * `levels` is what the product has now, given by the operator. The quantity stored on the product
+ * counted nowhere while its variants had their own and may be long out of date, so it is never put
+ * back on sale by itself: a warehouse that `levels` leaves out gets 0.
+ *
+ * The variants' quantities are set to 0 and kept in the audit entry. Left in place they would come
+ * back, out of date, the next time somebody writes a quantity for one variant. Open reservations
+ * stay where they are: with shared stock, what is reserved on any row of the product is taken off
+ * the product's quantity.
+ */
+export function makeShareProductStockCommand(values: {
+  productId: string;
+  productSku: string;
+  levels: ReadonlyArray<{ warehouseId: string; onHand: number }>;
+}): Command<ShareProductStockResult> {
+  return {
+    action: STOCK_LEVEL_SHARE_ACTION,
+    objectType: 'stock_level',
+    objectId: values.productId,
+    run: async ({ em }) => {
+      const { productId } = values;
+      await lockProductsForSwitch(em, [productId]);
+      if (!(await perVariantProducts(em, [productId])).has(productId)) {
+        return { result: { changed: false, productId, zeroedWarehouses: [], cumulativeBefore: 0 }, skipAudit: true };
+      }
+      const onHandByWarehouse = new Map(values.levels.map((level) => [level.warehouseId.toLowerCase(), level.onHand]));
+      const known = await em.find(Warehouse, { id: { $in: [...onHandByWarehouse.keys()] } });
+      if (known.length < onHandByWarehouse.size) throw new HttpError(404, 'WAREHOUSE_NOT_FOUND', 'Warehouse not found');
+      const levels = await lockStockLevels(em, { productId });
+      const cumulativeBefore = await countedOnHand(em, productId);
+      const recorded = (): Array<Record<string, unknown>> =>
+        levels.map((level) => ({ variantId: level.variantId ?? null, warehouseId: level.warehouseId, onHand: level.onHand, reserved: level.reserved }));
+      const before = recorded();
+      for (const level of levels) level.onHand = level.variantId ? 0 : (onHandByWarehouse.get(level.warehouseId) ?? 0);
+      const leftOut = [...new Set(levels.map((level) => level.warehouseId))].filter((id) => !onHandByWarehouse.has(id));
+      const zeroedWarehouses = (
+        await em.find(Warehouse, { id: { $in: leftOut } }, { orderBy: { code: 'asc' } })
+      ).map(({ id, code, name }) => ({ id, code, name }));
+      const opened = new Set(levels.filter((level) => !level.variantId).map((level) => level.warehouseId));
+      for (const [warehouseId, onHand] of onHandByWarehouse) {
+        if (opened.has(warehouseId)) continue;
+        const level = em.create(StockLevel, { productId, warehouseId, onHand });
+        em.persist(level);
+        levels.push(level);
+      }
+      await em.flush();
+      await em.execute('delete from inventory_per_variant_products where product_id = ?', [productId]);
+      return {
+        result: { changed: true, productId, zeroedWarehouses, cumulativeBefore },
+        before: { countedPerVariant: true, levels: before },
+        after: { productId, productSku: values.productSku, countedPerVariant: false, levels: recorded() },
+      };
+    },
+    event: (result) =>
+      result.changed
+        ? {
+            eventName: PRODUCT_STOCK_SHARED_EVENT,
+            payload: {
+              eventId: randomUUID(),
+              occurredAt: new Date().toISOString(),
+              productId: result.productId,
+              cumulativeBefore: result.cumulativeBefore,
+            },
+          }
+        : undefined,
   };
 }
 

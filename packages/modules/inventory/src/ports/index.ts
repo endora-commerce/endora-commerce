@@ -65,6 +65,14 @@ export interface PlacementStockSnapshot {
 export interface PlacementLineStockSnapshot {
   readonly productId: string;
   readonly variantId: string | null;
+  /**
+   * The variant of the stock row the line draws on (issue #3558): the line's own, or `null` while
+   * the product's variants share its stock. **Two lines with the same product and the same
+   * `stockVariantId` draw on the same pieces**, so a caller that plans line by line counts them
+   * together under this key, not under `variantId`. Absent from an implementation made before it:
+   * the row is then the line's own.
+   */
+  readonly stockVariantId?: string | null;
   readonly warehouseId: string;
   readonly available: number;
 }
@@ -216,6 +224,11 @@ export interface InventoryReservationApplyPort {
    * Called **after** the order items are flushed and required to be:
    * `stock_allocations_order_item_fk` is `on delete restrict`, so the row
    * cannot exist before its order item does.
+   *
+   * `productId` and `variantId` are the order line's (issue #3558): with them
+   * the row records which stock row holds the reservation, so its release finds
+   * that row even after the product began to count stock per variant. Without
+   * them the release falls back to the line's own (product, variant, warehouse).
    */
   recordAllocationsForOrderItems(
     em: EntityManager,
@@ -225,6 +238,8 @@ export interface InventoryReservationApplyPort {
         warehouseId: string;
         quantity: number;
         isBackorder: boolean;
+        productId?: string;
+        variantId?: string | null;
       }>;
     },
   ): Promise<void>;
@@ -244,6 +259,9 @@ export interface InventoryReservationApplyPort {
    * transaction. The allocations are locked ascending by id and the stock rows
    * ascending by (product, variant, warehouse) — the order a stock
    * synchronisation's completion and an order placement take them in.
+   *
+   * Each allocation is given back to the row it was reserved on, whatever the
+   * product's stock is shared by today (issue #3558).
    *
    * The caller passes the line's product and variant because `stock_allocations`
    * records the warehouse and the order item and not the product; resolving it

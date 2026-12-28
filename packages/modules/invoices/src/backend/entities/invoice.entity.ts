@@ -56,6 +56,7 @@ export class Invoice {
     | 'ksefReferenceNumber'
     | 'ksefProcessedAt'
     | 'issuedBy'
+    | 'emailedAt'
     | 'origin'
     | 'organizationId'
     | 'externalDocumentRef'
@@ -222,6 +223,15 @@ export class Invoice {
 
   @Property({ type: 'string', length: 128, nullable: true })
   issuedBy?: string | null;
+
+  /**
+   * Issue #3448 — when the document's e-mail was last sent, or taken up to be sent. The proforma of
+   * a placed order, and a document whose vendor reports its number again (issue #3513), is
+   * e-mailed only while it is empty, so a repeated event sends no second one.
+   * Empty on a document sent before this column existed.
+   */
+  @Property({ type: 'datetime', nullable: true })
+  emailedAt?: Date | null;
 
   @Property({ type: 'uuid', nullable: true })
   pdfAssetId?: string | null;

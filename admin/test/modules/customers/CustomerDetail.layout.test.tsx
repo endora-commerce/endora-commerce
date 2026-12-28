@@ -150,7 +150,7 @@ beforeEach(() => {
   state = { blocked: false, deleted: false };
   getSpy.mockReset().mockImplementation(async (url: string) => {
     if (url === DETAIL_URL) return { data: customer() };
-    if (url === `${DETAIL_URL}/addresses`) return { data: { organization: [], personal: [] } };
+    if (url === `${DETAIL_URL}/addresses`) return { data: { organization: [] } };
     if (url === `${DETAIL_URL}/carts`) return { data: { current: null, abandoned: [] } };
     // Custom-field definitions, the pickers' options, the history lists.
     return { data: [], meta: { total: 0, page: 1, pageSize: 20 } };
