@@ -112,6 +112,31 @@ describe('the unconfirmed refund of a closed return', () => {
     expect(screen.queryByRole('button')).toBeNull();
   });
 
+  it('warns that more was refunded than is known of, with both amounts and the way to the payment', async () => {
+    api.get.mockResolvedValue({ data: { ...UNCONFIRMED, outcome: 'settled', excess: { refunded: 200, accounted: 120 } } });
+    renderWithI18n(
+      <MemoryRouter>
+        <ClosedCaseRefundCard caseId="r1" settledAs="Refund" canWrite orderId="o1" />
+      </MemoryRouter>,
+      BUNDLE,
+    );
+    expect((await screen.findByText(/may have been paid twice/)).textContent).toMatch(/200.*120/);
+    expect(screen.getByRole('link', { name: text('detail.closedRefund.excessLink') })).toHaveAttribute('href', '/orders/o1');
+    expect(screen.queryByText(/paid beyond the outcome/)).toBeNull();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  // Issue #3342 — the provider's word after the statement.
+  it.each([
+    [{}, /but the payment provider has since reported.*ask the provider, and settle it with the customer outside the system/],
+    [{ open: true }, /but the payment provider has since reported.*Ask the provider before you settle this return/],
+  ])('warns of a refund reported after the statement, beside it, and offers nothing to state (%o)', async (more, says) => {
+    await show({ ...UNCONFIRMED, reported: 100, reportedAfterStatement: true, statement: STATED, ...more });
+    expect(await screen.findByText(says)).toBeTruthy();
+    expect(screen.getByText(/Stated by Ada Admin/)).toBeTruthy();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
   it('still says who stated it and when, once the reason was erased', async () => {
     await show({ ...UNCONFIRMED, outcome: 'not_made', statement: { ...STATED, reason: null } });
     expect((await screen.findByText(/Stated by Ada Admin/)).textContent).toMatch(/The reason was erased/);

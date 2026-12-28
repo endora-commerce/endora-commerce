@@ -39,6 +39,11 @@ export interface CommentComposerProps {
    * fields (issue #2005). The host keeps their values and sends them from `onSubmit`.
    */
   children?: ReactNode;
+  /**
+   * The host is not ready to send — a note's fields are still loading (issue #2019). The text can
+   * be written meanwhile; only the button waits.
+   */
+  notReady?: boolean;
 }
 
 /**
@@ -62,6 +67,7 @@ export function CommentComposer(props: CommentComposerProps): ReactNode {
 
   const submit = async (event: FormEvent): Promise<void> => {
     event.preventDefault();
+    if (props.notReady) return;
     const text = body.trim();
     if (text === '') {
       setProblem(t('comments.error.empty'));
@@ -115,7 +121,7 @@ export function CommentComposer(props: CommentComposerProps): ReactNode {
       ) : null}
       {props.children}
       <div className="flex justify-end">
-        <Button type="submit" className="min-h-11 sm:min-h-9" disabled={busy} aria-busy={busy}>
+        <Button type="submit" className="min-h-11 sm:min-h-9" disabled={busy || props.notReady} aria-busy={busy}>
           {props.submitLabel}
         </Button>
       </div>

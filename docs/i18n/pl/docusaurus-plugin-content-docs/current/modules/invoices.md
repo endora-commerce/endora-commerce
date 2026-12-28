@@ -509,6 +509,13 @@ numer, datę wystawienia i, gdy jest zapisany, numer KSeF. Ekran panelu podaje o
 i pokazuje zmniejszenie zamiast wierszy *Zapłacono* i *Do zapłaty*. Zapisane kwoty zachowują wartości
 i znaki.
 
+Gdy system księgowy zgłosi, że dokument jest zapłacony, platforma zapisuje jego kwotę brutto jako
+zapłaconą (`paidTotal`). Korekta, która zmniejsza kwotę, nie jest zapisywana jako zapłacona
+(zgłoszenie #3306): to pieniądze do oddania, a ich zwrot zapisuje się przy płatności i przy zwrocie
+towaru. Komunikat pozostaje widoczny jako wpis o dokumencie w dzienniku audytu,
+`invoice.vendor_paid_not_applied`. Zaimportowana korekta, która zwiększa kwotę, jest zapisywana jako
+zapłacona, tak jak faktura.
+
 PDF takiej korekty drukuje, w języku dokumentu, *Dotyczy faktury: … z dnia …* pod tytułem, *Numer KSeF
 faktury korygowanej*, gdy ten numer jest zapisany, oraz *Kwota zmniejszenia (na korzyść nabywcy)*
 zamiast wierszy zapłacono, do zapłaty, nadpłata i razem. Przełączniki i etykiety tych wierszy w bloku
@@ -618,6 +625,14 @@ Wdrożenie, które już ma kolidującą konfigurację, jest zgłaszane przy star
 kolidującej pary, i **nie jest blokowane**: dającą się naprawić pomyłkę w konfiguracji faktur nie
 można zamieniać w awarię storefrontu.
 
+## Zanim go odinstalujesz {#before-you-uninstall}
+
+Najpierw dokończ każde rozpoczęte rozliczenie zwrotu (zob. *Rozliczenie
+rozpoczęte i niedokończone* w *Zwrotach*). Zwykłe
+`module:uninstall` zachowuje zapis o tym, która faktura korygująca należy do którego zwrotu: zainstaluj wtedy moduł ponownie i dokończ
+rozliczenie. Nigdy nie odinstalowuj go z `--hard`, gdy jakieś rozliczenie jest
+rozpoczęte: zapis o tym, co wystawiono dla zwrotu, zostaje usunięty i nie da się go przywrócić.
+
 ## W dzienniku audytu
 
 Wystawienie faktury i wystawienie korekty to każde jeden wpis w dzienniku audytu całej
@@ -639,6 +654,10 @@ Automatyczna faktura, która zaczyna czekać na zwrot, to `invoice.auto_issue_de
 identyfikatorami zamówienia i zwrotu albo z kodem tego, co ją odrzuca, gdy żaden zwrot już nie
 przeszkadza; czekanie zakończone bez faktury to
 `invoice.auto_issue_withdrawn` z kodem przyczyny.
+
+Komunikat z systemu księgowego, że korekta zmniejszająca kwotę jest zapłacona, to jeden wpis,
+`invoice.vendor_paid_not_applied`, z numerem korekty, rodzajem, zamówieniem i fakturą pierwotną. Nie
+ma operatora i niczego nie zmienia w dokumencie.
 
 Wystawienie noty księgowej to jeden wpis, `debit_note.issued`, z numerem noty, zamówieniem, sprawą
 zwrotu, kanałem sprzedaży i liczbą pozycji, nigdy z kwotą ani powodem.

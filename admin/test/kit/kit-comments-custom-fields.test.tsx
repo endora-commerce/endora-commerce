@@ -180,6 +180,99 @@ describe('CommentThread — custom fields on notes (issue #2005)', () => {
     expect(screen.getByLabelText(COPY.composerLabel)).toHaveTextContent('Met the buyer.');
   });
 
+  const REFUSED = new ApiError(422, {
+    error: {
+      code: ERROR_CODES.CUSTOM_FIELD_VALUE_INVALID,
+      message: 'One or more custom fields are invalid.',
+      details: [
+        { path: 'note_type', issue: 'Choose one of the options.' },
+        { path: 'outcome', issue: 'This field is required.' },
+      ],
+    },
+  });
+  const TWO_FIELDS = {
+    data: [
+      definition(),
+      definition({ id: '00000000-0000-4000-8000-00000000d002', key: 'outcome', label: { en: 'Outcome' }, labelDefault: 'Outcome', valueType: 'text', options: [], sortOrder: 1 }),
+    ],
+  };
+
+  it('drops a field’s refusal once that field changes, and keeps the other’s (issue #2019)', async () => {
+    getSpy.mockResolvedValue(TWO_FIELDS);
+    add.mockRejectedValue(REFUSED);
+    mount(thread());
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText(COPY.composerLabel), 'Met the buyer.');
+    await screen.findByLabelText('Type');
+    await user.click(screen.getByRole('button', { name: COPY.composerSubmit }));
+    expect(await screen.findByText('Choose one of the options.')).toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText('Type'), 'call');
+    expect(screen.queryByText('Choose one of the options.')).not.toBeInTheDocument();
+    expect(screen.getByText('This field is required.')).toBeInTheDocument();
+  });
+
+  it('drops it in a note’s edit form as well (issue #2019)', async () => {
+    getSpy.mockResolvedValue(TWO_FIELDS);
+    list.mockResolvedValue([entry({ customFieldValues: { note_type: 'call' } })]);
+    update.mockRejectedValue(REFUSED);
+    mount(thread());
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: core('comments.edit') }));
+    const editor = screen.getByLabelText(core('comments.edit.label')).closest('li') as HTMLElement;
+    await within(editor).findByLabelText('Type');
+    await user.click(within(editor).getByRole('button', { name: core('common.action.save') }));
+    expect(await within(editor).findByText('This field is required.')).toBeInTheDocument();
+
+    await user.type(within(editor).getByLabelText('Outcome'), 'a');
+    expect(within(editor).queryByText('This field is required.')).not.toBeInTheDocument();
+    expect(within(editor).getByText('Choose one of the options.')).toBeInTheDocument();
+  });
+
+  it('says that the fields load, and sends no note until they are there (issue #2019)', async () => {
+    let answer: (value: unknown) => void = () => {};
+    getSpy.mockReturnValue(new Promise((resolved) => (answer = resolved)));
+    list.mockResolvedValue([entry()]);
+    mount(thread());
+    const user = userEvent.setup();
+    const field = await screen.findByLabelText(COPY.composerLabel);
+    const composer = field.closest('form') as HTMLElement;
+    await user.type(field, 'Written meanwhile.');
+    expect(within(composer).getByText(core('customFields.loading'))).toBeInTheDocument();
+    expect(within(composer).getByRole('button', { name: COPY.composerSubmit })).toBeDisabled();
+    await user.click(await screen.findByRole('button', { name: core('comments.edit') }));
+    expect(screen.getByRole('button', { name: core('common.action.save') })).toBeDisabled();
+
+    answer({ data: [definition()] });
+    expect(await within(composer).findByLabelText('Type')).toBeInTheDocument();
+    expect(field).toHaveTextContent('Written meanwhile.');
+    expect(within(composer).getByRole('button', { name: COPY.composerSubmit })).toBeEnabled();
+    expect(screen.getByRole('button', { name: core('common.action.save') })).toBeEnabled();
+    expect(add).not.toHaveBeenCalled();
+  });
+
+  it('says that the fields could not be loaded, reads them again when asked, and keeps the note (issue #2019)', async () => {
+    getSpy.mockRejectedValueOnce(new Error('offline')).mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ data: [definition()] });
+    mount(thread());
+    const user = userEvent.setup();
+    const field = await screen.findByLabelText(COPY.composerLabel);
+    const composer = field.closest('form') as HTMLElement;
+    await user.type(field, 'Written meanwhile.');
+    expect(await within(composer).findByRole('alert')).toHaveTextContent(core('customFields.loadFailed'));
+    // The server enforces a required field either way, so the note itself is not held back.
+    expect(within(composer).getByRole('button', { name: COPY.composerSubmit })).toBeEnabled();
+
+    await user.click(within(composer).getByRole('button', { name: core('common.action.retry') }));
+    await waitFor(() => expect(getSpy).toHaveBeenCalledTimes(2));
+    expect(await within(composer).findByRole('alert')).toHaveTextContent(core('customFields.loadFailed'));
+    await waitFor(() => expect(within(composer).getByRole('button', { name: core('common.action.retry') })).toBeEnabled());
+
+    await user.click(within(composer).getByRole('button', { name: core('common.action.retry') }));
+    expect(await within(composer).findByLabelText('Type')).toBeInTheDocument();
+    expect(within(composer).queryByRole('alert')).not.toBeInTheDocument();
+    expect(field).toHaveTextContent('Written meanwhile.');
+  });
+
   it('shows a compact line of a note’s stored values, by label', async () => {
     list.mockResolvedValue([entry({ customFieldValues: { note_type: 'call' } }), entry({ id: '00000000-0000-4000-8000-0000000c0002' })]);
     mount(thread());

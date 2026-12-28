@@ -694,7 +694,8 @@ export interface InvoiceNumberingHostPort {
 
 /**
  * Container name: `invoicePaidHostPort`. Owner: `invoices`.
- * Infakt `invoice_paid` stamps paidTotal only. Never Payments.
+ * Infakt `invoice_paid` stamps paidTotal only. Never Payments. A correction that
+ * lowers the amount is not stamped: the message is recorded on it (issue #3306).
  */
 export interface InvoicePaidHostPort {
   recordPaidFromLedger(invoiceId: string): Promise<void>;

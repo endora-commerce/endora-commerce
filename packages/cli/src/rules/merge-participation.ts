@@ -20,8 +20,12 @@
  * as AST nodes.
  *
  * Findings (exit 1): `undeclared-reference`, `declared-missing-property`,
- * `foreign-declaration`, `double-coverage`, `stale-pending`. A walk that read
- * no entity at all is exit 2.
+ * `foreign-declaration`, `double-coverage`, `stale-pending`,
+ * `unmapped-side-table`. A walk that read no entity at all is exit 2.
+ *
+ * A side table (`extends`) on a mergeable host is a reference whatever its key
+ * property is called, so every host hands this file the manifests' `extends`
+ * too (issue #1984).
  *
  * One advisory, which never moves the exit code (issue #2070):
  * `undeclared-polymorphic-reference`, a `<p>Type` / `<p>Kind` beside a
@@ -38,7 +42,10 @@ import {
   type MergeDeclarationWithModule,
   type MergePendingEntry,
   type MergePopulationEntity,
+  type MergeSideTable,
 } from '@endora-commerce/contracts';
+
+import { manifestPropertyOf, unwrapLiteral } from '../lib/overlay-boundary.js';
 
 export const PREFIX = '[merge-participation]';
 
@@ -68,28 +75,187 @@ function decoratorName(decorator: ts.Decorator): string | null {
   return null;
 }
 
+/** The `const NAME = <literal>` declarations at a file's top level. */
+function topLevelConstants(source: ts.SourceFile): ReadonlyMap<string, ts.Expression> {
+  const constants = new Map<string, ts.Expression>();
+  for (const statement of source.statements) {
+    if (!ts.isVariableStatement(statement)) continue;
+    for (const declaration of statement.declarationList.declarations) {
+      if (ts.isIdentifier(declaration.name) && declaration.initializer !== undefined) {
+        constants.set(declaration.name.text, declaration.initializer);
+      }
+    }
+  }
+  return constants;
+}
+
+/** What an expression is written as: itself, or the same file's constant it names. */
+function writtenAs(node: ts.Expression, constants: ReadonlyMap<string, ts.Expression>, depth = 0): ts.Expression {
+  const value = unwrapLiteral(node);
+  const named = ts.isIdentifier(value) && depth < 4 ? constants.get(value.text) : undefined;
+  return named === undefined ? value : writtenAs(named, constants, depth + 1);
+}
+
+function propertyOf(object: ts.ObjectLiteralExpression, name: string): ts.Expression | undefined {
+  return object.properties.find(
+    (member): member is ts.PropertyAssignment =>
+      ts.isPropertyAssignment(member) &&
+      (ts.isIdentifier(member.name) || ts.isStringLiteral(member.name)) &&
+      member.name.text === name,
+  )?.initializer;
+}
+
+/** One persisted entity class, as a source walk reads it. */
+export interface PersistedEntity {
+  readonly entity: string;
+  readonly properties: string[];
+  /** Its table, or absent when `tableName` is not written so this file can read it. */
+  readonly table?: string;
+  readonly primaryKeys: string[];
+}
+
 /** Every `@Entity()` class in one source file, with its persisted property names. */
-export function persistedEntitiesFromSource(text: string, file: string): { entity: string; properties: string[] }[] {
+export function persistedEntitiesFromSource(text: string, file: string): PersistedEntity[] {
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
-  const out: { entity: string; properties: string[] }[] = [];
+  const constants = topLevelConstants(source);
+  const out: PersistedEntity[] = [];
+  const tableOf = (decorator: ts.Decorator, className: string): string | undefined => {
+    const options = ts.isCallExpression(decorator.expression) ? decorator.expression.arguments[0] : undefined;
+    if (options === undefined) return snake(className);
+    const literal = writtenAs(options, constants);
+    if (!ts.isObjectLiteralExpression(literal)) return undefined;
+    const name = propertyOf(literal, 'tableName');
+    if (name === undefined) return snake(className);
+    const value = writtenAs(name, constants);
+    return ts.isStringLiteralLike(value) ? value.text : undefined;
+  };
   const visit = (node: ts.Node): void => {
     if (ts.isClassDeclaration(node) && node.name !== undefined) {
-      const decorators = ts.getDecorators(node) ?? [];
-      if (decorators.some((decorator) => decoratorName(decorator) === 'Entity')) {
+      const entityDecorator = (ts.getDecorators(node) ?? []).find((decorator) => decoratorName(decorator) === 'Entity');
+      if (entityDecorator !== undefined) {
         const properties: string[] = [];
+        const primaryKeys: string[] = [];
         for (const member of node.members) {
           if (!ts.isPropertyDeclaration(member) || member.name === undefined) continue;
           const memberDecorators = ts.getDecorators(member) ?? [];
           if (!memberDecorators.some((decorator) => PERSISTED_DECORATORS.has(decoratorName(decorator) ?? ''))) continue;
-          if (ts.isIdentifier(member.name) || ts.isStringLiteral(member.name)) properties.push(member.name.text);
+          if (!ts.isIdentifier(member.name) && !ts.isStringLiteral(member.name)) continue;
+          properties.push(member.name.text);
+          if (memberDecorators.some((decorator) => decoratorName(decorator) === 'PrimaryKey')) primaryKeys.push(member.name.text);
         }
-        out.push({ entity: node.name.text, properties });
+        const table = tableOf(entityDecorator, node.name.text);
+        out.push({ entity: node.name.text, properties, ...(table !== undefined ? { table } : {}), primaryKeys });
       }
     }
     ts.forEachChild(node, visit);
   };
   visit(source);
   return out;
+}
+
+// --- a manifest's declarations, read without running it --------------------------
+
+/** What a manifest source says about merges. `null` is written in a form this file cannot read. */
+export interface ManifestMergeDeclarations {
+  /** `merge.participates`; `[]` when the manifest has none. */
+  readonly participations: readonly Omit<MergeDeclarationWithModule, 'moduleId'>[] | null;
+  /** `extends`; `[]` when the manifest has none. */
+  readonly sideTables: readonly Omit<MergeSideTable, 'moduleId'>[] | null;
+}
+
+/**
+ * A manifest's `merge.participates` and `extends`, read as literal AST nodes
+ * from its source or its emitted JavaScript. A name is followed to a constant
+ * of the same file and no further: a declaration written any other way is
+ * `null`, never a guess.
+ */
+export function mergeDeclarationsFromManifest(text: string, file: string): ManifestMergeDeclarations {
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+  const constants = topLevelConstants(source);
+  const as = (node: ts.Expression | undefined): ts.Expression | undefined =>
+    node === undefined ? undefined : writtenAs(node, constants);
+  const literal = (node: ts.Expression | undefined): string | null => {
+    const value = as(node);
+    return value !== undefined && ts.isStringLiteralLike(value) ? value.text : null;
+  };
+  const objects = (node: ts.Expression | undefined): ts.ObjectLiteralExpression[] | null => {
+    const list = as(node);
+    if (list === undefined || !ts.isArrayLiteralExpression(list)) return null;
+    const elements = list.elements.map((element) => as(element)!);
+    return elements.every(ts.isObjectLiteralExpression) ? (elements as ts.ObjectLiteralExpression[]) : null;
+  };
+
+  const readParticipations = (node: ts.Expression): ManifestMergeDeclarations['participations'] => {
+    const out: Omit<MergeDeclarationWithModule, 'moduleId'>[] = [];
+    for (const element of objects(node) ?? [null]) {
+      const host = element && literal(propertyOf(element, 'host'));
+      const key = element && literal(propertyOf(element, 'key'));
+      const written = element && objects(propertyOf(element, 'references'));
+      if (!element || !host || !key || !written) return null;
+      const references: MergeDeclarationWithModule['references'][number][] = [];
+      for (const reference of written) {
+        const entity = literal(propertyOf(reference, 'entity'));
+        const property = literal(propertyOf(reference, 'property'));
+        const disposition = literal(propertyOf(reference, 'disposition'));
+        if (entity === null || property === null || disposition === null) return null;
+        let polymorphic: { discriminator: string; value: string } | undefined;
+        const behind = as(propertyOf(reference, 'polymorphic'));
+        if (behind !== undefined) {
+          const discriminator = ts.isObjectLiteralExpression(behind) ? literal(propertyOf(behind, 'discriminator')) : null;
+          const value = ts.isObjectLiteralExpression(behind) ? literal(propertyOf(behind, 'value')) : null;
+          if (discriminator === null || value === null) return null;
+          polymorphic = { discriminator, value };
+        }
+        references.push({
+          entity,
+          property,
+          disposition: disposition as MergeDeclarationWithModule['references'][number]['disposition'],
+          ...(polymorphic !== undefined ? { polymorphic } : {}),
+        });
+      }
+      const phase = literal(propertyOf(element, 'phase'));
+      out.push({
+        host: host as MergeDeclarationWithModule['host'],
+        key,
+        ...(phase !== null ? { phase: phase as NonNullable<MergeDeclarationWithModule['phase']> } : {}),
+        references,
+      });
+    }
+    return out;
+  };
+
+  let participations: ManifestMergeDeclarations['participations'] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isObjectLiteralExpression(node)) {
+      const written = propertyOf(node, 'merge');
+      const merge = as(written);
+      if (merge !== undefined && ts.isObjectLiteralExpression(merge)) {
+        const participates = propertyOf(merge, 'participates');
+        if (participates !== undefined) {
+          const read = readParticipations(participates);
+          participations = read === null || participations === null ? null : [...participations, ...read];
+          return;
+        }
+      }
+    }
+    node.forEachChild(visit);
+  };
+  source.forEachChild(visit);
+
+  let sideTables: ManifestMergeDeclarations['sideTables'] = [];
+  const extended = manifestPropertyOf(text, file, 'extends');
+  if (extended !== null) {
+    // A constant of the file is looked up by name: the two reads parse the file apart.
+    const list = objects(extended)?.map((entry) => ({
+      entity: literal(propertyOf(entry, 'entity')),
+      table: literal(propertyOf(entry, 'table')),
+    }));
+    sideTables =
+      list === undefined || list.some((entry) => entry.entity === null || entry.table === null)
+        ? null
+        : (list as { entity: string; table: string }[]);
+  }
+  return { participations, sideTables };
 }
 
 // --- FR-047: a reference set outside an ORM flush ------------------------------
@@ -265,6 +431,8 @@ export interface MergeParticipationInput {
   readonly declarations: readonly MergeDeclarationWithModule[];
   /** The repository's pending ledger; a package host passes none. */
   readonly pending?: readonly MergePendingEntry[];
+  /** Every manifest's `extends`, with its module. */
+  readonly sideTables?: readonly MergeSideTable[];
 }
 
 export interface MergeParticipationResult {
@@ -280,13 +448,15 @@ export function checkMergeParticipation(input: MergeParticipationInput): MergePa
     population: input.population,
     declarations: input.declarations,
     ...(input.pending !== undefined ? { pending: input.pending } : {}),
+    ...(input.sideTables !== undefined ? { sideTables: input.sideTables } : {}),
   });
   return { findings: result.findings, entities: input.population.length, sites: result.sites };
 }
 
 /** One finding, as both hosts print it. */
 export function describeFinding(finding: MergeCoverageFinding): string {
-  return `[${finding.kind}] ${finding.moduleId} ${finding.entity}.${finding.property}: ${finding.message}`;
+  const at = finding.property === '' ? finding.entity : `${finding.entity}.${finding.property}`;
+  return `[${finding.kind}] ${finding.moduleId} ${at}: ${finding.message}`;
 }
 
 // --- issue #2070: a reference behind a discriminator ---------------------------

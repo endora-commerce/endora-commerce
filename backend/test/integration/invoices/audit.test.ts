@@ -28,7 +28,9 @@ import {
   InvoiceNumberGenerator,
   createSettingsPatternResolver,
 } from '../../../../packages/modules/invoices/dist/backend/services/invoice-number-generator.js';
+import type { InvoicePaidHostPort } from '@endora-commerce/contracts';
 import { AuditLogEntry } from '@endora-commerce/platform/kernel';
+import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { expectNoAuditValues } from '@endora-commerce/test-kit/audit';
 // A constant module with no entity behind it, so its source is safe to import beside `dist`.
 import { INVOICES_AUDIT_KEYS } from '../../../../packages/modules/invoices/src/backend/services/invoice-audit-state.js';
@@ -138,6 +140,52 @@ describe('invoices — audit logging (FR-035)', () => {
     expect(row?.stateAfter).not.toHaveProperty('charges');
     expect(row?.stateAfter).toMatchObject({ orderId, priceReductionLines: 0 });
     expectNoAuditValues([row!], SENTINELS);
+    expectClassifiedKeys(row);
+  });
+
+  it('records a vendor\'s "paid" message for a correction, and leaves it unpaid (#3306)', async () => {
+    const { orderId, itemIds } = await seedInvoiceableOrder(h.em(), { salesChannelId: CH });
+    const issued = await h.app.inject({
+      method: 'POST',
+      url: `/api/v1/admin/orders/${orderId}/invoices`,
+      cookies: ADMIN_COOKIE,
+      payload: { kind: 'invoice' },
+    });
+    const originalId = (issued.json() as { data: { id: string } }).data.id;
+    const provider = new CorrectiveInvoiceProvider(
+      h.em,
+      () => new InvoiceNumberGenerator(createSettingsPatternResolver(h.settings.settingsService)),
+      invoicesTestCommandBus(h),
+    );
+    const correction = await provider.createCorrection({
+      orderId,
+      lines: [{ orderItemId: itemIds[0], productName: 'X', quantity: 1, amount: 100 }],
+      total: 100,
+      currency: 'PLN',
+    });
+    if (!correction.issued) throw new Error(`Expected a correction: ${correction.reason}`);
+
+    // The way the ledger's webhook reaches this module: its port, in a system scope.
+    // Three messages, two of them at the same time: one entry.
+    const report = () =>
+      withSystemScope('test: a vendor reports a correction as paid', () =>
+        h.container.resolve<InvoicePaidHostPort>('invoicePaidHostPort').recordPaidFromLedger(correction.invoiceId),
+      );
+    await Promise.all([report(), report()]);
+    await report();
+
+    const [stored] = await h
+      .em()
+      .execute<Array<{ paid_total: string }>>(`select paid_total from invoices where id = ?`, [correction.invoiceId]);
+    expect(Number(stored?.paid_total)).toBe(0);
+    const rows = await h
+      .em()
+      .find(AuditLogEntry, { action: 'invoice.vendor_paid_not_applied', objectId: correction.invoiceId });
+    expect(rows).toHaveLength(1);
+    const row = rows[0]!;
+    expect(row.stateBefore ?? null).toBeNull();
+    expect(row.stateAfter).toMatchObject({ kind: 'correction', orderId, originalInvoiceId: originalId });
+    expectNoAuditValues([row], SENTINELS);
     expectClassifiedKeys(row);
   });
 });
