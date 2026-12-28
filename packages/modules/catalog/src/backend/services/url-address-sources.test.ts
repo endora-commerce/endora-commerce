@@ -31,10 +31,7 @@ const NOT_NAMED = new Set([
   'extensions',
   'publishFrom', // `publicationWindow`
   'publishUntil', // `publicationWindow`
-  'assetIds', // create only
-  'initialStock', // create only
-  'downloadAssetId', // create only
-  'downloadUrl', // create only
+  'type', // refused when it differs
 ]);
 
 const classified = (name: string): boolean => PRODUCT_FIELDS_WITHOUT_ADDRESS.has(name) || MAY_MOVE.has(name);

@@ -13,6 +13,7 @@ import {
   polymorphicReferenceAdvisories,
   referenceWriteFindings,
   report,
+  sideTablesFrom,
 } from '../../../scripts/check-merge-participation.js';
 import { MERGE_PARTICIPATION_PENDING } from '../../../scripts/ledgers/merge-participation-pending.js';
 
@@ -78,8 +79,15 @@ const kinds = (declarations: MergeDeclarationWithModule[], pending = [] as { mod
 describe('persistedEntitiesFromSource', () => {
   it('reads every @Entity class and only its decorated properties', () => {
     expect(persistedEntitiesFromSource(ORDER_SOURCE, 'order.entity.ts')).toEqual([
-      { entity: 'Order', properties: ['id', 'organizationId', 'payerOrganizationId'] },
+      { entity: 'Order', properties: ['id', 'organizationId', 'payerOrganizationId'], table: 'orders', primaryKeys: ['id'] },
     ]);
+  });
+
+  it('reads a table named by a constant of the same file, and leaves out one it cannot read', () => {
+    const table = (written: string): string | undefined =>
+      persistedEntitiesFromSource(`const TABLE = 'acme_orders' as const;\n${ORDER_SOURCE.replace("'orders'", written)}`, 'o.ts')[0]!.table;
+    expect(table('TABLE')).toBe('acme_orders');
+    expect(table('IMPORTED')).toBeUndefined();
   });
 });
 
@@ -92,6 +100,13 @@ describe('the findings — one red proof each, and its green twin', () => {
     expect(kinds([orders([{ entity: 'Order', property: 'organizationId', disposition: 're_point' }]), carts])).toEqual([
       'undeclared-reference:Order.payerOrganizationId',
     ]);
+  });
+
+  it('undeclared-reference: the key of a side table on a merge host, whatever it is called (#1984)', () => {
+    const side = { moduleId: 'rating', entity: 'Rating', properties: ['company'], table: 'ratings', primaryKeys: ['company'] };
+    const manifests = [{ id: 'rating', extends: [{ entity: 'organizations.Organization', table: 'ratings' }] }] as unknown as Parameters<typeof sideTablesFrom>[0];
+    const found = checkMergeParticipation({ population: [side], declarations: [], sideTables: sideTablesFrom(manifests) }).findings;
+    expect(found.map((f) => `${f.kind}:${f.moduleId}:${f.entity}.${f.property}`)).toEqual(['undeclared-reference:rating:Rating.company']);
   });
 
   it('declared-missing-property (an absent property, and an absent polymorphic discriminator)', () => {

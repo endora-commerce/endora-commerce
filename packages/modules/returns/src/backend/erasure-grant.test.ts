@@ -68,16 +68,18 @@ describe('returns — the erasure grant (189 D-296.13, T102)', () => {
     const ran: Command<unknown>[] = [];
     const service = new ReturnErasureService({
       // One case still holds the account's data, so the cheap look runs the Command.
-      emFactory: () => ({ count: async () => 1 }) as unknown as EntityManager,
+      emFactory: () => ({ count: async () => 1, find: async () => [] }) as unknown as EntityManager,
       commandBus: {
         run: async <T>(command: Command<T>): Promise<T> => {
           ran.push(command as Command<unknown>);
           return 1 as T;
         },
       },
-      customerAccounts: { findByIds: async () => [] },
+      customerAccounts: { findByIds: async () => [], findByEmail: async () => null },
+      emailDeliveries: { anonymizeForRecipient: async () => 0 },
       storage: { getForBackend: async () => ({}) as never },
       erasure: grant,
+      refundStatements: { clear: async () => undefined },
     });
     await expect(service.eraseForAccount(ACCOUNT_ID)).resolves.toBe(1);
     expect(ran.map((command) => [command.action, command.objectId, command.erasure])).toEqual([[ERASURE.action, ACCOUNT_ID, grant]]);

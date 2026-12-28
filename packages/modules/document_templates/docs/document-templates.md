@@ -86,7 +86,8 @@ text, and page numbers.
 `{{customerName}}`, replaced when the PDF is produced. The editor lists the
 merge fields of the document type; `{{page}}` and `{{pages}}` work in the
 header, footer and page-number format only. A merge field without a value prints
-empty; a misspelled one prints as typed.
+empty; a misspelled one prints as typed. `{{date}}` is the day the PDF is
+produced, in the time zone of the document's sales channel.
 
 **Languages.** A template holds one layout per language. The product comparison
 may hold every active content language: a buyer gets the layout in the language
@@ -103,6 +104,14 @@ own words — a block's label left empty, the status, the column and total names
 yes and no — follow any language enabled on the Languages screen: the wording
 you set for the quote requests module on the Translations screen applies, at the
 quote's sales channel, and English fills what you have not translated.
+
+**English texts of an earlier version.** Up to version 0.117.0 the editor filled
+the label fields and the footer of a new invoice block with English texts, and a
+filled field prints as it is. When the open template holds such texts, a notice
+above the canvas says how many. **Clear the English texts** empties exactly
+those: a field whose text differs from the former one in any way stays as it is.
+The change shows on the canvas, one step of undo takes it back, and nothing is
+stored until you save.
 
 **Saving** is refused when someone else saved the template after you opened it;
 reload to see their changes. A block whose module is switched off is kept in the

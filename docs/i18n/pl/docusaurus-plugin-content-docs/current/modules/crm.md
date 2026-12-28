@@ -263,7 +263,7 @@ ją ponownie.
 
 | Metoda + ścieżka | Uprawnienie | Cel |
 | --- | --- | --- |
-| `GET /api/v1/admin/crm/opportunities` | `crm:read` | Lista z wyszukiwaniem (tytuł, numer, nazwa organizacji), filtrami według statusu, stanu (`open` / `won` / `lost`), organizacji, handlowca, etykiet, kanału sprzedaży i daty utworzenia, z sortowaniem i stronicowaniem. |
+| `GET /api/v1/admin/crm/opportunities` | `crm:read` | Lista z wyszukiwaniem (tytuł, numer, nazwa organizacji), filtrami według statusu, stanu (`open` / `won` / `lost`), organizacji, handlowca, etykiet, kanału sprzedaży i daty utworzenia, `stalled` i `overdue` (`true` / `false`), z sortowaniem i stronicowaniem. Każde podsumowanie ma `stall`, gdy szansa utknęła, i `overdue: true`, gdy jest po terminie. |
 | `POST /api/v1/admin/crm/opportunities` | `crm:write` | Utworzenie szansy. |
 | `GET /api/v1/admin/crm/opportunities/:id` | `crm:read` | Jedna szansa wraz ze statusami, do których może przejść, powiązanymi zamówieniami i każdą odrzuconą zmianą zamówienia. |
 | `PATCH /api/v1/admin/crm/opportunities/:id` | `crm:write` | Edycja. Odczytaną wersję należy przesłać w nagłówku `If-Match`; nieaktualna jest odrzucana kodem `409`, a nagłówek, który nie jest wersją — w cudzysłowie, jak podaje ją `ETag`, albo bez — kodem `400`. Edycja, która niczego nie zmienia — każde przesłane pole jest równe zapisanemu albo nie przesłano żadnego — dostaje w odpowiedzi szansę taką, jaka jest: wersja się nie zmienia, `ETag` również, a historia zmian nie dostaje wpisu. |
@@ -978,6 +978,101 @@ załącznik. Plik, którego nie ma w bibliotece mediów — albo który jest za�
 do szansy niedostępnej dla pytającej osoby — jest odrzucany jak plik, który nie
 istnieje. Jeśli plik zniknął z biblioteki mediów, jego załącznik nadal jest na
 liście, pod dawną nazwą, bez odnośnika.
+
+## Utknięte szanse
+
+Szansa sprzedażowa **utknęła**, gdy jest w jednym otwartym statusie dłużej, niż
+pozwala **próg alertu** tego statusu. Status nie ma progu, dopóki ktoś mu go nie
+nada, i tylko jego szanse mogą utknąć: szansa w statusie bez progu albo w
+statusie wygranym, przegranym lub zamkniętym nigdy nie jest utknięta.
+
+**Dzień to okres 24 godzin** liczony od chwili, w której szansa weszła w status
+— nie dzień kalendarzowy i nie dzień roboczy. Próg 7 zostaje przekroczony
+dokładnie 7 × 24 godziny po wejściu szansy w status, bez względu na porę dnia i
+zmianę czasu w międzyczasie. Wyjście ze statusu i powrót do niego zaczyna
+liczenie od nowa; nic innego tego nie robi — edycja szansy, notatka, wydarzenie
+czy zmiana handlowca go nie przerywają.
+
+Szansa jest **po terminie**, gdy jest otwarta, a jej przewidywana data
+zamknięcia minęła w strefie czasowej raportów (zob. [Analityka](#analityka)).
+To co innego niż utknięcie: szansa może być jednym, oboma albo żadnym.
+
+### Ustawianie progu
+
+W **CRM → Konfiguracja → Statusy i przejścia** edytuj otwarty status i wpisz
+**Próg alertu (dni)** — liczbę całkowitą od 1 do 365; puste pole oznacza brak
+alertu. To samo okno przyjmuje **Prawdopodobieństwo wygranej (%)** statusu, od 0
+do 100, zapisywane przy każdej szansie sprzedażowej, gdy utknie; puste pole
+oznacza brak i żadna wartość nie jest za nie zgadywana. Żadne z tych pól nie
+jest dostępne dla statusu wygranego, przegranego ani zamkniętego, a zmiana
+statusu na taki czyści oba. Tabela statusów pokazuje próg w kolumnie **Próg
+alertu**.
+
+Ustawienie albo zmiana progu nie wysyła alertów o szansach, które już go
+przekroczyły: od razu są oznaczone jako utknięte i zapisane po cichu.
+
+### Gdzie to widać
+
+- **Lista** i **tablica** pokazują oznaczenie *Utknęła* — klepsydrę i słowa
+  „Utknęła · 12 dni (limit 7 dni)” obok statusu na liście, „Utknęła · 12 dni”
+  na karcie — oraz oznaczenie *Po terminie od*. Ikona ⓘ obok **Tylko utknięte**
+  mówi, czym jest dzień.
+- **Tylko utknięte** i **Tylko po terminie** zawężają listę i tablicę; oba są
+  zapisywane w adresie i w zapisanych widokach.
+- Kolumna tablicy, której status ma próg, podaje, ile jej szans utknęło,
+  licząc to, co przepuszczają filtry.
+- **Ekran szansy** pokazuje oba oznaczenia obok tytułu i statusu, z tą samą
+  ikoną ⓘ.
+- Strona **Utknięte szanse sprzedażowe** (`/crm/opportunities/stalled`,
+  otwierana z palety poleceń) to lista pokazująca tylko utknięte szanse; zamiast
+  przełącznika *Tylko utknięte* ma odnośnik **Wszystkie szanse sprzedażowe** do
+  pełnej listy, z zachowaniem pozostałych filtrów. Widok zapisany na tej stronie
+  zachowuje *Tylko utknięte*. Gdy nic nie utknęło, strona to mówi — a dopóki
+  żaden otwarty status nie ma progu, mówi, że żaden go nie ma, z odnośnikiem do
+  konfiguracji statusów dla tych, którzy mogą ją zmieniać. W trybie prowadzonym
+  ofertą listy nie ma: użyj przełącznika *Tylko utknięte* na tablicy.
+
+W trybie prowadzonym ofertą szansa, której oferta zakończyła się — odrzucona,
+anulowana, porzucona, wygasła, zastąpiona nowszą ofertą albo zamieniona na
+zamówienie — bez przesunięcia szansy, nie jest utknięta: czeka na ofertę, a nie
+na człowieka.
+
+### Kto dostaje powiadomienie
+
+Co 15 minut moduł sprawdza, które szanse utknęły, zapisuje każdą raz na dany
+pobyt w statusie i dodaje jeden wpis w **dzwonku powiadomień** jednej osoby —
+e-maila nie ma:
+
+- osobie, do której szansa jest przypisana, jeśli jest aktywna, ma `crm:read`
+  i nadal widzi organizację szansy;
+- w przeciwnym razie domyślnemu opiekunowi organizacji — osobie, którą
+  wybrałaby dziś reguła domyślnego przypisania — na tych samych trzech
+  warunkach; jej wpis mówi, że nie jest przypisany nikt, kto może się szansą
+  zająć;
+- w przeciwnym razie nikomu, i to też jest zapisywane.
+
+Szansa jest ogłaszana raz na pobyt w statusie. Zmiana handlowca w czasie, gdy
+szansa jest utknięta, nikogo ponownie nie powiadamia; nowy handlowiec widzi
+oznaczenie. Gdy w jednym sprawdzeniu utknie więcej niż pięć szans jednej osoby,
+dostaje ona jeden wpis zbiorczy, który otwiera utknięte szanse, jakie ta osoba
+może zobaczyć — stronę *Utknięte szanse sprzedażowe*, która w trybie
+prowadzonym ofertą prowadzi do tablicy z włączonym *Tylko utknięte*.
+
+Nikt nie jest powiadamiany o utknięciu, które nastąpiło przed ustawieniem
+progu, ani o takim, które wykryto ponad 24 godziny po fakcie — gdy CRM albo
+zadanie przez jakiś czas nie działało; oba są zapisywane po cichu. Wpis,
+którego nadal nie udało się dodać 24 godziny po utknięciu — bo dzwonek wciąż
+zawodził — też jest zapisywany po cichu i nigdy nie zostaje wysłany później. Gdy dzwonek
+powiadomień jest wyłączony, utknięcia są zapisywane, ale nikt nie jest o nich
+powiadamiany, ani wtedy, ani później. Gdy CRM jest wyłączony, nic nie jest
+sprawdzane; po ponownym włączeniu najbliższe sprawdzenie nadrabia zaległości na
+tych samych zasadach.
+
+### Filtry dat na liście i tablicy
+
+Filtry **Utworzone od** i **Utworzone do** na liście i tablicy liczą dni w
+strefie czasowej raportów, tak jak ekran analityki: data obejmuje cały dzień,
+od północy do północy, w tej strefie.
 
 ## Wydarzenia i przypomnienia
 
@@ -1865,7 +1960,8 @@ etykiet, notatka, wiadomość, załącznik i wydarzenie.
 Każdy wpis mówi, **kiedy**, **co** (`action`), **kto** (`actor`) oraz jaki był
 stan **przed** i **po**:
 
-- `actor.kind` ma wartość `admin` z identyfikatorem i imieniem osoby albo
+- `actor.kind` ma wartość `admin` z identyfikatorem i imieniem osoby, `customer`
+  dla zmiany, którą klient zrobił w sklepie, bez podania kto, albo
   `system` — nikt nie zrobił tego ręcznie: szansę przesunęło zamówienie albo
   szansa została utworzona automatycznie;
 - zmiana statusu zawiera `before.status` i `after.status`, przyczynę

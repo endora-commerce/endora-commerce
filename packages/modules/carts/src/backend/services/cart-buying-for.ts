@@ -99,8 +99,8 @@ export class CartBuyingForService {
     const payer: CartPayer = { buyingForOrganizationId: null, buyingForTerms: null };
     const items = await em.find(CartItem, { cartId: cart.id });
     const { prices } = await this.#reprice(em, cart, payer, items);
-    // The payer an approval covered is gone: the basket goes back to its approver, or a submitted
-    // one to its buyer, in the transaction that writes the reset.
+    // The payer an approval covered is gone: the basket leaves approval, as on the buyer's own
+    // choice of payer, in the transaction that writes the reset.
     let written: Cart;
     try {
       written = await this.#write(em, cart, items, { payer, prices }, input.subject.customerAccountId);
@@ -158,10 +158,18 @@ export class CartBuyingForService {
     // command-coverage-ignore: the buyer's own ephemeral basket — whose terms price it and the
     // derived line prices; no order exists, and the order records the terms it was placed on
     // (FR-117). A cart in approval is written by a Command.
-    const write = async (target: EntityManager, row: Cart): Promise<void> => {
-      storeLinePrices(target === em ? items : await target.find(CartItem, { cartId: row.id }), change.prices);
-      row.buyingForOrganizationId = change.payer.buyingForOrganizationId;
-      row.buyingForTerms = change.payer.buyingForTerms;
+    const write = async (target: EntityManager, row: Cart): Promise<void | false> => {
+      const { buyingForOrganizationId, buyingForTerms } = change.payer;
+      const repriced = storeLinePrices(
+        target === em ? items : await target.find(CartItem, { cartId: row.id }),
+        change.prices,
+      );
+      const samePayer =
+        (row.buyingForOrganizationId ?? null) === buyingForOrganizationId &&
+        (row.buyingForTerms ?? null) === buyingForTerms;
+      row.buyingForOrganizationId = buyingForOrganizationId;
+      row.buyingForTerms = buyingForTerms;
+      return repriced || !samePayer ? undefined : false;
     };
     if (this.deps.approval && reArmFor) return this.deps.approval.writeContents(em, cart, reArmFor, write);
     await write(em, cart);

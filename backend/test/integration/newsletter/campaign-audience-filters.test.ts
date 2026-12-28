@@ -280,6 +280,15 @@ describe('newsletter — the audience filters of a campaign', () => {
       expect(await campaigns.update(id, { expectedVersion: 1, audienceByLanguage: true })).toMatchObject({ audienceEstimate: 1, version: 2 });
     });
 
+    it.each(['scheduled', 'draft'] as const)('names the missing channel when it is taken off a %s campaign filtered by it', async (status) => {
+      await person('in', { consents: [here] });
+      const more = { salesChannelId: here, audienceByChannel: true };
+      const { id } = await (status === 'draft' ? draft(more) : scheduled(more));
+      await expect(campaigns.update(id, { expectedVersion: 1, salesChannelId: null })).rejects.toMatchObject({
+        statusCode: 422, code: 'VALIDATION_FAILED', details: [{ path: 'salesChannelId', issue: 'required' }],
+      });
+    });
+
     it('asks the same of its manual group, and nothing of a draft', async () => {
       const inside = await person('in', { consents: [here] });
       const outside = await person('out');

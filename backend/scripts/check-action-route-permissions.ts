@@ -26,6 +26,7 @@ import {
   analyse,
   analysePromptTools,
   collectRouteSources as walk,
+  declaredCodes,
   keyOf,
   renderClauses,
   resolveTarget,
@@ -92,9 +93,9 @@ export async function loadActions(env: NodeJS.ProcessEnv = process.env): Promise
  * is a write** on a screen whose landing GET is read-gated — "Edit the megamenu",
  * "Import a feed template". Declaring the write code hides the action from an operator
  * who could open the screen; declaring the read code advertises an action the
- * operator cannot complete. `requiredPermission` is a single code and the screen
- * needs two, so neither answer is right and the choice is the owner's, not this
- * check's. An entry says which two codes are defensible.
+ * operator cannot complete. The screen needs both codes, and `requiredPermission`
+ * names codes any **one** of which suffices (issue #3451), so neither answer is
+ * right and the choice is the owner's, not this check's. An entry says which two codes are defensible.
  *
  * **One entry is the other shape, an `unresolvable` the walk cannot read past**:
  * an action whose target's API is registered under a path the walk cannot
@@ -137,8 +138,8 @@ export const ACTION_PERMISSION_DISAGREEMENTS: Readonly<Record<string, string>> =
     '"Import a feed template" declares `product_feeds:write`; the import screen it ' +
     'opens is behind read-gated landing routes, and the POST that performs the import ' +
     'is the write one. Retire this entry with the same answer as the one above: a ' +
-    'palette row is a navigation, and the field is a single code, so the label and the ' +
-    'gate cannot both be honoured.',
+    'palette row is a navigation, and the field names codes any one of which suffices, so ' +
+    'the label and the gate cannot both be honoured.',
   'projects:open-project-templates':
     '"Project templates" declares `projects:configure`, the code the Templates screen and every ' +
     'write on it are gated on; the list it loads (GET /api/v1/admin/projects/templates) is ' +
@@ -367,7 +368,7 @@ async function main(): Promise<void> {
             : renderClauses(first.clauses);
       console.log(
         `${keyOf({ moduleId: action.moduleId, actionId: action.actionId }).padEnd(48)} ` +
-          `${action.targetRoute.padEnd(36)} declared=${(action.requiredPermission ?? '-').padEnd(24)} ` +
+          `${action.targetRoute.padEnd(36)} declared=${(declaredCodes(action).join(', ') || '-').padEnd(24)} ` +
           `enforced=${enforced.padEnd(28)} [${resolved?.level ?? 'none'}] ` +
           `${first === undefined ? '' : `${first.method.toUpperCase()} ${first.path}`}`,
       );

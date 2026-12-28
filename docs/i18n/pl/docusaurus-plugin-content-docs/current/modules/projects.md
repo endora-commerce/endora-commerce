@@ -166,7 +166,8 @@ Jego zakładki:
   Zmiana tytułu, wartości lub pola niestandardowego pokazuje je przed zmianą i
   po niej — projekt przechowuje je sam; dziennik zdarzeń platformy, który nie
   jest prowadzony osobno dla każdej organizacji, wymienia tylko, *które* pola
-  się zmieniły. Nazwa etapu, tytuły zadań etapu i nazwa pliku załącznika są
+  się zmieniły. Przy zmianie, którą klient zrobił w sklepie, widać *Klient*, bez
+  podania, kto to był. Nazwa etapu, tytuły zadań etapu i nazwa pliku załącznika są
   przechowywane tak samo: dziennik zdarzeń nazywa etap i plik identyfikatorem,
   a zadanie etapu jego miejscem, a historia zmian pokazuje ich nazwy. Wpisy
   zapisane, zanim były one przechowywane w ten sposób, nadal pokazują je tak,

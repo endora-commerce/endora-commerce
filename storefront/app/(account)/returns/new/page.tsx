@@ -35,6 +35,7 @@ import { ReturnFormLines } from '../../../../components/returns/ReturnFormLines'
 import type { Metadata } from 'next';
 import { localeRedirect } from '../../../../lib/i18n/navigation';
 import { LocalizedForm, LocalizedLink } from '../../../../lib/i18n/localized-link';
+import { formatDay } from '../../../../lib/i18n/moment';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
@@ -59,7 +60,7 @@ export default async function NewReturnPage({
 }: {
   searchParams: Promise<{ orderId?: string; kind?: string; origin?: string; error?: string }>;
 }): Promise<ReactNode> {
-  const [params, { locale, ctx }] = await Promise.all([searchParams, getServerContext()]);
+  const [params, { locale, ctx, timeZone }] = await Promise.all([searchParams, getServerContext()]);
   const { orderId, kind: kindParam } = params;
   const session = await getSessionCookie();
   // D-14 — back to the very page asked for, query included (a CMS link to the no-order form).
@@ -158,7 +159,7 @@ export default async function NewReturnPage({
             {orders.map((o) => (
               <li key={o.id}>
                 <LocalizedLink href={`/returns/new?orderId=${encodeURIComponent(o.id)}`} className="b2b-account__link b2b-account__link--standalone">
-                  {o.businessId} — {new Date(o.placedAt).toLocaleDateString(locale)}
+                  {o.businessId} — {formatDay(o.placedAt, locale, timeZone)}
                 </LocalizedLink>
               </li>
             ))}

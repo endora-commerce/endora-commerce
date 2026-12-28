@@ -190,7 +190,7 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 describe('organization detail — one card of tabs (#1515)', () => {
-  it('offers five tabs and opens on Overview', async () => {
+  it('offers its tabs and opens on Overview', async () => {
     renderDetail();
     const strip = await tabs();
     expect(strip.map((tab) => tab.textContent?.trim())).toEqual([
@@ -199,6 +199,7 @@ describe('organization detail — one card of tabs (#1515)', () => {
       T('detail.tabs.commerce'),
       T('detail.tabs.tax'),
       T('detail.tabs.sales'),
+      T('detail.tabs.history'),
     ]);
     expect(strip[0]).toHaveAttribute('aria-selected', 'true');
   });

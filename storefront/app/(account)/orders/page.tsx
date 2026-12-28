@@ -10,6 +10,7 @@ import { LocalizedLink } from '../../../lib/i18n/localized-link';
 import { tForLocale } from '../../../lib/i18n/messages';
 import { codeLabel } from '../../../lib/account/labels';
 import { TableScroll } from '../../../components/TableScroll';
+import { formatDay } from '../../../lib/i18n/moment';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
@@ -29,7 +30,7 @@ export default async function OrdersListPage(): Promise<ReactNode> {
   const session = await getSessionCookie();
   if (!session) return await localeRedirect('/login?next=/orders');
   const orders = await listMyOrders(session);
-  const { locale } = await getServerContext();
+  const { locale, timeZone } = await getServerContext();
   const t = tForLocale(locale);
 
   if (orders.length === 0) {
@@ -70,7 +71,7 @@ export default async function OrdersListPage(): Promise<ReactNode> {
                     {o.businessId}
                   </LocalizedLink>
                 </td>
-                <td>{new Date(o.placedAt).toLocaleDateString(locale)}</td>
+                <td>{formatDay(o.placedAt, locale, timeZone)}</td>
                 <td>{resolveOrderStatusLabel(o, locale)}</td>
                 <td>{codeLabel(t, 'account.paymentStatus', o.paymentStatus)}</td>
                 <td className="text-right">

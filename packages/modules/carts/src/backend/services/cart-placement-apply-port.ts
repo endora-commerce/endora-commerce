@@ -1,6 +1,7 @@
 import { unitPriceHalfUp, isUuidShape } from '@endora-commerce/contracts';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type {
+  CartApprovalStatus,
   CartCustomerContext,
   CartReadPort,
   CartRecord,
@@ -18,6 +19,7 @@ import { CartAlreadyOrdered, CartChangedWhileOrdering, changedCart, changedLine,
 import { discardWorkingBasketOn } from './working-basket.js';
 import { basketAwaitsApproval, type CartApprovalPolicyReads } from './cart-approval-policy.js';
 import { approvedContentsFingerprint } from './cart-approval-contents.js';
+import type { CartCouponCheck } from './cart-coupon-check.js';
 import type { CartApprovalService } from './cart-approval-service.js';
 
 /**
@@ -56,11 +58,13 @@ export class CartPlacementApplyService implements CartPlacementApplyPort {
     /** Issue #648 — the reads the cart-approval policy is judged from. */
     private readonly approvalPolicy: CartApprovalPolicyReads,
     /**
-     * Writes a stored price brought up to date together with the approval
-     * re-arm it causes ({@link refreshLinePrices}): the price is part of what an approval
+     * Writes a stored price brought up to date together with the return to the
+     * approver it causes ({@link refreshLinePrices}): the price is part of what an approval
      * covers.
      */
-    private readonly approval?: Pick<CartApprovalService, 'writeContents'>,
+    private readonly approval?: Pick<CartApprovalService, 'writeSystemChange' | 'dropCoupon'>,
+    /** Whether an approved basket's coupon still counts; without it the amount approved is another. */
+    private readonly couponCheck?: Pick<CartCouponCheck, 'dropped'>,
   ) {}
 
   async awaitsApproval(
@@ -83,8 +87,9 @@ export class CartPlacementApplyService implements CartPlacementApplyPort {
   }
 
   /**
-   * Whether the basket is `approved` and still answers the fingerprint its
-   * approval stored. A basket with no fingerprint — approved before the
+   * Whether the basket is `approved`, still answers the fingerprint its
+   * approval stored, and its coupon still counts: without it the buyer would
+   * pay more than was approved. A basket with no fingerprint — approved before the
    * fingerprint was recorded — answers `false`, as does an id that names no
    * basket: neither can be matched to what was approved.
    */
@@ -93,7 +98,23 @@ export class CartPlacementApplyService implements CartPlacementApplyPort {
     const cart = await em.findOne(Cart, { id: cartId });
     if (!cart || cart.approvalStatus !== 'approved' || !cart.approvedContentsFingerprint) return false;
     const items = await em.find(CartItem, { cartId: cart.id });
-    return approvedContentsFingerprint(cart, items) === cart.approvedContentsFingerprint;
+    if (approvedContentsFingerprint(cart, items) !== cart.approvedContentsFingerprint) return false;
+    return !(await this.couponCheck?.dropped(cart, items));
+  }
+
+  async dropUnusableCoupon(input: { cartId: string }): Promise<{ approvalStatus: CartApprovalStatus } | null> {
+    const em = this.emFactory();
+    const cart = await em.findOne(Cart, { id: input.cartId });
+    if (!cart?.customerAccountId || !this.approval || !this.couponCheck) return null;
+    const coupon = await this.couponCheck.dropped(cart, await em.find(CartItem, { cartId: cart.id }));
+    if (!coupon) return null;
+    const written = await this.approval.dropCoupon({
+      cartId: cart.id,
+      customerAccountId: cart.customerAccountId,
+      coupon,
+      wait: true,
+    });
+    return written && { approvalStatus: written.approvalStatus };
   }
 
   async readActiveForPlacement(
@@ -233,20 +254,23 @@ export class CartPlacementApplyService implements CartPlacementApplyPort {
       ),
     );
     if (prices.size === 0) return;
-    const write = async (target: EntityManager): Promise<void> =>
+    // `false` where another request stored these prices meanwhile: its approver is asked once.
+    const write = async (target: EntityManager): Promise<void | false> =>
       storeLinePrices(
         target === em ? lines.map(({ item }) => item) : await target.find(CartItem, { cartId: input.cartId }),
         prices,
-      );
+      )
+        ? undefined
+        : false;
     // The approval covered the old prices: an approved basket goes back to its
-    // approver, a submitted one to its buyer, in the transaction that writes
+    // approver, who is asked again, a submitted one to its buyer, in the transaction that writes
     // the new prices. The basket is read whole here — `#currentPrices` loads a few
     // columns only — so the approval columns are written from a full row.
     if (this.approval) {
       const cart = await em.findOne(Cart, { id: input.cartId }, { refresh: true });
       if (cart) {
         try {
-          await this.approval.writeContents(em, cart, cart.customerAccountId, write);
+          await this.approval.writeSystemChange(em, cart, cart.customerAccountId, { cause: 'prices_updated' }, write);
         } catch (err) {
           // An order was placed from the basket meanwhile: it holds no price to bring up to date.
           if (!(err instanceof CartNoLongerOpen)) throw err;

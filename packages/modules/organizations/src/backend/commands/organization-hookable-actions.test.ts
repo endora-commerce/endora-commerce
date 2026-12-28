@@ -434,6 +434,9 @@ function taxIdHarness(
     },
     findOne: async (entity: unknown) =>
       entity === OrganizationEntity ? stored : entity === OrganizationRole ? { id: ADMIN_ROLE } : null,
+    // Issue #1031 — the row of the changed values.
+    create: (_entity: unknown, data: Record<string, unknown>) => ({ id: '00000000-0000-4000-8000-000000001031', ...data }),
+    persist: () => {},
     flush: async () => {
       flushes += 1;
     },

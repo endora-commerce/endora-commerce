@@ -5,8 +5,9 @@ import type { AutomationSummary } from '@endora-commerce/contracts';
 import { useAuth } from '@endora-commerce/admin-kit/lib';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { Alert, AlertDescription, Button, EmptyState } from '@endora-commerce/admin-kit/ui';
-import { ListPage, ResponsiveTable, type ListPageLoad } from '@endora-commerce/admin-kit/components';
+import { ListPage, ResponsiveTable, useSalesChannelOptions, type ListPageLoad } from '@endora-commerce/admin-kit/components';
 import { newsletterClient } from '../api/newsletter-client.js';
+import { channelMissingNotice } from '../components/SalesChannelField.js';
 import { automationStatusLabels, automationTriggerLabels } from '../lib/labels.js';
 
 /**
@@ -22,6 +23,7 @@ export function AutomationsPage(): React.ReactElement {
   const number = new Intl.NumberFormat(useTranslationContext().language);
   const canWrite = hasPermission('newsletter:write');
   const [items, setItems] = useState<AutomationSummary[]>([]);
+  const channels = useSalesChannelOptions('/api/v1/admin/newsletter/sales-channels', hasPermission('newsletter:read'));
   const [load, setLoad] = useState<ListPageLoad>({ kind: 'loading' });
   const [actionError, setActionError] = useState<string | null>(null);
 
@@ -94,11 +96,17 @@ export function AutomationsPage(): React.ReactElement {
             id: 'name',
             header: t('common.column.name'),
             primary: true,
-            render: (a) => (
-              <Link className="font-medium text-primary hover:underline" to={`/newsletter/automations/${a.id}`}>
-                {a.name}
-              </Link>
-            ),
+            render: (a) => {
+              const missing = channelMissingNotice(channels, a.salesChannelId, t);
+              return (
+                <>
+                  <Link className="font-medium text-primary hover:underline" to={`/newsletter/automations/${a.id}`}>
+                    {a.name}
+                  </Link>
+                  {missing ? <span className="block text-xs text-muted-foreground">{missing}</span> : null}
+                </>
+              );
+            },
           },
           { id: 'trigger', header: t('automations.column.trigger'), render: (a) => automationTriggerLabels.label(t, a.triggerType) },
           { id: 'steps', header: t('automations.column.steps'), render: (a) => a.stepCount },

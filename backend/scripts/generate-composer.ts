@@ -4,6 +4,7 @@ import {
   mkdirSync,
   readFileSync,
   readdirSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from 'node:fs';
@@ -107,6 +108,7 @@ import {
   collectAdminContributions,
   collectBlockStylesheets,
   collectOverlayAdminSources,
+  orphanDeploymentRegistries,
   collectTailwindSources,
   emitAdminRegistry,
   emitTailwindRegistry,
@@ -2581,6 +2583,17 @@ export function renderDeploymentAdminRegistries(
   }));
 }
 
+/**
+ * The committed registries of a deployment that is no longer on disk (issue #1959). The
+ * renderer above names only the deployments it finds, so nothing else here would see one:
+ * a run removes them, and `--check` refuses them.
+ */
+export function orphanedDeploymentAdminRegistries(
+  population: Pick<ArtefactPopulation, 'root' | 'appsRoot'> = workspacePopulation(),
+): readonly string[] {
+  return orphanDeploymentRegistries(adminSourceRootIn(population.root), population.appsRoot);
+}
+
 // ── the test entity index ───────────────────────────────────────────────────
 //
 // `specs/109-backend-test-kit/` T065. The derivation is
@@ -2764,25 +2777,45 @@ export async function renderAll(): Promise<
   ];
 }
 
+/** What `--check` says of a tree, one entry per artefact that is not as a run would leave it. */
+export function staleArtefactReports(
+  rendered: ReadonlyArray<Pick<RenderedArtefact, 'outputPath' | 'content'>>,
+  orphans: readonly string[],
+): readonly string[] {
+  const remedy = '  Regenerate and commit: pnpm --filter backend run composer:generate\n';
+  const reports: string[] = [];
+  for (const { outputPath, content } of rendered) {
+    const onDisk = existsSync(outputPath) ? readFileSync(outputPath, 'utf8') : null;
+    if (onDisk === content) continue;
+    reports.push(`[composer] ${onDisk === null ? 'missing' : 'STALE'}: ${outputPath}\n${remedy}`);
+  }
+  for (const orphan of orphans) {
+    reports.push(
+      `[composer] ORPHAN: ${orphan}\n  It is the admin registry of a deployment that is no longer on disk.\n${remedy}`,
+    );
+  }
+  return reports;
+}
+
 async function main(): Promise<void> {
   const rendered = await renderAll();
+  const orphans = orphanedDeploymentAdminRegistries();
 
   // `--check` never writes: it is the CI form, and a CI job that repairs the
   // tree it is checking reports green on a commit nobody can reproduce.
   if (process.argv.includes('--check')) {
-    let stale = false;
-    for (const { outputPath, content } of rendered) {
-      const onDisk = existsSync(outputPath) ? readFileSync(outputPath, 'utf8') : null;
-      if (onDisk === content) continue;
-      stale = true;
-      process.stderr.write(
-        `[composer] ${onDisk === null ? 'missing' : 'STALE'}: ${outputPath}\n` +
-          '  Regenerate and commit: pnpm --filter backend run composer:generate\n',
-      );
-    }
-    if (stale) process.exit(1);
+    const reports = staleArtefactReports(rendered, orphans);
+    for (const report of reports) process.stderr.write(report);
+    if (reports.length > 0) process.exit(1);
     process.stdout.write('[composer] committed artefacts are up to date ✓\n');
     return;
+  }
+
+  // Before the writes: where names differ only in case, an orphan and its successor are
+  // one file, and removing it afterwards would take the new one away.
+  for (const orphan of orphans) {
+    rmSync(orphan);
+    process.stdout.write(`[composer] removed ${orphan} (its deployment is no longer on disk)\n`);
   }
 
   for (const { outputPath, content } of rendered) {

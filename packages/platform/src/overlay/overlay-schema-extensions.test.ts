@@ -256,6 +256,8 @@ describe('discoverConfiguredMigrations hands the overlay reader the composed gra
       root,
     );
     expect(configured.overlays.map((c) => [c.id, c.schemaExtensions])).toEqual([['acme_overlay', [acme]]]);
+    // What `migrate` names another deployment's modules by (#1947).
+    expect(configured.migrated).toEqual({ deploymentRoot: root, deployment: 'shop' });
     expect(configured.names).toContain(schemaExtensionMigrationName('acme_overlay', [acme]));
   });
 

@@ -125,7 +125,10 @@ export interface RecordMergeStore {
   catchUpCandidates(): Promise<{ mergeId: string; state: RecordMergeState; moduleIds: string[] }[]>;
 }
 
-/** Every column `RecordMergeRecord` serves, from the entities. */
+/**
+ * Every column `RecordMergeRecord` serves, from the entities. The ORM reads an
+ * empty column as `undefined` (`forceUndefined`); the contract answers `null`.
+ */
 export function toRecordMergeRecord(merge: RecordMerge, steps: readonly RecordMergeStep[]): RecordMergeRecord {
   return {
     id: merge.id,
@@ -134,14 +137,14 @@ export function toRecordMergeRecord(merge: RecordMerge, steps: readonly RecordMe
     loserId: merge.loserId,
     state: merge.state,
     version: merge.version,
-    source: merge.source,
+    source: merge.source ?? null,
     actorKind: merge.actorKind,
-    actorAdminUserId: merge.actorAdminUserId,
+    actorAdminUserId: merge.actorAdminUserId ?? null,
     startedAt: merge.startedAt.toISOString(),
     completedAt: merge.completedAt?.toISOString() ?? null,
     cancelledAt: merge.cancelledAt?.toISOString() ?? null,
     needsAttentionAt: merge.needsAttentionAt?.toISOString() ?? null,
-    lastErrorCode: merge.lastErrorCode,
+    lastErrorCode: merge.lastErrorCode ?? null,
     fieldChoices: { ...merge.fieldChoices },
     customFieldChoices: { ...merge.customFieldChoices },
     steps: [...steps]
@@ -152,8 +155,8 @@ export function toRecordMergeRecord(merge: RecordMerge, steps: readonly RecordMe
         phase: step.phase,
         state: step.state,
         movedCount: Number(step.movedCount),
-        deferredReason: step.deferredReason,
-        lastErrorCode: step.lastErrorCode,
+        deferredReason: step.deferredReason ?? null,
+        lastErrorCode: step.lastErrorCode ?? null,
         trailing: step.trailing,
       })),
   };

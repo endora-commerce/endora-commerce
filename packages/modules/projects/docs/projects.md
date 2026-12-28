@@ -159,7 +159,8 @@ Its tabs:
   changes*. A note or a message is recorded by its length, never by what it
   says. A change of the title, the value or a custom field shows it before and
   after — the project keeps those itself; the platform's audit log, which is
-  not kept per Organization, names only *which* fields changed. A stage's
+  not kept per Organization, names only *which* fields changed. A change made by
+  a customer in the storefront says *Customer*, without naming the person. A stage's
   name, the titles of a stage's tasks and an attachment's file name are kept
   the same way: the audit log names a stage and a file by identifier and a
   stage task by its place, and the change history shows their names. Entries
