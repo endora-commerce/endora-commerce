@@ -16,6 +16,11 @@ export interface InlineEditTitleProps extends Omit<PageHeaderProps, 'title' | 't
   canEdit: boolean;
   /** What stands beside the title in the heading row — a status badge. */
   beside?: ReactNode;
+  /**
+   * Marks about the record's state — *Stalled*, *Overdue* — drawn after the heading and outside
+   * it, before the pencil, so the heading's name stays the title. Not shown while editing.
+   */
+  marks?: ReactNode;
   maxLength?: number;
   /** A sentence when the trimmed draft cannot be saved — an empty title. */
   validate?: (draft: string) => string | null;
@@ -37,7 +42,7 @@ export interface InlineEditTitleProps extends Omit<PageHeaderProps, 'title' | 't
  * and what was typed is kept.
  */
 export function InlineEditTitle(props: InlineEditTitleProps): ReactNode {
-  const { value, label, canEdit, beside, maxLength, validate, save, ...header } = props;
+  const { value, label, canEdit, beside, marks, maxLength, validate, save, ...header } = props;
   const t = useTranslation('core');
   const fieldId = useId();
   const errorId = `${fieldId}-error`;
@@ -111,16 +116,21 @@ export function InlineEditTitle(props: InlineEditTitleProps): ReactNode {
             </>
           }
           titleActions={
-            canEdit ? (
-              <InlineEditPencil
-                ref={pencil}
-                label={t('common.inlineEdit.edit', { field: label })}
-                onClick={(): void => {
-                  setProblem(null);
-                  setNotice('');
-                  setDraft(value);
-                }}
-              />
+            canEdit || marks ? (
+              <>
+                {marks ? <span className="ml-1.5 flex flex-wrap items-center gap-1.5">{marks}</span> : null}
+                {canEdit ? (
+                  <InlineEditPencil
+                    ref={pencil}
+                    label={t('common.inlineEdit.edit', { field: label })}
+                    onClick={(): void => {
+                      setProblem(null);
+                      setNotice('');
+                      setDraft(value);
+                    }}
+                  />
+                ) : null}
+              </>
             ) : undefined
           }
         />
