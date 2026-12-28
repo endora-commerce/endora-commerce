@@ -140,7 +140,11 @@ export function ClosedCaseRefundCard({
                 outcome={stating}
                 refund={refund}
                 onCancel={() => setStating(null)}
-                onReread={setRefund}
+                onReread={(next) => {
+                  setRefund(next);
+                  // The form goes once the outcome is known, and the message with it: the card says what it is.
+                  if (next?.outcome !== 'unconfirmed') requestAnimationFrame(() => resultRef.current?.focus());
+                }}
                 onStated={(next) => {
                   setRefund(next);
                   setStating(null);
@@ -174,7 +178,7 @@ export function StatementForm({
   submitLabel?: string;
   onCancel: () => void;
   /** The statement was refused, so what is known has moved. */
-  onReread: (refund: ClosedCaseRefund | null) => void;
+  onReread: (refund: ClosedCaseRefund | null, message: string) => void;
   onStated: (refund: ClosedCaseRefund) => void;
 }): ReactNode {
   const t = useTranslation('core');
@@ -186,6 +190,7 @@ export function StatementForm({
   const [seen, setSeen] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const errorRef = useRef<HTMLDivElement>(null);
   const confirmsReported = outcome === 'not_made' && refund.reported > 0;
   const reportedSeen = seen === refund.reported;
 
@@ -210,9 +215,12 @@ export function StatementForm({
     } catch (err) {
       const refusal = err instanceof ApiError ? err.envelope.error : null;
       const unseen = (refusal?.details as { code?: string } | undefined)?.code === 'partly_reported';
-      setError(unseen ? tr('detail.closedRefund.reportedChanged') : (refusal?.message ?? t('returns.detail.actionFailed')));
+      const message = refusal?.message ?? t('returns.detail.actionFailed');
+      setError(unseen ? tr('detail.closedRefund.reportedChanged') : message);
       setBusy(false);
-      await returnsClient.closedCaseRefund(caseId).then(onReread, () => undefined);
+      // The button that was pressed lost the focus while it was busy.
+      requestAnimationFrame(() => errorRef.current?.focus());
+      await returnsClient.closedCaseRefund(caseId).then((next) => onReread(next, message), () => undefined);
     }
   };
 
@@ -242,9 +250,11 @@ export function StatementForm({
       )}
       <p className="text-xs text-muted-foreground">{tr('detail.closedRefund.once')}</p>
       {error && (
-        <Alert variant="destructive">
-          <AlertDescription>{error}</AlertDescription>
-        </Alert>
+        <div ref={errorRef} tabIndex={-1}>
+          <Alert variant="destructive">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        </div>
       )}
       <div className="flex flex-wrap gap-2">
         <Button size="sm" type="submit" disabled={busy} aria-busy={busy}>

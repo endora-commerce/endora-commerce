@@ -888,11 +888,14 @@ czy wystawiana jest faktura korygująca, oraz dzień. Zamknięcie sprawy usuwa t
 - **Gdy operator płatności zgłosi zwrot po oświadczeniu, że go nie wykonano** (zgłoszenie #3342),
   pierwszeństwo ma jego zgłoszenie. Zwrot jest znów niepotwierdzony (`reportedAfterStatement`), a nigdy
   sam z siebie wykonany, bo zgłoszenie nie podaje, którego zwrotu dotyczy. Liczy się tylko to, czego nie
-  tłumaczy żaden inny zwrot tej płatności i czego nie zgłoszono jeszcze w chwili oświadczenia.
-  Oświadczenie zostaje w dzienniku audytu.
-  - **W sprawie otwartej** strona ostrzega, a rozliczenie pyta o zwrot tak jak przed oświadczeniem. Jeśli
-    pieniądze wyszły, rozlicz sprawę jako zwrot pieniędzy i oświadcz, że go wykonano: nic nie jest wtedy
-    wysyłane.
+  tłumaczy żaden potwierdzony zwrot tej płatności i czego nie zgłoszono jeszcze w chwili oświadczenia.
+  Oświadczenie zostaje w dzienniku audytu. Dopóki inna sprawa tego zamówienia ma niepotwierdzony zwrot,
+  zgłoszenie może dotyczyć jego: najpierw oświadcz, co się z nim stało. Jeśli tamten zwrot wykonano i to on
+  tłumaczy zgłoszenie, ostrzeżenie znika.
+  - **W sprawie otwartej** strona ostrzega, a rozliczenie pyta o zwrot tak jak przed oświadczeniem.
+    Rozliczenie jako zwrot pieniędzy bez żadnego oświadczenia jest odrzucane, także przez API
+    (`RETURN_REFUND_STATEMENT_REFUSED`, `reported_after_statement`), i nic nie jest wysyłane. Jeśli pieniądze
+    wyszły, rozlicz sprawę jako zwrot pieniędzy i oświadcz, że go wykonano: wtedy też nic nie jest wysyłane.
   - **W sprawie zakończonej** strona ostrzega już na stałe i podaje zgłoszoną kwotę. Zapytaj operatora i
     rozlicz to z klientem poza systemem. Kolejne oświadczenie nie jest przyjmowane.
   - Sprawa rozliczona ponownie jako zwrot pieniędzy, zanim przyszło zgłoszenie, została wypłacona dwa

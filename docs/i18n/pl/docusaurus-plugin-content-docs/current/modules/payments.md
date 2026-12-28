@@ -197,9 +197,9 @@ dziennika audytu (zob. *Zwroty*). Moduł `returns` każe usunąć powód razem z
 
 To, co operator płatności zgłosi po oświadczeniu, że zwrotu nie wykonano, ma pierwszeństwo przed
 oświadczeniem (zgłoszenie #3342). Zwrot znów oczekuje (`reportedAfterStatement`), a nigdy sam z siebie
-nie liczy się jako wykonany, bo zgłoszenie nie podaje, którego zwrotu dotyczy; ponowiona prośba pyta
-bramkę z tym samym kluczem, a kwota zajmuje płatność. Zgłoszenie, które tłumaczy inny zwrot tej
-płatności albo które było już w chwili oświadczenia, niczego nie zmienia. `returns` wykonuje oświadczenie
+nie liczy się jako wykonany, bo zgłoszenie nie podaje, którego zwrotu dotyczy; ponowiona prośba nie
+pyta bramki, dopóki operator nie oświadczy, że zwrot wykonano, a kwota zajmuje płatność. Zgłoszenie,
+które tłumaczy potwierdzony zwrot tej płatności albo które było już w chwili oświadczenia, niczego nie zmienia. `returns` wykonuje oświadczenie
 wewnątrz własnego Commandu (`stateNotMadeCommand`), gdy wycofuje rozpoczęte rozliczenie, więc dzieje się
 jedno i drugie albo nic.
 

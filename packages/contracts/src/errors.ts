@@ -752,7 +752,10 @@ export const ERROR_CODES = {
    * answer (`none_unconfirmed`), or its date is in the future (`future_date`).
    * On its own route (issues #3419, #3342) also: the case is open and has no
    * started settlement to take back (`case_open`), the date is before the refund was asked for (`before_request`), or it was stated
-   * already (`already_stated`, with `statedBy` and `statedOn`).
+   * already (`already_stated`, with `statedBy` and `statedOn`). A settlement as a
+   * refund that states nothing is refused while the provider's report came after
+   * the statement that none was made (`reported_after_statement`, with `amount`,
+   * `reported`, `currency`; issue #3342).
    */
   RETURN_REFUND_STATEMENT_REFUSED: 'RETURN_REFUND_STATEMENT_REFUSED',
   /**

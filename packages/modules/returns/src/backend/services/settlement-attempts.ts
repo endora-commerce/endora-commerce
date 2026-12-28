@@ -107,9 +107,11 @@ export class SettlementAttempts {
     };
   }
 
-  /** Whether the refund asked for under the case is known for certain not to have been made (issue #3342). */
-  async refundCertainlyNotMade(returnCaseId: string): Promise<boolean> {
-    return (await this.deps.refundRecords.findByIdempotencyKey(returnCaseId))?.state === 'failed';
+  /** The case's refund when the provider reported one after it was stated that this one was not made (issue #3342). */
+  async reportedAfterStatement(returnCaseId: string): Promise<{ amount: number; reported: number } | null> {
+    if (!this.deps.isPresent('payments')) return null;
+    const record = await this.deps.refundRecords.findByIdempotencyKey(returnCaseId);
+    return record?.reportedAfterStatement ? { amount: Number(record.amount), reported: Number(record.reported) } : null;
   }
 
   /**

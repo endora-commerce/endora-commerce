@@ -52,7 +52,7 @@ export function UnfinishedSettlementCard({
   /** The settlement was taken back with that statement, and the case stays open (issue #3342). */
   onTakenBack: () => Promise<void>;
   /** Taking it back was refused, so what is known has moved. */
-  onReread: () => Promise<void>;
+  onReread: (message: string) => Promise<void>;
 }): ReactNode {
   const t = useTranslation('core');
   const tr = useTranslation('returns');
@@ -245,7 +245,7 @@ export function UnfinishedSettlementCard({
                       }
                       submitLabel={tr('detail.takeBack.submit')}
                       onCancel={() => setTakingBack(false)}
-                      onReread={() => void onReread()}
+                      onReread={(_, message) => void onReread(message)}
                       onStated={() => void onTakenBack()}
                     />
                   ) : (

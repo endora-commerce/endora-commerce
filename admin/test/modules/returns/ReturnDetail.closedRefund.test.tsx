@@ -128,7 +128,7 @@ describe('the unconfirmed refund of a closed return', () => {
 
   // Issue #3342 — the provider's word after the statement.
   it.each([
-    [{}, /but the payment provider has since reported.*Ask the provider, and settle it with the customer outside the system/],
+    [{}, /but the payment provider has since reported.*ask the provider, and settle it with the customer outside the system/],
     [{ open: true }, /but the payment provider has since reported.*Ask the provider before you settle this return/],
   ])('warns of a refund reported after the statement, beside it, and offers nothing to state (%o)', async (more, says) => {
     await show({ ...UNCONFIRMED, reported: 100, reportedAfterStatement: true, statement: STATED, ...more });

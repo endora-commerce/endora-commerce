@@ -8,12 +8,17 @@ import { paymentsErrorCodes } from '../../manifest.js';
 import { confirmedNotMade, decideRefundClaim, isUnconfirmed, reportedElsewhere, type RefundRecordState } from '../domain/refund-claim.js';
 import { Payment } from '../entities/payment.entity.js';
 import { PaymentRefundRecord } from '../entities/payment-refund-record.entity.js';
-import { LATEST_FIRST, PAID_STATUSES, othersAgainst, readRefundStanding, reportedWhenStated, statementOf, type RecordedStatement, type RefundStanding } from './refund-evidence.js';
+import { LATEST_FIRST, PAID_STATUSES, othersAgainst, readOrderRefunds, readRefundStanding, refundStandingOf, reportedWhenStated, statementOf, type RecordedStatement, type RefundStanding } from './refund-evidence.js';
 
 /** What the provider does with a gateway refund, as the ledger decided it. */
 export type RefundLedgerClaim =
   /** A refund already made for this key: return this, call no gateway. */
   | { kind: 'replay'; result: PaymentRefundResult }
+  /**
+   * The provider reported a refund after an operator stated that this one was not
+   * made (issue #3342): call no gateway, until somebody states what it is.
+   */
+  | { kind: 'reported_after_statement' }
   /** Call the gateway, then {@link RefundLedger.record} its answer on this record. */
   | {
       kind: 'dispatch';
@@ -134,13 +139,20 @@ export class PaymentRefundLedger implements RefundLedger {
   }
 
   async stateNotMade(idempotencyKey: string, statement?: NotMadeStatement): Promise<boolean> {
-    return this.#run(await this.stateNotMadeCommand(idempotencyKey, statement));
+    return this.#run(await this.#notMadeCommand(idempotencyKey, statement, false));
   }
 
   stateNotMadeCommand(idempotencyKey: string, statement?: NotMadeStatement): Promise<Command<boolean> | null> {
-    return this.#stateCommand(idempotencyKey, 'payment.refund_stated_not_made', statement?.reason, (row, standing) => {
+    return this.#notMadeCommand(idempotencyKey, statement, true);
+  }
+
+  /** `known`: whether one already known not to have been made takes the statement too. */
+  #notMadeCommand(idempotencyKey: string, statement: NotMadeStatement | undefined, known: boolean): Promise<Command<boolean> | null> {
+    return this.#stateCommand(idempotencyKey, 'payment.refund_stated_not_made', statement?.reason, known, (row, standing) => {
       if (!standing.reportedAfterStatement && confirmedNotMade({ state: row.state, result: row.result ?? null })) {
-        return statement ? 'refused' : 'already';
+        if (!statement) return 'already';
+        // Only the statement is new: what was reported when it became known stays the measure of a later report.
+        return known ? { ...row.result!, state: 'failed' } : 'refused';
       }
       // The provider reported a refund that may be this one: its word goes first.
       if (standing.state !== 'pending') return 'refused';
@@ -158,7 +170,7 @@ export class PaymentRefundLedger implements RefundLedger {
 
   async stateMade(idempotencyKey: string, made: RefundMade): Promise<boolean> {
     return this.#run(
-      await this.#stateCommand(idempotencyKey, 'payment.refund_stated_made', made.reason, () => ({
+      await this.#stateCommand(idempotencyKey, 'payment.refund_stated_made', made.reason, false, () => ({
         state: 'issued',
         externalReference: made.externalReference,
         providerDetails: { statedByOperator: true, refundedOn: made.refundedOn },
@@ -185,7 +197,7 @@ export class PaymentRefundLedger implements RefundLedger {
         const before = record ? { refundRecordId: record.id, idempotencyKey: record.idempotencyKey, state: record.state } : null;
         const row = record ?? this.#newRecord(em, paymentId, input);
         if (standing !== 'pending_manual') {
-          this.#noteReported(row, payment, paid ? await othersAgainst(em, paid, input) : []);
+          this.#noteReported(row, payment, paid ? othersAgainst(await readOrderRefunds(em, input.orderId), paid, input.idempotencyKey) : []);
           row.paymentId = paymentId;
           row.amount = roundHalfUp(input.amount);
           row.currency = input.currency;
@@ -227,6 +239,8 @@ export class PaymentRefundLedger implements RefundLedger {
     idempotencyKey: string,
     action: string,
     reason: string | undefined,
+    /** Whether a reason may take the place of one stated before: for a settlement started since. */
+    again: boolean,
     decide: (row: PaymentRefundRecord, standing: RefundStanding) => PaymentRefundResult | 'already' | 'refused',
   ): Promise<Command<boolean> | null> {
     const found = await this.emFactory().findOne(PaymentRefundRecord, { idempotencyKey });
@@ -242,7 +256,7 @@ export class PaymentRefundLedger implements RefundLedger {
         if (before !== 'pending' && before !== 'failed') return { result: false, skipAudit: true };
         const standing = await readRefundStanding(em, row);
         // Stated with a reason once: nothing is stated over it, unless the provider said otherwise since.
-        if (statementOf(row) && !standing.reportedAfterStatement) return { result: false, skipAudit: true };
+        if (!again && statementOf(row) && !standing.reportedAfterStatement) return { result: false, skipAudit: true };
         const stated = decide(row, standing);
         if (stated === 'already' || stated === 'refused') return { result: stated === 'already', skipAudit: true };
         row.state = stated.state;
@@ -331,16 +345,17 @@ export class PaymentRefundLedger implements RefundLedger {
     const paid = payment && PAID_STATUSES.includes(payment.status) ? payment : null;
 
     const record = await em.findOne(PaymentRefundRecord, { idempotencyKey: input.idempotencyKey });
-    const others = paid ? await othersAgainst(em, paid, input) : [];
+    const refunds = await readOrderRefunds(em, input.orderId);
+    const others = paid ? othersAgainst(refunds, paid, input.idempotencyKey) : [];
     const before = record
       ? { refundRecordId: record.id, idempotencyKey: record.idempotencyKey, state: record.state }
       : null;
     // The provider has reported it made since: nobody is asked for it again.
     let reportedMade = false;
-    // Stated as not made, and reported since (issue #3342): asked of the gateway again under the same key, never anew.
+    // Stated as not made, and reported since (issue #3342): no gateway is asked.
     let reportedAfterStatement = false;
     if (record && record.state !== 'issued') {
-      const standing = await readRefundStanding(em, record);
+      const standing = refundStandingOf(record, refunds);
       reportedAfterStatement = standing.reportedAfterStatement === true;
       if (standing.state === 'issued') {
         reportedMade = true;
@@ -350,14 +365,12 @@ export class PaymentRefundLedger implements RefundLedger {
       }
     }
     const requested = roundHalfUp(input.amount);
-    const views = await Promise.all(
-      others.map(async (r) => ({
-        amount: r.amount,
-        // The provider's report is of money that went out, and no statement can free it here.
-        state: reportedWhenStated(r) !== null && (await readRefundStanding(em, r)).reportedAfterStatement ? ('issued' as const) : r.state,
-        result: r.result ?? null,
-      })),
-    );
+    const views = others.map((r) => ({
+      amount: r.amount,
+      // The provider's report is of money that went out, and no statement can free it here.
+      state: refundStandingOf(r, refunds).reportedAfterStatement ? ('issued' as const) : r.state,
+      result: r.result ?? null,
+    }));
     const decision = decideRefundClaim({
       requested: input.amount,
       payment: paid ? { amount: paid.amount, refundedAmount: paid.refundedAmount } : null,
@@ -371,6 +384,7 @@ export class PaymentRefundLedger implements RefundLedger {
           ? { written: true, claim: { kind: 'replay', result: decision.result }, recordId: record!.id, before }
           : { written: false, claim: { kind: 'replay', result: decision.result } };
       case 'resume':
+        if (reportedAfterStatement) return { written: false, claim: { kind: 'reported_after_statement' } };
         return { written: false, claim: { kind: 'dispatch', recordId: record!.id, mayHaveMoved: true } };
       case 'amount_changed':
         throw new HttpError(

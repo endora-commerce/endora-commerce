@@ -1006,11 +1006,16 @@ issued, and the day. Closing the case clears it.
 - **When the provider reports a refund after it was stated that none was made**
   (issue #3342), its word goes first. The refund is unconfirmed again
   (`reportedAfterStatement`), never made by itself, because the report does not name the
-  refund it is about. Only what no other refund of the payment explains, and what was not
+  refund it is about. Only what no confirmed refund of the payment explains, and what was not
   reported yet when the statement was made, counts. The statement stays in the audit log.
+  While another return of the order has a refund nobody confirmed, the report may be of that
+  one: first state what happened to it. If that one was made and explains the report, the
+  warning goes.
   - **On an open return** the page warns, and the settlement asks about the refund as
-    before the statement. If the money did go out, settle the return as a refund and state
-    that it was made: no money is sent then.
+    before the statement. A settlement as a refund that states nothing is refused, through the
+    API too (`RETURN_REFUND_STATEMENT_REFUSED`, `reported_after_statement`), and no money is
+    sent. If the money did go out, settle the return as a refund and state that it was made:
+    no money is sent then either.
   - **On a return that has ended** the page warns for good, with the amount reported. Ask
     the provider, and settle it with the customer outside the system. No other statement is
     taken.
