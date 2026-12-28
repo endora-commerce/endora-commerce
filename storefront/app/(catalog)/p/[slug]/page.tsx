@@ -670,11 +670,12 @@ export default async function ProductPage({
       ) : null}
       <Hook code="product.bottom" />
 
-      {/* Issue #3213 — no empty value, and the page's own address and fetchable images (#3209). */}
+      {/* Issue #3213 — no empty value, and the page's own address and fetchable images (#3209); the stock shown above (#3572). */}
       <ProductJsonLd
         product={productStructuredData(product.structuredDataJsonLd, {
           url: new URL(product.paths.canonical, origin).toString(),
           images: productShareImages(product).map((image) => new URL(image, origin).toString()),
+          stock,
         })}
         reviews={reviews}
       />

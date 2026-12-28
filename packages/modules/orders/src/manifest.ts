@@ -293,6 +293,20 @@ export const manifest = defineModuleManifest({
         'available, for the reason given on `creditLimitService` above.',
     },
     {
+      moduleId: 'credit_limits',
+      name: 'creditAvailabilityReadPort',
+      kind: 'refuses-without',
+      whenAbsent:
+        'no order can be placed against a credit limit; an order that drew one can still be ' +
+        'cancelled or marked paid, and its reservation is released once the module is back on',
+      reason:
+        'Issue #3575 — an order with a total of 0 on the credit-limit method draws nothing, so ' +
+        'placement asks this read whether the organization has a limit instead of reserving. A ' +
+        '`lazyPort` forward with no fallback: with the owner off the placement is refused, as it ' +
+        'is by `creditLimitService` above, whose sentence this repeats. `dependencies` was never ' +
+        'available, for the reason given there.',
+    },
+    {
       moduleId: 'promotions',
       name: 'promotionService',
       kind: 'refuses-without',

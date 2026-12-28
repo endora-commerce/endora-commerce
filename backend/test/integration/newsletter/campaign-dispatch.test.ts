@@ -61,7 +61,7 @@ describe('newsletter campaign dispatch (US2)', () => {
     const optIn = new NewsletterOptInService({} as unknown as SettingsService, tokens);
     service = new NewsletterCampaignDispatchService({
       emFactory: () => db.em(),
-      audience: new NewsletterAudienceResolver(() => db.em()),
+      audience: new NewsletterAudienceResolver(() => db.em(), async () => null),
       content: new NewsletterContentService(),
       optIn,
       links: {
@@ -606,7 +606,7 @@ describe('newsletter campaign dispatch (US2)', () => {
       const inner = provider;
       service = new NewsletterCampaignDispatchService({
         emFactory: () => db.em(),
-        audience: new NewsletterAudienceResolver(() => db.em()),
+        audience: new NewsletterAudienceResolver(() => db.em(), async () => null),
         content: new NewsletterContentService(),
         optIn: new NewsletterOptInService({} as unknown as SettingsService, tokens),
         links: {

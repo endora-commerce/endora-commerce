@@ -39,6 +39,7 @@ import type { OrganizationConfirmationEmailsPort } from '../ports/organization-c
 import type {
   AddressReadPort,
   AddressServicePort,
+  CreditAvailabilityReadPort,
   CustomFieldCarryPort,
   CustomFieldListFilterPort,
   CustomFieldValuePort,
@@ -124,6 +125,7 @@ export interface OrdersModuleOptions {
   getTransactionalEmailSender?: () => import('@endora-commerce/contracts').TransactionalEmailSender | undefined;
   /** Optional CreditLimit driver — wired by the credit_limits module composition root. */
   creditLimit?: CreditLimitPort;
+  creditAvailability?: CreditAvailabilityReadPort;
   /**
    * Feature 075 — the order-confirmation e-mail's two adapter-rendered lines.
    *
@@ -547,6 +549,8 @@ export function commerceModule(options: OrdersModuleOptions) {
         resolveTaxRate: options.resolveTaxRate,
         transitionEffects: options.transitionEffects,
         commandBus: options.commandBus,
+        statusGraph: () => orderStatusGraphService.loadGraph(),
+        ...(options.creditAvailability ? { creditAvailability: options.creditAvailability } : {}),
         ...(options.log ? { log: options.log } : {}),
         ...(options.translate ? { translate: options.translate } : {}),
         ...(options.translateCore ? { translateCore: options.translateCore } : {}),

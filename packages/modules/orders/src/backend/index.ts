@@ -15,6 +15,7 @@ import type {
   CatalogProductAvailabilityPort,
   CatalogProductReadPort,
   CatalogProductUrlKeyReadPort,
+  CreditAvailabilityReadPort,
   CreditLimitReadPort,
   CustomerAccountReadPort,
   CustomFieldCarryPort,
@@ -707,6 +708,7 @@ export function registerModule(ctx: ModuleContext): void {
             // Feature 157 — the admin list's custom-field filters.
             customFieldListFilter: lazyPort<CustomFieldListFilterPort>(ctx, 'customFieldListFilterPort'),
             creditLimit: lazyPort<CreditLimitPort>(ctx, 'creditLimitService'),
+            creditAvailability: lazyPort<CreditAvailabilityReadPort>(ctx, 'creditAvailabilityReadPort'),
             pricingService: lazyPort<OrdersCradle['pricingService']>(ctx, 'pricingService'),
             displayModes: lazyPort<ProductDisplayModePort>(ctx, 'productDisplayModePort'),
             promotionService: lazyPort<OrdersCradle['promotionService']>(ctx, 'promotionService'),

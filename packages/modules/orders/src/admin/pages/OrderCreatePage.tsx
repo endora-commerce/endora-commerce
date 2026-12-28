@@ -867,7 +867,7 @@ export function OrderCreatePage(): ReactNode {
     void (async (): Promise<void> => {
       try {
         const res = await apiClient.get<{
-          data: { personal: AddressSummary[]; organization: AddressSummary[] };
+          data: { organization: AddressSummary[] };
         }>(`/api/v1/admin/customers/${customerAccountId}/addresses`);
         if (!alive) return;
         const toOption = (a: AddressSummary, group: string): ComboboxOption<string> => ({
@@ -875,9 +875,9 @@ export function OrderCreatePage(): ReactNode {
           label: a.isDefault ? `${a.recipientName} ★` : a.recipientName,
           description: `${group} · ${a.street}, ${a.postalCode} ${a.city}, ${a.country}`,
         });
-        // Only organization addresses are valid for placing an order (the order
-        // service resolves the id against the org address book); personal
-        // addresses are shown for context but cannot be used here.
+        // The customer's Organization book is the one book an order is placed
+        // to (the order service resolves the id against it); the personal
+        // address book is gone (`specs/173-b2c-address-book-merge/` release 2).
         const opts = res.data.organization.map((a) =>
           toOption(a, t('orderCreate.address.group.organization')),
         );

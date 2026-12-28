@@ -62,7 +62,6 @@ async function serve(overrides: Partial<CustomersAdminDeps> = {}, definitions: r
     queryService: { getDetail: async () => ({ ...DETAIL }) } as never,
     orgAssignmentService: {} as never,
     organizationAddresses: {} as never,
-    addressBookRetirement: {} as never,
     cartQueryService: {} as never,
     orderList: {} as never,
     rfqService: {} as never,
