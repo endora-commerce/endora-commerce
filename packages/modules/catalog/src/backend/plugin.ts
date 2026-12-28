@@ -42,6 +42,7 @@ import {
   type CatalogEventBus,
 } from './services/catalog-admin.service.js';
 import { CatalogAttributeReadService } from './services/catalog-attribute-read.service.js';
+import { CatalogProductReadService } from './services/catalog-product-read.service.js';
 // D-77 — the apply seam's type is named once in this module, by
 // `commands/attribute-commands.ts`; every other file takes that re-export, so
 // the boundary ledger carries one entry rather than one per consumer.
@@ -666,6 +667,7 @@ export function catalogModule(options: CatalogModuleOptions) {
         pricingService: options.pricingService,
         organizations: options.organizations,
         availability: options.productAvailability,
+        catalogProducts: new CatalogProductReadService(options.emFactory),
         ...(options.resolveExternalAvailability
           ? { resolveAvailability: options.resolveExternalAvailability }
           : {}),

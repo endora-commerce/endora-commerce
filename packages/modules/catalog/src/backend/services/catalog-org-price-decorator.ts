@@ -1,5 +1,5 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import { displayModeWithholdsAmounts } from '@endora-commerce/contracts';
+import { displayModeWithholdsAmounts, findLinesBySku } from '@endora-commerce/contracts';
 import type {
   CatalogBulkPriceLine,
   CatalogProductAvailabilityPort,
@@ -90,6 +90,8 @@ export interface CatalogOrgPriceDecoratorDeps {
    * Constitution XII), so it replaces the membership-only check.
    */
   availability: Pick<CatalogProductAvailabilityPort, 'filterAvailable'>;
+  /** Issue #3558 — a bulk-price line names a product or a variant, as an order line does. */
+  catalogProducts: Parameters<typeof findLinesBySku>[0];
 }
 
 export class CatalogOrgPriceDecorator {
@@ -187,19 +189,13 @@ export class CatalogOrgPriceDecorator {
       audience: ProductAudience;
     },
   ): Promise<CatalogBulkPriceLine[]> {
-    const em = this.deps.emFactory();
     const organization = await this.deps.organizations.findById(context.organizationId);
 
-    const skus = Array.from(new Set(lines.map((l) => l.sku)));
     // Feature 163 (W5 = A) — the status is the effective one at the channel,
     // so it is the availability rule's to decide, not a global filter here.
-    const products = await em.find(Product, {
-      sku: { $in: skus },
-      deletedAt: null,
-    });
-    const productBySku = new Map(products.map((p) => [p.sku, p]));
+    const lineBySku = await findLinesBySku(this.deps.catalogProducts, lines.map((l) => l.sku));
     const assortment = await this.#availableTo(
-      products.map((p) => p.id),
+      [...new Set([...lineBySku.values()].map(({ product }) => product.id))],
       context.salesChannel.id,
       context.audience,
     );
@@ -208,9 +204,9 @@ export class CatalogOrgPriceDecorator {
     // its own quantity; it was one sequential `resolveLinePrice` per line.
     const priced = await this.deps.pricingService.resolveLinePrices({
       lines: lines.flatMap((line, index) => {
-        const product = productBySku.get(line.sku);
-        return product && assortment.has(product.id)
-          ? [{ key: String(index), product, quantity: line.quantity }]
+        const named = lineBySku.get(line.sku);
+        return named && assortment.has(named.product.id)
+          ? [{ key: String(index), ...named, quantity: line.quantity }]
           : [];
       }),
       context: { organization, salesChannel: context.salesChannel },
@@ -218,8 +214,8 @@ export class CatalogOrgPriceDecorator {
 
     const out: CatalogBulkPriceLine[] = [];
     for (const [index, line] of lines.entries()) {
-      const product = productBySku.get(line.sku);
-      if (!product || !assortment.has(product.id)) {
+      const named = lineBySku.get(line.sku);
+      if (!named || !assortment.has(named.product.id)) {
         out.push({
           sku: line.sku,
           quantity: line.quantity,

@@ -72,3 +72,41 @@ export function lineVariantRefusal(problems: readonly LineVariantProblem[]): {
     details: { productId: first.productId, variantId: first.variantId, sku: first.sku, lines: problems },
   };
 }
+
+/** What a SKU names on an ordered line: a product, and one of its variants. */
+export interface SkuLine {
+  readonly product: CatalogProductRecord;
+  /** `null`: the product itself, or a product sold in variants whose SKU leaves several to choose from. */
+  readonly variantId: string | null;
+}
+
+/**
+ * The live product or variant each SKU names, for an integration that sends SKUs only. The SKU of a
+ * product sold in variants names its variant when it has exactly one, as in quick order: nothing is
+ * left to choose. A SKU that names nothing live is absent. No policy: the caller judges whether the
+ * product may be ordered.
+ */
+export async function findLinesBySku(
+  reads: Pick<CatalogProductReadPort, 'findBySkus' | 'findVariantsBySkus' | 'findByIds' | 'listVariantsByProductIds'>,
+  skus: readonly string[],
+): Promise<Map<string, SkuLine>> {
+  const asked = [...new Set(skus)];
+  const products = await reads.findBySkus(asked, { liveOnly: true });
+  const lines = new Map(products.map((product): [string, SkuLine] => [product.sku, { product, variantId: null }]));
+  const others = asked.filter((sku) => !lines.has(sku));
+  // A variant is deleted alone, which leaves no row, or with its product: a live product is asked for.
+  const named = others.length === 0 ? [] : await reads.findVariantsBySkus(others);
+  const parents = named.length === 0 ? [] : await reads.findByIds([...new Set(named.map((v) => v.parentProductId))], { liveOnly: true });
+  const inVariants = products.filter((product) => product.type === 'configurable');
+  const own = inVariants.length === 0 ? [] : await reads.listVariantsByProductIds(inVariants.map((product) => product.id));
+  const parentById = new Map(parents.map((product) => [product.id, product]));
+  for (const variant of named) {
+    const product = parentById.get(variant.parentProductId);
+    if (product) lines.set(variant.sku, { product, variantId: variant.id });
+  }
+  for (const product of inVariants) {
+    const [only, another] = own.filter((variant) => variant.parentProductId === product.id);
+    if (only && !another) lines.set(product.sku, { product, variantId: only.id });
+  }
+  return lines;
+}

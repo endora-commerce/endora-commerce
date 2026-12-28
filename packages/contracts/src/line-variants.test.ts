@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { findLineVariantProblems, lineVariantRefusal } from './line-variants.js';
+import { findLineVariantProblems, findLinesBySku, lineVariantRefusal } from './line-variants.js';
 
 const shirt = { id: 'shirt', type: 'configurable' as const, sku: 'SHIRT' };
 const mug = { id: 'mug', type: 'simple' as const, sku: 'MUG' };
@@ -55,5 +55,38 @@ describe('lineVariantRefusal', () => {
       code: 'PRODUCT_VARIANT_REQUIRED',
       details: { productId: 'shirt', variantId: null, sku: 'SHIRT', lines: [{ index: 0 }, { index: 1 }] },
     });
+  });
+});
+
+describe('findLinesBySku (issue #3558)', () => {
+  const catalogue = (variants: Array<{ id: string; parentProductId: string; sku: string }>, products = [shirt, mug]) => ({
+    findBySkus: vi.fn(async (skus: readonly string[]) => products.filter((p) => skus.includes(p.sku)) as never),
+    findByIds: vi.fn(async (ids: readonly string[]) => products.filter((p) => ids.includes(p.id)) as never),
+    findVariantsBySkus: vi.fn(async (skus: readonly string[]) => variants.filter((v) => skus.includes(v.sku)) as never),
+    listVariantsByProductIds: vi.fn(async (ids: readonly string[]) => variants.filter((v) => ids.includes(v.parentProductId)) as never),
+  });
+  const red = { id: 'red', parentProductId: 'shirt', sku: 'SHIRT-RED' };
+  const blue = { id: 'blue', parentProductId: 'shirt', sku: 'SHIRT-BLUE' };
+  const named = async (port: ReturnType<typeof catalogue>, ...skus: string[]) =>
+    Object.fromEntries([...(await findLinesBySku(port, skus))].map(([sku, line]) => [sku, [line.product.id, line.variantId]]));
+
+  it('a SKU names a product, or a variant of one', async () => {
+    expect(await named(catalogue([red, blue]), 'MUG', 'SHIRT-BLUE', 'NONE')).toEqual({ MUG: ['mug', null], 'SHIRT-BLUE': ['shirt', 'blue'] });
+  });
+
+  it('the SKU of a product sold in variants names its only variant, and leaves several to choose from', async () => {
+    expect(await named(catalogue([red]), 'SHIRT')).toEqual({ SHIRT: ['shirt', 'red'] });
+    expect(await named(catalogue([red, blue]), 'SHIRT')).toEqual({ SHIRT: ['shirt', null] });
+  });
+
+  it('a variant of a deleted product is no answer', async () => {
+    expect(await named(catalogue([red], [mug]), 'SHIRT-RED')).toEqual({});
+  });
+
+  it('reads no variants for simple products', async () => {
+    const port = catalogue([red]);
+    await named(port, 'MUG', 'MUG');
+    expect(port.findVariantsBySkus).not.toHaveBeenCalled();
+    expect(port.listVariantsByProductIds).not.toHaveBeenCalled();
   });
 });

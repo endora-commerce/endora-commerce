@@ -3,6 +3,14 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { acceptedQuoteRequest } from '../../helpers/quote-conversion.js';
 import { SEED_PRODUCT_101_ID, SEED_PRODUCT_102_ID } from '../../helpers/seed-catalog.js';
+import {
+  SEED_ADDRESS_BILLING_ID,
+  SEED_ADDRESS_DELIVERY_ID,
+  SEED_DELIVERY_METHOD_ID,
+  SEED_PAYMENT_METHOD_ID,
+  topUpStock,
+} from '../../helpers/seed-commerce.js';
+import { StockLevel } from '../../helpers/package-entities.js';
 import { TEST_CUSTOMER_ID } from '../../helpers/test-actors.js';
 
 /**
@@ -23,7 +31,7 @@ interface Quote {
   expiresAt: string | null;
   currentRevisionNumber: number;
   awaitingSeller?: boolean;
-  items: Array<{ id: string; variantId: string | null; needsVariant?: boolean; agreedUnitPrice: number | null; quantity: number }>;
+  items: Array<{ id: string; variantId: string | null; variantLabel?: string | null; needsVariant?: boolean; agreedUnitPrice: number | null; quantity: number }>;
   events: Array<{ eventType: string; payload: Record<string, unknown> }>;
 }
 
@@ -84,6 +92,10 @@ describe('a quote line names its variant (issue #3558)', () => {
   beforeAll(async () => {
     h = await setupBackendServer();
     typeBefore = (await sql<{ type: string }>(`select "type" from "products" where "id" = ?`, [SHIRT]))[0]!.type;
+    const em = h.em();
+    em.create(StockLevel, { productId: SHIRT, warehouseId: '00000000-0000-4000-8000-00000000d017', onHand: 100, reserved: 0 });
+    await em.flush();
+    await topUpStock(em, [SHIRT]);
   }, 60_000);
 
   beforeEach(async () => {
@@ -138,9 +150,10 @@ describe('a quote line names its variant (issue #3558)', () => {
       awaitingSeller: false,
       currentRevisionNumber: quote.currentRevisionNumber,
       version: quote.version + 1,
-      items: [{ variantId: red, needsVariant: false, quantity: 3, agreedUnitPrice: AGREED }],
+      items: [{ variantId: red, variantLabel: `Q-${red.slice(0, 8)}`, needsVariant: false, quantity: 3, agreedUnitPrice: AGREED }],
     });
     const seen = await buyerQuote(quote.id);
+    expect(seen.items).toMatchObject([{ variantLabel: `Q-${red.slice(0, 8)}` }]);
     expect(seen.events.map((event) => event.eventType)).toContain('variant-completed');
 
     const converted = await call('POST', `/quote-requests/${quote.id}/convert-to-order`, {});
@@ -148,6 +161,16 @@ describe('a quote line names its variant (issue #3558)', () => {
     const cart = await call('GET', '/cart');
     expect((cart.json() as { data: { items: unknown[] } }).data.items).toMatchObject([
       { productId: SHIRT, variantId: red, quantity: 3, unitPrice: { amount: AGREED } },
+    ]);
+    const placed = await call('POST', '/orders', {
+      deliveryMethodId: SEED_DELIVERY_METHOD_ID,
+      paymentMethodId: SEED_PAYMENT_METHOD_ID,
+      deliveryAddressId: SEED_ADDRESS_DELIVERY_ID,
+      billingAddressId: SEED_ADDRESS_BILLING_ID,
+    });
+    expect(placed.statusCode, placed.body).toBe(201);
+    expect((placed.json() as { data: { items: unknown[] } }).data.items).toMatchObject([
+      { productId: SHIRT, variantId: red, quantity: 3, unitPrice: AGREED },
     ]);
 
     const audit = await sql<{ state_before: unknown; state_after: unknown }>(

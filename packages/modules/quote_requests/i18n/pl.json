@@ -322,7 +322,7 @@
   "lineVariant.notice": "Pozycje bez wariantu: {count}. Oferty nie można udostępnić, zatwierdzić ani zamówić, dopóki każda go nie ma. Uzgodnione ceny pozostają, a klient nie jest ponownie pytany o zgodę.",
   "lineVariant.missing": "Brak wariantu",
   "lineVariant.set": "Ustal wariant",
-  "lineVariant.setFor": "Ustal wariant produktu {product}",
+  "lineVariant.setFor": "Ustal wariant: {product}",
   "lineVariant.dialog.title": "Wariant produktu {product}",
   "lineVariant.dialog.label": "Wariant",
   "lineVariant.dialog.choose": "Wybierz wariant",
@@ -554,7 +554,7 @@
   "lineVariant.dialog.days": "Przedłuż ofertę: ważna przez (dni od dziś)",
   "lineVariant.dialog.days.current": "Teraz ważna do {date}. Zostaw puste, aby nie zmieniać.",
   "lineVariant.dialog.days.lapsed": "Jej ważność skończyła się {date}. Bez nowego terminu klient nadal nie złoży zamówienia.",
-  "lineVariant.dialog.days.next": "Po zapisaniu ważna do {date}. Klient dostanie wiadomość i nie musi akceptować oferty ponownie.",
+  "lineVariant.dialog.days.next": "Po zapisaniu ważna do {date}.",
   "lineVariant.dialog.days.invalid": "Wpisz pełną liczbę dni od 1 do {max}.",
   "lineVariant.dialog.days.notLater": "Termin można tylko przesunąć na późniejszy niż {date}."
 }

@@ -74,6 +74,8 @@ export const commerce = defineMessages({
       'This product is sold in variants and this line has none. Choose a variant on the product page, then remove this line.',
     'commerce.cart.line.unavailable.variantUnavailable':
       'The chosen variant is no longer available. Choose another one on the product page, then remove this line.',
+    'commerce.cart.line.unavailable.noVariants':
+      'This product currently has no variant for sale. Remove this line to place the order.',
     'commerce.cart.line.unavailable.awaitingSeller':
       'The seller has to complete the quote this line comes from. Remove the line and order from the quote again once it is complete.',
     'commerce.cart.line.unavailable.chooseVariant': 'Choose a variant',
@@ -496,6 +498,8 @@ export const commerce = defineMessages({
       'Ten produkt ma warianty, a w tej pozycji żadnego nie wybrano. Wybierz wariant na stronie produktu, a potem usuń tę pozycję.',
     'commerce.cart.line.unavailable.variantUnavailable':
       'Wybrany wariant nie jest już dostępny. Wybierz inny na stronie produktu, a potem usuń tę pozycję.',
+    'commerce.cart.line.unavailable.noVariants':
+      'Ten produkt nie ma teraz żadnego wariantu w sprzedaży. Usuń tę pozycję, aby złożyć zamówienie.',
     'commerce.cart.line.unavailable.awaitingSeller':
       'Sprzedawca musi uzupełnić ofertę, z której pochodzi ta pozycja. Usuń ją i zamów z oferty ponownie, gdy będzie kompletna.',
     'commerce.cart.line.unavailable.chooseVariant': 'Wybierz wariant',
