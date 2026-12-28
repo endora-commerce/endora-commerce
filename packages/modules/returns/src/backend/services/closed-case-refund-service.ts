@@ -13,6 +13,7 @@ import { hasUnfinishedSettlement, refundStatementRefused } from '../domain/settl
 import { RETURN_STATUS_RESOLVED } from '../domain/return-status-graph.js';
 import { ReturnCase } from '../entities/return-case.entity.js';
 import { isoDay } from './correction-input.js';
+import { adminNameOf } from './authorizer-names.js';
 import { withOrderSettlementLock } from './order-settlement-lock.js';
 import type { ReturnSettlementService } from './return-settlement-service.js';
 import type { ReturnStatusGraphService } from './return-status-graph-service.js';
@@ -166,7 +167,7 @@ export class ClosedCaseRefundService {
       ...(record.reportedOnOtherPayments ? { reportedOnOtherPayments: record.reportedOnOtherPayments } : {}),
       statement: statement
         ? {
-            by: await this.#nameOf(statement.by),
+            by: await adminNameOf(this.deps.adminUsers, statement.by),
             at: statement.at,
             reason: statement.reason,
             reference: statement.externalReference ?? null,
@@ -178,14 +179,8 @@ export class ClosedCaseRefundService {
 
   async #alreadyStated(rc: ReturnCase, statement: NonNullable<PaymentRefundRecordView['statement']>): Promise<HttpError> {
     return refundStatementRefused(rc, 'already_stated', null, {
-      statedBy: (await this.#nameOf(statement.by)) ?? '—',
+      statedBy: (await adminNameOf(this.deps.adminUsers, statement.by)) ?? '—',
       statedOn: isoDay(new Date(statement.at), await this.deps.resolveTimeZone(rc.salesChannelId)),
     });
-  }
-
-  async #nameOf(adminUserId: string | null): Promise<string | null> {
-    if (!adminUserId || !this.deps.adminUsers) return null;
-    const [admin] = await this.deps.adminUsers.findByIds([adminUserId]);
-    return admin ? `${admin.firstName} ${admin.lastName}`.trim() || admin.email : null;
   }
 }

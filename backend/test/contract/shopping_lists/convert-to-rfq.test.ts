@@ -141,7 +141,7 @@ describe('Shopping list convert-selected-to-RFQ', () => {
       expect(result.rfqId).toBeNull();
       expect(result.added).toBe(0);
       expect(result.skipped).toEqual([
-        { itemId: item!.id, productId: SEED_PRODUCT_102_ID, reason: 'product_archived' },
+        { itemId: item!.id, productId: SEED_PRODUCT_102_ID, reason: 'product_archived', message: expect.any(String) },
       ]);
       expect(disagreements(strictConvertToRfq, result)).toEqual([]);
       // No quote request was created or changed.

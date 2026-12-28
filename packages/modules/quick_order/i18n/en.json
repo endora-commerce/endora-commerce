@@ -91,5 +91,9 @@
   "settingLabels.quick_order.one_click_buy_enabled.description": "Buyers with all default ordering preferences set see “Buy in one click” on product pages.",
   "settingLabels.quick_order.import_max_rows.name": "Import row limit",
   "settingLabels.quick_order.import_max_rows.description": "Most rows one CSV or Excel quick-order import accepts.",
-  "module.description": "Bulk Cart / Quote Request import (CSV + Excel, with variants), quick product search, reorder, default ordering preferences, and one-click buy."
+  "module.description": "Bulk Cart / Quote Request import (CSV + Excel, with variants), quick product search, reorder, default ordering preferences, and one-click buy.",
+  "buildReport.product_not_found": "Product not found",
+  "buildReport.belowMinimumPieces": "Below the minimum ({minimum} pcs)",
+  "buildReport.belowMinimumUnits": "Below the minimum ({minimum} × {unit})",
+  "buildReport.belowMinimumUnitsUnnamed": "Below the minimum ({minimum} packaging units)"
 }

@@ -98,6 +98,8 @@ export const RESERVED_TOP_LEVEL_SEGMENTS: readonly string[] = [
   'shopping-lists',
   'sitemap.xml',
   'verify',
+  // Issue #905 — `app/(account)/withdraw/page.tsx`, the footer's way to withdraw from a contract.
+  'withdraw',
 ];
 
 /**
