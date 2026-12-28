@@ -386,6 +386,8 @@ export const commerce = defineMessages({
       'The available credit limit ({available}) does not cover this order ({total}). Reduce the order or choose a different payment method.',
     'commerce.errorFigures.ORDER_BELOW_MINIMUM_VALUE':
       'The value of the order ({subtotal}) is below the minimum order value of this store ({minimum}).',
+    'commerce.errorFigures.PROMOTION_USAGE_LIMIT_REACHED':
+      'A promotion in your cart has reached its usage limit, so the order was not placed. The order now costs {total}. You can place it again at this price.',
     'commerce.errorFigures.PRODUCT_BELOW_MINIMUM_QUANTITY':
       'A product is below its minimum order quantity ({count} pcs). Increase the quantity and try again.',
     'commerce.errorFigures.PACKAGING_UNIT_BELOW_MINIMUM_QUANTITY':
@@ -789,6 +791,8 @@ export const commerce = defineMessages({
       'Dostępny limit kredytowy ({available}) nie pokrywa wartości tego zamówienia ({total}). Zmniejsz zamówienie albo wybierz inną metodę płatności.',
     'commerce.errorFigures.ORDER_BELOW_MINIMUM_VALUE':
       'Wartość zamówienia ({subtotal}) jest niższa od minimalnej wartości zamówienia w tym sklepie ({minimum}).',
+    'commerce.errorFigures.PROMOTION_USAGE_LIMIT_REACHED':
+      'Promocja w Twoim koszyku osiągnęła limit użyć, więc zamówienie nie zostało złożone. Zamówienie kosztuje teraz {total}. Możesz je złożyć ponownie w tej cenie.',
     'commerce.errorFigures.PRODUCT_BELOW_MINIMUM_QUANTITY':
       'Ilość produktu jest poniżej minimalnej ilości zamówienia ({count} szt.). Zwiększ ilość i spróbuj ponownie.',
     'commerce.errorFigures.PACKAGING_UNIT_BELOW_MINIMUM_QUANTITY':

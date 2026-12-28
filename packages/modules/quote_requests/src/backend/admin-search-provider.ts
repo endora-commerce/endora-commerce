@@ -28,8 +28,9 @@ export const QUOTE_REQUEST_ADMIN_SEARCH_STATUS_KEYS: Readonly<Record<string, str
 
 /**
  * `Created from admin` says who made the quote request, not where it stands;
- * the list puts the sharing badge next to it. A result has room for one label,
- * so it names the sharing state, in the words of the list's sharing filter.
+ * the list names such a quote by its state instead (`rfqListStatus`). A result
+ * has room for one label, so it names the sharing state, in the words of the
+ * list's sharing filter.
  */
 function statusKeyOf(row: QuoteRequestAdminSearchRow): string | undefined {
   if (row.status === 'Created from admin') {
