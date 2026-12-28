@@ -56,7 +56,7 @@ When the delete is refused, the dialog stays open, says why and tells you what t
 
 | Refusal | What the dialog says | What to do |
 | --- | --- | --- |
-| `409 CMS_REFERENCED` | The record is still used on a page, in a block or in a menu. | Remove it from the page, block or menu that uses it, then delete it again. |
+| `409 CMS_REFERENCED` | The record is still used on a page, in a block, in a menu or in the footer. | Remove it from the page, block, menu or footer list that uses it, then delete it again. |
 | `409 CMS_HOOK_SYSTEM_PROTECTED` | A system hook cannot be deleted. | Nothing. System hooks have no **Delete** in their menu. |
 | Any other failure | The delete did not go through. | Check the connection and choose **Delete** again, or *Cancel*. |
 
@@ -1547,7 +1547,27 @@ To add a link, publish a page with that slug on the channel. The slug may be the
 it has in any of its languages, and the page may stand under another page. The link leads to the page's address in the language the visitor
 reads, so a page with the slug `terms` in English is linked as `/en/terms` there. A page that has no
 version in a language has no link in that language, and a slug with no published page has no link at
-all. Anything else goes into the footer through the `footer.*` hooks above.
+all.
+
+### Choose the pages yourself
+
+**Content → Footer pages** (`/cms/footer`) sets the links per sales channel. The screen opens with
+`cms.read`; saving needs `cms.write`.
+
+- **Support**: *Default links* are the first four slugs above. *Chosen pages* replaces them with your
+  list, in your order. An empty list links no support page. Choose *Default links* to go back.
+- **Legal**: the pages with the slugs `regulamin`, `polityka-prywatnosci` and `cookies` are always linked
+  while they are published. Pages you add stand before them. Add one of the three to set its place and to show
+  it under its own name.
+
+A group holds up to 10 pages, and a page has one place. A chosen page is linked under its own name in
+the visitor's language. A page that is not published on the channel is marked *Not in the footer*, and
+a page without a version in a language has no link in that language. A page on either list cannot be
+deleted (`409 CMS_REFERENCED`): remove it from the list first.
+
+The contact link and the withdrawal link of a shop that sells to consumers are the shop's own and are not
+on the screen. While nothing is saved for a channel, its footer is the default one. Anything else goes into
+the footer through the `footer.*` hooks above.
 
 ## HTTP surface
 
@@ -1573,6 +1593,8 @@ all. Anything else goes into the footer through the `footer.*` hooks above.
 | GET     | `/page-builder/config?salesChannelId=`              | Merged Page Builder descriptor (metadata only), with `brandTokens`: the effective brand set of the named channel, or the global set. |
 | GET     | `/brand-tokens?salesChannelId=`                     | The global set, the named channel's override, the effective set and its contrast warnings. `cms.read`. See [Brand](./brand.md). |
 | PUT     | `/brand-tokens`                                     | Save the global set or one channel's override (`tokens: null` resets it). `cms.brand`. |
+| GET     | `/footer-pages/:salesChannelId`                     | The pages chosen for a channel's footer. `support: null` is the default links. `cms.read`. |
+| PUT     | `/footer-pages/:salesChannelId`                     | Save both groups (`support`, `legal`, `expectedVersion`). `cms.write`. |
 | GET     | `/page-builder/translation`                         | Translation capability: `ready` (provider, model), `disabled`, `not_configured` or `unavailable`, plus the size limit. `cms.translate`. |
 | POST    | `/page-builder/translate`                           | Translate a canvas (optionally one component or a selected text) into a language; nothing is stored. `cms.translate`. |
 
@@ -1581,7 +1603,7 @@ all. Anything else goes into the footer through the `footer.*` hooks above.
 | Method | Path                              | Returns                                                        |
 | ------ | --------------------------------- | -------------------------------------------------------------- |
 | GET    | `/pages/by-slug?slug=…&language=…`| Resolved Page with `embeds.blocks`, `embeds.templates`, assets. `slug` takes the page's whole public path in any of its languages; a nested page's own slug also resolves.|
-| GET    | `/pages/by-channel?slugs=…`       | The channel's published pages, each with its address in every language. `slugs` (optional, comma-separated, at most 20) keeps the pages that have one of them on the channel or in one of their languages. |
+| GET    | `/pages/by-channel?slugs=…`       | The channel's published pages, each with its address in every language. `slugs` (optional, comma-separated, at most 20) keeps the pages that have one of them on the channel or in one of their languages. `footer=1` adds the pages chosen for the footer, with their name and address in every language. |
 | GET    | `/blocks/by-code?code=…&language=…`| Resolved Block (single, channel-filtered, active-only), with the assets its tree embeds. |
 | GET    | `/hooks/by-code?code=…&language=…`| Ordered active Block list for the named Hook, with the assets its blocks embed. |
 

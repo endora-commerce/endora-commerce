@@ -27,8 +27,10 @@ import type {
   CmsPageBuilderTranslateResponse,
   CmsPageBuilderTranslationCapability,
   CmsBrandTokensAdminRead,
+  CmsFooterPagesAdminRead,
   ContrastFinding,
   PutCmsBrandTokensRequest,
+  PutCmsFooterPagesRequest,
 } from '@endora-commerce/contracts';
 
 export type {
@@ -234,6 +236,21 @@ export const cmsClient = {
    * §1). With a sales channel, the read carries that channel's stored
    * override beside the global set; `effective` is what the storefront uses.
    */
+  async getFooterPages(salesChannelId: string): Promise<CmsFooterPagesAdminRead> {
+    const out = await apiClient.get<{ data: CmsFooterPagesAdminRead }>(
+      `/api/v1/admin/cms/footer-pages/${encodeURIComponent(salesChannelId)}`,
+    );
+    return out.data;
+  },
+
+  async putFooterPages(salesChannelId: string, body: PutCmsFooterPagesRequest): Promise<CmsFooterPagesAdminRead> {
+    const out = await apiClient.put<{ data: CmsFooterPagesAdminRead }>(
+      `/api/v1/admin/cms/footer-pages/${encodeURIComponent(salesChannelId)}`,
+      body,
+    );
+    return out.data;
+  },
+
   async getBrandTokens(salesChannelId?: string | null): Promise<CmsBrandTokensAdminRead> {
     const query = salesChannelId ? `?salesChannelId=${encodeURIComponent(salesChannelId)}` : '';
     const out = await apiClient.get<{ data: CmsBrandTokensAdminRead }>(`/api/v1/admin/cms/brand-tokens${query}`);

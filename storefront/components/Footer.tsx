@@ -92,8 +92,13 @@ export function Footer(props: {
       const href = props.links.pages[slug];
       return href === undefined ? [] : [{ href, label: t(label) }];
     });
-  const supportPages = linksTo(SUPPORT_PAGES);
-  const legalPages = linksTo(LEGAL_PAGES);
+  const { support: chosenSupport = null, legal: chosenLegal = [] } = props.links.chosen ?? {};
+  const supportPages = chosenSupport ?? linksTo(SUPPORT_PAGES);
+  // The shop owes its visitors these pages, so a choice adds to them and never removes one.
+  const legalPages = [
+    ...chosenLegal,
+    ...linksTo(LEGAL_PAGES).filter(({ href }) => !chosenLegal.some((page) => page.href === href)),
+  ];
   const [builtWithBefore, builtWithAfter] = t('chrome.footer.builtWith').split('{heart}');
 
   return (

@@ -32,9 +32,18 @@ export class CmsReferenceRegistry {
     return this.externalScanners.map((scanner) => scanner.ownerModuleId);
   }
 
-  /** Pages and modules that point at the Page with this id. */
+  /** Footers and modules that point at the Page with this id. */
   async findPageReferences(pageId: string): Promise<CmsReference[]> {
-    const out: CmsReference[] = [];
+    // Issue #3044 — joined to the channel, so the row a deleted channel left behind blocks nothing.
+    const footers = (await this.emFactory().execute(
+      `select sc.id::text as id, sc.code
+       from cms_footer_pages f
+       join sales_channels sc on sc.id = f.sales_channel_id
+       where f.support_page_ids @> ?::jsonb or f.legal_page_ids @> ?::jsonb
+       order by sc.code`,
+      [JSON.stringify([pageId]), JSON.stringify([pageId])],
+    )) as Array<{ id: string; code: string }>;
+    const out: CmsReference[] = footers.map((row) => ({ kind: 'cms_footer', entityId: row.id, label: row.code }));
     for (const scanner of this.externalScanners) {
       if (scanner.findPageReferences) {
         out.push(...(await scanner.findPageReferences(pageId)));
