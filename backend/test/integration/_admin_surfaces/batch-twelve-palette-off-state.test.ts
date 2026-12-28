@@ -146,10 +146,14 @@ describe('batch 12 contributes no palette action while off (Constitution XVII it
         expect(target, `${action.id} targets ${action.targetRoute}`).toBeDefined();
         // And the code the action advertises is the one that opens the screen:
         // the palette must never advertise a 403 (Principle XVI item 2). A route
-        // opened to any of several codes (issue #3238) is opened by each of them.
+        // opened to any of several codes (issue #3238) is opened by each of them,
+        // and an action offered to any of several (issue #3451) names only codes
+        // that each open it.
         const opens = target?.requiredPermission;
-        if (Array.isArray(opens)) expect(opens).toContain(action.requiredPermission);
-        else expect(opens).toBe(action.requiredPermission);
+        for (const code of [action.requiredPermission].flat()) {
+          if (Array.isArray(opens)) expect(opens, action.id).toContain(code);
+          else expect(opens, action.id).toBe(code);
+        }
       }
     },
   );
@@ -182,7 +186,9 @@ describe('batch 12 contributes no palette action while off (Constitution XVII it
     )?.manifest;
     const action = (manifest?.actions ?? []).find((entry) => entry.id === 'open-rfq-inbox');
     expect(action?.targetRoute).toBe('/quote-requests');
-    expect(action?.requiredPermission).toBe('rfqs:handle');
+    // Issue #3451 — offered to a reader as well as a handler: the list opens to
+    // either code, as its sidebar entry and global search already did.
+    expect(action?.requiredPermission).toEqual(['rfqs:read', 'rfqs:handle']);
     // Issue #573 — `zapytanie` is served to a Polish operator from `pl.json`.
     const served = servedPaletteKeywords('quote_requests', 'open-rfq-inbox', 'pl');
     for (const keyword of ['rfq', 'quote', 'zapytanie']) {

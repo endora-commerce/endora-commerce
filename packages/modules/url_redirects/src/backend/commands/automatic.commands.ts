@@ -357,8 +357,6 @@ const CHUNK = 1_000;
 /** The channel-level warning the record Command keeps on the channel's compile state. */
 export const AUTOMATIC_OVERFLOW = 'automatic_overflow';
 
-/** An all-zero hash for a channel state row the overflow warning creates before any compile. */
-
 /** The SQL store, on the Command's transaction. */
 export function createAutomaticStore(em: EntityManager): AutomaticStore {
   const loaded = new Map<string, UrlRedirectRule>();

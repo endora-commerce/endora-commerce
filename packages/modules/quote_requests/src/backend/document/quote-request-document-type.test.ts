@@ -21,6 +21,7 @@ const context = (language: string): DocumentRenderContext => ({
   salesChannelId: null,
   preview: false,
   pageWidth: 531,
+  timeZone: 'Europe/Warsaw',
 });
 
 describe('the Quote request document type', () => {

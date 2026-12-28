@@ -385,8 +385,7 @@ export function localisedValue(value: Record<string, string>, locale: string): s
 }
 
 function toMessage(err: unknown): string | null {
-  if (err instanceof ComparisonApiError) return err.message;
-  return err instanceof Error ? err.message : null;
+  return err instanceof ComparisonApiError ? err.message : null;
 }
 
 /* Inline SVG icons — same stroke set as the rest of the Industria header. */

@@ -87,11 +87,11 @@ interface ResolvedSubmission {
   readonly consentChannelId: string | null;
   /** The language to record; `null` when the page's is not one of the channel's. */
   readonly language: string | null;
-  /** The channel the opt-in mode and the link's lifetime are read for. */
-  readonly settingsChannelId: string | null;
   /** The channel and the language of the page: what the confirmation e-mail is written for. */
   readonly page: { readonly channelId: string; readonly language: string | null };
   readonly mode: 'single' | 'double';
+  /** Resolved once before the Command so the queued job and stored proposal share one expiry. */
+  readonly confirmationExpiresAt: number | undefined;
 }
 
 export interface SubscriberServiceDeps {
@@ -135,6 +135,8 @@ export interface SubscriberServiceDeps {
    * Absent, nothing is enrolled.
    */
   enrolAutomations?: (transition: SubscriberEnrolmentTransition) => Promise<unknown>;
+  /** The automations a sign-up could open to a subscriber (issue #3590) — `NewsletterAutomationService.closedTo`. */
+  automationsClosedTo?: (subscriberId: string) => Promise<string[]>;
   /**
    * Feature 196 — resolves a submission's consents for its channel and
    * language (`specs/196-newsletter-consents/` research R-6). Required: a
@@ -261,15 +263,18 @@ export class NewsletterSubscriberService {
 
     const settingsChannelId = channelId ?? (await systemDefault());
     const mode = await this.deps.optIn.resolveMode(settingsChannelId);
+    const confirmationExpiresAt = mode === 'double'
+      ? Math.floor(Date.now() / 1000) + await this.deps.optIn.confirmTtlSeconds(settingsChannelId)
+      : undefined;
     const page = { channelId: consentChannelId, language: input.consents.language ?? null };
     return {
       grantedAt,
       grants,
       consentChannelId: input.consents.channelId ?? channelId,
       language: input.language ?? (await this.#pageLanguage(page)),
-      settingsChannelId,
       page,
       mode,
+      confirmationExpiresAt,
     };
   }
 
@@ -284,10 +289,10 @@ export class NewsletterSubscriberService {
   async #write(
     input: SubscribeInput,
     email: string,
-    { grantedAt, grants, consentChannelId, language, mode }: ResolvedSubmission,
+    { grantedAt, grants, consentChannelId, language, mode, confirmationExpiresAt }: ResolvedSubmission,
   ): Promise<{
     status: NewsletterSubscriberHookData['status'];
-    confirmation: { subscriberId: string; signupId: string | null } | null;
+    confirmation: { subscriberId: string; signupId: string | null; expiresAt: number } | null;
   }> {
     // D-187 — resolved **before** the write: it is another module's answer.
     const em = this.deps.emFactory();
@@ -298,6 +303,8 @@ export class NewsletterSubscriberService {
     const tagIdsBefore = existing
       ? (await em.find(NewsletterSubscriberTag, { subscriberId: existing.id })).map((link) => link.tagId)
       : [];
+    // Only the person's own sign-up opens an automation: an operator's entries, however many, start none by it.
+    const closedBefore = existing && input.entry !== 'operator' ? await this.#closedTo(existing.id) : [];
     const { subscriber, applied, confirmation } = await this.deps.commandBus.run(
       makeSubscribeSubscriberCommand({
         subscriberId: existing?.id ?? randomUUID(),
@@ -305,6 +312,7 @@ export class NewsletterSubscriberService {
         email,
         salesChannelId: input.salesChannelId,
         mode,
+        confirmationExpiresAt,
         entry: input.entry ?? 'public',
         byAddressHolder: input.byAddressHolder,
         owner,
@@ -319,13 +327,13 @@ export class NewsletterSubscriberService {
     // A sign-up that waits for its link has subscribed nobody to anything yet:
     // `confirm` enrols the address and emits the event.
     if (applied) {
-      await this.#enrol({ ...subscriber, tagIdsBefore });
+      await this.#enrol({ ...subscriber, tagIdsBefore, closedBefore });
       this.#emitSubscribed(subscriber, email);
     }
 
     return {
       status: subscriber.status,
-      confirmation: confirmation && { subscriberId: subscriber.subscriberId, signupId: confirmation.signupId },
+      confirmation: confirmation && { subscriberId: subscriber.subscriberId, ...confirmation },
     };
   }
 
@@ -342,18 +350,19 @@ export class NewsletterSubscriberService {
     const em = this.deps.emFactory();
     const subscriber = await em.findOne(NewsletterSubscriber, { id: subscriberId });
     if (!subscriber) return { ok: false };
-    if (!signupWaits(subscriber, signupId)) return { ok: subscriber.status === 'active' };
+    if (!signupWaits(subscriber, signupId)) return { ok: subscriber.pendingSignup?.expired === true ? false : subscriber.status === 'active' };
     // An address that becomes active is enrolled with every tag it carries; one
     // that was active, for the tags this sign-up adds.
     const tagIdsBefore =
       subscriber.status === 'active'
         ? (await em.find(NewsletterSubscriberTag, { subscriberId })).map((link) => link.tagId)
         : null;
+    const closedBefore = await this.#closedTo(subscriberId);
     const { subscriber: confirmed, applied } = await this.deps.commandBus.run(
       makeConfirmSubscriberCommand({ subscriberId, signupId }),
     );
     if (!applied) return { ok: confirmed.status === 'active' };
-    await this.#enrol({ ...confirmed, tagIdsBefore: tagIdsBefore ?? confirmed.tagIds });
+    await this.#enrol({ ...confirmed, tagIdsBefore: tagIdsBefore ?? confirmed.tagIds, closedBefore });
     // A subscriber who was pending had `subscribed` with the sign-up, and is subscribed only now (issue #1898).
     if (confirmed.previousStatus === 'active') this.#emitSubscribed(confirmed, subscriber.email);
     else this.#emitConfirmed({ subscriberId, email: subscriber.email, salesChannelId: confirmed.salesChannelId });
@@ -368,13 +377,28 @@ export class NewsletterSubscriberService {
     this.deps.emitEvent?.(NEWSLETTER_EVENTS.SUBSCRIBER_CONFIRMED, { ...event });
   }
 
+  /** A failure to ask is named and does not stop the sign-up, as one to enrol does not. */
+  async #closedTo(subscriberId: string): Promise<string[]> {
+    try {
+      return (await this.deps.automationsClosedTo?.(subscriberId)) ?? [];
+    } catch (err) {
+      console.warn('[newsletter] the automations a sign-up could open were not read', {
+        subscriberId,
+        err: err instanceof Error ? err.message : String(err),
+      });
+      return [];
+    }
+  }
+
   /**
    * Automation enrolment after a committed subscribe or confirmation (issue
    * #1833). The subscriber write has already committed, so a failure to enrol
    * is named and does not turn the visitor's successful sign-up into an
    * error — the same treatment as the confirmation e-mail.
    */
-  async #enrol(written: NewsletterSubscriberHookData & { tagIdsBefore: readonly string[] }): Promise<void> {
+  async #enrol(
+    written: NewsletterSubscriberHookData & Pick<SubscriberEnrolmentTransition, 'tagIdsBefore' | 'closedBefore'>,
+  ): Promise<void> {
     if (!this.deps.enrolAutomations) return;
     try {
       await this.deps.enrolAutomations({
@@ -383,6 +407,7 @@ export class NewsletterSubscriberService {
         status: written.status,
         tagIdsBefore: written.tagIdsBefore,
         tagIdsAfter: written.tagIds,
+        closedBefore: written.closedBefore,
       });
     } catch (err) {
       console.warn('[newsletter] automation enrolment failed after a committed subscriber write', {
@@ -446,15 +471,15 @@ export class NewsletterSubscriberService {
    * no queue or the queue refuses the job. The queue is not waited for.
    */
   async #sendConfirmation(
-    { subscriberId, signupId }: { subscriberId: string; signupId: string | null },
-    { settingsChannelId, page }: Pick<ResolvedSubmission, 'settingsChannelId' | 'page'>,
+    { subscriberId, signupId, expiresAt }: { subscriberId: string; signupId: string | null; expiresAt: number },
+    { page }: Pick<ResolvedSubmission, 'page'>,
   ): Promise<void> {
     const job: ConfirmationEmailJob = {
       subscriberId,
       signupId,
       salesChannelId: page.channelId,
       language: await this.#pageLanguage(page),
-      expiresAt: Math.floor(Date.now() / 1000) + (await this.deps.optIn.confirmTtlSeconds(settingsChannelId)),
+      expiresAt,
     };
     const sendHere = async (): Promise<void> => {
       await inSystemScope(NEWSLETTER_CONFIRMATION_EMAIL_REASON, () => this.deps.confirmationEmail.deliver(job));

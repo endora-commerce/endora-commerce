@@ -40,6 +40,7 @@ import { newsletterVariables } from '../email-variables.js';
 import { newsletterClient } from '../api/newsletter-client.js';
 import { campaignTargetLabels } from '../lib/labels.js';
 import { StrayVariables } from '../components/StrayVariables.js';
+import { SalesChannelField, salesChannelName } from '../components/SalesChannelField.js';
 import { TagChoice } from '../components/TagChoice.js';
 import { useAudienceEstimate } from '../lib/use-audience-estimate.js';
 
@@ -310,12 +311,7 @@ export function CampaignEditor(): React.ReactElement {
     }
   }
 
-  /** The name of a channel, also of one that is switched off or deleted since. */
-  function channelName(channelId: string): string {
-    const channel = channels.channels.find((c) => c.id === channelId);
-    if (!channel) return channels.status === 'ready' ? t('campaign.field.salesChannel.missing') : channelId;
-    return channel.active ? channel.label : t('campaign.field.salesChannel.inactive', { name: channel.label });
-  }
+  const channelName = (channelId: string): string => salesChannelName(channels, channelId, t);
 
   function sendConfirmation(target: CampaignDetail): React.ReactNode {
     const audience = describeAudience(target, channelName, tags, t, uiLanguage);
@@ -500,26 +496,17 @@ export function CampaignEditor(): React.ReactElement {
         </div>
         {/* A shop with one channel has nothing to choose. */}
         {manyChannels || salesChannelId ? (
-          <FormField label={t('campaign.field.salesChannel')} hint={t('campaign.field.salesChannel.hint')} className="max-w-md">
-            <Select
-              value={salesChannelId ?? ''}
-              onChange={(e) => {
-                setSalesChannelId(e.target.value || null);
-                if (!e.target.value) setAudienceByChannel(false);
-              }}
-              disabled={!canWrite}
-            >
-              <option value="">{t('campaign.field.salesChannel.none')}</option>
-              {channels.channels.map((channel) => (
-                <option key={channel.id} value={channel.id}>
-                  {channelName(channel.id)}
-                </option>
-              ))}
-              {salesChannelId && !channels.channels.some((channel) => channel.id === salesChannelId) ? (
-                <option value={salesChannelId}>{channelName(salesChannelId)}</option>
-              ) : null}
-            </Select>
-          </FormField>
+          <SalesChannelField
+            options={channels}
+            value={salesChannelId}
+            empty={t('campaign.field.salesChannel.none')}
+            onChange={(next) => {
+              setSalesChannelId(next);
+              if (!next) setAudienceByChannel(false);
+            }}
+            disabled={!canWrite}
+            t={t}
+          />
         ) : null}
         <EmailVariablesProvider variables={variables}>
           <FormField label={t('campaign.field.subject')}>

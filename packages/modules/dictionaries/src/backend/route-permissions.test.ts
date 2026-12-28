@@ -73,7 +73,7 @@ describe('dictionary admin routes — the read code (issue #3238)', () => {
     ]);
   });
 
-  it('keeps both palette actions on dictionary.write: an action carries one code', () => {
+  it('keeps both palette actions on dictionary.write alone', () => {
     expect((manifest.actions ?? []).map((action) => action.requiredPermission)).toEqual([
       'dictionary.write',
       'dictionary.write',

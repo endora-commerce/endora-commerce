@@ -170,6 +170,7 @@ function plan(overrides: Partial<SubscribeSubscriberPlan> = {}): SubscribeSubscr
     email: EMAIL,
     salesChannelId: CHANNEL,
     mode: 'double',
+    confirmationExpiresAt: Math.floor(Date.now() / 1000) + 3600,
     entry: 'public',
     owner: { kind: 'customer', customerAccountId: ACCOUNT, organizationId: ORG },
     source: 'storefront',

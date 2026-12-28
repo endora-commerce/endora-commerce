@@ -13,6 +13,13 @@ describe('returns manifest — phase A', () => {
     expect(setting?.description).toMatch(/10/);
   });
 
+  // Issue #2991 — without the former default the settings reconciler refuses the change, and the
+  // backend of a shop installed before it does not start.
+  it('returns.time_zone is empty by default and names the default it replaces', () => {
+    const setting = manifest.settings?.settings.find((s) => s.code === 'returns.time_zone');
+    expect(setting).toMatchObject({ defaultValue: '', previousDefaultValues: ['Europe/Warsaw'] });
+  });
+
   it('declares the four notification e-mails with their variables', () => {
     const emails = Object.fromEntries((manifest.transactionalEmails ?? []).map((e) => [e.code, e]));
     const keys = (code: string): string[] => (emails[code]?.variables ?? []).map((v) => v.key);
