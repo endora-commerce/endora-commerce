@@ -246,6 +246,7 @@ import { Migration20261223T131723CustomerAccountsCommunicationConsents } from '@
 import { Migration20261223T211958CustomerAccountsConsentsPerChannel } from '@endora-commerce/mod-customer-accounts/migrations';
 import { Migration20261225T024500CustomerAccountsResetTokenRecipient } from '@endora-commerce/mod-customer-accounts/migrations';
 import { Migration20261228T081830CustomerAccountsHistoryRedactionVersion } from '@endora-commerce/mod-customer-accounts/migrations';
+import { Migration20261228T140500CustomerAccountsValueChanges } from '@endora-commerce/mod-customer-accounts/migrations';
 
 // ── customer_notifications ──────────────────────────────────────────────────
 import { Migration20261113T082045CustomerNotificationsInit } from '@endora-commerce/mod-customer-notifications/migrations';
@@ -563,6 +564,7 @@ import { Migration20261226T151200ReturnsRefundCreditDebtLowered } from '@endora-
 import { Migration20261226T165000ReturnsRefundCorrectionReplaced } from '@endora-commerce/mod-returns/migrations';
 import { Migration20261227T180000ReturnsRefundAccount } from '@endora-commerce/mod-returns/migrations';
 import { Migration20261227T182000ReturnsRefundPayout } from '@endora-commerce/mod-returns/migrations';
+import { Migration20261227T193000ReturnsReimbursementDeadline } from '@endora-commerce/mod-returns/migrations';
 import { Migration20261228T120000ReturnsWithdrawalStatementSends } from '@endora-commerce/mod-returns/migrations';
 
 // ── search ──────────────────────────────────────────────────────────────────
@@ -833,6 +835,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('customer_accounts', Migration20261223T211958CustomerAccountsConsentsPerChannel),
   migration('customer_accounts', Migration20261225T024500CustomerAccountsResetTokenRecipient),
   migration('customer_accounts', Migration20261228T081830CustomerAccountsHistoryRedactionVersion),
+  migration('customer_accounts', Migration20261228T140500CustomerAccountsValueChanges),
 
   // ── customer_notifications ──────────────────────────────────────────────────
   migration('customer_notifications', Migration20261113T082045CustomerNotificationsInit),
@@ -1150,6 +1153,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('returns', Migration20261226T165000ReturnsRefundCorrectionReplaced),
   migration('returns', Migration20261227T180000ReturnsRefundAccount),
   migration('returns', Migration20261227T182000ReturnsRefundPayout),
+  migration('returns', Migration20261227T193000ReturnsReimbursementDeadline),
   migration('returns', Migration20261228T120000ReturnsWithdrawalStatementSends),
 
   // ── search ──────────────────────────────────────────────────────────────────

@@ -1,6 +1,7 @@
 import {
   FORM_ADDRESS_PARTS,
   csvCell,
+  csvDownload,
   type FormAddressPart,
   type FormDefinition,
   type FormEntryStatus,
@@ -157,7 +158,7 @@ function rowOf(entry: ExportEntry, input: EntriesCsvInput): string[] {
 /** The export, chunk by chunk: the byte-order mark with the header, then one row per chunk. */
 export async function* entriesCsv(input: EntriesCsvInput): AsyncGenerator<string> {
   const size = input.batchSize ?? EXPORT_BATCH_SIZE;
-  yield `﻿${line(input.columns.map((column) => column.header))}`;
+  yield csvDownload(line(input.columns.map((column) => column.header)));
   let after: ExportCursor | null = null;
   for (;;) {
     const batch = await input.readBatch(after, size);

@@ -20,7 +20,6 @@ export const RETURNS_MAINTENANCE_EVERY_MS = 24 * 60 * 60_000;
 
 export const RETURNS_UPLOAD_SWEEP_SCOPE_REASON = 'returns: delete the pending uploads nobody filed';
 export const RETURNS_ERASURE_SCOPE_REASON = 'returns: erase the cases of anonymised customer accounts';
-
 export const RETURNS_REFUND_STATEMENT_ERASURE_SCOPE_REASON = 'returns: clear the reasons of refund statements of erased cases';
 
 export type ReturnsMaintenanceJobData = Record<string, never>;

@@ -1,8 +1,9 @@
-import type {
-  DocumentBuilderCategory,
-  DocumentBuilderComponent,
-  DocumentBuilderConfig,
-  DocumentFieldDescriptor,
+import {
+  DOCUMENT_PAGE_NUMBER_RANGES,
+  type DocumentBuilderCategory,
+  type DocumentBuilderComponent,
+  type DocumentBuilderConfig,
+  type DocumentFieldDescriptor,
 } from '@endora-commerce/contracts';
 import type { DocumentTypeRegistry } from '../registry/document-type-registry.js';
 import type { BlockDeclarations } from './block-declarations.js';
@@ -41,11 +42,11 @@ const PAGE_ROOT_FIELDS: Readonly<Record<string, DocumentFieldDescriptor>> = {
       { label: 'Landscape', value: 'landscape' },
     ],
   },
-  marginTop: { type: 'number', label: 'Margin top (pt)' },
-  marginRight: { type: 'number', label: 'Margin right (pt)' },
-  marginBottom: { type: 'number', label: 'Margin bottom (pt)' },
-  marginLeft: { type: 'number', label: 'Margin left (pt)' },
-  baseFontSize: { type: 'number', label: 'Base font size' },
+  marginTop: { type: 'number', label: 'Margin top (pt)', ...DOCUMENT_PAGE_NUMBER_RANGES.marginTop },
+  marginRight: { type: 'number', label: 'Margin right (pt)', ...DOCUMENT_PAGE_NUMBER_RANGES.marginRight },
+  marginBottom: { type: 'number', label: 'Margin bottom (pt)', ...DOCUMENT_PAGE_NUMBER_RANGES.marginBottom },
+  marginLeft: { type: 'number', label: 'Margin left (pt)', ...DOCUMENT_PAGE_NUMBER_RANGES.marginLeft },
+  baseFontSize: { type: 'number', label: 'Base font size', ...DOCUMENT_PAGE_NUMBER_RANGES.baseFontSize },
   headerText: { type: 'textarea', label: 'Header text' },
   footerText: { type: 'textarea', label: 'Footer text' },
   showPageNumbers: {

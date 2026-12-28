@@ -258,11 +258,12 @@ export const manifest = defineModuleManifest({
       name: 'adminNotificationRecordPort',
       kind: 'degrades-without',
       whenAbsent:
-        'no bell entry is recorded for a new return or complaint; the case, the shop e-mail and the customer e-mails are unaffected',
+        'no bell entry is recorded for a new return or complaint, nor for a refund due to a consumer until the module is back; the case, its deadline and the e-mails are unaffected',
       reason:
-        'The one call into this owner records the new-case bell entries, inside the ' +
-        '`returns-notifications` job after the case committed. The job asks ' +
-        "`effectiveState.isPresent('admin_notifications')` first and records `not_present` " +
+        'Two jobs call into this owner: `returns-notifications` records the new-case bell ' +
+        'entries after the case committed, and `returns-housekeeping` those about a refund due ' +
+        'to a consumer (issue #905), in the transaction that marks the case as told. Each asks ' +
+        "`effectiveState.isPresent('admin_notifications')` first; the first records `not_present` " +
         'rather than catching a refusal, so an operator who switches the bell off loses ' +
         'nothing else of the notification. No table of that owner is referenced.',
     },
@@ -686,6 +687,19 @@ export const manifest = defineModuleManifest({
       keywords: ['corrective invoice', 'correction', 'returns'],
       keywordsKey: 'actions.correctionsToIssue.keywords',
       weight: 229,
+    },
+    {
+      // Issue #905 — the consumer withdrawals whose refund an operator has to see to.
+      id: 'returns-refund-due',
+      labelKey: 'actions.returnsRefundDue.label',
+      descriptionKey: 'actions.returnsRefundDue.description',
+      icon: 'CalendarDays',
+      // A `targetRoute` takes no query string: this route opens the list on the filter.
+      targetRoute: '/returns/refund-due',
+      requiredPermission: 'returns:read',
+      keywords: ['refund deadline', 'withdrawal', 'overdue'],
+      keywordsKey: 'actions.returnsRefundDue.keywords',
+      weight: 228,
     },
     {
       id: 'return-statuses',

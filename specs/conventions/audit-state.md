@@ -76,7 +76,9 @@ the audit row. The store:
 
 - is classified like the record (a child of an `@OrgScoped` record is
   `@TransitivelyScoped` under it), never `@GlobalEntity` — the stores that were classified global
-  are classified under their record by #2501;
+  are classified under their record by #2501. `customer_account_value_changes` is `@CustomerScoped`,
+  as every child of an account is: its rows are one person's, so its filter, unlike
+  `@TransitivelyScoped`, also keeps them from another member of the same Organization;
 - has one row per Command that changed a value;
 - is written **in the same Command** — the same transaction, so the bus's "one unit" covers it and a
   rolled-back Command leaves neither the row nor the audit entry;
@@ -85,9 +87,10 @@ the audit row. The store:
   classification, is what keeps another tenant's history out of the reply.
 
 The audit entry names the fields and carries the store row's id as `valueChangeId`. Precedents:
-`project_value_changes` (`specs/163-projects-and-tasks/`, T145) and `organization_value_changes`
-(#1031), which reads through the platform's `readRecordHistory`
-(`packages/platform/src/kernel/audit/record-history.ts`).
+`project_value_changes` (`specs/163-projects-and-tasks/`, T145), `organization_value_changes`
+(#1031) and `customer_account_value_changes` (#3627). The last two take what to keep from the
+platform's `changedRecordValues` and read through its `readRecordHistory`
+(`packages/platform/src/kernel/audit/`).
 
 A value read as "before" is read under the record's row lock, so two edits at once make one chain.
 Where a value may be a long text, the store keeps a bounded part of it and says that it is
@@ -210,7 +213,11 @@ so a removal draws the fields the record had whichever form it recorded.
 - **O-4 — historical rows stay as they are (option a).** The rule applies from the release that
   ships it. Values already in `audit_log_entries` are not scrubbed or rewritten; a history serves a
   pre-change entry as it is stored — except an Organization's (#1031), which serves the names of what
-  differs: a private person's Organization can become a company's, and the old entry stays.
+  differs: a private person's Organization can become a company's, and the old entry stays. A customer
+  account's (#3627) serves names only too: an account can move to another company. When a private
+  person's Organization becomes a company's, the Organization's store deletes its rows and the
+  account's store keeps them, on purpose: the account is still the same person's record, in the same
+  Organization.
 
 ## Owner ruling (2026-12-26, #3412)
 
