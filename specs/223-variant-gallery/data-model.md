@@ -6,7 +6,6 @@
 |---|---|---|
 | `variant_id` | uuid not null | |
 | `gallery_item_id` | uuid not null | |
-| `created_at` | timestamptz not null default now() | |
 
 - Primary key: `(variant_id, gallery_item_id)`.
 - `variant_id` → `product_variants (id)` and `gallery_item_id` → `gallery_items (id)`, both **on
@@ -76,7 +75,7 @@ number, a date as stored, or the text itself.
 `catalog:write`.
 
 The Command is `product.media.update`, objectType `product`, run under the product row lock
-like `product.media.update` (`gallery.service.ts:412-459`):
+like a reorder of the gallery:
 
 - audit `{ before: { galleryItemId, variantIds }, after: { galleryItemId, variantIds } }`;
 - `skipAudit` when nothing changes;
@@ -85,7 +84,7 @@ like `product.media.update` (`gallery.service.ts:412-459`):
 Refusals:
 
 - 404 when the item or the product is not found;
-- `422 VALIDATION_FAILED` with details naming each id when a variant id is not this product's.
+- `400 VALIDATION_FAILED` when a variant is not this product's, or one the caller may not see.
 
 `GET …/products/:productId/variants` adds `galleryItemIds` to each variant, so the editor reads the
 links in one request.
