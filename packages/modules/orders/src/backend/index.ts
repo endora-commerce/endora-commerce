@@ -44,6 +44,8 @@ import type {
   RelatedPayerPolicyPort,
   PaidOrderReadPort,
   PaymentEmailRendererPort,
+  PaymentReadPort,
+  ReturnRefundReadPort,
   PaymentMethodReadPort,
   QuoteRequestReadPort,
   PromptActionToolRegistryPort,
@@ -593,6 +595,14 @@ export function registerModule(ctx: ModuleContext): void {
             redis,
             purchaseConversion: orderPurchaseConversion,
             transitionEffects: orderTransitionEffectService,
+            // Issue #2904 — both `degrades-without`: with either off, the figures
+            // leave out what only it knows.
+            refundMarkFacts: {
+              payments: () =>
+                effectiveState.isPresent('payments') ? lazyPort<PaymentReadPort>(ctx, 'paymentReadPort') : null,
+              returns: () =>
+                effectiveState.isPresent('returns') ? lazyPort<ReturnRefundReadPort>(ctx, 'returnRefundReadPort') : null,
+            },
             log: ctx.log,
             translate: (key, language, params, options) =>
               lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translate(

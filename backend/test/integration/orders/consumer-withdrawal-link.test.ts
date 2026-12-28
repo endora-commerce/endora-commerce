@@ -98,7 +98,7 @@ describe('order placement — what it knows of a consumer (#905)', () => {
     await personal();
     const form = h.container.resolve<WithdrawalFunctionReadPort>('withdrawalFunctionReadPort');
     const read = vi.spyOn(form, 'addressForOrder').mockRejectedValue(new Error('no answer'));
-    const { log } = h.container.resolve<{ log: { warn: (...entry: unknown[]) => void } }>('orderService');
+    const { log } = h.container.resolve<() => { log: { warn: (...entry: unknown[]) => void } }>('orderServiceAccessor')();
     const warn = vi.spyOn(log, 'warn');
     try {
       const { id, mail } = await place();

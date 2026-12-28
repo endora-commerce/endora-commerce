@@ -81,8 +81,8 @@ describe('quote request detail — parties and currency (199 T034)', () => {
     ids.head = await makeOrganization(h.em(), '199 detail head');
     ids.branch = await makeOrganization(h.em(), '199 detail branch');
     await sql(`update "organizations" set "parent_id" = ?, "path" = ? where "id" = ?`, [ids.head, `/${ids.head}/${ids.branch}/`, ids.branch]);
-    const billing = await makeAddress(h.em(), ids.head, 'billing');
-    await sql(`update "addresses" set "is_default" = true, "recipient_name" = '199 head billing' where "id" = ?`, [billing]);
+    const billing = await makeAddress(h.em(), ids.branch, 'billing');
+    await sql(`update "addresses" set "is_default" = true, "recipient_name" = '199 branch billing' where "id" = ?`, [billing]);
     ids.member = await account(ids.branch, 'member');
     ids.gone = await account(ids.branch, 'gone');
   }, 180_000);
@@ -99,7 +99,7 @@ describe('quote request detail — parties and currency (199 T034)', () => {
     expect(data.currency).toMatch(/^[A-Z]{3}$/);
     const parties = quoteRequestPartiesSchema.parse(data.parties);
     expect(parties.branch).toMatchObject({ organizationId: ids.branch, deleted: false });
-    expect(parties.payer).toMatchObject({ organizationId: ids.head, kind: 'root', deleted: false, address: { recipientName: '199 head billing' } });
+    expect(parties.payer).toMatchObject({ organizationId: ids.branch, kind: 'self', deleted: false, address: { recipientName: '199 branch billing' } });
     expect(parties.contact).toMatchObject({ customerAccountId: ids.member, organizationId: ids.branch, role: 'branch', status: 'active' });
     expect(parties.payerFixedAt).toBeNull();
     expect(parties.payerChangeable).toBe('open');
@@ -113,7 +113,7 @@ describe('quote request detail — parties and currency (199 T034)', () => {
     expect(admin.payerChangeable).toBe('none');
     const mine = await customerDetail(id, ids.member);
     expect(disagreements(deepStrict(quoteRequestSchema), mine)).toEqual([]);
-    expect(mine.parties?.payer).toMatchObject({ organizationId: ids.head, kind: 'root' });
+    expect(mine.parties?.payer).toMatchObject({ organizationId: ids.branch, kind: 'self' });
     expect(mine.parties).not.toHaveProperty('payerChangeable');
     expect(mine.currency).toBe((await adminDetail(id)).currency);
   });
@@ -126,7 +126,7 @@ describe('quote request detail — parties and currency (199 T034)', () => {
     const mine = await customerDetail(id, ids.member);
     expect(mine.parties).toBeDefined();
     expect(mine.parties).not.toHaveProperty('payer');
-    expect(quoteRequestPartiesSchema.parse((await adminDetail(id)).parties).payer).toMatchObject({ organizationId: ids.head });
+    expect(quoteRequestPartiesSchema.parse((await adminDetail(id)).parties).payer).toMatchObject({ organizationId: ids.branch });
   });
 
   it('a contact whose account was deleted stays named, inactive (FR-010)', async () => {

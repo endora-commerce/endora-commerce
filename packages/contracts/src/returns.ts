@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { BANK_ACCOUNT_NUMBER_INPUT_MAX } from './bank-account-number.js';
 import { calendarDateSchema, isoDateTimeSchema, uuidSchema } from './common.js';
+import { moneySum } from './money-decimal.js';
 import { twoDecimalAmount } from './money-input.js';
 import { lineQuantitySchema, REQUEST_LINE_ITEMS_MAX } from './line-bounds.js';
 import type { AggregateCommandOptions } from './aggregate-ports.js';
@@ -2069,6 +2070,27 @@ export interface OrderReturnRefund {
    * off. Absent: none.
    */
   damages?: string;
+}
+
+/**
+ * What settled returns gave back outside `payments`: every issued credit-limit
+ * top-up, and every issued money refund of an order whose method is not a
+ * gateway. A gateway order's money refund is already on its payment, and one
+ * still waiting for a person has not happened. The invoice and the figures of
+ * the *refunded* mark (issue #2904) count the same refunds by this one rule.
+ */
+export function refundsOutsidePayments(
+  refunds: readonly Pick<OrderReturnRefund, 'resolutionType' | 'amount' | 'settlementState'>[],
+  paymentKind: string | null,
+): string {
+  return moneySum(
+    refunds
+      .filter(
+        (refund) =>
+          refund.settlementState === 'issued' && (refund.resolutionType === 'credit' || paymentKind !== 'gateway'),
+      )
+      .map((refund) => refund.amount),
+  );
 }
 
 /**

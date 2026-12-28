@@ -19,8 +19,8 @@ interface CheckoutPayerState {
   readonly payers: readonly CheckoutPayer[];
   readonly selected: CheckoutPayer | null;
   readonly select: (payerOrganizationId: string | null) => void;
-  /** The payer is fixed by the cart (FR-060, FR-110). */
-  readonly fixed: boolean;
+  /** What fixes the payer: the cart (FR-060, FR-110), or the quote the order comes from (issue #3309). */
+  readonly fixedBy: 'cart' | 'quote' | null;
 }
 
 const CheckoutPayerContext = createContext<CheckoutPayerState | null>(null);
@@ -28,22 +28,23 @@ const CheckoutPayerContext = createContext<CheckoutPayerState | null>(null);
 export function CheckoutPayerScope({
   payers,
   initialPayerId = null,
-  fixed = false,
+  fixedBy = null,
   children,
 }: {
   payers: readonly CheckoutPayer[];
   initialPayerId?: string | null;
   /**
-   * `specs/182-related-payers/` FR-060, FR-110 — the cart is bought for `initialPayerId` on its
-   * commercial terms, so the payer is shown and submitted, never chosen here.
+   * The payer is shown and submitted, never chosen here. `cart`: the cart is bought for
+   * `initialPayerId` on its commercial terms (`specs/182-related-payers/` FR-060, FR-110).
+   * `quote`: the quote the order comes from names it, `null` being the buyer itself (issue #3309).
    */
-  fixed?: boolean;
+  fixedBy?: 'cart' | 'quote' | null;
   children: ReactNode;
 }): ReactNode {
   const [selectedId, setSelectedId] = useState<string | null>(initialPayerId);
   const selected = payers.find((p) => p.payerOrganizationId === selectedId) ?? null;
   return (
-    <CheckoutPayerContext.Provider value={{ payers, selected, select: fixed ? () => undefined : setSelectedId, fixed }}>
+    <CheckoutPayerContext.Provider value={{ payers, selected, select: fixedBy ? () => undefined : setSelectedId, fixedBy }}>
       {children}
     </CheckoutPayerContext.Provider>
   );
@@ -69,12 +70,17 @@ export function PayerSelector({
   const state = useContext(CheckoutPayerContext);
   const t = useTranslator(locale);
   if (!state || state.payers.length === 0) return null;
-  if (state.fixed && state.selected) {
+  if (state.fixedBy === 'quote' || (state.fixedBy && state.selected)) {
+    const name = state.selected?.name ?? (organizationName || t('checkout.payer.ourOrganization'));
     return (
       <fieldset className="b2b-auth__form" style={{ border: 0, padding: 0 }}>
         <legend style={{ fontWeight: 600 }}>{t('checkout.payer.title')}</legend>
-        <p style={{ margin: 0 }}>{format(t('checkout.payer.fixed'), { name: state.selected.name })}</p>
-        <input type="hidden" name="payerOrganizationId" value={state.selected.payerOrganizationId} />
+        <p style={{ margin: 0 }}>
+          {format(t(state.fixedBy === 'quote' ? 'checkout.payer.fixedByQuote' : 'checkout.payer.fixed'), { name })}
+        </p>
+        {state.selected ? (
+          <input type="hidden" name="payerOrganizationId" value={state.selected.payerOrganizationId} />
+        ) : null}
       </fieldset>
     );
   }
