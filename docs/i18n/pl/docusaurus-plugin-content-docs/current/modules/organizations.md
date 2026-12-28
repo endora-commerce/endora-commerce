@@ -490,6 +490,21 @@ każdy kanał, w którym miała już zamówienia.
   drzewo na numer*. Utworzenie to jedno polecenie zapisywane w dzienniku audytu; po zapisie
   otwiera się strona nowej organizacji. Członków zaprasza się z tej strony, gdy organizacja już
   istnieje.
+- **Pobierz dane firmy** — przycisk obok NIP w formularzu *Nowa organizacja*. Pyta publiczne
+  rejestry firm o numer podatkowy — GUS REGON i białą listę VAT dla polskiego NIP, VIES dla
+  innego unijnego numeru VAT, tak jak wyszukiwanie przy rejestracji — i uzupełnia nazwę oraz adres
+  siedziby. Uzupełnia **tylko pola, które są jeszcze puste**: wpisana wartość zostaje, a komunikat
+  pod polem wymienia pola uzupełnione i te pozostawione bez zmian, bo różnią się od danych z
+  rejestru, żeby można je było poprawić. Pola, które nadpisanie formularza ukrywa albo blokuje
+  przed edycją, nigdy nie są uzupełniane. Przycisk nigdy nie zapisuje formularza. Kraj pochodzi z
+  pola *Kraj* albo z unijnego prefiksu na początku numeru (`DE123456789`); bez żadnego z nich
+  przycisk prosi najpierw o kraj. Gdy rejestr nie zna numeru, numer jest nieprawidłowy dla kraju,
+  żaden rejestr nie obsługuje kraju albo rejestr nie odpowiada — także dla polskiego NIP, gdy
+  *Rejestracja — rejestry dla polskich NIP-ów* to *Tylko GUS REGON*, a nie skonfigurowano danych dostępowych GUS —
+  komunikat to mówi, a formularz zostaje taki, jak wpisano. Działa niezależnie od przełącznika
+  sklepu *Rejestracja — wyszukiwanie w rejestrze firm*, korzysta z tej samej pamięci podręcznej i
+  tych samych limitów rejestrów dla całej platformy (biała lista VAT pozwala na 60 zapytań dziennie
+  na całą platformę) i pozwala każdemu administratorowi na 30 zapytań na 10 minut.
 
 ## Organizacja jako strona transakcji i jej moderacja
 
@@ -1015,6 +1030,7 @@ zamiast rejestrować; z JavaScriptem Enter pobiera dane tylko w polu NIP.
 | `GET /api/v1/organizations/registration-options` | Czy wyszukiwanie jest włączone i dla których krajów (sklep zapamiętuje odpowiedź do 5 minut i odświeża ją po zmianie ustawienia) |
 | `POST /api/v1/organizations/registry-lookup` | Jedno wyszukiwanie (`{ taxId, country }`); odpowiada `found`, `not_found`, `unavailable`, `invalid_tax_id` albo `unsupported_country` wraz z `lookupId` |
 | `POST /api/v1/organizations/register` | Przyjmuje opcjonalne `registryLookupId` na najwyższym poziomie; dane z rejestru są odczytywane z magazynu platformy, nigdy z żądania |
+| `POST /api/v1/admin/organizations/registry-lookup` | *Pobierz dane firmy* w formularzu *Nowa organizacja* w panelu, z uprawnieniem `customers:manage` (`{ taxId, country }`); te same statusy, dane firmy w nazwach pól formularza (`name`, `street`, `postalCode`, `city`, `country`, `vatStatus`, `activityStatus`) i bez `lookupId`. `429` po 30 zapytaniach jednego administratora w ciągu 10 minut |
 
 ### Pola niestandardowe przy rejestracji
 

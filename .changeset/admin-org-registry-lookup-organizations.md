@@ -1,0 +1,5 @@
+---
+"@endora-commerce/mod-organizations": minor
+---
+
+*New organization* in the admin has a *Fetch company data* button beside the tax ID. It asks the public company registries (GUS REGON and the VAT White List for a Polish NIP, VIES for another EU VAT number) and fills the name and registered address fields that are still empty; a value already typed is kept and named in the message under the field, and a field a form override hides or locks is never filled. It never saves the form. Behind it is `POST /api/v1/admin/organizations/registry-lookup`, gated by `customers:manage`, limited to 30 lookups per administrator per 10 minutes, and independent of the storefront's `organizations.registration.registry_lookup_enabled` switch; it shares the registration lookup's cache and registry budgets.
