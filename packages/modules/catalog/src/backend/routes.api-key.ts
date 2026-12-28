@@ -3,6 +3,7 @@ import { createProductRequestSchema } from '@endora-commerce/contracts';
 import type { CatalogQueryService } from './services/catalog-query.service.js';
 import type { CatalogAdminService } from './services/catalog-admin.service.js';
 import type { AttributeSetService } from './services/attribute-set.service.js';
+import { noteSentBody, refuseNotedFieldsWrittenElsewhere } from './services/product-request-fields.js';
 import { Product } from './entities/product.entity.js';
 import type { EntityManager } from '@mikro-orm/postgresql';
 
@@ -50,10 +51,12 @@ export async function registerCatalogApiKeyRoutes(
   app.put<{ Params: { sku: string } }>(
     '/api/v1/catalog/products/by-sku/:sku',
     {
+      preValidation: noteSentBody,
       preHandler: requireApiKey('catalog:write'),
       schema: { body: createProductRequestSchema },
     },
     async (request, reply) => {
+      refuseNotedFieldsWrittenElsewhere(request);
       const sku = request.params.sku;
       // `extensions` (`specs/193-admin-form-extensions/` FR-127) is the admin form's slot
       // values; this integration upsert is no admin form, so it hands no module a slice — the
@@ -68,7 +71,13 @@ export async function registerCatalogApiKeyRoutes(
       if (existing) {
         // Feature 163 (S-W3, Constitution XIII) — the audited Command, naming the key
         // in its entry. No completeness mode is passed: an integration is never gated (A-6).
-        const updated = await deps.adminService.updateProductAudited(existing.id, payload, {
+        // Issue #3600 — the body is whole, and a virtual product's names exactly one of file and
+        // address: the one it leaves out is none, so a switch from one to the other is one call.
+        const update =
+          payload.type === 'virtual'
+            ? { ...payload, downloadAssetId: payload.downloadAssetId ?? null, downloadUrl: payload.downloadUrl ?? null }
+            : payload;
+        const updated = await deps.adminService.updateProductAudited(existing.id, update, {
           apiKeyId: apiKeyIdOf(request),
         });
         reply.status(200);

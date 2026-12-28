@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { UpdateProductRequest, UpdateVariantRequest } from '@endora-commerce/contracts';
 import { AuditLogEntry } from '@endora-commerce/platform/kernel';
@@ -14,6 +15,7 @@ import { makeColorAnAxis } from '../../helpers/variant-axis.js';
  */
 const cookies = { b2b_session: 'stub-admin-session' };
 const WAREHOUSE = '00000000-0000-4000-8000-0000000d0001';
+const STORED_URL = 'https://files.example.com/old.pdf';
 const FROM = '2027-01-01T00:00:00.000Z';
 const UNTIL = '2027-02-01T00:00:00.000Z';
 
@@ -22,6 +24,7 @@ interface Seeded {
   readonly categoryId: string;
   readonly attributeSetId: string;
   readonly organizationId: string;
+  readonly assetId: string;
 }
 type Write<T> = (seeded: Seeded) => { readonly patch: T; readonly before: Record<string, unknown> };
 
@@ -46,11 +49,13 @@ const PRODUCT_WRITES = {
   returnable: () => ({ patch: { returnable: true }, before: { returnable: false } }),
   publishFrom: () => ({ patch: { publishFrom: FROM }, before: { publishFrom: null } }),
   publishUntil: () => ({ patch: { publishUntil: UNTIL }, before: { publishUntil: null } }),
-  // Accepted, and not written by the update (#3600).
-  assetIds: null,
-  initialStock: null,
-  downloadAssetId: null,
-  downloadUrl: null,
+  downloadAssetId: ({ assetId }) => ({
+    patch: { downloadAssetId: assetId, downloadUrl: null },
+    before: { downloadAssetId: null, downloadUrl: STORED_URL },
+  }),
+  downloadUrl: () => ({ patch: { downloadUrl: 'https://files.example.com/new.pdf' }, before: { downloadUrl: STORED_URL } }),
+  // Accepted when it is the stored type, refused otherwise (#3600).
+  type: null,
   // The values of a hooked module, which that module records; and the version the caller read.
   extensions: null,
   version: null,
@@ -74,7 +79,14 @@ describe('the audit entry of a product or variant update shows the field it wrot
     const [set] = await db.execute<Array<{ id: string }>>(
       `insert into attribute_sets (id, code, name, created_at, updated_at) values (gen_random_uuid(), 'audit', '{"en":"Audit"}', now(), now()) returning id`,
     );
-    seeded = { categoryId: category!.id, organizationId: organization!.id, attributeSetId: set!.id };
+    const assetId = randomUUID();
+    await db.execute(
+      `insert into "assets" ("id", "kind", "filename", "mime_type", "size_bytes", "storage_url", "visibility",
+         "storage_backend", "storage_locator", "created_at", "updated_at")
+       values (?, 'pdf', 'audit.pdf', 'application/pdf', 1, ?, 'public', 'local', ?, now(), now())`,
+      [assetId, `audit/${assetId}`, `audit/${assetId}`],
+    );
+    seeded = { categoryId: category!.id, organizationId: organization!.id, attributeSetId: set!.id, assetId };
   });
   afterAll(async () => {
     await teardownBackendServer(h);
@@ -85,8 +97,8 @@ describe('the audit entry of a product or variant update shows the field it wrot
     expect(res.statusCode, res.body).toBeLessThan(300);
     return res.json<{ data: { id: string } }>().data.id;
   }
-  const product = (sku: string, type: 'simple' | 'configurable') =>
-    send('POST', '', { sku, type, name: 'Before', description: 'Old text', categoryIds: [], attributeValues: {}, visibility: 'public' });
+  const product = (sku: string, type: 'simple' | 'configurable' | 'virtual') =>
+    send('POST', '', { sku, type, ...(type === 'virtual' ? { downloadUrl: STORED_URL } : {}), name: 'Before', description: 'Old text', categoryIds: [], attributeValues: {}, visibility: 'public' });
 
   async function expectShown(action: string, objectId: string, { patch, before }: ReturnType<Write<object>>): Promise<void> {
     const entries = await h.em().find(AuditLogEntry, { action, objectId });
@@ -101,7 +113,7 @@ describe('the audit entry of a product or variant update shows the field it wrot
   it.each(Object.entries(PRODUCT_WRITES).flatMap(([field, write]) => (write ? [{ field, write: write as Write<UpdateProductRequest> }] : [])))(
     'product.update — $field',
     async ({ field, write }) => {
-      const id = await product(`AUDIT-${field}`, 'simple');
+      const id = await product(`AUDIT-${field}`, field.startsWith('download') ? 'virtual' : 'simple');
       const one = write(seeded);
       await send('PATCH', `/${id}`, one.patch);
       await expectShown('product.update', id, one);

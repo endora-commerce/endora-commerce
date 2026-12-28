@@ -63,7 +63,7 @@ otherwise; every price names its currency either way. A malformed code is refuse
 | `GET /api/v1/admin/catalog/products/:id/content` | admin | The product's content attributes with a per-language summary ([Product content](./catalog/product-content.md)) |
 | `GET /api/v1/admin/catalog/products/:id/content/:attributeKey` | admin | One content attribute's envelope — one Page Builder document per language |
 | `PUT /api/v1/admin/catalog/products/:id/content/:attributeKey` | admin | Replace one content attribute's envelope; `null` clears it |
-| `PUT /api/v1/catalog/products/by-sku/:sku` | API key | Idempotent upsert (PIM sync); an update is audited as `product.update` naming the key (`apiKeyId`) and is never checked for completeness |
+| `PUT /api/v1/catalog/products/by-sku/:sku` | API key | Idempotent upsert (PIM sync); an update is audited as `product.update` naming the key (`apiKeyId`) and is never checked for completeness. See [What a product request may carry](#product-request-fields) |
 
 ### Facet counts {#facet-counts}
 
@@ -909,6 +909,24 @@ this module's tables itself. Resolve each per use with
 | `addOption(idOrKey, input, options?)` | `catalog.attribute_option.create` | `POST …/attributes/:idOrKey/options` |
 | `updateOption(optionId, input, options?)` | `catalog.attribute_option.update` | `PATCH …/options/:optionId` |
 | `deleteOption(optionId, options?)` | `catalog.attribute_option.delete` | `DELETE …/options/:optionId` |
+
+### What a product request may carry {#product-request-fields}
+
+`POST` and `PATCH /api/v1/admin/catalog/products`, `PUT /api/v1/catalog/products/by-sku/:sku` and the
+`create` and `update` methods above write every field they accept, or refuse it by name:
+
+| Field | What happens |
+| --- | --- |
+| `downloadAssetId`, `downloadUrl` | Written. The product is checked as the write leaves it: a `virtual` product has exactly one of the two, any other type neither. Otherwise `422 VALIDATION_FAILED` with `details.field` (`400` on create). A file that does not exist or that the caller may not see answers `404 ASSET_NOT_FOUND`. In the `PATCH`, send `null` for the one you replace; the `PUT` takes the one you leave out as `null`. An update that sends neither does not check them. |
+| `assetIds` | `422 VALIDATION_FAILED`: use `POST /api/v1/admin/catalog/products/:productId/gallery`. An empty list or `null` is accepted and does nothing. |
+| `initialStock` | `422 VALIDATION_FAILED`: use `PUT /api/v1/admin/inventory/levels`, with a `variantId` for a variant. `null` is accepted and does nothing; `0` is refused, as it asks for a quantity. |
+| `type` | Set on create. An update may send the stored type again; another one is `409 FIELD_IMMUTABLE`. |
+
+The two refusals that name another endpoint carry it in `details.endpoint`.
+
+**Limit:** a name the request does not know at all, a misspelt one for example, is ignored without an
+error, so a client can send back what it read. Compare the answer with what you sent when you build an
+integration.
 
 **One write path.** Each method calls the service method the admin endpoint
 calls, so the two cannot write differently: the same audit entry, the same

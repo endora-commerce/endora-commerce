@@ -811,8 +811,6 @@ const baseProductRequestObject = z.object({
   // `archivedAt` (FR-010); `draft` / `archived` are refused (FR-112).
   status: productStatusSchema.optional(),
   allowedOrganizationIds: z.array(uuidSchema).optional(),
-  assetIds: z.array(uuidSchema).optional(),
-  initialStock: z.number().int().nonnegative().optional(),
   /**
    * Feature 002 — Attribute Set the Product is wired to. Optional in the
    * request: when omitted, the system Default Set is used.
@@ -822,7 +820,8 @@ const baseProductRequestObject = z.object({
    * Feature 002 — virtual product download fields (data-model.md §1.1).
    * Exactly one MUST be set when type='virtual'; both MUST be null on
    * any other type. Refine below enforces the cross-field rule on the
-   * create-side; updates land it via service-layer guard (T047).
+   * create-side. An update that sends either one is held to it on the row it
+   * leaves (issue #3600): `422 VALIDATION_FAILED`, `details.field`.
    */
   downloadAssetId: uuidSchema.nullable().optional(),
   downloadUrl: z.string().url().max(2048).nullable().optional(),
@@ -886,7 +885,8 @@ export const createProductRequestSchema = baseProductRequestObject.refine(
 );
 export type CreateProductRequest = z.infer<typeof createProductRequestSchema>;
 
-// `type` is immutable after creation (409 FIELD_IMMUTABLE if sent).
+// `type` is immutable after creation: the stored type may be sent again, another
+// one is refused with 409 FIELD_IMMUTABLE.
 // Feature 012 / FR-016 — `sku` is now editable. Collision with another
 // product's or variant's SKU is refused with 409 SKU_ALREADY_EXISTS (tokens
 // `held_by_product` / `held_by_variant`, issue #624); snapshot tables on
@@ -894,7 +894,6 @@ export type CreateProductRequest = z.infer<typeof createProductRequestSchema>;
 // frozen at snapshot time.
 export const updateProductRequestSchema = baseProductRequestObject
   .partial()
-  .omit({ type: true })
   .extend({
     /**
      * Feature 163 (FR-023) — the global publication window, inclusive at both
@@ -911,6 +910,16 @@ export const updateProductRequestSchema = baseProductRequestObject
     version: scopeVersionTokenSchema.optional(),
   });
 export type UpdateProductRequest = z.infer<typeof updateProductRequestSchema>;
+
+/**
+ * Issue #3600 — names a product create or update does not write because they have an endpoint of
+ * their own, which is the value. A request that sends one is refused with `422 VALIDATION_FAILED`,
+ * `details.field` and `details.endpoint`; `null` and an empty list ask for nothing and are accepted.
+ */
+export const PRODUCT_FIELDS_WRITTEN_ELSEWHERE = {
+  assetIds: 'POST /api/v1/admin/catalog/products/:productId/gallery',
+  initialStock: 'PUT /api/v1/admin/inventory/levels',
+} as const;
 
 // Admin batch-by-id lookup. The body carries the id set (deduped server-
 // side) plus optional pagination so callers can stream large lookups
