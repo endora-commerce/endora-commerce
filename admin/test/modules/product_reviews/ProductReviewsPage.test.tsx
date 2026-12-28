@@ -127,7 +127,7 @@ describe('ProductReviewsPage — the pending queue (FR-020, review S7)', () => {
     await userEvent.click(screen.getByLabelText(en('list.selectAll')));
     expect(screen.getByRole('button', { name: en('bulk.approve') })).toBeEnabled();
     expect(screen.getByRole('button', { name: en('bulk.reject') })).toBeEnabled();
-    await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Clear all filters' }));
     await waitFor(() => expect(lastQuery().has('productId')).toBe(false));
   });
 
