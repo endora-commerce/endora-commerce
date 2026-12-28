@@ -282,7 +282,6 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
 
   const confirmationEmail = new NewsletterConfirmationEmail({
     emFactory: options.emFactory,
-    commandBus: options.commandBus,
     optIn,
     links,
     ...(options.mailer ? { mailer: options.mailer } : {}),

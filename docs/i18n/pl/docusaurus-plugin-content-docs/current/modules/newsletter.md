@@ -279,9 +279,11 @@ w tym czasie potwierdzono, zakończono albo zastąpiono nowym. Kupujący, do kt�
 dotarł, zapisuje się ponownie. Bez Redisa e-mail próbuje wysłać API, jeden raz.
 
 Codzienne zadanie porządkowe usuwa znaczniki czasu wysłania potwierdzenia, które mają co najmniej
-24 godziny. Czyści propozycję zapisu tylko wtedy, gdy zapisano termin ważności linku potwierdzającego
-i ten termin upłynął. Oczekujący subskrybent pozostaje w stanie `pending` i zachowuje ten sam
-identyfikator zapisu. Propozycje bez zapisanego terminu ważności pozostają bez zmian.
+24 godziny. Dokładny termin ważności linku zapisuje się już przy dodaniu potwierdzenia do kolejki,
+nawet jeśli e-mail nigdy nie dotrze. Zadanie czyści propozycję dopiero po tym terminie.
+Oczekujący subskrybent pozostaje w stanie `pending` i zachowuje identyfikator zapisu oznaczony
+jako wygasły, więc stary link go nie aktywuje; nowy zapis otrzymuje nowy identyfikator.
+Propozycje bez zapisanego terminu ważności pozostają bez zmian.
 
 Adres dodany przez operatora przez `POST /api/v1/admin/newsletter/subscribers` nie wymaga
 drugiego potwierdzenia, jeśli raz go potwierdzono.

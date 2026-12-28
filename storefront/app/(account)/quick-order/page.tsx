@@ -896,6 +896,7 @@ async function addNextStepAction(): Promise<void> {
   if (counts.cartFull > 0) params.set('full', String(counts.cartFull));
   return await localeRedirect(`/quick-order?${params.toString()}`);
 }
+
 /**
  * Where a build that failed goes. Issue #943: a cart build whose answer did not come back
  * (`buildOutcomeUnknown`) may have added the lines, and the preview is as it was, so a retry would
@@ -953,3 +954,4 @@ async function buildWhole(session: string, target: 'cart' | 'quote_request', pre
   if (counts.cartFull > 0) params.set('full', String(counts.cartFull));
   return await localeRedirect(`/quick-order?${params.toString()}`);
 }
+

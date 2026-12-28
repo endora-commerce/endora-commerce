@@ -11,9 +11,10 @@ describe('NewsletterTokenHelper', () => {
     expect(claims).toEqual({ id: 'sub-1' });
   });
 
-  it('exposes the exact expiry minted into a confirmation token', () => {
+  it('mints a confirmation token with the queued expiry second', () => {
     const claims = { id: 'sub-1', signupId: 'signup-1' };
-    const { token, exp } = helper.mintWithExpiry('confirm', claims, 60, now);
+    const exp = now + 60;
+    const token = helper.mint('confirm', claims, exp, 0);
 
     expect(typeof token).toBe('string');
     expect(exp).toBe(now + 60);

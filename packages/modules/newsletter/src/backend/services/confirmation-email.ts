@@ -1,10 +1,8 @@
 import { createHash } from 'node:crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type { CommandBus } from '@endora-commerce/platform/commands';
 import { describeEmailFailure, type EmailMailerPort, type TemplateEmailPort } from '@endora-commerce/contracts';
 
 import { NEWSLETTER_CONFIRMATION_EMAIL_CODE } from '../email-templates/transactional-defaults.js';
-import { makeRecordConfirmationExpiryCommand } from '../commands/record-confirmation-expiry.command.js';
 import { NewsletterSubscriber } from '../entities/newsletter-subscriber.entity.js';
 import { NewsletterSuppression } from '../entities/newsletter-suppression.entity.js';
 import type { NewsletterOptInService } from './opt-in.service.js';
@@ -41,8 +39,7 @@ export interface ConfirmationEmailAttempt {
 
 export interface ConfirmationEmailDeps {
   emFactory: () => EntityManager;
-  commandBus: CommandBus;
-  optIn: Pick<NewsletterOptInService, 'confirmTokenWithExpiry'>;
+  optIn: Pick<NewsletterOptInService, 'confirmToken'>;
   links: Pick<NewsletterLinkBuilder, 'confirm'>;
   /** `emailMailer`, owned by `email`, as its published contract (feature 075); without one nothing is sent. */
   mailer?: EmailMailerPort;
@@ -67,6 +64,7 @@ export class ConfirmationEmailNotSentError extends Error {
 export function signupWaits(subscriber: Pick<NewsletterSubscriber, 'status' | 'pendingSignup'>, signupId: string | null): boolean {
   return (
     (subscriber.status === 'pending' || (subscriber.status === 'active' && Boolean(subscriber.pendingSignup))) &&
+    subscriber.pendingSignup?.expired !== true &&
     (subscriber.pendingSignup?.id ?? null) === signupId
   );
 }
@@ -98,10 +96,10 @@ export class NewsletterConfirmationEmail {
     if (!subscriber || !signupWaits(subscriber, job.signupId)) return { status: 'not_due' };
     const refused = await em.count(NewsletterSuppression, { email: subscriber.email, reason: { $ne: 'unsubscribe' } });
     if (refused > 0) return { status: 'not_due' };
-    const { token, exp } = this.deps.optIn.confirmTokenWithExpiry(job);
-    if (job.signupId !== null && !(await this.deps.commandBus.run(
-      makeRecordConfirmationExpiryCommand(job.subscriberId, job.signupId, exp),
-    ))) return { status: 'not_due' };
+    // A queued job can outlive a cleanup or another sign-up; re-read after the suppression check.
+    const current = await this.deps.emFactory().findOne(NewsletterSubscriber, { id: job.subscriberId });
+    if (!current || !signupWaits(current, job.signupId)) return { status: 'not_due' };
+    const token = this.deps.optIn.confirmToken(job);
     await this.#send(this.deps.mailer, subscriber.email, job, token);
     await attempt?.recordSent();
     return { status: 'sent' };

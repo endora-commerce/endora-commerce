@@ -267,7 +267,7 @@ export function registerModule(ctx: ModuleContext): void {
     newsletterConfirmationSendCleanupService: ctx
       .asFunction(
         ({ emFactory, commandBus }: NewsletterCradle) =>
-          new NewsletterConfirmationSendCleanupService({ emFactory, commandBus }),
+          new NewsletterConfirmationSendCleanupService({ emFactory, commandBus, isPresent: () => effectiveState.isPresent('newsletter') }),
       )
       .singleton(),
 

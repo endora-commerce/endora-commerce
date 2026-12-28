@@ -210,7 +210,6 @@ describe('newsletter hookable actions on Postgres (issue #1843)', () => {
     ]);
     expect(await auditActionsFor(subscriber.id)).toEqual([
       'newsletter_subscriber.subscribe',
-      'newsletter_subscriber.record_confirmation_expiry',
       'newsletter_subscriber.confirm',
     ]);
 
@@ -293,7 +292,6 @@ describe('newsletter hookable actions on Postgres (issue #1843)', () => {
     expect(after.confirmedAt ?? null).toBeNull();
     expect(await auditActionsFor(subscriber.id)).toEqual([
       'newsletter_subscriber.subscribe',
-      'newsletter_subscriber.record_confirmation_expiry',
     ]);
     expect((await outboxRowsFor(subscriber.id)).map((row) => row['action'])).toEqual(['newsletter_subscriber.subscribe']);
   });
@@ -311,7 +309,6 @@ describe('newsletter hookable actions on Postgres (issue #1843)', () => {
     expect(await outboxRowsFor(subscriber.id)).toEqual([]);
     expect(await auditActionsFor(subscriber.id)).toEqual([
       'newsletter_subscriber.subscribe',
-      'newsletter_subscriber.record_confirmation_expiry',
       'newsletter_subscriber.confirm',
     ]);
     expect(mailer.sent).toHaveLength(1);

@@ -14,7 +14,7 @@ const DUE_CONDITION = `(
 )`;
 
 export class NewsletterConfirmationSendCleanupService {
-  constructor(private readonly deps: { emFactory: () => EntityManager; commandBus: CommandBus }) {}
+  constructor(private readonly deps: { emFactory: () => EntityManager; commandBus: CommandBus; isPresent?: () => boolean }) {}
 
   /** Only a yes-or-no global read leaves the worker's system scope unopened when idle. */
   async hasWork(): Promise<boolean> {
@@ -36,6 +36,7 @@ export class NewsletterConfirmationSendCleanupService {
     let after: string | null = null;
     const cutoff = new Date(now.getTime() - CONFIRMATION_SEND_WINDOW_MS);
     for (;;) {
+      if (this.deps.isPresent?.() === false) break;
       const page = (await this.deps
         .emFactory()
         .getConnection()
@@ -50,6 +51,7 @@ export class NewsletterConfirmationSendCleanupService {
         )) as Array<{ id: string }>;
       if (page.length === 0) break;
       for (const subscriber of page) {
+        if (this.deps.isPresent?.() === false) return removed;
         removed += await this.deps.commandBus.run(makeCleanupConfirmationSendsCommand(subscriber.id, now));
       }
       after = page[page.length - 1]!.id;

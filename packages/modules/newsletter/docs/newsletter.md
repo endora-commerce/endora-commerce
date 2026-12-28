@@ -306,10 +306,11 @@ meantime. A buyer who still does not get the e-mail signs up again. Without Redi
 the e-mail is tried once, by the API.
 
 The daily maintenance pass removes confirmation-send timestamps aged 24 hours
-or more. It clears a signup proposal only when the proposal has a recorded
-confirmation-link expiry and that expiry has passed. A pending subscriber stays
-pending and keeps the same signup ID. Proposals without a stored expiry are left
-untouched.
+or more. The exact link expiry is recorded when the confirmation is queued, even
+if its e-mail is never delivered. Maintenance clears a signup proposal only
+after that expiry. A pending subscriber stays pending and keeps the same signup
+ID, marked expired so an old link cannot activate it; a new signup gets a new
+ID. Proposals without a stored expiry are left untouched.
 
 An address an operator adds through `POST /api/v1/admin/newsletter/subscribers`
 needs no second confirmation when it was confirmed once.

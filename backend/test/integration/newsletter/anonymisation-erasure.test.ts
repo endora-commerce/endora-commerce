@@ -11,6 +11,7 @@ import {
   runNewsletterMaintenanceJob,
   type NewsletterMaintenanceJobDeps,
 } from '../../../../packages/modules/newsletter/dist/backend/workers/newsletter-maintenance.js';
+import { NewsletterTokenHelper } from '../../../../packages/modules/newsletter/dist/backend/services/token.helper.js';
 
 const AXES: readonly OffStateAxis[] = ['deactivated', 'platform-unavailable'];
 const YEAR = 365 * 24 * 60 * 60 * 1000;
@@ -252,6 +253,10 @@ describe('newsletter — erasure of an anonymised customer account (FR-029)', ()
     const cleanup = h.container.resolve('newsletterConfirmationSendCleanupService') as {
       reconcile(at?: Date): Promise<number>;
     };
+    // An older link remains cryptographically valid when a repeated signup used a shorter TTL.
+    const oldLink = new NewsletterTokenHelper('test-newsletter-secret').mint('confirm', {
+      id: expired!.id, signupId,
+    }, 7200);
     await withSystemScope('newsletter integration: confirmation proposal expiry boundary', () => cleanup.reconcile(now));
     const [atBoundary] = await sql<Array<{ pending_signup: { id: string; proposal?: { expiresAt?: number } } | null }>>(
       `select pending_signup from newsletter_subscribers where id = ?`, [expired!.id],
@@ -261,11 +266,20 @@ describe('newsletter — erasure of an anonymised customer account (FR-029)', ()
     const afterExpiry = new Date((exp + 1) * 1000);
     expect(await withSystemScope('newsletter integration: expire confirmation proposal', () => cleanup.reconcile(afterExpiry))).toBe(0);
     const [cleared] = await sql<Array<{
-      pending_signup: { id: string; proposal?: unknown } | null;
+       pending_signup: { id: string; expired?: boolean; proposal?: unknown } | null;
       version: number;
       status: string;
     }>>(`select pending_signup, version, status from newsletter_subscribers where id = ?`, [expired!.id]);
-    expect(cleared).toEqual({ pending_signup: { id: signupId }, version: 7, status: 'pending' });
+    expect(cleared).toEqual({ pending_signup: { id: signupId, expired: true }, version: 7, status: 'pending' });
+    expect(new NewsletterTokenHelper('test-newsletter-secret').verify(oldLink, 'confirm')).toEqual({ id: expired!.id, signupId });
+    const link = await h.app.inject({ method: 'GET', url: `/api/v1/newsletter/confirm?token=${encodeURIComponent(oldLink)}` });
+    expect(link.statusCode).toBe(302);
+    expect(link.headers.location).toContain('status=invalid');
+    const [stillPending] = await sql<Array<{ status: string; pending_signup: { id: string; expired: boolean } }>>(
+      `select status, pending_signup from newsletter_subscribers where id = ?`, [expired!.id],
+    );
+    expect(stillPending).toEqual({ status: 'pending', pending_signup: { id: signupId, expired: true } });
+    expect(await recordCount(expired!.id)).toBe(0);
 
     const [keptLegacy] = await sql<Array<{ pending_signup: { id: string; proposal: Record<string, unknown> } | null }>>(
       `select pending_signup from newsletter_subscribers where id = ?`, [legacy!.id],

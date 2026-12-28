@@ -79,16 +79,6 @@ export class NewsletterTokenHelper {
     ttlSeconds: number,
     nowSeconds: number = Math.floor(Date.now() / 1000),
   ): string {
-    return this.mintWithExpiry(purpose, claims, ttlSeconds, nowSeconds).token;
-  }
-
-  /** Mint a token and return the exact expiry epoch second signed into it. */
-  mintWithExpiry(
-    purpose: NewsletterTokenPurpose,
-    claims: NewsletterTokenClaims,
-    ttlSeconds: number,
-    nowSeconds: number = Math.floor(Date.now() / 1000),
-  ): { token: string; exp: number } {
     const payload: TokenPayload = {
       p: purpose,
       exp: nowSeconds + ttlSeconds,
@@ -100,7 +90,7 @@ export class NewsletterTokenHelper {
     };
     const payloadJson = JSON.stringify(payload);
     const body = b64urlEncode(Buffer.from(payloadJson, 'utf8'));
-    return { token: `${body}.${this.sign(payloadJson)}`, exp: payload.exp };
+    return `${body}.${this.sign(payloadJson)}`;
   }
 
   /**

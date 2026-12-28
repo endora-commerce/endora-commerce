@@ -2,6 +2,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import type { Command, CommandBus } from '@endora-commerce/platform/commands';
 import { describe, expect, it, vi } from 'vitest';
 import { getTenantContext, withSystemScope } from '@endora-commerce/platform/tenancy';
+import { expectNoAuditValues } from '@endora-commerce/test-kit/audit';
 import { makeCleanupConfirmationSendsCommand } from '../commands/cleanup-confirmation-sends.command.js';
 import { NewsletterSubscriber } from '../entities/newsletter-subscriber.entity.js';
 import { NewsletterConfirmationSendCleanupService } from './confirmation-send-cleanup.service.js';
@@ -101,7 +102,7 @@ describe('newsletter maintenance — confirmation proposal expiry', () => {
     const outcome = await run(new Date(NOW.getTime() + 1_000));
     expect(outcome.skipAudit).not.toBe(true);
     expect(outcome.after).toMatchObject({ changedFields: expect.any(Array) });
-    expect(subscriber.pendingSignup).toEqual({ id: SIGNUP_ID });
+    expect(subscriber.pendingSignup).toEqual({ id: SIGNUP_ID, expired: true });
     expect(flush).toHaveBeenCalledOnce();
   });
 
@@ -131,7 +132,7 @@ describe('newsletter maintenance — confirmation proposal expiry', () => {
     await run(NOW);
 
     expect(subscriber.status).toBe('pending');
-    expect(subscriber.pendingSignup).toEqual({ id: SIGNUP_ID });
+    expect(subscriber.pendingSignup).toEqual({ id: SIGNUP_ID, expired: true });
     expect(subscriber.version).toBe(7);
   });
 
@@ -189,7 +190,29 @@ describe('newsletter maintenance — confirmation proposal expiry', () => {
     expect(execute).toHaveBeenCalledOnce();
     expect(execute.mock.calls[0]![0]).toContain('pending_signup');
     expect(execute.mock.calls[0]![0]).toContain('expiresAt');
-    expect(subscriber.pendingSignup).toEqual({ id: SIGNUP_ID });
+    expect(subscriber.pendingSignup).toEqual({ id: SIGNUP_ID, expired: true });
     expect(flush).toHaveBeenCalledOnce();
+  });
+
+  it('records only changed field names and counts, never the address, tag or custom-field value', async () => {
+    const subscriber = waitingSubscriber('pending', NOW_SECONDS - 1);
+    const { run } = commandHarness(subscriber);
+    const outcome = await run(NOW);
+
+    expect(outcome.after).toEqual({ changedFields: ['pendingSignup'], removed: 0 });
+    expectNoAuditValues([{ stateAfter: outcome.after }], ['cleanup@example.test', 'updates', 'weekly']);
+  });
+
+  it('checks presence before each cleanup page, stopping when deactivated after a full page', async () => {
+    let present = true;
+    const page = Array.from({ length: 500 }, (_, n) => ({ id: `00000000-0000-4000-8000-${String(n).padStart(12, '0')}` }));
+    const execute = vi.fn(async () => page);
+    const commandBus = { run: vi.fn(async () => { present = false; return 0; }) } as unknown as CommandBus;
+    const em = { getConnection: () => ({ execute }) } as unknown as EntityManager;
+    const service = new NewsletterConfirmationSendCleanupService({ emFactory: () => em, commandBus, isPresent: () => present });
+
+    await withSystemScope('newsletter cleanup test: deactivated between pages', () => service.reconcile(NOW));
+    expect(execute).toHaveBeenCalledOnce();
+    expect(commandBus.run).toHaveBeenCalledOnce();
   });
 });
