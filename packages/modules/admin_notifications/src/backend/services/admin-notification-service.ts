@@ -57,6 +57,15 @@ export interface PermissionAccess {
 /** The permission an `all_admins` entry that names none needs (issue #518). */
 export const BROADCAST_READ_PERMISSION = 'admin:read';
 
+function hasPermission(heldPermissions: readonly string[], code: string): boolean {
+  return heldPermissions.includes(ADMIN_PERMISSION_WILDCARD) || heldPermissions.includes(code);
+}
+
+/** Whether the reader sees the `all_admins` entries that name no permission. */
+function seesBroadcasts({ heldPermissions }: PermissionAccess): boolean {
+  return hasPermission(heldPermissions, BROADCAST_READ_PERMISSION);
+}
+
 /**
  * Which modules are effectively present for this request
  * (`specs/212-staff-announcements/` R-7, Principle XVII). An entry whose
@@ -82,10 +91,12 @@ const SOURCE_MODULE_PRESENT = `(n."source_module_id" is null or n."source_module
  * mark-all-read.
  */
 const SHARED_VISIBLE = `(n."audience" = 'all_admins'
-  and (?::boolean or coalesce(n."required_permission", '${BROADCAST_READ_PERMISSION}') = any(?::text[])))`;
+  and case when n."required_permission" is null then ?::boolean
+           else ?::boolean or n."required_permission" = any(?::text[]) end)`;
 
-function sharedVisibleParams({ heldPermissions }: PermissionAccess): [boolean, string] {
-  return [heldPermissions.includes(ADMIN_PERMISSION_WILDCARD), textArrayLiteral(heldPermissions)];
+function sharedVisibleParams(access: PermissionAccess): [boolean, boolean, string] {
+  const { heldPermissions } = access;
+  return [seesBroadcasts(access), heldPermissions.includes(ADMIN_PERMISSION_WILDCARD), textArrayLiteral(heldPermissions)];
 }
 
 /** A Postgres text-array literal, every element quoted and escaped. */
@@ -589,13 +600,11 @@ export class AdminNotificationService {
   private isVisibleToAdmin(
     entry: AdminNotification,
     adminUserId: string,
-    { heldPermissions }: PermissionAccess,
+    access: PermissionAccess,
   ): boolean {
     if (entry.audience === 'all_admins') {
-      return (
-        heldPermissions.includes(ADMIN_PERMISSION_WILDCARD) ||
-        heldPermissions.includes(entry.requiredPermission ?? BROADCAST_READ_PERMISSION)
-      );
+      const { requiredPermission } = entry;
+      return requiredPermission ? hasPermission(access.heldPermissions, requiredPermission) : seesBroadcasts(access);
     }
     return entry.targetAdminUserId === adminUserId;
   }
