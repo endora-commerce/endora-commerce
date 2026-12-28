@@ -46,8 +46,9 @@ import { servedPaletteKeywords } from '../../helpers/palette-keywords.js';
  *
  * The `/organizations` row carried an **any-of pair** —
  * `['customers:read', 'customers:manage']` — because the route is
- * `requireAdminAny` of the two. `ModuleActionSchema.requiredPermission` is a
- * single string, so `open-organizations` names `customers:read` and a role
+ * `requireAdminAny` of the two. `ModuleActionSchema.requiredPermission` was a
+ * single string when this batch landed (a list since issue #3451), so
+ * `open-organizations` names `customers:read` and a role
  * holding only `customers:manage` loses the palette entry while keeping the
  * sidebar one, whose declaration takes the whole `PermissionRequirement`. The
  * pairing case below therefore reads **sufficiency** and not equality, which is
@@ -242,8 +243,8 @@ describe('batch 14 contributes no palette action while off (Constitution XVII it
       // **Sufficiency and not equality**, which is
       // `check:action-route-permissions`' own reading and which this batch is
       // the first to need on this side of the seam: `/organizations` declares
-      // an any-of pair and `ModuleActionSchema.requiredPermission` is a single
-      // string, so `open-organizations` can only ever name one member of it.
+      // an any-of pair and `open-organizations` names one member of it (an
+      // action may list several since issue #3451; each must open the target).
       // The honest question is the operator's — does holding the advertised
       // code alone open the advertised screen — and `satisfiesPermission` is
       // the predicate the sidebar, the palette and the route gate already

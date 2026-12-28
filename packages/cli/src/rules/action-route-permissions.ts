@@ -33,11 +33,11 @@
  *
  * Sufficiency leaves one residue, deliberately: an action naming one member of
  * an any-of gate is hidden from an operator holding only the other member. That
- * is under-advertising, not a 403, and the manifest field is a single code, so
- * the palette cannot express the alternative. The sidebar can (MR !736 gave
- * `NavItem.requiredPermission` an any-of array for exactly this route); a
- * manifest action cannot, and widening the contract for one route is not
- * something this check should force.
+ * is under-advertising, not a 403, so this check does not force the
+ * alternative. An action may express it since issue #3451 — `requiredPermission`
+ * takes a list, any one code of which offers the action — and then every code
+ * in the list must be sufficient on its own, because the palette offers the
+ * action to a holder of any one of them.
  *
  * ## Which route is "the" route
  *

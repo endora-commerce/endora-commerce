@@ -138,8 +138,8 @@ export const ACTION_PERMISSION_DISAGREEMENTS: Readonly<Record<string, string>> =
     '"Import a feed template" declares `product_feeds:write`; the import screen it ' +
     'opens is behind read-gated landing routes, and the POST that performs the import ' +
     'is the write one. Retire this entry with the same answer as the one above: a ' +
-    'palette row is a navigation, and the field is a single code, so the label and the ' +
-    'gate cannot both be honoured.',
+    'palette row is a navigation, and the field names codes any one of which suffices, so ' +
+    'the label and the gate cannot both be honoured.',
   'projects:open-project-templates':
     '"Project templates" declares `projects:configure`, the code the Templates screen and every ' +
     'write on it are gated on; the list it loads (GET /api/v1/admin/projects/templates) is ' +

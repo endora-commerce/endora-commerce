@@ -94,10 +94,10 @@ function codeOf(relativePath: string): string {
  * nav declarations carry the pair rather than the read code alone — naming only
  * the read code hid the screen from a role holding just `customers:manage`
  * until 2026-08-29. `AdminNavDeclaration.requiredPermission` takes the whole
- * `PermissionRequirement` for exactly this. The manifest **action** cannot:
- * `ModuleActionSchema.requiredPermission` is a single string, so
- * `open-organizations` names `customers:read` and the narrowing is recorded
- * where the palette row used to stand.
+ * `PermissionRequirement` for exactly this. The manifest **action** names
+ * `customers:read` alone — `ModuleActionSchema.requiredPermission` was a single
+ * string when this batch landed, and takes a list since issue #3451 — and the
+ * narrowing is recorded where the palette row used to stand.
  *
  * ## One route tightens, and it is recorded rather than glossed
  *

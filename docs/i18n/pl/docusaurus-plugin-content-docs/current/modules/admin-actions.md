@@ -69,6 +69,17 @@ tylko wtedy, gdy cel naprawdę nie jest niczym chroniony; jeśli ekran jest chro
 odczytu, a etykieta akcji obiecuje zapis, pole nie może wyrazić obu tych rzeczy naraz, więc
 rozbieżność jest zapisywana w rejestrze wyjątków tej kontroli, a nie zgadywana.
 
+`requiredPermission` to jeden kod albo lista kodów. Lista udostępnia akcję operatorowi, który ma
+**dowolny jeden** z nich — dla ekranu, który otwiera każdy z dwóch kodów osobno, na przykład listy,
+którą może otworzyć zarówno osoba z prawem odczytu, jak i osoba obsługująca:
+
+```ts
+requiredPermission: ['rfqs:read', 'rfqs:handle'],
+```
+
+Pusta lista jest odrzucana. `check:action-route-permissions` wymaga, żeby każdy kod z listy sam
+otwierał trasę, bo operator mający tylko ten kod dostaje tę akcję w palecie.
+
 Kontrola ustala tę trasę na podstawie adresu: najpierw szuka ścieżki API równej celowi, potem
 najpłytszej ścieżki pod nim, a na końcu najbliższej trasy zarejestrowanej przez moduł. Ten
 domysł zawodzi, gdy ekran korzysta z API, którego jego ścieżka w panelu nie nazywa. Kolejka
@@ -110,8 +121,9 @@ po zmianie języka operatora i przy zamontowaniu komponentu.
 1. Operator otwiera panel administracyjny i naciska `⌘K` (lub `Ctrl+K` w systemach Windows i Linux).
 2. Paleta pokazuje dwie grupy: **Navigate** (stałe skoki) i **Actions**.
 3. Grupa Actions pokazuje każdą akcję, której moduł jest zainstalowany ORAZ której
-   `requiredPermission` (jeśli jest ustawione) przyznaje rola operatora. Uprawnienie wieloznaczne
-   `*`, które ma `platform_admin`, spełnia wymagania każdej akcji.
+   `requiredPermission` (jeśli jest ustawione) przyznaje rola operatora — w przypadku listy
+   dowolny jeden z jej kodów. Uprawnienie wieloznaczne `*`, które ma `platform_admin`, spełnia
+   wymagania każdej akcji.
 4. Wpisywanie tekstu w polu wyszukiwania filtruje **obie** grupy, dopasowując fragment tekstu do
    etykiety, opisu i słów kluczowych wiersza, bez rozróżniania wielkości liter i znaków
    diakrytycznych. Operator może wpisać `latwy`, żeby znaleźć `łatwy`, albo `import`, żeby znaleźć

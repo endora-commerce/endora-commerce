@@ -960,8 +960,8 @@ const PALETTE_ITEMS: PaletteItem[] = [
   //
   // **One operator-visible narrowing, recorded rather than glossed.** This row
   // carried an any-of pair — `['customers:read', 'customers:manage']` — and
-  // `ModuleActionSchema.requiredPermission` is a single string
-  // (`packages/contracts/src/admin-actions.ts:205`), so the action names
+  // `ModuleActionSchema.requiredPermission` was then a single string (it takes
+  // a list since issue #3451), so the action names
   // `customers:read`. A role holding only `customers:manage` therefore loses
   // this palette entry and keeps the sidebar one, whose declaration takes the
   // whole `PermissionRequirement` and keeps the pair. The screen stays
