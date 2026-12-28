@@ -144,11 +144,17 @@ export function SetThresholdsLink(): ReactNode {
   );
 }
 
-/** Money of one bucket: a line per currency, its weighted value under it when there is one. */
+/**
+ * Money of one bucket: a line per currency, its weighted value under it when there is one, and
+ * how many of its opportunities have no probability (FR-054) — also on a currency line with none
+ * weighted while another currency of the bucket is weighted. With nothing weighted at all, the
+ * figure's note says so instead.
+ */
 export function StallValues({ values }: { values: readonly OpportunityStallValue[] }): ReactNode {
   const t = useTranslation('crm');
   const count = useCountLabel();
   if (values.length === 0) return NO_VALUE;
+  const someWeighted = values.some((value) => value.weighted !== null);
   return (
     <ul className="space-y-1">
       {values.map((value) => (
@@ -159,7 +165,7 @@ export function StallValues({ values }: { values: readonly OpportunityStallValue
               {t('analytics.stall.weighted', { amount: moneyLabel(value.weighted, value.currency) })}
             </span>
           ) : null}
-          {value.weighted !== null && value.unweightedCount > 0 ? (
+          {someWeighted && value.unweightedCount > 0 ? (
             <span className="block text-xs text-muted-foreground">
               {t('analytics.stall.unweighted', { count: count(value.unweightedCount) })}
             </span>

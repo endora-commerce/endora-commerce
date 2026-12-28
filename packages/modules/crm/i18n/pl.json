@@ -937,7 +937,7 @@
   "opportunity.stalled.empty.noThresholdBody": "Ustaw go dla otwartego statusu w CRM → Konfiguracja → Statusy i przejścia.",
   "opportunity.stalled.empty.noThresholdAction": "Ustaw progi alertów",
   "analytics.status.col.threshold": "Próg alertu",
-  "analytics.status.col.overThreshold": "Ponad dzisiejszy próg",
+  "analytics.status.col.overThreshold": "Powyżej dzisiejszego progu",
   "analytics.status.thresholdNote": "Wejścia są porównywane z dzisiejszym progiem alertu statusu, także te sprzed jego ustawienia.",
   "analytics.stall.title": "Utknięte szanse sprzedażowe",
   "analytics.stall.dayNote": "Dzień to 24 godziny liczone od wejścia szansy w status.",

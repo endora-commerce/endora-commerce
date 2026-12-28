@@ -251,6 +251,30 @@ describe('the stall section of CRM analytics', () => {
       expect(within(now).queryByText(en('analytics.stall.noProbability'))).toBeNull();
     });
 
+    it('says how many have no probability on a currency line with none weighted, beside a weighted currency (FR-054)', async () => {
+      answers['stalled-now'] = () =>
+        Promise.resolve({
+          timeZone: 'UTC',
+          data: {
+            ...STALLED_NOW,
+            rows: [
+              {
+                ...STALLED_NOW.rows[0],
+                stalled: bucket(3, ['EUR', '500.00', '200.00'], ['PLN', '1000.00', null, 2]),
+              },
+            ],
+          },
+        });
+      open();
+      const now = card('analytics.stall.now.title');
+      const table = await within(now).findByRole('table', { name: en('analytics.stall.now.title') });
+      const cell = within(table).getByText(money('1000.00', 'PLN')).closest('li') as HTMLElement;
+      expect(cell).toHaveTextContent(en('analytics.stall.unweighted', { count: 2 }));
+      expect(cell).not.toHaveTextContent('≈');
+      const euro = within(table).getAllByText(money('500.00', 'EUR'))[0]?.closest('li') as HTMLElement;
+      expect(euro).toHaveTextContent(weighted('200.00', 'EUR'));
+    });
+
     it('says where to set a probability when no status has one', async () => {
       answers['stalled-now'] = () =>
         Promise.resolve({

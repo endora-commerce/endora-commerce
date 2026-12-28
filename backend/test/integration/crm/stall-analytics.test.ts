@@ -65,6 +65,10 @@ import {
  * | F7   | T5  | A   | 2025-12-15 09:00  | crossed  | qualified   | R2  | PLN | 400   | —    | open, a later stay               |
  * | F8   | T6  | A   | 2025-12-16 09:00  | crossed  | proposal    | R1  | PLN | 100   | 40   | closed, neither won nor lost     |
  * | F4   | T4  | B   | 2025-12-05 11:00  | crossed  | proposal    | R1  | PLN | 9000  | 40   | open, the same stay              |
+ * | F9   | T4  | B   | 2025-11-10 08:00  | baseline | new         | R1  | PLN | 9000  | —    | (an earlier stay)                |
+ *
+ * F9 is the earliest fact of all and lies in B, so the earliest fact a reader confined to A may
+ * see (F5) differs from the platform administrator's: it holds the scope of `firstRecordedAt`.
  *
  * `A*` — T2 was created in another Organization and merged into A, so it follows the survivor.
  * The open trend Opportunities sit in `negotiation`, which has no threshold, so none of them is
@@ -183,7 +187,7 @@ describe('crm — stall analytics (feature 224, PR 2)', () => {
     orgB = await seedCrmOrganization(h.em(), 'stall-analytics B');
     orgMerged = await seedCrmOrganization(h.em(), 'stall-analytics merged');
     manager = await seedCrmSalesRep(h.em(), [orgA], ['crm:read', 'crm:analytics']);
-    governorOfB = await seedCrmSalesRep(h.em(), [orgB], ['crm:read']);
+    governorOfB = await seedCrmSalesRep(h.em(), [orgB], ['crm:read', 'crm:analytics']);
     r1 = await seedCrmAdmin(h.em(), 'stall-r1', ['crm:read']);
     r2 = await seedCrmAdmin(h.em(), 'stall-r2', ['crm:read']);
     undo.push(manager.undo, governorOfB.undo, r1.undo, r2.undo);
@@ -295,6 +299,7 @@ describe('crm — stall analytics (feature 224, PR 2)', () => {
     await fact({ opportunity: 'T5', historyIndex: 1, recordedAt: '2025-12-15T09:00:00Z', ...crossed, statusCode: 'qualified', assignee: R2, currency: 'PLN', value: '400.00', probability: null });
     await fact({ opportunity: 'T6', historyIndex: 1, recordedAt: '2025-12-16T09:00:00Z', ...crossed, statusCode: 'proposal', assignee: R1, currency: 'PLN', value: '100.00', probability: 40 });
     await fact({ opportunity: 'T4', historyIndex: 1, recordedAt: '2025-12-05T11:00:00Z', ...crossed, statusCode: 'proposal', assignee: R1, currency: 'PLN', value: '9000.00', probability: 40 });
+    await fact({ opportunity: 'T4', historyIndex: 0, recordedAt: '2025-11-10T08:00:00Z', origin: 'baseline', statusCode: 'new', assignee: R1, currency: 'PLN', value: '9000.00', probability: null });
   });
 
   afterAll(async () => {
@@ -586,6 +591,41 @@ describe('crm — stall analytics (feature 224, PR 2)', () => {
       expect(after.totals.stillStalled.count).toBe(2);
       const byOrganization = await outcomes({ ...DECEMBER, groupBy: 'organization' }, CRM_ADMIN);
       expect(byOrganization.rows.map((row) => row.key.id).sort()).toEqual([orgA, orgB].sort());
+    });
+
+    it('the earliest recorded stall is the earliest the reader may see (FR-057)', async () => {
+      const january = { from: '2025-01-01', to: '2025-01-31' };
+      expect((await trend(january)).data.firstRecordedAt).toBe('2025-11-20T08:00:00.000Z');
+      expect((await trend(january, CRM_ADMIN)).data.firstRecordedAt).toBe('2025-11-10T08:00:00.000Z');
+      expect((await trend(january, governorOfB.cookies)).data.firstRecordedAt).toBe('2025-11-10T08:00:00.000Z');
+    });
+
+    it('an administrator confined to B gets figures over B only, nothing of A', async () => {
+      // The sales-representative role is the platform's one confinement of an administrator
+      // (`organizations`' `adminTenantScopePort`); this one reaches B, which they govern.
+      const now: OpportunityStalledNow = await stalledNow({ groupBy: 'organization' }, governorOfB.cookies);
+      expect(now.rows.map((row) => row.key.id)).toContain(orgB);
+      expect(now.rows.map((row) => row.key.id)).not.toContain(orgA);
+      expect(rowOf(now.rows, orgB)?.stalled.values).toContainEqual({
+        currency: 'PLN',
+        total: '50000.00',
+        weighted: '20000.00',
+        unweightedCount: 0,
+      });
+      const { data } = await trend(DECEMBER, governorOfB.cookies);
+      expect(data.rows.map((row) => [row.period, row.crossed.count, row.silent.count])).toEqual([['2025-12-05', 1, 0]]);
+      expect(data.rows[0]?.crossed.values).toEqual([{ currency: 'PLN', total: '9000.00', weighted: '3600.00', unweightedCount: 0 }]);
+      const after = await outcomes({ ...DECEMBER, groupBy: 'organization' }, governorOfB.cookies);
+      expect(after.rows.map((row) => row.key.id)).toEqual([orgB]);
+      expect(rowOf(after.rows, orgB)?.stillStalled.count).toBe(1);
+      for (const [figure, query] of [
+        ['stalled-now', { groupBy: 'organization' }],
+        ['stall-trend', DECEMBER],
+        ['stall-outcomes', { ...DECEMBER, groupBy: 'organization' }],
+      ] as const) {
+        const response = await getCrmAnalytics(h, figure, query, governorOfB.cookies);
+        expect(response.body, figure).not.toContain(orgA);
+      }
     });
 
     it('a confined manager gets nothing of B in any figure', async () => {

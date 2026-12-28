@@ -516,11 +516,17 @@ export class AnalyticsService {
     const where = this.#stallFilters(query, 'f');
     if (scope === null || where === null) return { timeZone, data: { bucket, firstRecordedAt: null, rows: [] } };
     const rows = await this.#rows<GroupedStallRow & { first_recorded_at: Date | string | null; period: string | null }>(
+      // The earliest fact in reach: walked in `recorded_at` order on its index, stopping at the
+      // first row the scope lets through rather than reading every fact.
       `with first_fact as (
-         select min(f."recorded_at") as first_recorded_at
-           from "crm_opportunity_stalls" f
-           join "crm_opportunities" o on o."id" = f."opportunity_id"
-          where true${scope.sql}
+         select (
+           select f."recorded_at"
+             from "crm_opportunity_stalls" f
+             join "crm_opportunities" o on o."id" = f."opportunity_id"
+            where true${scope.sql}
+            order by f."recorded_at"
+            limit 1
+         ) as first_recorded_at
        ), periods as (
          select to_char(date_trunc(?, f."recorded_at" at time zone ?), ?) as period,
                 f."currency" as currency,

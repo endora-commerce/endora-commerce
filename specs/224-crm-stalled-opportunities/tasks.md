@@ -19,7 +19,7 @@ first** (record the failing run in the commit message or PR description). Each P
 | PR | Tasks | Branch | Waits for |
 | --- | --- | --- | --- |
 | **PR 1** — threshold column, stall facts, job, alert, marks (#381) | T001 – T059 | `feat/crm-stalled-opportunities` | — (OQ-1 … OQ-13 ruled 2026-12-27) |
-| **PR 2** — analytics (#382, #381's analytics half) | T100 – T139 | `feat/crm-stalled-opportunities-analytics` off `origin/master` after PR 1 merges | PR 1 merged |
+| **PR 2** — analytics (#382, #381's analytics half) | T100 – T144 | `feat/crm-stalled-opportunities-analytics` off `origin/master` after PR 1 merges | PR 1 merged |
 
 ---
 
@@ -317,6 +317,20 @@ first** (record the failing run in the commit message or PR description). Each P
   shortened and re-worded texts; counts in the reader's language; short axis dates; threshold labels inside the
   chart's top end. US5 scenario 4 amended in `spec.md` (spec ruling).
 
+### Review findings (PR 2, 2026-12-28)
+
+- [x] T140 `firstRecordedAt` is held to the reader's scope by a fact in B older than anything in A (F9): the representative
+  confined to A gets A's earliest, the platform administrator and the one confined to B get F9's. Seen failing with the
+  scope removed from `first_fact`, then restored. `BT/integration/crm/stall-analytics.test.ts`.
+- [x] T141 T105's *confined administrator*: an administrator confined to B gets figures over B only. The platform confines
+  an administrator only through the sales-representative role (`organizations`' `adminTenantScopePort`; any other role
+  reaches every Organization), so the case is that role's second reader, not another kind of administrator.
+- [x] T142 `first_fact` reads the earliest fact in reach with `order by f."recorded_at" limit 1` on
+  `crm_opportunity_stalls_recorded_at_index` (PR 1's migration), instead of `min()` over every fact.
+- [x] T143 FR-054: a currency line with nothing weighted says how many have no probability when another currency of the
+  same cell is weighted. Seen failing first in `admin/test/modules/crm/stall-analytics.test.tsx`.
+- [x] T144 `analytics.status.col.overThreshold` (pl) reads *Powyżej dzisiejszego progu*; the admin-kit changeset says the
+  five new `ChartColors` fields are required of code that builds the object itself.
 ---
 
 ## Traceability
