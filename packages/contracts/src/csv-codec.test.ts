@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { delimiterOf, parseCsv, rowsToRecords, serializeCsv } from './csv-codec.js';
+import { csvDownload, delimiterOf, parseCsv, rowsToRecords, serializeCsv } from './csv-codec.js';
 
 /**
  * RFC 4180 round-trips that matter in practice: quoted fields with commas,
@@ -17,6 +17,14 @@ describe('CSV codec', () => {
       ['a', 'b', 'c'],
       ['1', '2', '3'],
     ]);
+  });
+
+  it('starts a file with one byte order mark, which an import reads past (issue #3046)', () => {
+    const csv = serializeCsv([['sku', 'name'], ['A-1', 'Żółta']]);
+    expect(csv).toBe('\uFEFFsku,name\nA-1,Żółta\n');
+    expect(csvDownload('sku,name\nA-1,Żółta\n')).toBe(csv);
+    expect(delimiterOf(csv)).toBe(',');
+    expect(rowsToRecords(parseCsv(csv))).toEqual([{ sku: 'A-1', name: 'Żółta' }]);
   });
 
   it('escapes commas, quotes, and newlines on serialise', () => {
