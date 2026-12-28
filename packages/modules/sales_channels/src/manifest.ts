@@ -1,6 +1,8 @@
 import {
   defineModuleManifest,
   defineModuleSettingsManifest,
+  SALES_CHANNEL_HOOKABLE_ACTIONS,
+  toHookableActionDeclaration,
 } from '@endora-commerce/contracts';
 
 /**
@@ -64,6 +66,8 @@ export const manifest = defineModuleManifest({
   // answers that the administrator may see the file. The edge adds no order —
   // `settings` already declares `assets_library` — and closes no cycle.
   dependencies: ['assets_library', 'dictionaries', 'settings'],
+  // Issue #3268 — `catalog` keeps the products' URL keys in line with the languages a channel offers.
+  hookableActions: Object.values(SALES_CHANNEL_HOOKABLE_ACTIONS).map(toHookableActionDeclaration),
   settings,
   // Feature 074 (Constitution XVII), test C2 — functional base, and named by
   // ruling 1. Channel scoping is structural: Principle XII is non-negotiable,
@@ -162,8 +166,8 @@ export const manifest = defineModuleManifest({
     // by the kernel's membership service; owned here by the domain noun (D-95.2).
     { code: 'CHANNEL_MEMBERSHIP_GOVERNED' },
     { code: 'DUPLICATE_SALES_CHANNEL_CODE' },
-    // A channel delete refused because the default is governed for products.
-    { code: 'ENTITY_WOULD_HAVE_ZERO_CHANNELS', tokens: ['default_channel_governed'] },
+    // A channel delete refused because the default is governed for products, or does not accept some.
+    { code: 'ENTITY_WOULD_HAVE_ZERO_CHANNELS', tokens: ['default_channel_governed', 'default_channel_refuses'] },
     { code: 'INACTIVE_SALES_CHANNEL' },
     { code: 'MISSING_SALES_CHANNEL_CONTEXT' },
     { code: 'SALES_CHANNEL_ATTRIBUTION_IMMUTABLE' },

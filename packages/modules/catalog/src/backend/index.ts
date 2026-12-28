@@ -10,6 +10,7 @@ import {
   SEARCH_INDEX_PRODUCTS_SYNCED_EVENT,
   createBuyerTaxRateReader,
   type ListingPriceOrderPort,
+  type ListingPriceRangePort,
   type ListingPricePort,
   type ListingPriceDetailPort,
   type WebhookEventRegistryPort,
@@ -17,8 +18,8 @@ import {
 import type { AuditReferenceRegistryPort } from '@endora-commerce/contracts';
 import type { AdminProductVisibilityPort, PermissionReadPort, ProductRuleGovernancePort, SeoSitemapSourceRegistry, UrlAddressSourceRegistryPort, UrlRedirectRuleReadPort } from '@endora-commerce/contracts';
 import type { RedirectShadowSource } from './services/category-redirect-shadows.js';
-import { createCatalogAdminProductVisibility, NO_PRODUCT_HIDDEN } from './services/admin-product-visibility.js';
-import { toScopeChannel } from '@endora-commerce/contracts';
+import { createCatalogAdminProductVisibility, hiddenProductIds, NO_PRODUCT_HIDDEN } from './services/admin-product-visibility.js';
+import { SALES_CHANNEL_HOOKABLE_ACTIONS, toScopeChannel } from '@endora-commerce/contracts';
 import type { GovernedChannelsSource } from './services/governed-pending.js';
 import type {
   AdminI18nTranslatePort,
@@ -80,7 +81,7 @@ import {
 import { effectiveState } from '@endora-commerce/platform/kernel';
 import { CATALOG_MERGE_PARTICIPATION_KEY, CatalogMergeParticipant } from './merge/organization-merge-participant.js';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
-import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
+import type { ChannelMembershipAdmissionRegistryPort, SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import type { SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
 import type { SchemaExtensionReads, SettingsReadPort } from '@endora-commerce/platform/kernel';
 import { createCategoryAdminSearchProvider, createProductAdminSearchProvider } from './admin-search-provider.js';
@@ -1355,7 +1356,7 @@ export function registerModule(ctx: ModuleContext): void {
             // same declared edge. Two `lazyPort` calls rather than one widened
             // type, because a captured gate keeps answering after its owner is
             // switched off and both of these are handed to a singleton.
-            lazyPort<ListingPriceOrderPort>(ctx, 'pricingService'),
+            lazyPort<ListingPriceOrderPort & ListingPriceRangePort>(ctx, 'pricingService'),
             ctx.log,
             cursorSeal,
           ),
@@ -1660,6 +1661,38 @@ export function registerModule(ctx: ModuleContext): void {
       }),
     );
     registry.register(createCategoryAdminSearchProvider({ search: (query) => service.searchCategories(query) }));
+  });
+
+  // Issue #3268 — a sales channel has one product per URL key, whoever joins it and whatever it offers.
+  const channelUrlKeys = () =>
+    new UrlKeyService(() => cradle().emFactory(), lazyPort<SalesChannelMembershipPort>(ctx, 'salesChannelMembershipPort'));
+  /**
+   * The products hidden from the acting administrator, left unnamed in a refusal; none for the system.
+   * Asked ahead of the locks: under them nothing may need a second connection.
+   */
+  const hiddenFrom = async (em: EntityManager, adminUserId: string | null) => {
+    const scope = adminUserId === null ? null : await adminProductVisibility.scopeFor(adminUserId);
+    return async (ids: readonly string[]) => (scope === null ? new Set<string>() : hiddenProductIds(em, adminProductVisibility, scope, ids));
+  };
+  ctx.commandHooks([
+    {
+      id: 'url-keys-follow-channel-languages',
+      on: SALES_CHANNEL_HOOKABLE_ACTIONS.update,
+      phase: 'beforeCommit',
+      handler: async ({ em, data, actor, run }) => channelUrlKeys().followChannelLanguages(em, run, data, await hiddenFrom(em, actor.actorAdminUserId)),
+    },
+  ]);
+  ctx.onBoot(() => {
+    // The kernel's membership mutator asks before it adds a product to a channel. A contribution
+    // hook: presence is asked per mutation.
+    const urlKeys = channelUrlKeys();
+    lazyPort<ChannelMembershipAdmissionRegistryPort>(ctx, 'salesChannelMembershipAdmissionChecks').register({
+      moduleId: 'catalog',
+      entityTypes: ['product'],
+      prepare: (em, { channelIds, entityIds }) => urlKeys.lockJoins(em, channelIds, entityIds),
+      refusals: async (em, { channelId, entityIds, actorAdminUserId, movedToDefault }) =>
+        urlKeys.joinRefusals(em, { channelId, productIds: entityIds, movedToDefault }, await hiddenFrom(em, actorAdminUserId)),
+    });
   });
 
   /**

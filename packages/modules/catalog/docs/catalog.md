@@ -100,9 +100,14 @@ shows when that option is the attribute's only selected value.
 - An attribute is left out when none of its options counts a product and none of them is selected.
   A number, price or date attribute (a `range`) is left out when no counted product holds a value
   for it. A value emptied for a channel or language counts as no value, in options and ranges alike.
-- The price range (`minPrice`, `maxPrice`) does not narrow the counts.
+- The price range (`minPrice`, `maxPrice`) narrows the counts as it narrows the listing, over the
+  caller's own prices. While those are not stored yet (right after the first visit to a new channel,
+  currency or buyer price book) the counts leave the range out. A page that hides prices refuses it
+  with `400 PRICE_ORDERING_UNAVAILABLE`, as the listing does.
 - A `filter[attr.<key>]` naming an attribute that is not filterable is refused with
   `400 FILTER_NOT_ALLOWED`, as the listing refuses it.
+- Counts that need more than 5 seconds in the database are refused with
+  [`503 CATALOG_LISTING_TIMED_OUT`](#listing-timed-out).
 - With none of these parameters, the counts cover every product the caller may see in the channel,
   as before.
 
@@ -156,7 +161,7 @@ answer is the listing's own, plus `pageInfo`:
 {
   "data": [ /* the page's products */ ],
   "pagination": { "cursor": "…", "hasMore": true, "limit": 24 },
-  "capabilities": { "priceOrdering": true, "priceDisplayMode": "net_only" },
+  "capabilities": { "priceOrdering": true, "priceDisplayMode": "net_only", "priceRangeBasis": "net" },
   "pageInfo": { "page": 3, "pageSize": 24 }
 }
 ```
@@ -165,9 +170,9 @@ answer is the listing's own, plus `pageInfo`:
   product, so a client can go on with cursor pages from there.
 - **Past the last page** the answer is `200` with no product, `hasMore: false` and no cursor.
 - `capabilities.priceDisplayMode` is how prices are shown to this caller (`net_only`, `both`, `gross_only`
-  or `none`), on every listing answer. `minPrice` and `maxPrice` always
-  compare net prices, so a page that shows gross ones labels its price range as net. The field is
-  absent when no price list module answers.
+  or `none`), on every listing answer. The field is absent when no price list module answers.
+- `capabilities.priceRangeBasis` says which prices `minPrice` and `maxPrice` compare, `net` or
+  `gross`, so a page can label its fields. See `priceBasis` below.
 - `pageInfo` holds no total. The number of pages comes from the [product count](#product-count).
 - **Refusals.** Each is `400 VALIDATION_FAILED`, with `details: [{ path, issue }]`:
 
@@ -180,7 +185,7 @@ answer is the listing's own, plus `pageInfo`:
 
 A page is read from PostgreSQL whatever `CATALOG_SEARCH_BACKEND` says, so the answer carries
 `x-search-backend: postgres`. Its statement runs under a 5-second time limit. A page that reaches it
-fails with the ordinary server error, as any failed listing read does. When the
+is refused with [`503 CATALOG_LISTING_TIMED_OUT`](#listing-timed-out). When the
 [product count](#product-count) for the caller is cached and page N starts at least one full page
 beyond it, the answer is the empty past-the-end answer, given without reading products. A page that
 starts nearer is read, so a listing that has just grown answers its new last page. When no count is
@@ -210,6 +215,38 @@ combinations with `productListPageRefusals` from `@endora-commerce/contracts`, u
 the request asked for before the cap of 200. It reads the cached count with
 `ProductCountCache.knownTotalItems`, which never computes one.
 
+### Text search in PostgreSQL {#text-search-in-postgresql}
+
+`GET /api/v1/catalog/products` with a `q` is answered by the search index. PostgreSQL answers it when
+the index cannot be reached, when the Search module is off, with `CATALOG_SEARCH_BACKEND=postgres`,
+and for a request the index cannot answer (`changedSince`, a price range or a price ordering).
+`GET /api/v1/external/catalog/products` always reads PostgreSQL.
+
+In the default ordering and by name, a listing with a `q` runs under the same 5-second statement time
+limit as a numbered page. One that reaches it is refused with
+[`503 CATALOG_LISTING_TIMED_OUT`](#listing-timed-out).
+
+**For engineers.** Inside a category, `gatheredProductsSql`
+(`src/backend/services/gathered-products.sql.ts`) finds the category's products, then the ones the
+filters match, and only then is the channel joined. PostgreSQL cannot estimate how many products a
+text matches, and in one statement it chose to compare every match with every product of the channel.
+The [facet counts](#facet-counts) of a text search and a listing by name are read the same way, without
+a category over the channel's products. A listing in the default order without a category reads the
+products newest first instead, and stops when the page is full.
+
+### A listing that takes too long {#listing-timed-out}
+
+A numbered page, a listing with a `q` in the default ordering or by name, and the
+[facet counts](#facet-counts) each have 5 seconds in the database. One that needs longer answers `503 CATALOG_LISTING_TIMED_OUT` with `Retry-After: 10` and
+`Cache-Control: private, no-store`, and with no `data` and no `pagination`: the list has not ended,
+and the same request with the same `cursor` may be sent again after the pause.
+
+The reference storefront does not send the request again by itself. For the products it shows "We
+could not load this page" with a "Try again" button, not an empty listing. Without the counts it shows
+the products and, in the filter panel, "The filters could not be loaded. Try again in a moment."; the
+filters already chosen stay in force and can be cleared. It does the same when the counts fail for
+another server error or take longer than 10 seconds.
+
 ### Product count {#product-count}
 
 A storefront that numbers its listing pages needs to know how many pages there are.
@@ -220,8 +257,10 @@ storefront can link the last page. It is a read of its own, so a listing page ne
 | --- | --- |
 | `filter[category]=<slug>` | The category and its active subcategories, as far as the Sales Channel shows them. A slug that names no active category the channel shows counts `0` |
 | `filter[attr.<key>]=<value>`, repeatable | The selected values, with the listing's meaning: values of one attribute are alternatives, different attributes must all match |
+| `minPrice`, `maxPrice`, `priceBasis` | The products whose price for the caller lies in the range, as the listing filters by them |
 
-Every other parameter is ignored. A `filter[attr.<key>]` naming an attribute that is not filterable
+Every other parameter is ignored. A page that hides prices refuses a price range with
+`400 PRICE_ORDERING_UNAVAILABLE`. A `filter[attr.<key>]` naming an attribute that is not filterable
 is refused with `400 FILTER_NOT_ALLOWED`, as the listing refuses it. The answer is
 `{ "totalItems": 240 }`:
 
@@ -238,6 +277,9 @@ is refused with `400 FILTER_NOT_ALLOWED`, as the listing refuses it. The answer 
   limit. When it reaches the limit the answer is `{ "totalItems": null }`, and that outcome is kept
   for one minute, so the listing is not counted again for every request. A storefront then shows
   previous and next links without page numbers.
+- **With a price range it is counted for each request**, over the caller's own prices, and not kept.
+  A price change reaches it within a minute or so. It is `null` while the caller's prices are not
+  stored yet.
 - **It is always read from PostgreSQL**, whatever `CATALOG_SEARCH_BACKEND` says.
 
 Like every public read, it is under the platform's global rate limiter (`BACKEND_RATE_LIMIT_MAX`).
@@ -247,7 +289,9 @@ not finish.
 **For engineers.** The route reads its parameters with `parseListingFilterQuery`, as the listing
 and the facet counts do. `CatalogQueryService.prepareProductCount` builds the count. It is
 `count(*)` over the listing's own narrowing, with the availability condition in its joined form
-(`product-availability.sql.ts`), because it reads every matching row. `ProductCountCache`
+(`product-availability.sql.ts`), because it reads every matching row. With an attribute
+filter the products are narrowed first, in a part of the statement of its own, because Postgres
+otherwise chooses a join that takes seconds in a large catalogue. `ProductCountCache`
 (`src/backend/services/product-count-cache.ts`) keeps it in Redis under
 `b2b:catalog:product-count:v1:<sha-256>`. The hash is taken over the channel, the language, the
 audience, the sorted category ids and the sorted attribute filters. Concurrent requests for a
@@ -374,12 +418,35 @@ buyer pays is chosen.
   ones. A price ordering is always answered from PostgreSQL, never from the search index. Paging
   through a price ordering with the cursor meets every product once, provided its price does not
   change meanwhile; a product repriced during the walk may be met twice or not at all, as with any
-  cursor over a live price. A page may be short, or even empty, and still have more after it
-  (`hasMore: true`) when most of the rows it read are hidden from the viewer; follow its cursor.
+  cursor over a live price. A page of a price ordering may be short, or even empty, and still have
+  more after it (`hasMore: true`) when most of the rows it read are hidden from the viewer; follow
+  its cursor. A price range in another order reads only the matching products, so its pages are full
+  until the list ends, and a range that nothing matches says so on the first request. A product
+  whose price has just left the range is dropped from its page. Stored prices are renewed within a
+  minute or so of a change; until then a product whose price has just moved into the range can be
+  missing, and the product count can differ from the list. When many prices have just moved out of the
+  range, or while the viewer's prices are not stored yet, a page can be short or empty and still have
+  more after it; follow its cursor.
   The cursor of a price ordering or a price range is sealed: it cannot be read or altered, because
   the position it continues from can be a product the viewer may not see. A cursor that does not
   open — altered, issued by a release before the seal, or before the instance's session key was
   changed — starts the listing again at its first page.
+- **The basis of a price sort** — with `priceBasis=displayed`, `sort=price` and `sort=-price` order by
+  the gross price on a page that shows gross prices only (`gross_only`), at each product's own VAT
+  rate. Without it, with `net`, and on a page that shows net prices or both, they order by the net
+  price. The order compares the exact gross before it is rounded, so two cards that show the same
+  price can have different places. After an upgrade from a release before this one, the order stays by
+  net prices until the price worker has rebuilt the stored prices, which it does by itself. The
+  storefront sends `displayed`.
+- **The basis of a price range** — `priceBasis` says which prices
+  `minPrice` and `maxPrice` compare, on the listing, the product count and the facet counts. Without
+  it, and with `net`, they compare net prices. With `displayed` they compare the prices the caller is
+  shown: gross on a page that shows gross prices only (`gross_only`), at each product's own VAT rate
+  and rounded as its card rounds, and net on a page that shows net prices or both. Where the VAT rates
+  cannot be read the cards show net prices, and the range compares them. The basis is the page's: a
+  product with a display mode of its own is compared like the rest. Another value is refused with
+  `400 VALIDATION_FAILED`. The storefront sends `displayed`, and heads the filter *Gross price* or
+  *Net price* wherever its cards show a gross price.
 - **Paging and creation time** — the default ordering, and the order of the unpriced products that
   follow a price ordering, is the product's creation time, newest first. It is stored to the
   millisecond: a value written by SQL, such as an import's or a bulk insert's `now()`, is rounded
@@ -943,8 +1010,9 @@ The outbox row carries `productId` and `changedFields` only, never a value. A
 product belongs to no Organization, so its handler runs in system scope.
 
 - **A `product.update` that changes nothing** still commits the product's
-  editor version, so its hooks run once with `changedFields: []`, and an
-  `afterCommit` handler gets a row with `changedFields: []`. The two scoped
+  editor version, so its `beforeCommit` hooks run once with
+  `changedFields: []`. An `afterCommit` handler is told only when such a hook
+  noted a write of its own. The two scoped
   writes roll a write that changes nothing back, and their hooks do not run.
 - **A bulk edit is not hookable.** Each product a bulk edit writes, on the
   inline and the queued path, runs as `product.bulk_update.item` (a restore from
@@ -1352,6 +1420,18 @@ answer the live product or variant when there is one, and otherwise the most
 recently deleted one holding that SKU — at most one per SKU. Pass
 `{ liveOnly: true }` to `findBySku` and `findBySkus` to ignore deleted
 products altogether.
+
+These lookups compare a SKU exactly: a SKU is unique with its letter case, so
+`DEMO-X` and `demo-x` can both be live, and every caller that passes no option
+gets the exact answer. `findBySkus` and `findVariantsBySkus` also take
+`{ matchCase: 'insensitive' }`, which answers every live product or variant
+whose SKU equals a requested one ignoring letter case, each with its stored
+SKU, and not only one per SKU, so the caller can tell one match from several.
+`liveOnly` is implied; `activeOnly` and `include` apply as without it. Each
+row then carries `matchedSkus`: the requested SKUs it matched, as Postgres
+`lower()` compares them. Group by that, never by JavaScript's `toLowerCase()`,
+which lowers some characters (such as `İ`) differently. The quick-order import
+uses it for the SKUs it found no live exact match for.
 
 ### Attribute Set swap
 

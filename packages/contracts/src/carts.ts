@@ -241,8 +241,8 @@ export type CartVatRow = z.infer<typeof cartVatRowSchema>;
  * 2026-10-24): per rate, on the sum of the line nets at that rate, rounded
  * half-up once; gross = net + VAT. The same computation the order makes at
  * placement, for the same lines and rates, so the cart's gross is the order's
- * before the checkout's delivery and payment charges, which the order adds
- * untaxed. A client renders these figures and does not compute VAT itself.
+ * before the checkout's delivery and payment charges. The rows are the goods'
+ * before the discount. A client renders these figures and does not compute VAT itself.
  */
 export const cartVatSchema = z.object({
   currency: z.string().length(3),
@@ -250,12 +250,18 @@ export const cartVatSchema = z.object({
   rows: z.array(cartVatRowSchema),
   /** The sum of the rows' VAT. */
   vatTotal: z.number().finite(),
-  /** `subtotal + vatTotal`. */
+  /**
+   * What the goods come to before the discount, `subtotal + vatTotal`; with a
+   * discount it can be a grosz off, so that less `discount` it is `grandTotalGross`.
+   */
   subtotalGross: z.number().finite(),
   /**
-   * `subtotalGross − discount`, never below zero: the discount comes off the
-   * gross, untaxed, as it does on the order.
+   * What the discount takes off `subtotal` (issue #926): it is a gross amount
+   * whose net lowers the goods' net, and so their VAT, line by line, by the
+   * rule the order is placed under. Optional so that an older reply still parses.
    */
+  discountNet: z.number().finite().nonnegative().optional(),
+  /** What the buyer pays for the goods after the discount: `subtotalGross` less `discount`. */
   grandTotalGross: z.number().finite(),
 });
 export type CartVat = z.infer<typeof cartVatSchema>;
@@ -397,14 +403,10 @@ export const cartFullPayloadSchema = z.object({
   /** Feature 045 — per-promotion breakdown of the cart discount. */
   appliedPromotions: z.array(cartAppliedPromotionSchema).default([]),
   /**
-   * `subtotal − discount`, never below zero — a **net** figure. `discount` is
-   * a gross reduction (issues #1350, #1396), taken off here untaxed, as the
-   * order and the invoice book it until #926: one 0 % discount line (vector
-   * DC1). It equals the net of the order's goods lines plus its discount line,
-   * except where the discount exceeds the net subtotal — a fixed amount is
-   * capped at the gross — where it reads 0. What the buyer pays is
-   * `vat.grandTotalGross`. #926 makes it the true net after the per-rate
-   * reduction; its name and meaning (the net after discount) stay.
+   * The goods' net after the discount, `subtotal − vat.discountNet`. `discount`
+   * is a gross reduction (issues #1350, #1396) whose net comes off the lines it
+   * applies to (issue #926), as on the order and the invoice. What the buyer
+   * pays is `vat.grandTotalGross`.
    */
   grandTotal: moneySchema,
   primaryCta: cartPrimaryCtaSchema,
@@ -1180,6 +1182,21 @@ export type CartBatchLineOutcome =
  * (`addItems` with `workingBasket`) and leaves the active one alone; one that
  * means to re-seed the active basket calls `replaceItemsForCustomer`, which
  * keeps it active.
+ *
+ * **Who may call it** (issue #2389). The port refuses no caller: it cannot
+ * tell whether an administrator's lines were checked, so the caller is the gate.
+ *
+ * | The caller acts for | What it owes before it writes lines |
+ * | --- | --- |
+ * | a customer, or an administrator impersonating one | nothing: a buyer's lines are not narrowed by an administrator's category |
+ * | an API key, a worker or another system context | nothing: the system scope |
+ * | an administrator without an impersonation | the line check, `AdminProductVisibilityPort.assertLinesInCategory`, with that administrator's scope |
+ *
+ * One exception: the lines of an approved quote (`sourceQuoteRequestId`) were
+ * checked when they were added to the quote and are not checked again. The
+ * callers in this repository, and who checks each, are listed in
+ * `backend/test/unit/orders/placement-port-callers.test.ts`, which fails on a
+ * caller it does not know.
  */
 export interface CartWritePort {
   getOrCreateForCustomer(ctx: CartCustomerContext): Promise<CartRecord>;
@@ -1218,7 +1235,10 @@ export interface CartWritePort {
    * `below_minimum` outcome. `'throw'` — any such line refuses the whole batch
    * after step (2) and before anything is written: `422
    * PRODUCT_BELOW_MINIMUM_QUANTITY` / `PACKAGING_UNIT_BELOW_MINIMUM_QUANTITY`,
-   * every offending line in `details.lines` keyed by its `index`.
+   * every offending line in `details.lines` keyed by its `index`. When an order
+   * closes the active cart while the batch is written, the lines not yet written
+   * are judged again with the buyer's next cart; once a line was written, one
+   * below a minimum there is a `below_minimum` outcome with `'throw'` too.
    *
    * `workingBasket` (a customer actor only; issue #169) — the batch is written
    * into a fresh **working** basket of the customer's on the actor's channel,

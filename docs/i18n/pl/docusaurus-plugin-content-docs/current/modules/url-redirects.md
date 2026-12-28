@@ -146,6 +146,15 @@ Reguła ze wzorcem, której cel prowadzi z powrotem do niej samej — `/shop/*` 
 każda inna reguła, do której może prowadzić jej cel, daje ostrzeżenie `PATTERN_TARGET_MAY_CHAIN`,
 bo rzeczywiste adresy są znane dopiero przy odwiedzinach.
 
+Pętla może też powstać bez zapisu, na przykład gdy produkt przejdzie pod inny adres. Następna
+kompilacja pomija wtedy jedną regułę pętli, a pozostałe działają dalej. Wybiera ją w tej kolejności:
+reguła pod adresem działającej strony, żeby strona pokazała się każdemu, kto może ją zobaczyć; reguła
+dotycząca tylko zalogowanych kupujących; reguła automatyczna przed regułą zapisaną przez operatora; pojedynczy adres przed wzorcem, a
+wzorzec przed prefiksem; reguła zmieniona najpóźniej. Lista reguł oznacza ją jako *Pominięte: pętla* i
+wymienia do pięciu przekierowań, z którymi tworzy pętlę; tak samo zakładka **Stan w kanałach**. Zmień
+lub usuń jedno z nich. Gdy w pętli nie ma działającej strony, pozostałe przekierowania kończą się
+stroną „nie znaleziono”.
+
 Reguła `always`, której źródłem jest działająca strona, ukryłaby tę stronę, więc jest odrzucana z
 kodem `URL_REDIRECT_SHADOWS_LIVE_PAGE`, dopóki zapis nie potwierdzi jej przez `confirmShadowing`.
 Reguła `if_not_found` nad działającą stroną zostaje zapisana z ostrzeżeniem
@@ -293,6 +302,11 @@ więc zapisana, zmieniona albo usunięta reguła zaczyna albo przestaje działa�
 skompilowaniu mapy przekierowań kanału. Reguła odpowiada, zanim sklep zrobi z adresem cokolwiek
 innego — przekierowanie językowe, stronę logowania zamkniętego sklepu, własne przekierowania bloga
 — więc stary adres prowadzi do celu jednym przekierowaniem.
+
+Tak samo kompilowana jest zmiana celu, jeśli może przenieść jego adres albo zmienić to, kto go
+widzi: zmiana klucza URL, statusu, kanałów sprzedaży lub grupy odbiorców. Zmiana tekstów, zdjęć,
+stanu magazynowego ani cen produktu niczego nie kompiluje. Początek lub koniec okresu publikacji
+produktu, który nadchodzi sam, jest zauważany w ciągu około pięciu minut.
 
 - **Przekierowania.** Reguła `301`, `302`, `307` albo `308` odpowiada tym statusem i celem jako
   `Location`. Odpowiedź stałą pamięć podręczna może przechowywać przez godzinę, osobno dla każdego
@@ -491,8 +505,8 @@ teraz inne przekierowanie zapisane innymi wielkimi literami w kanale, który nie
 liter. Import można cofnąć raz. Cofanie nie
 sprawdza ani pętli, ani limitów kanału: przywrócona reguła może zamknąć pętlę z przekierowaniem
 zapisanym po imporcie — import zmienił `/a` → `/b` na `/a` → `/c`, późniejszy zapis dodał
-`/b` → `/a`, a cofnięcie przywraca `/a` → `/b` — i wtedy następna kompilacja pomija wszystkie reguły
-tej pętli i wymienia je jako ostrzeżenia w zakładce **Stan w kanałach**. Przywrócone reguły mogą też
+`/b` → `/a`, a cofnięcie przywraca `/a` → `/b` — i wtedy następna kompilacja pomija jedną regułę
+tej pętli (zobacz *Łańcuchy, pętle i działające strony*). Przywrócone reguły mogą też
 przekroczyć limit kanału, jeśli w międzyczasie go zapełniono; wszystkie reguły nadal działają, a
 nowe przekierowanie w tym kanale jest odrzucane, dopóki odpowiednio wielu się nie usunie.
 
@@ -633,7 +647,7 @@ wartościami reguły przed i po.
 | `POST /rules/validate` | `url_redirects:read` | Każda odmowa i każde ostrzeżenie, które napotkałby zapis, oraz znormalizowane źródło; niczego nie zapisuje |
 | `POST /rules/check-url` | `url_redirects:read` | Która reguła odpowiada na adres w kanale, co robi i czy adres jest działającą stroną |
 | `GET /target-entity-types` | `url_redirects:read` | Typy encji, które może wskazywać cel reguły: zarejestrowane przez włączone moduły |
-| `GET /channels` | `url_redirects:read` | Ostatnia kompilacja każdego kanału: rewizja, czas, liczby, wykorzystanie limitów i ostrzeżenia, z których każde wskazuje regułę jej źródłem i językiem |
+| `GET /channels` | `url_redirects:read` | Ostatnia kompilacja każdego kanału: rewizja, czas, liczby, wykorzystanie limitów, od kiedy kompilacja się nie udaje (`failedSince`, `null`, gdy kolejna się powiedzie) i ostrzeżenia, z których każde wskazuje regułę jej źródłem i językiem |
 | `GET /imports` | `url_redirects:read` | Zastosowane importy, od najnowszego: nazwa pliku, czas, liczby i to, czy każdy można jeszcze cofnąć |
 | `POST /imports/:id/revert` | `url_redirects:write` | Cofnięcie importu: `{ reverted, conflicts: [{ ruleId, sourceDisplay, reason }] }` |
 | `GET /operations` | `url_redirects:read` | Zbiorcze usunięcia, które można jeszcze cofnąć, od najnowszego: czas, administrator (`requestedByAdminUserId` i `requestedByName`), liczba, `undoStatus`, konflikty ostatniego cofnięcia i `expiresAt`; 50 na stronę, najwyżej 200, z `cursor` |
@@ -749,7 +763,10 @@ przekierowań*.
   względem limitów kanału, oznaczoną *Blisko limitu* od 90 %, oraz ostrzeżenia, każde z
   odnośnikiem do swojej reguły, opisanym jej starym adresem i językiem. Ostrzeżenie dotyczące całego
   kanału albo reguły usuniętej od tamtej pory nie ma odnośnika. Ostrzeżenia ponad wymienione
-  prowadzą do listy reguł tego kanału.
+  prowadzą do listy reguł tego kanału. Kanał, którego kompilacja się nie udaje, podaje, od
+  kiedy. Przekierowania zastosowane wcześniej działają dalej, a próba jest powtarzana co
+  15 minut i po każdej zmianie. Komunikat, który nie znika przez godzinę, przekaż osobie, która
+  zajmuje się platformą; przyczyna jest w logu backendu.
 - **Tester** sprawdza listę starych adresów względem reguł albo względem sklepu i pokazuje, gdzie
   kończy się każdy z nich — zob. *Tester przekierowań*.
 - **Importy** wymieniają zastosowane pliki, od najnowszego, z ich liczbami, i cofają wybrany po

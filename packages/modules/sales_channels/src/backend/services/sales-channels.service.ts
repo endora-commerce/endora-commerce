@@ -181,7 +181,7 @@ export class SalesChannelsService {
      * system default: a default whose product membership a governor decides (the website rule) is
      * no fallback. Absent — a composition with no governors — nothing is governed.
      */
-    private readonly membership?: Pick<SalesChannelMembershipPort, 'isGoverned'>,
+    private readonly membership?: Pick<SalesChannelMembershipPort, 'isGoverned' | 'admissionRefusals'>,
   ) {}
 
   /**

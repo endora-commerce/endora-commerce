@@ -16,6 +16,7 @@ import {
   type CartItem,
   type CartSummary,
 } from '../../../lib/api/cart';
+import { withReadTimeout } from '../../../lib/api/read-timeout';
 import { listShoppingLists } from '../../../lib/api/shopping-lists';
 import { getServerContext } from '../../../lib/server-context';
 import {
@@ -126,8 +127,9 @@ export default async function CartPage({
   const jar = await readJar();
 
   // Activity bookkeeping — reactivates an abandoned cart. Never blocks
-  // the render (the backend route is a 200/no-op when no cart exists).
-  await touchCart(jar).catch(() => undefined);
+  // the render (the backend route is a 200/no-op when no cart exists). A write
+  // the buyer is told nothing about, so the page may stop waiting for it.
+  await withReadTimeout('/api/v1/cart/touch', () => touchCart(jar)).catch(() => undefined);
 
   const result = await getCart(jar);
   if (result === CART_UNAVAILABLE) {
@@ -825,8 +827,12 @@ function STRINGS(locale: string): {
     },
     totals: {
       subtotalLabel: (n: number) => t.plural('commerce.cart.totals.subtotal', n),
-      discountLabel: (code: string | null) =>
-        code ? format(t('commerce.common.discountWithCode'), { code }) : t('commerce.common.discount'),
+      discountLabel: (code: string | null, gross?: string) => {
+        if (!code) return t('commerce.common.discount');
+        return gross
+          ? format(t('commerce.common.discountWithCodeGross'), { code, amount: gross })
+          : format(t('commerce.common.discountWithCode'), { code });
+      },
       grandTotalLabel: t('commerce.common.total'),
       deliveryLabel: t('commerce.cart.totals.delivery'),
       deliveryValue: t('commerce.cart.totals.deliveryValue'),

@@ -36,6 +36,7 @@ import { tapStatements } from '../../helpers/statement-tap.js';
  *   - first page of 50, ascending and descending, for a guest, a group-only
  *     buyer and a buyer of each organization-book kind — asserted ≤ 150 ms p95;
  *   - a price-range page for the same buyers — asserted ≤ 150 ms p95;
+ *   - the three pages again in gross order at two VAT rates (issue #3438) — asserted ≤ 150 ms p95;
  *   - a profile-miss page (a category-restricted request on a stale surface) —
  *     recorded, not asserted;
  *   - a single-book change until the sort shows it (mark stale, worker rebuild,
@@ -208,7 +209,7 @@ describe.skipIf(!shouldRun)('price surface — SC-005', () => {
     );
     await sql(
       `insert into "products" ("id", "sku", "slug", "type", "status", "name", "description", "visibility", "attribute_values", "created_at", "updated_at")
-       select gen_random_uuid(), 'SURF-' || ? || '-' || g, 'surf-' || ? || '-' || g, 'simple', 'active',
+       select gen_random_uuid(), 'SURF-' || ? || '-' || g, 'surf-' || ? || '-' || g, case when g % 20 = 0 then 'virtual' else 'simple' end, 'active',
               'x', 'x', 'public',
               jsonb_build_object('color', case when g % 2 = 0 then 'red' else 'blue' end), now(), now()
          from generate_series(1, ?) g`,
@@ -348,11 +349,16 @@ describe.skipIf(!shouldRun)('price surface — SC-005', () => {
 
   it('first page and range page p95 ≤ 150 ms, every buyer kind', async () => {
     const misses: string[] = [];
+    // Issue #3438 — the same pages ordered by gross, one product in twenty at another rate.
+    const gross = { rates: { simple: 0.23, configurable: 0.23, grouped: 0.23, bundle: 0.23, virtual: 0.05 } };
     for (const buyer of Object.keys(buyers)) {
       for (const [label, run] of [
         ['asc', () => order(buyer, 'asc')],
         ['desc', () => order(buyer, 'desc')],
         ['range', () => order(buyer, 'asc', { amountRange: { min: '100', max: '400' } })],
+        ['gross asc', () => order(buyer, 'asc', { gross })],
+        ['gross desc', () => order(buyer, 'desc', { gross })],
+        ['gross range', () => order(buyer, 'asc', { gross: { ...gross, range: { min: '100', max: '400' } } })],
       ] as const) {
         const warmStart = performance.now();
         for (let i = 0; i < 5; i += 1) await run();

@@ -34,6 +34,7 @@ function rule(id: string, source: string): CompilerRule {
     enabled: true,
     origin: 'manual',
     createdAt: new Date(Date.UTC(2026, 0, 1)),
+    updatedAt: new Date(Date.UTC(2026, 0, 1)),
   };
 }
 

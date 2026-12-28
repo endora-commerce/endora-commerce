@@ -41,6 +41,7 @@ export const core = defineMessages({
     'catalog.sort.priceDesc': 'Price: highest first',
     'catalog.price.heading': 'Price',
     'catalog.price.headingNet': 'Net price',
+    'catalog.price.headingGross': 'Gross price',
     'catalog.price.min': 'From',
     'catalog.price.max': 'To',
     'catalog.price.apply': 'Apply price range',
@@ -119,6 +120,11 @@ export const core = defineMessages({
       'Only the first {max} rows of the file were read. Rows left out: {count}. Split the file and import the rest separately.',
     'quickOrder.preview.overBuildLimit':
       'This list has {count} lines that can be added. Up to {max} can be added to the cart or sent as a quote request at once. Remove lines, or split the file, to continue.',
+    // Issue #943 — past the build limit, a member who may build a cart adds the list in steps.
+    'quickOrder.preview.overBuildLimitSteps': 'This list has {count} lines that can be added. Add them to the cart {max} at a time.',
+    'quickOrder.preview.overBuildLimitQuote': 'A quote request takes up to {max} lines: remove lines, or split the file, to send one.',
+    'quickOrder.preview.addNextStep': 'Add the next {count} to cart',
+    'quickOrder.preview.addingStep': 'Adding…',
     'quickOrder.preview.merged': '{count} duplicate row(s) merged (quantities summed).',
     'quickOrder.preview.recognisedRows': '{count} row(s) recognised — choose how to proceed.',
     'quickOrder.preview.update': 'Update',
@@ -137,6 +143,8 @@ export const core = defineMessages({
     'quickOrder.problem.preview_full': 'The list is full, so no more lines fit here. Build what you have, then add the rest.',
     'quickOrder.problem.import_failed': 'Import failed.',
     'quickOrder.problem.build_failed': 'Could not build the cart or quote request.',
+    'quickOrder.problem.build_unknown':
+      'No answer came back about these lines. They may already be in your cart: check it before you add them again.',
     'shoppingList.qty.invalid': 'Enter a whole number from 1 to 9999.',
     'order.minimum.below.pieces': 'Below the minimum ({count} pcs)',
     'order.minimum.below.units': 'Below the minimum ({units} × {unit})',
@@ -189,6 +197,8 @@ export const core = defineMessages({
     'quickOrder.reason.sku_missing': 'SKU missing',
     'quickOrder.reason.quantity_invalid': 'Invalid quantity',
     'quickOrder.reason.product_not_found': 'Product not found',
+    'quickOrder.reason.ambiguousLetterCase':
+      'More than one product has this SKU in a different letter case. Enter the SKU exactly as it is written.',
     'quickOrder.reason.product_archived': 'Product archived',
     'quickOrder.reason.malformed_row': 'Malformed row',
     'quickOrder.reason.variant_not_resolved': 'Variant not recognised',
@@ -203,6 +213,14 @@ export const core = defineMessages({
     // Feature 194 — a line the cart refused with a code the storefront has no sentence for.
     'quickOrder.build.refused': 'Could not be added to the cart',
     'quickOrder.build.openCart': 'Open cart',
+    // Issue #943 — after one step of a cart build: what is still to add, or that the rest was lost.
+    'quickOrder.build.remaining': 'Lines still in the list: {count}.',
+    'quickOrder.build.remainingLost': 'The rest of the list could not be kept. Import the lines not yet added again.',
+    // Issue #943 — the cart holds at most 200 different products (`CART_MAX_LINES` in `carts`); the
+    // lines it refused for that wait in the list, which the backend keeps for an hour after its last write.
+    'quickOrder.build.cartFull':
+      'Your cart holds at most 200 different products. Place the order or request a quote, then add the next ones.',
+    'quickOrder.build.keptFor': 'The list is kept here for {minutes} minutes after its last change.',
     'shoppingList.skip.heading': 'Not added to the cart',
     'shoppingList.skip.rfqHeading': 'Not added to the quote request',
     'shoppingList.skip.product_archived': 'Product archived',
@@ -275,6 +293,8 @@ export const core = defineMessages({
       'Something went wrong while placing your order. Your cart has been kept, so you can try again.',
     'checkout.failure.cartKept':
       'Your cart is unchanged — nothing was charged and no order was created.',
+    'checkout.failure.alreadyOrderedTitle': 'Your order is already placed',
+    'checkout.failure.viewOrders': 'View your orders',
     'checkout.failure.tryAgain': 'Try again',
     'checkout.failure.backToCart': 'Back to cart',
     // Issue #287 — the failure page's second reader: a buyer whose order exists
@@ -376,9 +396,6 @@ export const core = defineMessages({
     'checkout.payer.billingHint': "The invoice is issued to the payer, with the payer's company details.",
     'checkout.payer.billingAddress': "Payer's billing address",
     'checkout.payer.totalsTitle': 'Totals billed to the payer',
-    'checkout.payer.net': 'Net',
-    'checkout.payer.delivery': 'Delivery and payment charges',
-    'checkout.payer.vat': 'VAT',
     'checkout.payer.gross': 'Total to pay',
     'checkout.payer.totalsUnavailable': 'The totals for this payer could not be computed. You can still place the order: the amounts are checked again when you do.',
     'checkout.payer.creditInsufficient': "The payer's available credit does not cover this order. Choose a different payment method or payer, or reduce the order.",
@@ -663,6 +680,7 @@ export const core = defineMessages({
     'catalog.sort.priceDesc': 'Cena: od najwyższej',
     'catalog.price.heading': 'Cena',
     'catalog.price.headingNet': 'Cena netto',
+    'catalog.price.headingGross': 'Cena brutto',
     'catalog.price.min': 'Od',
     'catalog.price.max': 'Do',
     'catalog.price.apply': 'Zastosuj zakres cen',
@@ -739,6 +757,11 @@ export const core = defineMessages({
       'Wczytano tylko pierwsze {max} wierszy pliku. Pominięte wiersze: {count}. Podziel plik i zaimportuj resztę osobno.',
     'quickOrder.preview.overBuildLimit':
       'Ta lista zawiera pozycje do dodania: {count}. Do koszyka lub do zapytania ofertowego można dodać jednorazowo najwyżej {max}. Usuń część pozycji albo podziel plik, aby kontynuować.',
+    'quickOrder.preview.overBuildLimitSteps': 'Ta lista zawiera pozycje do dodania: {count}. Dodawaj je do koszyka partiami po {max}.',
+    'quickOrder.preview.overBuildLimitQuote':
+      'Zapytanie ofertowe może zawierać najwyżej {max} pozycji: usuń część pozycji albo podziel plik, aby je wysłać.',
+    'quickOrder.preview.addNextStep': 'Dodaj kolejne pozycje do koszyka ({count})',
+    'quickOrder.preview.addingStep': 'Dodawanie…',
     'quickOrder.preview.merged': 'Scalone powtórzone wiersze: {count} (ilości zsumowano).',
     'quickOrder.preview.recognisedRows': 'Rozpoznane wiersze: {count} — wybierz, co dalej.',
     'quickOrder.preview.update': 'Zmień',
@@ -758,6 +781,8 @@ export const core = defineMessages({
       'Lista jest pełna i nie zmieści więcej pozycji. Utwórz koszyk lub zapytanie z tego, co już jest, a potem dodaj resztę.',
     'quickOrder.problem.import_failed': 'Import nie powiódł się.',
     'quickOrder.problem.build_failed': 'Nie udało się utworzyć koszyka ani zapytania ofertowego.',
+    'quickOrder.problem.build_unknown':
+      'Nie dotarła odpowiedź w sprawie tych pozycji. Mogą już być w koszyku: sprawdź go, zanim dodasz je ponownie.',
     'shoppingList.qty.invalid': 'Wpisz liczbę całkowitą od 1 do 9999.',
     'order.minimum.below.pieces': 'Poniżej minimum ({count} szt.)',
     'order.minimum.below.units': 'Poniżej minimum ({units} × {unit})',
@@ -809,6 +834,8 @@ export const core = defineMessages({
     'quickOrder.reason.sku_missing': 'Brak SKU',
     'quickOrder.reason.quantity_invalid': 'Nieprawidłowa ilość',
     'quickOrder.reason.product_not_found': 'Nie znaleziono produktu',
+    'quickOrder.reason.ambiguousLetterCase':
+      'Więcej niż jeden produkt ma ten SKU zapisany inną wielkością liter. Wpisz SKU dokładnie tak, jak jest zapisany.',
     'quickOrder.reason.product_archived': 'Produkt zarchiwizowany',
     'quickOrder.reason.malformed_row': 'Nieprawidłowy wiersz',
     'quickOrder.reason.variant_not_resolved': 'Nie rozpoznano wariantu',
@@ -822,6 +849,11 @@ export const core = defineMessages({
     'quickOrder.build.rejectedLine': '{product} × {quantity} — {reason}',
     'quickOrder.build.refused': 'Nie udało się dodać do koszyka',
     'quickOrder.build.openCart': 'Otwórz koszyk',
+    'quickOrder.build.remaining': 'Pozycje pozostałe na liście: {count}.',
+    'quickOrder.build.remainingLost': 'Nie udało się zachować reszty listy. Zaimportuj ponownie pozycje, których jeszcze nie dodano.',
+    'quickOrder.build.cartFull':
+      'Koszyk mieści najwyżej 200 różnych produktów. Złóż zamówienie lub wyślij zapytanie ofertowe, a potem dodaj kolejne pozycje.',
+    'quickOrder.build.keptFor': 'Lista jest tu przechowywana przez {minutes} minut od ostatniej zmiany.',
     'shoppingList.skip.heading': 'Nie dodano do koszyka',
     'shoppingList.skip.rfqHeading': 'Nie dodano do zapytania ofertowego',
     'shoppingList.skip.product_archived': 'Produkt zarchiwizowany',
@@ -893,6 +925,8 @@ export const core = defineMessages({
       'Coś poszło nie tak przy składaniu zamówienia. Twój koszyk został zachowany, możesz spróbować ponownie.',
     'checkout.failure.cartKept':
       'Twój koszyk pozostał bez zmian — nic nie zostało obciążone, zamówienie nie zostało utworzone.',
+    'checkout.failure.alreadyOrderedTitle': 'Twoje zamówienie jest już złożone',
+    'checkout.failure.viewOrders': 'Zobacz swoje zamówienia',
     'checkout.failure.tryAgain': 'Spróbuj ponownie',
     'checkout.failure.backToCart': 'Wróć do koszyka',
     // Issue #287 — the buyer whose order exists.
@@ -972,9 +1006,6 @@ export const core = defineMessages({
     'checkout.payer.billingHint': 'Faktura zostanie wystawiona na płatnika, z jego danymi firmy.',
     'checkout.payer.billingAddress': 'Adres rozliczeniowy płatnika',
     'checkout.payer.totalsTitle': 'Kwoty rozliczane na płatnika',
-    'checkout.payer.net': 'Netto',
-    'checkout.payer.delivery': 'Dostawa i opłaty za płatność',
-    'checkout.payer.vat': 'VAT',
     'checkout.payer.gross': 'Do zapłaty',
     'checkout.payer.totalsUnavailable': 'Nie udało się obliczyć kwot dla tego płatnika. Możesz mimo to złożyć zamówienie: kwoty zostaną wtedy sprawdzone ponownie.',
     'checkout.payer.creditInsufficient': 'Dostępny limit płatnika nie pokrywa wartości tego zamówienia. Wybierz inną metodę płatności albo innego płatnika, lub zmniejsz zamówienie.',

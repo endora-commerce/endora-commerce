@@ -1,3 +1,4 @@
+import type { UrlAddressSource } from '@endora-commerce/contracts';
 import { PENDING_ALL } from './address-reconcile.js';
 
 /**
@@ -58,4 +59,24 @@ export class ChangeBatch {
     this.flushing = this.flushing.catch(() => undefined).then(run);
     return this.flushing;
   }
+}
+
+/**
+ * T144 — whether an event asks for a compile: `false` only when every source naming it says, in its
+ * `mayChangeCompiled`, that it changed nothing compiled. A source that cannot say, fails, or answers
+ * anything but `false` compiles, and so does an event no source names.
+ */
+export function mayChangeCompiled(
+  naming: readonly Pick<UrlAddressSource, 'mayChangeCompiled'>[],
+  event: string,
+  payload: unknown,
+): boolean {
+  if (naming.length === 0) return true;
+  return naming.some((source) => {
+    try {
+      return source.mayChangeCompiled?.(event, payload) !== false;
+    } catch {
+      return true;
+    }
+  });
 }

@@ -107,6 +107,20 @@ describe('Organization address writes run as Commands (#2474)', () => {
     expect(stored.deletedAt).toBeInstanceOf(Date);
   });
 
+  it('removes the phone number when it is sent as null (#1294)', async () => {
+    const res = await h.app.inject({
+      method: 'POST',
+      url: URL,
+      cookies: CUSTOMER,
+      payload: { kind: 'delivery', recipientName: 'A', street: 'B', city: 'C', postalCode: 'D', country: 'PL', phone: '+48247424744' },
+    });
+    const { id } = (res.json() as { data: { id: string } }).data;
+    created.push(id);
+    const cleared = await h.app.inject({ method: 'PATCH', url: `${URL}/${id}`, cookies: CUSTOMER, payload: { phone: null } });
+    expect(cleared.statusCode, cleared.body).toBe(200);
+    expect((cleared.json() as { data: { phone: string | null } }).data.phone).toBeNull();
+  });
+
   it('updating or deleting an address that does not exist answers 404 and records nothing', async () => {
     const id = '00000000-0000-4000-8000-00000c247402';
     const updated = await h.app.inject({ method: 'PATCH', url: `${URL}/${id}`, cookies: CUSTOMER, payload: { city: 'X' } });

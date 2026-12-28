@@ -160,9 +160,10 @@ as you wrote it.
 | `related_payer_invitation_to_register` | The contact e-mail | A request names a tax ID with no account, under mode `invite` or when an operator chooses *Send invitation*. |
 | `related_payer_link_revoked` | The other side (both, when an operator or an integration revoked) | A link is revoked. |
 
-The `invoice_issued` e-mail of the *Invoices* module, for an invoice or a corrective invoice of an
-order paid by a payer, goes to the buyer and to the payer's members with *View orders we pay for*,
-each once. It does not depend on the link's payer e-mails, only on whether the store e-mails
+The e-mails of the *Invoices* module about an invoice (`invoice_issued`) and a corrective invoice
+(`invoice_correction_issued`) of an order paid by a payer go to the buyer and to the payer's members
+with *View orders we pay for*, each once. The e-mail about a debit note (`debit_note_issued`) goes to
+the buyer alone. None of them depends on the link's payer e-mails, only on whether the store e-mails
 invoices.
 
 An operator bell entry is raised when a request enters the queue.

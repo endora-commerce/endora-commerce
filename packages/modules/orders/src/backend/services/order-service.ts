@@ -2,6 +2,7 @@ import { randomUUID } from 'crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
+  ORDER_STATUS_INITIAL,
   ORDER_PAYMENT_STATUS_CHANGED_EVENT,
   accountMessageLanguage,
   compareDecimals,
@@ -36,6 +37,7 @@ import {
   pickMethodName,
   taxRatesByProductType,
   type CartRecord,
+  type CreditAvailabilityReadPort,
 } from '@endora-commerce/contracts';
 import type { EventBase, EventBus } from '@endora-commerce/platform/events';
 import { HttpError } from '@endora-commerce/platform/http';
@@ -62,6 +64,8 @@ import { Order } from '../entities/order.entity.js';
 import { OrderItem } from '../entities/order-item.entity.js';
 import { OrderItemGroup } from '../entities/order-item-group.entity.js';
 import { OrderAppliedPromotion } from '../entities/order-applied-promotion.entity.js';
+import { emitOrderStatusAfter } from '../events/order-status-events.js';
+import { ORDER_STATUS_COMPLETED, type OrderStatusGraph } from '../domain/order-status-graph.js';
 import { buildCarrySkipNote } from '../order-carry-note.js';
 /**
  * The two em-carrying interfaces their owners write (D-94.5).
@@ -159,10 +163,9 @@ import {
   quoteBoundProductIds,
 } from './placement-minimums.js';
 import { returnableAtPurchase } from './returnable-at-purchase.js';
-import { orderTotalsMoney } from './order-money.js';
+import { discountedDelivery, orderAmountRows, orderSummaryNumbers, orderTotalsMoney } from './order-money.js';
 import { apiKeyPlacementAuditState, placeAuditState, placeOnBehalfAuditState } from './order-audit-state.js';
 import { makeOrderPlaceCommand, orderPlaceOrigin } from '../commands/order-place.command.js';
-import type { InvoicePlacementApplyPort } from '@endora-commerce/mod-invoices/ports';
 import type { PaymentPlacementApplyPort } from '../../ports/index.js';
 import type { CreditLimitPort } from '@endora-commerce/mod-credit-limits/ports';
 import type { PromotionUsageFinalizer } from '@endora-commerce/mod-promotions/ports';
@@ -176,7 +179,6 @@ export type {
   CartPlacementApplyPort,
   CreditLimitPort,
   InventoryReservationApplyPort,
-  InvoicePlacementApplyPort,
   PaymentPlacementApplyPort,
   PromotionUsageFinalizer,
 };
@@ -203,6 +205,7 @@ import type {
   OrderPreviewTotalResponse,
   QuoteCommitmentRefusal,
   QuoteRequestLineRecord,
+  ProductDisplayModePort,
   QuoteRequestReadPort,
   QuoteRequestRecord,
   ShippingAdapterRegistryPort,
@@ -289,6 +292,22 @@ export class MissingTaxAuthorityError extends Error {
     );
     this.name = 'MissingTaxAuthorityError';
   }
+}
+
+function creditNotGranted(): HttpError {
+  return new HttpError(
+    409,
+    ERROR_CODES.CREDIT_LIMIT_NOT_GRANTED,
+    'Organization has no credit limit; pick a different payment method.',
+  );
+}
+
+function creditCurrencyMismatch(): HttpError {
+  return new HttpError(
+    422,
+    ERROR_CODES.CURRENCY_MISMATCH,
+    'Order currency does not match the credit limit currency.',
+  );
 }
 
 export interface CustomerContext {
@@ -402,18 +421,6 @@ export interface OrderServiceNeighbourPorts {
    * re-opened to serve a read (D-169).
    */
   readonly cartRead: CartReadPort;
-  /**
-   * The proforma placement opens — `null` when `invoices` is not effectively
-   * present (feature 080, T048).
-   *
-   * An accessor rather than a field, and for the same reason `inventory` above
-   * is one: the module is switchable, this module is not, so the edge is
-   * declared `degrades-without` and placement asks before it calls. With
-   * invoicing off no proforma is opened and nothing else about the order
-   * changes — which is what `invoices.enabled`'s own description promises an
-   * operator, and what this module did not do while it wrote the row itself.
-   */
-  readonly invoicePlacementApply: () => InvoicePlacementApplyPort | null;
   /** `invoices`' transfer details for the confirmation e-mail; `null` while that module is off. */
   readonly orderTransferDetails: () => OrderTransferDetailsPort | null;
   /**
@@ -664,6 +671,8 @@ export class OrderService {
   private readonly paymentAdaptersAccessor:
     | (() => PaymentAdapterRegistryPort | null)
     | undefined;
+  private readonly statusGraph: (() => Promise<Pick<OrderStatusGraph, 'canTransition'>>) | undefined;
+  private readonly creditAvailability: CreditAvailabilityReadPort | undefined;
   private readonly orderStatusRegistryAccessor: (() => OrderStatusRegistry | null) | undefined;
   private readonly shippingAdaptersAccessor:
     | (() => ShippingAdapterRegistryPort | null)
@@ -748,6 +757,7 @@ export class OrderService {
   private readonly translate: OrdersTranslate | undefined;
   /** The `core` bundle, for the order e-mail's totals and address labels (issue #2457). */
   private readonly translateCore: OrdersTranslate | undefined;
+  private readonly displayModes: ProductDisplayModePort | undefined;
 
   constructor(
     private readonly emFactory: () => EntityManager,
@@ -805,6 +815,10 @@ export class OrderService {
        * itself refuses to run without it.
        */
       commandBus?: Pick<CommandBus, 'run'>;
+      /** The lifecycle, for the status of an order placed with nothing to pay (issue #3575). */
+      statusGraph?: () => Promise<Pick<OrderStatusGraph, 'canTransition'>>;
+      /** Whether an organization has credit at all, for the same order. */
+      creditAvailability?: CreditAvailabilityReadPort;
       log?: PlatformLogger;
       /**
        * This module's bundle (`_i18n`'s `adminI18nService`), from which the
@@ -818,6 +832,11 @@ export class OrderService {
        * (issue #2457). Absent, `email-components`' English or Polish.
        */
       translateCore?: OrdersTranslate;
+      /**
+       * `price_lists`' display mode, by which the order e-mail shows net or gross
+       * rows (issue #904). Absent, net.
+       */
+      displayModes?: ProductDisplayModePort;
       /**
        * Resolve the VAT rate (as a fraction, e.g. `0.23`) for a single product
        * line, given the billing country, the product's tax class (its `type`),
@@ -852,8 +871,11 @@ export class OrderService {
     this.getTransactionalEmailSender = paymentDeps?.getTransactionalEmailSender;
     this.transitionEffects = paymentDeps?.transitionEffects;
     this.commandBus = paymentDeps?.commandBus;
+    this.statusGraph = paymentDeps?.statusGraph;
+    this.creditAvailability = paymentDeps?.creditAvailability;
     this.translate = paymentDeps?.translate;
     this.translateCore = paymentDeps?.translateCore;
+    this.displayModes = paymentDeps?.displayModes;
     this.log = paymentDeps?.log;
     this.resolveMinOrderValue = paymentDeps?.resolveMinOrderValue;
     this.resolveChannelFulfilmentStrategy = paymentDeps?.resolveChannelFulfilmentStrategy;
@@ -943,6 +965,28 @@ export class OrderService {
   }
 
   /**
+   * The side the shop shows this buyer prices on: gross where it shows them
+   * gross only, resolved from the first line as the storefront resolves it
+   * (issue #904). Net where the price module cannot answer: the confirmation of
+   * a placed order is sent whatever the state of another module.
+   */
+  private async amountSide(order: Order, items: readonly OrderItem[]): Promise<'net' | 'gross'> {
+    const first = items[0];
+    if (!this.displayModes || !first) return 'net';
+    try {
+      const mode = await this.displayModes.resolveDisplayMode({
+        productId: first.productId,
+        organizationId: order.organizationId,
+        salesChannelId: order.salesChannelId,
+        customerKind: 'signed_in',
+      });
+      return mode === 'gross_only' ? 'gross' : 'net';
+    } catch {
+      return 'net';
+    }
+  }
+
+  /**
    * How to pay, for the confirmation e-mail of an order that awaits a bank transfer (issue #3302);
    * `null` for any other. Every copy of the e-mail carries it. Best effort like the send
    * itself: with `invoices` off, or unable to answer, the e-mail says that the shop sends the details.
@@ -950,7 +994,9 @@ export class OrderService {
   private async confirmationTransferDetails(order: Order): Promise<OrderTransferDetails | null> {
     if (!orderAwaitsTransfer(order)) return null;
     try {
-      return (await this.neighbours.orderTransferDetails()?.forOrder(order)) ?? { kind: 'sent_by_shop' };
+      // Issue #3448 — `placed`: a proforma the shop issues by itself is issued before the e-mail names it.
+      const details = this.neighbours.orderTransferDetails();
+      return (await details?.forOrder(order, { placed: true })) ?? { kind: 'sent_by_shop' };
     } catch {
       return { kind: 'sent_by_shop' };
     }
@@ -966,6 +1012,8 @@ export class OrderService {
       loadArrangedOrderLines(em, order.id).then((arranged) => arranged.lines),
     ]);
     if (!customer) return orderEmailNotSent(undefined, emailContext, 'no_recipient');
+    // Issue #904 — both sides of every amount, and the side the buyer sees.
+    const amounts = { ...orderAmountRows(order, items), side: await this.amountSide(order, items) };
 
     // Feature 047 — when the transactional_emails module is wired, send the
     // admin-editable template; otherwise fall through to the legacy builder.
@@ -1003,6 +1051,7 @@ export class OrderService {
             discountTotal: order.discountTotal,
             deliveryTotal: order.deliveryTotal,
             total: order.total,
+            ...amounts,
             currency: order.currency,
             promotionCode: order.promotionCode ?? null,
             deliveryAddress: order.deliveryAddress,
@@ -1093,6 +1142,7 @@ export class OrderService {
           discountTotal: order.discountTotal,
           deliveryTotal: order.deliveryTotal,
           total: order.total,
+          ...amounts,
           currency: order.currency,
           promotionCode: order.promotionCode ?? null,
           deliveryAddress: order.deliveryAddress,
@@ -1168,6 +1218,39 @@ export class OrderService {
     if (!ref) return undefined;
     if (this.orderStatusRegistry && !this.orderStatusRegistry.has(ref)) return undefined;
     return ref as Order['status'];
+  }
+
+  /**
+   * Issue #3575 — where an order with nothing to pay stands when it is placed: the method's
+   * success status, if the lifecycle leads there from the pending one, as for a payment.
+   */
+  private async settledStatus(pending: Order['status'], success: string): Promise<Order['status']> {
+    if (success === pending || !this.statusGraph) return pending;
+    if ((await this.statusGraph()).canTransition(pending, success)) return success;
+    this.log?.warn(
+      { from: pending, to: success },
+      'orders: an order with nothing to pay keeps its pending status; the lifecycle has no way to the success status',
+    );
+    return pending;
+  }
+
+  /** The refusals of `CreditLimitPort.reserve` that say who may pay on credit, without a reservation. */
+  private async assertCreditGranted(
+    payerOrganizationId: string | null,
+    organizationId: string,
+    currency: string,
+  ): Promise<void> {
+    if (!this.creditAvailability) {
+      throw new HttpError(500, ERROR_CODES.INTERNAL, 'The credit-limit read is not wired into the order service.');
+    }
+    const { creditAvailability } = this;
+    const credit = payerOrganizationId
+      ? await withSystemScope('orders: credit of the related payer', () =>
+          creditAvailability.availableFor(payerOrganizationId),
+        )
+      : await creditAvailability.availableFor(organizationId);
+    if (!credit) throw creditNotGranted();
+    if (credit.currency !== currency) throw creditCurrencyMismatch();
   }
 
   /**
@@ -1437,12 +1520,6 @@ export class OrderService {
   }): Promise<{
     /** The same totals as two-place decimal strings — what placement stores (issue #417). */
     money: ReturnType<typeof orderTotalsMoney>;
-    subtotal: number;
-    taxTotal: number;
-    deliveryTotal: number;
-    paymentSurcharge: number;
-    discountTotal: number;
-    total: number;
     currency: string;
     appliedPromotionCode: string | null;
     appliedPromotions: PromotionApplication['appliedPromotions'];
@@ -1473,9 +1550,14 @@ export class OrderService {
 
     // Promotion engine — includes automatic (couponless) promotions plus the
     // cart's applied coupon. No-op when no promotion port is wired.
-    let discountTotal = 0;
+    //
+    // Issue #904 (ruling D3 of #926) — what a promotion takes off the delivery
+    // lowers the delivery itself, so a free delivery carries no VAT; the
+    // discount is what is taken off the goods.
+    let charged = { deliveryTotal: roundHalfUp(input.deliveryCost), discountTotal: '0.00' };
     let appliedPromotionCode: string | null = null;
     let appliedPromotions: PromotionApplication['appliedPromotions'] = [];
+    let lineDiscounts: number[] | undefined;
     if (this.promotion) {
       const snapshot: CartSnapshot = {
         organizationId: input.organizationId,
@@ -1497,35 +1579,35 @@ export class OrderService {
       };
       const application = await this.promotion.applyToCart(snapshot);
       if (application.discountTotal > 0) {
-        discountTotal = application.discountTotal;
+        charged = discountedDelivery({
+          deliveryCost: input.deliveryCost,
+          discountTotal: application.discountTotal,
+          deliveryLeft: application.deliveryTotal,
+        });
         appliedPromotionCode = input.appliedPromotionCode ?? null;
         appliedPromotions = application.appliedPromotions;
+        lineDiscounts = application.lineDiscounts;
       }
     }
 
     // The one VAT method (issue #417, owner ruling of 2026-10-24): VAT per rate
     // on the sum of the nets at that rate (`vatByRate`), rounded once per rate;
-    // the total rounded once.
+    // the total rounded once. Delivery and the surcharge follow the goods' rates
+    // (issue #904).
     const money = orderTotalsMoney({
       lines: items.map((it) => ({
         unitPrice: it.unitPrice,
         quantity: it.quantity,
         taxRate: rateForProductId(it.productId),
       })),
-      deliveryTotal: input.deliveryCost,
+      deliveryTotal: charged.deliveryTotal,
       paymentSurcharge: input.paymentSurcharge,
-      discountTotal,
+      discountTotal: charged.discountTotal,
+      lineDiscounts,
     });
 
     return {
       money,
-      // Two-place decimals read as numbers, losslessly.
-      subtotal: Number(money.subtotal),
-      taxTotal: Number(money.taxTotal),
-      deliveryTotal: Number(money.deliveryTotal),
-      paymentSurcharge: Number(money.paymentSurcharge),
-      discountTotal: Number(money.discountTotal),
-      total: Number(money.total),
       currency,
       appliedPromotionCode,
       appliedPromotions,
@@ -1673,13 +1755,7 @@ export class OrderService {
        */
       languageTag?: string | undefined;
     } = {},
-  ): Promise<{
-    subtotal: number;
-    taxTotal: number;
-    deliveryTotal: number;
-    paymentSurcharge: number;
-    discountTotal: number;
-    total: number;
+  ): Promise<ReturnType<typeof orderSummaryNumbers> & {
     currency: string;
     belowMinimumLines: OrderPreviewTotalResponse['belowMinimumLines'];
     quoteCommitmentRefusal: QuoteCommitmentRefusal | null;
@@ -1844,6 +1920,7 @@ export class OrderService {
         productId: unpricedProductId,
       });
     }
+    assertPaymentSurchargeCurrency(paymentMethod, orderCurrency, items);
 
     // Tax country: prefer the selected billing address (matches placeOrder),
     // else the organization's registered country.
@@ -1876,12 +1953,7 @@ export class OrderService {
     });
 
     return {
-      subtotal: totals.subtotal,
-      taxTotal: totals.taxTotal,
-      deliveryTotal: totals.deliveryTotal,
-      paymentSurcharge: totals.paymentSurcharge,
-      discountTotal: totals.discountTotal,
-      total: totals.total,
+      ...orderSummaryNumbers(totals.money),
       currency: totals.currency,
       belowMinimumLines,
       quoteCommitmentRefusal,
@@ -1981,7 +2053,8 @@ export class OrderService {
    * order: the quotes' advisory locks, in id order (only for a basket that
    * relies on a quote), then the `stock_levels` row locks
    * (`lockStockForPlacement`), then the business-id sequence and its own
-   * rows. A share that closes a quote takes the same advisory lock
+   * rows, then the row of the basket's cart (`closeForOrder`, issue #3526), and
+   * after it the payment and the credit reservation. A share that closes a quote takes the same advisory lock
    * (`lockForSupersession`) and only then the quote rows, which placement never
    * locks. An ordinary basket never takes an advisory lock, and no placement
    * takes one after a row lock, so no transaction waits for an advisory lock
@@ -2354,7 +2427,7 @@ export class OrderService {
           : await this.neighbours.cartPlacementApply.readActiveForPlacement(tx, basketCtx);
         const cart = basket?.cart ?? null;
         const items = basket?.items ?? [];
-        if (!cart || items.length === 0) {
+        if (!basket || !cart || items.length === 0) {
           throw new HttpError(409, ERROR_CODES.CART_EMPTY, 'Cart is empty.');
         }
         assertCartOfOrganization(cart, ctx.organizationId);
@@ -2600,6 +2673,7 @@ export class OrderService {
           throw cartPriceChanged(priceDrift);
         }
         assertLineCurrencies(orderCurrency, items);
+        assertPaymentSurchargeCurrency(paymentMethod, orderCurrency, items);
 
         // Feature 038 (FR-035) — 0 or a resolver failure means no minimum value.
         if (this.resolveMinOrderValue) {
@@ -2752,7 +2826,19 @@ export class OrderService {
           // first one left, exactly as it did when each line re-read its rows
           // after the one before had raised `reserved`.
           const availableByStockKey = new Map(
-            lockedStock.map((row) => [stockLevelKey(row.productId, row.variantId, row.warehouseId), row.available]),
+            lockedStock.map((row) => [
+              stockLevelKey(row.productId, row.stockVariantId === undefined ? row.variantId : row.stockVariantId, row.warehouseId),
+              row.available,
+            ]),
+          );
+
+          // Issue #3558 — which row each line draws on, as `inventory` answered it.
+          // Variants that share their product's stock are planned against one figure.
+          const stockVariantByLine = new Map(
+            lockedStock.map((row) => [
+              stockLineKey(row.productId, row.variantId),
+              row.stockVariantId === undefined ? row.variantId : row.stockVariantId,
+            ]),
           );
 
           for (const item of items) {
@@ -2764,11 +2850,12 @@ export class OrderService {
             }
 
             const variantId = item.variantId ?? null;
+            const stockVariantId = stockVariantByLine.get(stockLineKey(item.productId, variantId)) ?? null;
             const candidates = candidateWarehouses.map((row) => ({
               warehouseId: row.warehouseId,
               warehouseCode: row.warehouseCode,
               isDefault: row.isDefault,
-              available: availableByStockKey.get(stockLevelKey(item.productId, variantId, row.warehouseId)) ?? 0,
+              available: availableByStockKey.get(stockLevelKey(item.productId, stockVariantId, row.warehouseId)) ?? 0,
             }));
 
             // Precedence: Product → Organization → Sales Channel → platform default.
@@ -2842,7 +2929,7 @@ export class OrderService {
               allocations: allocationsForLine,
             });
             for (const allocation of allocationsForLine) {
-              const key = stockLevelKey(item.productId, variantId, allocation.warehouseId);
+              const key = stockLevelKey(item.productId, stockVariantId, allocation.warehouseId);
               availableByStockKey.set(key, (availableByStockKey.get(key) ?? 0) - allocation.quantity);
             }
             allocationPlan.push(allocationsForLine);
@@ -2860,9 +2947,7 @@ export class OrderService {
         // preview endpoint and order placement can never drift.
         const {
           money,
-          paymentSurcharge,
           currency,
-          total,
           appliedPromotionCode,
           appliedPromotions,
         } = await this.computeMonetaryTotals({
@@ -2879,6 +2964,14 @@ export class OrderService {
           organizationId: promotionBuyer.organizationId,
           customerGroupId,
         });
+        const total = Number(money.total);
+        // Issue #3575 — an order with nothing to pay is settled here: no adapter is asked, no
+        // credit is drawn, and it stands where a payment would have moved it.
+        const nothingToPay = compareDecimals(money.total, 0) === 0;
+        const pendingStatus = this.resolvePendingStatus(paymentMethod.statusOnPending) ?? ORDER_STATUS_INITIAL;
+        const placedStatus = nothingToPay
+          ? await this.settledStatus(pendingStatus, paymentMethod.statusOnSuccess)
+          : pendingStatus;
 
         // Sales channel — resolved once above (request channel preferred, the
         // system default otherwise) so the stamped channel matches the one used
@@ -2997,14 +3090,14 @@ export class OrderService {
             ),
             kind: paymentMethod.kind,
             adapter: paymentMethod.adapter,
-            additionalPrice: paymentSurcharge,
+            additionalPrice: Number(money.paymentSurcharge),
           },
           // Feature 034 — the method's statusOnPending drives the initial order
           // status (validated against the OrderStatusRegistry when wired; falls
           // back to the entity default 'new' otherwise).
-          ...(this.resolvePendingStatus(paymentMethod.statusOnPending)
-            ? { status: this.resolvePendingStatus(paymentMethod.statusOnPending)! }
-            : {}),
+          status: placedStatus,
+          ...(nothingToPay ? { paymentStatus: 'paid' as const } : {}),
+          ...(placedStatus === ORDER_STATUS_COMPLETED ? { completedAt: new Date() } : {}),
           subtotal: money.subtotal,
           taxTotal: money.taxTotal,
           deliveryTotal: money.deliveryTotal,
@@ -3030,7 +3123,10 @@ export class OrderService {
           // on purpose, and only for rows that predate it — see the migration.
           purchaseConversionOwed: true,
           // Issue #417 — placed under the per-rate VAT method.
-          vatMethod: 'per_rate',
+          // Issue #904 — with delivery and the surcharge at the goods' rates, as
+          // `chargeLines` splits them.
+          vatMethod: 'per_rate_discount',
+          chargeLines: money.chargeLines,
           ...(carry && carry.carried.length > 0 ? { customFieldValues: { ...carry.values } } : {}),
           ...(options?.customFieldValues
             ? { customFieldValues: { ...(carry?.values ?? {}), ...options.customFieldValues } }
@@ -3172,6 +3268,9 @@ export class OrderService {
             position: laidOut?.position ?? index,
             taxRate: lineMoney.taxRate,
             lineTotal: lineMoney.gross,
+            // Issue #926 — what of the discount came off this line.
+            discountAmount: lineMoney.discountAmount,
+            discountNet: lineMoney.discountNet,
           });
         });
         await tx.persist(orderItems).flush();
@@ -3193,6 +3292,8 @@ export class OrderService {
           warehouseId: string;
           quantity: number;
           isBackorder: boolean;
+          productId: string;
+          variantId: string | null;
         }> = [];
         for (let i = 0; i < orderItems.length; i++) {
           const plan = allocationPlan[i];
@@ -3204,6 +3305,8 @@ export class OrderService {
               warehouseId: allocation.warehouseId,
               quantity: allocation.quantity,
               isBackorder: allocation.isBackorder,
+              productId: oi.productId,
+              variantId: oi.variantId ?? null,
             });
           }
         }
@@ -3218,6 +3321,23 @@ export class OrderService {
           });
         }
         await tx.flush();
+
+        // Close the cart, before the payment and everything after it that may have
+        // an effect outside the database (issue #3526). `carts` locks it and
+        // compares it with `basket`, which this order was allowed and priced on: a
+        // changed cart is refused with 409 while nothing has been started, and a
+        // second order from the same cart waits here and is refused in turn. A
+        // line added meanwhile moves to the buyer's next cart.
+        //
+        // Written by `carts`, on **this** transaction, and held by
+        // `carts_completed_order_fk` (`carts.completed_order_id` -> `orders.id`,
+        // `on delete set null`): the pointer cannot be written before the order
+        // exists, and a second transaction would commit the completion for a
+        // placement that then failed — which is the property
+        // `test/integration/orders/place-order-failure-preserves-cart.test.ts`
+        // asserts. Not a `cartWritePort` call: that port opens its own
+        // transaction, and this one may not.
+        await this.neighbours.cartPlacementApply.closeForOrder(tx, { judged: basket, orderId: order.id });
 
         // Inside the placement transaction, and required to be: `payments_order_fk`
         // (`on delete restrict`) means this row cannot exist before the order does,
@@ -3246,6 +3366,7 @@ export class OrderService {
           paymentMethodId: paymentMethod.id,
           amount: money.total,
           currency,
+          settled: nothingToPay,
         });
 
         // Feature 034 — invoke the adapter's storefront_order_created handler
@@ -3263,7 +3384,7 @@ export class OrderService {
           placer?.email ||
           null;
         const adapter = this.paymentAdapters?.get(paymentMethod.adapter);
-        const startResult = adapter
+        const startResult = adapter && !nothingToPay
           ? await adapter.onStorefrontOrderCreated({
               orderId: order.id,
               paymentId: payment.id,
@@ -3301,7 +3422,11 @@ export class OrderService {
         // Reservation runs INSIDE the order-placement transaction so a failure
         // (LIMIT_INSUFFICIENT, CURRENCY_MISMATCH, …) rolls back the Order row
         // and no dangling state remains (SC-011).
-        if (paymentMethod.kind === 'credit_limit') {
+        if (paymentMethod.kind === 'credit_limit' && nothingToPay) {
+          // Issue #3575 — nothing is drawn, so an exhausted limit refuses nothing; who may
+          // choose the method stays as it is.
+          await this.assertCreditGranted(payer?.usable.payerOrganizationId ?? null, ctx.organizationId, currency);
+        } else if (paymentMethod.kind === 'credit_limit') {
           if (!this.creditLimit) {
             throw new HttpError(
               500,
@@ -3341,20 +3466,8 @@ export class OrderService {
                 },
               );
             }
-            if (result.code === 'CREDIT_LIMIT_NOT_GRANTED') {
-              throw new HttpError(
-                409,
-                ERROR_CODES.CREDIT_LIMIT_NOT_GRANTED,
-                'Organization has no credit limit; pick a different payment method.',
-              );
-            }
-            if (result.code === 'CURRENCY_MISMATCH') {
-              throw new HttpError(
-                422,
-                ERROR_CODES.CURRENCY_MISMATCH,
-                'Order currency does not match the credit limit currency.',
-              );
-            }
+            if (result.code === 'CREDIT_LIMIT_NOT_GRANTED') throw creditNotGranted();
+            if (result.code === 'CURRENCY_MISMATCH') throw creditCurrencyMismatch();
           }
           // Credit-limit-paid orders: the payment status is `deferred` until the
           // invoice is paid out-of-band; admin marks it paid via
@@ -3371,58 +3484,6 @@ export class OrderService {
           await this.neighbours.paymentPlacementApply.markDeferred(tx, { paymentId: payment.id });
         }
 
-        // Kick off the proforma — status stays `pending` for the unit test that
-        // hits the "not ready" contract; fixtures transition it to `ready` for
-        // the download test.
-        //
-        // Written by `invoices`, on **this** transaction, for the reason the
-        // `payments` note above gives about `invoices_order_fk` (feature 080,
-        // T048; D-169). The constraint is untouched — a foreign key needs the
-        // table and never the class — and what moved is the statement, to the
-        // module that owns the table.
-        //
-        // **Presence is decided here, and the call is skipped whole.** `invoices`
-        // is switchable and this module is not, so the edge is declared
-        // `degrades-without` with `whenAbsent: 'an order is placed without a
-        // proforma document'`, and this is the check that declaration obliges.
-        // Until it existed, an operator who switched invoicing off went on having
-        // a row written into `invoices`' own table by every placement — the shape
-        // issue #188 names, one table over — while `invoices.enabled`'s
-        // description promised them the opposite.
-        const invoicePlacement = this.neighbours.invoicePlacementApply();
-        if (invoicePlacement !== null) {
-          await invoicePlacement.createProformaForOrder(tx, {
-            orderId: order.id,
-            currency,
-            total: money.total,
-          });
-        }
-
-        // Clear cart — the cart produced an Order, so its lifecycle terminates
-        // in `completed` per feature 027's renamed status vocabulary. Also
-        // release the anonymous-cart token (always null on an authenticated
-        // checkout today, but defensively cleared for future edge cases
-        // where a customer might check out from an anon-derived cart that
-        // still carries the token).
-        // Written by `carts`, on **this** transaction, and held by
-        // `carts_completed_order_fk` (`carts.completed_order_id` -> `orders.id`,
-        // `on delete set null`): the pointer cannot be written before the order
-        // exists, and a second transaction would commit the completion for a
-        // placement that then failed — which is the property
-        // `test/integration/orders/place-order-failure-preserves-cart.test.ts`
-        // asserts. The cart-side column is the direction that forces that;
-        // `orders.cart_id` would have been satisfiable by a split.
-        //
-        // It was four statements written here against `carts`' two tables until
-        // feature 080's T048. The transaction is unchanged and so is the
-        // constraint — a foreign key needs the table and never the class (D-169)
-        // — and what moved is the statements, to the module that owns them. Not a
-        // `cartWritePort` call even now: that port opens its own transaction, and
-        // this one may not.
-        await this.neighbours.cartPlacementApply.completeForOrder(tx, {
-          cartId: cart.id,
-          orderId: order.id,
-        });
         await tx.flush();
 
         const occurredAt = new Date().toISOString();
@@ -3433,6 +3494,18 @@ export class OrderService {
             orderId: order.id,
             organizationId: ctx.organizationId,
             ...(options?.origin ? { origin: options.origin } : {}),
+          }),
+        );
+        // Announced as a payment would have announced it: invoicing, webhooks and push follow it.
+        announce.push(() =>
+          emitOrderStatusAfter(this.events, {
+            orderId: order.id,
+            organizationId: order.organizationId,
+            salesChannelId: order.salesChannelId,
+            from: pendingStatus,
+            to: placedStatus,
+            actor: { kind: 'system', source: 'payment' },
+            businessId: order.businessId,
           }),
         );
 
@@ -3731,6 +3804,24 @@ export function isQuoteSourcedBasket(
 }
 
 type CurrencyLines = ReadonlyArray<{ readonly currency: string }>;
+
+/** Refuse a paid method whose surcharge is not denominated in this channel's order currency. */
+export function assertPaymentSurchargeCurrency(
+  method: { readonly additionalPrice: string | number; readonly currency?: string | null },
+  orderCurrency: string,
+  items: CurrencyLines,
+): void {
+  if (Number(method.additionalPrice) === 0) return;
+  if (method.currency === orderCurrency) return;
+  throw new HttpError(
+    409,
+    ERROR_CODES.ORDER_CURRENCY_MISMATCH,
+    'The payment surcharge must use the sales channel currency. Choose a compatible payment method.',
+    { code: 'payment_surcharge_currency_mismatch', orderCurrency,
+      lineCurrencies: [...new Set(items.map((item) => item.currency))].sort(),
+      paymentCurrency: method.currency ?? null, methodType: 'payment' },
+  );
+}
 
 function orderCurrencyMismatch(orderCurrency: string, items: CurrencyLines, deliveryMethodCurrency?: string): HttpError {
   return new HttpError(

@@ -312,6 +312,8 @@ export function registerModule(ctx: ModuleContext): void {
             // worse than a run that stops and records why.
             resolveAvailability: (productIds, salesChannelId) =>
               availability.resolveAvailabilityBands(productIds, salesChannelId),
+            resolveVariantAvailability: (variants, salesChannelId) =>
+              availability.resolveVariantAvailability(variants, salesChannelId),
             // T118c — `catalog`'s category read model. The batched, live-narrowed,
             // cycle-tolerant walk, and not N calls to `listProductIdsInSubtree`:
             // that one is structural by contract and has no cycle guard.
@@ -333,9 +335,8 @@ export function registerModule(ctx: ModuleContext): void {
    * The five subscriptions this module owns (issue #107).
    *
    * All five were bare `eventBus.on` calls inside the plugin body. Two of them
-   * write: the feed-changed handler re-asserts a BullMQ Job Scheduler and clears
-   * the row's `next_run_at`, and the taxonomy handler installs or removes the
-   * check scheduler — so a switched-off `product_feeds` went on generating feeds
+   * write: the feed-changed handler re-asserts a BullMQ Job Scheduler, and the
+   * taxonomy handler installs or removes the check scheduler — so a switched-off `product_feeds` went on generating feeds
    * on a timer while every route that serves them refused. `ctx.subscribe` puts
    * the effective state in front of each handler.
    */

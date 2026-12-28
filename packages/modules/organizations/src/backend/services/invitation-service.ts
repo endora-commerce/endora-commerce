@@ -314,6 +314,23 @@ export class InvitationService {
   }
 
   /**
+   * Issue #3411 — whether `acceptByToken` would take this token: an invitation with that token
+   * exists, and is neither redeemed, revoked nor expired. Reads only. The account and Organization
+   * checks of `acceptByToken` are left to it, so a usable link can still be refused on submit, with
+   * the reason that refusal names.
+   */
+  async isUsable(rawToken: string): Promise<boolean> {
+    const em = this.deps.emFactory();
+    const invitation = await em.findOne(OrganizationInvitation, { tokenHash: sha256Hex(rawToken) });
+    return (
+      invitation !== null &&
+      !invitation.consumedAt &&
+      !invitation.revokedAt &&
+      invitation.expiresAt.getTime() > Date.now()
+    );
+  }
+
+  /**
    * The account insert and the invitation's `consumedAt` were one flush until
    * feature 075's Phase C, and they are two units of work now: the account is
    * `customer_accounts`' row, the invitation is this module's, and no port

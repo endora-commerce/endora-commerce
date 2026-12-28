@@ -30,6 +30,13 @@ describe('SuccessPanel', () => {
     expect(html).not.toContain('proforma');
   });
 
+  it.each(['pickup', 'credit_limit'])('tells of no payment by %s for a paid order (issue #3575)', (paymentKind) => {
+    const panel = (paymentStatus: string) =>
+      renderToString(<SuccessPanel businessId="ORD-7" orderId={orderId} paymentKind={paymentKind} paymentStatus={paymentStatus} locale="en-US" />);
+    const paragraphs = (html: string) => html.split('<p').length;
+    expect(paragraphs(panel('awaiting_payment'))).toBe(paragraphs(panel('paid')) + 1);
+  });
+
   it('renders the Polish copy when locale is pl-PL (feature 036 T039)', () => {
     const html = renderToString(
       <SuccessPanel
@@ -104,4 +111,3 @@ describe('SuccessPanel — an order on a related payer’s credit limit', () => 
     expect(page).toMatch(/payerName=\{order\.payer\?\.name \?\? null\}/);
   });
 });
-

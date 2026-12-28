@@ -71,9 +71,10 @@ path (`catalog:write`) writes keys:
 An entry without `languageCode` (or with `null`) is the Channel key; one with a language is the
 Channel × language key. A list or key left out is unchanged; `{ "inherit": true }` removes the key at
 that scope, so the inherited key applies there again. `null` is refused: the URL key is required.
-A key is lower-case kebab case, at most 160 characters. A key for a sales channel the product is not
-in, or a language the channel does not offer, is refused with `422 SCOPE_INVALID`; a key left behind
-by a channel the product has left is shown as **No longer applies** and can be removed.
+A key is lower-case kebab case, at most 160 characters. A key for a language the channel does not
+offer, or for a channel that does not exist, is refused with `422 SCOPE_INVALID`. A key may be set on
+a sales channel the product is not in, before it is added there or after it left: the editor shows
+such a key as **No longer applies**, it stays reserved for the product there, and it can be removed.
 
 - **A key another product holds** in that channel, in any of its languages, is refused with
   `409 URL_KEY_TAKEN`; each entry of `details.conflicts` names the key and its channel and
@@ -90,7 +91,9 @@ by a channel the product has left is shown as **No longer applies** and can be r
 - **A changed key stays as a redirect** at each channel and language where it was effective,
   pointing at the product, not at a key, so redirects never chain. At most 50 are kept per product and
   channel; the oldest is dropped and named in the audit entry. A redirect is kept until an operator deletes it:
-  `DELETE /api/v1/admin/catalog/products/:id/url-redirects/:redirectId` (`catalog:write`). Deleting
+  `DELETE /api/v1/admin/catalog/products/:id/url-redirects/:redirectId` (`catalog:write`). A key set on
+  a channel the product is not in also leaves a redirect when it is replaced or removed, so one may
+  exist for an address nobody has published; delete it to free the key. Deleting
   a product removes its redirects. While `seo` is off the answer leaves `redirects` out, but the
   rows stay and keep reserving their keys.
 
@@ -187,11 +190,60 @@ Choose the product or the category again there; or, if many blocks name the same
 else has it, set the Global key back to it, save, and then set the new key again. The second change
 records the old key, and all of those blocks find it.
 
+## Adding a product to a sales channel {#adding-a-product-to-a-channel}
+
+A sales channel has one product per URL key. A product that would bring a key another product has
+there, or that is another product's former address there, is not added. A key kept for a language the
+channel no longer offers does not count, because no page answers there. A key for the whole channel
+counts also while every language has a key of its own.
+
+- **From the product editor's Channels tab** the refusal names the channel, the key, its languages and
+  the other product, and shows a field: enter a key for this product on that channel and choose **Set
+  key and add**. A former address can be taken over instead. The API answers `409 URL_KEY_TAKEN`
+  with `details.code` `joins_channel`, `joins_channel_former`, or `joins_channel_hidden` when the
+  caller may not see the other product.
+- **A bulk edit** adds the other products and reports each one it left off (`url_key_taken`), with the
+  channel, the key and the other product. Its own fields and the channels it did join are saved.
+  Nothing else is changed for it: it is taken off no channel, and its status in a channel stays.
+- **A website rule** adds the other products and writes a warning to the log with the number left off
+  and the first few.
+- **Deleting a channel, or taking a product off its last channel,** moves products to the default
+  channel. When that channel cannot take some of them, nothing is moved: the answer names them, and
+  the screen has the same field for each. `details.code` is then `moves_to_default`,
+  `moves_to_default_former` or `moves_to_default_hidden`.
+
+Adding products to a channel and saving URL keys wait for each other when they concern the same
+product or the same key, and while a large batch (more than 64 products) is added to the channel. A
+write that has waited 5 seconds is refused with `409 PRODUCT_URL_KEYS_BUSY` and changes nothing; send
+it again. The same holds for creating a product: a refused create leaves no product behind.
+
+No key is ever chosen for you.
+
+## When a channel changes its languages {#when-a-channel-changes-its-languages}
+
+- **A new language** is refused with `409 CHANNEL_LANGUAGE_URL_KEY_CONFLICTS` when a product would use its
+  Global key there and another product has that key on the channel, or when a key stored for that
+  language is another product's Global key there. `details.conflicts` lists the first 50 of these
+  products, the message names five, and both give the number of all. Otherwise a redirect whose key the
+  new language uses is removed: the key opens the product in that language, and leads to it with a
+  temporary redirect (307) in the others.
+- **Another product's redirect** does not stop a new language. A key a product uses on the channel comes
+  first: redirects of other products at that key are removed, also one kept from the time the channel
+  offered the language before.
+- **A removed language** may have been the only one to use a product's Channel or Global key. That key
+  then keeps a permanent redirect (308) in each language that is left.
+
+The channel's audit entry `sales_channel.product_url_redirects.follow_languages` holds the number of
+redirects added and removed, how many of the removed ones led to another product, and lists the first
+100 added and removed. The storefront follows within about a
+minute.
+
 ## Two products at one address {#two-products-at-one-address}
 
 A sales channel has one page per address, but it can hold two products with the same key: one has it
 as its Channel or Channel × language key, the other as its Global key and was assigned to the channel
-later. The page then opens the product whose key was set for the channel. The other product stays in
+later. A product is now checked when it is added to a channel, so most cases are older than that check.
+The page then opens the product whose key was set for the channel. The other product stays in
 the listings, and its link opens the wrong product.
 
 This read-only query lists the cases:
@@ -234,10 +286,12 @@ To repair a case, give the hidden product its own URL key on that channel. No ke
 
 | Code | Status | When |
 | --- | --- | --- |
-| `URL_KEY_TAKEN` | 409 | The key is another product's key in that channel (any language), or, for a Global key, anywhere |
+| `URL_KEY_TAKEN` | 409 | The key is another product's key in that channel (any language), or, for a Global key, anywhere; also a product that cannot be added to a channel for its key |
+| `CHANNEL_LANGUAGE_URL_KEY_CONFLICTS` | 409 | A sales channel cannot offer a new language: products there would use a key another product has |
 | `URL_KEY_REDIRECT_TAKEOVER_REQUIRED` | 409 | The key is another product's redirect and the write did not confirm the takeover |
+| `PRODUCT_URL_KEYS_BUSY` | 409 | The write waited 5 seconds for another one of the same product or key, or for many products being added to the channel; nothing was written, so send it again in a moment |
 | `URL_REDIRECT_NOT_FOUND` | 404 | `:redirectId` is not a redirect of the product |
-| `SCOPE_INVALID` | 422 | A key for a channel the product is not in, or a language the channel does not offer |
+| `SCOPE_INVALID` | 422 | A key for a channel that does not exist, or a language the channel does not offer |
 | `PRODUCT_NOT_FOUND` | 404 | The storefront resolve found no product available to the caller |
 | `PRODUCT_ARCHIVED` | 410 | The storefront resolve found an archived product |
 
@@ -438,6 +492,13 @@ For any other key, the resolve first looks for a [former spelling](#former-spell
 recorded by the upgrade, then for the same key in lower case: `/c/Drills` answers a 308 to
 `/c/drills` and is never served. Every redirect goes straight to the category's effective address,
 so there is one hop. None of this depends on the `seo` or `url_redirects` modules.
+
+An address without a language prefix that is first redirected to a language, as described
+[for products](#on-the-storefront), takes one redirect too: the storefront asks this resolve in the
+language it leads to and sends the visitor straight to the category's address there, with the filters,
+the sort order and the page of the request. It answers **308** or **307** as above, and no shared
+cache keeps the answer. Two addresses without a language prefix still take two redirects: a filter
+landing page under another key of its category, and a product by its key in another language.
 
 The storefront's category reads carry `urlKey`, the effective key at the request's channel and
 language, beside `slug`, which stays the Global key; build a category link with

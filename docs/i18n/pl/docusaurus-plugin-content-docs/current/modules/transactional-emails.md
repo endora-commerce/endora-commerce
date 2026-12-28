@@ -159,6 +159,10 @@ dostarczanym języku; wpis angielski jest równy `sampleValue`. Lista zmiennych 
 w edytorze oraz podgląd po stronie serwera pokazują przykład w edytowanym języku; gdy klucz się
 nie rozwiązuje, obowiązuje `sampleValue` z manifestu.
 
+`offAfterUpgrade: true` we wpisie jest opcjonalne. Służy do e-maila, którego instalacja dotąd nie
+wysyłała: w nowej instalacji jest od początku włączony, a po aktualizacji wyłączony, dopóki
+operator go nie włączy.
+
 Moduł, do którego należy e-mail, wysyła go przez port `TransactionalEmailSender` (wstrzykiwany przez
 kompozycję), zachowując dotychczasową idempotentność opartą na `messageId`:
 
@@ -219,6 +223,11 @@ utrzymywanej przez ten moduł czy panel administracyjny, a odrzucone przełącze
 `409 TRANSACTIONAL_EMAIL_NOT_DEACTIVATABLE` z powodem podanym przez ten moduł — w tej samej postaci,
 jakiej używa odmowa na poziomie modułu.
 
+E-mail, który pojawia się w nowej wersji, może po aktualizacji być na początku wyłączony, żeby klienci nie
+dostawali nowej wiadomości, zanim zdecyduje o tym operator. Jego wpis w manifeście ma wtedy
+`offAfterUpgrade: true`. W nowej instalacji jest od początku włączony. Ustawienie jest czytane raz, gdy
+e-mail pojawia się po raz pierwszy; później o przełączniku decyduje operator.
+
 ## Zapis dostarczenia
 
 Każda wysyłka pozostawia jeden wiersz w `email_deliveries` — tabeli należącej do modułu `email`:
@@ -274,7 +283,8 @@ płatności (`payment_status_changed`, przy otrzymaniu lub niepowodzeniu płatno
 (`shipment_created`, przy utworzeniu przesyłki).
 
 Inne moduły rejestrują własne: koszyki (`cart_approval_requested`, `cart_approved`,
-`cart_rejected`), faktury (`invoice_issued`), zapytania ofertowe (`quote_request_pdf` oraz
+`cart_rejected`), faktury (`invoice_issued`,
+`invoice_correction_issued`, `debit_note_issued`, `proforma_issued`), zapytania ofertowe (`quote_request_pdf` oraz
 jedenaście e-maili powiadomień `quote_request_customer_*` / `quote_request_operator_*`), CRM
 (`crm_event_reminder`), projekty (`projects_stage_deadline_alert`) i zadania
 (`tasks_task_reminder`, `tasks_daily_digest`). To, które z nich widać w danej instancji, zależy od

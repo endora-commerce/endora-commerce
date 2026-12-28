@@ -36,6 +36,7 @@ import {
 } from '@endora-commerce/admin-kit/ui';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { OrdersPanel, QuoteRequestsPanel, CartsPanel } from '../panels/HistoryPanels.js';
+import { ConsentsPanel } from '../panels/ConsentsPanel.js';
 import {
   OrganizationAssignmentField,
   CustomerGroupField,
@@ -60,6 +61,7 @@ import { AdminZone, useRecordTabZone } from '@endora-commerce/admin-kit/zones';
 import { History, UserRound } from 'lucide-react';
 import { DeleteCustomerDialog } from '../components/DeleteCustomerDialog.js';
 import { DEFAULT_TAB_ID, customerTabOf } from '../lib/customer-detail-tabs.js';
+import { languageName } from '../lib/language-name.js';
 
 interface AdminCustomerDetail {
   id: string;
@@ -84,29 +86,6 @@ interface AdminCustomerDetail {
    * with `?extensions=`; absent when it named none.
    */
   extensions?: Record<string, Record<string, unknown> | null>;
-}
-
-/**
- * Issue #1328 — a language tag by name, in the admin's language: `en-US` reads
- * "English (US)" to an English-speaking operator and "Angielski (USA)" to a
- * Polish-speaking one. `null` when no name is known for the tag's language, so
- * the row shows the tag alone rather than the tag echoed back as a "name".
- */
-function languageName(tag: string, adminLanguage: string): string | null {
-  try {
-    const names = new Intl.DisplayNames([adminLanguage], {
-      type: 'language',
-      languageDisplay: 'standard',
-      style: 'short',
-    });
-    const base = tag.split('-')[0] ?? tag;
-    if ((names.of(base) ?? base).toLowerCase() === base.toLowerCase()) return null;
-    const name = names.of(tag);
-    if (!name) return null;
-    return name.charAt(0).toLocaleUpperCase(adminLanguage) + name.slice(1);
-  } catch {
-    return null;
-  }
 }
 
 /** The e-mail language row's value: the language's name, the tag as secondary text. */
@@ -329,6 +308,12 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
   // After a delete the menu holds nothing for a deleted account; Restore, which replaces it,
   // takes focus.
   const restoreButtonRef = useRef<HTMLButtonElement>(null);
+  const focusRestoreOnceDeleted = useRef(false);
+  useEffect(() => {
+    if (!focusRestoreOnceDeleted.current || restoreButtonRef.current === null) return;
+    focusRestoreOnceDeleted.current = false;
+    restoreButtonRef.current.focus();
+  });
   useEffect(() => {
     if (impersonation.phase === 'active') storefrontLinkRef.current?.focus();
     if (impersonation.phase === 'ended') {
@@ -379,6 +364,14 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
    * (FR-016).
    */
   const canManage = hasPermission('customers:manage');
+  /**
+   * Issue #3238 — each account action is offered on the code its own route enforces:
+   * `POST …/mfa/reset` asks `mfa:reset` and `POST …/impersonate` asks
+   * `customers:impersonate`; Block, Unblock, Reset password, Delete and Restore ask
+   * `customers:manage` ({@link canManage}).
+   */
+  const canResetMfa = hasPermission('mfa:reset');
+  const canImpersonate = hasPermission('customers:impersonate');
   // Issue #3239 — what the last detach did; cleared by an assignment or a new detach.
   const [orgNotice, setOrgNotice] = useState<string | null>(null);
   // T138 (D-300.56) — while a stored customer field is keyed `extensions`, the route refuses every
@@ -546,9 +539,9 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
   const afterDelete = async (): Promise<void> => {
     setDeleting(false);
     actionStatus.clear();
+    focusRestoreOnceDeleted.current = true;
     await refresh();
     actionStatus.show(t('detail.done.delete'));
-    setTimeout(() => restoreButtonRef.current?.focus(), 0);
   };
 
   const startImpersonation = async (): Promise<void> => {
@@ -650,7 +643,7 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
               status={actionStatus.props}
               moreBusy={busy}
               secondary={
-                c.blocked || c.deleted ? (
+                canManage && (c.blocked || c.deleted) ? (
                   <>
                     {c.blocked ? (
                       <Button
@@ -698,12 +691,12 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
               {/* A deleted account takes none of these: Restore comes first. Block is
                   reversible (Unblock), so it is not styled destructive; its weight is in the
                   confirmation (issue #1471). */}
-              {!c.deleted && !c.blocked ? (
+              {canManage && !c.deleted && !c.blocked ? (
                 <RowActionMenuItem onSelect={(): void => askToConfirm('block')}>
                   {t('detail.action.block')}
                 </RowActionMenuItem>
               ) : null}
-              {!c.deleted ? (
+              {canManage && !c.deleted ? (
                 <RowActionMenuItem
                   onSelect={(): void =>
                     void act(
@@ -716,7 +709,7 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
                 </RowActionMenuItem>
               ) : null}
               {/* Feature 042 — Platform-Admin 2FA reset (gated by mfa:reset). */}
-              {!c.deleted ? (
+              {canResetMfa && !c.deleted ? (
                 <RowActionMenuItem onSelect={(): void => askToConfirm('resetMfa')}>
                   {t('detail.action.resetMfa')}
                 </RowActionMenuItem>
@@ -726,12 +719,12 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
                   administrator the start (FR-099), so the entry says why instead, in a short
                   reason, and stays reachable with the arrow keys. `disabled` keeps its one meaning
                   here: this screen's own session is already running. */}
-              {!c.deleted && productVisibilityRestricted ? (
+              {canImpersonate && !c.deleted && productVisibilityRestricted ? (
                 <RowActionMenuItem disabledReason={t('detail.impersonate.restricted.hint')}>
                   {t('detail.action.impersonate')}
                 </RowActionMenuItem>
               ) : null}
-              {!c.deleted && !productVisibilityRestricted ? (
+              {canImpersonate && !c.deleted && !productVisibilityRestricted ? (
                 <RowActionMenuItem
                   disabled={impersonation.phase === 'active'}
                   onSelect={(): void => {
@@ -742,8 +735,8 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
                   {t('detail.action.impersonate')}
                 </RowActionMenuItem>
               ) : null}
-              {!c.deleted ? <RowActionMenuSeparator /> : null}
-              {!c.deleted ? (
+              {canManage && !c.deleted ? <RowActionMenuSeparator /> : null}
+              {canManage && !c.deleted ? (
                 <RowActionMenuItem destructive onSelect={(): void => setDeleting(true)}>
                   {t('detail.action.delete')}
                 </RowActionMenuItem>
@@ -870,7 +863,7 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
               {orgNotice ?? ''}
             </p>
           </EditorSection>
-          <AddressesPanel customerId={id} onChanged={(): void => void refresh()} />
+          <AddressesPanel customerId={id} organizationId={c.organizationId} onChanged={(): void => void refresh()} />
           {/* Feature 091 / P7b — the twin of `organization.detail.after`. **One mount**: the
               member carries no prop that could tell two mounts apart, so a second one would
               render every contribution twice; its own member rather than shared with the
@@ -938,6 +931,7 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
             <OrdersPanel customerId={id} />
             <QuoteRequestsPanel customerId={id} />
             <CartsPanel customerId={id} />
+            <ConsentsPanel customerId={id} />
           </div>
         ) : null}
 

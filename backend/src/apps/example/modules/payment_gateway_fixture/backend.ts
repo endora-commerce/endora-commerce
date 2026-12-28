@@ -221,6 +221,7 @@ export class PaymentGatewayFixtureRefundHandler implements GatewayRefundHandler 
   async refund(_input: PaymentRefundInput): Promise<PaymentRefundResult> {
     return {
       state: 'failed',
+      nothingMoved: true,
       failureReason: 'The payment gateway fixture does not issue external refunds.',
     };
   }

@@ -59,6 +59,7 @@ function memoryEms(stored: object[]) {
     const em: Record<string, unknown> = {
       findOne,
       find,
+      count: async (entity: EntityClass, where: Row) => (await find(entity, where)).length,
       create: (entity: EntityClass, data: Row) => {
         note('create');
         return Object.assign(new entity(), data) as Row;

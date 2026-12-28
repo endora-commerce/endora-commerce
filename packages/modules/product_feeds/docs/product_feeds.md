@@ -121,8 +121,17 @@ provider, which is nobody's buyer, so no organization's or customer group's cont
 reaches it. Each product is priced at quantity 1, in the feed's currency, by the price books
 (the `price_lists` module): its base price, or a catalogue price book for everyone on the channel,
 or a sale when it is lower. A product with no price in the feed's currency is skipped with
-`missing_price`. Feed items are products: a product with variants is published at the product's own
-price, not per variant.
+`missing_price`.
+
+A template that lists **one item per variant**, as the Google and Meta templates do, publishes each
+variant at its own price: the one the product page shows when the visitor picks that variant. A
+variant without a price is skipped with `missing_price`, and the product's other variants stay. A
+template with one item per product publishes the product's own price.
+
+The availability is the variant's too: that of the product's stock while its variants share it, and
+of the variant's own stock once the product counts stock per variant, so a sold-out variant is
+`out_of_stock` while another is `in_stock`. It counts the warehouses that serve the feed's channel.
+A template with one item per product says `in_stock` when any variant is.
 
 A price is written at two places. A gross feed — the default presentation — adds the tax rate of
 the feed's tax country to the net price and rounds the exact result half-up: 29.50 at 23 % is
@@ -178,7 +187,8 @@ which permission it needs. The picker reads `GET /api/v1/admin/product-feeds/:id
 (`product_feeds:read` and `price_lists:read`): every book in the feed's currency, plus the pinned one
 whatever its currency, each with `unpublishableReason` (`null` when it would publish). A pinned feed then publishes that book's own lines — fixed prices, and percentages or
 adjustments taken off the catalogue price the channel would charge without that book — and **a
-product the book does not price is absent from the feed**. A base price book publishes its base prices. The pinned book publishes **only
+product, or a variant, the book does not price is absent from the feed**. A variant takes the book's
+row of its own, else the book's rows for its product over the variant's catalogue price. A base price book publishes its base prices. The pinned book publishes **only
 while it applies to anyone on the feed's channel at generation time**:
 
 - it is *Active* or *Scheduled*, and the run falls between its start and end dates;
@@ -197,7 +207,11 @@ not a failed run — no failed-run notification is raised, nothing is delivered 
 file is deliberately not kept serving. The withdrawn file is not deleted: it can still be downloaded
 from the run that produced it, and the usual retention removes it after the next publish. While the
 feed's last run is the withdrawal, the feed's page says the file was withdrawn. The live match count of
-*Criteria* and the price-range criterion use the same prices the next run will publish.
+*Criteria* and the price-range criterion use the same prices the next run will publish, read for the
+product itself: in a feed with one item per variant the criterion chooses products by the product's
+own price, and a chosen product lists every variant that has a price. The *Stock* criterion works the
+same way: a product with one variant in stock is in stock, and its sold-out variants are listed as
+`out_of_stock`.
 
 ### Category mapping (Google and Meta)
 
@@ -304,7 +318,9 @@ and never runs on schedule. Its Settings tab shows the schedule as not valid, wi
 says that it never runs; you can save the rest of the feed without changing it. Choose a valid
 schedule to make the feed run again. A schedule that names a value twice in one field ran until the
 platform moved to BullMQ 6 (0.118.0), which refuses it: its Settings tab names the field and says
-that the feed has stopped being generated on schedule. Save it without the repeat. The
+that the feed has stopped being generated on schedule. Save it without the repeat. The list of feeds
+shows *Schedule not valid* in the *Next run* column for every such feed, and each start of the
+platform writes the name of the feed to the log. The
 `product_feeds.taxonomy_fetch_cron` setting is read the same way: a stored value the scheduler
 refuses is replaced by the default schedule, and the log says so.
 
@@ -314,6 +330,26 @@ refuses is replaced by the default schedule, and the log says so.
 - Disabling a feed stops both the schedule and the public URL.
 - Postgres is the source of truth for schedules; the queue is a derived index rebuilt at start, so a
   flushed Redis loses nothing.
+
+#### Choosing the time
+
+A feed changes only when it is generated. A product that is switched off, archived or taken off the
+channel stays in the published file until the next run, and in the channel until it fetches that
+file. So match the schedule to the channel's own fetch, which you find in the channel's settings:
+
+- **The channel fetches once a day:** generate shortly before the fetch, for example an hour. Leave
+  more time than a run takes; the run list shows the duration. A feed generated just after the
+  fetch reaches the channel almost a day late.
+- **The channel fetches every hour, or you push the file to a partner:** generate every hour. With a
+  large catalogue, first check that a run takes much less than an hour.
+
+When a product must leave the feed at once, use **Generate now**: it publishes a new file without
+waiting for the schedule. The channel still shows the product until it fetches that file.
+
+**When the last product leaves a feed**, the run ends as `empty`, nothing new is published, and the
+previous file, with that product in it, **stays available at the link**. No notification is sent.
+If the feed is to stay without products, disable it: that stops the public URL. A file already
+delivered to a partner's server stays there, so remove it on their side.
 
 ### The link, and rotating it
 
@@ -698,15 +734,22 @@ exact secrets in play and removes those strings, rather than guessing what a pas
 The test harness injects adapters that refuse every send, for the same reason it injects a taxonomy
 fetcher that cannot fetch: no test in this repository may upload a priced catalogue anywhere.
 
+### Availability
+
+`inventoryAvailabilityPort` answers it, once per batch: `resolveAvailabilityBands` for the products
+and, where the template lists variants, `resolveVariantAvailability` for the variants. `inventory`
+decides whose stock a variant uses.
+
 ### Pricing
 
 A run never reads another module's tables. An unpinned feed prices each batch through one
 `resolveLinePrices` call on `price_lists`' `pricingService` port, as a guest (`organization: null`,
-`customerGroupId: null`) on the feed's channel and currency, at quantity 1, without a variant. A
-pinned feed reads `namedListPrices({ priceListId, currencyCode, productIds, salesChannelId })` —
-the book's rows other than variant rows, at quantity 1, over the guest catalogue price of the
-channel resolved **without the pinned book**; a product the book does not price is absent from the
-answer (`services/named-list-price-resolver.ts`). The answer is empty while the book does not
+`customerGroupId: null`) on the feed's channel and currency, at quantity 1: one line per variant where
+the template lists variants, else one per product. A pinned feed reads
+`namedListPrices({ priceListId, currencyCode, productIds, variantIds, salesChannelId })` — the book's
+rows at quantity 1, over the guest catalogue price of the channel resolved **without the pinned
+book**, by product id and by the id of each variant in `variantIds`; a product or a variant the book
+does not price is absent from the answer (`services/named-list-price-resolver.ts`). The answer is empty while the book does not
 publish: `namedListPublishability({ priceListId, currencyCode, salesChannelId })` on the same
 `FeedPricingPort` (`plugin.ts`) says whether it does, and why not — a reason of
 `pinnedPriceBookUnpublishableReasonSchema` in `@endora-commerce/contracts` (`not_found`,

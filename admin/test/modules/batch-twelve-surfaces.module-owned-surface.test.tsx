@@ -167,8 +167,11 @@ interface Subject {
   readonly module: string;
   /** The landing route its nav entry points at. */
   readonly route: string;
-  /** The code that opens that landing route. */
-  readonly permission: string;
+  /**
+   * The code that opens that landing route, or the codes any one of which does
+   * (issue #3238: `quote_requests` opens its list to `rfqs:read` or `rfqs:handle`).
+   */
+  readonly permission: string | readonly string[];
   /**
    * A **real** code this module's gate must not accept — a near miss rather
    * than a straw one, so the case fails if the gate compares nothing.
@@ -190,6 +193,11 @@ interface Subject {
   readonly zones: readonly string[];
   /** Whether the manifest declares `activation.nonDeactivatable`. */
   readonly locked: boolean;
+}
+
+/** The codes a subject's requirement names: one, or each member of an any-of set. */
+function codesOf(permission: Subject['permission']): readonly string[] {
+  return typeof permission === 'string' ? [permission] : permission;
 }
 
 const SUBJECTS: readonly Subject[] = [
@@ -216,11 +224,11 @@ const SUBJECTS: readonly Subject[] = [
   {
     module: 'quote_requests',
     route: '/quote-requests',
-    permission: 'rfqs:handle',
-    // This module declares exactly one code — `routes.admin.ts` and
-    // `routes.sales-reps.ts` each build a single `requireAdmin('rfqs:handle')`
-    // and gate reads and writes alike with it — so the near miss has to come
-    // from a neighbouring domain. `orders:read` is the sharp choice rather than
+    permission: ['rfqs:read', 'rfqs:handle'],
+    // Issue #3238 — the reads accept `rfqs:read` or `rfqs:handle`, the writes
+    // `rfqs:handle` alone, so the list opens to either code. Both of the
+    // module's own codes open it, so the near miss has to come from a
+    // neighbouring domain. `orders:read` is the sharp choice rather than
     // an arbitrary one: the quote desk converts a quote into an order, an order
     // clerk plausibly holds it, and a gate that compared nothing would let that
     // clerk into the quote desk.
@@ -356,6 +364,9 @@ function sidebarHrefs(): (string | null)[] {
 
 /** The admin's own unknown-path answer, rendered by `ModuleRoute`'s gate. */
 const notFoundIsRendered = (): boolean => screen.queryAllByText(/app\.notFound/).length > 0;
+// Issue #3555: a screen of a module that is on, withheld by permission, names the permission
+// it needs instead of answering "not found".
+const noAccessIsRendered = (): boolean => screen.queryAllByText(/app\.noAccess\./).length > 0;
 
 /**
  * A concrete URL for a declared route pattern.
@@ -376,7 +387,7 @@ describe.each(SUBJECTS)('$module owns its admin surface', (subject) => {
     // assertion in this repository puts one first: an absence proves nothing
     // until the presence has been seen.
     presentModules = new Set([subject.module]);
-    permissions = new Set([subject.permission, subject.nearMiss]);
+    permissions = new Set([...codesOf(subject.permission), subject.nearMiss]);
     renderAt('/');
     for (const target of subject.navTargets) {
       expect(sidebarHrefs(), target).toContain(target);
@@ -391,13 +402,13 @@ describe.each(SUBJECTS)('$module owns its admin surface', (subject) => {
     // moving, and a registry that dropped a route would leave the landing
     // screen answering and the rest on the admin's not-found page.
     presentModules = new Set([subject.module]);
-    permissions = new Set([subject.permission, subject.nearMiss]);
+    permissions = new Set([...codesOf(subject.permission), subject.nearMiss]);
     for (const pattern of subject.routes) {
       const rendered = renderAt(concreteUrl(pattern));
       // The screen's own content is behind a `React.lazy` boundary and a
       // pending fetch, so what is asserted is the gate's answer: `ModuleRoute`
       // let the route through, which is the opposite of the two cases below.
-      await waitFor(() => expect(notFoundIsRendered(), pattern).toBe(false));
+      await waitFor(() => expect(notFoundIsRendered() || noAccessIsRendered(), pattern).toBe(false));
       rendered.unmount();
     }
   });
@@ -408,7 +419,7 @@ describe.each(SUBJECTS)('$module owns its admin surface', (subject) => {
     // "what could be here", and the render is what withdraws it, so an
     // operator's flip needs no rebuild.
     presentModules = new Set();
-    permissions = new Set([subject.permission, subject.nearMiss]);
+    permissions = new Set([...codesOf(subject.permission), subject.nearMiss]);
     const shell = renderAt('/');
     for (const target of subject.navTargets) {
       expect(sidebarHrefs(), target).not.toContain(target);
@@ -433,7 +444,7 @@ describe.each(SUBJECTS)('$module owns its admin surface', (subject) => {
     shell.unmount();
 
     const deepLink = renderAt(subject.route);
-    await waitFor(() => expect(notFoundIsRendered()).toBe(true));
+    await waitFor(() => expect(noAccessIsRendered()).toBe(true));
     deepLink.unmount();
   });
 
@@ -444,14 +455,17 @@ describe.each(SUBJECTS)('$module owns its admin surface', (subject) => {
     expect(sidebarHrefs()).not.toContain(subject.route);
     withheld.unmount();
 
-    permissions = new Set([subject.permission]);
-    const back = renderAt('/');
-    expect(sidebarHrefs()).toContain(subject.route);
-    back.unmount();
+    // Each code of an any-of requirement restores both surfaces on its own.
+    for (const code of codesOf(subject.permission)) {
+      permissions = new Set([code]);
+      const back = renderAt('/');
+      expect(sidebarHrefs(), code).toContain(subject.route);
+      back.unmount();
 
-    const screenBack = renderAt(subject.route);
-    await waitFor(() => expect(notFoundIsRendered()).toBe(false));
-    screenBack.unmount();
+      const screenBack = renderAt(subject.route);
+      await waitFor(() => expect(notFoundIsRendered() || noAccessIsRendered(), code).toBe(false));
+      screenBack.unmount();
+    }
   });
 });
 
@@ -469,7 +483,7 @@ describe('both are switchable, so the operator axis is real for each', () => {
     // above cannot have, because there nothing is present at all.
     const others = SUBJECTS.filter((entry) => entry.module !== subject.module);
     presentModules = new Set(SUBJECTS.map((entry) => entry.module));
-    permissions = new Set(SUBJECTS.flatMap((entry) => [entry.permission, entry.nearMiss]));
+    permissions = new Set(SUBJECTS.flatMap((entry) => [...codesOf(entry.permission), entry.nearMiss]));
     const on = renderAt('/');
     expect(sidebarHrefs()).toContain(subject.route);
     on.unmount();
@@ -593,10 +607,10 @@ describe.each(SUBJECTS)('the shell no longer names $module by hand', (subject) =
       /* @vite-ignore */ subject.specifier
     )) as typeof import('@endora-commerce/mod-invoices/admin');
     const landing = (contributions.routes ?? []).find((route) => route.path === subject.route);
-    expect(landing?.requiredPermission).toBe(subject.permission);
+    expect(landing?.requiredPermission).toEqual(subject.permission);
     expect(landing?.index).toBe(true);
     const entry = (contributions.nav ?? []).find((nav) => nav.to === subject.route);
-    expect(entry?.requiredPermission).toBe(subject.permission);
+    expect(entry?.requiredPermission).toEqual(subject.permission);
     expect(entry?.section).toBe(subject.section);
     expect(entry?.labelKey).toBe(subject.labelKey);
     expect((contributions.nav ?? []).map((nav) => nav.to)).toEqual(subject.navTargets);

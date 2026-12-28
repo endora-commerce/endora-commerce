@@ -41,6 +41,7 @@ function harness(opts: { terms?: 'buyer' | 'payer'; usable?: boolean; approvalSt
     flush: async () => {
       flushed += 1;
     },
+    transactional: async (body: (em: unknown) => Promise<unknown>) => body(tx),
   };
   const usable = opts.usable ?? true;
   const terms = opts.terms ?? 'payer';
@@ -74,10 +75,13 @@ function harness(opts: { terms?: 'buyer' | 'payer'; usable?: boolean; approvalSt
   // The Command that writes a change of a cart in approval, with the history rows it stages observed.
   const recorded: Array<Record<string, unknown>> = [];
   const tx = {
+    // `lockCart` reads and sets the transaction's `lock_timeout`.
+    execute: async () => [],
     findOne: async () => cart,
     find: async () => items,
     create: (_entity: unknown, data: Record<string, unknown>) => data,
     persist: (row: Record<string, unknown>) => void recorded.push(row),
+    flush: em.flush,
   };
   const run = async (command: Command<unknown>) => (await command.run({ em: tx } as unknown as CommandContext)).result;
   const approval = new CartApprovalService(

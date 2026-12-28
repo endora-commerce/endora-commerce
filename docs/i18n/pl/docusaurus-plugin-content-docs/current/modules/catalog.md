@@ -103,7 +103,10 @@ wybraną wartością atrybutu.
   liczbowy, cenowy lub datowy (`range`) jest pomijany, gdy żaden liczony produkt nie ma jego
   wartości. Wartość opróżniona dla kanału lub języka to brak wartości, tak w opcjach, jak i w
   zakresach.
-- Zakres cen (`minPrice`, `maxPrice`) nie zawęża liczników.
+- Zakres cen (`minPrice`, `maxPrice`) zawęża liczniki tak samo jak listę, według cen wywołującego.
+  Dopóki te ceny nie są zapisane (tuż po pierwszej wizycie w nowym kanale, walucie albo cenniku
+  kupującego), liczniki pomijają zakres. Strona, która ukrywa ceny, odrzuca go z
+  `400 PRICE_ORDERING_UNAVAILABLE`, tak jak lista.
 - `filter[attr.<key>]` wskazujący atrybut, który nie jest filtrowalny, jest odrzucany z
   `400 FILTER_NOT_ALLOWED`, tak samo jak na liście.
 - Bez żadnego z tych parametrów liczniki obejmują, jak dotąd, wszystkie produkty, które wywołujący
@@ -160,7 +163,7 @@ Odpowiedź jest odpowiedzią listy z dodanym `pageInfo`:
 {
   "data": [ /* produkty strony */ ],
   "pagination": { "cursor": "…", "hasMore": true, "limit": 24 },
-  "capabilities": { "priceOrdering": true, "priceDisplayMode": "net_only" },
+  "capabilities": { "priceOrdering": true, "priceDisplayMode": "net_only", "priceRangeBasis": "net" },
   "pageInfo": { "page": 3, "pageSize": 24 }
 }
 ```
@@ -169,9 +172,11 @@ Odpowiedź jest odpowiedzią listy z dodanym `pageInfo`:
   produktu, więc klient może stamtąd kontynuować stronami kursora.
 - **Za ostatnią stroną** odpowiedź to `200` bez produktów, z `hasMore: false` i bez kursora.
 - `capabilities.priceDisplayMode` mówi, jak ceny są pokazywane pytającemu (`net_only`,
-  `both`, `gross_only` albo `none`), w każdej odpowiedzi listy. `minPrice`
-  i `maxPrice` zawsze porównują ceny netto, więc strona pokazująca ceny brutto opisuje zakres cen
-  jako netto. Pola nie ma, gdy nie odpowiada żaden moduł cenników.
+  `both`, `gross_only` albo `none`), w każdej odpowiedzi listy. Pola nie ma, gdy nie odpowiada
+  żaden moduł cenników.
+- `capabilities.priceRangeBasis` mówi, które ceny porównują `minPrice` i `maxPrice`: `net` (netto)
+  albo `gross` (brutto), więc strona może podpisać swoje pola. Zobacz
+  `priceBasis` poniżej.
 - `pageInfo` nie zawiera sumy. Liczba stron wynika z [liczby produktów](#product-count).
 - **Odmowy.** Każda to `400 VALIDATION_FAILED` z `details: [{ path, issue }]`:
 
@@ -184,7 +189,7 @@ Odpowiedź jest odpowiedzią listy z dodanym `pageInfo`:
 
 Strona jest odczytywana z PostgreSQL niezależnie od `CATALOG_SEARCH_BACKEND`, więc odpowiedź ma
 `x-search-backend: postgres`. Jej zapytanie ma limit czasu 5 sekund. Strona, która go osiągnie,
-kończy się zwykłym błędem serwera, jak każdy nieudany odczyt listy. Gdy
+jest odrzucana z [`503 CATALOG_LISTING_TIMED_OUT`](#listing-timed-out). Gdy
 [liczba produktów](#product-count) dla wywołującego jest w pamięci podręcznej, a strona N zaczyna się
 co najmniej jedną pełną stronę za nią, odpowiedzią jest pusta odpowiedź „za ostatnią stroną”,
 udzielona bez odczytu produktów. Strona, która zaczyna się bliżej, jest odczytywana, więc lista,
@@ -217,6 +222,39 @@ Trasa sprawdza kombinacje przez `productListPageRefusals` z `@endora-commerce/co
 `limit`, o który prosiło żądanie, przed obcięciem do 200. Zapamiętaną liczbę czyta przez
 `ProductCountCache.knownTotalItems`, która nigdy jej nie liczy.
 
+### Wyszukiwanie tekstu w PostgreSQL {#text-search-in-postgresql}
+
+Na `GET /api/v1/catalog/products` z `q` odpowiada indeks wyszukiwania. PostgreSQL odpowiada, gdy indeks
+jest niedostępny, gdy moduł Search jest wyłączony, przy `CATALOG_SEARCH_BACKEND=postgres` oraz na
+żądanie, którego indeks nie obsługuje (`changedSince`, zakres cen albo sortowanie po cenie).
+`GET /api/v1/external/catalog/products` zawsze czyta z PostgreSQL.
+
+W kolejności domyślnej i po nazwie lista z `q` ma ten sam limit czasu zapytania 5 sekund co numerowana
+strona. Lista, która go osiągnie, jest odrzucana z
+[`503 CATALOG_LISTING_TIMED_OUT`](#listing-timed-out).
+
+**Dla inżynierów.** W kategorii `gatheredProductsSql`
+(`src/backend/services/gathered-products.sql.ts`) znajduje produkty kategorii, potem te, które pasują
+do filtrów, i dopiero wtedy dołącza kanał. PostgreSQL nie potrafi oszacować, ile produktów pasuje do
+tekstu, i w jednym zapytaniu porównywał każdy pasujący produkt z każdym produktem kanału.
+[Liczby przy filtrach](#facet-counts) dla wyszukiwania tekstu i lista po nazwie są odczytywane tak
+samo, a bez kategorii: z produktów kanału. Lista w kolejności domyślnej bez kategorii czyta zamiast
+tego produkty od najnowszych i kończy, gdy strona jest pełna.
+
+### Lista, która trwa zbyt długo {#listing-timed-out}
+
+Numerowana strona, lista z `q` w kolejności domyślnej albo po nazwie oraz
+[liczby przy filtrach](#facet-counts) mają w bazie danych po 5 sekund.
+Gdy potrzebują więcej, odpowiedzią jest `503 CATALOG_LISTING_TIMED_OUT` z `Retry-After: 10` i
+`Cache-Control: private, no-store`, bez `data` i bez `pagination`: lista się nie skończyła, a to samo
+żądanie z tym samym `cursor` można po przerwie wysłać ponownie.
+
+Referencyjny storefront sam nie ponawia żądania. Gdy zabraknie produktów, pokazuje „Nie udało się
+wczytać tej strony” z przyciskiem „Spróbuj ponownie”, a nie pustą listę. Gdy zabraknie liczb, pokazuje
+produkty, a w panelu filtrów „Nie udało się wczytać filtrów. Spróbuj ponownie za chwilę.”; wybrane już
+filtry nadal obowiązują i można je wyczyścić. Tak samo postępuje, gdy odczyt liczb kończy się innym
+błędem serwera albo trwa ponad 10 sekund.
+
 ### Liczba produktów {#product-count}
 
 Storefront, który numeruje strony listy, musi wiedzieć, ile jest stron.
@@ -228,8 +266,10 @@ niego nie czeka.
 | --- | --- |
 | `filter[category]=<slug>` | Kategorii i jej aktywnych podkategorii, o ile pokazuje je kanał sprzedaży. Slug, który nie wskazuje aktywnej kategorii pokazywanej w kanale, daje `0` |
 | `filter[attr.<key>]=<value>`, powtarzalny | Wybranych wartości, w znaczeniu listy: wartości jednego atrybutu są alternatywami, różne atrybuty muszą pasować wszystkie |
+| `minPrice`, `maxPrice`, `priceBasis` | Produktów, których cena dla wywołującego mieści się w zakresie, tak jak filtruje nimi lista |
 
-Pozostałe parametry są pomijane. `filter[attr.<key>]` wskazujący atrybut, który nie jest
+Pozostałe parametry są pomijane. Strona, która ukrywa ceny, odrzuca zakres cen z
+`400 PRICE_ORDERING_UNAVAILABLE`. `filter[attr.<key>]` wskazujący atrybut, który nie jest
 filtrowalny, jest odrzucany z `400 FILTER_NOT_ALLOWED`, tak jak odrzuca go lista. Odpowiedź to
 `{ "totalItems": 240 }`:
 
@@ -246,6 +286,9 @@ filtrowalny, jest odrzucany z `400 FILTER_NOT_ALLOWED`, tak jak odrzuca go lista
   5 sekund. Gdy go osiągnie, odpowiedź to `{ "totalItems": null }`, a ten wynik jest zapamiętywany
   na minutę, więc lista nie jest liczona od nowa przy każdym żądaniu. Storefront pokazuje wtedy
   odnośniki „poprzednia” i „następna” bez numerów stron.
+- **Z zakresem cen jest liczona przy każdym żądaniu**, według cen wywołującego, i nie jest
+  przechowywana. Zmiana ceny dociera do niej w ciągu około minuty. Dopóki ceny wywołującego nie są
+  zapisane, odpowiedź to `null`.
 - **Jest zawsze odczytywana z PostgreSQL**, niezależnie od `CATALOG_SEARCH_BACKEND`.
 
 Jak każdy publiczny odczyt podlega globalnemu limitowi żądań platformy (`BACKEND_RATE_LIMIT_MAX`).
@@ -255,7 +298,9 @@ liczenia, które się nie skończyło.
 **Dla programistów.** Trasa czyta parametry przez `parseListingFilterQuery`, tak jak lista i
 liczniki filtrów. Liczenie przygotowuje `CatalogQueryService.prepareProductCount`. To `count(*)`
 po zawężeniu samej listy, z warunkiem dostępności w postaci złączenia (`joined`,
-`product-availability.sql.ts`), bo czyta każdy pasujący wiersz. `ProductCountCache`
+`product-availability.sql.ts`), bo czyta każdy pasujący wiersz. Z filtrem
+atrybutu produkty są najpierw zawężane w osobnej części zapytania, bo inaczej Postgres wybiera
+złączenie, które w dużym katalogu trwa kilka sekund. `ProductCountCache`
 (`src/backend/services/product-count-cache.ts`) przechowuje wynik w Redis pod
 `b2b:catalog:product-count:v1:<sha-256>`. Skrót jest liczony z kanału, języka, grupy odbiorców,
 posortowanych identyfikatorów kategorii i posortowanych filtrów atrybutów. Równoczesne żądania o
@@ -388,13 +433,36 @@ Na stronie modułu `price_lists` opisano, jak wybierana jest cena, którą płac
   zawsze są przed produktami bez ceny. Porządek według ceny zawsze pochodzi z PostgreSQL, nigdy z
   indeksu wyszukiwania. Przechodzenie kursorem przez porządek według ceny pokazuje każdy produkt raz,
   o ile jego cena się w tym czasie nie zmienia; produkt, którego cena zmieni się w trakcie, może
-  pojawić się dwa razy albo wcale, jak przy każdym kursorze po bieżącej cenie. Strona może być krótsza,
-  a nawet pusta, i mimo to mieć dalszy ciąg (`hasMore: true`), gdy większość odczytanych wierszy jest
-  ukryta przed oglądającym; wtedy należy podążyć za jej kursorem.
+  pojawić się dwa razy albo wcale, jak przy każdym kursorze po bieżącej cenie. Strona w porządku
+  według ceny może być krótsza, a nawet pusta, i mimo to mieć dalszy ciąg (`hasMore: true`), gdy
+  większość odczytanych wierszy jest ukryta przed oglądającym; wtedy należy podążyć za jej kursorem.
+  Zakres cen w innym porządku odczytuje tylko pasujące produkty, więc strony są pełne aż do końca
+  listy, a zakres, do którego nic nie pasuje, mówi to przy pierwszym żądaniu. Produkt, którego cena
+  właśnie wyszła poza zakres, znika ze swojej strony. Zapisane ceny są odświeżane w ciągu około
+  minuty od zmiany; do tego czasu może brakować produktu, którego cena właśnie weszła w zakres,
+  a liczba produktów może się różnić od listy. Gdy wiele cen właśnie wyszło poza zakres albo ceny
+  oglądającego nie są jeszcze zapisane, strona może być krótsza lub pusta i mimo to mieć dalszy ciąg;
+  wtedy należy podążyć za jej kursorem.
   Kursor porządku według ceny i zakresu cen jest zapieczętowany: nie da się go odczytać ani zmienić,
   bo miejsce, od którego prowadzi dalej, może być produktem, którego oglądający nie widzi. Kursor,
   którego nie da się otworzyć — zmieniony, wydany przez wersję sprzed pieczętowania albo przed zmianą
   klucza sesji instancji — zaczyna listę od pierwszej strony.
+- **Podstawa sortowania po cenie** — z `priceBasis=displayed` parametry `sort=price` i `sort=-price`
+  porządkują według ceny brutto na stronie, która pokazuje tylko ceny brutto (`gross_only`), według
+  stawki VAT każdego produktu. Bez niego, z `net` oraz na stronie, która pokazuje ceny netto albo obie,
+  porządkują według ceny netto. Porównywana jest dokładna cena brutto, przed zaokrągleniem, więc dwie
+  karty z tą samą pokazaną ceną mogą mieć różne miejsca. Po aktualizacji z wersji sprzed tej zmiany
+  porządek pozostaje według cen netto, dopóki worker cen nie przebuduje zapisanych cen, co robi sam.
+  Sklep wysyła `displayed`.
+- **Podstawa zakresu cen** — `priceBasis` mówi, które ceny
+  porównują `minPrice` i `maxPrice` na liście, w liczbie produktów i w licznikach filtrów. Bez niego,
+  a także z `net`, porównują ceny netto. Z `displayed` porównują ceny, które widzi wywołujący: brutto
+  na stronie, która pokazuje tylko ceny brutto (`gross_only`), według stawki VAT każdego produktu
+  i zaokrąglone tak jak na karcie, a netto na stronie, która pokazuje ceny netto albo obie. Gdy stawek
+  VAT nie da się odczytać, karty pokazują ceny netto i te ceny porównuje zakres. Podstawa dotyczy całej
+  strony: produkt z własnym trybem wyświetlania jest porównywany tak jak pozostałe. Inna wartość jest
+  odrzucana z `400 VALIDATION_FAILED`. Sklep wysyła `displayed` i nadaje filtrowi nagłówek *Cena
+  brutto* albo *Cena netto* wszędzie tam, gdzie karty pokazują cenę brutto.
 - **Stronicowanie i czas utworzenia** — domyślny porządek, a także porządek produktów bez ceny, które
   następują po porządku według ceny, to czas utworzenia produktu, od najnowszego. Jest on zapisywany
   z dokładnością do milisekundy: wartość zapisana przez SQL, na przykład `now()` importu lub wstawiania
@@ -934,8 +1002,8 @@ Wiersz outboxu zawiera wyłącznie `productId` i `changedFields`, nigdy wartośc
 do żadnej Organizacji, więc jego handler działa w zakresie systemowym.
 
 - **`product.update`, który niczego nie zmienia**, mimo to zatwierdza wersję edytora produktu,
-  więc jego hooki działają raz z `changedFields: []`, a handler `afterCommit` dostaje wiersz z
-  `changedFields: []`. Oba zapisy zakresów wycofują zapis, który niczego nie zmienia, i ich hooki
+  więc jego hooki `beforeCommit` działają raz z `changedFields: []`. Handler `afterCommit` dostaje
+  powiadomienie tylko wtedy, gdy taki hook zgłosił własny zapis. Oba zapisy zakresów wycofują zapis, który niczego nie zmienia, i ich hooki
   nie działają.
 - **Edycja masowa nie jest dostępna dla hooków.** Każdy produkt zapisywany przez edycję masową,
   w trybie bezpośrednim i w kolejce, przechodzi jako `product.bulk_update.item` (przywrócenie z
@@ -1299,6 +1367,17 @@ magazynowych z CSV zapisują aktywny produkt; w porcie odczytu katalogu (`catalo
 metody `findBySku`, `findBySkus` i `findVariantsBySkus` zwracają aktywny produkt lub wariant, jeśli
 taki istnieje, a w przeciwnym razie ostatnio usunięty z tym SKU — najwyżej jeden na SKU. Przekaż
 `{ liveOnly: true }` do `findBySku` i `findBySkus`, aby całkowicie pominąć usunięte produkty.
+
+Te wyszukiwania porównują SKU dokładnie: SKU jest unikalne z uwzględnieniem wielkości liter, więc
+`DEMO-X` i `demo-x` mogą istnieć jednocześnie, a każde wywołanie bez opcji dostaje dokładną
+odpowiedź. `findBySkus` i `findVariantsBySkus` przyjmują też `{ matchCase: 'insensitive' }`, które
+zwraca każdy aktywny produkt lub wariant, którego SKU jest równe żądanemu bez względu na wielkość
+liter, każdy z zapisanym SKU i nie tylko jeden na SKU, więc wywołujący odróżnia jedno dopasowanie od
+kilku. `liveOnly` jest wtedy domyślne; `activeOnly` i `include` działają jak bez tej opcji. Każdy
+wiersz ma wtedy `matchedSkus`: żądane SKU, do których pasuje, porównane tak jak robi to `lower()` w
+Postgresie. Grupuj według tego pola, nigdy według `toLowerCase()` z JavaScriptu, które niektóre znaki
+(np. `İ`) zamienia inaczej. Import szybkiego zamówienia używa tej opcji dla SKU, których nie znalazł
+w dokładnym brzmieniu wśród aktywnych produktów.
 
 ### Zmiana zestawu atrybutów
 

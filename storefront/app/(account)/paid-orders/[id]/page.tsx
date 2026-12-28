@@ -7,6 +7,7 @@ import { localeRedirect } from '../../../../lib/i18n/navigation';
 import { tForLocale } from '../../../../lib/i18n/messages';
 import { format } from '../../../../lib/i18n/format';
 import { getPaidOrder } from '../../../../lib/api/related-payers';
+import { readAmountSide } from '../../../../lib/orders/amount-side';
 import { PaidOrderDetailView } from '../../../../components/account/PaidOrders';
 
 /** Not indexed: an authenticated surface (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010). */
@@ -30,7 +31,7 @@ export default async function PaidOrderPage({ params }: { params: Promise<{ id: 
   return (
     <div className="b2b-auth max-w-[820px]">
       <h1>{format(t('account.paidOrders.heading.detail'), { number: order.businessId })}</h1>
-      <PaidOrderDetailView order={order} locale={locale} />
+      <PaidOrderDetailView order={order} locale={locale} side={await readAmountSide(order.items, ctx)} />
     </div>
   );
 }

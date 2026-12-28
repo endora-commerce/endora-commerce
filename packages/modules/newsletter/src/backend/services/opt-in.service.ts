@@ -71,8 +71,9 @@ export class NewsletterOptInService {
   }
 
   /**
-   * Unsubscribe tokens are long-lived (1 year) so links in old mail keep
-   * working. `language` is the e-mail's: the link opens its page in it.
+   * The link of an unsubscribe keeps working for good: `verify` does not read the
+   * expiry of its token. The token still names one for 0.117 and older, which read
+   * it: without it, no link would work after a return to such a version. `language` is the e-mail's: the link opens its page in it.
    */
   mintUnsubscribeToken(subscriberId: string, language: string): string {
     return this.tokens.mint('unsubscribe', { id: subscriberId, language }, 365 * 24 * 3600);

@@ -279,6 +279,32 @@ export const manifest = defineModuleManifest({
         'automatically, not about an owner that is not there.',
     },
     {
+      moduleId: 'payments',
+      name: 'paymentRefundRecordReadPort',
+      kind: 'degrades-without',
+      whenAbsent:
+        'the case of an unfinished settlement cannot say whether its refund went out; settling ' +
+        'as a refund refuses while payments is off, and every other resolution is unaffected',
+      reason:
+        'Issue #2903 — a settlement left unfinished asks what became of the refund it made, and a ' +
+        'case an older version left unfinished is recognised by it. Asked only while ' +
+        "`effectiveState.isPresent('payments')`. A `lazyPort` forward; no table of that owner is " +
+        'referenced.',
+    },
+    {
+      moduleId: 'invoices',
+      name: 'issuedCorrectionReadPort',
+      kind: 'degrades-without',
+      whenAbsent:
+        'a case whose settlement an older version left unfinished is not recognised by its ' +
+        'corrective invoice; nothing else about the settlement changes',
+      reason:
+        'Issue #2903 — a case left unfinished before the settlement stored its decision is ' +
+        'finished with the figures of the correction it issued. Asked only while ' +
+        "`effectiveState.isPresent('invoices')`. A `lazyPort` forward; no table of that owner is " +
+        'referenced.',
+    },
+    {
       moduleId: 'invoices',
       name: 'correctiveInvoicePort',
       kind: 'refuses-without',
@@ -328,13 +354,27 @@ export const manifest = defineModuleManifest({
     },
     {
       moduleId: 'credit_limits',
+      name: 'creditTopupReadPort',
+      kind: 'degrades-without',
+      whenAbsent:
+        'an unfinished settlement cannot say whether its credit was given, nor a form what is owed on ' +
+        'a credit limit; a credit, and a refund of an order so owed, refuse; the rest is unaffected',
+      reason:
+        'Issue #2903 — the credit half of what `paymentRefundRecordReadPort` answers for a refund. ' +
+        "Asked only while `effectiveState.isPresent('credit_limits')`: a shop that grants no " +
+        'credit has it off for good and must go on refunding. A `lazyPort` forward; no table of ' +
+        'that owner is referenced.',
+    },
+    {
+      moduleId: 'credit_limits',
       name: 'creditTopupPort',
       kind: 'refuses-without',
       whenAbsent:
-        'a return cannot be settled as store credit — the credit resolution refuses; refunds, ' +
-        'replacements and repairs are unaffected',
+        'a return cannot be settled as store credit, nor refunded while its order is owed on a credit ' +
+        'limit — both refuse; other refunds, replacements and repairs are unaffected',
       reason:
-        'Only the `credit` resolution reaches this port, and only for a case that carries an ' +
+        'Only the `credit` resolution, and a refund of an order still owed on a credit limit ' +
+        '(issues #3377, #3395), reach this port, and only for a case that carries an ' +
         'organisation — a case without one already answers `applied: false` without asking. A ' +
         '`lazyPort` forward with no fallback. Binding it would be the sharpest of the three ' +
         'false couplings: a shop that grants no deferred-payment credit has every reason to ' +
@@ -449,6 +489,26 @@ export const manifest = defineModuleManifest({
         variable('caseUrl', 'Link to the case in the customer account', 'https://shop.example.com/returns/…'),
       ],
     },
+    // Issue #3284 — sent once, when the case is settled, instead of the status e-mail.
+    {
+      code: 'return_settled',
+      name: 'Return or complaint settled (to the customer)',
+      group: 'returns',
+      variables: [
+        variable('caseReference', 'Case reference', 'RMA-1042'),
+        variable('refundAmount', 'Refund, when nothing of it lowered a debt', 'PLN 12.13'),
+        variable('creditAmount', 'Credit, when nothing of it lowered a debt', ''),
+        variable('debtLowered', 'What lowered the debt of the order on a credit limit', ''),
+        variable('payoutAmount', 'What is left of the refund to pay out', ''),
+        variable('remainingCredit', 'What is left of the credit for future orders', ''),
+        variable('outstandingCredit', 'Credit no limit was raised by, which the shop settles by hand', ''),
+        variable('withheldAmount', 'What was withheld in total', 'PLN 2.00'),
+        variable('isReplacement', 'Settled with a replacement ("yes" or empty)', ''),
+        variable('isRepair', 'Settled with a repair ("yes" or empty)', ''),
+        variable('isSettledOutside', 'Settled outside the shop ("yes" or empty)', ''),
+        variable('caseUrl', 'Link to the case in the customer account', 'https://shop.example.com/returns/…'),
+      ],
+    },
     // `specs/181-guest-complaints/` (contracts/settings-emails-events.md §2). It cannot
     // be switched off: its default declares `nonDeactivatable` (the only way in, FR-025).
     {
@@ -494,6 +554,18 @@ export const manifest = defineModuleManifest({
       variables: [
         variable('caseReference', 'Case reference', '#3F9A21C0'),
         variable('statusName', 'New status', 'Received'),
+        variable('trackingUrl', 'Private link to follow the case', 'https://shop.example.com/returns/track/…'),
+      ],
+    },
+    {
+      code: 'return_guest_settled',
+      name: 'Complaint settled (to a guest)',
+      group: 'returns',
+      variables: [
+        variable('caseReference', 'Case reference', '#3F9A21C0'),
+        variable('isReplacement', 'Settled with a replacement ("yes" or empty)', ''),
+        variable('isRepair', 'Settled with a repair ("yes" or empty)', 'yes'),
+        variable('isSettledOutside', 'Settled outside the shop ("yes" or empty)', ''),
         variable('trackingUrl', 'Private link to follow the case', 'https://shop.example.com/returns/track/…'),
       ],
     },
@@ -549,6 +621,19 @@ export const manifest = defineModuleManifest({
       keywords: ['returns', 'refunds', 'rma'],
       keywordsKey: 'actions.openReturns.keywords',
       weight: 230,
+    },
+    {
+      // Issue #3412 — the settled cases whose corrective invoice was refused.
+      id: 'corrections-to-issue',
+      labelKey: 'actions.correctionsToIssue.label',
+      descriptionKey: 'actions.correctionsToIssue.description',
+      icon: 'Receipt',
+      // A `targetRoute` takes no query string: this route opens the list on the filter.
+      targetRoute: '/returns/corrections-to-issue',
+      requiredPermission: 'returns:read',
+      keywords: ['corrective invoice', 'correction', 'returns'],
+      keywordsKey: 'actions.correctionsToIssue.keywords',
+      weight: 229,
     },
     {
       id: 'return-statuses',
@@ -623,6 +708,20 @@ export const manifest = defineModuleManifest({
     { code: 'RETURN_CASE_CLOSED' },
     { code: 'RETURN_DELIVERY_METHOD_UNAVAILABLE' },
     { code: 'RETURN_SETTLEMENT_IN_PROGRESS' },
+    // Issue #2903 — a settlement decided and not finished.
+    { code: 'RETURN_SETTLEMENT_DECIDED', tokens: ['refund', 'credit', 'correction'] },
+    { code: 'RETURN_SETTLEMENT_UNFINISHED' },
+    { code: 'RETURN_SETTLEMENT_DECISION_UNREADABLE' },
+    { code: 'RETURN_EARLIER_ATTEMPT_UNKNOWN', tokens: ['payments', 'credit_limits', 'invoices'] },
+    {
+      code: 'RETURN_REFUND_STATEMENT_REFUSED',
+      tokens: ['partly_reported', 'corrected', 'invoices_off', 'none_unconfirmed', 'future_date'],
+    },
+    {
+      code: 'RETURN_CORRECTION_WAIVER_REFUSED',
+      tokens: ['not_started', 'correction_possible', 'money_not_moved', 'future_date', 'not_to_issue'],
+    },
+    { code: 'RETURN_PAYOUT_MISMATCH' },
     { code: 'RETURN_CORRECTION_MANUAL_REQUIRED' },
     { code: 'RETURN_CORRECTION_NO_LINES' },
     { code: 'RETURN_REFUND_EXCEEDS_PAID', tokens: ['delivery', 'surcharge'] },

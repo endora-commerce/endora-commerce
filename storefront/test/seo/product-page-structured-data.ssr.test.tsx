@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { renderToString } from 'react-dom/server';
 import type { ReactNode } from 'react';
+import type { StorefrontProductStock } from '@endora-commerce/contracts';
 
 /**
  * Issue #3213 — what the product page states about itself:
@@ -9,6 +10,8 @@ import type { ReactNode } from 'react';
  *   own absolute address and an image a crawler can fetch (issue #3209's rule), where it has them;
  * - its breadcrumb walks the whole category tree down to the product's category, so a product in
  *   *Bolts* shows *Fasteners*, the category above it.
+ *
+ * Issue #3572 — its offer states the availability the page shows, and none where the page shows none.
  */
 
 const SVG = 'data:image/svg+xml,%3Csvg%2F%3E';
@@ -46,7 +49,8 @@ vi.mock('../../app/(catalog)/p/[slug]/resolution', () => ({
   alternateLanguages: () => null,
 }));
 vi.mock('../../lib/api/rfq', () => ({ getStorefrontQuoteRequestSettings: async () => ({ showAddToQuoteOnPdp: false }) }));
-vi.mock('../../lib/api/inventory', () => ({ getStorefrontProductStock: async () => null }));
+let stock: StorefrontProductStock | null = null;
+vi.mock('../../lib/api/inventory', () => ({ getStorefrontProductStock: async () => stock }));
 vi.mock('../../lib/api/pricing', () => ({ PRICING_UNAVAILABLE: 'x', getResolvedPrice: async () => 'x' }));
 vi.mock('../../lib/api/cart', () => ({ addCartItem: async () => ({}) }));
 vi.mock('../../lib/api/quick-order', () => ({ getOneClickEligibility: async () => null, placeOneClickOrder: async () => ({}) }));
@@ -100,6 +104,42 @@ describe('the product page structured data', () => {
       structuredDataJsonLd: { '@context': 'https://schema.org/', '@type': 'Product', name: 'Bolt M8', description: 'Zinc plated' },
     });
     expect(productData(await serve())['description']).toBe('Zinc plated');
+  });
+});
+
+describe('the availability of the offer (issue #3572)', () => {
+  const offer = { '@type': 'Offer', price: 10, priceCurrency: 'PLN' };
+  const withOffer = () =>
+    product({ structuredDataJsonLd: { '@context': 'https://schema.org/', '@type': 'Product', name: 'Bolt M8', offers: offer } });
+  const answer = (over: Partial<StorefrontProductStock>): StorefrontProductStock => ({
+    productId: 'p1', manageStock: true, backorderEnabled: false, displayMode: 'available_or_not', displayBand: 'available',
+    exactOnHand: null, isOutOfStock: false, showNotifyButton: false, ...over,
+  });
+
+  it.each([
+    ['in stock', answer({}), 'InStock', 'In stock'],
+    ['out of stock', answer({ displayBand: 'out_of_stock', isOutOfStock: true, showNotifyButton: true }), 'OutOfStock', 'Out of stock'],
+    ['sold below stock', answer({ displayBand: 'out_of_stock', isOutOfStock: true, backorderEnabled: true }), 'BackOrder', 'Out of stock'],
+    ['stock not tracked', answer({ manageStock: false }), 'InStock', 'In stock'],
+  ])('%s: the offer says what the page says', async (_label, given, availability, shown) => {
+    stock = given;
+    detail = withOffer();
+    const html = await serve();
+    expect(html).toContain(`>${shown}</span>`);
+    expect(productData(html)['offers']).toEqual({ ...offer, availability: `https://schema.org/${availability}` });
+  });
+
+  it('no stock on the page, as with the module inventory switched off: no availability', async () => {
+    stock = null;
+    detail = withOffer();
+    expect(productData(await serve())['offers']).toEqual(offer);
+  });
+
+  it('no offer where the page shows no price: none is made up for the stock', async () => {
+    stock = answer({});
+    detail = product();
+    expect(productData(await serve())).not.toHaveProperty('offers');
+    stock = null;
   });
 });
 

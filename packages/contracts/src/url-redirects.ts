@@ -325,6 +325,12 @@ export const urlRedirectValidateResponseSchema = z.object({
 });
 export type UrlRedirectValidateResponse = z.infer<typeof urlRedirectValidateResponseSchema>;
 
+/**
+ * On `dropped_loop`: the other rules of the loop, by id, source as written and language, as the rules
+ * are stored now (#3280). Empty for a rule that leads back to itself; absent when unknown.
+ */
+const loopWithSchema = z.array(z.object({ id: uuidSchema, source: z.string(), languageCode: z.string().nullable() }));
+
 /** A rule as the admin API answers it (`urlRedirectRuleSchema`). */
 export const urlRedirectRuleSchema = z.object({
   id: uuidSchema,
@@ -349,6 +355,7 @@ export const urlRedirectRuleSchema = z.object({
   createdAt: z.string(),
   updatedAt: z.string(),
   health: urlRedirectHealthSchema,
+  loopWith: loopWithSchema.optional(),
   /**
    * The entity's name, never its address, from its owner's `UrlAddressSource.labels`; present only
    * when the caller may see the entity under the owner's admin read rule (`admin-api.md` §1, T159).
@@ -851,6 +858,8 @@ export const urlRedirectChannelStatusSchema = z
     /** `null` until the channel first compiles. */
     revision: z.number().int().min(0).nullable(),
     compiledAt: z.string().nullable(),
+    /** Since when the channel's compile fails; `null` once one succeeds (T150). The rules of `compiledAt` stay in force, and the compile is tried again every 15 minutes. */
+    failedSince: z.string().nullable(),
     ruleCount: z.number().int().min(0),
     exactCount: z.number().int().min(0),
     patternCount: z.number().int().min(0),
@@ -868,6 +877,7 @@ export const urlRedirectChannelStatusSchema = z
           code: z.string(),
           sourceDisplay: z.string().nullable(),
           languageCode: z.string().nullable(),
+          loopWith: loopWithSchema.optional(),
         })
         .strict(),
     ),
@@ -955,15 +965,15 @@ export interface CompiledEntityAddresses {
   readonly paths: ReadonlyMap<string, string>;
 }
 
+/** What {@link UrlAddressSource.changedIds} answers: entities, one channel's entities, or all of them. */
+export type ChangedAddresses = readonly string[] | { readonly channelId: string } | '*';
+
 /**
  * One entity type's addresses, contributed to `urlAddressSourceRegistry` by the module that owns
  * the entity (research R-19). A contribution descriptor, not a port: the two tracking methods and
  * `labels` are optional, and a source that declares `tracksMoves` must implement both tracking
  * methods ({@link parseUrlAddressSource}).
  */
-/** What {@link UrlAddressSource.changedIds} answers: entities, one channel's entities, or all of them. */
-export type ChangedAddresses = readonly string[] | { readonly channelId: string } | '*';
-
 export interface UrlAddressSource {
   readonly entityType: string;
   /** Events after which the map must recompile and the named entities be reconciled. */
@@ -977,6 +987,14 @@ export interface UrlAddressSource {
    * channel. Without it, every change event reconciles the whole type.
    */
   changedIds?(event: string, payload: unknown): ChangedAddresses;
+  /**
+   * Optional (T144): whether one of {@link UrlAddressSource.changeEvents} may have changed what
+   * {@link UrlAddressSource.compileAddresses} answers, an address or who may see it. `false` only for
+   * a change the owner knows to be harmless; a change it does not know answers `true`. The rules are
+   * not compiled for an event every source naming it answers `false` for. Without it, every change
+   * event compiles.
+   */
+  mayChangeCompiled?(event: string, payload: unknown): boolean;
   /** `true` ⇒ `url_redirects` records automatic redirects for this type (research R-8). */
   readonly tracksMoves: boolean;
   /** Per id, its addresses and visibility on the channel; an id not on the channel is absent. */
@@ -1048,6 +1066,7 @@ export function parseUrlAddressSource<T extends UrlAddressSource>(source: T): T 
   }
   if (source.labels !== undefined && !isFunction(source.labels)) problems.push('labels (a method when present)');
   if (source.changedIds !== undefined && !isFunction(source.changedIds)) problems.push('changedIds (a method when present)');
+  if (source.mayChangeCompiled !== undefined && !isFunction(source.mayChangeCompiled)) problems.push('mayChangeCompiled (a method when present)');
   if (source.redirectsFormerKeys !== undefined && !isFunction(source.redirectsFormerKeys)) problems.push('redirectsFormerKeys (a method when present)');
   if (source.formerKeyTargets !== undefined && !isFunction(source.formerKeyTargets)) problems.push('formerKeyTargets (a method when present)');
   if (source.tracksMoves) {

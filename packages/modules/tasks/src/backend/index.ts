@@ -163,6 +163,7 @@ interface TasksCradle {
   readonly tasksBoardCardFieldService: TaskBoardCardFieldService;
   readonly tasksBoardService: TaskBoardService;
   readonly tasksListViewService: TaskListViewService;
+  readonly tasksMineViewService: TaskListViewService;
   readonly tasksSettingsService: TaskSettingsService;
   readonly tasksEmail: TaskEmail;
   readonly tasksReminderService: TaskReminderService;
@@ -272,6 +273,8 @@ export function registerModule(ctx: ModuleContext): void {
             products: lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort'),
             orders: lazyPort<OrderReadPort>(ctx, 'orderReadPort'),
             adminUsers: lazyPort<AdminUserReadPort>(ctx, 'adminUserReadPort'),
+            translate: (key, language) =>
+              lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translate('tasks', key, language),
             owners: tasksRecordOwners,
             // Read off the cradle per call: the task service is composed after this one.
             tasks: (ids) => ctx.cradle<TasksCradle>().tasksTaskService.visibleRowsByIds(ids),
@@ -413,7 +416,7 @@ export function registerModule(ctx: ModuleContext): void {
             hierarchy: tasksHierarchyService,
             links: tasksRecordLinkService,
             // Read off the cradle per call: the reminder service is composed after this one.
-            reminders: (taskId) => ctx.cradle<TasksCradle>().tasksReminderService.forReader(taskId),
+            reminders: (taskId, language) => ctx.cradle<TasksCradle>().tasksReminderService.forReader(taskId, language),
             auditLog: auditLogService,
             // `tasks.time_zone` (R-17): read per call, so an operator's change
             // is seen by the next request.
@@ -435,6 +438,8 @@ export function registerModule(ctx: ModuleContext): void {
             access: tasksAccess,
             auditLog: auditLogService,
             adminUsers: lazyPort<AdminUserReadPort>(ctx, 'adminUserReadPort'),
+            translate: (key, language) =>
+              lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translate('tasks', key, language),
             // Custom-field values only for `custom_fields:read` (#470; feature 162 P2 = a).
             mayReadCustomFields: tasksOwnerReadChecks.customFields,
           }),
@@ -451,6 +456,7 @@ export function registerModule(ctx: ModuleContext): void {
       personLookupService: cradle.tasksPersonLookupService,
       recordLinkService: cradle.tasksRecordLinkService,
       contexts: cradle.taskContextRegistry,
+      visibility: cradle.tasksVisibility,
       cardFields: cradle.tasksBoardCardFieldService,
       requireAdmin: cradle.requireAdmin,
     });
@@ -535,6 +541,10 @@ export function registerModule(ctx: ModuleContext): void {
     tasksListViewService: ctx
       .asFunction(({ emFactory }: TasksCradle) => new TaskListViewService(emFactory, ctx.log))
       .singleton(),
+    // *My Tasks* keeps views of its own (issue #502).
+    tasksMineViewService: ctx
+      .asFunction(({ emFactory }: TasksCradle) => new TaskListViewService(emFactory, ctx.log, 'mine'))
+      .singleton(),
   });
   ctx.routes(async (app) => {
     const cradle = ctx.cradle<TasksCradle>();
@@ -543,7 +553,11 @@ export function registerModule(ctx: ModuleContext): void {
       boardCardFieldService: cradle.tasksBoardCardFieldService,
       requireAdmin: cradle.requireAdmin,
     });
-    await registerTaskViewRoutes(app, { listViewService: cradle.tasksListViewService, requireAdmin: cradle.requireAdmin });
+    await registerTaskViewRoutes(app, {
+      listViewService: cradle.tasksListViewService,
+      mineViewService: cradle.tasksMineViewService,
+      requireAdmin: cradle.requireAdmin,
+    });
   });
   // --- end of Board and saved views ----------------------------------------------------
 
@@ -561,6 +575,8 @@ export function registerModule(ctx: ModuleContext): void {
             assets: lazyPort<AssetReadPort>(ctx, 'assetReadPort'),
             assetsLibrary: lazyPort<AssetsLibraryPort>(ctx, 'assetsLibraryPort'),
             adminUsers: lazyPort<AdminUserReadPort>(ctx, 'adminUserReadPort'),
+            translate: (key, language) =>
+              lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translate('tasks', key, language),
           }),
       )
       .singleton(),
@@ -617,6 +633,8 @@ export function registerModule(ctx: ModuleContext): void {
             commandBus,
             access: tasksAccess,
             adminUsers: lazyPort<AdminUserReadPort>(ctx, 'adminUserReadPort'),
+            translate: (key, language) =>
+              lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translate('tasks', key, language),
             audience: tasksAudience,
             notifier: tasksNotifier,
             references: tasksReferenceService,
@@ -727,6 +745,7 @@ export function registerModule(ctx: ModuleContext): void {
     tasksReminderService: ctx
       .asFunction(
         ({ emFactory, commandBus, tasksAccess, tasksAudience, tasksEmail }: TasksCradle) => {
+          const i18n = lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService');
           const settings = lazyPort<SettingsReadPort>(ctx, 'settingsReadPort');
           return new TaskReminderService({
             emFactory,
@@ -739,6 +758,7 @@ export function registerModule(ctx: ModuleContext): void {
             bellPresent: () => effectiveState.isPresent('admin_notifications'),
             email: tasksEmail,
             timeZone: () => settings.get('tasks.time_zone', null, TaskTimeZoneSchema.shape.timeZone),
+            translate: (key, language) => i18n.translate('tasks', key, language),
             log: (message, context) => ctx.log.warn(context, message),
           });
         },

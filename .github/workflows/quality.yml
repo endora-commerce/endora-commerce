@@ -536,6 +536,10 @@ jobs:
           fi
           pnpm --filter backend run check:release-intent -- --since "origin/$base"
           pnpm --filter backend run test:release-gate
+          # A shop on the last release has to start on this tree: the declared
+          # settings against those of that release's tag (issue #3482). Here
+          # because this is the job whose clone has the tags.
+          pnpm --filter backend run check:setting-upgrade
 
   release-changeset:
     # The required check. See *One build, and the four checks that report for

@@ -27,7 +27,6 @@ import {
   type FormLayoutRekey,
   type LiveFamilyMembers,
 } from './operator-layout.js';
-import { ambientPermissionChecker } from './permissions.js';
 import { sealForms, type FormSealInput, type SealedForms, type SlotWritePermissionRegistration } from './seal.js';
 import type { FieldFormatRegistration, FieldSetRegistration } from './types.js';
 
@@ -55,13 +54,12 @@ export interface FormRegistryOptions {
   readonly presenceVersion?: () => number;
   /**
    * `admin_roles`' permission checker, asked by the field-rule check and by
-   * `fieldSlotHook`. A composition root passes `containerPermissionChecker`
-   * over its composed container (issue #2103): a request's platform scope is a
-   * child of the empty process root and resolves no `permissionService`. The
-   * default, the current platform scope's, serves bare harnesses; `undefined`
-   * fails a guarded write closed.
+   * `fieldSlotHook`. Required (issue #2202): a composition root passes
+   * `containerPermissionChecker` over its composed container, and a root that
+   * forgets it fails here rather than refusing every guarded write. A checker
+   * that answers `undefined` (`admin_roles` off) fails a guarded write closed.
    */
-  readonly permissionChecker?: () => AdminPermissionChecker | undefined;
+  readonly permissionChecker: () => AdminPermissionChecker | undefined;
   /** The operator layer (`formLayoutOverrideSource`), when the composition has one. */
   readonly operatorLayer?: () => FormLayoutOverrideSource | undefined;
   readonly log?: { warn(object: Record<string, unknown>, message: string): void };
@@ -154,7 +152,14 @@ export class FormRegistry implements FieldRuleCheckSource, FieldProjectionSource
   #memo: { key: string; rows: readonly FormLayoutOverrideRow[]; value: EffectiveForms } | undefined;
   #memberSources: ReadonlyMap<string, Readonly<Record<string, () => Promise<readonly string[]>>>> = new Map();
 
-  constructor(options: FormRegistryOptions = {}) {
+  constructor(options: FormRegistryOptions) {
+    // Asked at run time too: an overlay's or a script's JavaScript is not type-checked.
+    if (typeof (options as Partial<FormRegistryOptions> | undefined)?.permissionChecker !== 'function') {
+      throw new Error(
+        '[forms] the form registry was built without a permissionChecker, so no guarded field could ever be written. ' +
+          'Pass containerPermissionChecker(container) from @endora-commerce/platform/composition.',
+      );
+    }
     this.#options = options;
   }
 
@@ -262,7 +267,7 @@ export class FormRegistry implements FieldRuleCheckSource, FieldProjectionSource
    * by the field-rule check, and through the Command Bus by `fieldSlotHook`.
    */
   get permissionChecker(): () => AdminPermissionChecker | undefined {
-    return this.#options.permissionChecker ?? ambientPermissionChecker;
+    return this.#options.permissionChecker;
   }
 
   /** {@link FieldWritePermissionReader}: the check's own `writePermission` answer, over the sealed set. */

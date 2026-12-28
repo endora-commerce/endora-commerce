@@ -116,7 +116,7 @@ export default async function AccountNewsletterPage({
 
   return (
     <section className="space-y-4">
-      <h1 className="text-2xl font-semibold">{t('account.newsletter.heading')}</h1>
+      <h1>{t('account.newsletter.heading')}</h1>
       {status.earlierAddress ? (
         <form action={endEarlierAddress} className="flex flex-col gap-2 rounded-lg border border-line p-4 sm:max-w-md">
           <p className="m-0 text-sm">{t('account.newsletter.earlierAddress')}</p>

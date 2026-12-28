@@ -2,13 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { PROMOTION_HOOKABLE_ACTIONS, promotionUsageLimitScopes } from './promotion-hooks.js';
 import { toHookableActionDeclaration } from './command-hooks.js';
 
-describe('PROMOTION_HOOKABLE_ACTIONS (issue #1844)', () => {
+describe('PROMOTION_HOOKABLE_ACTIONS (issues #1844, #1886)', () => {
   it('declares the promotion and coupon writes for both phases', () => {
     expect(Object.values(PROMOTION_HOOKABLE_ACTIONS).map(toHookableActionDeclaration)).toEqual([
       { action: 'promotion.create', objectType: 'promotion', phases: ['beforeCommit', 'afterCommit'] },
       { action: 'promotion.update', objectType: 'promotion', phases: ['beforeCommit', 'afterCommit'] },
       { action: 'coupon.create_single', objectType: 'promotion', phases: ['beforeCommit', 'afterCommit'] },
       { action: 'coupon.generate_batch', objectType: 'promotion', phases: ['beforeCommit', 'afterCommit'] },
+      { action: 'promotion.delete', objectType: 'promotion', phases: ['beforeCommit', 'afterCommit'] },
+      { action: 'coupon.set_active_bulk', objectType: 'promotion', phases: ['beforeCommit', 'afterCommit'] },
     ]);
   });
 });

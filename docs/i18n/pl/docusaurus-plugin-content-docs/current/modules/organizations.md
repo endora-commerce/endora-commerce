@@ -35,6 +35,7 @@ wymagają `customers:manage`, chyba że wiersz podaje inny kod.
 | `POST /api/v1/organizations/mine/invitations` | administrator organizacji | Zaproszenie nowego użytkownika (`{ email, roleId? }`, domyślnie rola Członek); e-mail z linkiem wysyła wstrzyknięty mechanizm poczty. `201` dla każdego adresu, który nie ma konta w tej organizacji (zob. *Członkowie, zaproszenia i sesja* niżej); najwyżej 30 na godzinę na organizację, potem `429 RATE_LIMITED` |
 | `DELETE /api/v1/organizations/mine/invitations/:id` | administrator organizacji | Unieważnienie oczekującego zaproszenia |
 | `POST /api/v1/organizations/invitations/accept` | anonimowy | Przyjęcie zaproszenia (`{ token, password, firstName, lastName }`), utworzenie konta klienta z rolą wskazaną w zaproszeniu. Token jest przesyłany w treści żądania, więc nie trafia do adresu URL zapisywanego w dzienniku żądań |
+| `POST /api/v1/organizations/invitations/inspect` | anonimowy | Czy link do zaproszenia można jeszcze wykorzystać (`{ token }` → `{ data: { usable } }`); strona zaproszenia pyta o to, zanim pokaże formularz. `usable: false` jednakowo dla zaproszenia wykorzystanego, wygasłego, cofniętego i nieznanego tokenu; limit 60 żądań na 10 minut z adresu odwiedzającego (tego, który przekazuje sklep zaufany jako proxy) (`429 RATE_LIMITED`). Tylko odczyt |
 | `POST /api/v1/organizations/invitations/:token/accept` | anonimowy | Przestarzałe od 0.115.0, do usunięcia od 0.116.0: to samo przyjęcie z tokenem w ścieżce, zachowane dla sklepu, który nie został jeszcze zaktualizowany. Dziennik żądań maskuje segment z tokenem |
 | `GET /api/v1/organizations/mine/addresses` | klient | Lista adresów dostawy i do faktury |
 | `POST /api/v1/organizations/mine/addresses` | klient (`addresses.manage`) | Utworzenie adresu |
@@ -57,6 +58,7 @@ wymagają `customers:manage`, chyba że wiersz podaje inny kod.
 | `PATCH /api/v1/admin/organizations/:id` | administrator | Zmiana nazwy, `vatStatus`, `orderConfirmationEmails` lub `fulfilmentStrategy` (z `fulfilmentStrategyWarehouseOrder`) i scalenie wartości pól niestandardowych (`customFieldValues`); opcjonalne `expectedUpdatedAt` → `409 VERSION_CONFLICT`, gdy dane są nieaktualne. **`status` jest odrzucany** odpowiedzią `400 VALIDATION_ERROR` przy `status` i nic z żądania nie zostaje zapisane: status zmienia się wyłącznie przez `POST …/approve`, `…/reject`, `…/block` i `…/unblock`. Jeden wpis audytu, `organization.admin_patch`, zapisywany razem ze zmianą: kody statusu (jako kontekst; PATCH nigdy go nie zmienia), statusu VAT i strategii realizacji przed zmianą i po niej oraz nazwy zmienionych pól (`changedFields`) i pól niestandardowych (`changedCustomFields`) — nigdy nazwa, adresy e-mail do potwierdzeń zamówień ani wartość pola niestandardowego |
 | `DELETE /api/v1/admin/organizations/:id` | administrator (`customers:manage`) | Usunięcie miękkie (`204`); odrzucane z `409 ORGANIZATION_HAS_CHILDREN`, dopóki organizacja ma organizację podrzędną (zob. *Hierarchia organizacji*) |
 | `GET /api/v1/admin/organizations/:id/addresses` | administrator | Książka adresowa organizacji |
+| `POST /api/v1/admin/organizations/:id/addresses` · `PATCH/DELETE .../:addressId` | administrator (`customers:manage`) | Dodanie, zmiana lub usunięcie adresu (zobacz *Edycja adresów w panelu administracyjnym* w dokumentacji adresów) |
 | `POST /api/v1/admin/organizations/:id/members/invite` | administrator | Zaproszenie e-mailem (`{ email, roleId? }`, domyślnie rola Członek; z poziomu platformy) |
 | `POST /api/v1/admin/organizations/:id/members` | administrator | Bezpośrednie utworzenie członka z hasłem (`roleId?`, domyślnie rola Członek) i wartościami pól niestandardowych konta (`customFieldValues`). `extensions`, według identyfikatora modułu, jest przekazywane bez zmian do `customer_account.create`; klucz, którego nie przejmuje żaden obecny moduł z hookiem, daje `422 COMMAND_EXTENSION_UNCLAIMED` i nikt nie zostaje utworzony |
 | `PATCH /api/v1/admin/organizations/:id/members/:customerAccountId/role` | administrator | Przypisanie roli (`{ roleId, expectedUpdatedAt? }`) |
@@ -118,6 +120,39 @@ zatwierdzeniu korekty NIP, i nie dla korekty na wartość, która jest już zapi
 organizacji był `deferred`, nowy nie jest, a organizacja nadal czeka na weryfikację; subskrybent
 tego modułu ponownie ocenia na nim politykę moderacji, gdy bierze w niej udział co najmniej jedna
 dodana reguła).
+
+## Usuwanie członka {#member-removed}
+
+Administrator firmy usuwa członka w sklepie, a operator na stronie organizacji (**Członkowie i role**,
+*Usuń*). W obu przypadkach konto klienta zostaje zamknięte i członek nie może się już zalogować.
+
+Ta osoba dostaje e-mail `organization_member_removed`: że jej dostęp do konta firmy się skończył, a jeśli
+konto zostało zamknięte, to także o tym. E-mail nie mówi, kto ją usunął, i nie podaje powodu. Jeśli konto
+ma aktywny lub oczekujący zapis na newsletter, e-mail dodaje, że zapis obowiązuje dalej, z linkiem, który
+kończy go bez logowania. Bez użycia linku nic się nie zmienia. Gdy `newsletter` jest wyłączony, e-mail o
+nim nie wspomina.
+
+- Wychodzi na kanale sprzedaży firmy (tak jak w części *Weryfikacja adresu e-mail klienta*) i w języku
+  e-maili zapisanym na koncie, około minuty po usunięciu.
+- Dostaje go tylko adres zweryfikowany przez konto. Członek, którego operator w tym czasie przywrócił, nie
+  dostaje nic.
+- Treść zmienisz w **E-mailach transakcyjnych** (*Usunięcie członka (klient)*, po angielsku i po polsku),
+  tam też go wyłączysz. **W nowej instalacji jest włączony, a po aktualizacji z wersji, która go nie miała,
+  wyłączony.** Poza szablonem nie ma żadnej innej wersji tego e-maila.
+- Wysyła go proces roboczy z kolejki `organizations.member_removed`, w najwyżej pięciu próbach. Zadanie
+  zawiera dwa identyfikatory, nigdy adres ani link. Bez Redisa e-mail nie jest wysyłany. Usunięcie nigdy
+  nie czeka na e-mail i nie kończy się przez niego błędem.
+- Usunięcie przez `customerAccountCommandPort.removeMember` w nakładce nie wysyła e-maila.
+
+Okno operatora pyta też, co ma się zakończyć razem z kontem: przy włączonym `newsletter`, czy zapis
+członka. Pytanie, potrzebne uprawnienia i skutek są takie same jak w oknie usuwania klienta. Administrator
+firmy nie jest pytany o newsletter.
+
+Dla autorów modułów: pytanie jest wkładem do strefy panelu `organization.member.remove.choices`, która
+przekazuje `{ customerId, saveSession }`. `customerId` to konto klienta tego członka, a `saveSession`
+należy do okna: wybór zgłoszony przez `useSaveParticipant` jest zapisywany po usunięciu, a gdy usunięcie
+zostanie odrzucone, nie jest zapisywany wcale. Samo okno to `ConfirmWithChoicesDialog` z
+`@endora-commerce/admin-kit/components`.
 
 ## Weryfikacja adresu e-mail klienta
 
@@ -254,8 +289,8 @@ Hooki zamiany na firmę dostają też przekształconą organizację (`organizati
 więc NIP, nazwa i adres trafiają teraz do ich hooków `beforeCommit`, tak jak już trafiają do hooków
 `admin_patch`; dane outboxa nadal zawierają tylko identyfikatory, kody i nazwy pól. Hooki korekty NIP
 dostają wyłącznie identyfikatory, kody i nazwy pól — nigdy NIP-u. Korekta NIP-u na tę samą wartość niczego nie zmienia, a jej hooki i tak
-są uruchamiane z pustym `changedFields`: wpis audytu powstaje tylko wtedy, gdy hook zgłosił zapis, i
-wtedy ten jeden wpis wymienia wyłącznie pola hooka. Dane rozszerzeń (`extensions`) może przekazać
+są uruchamiane z pustym `changedFields`: wpis audytu powstaje, a odbiorca `afterCommit` dostaje
+powiadomienie, tylko wtedy, gdy hook zgłosił zapis, i wtedy ten jeden wpis wymienia wyłącznie pola hooka. Dane rozszerzeń (`extensions`) może przekazać
 tylko kod po stronie serwera, w ostatnim argumencie każdej metody `organizationCommandPort` — a
 żadne ciało żądania HTTP ich jeszcze nie przenosi. Przenoszenie organizacji w hierarchii,
 moderacja, ograniczenia i przypisywanie przedstawicieli handlowych nie są zadeklarowane jako
@@ -520,7 +555,7 @@ To, czy nowa organizacja zostaje zatwierdzona automatycznie, jest **punktem poli
 `organizations.moderation` (`specs/188-policy-points/`; mechanizm opisuje sekcja *Punkty polityki*
 w przewodniku po jądrze). Jest oceniany po zatwierdzeniu samodzielnej rejestracji i ponownie, gdy
 odroczone (`deferred`) sprawdzenie w rejestrze organizacji czekającej na weryfikację rozstrzygnie się
-po ponowieniu przez administratora — ta druga ocena jest zapisywana i stosowana tylko wtedy, gdy
+— automatycznie albo po **Weryfikuj teraz** — ta druga ocena jest zapisywana i stosowana tylko wtedy, gdy
 bierze w niej udział co najmniej jedna dodana reguła, więc bez nich rozstrzygnięte sprawdzenie, jak
 dotąd, niczego nie zmienia. Inaczej samo ustawienie zatwierdziłoby organizację zarejestrowaną w
 trybie `manual`, gdy ustawienie zmieniło się na `auto`. Gdy dodana reguła bierze udział, ponowna
@@ -780,12 +815,42 @@ Port `VatValidator` mają dwie produkcyjne implementacje klienta HTTP:
 Wszystkie adaptery bezpiecznie obsługują awarię dostawcy: `outcome: 'deferred'`. Zapis organizacji
 nigdy nie kończy się błędem z powodu problemu zewnętrznego.
 
+#### Gdy rejestr nie odpowiada {#tax-id-retry}
+
+Sprawdzenie, które kończy się jako `deferred`, jest powtarzane automatycznie po 5 minutach,
+30 minutach, 2 godzinach i 12 godzinach, za każdym razem licząc od poprzedniej próby. *Nie
+zarejestrowano* jest odpowiedzią i nie jest powtarzane. Panel walidacji VAT na karcie **Podatki** mówi,
+kiedy będzie następna próba i która to z kolei; w historii taka próba ma pochodzenie *Automatycznie*.
+Po ostatniej próbie, a najpóźniej 72 godziny po pierwszym sprawdzeniu, panel informuje, że automatyczne
+sprawdzanie się zakończyło i ile prób wykonano: użyj **Weryfikuj teraz**. Czas, gdy moduł albo proces
+roboczy był wyłączony, wlicza się do 72 godzin.
+
+- **Polski numer nie jest sprawdzany ponownie**, gdy ustawienie
+  *Rejestracja — rejestry dla polskich NIP-ów* wskazuje samo GUS REGON: to ustawienie wyklucza Białą listę, a GUS nie podaje, czy firma płaci VAT.
+- **Próba nie jest zużywana**, gdy VIES zgłasza kraj firmy jako niedostępny albo odpowiada, że jest
+  niedostępny lub przeciążony (kolejne sprawdzenie po 30 minutach), gdy trwa przerwa techniczna Białej listy (tak samo) albo wyczerpano jej dzienny limit
+  (po północy czasu warszawskiego) oraz gdy wyczerpano własny budżet platformy dla tego rejestru (od
+  następnej godziny, a dla Białej listy od następnego dnia).
+- **Rejestry są mało obciążone:** jedno zapytanie naraz, najwyżej 20 organizacji co 5 minut i najwyżej
+  jedna trzecia budżetu wyszukiwania przy rejestracji (*Limity i pamięć podręczna*, niżej), który te
+  zapytania obejmuje. Automatyczna próba czeka na odpowiedź 10 sekund.
+- **Decyzja operatora ma pierwszeństwo.** Zatwierdzenie, odrzucenie, zablokowanie albo edycja
+  organizacji, a także poprawienie jej numeru podatkowego, kończy automatyczne próby, a odpowiedź,
+  która przyjdzie później, nie jest zapisywana. **Weryfikuj teraz** też je kończy, gdy rejestr
+  odpowie, a gdy nie odpowie, zaczyna je od nowa. Automatyczne zatwierdzenie ich nie kończy: numer
+  nadal nie jest sprawdzony.
+- **Niczego nie uzupełnia.** Automatyczna próba zapisuje wynik, nigdy nazwę firmy. Gdy organizacja
+  nadal czeka na weryfikację, po odpowiedzi polityka moderacji jest oceniana ponownie, jak wyżej.
+
+Czasy i limity są stałymi (`registry-lookup/retry-schedule.ts`), nie ustawieniami. API panelu podaje
+ten stan w polu `vatValidation.retry` organizacji.
+
 | Metoda i ścieżka | Przeznaczenie |
 | --- | --- |
 | `POST /api/v1/admin/organizations/:id/vat-validations` | Jedna próba walidacji (`providerHint`, `applyAutoFill`) |
 | `GET /api/v1/admin/organizations/:id/vat-validations` | Historia, od najnowszych |
 
-Każdy wpis historii mówi, skąd pochodzi: `origin: 'admin'` dla „Zweryfikuj teraz”, `'registration'` dla
+Każdy wpis historii mówi, skąd pochodzi: `origin: 'admin'` dla „Weryfikuj teraz”, `'registration'` dla
 danych z rejestru, które przyniosła samodzielna rejestracja (zobacz niżej). Wpis z rejestracji ma też
 `registryDetails`, `submittedValues` i `divergence`; wpis administratora ma we wszystkich trzech `null`.
 Kształt opisuje `organizationTaxIdValidationRecordSchema` w `@endora-commerce/contracts`.
@@ -860,7 +925,7 @@ albo kraj spoza UE nie powodują żadnego zapytania.
     Finansów równolegle. GUS dostarcza pełną nazwę, REGON i uporządkowany adres; Biała lista — status
     VAT, a także dane, gdy GUS nie jest skonfigurowany, nie odpowiada albo nie zna numeru.
   - `gus` — wyłącznie GUS REGON. Biała lista nie jest odpytywana, więc jej dzienny limit zostaje dla
-    „Zweryfikuj teraz”; status VAT jest pokazywany jako *niesprawdzony*. **Bez działających danych
+    „Weryfikuj teraz”; status VAT jest pokazywany jako *niesprawdzony*. **Bez działających danych
     dostępowych GUS ustawienie `gus` oznacza, że dla polskich NIP-ów nie ma wyszukiwania wcale** — każde
     polskie wyszukiwanie odpowiada „rejestr niedostępny”. Wybierz je dopiero wtedy, gdy dane dostępowe
     GUS działają.
@@ -909,8 +974,8 @@ by nadal im ufało.
   sklepowi jako pośrednikowi (`TRUSTED_PROXY_HOPS` / `TRUSTED_PROXY_ADDRESSES`); bez tego wszyscy
   kupujący sklepu renderowanego po stronie serwera dzielą jeden limit.
 - **Na rejestr, dla całej platformy:** GUS i VIES — 300 zapytań na godzinę (UTC); Biała lista — 60 na
-  dobę według czasu warszawskiego, co zostawia resztę jej dziennego limitu na adres IP (100 zapytań
-  `search`) dla „Zweryfikuj teraz”. Po wyczerpaniu limitu rejestr jest traktowany jako niedostępny;
+  dobę według czasu warszawskiego (razem z automatycznymi powtórzeniami), co zostawia resztę jej dziennego limitu na adres IP (100 zapytań
+  `search`) dla „Weryfikuj teraz”. Po wyczerpaniu limitu rejestr jest traktowany jako niedostępny;
   rejestr wyłączony ustawieniem dla Polski nie zużywa limitu wcale.
 - **Pamięć podręczna:** odpowiedzi są zapamiętywane według kraju, wyboru rejestrów dla Polski i numeru
   — znalezione na 6 godzin, nieznalezione na 30 minut, niedostępne na 60 sekund — więc powtórne
@@ -933,6 +998,12 @@ w wielkości liter, znakach diakrytycznych, odstępach, interpunkcji albo popula
 prawnej (`sp. z o.o.`, `S.A.` …) się nie liczą. Organizacja oczekująca na weryfikację, której dane się
 różnią, pokazuje komunikat w akcjach moderacji. Pola samej organizacji zawierają to, co wpisał klient —
 pełną nazwę z rejestru można przejąć wyłącznie przez „Zweryfikuj i uzupełnij pełną nazwę”.
+
+**To, co wpisał kupujący, zostaje.** Odpowiedź uzupełnia tylko pola, których kupujący nie zmienił od
+chwili zapytania, a gdy w tym czasie zmienił się NIP lub kraj, jest pomijana bez komunikatu. Zmiana
+jednego z nich po udanym pobraniu czyści nazwę i adres uzupełnione wyłącznie przez rejestr, więc adres
+jednej firmy nigdy nie stoi obok numeru innej. Ten sam numer zapisany inaczej (spacje, myślniki, kropki,
+prefiks `PL`) nie jest zmianą.
 
 **Bez JavaScriptu.** Przycisk *Pobierz dane firmy* wysyła formularz na serwer, a strona wraca z
 uzupełnionymi polami firmy i wszystkim innym, co wpisał kupujący — poza hasłem, które nigdy nie jest
@@ -1934,7 +2005,7 @@ otwartą zakładkę (`?tab=members`, `commerce`, `tax`, `sales`), więc link mo�
 
 | Zakładka | Co zawiera |
 | --- | --- |
-| **Przegląd** | Moderację (status i dozwolone dla niego działania), dodawane pod nią panele innych modułów, adres rejestrowy, hierarchię, pola własne |
+| **Przegląd** | Moderację (status i dozwolone dla niego działania), dodawane pod nią panele innych modułów, adres rejestrowy, adresy używane przy zamawianiu (zobacz *Edycja adresów w panelu administracyjnym* w dokumentacji adresów), hierarchię, pola własne |
 | **Członkowie i role** | Członków, **Dodaj członka** i role |
 | **Handel** | Kanały sprzedaży, e-maile z potwierdzeniem zamówienia, ograniczenia, strategię realizacji, obowiązujące cenniki oraz panele dodawane przez inne moduły (tryb wyświetlania cen, domyślne ustawienia zamówień, płatników, negocjację cen) |
 | **Podatki** | Numer podatkowy i status VAT z **Zmień numer podatkowy**, **Zmień status VAT…** albo, dla organizacji osobistej, **Zamień na firmę**; dalej weryfikację VAT |

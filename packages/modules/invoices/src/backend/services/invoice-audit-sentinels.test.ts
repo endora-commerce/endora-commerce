@@ -80,7 +80,7 @@ describe('invoices audit state carries names, never values (#470)', () => {
       invoice = { id: randomUUID(), ...data };
       return invoice;
     };
-    const tx = { create, persist: () => ({ flush: async () => {} }), flush: async () => {} };
+    const tx = { create, persist: () => ({ flush: async () => {} }), flush: async () => {}, nativeDelete: async () => 0 };
     const em = {
       create,
       findOne: async (_entity: unknown, where: Record<string, unknown>) => (where['id'] === undefined ? null : invoice),
@@ -303,6 +303,7 @@ describe('invoices audit state carries names, never values (#470)', () => {
     const service = new DebitNoteService({
       emFactory: () => em as unknown as EntityManager,
       orders: {
+        listItems: async () => [],
         findById: async () =>
           ({
             id: 'ord-470',

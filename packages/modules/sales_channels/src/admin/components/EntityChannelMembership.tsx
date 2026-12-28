@@ -3,6 +3,7 @@ import { ImmediateBadge, useConfirmDialog } from '@endora-commerce/admin-kit/com
 import type {
   ChannelMemberEntityType,
   EntityMembershipListResponse,
+  UrlKeyTakenDetails,
   SalesChannelListResponse,
   SalesChannelSummary,
 } from '@endora-commerce/contracts';
@@ -20,6 +21,7 @@ import {
 } from '@endora-commerce/admin-kit/ui';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { DefaultChannelBadge } from './DefaultChannelBadge.js';
+import { joinRefusalDetails, ProductChannelKeyForm } from './ProductChannelKeyForm.js';
 
 /**
  * The channels an entity belongs to, editable from the entity's own editor
@@ -85,6 +87,10 @@ import { DefaultChannelBadge } from './DefaultChannelBadge.js';
  * flex row in which the picker shrinks and *Add* does not, so *Add* keeps its width in a
  * narrow editor panel.
  *
+ * **A refused product** (issue #3268): where another product has its URL key on the channel, the
+ * refusal opens {@link ProductChannelKeyForm}, which sets a key there and repeats the add (or the
+ * move to the default channel).
+ *
  * After every add or remove the result is announced in a polite live region, and focus moves to
  * the list, so it is not left on a button that was disabled while the write ran (WCAG 4.1.3,
  * 2.4.3).
@@ -138,6 +144,13 @@ export function EntityChannelMembership({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pickerCode, setPickerCode] = useState<string>('');
+  // A product refused by a channel, and the write to repeat once it has its own key there.
+  const [keyNeeded, setKeyNeeded] = useState<{
+    message: string;
+    details: UrlKeyTakenDetails;
+    submitLabel: string;
+    repeat: () => Promise<void>;
+  } | null>(null);
   const announcement = useInlineStatus();
   const listRef = useRef<HTMLUListElement | null>(null);
   const pickerRef = useRef<HTMLSelectElement | null>(null);
@@ -189,30 +202,49 @@ export function EntityChannelMembership({
     [allChannels, channels],
   );
 
+  /** Opens the key form for a product refused because of its URL key; `false` for any other error. */
+  const askForKey = useCallback(
+    (err: unknown, submitLabel: string, repeat: () => Promise<void>): boolean => {
+      if (entityType !== 'product' || !(err instanceof ApiError)) return false;
+      const { code, message, details } = err.envelope.error;
+      const refusal = joinRefusalDetails(code, details);
+      if (refusal === null) return false;
+      setKeyNeeded({ message, details: refusal, submitLabel, repeat });
+      return true;
+    },
+    [entityType],
+  );
+
   const handleAdd = useCallback(async (): Promise<void> => {
     if (!entityId || !pickerCode) return;
     const code = pickerCode;
     const target = candidates.find((c) => c.code === code);
     // Asked before the controls are disabled, so the question hands focus back to Add.
     if (confirmAdd && target && !(await confirmAdd(target))) return;
-    setBusy(true);
-    setError(null);
-    try {
+    const add = async (): Promise<void> => {
       await apiClient.put(
         `${BASE}/${encodeURIComponent(code)}/${entityType}/${encodeURIComponent(entityId)}`,
         {},
       );
       setPickerCode('');
+      setKeyNeeded(null);
       await refresh(true);
       announcement.show(t('membership.announce.added', { code }));
       setFocusAfterWrite(true);
       onChanged?.();
+    };
+    setBusy(true);
+    setError(null);
+    setKeyNeeded(null);
+    try {
+      await add();
     } catch (err) {
+      if (askForKey(err, t('membership.key.setAndAdd'), add)) return;
       setError(err instanceof ApiError ? err.envelope.error.message : t('membership.error.add'));
     } finally {
       setBusy(false);
     }
-  }, [pickerCode, candidates, confirmAdd, entityType, entityId, refresh, onChanged, announcement, t]);
+  }, [pickerCode, candidates, confirmAdd, entityType, entityId, refresh, onChanged, announcement, askForKey, t]);
 
   const handleRemove = useCallback(
     async (code: string): Promise<void> => {
@@ -221,8 +253,20 @@ export function EntityChannelMembership({
       // Asked before the controls are disabled, so the question hands focus back to Remove.
       if (confirmRemove && target && !(await confirmRemove(target))) return;
       const path = `${BASE}/${encodeURIComponent(code)}/${entityType}/${encodeURIComponent(entityId)}`;
+      const finish = async (): Promise<void> => {
+        setKeyNeeded(null);
+        await refresh(true);
+        announcement.show(t('membership.announce.removed', { code }));
+        setFocusAfterWrite(true);
+        onChanged?.();
+      };
+      const move = async (): Promise<void> => {
+        await apiClient.delete(`${path}?fallbackToDefault=true`);
+        await finish();
+      };
       setBusy(true);
       setError(null);
+      setKeyNeeded(null);
       try {
         try {
           await apiClient.delete(path);
@@ -245,26 +289,21 @@ export function EntityChannelMembership({
               ),
               confirmLabel: t('membership.action.rebind'),
             });
-            if (rebind) {
-              await apiClient.delete(`${path}?fallbackToDefault=true`);
-            } else {
-              return;
-            }
+            if (rebind) await move();
+            return;
           } else {
             throw err;
           }
         }
-        await refresh(true);
-        announcement.show(t('membership.announce.removed', { code }));
-        setFocusAfterWrite(true);
-        onChanged?.();
+        await finish();
       } catch (err) {
+        if (askForKey(err, t('membership.key.setAndMove'), move)) return;
         setError(err instanceof ApiError ? err.envelope.error.message : t('membership.error.remove'));
       } finally {
         setBusy(false);
       }
     },
-    [entityType, entityId, channels, confirmRemove, refresh, onChanged, confirm, announcement, t],
+    [entityType, entityId, channels, confirmRemove, refresh, onChanged, confirm, announcement, askForKey, t],
   );
 
   if (!entityId) return null;
@@ -371,6 +410,21 @@ export function EntityChannelMembership({
           )}
         </>
       )}
+      {keyNeeded ? (
+        <div className="mt-4">
+          <ProductChannelKeyForm
+            productId={entityId}
+            message={keyNeeded.message}
+            details={keyNeeded.details}
+            submitLabel={keyNeeded.submitLabel}
+            onKeySet={keyNeeded.repeat}
+            onCancel={() => {
+              setKeyNeeded(null);
+              pickerRef.current?.focus();
+            }}
+          />
+        </div>
+      ) : null}
       {confirmDialog}
     </EditorSection>
   );

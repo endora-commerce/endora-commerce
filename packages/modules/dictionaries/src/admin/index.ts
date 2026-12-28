@@ -70,34 +70,33 @@ const AUDIT_ROUTE_PATH = '/admin/dictionaries/audit';
 const AUDIT_LEGACY_ROUTE_PATH = '/dictionaries/audit';
 
 /**
- * The one code this module declares, and the one every one of its admin routes
- * enforces.
- *
- * `dictionary.write` gates all 23 registrations under
- * `/api/v1/admin/dictionary/*` — including the reads, because the registry
- * screen is an editing surface and this module never split read from write. So
- * the routes, the sidebar rows and the palette actions all carry it, and the
- * screen never advertises a 403.
+ * What opens every route and both sidebar entries (issue #3238): each `GET`
+ * under `/api/v1/admin/dictionary/*` answers `dictionary.read` or
+ * `dictionary.write`, so a read-only role reads the registry and the audit
+ * report, and each screen hides its writes from a role without
+ * `dictionary.write`. The palette actions stay on `dictionary.write` in the
+ * manifest — an action carries one code — so a reader opens the registry from
+ * the sidebar.
  */
-const DICTIONARY_PERMISSION = 'dictionary.write';
+const READ_PERMISSION: readonly [string, string] = ['dictionary.read', 'dictionary.write'];
 
 export const contributions: AdminContributions = {
   routes: [
     {
       path: ROUTE_PATH,
       component: () => import('./pages/DictionaryPage.js'),
-      requiredPermission: DICTIONARY_PERMISSION,
+      requiredPermission: [...READ_PERMISSION],
       index: true,
     },
     {
       path: AUDIT_LEGACY_ROUTE_PATH,
       component: () => import('./pages/AuditPage.js'),
-      requiredPermission: DICTIONARY_PERMISSION,
+      requiredPermission: [...READ_PERMISSION],
     },
     {
       path: AUDIT_ROUTE_PATH,
       component: () => import('./pages/AuditPage.js'),
-      requiredPermission: DICTIONARY_PERMISSION,
+      requiredPermission: [...READ_PERMISSION],
     },
   ],
   nav: [
@@ -118,7 +117,7 @@ export const contributions: AdminContributions = {
       // the host's, so `composeNav` appends both of these after it — which is
       // exactly where they sat.
       weight: 200,
-      requiredPermission: DICTIONARY_PERMISSION,
+      requiredPermission: [...READ_PERMISSION],
     },
     {
       to: AUDIT_ROUTE_PATH,
@@ -126,7 +125,7 @@ export const contributions: AdminContributions = {
       icon: 'ListChecks',
       section: 'channels',
       weight: 300,
-      requiredPermission: DICTIONARY_PERMISSION,
+      requiredPermission: [...READ_PERMISSION],
     },
   ],
 };

@@ -65,11 +65,19 @@ describe('isRoleMappable (FR-022, FR-026)', () => {
 });
 
 describe('handlesQuoteRequests — what the overview reports (FR-023, FR-024, C2-04)', () => {
-  it('holds rfqs:handle as the platform resolves it: the code itself, or the wildcard', () => {
+  it('holds rfqs:handle or rfqs:read as the platform resolves it: either code itself, or the wildcard', () => {
     expect(handlesQuoteRequests(role('sales', ['catalog:read', 'rfqs:handle']))).toBe(true);
     expect(handlesQuoteRequests(role('x', ['*']))).toBe(true);
-    expect(handlesQuoteRequests(role('viewer', ['catalog:read', 'rfqs:read']))).toBe(false);
+    expect(handlesQuoteRequests(role('viewer', ['catalog:read', 'rfqs:read']))).toBe(true);
+    expect(handlesQuoteRequests(role('viewer', ['catalog:read']))).toBe(false);
     expect(handlesQuoteRequests(role('viewer', []))).toBe(false);
+  });
+
+  it('issue #3238 — an unmapped role reading quote requests through rfqs:read alone sees no products, as a handler does', () => {
+    const reader = role('reader', ['rfqs:read']);
+    expect(roleScopeKind(reader, null)).toEqual({ kind: 'no_category' });
+    expect(roleEffect(reader, null)).toBe('sees_no_products');
+    expect(roleScopeKind(role('handler', ['rfqs:handle']), null)).toEqual({ kind: 'no_category' });
   });
 
   it('a mappable role that handles quote requests sees no products once unmapped; any other does not', () => {

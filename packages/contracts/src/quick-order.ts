@@ -114,6 +114,12 @@ export const rejectedQuickOrderItemSchema = z.object({
   minimum: z.number().int().positive().optional(),
   /** Feature 155 — on `below_minimum`: the file total the verdict used. */
   productTotal: z.number().int().nonnegative().optional(),
+  /**
+   * Issue #3410 — on `product_not_found`: `true` when the SKU matched nothing as written and more
+   * than one product or variant has it in a different letter case, so none was chosen. Absent
+   * otherwise.
+   */
+  ambiguousLetterCase: z.boolean().optional(),
 });
 export type RejectedQuickOrderItem = z.infer<typeof rejectedQuickOrderItemSchema>;
 
@@ -237,6 +243,14 @@ export const quickOrderPreviewSchema = z.object({
   recognized: z.array(quickOrderPreviewRecognizedItemSchema),
   rejected: z.array(rejectedQuickOrderItemSchema),
   summary: quickOrderPreviewSummarySchema,
+  /**
+   * Issue #943 — the file lines the last step of a cart build gave a verdict (a line it did not
+   * add for a reason other than a full cart), so the step's report names those lines and no
+   * others: not the import's own rejected rows, and not a line an earlier step left out. At most
+   * one build's worth (`REQUEST_LINE_ITEMS_MAX`). The storefront writes it after a step and drops
+   * it on any other write; nothing else reads it.
+   */
+  stepVerdictLines: z.array(z.number().int().positive()).max(REQUEST_LINE_ITEMS_MAX).optional(),
 });
 export type QuickOrderPreview = z.infer<typeof quickOrderPreviewSchema>;
 

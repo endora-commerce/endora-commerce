@@ -9,6 +9,7 @@ import {
   isUuidShape,
   type CreateAddressInput,
   type UpdateAddressInput,
+  type UpdateAddressOptions,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { CommandBus } from '@endora-commerce/platform/commands';
@@ -66,19 +67,27 @@ export class AddressService {
 
   /**
    * Runs `address.update`. An address the Organization does not hold, or a
-   * country the dictionary refuses, is refused and records nothing.
+   * country the dictionary refuses, is refused and records nothing. So is an
+   * address changed since `options.expectedUpdatedAt` (409).
    */
-  async updateAddress(organizationId: string, addressId: string, patch: UpdateAddressInput): Promise<Address> {
+  async updateAddress(
+    organizationId: string,
+    addressId: string,
+    patch: UpdateAddressInput,
+    options: UpdateAddressOptions = {},
+  ): Promise<Address> {
     if (!isUuidShape(addressId)) throw notFound();
     return this.commandBus.run(
       makeUpdateAddressCommand(
         {
           validateCountry: (stored, next) => this.validateCountry(next, dispatchValidatorMode(stored, next)),
           notFound,
+          versionConflict,
         },
         organizationId,
         addressId,
         patch,
+        options.expectedUpdatedAt,
       ),
     );
   }
@@ -183,4 +192,8 @@ export function anonymizationResidue(): { $or: Array<FilterQuery<Address>> } {
 
 function notFound(): HttpError {
   return new HttpError(404, ERROR_CODES.NOT_FOUND, 'Address not found.');
+}
+
+function versionConflict(): HttpError {
+  return new HttpError(409, ERROR_CODES.VERSION_CONFLICT, 'The address was changed since it was read.');
 }

@@ -92,6 +92,7 @@
   "panel.actions.editAddress": "Change billing address",
   "panel.address.save": "Save address",
   "panel.address.loading": "Loading the payer's billing addresses…",
+  "panel.salesChannel.error": "The sales channels could not be loaded.",
   "panel.address.error": "The payer's billing addresses could not be loaded.",
   "panel.address.none": "The payer has no billing address yet, so the link allows all of them.",
   "panel.create.addressHint": "A new organization has no billing address yet, so the link allows all of them. Limit it to one later with Change billing address.",

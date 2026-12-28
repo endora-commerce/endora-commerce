@@ -42,6 +42,9 @@ const { OrderDetail } = await import('../../../../packages/modules/orders/src/ad
 const CORE_EN = JSON.parse(
   readFileSync(resolve(process.cwd(), '../packages/modules/_i18n/i18n/en.json'), 'utf8'),
 ) as Record<string, string>;
+const ORDERS_EN = JSON.parse(
+  readFileSync(resolve(process.cwd(), '../packages/modules/orders/i18n/en.json'), 'utf8'),
+) as Record<string, string>;
 const text = (key: string): string => {
   const value = CORE_EN[key];
   if (value === undefined) throw new Error(`no core key ${key}`);
@@ -100,7 +103,7 @@ function renderDetail(): void {
       </MemoryRouter>,
       { session: adminSession({ permissions: ['*'] }), presence: modulePresence({ present: ['orders', 'payments'] }) },
     ),
-    { core: CORE_EN },
+    { core: CORE_EN, orders: ORDERS_EN },
   );
 }
 
@@ -150,7 +153,7 @@ describe('OrderDetail — header actions (SALES-12)', () => {
     expect(within(group).queryByRole('button', { name: text('orderDetail.cloneToQuote.action') })).toBeNull();
   });
 
-  it('puts Reorder and Clone to quote in "More", and no invoice PDF before there is one', async () => {
+  it('puts Reorder, Clone to quote and Issue proforma in "More", and no invoice PDF before there is one', async () => {
     serve([]);
     const user = userEvent.setup();
     renderDetail();
@@ -160,6 +163,8 @@ describe('OrderDetail — header actions (SALES-12)', () => {
     expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent?.trim())).toEqual([
       text('orderDetail.reorder.action'),
       text('orderDetail.cloneToQuote.action'),
+      // Issue #3448; `OrderDetail.issue-proforma.test.tsx` has its rules.
+      ORDERS_EN['detail.issueProforma.action'],
     ]);
   });
 

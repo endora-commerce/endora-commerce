@@ -7,11 +7,21 @@ import {
 } from '@endora-commerce/contracts';
 import { ModuleDisabledError, rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import { caseReference } from '../../domain/case-reference.js';
+import type { DebitNoteEmail } from '../debit-note-email.js';
 import type { GuestLinks } from '../guest/guest-tracking-link.js';
 import type { AdminBell, BellOutcome } from './admin-bell.js';
 import type { CaseLanguageResolver } from '../notification-context.js';
 import { customerMessageFor, trackingUrlOf, type AccountMessageCode, type GuestMessageCode } from './customer-message.js';
-import { caseLink, formatSubmittedAt, kindLabel, productList, statusNameIn, type ReturnsBundle } from './messages.js';
+import {
+  caseLink,
+  formatSubmittedAt,
+  kindLabel,
+  productList,
+  settlementVariables,
+  statusNameIn,
+  type ReturnsBundle,
+  type SettledCase,
+} from './messages.js';
 import type { RecipientList } from './recipients.js';
 
 /**
@@ -42,6 +52,10 @@ export type ReturnsNotificationJob =
   | { readonly kind: 'status_entered'; readonly returnCaseId: string; readonly statusCode: string; readonly eventId: string }
   /** `specs/181-guest-complaints/` research R-3 — the verification link, after the row committed. */
   | { readonly kind: 'guest_verification'; readonly verificationId: string }
+  /** Issue #3284 — a case was settled: what became of it. */
+  | { readonly kind: 'case_settled'; readonly returnCaseId: string }
+  /** Issue #3513 — a settled case's debit note was issued: `invoices` mails it to the buyer of the order. */
+  | { readonly kind: 'debit_note_issued'; readonly returnCaseId: string }
   /** 181 FR-046 — a replaced tracking link, after Command `return_case.tracking_link.reissue` committed. */
   | { readonly kind: 'guest_link_reissued'; readonly caseId: string; readonly trackingVersion: number };
 
@@ -61,6 +75,8 @@ export interface NotificationCase {
   readonly contact?: { readonly name: string; readonly email: string } | null;
   readonly personalDataErasedAt?: Date | null;
   readonly trackingVersion?: number | null;
+  /** How the case was settled (issue #3284); `null` or absent until it is. */
+  readonly settlement?: SettledCase | null;
   /** A guest case's language (issue #3346); absent on older cases. */
   readonly language?: string | null;
 }
@@ -114,6 +130,8 @@ export interface DispatchDeps {
   readonly timeZone: (salesChannelId: string) => Promise<string>;
   readonly newCaseRecipients: (salesChannelId: string) => Promise<RecipientList>;
   readonly bell: AdminBell;
+  /** Issue #3513 — asks `invoices` to mail the case's debit note; `false` when there is nothing to ask. */
+  readonly debitNoteEmail: DebitNoteEmail;
   /** The guest's sealed links (`specs/181-guest-complaints/` research R-5). */
   readonly guestLinks: Pick<GuestLinks, 'verificationToken' | 'trackingToken'>;
   /**
@@ -217,6 +235,10 @@ export class ReturnsNotificationDispatch {
         return this.commentNotify(job.returnCaseCommentId, attempt);
       case 'status_entered':
         return this.statusEntered(job, attempt);
+      case 'case_settled':
+        return this.caseSettled(job.returnCaseId, attempt);
+      case 'debit_note_issued':
+        return this.debitNoteIssued(job.returnCaseId);
       case 'guest_verification':
         return this.guestVerification(job.verificationId, attempt);
       case 'guest_link_reissued':
@@ -378,6 +400,50 @@ export class ReturnsNotificationDispatch {
       },
     );
     return this.finish(run, attempt);
+  }
+
+  /**
+   * Issue #3284 — how the case was settled, once per case. The shop's note about
+   * a settlement outside it is never sent: the store does not even read it.
+   */
+  private async caseSettled(returnCaseId: string, attempt?: DispatchAttempt): Promise<DispatchReport> {
+    const rc = await this.deps.store.loadCase(returnCaseId);
+    if (!rc?.settlement) return { skipped: 'gone', messages: [] };
+    const run = new Run(this.deps.log, { returnCaseId: rc.id }, attempt?.done ?? []);
+    const language = await this.deps.filerLanguage(rc);
+    const settled = settlementVariables(rc.settlement, language);
+    await this.toCustomer(
+      run,
+      rc,
+      language,
+      {
+        code: 'return_settled',
+        messageId: `return_settled:${rc.id}`,
+        variables: {
+          caseReference: caseReference(rc),
+          ...settled,
+          caseUrl: caseLink(await this.deps.storefrontOrigin(rc.salesChannelId, language), rc.id),
+        },
+      },
+      {
+        messageId: `return_guest_settled:${rc.id}`,
+        // A guest's complaint moves no money.
+        variables: {
+          caseReference: caseReference(rc),
+          isReplacement: settled.isReplacement,
+          isRepair: settled.isRepair,
+          isSettledOutside: settled.isSettledOutside,
+        },
+      },
+    );
+    return this.finish(run, attempt);
+  }
+
+  /** Issue #3513 — `invoices` writes this one, and logs what becomes of it; a failure is thrown, for the retry. */
+  private async debitNoteIssued(returnCaseId: string): Promise<DispatchReport> {
+    const rc = await this.deps.store.loadCase(returnCaseId);
+    if (!rc || !(await this.deps.debitNoteEmail(rc))) return { skipped: 'gone', messages: [] };
+    return { messages: [] };
   }
 
   /**

@@ -92,6 +92,7 @@
   "panel.actions.editAddress": "Zmień adres rozliczeniowy",
   "panel.address.save": "Zapisz adres",
   "panel.address.loading": "Wczytywanie adresów rozliczeniowych płatnika…",
+  "panel.salesChannel.error": "Nie udało się wczytać kanałów sprzedaży.",
   "panel.address.error": "Nie udało się wczytać adresów rozliczeniowych płatnika.",
   "panel.address.none": "Płatnik nie ma jeszcze adresu rozliczeniowego, więc powiązanie dopuszcza wszystkie.",
   "panel.create.addressHint": "Nowa organizacja nie ma jeszcze adresu rozliczeniowego, więc powiązanie dopuszcza wszystkie. Później możesz je ograniczyć do jednego przyciskiem Zmień adres rozliczeniowy.",

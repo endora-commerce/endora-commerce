@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 import { ApiError, apiClient } from '@endora-commerce/admin-kit/lib';
 import { Alert, AlertDescription, Button, EditorSection, Label } from '@endora-commerce/admin-kit/ui';
 import { OrganizationPicker, CustomerGroupPicker, useConfirmDialog } from '@endora-commerce/admin-kit/components';
@@ -220,7 +221,7 @@ export function CustomerGroupField({
   );
 }
 
-/** One line of the addresses section — an Organization address or a refused personal-book row. */
+/** One line of the addresses section — an address of the customer's Organization book. */
 interface AdminAddressLine {
   id: string;
   kind: 'delivery' | 'billing';
@@ -235,19 +236,23 @@ interface AdminAddressLine {
 /** `GET /api/v1/admin/customers/:id/addresses` (`customerAddressBookSchema`). */
 interface AdminCustomerAddressBook {
   organization: AdminAddressLine[];
-  personal: Array<AdminAddressLine & { mergeRefusal?: string | null }>;
 }
 
-export function AddressesPanel({ customerId }: CommonProps): ReactNode {
+export function AddressesPanel({
+  customerId,
+  organizationId = null,
+}: CommonProps & {
+  /** The customer's Organization, whose page edits the book listed here (issue #1294). */
+  organizationId?: string | null;
+}): ReactNode {
   const t = useTranslation('customers');
   const [book, setBook] = useState<AdminCustomerAddressBook | null>(null);
   const [failed, setFailed] = useState(false);
 
   // `specs/173-b2c-address-book-merge/` (OD-6) — read-only. The card lists the
-  // book the customer orders from, their Organization's, and then any
-  // personal-book row the release-1 retirement job refused, with its reason.
-  // There is no form: the personal book is retired, and admin editing of
-  // Organization addresses is a separate follow-up.
+  // book the customer orders from, their Organization's; the personal address
+  // book is gone since release 2. There is no form: the Organization's book is
+  // edited on its own page (issue #1294), which the card links to.
   const load = useCallback(async (): Promise<void> => {
     try {
       const res = await apiClient.get<{ data: AdminCustomerAddressBook }>(
@@ -280,44 +285,27 @@ export function AddressesPanel({ customerId }: CommonProps): ReactNode {
           </Alert>
         ) : null}
         {book ? (
-          <>
-            <section aria-labelledby="customer-addresses-organization" className="space-y-1">
-              <h3 id="customer-addresses-organization" className="text-sm font-medium">
-                {t('detail.addresses.organizationBook')}
-              </h3>
-              {book.organization.length === 0 ? (
-                <p className="text-sm text-muted-foreground">{t('detail.addresses.empty')}</p>
-              ) : (
-                <ul className="divide-y text-sm">
-                  {book.organization.map((a) => (
-                    <li key={a.id} className="py-2">
-                      {line(a)}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
-            {book.personal.length > 0 ? (
-              <section aria-labelledby="customer-addresses-refused" className="space-y-1">
-                <h3 id="customer-addresses-refused" className="text-sm font-medium">
-                  {t('detail.addresses.refused')}
-                </h3>
-                <p className="text-sm text-muted-foreground">{t('detail.addresses.refusedHint')}</p>
-                <ul className="divide-y text-sm">
-                  {book.personal.map((a) => (
-                    <li key={a.id} className="py-2">
-                      {line(a)}
-                      {a.mergeRefusal ? (
-                        <span className="block text-xs text-muted-foreground">
-                          {t('detail.addresses.refusalReason')}: <code>{a.mergeRefusal}</code>
-                        </span>
-                      ) : null}
-                    </li>
-                  ))}
-                </ul>
-              </section>
+          <section aria-labelledby="customer-addresses-organization" className="space-y-1">
+            <h3 id="customer-addresses-organization" className="text-sm font-medium">
+              {t('detail.addresses.organizationBook')}
+            </h3>
+            {book.organization.length === 0 ? (
+              <p className="text-sm text-muted-foreground">{t('detail.addresses.empty')}</p>
+            ) : (
+              <ul className="divide-y text-sm">
+                {book.organization.map((a) => (
+                  <li key={a.id} className="py-2">
+                    {line(a)}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {organizationId ? (
+              <Button asChild variant="link" className="h-auto min-h-6 p-0">
+                <Link to={`/organizations/${organizationId}`}>{t('detail.addresses.editOnOrganization')}</Link>
+              </Button>
             ) : null}
-          </>
+          </section>
         ) : null}
     </EditorSection>
   );

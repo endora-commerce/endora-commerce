@@ -31,6 +31,7 @@
   "feeds.table.status": "Status",
   "feeds.table.never": "Never",
   "feeds.table.manualOnly": "Manual only",
+  "feeds.table.scheduleNotValid": "Schedule not valid",
   "feeds.action.generate": "Generate now",
   "feeds.action.open": "Open",
   "feeds.action.duplicate": "Duplicate",

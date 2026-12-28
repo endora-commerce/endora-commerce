@@ -36,8 +36,8 @@ export interface CatalogEvents extends Record<string, EventBase> {
   'product.updated.v1': EventBase & { productId: string; changedFields: string[] };
   'product.archived.v1': EventBase & { productId: string };
   /**
-   * `formerUrlKeys` (feature 163, T155 CACHE-1) — the redirect keys and former Global keys the deletion
-   * removed, so a subscriber dropping the product's cached pages can still name them.
+   * `formerUrlKeys` (feature 163, T155 CACHE-1) — the redirect keys, former Global keys and channel keys
+   * (issue #3532) the deletion removed, so a subscriber dropping the product's cached pages can still name them.
    */
   'product.deleted.v1': EventBase & { productId: string; formerUrlKeys?: string[] };
   'attribute.updated.v1': EventBase & {
@@ -175,6 +175,7 @@ import { HttpError } from '@endora-commerce/platform/http';
 import { assertMergeWritable } from '@endora-commerce/platform/tenancy';
 import { Category } from '../entities/category.entity.js';
 import { Product } from '../entities/product.entity.js';
+import { ProductUrlKey } from '../entities/product-url-key.entity.js';
 import { ProductUrlRedirect } from '../entities/product-url-redirect.entity.js';
 import { allocateFreeSlug } from './url-key.service.js';
 import { currentCategorySlug } from './category-former-slugs.js';
@@ -603,14 +604,6 @@ export class CatalogAdminService {
       throw err;
     }
 
-    // Feature 005 / FR-011 — bind to Default unless this product was
-    // already given memberships through some other path. Stays OUTSIDE the
-    // Command: the membership service writes on its own em, which cannot see
-    // the product row until the Command's transaction has committed.
-    if (this.salesChannelMembership) {
-      await this.salesChannelMembership.bindToDefaultIfEmpty('product', product.id);
-    }
-
     return product;
   }
 
@@ -672,6 +665,10 @@ export class CatalogAdminService {
         if (categoryIds.length > 0) {
           await this.#reconcileProductCategories(em, product.id, categoryIds);
         }
+        // Feature 005 / FR-011 — bind to Default unless this product was already given memberships
+        // through some other path. On this transaction (issue #3268): a wait for the channel that
+        // runs out leaves no product behind, so the client can send the same create again.
+        await this.salesChannelMembership?.bindToDefaultIfEmpty('product', product.id, { em });
         return {
           result: product,
           after: {
@@ -1285,8 +1282,7 @@ export class CatalogAdminService {
     // Feature 174 (FR-119, T151) — the copy is ONE Command: the product row, every catalog-owned
     // bridge and every scoped value at Global, Channel and Channel × language, empty overrides and
     // inherit states included, commit or roll back together with the one audit entry. What other
-    // modules own runs through their own audited Commands after it (the channel memberships, the
-    // warehouse thresholds): a Command cannot nest inside another's transaction. URL keys are never
+    // modules own runs through their own audited Commands after it (the warehouse thresholds): a Command cannot nest inside another's transaction. URL keys are never
     // copied beyond the fresh Global key, and status is reset at every scope (163 Q1-d).
     const dupId = randomUUID();
     // `specs/193-admin-form-extensions/` T110 (D-300.35, D-300.50) — the duplicate is a scoped
@@ -1359,6 +1355,9 @@ export class CatalogAdminService {
         [dupId, source.id],
       )) as Array<{ id: string }>;
       ({ categoryIds: copiedCategoryIds, scopes: copiedScopes } = await this.#copiedValues(cem, dupId));
+      // The channel assortment, through the kernel's membership service (issue #185, Principles XII
+      // and XIII): each membership is audited. On this transaction, as the create's (issue #3268).
+      await this.salesChannelMembership?.copyMemberships('product', source.id, dupId, { em: cem });
       return {
         result: created,
         before: null,
@@ -1371,16 +1370,6 @@ export class CatalogAdminService {
         },
       };
     }, undefined, (result) => productDuplicateHookData(result, copiedCategoryIds, copiedScopes));
-
-    // The channel assortment, through the kernel's membership service (issue
-    // #185). This was an `insert … select` against the bridge table, which is
-    // Principle XII's accessor clause and Principle XIII in one statement: the
-    // bridge was written directly and not one of the memberships the duplicate
-    // gained was audited. `copyMemberships` adds them one audited call at a
-    // time.
-    if (this.salesChannelMembership) {
-      await this.salesChannelMembership.copyMemberships('product', source.id, dup.id);
-    }
 
     // Per-(product, warehouse) low-stock thresholds, so the duplicate inherits
     // the source's alerting profile. `inventory`'s rows and `inventory`'s
@@ -1968,22 +1957,30 @@ export class CatalogAdminService {
           name: product.name,
           deletedAt: product.deletedAt ?? null,
         };
-        // Feature 163 (FR-072) — a deleted product's old URL keys stop redirecting.
-        const urlRedirects = (await em.find(ProductUrlRedirect, { productId: id })).map((row) => ({
-          id: row.id,
-          languageCode: row.languageCode ?? null,
-          key: row.key,
-        }));
-        if (urlRedirects.length > 0) await em.nativeDelete(ProductUrlRedirect, { productId: id });
         const formerSlugs = await dropFormerProductSlugs(em, id);
         product.deletedAt = new Date();
         // Issue #693 — the variants are deleted with their product, at the same instant, so
         // their SKUs are freed with the product's: uniqueness holds among live rows only.
         await em.nativeUpdate(ProductVariant, { parentProductId: id, deletedAt: null }, { deletedAt: product.deletedAt });
         await em.flush();
+        // Feature 163 (FR-072) — a deleted product's old URL keys stop redirecting. Issue #3532 — its
+        // keys on sales channels are free for another product; the Global key stays taken. After the
+        // flush: a key write that holds the product's row has committed what it wrote by then.
+        const urlRedirects = (await em.find(ProductUrlRedirect, { productId: id })).map((row) => ({
+          id: row.id,
+          languageCode: row.languageCode ?? null,
+          key: row.key,
+        }));
+        if (urlRedirects.length > 0) await em.nativeDelete(ProductUrlRedirect, { productId: id });
+        const urlKeys = (await em.find(ProductUrlKey, { productId: id })).map((row) => ({
+          channelId: row.salesChannelId,
+          languageCode: row.languageCode ?? null,
+          key: row.key,
+        }));
+        if (urlKeys.length > 0) await em.nativeDelete(ProductUrlKey, { productId: id });
         return {
-          result: { id: product.id, formerUrlKeys: [...new Set([...urlRedirects.map((row) => row.key), ...formerSlugs])] },
-          before: { ...stateBefore, urlRedirects },
+          result: { id: product.id, formerUrlKeys: [...new Set([...urlRedirects, ...urlKeys].map((row) => row.key).concat(formerSlugs))] },
+          before: { ...stateBefore, urlRedirects, urlKeys },
           after: {
             ...stateBefore,
             deletedAt: product.deletedAt?.toISOString() ?? null,

@@ -402,7 +402,7 @@ Wpisy zapisane przed wersją 0.115.0 zachowują to, co wtedy zapisały.
 - **Zewnętrzne API katalogu** wycenia organizację klucza API z grupą klientów tej organizacji, a nie
   z własną grupą powiązanego konta klienta, a jego zbiorcze żądanie cen wskazuje wyłącznie SKU
   produktów.
-- **Feedy produktowe wyceniają produkty, nie warianty**, dla ilości 1; feed przypina się do
+- **Feedy produktowe wyceniają dla ilości 1**, a każdy wariant w jego własnej cenie, gdy feed ma pozycje wariantów; feed przypina się do
   cennika na karcie *Ustawienia* feedu, która podpowiada tylko cenniki publikujące dla niego.
 
 ## Aktualizacja ze starych cenników (uwaga migracyjna)

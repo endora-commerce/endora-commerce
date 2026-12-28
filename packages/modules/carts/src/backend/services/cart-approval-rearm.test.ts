@@ -2,28 +2,33 @@ import { describe, expect, it, vi } from 'vitest';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { Command, CommandContext } from '@endora-commerce/platform/commands';
 import { CartApprovalService } from './cart-approval-service.js';
-import type { Cart, CartApprovalStatus } from '../entities/cart.entity.js';
+import type { Cart, CartApprovalStatus, CartStatus } from '../entities/cart.entity.js';
 
 /**
  * Issues #649 and #2474 — a change of what a cart holds that has no Command of
  * its own (a coupon, the payer, a seeded basket, a refreshed price) moves a cart
  * in approval back one step. The Command makes the change and the transition on
- * its own transaction, on the cart it locked; a cart outside approval is written
- * on the caller's manager and runs no Command. The HTTP behaviour is
- * `backend/test/integration/carts/cart-approval-pending-edit.test.ts`.
+ * its own transaction, on the cart it locked; a cart that is in no approval under
+ * the lock is written there and runs no Command, and a guest's basket is written
+ * on the caller's manager. The HTTP behaviour is
+ * `backend/test/integration/carts/cart-approval-pending-edit.test.ts`, the races
+ * `backend/test/integration/carts/cart-change-locked.test.ts`.
  */
 
 /** `stored` is the status the Command finds under its lock; `read` the one the caller holds. */
-function harness(read: CartApprovalStatus, stored: CartApprovalStatus = read) {
+function harness(read: CartApprovalStatus, stored: CartApprovalStatus = read, status: CartStatus = 'active') {
   const history: Array<Record<string, unknown>> = [];
   const row = (approvalStatus: CartApprovalStatus) =>
     ({ id: 'cart-1', approvalStatus, submittedForApprovalAt: new Date('2026-11-01T00:00:00Z') }) as unknown as Cart;
   const cart = row(read);
-  const locked = row(stored);
+  const locked = Object.assign(row(stored), { status });
   const tx = {
+    // `lockCart` reads and sets the transaction's `lock_timeout`.
+    execute: async () => [],
     findOne: vi.fn(async () => locked),
     create: (_entity: unknown, data: Record<string, unknown>) => data,
     persist: (data: Record<string, unknown>) => void history.push(data),
+    flush: vi.fn(),
   } as unknown as EntityManager;
   const outcomes: Array<{ action: string; skipAudit?: boolean; before?: unknown; after?: unknown }> = [];
   const run = vi.fn(async (command: Command<unknown>) => {
@@ -32,7 +37,7 @@ function harness(read: CartApprovalStatus, stored: CartApprovalStatus = read) {
     return result;
   });
   const service = new CartApprovalService(
-    ...([vi.fn(), {}, {}, {}, {}, {}, {}, { run }] as unknown as ConstructorParameters<typeof CartApprovalService>),
+    ...([() => ({ transactional: (body: (em: EntityManager) => unknown) => body(tx) }), {}, {}, {}, {}, {}, {}, { run }] as unknown as ConstructorParameters<typeof CartApprovalService>),
   );
   const em = { flush: vi.fn(), persist: vi.fn() } as unknown as EntityManager;
   const write = vi.fn((_em: EntityManager, target: Cart) => {
@@ -71,17 +76,55 @@ describe('CartApprovalService.writeContents', () => {
   });
 
   it.each(['not_required', 'rejected_by_org_admin'] as const)(
-    'a cart %s is written on the caller manager in one flush, with no Command',
+    'a cart %s is written on the one it locked in one flush, with no Command',
     async (status) => {
       const h = harness(status);
       const written = await h.service.writeContents(h.em, h.cart, 'buyer-1', h.write);
-      expect(written).toBe(h.cart);
-      expect(h.write).toHaveBeenCalledExactlyOnceWith(h.em, h.cart);
+      expect(written).toBe(h.locked);
+      expect(h.write).toHaveBeenCalledExactlyOnceWith(h.tx, h.locked);
       expect(written.approvalStatus).toBe(status);
       expect(h.run).not.toHaveBeenCalled();
-      expect(h.em.flush).toHaveBeenCalledTimes(1);
+      expect(h.tx.flush).toHaveBeenCalledTimes(1);
+      expect(h.em.flush).not.toHaveBeenCalled();
     },
   );
+
+  it.each([
+    ['pending', 'not_required'],
+    ['approved', 'pending'],
+  ] as const)('a cart that became %s after it was read goes to %s, written once', async (stored, to) => {
+    const h = harness('not_required', stored);
+    const written = await h.service.writeContents(h.em, h.cart, 'buyer-1', h.write);
+    expect(h.write).toHaveBeenCalledTimes(1);
+    expect(written).toMatchObject({ approvalStatus: to, appliedPromotionCode: 'SPRING' });
+    expect(h.outcomes).toEqual([
+      { action: 'cart.approval_resubmission_required', before: { state: stored }, after: { state: to } },
+    ]);
+  });
+
+  it.each([
+    ['not_required', 'completed'],
+    ['approved', 'completed'],
+    ['pending', 'rejected'],
+  ] as const)('a cart %s that was %s after it was read is refused, unwritten', async (approval, status) => {
+    const h = harness(approval, approval, status);
+    await expect(h.service.writeContents(h.em, h.cart, 'buyer-1', h.write)).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'VERSION_CONFLICT',
+    });
+    expect(h.write).not.toHaveBeenCalled();
+    expect(h.history).toEqual([]);
+  });
+
+  it('a guest basket is written on the caller manager, neither locked nor by a Command', async () => {
+    const h = harness('not_required');
+    const written = await h.service.writeContents(h.em, h.cart, null, h.write);
+    expect(written).toBe(h.cart);
+    expect(h.write).toHaveBeenCalledExactlyOnceWith(h.em, h.cart);
+    expect(h.em.flush).toHaveBeenCalledTimes(1);
+    expect(h.tx.findOne).not.toHaveBeenCalled();
+    expect(h.run).not.toHaveBeenCalled();
+  });
 
   it('a cart that left approval meanwhile is written and records nothing', async () => {
     const h = harness('pending', 'not_required');

@@ -3142,13 +3142,6 @@
             "description": "OK"
           }
         }
-      },
-      "post": {
-        "responses": {
-          "200": {
-            "description": "OK"
-          }
-        }
       }
     },
     "/api/v1/admin/customers/{id}/block": {
@@ -3161,6 +3154,15 @@
       }
     },
     "/api/v1/admin/customers/{id}/carts": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/customers/{id}/communication-consents": {
       "get": {
         "responses": {
           "200": {
@@ -4557,6 +4559,15 @@
         }
       }
     },
+    "/api/v1/admin/inventory/products/{productId}/share-stock": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/inventory/stock-syncs/latest": {
       "get": {
         "responses": {
@@ -5118,6 +5129,15 @@
         }
       }
     },
+    "/api/v1/admin/newsletter/campaigns/audience-estimate": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/newsletter/campaigns/{id}": {
       "get": {
         "responses": {
@@ -5665,8 +5685,35 @@
         }
       }
     },
+    "/api/v1/admin/orders/{orderId}/deferred-invoice": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/orders/{orderId}/invoices": {
       "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/orders/{orderId}/invoices/email-on-issue": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/orders/{orderId}/proforma-on-order": {
+      "get": {
         "responses": {
           "200": {
             "description": "OK"
@@ -5830,6 +5877,29 @@
     },
     "/api/v1/admin/organizations/{id}/addresses": {
       "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/organizations/{id}/addresses/{addressId}": {
+      "delete": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "patch": {
         "responses": {
           "200": {
             "description": "OK"
@@ -6257,6 +6327,15 @@
       }
     },
     "/api/v1/admin/payment-methods/adapters": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/payment-methods/currencies": {
       "get": {
         "responses": {
           "200": {
@@ -8757,6 +8836,15 @@
         }
       }
     },
+    "/api/v1/admin/returns/{id}/corrective-invoice/replacement": {
+      "put": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/returns/{id}/debit-note": {
       "post": {
         "responses": {
@@ -9367,6 +9455,15 @@
         }
       }
     },
+    "/api/v1/admin/tasks/lookups/context-filters": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/tasks/lookups/contexts": {
       "get": {
         "responses": {
@@ -9437,6 +9534,38 @@
     },
     "/api/v1/admin/tasks/mine": {
       "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/tasks/mine/list-views": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/tasks/mine/list-views/{id}": {
+      "delete": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "patch": {
         "responses": {
           "200": {
             "description": "OK"
@@ -11093,47 +11222,6 @@
         }
       }
     },
-    "/api/v1/me/customer/addresses": {
-      "get": {
-        "responses": {
-          "200": {
-            "description": "OK"
-          }
-        }
-      },
-      "post": {
-        "responses": {
-          "200": {
-            "description": "OK"
-          }
-        }
-      }
-    },
-    "/api/v1/me/customer/addresses/{addressId}": {
-      "delete": {
-        "responses": {
-          "200": {
-            "description": "OK"
-          }
-        }
-      },
-      "patch": {
-        "responses": {
-          "200": {
-            "description": "OK"
-          }
-        }
-      }
-    },
-    "/api/v1/me/customer/addresses/{addressId}/default": {
-      "put": {
-        "responses": {
-          "200": {
-            "description": "OK"
-          }
-        }
-      }
-    },
     "/api/v1/me/customer/change-password": {
       "post": {
         "responses": {
@@ -11444,6 +11532,15 @@
         }
       }
     },
+    "/api/v1/orders/{id}/debit-notes/{noteId}/pdf": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/orders/{id}/invoice": {
       "get": {
         "responses": {
@@ -11553,6 +11650,15 @@
       }
     },
     "/api/v1/organizations/invitations/accept": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/invitations/inspect": {
       "post": {
         "responses": {
           "200": {

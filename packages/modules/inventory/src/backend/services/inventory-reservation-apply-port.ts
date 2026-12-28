@@ -3,6 +3,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import { StockAllocation } from '../entities/stock-allocation.entity.js';
 import { StockLevel } from '../entities/stock-level.entity.js';
 import { lockStockLevels } from './stock-level-locks.js';
+import { lockProductsForReading, perVariantProducts } from './stock-scope.js';
 import type {
   InventoryReservationApplyPort,
   PlacementLineStockSnapshot,
@@ -72,8 +73,33 @@ export class InventoryReservationApplyService implements InventoryReservationApp
    * rows stay inside this module — the port answers records (D-77).
    */
   readonly #lockedForPlacement = new WeakMap<EntityManager, Map<string, StockLevel | null>>();
+  /**
+   * What the lock read said about each product, per transaction `EntityManager`: whether it
+   * counts stock per variant (issue #3558). Held true by the lock on the product, which is
+   * taken before the read and kept until the order commits.
+   */
+  readonly #perVariant = new WeakMap<EntityManager, Map<string, boolean>>();
   /** The `EntityManager`s with a reservation that may not be flushed yet. */
   readonly #reservedOn = new WeakSet<EntityManager>();
+
+  /** The products' stock modes on `em`, each locked and read once per transaction. */
+  async #modesOf(em: EntityManager, productIds: readonly string[]): Promise<Map<string, boolean>> {
+    const modes = this.#perVariant.get(em) ?? new Map<string, boolean>();
+    this.#perVariant.set(em, modes);
+    const unknown = [...new Set(productIds.map((id) => id.toLowerCase()))].filter((id) => !modes.has(id));
+    if (unknown.length > 0) {
+      await lockProductsForReading(em, unknown);
+      const perVariant = await perVariantProducts(em, unknown);
+      for (const id of unknown) modes.set(id, perVariant.has(id));
+    }
+    return modes;
+  }
+
+  /** The variant of the stock row a line draws on: its own, or none while the product's variants share its stock. */
+  async #stockVariantOf(em: EntityManager, line: { productId: string; variantId: string | null }): Promise<string | null> {
+    if (line.variantId === null) return null;
+    return (await this.#modesOf(em, [line.productId])).get(line.productId.toLowerCase()) ? line.variantId : null;
+  }
 
   async lockStockForPlacement(
     em: EntityManager,
@@ -125,34 +151,64 @@ export class InventoryReservationApplyService implements InventoryReservationApp
     // each `2 × lines + warehouses` bind parameters. The lines are sorted
     // first, so every row of one statement sorts after every row of the one
     // before, and the lock order holds across them.
+    //
+    // The products come before any stock row (`stock-scope.ts`): the read takes
+    // all rows of a product whose variants share its stock, because any of them
+    // may carry reservations, and only the line's own row of another product.
+    const modes = await this.#modesOf(em, lines.map((line) => line.productId));
+    const perVariant = (productId: string): boolean => modes.get(productId.toLowerCase()) === true;
+    /** `reserved` on the variant rows of a product with shared stock, by the product row's key. */
+    const reservedElsewhere = new Map<string, number>();
     const locked = this.#lockedForPlacement.get(em) ?? new Map<string, StockLevel | null>();
     this.#lockedForPlacement.set(em, locked);
     for (let start = 0; start < lines.length; start += LINES_PER_LOCK_READ) {
       const chunk = lines.slice(start, start + LINES_PER_LOCK_READ);
       const rows = await lockStockLevels(em, {
         warehouseId: { $in: warehouseIds },
-        $or: chunk.map((line) => ({ productId: line.productId, variantId: line.variantId })),
+        $or: chunk.map((line) =>
+          perVariant(line.productId) ? { productId: line.productId, variantId: line.variantId } : { productId: line.productId },
+        ),
       });
       for (const line of chunk) {
-        for (const warehouseId of warehouseIds) locked.set(levelKey(line.productId, line.variantId, warehouseId), null);
+        const stockVariantId = perVariant(line.productId) ? line.variantId : null;
+        for (const warehouseId of warehouseIds) {
+          const key = levelKey(line.productId, stockVariantId, warehouseId);
+          locked.set(key, null);
+          reservedElsewhere.set(key, 0);
+        }
       }
-      for (const row of rows) locked.set(levelKey(row.productId, row.variantId ?? null, row.warehouseId), row);
+      for (const row of rows) {
+        if (row.variantId && !perVariant(row.productId)) {
+          const key = levelKey(row.productId, null, row.warehouseId);
+          reservedElsewhere.set(key, (reservedElsewhere.get(key) ?? 0) + row.reserved);
+          continue;
+        }
+        locked.set(levelKey(row.productId, row.variantId ?? null, row.warehouseId), row);
+      }
     }
 
     // Published records, never the managed rows (D-77's first narrowing). An
     // absent row answers `0`, the same promise a row at zero makes; whether
     // the reservation inserts or updates is this module's to know.
-    return lines.flatMap((line) =>
-      warehouseIds.map((warehouseId) => {
-        const row = locked.get(levelKey(line.productId, line.variantId, warehouseId)) ?? null;
+    return lines.flatMap((line) => {
+      const stockVariantId = perVariant(line.productId) ? line.variantId : null;
+      return warehouseIds.map((warehouseId) => {
+        const key = levelKey(line.productId, stockVariantId, warehouseId);
+        const row = locked.get(key) ?? null;
         return {
           productId: line.productId,
           variantId: line.variantId,
+          stockVariantId,
           warehouseId,
-          available: row ? row.onHand - row.reserved : 0,
+          // Issue #3558 — a row that counts in no total sells nothing: the product's own while its
+          // variants count on their own, and a deleted variant's.
+          available:
+            row && !row.retiredAt && !(perVariant(line.productId) && stockVariantId === null)
+              ? row.onHand - row.reserved - (reservedElsewhere.get(key) ?? 0)
+              : 0,
         };
-      }),
-    );
+      });
+    });
   }
 
   async lockAvailabilityForPlacement(
@@ -187,41 +243,46 @@ export class InventoryReservationApplyService implements InventoryReservationApp
     // separately would attribute the same decision twice; the audited stock
     // writes are the admin adjustments in `StockLevelService`, which are
     // decisions in their own right.
-    const locked = this.#lockedForPlacement.get(em);
+    const stockVariantId = await this.#stockVariantOf(em, input);
+    const locked = this.#lockedForPlacement.get(em) ?? new Map<string, StockLevel | null>();
+    this.#lockedForPlacement.set(em, locked);
     if (input.allocations.length > 0) this.#reservedOn.add(em);
     for (const allocation of input.allocations) {
-      const key = levelKey(input.productId, input.variantId, allocation.warehouseId);
+      const key = levelKey(input.productId, stockVariantId, allocation.warehouseId);
       // The row `lockStockForPlacement` read and locked on this `em`, written
       // without a second read; the managed instance never crosses the seam,
       // which is the whole content of D-77's first narrowing. A row that read
       // did not cover — a caller that locked some other way — is read here,
       // as before issue #2898. (A `findOne` by this non-primary key is a query
       // of its own: the identity map is keyed by the primary key, measured.)
-      const row = locked?.has(key)
+      const row = locked.has(key)
         ? locked.get(key)!
         : await em.findOne(StockLevel, {
             productId: input.productId,
-            variantId: input.variantId,
+            variantId: stockVariantId,
             warehouseId: allocation.warehouseId,
           });
       if (row) {
         row.reserved += allocation.quantity;
+        locked.set(key, row);
         continue;
       }
       // No row for this line in this warehouse: open one so the reserved
       // counter has somewhere to live. Still no on-hand — nothing has arrived,
       // it is only promised. Remembered, so a second line of the same product
       // reserving in the same warehouse raises this row rather than opening a
-      // second one.
+      // second one. While the variants share the product's stock the row is the
+      // product's, never a variant's: a reservation must not decide how a
+      // product counts its stock (issue #3558).
       const fresh = em.create(StockLevel, {
         productId: input.productId,
-        ...(input.variantId ? { variantId: input.variantId } : {}),
+        ...(stockVariantId ? { variantId: stockVariantId } : {}),
         warehouseId: allocation.warehouseId,
         onHand: 0,
         reserved: allocation.quantity,
       });
       em.persist(fresh);
-      locked?.set(key, fresh);
+      locked.set(key, fresh);
     }
     // Deliberately not flushed: the caller's transaction flushes this beside
     // the order items whose foreign key holds the allocation rows, which is the
@@ -236,6 +297,8 @@ export class InventoryReservationApplyService implements InventoryReservationApp
         warehouseId: string;
         quantity: number;
         isBackorder: boolean;
+        productId?: string;
+        variantId?: string | null;
       }>;
     },
   ): Promise<void> {
@@ -243,8 +306,22 @@ export class InventoryReservationApplyService implements InventoryReservationApp
     // placement, inside that placement's own transaction — the same reasoning
     // `reserveForPlacement` above carries.
     for (const allocation of input.allocations) {
+      // The row it was reserved on, which the line alone does not tell (issue #3558).
+      const variantId = allocation.variantId ?? null;
+      const level = allocation.productId
+        ? this.#lockedForPlacement
+            .get(em)
+            ?.get(
+              levelKey(
+                allocation.productId,
+                await this.#stockVariantOf(em, { productId: allocation.productId, variantId }),
+                allocation.warehouseId,
+              ),
+            )
+        : null;
       em.persist(
         em.create(StockAllocation, {
+          ...(level ? { stockLevelId: level.id, variantId } : {}),
           orderItemId: allocation.orderItemId,
           warehouseId: allocation.warehouseId,
           quantity: allocation.quantity,
@@ -284,7 +361,7 @@ export class InventoryReservationApplyService implements InventoryReservationApp
         orderItemId: { $in: input.items.map((i) => i.orderItemId) },
         releasedAt: null,
       },
-      { lockMode: LockMode.PESSIMISTIC_WRITE, orderBy: { id: QueryOrder.ASC } },
+      { lockMode: LockMode.PESSIMISTIC_WRITE, orderBy: { id: QueryOrder.ASC }, refresh: true },
     );
     if (allocations.length === 0) return { released: 0 };
 
@@ -294,6 +371,10 @@ export class InventoryReservationApplyService implements InventoryReservationApp
       return line ? [{ allocation, line }] : [];
     });
 
+    // The row an allocation names is the one it was reserved on, or was moved to
+    // when the product began to count per variant (issue #3558). One that names
+    // none was made before that was recorded, on the row of its line's own key.
+    //
     // 2. The stock rows they decrement, `for update`, ascending by (product,
     //    variant, warehouse) — the order an order placement and a
     //    synchronisation's completion take `stock_levels` rows in, so none of the
@@ -307,11 +388,11 @@ export class InventoryReservationApplyService implements InventoryReservationApp
         : await em.find(
             StockLevel,
             {
-              $or: affected.map(({ allocation, line }) => ({
-                productId: line.productId,
-                variantId: line.variantId,
-                warehouseId: allocation.warehouseId,
-              })),
+              $or: affected.map(({ allocation, line }) =>
+                allocation.stockLevelId
+                  ? { id: allocation.stockLevelId }
+                  : { productId: line.productId, variantId: line.variantId, warehouseId: allocation.warehouseId },
+              ),
             },
             {
               lockMode: LockMode.PESSIMISTIC_WRITE,
@@ -319,11 +400,14 @@ export class InventoryReservationApplyService implements InventoryReservationApp
               refresh: true,
             },
           );
+    const levelById = new Map(levels.map((level) => [level.id, level]));
     const levelByKey = new Map(levels.map((level) => [levelKey(level.productId, level.variantId, level.warehouseId), level]));
 
     const now = new Date();
     for (const { allocation, line } of affected) {
-      const row = levelByKey.get(levelKey(line.productId, line.variantId, allocation.warehouseId));
+      const row = allocation.stockLevelId
+        ? levelById.get(allocation.stockLevelId)
+        : levelByKey.get(levelKey(line.productId, line.variantId, allocation.warehouseId));
       // `Math.max(0, …)` rather than a bare subtraction: a counter that has
       // already been corrected by hand must not be driven negative by a release
       // it no longer accounts for.

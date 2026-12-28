@@ -105,6 +105,13 @@ go o jeden krok — w tej samej transakcji co zmiana i z wpisem audytu
 Odrzucony koszyk jest zamknięty (`status: 'rejected'`) i nie można go ponownie przekazać, więc
 koszyk `pending` zawsze został przekazany ze stanu `not_required`.
 
+Zmiana i decyzja dotyczące tego samego koszyka czekają na siebie: o tym, czy zmiana cofa akceptację,
+decyduje stan koszyka w chwili zapisu. Koszyk zaakceptowany chwilę wcześniej wraca do `pending`,
+a akceptacja, która czekała na zmianę, jest odrzucana, bo koszyk nie jest już `pending`. Gdy
+zamówienie zamknęło już koszyk albo koszyk został odrzucony, dodawany produkt trafia do następnego
+koszyka kupującego, a każda inna zmiana jest odrzucana z `409 VERSION_CONFLICT`
+i nic nie zostaje zapisane.
+
 ### Akceptacja według roli
 
 To, czy koszyk wymaga akceptacji, kto go akceptuje i kto w ogóle może go wypełniać, określają trzy
@@ -359,16 +366,18 @@ Pozycja koszyka jest zamawiana po zapisanej cenie `unit_price`, dlatego ta cena 
   każdej pozycji ustalają reguły podatkowe (moduł `taxes`) dla klasy podatkowej produktu, statusu
   VAT organizacji i kraju jej siedziby — 0 % dla organizacji zwolnionej z VAT albo rozliczającej
   odwrotne obciążenie — a VAT liczony jest **od sumy wartości netto pozycji w danej stawce,
-  zaokrąglany raz, w górę od połowy**; brutto = netto + VAT. Rabat odejmowany jest od kwoty brutto.
-  `vat` zawiera jeden wiersz na stawkę (`taxRate`, `net`, `vat`, `gross`), `vatTotal`,
-  `subtotalGross` i `grandTotalGross`; każda pozycja podaje swoją `taxRate` i `lineGross` — własne
+  zaokrąglany raz, w górę od połowy**; brutto = netto + VAT.
+  `vat` zawiera jeden wiersz na stawkę (`taxRate`, `net`, `vat`, `gross`) i `vatTotal`, dla towarów
+  przed rabatem, oraz `subtotalGross`, `discountNet` i `grandTotalGross`; każda pozycja podaje swoją `taxRate` i `lineGross` — własne
   zaokrąglenie swojej kwoty brutto, które ma charakter informacyjny: kwoty brutto pozycji mogą
   w sumie różnić się od łącznej o grosz. Sklep pokazuje te kwoty i sam nie liczy VAT; gdy odczyt ich
   nie zawiera (`vat: null`), pokazuje kwoty netto.
-- **`grandTotal` to kwota netto**: `subtotal − discount`, nigdy poniżej zera. Rabat jest kwotą
-  brutto, odejmowaną bez podatku, tak jak księgują go zamówienie i faktura (jedna pozycja rabatu
-  w stawce 0 %). Gdy rabat jest większy niż suma netto — kwota stała jest ograniczona do kwoty
-  brutto — `grandTotal` wynosi 0. Kwotę, którą płaci kupujący, podaje `vat.grandTotalGross`.
+- **`grandTotal` to kwota netto**: wartość netto towarów po rabacie,
+  `subtotal − vat.discountNet`. `discount.amount` to kwota brutto, czyli tyle, ile obiecuje kupon
+  albo promocja; `vat.discountNet` to jej część netto, bo rabat obniża VAT towarów tak samo jak na
+  zamówieniu. Kwotę, którą płaci kupujący, podaje `vat.grandTotalGross`, czyli
+  `vat.subtotalGross − discount.amount`. Strona koszyka pokazuje rabat netto kupującemu, który widzi
+  ceny netto, z kwotą brutto kuponu przy jego kodzie, a brutto temu, który widzi ceny brutto.
 - **VAT koszyka jest szacunkiem do chwili złożenia zamówienia; wiążące są kwoty złożonego
   zamówienia.** Koszyk ustala stawki dla **kraju siedziby** organizacji, bo adres rozliczeniowy nie
   jest jeszcze wybrany. Złożenie zamówienia ustala je dla **adresu rozliczeniowego** wybranego przy
@@ -474,6 +483,13 @@ bierze tylko koszyki, które nadal na to czekają.
   w stan `'completed'` z ustawionym `converted_to_quote_request_id`. Pozycja w jednostce opakowania
   jest wysyłana z jej `packagingUnitId`; pozycja, której jednostkę w międzyczasie usunięto, jest
   wysyłana jako zwykłe sztuki, z niezmienioną liczbą sztuk.
+  Z koszyka powstaje jedno zamówienie albo jedno zapytanie ofertowe, nigdy oba. Koszyk, z którego
+  w międzyczasie złożono zamówienie, dostaje odpowiedź `409 VERSION_CONFLICT` (`details.code:
+  'cart_ordered'`) i zapytanie nie powstaje. Ten sam koszyk zamieniany dwa razy jednocześnie daje jedno
+  zapytanie, a oba żądania dostają je w odpowiedzi. Gdy zapytania nie da się utworzyć, koszyk pozostaje
+  otwarty ze swoimi pozycjami. Zamiana czeka najwyżej 10 sekund na koszyk i na swoją kolej: jeden
+  proces zamienia najwyżej dwa koszyki naraz. Potem odpowiada `409 VERSION_CONFLICT`
+  (`details.code: 'cart_busy'`) i niczego nie zmienia.
 - **Zapytanie ofertowe → koszyk**: dodaje pozycje zapytania jedną partią
   (`CartService.addItems`, zob. *Minimalne ilości zamówienia* niżej), wyceniane z cenników jak
   każda inna pozycja. `desired_unit_price` z zapytania jest celowo pomijane — źródłem prawdy są

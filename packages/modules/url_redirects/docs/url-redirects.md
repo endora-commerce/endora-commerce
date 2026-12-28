@@ -139,6 +139,14 @@ target leads back to itself — `/shop/*` → `/shop/$1` — is a loop; any othe
 may reach is the warning `PATTERN_TARGET_MAY_CHAIN`, because the real addresses are only known
 when visited.
 
+A loop can also form without a save, for example when a product moves to another address. The next
+compile then leaves out one rule of the loop and keeps the others in force. It is chosen in this
+order: a rule at the address of a live page, so the page is shown to everyone who may see it; a rule
+that only applies to signed-in buyers; an automatic rule before one an operator wrote; a single address before a pattern, and
+a pattern before a prefix; the rule changed last. The rule list marks it *Dropped: loop* and names the
+redirects it loops with, up to five; so does **Status per channel**. Change or delete one of them. When
+the loop holds no live page, the redirects that stay end at a page not found.
+
 An `always` rule whose source is a live page would hide that page, and is refused with
 `URL_REDIRECT_SHADOWS_LIVE_PAGE` until the save confirms it with `confirmShadowing`. An
 `if_not_found` rule over a live page is saved with the warning `SHADOWED_BY_LIVE_PAGE`: it applies
@@ -282,6 +290,11 @@ seconds, so a saved, changed or deleted rule is in force, or stops, about 15 sec
 channel's map is compiled. A rule answers before anything else the storefront does with an address
 — the language redirect, the sign-in page of a closed shop, the blog's own redirects — so an old
 address takes one redirect to its target.
+
+A change to a target is compiled the same way when it can move the target's address or change who
+may see it: its URL key, status, sales channels or audience. A change to a product's texts, images,
+stock or prices compiles nothing. A product whose publication period begins or ends by itself is
+noticed within about five minutes.
 
 - **Redirects.** A `301`, `302`, `307` or `308` rule answers with that status and the target as
   `Location`. A permanent answer may be kept by a cache for an hour, per channel
@@ -473,7 +486,7 @@ address another redirect now uses in other capital letters on a channel that ign
 import can be undone once. The undo checks neither loops nor the per-channel limits: a rule it puts
 back may close a loop with a redirect saved after the import — the import changed `/a` → `/b` to
 `/a` → `/c`, a later save added `/b` → `/a`, and the undo puts `/a` → `/b` back — and then the next
-compile leaves every rule of that loop out and lists them as warnings under **Status per channel**.
+compile leaves one rule of that loop out (see *Chains, loops and live pages*).
 Rules it puts back may also take a channel past its limit when it was filled meanwhile; every rule
 is still served, and a new redirect on that channel is refused until enough are deleted.
 
@@ -610,7 +623,7 @@ values before and after.
 | `POST /rules/validate` | `url_redirects:read` | Every refusal and warning a save would meet, and the normalised source; writes nothing |
 | `POST /rules/check-url` | `url_redirects:read` | Which rule answers an address on a channel, what it does, and whether the address is a live page |
 | `GET /target-entity-types` | `url_redirects:read` | The entity types a rule's target may name: those registered by modules that are switched on |
-| `GET /channels` | `url_redirects:read` | Each channel's last compile: revision, time, counts, limits in use, and its warnings, each naming the rule by its source and language |
+| `GET /channels` | `url_redirects:read` | Each channel's last compile: revision, time, counts, limits in use, since when its compile fails (`failedSince`, `null` once one succeeds), and its warnings, each naming the rule by its source and language |
 | `GET /imports` | `url_redirects:read` | The applied imports, newest first: file name, time, counts, and whether each can still be undone |
 | `POST /imports/:id/revert` | `url_redirects:write` | Undo an import: `{ reverted, conflicts: [{ ruleId, sourceDisplay, reason }] }` |
 | `GET /operations` | `url_redirects:read` | The bulk deletions that can still be undone, newest first: time, administrator (`requestedByAdminUserId` and `requestedByName`), count, `undoStatus`, the last undo's conflicts and `expiresAt`; 50 per page, at most 200, with a `cursor` |
@@ -722,7 +735,9 @@ offers *URL redirects*, *New URL redirect*, *Addresses not found* and *Redirect 
   against the per-channel limits, marked *Near the limit* from 90 %, and its warnings, each
   linking to its rule by the rule's old address and language. A warning about the whole channel,
   or about a rule deleted since, has no link. Warnings beyond those listed link to the rules list
-  for that channel.
+  for that channel. A channel whose compile fails says since when. The redirects applied before keep
+  working, and the compile is tried again every 15 minutes and after each change; a message that
+  stays for an hour is one for whoever runs the platform, who finds the cause in the backend's log.
 - **Tester** checks a list of old addresses against the rules, or against a storefront, and shows
   where each one ends — see *Redirect tester*.
 - **Imports** lists the applied files, newest first, with their counts, and undoes one after a

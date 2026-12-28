@@ -77,9 +77,9 @@ export default async function MyReviewsPage({
   return (
     <>
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h2 id={HEADING_ID} tabIndex={-1} className="focus:outline-none">
+        <h1 id={HEADING_ID} tabIndex={-1} className="focus:outline-none">
           {t('reviews.account.heading')}
-        </h2>
+        </h1>
         <div role="status" className="text-[13px] text-muted">
           {deleted ? t('reviews.account.deleted') : ''}
         </div>
@@ -156,9 +156,9 @@ function ReviewRequests({
 }): ReactNode {
   return (
     <section aria-labelledby={REQUESTS_HEADING_ID} className="mt-8 border-t border-line pt-4">
-      <h3 id={REQUESTS_HEADING_ID} tabIndex={-1} className="m-0 text-[15px] focus:outline-none">
+      <h2 id={REQUESTS_HEADING_ID} tabIndex={-1} className="m-0 text-[15px] focus:outline-none">
         {t('reviews.requests.heading')}
-      </h3>
+      </h2>
       {savedKey ? (
         <p role="status" className="m-0 mt-2 text-[13px] text-muted">
           {t(savedKey)}
@@ -231,7 +231,7 @@ function OwnReview({
   return (
     <article className="grid gap-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="m-0 min-w-0 text-[15px] [overflow-wrap:anywhere]">
+        <h2 className="m-0 min-w-0 text-[15px] [overflow-wrap:anywhere]">
           {review.productPath ? (
             <LocalizedLink href={review.productPath} className="underline underline-offset-2">
               {product}
@@ -239,7 +239,7 @@ function OwnReview({
           ) : (
             product
           )}
-        </h3>
+        </h2>
         <span className="b2b-badge">{t(`reviews.account.status.${review.status}`)}</span>
       </div>
       {review.status === 'rejected' && review.rejectionReason ? (
@@ -249,9 +249,9 @@ function OwnReview({
       ) : null}
       {editing ? (
         <section aria-labelledby={EDIT_HEADING_ID} className="grid gap-2">
-          <h4 id={EDIT_HEADING_ID} tabIndex={-1} className="m-0 text-[14px] focus:outline-none">
+          <h3 id={EDIT_HEADING_ID} tabIndex={-1} className="m-0 text-[14px] focus:outline-none">
             {t('reviews.account.editHeading')}
-          </h4>
+          </h3>
           <FocusOnMount targetId={EDIT_HEADING_ID} />
           <ReviewForm
             key={review.id}

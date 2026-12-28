@@ -1,5 +1,5 @@
 /**
- * `returns`' admin surface — five routes and one sidebar entry, declared by the
+ * `returns`' admin surface — six screens, a redirect and one sidebar entry, declared by the
  * module that owns them (feature 091, Phase 4, batch 8;
  * `specs/091-module-owned-admin-surfaces/contracts/admin-contribution.md`).
  *
@@ -13,7 +13,7 @@
  * component rather than a zone contribution: it takes data in and callbacks out
  * and holds no `orders` vocabulary. The shard is deleted rather than edited.
  *
- * **Five routes and one nav entry, and the four sub-screens deliberately have
+ * **One nav entry, and the four sub-screens deliberately have
  * none.** `/returns/statuses`, `/returns/reasons` and
  * `/returns/delivery-methods` are configuration surfaces reached from the list,
  * and `/returns/:id` is a row's detail; a nav entry is a landing surface, and
@@ -26,7 +26,7 @@
  * order is what the generated table preserves, and a `:id` route that matched
  * `statuses` first would render the detail screen over a configuration URL.
  *
- * **Both palette actions are already the manifest's** (`open-returns`,
+ * **The palette actions are the manifest's** (`open-returns`,
  * `return-statuses`), so nothing about the ⌘K surface moves here.
  *
  * **This entry exports data and nothing else** (R2); every component is a
@@ -72,6 +72,12 @@ export const contributions: AdminContributions = {
       // `specs/180-off-platform-complaints/` US7 — the clauses of the returns form.
       path: '/returns/clauses',
       component: () => import('./pages/ReturnClausesPage.js'),
+      requiredPermission: RETURNS_READ,
+    },
+    {
+      // Issue #3412 — the list on its *Correction to issue* filter, for the palette.
+      path: '/returns/corrections-to-issue',
+      component: () => import('./pages/CorrectionsToIssueRedirect.js'),
       requiredPermission: RETURNS_READ,
     },
     {

@@ -469,24 +469,35 @@ export function makeCompleteStockSyncCommand(values: StockSyncCompleteValues): C
       let releasable: Array<{ id: string; productId: string; quantity: number }> = [];
       if (row.source_system !== null) {
         const held = (await em.execute(
-          `select "id", "order_item_id", "quantity" from "stock_allocations"
-            where "warehouse_id" = ? and "released_at" is null
-            order by "id" for update`,
+          `select a."id", a."order_item_id", a."quantity", sl."product_id", sl."variant_id" as "level_variant_id"
+             from "stock_allocations" a
+             left join "stock_levels" sl on sl."id" = a."stock_level_id"
+            where a."warehouse_id" = ? and a."released_at" is null
+            order by a."id" for update of a`,
           [warehouseId],
-        )) as Array<{ id: string; order_item_id: string; quantity: number }>;
+        )) as Array<{
+          id: string;
+          order_item_id: string;
+          quantity: number;
+          product_id: string | null;
+          level_variant_id: string | null;
+        }>;
         if (held.length > 0) {
           const lines = await values.syncedLines(
             row.source_system,
             [...new Set(held.map((a) => a.order_item_id))],
             snapshotAt,
           );
-          // Product-level lines only: variant levels are out of scope, written and released by nobody here.
-          const productByLine = new Map(
-            lines.filter((line) => line.variantId === null).map((line) => [line.orderItemId, line.productId]),
-          );
-          releasable = held
-            .filter((a) => productByLine.has(a.order_item_id))
-            .map((a) => ({ id: a.id, productId: productByLine.get(a.order_item_id)!, quantity: Number(a.quantity) }));
+          // Reservations on a product's own row only: variant levels are out of scope, written and
+          // released by nobody here. While the variants share the product's stock, a line that
+          // names a variant is reserved on the product's row too (issue #3558), so the row decides,
+          // not the line. A reservation that names no row was made on the row of its line's own key.
+          const lineById = new Map(lines.map((line) => [line.orderItemId, line]));
+          releasable = held.flatMap((a) => {
+            const line = lineById.get(a.order_item_id);
+            if (!line || (a.product_id === null ? line.variantId !== null : a.level_variant_id !== null)) return [];
+            return [{ id: a.id, productId: a.product_id ?? line.productId, quantity: Number(a.quantity) }];
+          });
         }
       }
 

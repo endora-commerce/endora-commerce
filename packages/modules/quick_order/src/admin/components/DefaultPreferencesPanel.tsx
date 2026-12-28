@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { quickOrderPreferenceUpsertSchema, type EditorSaveSessionHandle } from '@endora-commerce/contracts';
 import {
   ApiError,
@@ -135,6 +135,8 @@ export interface DefaultPreferencesPanelProps {
   scopeId: string;
   /** The host editor's save session (feature 180); without one the panel keeps its own Save. */
   saveSession?: EditorSaveSessionHandle;
+  /** Changes when the host changed the addresses: the panel then reads them, and only them, again. */
+  addressesRevision?: number;
 }
 
 /** The four values as the selects hold them: `''` is "no default" / "inherit". */
@@ -158,12 +160,36 @@ function upsertOf(scope: PreferenceScope, scopeId: string, draft: PreferenceDraf
   };
 }
 
+/**
+ * A draft without the addresses that are no longer in the book: `live` is the last list read,
+ * `null` before one. The server refuses a write that names a deleted address, and the operator
+ * who saves another field never touched it (issue #1294).
+ */
+function withoutDeletedAddresses(draft: PreferenceDraft, live: ReadonlySet<string> | null): PreferenceDraft {
+  const kept = (id: string): string => (live === null || live.has(id) ? id : '');
+  return { ...draft, billing: kept(draft.billing), shipping: kept(draft.shipping) };
+}
+
 function addressLabel(a: AdminAddressRow): string {
   return `${a.recipientName} — ${a.street}, ${a.postalCode} ${a.city}`;
 }
 
+/**
+ * The addresses the panel offers: the Organization's book — for a customer, their
+ * Organization's, the one book they order from (`specs/173-b2c-address-book-merge/`).
+ */
+async function readAddresses(scope: PreferenceScope, scopeId: string): Promise<AddressOption[]> {
+  const rows =
+    scope === 'customer'
+      ? await apiClient
+          .get<{ data: { organization: AdminAddressRow[] } }>(`/api/v1/admin/customers/${scopeId}/addresses`)
+          .then((res) => res.data.organization)
+      : (await apiClient.get<{ data: AdminAddressRow[] }>(`/api/v1/admin/organizations/${scopeId}/addresses`)).data;
+  return (rows ?? []).map((a) => ({ id: a.id, kind: a.kind, label: addressLabel(a) }));
+}
+
 export function DefaultPreferencesPanel(props: DefaultPreferencesPanelProps): ReactNode {
-  const { scope, scopeId, saveSession } = props;
+  const { scope, scopeId, saveSession, addressesRevision = 0 } = props;
   const t = useTranslation('core');
   const own = useTranslation('quick_order');
   // Issue #2602 — a method's name in the admin's language.
@@ -179,7 +205,9 @@ export function DefaultPreferencesPanel(props: DefaultPreferencesPanelProps): Re
     () => deliveryRows.map((m) => ({ id: m.id, label: adminName(m.name, m.code) })),
     [deliveryRows, adminName],
   );
-  const [addresses, setAddresses] = useState<AddressOption[]>([]);
+  // `null` until they are read.
+  const [addresses, setAddresses] = useState<AddressOption[] | null>(null);
+  const liveAddressIds = useMemo(() => (addresses === null ? null : new Set(addresses.map((a) => a.id))), [addresses]);
 
   // The stored values; `null` while the read is in flight or after it failed, so a panel that
   // could not load takes no part in its host's Save.
@@ -199,17 +227,6 @@ export function DefaultPreferencesPanel(props: DefaultPreferencesPanelProps): Re
     setError(null);
     clearStatus();
     try {
-      const addressesReq =
-        scope === 'customer'
-          ? apiClient
-              .get<{ data: { personal: AdminAddressRow[]; organization: AdminAddressRow[] } }>(
-                `/api/v1/admin/customers/${scopeId}/addresses`,
-              )
-              .then((res) => [...res.data.personal, ...res.data.organization])
-          : apiClient
-              .get<{ data: AdminAddressRow[] }>(`/api/v1/admin/organizations/${scopeId}/addresses`)
-              .then((res) => res.data);
-
       const [pms, dms, addrRows, current] = await Promise.all([
         apiClient.get<{ data: Array<{ id: string; name: Record<string, string>; code: string }> }>(
           '/api/v1/admin/payment-methods?pageSize=200',
@@ -217,15 +234,13 @@ export function DefaultPreferencesPanel(props: DefaultPreferencesPanelProps): Re
         apiClient.get<{ data: Array<{ id: string; name: Record<string, string>; code: string }> }>(
           '/api/v1/admin/delivery-methods?pageSize=200',
         ),
-        addressesReq,
+        readAddresses(scope, scopeId),
         readPreference(scope, scopeId),
       ]);
 
       setPaymentRows(pms.data ?? []);
       setDeliveryRows(dms.data ?? []);
-      setAddresses(
-        (addrRows ?? []).map((a) => ({ id: a.id, kind: a.kind, label: addressLabel(a) })),
-      );
+      setAddresses(addrRows);
 
       const values: PreferenceDraft = {
         payment: current?.defaultPaymentMethodId ?? '',
@@ -246,34 +261,60 @@ export function DefaultPreferencesPanel(props: DefaultPreferencesPanelProps): Re
     void loadAll();
   }, [loadAll]);
 
+  // Issue #1294 — the host changed the address book. The choices and what is staged stay, but for a
+  // deleted address (`withoutDeletedAddresses`); a failed read keeps the addresses already offered.
+  const readRevision = useRef(addressesRevision);
+  useEffect((): void => {
+    if (readRevision.current === addressesRevision) return;
+    readRevision.current = addressesRevision;
+    readAddresses(scope, scopeId).then(setAddresses, () => undefined);
+  }, [addressesRevision, scope, scopeId]);
+
   // Feature 180 — the part this panel plays in its host's Save. Pure of component state: the
   // session may run it after the panel has unmounted.
   const inSession = saveSession !== undefined;
   const handlers = useMemo<SaveParticipantHandlers<PreferenceDraft>>(
     () => ({
-      changeCount: (draft, baseline) => DRAFT_FIELDS.filter((field) => draft[field] !== baseline[field]).length,
+      changeCount: (draft, baseline) => {
+        const [next, before] = [draft, baseline].map((held) => withoutDeletedAddresses(held, liveAddressIds));
+        return DRAFT_FIELDS.filter((field) => next![field] !== before![field]).length;
+      },
       validate: async (draft): Promise<ParticipantIssues> =>
-        quickOrderPreferenceUpsertSchema.safeParse(upsertOf(scope, scopeId, draft)).success
+        quickOrderPreferenceUpsertSchema.safeParse(upsertOf(scope, scopeId, withoutDeletedAddresses(draft, liveAddressIds))).success
           ? { fields: {} }
           : { fields: {}, message: t('defaultPreferences.saveError') },
       save: async (draft): Promise<PreferenceDraft> => {
-        await writePreference(upsertOf(scope, scopeId, draft));
-        return draft;
+        const written = withoutDeletedAddresses(draft, liveAddressIds);
+        await writePreference(upsertOf(scope, scopeId, written));
+        return written;
       },
     }),
-    [scope, scopeId, t],
+    [scope, scopeId, t, liveAddressIds],
   );
   const participant = useSaveParticipant<PreferenceDraft>(
     saveSession ?? INERT_SAVE_SESSION,
     { key: 'ordering-defaults', label: own('defaultPreferences.partLabel'), writable: inSession, loaded: stored },
     handlers,
   );
-  const values: PreferenceDraft = (inSession ? participant.draft : local) ?? stored ?? {
+  const held: PreferenceDraft = (inSession ? participant.draft : local) ?? stored ?? {
     payment: '',
     delivery: '',
     billing: '',
     shipping: '',
   };
+  const values = withoutDeletedAddresses(held, liveAddressIds);
+  const deletedNote = (field: 'billing' | 'shipping'): string | null =>
+    held[field] !== values[field] ? own('defaultPreferences.addressDeleted') : null;
+
+  // A staged address that was deleted is no longer a change: the session counts the draft again,
+  // with the handlers of this render, which the participant's own effect has already handed it.
+  const { setDraft } = participant;
+  const deletedHeld = inSession && (held.billing !== values.billing || held.shipping !== values.shipping);
+  useEffect((): void => {
+    if (deletedHeld) setDraft((previous) => previous);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per deletion; `setDraft` changes with every read.
+  }, [deletedHeld, liveAddressIds]);
+
   const change = (field: (typeof DRAFT_FIELDS)[number], value: string): void => {
     if (inSession) {
       participant.setDraft((previous) => ({ ...previous, [field]: value }));
@@ -290,18 +331,20 @@ export function DefaultPreferencesPanel(props: DefaultPreferencesPanelProps): Re
     setError(null);
     clearStatus();
     try {
-      await writePreference(upsertOf(scope, scopeId, local));
+      const written = withoutDeletedAddresses(local, liveAddressIds);
+      await writePreference(upsertOf(scope, scopeId, written));
+      setLocal(written);
       showStatus(t('defaultPreferences.saved'));
     } catch (err) {
       setError(err instanceof ApiError ? err.envelope.error.message : t('defaultPreferences.saveError'));
     } finally {
       setBusy(false);
     }
-  }, [busy, scope, scopeId, local, t, clearStatus, showStatus]);
+  }, [busy, scope, scopeId, local, liveAddressIds, t, clearStatus, showStatus]);
 
   const emptyLabel = scope === 'customer' ? t('defaultPreferences.inherit') : t('defaultPreferences.none');
-  const billingAddresses = addresses.filter((a) => a.kind === 'billing');
-  const shippingAddresses = addresses.filter((a) => a.kind === 'delivery');
+  const billingAddresses = (addresses ?? []).filter((a) => a.kind === 'billing');
+  const shippingAddresses = (addresses ?? []).filter((a) => a.kind === 'delivery');
 
   return (
     <EditorSection title={t('defaultPreferences.title')} className="mb-4" contentClassName="space-y-4">
@@ -340,6 +383,7 @@ export function DefaultPreferencesPanel(props: DefaultPreferencesPanelProps): Re
               emptyLabel={emptyLabel}
               value={values.billing}
               options={billingAddresses}
+              note={deletedNote('billing')}
               onChange={(value): void => change('billing', value)}
               disabled={participant.status === 'saving'}
             />
@@ -349,6 +393,7 @@ export function DefaultPreferencesPanel(props: DefaultPreferencesPanelProps): Re
               emptyLabel={emptyLabel}
               value={values.shipping}
               options={shippingAddresses}
+              note={deletedNote('shipping')}
               onChange={(value): void => change('shipping', value)}
               disabled={participant.status === 'saving'}
             />
@@ -373,21 +418,25 @@ interface PrefSelectProps {
   emptyLabel: string;
   value: string;
   options: Option[];
+  /** What the operator should know about this field; `undefined` for a field that never has one. */
+  note?: string | null;
   onChange: (value: string) => void;
   disabled?: boolean;
 }
 
 function PrefSelect(props: PrefSelectProps): ReactNode {
   // Keep the stored value selectable even when it is no longer in the
-  // available list (e.g. an address that was since deleted, or a method the
-  // caller cannot see) so saving does not silently drop it.
+  // available list (a method the caller cannot see) so saving does not
+  // silently drop it. A deleted address never gets here.
   const known = props.options.some((o) => o.id === props.value);
+  const noteId = `${props.id}-note`;
   return (
     <div className="space-y-2">
       <Label htmlFor={props.id}>{props.label}</Label>
       <Select
         id={props.id}
         value={props.value}
+        aria-describedby={props.note ? noteId : undefined}
         disabled={props.disabled}
         onChange={(e): void => props.onChange(e.target.value)}
       >
@@ -399,6 +448,12 @@ function PrefSelect(props: PrefSelectProps): ReactNode {
         ))}
         {props.value && !known ? <option value={props.value}>{props.value}</option> : null}
       </Select>
+      {props.note === undefined ? null : (
+        // Mounted before it has text, so the deletion made elsewhere on the page is announced.
+        <p id={noteId} aria-live="polite" className="text-sm text-muted-foreground empty:hidden">
+          {props.note}
+        </p>
+      )}
     </div>
   );
 }

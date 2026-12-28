@@ -94,14 +94,16 @@ function buildDeps(dispatcher: InvoiceEmailDispatcher): InvoicesAdminDeps {
     requireAdmin: () => async () => undefined,
     invoiceService: { issueWithOutcome: vi.fn(async () => ({ detail: DETAIL })) } as unknown as InvoiceService,
     documents: { render: async () => { throw new Error('not rendered in this test'); } },
+    proformaOnOrder: { missingFor: async () => [] },
     emailDispatcher: dispatcher,
     // `specs/110-instance-repository/` T118c — required, because the module
     // resolves the platform's `adminContextResolver` itself and no composition
     // can decline to supply it. `null` is the honest value here: this file
     // drives the route with no actor, and `issuedBy` is not its subject.
     resolveAdminUserId: () => null,
-    debitNotes: { list: async () => { throw new Error('unused'); }, get: async () => { throw new Error('unused'); } },
-    debitNoteProse: { language: 'en' },
+    deferredInvoices: { find: async () => null },
+    debitNotes: { list: async () => { throw new Error('unused'); }, get: async () => { throw new Error('unused'); }, issuedLabels: async () => null },
+    debitNoteProse: {},
   };
   return deps;
 }
