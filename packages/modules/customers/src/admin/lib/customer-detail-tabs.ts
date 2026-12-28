@@ -3,7 +3,7 @@
  *
  * Issue #1517 (UX audit SALES-22) — **Profile** is the account and everything the page Save or an
  * immediate field changes; **Activity** is what the customer did — orders, quote requests, carts —
- * read-only. **A tab's id is part of an address**: the screen selects a tab from `?tab=<id>`
+ * read-only. Issue #3627 — **History** is what was changed on the account. **A tab's id is part of an address**: the screen selects a tab from `?tab=<id>`
  * (Profile being the bare address), so an id that is renamed breaks every link somebody saved.
  *
  * Other modules add tabs of their own through the `customer.detail.tabs` zone
@@ -14,7 +14,7 @@
  * {@link CUSTOMER_TAB_IDS}, so a tab added or retired here changes the declaration in the same
  * merge request (FR-024).
  */
-export const CUSTOMER_TAB_IDS = ['profile', 'activity'] as const;
+export const CUSTOMER_TAB_IDS = ['profile', 'activity', 'history'] as const;
 
 /** One of the screen's own tabs. */
 export type CustomerTab = (typeof CUSTOMER_TAB_IDS)[number];

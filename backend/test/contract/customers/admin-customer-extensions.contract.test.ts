@@ -88,10 +88,11 @@ describe('extensions on the customer page’s writes and read (193 T048)', () =>
     });
 
     it('answers an empty extensions object exactly as the bag without it', async () => {
-      const res = await patchCustomFields({ extensions: {} });
-      expect(res.statusCode, res.body).toBe(200);
-      const written = await entries('customer.custom_fields.update');
-      expect(written.at(-1)?.stateAfter).not.toHaveProperty('extensions');
+      // Neither body changes a field, so neither leaves an entry (issue #3627).
+      const answers = [await patchCustomFields({}), await patchCustomFields({ extensions: {} })];
+      for (const res of answers) expect(res.statusCode, res.body).toBe(200);
+      expect(answers[1]!.json()).toEqual(answers[0]!.json());
+      expect(await entries('customer.custom_fields.update')).toHaveLength(0);
       expect((await account())?.customFieldValues ?? {}).not.toHaveProperty('extensions');
     });
 
