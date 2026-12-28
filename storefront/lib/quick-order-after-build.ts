@@ -1,6 +1,7 @@
 import {
   ERROR_CODES,
   QUICK_ORDER_BUILD_MAX_ITEMS,
+  QUICK_ORDER_PREVIEW_MESSAGE_MAX,
   QUICK_ORDER_PREVIEW_REFUSAL_CODE_PATTERN,
   type QuickOrderPreviewNotAdded,
 } from '@endora-commerce/contracts';
@@ -177,11 +178,13 @@ function verdictOf(entry: Record<string, unknown>): Verdict | null {
     case 'product_not_found':
       return 'product_not_found';
     case 'refused': {
-      const code = entry['code'];
+      const { code, message } = entry;
       if (code === ERROR_CODES.CART_LINE_CAP_EXCEEDED) return CART_FULL;
       return {
         reason: 'refused',
         code: typeof code === 'string' && QUICK_ORDER_PREVIEW_REFUSAL_CODE_PATTERN.test(code) ? code : UNKNOWN_REFUSAL,
+        // Issue #2143 — kept for a code this storefront has no words for.
+        ...(typeof message === 'string' && message !== '' && message.length <= QUICK_ORDER_PREVIEW_MESSAGE_MAX ? { message } : {}),
       };
     }
     case 'below_minimum': {
