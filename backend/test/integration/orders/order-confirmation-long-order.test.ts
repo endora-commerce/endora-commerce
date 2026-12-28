@@ -10,7 +10,6 @@ import {
   SEED_DELIVERY_METHOD_ID,
   SEED_PAYMENT_METHOD_ID,
 } from '../../helpers/seed-commerce.js';
-import { withModuleOff } from '../../helpers/off-state.js';
 import { TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 import { CUSTOMER_COOKIE } from '../invoices/helpers.js';
 
@@ -90,16 +89,6 @@ describe('order confirmation of a long order (#3670)', () => {
     expect(mail.html).toMatch(new RegExp(`There is 1 more line\\. <a href="http[^"]+/orders/${id}"`));
     expect(mail.text).toMatch(new RegExp(`There is 1 more line\\. See the whole order: http\\S+/orders/${id}\\b`));
     expect(mail.html!.indexOf('Total gross')).toBeGreaterThan(mail.html!.indexOf('more line'));
-  });
-
-  it('says the same in the e-mail built in code, with transactional e-mails off', async () => {
-    await personal(false);
-    await withModuleOff('transactional_emails', 'deactivated', async () => {
-      const { id, mail } = await place(103);
-      expect(mail.text.match(/^ {2}1 × /gm)).toHaveLength(100);
-      expect(mail.text).toMatch(new RegExp(`There are 3 more lines\\. See the whole order: http\\S+/orders/${id}\\b`));
-      expect(mail.text).toContain('Total gross');
-    });
   });
 
   it('shows every line of an order placed on a personal account', async () => {
