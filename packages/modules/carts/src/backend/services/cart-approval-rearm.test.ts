@@ -152,7 +152,7 @@ describe('CartApprovalService.writeContents', () => {
 });
 
 describe('CartApprovalService.writeSystemChange', () => {
-  const PRICES = { cause: 'prices_changed' } as const;
+  const PRICES = { cause: 'prices_updated' } as const;
 
   it('an approved cart returns to its approvers, who are asked again, and the history says why', async () => {
     const h = harness('approved');

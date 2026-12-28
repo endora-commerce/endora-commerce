@@ -161,7 +161,7 @@ export interface CartSummary {
 /** `cartApprovalReturnSchema` in the contracts. */
 export type CartApprovalReturn =
   | { cause: 'coupon_dropped'; code: string; reason: string; returnedAt: string }
-  | { cause: 'prices_changed' | 'payer_reset' | 'cart_changed'; returnedAt: string };
+  | { cause: 'prices_updated' | 'cart_changed'; returnedAt: string };
 
 /** Whether the buyer's change withdrew the cart's approval, so that they must send it again (issue #3633). */
 export function approvalWithdrawn(cart: Pick<CartSummary, 'primaryCta' | 'approvalReturn'>): boolean {

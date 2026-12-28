@@ -53,8 +53,8 @@ import type { CartCouponCheck, DroppedCoupon } from './cart-coupon-check.js';
  *   approved      → not_required (buyer changes the cart post-approval;
  *                                 must submit again, issue #3633)
  *   approved      → pending (the system takes off a coupon that no longer
- *                            counts, brings a price up to date or resets the
- *                            payer; the approvers are asked again at once)
+ *                            counts or brings a price up to date; the approvers
+ *                            are asked again at once)
  *   pending       → not_required (buyer mutates cart while it awaits
  *                                 approval; must submit again, issue #649)
  *   pending       → not_required (the owner's role gains
@@ -565,7 +565,7 @@ export class CartApprovalService {
 
   /**
    * Writes a buyer's change of what a cart holds that has no Command of its own
-   * — a coupon applied or removed, the payer chosen, the lines replaced by a
+   * — a coupon applied or removed, the payer chosen or reset, the lines replaced by a
    * reorder or an accepted quote — and takes a cart in approval out of it. What
    * the system changes goes through {@link writeSystemChange}.
    *

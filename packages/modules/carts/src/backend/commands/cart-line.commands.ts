@@ -112,7 +112,7 @@ function applyApprovalReArm(
 /** Why the system changed a cart, kept on the history row as its metadata; the buyer and the approver are told from it. */
 export type CartSystemChange =
   | ({ readonly cause: typeof COUPON_DROPPED } & DroppedCoupon)
-  | { readonly cause: 'prices_changed' | 'payer_reset' };
+  | { readonly cause: 'prices_updated' };
 
 /**
  * `cart.approval_resubmission_required` — the re-arm of a content change, run by the write's Command as its child on the same transaction, with

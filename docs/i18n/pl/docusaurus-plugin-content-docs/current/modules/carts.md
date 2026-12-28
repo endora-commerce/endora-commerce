@@ -83,8 +83,8 @@ tego, kto dokonał zmiany:
 
 | Koszyk | Zmiana | Trafia do | Kto dostaje informację |
 | --- | --- | --- | --- |
-| `approved` | Kupującego: dodanie pozycji (na stronie produktu, przez szybkie zamówienie, z listy zakupowej) lub jej usunięcie, zmiana ilości, dodanie lub usunięcie kuponu, zastąpienie pozycji przez ponowne zamówienie lub przyjętą ofertę, dołączenie pozycji koszyka gościa przy logowaniu, wybór lub usunięcie płatnika | `not_required` | Kupujący, na stronie, na której dokonał zmiany, i na stronie koszyka. Wysyła koszyk ponownie, gdy jest gotowy; akceptujący dostaje e-mail dopiero wtedy |
-| `approved` | Systemu: aktualizacja ceny pozycji po odrzuceniu zamówienia, usunięcie kuponu, usunięcie płatnika, którego nie można już użyć | `pending` | Akceptujący, od razu e-mailem — jednym na zmianę, niezależnie od liczby pozycji — oraz kupujący na stronie koszyka |
+| `approved` | Kupującego: dodanie pozycji (na stronie produktu, przez szybkie zamówienie, z listy zakupowej) lub jej usunięcie, zmiana ilości, dodanie lub usunięcie kuponu, zastąpienie pozycji przez ponowne zamówienie lub przyjętą ofertę, dołączenie pozycji koszyka gościa przy logowaniu, wybór lub usunięcie płatnika. Tak samo działa płatnik, którego nie można już użyć i którego usuwa następny odczyt koszyka | `not_required` | Kupujący, na stronie, na której dokonał zmiany, i na stronie koszyka. Wysyła koszyk ponownie, gdy jest gotowy; akceptujący dostaje e-mail dopiero wtedy |
+| `approved` | Systemu: aktualizacja ceny pozycji po odrzuceniu zamówienia, usunięcie kuponu, który już nie obowiązuje | `pending` | Akceptujący, od razu e-mailem — jednym na zmianę, niezależnie od liczby pozycji — oraz kupujący na stronie koszyka |
 | `pending` | Każda z powyższych | `not_required` | Kupujący, który ponownie widzi **Zgłoś do akceptacji** |
 
 To, co zostawia koszyk bez zmian, niczego nie przesuwa: zapisanie tej samej ilości, kupon lub
@@ -105,9 +105,8 @@ albo wysłany ponownie:
 
 | `cause` | Znaczenie |
 | --- | --- |
-| `cart_changed` | Kupujący zmienił koszyk |
-| `prices_changed` | System zaktualizował jego ceny |
-| `payer_reset` | Płatnika wybranego dla koszyka nie można już użyć |
+| `cart_changed` | Kupujący zmienił koszyk albo jego płatnika nie można już użyć (informuje o tym wtedy `buyingForReset`) |
+| `prices_updated` | System zaktualizował jego ceny |
 | `coupon_dropped` | System usunął kupon, bo kupon wygasł, został wycofany albo koszyk nie osiąga już jego minimalnej wartości. Odpowiedź podaje jego `code` i powód (`reason`) |
 
 Wykonawcą wpisu w historii o zmianie dokonanej przez system jest `system`. Kupon, który nie
@@ -254,7 +253,7 @@ Każdy krok akceptacji wysyła e-mail, gdy krok zostanie już zapisany:
 
 | E-mail (kod szablonu) | Kiedy | Do kogo |
 | --- | --- | --- |
-| Koszyk przekazany do akceptacji (`cart_approval_requested`) | Członek przekazuje koszyk do akceptacji albo system odsyła zaakceptowany koszyk, bo zmienił jego ceny, kupon lub płatnika | Każdy członek organizacji, którego rola ma uprawnienie *Akceptowanie i odrzucanie koszyków współpracowników* (także administratorzy) — osobna wiadomość dla każdego, nigdy dla nadawcy. Członek zablokowany, usunięty lub zanonimizowany nie dostaje wiadomości. |
+| Koszyk przekazany do akceptacji (`cart_approval_requested`) | Członek przekazuje koszyk do akceptacji albo system odsyła zaakceptowany koszyk, bo zmienił jego ceny lub usunął kupon | Każdy członek organizacji, którego rola ma uprawnienie *Akceptowanie i odrzucanie koszyków współpracowników* (także administratorzy) — osobna wiadomość dla każdego, nigdy dla nadawcy. Członek zablokowany, usunięty lub zanonimizowany nie dostaje wiadomości. |
 | Koszyk zaakceptowany (`cart_approved`) | Akceptujący akceptuje koszyk | Członek, do którego koszyk należy, z informacją, kto go zaakceptował |
 | Koszyk odrzucony (`cart_rejected`) | Akceptujący odrzuca koszyk | Członek, do którego koszyk należy, z powodem podanym przez akceptującego |
 

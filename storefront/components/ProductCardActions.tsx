@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import {
   invalidateShoppingListMembership,
   loadShoppingListMembership,
@@ -291,9 +292,10 @@ export function ProductCardActions(props: {
           </button>
         </WithTooltip>
       ) : null}
-      {withdrawn.status === 'success' ? (
-        <CartAddedPopup state={withdrawn} locale={props.locale ?? 'pl-PL'} />
-      ) : null}
+      {/* On the page, not in the card: a card moves under the pointer, and would hold a fixed popup in itself. */}
+      {withdrawn.status === 'success'
+        ? createPortal(<CartAddedPopup state={withdrawn} locale={props.locale ?? 'pl-PL'} />, document.body)
+        : null}
     </div>
   );
 }

@@ -25,8 +25,8 @@ import { ADMIN as OPERATOR, makeAddress, makeOrganization, setSetting } from '..
  * lines and the payer it was given for, and nothing else.
  *
  * Every path by which the buyer replaces or merges a basket's lines withdraws the
- * approval, and the buyer sends the basket again (issue #3633); a price or a payer
- * the system changes returns it to the approver at once. A line edit does the same
+ * approval, and the buyer sends the basket again (issue #3633); a price
+ * the system brings up to date returns it to the approver at once. A line edit does the same
  * (`cart-approval-pending-edit.test.ts`): the lines a reorder or an accepted
  * quote seeds, and the guest lines merged in at sign-in. Placement then orders
  * an approved basket only while its lines and its payer are those approved; a
@@ -322,7 +322,7 @@ describe('carts — an approved cart is approved no longer when its contents cha
     expect(await resubmissions(cartId)).toEqual([{ from_state: 'approved', to_state: 'not_required' }]);
   });
 
-  it('an approved cart must be sent again when its payer is chosen, and returns to its approver when that choice is reset', async () => {
+  it('an approved cart must be sent again when its payer is chosen, and when that choice is reset', async () => {
     await setSetting(h, 'related_payers.enabled', true);
     const payerId = await makeOrganization(h.em(), 'Approval contents payer');
     await makeAddress(h.em(), payerId, 'billing');
@@ -357,20 +357,24 @@ describe('carts — an approved cart is approved no longer when its contents cha
     // The buyer's next cart read finds the payer no longer usable and resets it.
     const read = await call(MEMBER, 'GET', '/api/v1/cart');
     expect(read.statusCode, read.body).toBe(200);
-    expect(await stored(cartId)).toMatchObject({ status: 'active', approval_status: 'pending', lines: 1 });
+    expect(await stored(cartId)).toMatchObject({ status: 'active', approval_status: 'not_required', lines: 1 });
     expect(await payerOf(cartId)).toBeNull();
-    expect((read.json() as { data: unknown }).data).toMatchObject({ approvalReturn: { cause: 'payer_reset' } });
-    expect(asked(cartId)).toBe(3);
+    expect((read.json() as { data: unknown }).data).toMatchObject({
+      primaryCta: 'submit_for_approval',
+      approvalReturn: { cause: 'cart_changed' },
+      buyingForReset: { reason: 'link_not_usable' },
+    });
+    expect(asked(cartId)).toBe(2);
     expect(await resubmissions(cartId)).toEqual([
       { from_state: 'approved', to_state: 'not_required' },
-      { from_state: 'approved', to_state: 'pending' },
+      { from_state: 'approved', to_state: 'not_required' },
     ]);
     const entry = {
       state_before: { state: 'approved' },
-      state_after: { state: 'pending' },
+      state_after: { state: 'not_required' },
       actor_customer_account_id: MEMBER.id,
     };
-    expect(await rearmEntries(cartId)).toEqual([{ ...entry, state_after: { state: 'not_required' } }, entry]);
+    expect(await rearmEntries(cartId)).toEqual([entry, entry]);
     expect((await rearmTransactions(cartId)).at(-1)).toEqual({ with_history: true, with_cart: true });
   });
 
@@ -424,7 +428,7 @@ describe('carts — an approved cart is approved no longer when its contents cha
       },
     ]);
     // The buyer and the approver are told why, and the approver is asked again once.
-    const why = { approvalStatus: 'pending', approvalReturn: { cause: 'prices_changed', returnedAt: expect.any(String) as string } };
+    const why = { approvalStatus: 'pending', approvalReturn: { cause: 'prices_updated', returnedAt: expect.any(String) as string } };
     expect(await answered(MEMBER, '/api/v1/cart')).toMatchObject(why);
     expect(await answered(ADMIN, `/api/v1/organization/carts/${cartId}`)).toMatchObject(why);
     expect(asked(cartId)).toBe(2);

@@ -71,8 +71,8 @@ audit entry. Where it goes depends on who made the change:
 
 | Cart | Change | Goes to | Who is told |
 | --- | --- | --- | --- |
-| `approved` | The buyer's: a line added (on the product page, by quick order, from a shopping list) or removed, a quantity changed, a coupon applied or removed, the lines replaced by a reorder or an accepted quote, guest lines merged in at sign-in, the payer chosen or cleared | `not_required` | The buyer, on the page where they made the change and on the cart page. They send the cart again when it is ready; the approver gets the e-mail then |
-| `approved` | The system's: a line's price brought up to date after a placement was refused, the coupon taken off, a payer that can no longer be used taken off | `pending` | The approvers, by e-mail at once — one e-mail per change, however many lines it touched — and the buyer on the cart page |
+| `approved` | The buyer's: a line added (on the product page, by quick order, from a shopping list) or removed, a quantity changed, a coupon applied or removed, the lines replaced by a reorder or an accepted quote, guest lines merged in at sign-in, the payer chosen or cleared. The same goes for a payer that can no longer be used, which the next read of the cart takes off | `not_required` | The buyer, on the page where they made the change and on the cart page. They send the cart again when it is ready; the approver gets the e-mail then |
+| `approved` | The system's: a line's price brought up to date after a placement was refused, the coupon taken off because it no longer counts | `pending` | The approvers, by e-mail at once — one e-mail per change, however many lines it touched — and the buyer on the cart page |
 | `pending` | Any of the above | `not_required` | The buyer, who is offered **Submit for approval** again |
 
 What leaves the cart as it was moves nothing: a quantity saved unchanged, the
@@ -94,9 +94,8 @@ approved, rejected or sent again:
 
 | `cause` | Meaning |
 | --- | --- |
-| `cart_changed` | The buyer changed the cart |
-| `prices_changed` | The system brought its prices up to date |
-| `payer_reset` | The payer chosen for the cart can no longer be used |
+| `cart_changed` | The buyer changed the cart, or its payer could no longer be used (`buyingForReset` says that then) |
+| `prices_updated` | The system brought its prices up to date |
 | `coupon_dropped` | The system took the coupon off, because it expired, was withdrawn or no longer reaches its minimum spend. The answer names its `code` and the `reason` |
 
 The history row of a change by the system has the actor `system`. A coupon that no
@@ -258,7 +257,7 @@ Each approval step sends an e-mail, after the step has been saved:
 
 | E-mail (template code) | Sent when | To |
 | --- | --- | --- |
-| Cart sent for approval (`cart_approval_requested`) | A member sends a basket for approval, or the system sends an approved one back because it changed its prices, its coupon or its payer | Every member of the Organization whose role holds *Approve and reject colleagues' carts* (administrators included) — one message each, never the sender. A blocked, deleted or anonymised member is not told. |
+| Cart sent for approval (`cart_approval_requested`) | A member sends a basket for approval, or the system sends an approved one back because it changed its prices or took its coupon off | Every member of the Organization whose role holds *Approve and reject colleagues' carts* (administrators included) — one message each, never the sender. A blocked, deleted or anonymised member is not told. |
 | Cart approved (`cart_approved`) | An approver approves the basket | The member who owns the basket, naming who approved it |
 | Cart rejected (`cart_rejected`) | An approver rejects the basket | The member who owns the basket, with the reason the approver gave |
 

@@ -155,10 +155,8 @@ describe('organization cart detail — issue #650', () => {
   });
 
   it.each([
-    ['en-US', 'pending', 'prices_changed', 'Prices in this cart changed after the approval.'],
-    ['pl-PL', 'pending', 'prices_changed', 'Ceny w tym koszyku zmieniły się po akceptacji.'],
-    ['en-US', 'pending', 'payer_reset', 'The payer chosen for this cart can no longer be used'],
-    ['pl-PL', 'pending', 'payer_reset', 'Płatnika wybranego dla tego koszyka nie można już użyć'],
+    ['en-US', 'pending', 'prices_updated', 'Prices in this cart changed after the approval.'],
+    ['pl-PL', 'pending', 'prices_updated', 'Ceny w tym koszyku zmieniły się po akceptacji.'],
     ['en-US', 'not_required', 'cart_changed', 'The owner changed this cart after it was approved'],
     ['pl-PL', 'not_required', 'cart_changed', 'Właściciel zmienił ten koszyk po akceptacji'],
   ] as const)('tells them in %s of a cart now %s why (%s)', async (l, approvalStatus, cause, sentence) => {

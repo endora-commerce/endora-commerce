@@ -32,8 +32,7 @@ export const metadata: Metadata = { robots: { index: false, follow: false } };
 
 /** Why the cart was approved and is not any more; the coupon's sentence names its code. */
 const APPROVAL_RETURN_KEYS = {
-  prices_changed: 'account.orgCart.pricesChanged',
-  payer_reset: 'account.orgCart.payerReset',
+  prices_updated: 'account.orgCart.pricesUpdated',
   cart_changed: 'account.orgCart.changed',
 } as const;
 

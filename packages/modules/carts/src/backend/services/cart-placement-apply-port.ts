@@ -270,7 +270,7 @@ export class CartPlacementApplyService implements CartPlacementApplyPort {
       const cart = await em.findOne(Cart, { id: input.cartId }, { refresh: true });
       if (cart) {
         try {
-          await this.approval.writeSystemChange(em, cart, cart.customerAccountId, { cause: 'prices_changed' }, write);
+          await this.approval.writeSystemChange(em, cart, cart.customerAccountId, { cause: 'prices_updated' }, write);
         } catch (err) {
           // An order was placed from the basket meanwhile: it holds no price to bring up to date.
           if (!(err instanceof CartNoLongerOpen)) throw err;

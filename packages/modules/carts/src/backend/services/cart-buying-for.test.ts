@@ -199,22 +199,20 @@ describe('CartBuyingForService', () => {
     expect(h.recorded).toEqual([expect.objectContaining({ fromState: 'approved', toState: 'not_required' })]);
   });
 
-  it('an approved cart returns to pending approval when a read resets its payer', async () => {
+  it('an approved cart must be sent again when a read resets its payer', async () => {
     const h = harness();
     await h.service.set({ cartId: 'cart-1', subject: SUBJECT, payerOrganizationId: Y });
     const broken = harness({ usable: false, approvalStatus: 'approved' });
     Object.assign(broken.cart, { ...h.cart, approvalStatus: 'approved' });
     Object.assign(broken.items, h.items);
     const reset = await broken.service.resetIfUnusable({ cartId: 'cart-1', subject: SUBJECT });
-    expect(reset).toMatchObject({ reason: 'link_not_usable', previousOrganizationId: Y, approvalStatus: 'pending' });
-    expect(broken.cart.approvalStatus).toBe('pending');
+    expect(reset).toMatchObject({ reason: 'link_not_usable', previousOrganizationId: Y, approvalStatus: 'not_required' });
+    expect(broken.cart.approvalStatus).toBe('not_required');
     expect(broken.recorded).toEqual([
       expect.objectContaining({
         action: 'approval_resubmission_required',
-        actorType: 'system',
-        metadata: { cause: 'payer_reset' },
         fromState: 'approved',
-        toState: 'pending',
+        toState: 'not_required',
       }),
     ]);
   });

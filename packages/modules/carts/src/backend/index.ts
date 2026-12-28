@@ -734,7 +734,6 @@ function buyingForRoutes(
     invalidate: (cartId) => cache.invalidate(cartId),
     approval: {
       writeContents: (...args) => ctx.cradle<CartsCradle>().cartApprovalService.writeContents(...args),
-      writeSystemChange: (...args) => ctx.cradle<CartsCradle>().cartApprovalService.writeSystemChange(...args),
     },
   });
   return {

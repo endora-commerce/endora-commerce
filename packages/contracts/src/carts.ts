@@ -330,8 +330,7 @@ export const cartApprovalReturnSchema = z.discriminatedUnion('cause', [
     reason: couponDropReasonSchema,
     returnedAt: isoDateTimeSchema,
   }),
-  z.object({ cause: z.literal('prices_changed'), returnedAt: isoDateTimeSchema }),
-  z.object({ cause: z.literal('payer_reset'), returnedAt: isoDateTimeSchema }),
+  z.object({ cause: z.literal('prices_updated'), returnedAt: isoDateTimeSchema }),
   z.object({ cause: z.literal('cart_changed'), returnedAt: isoDateTimeSchema }),
 ]);
 export type CartApprovalReturn = z.infer<typeof cartApprovalReturnSchema>;

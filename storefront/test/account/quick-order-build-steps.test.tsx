@@ -23,6 +23,16 @@ let stored: unknown = null;
 /** What the next build throws once it was sent, when anything. */
 let buildFailure: unknown = null;
 
+/** The cart the page reads after an add: one that lost its approval to it, when `true` (issue #3633). */
+let approvalWithdrawn = false;
+vi.mock('../../lib/api/cart', async (actual) => ({
+  ...(await actual<typeof import('../../lib/api/cart')>()),
+  getCart: async () => ({
+    cart: approvalWithdrawn
+      ? { primaryCta: 'submit_for_approval', approvalReturn: { cause: 'cart_changed', returnedAt: '2026-12-28T09:00:00.000Z' } }
+      : { primaryCta: 'submit_for_approval', approvalReturn: null },
+  }),
+}));
 vi.mock('../../lib/api/account', () => ({
   getMe: async () => ({
     customerAccount: {
@@ -143,6 +153,29 @@ beforeEach(() => {
   report = () => [];
   stored = null;
   buildFailure = null;
+  approvalWithdrawn = false;
+});
+
+describe('quick order — lines added to an approved cart (issue #3633)', () => {
+  it.each([
+    ['en-US', 'Your cart was changed after it was approved, so the approval was withdrawn.', 'Go to cart'],
+    ['pl-PL', 'Twój koszyk zmienił się po akceptacji, więc akceptacja została wycofana.', 'Przejdź do koszyka'],
+  ])('says in %s that the approval was withdrawn, with the way to the cart', async (l, sentence, link) => {
+    locale = l;
+    approvalWithdrawn = true;
+    for (const built of ['cart', 'cart_step']) {
+      const page = await html({ built, sent: '3', rejected: '1' });
+      expect(page).toContain(sentence);
+      expect(page).toContain(link);
+    }
+    // Nothing reached the cart, or nothing was sent: the page does not read it.
+    expect(await html({ built: 'cart', sent: '3', rejected: '3' })).not.toContain(sentence);
+    expect(await html()).not.toContain(sentence);
+  });
+
+  it('says nothing of it for a cart that was not approved', async () => {
+    expect(await html({ built: 'cart', sent: '3', rejected: '0' })).not.toContain('approval was withdrawn');
+  });
 });
 
 describe('quick order — a large preview is added to the cart in steps (issue #943)', () => {

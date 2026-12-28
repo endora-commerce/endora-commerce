@@ -218,10 +218,8 @@ describe('cart page — an approved cart back with its approver', () => {
 
   // Issue #3633
   it.each([
-    ['en-US', 'prices_changed', 'Prices in your cart have changed since it was approved.'],
-    ['pl-PL', 'prices_changed', 'Ceny w Twoim koszyku zmieniły się po akceptacji.'],
-    ['en-US', 'payer_reset', 'The payer you chose for this cart can no longer be used'],
-    ['pl-PL', 'payer_reset', 'Płatnika wybranego dla tego koszyka nie można już użyć'],
+    ['en-US', 'prices_updated', 'Prices in your cart have changed since it was approved.'],
+    ['pl-PL', 'prices_updated', 'Ceny w Twoim koszyku zmieniły się po akceptacji.'],
   ] as const)('says why the system returned it, in %s (%s)', async (l, cause, why) => {
     locale = l;
     cart = {

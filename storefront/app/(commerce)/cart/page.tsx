@@ -755,8 +755,7 @@ type CartPrimaryCtaState = NonNullable<CartSummary['primaryCta']>;
 
 /** Why a cart that was approved is approved no longer; the coupon's sentence names its code beside these. */
 const APPROVAL_RETURN_KEYS = {
-  prices_changed: 'commerce.cart.approval.pricesChanged',
-  payer_reset: 'commerce.cart.approval.payerReset',
+  prices_updated: 'commerce.cart.approval.pricesUpdated',
   cart_changed: 'commerce.cart.approval.changed',
 } as const;
 
