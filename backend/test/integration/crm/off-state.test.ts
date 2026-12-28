@@ -46,6 +46,7 @@ import {
   setCrmMappings,
   setCrmSetting,
   submitCrmQuoteRequest,
+  transitionCrmOpportunity,
   whenCrmEventSettled,
   writeCrmSetting,
 } from '../../helpers/seed-crm.js';
@@ -243,6 +244,8 @@ describe('crm off-state (Constitution XVII)', () => {
         'open-crm-workflow',
         'open-opportunities',
         'open-opportunity-board',
+        // `specs/224-crm-stalled-opportunities/` T030.
+        'open-stalled-opportunities',
       ];
       expect(await paletteActionIds()).toEqual(declared);
       await withModuleOff('crm', axis, async () => {
@@ -375,6 +378,83 @@ describe('crm off-state (Constitution XVII)', () => {
         await tick();
         expect(await remindersAbout(opportunityId)).toBe(1);
         expect((await crmEventReminderRow(h.em(), eventId))?.outcome).toMatch(/^bell/);
+      },
+    );
+  });
+
+  describe('the stall job\'s tick (`specs/224-crm-stalled-opportunities/` T030)', () => {
+    // As the reminder tick above: the consumer of `crm-opportunity-stalls` is attached through
+    // `ctx.worker`, which this harness cannot show; what is driven is the function it runs on
+    // every tick, which decides the module's presence before it reads a row.
+    const tick = () =>
+      enterSystemScope('test: crm stall tick', () =>
+        (h.container.resolve('crmOpportunityStallTick') as () => Promise<void>)(),
+      );
+    const factsOf = (opportunityId: string) =>
+      h
+        .em()
+        .getConnection()
+        .execute<Array<{ origin: string; alert_state: string }>>(
+          `select "origin", "alert_state" from "crm_opportunity_stalls" where "opportunity_id" = ?`,
+          [opportunityId],
+        );
+    /** An Opportunity assigned to the administrator, in `qualified` (threshold 7) since `daysAgo` days. */
+    const stalledFor = async (daysAgo: number) => {
+      const opportunity = await createCrmOpportunity(h, { assignedAdminUserId: TEST_ADMIN_ID });
+      const moved = await transitionCrmOpportunity(h, opportunity.id, 'qualified');
+      expect(moved.statusCode, moved.body).toBe(200);
+      const connection = h.em().getConnection();
+      await connection.execute(
+        `update "crm_opportunity_status_history" set "changed_at" = ? where "opportunity_id" = ? and "to_status_code" = 'qualified'`,
+        [new Date(Date.now() - daysAgo * 86_400_000), opportunity.id],
+      );
+      await connection.execute(
+        `update "crm_opportunity_status_history" set "changed_at" = ? where "opportunity_id" = ? and "to_status_code" <> 'qualified'`,
+        [new Date(Date.now() - daysAgo * 86_400_000 - 3_600_000), opportunity.id],
+      );
+      return opportunity.id;
+    };
+
+    beforeAll(async () => {
+      await restoreDefaultCrmWorkflow(h.em());
+      await h
+        .em()
+        .getConnection()
+        .execute(
+          `update "crm_opportunity_statuses" set "stall_threshold_days" = 7, "stall_threshold_set_at" = '2000-01-01T00:00:00Z' where "code" = 'qualified'`,
+        );
+    });
+    afterAll(async () => {
+      await restoreDefaultCrmWorkflow(h.em());
+    });
+
+    it('records and announces a stall while on — the positive control', async () => {
+      const id = await stalledFor(7.05);
+      await tick();
+      expect(await factsOf(id)).toMatchObject([{ origin: 'crossed', alert_state: 'bell' }]);
+    });
+
+    it.each<OffStateAxis>(['deactivated', 'platform-unavailable'])(
+      'records nothing while %s; back on, a crossing within 24 hours is told and an older one recorded silently',
+      async (axis) => {
+        const recent = await stalledFor(7.05);
+        const old = await stalledFor(9);
+        await withModuleOff('crm', axis, async () => {
+          await tick();
+          expect(await factsOf(recent)).toEqual([]);
+          expect(await factsOf(old)).toEqual([]);
+        });
+        // The threshold survived the switch.
+        const [status] = await h
+          .em()
+          .getConnection()
+          .execute<Array<{ stall_threshold_days: number }>>(
+            `select "stall_threshold_days" from "crm_opportunity_statuses" where "code" = 'qualified'`,
+          );
+        expect(status?.stall_threshold_days).toBe(7);
+        await tick();
+        expect(await factsOf(recent)).toMatchObject([{ origin: 'crossed', alert_state: 'bell' }]);
+        expect(await factsOf(old)).toMatchObject([{ origin: 'late', alert_state: 'silent' }]);
       },
     );
   });

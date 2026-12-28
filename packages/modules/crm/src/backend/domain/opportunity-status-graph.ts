@@ -33,6 +33,14 @@ export interface OpportunityStatusDef {
   weight: number;
   /** Badge colour as a `#rrggbb` hex value. */
   color: string;
+  /**
+   * `specs/224-crm-stalled-opportunities/` — the idle threshold in 24-hour periods, the moment it
+   * took its current value, and the win probability in per cent; absent or `null` when unset.
+   * Only an open status carries them.
+   */
+  stallThresholdDays?: number | null;
+  stallThresholdSetAt?: Date | null;
+  winProbability?: number | null;
 }
 
 export interface OpportunityTransitionDef {
@@ -59,7 +67,10 @@ export type OpportunityWorkflowRule =
   // `specs/209-quote-led-crm/` FR-040 — the quote trigger mapping.
   | 'trigger_mapping_unknown_status'
   | 'trigger_mapping_unknown_trigger'
-  | 'trigger_mapping_duplicate';
+  | 'trigger_mapping_duplicate'
+  // `specs/224-crm-stalled-opportunities/` FR-010, FR-014 — an idle threshold or a win
+  // probability on a status that is not open.
+  | 'stall_threshold_not_open';
 
 export class OpportunityWorkflowConfigError extends Error {
   constructor(

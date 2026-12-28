@@ -104,6 +104,10 @@ function relocate(
       items: column.items.filter((item) => item.id !== itemId),
       count: Math.max(0, column.count - 1),
       valueTotals: shiftTotals(column.valueTotals, found, -1),
+      // A stalled card that leaves takes its stall with it; where it lands its stay starts afresh.
+      ...(found.stall && column.stalledCount !== undefined
+        ? { stalledCount: Math.max(0, column.stalledCount - 1) }
+        : {}),
     };
   });
   const card = moved;
@@ -111,7 +115,8 @@ function relocate(
   return without.map((column) => {
     if (column.status.code !== toCode) return column;
     const items = [...column.items];
-    items.splice(Math.min(index, items.length), 0, { ...card, status: column.status });
+    const { stall: _left, ...moved } = card;
+    items.splice(Math.min(index, items.length), 0, { ...moved, status: column.status });
     return {
       ...column,
       items,
