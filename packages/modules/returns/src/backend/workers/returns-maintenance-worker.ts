@@ -48,27 +48,23 @@ export async function runReturnsPasses(
 ): Promise<void> {
   for (const pass of passes) {
     if (!deps.isPresent()) return;
-    await runPass(deps, pass, now);
-  }
-}
-
-async function runPass(deps: Pick<ReturnsMaintenanceJobDeps, 'log'>, pass: ReturnsMaintenancePass, now: Date): Promise<void> {
-  let hasWork = true;
-  try {
-    hasWork = await pass.hasWork(now);
-  } catch (error) {
-    rethrowIfModuleDisabled(error);
-    hasWork = true;
-  }
-  if (!hasWork) return;
-  try {
-    await enterSystemScope(pass.scopeReason, () => pass.run(now));
-  } catch (error) {
-    rethrowIfModuleDisabled(error);
-    deps.log.warn(
-      { pass: pass.scopeReason, error: error instanceof Error ? error.message : String(error) },
-      'returns: a maintenance pass failed; the next tick retries',
-    );
+    let hasWork = true;
+    try {
+      hasWork = await pass.hasWork(now);
+    } catch (error) {
+      rethrowIfModuleDisabled(error);
+      hasWork = true;
+    }
+    if (!hasWork) continue;
+    try {
+      await enterSystemScope(pass.scopeReason, () => pass.run(now));
+    } catch (error) {
+      rethrowIfModuleDisabled(error);
+      deps.log.warn(
+        { pass: pass.scopeReason, error: error instanceof Error ? error.message : String(error) },
+        'returns: a maintenance pass failed; the next tick retries',
+      );
+    }
   }
 }
 
