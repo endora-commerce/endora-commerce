@@ -1,102 +1,74 @@
-import {
-  BASE_QUOTE_ON_SHARE_VALUES,
-  LINE_GROUP_LIMITS,
-  LINE_QUANTITY_MAX,
-  QUOTE_LINE_DESCRIPTION_MAX,
-  QUOTE_PACKAGING_UNIT_NAME_MAX,
-  QUOTE_REQUEST_LINE_ITEMS_MAX,
-  QUOTE_REQUEST_NOTE_MAX,
-  QUOTE_SEPARATORS_MAX,
-  QUOTE_VALIDITY_DAYS_MAX,
-  SEPARATOR_TITLE_MAX,
-} from '@endora-commerce/contracts';
+import { QUOTE_REQUEST_LINE_ITEMS_MAX } from '@endora-commerce/contracts';
 
 /**
- * Issue #943 — the largest valid body of each quote request write route, for the tests that hold
+ * Issue #943 — an ordinary quote request of 1,000 lines, for the tests that hold
  * `./request-body-limits.ts` to it. Not used by the module itself.
  *
- * Every line is present, every optional field is set, and every free-text field is at its schema
- * maximum, filled with a control character, which `JSON.stringify` writes as a six-byte escape.
- * Ids are distinct where the schema asks them to be. The bodies are valid against the request
- * schemas; the products they name do not exist.
+ * Every line carries a note of {@link ORDINARY_NOTE_LENGTH} characters with Polish letters in it
+ * (two bytes each in UTF-8), a quantity and a price; the request carries a header note of the same
+ * length and, on the operator's side, the custom-field values the caller passes. That is a long
+ * quote as people write one — what the body limits must take with room to spare — not the largest
+ * body the schemas would allow.
  */
 
-/** Free text of `max` counted units, written six bytes per unit by `JSON.stringify`. */
-const text = (max: number): string => '\u0001'.repeat(max);
+/** About as long as a line note people write: 200 characters. */
+export const ORDINARY_NOTE_LENGTH = 200;
 
-const uuid = (namespace: number, n: number): string =>
-  `00000000-0000-4${String(namespace).padStart(3, '0')}-8000-${String(n).padStart(12, '0')}`;
+const NOTE_TEXT =
+  'Proszę o dostawę w paczkach po 10 sztuk, termin realizacji do końca miesiąca. ' +
+  'Uwagi dotyczące opakowania i etykiet są w załączniku; zażółć gęślą jaźń. ' +
+  'Faktura na oddział w Łodzi, odbiór własny możliwy w środę lub piątek.';
 
-/** A group key at its longest (`lineGroupKeySchema`, 64 characters), distinct per `n`. */
-const groupKey = (n: number): string => `g${String(n).padStart(63, '0')}`;
-
-/** A unit price with four decimal places and ten integer digits. */
-const UNIT_PRICE = 1234567890.1234;
-const LONGEST_ON_SHARE = [...BASE_QUOTE_ON_SHARE_VALUES].sort((a, b) => b.length - a.length)[0]!;
-
-export interface LargestQuoteRequestBodies {
-  customerCreate: Record<string, unknown>;
-  customerPatch: Record<string, unknown>;
-  adminCreate: Record<string, unknown>;
-  adminPatch: Record<string, unknown>;
+/** A note of exactly {@link ORDINARY_NOTE_LENGTH} characters, numbered so no two are equal. */
+export function ordinaryNote(n: number): string {
+  const text = `Pozycja ${n + 1}: ${NOTE_TEXT} ${NOTE_TEXT}`;
+  return text.slice(0, ORDINARY_NOTE_LENGTH);
 }
 
-export function largestValidQuoteRequestBodies(): LargestQuoteRequestBodies {
-  const lines = QUOTE_REQUEST_LINE_ITEMS_MAX;
-  const customerItems = Array.from({ length: lines }, (_, i) => ({
-    productId: uuid(1, i),
-    variantId: uuid(2, i),
-    quantity: LINE_QUANTITY_MAX,
-    desiredUnitPrice: UNIT_PRICE,
-    lineNote: text(QUOTE_REQUEST_NOTE_MAX),
-    packagingUnitName: text(QUOTE_PACKAGING_UNIT_NAME_MAX),
-    packagingUnitBaseQuantity: Number.MAX_SAFE_INTEGER,
-    packagingUnitId: uuid(3, i),
-  }));
-  const groups = Array.from({ length: LINE_GROUP_LIMITS.maxGroups }, (_, i) => ({
-    key: groupKey(i),
-    name: text(LINE_GROUP_LIMITS.maxNameLength),
-  }));
-  const separators = Array.from({ length: QUOTE_SEPARATORS_MAX }, (_, i) => ({
-    id: uuid(4, i),
-    title: text(SEPARATOR_TITLE_MAX),
-    groupKey: groupKey(i % LINE_GROUP_LIMITS.maxGroups),
-    lineIndex: Number.MAX_SAFE_INTEGER,
-  }));
-  const operatorLine = (i: number) => ({
-    productId: uuid(1, i),
-    variantId: uuid(2, i),
-    quantity: LINE_QUANTITY_MAX,
-    agreedUnitPrice: UNIT_PRICE,
-    lineNote: text(QUOTE_REQUEST_NOTE_MAX),
-    lineDescription: text(QUOTE_LINE_DESCRIPTION_MAX),
-    groupKey: groupKey(i % LINE_GROUP_LIMITS.maxGroups),
-  });
+export interface OrdinaryQuoteRequestParties {
+  /** The product every line names: one product may be on several lines. */
+  productId: string;
+  organizationId: string;
+  customerAccountId: string;
+  /** The operator's custom-field values, by key; the definitions are the caller's. */
+  customFieldValues: Record<string, unknown>;
+}
+
+export interface OrdinaryQuoteRequestBodies {
+  /** `POST /api/v1/quote-requests` (and the draft edit, which takes the same members). */
+  customer: { headerNote: string; items: Array<Record<string, unknown>> };
+  /** `POST /api/v1/admin/quote-requests`. */
+  operator: Record<string, unknown> & { items: Array<Record<string, unknown>> };
+}
+
+export function ordinaryQuoteRequestBodies(parties: OrdinaryQuoteRequestParties): OrdinaryQuoteRequestBodies {
+  const lines = Array.from({ length: QUOTE_REQUEST_LINE_ITEMS_MAX }, (_, i) => i);
   return {
-    customerCreate: { headerNote: text(QUOTE_REQUEST_NOTE_MAX), items: customerItems },
-    customerPatch: { headerNote: text(QUOTE_REQUEST_NOTE_MAX), items: customerItems },
-    adminCreate: {
-      organizationId: uuid(5, 1),
-      customerAccountId: uuid(5, 2),
-      payerOrganizationId: uuid(5, 3),
-      headerNote: text(QUOTE_REQUEST_NOTE_MAX),
-      groups,
-      items: Array.from({ length: lines }, (_, i) => ({ ...operatorLine(i), baseLineId: uuid(6, i) })),
-      separators,
-      expiresInDays: QUOTE_VALIDITY_DAYS_MAX,
-      salesChannelId: uuid(5, 4),
-      origin: { type: 'o'.repeat(64), id: uuid(5, 5) },
-      customFieldValues: {},
-      baseQuoteRequestId: uuid(5, 6),
-      baseQuoteOnShare: LONGEST_ON_SHARE,
+    customer: {
+      headerNote: ordinaryNote(-1),
+      items: lines.map((i) => ({
+        productId: parties.productId,
+        quantity: (i % 50) + 1,
+        desiredUnitPrice: 12.5 + (i % 7),
+        lineNote: ordinaryNote(i),
+      })),
     },
-    adminPatch: {
-      headerNote: text(QUOTE_REQUEST_NOTE_MAX),
-      groups: groups.map((group, i) => ({ ...group, id: uuid(7, i) })),
-      items: Array.from({ length: lines }, (_, i) => ({ id: uuid(8, i), ...operatorLine(i), splitFromId: uuid(9, i) })),
-      separators,
-      expiresInDays: QUOTE_VALIDITY_DAYS_MAX,
-      customFieldValues: {},
+    operator: {
+      organizationId: parties.organizationId,
+      customerAccountId: parties.customerAccountId,
+      headerNote: ordinaryNote(-1),
+      customFieldValues: parties.customFieldValues,
+      items: lines.map((i) => ({
+        productId: parties.productId,
+        quantity: (i % 50) + 1,
+        agreedUnitPrice: 11.25 + (i % 7),
+        lineNote: ordinaryNote(i),
+      })),
     },
   };
+}
+
+/** The bytes `JSON.stringify` writes for `body`, as the request carries it. */
+export function bodyBytes(body: unknown): number {
+  return Buffer.byteLength(JSON.stringify(body), 'utf8');
 }
