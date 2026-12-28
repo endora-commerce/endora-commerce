@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { describe, expect, it } from 'vitest';
 import {
@@ -7,6 +8,8 @@ import {
 } from '@endora-commerce/contracts';
 import { CommandBus } from '@endora-commerce/platform/commands';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
+import { CustomerCommunicationConsentProof } from '../entities/customer-communication-consent-proof.entity.js';
+import { ConsentProofAddressCodec } from '../services/consent-proof-address-codec.js';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { sealedErasureGrants } from '@endora-commerce/test-kit/command-middleware';
 import { CustomerAccount } from '../entities/customer-account.entity.js';
@@ -38,7 +41,37 @@ const ORGANIZATION_ID = '00000000-0000-4000-8000-0000000c0a02';
  */
 const ERASURE = { action: 'customer_account.anonymized', moduleId: 'customer_accounts' } as const;
 
-function harness(options: { failCommit?: boolean; withoutGrant?: boolean } = {}) {
+const CONSENT_ENDED = new Date('2025-06-01T00:00:00Z');
+/** One consent still active, whose last e-mail was sent, and one withdrawn. */
+const consents = () =>
+  [
+    { id: '00000000-0000-4000-8000-0000000c0b01', provenanceKind: 'order', provenanceId: ORGANIZATION_ID, withdrawnAt: null, withdrawalSource: null, lastEmailAt: new Date('2025-05-01T00:00:00Z') },
+    { id: '00000000-0000-4000-8000-0000000c0b02', provenanceKind: null, provenanceId: null, withdrawnAt: CONSENT_ENDED, withdrawalSource: 'email_link', lastEmailAt: null },
+  ].map((own) =>
+    Object.assign(new CustomerCommunicationConsent(), {
+      customerAccountId: ACCOUNT_ID,
+      purposeCode: 'product_reviews.review_invitation',
+      salesChannelId: '00000000-0000-4000-8000-0000000c0c01',
+      grantedAt: new Date('2025-04-01T00:00:00Z'),
+      source: 'checkout',
+      language: 'pl-PL',
+      senderName: 'Shop Ltd.',
+      text: 'I agree',
+      notice: 'You can withdraw',
+      privacyPolicyUrl: 'https://shop.example/privacy',
+      ...own,
+    }),
+  );
+
+function harness(
+  options: {
+    failCommit?: boolean;
+    withoutGrant?: boolean;
+    consents?: CustomerCommunicationConsent[];
+    proofAddressCodec?: () => ConsentProofAddressCodec | null;
+  } = {},
+) {
+  const proofs: CustomerCommunicationConsentProof[] = [];
   const steps: string[] = [];
   const emitted: CustomerAccountAnonymizedEventV1[] = [];
   const audited: Array<{ action: string; actorAdminUserId: string | null; stateBefore: unknown; stateAfter: unknown }> = [];
@@ -62,11 +95,20 @@ function harness(options: { failCommit?: boolean; withoutGrant?: boolean } = {})
     flush: async () => {
       steps.push('flush');
     },
+    find: async (entity: unknown, where: unknown) => {
+      if (entity !== CustomerCommunicationConsent) throw new Error('unexpected entity');
+      expect(where).toEqual({ customerAccountId: ACCOUNT_ID });
+      return options.consents ?? [];
+    },
+    persist: (row: unknown) => {
+      if (!(row instanceof CustomerCommunicationConsentProof)) throw new Error('unexpected entity');
+      proofs.push(row);
+    },
     nativeDelete: async (entity: unknown, where: unknown) => {
       if (entity !== CustomerCommunicationConsent) throw new Error('unexpected entity');
       expect(where).toEqual({ customerAccountId: ACCOUNT_ID });
       steps.push('delete-consents');
-      return 2;
+      return options.consents?.length ?? 0;
     },
     fork: () => em,
     transactional: async <T>(work: (tem: EntityManager) => Promise<T>): Promise<T> => {
@@ -106,6 +148,7 @@ function harness(options: { failCommit?: boolean; withoutGrant?: boolean } = {})
     personalOrganizations: { provisionFor: unwired, assertMembershipAllowedWithin: unwired },
     sessions: { destroyAllForCustomer: unwired },
     afterCommit: unwired,
+    proofAddressCodec: options.proofAddressCodec,
     ...(options.withoutGrant ? {} : { anonymization: grants.grantOf(ERASURE.action) }),
     announceAnonymized: async (payload: CustomerAccountAnonymizedEventV1) => {
       steps.push('emit');
@@ -116,7 +159,7 @@ function harness(options: { failCommit?: boolean; withoutGrant?: boolean } = {})
   const service = {
     anonymize: (id: string) => withSystemScope('customer_accounts anonymize test', () => port.anonymize(id)),
   };
-  return { service, steps, emitted, account, audited };
+  return { service, steps, emitted, account, audited, proofs };
 }
 
 describe('customer_account.anonymized — the anonymisation event', () => {
@@ -140,6 +183,7 @@ describe('customer_account.anonymized — the anonymisation event', () => {
 
     expect(steps).toEqual([
       'begin',
+      'flush',
       'flush',
       'delete-consents',
       'audit:customer_account.anonymized',
@@ -198,13 +242,65 @@ describe('customer_account.anonymized — the scrub (#802)', () => {
       anonymizedAt: null,
       customFieldKeys: ['birthday', 'nickname'],
       hadBlockReason: false,
-      // `specs/215-product-reviews/` FR-066: the consents go with the scrub, and the entry counts them.
-      communicationConsentCount: 2,
+      communicationConsentCount: 0,
     });
     const serialized = JSON.stringify([audited[0]!.stateBefore, audited[0]!.stateAfter]);
     for (const personal of ['ada@example.com', 'Ada', 'Lovelace', '1990-01-01']) {
       expect(serialized).not.toContain(personal);
     }
+  });
+});
+
+describe('customer_account.anonymized — the proofs of the consents (#3020)', () => {
+  const codec = () => ConsentProofAddressCodec.from(randomBytes(32).toString('base64'), []);
+
+  it('moves each consent to the archive as it was shown, and ends an active one with the anonymisation', async () => {
+    const { service, account, proofs, steps } = harness({ consents: consents() });
+    await service.anonymize(ACCOUNT_ID);
+    const shown = {
+      purposeCode: 'product_reviews.review_invitation',
+      senderName: 'Shop Ltd.',
+      text: 'I agree',
+      notice: 'You can withdraw',
+      privacyPolicyUrl: 'https://shop.example/privacy',
+      language: 'pl-PL',
+      source: 'checkout',
+      archivedAt: account.anonymizedAt,
+    };
+    expect(proofs).toMatchObject([
+      { ...shown, id: consents()[0]!.id, provenanceKind: 'order', provenanceId: ORGANIZATION_ID, endedAt: account.anonymizedAt, ending: 'anonymized' },
+      { ...shown, id: consents()[1]!.id, provenanceId: null, endedAt: CONSENT_ENDED, ending: 'email_link', deleteAfter: new Date('2032-01-01T12:00:00Z') },
+    ]);
+    expect(JSON.stringify(proofs)).not.toContain(ACCOUNT_ID);
+    expect(steps).toContain('delete-consents');
+  });
+
+  it('keeps the address of the account, not of its scrub, encrypted for each proof; and the entry says so without it', async () => {
+    const current = codec()!;
+    const { service, account, proofs, audited } = harness({ consents: consents(), proofAddressCodec: () => current });
+    account.email = 'Ada@Example.com';
+    await service.anonymize(ACCOUNT_ID);
+    expect(proofs.map((proof) => current.open(proof.addressEnvelope, proof.id))).toEqual(['ada@example.com', 'ada@example.com']);
+    expect(audited[0]!.stateBefore).toMatchObject({ communicationConsentCount: 2, consentProofAddress: 'encrypted' });
+    expect(JSON.stringify([proofs, audited]).toLowerCase()).not.toContain('ada@example.com');
+  });
+
+  it('keeps the proofs without the address when no key is configured', async () => {
+    const { service, proofs, audited } = harness({ consents: consents(), proofAddressCodec: () => null });
+    await service.anonymize(ACCOUNT_ID);
+    expect(proofs.map((proof) => proof.addressEnvelope)).toEqual([null, null]);
+    expect(audited[0]!.stateBefore).toMatchObject({ consentProofAddress: 'not_kept' });
+  });
+
+  it('changes nothing when the key cannot be used: the address could not be put back later', async () => {
+    const { service, account, proofs, emitted } = harness({
+      consents: consents(),
+      proofAddressCodec: () => ConsentProofAddressCodec.from('not-a-key', []),
+    });
+    await expect(service.anonymize(ACCOUNT_ID)).rejects.toThrow(/SETTINGS_SECRET_ENCRYPTION_KEY/);
+    expect(account.email).toBe('ada@example.com');
+    expect(proofs).toEqual([]);
+    expect(emitted).toEqual([]);
   });
 });
 

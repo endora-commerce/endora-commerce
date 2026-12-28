@@ -194,13 +194,9 @@ written after the deletion, through the module's own route, and not at all if th
 `DELETE /api/v1/admin/customers/:id` knows nothing of these choices, so an integration that calls it deletes the
 account and changes no subscription.
 
-:::warning
-
-Anonymization also deletes the customer's consents to e-mails, and with them the proof that they were given. If
-you need that proof for longer, set a longer retention window before you delete accounts. All other data of a
-deleted account is then kept longer as well.
-
-:::
+The customer's consents to e-mails are kept after anonymization as proof, for six years after the end of the
+year they ended or were last used in. The proof holds the customer's e-mail address, encrypted, so it is still
+personal data: see *Consents to e-mails* in the `customer_accounts` module.
 
 Reasons that operators wrote about the customer are erased too: the account's
 block reason and, for an individual, the block and rejection reasons on their

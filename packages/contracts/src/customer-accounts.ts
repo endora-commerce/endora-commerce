@@ -203,6 +203,7 @@ export const CUSTOMER_ACCOUNT_AUDIT_KEEP_KEYS: readonly string[] = [
   'blockSource',
   'via',
   'communicationConsentCount',
+  'consentProofAddress',
   'historyRedactionVersion',
 ];
 

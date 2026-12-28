@@ -178,13 +178,9 @@ jest zapisywany po usunięciu, przez własną trasę modułu, a gdy usunięcie z
 wcale. `DELETE /api/v1/admin/customers/:id` nic o tych wyborach nie wie, więc integracja, która go wywołuje,
 usuwa konto i nie zmienia żadnego zapisu na newsletter.
 
-:::warning
-
-Anonimizacja usuwa też zgody klienta na e-maile, a z nimi dowód, że zostały udzielone. Jeśli potrzebujesz tego
-dowodu dłużej, ustaw dłuższy okres przywracania, zanim zaczniesz usuwać konta. Dłużej przechowywane są wtedy także
-wszystkie inne dane usuniętego konta.
-
-:::
+Zgody klienta na e-maile są po anonimizacji przechowywane jako dowód, przez sześć lat od końca roku, w którym się
+skończyły lub ostatnio z nich korzystano. Dowód zawiera zaszyfrowany adres e-mail klienta, więc to nadal dane
+osobowe: zob. *Zgody na e-maile* w module `customer_accounts`.
 
 Usuwane są też uzasadnienia, które operatorzy zapisali o kliencie: powód zablokowania konta, a w
 przypadku klienta indywidualnego także powody zablokowania i odrzucenia jego organizacji

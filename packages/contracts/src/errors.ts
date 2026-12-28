@@ -1020,6 +1020,12 @@ export const ERROR_CODES = {
   COMMUNICATION_CONSENT_PURPOSE_UNAVAILABLE: 'COMMUNICATION_CONSENT_PURPOSE_UNAVAILABLE',
   /** 422 — a withdrawal link that cannot be used; one answer whatever is wrong with it. */
   COMMUNICATION_CONSENT_LINK_INVALID: 'COMMUNICATION_CONSENT_LINK_INVALID',
+  /** 422, admin: no encryption key is configured, so proofs of consents are kept without an address to search by. */
+  COMMUNICATION_CONSENT_PROOF_ADDRESS_SEARCH_UNAVAILABLE: 'COMMUNICATION_CONSENT_PROOF_ADDRESS_SEARCH_UNAVAILABLE',
+  /** 422, admin: `orders` is not present, so a proof cannot be found by an order number. */
+  COMMUNICATION_CONSENT_PROOF_ORDER_SEARCH_UNAVAILABLE: 'COMMUNICATION_CONSENT_PROOF_ORDER_SEARCH_UNAVAILABLE',
+  /** 403, admin: a proof belongs to no Organization, and the administrator is limited to some of them. */
+  COMMUNICATION_CONSENT_PROOF_SCOPE_REFUSED: 'COMMUNICATION_CONSENT_PROOF_SCOPE_REFUSED',
   /** 403 — a session an administrator opened on the customer's behalf: only the customer can agree. */
   COMMUNICATION_CONSENT_ON_BEHALF_REFUSED: 'COMMUNICATION_CONSENT_ON_BEHALF_REFUSED',
 
