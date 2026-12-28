@@ -7,9 +7,11 @@ import {
   RETURN_CASE_CREATED_EVENT,
   type CustomerAccountAnonymizedEventV1,
 } from '@endora-commerce/contracts';
+import { RefundStatementErasure } from './services/refund-statement-erasure.js';
 import { RETURNS_ERASE_PERSONAL_DATA_ACTION, ReturnErasureService } from './services/return-erasure-service.js';
 import {
   RETURNS_ERASURE_SCOPE_REASON,
+  RETURNS_REFUND_STATEMENT_ERASURE_SCOPE_REASON,
   RETURNS_UPLOAD_SWEEP_SCOPE_REASON,
   startReturnsMaintenance,
   type ReturnsClockInput,
@@ -37,6 +39,7 @@ import type {
   InvoiceReadPort,
   CustomerAccountReadPort,
   EmailDefaultsRegistryPort,
+  EmailDeliveryAnonymizationPort,
   EmailMailerPort,
   OrderEmailLanguagePort,
   OrderReadPort,
@@ -70,6 +73,7 @@ import { UnfinishedSettlementReadService } from './services/unfinished-settlemen
 import { ReturnRefundReadService } from './services/return-refund-read-service.js';
 import { ReturnStoredFileService } from './services/return-stored-file-service.js';
 import { ReturnCorrectiveInvoiceService } from './services/return-corrective-invoice-service.js';
+import { withdrawalPeriod, withdrawalPeriodAnchor } from './domain/withdrawal-period.js';
 import { createReturnsTimeZoneResolver, createReturnsTimeZoneValidator } from './services/time-zone-validator.js';
 import { createAwaitingFirstInvoiceReader, createFirstInvoiceReader, createVatInvoiceIssuerReader } from './services/order-invoiced.js';
 import {
@@ -86,18 +90,19 @@ import {
   RETURN_GUEST_COMMENT_ADDED_DEFAULT,
   RETURN_GUEST_LINK_REISSUED_DEFAULT,
   RETURN_GUEST_REJECTED_DEFAULT,
+  RETURN_GUEST_SETTLED_DEFAULT,
   RETURN_GUEST_STATUS_ENTERED_DEFAULT,
   RETURN_GUEST_SUBMITTED_DEFAULT,
   RETURN_GUEST_VERIFICATION_DEFAULT,
   RETURN_NEW_CASE_DEFAULT,
   RETURN_REJECTED_DEFAULT,
+  RETURN_SETTLED_DEFAULT,
   RETURN_STATUS_ENTERED_DEFAULT,
   RETURN_SUBMITTED_DEFAULT,
   RETURN_WITHDRAWAL_ACKNOWLEDGEMENT_DEFAULT,
   RETURN_WITHDRAWAL_CANCELLED_DEFAULT,
 } from './email-templates/transactional-defaults.js';
-import { RETURNS_DEFAULT_TIME_ZONE, RETURNS_SETTING_CODES } from '../manifest.js';
-import { isKnownTimeZone } from './services/time-zone-validator.js';
+import { createChannelTimeZoneResolver } from './services/time-zone-validator.js';
 import { createAdminBell, type AdminBell } from './services/notifications/admin-bell.js';
 import { createGuestLinks, type GuestLinkSeal, type GuestLinks } from './services/guest/guest-tracking-link.js';
 import { createGuestAvailability, type GuestAvailability } from './services/guest/guest-availability.js';
@@ -110,6 +115,8 @@ import {
   createGuestRetentionReader,
 } from './services/guest/guest-erasure.js';
 import { trackingUrlOf } from './services/notifications/customer-message.js';
+import { createDebitNoteEmail } from './services/debit-note-email.js';
+import { ReturnCaseScope } from './services/return-case-scope.js';
 import { ReturnsNotificationDispatch, type ReturnsNotificationJob } from './services/notifications/dispatch.js';
 import { createNewCaseRecipientResolver } from './services/notifications/recipients.js';
 import { createNotificationStore } from './services/notifications/store.js';
@@ -248,13 +255,15 @@ export interface ReturnsCradle {
   readonly returnsGuestAvailability: GuestAvailability;
   readonly returnsGuestVerificationService: GuestVerificationService;
   readonly returnsGuestDataErasure: GuestDataErasure;
+  readonly returnsRefundStatementErasure: RefundStatementErasure;
 }
 
 /**
  * Hand one notification job to the queue after the write it announces committed
  * (`specs/180-off-platform-complaints/` research R-2). A failure to enqueue is
  * logged and goes no further: the action it follows has already been answered
- * (FR-A50). This is the accepted loss window R-2 states.
+ * (FR-A50). This is the accepted loss window R-2 states. So is a job a
+ * composition without queues does not take.
  */
 function enqueueAfterCommit(
   ctx: ModuleContext,
@@ -262,7 +271,9 @@ function enqueueAfterCommit(
 ): (job: ReturnsNotificationJob) => Promise<void> {
   return async (job) => {
     try {
-      await producer().enqueue(job);
+      if (!(await producer().enqueue(job))) {
+        ctx.log.warn({ kind: job.kind }, '[returns] a notification was not sent: this process has no queue connection');
+      }
     } catch (error) {
       ctx.log.warn(
         { kind: job.kind, error: error instanceof Error ? error.message : String(error) },
@@ -359,6 +370,11 @@ export function registerModule(ctx: ModuleContext): void {
             creditTopups: lazyPort<CreditTopupReadPort>(ctx, 'creditTopupReadPort'),
             issuedCorrections: lazyPort<IssuedCorrectionReadPort>(ctx, 'issuedCorrectionReadPort'),
           }),
+          closedCaseRefund: {
+            paymentsPresent: () => effectiveState.isPresent('payments'),
+            refundRecords: lazyPort<PaymentRefundRecordReadPort>(ctx, 'paymentRefundRecordReadPort'),
+            adminUsers: lazyPort<AdminUserReadPort>(ctx, 'adminUserReadPort'),
+          },
           // Issue #2754 — whether the order still waits for its first VAT invoice,
           // through `invoices`' published reader; asked only while that owner is present.
           awaitingFirstInvoice: createAwaitingFirstInvoiceReader({
@@ -479,18 +495,26 @@ export function registerModule(ctx: ModuleContext): void {
           organizations: lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
           language: createChannelLanguageResolver(emFactory),
           filerLanguage: returnsCaseLanguage,
-          // The zone the filing date is shown in; an unknown value falls back to the
-          // manifest default, as the return windows do.
-          timeZone: async (salesChannelId) => {
-            try {
-              const value = await settings.get(RETURNS_SETTING_CODES.TIME_ZONE, salesChannelId, z.string());
-              return isKnownTimeZone(value) ? value : RETURNS_DEFAULT_TIME_ZONE;
-            } catch {
-              return RETURNS_DEFAULT_TIME_ZONE;
-            }
+          // The zone the storefront shows the same date in, not `returns.time_zone`.
+          timeZone: createChannelTimeZoneResolver(settings),
+          // Issue #905 — what the storefront shows for the order: counted now, in `returns.time_zone`.
+          withdrawalPeriodEnd: async (orderId) => {
+            const order = await lazyPort<OrderReturnContextPort>(ctx, 'orderReturnContextPort').getReturnContext(orderId);
+            if (!order) return null;
+            const timeZone = await createReturnsTimeZoneResolver(settings)(order.salesChannelId);
+            const { endsAt } = withdrawalPeriod(withdrawalPeriodAnchor(order), { timeZone, freeReturnDays: 0 });
+            return endsAt === null ? null : { endsAt, timeZone };
           },
           newCaseRecipients: createNewCaseRecipientResolver({ settings }),
           bell: returnsAdminBell,
+          // Issue #3513 — `invoices` is asked first, never caught as a refusal (`degrades-without`).
+          debitNoteEmail: createDebitNoteEmail({
+            debitNote: lazyPort<DebitNotePort>(ctx, 'debitNotePort'),
+            available: () => effectiveState.isPresent('invoices'),
+            log: (message, context) => ctx.log.warn(context, message),
+            orderContext: lazyPort<OrderReturnContextPort>(ctx, 'orderReturnContextPort'),
+            scope: new ReturnCaseScope(lazyPort<OrganizationPermissionPort>(ctx, 'organizationPermissionPort')),
+          }),
           guestLinks: returnsGuestLinks,
           // 181 FR-050 — "{name} (guest)" in the e-mail's language, any enabled
           // one (issue #2605); a language that is not enabled reads English.
@@ -558,6 +582,18 @@ export function registerModule(ctx: ModuleContext): void {
   // The same for the guest-data erasure (FR-070 – FR-073), closed over by `returnsGuestDataErasure`.
   const guestDataErasure = ctx.erasureGrant(RETURNS_GUEST_DATA_ERASE_ACTION);
   ctx.di.register({
+    // Issue #3419 — why an operator stated the outcome of a refund, kept by `payments`.
+    returnsRefundStatementErasure: ctx
+      .asFunction(
+        ({ emFactory }: ReturnsCradle) =>
+          new RefundStatementErasure({
+            emFactory,
+            paymentsPresent: () => effectiveState.isPresent('payments'),
+            paymentRefund: lazyPort<PaymentRefundPort>(ctx, 'paymentRefundPort'),
+            log: ctx.log,
+          }),
+      )
+      .singleton(),
     returnsErasureService: ctx
       .asFunction(
         ({ emFactory, commandBus }: ReturnsCradle) =>
@@ -567,12 +603,14 @@ export function registerModule(ctx: ModuleContext): void {
             customerAccounts: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
             storage: lazyPort<ObjectStoragePort>(ctx, 'objectStoragePort'),
             erasure,
+            refundStatements: ctx.cradle<ReturnsCradle>().returnsRefundStatementErasure,
+            emailDeliveries: lazyPort<EmailDeliveryAnonymizationPort>(ctx, 'emailDeliveryAnonymizationPort'),
           }),
       )
       .singleton(),
     returnsMaintenanceDeps: ctx
       .asFunction(
-        ({ returnsErasureService, returnsGuestDataErasure }: ReturnsCradle): ReturnsMaintenanceJobDeps => ({
+        ({ returnsErasureService, returnsGuestDataErasure, returnsRefundStatementErasure }: ReturnsCradle): ReturnsMaintenanceJobDeps => ({
           isPresent: () => effectiveState.isPresent('returns'),
           uploads: {
             scopeReason: RETURNS_UPLOAD_SWEEP_SCOPE_REASON,
@@ -589,6 +627,11 @@ export function registerModule(ctx: ModuleContext): void {
             scopeReason: RETURNS_GUEST_RETENTION_SCOPE_REASON,
             hasWork: () => returnsGuestDataErasure.hasDueCases(),
             run: (now) => returnsGuestDataErasure.sweep(now),
+          },
+          refundStatements: {
+            scopeReason: RETURNS_REFUND_STATEMENT_ERASURE_SCOPE_REASON,
+            hasWork: () => returnsRefundStatementErasure.hasWork(),
+            run: () => returnsRefundStatementErasure.reconcile(),
           },
           guestVerifications: {
             scopeReason: RETURNS_GUEST_VERIFICATION_PURGE_SCOPE_REASON,
@@ -646,7 +689,7 @@ export function registerModule(ctx: ModuleContext): void {
       onClose: (close: () => Promise<void>) => void app.addHook('onClose', close),
     };
     await startReturnsMaintenance({ ...clock, deps: cradle.returnsMaintenanceDeps });
-    await startReturnsHousekeeping({ ...clock, deps: cradle.returnsHousekeepingDeps });
+    await startReturnsHousekeeping(clock, cradle.returnsHousekeepingDeps);
   });
   // --- end of Erasure and maintenance --------------------------------------------------
 
@@ -715,7 +758,6 @@ export function registerModule(ctx: ModuleContext): void {
       .singleton(),
   );
 
-  /** Issue #2903 — whether a settlement of an order was started and not finished; `invoices` asks before the first VAT invoice. */
   // Issue #905 — where a consumer withdraws from an order, for `orders`' confirmation e-mail.
   ctx.di.providePort<WithdrawalFunctionReadPort>(
     'withdrawalFunctionReadPort',
@@ -731,6 +773,7 @@ export function registerModule(ctx: ModuleContext): void {
       .singleton(),
   );
 
+  /** Issue #2903 — whether a settlement of an order was started and not finished; `invoices` asks before the first VAT invoice. */
   ctx.di.providePort<UnfinishedSettlementReadPort>(
     'unfinishedSettlementReadPort',
     ctx
@@ -807,6 +850,8 @@ export function registerModule(ctx: ModuleContext): void {
     defaults.register('return_withdrawal_cancelled', RETURN_WITHDRAWAL_CANCELLED_DEFAULT, 'returns');
     defaults.register('return_comment_added', RETURN_COMMENT_ADDED_DEFAULT, 'returns');
     defaults.register('return_status_entered', RETURN_STATUS_ENTERED_DEFAULT, 'returns');
+    defaults.register('return_settled', RETURN_SETTLED_DEFAULT, 'returns');
+    defaults.register('return_guest_settled', RETURN_GUEST_SETTLED_DEFAULT, 'returns');
     defaults.register('return_guest_verification', RETURN_GUEST_VERIFICATION_DEFAULT, 'returns');
     defaults.register('return_guest_submitted', RETURN_GUEST_SUBMITTED_DEFAULT, 'returns');
     defaults.register('return_guest_comment_added', RETURN_GUEST_COMMENT_ADDED_DEFAULT, 'returns');

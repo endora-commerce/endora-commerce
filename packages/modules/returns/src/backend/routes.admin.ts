@@ -17,6 +17,7 @@ import {
   returnStatusCreateSchema,
   returnStatusUpdateSchema,
   returnTransitionsSetSchema,
+  closedCaseRefundStatementRequestSchema,
   settlementRequestSchema,
   setDeliveryRefusedRequestSchema,
   updateReturnSavedViewRequestSchema,
@@ -25,11 +26,13 @@ import {
   adminEraseGuestDataRequestSchema,
   type AdminEraseGuestDataResult,
   type ReturnNotificationHealth,
+  correctionReplacementSchema,
 } from '@endora-commerce/contracts';
 import { savedViewActor } from './saved-view-actor.js';
 import type { ReturnCaseService } from './services/return-case-service.js';
 import type { ReturnAuthorizationService } from './services/return-authorization-service.js';
 import type { ReturnCommentService } from './services/return-comment-service.js';
+import type { ClosedCaseRefundService } from './services/closed-case-refund-service.js';
 import type { ReturnSettlementService } from './services/return-settlement-service.js';
 import type { ReturnRefundAccountService } from './services/return-refund-account-service.js';
 import type { ReturnConsentService } from './services/return-consent-service.js';
@@ -60,6 +63,8 @@ export interface ReturnsAdminRoutesDeps {
   authorizationService: ReturnAuthorizationService;
   commentService: ReturnCommentService;
   settlementService: ReturnSettlementService;
+  /** Issue #3419 — the unconfirmed refund of a case that has ended. */
+  closedCaseRefundService: ClosedCaseRefundService;
   consentService: ReturnConsentService;
   refundAccountService: ReturnRefundAccountService;
   /** Issue #2787 — the refused-parcel mark, Command `return_case.delivery_refused.set`. */
@@ -99,6 +104,7 @@ export async function registerReturnsAdminRoutes(
     authorizationService,
     commentService,
     settlementService,
+    closedCaseRefundService,
     consentService,
     refundAccountService,
     deliveryRefusedService,
@@ -420,6 +426,23 @@ export async function registerReturnsAdminRoutes(
     },
   );
 
+  // Issue #3419 — a refund nothing confirms, on a case that has ended since: what
+  // is known of it, and the operator's one statement of its outcome. The write is
+  // `payments`' Command, `payment.refund_stated_made` or `…_not_made`.
+  app.get<{ Params: { id: string } }>(
+    '/api/v1/admin/returns/:id/refund-statement',
+    { preHandler: requireAdmin('returns:read') },
+    async (request) => ({ data: await closedCaseRefundService.read(request.params.id) }),
+  );
+
+  app.post<{ Params: { id: string } }>(
+    '/api/v1/admin/returns/:id/refund-statement',
+    { preHandler: requireAdmin('returns:write'), schema: { body: closedCaseRefundStatementRequestSchema } },
+    async (request) => ({
+      data: await closedCaseRefundService.state(request.params.id, closedCaseRefundStatementRequestSchema.parse(request.body)),
+    }),
+  );
+
   // Issue #2754 — a complaint's correction that waits for the order's first
   // VAT invoice, failed after it, or was left `not_due` by 0.115.0: issued
   // through the Command `return_case.corrective_invoice.record`. An issued one
@@ -429,6 +452,18 @@ export async function registerReturnsAdminRoutes(
     { preHandler: requireAdmin('returns:write') },
     async (request) => {
       const data = await correctiveInvoiceService.issueForCase(request.params.id);
+      return { data };
+    },
+  );
+
+  // Issue #3412 — the document that stands in for a correction still to be
+  // issued, entered under the permission that issues it.
+  app.put<{ Params: { id: string } }>(
+    '/api/v1/admin/returns/:id/corrective-invoice/replacement',
+    { preHandler: requireAdmin('returns:write'), schema: { body: correctionReplacementSchema } },
+    async (request) => {
+      const body = correctionReplacementSchema.parse(request.body);
+      const data = await correctiveInvoiceService.replaceForCase(request.params.id, body);
       return { data };
     },
   );

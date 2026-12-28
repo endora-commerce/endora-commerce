@@ -23,6 +23,8 @@ function harness(read: CartApprovalStatus, stored: CartApprovalStatus = read, st
   const cart = row(read);
   const locked = Object.assign(row(stored), { status });
   const tx = {
+    // `lockCart` reads and sets the transaction's `lock_timeout`.
+    execute: async () => [],
     findOne: vi.fn(async () => locked),
     create: (_entity: unknown, data: Record<string, unknown>) => data,
     persist: (data: Record<string, unknown>) => void history.push(data),

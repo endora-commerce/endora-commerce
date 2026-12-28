@@ -12,6 +12,7 @@ import type { RequestContext } from './client';
 import { StorefrontApiError } from './client';
 import { activeChannelHeaders } from './channel-headers';
 import { apiGetAuthed, apiMutate } from './mutations';
+import { openFile } from './time-limit';
 
 /**
  * Returns / RMA API bindings (feature 046, US1). All endpoints require an
@@ -53,6 +54,8 @@ export interface ReturnCaseItem {
   quantity: number;
   defaultRefundAmount: number;
   approvedRefundAmount: number;
+  /** Issue #3284 — what the settlement withheld on the line, and why. */
+  deduction?: { kind: 'fee' | 'damages'; amount: number; reason: string | null };
 }
 
 export interface ReturnCaseComment {
@@ -71,6 +74,11 @@ export interface ReturnCaseDetail extends ReturnCaseSummary {
   comments: ReturnCaseComment[];
   /** Issue #3395 — on a settled case that lowered a debt on a credit limit; the rest was paid out or credited. */
   creditDebt?: { lowered: number; rest: number; restOutstanding?: true };
+  /** Issue #3284 — the documents of a settled return. The backend opens them only to a reader of its order. */
+  correctiveInvoice?: ContractReturnCaseDetail['correctiveInvoice'];
+  debitNote?: ContractReturnCaseDetail['debitNote'];
+  /** Something was withheld because the parcel was not collected. */
+  deliveryRefused?: boolean;
   /**
    * Issue #876 — what the case refunds of the order's delivery and payment surcharge: a
    * consumer's withdrawal from the whole order refunds both. Absent from an older backend.
@@ -134,7 +142,7 @@ export async function createReturnCase(
   sessionCookie: string,
   input: CreateReturnCaseInput,
   ctx?: RequestContext,
-): Promise<ReturnCaseDetail> {
+): Promise<ReturnCaseDetail & { alreadyFiled: boolean }> {
   const result = await apiMutate<ReturnCaseDetail>({
     method: 'POST',
     path: '/api/v1/returns',
@@ -142,7 +150,8 @@ export async function createReturnCase(
     sessionCookie,
     ...(ctx ? { ctx } : {}),
   });
-  return result.data!;
+  // `200`, not `201`: the submission key names a case filed before (issue #3547).
+  return { ...result.data!, alreadyFiled: result.status === 200 };
 }
 
 /** `GET /api/v1/returns/form-config` — what the form needs for the request's channel (180 §C1). */
@@ -212,8 +221,11 @@ export async function openReturnAttachment(
   attachmentId: string,
   ctx?: RequestContext,
 ): Promise<Response> {
-  const headers: Record<string, string> = { Cookie: `b2b_session=${sessionCookie}`, ...(await activeChannelHeaders(ctx)) };
-  return fetch(`${backendBaseUrl()}/api/v1/returns/${id}/attachments/${attachmentId}/file`, { headers, cache: 'no-store' });
+  const path = `/api/v1/returns/${id}/attachments/${attachmentId}/file`;
+  return openFile(path, async (signal) => {
+    const headers: Record<string, string> = { Cookie: `b2b_session=${sessionCookie}`, ...(await activeChannelHeaders(ctx)) };
+    return fetch(`${backendBaseUrl()}${path}`, { headers, cache: 'no-store', signal });
+  });
 }
 
 export async function addReturnComment(

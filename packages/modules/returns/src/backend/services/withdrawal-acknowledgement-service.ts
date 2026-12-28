@@ -73,7 +73,15 @@ export class WithdrawalAcknowledgementService {
     if (attempts >= ACKNOWLEDGEMENT_MAX_ATTEMPTS) {
       // Before the count: a bell that fails is rung by the next pass.
       const rc = await em.findOne(ReturnCase, { id: statement.returnCaseId });
-      if (rc) await this.deps.bell.announceUnsentAcknowledgement({ id: rc.id, reference: caseReference(rc) });
+      if (rc) {
+        const told = await this.deps.bell.announceUnsentAcknowledgement({ id: rc.id, reference: caseReference(rc) });
+        if (told.status === 'not_present' || told.adminUserIds.length === 0) {
+          this.deps.log.warn(
+            { returnCaseId: rc.id },
+            'returns: an acknowledgement of a withdrawal could not be sent and no administrator could be told; send it by hand',
+          );
+        }
+      }
     }
     // command-coverage-ignore: how often the worker tried is a delivery record, not a change
     // anybody made.

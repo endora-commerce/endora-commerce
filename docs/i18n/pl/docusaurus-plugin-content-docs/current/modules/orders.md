@@ -181,6 +181,24 @@ uprawnienie *Składanie zamówień bez akceptacji* (*Administrator* ma je zawsze
 składanych z koszyka roboczego — tworzenia zamówienia w panelu administracyjnym, zakupu jednym
 kliknięciem i zewnętrznego API zamówień — które nie składają koszyka członka.
 
+## Koszyk zmieniony w trakcie składania zamówienia
+
+Przed otwarciem płatności składanie zamówienia blokuje koszyk i porównuje go z tym, na podstawie
+którego zamówienie dopuszczono i wyceniono: pozycje, kupon, płatnika, akceptację i ofertę. Zmieniony
+koszyk jest odrzucany z `409 VERSION_CONFLICT` (`details.code: 'cart_changed'`). Nic nie zostaje
+zapisane, płatność się nie rozpoczyna, a koszyk pozostaje taki, jak po zmianie. Sklep o tym informuje,
+pokazuje aktualny koszyk, a kupujący może złożyć zamówienie ponownie.
+
+- **Produkt dodany w tym czasie** nie zatrzymuje zamówienia. Trafia do następnego koszyka kupującego,
+  z ceną z chwili dodania; tamten koszyk jest sprawdzany i wyceniany osobno.
+- **Dwa zamówienia z jednego koszyka** złożone jednocześnie dają jedno zamówienie i jedną płatność.
+  Drugie jest odrzucane z `409 VERSION_CONFLICT` (`details.code: 'cart_ordered'`). Sklep informuje,
+  że zamówienie jest już złożone, i prowadzi do listy zamówień kupującego.
+- **Zmiana wykonana przez kupującego lub operatora w chwili rozpoczynania płatności** czeka na
+  zamówienie, najwyżej 10 sekund. Dodany produkt trafia wtedy do następnego koszyka. Po 10 sekundach zmiana jest odrzucana
+  z `409 VERSION_CONFLICT` (`details.code: 'cart_busy'`) i nic nie zostaje zapisane. Odczyt koszyka
+  nigdy nie czeka.
+
 ## Listy dozwolonych metod przy składaniu zamówienia
 
 Organizację można ograniczyć do wybranych metod dostawy i płatności (zob. moduł `organizations`,
@@ -294,6 +312,9 @@ przejście, dla którego nie skonfigurowano krawędzi, albo przejście ze status
 emituje zdarzenia według szablonu (niżej). Zdarzenia płatności i wysyłki wywołują automatyczne
 przejścia przez `OrderStatusRegistry` (kolumny `statusOn*` odwołują się do tych kodów statusów);
 `payment_status` pozostaje polem pochodnym, drugorzędnym.
+
+Zamówienie z sumą 0 jest składane od razu ze statusem sukcesu swojej metody płatności, więc o ten
+pierwszy krok żadne zabezpieczenie wstępne nie jest pytane (zgłoszenie #3575).
 
 ## Przejścia statusu płatności
 
@@ -1080,7 +1101,7 @@ Wiersz płatności jest generowany przez rejestr szablonów e-mail płatności
 szablon platformy.
 
 Zamówienie, które czeka na przelew, ma pod metodą płatności informację, jak zapłacić: numer gotowej
-proformy, a bez niej konto sprzedawcy z ustawień faktur kanału sprzedaży zamówienia i numer
+proformy (wystawionej tuż przed e-mailem, jeśli sklep robi to sam, zob. *Faktury*), a bez niej konto sprzedawcy z ustawień faktur kanału sprzedaży zamówienia i numer
 zamówienia jako tytuł przelewu, a gdy konta nie ma — że dane do przelewu prześle sklep. Odpowiada na
 to moduł `invoices` przez `orderTransferDetailsPort`; gdy jest wyłączony, e-mail mówi, że dane
 prześle sklep. Informacja jest częścią `order.paymentLine`, więc pokazuje ją także zmieniony szablon,
@@ -1270,8 +1291,8 @@ wartość.
 **Składanie zamówienia za klienta.** `place({ customerAccountId, organizationId }, request, options?)`
 składa zamówienie z koszyka tego klienta — jego aktywnego koszyka w kanale zamówienia albo koszyka
 roboczego wskazanego w `options.workingBasketId` — dokładnie tak jak kasa kupującego: jedna
-transakcja z tą samą alokacją stanów, rezerwacją kredytu, wykorzystaniem promocji, wierszem
-płatności i fakturą proforma, te same zaczepy komendy `order.place`, a potem `order.created.v1`
+transakcja z tą samą alokacją stanów, rezerwacją kredytu, wykorzystaniem promocji i wierszem
+płatności, te same zaczepy komendy `order.place`, a potem `order.created.v1`
 i e-mail z potwierdzeniem. `request` to treść żądania kasy. `request.salesChannelId` to kanał, który
 już ustaliłeś dla klienta; bez niego zamówienie trafia do domyślnego kanału systemu. Zwracany rekord
 zawiera `nextAction` (dokąd skierować kupującego, by zapłacił) i `payer`.
@@ -1289,9 +1310,15 @@ zawiera `nextAction` (dokąd skierować kupującego, by zapłacił) i `payer`.
   w `impersonatorAdminUserId`, zamówienie jest nim oznaczone, a wpis to `order.place_on_behalf`
   (`origin` równe `on_behalf`). W przeciwnym razie wpis to `order.place`: `origin` równe
   `storefront`, gdy wywołujesz w imieniu własnego aktora `customer` kupującego, i `integration` przy
-  każdym innym — aktorze `system` workera (`withSystemScope`) albo zadaniu zleconym przez
-  administratora (`withSystemScopeActingFor`), które nie wskazuje wcielonego administratora.
-- **Odmowa nie zostawia koszyka roboczego.** Cokolwiek odrzuci wywołanie — błędny `source` albo
+  każdym innym, na przykład aktorze `system` workera (`withSystemScope`).
+- **Administrator działający we własnym imieniu dostaje odmowę** `403 FORBIDDEN`, tak samo jak
+  zadanie działające w jego imieniu (`withSystemScopeActingFor`). Metoda składa zamówienie ze
+  wszystkiego, co jest w koszyku, i nie sprawdza pozycji względem
+  widoczności produktów (`product_visibility_rules`) administratora. Administrator zamawia więc
+  za klienta przez `POST /api/v1/admin/orders`, które to sprawdza, albo wciela się w klienta. Reguła
+  obowiązuje także przy wyłączonym `product_visibility_rules`, a `impersonatorAdminUserId`
+  w kontekście klienta jej nie znosi.
+- **Odmowa nie zostawia koszyka roboczego.** Cokolwiek odrzuci wywołanie — to, kto woła, błędny `source` albo
   żądanie spoza schematu kasy (`422 VALIDATION_FAILED`) albo samo składanie zamówienia — koszyk
   roboczy wskazany w `options.workingBasketId` zostaje usunięty.
 - **Uprawnienia nie są sprawdzane**, a kontekst klienta jest przyjmowany tak, jak go podajesz: Twój
@@ -1381,10 +1408,9 @@ administrator wcielony w kupującego, potem aktor żądania lub zadania:
 | Integracja z kluczem API — `POST /api/v1/external/orders` | `api_key` | `order.place_via_api_key` |
 | Administrator w imieniu klienta — tworzenie w panelu albo sesja kupującego, w którą administrator się wcielił | `on_behalf` | `order.place_on_behalf` |
 | Kupujący we własnym imieniu — kasa, zakup jednym kliknięciem, ponowne zamówienie | `storefront` | `order.place` |
-| Każdy inny — aktor `system` (worker, wywołanie innego modułu przez `orderCommandPort`) albo zadanie kończące pracę zleconą przez administratora, bez wcielania się | `integration` | `order.place` |
+| Każdy inny — aktor `system`: worker, wywołanie innego modułu przez `orderCommandPort` | `integration` | `order.place` |
 
-Wpis `integration` odróżnia się od wpisu kupującego aktorem: jest nim system albo administrator, dla
-którego działa zadanie, nigdy klient.
+Wpis `integration` odróżnia się od wpisu kupującego aktorem: jest nim system, nigdy klient.
 
 Zamówienie złożone przez `orderCommandPort.place` (zob. *Zapisy po stronie serwera*) przychodzi
 jako `on_behalf` / `order.place_on_behalf`, gdy jego kontekst klienta wskazuje administratora; w
@@ -1399,7 +1425,7 @@ zmianą łamiącą kontrakt (`specs/conventions/contract-surface.md`, orzeczenie
 
 **`beforeCommit` działa w transakcji składania zamówienia, na końcu.** Do tej chwili zapisane są już
 zamówienie i jego pozycje, alokacja stanów, rezerwacja kredytu, wiersze wykorzystania promocji,
-wiersz płatności, faktura proforma i zamknięcie koszyka. Zaczep, który rzuci `CommandHookRefusal`
+wiersz płatności i zamknięcie koszyka. Zaczep, który rzuci `CommandHookRefusal`
 (dowolny `HttpError`), odrzuca złożenie zamówienia: wszystko zostaje wycofane, łącznie z wierszami
 wykorzystania promocji, kupujący dostaje status, kod i szczegóły zaczepu, a koszyk zostaje taki, jaki
 był (koszyk roboczy tworzenia w panelu albo przyjęcia przez API jest usuwany, jak przy każdym

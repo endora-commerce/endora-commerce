@@ -42,7 +42,7 @@ describe('newsletter campaign queue phases (US2 / Principle X)', () => {
     );
     dispatch = new NewsletterCampaignDispatchService({
       emFactory: () => db.em(),
-      audience: new NewsletterAudienceResolver(() => db.em()),
+      audience: new NewsletterAudienceResolver(() => db.em(), async () => null),
       content: new NewsletterContentService(),
       optIn,
       links: { confirm: (t) => `c?${t}`, unsubscribe: (t) => `u?${t}` },
@@ -63,6 +63,7 @@ describe('newsletter campaign queue phases (US2 / Principle X)', () => {
     em.create(NewsletterSubscriberTag, { subscriberId: s1.id, tagId: tag.id });
     em.create(NewsletterSubscriberTag, { subscriberId: s2.id, tagId: tag.id });
     const campaign = em.create(NewsletterCampaign, {
+      status: 'sending',
       name: 'C',
       subject: 'S',
       content: textTree('Body'),
@@ -99,6 +100,7 @@ describe('newsletter campaign queue phases (US2 / Principle X)', () => {
       await em.flush();
       for (const s of subscribers) em.create(NewsletterSubscriberTag, { subscriberId: s.id, tagId: tag.id });
       const campaign = em.create(NewsletterCampaign, {
+        status: 'sending',
         name: 'C',
         subject: 'S',
         content: textTree('Body'),
@@ -118,7 +120,7 @@ describe('newsletter campaign queue phases (US2 / Principle X)', () => {
     function refusingEverything(): void {
       dispatch = new NewsletterCampaignDispatchService({
         emFactory: () => db.em(),
-        audience: new NewsletterAudienceResolver(() => db.em()),
+        audience: new NewsletterAudienceResolver(() => db.em(), async () => null),
         content: new NewsletterContentService(),
         optIn: new NewsletterOptInService({} as unknown as SettingsService, new NewsletterTokenHelper('s')),
         links: { confirm: (t) => `c?${t}`, unsubscribe: (t) => `u?${t}` },

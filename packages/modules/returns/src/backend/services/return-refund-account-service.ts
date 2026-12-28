@@ -13,6 +13,7 @@ import type { CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { consentDateRefusal } from '../domain/consumer-withdrawal.js';
 import { ReturnCase } from '../entities/return-case.entity.js';
+import { ReturnWithdrawalStatement } from '../entities/return-withdrawal-statement.entity.js';
 import type { ReturnStatusGraphService } from './return-status-graph-service.js';
 import { anyRowExists, type WorkRows } from './scheduled-work-probe.js';
 
@@ -106,6 +107,7 @@ export class ReturnRefundAccountService {
         } else if (!sameAccount) {
           clearConsent(rc);
         }
+        if (!sameAccount) await forgetNumber(em, rc);
         rc.refundAccountNumber = accountNumber;
         rc.refundAccountRejected = null;
         await em.flush();
@@ -125,7 +127,7 @@ export class ReturnRefundAccountService {
         const rc = await loadLocked(em, id);
         if (!rc.refundAccountNumber && !rc.refundMethodConsentAt) return { result: undefined, skipAudit: true };
         const before = refundAccountSnapshot(rc);
-        rc.refundAccountNumber = null;
+        await forgetNumber(em, rc);
         clearConsent(rc);
         await em.flush();
         return { result: undefined, before, after: { ...refundAccountSnapshot(rc), trigger: 'request' } };
@@ -158,7 +160,7 @@ export class ReturnRefundAccountService {
             const rc = await loadLocked(em, id);
             if (!rc.refundAccountNumber) return { result: undefined, skipAudit: true };
             const before = refundAccountSnapshot(rc);
-            rc.refundAccountNumber = null;
+            await forgetNumber(em, rc);
             await em.flush();
             return { result: undefined, before, after: { ...refundAccountSnapshot(rc), trigger: 'retention' } };
           },
@@ -247,6 +249,12 @@ function clearConsent(rc: ReturnCase): void {
   rc.refundMethodConsentSource = null;
   rc.refundMethodConsentNote = null;
   rc.refundMethodConsentByAdminUserId = null;
+}
+
+/** The digest of the consumer's confirmation covers the number it was sent with, so both go. */
+async function forgetNumber(em: EntityManager, rc: ReturnCase): Promise<void> {
+  rc.refundAccountNumber = null;
+  await em.nativeUpdate(ReturnWithdrawalStatement, { returnCaseId: rc.id }, { submissionDigest: null });
 }
 
 async function loadLocked(em: EntityManager, id: string): Promise<ReturnCase> {

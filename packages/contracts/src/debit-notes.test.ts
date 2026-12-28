@@ -21,6 +21,7 @@ describe('the debit note (#2787)', () => {
     expectTypeOf<DebitNotePort['validateForReturn']>().toEqualTypeOf<(input: DebitNoteInput) => Promise<void>>();
     // #2903 — a settlement withholding no damages asks whether the case has a note.
     expectTypeOf<DebitNotePort['validateNoNoteForReturn']>().toEqualTypeOf<(returnCaseId: string) => Promise<void>>();
+    expectTypeOf<DebitNotePort['emailForReturn']>().toEqualTypeOf<(input: { returnCaseId: string; buyerReadsReturn: boolean }) => Promise<void>>();
     expectTypeOf<DebitNotePort['issueForReturn']>().toEqualTypeOf<(input: DebitNoteInput) => Promise<DebitNoteResult>>();
     expectTypeOf<DebitNoteResult>().toEqualTypeOf<{ id: string; number: string }>();
   });

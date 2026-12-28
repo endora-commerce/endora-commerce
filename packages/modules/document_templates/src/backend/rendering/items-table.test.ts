@@ -51,6 +51,7 @@ const context: DocumentRenderContext = {
   salesChannelId: null,
   preview: false,
   pageWidth: 500,
+  timeZone: 'Europe/Warsaw',
 };
 
 const column = (id: string, fieldPath: string, over: Record<string, unknown> = {}) => ({

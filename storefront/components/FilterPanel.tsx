@@ -6,7 +6,8 @@ import { formatCount } from '../lib/orderMinimum';
 import { LocalizedLink } from '../lib/i18n/localized-link';
 
 export interface FilterPanelProps {
-  filters: FilterDefinition[];
+  /** `null`: the backend could not count them in time. The panel says so and keeps the selection. */
+  filters: FilterDefinition[] | null;
   selected: Record<string, string[]>;
   baseQuery: Record<string, string>;
   basePath: string;
@@ -59,10 +60,13 @@ const PRICE_HEADINGS = {
 export function FilterPanel(props: FilterPanelProps): ReactNode {
   const t = tForLocale(props.locale);
   const showPriceRange = props.priceRange === true;
-  if (props.filters.length === 0 && !showPriceRange) return null;
+  if (props.filters?.length === 0 && !showPriceRange) return null;
 
   const inSheet = props.variant === 'sheet';
-  const activeChips = collectActiveChips(props.filters, props.selected);
+  const activeChips = collectActiveChips(props.filters ?? [], props.selected);
+  // Without their definitions the selected values have no labels, so they are counted, not named.
+  const selectedCount = Object.values(props.selected).reduce((n, values) => n + values.length, 0);
+  const activeCount = props.filters === null ? selectedCount : activeChips.length;
   const clearAllHref = buildHref(props.basePath, props.baseQuery);
   const hasPriceBound = props.baseQuery['minPrice'] !== undefined || props.baseQuery['maxPrice'] !== undefined;
   const stateHref = (selected: Record<string, string[]>): string => {
@@ -80,7 +84,7 @@ export function FilterPanel(props: FilterPanelProps): ReactNode {
     >
       <div className="mb-[14px] flex items-center justify-between">
         <h3 className="text-[14px]">{t('catalog.filters')}</h3>
-        {activeChips.length > 0 ? (
+        {activeCount > 0 ? (
           <LocalizedLink className="text-[12px] text-accent-text hover:text-accent-text-hover" href={clearAllHref}>
             {t('commerce.listing.clearFilters')}
           </LocalizedLink>
@@ -100,10 +104,16 @@ export function FilterPanel(props: FilterPanelProps): ReactNode {
             <input key={k} type="hidden" name={k} value={v} />
           ))}
 
-        {activeChips.length > 0 ? (
+        {props.filters === null
+          ? Object.entries(props.selected).flatMap(([key, values]) =>
+              values.map((value) => <input key={`${key}:${value}`} type="hidden" name={`filter[attr.${key}]`} value={value} />),
+            )
+          : null}
+
+        {activeCount > 0 ? (
           <div className="pt-0">
             <h4 className="mb-[10px] text-[12px] font-medium uppercase tracking-[0.06em] text-muted">
-              {format(t('commerce.listing.activeFilters'), { count: formatCount(activeChips.length, props.locale) })}
+              {format(t('commerce.listing.activeFilters'), { count: formatCount(activeCount, props.locale) })}
             </h4>
             <div className="flex flex-wrap gap-[5px]">
               {activeChips.map((chip) => (
@@ -167,7 +177,9 @@ export function FilterPanel(props: FilterPanelProps): ReactNode {
           </div>
         ) : null}
 
-        {props.filters.map((filter) => (
+        {props.filters === null ? <p className="border-t border-line py-[14px] text-[13px] text-fg-soft">{t('commerce.listing.filtersUnavailable')}</p> : null}
+
+        {(props.filters ?? []).map((filter) => (
           <div key={filter.attributeKey} className="border-t border-line py-[14px]">
             <h4 className="mb-[10px] flex items-center justify-between text-[12px] font-medium uppercase tracking-[0.06em] text-muted">
               {filter.label}
@@ -203,7 +215,7 @@ export function FilterPanel(props: FilterPanelProps): ReactNode {
           </div>
         ))}
 
-        {inSheet ? null : (
+        {inSheet || (props.filters === null && !showPriceRange) ? null : (
           <button type="submit" className="btn btn--dark btn--block mt-[14px]">
             {t('common.searchAction')}
           </button>

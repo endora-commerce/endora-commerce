@@ -20,6 +20,8 @@ export interface ReturnCustomerContext {
   readonly customerAccountId: string;
   readonly organizationId: string | null;
   readonly organizationRoleId?: string | null;
+  /** An administrator signed in as this customer: some statements are the customer's alone (issue #905). */
+  readonly supportSession?: boolean;
 }
 
 /**
@@ -58,6 +60,15 @@ export class ReturnCaseScope {
   ): Promise<Record<string, unknown>> {
     if (await this.viewsOrganization(customer)) return { ...extra };
     return { ...extra, customerAccountId: customer.customerAccountId };
+  }
+
+  /** Whether an account can open a case in the storefront: as {@link where}, for somebody who is not asking. */
+  async reads(
+    rc: { readonly customerAccountId?: string | null; readonly organizationId?: string | null },
+    customerAccountId: string,
+  ): Promise<boolean> {
+    if (rc.customerAccountId === customerAccountId) return true;
+    return this.viewsOrganization({ customerAccountId, organizationId: rc.organizationId ?? null });
   }
 
   private async viewsOrganization(customer: ReturnCustomerContext): Promise<boolean> {

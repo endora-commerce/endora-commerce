@@ -13,6 +13,7 @@ import { localeRedirect } from '../../../../lib/i18n/navigation';
 import { getServerContext } from '../../../../lib/server-context';
 import { getSessionCookie } from '../../../../lib/session';
 import { withdrawOwnConsentAction } from './actions';
+import { formatDay } from '../../../../lib/i18n/moment';
 
 /** Not indexed: one customer's own record. */
 export const metadata: Metadata = { robots: { index: false, follow: false } };
@@ -30,7 +31,7 @@ export default async function CommunicationConsentsPage({
 }): Promise<ReactNode> {
   const session = await getSessionCookie();
   if (!session) return await localeRedirect(CONSENTS_SIGN_IN_PATH);
-  const [{ status, consent: answeredFor }, { locale, ctx }] = await Promise.all([searchParams, getServerContext()]);
+  const [{ status, consent: answeredFor }, { locale, ctx, timeZone }] = await Promise.all([searchParams, getServerContext()]);
   const t = tForLocale(locale);
   const list = await getOwnConsents(session, ctx.salesChannelCode, ctx.locale).catch(() => null);
   const withdrawn = status === 'withdrawn';
@@ -68,7 +69,7 @@ export default async function CommunicationConsentsPage({
           <p className="mt-2 text-fg-soft">{t('communicationConsents.list.intro')}</p>
           <ul className="mt-4 grid list-none gap-3 p-0">
             {list.consents.map((consent) => (
-              <ConsentRow key={consent.id} consent={consent} locale={locale} t={t} />
+              <ConsentRow key={consent.id} consent={consent} locale={locale} timeZone={timeZone} t={t} />
             ))}
           </ul>
         </>
@@ -80,14 +81,16 @@ export default async function CommunicationConsentsPage({
 function ConsentRow({
   consent,
   locale,
+  timeZone,
   t,
 }: {
   consent: MyCommunicationConsent;
   locale: string;
+  timeZone: string;
   t: ReturnType<typeof tForLocale>;
 }): ReactNode {
   const textId = `consent-${consent.id}`;
-  const date = new Date(consent.grantedAt).toLocaleDateString(locale);
+  const date = formatDay(consent.grantedAt, locale, timeZone);
   return (
     <li className="grid justify-items-start gap-2 rounded-sm border border-line px-[14px] py-[12px]">
       {consent.label ? <h2 className="m-0 text-[15px] font-semibold">{consent.label}</h2> : null}

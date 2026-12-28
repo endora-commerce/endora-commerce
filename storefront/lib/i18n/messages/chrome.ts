@@ -129,7 +129,7 @@ export const chrome = defineMessages({
     'chrome.offline.title': 'Offline',
     'chrome.offline.heading': 'You are offline',
     'chrome.offline.body':
-      'Showing the last version of this page that you visited. Re-connect to the internet to load the latest catalog data, place an order, or request a quote.',
+      'This page cannot be shown without an internet connection. Connect to the internet and open it again.',
 
     'chrome.manifest.description': 'B2B commerce storefront',
 
@@ -278,7 +278,7 @@ export const chrome = defineMessages({
     'chrome.offline.title': 'Brak połączenia',
     'chrome.offline.heading': 'Jesteś offline',
     'chrome.offline.body':
-      'Widzisz ostatnią zapisaną wersję odwiedzonej strony. Połącz się ponownie z internetem, aby wczytać aktualne dane katalogu, złożyć zamówienie lub wysłać zapytanie ofertowe.',
+      'Tej strony nie można wyświetlić bez połączenia z internetem. Połącz się z internetem i otwórz ją ponownie.',
 
     'chrome.manifest.description': 'Sklep internetowy B2B',
 

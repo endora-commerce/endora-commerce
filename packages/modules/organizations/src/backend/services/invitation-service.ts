@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
+  DEFAULT_SALES_CHANNEL_TIME_ZONE,
   ERROR_CODES,
   normalizeEmailAddress,
   type BuyerSelfServiceCallGrant,
@@ -17,6 +18,7 @@ import type { OrganizationRole } from '../entities/organization-role.entity.js';
 import type { Command } from '@endora-commerce/platform/commands';
 import { currentSalesChannel, messageLanguageOf } from '@endora-commerce/platform/kernel';
 import { storefrontPagePathFor, type ChannelUrlFacts } from '@endora-commerce/contracts';
+import { expiryDay } from '../email-templates/expiry-day.js';
 import { buildInvitationEmail, invitationLinkOf } from '../email-templates/invitation.js';
 import { makeAcceptOrganizationInvitationCommand } from '../commands/organization-invite-accept.command.js';
 import { makeCreateOrganizationInvitationCommand } from '../commands/organization-invitation-create.command.js';
@@ -109,6 +111,8 @@ export interface InvitationServiceDeps {
   readonly mailer?: EmailMailerPort | null;
   /** The address the redemption link starts with, for the sales channel the invitation is sent on (issue #3206). */
   readonly acceptBaseUrlFor?: (salesChannelId: string | null) => Promise<string>;
+  /** The time zone a channel writes its dates in (issue #2991). Absent, the setting's default. */
+  readonly timeZone?: (salesChannelId: string | null) => Promise<string>;
   readonly templateEmail?: OrgTemplateEmail;
   /**
    * This module's bundle, for the role label the template e-mail shows
@@ -219,6 +223,7 @@ export class InvitationService {
         // Feature 167 — the invitee's language is not known: the channel default.
         pagePath: (path) => storefrontPagePathFor({ path, channel }),
       });
+      const timeZone = (await this.deps.timeZone?.(channel?.id ?? null)) ?? DEFAULT_SALES_CHANNEL_TIME_ZONE;
       const message = buildInvitationEmail({
         invitationId: invitation.id,
         inviteeEmail: invitation.email,
@@ -228,6 +233,7 @@ export class InvitationService {
         roleLabel: await this.roleLabel(role, 'en', channel),
         organizationRoleId: invitation.organizationRoleId,
         expiresAt: invitation.expiresAt,
+        timeZone,
         acceptUrl,
       });
       const sentViaTemplate = await this.templateEmail.trySend({
@@ -240,7 +246,7 @@ export class InvitationService {
           // #667 — the role's own label, in the language the template is sent in.
           roleLabel: await this.roleLabel(role, channel ? messageLanguageOf(channel.defaultLanguage) : 'en', channel),
           acceptUrl,
-          expiresOn: invitation.expiresAt.toISOString().slice(0, 10),
+          expiresOn: expiryDay(invitation.expiresAt, channel?.defaultLanguage ?? 'en', timeZone),
         },
         meta: message.meta,
         salesChannelId: channel?.id ?? null,

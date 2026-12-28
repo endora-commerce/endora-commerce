@@ -184,6 +184,8 @@ export const subscriberConsentRecordSchema = z.object({
   /** The text exactly as shown (FR-010). */
   text: newsletterConsentTextSchema,
   language: newsletterConsentLanguageSchema,
+  /** The sales channel whose consents were asked; `null` when it was not recorded. */
+  salesChannelId: z.string().uuid().nullable(),
   grantedAt: z.string().datetime(),
   source: newsletterConsentSourceSchema,
   withdrawnAt: z.string().datetime().nullable(),
@@ -199,6 +201,8 @@ export const subscriberDetailSchema = subscriberSummarySchema.extend({
    */
   verifiedBy: z.object({ customerAccountId: z.string().uuid().nullable() }).nullable(),
   customFields: z.record(z.string(), customFieldValueSchema),
+  /** The language the subscriber signed up in; `null` when it is not known. */
+  language: newsletterConsentLanguageSchema.nullable(),
   confirmedAt: z.string().datetime().nullable(),
   unsubscribedAt: z.string().datetime().nullable(),
   unsubscribeReason: z.string().nullable(),
@@ -243,7 +247,10 @@ export const createSubscriberRequestSchema = z.object({
   tags: z.array(z.string().min(1)).optional(),
   customFields: z.record(z.string(), customFieldValueSchema).optional(),
   source: z.string().max(64).optional(),
+  /** Also the channel the attested consents are recorded for; without it their channel stays unknown. */
   salesChannelId: z.string().uuid().optional(),
+  /** The subscriber's language, one of the platform's. Absent, it stays as it is. */
+  language: newsletterConsentLanguageSchema.optional(),
   /**
    * Feature 196 — the codes the operator attests (FR-023): recorded with source
    * `admin` or `api` in the platform default language, never enforced.
@@ -308,13 +315,42 @@ export const campaignStatsSchema = z.object({
 });
 export type CampaignStats = z.infer<typeof campaignStatsSchema>;
 
+/** Subscribers in the chosen audience who do not get the campaign; each is counted once, under the first reason that applies. */
+export const campaignAudienceLeftOutSchema = z.object({
+  /** Marketing consents given only in other sales channels than the campaign's (the default one when it has none); counted with the filter off too. */
+  otherChannel: z.number().int(),
+  /** A marketing consent, but no record of the sales channel it was given in; `0` while the channel filter is off. */
+  channelUnknown: z.number().int(),
+  /** No active marketing consent is recorded; `0` while the channel filter is off. */
+  consentMissing: z.number().int(),
+  /** No language; `0` while the language filter is off. */
+  languageUnknown: z.number().int(),
+});
+export type CampaignAudienceLeftOut = z.infer<typeof campaignAudienceLeftOutSchema>;
+
+/**
+ * Why a campaign was not sent, or not to everybody, apart from failures of
+ * single e-mails: its sales channel was deleted or switched off by the time it
+ * was due, or it could not be queued within a day of it. A campaign that found
+ * nobody in its audience by then ends `sent`, and carries `audience_empty`.
+ */
+export const campaignFailureReasonSchema = z.enum(['channel_unavailable', 'too_late', 'audience_empty']);
+export type CampaignFailureReason = z.infer<typeof campaignFailureReasonSchema>;
+
 export const campaignDetailSchema = campaignSummarySchema.extend({
   content: puckDataTreeSchema,
   salesChannelId: z.string().uuid().nullable(),
   language: z.string(),
   targetTagIds: z.array(z.string().uuid()),
+  /** Only subscribers with an active marketing consent given in `salesChannelId`. */
+  audienceByChannel: z.boolean(),
+  /** Only subscribers whose own language is `language`. */
+  audienceByLanguage: z.boolean(),
   trackingEnabled: z.boolean(),
   audienceEstimate: z.number().int().nullable(),
+  /** `null` when `audienceEstimate` is. */
+  audienceLeftOut: campaignAudienceLeftOutSchema.nullable(),
+  failureReason: campaignFailureReasonSchema.nullable(),
   stats: campaignStatsSchema.nullable(),
   version: z.number().int(),
   updatedAt: z.string().datetime(),
@@ -329,14 +365,39 @@ export const createCampaignRequestSchema = z.object({
   content: puckDataTreeSchema,
   targetType: campaignTargetTypeSchema,
   targetTagIds: z.array(z.string().uuid()).optional(),
+  /** Needs `salesChannelId`. */
+  audienceByChannel: z.boolean().optional(),
+  audienceByLanguage: z.boolean().optional(),
   trackingEnabled: z.boolean().optional(),
 });
 export type CreateCampaignRequest = z.infer<typeof createCampaignRequestSchema>;
 
 export const updateCampaignRequestSchema = createCampaignRequestSchema.partial().extend({
+  /** `null` takes the sales channel off the campaign. */
+  salesChannelId: z.string().uuid().nullable().optional(),
   expectedVersion: z.number().int(),
 });
 export type UpdateCampaignRequest = z.infer<typeof updateCampaignRequestSchema>;
+
+/** The audience of a campaign as the editor holds it, saved or not. */
+export const estimateCampaignAudienceRequestSchema = z.object({
+  targetType: campaignTargetTypeSchema,
+  targetTagIds: z.array(z.string().uuid()).optional(),
+  /** The members of the manual group, for `targetType: 'group'`. */
+  subscriberIds: z.array(z.string().uuid()).optional(),
+  salesChannelId: z.string().uuid().nullable().optional(),
+  language: z.string().min(2).max(12),
+  audienceByChannel: z.boolean().optional(),
+  audienceByLanguage: z.boolean().optional(),
+});
+export type EstimateCampaignAudienceRequest = z.infer<typeof estimateCampaignAudienceRequestSchema>;
+
+/** Who a send would reach now. */
+export const campaignAudienceEstimateSchema = z.object({
+  count: z.number().int(),
+  leftOut: campaignAudienceLeftOutSchema,
+});
+export type CampaignAudienceEstimate = z.infer<typeof campaignAudienceEstimateSchema>;
 
 export const setCampaignGroupRequestSchema = z.object({
   subscriberIds: z.array(z.string().uuid()),
@@ -411,6 +472,8 @@ export const automationSummarySchema = z.object({
   name: z.string(),
   status: automationStatusSchema,
   triggerType: automationTriggerTypeSchema,
+  /** `null`: none was chosen, and the automation goes by the default one. */
+  salesChannelId: z.string().uuid().nullable(),
   stepCount: z.number().int(),
   /** The subscribers who are sent their next e-mail as soon as a paused automation is activated; 0 for any other. */
   sendsOnActivation: z.number().int(),
@@ -423,7 +486,7 @@ export const automationRunCountsSchema = z.object({
   /** Waiting for a step. */
   active: z.number().int(),
   completed: z.number().int(),
-  /** Ended because the subscriber left the newsletter. */
+  /** Ended because the subscriber left the newsletter, or their marketing consents are for other sales channels alone. */
   cancelled: z.number().int(),
   /** Ended because a step was more than seven days late (issue #3185). */
   expired: z.number().int(),
@@ -432,7 +495,6 @@ export type AutomationRunCounts = z.infer<typeof automationRunCountsSchema>;
 
 export const automationDetailSchema = automationSummarySchema.extend({
   triggerTagIds: z.array(z.string().uuid()),
-  salesChannelId: z.string().uuid().nullable(),
   language: z.string(),
   reentryPolicy: reentryPolicySchema,
   steps: z.array(automationStepSchema),
@@ -460,6 +522,8 @@ export const createAutomationRequestSchema = z.object({
 export type CreateAutomationRequest = z.infer<typeof createAutomationRequestSchema>;
 
 export const updateAutomationRequestSchema = createAutomationRequestSchema.partial().extend({
+  /** `null` takes the sales channel off the automation. */
+  salesChannelId: z.string().uuid().nullable().optional(),
   expectedVersion: z.number().int(),
 });
 export type UpdateAutomationRequest = z.infer<typeof updateAutomationRequestSchema>;
@@ -809,7 +873,7 @@ export type MoveNewsletterConsentDefinitionRequest = z.infer<typeof moveNewslett
 
 /**
  * The subscriber export's columns, in order. The first eight are unchanged in
- * name and order (FR-022).
+ * name and order (FR-022), and a new column goes to the end.
  */
 export const NEWSLETTER_SUBSCRIBER_CSV_COLUMNS = [
   'email',
@@ -821,6 +885,7 @@ export const NEWSLETTER_SUBSCRIBER_CSV_COLUMNS = [
   'unsubscribeReason',
   'customFields',
   'consents',
+  'language',
 ] as const;
 
 /** One element of the export's `consents` cell, newest first. No text (FR-022). */
@@ -829,11 +894,29 @@ export const subscriberConsentCsvEntrySchema = z
     code: newsletterConsentCodeSchema,
     type: newsletterConsentTypeSchema,
     language: newsletterConsentLanguageSchema,
+    salesChannelId: z.string().uuid().nullable(),
     grantedAt: z.string().datetime(),
     withdrawnAt: z.string().datetime().nullable(),
   })
   .strict();
 export type SubscriberConsentCsvEntry = z.infer<typeof subscriberConsentCsvEntrySchema>;
+
+/** The events the subscriber service emits after its write has committed. */
+export const NEWSLETTER_EVENTS = {
+  /** Somebody signed up; `status` says whether the address is subscribed or still waits for its link. */
+  SUBSCRIBED: 'newsletter.subscribed.v1',
+  /** A `pending` subscriber followed the double opt-in link and is now `active` (issue #1898). */
+  SUBSCRIBER_CONFIRMED: 'newsletter.subscriber_confirmed.v1',
+  UNSUBSCRIBED: 'newsletter.unsubscribed.v1',
+} as const;
+
+/** Payload of {@link NEWSLETTER_EVENTS.SUBSCRIBER_CONFIRMED}. */
+export interface NewsletterSubscriberConfirmedEventV1 {
+  readonly subscriberId: string;
+  readonly email: string;
+  /** The channel the subscriber came from; `null` when none was recorded. */
+  readonly salesChannelId: string | null;
+}
 
 /** The running newsletter subscription of a customer account. */
 export interface RunningNewsletterSubscription {

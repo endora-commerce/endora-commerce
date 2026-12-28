@@ -42,6 +42,7 @@ import { effectiveState } from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import type { SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
 import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
+import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { inventoryModule, type InventoryModuleOptions } from './plugin.js';
 import type { AdjustedPayload } from './services/availability-worker.js';
 import type { SettingsValueChangedPayload } from './services/threshold-settings-mirror.js';
@@ -61,11 +62,13 @@ import { AvailabilityNotification } from './entities/availability-notification.e
 import { InventoryThreshold } from './entities/inventory-threshold.entity.js';
 import { ProductWarehouseLowStockThreshold } from './entities/product-warehouse-low-stock-threshold.entity.js';
 import { StockAllocation } from './entities/stock-allocation.entity.js';
+import { PerVariantProduct } from './entities/product-stock-mode.entity.js';
 import { StockLevel } from './entities/stock-level.entity.js';
 import { WarehouseChannelAssignment } from './entities/warehouse-channel-assignment.entity.js';
 import { Warehouse } from './entities/warehouse.entity.js';
 import { StockSync } from './entities/stock-sync.entity.js';
 import { StockSyncItem } from './entities/stock-sync-item.entity.js';
+import { RETIRED_VARIANTS_REASON, retireAllDeletedVariants, retireDeletedVariants } from './services/retired-variants.js';
 
 /**
  * `inventory` — three capabilities the test harness never had (feature 072,
@@ -360,6 +363,7 @@ export function registerModule(ctx: ModuleContext): void {
           new InventoryStockImportService(
             commandBus,
             lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort'),
+            ctx.log,
           ),
       )
       .singleton(),
@@ -410,6 +414,15 @@ export function registerModule(ctx: ModuleContext): void {
               candidateWarehouseIds.length > 0 ? candidateWarehouseIds : undefined,
             );
           },
+          async resolveVariantAvailability(
+            variants: ReadonlyArray<{ productId: string; variantId: string }>,
+            salesChannelId: string,
+          ) {
+            return stockLevels.resolveVariantAvailability(
+              variants,
+              await warehouseChannels.resolveCandidateWarehouseIds(salesChannelId),
+            );
+          },
         };
       })
       .singleton(),
@@ -441,6 +454,55 @@ export function registerModule(ctx: ModuleContext): void {
     await handle().lowStockAlertService.handleAdjusted(payload as AdjustedPayload);
   });
 
+  ctx.subscribe('inventory.product_stock_shared.v1', async (payload) => {
+    await handle().availabilityWorker.handleProductStockShared(payload as { productId: string });
+    await handle().lowStockAlertService.handleProductStockShared(payload as { productId: string; cumulativeBefore: number });
+  });
+
+  /**
+   * Issue #3558 — a deleted variant's stock counts nowhere. `catalog` says that a product's
+   * variants changed, not which: the ones it still has are asked for, so an event that was lost is
+   * made good by the next.
+   */
+  ctx.subscribe('product.updated.v1', async (payload) => {
+    const { productId, changedFields } = payload as { productId: string; changedFields?: readonly string[] };
+    if (!changedFields?.includes('variants')) return;
+    const { emFactory } = ctx.cradle<InventoryCradle>();
+    await retireDeletedVariants(emFactory, lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort'), [productId]);
+  });
+
+  /**
+   * The variants deleted while this module was off: nobody heard the event above. Asked at boot and
+   * whenever this process sees the module switched on; not on `module.activation.changed`, which
+   * this module's own subscriber would still be gated for.
+   */
+  let stopWatchingPresence: () => void = () => undefined;
+  let catchingUp: Promise<void> = Promise.resolve();
+  ctx.onBoot(async () => {
+    const catchUp = async (): Promise<void> => {
+      try {
+        const { emFactory } = ctx.cradle<InventoryCradle>();
+        await retireAllDeletedVariants(emFactory, lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort'));
+      } catch (err) {
+        ctx.log.error(
+          { module: 'inventory', event: 'inventory.retired_variants.catch_up_failed', err },
+          'inventory: the stock of variants deleted while the module was off still counts; the next start tries again',
+        );
+      }
+    };
+    let present = effectiveState.isPresent('inventory');
+    stopWatchingPresence = effectiveState.onPresenceInstalled(() => {
+      const before = present;
+      present = effectiveState.isPresent('inventory');
+      // Not a start: whatever refreshed the presence has no system scope, so this opens one.
+      if (present && !before) catchingUp = withSystemScope(RETIRED_VARIANTS_REASON, catchUp);
+    });
+    if (!effectiveState.isPresent('inventory')) return;
+    // Beside the boot, not before it: a start must not wait for a scan of the stock table. It runs
+    // in the system scope of `onBoot`; one of its own would be an audit row at every process start.
+    catchingUp = catchUp();
+  });
+
   ctx.subscribe('settings.value_changed', async (payload) => {
     await handle().thresholdSettingsMirror?.onSettingChanged(
       payload as SettingsValueChangedPayload,
@@ -449,6 +511,10 @@ export function registerModule(ctx: ModuleContext): void {
 
   ctx.routes(async (app) => {
     await ctx.cradle<InventoryCradle>().inventory.plugin(app);
+    app.addHook('onClose', async () => {
+      stopWatchingPresence();
+      await catchingUp;
+    });
   });
 
   /**
@@ -600,6 +666,7 @@ export const entities = [
   StockLevel,
   WarehouseChannelAssignment,
   Warehouse,
+  PerVariantProduct,
   StockSync,
   StockSyncItem,
 ];

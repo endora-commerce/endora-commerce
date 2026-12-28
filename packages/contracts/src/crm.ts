@@ -385,6 +385,9 @@ const fieldFiltersParamSchema = z
     return result.data;
   });
 
+/** A query-string boolean: exactly `true` or `false`. */
+const booleanFlagSchema = z.enum(['true', 'false']).transform((flag) => flag === 'true');
+
 /** The filters the list and the board share. */
 const opportunityFilterShape = {
   q: z.string().trim().min(1).max(200).optional(),
@@ -393,8 +396,16 @@ const opportunityFilterShape = {
   salesChannelId: z.string().uuid().optional(),
   /** Every tag must be carried (AND). */
   tagId: repeatable(z.string().uuid()),
+  /** Calendar days of the reporting time zone (`specs/224-crm-stalled-opportunities/` FR-035). */
   createdFrom: calendarDateSchema.optional(),
   createdTo: calendarDateSchema.optional(),
+  /**
+   * `specs/224-crm-stalled-opportunities/` FR-032 — `true` keeps only the stalled Opportunities,
+   * `false` only the others; absent, no filter.
+   */
+  stalled: booleanFlagSchema.optional(),
+  /** FR-032 — `true` keeps only the overdue Opportunities, `false` only the others. */
+  overdue: booleanFlagSchema.optional(),
   /**
    * §12c — filters on fields, in one of two modes.
    *
@@ -501,6 +512,14 @@ export const OpportunityTagRefSchema = z.object({
 });
 export type OpportunityTagRef = z.infer<typeof OpportunityTagRefSchema>;
 
+/** `specs/224-crm-stalled-opportunities/` §2 — the stalled mark of an Opportunity summary. */
+export const OpportunityStallMarkSchema = z.object({
+  enteredAt: isoTimestampSchema,
+  thresholdDays: z.number().int().min(1).max(365),
+  stalledSince: isoTimestampSchema,
+});
+export type OpportunityStallMark = z.infer<typeof OpportunityStallMarkSchema>;
+
 export const OpportunitySummarySchema = z.object({
   id: z.string().uuid(),
   number: z.string(),
@@ -539,6 +558,14 @@ export const OpportunitySummarySchema = z.object({
    * it was asked for: the board, and the list with `cardValues=true`.
    */
   cardValues: z.record(z.string(), z.unknown()).optional(),
+  /**
+   * `specs/224-crm-stalled-opportunities/` FR-030 — present only while the Opportunity is
+   * stalled: its current stay began at `enteredAt` and passed its status's threshold of
+   * `thresholdDays` 24-hour periods at `stalledSince`.
+   */
+  stall: OpportunityStallMarkSchema.optional(),
+  /** FR-030 — `true` while the Opportunity is open and its expected close date has passed; omitted otherwise. */
+  overdue: z.literal(true).optional(),
 });
 export type OpportunitySummary = z.infer<typeof OpportunitySummarySchema>;
 
@@ -685,6 +712,13 @@ export const CreateOpportunityStatusRequestSchema = z.object({
   isInitial: z.boolean().optional(),
   weight: z.number().int().min(0).max(100_000).optional(),
   color: colorSchema.optional(),
+  /**
+   * `specs/224-crm-stalled-opportunities/` FR-010 — an open status's idle threshold, in 24-hour
+   * periods; `null` clears it. Refused on a status that is not open (`stall_threshold_not_open`).
+   */
+  stallThresholdDays: z.number().int().min(1).max(365).nullable().optional(),
+  /** FR-014 — an open status's win probability, in per cent; `null` clears it. No default. */
+  winProbability: z.number().int().min(0).max(100).nullable().optional(),
 });
 export type CreateOpportunityStatusRequest = z.infer<typeof CreateOpportunityStatusRequestSchema>;
 
@@ -754,6 +788,14 @@ export const OpportunityWorkflowStatusSchema = z.object({
   isInitial: z.boolean(),
   weight: z.number().int(),
   color: z.string(),
+  /**
+   * `specs/224-crm-stalled-opportunities/` — the idle threshold (24-hour periods), the moment it
+   * took its current value, and the win probability (per cent); `null` when unset. Optional, so
+   * an answer from before feature 224 parses.
+   */
+  stallThresholdDays: z.number().int().nullable().optional(),
+  stallThresholdSetAt: isoTimestampSchema.nullable().optional(),
+  winProbability: z.number().int().nullable().optional(),
   /** Opportunities currently in this status that the caller may see. */
   inUseCount: z.number().int().nonnegative(),
 });
@@ -954,6 +996,11 @@ export const OpportunityBoardColumnSchema = z.object({
   valueTotals: z.array(OpportunityCurrencyTotalSchema),
   items: z.array(OpportunitySummarySchema),
   hasMore: z.boolean(),
+  /**
+   * `specs/224-crm-stalled-opportunities/` FR-033 — how many of the column's Opportunities that
+   * match the filters are stalled; present for a status with an idle threshold.
+   */
+  stalledCount: z.number().int().nonnegative().optional(),
 });
 export type OpportunityBoardColumn = z.infer<typeof OpportunityBoardColumnSchema>;
 

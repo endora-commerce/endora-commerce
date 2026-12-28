@@ -87,8 +87,9 @@ describe('the subscribe Command applies the typed merge (T171)', () => {
       entry: 'public',
       owner: { kind: 'anonymous' },
       source: null,
+      language: null,
       customFields: { age: 'abc', vip: true, born: 'tomorrow', company: 'Acme', other: 1 } as never,
-      consents: { source: 'storefront', grantedAt: new Date('2026-12-02T10:00:00Z'), grants: [] },
+      consents: { source: 'storefront', grantedAt: new Date('2026-12-02T10:00:00Z'), grants: [], salesChannelId: null },
     });
     await command.run({ em, actor: { actorAdminUserId: null, impersonatedCustomerAccountId: null, kind: 'system' } });
     expect(subscriber.customFields).toEqual({ vip: true, company: 'Acme' });

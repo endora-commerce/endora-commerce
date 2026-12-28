@@ -37,6 +37,8 @@ const CRM_OPPORTUNITY_CHILDREN = [
   'CrmOpportunityLink',
   'CrmOpportunityMessageRead',
   'CrmOpportunityReference',
+  // `specs/224-crm-stalled-opportunities/` — one fact per stay that passed its idle threshold.
+  'CrmOpportunityStall',
   'CrmOpportunityStatusHistory',
   'CrmOpportunityTag',
   // Issue #470 — the values the platform audit log no longer carries.

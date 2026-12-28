@@ -89,6 +89,18 @@ describe('GET /api/v1/returns/form-config', () => {
     }
   });
 
+  it('answers today in the zone of the channel while returns.time_zone is empty (issue #2991)', async () => {
+    const restore = await overrideReturnsSetting(h, 'sales_channels.time_zone', 'Pacific/Kiritimati');
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-11-13T15:00:00Z') });
+    try {
+      // 15:00 UTC is 05:00 the next day at UTC+14.
+      expect((await config()).today).toBe('2026-11-14');
+    } finally {
+      vi.useRealTimers();
+      await restore();
+    }
+  });
+
   it('answers 404 for an order the caller cannot read', async () => {
     const res = await h.app.inject({
       method: 'GET',

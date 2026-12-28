@@ -99,6 +99,8 @@ const ledgerAnswering = (answer: () => Promise<RefundLedgerClaim>): FakeLedger =
     known: async () => null,
     stateNotMade: async () => true,
     stateMade: async () => true,
+    eraseStatementReasons: async () => 0,
+    statePaidByHand: async () => true,
   };
 };
 

@@ -89,7 +89,18 @@ export class Refund {
    * `awaiting_invoice`.
    */
   @Property({ type: 'string', length: 16 })
-  correctiveInvoiceOutcome: 'issued' | 'not_due' | 'not_requested' | 'awaiting_invoice' | 'failed' = 'not_requested';
+  correctiveInvoiceOutcome: 'issued' | 'not_due' | 'not_requested' | 'awaiting_invoice' | 'failed' | 'replaced' = 'not_requested';
+
+  /**
+   * Issue #3412 — the document that stands in for the correction, as the
+   * operator entered it. Both are set exactly when the outcome is `replaced`.
+   */
+  @Property({ type: 'string', length: 128, nullable: true })
+  correctionReplacedByNumber?: string | null = null;
+
+  /** Its calendar day, `YYYY-MM-DD`. */
+  @Property({ type: 'date', nullable: true })
+  correctionReplacedByDate?: string | null = null;
 
   @Property({ type: 'boolean' })
   creditLimitTopupApplied: boolean = false;

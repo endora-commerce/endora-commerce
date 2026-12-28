@@ -8,10 +8,12 @@ import { tForLocale } from '../../../lib/i18n/messages';
 export function BlogIndexPage({
   payload,
   locale,
+  timeZone,
 }: {
   payload: BlogIndexResponse;
   /** The page language, for the page's own words and the cards' dates. */
   locale: string;
+  timeZone: string;
 }): ReactNode {
   const t = tForLocale(locale);
   // Feature 171 — the index's page of posts; `latestPosts` from a payload cached before it.
@@ -27,7 +29,7 @@ export function BlogIndexPage({
           <h2 className="mb-6 text-2xl font-semibold text-fg">{t('content.blog.latestPosts')}</h2>
           <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
             {posts.map((post) => (
-              <PostCard key={post.id} post={post} locale={locale} />
+              <PostCard key={post.id} post={post} locale={locale} timeZone={timeZone} />
             ))}
           </div>
           {payload.posts ? (

@@ -49,6 +49,7 @@ rozliczenia zamyka jej rozliczenie: żadne z nich nie ma przycisku *Przenieś do
 | `POST /api/v1/admin/returns/:id/transition` | administrator | Kontrolowana zmiana statusu |
 | `GET\|POST /api/v1/admin/returns/:id/settlement` | administrator | Wstępne wypełnienie / wykonanie rozliczenia |
 | `PUT /api/v1/admin/returns/:id/delivery-refused` | administrator | Oznaczenie, że przyjęcia przesyłki zwrotu odmówiono i towar nie został doręczony, albo usunięcie oznaczenia, przed rozliczeniem (zob. *Odmowa przyjęcia przesyłki*) |
+| `PUT /api/v1/admin/returns/:id/corrective-invoice/replacement` | administrator (`returns:write`) | Wpisanie albo poprawienie numeru i daty dokumentu, który zastępuje fakturę korygującą czekającą na wystawienie (zob. *Rozliczenie rozpoczęte i niedokończone*) |
 | `POST /api/v1/admin/returns/:id/debit-note` | administrator (`returns:write`) | Wystawienie noty księgowej odszkodowania rozliczonej sprawy, której wystawienie się nie udało albo która czekała na moduł `invoices` (zob. *Opłata albo odszkodowanie potrącone na pozycji zwrotu*) |
 | `POST\|DELETE /api/v1/admin/returns/:id/alternative-consent` | administrator | Zapisanie / wycofanie zgody konsumenta na inne rozliczenie niż zwrot pieniędzy (zob. *Odstąpienie konsumenta od umowy*) |
 | `GET\|PUT\|DELETE /api/v1/admin/returns/:id/refund-account` | administrator (`returns:write`) | Odczyt pełnego numeru rachunku, na który trafi zwrot pieniędzy dla konsumenta / zapisanie go, ze zgodą na przelew lub bez niej / usunięcie obu (zob. *Rachunek do zwrotu pieniędzy*) |
@@ -149,11 +150,12 @@ szczegółów, a wyszukiwarka w panelu znajduje po nim sprawę, z `#` albo bez.
 | Wiadomość | Do kogo | Kiedy |
 | --- | --- | --- |
 | *Nowy zwrot lub reklamacja* (`return_new_case`) | adresy z ustawienia **Odbiorcy powiadomień o nowych zgłoszeniach** | po złożeniu sprawy |
-| *Otrzymaliśmy zwrot lub reklamację* (`return_submitted`) | klient, który złożył sprawę | po złożeniu sprawy |
-| *Przyjęcie odstąpienia od umowy* (`return_withdrawal_acknowledgement`) | adres podany przez konsumenta oraz adres jego konta, jeśli jest inny | konsument odstępuje od umowy; zamiast *Otrzymaliśmy zwrot lub reklamację*. Nie można go wyłączyć |
-| *Anulowanie odstąpienia od umowy* (`return_withdrawal_cancelled`) | te same adresy | klient albo sklep anuluje odstąpienie; treść mówi, kto to zrobił |
+| *Przyjęcie zwrotu lub reklamacji* (`return_submitted`) | klient, który złożył sprawę | po złożeniu sprawy |
+| *Przyjęcie odstąpienia od umowy* (`return_withdrawal_acknowledgement`) | adres podany przez konsumenta oraz adres jego konta, jeśli jest inny | konsument odstępuje od umowy; zamiast *Przyjęcie zwrotu lub reklamacji*. Nie można go wyłączyć |
+| *Anulowanie odstąpienia od umowy* (`return_withdrawal_cancelled`) | te same adresy | klient albo sklep anuluje odstąpienie; treść mówi, kto to zrobił. Nie można go wyłączyć |
 | *Wiadomość w sprawie zwrotu lub reklamacji* (`return_comment_added`) | klient, który złożył sprawę | operator dodaje komentarz widoczny dla klienta z opcją *Powiadom klienta e-mailem* |
 | *Zmiana statusu zwrotu lub reklamacji* (`return_status_entered`) | klient, który złożył sprawę | sprawa wchodzi w status oznaczony *E-mail do klienta po wejściu* |
+| *Rozliczenie zwrotu lub reklamacji* (`return_settled`) | klient, który złożył sprawę | sprawa zostaje rozliczona |
 
 **Język.** Wiadomość do klienta albo gościa, który złożył sprawę, jest pisana:
 
@@ -186,6 +188,13 @@ Kopia dla sklepu (*New return or complaint*) jest zawsze w domyślnym języku ka
   statusu początkowego działa tylko przy późniejszym przejściu w niego. Oznaczenie statusu niczego nie
   wysyła do spraw, które już go mają. *Authorized* i *Rejected* nie można oznaczyć: wysyłają własną
   wiadomość, więc klient dostaje jedną wiadomość na przejście.
+- **Rozliczenie** (zgłoszenie #3284) — rozliczenie sprawy zawsze wysyła jedną wiadomość, która mówi,
+  jak ją rozstrzygnięto: zwrot pieniędzy albo kredyt, kwota, o którą zmniejszył się dług na limicie
+  kredytowym, i to, co zostaje do wypłaty, wymiana, naprawa albo zakończenie poza sklepem, oraz ile
+  łącznie potrącono. Kredytu dla organizacji bez limitu kredytowego nie obiecuje: wiadomość i strona
+  kupującego mówią, że sklep rozliczy tę kwotę z klientem. Zastępuje ona wiadomość o statusie dla tego przejścia, niezależnie od oznaczenia
+  statusu. Nigdy nie mówi, że przelew został wykonany, i nigdy nie zawiera wewnętrznej notatki.
+  Przeniesienie sprawy w *Resolved* bez rozliczenia podlega oznaczeniu statusu, jak każde inne.
 - **Zwrot czy reklamacja** — *Akceptacja zwrotu lub reklamacji* i *Odrzucenie zwrotu lub
   reklamacji* nazywają to, co zgłosił klient. Ich teksty wybierają słowa przez
   `{{if isReturn}}…{{/if}}` i `{{if isComplaint}}…{{/if}}`; tekst zapisany przez Ciebie
@@ -216,6 +225,7 @@ Kopia dla sklepu (*New return or complaint*) jest zawsze w domyślnym języku ka
   | *Otrzymaliśmy reklamację (do gościa)* (`return_guest_submitted`) | gość składa sprawę |
   | *Wiadomość w sprawie reklamacji (do gościa)* (`return_guest_comment_added`) | operator dodaje widoczny komentarz z opcją *Powiadom klienta e-mailem* |
   | *Zmiana statusu reklamacji (do gościa)* (`return_guest_status_entered`) | sprawa wchodzi w status oznaczony *E-mail do klienta po wejściu* |
+  | *Rozliczenie reklamacji (do gościa)* (`return_guest_settled`) | sprawa zostaje rozliczona: wymiana, naprawa albo zakończenie poza sklepem |
   | *Reklamacja autoryzowana (do gościa)* (`return_guest_authorized`) | sprawa zostaje autoryzowana |
   | *Reklamacja odrzucona (do gościa)* (`return_guest_rejected`) | sprawa zostaje odrzucona, z powodem |
   | *Nowy link do śledzenia reklamacji (do gościa)* (`return_guest_link_reissued`) | operator wysyła nowy link do śledzenia |
@@ -277,7 +287,12 @@ dla kanału sprzedaży. Domyślnie ustawienie jest wyłączone.
   gdzie indziej* i pozwala filtrować po **Pochodzeniu**; szczegóły pokazują zakup, kontakt i adres
   zwrotny tak, jak podał je klient.
 - **Ponowne wysłanie** — formularz niesie klucz zgłoszenia, więc ponowne wysłanie (podwójne
-  kliknięcie, przycisk *Wstecz* przeglądarki) zwraca już złożoną sprawę.
+  kliknięcie, przycisk *Wstecz* przeglądarki) zwraca już złożoną sprawę. Klucz zostaje razem
+  z odpowiedziami, gdy formularz wraca po błędzie. Klient, który wysyła go ponownie, bo
+  odpowiedź nie dotarła, też dostaje tamtą sprawę, razem z jej plikami. Strona mówi, że sprawa
+  była już złożona, i pokazuje ją tak, jak przyszła za pierwszym razem; późniejsza zmiana
+  w formularzu nie jest do niej dopisywana. Formularz otwarty od nowa to nowa sprawa. Tak samo
+  działa reklamacja gościa oraz zwrot lub reklamacja do zamówienia.
 
 ## Reklamacje od gości
 
@@ -428,8 +443,11 @@ widocznej tylko dla zespołu. Zwrot pieniędzy, kredyt kupiecki i faktura korygu
 ## Usuwanie danych osobowych
 
 Gdy konto klienta zostaje zanonimizowane, jego sprawy zachowują pozycje, dane zakupu i komentarze,
-a tracą dane kontaktowe, adres zwrotny, wszystkie pliki i powód, który operator wpisał przy kwocie
-potrąconej na pozycji. Wystawiona już nota księgowa zachowuje własną kopię tego powodu: jest
+a tracą dane kontaktowe, adres zwrotny, wszystkie pliki, powód, który operator wpisał przy kwocie
+potrąconej na pozycji, i powód podany w oświadczeniu o niepotwierdzonym zwrocie pieniędzy. Ten ostatni
+przechowuje moduł `payments`: jeśli jest wtedy wyłączony, powód usuwa codzienny przebieg
+`returns-maintenance` po jego ponownym włączeniu; tak samo usuwa powód podany już po usunięciu danych.
+Dziennik audytu zapisuje to jako `payment.erase_refund_statement_reason`. Wystawiona już nota księgowa zachowuje własną kopię powodu potrącenia: jest
 dokumentem księgowym. Sprawa pokazuje, kiedy to nastąpiło. Jeśli
 moduł `returns` był wtedy wyłączony, codzienny przebieg `returns-maintenance` nadrabia to po jego
 ponownym włączeniu. Sprawy gości z tym samym adresem e-mail nie należą do konta i nie są
@@ -519,7 +537,7 @@ których nie wskazuje już żaden wiersz `return_case_attachments`.
   korekta jest obowiązkowa: rozliczenie pokazuje *Wystaw fakturę korygującą* jako zaznaczone i
   wyłączone, z podpowiedzią wyjaśniającą dlaczego. Rozliczenie po niej opisuje sekcja *Faktura
   korygująca po fakturze VAT* niżej. Pozycja korekty podaje zwrot i dzień kalendarzowy
-  jego rozliczenia w strefie czasowej sklepu (`returns.time_zone`). To, co zatrzymano — efektywna
+  jego rozliczenia w strefie czasowej sklepu. To, co zatrzymano — efektywna
   kwota domyślna pomniejszona o kwotę zatwierdzoną — jest opłatą albo odszkodowaniem, zależnie od
   tego, jak operator określi je na pozycji (zob. *Opłata albo odszkodowanie potrącone na pozycji
   zwrotu*). Gdy pozycja wróciła w całości przed
@@ -539,7 +557,7 @@ których nie wskazuje już żaden wiersz `return_case_attachments`.
   uznaje zatwierdzoną kwotę według stawki VAT pozycji jako obniżkę ceny: ilość 0, bez części rabatu
   zamówienia i bez wpływu na ilość, od której liczony jest późniejszy zwrot tej pozycji. Reklamacja
   rozwiązana wymianą albo naprawą nie powoduje korekty. Pozycja korekty wskazuje sprawę i dzień
-  kalendarzowy rozliczenia reklamacji w strefie czasowej sklepu (`returns.time_zone`). Reklamacja rozliczona zwrotem pieniędzy albo środkami na koncie przed
+  kalendarzowy rozliczenia reklamacji w strefie czasowej sklepu. Reklamacja rozliczona zwrotem pieniędzy albo środkami na koncie przed
   wystawieniem faktury, niezależnie od tego, czy pieniądze zostały już wypłacone, dostaje taką samą
   korektę, wystawianą zaraz po pierwszej fakturze VAT zamówienia, która nalicza towary w pełnej
   wartości; do tego czasu sprawa pokazuje, że faktura korygująca czeka na fakturę. Dla takiej
@@ -680,7 +698,7 @@ dokumentować sprzedaży, do której nie doszło. Od 0.117.0 (zgłoszenie #2787)
   dlaczego, i odrzuca prośbę o jej wyłączenie, jak każde rozliczenie po fakturze VAT wystawionej
   przez platformę (zob. *Faktura korygująca po fakturze VAT*). Pozycja korekty
   wskazuje odmowę: *Odmowa przyjęcia przesyłki (zwrot RMA-… z dnia 2026-12-12): produkt*, gdzie datą
-  jest dzień rozliczenia sprawy w `returns.time_zone`.
+  jest dzień rozliczenia sprawy w strefie czasowej sklepu.
 
 ## Opłata albo odszkodowanie potrącone na pozycji zwrotu {#fee-or-damages}
 
@@ -737,8 +755,14 @@ Czego wymagają ekran i API:
   Nota nigdy nie jest wystawiana dwa razy dla jednej sprawy.
 - **Na sprawie.** Każda rozliczona pozycja, która zatrzymała kwotę, pokazuje ją z rodzajem i
   powodem, a sprawa pokazuje swoją notę księgową z numerem; posiadacze `invoices:read` pobierają ją
-  stamtąd. Odczyt administracyjny zawiera `items[].deduction` i `debitNote`; odczyt sprawy w
-  storefroncie nie zawiera żadnego z nich.
+  stamtąd. Odczyt administracyjny zawiera `items[].deduction` i `debitNote`.
+- **Co widzi kupujący** (zgłoszenie #3284). Strona sprawy w sklepie podaje, jak ją rozstrzygnięto:
+  zwrot pieniędzy albo kredyt, wymiana, naprawa albo zakończenie poza sklepem; strona śledzenia
+  gościa podaje to samo. Każda pozycja, na której coś potrącono, pokazuje kwotę, jej rodzaj i
+  **powód wpisany przez operatora**, także w sprawach rozliczonych wcześniej. O nieodebranej
+  przesyłce strona mówi tylko tyle, że nie została odebrana: wpisany powód zostaje w sklepie. Strona
+  podaje numer noty księgowej, a kupującemu, który może zobaczyć zamówienie, daje linki do noty i do
+  faktury korygującej. Wewnętrzna notatka rozliczenia nigdy nie trafia na strony sklepu.
 
 Odszkodowanie nie jest zapłatą na poczet dokumentów VAT zamówienia: kupujący je zapłacił i nie
 dostał go z powrotem, ale faktura korygująca uznaje towar w całości, a odszkodowanie rozlicza nota
@@ -835,6 +859,55 @@ czy wystawiana jest faktura korygująca, oraz dzień. Zamknięcie sprawy usuwa t
   sprawę bez pytania bramki. Zwrot na tę samą kwotę wykonany w tym czasie w panelu operatora wygląda tak
   samo, więc zwroty wykonane tam odnotowuj w ich sprawach. Strona ostrzega też, gdy inny zwrot tej
   płatności odnotowano jako wykonany ręcznie (`otherStatedMade`): zgłoszone kwoty nic wtedy nie mówią o tym.
+- **Gdy sprawa się zakończyła, a jej zwrot nadal jest niepotwierdzony** (zgłoszenie #3419).
+  Wcześniejsza wersja pozwalała rozliczyć sprawę inaczej albo ją odrzucić, choć nic nie potwierdzało jej
+  zwrotu. Ta kwota zajmuje płatność (zob. *Zwroty przez bramkę płatności* w *Płatnościach*), a karta na
+  stronie sprawy pyta, co się stało. Operator z uprawnieniem `returns:write` oświadcza to, zawsze z powodem:
+  - **Zwrotu nie wykonano**: kwota jest znów dostępna dla innych zwrotów. Gdy operator płatności zgłasza
+    zwrot, którego nic nie tłumaczy, formularz pokazuje obie kwoty i prosi o potwierdzenie, że to inny
+    zwrot. Potwierdzenie dotyczy pokazanej kwoty: gdy operator płatności zgłosi w międzyczasie inną, nic nie
+    zostaje zapisane, a formularz pyta ponownie (`partly_reported`).
+  - **Zwrot wykonano**, z numerem u operatora płatności i datą nie wcześniejszą niż prośba o zwrot: zwrot
+    nadal się liczy. Strona już na stałe ostrzega, że klient dostał pieniądze ponad to, jak zakończyła się
+    sprawa. Nic nie jest cofane: pieniądze odzyskaj poza platformą.
+
+  Żadne z nich nie zmienia sprawy, nie wystawia dokumentu ani nie wysyła e-maila. Oświadczenie składa się
+  **raz**: drugie jest odrzucane z informacją, kto i kiedy złożył pierwsze, a błędnego nie da się poprawić w
+  platformie. Powód i numer widzą tylko administratorzy; dziennik audytu zapisuje, kto to zrobił, jako
+  `payment.refund_stated_not_made` albo `payment.refund_stated_made`. Powód
+  jest usuwany razem z danymi klienta (zob. *Usuwanie danych osobowych*); wynik, osoba, data i numer zostają. Karta
+  zostaje w sprawie i pokazuje złożone oświadczenie; nie widać jej, gdy moduł `payments` jest wyłączony.
+  Zwrot, którego bramka na pewno odmówiła, niczego nie zajmuje i nie pokazuje karty. API to
+  `GET` i `POST /api/v1/admin/returns/:id/refund-statement`.
+- **Zwrot zgłoszony przy innej płatności.** Gdy zamówienie ma inną opłaconą płatność, przy której operator
+  płatności zgłosił zwrot, którego nie tłumaczy żaden potwierdzony zwrot, strona podaje jego kwotę
+  (`reportedOnOtherPayments`). Nigdy nie jest liczony jako ten.
+- **Gdy faktury korygującej nie da się już wystawić** (zgłoszenie #3412), na przykład dlatego, że
+  fakturę skorygował w międzyczasie inny dokument, *Dokończ rozliczenie* jest za każdym razem
+  odrzucane z tego powodu. Strona oferuje wtedy także *Dokończ bez faktury korygującej*
+  (`withoutCorrectiveInvoice`; odczyt rozliczenia podaje `correctionRefused`). Akcja powtarza decyzję,
+  nie wysyła pieniędzy, wystawia notę z tej decyzji i zamyka sprawę, która nie wstrzymuje już ani
+  innych zwrotów zamówienia, ani jego pierwszej faktury VAT.
+  - Pieniądze muszą być już wypłacone: według zapisu platformy, według oświadczenia operatora, że
+    niepotwierdzony zwrot przez bramkę wykonano (`refundMade`), albo, gdy platforma nie ma zapisu, że
+    zwrot wypłacono, według oświadczenia, że wypłacono go ręcznie (`refundPaidByHand`). Moduł
+    `payments` zapisuje go wtedy jako wykonany, więc zwrot czekający na ręczną wypłatę nie zostanie
+    wypłacony drugi raz. Odrzucone żądanie niczego nie oświadcza.
+  - Operator może podać numer i datę **dokumentu, który zastępuje korektę**. Strona sprawy go pokazuje,
+    dziennik audytu go odnotowuje, a dla sprawy nic więcej nie jest wystawiane (`replaced`). Kupujący
+    go nie widzi.
+  - Bez takiego dokumentu korekta pozostaje do wystawienia (`failed`). Strona sprawy to mówi i oferuje
+    *Wystaw fakturę korygującą* oraz *Wpisz dokument zastępczy*, oba z uprawnieniem potrzebnym do
+    rozliczenia. Do tego czasu sprawa ma na liście zwrotów oznaczenie *Korekta do wystawienia*. Filtr
+    listy **Faktura korygująca** (`correction=to_issue`) oraz *Faktury korygujące do wystawienia* w
+    palecie poleceń pokazują wszystkie takie sprawy, od najstarszej, także te, których korekty odmówiono
+    po pierwszej fakturze VAT zamówienia, oraz te rozliczone, zanim powstała ta lista.
+  - Wpis w dzienniku audytu podaje kod, z jakim odmówiono korekty (`correctionRefusedWith`).
+  - Sprawa pozostawiona przez wcześniejszą wersję nie ma decyzji, więc początkowo tej akcji tam nie ma.
+    Rozlicz ją ponownie w formularzu: jeśli platforma ma zapis o jej zwrocie pieniędzy lub kredycie,
+    decyzja zostanie zapisana mimo odmowy korekty, pieniądze nie zostaną wysłane, a akcja się pojawi.
+    Zwrot wypłacony ręcznie, o którym platforma nie ma zapisu, liczy się jako nierozpoczęty: taką sprawę
+    rozlicza się jak nową.
 - **Kiedy decyzja jest usuwana.** Jeśli pieniądze na pewno nie zostały wysłane — bramka na pewno odrzuciła zwrot
   albo moduł `payments` odrzucił go przed zapytaniem bramki — decyzja jest usuwana i sprawę rozlicza
   się od nowa. Dotyczy to także ponowionej próby, gdy moduł `payments` albo `credit_limits`
@@ -877,6 +950,9 @@ zmienił. Kod statusu trafia do `details.statusCode`, bo `details.code` jest mie
 | `RETURN_ORDER_NOT_ELIGIBLE` | `422` | `POST /api/v1/returns` — zamówienie nie jest jeszcze zrealizowane | `orderId` |
 | `RETURN_WITHDRAWAL_UNAVAILABLE` | `422` | `POST /api/v1/orders/:orderId/withdrawal` — od umowy dotyczącej tego zamówienia nie można odstąpić | `reason`: `not_consumer`, `period_ended`, `order_cancelled` albo `nothing_to_withdraw` |
 | `RETURN_WITHDRAWAL_CANCELLED` | `409` | ta sama ścieżka oraz `POST /api/v1/returns` — klucz zgłoszenia należy do odstąpienia, które potem anulowano; trzeba potwierdzić ponownie z nowym kluczem | `returnCaseId` |
+| `RETURN_WITHDRAWAL_SUBMISSION_ID_USED` | `422` | `POST /api/v1/orders/:orderId/withdrawal` — `submissionId` użyto już dla innej treści, innego zamówienia albo innej sprawy | — |
+| `RETURN_WITHDRAWAL_CUSTOMER_ONLY` | `403` | ta sama ścieżka oraz `POST /api/v1/returns/:id/cancel` dla odstąpienia — wysłane z sesji wsparcia | — |
+| `RETURN_WITHDRAWAL_RATE_LIMITED` | `429` | pierwsza z tych ścieżek — więcej niż 10 potwierdzeń z jednego konta w ciągu godziny | `minutes` |
 | `RETURN_QUANTITY_EXCEEDS_RETURNABLE` | `422` | `POST /api/v1/returns` — pozycja żąda więcej, niż można jeszcze zwrócić | `orderItemId`, `requested`, `remaining` |
 | `RETURN_REASON_INACTIVE` | `422` | `POST /api/v1/returns` — powód został wyłączony (sprawa do zamówienia lub reklamacja bez zamówienia) | `reasonId` |
 | `RETURN_COMMENTS_CLOSED` | `409` | komentarz do sprawy w statusie końcowym | `returnCaseId`, `statusCode` |
@@ -887,8 +963,9 @@ zmienił. Kod statusu trafia do `details.statusCode`, bo `details.code` jest mie
 | `RETURN_SETTLEMENT_UNFINISHED` | `409` | rozliczenie innej sprawy zamówienia albo zmiana sprawy lub przepływu, którego potrzebuje, gdy rozliczenie jest otwarte | `reference`, `returnCaseId` |
 | `RETURN_SETTLEMENT_DECISION_UNREADABLE` | `409` | trasa rozliczenia — zapisanej decyzji nie da się odczytać | `reference`, `returnCaseId` |
 | `RETURN_EARLIER_ATTEMPT_UNKNOWN` | `409` | trasa rozliczenia — sprawa zgłoszona przed aktualizacją może kryć wcześniejszą próbę, a moduł, który by to wiedział, jest wyłączony; wyślij `nothingDoneEarlier: true`, aby oświadczyć, że niczego nie zrobiono | `code` (`payments`, `credit_limits` albo `invoices`, pierwszy z nich), `modules`, `reference`, `returnCaseId` |
+| `RETURN_CORRECTION_WAIVER_REFUSED` | `409` | trasa rozliczenia z `withoutCorrectiveInvoice` oraz trasa dokumentu zastępczego — sprawy nie można zostawić bez faktury korygującej | `code` (`not_started`, `correction_possible`, `money_not_moved`, `future_date`, `not_to_issue`), `returnCaseId` |
 | `RETURN_PAYOUT_MISMATCH` | `422` | trasa rozliczenia — `payoutAmount`, czyli kwota, jakiej wypłaty żądanie oczekuje, nie jest kwotą do wypłaty; reszta obniża dług na limicie kredytowym | `requested`, `payable`, `lowered`, `currency` |
-| `RETURN_REFUND_STATEMENT_REFUSED` | `409` | trasa rozliczenia — oświadczenie o zwrocie pieniędzy w tej sprawie (`refundMade`, `refundNotMade`) nie zgadza się z tym, co wiadomo | `code` (`partly_reported`, `corrected`, `invoices_off`, `none_unconfirmed` albo `future_date`), `returnCaseId`, a przy `partly_reported` także `amount`, `reported`, `currency` |
+| `RETURN_REFUND_STATEMENT_REFUSED` | `409` | trasa rozliczenia (`refundMade`, `refundNotMade`) i `POST …/refund-statement` — oświadczenie o zwrocie pieniędzy w tej sprawie nie zgadza się z tym, co wiadomo | `code` (`partly_reported`, `corrected`, `invoices_off`, `none_unconfirmed`, `future_date`, `case_open`, `before_request` albo `already_stated`), `returnCaseId`, przy `partly_reported` także `amount`, `reported`, `currency`, a przy `already_stated` `statedBy` i `statedOn` |
 | `RETURN_REFUND_EXCEEDS_PAID` | `422` | ta sama trasa — zwrot wyższy niż dopuszczalny, dla pozycji albo, z `code` `delivery` / `surcharge`, dla opłaty | `returnCaseItemId` (pozycja), `requested`, `maximum`, `currency` |
 | `RETURN_REFUND_GATEWAY_FAILED` | `502` | ta sama trasa — bramka płatności odrzuciła zwrot; nic nie zostaje rozliczone. Z `code` `unconfirmed` nic nie potwierdza, że pieniądze nie ruszyły, i rozliczenie pozostaje otwarte | `code`, `settlementState`, `failureReason` (słowa bramki), `providerDetails` |
 | `RETURN_STATUS_CODE_TAKEN` | `409` | `POST /api/v1/admin/returns/statuses` — inny status ma już ten kod | `statusCode` |
@@ -921,10 +998,11 @@ zrealizowanie zamówienia przez operatora jest najbliższym dostępnym faktem; s
 operatorów, by realizowali zamówienie, gdy towar został doręczony. Moduł nie odczytuje do tego
 modułu Shipments, więc jego wyłączenie nie zmienia żadnego z terminów.
 
-- **Dni kalendarzowe w `returns.time_zone`.** Termin *n* dni kończy się z końcem *n*-tego dnia
-  kalendarzowego po dniu realizacji, w strefie wskazanej przez ustawienie (nazwa IANA, domyślnie
-  `Europe/Warsaw`, ustawiana także dla kanału sprzedaży; strefa nieznana środowisku jest
-  odrzucana). Samego dnia realizacji się nie wlicza.
+- **Dni kalendarzowe w strefie czasowej kanału sprzedaży.** Termin *n* dni kończy się z końcem
+  *n*-tego dnia kalendarzowego po dniu realizacji, w strefie ustawionej na stronie kanału
+  (`sales_channels.time_zone`, domyślnie `Europe/Warsaw`). Ustawienie `returns.time_zone` jest
+  domyślnie puste; wpisana w nim strefa (nazwa IANA, ustawiana także dla kanału sprzedaży; strefa
+  nieznana środowisku jest odrzucana) ma pierwszeństwo. Samego dnia realizacji się nie wlicza.
 - **Weekendy.** Ostatni dzień przypadający w sobotę lub niedzielę przesuwa się na najbliższy
   poniedziałek. Święta nie są uwzględniane: nie ma kalendarza świąt.
 - **Termin ustawowy** wynosi 14 dni bez względu na `returns.free_return_days` — kanał ustawiony na
@@ -994,6 +1072,7 @@ odróżnia taką sprawę od każdego innego zwrotu i rozlicza ją zgodnie z tym.
   odczytu, bez akcji. Czas wyrażenia zgody jest pokazywany w strefie czasowej przeglądarki operatora,
   podanej obok. Sprawa, która nie jest odstąpieniem
   konsumenta, odpowiada `422` (`details.code: 'not_consumer_withdrawal'`).
+
 ### Funkcja odstąpienia od umowy {#the-withdrawal-function}
 
 Konsument może odstąpić od umowy samodzielnie, bez udziału operatora (dyrektywa 2011/83 art. 11a,
@@ -1001,17 +1080,25 @@ dodany dyrektywą (UE) 2023/2673). API już działa; strona sklepu, która z nie
 kolejnym wydaniu.
 
 - **Kto.** Tylko konto, które złożyło zamówienie, i tylko dla zamówienia złożonego, gdy organizacja
-  była osobista. Prawo zostaje przy nim także po przekształceniu organizacji w firmę i nie wymaga
-  żadnego uprawnienia w organizacji. Każdy inny dostaje `404`, jak dla zamówienia, które nie istnieje.
+  była osobista. Prawo zostaje przy nim także po przekształceniu organizacji w firmę i po
+  przeniesieniu konta do innej organizacji, i nie wymaga żadnego uprawnienia w organizacji. Nie zależy
+  od kanału sprzedaży, z którego przychodzi żądanie. Każdy inny dostaje `404`, jak dla zamówienia, które nie istnieje.
+- **Nie w sesji wsparcia.** Administrator zalogowany jako klient widzi stronę, ale nie może wysłać
+  oświadczenia ani go anulować: `403 RETURN_WITHDRAWAL_CUSTOMER_ONLY`. Zwrot, który zgłosi za klienta
+  zwykłym formularzem, jest zwykłym zwrotem, bez oświadczenia.
 - **Kiedy.** Od chwili złożenia zamówienia do końca opisanego wyżej terminu, także zanim zamówienie
   zostanie zakończone. `GET` podaje `available`, a gdy jest `false`, także `reason`, oraz daty,
   pozostałe pozycje i imię, nazwisko i adres e-mail, od których zaczyna formularz.
 - **Co jest zapisywane.** Potwierdzone oświadczenie: data i godzina serwera, podane przez konsumenta
   imię, nazwisko i adres e-mail, numer zamówienia oraz całe zamówienie albo pozycje i ilości.
   Oświadczenie otwiera zwykłą sprawę zwrotu, oznaczoną jako odstąpienie konsumenta. Przyczyna nie jest
-  wymagana, można ją podać.
+  wymagana, można ją podać. Gdy czegoś z całego zamówienia nie można zwrócić, oświadczenie wymienia
+  pozycje, które można, a `notIncludedLines` i e-mail mówią, co zostało pominięte.
 - **Wysłane dwa razy.** Powtórzony `submissionId` zwraca pierwsze oświadczenie z pierwszą datą i
-  godziną: jedno oświadczenie, jedna sprawa, jeden e-mail.
+  godziną: jedno oświadczenie, jedna sprawa, jeden e-mail. Ten sam identyfikator z inną treścią jest
+  odrzucany z `422 RETURN_WITHDRAWAL_SUBMISSION_ID_USED`.
+- **Najwyżej 10 potwierdzeń na godzinę** z jednego konta, licząc powtórzone. Odmowa,
+  `429 RETURN_WITHDRAWAL_RATE_LIMITED`, podaje, kiedy spróbować ponownie.
 - **Formularz zwrotu też się liczy.** Zwrot, który to samo konto zgłasza zwykłym formularzem, gdy
   mogłoby odstąpić od umowy, jest także oświadczeniem o odstąpieniu i również nie wymaga przyczyny.
   Zwrot współpracownika nadal rozlicza się jak odstąpienie konsumenta, ale nie jest oświadczeniem i
@@ -1019,7 +1106,8 @@ kolejnym wydaniu.
 - **Potwierdzenie** powtarza oświadczenie z datą, godziną i strefą czasową. Trafia na adres z
   oświadczenia, a gdy konto ma inny adres, także na niego, więc literówka w adresie nie zostawia
   konsumenta bez dowodu. Gdy nie da się go wysłać, próba jest ponawiana co godzinę, pięć razy; potem
-  administratorzy dostają powiadomienie w panelu i wysyłają je sami. **Zmieniając treść, zachowaj
+  administratorzy dostają powiadomienie w panelu i wysyłają je sami, a gdy nikt nie może go dostać,
+  ostrzeżenie trafia do dziennika serwera. **Zmieniając treść, zachowaj
   wszystko, co ona podaje**: prawo wymaga treści odstąpienia oraz daty i godziny jego otrzymania.
 - **Anulowanie.** Klient może anulować sprawę jak każdą inną. Dostaje e-mail, że umowa obowiązuje, i
   może odstąpić ponownie, dopóki trwa termin; potrzebny jest nowy `submissionId`. Oświadczenie zostaje
@@ -1027,7 +1115,8 @@ kolejnym wydaniu.
   bez zgody sklepu. Operator nadal może to zrobić, na przykład na prośbę klienta, a e-mail mówi wtedy,
   że anulował je sklep.
 - **Dane osobowe.** Usunięcie danych osobowych klienta czyści imię, nazwisko i adres e-mail w
-  oświadczeniu oraz numer rachunku do zwrotu pieniędzy. Reszta zostaje jako dowód sklepu.
+  oświadczeniu, numer rachunku do zwrotu pieniędzy, a także ten adres w dzienniku wysłanych e-maili,
+  chyba że używa go inne konto. Reszta zostaje jako dowód sklepu.
 - **Wyłączenie `returns.enabled`** usuwa tę funkcję razem z modułem. Sklep, który sprzedaje
   konsumentom przez internet, musi ją wtedy zapewnić w inny sposób.
 
@@ -1308,6 +1397,11 @@ Migracja `20261226T082347_returns_settlement_decision.ts` dodaje `return_cases.s
 `settlement_decided_at`, `null` dla każdej istniejącej sprawy, oraz `filed_before_decisions`, `true`
 dla spraw do zamówień otwartych w chwili aktualizacji (zob. *Rozliczenie rozpoczęte i niedokończone*).
 Jej wycofanie usuwa trzy kolumny: najpierw dokończ otwarte rozliczenia.
+
+Migracja `20261226T165000_returns_refund_correction_replaced.ts` dodaje
+`refunds.correction_replaced_by_number` i `correction_replaced_by_date`, `null` dla każdego istniejącego
+zwrotu pieniędzy, oraz wynik `replaced`. Jej wycofanie usuwa obie kolumny i zapisuje `not_requested`
+przy zwrotach, których korektę zastąpił dokument.
 
 Migracja `20261227T180000_returns_refund_account.ts` dodaje `return_cases.refund_account_number`,
 `refund_account_rejected` i kolumny `refund_method_consent_*`, wszystkie `null` dla istniejących spraw

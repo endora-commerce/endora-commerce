@@ -22,8 +22,10 @@ import type { AuditPort } from '@endora-commerce/platform/kernel';
 import type { LoadAssetImage } from './pdf-components/embed-logo-images.js';
 import { InvoiceNumberGenerator, createSettingsPatternResolver } from './services/invoice-number-generator.js';
 import { DebitNoteService } from './services/debit-note-service.js';
+import { renderDebitNotePdf } from './pdf-components/debit-note-pdf.js';
 import { createInvoiceLanguagesResolver } from './services/invoice-languages.js';
 import { OrderTransferDetailsService } from './services/order-transfer-details.js';
+import { markInvoiceEmailed, ProformaOnOrder } from './services/proforma-on-order.js';
 import { SellerSettingsResolver, type SettingsReader } from './services/seller-settings.js';
 import { InvoiceEmailDispatcher, type PayerNotice } from './services/invoice-email-dispatch.js';
 import { createAutoIssueReactor } from './services/auto-issue-reactor.js';
@@ -110,6 +112,8 @@ export interface InvoicesModuleOptions {
   resolveLanguage: (order: OrderRecord) => Promise<string>;
   /** Feature 167 (OR-14) — a channel's URL-language facts, for the e-mail's order-page link. */
   channelUrlFactsFor?: (salesChannelId: string | null) => Promise<ChannelUrlFacts | null>;
+  /** Issue #3513 — queues the e-mail about an issued document; `false`, or absent, when there is no queue. */
+  enqueueIssuedEmail?: (invoiceId: string) => Promise<boolean>;
   /** Feature 059 — emits `invoice.issued.v1` / `invoice.corrected.v1`. */
   eventBus?: InvoicesEventBus;
   /**
@@ -152,6 +156,8 @@ export interface InvoicesModuleHandle {
   debitNoteService: DebitNoteService;
   /** Issue #3302 — how a buyer pays by transfer; published as `orderTransferDetailsPort`. */
   transferDetails: OrderTransferDetailsService;
+  /** Issue #3448 — issues the proforma of a placed order; `index.ts` registers its outbox handler. */
+  proformaOnOrder: ProformaOnOrder;
   /**
    * The logo loader this module resolved for itself (T118c).
    *
@@ -203,19 +209,23 @@ export function invoicesModule(options: InvoicesModuleOptions): {
   // at all and every issued invoice answered `not_sent` / `no_sender` — a
   // plausible-looking outcome rather than a visible failure. The module
   // resolves all three itself now and there is nothing left to be absent.
-  const emailDispatcher = new InvoiceEmailDispatcher({
+  const emailDispatcher: InvoiceEmailDispatcher = new InvoiceEmailDispatcher({
+    recordSent: (invoiceId) => markInvoiceEmailed(options.emFactory, invoiceId),
     orderReadPort: options.orderReadPort,
     invoiceService,
     documents: options.documents,
+    renderDebitNote: async (note) =>
+      Buffer.from(await renderDebitNotePdf(note, { translate: options.translate, labels: await debitNoteService.issuedLabels(note.id) })),
     settingsService: options.settingsService,
     getSender: options.getTransactionalEmailSender,
     resolveRecipientEmail: options.resolveRecipientEmail,
     ...(options.resolvePayerNotice ? { resolvePayerNotice: options.resolvePayerNotice } : {}),
     resolveLanguage: options.resolveLanguage,
     ...(options.channelUrlFactsFor ? { channelUrlFactsFor: options.channelUrlFactsFor } : {}),
+    ...(options.enqueueIssuedEmail ? { enqueueIssued: options.enqueueIssuedEmail } : {}),
   });
   emailOnReadyHolder.dispatch = async (invoiceId) => {
-    await emailDispatcher.dispatch(invoiceId);
+    await emailDispatcher.issued(invoiceId);
   };
 
   // FR-002 — the auto-issue reactor. `backend.ts` registers it through
@@ -240,9 +250,18 @@ export function invoicesModule(options: InvoicesModuleOptions): {
     commandBus: options.commandBus,
     lineProse: { translate: options.translate },
     languages: documentLanguages,
+    email: (note, to) => emailDispatcher.debitNoteIssued(note, to),
   });
 
-  const transferDetails = new OrderTransferDetailsService(options.emFactory, sellerSettings);
+  const proformaOnOrder = new ProformaOnOrder({
+    emFactory: options.emFactory,
+    orders: options.orderReadPort,
+    invoices: invoiceService,
+    settings: options.settingsService,
+    seller: sellerSettings,
+    email: emailDispatcher,
+  });
+  const transferDetails = new OrderTransferDetailsService(options.emFactory, sellerSettings, proformaOnOrder);
 
   const handle: InvoicesModuleHandle = {
     autoIssueReactor,
@@ -252,6 +271,7 @@ export function invoicesModule(options: InvoicesModuleOptions): {
     emailDispatcher,
     debitNoteService,
     transferDetails,
+    proformaOnOrder,
     loadAssetImage: options.loadAssetImage,
     issuedLabels: (invoiceId) => invoiceService.issuedLabels(invoiceId),
   };
@@ -263,6 +283,7 @@ export function invoicesModule(options: InvoicesModuleOptions): {
       requireAdmin: options.requireAdmin,
       invoiceService,
       deferredInvoices,
+      proformaOnOrder,
       documents: options.documents,
       emailDispatcher,
       resolveAdminUserId: options.resolveAdminUserId,
@@ -279,6 +300,8 @@ export function invoicesModule(options: InvoicesModuleOptions): {
       organizationPermissions: options.organizationPermissions,
       invoiceService,
       transferDetails,
+      debitNotes: debitNoteService,
+      debitNoteProse: { translate: options.translate },
       documents: options.documents,
     });
   };

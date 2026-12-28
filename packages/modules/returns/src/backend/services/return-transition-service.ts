@@ -272,6 +272,9 @@ export class ReturnTransitionService {
         returnCaseId: rc.id,
         by: actor.kind === 'customer' ? 'customer' : 'shop',
       });
+    } else if (actor.source === 'settlement') {
+      // Issue #3284 — how the case was settled, instead of the status it entered.
+      await this.entryEffects.enqueueNotification?.({ kind: 'case_settled', returnCaseId: rc.id });
     } else if (graph.get(to)?.notifyCustomerOnEntry && actor.kind !== 'customer') {
       // FR-A31 — the status e-mail, for an entry an operator or the platform made;
       // never for the customer's own transition (D-13). Filing creates a case in the

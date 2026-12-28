@@ -691,8 +691,9 @@ export const manifest = defineModuleManifest({
    * (`appShell.nav.organizations`, `appShell.palette.sub.customerAccounts`),
    * moved into this module's own bundle.
    *
-   * **`customers:read` and not the row's any-of pair.**
-   * `ModuleActionSchema.requiredPermission` is a single string, and either code
+   * **`customers:read` and not the row's any-of pair.** When this was written
+   * `ModuleActionSchema.requiredPermission` was a single string (it takes a list
+   * since issue #3451, not adopted here yet), and either code
    * alone opens `/organizations` — the gate is
    * `requireAdminAny(['customers:read', 'customers:manage'])`, which is the
    * sufficiency `check:action-route-permissions` reads. The narrowing is real
@@ -868,7 +869,7 @@ export const manifest = defineModuleManifest({
         { key: 'inviterName', label: 'Inviter name', sampleValue: 'Anna Nowak' },
         { key: 'roleLabel', label: 'Role', sampleValue: 'Member' },
         { key: 'acceptUrl', label: 'Accept link', sampleValue: 'https://shop.example/invitations/…/accept' },
-        { key: 'expiresOn', label: 'Expiry date', sampleValue: '2026-07-15' },
+        { key: 'expiresOn', label: 'Expiry date', sampleValue: 'July 15, 2026' },
       ],
     },
     // Issue #1371 — the self-service reset (`POST /api/v1/auth/password-reset/request`)
@@ -953,7 +954,7 @@ export const manifest = defineModuleManifest({
         { key: 'registrantName', label: 'Registrant name', sampleValue: 'Jan Kowalski' },
         { key: 'registrantEmail', label: 'Registrant e-mail', sampleValue: 'jan@example.com' },
         { key: 'reviewUrl', label: 'Review link', sampleValue: 'https://shop.example/organization/members' },
-        { key: 'expiresOn', label: 'Expiry date', sampleValue: '2026-12-15' },
+        { key: 'expiresOn', label: 'Expiry date', sampleValue: 'December 15, 2026' },
       ],
     },
     {
@@ -1322,6 +1323,9 @@ export const manifest = defineModuleManifest({
           { entity: 'OrganizationTaxIdValidation', property: 'organizationId', disposition: 'kept' },
           // `specs/188-policy-points/` — why the loser was approved or held stays its own history.
           { entity: 'OrganizationModerationEvaluation', property: 'organizationId', disposition: 'kept' },
+          // Issue #1031 — the loser's past values stay its own history; what the survivor took
+          // over is a row of the survivor, which the finalize writes.
+          { entity: 'OrganizationValueChange', property: 'organizationId', disposition: 'kept' },
           // The archived loser's own pointer to its survivor (FR-051).
           { entity: 'Organization', property: 'mergedIntoOrganizationId', disposition: 'kept' },
           // `specs/191-membership-join-requests/` — an approval keeps where it placed the person.

@@ -97,6 +97,8 @@ function world(
     throw new Error(`carts queried an entity it does not own: ${String(entity)}`);
   };
   const em = {
+    // `lockCart` reads and sets the transaction's `lock_timeout`.
+    execute: async () => [],
     findOne: async (entity: unknown, where: Record<string, unknown>) => {
       if (entity === SalesChannel) return { id: CHANNEL, defaultCurrency: 'PLN' };
       return tableOf(entity).find((row) => matches(row, where)) ?? null;

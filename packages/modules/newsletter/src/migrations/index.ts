@@ -31,6 +31,9 @@ import { Migration20261211T090810NewsletterAutomationRunOpenUnique } from './202
 import { Migration20261224T145117NewsletterPendingSignup } from './20261224T145117_newsletter_pending_signup.js';
 import { Migration20261224T221500NewsletterAutomationStepIds } from './20261224T221500_newsletter_automation_step_ids.js';
 import { Migration20261227T012515NewsletterCampaignSendClaim } from './20261227T012515_newsletter_campaign_send_claim.js';
+import { Migration20261227T150000NewsletterConsentChannelAndLanguage } from './20261227T150000_newsletter_consent_channel_and_language.js';
+import { Migration20261227T210000NewsletterCampaignAudienceFilters } from './20261227T210000_newsletter_campaign_audience_filters.js';
+import { Migration20261228T051417NewsletterAutomationRunSubscriberIdx } from './20261228T051417_newsletter_automation_run_subscriber_idx.js';
 
 export const migrations = [
   Migration20260629T200954NewsletterInit,
@@ -42,6 +45,9 @@ export const migrations = [
   Migration20261224T145117NewsletterPendingSignup,
   Migration20261224T221500NewsletterAutomationStepIds,
   Migration20261227T012515NewsletterCampaignSendClaim,
+  Migration20261227T150000NewsletterConsentChannelAndLanguage,
+  Migration20261227T210000NewsletterCampaignAudienceFilters,
+  Migration20261228T051417NewsletterAutomationRunSubscriberIdx,
 ];
 
 export {
@@ -54,4 +60,7 @@ export {
   Migration20261224T145117NewsletterPendingSignup,
   Migration20261224T221500NewsletterAutomationStepIds,
   Migration20261227T012515NewsletterCampaignSendClaim,
+  Migration20261227T150000NewsletterConsentChannelAndLanguage,
+  Migration20261227T210000NewsletterCampaignAudienceFilters,
+  Migration20261228T051417NewsletterAutomationRunSubscriberIdx,
 };

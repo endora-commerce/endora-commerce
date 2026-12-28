@@ -124,7 +124,7 @@ describe('GET /api/v1/admin/admin-actions (contract)', () => {
   it('serves the Polish keywords of a keywordsKey to a Polish admin and the English ones to an English admin', async () => {
     await h.em().execute(
       `insert into "module_actions"
-         ("module_id", "action_id", "label_key", "keywords_key", "icon", "target_route", "required_permission",
+         ("module_id", "action_id", "label_key", "keywords_key", "icon", "target_route", "required_permissions",
           "keywords", "weight")
        values (?, ?, 'actions.newCredential.label', 'actions.newCredential.keywords', 'Plus', '/credentials/new',
                null, ?, 100)`,
@@ -175,7 +175,7 @@ async function seed(h: BackendServerHandle): Promise<void> {
   );
   await h.em().execute(
     `insert into "module_actions"
-       ("module_id", "action_id", "label_key", "icon", "target_route", "required_permission", "keywords", "weight")
+       ("module_id", "action_id", "label_key", "icon", "target_route", "required_permissions", "keywords", "weight")
      values (?, 'fixture-a', 'fixture_http_actions.actions.a.label', 'Plus', '/fixture/a', null, ?, 100),
             (?, 'fixture-b', 'fixture_http_actions.actions.b.label', 'Settings', '/fixture/b', null, ?, 200)`,
     [TEST_MODULE_ID, JSON.stringify(['alpha']), TEST_MODULE_ID, JSON.stringify(['beta'])],

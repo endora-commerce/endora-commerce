@@ -47,16 +47,23 @@ const HELD_BY_AN_ACTOR = { currentStatusWrittenBySystem: false };
 
 describe('stillOwedByTheBuyer — the money term (R13)', () => {
   it('admits the two states in which the buyer still owes the money themselves', () => {
-    expect(stillOwedByTheBuyer('awaiting_payment')).toBe(true);
-    expect(stillOwedByTheBuyer('failed')).toBe(true);
+    expect(stillOwedByTheBuyer('awaiting_payment', '246.00')).toBe(true);
+    expect(stillOwedByTheBuyer('failed', '246.00')).toBe(true);
   });
 
   it('is an allow-list, not a negation of paid: deferred and refunded are refused', () => {
     // `deferred` is the whole ruling for the credit-limit payment kind: it is
     // literally unpaid and a negation of `paid` would admit it.
-    expect(stillOwedByTheBuyer('deferred')).toBe(false);
-    expect(stillOwedByTheBuyer('refunded')).toBe(false);
-    expect(stillOwedByTheBuyer('paid')).toBe(false);
+    expect(stillOwedByTheBuyer('deferred', '246.00')).toBe(false);
+    expect(stillOwedByTheBuyer('refunded', '246.00')).toBe(false);
+    expect(stillOwedByTheBuyer('paid', '246.00')).toBe(false);
+  });
+
+  it('counts an order paid with nothing, and only while it is paid (#3575)', () => {
+    expect(stillOwedByTheBuyer('paid', '0.00')).toBe(true);
+    expect(stillOwedByTheBuyer('paid', '0.01')).toBe(false);
+    expect(stillOwedByTheBuyer('refunded', '0.00')).toBe(false);
+    expect(stillOwedByTheBuyer('deferred', '0.00')).toBe(false);
   });
 });
 
@@ -155,6 +162,7 @@ describe('isBuyerCancellable — both terms, and the cases that need both', () =
     expect(
       isBuyerCancellable({
         paymentStatus: 'awaiting_payment',
+        total: '246.00',
         status: 'new',
         ...BANK_TRANSFER_ON_HOLD,
         ...HELD_BY_AN_ACTOR,
@@ -166,6 +174,7 @@ describe('isBuyerCancellable — both terms, and the cases that need both', () =
     expect(
       isBuyerCancellable({
         paymentStatus: 'failed',
+        total: '246.00',
         status: 'on_hold',
         ...BANK_TRANSFER_ON_HOLD,
         ...HELD_BY_THE_INGRESS,
@@ -181,6 +190,7 @@ describe('isBuyerCancellable — both terms, and the cases that need both', () =
     expect(
       isBuyerCancellable({
         paymentStatus: 'awaiting_payment',
+        total: '246.00',
         status: 'shipment_sent',
         ...BANK_TRANSFER_ON_HOLD,
         ...HELD_BY_THE_INGRESS,
@@ -197,6 +207,7 @@ describe('isBuyerCancellable — both terms, and the cases that need both', () =
   it('refuses an operator hold that is column-for-column identical to a decline hold', () => {
     const decline = {
       paymentStatus: 'awaiting_payment',
+      total: '246.00',
       status: 'on_hold',
       ...BANK_TRANSFER_ON_HOLD,
     };
@@ -216,6 +227,7 @@ describe('isBuyerCancellable — both terms, and the cases that need both', () =
     expect(
       isBuyerCancellable({
         paymentStatus: 'deferred',
+        total: '246.00',
         status: 'new',
         ...BANK_TRANSFER_ON_HOLD,
         ...HELD_BY_AN_ACTOR,
@@ -227,6 +239,7 @@ describe('isBuyerCancellable — both terms, and the cases that need both', () =
     expect(
       isBuyerCancellable({
         paymentStatus: 'paid',
+        total: '246.00',
         status: 'new',
         ...BANK_TRANSFER_ON_HOLD,
         ...HELD_BY_AN_ACTOR,
@@ -238,6 +251,7 @@ describe('isBuyerCancellable — both terms, and the cases that need both', () =
     expect(
       isBuyerCancellable({
         paymentStatus: 'refunded',
+        total: '246.00',
         status: 'on_hold',
         ...BANK_TRANSFER_ON_HOLD,
         ...HELD_BY_THE_INGRESS,

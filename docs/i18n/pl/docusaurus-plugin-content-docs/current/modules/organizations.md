@@ -57,6 +57,7 @@ wymagają `customers:manage`, chyba że wiersz podaje inny kod.
 | `GET /api/v1/admin/organizations/:id` | administrator | Organizacja z listą członków (`updatedAt`, członkowie z `lastLoginAt` i `organizationRole`; `predefinedRoles` podaje role Administrator i Członek) |
 | `PATCH /api/v1/admin/organizations/:id` | administrator | Zmiana nazwy, `vatStatus`, `orderConfirmationEmails` lub `fulfilmentStrategy` (z `fulfilmentStrategyWarehouseOrder`) i scalenie wartości pól niestandardowych (`customFieldValues`); opcjonalne `expectedUpdatedAt` → `409 VERSION_CONFLICT`, gdy dane są nieaktualne. **`status` jest odrzucany** odpowiedzią `400 VALIDATION_ERROR` przy `status` i nic z żądania nie zostaje zapisane: status zmienia się wyłącznie przez `POST …/approve`, `…/reject`, `…/block` i `…/unblock`. Jeden wpis audytu, `organization.admin_patch`, zapisywany razem ze zmianą: kody statusu (jako kontekst; PATCH nigdy go nie zmienia), statusu VAT i strategii realizacji przed zmianą i po niej oraz nazwy zmienionych pól (`changedFields`) i pól niestandardowych (`changedCustomFields`) — nigdy nazwa, adresy e-mail do potwierdzeń zamówień ani wartość pola niestandardowego |
 | `DELETE /api/v1/admin/organizations/:id` | administrator (`customers:manage`) | Usunięcie miękkie (`204`); odrzucane z `409 ORGANIZATION_HAS_CHILDREN`, dopóki organizacja ma organizację podrzędną (zob. *Hierarchia organizacji*) |
+| `GET /api/v1/admin/organizations/:id/history` | administrator (`customers:read` lub `customers:manage`) | Historia zmian organizacji, od najnowszych (`?limit&cursor`), z wartościami (zob. *Historia zmian* niżej). `404 NOT_FOUND` poza zasięgiem przedstawiciela handlowego, tak jak dla organizacji, która nie istnieje; dla scalonej odpowiada |
 | `GET /api/v1/admin/organizations/:id/addresses` | administrator | Książka adresowa organizacji |
 | `POST /api/v1/admin/organizations/:id/addresses` · `PATCH/DELETE .../:addressId` | administrator (`customers:manage`) | Dodanie, zmiana lub usunięcie adresu (zobacz *Edycja adresów w panelu administracyjnym* w dokumentacji adresów) |
 | `POST /api/v1/admin/organizations/:id/members/invite` | administrator | Zaproszenie e-mailem (`{ email, roleId? }`, domyślnie rola Członek; z poziomu platformy) |
@@ -93,9 +94,11 @@ konsoli.
 
 `Organization`, `OrganizationInvitation`, `EmailVerificationToken`, jednowierszowa
 `OrganizationTaxIdPolicy` (tabela `organization_tax_id_policy`), w której zapisany jest zakres
-unikalności NIP instalacji, oraz `OrganizationModerationEvaluation` (tabela
+unikalności NIP instalacji, `OrganizationModerationEvaluation` (tabela
 `organization_moderation_evaluations`): jeden wiersz na każdą zastosowaną ocenę polityki moderacji,
-same kody i identyfikatory (zob. *Polityka moderacji* niżej). Organizacja firmowa zawsze ma NIP, a osobista nigdy; to, gdzie ten sam
+same kody i identyfikatory (zob. *Polityka moderacji* niżej), oraz `OrganizationValueChange` (tabela
+`organization_value_changes`): wartości przed zmianą i po niej, dla własnej historii organizacji
+(zob. *Historia zmian* niżej). Organizacja firmowa zawsze ma NIP, a osobista nigdy; to, gdzie ten sam
 NIP może się powtórzyć, rozstrzyga zakres unikalności NIP, a egzekwuje baza danych (zob. *Numery
 podatkowe* niżej).
 
@@ -555,7 +558,7 @@ To, czy nowa organizacja zostaje zatwierdzona automatycznie, jest **punktem poli
 `organizations.moderation` (`specs/188-policy-points/`; mechanizm opisuje sekcja *Punkty polityki*
 w przewodniku po jądrze). Jest oceniany po zatwierdzeniu samodzielnej rejestracji i ponownie, gdy
 odroczone (`deferred`) sprawdzenie w rejestrze organizacji czekającej na weryfikację rozstrzygnie się
-po ponowieniu przez administratora — ta druga ocena jest zapisywana i stosowana tylko wtedy, gdy
+— automatycznie albo po **Weryfikuj teraz** — ta druga ocena jest zapisywana i stosowana tylko wtedy, gdy
 bierze w niej udział co najmniej jedna dodana reguła, więc bez nich rozstrzygnięte sprawdzenie, jak
 dotąd, niczego nie zmienia. Inaczej samo ustawienie zatwierdziłoby organizację zarejestrowaną w
 trybie `manual`, gdy ustawienie zmieniło się na `auto`. Gdy dodana reguła bierze udział, ponowna
@@ -815,12 +818,42 @@ Port `VatValidator` mają dwie produkcyjne implementacje klienta HTTP:
 Wszystkie adaptery bezpiecznie obsługują awarię dostawcy: `outcome: 'deferred'`. Zapis organizacji
 nigdy nie kończy się błędem z powodu problemu zewnętrznego.
 
+#### Gdy rejestr nie odpowiada {#tax-id-retry}
+
+Sprawdzenie, które kończy się jako `deferred`, jest powtarzane automatycznie po 5 minutach,
+30 minutach, 2 godzinach i 12 godzinach, za każdym razem licząc od poprzedniej próby. *Nie
+zarejestrowano* jest odpowiedzią i nie jest powtarzane. Panel walidacji VAT na karcie **Podatki** mówi,
+kiedy będzie następna próba i która to z kolei; w historii taka próba ma pochodzenie *Automatycznie*.
+Po ostatniej próbie, a najpóźniej 72 godziny po pierwszym sprawdzeniu, panel informuje, że automatyczne
+sprawdzanie się zakończyło i ile prób wykonano: użyj **Weryfikuj teraz**. Czas, gdy moduł albo proces
+roboczy był wyłączony, wlicza się do 72 godzin.
+
+- **Polski numer nie jest sprawdzany ponownie**, gdy ustawienie
+  *Rejestracja — rejestry dla polskich NIP-ów* wskazuje samo GUS REGON: to ustawienie wyklucza Białą listę, a GUS nie podaje, czy firma płaci VAT.
+- **Próba nie jest zużywana**, gdy VIES zgłasza kraj firmy jako niedostępny albo odpowiada, że jest
+  niedostępny lub przeciążony (kolejne sprawdzenie po 30 minutach), gdy trwa przerwa techniczna Białej listy (tak samo) albo wyczerpano jej dzienny limit
+  (po północy czasu warszawskiego) oraz gdy wyczerpano własny budżet platformy dla tego rejestru (od
+  następnej godziny, a dla Białej listy od następnego dnia).
+- **Rejestry są mało obciążone:** jedno zapytanie naraz, najwyżej 20 organizacji co 5 minut i najwyżej
+  jedna trzecia budżetu wyszukiwania przy rejestracji (*Limity i pamięć podręczna*, niżej), który te
+  zapytania obejmuje. Automatyczna próba czeka na odpowiedź 10 sekund.
+- **Decyzja operatora ma pierwszeństwo.** Zatwierdzenie, odrzucenie, zablokowanie albo edycja
+  organizacji, a także poprawienie jej numeru podatkowego, kończy automatyczne próby, a odpowiedź,
+  która przyjdzie później, nie jest zapisywana. **Weryfikuj teraz** też je kończy, gdy rejestr
+  odpowie, a gdy nie odpowie, zaczyna je od nowa. Automatyczne zatwierdzenie ich nie kończy: numer
+  nadal nie jest sprawdzony.
+- **Niczego nie uzupełnia.** Automatyczna próba zapisuje wynik, nigdy nazwę firmy. Gdy organizacja
+  nadal czeka na weryfikację, po odpowiedzi polityka moderacji jest oceniana ponownie, jak wyżej.
+
+Czasy i limity są stałymi (`registry-lookup/retry-schedule.ts`), nie ustawieniami. API panelu podaje
+ten stan w polu `vatValidation.retry` organizacji.
+
 | Metoda i ścieżka | Przeznaczenie |
 | --- | --- |
 | `POST /api/v1/admin/organizations/:id/vat-validations` | Jedna próba walidacji (`providerHint`, `applyAutoFill`) |
 | `GET /api/v1/admin/organizations/:id/vat-validations` | Historia, od najnowszych |
 
-Każdy wpis historii mówi, skąd pochodzi: `origin: 'admin'` dla „Zweryfikuj teraz”, `'registration'` dla
+Każdy wpis historii mówi, skąd pochodzi: `origin: 'admin'` dla „Weryfikuj teraz”, `'registration'` dla
 danych z rejestru, które przyniosła samodzielna rejestracja (zobacz niżej). Wpis z rejestracji ma też
 `registryDetails`, `submittedValues` i `divergence`; wpis administratora ma we wszystkich trzech `null`.
 Kształt opisuje `organizationTaxIdValidationRecordSchema` w `@endora-commerce/contracts`.
@@ -895,7 +928,7 @@ albo kraj spoza UE nie powodują żadnego zapytania.
     Finansów równolegle. GUS dostarcza pełną nazwę, REGON i uporządkowany adres; Biała lista — status
     VAT, a także dane, gdy GUS nie jest skonfigurowany, nie odpowiada albo nie zna numeru.
   - `gus` — wyłącznie GUS REGON. Biała lista nie jest odpytywana, więc jej dzienny limit zostaje dla
-    „Zweryfikuj teraz”; status VAT jest pokazywany jako *niesprawdzony*. **Bez działających danych
+    „Weryfikuj teraz”; status VAT jest pokazywany jako *niesprawdzony*. **Bez działających danych
     dostępowych GUS ustawienie `gus` oznacza, że dla polskich NIP-ów nie ma wyszukiwania wcale** — każde
     polskie wyszukiwanie odpowiada „rejestr niedostępny”. Wybierz je dopiero wtedy, gdy dane dostępowe
     GUS działają.
@@ -944,8 +977,8 @@ by nadal im ufało.
   sklepowi jako pośrednikowi (`TRUSTED_PROXY_HOPS` / `TRUSTED_PROXY_ADDRESSES`); bez tego wszyscy
   kupujący sklepu renderowanego po stronie serwera dzielą jeden limit.
 - **Na rejestr, dla całej platformy:** GUS i VIES — 300 zapytań na godzinę (UTC); Biała lista — 60 na
-  dobę według czasu warszawskiego, co zostawia resztę jej dziennego limitu na adres IP (100 zapytań
-  `search`) dla „Zweryfikuj teraz”. Po wyczerpaniu limitu rejestr jest traktowany jako niedostępny;
+  dobę według czasu warszawskiego (razem z automatycznymi powtórzeniami), co zostawia resztę jej dziennego limitu na adres IP (100 zapytań
+  `search`) dla „Weryfikuj teraz”. Po wyczerpaniu limitu rejestr jest traktowany jako niedostępny;
   rejestr wyłączony ustawieniem dla Polski nie zużywa limitu wcale.
 - **Pamięć podręczna:** odpowiedzi są zapamiętywane według kraju, wyboru rejestrów dla Polski i numeru
   — znalezione na 6 godzin, nieznalezione na 30 minut, niedostępne na 60 sekund — więc powtórne
@@ -968,6 +1001,12 @@ w wielkości liter, znakach diakrytycznych, odstępach, interpunkcji albo popula
 prawnej (`sp. z o.o.`, `S.A.` …) się nie liczą. Organizacja oczekująca na weryfikację, której dane się
 różnią, pokazuje komunikat w akcjach moderacji. Pola samej organizacji zawierają to, co wpisał klient —
 pełną nazwę z rejestru można przejąć wyłącznie przez „Zweryfikuj i uzupełnij pełną nazwę”.
+
+**To, co wpisał kupujący, zostaje.** Odpowiedź uzupełnia tylko pola, których kupujący nie zmienił od
+chwili zapytania, a gdy w tym czasie zmienił się NIP lub kraj, jest pomijana bez komunikatu. Zmiana
+jednego z nich po udanym pobraniu czyści nazwę i adres uzupełnione wyłącznie przez rejestr, więc adres
+jednej firmy nigdy nie stoi obok numeru innej. Ten sam numer zapisany inaczej (spacje, myślniki, kropki,
+prefiks `PL`) nie jest zmianą.
 
 **Bez JavaScriptu.** Przycisk *Pobierz dane firmy* wysyła formularz na serwer, a strona wraca z
 uzupełnionymi polami firmy i wszystkim innym, co wpisał kupujący — poza hasłem, które nigdy nie jest
@@ -1380,6 +1419,9 @@ edycji.
 - `20261224T230137_organizations_registered_sales_channel.ts` — dodaje kolumnę
   `organizations.registered_sales_channel_id`: kanał, na którym firma się zarejestrowała. Istniejące
   firmy mają w niej `null`.
+- `20261228T055245_organizations_value_changes.ts` — tworzy `organization_value_changes`: wartości
+  przed zmianą i po niej (zob. *Historia zmian*). Żadne dane nie są migrowane: wcześniejsze zmiany
+  mają nadal tylko nazwy pól.
 
 ### Organizacje osobiste (B2C)
 
@@ -1965,7 +2007,7 @@ Nadal jest wykonywany, przed krokami, a połączony przez niego koszyk nie jest
 ## Ekran organizacji
 
 Ekran organizacji (`/organizations/:id`) to jedna karta z zakładkami. Pasek adresu zapamiętuje
-otwartą zakładkę (`?tab=members`, `commerce`, `tax`, `sales`), więc link może otworzyć ją od razu.
+otwartą zakładkę (`?tab=members`, `commerce`, `tax`, `sales`, `history`), więc link może otworzyć ją od razu.
 
 | Zakładka | Co zawiera |
 | --- | --- |
@@ -1974,6 +2016,7 @@ otwartą zakładkę (`?tab=members`, `commerce`, `tax`, `sales`), więc link mo�
 | **Handel** | Kanały sprzedaży, e-maile z potwierdzeniem zamówienia, ograniczenia, strategię realizacji, obowiązujące cenniki oraz panele dodawane przez inne moduły (tryb wyświetlania cen, domyślne ustawienia zamówień, płatników, negocjację cen) |
 | **Podatki** | Numer podatkowy i status VAT z **Zmień numer podatkowy**, **Zmień status VAT…** albo, dla organizacji osobistej, **Zamień na firmę**; dalej weryfikację VAT |
 | **Sprzedaż** | Opiekunów handlowych (z `organizations:assign-sales-rep`), a po nich panele dodawane przez inne moduły o sprzedaży tej organizacji (szanse sprzedaży CRM, projekty). Widoczna tylko wtedy, gdy jest w niej któraś z tych części |
+| **Historia** | Co zmieniono, kto i kiedy, z wartościami przed zmianą i po niej (zob. *Historia zmian* niżej) |
 
 Dla autorów modułów: panele zakładki Handel to strefa panelu administracyjnego
 `organization.detail.after`, a zakładki Sprzedaż — `organization.detail.sales`, która przekazuje
@@ -1987,7 +2030,7 @@ status organizacji, więc panel może pokazywać się tylko wtedy, gdy organizac
 dołącza przez `saveSession` do jednego przycisku Zapisz ekranu, a jego niezapisane zmiany oznaczają
 zakładkę Przegląd. Bez żadnego wkładu zakładka wygląda tak samo jak bez tej strefy.
 
-Inne moduły mogą też dodawać do tego ekranu całe karty, po **Sprzedaży**, przez strefę zakładek
+Inne moduły mogą też dodawać do tego ekranu całe karty, po **Historii**, przez strefę zakładek
 rekordu `organization.detail.tabs`, która przekazuje wkładowi `{ organizationId, saveSession }`:
 dodana karta albo od razu zapisuje własne dane, albo dołącza do jednego przycisku Zapisz ekranu.
 Ten moduł nie wymienia żadnego wkładu. Jak to zrobić, wyjaśnia przewodnik *Zakładki rekordów w panelu* w części Architektura tej dokumentacji.
@@ -1999,6 +2042,36 @@ kropkę, a czytnik ekranu słyszy przy jej nazwie „niezapisane zmiany”.
 organizacji oczekującej na weryfikację, **Zablokuj** dla aktywnej, **Odblokuj** dla zablokowanej i
 żadnego dla odrzuconej. Oczekująca organizacja, której dane w rejestrze różnią się od podanych,
 pokazuje komunikat; **Otwórz weryfikację VAT** otwiera zakładkę Podatki przy weryfikacji VAT.
+
+### Historia zmian {#change-history}
+
+Zakładka **Historia** pokazuje, co zrobiono z organizacją, od najnowszych: działanie, kto je
+wykonał i kiedy. Historia sięga 499 wpisów wstecz; jeśli są wcześniejsze, zakładka o tym mówi.
+
+Wartość przed zmianą i po niej pokazuje dla tych pól: nazwa, numer podatkowy, status VAT,
+strategia realizacji z kolejnością magazynów oraz pola własne. Dotyczy to każdego zapisu, także wykonanego przez integrację albo przez kupującego. Inne zmiany są tylko nazwane:
+
+- nazwa prawna, adres rejestrowy, grupa klientów i odbiorcy potwierdzeń zamówień — tylko nazwa pola;
+  adresów odbiorców historia w ogóle nie przechowuje;
+- pole własne typu *page builder* — tylko nazwa pola;
+- zmiana zapisana przed wersją 0.118.0 podaje nazwy zmienionych pól, bez ich wartości;
+- utworzenie organizacji nie pokazuje wartości: są na stronie, dopóki ktoś ich nie zmieni.
+
+Tekst dłuższy niż 500 znaków jest zapisywany w skróconej postaci, a lista do 50 pozycji; zakładka
+podaje wtedy *(skrócone)*. Jeśli dwie wartości różnią się dopiero dalej, pole jest tylko nazwane.
+
+Pola własne wymagają `custom_fields:read`. Bez tego uprawnienia historia nie pokazuje ani ich
+wartości, ani nazw. Wartości nigdy nie trafiają do dziennika audytu platformy, jego eksportu ani do
+webhooków: są wierszami `organization_value_changes`, które czyta tylko ta historia.
+
+Historia firmy przechowuje wartości jej pól własnych, więc nie wpisuj w nie danych osobowych.
+
+Wiersze są przechowywane tak długo jak wpisy audytu organizacji, których platforma nie usuwa.
+**Anonimizacja organizacji klienta prywatnego usuwa jej wiersze** w tej samej transakcji. Tak samo
+działa zamiana na firmę: historia podaje wtedy, że organizację zamieniono i kiedy, i nie zawiera
+niczego o osobie prywatnej. Przy scaleniu to, co przejmuje pozostająca organizacja, jest jej
+własnym wierszem; scalona zachowuje swoje wiersze, a jej zarchiwizowana strona pokazuje historię
+tylko do odczytu.
 
 ## Jeden przycisk Zapisz na ekranie organizacji
 
@@ -2236,6 +2309,8 @@ zaproszonej osoby; nigdy nazwy ani opisu roli niestandardowej.
 - **`organization.admin_patch`**, **`organization.set_custom_field_values`**,
   **`organization.convert_to_company`** — kody przed zmianą i po niej oraz
   nazwy tego, co się zmieniło.
+- Wpis, którego wartości przechowuje historia, zawiera `valueChangeId`: identyfikator ich wiersza.
+  Bez tego wiersza nic nie mówi (zob. *Historia zmian*).
 - **`organization.update`** (`organizationCommandPort.update`) — status VAT przed
   zmianą i po niej oraz nazwy pól, które się zmieniły.
 - **`organization.delete`** — status, status VAT, informacja, czy to

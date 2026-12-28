@@ -103,6 +103,7 @@ export class SettlementAttempts {
       reported: Number(record.reported),
       notMade: await notMade(),
       ...(record.otherStatedMade ? { otherStatedMade: true as const } : {}),
+      ...(record.reportedOnOtherPayments ? { reportedOnOtherPayments: record.reportedOnOtherPayments } : {}),
     };
   }
 

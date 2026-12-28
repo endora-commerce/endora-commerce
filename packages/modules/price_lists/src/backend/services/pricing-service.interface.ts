@@ -14,6 +14,7 @@ import type {
   ListingPriceOrderChunk,
   ListingPriceOrderQuery,
   ListingPriceViewerContext,
+  ProductType,
 } from '@endora-commerce/contracts';
 import type { PinnedPriceBookPublishability, PriceSource } from '@endora-commerce/contracts';
 import type { BookExplanation } from './book-resolver.js';
@@ -38,6 +39,8 @@ export interface PricedProductRef {
   id: string;
   /** JSONB `{ attributeKey: value }` — what an attribute row of a price book matches. */
   attributeValues: Record<string, unknown>;
+  /** Decides the VAT rate, for an order by gross (issue #3438). */
+  type?: ProductType;
 }
 
 /**
@@ -223,11 +226,17 @@ export interface PricingServiceContract {
    * `select` against this module's tables from another module: the port is
    * what makes an absent owner refuse instead of a feed publishing prices the
    * platform is not serving.
+   *
+   * Issue #3571 — `variantIds` asks for variants of those products too: the map then also holds, by
+   * variant id, the price the book gives each of them (a row of the variant's own, else the rows
+   * that price its product, over the variant's catalogue price). A variant the book does not price
+   * is absent, as a product is.
    */
   namedListPrices(input: {
     priceListId: string;
     currencyCode: string;
     productIds: readonly string[];
+    variantIds?: readonly string[];
     /** Feature 160 — the feed's channel (required on price books). */
     salesChannelId?: string;
   }): Promise<Map<string, string>>;

@@ -70,7 +70,7 @@ status is unchanged.
 | `PAYMENT_ALREADY_PAID` | `409` | a retry of a paid order (`code` `retry`), or `POST /api/v1/payments/receive` with `outcome: "failure"` for a paid payment (`code` `mark_failed`; nothing is downgraded) | `orderId`, `paymentId`, `status` |
 | `PAYMENT_REFUNDED` | `409` | a retry of a refunded or partially refunded payment | `orderId`, `paymentId`, `status` |
 | `PAYMENT_SETTLED_OUT_OF_BAND` | `409` | a retry of an order settled out of band (`deferred`) | `orderId`, `paymentId` |
-| `PAYMENT_REFUND_EXCEEDS_REMAINING` | `422` | a gateway refund above what the payment can still refund (see *Gateway refunds*) | `requested`, `maximum`, `currency` |
+| `PAYMENT_REFUND_EXCEEDS_REMAINING` | `422` | a gateway refund above what the payment can still refund (see *Gateway refunds*) | `requested`, `maximum`, `currency`, and `unconfirmedKeys` when it would fit without the refunds nothing confirms |
 | `PAYMENT_REFUND_AMOUNT_CHANGED` | `422` | a gateway refund whose idempotency key was already used for another amount | `requested`, `recorded`, `currency` |
 
 The buyer's retry answers `PAYMENT_NOT_DUE`, `PAYMENT_ORDER_CLOSED` or
@@ -192,6 +192,12 @@ order's paid payment is locked and the key is looked up in the refund records
   twice, and an operator who checked with the provider states what became of it.
 - **A key whose refund is confirmed as not made** is capped again like a new one.
 
+A refund nothing confirms holds its whole amount against its payment, one that an
+earlier version stored as failed included, until somebody confirms the outcome.
+When another refund would fit without such ones, its refusal lists their keys in
+`unconfirmedKeys`; the key of a return's refund is the id of the return, and the
+return page links them.
+
 A gateway module answers `failed` only when the gateway definitely refused the
 refund before any money moved, and then sets `nothingMoved: true`. For anything
 it does not know — a timeout, a lost connection, an error after the gateway
@@ -204,7 +210,17 @@ or when an operator who checked with the provider states on the return what
 became of it: that it was made, with the provider's reference and the date
 (`paymentRefundPort.stateMade`, audited as `payment.refund_stated_made`), or that
 it was not (`stateNotMade`, `payment.refund_stated_not_made`). The second is not
-taken while the provider has reported a refund that may be this one.
+taken while the provider has reported a refund that may be this one. On a return
+that has ended the operator states it once, with a reason, which is kept on the
+refund's record with who and when and never in the audit log (see *Returns*).
+`returns` has the reason cleared when the customer's data is erased
+(`eraseStatementReasons`, audited as `payment.erase_refund_statement_reason`).
+
+An operator who finishes a return without its corrective invoice can state that they paid
+the refund by hand (`paymentRefundPort.statePaidByHand`, `payment.refund_stated_paid_by_hand`).
+A gateway refund that was waiting to be paid by hand, was never recorded or was not made then
+counts as issued: nobody pays it again, and it lowers what the payment can still refund. It is
+not taken while a gateway may have made the refund.
 
 `paymentRefundRouteReadPort` answers how an order's payment can be given back, so a consumer's
 withdrawal asks for a bank account number only where the refund needs one: the way it came (a
@@ -231,6 +247,21 @@ the order has a paid one.
 `payment.received.v1`, `payment.failed.v1`, `payment.refunded.v1`. These are
 events on the in-process event bus; none of them is delivered to outbound
 webhooks.
+
+## Orders with nothing to pay {#nothing-to-pay}
+
+An order whose total is 0, for example after a discount of the whole basket, is paid at the moment
+it is placed, with every payment method:
+
+- its payment is recorded with an amount of 0 and the status `paid`;
+- the order stands at the method's `statusOnSuccess` if the order lifecycle leads there from
+  `statusOnPending`, and otherwise at `statusOnPending`;
+- the payment adapter is not called, nothing is drawn from a credit limit, and the buyer gets no
+  transfer details. The credit-limit method still needs a credit limit in the order's currency;
+- `payment.received.v1` is emitted once the order is saved, so a shipment that waits for the payment
+  is created. The payment e-mail is not sent;
+- the buyer can cancel it only while it stands at the initial order status. A method moves a paid
+  order to **paid** unless you set another `statusOnSuccess`, and from there only the shop cancels it.
 
 ## Extension points
 

@@ -68,7 +68,7 @@ An operator switches this module on and off on **/platform/modules**. The choice
 
 | Action | Opens | Permission |
 | --- | --- | --- |
-| `open-rfq-inbox` | `/quote-requests` | `rfqs:handle` |
+| `open-rfq-inbox` | `/quote-requests` | one of `rfqs:read`, `rfqs:handle` |
 
 ## Settings
 

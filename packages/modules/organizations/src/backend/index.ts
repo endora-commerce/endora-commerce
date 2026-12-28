@@ -3,6 +3,8 @@ import type { Redis } from 'ioredis';
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
+  SALES_CHANNEL_TIME_ZONE_SETTING,
+  salesChannelTimeZoneFor,
   ORGANIZATION_POLICY_POINTS,
   ORGANIZATION_WEBHOOK_EVENT_TYPES,
   LANGUAGE_FALLBACK,
@@ -120,6 +122,7 @@ import { OrganizationMergeHost } from './merge/organization-merge-host.js';
 import { OrganizationMergeService } from './merge/organization-merge-service.js';
 import { createOrganizationMergeNotifier } from './merge/organization-merge-notifier.js';
 import { adminDisplayNames, organizationNames } from './merge/organization-merge-names.js';
+import { registerOrganizationHistoryRoutes } from './routes.history.js';
 import { registerOrganizationMergeRoutes } from './routes.merge.js';
 import { probeTaxIdScope } from './services/tax-id-scope-probe.js';
 import { OrganizationInheritanceService } from './services/organization-inheritance-service.js';
@@ -189,12 +192,19 @@ import {
 } from './services/organization-role-service.js';
 import { predefinedRoleIdOn } from './services/organization-role-store.js';
 import { personalOrganizationProvisionApi } from './services/personal-organization-provision-api.js';
-import { ViesClient } from './integrations/vies-client.js';
+import { ViesClient, type ViesAvailability } from './integrations/vies-client.js';
 import { MinisterstwoFinansowClient } from './integrations/ministerstwo-finansow-client.js';
 import { GusBirClient } from './integrations/gus-bir-client.js';
-import type { GusCredential, OrganizationsRegistryClients } from './registry-lookup/company-registry-port.js';
+import {
+  parsePlSources,
+  type GusCredential,
+  type OrganizationsRegistryClients,
+  type RegistryPlSources,
+} from './registry-lookup/company-registry-port.js';
 import { MfRegistryAdapter, ViesRegistryAdapter } from './registry-lookup/registry-adapters.js';
 import { RegistryLookupStore, type RegistryLookupRedis } from './registry-lookup/registry-lookup-store.js';
+import { TaxIdRetryService } from './services/tax-id-retry-service.js';
+import { startTaxIdRetries } from './workers/tax-id-retry-worker.js';
 import { RegistryLookupService } from './registry-lookup/registry-lookup-service.js';
 import {
   ORGANIZATIONS_GUS_CREDENTIAL_TYPE,
@@ -242,6 +252,7 @@ import { OrganizationTaxIdValidation } from './entities/organization-tax-id-vali
 import { OrganizationJoinRequest } from './entities/organization-join-request.entity.js';
 import { joinRequestRoutingReads, registerJoinRequests, type JoinRequestsComposition } from './join-requests.js';
 import { OrganizationModerationEvaluation } from './entities/organization-moderation-evaluation.entity.js';
+import { OrganizationValueChange } from './entities/organization-value-change.entity.js';
 import { OrganizationTaxIdPolicy } from './entities/organization-tax-id-policy.entity.js';
 import { OrganizationWarehouseLink } from './entities/organization-warehouse-link.entity.js';
 
@@ -419,7 +430,8 @@ export interface OrganizationsCradle {
    * `undefined` for a state no composition can produce (feature 076, D-86).
    */
   readonly organizationsTaxIdClients: {
-    readonly vies: VatValidator;
+    /** Without `unavailableCountries`, every country is asked (issue #1878). */
+    readonly vies: VatValidator & Partial<ViesAvailability>;
     readonly mfPl: VatValidator;
   };
   /**
@@ -434,6 +446,7 @@ export interface OrganizationsCradle {
   /** Feature 173 — the lookup's Redis store (answer cache, tickets, budgets) and its service. */
   readonly organizationsRegistryLookupStore: RegistryLookupStore;
   readonly organizationsRegistryLookupService: RegistryLookupService;
+  readonly organizationsTaxIdRetryService: TaxIdRetryService;
   readonly organizationReadPort: OrganizationReadPort;
   readonly organizationRestrictionPort: OrganizationRestrictionService;
   readonly organizationTreeService: OrganizationTreeService;
@@ -879,6 +892,12 @@ export function registerModule(ctx: ModuleContext): void {
   const readRegistryLookupEnabled = (): Promise<boolean> =>
     readSetting<boolean>(ORGANIZATIONS_SETTING_CODES.REGISTRY_LOOKUP_ENABLED, registryLookupEnabledSchema, false);
 
+  /** Which registries answer for a Polish number; `gus_mf` on any error. */
+  const readRegistryLookupPlSources = async (): Promise<RegistryPlSources> =>
+    parsePlSources(
+      await readSetting<string>(ORGANIZATIONS_SETTING_CODES.REGISTRY_LOOKUP_PL_SOURCES, registryLookupPlSourcesSchema, 'gus_mf'),
+    );
+
   ctx.di.register({
     // Production contributes nothing and reaches the real registries.
     organizationsTaxIdClients: ctx
@@ -904,6 +923,22 @@ export function registerModule(ctx: ModuleContext): void {
       .asFunction(({ redis }: OrganizationsCradle) => new RegistryLookupStore(redis))
       .singleton(),
 
+    // Issue #1878 — repeats the lookups a registry did not answer.
+    organizationsTaxIdRetryService: ctx
+      .asFunction(
+        ({ emFactory, commandBus, eventBus, organizationsRegistryLookupStore }: OrganizationsCradle) =>
+          new TaxIdRetryService({
+            emFactory,
+            commandBus,
+            clients: () => cradle().organizationsTaxIdClients,
+            budgets: organizationsRegistryLookupStore,
+            readPlSources: readRegistryLookupPlSources,
+            events: eventBus,
+            log: ctx.log,
+          }),
+      )
+      .singleton(),
+
     organizationsRegistryLookupService: ctx
       .asFunction(
         ({ organizationsRegistryLookupStore }: OrganizationsCradle) =>
@@ -911,12 +946,7 @@ export function registerModule(ctx: ModuleContext): void {
             // Read per lookup, so a composition's contribution is what runs.
             clients: () => cradle().organizationsRegistryClients,
             store: organizationsRegistryLookupStore,
-            readPlSources: () =>
-              readSetting<string>(
-                ORGANIZATIONS_SETTING_CODES.REGISTRY_LOOKUP_PL_SOURCES,
-                registryLookupPlSourcesSchema,
-                'gus_mf',
-              ),
+            readPlSources: readRegistryLookupPlSources,
             resolveGusCredential,
             logger: delegatingLogger,
           }),
@@ -1074,6 +1104,12 @@ export function registerModule(ctx: ModuleContext): void {
             // above is used.
             readChannelStorefrontUrl: (salesChannelId) =>
               cradle().settingsReadPort.get('sales_channels.storefront_url', salesChannelId, z.string()),
+            // Issue #2991 — the zone an invitation names its last day in.
+            channelTimeZone: (salesChannelId) =>
+              salesChannelTimeZoneFor(
+                (id) => cradle().settingsReadPort.get(SALES_CHANNEL_TIME_ZONE_SETTING, id, z.string()),
+                salesChannelId,
+              ),
             // Issue #1422 — resolved per call, so the registration the
             // container holds when a request arrives is the one used.
             passwordResetRequests: {
@@ -1155,6 +1191,7 @@ export function registerModule(ctx: ModuleContext): void {
               // `specs/188-policy-points/` FR-036 — a resolved deferred lookup
               // re-evaluates the moderation policy (the subscriber below).
               events: eventBus,
+              readPlSources: readRegistryLookupPlSources,
             }),
           }),
       )
@@ -1303,6 +1340,18 @@ export function registerModule(ctx: ModuleContext): void {
         const registry = ctx.cradle<{ formRegistry?: FieldWritePermissionReader }>();
         return 'formRegistry' in registry ? registry.formRegistry : undefined;
       },
+    });
+  });
+  // Issue #1031 — the Organization's own change history: the platform's audit
+  // log for what happened, this module's value store for the values.
+  ctx.routes(async (app) => {
+    await registerOrganizationHistoryRoutes(app, {
+      emFactory: cradle().emFactory,
+      requireAdminAny: deferRequireAdminAny(() => cradle().requireAdminAny),
+      salesRepScope: lazyPort<SalesRepAssignmentPort>(ctx, 'organizationSalesRepScopePort'),
+      auditLog: cradle().auditLogService,
+      adminUsers: lazyPort<AdminUserReadPort>(ctx, 'adminUserReadPort'),
+      permissions: lazyPort<PermissionReadPort>(ctx, 'permissionService'),
     });
   });
   /**
@@ -1893,6 +1942,23 @@ export function registerModule(ctx: ModuleContext): void {
     );
   });
 
+  // Issue #1878 — the clock of the automatic tax-ID lookups, attached through `ctx.worker` so it
+  // stops with the module and only where this process consumes queues.
+  ctx.routes(async (app) => {
+    const cradle = () => ctx.cradle<OrganizationsCradle>();
+    await startTaxIdRetries({
+      processRunsWorkers: cradle().processRunsWorkers,
+      moduleQueueRedis: cradle().moduleQueueRedis,
+      retries: cradle().organizationsTaxIdRetryService,
+      isPresent: () => effectiveState.isPresent('organizations'),
+      log: ctx.log,
+      attach: (worker) => ctx.worker(worker, { logger: app.log }),
+      onClose: (close) => {
+        app.addHook('onClose', close);
+      },
+    });
+  });
+
   // `specs/191-membership-join-requests/` WP-2 — the join requests' port,
   // subscribers and expiry sweep; WP-3 — the registration-conflict policy point
   // and what registration and verification take from it. Read by the factories
@@ -1989,6 +2055,8 @@ export const entities = [
   OrganizationJoinRequest,
   // `specs/188-policy-points/` WP-B — one row per applied moderation evaluation.
   OrganizationModerationEvaluation,
+  // Issue #1031 — the values one write changed, for the Organization's own history.
+  OrganizationValueChange,
 ];
 
 /**

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { Briefcase, Building2, Receipt, ShoppingCart, Users } from 'lucide-react';
+import { Briefcase, Building2, History, Receipt, ShoppingCart, Users } from 'lucide-react';
 import {
   ORGANIZATION_FIELD_SET,
   ORGANIZATION_FORMS,
@@ -26,6 +26,7 @@ import {
   type SavePart,
 } from '@endora-commerce/admin-kit/lib';
 import { FulfilmentStrategyPanel } from '../panels/FulfilmentStrategyPanel.js';
+import { OrganizationHistory } from '../components/OrganizationHistory.js';
 import { OrganizationSalesRepsTab } from '../components/OrganizationSalesRepsTab.js';
 import { OrganizationRolesTab } from '../components/OrganizationRolesTab.js';
 import { OrganizationAddressesSection } from '../components/OrganizationAddressesSection.js';
@@ -735,6 +736,8 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
             {org.registeredAddress.country}
           </p>
         </EditorSection>
+        {/* Issue #1031 — the archived organization keeps its own history, read only. */}
+        <OrganizationHistory organizationId={org.id} isPersonal={org.isPersonal === true} chrome="card" />
       </>
     );
   }
@@ -759,6 +762,7 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
     { value: 'commerce' as const, label: own('detail.tabs.commerce'), icon: <ShoppingCart />, unsaved: commerceUnsaved ? unsavedLabel : undefined },
     { value: 'tax' as const, label: own('detail.tabs.tax'), icon: <Receipt /> },
     ...(salesTabShown ? [{ value: 'sales' as const, label: own('detail.tabs.sales'), icon: <Briefcase /> }] : []),
+    { value: 'history' as const, label: own('detail.tabs.history'), icon: <History /> },
     // The contributed run goes after the screen's last tab (RT11), each with its own label, count
     // and module, which the kit draws as `data-module` (FR-006b).
     ...contributed.tabs.map((item) => ({
@@ -1064,6 +1068,7 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
                   outcome: org.vatValidation?.outcome ?? null,
                   provider: org.vatValidation?.provider ?? null,
                   validatedAt: org.vatValidation?.validatedAt ?? null,
+                  retry: org.vatValidation?.retry ?? null,
                 }}
                 headingId={VAT_VALIDATION_HEADING_ID}
                 onHistoryLoaded={(items) =>
@@ -1084,6 +1089,14 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
               <AdminZone name="organization.detail.sales" props={{ organizationId: org.id }} chrome="section" />
             </div>
           ) : null}
+
+          {/* Issue #1031 — what was done to the organization. Mounted only while it is open: nothing
+              is read for a tab nobody looks at, and opening it reads the newest entries. */}
+          <div hidden={tab !== 'history'} data-org-tab="history">
+            {tab === 'history' ? (
+              <OrganizationHistory organizationId={org.id} isPersonal={org.isPersonal === true} reloadKey={org.updatedAt} />
+            ) : null}
+          </div>
 
           {/* A contributed tab (spec 197 RT10 item 5): its panel, in the zone's error boundary,
               mounted only while it is open; `renderPanel` answers nothing for one of the screen's

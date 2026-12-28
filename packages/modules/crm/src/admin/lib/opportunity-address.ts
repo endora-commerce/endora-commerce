@@ -28,6 +28,9 @@ const SHARED_PARAMS: readonly string[] = [
   'salesChannelId',
   'createdFrom',
   'createdTo',
+  // `specs/224-crm-stalled-opportunities/` — the *Stalled only* and *Overdue only* toggles.
+  'stalled',
+  'overdue',
 ];
 const STATE_PARAM = 'state';
 const STATUS_PARAM = 'status';

@@ -5,7 +5,7 @@ import { AuditLogEntry } from '@endora-commerce/platform/kernel';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { ADMIN_COOKIES } from '../../helpers/test-actors.js';
 import { gatewayRefundRegistryOf } from '../../helpers/package-singletons.js';
-import { AdminRole, AdminUser, Order, Organization, Refund, ReturnCase } from '../../helpers/package-entities.js';
+import { AdminRole, AdminUser, Order, Organization, Refund, ReturnCase, ReturnWithdrawalStatement } from '../../helpers/package-entities.js';
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
 import { InMemoryMailer } from '../../../../packages/modules/email/src/backend/services/mailer.js';
 import type { ReturnErasureService } from '../../../../packages/modules/returns/src/backend/services/return-erasure-service.js';
@@ -165,6 +165,34 @@ describe('905 — the account of a consumer’s refund', () => {
 
     expect((await account(rc.id, 'PUT', { accountNumber: OTHER_IBAN })).statusCode).toBe(200);
     expect((await adminDetail(rc.id)).refundAccount).toMatchObject({ accountNumberMasked: 'DE •••• 3000', accountNumberRejected: false });
+  });
+
+  it('another number or consent is another statement, and nothing of a number is kept once it is cleared', async () => {
+    const orderId = await order();
+    const submissionId = randomUUID();
+    const send = (refund?: Record<string, unknown>) =>
+      asMember(h, consumer, 'POST', `/api/v1/orders/${orderId}/withdrawal`, {
+        submissionId,
+        consumerName: 'Ewa Nowak',
+        confirmationEmail: consumer.email,
+        scope: 'whole_order',
+        confirm: true,
+        ...(refund ? { refund } : {}),
+      });
+    const first = await send({ accountNumber: TYPED });
+    expect(first.statusCode, first.body).toBe(201);
+    const { id } = dataOf<SubmitWithdrawalResult>(first).returnCase;
+    expect((await send({ accountNumber: IBAN })).statusCode, 'written another way').toBe(200);
+    for (const refund of [undefined, { accountNumber: OTHER_IBAN }, { accountNumber: TYPED, transferConsent: true }]) {
+      const res = await send(refund);
+      expect(res.statusCode, res.body).toBe(422);
+      expect((res.json() as { error: { code: string } }).error.code).toBe('RETURN_WITHDRAWAL_SUBMISSION_ID_USED');
+    }
+    const digest = async () =>
+      (await h.em().fork().findOneOrFail(ReturnWithdrawalStatement, { returnCaseId: id }, { filters: false })).submissionDigest ?? null;
+    expect(await digest()).not.toBeNull();
+    expect((await account(id, 'DELETE')).statusCode).toBe(200);
+    expect(await digest()).toBeNull();
   });
 
   it('reads the whole number under returns:write only, and records who read it', async () => {

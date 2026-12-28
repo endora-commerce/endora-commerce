@@ -15,6 +15,7 @@ import type {
   CatalogProductAvailabilityPort,
   CatalogProductReadPort,
   CatalogProductUrlKeyReadPort,
+  CreditAvailabilityReadPort,
   CreditLimitReadPort,
   CustomerAccountReadPort,
   CustomFieldCarryPort,
@@ -80,7 +81,6 @@ import { createMinOrderValueValidator } from './services/min-order-value-write-v
 import type {
   CartPlacementApplyPort,
   InventoryReservationApplyPort,
-  InvoicePlacementApplyPort,
   PaymentPlacementApplyPort,
 } from './services/order-service.js';
 import type { CreditLimitPort } from '@endora-commerce/mod-credit-limits/ports';
@@ -672,16 +672,6 @@ export function registerModule(ctx: ModuleContext): void {
               effectiveState.isPresent('returns')
                 ? lazyPort<WithdrawalFunctionReadPort>(ctx, 'withdrawalFunctionReadPort')
                 : null,
-            // The proforma placement opens (feature 080, T048). Presence is
-            // asked here for the same reason the two reads above ask it — the
-            // module is switchable and this one is not — and the consequence is
-            // the `degrades-without` sentence this module's manifest declares:
-            // with invoicing off no proforma is opened, and the order is placed
-            // exactly as before in every other respect.
-            invoicePlacementApply: () =>
-              effectiveState.isPresent('invoices')
-                ? lazyPort<InvoicePlacementApplyPort>(ctx, 'invoicePlacementApplyPort')
-                : null,
             // The request a basket was seeded from, read back at placement
             // (`specs/143-crm-sales-opportunities/`, FR-100). Presence is asked
             // for the reason the `invoices` reads above ask it, and the
@@ -723,6 +713,7 @@ export function registerModule(ctx: ModuleContext): void {
             // Feature 157 — the admin list's custom-field filters.
             customFieldListFilter: lazyPort<CustomFieldListFilterPort>(ctx, 'customFieldListFilterPort'),
             creditLimit: lazyPort<CreditLimitPort>(ctx, 'creditLimitService'),
+            creditAvailability: lazyPort<CreditAvailabilityReadPort>(ctx, 'creditAvailabilityReadPort'),
             pricingService: lazyPort<OrdersCradle['pricingService']>(ctx, 'pricingService'),
             displayModes: lazyPort<ProductDisplayModePort>(ctx, 'productDisplayModePort'),
             promotionService: lazyPort<OrdersCradle['promotionService']>(ctx, 'promotionService'),

@@ -27,7 +27,10 @@ export class ReturnWithdrawalStatement {
     | 'consumerName'
     | 'confirmationEmail'
     | 'periodEndsAt'
+    | 'notIncludedLines'
+    | 'submissionDigest'
     | 'acknowledgementSentAt'
+    | 'acknowledgementCopySentAt'
     | 'acknowledgementAttempts'
     | 'createdAt';
 
@@ -80,6 +83,20 @@ export class ReturnWithdrawalStatement {
   @Property({ type: 'json' })
   lines!: Array<{ orderItemId: string; productName: string; quantity: number }>;
 
+  /**
+   * The lines a withdrawal from the whole order did not include, because they cannot be returned;
+   * `null` = none.
+   */
+  @Property({ type: 'json', nullable: true })
+  notIncludedLines?: Array<{ orderItemId: string; productName: string; quantity: number }> | null;
+
+  /**
+   * SHA-256 of the confirmed content, so a repeated `submissionId` with other content is not
+   * answered with this statement. Cleared with the personal data it was made from.
+   */
+  @Property({ type: 'string', length: 64, nullable: true })
+  submissionDigest?: string | null;
+
   @Property({ type: 'boolean' })
   withinStatutoryPeriod!: boolean;
 
@@ -88,6 +105,10 @@ export class ReturnWithdrawalStatement {
 
   @Property({ type: 'datetime', nullable: true })
   acknowledgementSentAt?: Date | null;
+
+  /** When the copy to the account's own address went out, when that is another one. */
+  @Property({ type: 'datetime', nullable: true })
+  acknowledgementCopySentAt?: Date | null;
 
   @Property({ type: 'integer' })
   acknowledgementAttempts: number = 0;

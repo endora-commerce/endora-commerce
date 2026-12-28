@@ -46,7 +46,7 @@ describe('a stale emitted manifest is refused by a check that was never wired to
   let staleModule: string;
 
   beforeAll(() => {
-    fixture = createSplitModuleTreeFixture({ packaged: [] });
+    fixture = createSplitModuleTreeFixture();
     const packaged = packagedModuleIds();
     expect(packaged.length, 'this checkout holds no module package to make stale').toBeGreaterThan(0);
     staleModule = [...packaged].sort()[0]!;
