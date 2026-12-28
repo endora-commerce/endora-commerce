@@ -80,7 +80,7 @@ export function createQuoteRequestDocumentType(
       const summary = quoteSummary(data);
       return {
         quoteNumber: data.quote.businessId,
-        validUntil: formatQuoteDate(data.quote.expiresAt, language) || null,
+        validUntil: formatQuoteDate(data.quote.expiresAt, language, context.timeZone) || null,
         revisionNumber: data.quote.revisionNumber > 0 ? String(data.quote.revisionNumber) : null,
         status: quoteTextsOf(prepared, language).status[data.quote.status] ?? data.quote.status,
         currency: data.quote.currency,

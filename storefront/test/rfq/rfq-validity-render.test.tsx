@@ -20,12 +20,12 @@ describe('RfqValidityMeta — the separator', () => {
   it('prints its own separator inline and none in a table cell', () => {
     // The caller cannot decide this without repeating the "is there a deadline"
     // test the component already makes.
-    expect(renderToString(<RfqValidityMeta expiresAt={FUTURE} now={NOW} locale="en-US" />)).toContain(
+    expect(renderToString(<RfqValidityMeta timeZone="Europe/Warsaw" expiresAt={FUTURE} now={NOW} locale="en-US" />)).toContain(
       ' · ',
     );
     expect(
       renderToString(
-        <RfqValidityMeta expiresAt={FUTURE} now={NOW} locale="en-US" display="block" />,
+        <RfqValidityMeta timeZone="Europe/Warsaw" expiresAt={FUTURE} now={NOW} locale="en-US" display="block" />,
       ),
     ).not.toContain(' · ');
   });
@@ -34,7 +34,7 @@ describe('RfqValidityMeta — the separator', () => {
 describe('RfqValidityMeta — a deadline still ahead', () => {
   it('renders the date the buyer is held to, in English', () => {
     const html = renderToString(
-      <RfqValidityMeta expiresAt={FUTURE} now={NOW} locale="en-US" />,
+      <RfqValidityMeta timeZone="Europe/Warsaw" expiresAt={FUTURE} now={NOW} locale="en-US" />,
     );
     expect(html).toContain('Valid until');
     expect(html).toContain('2026');
@@ -47,7 +47,7 @@ describe('RfqValidityMeta — a deadline still ahead', () => {
 
   it('renders it in Polish too', () => {
     const html = renderToString(
-      <RfqValidityMeta expiresAt={FUTURE} now={NOW} locale="pl-PL" />,
+      <RfqValidityMeta timeZone="Europe/Warsaw" expiresAt={FUTURE} now={NOW} locale="pl-PL" />,
     );
     expect(html).toContain('Ważne do');
     expect(html).not.toContain('Valid until');
@@ -56,7 +56,7 @@ describe('RfqValidityMeta — a deadline still ahead', () => {
 
 describe('RfqValidityMeta — a deadline that has passed', () => {
   it('changes the sentence rather than only the colour', () => {
-    const html = renderToString(<RfqValidityMeta expiresAt={PAST} now={NOW} locale="en-US" />);
+    const html = renderToString(<RfqValidityMeta timeZone="Europe/Warsaw" expiresAt={PAST} now={NOW} locale="en-US" />);
     // WCAG 1.4.1: the state survives a monochrome render and a screen reader.
     expect(html).toContain('Validity ended');
     expect(html).not.toContain('Valid until');
@@ -68,7 +68,7 @@ describe('RfqValidityMeta — a deadline that has passed', () => {
   });
 
   it('says it in Polish with the lapsed wording, not the promise wording', () => {
-    const html = renderToString(<RfqValidityMeta expiresAt={PAST} now={NOW} locale="pl-PL" />);
+    const html = renderToString(<RfqValidityMeta timeZone="Europe/Warsaw" expiresAt={PAST} now={NOW} locale="pl-PL" />);
     expect(html).toContain('Ważność zakończona');
     expect(html).not.toContain('Ważne do');
   });
@@ -80,10 +80,10 @@ describe('RfqValidityMeta — no deadline at all', () => {
     // this buyer. A dash or an empty cell cannot be told apart from a date the
     // page failed to load.
     for (const value of [null, undefined, '']) {
-      expect(renderToString(<RfqValidityMeta expiresAt={value} now={NOW} locale="en-US" />)).toBe(
+      expect(renderToString(<RfqValidityMeta timeZone="Europe/Warsaw" expiresAt={value} now={NOW} locale="en-US" />)).toBe(
         '',
       );
-      expect(renderToString(<RfqValidityMeta expiresAt={value} now={NOW} locale="pl-PL" />)).toBe(
+      expect(renderToString(<RfqValidityMeta timeZone="Europe/Warsaw" expiresAt={value} now={NOW} locale="pl-PL" />)).toBe(
         '',
       );
     }

@@ -637,7 +637,7 @@ export function registerModule(ctx: ModuleContext): void {
   // Issue #3448 — the setting that issues proformas says when it cannot. What it asks runs when the
   // Settings screen is read, never at boot; the registry filters it by contributor, as below.
   const proformaOnOrderNotice = createProformaOnOrderNotice({
-    channelIds: () => ctx.cradle<InvoicesCradle>().invoices.handle.proformaOnOrder.channelIds(),
+    channels: (language) => ctx.cradle<InvoicesCradle>().invoices.handle.proformaOnOrder.channels(language),
     missingIn: (channelId) => ctx.cradle<InvoicesCradle>().invoices.handle.proformaOnOrder.missingIn(channelId),
   });
 

@@ -30,7 +30,8 @@ import {
 } from '@endora-commerce/admin-kit/components';
 import { EntityTargetPicker } from '../components/EntityTargetPicker.js';
 import { IssueList, RefusalItem, issueOfError, refusalMessage } from '../components/IssueList.js';
-import { createRule, deleteRule, getRule, listChannelStatus, listTargetEntityTypes, updateRule, validateRule } from '../lib/api.js';
+import { RemovalMessage } from '../components/RemovalMessage.js';
+import { createRule, deleteRule, getRule, listChannelStatus, listTargetEntityTypes, removalWarnings, updateRule, validateRule } from '../lib/api.js';
 import { fieldOfIssue, type IssueField } from '../lib/issue-fields.js';
 import { LIST_PATH, type RuleNoticeState } from '../lib/routes.js';
 import {
@@ -214,6 +215,8 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const { confirm, confirmDialog } = useConfirmDialog();
+  // From the press of Delete to its question, while what the delete would leave behind is read (T140).
+  const askingRemoval = useRef(false);
   const editing = id !== undefined;
   const notFoundEntryId = editing ? null : searchParams.get('notFoundEntryId');
   // Back to the list as the operator left it; only a path of this application is followed.
@@ -497,10 +500,13 @@ export function RuleForm({ validateDebounceMs = DEFAULT_DEBOUNCE_MS }: RuleFormP
   };
 
   const remove = async (): Promise<void> => {
-    if (!editing) return;
+    if (!editing || askingRemoval.current) return;
+    askingRemoval.current = true;
+    const left = await removalWarnings({ ids: [id], action: 'delete' });
+    askingRemoval.current = false;
     const ok = await confirm({
       title: t('form.delete.title'),
-      message: t('form.delete.confirm'),
+      message: <RemovalMessage question={t('form.delete.confirm')} warnings={left} />,
       confirmLabel: t('form.delete.action'),
       destructive: true,
       action: () => deleteRule(id),

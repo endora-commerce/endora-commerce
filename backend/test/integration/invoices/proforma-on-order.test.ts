@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EmailMailerSendInput } from '@endora-commerce/contracts';
 import { runCommandOutboxDrainTick, PostgresOutboxStore } from '@endora-commerce/platform/composition';
-import { ModuleDisabledError } from '@endora-commerce/platform/kernel';
+import { ModuleDisabledError, SalesChannel } from '@endora-commerce/platform/kernel';
 import { InMemoryMailer } from '../../../../packages/modules/email/src/backend/services/mailer.js';
 import { Invoice, Order } from '../../helpers/package-entities.js';
 import { withModuleOff } from '../../helpers/off-state.js';
@@ -255,6 +255,7 @@ describe('invoices — the proforma of a placed order, issued by the shop (#3448
   };
   it.each([
     ['the VAT number', { taxId: '', company: { ...COMPANY, bankAccount: ACCOUNT } }, ['tax_id'], 'account'],
+    ['a valid VAT number', { taxId: '1'.repeat(33), company: { ...COMPANY, bankAccount: ACCOUNT } }, ['tax_id'], 'account'],
     ['the bank account', { taxId: '1234567890', company: COMPANY }, ['bank_account'], 'sent_by_shop'],
     ['everything', { taxId: '', company: {} }, ['tax_id', 'company_data', 'bank_account'], 'sent_by_shop'],
   ])('without %s it issues none, tries no more and tells the operator', async (_name, seller, missing, kind) => {
@@ -270,12 +271,14 @@ describe('invoices — the proforma of a placed order, issued by the shop (#3448
       (await h.app.inject({ method: 'GET', url: `/api/v1/admin/orders/${id}/proforma-on-order`, cookies: ADMIN_COOKIE })).json();
     const besideSetting = async () => {
       const { groups } = (await h.app.inject({ method: 'GET', url: '/api/v1/admin/settings', cookies: ADMIN_COOKIE })).json() as {
-        groups: Array<{ settings: Array<{ code: string; notice?: { code: string } }> }>;
+        groups: Array<{ settings: Array<{ code: string; notice?: { code: string; params?: { channel: string } } }> }>;
       };
-      return groups.flatMap((g) => g.settings).find((s) => s.code === 'invoices.proforma.issue_on_order')!.notice?.code;
+      return groups.flatMap((g) => g.settings).find((s) => s.code === 'invoices.proforma.issue_on_order')!.notice;
     };
     expect(await onOrder()).toEqual({ data: { missing } });
-    expect(await besideSetting()).toBe(`${missing[0]}_missing`);
+    // The first active channel is named: every channel here shares the seller's data.
+    const [channel] = await h.em().fork().find(SalesChannel, { active: true }, { orderBy: { code: 'asc' } });
+    expect(await besideSetting()).toMatchObject({ code: `${missing[0]}_missing`, params: { channel: Object.values(channel!.name)[0] } });
     await automatic(false);
     expect(await onOrder()).toEqual({ data: null });
     expect(await besideSetting()).toBeUndefined();

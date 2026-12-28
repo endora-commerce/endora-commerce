@@ -3,7 +3,9 @@ import { z } from 'zod';
 import {
   channelUrlLanguageAliases,
   channelUrlLanguages,
+  SALES_CHANNEL_TIME_ZONE_SETTING,
   configuredStorefrontOrigin,
+  salesChannelTimeZoneFor,
   type Actor,
   type PublicSalesChannel,
   type SalesChannelAccessResponse,
@@ -53,7 +55,7 @@ export interface SalesChannelsStorefrontRoutesDeps {
   readonly accessPort: Pick<SalesChannelAccessPort, 'decide' | 'permittedChannelIds'>;
   /** Looks the permitted channels up by id, for their names. */
   readonly resolution: Pick<SalesChannelResolutionPort, 'getById'>;
-  /** Reads `sales_channels.storefront_url` per channel. */
+  /** Reads `sales_channels.storefront_url` and `sales_channels.time_zone` per channel. */
   readonly settings: Pick<SettingsReadPort, 'get'>;
 }
 
@@ -92,6 +94,10 @@ export async function registerSalesChannelsStorefrontRoutes(
       urlLanguages: channelUrlLanguages(channel),
       urlLanguageAliases: channelUrlLanguageAliases(channel),
       storefrontOrigin,
+      timeZone: await salesChannelTimeZoneFor(
+        (id) => deps.settings.get(SALES_CHANNEL_TIME_ZONE_SETTING, id, z.string()),
+        channel.id,
+      ),
     };
     return { data };
   });

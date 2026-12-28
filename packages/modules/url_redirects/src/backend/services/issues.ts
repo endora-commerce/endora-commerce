@@ -214,6 +214,18 @@ export function loopRefusal(
   };
 }
 
+/**
+ * The details of `KEEP_REMAINDER_CHAIN_LEFT` (T140): the rule left and the one its target reaches,
+ * and the rule's old address as the operator wrote it, for the sentence's `{source}` — a language
+ * rule's followed by its language, as a loop refusal writes it.
+ */
+export function chainLeftDetails(
+  chain: readonly (string | null)[],
+  left: { readonly source: string; readonly languageCode: string | null },
+): Record<string, unknown> {
+  return { ruleId: chain[0] ?? null, chain: [...chain], source: loopSourceDetails([left]).sourceList };
+}
+
 /** Throws the first refusal, when there is one. */
 export function throwFirstRefusal(refusals: readonly UrlRedirectIssue[]): void {
   const first = refusals[0];
