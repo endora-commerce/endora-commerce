@@ -34,6 +34,32 @@ based on another one:
 must expect values it does not know yet: `QuoteRequestStatus` is marked extensible, and an
 unknown value is to be treated as closed, neither open nor orderable.
 
+## The admin list: status and origin {#admin-list-status-origin}
+
+The admin list shows one status per quote, and who made the quote in an **Origin** column of its
+own. `Created from admin` says who made a quote rather than where it stands, so the list names an
+open quote by its state instead:
+
+- **Not shared** — an operator's quote the customer cannot see yet;
+- **Awaiting customer** — the customer has the next move: a shared operator's quote, or a request
+  the operator answered with a revision the customer has not accepted yet;
+- **Pending** — a customer's request waiting for the operator's answer.
+
+A closed quote shows its status. The quote's own screen keeps showing the stored status, and the
+list's status filter still offers the stored statuses, *Created from admin* included.
+
+**Origin** is *Admin* for a quote an operator created on the *Create quote request* screen, and
+*Customer* for one raised the buyer's way: the customer's own request, *Submit again*, a basket and
+a shopping list converted to a quote. **An operator's *Clone to quote* on an order and an operator's
+quick-order build read *Customer* today too**: both take the buyer's path, which records the customer
+as the quote's creator. It does not change
+as the quote moves on, so an approved or expired operator's quote is still *Admin*. The origin
+filter beside the status filter narrows the list to either; on the API it is `source=admin` or
+`source=customer`, and each row answers `source`. The **Sharing** filter is under *More filters*.
+
+Saved views store the origin filter and the column. A view saved before the column existed keeps
+the columns it was saved with; add the column to it from the column picker and save it again.
+
 ## Public surface
 
 Customer endpoints require a customer session, and the three that create a
@@ -60,7 +86,7 @@ answered an error makes one quote request, not two.
 | `POST /api/v1/quote-requests/:id/reject-revision` | customer | Reject the latest revision with optional reason. |
 | `POST /api/v1/quote-requests/:id/resubmit` | customer | Clone an old Quote Request into a new Pending one at the customer's current prices. Needs `quote_requests.create`. |
 | `POST /api/v1/quote-requests/:id/convert-to-order` | customer | Seed the customer's cart from an Approved RFQ at the agreed unit prices and return the checkout URL. Needs `carts.create`. |
-| `GET /api/v1/admin/quote-requests` | admin | One page of the list, scoped by sales-rep assignment. The server applies `assignmentScope`, `organizationId`, `status`, `q` (business id, organization or customer name, or a whole id), `sharing` (`unshared` or `shared`; absent = both), `sort` (`updatedAt` or `total`, `asc` / `desc`) and the page (`page`, `pageSize` up to 200, default 25); `pagination` carries `page`, `pageSize` and `total`. |
+| `GET /api/v1/admin/quote-requests` | admin | One page of the list, scoped by sales-rep assignment. The server applies `assignmentScope`, `organizationId`, `status`, `q` (business id, organization or customer name, or a whole id), `sharing` (`unshared` or `shared`; absent = both), `source` (`admin` or `customer`; absent = both — see *The admin list: status and origin*), `sort` (`updatedAt` or `total`, `asc` / `desc`) and the page (`page`, `pageSize` up to 200, default 25); `pagination` carries `page`, `pageSize` and `total`. |
 | `GET /api/v1/admin/quote-requests/:id` | admin | Detail with full actor identity in the event log, and per line the reference price and the customer's proposal — see *Reference price*. |
 | `GET /api/v1/admin/quote-requests/:id/history` | admin | The request's history as readable entries — see *History*. |
 | `GET /api/v1/admin/quote-requests/:id/line-catalog` | admin | The identification data of the quote's lines (product code, thumbnail, attribute cells, kind) — see *Line catalogue*. |
@@ -112,7 +138,7 @@ shared.
 The Admin UI marks an unshared quote with the **Not shared** badge on its
 screen and in the list, and its screen says under the header that only your
 team can see it and the customer is not notified until it is shared. The list's
-**Sharing** filter (`sharing=unshared` or `shared` on the API) narrows it to
+**Sharing** filter, under *More filters* (`sharing=unshared` or `shared` on the API), narrows it to
 unshared or shared quotes.
 
 ### While a quote is unshared {#while-a-quote-is-unshared}
@@ -723,8 +749,10 @@ currency, agreement }`, or `null` for a request the caller cannot see.
 Each row of the admin list also answers `statusName`, the status's name in the
 response language beside its `status` code, and other modules name a status
 through `quoteRequestReadPort.statusName(status, language)` — the same wording
-global search uses, so no module keeps a copy of it. (Global search alone shows
-the sharing state in place of *Created from admin*.)
+global search uses, so no module keeps a copy of it. (In place of *Created from
+admin*, global search shows the sharing state, and the Admin UI list the state
+described in [The admin list: status and origin](#admin-list-status-origin);
+`statusName` stays the stored status's name.)
 
 ## History
 

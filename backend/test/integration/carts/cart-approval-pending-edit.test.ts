@@ -278,17 +278,17 @@ describe('an edit to a pending cart returns it to its pre-submission state (issu
     await expectWithdrawn(4);
   });
 
-  it('an approved cart re-armed by an edit is withdrawn by the next edit', async () => {
+  it('an approved cart leaves approval with the first edit, not with the second (issue #3633)', async () => {
     await submit();
     const approve = await call(ADMIN, 'POST', `/api/v1/organization/carts/${cartId}/approve`, {});
     expect(approve.statusCode, approve.body).toBe(200);
 
     await addLine(SEED_PRODUCT_102_ID);
-    expect((await stored()).approval_status).toBe('pending');
-    expect(await pendingIds()).toContain(cartId);
+    expect((await stored()).approval_status).toBe('not_required');
+    expect(await pendingIds()).not.toContain(cartId);
 
     await addLine(SEED_PRODUCT_102_ID);
-    await expectWithdrawn(5);
+    expect((await stored()).approval_status).toBe('not_required');
   });
 
   it('submitted again, the cart is approved', async () => {

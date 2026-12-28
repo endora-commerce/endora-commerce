@@ -1544,6 +1544,8 @@ export class OrderService {
     organizationId: string;
     /** The buyer's effective group — see {@link resolveCustomerGroupId}. */
     customerGroupId: string | null;
+    /** Who the usage limits per customer are counted for: the account `finalizeUsage` counts, on a payer's terms too. */
+    customerAccountId: string;
   }): Promise<{
     /** The same totals as two-place decimal strings — what placement stores (issue #417). */
     money: ReturnType<typeof orderTotalsMoney>;
@@ -1603,6 +1605,7 @@ export class OrderService {
         deliveryTotal: Number(roundHalfUp(input.deliveryCost)),
         promotionCode: input.appliedPromotionCode ?? null,
         salesChannelId: input.salesChannelId ?? null,
+        customerAccountId: input.customerAccountId,
       };
       const application = await this.promotion.applyToCart(snapshot);
       if (application.discountTotal > 0) {
@@ -2010,6 +2013,7 @@ export class OrderService {
       salesChannelId: cart.salesChannelId ?? null,
       // FR-112 — on the payer's terms, promotions are evaluated for the payer.
       ...(await this.#promotionBuyer(ctx, org, payer)),
+      customerAccountId: ctx.customerAccountId,
     });
 
     return {
@@ -3020,12 +3024,7 @@ export class OrderService {
         // All monetary math (subtotal, per-product VAT, delivery, surcharge,
         // promotion discount) runs through one shared computation so the storefront
         // preview endpoint and order placement can never drift.
-        const {
-          money,
-          currency,
-          appliedPromotionCode,
-          appliedPromotions,
-        } = await this.computeMonetaryTotals({
+        const totalsInput: Parameters<OrderService['computeMonetaryTotals']>[0] = {
           items,
           productById,
           // FR-064 — with a payer, its VAT status and its billing address's country.
@@ -3038,7 +3037,10 @@ export class OrderService {
           salesChannelId: cart.salesChannelId ?? null,
           organizationId: promotionBuyer.organizationId,
           customerGroupId,
-        });
+          customerAccountId: ctx.customerAccountId,
+        };
+        const { money, currency, appliedPromotionCode, appliedPromotions } =
+          await this.computeMonetaryTotals(totalsInput);
         const total = Number(money.total);
         // Issue #3575 — an order with nothing to pay is settled here: no adapter is asked, no
         // credit is drawn, and it stands where a payment would have moved it.
@@ -3258,6 +3260,17 @@ export class OrderService {
               couponId: ap.couponId ?? null,
               amount: ap.amount,
             })),
+          }).catch(async (error: unknown) => {
+            // Another order took the last use. The buyer reads what the order costs without the promotion.
+            if (!(error instanceof HttpError) || error.code !== ERROR_CODES.PROMOTION_USAGE_LIMIT_REACHED) throw error;
+            const details = error.details as Record<string, unknown> | undefined;
+            if (details?.['couponCode'] !== undefined) throw error;
+            const now = await this.computeMonetaryTotals(totalsInput);
+            throw new HttpError(error.statusCode, error.code, error.message, {
+              ...details,
+              total: now.money.total,
+              currency: now.currency,
+            });
           });
         }
 

@@ -84,6 +84,8 @@ export const PRODUCT_FIELDS_WITHOUT_ADDRESS: ReadonlySet<string> = new Set([
   'minOrderQuantity',
   'returnable',
   'orderRules',
+  'downloadAssetId',
+  'downloadUrl',
   'seo',
   'seo:title',
   'seo:description',
