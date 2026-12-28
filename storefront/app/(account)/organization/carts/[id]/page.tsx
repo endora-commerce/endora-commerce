@@ -134,7 +134,9 @@ export default async function OrganizationCartPage({
         </p>
       ) : null}
 
-      <dl className="my-4 grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2 text-[13px]">
+      {/* Issue #3386 — `minmax(0,1fr)`: the value column may be narrower than a long e-mail address,
+          which then breaks inside it instead of running out of the card on a phone. */}
+      <dl className="my-4 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-2 text-[13px]">
         <dt className="text-muted">{t('account.orgCarts.col.owner')}</dt>
         <dd className="m-0">
           <OrgCartOwner name={cart.ownerDisplayName} email={cart.ownerEmail} />
