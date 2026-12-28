@@ -208,5 +208,7 @@
   "droppedLine.no_price_in_customer_list": "Brak ceny dostępnej dla Ciebie",
   "droppedLine.removed_by_conversion": "Nie udało się przenieść do koszyka",
   "droppedLine.below_minimum": "Poniżej minimalnej ilości zamówienia (minimum {minimum})",
-  "droppedLine.composite_product": "To zestaw — dodaj go ze strony produktu"
+  "droppedLine.composite_product": "To zestaw — dodaj go ze strony produktu",
+  "droppedLine.variant_required": "Ten produkt ma warianty — wybierz jeden na jego stronie",
+  "droppedLine.variant_unavailable": "Wybrany wariant nie jest już dostępny"
 }

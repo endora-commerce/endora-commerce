@@ -178,9 +178,10 @@ export const QUICK_ORDER_PREVIEW_TTL_SECONDS = 60 * 60;
  * buyer-written (`PUT /api/v1/quick-order/preview`), so the code is bounded and shaped rather than
  * free text.
  */
+export const QUICK_ORDER_PREVIEW_REFUSAL_CODE_PATTERN = /^[A-Z][A-Z0-9_]{0,63}$/;
+
 /** The longest sentence a kept `refused` verdict carries. */
 export const QUICK_ORDER_PREVIEW_MESSAGE_MAX = 300;
-export const QUICK_ORDER_PREVIEW_REFUSAL_CODE_PATTERN = /^[A-Z][A-Z0-9_]{0,63}$/;
 
 const previewNotAddedVariantsSchema = z.discriminatedUnion('reason', [
   z.object({

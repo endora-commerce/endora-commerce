@@ -13,5 +13,6 @@
   "conversionSkip.variant_unavailable": "Wariant nie jest już dostępny",
   "conversionSkip.product_not_found": "Produkt nie jest już dostępny",
   "conversionSkip.below_minimum": "Poniżej minimum ({minimum} szt.)",
-  "conversionSkip.composite_product": "To zestaw — dodaj go ze strony produktu"
+  "conversionSkip.composite_product": "To zestaw — dodaj go ze strony produktu",
+  "conversionSkip.variant_required": "Ten produkt ma warianty — wybierz jeden na jego stronie"
 }
