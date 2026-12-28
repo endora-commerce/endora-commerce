@@ -12,7 +12,7 @@ import { PROJECT_ID, en, renderProjects, summary } from './projects-fixtures';
  * `projects` contributes one panel to four zones — an Order's, a Quote
  * Request's, an Opportunity's and a Task's screen — at weight 650, behind
  * `projects:read`. It reads `GET /projects/records/:kind/:id/project` and shows
- * the Project's number, title and current Stage with a link; a 404 — the
+ * the Project's number, title and current Stage with a link; `null` — the
  * record is in no Project, or in one the reader may not see — renders
  * nothing at all. The zone renderer filters the contribution out before its
  * chunk loads while `projects` is off or the reader lacks the code.
@@ -36,7 +36,6 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
   };
 });
 
-const { ApiError } = await import('@endora-commerce/admin-kit/lib');
 const projects = await import('@endora-commerce/mod-projects/admin');
 const REGISTRY = [{ moduleId: 'projects', contributions: projects.contributions }];
 const RECORD_ID = '00000000-0000-4000-8000-0000000000c7';
@@ -103,9 +102,8 @@ describe('projects contributes the Project panel', () => {
     expect(within(panel).getByText(en('panel.deadline', { date: 'Nov 5, 2026' }))).toBeInTheDocument();
   });
 
-  it('renders nothing at all for a record in no Project, or in one the reader may not see (404)', async () => {
-    answer = () =>
-      Promise.reject(new ApiError(404, { error: { code: 'PROJECT_NOT_FOUND', message: 'Project not found.' } }));
+  it('renders nothing at all for a record in no Project, or in one the reader may not see (issue #3242)', async () => {
+    answer = () => Promise.resolve({ data: null });
     const container = renderZone(ZONES[0]);
     await waitFor(() => expect(getSpy).toHaveBeenCalled());
     await new Promise((resolve) => setTimeout(resolve, 20));
