@@ -8,7 +8,7 @@ import {
 } from '@endora-commerce/contracts';
 import type { Command } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
-import { Organization } from '../entities/organization.entity.js';
+import type { Organization } from '../entities/organization.entity.js';
 import { changedKeys } from '../services/organization-audit-state.js';
 import { organizationValues, recordOrganizationValueChange } from '../services/organization-value-store.js';
 import { lockLiveOrganization } from './set-custom-field-values.command.js';

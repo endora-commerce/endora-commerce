@@ -181,7 +181,6 @@ export { AuditLogEntry } from './audit/audit-log-entry.entity.js';
  * decides what its entries show.
  */
 export {
-  RECORD_HISTORY_REACH,
   readRecordHistory,
   withoutCustomFields,
   type RecordHistoryDeps,
