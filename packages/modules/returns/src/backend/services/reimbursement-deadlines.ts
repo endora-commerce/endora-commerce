@@ -7,7 +7,7 @@ import { ReturnCase } from '../entities/return-case.entity.js';
 import { forEachCase, OPEN_CASE, reimbursementAlertOf, type CaseSweepLog } from './reimbursement-sweep.js';
 import type { ReturnStatusGraphService } from './return-status-graph-service.js';
 import { anyRowExists, type WorkRows } from './scheduled-work-probe.js';
-import { isConsumerWithdrawal, type WithdrawalClassifierDeps } from './withdrawal-classifier.js';
+import { isConsumerWithdrawal, withdrawalBasisOf, type WithdrawalClassifierDeps } from './withdrawal-classifier.js';
 
 export const REIMBURSEMENT_DEADLINES_SCOPE_REASON = 'returns: count the refund deadline of earlier consumer withdrawals';
 export const CLASSIFY_WITHDRAWAL_ACTION = 'return_case.consumer_withdrawal.classify';
@@ -61,7 +61,7 @@ export class ReimbursementDeadlines {
         if (!rc || before.consumerWithdrawal === false || rc.reimbursementDueAt) return { result: false, skipAudit: true };
         if (before.consumerWithdrawal === null) {
           const ctx = await this.deps.orderContext.getReturnContext(rc.orderId!);
-          rc.consumerWithdrawal = ctx !== null && (await isConsumerWithdrawal(this.deps, rc.kind, ctx, rc.submittedAt));
+          rc.consumerWithdrawal = ctx !== null && isConsumerWithdrawal(rc.kind, await withdrawalBasisOf(this.deps, ctx), rc.submittedAt);
         }
         if (rc.consumerWithdrawal) {
           rc.withdrawalReceivedAt ??= rc.submittedAt;

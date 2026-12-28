@@ -20,6 +20,8 @@ export interface ReturnCustomerContext {
   readonly customerAccountId: string;
   readonly organizationId: string | null;
   readonly organizationRoleId?: string | null;
+  /** An administrator signed in as this customer: some statements are the customer's alone (issue #905). */
+  readonly supportSession?: boolean;
 }
 
 /**

@@ -91,7 +91,7 @@ export function startReturnsMaintenance(input: ReturnsClockInput & { readonly de
   return startReturnsClock(input, {
     queue: RETURNS_MAINTENANCE_QUEUE,
     everyMs: RETURNS_MAINTENANCE_EVERY_MS,
-    deps: input.deps,
+    job: input.deps,
     passes: maintenancePasses(input.deps),
   });
 }
@@ -102,7 +102,7 @@ export async function startReturnsClock(
   clock: {
     readonly queue: string;
     readonly everyMs: number;
-    readonly deps: Pick<ReturnsMaintenanceJobDeps, 'isPresent' | 'log'>;
+    readonly job: Pick<ReturnsMaintenanceJobDeps, 'isPresent' | 'log'>;
     readonly passes: readonly ReturnsMaintenancePass[];
   },
 ): Promise<boolean> {
@@ -116,7 +116,7 @@ export async function startReturnsClock(
     await queue.close();
   });
   input.attach(
-    new Worker<ReturnsMaintenanceJobData>(clock.queue, () => runReturnsPasses(clock.deps, clock.passes, new Date()), {
+    new Worker<ReturnsMaintenanceJobData>(clock.queue, () => runReturnsPasses(clock.job, clock.passes, new Date()), {
       connection: moduleQueueRedis,
       concurrency: 1,
     }),

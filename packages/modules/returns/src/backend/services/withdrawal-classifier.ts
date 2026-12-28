@@ -3,7 +3,7 @@ import type { OrderReturnContext, OrganizationDetailsPort } from '@endora-commer
 import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
 import { RETURNS_SETTING_CODES } from '../../manifest.js';
 import { classifyConsumerWithdrawal } from '../domain/consumer-withdrawal.js';
-import { withdrawalPeriod, withdrawalPeriodAnchor } from '../domain/withdrawal-period.js';
+import { withdrawalPeriod, withdrawalPeriodAnchor, type WithdrawalPeriod } from '../domain/withdrawal-period.js';
 
 /** Default free-return window when the setting cannot be resolved (manifest default). */
 const DEFAULT_FREE_RETURN_DAYS = 14;
@@ -41,25 +41,31 @@ export interface WithdrawalClassifierDeps {
   readonly resolveTimeZone: (salesChannelId: string) => Promise<string>;
 }
 
-/** Whether a case of `kind`, filed `at` against the order, is a consumer's withdrawal (issue #905, design §2). */
-export async function isConsumerWithdrawal(
-  deps: WithdrawalClassifierDeps,
-  kind: 'return' | 'complaint',
-  ctx: OrderReturnContext,
-  at: Date,
-): Promise<boolean> {
-  if (kind !== 'return' || !ctx.organizationId) return false;
-  const organization = await deps.organizationDetails.findById(ctx.organizationId);
-  // A consumer when the order was placed — also after a later conversion (FR-040).
-  if (!organizationWasConsumerAt(organization, ctx.placedAt)) return false;
-  const [freeReturnDays, timeZone] = await Promise.all([
+/** What the order says of the consumer's right to withdraw. */
+export interface WithdrawalBasis {
+  /** The Organization was a consumer when the order was placed, also after a later conversion (FR-040). */
+  readonly wasConsumer: boolean;
+  readonly period: WithdrawalPeriod;
+}
+
+export async function withdrawalBasisOf(deps: WithdrawalClassifierDeps, ctx: OrderReturnContext): Promise<WithdrawalBasis> {
+  const [organization, freeReturnDays, timeZone] = await Promise.all([
+    ctx.organizationId ? deps.organizationDetails.findById(ctx.organizationId) : Promise.resolve(null),
     deps.resolveFreeReturnDays(ctx.salesChannelId),
     deps.resolveTimeZone(ctx.salesChannelId),
   ]);
+  return {
+    wasConsumer: organizationWasConsumerAt(organization, ctx.placedAt),
+    period: withdrawalPeriod(withdrawalPeriodAnchor(ctx), { timeZone, freeReturnDays }),
+  };
+}
+
+/** Whether a case of `kind` filed at `at` is a consumer withdrawal (issue #905, design §2). */
+export function isConsumerWithdrawal(kind: 'return' | 'complaint', basis: WithdrawalBasis, at: Date): boolean {
   return classifyConsumerWithdrawal({
     kind,
-    organizationIsPersonal: true,
-    period: withdrawalPeriod(withdrawalPeriodAnchor(ctx), { timeZone, freeReturnDays }),
+    organizationIsPersonal: basis.wasConsumer,
+    period: basis.period,
     submittedAt: at,
   });
 }

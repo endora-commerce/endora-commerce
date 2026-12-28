@@ -10,20 +10,26 @@ export const PAID_STATUSES: ReadonlyArray<Payment['status']> = ['paid', 'partial
 
 export const LATEST_FIRST = { orderBy: { attemptNo: 'desc', createdAt: 'desc' } } as const;
 
+/** What an order was paid with, the latest first, and every refund recorded for it. */
+export interface OrderRefunds {
+  readonly paid: readonly Payment[];
+  readonly records: readonly PaymentRefundRecord[];
+}
+
+/** Read once for all the refunds of the order: a payment is locked while they are judged. */
+export async function readOrderRefunds(em: EntityManager, orderId: string): Promise<OrderRefunds> {
+  const paid = await em.find(Payment, { orderId, status: { $in: [...PAID_STATUSES] } }, LATEST_FIRST);
+  return { paid, records: await em.find(PaymentRefundRecord, { orderId }) };
+}
+
 /**
  * The order's refunds under other keys that count against `paid`: its own, and
  * those made while the order had no paid payment. Not those of another paid
  * payment, which are money of that one.
  */
-export async function othersAgainst(
-  em: EntityManager,
-  paid: Payment,
-  of: { orderId: string; idempotencyKey: string },
-): Promise<PaymentRefundRecord[]> {
-  const rows = await em.find(PaymentRefundRecord, { orderId: of.orderId, idempotencyKey: { $ne: of.idempotencyKey } });
-  const otherPaid = await em.find(Payment, { orderId: of.orderId, id: { $ne: paid.id }, status: { $in: [...PAID_STATUSES] } });
-  const elsewhere = new Set(otherPaid.map((p) => p.id));
-  return rows.filter((r) => !r.paymentId || !elsewhere.has(r.paymentId));
+export function othersAgainst(refunds: OrderRefunds, paid: Payment, idempotencyKey: string): PaymentRefundRecord[] {
+  const elsewhere = new Set(refunds.paid.filter((p) => p.id !== paid.id).map((p) => p.id));
+  return refunds.records.filter((r) => r.idempotencyKey !== idempotencyKey && (!r.paymentId || !elsewhere.has(r.paymentId)));
 }
 
 /** What is kept of a statement on its record; `reason` is `null` once the customer's data was erased. */
@@ -53,18 +59,16 @@ export async function readReportedOnOtherPayments(
   em: EntityManager,
   record: PaymentRefundRecord,
 ): Promise<Array<{ amount: number; currency: string }>> {
-  const paid = await em.find(Payment, { orderId: record.orderId, status: { $in: [...PAID_STATUSES] } }, LATEST_FIRST);
+  const refunds = await readOrderRefunds(em, record.orderId);
+  const { paid } = refunds;
   // As the standing reads it: a refund of no paid payment is measured against the latest one.
   const own = paid.find((p) => p.id === record.paymentId) ?? paid[0];
-  const rows = await em.find(PaymentRefundRecord, { orderId: record.orderId });
-  const views = await Promise.all(
-    rows.map(async (r) => ({
-      paymentId: r.paymentId,
-      amount: r.amount,
-      state: (await readRefundStanding(em, r)).state,
-      result: r.result ?? null,
-    })),
-  );
+  const views = refunds.records.map((r) => ({
+    paymentId: r.paymentId,
+    amount: r.amount,
+    state: refundStandingOf(r, refunds).state,
+    result: r.result ?? null,
+  }));
   return paid
     .filter((p) => p !== own)
     .map((p) => ({
@@ -100,9 +104,12 @@ export interface RefundStanding {
 
 /** What became of a recorded refund, with what the provider has reported on its payment since (issue #2903). */
 export async function readRefundStanding(em: EntityManager, record: PaymentRefundRecord): Promise<RefundStanding> {
-  const paidOnes = await em.find(Payment, { orderId: record.orderId, status: { $in: [...PAID_STATUSES] } }, LATEST_FIRST);
-  const paid = paidOnes.find((p) => p.id === record.paymentId) ?? paidOnes[0] ?? null;
-  const others = paid ? await othersAgainst(em, paid, record) : [];
+  return refundStandingOf(record, await readOrderRefunds(em, record.orderId));
+}
+
+export function refundStandingOf(record: PaymentRefundRecord, refunds: OrderRefunds): RefundStanding {
+  const paid = refunds.paid.find((p) => p.id === record.paymentId) ?? refunds.paid[0] ?? null;
+  const others = paid ? othersAgainst(refunds, paid, record.idempotencyKey) : [];
   const evidence = {
     record: {
       amount: record.amount,

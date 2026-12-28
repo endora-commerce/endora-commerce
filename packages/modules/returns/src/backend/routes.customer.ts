@@ -1,13 +1,15 @@
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyRequest, RouteShorthandOptions } from 'fastify';
 import { getResolvedChannel } from '@endora-commerce/platform/kernel';
-import { productAudienceOf } from '@endora-commerce/platform/http';
+import { HttpError, productAudienceOf } from '@endora-commerce/platform/http';
 import {
+  ERROR_CODES,
   returnFormConfigQuerySchema,
   type ReturnFormConfig,
   createReturnCaseRequestSchema,
   customerAddCommentRequestSchema,
   organizationPermissionPreHandler,
   selectReturnDeliveryMethodRequestSchema,
+  submitWithdrawalRequestSchema,
   type OrganizationPermissionGuardRequest,
   type OrganizationPermissionPort,
 } from '@endora-commerce/contracts';
@@ -87,7 +89,44 @@ function customerContextOf(
     customerAccountId,
     organizationId: actor.organizationId || null,
     organizationRoleId: actor.organizationRoleId ?? null,
+    supportSession: isSupportSession(request),
   };
+}
+
+/** Whether an administrator is signed in as the customer. */
+function isSupportSession(request: FastifyRequest): boolean {
+  const actor = (request as unknown as { actor?: { kind: string; impersonatorAdminUserId?: string | null } }).actor;
+  return actor?.kind === 'customer' && actor.impersonatorAdminUserId != null;
+}
+
+/** Confirmations of a withdrawal per account and hour: each mails an address the caller typed. */
+export const WITHDRAWAL_RATE_LIMIT_MAX = 10;
+
+/**
+ * Route options with that limit, read by `@fastify/rate-limit` from `config` and typed here as in
+ * `routes.guest.ts`. Counted after the customer guard, so a refused caller uses up nothing of the
+ * account's, and refused with the time to try again.
+ */
+function withdrawalRateLimited(accountOf: (request: FastifyRequest) => string): RouteShorthandOptions {
+  return {
+    config: {
+      rateLimit: {
+        max: WITHDRAWAL_RATE_LIMIT_MAX,
+        timeWindow: '1 hour',
+        hook: 'preHandler',
+        keyGenerator: (request: FastifyRequest): string => `returns-withdrawal:${accountOf(request)}`,
+        errorResponseBuilder: (_request: FastifyRequest, limit: { ttl: number }): Error => {
+          const minutes = Math.max(1, Math.ceil(limit.ttl / 60_000));
+          return new HttpError(
+            429,
+            ERROR_CODES.RETURN_WITHDRAWAL_RATE_LIMITED,
+            `Too many confirmations of a withdrawal from this account. Try again in ${minutes} min.`,
+            { minutes },
+          );
+        },
+      },
+    },
+  } as unknown as RouteShorthandOptions;
 }
 
 export async function registerReturnsCustomerRoutes(
@@ -127,6 +166,42 @@ export async function registerReturnsCustomerRoutes(
         customerContextOf(request, resolveCustomerAccountId),
       );
       return { data };
+    },
+  );
+
+  // Issue #905 (design §5.2, §5.3) — the consumer's withdrawal function. Only the account that
+  // placed the order reaches either; no organization permission is asked, because the right is the
+  // consumer's and outlives a conversion to a company account.
+  app.get<{ Params: { orderId: string } }>(
+    '/api/v1/orders/:orderId/withdrawal',
+    { preHandler: requireCustomer },
+    async (request) => {
+      const data = await caseService.withdrawalAvailability(
+        request.params.orderId,
+        customerContextOf(request, resolveCustomerAccountId),
+      );
+      return { data };
+    },
+  );
+
+  app.post<{ Params: { orderId: string } }>(
+    '/api/v1/orders/:orderId/withdrawal',
+    { ...withdrawalRateLimited(resolveCustomerAccountId), preHandler: requireCustomer, schema: { body: submitWithdrawalRequestSchema } },
+    async (request, reply) => {
+      const channel = getResolvedChannel(request);
+      const filed = await caseService.submitWithdrawal(
+        request.params.orderId,
+        submitWithdrawalRequestSchema.parse(request.body),
+        customerContextOf(request, resolveCustomerAccountId),
+        {
+          channel: { id: channel.id, defaultCurrency: channel.defaultCurrency },
+          language: await request.responseLanguage(),
+          audience: productAudienceOf(request),
+        },
+      );
+      // A repeated `submissionId` answers the statement already received.
+      reply.status(filed.created ? 201 : 200);
+      return { data: filed.result };
     },
   );
 
@@ -216,7 +291,12 @@ export async function registerReturnsCustomerRoutes(
     { preHandler: requireCustomer },
     async (request) => {
       const customerAccountId = resolveCustomerAccountId(request);
-      const data = await caseService.cancelByCustomer(request.params.id, customerAccountId, await request.responseLanguage());
+      const data = await caseService.cancelByCustomer(
+        request.params.id,
+        customerAccountId,
+        await request.responseLanguage(),
+        isSupportSession(request),
+      );
       return { data };
     },
   );

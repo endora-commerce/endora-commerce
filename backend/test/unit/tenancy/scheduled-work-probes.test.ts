@@ -91,6 +91,8 @@ const PROBES = [
   // Issue #905 — the refund deadlines of consumers who withdrew, and the bell about them.
   { module: 'returns', file: 'services/reimbursement-deadlines.ts', method: 'hasUncounted' },
   { module: 'returns', file: 'services/reimbursement-bell.ts', method: 'hasDue' },
+  // Issue #905 — the withdrawals whose acknowledgement has not gone out.
+  { module: 'returns', file: 'services/withdrawal-acknowledgement-service.ts', method: 'hasUnsent' },
 ] as const;
 
 const HELPER = 'services/scheduled-work-probe.ts';

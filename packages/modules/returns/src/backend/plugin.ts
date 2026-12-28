@@ -3,6 +3,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import { z } from 'zod';
 import type {
   AdminUserReadPort,
+  CustomerAccountReadPort,
   CatalogProductAvailabilityPort,
   CorrectiveInvoicePort,
   DebitNotePort,
@@ -145,6 +146,8 @@ export interface ReturnsModuleOptions {
    * (`specs/180-off-platform-complaints/` FR-A41).
    */
   adminUsers: Pick<AdminUserReadPort, 'findByIds'>;
+  /** `customer_accounts`' reader: the name and address a withdrawal statement starts with (issue #905). */
+  customers: Pick<CustomerAccountReadPort, 'findById'>;
   /** A sentence of this module's bundle in a language (the CSV export, 180 FR-A41). */
   translate: (key: string, language: string) => Promise<string>;
   /** `catalog`'s availability and texts: a no-order line's product (180 research R-17). */
@@ -269,6 +272,7 @@ export function returnsModule(
     attachments: attachmentService,
     clauses: clauseService,
     organizationDetails: options.organizationDetails,
+    customers: options.customers,
     resolveFreeReturnDays,
     isPersonalOrganization,
     resolveTimeZone,
@@ -384,13 +388,14 @@ export function returnsModule(
     salesChannelId: string,
     language: string,
     kind: 'return' | 'complaint',
-    consumerWithdrawal: boolean,
+    { consumerWithdrawal, statement }: { consumerWithdrawal: boolean; statement: boolean },
   ) => {
     const [offPlatformComplaintsEnabled, proofOfPurchaseRequired, confirmationEmailEnabled, timeZone, clauses] =
       await Promise.all([
         readFlag(RETURNS_SETTING_CODES.OFF_PLATFORM_COMPLAINTS_ENABLED, salesChannelId),
         readFlag(RETURNS_SETTING_CODES.PROOF_OF_PURCHASE_REQUIRED, salesChannelId),
-        options.emailState.isActive('return_submitted'),
+        // Issue #905 — a withdrawal is acknowledged by an e-mail nobody can switch off.
+        statement ? true : options.emailState.isActive('return_submitted'),
         resolveTimeZone(salesChannelId),
         clauseService.forForm({ salesChannelId, kind, consumerWithdrawal, language }),
       ]);
@@ -432,7 +437,8 @@ export function returnsModule(
       caseService,
       commentService,
       attachmentService,
-      complaintFormConfig: (salesChannelId, language) => formConfigFor(salesChannelId, language, 'complaint', false),
+      complaintFormConfig: (salesChannelId, language) => 
+        formConfigFor(salesChannelId, language, 'complaint', { consumerWithdrawal: false, statement: false }),
       complaintReasons: () => reasonService.listActive('complaint'),
     });
   }

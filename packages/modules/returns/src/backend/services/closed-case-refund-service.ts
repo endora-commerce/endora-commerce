@@ -86,6 +86,8 @@ export class ClosedCaseRefundService {
   /** On an open case only a started settlement is taken back; anything else is stated when the case is settled. */
   async #takeBack(rc: ClosedCase, input: ClosedCaseRefundStatementRequest): Promise<ClosedCaseRefund> {
     if (input.outcome !== 'not_made' || !hasUnfinishedSettlement(rc)) throw refundStatementRefused(rc, 'case_open');
+    // Refused as switched off (503) while `payments` is, not as a refund nothing is known of.
+    await this.deps.refundRecords.findByIdempotencyKey(rc.id);
     await this.deps.settlement.takeBackUnfinishedRefund(rc, { reason: input.reason });
     return this.#show((await this.deps.refundRecords.findByIdempotencyKey(rc.id))!, true);
   }
@@ -121,7 +123,7 @@ export class ClosedCaseRefundService {
   /** The operator said "not this refund" of the amount they saw, and of no other. */
   #refuseUnseenReport(rc: ReturnCase, record: PaymentRefundRecordView, seen: number | undefined): void {
     if (compareDecimals(record.reported, 0) <= 0 || compareDecimals(record.reported, seen ?? 0) === 0) return;
-    throw refundStatementRefused(rc, 'partly_reported', { amount: Number(record.amount), reported: Number(record.reported), notMade: 'partly_reported' });
+    throw refundStatementRefused(rc, 'partly_reported', { amount: Number(record.amount), reported: Number(record.reported) });
   }
 
   async #case(id: string): Promise<ClosedCase> {

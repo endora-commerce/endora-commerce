@@ -189,6 +189,7 @@ import { Migration20261112T124348CoreCommandOutbox } from '@endora-commerce/plat
 import { Migration20261125T082017CoreRecordMerges } from '@endora-commerce/platform/migrations';
 import { Migration20261210T155304CoreSettingsReferenceSource } from '@endora-commerce/platform/migrations';
 import { Migration20261217T194428CoreAuditCallerSource } from '@endora-commerce/platform/migrations';
+import { Migration20261228T065950CoreAuditCustomerNetworkIndex } from '@endora-commerce/platform/migrations';
 
 // ── credentials ─────────────────────────────────────────────────────────────
 import { Migration20260721T011509CredentialsInit } from '@endora-commerce/mod-credentials/migrations';
@@ -553,6 +554,7 @@ import { Migration20261226T151200ReturnsRefundCreditDebtLowered } from '@endora-
 import { Migration20261226T165000ReturnsRefundCorrectionReplaced } from '@endora-commerce/mod-returns/migrations';
 import { Migration20261227T182000ReturnsRefundPayout } from '@endora-commerce/mod-returns/migrations';
 import { Migration20261227T193000ReturnsReimbursementDeadline } from '@endora-commerce/mod-returns/migrations';
+import { Migration20261228T120000ReturnsWithdrawalStatementSends } from '@endora-commerce/mod-returns/migrations';
 
 // ── search ──────────────────────────────────────────────────────────────────
 import { Migration20260501T123145SearchPhraseRecordsInit } from '@endora-commerce/mod-search/migrations';
@@ -765,6 +767,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('core', Migration20261125T082017CoreRecordMerges),
   migration('core', Migration20261210T155304CoreSettingsReferenceSource),
   migration('core', Migration20261217T194428CoreAuditCallerSource),
+  migration('core', Migration20261228T065950CoreAuditCustomerNetworkIndex),
 
   // ── credentials ─────────────────────────────────────────────────────────────
   migration('credentials', Migration20260721T011509CredentialsInit),
@@ -1129,6 +1132,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('returns', Migration20261226T165000ReturnsRefundCorrectionReplaced),
   migration('returns', Migration20261227T182000ReturnsRefundPayout),
   migration('returns', Migration20261227T193000ReturnsReimbursementDeadline),
+  migration('returns', Migration20261228T120000ReturnsWithdrawalStatementSends),
 
   // ── search ──────────────────────────────────────────────────────────────────
   migration('search', Migration20260501T123145SearchPhraseRecordsInit),

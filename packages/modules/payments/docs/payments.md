@@ -218,9 +218,9 @@ refund's record with who and when and never in the audit log (see *Returns*).
 
 What the provider reports after the statement that a refund was not made goes before
 the statement (issue #3342). The refund is pending again (`reportedAfterStatement`), never
-made by itself, because a report names no refund; a repeated request asks the gateway under
-the same key, and the amount counts against the payment. A report that another refund of the
-payment explains, or that was there when the statement was made, changes nothing. `returns`
+made by itself, because a report names no refund; a repeated request asks no gateway until an
+operator states that the refund was made, and the amount counts against the payment. A report
+that a confirmed refund of the payment explains, or that was there when the statement was made, changes nothing. `returns`
 runs the statement inside its own Command (`stateNotMadeCommand`) when it takes a started
 settlement back, so both happen or neither does.
 

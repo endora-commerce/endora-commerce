@@ -531,6 +531,7 @@ export class ReturnSettlementService {
         freeReturnEligible: rc.freeReturnEligible,
         submittedAt: rc.submittedAt,
         completingAt: withdrawalPeriodAnchor(context),
+        consumerWithdrawal: rc.consumerWithdrawal ?? null,
         timeZone: await this.deps.resolveTimeZone(context.salesChannelId),
       }),
     });
@@ -655,6 +656,12 @@ export class ReturnSettlementService {
         if (hasUnfinishedSettlement(rc)) await this.#takeBackDecision(rc, readSettlementDecision(rc), 'refund_stated_not_made');
         return this.#settle(id, adminUserId, input, true);
       }
+    }
+    // Issue #3342 — the provider's report goes before the statement that no refund was made, so paying
+    // out is not repeated until the operator states what it is.
+    if (input.resolutionType === 'refund' && !input.refundMade) {
+      const late = await this.deps.attempts.reportedAfterStatement(rc.id);
+      if (late) throw refundStatementRefused(rc, 'reported_after_statement', late);
     }
     const items = await em.find(ReturnCaseItem, { returnCaseId: id });
     // Issue #2903 — a settlement decided earlier is carried out again as it was
@@ -1284,12 +1291,12 @@ export class ReturnSettlementService {
     const unconfirmed = await this.#refundUnconfirmed(rc);
     if (!unconfirmed) throw refundStatementRefused(rc, 'none_unconfirmed');
     if (unconfirmed.notMade !== 'allowed') throw refundStatementRefused(rc, unconfirmed.notMade, unconfirmed);
-    // Stated before, by an attempt that stopped with the decision still there: only that is left to take back.
-    const stated = await this.deps.attempts.refundCertainlyNotMade(rc.id);
-    const notMade = stated ? null : await this.deps.paymentRefund.stateNotMadeCommand(rc.id, statement);
+    // One already known not to have been made is stated too: its record is read again under its lock, and says who took this back.
+    const notMade = await this.deps.paymentRefund.stateNotMadeCommand(rc.id, statement);
+    let refused = false;
     const debt = decision?.lowersDebt ? await this.#owedAgain(rc) : null;
     const restored = debt ? this.deps.creditTopup.restoreDebtFromReturnCommand(debt) : null;
-    await this.deps.commandBus.run<void>({
+    const takeBack = this.deps.commandBus.run<void>({
       action: 'return.settlement_decision_dropped',
       objectType: 'return_case',
       objectId: rc.id,
@@ -1298,13 +1305,18 @@ export class ReturnSettlementService {
         const target = await ctx.em.findOne(ReturnCase, { id: rc.id }, { lockMode: LockMode.PESSIMISTIC_WRITE });
         if (!target || !hasUnfinishedSettlement(target)) throw refundStatementRefused(rc, 'none_unconfirmed');
         // The provider's report can come at this moment, under no lock of the order: it goes first.
-        if (!stated && !(notMade && (await ctx.run(notMade)))) throw refundStatementRefused(rc, 'none_unconfirmed');
+        refused = !(notMade && (await ctx.run(notMade)));
+        if (refused) throw refundStatementRefused(rc, 'none_unconfirmed');
         if (restored) await ctx.run(restored);
         target.settlementDecision = null;
         target.settlementDecidedAt = null;
         await ctx.em.flush();
         return { result: undefined, before: null, after: { cause: 'refund_stated_not_made' } };
       },
+    });
+    await takeBack.catch(async (error: unknown) => {
+      const now = refused ? await this.#refundUnconfirmed(rc) : null;
+      throw now && now.notMade !== 'allowed' ? refundStatementRefused(rc, now.notMade, now) : error;
     });
   }
 

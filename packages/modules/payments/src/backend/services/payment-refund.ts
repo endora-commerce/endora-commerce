@@ -95,6 +95,9 @@ export class PaymentRefundProvider implements PaymentRefundPort {
       if (handler) {
         const claim = await this.ledger.claim(input);
         if (claim.kind === 'replay') return sent(claim.result);
+        if (claim.kind === 'reported_after_statement') {
+          return { state: 'failed', failureReason: 'The payment provider reported a refund after it was stated that this one was not made.' };
+        }
         const result = await handler.refund(input);
         // A throw above leaves the record `pending`: the next attempt asks the
         // gateway again with the same key rather than capping it. So does a

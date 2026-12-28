@@ -23,6 +23,7 @@ settlement form is shown for is resolved by settling it: neither has a *Move to 
 | Verb + Path | Audience | Purpose |
 | --- | --- | --- |
 | `GET /api/v1/orders/:orderId/returnable` | customer | Returnable lines + eligibility for an order |
+| `GET\|POST /api/v1/orders/:orderId/withdrawal` | customer who placed the order | Whether a consumer may withdraw from the contract / the confirmed withdrawal (see *The withdrawal function*) |
 | `POST /api/v1/returns` | customer | Open a return/complaint case — against an order, or a complaint without one (see *Complaints without a platform order*) |
 | `GET /api/v1/returns/form-config` | customer | What the form offers: complaints without an order, proof of purchase, the clauses, the file limits |
 | `POST /api/v1/returns/uploads` | customer | Upload one file (multipart) before the case is filed (see *Attachments*) |
@@ -164,6 +165,8 @@ page, and the admin search finds a case by it, with or without the `#`.
 | --- | --- | --- |
 | *New return or complaint* (`return_new_case`) | the addresses in **New-case recipients** | a case is filed |
 | *Return or complaint received* (`return_submitted`) | the customer who filed the case | a case is filed |
+| *Withdrawal from the contract received* (`return_withdrawal_acknowledgement`) | the address the consumer stated, and the address of their account when it is another one | a consumer withdraws from the contract, instead of *Return or complaint received*. Cannot be switched off |
+| *Withdrawal from the contract cancelled* (`return_withdrawal_cancelled`) | the same addresses | the customer or the shop cancels a withdrawal; the text says which. Cannot be switched off |
 | *Message on a return or complaint* (`return_comment_added`) | the customer who filed the case | an operator posts a customer-visible comment with *Notify customer by e-mail* |
 | *Return or complaint status changed* (`return_status_entered`) | the customer who filed the case | the case enters a status marked *E-mail customer on entry* |
 | *Return or complaint settled* (`return_settled`) | the customer who filed the case | the case is settled |
@@ -1006,11 +1009,16 @@ issued, and the day. Closing the case clears it.
 - **When the provider reports a refund after it was stated that none was made**
   (issue #3342), its word goes first. The refund is unconfirmed again
   (`reportedAfterStatement`), never made by itself, because the report does not name the
-  refund it is about. Only what no other refund of the payment explains, and what was not
+  refund it is about. Only what no confirmed refund of the payment explains, and what was not
   reported yet when the statement was made, counts. The statement stays in the audit log.
+  While another return of the order has a refund nobody confirmed, the report may be of that
+  one: first state what happened to it. If that one was made and explains the report, the
+  warning goes.
   - **On an open return** the page warns, and the settlement asks about the refund as
-    before the statement. If the money did go out, settle the return as a refund and state
-    that it was made: no money is sent then.
+    before the statement. A settlement as a refund that states nothing is refused, through the
+    API too (`RETURN_REFUND_STATEMENT_REFUSED`, `reported_after_statement`), and no money is
+    sent. If the money did go out, settle the return as a refund and state that it was made:
+    no money is sent then either.
   - **On a return that has ended** the page warns for good, with the amount reported. Ask
     the provider, and settle it with the customer outside the system. No other statement is
     taken.
@@ -1167,6 +1175,11 @@ unchanged. The status code travels as `details.statusCode`, because
 | Code | Status | When | `details` |
 | --- | --- | --- | --- |
 | `RETURN_ORDER_NOT_ELIGIBLE` | `422` | `POST /api/v1/returns` — the order is not completed yet | `orderId` |
+| `RETURN_WITHDRAWAL_UNAVAILABLE` | `422` | `POST /api/v1/orders/:orderId/withdrawal` — the order cannot be withdrawn from | `reason`: `not_consumer`, `period_ended`, `order_cancelled` or `nothing_to_withdraw` |
+| `RETURN_WITHDRAWAL_CANCELLED` | `409` | the same route, and `POST /api/v1/returns` — the submission key belongs to a withdrawal cancelled since; confirm again with a new key | `returnCaseId` |
+| `RETURN_WITHDRAWAL_SUBMISSION_ID_USED` | `422` | `POST /api/v1/orders/:orderId/withdrawal` — the `submissionId` was used for other content, another order or another case | — |
+| `RETURN_WITHDRAWAL_CUSTOMER_ONLY` | `403` | the same route, and `POST /api/v1/returns/:id/cancel` for a withdrawal — sent from a support session | — |
+| `RETURN_WITHDRAWAL_RATE_LIMITED` | `429` | the first of these routes — more than 10 confirmations from one account within the hour | `minutes` |
 | `RETURN_QUANTITY_EXCEEDS_RETURNABLE` | `422` | `POST /api/v1/returns` — a line asks for more than it can still return | `orderItemId`, `requested`, `remaining` |
 | `RETURN_REASON_INACTIVE` | `422` | `POST /api/v1/returns` — the reason was switched off (an order's case or a complaint without an order) | `reasonId` |
 | `RETURN_COMMENTS_CLOSED` | `409` | a comment on a case in a terminal status | `returnCaseId`, `statusCode` |
@@ -1179,7 +1192,7 @@ unchanged. The status code travels as `details.statusCode`, because
 | `RETURN_EARLIER_ATTEMPT_UNKNOWN` | `409` | the settlement route — a case filed before the upgrade may hold an earlier attempt, and a module that would know is switched off; send `nothingDoneEarlier: true` to state that nothing was done | `code` (`payments`, `credit_limits` or `invoices`, the first of them), `modules`, `reference`, `returnCaseId` |
 | `RETURN_CORRECTION_WAIVER_REFUSED` | `409` | the settlement route with `withoutCorrectiveInvoice`, and the replacement route — the case cannot go without its corrective invoice | `code` (`not_started`, `correction_possible`, `money_not_moved`, `future_date`, `not_to_issue`), `returnCaseId` |
 | `RETURN_PAYOUT_MISMATCH` | `422` | the settlement route — `payoutAmount`, what the request expects a refund to pay out, is not what is to be paid out; the rest lowers a debt on a credit limit | `requested`, `payable`, `lowered`, `currency` |
-| `RETURN_REFUND_STATEMENT_REFUSED` | `409` | the settlement route (`refundMade`, `refundNotMade`), `POST …/refund-statement` and `PUT …/refund-payout` — what the request states about the case's refund does not agree with what is known | `code` (`partly_reported`, `corrected`, `invoices_off`, `none_unconfirmed`, `future_date`, `case_open`, `before_request`, `already_stated`, `no_payout_due` or `gateway_asked`), `returnCaseId`, with `partly_reported` `amount`, `reported`, `currency`, and with `already_stated` `statedBy`, `statedOn` |
+| `RETURN_REFUND_STATEMENT_REFUSED` | `409` | the settlement route (`refundMade`, `refundNotMade`), `POST …/refund-statement` and `PUT …/refund-payout` — what the request states about the case's refund does not agree with what is known | `code` (`partly_reported`, `corrected`, `invoices_off`, `none_unconfirmed`, `future_date`, `case_open`, `before_request`, `already_stated`, `no_payout_due`, `gateway_asked` or `reported_after_statement`), `returnCaseId`, with `partly_reported` and `reported_after_statement` `amount`, `reported`, `currency`, and with `already_stated` `statedBy`, `statedOn` |
 | `RETURN_REFUND_EXCEEDS_PAID` | `422` | the same route — a refund above what may be refunded, for a line or, with `code` `delivery` / `surcharge`, a charge | `returnCaseItemId` (a line), `requested`, `maximum`, `currency` |
 | `RETURN_REFUND_GATEWAY_FAILED` | `502` | the same route — the payment gateway refused the refund; nothing is settled. With `code` `unconfirmed`, nothing confirms that no money moved, and the settlement stays open | `code`, `settlementState`, `failureReason` (the gateway's words), `providerDetails` |
 | `RETURN_STATUS_CODE_TAKEN` | `409` | `POST /api/v1/admin/returns/statuses` — another status has the code | `statusCode` |
@@ -1234,8 +1247,7 @@ Shipments off changes nothing about either window.
 In earlier releases the free-return window ended exactly `free_return_days × 24 h`
 after the order's last edit. It now ends up to a day later (up to three over a
 weekend), never earlier. The statutory period and the grace are computed by
-`domain/withdrawal-period.ts`; the withdrawal function that uses them arrives in
-a later release.
+`domain/withdrawal-period.ts`; *The withdrawal function* below uses them too.
 
 ## Consumer withdrawal
 
@@ -1261,8 +1273,8 @@ settles it accordingly.
   operator handles such a case by hand.
 - **Cases filed before this release** carry no answer (`consumerWithdrawal:
   null`) and are treated as ordinary returns. Classifying them needs the
-  Organization, which a migration may not read, so a later release classifies
-  the open ones in the background.
+  Organization, which a migration may not read, so the hourly background
+  task classifies the open ones.
 - **A refund by default.** The settlement form starts on **Refund money**, to
   the order's own payment method (`defaultRefundPaymentMethodId` in the
   settlement prefill). The method is chosen by name from the shop's payment
@@ -1301,13 +1313,59 @@ settles it accordingly.
   time zone, which is named beside it. A case that is
   not a consumer withdrawal answers `422` (`details.code:
   'not_consumer_withdrawal'`).
-- **Personal data.** The withdrawal statement this module will store keeps the
-  consumer's name and e-mail address in two columns of their own, which can be
-  cleared while the statement itself is kept as the shop's evidence.
+### The withdrawal function
 
-The withdrawal function on the storefront (art. 11a, inserted by Directive (EU)
-2023/2673 and applicable from 19 June 2026) and the acknowledgement e-mail arrive
-in later releases.
+A consumer can withdraw from the contract on their own, without an operator
+(Directive 2011/83 art. 11a, inserted by Directive (EU) 2023/2673). The API is in
+place; the storefront page that uses it arrives in a later release.
+
+- **Who.** Only the account that placed the order, and only for an order placed
+  while its Organization was personal. It stays theirs after the Organization has
+  become a company or the account has moved to another Organization, and it needs
+  no organization permission. It does not depend on the sales channel the request
+  comes from. Anybody else is answered `404`, as for an order that does not exist.
+- **Not in a support session.** An administrator signed in as the customer sees
+  the page but can neither send the statement nor cancel it: `403
+  RETURN_WITHDRAWAL_CUSTOMER_ONLY`. A return they file for the customer with the
+  ordinary form is an ordinary return, without a statement.
+- **When.** From the moment the order is placed until the end of the period
+  described above, also before the order is completed. `GET` answers `available`
+  and, when it is `false`, a `reason`, with the dates, the lines that are left and
+  the name and e-mail address the form starts with.
+- **What is stored.** The confirmed statement: the server's date and time, the
+  name and e-mail address the consumer gave, the order number, and either the
+  whole order or the lines and quantities. It opens an ordinary return case, marked
+  as a consumer withdrawal. No reason is asked for; one may be given. When
+  something of the whole order cannot be returned, the statement names the lines
+  that can, and `notIncludedLines` and the e-mail say what was left out.
+- **Sent twice.** A repeated `submissionId` answers the first statement, with its
+  first date and time: one statement, one case, one e-mail. The same id with other
+  content is refused with `422 RETURN_WITHDRAWAL_SUBMISSION_ID_USED`.
+- **At most 10 confirmations an hour** from one account, repeated ones included.
+  The refusal, `429 RETURN_WITHDRAWAL_RATE_LIMITED`, says when to try again.
+- **The returns form counts too.** A return the same account files with the
+  ordinary form while it could withdraw is a withdrawal statement as well, and
+  needs no reason either. A colleague's return is still settled as a consumer
+  withdrawal, but it is not a statement and gets the ordinary confirmation.
+- **The acknowledgement** repeats the statement with its date, time and time zone.
+  It goes to the address in the statement and, when the account has another one,
+  to that address too, so a mistyped address does not leave the consumer without
+  proof. When it cannot be sent it is tried again every hour, five times; then the
+  administrators get a bell entry and send it by hand, or, when nobody can get
+  one, the server log has a warning. **If you change its text,
+  keep everything it states**: the law asks for the content of the withdrawal and
+  the date and time it was received.
+- **Cancelling.** The customer may cancel the case as any other. They get an
+  e-mail that the contract stands, and may withdraw again while the period runs;
+  that takes a new `submissionId`. The statement stays as evidence. **The shop
+  should not cancel a withdrawal on its own**: the consumer's statement is
+  effective without the shop's consent. An operator can still do it, for example
+  at the customer's request, and the e-mail then says that the shop did.
+- **Personal data.** Erasing a customer's personal data clears the name and the
+  e-mail address of the statement, and that address in the log of sent e-mails
+  unless another account uses it. The rest is kept as the shop's evidence.
+- **`returns.enabled` switched off** takes the function away with the module. A
+  shop that sells to consumers online must then provide it another way.
 
 ## Returnable products
 

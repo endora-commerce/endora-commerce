@@ -173,14 +173,15 @@ export function refundStatementRefused(
     | 'before_request'
     | 'already_stated'
     | 'no_payout_due'
-    | 'gateway_asked',
-  refund: RefundUnconfirmed | null = null,
+    | 'gateway_asked'
+    | 'reported_after_statement',
+  refund: Pick<RefundUnconfirmed, 'amount' | 'reported'> | null = null,
   more: Record<string, string> = {},
 ): HttpError {
   return new HttpError(409, ERROR_CODES.RETURN_REFUND_STATEMENT_REFUSED, 'What is known about the refund of this return does not allow that statement.', {
     code,
     returnCaseId: rc.id,
-    ...(code === 'partly_reported' && refund
+    ...((code === 'partly_reported' || code === 'reported_after_statement') && refund
       ? { amount: roundHalfUp(refund.amount), reported: roundHalfUp(refund.reported), currency: rc.currency }
       : {}),
     ...more,
