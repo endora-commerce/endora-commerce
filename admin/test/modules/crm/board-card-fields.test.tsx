@@ -133,6 +133,9 @@ describe('the board\'s filters in its address', () => {
         salesChannelId: UUID,
         createdFrom: '2026-01-01',
         createdTo: '2026-12-31',
+        // `specs/224-crm-stalled-opportunities/` — the two toggles travel in the address too.
+        stalled: true,
+        overdue: false,
       },
       fields: {
         'custom:lead_source': { in: ['referral', 'trade_fair'] },

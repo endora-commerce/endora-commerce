@@ -75,6 +75,8 @@ interface Deferred {
 const state = vi.hoisted(() => ({
   calls: [] as Array<{ method: string; url: string; body?: unknown }>,
   validate: null as unknown,
+  removalWarnings: [] as unknown[],
+  holdRemoval: null as null | Deferred,
   /** Set: the next validate request fails with this — an `ApiError` status, or a network error for 0. */
   failValidate: null as null | number,
   holdValidate: null as null | Deferred,
@@ -143,6 +145,10 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
       },
       post: async (url: string, body?: unknown) => {
         state.calls.push({ method: 'POST', url, body });
+        if (url.endsWith('/rules/bulk/validate')) {
+          if (state.holdRemoval) await state.holdRemoval.promise;
+          return { data: { warnings: state.removalWarnings } };
+        }
         if (url.endsWith('/rules/validate')) {
           if (state.holdValidate) await state.holdValidate.promise;
           const fail = state.failValidate;
@@ -242,6 +248,7 @@ describe('RuleForm (T065)', () => {
     setMobileViewport(false);
     state.calls.length = 0;
     state.validate = NO_ISSUES;
+    state.removalWarnings = [];
     state.stored = STORED;
     state.refuseSave = null;
     state.failValidate = null;
@@ -253,6 +260,7 @@ describe('RuleForm (T065)', () => {
     state.searchTypes = [];
     state.entityTypes = REGISTERED_TYPES;
     state.searchFails = false;
+    state.holdRemoval = null;
     trail = null;
     trails.length = 0;
   });
@@ -723,6 +731,7 @@ describe('RuleForm (T065)', () => {
     });
 
     it('S5: offers the delete in the "More" menu, confirmed before it runs', async () => {
+      state.removalWarnings = [{ code: 'KEEP_REMAINDER_CHAIN_LEFT', details: { source: '/a' } }];
       const user = userEvent.setup();
       render(`/url-redirects/${RULE_ID}`);
       await waitFor(() => expect((field('form.field.source') as HTMLInputElement).value).toBe('/old-drill.html'));
@@ -730,9 +739,31 @@ describe('RuleForm (T065)', () => {
       await user.click(screen.getByRole('button', { name: /common\.action\.more/ }));
       await user.click(await screen.findByRole('menuitem', { name: k('form.delete.action') }));
       const dialog = await screen.findByRole('dialog');
+      // What the delete would leave behind is said in the question (T140).
+      expect(state.calls.find((c) => c.url.endsWith('/rules/bulk/validate'))?.body).toEqual({ ids: [RULE_ID], action: 'delete' });
+      expect(within(dialog).getByText(k('form.delete.confirm'))).toBeInTheDocument();
+      expect(within(dialog).getByText(k('warnings.KEEP_REMAINDER_CHAIN_LEFT'))).toBeInTheDocument();
       await user.click(within(dialog).getByRole('button', { name: k('form.delete.action') }));
       await waitFor(() => expect(state.calls.some((c) => c.method === 'DELETE')).toBe(true));
       expect(await screen.findByText('LIST')).toBeInTheDocument();
+    });
+
+    it('shows that the delete is being checked, and gives the focus back to the menu', async () => {
+      const held = deferred();
+      state.holdRemoval = held;
+      const user = userEvent.setup();
+      render(`/url-redirects/${RULE_ID}`);
+      await waitFor(() => expect((field('form.field.source') as HTMLInputElement).value).toBe('/old-drill.html'));
+      const more = screen.getByRole('button', { name: /common\.action\.more/ });
+      await user.click(more);
+      await user.click(await screen.findByRole('menuitem', { name: k('form.delete.action') }));
+      await waitFor(() => expect(more).toHaveAttribute('aria-busy', 'true'));
+      expect(screen.queryByRole('dialog')).toBeNull();
+      held.resolve();
+      await screen.findByRole('dialog');
+      expect(more).not.toHaveAttribute('aria-busy');
+      await user.keyboard('{Escape}');
+      await waitFor(() => expect(more).toHaveFocus());
     });
 
     it('S6: reloads after a version conflict with the form kept on screen, then focuses the first field', async () => {

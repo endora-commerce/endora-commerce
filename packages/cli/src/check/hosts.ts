@@ -1256,7 +1256,8 @@ function posixKey(path: string): string {
 interface EmittedAction {
   readonly id: string;
   readonly targetRoute: string;
-  readonly requiredPermission?: string;
+  /** One code, or a list any one of which suffices (issue #3451). */
+  readonly requiredPermission?: string | readonly string[];
 }
 
 /** The manifest shape this run reads out of the package's root export. */
@@ -1349,11 +1350,21 @@ function readEmittedManifest(layout: PackageLayout): EmittedManifest | null {
           const actionId = literal(property(element, 'id'));
           const targetRoute = literal(property(element, 'targetRoute'));
           if (actionId === null || targetRoute === null) continue;
-          const required = literal(property(element, 'requiredPermission'));
+          const requiredNode = property(element, 'requiredPermission');
+          // A list is read only when every member is a literal; anything else
+          // reads as absent, as an unreadable single code does.
+          const required =
+            requiredNode !== undefined && ts.isArrayLiteralExpression(requiredNode)
+              ? requiredNode.elements.map((member) => literal(member))
+              : literal(requiredNode);
+          const readable =
+            required === null || (Array.isArray(required) && required.some((code) => code === null))
+              ? null
+              : (required as string | string[]);
           actions.push({
             id: actionId,
             targetRoute,
-            ...(required === null ? {} : { requiredPermission: required }),
+            ...(readable === null ? {} : { requiredPermission: readable }),
           });
         }
       }

@@ -270,7 +270,7 @@ async function seed(em: EntityManager): Promise<void> {
       label_key: 'a1.label',
       icon: 'Plus',
       target_route: '/a1',
-      required_permission: 'catalog:write',
+      required_permissions: JSON.stringify(['catalog:write']),
       keywords: JSON.stringify([]),
       weight: 100,
     },
@@ -280,7 +280,7 @@ async function seed(em: EntityManager): Promise<void> {
       label_key: 'a2.label',
       icon: 'Plus',
       target_route: '/a2',
-      required_permission: null, // visible to everyone
+      required_permissions: null, // visible to everyone
       keywords: JSON.stringify([]),
       weight: 200,
     },
@@ -290,7 +290,7 @@ async function seed(em: EntityManager): Promise<void> {
       label_key: 'b1.label',
       icon: 'Plus',
       target_route: '/b1',
-      required_permission: 'catalog:write',
+      required_permissions: JSON.stringify(['catalog:write']),
       keywords: JSON.stringify([]),
       weight: 300,
     },
@@ -300,7 +300,7 @@ async function seed(em: EntityManager): Promise<void> {
       label_key: 'c1.label',
       icon: 'Plus',
       target_route: '/c1',
-      required_permission: null,
+      required_permissions: null,
       keywords: JSON.stringify([]),
       weight: 50, // would be FIRST if module weren't disabled
     },

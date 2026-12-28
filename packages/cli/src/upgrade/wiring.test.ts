@@ -209,6 +209,68 @@ describe('planWiring / applyWiringPlan', () => {
     expect(read(root, 'admin/tsconfig.json')).not.toContain('baseUrl');
   });
 
+  // #1943: the client's own file, so the one line is inserted and nothing else moves.
+  describe('the root tsconfig.json', () => {
+    const withRoot = (text: string): string => {
+      const root = instance0112();
+      writeFileSync(join(root, 'tsconfig.json'), text, 'utf8');
+      return root;
+    };
+    const WHAT = 'tsconfig.json compilerOptions.experimentalDecorators';
+
+    it('gains experimentalDecorators, its comments, order and formatting kept, and only once', () => {
+      const rest = [
+        '  // the strictest we can live with',
+        '      "target": "ES2023", /* and no lower */',
+        '      "strict": true,',
+        '  },',
+        '  "exclude": ["dist"],',
+        '}',
+        '',
+      ].join('\r\n');
+      const root = withRoot(`{\r\n  "compilerOptions": {\r\n${rest}`);
+
+      const plan = planWiring(root);
+      expect(plan.edited).toEqual([]);
+      expect(plan.changes.map((change) => change.what)).toContain(WHAT);
+      applyWiringPlan(plan);
+      expect(read(root, 'tsconfig.json')).toBe(
+        `{\r\n  "compilerOptions": {\r\n  "experimentalDecorators": true,\r\n${rest}`,
+      );
+      expect(planWiring(root).changes).toEqual([]);
+    });
+
+    it('gains it inside a single-line file as well', () => {
+      const root = withRoot('{ "compilerOptions": { "strict": true } }');
+      applyWiringPlan(planWiring(root));
+      expect(read(root, 'tsconfig.json')).toBe(
+        '{ "compilerOptions": { "experimentalDecorators": true, "strict": true } }',
+      );
+    });
+
+    it('is told, not changed, when the operator set it to false', () => {
+      const text = '{\n  "compilerOptions": { "experimentalDecorators": false }\n}\n';
+      const root = withRoot(text);
+      const plan = planWiring(root);
+      expect(plan.edited).toEqual([{ what: WHAT, remedy: expect.stringContaining('it is `false`') as string }]);
+      applyWiringPlan(plan);
+      expect(read(root, 'tsconfig.json')).toBe(text);
+    });
+
+    it.each(['{}', '{ "compilerOptions": {} }', ''])('is told, not changed, when there is nothing to insert beside: %j', (text) => {
+      const plan = planWiring(withRoot(text));
+      expect(plan.edited.map((entry) => entry.what)).toEqual([WHAT]);
+      expect(plan.changes.map((change) => change.what)).not.toContain(WHAT);
+    });
+
+    it('is left alone when a configuration it extends already sets it', () => {
+      const root = withRoot('{ "extends": "./base.json", "compilerOptions": { "strict": true } }');
+      writeFileSync(join(root, 'base.json'), '{ "compilerOptions": { "experimentalDecorators": true } }', 'utf8');
+      const plan = planWiring(root);
+      expect([...plan.changes, ...plan.edited].map((entry) => entry.what)).not.toContain(WHAT);
+    });
+  });
+
   it('records a previous rendering that is not the current one', () => {
     const current = currentWiring({ name: '{{name}}', scope: '{{scope}}' });
     const newest = PREVIOUS_WIRING.at(-1)!;

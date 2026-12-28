@@ -19,10 +19,11 @@ import {
   type ResponsiveColumn,
 } from '@endora-commerce/admin-kit/components';
 import { RefusalItem, issueOfError } from '../components/IssueList.js';
+import { RemovalMessage } from '../components/RemovalMessage.js';
 import { LoopNote } from '../components/LoopNote.js';
 import { SectionTabs } from '../components/SectionTabs.js';
 import { UndoConflictList } from '../components/UndoConflictList.js';
-import { bulkRules, listChannelStatus, listRules, undoOperation, type RuleListParams } from '../lib/api.js';
+import { bulkRules, listChannelStatus, listRules, removalWarnings, undoOperation, type RuleListParams } from '../lib/api.js';
 import { LIST_PATH, ruleNoticeFrom } from '../lib/routes.js';
 import {
   OWNER_ORIGINS,
@@ -147,6 +148,9 @@ export function RulesList(): ReactNode {
   const [refusal, setRefusal] = useState<UrlRedirectIssue | null>(null);
   const [channels, setChannels] = useState<readonly UrlRedirectChannelStatus[]>([]);
   const [channelsRead, setChannelsRead] = useState(false);
+  // The switch-off or delete whose warnings are being read, before its question (T140).
+  const checking = useRef(false);
+  const [checkingAction, setCheckingAction] = useState<BulkAction | null>(null);
   const resultsRef = useRef<HTMLDivElement>(null);
   const statusRef = useRef<HTMLDivElement>(null);
   // The bulk deletion the inline Undo runs on, until the next bulk action or until the list is left.
@@ -284,18 +288,27 @@ export function RulesList(): ReactNode {
 
   const runBulk = async (action: BulkAction): Promise<void> => {
     const ids = editableRows.filter((row) => selected.has(row.id)).map((row) => row.id);
-    if (ids.length === 0 || acting !== null || undoing) return;
+    if (ids.length === 0 || acting !== null || undoing || checking.current) return;
     setRefusal(null);
     setUndoable(null);
     setUndoConflicts([]);
     status.clear();
+    // What it would leave behind is read before the question; the button keeps focus for the dialog to return it to (T140).
+    let left: UrlRedirectIssue[] | null = [];
+    if (action !== 'enable') {
+      checking.current = true;
+      setCheckingAction(action);
+      left = await removalWarnings({ ids, action });
+      checking.current = false;
+      setCheckingAction(null);
+    }
     if (action === 'delete') {
       // The kit dialog runs the delete, keeps a refusal in place, and hands focus to the results.
       let affected = 0;
       let operationId: string | null = null;
       const ok = await confirm({
         title: t('bulk.deleteTitle'),
-        message: t('bulkDelete.confirm', { count: ids.length }),
+        message: <RemovalMessage question={t('bulkDelete.confirm', { count: ids.length })} warnings={left} />,
         confirmLabel: t('bulk.delete'),
         destructive: true,
         action: async () => {
@@ -314,6 +327,15 @@ export function RulesList(): ReactNode {
         setUndoable(operationId);
       }
       return;
+    }
+    // Switching off asks only when it would leave something behind.
+    if (left !== null && left.length > 0) {
+      const ok = await confirm({
+        title: t('bulk.disableTitle'),
+        message: <RemovalMessage question={t('bulk.disableConfirm', { count: ids.length })} warnings={left} />,
+        confirmLabel: t('bulk.disable'),
+      });
+      if (!ok) return;
     }
     setActing(action);
     try {
@@ -629,7 +651,7 @@ export function RulesList(): ReactNode {
                     size="sm"
                     variant="outline"
                     disabled={acting !== null}
-                    aria-busy={acting === 'disable' || undefined}
+                    aria-busy={acting === 'disable' || checkingAction === 'disable' || undefined}
                     onClick={() => void runBulk('disable')}
                   >
                     <Ban aria-hidden="true" /> {acting === 'disable' ? tc('common.state.saving') : t('bulk.disable')}
@@ -640,6 +662,7 @@ export function RulesList(): ReactNode {
                     variant="outline"
                     className="text-destructive hover:text-destructive"
                     disabled={acting !== null}
+                    aria-busy={checkingAction === 'delete' || undefined}
                     onClick={() => void runBulk('delete')}
                   >
                     <Trash2 aria-hidden="true" /> {t('bulk.delete')}

@@ -192,6 +192,9 @@ export const KnownIconNameSchema = z.enum([
   // nearest were `ClipboardList` and `ListChecks` — so the name joins it here
   // instead of the entry borrowing one that happens to be on it already.
   'CalendarDays',
+  // `specs/224-crm-stalled-opportunities/` — `crm`'s *Stalled opportunities* palette action. The
+  // list held no glyph for time standing still, so the name joins it rather than borrowing one.
+  'Hourglass',
   // `specs/180-off-platform-complaints/` (US7) — `returns`' *Return and complaint
   // terms* palette action (contracts/settings-emails-events.md §8). The list held
   // no glyph for terms one accepts — `ClipboardCheck` is `orders`' — so the name
@@ -227,6 +230,8 @@ const translationKeyRe = /^[a-z][a-zA-Z0-9_]*(\.[a-z][a-zA-Z0-9_]*)*$/;
 const adminRouteRe = /^\/[A-Za-z0-9/_-]*$/;
 /** A registered admin API path, `:param` segments included — never the bare prefix. */
 const entryApiRouteRe = /^\/api\/v1\/admin(\/[A-Za-z0-9_:.-]+)+$/;
+/** One permission code an action names — capped at the `module_actions` column's historical 64. */
+const permissionCodeSchema = z.string().min(1).max(64);
 
 // ---------------------------------------------------------------------------
 // Manifest-side action declaration
@@ -252,10 +257,18 @@ export const ModuleActionSchema = z.object({
     .max(255)
     .regex(adminRouteRe, 'Admin route must be a leading-slash ASCII path'),
   /**
-   * Permission code passed verbatim to the admin's hasPermission(). The
-   * codebase mixes colon and dot notation; both are accepted by design.
+   * Who is offered the action: one permission code, or a non-empty list of
+   * codes **any one of which** suffices (issue #3451 — an entry two codes open,
+   * either alone, which two actions would show twice to a role holding both).
+   * Absent means ungated. An empty list is refused, so it can never read as
+   * "no gate". The codebase mixes colon and dot notation; both are accepted by
+   * design.
+   *
+   * A reader meets either shape: normalise with `[value].flat()`.
    */
-  requiredPermission: z.string().min(1).max(64).optional(),
+  requiredPermission: z
+    .union([permissionCodeSchema, z.array(permissionCodeSchema).min(1)])
+    .optional(),
   /**
    * Issue #1088 — the admin API route the target screen **opens on**, the
    * request whose gate decides whether the screen renders at all. Declared only

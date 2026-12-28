@@ -52,3 +52,123 @@ describe('WorkflowConfigService.setQuoteTriggerMappings — the stage deleted me
     await expect(service(error).setQuoteTriggerMappings(MAPPINGS as never, () => true)).rejects.toBe(error);
   });
 });
+
+/**
+ * `specs/224-crm-stalled-opportunities/` FR-010 – FR-014 — the idle threshold and the win
+ * probability of a status, written by the status Commands.
+ */
+describe('WorkflowConfigService — idle threshold and win probability (feature 224)', () => {
+  type Row = Record<string, unknown> & { code: string; kind: string };
+
+  function harness(row: Row | null, inUse = 0) {
+    const created: Row[] = [];
+    const em = {
+      findOne: vi.fn(async (_entity: unknown, where: { code?: string; isInitial?: boolean }) =>
+        where.code !== undefined ? (where.code === row?.code ? row : null) : null,
+      ),
+      create: vi.fn((_entity: unknown, data: Row) => {
+        const status = { isInitial: false, weight: 100, color: '#64748b', name: {}, ...data };
+        created.push(status);
+        return status;
+      }),
+      execute: vi.fn(async () => [{ n: inUse }]),
+      flush: vi.fn(async () => undefined),
+    };
+    const runs: Array<{ action: string; before: unknown; after: unknown }> = [];
+    const commandBus = {
+      run: vi.fn(async (command: { action: string; run(ctx: unknown): Promise<{ before: unknown; after: unknown }> }) => {
+        const result = await command.run({ em });
+        runs.push({ action: command.action, before: result.before, after: result.after });
+        return result;
+      }),
+    };
+    const workflowRead = { loadGraph: vi.fn(async () => ({ assertValid: () => undefined })) };
+    const service = new WorkflowConfigService(commandBus as never, workflowRead as never);
+    return { service, runs, created };
+  }
+
+  const openStatus = (): Row => ({
+    code: 'offer_sent',
+    name: {},
+    defaultName: 'Offer sent',
+    kind: 'open',
+    isInitial: false,
+    weight: 30,
+    color: '#64748b',
+    stallThresholdDays: null,
+    stallThresholdSetAt: null,
+    winProbability: null,
+  });
+
+  it('a patch of the threshold alone is its own action, and the audit state carries the old and new value', async () => {
+    const row = openStatus();
+    const { service, runs } = harness(row);
+    await service.updateStatus('offer_sent', { stallThresholdDays: 7 });
+    expect(runs).toHaveLength(1);
+    expect(runs[0]!.action).toBe('crm.status.set_stall_threshold');
+    expect(runs[0]!.before).toMatchObject({ stallThresholdDays: null });
+    expect(runs[0]!.after).toMatchObject({ stallThresholdDays: 7 });
+    // Derived bookkeeping, not configuration: kept out of the audit state (audit-state.md §7).
+    expect(runs[0]!.after).not.toHaveProperty('stallThresholdSetAt');
+    expect(row.stallThresholdSetAt).toBeInstanceOf(Date);
+  });
+
+  it('a new value moves the moment it took effect; the same value leaves it; null clears both', async () => {
+    const earlier = new Date('2026-01-01T00:00:00.000Z');
+    const row = { ...openStatus(), stallThresholdDays: 7, stallThresholdSetAt: earlier };
+    const { service } = harness(row);
+    await service.updateStatus('offer_sent', { stallThresholdDays: 7 });
+    expect(row.stallThresholdSetAt).toBe(earlier);
+    await service.updateStatus('offer_sent', { stallThresholdDays: 10 });
+    expect(row.stallThresholdSetAt).not.toBe(earlier);
+    expect((row.stallThresholdSetAt as Date).getTime()).toBeGreaterThan(earlier.getTime());
+    await service.updateStatus('offer_sent', { stallThresholdDays: null });
+    expect(row.stallThresholdDays).toBeNull();
+    expect(row.stallThresholdSetAt).toBeNull();
+  });
+
+  it('the probability rides on crm.status.update, with the threshold or anything else', async () => {
+    const row = openStatus();
+    const { service, runs } = harness(row);
+    await service.updateStatus('offer_sent', { winProbability: 40, stallThresholdDays: 5 });
+    expect(runs[0]!.action).toBe('crm.status.update');
+    expect(runs[0]!.after).toMatchObject({ winProbability: 40, stallThresholdDays: 5 });
+    expect(row.winProbability).toBe(40);
+  });
+
+  it('a kind changed from open to won clears the threshold and the probability in the same Command (FR-013)', async () => {
+    const row = { ...openStatus(), stallThresholdDays: 7, stallThresholdSetAt: new Date(), winProbability: 60 };
+    const { service, runs } = harness(row, 0);
+    await service.updateStatus('offer_sent', { kind: 'won' });
+    expect(row).toMatchObject({ kind: 'won', stallThresholdDays: null, stallThresholdSetAt: null, winProbability: null });
+    expect(runs[0]!.before).toMatchObject({ stallThresholdDays: 7, winProbability: 60 });
+    expect(runs[0]!.after).toMatchObject({ stallThresholdDays: null, winProbability: null });
+  });
+
+  it('refuses a threshold or a probability on a status that is not open — 422 stall_threshold_not_open', async () => {
+    for (const patch of [{ stallThresholdDays: 3 }, { winProbability: 10 }]) {
+      const { service } = harness({ ...openStatus(), kind: 'lost' });
+      await expect(service.updateStatus('offer_sent', patch)).rejects.toMatchObject({
+        statusCode: 422,
+        code: ERROR_CODES.CRM_WORKFLOW_INVALID,
+        details: { rule: 'stall_threshold_not_open', code: 'stall_threshold_not_open' },
+      });
+    }
+    // And when the same patch moves the kind away from open.
+    const { service } = harness(openStatus(), 0);
+    await expect(service.updateStatus('offer_sent', { kind: 'won', stallThresholdDays: 3 })).rejects.toMatchObject({
+      details: { rule: 'stall_threshold_not_open' },
+    });
+  });
+
+  it('creates an open status with a threshold and a probability; refuses them on a won one', async () => {
+    const { service, created, runs } = harness(null);
+    await service.createStatus({ code: 'demo', defaultName: 'Demo', kind: 'open', stallThresholdDays: 14, winProbability: 20 });
+    expect(created[0]).toMatchObject({ stallThresholdDays: 14, winProbability: 20 });
+    expect(created[0]!.stallThresholdSetAt).toBeInstanceOf(Date);
+    expect(runs[0]!.after).toMatchObject({ stallThresholdDays: 14, winProbability: 20 });
+    await expect(
+      harness(null).service.createStatus({ code: 'done', defaultName: 'Done', kind: 'won', stallThresholdDays: 14 }),
+    ).rejects.toMatchObject({ details: { rule: 'stall_threshold_not_open' } });
+  });
+});

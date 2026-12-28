@@ -1117,9 +1117,8 @@ Zapytania ofertowe w panelu otwierają dwa kody uprawnień:
   zapytanie ofertowe, ekran **Nowe zapytanie ofertowe** i PDF oferty. Rola z tym kodem nie potrzebuje
   `rfqs:read`.
 
-Pozycja **Otwórz skrzynkę zapytań** w palecie poleceń jest dostępna dla roli z `rfqs:handle`: pozycja
-palety ma jeden kod uprawnienia. Rola z samym `rfqs:read` otwiera listę z menu bocznego,
-a zapytanie ofertowe znajduje w wyszukiwaniu globalnym.
+Pozycja **Otwórz skrzynkę zapytań** w palecie poleceń jest dostępna dla roli z `rfqs:read` albo
+`rfqs:handle`, tak jak pozycja w menu bocznym i wyszukiwanie globalne.
 
 `platform_admin` ma oba. **Istniejące role utworzone przez operatora nie dostają `rfqs:read`
 automatycznie**: rola tylko do odczytu utworzona, zanim ten kod powstał, nadal nie otworzy zapytań

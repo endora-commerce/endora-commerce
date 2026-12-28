@@ -75,6 +75,12 @@ wdrożenia referencyjnego to `backend/src/apps/`. W **instancji** — drzewie, k
   zatrzymują je, ze wskazaniem obu plików. `pnpm run typecheck` sprawdza kod nakładek z włączonym
   `erasableSyntaxOnly`, więc pisz zwykły TypeScript: bez `enum`, bez `namespace` i bez właściwości
   deklarowanych w parametrach konstruktora.
+- **Testy** — instancja powstaje bez narzędzia do testów; dodaj vitest, a do tego nie będzie
+  wymagał żadnej konfiguracji. `pnpm run generate` zapisuje `backend/test/entities.generated.ts`
+  z klasami encji każdego zainstalowanego modułu i modułów nakładkowych aktywnego wdrożenia, więc
+  test bierze tę samą klasę, którą zarejestrowała platforma. Klasy nakładki pochodzą ze źródeł,
+  a ich dekoratory vitest odczytuje dzięki `"experimentalDecorators": true` w głównym
+  `tsconfig.json` instancji: nie usuwaj tej linii.
 - **Raport rozbieżności** — `pnpm run generate` zapisuje
   `apps/<deployment>/divergence.generated.md` i — już po zapisaniu raportu — kończy się kodem 1,
   dopóki wyprowadzona rozbieżność nie ma uzasadnienia w `divergence.ts` albo uzasadnienie opisuje

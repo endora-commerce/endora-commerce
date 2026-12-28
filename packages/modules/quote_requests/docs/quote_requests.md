@@ -1171,9 +1171,8 @@ Two permission codes open quote requests in the Admin UI:
   quote request, the **New quote request** screen and the quote PDF. A role holding it needs no
   `rfqs:read`.
 
-The command palette's **Open RFQ inbox** entry is offered to a role holding `rfqs:handle`: a
-palette entry carries one permission code. A role holding `rfqs:read` alone opens the list from the
-sidebar, and finds a quote request through the global search.
+The command palette's **Open RFQ inbox** entry is offered to a role holding `rfqs:read` or
+`rfqs:handle`, as the sidebar entry and the global search are.
 
 `platform_admin` holds both. **Existing roles made by an operator do not get `rfqs:read`
 automatically**: a read-only role made before this code existed still cannot open quote requests,

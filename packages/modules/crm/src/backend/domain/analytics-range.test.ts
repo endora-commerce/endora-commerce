@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { analyticsRange } from './analytics-range.js';
+import { analyticsRange, calendarBounds } from './analytics-range.js';
 
 /**
  * The range of CRM analytics (issue #474): two calendar days, both included,
@@ -44,5 +44,28 @@ describe('analyticsRange', () => {
   it('refuses a range that ends before it starts, or a day that is not one', () => {
     expect(() => analyticsRange({ from: '2026-02-01', to: '2026-01-31' }, 'UTC')).toThrow(RangeError);
     expect(() => analyticsRange({ from: 'yesterday', to: '2026-01-31' }, 'UTC')).toThrow(RangeError);
+  });
+});
+
+/**
+ * `specs/224-crm-stalled-opportunities/` FR-035 (owner ruling on OQ-13) — the list's and the
+ * board's `createdFrom` / `createdTo` name days of the reporting time zone, as overdue does.
+ */
+describe('calendarBounds', () => {
+  it('in UTC is exactly the UTC midnights the list always used', () => {
+    expect(calendarBounds({ from: '2026-12-01', to: '2026-12-02' }, 'UTC')).toEqual({
+      start: new Date('2026-12-01T00:00:00.000Z'),
+      end: new Date('2026-12-03T00:00:00.000Z'),
+    });
+  });
+
+  it('in Europe/Warsaw starts each day at local midnight, either bound alone', () => {
+    expect(calendarBounds({ from: '2026-12-02' }, 'Europe/Warsaw')).toEqual({
+      start: new Date('2026-12-01T23:00:00.000Z'),
+    });
+    expect(calendarBounds({ to: '2026-12-01' }, 'Europe/Warsaw')).toEqual({
+      end: new Date('2026-12-01T23:00:00.000Z'),
+    });
+    expect(calendarBounds({}, 'Europe/Warsaw')).toEqual({});
   });
 });
