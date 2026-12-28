@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { manifest } from './manifest.js';
+import { manifest } from '../manifest.js';
 
 /**
  * Issue #3603 — the palette entry for `/organizations` is offered to every
