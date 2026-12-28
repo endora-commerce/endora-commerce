@@ -7726,6 +7726,21 @@ export const RECORDED_READ_SIZES: Readonly<Record<string, RecordedReadSize>> = {
     // reachable.
     sources: ['manifest-index', 'renderer-layers'],
   },
+  'backend/scripts/check-module-layers.ts': {
+    prefix: '[module-layers]',
+    run: { kind: 'tsx', path: 'scripts/check-module-layers.ts', args: [] },
+    // **Issue #2745: new.** Measured in a fresh worktree of the commit that adds
+    // the check. Every source file under each module package's source root,
+    // tests and `.tsx` included, plus the platform-resident lifecycle module's
+    // files, which count for the floor and are judged by nothing.
+    files: 6000,
+    // Import sites judged: every specifier, in every shape, in a file of an
+    // admin, backend or neutral layer.
+    sites: 30106,
+    // `judged-layers` is the packages' own `exports` maps: the admin, backend
+    // and neutral layers they publish, against those the walk read a file of.
+    sources: ['manifest-index', 'judged-layers'],
+  },
   'backend/scripts/check-bundle-pairing.ts': {
     prefix: '[bundle-pairing]',
     run: { kind: 'tsx', path: 'scripts/check-bundle-pairing.ts', args: [] },

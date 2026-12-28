@@ -19,7 +19,8 @@
  *
  * The `read:` line's second author is each package's own `exports` map:
  * `judged-layers:<read>/<published>` counts the admin, backend and neutral
- * layers the packages publish against those the walk read a file of.
+ * layers the packages publish against those the walk read a file of. It is
+ * omitted, never `0/0`, over packages that publish none of them.
  *
  * Usage: `tsx scripts/check-module-layers.ts [--list]`
  * Exit 0 = no layer crosses; exit 1 = at least one does; exit 2 = the run could
@@ -99,14 +100,19 @@ async function main(): Promise<void> {
   }
 
   // `read-size.ts` refuses a short `judged-layers` walk (exit 2) before a
-  // verdict can be printed over layers this run never opened.
+  // verdict can be printed over layers this run never opened. The token is
+  // omitted rather than printed `0/0` over packages that publish no judged
+  // layer (`read-size.ts` refuses an expectation of zero as `no-expectation`);
+  // the module floor and the judged-site refusal above still hold such a run.
   reportReadSize({
     prefix: PREFIX,
     files: walked.length,
     sites: result.sitesJudged,
     coverage: [
       coverage,
-      { source: 'judged-layers', expected: declared.length, covered: result.layersRead.size },
+      ...(declared.length === 0
+        ? []
+        : [{ source: 'judged-layers', expected: declared.length, covered: result.layersRead.size }]),
     ],
   });
   console.log(
