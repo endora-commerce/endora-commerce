@@ -107,9 +107,19 @@ export class ReconcileScheduler {
   }
 }
 
-/** Runs one reconcile job: the periodic pass or a type's drain. */
-export async function runReconcileJob(service: Pick<AddressReconcileService, 'periodic' | 'drain'>, job: { name: string; data: ReconcileJobData }): Promise<unknown> {
-  if (job.name === RECONCILE_PERIODIC_JOB) return service.periodic();
+/**
+ * Runs one reconcile job: the periodic pass or a type's drain. The pass first asks again for the
+ * compiles that failed for good (T150), so a channel does not wait for its next change.
+ */
+export async function runReconcileJob(
+  service: Pick<AddressReconcileService, 'periodic' | 'drain'>,
+  job: { name: string; data: ReconcileJobData },
+  retryFailedCompiles: () => Promise<void>,
+): Promise<unknown> {
+  if (job.name === RECONCILE_PERIODIC_JOB) {
+    await retryFailedCompiles();
+    return service.periodic();
+  }
   if (job.name === RECONCILE_DRAIN_JOB && typeof job.data.entityType === 'string') return service.drain(job.data.entityType);
   return undefined;
 }
