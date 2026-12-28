@@ -31,12 +31,13 @@ describe('an order whose coupon stopped counting', () => {
     h.em().getConnection().execute(query, params) as Promise<T[]>;
   const call = (method: 'GET' | 'POST', url: string, payload?: object) =>
     h.app.inject({ method, url, cookies: CUSTOMER, headers: { 'accept-language': 'en' }, ...(payload ? { payload } : {}) });
-  const place = () =>
+  const place = (extra: Record<string, unknown> = {}) =>
     call('POST', '/api/v1/orders', {
       deliveryAddressId: SEED_ADDRESS_DELIVERY_ID,
       billingAddressId: SEED_ADDRESS_BILLING_ID,
       deliveryMethodId: SEED_DELIVERY_METHOD_ID,
       paymentMethodId: SEED_PAYMENT_METHOD_ID,
+      ...extra,
     });
   const enterCoupon = () => call('POST', '/api/v1/cart/coupon', { code: CODE });
   interface CartAnswer {
@@ -150,6 +151,14 @@ describe('an order whose coupon stopped counting', () => {
     const refused = await place();
     expect(await orderCount()).toBe(before);
     await refusedAndPlacedAgain(refused, reason);
+  });
+
+  it('answers about the coupon, not about a higher total, when the request says what the buyer was shown', async () => {
+    await offer();
+    await cartWithCoupon();
+    await CASES[0]![2]();
+    const refused = await place({ expectedTotal: { amount: '0.01', currency: 'PLN' } });
+    await refusedAndPlacedAgain(refused, 'expired');
   });
 
   it.each(CASES)('is not placed at all when the cart is read first, which takes the coupon off because %s: %s', async (_why, reason, stop, own) => {
