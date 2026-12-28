@@ -284,7 +284,7 @@ płatności (`payment_status_changed`, przy otrzymaniu lub niepowodzeniu płatno
 
 Inne moduły rejestrują własne: koszyki (`cart_approval_requested`, `cart_approved`,
 `cart_rejected`), faktury (`invoice_issued`,
-`proforma_issued`), zapytania ofertowe (`quote_request_pdf` oraz
+`invoice_correction_issued`, `debit_note_issued`, `proforma_issued`), zapytania ofertowe (`quote_request_pdf` oraz
 jedenaście e-maili powiadomień `quote_request_customer_*` / `quote_request_operator_*`), CRM
 (`crm_event_reminder`), projekty (`projects_stage_deadline_alert`) i zadania
 (`tasks_task_reminder`, `tasks_daily_digest`). To, które z nich widać w danej instancji, zależy od

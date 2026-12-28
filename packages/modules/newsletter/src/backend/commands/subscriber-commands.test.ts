@@ -460,6 +460,19 @@ describe('double opt-in for an address that has a subscriber already', () => {
       expect(h.audits.at(-1)!['stateAfter']).not.toHaveProperty('language');
     });
 
+    it('under single opt-in a public form fills in a language and does not change one, and the account changes it', async () => {
+      const h = harness({ subscribers: [subscriber()] });
+      const signUp = (language: string, entry: 'public' | 'account') =>
+        asSystem(() => h.bus.run(makeSubscribeSubscriberCommand(again({ mode: 'single', entry, language }))));
+      await signUp('pl-PL', 'public');
+      expect(h.subscribers()[0]!['language']).toBe('pl-PL');
+      await signUp('en-US', 'public');
+      expect(h.subscribers()[0]!['language']).toBe('pl-PL');
+      expect(h.audits.at(-1)!['stateAfter']).not.toHaveProperty('language');
+      await signUp('en-US', 'account');
+      expect(h.subscribers()[0]!['language']).toBe('en-US');
+    });
+
     it("records an operator's language and channel at once, with the codes before and after", async () => {
       const h = harness({ subscribers: [subscriber()] });
       await asSystem(() =>

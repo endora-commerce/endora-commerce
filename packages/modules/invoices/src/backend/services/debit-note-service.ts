@@ -65,6 +65,8 @@ export interface DebitNoteServiceDeps {
    * always supplies it; without it (a unit test) such a note is in Polish.
    */
   languages?: InvoiceLanguagesResolver;
+  /** Issue #3284 — sends the buyer's e-mail; fails when it is worth another attempt (issue #3513). */
+  email?: (note: DebitNoteRecord, to: { buyerReadsReturn: boolean }) => Promise<void>;
 }
 
 /**
@@ -180,6 +182,12 @@ export class DebitNoteService implements DebitNotePort {
       ),
     );
     return { id: note.id, number: note.number };
+  }
+
+  async emailForReturn({ returnCaseId, buyerReadsReturn }: Parameters<DebitNotePort['emailForReturn']>[0]): Promise<void> {
+    if (!this.deps.email) return;
+    const note = await this.deps.emFactory().findOne(DebitNote, { returnCaseId });
+    if (note) await this.deps.email(await this.#record(note), { buyerReadsReturn });
   }
 
   /**
@@ -352,7 +360,19 @@ export class DebitNoteService implements DebitNotePort {
     const em = this.deps.emFactory();
     const note = await em.findOne(DebitNote, { id });
     if (!note || (await this.#inReach([note])).length === 0) throw notFound();
-    const lines = await em.find(DebitNoteLine, { debitNoteId: note.id }, { orderBy: { ordinal: 'asc' } });
+    return this.#record(note);
+  }
+
+  /** A note of `orderId`, for a buyer whose reach of that order the caller has decided (issue #3284). */
+  async getOfOrder(orderId: string, id: string): Promise<DebitNoteRecord> {
+    if (!isUuidShape(id) || !isUuidShape(orderId)) throw notFound();
+    const note = await this.deps.emFactory().findOne(DebitNote, { id, orderId });
+    if (!note) throw notFound();
+    return this.#record(note);
+  }
+
+  async #record(note: DebitNote): Promise<DebitNoteRecord> {
+    const lines = await this.deps.emFactory().find(DebitNoteLine, { debitNoteId: note.id }, { orderBy: { ordinal: 'asc' } });
     return {
       id: note.id,
       number: note.number,

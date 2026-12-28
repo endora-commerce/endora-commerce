@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   setupBackendServer,
@@ -9,7 +10,6 @@ import { ERROR_CODES } from '@endora-commerce/contracts';
 import { AuditLogEntry } from '@endora-commerce/platform/kernel';
 import {
   Address,
-  CustomerAddress,
   Organization,
   PaymentMethod,
 } from '../../helpers/package-entities.js';
@@ -62,20 +62,11 @@ describe('Quick-order default preferences', () => {
     });
     await em.persist(foreign).flush();
     foreignAddressId = foreign.id;
-    // Issue #769 — an address from the caller's **personal** book (`customers`).
-    // The preference table's address columns reference the organisation book
-    // (`addresses`) only, so this id can never be stored there.
-    const personal = em.create(CustomerAddress, {
-      customerAccountId: TEST_CUSTOMER_ID,
-      kind: 'delivery',
-      recipientName: 'Quick order personal address',
-      street: 'ul. Prywatna 769',
-      city: 'Warszawa',
-      postalCode: '00-769',
-      country: 'PL',
-    });
-    await em.persist(personal).flush();
-    personalAddressId = personal.id;
+    // Issue #769 — an address id from outside the caller's Organization book, as a
+    // former personal-book id is since `specs/173-b2c-address-book-merge/` release 2
+    // dropped that book. The preference table's address columns reference the
+    // organisation book (`addresses`) only, so this id can never be stored there.
+    personalAddressId = randomUUID();
   });
 
   afterAll(async () => {
@@ -145,7 +136,7 @@ describe('Quick-order default preferences', () => {
     expect((res.json() as { data: { shippingAddressId: string | null } }).data.shippingAddressId).toBeNull();
   });
 
-  it('refuses a personal-book address as a default with 403 ADDRESS_NOT_OWNED, not a database error (issue #769)', async () => {
+  it('refuses an id outside the Organization book as a default with 403 ADDRESS_NOT_OWNED, not a database error (issue #769)', async () => {
     for (const field of ['defaultBillingAddressId', 'defaultShippingAddressId'] as const) {
       const put = await h.app.inject({
         method: 'PUT',

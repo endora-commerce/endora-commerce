@@ -4,7 +4,7 @@ import { InMemoryMailer } from '../../../../packages/modules/email/src/backend/s
 import { ADMIN_COOKIE, resetReturnGraph } from './helpers.js';
 import { complaintReasonId } from './off-platform-fixtures.js';
 import { captureReturnsNotificationJobs, processReturnsNotification, type CapturedReturnsJob } from './notification-jobs.js';
-import { allowGuests, fileGuestCase, requestLink, trackingTokenOf, verificationsOf } from './guest-fixtures.js';
+import { allowGuests, fileGuestCase, requestLink, track, trackingTokenOf, verificationsOf } from './guest-fixtures.js';
 
 /**
  * `specs/181-guest-complaints/` T037 (US2; FR-044, FR-072; research R-5, R-7): every
@@ -90,6 +90,39 @@ describe('returns — the e-mails of a guest’s case', () => {
       expect(reject[0]!.text).toContain(linkOf(filed.caseId, 1));
     } finally {
       await admin('PATCH', '/api/v1/admin/returns/statuses/received', { notifyCustomerOnEntry: false });
+    }
+  });
+
+  // Issue #3284 — one e-mail says how the case was settled, and the shop's own note stays with the shop.
+  it('tells the guest once how the complaint was settled, also on the tracking page, never the internal note', async () => {
+    const entry = await admin('PATCH', '/api/v1/admin/returns/statuses/resolved', { notifyCustomerOnEntry: true });
+    expect(entry.statusCode, entry.body).toBe(200);
+    try {
+      const filed = await fileGuestCase(h, reasonId);
+      expect((await admin('POST', `/api/v1/admin/returns/${filed.caseId}/authorize`)).statusCode).toBe(200);
+      const settled = await admin('POST', `/api/v1/admin/returns/${filed.caseId}/settlement`, {
+        lines: [],
+        resolutionType: 'settled_outside',
+        resolutionNote: 'Difficult customer',
+      });
+      expect(settled.statusCode, settled.body).toBe(200);
+
+      const own = jobs.filter((j) => 'returnCaseId' in j && j.returnCaseId === filed.caseId && j.kind !== 'case_submitted');
+      expect(own).toEqual([{ kind: 'case_settled', returnCaseId: filed.caseId }]);
+      await processReturnsNotification(h, own[0]!);
+      const mails = mailsFor('return_guest_settled', filed.caseId);
+      expect(mails).toHaveLength(1);
+      expect(mails[0]!.to).toBe(filed.email);
+      expect(mails[0]!.text).toMatch(/settled outside the shop|poza sklepem/);
+      expect(mails[0]!.text).toContain(linkOf(filed.caseId, 1));
+      expect(JSON.stringify(mails[0])).not.toContain('Difficult customer');
+
+      const page = await track(h, trackingTokenOf(h, filed.caseId, 1));
+      expect(page.statusCode, page.body).toBe(200);
+      expect((page.json() as { data: { resolutionType: string } }).data.resolutionType).toBe('settled_outside');
+      expect(page.body).not.toContain('Difficult customer');
+    } finally {
+      await admin('PATCH', '/api/v1/admin/returns/statuses/resolved', { notifyCustomerOnEntry: false });
     }
   });
 

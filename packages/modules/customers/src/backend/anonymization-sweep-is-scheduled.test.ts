@@ -30,6 +30,7 @@ vi.mock('bullmq', () => ({
   Queue: class {
     readonly upsertJobScheduler = vi.fn(async () => undefined);
     readonly add = vi.fn(async () => undefined);
+    readonly obliterate = vi.fn(async () => undefined);
     readonly close = vi.fn(async () => undefined);
     constructor(readonly name: string) {
       bull.queues.push(this);
@@ -62,10 +63,7 @@ async function composeAndMountRoutes(host: { processRunsWorkers: boolean; module
     ...host,
     customers: {
       plugin: async () => undefined,
-      handle: () => ({
-        anonymizationSweepWorker: { sweep },
-        addressBookRetirement: { hasWork: async () => false, runInScope: vi.fn() },
-      }),
+      handle: () => ({ anonymizationSweepWorker: { sweep } }),
     },
   };
   const noop = (): void => undefined;

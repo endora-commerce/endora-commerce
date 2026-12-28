@@ -33,11 +33,12 @@ import type {
   ReturnRefundSettledEventV1,
   UnfinishedSettlementReadPort,
   ReturnRefundReadPort,
+  SettingNoticeRegistryPort,
   SettingWriteValidatorRegistryPort,
   SettingsAdminPort,
   TransactionalEmailSender,
 } from '@endora-commerce/contracts';
-import { RETURN_REFUND_SETTLED_EVENT, moneySum } from '@endora-commerce/contracts';
+import { ORDER_HOOKABLE_ACTIONS, RETURN_REFUND_SETTLED_EVENT, moneySum } from '@endora-commerce/contracts';
 
 /**
  * A payment attempt whose amount was captured: paid, or paid and since
@@ -57,6 +58,7 @@ import type { FastifyRequest } from 'fastify';
 import type { InvoicePlacementApplyPort } from '../ports/index.js';
 import { invoicesModule, type InvoicesModuleOptions, type InvoicesModuleHandle } from './plugin.js';
 import { startDeferredInvoiceSweep } from './workers/deferred-invoice-sweep-worker.js';
+import { createInvoiceEmailProducer, startInvoiceEmails, type InvoiceEmailProducer } from './workers/invoice-email-worker.js';
 import { CorrectiveInvoiceProvider } from './services/corrective-invoice.js';
 import { ErpSaleDocumentWritePortService } from './services/erp-sale-document-write-port.js';
 import { InvoicePdfBlockRegistry } from './services/invoice-pdf-block-registry.js';
@@ -68,6 +70,7 @@ import { InvoiceReadService, createInvoicePdfPort } from './services/invoice-rea
 import type { InvoiceNumberGenerator } from './services/invoice-number-generator.js';
 import { NumberingConfigurationService } from './services/numbering-configuration.js';
 import { createNumberingPatternValidator } from './services/numbering-write-validator.js';
+import { createProformaOnOrderNotice } from './services/proforma-on-order.js';
 import {
   createAssetImageLoader,
   createChannelUrlFactsResolver,
@@ -76,6 +79,7 @@ import {
   createReturnRefundsLookup,
 } from './services/cross-module-context.js';
 import { INVOICE_ISSUED_DEFAULT } from './email-templates/invoice-issued.default.js';
+import { DEBIT_NOTE_ISSUED_DEFAULT, INVOICE_CORRECTION_ISSUED_DEFAULT } from './email-templates/return-documents.default.js';
 import { PROFORMA_ISSUED_DEFAULT } from './email-templates/proforma-issued.default.js';
 import { InvoiceExternalAttachment } from './entities/invoice-external-attachment.entity.js';
 import { InvoiceLine } from './entities/invoice-line.entity.js';
@@ -147,6 +151,8 @@ export interface InvoicesCradle {
   /** Whether this process consumes queues, and the connection to build a consumer on (issue #2903). */
   readonly processRunsWorkers: boolean;
   readonly moduleQueueRedis: Redis | undefined;
+  /** Issue #3513 — the producing side of the e-mails about an issued document. */
+  readonly invoiceEmailProducer: InvoiceEmailProducer;
   readonly commandBus: CommandBus;
   readonly emFactory: () => EntityManager;
   readonly eventBus: EventBus;
@@ -236,6 +242,10 @@ export function registerModule(ctx: ModuleContext): void {
       })
       .singleton(),
 
+    invoiceEmailProducer: ctx
+      .asFunction(({ moduleQueueRedis }: InvoicesCradle) => createInvoiceEmailProducer(moduleQueueRedis))
+      .singleton(),
+
     invoices: ctx
       .asFunction(({ emFactory, eventBus, auditLogService, commandBus }: InvoicesCradle) => {
         const cradle = (): InvoicesCradle => ctx.cradle<InvoicesCradle>();
@@ -261,6 +271,7 @@ export function registerModule(ctx: ModuleContext): void {
           // `null` for a provider that is absent, off or unknown.
           saleDocumentAttachments: cradle().invoiceAttachmentFetchRegistry,
           eventBus,
+          enqueueIssuedEmail: (invoiceId) => cradle().invoiceEmailProducer.enqueue(invoiceId),
           commandBus,
           auditLog: auditLogService,
           settingsService: lazyPort<InvoicesModuleOptions['settingsService']>(
@@ -525,6 +536,20 @@ export function registerModule(ctx: ModuleContext): void {
       .invoices.handle.autoIssueReactor.onOrderStatusChanged(payload);
   });
 
+  // Issue #3448 — the proforma of an order placed with a bank transfer, where the channel asks for
+  // it. An outbox row, written with the order and delivered after it commits, at least once.
+  ctx.commandHooks([
+    {
+      id: 'proforma-on-order',
+      on: ORDER_HOOKABLE_ACTIONS.place,
+      phase: 'afterCommit',
+      handler: ({ data }) =>
+        ctx
+          .cradle<InvoicesCradle>()
+          .invoices.handle.proformaOnOrder.afterPlacement({ id: data.orderId, salesChannelId: data.salesChannelId }),
+    },
+  ] as const);
+
   /**
    * Issue #2903 — a return finished: the order's automatic invoice that waited
    * for it is issued. A settlement whose decision was dropped finishes nothing
@@ -533,6 +558,15 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.subscribe(RETURN_REFUND_SETTLED_EVENT, async (payload) => {
     const { orderId } = payload as unknown as ReturnRefundSettledEventV1;
     if (orderId) await ctx.cradle<InvoicesCradle>().invoices.handle.autoIssueReactor.resume(orderId);
+  });
+
+  /**
+   * Issue #3284 — a correction just issued is e-mailed to the buyer, as an
+   * invoice is, when `invoices.email.send_on_issue` is on.
+   */
+  ctx.subscribe('invoice.corrected.v1', async (payload) => {
+    const { invoiceId } = payload as unknown as { invoiceId: string };
+    await ctx.cradle<InvoicesCradle>().invoices.handle.emailDispatcher.issued(invoiceId);
   });
 
   // The clock of the waiting invoices (issue #2903): a Job Scheduler and its
@@ -551,6 +585,18 @@ export function registerModule(ctx: ModuleContext): void {
       onClose: (close) => {
         app.addHook('onClose', close);
       },
+    });
+  });
+
+  // The e-mails about an issued document (issue #3513): `workers/invoice-email-worker.ts`.
+  ctx.routes(async (app) => {
+    const cradle = ctx.cradle<InvoicesCradle>();
+    app.addHook('onClose', () => cradle.invoiceEmailProducer.close());
+    startInvoiceEmails({
+      dispatcher: cradle.invoices.handle.emailDispatcher,
+      processRunsWorkers: cradle.processRunsWorkers,
+      moduleQueueRedis: cradle.moduleQueueRedis,
+      attach: (worker) => ctx.worker(worker, { logger: app.log }),
     });
   });
 
@@ -583,7 +629,16 @@ export function registerModule(ctx: ModuleContext): void {
     // that fails closed.
     const defaults = lazyPort<EmailDefaultsRegistryPort>(ctx, 'emailDefaultsPort');
     defaults.register('invoice_issued', INVOICE_ISSUED_DEFAULT, 'invoices');
+    defaults.register('invoice_correction_issued', INVOICE_CORRECTION_ISSUED_DEFAULT, 'invoices');
+    defaults.register('debit_note_issued', DEBIT_NOTE_ISSUED_DEFAULT, 'invoices');
     defaults.register('proforma_issued', PROFORMA_ISSUED_DEFAULT, 'invoices');
+  });
+
+  // Issue #3448 — the setting that issues proformas says when it cannot. What it asks runs when the
+  // Settings screen is read, never at boot; the registry filters it by contributor, as below.
+  const proformaOnOrderNotice = createProformaOnOrderNotice({
+    channelIds: () => ctx.cradle<InvoicesCradle>().invoices.handle.proformaOnOrder.channelIds(),
+    missingIn: (channelId) => ctx.cradle<InvoicesCradle>().invoices.handle.proformaOnOrder.missingIn(channelId),
   });
 
   /**
@@ -603,6 +658,7 @@ export function registerModule(ctx: ModuleContext): void {
       'settingWriteValidatorRegistry',
     );
     validators.register(createNumberingPatternValidator());
+    lazyPort<SettingNoticeRegistryPort>(ctx, 'settingNoticeRegistry').register(proformaOnOrderNotice);
   });
 
   /**
