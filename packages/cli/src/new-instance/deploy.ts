@@ -253,6 +253,8 @@ const BACKEND_ENVIRONMENT: readonly string[] = [
   '  # Requests a minute from one client address. Every page the storefront renders',
   '  # counts as one client. Empty, the limit is 1000.',
   '  BACKEND_RATE_LIMIT_MAX: ${BACKEND_RATE_LIMIT_MAX:-}',
+  '  # PostgreSQL connections one backend process may open. Empty, 10.',
+  '  DATABASE_POOL_MAX: ${DATABASE_POOL_MAX:-}',
   '  # Demo instances that publish an administrator password ONLY: `off` switches',
   '  # off the account-wide limit on wrong administrator passwords. Empty, the',
   '  # limit is on.',
@@ -1237,6 +1239,14 @@ const RUNTIME_INPUTS: readonly RuntimeInput[] = [
       'How many requests one client address may make a minute. Empty, 1000. All pages the ' +
       'storefront renders count as one client, so a storefront with much traffic needs more: ' +
       'start with 10 requests per page view, times the page views a second to carry, times 60.',
+    example: '',
+  },
+  {
+    name: 'DATABASE_POOL_MAX',
+    meaning:
+      'How many PostgreSQL connections one backend process may open. Empty, 10. More orders at ' +
+      'the same time need more. Multiplied by the number of backend processes, it has to stay ' +
+      'below max_connections of PostgreSQL (100 by default), with some left for migrations.',
     example: '',
   },
   {
