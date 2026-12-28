@@ -20,6 +20,7 @@ import type { AlternativeResolution, ReturnCaseDetail } from '@endora-commerce/c
 import { returnsClient } from '../api/returns-client.js';
 import { RefundAccountField } from '../components/RefundAccountField.js';
 import { browserTimeZone, consentDateError, localDateTimeValue, type ConsentDateError } from '../lib/consent-date.js';
+import { lateWithdrawal } from '../lib/late-withdrawal.js';
 import { ResolutionRadioGroup } from '../components/ResolutionRadioGroup.js';
 
 /** The id of the panel, which the settlement form's hint moves focus to. */
@@ -87,6 +88,8 @@ export function ConsumerWithdrawalPanel(props: {
   const { hasPermission } = useAuth();
   const consent = rc.alternativeResolutionConsent;
   const settled = rc.resolutionType !== null;
+  // What to check before refusing, so only while the case can still be refused.
+  const late = settled || closed ? null : lateWithdrawal(rc);
   const resolutionLabel = (resolution: string): string => tc(`returns.detail.resolution.${resolution}`);
 
   return (
@@ -96,6 +99,13 @@ export function ConsumerWithdrawalPanel(props: {
       </CardHeader>
       <CardContent className="space-y-3 text-sm">
         <p className="text-muted-foreground">{t('consent.explanation')}</p>
+        {late ? (
+          <Alert variant={late.inShopPeriod ? 'default' : 'warning'}>
+            <AlertDescription>
+              {t(late.inShopPeriod ? 'consent.lateInShopPeriod' : 'consent.late', { date: formatDateTime(late.endedAt, language) })}
+            </AlertDescription>
+          </Alert>
+        ) : null}
         {rc.buyerTaxId ? <p>{t('consent.buyerTaxId', { taxId: rc.buyerTaxId })}</p> : null}
         {consent ? (
           <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1">

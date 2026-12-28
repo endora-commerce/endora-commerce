@@ -1113,8 +1113,10 @@ modułu Shipments, więc jego wyłączenie nie zmienia żadnego z terminów.
   `0` lub na mniej dni nie może go skrócić.
 - **7 dni karencji.** Operator może zrealizować zamówienie, zanim paczka dotrze, dlatego odstąpienie
   od umowy pozostaje możliwe jeszcze przez 7 dni kalendarzowych po późniejszym z dwóch końców:
-  terminu ustawowego i okresu bezpłatnego zwrotu kanału. Odstąpienie złożone w okresie karencji jest
-  przyjmowane i oznaczane jako złożone po terminie ustawowym, do oceny operatora.
+  terminu ustawowego i okresu bezpłatnego zwrotu kanału. Odstąpienie złożone po terminie
+  ustawowym jest przyjmowane, a panel **Odstąpienie konsumenta od umowy** w otwartej sprawie mówi, kiedy
+  skończyło się 14 dni, do oceny operatora (zob. [Odstąpienie konsumenta od umowy: przewodnik dla
+  sklepu](./consumer-withdrawals.md)).
 
 We wcześniejszych wydaniach okres bezpłatnego zwrotu kończył się dokładnie `free_return_days × 24 h` po
 ostatniej edycji zamówienia. Teraz kończy się do jednego dnia później (do trzech przy weekendzie),

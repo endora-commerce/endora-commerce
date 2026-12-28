@@ -310,7 +310,7 @@ export default async function QuickOrderPage({
 
       <h2>{t('quickOrder.search.heading')}</h2>
       <p className="b2b-auth__hint">{t('quickOrder.search.hint')}</p>
-      <form action={searchAction} className="b2b-auth__form">
+      <form action={searchAction} className="b2b-auth__form mb-4">
         <div className="b2b-auth__field">
           <input type="search" name="q" defaultValue={searchQuery} placeholder={t('quickOrder.search.placeholder')} />
         </div>
