@@ -1,0 +1,138 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { Link, MemoryRouter } from 'react-router-dom';
+import { renderWithI18n } from '../../helpers/render-with-i18n';
+import { adminSession, withSession } from '../../helpers/render-with-session';
+import { installOffsetParentShim } from '../../helpers/layout-shim';
+import en from '../../../../packages/modules/_i18n/i18n/en.json';
+import returnsEn from '../../../../packages/modules/returns/i18n/en.json';
+
+/**
+ * Issue #905 — by when a consumer's withdrawal has to be reimbursed: a column of the list, and
+ * a filter by where it stands, which the command palette opens the list on.
+ */
+
+installOffsetParentShim();
+
+const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn() }));
+
+vi.mock('@endora-commerce/admin-kit/lib', async () => {
+  const actual = await vi.importActual<typeof import('@endora-commerce/admin-kit/lib')>('@endora-commerce/admin-kit/lib');
+  return {
+    ...actual,
+    apiClient: {
+      get: (...args: unknown[]) => api.get(...args),
+      post: (...args: unknown[]) => api.post(...args),
+      put: (...args: unknown[]) => api.put(...args),
+      patch: (...args: unknown[]) => api.patch(...args),
+      delete: (...args: unknown[]) => api.delete(...args),
+    },
+  };
+});
+
+const { ReturnsList } = await import('../../../../packages/modules/returns/src/admin/pages/ReturnsList');
+
+const LIST = '/api/v1/admin/returns?';
+const ROW = {
+  id: 'aaaaaaaa-0000-4000-8000-000000000001',
+  rmaNumber: null,
+  reference: '#AAAAAAAA',
+  kind: 'complaint',
+  orderId: null,
+  offPlatform: true,
+  guest: true,
+  productLabel: 'Drill X200',
+  lineCount: 1,
+  purchaseDate: '2026-10-01',
+  statusCode: 'new',
+  statusLabel: 'New',
+  totalRefundAmount: 0,
+  currency: 'PLN',
+  submittedAt: '2026-11-01T10:00:00Z',
+  customerAccountId: null,
+  customerName: 'Gość Kowalski',
+  organizationName: null,
+  authorizedBy: null,
+};
+const OVERDUE = {
+  ...ROW,
+  id: 'bbbbbbbb-0000-4000-8000-000000000002',
+  reference: '#BBBBBBBB',
+  reimbursement: { state: 'overdue', dueAt: '2026-11-15T22:59:59.999Z', pastDue: true },
+};
+
+const BUNDLE = { core: en as Record<string, string>, returns: returnsEn as Record<string, string> };
+
+beforeEach(() => {
+  for (const fn of Object.values(api)) fn.mockReset();
+  api.get.mockImplementation(async (path: string) => {
+    if (path.startsWith('/api/v1/admin/returns/statuses')) return { data: { statuses: [], transitions: [] } };
+    if (path.startsWith('/api/v1/admin/returns/list-views')) return { data: [] };
+    if (path.startsWith(LIST)) return { data: { rows: [ROW, OVERDUE], total: 2, counts: {} } };
+    return { data: [] };
+  });
+});
+afterEach(() => vi.restoreAllMocks());
+
+async function renderList(path = '/returns') {
+  const user = userEvent.setup();
+  renderWithI18n(
+    withSession(
+      <MemoryRouter initialEntries={[path]}>
+        <ReturnsList />
+        <Link to="/returns?reimbursement=overdue,due_soon">palette</Link>
+      </MemoryRouter>,
+      // The kit pager reads the admin's remembered page size, inside the session (issue #1500).
+      { session: adminSession({ permissions: ['*'] }) },
+    ),
+    BUNDLE,
+  );
+  await screen.findAllByRole('link', { name: '#AAAAAAAA' });
+  return user;
+}
+
+const listRequests = () =>
+  api.get.mock.calls
+    .map(([path]) => path)
+    .filter((path): path is string => typeof path === 'string' && path.startsWith(LIST))
+    .map((path) => new URLSearchParams(path.slice(path.indexOf('?') + 1)));
+
+const states = () => listRequests().at(-1)!.get('reimbursement');
+const sort = () => listRequests().at(-1)!.get('sort');
+const filter = () => screen.getByRole('button', { name: new RegExp(returnsEn['list.reimbursement']) });
+
+describe('ReturnsList — the refund deadline of a consumer withdrawal (#905)', () => {
+  it('shows where a withdrawal stands, and nothing on the other cases', async () => {
+    await renderList();
+    const row = (reference: string) => within(screen.getAllByRole('link', { name: reference })[0]!.closest('tr')!);
+    expect(row('#BBBBBBBB').getByText(returnsEn['reimbursement.state.overdue'])).toBeInTheDocument();
+    expect(row('#AAAAAAAA').queryByText(returnsEn['reimbursement.state.overdue'])).toBeNull();
+  });
+
+  it('filters by the state, the earliest date first, and goes back to the newest case without it', async () => {
+    const user = await renderList();
+    expect(screen.queryByRole('option', { name: returnsEn['list.sort.reimbursementDueAsc'] })).toBeNull();
+    await user.click(filter());
+    await user.click(await screen.findByRole('checkbox', { name: returnsEn['reimbursement.state.payout_pending'] }));
+    await waitFor(() => expect(states()).toBe('payout_pending'));
+    expect(sort()).toBe('reimbursementDueAt:asc');
+    expect(screen.getByRole('option', { name: returnsEn['list.sort.reimbursementDueAsc'], hidden: true })).toBeInTheDocument();
+    await user.click(screen.getByRole('checkbox', { name: returnsEn['reimbursement.state.payout_pending'] }));
+    await waitFor(() => expect(states()).toBeNull());
+    expect(sort()).toBe('submittedAt:desc');
+  });
+
+  it('opens on the filter from the palette, asking for nothing else first, and drops what it does not know', async () => {
+    await renderList('/returns?reimbursement=due_soon,overdue,late');
+    expect(listRequests().every((p) => p.get('reimbursement') === 'overdue,due_soon' && p.get('sort') === 'reimbursementDueAt:asc')).toBe(true);
+  });
+
+  it('takes the palette entry while the list is open, dropping the other filters', async () => {
+    const user = await renderList();
+    await user.selectOptions(screen.getByRole('combobox', { name: returnsEn['list.filter.correction'] }), 'to_issue');
+    await user.click(screen.getByRole('link', { name: 'palette' }));
+    await waitFor(() => expect(states()).toBe('overdue,due_soon'));
+    expect(listRequests().at(-1)!.has('correction')).toBe(false);
+  });
+});
