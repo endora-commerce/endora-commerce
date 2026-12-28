@@ -6,6 +6,7 @@ import {
   readCount,
   readCurrency,
   readMoney,
+  readSku,
   writeAmount,
   writeCount,
   writeCurrency,
@@ -135,6 +136,16 @@ describe('errorFiguresQuery — the figures a refusal carries beside its code', 
       currency: 'PLN',
     });
     expect(errorFiguresQuery(err)).toBe('');
+  });
+
+  it('a refused variant carries the SKU, never the name, and none that reads as text (#3558)', () => {
+    const refusal = (sku: unknown) =>
+      new StorefrontApiError(422, 'PRODUCT_VARIANT_REQUIRED', 'x', undefined, { sku, productName: 'Shirt' });
+    expect(errorFiguresQuery(refusal('SHIRT-1/L'))).toBe('&sku=SHIRT-1%2FL');
+    expect(errorFiguresQuery(refusal('call us now'))).toBe('');
+    expect(errorFiguresQuery(refusal(undefined))).toBe('');
+    expect(readSku('<b>x</b>')).toBeNull();
+    expect(readSku('x'.repeat(65))).toBeNull();
   });
 
   it('a minimum refusal carries the minimum, never the product name', () => {

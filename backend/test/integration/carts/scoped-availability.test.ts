@@ -155,7 +155,7 @@ describe('163 — basket acquisition seams honour scoped availability [integrati
     const absent = await build(absentId);
     expect(absent.statusCode, absent.body).toBe(200);
     expect((absent.json() as { data: { rejected: unknown[] } }).data.rejected).toEqual([
-      { index: 0, productId: absentId, variantId: null, quantity: 1, reason: 'product_not_found' },
+      { index: 0, productId: absentId, variantId: null, quantity: 1, reason: 'product_not_found', message: expect.any(String) },
     ]);
     expect((await view()).map((line) => line.productId)).toEqual([on.id]);
     await completeActiveBaskets();

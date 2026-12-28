@@ -3189,6 +3189,15 @@
         }
       }
     },
+    "/api/v1/admin/customers/{id}/history": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/customers/{id}/impersonate": {
       "post": {
         "responses": {
@@ -6009,6 +6018,15 @@
         }
       }
     },
+    "/api/v1/admin/organizations/{id}/history": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/organizations/{id}/impersonate": {
       "post": {
         "responses": {
@@ -8453,6 +8471,24 @@
         }
       }
     },
+    "/api/v1/admin/quote-requests/{id}/items/{itemId}/variant": {
+      "put": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/quote-requests/{id}/items/{itemId}/variants": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/quote-requests/{id}/line-catalog": {
       "get": {
         "responses": {
@@ -8897,6 +8933,38 @@
         }
       }
     },
+    "/api/v1/admin/returns/{id}/refund-account": {
+      "delete": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "put": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/returns/{id}/refund-payout": {
+      "put": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/returns/{id}/refund-statement": {
       "get": {
         "responses": {
@@ -8906,6 +8974,15 @@
         }
       },
       "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/returns/{id}/reimbursement-exclusion": {
+      "put": {
         "responses": {
           "200": {
             "description": "OK"
@@ -8965,6 +9042,15 @@
     },
     "/api/v1/admin/returns/{id}/transition": {
       "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/returns/{id}/withdrawal-received-at": {
+      "put": {
         "responses": {
           "200": {
             "description": "OK"
@@ -10749,6 +10835,15 @@
         }
       }
     },
+    "/api/v1/cart/items/batch": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/cart/items/{itemId}": {
       "delete": {
         "responses": {
@@ -10929,6 +11024,29 @@
     },
     "/api/v1/catalog/sitemap.xml": {
       "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/checkout/draft": {
+      "delete": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "put": {
         "responses": {
           "200": {
             "description": "OK"
@@ -11654,6 +11772,22 @@
         }
       }
     },
+    "/api/v1/orders/{orderId}/withdrawal": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/organization/carts": {
       "get": {
         "responses": {
@@ -11957,6 +12091,15 @@
     },
     "/api/v1/product-reviews": {
       "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/product-reviews/listing": {
+      "get": {
         "responses": {
           "200": {
             "description": "OK"

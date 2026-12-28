@@ -310,6 +310,9 @@ export default async function QuoteRequestDetailPage({
                               </span>
                             ) : null}
                           </small>
+                          {it.needsVariant ? (
+                            <div style={{ fontSize: 12, fontWeight: 500 }}>{t('account.quoteRequest.line.needsVariant')}</div>
+                          ) : null}
                           {it.lineNote ? <div className="muted" style={{ fontSize: 11 }}>{it.lineNote}</div> : null}
                           {/* Spec 208 (FR-002) — the representative's description, after the customer's note. */}
                           {it.lineDescription ? (
@@ -367,9 +370,15 @@ export default async function QuoteRequestDetailPage({
             </table>
           </TableScroll>
         </FoldingTable>
-        {/* Issue #3309 — the order's own VAT once it is one; until then it follows who pays and where. */}
+        {/* Issue #3309 — the order's own VAT once it is one; until then that of the payer the quote shows, else the buyer's. */}
         {vatRows.length > 0 && rfq.status !== 'Completed' ? (
-          <p className="mt-2 text-[13px] text-muted">{t('account.quoteRequest.totals.vatMayChange')}</p>
+          <p className="mt-2 text-[13px] text-muted">
+            {t(
+              rfq.parties?.payer && rfq.parties.payer.organizationId !== rfq.parties.branch.organizationId
+                ? 'account.quoteRequest.totals.vatOfPayer'
+                : 'account.quoteRequest.totals.vatMayChange',
+            )}
+          </p>
         ) : null}
       </div>
 
@@ -393,6 +402,7 @@ export default async function QuoteRequestDetailPage({
         resubmitAction={resubmitAction}
         canConvert={abilities.editCart}
         convertRefusal={convertRefusal}
+        awaitingSeller={rfq.awaitingSeller === true}
         // Issue #2371 — outside-org still receives canResubmit when the role allows it; the
         // actions row shows a disabled *Submit again* tied to the same note as *Place order*,
         // instead of dropping the control with no explanation. The server stays the safety net.

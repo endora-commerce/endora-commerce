@@ -11,16 +11,19 @@ const COMPILED_AT = new Date('2026-12-18T10:00:00Z');
 const BEFORE = new Date('2026-12-18T09:00:00Z');
 const AFTER = new Date('2026-12-18T11:00:00Z');
 
+const LANGUAGES = { urlLanguages: [], aliases: [] };
+
 const snapshot = (over: Partial<CompileSnapshot> = {}): CompileSnapshot => ({
   active: true,
   compiledAt: COMPILED_AT,
   publicIds: new Set(['pub']),
   lazyIds: new Set(['lazy']),
   warnings: new Map(),
+  languages: LANGUAGES,
   ...over,
 });
 
-const rule = (id: string, over: { enabled?: boolean; updatedAt?: Date } = {}) => ({ id, enabled: over.enabled ?? true, updatedAt: over.updatedAt ?? BEFORE });
+const rule = (id: string, over: { enabled?: boolean; updatedAt?: Date; sourcePath?: string } = {}) => ({ id, sourcePath: over.sourcePath ?? `/old-${id}`, enabled: over.enabled ?? true, updatedAt: over.updatedAt ?? BEFORE });
 
 describe('ruleStanding (213 T154)', () => {
   it('answers a public rule in_force and a lazy rule in_force_lazy', () => {
@@ -41,6 +44,11 @@ describe('ruleStanding (213 T154)', () => {
 
   it('answers channel_inactive on an inactive channel', () => {
     expect(ruleStanding(rule('pub'), snapshot({ active: false }))).toEqual({ tier: 'none', health: 'channel_inactive' });
+  });
+
+  it('answers source_protected for a source the storefront needs, though the last compile served the rule (#3689)', () => {
+    expect(ruleStanding(rule('pub', { sourcePath: '/cart/old' }), snapshot())).toEqual({ tier: 'none', health: 'source_protected' });
+    expect(ruleStanding(rule('pub', { sourcePath: '/cart/old', enabled: false }), snapshot()).health).toBe('disabled');
   });
 
   it.each(['language_not_served', 'unsafe_target', 'shadowed_by_live_page', 'behind_redirect_to_live_page', 'dropped_loop', 'channel_inactive'] as const)(
@@ -89,6 +97,7 @@ describe('snapshotOf (213 T154)', () => {
   it('reads the tiers from the two maps and groups the stored warnings by rule, skipping the truncated count', () => {
     const snap = snapshotOf({
       active: true,
+      languages: LANGUAGES,
       publicMap: map(['a']),
       lazySet: map(['b']),
       state: {
@@ -105,7 +114,7 @@ describe('snapshotOf (213 T154)', () => {
 
   it('keeps the rules a loop warning names, and none for one stored before they were recorded (#3280)', () => {
     const warnings = [{ ruleId: 'c', code: 'dropped_loop', loopWith: ['a', 'b'] }, { ruleId: 'd', code: 'dropped_loop' }];
-    const snap = snapshotOf({ active: true, publicMap: map([]), lazySet: map([]), state: { compiledAt: COMPILED_AT, warnings } });
+    const snap = snapshotOf({ active: true, languages: LANGUAGES, publicMap: map([]), lazySet: map([]), state: { compiledAt: COMPILED_AT, warnings } });
     expect(ruleStanding(rule('c'), snap)).toEqual({ tier: 'none', health: 'dropped_loop', loopWith: ['a', 'b'] });
     expect(ruleStanding(rule('d'), snap)).toEqual({ tier: 'none', health: 'dropped_loop' });
     const stored = new Map([['b', { sourceDisplay: '/B', languageCode: 'de' }]]);
@@ -116,6 +125,6 @@ describe('snapshotOf (213 T154)', () => {
   });
 
   it('has no compile time without a state row', () => {
-    expect(snapshotOf({ active: true, publicMap: map([]), lazySet: map([]), state: null }).compiledAt).toBeNull();
+    expect(snapshotOf({ active: true, languages: LANGUAGES, publicMap: map([]), lazySet: map([]), state: null }).compiledAt).toBeNull();
   });
 });

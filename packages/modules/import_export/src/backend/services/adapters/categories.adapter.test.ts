@@ -211,6 +211,7 @@ describe('214 T045 — the categories import reads the URL-key columns', () => {
   it('round-trips: the exported file imports as the same rows, ids and own keys, and no inherit', async () => {
     const r = rig();
     const exported = await service(r).exportToCsv('categories');
+    expect(exported.startsWith('\uFEFFid,')).toBe(true);
     const report = await service(r).importFromCsv('categories', exported);
     expect(report.errors).toEqual([]);
     expect(r.calls).toEqual([

@@ -45,6 +45,12 @@ describe('validateTree — the Line items table (153)', () => {
     expect(error.details).toMatchObject({ path: 'content.0.props.columns', blockName: TABLE, limit: 'maxColumns', max: 16 });
   });
 
+  it('issue #3418 — names the limit of the entries under a column’s value', () => {
+    const under = Array.from({ length: 9 }, () => ({ field: 'x' }));
+    const error = refusal(() => validateTree(tree([table({ columns: [{ id: 'c1', field: 'x', under }] })]), facts()));
+    expect(error.details).toMatchObject({ path: 'content.0.props.columns.0.under', limit: 'maxDetailEntries', max: 8 });
+  });
+
   it('refuses a collection the type does not declare', () => {
     const error = refusal(() => validateTree(tree([table({ collection: 'other' })]), facts()));
     expect(error.details).toMatchObject({ path: 'content.0.props.collection', collection: 'other', blockName: TABLE });

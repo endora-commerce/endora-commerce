@@ -64,6 +64,7 @@ const SAFE: Record<string, { kind: Kind; why: string }> = {
   at: { kind: 'id', why: 'the id of a part of the page, a constant of the source; compared, never printed (`lib/arrived-at.ts`)' },
   id: { kind: 'id', why: 'an order id the page looks up' },
   orderId: { kind: 'id', why: 'an order id the page looks up' },
+  case: { kind: 'id', why: 'a return case’s id the receipt of a withdrawal looks up (issue #905)' },
   rfqId: { kind: 'id', why: 'a quote-request id the page looks up' },
   // `specs/199-quote-request-parties/` T049 — the checkout a converted quote opens: both ids are
   // copied from a validated address only when uuid-shaped (`lib/quote-requests/checkout-url.ts`).
@@ -110,6 +111,14 @@ const SAFE: Record<string, { kind: Kind; why: string }> = {
   rfqSkips: {
     kind: 'structured',
     why: 'the quote-request conversion’s skips, in the `cartSkips` shape and through the same reader (`lib/batchReport.ts`; #1161)',
+  },
+  leftOut: {
+    kind: 'structured',
+    why: 'the lines ordering again left out — product/variant ids and reason codes, no names — matched against the order’s own lines on read (`lib/orders/left-out.ts`; #3558)',
+  },
+  sku: {
+    kind: 'id',
+    why: 'a product’s SKU beside a refused variant, written and read only as `^[\\p{L}\\p{N}][\\p{L}\\p{N}._/+-]{0,63}$` (`lib/url-typed-values.ts`; #3558)',
   },
   // Numbers.
   page: { kind: 'number', why: 'a page number' },

@@ -114,6 +114,13 @@ export const entries: Readonly<Record<string, ClientFetchLedgerEntry>> = {
       'server render of somebody else’s count is worse than none.',
     retiredBy: NOT_PAGE_CONTENT,
   },
+  'storefront/components/ProductCardActions.tsx#inList': {
+    firstPaint: false,
+    reason:
+      'Issue #3558 — whether this buyer’s own list holds a product sold in variants, which shows the ' +
+      'button that takes it off. The link to choose a variant beside it does not depend on it.',
+    retiredBy: NOT_PAGE_CONTENT,
+  },
   'storefront/components/ShoppingListHeartBadge.tsx#count': {
     firstPaint: false,
     reason: 'FR-020 — this visitor’s shopping-list count, in the header.',

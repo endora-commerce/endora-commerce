@@ -1,6 +1,7 @@
 import { categoryLogicalPath, type CmsPageIndexEntry } from '@endora-commerce/contracts';
 import { getCategoryTree } from './api/catalog';
 import type { RequestContext } from './api/client';
+import { getCustomerRegistrationOptions } from './api/customer-registration';
 import { getCmsPagesBySlugs } from './api/cms';
 import { isModuleDisabled } from './api/module-absence';
 import type { ModulePresenceSet } from './api/module-presence';
@@ -31,6 +32,8 @@ export interface FooterLinks {
   readonly categories: ReadonlyArray<{ readonly path: string; readonly name: string }>;
   /** The address, in the page's language, of each looked-for page that is served in it. */
   readonly pages: Readonly<Partial<Record<FooterPageSlug, string>>>;
+  /** The shop sells to consumers, who may withdraw from a contract (issue #905): it lets one register alone. */
+  readonly consumers: boolean;
 }
 
 const CATEGORY_COUNT = 4;
@@ -67,17 +70,20 @@ export async function getFooterLinks(
   anonymousAccess: boolean,
   modules: Pick<ModulePresenceSet, 'isPresent'>,
 ): Promise<FooterLinks> {
-  const [tree, index] = await Promise.all([
+  const [tree, index, registration] = await Promise.all([
     anonymousAccess ? getCategoryTree(ctx).catch((err: unknown) => leftOut('categories', err)) : [],
     modules.isPresent('cms')
       ? getCmsPagesBySlugs(FOOTER_PAGE_SLUGS, ctx, anonymousAccess).catch((err: unknown) => leftOut('pages', err))
       : [],
+    getCustomerRegistrationOptions(ctx, { revalidate: 300 }),
   ]);
   // One root over the whole catalogue is not a choice of departments: "Catalog" stands above it already.
   const departments = tree.length === 1 && tree[0]!.children.length > 0 ? tree[0]!.children : tree;
   return {
     categories: departments.slice(0, CATEGORY_COUNT).map(({ urlKey, name }) => ({ path: categoryLogicalPath(urlKey), name })),
     pages: footerPagesIn(index, locale),
+    // Unknown is shown: a company loses nothing by the link, a consumer would lose the way in.
+    consumers: registration?.allowRegistrationWithoutOrganization ?? true,
   };
 }
 

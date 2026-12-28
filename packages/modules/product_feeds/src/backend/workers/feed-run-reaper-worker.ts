@@ -1,5 +1,6 @@
 import type { Queue, Worker } from 'bullmq';
 import type { Redis } from 'ioredis';
+import type { EarlyRunService } from '../services/early-run.service.js';
 import type { FeedRunReaperService } from '../services/feed-run-reaper.service.js';
 import {
   createFeedReaperWorker,
@@ -22,6 +23,9 @@ import {
  * scheduled feeds at all — and, since issue #120, no system scope and so no
  * `tenant.escape_hatch` audit row for a tick that finds no run claimed.
  *
+ * The same tick starts the early runs that are due (issue #439). The scope is
+ * opened when either half has something to do.
+ *
  * The sweep never throws out of the handler. A reaper that fails a job on a
  * transient database blip would be retried, log noise, and eventually be
  * silently disabled by an operator — whereas the next tick five minutes later
@@ -35,11 +39,17 @@ export const FEED_REAPER_CRON = '*/5 * * * *';
 
 export interface FeedRunReaperTickDeps {
   reaper: Pick<FeedRunReaperService, 'releaseStaleClaims' | 'hasClaimedRuns'>;
+  earlyRuns: Pick<EarlyRunService, 'hasDueFeeds' | 'startDue'>;
   logWarn?: (message: string, detail: Record<string, unknown>) => void;
 }
 
 export interface FeedRunReaperWorkerDeps extends FeedRunReaperTickDeps {
   redis: Redis;
+}
+
+/** Whether the tick has anything to do. A claim is asked about first; most ticks stop at the two questions. */
+async function hasTickWork(deps: FeedRunReaperTickDeps): Promise<boolean> {
+  return (await deps.reaper.hasClaimedRuns()) || (await deps.earlyRuns.hasDueFeeds());
 }
 
 /** One sweep. Logged, never rethrown — see the note above. */
@@ -50,23 +60,29 @@ function reapTick(deps: FeedRunReaperTickDeps): () => Promise<void> {
     } catch (err) {
       deps.logWarn?.('product_feeds: stale-claim sweep failed', { error: String(err) });
     }
+    // After the sweep, so a feed whose dead run was just released is started in the same tick.
+    try {
+      await deps.earlyRuns.startDue();
+    } catch (err) {
+      deps.logWarn?.('product_feeds: early runs could not be started', { error: String(err) });
+    }
   };
 }
 
 /**
- * One tick, as the consumer runs it: the sweep, behind the question of whether
- * any run holds a claim at all (`runFeedReaperJob`, issue #120). A tick on an
- * installation where nothing is generating opens no scope and so writes no
+ * One tick, as the consumer runs it, behind the question of whether any run
+ * holds a claim or any early run is due (`runFeedReaperJob`, issue #120). A tick
+ * on an installation where neither is the case opens no scope and so writes no
  * audit row.
  */
 export function runFeedRunReaperTick(deps: FeedRunReaperTickDeps): Promise<void> {
-  return runFeedReaperJob(() => deps.reaper.hasClaimedRuns(), reapTick(deps));
+  return runFeedReaperJob(() => hasTickWork(deps), reapTick(deps));
 }
 
 export function buildFeedRunReaperWorker(
   deps: FeedRunReaperWorkerDeps,
 ): Worker<FeedReaperJobData> {
-  return createFeedReaperWorker(deps.redis, () => deps.reaper.hasClaimedRuns(), reapTick(deps));
+  return createFeedReaperWorker(deps.redis, () => hasTickWork(deps), reapTick(deps));
 }
 
 /**

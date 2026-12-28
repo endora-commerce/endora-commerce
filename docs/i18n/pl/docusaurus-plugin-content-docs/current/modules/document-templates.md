@@ -129,6 +129,11 @@ ofertowemu.
   nazwa produktu i adres strony produktu). Po jej zaznaczeniu wartość każdej pozycji jest drukowana
   jako link do strony tej pozycji; pozycja bez strony drukuje zwykły tekst. Domyślnie wyłączona,
   więc istniejące szablony drukują się bez zmian.
+- **Pod wartością** — do 8 dalszych pól drukowanych w tej samej komórce, pod wartością kolumny i
+  mniejszą czcionką, jako „etykieta: wartość” w jednym ciągu. Służy krótkim informacjom o pozycji
+  (w ofercie: wariant, SKU, opakowanie), które nie muszą mieć osobnych kolumn, więc długa nazwa ma
+  więcej miejsca. Wpis jest domyślnie drukowany *Tylko gdy ma wartość*. W odróżnieniu od wiersza
+  szczegółów nigdy nie oddziela się od wartości na końcu strony. Domyślnie puste.
 - Pola oznaczone jako **Wewnętrzne** — w ofercie: cena katalogowa i rabaty — to wartości, których
   klienci nie widzą w innych miejscach. Można je drukować; oznaczenie jest ostrzeżeniem.
 - Pole, które już nie istnieje (usunięty atrybut produktu), jest oznaczone jako *Nieznane pole*; jego

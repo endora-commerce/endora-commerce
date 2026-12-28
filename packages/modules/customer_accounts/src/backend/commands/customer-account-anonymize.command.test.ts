@@ -38,7 +38,8 @@ const ORGANIZATION_ID = '00000000-0000-4000-8000-0000000c0a02';
  */
 const ERASURE = { action: 'customer_account.anonymized', moduleId: 'customer_accounts' } as const;
 
-function harness(options: { failCommit?: boolean; withoutGrant?: boolean } = {}) {
+function harness(options: { failCommit?: boolean; withoutGrant?: boolean; storedValues?: number } = {}) {
+  let storedValues = options.storedValues ?? 0;
   const steps: string[] = [];
   const emitted: CustomerAccountAnonymizedEventV1[] = [];
   const audited: Array<{ action: string; actorAdminUserId: string | null; stateBefore: unknown; stateAfter: unknown }> = [];
@@ -61,6 +62,15 @@ function harness(options: { failCommit?: boolean; withoutGrant?: boolean } = {})
     },
     flush: async () => {
       steps.push('flush');
+    },
+    // Issue #3627 — the value store's rows, deleted in SQL.
+    execute: async (statement: string, params: unknown[]) => {
+      expect(statement).toMatch(/^delete from "customer_account_value_changes"/);
+      expect(params).toEqual([ACCOUNT_ID]);
+      steps.push('delete-values');
+      const rows = Array.from({ length: storedValues }, (_, index) => ({ id: String(index) }));
+      storedValues = 0;
+      return rows;
     },
     nativeDelete: async (entity: unknown, where: unknown) => {
       if (entity !== CustomerCommunicationConsent) throw new Error('unexpected entity');
@@ -141,6 +151,7 @@ describe('customer_account.anonymized — the anonymisation event', () => {
     expect(steps).toEqual([
       'begin',
       'flush',
+      'delete-values',
       'delete-consents',
       'audit:customer_account.anonymized',
       'commit',
@@ -303,6 +314,25 @@ describe('customer_account.anonymized — the preferred language (#652, D-292)',
     expect(account.anonymizedAt).toBe(anonymizedAt);
     expect(audited).toHaveLength(1);
     expect(JSON.stringify([audited[0]!.stateBefore, audited[0]!.stateAfter])).not.toContain('en-US');
+    expect(emitted).toEqual([]);
+  });
+});
+
+describe('customer_account.anonymized — the stored values of the history (#3627)', () => {
+  it('deletes them in the scrub’s own transaction', async () => {
+    const { service, steps } = harness({ storedValues: 2 });
+    await service.anonymize(ACCOUNT_ID);
+    expect(steps.indexOf('delete-values')).toBeGreaterThan(steps.indexOf('begin'));
+    expect(steps.indexOf('delete-values')).toBeLessThan(steps.indexOf('commit'));
+  });
+
+  it('finishes an account anonymised earlier that still has a row, once, without announcing it again', async () => {
+    const { service, account, audited, emitted } = harness({ storedValues: 1 });
+    Object.assign(account, { anonymizedAt: new Date('2026-06-01T00:00:00Z'), customFieldValues: {}, blockReason: null, preferredLanguage: null });
+    await service.anonymize(ACCOUNT_ID);
+    expect(audited).toHaveLength(1);
+    await service.anonymize(ACCOUNT_ID);
+    expect(audited).toHaveLength(1);
     expect(emitted).toEqual([]);
   });
 });

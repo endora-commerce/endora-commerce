@@ -24,6 +24,16 @@ and one or more option products to choose between. Use case:
 configurable workstation where the buyer picks a CPU (slot, min=1
 max=1) and add-on accessories (slot, min=0 max=3).
 
+### Members sold in variants {#members-sold-in-variants}
+
+A child of a group and an option of a slot may be `configurable`. The buyer
+chooses its variant on the page of the set, and nothing goes into the cart while
+one is missing. When such a member has no variant left, a child of a group or
+the only option of a required slot makes the set not for sale, with the reason
+on the page; any other option is not offered. Such a member carries `variants`
+in the storefront reply, and `priceVariesByVariant` when its variants have
+prices of their own.
+
 ### Virtual
 
 A digital product with `downloadAssetId` (server-hosted file) **or**

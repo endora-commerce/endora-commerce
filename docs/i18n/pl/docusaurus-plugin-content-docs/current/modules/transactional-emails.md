@@ -54,7 +54,7 @@ logika biznesowa podstawia w chwili wysyłki.
   nagłówka i stopki, ustalane dla każdego zakresu przez moduł ustawień (`transactional_emails.*`).
   Ustalone logo jest dostępne w każdym e-mailu jako `{{var branding.logoUrl}}`.
 - **Zmienne (Variables)** — dyrektywy w stylu Magento 2 w treści i temacie: `{{var path}}`,
-  `{{if path}}…{{/if}}`, `{{for alias in list}}…{{/for}}`. Wartości są escapowane w treści HTML i
+  `{{if path}}…{{/if}}` (może mieć `{{else}}`), `{{for alias in list}}…{{/for}}`. Wartości są escapowane w treści HTML i
   wstawiane bez zmian w wersji tekstowej. Brakująca wartość daje pusty tekst — e-mail nigdy nie jest
   wysyłany z nierozwiązanym `{{…}}`, a brakująca zmienna nigdy nie powoduje niepowodzenia wysyłki.
   Edytor w panelu administracyjnym udostępnia listę **Insert variable** (w temacie, polach tekstowych

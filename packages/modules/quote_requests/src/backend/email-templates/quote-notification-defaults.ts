@@ -269,6 +269,29 @@ export const QUOTE_NOTIFICATION_EMAIL_DEFAULTS = {
       lines: ['Anulowaliśmy zapytanie ofertowe {{var quote.number}}.', '{{if reason}}Powód: {{var reason}}{{/if}}'],
     },
   }),
+  // Issue #3558 — read by a customer who was told to wait for the seller, before or after accepting.
+  quote_request_customer_variant_completed: customerEmail('quote_request_customer_variant_completed', {
+    'en-US': {
+      subject: 'Quote request {{var quote.number}} has been completed by the seller',
+      heading: 'Your quote is complete',
+      lines: [
+        'We have completed quote {{var quote.number}}. The prices have not changed and you do not have to wait any longer.',
+        '{{if quote.validUntil}}It is valid until {{var quote.validUntil}}.{{/if}}',
+        'Continue with it in your account.',
+      ],
+      cta: 'Open the quote',
+    },
+    'pl-PL': {
+      subject: 'Sprzedawca uzupełnił ofertę {{var quote.number}}',
+      heading: 'Twoja oferta jest kompletna',
+      lines: [
+        'Uzupełniliśmy ofertę {{var quote.number}}. Ceny się nie zmieniły i nie musisz już czekać.',
+        '{{if quote.validUntil}}Oferta jest ważna do {{var quote.validUntil}}.{{/if}}',
+        'Możesz kontynuować na swoim koncie.',
+      ],
+      cta: 'Zobacz ofertę',
+    },
+  }),
   quote_request_operator_submitted: operatorEmail('quote_request_operator_submitted', {
     'en-US': {
       subject: 'New quote request {{var quote.number}} from {{var organization.name}}',

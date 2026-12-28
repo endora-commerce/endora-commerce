@@ -33,6 +33,15 @@ describe('shippingAdapterDataFromFormData', () => {
     });
   });
 
+  it('takes the first non-empty value of a field written twice (issue #3642)', () => {
+    // A carrier's picker writes its field first; a value kept from a refused order may follow.
+    const fd = new FormData();
+    fd.append(`${SHIPPING_ADAPTER_DATA_PREFIX}targetPoint`, '');
+    fd.append(`${SHIPPING_ADAPTER_DATA_PREFIX}targetPoint`, 'KRA010');
+    fd.append(`${SHIPPING_ADAPTER_DATA_PREFIX}targetPoint`, 'WAW020');
+    expect(shippingAdapterDataFromFormData(fd)).toEqual({ targetPoint: 'KRA010' });
+  });
+
   it('is undefined when no adapter contributed a field', () => {
     const fd = new FormData();
     fd.set('deliveryMethodId', 'dm-1');

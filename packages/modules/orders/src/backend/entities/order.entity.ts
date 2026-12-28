@@ -43,6 +43,8 @@ export class Order {
     | 'updatedAt'
     | 'completedAt'
     | 'language'
+    | 'placedByPersonalAccount'
+    | 'placedWithTaxId'
     | 'status'
     | 'paymentStatus'
     | 'placedOnBehalfByAdminUserId'
@@ -103,6 +105,17 @@ export class Order {
    */
   @Property({ type: 'string', length: 35, nullable: true })
   language?: string | null;
+
+  /**
+   * Issue #905 — whether the Organization was a personal one when the order was placed, and whether
+   * the billing data held a tax ID. Whether the buyer was a consumer is decided by that moment.
+   * `null` on an order placed before the columns.
+   */
+  @Property({ type: 'boolean', nullable: true })
+  placedByPersonalAccount?: boolean | null;
+
+  @Property({ type: 'boolean', nullable: true })
+  placedWithTaxId?: boolean | null;
 
   /**
    * Configurable lifecycle status code (feature 038). Was a fixed enum union;
