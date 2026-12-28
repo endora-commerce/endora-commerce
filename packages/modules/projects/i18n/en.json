@@ -724,7 +724,7 @@
   "merge.flow.incomplete.title": "This merge cannot start",
   "merge.flow.incomplete.body": "Nothing says what a merge does with some records of: {modules}. Without that they would be left on the archived project, so the merge does not start. The preview below is accurate.",
   "merge.flow.incomplete.passOn": "You cannot set this here. Pass this on to whoever maintains the shop:",
-  "merge.flow.incomplete.instruction": "RECORD_MERGE_PARTICIPATION_INCOMPLETE: in the module's manifest, declare in merge.participates, with a disposition, what a merge does with {references}.",
+  "merge.flow.incomplete.instruction": "RECORD_MERGE_PARTICIPATION_INCOMPLETE: nothing says what a merge does with {references}. Declare it, with a disposition, in merge.participates of the module's manifest.",
   "merge.flow.incomplete.unknownModule": "an unknown module",
   "merge.flow.cannotContinue": "Resolve the points above to continue.",
   "merge.flow.theDuplicate": "the duplicate",

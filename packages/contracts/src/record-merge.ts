@@ -579,6 +579,15 @@ export function describeUndeclaredReferences(references: readonly MergeUndeclare
   return references.map((reference) => `${reference.module}: ${reference.entity}.${reference.property}`).join(', ');
 }
 
+/**
+ * The words the `409`, `check:merge-participation`, `endora check`, the
+ * `endora generate` warning and the upgrade note share, so a search for one
+ * finds them all.
+ */
+export function undeclaredReferenceSentence(references: readonly MergeUndeclaredReference[]): string {
+  return `nothing says what a merge does with ${describeUndeclaredReferences(references)}`;
+}
+
 /** `details.references` of a `RECORD_MERGE_PARTICIPATION_INCOMPLETE` refusal; empty for any other. */
 export function undeclaredReferencesOf(refusal: {
   readonly details?: Readonly<Record<string, unknown>> | undefined;
@@ -597,7 +606,7 @@ export function mergeIncompleteMessage(refusal: {
   const references = undeclaredReferencesOf(refusal);
   if (references.length === 0) return null;
   return (
-    `This merge cannot start: nothing says what a merge does with ${describeUndeclaredReferences(references)}. ` +
+    `This merge cannot start: ${undeclaredReferenceSentence(references)}. ` +
     "Whoever maintains the shop has to declare it, with a disposition, in `merge.participates` of that module's manifest."
   );
 }
@@ -792,9 +801,9 @@ export function analyseMergeCoverage(input: {
         property: row.property,
         host,
         message:
-          `${row.entity}.${row.property} in module "${row.moduleId}" references a ${host} and no merge ` +
-          'participation of that module declares it (FR-045). Declare it in the manifest `merge.participates` ' +
-          'with a disposition, and register the participant with ctx.merge.participate.',
+          `${undeclaredReferenceSentence([{ module: row.moduleId, entity: row.entity, property: row.property }])}, ` +
+          `which references a ${host}. Declare it, with a disposition, in \`merge.participates\` of the module's manifest, ` +
+          'and register a participant with ctx.merge.participate when the disposition moves rows.',
       });
     }
   }

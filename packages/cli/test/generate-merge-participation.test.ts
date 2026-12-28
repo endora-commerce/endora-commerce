@@ -55,7 +55,7 @@ export const manifest = { id: 'acme_rating', version: '1.0.0', dependencies: [],
     );
     const found = await lines(root);
     expect(found).toHaveLength(2);
-    expect(found.join('\n')).toContain('apps/acme/modules/acme_rating/manifest.ts: acme_rating does not say what an Organization merge does with RatingNote.organizationId');
+    expect(found.join('\n')).toContain('apps/acme/modules/acme_rating/manifest.ts: nothing says what a merge does with acme_rating: RatingNote.organizationId');
     expect(found.join('\n')).toContain("references: [{ entity: 'RatingNote', property: 'organizationId', disposition: 're_point' }]");
     // One row per Organization: both sides may hold one, so the advice is not a plain re-point.
     expect(found.join('\n')).toContain("references: [{ entity: 'Rating', property: 'company', disposition: 'survivor_wins_fill_gaps' }]");

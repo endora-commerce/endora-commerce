@@ -10,6 +10,8 @@
  * its author's to declare. A warning, never a refusal: everything but a merge
  * works without the declaration.
  */
+import { undeclaredReferenceSentence } from '@endora-commerce/contracts';
+
 import { overlayModuleOf } from '../lib/overlay-boundary.js';
 import {
   ENTITY_HINT,
@@ -84,8 +86,8 @@ export function overlayMergeLines(warnings: readonly OverlayMergeWarning[]): rea
   const lines = ['warnings:'];
   for (const { manifest, moduleId, host, entity, property, perRecord } of undeclared) {
     lines.push(
-      `  [merge-participation] ${manifest}: ${moduleId} does not say what ${host === 'organization' ? 'an Organization' : 'a Project'} ` +
-        `merge does with ${entity}.${property}, so such a merge cannot start while the module is on. Add to \`merge.participates\`: ` +
+      `  [merge-participation] ${manifest}: ${undeclaredReferenceSentence([{ module: moduleId, entity, property }])}, ` +
+        `so a merge of two ${host}s cannot start while the module is on. Declare it in \`merge.participates\`: ` +
         `{ host: '${host}', key: '${moduleId}', phase: 'records', ` +
         `references: [{ entity: '${entity}', property: '${property}', disposition: '${perRecord ? 'survivor_wins_fill_gaps' : 're_point'}' }] }`,
     );
