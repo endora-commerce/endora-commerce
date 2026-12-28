@@ -160,11 +160,11 @@
   "settingLabels.sales_channels.storefront_url.description": "Public base URL of this channel's storefront, used in sitemaps and links. Empty: STOREFRONT_BASE_URL.",
   "timeZone.title": "Time zone",
   "timeZone.label": "Time zone of dates",
-  "timeZone.help": "Customers see dates in this zone: on the store's pages, in e-mails, and in quote and comparison PDFs. Invoices, corrections and debit notes are dated and numbered by the day in this zone. Change it before the first document of a day is issued, and not around the turn of a month or a year: the next document could otherwise be dated a day before the last one.",
+  "timeZone.help": "Customers see dates in this zone in the store, in e-mails and in PDFs. Invoices, corrections and notes are dated and numbered by its day. Do not change it on a day a document was issued, nor at the turn of a month or year: the next one could be dated a day before the last.",
   "timeZone.error.load": "The time zone could not be read.",
   "timeZone.error.save": "The time zone was not saved.",
   "settingLabels.sales_channels.time_zone.name": "Time zone",
-  "settingLabels.sales_channels.time_zone.description": "The IANA time zone (e.g. Europe/Warsaw) of the dates customers see, and of the issue date of invoices and notes. Do not change it on a day documents were issued.",
+  "settingLabels.sales_channels.time_zone.description": "IANA time zone of the dates customers see and of invoice dates. Do not change it on a day documents were issued.",
   "module.name": "Sales channels",
   "module.description": "Multi-channel storefront resolver and channel registry.",
   "module.nonDeactivatableReason": "Channel scoping is structural: every scoped read resolves the request's channel and there is no unscoped path to fall back to."
