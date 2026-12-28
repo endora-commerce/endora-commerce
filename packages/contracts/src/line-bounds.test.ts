@@ -11,7 +11,10 @@ import {
   LINE_QUANTITY_MAX,
   ORDER_MINIMUM_MAX,
   QUICK_ORDER_BUILD_MAX_ITEMS,
+  QUICK_ORDER_QUOTE_REQUEST_BUILD_MAX_ITEMS,
+  QUOTE_REQUEST_LINE_ITEMS_MAX,
   REQUEST_LINE_ITEMS_MAX,
+  quickOrderBuildMaxItems,
   addCartItemRequestSchema,
   addShoppingListItemRequestSchema,
   adminCreateOrderRequestSchema,
@@ -95,6 +98,19 @@ describe('REQUEST_LINE_ITEMS_MAX (issue #351)', () => {
     expect(REQUEST_LINE_ITEMS_MAX).toBe(200);
     expect(ADMIN_ORDER_MAX_ITEMS).toBe(REQUEST_LINE_ITEMS_MAX);
     expect(QUICK_ORDER_BUILD_MAX_ITEMS).toBe(REQUEST_LINE_ITEMS_MAX);
+  });
+});
+
+describe('QUOTE_REQUEST_LINE_ITEMS_MAX (issue #943)', () => {
+  it('is 1,000 lines, a bound of its own: the shared 200-line cap does not move', () => {
+    expect(QUOTE_REQUEST_LINE_ITEMS_MAX).toBe(1000);
+    expect(REQUEST_LINE_ITEMS_MAX).toBe(200);
+  });
+
+  it('a quick-order build to a quote request takes the quote bound; a build to the cart keeps 200', () => {
+    expect(QUICK_ORDER_QUOTE_REQUEST_BUILD_MAX_ITEMS).toBe(QUOTE_REQUEST_LINE_ITEMS_MAX);
+    expect(quickOrderBuildMaxItems('quote_request')).toBe(QUOTE_REQUEST_LINE_ITEMS_MAX);
+    expect(quickOrderBuildMaxItems('cart')).toBe(QUICK_ORDER_BUILD_MAX_ITEMS);
   });
 });
 
@@ -186,30 +202,34 @@ describe.each(Object.entries(bodies))('%s — line quantity bound (issue #351)',
   });
 });
 
-describe('line arrays bounded at REQUEST_LINE_ITEMS_MAX (issue #351)', () => {
+describe('line arrays bounded at their caps (issues #351, #943)', () => {
   const quoteLine = { productId: ID, quantity: 1 };
   const adminQuoteLine = { productId: ID, quantity: 1, agreedUnitPrice: 1 };
   const returnLine = { orderItemId: ID2, quantity: 1, reasonId: ID };
   const lines = <T>(line: T, n: number): T[] => Array.from({ length: n }, () => line);
-  const cases: Array<[string, (n: number) => unknown, { safeParse(v: unknown): { success: boolean } }]> = [
-    ['quote request create', (n) => ({ items: lines(quoteLine, n) }), createQuoteRequestSchema],
-    ['quote request draft edit', (n) => ({ items: lines(quoteLine, n) }), patchQuoteRequestSchema],
+  type Case = [string, (n: number) => unknown, { safeParse(v: unknown): { success: boolean } }, number];
+  const cases: Case[] = [
+    // Issue #943 — the four quote request line arrays take up to 1,000 lines.
+    ['quote request create', (n) => ({ items: lines(quoteLine, n) }), createQuoteRequestSchema, QUOTE_REQUEST_LINE_ITEMS_MAX],
+    ['quote request draft edit', (n) => ({ items: lines(quoteLine, n) }), patchQuoteRequestSchema, QUOTE_REQUEST_LINE_ITEMS_MAX],
     [
       'admin quote request create',
       (n) => ({ organizationId: ID, customerAccountId: ID2, items: lines(adminQuoteLine, n) }),
       adminCreateQuoteRequestSchema,
+      QUOTE_REQUEST_LINE_ITEMS_MAX,
     ],
-    ['admin quote request edit', (n) => ({ items: lines(quoteLine, n) }), adminPatchQuoteRequestSchema],
+    ['admin quote request edit', (n) => ({ items: lines(quoteLine, n) }), adminPatchQuoteRequestSchema, QUOTE_REQUEST_LINE_ITEMS_MAX],
     [
       'return create',
       (n) => ({ orderId: ID, kind: 'return', lines: lines(returnLine, n) }),
       createReturnCaseRequestSchema,
+      REQUEST_LINE_ITEMS_MAX,
     ],
   ];
 
-  it.each(cases)('%s accepts the cap and refuses one more', (_name, body, schema) => {
-    expect(schema.safeParse(body(REQUEST_LINE_ITEMS_MAX))).toMatchObject({ success: true });
-    expect(schema.safeParse(body(REQUEST_LINE_ITEMS_MAX + 1)).success).toBe(false);
+  it.each(cases)('%s accepts the cap and refuses one more', (_name, body, schema, cap) => {
+    expect(schema.safeParse(body(cap))).toMatchObject({ success: true });
+    expect(schema.safeParse(body(cap + 1)).success).toBe(false);
   });
 });
 

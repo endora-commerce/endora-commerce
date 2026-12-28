@@ -1,7 +1,12 @@
 import { Cart, CartItem, PriceDisplayModeOverride } from '../../helpers/package-entities.js';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { ERROR_CODES, QUICK_ORDER_BUILD_MAX_ITEMS, quickOrderBuildResponseSchema } from '@endora-commerce/contracts';
+import {
+  ERROR_CODES,
+  QUICK_ORDER_BUILD_MAX_ITEMS,
+  QUICK_ORDER_QUOTE_REQUEST_BUILD_MAX_ITEMS,
+  quickOrderBuildResponseSchema,
+} from '@endora-commerce/contracts';
 import {
   buyerChannelIds,
   createMinimumProduct,
@@ -566,16 +571,31 @@ describe('Quick-order Excel import + build', () => {
       expect(error.code).toBe(ERROR_CODES.VALIDATION_FAILED);
       expect(error.details).toMatchObject({ code: 'too_many_items', maximum: QUICK_ORDER_BUILD_MAX_ITEMS });
       expect(await fixtureLines()).toEqual([]);
-
-      const quote = await h.app.inject({
-        method: 'POST',
-        url: '/api/v1/quick-order/build',
-        cookies: COOKIE,
-        payload: { target: 'quote_request', items },
-      });
-      expect(quote.statusCode, quote.body).toBe(422);
-      expect((quote.json() as ErrorBody).error.details).toMatchObject({ code: 'too_many_items' });
     });
+
+    // Issue #943 — a build to a quote request takes up to 1,000 items: one quote request, every line.
+    it('a quote request of 1,000 items is built whole; 1,001 is refused 422 too_many_items naming 1,000', async () => {
+      const quoteOf = (n: number) =>
+        h.app.inject({
+          method: 'POST',
+          url: '/api/v1/quick-order/build',
+          cookies: COOKIE,
+          payload: { target: 'quote_request', items: Array.from({ length: n }, () => ({ productId: D.id, quantity: 1 })) },
+        });
+      const tooMany = await quoteOf(QUICK_ORDER_QUOTE_REQUEST_BUILD_MAX_ITEMS + 1);
+      expect(tooMany.statusCode, tooMany.body).toBe(422);
+      expect((tooMany.json() as ErrorBody).error.details).toMatchObject({
+        code: 'too_many_items',
+        maximum: QUICK_ORDER_QUOTE_REQUEST_BUILD_MAX_ITEMS,
+      });
+
+      const built = await quoteOf(QUICK_ORDER_QUOTE_REQUEST_BUILD_MAX_ITEMS);
+      expect(built.statusCode, built.body).toBe(200);
+      const { quoteRequestId } = (built.json() as { data: { quoteRequestId: string } }).data;
+      const detail = await h.app.inject({ method: 'GET', url: `/api/v1/quote-requests/${quoteRequestId}`, cookies: COOKIE });
+      expect(detail.statusCode, detail.body.slice(0, 300)).toBe(200);
+      expect((detail.json() as { data: { items: unknown[] } }).data.items).toHaveLength(QUICK_ORDER_QUOTE_REQUEST_BUILD_MAX_ITEMS);
+    }, 120_000);
   });
 
   /**
