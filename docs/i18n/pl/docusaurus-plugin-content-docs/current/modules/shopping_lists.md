@@ -90,7 +90,10 @@ z `shopping_lists.convert` i `carts.create`, a do zapytania ofertowego — tylko
   z jednym z powodów:
   - `product_archived`
   - `product_not_found`
-  - `variant_unavailable`
+  - `variant_unavailable` — wariant usunięto.
+  - `variant_required` — wiersz zapisano bez wariantu produktu sprzedawanego w wariantach: kupujący
+    wybiera go na stronie produktu. Nowy wiersz bez wariantu jest odrzucany z kodem
+    `422 PRODUCT_VARIANT_REQUIRED`.
   - `below_minimum` (tylko koszyk) — łączna ilość produktu w koszyku po zamianie pozostałaby poniżej
     minimalnej ilości zamówienia; pominięcie niesie `minimum`, którego pozycja nie osiągnęła.
   - `composite_product` (tylko koszyk) — zestaw albo produkt grupowany, który dodaje się ze strony

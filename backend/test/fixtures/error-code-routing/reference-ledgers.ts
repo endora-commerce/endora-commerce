@@ -2786,6 +2786,39 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'its base quote when there is nothing to choose: no base, or a closed one. The noun is the ' +
       'base-document link, `quote_requests`\' own column, and the one raise site is its choice Command.',
   },
+  QUOTE_LINE_VARIANT_MISSING: {
+    to: 'quote_requests',
+    reason:
+      'Minted by issue #3558 for an operator who shares, approves or prepares the order of a quote with ' +
+      'a line that names no variant of a product sold in variants. The noun is the quote line, and the ' +
+      'raise sites are this module\'s own.',
+  },
+  QUOTE_LINE_HAS_VARIANT: {
+    to: 'quote_requests',
+    reason:
+      'Minted by issue #3558 for the Command that completes a quote line without a variant, asked about ' +
+      'a line that has one. The noun is the quote line.',
+  },
+  QUOTE_AWAITING_SELLER: {
+    to: 'quote_requests',
+    reason:
+      'Minted by issue #3558 for the buyer\'s side of `QUOTE_LINE_VARIANT_MISSING`: only the seller can ' +
+      'complete the quote. `orders` raises it too, on a placement of a line the quote priced; the noun ' +
+      'is the quote.',
+  },
+  PRODUCT_VARIANT_REQUIRED: {
+    to: 'catalog',
+    reason:
+      'Minted by issue #3558 for a line that orders a product sold in variants without naming one. The ' +
+      'noun is the product; carts, orders, quotes, quick order and shopping lists raise it through the ' +
+      'one rule in `line-variants.ts` of the contracts.',
+  },
+  PRODUCT_VARIANT_NOT_FOUND: {
+    to: 'catalog',
+    reason:
+      'Minted by issue #3558 for a line that names a variant its product does not have, or one that was ' +
+      'deleted. The noun is the variant; raised through the same rule as `PRODUCT_VARIANT_REQUIRED`.',
+  },
   ONE_CLICK_UNAVAILABLE: {
     to: 'quick_order',
     reason:
@@ -2987,6 +3020,30 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'The noun is the return case and the policy reading the stamp is `returns`\' own — ' +
       '`orders` only reports the stamp through `OrderReturnContextPort` — so `returns` owns ' +
       'the sentence, and its `createCase` is the one raise site.',
+  },
+  RETURN_WITHDRAWAL_UNAVAILABLE: {
+    to: 'returns',
+    reason:
+      'Minted by issue #905 for the withdrawal function: the order is outside it, with the reason in ' +
+      '`details.reason`. `returns` classifies a withdrawal and its `submitWithdrawal` is the one raise site.',
+  },
+  RETURN_WITHDRAWAL_CANCELLED: {
+    to: 'returns',
+    reason:
+      'Minted by issue #905 for a submission key whose withdrawal was cancelled since. The noun is ' +
+      'the return case, and `returns` alone reads its status and its key.',
+  },
+  RETURN_WITHDRAWAL_SUBMISSION_ID_USED: {
+    to: 'returns',
+    reason: 'Minted by issue #905 for a submission id used already for other content. The noun is the withdrawal, which `returns` owns, and `returns` raises it.',
+  },
+  RETURN_WITHDRAWAL_CUSTOMER_ONLY: {
+    to: 'returns',
+    reason: 'Minted by issue #905 for a statement sent or cancelled from a support session. The noun is the withdrawal, which `returns` owns, and `returns` raises it.',
+  },
+  RETURN_WITHDRAWAL_RATE_LIMITED: {
+    to: 'returns',
+    reason: 'Minted by issue #905 for the withdrawal route’s own limit per account. The noun is the withdrawal, which `returns` owns, and `returns` raises it.',
   },
   CUSTOM_FIELD_FILTER_UNAVAILABLE: {
     to: 'custom_fields',

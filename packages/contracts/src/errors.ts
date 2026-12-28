@@ -98,6 +98,13 @@ export const ERROR_CODES = {
   PACKAGING_UNIT_BELOW_MINIMUM_QUANTITY: 'PACKAGING_UNIT_BELOW_MINIMUM_QUANTITY',
   PACKAGING_UNIT_MISMATCH: 'PACKAGING_UNIT_MISMATCH',
 
+  // Issue #3558 — the variant a line names (owned by `catalog`, raised by the modules that accept
+  // lines: carts, orders, shopping_lists, quote_requests). `details.sku` is the product's.
+  /** The product is sold in variants and the line names none. */
+  PRODUCT_VARIANT_REQUIRED: 'PRODUCT_VARIANT_REQUIRED',
+  /** The variant was deleted, or belongs to another product. */
+  PRODUCT_VARIANT_NOT_FOUND: 'PRODUCT_VARIANT_NOT_FOUND',
+
   // Catalog 160 — a product or variant write names an old price field; prices
   // are set in price books (owned by `catalog`, raised by its admin writes and
   // by the products import of `import_export`)
@@ -341,6 +348,16 @@ export const ERROR_CODES = {
    */
   QUICK_ORDER_IMPORT_TOO_LARGE: 'QUICK_ORDER_IMPORT_TOO_LARGE',
   QUOTE_INCOMPLETE: 'QUOTE_INCOMPLETE',
+  /**
+   * Issue #3558 — a line of the quote names no variant of a product sold in variants, or one that
+   * was deleted. The operator's refusal (share, approve, prepare the
+   * customer's basket); `details.lines` names the lines.
+   */
+  QUOTE_LINE_VARIANT_MISSING: 'QUOTE_LINE_VARIANT_MISSING',
+  /** The line names a variant its product has; another one is a new negotiation (`modify`). */
+  QUOTE_LINE_HAS_VARIANT: 'QUOTE_LINE_HAS_VARIANT',
+  /** The buyer's side of `QUOTE_LINE_VARIANT_MISSING`: the seller completes the quote, then it can be ordered. */
+  QUOTE_AWAITING_SELLER: 'QUOTE_AWAITING_SELLER',
   QUOTE_VALIDITY_ENDED: 'QUOTE_VALIDITY_ENDED',
   /**
    * 422 — an order placed from a quote is paid by the payer the quote names
@@ -706,6 +723,31 @@ export const ERROR_CODES = {
   // returnable at purchase (owned and raised by `returns`; complaints are
   // never refused by it).
   RETURN_LINE_NOT_RETURNABLE: 'RETURN_LINE_NOT_RETURNABLE',
+  /**
+   * `422` (issue #905) — the withdrawal function is not available for the order. `details.reason`
+   * is `not_consumer`, `period_ended`, `order_cancelled` or `nothing_to_withdraw`.
+   */
+  RETURN_WITHDRAWAL_UNAVAILABLE: 'RETURN_WITHDRAWAL_UNAVAILABLE',
+  /**
+   * `409` (issue #905) — the submission key belongs to a withdrawal that was cancelled since. A
+   * new withdrawal needs a new key. `details.returnCaseId` is the cancelled one.
+   */
+  RETURN_WITHDRAWAL_CANCELLED: 'RETURN_WITHDRAWAL_CANCELLED',
+  /**
+   * `422` (issue #905) — the submission id was used already, for other content, another order or
+   * another case. The confirmation needs an id of its own.
+   */
+  RETURN_WITHDRAWAL_SUBMISSION_ID_USED: 'RETURN_WITHDRAWAL_SUBMISSION_ID_USED',
+  /**
+   * `403` (issue #905) — a consumer's withdrawal statement, or its cancellation, sent from a
+   * support session: only the consumer makes either.
+   */
+  RETURN_WITHDRAWAL_CUSTOMER_ONLY: 'RETURN_WITHDRAWAL_CUSTOMER_ONLY',
+  /**
+   * `429` (issue #905) — the account confirmed too many withdrawals within the hour.
+   * `details.minutes`, and the `Retry-After` header in seconds, say when to try again.
+   */
+  RETURN_WITHDRAWAL_RATE_LIMITED: 'RETURN_WITHDRAWAL_RATE_LIMITED',
   // Saved list views (#312, the rules of `specs/147-saved-views/` FR-022) — an
   // admin already holds a view on the return list whose name differs only by
   // case or surrounding spaces.

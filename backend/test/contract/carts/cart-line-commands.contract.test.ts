@@ -171,7 +171,7 @@ describe('cart line writes run as Commands (#2474)', () => {
 
     const again = await call(as('BUYER'), 'POST', '/api/v1/cart/items', { productId: SEED_PRODUCT_101_ID, quantity: 1 });
     expect(again.statusCode, again.body).toBe(200);
-    expect((again.json() as { data: { approvalStatus: string } }).data.approvalStatus).toBe('pending');
+    expect((again.json() as { data: { approvalStatus: string } }).data.approvalStatus).toBe('not_required');
 
     const entries = await entriesOf(cartId);
     expect(entries.slice(-2)).toEqual([
@@ -179,7 +179,7 @@ describe('cart line writes run as Commands (#2474)', () => {
         action: 'cart.approval_resubmission_required',
         ...customerEntry(buyer.id),
         stateBefore: { state: 'approved' },
-        stateAfter: { state: 'pending' },
+        stateAfter: { state: 'not_required' },
       },
       { action: 'cart.line_added', ...customerEntry(buyer.id), stateBefore: null, stateAfter: null },
     ]);
@@ -246,7 +246,7 @@ describe('cart line writes run as Commands (#2474)', () => {
 
     const none = { actorAdminUserId: null, actorCustomerAccountId: null, impersonatedCustomerAccountId: null, ipAddress: null, userAgent: null };
     expect(await entriesOf(basket.id)).toEqual([
-      { action: 'cart.approval_resubmission_required', ...none, stateBefore: { state: 'approved' }, stateAfter: { state: 'pending' } },
+      { action: 'cart.approval_resubmission_required', ...none, stateBefore: { state: 'approved' }, stateAfter: { state: 'not_required' } },
       { action: 'cart.cart_merged_from_anon', ...none, stateBefore: null, stateAfter: null },
     ]);
     expect(await historyOf(basket.id)).toEqual(['approval_resubmission_required', 'cart_merged_from_anon']);

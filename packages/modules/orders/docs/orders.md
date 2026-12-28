@@ -181,7 +181,7 @@ with `409 ORDER_CART_APPROVAL_REQUIRED`;
 
 | `details.code` | Basket | Sentence (English) |
 | --- | --- | --- |
-| `cart_approval_not_submitted` | never sent for approval | *"Your role requires approval of this cart before it can be ordered. Send it for approval first."* |
+| `cart_approval_not_submitted` | never sent for approval, or changed by its owner after the approval | *"Your role requires approval of this cart before it can be ordered. Send it for approval first; a cart changed after it was approved must be sent again."* |
 | `cart_approval_pending` | awaiting an approver | *"This cart is awaiting approval by an approver in your organization. You can place the order once it is approved."* |
 | `cart_approval_coupon_dropped` | approved, but its coupon no longer counts; the refusal took the coupon off and sent the basket back to its approver | *"A coupon on this cart no longer applies, so the amount to pay no longer includes its discount. The cart is back with your organization's approver; you can place the order once it is approved again."* |
 | `cart_approval_rejected` | rejected | *"This cart was rejected by an approver in your organization, so it cannot be ordered."* |
@@ -683,6 +683,13 @@ that fails announces nothing.
   order with no lines is `409 ORDER_CLONE_NO_LINES`; with `quote_requests` absent,
   the buyer's clone is refused `403 ORGANIZATION_PERMISSION_REQUIRED` and the
   operator's `503 MODULE_DISABLED`).
+  A line of a product sold in variants needs a variant the product still has. A reorder and a buyer's copy leave out a line
+  without one and name it in `unavailableItems` (`variant_required`,
+  `variant_unavailable`); the order page says which products were left out and why
+  before it leads on. A buyer's copy with no line left is refused with the same
+  codes as a new request. An operator's copy keeps such a line, and the quote
+  cannot be shared until its variant is set. A reorder also answers `addedCount`,
+  the number of lines now in the cart.
 
 ### The Create order screen
 
@@ -720,6 +727,12 @@ one is among them.
   rules.
 
 Both are disabled, each with a hint, for an operator without `catalog:read`.
+
+A line of a product sold in variants asks for the **variant**, and none is
+chosen in advance: **Create order** stays disabled until every such line has one.
+An order sent without it — here or through the API — is refused with
+`422 PRODUCT_VARIANT_REQUIRED`, and one with a variant the product does not have
+with `422 PRODUCT_VARIANT_NOT_FOUND`, before anything is written.
 
 Each line shows the product's name and SKU, an editable quantity, the unit
 price, the line total and a remove action. Changing a quantity, the customer,

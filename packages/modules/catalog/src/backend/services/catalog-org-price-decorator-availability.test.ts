@@ -30,7 +30,8 @@ describe('CatalogOrgPriceDecorator.resolveBulkPrices — scoped availability (16
       new Set(ids.filter((id) => id === ON.id)),
     );
     const decorator = new CatalogOrgPriceDecorator({
-      emFactory: () => ({ find: async () => [ON, OFF] }) as unknown as EntityManager,
+      emFactory: () => ({}) as EntityManager,
+      catalogProducts: { findBySkus: async () => [ON, OFF], findVariantsBySkus: async () => [] } as never,
       pricingService: { resolveLinePrices } as never,
       organizations: { findById: async () => ({ id: 'org-1' }) } as never,
       availability: { filterAvailable },

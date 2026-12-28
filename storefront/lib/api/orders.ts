@@ -324,7 +324,16 @@ export async function addOrderComment(
 export interface ReorderResult {
   cartId: string;
   checkoutUrl: string;
-  unavailableItems: Array<{ productId: string; variantId?: string | null; reason: string }>;
+  /** How many of the order's lines are in the basket now; absent from an older backend. */
+  addedCount?: number;
+  unavailableItems: UnavailableOrderLine[];
+}
+
+/** A line of the order that ordering again left out. */
+export interface UnavailableOrderLine {
+  productId: string;
+  variantId?: string | null;
+  reason: string;
 }
 
 /** Reorder a past order — rebuilds the cart and returns the checkout URL (US6). */
@@ -365,8 +374,8 @@ export async function cloneOrderToQuote(
   // Required: a quote request records the channel it was raised on — the one
   // this request resolves — and its lines are checked against that channel.
   ctx: RequestContext,
-): Promise<{ quoteRequestId: string }> {
-  const result = await apiMutate<{ quoteRequestId: string }>({
+): Promise<{ quoteRequestId: string; unavailableItems?: UnavailableOrderLine[] }> {
+  const result = await apiMutate<{ quoteRequestId: string; unavailableItems?: UnavailableOrderLine[] }>({
     method: 'POST',
     path: `/api/v1/orders/${id}/clone-to-quote`,
     body: {},

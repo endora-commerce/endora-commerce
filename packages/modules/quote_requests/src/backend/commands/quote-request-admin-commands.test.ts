@@ -93,6 +93,9 @@ class FakeEm {
   }
 }
 
+/** Issue #3558 — the variants of every product in these cases. */
+const LINE_VARIANTS = ['0e8a3b2c-1111-4222-8333-abcdefabcd01', '0e8a3b2c-1111-4222-8333-abcdefabcd02'] as const;
+
 function harness() {
   const em = new FakeEm();
   const entries: RecordAuditInput[] = [];
@@ -138,6 +141,8 @@ function harness() {
     channelMembership: { listChannelsForEntity: async () => [{ id: CHANNEL, active: true }] },
     catalogProducts: {
       findByIds: async (ids: string[]) => ids.map((id) => ({ id, name: 'Product', slug: 'product', archivedAt: null })),
+      // Every product has the two variants the line cases name.
+      listVariantsByProductIds: async (ids: string[]) => ids.flatMap((parentProductId) => LINE_VARIANTS.map((id) => ({ id, parentProductId }))),
     },
     rfqService: { generateBusinessId: vi.fn(async () => 'QR-000192'), lineNames: async () => new Map<string, string>() },
     // Spec 202 — the line check passes every line unless a case says otherwise.
@@ -614,8 +619,7 @@ describe('quote_request.modify — validity and the revised notification (192)',
 });
 
 describe('spec 202 — the operator’s lines against the visibility category (T084, R-23 decision 2)', () => {
-  const V1 = '0e8a3b2c-1111-4222-8333-abcdefabcd01';
-  const V2 = '0e8a3b2c-1111-4222-8333-abcdefabcd02';
+  const [V1, V2] = LINE_VARIANTS;
   const P = '0e8a3b2c-1111-4222-8333-abcdefabcd0a';
   const OTHER = '0e8a3b2c-1111-4222-8333-abcdefabcd0b';
   const row = (id: string, productId: string, variantId: string | null) => ({ id, productId, variantId }) as never;
@@ -707,7 +711,7 @@ describe('spec 202 — the operator’s lines against the visibility category (T
       const deps = {
         ...h.deps,
         isPlatformAdmin: () => true,
-        catalogProducts: { findByIds },
+        catalogProducts: { findByIds, listVariantsByProductIds: async () => [] },
         productVisibility: { assertLinesInCategory: vi.fn(async () => { throw refusal; }) },
       } as QuoteRequestAdminCommandDeps;
       await expect(asAdmin(() => h.commandBus.run(makeCreateOnBehalfCommand(deps, { operator: OPERATOR, body })))).rejects.toBe(refusal);

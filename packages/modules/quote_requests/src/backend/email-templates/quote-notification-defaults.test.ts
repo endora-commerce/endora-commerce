@@ -28,6 +28,7 @@ const EXPECTED_CODES = [
   'quote_request_customer_revised',
   'quote_request_customer_approved',
   'quote_request_customer_canceled',
+  'quote_request_customer_variant_completed',
   'quote_request_operator_submitted',
   'quote_request_operator_resubmitted',
 ];
@@ -44,6 +45,7 @@ const EXTRA: Record<string, string[]> = {
   quote_request_customer_revised: ['quote.validUntil', 'quote.revisionNumber'],
   quote_request_customer_approved: ['quote.validUntil'],
   quote_request_customer_canceled: ['reason'],
+  quote_request_customer_variant_completed: ['quote.validUntil'],
   quote_request_operator_submitted: ['actor.name', 'quote.lineCount'],
   quote_request_operator_resubmitted: ['actor.name', 'quote.lineCount', 'quote.previousNumber'],
 };

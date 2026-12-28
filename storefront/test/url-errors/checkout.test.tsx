@@ -597,8 +597,8 @@ describe('each placement code reads in English and Polish on the failure page', 
   it.each([
     [
       'ORDER_CART_APPROVAL_REQUIRED.cart_approval_not_submitted',
-      'Your role requires approval of this cart before it can be ordered. Send it for approval first.',
-      'Twoja rola wymaga akceptacji tego koszyka przed zamówieniem. Najpierw wyślij go do akceptacji.',
+      'Your role requires approval of this cart before it can be ordered. Send it for approval first; a cart changed after it was approved must be sent again.',
+      'Twoja rola wymaga akceptacji tego koszyka przed zamówieniem. Najpierw wyślij go do akceptacji; koszyk zmieniony po akceptacji trzeba wysłać ponownie.',
     ],
     [
       'CART_PRICE_CHANGED',

@@ -8462,6 +8462,24 @@
         }
       }
     },
+    "/api/v1/admin/quote-requests/{id}/items/{itemId}/variant": {
+      "put": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/quote-requests/{id}/items/{itemId}/variants": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/quote-requests/{id}/line-catalog": {
       "get": {
         "responses": {
@@ -10750,6 +10768,15 @@
       }
     },
     "/api/v1/cart/items": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/cart/items/batch": {
       "post": {
         "responses": {
           "200": {
