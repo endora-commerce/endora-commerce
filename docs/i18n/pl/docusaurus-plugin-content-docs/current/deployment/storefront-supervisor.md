@@ -132,8 +132,9 @@ Nadzorca pilnuje procesu samego storefrontu. To, co widzi odwiedzający, gdy pro
 
 Strona czeka 10 sekund na jeden odczyt i 20 sekund na wszystkie swoje odczyty razem. Tych wartości
 nie można zmienić w konfiguracji. Zapisy, na przykład złożenie zamówienia, nie mają limitu: zapis,
-na który przestano czekać, mógłby się mimo to udać. Kilka stron odczytuje backend po swojemu i nie
-ma jeszcze limitu: koszyk, porównania produktów, zwroty bez konta i pliki dołączone do zwrotu.
+na który przestano czekać, mógłby się mimo to udać. Dla pliku dołączonego do zwrotu limit obejmuje
+czekanie na początek pobierania, a nie samo pobieranie. PDF porównania produktów powstaje na żądanie
+i na jego początek strona czeka do 30 sekund.
 
 Stronę z ponowną próbą rysuje JavaScript. Bez JavaScriptu dokument `500` jest pusty.
 

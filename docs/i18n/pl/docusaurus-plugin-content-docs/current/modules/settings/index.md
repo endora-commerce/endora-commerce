@@ -253,8 +253,8 @@ wyłączony.
   walidator odrzuca wartość przed jej zapisaniem, zgłaszając `HttpError`.
 - `settingNoticeRegistry` (`SettingNoticeRegistryPort`): dostawca informuje,
   że zapisana wartość dla całej platformy nie jest tą, która obowiązuje,
-  odpowiadając `{ code, message }`, albo `null`, gdy nie ma nic do
-  powiedzenia. Każda odpowiedź API ustawień w panelu zawiera wtedy pole
+  odpowiadając `{ code, message, params? }`, albo `null`, gdy nie ma nic do
+  powiedzenia; dostaje `language` czytającego, na nazwę podawaną w `params`. Każda odpowiedź API ustawień w panelu zawiera wtedy pole
   `notice`; w przeciwnym razie tego klucza nie ma. Ekran Ustawienia pokazuje
   komunikat pod opisem, przetłumaczony z Twojego pakietu tłumaczeń pod kluczem
   `settingLabels.<kod ustawienia>.notice.<code>`, a w jego braku `message`.

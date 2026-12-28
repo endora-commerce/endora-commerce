@@ -29,7 +29,7 @@ function manifestRows(): unknown[] {
     description_key: action.descriptionKey ?? null,
     icon: action.icon,
     target_route: action.targetRoute,
-    required_permission: action.requiredPermission ?? null,
+    required_permissions: action.requiredPermission === undefined ? null : [action.requiredPermission].flat(),
     keywords: [...(action.keywords ?? [])],
     weight: action.weight ?? 100,
     version: 1,

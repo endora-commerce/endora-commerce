@@ -258,7 +258,7 @@ export function renderItemsTable(input: ItemsTableInput): Record<string, unknown
     );
   }
 
-  const totals = buildTotals(props['totals'], input.summary, summaryByPath, language, interpolate, borderColor);
+  const totals = buildTotals(props['totals'], input.summary, summaryByPath, language, input.context.timeZone, interpolate, borderColor);
   if (totals) stack.push(totals);
 
   return { stack, margin: [0, 0, 0, marginBottom] };
@@ -315,7 +315,7 @@ function buildTable(t: TableInput): Record<string, unknown> {
     if (!field) return column.emptyText;
     const value = item.values[column.field];
     if (!documentValueHasValue(value)) return column.emptyText;
-    return formatDocumentValue(value, { ...(field.defaultFormat ?? {}), ...column.format }, t.language);
+    return formatDocumentValue(value, { ...(field.defaultFormat ?? {}), ...column.format }, t.language, t.context.timeZone);
   };
 
   const header: Cell[] = t.columns.map((column) => {
@@ -346,7 +346,7 @@ function buildTable(t: TableInput): Record<string, unknown> {
       const value = item.values[path];
       if (!documentValueHasValue(value)) continue;
       if (!entryVisible(entry['visibleWhen'], () => evaluateDocumentCondition(entry['visibleWhen'], { item }, path))) continue;
-      const formatted = formatDocumentValue(value, field.defaultFormat ?? {}, t.language);
+      const formatted = formatDocumentValue(value, field.defaultFormat ?? {}, t.language, t.context.timeZone);
       const label = typeof entry['label'] === 'string' ? t.interpolate(entry['label']) : '';
       parts.push(label.trim() !== '' ? `${label}: ${formatted}` : formatted);
     }
@@ -410,7 +410,7 @@ function buildTable(t: TableInput): Record<string, unknown> {
         ...spanned(n - 1),
       ]);
       run(section.itemIndexes, section);
-      for (const row of totalsRows(t.props['totals'], section.summary, t.summaryByPath ?? new Map(), t.language, t.interpolate)) {
+      for (const row of totalsRows(t.props['totals'], section.summary, t.summaryByPath ?? new Map(), t.language, t.context.timeZone, t.interpolate)) {
         body.push(
           n >= 2
             ? [{ text: row.label, colSpan: n - 1, alignment: 'right' }, ...spanned(n - 2), { text: row.value, alignment: 'right' }]
@@ -425,7 +425,7 @@ function buildTable(t: TableInput): Record<string, unknown> {
     const groups = new Map<string, DocumentItem[]>();
     for (const item of t.items) {
       const value = item.values[groupField];
-      const key = documentValueHasValue(value) ? formatDocumentValue(value, {}, t.language) : emptyLabel;
+      const key = documentValueHasValue(value) ? formatDocumentValue(value, {}, t.language, t.context.timeZone) : emptyLabel;
       const bucket = groups.get(key);
       if (bucket) bucket.push(item);
       else groups.set(key, [item]);
@@ -487,6 +487,7 @@ function totalsRows(
   summary: Readonly<Record<string, DocumentValue>>,
   byPath: ReadonlyMap<string, DocumentFieldDefinition>,
   language: string,
+  timeZone: string,
   interpolate: (text: string) => string,
 ): { label: string; value: string; emphasis: boolean }[] {
   if (!Array.isArray(raw)) return [];
@@ -502,7 +503,7 @@ function totalsRows(
       continue;
     }
     const label = typeof entry['label'] === 'string' && entry['label'].trim() !== '' ? interpolate(entry['label']) : (field?.label ?? '');
-    rows.push({ label, value: formatDocumentValue(value, field?.defaultFormat ?? {}, language), emphasis: bool(entry, 'emphasis', false) });
+    rows.push({ label, value: formatDocumentValue(value, field?.defaultFormat ?? {}, language, timeZone), emphasis: bool(entry, 'emphasis', false) });
   }
   return rows;
 }
@@ -512,10 +513,11 @@ function buildTotals(
   summary: Readonly<Record<string, DocumentValue>>,
   byPath: ReadonlyMap<string, DocumentFieldDefinition>,
   language: string,
+  timeZone: string,
   interpolate: (text: string) => string,
   borderColor: string,
 ): Record<string, unknown> | null {
-  const rows: Cell[][] = totalsRows(raw, summary, byPath, language, interpolate).map(({ label, value, emphasis }) => {
+  const rows: Cell[][] = totalsRows(raw, summary, byPath, language, timeZone, interpolate).map(({ label, value, emphasis }) => {
     const cell = (text: string, alignment: DocumentAlign): Cell => ({
       text,
       alignment,

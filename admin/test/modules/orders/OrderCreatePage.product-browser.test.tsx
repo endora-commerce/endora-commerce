@@ -237,7 +237,7 @@ beforeEach(() => {
   vi.spyOn(kitClient, 'patch').mockResolvedValue({ data: ADMIN_PREFERENCES_DEFAULTS });
   getSpy.mockImplementation((path: string) => {
     if (path.includes('/addresses')) {
-      return Promise.resolve({ data: { personal: [], organization: [ORG_ADDRESS] } });
+      return Promise.resolve({ data: { organization: [ORG_ADDRESS] } });
     }
     if (path === '/api/v1/admin/customers/cust-1') return Promise.resolve({ data: CUSTOMER });
     if (path.startsWith('/api/v1/admin/customers')) return Promise.resolve({ data: [CUSTOMER] });

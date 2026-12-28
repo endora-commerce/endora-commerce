@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   addressClassKey,
   channelUrlLanguages,
+  urlRedirectBulkValidateResponseSchema,
   urlRedirectListResponseSchema,
   urlRedirectRuleSchema,
   urlRedirectValidateResponseSchema,
@@ -134,6 +135,7 @@ describe('url_redirects rules API (213 T019)', () => {
       ['GET', `${BASE}/rules`],
       ['GET', `${BASE}/rules/${randomUUID()}`],
       ['POST', `${BASE}/rules/validate`],
+      ['POST', `${BASE}/rules/bulk/validate`],
       ['POST', `${BASE}/rules/check-url`],
     ] as const) {
       const res = await h.app.inject(method === 'GET' ? { method, url } : { method, url, payload: { junk: true } });
@@ -415,7 +417,7 @@ describe('url_redirects rules API (213 T019)', () => {
     expect(listed.data[0]).not.toHaveProperty('targetLabel');
   });
 
-  it('warns at validate time when switching a rule off leaves a keep-the-rest prefix into an exact rule (review of #2726, nit on N2)', async () => {
+  it('warns before a removal that leaves a keep-the-rest prefix into an exact rule, and never blocks it (review of #2726, nit on N2; T140)', async () => {
     const p = `${tag}-n2left`;
     const created: Record<'y' | 'c' | 'k', string> = { y: '', c: '', k: '' };
     // Y exact /mid → /new and C exact /old → /new first; K keep-the-rest /old → /mid is then no chain, C answering /old.
@@ -438,7 +440,25 @@ describe('url_redirects rules API (213 T019)', () => {
     expect(res.statusCode, res.body).toBe(200);
     const data = (res.json() as { data: { refusals: unknown[]; warnings: Array<{ code: string; details?: Record<string, unknown> }> } }).data;
     expect(data.refusals).toEqual([]);
-    expect(data.warnings).toContainEqual({ code: 'KEEP_REMAINDER_CHAIN_LEFT', details: { ruleId: created.k, chain: [created.k, created.y] } });
+    expect(data.warnings).toContainEqual({ code: 'KEEP_REMAINDER_CHAIN_LEFT', details: { ruleId: created.k, chain: [created.k, created.y], source: `/kold-${p}` } });
+
+    // A disable and a delete say the same before they run (T140), to an administrator who may only read.
+    const check = async (payload: object) =>
+      h.app.inject({ method: 'POST', url: `${BASE}/rules/bulk/validate`, cookies: READER, payload });
+    for (const action of ['disable', 'delete']) {
+      const answer = await check({ ids: [created.c], action });
+      expect(answer.statusCode, answer.body).toBe(200);
+      expect(urlRedirectBulkValidateResponseSchema.parse(answer.json().data).warnings).toEqual([
+        { code: 'KEEP_REMAINDER_CHAIN_LEFT', details: { ruleId: created.k, chain: [created.k, created.y], source: `/kold-${p}` } },
+      ]);
+    }
+    // Removed together with the rule it would leave, or unknown: nothing is left behind.
+    expect((await check({ ids: [created.c, created.k], action: 'delete' })).json().data).toEqual({ warnings: [] });
+    expect((await check({ ids: [randomUUID()], action: 'delete' })).json().data).toEqual({ warnings: [] });
+    expect((await check({ ids: [created.c], action: 'enable' })).statusCode).toBe(400);
+    // The check wrote nothing, and the delete it warned about still runs.
+    expect((await h.app.inject({ method: 'GET', url: `${BASE}/rules/${created.c}`, cookies: ADMIN })).json().data.enabled).toBe(true);
+    expect((await h.app.inject({ method: 'DELETE', url: `${BASE}/rules/${created.c}`, cookies: ADMIN })).statusCode).toBe(204);
   });
 
   describe('a write that exposes a loop (review N1, research R-12 amendment N1)', () => {

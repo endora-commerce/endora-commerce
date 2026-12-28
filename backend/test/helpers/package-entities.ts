@@ -89,7 +89,6 @@ import type { CustomFieldDefinition as CustomFieldDefinitionRow } from '../../..
 import type { CustomFieldOption as CustomFieldOptionRow } from '../../../packages/modules/custom_fields/src/backend/entities/custom-field-option.entity.js';
 import type { FormLayoutOverride as FormLayoutOverrideRow } from '../../../packages/modules/custom_fields/src/backend/entities/form-layout-override.entity.js';
 import type { FormLayoutOperation as FormLayoutOperationRow } from '../../../packages/modules/custom_fields/src/backend/entities/form-layout-operation.entity.js';
-import type { CustomerAddress as CustomerAddressRow } from '../../../packages/modules/customers/src/backend/entities/customer-address.entity.js';
 import type { CustomerAccount as CustomerAccountRow } from '../../../packages/modules/customer_accounts/src/backend/entities/customer-account.entity.js';
 import type { CustomerCommunicationConsent as CustomerCommunicationConsentRow } from '../../../packages/modules/customer_accounts/src/backend/entities/customer-communication-consent.entity.js';
 import type { CustomerGroup as CustomerGroupRow } from '../../../packages/modules/customer_accounts/src/backend/entities/customer-group.entity.js';
@@ -152,6 +151,7 @@ import type { CrmMessageReadBaseline as CrmMessageReadBaselineRow } from '../../
 import type { CrmOpportunityMessageRead as CrmOpportunityMessageReadRow } from '../../../packages/modules/crm/src/backend/entities/crm-opportunity-message-read.entity.js';
 import type { CrmOpportunityLink as CrmOpportunityLinkRow } from '../../../packages/modules/crm/src/backend/entities/crm-opportunity-link.entity.js';
 import type { CrmOpportunityReference as CrmOpportunityReferenceRow } from '../../../packages/modules/crm/src/backend/entities/crm-opportunity-reference.entity.js';
+import type { CrmOpportunityStall as CrmOpportunityStallRow } from '../../../packages/modules/crm/src/backend/entities/crm-opportunity-stall.entity.js';
 import type { CrmOpportunityStatus as CrmOpportunityStatusRow } from '../../../packages/modules/crm/src/backend/entities/crm-opportunity-status.entity.js';
 import type { CrmOpportunityStatusHistory as CrmOpportunityStatusHistoryRow } from '../../../packages/modules/crm/src/backend/entities/crm-opportunity-status-history.entity.js';
 import type { CrmOpportunityStatusTransition as CrmOpportunityStatusTransitionRow } from '../../../packages/modules/crm/src/backend/entities/crm-opportunity-status-transition.entity.js';
@@ -828,11 +828,6 @@ export const FormLayoutOperation = classNamed<FormLayoutOperationRow>(
   'custom_fields',
   'FormLayoutOperation',
 );
-export const CustomerAddress = classNamed<CustomerAddressRow>(
-  installedModuleEntities,
-  'customers',
-  'CustomerAddress',
-);
 export const CustomerAccount = classNamed<CustomerAccountRow>(
   installedModuleEntities,
   'customer_accounts',
@@ -1162,6 +1157,7 @@ export const CrmMessageReadBaseline = classNamed<CrmMessageReadBaselineRow>(inst
 export const CrmOpportunityMessageRead = classNamed<CrmOpportunityMessageReadRow>(installedModuleEntities, 'crm', 'CrmOpportunityMessageRead');
 export const CrmOpportunityLink = classNamed<CrmOpportunityLinkRow>(installedModuleEntities, 'crm', 'CrmOpportunityLink');
 export const CrmOpportunityReference = classNamed<CrmOpportunityReferenceRow>(installedModuleEntities, 'crm', 'CrmOpportunityReference');
+export const CrmOpportunityStall = classNamed<CrmOpportunityStallRow>(installedModuleEntities, 'crm', 'CrmOpportunityStall');
 export const CrmOpportunityStatus = classNamed<CrmOpportunityStatusRow>(installedModuleEntities, 'crm', 'CrmOpportunityStatus');
 export const CrmOpportunityStatusHistory = classNamed<CrmOpportunityStatusHistoryRow>(installedModuleEntities, 'crm', 'CrmOpportunityStatusHistory');
 export const CrmOpportunityStatusTransition = classNamed<CrmOpportunityStatusTransitionRow>(installedModuleEntities, 'crm', 'CrmOpportunityStatusTransition');

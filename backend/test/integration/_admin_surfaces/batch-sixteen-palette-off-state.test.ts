@@ -71,10 +71,13 @@ import { nodeWorkspaceFs, workspaceMembers } from '../../../scripts/lib/workspac
  * reason in reverse. Four lines rather than a duplicated rule: the union's own
  * shape is what the two branches follow.
  */
-function opensWith(requirement: PermissionRequirement | undefined, code: string): boolean {
-  if (requirement === undefined) return true;
-  if (typeof requirement === 'string') return requirement === code;
-  return requirement.length === 0 || requirement.includes(code);
+/** Every code an action is offered to (one, or an any-of list — issue #3451) must open the route alone. */
+function opensWith(requirement: PermissionRequirement | undefined, declared: string | readonly string[]): boolean {
+  return [declared].flat().every((code) => {
+    if (requirement === undefined) return true;
+    if (typeof requirement === 'string') return requirement === code;
+    return requirement.length === 0 || requirement.includes(code);
+  });
 }
 
 interface Subject {

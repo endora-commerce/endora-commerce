@@ -240,8 +240,8 @@ describe.each(['en', 'pl'] as const)('newsletter screens in %s (#1463)', (langua
     expect(within(audience).getByRole('option', { name: key('campaign.target.group') })).toBeInTheDocument();
 
     const languageSelect = screen.getByRole('combobox', { name: key('campaign.field.language') });
-    await waitFor(() => expect(within(languageSelect).getByRole('option', { name: 'pl-PL' })).toBeInTheDocument());
-    expect(within(languageSelect).getByRole('option', { name: 'en-US' })).toBeInTheDocument();
+    await waitFor(() => expect(within(languageSelect).getByRole('option', { name: /^(Polish|polski)\b/ })).toHaveValue('pl-PL'));
+    expect(within(languageSelect).getByRole('option', { name: /^(English|angielski)\b/ })).toHaveValue('en-US');
     expect(screen.queryByPlaceholderText(/e\.g\. en-US/)).toBeNull();
     expect(orphanLabels(container)).toEqual([]);
   });

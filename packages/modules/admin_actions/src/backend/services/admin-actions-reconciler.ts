@@ -49,15 +49,15 @@ export class AdminActionsReconciler {
       await targetEm.execute(
         `insert into "module_actions" (` +
           `"module_id", "action_id", "label_key", "description_key", "icon", ` +
-          `"target_route", "required_permission", "keywords", "keywords_key", "when_setting", "weight", ` +
+          `"target_route", "required_permissions", "keywords", "keywords_key", "when_setting", "weight", ` +
           `"installed_at", "updated_at"` +
-          `) values (?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?::jsonb, ?, now(), now()) ` +
+          `) values (?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?, ?::jsonb, ?, now(), now()) ` +
           `on conflict ("module_id", "action_id") do update set ` +
           `"label_key" = excluded."label_key", ` +
           `"description_key" = excluded."description_key", ` +
           `"icon" = excluded."icon", ` +
           `"target_route" = excluded."target_route", ` +
-          `"required_permission" = excluded."required_permission", ` +
+          `"required_permissions" = excluded."required_permissions", ` +
           `"keywords" = excluded."keywords", ` +
           `"keywords_key" = excluded."keywords_key", ` +
           `"when_setting" = excluded."when_setting", ` +
@@ -71,7 +71,8 @@ export class AdminActionsReconciler {
           action.descriptionKey ?? null,
           action.icon,
           action.targetRoute,
-          action.requiredPermission ?? null,
+          // Issue #3451 — always a list (one code is a one-element list); `null` when ungated.
+          action.requiredPermission === undefined ? null : JSON.stringify([action.requiredPermission].flat()),
           JSON.stringify(action.keywords ?? []),
           action.keywordsKey ?? null,
           // T057 — the condition the palette judges per request; `null` when unconditioned.

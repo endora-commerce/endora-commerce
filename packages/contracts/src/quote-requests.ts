@@ -2407,6 +2407,11 @@ export const quoteRequestDocumentDataSchema = z.object({
     businessId: z.string(),
     status: z.string(),
     revisionNumber: z.number().int().nonnegative(),
+    /**
+     * The date the quote prints as its own (issue #3423): when its current revision was made, else
+     * when it was submitted, else when it was created. Never the moment of the download.
+     */
+    issuedAt: isoDateTimeSchema,
     createdAt: isoDateTimeSchema,
     submittedAt: isoDateTimeSchema.nullable(),
     approvedAt: isoDateTimeSchema.nullable(),

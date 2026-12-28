@@ -130,7 +130,8 @@ const average = (totalSeconds: number, count: number): number | null => (count >
  * **Days and months are the reporting time zone's** — the `analytics`
  * module's setting `analytics.reporting_time_zone`, `UTC` by default and `UTC`
  * while `analytics` is off (issue #474) — and every answer names the zone it
- * was counted in (issue #475). The list's `createdFrom` / `createdTo` stay UTC.
+ * was counted in (issue #475). The list's and the board's `createdFrom` / `createdTo` are
+ * counted in the same zone since `specs/224-crm-stalled-opportunities/` FR-035.
  */
 export class AnalyticsService {
   constructor(private readonly deps: AnalyticsServiceDeps) {}

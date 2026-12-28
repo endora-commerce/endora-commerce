@@ -6,7 +6,7 @@ import {
   type UrlRedirectChannelStatus,
 } from '@endora-commerce/contracts';
 import type { RequireAdminFactory, SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
-import { UrlRedirectChannelState } from './entities/url-redirect-channel-state.entity.js';
+import { NEVER_COMPILED_HASH, UrlRedirectChannelState } from './entities/url-redirect-channel-state.entity.js';
 import { UrlRedirectRule } from './entities/url-redirect-rule.entity.js';
 import { loopRulesOf, loopWithOf } from './services/rule-standing.js';
 
@@ -53,6 +53,8 @@ export async function registerUrlRedirectStatusRoutes(app: FastifyInstance, deps
     }
     const data: UrlRedirectChannelStatus[] = channels.map((channel) => {
       const state = states.get(channel.id);
+      // A failure or a warning can precede the first compile: the row is there, the compile is not.
+      const compiled = state?.publicHash === NEVER_COMPILED_HASH ? undefined : state;
       const own = usage.find((row) => row.channel_id === channel.id);
       const stored = (state?.warnings ?? []) as StoredWarning[];
       const warnings = stored
@@ -76,8 +78,9 @@ export async function registerUrlRedirectStatusRoutes(app: FastifyInstance, deps
         name: channel.name,
         active: channel.active,
         anonymousAccess: channel.anonymousAccess,
-        revision: state === undefined ? null : Number(state.revision),
-        compiledAt: state === undefined ? null : state.compiledAt.toISOString(),
+        revision: compiled === undefined ? null : Number(compiled.revision),
+        compiledAt: compiled === undefined ? null : compiled.compiledAt.toISOString(),
+        failedSince: state?.failedSince?.toISOString() ?? null,
         ruleCount: state?.ruleCount ?? 0,
         exactCount: state?.exactCount ?? 0,
         patternCount: state?.patternCount ?? 0,
