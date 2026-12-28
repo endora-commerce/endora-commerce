@@ -535,6 +535,7 @@
   "productEditor.variants.error.axisInvalid": "This value is not valid for the attribute.",
   "productEditor.variants.error.duplicate": "Variant {sku} already has these values.",
   "productEditor.variants.problem.incomplete": "Incomplete, no value for: {attributes}",
+  "productEditor.variants.problem.unknownKey": "Not a variant attribute of this product: {attributes}",
   "productEditor.variants.problem.wrongValue": "Value no longer available: {attributes}",
   "productEditor.variants.problem.duplicate": "Same values as {skus}",
   "productEditor.variants.noAxes.body": "This product's attribute set has no variant attributes, so variants cannot be told apart. Mark attributes as a variant axis and add them to the set.",

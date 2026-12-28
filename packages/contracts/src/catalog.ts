@@ -367,6 +367,11 @@ export const productVariantSchema = z.object({
   sku: z.string().min(1).max(255),
   variantAttributeValues: z.record(z.string(), z.unknown()),
   stockLevel: z.number().int().nullable(),
+  /**
+   * Issue #3579 — whether the shop offers it for choosing. `false`: it has no value for one of the
+   * product's variant attributes, or the same values as another. It can still be ordered by its SKU.
+   */
+  offered: z.boolean(),
 });
 export type ProductVariant = z.infer<typeof productVariantSchema>;
 
@@ -441,7 +446,7 @@ const productLinkSummarySchemaInline = z.object({
  * variants: the buyer chooses one of `variants` on the page of the set.
  */
 const setMemberVariantFields = {
-  /** Present on a `configurable` member only; empty: it has no variant and cannot be ordered. */
+  /** Present on a `configurable` member only: the variants to choose from; empty: it has no variant and cannot be ordered. */
   variants: z
     .array(
       z.object({

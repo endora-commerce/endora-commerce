@@ -924,13 +924,15 @@ odrzucana z powodu brakującej treści i nie zwraca ostrzeżeń, tak jak przy im
 
 **Wartości wariantu** są sprawdzane przy zapisie, zarówno przez te metody, jak i przez endpointy panelu:
 
-- Każdy klucz to **oś wariantu** produktu: atrybut z jego zestawu atrybutów oznaczony jako oś. Inny klucz jest odrzucany z `400 ATTRIBUTE_VALUE_REJECTED`; `details.code` ma wartość `not_variant_axis`, a `details.attributeKeys` wymienia klucze.
+- Każdy klucz to **oś wariantu** produktu: atrybut z jego zestawu atrybutów oznaczony jako oś. Inny klucz jest odrzucany z `400 ATTRIBUTE_VALUE_REJECTED`; `details.code` ma wartość `not_variant_axis`, a `details.attributeKeys` wymienia klucze. Produkt, którego zestaw atrybutów **nie ma żadnej osi wariantu**, odrzuca każdą wartość: najpierw nadaj mu zestaw, który ją ma.
 - Każda wartość istnieje na swojej osi: to opcja atrybutu, wartość logiczna, liczba albo tekst, zależnie od typu atrybutu. W przeciwnym razie `details.code` ma wartość `variant_value_not_allowed`, a `details.attributeKey` i `details.value` mówią, o co chodzi. Brakującą opcję najpierw utwórz (`addOption`) i wysyłaj jej `value`, nie etykietę.
 - Osi może **brakować**. Można najpierw zapisać wariant, a jego wartości później.
 - Dwa kompletne warianty o **tych samych wartościach**: endpointy odrzucają drugi z `409 VARIANT_COMBINATION_EXISTS`. Te metody go zapisują, bo dwa warianty, które w źródle zamieniają się wartościami, są w takim stanie między dwoma zapisami.
 - Wartość już zapisaną można wysłać ponownie bez zmian, nawet jeśli teraz łamie regułę.
 
-Zgłoś odmowę dla wariantu, którego dotyczy, i kontynuuj z pozostałymi. Zakładka *Warianty* oznacza warianty niekompletne, z wartością, której już nie ma, oraz o tych samych wartościach co inny; `GET …/products/:productId/variants` zwraca to samo w polu `problems`. Oznaczenia są wyliczane przy każdym odczycie i znikają razem z przyczyną.
+Zgłoś odmowę dla wariantu, którego dotyczy, i kontynuuj z pozostałymi. Zakładka *Warianty* oznacza warianty niekompletne, z wartością, której już nie ma, z kluczem, który nie jest osią wariantu (np. pozostałym po usuniętej osi), oraz o tych samych wartościach co inny; `GET …/products/:productId/variants` zwraca to samo w polu `problems`. Oznaczenia są wyliczane przy każdym odczycie i znikają razem z przyczyną.
+
+Sklep nie proponuje wariantu niekompletnego ani takiego, który ma te same wartości co inny: kupujący nie wiedziałby, co wybiera. Gdyby produkt miał przez to zostać bez wyboru, sklep proponuje wszystkie warianty. Taki wariant nadal można zamówić po jego SKU, w szybkim zamówieniu albo przez API, i nadal można zmienić jego cenę. W odpowiedzi sklepu o produkcie mówi o tym pole `offered` każdego wariantu.
 
 **Pola niestandardowe produktu to wartości jego atrybutów.** `setCustomFieldValues` przekazuje
 Twojej funkcji `merge` bieżące `attributeValues` produktu i zapisuje to, co ona zwróci, w jednym

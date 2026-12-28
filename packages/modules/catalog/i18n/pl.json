@@ -535,6 +535,7 @@
   "productEditor.variants.error.axisInvalid": "Ta wartość nie pasuje do atrybutu.",
   "productEditor.variants.error.duplicate": "Wariant {sku} ma już te wartości.",
   "productEditor.variants.problem.incomplete": "Niekompletny, brak wartości: {attributes}",
+  "productEditor.variants.problem.unknownKey": "To nie jest atrybut wariantu tego produktu: {attributes}",
   "productEditor.variants.problem.wrongValue": "Wartość już niedostępna: {attributes}",
   "productEditor.variants.problem.duplicate": "Te same wartości co {skus}",
   "productEditor.variants.noAxes.body": "Zestaw atrybutów tego produktu nie ma atrybutów wariantu, więc warianty nie dają się rozróżnić. Oznacz atrybuty jako oś wariantu i dodaj je do zestawu.",

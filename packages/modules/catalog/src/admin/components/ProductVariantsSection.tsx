@@ -279,7 +279,7 @@ export function ProductVariantsSection({ productId, readOnly = false }: { produc
                 <TableRow key={v.id}>
                   <TableCell>
                     <span className="font-mono">{v.sku}</span>
-                    {axisList.length > 0 ? <VariantProblems variant={v} axes={axisList} variants={variants} /> : null}
+                    <VariantProblems variant={v} axes={axisList} variants={variants} />
                   </TableCell>
                   {axisList.map((axis) => (
                     <TableCell key={axis.key}>{formatVariantAxisValue(axis, v.variantAttributeValues[axis.key], valueLabels)}</TableCell>
@@ -330,7 +330,7 @@ export function ProductVariantsSection({ productId, readOnly = false }: { produc
   );
 }
 
-/** Why a buyer cannot choose this variant by its values; nothing when they can (issue #3579). */
+/** What is wrong with the values of this variant; nothing when they are right (issue #3579). */
 function VariantProblems({
   variant: { problems },
   axes,
@@ -346,6 +346,7 @@ function VariantProblems({
   const lines = [
     problems.missingAxes.length > 0 ? t('productEditor.variants.problem.incomplete', { attributes: labels(problems.missingAxes) }) : null,
     problems.wrongValues.length > 0 ? t('productEditor.variants.problem.wrongValue', { attributes: labels(problems.wrongValues) }) : null,
+    problems.unknownKeys.length > 0 ? t('productEditor.variants.problem.unknownKey', { attributes: problems.unknownKeys.join(', ') }) : null,
     same.length > 0 ? t('productEditor.variants.problem.duplicate', { skus: same.join(', ') }) : null,
   ].filter((line) => line !== null);
   if (lines.length === 0) return null;

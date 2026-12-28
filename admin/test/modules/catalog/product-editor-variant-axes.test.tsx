@@ -210,12 +210,15 @@ describe('ProductEditor › Variants — structured variant-axis controls (issue
     expect((await row('TEE-GOOD')).queryByRole('listitem')).toBeNull();
   });
 
-  it('shows a stored key that is no axis in its own column rather than hiding it', async () => {
-    setUp({ variants: [{ ...VARIANT, variantAttributeValues: { color: 'red', size: 'm', colr: 'blu' } }] });
+  it('shows a stored key that is no axis in its own column rather than hiding it, and marks it', async () => {
+    setUp({
+      variants: [{ ...VARIANT, variantAttributeValues: { color: 'red', size: 'm', colr: 'blu' }, problems: { ...VARIANT.problems, unknownKeys: ['colr'] } }],
+    });
     renderVariants();
     const table = await screen.findByRole('table');
     expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toContain(en['productEditor.variants.column.other']!);
     expect(await within(table).findByText('colr: blu')).toBeInTheDocument();
+    expect(within(table).getByRole('listitem')).toHaveTextContent('Not a variant attribute of this product: colr');
   });
 });
 

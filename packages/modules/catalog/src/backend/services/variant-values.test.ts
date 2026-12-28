@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assertVariantValues, assertVariantValuesFree, variantAxesOf, variantProblems, type VariantAxis } from './variant-values.js';
+import { assertVariantValues, assertVariantValuesFree, variantAxesBySet, variantProblems, variantsToOffer, type VariantAxis } from './variant-values.js';
 
 /** Issue #3579 — which values a variant may have. */
 const axis = (key: string, valueType: string, options: string[] = []): VariantAxis =>
@@ -90,11 +90,39 @@ describe('two variants with the same values', () => {
   });
 });
 
-it('takes the flagged attributes of a set, without Page Builder content', () => {
-  const attributes = [
-    { ...COLOUR, isVariantAxis: true },
-    { ...axis('material', 'enum'), isVariantAxis: false },
-    { ...axis('story', 'page_builder'), isVariantAxis: true },
+it('takes the flagged attributes of each set in its order, without Page Builder content', async () => {
+  const flagged = [COLOUR, axis('size', 'enum'), axis('story', 'page_builder')].map((view) => ({ ...view, customFieldDefinitionId: view.key }));
+  const rows = [
+    { attributeSetId: 'a', customFieldDefinitionId: 'size' },
+    { attributeSetId: 'b', customFieldDefinitionId: 'colour' },
+    { attributeSetId: 'a', customFieldDefinitionId: 'story' },
+    { attributeSetId: 'a', customFieldDefinitionId: 'material' },
+    { attributeSetId: 'a', customFieldDefinitionId: 'colour' },
   ];
-  expect(variantAxesOf(attributes).map(({ key }) => key)).toEqual(['colour']);
+  const axes = await variantAxesBySet({ find: async () => rows } as never, { listByFlag: async () => flagged as never }, ['a', 'b', 'a', null]);
+  expect([...axes].map(([id, views]) => [id, views.map(({ key }) => key)])).toEqual([
+    ['a', ['size', 'colour']],
+    ['b', ['colour']],
+  ]);
+});
+
+describe('the variants the shop offers', () => {
+  const axes = [COLOUR, axis('size', 'enum', ['s', 'm'])];
+  const [half, small, twin, medium] = [
+    { id: 'half', variantAttributeValues: { colour: 'red' } },
+    { id: 'small', variantAttributeValues: { colour: 'red', size: 's' } },
+    { id: 'twin', variantAttributeValues: { size: 's', colour: 'red' } },
+    { id: 'medium', variantAttributeValues: { colour: 'red', size: 'm' } },
+  ];
+
+  it('are the complete ones whose values no other one has', () => {
+    expect([...variantsToOffer(axes, [half, small, twin, medium])]).toEqual(['medium']);
+    expect([...variantsToOffer(axes, [half, small, medium])]).toEqual(['small', 'medium']);
+  });
+
+  it('are all of them when no such one is left, or the product has no axes', () => {
+    expect([...variantsToOffer(axes, [half, small, twin])]).toEqual(['half', 'small', 'twin']);
+    expect([...variantsToOffer([], [half, small])]).toEqual(['half', 'small']);
+    expect(variantsToOffer(axes, []).size).toBe(0);
+  });
 });

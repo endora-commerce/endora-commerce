@@ -116,6 +116,28 @@ describe('a line names the variant it orders (issue #3558)', () => {
     expect(await basket()).toMatchObject([{ productId: SHIRT, variantId: red }]);
   });
 
+  it('a variant stored with values its product does not allow is still sold and priced (issue #3579)', async () => {
+    await sql(`update "product_variants" set "variant_attribute_values" = '{"no_such_axis":"x"}'::jsonb where "id" = ?`, [red]);
+    const added = await call('POST', '/api/v1/cart/items', { productId: SHIRT, variantId: red, quantity: 1 });
+    expect(added.statusCode, added.body).toBe(200);
+    const placed = await call('POST', '/api/v1/orders', checkout);
+    expect(placed.statusCode, placed.body).toBe(201);
+
+    const read = await call('GET', `/api/v1/admin/price-books/base-prices?productId=${SHIRT}`);
+    const { product } = (read.json() as { data: { byCurrency: Record<string, { product: unknown[] }> } }).data.byCurrency['PLN']!;
+    const price = (row: object | null) =>
+      h.app.inject({
+        method: 'PUT',
+        url: `/api/v1/admin/price-books/base-prices/${SHIRT}`,
+        cookies: ADMIN,
+        payload: { byCurrency: { PLN: { product, variants: { [red]: row } } } },
+      });
+    const priced = await price({ type: 'amount', amount: '5' });
+    expect(priced.statusCode, priced.body).toBe(200);
+    expect(priced.json()).toMatchObject({ data: { byCurrency: { PLN: { variants: { [red]: { type: 'amount' } } } } } });
+    expect((await price(null)).statusCode).toBe(200);
+  });
+
   it('a product whose variants were all deleted is not for sale, by any variant or none', async () => {
     await removeVariant(red);
     expect(errorOf(await call('POST', '/api/v1/cart/items', { productId: SHIRT, quantity: 1 })).code).toBe('PRODUCT_VARIANT_REQUIRED');

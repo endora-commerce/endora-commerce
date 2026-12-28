@@ -175,7 +175,7 @@ export type CatalogSeoProductMetaCopy = (
 import { HttpError } from '@endora-commerce/platform/http';
 import { assertMergeWritable } from '@endora-commerce/platform/tenancy';
 import { Category } from '../entities/category.entity.js';
-import { assertVariantValues, assertVariantValuesFree, variantAxesOf, variantProblems, type SameVariantValues } from './variant-values.js';
+import { assertVariantValues, assertVariantValuesFree, variantAxesBySet, variantProblems, type SameVariantValues } from './variant-values.js';
 import { Product } from '../entities/product.entity.js';
 import { ProductUrlKey } from '../entities/product-url-key.entity.js';
 import { ProductUrlRedirect } from '../entities/product-url-redirect.entity.js';
@@ -2989,8 +2989,14 @@ export class CatalogAdminService {
     sameValues: SameVariantValues,
   ): Promise<void> {
     if (sameValue(stored?.variantAttributeValues ?? {}, values)) return;
-    const axes = await this.#variantAxes(em, parent);
-    assertVariantValues(axes, values, stored?.variantAttributeValues);
+    let axes = await this.#variantAxes(em, parent);
+    try {
+      assertVariantValues(axes, values, stored?.variantAttributeValues);
+    } catch {
+      // The definitions are cached: an option made a moment ago in another process may be missing here.
+      axes = await this.#variantAxes(em, parent, { fresh: true });
+      assertVariantValues(axes, values, stored?.variantAttributeValues);
+    }
     if (sameValues === 'accept') return;
     // Two writes with the same values wait for each other here, and the second sees the first.
     await em.execute(`select 1 from products where id = ? for no key update`, [parent.id]);
@@ -2998,13 +3004,9 @@ export class CatalogAdminService {
     assertVariantValuesFree(axes, values, others);
   }
 
-  async #variantAxes(em: EntityManager, product: Product): Promise<CatalogAttributeView[]> {
-    const rows = (await em.execute(
-      `select custom_field_definition_id from attribute_set_attributes where attribute_set_id = ? order by position`,
-      [product.attributeSetId ?? null],
-    )) as Array<{ custom_field_definition_id: string }>;
-    const views = new Map((await this.#requireAttributeRead().listAll()).map((view) => [view.customFieldDefinitionId, view]));
-    return variantAxesOf(rows.flatMap((row) => views.get(row.custom_field_definition_id) ?? []));
+  async #variantAxes(em: EntityManager, product: Product, options: { fresh?: boolean } = {}): Promise<CatalogAttributeView[]> {
+    const setId = product.attributeSetId;
+    return (await variantAxesBySet(em, this.#requireAttributeRead(), [setId], options)).get(setId ?? '') ?? [];
   }
 
   /** Issue #3579 — the variants of {@link listVariants} with what is wrong with their values. */

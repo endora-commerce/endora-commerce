@@ -146,8 +146,12 @@ export class CatalogAttributeReadService {
     return all.find((v) => v.key === idOrKey) ?? null;
   }
 
-  /** Flag-filtered listing (indexed extension columns). Ordered by key ASC. */
-  async listByFlag(flag: CatalogAttributeFlag): Promise<CatalogAttributeView[]> {
+  /**
+   * Flag-filtered listing (indexed extension columns). Ordered by key ASC. With `fresh`, the
+   * definitions are read past every process's cache: an option made a moment ago in another process
+   * is there (issue #3579).
+   */
+  async listByFlag(flag: CatalogAttributeFlag, options: { fresh?: boolean } = {}): Promise<CatalogAttributeView[]> {
     const build = async (
       preloaded?: CustomFieldDefinitionWithOptions[],
     ): Promise<CatalogAttributeView[]> => {
@@ -161,6 +165,7 @@ export class CatalogAttributeReadService {
       views.sort((a, b) => a.key.localeCompare(b.key));
       return views;
     };
+    if (options.fresh) return build(await this.definitions.listForEntityFresh('product'));
     try {
       return await build();
     } catch (err) {

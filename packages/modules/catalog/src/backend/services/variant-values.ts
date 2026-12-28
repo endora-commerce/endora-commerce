@@ -1,5 +1,8 @@
 import { ERROR_CODES, type AdminProductVariantProblems, type CatalogAttributeView } from '@endora-commerce/contracts';
+import type { EntityManager } from '@mikro-orm/postgresql';
 import { HttpError } from '@endora-commerce/platform/http';
+import { AttributeSetAttribute } from '../entities/attribute-set-attribute.entity.js';
+import type { CatalogAttributeReadService } from './catalog-attribute-read.service.js';
 import { SELECT_STYLE_VALUE_TYPES } from './attribute-option-validator.js';
 
 /**
@@ -20,9 +23,28 @@ export type SameVariantValues =
   /** A connector: while two variants exchange their values, the first write is a duplicate for a moment. */
   | 'accept';
 
-/** The variant axes among the attributes of a set. A Page Builder document tells no variants apart. */
-export const variantAxesOf = <A extends VariantAxis & Pick<CatalogAttributeView, 'isVariantAxis'>>(attributes: readonly A[]): A[] =>
-  attributes.filter((attribute) => attribute.isVariantAxis && attribute.valueType !== 'page_builder');
+/**
+ * The variant axes of each attribute set, in the set's order. A Page Builder document tells no
+ * variants apart. A product without a set has no axes.
+ */
+export async function variantAxesBySet(
+  em: EntityManager,
+  attributes: Pick<CatalogAttributeReadService, 'listByFlag'>,
+  setIds: ReadonlyArray<string | null | undefined>,
+  options: { fresh?: boolean } = {},
+): Promise<Map<string, CatalogAttributeView[]>> {
+  const ids = [...new Set(setIds.filter((id): id is string => id != null))];
+  if (ids.length === 0) return new Map();
+  const views = new Map(
+    (await attributes.listByFlag('isVariantAxis', options))
+      .filter((view) => view.valueType !== 'page_builder')
+      .map((view) => [view.customFieldDefinitionId, view]),
+  );
+  const rows = await em.find(AttributeSetAttribute, { attributeSetId: { $in: ids } }, { orderBy: { position: 'asc' } });
+  return new Map(
+    ids.map((id) => [id, rows.flatMap((row) => (row.attributeSetId === id ? (views.get(row.customFieldDefinitionId) ?? []) : []))]),
+  );
+}
 
 const isMissing = (value: unknown): boolean =>
   value === undefined || value === null || value === '' || (Array.isArray(value) && value.length === 0);
@@ -99,4 +121,20 @@ export function variantProblems(
       },
     ]),
   );
+}
+
+/**
+ * The ids of the variants a buyer can choose between: complete, and with values no other one has. A
+ * product where that leaves none offers all of them, so that it can still be bought.
+ */
+export function variantsToOffer(
+  axes: readonly VariantAxis[],
+  variants: ReadonlyArray<{ id: string; variantAttributeValues: Values }>,
+): Set<string> {
+  const problems = variantProblems(axes, variants);
+  const clear = variants.filter(({ id }) => {
+    const { missingAxes, sameValuesAs } = problems.get(id)!;
+    return missingAxes.length === 0 && sameValuesAs.length === 0;
+  });
+  return new Set((clear.length > 0 ? clear : variants).map(({ id }) => id));
 }

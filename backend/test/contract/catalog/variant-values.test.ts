@@ -143,6 +143,75 @@ describe('the values of a variant (issue #3579)', () => {
     expect(await problems(id)).toEqual({ [a]: NONE, [b]: NONE });
   });
 
+  it('the shop offers only the variants a buyer can tell apart, and all of them when there is no such one', async () => {
+    const [channel] = await h.em().execute<Array<{ id: string }>>(`select id from sales_channels where code = 'pl_retail'`);
+    const id = await product();
+    await h.em().execute(
+      `insert into sales_channel_products (product_id, sales_channel_id) values (?, ?) on conflict do nothing`,
+      [id, channel!.id],
+    );
+    const [row] = await h.em().execute<Array<{ slug: string }>>(`update products set status = 'active' where id = ? returning slug`, [id]);
+    const offered = async () => {
+      const res = await h.app.inject({ method: 'GET', url: `/api/v1/catalog/products/${row!.slug}`, headers: { 'x-sales-channel': 'pl_retail' } });
+      expect(res.statusCode, res.body).toBe(200);
+      const { variants } = (res.json() as { data: { variants: Array<{ id: string; offered: boolean }> } }).data;
+      return variants.filter((variant) => variant.offered).map((variant) => variant.id).sort();
+    };
+    const half = await created(id, { [COLOUR]: 'red' });
+    const twins = [await created(id, { [COLOUR]: 'red', [SIZE]: 's' }), await created(id, { [COLOUR]: 'red', [SIZE]: 'm' })];
+    await h.em().execute(`update product_variants set variant_attribute_values = ?::jsonb where id = ?`, [
+      JSON.stringify({ [COLOUR]: 'red', [SIZE]: 's' }),
+      twins[1],
+    ]);
+    expect(await offered()).toEqual([half, ...twins].sort());
+    const good = await created(id, { [COLOUR]: 'blue', [SIZE]: 's' });
+    expect(await offered()).toEqual([good]);
+  });
+
+  it('a product whose attribute set has no variant axis refuses every value', async () => {
+    const id = await product();
+    const plain = randomUUID();
+    await h.em().execute(
+      `insert into attribute_sets (id, code, name, is_system, created_at, updated_at) values (?, ?, '{}'::jsonb, false, now(), now())`,
+      [plain, `plain_${RUN}`],
+    );
+    await h.em().execute(`update products set attribute_set_id = ? where id = ?`, [plain, id]);
+    expect(await create(id, { [COLOUR]: 'red' })).toMatchObject({ status: 400, body: { error: { details: { code: 'not_variant_axis' } } } });
+    await created(id, {});
+  });
+
+  it('takes an option that another process made after this one read the options', async () => {
+    const id = await product();
+    // Read, and with that cached here; then an option written behind the cache's back.
+    expect(await create(id, { [COLOUR]: 'amber' })).toMatchObject({ status: 400 });
+    await h.em().execute(
+      `insert into custom_field_options (id, definition_id, value, label, label_default, sort_order, is_default, created_at, updated_at)
+       select gen_random_uuid(), id, 'amber', '{}'::jsonb, 'Amber', 9, false, now(), now() from custom_field_definitions where key = ?`,
+      [COLOUR],
+    );
+    await created(id, { [COLOUR]: 'amber', [SIZE]: 's' });
+  });
+
+  it('an axis that is taken off marks the variants that use it, and leaves them on sale', async () => {
+    const id = await product();
+    const variant = await created(id, { [COLOUR]: 'red', [SIZE]: 's' });
+    const setFlag = (on: boolean) =>
+      h.em().execute(
+        `update product_attributes set is_variant_axis = ? where custom_field_definition_id = (select id from custom_field_definitions where key = ?)`,
+        [on, SIZE],
+      );
+    await setFlag(false);
+    try {
+      expect(await problems(id)).toEqual({ [variant]: { ...NONE, unknownKeys: [SIZE] } });
+      // The value it has may stay; nothing else of the product is held up by it.
+      expect((await update(id, variant, { variantAttributeValues: { [COLOUR]: 'red', [SIZE]: 's' }, stockLevel: 4 })).status).toBe(200);
+      expect(await create(id, { [COLOUR]: 'blue', [SIZE]: 's' })).toMatchObject({ status: 400 });
+    } finally {
+      await setFlag(true);
+    }
+    expect(await problems(id)).toEqual({ [variant]: NONE });
+  });
+
   it('leaves what is stored alone, marks it, and accepts it when it is sent back unchanged', async () => {
     const id = await product();
     const variant = await created(id, { [COLOUR]: 'red' });
