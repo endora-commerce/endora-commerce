@@ -185,4 +185,34 @@ describe('a product sold in variants', () => {
     expect(html).toContain('href="/p/tee?variant=TEE-RED-M"');
     expect(html).not.toContain('Show selection');
   });
+
+  describe('its images', () => {
+    const image = (id: string, labels: string[] = []) => ({ id, position: 0, labels, asset: { id, kind: 'image', url: `https://cdn.example.com/${id}.jpg` } });
+    const shown = (html: string): string[] => [...html.matchAll(/data-gallery-slide="\d+"[^>]*>\s*<img[^>]*src="https:\/\/cdn\.example\.com\/(\w+)\.jpg"/g)].map(([, id]) => id!);
+    const opening = (html: string): string => /data-active-src="https:\/\/cdn\.example\.com\/(\w+)\.jpg"/.exec(html)![1]!;
+    beforeEach(() => {
+      const own: Record<string, string[]> = { 'red-m': ['front', 'warm'], 'red-l': ['warm'], 'blue-l': [] };
+      detail = tee({
+        gallery: [image('size'), image('front', ['base_image']), image('warm')],
+        variants: (tee().variants as Array<{ id: string }>).map((v) => ({ ...v, galleryItemIds: own[v.id] })),
+      });
+    });
+
+    it('are all of the product before a choice, and for a variant without images of its own', async () => {
+      for (const html of [await serve(), await serve({ variant: 'TEE-BLUE-L' }), await serve({ 'opt.colour': 'blue' })]) {
+        expect(shown(html)).toEqual(['size', 'front', 'warm']);
+        expect(opening(html)).toBe('front');
+      }
+    });
+
+    it('are those of the variant, opening with the base image when it is one of them', async () => {
+      const [medium, large] = [await serve({ variant: 'TEE-RED-M' }), await serve({ variant: 'TEE-RED-L' })];
+      expect([shown(medium), opening(medium)]).toEqual([['front', 'warm'], 'front']);
+      expect([shown(large), opening(large)]).toEqual([['warm'], 'warm']);
+    });
+
+    it('are those of the variants a choice in progress leaves', async () => {
+      expect(shown(await serve({ 'opt.colour': 'red' }))).toEqual(['front', 'warm']);
+    });
+  });
 });

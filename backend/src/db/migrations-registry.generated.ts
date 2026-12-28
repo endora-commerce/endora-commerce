@@ -148,6 +148,7 @@ import { Migration20261226T135650CatalogCategoryFormerSlugs } from '@endora-comm
 import { Migration20261226T152659CatalogProductFormerSlugs } from '@endora-commerce/mod-catalog/migrations';
 import { Migration20261226T204257CatalogSkuLowerLiveIndex } from '@endora-commerce/mod-catalog/migrations';
 import { Migration20261227T122100CatalogDeletedProductUrlKeys } from '@endora-commerce/mod-catalog/migrations';
+import { Migration20261228T122843CatalogVariantGalleryItems } from '@endora-commerce/mod-catalog/migrations';
 
 // ── cms ─────────────────────────────────────────────────────────────────────
 import { Migration20260425T162418CmsPagesInit } from '@endora-commerce/mod-cms/migrations';
@@ -723,6 +724,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('catalog', Migration20261226T152659CatalogProductFormerSlugs),
   migration('catalog', Migration20261226T204257CatalogSkuLowerLiveIndex),
   migration('catalog', Migration20261227T122100CatalogDeletedProductUrlKeys),
+  migration('catalog', Migration20261228T122843CatalogVariantGalleryItems),
 
   // ── cms ─────────────────────────────────────────────────────────────────────
   migration('cms', Migration20260425T162418CmsPagesInit),

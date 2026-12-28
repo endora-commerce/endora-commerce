@@ -32,6 +32,7 @@ import type { Command, CommandBus } from '@endora-commerce/platform/commands';
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import { requireLinkableAsset } from './linkable-asset.js';
 import { resolvePrimaryAssetUrls } from './primary-asset-url.js';
+import { replaceGalleryItemVariants, variantsOfGalleryItem } from './variant-gallery.js';
 import { Product } from '../entities/product.entity.js';
 import { GalleryItem } from '../entities/gallery-item.entity.js';
 import { GalleryItemLabel } from '../entities/gallery-item-label.entity.js';
@@ -139,11 +140,13 @@ export class GalleryService {
     // `em.execute`, not `em.getConnection().execute`, so a caller that opens a
     // transaction around this read sees its own uncommitted writes (issue #200).
     const rows = await this.emFactory().execute<
-      Array<{ product_id: string; asset_id: string; position: number }>
+      Array<{ product_id: string; asset_id: string; position: number; variant_ids: string[] }>
     >(
       `select gi.product_id::text as product_id,
               gi.asset_id::text as asset_id,
-              gi.position
+              gi.position,
+              array(select v.variant_id::text from product_variant_gallery_items v
+                     where v.gallery_item_id = gi.id order by v.variant_id) as variant_ids
          from gallery_items gi
         where gi.product_id in (${ids.map(() => '?').join(',')})
           and not ${hidden.sql}
@@ -154,6 +157,7 @@ export class GalleryService {
       productId: row.product_id,
       assetId: row.asset_id,
       position: Number(row.position),
+      ...(row.variant_ids.length > 0 ? { variantIds: row.variant_ids } : {}),
     }));
   }
 
@@ -363,7 +367,9 @@ export class GalleryService {
           `Gallery item ${itemId} not found under Product ${productId}.`,
         );
       }
-      const before = { productId, assetId: item.assetId };
+      // Issue #377 — the variants it was chosen for go with it, so the entry names them.
+      const variantIds = await variantsOfGalleryItem(em, itemId);
+      const before = { productId, assetId: item.assetId, ...(variantIds.length > 0 ? { variantIds } : {}) };
       em.remove(item); // CASCADE on gallery_item_labels picks up the children.
       return { result: undefined, before, after: null };
     });
@@ -398,6 +404,29 @@ export class GalleryService {
         await em.execute(`update gallery_items set position = ? where id = ?`, [i, orderedIds[i]]);
       }
       return { before: { orderedGalleryItemIds: before }, after: { orderedGalleryItemIds: [...orderedIds] } };
+    });
+  }
+
+  /**
+   * Issue #377 — `PUT …/gallery/:itemId/variants`: the variants this image shows, all of them in one
+   * `product.media.update` entry. The same list again writes and announces nothing. `seen`: the
+   * variants the caller may see.
+   */
+  async setVariants(productId: string, itemId: string, variantIds: readonly string[], seen: ReadonlySet<string>): Promise<void> {
+    await this.#runMediaCommand(productId, async (em) => {
+      const item = isUuidShape(itemId) ? await em.findOne(GalleryItem, { id: itemId, productId }) : null;
+      if (!item) {
+        throw new HttpError(
+          404,
+          ERROR_CODES.GALLERY_ITEM_NOT_FOUND,
+          `Gallery item ${itemId} not found under Product ${productId}.`,
+        );
+      }
+      const written = await replaceGalleryItemVariants(em, productId, itemId, variantIds, seen);
+      return written && {
+        before: { galleryItemId: itemId, variantIds: written.before },
+        after: { galleryItemId: itemId, variantIds: written.after },
+      };
     });
   }
 

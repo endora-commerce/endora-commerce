@@ -29,6 +29,7 @@ import {
   createProductRequestSchema,
   createVariantRequestSchema,
   reorderGalleryRequestSchema,
+  setGalleryItemVariantsRequestSchema,
   bulkCreateLinksRequestSchema,
   reorderLinksRequestSchema,
   adminProductLinkKindSchema,
@@ -1643,6 +1644,22 @@ export async function registerCatalogAdminRoutes(
       },
     );
 
+    // Issue #377 — the variants an image shows, all of them in one request and one audit entry.
+    app.put<{ Params: { productId: string; itemId: string } }>(
+      '/api/v1/admin/catalog/products/:productId/gallery/:itemId/variants',
+      {
+        preHandler: requireAdmin('catalog:write'),
+        schema: { body: setGalleryItemVariantsRequestSchema },
+      },
+      async (request, reply) => {
+        const { variantIds } = setGalleryItemVariantsRequestSchema.parse(request.body);
+        const { productId, itemId } = request.params;
+        const seen = await adminService.listVariants(await requestVisibility.scopeOf(request), productId);
+        await gallery.setVariants(productId, itemId, variantIds, new Set(seen.map(({ id }) => id)));
+        return reply.status(204).send();
+      },
+    );
+
     app.put<{ Params: { productId: string } }>(
       '/api/v1/admin/catalog/products/:productId/gallery/order',
       {
@@ -1850,7 +1867,9 @@ export async function registerCatalogAdminRoutes(
     { onRequest: noStore, preHandler: requireAdmin('catalog:read') },
     async (request) => {
       const variants = await adminService.listVariantsWithProblems(await requestVisibility.scopeOf(request), request.params.productId);
-      return { data: variants.map(({ variant, problems }) => ({ ...serializeAdminVariant(variant), problems })) };
+      return {
+        data: variants.map(({ variant, problems, galleryItemIds }) => ({ ...serializeAdminVariant(variant), problems, galleryItemIds })),
+      };
     },
   );
 

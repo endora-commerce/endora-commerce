@@ -14,6 +14,7 @@ describe('the prices of the variants on a product page', () => {
   it('the product page prices each variant as the basket does, and none while prices are not shown (#377)', async () => {
     const f = await setupPricingFixture(h);
     await f.book({ audience: 'everyone', rows: [{ product: f.products.P5, variant: f.variants.P5r, fixed: '71.5' }] });
+    await h.em().execute(`insert into sales_channel_products (sales_channel_id, product_id) values (?, ?) on conflict do nothing`, [f.channels.CH1.id, f.products.P5.id]);
     const headers = { 'x-sales-channel': f.channels.CH1.code };
     type Variant = { id: string; price?: { amount: string; currency: string } | null };
     const read = async (url: string): Promise<Variant[]> => {
@@ -33,7 +34,7 @@ describe('the prices of the variants on a product page', () => {
     }
     expect(Number(seen.get(f.variants.P5r)!.amount)).not.toBe(Number(seen.get(f.variants.P5b)!.amount));
 
-    await h.em().execute(`update products set price_display_mode = 'none' where id = ?`, [f.products.P5.id]);
+    await h.em().execute(`insert into price_display_mode_overrides (scope, target_id, mode) values ('product', ?, 'none')`, [f.products.P5.id]);
     expect((await read(page)).map(({ price }) => price)).toEqual([null, null]);
   });
 });

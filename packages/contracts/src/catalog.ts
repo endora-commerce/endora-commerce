@@ -379,6 +379,8 @@ export const productVariantSchema = z.object({
    * nothing prices it or the viewer is shown no prices. On the product page's own read only.
    */
   price: z.object({ amount: z.string(), currency: z.string().length(3) }).nullable().optional(),
+  /** Issue #377 — the items of `gallery` that show this variant; none: the whole gallery does. */
+  galleryItemIds: z.array(uuidSchema).optional(),
 });
 export type ProductVariant = z.infer<typeof productVariantSchema>;
 
@@ -1380,7 +1382,13 @@ export const adminProductVariantProblemsSchema = z.object({
 });
 export type AdminProductVariantProblems = z.infer<typeof adminProductVariantProblemsSchema>;
 export const adminProductVariantsResponseSchema = z.object({
-  data: z.array(adminProductVariantSchema.extend({ problems: adminProductVariantProblemsSchema })),
+  data: z.array(
+    adminProductVariantSchema.extend({
+      problems: adminProductVariantProblemsSchema,
+      /** Issue #377 — the images of the product's gallery that show this variant. */
+      galleryItemIds: z.array(z.string().uuid()),
+    }),
+  ),
 });
 export type AdminProductVariantsResponse = z.infer<typeof adminProductVariantsResponseSchema>;
 
@@ -2275,6 +2283,14 @@ export const reorderGalleryRequestSchema = z
   })
   .strict();
 export type ReorderGalleryRequest = z.infer<typeof reorderGalleryRequestSchema>;
+
+/** Issue #377 — the variants one image of the gallery shows; an empty list: none in particular. */
+export const setGalleryItemVariantsRequestSchema = z
+  .object({
+    variantIds: z.array(uuidSchema).max(5_000),
+  })
+  .strict();
+export type SetGalleryItemVariantsRequest = z.infer<typeof setGalleryItemVariantsRequestSchema>;
 
 // --- Feature 002 — Attachments (US3) ----------------------------------------
 
@@ -4518,6 +4534,8 @@ export interface CatalogGalleryBatchItem {
   productId: string;
   assetId: string;
   position: number;
+  /** Issue #377 — the variants the operator chose this image for; absent or empty: none in particular. */
+  variantIds?: readonly string[];
 }
 
 /**

@@ -101,6 +101,7 @@ import { GalleryRoleScopeOverride } from './entities/gallery-role-scope-override
 import { ProductAttachmentScopeOverride } from './entities/product-attachment-scope-override.entity.js';
 import { ProductPackagingUnitScopeOverride } from './entities/product-packaging-unit-scope-override.entity.js';
 import { GalleryItemLabel } from './entities/gallery-item-label.entity.js';
+import { VariantGalleryItem } from './entities/variant-gallery-item.entity.js';
 import { GalleryItem } from './entities/gallery-item.entity.js';
 import { GroupedItem } from './entities/grouped-item.entity.js';
 import { ProductAttachment } from './entities/product-attachment.entity.js';
@@ -2067,6 +2068,7 @@ export const entities = [
   CategoryUpgradeSlugRename,
   CategoryUrlKey,
   GalleryItemLabel,
+  VariantGalleryItem,
   GalleryItemScopeOverride,
   GalleryItem,
   GalleryRoleScopeOverride,

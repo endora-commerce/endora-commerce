@@ -25,7 +25,7 @@ import { BooleanControl, SelectControl, TextControl } from './editor/scoped-cont
 const ROLE_LABELS = ['base_image', 'small_image', 'thumbnail'] as const;
 const ROLE_KEY = { base_image: 'baseImage', small_image: 'smallImage', thumbnail: 'thumbnail' } as const;
 
-function fileOf(url: string): string {
+export function fileOf(url: string): string {
   const last = url.split('?')[0]?.split('/').filter(Boolean).pop() ?? '';
   try {
     return decodeURIComponent(last);
